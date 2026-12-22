@@ -10,10 +10,11 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/attribution"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -70,7 +71,7 @@ func changes(r kernel.Reader, view ChangesView, since, today time.Time) (Changes
 	if err != nil {
 		return Changes{}, err
 	}
-	f := &facts{r: r, rates: currency.Rates{Base: settings.BaseCurrency, Rates: settings.FXRates}}
+	f := &facts{r: r, rates: kernelread.Rates(settings)}
 	if err := f.records(); err != nil {
 		return Changes{}, err
 	}
@@ -78,9 +79,7 @@ func changes(r kernel.Reader, view ChangesView, since, today time.Time) (Changes
 	report, err := attribution.Compute(attribution.Input{
 		Accounts: accounts, Txns: transactions, Rates: f.rates,
 		Since: dateutil.DayStart(since).AddDate(0, 0, 1), Until: today.AddDate(0, 0, 1),
-		IsAdjustment: func(txn domain.Transaction) bool {
-			return txn.Source == domain.TxnSourceManual && txn.Desc == view.Adjustment
-		},
+		IsAdjustment: ledger.StatedBalances(view.Adjustment),
 	})
 	if err != nil {
 		return Changes{}, err
@@ -111,14 +110,14 @@ func changes(r kernel.Reader, view ChangesView, since, today time.Time) (Changes
 
 // comparable leaves out accounts and transactions without an exchange rate.
 func (f *facts) comparable() ([]domain.Account, []domain.Transaction, []string) {
-	accounts, missing := f.convertible(f.household)
+	accounts, missing := ledger.Convertible(f.household, f.rates)
 	without := map[string]bool{}
 	for _, code := range missing {
 		without[code] = true
 	}
 	transactions := make([]domain.Transaction, 0, len(f.all))
 	for _, txn := range f.all {
-		if f.hasRate(txn.Amount.Currency) {
+		if f.rates.Has(txn.Amount.Currency) {
 			transactions = append(transactions, txn)
 		} else {
 			without[txn.Amount.Currency] = true

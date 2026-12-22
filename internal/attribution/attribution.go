@@ -221,43 +221,16 @@ func Compute(in Input) (Report, error) {
 				m.txnAbs = append(m.txnAbs, magnitude)
 			}
 		}
-		// Net-worth contribution factor for this account over the window: assets
-		// contribute their delta; liabilities contribute minus the change in the
-		// magnitude of their balance (ledger.NetWorth's convention). For a
-		// liability whose balance keeps one sign across the window that is a
-		// simple ±1 factor; a sign-crossing liability is handled exactly for the
-		// total (magnitudes at each cutoff) with the flow/adj split left linear —
-		// the headline residual (PartOther) absorbs any difference.
-		factor := int64(1)
-		var contribAcct int64
-		var err error
-		if a.Class == domain.ClassLiability {
-			startMagnitude, err := money.Abs(balSince)
-			if err != nil {
-				return Report{}, fmt.Errorf("attribution: account %s since liability magnitude: %w", a.ID, err)
-			}
-			endMagnitude, err := money.Abs(balUntil)
-			if err != nil {
-				return Report{}, fmt.Errorf("attribution: account %s until liability magnitude: %w", a.ID, err)
-			}
-			contribAcct, err = money.Sub(endMagnitude, startMagnitude)
-			if err != nil {
-				return Report{}, fmt.Errorf("attribution: account %s liability movement: %w", a.ID, err)
-			}
-			contribAcct, err = money.Neg(contribAcct)
-			if err != nil {
-				return Report{}, fmt.Errorf("attribution: account %s liability net-worth movement: %w", a.ID, err)
-			}
-			if balSince < 0 || (balSince == 0 && balUntil < 0) {
-				factor = 1 // negative-stored debt: |b| = -b, so -Δ|b| = Δb
-			} else {
-				factor = -1 // positive-stored "amount you owe"
-			}
-		} else {
-			contribAcct, err = money.Sub(balUntil, balSince)
-			if err != nil {
-				return Report{}, fmt.Errorf("attribution: account %s net-worth delta: %w", a.ID, err)
-			}
+		// What an account adds to net worth is its balance in the direction that favours the
+		// household (ledger.NetWorth's convention), so a debt that is overpaid counts as money owned.
+		factor := a.InflowSign()
+		moved, err := money.Sub(balUntil, balSince)
+		if err != nil {
+			return Report{}, fmt.Errorf("attribution: account %s net-worth delta: %w", a.ID, err)
+		}
+		contribAcct, err := money.Mul(moved, factor)
+		if err != nil {
+			return Report{}, fmt.Errorf("attribution: account %s net-worth movement: %w", a.ID, err)
 		}
 		conv := func(minor int64) (int64, error) {
 			c, err := in.Rates.Convert(money.New(minor, a.Currency), base)

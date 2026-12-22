@@ -3,6 +3,9 @@
 package balancesheet
 
 import (
+	"errors"
+	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -781,4 +784,57 @@ func TestMilestones(t *testing.T) {
 			seen[m.ValueMinor] = true
 		}
 	})
+}
+
+// An overpaid card is money owned, as in ledger.NetWorth, and stays out of what is owed.
+func TestSeriesCountsAnOverpaidCardAsMoneyOwned(t *testing.T) {
+	accounts := []domain.Account{
+		acct("cash", domain.ClassAsset, domain.TypeChecking, 1000), acct("card", domain.ClassLiability, domain.TypeCreditCard, -300),
+	}
+	txns := []domain.Transaction{tx("payment", "card", 3, 500)}
+	cutoffs := []time.Time{day(1), day(5)}
+	rates := currency.Rates{Base: "USD"}
+	points, err := Series(accounts, txns, cutoffs, rates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worth, err := ledger.NetWorthSeries(accounts, txns, cutoffs, rates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, after := points[0], points[1]
+	if before.LiabilitiesMinor != 300 || before.NetMinor != worth[0].Amount || after.LiabilitiesMinor != 0 ||
+		after.Assets[BucketOtherAsset] != 200 || after.AssetsMinor != 1200 || after.NetMinor != worth[1].Amount {
+		t.Fatalf("got %+v, net worth %v", points, worth)
+	}
+}
+
+// Amounts near the largest possible one must neither panic, nor run on, nor turn negative.
+func TestFiguresNearTheLimitStayUsable(t *testing.T) {
+	const largest = math.MaxInt64
+	if h := Assess(largest, largest, largest, 1); h.LiquidShare.Pct != 100 || h.DebtToAsset.Pct != 100 || h.RunwayOK {
+		t.Errorf("health %+v", h)
+	}
+	if h := Assess(1, largest, 0, 0); h.DebtToAsset.OK {
+		t.Errorf("debt share %+v", h.DebtToAsset)
+	}
+	if got := Shares([]int64{largest - 1, 1}, largest); got[0] != 100 || got[1] != 0 {
+		t.Errorf("shares %v", got)
+	}
+	for _, ticks := range [][]int64{AxisTicks(0, largest, 4), AxisTicks(largest-10, largest, 4), AxisTicks(math.MinInt64, largest, 4)} {
+		if len(ticks) > 12 || !slices.IsSorted(ticks) {
+			t.Errorf("ticks %v", ticks)
+		}
+	}
+	if next := nextRoundAbove(largest); next != 0 {
+		t.Errorf("next round figure %d", next)
+	}
+	pts := []Point{{At: day(1), NetMinor: largest}, {At: day(5), NetMinor: math.MinInt64}}
+	if p := BuildPace(pts); p.Next.OK {
+		t.Errorf("pace %+v", p)
+	}
+	debt := acct("loan", domain.ClassLiability, domain.TypeLoan, math.MaxInt64)
+	if _, err := Series([]domain.Account{debt, debt}, nil, []time.Time{day(1)}, currency.Rates{Base: "USD"}); !errors.Is(err, money.ErrOverflow) {
+		t.Errorf("series: %v", err)
+	}
 }

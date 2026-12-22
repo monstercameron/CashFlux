@@ -115,7 +115,6 @@ func TestNwChangeSeamIsActuallyUsed(t *testing.T) {
 	want := []string{
 		"screens/dashboard_page.go",
 		"screens/accounts_tiles.go",
-		"screens/networth.go",
 		"engineenv/networthvars.go",
 	}
 	for _, path := range want {

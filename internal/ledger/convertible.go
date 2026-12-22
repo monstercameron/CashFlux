@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: MIT
+
+package ledger
+
+import (
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/domain"
+)
+
+// Convertible returns the accounts that count in net worth and have an exchange rate, and the
+// currencies, sorted, of those that count but have none.
+func Convertible(accounts []domain.Account, rates currency.Rates) ([]domain.Account, []string) {
+	kept := make([]domain.Account, 0, len(accounts))
+	missing := map[string]bool{}
+	for _, account := range accounts {
+		switch {
+		case !account.CountsInNetWorth():
+		case rates.Has(account.Currency):
+			kept = append(kept, account)
+		default:
+			missing[account.Currency] = true
+		}
+	}
+	return kept, slices.Sorted(maps.Keys(missing))
+}
+
+// ConvertibleBetween returns the transactions dated in [start, end) that have an exchange rate, and
+// the currencies, sorted, of income and spending in that time that have none.
+func ConvertibleBetween(transactions []domain.Transaction, rates currency.Rates, start, end time.Time) ([]domain.Transaction, []string) {
+	kept := make([]domain.Transaction, 0, len(transactions))
+	missing := map[string]bool{}
+	for _, txn := range transactions {
+		if txn.Date.Before(start) || !txn.Date.Before(end) {
+			continue
+		}
+		if rates.Has(txn.Amount.Currency) {
+			kept = append(kept, txn)
+		} else if !txn.IsTransfer() && txn.CountsInReports() && !txn.Amount.IsZero() {
+			missing[txn.Amount.Currency] = true
+		}
+	}
+	return kept, slices.Sorted(maps.Keys(missing))
+}

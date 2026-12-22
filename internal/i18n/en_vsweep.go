@@ -23,7 +23,6 @@ var vSweepKeys = Catalog{
 	"nw.changeUnknown":     "Change %s isn't available yet",
 	// Stat label on the Reports net-worth tab. It used to read "Change this
 	// period" while showing last month's step; it now names its real window.
-	"nw.changeMonthLabel": "Change this month",
 
 	// ── C342/C343: name the window over every figure that has one ───────────
 	// Caption above the dashboard hero's income / spending / net / savings-rate

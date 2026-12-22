@@ -3,11 +3,11 @@
 package attribution
 
 import (
+	"cmp"
 	"fmt"
-	"sort"
+	"slices"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -34,7 +34,7 @@ const (
 	// saving.
 	LegMarketMovement LegKind = "marketMovement"
 	// LegDebtPaidDown is the part of the window's liability activity that made
-	// net worth go UP (payments against a balance owed).
+	// net worth go UP: payments, refunds, and corrections in the household's favour.
 	LegDebtPaidDown LegKind = "debtPaidDown"
 	// LegNewDebt is the part of the window's liability activity that made net
 	// worth go DOWN (new borrowing, interest, fresh card charges).
@@ -44,9 +44,9 @@ const (
 	// reconcile.
 	LegRevaluation LegKind = "revaluation"
 	// LegResidual is the exact remainder between the true net-worth movement and
-	// the five named legs: report-excluded transactions, cross-currency transfer
-	// asymmetry, a liability whose balance crossed zero mid-window, per-account
-	// FX rounding. It is always reported, never folded into another leg.
+	// the five named legs: the cents lost and won by converting each account's
+	// balances and movements to the base currency one by one. It is always
+	// reported, never folded into another leg.
 	LegResidual LegKind = "residual"
 )
 
@@ -95,7 +95,27 @@ type Bridge struct {
 	// Legs holds every leg in BridgeLegOrder, INCLUDING zero-valued ones, so a
 	// caller can rely on the shape and decide for itself what to draw.
 	Legs []Leg
+	// Accounts holds what each account that is in use did over the window, in the order given.
+	Accounts []AccountMove
 }
+
+// AccountMove is what one account did to net worth over the window, in base-currency minor units.
+// Money owed is negative. Start + Flow + Adjusted == End, always.
+type AccountMove struct {
+	AccountID string
+	// Counted is false for an account the household leaves out of net worth. It is part of no leg.
+	Counted    bool
+	Start, End int64
+	// Flow is money that moved through the account. Adjusted is what changed because somebody said
+	// what the balance is.
+	Flow, Adjusted int64
+	// Stated reports that the balance is somebody's word: nothing was booked before the end of the
+	// window, or a balance was stated on the newest day with bookings.
+	Stated bool
+}
+
+// Move is the change over the window.
+func (m AccountMove) Move() int64 { return m.End - m.Start }
 
 // DeltaMinor is the window's total net-worth movement (EndMinor - StartMinor).
 func (b Bridge) DeltaMinor() int64 { return b.EndMinor - b.StartMinor }
@@ -143,134 +163,192 @@ func isMarketAsset(t domain.AccountType) bool {
 // BuildBridge decomposes the net-worth movement over in.Since..in.Until into
 // the five named legs plus an exact residual.
 //
-// Method, per non-archived account: balances are accumulated in the ACCOUNT's
-// own currency at both cutoffs and per leg, then converted to base once each —
-// converting bucket sums rather than individual transactions keeps FX rounding
-// from smearing across the legs, and whatever rounding remains lands in the
-// residual where it can be seen.
+// Balances and movements are added up in each account's own currency and
+// converted once each, so exchange-rate rounding stays per account and lands in
+// the residual where it can be seen.
 //
-// Liability activity is split by the SIGN of its net-worth effect rather than
-// by adjustment-ness, because that is the split a reader means: a payment that
-// reduces what you owe is "debt paid down" whether it was posted as a payment
-// or as a balance update, and a new charge is new debt either way.
+// Activity on a debt is split by its effect on net worth, because that is the
+// split a reader means: a payment that reduces what you owe is "debt paid down"
+// whether it was posted as a payment or as a balance update, and a new charge is
+// new debt either way. The effect follows from how the account stores what is
+// owed, never from its balance or the order of the transactions.
 func BuildBridge(in Input) (Bridge, error) {
-	base := in.Rates.Base
-	b := Bridge{Since: in.Since, Until: in.Until, Base: base}
-	isAdj := in.IsAdjustment
-	if isAdj == nil {
-		isAdj = func(domain.Transaction) bool { return false }
+	b := Bridge{Since: in.Since, Until: in.Until, Base: in.Rates.Base}
+	rows := map[string][]int{}
+	for i := range in.Txns {
+		rows[in.Txns[i].AccountID] = append(rows[in.Txns[i].AccountID], i)
 	}
-
-	legs := map[LegKind]int64{}
-	contribs := map[LegKind][]Contributor{}
-	for _, a := range in.Accounts {
-		if !a.CountsInNetWorth() {
+	legs := map[LegKind]*Leg{}
+	for _, kind := range BridgeLegOrder {
+		legs[kind] = &Leg{Kind: kind}
+	}
+	for _, account := range in.Accounts {
+		if account.Archived {
 			continue
 		}
-		// Account-currency sums: balances at each cutoff and the window's activity
-		// bucketed by leg.
-		balSince, balUntil := a.OpeningBalance.Amount, a.OpeningBalance.Amount
-		acct := map[LegKind]int64{}
-		for _, t := range in.Txns {
-			if t.AccountID != a.ID {
-				continue
-			}
-			if t.Date.Before(in.Since) {
-				balSince += t.Amount.Amount
-			}
-			if t.Date.Before(in.Until) {
-				balUntil += t.Amount.Amount
-			}
-			if !dateutil.InRange(t.Date, in.Since, in.Until) {
-				continue
-			}
-			if a.Class == domain.ClassLiability {
-				// Net-worth effect of one liability row: +1 when debt is stored
-				// negative (|b| = -b, so -Δ|b| = Δb), -1 when stored as a positive
-				// "amount you owe". A balance that crosses zero mid-window makes this
-				// linear factor approximate for the SPLIT only; the total stays exact
-				// and the difference surfaces in the residual.
-				factor := int64(-1)
-				if balSince < 0 || (balSince == 0 && balUntil < 0) {
-					factor = 1
-				}
-				effect := factor * t.Amount.Amount
-				if effect >= 0 {
-					acct[LegDebtPaidDown] += effect
-				} else {
-					acct[LegNewDebt] += effect
-				}
-				continue
-			}
-			switch {
-			case !isAdj(t):
-				acct[LegMoneyKept] += t.Amount.Amount
-			case isMarketAsset(a.Type):
-				acct[LegMarketMovement] += t.Amount.Amount
-			default:
-				acct[LegRevaluation] += t.Amount.Amount
-			}
-		}
-
-		conv := func(minor int64) (int64, error) {
-			c, err := in.Rates.Convert(money.New(minor, a.Currency), base)
-			if err != nil {
-				return 0, fmt.Errorf("attribution: bridge: account %s: %w", a.ID, err)
-			}
-			return c.Amount, nil
-		}
-		startContrib, endContrib := balSince, balUntil
-		if a.Class == domain.ClassLiability {
-			startContrib, endContrib = -abs64(balSince), -abs64(balUntil)
-		}
-		cs, err := conv(startContrib)
+		moved, err := in.over(account, rows[account.ID])
 		if err != nil {
+			return Bridge{}, fmt.Errorf("attribution: bridge: account %s: %w", account.ID, err)
+		}
+		b.Accounts = append(b.Accounts, moved.AccountMove)
+		if !moved.Counted {
+			continue
+		}
+		if b.StartMinor, err = money.Add(b.StartMinor, moved.Start); err != nil {
 			return Bridge{}, err
 		}
-		ce, err := conv(endContrib)
-		if err != nil {
+		if b.EndMinor, err = money.Add(b.EndMinor, moved.End); err != nil {
 			return Bridge{}, err
 		}
-		b.StartMinor += cs
-		b.EndMinor += ce
-		for _, k := range BridgeLegOrder {
-			if k == LegResidual || acct[k] == 0 {
+		for kind, amount := range moved.legs {
+			if amount == 0 {
 				continue
 			}
-			v, err := conv(acct[k])
-			if err != nil {
+			leg := legs[kind]
+			if leg.AmountMinor, err = money.Add(leg.AmountMinor, amount); err != nil {
 				return Bridge{}, err
 			}
-			legs[k] += v
-			if v != 0 {
-				contribs[k] = append(contribs[k], Contributor{
-					AccountID: a.ID, AccountName: a.Name, AmountMinor: v,
-				})
-			}
+			leg.Contributors = append(leg.Contributors, Contributor{AccountID: account.ID, AccountName: account.Name, AmountMinor: amount})
 		}
 	}
-
-	// The residual is defined, not measured: it is exactly what the named legs
-	// left unexplained. Reporting it is the only way the waterfall can be read as
-	// arithmetic rather than as an illustration.
-	var named int64
-	for _, k := range BridgeLegOrder {
-		if k != LegResidual {
-			named += legs[k]
-		}
-	}
-	legs[LegResidual] = (b.EndMinor - b.StartMinor) - named
-
-	b.Legs = make([]Leg, 0, len(BridgeLegOrder))
-	for _, k := range BridgeLegOrder {
-		c := contribs[k]
-		sort.SliceStable(c, func(i, j int) bool {
-			if d := abs64(c[i].AmountMinor) - abs64(c[j].AmountMinor); d != 0 {
-				return d > 0
-			}
-			return c[i].AccountID < c[j].AccountID
-		})
-		b.Legs = append(b.Legs, Leg{Kind: k, AmountMinor: legs[k], Contributors: c})
+	if err := b.finish(legs); err != nil {
+		return Bridge{}, err
 	}
 	return b, nil
+}
+
+// finish works out the residual, which is defined and not measured: exactly what the named legs
+// left unexplained.
+func (b *Bridge) finish(legs map[LegKind]*Leg) error {
+	rest, err := money.Sub(b.EndMinor, b.StartMinor)
+	if err != nil {
+		return err
+	}
+	for _, kind := range BridgeLegOrder {
+		if kind == LegResidual {
+			continue
+		}
+		if rest, err = money.Sub(rest, legs[kind].AmountMinor); err != nil {
+			return err
+		}
+	}
+	legs[LegResidual].AmountMinor = rest
+	for _, kind := range BridgeLegOrder {
+		leg := *legs[kind]
+		slices.SortFunc(leg.Contributors, func(x, y Contributor) int {
+			return cmp.Or(cmp.Compare(abs64(y.AmountMinor), abs64(x.AmountMinor)), cmp.Compare(x.AccountID, y.AccountID))
+		})
+		b.Legs = append(b.Legs, leg)
+	}
+	return nil
+}
+
+// accountLegs is an account's move with the part of each leg it is responsible for.
+type accountLegs struct {
+	AccountMove
+	legs map[LegKind]int64
+}
+
+// over adds up what one account did, first in its own currency and in the direction that favours
+// the household, then in the base currency.
+func (in Input) over(account domain.Account, rows []int) (accountLegs, error) {
+	if code := account.OpeningBalance.Currency; code != "" && code != account.Currency {
+		return accountLegs{}, fmt.Errorf("%w: opening balance in %s", money.ErrCurrencyMismatch, code)
+	}
+	start, end, adjusted := account.OpeningBalance.Amount, account.OpeningBalance.Amount, int64(0)
+	out := accountLegs{legs: map[LegKind]int64{}}
+	out.AccountID, out.Counted, out.Stated = account.ID, account.CountsInNetWorth(), true
+	var newest time.Time
+	var err error
+	for _, i := range rows {
+		txn := &in.Txns[i]
+		if txn.Amount.Currency != account.Currency {
+			return accountLegs{}, fmt.Errorf("%w: transaction %s in %s", money.ErrCurrencyMismatch, txn.ID, txn.Amount.Currency)
+		}
+		if !txn.Date.Before(in.Until) {
+			continue
+		}
+		stated := in.IsAdjustment != nil && in.IsAdjustment(*txn)
+		if txn.Date.After(newest) {
+			newest, out.Stated = txn.Date, stated
+		} else if txn.Date.Equal(newest) {
+			out.Stated = out.Stated || stated
+		}
+		if end, err = money.Add(end, txn.Amount.Amount); err != nil {
+			return accountLegs{}, err
+		}
+		if txn.Date.Before(in.Since) {
+			if start, err = money.Add(start, txn.Amount.Amount); err != nil {
+				return accountLegs{}, err
+			}
+			continue
+		}
+		effect, err := money.Mul(txn.Amount.Amount, account.InflowSign())
+		if err != nil {
+			return accountLegs{}, err
+		}
+		if stated {
+			if adjusted, err = money.Add(adjusted, effect); err != nil {
+				return accountLegs{}, err
+			}
+		}
+		kind := legOf(account, effect, stated)
+		if out.legs[kind], err = money.Add(out.legs[kind], effect); err != nil {
+			return accountLegs{}, err
+		}
+	}
+	if err = out.convert(in, account, start, end, adjusted); err != nil {
+		return accountLegs{}, err
+	}
+	return out, nil
+}
+
+// legOf names the leg a movement belongs to.
+func legOf(account domain.Account, effect int64, stated bool) LegKind {
+	switch {
+	case account.IsLiability() && effect >= 0:
+		return LegDebtPaidDown
+	case account.IsLiability():
+		return LegNewDebt
+	case !stated:
+		return LegMoneyKept
+	case isMarketAsset(account.Type):
+		return LegMarketMovement
+	}
+	return LegRevaluation
+}
+
+func (m *accountLegs) convert(in Input, account domain.Account, start, end, adjusted int64) error {
+	inBase := func(amount int64) (int64, error) {
+		converted, err := in.Rates.Convert(money.New(amount, account.Currency), in.Rates.Base)
+		return converted.Amount, err
+	}
+	var err error
+	if m.Start, err = inBase(start); err == nil {
+		m.Start, err = money.Mul(m.Start, account.InflowSign())
+	}
+	if err != nil {
+		return err
+	}
+	if m.End, err = inBase(end); err == nil {
+		m.End, err = money.Mul(m.End, account.InflowSign())
+	}
+	if err != nil {
+		return err
+	}
+	if m.Adjusted, err = inBase(adjusted); err != nil {
+		return err
+	}
+	if m.Flow, err = money.Sub(m.End, m.Start); err == nil {
+		m.Flow, err = money.Sub(m.Flow, m.Adjusted)
+	}
+	if err != nil {
+		return err
+	}
+	for kind, amount := range m.legs {
+		if m.legs[kind], err = inBase(amount); err != nil {
+			return err
+		}
+	}
+	return nil
 }

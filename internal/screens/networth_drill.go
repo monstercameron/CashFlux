@@ -9,6 +9,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/attribution"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/kernel/networth"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
@@ -99,40 +100,40 @@ func nwsFact(label, value string) ui.Node {
 // nwsAccountPanel is the investigation panel for one account: where the balance
 // stands, where it came from, and what actually moved it over the window —
 // followed by links aimed at THIS account rather than at the account list.
-func nwsAccountPanel(r nwsAcctRow, v nwsView) ui.Node {
-	facts := []ui.Node{nwsFact(uistate.T("nws.factKind"), selectorTypeLabel(r.Acct.Type))}
-	if r.WindowKnown {
+func nwsAccountPanel(r networth.Account, v nwsView) ui.Node {
+	facts := []ui.Node{nwsFact(uistate.T("nws.factKind"), selectorTypeLabel(r.Type))}
+	if r.Rated {
 		facts = append(facts,
-			nwsFact(uistate.T("nws.factOpening"), fmtMoney(money.New(r.StartMinor, v.Base))),
-			nwsFact(uistate.T("nws.factClosing"), fmtMoney(money.New(r.EndMinor, v.Base))))
+			nwsFact(uistate.T("nws.factOpening"), fmtMoney(r.Start)),
+			nwsFact(uistate.T("nws.factClosing"), fmtMoney(r.End)))
 	} else {
 		facts = append(facts, nwsFact(uistate.T("nws.factOpening"), "—"), nwsFact(uistate.T("nws.factClosing"), "—"),
 			nwsFact(uistate.T("nws.factWindowStatus"), uistate.T("nws.windowUnavailable")))
 	}
 	// The split that actually answers "why did this move": money that passed
 	// through the account, versus balance the household simply asserted.
-	if r.WindowKnown && r.FlowMinor != 0 {
-		facts = append(facts, nwsFact(uistate.T("nws.factFlow"), nwsSigned(r.FlowMinor, v.Base)))
+	if r.Rated && !r.Flow.IsZero() {
+		facts = append(facts, nwsFact(uistate.T("nws.factFlow"), nwsSigned(r.Flow.Amount, v.Base)))
 	}
-	if r.WindowKnown && r.AdjMinor != 0 {
-		facts = append(facts, nwsFact(uistate.T("nws.factAdjusted"), nwsSigned(r.AdjMinor, v.Base)))
+	if r.Rated && !r.Adjusted.IsZero() {
+		facts = append(facts, nwsFact(uistate.T("nws.factAdjusted"), nwsSigned(r.Adjusted.Amount, v.Base)))
 	}
-	if r.Acct.Currency != "" && r.Acct.Currency != v.Base {
-		facts = append(facts, nwsFact(uistate.T("nws.factCurrency"), r.Acct.Currency))
+	if r.Currency != "" && r.Currency != v.Base {
+		facts = append(facts, nwsFact(uistate.T("nws.factCurrency"), r.Currency))
 	}
 	// Where the balance came from and when it was last confirmed — the account's
 	// own trustworthiness, stated per account rather than only in aggregate.
 	source := uistate.T("nws.factSourceTracked")
-	if r.Manual {
+	if r.Stated {
 		source = uistate.T("nws.factSourceManual")
 	}
 	facts = append(facts, nwsFact(uistate.T("nws.factSource"), source))
 	confirmed := uistate.T("nws.dqNever")
-	if !r.AsOf.IsZero() {
-		confirmed = uistate.LoadPrefs().FormatDate(r.AsOf)
+	if !r.BalanceAsOf.IsZero() {
+		confirmed = uistate.LoadPrefs().FormatDate(r.BalanceAsOf)
 	}
 	facts = append(facts, nwsFact(uistate.T("nws.factConfirmed"), confirmed))
-	if rate, ok := r.Acct.RateAPR(); ok {
+	if rate, ok := r.RateAPR(); ok {
 		facts = append(facts, nwsFact(uistate.T("nws.factRate"), strconv.FormatFloat(rate, 'f', -1, 64)+"%"))
 	}
 
@@ -140,9 +141,9 @@ func nwsAccountPanel(r nwsAcctRow, v nwsView) ui.Node {
 		Div(css.Class("nws-facts"), facts),
 		Div(css.Class("nws-drill-actions"),
 			ui.CreateElement(nwsLedgerLink, nwsLedgerLinkProps{
-				AccountID: r.Acct.ID, Name: r.Acct.Name,
-				From: v.Since.Format(dateutil.Layout),
-				To:   v.Until.AddDate(0, 0, -1).Format(dateutil.Layout),
+				AccountID: r.ID, Name: r.Name,
+				From: v.Window.From.Format(dateutil.Layout),
+				To:   v.Window.To.Format(dateutil.Layout),
 			}),
 			A(css.Class("btn", "btn-sm"), Href(uistate.RoutePath("/accounts")),
 				Attr("data-testid", "nws-drill-account"), uistate.T("nws.factOpenAccount")),

@@ -10,6 +10,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/attribution"
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
+	"github.com/monstercameron/CashFlux/internal/kernel/networth"
 	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -172,10 +173,10 @@ func nwsWriteNavVars() {
 }
 
 // nwsPublishNavOffset writes the measured offsets onto the document root and
-// keeps them current as the window resizes. `view` is a dependency so switching
+// keeps them current as the window resizes. `full` is a dependency so switching
 // between Glance and Detail re-measures: the index only exists in Detail, and it
 // is part of the sum.
-func nwsPublishNavOffset(view string) {
+func nwsPublishNavOffset(full bool) {
 	ui.UseEffect(func() func() {
 		doc := js.Global().Get("document")
 		win := js.Global().Get("window")
@@ -189,7 +190,7 @@ func nwsPublishNavOffset(view string) {
 			win.Call("removeEventListener", "resize", cb)
 			cb.Release()
 		}
-	}, view)
+	}, full)
 }
 
 // nwsScrollSpy marks the section the reader is currently inside, so a long
@@ -314,25 +315,24 @@ func nwsSignedCell(minor int64, base string) ui.Node {
 	return Td(ClassStr(cls), sign+fmtMoney(money.New(absMinor(minor), base)))
 }
 
-func nwsWindowMoveCell(row nwsAcctRow, base string) ui.Node {
-	if !row.WindowKnown {
+func nwsWindowMoveCell(row networth.Account, base string) ui.Node {
+	if !row.Rated {
 		return Td(css.Class("nws-num", tw.TextDim), "—")
 	}
-	return nwsSignedCell(row.MoveMinor, base)
+	return nwsSignedCell(row.Move.Amount, base)
 }
 
 // nwsStandSection (00) states the balance sheet as three figures and nothing else.
 func nwsStandSection(v nwsView) ui.Node {
-	p := v.Latest()
 	body := Div(css.Class("nws-scroll"),
 		Table(css.Class("nws-table"), Attr("data-testid", "nws-stand-table"),
 			Tbody(
-				Tr(Td(uistate.T("accounts.assets")), nwsMoneyCell(p.AssetsMinor, v.Base)),
-				Tr(Td(uistate.T("dashboard.liabilities")), nwsMoneyCell(p.LiabilitiesMinor, v.Base)),
+				Tr(Td(uistate.T("accounts.assets")), nwsMoneyCell(v.Assets.Amount.Amount, v.Base)),
+				Tr(Td(uistate.T("dashboard.liabilities")), nwsMoneyCell(v.Debts.Amount.Amount, v.Base)),
 				Tr(css.Class("nws-total"),
 					Td(uistate.T("dashboard.netWorth")),
 					Td(css.Class("nws-num"), Attr("data-testid", "nws-detail-net"),
-						fmtMoney(money.New(p.NetMinor, v.Base))),
+						fmtMoney(v.Net.Amount)),
 				),
 			),
 		),
@@ -343,11 +343,6 @@ func nwsStandSection(v nwsView) ui.Node {
 // nwsChangedSection (01) carries the full bridge — every leg with what it
 // contains and the residual stated outright — plus every account that moved.
 func nwsChangedSection(v nwsView) ui.Node {
-	if v.BridgeErr != nil {
-		return nwsDetailSection("nws-01", "01", uistate.T("nws.secChanged"),
-			uistate.T("nws.secChangedNote", nwsWindowSpan(v.Months)), nil,
-			P(css.Class("nws-drill-note"), Attr("data-testid", "nws-bridge-unavailable"), uistate.T("nws.windowUnavailable")))
-	}
 	b := v.Bridge
 	rows := []any{}
 	for _, k := range attribution.BridgeLegOrder {
@@ -379,7 +374,7 @@ func nwsChangedSection(v nwsView) ui.Node {
 		),
 	)
 
-	movers := v.Movers()
+	movers := v.Movers
 	var moverBody ui.Node
 	if len(movers) == 0 {
 		moverBody = P(css.Class("empty"), uistate.T("nws.moversEmpty"))
@@ -388,11 +383,11 @@ func nwsChangedSection(v nwsView) ui.Node {
 		for _, m := range movers {
 			row := m
 			mrows = append(mrows, ui.CreateElement(nwsDrillRow, nwsDrillRowProps{
-				TestID: "nws-mover-row", DataKey: "data-account", DataVal: row.Acct.ID,
-				Label: row.Acct.Name, Span: 3,
+				TestID: "nws-mover-row", DataKey: "data-account", DataVal: row.ID,
+				Label: row.Name, Span: 3,
 				Cells: []ui.Node{
-					Text(row.Acct.Name),
-					Td(selectorTypeLabel(row.Acct.Type)),
+					Text(row.Name),
+					Td(selectorTypeLabel(row.Type)),
 					nwsWindowMoveCell(row, v.Base),
 				},
 				Panel: nwsAccountPanel(row, v),
@@ -415,75 +410,38 @@ func nwsChangedSection(v nwsView) ui.Node {
 		moverBody,
 	)
 	return nwsDetailSection("nws-01", "01", uistate.T("nws.secChanged"),
-		uistate.T("nws.secChangedNote", nwsWindowSpan(v.Months)), nwsBridgeExplain(), body)
+		uistate.T("nws.secChangedNote", nwsWindowSpan(v.Window.Months)), nwsBridgeExplain(), body)
 }
 
 // nwsSideSection renders §02 / §03: a side's composition followed by EVERY
 // account on that side. Shares are normalized WITHIN the side, so the largest
 // holding sets the scale for its own side only.
 func nwsSideSection(v nwsView, asset bool) ui.Node {
-	p := v.Latest()
-	var (
-		order  []balancesheet.Bucket
-		total  int64
-		rows   []nwsAcctRow
-		id     = "nws-03"
-		num    = "03"
-		titleK = "nws.secOwe"
-		noteK  = "nws.secOweNote"
-	)
+	side, id, num, titleK, noteK := v.Owe, "nws-03", "03", "nws.secOwe", "nws.secOweNote"
 	if asset {
-		order, total, rows = balancesheet.AssetBuckets, p.AssetsMinor, v.Assets()
-		id, num, titleK, noteK = "nws-02", "02", "nws.secOwn", "nws.secOwnNote"
-	} else {
-		order, total, rows = balancesheet.LiabilityBuckets, p.LiabilitiesMinor, v.Liabilities()
+		side, id, num, titleK, noteK = v.Own, "nws-02", "02", "nws.secOwn", "nws.secOwnNote"
 	}
-	amounts := p.Liabilities
-	if asset {
-		amounts = p.Assets
-	}
-
-	// Largest-remainder shares on both tables below, so each column of
-	// percentages adds to exactly 100 rather than to 98 or 99.
-	compParts := make([]int64, len(order))
-	for i, bkt := range order {
-		compParts[i] = amounts[bkt]
-	}
-	compShares := balancesheet.Shares(compParts, total)
 
 	compRows := []any{}
-	for i, bkt := range order {
-		amt := amounts[bkt]
-		if amt == 0 {
-			continue
-		}
-		share := compShares[i]
+	for _, part := range side.Parts {
 		compRows = append(compRows, Tr(Attr("data-testid", "nws-comp-row"),
-			Td(nwsBucketLabel(bkt)),
-			Td(nwsShareBar(share, asset)),
-			Td(css.Class("nws-num"), fmt.Sprintf("%d%%", share)),
-			nwsMoneyCell(amt, v.Base),
+			Td(nwsBucketLabel(part.Bucket)),
+			Td(nwsShareBar(part.Percent, asset)),
+			Td(css.Class("nws-num"), fmt.Sprintf("%d%%", part.Percent)),
+			nwsMoneyCell(part.Amount.Amount, v.Base),
 		))
 	}
 
-	acctParts := make([]int64, len(rows))
-	for i, r := range rows {
-		acctParts[i] = r.SideMinor
-	}
-	acctShares := balancesheet.Shares(acctParts, total)
-
 	acctRows := []any{}
-	for i, r := range rows {
-		share := acctShares[i]
-		row := r
+	for _, row := range side.Accounts {
 		acctRows = append(acctRows, ui.CreateElement(nwsDrillRow, nwsDrillRowProps{
-			TestID: "nw-acct-row", DataKey: "data-account", DataVal: row.Acct.ID,
-			Label: row.Acct.Name, Span: 5,
+			TestID: "nw-acct-row", DataKey: "data-account", DataVal: row.ID,
+			Label: row.Name, Span: 5,
 			Cells: []ui.Node{
-				Text(row.Acct.Name),
-				Td(selectorTypeLabel(row.Acct.Type)),
-				Td(nwsShareBar(share, asset)),
-				nwsMoneyCell(row.SideMinor, v.Base),
+				Fragment(Text(row.Name), nwsLeftOut(row)),
+				Td(selectorTypeLabel(row.Type)),
+				Td(nwsShareBar(row.Percent, asset)),
+				Td(css.Class("nws-num"), fmtMoney(nwsWorth(row, asset))),
 				nwsWindowMoveCell(row, v.Base),
 			},
 			Panel: nwsAccountPanel(row, v),
@@ -500,7 +458,7 @@ func nwsSideSection(v nwsView, asset bool) ui.Node {
 	}
 
 	var body ui.Node
-	if len(rows) == 0 {
+	if len(side.Accounts) == 0 {
 		empty := P(css.Class("empty"), uistate.T("nw.ownEmpty"))
 		if !asset {
 			empty = P(css.Class("empty"), Attr("data-testid", "nw-debt-free"), uistate.T("nw.debtFree"))
@@ -517,7 +475,7 @@ func nwsSideSection(v nwsView, asset bool) ui.Node {
 			),
 			// Every account on this side, listed. No "+2 more".
 			P(css.Class("nws-sec-note"), Style(map[string]string{"margin": "var(--space-4) 0 var(--space-2)"}),
-				uistate.T("nws.sideAccounts", len(rows))),
+				uistate.T("nws.sideAccounts", len(side.Accounts))),
 			Div(css.Class("nws-scroll"),
 				Table(css.Class("nws-table"),
 					Thead(Tr(Th(uistate.T("nws.colAccount")), Th(uistate.T("nws.colKind")), Th(""),
@@ -529,7 +487,31 @@ func nwsSideSection(v nwsView, asset bool) ui.Node {
 		)
 	}
 	return nwsDetailSection(id, num, uistate.T(titleK),
-		uistate.T(noteK, fmtMoney(money.New(total, v.Base))), action, body)
+		uistate.T(noteK, fmtMoney(side.Total)), action, body)
+}
+
+// nwsWorth is the amount of an account on its side. Without an exchange rate it stays in the
+// account's own currency.
+func nwsWorth(row networth.Account, asset bool) money.Money {
+	switch {
+	case row.Rated:
+		return row.Worth
+	case asset:
+		return row.Balance
+	}
+	return row.Balance.Neg()
+}
+
+// nwsLeftOut says why an account in the list is not part of the total.
+func nwsLeftOut(row networth.Account) ui.Node {
+	key := "nws.leftOutChoice"
+	switch {
+	case row.Counted:
+		return Fragment()
+	case !row.ExcludeFromNetWorth:
+		key = "nws.leftOutNoRate"
+	}
+	return Div(css.Class("nws-sec-note"), Style(map[string]string{"margin": "0"}), Attr("data-testid", "nws-left-out"), uistate.T(key))
 }
 
 // nwsShareBar delegates to the shared uiw.ProgressBar component.
@@ -548,11 +530,6 @@ func nwsShareBar(share int64, asset bool) ui.Node {
 // nwsHistorySection (04) is the window month by month: the mirrored chart
 // again, then the figures behind it.
 func nwsHistorySection(v nwsView) ui.Node {
-	if v.SeriesErr != nil {
-		return nwsDetailSection("nws-04", "04", uistate.T("nws.secHistory"),
-			uistate.T("nws.secHistoryNote"), nil,
-			P(css.Class("nws-drill-note"), Attr("data-testid", "nws-history-unavailable"), uistate.T("networth.unavailable")))
-	}
 	body := Fragment(
 		nwsSides(v),
 		nwsMilestones(v),
@@ -587,14 +564,14 @@ func nwsHistoryTable(p nwsHistoryTableProps) ui.Node {
 	}
 	rows := make([]any, 0, len(v.Points))
 	if open.Get() {
-		for _, pt := range v.Points {
+		for i, pt := range v.Points {
 			// The table sets its OWN date format. It used to borrow the chart's
 			// thinned axis captions and fall back to a different format wherever
 			// one was blank, which mixed "Jul 21" and "Sep 2021" down the same
 			// column. A cell has no width pressure and must not inherit an
 			// axis's density compromises.
 			rows = append(rows, Tr(Attr("data-testid", "nws-history-row"),
-				Td(pt.At.Format("Jan 2006")),
+				Td(nwsPointMonth(v, i, "Jan 2006")),
 				nwsMoneyCell(pt.AssetsMinor, v.Base),
 				nwsMoneyCell(pt.LiabilitiesMinor, v.Base),
 				nwsMoneyCell(pt.NetMinor, v.Base),
@@ -690,10 +667,10 @@ func nwsMilestoneList(p nwsMilestoneListProps) ui.Node {
 	open := ui.UseState(false)
 	toggle := ui.UseEvent(Prevent(func() { open.Set(!open.Get()) }))
 
-	ms := balancesheet.Milestones(v.Points)
+	ms := v.Pace.Marks
 	whenOf := func(i int) string {
 		if i < len(v.Points) {
-			return v.Points[i].At.Format("January 2006")
+			return nwsPointMonth(v, i, "January 2006")
 		}
 		return ""
 	}

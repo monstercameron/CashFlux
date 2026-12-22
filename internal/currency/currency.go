@@ -163,6 +163,12 @@ func (r Rates) rateToBase(code string) (money.Rate, error) {
 	return exact, nil
 }
 
+// Has reports whether amounts in a currency can be converted to the base currency.
+func (r Rates) Has(code string) bool {
+	_, err := r.rateToBase(code)
+	return err == nil
+}
+
 // ToBase converts a Money value into the base currency of the rate table.
 func (r Rates) ToBase(m money.Money) (money.Money, error) {
 	return r.Convert(m, r.Base)

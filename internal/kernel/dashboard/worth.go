@@ -59,7 +59,7 @@ func (f *facts) position(accounts []domain.Account) (Worth, error) {
 		NoRate: snapshot.ExcludedAccounts, ByChoice: snapshot.ExcludedByChoice,
 	}
 	for _, account := range accounts {
-		if account.CountsInNetWorth() && account.Currency != f.rates.Base && f.hasRate(account.Currency) {
+		if account.CountsInNetWorth() && account.Currency != f.rates.Base && f.rates.Has(account.Currency) {
 			out.Converted = true
 		}
 	}
@@ -69,7 +69,7 @@ func (f *facts) position(accounts []domain.Account) (Worth, error) {
 // history returns net worth at the start of months up to and including last, then now. Accounts
 // without an exchange rate are left out and their currencies listed.
 func (f *facts) history(last time.Time, months int) ([]Point, []string, error) {
-	accounts, missing := f.convertible(f.accounts)
+	accounts, missing := ledger.Convertible(f.accounts, f.rates)
 	days := make([]time.Time, 0, months+1)
 	for i := months - 1; i >= 0; i-- {
 		days = append(days, dateutil.AddMonths(last, -i))

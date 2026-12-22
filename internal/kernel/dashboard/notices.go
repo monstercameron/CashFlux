@@ -8,6 +8,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/freshness"
 	"github.com/monstercameron/CashFlux/internal/insights"
+	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/recap"
 )
 
@@ -82,10 +83,10 @@ func (f *facts) recap() (*Recap, error) {
 	day := f.anchor()
 	month := dateutil.MonthStart(day)
 	next := dateutil.AddMonths(month, 1)
-	ledger, _ := f.between(f.ledger, dateutil.AddMonths(month, -recap.TypicalLookbackMonths), next)
+	typical, _ := f.between(f.ledger, dateutil.AddMonths(month, -recap.TypicalLookbackMonths), next)
 	_, noRate := f.between(f.ledger, dateutil.AddMonths(month, -1), next)
-	accounts, noBalance := f.convertible(f.accounts)
-	facts, err := recap.Compute(day, ledger, f.transactions, accounts, f.rates)
+	accounts, noBalance := ledger.Convertible(f.accounts, f.rates)
+	facts, err := recap.Compute(day, typical, f.transactions, accounts, f.rates)
 	if err != nil {
 		return nil, err
 	}

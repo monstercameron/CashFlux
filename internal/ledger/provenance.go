@@ -54,3 +54,13 @@ func BalanceProvenance(accountID string, txns []domain.Transaction, isAdjustment
 		return ProvenanceDerived, newest.Date
 	}
 }
+
+// StatedBalances recognizes the transactions with which a person said what a balance is, as opposed
+// to money that moved: balance checkpoints, and older corrections, which can only be told by the
+// description the app gave them in the person's language.
+func StatedBalances(description string) func(domain.Transaction) bool {
+	return func(txn domain.Transaction) bool {
+		return txn.IsBalanceCheckpoint() ||
+			txn.Source == domain.TxnSourceManual && description != "" && txn.Desc == description
+	}
+}

@@ -3,8 +3,6 @@
 package dashboard
 
 import (
-	"maps"
-	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
@@ -12,7 +10,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/freshness"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/revalue"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/scope"
 )
 
@@ -63,12 +62,7 @@ func read(r kernel.Reader, now, today time.Time, view View) (*facts, error) {
 	if err != nil {
 		return nil, err
 	}
-	f.rates = currency.Rates{Base: settings.BaseCurrency, Rates: settings.FXRates}
-	overrides := make(freshness.Windows, len(settings.FreshnessOverrides))
-	for kind, days := range settings.FreshnessOverrides {
-		overrides[domain.AccountType(kind)] = days
-	}
-	f.windows = freshness.DefaultWindows().Merge(revalue.DefaultCadences()).Merge(overrides)
+	f.rates, f.windows = kernelread.Rates(settings), kernelread.FreshnessWindows(settings)
 	if err := f.records(); err != nil {
 		return nil, err
 	}
@@ -110,47 +104,10 @@ func (f *facts) records() (err error) {
 	return err
 }
 
-// hasRate reports whether amounts in a currency can be part of a total.
-func (f *facts) hasRate(code string) bool {
-	if code == "" || code == f.rates.Base {
-		return true
-	}
-	rate, ok := f.rates.Rates[code]
-	return ok && rate > 0
-}
-
-// convertible leaves out the accounts without an exchange rate and lists their currencies.
-func (f *facts) convertible(accounts []domain.Account) ([]domain.Account, []string) {
-	kept := make([]domain.Account, 0, len(accounts))
-	missing := map[string]bool{}
-	for _, account := range accounts {
-		switch {
-		case !account.CountsInNetWorth():
-		case f.hasRate(account.Currency):
-			kept = append(kept, account)
-		default:
-			missing[account.Currency] = true
-		}
-	}
-	return kept, slices.Sorted(maps.Keys(missing))
-}
-
 // between keeps the transactions dated in [start, end) that have an exchange rate, and lists the
 // currencies of those that have none and would have counted as income or spending.
-func (f *facts) between(ledger budgeting.NettedLedger, start, end time.Time) (budgeting.NettedLedger, []string) {
-	kept := make(budgeting.NettedLedger, 0, len(ledger))
-	missing := map[string]bool{}
-	for _, txn := range ledger {
-		if txn.Date.Before(start) || !txn.Date.Before(end) {
-			continue
-		}
-		if f.hasRate(txn.Amount.Currency) {
-			kept = append(kept, txn)
-		} else if !txn.IsTransfer() && txn.CountsInReports() && !txn.Amount.IsZero() {
-			missing[txn.Amount.Currency] = true
-		}
-	}
-	return kept, slices.Sorted(maps.Keys(missing))
+func (f *facts) between(netted budgeting.NettedLedger, start, end time.Time) (budgeting.NettedLedger, []string) {
+	return ledger.ConvertibleBetween(netted, f.rates, start, end)
 }
 
 // categoryName returns a category's name, empty when it has none.

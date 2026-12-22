@@ -2569,7 +2569,6 @@ var english = Catalog{
 	"reports.sectionTrends":   "Trends over recent periods",
 	"reports.covering":        "Covering %s – %s · compared with %s – %s",
 	"reports.trendHint":       "Net cash flow over the last %d periods.",
-	"reports.nwTrendMonthly":  "Net worth over the last %d months. Always shown on a monthly cadence, independent of the selected period.",
 	"reports.byCategory":      "Spending by category",
 	"reports.rollupOn":        "Show sub-categories",
 	"reports.rollupOff":       "Roll up sub-categories",
@@ -2631,7 +2630,6 @@ var english = Catalog{
 	"reports.viewNetWorth":        "Net worth",
 	"reports.viewAccounts":        "View accounts",         // R52(b): drill from net-worth composition to /accounts
 	"reports.viewTransactions":    "View transactions",     // R52(b): drill from payees/expenses cards to /transactions
-	"reports.assetsVsLiabilities": "Assets vs liabilities", // R52: balance-sheet composition bar
 	"reports.viewAdvanced":        "Advanced",
 	// Per-tab empty states: shown when a selected report tab has no data to display,
 	// so the area below the tabs never goes silently blank.

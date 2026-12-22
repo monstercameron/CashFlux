@@ -5,13 +5,8 @@
 package screens
 
 import (
-	"time"
-
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
-	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/freshness"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
@@ -35,8 +30,7 @@ import (
 
 // nwsQualityProps carries the assessed disclosure into the component.
 type nwsQualityProps struct {
-	Q    balancesheet.Quality
-	Base string
+	Q balancesheet.Quality
 	// App backs the guided "confirm these are still current" action.
 	App *appstate.App
 	// AsOfLine is the "your balance sheet as of X" sentence the trigger sits
@@ -189,35 +183,6 @@ func nwsQuality(p nwsQualityProps) ui.Node {
 			),
 		),
 	)
-}
-
-// nwsAssessQuality binds the pure assessment to the app's OWN notions of stale
-// and of a hand-set balance, rather than inventing second opinions about
-// either: freshness.IsStale with the household's windows, and
-// ledger.BalanceProvenance's adjusted/opening kinds.
-func nwsAssessQuality(v nwsView) balancesheet.Quality {
-	app := appstate.Default
-	if app == nil {
-		return balancesheet.Quality{}
-	}
-	windows := app.FreshnessWindows()
-	txns := app.Transactions()
-	isAdj := isBalanceAdjustment
-	return balancesheet.AssessQuality(balancesheet.QualityInput{
-		Accounts: app.Accounts(),
-		Txns:     txns,
-		Rates:    v.Rates,
-		Now:      time.Now(),
-		IsStale: func(a domain.Account) bool {
-			return freshness.IsStale(a, windows, time.Now())
-		},
-		IsManual: func(a domain.Account) bool {
-			kind, _ := ledger.BalanceProvenance(a.ID, txns, isAdj)
-			return kind == ledger.ProvenanceAdjusted || kind == ledger.ProvenanceOpening
-		},
-		ExcludedByChoice: len(v.Snapshot.ExcludedByChoice),
-		ExcludedNoRate:   len(v.Snapshot.ExcludedAccounts),
-	})
 }
 
 // joinAnd renders a short list as "EUR and GBP" / "EUR, GBP and JPY".

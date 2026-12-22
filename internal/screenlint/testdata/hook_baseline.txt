@@ -83,7 +83,6 @@ screens/memberaddform.go:memberAddForm
 screens/members.go:membersBody
 screens/members_lane5.go:membersLeavePreview
 screens/monthly_review.go:MonthlyReviewCard
-screens/networth.go:NetWorthPanel
 screens/networth_drill.go:nwsDrillRow
 screens/networth_page.go:NetWorth
 screens/notifications.go:notifyRow

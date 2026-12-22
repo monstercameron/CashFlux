@@ -405,11 +405,6 @@ func TestComputeRejectsMonetaryOverflowWithoutPartialReport(t *testing.T) {
 			context: "net-worth delta",
 		},
 		{
-			name:    "liability minimum magnitude",
-			in:      Input{Accounts: []domain.Account{liabilityWith("a", math.MinInt64)}, Rates: rates(), Since: since, Until: until},
-			context: "since liability magnitude",
-		},
-		{
 			name:    "transaction minimum magnitude",
 			in:      Input{Accounts: []domain.Account{asset("a", "a")}, Txns: []domain.Transaction{txn("minimum", "a", 12, math.MinInt64, "", "")}, Rates: rates(), Since: since, Until: until},
 			context: "transaction minimum magnitude",
@@ -426,7 +421,7 @@ func TestComputeRejectsMonetaryOverflowWithoutPartialReport(t *testing.T) {
 		},
 		{
 			name:    "spending total after representable net-worth movement",
-			in:      Input{Accounts: []domain.Account{liabilityWith("a1", math.MaxInt64), liabilityWith("a2", 0)}, Txns: []domain.Transaction{txn("expense-max", "a1", 12, -math.MaxInt64, "", "food"), txn("expense-one", "a2", 12, -1, "", "food")}, Rates: rates(), Since: since, Until: until},
+			in:      Input{Accounts: []domain.Account{liabilityWith("a1", math.MaxInt64), liabilityWith("a2", -1)}, Txns: []domain.Transaction{txn("expense-max", "a1", 12, -math.MaxInt64, "", "food"), txn("expense-one", "a2", 12, -1, "", "food")}, Rates: rates(), Since: since, Until: until},
 			context: "spending total",
 		},
 		{

@@ -6,10 +6,12 @@ package screens
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
+	"github.com/monstercameron/CashFlux/internal/kernel/networth"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
@@ -165,9 +167,6 @@ func nwsGapPath(upper, lower []int64, s nwsGapScale) string {
 // regions named where they sit, and the net worth called out at the right end —
 // plus the composition strips for both sides.
 func nwsSides(v nwsView) ui.Node {
-	if v.SeriesErr != nil {
-		return P(css.Class("empty"), Attr("data-testid", "nws-sides-unavailable"), uistate.T("networth.unavailable"))
-	}
 	pts := v.Points
 	if len(pts) < 2 {
 		return P(css.Class("empty"), Attr("data-testid", "nws-sides-empty"), uistate.T("nws.sidesEmpty"))
@@ -209,7 +208,6 @@ func nwsSides(v nwsView) ui.Node {
 			Attr("x1", "0"), Attr("x2", fmt.Sprintf("%.0f", nwsSidesW)),
 			Attr("y1", fmt.Sprintf("%.3f", y)), Attr("y2", fmt.Sprintf("%.3f", y))))
 	}
-	pace := balancesheet.BuildPace(pts)
 	kids = append(kids,
 		Path(ClassStr(gapCls), Attr("d", nwsGapPath(assets, liabs, scale))),
 		Polyline(css.Class("nws-line-assets"), Attr("fill", "none"),
@@ -221,7 +219,7 @@ func nwsSides(v nwsView) ui.Node {
 	)
 	// The crossings, marked where they actually happened, over the gap they
 	// happened in.
-	kids = append(kids, nwsMarkNodes(pts, pace.Marks, scale)...)
+	kids = append(kids, nwsMarkNodes(pts, v.Pace.Marks, scale)...)
 
 	// Y axis: the tick values as real HTML in the gutter, so they stay crisp
 	// under the stretched viewBox and are readable by assistive tech.
@@ -315,7 +313,7 @@ func nwsSides(v nwsView) ui.Node {
 			Div(xaxis...),
 			// The rail shares the plot's x scale, so it must sit inside the
 			// same box: a rung is directly beneath the mark it names.
-			nwsPaceRail(v, pace),
+			nwsPaceRail(v),
 			ends,
 			// A truncated axis is disclosed in words as well as shown on the
 			// scale — the same rule THE BRIDGE follows.
@@ -324,10 +322,8 @@ func nwsSides(v nwsView) ui.Node {
 				uistate.T("nws.sidesFloor", fmtMoney(money.New(int64(scale.lo), v.Base)))),
 		),
 		Div(css.Class("nws-strips"),
-			nwsStrip(true, uistate.T("nws.stripOwn"), balancesheet.AssetBuckets,
-				last.Assets, last.AssetsMinor, v.Base),
-			nwsStrip(false, uistate.T("nws.stripOwe"), balancesheet.LiabilityBuckets,
-				last.Liabilities, last.LiabilitiesMinor, v.Base),
+			nwsStrip(true, uistate.T("nws.stripOwn"), v.Own),
+			nwsStrip(false, uistate.T("nws.stripOwe"), v.Owe),
 		),
 	)
 }
@@ -386,8 +382,8 @@ const nwsPaceRungMinPct = 12.0
 // nwsPaceRail renders the progress rail: the round figures reached, placed at
 // the moment they were reached, with each leg's duration written in the gap it
 // took.
-func nwsPaceRail(v nwsView, pace balancesheet.Pace) ui.Node {
-	n := len(v.Points)
+func nwsPaceRail(v nwsView) ui.Node {
+	n, pace := len(v.Points), v.Pace
 	if n < 2 || len(pace.Rungs) == 0 {
 		return Fragment()
 	}
@@ -437,7 +433,7 @@ func nwsPaceRail(v nwsView, pace balancesheet.Pace) ui.Node {
 			Style(map[string]string{"left": fmt.Sprintf("%.3f%%", xPct(r.AtIndex))}),
 			Span(css.Class("nws-pace-dot"), Attr("aria-hidden", "true")),
 			Span(css.Class("nws-pace-value"), fmtMoneyCompact(money.New(r.ValueMinor, v.Base))),
-			Span(css.Class("nws-pace-when"), v.Points[r.AtIndex].At.Format("Jan 06")),
+			Span(css.Class("nws-pace-when"), nwsPointMonth(v, r.AtIndex, "Jan 06")),
 		))
 	}
 
@@ -600,38 +596,31 @@ func nwsSpreadLabels(tops []float64) []float64 {
 // what the side is made of, right now, at exact figures. Shares are of THIS
 // side only — which is the direct fix for a $304k property holding reducing
 // every other bar on the page to a stub.
-func nwsStrip(asset bool, title string, order []balancesheet.Bucket, amounts map[balancesheet.Bucket]int64, total int64, base string) ui.Node {
+func nwsStrip(asset bool, title string, side networth.Side) ui.Node {
+	if side.Total.IsZero() {
+		return Fragment()
+	}
+	order := balancesheet.LiabilityBuckets
+	if asset {
+		order = balancesheet.AssetBuckets
+	}
 	segs := []any{css.Class("nws-strip-bar")}
 	keys := []any{css.Class("nws-strip-key")}
-	// Largest-remainder shares, so the key's percentages add to exactly 100.
-	parts := make([]int64, len(order))
-	for i, b := range order {
-		parts[i] = amounts[b]
-	}
-	shares := balancesheet.Shares(parts, total)
-	for i, b := range order {
-		amt := amounts[b]
-		if amt == 0 {
-			continue
-		}
-		share := shares[i]
-		tone := nwsToneClass(asset, i)
+	for _, part := range side.Parts {
+		tone := nwsToneClass(asset, slices.Index(order, part.Bucket))
 		segs = append(segs, Div(ClassStr("nws-strip-seg "+tone),
-			Attr("title", fmt.Sprintf("%s · %s", nwsBucketLabel(b), fmtMoney(money.New(amt, base)))),
-			Style(map[string]string{"width": fmt.Sprintf("%d%%", share)})))
+			Attr("title", fmt.Sprintf("%s · %s", nwsBucketLabel(part.Bucket), fmtMoney(part.Amount))),
+			Style(map[string]string{"width": fmt.Sprintf("%d%%", max(part.Percent, 0))})))
 		keys = append(keys, Span(css.Class("nws-legend-item"),
 			Span(ClassStr("nws-legend-dot "+tone)),
-			Span(uistate.T("nws.legendEntry", nwsBucketLabel(b), fmtMoney(money.New(amt, base)), share)),
+			Span(uistate.T("nws.legendEntry", nwsBucketLabel(part.Bucket), fmtMoney(part.Amount), part.Percent)),
 		))
-	}
-	if total == 0 {
-		return Fragment()
 	}
 	return Div(css.Class("nws-strip"), Attr("data-testid", "nws-strip"),
 		Div(css.Class("nws-strip-head"),
 			Span(ClassStr("nws-strip-swatch "+nwsToneClass(asset, 0))),
 			Span(css.Class("nws-strip-title"), title),
-			Span(css.Class("nws-strip-total"), fmtMoney(money.New(total, base))),
+			Span(css.Class("nws-strip-total"), fmtMoney(side.Total)),
 		),
 		Div(segs...),
 		Div(keys...),

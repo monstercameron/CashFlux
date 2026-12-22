@@ -214,7 +214,7 @@ func TestAssistantDataDecisionGettersPreserveDefaultsAndLegacyMigration(t *testi
 	if c := uistate.ReportsConfigGet(); c.View != "categories" || !c.YoY || !c.Rollup {
 		t.Fatal(c)
 	}
-	if c := uistate.NetWorthConfigGet(); c.TrendMonths != 0 {
+	if c := netWorthChoice(); c.Months != 0 {
 		t.Fatal(c)
 	}
 	if n := uistate.LoadLearnThreshold(); n != 5 {
@@ -226,7 +226,7 @@ func TestAssistantDataDecisionGettersPreserveDefaultsAndLegacyMigration(t *testi
 	if c := uistate.ReportsConfigGet(); c.View != "overview" || c.YoY || c.Rollup {
 		t.Fatal(c)
 	}
-	if c := uistate.NetWorthConfigGet(); c.TrendMonths != 6 {
+	if c := netWorthChoice(); c.Months != 6 {
 		t.Fatal(c)
 	}
 	if p := uistate.LoadSubsDetectPrefs(); p.MinOccurrences != 0 || p.MinOccurrencesOrDefault() != 2 {

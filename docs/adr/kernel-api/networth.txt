@@ -1,6 +1,103 @@
 The exported API of internal/kernel/networth. Written by: go run ./tools/kernelgate -update
 
+const AllTime
+const ProblemWindow
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
-type API interface{}
+func Windows() []int
+type API interface {
+// Report returns everything the page shows. The short and the full view read the same report,
+// so they cannot disagree.
+Report(ctx context.Context, view View) (Report, error)
+// Choice returns how the page was last left.
+Choice(ctx context.Context) (Choice, error)
+// Choose remembers how the page is left.
+Choose(ctx context.Context, choice Choice) (kernel.Receipt, error)
+}
+type Account struct {
+domain.Account
+// Balance is what the account adds to net worth, in its own currency. Debts are negative.
+Balancemoney.Money
+// Rated is false without an exchange rate. Only Balance is known then.
+Ratedbool
+// Counted is false for an account that is not part of the figures.
+Countedbool
+// Worth is the balance as an amount of its side: what is owned, or what is owed.
+Worthmoney.Money
+Percentint64
+// Start and End are what it added to net worth around the window, and Move the difference.
+// Flow is the money that moved, Adjusted the changes that somebody stated.
+Start, End, Move, Flow, Adjustedmoney.Money
+// Stated reports that the balance is somebody's word and not the sum of transactions.
+Statedbool
+}
+type Cause struct {
+Legattribution.LegKind
+// Percent is its part of everything that moved, up or down.
+Percentint64
+}
+type Choice struct {
+Monthsint
+// Full is the numbered document instead of the overview.
+Fullbool
+}
+type Part struct {
+Bucketbalancesheet.Bucket
+Amountmoney.Money
+Percentint64
+}
+type Report struct {
+Todaytime.Time
+// Empty means there is no account in use, and nothing below is filled in.
+Emptybool
+WindowWindow
+
+Net, Assets, Debtskernel.Total
+// NoRate and ByChoice name the accounts that are not in the figures.
+NoRate, ByChoice[]string
+
+// Bridge splits the change over the window into steps that add up to it exactly.
+Bridgeattribution.Bridge
+// Cause is the largest step, nil when nothing moved.
+Cause*Cause
+// Points is the balance sheet at the start of each month of the window, and at the end of today.
+Points[]balancesheet.Point
+// Pace tells which round figures were reached, how fast, and what else is worth marking.
+Pacebalancesheet.Pace
+
+Own, OweSide
+// Movers are the accounts whose balance changed over the window, most first.
+Movers[]Account
+
+Healthbalancesheet.Health
+// Cash is what can be spent at once.
+Cashmoney.Money
+TypicalTypical
+// Quality is what the figures rest on.
+Qualitybalancesheet.Quality
+}
+type Side struct {
+Totalmoney.Money
+// Parts leaves out kinds without an amount. Percentages add up to 100.
+Parts[]Part
+// Accounts are all accounts of the side, largest first; those not in the figure come last.
+Accounts[]Account
+}
+type Typical struct {
+Spendingkernel.Total
+// Months is how many months it is the average of. Without any it is unknown.
+Monthsint
+}
+type View struct {
+// Months is the length of the window, one of Windows.
+Monthsint
+// Adjustment is the description the app gives to balance corrections, in the person's language.
+Adjustmentstring
+}
+type Window struct {
+Monthsint
+// Span is the number of calendar months covered, also when Months is AllTime.
+Spanint
+From, Totime.Time
+}
