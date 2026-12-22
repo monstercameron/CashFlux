@@ -217,8 +217,10 @@ func TestReverseTakesAlongWhatHasToGo(t *testing.T) {
 	}
 	refused := errors.New("shown something else")
 	if _, err := f.Reverse(t.Context(), parent.EntryID, func(tx *kernel.Tx, r kernel.Reversal) error {
-		if all, err := kernel.List(tx, kernel.Categories); err != nil || len(all) != 1 || len(r.Entries) != 3 {
-			t.Errorf("agree sees %+v, %v", all, err)
+		now, errNow := kernel.List(tx, kernel.Categories)
+		after, errAfter := kernel.List(r.After(), kernel.Categories)
+		if err := errors.Join(errNow, errAfter); err != nil || len(now) != 3 || len(after) != 1 || len(r.Entries) != 3 {
+			t.Errorf("agree sees %+v and then %+v, %v", now, after, err)
 		}
 		return refused
 	}); !errors.Is(err, refused) || len(kerneltest.All(t, f, kernel.Categories)) != 3 {
@@ -306,6 +308,11 @@ func TestObstacles(t *testing.T) {
 				return err
 			}}).EntryID
 		}, kernel.NoValues},
+		{"with another way back", func(t *testing.T, f *kerneltest.Fixture) string {
+			cmd := put("test.repair", category("a", "A"))
+			cmd.Final = "test.final"
+			return do(t, f, cmd).EntryID
+		}, kernel.Final},
 		{"too old", func(t *testing.T, f *kerneltest.Fixture) string {
 			id := do(t, f, put("test.add", category("a", "A"))).EntryID
 			f.Clock.Set(f.Now().AddDate(0, 0, 91))
@@ -346,10 +353,91 @@ func TestObstacles(t *testing.T) {
 			if got := reversal(t, f, id); got.Obstacle != tt.want || got.ObstacleTable == "" || got.ObstacleID == "" {
 				t.Errorf("got %q for %s %q, want %q", got.Obstacle, got.ObstacleTable, got.ObstacleID, tt.want)
 			}
-			if _, err := f.Reverse(t.Context(), id, yes); problem(err) != kernel.ProblemUndo+string(tt.want) || !reflect.DeepEqual(before, f.Store.Dump()) {
+			// A page asks about the entry alone first. What it is told is what an undo says, unless the
+			// records are in the way.
+			alone := tt.want
+			if tt.want == kernel.InUse || tt.want == kernel.ChangedSince {
+				alone = kernel.NoObstacle
+			}
+			entry, _ := auditlog.NewTrail(entries(t, f)).Entry(id)
+			if got := kernel.ObstacleOf(entry, f.Now()); got != alone {
+				t.Errorf("the entry alone says %q, want %q", got, alone)
+			}
+			code := kernel.ProblemUndo + string(tt.want)
+			if tt.want == kernel.Final {
+				code = "test.final" // in its own words
+			}
+			if _, err := f.Reverse(t.Context(), id, yes); problem(err) != code || !reflect.DeepEqual(before, f.Store.Dump()) {
 				t.Errorf("got %v", err)
 			}
 		})
+	}
+}
+
+// What a plan shows is what the undo leaves, with reactions registered and undoing on.
+func TestAfterIsWhatTheUndoLeaves(t *testing.T) {
+	f := kerneltest.New(t, func(c *kernel.Config) {
+		c.Reactions = []kernel.Hook{{Name: "test.shout", Tables: []string{"categories"}, Run: func(tx *kernel.Tx) error {
+			return kernel.SetValue(tx, kernel.Values, "plan.framework", `"changed at `+tx.Now().String()+`"`)
+		}}}
+	})
+	added := do(t, f, put("test.add", category("a", "A")))
+	f.Clock.Set(f.Now().Add(time.Hour))
+	do(t, f, rename("a", func(string) string { return "B" }))
+	for range 3 { // undo, put back, undo
+		var categories []domain.Category
+		var value string
+		if _, err := f.Reverse(t.Context(), added.EntryID, func(_ *kernel.Tx, r kernel.Reversal) (err error) {
+			var errValue error
+			categories, err = kernel.List(r.After(), kernel.Categories)
+			value, _, errValue = kernel.Value(r.After(), kernel.Values, "plan.framework")
+			return errors.Join(err, errValue)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		left, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (string, error) {
+			value, _, err := kernel.Value(r, kernel.Values, "plan.framework")
+			return value, err
+		})
+		if err != nil || left != value || !slices.Equal(called(categories), called(kerneltest.All(t, f, kernel.Categories))) {
+			t.Errorf("the plan said %v and %q, it left %v and %q (%v)", categories, value, kerneltest.All(t, f, kernel.Categories), left, err)
+		}
+	}
+	if _, err := f.Reverse(t.Context(), added.EntryID, func(tx *kernel.Tx, _ kernel.Reversal) error {
+		return kernel.Put(tx, kernel.Categories, category("b", "B"))
+	}); !errors.Is(err, kernel.ErrInternal) {
+		t.Errorf("agreeing wrote something: %v", err)
+	}
+}
+
+func called(categories []domain.Category) []string {
+	var out []string
+	for _, c := range categories {
+		out = append(out, c.Name)
+	}
+	return out
+}
+
+// Recorded says that a record is untouched exactly when an undo does not find it changed.
+func TestRecorded(t *testing.T) {
+	f := kerneltest.New(t)
+	id := do(t, f, put("test.add", category("a", "A"))).EntryID
+	untouched := func() bool {
+		ok, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (bool, error) {
+			_, ok, err := kernel.Recorded(r, entries(t, f)[0].Changes[0])
+			return ok, err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if !untouched() || reversal(t, f, id).Obstacle != kernel.NoObstacle {
+		t.Error("a record as its change left it counts as changed")
+	}
+	f.Store.Write(t, "categories", "a", category("a", "B"))
+	if untouched() || reversal(t, f, id).Obstacle != kernel.ChangedSince {
+		t.Error("a changed record counts as untouched")
 	}
 }
 
@@ -490,6 +578,29 @@ func TestUndoFromTheMessageTakesNothingElseBack(t *testing.T) {
 	}
 	if _, err := f.Undo(t.Context(), undo); !errors.Is(err, kernel.ErrConflict) {
 		t.Errorf("redoing twice: %v", err)
+	}
+}
+
+// A command that says its way back is another one has no undo in its message either, and one that
+// changed too much says that its message is the only chance.
+func TestReceiptSaysWhetherThereIsAnUndo(t *testing.T) {
+	f := kerneltest.New(t)
+	cmd := put("test.repair", category("a", "A"))
+	cmd.Final = "test.final"
+	receipt := do(t, f, cmd)
+	if _, err := f.Undo(t.Context(), receipt); receipt.Final != "test.final" || receipt.OnlyNow || problem(err) != "test.final" {
+		t.Errorf("got %+v, %v", receipt, err)
+	}
+	kerneltest.Seed(t, f, kernel.Artifacts, domain.Artifact{ID: "a", Name: "photo.png", Bytes: make([]byte, 3<<20)})
+	receipt = do(t, f, kernel.Command{Name: "test.remove", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		_, err := kernel.Delete(tx, kernel.Artifacts, "a")
+		return err
+	}})
+	if !receipt.OnlyNow {
+		t.Error("the receipt of a change that is too large does not say so")
+	}
+	if _, err := f.Undo(t.Context(), receipt); err != nil {
+		t.Errorf("the message cannot undo it: %v", err)
 	}
 }
 

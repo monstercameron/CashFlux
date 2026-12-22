@@ -9,6 +9,13 @@ var kernelKeys = Catalog{
 	"kernel.forbidden": "You can look at this household's records, but not change them.",
 	"kernel.busy":      "Your records are being updated. Please try again in a moment.",
 	"kernel.failed":    "That didn't work and nothing was saved. Please try again.",
+
+	// Why something cannot be undone.
+	"kernel.undo.noValues":     "This can't be undone, because the values from before were not kept.",
+	"kernel.undo.tooOld":       "This can't be undone any more. The values from before are kept for 90 days.",
+	"kernel.undo.inUse":        "This can't be undone, because something else still uses it.",
+	"kernel.undo.changedSince": "This can't be undone, because it has changed since.",
+	"kernel.undo.onlyNow":      "This is too large to keep for later. You can only undo it from this message.",
 }
 
 func init() {

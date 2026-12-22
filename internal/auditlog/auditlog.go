@@ -71,6 +71,9 @@ type Entry struct {
 	CauseID string `json:",omitempty"`
 	// Changes are the records it changed, in the order they were written.
 	Changes Changes `json:",omitempty"`
+	// Final is set when its command cannot be undone, because the way back is another one. It is the
+	// key of the sentence that says so.
+	Final string `json:",omitempty"`
 	// Dropped says that the values needed for an undo are no longer kept, or were too large to keep.
 	Dropped bool `json:",omitempty"`
 }

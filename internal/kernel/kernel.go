@@ -47,6 +47,9 @@ type Command struct {
 	Needs Access
 	// Plan stages the command's records. It may run more than once.
 	Plan func(tx *Tx) error
+	// Final says that the command cannot be undone, not from its message either, because the way back
+	// is another one. It is the copy key of the sentence that says so, and which way that is.
+	Final string
 
 	// undoes are the entries that an undo takes back, or the undo that is reversed when putsBack.
 	undoes   []string
@@ -62,6 +65,11 @@ type Receipt struct {
 	// EntryID is the command's entry in the history. It is empty for a command that changed only how
 	// somebody looks at things.
 	EntryID string
+	// Final is the command's Final: when it is set there is no undo.
+	Final string
+	// OnlyNow says that the command changed too much to keep the values. It can be undone with this
+	// receipt and not from the history later, and its message has to say so.
+	OnlyNow bool
 
 	needs Access
 	// takesBack says that the command was an undo, so that undoing it puts something back.
@@ -200,7 +208,7 @@ func (k *Kernel) attempt(ctx context.Context, cmd Command, draft entryDraft, act
 	if err := view.checkUnchanged(); err != nil {
 		return Receipt{}, err
 	}
-	receipt := Receipt{Command: cmd.Name, At: now, Changes: tx.changes(), Notices: tx.notices, needs: cmd.Needs,
+	receipt := Receipt{Command: cmd.Name, At: now, Changes: tx.changes(), Notices: tx.notices, needs: cmd.Needs, Final: cmd.Final,
 		takesBack: len(cmd.undoes) > 0 && !cmd.putsBack}
 	if !receipt.Changed() {
 		return receipt, nil
@@ -219,7 +227,7 @@ func (k *Kernel) attempt(ctx context.Context, cmd Command, draft entryDraft, act
 		if err != nil {
 			return Receipt{}, fmt.Errorf("kernel: encode the history: %w", err)
 		}
-		receipt.EntryID = entry.ID
+		receipt.EntryID, receipt.OnlyNow = entry.ID, entry.Dropped
 		stored = append(slices.Clip(stored), Change{Table: historyTable, ID: entry.ID, After: raw})
 	}
 	next, err := k.storage.Commit(ctx, view.base, stored)

@@ -92,7 +92,7 @@ func (k *Kernel) entry(tx *Tx, cmd Command, draft entryDraft, changes []Change) 
 	e := auditlog.Entry{
 		ID: draft.id, At: draft.at.UTC(), Actor: "user", Action: draft.action, Undoes: draft.undoes,
 		EntityType: earlierName(described[0].Table), EntityID: described[0].ID, Summary: described[0].Name,
-		Command: cmd.Name, Needs: accessNames[cmd.Needs], MemberID: tx.actor.MemberID, Changes: described,
+		Command: cmd.Name, Needs: accessNames[cmd.Needs], MemberID: tx.actor.MemberID, Changes: described, Final: cmd.Final,
 	}
 	if cause, ok := tx.Context().Value(causeKey{}).(Cause); ok {
 		e.Cause, e.CauseID = string(cause.Kind), cause.ID

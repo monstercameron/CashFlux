@@ -8,6 +8,7 @@ const CauseWorkflow
 const ChangedSince
 const EditOwn
 const EditRecords
+const Final
 const InUse
 const ManageMembers
 const NoObstacle
@@ -29,6 +30,7 @@ func (k *Kernel) Undo(ctx context.Context, receipt Receipt) (Receipt, error)
 func (p *Problems) Add(field, code string, args ...any)
 func (p *Problems) Err() error
 func (r Receipt) Changed() bool
+func (r Reversal) After() Reader
 func (s *Summer) Add(amount money.Money) error
 func (s *Summer) Total() Total
 func (t Total) Complete() bool
@@ -49,9 +51,11 @@ func List[T any](r Reader, c Collection[T]) ([]T, error)
 func New(cfg Config) (*Kernel, error)
 func NewID() string
 func NewSummer(r Reader) (*Summer, error)
+func ObstacleOf(e auditlog.Entry, now time.Time) Obstacle
 func PutSettings(tx *Tx, value settings.Settings) error
 func Put[T any](tx *Tx, c Collection[T], value T) error
 func Query[T any](ctx context.Context, k *Kernel, read func(Reader) (T, error)) (T, error)
+func Recorded(r Reader, change auditlog.RecordChange) (raw json.RawMessage, untouched bool, err error)
 func RequireStamp[T any](r Reader, c Collection[T], id string, stamp Stamp) (T, error)
 func Require[T any](r Reader, c Collection[T], id string) (T, error)
 func ReversalOf(r Reader, now time.Time, entryID string) (Reversal, error)
@@ -90,6 +94,9 @@ Namestring
 NeedsAccess
 // Plan stages the command's records. It may run more than once.
 Planfunc(tx *Tx) error
+// Final says that the command cannot be undone, not from its message either, because the way back
+// is another one. It is the copy key of the sentence that says so, and which way that is.
+Finalstring
 
 // undoes are the entries that an undo takes back, or the undo that is reversed when putsBack.
 undoes[]string
@@ -178,6 +185,11 @@ Notices[]Notice
 // EntryID is the command's entry in the history. It is empty for a command that changed only how
 // somebody looks at things.
 EntryIDstring
+// Final is the command's Final: when it is set there is no undo.
+Finalstring
+// OnlyNow says that the command changed too much to keep the values. It can be undone with this
+// receipt and not from the history later, and its message has to say so.
+OnlyNowbool
 
 needsAccess
 // takesBack says that the command was an undo, so that undoing it puts something back.
@@ -198,6 +210,8 @@ Changes[]Change
 // is in the way.
 ObstacleObstacle
 ObstacleTable, ObstacleIDstring
+
+after*Tx
 }
 type Stamp string
 type Storage interface {

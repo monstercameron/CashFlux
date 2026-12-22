@@ -116,6 +116,7 @@ var recordedValues = map[string]parts{
 	"regularSpendOverrides.v1":       allKept,
 	"plan.framework":                 allKept,
 	"plan.q.":                        allKept,
+	"cashflux:import-trail:":         allKept, // which lines of a file became which transactions
 
 	"cashflux:accounts-grouping":    allView,
 	"cashflux:reports":              allView, // what each member chose and saved for themselves
