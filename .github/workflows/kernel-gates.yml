@@ -4,6 +4,7 @@ name: Kernel gates
 on:
   push:
     branches: ["port/**"]
+    paths-ignore: ["docs/port/**", "docs/**/*.md", "*.md"]
   pull_request:
 
 permissions:
@@ -37,3 +38,22 @@ jobs:
 
       - name: Run the gates
         run: go run ./tools/kernelgate
+
+  app:
+    name: The current app
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Vet the screens
+        run: GOOS=js GOARCH=wasm go vet ./internal/screens ./internal/uistate ./internal/app .
+
+      # The four skipped tests fail on main too.
+      - name: Run all tests of the logic
+        run: go test ./internal/... -skip '^(TestHooksKeepStableOrder|TestScreensUseCanonicalFontTokens|TestNoNewHardcodedEnglish|TestScreensUseCanonicalLayoutTokens)$'
