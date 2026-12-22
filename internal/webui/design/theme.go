@@ -3,6 +3,8 @@
 package design
 
 import (
+	"slices"
+
 	"github.com/monstercameron/GoWebFrameWerks/css"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -67,14 +69,16 @@ func GlobalCSS(theme ds.Config) []css.GlobalRule {
 			Weight: weights, Style: "normal", Display: "swap", UnicodeRange: letters,
 		})
 	}
-	return append(append([]css.GlobalRule{
+	return append(append(append([]css.GlobalRule{
 		face("Besley", "besley-latin", "400 900", latin),
 		face("Besley", "besley-latin-ext", "400 900", latinExt),
 		face("Libre Franklin", "libre-franklin-latin", "100 900", latin),
 		face("Libre Franklin", "libre-franklin-latin-ext", "100 900", latinExt),
-		css.Global(css.LayerBase, "body", css.Decls("margin: 0; background: var(--fw-bg); color-scheme: var(--fw-color-scheme)"),
-			// Messages sit above the phone's bottom bar.
-			css.Media(ds.BelowMD, css.Decls("--fw-inset-toast: calc(var(--fw-touch-target) + var(--fw-space-md))"))),
+		css.Global(css.LayerBase, "body", css.Decls("margin: 0; background: var(--fw-bg); color-scheme: var(--fw-color-scheme)")),
+		// The button of a message stands beside its words where it fits, so that the message covers less of
+		// the page. The widget always puts it below them: monstercameron/GoWebFrameWidgets#284.
+		css.Global(css.LayerWhen, "[data-toast-width] [data-tone] > span + div", css.Decls("flex-flow: row wrap; align-items: center; column-gap: var(--fw-space-sm)")),
+		css.Global(css.LayerWhen, "[data-toast-width] [data-tone] > span + div > :first-child", css.Decls("flex: 1 1 8rem")),
 		// The columns of the bottom bar follow their words, so that "Transactions" fits on a small
 		// phone. The widget makes them equal: monstercameron/GoWebFrameWidgets#254.
 		css.Global(css.LayerWhen, "nav[data-fits] > ul", css.Decls("grid-auto-columns: auto")),
@@ -100,5 +104,5 @@ func GlobalCSS(theme ds.Config) []css.GlobalRule {
 		css.Global(css.LayerWhen, `:is([role="dialog"], [role="alertdialog"]) h2:first-child`, css.Decls("font-size: min(var(--fw-text-xl), 7.5vw)")),
 		// Without a title there is nothing for the first setting to be kept apart from.
 		css.Global(css.LayerWhen, "ul[data-untitled] > li:first-child", css.Decls("border-block-start: 0; padding-block-start: 0")),
-	}, theme.Globals()...), paperCSS(theme)...)
+	}, slices.Concat(dockRules())...), theme.Globals()...), paperCSS(theme)...)
 }

@@ -45,6 +45,9 @@ type PageOpts struct {
 	// changes, the focus goes to the answer.
 	Step rx.Getter[string]
 	Body func(context.Context) h.Node
+	// Dock stays in sight on a phone, for a page that is longer than the screen and ends with one button.
+	// Its button takes the place of Main.
+	Dock *DockOpts
 	// Topics makes the page an index beside one of its topics. It takes the place of Body.
 	Topics *TopicsOpts
 }
@@ -103,6 +106,9 @@ func Page(ctx context.Context, o PageOpts) h.Node {
 	}
 	if o.Body != nil {
 		items = append(items, o.Body(ctx))
+	}
+	if o.Dock != nil {
+		items = append(items, dock(ctx, *o.Dock)...)
 	}
 	return h.Div(items...)
 }

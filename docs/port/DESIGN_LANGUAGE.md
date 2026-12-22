@@ -114,7 +114,7 @@ It shows this household's own figures from the kernel, answers the page's questi
 | Bills & recurring | the cash line of the coming weeks with every due bill on it; dragging along it reads the day |
 | Budgets | all budgets as filling bars with today's pace mark; moving money pours from one bar into the other |
 | Goals | each goal as a ring that fills, on a line of dates |
-| Allocate | one bar of the free money, split by dragging its borders; every goal and debt shows at once what its part does |
+| Allocate | one bar of the free money that is shared out already; a slider changes one place at a time, and every goal and debt shows at once what its part does |
 | Debt, Loans | what is owed melting away over the years; a slider for more a month redraws it and shows the months and interest saved |
 | Planning | the coming years as a line with the likely range around it; a choice moves the line |
 | Reports | money flowing from income through categories to what was kept (`charts` Sankey), and a treemap that opens a category |
