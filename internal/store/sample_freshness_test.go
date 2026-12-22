@@ -131,17 +131,18 @@ func TestDatedCopyFollowsTheShiftedTimeline(t *testing.T) {
 	now := time.Date(2032, time.May, 9, 0, 0, 0, 0, time.UTC)
 	ds := SampleDatasetAt(now)
 
-	var baby domain.Goal
+	paused := 0
 	for _, g := range ds.Goals {
-		if g.ID == "goal-baby" {
-			baby = g
+		// The page shows the day and the note beside the name, so the name says neither again.
+		if strings.ContainsAny(g.Name, "()0123456789") {
+			t.Errorf("goal %q explains itself in its name", g.Name)
+		}
+		if g.IsPaused(now) {
+			paused++
 		}
 	}
-	if baby.ID == "" {
-		t.Fatal("goal-baby missing")
-	}
-	if want := baby.TargetDate.Format("Jan 2006"); !strings.Contains(baby.Name, want) {
-		t.Errorf("goal name %q does not name its own target date %q", baby.Name, want)
+	if paused != 1 {
+		t.Errorf("%d goals wait, want one to show", paused)
 	}
 	for _, ins := range ds.SavedInsights {
 		if strings.Contains(ins.Text, "2023") || strings.Contains(ins.Text, "2026") {

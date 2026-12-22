@@ -52,8 +52,9 @@ test.describe("goals: decluttered toolbar", () => {
     await expect(sort).toHaveValue("name");
     const titles = app.locator(".goal-list .goal-card .goal-card-title");
     const expected = [
-      "Baby fund (due Dec 2026)",
-      "Emergency fund (3 months)",
+      "Baby fund",
+      "Bikes for the whole family",
+      "Emergency fund",
       "Pay off Marcus's car loan",
       "Pay off Priya's student loan",
       "Trade up to a bigger family home",

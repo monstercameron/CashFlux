@@ -192,7 +192,6 @@ func SampleDatasetAt(now time.Time) Dataset {
 	// contradicts its own ledger (C349). These are the only user-facing strings
 	// in the fixture that carry a calendar reference.
 	babyDue := date(2026, time.December, 1)
-	babyDueLabel := babyDue.Format("Jan 2006")
 	babyDueMonth := babyDue.Format("January")
 	layoffLabel := date(2023, time.January, 1).Format("January 2006")
 	// Positions in options are named after the month they end in.
@@ -1054,13 +1053,16 @@ func SampleDatasetAt(now time.Time) Dataset {
 			// Virtual allocation ("earmarks"): the Hartleys have mentally reserved part of their
 			// savings + checking toward the baby and emergency funds WITHOUT moving the money —
 			// so the Goals page shows partly-earmarked coverage and the Earmarks tab has real data.
-			{ID: "goal-baby", Name: "Baby fund (due " + babyDueLabel + ")", Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, TargetAmount: usd(1200000), CurrentAmount: usd(320000), TargetDate: date(2026, time.December, 1), AccountID: hysa,
+			{ID: "goal-baby", Name: "Baby fund", Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, TargetAmount: usd(1200000), CurrentAmount: usd(320000), TargetDate: date(2026, time.December, 1), AccountID: hysa,
 				Allocations: []domain.GoalAllocation{{AccountID: hysa, Amount: usd(300000)}, {AccountID: checking, Amount: usd(200000)}}},
-			{ID: "goal-emergency", Name: "Emergency fund (3 months)", Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, TargetAmount: usd(1500000), CurrentAmount: usd(480000), TargetDate: date(2027, time.June, 1), AccountID: hysa,
+			{ID: "goal-emergency", Name: "Emergency fund", Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, TargetAmount: usd(1500000), CurrentAmount: usd(480000), TargetDate: date(2027, time.June, 1), AccountID: hysa,
 				Notes:       "The layoff in " + layoffLabel + " took our savings down to $7,700. 3 months of what has to be paid = ~$15k. Bump the auto-transfer to $400/mo once the car loan's gone.",
 				Allocations: []domain.GoalAllocation{{AccountID: hysa, Amount: usd(250000)}}},
 			{ID: "goal-studentloan", Name: "Pay off Priya's student loan", Scope: domain.ScopeIndividual, OwnerID: priya, TargetAmount: usd(3800000), CurrentAmount: paidInto(sloan), TargetDate: date(2029, time.December, 1)},
 			{ID: "goal-car", Name: "Pay off Marcus's car loan", Scope: domain.ScopeIndividual, OwnerID: marcus, TargetAmount: usd(3800000), CurrentAmount: paidInto(carM), TargetDate: date(2030, time.January, 1)},
+			// A wish that waits until the baby is here, so the Goals page has a paused one to show.
+			{ID: "goal-bikes", Name: "Bikes for the whole family", Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, TargetAmount: usd(180000), CurrentAmount: usd(0), PausedUntil: babyDue.AddDate(0, 6, 0),
+				Notes: "Not now. We start saving again half a year after the baby is born."},
 		},
 		Tasks: []domain.Task{
 			{ID: "task-card", Title: "Pay down the credit card balance", Notes: "We're carrying a balance — pay more than the minimum this month.", Status: domain.StatusOpen, Priority: domain.PriorityHigh, Due: date(2026, time.June, 22), RelatedType: domain.RelatedAccount, RelatedID: card, MemberID: marcus, Source: domain.SourceManual},
