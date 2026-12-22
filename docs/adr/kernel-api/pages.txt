@@ -1,6 +1,138 @@
 The exported API of internal/kernel/pages. Written by: go run ./tools/kernelgate -update
 
+const Amount
+const Failed
+const Full
+const Gone
+const Half
+const Month
+const NoOpening
+const Number
+const Percent
+const ProblemName
+const ProblemNameLong
+const ProblemNameTaken
+const ProblemOpening
+const ProblemOpeningLong
+const ProblemWidth
+const Ready
+const Small
 func Invariants() []kernel.Hook
 func New(*kernel.Kernel) API
 func Reactions() []kernel.Hook
-type API interface{}
+type API interface {
+// Page returns the page at an address, the part after /p/. Capital and small letters are the
+// same. An address that a page had before it was renamed still leads to it, unless another page
+// has that address now; Page.Slug is then the present one. A hidden page is returned as well.
+// An address that no page has or had is kernel.ErrNotFound.
+Page(ctx context.Context, slug string) (Page, error)
+// List returns every page in the household's order, hidden ones included. The menu shows the
+// others in the same order.
+List(ctx context.Context) (List, error)
+// Address returns the slug that Add or Edit would give the page with this id if it had this
+// name: small letters, digits and hyphens, with a number at the end when a page has it already.
+// A page that keeps its name keeps its slug. An empty name has none.
+Address(ctx context.Context, name, id string) (string, error)
+
+// Add creates a page without tiles, last in the order.
+Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
+// Edit replaces the name, the first sentence and whether the page is hidden. A new name makes a
+// new slug, and the page keeps the one before as a former address.
+Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
+// Move gives a page the place of another one, which makes room for it. The newest order wins.
+Move(ctx context.Context, id, neighbourID string) (kernel.Receipt, error)
+// Remove deletes a page and its former addresses. Its tiles stay in Studio and on other boards.
+Remove(ctx context.Context, id string) (kernel.Receipt, error)
+
+// PutTile puts one of the household's tiles last on a page, as wide as Studio says it should
+// be. A tile stands once on a page; one that is there already stays as it is.
+PutTile(ctx context.Context, pageID, tileID string) (kernel.Receipt, error)
+// TakeOff takes a tile off a page. The tile itself is not deleted and stays on other boards.
+TakeOff(ctx context.Context, pageID, tileID string) (kernel.Receipt, error)
+// PlaceTile gives a tile the place of another one on the same page, which makes room for it.
+// The newest order wins.
+PlaceTile(ctx context.Context, pageID, tileID, neighbourID string) (kernel.Receipt, error)
+// ResizeTile changes how wide a tile is on this page only. A width that is not one of the
+// tile's Widths is refused with ProblemWidth.
+ResizeTile(ctx context.Context, pageID, tileID string, width Width) (kernel.Receipt, error)
+}
+type Draft struct {
+// ID comes from kernel.NewID when the form opens.
+IDstring
+// Name is at most 60 characters, without spaces around it. No two pages have
+// the same, capital and small letters apart. Pages from before this rule may; they keep it.
+Namestring
+// Opening is the sentence at the top as it was typed, at most 200 characters, with figures in
+// double braces: "The shop kept {{shop_kept}} this month." It uses the same names and formulas
+// as a note made in Studio. Empty is a page without one.
+Openingstring
+// Hidden leaves the page out of the menu. It still opens by its address.
+Hiddenbool
+}
+type Edit struct {
+Draft
+Stampkernel.Stamp
+}
+type List struct {
+Pages[]Row
+// CanEdit is false for a member who may only look.
+CanEditbool
+}
+type Opening struct {
+StateOpeningState
+// Words are the pieces of the sentence in their order, spaces included. They are empty unless
+// the state is Ready: a sentence is never shown with a figure left out.
+Words[]Words
+// Missing lists the currencies, sorted and without repeats, without an exchange rate, whose
+// amounts are in none of the figures.
+Missing[]string
+}
+type OpeningState string
+type Page struct {
+ID, Namestring
+// Slug is the present address. It differs from the one asked for when that was a former one.
+Slugstring
+OpeningOpening
+// Tiles are the tiles on the page in their order. Studio may delete a tile; it is then gone
+// from here in the same change.
+Tiles[]Tile
+// Others are the household's tiles that are not on this page, by title.
+Others[]Tile
+// CanEdit is false for a member who may only look.
+CanEditbool
+}
+type Row struct {
+Draft
+Stampkernel.Stamp
+Slugstring
+// Tiles is how many tiles stand on the page.
+Tilesint
+// Above and Below are the ids of the pages before and after it in the order, empty at the ends.
+Above, Belowstring
+}
+type Tile struct {
+IDstring
+// Title is what the household calls it. It is never empty.
+Titlestring
+// Width is how wide it is on this page. For one of Page.Others it is what PutTile would give it.
+WidthWidth
+// Widths are the ones that suit the tile, narrowest first. Only a tile that shows figures and
+// nothing else can be Small.
+Widths[]Width
+// Elsewhere is true when the tile also stands on Home or on another page, where a change of its
+// contents shows as well.
+Elsewherebool
+}
+type Value struct {
+KindValueKind
+Moneymoney.Money
+Hundredthsint64
+Daytime.Time
+}
+type ValueKind string
+type Width int
+type Words struct {
+Textstring
+// Value is nil for text.
+Value*Value
+}
