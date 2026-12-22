@@ -2,6 +2,8 @@
 
 package notify
 
+import "github.com/monstercameron/CashFlux/internal/currency"
+
 // defaultBillLeadDays is how many days before a bill's due date the default
 // bill-due rule starts notifying. C158: 7 days was too short to act before a pay
 // cycle on a large bill (rent/mortgage/insurance) — two weeks gives time to move
@@ -28,6 +30,40 @@ const defaultPaycheckMinor = 50000
 // larger than the payee's own typical amount) is the real trigger; this floor
 // just suppresses noise on trivial amounts. A zero Threshold disables the alert.
 const defaultUnusualFloorMinor = 5000
+
+// unitsPerDollar is a round number of units of a currency that is worth roughly a US dollar. The ones
+// that are not here have one of the same size, or a hundred when they have no decimals.
+var unitsPerDollar = map[string]int64{"JPY": 100, "INR": 100, "MXN": 20, "CNY": 10}
+
+// StandardLimit returns a rule's default threshold of money in the smallest units of a main currency,
+// or zero for a rule without one. It is worth about as much as the dollars above, as a round amount:
+// ¥50,000 and not 50,000 cents (#649).
+func StandardLimit(ruleID, code string) int64 {
+	var cents int64
+	switch ruleID {
+	case RuleLarge:
+		cents = defaultLargeTxnMinor
+	case RuleLowBalance:
+		cents = defaultLowBalanceMinor
+	case RulePaycheck:
+		cents = defaultPaycheckMinor
+	case RuleUnusual:
+		cents = defaultUnusualFloorMinor
+	}
+	units, known := unitsPerDollar[code]
+	decimals := currency.Decimals(code)
+	if !known {
+		units = 1
+		if decimals == 0 {
+			units = 100
+		}
+	}
+	limit := cents / 100 * units
+	for range decimals {
+		limit *= 10
+	}
+	return limit
+}
 
 // DefaultRules returns the recommended Phase-A notification rules — one per
 // supported event — all enabled and delivered in-app, with no quiet hours and no

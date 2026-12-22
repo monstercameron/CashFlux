@@ -272,6 +272,9 @@ func (f *finder) backupDue() {
 
 // threshold returns the level a rule watches: the household's own, or the rule's default.
 func (f *finder) threshold(ruleID string) int64 {
+	if standard := notify.StandardLimit(ruleID, f.Rates.Base); standard > 0 {
+		return notify.EffectiveThreshold(ruleID, f.Config, standard)
+	}
 	for _, r := range notify.DefaultRules() {
 		if r.ID == ruleID {
 			return notify.EffectiveThreshold(ruleID, f.Config, int64(r.Threshold))
