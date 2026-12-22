@@ -53,6 +53,11 @@ func currencies(codes []string) design.Part {
 	return design.Word("currencies", strings.Join(codes, ", "))
 }
 
+// without names the currencies that a figure leaves out.
+func without(codes []string) design.Sentence {
+	return design.Say("web.health.part.missing", currencies(codes))
+}
+
 func plural(ctx context.Context, key string, count int, args ...i18n.Arg) string {
 	return i18n.Plural(ctx, key, float64(count), append(args, i18n.Int("count", count))...)
 }

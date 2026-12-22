@@ -255,7 +255,7 @@ func TestClosingADrawer(t *testing.T) {
 // Trying a change draws the score it would give, with what it takes, and saves nothing.
 func TestTryingAChange(t *testing.T) {
 	s := open(t, page.Example(), "/health")
-	sees(t, s, "Most to gain: Cash to fall back on", "Move the slider to see what this alone would do to your score.", "Nothing is saved.")
+	sees(t, s, "Most to gain: Cash to fall back on", "Move the slider to see what this alone would do to your score.", "Today", "Nothing is saved.")
 	slide := func(part, stop string) { s.Find("slider", part).Input(stop); s.Flush() }
 	pick := func(part string) { s.Find("combobox", "Try a change").Change(part); s.Flush() }
 	slide("Cash and savings that last", "1")
@@ -269,10 +269,31 @@ func TestTryingAChange(t *testing.T) {
 	if has(s, "66 today") {
 		t.Error("the change of the part before is still drawn")
 	}
-	slide("Card limits in use", "4")
+	// Less is on the left, so today is at the right end.
+	slide("Card limits in use", "0")
 	sees(t, s, "Your score would be 71, and that is good. That is $1,600 less owed on cards.")
 	pick("payments")
 	sees(t, s, "This part has all of its points, so there is nothing to try.")
+}
+
+// Loan payments that are transfers are not in what goes out, so the drawer names them.
+func TestLoanPaymentsAreNamed(t *testing.T) {
+	s := open(t, changed(t, func(p *health.Page) { loans := usd(2_900_00); p.Kept.Loans = &loans }), "/health?open=kept")
+	sees(t, s, "You keep $480 a month, 12% of what comes in, before $2,900 of loan payments.", "Loan payments, not in this", "does not count as going out")
+}
+
+// Money without an exchange rate is not in what a shock starts from, and both places say so.
+func TestAShockWithoutARate(t *testing.T) {
+	for _, address := range []string{"/health", "/health?open=" + string(health.PayCut)} {
+		s := open(t, changed(t, func(p *health.Page) { p.Shocks[0].Missing = []string{"CHF"} }), address)
+		sees(t, s, "Amounts in CHF are left out: they have no exchange rate.")
+	}
+}
+
+// A good score with a part that has no points is not simply good.
+func TestAGoodScoreWithABigGap(t *testing.T) {
+	s := open(t, changed(t, func(p *health.Page) { p.Factors[0].Points, p.Factors[0].Rating = 0, health.NoPoints }), "/health")
+	sees(t, s, "Your money health is 66 out of 100: good, with a big gap.")
 }
 
 func TestNoAmountAloneWouldDo(t *testing.T) {

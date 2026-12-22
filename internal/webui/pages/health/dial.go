@@ -24,21 +24,22 @@ type dial struct {
 	page rx.Getter[health.Page]
 	// chosen is the kind of the part to look at and to change.
 	chosen *rx.Signal[string]
-	// stop is the place in the stops of its trial, 0 for how it is today.
-	stop *rx.Signal[float64]
+	// at is the stop to look at.
+	at *rx.Signal[place]
+}
+
+// place is a stop in the trial of a part, 0 for how it is today.
+type place struct {
+	kind health.FactorKind
+	stop int
 }
 
 func newDial(page rx.Getter[health.Page]) *dial {
-	d := &dial{page: page, chosen: rx.New(""), stop: rx.New(0.0)}
+	d := &dial{page: page, chosen: rx.New(""), at: rx.New(place{})}
 	if all := page(rx.Untracked()).Factors; len(all) > 0 {
 		d.chosen.Set(string(all[0].Kind))
 	}
 	return d
-}
-
-func (d *dial) choose(kind string) {
-	d.chosen.Set(kind)
-	d.stop.Set(0)
 }
 
 func (d *dial) trial(t *rx.Track) health.Trial {
@@ -53,11 +54,11 @@ func (d *dial) trial(t *rx.Track) health.Trial {
 
 // tried is the stop the slider stands at. ok is false at the first one, which is today.
 func (d *dial) tried(t *rx.Track) (stop health.Stop, ok bool) {
-	trial, at := d.trial(t), int(d.stop.Get(t))
-	if at <= 0 || at >= len(trial.Stops) {
+	trial, at := d.trial(t), d.at.Get(t)
+	if at.kind != trial.Kind || at.stop <= 0 || at.stop >= len(trial.Stops) {
 		return health.Stop{}, false
 	}
-	return trial.Stops[at], true
+	return trial.Stops[at.stop], true
 }
 
 func (d *dial) draw(ctx context.Context) h.Node {
@@ -65,7 +66,7 @@ func (d *dial) draw(ctx context.Context) h.Node {
 	return design.Showpiece(ctx, design.ShowpieceOpts{
 		ID: "score", Title: kit.Fn(func(t *rx.Track) string { return title(ctx, score(t)) }),
 		Note:   func(t *rx.Track) []design.Sentence { return dialNotes(d.page(t)) },
-		Choose: d.choose, CanChoose: func(id string) bool { _, ok := factorOf(d.page(rx.Untracked()), health.FactorKind(id)); return ok },
+		Choose: d.chosen.Set, CanChoose: func(id string) bool { _, ok := factorOf(d.page(rx.Untracked()), health.FactorKind(id)); return ok },
 		Control: d.control,
 		Picture: design.ScorePicture(design.ScoreOpts{
 			Score: func(t *rx.Track) int {
@@ -130,10 +131,10 @@ func (d *dial) value(ctx context.Context, p health.Page, kind health.FactorKind,
 
 // control is the choice of what to change, and the slider that changes it.
 func (d *dial) control(ctx context.Context) h.Node {
-	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
-		func(ctx context.Context) h.Node {
+	return widgets.Grid(ctx, widgets.GridOpts{Columns: 3, Items: []widgets.GridItem{
+		{Body: func(ctx context.Context) h.Node {
 			return kit.Select(ctx, kit.SelectOpts{
-				Common: kit.Common{ID: "change"}, Label: kit.Msg("web.health.try"), Value: d.chosen, OnChange: d.choose,
+				Common: kit.Common{ID: "change"}, Label: kit.Msg("web.health.try"), Value: d.chosen,
 				OptionsFn: func(t *rx.Track) []kit.Option {
 					var out []kit.Option
 					for _, f := range d.page(t).Factors {
@@ -142,27 +143,50 @@ func (d *dial) control(ctx context.Context) h.Node {
 					return out
 				},
 			})
-		},
-		func(context.Context) h.Node {
+		}},
+		{Span: 2, Body: func(context.Context) h.Node {
 			return h.Key(func(t *rx.Track) string { trial := d.trial(t); return fmt.Sprint(trial.Kind, len(trial.Stops)) }, func(ctx context.Context, _ string) h.Node {
 				trial := d.trial(rx.Untracked())
 				if len(trial.Stops) == 0 {
 					return notes(func(t *rx.Track) []string { return []string{d.nothingToTry(ctx, t)} })
 				}
-				return design.WhatIf(ctx, design.WhatIfOpts{
-					ID: "try", Label: kit.Msg("web.health." + string(trial.Kind) + ".try"), Value: d.stop, Stops: len(trial.Stops),
-					Format: func(i int) string {
-						now := d.trial(rx.Untracked())
-						if i >= len(now.Stops) {
-							return ""
-						}
-						return d.value(ctx, d.page(rx.Untracked()), now.Kind, now.Stops[i])
-					},
-					Says: d.says,
-				})
+				return d.slider(ctx, trial)
 			})
-		},
+		}},
 	}})
+}
+
+// slider goes along the stops of a trial, with less on the left and more on the right. Today is at
+// the right end for debts and cards, where less is better.
+func (d *dial) slider(ctx context.Context, trial health.Trial) h.Node {
+	last := len(trial.Stops) - 1
+	// turn finds the stop at a place of the slider, and the place of a stop.
+	turn := func(i int) int { return i }
+	if trial.Kind == health.PaymentsFactor || trial.Kind == health.CardsFactor {
+		turn = func(i int) int { return last - i }
+	}
+	thumb := rx.New(float64(turn(0)))
+	rx.WatchSync(ctx, func(t *rx.Track) { d.at.Set(place{trial.Kind, turn(int(thumb.Get(t)))}) })
+	var marks []kit.SliderMark
+	if trial.Good > 0 {
+		marks = append(marks, kit.SliderMark{Value: float64(turn(trial.Good)), Label: kit.Msg("web.health.try.goodFrom")})
+	}
+	// The two words need a sixth of the slider between them on a phone. The slider starts at today
+	// anyway, so that word gives way.
+	if trial.Good == 0 || trial.Good*6 >= last {
+		marks = append(marks, kit.SliderMark{Value: float64(turn(0)), Label: kit.Msg("web.health.try.today")})
+	}
+	return design.WhatIf(ctx, design.WhatIfOpts{
+		ID: "try", Label: kit.Msg("web.health." + string(trial.Kind) + ".try"), Value: thumb, Stops: len(trial.Stops), Marks: marks,
+		Format: func(i int) string {
+			now := d.trial(rx.Untracked())
+			if i = turn(i); i < 0 || i >= len(now.Stops) {
+				return ""
+			}
+			return d.value(ctx, d.page(rx.Untracked()), now.Kind, now.Stops[i])
+		},
+		Says: d.says,
+	})
 }
 
 // nothingToTry says why a part has no slider: it has all of its points, or no amount alone would help.

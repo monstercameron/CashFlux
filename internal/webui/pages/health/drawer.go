@@ -118,7 +118,7 @@ func leftOut(ctx context.Context, p health.Page, kind health.FactorKind) []strin
 	if len(f.Missing) == 0 {
 		return nil
 	}
-	return []string{design.Say("web.health.part.missing", currencies(f.Missing)).String(ctx)}
+	return []string{without(f.Missing).String(ctx)}
 }
 
 // score says how the figure at the top comes about.

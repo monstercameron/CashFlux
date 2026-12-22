@@ -23,7 +23,11 @@ func shocks(ctx context.Context, page rx.Getter[health.Page]) h.Node {
 		var rows []design.Row
 		for _, s := range page(t).Shocks {
 			o := s.Sizes[s.Standard]
-			rows = append(rows, design.Row{ID: string(s.Kind), Title: sizeText(ctx, s.Kind, o), Detail: outcome(ctx, "web.health.if.", o), Href: openAddress(string(s.Kind))})
+			row := design.Row{ID: string(s.Kind), Title: sizeText(ctx, s.Kind, o), Detail: outcome(ctx, "web.health.if.", o), Href: openAddress(string(s.Kind))}
+			if len(s.Missing) > 0 {
+				row.Note = without(s.Missing).String(ctx)
+			}
+			rows = append(rows, row)
 		}
 		return rows
 	}})
@@ -61,7 +65,11 @@ func shock(ctx context.Context, page rx.Getter[health.Page], kind health.ShockKi
 			if len(s.Sizes) == 0 {
 				return nil
 			}
-			return shockAnswer(ctx, s.Sizes[s.Standard])
+			out := shockAnswer(ctx, s.Sizes[s.Standard])
+			if len(s.Missing) > 0 {
+				out = append(out, without(s.Missing))
+			}
+			return out
 		},
 		Sections: []design.Section{
 			{Title: kit.Msg("web.health.if.sizes"), Body: func(context.Context) h.Node {

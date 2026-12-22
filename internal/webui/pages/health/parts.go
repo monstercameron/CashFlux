@@ -40,7 +40,7 @@ type list struct {
 
 var parts = map[health.FactorKind]part{
 	health.KeptFactor: {
-		gap: sentence(keptKey("web.health.gap.kept."), keptWords), says: sentence(keptKey("web.health.kept.says."), keptWords),
+		gap: sentence(keptKey("web.health.gap.kept."), keptWords), says: sentence(keptSays, keptWords),
 		is:     text(keptKey("web.health.kept.is."), keptWords),
 		worked: keptWorked, notes: keptNotes,
 		short:   func(p health.Page) *money.Money { return have(p.Kept).Short },

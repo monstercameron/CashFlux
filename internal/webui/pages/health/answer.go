@@ -37,7 +37,7 @@ func answer(ctx context.Context, p health.Page) []design.Sentence {
 	case p.Score == nil:
 		return []design.Sentence{design.Say("web.health.answer.tooLittle"), design.Say("web.health.answer.needs")}
 	}
-	out := []design.Sentence{design.Say("web.health.answer."+string(p.Score.Band),
+	out := []design.Sentence{design.Say(scoreKey(p),
 		design.Figure("score", strconv.Itoa(p.Score.Points), bandTones[p.Score.Band]))}
 	if len(p.Missing) > 0 {
 		out = append(out, design.Say("web.health.answer.partial", currencies(p.Missing)))
@@ -46,6 +46,20 @@ func answer(ctx context.Context, p health.Page) []design.Sentence {
 		return append(out, design.Say("web.health.answer.full"))
 	}
 	return append(out, parts[p.Score.Gap].gap(ctx, p))
+}
+
+// scoreKey is the sentence for the score. It does not call a score good without a word about a part
+// that has no points at all.
+func scoreKey(p health.Page) string {
+	key := "web.health.answer." + string(p.Score.Band)
+	if gap, _ := factorOf(p, p.Score.Gap); gap.Rating != health.NoPoints {
+		return key
+	}
+	switch p.Score.Band {
+	case health.Excellent, health.Good, health.Fair:
+		return key + ".gap"
+	}
+	return key
 }
 
 func links(p health.Page) []widgets.Action {

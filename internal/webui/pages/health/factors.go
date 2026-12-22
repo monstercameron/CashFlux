@@ -38,9 +38,9 @@ func counted(ctx context.Context, p health.Page) []design.Row {
 		part := parts[f.Kind]
 		row := design.Row{ID: string(f.Kind), Title: i18n.T(ctx, titleKey(f.Kind)), Href: openAddress(string(f.Kind)), Facts: []design.Fact{{Text: part.is(ctx, p)}}}
 		if p.Score != nil {
-			row.Meter = &design.Meter{Percent: f.Percent, Tone: ratingTones[f.Rating]}
+			row.Meter = &design.Meter{Percent: f.Level, Tone: ratingTones[f.Rating]}
 			if !noDebts(p, f.Kind) {
-				row.Meter.Marker, row.Meter.MarkerText = f.GoodFrom, i18n.T(ctx, "web.health."+string(f.Kind)+".good")
+				row.Meter.Marker, row.Meter.MarkerText = f.GoodLevel, i18n.T(ctx, "web.health."+string(f.Kind)+".good")
 				row.Facts = append(row.Facts, design.Fact{Text: row.Meter.MarkerText})
 			}
 			row.Reading = i18n.T(ctx, "web.health.points", i18n.Int("points", f.Points), i18n.Int("of", f.Of))
