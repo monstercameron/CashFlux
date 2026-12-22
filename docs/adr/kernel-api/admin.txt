@@ -1,6 +1,129 @@
 The exported API of internal/kernel/admin. Written by: go run ./tools/kernelgate -update
 
+const Granted
+const NoServer
+const PlanCanceled
+const PlanMonthly
+const PlanNone
+const PlanOther
+const PlanTrial
+const PlanYearly
+const ProblemFailed
+const ProblemUnreachable
+const ProblemUnreadable
+const Refused
+const RoleMember
+const RoleOwner
+const RoleViewer
+const SignedOut
+const StatusLate
+const StatusNeverSynced
+const StatusSuspended
+const StatusSynced
+const StatusUnknown
+const Unsupported
 func Invariants() []kernel.Hook
 func New(*kernel.Kernel) API
 func Reactions() []kernel.Hook
-type API interface{}
+type AIUse struct {
+Requestsint64
+// Tokens counts what was sent and what came back.
+Tokensint64
+}
+type API interface {
+// Overview says whether the person may look at the server, and how the server is doing.
+Overview(ctx context.Context) (Overview, error)
+// Users returns the users of the server, the ones who joined last first. Of two who joined at
+// the same moment, the one with the smaller ID comes first.
+Users(ctx context.Context, view View) (Users, error)
+// Forget drops the answers that are kept, so that the next query asks the server.
+Forget()
+}
+type Access string
+type Billing struct {
+Activeint
+Trialint
+Lateint
+Canceledint
+// Income is what the Active subscriptions bring in per month at the price of their plan, before
+// fees: a yearly one counts as a twelfth, and the sum is rounded once, half away from zero. It is
+// nil when the server sends no figure that can be trusted, which includes every server that
+// sends only estimatedMrrCents (#542), and when the prices are not all in one currency.
+Income*money.Money
+// Unpriced are the Active subscriptions that Income leaves out because their price is not known.
+// It is 0 when Income is nil.
+Unpricedint
+}
+type Overview struct {
+AccessAccess
+// ConsoleURL is the absolute address of the server's console, with http or https and never with
+// a credential in it.
+ConsoleURLstring
+// Checked is when the server gave this answer, in the household's time zone. An answer that was
+// kept keeps its time. Today is the household's day now, for writing days as "yesterday".
+Checkedtime.Time
+Todaytime.Time
+// Users counts all users of the server, suspended ones and those made by a device too.
+Usersint
+// Waiting is nil when the server did not say who waits, or when only that request failed.
+Waiting*Waiting
+// Files is how many bytes the stored files of all users take, without the users' own records.
+Files*int64
+AI*AIUse
+// Billing is nil when the server takes no payments.
+Billing*Billing
+}
+type Plan string
+type Request struct {
+IDstring
+// Name is what the device calls itself, empty when it gave none. Anybody can send any name: it
+// is text, cut at 80 characters, without control characters and line breaks.
+Namestring
+// Asked and Ends are moments in the household's time zone. From Ends on the request is void.
+Askedtime.Time
+Endstime.Time
+}
+type Role string
+type Status string
+type User struct {
+IDstring
+// Name is the username, else the email, else empty.
+Namestring
+// End is the last four characters of ID, to tell users without a name apart.
+Endstring
+// Device is true for a user that was made by approving a device.
+Devicebool
+RoleRole
+StatusStatus
+// Synced is the day of the last sync, only set when Status is StatusSynced. Joined is the day the
+// account was made, zero when the server did not say. Both are days in the household's time zone.
+Syncedtime.Time
+Joinedtime.Time
+PlanPlan
+// PlanName is what the server calls the plan when Plan is PlanOther.
+PlanNamestring
+// Devices counts the devices that are signed in. It is nil when the server did not say.
+Devices*int
+}
+type Users struct {
+// Access is as in Overview. Rows is empty unless it is Granted.
+AccessAccess
+// Today is the household's day, for writing days as "yesterday".
+Todaytime.Time
+Rows[]User
+// More is true when a larger Count would return more.
+Morebool
+}
+type View struct {
+// Search is matched by the server: usernames, emails, workspaces and devices that contain it, in
+// any case. Spaces around it do not count. Empty finds everybody.
+Searchstring
+// Count is how many users to return at most, 50 when it is 0 or less. The server gives 200 at a
+// time, so more take several requests; a user who comes twice is listed once.
+Countint
+}
+type Waiting struct {
+Countint
+// Requests are the ones that end first, at most 10. Count can be larger.
+Requests[]Request
+}
