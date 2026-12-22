@@ -1,3 +1,27 @@
+## 2026-12-22 — Trains: only what was checked may land
+
+About forty agents commit to one branch. First each commit was checked on this computer, which had
+neither the time nor the disk for it, so CI took over: a script takes a picture of the files, CI
+checks it, and the branch moves when it is green.
+
+That broke the branch within hours. Home used names of the dashboard's area that another commit
+renamed. Each had passed on its own base, and nobody had checked them together. The rule is now that
+the tree that was checked is the tree that lands. To make that affordable, waiting commits travel
+together: one check for all of them, on top of the present tip. The commits that the errors name are
+taken out and the others leave again. The first train brought 16 commits.
+
+One check for each commit had also filled the queue of runners, about 35 waiting and three running.
+A check now skips the app of today, TLA+ and Lean when the commit cannot change them. The port
+branch itself still gets everything.
+
+Tests that failed by chance cost the most. Two causes are found. Tests pressed a button while it
+still showed that it was busy, which a person cannot do either; they wait for it now. And the part
+that keeps the focus in a changing list was written by events and read by an effect at the same time.
+The repair of that one is in the next train. More may be left: tests that wait for a saved record
+still fail now and then on the Accounts page.
+
+Next: the first versions of Accounts, To-do, Budgets and Help, and the debt fixes that were held up.
+
 ## 2026-12-22 — A standard for money, and one agent for each page
 
 The kernel agents kept finding wrong figures, and each was judged on its own. `docs/adr/0002-money.md`

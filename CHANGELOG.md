@@ -7,6 +7,8 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- The kernel describes, before they are built, what Imports, Admin, Health, Planning, Fix my finances, Files, Debt, Reports, Loans, Settings and the Assistant can do, so their pages can be built on examples meanwhile.
+- Addresses of the earlier app keep their view: `/bills`, `/loans`, `/smart`, `/settings/cloud` and twenty more open the right place on the page that took over.
 - `docs/adr/0002-money.md`: the standard every figure has to meet, in twelve rules, with where each one is checked.
 - Every page of the rebuilt interface has its own address and package. The addresses of earlier versions, such as `/bills`, `/loans` and `/members`, lead to the page that took over.
 - The shared parts of rebuilt pages can group and fold rows, tick them, show a meter and a menu, and have every kind of form field.
@@ -32,6 +34,7 @@ and every commit updates this file under `Unreleased`.
 - Added #119 (`Explain overage` side panel on Budgets): added `budgetview.OverageContributor`, `OverageBreakdown`, and `BuildOverageBreakdown` (`internal/budgetview/overage_explain.go` + unit test `TestBuildOverageBreakdownReconcilesNetMonthlyOverage`) reconciling net monthly overage across over-plan categories, under-plan offsets, and unbudgeted/uncategorized expenses without AI, and wired the right-side `OverlaySheet` breakdown panel (`internal/screens/budgets_overage_explain.go`) with transaction drill-down links.
 
 ### Changed
+- Commits to the port branch are checked by GitHub and not on the computer they are written on. `scripts/port-commit.sh` puts them in a queue, checks what waits together, and moves the branch only to the exact tree that passed. A check runs only what the change can break; the port branch itself always gets every check.
 - The rebuilt interface uses GoWebFrameWidgets v0.16.0, so most of our own stand-ins are gone.
 - Bills, notifications and the whole Accounts page are answered by the kernel. Kinds of accounts come in one order on every page.
 - Money moved by rules, round-ups and transfers, and the net worth report, now come from the kernel (`internal/kernel/accounts`, `internal/kernel/networth`).
@@ -50,6 +53,7 @@ and every commit updates this file under `Unreleased`.
 - Optimized Transactions search, filter, and sort hot paths (`internal/txnfilter/txnfilter.go`, `internal/txnfilter/count_and_fold_test.go`, `internal/screens/txn_countline.go`): added allocation-free `txnfilter.CountWithLabels` for `Search all dates (N)` counts (662 B/op vs 1.5 MB/op over 3,295 rows), zero-allocation ASCII case-insensitive substring/prefix/sort folding (`containsLower`, `hasPrefixLower`, `compareFoldASCII`) with full Unicode fallback, precomputed exclusive upper date bounds (`toExclusive`), and bounded initial result capacity for filtered queries (6.5× lower allocation on search/filter).
 
 ### Fixed
+- The rebuilt Home page works with the figures the kernel gives it now. For half an hour the port branch did not build, because two commits that had each passed on their own did not fit together.
 - A purchase typed on a new card or loan raises what is owed and counts as spending. It used to lower the debt (#530). Cards and loans added earlier are not changed yet.
 - An overdrawn account counts as money owed on every page, and accounts left out of net worth no longer appear among the reasons it changed (#531, #532).
 - Each due date of a bill is booked, matched or marked at most once.
