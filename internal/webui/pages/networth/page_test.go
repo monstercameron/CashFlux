@@ -1,0 +1,288 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package networth_test
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernel/networth"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/settings"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/networth"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+func on(month time.Month, day int) time.Time {
+	return time.Date(2026, month, day, 0, 0, 0, 0, time.UTC)
+}
+
+func usd(amount int64) money.Money { return money.New(amount, "USD") }
+
+func owned(id, name string, kind domain.AccountType, opening money.Money) domain.Account {
+	return domain.Account{
+		ID: id, Name: name, Class: domain.ClassAsset, Type: kind, Currency: opening.Currency, OpeningBalance: opening, BalanceAsOf: on(3, 17),
+	}
+}
+
+func owed(id, name string, kind domain.AccountType, opening money.Money) domain.Account {
+	account := owned(id, name, kind, opening)
+	account.Class = domain.ClassLiability
+	return account
+}
+
+func entry(id, account string, date time.Time, amount money.Money) domain.Transaction {
+	return domain.Transaction{ID: id, AccountID: account, Date: date, Payee: id, Amount: amount}
+}
+
+// app is an empty household on 18 March 2026 in which a euro is two dollars.
+func app(t *testing.T) (*webuitest.App, networth.API) {
+	t.Helper()
+	app := webuitest.New(t)
+	if _, err := app.Do(t.Context(), kernel.Command{Name: "test.settings", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 2}})
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	return app, networth.New(app.Kernel)
+}
+
+// household owns a house, cash and euros and owes a loan. In March it kept $890 and paid off $100.
+func household(t *testing.T) (*webuitest.App, networth.API) {
+	t.Helper()
+	app, api := app(t)
+	home := owned("home", "Maple Street house", domain.TypeProperty, usd(500000))
+	home.BalanceAsOf = on(3, 1).AddDate(-1, 0, 0)
+	boat := owned("boat", "Old boat", domain.TypeVehicle, usd(40000))
+	boat.ExcludeFromNetWorth = true
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts, home, boat,
+		owned("checking", "Checking", domain.TypeChecking, usd(100000)), owned("euros", "Lisbon savings", domain.TypeSavings, money.New(5000, "EUR")),
+		owed("loan", "Car loan", domain.TypeLoan, usd(200000)))
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		entry("rent", "checking", on(2, 1), usd(-30000)), entry("pay", "checking", on(3, 2), usd(89000)),
+		entry("payment", "loan", on(3, 3), usd(-10000)))
+	return app, api
+}
+
+func open(t *testing.T, app *webuitest.App, api networth.API, address string) *webuitest.Screen {
+	t.Helper()
+	return app.Open(t, "/networth", address, page.Page(api), page.Copy)
+}
+
+func has(s *webuitest.Screen, text string) func() bool {
+	return func() bool { return strings.Contains(s.Text(), text) }
+}
+
+// sees waits for each text and says which one does not come.
+func sees(t *testing.T, s *webuitest.Screen, texts ...string) {
+	t.Helper()
+	for _, text := range texts {
+		s.WaitFor(text, has(s, text))
+	}
+}
+
+func linksTo(t *testing.T, s *webuitest.Screen, name, address string) {
+	t.Helper()
+	if href, _ := s.Find("link", name).Attr("href"); href != address {
+		t.Errorf("%s leads to %q, want %q", name, href, address)
+	}
+}
+
+func TestTheAnswerAndItsReasons(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/networth?months=1")
+	sees(t, s, "Your net worth is $4,790, $990 more than on Mar 1.", "The biggest reason: you kept $890 of what came in.",
+		"From $3,800 to $4,790.", "Money you kept", "+$890.00", "Debt paid off", "+$100.00",
+		"You own $6,690.", "Property and vehicles: $5,000, 75%", "You owe $1,900, 28% of what you own.", "Loans: $1,900, 100%",
+		"Not counted, because you left them out: Old boat.",
+		"would cover about 5.6 months of usual spending")
+	if s.Title() != "Net worth" {
+		t.Errorf("title %q", s.Title())
+	}
+	linksTo(t, s, "1 balance needs confirming", "/accounts?open=confirm")
+	linksTo(t, s, "Debts", "/debt")
+}
+
+func TestAnOldBalanceThatDecidesTheAnswer(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/networth")
+	sees(t, s, "Maple Street house is 75% of what you own and was last confirmed Mar 1, 2025.")
+	linksTo(t, s, "Update balance", "/accounts?confirm=home")
+
+	home := kerneltest.All(t, app.Fixture, kernel.Accounts)[3]
+	home.BalanceAsOf = time.Time{}
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts, home)
+	s = open(t, app, api, "/networth")
+	sees(t, s, "its balance was never confirmed")
+}
+
+// Every way net worth can go has its own sentence.
+func TestEveryAnswer(t *testing.T) {
+	for name, tt := range map[string]struct {
+		before, now int64
+		want        string
+	}{
+		"less":           {300000, 100000, "Your net worth is $1,000, $2,000 less than on Mar 1. The biggest reason: you spent $2,000 more than came in."},
+		"same":           {100000, 100000, "Your net worth is $1,000, the same as on Mar 1."},
+		"cents":          {100000, 100040, "Your net worth is $1,000.40, $0.40 more than on Mar 1."},
+		"better":         {-300000, -100000, "You owe $1,000 more than you own. That is $2,000 better than on Mar 1."},
+		"worse":          {-100000, -300000, "You owe $3,000 more than you own. That is $2,000 worse than on Mar 1."},
+		"still the same": {-100000, -100000, "You owe $1,000 more than you own, the same as on Mar 1."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app, api := app(t)
+			kerneltest.Seed(t, app.Fixture, kernel.Accounts, owned("a", "Checking", domain.TypeChecking, usd(0)))
+			kerneltest.Seed(t, app.Fixture, kernel.Transactions, entry("before", "a", on(1, 3), usd(tt.before)))
+			if tt.now != tt.before {
+				kerneltest.Seed(t, app.Fixture, kernel.Transactions, entry("now", "a", on(3, 3), usd(tt.now-tt.before)))
+			}
+			s := open(t, app, api, "/networth?months=1")
+			sees(t, s, tt.want)
+			if tt.now == tt.before {
+				sees(t, s, "Nothing changed since Mar 1.")
+				if len(s.QueryAll(`[id="group"]`)) != 0 {
+					t.Error("there is nothing to sort")
+				}
+			}
+		})
+	}
+}
+
+func TestTheFirstDay(t *testing.T) {
+	for name, tt := range map[string]struct {
+		opening int64
+		want    string
+	}{
+		"above zero": {100000, "Your net worth is $1,000. There is nothing to compare it with yet."},
+		"below zero": {-100000, "You owe $1,000 more than you own. There is nothing to compare that with yet."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app, api := app(t)
+			account := owned("a", "Checking", domain.TypeChecking, usd(tt.opening))
+			account.BalanceAsOf = app.Today()
+			kerneltest.Seed(t, app.Fixture, kernel.Accounts, account)
+			s := open(t, app, api, "/networth")
+			sees(t, s, tt.want, "Nothing changed yet.")
+		})
+	}
+}
+
+func TestAMissingRate(t *testing.T) {
+	app, api := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts, owned("yen", "Tokyo", domain.TypeSavings, money.New(300, "JPY")))
+	s := open(t, app, api, "/networth?months=1")
+	sees(t, s, "more than on Mar 1. That leaves out amounts in JPY, which have no exchange rate.", "You own $6,690. That leaves out amounts in JPY.")
+	if has(s, "The biggest reason")() {
+		t.Error("the reason stands where the missing currency should")
+	}
+	linksTo(t, s, "Add rate for JPY", "/settings?view=currencies")
+	sees(t, s, "Not counted, because they have no exchange rate: Tokyo.")
+}
+
+func TestNothingToCount(t *testing.T) {
+	yen := owned("yen", "Tokyo", domain.TypeSavings, money.New(300, "JPY"))
+	boat := owned("boat", "Old boat", domain.TypeVehicle, usd(40000))
+	boat.ExcludeFromNetWorth = true
+	for want, account := range map[string]domain.Account{
+		"Add an exchange rate for JPY to see your net worth.": yen,
+		"None of your accounts count toward net worth.":       boat,
+	} {
+		app, api := app(t)
+		kerneltest.Seed(t, app.Fixture, kernel.Accounts, account)
+		s := open(t, app, api, "/networth")
+		sees(t, s, want)
+		if has(s, "What changed")() || len(s.QueryAll("select")) != 0 {
+			t.Errorf("%s: figures or a filter without an account that counts", want)
+		}
+	}
+}
+
+func TestEmpty(t *testing.T) {
+	app, api := app(t)
+	s := open(t, app, api, "/networth")
+	sees(t, s, "See where you stand")
+	linksTo(t, s, "Add account", "/accounts?open=new")
+	app.Identity.Become(domain.RoleViewer)
+	s = open(t, app, api, "/networth")
+	sees(t, s, "See where you stand")
+	if has(s, "Add account")() {
+		t.Error("a viewer is offered to add an account")
+	}
+}
+
+// The time shown is in the address and is still there on the next visit.
+func TestTimeShown(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/networth?months=7")
+	sees(t, s, "more than on Oct 1, 2025.")
+	picker := s.QueryAll("select")[0]
+	if picker.Value() != "6" {
+		t.Errorf("an unknown number of months shows %q", picker.Value())
+	}
+	picker.Change("1")
+	sees(t, s, "more than on Mar 1.")
+	s.WaitFor("the choice", func() bool {
+		choice, err := api.Choice(t.Context())
+		return err == nil && choice.Months == 1
+	})
+	s = open(t, app, api, "/networth")
+	sees(t, s, "more than on Mar 1.")
+	s = open(t, app, api, "/networth?months=all")
+	sees(t, s, "more than on Mar 1, 2025.")
+}
+
+func TestByAccount(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/networth?months=1")
+	s.Press("button", "By account")
+	sees(t, s, "From $700 to $1,590", "From \u2212$2,000 to \u2212$1,900")
+	linksTo(t, s, "Checking", "/transactions?account=checking&from=2026-03-01&to=2026-03-18")
+	s = open(t, app, api, "/networth?months=1&group=account")
+	sees(t, s, "From $700 to $1,590")
+}
+
+func TestLongListsStartShort(t *testing.T) {
+	app, api := app(t)
+	for i, name := range strings.Fields("One Two Three Four Five Six Seven") {
+		kerneltest.Seed(t, app.Fixture, kernel.Accounts, owned(name, name, domain.TypeChecking, usd(0)))
+		kerneltest.Seed(t, app.Fixture, kernel.Transactions, entry("early "+name, name, on(1, 5), usd(100)), entry(name, name, on(3, 5), usd(int64(700-i))))
+	}
+	s := open(t, app, api, "/networth?months=1&group=account")
+	sees(t, s, "Five", "Show 2 more")
+	if has(s, "Seven")() {
+		t.Error("the whole list is there at once")
+	}
+	s.Press("button", "Show 2 more")
+	sees(t, s, "Seven", "Show fewer")
+}
+
+func TestMilestones(t *testing.T) {
+	app, api := app(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts, owned("a", "Checking", domain.TypeChecking, usd(0)))
+	for month := time.January; month <= time.March; month++ {
+		kerneltest.Seed(t, app.Fixture, kernel.Transactions, entry(month.String(), "a", on(month, 2), usd(600000)))
+	}
+	s := open(t, app, api, "/networth")
+	sees(t, s, "Milestones")
+	if has(s, "Passed $10,000")() {
+		t.Error("the milestones start open")
+	}
+	s.User.Click(s.QueryAll("#milestones button")[0]) // not by name: monstercameron/GoWebFrameWerks#220
+	sees(t, s, "Passed $10,000", "At this pace,", "The pace is the average change")
+}
+
+func TestViewersOnlyLook(t *testing.T) {
+	app, api := household(t)
+	app.Identity.Become(domain.RoleViewer)
+	s := open(t, app, api, "/networth")
+	sees(t, s, "You can look at this page, but not change it.", "What changed")
+	if has(s, "Update balance")() || has(s, "needs confirming")() {
+		t.Error("a viewer is asked to confirm a balance")
+	}
+}
