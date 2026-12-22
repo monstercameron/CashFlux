@@ -340,10 +340,22 @@ type Row struct {
 	Rate *money.Rate
 	// Done is a day in the month of the last payment, or zero for a debt that is never paid off.
 	Done time.Time
+	// More is what a debt in the plan gets on top of its minimum once others are gone. It is nil when no
+	// other debt hands anything on to it, when it gets the extra from the first month on, and in a plan
+	// that never ends.
+	More *Handover
 	// Reason is why a debt is outside the plan, and empty for one in it. Currency is the one without
 	// an exchange rate, for ExchangeMissing.
 	Reason   Reason
 	Currency string
+}
+
+// Handover says from when on a debt gets more than its minimum, and thanks to whom.
+type Handover struct {
+	// From is a day in the first month in which it does.
+	From time.Time
+	// Of are the names of the debts that are gone by then, in the order in which they are gone.
+	Of []string
 }
 
 // Reason is why a debt is outside the plan.

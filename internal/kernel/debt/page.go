@@ -210,6 +210,7 @@ func (b *books) row(d kernelread.PlannedDebt, now shown) (Row, error) {
 	out.Next, _ = b.next(d, now)
 	if now.ends {
 		out.Done = clockOf(d).at(len(now.rows[d.Account.ID]))
+		out.More = b.more(d, now)
 	}
 	return out, nil
 }

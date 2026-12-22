@@ -857,3 +857,34 @@ func safe(t *testing.T, f *kerneltest.Fixture, command func(context.Context) err
 		t.Error("a failed command left something behind")
 	}
 }
+
+// A debt gets more than its minimum when others are gone. The numbers of the months are those of
+// TestThePlanIsWhatItSays, where the first payments are on July 5 and June 28.
+func TestADebtTakesOverFromOthers(t *testing.T) {
+	f, api := household(t, visa(), store())
+	save(t, f, `{"defaultStrategy":"avalanche","defaultExtraMinor":7500}`)
+	rows := func(view debt.View) (visa, store *debt.Handover) {
+		for _, row := range page(t, api, view).Planned.Rows {
+			if row.AccountID == "visa" {
+				visa = row.More
+			} else {
+				store = row.More
+			}
+		}
+		return visa, store
+	}
+	// The visa takes the extra from the start. In its ninth month it needs less than that.
+	first, second := rows(debt.View{})
+	if first != nil || !reflect.DeepEqual(second, &debt.Handover{From: on(2027, 2, 28), Of: []string{"The visa"}}) {
+		t.Errorf("with an extra: %+v, %+v", first, second)
+	}
+	// Without one the store card is gone first, on its minimum, and the visa takes that over.
+	first, second = rows(debt.View{Extra: "0"})
+	if second != nil || !reflect.DeepEqual(first, &debt.Handover{From: on(2028, 5, 5), Of: []string{"The store"}}) {
+		t.Errorf("without an extra: %+v, %+v", first, second)
+	}
+	_, api = household(t, with(visa(), func(a *domain.Account) { a.MinPayment = usd(1_00) }), store())
+	if first, second = rows(debt.View{}); first != nil || second != nil {
+		t.Errorf("in a plan that never ends: %+v, %+v", first, second)
+	}
+}

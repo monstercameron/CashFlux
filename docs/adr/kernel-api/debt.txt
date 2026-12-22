@@ -198,6 +198,12 @@ type Group struct {
 Totalkernel.Total
 Rows[]Row
 }
+type Handover struct {
+// From is a day in the first month in which it does.
+Fromtime.Time
+// Of are the names of the debts that are gone by then, in the order in which they are gone.
+Of[]string
+}
 type Member struct{ ID, Name string }
 type Month struct {
 Daytime.Time
@@ -380,6 +386,10 @@ NextNext
 Rate*money.Rate
 // Done is a day in the month of the last payment, or zero for a debt that is never paid off.
 Donetime.Time
+// More is what a debt in the plan gets on top of its minimum once others are gone. It is nil when no
+// other debt hands anything on to it, when it gets the extra from the first month on, and in a plan
+// that never ends.
+More*Handover
 // Reason is why a debt is outside the plan, and empty for one in it. Currency is the one without
 // an exchange rate, for ExchangeMissing.
 ReasonReason
