@@ -22,7 +22,7 @@ Net worth, its trend and its causes belong to `/networth`; this page never says 
 | Partial, cannot know | … That leaves out amounts in ISK, which have no exchange rate. / … The balance of Girokonto cannot be worked out. When nothing has a rate, only: Add an exchange rate for ISK to see what you have. |
 | Empty | No answer. The empty view starts the first account. |
 
-**Attention**, from `Page.Concerns`: the kernel picks them, worst first, three at most. Old balances are not among them: the note under the answer counts them, and its link "Confirm balances" goes through them.
+**Attention**, from `Page.Concerns`: the kernel picks them, worst first, three at most. Old balances are not among them: the note under the answer counts them, the picture draws them striped and names up to three, and the main button "Update balances" goes through them.
 
 | Kind | Text | Action |
 | --- | --- | --- |
@@ -57,7 +57,7 @@ Phone, 360 px: the page; `?open=confirm`, where the keypad covers the lower half
 │ │ Rainy Day Savings $9,310.00│ │ │ Homestead Bank                 │ │ └────────────────────────────┘ │
 │ │ First Bank                 │ │ │ ✓ Mortgage: now $213,480.00    │ │ 2 later transactions left out  │
 │ │ ⚠ Last confirmed Nov 2     │ │ │                                │ │ › How the month adds up        │
-│ │              Update balance│ │ │ › Confirmed lately (6)         │ │   Start over                   │
+│ │                            │ │ │ › Confirmed lately (6)         │ │   Start over                   │
 │ └────────────────────────────┘ │ │                                │ │                                │
 │ Home  Transactions  Add  …     │ │ All are still right     [Done] │ │ Back      [It does not add up] │
 └────────────────────────────────┘ └────────────────────────────────┘ └────────────────────────────────┘
@@ -85,9 +85,9 @@ Wide, from 56.25 rem: by kind, the two sides stand next to each other as in a le
 
 A row shows its own currency; `Row.InBase` adds the fact "about $1,188". Under "You owe" debts have no minus, in the other two views they do; `Row.Amount` has the right sign already. **The side follows the balance, not the kind**, as on Net worth and Home: an overpaid card is under "You own" in the group "Cards", with the fact "In your favor"; an overdrawn account is under "You owe" in the group "Cash and savings", with the fact "Overdrawn". The kinds have one order on both sides: Cash and savings, Investments, Property and vehicles, Other, Cards, Loans. An account left out by choice is not in the totals and says so: "Not in the totals".
 
-**Old balances.** Facts of a row: the bank (by bank: the kind), the owner if it is one person's, and one about trust: its worst concern ("Overdrawn", "Over its limit", "May run short"), else "Confirmed today". An old balance says "Not confirmed since Nov 2" or "Never confirmed" on a line of its own, in amber, so that nobody takes it for one from yesterday. Only an old row has a button, "Update balance", and none has it when `MostlyOld`: the link under the answer goes through all of them.
+**Old balances.** Facts of a row: the bank (by bank: the kind), the owner if it is one person's, and one about trust: its worst concern ("Overdrawn", "Over its limit", "May run short"), else "Confirmed today". An old balance says "Not confirmed since Nov 2" or "Never confirmed" on a line of its own, in amber, so that nobody takes it for one from yesterday. No row has a button: "Update balances" goes through all of them, and pressing a row opens the account with its own "Update balance". Three buttons that do what the main one does made the page restless and the rows twice as high.
 
-**On a phone** the ways to group are in "More" and the search is behind one button, which is there from ten accounts on. The accounts start sooner that way.
+**On a phone** the ways to group are in "More" and the search field is there from ten accounts on. It stands on the page and not behind a button, which would take the same room.
 
 ## 4. Parts
 

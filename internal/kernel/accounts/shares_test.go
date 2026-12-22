@@ -56,12 +56,18 @@ func TestSharesAddUpToAHundredPercent(t *testing.T) {
 	f := kerneltest.New(t)
 	kerneltest.Seed(t, f, kernel.Accounts,
 		asset("a", "A", domain.TypeChecking), asset("b", "B", domain.TypeSavings), asset("c", "C", domain.TypeCash))
+	confirmed := asset("d", "D", domain.TypeCash)
+	confirmed.OpeningBalance, confirmed.BalanceAsOf = usd(1), kerneltest.Now
+	kerneltest.Seed(t, f, kernel.Accounts, confirmed)
 	got := page(t, accounts.New(f.Kernel), accounts.View{})
 	var percents []int
 	for _, share := range got.Own {
 		percents = append(percents, share.Percent)
+		if want := share.AccountID != "d"; share.Old != want {
+			t.Errorf("%s needs confirming: %v, want %v", share.AccountID, share.Old, want)
+		}
 	}
-	if want := []int{34, 33, 33}; !reflect.DeepEqual(percents, want) {
+	if want := []int{34, 33, 33, 0}; !reflect.DeepEqual(percents, want) {
 		t.Errorf("three equal parts are %v%%, want %v%%", percents, want)
 	}
 	if got.Owe != nil {

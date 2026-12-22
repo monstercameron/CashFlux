@@ -22,6 +22,7 @@ func TestPictureOpensAnAccount(t *testing.T) {
 	const title = "Rainy Day Savings is 79% of what you own"
 	for _, want := range []string{
 		title, "You own $11,741.18", "You owe $612.40",
+		"Striped, because the balance needs confirming: Rainy Day Savings.", "Open Sapphire Card",
 		"Not in the picture, because there is no exchange rate: Iceland.",
 		"Not in the picture, because you keep it out of the totals: Boat.",
 	} {

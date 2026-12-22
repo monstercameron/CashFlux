@@ -33,9 +33,6 @@ func opening(ctx context.Context, s sheet) *design.Opening {
 		answer = append(answer, design.Say("web.accounts.answer.unknown", design.Word("accounts", listed(ctx, s.Opening.Unknown))))
 	}
 	out := &design.Opening{Answer: append(answer, freshness(s.Opening)...)}
-	if s.CanEdit && s.Opening.Old > 0 && s.Opening.Counted > 0 {
-		out.Links = []widgets.Action{{ID: "confirm", Label: kit.Msg("web.accounts.answer.confirm"), Href: panel{verb: openVerb, id: confirmID}.href()}}
-	}
 	for _, concern := range s.Concerns {
 		if concern.Kind == accounts.NoRate && !s.CanEdit {
 			continue // the answer has said it, and there is nothing this person can do

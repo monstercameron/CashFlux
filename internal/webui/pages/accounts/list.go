@@ -63,7 +63,7 @@ func (p *page) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
 }
 
 // tools choose how the accounts are put together, and find one of many. On a phone the first is in
-// the menu of the page and the second behind a button, so that the accounts come sooner.
+// the menu of the page, so that the accounts come sooner.
 func (p *page) tools(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Between: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(context.Context) h.Node {
@@ -71,7 +71,7 @@ func (p *page) tools(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		},
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return s(t).CanSearch }, func(ctx context.Context) h.Node {
-				return design.Filters(ctx, p.rc, design.FiltersOpts{Search: kit.Msg("web.accounts.find")})
+				return design.Filters(ctx, p.rc, design.FiltersOpts{Search: kit.Msg("web.accounts.find"), KeepSearch: true})
 			})
 		},
 	}})

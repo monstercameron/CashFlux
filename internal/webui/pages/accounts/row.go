@@ -9,9 +9,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
-	"github.com/monstercameron/GoWebFrameWidgets/kit"
-	"github.com/monstercameron/GoWebFrameWidgets/widgets"
-
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -28,12 +25,6 @@ func (p *page) row(ctx context.Context, s sheet, row accounts.Row) design.Row {
 	}
 	if row.Amount != nil {
 		out.Reading, out.Total = "", &kernel.Total{Amount: *row.Amount}
-	}
-	// When most balances are old, the answer and the main button have said it once for all.
-	if row.Old && s.CanEdit && !s.Opening.MostlyOld {
-		out.Actions = []widgets.Action{{
-			ID: "update-" + row.AccountID, Label: kit.Msg("web.accounts.update"), Variant: kit.Outline, Href: panel{verb: confirmVerb, id: row.AccountID}.href(),
-		}}
 	}
 	return out
 }

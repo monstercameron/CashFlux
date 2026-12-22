@@ -51,7 +51,7 @@ func (p *page) matching(ctx context.Context, start accounts.Reconciliation) h.No
 		m.step.Set(stepTick)
 	}
 	return widgets.Stepper(ctx, widgets.StepperOpts{
-		Common: kit.Common{ID: "match"}, Label: kit.Msg("web.accounts.match"), Value: m.step, NoActions: true, Steps: []widgets.Step{
+		Common: kit.Common{ID: "match"}, Label: kit.Msg("web.accounts.match"), Value: m.step, NoActions: true, Compact: widgets.StepperCompactNarrow, Steps: []widgets.Step{
 			{Title: kit.Msg("web.accounts.match.one"), Body: m.statement},
 			{Title: kit.Msg("web.accounts.match.two"), Body: m.ticking},
 			{Title: kit.Msg("web.accounts.match.three"), Body: m.ending},

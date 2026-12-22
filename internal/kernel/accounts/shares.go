@@ -26,6 +26,8 @@ type Share struct {
 	// Percent is its part of the side in whole percent. Those of a side add up to exactly 100, and 0
 	// is less than one percent.
 	Percent int
+	// Old is set when the balance needs confirming, as Row.Old.
+	Old bool
 }
 
 // Row.Past has one balance a week for half a year.
@@ -46,7 +48,7 @@ func (b *books) shares(inUse []domain.Account) (own, owe []Share, err error) {
 		if !mine {
 			amount = amount.Neg()
 		}
-		share := Share{AccountID: account.ID, Name: account.Name, Amount: amount, NoRate: true}
+		share := Share{AccountID: account.ID, Name: account.Name, Amount: amount, NoRate: true, Old: b.old(account)}
 		if converted, ok := b.inBase(amount); ok {
 			share.Amount, share.NoRate = converted, false
 		}

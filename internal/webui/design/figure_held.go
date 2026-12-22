@@ -23,6 +23,8 @@ type HeldPart struct {
 	Amount money.Money
 	// Note is what else to say about it: "72% of what you own".
 	Note string
+	// Doubt draws it striped, because its amount may be wrong.
+	Doubt bool
 }
 
 // HeldSide is one bar: "You own $371,129.18" and what that is made of, the largest part first.
@@ -37,7 +39,8 @@ type HeldOpts struct {
 }
 
 // HeldPicture lays what people own and what they owe next to each other as two bars of one scale,
-// each taken apart into its accounts. Pressing a part chooses its account.
+// each taken apart into its accounts. Pressing a part chooses its account. At rest it reads out the
+// largest part of the second bar, because the title of the Showpiece speaks of the first.
 func HeldPicture(o HeldOpts) Picture {
 	return Picture{parts: o.parts, rest: o.resting, draw: o.draw}
 }
@@ -47,6 +50,8 @@ type heldPlace struct {
 	HeldPart
 	start, size float64
 	step        string // how much ink it has
+	// room is what its name can take: up to the next name, or to the end of the picture.
+	room float64
 }
 
 // heldSteps keep neighbours apart in one colour.
@@ -68,7 +73,7 @@ func (o HeldOpts) parts(t *rx.Track) []PicturePart {
 
 func (o HeldOpts) resting(t *rx.Track) string {
 	if sides := o.sides(t); len(sides) > 0 {
-		return sides[0].Parts[0].ID
+		return sides[len(sides)-1].Parts[0].ID
 	}
 	return ""
 }
@@ -94,6 +99,17 @@ func (o HeldOpts) places(t *rx.Track, side rx.Getter[HeldSide]) []heldPlace {
 		size := max(PlotValue(part.Amount), 0) / whole
 		out[i] = heldPlace{HeldPart: part, start: at, size: size, step: heldSteps[i%len(heldSteps)]}
 		at += size
+	}
+	return out
+}
+
+// named are the parts with room for a name.
+func (o HeldOpts) named(t *rx.Track, side rx.Getter[HeldSide]) []heldPlace {
+	out := slices.DeleteFunc(o.places(t, side), func(p heldPlace) bool { return p.size < namedFrom })
+	end := 1.0
+	for i := len(out) - 1; i >= 0; i-- {
+		out[i].room = end - out[i].start
+		end = out[i].start
 	}
 	return out
 }
@@ -134,6 +150,8 @@ var (
 	heldMoves = css.Media("(prefers-reduced-motion: no-preference)", css.Transition("translate var(--fw-duration-long) var(--fw-ease-out), scale var(--fw-duration-long) var(--fw-ease-out), opacity var(--fw-duration-fast) var(--fw-ease)"))
 	heldInk   = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: absolute; inset: 0; transform-origin: 0 50%; translate: var(--start) 0; scale: var(--size) 1; background: color-mix(in srgb, var(--ink) var(--step), var(--fw-surface-elev))"),
+			// The stripes lie along the bar, because scale would squeeze any others together.
+			css.AttrSel(`[data-doubt="true"]`, css.Decls("background: repeating-linear-gradient(0deg, color-mix(in srgb, var(--ink) var(--step), var(--fw-surface-elev)) 0 0.25rem, var(--fw-surface-elev) 0.25rem 0.4375rem)")),
 			css.AttrSel(`[data-on="false"]`, css.Decls("opacity: 0.45")), heldMoves)
 	}}
 	// The cut lies at the start of each part but the first. It is as long as the bar, because a
@@ -145,7 +163,7 @@ var (
 		return css.Style(css.Decls("position: relative; min-height: 1.5em; font-size: var(--fw-text-sm); line-height: 1.5"))
 	}}
 	heldName = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: absolute; inset-block-start: 0; inset-inline-start: var(--start); max-width: var(--size); padding-inline-end: var(--fw-space-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fw-muted)"),
+		return css.Style(css.Decls("position: absolute; inset-block-start: 0; inset-inline-start: var(--start); max-width: var(--room); padding-inline-end: var(--fw-space-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fw-muted)"),
 			css.AttrSel(`[data-on="true"]`, css.Decls("color: var(--fw-fg)")))
 	}}
 )
@@ -173,16 +191,15 @@ func (o HeldOpts) bar(ctx context.Context, s *stage, name string, ink Ink, side 
 			start := css.BindProp("--start", func(t *rx.Track) string { return percent(item.Get(t).start) })
 			return h.Fragment(
 				h.Span(heldInk.Sheet(), h.Data("part", item.Peek().ID), s.lit(item.Peek().ID), start,
+					h.BindAttr("data-doubt", func(t *rx.Track) string { return boolText(item.Get(t).Doubt) }),
 					css.BindProp("--size", func(t *rx.Track) string { return percent(item.Get(t).size) }),
 					css.BindProp("--step", func(t *rx.Track) string { return item.Get(t).step })),
 				h.If(func(t *rx.Track) bool { return index.Get(t) > 0 }, func(context.Context) h.Node { return h.Span(heldCut.Sheet(), start) }))
 		}))),
-		h.Div(heldNames.Sheet(), h.ForSlice(func(t *rx.Track) []heldPlace {
-			return slices.DeleteFunc(places(t), func(p heldPlace) bool { return p.size < namedFrom })
-		}, id, same, func(_ context.Context, item rx.Read[heldPlace], _ rx.Read[int]) h.Node {
+		h.Div(heldNames.Sheet(), h.ForSlice(func(t *rx.Track) []heldPlace { return o.named(t, side) }, id, same, func(_ context.Context, item rx.Read[heldPlace], _ rx.Read[int]) h.Node {
 			return h.Span(heldName.Sheet(), s.lit(item.Peek().ID),
 				css.BindProp("--start", func(t *rx.Track) string { return percent(item.Get(t).start) }),
-				css.BindProp("--size", func(t *rx.Track) string { return percent(item.Get(t).size) }),
+				css.BindProp("--room", func(t *rx.Track) string { return percent(item.Get(t).room) }),
 				h.Text(func(t *rx.Track) string { return item.Get(t).Name }))
 		})))
 }

@@ -670,6 +670,8 @@ NoRatebool
 // Percent is its part of the side in whole percent. Those of a side add up to exactly 100, and 0
 // is less than one percent.
 Percentint
+// Old is set when the balance needs confirming, as Row.Old.
+Oldbool
 }
 type Side struct {
 KindSideKind

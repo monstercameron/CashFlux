@@ -16,7 +16,10 @@ var heldCopy = i18n.Catalog{Messages: map[string]string{
 	"web.accounts.held.part.owe":   "{percent}% of what you owe",
 	"web.accounts.held.little.own": "less than 1% of what you own",
 	"web.accounts.held.little.owe": "less than 1% of what you owe",
-	"web.accounts.held.open":       "Open the account",
+	"web.accounts.held.old":        "{part}, needs confirming",
+	"web.accounts.held.open":       "Open {account}",
+	"web.accounts.held.doubt":      "Striped, because the balance needs confirming: {accounts}.",
+	"web.accounts.held.doubts":     "Striped parts are balances that need confirming.",
 	"web.accounts.held.noRate":     "Not in the picture, because there is no exchange rate: {accounts}.",
 	"web.accounts.held.leftOut":    "Not in the picture, because you keep it out of the totals: {accounts}.",
 }}

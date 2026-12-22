@@ -27,7 +27,7 @@ func (p *page) held(s rx.Getter[sheet]) h.Node {
 				shares, total := pick(s(t))
 				out := design.HeldSide{Says: i18n.T(ctx, "web.accounts.held."+word, i18n.Str("amount", design.AmountText(total.Amount)))}
 				for _, share := range drawn(shares) {
-					out.Parts = append(out.Parts, design.HeldPart{ID: share.AccountID, Name: share.Name, Amount: share.Amount, Note: portion(ctx, word, share)})
+					out.Parts = append(out.Parts, design.HeldPart{ID: share.AccountID, Name: share.Name, Amount: share.Amount, Note: portion(ctx, word, share), Doubt: share.Old})
 				}
 				return out
 			}
@@ -39,9 +39,11 @@ func (p *page) held(s rx.Getter[sheet]) h.Node {
 				Owned: side("own", func(now sheet) ([]accounts.Share, kernel.Total) { return now.Own, now.Opening.Owned }),
 				Owed:  side("owe", func(now sheet) ([]accounts.Share, kernel.Total) { return now.Owe, now.Opening.Owed }),
 			}),
-			Choose:      func(id string) { p.open(panel{verb: openVerb, id: id}) },
-			ChooseLabel: kit.Msg("web.accounts.held.open"),
-			Note:        func(t *rx.Track) []design.Sentence { return notDrawn(ctx, s(t)) },
+			Choose: func(id string) { p.open(panel{verb: openVerb, id: id}) },
+			ChooseLabel: kit.Fn(func(t *rx.Track) string {
+				return i18n.T(ctx, "web.accounts.held.open", i18n.Str("account", readOut(s(t), p.pointed.Get(t)).Name))
+			}),
+			Note: func(t *rx.Track) []design.Sentence { return legend(ctx, s(t)) },
 		})
 	})
 }
@@ -70,22 +72,50 @@ func largest(ctx context.Context, s sheet) string {
 	return i18n.T(ctx, key+word, i18n.Str("account", shares[0].Name), i18n.Str("percent", strconv.Itoa(shares[0].Percent)))
 }
 
-func portion(ctx context.Context, word string, share accounts.Share) string {
-	if share.Percent == 0 {
-		return i18n.T(ctx, "web.accounts.held.little."+word)
+// readOut is the account the picture speaks of: the one that is pointed at, or the one it rests on.
+func readOut(s sheet, pointed string) accounts.Share {
+	all := slices.Concat(drawn(s.Owe), drawn(s.Own))
+	if i := slices.IndexFunc(all, func(share accounts.Share) bool { return share.AccountID == pointed }); i >= 0 {
+		return all[i]
 	}
-	return i18n.T(ctx, "web.accounts.held.part."+word, i18n.Str("percent", strconv.Itoa(share.Percent)))
+	if len(all) == 0 {
+		return accounts.Share{}
+	}
+	return all[0]
 }
 
-// notDrawn names the accounts that are missing in the picture, and why.
-func notDrawn(ctx context.Context, s sheet) []design.Sentence {
-	var rateless []string
+func portion(ctx context.Context, word string, share accounts.Share) string {
+	part := i18n.T(ctx, "web.accounts.held.part."+word, i18n.Str("percent", strconv.Itoa(share.Percent)))
+	if share.Percent == 0 {
+		part = i18n.T(ctx, "web.accounts.held.little."+word)
+	}
+	if share.Old {
+		return i18n.T(ctx, "web.accounts.held.old", i18n.Str("part", part))
+	}
+	return part
+}
+
+// maxNamed is how many accounts a line under the picture names. The lists below name them all.
+const maxNamed = 3
+
+// legend says which balances are striped, and which accounts are missing in the picture and why.
+func legend(ctx context.Context, s sheet) []design.Sentence {
+	var doubtful, rateless []string
 	for _, share := range slices.Concat(s.Own, s.Owe) {
-		if share.NoRate {
+		switch {
+		case share.NoRate:
 			rateless = append(rateless, share.Name)
+		case share.Old:
+			doubtful = append(doubtful, share.Name)
 		}
 	}
 	var out []design.Sentence
+	switch {
+	case len(doubtful) > maxNamed:
+		out = append(out, design.Say("web.accounts.held.doubts"))
+	case len(doubtful) > 0:
+		out = append(out, design.Say("web.accounts.held.doubt", design.Word("accounts", listed(ctx, doubtful))))
+	}
 	for _, missing := range []struct {
 		key   string
 		names []string

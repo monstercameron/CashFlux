@@ -45,9 +45,11 @@ func TestHeldBarsHaveOneScale(t *testing.T) {
 
 func TestHeldPartsAreReadOutAndChosen(t *testing.T) {
 	var chosen []string
+	doubtful := heldPart("card", 200_000)
+	doubtful.Doubt = true
 	s := showpiece(t, design.ShowpieceOpts{Choose: func(id string) { chosen = append(chosen, id) }, Picture: design.HeldPicture(design.HeldOpts{
 		Owned: rx.Const(design.HeldSide{Parts: []design.HeldPart{heldPart("house", 300_000), heldPart("purse", 1)}}),
-		Owed:  rx.Const(design.HeldSide{Parts: []design.HeldPart{heldPart("card", 200_000)}}),
+		Owed:  rx.Const(design.HeldSide{Parts: []design.HeldPart{doubtful}}),
 	})})
 	slider := s.Find("slider", "Rent takes most of it")
 	says := func(want string) {
@@ -57,6 +59,8 @@ func TestHeldPartsAreReadOutAndChosen(t *testing.T) {
 		}
 	}
 	press := func(key string) { slider.KeyDown(key); s.Flush() }
+	says("The card: $2,000.00, some of it") // the title speaks of what is owned
+	press("Home")
 	says("The house: $3,000.00, some of it")
 	press("ArrowRight")
 	says("The purse: $0.01, some of it") // too small to see, and still told
@@ -68,6 +72,11 @@ func TestHeldPartsAreReadOutAndChosen(t *testing.T) {
 	}
 	if on, _ := s.QueryAll(`[data-part="house"]`)[0].Attr("data-on"); on != "false" {
 		t.Errorf("a part beside the one that is read out is marked %q", on)
+	}
+	for id, want := range map[string]string{"house": "false", "card": "true"} {
+		if got, _ := s.QueryAll(`[data-part="` + id + `"]`)[0].Attr("data-doubt"); got != want {
+			t.Errorf("%s in doubt: %q, want %q", id, got, want)
+		}
 	}
 }
 
