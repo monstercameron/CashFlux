@@ -104,6 +104,10 @@ func ReconcileBatches(localPending []store.RecordChange, localHasSnapshot bool, 
 		}
 	}
 
+	for _, k := range lostAccounts(localPending, toApply) {
+		collidingSet[k] = struct{}{}
+	}
+
 	if len(collidingSet) > 0 {
 		res.HasConflict = true
 		res.CollidingKeys = sortedRecordKeys(collidingSet)
@@ -179,7 +183,7 @@ func exportJSONFromStore(db *store.SQLiteStore) ([]byte, error) {
 //
 // When localPending record transitions are available, the merge loads serverJSON
 // and replays all non-conflicting local transitions on top, resolving colliding
-// keys according to prefer. When localPending is empty (e.g., two full snapshots
+// keys according to prefer. Transfers and accounts are never taken in parts (see keepWhole). When localPending is empty (e.g., two full snapshots
 // diverged across a truncated log), it merges entity collections cleanly by ID.
 func MergeDatasets(localJSON, serverJSON []byte, localPending []store.RecordChange, colliding []RecordKey, prefer MergePreference) ([]byte, MergeSummary, error) {
 	if prefer != PreferLocal && prefer != PreferServer {
@@ -212,10 +216,28 @@ func MergeDatasets(localJSON, serverJSON []byte, localPending []store.RecordChan
 			toReplay = append(toReplay, c)
 			summary.LocalApplied++
 		}
+		localDS, err := store.Import(localJSON)
+		if err != nil {
+			return nil, summary, fmt.Errorf("syncengine: import local dataset for merge: %w", err)
+		}
+		serverDS, err := store.Import(serverJSON)
+		if err != nil {
+			return nil, summary, fmt.Errorf("syncengine: import server dataset for merge: %w", err)
+		}
+		toReplay, err = keepWhole(sideOf(localDS), sideOf(serverDS), toReplay, prefer)
+		if err != nil {
+			return nil, summary, err
+		}
 		if err := db.ReplayChanges(toReplay); err != nil {
 			return nil, summary, fmt.Errorf("syncengine: replay local changes onto server: %w", err)
 		}
-		merged, err := exportJSONFromStore(db)
+		mergedDS, err := db.Snapshot()
+		if err != nil {
+			return nil, summary, fmt.Errorf("syncengine: read merged dataset: %w", err)
+		}
+		addRates(&mergedDS.Settings, serverDS.Settings)
+		addRates(&mergedDS.Settings, localDS.Settings)
+		merged, err := store.Export(mergedDS)
 		if err != nil {
 			return nil, summary, fmt.Errorf("syncengine: export merged dataset: %w", err)
 		}
@@ -238,6 +260,7 @@ func MergeDatasets(localJSON, serverJSON []byte, localPending []store.RecordChan
 		base, overlay = localDS, serverDS
 	}
 	mergedDS := mergeTypedDatasetsFull(base, overlay)
+	addRates(&mergedDS.Settings, base.Settings)
 	raw, err := store.Export(mergedDS)
 	if err != nil {
 		return nil, summary, fmt.Errorf("syncengine: export merged snapshot: %w", err)
