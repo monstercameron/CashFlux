@@ -141,11 +141,10 @@ type BillsSmartData struct {
 }
 
 // PlanningData is the persisted planning policy the wasm layer feeds in (from PlanningConfig), so
-// the pure engine can expose it as variables. Amounts are minor units of the base currency.
+// the pure engine can expose it as variables. What the cash should not fall below is Data.Keep.
 type PlanningData struct {
-	RunwayBufferMinor int64
-	RunwayDays        int
-	ForecastMonths    int
+	RunwayDays     int
+	ForecastMonths int
 }
 
 // AllocData is the allocate-page plan the wasm layer feeds in (from the persisted AllocConfig),
@@ -1052,11 +1051,13 @@ func PlanVarBases(plans []domain.Plan) []PlanVarBase {
 func PlanVarSlug(s string) string { return budgetVarSlug(s) }
 
 // addPlanningVars exposes the planning policy + each saved what-if plan as engine variables:
-// runway_buffer / runway_days / forecast_horizon from the config, and per plan
+// runway_buffer from the amount to keep, runway_days / forecast_horizon from the config, and per plan
 // plan_<slug>_end (projected end-of-horizon balance, major units), plan_<slug>_monthly (net
 // monthly change), plan_<slug>_runway (months until the balance depletes, 0 if it never does).
 func addPlanningVars(out map[string]float64, d Data, major func(int64) float64) {
-	out["runway_buffer"] = major(d.Planning.RunwayBufferMinor)
+	if keep, err := (safespend.Household{Keep: d.Keep, Rates: d.Rates}).Wanted(); err == nil {
+		out["runway_buffer"] = major(keep)
+	}
 	out["runway_days"] = float64(d.Planning.RunwayDays)
 	out["forecast_horizon"] = float64(d.Planning.ForecastMonths)
 	for _, base := range PlanVarBases(d.Plans) {

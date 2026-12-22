@@ -297,7 +297,7 @@ func assistantFormulaInputs(app *appstate.App, now time.Time) (liveEngineVarInpu
 	}
 	return liveEngineVarInputs{Now: now, WeekStart: prefs.WeekStartWeekday(), PayCycleAnchor: prefs.PayCycleAnchor,
 		IdleBenchmark: prefs.IdleCashBenchmarkAPR, Alloc: engineenv.AllocData{AmountMinor: alloc.AmountMinor, ReserveMinor: alloc.ReserveMinor, MaxPerMinor: alloc.MaxPerMinor},
-		Planning:    engineenv.PlanningData{RunwayBufferMinor: planning.RunwayBufferMinor, RunwayDays: planning.RunwayDays, ForecastMonths: planning.ForecastMonths},
+		Planning:    engineenv.PlanningData{RunwayDays: planning.RunwayDays, ForecastMonths: planning.ForecastMonths},
 		BillsConfig: bills, Pools: pools, Smart: counts}, nil
 }
 

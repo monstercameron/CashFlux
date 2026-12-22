@@ -41,7 +41,7 @@ func TestLiveEngineVarsCacheTracksPersistedInputsWithoutRevisionBump(t *testing.
 		Now:       time.Date(2026, 10, 15, 0, 0, 0, 0, time.UTC),
 		WeekStart: time.Sunday, PayCycleAnchor: "2026-10-02", IdleBenchmark: 4.5,
 		Alloc:       engineenv.AllocData{AmountMinor: 250000, ReserveMinor: 50000, MaxPerMinor: 75000},
-		Planning:    engineenv.PlanningData{RunwayBufferMinor: 10000, RunwayDays: 45, ForecastMonths: 6},
+		Planning:    engineenv.PlanningData{RunwayDays: 45, ForecastMonths: 6},
 		BillsConfig: uistate.BillsSmartConfig{PayFrequency: "biweekly", MinKeepMinor: 20000},
 	}
 	storeRev, uiRev := app.Rev(), uistate.CurrentDataRevision()
@@ -49,8 +49,8 @@ func TestLiveEngineVarsCacheTracksPersistedInputsWithoutRevisionBump(t *testing.
 	if got := first["alloc_amount"]; got != 2500 {
 		t.Fatalf("alloc_amount = %v, want 2500", got)
 	}
-	if got := first["runway_buffer"]; got != 100 {
-		t.Fatalf("runway_buffer = %v, want 100", got)
+	if got := first["runway_days"]; got != 45 {
+		t.Fatalf("runway_days = %v, want 45", got)
 	}
 	if got := first["forecast_horizon"]; got != 6 {
 		t.Fatalf("forecast_horizon = %v, want 6", got)
@@ -69,11 +69,11 @@ func TestLiveEngineVarsCacheTracksPersistedInputsWithoutRevisionBump(t *testing.
 		t.Fatalf("alloc config change reused stale metric: %v", second["alloc_amount"])
 	}
 	changedPlanning := changedAlloc
-	changedPlanning.Planning.RunwayBufferMinor = 30000
+	changedPlanning.Planning.RunwayDays = 90
 	changedPlanning.Planning.ForecastMonths = 18
 	third := liveEngineVarsWithInputs(app, changedPlanning)
-	if third["runway_buffer"] != 300 || third["forecast_horizon"] != 18 {
-		t.Fatalf("planning config change did not refresh metrics: buffer=%v horizon=%v", third["runway_buffer"], third["forecast_horizon"])
+	if third["runway_days"] != 90 || third["forecast_horizon"] != 18 {
+		t.Fatalf("planning config change did not refresh metrics: days=%v horizon=%v", third["runway_days"], third["forecast_horizon"])
 	}
 	if app.Rev() != storeRev || uistate.CurrentDataRevision() != uiRev {
 		t.Fatal("fixture unexpectedly changed a revision while varying cache inputs")

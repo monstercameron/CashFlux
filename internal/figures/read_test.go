@@ -53,7 +53,7 @@ func records() Records {
 		Events:     []engineenv.EventDef{{Name: "Summer", TxnIDs: []string{"trip"}}},
 		CustomDefs: []customfields.Def{{ID: "f", EntityType: "transaction", Key: "tip", Label: "Tip", Type: customfields.TypeNumber}},
 		Alloc:      engineenv.AllocData{AmountMinor: 30_000, ReserveMinor: 10_000},
-		Planning:   engineenv.PlanningData{RunwayBufferMinor: 5_000, RunwayDays: 60, ForecastMonths: 12},
+		Planning:   engineenv.PlanningData{RunwayDays: 60, ForecastMonths: 12},
 	}, Links: []domain.TxnLink{{ID: "l", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"food", "back"}}}}
 }
 

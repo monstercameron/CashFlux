@@ -129,10 +129,7 @@ func configured(r kernel.Reader, data *engineenv.Data, payCycle string) error {
 		AccountIDs []string `json:"accountIds"`
 	}
 	allocation := struct{ AmountMinor, ReserveMinor, MaxPerMinor int64 }{}
-	planning := struct {
-		RunwayBufferMinor          int64
-		RunwayDays, ForecastMonths int
-	}{}
+	planning := struct{ RunwayDays, ForecastMonths int }{}
 	counted := smart.Settings{}
 	for _, one := range []struct {
 		space kernel.Keyspace
@@ -151,8 +148,7 @@ func configured(r kernel.Reader, data *engineenv.Data, payCycle string) error {
 	}
 	data.Alloc = engineenv.AllocData{AmountMinor: max(allocation.AmountMinor, 0), ReserveMinor: max(allocation.ReserveMinor, 0), MaxPerMinor: max(allocation.MaxPerMinor, 0)}
 	data.Planning = engineenv.PlanningData{
-		RunwayBufferMinor: max(planning.RunwayBufferMinor, 0),
-		RunwayDays:        orStandard(planning.RunwayDays, 60), ForecastMonths: orStandard(planning.ForecastMonths, 12),
+		RunwayDays: orStandard(planning.RunwayDays, 60), ForecastMonths: orStandard(planning.ForecastMonths, 12),
 	}
 	for _, code := range smart.Migrate(counted).EnabledCodes() {
 		switch {

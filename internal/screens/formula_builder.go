@@ -189,10 +189,10 @@ func liveBillsSmartHorizon(app *appstate.App, horizonDays int) engineenv.BillsSm
 }
 
 // livePlanningData converts the persisted planning config into engine PlanningData, so the
-// runway_* / forecast_horizon variables reflect the current policy wherever a formula runs.
+// runway_days / forecast_horizon variables reflect the current policy wherever a formula runs.
 func livePlanningData() engineenv.PlanningData {
 	c := uistate.PlanningConfigGet()
-	return engineenv.PlanningData{RunwayBufferMinor: c.RunwayBufferMinor, RunwayDays: c.RunwayDays, ForecastMonths: c.ForecastMonths}
+	return engineenv.PlanningData{RunwayDays: c.RunwayDays, ForecastMonths: c.ForecastMonths}
 }
 
 // liveAllocData converts the persisted allocate plan into engine AllocData, so the alloc_*
