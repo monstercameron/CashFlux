@@ -386,11 +386,12 @@ func CategoryEditForm(props CategoryEditFormProps) ui.Node {
 //
 // The first option is an explicit "not assigned yet" rather than a blank: a blank
 // select reads as a value nobody chose, and this one is a real state the report
-// counts and surfaces separately.
+// counts and surfaces separately. The numbers are those of the newest form; what is
+// stored is the key, which stays the same when the form changes.
 func taxLineOptions() []uiw.SelectOption {
 	opts := []uiw.SelectOption{{Value: "", Label: uistate.T("categories.taxLineNone")}}
 	for _, l := range schedulec.Lines {
-		opts = append(opts, uiw.SelectOption{Value: l.Code, Label: l.Code + " · " + l.Label})
+		opts = append(opts, uiw.SelectOption{Value: l.Key, Label: l.Code + " · " + l.Label})
 	}
 	return opts
 }

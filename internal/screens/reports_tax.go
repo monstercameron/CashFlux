@@ -118,8 +118,11 @@ func taxDepthContent(p taxDepthContentProps) ui.Node {
 		for _, c := range cats {
 			catName[c.ID] = c.Name
 		}
+		sched, err := schedulec.Group(schedulec.Input{Transactions: app.Transactions(), Links: app.TxnLinks(),
+			Categories: cats, From: props.From, To: props.Until, Rates: rates})
 		return reportTaxMemo{
-			sched:   schedulec.Group(app.Transactions(), cats, props.From, props.To, rates),
+			sched:   sched,
+			failed:  err,
 			gains:   capgains.Gather(app.RealizedSales(), props.From, props.To),
 			catName: catName,
 		}
@@ -141,7 +144,7 @@ func taxDepthContent(p taxDepthContentProps) ui.Node {
 
 	return rptaSection("rpta-tax", "12", uistate.T("tax.secTitleYear", props.Year), "neutral",
 		uistate.T("tax.secSub"), "", Fragment(
-			taxScheduleTable(sched, nameOf, fmtM, exportCSV),
+			taxScheduleTable(sched, taxMemo.failed, nameOf, fmtM, exportCSV),
 			taxGainsBlock(gains, base, fmtM),
 			taxEstimateBlock(taxEstimateProps{
 				cfg: cfg, prepared: prepared, year: props.Year, today: props.Today, base: base, fmtM: fmtM,
@@ -152,10 +155,16 @@ func taxDepthContent(p taxDepthContentProps) ui.Node {
 }
 
 // taxScheduleTable renders deductible spending grouped by Schedule C line.
-func taxScheduleTable(s schedulec.Summary, nameOf func(string) string,
+func taxScheduleTable(s schedulec.Summary, failed error, nameOf func(string) string,
 	fmtM func(int64) string, onExport ui.Handler) ui.Node {
 
-	if len(s.Rows) == 0 && s.UnassignedMinor == 0 {
+	if failed != nil {
+		return Div(css.Class("rpta-inset-card", "tax-block"),
+			rptaSubG("▤", "neutral", uistate.T("tax.schedTitle"), nil),
+			P(css.Class("t-caption"), Attr("data-testid", "tax-sched-failed"), Attr("role", "alert"),
+				uistate.T("tax.schedFailed")))
+	}
+	if len(s.Rows) == 0 && s.UnassignedMinor == 0 && len(s.NoRate) == 0 {
 		return Div(css.Class("rpta-inset-card", "tax-block"),
 			rptaSubG("▤", "neutral", uistate.T("tax.schedTitle"), nil),
 			P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "tax-sched-empty"),
@@ -209,6 +218,9 @@ func taxScheduleTable(s schedulec.Summary, nameOf func(string) string,
 			),
 		),
 		unassigned,
+		If(len(s.NoRate) > 0, P(ClassStr("t-caption "+tw.ColorClass("text-down")),
+			Attr("data-testid", "tax-sched-norate"),
+			uistate.T("tax.schedNoRate", strings.Join(s.NoRate, ", ")))),
 		Button(css.Class("btn", "btn-quiet"), Type("button"),
 			Attr("data-testid", "tax-sched-export"), OnClick(onExport), uistate.T("tax.export")),
 	)
@@ -492,8 +504,10 @@ func saveTaxFloat(v string, set func(*uistate.TaxPlan, float64)) {
 func saveTaxMinor(v string, set func(*uistate.TaxPlan, int64)) {
 	app := appstate.Default
 	base := "USD"
-	if app != nil && app.Settings().BaseCurrency != "" {
-		base = app.Settings().BaseCurrency
+	if app != nil {
+		if code := app.Settings().BaseCurrency; code != "" {
+			base = code
+		}
 	}
 	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
 	if err != nil || f < 0 {
@@ -506,6 +520,7 @@ func saveTaxMinor(v string, set func(*uistate.TaxPlan, int64)) {
 
 type reportTaxMemo struct {
 	sched   schedulec.Summary
+	failed  error
 	gains   capgains.Summary
 	catName map[string]string
 }

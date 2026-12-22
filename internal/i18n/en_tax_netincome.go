@@ -9,5 +9,7 @@ func init() {
 	english["tax.priorIncomeLabel"] = "Your income last year (%s)"
 	english["tax.estFrom"] = "From %s of income in %d so far, wages included, less deductions. That comes to %s of tax for the year; aiming at %s."
 	english["tax.estExceptions"] = "Two cases differ. Married and filing separately: count on 110% of last year's tax from $75,000 of income, not from $150,000. Last year's return covered less than 12 months: only 90% of this year's tax is safe."
+	english["tax.schedNoRate"] = "Missing here: spending in %s, because there is no exchange rate for it."
+	english["tax.schedFailed"] = "An amount is too large to add up, so this table is not shown."
 	english["tax.estNoRules"] = "The app does not know the tax rules for %d, so it shows no estimate."
 }
