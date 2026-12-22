@@ -18,6 +18,8 @@ import (
 type API interface {
 	// Page returns everything the page shows.
 	Page(ctx context.Context, view View) (Page, error)
+	// Between explains the change from one day of the history to a later one.
+	Between(ctx context.Context, stretch Stretch) (Change, error)
 	// Choice returns how the page was last left.
 	Choice(ctx context.Context) (Choice, error)
 	// Choose remembers how the page is left.
@@ -33,6 +35,8 @@ func Windows() []int { return []int{1, 6, 12, 24, 60, AllTime} }
 // The problems commands and queries report.
 const (
 	ProblemWindow = "networth.problem.window"
+	// ProblemStretch is a stretch that does not end after it begins, or leaves the recorded history.
+	ProblemStretch = "networth.problem.stretch"
 	// ProblemBalance is an account whose balance cannot be worked out. Its argument is the name.
 	ProblemBalance = "networth.problem.balance"
 )
@@ -43,6 +47,30 @@ type View struct {
 	Months int
 	// Adjustment is the description the app gives to balance corrections, in the person's language.
 	Adjustment string
+}
+
+// Stretch is a part of the history, from the beginning of the day From to the beginning of the day To,
+// as in Page.Points. To today means the end of today.
+type Stretch struct {
+	From, To time.Time
+	// Adjustment is as in View.
+	Adjustment string
+}
+
+// Change is what happened to net worth in a stretch. Over the window of a Page it has the same Start,
+// Steps and Movers.
+type Change struct {
+	From, To time.Time
+	// LastDay is the last day whose transactions are part of it: the day before To, or today.
+	LastDay time.Time
+	// Way is Up, Down or Same.
+	Way Way
+	// Start and End are net worth at both ends. The amounts of Steps lead from one to the other, and
+	// so do the moves of Movers.
+	Start, End money.Money
+	Steps      []Step
+	// Movers have the balances of both ends. Checked and Old are about today.
+	Movers []Account
 }
 
 // Choice is what the page remembers.
@@ -73,6 +101,9 @@ type Page struct {
 	Movers []Account
 	// Points is the history over the window, oldest first.
 	Points []Point
+	// Marks are the points before which net worth changed far more than it usually does between two
+	// points, at most three, oldest first.
+	Marks []Mark
 
 	Own, Owe Side
 	// DebtPercent is what is owed as a percentage of what is owned, nil when nothing is owned.
@@ -81,6 +112,8 @@ type Page struct {
 
 	// Counted is how many accounts are in the figures, and InUse how many there are.
 	Counted, InUse int
+	// Accounts are all accounts in use, by name.
+	Accounts []Account
 	// Converted are the currencies, sorted, that were converted to the base currency.
 	Converted []string
 	// Old are the accounts in the figures whose balance needs a check, longest unchecked first.
@@ -186,6 +219,15 @@ type Point struct {
 	Net, Own, Owe money.Money
 }
 
+// Mark is a change worth pointing out. It happened between the point before and the one of Day.
+type Mark struct {
+	Day time.Time
+	// Way is Up or Down.
+	Way Way
+	// Reason is the largest step in that direction.
+	Reason Reason
+}
+
 // Side is everything owned or everything owed, as amounts that are not negative. The balance decides
 // the side and not the kind of account: an overpaid card is owned and an overdrawn account owed.
 type Side struct {
@@ -230,7 +272,7 @@ type Account struct {
 	Start, Flow, Adjusted, End, Move money.Money
 	// Stated reports that the balance is what somebody entered and not the sum of transactions.
 	Stated bool
-	// Checked is when the balance was last confirmed, zero when never. Old means it needs a check.
+	// Checked is the day the balance was last confirmed, zero when never. Old means it needs a check.
 	Checked time.Time
 	Old     bool
 	// LeftOut is empty for an account that is in the figures. Without an exchange rate only Held is

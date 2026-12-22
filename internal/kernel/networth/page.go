@@ -25,29 +25,18 @@ func (f *facts) page() (Page, error) {
 	if out.Empty {
 		return out, nil
 	}
-	balances, err := f.balances()
-	if err != nil {
-		return Page{}, err
-	}
 	counted, missing := ledger.Convertible(f.accounts, f.rates)
-	first, recorded := ledger.FirstDay(counted, f.transactions)
-	if !recorded || first.After(f.today) {
-		first = f.today
-	}
+	first := f.first(counted)
 	out.Window = f.window(first)
-	bridge, err := attribution.BuildBridge(attribution.Input{
-		Accounts: f.rated, Txns: f.transactions, Rates: f.rates,
-		Since: out.Window.From, Until: f.today.AddDate(0, 0, 1), IsAdjustment: ledger.StatedBalances(f.view.Adjustment),
-	})
+	bridge, listed, err := f.compare(out.Window.From, f.today)
 	if err != nil {
 		return Page{}, err
 	}
 	out.Counted, out.Start = len(counted), f.base(bridge.StartMinor)
 	out.Net = kernel.Total{Amount: f.base(bridge.EndMinor), Missing: missing}
-	listed, err := f.list(balances, bridge)
-	if err != nil {
-		return Page{}, err
-	}
+	out.Accounts = slices.SortedFunc(slices.Values(listed), func(a, b Account) int {
+		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
+	})
 	for _, account := range listed {
 		if account.LeftOut != "" {
 			out.LeftOut = append(out.LeftOut, account)
@@ -69,13 +58,58 @@ func (f *facts) page() (Page, error) {
 	if out.Points, err = f.points(out.Window, counted); err != nil {
 		return Page{}, err
 	}
+	if out.Marks, err = f.marks(out.Points); err != nil {
+		return Page{}, err
+	}
 	return out, f.milestones(&out, first, counted)
 }
 
-// balances returns what is in every account at the end of today. It names an account whose balance
+// first is the day of the first record about these accounts, or today.
+func (f *facts) first(counted []domain.Account) time.Time {
+	dated := slices.Clone(counted)
+	for i := range dated {
+		dated[i].BalanceAsOf = dateutil.RecordedDay(dated[i].BalanceAsOf, f.now)
+	}
+	if first, ok := ledger.FirstDay(dated, f.transactions); ok && first.Before(f.today) {
+		return first
+	}
+	return f.today
+}
+
+// compare explains the change from the beginning of one day to the beginning of another, or to the
+// end of today, and describes every account in use at that time.
+func (f *facts) compare(from, to time.Time) (attribution.Bridge, []Account, error) {
+	last := f.lastDay(to)
+	balances, err := f.balances(last)
+	if err != nil {
+		return attribution.Bridge{}, nil, err
+	}
+	bridge, err := attribution.BuildBridge(attribution.Input{
+		Accounts: f.rated, Txns: f.transactions, Rates: f.rates,
+		Since: from, Until: last.AddDate(0, 0, 1), IsAdjustment: ledger.StatedBalances(f.view.Adjustment),
+	})
+	if err != nil {
+		return attribution.Bridge{}, nil, err
+	}
+	listed, err := f.list(balances, bridge)
+	if err != nil {
+		return attribution.Bridge{}, nil, err
+	}
+	return bridge, listed, share(listed)
+}
+
+// lastDay is the last day of a time that ends when a day begins, or at the end of today.
+func (f *facts) lastDay(to time.Time) time.Time {
+	if to.Before(f.today) {
+		return to.AddDate(0, 0, -1)
+	}
+	return f.today
+}
+
+// balances returns what is in every account at the end of a day. It names an account whose balance
 // cannot be worked out.
-func (f *facts) balances() (map[string]money.Money, error) {
-	balances, err := ledger.BalancesThrough(f.accounts, f.transactions, f.today)
+func (f *facts) balances(day time.Time) (map[string]money.Money, error) {
+	balances, err := ledger.BalancesThrough(f.accounts, f.transactions, day)
 	if err == nil {
 		return balances, nil
 	}
@@ -151,23 +185,33 @@ func (f *facts) answer(page Page, missing []string) (Answer, error) {
 	if err != nil {
 		return Answer{}, err
 	}
-	switch {
-	case change.IsPositive():
-		out.Way = Up
-	case change.IsNegative():
-		out.Way = Down
-	}
 	if out.Change, err = change.AbsChecked(); err != nil {
 		return Answer{}, err
 	}
-	for _, step := range page.Steps {
-		if step.Kind != Rounding && (out.Way == Up && step.Amount.IsPositive() || out.Way == Down && step.Amount.IsNegative()) {
+	out.Way = wayOf(change)
+	out.Reason, err = reason(out.Way, page.Steps)
+	return out, err
+}
+
+func wayOf(change money.Money) Way {
+	switch {
+	case change.IsPositive():
+		return Up
+	case change.IsNegative():
+		return Down
+	}
+	return Same
+}
+
+// reason is the largest step in one direction, nil without one.
+func reason(way Way, steps []Step) (*Reason, error) {
+	for _, step := range steps {
+		if step.Kind != Rounding && way == wayOf(step.Amount) {
 			amount, err := step.Amount.AbsChecked()
-			out.Reason = &Reason{Kind: step.Kind, Amount: amount}
-			return out, err
+			return &Reason{Kind: step.Kind, Amount: amount}, err
 		}
 	}
-	return out, nil
+	return nil, nil
 }
 
 // list describes every account in use.
@@ -189,7 +233,7 @@ func (f *facts) list(balances map[string]money.Money, b attribution.Bridge) ([]A
 		owned, _ := balancesheet.SideOf(account, stated.Amount)
 		row := Account{
 			ID: account.ID, Name: account.Name, Kind: accountkind.Of(account, f.today), Owed: !owned,
-			Held: held, Checked: account.BalanceAsOf,
+			Held: held, Checked: dateutil.RecordedDay(account.BalanceAsOf, f.now),
 		}
 		move, rated := moves[account.ID]
 		switch {
@@ -210,6 +254,38 @@ func (f *facts) list(balances map[string]money.Money, b attribution.Bridge) ([]A
 		out = append(out, row)
 	}
 	return out, nil
+}
+
+// share works out what part of its side every account is that is in the figures.
+func share(listed []Account) error {
+	for _, owed := range []bool{false, true} {
+		var side []*Account
+		var total int64
+		for i := range listed {
+			account := &listed[i]
+			if account.LeftOut != "" || account.Owed != owed {
+				continue
+			}
+			sum, err := money.Add(total, account.Worth.Amount)
+			if err != nil {
+				return err
+			}
+			side, total = append(side, account), sum
+		}
+		slices.SortFunc(side, func(a, b *Account) int { return byWorth(*a, *b) })
+		worths := make([]int64, len(side))
+		for i, account := range side {
+			worths[i] = account.Worth.Amount
+		}
+		for i, percent := range balancesheet.Shares(worths, total) {
+			side[i].Percent = percent
+		}
+	}
+	return nil
+}
+
+func byWorth(a, b Account) int {
+	return cmp.Or(cmp.Compare(b.Worth.Amount, a.Worth.Amount), cmp.Compare(a.ID, b.ID))
 }
 
 // movers are the accounts behind the change. What they moved adds up to it, so an account that is
@@ -249,16 +325,7 @@ func (f *facts) balanceSheet(out *Page, listed []Account, missing []string) erro
 // side gathers the accounts that are owned, or those that are owed, by kind.
 func (f *facts) side(listed []Account, owed bool, total kernel.Total) (Side, error) {
 	accounts := slices.DeleteFunc(slices.Clone(listed), func(a Account) bool { return a.LeftOut != "" || a.Owed != owed })
-	slices.SortFunc(accounts, func(a, b Account) int {
-		return cmp.Or(cmp.Compare(b.Worth.Amount, a.Worth.Amount), cmp.Compare(a.ID, b.ID))
-	})
-	worths := make([]int64, len(accounts))
-	for i, account := range accounts {
-		worths[i] = account.Worth.Amount
-	}
-	for i, percent := range balancesheet.Shares(worths, total.Amount.Amount) {
-		accounts[i].Percent = percent
-	}
+	slices.SortFunc(accounts, byWorth)
 	out := Side{Total: total}
 	var amounts []int64
 	for _, kind := range accountkind.All() {

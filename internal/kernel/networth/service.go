@@ -46,6 +46,17 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 	})
 }
 
+func (s service) Between(ctx context.Context, stretch Stretch) (Change, error) {
+	now := s.k.Now()
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Change, error) {
+		f, err := read(r, now, View{Adjustment: stretch.Adjustment})
+		if err != nil {
+			return Change{}, err
+		}
+		return f.between(stretch)
+	})
+}
+
 func (s service) OldPage(ctx context.Context, view View) (OldPage, error) {
 	if !slices.Contains(Windows(), view.Months) {
 		return OldPage{}, unknownWindow()

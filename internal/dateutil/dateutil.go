@@ -50,6 +50,16 @@ func DayStart(t time.Time) time.Time { return midnight(t) }
 // Use it for date-only period boundaries compared with stored UTC dates.
 func CalendarDayUTC(t time.Time) time.Time { return midnight(t) }
 
+// RecordedDay returns the calendar day of a record that holds either a day or a moment, as the calendar
+// at now's place has it. Midnight UTC is a day, because that is how days are stored; anything else is a
+// moment, which can lie on another day here than in UTC. The zero time stays zero.
+func RecordedDay(at, now time.Time) time.Time {
+	if at.IsZero() || at.Equal(midnight(at.UTC())) {
+		return at.UTC()
+	}
+	return midnight(at.In(now.Location()))
+}
+
 // MonthStart returns the first day of t's month at 00:00 UTC.
 func MonthStart(t time.Time) time.Time {
 	y, m, _ := t.Date()

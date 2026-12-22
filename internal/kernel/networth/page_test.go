@@ -520,6 +520,7 @@ func FuzzEveryFigureAgrees(f *testing.F) {
 		for _, months := range networth.Windows() {
 			p := show(t, api, months)
 			agree(t, p)
+			follow(t, api, p)
 			old := report(t, api, months)
 			if old.Net.Amount != p.Net.Amount || old.Assets.Amount != p.Own.Total.Amount || old.Debts.Amount != p.Owe.Total.Amount {
 				t.Errorf("the old screen has %v, %v, %v and the new page %v, %v, %v", old.Net, old.Assets, old.Debts, p.Net, p.Own.Total, p.Owe.Total)

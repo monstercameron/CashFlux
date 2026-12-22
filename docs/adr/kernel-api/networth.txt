@@ -17,6 +17,7 @@ const NoneCounted
 const Paid
 const Passed
 const ProblemBalance
+const ProblemStretch
 const ProblemWindow
 const Rounding
 const Same
@@ -31,6 +32,8 @@ func Windows() []int
 type API interface {
 // Page returns everything the page shows.
 Page(ctx context.Context, view View) (Page, error)
+// Between explains the change from one day of the history to a later one.
+Between(ctx context.Context, stretch Stretch) (Change, error)
 // Choice returns how the page was last left.
 Choice(ctx context.Context) (Choice, error)
 // Choose remembers how the page is left.
@@ -52,7 +55,7 @@ Percentint64
 Start, Flow, Adjusted, End, Movemoney.Money
 // Stated reports that the balance is what somebody entered and not the sum of transactions.
 Statedbool
-// Checked is when the balance was last confirmed, zero when never. Old means it needs a check.
+// Checked is the day the balance was last confirmed, zero when never. Old means it needs a check.
 Checkedtime.Time
 Oldbool
 // LeftOut is empty for an account that is in the figures. Without an exchange rate only Held is
@@ -69,12 +72,32 @@ Amount, Changemoney.Money
 // Reason is the largest step in the direction of Way, nil without one.
 Reason*Reason
 }
+type Change struct {
+From, Totime.Time
+// LastDay is the last day whose transactions are part of it: the day before To, or today.
+LastDaytime.Time
+// Way is Up, Down or Same.
+WayWay
+// Start and End are net worth at both ends. The amounts of Steps lead from one to the other, and
+// so do the moves of Movers.
+Start, Endmoney.Money
+Steps[]Step
+// Movers have the balances of both ends. Checked and Old are about today.
+Movers[]Account
+}
 type Choice struct {
 Monthsint
 // Full is the numbered document of the old screen instead of its overview.
 Fullbool
 }
 type Exclusion string
+type Mark struct {
+Daytime.Time
+// Way is Up or Down.
+WayWay
+// Reason is the largest step in that direction.
+ReasonReason
+}
 type Milestone struct {
 KindMilestoneKind
 Daytime.Time
@@ -185,6 +208,9 @@ Steps[]Step
 Movers[]Account
 // Points is the history over the window, oldest first.
 Points[]Point
+// Marks are the points before which net worth changed far more than it usually does between two
+// points, at most three, oldest first.
+Marks[]Mark
 
 Own, OweSide
 // DebtPercent is what is owed as a percentage of what is owned, nil when nothing is owned.
@@ -193,6 +219,8 @@ ReserveReserve
 
 // Counted is how many accounts are in the figures, and InUse how many there are.
 Counted, InUseint
+// Accounts are all accounts in use, by name.
+Accounts[]Account
 // Converted are the currencies, sorted, that were converted to the base currency.
 Converted[]string
 // Old are the accounts in the figures whose balance needs a check, longest unchecked first.
@@ -256,6 +284,11 @@ AccountID, Namestring
 Amountmoney.Money
 }
 type StepKind string
+type Stretch struct {
+From, Totime.Time
+// Adjustment is as in View.
+Adjustmentstring
+}
 type View struct {
 // Months is the length of the window, one of Windows.
 Monthsint
