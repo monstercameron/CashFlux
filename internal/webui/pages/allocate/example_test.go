@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 
+//go:build !js || !wasm
+
 package allocate
 
 import (
@@ -18,12 +20,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// Example answers with made-up records, so that the page can be built and looked at before the
-// kernel has the area. Only the preview shows it, and it goes away with the first real answer.
+// MadeUp answers with made-up records, for tests of what the page makes of an answer. Tests of the
+// page on the kernel are in household_test.go.
 //
 // ?member= shows other households: "maya" may only look and has one place, "robin" left out every
 // place, "kim" has nowhere to share money out from, and "sam" has nothing at all.
-func Example() allocation.API {
+func MadeUp() allocation.API {
 	return &example{
 		rules: allocation.Rules{Stamp: "version-0", MixID: allocation.MixPlan, Split: allocation.Each, NeverFromIDs: []string{"bills"}, Points: []allocation.Points{
 			{Kind: allocation.Cash, Safe: 100, Access: 100}, {Kind: allocation.Investment, Safe: 40, Access: 70},

@@ -67,10 +67,11 @@ func weightFields(ctx context.Context, model *validate.TypedForm[allocation.Rule
 // pointFields say what the household thinks of each kind of place. Few people change it.
 func pointFields(ctx context.Context, model *validate.TypedForm[allocation.Rules], _ allocation.RulesForm) []widgets.FormField[allocation.Rules] {
 	var fields []widgets.FormField[allocation.Rules]
+	help := kit.Msg("web.allocate.points.help") // once, for all of them
 	add := func(i int, by allocation.Criterion, pick func(*allocation.Points) *int) {
 		kind := model.Peek().Points[i].Kind
 		fields = append(fields, design.NumberInput(model, widgets.Field{
-			Name: "points." + string(kind) + "." + string(by), Required: true,
+			Name: "points." + string(kind) + "." + string(by), Required: true, Help: help,
 			Label: kit.Msg("web.allocate.points."+string(by), i18n.Str("kind", i18n.T(ctx, "web.allocate.kind."+string(kind)))),
 		}, func(r allocation.Rules) *int { points := *pick(&r.Points[i]); return &points }, func(r *allocation.Rules, points *int) {
 			if points != nil {
@@ -78,6 +79,7 @@ func pointFields(ctx context.Context, model *validate.TypedForm[allocation.Rules
 				*pick(&r.Points[i]) = *points
 			}
 		}))
+		help = kit.Text{}
 	}
 	for i := range model.Peek().Points {
 		add(i, allocation.BySafe, func(p *allocation.Points) *int { return &p.Safe })

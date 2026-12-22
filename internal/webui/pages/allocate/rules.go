@@ -142,11 +142,11 @@ func ruleFields(ctx context.Context, model *validate.TypedForm[allocation.Rules]
 	}
 	fields = append(fields, weightFields(ctx, model)...)
 	return append(fields,
-		design.ChoiceInput(model, widgets.Field{Name: "split", Label: kit.Msg("web.allocate.rules.split")},
+		design.ChoiceInput(model, widgets.Field{Name: "split", Label: kit.Msg("web.allocate.rules.split"), Help: kit.Msg("web.allocate.split.help")},
 			func(r allocation.Rules) string { return string(r.Split) }, func(r *allocation.Rules, split string) { r.Split = allocation.Split(split) },
 			[]kit.Option{
-				{Value: string(allocation.Each), Label: splitName(allocation.Each), Description: kit.Msg("web.allocate.split.eachHelp")},
-				{Value: string(allocation.Order), Label: splitName(allocation.Order), Description: kit.Msg("web.allocate.split.orderHelp")},
+				{Value: string(allocation.Each), Label: splitName(allocation.Each)},
+				{Value: string(allocation.Order), Label: splitName(allocation.Order)},
 			}),
 		design.AmountInput(model, widgets.Field{Name: "most", Label: kit.Msg("web.allocate.rules.most"), Help: kit.Msg("web.allocate.rules.mostHelp")},
 			func(r allocation.Rules) *money.Money { return r.Most }, func(r *allocation.Rules, most *money.Money) { r.Most = most },

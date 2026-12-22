@@ -40,7 +40,7 @@ type fake struct {
 }
 
 func newFake(app *webuitest.App) *fake {
-	return &fake{API: page.Example(), events: events.New(app.Kernel)}
+	return &fake{API: page.MadeUp(), events: events.New(app.Kernel)}
 }
 
 func (f *fake) Plan(ctx context.Context, ask allocation.Ask) (allocation.Plan, error) {
@@ -170,7 +170,7 @@ func TestAnswers(t *testing.T) {
 		"rest":               {allocation.Opening{Case: allocation.CaseOne, First: &part}, 190_00, "$190 stays where it is."},
 		"none":               {allocation.Opening{Case: allocation.CaseNone}, 500_00, "Nothing needs the $500 right now. Leave it where it is."},
 		"all left out":       {allocation.Opening{Case: allocation.CaseLeftOut}, 0, "You left out every place."},
-		"no exchange rate":   {allocation.Opening{Case: allocation.CaseNext, First: &debt, Missing: []string{"CHF", "SEK"}}, 0, "That leaves out places in CHF, SEK, which have no exchange rate."},
+		"no exchange rate":   {allocation.Opening{Case: allocation.CaseNext, First: &debt, Missing: []string{"CHF", "SEK"}}, 0, "Places in CHF, SEK are left out for want of an exchange rate."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			app := webuitest.New(t)
@@ -492,7 +492,7 @@ func TestViewersOnlyLook(t *testing.T) {
 
 func TestFailureKeepsTheAmount(t *testing.T) {
 	app := webuitest.New(t)
-	s := open(t, app, broken{page.Example()}, "/allocate?amount=500.00")
+	s := open(t, app, broken{page.MadeUp()}, "/allocate?amount=500.00")
 	s.WaitFor("a way to try again", func() bool { return strings.Contains(s.Text(), "Try again") })
 }
 

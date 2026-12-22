@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 
 // Package allocate is the page that decides where spare money goes. page.go holds the page,
-// answer.go its first sentence, amount.go the question, places.go the list and one place, share.go
-// the check before sharing out, aside.go what is beside the list, and rules.go how money is shared.
+// answer.go its first sentence, amount.go the question, picture.go how the amount is used up, places.go
+// the list and one place, share.go the check before sharing out, aside.go what is beside the list, and
+// rules.go how money is shared.
 package allocate
 
 import (
@@ -49,6 +50,8 @@ type sheet struct {
 	ask     allocation.Ask
 	sources []allocation.Source
 	allocation.Plan
+	// spare is the plan for all that can be spared, while there is no amount. Only the picture shows it.
+	spare *allocation.Plan
 }
 
 type page struct {
@@ -105,7 +108,13 @@ func (p *page) read(ctx context.Context, at look) (sheet, error) {
 			s.ask.Amount = &amount
 		}
 	}
-	s.Plan, err = p.area.Plan(ctx, s.ask)
+	if s.Plan, err = p.area.Plan(ctx, s.ask); err != nil || s.Amount != nil || !s.Available.IsPositive() {
+		return s, err
+	}
+	all := s.ask
+	all.Amount = &s.Available
+	spare, err := p.area.Plan(ctx, all)
+	s.spare = &spare
 	return s, err
 }
 
@@ -139,6 +148,16 @@ func (p *page) more(*rx.Track) []widgets.MenuEntry {
 	}
 }
 
+type drawing func(context.Context, rx.Getter[sheet]) h.Node
+
+// whenAllOut draws a part only while every place is left out, or only while not. Then the places to
+// bring back are what the page is about, and stand where the others would.
+func whenAllOut(all bool, draw drawing) drawing {
+	return func(_ context.Context, now rx.Getter[sheet]) h.Node {
+		return h.If(func(t *rx.Track) bool { return (now(t).Opening.Case == allocation.CaseLeftOut) == all }, func(ctx context.Context) h.Node { return draw(ctx, now) })
+	}
+}
+
 // view is what is under the answer: the question and the list on the left, the rest beside it.
 func (p *page) view(ctx context.Context, now rx.Getter[sheet]) h.Node {
 	stack := func(items ...func(context.Context) h.Node) func(context.Context) h.Node {
@@ -146,12 +165,12 @@ func (p *page) view(ctx context.Context, now rx.Getter[sheet]) h.Node {
 			return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: items})
 		}
 	}
-	part := func(draw func(context.Context, rx.Getter[sheet]) h.Node) func(context.Context) h.Node {
+	part := func(draw drawing) func(context.Context) h.Node {
 		return func(ctx context.Context) h.Node { return draw(ctx, now) }
 	}
 	return widgets.Grid(ctx, widgets.GridOpts{Columns: 3, Gap: widgets.GapLG, Items: []widgets.GridItem{
-		{Span: 2, Body: stack(part(p.question), part(p.places), part(p.check))},
-		{Body: stack(part(p.waiting), part(p.leftOut), part(p.rules))},
+		{Span: 2, Body: stack(part(p.question), part(p.picture), part(p.places), part(p.check), part(whenAllOut(true, p.leftOut)))},
+		{Body: stack(part(p.waiting), part(whenAllOut(false, p.leftOut)), part(p.rules))},
 	}})
 }
 

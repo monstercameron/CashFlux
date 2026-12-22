@@ -4,6 +4,7 @@ package allocate
 
 import (
 	"context"
+	"net/url"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -37,10 +38,14 @@ func (p *page) opening(ctx context.Context, s sheet) *design.Opening {
 	if len(answer) == 0 {
 		return nil
 	}
-	if missing := s.Opening.Missing; len(missing) > 0 {
+	if missing := s.Opening.Missing; len(missing) > 0 && s.Opening.Case != allocation.CaseLeftOut {
 		answer = append(answer, design.Say("web.allocate.answer.partial", design.Word("currencies", strings.Join(missing, ", "))))
 	}
 	out := &design.Opening{Answer: answer, Links: []widgets.Action{{ID: "ask", Label: kit.Msg("web.allocate.ask"), Href: "/assistant?about=allocate"}}}
+	if s.Step != nil && s.Step.Ask && s.CanEdit {
+		out.Answer = append(out.Answer, design.Say("web.allocate.answer.question"))
+		out.Links = append([]widgets.Action{{ID: "question", Label: kit.Msg("web.allocate.answer.toQuestion"), Href: "/plan?open=" + url.QueryEscape(s.Step.Kind)}}, out.Links...)
+	}
 	if s.Concern != nil {
 		out.Attention = []design.Attention{p.concern(ctx, s)}
 	}
