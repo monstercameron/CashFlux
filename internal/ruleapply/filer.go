@@ -93,7 +93,11 @@ func (f *Filer) Facts(t domain.Transaction) rules.Facts {
 	}
 }
 
-// Decide says which rule decides what about a transaction. A transfer is nobody's business. After
+// Concerns reports whether the rules look at a transaction at all: not at money moved between the
+// household's own accounts, nor at a balance correction.
+func Concerns(t domain.Transaction) bool { return !t.IsTransfer() && !t.IsBalanceCheckpoint() }
+
+// Decide says which rule decides what about a transaction, if the rules look at it at all. After
 // the rules come the categories: one with a name of four letters or more is chosen for what is
 // named like it, and then the deciding rule has no id.
 //
@@ -102,7 +106,7 @@ func (f *Filer) Facts(t domain.Transaction) rules.Facts {
 func (f *Filer) Decide(t domain.Transaction) rules.Decision { return f.decide(f.all, t) }
 
 func (f *Filer) decide(list rules.List, t domain.Transaction) rules.Decision {
-	if t.IsTransfer() {
+	if !Concerns(t) {
 		return rules.Decision{}
 	}
 	d := list.Decide(f.Facts(t))
@@ -165,8 +169,8 @@ const (
 )
 
 // Past reports whether the rules may go over a past transaction. They leave alone what somebody
-// has reviewed or split, and transfers.
-func Past(t domain.Transaction) bool { return !t.IsTransfer() && !t.Reviewed && !t.HasSplits() }
+// has reviewed or split.
+func Past(t domain.Transaction) bool { return Concerns(t) && !t.Reviewed && !t.HasSplits() }
 
 // Refile goes over a past transaction and reports whether anything changed. With a rule's id only
 // what that rule decides is done, else what any of the household's own rules decides. Doing it a

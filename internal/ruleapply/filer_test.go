@@ -62,6 +62,11 @@ func TestFileKeepsWhatWasChosen(t *testing.T) {
 	if got, d := f.File(transfer); !reflect.DeepEqual(got, transfer) || d.Decides("r") {
 		t.Error("a transfer was filed")
 	}
+	correction := bought("Uber", "")
+	correction.BalanceCheckpointAt = correction.Date
+	if got, d := f.File(correction); !reflect.DeepEqual(got, correction) || d.Decides("r") {
+		t.Error("a balance correction was filed")
+	}
 }
 
 func TestCategoriesWorkAsRulesAfterAllOthers(t *testing.T) {

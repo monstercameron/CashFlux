@@ -263,3 +263,16 @@ func TestPath(t *testing.T) {
 		t.Errorf("Path with a self-parent = %q, want %q", got, "Selfy")
 	}
 }
+
+func TestMeant(t *testing.T) {
+	cats := []domain.Category{
+		{ID: "auto", Name: "Auto"}, {ID: "home", Name: "Home"},
+		{ID: "auto-gas", Name: "Gas", ParentID: "auto"}, {ID: "home-gas", Name: "Gas", ParentID: "home"},
+		{ID: "auto-home", Name: "Home", ParentID: "auto"}, {ID: "tires", Name: "Tires", ParentID: "auto"},
+	}
+	for name, want := range map[string]string{" home ": "home", "tires": "tires", "Gas": "", "Food": "", " ": ""} {
+		if got, ok := Meant(cats, name); got.ID != want || ok != (want != "") {
+			t.Errorf("%q means %q, want %q", name, got.ID, want)
+		}
+	}
+}

@@ -107,6 +107,17 @@ func (d *Decision) Keep(id string) {
 	}
 }
 
+// Deciders returns the ids of the household's rules that decide something.
+func (d Decision) Deciders() map[string]bool {
+	out := make(map[string]bool)
+	for _, r := range d.by {
+		if r != nil && r.ID != "" {
+			out[r.ID] = true
+		}
+	}
+	return out
+}
+
 // Decides reports whether a rule decides anything.
 func (d Decision) Decides(id string) bool {
 	return slices.ContainsFunc(d.by[:], func(r *Rule) bool { return r != nil && r.ID == id })

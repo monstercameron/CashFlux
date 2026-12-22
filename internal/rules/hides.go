@@ -20,7 +20,7 @@ func Hides(earlier, later Rule) bool {
 		}
 	}
 	a, b := earlier.Limits(""), later.Limits("")
-	if later.Idle() || !a.Readable() || !b.Readable() || !a.any() || !b.any() {
+	if later.Idle() || !a.Readable() || !b.Readable() || !a.Any() || !b.Any() {
 		return false
 	}
 	if later.Does(Renames) && earlier.RenameDesc != later.RenameDesc && a.keeps(KeptDetail) {
@@ -63,8 +63,8 @@ func sameAmount(a, b *money.Money) bool {
 	return a == b || a != nil && b != nil && *a == *b
 }
 
-// any reports whether there is a limit at all. A rule without one never fits.
-func (l Limits) any() bool {
+// Any reports whether there is a limit at all. A rule without one never fits.
+func (l Limits) Any() bool {
 	return l.Text != "" || l.Flow != EitherWay || l.From != nil || l.To != nil || l.AccountID != "" ||
 		!l.FirstDay.IsZero() || !l.LastDay.IsZero() || len(l.Kept) > 0
 }

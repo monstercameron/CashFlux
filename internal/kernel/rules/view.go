@@ -1,0 +1,235 @@
+// SPDX-License-Identifier: MIT
+
+package rules
+
+import (
+	"context"
+	"slices"
+	"strings"
+
+	"github.com/monstercameron/CashFlux/internal/categorytree"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/rules"
+)
+
+func (s service) Page(ctx context.Context, view View) (Page, error) {
+	today, canEdit := s.k.Today(), s.k.Allows(kernel.EditRecords)
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
+		h, err := load(r, today)
+		if err != nil {
+			return Page{}, err
+		}
+		page := Page{Today: today, Since: h.since, CanEdit: canEdit, Count: len(h.Rules)}
+		if canEdit {
+			if page.Suggestions, err = suggestions(r, h, s.k.Now()); err != nil {
+				return Page{}, err
+			}
+		}
+		standing, decided := h.tally()
+		standing.Ready = len(page.Suggestions)
+		page.Standing = standing
+		in := categorytree.Descendants(h.Categories, view.CategoryID)
+		for i, rule := range h.Rules {
+			row, err := h.row(r, i, decided[rule.ID])
+			if err != nil {
+				return Page{}, err
+			}
+			if row.Trouble != nil {
+				page.Troubles = append(page.Troubles, *row.Trouble)
+			}
+			if row.matches(view.Search) && (view.CategoryID == "" || in[rule.SetCategoryID]) {
+				page.Rules = append(page.Rules, row)
+			}
+		}
+		page.Matching = len(page.Rules)
+		page.Categories = h.used()
+		slices.SortStableFunc(page.Troubles, func(a, b Trouble) int { return weight(a.Kind) - weight(b.Kind) })
+		return page, nil
+	})
+}
+
+// tally counts what the rules do with the transactions of the last 12 months.
+func (h *household) tally() (Standing, map[string]int) {
+	var st Standing
+	decided := make(map[string]int)
+	for _, t := range h.lately() {
+		st.Counted++
+		if t.NeedsCategory(h.exists) {
+			st.Uncategorized++
+		}
+		d := h.filer.Decide(t)
+		if r := d.By(rules.SetsCategory); r != nil && r.ID != "" {
+			st.Covered++
+		}
+		for id := range d.Deciders() {
+			decided[id]++
+		}
+	}
+	switch {
+	case len(h.Rules) == 0:
+		st.Case = NoRules
+	case st.Counted == 0:
+		st.Case = Waiting
+	case len(decided) == 0:
+		st.Case = Nothing
+	case st.Covered == st.Counted:
+		st.Case = Every
+	default:
+		st.Case = Some
+	}
+	return st, decided
+}
+
+// used returns the categories that rules file into.
+func (h *household) used() []Choice {
+	var out []Choice
+	for _, r := range h.Rules {
+		c := h.path(r.SetCategoryID)
+		if !c.Gone && !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	slices.SortFunc(out, byName)
+	return out
+}
+
+// row describes the rule at a place in the order.
+func (h *household) row(r kernel.Reader, at, decided int) (Row, error) {
+	rule := h.Rules[at]
+	stamp, err := kernel.StampOf(r, kernel.Rules, rule.ID)
+	if err != nil {
+		return Row{}, err
+	}
+	limits := rule.Limits(h.Currency)
+	row := Row{
+		ID: rule.ID, Stamp: stamp, Text: limits.Text, Limits: h.limits(limits), Decided: decided, Trouble: h.trouble(at),
+		Does: Does{
+			Category: h.category(rule.SetCategoryID),
+			Member:   choice(h.members, rule.SetMemberID),
+			Pays:     choice(h.accounts, rule.SetBillAccountID),
+			Tags:     slices.Clone(rule.SetTags), Rename: rule.RenameDesc,
+			Reviewed: rule.SetReviewed, LeaveOut: rule.SetExcludeFromReports,
+		},
+	}
+	if at > 0 {
+		row.Up, row.Top = &h.Rules[at-1].ID, &h.Rules[0].ID
+	}
+	switch at + 1 {
+	case len(h.Rules):
+	case len(h.Rules) - 1:
+		row.Down = new(string)
+	default:
+		row.Down = &h.Rules[at+2].ID
+	}
+	return row, nil
+}
+
+func (h *household) limits(l rules.Limits) Limits {
+	return Limits{
+		Exact: l.Fit == rules.Exactly, Flow: l.Flow, From: l.From, To: l.To, Account: choice(h.accounts, l.AccountID),
+		FirstDay: l.FirstDay, LastDay: l.LastDay, Kept: h.kept(l),
+	}
+}
+
+func (h *household) kept(l rules.Limits) []Kept {
+	var out []Kept
+	for _, k := range l.Kept {
+		text := k.Text
+		if k.Kind == KeptOther {
+			text = h.accounts[k.Text]
+		}
+		out = append(out, Kept{ID: k.ID, Kind: k.Kind, Text: text, Amount: k.Amount})
+	}
+	return out
+}
+
+// troubles are the kinds of trouble, worst first.
+var troubles = []TroubleKind{CategoryGone, AccountGone, MemberGone, Unreadable, Hidden, Double}
+
+func weight(kind TroubleKind) int { return slices.Index(troubles, kind) }
+
+// trouble says what is wrong with the rule at a place in the order, the worst if it is several
+// things.
+func (h *household) trouble(at int) *Trouble {
+	list := h.filer.Rules() // with a currency on every amount
+	r := list[at]
+	l := r.Limits(h.Currency)
+	out := Trouble{RuleID: r.ID, Rule: l.Text}
+	switch {
+	case h.category(r.SetCategoryID).Gone:
+		out.Kind = CategoryGone
+	case choice(h.accounts, r.SetBillAccountID).Gone, choice(h.accounts, l.AccountID).Gone, slices.ContainsFunc(l.Kept, func(k rules.Kept) bool {
+		return k.Kind == KeptOther && choice(h.accounts, k.Text).Gone
+	}):
+		out.Kind = AccountGone
+	case choice(h.members, r.SetMemberID).Gone:
+		out.Kind = MemberGone
+	case !l.Readable():
+		out.Kind = Unreadable
+	default:
+		for _, other := range list[:at] {
+			switch {
+			case rules.Same(other, r):
+				out.Kind = Double
+			case rules.Hides(other, r):
+				out.Kind = Hidden
+			default:
+				continue
+			}
+			out.OtherID, out.Other = other.ID, other.Limits(h.Currency).Text
+			return &out
+		}
+		return nil
+	}
+	return &out
+}
+
+// matches reports whether a row says something somewhere.
+func (row Row) matches(search string) bool {
+	search = strings.ToLower(strings.TrimSpace(search))
+	says := []string{row.Text, row.Does.Category.Name, row.Does.Member.Name, row.Does.Pays.Name, row.Does.Rename, row.Limits.Account.Name}
+	says = append(says, row.Does.Tags...)
+	for _, k := range row.Limits.Kept {
+		says = append(says, k.Text)
+	}
+	return slices.ContainsFunc(says, func(s string) bool { return strings.Contains(strings.ToLower(s), search) })
+}
+
+func (s service) Rule(ctx context.Context, id string, limit int) (Details, error) {
+	today := s.k.Today()
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Details, error) {
+		if _, err := kernel.Require(r, kernel.Rules, id); err != nil {
+			return Details{}, err
+		}
+		h, err := load(r, today)
+		if err != nil {
+			return Details{}, err
+		}
+		var out Details
+		for _, t := range h.transactions {
+			if !h.filer.Decide(t).Decides(id) {
+				continue
+			}
+			if out.Total++; out.Total == 1 {
+				out.Last = t.Date
+			}
+			if t.Date.Before(h.since) {
+				continue
+			}
+			if out.Count++; out.Count <= limit {
+				out.Transactions = append(out.Transactions, h.transaction(t))
+			}
+		}
+		out.Row, err = h.row(r, slices.IndexFunc(h.Rules, func(rule rules.Rule) bool { return rule.ID == id }), out.Count)
+		return out, err
+	})
+}
+
+func (h *household) transaction(t domain.Transaction) Transaction {
+	out := Transaction{ID: t.ID, Payee: h.shown(t), Day: t.Date, Amount: t.Amount, Split: t.HasSplits()}
+	if !out.Split {
+		out.Category = h.category(t.CategoryID)
+	}
+	return out
+}

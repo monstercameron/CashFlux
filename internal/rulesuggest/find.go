@@ -45,10 +45,10 @@ type habit struct {
 func Find(f *ruleapply.Filer, transactions []domain.Transaction) []Idea {
 	habits := make(map[string]*habit)
 	for _, t := range transactions {
-		if t.IsTransfer() || t.HasSplits() || t.CategoryID == "" {
+		if !ruleapply.Concerns(t) || t.HasSplits() || t.CategoryID == "" {
 			continue
 		}
-		text := textOf(t)
+		text := textOf(f, t)
 		key := strings.ToLower(text)
 		if utf8.RuneCountInString(key) < shortest {
 			continue
@@ -86,7 +86,7 @@ func Find(f *ruleapply.Filer, transactions []domain.Transaction) []Idea {
 
 // For returns the idea about one merchant, if there is one.
 func For(f *ruleapply.Filer, transactions []domain.Transaction, payee string) (Idea, bool) {
-	want := textOf(domain.Transaction{Payee: payee})
+	want := textOf(f, domain.Transaction{Payee: payee})
 	for _, idea := range Find(f, transactions) {
 		if strings.EqualFold(idea.Text, want) {
 			return idea, true
@@ -95,11 +95,9 @@ func For(f *ruleapply.Filer, transactions []domain.Transaction, payee string) (I
 	return Idea{}, false
 }
 
-func textOf(t domain.Transaction) string {
-	if payee := strings.TrimSpace(t.Payee); payee != "" {
-		return strings.TrimSpace(rules.CleanPayee(payee))
-	}
-	return strings.TrimSpace(t.Desc)
+// textOf returns the name a transaction is shown under, else its description.
+func textOf(f *ruleapply.Filer, t domain.Transaction) string {
+	return cmp.Or(f.Facts(t).Shown, strings.TrimSpace(t.Desc))
 }
 
 func (h *habit) settled() bool { return h.Seen >= enough && habitual(h.Agree, h.Seen) }

@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: MIT
+
+package i18n
+
+// rulesKernelKeys holds the wording for the codes internal/kernel/rules reports.
+var rulesKernelKeys = Catalog{
+	"rules.problem.limits":   "Say what a transaction has to say, or add a limit.",
+	"rules.problem.does":     "Choose at least one thing the rule should do.",
+	"rules.problem.amount":   "Type an amount without a minus sign.",
+	"rules.problem.currency": "Use one currency for both amounts.",
+	// %s = amount.
+	"rules.problem.order": "This can't be less than %s.",
+	// %s = day.
+	"rules.problem.lastDay":  "The last day can't be before %s.",
+	"rules.problem.kept":     "This rule still has a limit that can't be read. Take it out first.",
+	"rules.problem.category": "This category is gone. Choose another.",
+	"rules.problem.account":  "This account is gone. Choose another.",
+	"rules.problem.member":   "This person left the household. Choose someone else.",
+	"rules.problem.pays":     "This account is gone. Choose another.",
+	"rules.problem.raw":      "Type the name as it stands on the statement.",
+	"rules.problem.shown":    "Type the name you want to read.",
+	// %s = name as it stands on the statement.
+	"rules.problem.nameTaken": "“%s” has a name already. Change that one.",
+}
+
+func init() {
+	for key, text := range rulesKernelKeys {
+		english[key] = text
+	}
+}
