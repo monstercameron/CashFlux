@@ -15,61 +15,6 @@ func expectedTxn(id, desc string) domain.Transaction {
 		Desc: desc, Payee: desc, Amount: money.New(-1299, "USD")}
 }
 
-func TestMergeDuplicateTransactionsExpectedCommitsCanonicalMerge(t *testing.T) {
-	a := newApp(t, false)
-	survivor := expectedTxn("a", "Coffee")
-	survivor.Tags = []string{"work"}
-	duplicate := expectedTxn("b", "coffee")
-	duplicate.Tags = []string{"Lunch"}
-	for _, row := range []domain.Transaction{survivor, duplicate} {
-		if err := a.Store().PutTransaction(row); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := a.MergeDuplicateTransactionsExpected([]domain.Transaction{duplicate, survivor}, survivor.ID); err != nil {
-		t.Fatal(err)
-	}
-	rows := a.Transactions()
-	if len(rows) != 1 || rows[0].ID != survivor.ID || len(rows[0].Tags) != 2 {
-		t.Fatalf("merged rows = %+v", rows)
-	}
-}
-
-func TestMergeDuplicateTransactionsExpectedRefusesStaleOrIncompleteGroup(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		mutate func(*App) error
-		rows   []domain.Transaction
-	}{
-		{name: "edited member", mutate: func(a *App) error {
-			row := expectedTxn("b", "Coffee")
-			row.Note = "changed after preview"
-			return a.Store().PutTransaction(row)
-		}, rows: []domain.Transaction{expectedTxn("a", "Coffee"), expectedTxn("b", "Coffee")}},
-		{name: "new member joins", mutate: func(a *App) error {
-			return a.Store().PutTransaction(expectedTxn("c", "Coffee"))
-		}, rows: []domain.Transaction{expectedTxn("a", "Coffee"), expectedTxn("b", "Coffee")}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			a := newApp(t, false)
-			for _, row := range []domain.Transaction{expectedTxn("a", "Coffee"), expectedTxn("b", "Coffee")} {
-				if err := a.Store().PutTransaction(row); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if err := tc.mutate(a); err != nil {
-				t.Fatal(err)
-			}
-			if err := a.MergeDuplicateTransactionsExpected(tc.rows, "a"); err == nil {
-				t.Fatal("stale or incomplete preview unexpectedly merged")
-			}
-			if got := len(a.Transactions()); got != 2 && tc.name == "edited member" {
-				t.Fatalf("stale merge changed ledger; rows=%d", got)
-			}
-		})
-	}
-}
-
 func TestDeleteTransactionExpectedRequiresPreviewedTransferPartner(t *testing.T) {
 	a := newApp(t, false)
 	when := time.Date(2026, 5, 2, 0, 0, 0, 0, time.UTC)

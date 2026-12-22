@@ -217,7 +217,7 @@ func dupeGroup(props dupeGroupProps) ui.Node {
 	})
 }
 
-// dupMergeCarryItems lists, in plain English, what a non-lossy merge (dedupe.Merge)
+// dupMergeCarryItems lists, in plain English, what a non-lossy merge
 // will carry onto the kept (first) entry from the removed duplicates: receipts it
 // doesn't already have, and any empty identity/link field a removed row can fill.
 // Empty result = the entries carry the same details, so nothing is surprising.
@@ -265,7 +265,7 @@ func dupMergeCarryItems(txns map[string]domain.Transaction, ids []string) []stri
 	fill(survivor.Payee, func(t domain.Transaction) string { return t.Payee }, uistate.T("duplicates.carryPayee"))
 	fill(survivor.BillAccountID, func(t domain.Transaction) string { return t.BillAccountID }, uistate.T("duplicates.carryLink"))
 	fill(survivor.SubscriptionName, func(t domain.Transaction) string { return t.SubscriptionName }, uistate.T("duplicates.carryLink"))
-	// C652: tags and cleared status are UNIONED by dedupe.Merge — the kept entry
+	// C652: tags and cleared status are UNIONED by a merge — the kept entry
 	// comes out carrying tags it did not have, and cleared if any copy was. Both
 	// change how the row reads and how it counts in reconciliation, so they belong
 	// in the preview rather than being discovered afterwards.
@@ -289,7 +289,7 @@ func dupMergeCarryItems(txns map[string]domain.Transaction, ids []string) []stri
 }
 
 // dupMergeNewTags is the tags a merge will add to the kept entry — the ones only
-// a removed copy carries, compared case-insensitively the way dedupe.Merge does.
+// a removed copy carries, compared case-insensitively the way a merge does.
 func dupMergeNewTags(survivor domain.Transaction, others []domain.Transaction) []string {
 	seen := make(map[string]bool, len(survivor.Tags))
 	for _, tg := range survivor.Tags {

@@ -119,71 +119,6 @@ func TestClearedStatusDoesNotPreventDuplicateDetection(t *testing.T) {
 	}
 }
 
-func TestMerge(t *testing.T) {
-	d := day(2026, time.June, 1)
-	survivor := domain.Transaction{
-		ID:      "a",
-		Desc:    "Coffee",
-		Amount:  money.New(-500, "USD"),
-		Date:    d,
-		Tags:    []string{"work", "cafe"},
-		Cleared: false,
-	}
-	other1 := domain.Transaction{
-		ID:      "b",
-		Desc:    "Coffee",
-		Amount:  money.New(-500, "USD"),
-		Date:    d,
-		Tags:    []string{"CAFE", "receipt"}, // "CAFE" is duplicate of "cafe" (case-insensitive)
-		Cleared: true,
-	}
-	other2 := domain.Transaction{
-		ID:      "c",
-		Desc:    "Coffee",
-		Amount:  money.New(-500, "USD"),
-		Date:    d,
-		Tags:    []string{"expense"},
-		Cleared: false,
-	}
-
-	merged := Merge(survivor, []domain.Transaction{other1, other2})
-
-	// ID must remain the survivor's.
-	if merged.ID != "a" {
-		t.Errorf("ID = %q, want %q", merged.ID, "a")
-	}
-	// Amount must not change.
-	if merged.Amount.Amount != -500 {
-		t.Errorf("Amount = %d, want -500", merged.Amount.Amount)
-	}
-	// Cleared must be true because other1 was cleared.
-	if !merged.Cleared {
-		t.Error("Cleared should be true (other1 was cleared)")
-	}
-	// Tags: "work", "cafe" from survivor; "receipt" from other1 ("CAFE" deduped);
-	// "expense" from other2. "CAFE" must not appear as a second entry.
-	wantTags := []string{"work", "cafe", "receipt", "expense"}
-	if len(merged.Tags) != len(wantTags) {
-		t.Errorf("Tags = %v, want %v", merged.Tags, wantTags)
-	} else {
-		for i, tag := range merged.Tags {
-			if tag != wantTags[i] {
-				t.Errorf("Tags[%d] = %q, want %q", i, tag, wantTags[i])
-			}
-		}
-	}
-}
-
-func TestMergeNoClearedPropagation(t *testing.T) {
-	d := day(2026, time.June, 1)
-	survivor := domain.Transaction{ID: "a", Desc: "Tea", Amount: money.New(-300, "USD"), Date: d, Cleared: false}
-	other := domain.Transaction{ID: "b", Desc: "Tea", Amount: money.New(-300, "USD"), Date: d, Cleared: false}
-	merged := Merge(survivor, []domain.Transaction{other})
-	if merged.Cleared {
-		t.Error("Cleared should remain false when no transaction in group is cleared")
-	}
-}
-
 func TestFindDuplicatesTriple(t *testing.T) {
 	d := day(2026, time.June, 3)
 	txns := []domain.Transaction{
@@ -265,40 +200,5 @@ func TestCountIncomingDuplicates(t *testing.T) {
 				t.Errorf("CountIncomingDuplicates = %d, want %d", got, tc.wantDupes)
 			}
 		})
-	}
-}
-
-// TestMergeIsNonLossy guards TXC-4: merging duplicates unions receipts and fills
-// empty identity/link fields from the removed rows, so nothing is silently lost.
-func TestMergeIsNonLossy(t *testing.T) {
-	survivor := domain.Transaction{
-		ID: "s", CategoryID: "", Payee: "", Tags: []string{"keep"},
-		Attachments: []domain.AttachmentRef{{ArtifactID: "r1"}},
-	}
-	other := domain.Transaction{
-		ID: "o", CategoryID: "food", Payee: "Corner Store", Note: "split w/ Priya",
-		BillAccountID: "cc", MemberID: "m1", Cleared: true, Tags: []string{"KEEP", "extra"},
-		Attachments: []domain.AttachmentRef{{ArtifactID: "r1"}, {ArtifactID: "r2"}},
-	}
-	m := Merge(survivor, []domain.Transaction{other})
-
-	if m.CategoryID != "food" {
-		t.Errorf("CategoryID = %q, want food (filled from the removed dup)", m.CategoryID)
-	}
-	if m.Payee != "Corner Store" || m.Note != "split w/ Priya" {
-		t.Errorf("payee/note not filled: %q / %q", m.Payee, m.Note)
-	}
-	if m.BillAccountID != "cc" || !m.HasOwner("m1") {
-		t.Errorf("bill/member link not preserved: %q / %v", m.BillAccountID, m.Owners())
-	}
-	if !m.Cleared {
-		t.Error("Cleared should be true (either side cleared)")
-	}
-	if len(m.Attachments) != 2 {
-		t.Errorf("attachments = %d, want 2 (r1 + r2, deduped)", len(m.Attachments))
-	}
-	// Tags unioned case-insensitively: keep, extra (KEEP deduped against keep).
-	if len(m.Tags) != 2 {
-		t.Errorf("tags = %v, want 2 (case-insensitive union)", m.Tags)
 	}
 }

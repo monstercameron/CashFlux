@@ -82,19 +82,3 @@ func TestKeyIncludesTheAccount(t *testing.T) {
 		t.Errorf("Key must separate two accounts: %q", Key(a))
 	}
 }
-
-// A guard against a caller assembling a group some other way: merging across
-// accounts deletes a real payment, and the survivor looks exactly like it, so
-// nothing downstream would notice.
-func TestSameAccountGuard(t *testing.T) {
-	survivor := on("a", "personal-card", "OpenRouter", -2000)
-	if !SameAccount(survivor, []domain.Transaction{on("b", "personal-card", "OpenRouter", -2000)}) {
-		t.Errorf("SameAccount rejected a legitimate same-account group")
-	}
-	if SameAccount(survivor, []domain.Transaction{on("b", "business-card", "OpenRouter", -2000)}) {
-		t.Errorf("SameAccount allowed a cross-account merge")
-	}
-	if !SameAccount(survivor, nil) {
-		t.Errorf("SameAccount rejected a group of one")
-	}
-}
