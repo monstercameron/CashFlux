@@ -10,54 +10,43 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-func TestCanAffordCheckedPreservesOrdinaryProjection(t *testing.T) {
-	for _, tc := range []struct {
-		amount, start, net, reserve int64
-		months                      int
-	}{
-		{500, 1000, 100, 100, 0}, {2000, 1000, 100, 100, 3}, {2000, 1000, 0, 0, 4}, {2000, 1000, -100, 0, 4}, {1, 10, 2, 0, -2},
+func TestAnAnswerThatDoesNotFitIsRefused(t *testing.T) {
+	for name, q := range map[string]Question{
+		"usual months": {Price: 1, Usual: math.MaxInt64, Months: 2},
+		"sum":          {Price: 1, Now: math.MaxInt64, Usual: 1, Months: 1},
+		"kept":         {Price: 1, Now: math.MinInt64, Keep: 1},
+		"left":         {Price: math.MaxInt64, Now: -2},
+		"goals":        {Price: 1, Goals: []Goal{{math.MaxInt64, math.MaxInt64}, {1, 1}}, Months: 1},
 	} {
-		got, err := CanAffordChecked(tc.amount, tc.start, tc.net, tc.months, tc.reserve)
-		if err != nil {
-			t.Fatal(err)
+		if _, err := Ask(q); !errors.Is(err, money.ErrOverflow) {
+			t.Errorf("%s: %v", name, err)
 		}
-		want := CanAfford(tc.amount, tc.start, tc.net, tc.months, tc.reserve)
-		if got != want {
-			t.Fatalf("checked=%+v ordinary=%+v", got, want)
+		if r := CanAfford(q.Price, q.Now, q.Usual, q.Months, q.Keep); name != "goals" && (r.Affordable || r.MonthsNeeded != Never) {
+			t.Errorf("%s: %+v without an error", name, r)
 		}
 	}
 }
 
-func TestCanAffordCheckedRejectsWrappedMoneyAndNarrowedMonthCount(t *testing.T) {
-	for _, tc := range []struct {
-		name                        string
-		amount, start, net, reserve int64
-		months                      int
-	}{
-		{"flow product", 1, 0, math.MaxInt64, 0, 2},
-		{"projected sum", 1, math.MaxInt64, 1, 0, 1},
-		{"reserve subtraction", 1, math.MinInt64, 0, 1, 0},
-		{"shortfall", math.MaxInt64, -1, 0, 0, 0},
+func TestWhatCannotBeAskedIsRefused(t *testing.T) {
+	for name, q := range map[string]Question{
+		"price":     {Price: -1},
+		"reserve":   {Keep: -1},
+		"month":     {Months: -1},
+		"too far":   {Months: MaxMonths + 1},
+		"goal":      {Goals: []Goal{{Each: -1}}},
+		"goal left": {Goals: []Goal{{Left: -1}}},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := CanAffordChecked(tc.amount, tc.start, tc.net, tc.months, tc.reserve)
-			if !errors.Is(err, money.ErrOverflow) {
-				t.Fatalf("error=%v", err)
-			}
-		})
-	}
-	got, err := CanAffordChecked(math.MaxInt64, math.MaxInt64, 0, 0, 1)
-	if err != nil || got.Affordable || got.Available != math.MaxInt64-1 || got.Shortfall != 1 {
-		t.Fatalf("finite boundary=%+v %v", got, err)
-	}
-	// This assertion runs on both native and WASM: a wide positive month count
-	// either remains exact or explicitly fails, never wraps into a negative int.
-	got, err = CanAffordChecked(math.MaxInt64, 0, 1, 0, 0)
-	if int64(^uint(0)>>1) < math.MaxInt64 {
-		if !errors.Is(err, money.ErrOverflow) {
-			t.Fatalf("narrow target accepted months: %+v %v", got, err)
+		if _, err := Ask(q); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
 		}
-	} else if err != nil || int64(got.MonthsNeeded) != math.MaxInt64 {
-		t.Fatalf("wide target=%+v %v", got, err)
+	}
+}
+
+func TestMoreThanAHundredYearsIsNever(t *testing.T) {
+	if a, err := Ask(Question{Price: MaxMonths, Usual: 1}); err != nil || a.First != MaxMonths {
+		t.Errorf("a hundred years: %+v, %v", a, err)
+	}
+	if a, err := Ask(Question{Price: MaxMonths + 1, Usual: 1}); err != nil || a.First != Never {
+		t.Errorf("a month later: %+v, %v", a, err)
 	}
 }

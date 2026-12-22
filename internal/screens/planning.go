@@ -751,13 +751,15 @@ type planRowProps struct {
 // no-hooks-in-loops rule.
 func PlanRow(props planRowProps) ui.Node {
 	p := props.Plan
-	end := money.New(planning.EndBalance(p), props.Base)
-	monthly := money.New(planning.MonthlyNet(p), props.Base)
+	// A plan whose amounts cannot be worked out says so instead of showing a figure (#600).
+	summary, summaryErr := planning.EvaluateChecked(p)
+	end := money.New(summary.EndBalance, props.Base)
+	monthly := money.New(summary.MonthlyNet, props.Base)
 	meta := uistate.T("plans.rowMeta", p.HorizonMonths, fmtMoney(money.New(p.StartBalance, props.Base)), fmtMoney(monthly))
 
 	// A compact sparkline of the projected balance over the horizon, toned by
 	// whether the plan ends up or down vs. its starting balance.
-	curve := planning.Project(p)
+	curve, _ := planning.ProjectChecked(p)
 	vals := make([]float64, len(curve))
 	for i, v := range curve {
 		vals[i] = float64(v)
@@ -766,7 +768,7 @@ func PlanRow(props planRowProps) ui.Node {
 	del := ui.UseEvent(Prevent(func() { props.OnDelete(p.ID) }))
 
 	// Runway readout: how long does the balance last before crossing zero?
-	runwayMo, depletes := planning.RunwayMonths(p)
+	runwayMo, depletes := summary.RunwayMonths, summary.Depletes
 
 	// C358: RED IS FOR DEPLETION, not for "ends lower than it started".
 	//
@@ -782,7 +784,7 @@ func PlanRow(props planRowProps) ui.Node {
 	case depletes:
 		endToneCls = "text-down"
 		stroke = "#d8716f"
-	case planning.EndBalance(p) < p.StartBalance:
+	case summary.EndBalance < p.StartBalance:
 		// Down but solvent: money deliberately spent is neither good news nor bad.
 		endToneCls = "text-dim"
 	}
@@ -796,6 +798,12 @@ func PlanRow(props planRowProps) ui.Node {
 		runwayNode = Span(css.Class("plan-scenario-runway is-ok", tw.TextDim), uistate.T("plans.staysPositive", p.HorizonMonths))
 	}
 
+	endText, arcText := fmtMoney(end), uistate.T("plans.arc",
+		fmtMoney(money.New(p.StartBalance, props.Base)), fmtMoney(end), planHorizonLabel(p.HorizonMonths))
+	if summaryErr != nil {
+		meta, endText, arcText, runwayNode = "", "–", uistate.T("planning.planUnavailable"), Fragment()
+	}
+
 	return Div(css.Class("plan-scenario"), Attr("data-testid", "plan-"+p.ID), Attr("role", "listitem"),
 		Div(css.Class("plan-scenario-head"),
 			Div(css.Class("plan-scenario-title"),
@@ -803,15 +811,12 @@ func PlanRow(props planRowProps) ui.Node {
 				Span(css.Class("plan-scenario-meta", tw.TextDim), meta),
 			),
 			Div(css.Class("plan-scenario-figs"),
-				Span(ClassStr("plan-scenario-end "+tw.Fold(tw.FontDisplay)+" "+tw.ColorClass(endToneCls)), fmtMoney(end)),
+				Span(ClassStr("plan-scenario-end "+tw.Fold(tw.FontDisplay)+" "+tw.ColorClass(endToneCls)), endText),
 				// C358: one figure with no frame reads as a verdict. Saying where the
 				// plan starts, where it ends, and by when turns "($25,100.00)" from an
 				// alarm into the last line of an arithmetic the reader can follow.
 				Span(css.Class("plan-scenario-arc", tw.TextFaint), Attr("data-testid", "plan-arc-"+p.ID),
-					uistate.T("plans.arc",
-						fmtMoney(money.New(p.StartBalance, props.Base)),
-						fmtMoney(end),
-						planHorizonLabel(p.HorizonMonths))),
+					arcText),
 				runwayNode,
 			),
 			uiw.KebabMenu(uiw.KebabMenuProps{

@@ -1,0 +1,153 @@
+/-
+SPDX-License-Identifier: MIT
+
+What a plan comes to, and when a purchase fits.
+Go: planning.ProjectChecked, internal/afford and internal/inflation.
+-/
+import CashFlux.Conversion
+import CashFlux.Retirement
+
+namespace CashFlux.Planning
+
+/-- What a balance earns in a month: a twelfth of the yearly rate `num / den`, while there is some. -/
+def earned (num : Int) (den : Nat) (balance : Int) : Int :=
+  if 0 < balance then convert num (12 * den) balance else 0
+
+/-- **A debt does not shrink by itself.** -/
+theorem debt_earns_nothing (num : Int) (den : Nat) (balance : Int) (h : balance ≤ 0) :
+    earned num den balance = 0 := by
+  unfold earned
+  rw [ite_eq_right (by omega)]
+
+/-- A monthly amount after whole years of growing by `num / den`. It is worked out from the first
+amount, so that rounding does not add up. -/
+def grown (num den : Nat) (amount : Int) (years : Nat) : Int := convert (num ^ years : Nat) (den ^ years) amount
+
+/-- **Without growth the amount stays the same to the cent.** -/
+theorem grown_flat (den : Nat) (hd : 0 < den) (amount : Int) (years : Nat) : grown den den amount years = amount :=
+  convert_one amount (den ^ years) (Nat.pow_pos hd)
+
+/-- The balance at the end of each month, given what moves in each. The return comes first. -/
+def run (earn : Int → Int) : Int → List Int → List Int
+  | _, [] => []
+  | b, moved :: later => (b + earn b + moved) :: run earn (b + earn b + moved) later
+
+/-- What a balance earns in all of the months together. -/
+def earnings (earn : Int → Int) : Int → List Int → Int
+  | _, [] => 0
+  | b, moved :: later => earn b + earnings earn (b + earn b + moved) later
+
+/-- **Nothing appears or disappears.** A plan ends with its start, what it earned and everything that
+moved. -/
+theorem run_ties_out (earn : Int → Int) (months : List Int) :
+    ∀ start, (run earn start months).getLastD start = start + earnings earn start months + months.sum := by
+  induction months with
+  | nil => intro b; simp [run, earnings]
+  | cons moved later ih =>
+    intro b
+    have step := ih (b + earn b + moved)
+    simp only [run, earnings, List.sum_cons, List.getLastD_cons]
+    rw [step]
+    omega
+
+/-- Every month has its balance. -/
+theorem run_length (earn : Int → Int) (months : List Int) : ∀ start, (run earn start months).length = months.length := by
+  induction months with
+  | nil => intro b; simp [run]
+  | cons moved later ih => intro b; simp [run, ih]
+
+/-- **Without a return a plan ends with its start and everything that moved**, whatever the order. -/
+theorem flat_plan_ends (months : List Int) (start : Int) :
+    (run (fun _ => 0) start months).getLastD start = start + months.sum := by
+  have none : ∀ (l : List Int) (b : Int), earnings (fun _ => 0) b l = 0 := by
+    intro l
+    induction l with
+    | nil => intro b; rfl
+    | cons moved later ih => intro b; simp only [earnings, ih]; rfl
+  rw [run_ties_out, none]
+  omega
+
+/-- **Changing the household by an amount moves the end by that amount in every month**: a plan to
+keep `more` each month ends `months × more` above the usual pace, and never below it. -/
+theorem more_each_month (usual more start : Int) (n : Nat) :
+    (run (fun _ => 0) start (List.replicate n (usual + more))).getLastD start =
+      (run (fun _ => 0) start (List.replicate n usual)).getLastD start + n * more := by
+  rw [flat_plan_ends, flat_plan_ends]
+  have sum : ∀ x : Int, (List.replicate n x).sum = n * x := by
+    intro x
+    induction n with
+    | zero => simp
+    | succ k ih => rw [List.replicate_succ, List.sum_cons, ih]; push_cast; rw [Int.add_mul]; omega
+  rw [sum, sum, Int.mul_add]
+  omega
+
+/-- What there is to spend after some months: what there is now, the usual months until then, less what
+goals ask for until then and the amount to keep. -/
+def free (now usual keep : Int) (goals : Nat → Int) (months : Nat) : Int :=
+  now + months * usual - goals months - keep
+
+/-- The first month in which a price fits, within `fuel` months. -/
+def fits (have' : Nat → Int) (price : Int) (fuel : Nat) : Option Nat := Retirement.reach have' (fun _ => price) fuel 0
+
+/-- **The month that is named is the first one in which it fits.** -/
+theorem fits_first (have' : Nat → Int) (price : Int) (fuel month : Nat) (h : fits have' price fuel = some month) :
+    price ≤ have' month ∧ ∀ earlier, earlier < month → have' earlier < price := by
+  obtain ⟨a, _, c⟩ := Retirement.reach_first have' (fun _ => price) fuel 0 month h
+  exact ⟨a, fun e he => c e (by omega) he⟩
+
+/-- **A larger purchase is never easier to afford.** If it fits in a month, a smaller one fits then or
+earlier. -/
+theorem larger_never_earlier (have' : Nat → Int) (small large : Int) (h : small ≤ large) (fuel month : Nat)
+    (fit : fits have' large fuel = some month) : ∃ earlier, earlier ≤ month ∧ fits have' small fuel = some earlier := by
+  obtain ⟨there, _⟩ := fits_first have' large fuel month fit
+  have within : month < fuel := by
+    have bound : ∀ (fuel start y : Nat), Retirement.reach have' (fun _ => large) fuel start = some y → y < start + fuel := by
+      intro fuel
+      induction fuel with
+      | zero => intro s y e; simp [Retirement.reach] at e
+      | succ n ih =>
+        intro s y e
+        unfold Retirement.reach at e
+        split at e
+        · cases e; omega
+        · have := ih _ _ e; omega
+    have := bound fuel 0 month fit
+    omega
+  match e : fits have' small fuel with
+  | none =>
+    have := Retirement.reach_none have' (fun _ => small) fuel 0 e month (by omega) (by omega)
+    omega
+  | some earlier =>
+    refine ⟨earlier, ?_, rfl⟩
+    obtain ⟨_, before⟩ := fits_first have' small fuel earlier e
+    rcases Nat.lt_or_ge month earlier with l | g
+    · have := before month l; omega
+    · exact g
+
+/-- **Who keeps nothing each month never gets there** by waiting. -/
+theorem waiting_does_not_help (now usual keep price : Int) (goals : Nat → Int) (hu : usual ≤ 0)
+    (hg : ∀ m, goals 0 ≤ goals m) (short : free now usual keep goals 0 < price) (m : Nat) :
+    free now usual keep goals m < price := by
+  have a := hg m
+  have b : (m : Int) * usual ≤ 0 := Int.mul_nonpos_of_nonneg_of_nonpos (by omega) hu
+  unfold free at *
+  omega
+
+/-- **To another year's money and back is the same amount**, give or take what rounding to a whole unit
+of that year's money can hide: when prices rise, at most one unit. -/
+theorem there_and_back (num den : Nat) (hd : 0 < den) (rise : den ≤ num) (amount : Int) :
+    convert den num (convert num den amount) - amount ≤ 1 ∧ -1 ≤ convert den num (convert num den amount) - amount := by
+  have hn : 0 < num := by omega
+  obtain ⟨u1, l1⟩ := round_accurate (amount * num) den hd
+  obtain ⟨u2, l2⟩ := round_accurate (convert num den amount * den) num hn
+  unfold convert at *
+  generalize round (amount * num) den = there at *
+  generalize round (there * den) num = back at *
+  -- Twice the error times `num` is at most `den + num`, and `den` is at most `num`.
+  have split : 2 * ((back - amount) * (num : Int)) = 2 * (back * num - there * den) + 2 * (there * den - amount * num) := by
+    rw [Int.sub_mul]; omega
+  have hi : (back - amount) * (num : Int) ≤ 1 * num := by omega
+  have lo : (-1) * (num : Int) ≤ (back - amount) * num := by omega
+  exact ⟨Int.le_of_mul_le_mul_right hi (by omega), Int.le_of_mul_le_mul_right lo (by omega)⟩
+
+end CashFlux.Planning

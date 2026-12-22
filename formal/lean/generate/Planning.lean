@@ -1,0 +1,58 @@
+/-
+SPDX-License-Identifier: MIT
+
+Writes the inputs and results that internal/planning, internal/afford and internal/inflation compare
+their figures with.
+-/
+import CashFlux.Planning
+import CashFlux.Testing
+
+open CashFlux CashFlux.Testing CashFlux.Planning
+
+def signed (l : List Int) : String := ",".intercalate (l.map toString)
+
+/-- Percentages are in hundredths of a percent, from -20% to 20%. -/
+def hundredths (seed : Nat) : Int := if seed % 4 = 0 then 0 else (next seed / 2 ^ 20 % 4001 : Nat) - 2000
+
+/-- start, return, monthly amount, its growth, one-time amount, its month; the balances -/
+def plans : List String :=
+  (randoms 61 1200).map fun s =>
+    let start : Int := (draw (next s) 34 : Nat) - (draw (next (s + 1)) 30 : Nat)
+    let monthly : Int := (draw (next (s + 2)) 26 : Nat) - (draw (next (s + 3)) 26 : Nat)
+    let once : Int := (draw (next (s + 4)) 32 : Nat) - (draw (next (s + 5)) 32 : Nat)
+    let months := next (s + 6) / 2 ^ 20 % 40 + 1
+    let at' := next (s + 7) / 2 ^ 20 % 42
+    let returns := hundredths (next (s + 8))
+    let growth := hundredths (next (s + 9))
+    let moves := (List.range months).map fun m =>
+      grown (10000 + growth).toNat 10000 monthly (m / 12) + if m + 1 = at' then once else 0
+    s!"{start}\t{returns}\t{monthly}\t{growth}\t{once}\t{at'}\t{signed (run (earned returns 10000) start moves)}"
+
+/-- free now, usual month, amount to keep, what a goal asks each month, for how many months, price,
+months; what is free then, and the first month it fits, or -1 -/
+def purchases : List String :=
+  (randoms 67 1500).map fun s =>
+    let now : Int := (draw (next s) 24 : Nat) - (draw (next (s + 1)) 20 : Nat)
+    let usual : Int := (draw (next (s + 2)) 20 : Nat) - (draw (next (s + 3)) 19 : Nat)
+    let keep : Int := if s % 3 = 0 then 0 else (draw (next (s + 4)) 20 : Nat)
+    let each : Int := if s % 4 = 0 then 0 else (draw (next (s + 5)) 18 : Nat)
+    let asks := next (s + 6) / 2 ^ 20 % 30
+    let price : Int := draw (next (s + 7)) 26 + 1
+    let months := next (s + 8) / 2 ^ 20 % 25
+    let have' := free now usual keep fun m => each * (min m asks : Nat)
+    let first := match fits have' price 1201 with | some m => toString m | none => "-1"
+    s!"{now}\t{usual}\t{keep}\t{each}\t{asks}\t{price}\t{months}\t{have' months}\t{first}"
+
+/-- amount, inflation, years; what the amount is worth in today's money -/
+def prices : List String :=
+  (randoms 71 1500).map fun s =>
+    let size : Int := draw (next s) 44
+    let amount := if s % 2 = 0 then size else -size
+    let rate : Nat := (10000 + hundredths (next (s + 1))).toNat
+    let years := next (s + 2) / 2 ^ 20 % 60
+    s!"{amount}\t{(rate : Int) - 10000}\t{years}\t{Retirement.inToday rate 10000 amount years}"
+
+def main (args : List String) : IO Unit := do
+  write args "plan.tsv" plans
+  write args "purchase.tsv" purchases
+  write args "prices.tsv" prices
