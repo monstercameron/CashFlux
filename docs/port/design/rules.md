@@ -48,14 +48,14 @@ PHONE, 360 px                          NEW RULE (from a transaction)          A 
 │ ▌“Prime Video” never decides       │ │ [Eating out                     ▾] │ │ Then        Adds the tag takeaway  │
 │ ▌anything: “Prime” above it comes  │ │ And also                         ▸ │ │ So far      57 transactions, last  │
 │ ▌first.               [Move it up] │ │ Past transactions                  │ │             on 12 Dec              │
-│ [ Rules │ Merchant names ]         │ │ ○ Leave them as they are           │ │ Transactions  41                   │
-│ [Search and filter]                │ │ ● Fill in what is missing          │ │ Uber Eats                  −$23.40 │
+│ [ Rules │ Merchant names ]         │ │ ● Leave them as they are           │ │ Transactions  41                   │
+│ [Search and filter]                │ │ ○ Fill in what is missing          │ │ Uber Eats                  −$23.40 │
 │ Suggested for you  3               │ │ ○ Change them too                  │ │   12 Dec   Eating out              │
 │ Trader Joe's           Add  Not now│ │ Fits 41 transactions of the last   │ │ Uber Eats London           −£18.00 │
 │   24 of 25 went to Groceries.      │ │ 12 months, such as Uber Eats and   │ │   9 Dec    Travel                  │
 │ Your rules  28                     │ │ Uber Eats London.                  │ │ Show 20 more                       │
-│ The first rule that fits decides.  │ │ Something is filled in on 12 past  │ └────────────────────────────────────┘
-│ Uber Eats               41 times  ⋯│ │ transactions.                      │ MERCHANT NAMES
+│ The first rule that fits decides.  │ │ 12 past transactions could be      │ └────────────────────────────────────┘
+│ Uber Eats               41 times  ⋯│ │ filled in too.                     │ MERCHANT NAMES
 │   Goes to Eating out               │ │ It goes above “Uber”, which would  │ Shown the way you chose  12  Add a name
 │   Only money going out             │ │ have come first.                   │ Blue Bottle      14 transactions  ⋯
 │ Uber                    96 times  ⋯│ │              Cancel      [Add rule]│   On statements: SQ *BLUE BOTTLE
@@ -100,8 +100,8 @@ One column at every width: the order of the rules is what the list says, so noth
 2. `design.Fold` *Only when*: Direction (`ChoiceInput`: either way, going out, coming in), From and Up to (`AmountInput`), Currency (`ChoiceInput`, only in a household with several), Account (`PickInput`), First day and Last day (`DayInput`), Only this exact name (`SwitchInput`), and, only for a rule that has them, Also (`ListInput`): limits this form has no field for, in words; unticking one removes it.
 3. *File it into*: `PickInput`, `Free`: categories by path, grouped into spending and income, the group that suits the direction first. A new name makes a category, in the same step.
 4. `design.Fold` *And also*: Tags (`TextInput`, with commas), Rename to, For (`ChoiceInput`, from two members), Counts as a payment to (`PickInput`, accounts), Mark as reviewed, Leave out of budgets and reports (`SwitchInput`).
-5. *Past transactions*: `ChoiceInput`. A new rule starts with "Fill in what is missing", an edit with "Leave them as they are".
-6. The live lines (`EditorOpts.Says`, section 9a), asked again 150 ms after the last change: how many it fits, with up to three names; what saving does to past transactions; where the rule goes when another would come first.
+5. *Past transactions*: `ChoiceInput`. A new rule and an edit both start with "Leave them as they are": what is saved stays until a person decides otherwise (ADR 0002). When something could be filled in, a live line says so while this is chosen.
+6. The live lines (`EditorOpts.Says`, section 9a), asked again 150 ms after the last change: how many it fits, with up to three names; what saving does to past transactions, or could do while they are left as they are; where the rule goes when another would come first.
 
 **Fill in** sets a category, member or bill link where there is none and adds the tags. **Change** also replaces the category and the description, marks as reviewed and leaves out of reports. Both leave reviewed and split transactions alone. It is one step with the rule, so one Undo takes back both.
 
@@ -150,7 +150,7 @@ Keys start with `web.rules.`. Plural forms are written one / other.
 | a rule, actions | `one.goes` Goes to {category}.<br>`one.other` It chooses no category.<br>`one.used` It decided {count} transaction in the last 12 months. / … {count} transactions …<br>`one.unused` It decided none in the last 12 months.<br>`one.only` Only when<br>`one.then` Then<br>`one.so` So far<br>`one.total` {count} transaction, last on {day} / {count} transactions, last on {day}<br>`one.transactions` Transactions<br>`one.more` Show 20 more<br>`one.noCategory` No category<br>`do.edit` Edit<br>`do.top` Move to top<br>`do.up` Move up<br>`do.down` Move down<br>`do.past` Use on past transactions<br>`do.delete` Delete |
 | form | `form.add` Add rule<br>`form.edit` Edit rule<br>`form.save` Save rule<br>`form.text` When a transaction says<br>`form.textHelp` Part of the name is enough.<br>`form.only` Only when<br>`form.flow` Direction<br>`form.either` Either way<br>`form.out` Money going out<br>`form.in` Money coming in<br>`form.from` Amount from<br>`form.to` Amount up to<br>`form.currency` Currency<br>`form.account` Account<br>`form.first` First day<br>`form.last` Last day<br>`form.exact` Only this exact name<br>`form.kept` Also<br>`form.category` File it into<br>`form.categoryHelp` Type a new name to add a category.<br>`form.spending` Spending<br>`form.income` Income<br>`form.also` And also<br>`form.tags` Tags<br>`form.tagsHelp` Separate them with commas.<br>`form.rename` Rename it to<br>`form.member` For<br>`form.nobody` Leave as it is<br>`form.pays` Counts as a payment to<br>`form.reviewed` Mark as reviewed<br>`form.leave` Leave out of budgets and reports |
 | past | `past` Past transactions<br>`past.leave` Leave them as they are<br>`past.fill` Fill in what is missing<br>`past.change` Change them too<br>`past.title` Use {rule} on past transactions<br>`past.all` Go over past transactions<br>`past.since` How far back<br>`past.year` This year<br>`past.12` The last 12 months<br>`past.always` All the way back<br>`past.do` What to do<br>`past.save` Change transactions |
-| live lines | `try.fits` Fits {count} transaction of the last 12 months, such as {names}. / … {count} transactions …<br>`try.none` Fits no transaction of the last 12 months.<br>`try.fill` Something is filled in on {count} past transaction. / … on {count} past transactions.<br>`try.change` Changes {count} past transaction. / Changes {count} past transactions.<br>`try.replace` {count} of them goes to another category. / {count} of them go to another category.<br>`try.wide` They are in {count} categories now, so the rule may fit too much.<br>`try.nothing` No past transaction changes.<br>`try.above` It goes above “{rule}”, which would have come first. |
+| live lines | `try.fits` Fits {count} transaction of the last 12 months, such as {names}. / … {count} transactions …<br>`try.none` Fits no transaction of the last 12 months.<br>`try.could` {count} past transaction could be filled in too. / {count} past transactions could be filled in too.<br>`try.fill` Something is filled in on {count} past transaction. / … on {count} past transactions.<br>`try.change` Changes {count} past transaction. / Changes {count} past transactions.<br>`try.replace` {count} of them goes to another category. / {count} of them go to another category.<br>`try.wide` They are in {count} categories now, so the rule may fit too much.<br>`try.nothing` No past transaction changes.<br>`try.above` It goes above “{rule}”, which would have come first. |
 | suggestions, order | `suggest` Suggested for you<br>`suggest.why` {count} of {total} went to {category}.<br>`suggest.add` Add<br>`suggest.later` Not now<br>`suggest.more` Show all<br>`order.title` Change the order<br>`order.text` The first rule that fits decides.<br>`order.handle` Move {rule}<br>`order.up` Move {rule} up<br>`order.down` Move {rule} down<br>`order.moved` {rule} is number {place} of {count} |
 | names | `names.list` Shown the way you chose<br>`names.add` Add a name<br>`names.edit` Edit name<br>`names.save` Save name<br>`names.raw` On statements<br>`names.from` On statements: {name}<br>`names.show` Show as<br>`names.count` {count} transaction / {count} transactions<br>`names.try` Changes how {count} transaction is shown. / … {count} transactions are shown.<br>`names.old` Earlier names<br>`names.until` Until {day}<br>`names.remove` Remove |
 | messages | `did.add` Rule added<br>`did.save` Rule saved<br>`did.delete` Rule deleted<br>`did.move` Order changed<br>`did.past` Past transactions changed<br>`did.later` Hidden for 30 days<br>`did.nameAdd` Name added<br>`did.name` Name saved<br>`did.nameRemove` Name removed |
@@ -158,7 +158,7 @@ Keys start with `web.rules.`. Plural forms are written one / other.
 
 ## 9. Missing
 
-**9a. Shared parts.** `EditorOpts.Says func(ctx context.Context, draft T) ([]Sentence, error)`: what saving would do, in words under the fields. Asked again once the record rests, announced politely, left out when it fails. Budgets (`AdjustPreview`), Move money and Studio need the same. And Widgets **0.17.0** for `SortableList` with `MoveButtons`; until then "Change the order" is left out and ⋯ does the moving.
+**9a. Shared parts.** `EditorOpts.Says func(ctx context.Context, draft T) ([]Sentence, error)`: what saving would do, in words under the fields. Asked again once the record rests, announced politely, left out when it fails. It comes to the shared kit, and Widgets 0.17.0, with `MoveButtons` in `SortableList`, to `go.mod`.
 
 **9b. `internal/kernel/rules`**, most needed first. Every query also returns an `error`.
 
@@ -184,16 +184,16 @@ type Transaction struct { ID, Payee string; Day time.Time; Amount money.Money; C
 type Draft struct { ID string; Stamp kernel.Stamp; Text, Currency, AccountID, Category, Rename, MemberID, PaysID string; Exact, Reviewed, LeaveOut bool
 	Flow Flow; From, To *money.Money; FirstDay, LastDay time.Time; Kept, Tags []string; Past How } // Category: an id, or the name of a new one
 type Past struct { RuleID string; Since Since; How How } // RuleID "": all rules. How: Leave, Fill, Change
-type Trial struct { Fits int; Names []string; Above string; Past PastTrial }; type PastTrial struct { Changes, Replaced, Categories int } // Categories is 0 below three
+type Trial struct { Fits int; Names []string; Above string; Past PastTrial }; type PastTrial struct { Changes, Replaced, Categories, Fillable int } // Categories is 0 below three; Fillable also counts when How is Leave
 type Form struct { Draft Draft; Merchants, Accounts, Members []Choice; Categories []CategoryChoice; Currencies []string; Kept []Kept }
 ```
 
 - **One function decides** what the rules do with a transaction and which rule decided what; adding, importing, `Decided`, `Try` and `FilePast` all use it (#563). `Transactions` and `Documents` call it too, and get the id of the rule.
-- **To decide:** today a category and a bill link are each decided by the first rule that has one, but tags, member and the rest only by the first rule of all. This design counts on one sentence for all: each thing is decided by the first rule that fits and does that thing. It changes results only where one transaction fits several rules.
+- **Decided:** each thing a rule does is decided by the first rule that fits and does that thing. Until now this was so for the category and the bill link only; tags, member and the rest came from the first rule of all. It applies to transactions filed from now on. Saved ones change only through `FilePast`, or through `Past` in a draft.
 - `Hidden` and `Double` only when it is certain: the earlier rule fits at least the same transactions and does all the things the later one does. Limits: From and To include their amounts, so "over" and "under" move by one minor unit. `Text` starts at a word; a stored "contains" keeps its meaning until the text is changed. Limits without a currency get the household's.
 - Categories with names of four letters or more also work as rules. `Covered` does not count them, and a transaction filed that way should say "Named like the category".
 - `Move`, `SaveName` and `RemoveName` need `EditRecords`. Later, not now: a name for all numbers of one merchant ("SQ *BLUE BOTTLE 47" and "… 12"). Today each needs its own.
 
-**9c. Other pages.** Transactions: "Always file like this", `category=none` with `from` and `to`, and a drawer for one merchant's name that calls `SaveName`. Assistant: `about=rules`. Studio: the border in section 1, and an address for workflows, to which `/workflows` leads. Recurring and the review add rules through `Add`.
+**9c. Other pages.** Transactions: "Always file like this", `category=none` with `from` and `to`, and a drawer for one merchant's name that calls `SaveName`. Assistant: `about=rules`. Studio: the border in section 1, and an address for workflows; `/workflows` leads there once its design names it. Recurring and the review add rules through `Add`.
 
 **9d. Widgets and Werks**: nothing to file. #201, reordering without dragging, is in 0.17.0.
