@@ -52,7 +52,8 @@ func drawRow(ctx context.Context, o RowsOpts, item rx.Read[Row], tree rx.Getter[
 		parts = append(parts, h.Div(rowEndStyle.Sheet(), rowEnd(ctx, item)))
 	}
 	if len(row.Actions) > 0 {
-		parts = append(parts, h.Div(rowActionsStyle.Sheet(), h.Data("compact", strconv.FormatBool(row.compact)), h.Role("group"), nameText(ctx, item, "web.row.actions").Attr(ctx, "aria-label"), rowActions(ctx, item)))
+		last := row.Actions[min(maxActions, len(row.Actions))-1]
+		parts = append(parts, h.Div(rowActionsStyle.Sheet(), bare(last), h.Data("compact", strconv.FormatBool(row.compact)), h.Role("group"), nameText(ctx, item, "web.row.actions").Attr(ctx, "aria-label"), rowActions(ctx, item)))
 	}
 	if row.Switch != nil {
 		parts = append(parts, h.Div(rowActionsStyle.Sheet(), h.Data("compact", "true"), rowSwitch(ctx, item)))

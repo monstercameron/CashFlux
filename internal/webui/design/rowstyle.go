@@ -3,11 +3,15 @@
 package design
 
 import (
+	"strconv"
+
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 )
 
 // The columns of a row are: tick, text, meter, figure, buttons, menu. A column nobody uses has no
@@ -24,7 +28,21 @@ const (
 	// into the space around it instead of pushing the rows apart.
 	onFirstLine      = "align-self: start; margin-block: calc((1lh - var(--fw-control-icon-sm)) / 2)"
 	onFirstLineTouch = "margin-block: calc((1lh - var(--fw-touch-target)) / 2)"
+	// inTheMiddle centres the buttons of a wide row on all its lines.
+	inTheMiddle = "grid-row: 1 / 3; align-self: center"
+	// wideActions is the place of the buttons in a wide list. Where a list has menus, the column of
+	// the menus stands between the buttons and the edge, and no button may reach into it.
+	wideActions = "grid-column: 5; display: flex; margin-inline-start: var(--fw-space-md); " + onFirstLine + "; " + inTheMiddle
 )
+
+// wordsAtEdge lets the words of a button without a visible edge end where the figures end. A button
+// with an edge ends there itself.
+var wordsAtEdge = css.AttrSel(`[data-bare="true"]`, css.Decls("margin-inline-end: calc(-1 * var(--fw-space-sm))"))
+
+// bare marks what ends with a button that shows no edge.
+func bare(last widgets.Action) h.Item {
+	return h.Data("bare", strconv.FormatBool(last.Variant == kit.Ghost))
+}
 
 var (
 	// Without a panel nothing encloses the space below the last row.
@@ -32,7 +50,8 @@ var (
 		return css.Style(css.Decls("container-type: inline-size; --row-inset: var(--fw-space-md)"),
 			css.AttrSel(`[data-plain="true"]`, css.Decls("--row-inset: 0px; margin-block-end: calc(-1 * var(--fw-space-sm))")),
 			// The other controls of a row rest while people select, and keep their room when it is wide.
-			css.AttrSel(`[data-selecting="true"]`, css.Decls("--resting: hidden; --resting-line: none; --title-column: 2")))
+			css.AttrSel(`[data-selecting="true"]`, css.Decls("--resting: hidden; --resting-line: none; --title-column: 2")),
+			css.AttrSel(`[data-menus="true"]`, css.Decls("--words-edge: 0px")))
 	}}
 	gridStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Container(wideList, css.Decls("display: grid; "+rowColumns)))
@@ -47,7 +66,9 @@ var (
 			// A card has its own space around it.
 			css.AttrSel(`[data-card="true"]`, css.Decls("padding: 0; border: none")),
 			css.AttrSel(`[data-chosen="true"]`, css.Decls("background: var(--fw-accent-tint)")),
-			css.Container(wideList, css.Decls("grid-column: 1 / -1; grid-template-columns: subgrid")))
+			css.Container(wideList, css.Decls("grid-column: 1 / -1; grid-template-columns: subgrid"),
+				// No list is around a card whose columns it could share.
+				css.AttrSel(`[data-card="true"]`, css.Decls(rowColumns))))
 	}}
 	listHeadStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; "+rowColumns+"; align-items: baseline; padding: var(--fw-space-sm) var(--row-inset); border-block-end: var(--fw-line-subtle)"),
@@ -88,9 +109,11 @@ var (
 		return css.Style(css.Decls("position: relative; z-index: 1; grid-column: 1; grid-row: 1; "+onFirstLine), css.Media(ds.Coarse, css.Decls(onFirstLineTouch)))
 	}}
 	// Rows below a row are indented by the width of the arrow. The padding of the last one is
-	// already there around them.
+	// already there around them. The gaps of the lines above that nobody uses stay, and are room
+	// enough; in a wide list there are only two such lines.
 	rowsBelowStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("--row-inset: 0px; grid-column: 1 / -1; grid-row: 5; margin-block: var(--fw-space-sm) calc(-1 * var(--fw-space-sm)); padding-inline-start: var(--fw-space-lg); border-block-start: var(--fw-line-subtle)"))
+		return css.Style(css.Decls("--row-inset: 0px; grid-column: 1 / -1; grid-row: 5; margin-block: 0 calc(-1 * var(--fw-space-sm)); padding-inline-start: var(--fw-space-lg); border-block-start: var(--fw-line-subtle)"),
+			css.Container(wideList, css.Decls("grid-row: 3; margin-block-start: var(--fw-space-2xs)")))
 	}}
 	rowArrowSpace = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("width: var(--fw-control-icon-sm)")) }}
 	rowArrowStyle = ds.Lazy{Build: func() css.Sheet {
@@ -106,15 +129,16 @@ var (
 	rowEndStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("grid-column: 4; grid-row: 1; margin-inline-start: var(--fw-space-md); text-align: end; font-weight: var(--fw-weight-medium); font-variant-numeric: tabular-nums lining-nums"))
 	}}
-	// The words of the last button end where the figures end.
 	rowActionsStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: relative; z-index: 1; grid-column: 2 / -1; grid-row: 4; justify-self: end; display: var(--resting-line, flex); visibility: var(--resting, visible); flex-wrap: wrap; justify-content: end; gap: var(--fw-space-2xs); margin-block-end: calc(-1 * var(--fw-space-xs)); margin-inline-end: calc(-1 * var(--fw-space-sm))"),
+		return css.Style(css.Decls("position: relative; z-index: 1; grid-column: 2 / -1; grid-row: 4; justify-self: end; display: var(--resting-line, flex); visibility: var(--resting, visible); flex-wrap: wrap; justify-content: end; gap: var(--fw-space-2xs); margin-block-end: calc(-1 * var(--fw-space-xs))"), wordsAtEdge,
 			css.AttrSel(`[data-compact="true"]`, css.Decls("grid-column: 5; grid-row: 1; flex-wrap: nowrap; margin-inline: var(--fw-space-sm) 0; "+onFirstLine)),
-			css.Container(wideList, css.Decls("grid-column: 5; grid-row: 1; display: flex; margin-inline-start: var(--fw-space-md); "+onFirstLine)))
+			css.Container(wideList, css.Decls(wideActions),
+				css.AttrSel(`[data-compact="true"]`, css.Decls(wideActions)),
+				css.AttrSel(`[data-bare="true"]`, css.Decls("margin-inline-end: var(--words-edge, calc(-1 * var(--fw-space-sm)))"))))
 	}}
 	rowMenuStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: relative; z-index: 1; display: var(--resting-line, flex); visibility: var(--resting, visible); grid-column: 6; grid-row: 1; margin-inline: var(--fw-space-xs) calc(-1 * var(--fw-space-xs)); "+onFirstLine),
-			css.Container(wideList, css.Decls("display: flex")), css.Media(ds.Coarse, css.Decls(onFirstLineTouch)))
+			css.Container(wideList, css.Decls("display: flex; "+inTheMiddle)), css.Media(ds.Coarse, css.Decls(onFirstLineTouch)))
 	}}
 )
 

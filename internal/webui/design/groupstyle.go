@@ -45,12 +45,25 @@ var (
 			css.Transform("rotate(var(--turn))"),
 			css.Media("(prefers-reduced-motion: no-preference)", css.Transition("transform var(--fw-duration-fast) var(--fw-ease)")))
 	}}
+	// In a narrow list the title and the button are items of the heading's grid.
+	groupTopStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: contents"),
+			css.Container(wideList, css.Decls("display: flex; align-items: baseline; justify-content: space-between; gap: var(--fw-space-md); grid-column: var(--title-column, 1) / 4; grid-row: 1; min-width: 0")),
+			css.AttrSel(`[data-beside="true"]`, css.Container(wideList, css.Decls("grid-column-end: -1"))))
+	}}
 	groupActionStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("grid-column: 1 / -1; grid-row: 3; justify-self: end; margin-inline-end: calc(-1 * var(--fw-space-sm)); "+onFirstLine),
+		return css.Style(css.Decls("grid-column: 1 / -1; grid-row: 3; justify-self: end; flex: none; "+onFirstLine), wordsAtEdge,
 			css.AttrSel(`[data-beside="true"]`, css.Decls("grid-column: 4 / -1; grid-row: 1")),
-			css.Container(wideList, css.Decls("grid-column: 5 / -1; grid-row: 1")))
+			// Below the sum of a narrow list it needs room of its own.
+			css.AttrSel(`[data-beside="false"]`, css.Decls("margin-block: var(--fw-space-2xs) 0"),
+				css.Container(wideList, css.Decls("margin-inline-end: 0; "+onFirstLine))))
 	}}
 	groupMoreStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("grid-column: 1 / -1; padding: 0 calc(var(--row-inset) - var(--fw-space-sm)) var(--fw-space-xs)"))
+		return css.Style(css.Decls("grid-column: 1 / -1; padding: 0 var(--row-inset) var(--fw-space-xs)"),
+			css.AttrSel(`[data-bare="true"]`, css.Decls("padding-inline: calc(var(--row-inset) - var(--fw-space-sm))")))
+	}}
+	// The words of the button start where the titles start. It is a line of the list like a row.
+	rowsMoreStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("grid-column: 1 / -1; padding: var(--fw-space-2xs) calc(var(--row-inset) - var(--fw-space-sm)); border-block-start: var(--fw-line-subtle)"))
 	}}
 )

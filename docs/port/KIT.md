@@ -58,6 +58,8 @@ type RowsOpts struct {
 	Selection *Selection // nil: rows cannot be selected
 	Total     rx.Getter[*kernel.Total] // the sum of the list, beside its title
 	Keys      map[string]func(id string) // letters that act on the record whose title has the focus
+	Limit     int // rows shown at first, in the list or in each group; then "3 more" opens the rest
+	MoreText  func(group string, count int) string // instead of "3 more": "3 more late payments"
 }
 func Rows(ctx context.Context, o RowsOpts) h.Node
 func RowBody(ctx context.Context, row Row) h.Node // the row's contents for a card on a board
@@ -65,6 +67,7 @@ func RowKeys(ctx context.Context, id string, keys map[string]func(id string)) h.
 ```
 
 - A register can be walked with the arrow keys from title to title. When a row goes away, the focus moves to the same control of the next row, else the one before, else the group's heading.
+- A list that shows only some of its records says so. Pass all rows and a `Limit`; the list cuts, counts and draws the button. It never hides a single row, and while people select it shows all of them.
 - Redrawing follows the rule of today's `Rows`: new texts change in place, and only parts that come or go redraw a row.
 
 **Selecting several.** `Select` starts it, the whole row then toggles, and a bar at the bottom says what can be done. "All" means every record that matches, shown or not. A command that succeeds ends it, one that fails keeps it, Escape leaves it.

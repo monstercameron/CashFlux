@@ -7,7 +7,8 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 // copyLists is the wording of lists and boards.
 var copyLists = i18n.Catalog{
 	Messages: map[string]string{
-		"web.row.more": "More for {name}",
+		"web.row.more":   "More for {name}",
+		"web.rows.fewer": "Show fewer",
 
 		"web.select":       "Select",
 		"web.select.bar":   "Selection",
@@ -47,6 +48,7 @@ var copyLists = i18n.Catalog{
 		"web.board.saved":    "Options saved",
 	},
 	Plurals: map[string]i18n.PluralForms{
+		"web.rows.more":   {One: "{count} more", Other: "{count} more"},
 		"web.row.missing": {One: "Without {currencies}, which has no exchange rate", Other: "Without {currencies}, which have no exchange rate"},
 	},
 }

@@ -5,6 +5,7 @@ package design
 import (
 	"context"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -86,6 +87,13 @@ type RowsOpts struct {
 	Selection *Selection
 	// Keys are letters that do something to the record whose title has the focus.
 	Keys map[string]func(id string)
+	// Limit is how many rows the list and each group show at first. A button under them says how
+	// many more there are, "3 more", and opens them. Pass all rows: the list leaves out and counts.
+	// 0 shows all, and so does a list with a single row too many.
+	Limit int
+	// MoreText words that button, such as "3 more late payments". group is the id of the group, or
+	// "" in a list without groups. An empty text is "3 more".
+	MoreText func(group string, count int) string
 	// Plain leaves out the panel around the list, for one inside a tile or a drawer.
 	Plain bool
 }
@@ -110,39 +118,54 @@ func Rows(ctx context.Context, o RowsOpts) h.Node {
 
 func list(ctx context.Context, o RowsOpts, id string) h.Node {
 	plain := h.Data("plain", strconv.FormatBool(o.Plain))
-	grid := []h.Item{gridStyle.Sheet()}
+	limit := newRowLimit(o)
+	grid := []h.Item{gridStyle.Sheet(), h.Ref(limit.list)}
 	if !o.Title.Zero() {
 		grid = append(grid, h.Div(listHeadStyle.Sheet(), plain, listHead(ctx, o, id+"-title", plain)))
 	}
 	if o.Groups != nil {
-		grid = append(grid, groupItems(o))
+		grid = append(grid, groupItems(limit))
 	} else {
-		grid = append(grid, h.Ul(rowsStyle.Sheet(), o.Label.Attr(ctx, "aria-label"), rowItems(o, o.Rows)))
+		grid = append(grid, h.Ul(rowsStyle.Sheet(), o.Label.Attr(ctx, "aria-label"), rowItems(o, func(t *rx.Track) []Row { return limit.shown(t, "", o.Rows(t)) })),
+			limit.button("", o.Rows))
 	}
-	root := []h.Item{listStyle.Sheet(), plain, keepFocus(ctx, places(o), o.Selection, o.Keys), h.Div(grid...)}
+	menus := func(t *rx.Track) string { return strconv.FormatBool(hasMenus(o, t)) }
+	root := []h.Item{listStyle.Sheet(), plain, h.BindAttr("data-menus", menus), keepFocus(ctx, places(limit), o.Selection, o.Keys), h.Div(grid...)}
 	if o.Selection != nil {
 		root = append(root, o.Selection.watchShift())
 	}
 	return h.Div(root...)
 }
 
+// hasMenus reports that a row of the list has a menu, so that the menus have a column.
+func hasMenus(o RowsOpts, t *rx.Track) bool {
+	if o.Groups == nil {
+		return anyMenu(o.Rows(t))
+	}
+	return slices.ContainsFunc(o.Groups(t), func(g Group) bool { return anyMenu(g.Rows) })
+}
+
+func anyMenu(rows []Row) bool {
+	return slices.ContainsFunc(rows, func(r Row) bool { return len(r.Menu) > 0 || anyMenu(r.Rows) })
+}
+
 // places are the rows and headings a list shows, from top to bottom.
-func places(o RowsOpts) rx.Getter[[]place] {
+func places(o *rowLimit) rx.Getter[[]place] {
 	return func(t *rx.Track) []place {
 		var out []place
 		add := func(group string, rows []Row) {
-			for _, row := range flatten(o, rows, false) {
+			for _, row := range flatten(o.RowsOpts, rows, false) {
 				out = append(out, place{group: group, row: row.ID})
 			}
 		}
 		if o.Groups == nil {
-			add("", o.Rows(t))
+			add("", o.shown(t, "", o.Rows(t)))
 			return out
 		}
 		for _, group := range o.Groups(t) {
 			out = append(out, place{group: group.ID})
-			if !folded(o, group) {
-				add(group.ID, group.Rows)
+			if !folded(o.RowsOpts, group) {
+				add(group.ID, o.shown(t, group.ID, group.Rows))
 			}
 		}
 		return out

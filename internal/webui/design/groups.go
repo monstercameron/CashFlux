@@ -36,7 +36,8 @@ type Group struct {
 	More *widgets.Action
 }
 
-func groupItems(o RowsOpts) h.Node {
+func groupItems(limit *rowLimit) h.Node {
+	o := limit.RowsOpts
 	return h.ForSlice(o.Groups, func(g Group) string { return g.ID }, func(a, b Group) bool { return reflect.DeepEqual(a, b) },
 		func(ctx context.Context, group rx.Read[Group], index rx.Read[int]) h.Node {
 			id := a11y.UseID(ctx, "group")
@@ -45,8 +46,10 @@ func groupItems(o RowsOpts) h.Node {
 			return h.Section(groupStyle.Sheet(), h.Data("group", group.Peek().ID), h.BindAttr("data-first", first), h.Aria("labelledby", id),
 				groupHead(ctx, o, group, id),
 				h.Div(h.ID(id+"-rows"), groupRowsStyle.Sheet(), h.If(open, func(ctx context.Context) h.Node {
+					rows := func(t *rx.Track) []Row { return group.Get(t).Rows }
 					return h.Fragment(
-						h.Ul(rowsStyle.Sheet(), h.Aria("labelledby", id), rowItems(o, func(t *rx.Track) []Row { return group.Get(t).Rows })),
+						h.Ul(rowsStyle.Sheet(), h.Aria("labelledby", id), rowItems(o, func(t *rx.Track) []Row { return limit.shown(t, group.Peek().ID, rows(t)) })),
+						limit.button(group.Peek().ID, rows),
 						optionalAction(func(t *rx.Track) *widgets.Action { return group.Get(t).More }, groupMoreStyle.Sheet()))
 				})))
 		})
@@ -76,11 +79,13 @@ func groupHead(ctx context.Context, o RowsOpts, group rx.Read[Group], id string)
 	if o.Selection != nil {
 		box = o.Selection.groupBox(ctx, o, group)
 	}
-	return h.Div(groupHeadStyle.Sheet(), h.BindAttr("data-alone", alone), box, groupLevel(o)(heading...),
-		headTotal(func(t *rx.Track) *kernel.Total { return group.Get(t).Total }, func(t *rx.Track) string { return group.Get(t).Note }),
-		// Beside the title there is room for a sum or for a button, not for both.
-		optionalAction(func(t *rx.Track) *widgets.Action { return group.Get(t).Action }, h.Group(groupActionStyle.Sheet(),
-			h.BindAttr("data-beside", func(t *rx.Track) string { return strconv.FormatBool(group.Get(t).Total == nil) }))))
+	// Beside the title of a narrow list there is room for a sum or for a button, not for both. In a
+	// wide one the button stands between them, so that the sum keeps the column of the figures.
+	beside := h.BindAttr("data-beside", func(t *rx.Track) string { return strconv.FormatBool(group.Get(t).Total == nil) })
+	return h.Div(groupHeadStyle.Sheet(), h.BindAttr("data-alone", alone), box,
+		h.Div(groupTopStyle.Sheet(), beside, groupLevel(o)(heading...),
+			optionalAction(func(t *rx.Track) *widgets.Action { return group.Get(t).Action }, h.Group(groupActionStyle.Sheet(), beside))),
+		headTotal(func(t *rx.Track) *kernel.Total { return group.Get(t).Total }, func(t *rx.Track) string { return group.Get(t).Note }))
 }
 
 // groupLevel keeps the headings of a page without gaps.
@@ -118,7 +123,7 @@ func optionalAction(action rx.Getter[*widgets.Action], look h.Item) h.Node {
 		if shape == "" {
 			return h.Fragment()
 		}
-		button := actionButton(ctx, *action(rx.Untracked()), func(t *rx.Track) widgets.Action { return newest(action(t)) })
-		return h.Div(look, button)
+		first := *action(rx.Untracked())
+		return h.Div(look, bare(first), actionButton(ctx, first, func(t *rx.Track) widgets.Action { return newest(action(t)) }))
 	})
 }

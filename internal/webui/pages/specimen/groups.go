@@ -5,6 +5,7 @@ package specimen
 import (
 	"context"
 	"slices"
+	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -19,6 +20,7 @@ import (
 func groupParts() []part {
 	return []part{
 		{"groups", "Groups: sums, folding, counts", groupsView},
+		{"groups-limit", "Groups: a shortened list says how many more", limitedView},
 		{"groups-tasks", "Groups: ticking and what the focus does", taskGroupsView},
 	}
 }
@@ -54,6 +56,24 @@ func groupsView(ctx context.Context, _ *router.Context) h.Node {
 		design.Rows(ctx, design.RowsOpts{Title: kit.Lit("You own"), Total: rx.Const(usd(1124556098)), Label: kit.Lit("Accounts"), Groups: groups, OnFold: fold}),
 		design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Budgets"), Groups: rx.Const([]design.Group{
 			{ID: "look", Title: "Needs a look", Rows: budgetRows()[:2]}, {ID: "track", Title: "On track", Rows: budgetRows()[2:4]},
+		})}),
+	)
+}
+
+func limitedView(ctx context.Context, _ *router.Context) h.Node {
+	buttons := func(variant kit.Variant) []design.Row {
+		rows := accountRows()
+		for i := range rows {
+			rows[i].Menu, rows[i].Actions = nil, []widgets.Action{{ID: "pay", Label: kit.Lit("Record payment"), Variant: variant}}
+		}
+		return rows
+	}
+	return show(ctx,
+		design.Rows(ctx, design.RowsOpts{Title: kit.Lit("Late payments"), Total: rx.Const(usd(1124556098)), Rows: rx.Const(buttons(kit.Outline)), Limit: 2,
+			MoreText: func(_ string, count int) string { return strconv.Itoa(count) + " more late payments" }}),
+		design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Accounts"), Limit: 2, Groups: rx.Const([]design.Group{
+			{ID: "house", Title: "Household", Total: usd(146700035), Rows: accountRows(), Action: &widgets.Action{ID: "add", Label: kit.Lit("Add person"), Variant: kit.Outline}},
+			{ID: "ana", Title: "Ana", Rows: buttons(kit.Ghost), Action: &widgets.Action{ID: "all", Label: kit.Lit("Pay all"), Variant: kit.Ghost}},
 		})}),
 	)
 }
