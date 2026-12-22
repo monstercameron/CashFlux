@@ -1,0 +1,215 @@
+// SPDX-License-Identifier: MIT
+
+package apphost
+
+import (
+	"context"
+	"errors"
+	"io"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/events"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/settings"
+)
+
+func newHost(t *testing.T, options Options) (*appstate.App, *Host) {
+	t.Helper()
+	app, err := appstate.New(io.Discard, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, err := New(app, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return app, host
+}
+
+func TestNewNeedsADataset(t *testing.T) {
+	if _, err := New(nil, Options{}); err == nil {
+		t.Fatal("a host without an app was accepted")
+	}
+}
+
+// sameRecords checks that a kernel collection reads the same records as the App, and that
+// writing them back unchanged is recognised as no change: the ids and the encoding agree.
+func sameRecords[T any](t *testing.T, h *Host, c kernel.Collection[T], want []T) {
+	t.Helper()
+	got, err := kernel.Query(t.Context(), h.Kernel, func(r kernel.Reader) ([]T, error) { return kernel.List(r, c) })
+	if err != nil {
+		t.Errorf("%s: %v", c.Table(), err)
+		return
+	}
+	if len(got)+len(want) > 0 && !reflect.DeepEqual(got, want) {
+		t.Errorf("%s: the kernel and the app disagree", c.Table())
+	}
+	receipt, err := h.Kernel.Do(t.Context(), kernel.Command{Name: "test.rewrite", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		for _, record := range got {
+			if err := kernel.Put(tx, c, record); err != nil {
+				return err
+			}
+		}
+		return nil
+	}})
+	if err != nil || receipt.Changed() {
+		t.Errorf("%s: rewriting changed %d records, %v", c.Table(), len(receipt.Changes), err)
+	}
+}
+
+func stored[T any](t *testing.T, list func() ([]T, error)) []T {
+	t.Helper()
+	records, err := list()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return records
+}
+
+func TestCollectionsMatchTheStore(t *testing.T) {
+	app, h := newHost(t, Options{})
+	sameRecords(t, h, kernel.Members, app.Members())
+	sameRecords(t, h, kernel.Accounts, app.Accounts())
+	sameRecords(t, h, kernel.Categories, stored(t, app.Store().ListCategories))
+	sameRecords(t, h, kernel.Transactions, app.Transactions())
+	sameRecords(t, h, kernel.Budgets, app.Budgets())
+	sameRecords(t, h, kernel.Goals, app.Goals())
+	sameRecords(t, h, kernel.Tasks, app.Tasks())
+	sameRecords(t, h, kernel.Recurring, app.Recurring())
+	sameRecords(t, h, kernel.Rules, app.Rules())
+	sameRecords(t, h, kernel.Molecules, stored(t, app.Store().ListMolecules))
+	sameRecords(t, h, kernel.CustomPages, app.CustomPages())
+	sameRecords(t, h, kernel.TxnLinks, app.TxnLinks())
+	sameRecords(t, h, kernel.Events, app.Events())
+	sameRecords(t, h, kernel.DebtPayments, nil)
+	sameRecords(t, h, kernel.Placements, stored(t, app.Store().ListPlacements))
+}
+
+func TestTheCredentialStaysInTheStore(t *testing.T) {
+	app, h := newHost(t, Options{})
+	saved := app.Settings()
+	saved.OpenAIKey = "secret"
+	if err := app.PutSettings(saved); err != nil {
+		t.Fatal(err)
+	}
+	seen, err := kernel.Query(t.Context(), h.Kernel, kernel.Settings)
+	if err != nil || seen.OpenAIKey != "" {
+		t.Fatalf("the kernel saw the credential (%v)", err)
+	}
+	if _, err := h.Kernel.Do(t.Context(), kernel.Command{Name: "test.settings", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "EUR", OpenAIKey: "other"})
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := app.Settings(); got.BaseCurrency != "EUR" || got.OpenAIKey != "secret" {
+		t.Fatalf("got base %q, credential kept: %v", got.BaseCurrency, got.OpenAIKey == "secret")
+	}
+}
+
+func TestWritesFromBothSidesMeet(t *testing.T) {
+	app, h := newHost(t, Options{})
+	account := app.Accounts()[0]
+	observed := 0
+	app.OnTxnMutated(func() { observed++ })
+	add := func(id string, before func()) error {
+		_, err := h.Kernel.Do(t.Context(), kernel.Command{Name: "test.add", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+			if before != nil {
+				before()
+				before = nil
+			}
+			return kernel.Create(tx, kernel.Transactions, domain.Transaction{ID: id, AccountID: account.ID, Date: tx.Today(), Amount: money.New(-100, account.Currency)})
+		}})
+		return err
+	}
+	if err := add("kernel-1", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := app.TransactionByID("kernel-1"); !ok || observed == 0 {
+		t.Fatalf("the app did not see the kernel's write (observers ran %d times)", observed)
+	}
+	outside := domain.Transaction{ID: "app-1", AccountID: account.ID, Desc: "Coffee", Date: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), Amount: money.New(-5, account.Currency)}
+	if err := add("kernel-2", func() {
+		if err := app.PutTransaction(outside); err != nil {
+			t.Error(err)
+		}
+	}); err != nil {
+		t.Fatalf("a command was not redone after an outside write: %v", err)
+	}
+	for _, id := range []string{"app-1", "kernel-2"} {
+		if _, ok := app.TransactionByID(id); !ok {
+			t.Errorf("%s was lost", id)
+		}
+	}
+}
+
+type recorder struct{ commands []string }
+
+func (r *recorder) Committed(_ context.Context, receipt kernel.Receipt) {
+	r.commands = append(r.commands, receipt.Command)
+}
+
+func TestIdentityObserversAndAreas(t *testing.T) {
+	seen := &recorder{}
+	app, h := newHost(t, Options{MemberID: func() string { return "m1" }, Observers: []kernel.Observer{seen}})
+	if got := h.Kernel.Actor(); got != (kernel.Actor{MemberID: "m1", Role: domain.RoleOwner}) {
+		t.Fatalf("got %+v", got)
+	}
+	draft := events.Draft{ID: "e", Name: "All of it", FirstDay: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)}
+	tagged, err := h.Events.Add(t.Context(), draft)
+	if err != nil || tagged.Transactions == 0 || len(app.Events()) != 1 || len(seen.commands) != 1 {
+		t.Fatalf("tagged %d, %d events, observed %v: %v", tagged.Transactions, len(app.Events()), seen.commands, err)
+	}
+	before, err := app.Store().Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := h.Events.Remove(t.Context(), "e")
+	if err != nil || len(app.TxnLinks()) != 0 {
+		t.Fatalf("%d links are left: %v", len(app.TxnLinks()), err)
+	}
+	if _, err := h.Kernel.Undo(t.Context(), receipt); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := app.Store().Snapshot(); err != nil || !reflect.DeepEqual(before, after) {
+		t.Fatalf("undo did not restore the dataset: %v", err)
+	}
+	app.SetActiveRoleFunc(func() domain.MemberRole { return domain.RoleViewer })
+	if _, err := h.Events.Remove(t.Context(), "e"); !errors.Is(err, kernel.ErrForbidden) {
+		t.Fatalf("got %v, want ErrForbidden", err)
+	}
+}
+
+func TestStorageErrors(t *testing.T) {
+	app, h := newHost(t, Options{})
+	s := storage{app.Store()}
+	at, err := s.Version(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.List(t.Context(), at+1, "accounts"); !errors.Is(err, kernel.ErrStale) {
+		t.Errorf("list: got %v, want ErrStale", err)
+	}
+	if _, err := s.Get(t.Context(), at+1, "accounts", "x"); !errors.Is(err, kernel.ErrStale) {
+		t.Errorf("get: got %v, want ErrStale", err)
+	}
+	if _, err := s.List(t.Context(), at, "no such table"); err == nil {
+		t.Error("an unknown table was read")
+	}
+	if _, err := s.Get(t.Context(), at, "no such table", "x"); err == nil {
+		t.Error("an unknown table was read")
+	}
+	if next, err := s.Commit(t.Context(), at, nil); err != nil || next != at {
+		t.Errorf("an empty commit: %d, %v", next, err)
+	}
+	if err := app.Store().Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Events.Page(t.Context()); err == nil {
+		t.Error("a closed dataset was read")
+	}
+}

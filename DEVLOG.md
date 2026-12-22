@@ -1,3 +1,9 @@
+## 2026-12-21 — Events on the kernel
+
+Events is the first area on the kernel and the example for the rest. Moving it turned up six defects (#503). The old screen now calls the kernel, and the code it replaced is gone. The end date is now the last day of the event, because that is what the form asks for and what "View transactions" already showed.
+
+Not checked in a browser yet.
+
 ## 2026-12-21 — The kernel
 
 Adding a transaction used to save the row and then make up to five more writes, each of which could fail by itself. The kernel runs a command as a plan on a consistent view, adds the consequences, checks the invariants and commits everything only if nothing else was written since. The version it checks is the store's own change cursor, which already moves inside every SQL transaction, so writes by the old code are noticed too.
