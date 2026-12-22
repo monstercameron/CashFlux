@@ -7,14 +7,11 @@ package uistate
 import (
 	"context"
 	"errors"
-	"strings"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
-	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/kernelcopy"
 )
 
 var (
@@ -57,11 +54,7 @@ func (redraw) Committed(_ context.Context, receipt kernel.Receipt) {
 
 // KernelNotices returns the wording for a receipt's notices. Notice codes are copy keys.
 func KernelNotices(notices []kernel.Notice) string {
-	texts := make([]string, len(notices))
-	for i, notice := range notices {
-		texts[i] = T(notice.Code, copyArgs(notice.Args)...)
-	}
-	return strings.Join(texts, " ")
+	return kernelcopy.Notices(notices, T)
 }
 
 // PostKernelUndo shows a toast whose Undo button takes a kernel command back.
@@ -78,39 +71,4 @@ func PostKernelUndo(text string, receipt kernel.Receipt) {
 }
 
 // KernelProblem returns the wording for an error from the kernel. Problem codes are copy keys.
-func KernelProblem(err error) string {
-	var invalid *kernel.InvalidError
-	if errors.As(err, &invalid) && len(invalid.Problems) > 0 {
-		return T(invalid.Problems[0].Code, copyArgs(invalid.Problems[0].Args)...)
-	}
-	for _, known := range []struct {
-		err error
-		key string
-	}{
-		{kernel.ErrConflict, "kernel.conflict"},
-		{kernel.ErrNotFound, "kernel.notFound"},
-		{kernel.ErrForbidden, "kernel.forbidden"},
-		{kernel.ErrBusy, "kernel.busy"},
-	} {
-		if errors.Is(err, known.err) {
-			return T(known.key)
-		}
-	}
-	return T("kernel.failed")
-}
-
-// copyArgs turns the values a problem carries into text.
-func copyArgs(args []any) []any {
-	out := make([]any, len(args))
-	for i, arg := range args {
-		switch value := arg.(type) {
-		case time.Time:
-			out[i] = value.Format("Jan 2, 2006")
-		case money.Money:
-			out[i] = money.FormatAccounting(value.Amount, currency.Decimals(value.Currency), currency.Symbol(value.Currency))
-		default:
-			out[i] = arg
-		}
-	}
-	return out
-}
+func KernelProblem(err error) string { return kernelcopy.Problem(err, T) }

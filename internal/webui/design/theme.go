@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: MIT
+
+package design
+
+import (
+	"github.com/monstercameron/GoWebFrameWerks/css"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+)
+
+// Theme returns the ledger theme. The person's own choices from Appearance go on top of it.
+func Theme() ds.Config {
+	return ds.Config{
+		Accent:  ds.Pair{Light: "#4A3A94", Dark: "#BCAEF7"},
+		Signal:  ds.Pair{Light: "#B3261E", Dark: "#FF8F82"},
+		Corners: ds.CornersSoft,
+		Fonts: ds.Fonts{
+			Display: `"Besley", "Rockwell", "Georgia", serif`,
+			Body:    `"Libre Franklin", "Franklin Gothic Book", "Segoe UI", system-ui, sans-serif`,
+		},
+		Tokens: []ds.Token{
+			{Name: "--fw-bg", Light: "#E6EDE4", Dark: "#18231E"},
+			{Name: "--fw-surface", Light: "#F6F9F3", Dark: "#202D27"},
+			{Name: "--fw-surface-alt", Light: "#DAE4D8", Dark: "#283730"},
+			{Name: "--fw-surface-elev", Light: "#FBFCF9", Dark: "#2A3932"},
+			{Name: "--fw-surface-hover", Light: "#CDDACB", Dark: "#34463D"},
+			{Name: "--fw-fg", Light: "#16261F", Dark: "#E6EEE6"},
+			{Name: "--fw-fg-soft", Light: "#33463D", Dark: "#C5D2C9"},
+			{Name: "--fw-muted", Light: "#4F6258", Dark: "#A5B7AD"},
+			{Name: "--fw-border", Light: "#BFCDBD", Dark: "#3B4D43"},
+			{Name: "--fw-steel", Light: "#BFCDBD", Dark: "#3B4D43"},
+			{Name: "--fw-border-strong", Light: "#5C7166", Dark: "#8DA195"},
+			// Buttons are in pencil, like everything else you act on.
+			{Name: "--fw-cyan", Light: "var(--fw-blue)", Dark: "var(--fw-blue)", Contrast: "var(--fw-blue)"},
+			{Name: "--fw-cyan-ink", Light: "#F6F9F3", Dark: "#18231E"},
+			{Name: "--fw-red-ink", Light: "#F6F9F3", Dark: "#18231E"},
+			{Name: "--fw-rose", Light: "#B3261E", Dark: "#FF8F82"},
+			{Name: "--fw-emerald", Light: "#1C6640", Dark: "#7FCF9F"},
+			{Name: "--fw-amber", Light: "#7D4C00", Dark: "#EDB964"},
+			// The current page is marked in the colour of things you act on, not in red.
+			{Name: "--fw-bar-accent", Light: "var(--fw-blue)", Dark: "var(--fw-blue)", Contrast: "var(--fw-blue)"},
+			{Name: "--fw-chart-1", Light: "#1C6640", Dark: "#7FCF9F"},
+			{Name: "--fw-chart-2", Light: "#4A3A94", Dark: "#BCAEF7"},
+			{Name: "--fw-chart-3", Light: "#A85A00", Dark: "#F0A94E"},
+		},
+	}
+}
+
+// Latin letters, and the rest of the Latin alphabet, which most pages never load.
+const (
+	latin    = "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
+	latinExt = "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
+)
+
+// GlobalCSS returns the document's styles: the fonts, the reset and the tokens.
+func GlobalCSS(theme ds.Config) []css.GlobalRule {
+	face := func(family, file, weights, letters string) css.GlobalRule {
+		return css.FontFace(css.FontFaceDef{
+			Family: family, Src: `url("/fonts/ledger/` + file + `.woff2") format("woff2")`,
+			Weight: weights, Style: "normal", Display: "swap", UnicodeRange: letters,
+		})
+	}
+	return append([]css.GlobalRule{
+		face("Besley", "besley-latin", "400 900", latin),
+		face("Besley", "besley-latin-ext", "400 900", latinExt),
+		face("Libre Franklin", "libre-franklin-latin", "100 900", latin),
+		face("Libre Franklin", "libre-franklin-latin-ext", "100 900", latinExt),
+		css.Global(css.LayerBase, "body", css.Decls("margin: 0; background: var(--fw-bg); color-scheme: var(--fw-color-scheme)"),
+			// Messages sit above the phone's bottom bar.
+			css.Media(ds.BelowMD, css.Decls("--fw-inset-toast: calc(var(--fw-touch-target) + var(--fw-space-md))"))),
+	}, theme.Globals()...)
+}

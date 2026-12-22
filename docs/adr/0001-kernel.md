@@ -100,7 +100,7 @@ go run ./tools/kernelgate -update  after a deliberate API change
 |---|---|
 | format | a file is not gofmt-clean or lacks the licence line |
 | imports | the kernel imports rendering, storage or I/O; an area imports another; a page reaches past the kernel |
-| source rules | `time.Now`, `panic`, `fmt.Print*`, `math.Round` or an unexplained `float64`; a function over 80 lines or a file over 600 |
+| source rules | `time.Now`, `panic`, `fmt.Print*`, `math.Round` or an unexplained `float64`; a function over 80 lines or a file over 600; in a page also raw HTML, hand-made controls and colours or sizes written by hand |
 | API listing | the exported API differs from its file in `docs/adr/kernel-api`, an export has no doc comment, or an area lacks `API` and `New` |
 | screens budget | an old screen calls more business logic than before; the numbers only go down |
 | vet | `go vet` complains, natively or for wasm |

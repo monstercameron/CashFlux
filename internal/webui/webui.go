@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: MIT
+
+// Package webui is the new CashFlux interface, built with GoWebFrameWerks and GoWebFrameWidgets on
+// top of internal/kernel. docs/port/DESIGN_LANGUAGE.md says how its pages look and behave.
+package webui
+
+import (
+	"context"
+
+	"github.com/monstercameron/GoWebFrameWerks/app"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
+	"github.com/monstercameron/CashFlux/internal/kernelcopy"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/shell"
+)
+
+// Options are the parts of the interface that depend on how it is started.
+type Options struct {
+	// Translate looks up the wording of the kernel's problems and notices.
+	Translate func(key string, args ...any) string
+}
+
+// New returns the app on a host. commits must be one of the host's observers.
+func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
+	pages := pages(host)
+	mux := router.New(router.WithA11yFocus())
+	copy := []i18n.Catalog{shell.Copy}
+	mux.Layout(shell.Frame(), func(mux *router.Mux) {
+		for _, p := range pages {
+			page := p.page
+			if page == nil {
+				page = shell.Soon(kit.Msg("web.nav." + p.id))
+			}
+			if p.path == "/" {
+				mux.HandleIndex(page)
+			} else {
+				mux.Handle(p.path, page)
+			}
+			copy = append(copy, p.copy)
+		}
+		mux.NotFound(shell.Missing)
+	})
+	return app.New(mux,
+		app.WithGlobalCSS(design.GlobalCSS(design.Theme())...),
+		app.WithI18n(i18n.Config{DefaultLocale: "en", Supported: []string{"en"}, Bundle: design.Bundle(copy...)}),
+		app.WithSetup(func(ctx context.Context) context.Context {
+			return design.Provide(ctx, &design.Runtime{
+				Kernel:  host.Kernel,
+				Commits: commits.Version(),
+				Toasts:  widgets.NewToaster(ctx, widgets.ToasterOpts{}),
+				Problem: func(err error) string { return kernelcopy.Problem(err, o.Translate) },
+				Notices: func(notices []kernel.Notice) string { return kernelcopy.Notices(notices, o.Translate) },
+			})
+		}),
+	)
+}

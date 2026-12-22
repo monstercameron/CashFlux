@@ -21,13 +21,13 @@ It is not a big number under a small label. A sentence says what the number mean
 | Paper | `#E6EDE4` | `#18231E` | the page |
 | Sheet | `#F6F9F3` | `#202D27` | panels, tables, forms |
 | Ink | `#16261F` | `#E6EEE6` | text, and money that is simply there |
-| Pencil | `#4A3A94` | `#BCAEF7` | everything you can act on: links, buttons, focus, selection, the current page |
+| Pencil | `#4A3A94` | `#BCAEF7` | the main button, links in text, focus, selection, the current page |
 | Green | `#1C6640` | `#7FCF9F` | money coming in, a target met |
 | Amber | `#7D4C00` | `#EDB964` | needs a look soon |
 | Red | `#B3261E` | `#FF8F82` | something is wrong now, or an action destroys something |
 
 1. **Spending is not an error.** An ordinary expense is in ink, not red. Red means overdrawn, over budget, overdue or failed.
-2. **Violet always means you can act on it.** Never use it for a figure or for decoration, and never use green, amber or red on a button except red for destroying something.
+2. **Violet always means you can act on it.** Never use it for a figure or for decoration. Second and third buttons are in ink (`kit.Outline`, `kit.Ghost`). A button is red only when what it destroys cannot be brought back with Undo.
 3. **Colour never speaks alone.** A sign, a word or an icon says the same thing.
 4. Use tokens (`--fw-*`) and tones (`widgets.ToneSuccess` and so on). Never write a colour, a font, a radius or a pixel size in a page.
 5. Chart series use `--fw-chart-1` to `-8` in order. A category keeps its colour across all charts on a page. Income and spending use green and ink.
@@ -88,7 +88,7 @@ Design the phone layout first, at 360 px wide. Then say what a wide screen adds.
 - **Below 48 rem**: the rail becomes a bottom bar: Home, Transactions, Add, Budgets, More. One column. The main action of a page stays in the head as an icon button with a name; "Add" in the bar always means a transaction.
 - **Tables become rows** with two lines: what and how much on the first, when and where on the second. The amount stays at the right edge. A table never scrolls sideways, except a report matrix, inside its own box with the first column fixed.
 - **Drawers open from the bottom** and fill the height a form needs. Dialogs are for confirming only.
-- **48 to 64 rem**: the rail shows icons only. **From 64 rem**: labels, and evidence may take two columns.
+- **48 to 56.25 rem**: the rail is behind "All pages" in the top bar. **From 56.25 rem** it is always there, and evidence may take two columns. The rail is text only.
 - Targets are at least 44 px under a coarse pointer (`ds.Touch()`). Nothing depends on hover. A swipe always has a visible button that does the same.
 - Filters fold into one "Filters" button that shows how many are on.
 - Respect safe areas and the on-screen keyboard: the field being typed in and the Save button stay visible.
@@ -101,12 +101,15 @@ Use what is in this table before looking for something else. The full list is in
 | To show or do | Use |
 |---|---|
 | The page itself | `design.Page` |
-| Data from the kernel | `design.Load`, which draws loading, failed and empty states |
-| A command | `design.Run`, which reports success with Undo and explains a refusal |
+| Data from the kernel | `design.Read` and `design.Load`, which draw loading, failed and empty states and reload after every commit |
+| A command | `design.NewCommand(ctx).Run`, which reports success with Undo and explains a refusal |
+| A list of records | `design.Rows`: name, a line of facts, an optional note, an amount, at most two buttons |
+| A record's drawer | `design.Drawer`, opened by the address |
+| A form to add or change a record | `design.Editor` with `design.TextInput`, `design.DayInput` and the like, inside a `design.Drawer` |
+| The sentence at the top | `design.Opening` with `design.Say` and `design.SayCount` |
 | An amount or a total | `design.Amount`, `design.Total` |
-| Records to compare | `widgets.DataTable`; `widgets.VirtualList` for a long feed |
+| Records to compare by column | `widgets.DataTable`; `widgets.VirtualList` for a long feed |
 | A filter | `widgets.FilterBar`, with its state in the address |
-| A record's detail, a form | `widgets.Drawer` with `widgets.Form[T]` |
 | Confirming something that cannot be undone | `widgets.Dialog` with `Alert` |
 | Progress to a target | `stopgap.TargetMeter` |
 | Shares of a whole | `stopgap.ShareBar`; a pie only for two or three parts |
@@ -150,7 +153,7 @@ One primary button on a page or drawer. The rest are secondary or ghost. Icon-on
 - Short, plain, second person. No jargon: "money left", not "remaining allocation". No exclamation marks, no praise, no blame.
 - Money: `$1,204.50`; whole units in sentences and charts when cents do not matter. A minus sign for money out in registers; none where the column already says so.
 - Dates: "today", "Friday" within a week, "3 Apr" this year, "3 Apr 2027" otherwise, in the person's own format.
-- Every string is a message in `internal/i18n/en_web_<page>.go`, key `web.<page>.<what>`. Never join sentences from parts; use one message with arguments, and plural forms.
+- Every string is a message in the page's own `copy.go`, a Werks `i18n.Catalog` named `Copy`, key `web.<page>.<what>`. Problem codes of the kernel keep their wording in `internal/i18n`. Never join sentences from parts; use one message with arguments, and plural forms.
 - No middle dots or dashes between facts on a line. Put them in columns or on separate lines.
 
 ## Charts
@@ -175,8 +178,8 @@ A design uses only what exists. If it needs a new shared part, it asks the coord
 
 ## Rules for the code
 
-1. One package per page: `internal/webui/pages/<page>`, exporting `Page(ctx, deps)`. Pages do not import each other.
-2. Imports: Werks, Widgets, `internal/webui/design`, the page's kernel area, `internal/kernel`, `internal/money`, `internal/currency`, `internal/i18n`, `internal/stopgap`. `kernelgate` enforces it. No `syscall/js`, no `h.Raw`, no CSS beyond layout with tokens.
+1. One package per page: `internal/webui/pages/<page>`, exporting `Page(area.API) router.PageFunc` and `Copy`, and named on its line in `internal/webui/pages.go`. Pages do not import each other. **`internal/webui/pages/events` is the reference: copy its structure.**
+2. Imports: Werks, Widgets, `internal/webui/design`, the page's kernel area, `internal/kernel`, `internal/money`, `internal/currency`, `internal/stopgap`. `kernelgate` enforces it. No `syscall/js`, no `h.Raw`, no CSS beyond layout with tokens.
 3. No arithmetic on money, no comparing of dates, no sorting or filtering of records. If the page needs it, the area's API is missing something: ask its owner.
-4. A page is tested natively with `testkit`: each state, each action, names of controls, keyboard. Then in a browser at 360, 768 and 1280 px in light and dark.
+4. A page is tested natively with `internal/webui/webuitest`: each state, each action, names of controls. Then run `go run ./tools/webpreview -shots <dir> /events "/events?edit=new"` and **look at the pictures**: 360, 768 and 1280 px, light and dark. It also fails on sideways scrolling, axe violations and console errors. If the sample household has nothing to show, add examples in `cmd/cashflux-web`.
 5. A missing or rough part of Werks or Widgets gets an issue there first. Then the coordinator adds a stand-in to `internal/stopgap`. Never build one inside a page.

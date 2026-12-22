@@ -7,6 +7,9 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- `tools/kernelgate -area` checks one area while others are being changed, and pages may no longer have raw HTML, hand-made controls, colours or sizes.
+- `docs/port/DESIGN_LANGUAGE.md`: how every rebuilt page looks, reads and behaves.
+- `internal/webui`: the new interface on GoWebFrameWerks and GoWebFrameWidgets, with its navigation, the shared parts every page is made of (`design`, `shell`) and the first rebuilt page, Events. `go run ./tools/webpreview` shows it on the sample household, and with `-shots` takes pictures at three widths in light and dark and checks them for accessibility. The current app is unchanged until every page is rebuilt.
 - Quality gates for the kernel and new pages: `go run ./tools/kernelgate`, also run by CI, described in `docs/adr/0001-kernel.md` and required by `AGENTS.md`.
 - `internal/kernel`: the core all business logic is moving to. Commands commit in one step or not at all, check the member's role, notice conflicting edits and can be undone. The commit rules are specified in TLA+ (`formal/kernel`).
 - `money.Rate`: exact exchange, interest and share rates, with the rounding, splitting and conversion rules proved in Lean 4 (`formal/lean`) and Go tested against the proved model.
@@ -39,6 +42,11 @@ and every commit updates this file under `Unreleased`.
 - Optimized Transactions search, filter, and sort hot paths (`internal/txnfilter/txnfilter.go`, `internal/txnfilter/count_and_fold_test.go`, `internal/screens/txn_countline.go`): added allocation-free `txnfilter.CountWithLabels` for `Search all dates (N)` counts (662 B/op vs 1.5 MB/op over 3,295 rows), zero-allocation ASCII case-insensitive substring/prefix/sort folding (`containsLower`, `hasPrefixLower`, `compareFoldASCII`) with full Unicode fallback, precomputed exclusive upper date bounds (`toExclusive`), and bounded initial result capacity for filtered queries (6.5× lower allocation on search/filter).
 
 ### Fixed
+- Dashboard tiles agree with the pages they come from, and changing the layout keeps hidden tiles (#514).
+- To-do: repeating tasks no longer stop, double up or drift to other days, and reordering and bulk changes do what they say (#507, #508).
+- Budgets: an amount changes the month you are looking at, leftover moves once, forms keep bad input, and amounts without an exchange rate are shown as missing (#510, #511, #512, #515).
+- Accounts: deleting one leaves nothing behind, saving one with its balance and reconciling it with a statement each happen in one step or not at all, and group and institution forms no longer overwrite each other (#505, #506, #513).
+- Income that arrives during an event is no longer counted as part of what the event cost (#516).
 - Events: totals convert currencies and name any without a rate, saving is all or nothing, read-only members cannot edit, the last day counts, a rejected edit keeps the form open, and an edit no longer replaces a newer one (#503).
 - Currency conversion and amounts entered as decimals are exact to the cent. Binary rounding could make them a cent too low (#502).
 - Release v1.19.162 includes installer, sign-in, PayPal and portal fixes, category refresh, searchable account pickers, app updates, mobile date fields and dependency updates. Operators using example secrets must replace them before restarting.

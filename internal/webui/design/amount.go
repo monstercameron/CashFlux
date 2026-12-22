@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: MIT
+
+package design
+
+import (
+	"context"
+	"strings"
+
+	"github.com/monstercameron/GoWebFrameWerks/css"
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// AmountText returns an amount in full, for sentences: "$1,204.50", or "$1,204" when there are no
+// cents.
+func AmountText(m money.Money) string {
+	text := fullAmount(m)
+	if digits := currency.Decimals(m.Currency); digits > 0 {
+		text = strings.TrimSuffix(text, "."+strings.Repeat("0", digits))
+	}
+	return text
+}
+
+// fullAmount writes money going out with a minus sign, where accountants use brackets.
+func fullAmount(m money.Money) string {
+	text := money.FormatAccounting(m.Amount, currency.Decimals(m.Currency), currency.Symbol(m.Currency))
+	if inside, negative := strings.CutPrefix(text, "("); negative {
+		return "\u2212" + strings.TrimSuffix(inside, ")")
+	}
+	return text
+}
+
+// AmountOpts parameterises Amount.
+type AmountOpts struct {
+	Value money.Money
+	// Tone colours the figure. Money coming in is Good; ordinary spending stays Plain.
+	Tone Tone
+	// Signed puts a plus before money coming in, for lists that mix both directions.
+	Signed bool
+}
+
+var amountStyle = ds.Lazy{Build: func() css.Sheet {
+	return css.Style(css.Decls("font-variant-numeric: tabular-nums lining-nums; white-space: nowrap"),
+		css.AttrSel(`[data-tone="good"]`, css.Decls("color: var(--fw-emerald)")),
+		css.AttrSel(`[data-tone="watch"]`, css.Decls("color: var(--fw-amber)")),
+		css.AttrSel(`[data-tone="bad"]`, css.Decls("color: var(--fw-red)")))
+}}
+
+// Amount shows an amount with all its decimals, so that a column of them lines up.
+func Amount(_ context.Context, o AmountOpts) h.Node {
+	text := fullAmount(o.Value)
+	if o.Signed && o.Value.Amount > 0 {
+		text = "+" + text
+	}
+	return h.Span(amountStyle.Sheet(), h.Attr("data-tone", string(o.Tone)), h.T(text))
+}
+
+// Total shows a total, and which currencies it leaves out for want of an exchange rate.
+func Total(ctx context.Context, total kernel.Total, o AmountOpts) h.Node {
+	o.Value = total.Amount
+	if len(total.Missing) == 0 {
+		return Amount(ctx, o)
+	}
+	return h.Span(Amount(ctx, o), h.T(" "), h.Small(noteStyle.Sheet(),
+		kit.Msg("web.total.missing", i18n.Str("currencies", strings.Join(total.Missing, ", "))).Node(ctx)))
+}

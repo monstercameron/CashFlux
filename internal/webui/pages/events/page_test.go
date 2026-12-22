@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package events_test
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/events"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/events"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+// household has a trip around today that cost $125.50.
+func household(t *testing.T) (*webuitest.App, events.API) {
+	t.Helper()
+	app := webuitest.New(t)
+	api := events.New(app.Kernel)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "hotel", Date: app.Today(), Amount: money.New(-12550, "USD")})
+	draft := events.Draft{ID: "trip", Name: "Portugal", FirstDay: app.Today().AddDate(0, 0, -1), LastDay: app.Today().AddDate(0, 0, 1)}
+	if _, err := api.Add(t.Context(), draft); err != nil {
+		t.Fatal(err)
+	}
+	return app, api
+}
+
+func open(t *testing.T, app *webuitest.App, api events.API, address string) *webuitest.Screen {
+	t.Helper()
+	return app.Open(t, "/events", address, page.Page(api), page.Copy)
+}
+
+func has(s *webuitest.Screen, text string) func() bool {
+	return func() bool { return strings.Contains(s.Text(), text) }
+}
+
+func TestAnswerAndRows(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/events")
+	s.WaitFor("the answer", has(s, "Portugal has cost $125.50 so far."))
+	s.WaitFor("the row", has(s, "1 transaction"))
+	if s.Title() != "Events" {
+		t.Errorf("title %q", s.Title())
+	}
+	if link := s.Find("link", "Transactions"); link == nil {
+		t.Error("no way to the transactions")
+	} else if href, _ := link.Attr("href"); href != "/transactions?event=trip" {
+		t.Errorf("transactions link goes to %q", href)
+	}
+}
+
+func TestEmptyThenAdd(t *testing.T) {
+	app := webuitest.New(t)
+	api := events.New(app.Kernel)
+	s := open(t, app, api, "/events")
+	s.WaitFor("the empty page", has(s, "Find out what a trip or a project costs"))
+	s.Press("button", "Add event")
+	s.Press("button", "Save event")
+	s.WaitFor("the missing name", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) == 1 })
+	s.Fill("Name", "Wedding")
+	s.Press("button", "Save event")
+	s.WaitFor("the new event", has(s, "Wedding has cost $0 so far."))
+	s.WaitFor("the message", has(s, "Event added"))
+	s.Press("button", "Undo")
+	s.WaitFor("the event to go", has(s, "Find out what a trip or a project costs"))
+}
+
+func TestEditAndRemove(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/events?edit=trip")
+	s.Fill("Last day", app.Today().AddDate(0, 0, -5).Format(time.DateOnly))
+	s.Press("button", "Save event")
+	s.WaitFor("the refused day", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) == 1 })
+	s.Fill("Last day", app.Today().Format(time.DateOnly))
+	s.Fill("Name", "Lisbon")
+	s.Press("button", "Save event")
+	s.WaitFor("the new name", has(s, "Lisbon has cost $125.50 so far."))
+	s.Press("button", "Edit")
+	s.Press("button", "Remove event")
+	s.WaitFor("the event to go", has(s, "Find out what a trip or a project costs"))
+	s.Press("button", "Undo")
+	s.WaitFor("the event to return", has(s, "Lisbon has cost $125.50 so far."))
+}
+
+func TestSomebodyElseChangedIt(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/events?edit=trip")
+	s.Fill("Name", "Lisbon")
+	row := first(t, api)
+	row.Name = "Porto"
+	if _, err := api.Edit(t.Context(), events.Edit{Draft: row.Draft, Stamp: row.Stamp}); err != nil {
+		t.Fatal(err)
+	}
+	s.Press("button", "Save event")
+	s.WaitFor("the explanation", func() bool { return len(s.QueryAll(`[role="alert"]`)) > 0 })
+	if got := s.Field("Name").Value(); got != "Lisbon" {
+		t.Errorf("the form lost what was typed: %q", got)
+	}
+	if got := first(t, api).Name; got != "Porto" {
+		t.Errorf("the other change was overwritten: %q", got)
+	}
+}
+
+func first(t *testing.T, api events.API) events.Row {
+	t.Helper()
+	p, err := api.Page(t.Context())
+	if err != nil || len(p.Events) == 0 {
+		t.Fatalf("%v, %d events", err, len(p.Events))
+	}
+	return p.Events[0]
+}
+
+func TestViewersOnlyLook(t *testing.T) {
+	app, api := household(t)
+	app.Identity.Become(domain.RoleViewer)
+	s := open(t, app, api, "/events")
+	s.WaitFor("the note", has(s, "You can look at this page, but not change it."))
+	for _, button := range s.QueryAll("button") {
+		t.Errorf("a viewer is offered %q", button.Text())
+	}
+}
+
+func TestGoneEvent(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/events?edit=nothing")
+	s.WaitFor("the explanation", has(s, "This no longer exists"))
+	s.Press("button", "Close")
+	s.WaitFor("the drawer to close", func() bool { return len(s.QueryAll(`[role="dialog"]`)) == 0 })
+}

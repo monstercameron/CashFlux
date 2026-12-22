@@ -1,3 +1,26 @@
+## 2026-12-21 — The first rebuilt page, and four kernel agents at once
+
+Four agents move business logic into `internal/kernel` in one checkout. Each owns its areas, the
+area packages exist from the start so nobody edits a shared file, and `scripts/port-commit.sh`
+checks every commit alone in a clean tree before it is pushed. Worktrees were the first choice but
+need symbolic links, which this Windows account may not make.
+
+Events is the reference for all pages to come. What it taught:
+
+- A reload must not redraw what is on screen. The first version lost a half-filled form whenever
+  anybody saved anything, because a resource forgets its value while it loads and again when it
+  fails. `design.Data` now remembers the newest value.
+- Undo belongs to the last change only. With two messages up, the older Undo could only fail.
+- A command must outlive the drawer that started it, so it runs for the app and not for the form.
+- The drawer closes only after the form has agreed, and opens when its form can be drawn, so that
+  the caret starts in the first field.
+- The place where overlays are drawn has to be in the host page. Drawn by the app, it came too late
+  for a drawer opened by the address.
+
+Seven gaps went to GoWebFrameWidgets (#192 to #196) and GoWebFrameWerks (#211, #212).
+
+Next: a design for each page, and the pages themselves as their areas are finished.
+
 ## 2026-12-21 — Events on the kernel
 
 Events is the first area on the kernel and the example for the rest. Moving it turned up six defects (#503). The old screen now calls the kernel, and the code it replaced is gone. The end date is now the last day of the event, because that is what the form asks for and what "View transactions" already showed.

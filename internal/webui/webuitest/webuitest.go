@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package webuitest
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/app"
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
+
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	copytext "github.com/monstercameron/CashFlux/internal/i18n"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelcopy"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// patience is how long to wait for something that loads or saves.
+const patience = 2 * time.Second
+
+// App is a kernel fixture whose commits refresh the pages opened on it.
+type App struct {
+	*kerneltest.Fixture
+	commits *design.Commits
+}
+
+// New returns an App for the household's owner.
+func New(tb testing.TB) *App {
+	commits := design.NewCommits()
+	return &App{commits: commits, Fixture: kerneltest.New(tb, func(c *kernel.Config) {
+		c.Observers = append(c.Observers, commits)
+	})}
+}
+
+// Screen is an open page.
+type Screen struct {
+	*testkit.TestDOM
+	User *testkit.UserEvent
+	tb   testing.TB
+}
+
+// Open opens a page at address, which may have a query. path is where the page lives.
+func (a *App) Open(tb testing.TB, path, address string, page router.PageFunc, copy i18n.Catalog) *Screen {
+	tb.Helper()
+	// CashFlux starts in the browser, and testkit can only mount an app over what a server rendered.
+	// So the server renders nothing (monstercameron/GoWebFrameWerks#211).
+	started := rx.New(false)
+	mux := router.New()
+	mux.Layout(func(ctx context.Context, _ *router.Context, outlet h.Node) h.Node {
+		return h.Div(h.If(started.Get, func(ctx context.Context) h.Node {
+			return h.Div(outlet, design.Use(ctx).Toasts.Node(ctx))
+		}), h.Div(h.ID("modal-root")))
+	}, func(mux *router.Mux) { mux.Handle(path, page) })
+	words := copytext.DefaultBundle()
+	translate := func(key string, args ...any) string { return words.T(copytext.English, key, args...) }
+	ui := app.New(mux,
+		app.WithI18n(i18n.Config{DefaultLocale: "en", Supported: []string{"en"}, Bundle: design.Bundle(copy)}),
+		app.WithSetup(func(ctx context.Context) context.Context {
+			return design.Provide(ctx, &design.Runtime{
+				Kernel: a.Kernel, Commits: a.commits.Version(), Toasts: widgets.NewToaster(ctx, widgets.ToasterOpts{}),
+				Problem: func(err error) string { return kernelcopy.Problem(err, translate) },
+				Notices: func(notices []kernel.Notice) string { return kernelcopy.Notices(notices, translate) },
+			})
+		}),
+	)
+	env := testkit.New(tb, testkit.WithApp(ui))
+	env.SetReducedMotion(true) // what closes is gone at once
+	dom := env.HydrateSSR(address)
+	started.Set(true)
+	env.Flush()
+	return &Screen{TestDOM: dom, User: testkit.NewUser(env), tb: tb}
+}
+
+// Find waits for a control or text by its role and name.
+func (s *Screen) Find(role, name string) *testkit.TestEl {
+	s.tb.Helper()
+	return s.User.FindByRole(role, name, patience)
+}
+
+// Press presses the button or link with this name.
+func (s *Screen) Press(role, name string) {
+	s.tb.Helper()
+	s.User.Click(s.Find(role, name))
+}
+
+// Field waits for the field with this label.
+func (s *Screen) Field(label string) *testkit.TestEl {
+	s.tb.Helper()
+	var id string
+	s.WaitFor("the field "+label, func() bool {
+		for _, l := range s.QueryAll("label") {
+			// A required field says so after its name.
+			if name, _, _ := strings.Cut(l.Text(), " *"); strings.TrimSpace(name) == label {
+				id, _ = l.Attr("for")
+			}
+		}
+		return id != ""
+	})
+	return s.QueryAll("#" + id)[0]
+}
+
+// Fill replaces what is in a field.
+func (s *Screen) Fill(label, text string) {
+	s.tb.Helper()
+	field := s.Field(label)
+	s.User.Clear(field)
+	s.User.Type(field, text)
+}
+
+// WaitFor waits until the page is as expected, and shows the page when that does not happen.
+func (s *Screen) WaitFor(what string, done func() bool) {
+	s.tb.Helper()
+	for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		s.Flush()
+		if done() {
+			return
+		}
+	}
+	s.tb.Fatalf("waited in vain for %s; the page says:\n%s", what, s.Text())
+}

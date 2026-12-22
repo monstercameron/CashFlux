@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: MIT
+
+package design
+
+import (
+	"context"
+	"strconv"
+	"strings"
+
+	"github.com/monstercameron/GoWebFrameWerks/css"
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+)
+
+// Tone says what a figure means. It is always backed by the words around it.
+type Tone string
+
+// The tones of a figure. Spending as such is Plain: it is not an error.
+const (
+	Plain Tone = ""
+	Good  Tone = "good"
+	Watch Tone = "watch"
+	Bad   Tone = "bad"
+)
+
+// Part is a value inside a sentence. Strong parts are the ones the sentence is about.
+type Part struct {
+	Name   string
+	Text   string
+	Strong bool
+	Tone   Tone
+}
+
+// Figure is the value a sentence is about, set in bold.
+func Figure(name, text string, tone Tone) Part {
+	return Part{Name: name, Text: text, Strong: true, Tone: tone}
+}
+
+// Word is an ordinary value inside a sentence, such as a name or a day.
+func Word(name, text string) Part { return Part{Name: name, Text: text} }
+
+// Sentence is a message from the catalogue with values in it. Translators see one whole
+// sentence, "You can spend {amount} until {day}.", and may reorder the values.
+type Sentence struct {
+	Key string
+	// Count picks the plural form when Plural is set.
+	Count  int
+	Plural bool
+	Parts  []Part
+}
+
+// Say returns a Sentence.
+func Say(key string, parts ...Part) Sentence { return Sentence{Key: key, Parts: parts} }
+
+// SayCount returns a Sentence whose wording depends on a number, available as {count}.
+func SayCount(key string, count int, parts ...Part) Sentence {
+	return Sentence{Key: key, Count: count, Plural: true, Parts: parts}
+}
+
+// Marks around a value's position. They cannot be typed, so no message contains them.
+const markOpen, markClose = "\x02", "\x03"
+
+func (s Sentence) resolve(ctx context.Context, value func(i int, p Part) string) string {
+	args := make([]i18n.Arg, 0, len(s.Parts)+1)
+	for i, part := range s.Parts {
+		args = append(args, i18n.Str(part.Name, value(i, part)))
+	}
+	if s.Plural {
+		args = append(args, i18n.Int("count", s.Count))
+		return i18n.Plural(ctx, s.Key, float64(s.Count), args...)
+	}
+	return i18n.T(ctx, s.Key, args...)
+}
+
+// String returns the sentence as plain text, for titles and announcements.
+func (s Sentence) String(ctx context.Context) string {
+	return s.resolve(ctx, func(_ int, p Part) string { return p.Text })
+}
+
+var strongStyle = ds.Lazy{Build: func() css.Sheet {
+	return css.Style(css.Decls("font-weight: var(--fw-weight-bold); font-variant-numeric: lining-nums; white-space: nowrap"),
+		css.AttrSel(`[data-tone="good"]`, css.Decls("color: var(--fw-emerald)")),
+		css.AttrSel(`[data-tone="watch"]`, css.Decls("color: var(--fw-amber)")),
+		css.AttrSel(`[data-tone="bad"]`, css.Decls("color: var(--fw-red)")))
+}}
+
+// Nodes returns the sentence with its figures set in bold.
+func (s Sentence) Nodes(ctx context.Context) h.Item {
+	text := s.resolve(ctx, func(i int, _ Part) string { return markOpen + strconv.Itoa(i) + markClose })
+	var out []h.Item
+	for text != "" {
+		before, rest, found := strings.Cut(text, markOpen)
+		if before != "" {
+			out = append(out, h.T(before))
+		}
+		if !found {
+			break
+		}
+		index, after, _ := strings.Cut(rest, markClose)
+		if i, err := strconv.Atoi(index); err == nil && i < len(s.Parts) {
+			out = append(out, s.Parts[i].node())
+		}
+		text = after
+	}
+	return h.Group(out...)
+}
+
+func (p Part) node() h.Node {
+	if !p.Strong {
+		return h.T(p.Text)
+	}
+	return h.Strong(strongStyle.Sheet(), h.Attr("data-tone", string(p.Tone)), h.T(p.Text))
+}

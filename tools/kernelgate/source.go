@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,7 +40,9 @@ type source struct {
 	set  *token.FileSet
 }
 
-func (s source) test() bool { return strings.HasSuffix(s.path, "_test.go") }
+func (s source) test() bool {
+	return strings.HasSuffix(s.path, "_test.go") || strings.HasPrefix(s.path, webDir+"/webuitest/")
+}
 
 func (s source) at(pos token.Pos) string {
 	return fmt.Sprintf("%s:%d", s.path, s.set.Position(pos).Line)
@@ -136,7 +139,7 @@ func checkFormat(bool) (string, []string) {
 }
 
 // webAllowed are the CashFlux packages a page may use besides the kernel's areas.
-var webAllowed = []string{"internal/kernel", "internal/webui", "internal/stopgap", "internal/money", "internal/currency", "internal/i18n"}
+var webAllowed = []string{"internal/kernel", "internal/kernelcopy", "internal/webui", "internal/stopgap", "internal/money", "internal/currency", "internal/i18n"}
 
 func checkImports(bool) (string, []string) {
 	files, err := load(kernelDir, webDir)
@@ -168,7 +171,11 @@ func importProblem(f source, imported string) string {
 		return "the old framework is not used here"
 	case strings.Contains(imported, "/GoWebFrame") && within(f.path, kernelDir):
 		return "the kernel does not know about rendering"
-	case within(f.path, webDir) && isLocal && local != kernelDir+"/apphost" && !slices.ContainsFunc(webAllowed, func(dir string) bool { return within(local, dir) }):
+	case page(f.path) != "" && page(local+"/x.go") != "" && page(local+"/x.go") != page(f.path):
+		return "pages do not import each other: share through internal/webui/design"
+	case page(f.path) != "" && strings.HasSuffix(imported, "/GoWebFrameWerks/css"):
+		return "pages have no styles of their own: ask for a part in internal/webui/design"
+	case within(f.path, webDir) && isLocal && !f.test() && local != kernelDir+"/apphost" && !slices.ContainsFunc(webAllowed, func(dir string) bool { return within(local, dir) }):
 		return "pages reach the app through internal/kernel only"
 	case !within(f.path, kernelDir):
 		return ""
@@ -190,6 +197,16 @@ func importProblem(f source, imported string) string {
 		return "for tests only"
 	}
 	return ""
+}
+
+// page returns the folder of the page a file belongs to, or "".
+func page(file string) string {
+	rest, ok := strings.CutPrefix(file, webDir+"/pages/")
+	if !ok {
+		return ""
+	}
+	name, _, _ := strings.Cut(rest, "/")
+	return name
 }
 
 // areaOf returns the package folder directly under internal/kernel, or "" for the kernel itself.
@@ -233,6 +250,9 @@ func checkSource(bool) (string, []string) {
 	return fmt.Sprintf("%d files", checked), problems
 }
 
+// rawStyle finds a colour or a size written by hand.
+var rawStyle = regexp.MustCompile(`#[0-9a-fA-F]{6}\b|\brgba?\(|\b[0-9.]+(px|rem)\b`)
+
 func sourceProblems(f source) []string {
 	var problems []string
 	lines := bytes.Split(f.text, []byte("\n"))
@@ -249,8 +269,15 @@ func sourceProblems(f source) []string {
 			if size := f.set.Position(n.End()).Line - f.set.Position(n.Pos()).Line + 1; size > maxFunction {
 				problems = append(problems, fmt.Sprintf("%s: %s is %d lines, the limit is %d", f.at(n.Pos()), n.Name.Name, size, maxFunction))
 			}
+		case *ast.BasicLit:
+			if page(f.path) != "" && n.Kind == token.STRING && rawStyle.MatchString(n.Value) {
+				problems = append(problems, f.at(n.Pos())+": no colours or sizes in a page: use the tokens through internal/webui/design")
+			}
 		case *ast.CallExpr:
 			name := callName(n)
+			if page(f.path) != "" && slices.Contains([]string{"h.Raw", "h.Elem", "h.Style", "h.Input", "h.Button", "h.Select", "h.Textarea"}, name) {
+				problems = append(problems, fmt.Sprintf("%s: %s: controls come from GoWebFrameWidgets", f.at(n.Pos()), name))
+			}
 			if fix, banned := bannedCalls[name]; banned && !marked(n.Pos()) {
 				problems = append(problems, fmt.Sprintf("%s: %s: %s", f.at(n.Pos()), name, fix))
 			}

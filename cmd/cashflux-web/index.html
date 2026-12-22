@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>CashFlux</title>
+    <base href="/" />
+    <link rel="preload" href="/fonts/ledger/libre-franklin-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/ledger/besley-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <script src="/wasm_exec.js"></script>
+    <script>
+      const go = new Go();
+      WebAssembly.instantiateStreaming(fetch("/app.wasm"), go.importObject).then((r) => go.run(r.instance));
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <!-- Drawers, dialogs and messages are drawn here. It has to be there before the app starts. -->
+    <div id="modal-root"></div>
+  </body>
+</html>

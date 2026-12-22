@@ -40,7 +40,7 @@ var (
 			css.Media(ds.BelowMD, css.Decls("display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); position: fixed; inset-inline: 0; bottom: 0; z-index: var(--fw-z-sticky); padding-bottom: env(safe-area-inset-bottom); background: var(--fw-surface-elev); border-top: var(--fw-line-subtle); font-family: var(--fw-font-body)")))
 	}}
 	bottomBarItem = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--fw-space-2xs); min-width: 0; min-height: var(--fw-touch-target); padding: var(--fw-space-xs) var(--fw-space-2xs); border: 0; background: transparent; color: var(--fw-muted); font: inherit; font-size: var(--fw-text-xs); text-decoration: none; cursor: pointer; transition: var(--fw-transition-color)"),
+		return css.Style(css.Decls("display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--fw-space-2xs); min-width: 0; min-height: var(--fw-touch-target); padding: var(--fw-space-xs) 0; border: 0; background: transparent; color: var(--fw-muted); font: inherit; font-size: var(--fw-text-xs); text-decoration: none; cursor: pointer; transition: var(--fw-transition-color)"),
 			css.AttrSel(`[aria-current="page"]`, css.Decls("color: var(--fw-blue); font-weight: var(--fw-weight-semibold); box-shadow: inset 0 var(--fw-border-width-strong) 0 var(--fw-blue)")),
 			css.AttrSel(`[aria-expanded="true"]`, css.Decls("color: var(--fw-blue)")),
 			ds.FocusRing)

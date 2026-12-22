@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: MIT
+
+package design
+
+import (
+	"context"
+
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+)
+
+// Runtime is what the shared parts need from the running app. The shell provides it once.
+type Runtime struct {
+	Kernel *kernel.Kernel
+	// Commits goes up after every commit, whoever made it. Loaded data refreshes when it does.
+	Commits *rx.Signal[uint64]
+	Toasts  *widgets.Toaster
+	// Problem returns the wording for an error from the kernel.
+	Problem func(error) string
+	// Notices returns the wording for what a command set off, such as a task that closed itself.
+	Notices func([]kernel.Notice) string
+	// app lives as long as the app, so that saving does not stop when a drawer closes.
+	app context.Context
+}
+
+var runtimeKey = rx.NewKey[*Runtime]()
+
+// Provide makes a Runtime available to every part below ctx.
+func Provide(ctx context.Context, r *Runtime) context.Context {
+	r.app = ctx
+	return rx.Provide(ctx, runtimeKey, r)
+}
+
+// Use returns the Runtime. It panics when the shell did not provide one, which a test of any
+// page would show.
+func Use(ctx context.Context) *Runtime { return rx.MustUse(ctx, runtimeKey) }
