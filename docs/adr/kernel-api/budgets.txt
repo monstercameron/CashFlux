@@ -550,6 +550,10 @@ Budgets[]Line
 // Planned is what the spending budgets allow for the days in view, without raises and carried
 // money. Spent counts every transaction in them once, whatever number of budgets track it.
 Planned, Spentkernel.Total
+// Whole is all spending budgets together, and whether they last. It is nil when the view is not
+// Current, under the flex method, where Pool has the answer, and without a spending budget that
+// has figures.
+Whole*Whole
 // Unbudgeted is spending that no budget counts, and Untracked where it went.
 Unbudgetedkernel.Total
 Untracked[]Untracked
@@ -735,6 +739,32 @@ Daytime.Time
 type View struct {
 From, Totime.Time
 MemberIDstring
+}
+type Whole struct {
+// Limit is Planned with what was raised and what the first period in view carried in. A period
+// that is not whole in view counts with its share of the days.
+Limitkernel.Total
+// Spent counts every transaction of the days in view once, however many budgets track it, and of a
+// bill that is spread over months only the part of these days, as Line does.
+Spentkernel.Total
+Leftkernel.Total
+// Bills are still to be paid or to be set aside until Page.To. They are in Left.
+Billskernel.Total
+// PerDay is what can be spent each day from today to Page.To so that the bills can be paid too.
+// It is zero when nothing is left after them.
+PerDaymoney.Money
+// The days are like those of a Line, for the days in view.
+Day, Days, DaysLeft, Elapsedint
+// Lasts reports that Left covers the bills and the other spending, if that goes on at the pace so
+// far, and EndsWith what is then left on the last day in view; negative when it is missing.
+Lastsbool
+EndsWithmoney.Money
+// RunsOut is the first day on which more is spent than Limit allows at that pace, bills being paid
+// on their day; today when that has happened. It is zero when it Lasts, and when what is missing
+// is only what has to be set aside.
+RunsOuttime.Time
+// TooEarly reports that too little of the days in view has passed to judge the pace.
+TooEarlybool
 }
 type Why struct {
 LineLine

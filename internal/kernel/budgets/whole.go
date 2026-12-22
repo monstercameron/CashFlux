@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: MIT
+
+package budgets
+
+import (
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/budgetview"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/periodage"
+	"github.com/monstercameron/CashFlux/internal/smoothing"
+)
+
+// whole looks at all spending budgets as one.
+func (p picture) whole(r kernel.Reader, page Page) (*Whole, error) {
+	if page.Phase != Current || page.Pool != nil {
+		return nil, nil
+	}
+	var plans []budgeting.Status
+	var unknown, bills []string
+	for i, v := range p.views {
+		switch {
+		case v.Budget.IsSaving() || v.Budget.TrackingOnly:
+		case !v.Valid:
+			unknown = append(unknown, p.unratedIn(v)...)
+		default:
+			plans = append(plans, budgeting.Status{Budget: v.Budget})
+			bills = append(bills, p.missingBills(p.views[i])...)
+		}
+	}
+	if len(plans) == 0 {
+		return nil, nil
+	}
+	out := &Whole{Spent: kernel.Total{Missing: page.Spent.Missing}}
+	var err error
+	if out.Limit, err = p.wholeLimit(r, plans); err != nil {
+		return nil, err
+	}
+	out.Limit.Missing = p.missing(append(unknown, out.Limit.Missing...))
+	all, posted := p.asOne(plans, out.Limit.Amount)
+	pace, open, err := p.spendWhole(out, plans, all, posted)
+	if err != nil {
+		return nil, err
+	}
+	out.Bills.Missing = p.missing(bills)
+	if out.EndsWith, err = out.Limit.Amount.Sub(pace.Projected); err != nil {
+		return nil, err
+	}
+	out.Lasts, out.TooEarly = !out.EndsWith.IsNegative(), periodage.Of(p.from, p.to, p.now).Early()
+	line := Line{From: p.from, To: lastDay(p.to)}
+	p.stand(&line)
+	out.Day, out.Days, out.DaysLeft, out.Elapsed = line.Day, line.Days, line.DaysLeft, line.Elapsed
+	free, err := out.Left.Amount.Sub(out.Bills.Amount)
+	if err != nil {
+		return nil, err
+	}
+	out.PerDay = money.New(max(free.Amount, 0)/int64(out.DaysLeft+1), p.base)
+	if !out.Lasts {
+		out.RunsOut, err = p.runsOut(*out, pace, open)
+	}
+	return out, err
+}
+
+// missingBills names the currencies of a budget's bills that have no exchange rate.
+func (p picture) missingBills(v budgeting.ViewBudget) []string {
+	var line Line
+	p.addUnratedBills(&line, v)
+	return line.BillsDue.Missing
+}
+
+// wholeLimit is what the budgets allow in the days in view: their plan, what was raised, and what was
+// carried into the first period of each. What a later period carries in is part of an earlier limit.
+func (p picture) wholeLimit(r kernel.Reader, plans []budgeting.Status) (kernel.Total, error) {
+	planned, _, _ := budgetview.WindowPlan(plans, p.from, p.to, p.rates)
+	amounts := []money.Money{money.New(planned, p.base)}
+	in := p.figures
+	in.ShowPrior, in.Period.Anchor = false, p.from
+	for _, plan := range plans {
+		v := budgeting.EvaluateViewBudget(plan.Budget, in)
+		for first := true; v.Start.Before(p.to); v, first = p.after(v), false {
+			if !v.Valid {
+				continue // Its limit has a rate, or the budget would have no figures at all.
+			}
+			more := money.New(v.Boost, v.Status.Limit.Currency)
+			var err error
+			if first && v.HasCarry {
+				if more, err = more.Add(v.Carry); err != nil {
+					return kernel.Total{}, err
+				}
+			}
+			start, end := v.Start, v.End
+			if start.Before(p.from) {
+				start = p.from
+			}
+			if end.After(p.to) {
+				end = p.to
+			}
+			more, err = more.MulDiv(int64(dateutil.DaysBetween(start, end)), int64(dateutil.DaysBetween(v.Start, v.End)), money.RoundHalfAwayFromZero)
+			if err != nil {
+				return kernel.Total{}, err
+			}
+			amounts = append(amounts, more)
+		}
+	}
+	return p.sum(r, amounts)
+}
+
+// asOne returns a budget that tracks everything the budgets track, and the transactions up to today
+// that one of them counts.
+func (p picture) asOne(plans []budgeting.Status, limit money.Money) (domain.Budget, []domain.Transaction) {
+	all := domain.Budget{Limit: limit, Scope: domain.ScopeShared, OwnerID: Shared, Period: domain.PeriodMonthly}
+	list := make([]domain.Budget, len(plans))
+	covers := map[string]bool{}
+	for i, plan := range plans {
+		list[i] = plan.Budget
+	}
+	for _, v := range p.views {
+		if v.Budget.IsSaving() || v.Budget.TrackingOnly || !v.Valid {
+			continue
+		}
+		for id := range v.Covers {
+			if !covers[id] {
+				covers[id], all.CategoryIDs = true, append(all.CategoryIDs, id)
+			}
+		}
+	}
+	union := budgeting.PrepareSpendUnion(p.figures.Categories, list)
+	until := budgeting.UnbudgetedCutoffEnd(p.from, p.to, p.now)
+	posted, _ := split(*p.figures.Ledger, func(t domain.Transaction) bool {
+		if !p.rated(t.Amount.Currency) || !dateutil.InRange(t.Date, p.from, until) {
+			return false
+		}
+		_, counted, _ := union.Contribution(budgeting.WholeIn(t, p.rates, p.base))
+		return counted
+	})
+	return all, posted
+}
+
+// spendWhole fills in what was spent and what is left, and returns the pace and the bills that are
+// still open.
+func (p picture) spendWhole(out *Whole, plans []budgeting.Status, all domain.Budget, posted []domain.Transaction) (budgeting.Pace, []budgeting.CommittedItem, error) {
+	none := budgeting.Pace{}
+	spent := budgetview.PrepareSummarySpending(budgetview.SummarySpendingInput{
+		Ledger: posted, Categories: p.figures.Categories, Statuses: plans,
+		Start: p.from, End: p.to, Now: dateutil.WallClockUTC(p.now), Rates: p.rates, Base: p.base,
+	}).Amount
+	landed, _, err := budgeting.SmoothingLandingItemsWithRates(all, p.figures.Recurring, posted, p.from, p.to, p.rates)
+	if err != nil {
+		return none, nil, err
+	}
+	if out.Spent.Amount, err = spent.Sub(money.New(landed, p.base)); err != nil {
+		return none, nil, err
+	}
+	out.Left.Missing = p.missing(append(out.Limit.Missing, out.Spent.Missing...))
+	if out.Left.Amount, err = out.Limit.Amount.Sub(out.Spent.Amount); err != nil {
+		return none, nil, err
+	}
+	open, err := budgeting.CommittedWithRates(all, p.figures.Recurring, posted, out.Left.Amount, p.from, p.to, p.rates)
+	if err != nil {
+		return none, nil, err
+	}
+	out.Bills.Amount = open.Required
+	paid, err := budgeting.PostedRecurring(all, p.figures.Recurring, posted, p.from, p.to, p.base, p.rates)
+	if err != nil {
+		return none, nil, err
+	}
+	pace := budgeting.ProjectBudgetPace(budgeting.Status{Budget: all, Spent: out.Spent.Amount, Remaining: out.Left.Amount}, paid, open.Required, p.from, p.to, p.now)
+	return pace, open.Items, pace.Error
+}
+
+// runsOut is the first day that ends above the limit when bills are paid on their day and everything
+// else goes on as it did.
+func (p picture) runsOut(whole Whole, pace budgeting.Pace, open []budgeting.CommittedItem) (time.Time, error) {
+	today := dateutil.DayStart(p.now)
+	items := make(map[string]domain.Recurring, len(p.figures.Recurring))
+	for _, item := range p.figures.Recurring {
+		items[item.ID] = item
+	}
+	// What is still to come besides bills, spread evenly over the time that is left.
+	rest, err := pace.Projected.Sub(whole.Spent.Amount)
+	if err == nil {
+		rest, err = rest.Sub(whole.Bills.Amount)
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	bills := money.Zero(p.base)
+	for day := today; day.Before(p.to); day = day.AddDate(0, 0, 1) {
+		next := day.AddDate(0, 0, 1)
+		since := day
+		if day.Equal(today) {
+			since = p.from // what is late is paid today
+		}
+		for _, bill := range open {
+			if bill.Smoothed {
+				continue
+			}
+			left := smoothing.OccurrencesIn(items[bill.RecurringID], bill.Due, p.to)
+			for _, due := range left {
+				if !dateutil.InRange(due, since, next) {
+					continue
+				}
+				if bills, err = bills.Add(money.New(bill.Amount.Amount/int64(len(left)), p.base)); err != nil {
+					return time.Time{}, err
+				}
+			}
+		}
+		now := dateutil.WallClockUTC(p.now)
+		other, err := rest.MulDiv(int64(next.Sub(now)), int64(p.to.Sub(now)), money.RoundHalfAwayFromZero)
+		if err == nil {
+			other, err = other.Add(bills)
+		}
+		if err != nil {
+			return time.Time{}, err
+		}
+		if other.Amount > whole.Left.Amount.Amount {
+			return day, nil
+		}
+	}
+	return time.Time{}, nil
+}

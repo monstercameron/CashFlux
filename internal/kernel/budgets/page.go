@@ -60,6 +60,9 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if err := p.totals(r, &page); err != nil {
 			return Page{}, err
 		}
+		if page.Whole, err = p.whole(r, page); err != nil {
+			return Page{}, err
+		}
 		if err := p.opening(r, &page); err != nil {
 			return Page{}, err
 		}
