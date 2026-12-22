@@ -5,6 +5,7 @@
 package uistate
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
 	"github.com/monstercameron/CashFlux/internal/debounce"
+	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/workspace"
 )
 
@@ -73,13 +75,58 @@ func kvGet(key string) string {
 			return v
 		}
 		if val, ok := browserstore.Get(key); ok {
-			_ = app.SetKV(key, val)
-			browserstore.Remove(key)
+			carryOver(app, "appkv", key, val)
 			return val
 		}
 		return ""
 	}
 	return browserstore.GetString(key)
+}
+
+// oldCopy is a value of the browser store that is in the dataset too, but perhaps not on the disk.
+type oldCopy struct {
+	app      *appstate.App
+	key, val string
+	through  uint64 // the place among the changes where the dataset got it
+}
+
+var oldCopies []oldCopy
+
+// carryOver moves a value of the browser store into the dataset. Nobody did anything, somebody only read
+// it, so it is one commit without an entry in the history, and with that no step to undo: undoing it
+// would lose the value and leave the change that the person meant (#708). The old copy goes when the
+// dataset is saved, in ForgetOldCopies. Until then a start without that save finds it and moves it again.
+func carryOver(app *appstate.App, table, key, val string) {
+	raw, err := json.Marshal(val)
+	if err == nil {
+		var at uint64
+		if at, err = app.Store().ChangeCursor(); err == nil {
+			at, err = app.Store().CommitAt(context.Background(), at, []store.RecordChange{{Table: table, ID: key, After: raw}})
+		}
+		if err == nil {
+			oldCopies = append(oldCopies, oldCopy{app, key, val, at})
+			return
+		}
+	}
+	app.Log().Warn("a value of the browser store could not be moved into the dataset", "key", key, "err", err)
+}
+
+// ForgetOldCopies removes the old copies of what the dataset of app holds on the disk: everything up to
+// the given place among its changes.
+func ForgetOldCopies(app *appstate.App, through uint64) {
+	var waiting []oldCopy
+	for _, c := range oldCopies {
+		switch {
+		case c.app != app: // that dataset is closed, and nobody knows whether it was saved
+		case c.through > through:
+			waiting = append(waiting, c)
+		default:
+			if now, err := protected(c.key); err == nil && now == c.val {
+				browserstore.Remove(c.key)
+			}
+		}
+	}
+	oldCopies = waiting
 }
 
 // kvSet persists key→val into SQLite. Before the store is ready (very early boot)
@@ -116,8 +163,7 @@ func SettingKVGet(key string) string {
 			return v
 		}
 		if val, ok := browserstore.Get(key); ok {
-			_ = app.SetSettingKV(key, val)
-			browserstore.Remove(key)
+			carryOver(app, "settingskv", key, val)
 			return val
 		}
 		return ""

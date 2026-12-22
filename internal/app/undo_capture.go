@@ -312,7 +312,9 @@ func captureAssistantReceiptChecked() (string, bool, error) {
 	return steps[len(steps)-1], true, nil
 }
 
+// publishDurableUndo is called when everything up to a place among the changes is on the disk.
 func publishDurableUndo(through uint64) {
+	uistate.ForgetOldCopies(appstate.Default, through)
 	if undoPersistencePending && through >= undoDurableCursor {
 		undoPersistencePending = false
 	}
