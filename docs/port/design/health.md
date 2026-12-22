@@ -173,3 +173,11 @@ Keys start with `web.health.`; plural forms are one / other. Amounts in sentence
 - The distance to a good figure stands under the points, as "To reach 3 months: $2,464" or "Above 30%: $600".
 - The month by month list names what came in and went out, and opens the transactions of that month.
 - With a rate missing, the second sentence is "Amounts in CHF are not part of that, because they have no exchange rate."
+
+## 11. The score taken apart (second pass, wins over the sections above)
+- **Showpiece**: `design.ScorePicture` in a `design.Showpiece`, over the lists. On the outer ring each part is as wide as its weight and filled as far as its points; the inner ring is their sum, with notches where the bands begin and what is taken off in amber; the months stand beside it, below it on a phone. Its title is the part with the most to gain. It takes the place of the panel "Over time"; the change since last month is its first note.
+- **Try a change**: a choice of the part (also by pressing it on the dial) and `design.WhatIf` along `Page.Trials`. The dial, the score in its middle, the end of the line of months and the sentence follow the slider: "Your score would be 69, and that is good. That takes $2,464 more in cash and savings." What the change adds is in pencil, today's score stays readable. One thing changes and the rest stays, which a note says. Nothing is saved and nothing is in the address. All figures are the kernel's; the points of the other parts come from the stop too, because whole points can move by one.
+- A part with all its points has no slider and says so; so does one that no amount alone would change.
+- **The lead** is the score with its band, one sentence. What is left out, then the biggest gap, are the text below it.
+- **Words**: low scores are "low" and "very low", not "needs work" and "needs attention". "$1,500 a month more goes out than comes in", not "too much spent".
+- What cannot be judged is under "Not counted" with its reason, is no segment of the dial, and its weight goes to the others.
