@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
 
 // Package duplicates is the page that finds transactions that were entered twice. page.go holds the
-// list, compare.go and settle.go the drawer in which one group is decided, words.go what the page
-// says about it.
+// page and its list, deck.go which entries are shown to decide about and what comes after them.
+// compare.go lays these entries side by side, settle.go decides, and words.go is what the page says.
 package duplicates
 
 import (
 	"context"
 	"net/url"
+	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -32,35 +33,42 @@ const (
 	keptList    = "kept"
 )
 
+// listStep is how many groups a list shows at first, and how many more with each press.
+const listStep = 20
+
 // screen is what the parts of the page share.
 type screen struct {
 	area     duplicates.API
 	data     *design.Data[duplicates.Page]
 	document rx.Getter[string]
 	run      *design.Command
-	// folded says which lists show only their heading.
-	folded map[string]*rx.Signal[bool]
+	lists    map[string]*listLook
+}
+
+// listLook is how much of a list is shown.
+type listLook struct {
+	folded *rx.Signal[bool]
+	shown  *rx.Signal[int]
 }
 
 // Page returns the page on the duplicates area.
 func Page(area duplicates.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		s := &screen{
-			area: area, document: rx.At(rc.Query, documentKey), run: design.NewCommand(ctx),
-			folded: map[string]*rx.Signal[bool]{likelyList: rx.New(false), unclearList: rx.New(false), keptList: rx.New(true)},
+		s := &screen{area: area, document: rx.At(rc.Query, documentKey), run: design.NewCommand(ctx), lists: map[string]*listLook{}}
+		for _, id := range []string{likelyList, unclearList, keptList} {
+			s.lists[id] = &listLook{folded: rx.New(id == keptList), shown: rx.New(listStep)}
 		}
 		s.data = design.ReadBy(ctx, s.document, func(ctx context.Context, id string) (duplicates.Page, error) {
 			return area.Page(ctx, duplicates.View{DocumentID: id})
 		})
-		return h.Fragment(
-			design.Page(ctx, design.PageOpts{
-				Title:    kit.Msg("web.duplicates.title"),
-				ViewOnly: func(t *rx.Track) bool { page, ok := s.data.Get(t); return ok && !page.CanEdit },
-				Opening:  s.opening(ctx),
-				Body:     s.body,
-			}),
-			s.drawer(ctx, rc),
-		)
+		d := newDeck(ctx, s, rc)
+		return design.Page(ctx, design.PageOpts{
+			Title:    kit.Msg("web.duplicates.title"),
+			ViewOnly: func(t *rx.Track) bool { page, ok := s.data.Get(t); return ok && !page.CanEdit },
+			Opening:  s.opening(ctx),
+			Step:     d.step,
+			Body:     func(ctx context.Context) h.Node { return s.body(ctx, d) },
+		})
 	}
 }
 
@@ -90,18 +98,23 @@ func (s *screen) links(t *rx.Track, page duplicates.Page) []widgets.Action {
 	return links
 }
 
-func (s *screen) body(ctx context.Context) h.Node {
+// body is what has to be decided now, and beside it everything there is.
+func (s *screen) body(ctx context.Context, d *deck) h.Node {
 	return design.Load(ctx, design.LoadOpts[duplicates.Page]{
 		Data:      s.data,
-		Lines:     3,
+		Lines:     8,
 		Empty:     func(p duplicates.Page) bool { return p.Answer.Case == duplicates.None },
 		EmptyView: s.empty(ctx),
-		View: func(ctx context.Context, page rx.Getter[duplicates.Page]) h.Node {
-			return design.Rows(ctx, design.RowsOpts{
-				Label:  kit.Msg("web.duplicates.list"),
-				Groups: func(t *rx.Track) []design.Group { return s.lists(ctx, t, page(t)) },
-				OnFold: func(id string, folded bool) { s.folded[id].Set(folded) },
-			})
+		View: func(_ context.Context, page rx.Getter[duplicates.Page]) h.Node {
+			list := func(ctx context.Context) h.Node {
+				return design.Rows(ctx, design.RowsOpts{
+					Label:  kit.Msg("web.duplicates.list"),
+					Groups: func(t *rx.Track) []design.Group { return s.groups(ctx, t, page(t), d) },
+					OnFold: func(id string, folded bool) { s.lists[id].folded.Set(folded) },
+				})
+			}
+			return h.IfElse(func(t *rx.Track) bool { return d.current(t) != "" },
+				func(ctx context.Context) h.Node { return design.Beside(ctx, d.card, list) }, list)
 		},
 	})
 }
@@ -121,8 +134,8 @@ func (s *screen) empty(ctx context.Context) *widgets.EmptyOpts {
 	return &widgets.EmptyOpts{Title: kit.Fn(title), Text: kit.Msg("web.duplicates.empty.text"), HeadingLevel: 2, Actions: []widgets.Action{action}}
 }
 
-// lists are the groups that wait for a decision, likely ones first, and those that had one.
-func (s *screen) lists(ctx context.Context, t *rx.Track, page duplicates.Page) []design.Group {
+// groups are the ones that wait for a decision, likely ones first, and those that had one.
+func (s *screen) groups(ctx context.Context, t *rx.Track, page duplicates.Page, d *deck) []design.Group {
 	var out []design.Group
 	for _, list := range []struct {
 		id     string
@@ -131,20 +144,36 @@ func (s *screen) lists(ctx context.Context, t *rx.Track, page duplicates.Page) [
 		if len(list.groups) == 0 {
 			continue
 		}
-		group := design.Group{ID: list.id, Title: i18n.T(ctx, "web.duplicates.group."+list.id), Count: len(list.groups), Folded: s.folded[list.id].Get(t)}
-		for _, g := range list.groups {
-			group.Rows = append(group.Rows, s.row(ctx, page, g, list.id == keptList))
+		look := s.lists[list.id]
+		group := design.Group{ID: list.id, Title: i18n.T(ctx, "web.duplicates.group."+list.id), Count: len(list.groups), Folded: look.folded.Get(t)}
+		shown := min(look.shown.Get(t), len(list.groups))
+		for _, g := range list.groups[:shown] {
+			row := s.row(ctx, page, g, isOf(g, d.current(t)))
+			if list.id == keptList && page.CanEdit {
+				row.Actions = []widgets.Action{{ID: "ask", Label: kit.Msg("web.duplicates.do.ask"), Variant: kit.Ghost, Busy: s.run.IsBusy, OnClick: func() { d.askAgain(g) }}}
+			}
+			group.Rows = append(group.Rows, row)
+		}
+		if rest := len(list.groups) - shown; rest > 0 {
+			group.More = &widgets.Action{ID: "more-" + list.id, Label: kit.Msg("web.duplicates.more", i18n.Int("count", min(rest, listStep)), i18n.Int("rest", rest)),
+				Variant: kit.Ghost, OnClick: func() { look.shown.Set(look.shown.Peek() + listStep) }}
 		}
 		out = append(out, group)
 	}
 	return out
 }
 
-func (s *screen) row(ctx context.Context, page duplicates.Page, g duplicates.Group, kept bool) design.Row {
-	href := "?" + design.OpenKey + "=" + url.QueryEscape(g.ID)
+// row is one group. The one that is shown beside the list says so.
+func (s *screen) row(ctx context.Context, page duplicates.Page, g duplicates.Group, open bool) design.Row {
 	row := design.Row{
-		ID: g.ID, Title: nameOf(ctx, g), Href: href, Total: &kernel.Total{Amount: g.Amount}, Signed: g.To == "", Note: reason(ctx, g, page.Today).String(ctx),
-		Facts: []design.Fact{{Text: i18n.Plural(ctx, "web.duplicates.entries", float64(len(g.Entries)), i18n.Int("count", len(g.Entries)))}, {Text: days(ctx, g, page.Today)}},
+		ID: g.ID, Title: nameOf(ctx, g), Href: "?" + design.OpenKey + "=" + url.QueryEscape(g.ID), Total: &kernel.Total{Amount: g.Amount}, Signed: g.To == "",
+	}
+	if open {
+		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.duplicates.open")})
+	}
+	row.Facts = append(row.Facts, design.Fact{Text: days(ctx, g, page.Today)})
+	if len(g.Entries) > 2 {
+		row.Facts = append(row.Facts, design.Fact{Text: i18n.Plural(ctx, "web.duplicates.entries", float64(len(g.Entries)), i18n.Int("count", len(g.Entries)))})
 	}
 	if g.To == "" {
 		row.Facts = append(row.Facts, design.Fact{Text: g.Account})
@@ -152,52 +181,10 @@ func (s *screen) row(ctx context.Context, page duplicates.Page, g duplicates.Gro
 			row.Tone = design.Good
 		}
 	}
-	switch {
-	case !page.CanEdit:
-	case kept:
-		row.Actions = []widgets.Action{{ID: "ask", Label: kit.Msg("web.duplicates.do.ask"), Variant: kit.Ghost, Busy: s.run.IsBusy, OnClick: func() { s.askAgain(g, nil) }}}
-	default:
-		row.Actions = []widgets.Action{
-			{ID: "compare", Label: kit.Msg("web.duplicates.do.compare"), Variant: kit.Outline, Href: href},
-			{ID: "keep", Label: keepLabel(g), Variant: kit.Ghost, Busy: s.run.IsBusy, OnClick: func() { s.keep(g, nil, nil) }},
-		}
-	}
 	return row
 }
 
-func keepLabel(g duplicates.Group) kit.Text {
-	if len(g.Entries) == 2 {
-		return kit.Msg("web.duplicates.do.keep")
-	}
-	return kit.Msg("web.duplicates.do.keepAll", i18n.Int("count", len(g.Entries)))
-}
-
-// keep says that the entries of a group are different payments. done and conflict may be nil.
-func (s *screen) keep(g duplicates.Group, done, conflict func()) {
-	s.run.Run(design.RunOpts{
-		Do:       func(ctx context.Context) (kernel.Receipt, error) { return s.area.KeepApart(ctx, g.Entries) },
-		Done:     kit.Msg("web.duplicates.did.keep"),
-		Then:     s.then(done),
-		Conflict: conflict,
-	})
-}
-
-func (s *screen) askAgain(g duplicates.Group, done func()) {
-	s.run.Run(design.RunOpts{
-		Do:   func(ctx context.Context) (kernel.Receipt, error) { return s.area.AskAgain(ctx, g.ID) },
-		Done: kit.Msg("web.duplicates.did.ask"),
-		Then: s.then(done),
-	})
-}
-
-// then reads the list again. A commit does that by itself, but made-up records have none.
-func (s *screen) then(done func()) func(kernel.Receipt) {
-	return func(receipt kernel.Receipt) {
-		if done != nil {
-			done()
-		}
-		if !receipt.Changed() {
-			s.data.Reload()
-		}
-	}
+// isOf reports whether an entry is in a group.
+func isOf(g duplicates.Group, id string) bool {
+	return slices.ContainsFunc(g.Entries, func(e duplicates.Entry) bool { return e.TransactionID == id })
 }

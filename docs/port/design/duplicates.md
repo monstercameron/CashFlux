@@ -10,153 +10,101 @@ Baseline: [pages/duplicates.md](../pages/duplicates.md). Issues: #489 (page), #4
 
 ## 2. The answer
 
-From `Page.Answer`. Names, counts and amounts are `design.Figure`, `Plain`; the double entry is a slip and not an error in red.
+From `Page.Answer`. The first sentence is the lead, one sentence with one figure; the others are notes under it.
 
-| `Case` | Sentences |
+| `Case` | Lead, then notes |
 | --- | --- |
-| `Likely`, one | **DoorDash Wingstop**, $38.49 on Jun 21, was probably entered twice. |
-| `Likely`, several | **3** transactions were probably entered more than once. They make your balances **$124.20** too low. (`Extra.Off`: too high; `Even`: no second sentence) |
-| … an exchange rate is missing | … That leaves out amounts in JPY, which have no exchange rate. / when nothing has a rate, in place of the second sentence: How much that changes your balances is not known, because JPY has no exchange rate. |
-| `Unclear`, one | **Blue Bottle Coffee** is there twice on Jul 2. Both may be real. (three or more times: … is there 3 times on Jul 2. All of them may be real.) |
-| … on two days | **Osteria Lucia** is there on Jun 30 and on Jul 3. Both may be real. |
-| `Unclear`, several | **2** transactions are there more than once. They may all be real. |
+| `Likely`, one | **DoorDash Wingstop** was probably entered twice. |
+| `Likely`, several | 4 probable duplicates make your balances **$12,518.49** too low. (`Extra.Off`: too high; `Even` and `Unknown`: **4** payments were probably entered more than once.) |
+| … an exchange rate is missing | Amounts in JPY are left out, because there is no exchange rate for them. / when nothing has a rate: How much that changes your balances is not known, because JPY has no exchange rate. |
+| `Unclear`, one | **Blue Bottle Coffee** is there twice. Both may be real. |
+| `Unclear`, several | **2** payments are there more than once. They may all be real. |
 | `Settled` | Nothing looks entered twice. |
 | `None` | No answer; the empty view speaks. |
 | with `?document=` | the same, about that file, then: This is about June.csv only. |
 
-"Too low" counts the groups under "Probably entered twice", up to today, over all accounts. No attention entries: the list is what needs a decision. Links under the answer: Transactions; with `?document=`, Back to June.csv and, when `Page.Others` is not 0, Show all duplicates.
-
-## 3. Wireframes
+## 3. The showpiece: one pair at a time
 
 ```
-PHONE, 360 px                          A GROUP (drawer from the bottom)       THREE ENTRIES, one real
-┌────────────────────────────────────┐ ┌────────────────────────────────────┐ ┌────────────────────────────────────┐
-│ CashFlux                         🔔│ │ DoorDash Wingstop                ✕ │ │ Corner Market                    ✕ │
-│ Duplicates                         │ │ One was typed in, the other came   │ │ They came in different ways. Look  │
-│ DoorDash Wingstop, $38.49 on       │ │ from June.csv. You owe $1,848.20   │ │ at each one. Everyday Checking     │
-│ Jun 21, was probably entered twice.│ │ on Rewards Card now, and $1,809.71 │ │ holds $2,431.18 now, and $2,462.93 │
-│ Transactions                       │ │ after merging.                     │ │ after merging.                     │
-│ ┌────────────────────────────────┐ │ │ ┌────────────────────────────────┐ │ │                                    │
-│ │ Probably entered twice  1      │ │ │ │⚠ You set this balance yourself │ │ │ Which ones are the same payment?   │
-│ │ DoorDash Wingstop       −$38.49│ │ │ │  on Jul 1. Check it after      │ │ │ ☑ Entry 1                          │
-│ │ 2 entries  Jun 21  Rewards Card│ │ │ │  merging.     [Update balance] │ │ │   Typed in                         │
-│ │ One was typed in, the other    │ │ │ └────────────────────────────────┘ │ │ ☑ Entry 2                          │
-│ │ came from June.csv.            │ │ │ The entries                        │ │   From June.csv                    │
-│ │        [Compare]   Keep both   │ │ │ Entry 1                            │ │ ☐ Entry 3                          │
-│ ├────────────────────────────────┤ │ │ Typed in                           │ │   From June.csv                    │
-│ │ Might both be real  1          │ │ │ Entry 2                            │ │                                    │
-│ │ Blue Bottle Coffee       −$5.00│ │ │ From June.csv                      │ │ Kept from both                     │
-│ │ 2 entries  Jul 2  Checking     │ │ │                                    │ │ The entries say the same about     │
-│ │ They come from the same file,  │ │ │ Which one is right?                │ │ everything.                        │
-│ │ June.csv. A bank lists each    │ │ │ Category                           │ │                                    │
-│ │ payment once.                  │ │ │ ◉ Dining             Entry 1       │ │                                    │
-│ │        [Compare]   Keep both   │ │ │ ○ Groceries          Entry 2       │ │                                    │
-│ ├────────────────────────────────┤ │ │ Kept from both                     │ │                                    │
-│ │ › Kept as separate  4          │ │ │ 1 receipt            From entry 1  │ │                                    │
-│ └────────────────────────────────┘ │ │ Tag work             From entry 2  │ │                                    │
-│                                    │ ├────────────────────────────────────┤ ├────────────────────────────────────┤
-│ Home  Transactions  Add  Budgets  …│ │ [Merge into one]  [Keep both]      │ │ [Merge 2 into one]  [Keep all 3]   │
-└────────────────────────────────────┘ └────────────────────────────────────┘ └────────────────────────────────────┘
-
-WIDE, 1280 px, a group open
-┌ rail ────────┬──────────────────────────────────────────────────────────┬─────────────────────────────────────────┐
-│ Home         │ Duplicates                                               │ DoorDash Wingstop                     ✕ │
-│ Transactions │ DoorDash Wingstop, $38.49 on Jun 21, was probably        │ One was typed in, the other came from   │
-│ …            │ entered twice.   Transactions                            │ June.csv. You owe $1,848.20 on Rewards  │
-│              │ ┌──────────────────────────────────────────────────────┐ │ Card now, and $1,809.71 after merging.  │
-│              │ │ Probably entered twice  1                            │ │ The entries                             │
-│              │ │ DoorDash Wingstop      −$38.49  [Compare]  Keep both │ │ Entry 1            Typed in             │
-│              │ │ 2 entries  Jun 21  Rewards Card                      │ │ Entry 2            From June.csv        │
-│              │ │ One was typed in, the other came from June.csv.      │ │ …          [Merge into one]  [Keep both] │
-└──────────────┴──────────────────────────────────────────────────────────┴─────────────────────────────────────────┘
+WIDE, 1280 px
+┌ rail ───┬───────────────────────────────────────────────────────┬──────────────────────────────────┐
+│         │ 4 probable duplicates make your balances $12,518.49 too low.                             │
+│         │ ┌───────────────────────────────────────────────────┐ │ Probably entered twice  4        │
+│         │ │ DoorDash Wingstop, $38.49                 4 of 9  │ │ Halden Design payroll   $2,940.00│
+│         │ ├───────────────────────────────────────────────────┤ │ DoorDash Wingstop         −$38.49│
+│         │ │ Same account, amount and name, on the same day.   │ │ Open now  Jun 21  Rewards Card   │
+│         │ │ One was typed in, the other came from June.csv.   │ │ Might both be real  5            │
+│         │ │              Entry 1           Entry 2            │ │ …                                │
+│         │ │ Came from    [Typed in]        [From June.csv]    │ │ › Kept as separate  1            │
+│         │ │ Amount       $38.49            $38.49             │ │                                  │
+│         │ │ Category     (■ Dining)        (□ Groceries)      │ │                                  │
+│         │ │ Tag          [work]            Nothing            │ │                                  │
+│         │ │ After merging                                     │ │                                  │
+│         │ │ You owe $1,848.20 on Rewards Card now, and        │ │                                  │
+│         │ │ $1,809.71 after merging. What only some of them    │ │                                  │
+│         │ │ know is kept as well: tag work, 1 receipt.        │ │                                  │
+│         │ │ (Merge into one M) (Keep both K)  Decide later S  │ │                                  │
+└─────────┴─┴───────────────────────────────────────────────────┴─┴──────────────────────────────────┘
 ```
 
-A wide window adds the rail, the row's buttons beside the amount, and the list beside the drawer. Nothing is only there.
+On a phone the card comes first and the list below it; the table keeps its columns, because beside each other is the point.
+
+- **There is no drawer.** `?open=<any entry>` puts that group on the card; without it the first one that waits is there. The list is quiet and only a way to choose.
+- **What is the same is quiet, what differs is lit.** A lit value is a badge. Where only one value can stay it is a button, and the chosen one is pressed; the kernel's choice is pressed at first. A side that says nothing says "Nothing".
+- **Why** comes first: what the entries share, then where each came from. The name is not mentioned for the kinds that are found whatever it is (bills under another name, transfers).
+- **After merging** says before anything happens: each balance now and after, money a goal gets back, and what the entry that stays has. Matches that open again and balances set by hand are warnings above.
+- **Deciding** is one press or one key, `M`, `K`, `S`, written on the buttons. A held key decides once, and no key works while one card gives way to the next, so that no press meant for one pair decides another. Nothing is ever merged without it.
+- **The next one slides in** from the right and takes the focus. **Undo** in the message takes the decision back, and the group comes back from the other side. When the last one is decided, the focus goes to the answer.
+- Three or more entries: "Which ones are the same payment?" with a tick for each comes first, and the table is about the ticked ones.
 
 ## 4. Parts
 
-| Part | Component and options | Data | Action |
-| --- | --- | --- | --- |
-| Head | `design.Page`, no `Main`, no `Scope`. `ViewOnly` | `CanEdit` | |
-| List | `design.Rows` with `Groups` "Probably entered twice", "Might both be real", "Kept as separate"; an empty one is left out. `OnFold`: the last one starts `Folded`, kept until the page is left | `Likely`, `Unclear`, `Kept` | |
-| Row | `Title` with `Href` `?open=<id>`; `Total` with `Signed`, tone `Good` for income; `Facts` number of entries, day, account; `Note` the reason (`why.*`) | `Group` | |
-| Buttons of a row | "Compare" (`Outline`, the same as the title) and "Keep both" or "Keep all 3" (`Ghost`). In "Kept as separate": "Ask again" (`Ghost`) | `Entries` | `KeepApart`, `AskAgain` |
-| A group | `design.Drawer`, inside it `design.Load` of `Compare`, and `design.Record` with `ActionsLast` (section 9) | `Comparison` | |
-| Its answer | the reason, then what happens to the balance (`effect.*`), then a fund that gets money back. Announced when the ticks change it | `Why`, `Effect`, `Funds` | |
-| Its attention | `Reopens`: opens a match again. `SetByHand`: the balance was typed in after these entries. Both `Watch` | `Reopens`, `SetByHand` | "See statement" → `/accounts?match=<account id>`; "Update balance" → `/accounts?confirm=<account id>` |
-| The entries | `design.Rows`, `Plain`: "Entry 1", linked to `/transactions?open=<id>`; facts: source, statement it is ticked on. From three entries, the section is called "Which ones are the same payment?" and each has a `Row.Tick`; ticked at first are those of `Comparison.Suggested` | `Copies` | another `Compare` |
-| Which one is right? | one `kit.RadioGroup` (`RadioStack`) for each question: `Legend` the field, `Label` the value, `Description` the entries that say so. `When` there are questions | `Questions`, chosen first: `Chosen` | goes with `Merge` |
-| Kept from both | `design.Rows`, `Plain`: what it is, and from which entry. One sentence when there is nothing to carry over and nothing to choose | `Carried` | |
-| Buttons | "Merge into one" and "Keep both". The first is primary in a `Likely` group, the second in an `Unclear` one. From three entries, "Merge 2 into one" and "Keep all 3"; merging is disabled below two ticks, and says so | `Likely` | `Merge`, `KeepApart` |
-
-**No list of what is lost, because nothing is**: what only one entry knows is kept, and where they disagree the person has chosen. Notes that differ are both kept, one below the other.
-
-**The drawer is the confirmation (#489 asks to keep one).** It states the balance before and after, and nothing merges from the list. The buttons run at once, with Undo for 8 seconds; after that Activity can undo it.
-
-**Focus.** Opening gives it to the first entry. After merging or keeping, the drawer closes and the row's neighbour has it, or the heading of the next group, or the page's title.
+| Part | Component | Data and action |
+| --- | --- | --- |
+| Card | `widgets.Panel`, raised, with `Motion` left or right; "4 of 9" as its badge | `Compare`; `Page.Likely` and `Page.Unclear` in their order |
+| Comparison | `widgets.Table`, ruled. Cells: `widgets.Badge`, `kit.Button` with `Pressed`, `kit.Link` to the entry | `Copies`, `Questions`, `Carried` |
+| Warnings | `widgets.Alert` | `Reopens` → `/accounts?match=<account id>`; `SetByHand` → `/accounts?confirm=<account id>`; a conflict |
+| After merging | sentences, read out when ticks change them | `Effects`, `Funds`, `Carried` |
+| Buttons | the first is primary in a `Likely` group, the second in an `Unclear` one. In a kept group "Ask again" | `Merge`, `KeepApart`, `AskAgain` |
+| List | `design.Rows` in groups, 20 at a time ("Show 20 more of 25"); the last group starts folded | `Page` |
 
 ## 5. States
 
-- **Loading**: three lines; in the drawer six. **Failed**: `design.Load`, in the list and in the drawer apart.
-- **Empty** (`None`): what counts as a copy, and "Go to transactions". With `?document=`: "Nothing in June.csv was entered twice", and "Show all duplicates" when there are others. **Settled**: the answer and the folded last group.
-- **View-only**: no buttons, ticks or choices. Questions are shown as rows: "Category", "Dining in entry 1", "Groceries in entry 2". The balance after merging is not shown.
-- **Conflict**: an entry was changed or a further copy came in. Nothing is merged; the message says so, the drawer shows the new state and keeps choices that still exist.
-- **Gone**: the group was settled elsewhere. The drawer says "This is settled" and has "Close".
-- **Partial**: the balance cannot be worked out: the drawer says by how much merging changes it instead. **Planned**: the entries are dated later than today: today's balance stays, and the drawer names the day and the change.
+- **Loading**: lines in the shape of the card. **Failed**: `design.Load`, for the page and for the card apart.
+- **Empty** (`None`): what counts as a copy, and "Go to transactions". With `?document=`: "Nothing in June.csv was entered twice", and "Show all duplicates". **Settled**: the answer and the folded last list, no card.
+- **View-only**: no buttons but "Decide later", no ticks, no choices, nothing about merging.
+- **Conflict**: nothing is merged; the card says so, shows the new state and keeps choices that still exist.
+- **Gone**: the address names a group that was settled elsewhere. "This is settled", and "Go on".
+- **Planned** entries: today's balance stays; the card names the day and the change. **Unknown** balance: by how much merging changes it.
 
 ## 6. What changed
 
 | Before | Now |
 | --- | --- |
-| "3 possible duplicate entries across 2 groups" and a hint; groups of one day change places | The sentence, and two groups by how likely it is, in a fixed order |
-| Nothing about the balance, and no reason | The balance before and after for exactly the entries that are ticked; on the row, where they came from |
+| "3 possible duplicate entries across 2 groups" and a hint; groups of one day change places | One sentence, one pair at a time, and the list in a fixed order by how likely it is |
+| Nothing about the balance, and no reason | The balance before and after for exactly the entries that are ticked; first of all, why they may be one |
 | Real look-alikes come back for ever | "Keep both" settles it; "Kept as separate" shows them and can ask again. A further copy brings the group back |
 | "Keep this one", "First entry is kept" | Dropped: which record survives means nothing to a person. They choose the category or description that is right |
 | "Differs on: category, note" | A choice for each field that differs, now also split, whom it was for, goal, holding, left out of reports and own fields |
-| "Merge also keeps: …" | "Kept from both", with the entry it comes from, and now also links to an event, a bill, a refund, an order or a debt payment |
-| "Delete duplicate", and a question before it and before merging | Deleting is dropped: it is a merge that loses the receipt. To delete an entry with all it has, open it in Transactions. In place of the question: the drawer, and Undo |
+| "Merge also keeps: …" | "What only some of them know is kept as well: …", now also links to an event, a bill, a refund, an order or a debt payment |
+| "Delete duplicate", and a question before it and before merging | Deleting is dropped: it is a merge that loses the receipt. To delete an entry with all it has, open it in Transactions. In place of the question: the card says beforehand what happens, and Undo |
 | Dialog on Transactions, and one limited to a statement | This page with `?open=` or `?document=`; it survives a reload |
-| Line for each entry with account, date, category, tags, note, receipts | Only what differs or is carried over. All of it is one press away, on the entry |
+| Line for each entry with account, date, category, tags, note, receipts | The entries side by side, with what differs lit. All of an entry is one press away |
 
 `ReviewQueue`, named in #489, is not used: it collects decisions to save them together and takes values as text only, while here each decision runs at once with Undo, as on every register.
 
 ## 7. Addresses and keys
 
-`/duplicates`, `?document=<id>` (groups with at least one entry from that file), `?open=<transaction id>`: **any** entry of a group opens it, so that a mark on a transaction can lead here without knowing the group. An id that is in no group shows "This is settled".
-
-Links that lead here: Transactions, its mark on a row (`?open=<id>`) and its More menu; the review inbox (`?open=<id>`); Imports, after an import (`?document=<id>`); Home, "Worth checking" (`?open=<id>`). Arrows move between titles, Enter opens, Escape and Back close. `n` and `/` do nothing here. A radio group is one stop of the Tab key. The buttons at the bottom edge of the drawer come last in the markup too.
+`/duplicates`, `?document=<id>` (groups with at least one entry from that file), `?open=<transaction id>`: **any** entry of a group opens it, so that a mark on a transaction can lead here without knowing the group. Links that lead here: Transactions, its mark on a row and its More menu; the review inbox; Imports, after an import (`?document=<id>`); Home, "Worth checking". `M`, `K` and `S` do nothing while somebody types in a field. In the list, arrows walk from title to title.
 
 ## 8. Copy
 
-Keys start with `web.duplicates.`. Plural forms are written one / other.
-
-| About | Key and text |
-| --- | --- |
-| page | `title` Duplicates<br>`list` Transactions that may be there twice<br>`link.transactions` Transactions<br>`link.file` Back to {file}<br>`link.imports` Back to Imports (when the file has no name)<br>`link.all` Show all duplicates |
-| answer | `answer.likely.one` {name}, {amount} on {day}, was probably entered {count} times. (`.two` … was probably entered twice.)<br>`answer.likely` {count} transactions were probably entered more than once.<br>`answer.low` They make your balances {amount} too low.<br>`answer.high` They make your balances {amount} too high.<br>`answer.partial` That leaves out amounts in {currencies}, which have no exchange rate.<br>`answer.noRate` How much that changes your balances is not known, because {currencies} has no exchange rate.<br>`answer.unclear.two` {name} is there twice on {day}. Both may be real.<br>`answer.unclear.one` {name} is there {count} times on {day}. All of them may be real.<br>`answer.unclear.days` {name} is there on {first} and on {last}. Both may be real.<br>`answer.unclear` {count} transactions are there more than once. They may all be real.<br>`answer.settled` Nothing looks entered twice.<br>`answer.file` This is about {file} only. |
-| groups | `group.likely` Probably entered twice<br>`group.unclear` Might both be real<br>`group.kept` Kept as separate |
-| row | `entries` {count} entry / {count} entries<br>`do.compare` Compare<br>`do.keep` Keep both<br>`do.keepAll` Keep all {count}<br>`do.ask` Ask again |
-| why | `why.typedAndFile` One was typed in, the other came from {file}.<br>`why.twoFiles` One came from {file}, the other from {other}.<br>`why.billAndFile` One was added by a bill, the other came from {file}.<br>`why.billAndTyped` One was added by a bill, the other was typed in.<br>`why.assistant` One was added by the assistant.<br>`why.typed` They were typed in by hand.<br>`why.sameFile` They come from the same file, {file}. A bank lists each payment once.<br>`why.transfers` These are two transfers of the same amount.<br>`why.transferAndFile` One is a transfer, the other came from {file}.<br>`why.days` One of them came from {file}. Banks often book a payment a few days after it was made.<br>`why.billDays` One was added by a bill, the other came from {file}. Banks can book a bill a few days later or under another name.<br>`why.matched` They are part of the match with your {day} statement, so the bank knows each of them.<br>`why.bills` Each of them paid a bill of its own.<br>`why.mixed` They came in different ways. Look at each one.<br>`why.unknown` Nothing shows where they came from.<br>`file.unnamed` a file |
-| effect | `effect.holds` {account} holds {before} now, and {after} after merging.<br>`effect.owes` You owe {before} on {account} now, and {after} after merging.<br>`effect.turns` {account} goes from {before} to {after}.<br>`effect.planned` The balance of {account} stays as it is today. On {day} it will be {change} higher than planned now. (`effect.plannedLow` … lower.)<br>`effect.unknown` The balance of {account} cannot be worked out. Merging makes it {change} higher. (`effect.unknownLow` … lower.)<br>`effect.fund` {fund} gets {amount} back. |
-| attention | `reopens` These entries are part of the match with your {day} statement. Merging opens that match again.<br>`reopens.do` See statement<br>`byHand` You set this balance yourself on {day}. Check it after merging.<br>`byHand.do` Update balance |
-| entries | `entries.title` The entries<br>`entries.which` Which ones are the same payment?<br>`entry` Entry {number}<br>`entry.tick` Entry {number} is the same payment<br>`from.imported` From {file}<br>`from.manual` Typed in<br>`from.scanned` From a scanned receipt<br>`from.recurring` Added by a bill<br>`from.assistant` Added by the assistant<br>`from.unknown` Source not known<br>`ticked` Ticked on the {day} statement<br>`cleared` Ticked as cleared |
-| choosing | `differ` Which one is right?<br>`differ.said` Entry {numbers} / Entries {numbers}<br>`differ.shown` {value} in entry {numbers}<br>`field.day` Day<br>`field.category` Category<br>`field.description` Description<br>`field.members` For<br>`field.goal` Paid from the goal<br>`field.holding` Paid out by<br>`field.bill` Pays<br>`field.reports` Counts in budgets and reports<br>`value.split` Split: {names}<br>`value.yes` Yes<br>`value.no` No |
-| kept | `kept` Kept from both (`kept.all` Kept from all of them)<br>`kept.from` From entry {numbers} / From entries {numbers}<br>`kept.same` The entries say the same about everything. (`kept.rest` … about everything else.)<br>`kept.receipts` {count} receipt / {count} receipts<br>`kept.tag` Tag {name}<br>`kept.note` Note: {text}<br>`kept.value` {field}: {value}<br>`kept.cleared` Ticked as cleared<br>`kept.event` Part of {name}<br>`kept.billPaid` Paid {name}<br>`kept.refund` Linked to a refund of {amount}<br>`kept.order` Part of an order<br>`kept.debt` Payment on {name} |
-| buttons, messages | `do.merge` Merge into one<br>`do.mergeSome` Merge {count} into one<br>`do.mergeFew` Tick at least two entries to merge them.<br>`did.merge` Merged into one entry<br>`did.mergeRest` Merged into one entry. The rest stays as it is.<br>`did.keep` Kept as separate. Your balances stay the same.<br>`did.ask` Back in the list<br>`changed` One of these entries was changed just now. Look again before you decide. |
-| nothing there | `empty.title` Nothing looks entered twice<br>`empty.text` Two entries count as copies when their account, amount and payee are the same, on the same day or a few days apart. Transfers that were entered twice are found as well.<br>`empty.do` Go to transactions<br>`empty.file` Nothing in {file} was entered twice<br>`settled.title` This is settled<br>`settled.text` The entries were merged, kept as separate, or changed.<br>`settled.do` Close |
+`internal/webui/pages/duplicates/copy.go`, keys `web.duplicates.`.
 
 ## 9. Missing
 
-**Kernel, `duplicates.API`** (#487), all of it: `internal/kernel/duplicates/api.go`, which says what counts as a copy.
+**Kernel J**, asked for on Dec 22: `Comparison.Lines`, each detail of every entry with whether it is the same, so that the table also shows the category or the tags that both share; and that a match with a statement stays, so that the card can promise it. Until then the card only warns when a match opens again.
 
-- By [DECISIONS](../DECISIONS.md), the same payment on two days close together and transfers entered twice are found as well, always under "Might both be real". Two days: an entry from a file and one that is not, at most five days apart, so that a coffee every morning is no duplicate. The day is then a question like the others, with the bank's day chosen first. A payment booked by "Mark as paid" is found whatever its payee.
-- Two transfers change two balances: `Effects` has one for each account, and the drawer one sentence for each. The title is "Everyday Checking to Rainy Day Savings", the amount has no sign.
-- `Likely` is one typed in, added by a bill or by the assistant and one from a file, or two files. `Unclear` is the rest, and always: all from one file, all ticked on a matched statement, each with a bill of its own.
-- A person's "keep both" must count everywhere: the number and the mark on Transactions, the inbox, Home and the assistant. So which groups are open belongs in a pure package (`dedupe`), used by all of them.
-- #579, #582 and #583 are fixed by `Merge`. #582 also needs the goals area; reopening a match needs a function shared with accounts.
+**Shared parts**, asked for on Dec 22: a deck, in which a swipe decides and the card follows the finger, and a part for records side by side. Until then there are keys and buttons, and no swipe (#490).
 
-**Shared parts.** `design.Record` with `RecordOpts.ActionsLast` (granted, not there yet; until then the drawer is a plain stack and its buttons scroll with it): the buttons come after the sections and stay at the bottom edge of the drawer. Here one decides after reading; above the sections, "Merge" would come before the choices it depends on.
-
-**For the coordinator.** The rail marks Transactions as current on `/duplicates`. **Other pages:** `/transactions?open=<id>`, `/documents?open=<id>`, `/accounts?match=<account id>` and `/accounts?confirm=<account id>`, the last two as in the design of Accounts.
-
-**Widgets, Werks**: nothing.
+**Other pages:** `/transactions?open=<id>`, `/documents?open=<id>`, `/accounts?match=<account id>` and `/accounts?confirm=<account id>`.

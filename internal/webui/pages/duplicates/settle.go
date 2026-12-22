@@ -5,8 +5,10 @@ package duplicates
 import (
 	"context"
 	"fmt"
+	"maps"
+	"net/url"
 	"slices"
-	"strconv"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -21,164 +23,250 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// questions asks which value is right wherever the ticked entries disagree. A member who may only
-// look sees what each entry says.
-func questions(now rx.Getter[duplicates.Comparison], c *choice) h.Node {
-	shape := func(t *rx.Track) string {
+// The keys that decide. They are written on their buttons.
+const (
+	mergeKey = "M"
+	keepKey  = "K"
+	skipKey  = "S"
+)
+
+// choice is what a person decided about the group on the card so far, apart from the ticks.
+type choice struct {
+	// right is the transaction id of the entry that is right, by field. A choice makes a new map.
+	right *rx.Signal[map[duplicates.Field]string]
+	// changed says that somebody else changed the group meanwhile.
+	changed *rx.Signal[bool]
+}
+
+func optionOf(q duplicates.Question, id string) int {
+	return slices.IndexFunc(q.Options, func(o duplicates.Option) bool { return slices.Contains(o.TransactionIDs, id) })
+}
+
+// rightFor is the option that is right for a question. A choice that was made counts while an entry
+// with that value is still ticked.
+func (c *choice) rightFor(t *rx.Track, q duplicates.Question) int {
+	if i := optionOf(q, c.right.Get(t)[q.Field]); i >= 0 {
+		return i
+	}
+	return max(optionOf(q, q.Chosen), 0)
+}
+
+func (c *choice) choose(field duplicates.Field, id string) {
+	right := maps.Clone(c.right.Peek())
+	right[field] = id
+	c.right.Set(right)
+}
+
+func (d *deck) tick(ticked []string, id string, on bool) {
+	ids := slices.DeleteFunc(slices.Clone(ticked), func(other string) bool { return other == id })
+	if on {
+		ids = append(ids, id)
+	}
+	d.ticked.Set(ticks{group: d.current(rx.Untracked()), ids: strings.Join(ids, "\n"), chosen: true})
+}
+
+// pair is the card of one group: why the app thinks these are one payment, the entries side by
+// side, what merging does, and the buttons.
+func (d *deck) pair(ctx context.Context, common kit.Common) h.Node {
+	c := &choice{right: rx.NewEqual(map[duplicates.Field]string{}, maps.Equal), changed: rx.New(false)}
+	// The card keeps its group while it gives way to the next one.
+	first := d.shown.Peek().Comparison
+	id, shown := first.Group.ID, rx.New(first)
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		if g := d.shown.Get(t).Comparison; g != nil && g.Group.ID == id {
+			shown.Set(g)
+		}
+	})
+	now := func(t *rx.Track) duplicates.Comparison { return *shown.Get(t) }
+	return widgets.Panel(ctx, widgets.PanelOpts{
+		Common: common, Variant: widgets.PanelRaised, Padding: widgets.PaddingLg, HeadingLevel: 2,
+		Title: kit.Lit(cardTitle(ctx, first.Group)), Badge: kit.Fn(d.place(ctx, id)),
+		Body: func(ctx context.Context) h.Node {
+			return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
+				func(ctx context.Context) h.Node {
+					return sentences(func(t *rx.Track) []design.Sentence { g := now(t); return reasons(ctx, g.Group, g.Today) })
+				},
+				func(ctx context.Context) h.Node { return warnings(ctx, now, c.changed) },
+				func(ctx context.Context) h.Node { return d.tickList(ctx, now) },
+				func(context.Context) h.Node { return sideBySide(now, c) },
+				func(ctx context.Context) h.Node { return outcome(ctx, now) },
+				func(context.Context) h.Node { return d.buttons(now, c) },
+			}})
+		},
+	})
+}
+
+// sentences are read out again when they change.
+func sentences(get rx.Getter[[]design.Sentence]) h.Node {
+	return h.P(ds.Prose, h.Aria("live", "polite"), h.Aria("atomic", "true"),
+		h.Key(func(t *rx.Track) string { return fmt.Sprint(get(t)) }, func(ctx context.Context, _ string) h.Node {
+			var parts []h.Item
+			for i, sentence := range get(rx.Untracked()) {
+				if i > 0 {
+					parts = append(parts, h.T(" "))
+				}
+				parts = append(parts, sentence.Nodes(ctx))
+			}
+			return h.Fragment(parts...)
+		}))
+}
+
+// warning is one thing to know before merging.
+type warning struct{ key, day, href string }
+
+// warnings are what merging sets off at the accounts, and that the group changed meanwhile.
+func warnings(ctx context.Context, now rx.Getter[duplicates.Comparison], changed *rx.Signal[bool]) h.Node {
+	list := func(t *rx.Track) []warning {
+		var out []warning
+		if changed.Get(t) {
+			out = append(out, warning{key: "changed"})
+		}
 		g := now(t)
-		out := fmt.Sprint(g.CanEdit)
-		for _, q := range g.Questions {
-			out += fmt.Sprint(q.Field, q.Label)
-			for _, option := range q.Options {
-				out += fmt.Sprint(option.TransactionIDs, option.Value.Text, option.Value.Names)
+		if !g.CanEdit {
+			return out
+		}
+		for _, e := range g.Effects {
+			account := url.QueryEscape(e.AccountID)
+			if !e.Reopens.IsZero() {
+				out = append(out, warning{"reopens", design.Day(ctx, e.Reopens, g.Today), "/accounts?match=" + account})
+			}
+			if !e.SetByHand.IsZero() {
+				out = append(out, warning{"byHand", design.Day(ctx, e.SetByHand, g.Today), "/accounts?confirm=" + account})
 			}
 		}
 		return out
 	}
+	shape := func(t *rx.Track) string { return fmt.Sprint(list(t)) }
 	return h.Key(shape, func(ctx context.Context, _ string) h.Node {
-		g := now(rx.Untracked())
-		if len(g.Questions) == 0 {
+		var items []func(context.Context) h.Node
+		for _, w := range list(rx.Untracked()) {
+			o := widgets.AlertOpts{Tone: widgets.ToneWarning, Text: kit.Msg("web.duplicates."+w.key, i18n.Str("day", w.day)), Live: w.href == ""}
+			if w.href != "" {
+				o.Actions = []widgets.Action{{ID: w.key, Label: kit.Msg("web.duplicates." + w.key + ".do"), Variant: kit.Secondary, Href: w.href}}
+			}
+			items = append(items, func(ctx context.Context) h.Node { return widgets.Alert(ctx, o) })
+		}
+		if len(items) == 0 {
 			return h.Fragment()
 		}
-		if !g.CanEdit {
-			return disagreements(ctx, g)
-		}
-		items := []func(context.Context) h.Node{func(ctx context.Context) h.Node {
-			return h.H3(ds.Strong, kit.Msg("web.duplicates.differ").Node(ctx))
-		}}
-		for _, q := range g.Questions {
-			items = append(items, func(ctx context.Context) h.Node { return question(ctx, g, q, c) })
-		}
-		return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapMD, Items: items})
+		return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: items})
 	})
 }
 
-func question(ctx context.Context, g duplicates.Comparison, q duplicates.Question, c *choice) h.Node {
-	options := make([]kit.Option, len(q.Options))
-	for i, option := range q.Options {
-		options[i] = kit.Option{
-			Value: option.TransactionIDs[0], Label: kit.Lit(valueText(ctx, option.Value, g.Today)),
-			Description: kit.Lit(entriesText(ctx, "web.duplicates.differ.said", g.Copies, option.TransactionIDs)),
-		}
-	}
-	return kit.RadioGroup(ctx, kit.RadioGroupOpts{
-		Legend: kit.Lit(fieldName(ctx, q.Field, q.Label)), Name: "right-" + string(q.Field), Value: c.rightFor(q), Options: options,
-	})
-}
-
-// rightFor returns the choice for a question. One that was made stays while an entry with that value
-// is still ticked.
-func (c *choice) rightFor(q duplicates.Question) *rx.Signal[string] {
-	right := c.right[q.Field]
-	if right == nil {
-		right = rx.New("")
-		c.right[q.Field] = right
-	}
-	with := func(id string) int {
-		return slices.IndexFunc(q.Options, func(o duplicates.Option) bool { return slices.Contains(o.TransactionIDs, id) })
-	}
-	i := with(right.Peek())
-	if i < 0 {
-		i = max(with(q.Chosen), 0)
-	}
-	right.Set(q.Options[i].TransactionIDs[0])
-	return right
-}
-
-func disagreements(ctx context.Context, g duplicates.Comparison) h.Node {
-	rows := make([]design.Row, len(g.Questions))
-	for i, q := range g.Questions {
-		rows[i] = design.Row{ID: string(q.Field), Title: fieldName(ctx, q.Field, q.Label)}
-		for _, option := range q.Options {
-			rows[i].Facts = append(rows[i].Facts, design.Fact{Text: entriesText(ctx, "web.duplicates.differ.shown", g.Copies, option.TransactionIDs,
-				i18n.Str("value", valueText(ctx, option.Value, g.Today)))})
-		}
-	}
-	title := kit.Msg("web.duplicates.differs")
-	return design.Rows(ctx, design.RowsOpts{Plain: true, Label: title, Title: title, Rows: rx.Const(rows)})
-}
-
-// carried lists what only some entries know, so that nobody has to wonder what gets lost.
-func carried(now rx.Getter[duplicates.Comparison]) h.Node {
+// outcome says before merging what it does to the balances and what the entry that stays has.
+func outcome(_ context.Context, now rx.Getter[duplicates.Comparison]) h.Node {
 	merging := func(t *rx.Track) bool { g := now(t); return g.CanEdit && len(g.Ticked) > 1 }
 	return h.If(merging, func(ctx context.Context) h.Node {
-		title := kit.Fn(func(t *rx.Track) string {
-			if len(now(t).Ticked) == 2 {
-				return i18n.T(ctx, "web.duplicates.kept")
-			}
-			return i18n.T(ctx, "web.duplicates.kept.all")
-		})
-		return design.Rows(ctx, design.RowsOpts{Plain: true, Label: title, Title: title, Rows: func(t *rx.Track) []design.Row { return keptRows(ctx, now(t)) }})
+		return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+			func(ctx context.Context) h.Node { return h.H3(ds.Strong, kit.Msg("web.duplicates.outcome").Node(ctx)) },
+			func(ctx context.Context) h.Node {
+				return sentences(func(t *rx.Track) []design.Sentence { return outcomes(ctx, now(t)) })
+			},
+		}})
 	})
-}
-
-func keptRows(ctx context.Context, g duplicates.Comparison) []design.Row {
-	switch {
-	case len(g.Carried) == 0 && len(g.Questions) > 0:
-		return []design.Row{{ID: "same", Detail: i18n.T(ctx, "web.duplicates.kept.rest")}}
-	case len(g.Carried) == 0:
-		return []design.Row{{ID: "same", Detail: i18n.T(ctx, "web.duplicates.kept.same")}}
-	}
-	rows := make([]design.Row, len(g.Carried))
-	for i, c := range g.Carried {
-		rows[i] = design.Row{ID: strconv.Itoa(i), Title: keptText(ctx, c, g.Today), Detail: entriesText(ctx, "web.duplicates.kept.from", g.Copies, c.TransactionIDs)}
-	}
-	return rows
 }
 
 // buttons decide the group. The likelier answer is the one that stands out.
-func (s *screen) buttons(now rx.Getter[duplicates.Comparison], c *choice, close, reload func()) h.Node {
-	conflict := func() {
-		c.changed.Set(true)
-		s.data.Reload()
-		reload()
-	}
+func (d *deck) buttons(now rx.Getter[duplicates.Comparison], c *choice) h.Node {
 	shape := func(t *rx.Track) string { g := now(t); return fmt.Sprint(g.CanEdit, g.Likely, g.Kept, len(g.Entries)) }
 	return h.Key(shape, func(ctx context.Context, _ string) h.Node {
 		g := now(rx.Untracked())
+		more := func(t *rx.Track) bool { next := d.after(t, g.Group.ID); return next != "" && !g.Kept }
+		skip := h.If(more, func(ctx context.Context) h.Node {
+			do := func() { d.skip(g.Group.ID) }
+			return kit.Button(ctx, kit.ButtonOpts{
+				Common: kit.Common{ID: "skip", Attrs: d.key(skipKey, do)}, Label: kit.Msg("web.duplicates.do.skip"), Variant: kit.Ghost, Shortcut: skipKey, Busy: d.busy, OnClick: do,
+			})
+		})
 		if !g.CanEdit {
-			return h.Fragment()
+			return h.Div(skip)
 		}
 		few := func(t *rx.Track) bool { return len(now(t).Ticked) < 2 }
 		merge := kit.ButtonOpts{
-			Common: kit.Common{Disabled: few}, Label: kit.Msg("web.duplicates.do.merge"), Variant: kit.Secondary, Busy: s.run.IsBusy,
-			OnClick: func() { s.merge(now(rx.Untracked()), c, close, conflict) },
+			Common: kit.Common{ID: "merge", Disabled: few}, Label: kit.Msg("web.duplicates.do.merge"), Variant: kit.Secondary, Shortcut: mergeKey, Busy: d.busy,
+			OnClick: func() { d.merge(now(rx.Untracked()), c) },
 		}
 		if len(g.Entries) > 2 {
 			merge.Label = kit.Fn(func(t *rx.Track) string {
 				return i18n.T(ctx, "web.duplicates.do.mergeSome", i18n.Int("count", len(now(t).Ticked)))
 			})
 		}
-		other := kit.ButtonOpts{Label: keepLabel(g.Group), Busy: s.run.IsBusy, OnClick: func() { s.keep(now(rx.Untracked()).Group, close, conflict) }}
+		other := kit.ButtonOpts{
+			Common: kit.Common{ID: "keep"}, Label: keepLabel(g.Group), Shortcut: keepKey, Busy: d.busy,
+			OnClick: func() { d.keep(now(rx.Untracked()).Group, c) },
+		}
 		switch {
 		case g.Kept:
-			other.Variant, other.Label = kit.Secondary, kit.Msg("web.duplicates.do.ask")
-			other.OnClick = func() { s.askAgain(now(rx.Untracked()).Group, close) }
+			other.Variant, other.Label, other.Shortcut = kit.Secondary, kit.Msg("web.duplicates.do.ask"), ""
+			other.OnClick = func() { d.askAgain(now(rx.Untracked()).Group) }
 		case g.Likely:
 			merge.Variant, other.Variant = kit.Primary, kit.Secondary
 		}
-		return h.Fragment(
+		merge.Attrs = d.key(mergeKey, merge.OnClick)
+		if !g.Kept {
+			other.Attrs = d.key(keepKey, other.OnClick)
+		}
+		return h.Div(
 			h.If(few, func(ctx context.Context) h.Node {
 				return h.P(ds.Muted, kit.Msg("web.duplicates.do.mergeFew").Node(ctx))
 			}),
 			widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 				func(ctx context.Context) h.Node { return kit.Button(ctx, merge) },
 				func(ctx context.Context) h.Node { return kit.Button(ctx, other) },
+				func(context.Context) h.Node { return skip },
 			}}))
 	})
 }
 
-func (s *screen) merge(g duplicates.Comparison, c *choice, done, conflict func()) {
+// key makes one letter do what its button does. A key that is held down decides only once, and
+// nothing is decided while a card gives way to the next one.
+func (d *deck) key(letter string, do func()) []h.Item {
+	return []h.Item{h.Shortcut(letter, func(e h.Event) {
+		if !e.Repeat() && !d.busy(rx.Untracked()) {
+			do()
+		}
+	}, h.SkipEditable())}
+}
+
+func keepLabel(g duplicates.Group) kit.Text {
+	if len(g.Entries) == 2 {
+		return kit.Msg("web.duplicates.do.keep")
+	}
+	return kit.Msg("web.duplicates.do.keepAll", i18n.Int("count", len(g.Entries)))
+}
+
+// keep says that the entries of a group are different payments.
+func (d *deck) keep(g duplicates.Group, c *choice) {
+	d.decide(g.ID, design.RunOpts{
+		Do:       func(ctx context.Context) (kernel.Receipt, error) { return d.area.KeepApart(ctx, g.Entries) },
+		Done:     kit.Msg("web.duplicates.did.keep"),
+		Conflict: d.conflict(c),
+	})
+}
+
+func (d *deck) merge(g duplicates.Comparison, c *choice) {
+	if len(g.Ticked) < 2 {
+		return
+	}
 	m := duplicates.Merge{Group: g.Entries, TickedIDs: g.Ticked, Right: map[duplicates.Field]string{}}
 	for _, q := range g.Questions {
-		m.Right[q.Field] = c.rightFor(q).Peek()
+		m.Right[q.Field] = q.Options[c.rightFor(rx.Untracked(), q)].TransactionIDs[0]
 	}
 	message := kit.Msg("web.duplicates.did.merge")
 	if len(g.Ticked) < len(g.Entries) {
 		message = kit.Msg("web.duplicates.did.mergeRest")
 	}
-	s.run.Run(design.RunOpts{
-		Do:   func(ctx context.Context) (kernel.Receipt, error) { return s.area.Merge(ctx, m) },
-		Done: message, Then: s.then(done), Conflict: conflict,
+	d.decide(g.Group.ID, design.RunOpts{
+		Do:   func(ctx context.Context) (kernel.Receipt, error) { return d.area.Merge(ctx, m) },
+		Done: message, Conflict: d.conflict(c),
 	})
+}
+
+// conflict shows what changed meanwhile, before anybody decides again.
+func (d *deck) conflict(c *choice) func() {
+	return func() {
+		c.changed.Set(true)
+		d.screen.data.Reload()
+		d.data.Reload()
+	}
 }

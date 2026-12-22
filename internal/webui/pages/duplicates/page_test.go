@@ -8,9 +8,12 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/duplicates"
@@ -83,10 +86,9 @@ func lacks(s *webuitest.Screen, text string) func() bool {
 
 func TestAnswerAndRows(t *testing.T) {
 	s := open(t, example(), "/duplicates")
-	s.WaitFor("the answer", has(s, "4 transactions were probably entered more than once. They make your balances $12,518.49 too low. That leaves out amounts in JPY, which have no exchange rate."))
+	s.WaitFor("the answer", has(s, "4 probable duplicates make your balances $12,518.49 too low. Amounts in JPY are left out, because there is no exchange rate for them."))
 	for _, text := range []string{
-		"Probably entered twice", "DoorDash Wingstop", "One was typed in, the other came from June.csv.",
-		"Might both be real", "Everyday Checking to Rainy Day Savings", "Jun 30 and Jul 3", "3 entries", "Kept as separate",
+		"Probably entered twice", "DoorDash Wingstop", "Might both be real", "Everyday Checking to Rainy Day Savings", "Jun 30 and Jul 3", "3 entries", "Kept as separate", "Open now",
 	} {
 		s.WaitFor(text, has(s, text))
 	}
@@ -114,13 +116,12 @@ func TestAnswers(t *testing.T) {
 		page func(*duplicates.Page)
 		want string
 	}{
-		"one likely":    {only(duplicates.Likely, func(p duplicates.Page) duplicates.Group { return p.Likely[3] }, duplicates.TooLow), "DoorDash Wingstop, $38.49 on Jun 21, was probably entered twice."},
-		"too high":      {several(duplicates.TooHigh), "They make your balances $12,518.49 too high."},
-		"even":          {several(duplicates.Even), "4 transactions were probably entered more than once. Transactions"},
-		"no rate":       {several(duplicates.Unknown, "JPY"), "How much that changes your balances is not known, because JPY has no exchange rate."},
-		"days apart":    {only(duplicates.Unclear, unclear(0), ""), "Osteria Lucia is there on Jun 30 and on Jul 3. Both may be real."},
-		"twice":         {only(duplicates.Unclear, unclear(1), ""), "Blue Bottle Coffee is there twice on Jul 2. Both may be real."},
-		"three times":   {only(duplicates.Unclear, unclear(3), ""), "Corner Market is there 3 times on Jun 28. All of them may be real."},
+		"one likely":    {only(duplicates.Likely, func(p duplicates.Page) duplicates.Group { return p.Likely[3] }, duplicates.TooLow), "DoorDash Wingstop was probably entered twice."},
+		"too high":      {several(duplicates.TooHigh), "4 probable duplicates make your balances $12,518.49 too high."},
+		"even":          {several(duplicates.Even), "4 payments were probably entered more than once. Transactions"},
+		"no rate":       {several(duplicates.Unknown, "JPY"), "4 payments were probably entered more than once. How much that changes your balances is not known, because JPY has no exchange rate."},
+		"twice":         {only(duplicates.Unclear, unclear(1), ""), "Blue Bottle Coffee is there twice. Both may be real."},
+		"three times":   {only(duplicates.Unclear, unclear(3), ""), "Corner Market is there 3 times. All of them may be real."},
 		"only settled":  {only(duplicates.Settled, nil, ""), "Nothing looks entered twice."},
 		"nothing there": {only(duplicates.None, nil, ""), "Two entries count as copies when"},
 	} {
@@ -128,25 +129,59 @@ func TestAnswers(t *testing.T) {
 			a := example()
 			a.page = test.page
 			s := open(t, a, "/duplicates")
-			words := strings.Fields(test.want)
-			s.WaitFor(test.want, func() bool {
-				return strings.Contains(strings.Join(strings.Fields(s.Text()), ""), strings.Join(words, ""))
-			})
+			squeezed := func(text string) string { return strings.Join(strings.Fields(text), "") }
+			s.WaitFor(test.want, func() bool { return strings.Contains(squeezed(s.Text()), squeezed(test.want)) })
 		})
 	}
+}
+
+// card waits until a group is on the card.
+func card(s *webuitest.Screen, title string) {
+	s.WaitFor(title+" on the card", func() bool {
+		cards := s.QueryAll("#pair h2")
+		return len(cards) == 1 && strings.Contains(cards[0].Text(), title)
+	})
+}
+
+// press types a letter anywhere on the page.
+func press(s *webuitest.Screen, letter string) {
+	s.DispatchDocumentEventData("keydown", testkit.EventData{Key: letter})
+}
+
+// decide presses one of the buttons of the card, once it can be pressed.
+func decide(s *webuitest.Screen, id string) {
+	s.WaitFor("the button "+id, func() bool {
+		found := s.QueryAll("#" + id)
+		if len(found) != 1 {
+			return false
+		}
+		busy, _ := found[0].Attr("aria-busy")
+		_, disabled := found[0].Attr("disabled")
+		return busy != "true" && !disabled
+	})
+	s.User.Click(s.QueryAll("#" + id)[0])
 }
 
 func TestMergeTwo(t *testing.T) {
 	a := example()
 	s := open(t, a, "/duplicates?open=wings-2") // any entry of a group opens it
-	s.WaitFor("the balance", has(s, "You owe $1,848.20 on Rewards Card now, and $1,809.71 after merging."))
-	for _, text := range []string{"Which one is right?", "Kept from both", "Tag work", "1 receipt", "From entry 1", "From June.csv"} {
+	card(s, "DoorDash Wingstop, $38.49")
+	for _, text := range []string{
+		"4 of 9", "Same account, amount and name, on the same day. One was typed in, the other came from June.csv.",
+		"You owe $1,848.20 on Rewards Card now, and $1,809.71 after merging.",
+		"What only some of them know is kept as well: tag work, 1 receipt, ticked as cleared.",
+	} {
 		s.WaitFor(text, has(s, text))
 	}
-	s.Press("radio", "Groceries")
-	s.Press("button", "Merge into one")
+	s.Press("button", "Category: Groceries, from entry 2")
+	s.WaitFor("the other value to be marked", func() bool {
+		pressed, _ := s.Find("button", "Category: Groceries, from entry 2").Attr("aria-pressed")
+		return pressed == "true"
+	})
+	decide(s, "merge")
+	card(s, "Osteria Lucia") // the next one
 	s.WaitFor("the group to go", lacks(s, "DoorDash Wingstop"))
-	s.WaitFor("the new answer", has(s, "3 transactions were probably entered more than once."))
+	s.WaitFor("the new answer", has(s, "3 probable duplicates"))
 	got := a.last(t)
 	if !slices.Equal(got.TickedIDs, []string{"wings-1", "wings-2"}) || len(got.Group) != 2 || got.Right[duplicates.FieldCategory] != "wings-2" {
 		t.Errorf("merged %+v", got)
@@ -167,8 +202,8 @@ func TestMergeSome(t *testing.T) {
 	s.WaitFor("no balance below two", lacks(s, "after merging."))
 	s.Press("checkbox", "Entry 1 is the same payment")
 	s.WaitFor("two again", has(s, "Merge 2 into one"))
-	s.Press("button", "Merge 2 into one")
-	s.WaitFor("the drawer to close", lacks(s, "Which ones are the same payment?"))
+	decide(s, "merge")
+	card(s, "City Parking")
 	if got := a.last(t).TickedIDs; !slices.Equal(got, []string{"market-1", "market-3"}) {
 		t.Errorf("merged %v", got)
 	}
@@ -176,12 +211,13 @@ func TestMergeSome(t *testing.T) {
 
 func TestEffects(t *testing.T) {
 	for id, wants := range map[string][]string{
-		"rent-1":    {"New roof gets $12,480 back.", "You set this balance yourself on Jul 2.", "Split: Home repair, Insurance", "Counts in budgets and reports", "Paid Roof repair"},
-		"pay-1":     {"The balance of Everyday Checking stays as it is today. On Friday it will be $2,940 lower than planned now."},
-		"moved-1":   {"Everyday Checking holds $18,431.18 now, and $18,681.18 after merging.", "Rainy Day Savings holds $9,120 now, and $8,870 after merging."},
-		"parking-1": {"Merging opens that match again.", "Ticked on the Jun 30 statement"},
-		"pasta-1":   {"Which one is right?", "Jul 3", "The entries say the same about everything else."},
-		"coffee-1":  {"The entries say the same about everything."},
+		"rent-1": {"New roof gets $12,480 back.", "You set this balance yourself on Jul 2.", "Split: Home repair, Insurance", "Counts in budgets and reports", "a note, paid Roof repair."},
+		"pay-1":  {"The balance of Everyday Checking stays as it is today. On Friday it will be $2,940 lower than planned now."},
+		"moved-1": {"Same two accounts and same amount, on the same day.", "Everyday Checking holds $18,431.18 now, and $18,681.18 after merging.",
+			"Rainy Day Savings holds $9,120 now, and $8,870 after merging."},
+		"parking-1": {"Merging opens that match again.", "On the statement of"},
+		"pasta-1":   {"on Jun 30 and on Jul 3.", "Where they differ, the marked value stays."},
+		"coffee-1":  {"No entry knows more than the others."},
 	} {
 		t.Run(id, func(t *testing.T) {
 			s := open(t, example(), "/duplicates?open="+id)
@@ -192,37 +228,67 @@ func TestEffects(t *testing.T) {
 	}
 }
 
-func TestKeepAndAskAgain(t *testing.T) {
+// TestOneKeyDecides walks down the list with the keyboard alone.
+func TestOneKeyDecides(t *testing.T) {
+	a := example()
+	s := open(t, a, "/duplicates")
+	card(s, "Halden Design payroll")
+	press(s, "s")
+	card(s, "Northwestern Regional")
+	s.DispatchDocumentEventData("keydown", testkit.EventData{Key: "m", Repeat: true}) // a key that is held down
+	press(s, "k")
+	card(s, "Hotel Kawabata Kyoto")
+	press(s, "m")
+	card(s, "DoorDash Wingstop")
+	if got := a.last(t); !slices.Equal(got.TickedIDs, []string{"hotel-1", "hotel-2"}) || len(a.merged) != 1 {
+		t.Errorf("merged %+v", a.merged)
+	}
+	s.WaitFor("the answer to follow", has(s, "2 probable duplicates"))
+}
+
+// TestTakenBack has a decision taken back elsewhere, which is what Undo does: the group waits again.
+func TestTakenBack(t *testing.T) {
 	s := open(t, example(), "/duplicates?open=coffee-1")
-	s.WaitFor("the drawer", has(s, "The entries"))
-	for _, button := range s.QueryAll(`[role="dialog"] button`) {
-		if button.Text() == "Keep both" {
-			button.Click()
-		}
-	}
-	s.WaitFor("the drawer to close", lacks(s, "The entries"))
-	s.WaitFor("it to be settled", lacks(s, "Blue Bottle Coffee"))
+	card(s, "Blue Bottle Coffee")
+	decide(s, "keep")
+	card(s, "Everyday Checking to Rainy Day Savings")
 	s.Press("button", "Kept as separate 2")
-	s.WaitFor("the settled ones", has(s, "Blue Bottle Coffee"))
-	s.Press("link", "Blue Bottle Coffee")
-	s.WaitFor("the drawer", has(s, "The entries"))
-	for _, button := range s.QueryAll(`[role="dialog"] button`) {
-		if button.Text() == "Ask again" {
-			button.Click()
+	s.WaitFor("the settled ones", has(s, "Metro fare"))
+	for _, button := range s.QueryAll(`[data-row="coffee-1"] button`) {
+		button.Click()
+	}
+	card(s, "Blue Bottle Coffee")
+	s.WaitFor("it to wait again", has(s, "6 of 9"))
+}
+
+func TestTheLastOne(t *testing.T) {
+	a := example()
+	a.page = func(p *duplicates.Page) {
+		p.Likely = nil
+		p.Unclear = slices.DeleteFunc(p.Unclear, func(g duplicates.Group) bool { return g.Name != "Blue Bottle Coffee" })
+		p.Answer = duplicates.Answer{Case: duplicates.Settled}
+		if len(p.Unclear) > 0 {
+			p.Answer = duplicates.Answer{Case: duplicates.Unclear, Count: 1, First: p.Unclear[0]}
 		}
 	}
-	s.WaitFor("the drawer to close", lacks(s, "The entries"))
-	s.WaitFor("it to be back", has(s, "A bank lists each payment once."))
+	s := open(t, a, "/duplicates")
+	card(s, "Blue Bottle Coffee")
+	if !lacks(s, "Decide later")() {
+		t.Error("there is no other one to go to")
+	}
+	decide(s, "keep")
+	s.WaitFor("the end", has(s, "Nothing looks entered twice."))
+	s.WaitFor("the card to go", func() bool { return len(s.QueryAll("#pair")) == 0 })
 }
 
 func TestSomebodyElseChangedIt(t *testing.T) {
 	a := example()
 	a.mergeErr = kernel.ErrConflict
 	s := open(t, a, "/duplicates?open=wings-1")
-	s.Press("radio", "Groceries")
-	s.Press("button", "Merge into one")
+	s.Press("button", "Category: Groceries, from entry 2")
+	decide(s, "merge")
 	s.WaitFor("the explanation", has(s, "One of these entries was changed just now."))
-	s.Press("button", "Merge into one")
+	decide(s, "merge")
 	s.WaitFor("the second try", func() bool { a.lock.Lock(); defer a.lock.Unlock(); return len(a.merged) == 2 })
 	if got := a.last(t).Right[duplicates.FieldCategory]; got != "wings-2" {
 		t.Errorf("the choice was lost: %q", got)
@@ -235,17 +301,23 @@ func TestViewersOnlyLook(t *testing.T) {
 	a.compare = func(c *duplicates.Comparison) { c.CanEdit = false }
 	s := open(t, a, "/duplicates?open=wings-1")
 	s.WaitFor("the note", has(s, "You can look at this page, but not change it."))
-	s.WaitFor("what differs", has(s, "Dining in entry 1"))
+	s.WaitFor("what differs", has(s, "Groceries"))
 	if !lacks(s, "after merging")() {
 		t.Error("a viewer cannot merge, so the balance after it says nothing")
 	}
 	for _, control := range s.QueryAll("button, input") {
-		if name := control.Text(); name == "Compare" || name == "Ask again" || strings.HasPrefix(name, "Keep ") || strings.HasPrefix(name, "Merge") {
+		if name := control.Text(); name == "Ask again" || strings.HasPrefix(name, "Keep ") || strings.HasPrefix(name, "Merge") {
 			t.Errorf("a viewer is offered %q", name)
 		}
 	}
 	if inputs := s.QueryAll("input"); len(inputs) > 0 {
 		t.Errorf("a viewer is offered %d inputs", len(inputs))
+	}
+	press(s, "m")
+	decide(s, "skip")
+	card(s, "Osteria Lucia")
+	if len(a.merged) > 0 {
+		t.Error("a viewer merged")
 	}
 }
 
@@ -258,13 +330,44 @@ func TestOneFile(t *testing.T) {
 		}
 	}
 	s.Press("link", "Osteria Lucia")
-	s.WaitFor("the drawer", has(s, "The entries"))
+	card(s, "Osteria Lucia")
 }
 
 func TestSettledElsewhere(t *testing.T) {
 	s := open(t, example(), "/duplicates?open=gone")
 	s.WaitFor("the explanation", has(s, "This is settled"))
-	s.WaitFor("the drawer", func() bool { return len(s.QueryAll(`[role="dialog"]`)) == 1 })
+	s.Press("button", "Go on")
+	card(s, "Halden Design payroll")
+}
+
+func TestManyGroups(t *testing.T) {
+	a := example()
+	a.page = func(p *duplicates.Page) {
+		g := p.Unclear[1]
+		p.Unclear = nil
+		for i := range 45 {
+			g.ID = "many-" + strconv.Itoa(i)
+			g.Entries = []duplicates.Entry{{TransactionID: g.ID}, {TransactionID: g.ID + "b"}}
+			p.Unclear = append(p.Unclear, g)
+		}
+	}
+	s := open(t, a, "/duplicates")
+	rows := func(n int) func() bool {
+		return func() bool {
+			many := 0
+			for _, row := range s.QueryAll("li") {
+				if id, _ := row.Attr("data-row"); strings.HasPrefix(id, "many-") {
+					many++
+				}
+			}
+			return many == n
+		}
+	}
+	s.WaitFor("the first ones", rows(20))
+	s.Press("button", "Show 20 more of 25")
+	s.WaitFor("more of them", rows(40))
+	s.Press("button", "Show 5 more of 5")
+	s.WaitFor("all of them", rows(45))
 }
 
 func TestLoadingFails(t *testing.T) {
@@ -287,6 +390,13 @@ func TestEveryKindHasWords(t *testing.T) {
 			string(duplicates.FieldGoal), string(duplicates.FieldHolding), string(duplicates.FieldBill), string(duplicates.FieldReports)},
 		"kept": {string(duplicates.CarriedValue), string(duplicates.CarriedNote), string(duplicates.CarriedTag), string(duplicates.CarriedReceipts), string(duplicates.CarriedCleared),
 			string(duplicates.CarriedEvent), string(duplicates.CarriedBill), string(duplicates.CarriedDebt), string(duplicates.CarriedRefund), string(duplicates.CarriedOrder)},
+		"line": {string(duplicates.CarriedNote), string(duplicates.CarriedTag), string(duplicates.CarriedReceipts), string(duplicates.CarriedCleared), string(duplicates.CarriedEvent),
+			string(duplicates.CarriedBill), string(duplicates.CarriedDebt), string(duplicates.CarriedRefund), string(duplicates.CarriedOrder)},
+	}
+	for _, key := range []string{duplicates.ProblemFew, duplicates.ProblemRight} {
+		if page.Copy.Messages[key] == "" {
+			t.Errorf("no words for %s", key)
+		}
 	}
 	for part, names := range keys {
 		for _, name := range names {

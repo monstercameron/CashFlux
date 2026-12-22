@@ -4,7 +4,6 @@ package duplicates
 
 import (
 	"context"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -15,23 +14,30 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// answer says what the page found.
+// answer says what the page found: one sentence with its figure, then what else there is to know.
 func answer(ctx context.Context, page duplicates.Page, oneFile bool) []design.Sentence {
 	a := page.Answer
 	count := design.Figure("count", strconv.Itoa(a.Count), design.Plain)
+	name := design.Figure("name", nameOf(ctx, a.First), design.Plain)
 	var out []design.Sentence
 	switch {
 	case a.Case == duplicates.Likely && a.Count == 1:
-		out = append(out, times("web.duplicates.answer.likely.one", a.First, design.Figure("name", a.First.Name, design.Plain),
-			design.Word("amount", design.AmountText(a.First.Amount.Abs())), design.Word("day", design.Day(ctx, a.First.Day, page.Today))))
+		out = append(out, times("web.duplicates.answer.likely.one", a.First, name))
 	case a.Case == duplicates.Likely:
-		out = append(append(out, design.Say("web.duplicates.answer.likely", count)), extra(a.Extra)...)
+		out = append(out, several(a))
 	case a.Case == duplicates.Unclear && a.Count == 1:
-		out = append(out, unclear(ctx, a.First, page.Today))
+		out = append(out, times("web.duplicates.answer.unclear.one", a.First, name))
 	case a.Case == duplicates.Unclear:
 		out = append(out, design.Say("web.duplicates.answer.unclear", count))
 	default:
 		out = append(out, design.Say("web.duplicates.answer.settled"))
+	}
+	if missing := design.Word("currencies", strings.Join(a.Extra.Total.Missing, ", ")); a.Case == duplicates.Likely && !a.Extra.Total.Complete() {
+		if a.Extra.Off == duplicates.Unknown {
+			out = append(out, design.Say("web.duplicates.answer.noRate", missing))
+		} else {
+			out = append(out, design.Say("web.duplicates.answer.partial", missing))
+		}
 	}
 	if oneFile {
 		out = append(out, design.Say("web.duplicates.answer.file", design.Word("file", fileName(ctx, page.File))))
@@ -39,13 +45,16 @@ func answer(ctx context.Context, page duplicates.Page, oneFile bool) []design.Se
 	return out
 }
 
-func unclear(ctx context.Context, g duplicates.Group, today time.Time) design.Sentence {
-	name := design.Figure("name", nameOf(ctx, g), design.Plain)
-	if !g.LastDay.Equal(g.Day) {
-		return design.Say("web.duplicates.answer.unclear.days", name,
-			design.Word("first", design.Day(ctx, g.Day, today)), design.Word("last", design.Day(ctx, g.LastDay, today)))
+// several says how far off the balances are, where that is known.
+func several(a duplicates.Answer) design.Sentence {
+	count, amount := strconv.Itoa(a.Count), design.Figure("amount", design.AmountText(a.Extra.Total.Amount), design.Plain)
+	switch a.Extra.Off {
+	case duplicates.TooLow:
+		return design.Say("web.duplicates.answer.low", design.Word("count", count), amount)
+	case duplicates.TooHigh:
+		return design.Say("web.duplicates.answer.high", design.Word("count", count), amount)
 	}
-	return times("web.duplicates.answer.unclear.one", g, name, design.Word("day", design.Day(ctx, g.Day, today)))
+	return design.Say("web.duplicates.answer.likely", design.Figure("count", count, design.Plain))
 }
 
 // times picks the wording for "twice" where there are two entries.
@@ -54,25 +63,6 @@ func times(key string, g duplicates.Group, parts ...design.Part) design.Sentence
 		return design.Say(key+".two", parts...)
 	}
 	return design.Say(key, append(parts, design.Word("count", strconv.Itoa(len(g.Entries))))...)
-}
-
-// extra says how far off the balances are, and what that leaves out.
-func extra(e duplicates.Extra) []design.Sentence {
-	missing := design.Word("currencies", strings.Join(e.Total.Missing, ", "))
-	amount := design.Figure("amount", design.AmountText(e.Total.Amount), design.Plain)
-	var out []design.Sentence
-	switch e.Off {
-	case duplicates.Unknown:
-		return []design.Sentence{design.Say("web.duplicates.answer.noRate", missing)}
-	case duplicates.TooLow:
-		out = append(out, design.Say("web.duplicates.answer.low", amount))
-	case duplicates.TooHigh:
-		out = append(out, design.Say("web.duplicates.answer.high", amount))
-	}
-	if !e.Total.Complete() {
-		out = append(out, design.Say("web.duplicates.answer.partial", missing))
-	}
-	return out
 }
 
 func nameOf(ctx context.Context, g duplicates.Group) string {
@@ -97,10 +87,55 @@ func fileName(ctx context.Context, name string) string {
 	return name
 }
 
-// reason says why the entries are together.
-func reason(ctx context.Context, g duplicates.Group, today time.Time) design.Sentence {
-	return design.Say("web.duplicates.why."+string(g.Why), design.Word("file", fileName(ctx, g.File)),
-		design.Word("other", fileName(ctx, g.OtherFile)), design.Word("day", design.Day(ctx, g.Statement, today)))
+// cardTitle names a group with its amount, which is the same for all its entries.
+func cardTitle(ctx context.Context, g duplicates.Group) string {
+	return i18n.T(ctx, "web.duplicates.card", i18n.Str("name", nameOf(ctx, g)), i18n.Str("amount", design.AmountText(g.Amount.Abs())))
+}
+
+func accountOf(ctx context.Context, g duplicates.Group) string {
+	if g.To == "" {
+		return g.Account
+	}
+	return nameOf(ctx, g)
+}
+
+// reasons say why the entries may be one payment: what they share, then where they came from. The
+// name is left out for the kinds that are found whatever it is.
+func reasons(ctx context.Context, g duplicates.Group, today time.Time) []design.Sentence {
+	shared := "name"
+	switch g.Why {
+	case duplicates.WhyTransfers:
+		shared = "transfer"
+	case duplicates.WhyTransferAndFile, duplicates.WhyBillDays:
+		shared = "amount"
+	}
+	if !g.LastDay.Equal(g.Day) {
+		shared += ".days"
+	}
+	return []design.Sentence{
+		design.Say("web.duplicates.shared."+shared, design.Word("first", design.Day(ctx, g.Day, today)), design.Word("last", design.Day(ctx, g.LastDay, today))),
+		design.Say("web.duplicates.why."+string(g.Why), design.Word("file", fileName(ctx, g.File)),
+			design.Word("other", fileName(ctx, g.OtherFile)), design.Word("day", design.Day(ctx, g.Statement, today))),
+	}
+}
+
+// outcomes say what merging does to the balances and the goals, and what the entry that stays has.
+func outcomes(ctx context.Context, g duplicates.Comparison) []design.Sentence {
+	var out []design.Sentence
+	for _, e := range g.Effects {
+		out = append(out, effect(ctx, e, g.Today))
+	}
+	for _, fund := range g.Funds {
+		out = append(out, design.Say("web.duplicates.effect.fund", design.Word("fund", fund.Name), design.Figure("amount", design.AmountText(fund.Back), design.Plain)))
+	}
+	if len(g.Carried) == 0 {
+		return append(out, design.Say("web.duplicates.kept.same"))
+	}
+	kept := make([]string, len(g.Carried))
+	for i, c := range g.Carried {
+		kept[i] = keptText(ctx, c, g.Today)
+	}
+	return append(out, design.Say("web.duplicates.kept", design.Word("things", strings.Join(kept, ", "))))
 }
 
 // effect says what merging does to one account.
@@ -123,22 +158,6 @@ func source(ctx context.Context, c duplicates.Copy) string {
 	return i18n.T(ctx, "web.duplicates.from."+string(c.Source), i18n.Str("file", fileName(ctx, c.File)))
 }
 
-// numbers names entries by their place in the drawer: "1, 3".
-func numbers(copies []duplicates.Copy, ids []string) string {
-	var out []string
-	for i, c := range copies {
-		if slices.Contains(ids, c.TransactionID) {
-			out = append(out, strconv.Itoa(i+1))
-		}
-	}
-	return strings.Join(out, ", ")
-}
-
-// entriesText puts the numbers of entries into a message with a plural form.
-func entriesText(ctx context.Context, key string, copies []duplicates.Copy, ids []string, more ...i18n.Arg) string {
-	return i18n.Plural(ctx, key, float64(len(ids)), append(more, i18n.Str("numbers", numbers(copies, ids)))...)
-}
-
 func fieldName(ctx context.Context, field duplicates.Field, label string) string {
 	if label != "" {
 		return label
@@ -149,10 +168,8 @@ func fieldName(ctx context.Context, field duplicates.Field, label string) string
 func valueText(ctx context.Context, v duplicates.Value, today time.Time) string {
 	names := strings.Join(v.Names, ", ")
 	switch {
-	case v.On != nil && *v.On:
-		return i18n.T(ctx, "web.duplicates.value.yes")
 	case v.On != nil:
-		return i18n.T(ctx, "web.duplicates.value.no")
+		return yesNo(ctx, *v.On)
 	case !v.Day.IsZero():
 		return design.Day(ctx, v.Day, today)
 	case v.Split:
@@ -163,12 +180,40 @@ func valueText(ctx context.Context, v duplicates.Value, today time.Time) string 
 	return v.Text
 }
 
-// keptText names one thing that is kept.
+func yesNo(ctx context.Context, on bool) string {
+	if on {
+		return i18n.T(ctx, "web.duplicates.value.yes")
+	}
+	return i18n.T(ctx, "web.duplicates.value.no")
+}
+
+// carriedName and carriedText are one thing that only some entries know, as a line of the
+// comparison.
+func carriedName(ctx context.Context, c duplicates.Carried) string {
+	if c.Kind == duplicates.CarriedValue {
+		return fieldName(ctx, c.Field, c.Label)
+	}
+	return i18n.T(ctx, "web.duplicates.line."+string(c.Kind))
+}
+
+func carriedText(ctx context.Context, c duplicates.Carried, today time.Time) string {
+	switch c.Kind {
+	case duplicates.CarriedReceipts:
+		return i18n.Plural(ctx, "web.duplicates.kept.receipts", float64(c.Count), i18n.Int("count", c.Count))
+	case duplicates.CarriedRefund:
+		return design.AmountText(c.Amount)
+	case duplicates.CarriedCleared, duplicates.CarriedOrder:
+		return i18n.T(ctx, "web.duplicates.value.yes")
+	}
+	return valueText(ctx, c.Value, today)
+}
+
+// keptText is the same thing within the sentence that says what is kept.
 func keptText(ctx context.Context, c duplicates.Carried, today time.Time) string {
 	value := i18n.Str("value", valueText(ctx, c.Value, today))
 	switch c.Kind {
 	case duplicates.CarriedReceipts:
-		return i18n.Plural(ctx, "web.duplicates.kept.receipts", float64(c.Count), i18n.Int("count", c.Count))
+		return carriedText(ctx, c, today)
 	case duplicates.CarriedValue:
 		return i18n.T(ctx, "web.duplicates.kept.value", i18n.Str("field", fieldName(ctx, c.Field, c.Label)), value)
 	case duplicates.CarriedRefund:
