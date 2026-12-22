@@ -46,6 +46,7 @@ func (p *page) dueActions(ctx context.Context, due recurring.Due) ([]widgets.Act
 			entry("already", func() { p.markPaid(ctx, due) })
 		}
 	}
+	menu = append(menu, p.moveEntries(ctx, due)...)
 	if due.ItemID != "" {
 		entry("edit", func() { p.open(panel{editVerb, due.ItemID}) })
 	}

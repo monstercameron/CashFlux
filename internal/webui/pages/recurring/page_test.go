@@ -186,6 +186,68 @@ func TestADayBooksItsBills(t *testing.T) {
 	s.WaitFor("nothing left on that day", has(s, "Nothing is due that day"))
 }
 
+// Netflix on Mar 28 comes after the pay of the day before, so the lowest point is what Phone leaves.
+func TestAPaymentOnAnotherDay(t *testing.T) {
+	app := household(t, 2_380_00, bills()[1:]...)
+	s := open(t, app, "/recurring?open=day&due=2026-03-23")
+	var menu *testkit.TestEl
+	s.WaitFor("its menu", func() bool {
+		if all := s.QueryAll(`[role="dialog"] li button[aria-haspopup="menu"]`); len(all) > 0 {
+			menu = all[0]
+		}
+		return menu != nil
+	})
+	s.User.Click(menu)
+	s.Press("menuitem", "Move to another day")
+	s.WaitFor("how it is planned", has(s, "This is how it is planned."))
+	slider := s.Find("slider", "When to pay Netflix")
+	slider.Input("10")
+	slider.Change("10")
+	s.WaitFor("what the other day does", has(s, "your lowest point is $17.99 higher: $2,335 tomorrow."))
+	s.WaitFor("that it is a trial", has(s, "Nothing is changed yet."))
+	s.WaitFor("that it is late", has(s, "It is due Monday, so paying then is late."))
+	s.WaitFor("the message of the picture", has(s, "Lowest point: $2,335 tomorrow"))
+	if moved := saved(t, app, "netflix"); !moved.NextDue.Equal(day(3, 23)) {
+		t.Errorf("trying moved it to %s", moved.NextDue)
+	}
+	s.Press("button", "Plan it for this day")
+	s.WaitFor("the message", has(s, "Netflix moved to Mar 28"))
+	s.WaitFor("where it was", has(s, "Moved from Monday"))
+	s.WaitFor("the plan as it is now", has(s, "Lowest point: $2,335 tomorrow, after Phone"))
+	s.Press("button", "Undo")
+	s.WaitFor("the plan as it was", has(s, "Lowest point: $2,317.01 on Monday, after Netflix"))
+}
+
+func TestADayThatIsTooEarlyRunsOut(t *testing.T) {
+	s := open(t, household(t, 1_000_00, bills()[1:]...), "/recurring?try=recurring:rent&was=2026-04-01&on=2026-03-20")
+	s.WaitFor("that it does not reach", has(s, "You would go below zero."))
+	s.Press("button", "Back to the plan")
+	s.WaitFor("the plan", lacks(s, "You would go below zero."))
+}
+
+// What is charged to a card moves no cash, so a form asks for its day.
+func TestMoveWhatIsChargedToACard(t *testing.T) {
+	news := item("news", "Newspaper", -12_00, day(3, 24), func(r *domain.Recurring) { r.AccountID = "card" })
+	s := open(t, household(t, 2_380_00, append(bills()[1:], news)...), "/recurring?move=news")
+	s.WaitFor("the day", has(s, "The next payment is due Tuesday."))
+	s.Fill("New day", "2026-03-30")
+	s.Press("button", "Move payment")
+	s.WaitFor("the message", has(s, "Newspaper moved"))
+	s.WaitFor("where it was", has(s, "Moved from Tuesday"))
+}
+
+func TestLeaveOutOnce(t *testing.T) {
+	app := household(t, 2_380_00, bills()[1:]...)
+	s := open(t, app, "/recurring?open=netflix")
+	fromMenu(s, "Leave it out this time")
+	s.WaitFor("the message", has(s, "Netflix is left out this time."))
+	s.WaitFor("that it is known", has(s, "Left out Monday"))
+	s.WaitFor("the lowest point without it", has(s, "$2,335"))
+	if booked := kerneltest.All(t, app.Fixture, kernel.Transactions); len(booked) != 0 {
+		t.Errorf("booked %+v", booked)
+	}
+}
+
 func TestLateBillsAreThreeAtFirst(t *testing.T) {
 	all := bills()
 	for _, name := range []string{"Water", "Gas", "Trash", "Internet"} {
@@ -348,6 +410,8 @@ func TestCalendar(t *testing.T) {
 	s.WaitFor("today without a day in the address", has(s, "still to pay"))
 	s = open(t, household(t, 2_380_00, bills()...), "/recurring?view=calendar&month=2026-04")
 	s.WaitFor("the whole month", has(s, "Due Apr 1"))
+	s = open(t, household(t, 2_380_00, item("rent", "Rent", -1_640_00, day(3, 20))), "/recurring?view=calendar")
+	s.WaitFor("only what is still open", has(s, "$1,640 still to pay in March 2026."))
 }
 
 func TestPauseFromTheDrawer(t *testing.T) {
@@ -367,6 +431,23 @@ func TestMinimumPayment(t *testing.T) {
 	if href, _ := s.Find("link", "Pay").Attr("href"); href != "/accounts?open=transfer&to=card" {
 		t.Errorf("Pay leads to %q", href)
 	}
+}
+
+func TestTheLowestDayIsToday(t *testing.T) {
+	items := bills()
+	s := open(t, household(t, 2_380_00, items[0], items[3], items[4]), "/recurring")
+	s.WaitFor("what lifts the line", has(s, "Lowest point: today. Paycheck comes in"))
+}
+
+func TestPayThatIsNotOnTheListComesIn(t *testing.T) {
+	app := household(t, 2_380_00, bills()...)
+	for i, when := range []time.Time{day(1, 2), day(2, 2), day(3, 2)} {
+		kerneltest.Seed(t, app.Fixture, kernel.Transactions, domain.Transaction{
+			ID: "library" + string(rune('1'+i)), Payee: "Lakeside Library", Desc: "Lakeside Library", Date: when, Amount: usd(400_00), AccountID: "checking",
+		})
+	}
+	s := open(t, app, "/recurring?open=check")
+	s.WaitFor("money that comes in is no payment", has(s, "Came in 3 times, every month around day 2, about $400. Last on Mar 2."))
 }
 
 func TestThingsToCheck(t *testing.T) {

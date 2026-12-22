@@ -115,9 +115,10 @@ const (
 	payVerb   = "pay"
 	priceVerb = "price"
 	foundVerb = "found"
+	moveVerb  = "move"
 )
 
-var verbs = []string{editVerb, payVerb, priceVerb, foundVerb, openVerb}
+var verbs = []string{editVerb, payVerb, moveVerb, priceVerb, foundVerb, openVerb}
 
 // The words of ?open= that are not the id of an item or a bill.
 const (
@@ -135,6 +136,13 @@ const (
 )
 
 var drawerKeys = append(slices.Clone(verbs), dueKey, wayKey)
+
+// The payment that is tried on another day: its bill, the day it is due and the day it is tried on.
+const (
+	tryKey = "try"
+	wasKey = "was"
+	onKey  = "on"
+)
 
 // panel says which drawer is open and for what.
 type panel struct{ verb, id string }

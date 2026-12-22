@@ -45,7 +45,14 @@ func stillAhead(s sheet) []design.Sentence {
 		}
 		return []design.Sentence{design.Say("web.recurring.calendar.paid", design.Word("month", design.Month(a.From)))}
 	}
-	return []design.Sentence{design.Say("web.recurring.calendar.says",
+	key := "web.recurring.calendar.says"
+	switch {
+	case a.ToCome.Amount.IsZero():
+		key = "web.recurring.calendar.pays"
+	case a.ToPay.Amount.IsZero():
+		key = "web.recurring.calendar.comes"
+	}
+	return []design.Sentence{design.Say(key,
 		design.Figure("pay", design.AmountText(a.ToPay.Amount), design.Plain), design.Figure("come", design.AmountText(a.ToCome.Amount), design.Plain),
 		design.Word("month", design.Month(a.From)))}
 }

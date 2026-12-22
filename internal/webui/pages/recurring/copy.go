@@ -42,6 +42,16 @@ var Copy = i18n.Catalog{Messages: messages(pageWords, drawerWords), Plurals: map
 		One: "{count} payment, {often} around day {day}, about {amount}. Last on {last}.", Other: "{count} payments, {often} around day {day}, about {amount}. Last on {last}."},
 	"web.recurring.seen.weekDay": {
 		One: "{count} payment, {often} on {weekday}, about {amount}. Last on {last}.", Other: "{count} payments, {often} on {weekday}, about {amount}. Last on {last}."},
+	"web.recurring.seen.times": {
+		One: "{count} payment, {often}, about {amount}. Last on {last}.", Other: "{count} payments, {often}, about {amount}. Last on {last}."},
+	"web.recurring.seen.monthDay.in": {
+		One: "Came in {count} time, {often} around day {day}, about {amount}. Last on {last}.", Other: "Came in {count} times, {often} around day {day}, about {amount}. Last on {last}."},
+	"web.recurring.seen.weekDay.in": {
+		One: "Came in {count} time, {often} on {weekday}, about {amount}. Last on {last}.", Other: "Came in {count} times, {often} on {weekday}, about {amount}. Last on {last}."},
+	"web.recurring.seen.times.in": {
+		One: "Came in {count} time, {often}, about {amount}. Last on {last}.", Other: "Came in {count} times, {often}, about {amount}. Last on {last}."},
+	"web.recurring.seen.changed.in": {
+		One: "Came in {count} time, {often}. The amount has changed and is {amount} now. Last on {last}.", Other: "Came in {count} times, {often}. The amount has changed and is {amount} now. Last on {last}."},
 	"web.recurring.seen.changed": {
 		One: "{count} payment, {often}. The price has changed and is {amount} now. Last on {last}.", Other: "{count} payments, {often}. The price has changed and is {amount} now. Last on {last}."},
 }}
@@ -109,6 +119,8 @@ var pageWords = map[string]string{
 	"web.recurring.fact.dearer":    "Costs more now",
 	"web.recurring.fact.unknown":   "Due {day}, no payment seen",
 	"web.recurring.fact.minimum":   "Minimum payment",
+	"web.recurring.fact.moved":     "Moved from {day}",
+	"web.recurring.fact.skipped":   "Left out {day}",
 	"web.recurring.fact.left":      "{amount} left",
 	"web.recurring.fact.failed":    "CashFlux has not booked this yet. Open it to see whether its account is still right.",
 	"web.recurring.fact.next":      "Next {day}",
@@ -137,6 +149,7 @@ var pageWords = map[string]string{
 	"web.recurring.cash.least":       "Lowest point: {amount} {on}",
 	"web.recurring.cash.least.after": "Lowest point: {amount} {on}, after {bill}",
 	"web.recurring.cash.today":       "Lowest point: {amount}, today",
+	"web.recurring.cash.today.until": "Lowest point: today. {income} comes in {on}.",
 	"web.recurring.cash.below":       "Your cash runs out {on}",
 	"web.recurring.cash.below.after": "Your cash runs out {on}, after {bill}",
 	"web.recurring.cash.still":       "Nothing changes your cash until {until}",
@@ -147,6 +160,20 @@ var pageWords = map[string]string{
 	"web.recurring.cash.unknown":     "The line needs an exchange rate",
 	"web.recurring.cash.unknownText": "A payment that is due today has none, so nobody can say what is left after it.",
 	"web.recurring.cash.rates":       "Exchange rates",
+	"web.recurring.try":              "Try a payment on another day",
+	"web.recurring.try.bill":         "{name}, due {day}",
+	"web.recurring.try.when":         "When to pay {name}",
+	"web.recurring.try.start":        "This is how it is planned. Move the slider to see what another day for {name} does to your cash. Nothing changes until you say so.",
+	"web.recurring.try.higher":       "Paid {on}, your lowest point is {gain} higher: {low} {when}.",
+	"web.recurring.try.lower":        "Paid {on}, your lowest point is {gain} lower: {low} {when}.",
+	"web.recurring.try.same":         "Paid {on}, your lowest point stays the same: {low} {when}.",
+	"web.recurring.try.enough":       "You would not go below zero.",
+	"web.recurring.try.short":        "You would go below zero.",
+	"web.recurring.try.late":         "It is due {day}, so paying then is late.",
+	"web.recurring.try.only":         "Nothing is changed yet.",
+	"web.recurring.try.planned":      "As planned",
+	"web.recurring.try.move":         "Plan it for this day",
+	"web.recurring.try.back":         "Back to the plan",
 	"web.recurring.day.left":         "{amount} is left at the end of the day.",
 	"web.recurring.day.none":         "Nothing is due that day",
 	"web.recurring.day.due":          "Due that day",
@@ -156,6 +183,8 @@ var pageWords = map[string]string{
 	"web.recurring.month.out":        "Goes out",
 	"web.recurring.month.says":       "{out} goes out and {in} comes in, in an average month.",
 	"web.recurring.calendar.says":    "{pay} still to pay and {come} to come in {month}.",
+	"web.recurring.calendar.pays":    "{pay} still to pay in {month}.",
+	"web.recurring.calendar.comes":   "{come} still to come in {month}.",
 	"web.recurring.calendar.paid":    "Nothing is left to pay in {month}.",
 	"web.recurring.calendar.none":    "Nothing is due {day}",
 	"web.recurring.calendar.empty":   "Nothing is due in {month}",

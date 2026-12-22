@@ -25,7 +25,8 @@ func (p *page) cash(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	return h.If(func(t *rx.Track) bool { return s(t).Opening.Case != recurring.CaseNoCash }, func(ctx context.Context) h.Node {
 		return design.Showpiece(ctx, design.ShowpieceOpts{
 			ID:          "cash",
-			Title:       kit.Fn(func(t *rx.Track) string { return cashTitle(ctx, s(t)) }),
+			Title:       kit.Fn(func(t *rx.Track) string { return p.cashTitle(ctx, t, s(t)) }),
+			Control:     p.trial.control,
 			Pointed:     p.pointed,
 			Note:        func(t *rx.Track) []design.Sentence { return cashNotes(ctx, s(t)) },
 			ChooseLabel: kit.Msg("web.recurring.cash.open"),
@@ -37,11 +38,29 @@ func (p *page) cash(ctx context.Context, s rx.Getter[sheet]) h.Node {
 				Actions: []widgets.Action{{ID: "rates", Label: kit.Msg("web.recurring.cash.rates"), Variant: kit.Outline, Href: "/settings?view=currencies"}},
 			},
 			Picture: design.LinePicture(design.LineOpts{
-				Line:  func(t *rx.Track) []design.DayAmount { return amounts(s(t).known()) },
+				Line: func(t *rx.Track) []design.DayAmount {
+					if _, moved, ok := p.trial.moved(t); ok {
+						return amounts(moved.Days[:min(len(s(t).known()), len(moved.Days))])
+					}
+					return amounts(s(t).known())
+				},
+				// While a payment is tried on another day, the line as it is planned stays behind it.
+				Other: func(t *rx.Track) []design.DayAmount {
+					if _, _, ok := p.trial.moved(t); ok {
+						return amounts(s(t).known())
+					}
+					return nil
+				},
+				OtherName: kit.Fn(func(t *rx.Track) string {
+					if _, _, ok := p.trial.moved(t); ok {
+						return i18n.T(ctx, "web.recurring.try.planned")
+					}
+					return ""
+				}),
 				Start: func(t *rx.Track) money.Money { return s(t).before() },
 				Keep:  func(t *rx.Track) money.Money { return s(t).Opening.Keep },
-				Mark:  func(t *rx.Track) *design.LineMark { return lowest(ctx, s(t)) },
-				Drops: func(t *rx.Track) []design.LineDrop { return s(t).drops() },
+				Mark:  func(t *rx.Track) *design.LineMark { return p.lowest(ctx, t, s(t)) },
+				Drops: func(t *rx.Track) []design.LineDrop { return p.drops(t, s(t)) },
 				Today: s(rx.Untracked()).Today,
 			}),
 		})
@@ -57,8 +76,12 @@ func amounts(days []recurring.Balance) []design.DayAmount {
 }
 
 // cashTitle says what to see in the picture.
-func cashTitle(ctx context.Context, s sheet) string {
+func (p *page) cashTitle(ctx context.Context, t *rx.Track, s sheet) string {
 	o := s.Opening
+	_, moved, tried := p.trial.moved(t)
+	if tried {
+		o.Low, o.LowAfter = moved.Low, ""
+	}
 	say := func(key string, day time.Time, bill string) string {
 		if bill != "" {
 			key += ".after"
@@ -66,14 +89,27 @@ func cashTitle(ctx context.Context, s sheet) string {
 		return i18n.T(ctx, key, i18n.Str("on", onDay(ctx, day, s.Today)), i18n.Str("bill", bill), i18n.Str("amount", design.AmountText(o.Low.Amount)), i18n.Str("until", design.Day(ctx, o.Until, s.Today)))
 	}
 	switch {
+	case tried && !o.Low.Day.Equal(s.Today):
 	case o.Case == recurring.CaseNothingDue:
 		return say("web.recurring.cash.still", o.Until, "")
-	case o.Case == recurring.CaseRunsOut:
+	case o.Case == recurring.CaseRunsOut && !tried:
 		return say("web.recurring.cash.below", o.Short.Day, o.ShortAfter)
 	case o.Low.Day.Equal(s.Today):
+		if income := s.income(); income != nil {
+			return i18n.T(ctx, "web.recurring.cash.today.until", i18n.Str("income", income.Name), i18n.Str("on", onDay(ctx, income.Day, s.Today)))
+		}
 		return say("web.recurring.cash.today", o.Low.Day, "")
 	}
 	return say("web.recurring.cash.least", o.Low.Day, o.LowAfter)
+}
+
+// income is the next one, which lifts the line. Nil when none is in reach.
+func (s sheet) income() *recurring.Due {
+	i := slices.IndexFunc(s.Forecast.Events, func(due recurring.Due) bool { return isIncome(due) && due.Day.Equal(s.Forecast.NextIncome) })
+	if i < 0 {
+		return nil
+	}
+	return &s.Forecast.Events[i]
 }
 
 // stop is the first payment without an exchange rate. From its day on nobody knows the balance.
@@ -117,8 +153,15 @@ func (s sheet) before() money.Money {
 }
 
 // lowest marks the day the title is about.
-func lowest(ctx context.Context, s sheet) *design.LineMark {
+func (p *page) lowest(ctx context.Context, t *rx.Track, s sheet) *design.LineMark {
 	o := s.Opening
+	if _, moved, tried := p.trial.moved(t); tried {
+		out := &design.LineMark{Day: moved.Low.Day, Text: design.AmountText(moved.Low.Amount)}
+		if moved.Low.Amount.IsNegative() {
+			out.Tone = design.Bad
+		}
+		return out
+	}
 	out := design.LineMark{Day: o.Low.Day, Text: i18n.T(ctx, "web.recurring.fact.left", i18n.Str("amount", design.AmountText(o.Low.Amount)))}
 	switch o.Case {
 	case recurring.CaseNothingDue:
@@ -142,15 +185,20 @@ func (s sheet) paidOn(due recurring.Due) time.Time {
 	return due.Day
 }
 
-// drops are the payments that make the line fall.
-func (s sheet) drops() []design.LineDrop {
+// drops are the payments that make the line fall. The one that is tried hangs on its new day.
+func (p *page) drops(t *rx.Track, s sheet) []design.LineDrop {
 	var out []design.LineDrop
+	tried, moved, trying := p.trial.moved(t)
 	for _, due := range s.Forecast.Events {
 		if due.Value == nil || isIncome(due) {
 			continue
 		}
 		if amount, err := due.Value.AbsChecked(); err == nil {
-			out = append(out, design.LineDrop{Day: s.paidOn(due), Name: due.Name, Amount: amount})
+			day := s.paidOn(due)
+			if trying && nameOf(due) == nameOf(tried) {
+				day = moved.Day
+			}
+			out = append(out, design.LineDrop{Day: day, Name: due.Name, Amount: amount})
 		}
 	}
 	return out

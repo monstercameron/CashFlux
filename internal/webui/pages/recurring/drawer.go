@@ -42,7 +42,7 @@ func (p *page) record(ctx context.Context, at panel) (record, error) {
 	case !at.adds():
 		out.detail, out.err = p.area.Item(ctx, at.id)
 	}
-	if out.err == nil && at.verb != openVerb || at.adds() {
+	if out.err == nil && at.verb != openVerb && at.verb != moveVerb || at.adds() {
 		out.choices, out.err = p.area.Choices(ctx)
 	}
 	return out, nil
@@ -76,6 +76,8 @@ func (p *page) drawer(ctx context.Context) h.Node {
 				return p.form(ctx, loaded)
 			case at.verb == payVerb:
 				return p.payment(ctx, loaded)
+			case at.verb == moveVerb:
+				return p.moving(ctx, loaded.detail)
 			case at == panel{openVerb, checkID}:
 				return p.check(ctx)
 			case at == panel{openVerb, sumID}:
@@ -100,7 +102,7 @@ func (p *page) drawer(ctx context.Context) h.Node {
 // readOnly is what somebody who may not change anything sees at the address of a form.
 func (p *page) readOnly(ctx context.Context, loaded record) h.Node {
 	switch loaded.panel.verb {
-	case payVerb:
+	case payVerb, moveVerb:
 		return p.subject(ctx, loaded.panel)
 	case priceVerb:
 		return p.price(ctx, loaded.panel.id)

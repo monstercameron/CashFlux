@@ -125,7 +125,11 @@ func standing(ctx context.Context, s sheet, d recurring.Detail) []design.Sentenc
 // dayRow is a due date below the name of its item.
 func dayRow(ctx context.Context, s sheet, due recurring.Due) design.Row {
 	day := dayFact(ctx, s.Today, due)
-	return design.Row{ID: keyOf(due), Title: day.Text, Total: &kernel.Total{Amount: due.Amount}, Signed: true}
+	out := design.Row{ID: keyOf(due), Title: day.Text, Total: &kernel.Total{Amount: due.Amount}, Signed: true}
+	if !due.MovedFrom.IsZero() {
+		out.Facts = append(out.Facts, movedFact(ctx, s.Today, due))
+	}
+	return out
 }
 
 // coming are the next due dates. The first one has its button at the top of the drawer.
@@ -146,7 +150,7 @@ func (p *page) past(ctx context.Context, s sheet, d recurring.Detail) h.Node {
 			row.Total = &kernel.Total{Amount: *due.Paid}
 		}
 		if due.Over != nil {
-			row.Facts = []design.Fact{{Text: i18n.T(ctx, "web.recurring.fact.over", i18n.Str("amount", design.AmountText(*due.Over))), Tone: design.Watch}}
+			row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.recurring.fact.over", i18n.Str("amount", design.AmountText(*due.Over))), Tone: design.Watch})
 		}
 		if id := due.TransactionID; id != "" {
 			row.Href = transaction(id)
@@ -221,6 +225,7 @@ func (p *page) itemMenu(ctx context.Context, item recurring.Detail) []widgets.Me
 		if due.BillID != "" {
 			add("already", func() { p.markPaid(ctx, *due) })
 		}
+		out = append(out, p.moveEntries(ctx, *due)...)
 	}
 	if item.Paused {
 		add("resume", func() { p.pause(ctx, item.ID, item.Name, false) })

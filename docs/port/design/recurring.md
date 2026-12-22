@@ -213,9 +213,10 @@ The page in `internal/webui/pages/recurring` has sections 1 to 8, on the interfa
 - **Late payments** are three at first, then "Show 2 more late payments". The other groups show six rows and never cut a day in two, because the last row of a day says what is left after all of it.
 - **"Costs more than last time"** is a panel beside the list, with three prices and a link to the rest.
 - **A row and its day** on the line light each other up.
+- **A payment on another day.** "Try a payment on another day" at the picture, or "Try another day" in the menu of a bill, puts a slider above the line. The line, its message and its mark follow it at once, the plan stays behind as a lighter line, and one sentence says how much higher or lower the lowest point is. The page says before and after that nothing is changed yet. "Plan it for this day" moves the payment; for one that cannot be moved, a to-do can be made of it. The address keeps it: `?try=<bill id>&was=<due day>&on=<day tried>`.
+- **Move, put back, leave out once.** They stand in the menu of a bill and of its next payment. "Move payment" asks for the day in a small form that names the first and last day allowed (`?move=<item id>`). A moved payment says from which day, one that is left out stays in the list and says so. Only the next payment can be moved, and the ones after it stay where they are. For a bill that is collected, the form adds that the biller has to be asked too.
 
 Not in it yet:
 
-- **A payment on another day**, tried with a slider above the line, and then moved, or left out once. It waits for the kernel.
 - **Paydays on the line** as marks that rise. They wait for a shared part.
 - **The line of the amount to keep** as a line of its own in the picture. The answer says it in words.

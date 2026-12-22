@@ -2,10 +2,11 @@
 
 // Package recurring is the page that says what is about to leave the accounts and whether the money
 // will be there. page.go holds the page, look.go what its address asks for, answer.go what it says
-// first, cash.go the picture below it and day.go one day of that, ahead.go, calendar.go and items.go
-// its three views, dues.go a row of the first two, commands.go what a press does, and drawer.go which
-// drawer is open. record.go is the one that reads an item, form.go and pay.go those that ask for
-// something, check.go and price.go what the app noticed, and sums.go what explains.
+// first, cash.go the picture below it, day.go one day of that, try.go and slider.go a payment on
+// another day, and move.go what puts it there. ahead.go, calendar.go and items.go are its three views,
+// dues.go a row of the first two, commands.go what a press does, and drawer.go which drawer is open.
+// record.go is the one that reads an item, form.go and pay.go those that ask for something, check.go
+// and price.go what the app noticed, and sums.go what explains.
 package recurring
 
 import (
@@ -35,6 +36,7 @@ type page struct {
 	folded *rx.Signal[map[string]bool]
 	// whole holds the stretches that show all their rows.
 	whole *rx.Signal[map[string]bool]
+	trial *trial
 	// pointed is the day somebody points at, in the picture or in a list.
 	pointed *rx.Signal[string]
 }
@@ -58,6 +60,7 @@ func Page(area recurring.API) router.PageFunc {
 		})
 		p.choices = design.Read(ctx, area.Choices)
 		p.opened = design.ReadBy(ctx, panelAt(rc), p.record)
+		p.trial = p.tries(ctx)
 		add := widgets.Action{ID: "add", Label: kit.Msg("web.recurring.add"), Href: panel{openVerb, design.OpenNew}.href()}
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{

@@ -93,6 +93,8 @@ func dayFact(ctx context.Context, today time.Time, due recurring.Due) design.Fac
 		return design.Fact{Text: i18n.T(ctx, "web.recurring.fact.entered", day)}
 	case recurring.Unconfirmed:
 		return design.Fact{Text: i18n.T(ctx, "web.recurring.fact.unknown", day)}
+	case recurring.Skipped:
+		return design.Fact{Text: i18n.T(ctx, "web.recurring.fact.skipped", day)}
 	case recurring.Settled:
 		if due.PaidOn.IsZero() {
 			return design.Fact{Text: i18n.T(ctx, "web.recurring.fact.paid"), Tone: design.Good}
@@ -102,9 +104,17 @@ func dayFact(ctx context.Context, today time.Time, due recurring.Due) design.Fac
 	return design.Fact{Text: i18n.T(ctx, "web.recurring.fact.day", day)}
 }
 
+// movedFact says on which day a payment would be if nobody had moved it.
+func movedFact(ctx context.Context, today time.Time, due recurring.Due) design.Fact {
+	return design.Fact{Text: i18n.T(ctx, "web.recurring.fact.moved", i18n.Str("day", design.Day(ctx, due.MovedFrom, today)))}
+}
+
 func dueFacts(ctx context.Context, today time.Time, due recurring.Due) []design.Fact {
 	out := []design.Fact{dayFact(ctx, today, due)}
 	add := func(text string, tone design.Tone) { out = append(out, design.Fact{Text: text, Tone: tone}) }
+	if !due.MovedFrom.IsZero() {
+		out = append(out, movedFact(ctx, today, due))
+	}
 	if due.Missed > 0 {
 		add(plural(ctx, "web.recurring.fact.missed", due.Missed), design.Watch)
 	}

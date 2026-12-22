@@ -82,7 +82,7 @@ func (p *page) stretch(ctx context.Context, s sheet, stretch recurring.Stretch, 
 	}
 	if n := len(dues) - first; n > 1 && !whole {
 		dues = dues[:first]
-		out.More = &widgets.Action{ID: "more-" + id, Label: kit.Lit(plural(ctx, more, n)), OnClick: func() { mark(p.whole, id, true) }}
+		out.More = &widgets.Action{ID: "more-" + id, Label: kit.Lit(plural(ctx, more, n)), Variant: kit.Ghost, OnClick: func() { mark(p.whole, id, true) }}
 	}
 	out.Rows = p.dues(ctx, s, dues)
 	return out

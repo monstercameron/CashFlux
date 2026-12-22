@@ -155,19 +155,23 @@ func (p *page) finding(ctx context.Context, s sheet, f recurring.Found) design.R
 // weekly are the rhythms whose day is one of the week.
 var weekly = []recurring.Rhythm{"weekly", "biweekly", recurring.EveryFourWeeks}
 
-// evidence says why the app thinks that something repeats.
+// evidence says why the app thinks that something repeats. Only a monthly rhythm names its day of the
+// month: over a quarter or a year the day wanders too much to say anything.
 func evidence(ctx context.Context, s sheet, f recurring.Found) string {
 	args := []i18n.Arg{
 		i18n.Str("often", often(ctx, string(f.Rhythm), true)), i18n.Str("amount", size(f.Amount)), i18n.Str("last", design.Day(ctx, f.Last, s.Today)),
 	}
-	key := "web.recurring.seen.monthDay"
+	key := "web.recurring.seen.times"
 	switch {
 	case f.Changed:
 		key = "web.recurring.seen.changed"
 	case slices.Contains(weekly, f.Rhythm):
 		key, args = "web.recurring.seen.weekDay", append(args, i18n.Str("weekday", time.Weekday(f.Day%7).String()))
-	default:
-		args = append(args, i18n.Int("day", f.Day))
+	case f.Rhythm == monthly:
+		key, args = "web.recurring.seen.monthDay", append(args, i18n.Int("day", f.Day))
+	}
+	if f.Amount.IsPositive() {
+		key += ".in"
 	}
 	return plural(ctx, key, f.Count, args...)
 }
