@@ -168,7 +168,7 @@ func TestImportUXReviewAutoShownAndFooter(t *testing.T) {
 		t.Fatal("review has two commit actions")
 	}
 	save := findByTestID(f, "button", "flip-save")
-	if save == nil || !isDisabled(save) || save.Text() != uistate.T("importux.importMany", 0) {
+	if save == nil || !isDisabled(save) || save.Text() != "Choose an account (3)" {
 		t.Fatal("review footer must wait for an account selection")
 	}
 	smartImportPickAccount(t, f, current, "acct-2")

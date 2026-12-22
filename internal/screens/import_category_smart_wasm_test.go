@@ -87,7 +87,7 @@ func TestImportSmartPlusSendsAggregatedHistoryToAI(t *testing.T) {
 	current().appendRows([]extract.Row{{Date: "2026-03-01", Description: "merchant02", Amount: "-1.00"}})
 	f.Stabilize()
 	findByTestID(f, "button", "suggest-categories-ai").Click()
-	if dialog() == nil || !strings.Contains(dialog().Message, "counts of closely matching past category choices") || calls.Length() != 0 {
+	if dialog() == nil || !strings.Contains(dialog().Message, "past match counts") || calls.Length() != 0 {
 		t.Fatal("Smart+ must disclose history before an AI request")
 	}
 	dialog().OnResult(true, "")

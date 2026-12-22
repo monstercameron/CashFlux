@@ -415,8 +415,10 @@ func TestCSADDStorageFailureUsesCatalogAndKeepsFormOpen(t *testing.T) {
 	}
 	byTestID(f, "form", "budget-add-form").Dispatch("onsubmit", render.Event{})
 	f.Stabilize()
+	// Who may change something is read from the household too, and when that cannot be read, nobody may
+	// (apphost.Acting). So this refusal comes before the failing write, in the kernel's wording.
 	message := f.ByID("budget-err")
-	if message == nil || message.Text() != uistate.T("budgets.writeFailed") || done != 0 {
+	if message == nil || message.Text() != uistate.T("kernel.forbidden") || done != 0 {
 		t.Fatal(message, done, f.Text())
 	}
 }

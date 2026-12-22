@@ -22,7 +22,14 @@ func transactionWriteTestApp(t *testing.T, rows ...domain.Transaction) *appstate
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = app.Store().Close() })
+	// A merge is done by the kernel, which works on the open dataset.
+	previous := appstate.Default
+	appstate.Default = app
+	t.Cleanup(func() { appstate.Default = previous; _ = app.Store().Close() })
+	if err := app.PutAccount(domain.Account{ID: "checking", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset,
+		Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, Currency: "USD", OpeningBalance: money.New(0, "USD")}); err != nil {
+		t.Fatal(err)
+	}
 	for _, row := range rows {
 		if err := app.Store().PutTransaction(row); err != nil {
 			t.Fatal(err)
