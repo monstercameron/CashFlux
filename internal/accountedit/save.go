@@ -49,7 +49,7 @@ func (h Holders) Hold(accountID string) bool {
 		slices.ContainsFunc(h.Holdings, func(v domain.Holding) bool { return v.AccountID == accountID }) ||
 		slices.ContainsFunc(h.Sales, func(v domain.RealizedSale) bool { return v.AccountID == accountID }) ||
 		slices.ContainsFunc(h.Recurring, func(v domain.Recurring) bool { return v.AccountID == accountID }) ||
-		slices.ContainsFunc(h.Earmarks, func(v domain.Earmark) bool { return v.DestinationID == accountID }) ||
+		slices.ContainsFunc(h.Earmarks, func(v domain.Earmark) bool { return v.DestinationID == accountID || v.FromID == accountID }) ||
 		slices.ContainsFunc(h.DebtPayments, func(v domain.DebtPaymentLink) bool { return v.DebtAccountID == accountID }) ||
 		slices.ContainsFunc(h.Sweeps, func(v domain.SweepRule) bool {
 			return v.SourceAccountID == accountID || v.DestAccountID == accountID

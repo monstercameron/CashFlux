@@ -159,6 +159,18 @@ func TestReserved(t *testing.T) {
 	if err != nil || got != money.New(18_00, "USD") {
 		t.Errorf("reserved = %v, %v, want 18.00", got, err)
 	}
+	planned := func(from, to string, amount money.Money) domain.Earmark {
+		e := earmark(to, amount)
+		e.FromID = from
+		return e
+	}
+	// The money for the card is still here. What comes from elsewhere is not here yet.
+	got, err = Reserved(account, nil, []domain.Earmark{
+		planned("a", "card", money.New(600_00, "USD")), planned("a", "b", money.New(50_00, "USD")), planned("b", "a", money.New(9_00, "USD")),
+	}, rates)
+	if err != nil || got != money.New(650_00, "USD") {
+		t.Errorf("with transfers that wait, reserved = %v, %v, want 650.00", got, err)
+	}
 	yen := money.New(1, "JPY")
 	most := money.New(math.MaxInt64, "USD")
 	for name, c := range map[string]struct {
@@ -168,6 +180,7 @@ func TestReserved(t *testing.T) {
 		"a goal in a currency without a rate": {[]domain.Goal{goal(yen)}, nil},
 		"a plan in a currency without a rate": {nil, []domain.Earmark{earmark("a", yen)}},
 		"more than there can be":              {[]domain.Goal{goal(most)}, []domain.Earmark{earmark("a", most)}},
+		"more than can leave":                 {nil, []domain.Earmark{planned("a", "b", most), planned("a", "c", most)}},
 	} {
 		if got, err := Reserved(account, c.goals, c.earmarks, rates); err == nil {
 			t.Errorf("%s: %v without an error", name, got)

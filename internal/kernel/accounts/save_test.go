@@ -238,13 +238,15 @@ func TestEditKeepsRecordedAmountsMeaningful(t *testing.T) {
 	f, api := household(t)
 	kerneltest.Seed(t, f, kernel.Holdings, domain.Holding{ID: "h", AccountID: "savings"})
 	kerneltest.Seed(t, f, kernel.BalanceSnapshots, domain.BalanceSnapshot{ID: "p1", AccountID: "spare", BalanceMinor: 1, Currency: "USD", AsOf: day(1)})
+	kerneltest.Seed(t, f, kernel.Accounts, asset("jar", "Jar", domain.TypeCash))
+	kerneltest.Seed(t, f, kernel.Earmarks, domain.Earmark{ID: "plan", FromID: "jar", DestinationID: "card", Amount: money.New(5_00, "USD"), Currency: "USD"})
 	toEuro := func(id string) error {
 		change := edit(t, api, id)
 		change.Currency, change.Opening = "EUR", money.New(120_00, "EUR")
 		_, err := api.Edit(t.Context(), change)
 		return err
 	}
-	for _, id := range []string{"checking", "savings"} {
+	for _, id := range []string{"checking", "savings", "jar"} {
 		if got := problemCodes(t, toEuro(id)); !reflect.DeepEqual(got, []string{"currency=accounts.problem.currencyFixed"}) {
 			t.Errorf("%s: problems = %v", id, got)
 		}

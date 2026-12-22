@@ -55,6 +55,19 @@ func TestSweepsSuggestWhatCanLeave(t *testing.T) {
 	}
 }
 
+// Of 2,000.00 with 500.00 to keep, 600.00 is for the card and only waits for the transfer. The sweep
+// offered 1,500.00, so that paying the card took what was to be kept (#690).
+func TestSweepsLeaveWhatIsMeantForAnotherAccount(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "salary", AccountID: "checking", Date: day(5), Amount: usd(1914_00), Desc: "Salary"})
+	kerneltest.Seed(t, f, kernel.SweepRules, domain.SweepRule{ID: "rest", SourceAccountID: "checking", DestAccountID: "savings", KeepMinor: 500_00, Enabled: true})
+	kerneltest.Seed(t, f, kernel.Earmarks, domain.Earmark{ID: "plan", FromID: "checking", DestinationID: "card", DestinationKind: domain.EarmarkKindDebt, Amount: usd(600_00), Currency: "USD"})
+	got := sweeps(t, api).Suggestions
+	if len(got) != 1 || got[0].Balance != usd(2000_00) || got[0].Reserved != usd(600_00) || got[0].Amount != usd(900_00) {
+		t.Errorf("suggested %+v, want 900.00", got)
+	}
+}
+
 func TestApprovedSweepWaitsForItsNextTurn(t *testing.T) {
 	f, api := sweeping(t)
 	asked := sweeps(t, api).Suggestions[0]

@@ -18,6 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/savings"
 	"github.com/monstercameron/CashFlux/internal/transfer"
+	"github.com/monstercameron/CashFlux/internal/waiting"
 )
 
 // Fits reports whether a rule can move money from one account to the other: from holds cash, both are
@@ -46,22 +47,34 @@ func parseDay(text string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// Reserved returns how much of an account is set aside for goals and other plans. It fails when a
-// part of it cannot be converted, because sweeping would then take money that is spoken for.
+// Reserved returns how much of an account is set aside for goals and other plans. A transfer that was
+// decided and not made yet counts where the money still is (#690). An entry of an older version does
+// not say where that is, and counts at the account it is for. It fails when a part of it cannot be
+// converted, because sweeping would then take money that is spoken for.
 func Reserved(account domain.Account, all []domain.Goal, earmarks []domain.Earmark, rates currency.Rates) (money.Money, error) {
 	position := goals.BuildAccountReservations(all, []domain.Account{account}, nil, rates).ByAccount[account.ID]
 	if !position.ReservedKnown {
 		return money.Money{}, position.Err
 	}
-	total := position.Reserved
+	var aside []money.Money
+	var leaving []domain.Earmark
 	for _, earmark := range earmarks {
-		if earmark.DestinationID != account.ID {
-			continue
+		switch {
+		case earmark.FromID == account.ID:
+			leaving = append(leaving, earmark)
+		case earmark.FromID == "" && earmark.DestinationID == account.ID:
+			aside = append(aside, waiting.Amount(earmark))
 		}
-		amount := earmark.Amount
-		if amount.Currency == "" {
-			amount.Currency = earmark.Currency
-		}
+	}
+	leaves, err := waiting.Leaving(leaving, func(string, string) money.Money { return money.Money{} })
+	if err != nil {
+		return money.Money{}, fmt.Errorf("money that leaves %q: %w", account.ID, err)
+	}
+	if amount, ok := leaves[account.ID]; ok {
+		aside = append(aside, amount)
+	}
+	total := position.Reserved
+	for _, amount := range aside {
 		converted, err := rates.Convert(amount, account.Currency)
 		if err != nil {
 			return money.Money{}, fmt.Errorf("money set aside in %q: %w", account.ID, err)
