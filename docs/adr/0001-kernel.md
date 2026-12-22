@@ -47,7 +47,7 @@ Read `internal/kernel/doc.go` first. In short:
 `internal/kernel/events` is the reference. Copy its shape.
 
 1. **One interface.** `api.go` holds `type API interface`, the types that cross it and the problem codes. `New(k *kernel.Kernel) API` returns it. The implementation is unexported.
-2. **Names.** Queries are nouns (`Page`, `Statement`). Commands are plain verbs (`Add`, `Edit`, `Remove`, `Archive`). A type is not named after its package: `events.Draft`, not `events.EventDraft`.
+2. **Names.** Queries are nouns (`Page`, `Statement`). Commands are plain verbs (`Add`, `Edit`, `Remove`, `Archive`). A type is not named after its package: `events.Draft`, not `events.EventDraft`. A field or argument that holds a record's id ends in `ID`, or `IDs` for several: `GoalID` is an id, `Goal` is a name or a record. A query with more than two arguments, or one that will get more, takes a `View`.
 3. **Queries return what a page shows**, already sorted, filtered, totalled and classified, in types of the area's own. Pages do no arithmetic, comparison of dates or picking of colours by amount: return the classification (`Status`), not the ingredients.
 4. **Values, not text.** Return `money.Money`, days and codes. Wording, formatting and icons belong to the page. A rejected input is a `kernel.Problem` whose code is the copy key.
 5. **Ids come from the caller**, taken with `kernel.NewID` when a form opens, and new records go through `kernel.Create`. Submitting twice is then harmless. Links between records get ids made from both ends.
@@ -58,6 +58,7 @@ Read `internal/kernel/doc.go` first. In short:
 10. **Areas do not import each other.** Share a calculation through a pure package. React to another area's change with a hook.
 11. **Errors** wrap one of the kinds in `errors.go`. Return a `Notice` when the command decided something the person should know, such as a fund skipped for want of an exchange rate. Never only log it.
 12. **Logs** name records by id. No names, amounts, payees or notes.
+13. **The kernel reads what the household has saved.** A page passes what the person is looking at (days, member, filters), never a saved preference such as the first day of the week. Two areas that show the same figure then cannot disagree.
 
 Every area already exists as an empty package and is registered in `internal/kernel/apphost`. Fill in `api.go`, `service.go` and `hooks.go`; `Reactions` and `Invariants` return the area's hooks, and `apphost/hooks.go` fixes the order they run in.
 
