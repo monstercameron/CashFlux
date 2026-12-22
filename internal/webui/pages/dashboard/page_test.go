@@ -166,7 +166,7 @@ func TestTilesToAdd(t *testing.T) {
 	}
 	s := h.open(t, "/")
 	for _, text := range []string{
-		"Everyday checking", "Groceries took 100% of what you spent in March.", "1 of 1 goal is on track.", "$0 of $600", "by September 2026",
+		"Everyday checking", "Groceries took 100% of what you spent in March.", "1 of 1 goal is on track.", "$0 of $700", "by September 2026",
 		"You will have about $2,466 in 30 days.",
 	} {
 		s.WaitFor(text, has(s, text))

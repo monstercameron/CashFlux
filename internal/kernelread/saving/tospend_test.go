@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: MIT
+
+package saving_test
+
+import (
+	"math"
+	"math/rand/v2"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/safespend"
+)
+
+func toSpend(t *testing.T, b saving.Book, view saving.View) saving.ToSpend {
+	t.Helper()
+	out, err := b.ToSpend(view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// dated is a goal that asks for an amount a month: a seventh of what it wants, from March to September.
+func dated(id string, owner string, part int64) domain.Goal {
+	return domain.Goal{ID: id, Name: id, OwnerID: owner, Scope: domain.ScopeShared, TargetAmount: usd(7 * part), CurrentAmount: usd(0), TargetDate: day(9, 18)}
+}
+
+// household has $5,000 in checking and €100 in savings, with something of every part.
+func household(t *testing.T) *kerneltest.Fixture {
+	t.Helper()
+	f := home(t, account("chk", domain.TypeChecking, usd(500000)), account("sav", domain.TypeSavings, in("EUR", 10000)), account("fund", domain.TypeInvestment, usd(900000)))
+	kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "ann", Name: "Ann"}, domain.Member{ID: "ben", Name: "Ben"})
+	kerneltest.Seed(t, f, kernel.Recurring, bill("rent", usd(-40000), day(3, 31)), bill("late", usd(-30000), day(3, 10)))
+	loose := goal("loose", money.Money{})
+	loose.AccountID, loose.CurrentAmount = "chk", usd(80000)
+	kerneltest.Seed(t, f, kernel.Goals, goal("car", usd(50000)), dated("trip", "ann", 10000), loose)
+	kerneltest.Seed(t, f, kernel.Earmarks, domain.Earmark{ID: "later", FromID: "chk", DestinationID: "fund", DestinationKind: domain.EarmarkKindAccount, Amount: usd(700), Currency: "USD"})
+	return f
+}
+
+func TestToSpendNamesEveryPart(t *testing.T) {
+	s := toSpend(t, read(t, household(t)), saving.View{})
+	for name, part := range map[string]struct {
+		got  kernel.Total
+		want int64
+	}{
+		"cash": {s.Cash, 512500}, "late": {s.Late, 30000}, "bills": {s.Bills, 40000}, "aside": {s.Aside, 50000}, "goals": {s.Goals, 10000},
+		"planned": {s.Planned, 700}, "left": {s.Left, 381800}, "loose": {s.Loose, 80000},
+	} {
+		if part.got.Amount != usd(part.want) || !part.got.Complete() {
+			t.Errorf("%s: %+v, want %d", name, part.got, part.want)
+		}
+	}
+	if s.Verdict != safespend.Free || s.Lacking != usd(0) || !s.Until.Equal(day(3, 31)) || len(s.Accounts) != 2 || len(s.Owed.All()) != 2 {
+		t.Errorf("%+v", s)
+	}
+}
+
+// For one member, what is set aside in the accounts in view counts whoever owns the goal, and only the
+// goals in view ask for something.
+func TestToSpendOfOneMember(t *testing.T) {
+	b := read(t, household(t))
+	bens := func(g domain.Goal) bool { return g.OwnerID != "ann" }
+	s := toSpend(t, b, saving.View{Goal: bens})
+	if s.Aside.Amount != usd(50000) || s.Goals.Amount != usd(0) || s.Left.Amount != usd(391800) {
+		t.Errorf("without Ann's goals: %+v", s)
+	}
+	s = toSpend(t, b, saving.View{Account: func(id string) bool { return id == "sav" }, Goal: bens})
+	if s.Cash.Amount != usd(12500) || s.Left.Amount != usd(12500) || !s.Loose.Amount.IsZero() || len(s.Accounts) != 1 || len(s.Owed.All()) != 0 {
+		t.Errorf("only the savings: %+v", s)
+	}
+	s = toSpend(t, b, saving.View{Account: func(string) bool { return false }})
+	if len(s.Accounts) != 0 || !s.Cash.Amount.IsZero() {
+		t.Errorf("no account: %+v", s)
+	}
+}
+
+// Whatever has no exchange rate is named, and never counts as nothing.
+func TestToSpendNamesWhatHasNoRate(t *testing.T) {
+	f := household(t)
+	kerneltest.Seed(t, f, kernel.Accounts, account("swiss", domain.TypeSavings, in("CHF", 700)))
+	yen := bill("yen", in("JPY", -900), day(3, 20))
+	kerneltest.Seed(t, f, kernel.Recurring, yen)
+	kerneltest.Seed(t, f, kernel.Goals, goal("won", in("KRW", 5000)))
+	s := toSpend(t, read(t, f), saving.View{})
+	if s.Cash.Amount != usd(512500) || !slices.Equal(s.Cash.Missing, []string{"CHF"}) || !slices.Equal(s.Bills.Missing, []string{"JPY"}) ||
+		!slices.Equal(s.Aside.Missing, []string{"KRW"}) || !slices.Equal(s.Left.Missing, []string{"CHF", "JPY", "KRW"}) {
+		t.Errorf("%+v", s)
+	}
+	// The amounts that have a rate still count.
+	if s.Aside.Amount != usd(50000) || s.Left.Amount != usd(381800) {
+		t.Errorf("%+v", s)
+	}
+}
+
+// Setting money aside this month moves it from what goals ask for to what is set aside, and leaves the
+// same to spend.
+func TestSettingAsideLeavesTheSameToSpend(t *testing.T) {
+	b := read(t, household(t))
+	before := toSpend(t, b, saving.View{})
+	for _, amount := range []int64{1, 3000, 10000} {
+		goals := slices.Clone(b.All)
+		i := slices.IndexFunc(goals, func(g domain.Goal) bool { return g.ID == "trip" })
+		goals[i].Allocations = []domain.GoalAllocation{{AccountID: "chk", Amount: usd(amount)}}
+		goals[i].Contributions = []domain.GoalContribution{{ID: "x", Amount: usd(amount), At: day(3, 18)}}
+		with, err := b.With(goals)
+		if err != nil {
+			t.Fatal(err)
+		}
+		after := toSpend(t, with, saving.View{})
+		if after.Left.Amount != before.Left.Amount || after.Aside.Amount != usd(50000+amount) || after.Goals.Amount != usd(10000-amount) {
+			t.Errorf("after setting %d aside: %+v", amount, after)
+		}
+	}
+}
+
+// Goals, Accounts and Home count the same money as set aside: per account what goalplan.Room says, and
+// at most what is in it.
+func TestRoomAndToSpendAgreeOnWhatIsSetAside(t *testing.T) {
+	random := rand.New(rand.NewPCG(5, 84))
+	f := home(t, account("a", domain.TypeChecking, usd(100000)), account("b", domain.TypeSavings, usd(20000)), account("c", domain.TypeCash, usd(-500)))
+	book := read(t, f)
+	for range 400 {
+		var all []domain.Goal
+		for i := range random.IntN(6) {
+			g := goal(string(rune('m'+i)), money.Money{})
+			g.Archived = random.IntN(4) == 0
+			if random.IntN(4) == 0 {
+				g.PausedUntil = day(6, 1)
+			}
+			if random.IntN(4) == 0 {
+				g.TargetAmount = usd(1)
+			}
+			for _, id := range []string{"a", "b", "c"} {
+				if random.IntN(2) == 0 {
+					g.Allocations = append(g.Allocations, domain.GoalAllocation{AccountID: id, Amount: in([]string{"USD", "EUR"}[random.IntN(2)], random.Int64N(40000))})
+				}
+			}
+			all = append(all, g)
+		}
+		b, err := book.With(all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := int64(0)
+		for _, id := range []string{"a", "b", "c"} {
+			room, _ := b.Holder(id)
+			want += min(max(room.Balance.Amount, 0), room.Aside.Amount)
+		}
+		if got := toSpend(t, b, saving.View{}).Aside; got.Amount != usd(want) || !got.Complete() {
+			t.Fatalf("Goals says %d and Home %+v for %+v", want, got, all)
+		}
+	}
+}
+
+func TestToSpendDoesNotFit(t *testing.T) {
+	b, err := read(t, home(t, account("chk", domain.TypeChecking, usd(100)))).With([]domain.Goal{dated("a", "ann", math.MaxInt64/8), dated("b", "ann", math.MaxInt64/8)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.All[0].TargetDate, b.All[1].TargetDate = day(3, 31), day(3, 31)
+	if _, err := b.ToSpend(saving.View{}); err == nil {
+		t.Error("a sum that does not fit is told as if it did")
+	}
+}
+
+func TestEverydayLeavesTheBillsOut(t *testing.T) {
+	f := home(t, account("chk", domain.TypeChecking, usd(500000)))
+	usual(t, f, 300000, 100000)
+	kerneltest.Seed(t, f, kernel.Recurring, bill("rent", usd(-60000), day(3, 31)))
+	var paid []domain.Transaction
+	for i, d := range []time.Time{day(-0, 2), day(1, 2), day(2, 2)} {
+		id := string(rune('a' + i))
+		paid = append(paid, domain.Transaction{ID: "rent-" + id, AccountID: "chk", Date: d, Amount: usd(-60000), Payee: " the RENT "},
+			domain.Transaction{ID: "auto-" + id, AccountID: "chk", Date: d, Amount: usd(-3000), Payee: "Net", Source: domain.TxnSourceRecurring})
+	}
+	kerneltest.Seed(t, f, kernel.Transactions, paid...)
+	b := read(t, f)
+	everyday, err := b.Everyday()
+	if err != nil || everyday == nil || *everyday != usd(100000) || b.Month.Spending != usd(163000) {
+		t.Errorf("%v of %v, %v", everyday, b.Month.Spending, err)
+	}
+	if none, err := read(t, home(t)).Everyday(); err != nil || none != nil {
+		t.Errorf("without a usual month: %v, %v", none, err)
+	}
+}
+
+func TestPaydayIsTheNextIncomeAfterToday(t *testing.T) {
+	f := home(t, account("chk", domain.TypeChecking, usd(500000)))
+	if at, err := read(t, f).Payday(40); err != nil || !at.IsZero() {
+		t.Errorf("without income: %v, %v", at, err)
+	}
+	kerneltest.Seed(t, f, kernel.Recurring, bill("today", usd(100000), day(3, 18)), bill("pay", usd(100000), day(3, 27)), bill("rent", usd(-60000), day(3, 20)))
+	for days, want := range map[int]time.Time{40: day(3, 27), 9: day(3, 27), 8: {}} {
+		if at, err := read(t, f).Payday(days); err != nil || !at.Equal(want) {
+			t.Errorf("within %d days: %v, %v", days, at, err)
+		}
+	}
+}

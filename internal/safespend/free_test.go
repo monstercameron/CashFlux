@@ -4,20 +4,16 @@ package safespend
 
 import (
 	"math"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-func TestUntilAndSetAsides(t *testing.T) {
+func TestUntil(t *testing.T) {
 	day := func(m time.Month, d int) time.Time { return time.Date(2026, m, d, 0, 0, 0, 0, time.UTC) }
 	for today, want := range map[time.Time]time.Time{
 		day(3, 18).Add(22 * time.Hour): day(3, 31), day(3, 31): day(3, 31), day(2, 1): day(2, 28), day(12, 31): day(12, 31),
@@ -26,60 +22,78 @@ func TestUntilAndSetAsides(t *testing.T) {
 			t.Errorf("%s: %s", today, got)
 		}
 	}
-	goals := []domain.Goal{
-		{ID: "plain", TargetAmount: money.New(12000, "USD"), CurrentAmount: money.New(0, "USD"), TargetDate: day(9, 18)},
-		{ID: "euro", TargetAmount: money.New(12000, "EUR"), CurrentAmount: money.New(0, "EUR"), TargetDate: day(9, 18)},
-		{ID: "archived", Archived: true, TargetAmount: money.New(12000, "USD"), CurrentAmount: money.New(0, "USD"), TargetDate: day(9, 18)},
-		{ID: "no day", TargetAmount: money.New(12000, "USD"), CurrentAmount: money.New(0, "USD")},
+}
+
+// vectors reads a table that formal/lean/generate/SafeSpend.lean wrote: numbers, with a word in one column.
+func vectors(t *testing.T, file string, word int, check func(line, word string, n []int64)) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "formal", "lean", "vectors", file))
+	if err != nil {
+		t.Fatal(err)
 	}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
-	amounts, err := SetAsides(goals, day(3, 18))
-	if err != nil || !reflect.DeepEqual(amounts, []money.Money{money.New(2000, "USD"), money.New(2000, "EUR")}) {
-		t.Errorf("goals: %v, %v", amounts, err)
-	}
-	if total, err := GoalContributionsProratedChecked(goals, day(3, 18), rates); err != nil || total != 6000 {
-		t.Errorf("goals: %d, %v", total, err)
-	}
-	goals[0].CurrentAmount.Currency = "JPY"
-	goals[0].CurrentAmount.Amount = 5
-	if _, err := SetAsides(goals, day(3, 18)); err == nil {
-		t.Error("a goal that cannot be worked out was left out without a word")
+	for line := range strings.Lines(string(raw)) {
+		text, n := "", []int64(nil)
+		for i, field := range strings.Split(strings.TrimSpace(line), "\t") {
+			if i == word {
+				text = field
+				continue
+			}
+			v, err := strconv.ParseInt(field, 10, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			n = append(n, v)
+		}
+		check(line, text, n)
 	}
 }
 
 // TestJudgeMatchesTheProvedModel compares with formal/lean/CashFlux/SafeSpend.lean, where it is
 // proved that nothing is free to spend while bills or goals are uncovered.
 func TestJudgeMatchesTheProvedModel(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", "formal", "lean", "vectors", "verdicts.tsv"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	seen := map[Verdict]int{}
-	for line := range strings.Lines(string(raw)) {
-		v := strings.Split(strings.TrimSuffix(line, "\n"), "\t")
-		if len(v) != 6 {
-			t.Fatalf("%q has %d fields", line, len(v))
-		}
-		var n [6]int64
-		for _, i := range []int{0, 1, 2, 4, 5} {
-			if n[i], err = strconv.ParseInt(v[i], 10, 64); err != nil {
-				t.Fatal(err)
-			}
-		}
-		verdict, left, lacking, err := Judge(n[0], n[1], n[2])
-		if err != nil || string(verdict) != v[3] || left != n[4] || lacking != n[5] {
+	vectors(t, "verdicts.tsv", 4, func(line, word string, n []int64) {
+		verdict, left, lacking, err := Parts{Cash: n[0], Bills: n[1], Aside: n[2], Goals: n[3]}.Judge()
+		if err != nil || string(verdict) != word || left != n[4] || lacking != n[5] {
 			t.Fatalf("%q: %s, %d, %d, %v", line, verdict, left, lacking, err)
 		}
 		seen[verdict]++
-	}
-	for _, verdict := range []Verdict{Free, Spent, GoalsShort, Short} {
+	})
+	for _, verdict := range []Verdict{Free, Spent, GoalsShort, AsideShort, Short} {
 		if seen[verdict] < 20 {
 			t.Errorf("%s was compared only %d times", verdict, seen[verdict])
 		}
 	}
-	for _, c := range [][3]int64{{math.MinInt64, 1, 0}, {math.MinInt64 + 1, 1, 1}, {math.MinInt64, 0, 0}} {
-		if _, _, _, err := Judge(c[0], c[1], c[2]); err == nil {
-			t.Errorf("%v does not fit and was not refused", c)
+	for _, p := range []Parts{{Cash: math.MinInt64, Bills: 1}, {Cash: math.MinInt64 + 1, Bills: 1, Goals: 1}, {Cash: math.MinInt64}, {Cash: -5, Aside: math.MaxInt64}} {
+		if _, _, _, err := p.Judge(); err == nil {
+			t.Errorf("%+v does not fit and was not refused", p)
+		}
+	}
+}
+
+func TestWhatAnAccountKeepsMatchesTheProvedModel(t *testing.T) {
+	vectors(t, "kept-aside.tsv", -1, func(line, _ string, n []int64) {
+		if got := aside(n[0], n[1]); got != n[2] {
+			t.Fatalf("%q: %d", line, got)
+		}
+	})
+}
+
+// The lines on Home add up to the cash, and say how much is missing for what.
+func TestTheLinesAddUpToTheCash(t *testing.T) {
+	random := rand.New(rand.NewPCG(5, 37))
+	for range 3000 {
+		p := Parts{Cash: random.Int64N(1e9) - 1e8, Late: random.Int64N(1e8), Bills: random.Int64N(5e8), Aside: random.Int64N(3e8), Goals: random.Int64N(1e8), Planned: random.Int64N(1e8)}
+		if random.IntN(4) == 0 {
+			p.Cash = p.Late + p.Bills + p.Aside + p.Goals + p.Planned
+		}
+		verdict, left, lacking, err := p.Judge()
+		if err != nil || left+p.Late+p.Bills+p.Aside+p.Goals+p.Planned != p.Cash {
+			t.Fatalf("%+v: %d is left, %v", p, left, err)
+		}
+		bills := p.Late + p.Bills
+		if (verdict == Free) != (left > 0) || (verdict == Short) != (bills > p.Cash) || (verdict == AsideShort) != (bills <= p.Cash && p.Cash < bills+p.Aside) || (lacking == 0) != (left >= 0) {
+			t.Fatalf("%+v: %s, %d is left, %d is missing", p, verdict, left, lacking)
 		}
 	}
 }

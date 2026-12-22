@@ -41,6 +41,8 @@ type Snapshot struct {
 	RecurringErr    error
 	Goals           []domain.Goal
 	GoalsErr        error
+	// Earmarks are the transfers that somebody decided on and has not made.
+	Earmarks []domain.Earmark
 	// Settled knows which bills are dealt with. Without it none is.
 	Settled bills.Settled
 }
@@ -101,7 +103,7 @@ type Prepared struct {
 	LiquidBalance      Fact[money.Money]
 	BillsDue           Fact[int64]
 	GoalContributions  Fact[int64]
-	SafeToSpend        Fact[safespend.Breakdown]
+	SafeToSpend        Fact[safespend.Answer]
 	Affordability      Fact[afford.Result]
 	Runway             Fact[cashflow.Projection]
 	CoverSuggestion    Fact[runway.CoverSuggestion]
@@ -119,8 +121,8 @@ func Prepare(snapshot Snapshot, in Inputs) Prepared {
 		TrailingMonthlyNet: unavailable[int64]("reports.TrailingMonthlyNetChecked", "transaction history is unavailable", errors.Join(configErr, snapshot.TransactionsErr, validNow(in.Now))),
 		CurrentMonthNet:    unavailable[int64]("ledger.PeriodTotals", "current-month cash flow is unavailable", errors.Join(configErr, snapshot.TransactionsErr, validNow(in.Now))),
 		LiquidBalance:      unavailable[money.Money]("safespend.Household.CashTotal", "liquid balance is unavailable", errors.Join(configErr, snapshot.AccountsErr, snapshot.TransactionsErr, validNow(in.Now))),
-		BillsDue:           unavailable[int64]("safespend.Household.BillTotals", "bill totals are unavailable", errors.Join(configErr, snapshot.AccountsErr, snapshot.TransactionsErr, snapshot.RecurringErr, validNow(in.Now))),
-		GoalContributions:  unavailable[int64]("safespend.GoalContributionsProratedChecked", "goal contributions are unavailable", errors.Join(configErr, snapshot.GoalsErr, validNow(in.Now))),
+		BillsDue:           unavailable[int64]("safespend.Household.Owed", "bill totals are unavailable", errors.Join(configErr, snapshot.AccountsErr, snapshot.TransactionsErr, snapshot.RecurringErr, validNow(in.Now))),
+		GoalContributions:  unavailable[int64]("safespend.Household.Asked", "goal contributions are unavailable", errors.Join(configErr, snapshot.GoalsErr, validNow(in.Now))),
 		Runway:             unavailable[cashflow.Projection]("runway.ProjectChecked", "runway is unavailable", errors.Join(configErr, snapshot.RecurringErr, in.RunwayBufferErr, validNow(in.Now))),
 		CoverSuggestion:    unavailable[runway.CoverSuggestion]("runway.SuggestCoverChecked", "cover suggestion is unavailable", errors.Join(configErr, snapshot.AccountsErr, snapshot.TransactionsErr)),
 		DaysToNextInflow:   unavailable[int]("runway.DaysToNextInflow", "next inflow is unavailable", errors.Join(configErr, snapshot.RecurringErr, validNow(in.Now))),
@@ -129,7 +131,7 @@ func Prepare(snapshot Snapshot, in Inputs) Prepared {
 		TrimEndChange:      unavailable[int64]("money.Sub(trim end, baseline end)", "trim comparison is unavailable", in.TrimErr),
 		CompareForecast:    unavailable[ForecastSeries]("planning.MonthlyNetChecked + forecast.ProjectChecked", "no comparison plan was selected", in.ComparePlanErr),
 		CompareEndChange:   unavailable[int64]("money.Sub(comparison end, baseline end)", "plan comparison is unavailable", in.ComparePlanErr),
-		SafeToSpend:        unavailable[safespend.Breakdown]("safespend.ComputeChecked", "safe-to-spend inputs are unavailable", nil),
+		SafeToSpend:        unavailable[safespend.Answer]("safespend.Household.Answer", "safe-to-spend inputs are unavailable", nil),
 		Affordability:      unavailable[afford.Result]("afford.CanAffordChecked", "no positive purchase amount was provided", in.AffordabilityInputErr),
 	}
 	if base == "" || !currency.Valid(base) {
@@ -246,7 +248,7 @@ func (p *Prepared) forecasts(in Inputs) {
 func (p *Prepared) safeSpend(snapshot Snapshot, in Inputs, rates currency.Rates, base string) {
 	household := safespend.Household{
 		Accounts: snapshot.Accounts, Transactions: snapshot.Transactions, Recurring: snapshot.Recurring,
-		Settled: snapshot.Settled, Rates: rates, Today: in.Now,
+		Goals: snapshot.Goals, Earmarks: snapshot.Earmarks, Settled: snapshot.Settled, Rates: rates, Today: in.Now,
 	}
 	if p.LiquidBalance.Err == nil {
 		value, err := household.CashTotal()
@@ -257,10 +259,10 @@ func (p *Prepared) safeSpend(snapshot Snapshot, in Inputs, rates currency.Rates,
 		}
 	}
 	if p.BillsDue.Err == nil {
-		late, open, err := household.BillTotals()
+		owed, err := household.Owed()
 		value := int64(0)
 		if err == nil {
-			value, err = money.Add(late, open)
+			value, err = household.Total("bills", safespend.AmountsOf(owed.All()))
 		}
 		if err != nil {
 			p.BillsDue = unavailableFact(p.BillsDue, "bill totals could not be calculated", err)
@@ -269,7 +271,11 @@ func (p *Prepared) safeSpend(snapshot Snapshot, in Inputs, rates currency.Rates,
 		}
 	}
 	if p.GoalContributions.Err == nil {
-		value, err := safespend.GoalContributionsProratedChecked(snapshot.Goals, in.Now, rates)
+		asked, err := household.Asked()
+		value := int64(0)
+		if err == nil {
+			value, err = household.Total("goals", asked)
+		}
 		if err != nil {
 			p.GoalContributions = unavailableFact(p.GoalContributions, "goal contributions could not be calculated", err)
 		} else {
@@ -277,9 +283,9 @@ func (p *Prepared) safeSpend(snapshot Snapshot, in Inputs, rates currency.Rates,
 		}
 	}
 	if p.LiquidBalance.Available && p.BillsDue.Available && p.GoalContributions.Available {
-		value, err := safespend.ComputeChecked(p.LiquidBalance.Value.Amount, p.BillsDue.Value, p.GoalContributions.Value, 0, base)
+		value, err := household.Answer()
 		if err != nil {
-			p.SafeToSpend = unavailableFact(p.SafeToSpend, "safe-to-spend total overflowed", err)
+			p.SafeToSpend = unavailableFact(p.SafeToSpend, "safe-to-spend could not be calculated", err)
 		} else {
 			p.SafeToSpend = available(p.SafeToSpend.Source, value)
 		}
@@ -304,7 +310,7 @@ func (p *Prepared) affordability(in Inputs) {
 	if input.ReserveMinor < 0 {
 		input.ReserveMinor = 0 // preserve the Planning input's existing floor.
 	}
-	value, err := afford.CanAffordChecked(input.AmountMinor, p.SafeToSpend.Value.SafeToSpend, p.CurrentMonthNet.Value, input.Months, input.ReserveMinor)
+	value, err := afford.CanAffordChecked(input.AmountMinor, p.SafeToSpend.Value.Left, p.CurrentMonthNet.Value, input.Months, input.ReserveMinor)
 	if err != nil {
 		p.Affordability = unavailableFact(p.Affordability, "purchase projection could not be calculated", err)
 	} else {
@@ -353,7 +359,7 @@ func (p *Prepared) runwayFacts(snapshot Snapshot, in Inputs, rates currency.Rate
 	} else {
 		p.CoverSuggestion.Reason = "no runway shortfall needs a cover suggestion"
 	}
-	if p.SafeToSpend.Available && p.SafeToSpend.Value.SafeToSpend > 0 {
+	if p.SafeToSpend.Available && p.SafeToSpend.Value.Left > 0 {
 		days, err := runway.DaysToNextInflow(snapshot.Recurring, in.Now, RunwayDays, rates)
 		if err != nil {
 			p.DaysToNextInflow = unavailableFact(p.DaysToNextInflow, "next inflow could not be calculated", err)

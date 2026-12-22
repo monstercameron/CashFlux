@@ -112,11 +112,12 @@ func TestEarmarkSurface(t *testing.T) {
 		"goal_trip_coverage":         800, // saved 500 + earmarked 300
 		"goal_trip_covered_pct":      40,  // 800 / 2000 * 100
 		"earmarked_total":            300,
+		"aside_in_cash":              300,
 		"account_checking_balance":   1000,
 		"account_checking_earmarked": 300,
 		"account_checking_free":      700, // 1000 − 300
 		"liquid_cash":                1000,
-		"unreserved_cash":            700, // liquid_cash − earmarked_total
+		"unreserved_cash":            700, // liquid_cash − aside_in_cash
 	}
 	for name, exp := range want {
 		if got, ok := vars[name]; !ok {

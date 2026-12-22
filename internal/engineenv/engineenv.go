@@ -63,6 +63,8 @@ type Data struct {
 	Goals        []domain.Goal
 	Tasks        []domain.Task
 	Recurring    []domain.Recurring
+	// Earmarks are the transfers that somebody decided on and has not made. They leave safe_to_spend.
+	Earmarks []domain.Earmark
 	// Settled knows which bills are dealt with, so that bills_due and safe_to_spend leave them out.
 	// Without it none is.
 	Settled bills.Settled
@@ -184,6 +186,8 @@ var atomNames = []string{
 	"bills_due",                // Σ bills to pay from cash until this month's end, late ones included
 	"goal_needs",               // Σ prorated monthly goal contributions
 	"essential_monthly",        // derived ESSENTIAL month: fixed recurring commitments + trailing essential (non-flex) spend (GL3)
+	"aside_in_cash",            // Σ set aside for goals in the accounts of liquid_cash, at most what each holds
+	"planned_transfers",        // Σ shared out and still to be transferred out of liquid_cash
 	"earmarked_total",          // Σ virtual goal earmarks across all goals (reserved-in-place, uncommitted)
 	"accounts",                 // count of non-archived accounts
 	"asset_accounts",           // count of non-archived asset-class accounts
@@ -236,8 +240,8 @@ func DefaultMolecules() []domain.Molecule {
 		{Name: "net_worth", Formula: "assets - liabilities", Doc: "Everything you own minus everything you owe."},
 		{Name: "cashflow_net", Formula: "income - expense", Doc: "Net cash flow for the period (income minus spending)."},
 		{Name: "savings_rate", Formula: "clamp(safediv(income - expense, income, 0) * 100, -100, 100)", Doc: "Percent of income kept this period."},
-		{Name: "safe_to_spend", Formula: "liquid_cash - max(bills_due, 0) - max(goal_needs, 0)", Doc: "Liquid cash after this month's bills and goal set-asides."},
-		{Name: "unreserved_cash", Formula: "liquid_cash - max(earmarked_total, 0)", Doc: "Liquid cash not virtually reserved (earmarked) for any goal — what's genuinely unspoken-for."},
+		{Name: "safe_to_spend", Formula: "liquid_cash - max(bills_due, 0) - max(aside_in_cash, 0) - max(goal_needs, 0) - max(planned_transfers, 0)", Doc: "Liquid cash less this month's bills, less what is set aside for goals in it, less what goals still need this month, less what is still to be transferred."},
+		{Name: "unreserved_cash", Formula: "liquid_cash - max(aside_in_cash, 0)", Doc: "Liquid cash that is not set aside for a goal."},
 		// BG8: one behavioral number, recomputed daily — the discretionary money still
 		// available divided by the days left in the period ("$23/day until the 1st").
 		// safediv falls back to 0 when the period has ended (days_left == 0), so a spent
@@ -501,23 +505,15 @@ func computeAtoms(d Data) map[string]float64 {
 	// addBillsSmartVars/addReportsVars below.
 	household := safespend.Household{
 		Accounts: d.Accounts, Transactions: d.Transactions, Recurring: d.Recurring, Settled: d.Settled,
-		Rates: checkedRates, Today: d.Now, Balances: bals,
+		Goals: d.Goals, Earmarks: d.Earmarks, Rates: checkedRates, Today: d.Now, Balances: bals,
 	}
-	cash, liquidErr := household.CashTotal()
-	liquid := money.New(cash, base)
-	if balancesErr != nil {
-		liquidErr = errors.Join(liquidErr, balancesErr)
-	}
-	toBase := safespend.ToBaseFunc(d.Rates)
-	// A late bill is due too: it takes the same cash.
-	lateBills, billsDue, billCommitmentErr := household.BillTotals()
-	if billCommitmentErr == nil {
-		billsDue, billCommitmentErr = money.Add(billsDue, lateBills)
-	}
+	spendable := spendableOf(household, balancesErr)
+	liquid, liquidErr := money.New(spendable.cash, base), spendable.cashErr
+	billsDue, billCommitmentErr := spendable.bills, spendable.billsErr
+	goalNeeds, goalNeedsErr := spendable.goals, spendable.goalsErr
 	if billCommitmentErr != nil {
 		d.BillsSmart.Unavailable = true
 	}
-	goalNeeds, goalNeedsErr := safespend.GoalContributionsProratedChecked(d.Goals, d.Now, checkedRates)
 	// LF-6: how long the liquid balance lasts at the current burn.
 	//
 	// The burn is a TRAILING three-month average, deliberately NOT the selected
@@ -539,25 +535,16 @@ func computeAtoms(d Data) map[string]float64 {
 		}
 	}
 
-	// idle-cash figure (AC15): liquid cash beyond this month's committed bills + goal
-	// set-asides, priced at the user's benchmark yield. Same committed basis as the
-	// safe_to_spend molecule, so the two figures reconcile.
+	// idle-cash figure (AC15): liquid cash beyond everything that safe_to_spend takes off, priced at the
+	// user's benchmark yield, so the two figures reconcile.
 	var idle idlecash.Result
-	idleErr := errors.Join(billCommitmentErr, goalNeedsErr, liquidErr)
+	committed, idleErr := spendable.committed()
 	if idleErr == nil {
-		committed, err := money.Add(billsDue, goalNeeds)
-		if err == nil {
-			_, err = money.Sub(liquid.Amount, committed)
-		}
-		if err != nil {
-			idleErr = err
-		} else {
-			idle = idlecash.Evaluate(idlecash.Inputs{
-				LiquidMinor:         liquid.Amount,
-				CommittedMinor:      committed,
-				BenchmarkAPRPercent: d.IdleBenchmarkAPRPercent,
-			})
-		}
+		idle = idlecash.Evaluate(idlecash.Inputs{
+			LiquidMinor:         liquid.Amount,
+			CommittedMinor:      committed,
+			BenchmarkAPRPercent: d.IdleBenchmarkAPRPercent,
+		})
 	}
 	// earmarked_total: Σ virtual allocations across all goals (base minor units). Money
 	// reserved-in-place for goals but NOT moved — the pool a decision layer can subtract
@@ -629,6 +616,8 @@ func computeAtoms(d Data) map[string]float64 {
 		"expense_count":            float64(expCount),
 		"bills_due":                major(billsDue),
 		"goal_needs":               major(goalNeeds),
+		"aside_in_cash":            major(spendable.aside),
+		"planned_transfers":        major(spendable.planned),
 		"essential_monthly":        major(0), // filled below only when all required inputs are known
 		"earmarked_total":          major(earmarkedTotal),
 		"accounts":                 float64(active),
@@ -665,6 +654,12 @@ func computeAtoms(d Data) map[string]float64 {
 	}
 	if goalNeedsErr != nil {
 		delete(out, "goal_needs")
+	}
+	if spendable.asideErr != nil {
+		delete(out, "aside_in_cash")
+	}
+	if spendable.plannedErr != nil {
+		delete(out, "planned_transfers")
 	}
 	if earmarkedErr != nil {
 		delete(out, "earmarked_total")
@@ -706,9 +701,9 @@ func computeAtoms(d Data) map[string]float64 {
 	}
 	addBillsSmartVars(out, d, major, liquid.Amount, liquidErr)
 	addReportsVars(out, d, major, liquid.Amount, liquidErr)
-	addNetWorthVars(out, d, major, toBase, bals)
+	addNetWorthVars(out, d, major, toBaseFunc(d.Rates), bals)
 	addHealthVars(out, d)
-	addCreditVars(out, d, major, toBase, bals)
+	addCreditVars(out, d, major, toBaseFunc(d.Rates), bals)
 	addAssistantVars(out, d, major)
 	addSmartVars(out, d)
 	return out
@@ -1861,6 +1856,8 @@ var atomSources = map[string]string{
 	"expense_count":            "count of expense transactions in the period",
 	"bills_due":                "Σ bills that still have to be paid from cash until the end of this month, late ones included",
 	"goal_needs":               "Σ prorated monthly goal contributions",
+	"aside_in_cash":            "Σ set aside for goals in the accounts that hold your liquid cash, for each account at most what it holds",
+	"planned_transfers":        "Σ shared out and still to be transferred out of your liquid cash",
 	"earmarked_total":          "Σ virtual goal earmarks (reserved-in-place, uncommitted)",
 	"accounts":                 "count of non-archived accounts",
 	"asset_accounts":           "count of non-archived asset-class accounts",

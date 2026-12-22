@@ -13,13 +13,13 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// cashLine plays the payments that Spendable takes off against the cash there is, day by day. It is
+// cashLine plays the bills that Spendable takes off against the cash there is, day by day. It is
 // nil when no account holds cash.
 func (f *facts) cashLine(spendable Spendable) (*CashLine, error) {
 	if spendable.State == Unknown {
 		return nil, nil
 	}
-	owed, err := f.owed()
+	spend, err := f.toSpend()
 	if err != nil {
 		return nil, err
 	}
@@ -32,7 +32,7 @@ func (f *facts) cashLine(spendable Spendable) (*CashLine, error) {
 	if out.Past, err = f.cashBefore(); err != nil {
 		return nil, err
 	}
-	moves := slices.Concat(owed.Late, owed.Open)
+	moves := spend.Owed.All()
 	balance := spendable.Cash.Amount
 	for day := f.today; !day.After(spendable.Until); day = day.AddDate(0, 0, 1) {
 		for len(moves) > 0 && !moves[0].DueDate.After(day) {
@@ -52,10 +52,11 @@ func (f *facts) cashLine(spendable Spendable) (*CashLine, error) {
 
 // cashBefore is what the accounts that hold cash now held on the days of this month before today.
 func (f *facts) cashBefore() ([]CashDay, error) {
-	accounts, _, err := f.cashAccounts()
+	spend, err := f.toSpend()
 	if err != nil {
 		return nil, err
 	}
+	accounts := spend.Accounts
 	dated := slices.Clone(accounts)
 	for i := range dated {
 		dated[i].BalanceAsOf = dateutil.RecordedDay(dated[i].BalanceAsOf, f.now)

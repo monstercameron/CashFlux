@@ -171,7 +171,7 @@ func (s *insightsQASource) SafeToSpendMinor() int64 {
 		return 0
 	}
 	answer, err := safespend.Household{
-		Accounts: accounts, Transactions: txns, Recurring: recurring, Goals: goals,
+		Accounts: accounts, Transactions: txns, Recurring: recurring, Goals: goals, Earmarks: s.app.Earmarks(),
 		Settled: s.app.BillSettled(), Rates: s.rates, Today: s.now,
 	}.Answer()
 	if err != nil {

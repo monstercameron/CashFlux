@@ -56,7 +56,7 @@ func trip(target int64) domain.Goal {
 }
 
 // household has $2,562 in its account on 18 March, after a pay of $1,000 and $438 for groceries
-// on a budget of $400. $96 for electricity is due tomorrow, and a trip asks for $100 a month.
+// on a budget of $400. $96 for electricity is due tomorrow, and a trip asks for $100 a month, this one included.
 func household(t *testing.T) home {
 	t.Helper()
 	h := empty(t)
@@ -69,7 +69,7 @@ func household(t *testing.T) home {
 		domain.Transaction{ID: "shop", AccountID: "checking", Date: on(3, 17), Payee: "Trader Joe’s", Amount: usd(-43800), CategoryID: "food"})
 	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "groceries", Name: "Groceries", CategoryID: "food", Period: domain.PeriodMonthly, Limit: usd(40000)})
 	kerneltest.Seed(t, f, kernel.Recurring, bill(9600))
-	kerneltest.Seed(t, f, kernel.Goals, trip(60000))
+	kerneltest.Seed(t, f, kernel.Goals, trip(70000))
 	kerneltest.Seed(t, f, kernel.Tasks,
 		domain.Task{ID: "insurer", Title: "Call the insurer", Status: domain.StatusOpen, Priority: domain.PriorityMedium, Due: on(3, 16)},
 		domain.Task{ID: "paint", Title: "Buy paint", Status: domain.StatusOpen, Priority: domain.PriorityHigh})

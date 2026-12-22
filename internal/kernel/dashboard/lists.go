@@ -261,7 +261,7 @@ func yesLast(a, b bool) int {
 // are already entered for a later day count from that day.
 func (f *facts) forecast() (*Forecast, error) {
 	planned := accountview.PrepareProjectionInputs(f.recurring)
-	free, _, err := f.cashAccounts()
+	spend, err := f.toSpend()
 	if err != nil {
 		return nil, err
 	}
@@ -270,7 +270,7 @@ func (f *facts) forecast() (*Forecast, error) {
 		if err != nil {
 			return kernel.Total{}, err
 		}
-		for _, account := range free {
+		for _, account := range spend.Accounts {
 			balance, err := ledger.BalanceThrough(account, f.all, f.today.AddDate(0, 0, days))
 			if err != nil {
 				return kernel.Total{}, err
@@ -285,7 +285,7 @@ func (f *facts) forecast() (*Forecast, error) {
 		}
 		return sum.Total(), nil
 	}
-	out := &Forecast{Accounts: len(free)}
+	out := &Forecast{Accounts: len(spend.Accounts)}
 	for _, step := range []struct {
 		days  int
 		total *kernel.Total

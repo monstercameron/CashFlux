@@ -1,5 +1,6 @@
 The exported API of internal/kernel/dashboard. Written by: go run ./tools/kernelgate -update
 
+const AsideShort
 const ChangeAccount
 const ChangeCategory
 const ChangeIncome
@@ -539,10 +540,20 @@ Latekernel.Total
 LateCountint
 Billskernel.Total
 BillCountint
-// Goals is what goals with a target day ask for this month. A shared goal counts in full.
-Goals, Leftkernel.Total
-// Lacking is how much is missing: for the goals when the bills are covered, otherwise for the
-// bills. It is zero in the other states.
+// Aside is set aside for goals in the accounts of Cash, whoever owns the goal, for each account at
+// most what it holds.
+Asidekernel.Total
+// Goals is what goals with a target day still ask for this month. Setting it aside moves it to
+// Aside and leaves Left as it is. A shared goal counts in full.
+Goalskernel.Total
+// Planned was shared out on Allocate and still has to be transferred out of Cash.
+Plannedkernel.Total
+Leftkernel.Total
+// Loose is what goals are said to have in these accounts without saying in which one. It may be
+// anywhere, so it is not taken off.
+Loosekernel.Total
+// Lacking is how much is missing: in GoalsShort for the goals and what was shared out, in
+// AsideShort of what is set aside, and in Short for the bills. It is zero in the other states.
 Lackingmoney.Money
 // Old are the accounts behind Cash whose balance nobody has confirmed for too long.
 Old[]UnconfirmedRow

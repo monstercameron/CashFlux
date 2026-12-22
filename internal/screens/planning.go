@@ -321,7 +321,7 @@ func Planning() ui.Node {
 	// figure. Zero when app is nil (no accounts yet).
 	planSafeToSpend := int64(0)
 	if prepared.SafeToSpend.Available {
-		planSafeToSpend = prepared.SafeToSpend.Value.SafeToSpend
+		planSafeToSpend = prepared.SafeToSpend.Value.Left
 	}
 
 	// Affordability check (L8): "can I afford $X (in N months, keeping a buffer)?"

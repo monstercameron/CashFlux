@@ -6,35 +6,16 @@ import (
 	"slices"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/freshness"
-	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
-	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/safespend"
 )
-
-// cashAccounts returns the accounts in view whose money can be spent today, and what they hold.
-func (f *facts) cashAccounts() (accounts []domain.Account, balances []money.Money, err error) {
-	for _, account := range f.accounts {
-		if account.IsLiability() {
-			continue
-		}
-		balance, err := ledger.BalanceThrough(account, f.all, f.today)
-		if err != nil {
-			return nil, nil, err
-		}
-		if accountkind.Spendable(account, balance.Amount, f.today) {
-			accounts, balances = append(accounts, account), append(balances, balance)
-		}
-	}
-	return accounts, balances, nil
-}
 
 // dueBill is a payment nobody has dealt with, how many later ones were missed too, and whether somebody has to act to pay it.
 type dueBill struct {
@@ -88,41 +69,18 @@ func billRow(bill bills.Bill) Bill {
 	return row
 }
 
-// owed are the payments that Spendable takes off.
-func (f *facts) owed() (safespend.Owed, error) {
-	if f.toPay != nil {
-		return *f.toPay, nil
-	}
-	settled, err := kernelread.Settled(f.r)
-	if err != nil {
-		return safespend.Owed{}, err
-	}
-	owed, err := safespend.Owe(f.accounts, f.recurringInView(), f.all, settled, f.today)
-	if err == nil {
-		f.toPay = &owed
-	}
-	return owed, err
-}
-
 func (f *facts) billList(limit int) (*Bills, error) {
-	owed, err := f.owed()
+	spend, err := f.toSpend()
 	if err != nil {
 		return nil, err
 	}
+	owed := spend.Owed
 	out := &Bills{Until: safespend.Until(f.today), Total: len(owed.Open)}
 	for _, bill := range firstOf(owed.Open, limit) {
 		out.Rows = append(out.Rows, billRow(bill))
 	}
-	out.Due, err = f.sum(amountsOf(owed.Open))
-	return out, err
-}
-
-func amountsOf(list []bills.Bill) []money.Money {
-	out := make([]money.Money, len(list))
-	for i, bill := range list {
-		out[i] = bill.Amount
-	}
-	return out
+	out.Due = spend.Bills
+	return out, nil
 }
 
 // late adds up everything that is late, also what is charged to a card.
@@ -141,80 +99,49 @@ func (f *facts) late() (Late, error) {
 	return Late{Total: total, Count: len(amounts)}, err
 }
 
-// setAsides returns what the goals in view ask for this month, and the currencies without a rate
-// that keep one from being worked out.
-func (f *facts) setAsides() (amounts []money.Money, unrated []string, err error) {
-	for _, goal := range f.goals {
-		amount, err := safespend.SetAsides([]domain.Goal{goal}, f.today)
-		if err == nil {
-			amounts = append(amounts, amount...)
-			continue
-		}
-		// Something is saved in another currency than the target.
-		state := goals.EvaluateGoal(goal, goals.TaskSummary{}, f.rates, f.today)
-		without := slices.DeleteFunc(slices.Clone(state.Coverage.UnavailableCurrencies), f.rates.Has)
-		switch {
-		case state.Err == nil && state.HasMonthlyNeeded:
-			amounts = append(amounts, state.MonthlyNeeded)
-		case len(without) > 0:
-			unrated = union(unrated, without)
-		case state.Err != nil:
-			return nil, nil, err
-		}
-	}
-	return amounts, unrated, nil
+var states = map[safespend.Verdict]SpendState{
+	safespend.Free: Fine, safespend.Spent: Spent, safespend.GoalsShort: GoalsShort, safespend.AsideShort: AsideShort, safespend.Short: Short,
 }
 
 // spendable answers what can be spent until the end of the month.
 func (f *facts) spendable() (Spendable, error) {
-	owed, err := f.owed()
+	spend, err := f.toSpend()
 	if err != nil {
 		return Spendable{}, err
 	}
-	out := Spendable{State: Unknown, Until: safespend.Until(f.today), LateCount: len(owed.Late), BillCount: len(owed.Open), Lacking: money.Zero(f.rates.Base)}
-	accounts, balances, err := f.cashAccounts()
-	if err != nil {
-		return Spendable{}, err
+	out := Spendable{
+		State: Unknown, Until: spend.Until, Cash: spend.Cash, Late: spend.Late, LateCount: len(spend.Owed.Late), Bills: spend.Bills, BillCount: len(spend.Owed.Open),
+		Aside: spend.Aside, Goals: spend.Goals, Planned: spend.Planned, Left: spend.Left, Loose: spend.Loose, Lacking: money.Zero(f.rates.Base),
 	}
-	setAside, unrated, err := f.setAsides()
-	if err != nil {
-		return Spendable{}, err
-	}
-	for _, part := range []struct {
-		total   *kernel.Total
-		amounts []money.Money
-	}{{&out.Cash, balances}, {&out.Late, amountsOf(owed.Late)}, {&out.Bills, amountsOf(owed.Open)}, {&out.Goals, setAside}} {
-		if *part.total, err = f.sum(part.amounts); err != nil {
-			return Spendable{}, err
-		}
-	}
-	out.Goals.Missing = union(out.Goals.Missing, unrated)
-	verdict, left, lacking, err := safespend.Parts{
-		Cash: out.Cash.Amount.Amount, Late: out.Late.Amount.Amount, Bills: out.Bills.Amount.Amount, Goals: out.Goals.Amount.Amount,
-	}.Judge()
-	if err != nil {
-		return Spendable{}, err
-	}
-	out.Left = kernel.Total{
-		Amount:  money.New(left, f.rates.Base),
-		Missing: union(union(out.Cash.Missing, union(out.Late.Missing, out.Bills.Missing)), out.Goals.Missing),
-	}
-	if len(accounts) == 0 {
+	if len(spend.Accounts) == 0 {
 		return out, nil
 	}
-	out.Lacking.Amount = lacking
-	switch verdict {
-	case safespend.Free:
-		out.State = Fine
-	case safespend.Spent:
-		out.State = Spent
-	case safespend.GoalsShort:
-		out.State = GoalsShort
-	default:
-		out.State = Short
-	}
-	out.Old, err = f.oldBalances(accounts)
+	out.State, out.Lacking = states[spend.Verdict], spend.Lacking
+	out.Old, err = f.oldBalances(spend.Accounts)
 	return out, err
+}
+
+// toSpend is what every page says about the money there is, for the accounts and goals in view.
+func (f *facts) toSpend() (saving.ToSpend, error) {
+	if f.spend != nil {
+		return *f.spend, nil
+	}
+	book, err := saving.Read(f.r, f.now)
+	if err != nil {
+		return saving.ToSpend{}, err
+	}
+	spend, err := book.ToSpend(saving.View{
+		Account: func(id string) bool {
+			return slices.ContainsFunc(f.accounts, func(a domain.Account) bool { return a.ID == id })
+		},
+		Goal: func(goal domain.Goal) bool {
+			return slices.ContainsFunc(f.goals, func(g domain.Goal) bool { return g.ID == goal.ID })
+		},
+	})
+	if err == nil {
+		f.spend = &spend
+	}
+	return spend, err
 }
 
 func (f *facts) sum(amounts []money.Money) (kernel.Total, error) {

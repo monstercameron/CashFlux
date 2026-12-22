@@ -13,10 +13,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/freshness"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/prefs"
-	"github.com/monstercameron/CashFlux/internal/safespend"
 	"github.com/monstercameron/CashFlux/internal/scope"
 )
 
@@ -52,8 +52,8 @@ type facts struct {
 	tasks      []domain.Task
 
 	setup Setup
-	// toPay is what owed returned, once somebody asked.
-	toPay *safespend.Owed
+	// spend is what toSpend returned, once somebody asked.
+	spend *saving.ToSpend
 }
 
 // tomorrow is the first moment that is not part of today.

@@ -4,12 +4,12 @@ package safespend
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // Owed are the payments nobody has dealt with that have to come out of cash by the end of the month.
@@ -20,6 +20,9 @@ type Owed struct {
 	// Open are due from today until the last day of the month, every due date by itself.
 	Open []bills.Bill
 }
+
+// All returns the late bills and the open ones.
+func (o Owed) All() []bills.Bill { return slices.Concat(o.Late, o.Open) }
 
 // Owe lists what is owed. Whatever is charged to a card or to another account that holds no cash is
 // left out: it takes cash when the card is paid, and that payment is due by itself. An item that
@@ -71,17 +74,4 @@ func fits(accounts []domain.Account, recurring []domain.Recurring) error {
 		}
 	}
 	return nil
-}
-
-// Parts is what "You can spend" is made of, in one currency. None but Cash is negative.
-type Parts struct{ Cash, Late, Bills, Goals int64 }
-
-// Judge returns what is left, so that Left and all the parts that are taken off add up to Cash, and
-// how much is missing: see the function Judge. A late bill is a bill.
-func (p Parts) Judge() (verdict Verdict, left, lacking int64, err error) {
-	owed, err := money.Add(p.Late, p.Bills)
-	if err != nil {
-		return "", 0, 0, err
-	}
-	return Judge(p.Cash, owed, p.Goals)
 }

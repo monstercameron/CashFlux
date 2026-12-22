@@ -4,30 +4,199 @@ package safespend
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
+	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/waiting"
 )
 
-// Household is what "You can spend" is worked out from. Every amount below is in the base currency of
-// Rates. A missing exchange rate is an error here; Home, which can name the currency, adds up by
-// itself from the same lists.
+// Household is what "You can spend" is worked out from.
 type Household struct {
+	// Accounts are the ones in view.
 	Accounts     []domain.Account
 	Transactions []domain.Transaction
 	Recurring    []domain.Recurring
-	Goals        []domain.Goal
+	// Goals are those of everybody, because all of them can have money in the accounts in view. Asks
+	// reports whose monthly part counts; nil means all.
+	Goals []domain.Goal
+	Asks  func(domain.Goal) bool
+	// Earmarks are the transfers that somebody decided on and has not made.
+	Earmarks []domain.Earmark
 	// Settled knows which bills are dealt with. Without it none is.
 	Settled bills.Settled
 	Rates   currency.Rates
 	Today   time.Time
 	// Balances are those at the end of today, by account, for a caller that has them already.
 	Balances map[string]money.Money
+}
+
+// Part is one of Parts, as amounts in their own currencies. Unrated are the currencies without a rate
+// that keep an amount from being known; its amounts are left out.
+type Part struct {
+	Amounts []money.Money
+	Unrated []string
+}
+
+// Holding is an account that holds cash, and what it holds.
+type Holding struct {
+	domain.Account
+	Balance money.Money
+}
+
+// Cash returns the accounts that accountkind.Spendable accepts.
+func (h Household) Cash() ([]Holding, error) {
+	balances := h.Balances
+	if balances == nil {
+		var err error
+		if balances, err = ledger.BalancesThrough(h.Accounts, h.Transactions, h.Today); err != nil {
+			return nil, fmt.Errorf("safespend: balances: %w", err)
+		}
+	}
+	var out []Holding
+	for _, account := range h.Accounts {
+		if !h.holdsCash(account) {
+			continue
+		}
+		balance, known := balances[account.ID]
+		if !known {
+			return nil, fmt.Errorf("safespend: account %s has no balance", account.ID)
+		}
+		if accountkind.Spendable(account, balance.Amount, h.Today) {
+			out = append(out, Holding{Account: account, Balance: balance})
+		}
+	}
+	return out, nil
+}
+
+func (h Household) holdsCash(account domain.Account) bool {
+	return accountkind.Counts(account) && accountkind.Of(account, h.Today) == accountkind.Cash
+}
+
+// Owed lists the bills that have to come out of the cash; see Owe.
+func (h Household) Owed() (Owed, error) {
+	return Owe(h.Accounts, h.Recurring, h.Transactions, h.Settled, h.Today)
+}
+
+// Aside returns what is set aside for goals in the accounts of Cash, whoever owns the goal, and for
+// each account at most what it holds. goals.BuildAccountReservations says how much it is.
+func (h Household) Aside(cash []Holding) Part {
+	accounts, balances := make([]domain.Account, len(cash)), map[string]money.Money{}
+	for i, holding := range cash {
+		accounts[i], balances[holding.ID] = holding.Account, holding.Balance
+	}
+	index := goals.BuildAccountReservations(h.Goals, accounts, balances, h.Rates)
+	var out Part
+	for _, holding := range cash {
+		position := index.ByAccount[holding.ID]
+		switch {
+		case position.Overbooked:
+			out.Amounts = append(out.Amounts, money.New(aside(holding.Balance.Amount, holding.Balance.Amount), holding.Balance.Currency))
+		case position.ReservedKnown:
+			out.Amounts = append(out.Amounts, money.New(aside(holding.Balance.Amount, position.Reserved.Amount), holding.Balance.Currency))
+		default:
+			for code, amount := range index.ByCurrency[holding.ID] {
+				if h.Rates.Has(code) {
+					out.Amounts = append(out.Amounts, money.New(amount, code))
+				} else {
+					out.Unrated = append(out.Unrated, code)
+				}
+			}
+		}
+	}
+	out.Unrated = sorted(out.Unrated)
+	return out
+}
+
+// aside is what an account keeps for goals: what is set aside there, and not more than it holds.
+func aside(balance, reserved int64) int64 { return min(max(balance, 0), max(reserved, 0)) }
+
+// Asked returns what goals still ask for this month, after what was set aside for them since it began.
+func (h Household) Asked() (Part, error) {
+	var out Part
+	for _, goal := range h.Goals {
+		if !goal.IsFinancial() || !goal.TargetAmount.IsPositive() || h.Asks != nil && !h.Asks(goal) {
+			continue
+		}
+		plan, err := goalplan.Of(goal, h.Rates, h.Today)
+		if err != nil {
+			return Part{}, fmt.Errorf("safespend: what goal %s asks for: %w", goal.ID, err)
+		}
+		switch {
+		case plan.Needs.IsPositive():
+			out.Amounts = append(out.Amounts, plan.Needs)
+		case plan.Active():
+			out.Unrated = append(out.Unrated, plan.Missing...)
+		}
+	}
+	out.Unrated = sorted(out.Unrated)
+	return out, nil
+}
+
+func sorted(codes []string) []string { return slices.Compact(slices.Sorted(slices.Values(codes))) }
+
+// Planned returns what was shared out and still has to be transferred from cash to a place that is no
+// cash, one amount for each place in its currency. What a bill in owed takes for the same place is not
+// in it: money shared out for a card also pays its minimum.
+func (h Household) Planned(owed Owed) (Part, error) {
+	cash := map[string]bool{}
+	for _, account := range h.Accounts {
+		cash[account.ID] = h.holdsCash(account)
+	}
+	var failed error
+	due := func(place string) money.Money {
+		total, err := paidInto(place, h.Earmarks, owed)
+		if err != nil {
+			failed = err
+		}
+		return total
+	}
+	amounts, err := waiting.TakenOff(h.Earmarks, func(id string) bool { return cash[id] }, due)
+	if err == nil {
+		err = failed
+	}
+	if err != nil {
+		return Part{}, fmt.Errorf("safespend: planned transfers: %w", err)
+	}
+	return Part{Amounts: amounts}, nil
+}
+
+// paidInto adds up the bills that pay the debt of an account, in the currency in which the money that
+// was shared out arrives there.
+func paidInto(place string, shared []domain.Earmark, owed Owed) (money.Money, error) {
+	var total money.Money
+	for _, entry := range shared {
+		if entry.FromID != "" && entry.DestinationID == place {
+			total = money.Zero(waiting.Amount(entry).Currency)
+			if entry.Arrives != nil {
+				total = money.Zero(entry.Arrives.Currency)
+			}
+		}
+	}
+	for _, bill := range owed.All() {
+		pays := bill.TransferAccountID
+		if pays == "" {
+			pays = bill.AnchorAccountID
+		}
+		if pays == "" {
+			pays = bill.AccountID
+		}
+		if pays != place || bill.Amount.Currency != total.Currency {
+			continue
+		}
+		var err error
+		if total, err = total.Add(bill.Amount); err != nil {
+			return total, err
+		}
+	}
+	return total, nil
 }
 
 // Answer says what is left to spend, and why.
@@ -38,70 +207,74 @@ type Answer struct {
 	Left, Lacking int64
 }
 
-// Answer works out what is left to spend until the end of the month.
+// Answer works out what is left to spend until the end of the month, in the base currency of Rates. A
+// missing exchange rate is an error here; saving.Book.ToSpend names the currency instead.
 func (h Household) Answer() (out Answer, err error) {
+	cash, err := h.Cash()
+	if err != nil {
+		return Answer{}, err
+	}
 	if out.Cash, err = h.CashTotal(); err != nil {
 		return Answer{}, err
 	}
-	if out.Late, out.Bills, err = h.BillTotals(); err != nil {
+	owed, err := h.Owed()
+	if err != nil {
 		return Answer{}, err
 	}
-	if out.Goals, err = GoalContributionsProratedChecked(h.Goals, h.Today, h.Rates); err != nil {
+	asked, err := h.Asked()
+	if err != nil {
 		return Answer{}, err
+	}
+	planned, err := h.Planned(owed)
+	if err != nil {
+		return Answer{}, err
+	}
+	for _, part := range []struct {
+		total *int64
+		what  string
+		Part
+	}{
+		{&out.Late, "late bills", AmountsOf(owed.Late)}, {&out.Bills, "bills", AmountsOf(owed.Open)},
+		{&out.Aside, "money set aside", h.Aside(cash)}, {&out.Goals, "goals", asked}, {&out.Planned, "planned transfers", planned},
+	} {
+		if *part.total, err = h.Total(part.what, part.Part); err != nil {
+			return Answer{}, err
+		}
 	}
 	out.Verdict, out.Left, out.Lacking, err = out.Judge()
 	return out, err
 }
 
-// CashTotal adds up cash and savings: the accounts that accountkind.Spendable accepts.
+// CashTotal adds up Cash.
 func (h Household) CashTotal() (int64, error) {
-	balances := h.Balances
-	if balances == nil {
-		var err error
-		if balances, err = ledger.BalancesThrough(h.Accounts, h.Transactions, h.Today); err != nil {
-			return 0, fmt.Errorf("safespend: balances: %w", err)
-		}
-	}
-	var amounts []money.Money
-	for _, account := range h.Accounts {
-		if !accountkind.Counts(account) || accountkind.Of(account, h.Today) != accountkind.Cash {
-			continue
-		}
-		balance, known := balances[account.ID]
-		if !known {
-			return 0, fmt.Errorf("safespend: account %s has no balance", account.ID)
-		}
-		if accountkind.Spendable(account, balance.Amount, h.Today) {
-			amounts = append(amounts, balance)
-		}
-	}
-	return h.sum("cash", amounts)
-}
-
-// BillTotals adds up what is late and what is open until the end of the month; see Owe.
-func (h Household) BillTotals() (late, open int64, err error) {
-	owed, err := Owe(h.Accounts, h.Recurring, h.Transactions, h.Settled, h.Today)
+	cash, err := h.Cash()
 	if err != nil {
-		return 0, 0, err
+		return 0, err
 	}
-	if late, err = h.sum("late bills", amountsOf(owed.Late)); err != nil {
-		return 0, 0, err
+	var part Part
+	for _, holding := range cash {
+		part.Amounts = append(part.Amounts, holding.Balance)
 	}
-	open, err = h.sum("bills", amountsOf(owed.Open))
-	return late, open, err
+	return h.Total("cash", part)
 }
 
-func amountsOf(list []bills.Bill) []money.Money {
-	out := make([]money.Money, len(list))
+// AmountsOf is the part that some bills take.
+func AmountsOf(list []bills.Bill) Part {
+	out := Part{Amounts: make([]money.Money, len(list))}
 	for i, bill := range list {
-		out[i] = bill.Amount
+		out.Amounts[i] = bill.Amount
 	}
 	return out
 }
 
-func (h Household) sum(what string, amounts []money.Money) (int64, error) {
+// Total adds up a part in the base currency of Rates. A missing exchange rate is an error, which names
+// the part by what.
+func (h Household) Total(what string, part Part) (int64, error) {
+	if len(part.Unrated) > 0 {
+		return 0, fmt.Errorf("safespend: %s: %w: %v", what, currency.ErrUnknownRate, part.Unrated)
+	}
 	var total int64
-	for _, amount := range amounts {
+	for _, amount := range part.Amounts {
 		converted, err := h.Rates.Convert(amount, h.Rates.Base)
 		if err == nil {
 			total, err = money.Add(total, converted.Amount)

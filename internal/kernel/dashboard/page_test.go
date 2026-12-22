@@ -53,12 +53,30 @@ func saving(id string, target int64, until time.Time) domain.Goal {
 	return domain.Goal{ID: id, Name: id, TargetAmount: usd(target), CurrentAmount: usd(0), TargetDate: until}
 }
 
+// setAside is a goal without a target day that has some money in the checking account.
+func setAside(id string, amount int64) domain.Goal {
+	goal := saving(id, 2*amount, time.Time{})
+	goal.Allocations = []domain.GoalAllocation{{AccountID: "checking", Amount: usd(amount)}}
+	return goal
+}
+
+// transfer is money that was shared out for the fund and is still in the checking account.
+func transfer(id string, amount int64) domain.Earmark {
+	return domain.Earmark{ID: id, FromID: "checking", DestinationID: "fund", DestinationKind: domain.EarmarkKindAccount, Amount: usd(amount), Currency: "USD"}
+}
+
+func fund() domain.Account {
+	a := account("fund", "USD", 0)
+	a.Type = domain.TypeInvestment
+	return a
+}
+
 func TestSpendable(t *testing.T) {
 	f, api := sample(t)
 	kerneltest.Seed(t, f, kernel.Recurring, repeating("rent", 40000, on(3, 31)), repeating("april", 50000, on(4, 1)))
-	kerneltest.Seed(t, f, kernel.Goals, saving("trip", 60000, on(9, 18)))
+	kerneltest.Seed(t, f, kernel.Goals, saving("trip", 70000, on(9, 18)))
 	s := home(t, api, "").Spendable
-	// 198000 in checking and 5000 euro cents; 40000 for the rent and 60000 over six months.
+	// 198000 in checking and 5000 euro cents; 40000 for the rent and 70000 over seven months, this one included.
 	if s.State != dashboard.Fine || !s.Until.Equal(on(3, 31)) || s.Cash.Amount != usd(208000) || s.Bills.Amount != usd(40000) ||
 		s.BillCount != 1 || s.Goals.Amount != usd(10000) || s.Left.Amount != usd(158000) || s.Lacking != usd(0) || !s.Left.Complete() {
 		t.Errorf("fine: %+v", s)
@@ -102,7 +120,9 @@ func TestTheCashDayByDay(t *testing.T) {
 	twice := repeating("twice", 1000, on(3, 4))
 	twice.Cadence = domain.CadenceWeekly
 	kerneltest.Seed(t, f, kernel.Recurring, repeating("rent", 40000, on(3, 20)), repeating("late", 30000, on(3, 10)), twice)
-	kerneltest.Seed(t, f, kernel.Goals, saving("trip", 60000, on(9, 18)))
+	kerneltest.Seed(t, f, kernel.Goals, saving("trip", 60000, on(9, 18)), setAside("car", 12000))
+	kerneltest.Seed(t, f, kernel.Accounts, fund())
+	kerneltest.Seed(t, f, kernel.Earmarks, transfer("later", 700))
 	f.Store.Write(t, "appkv", bills.KeepKey, `{"Amount":150000,"Currency":"USD"}`)
 	page := home(t, api, "", dashboard.TileAttention)
 	line, s := page.Cash, page.Spendable
@@ -118,8 +138,8 @@ func TestTheCashDayByDay(t *testing.T) {
 	if line.Start.Amount != usd(208000) || line.Low.Amount != usd(135000) || !line.Low.Day.Equal(on(3, 25)) || line.Keep != usd(150000) || line.Tight != dues.BelowKeep {
 		t.Errorf("%+v", line)
 	}
-	if left, err := s.Left.Amount.Add(s.Goals.Amount); err != nil || line.Days[13].Amount != left {
-		t.Errorf("it ends at %v, and %v are left with what goals ask for", line.Days[13].Amount, left)
+	if s.Aside.Amount != usd(12000) || s.Planned.Amount != usd(700) || line.Days[13].Amount != usd(s.Left.Amount.Amount+s.Aside.Amount.Amount+s.Goals.Amount.Amount+s.Planned.Amount.Amount) {
+		t.Errorf("it ends at %v, and of that is left %+v", line.Days[13].Amount, s)
 	}
 	if len(line.Moves) != s.LateCount+s.BillCount {
 		t.Fatalf("%d moves, %d late and %d open", len(line.Moves), s.LateCount, s.BillCount)
@@ -188,32 +208,64 @@ func TestABudgetOfOneMemberNamesThem(t *testing.T) {
 	}
 }
 
+// Money that is set aside for goals is not money to spend, and Home says when the bills need it (#584).
+func TestWhatIsSetAsideIsNotForSpending(t *testing.T) {
+	f, api := sample(t)
+	kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "ann", Name: "Ann"}, domain.Member{ID: "ben", Name: "Ben"})
+	hers := setAside("hers", 50000)
+	hers.OwnerID = "ann"
+	// What an older version stored without an account may be anywhere.
+	loose := saving("loose", 90000, time.Time{})
+	loose.AccountID, loose.CurrentAmount = "checking", usd(3000)
+	kerneltest.Seed(t, f, kernel.Goals, hers, loose)
+	kerneltest.Seed(t, f, kernel.Recurring, repeating("rent", 40000, on(3, 31)))
+	for _, c := range []struct {
+		rent, left, lacking int64
+		state               dashboard.SpendState
+	}{{40000, 118000, 0, dashboard.Fine}, {158000, 0, 0, dashboard.Spent}, {158100, -100, 100, dashboard.AsideShort}, {208000, -50000, 50000, dashboard.AsideShort}, {208100, -50100, 100, dashboard.Short}} {
+		kerneltest.Seed(t, f, kernel.Recurring, repeating("rent", c.rent, on(3, 31)))
+		if s := home(t, api, "").Spendable; s.State != c.state || s.Left.Amount != usd(c.left) || s.Lacking != usd(c.lacking) || s.Aside.Amount != usd(50000) || s.Loose.Amount != usd(3000) {
+			t.Errorf("rent of %d: %+v", c.rent, s)
+		}
+	}
+	// When the account belongs to everybody, nobody can spend what is in it for Ann's goal.
+	shared := account("checking", "USD", 100000)
+	shared.OwnerID = domain.GroupOwnerID
+	kerneltest.Seed(t, f, kernel.Accounts, shared)
+	if s := home(t, api, "ben").Spendable; s.Aside.Amount != usd(50000) {
+		t.Errorf("for Ben: %+v", s)
+	}
+}
+
 // Every page that says what can be spent says the same (#537).
 func TestEveryPageSaysTheSameIsLeft(t *testing.T) {
 	f, api := sample(t)
 	card, locked, broke, hidden := account("visa", "USD", 0), account("locked", "USD", 900), account("broke", "USD", -700), account("hidden", "USD", 5000)
 	card.Type, card.Class, card.DueDayOfMonth, card.MinPayment = domain.TypeCreditCard, domain.ClassLiability, 25, usd(3500)
 	locked.LockUntil, hidden.ExcludeFromNetWorth = on(6, 1), true
-	kerneltest.Seed(t, f, kernel.Accounts, card, locked, broke, hidden)
+	kerneltest.Seed(t, f, kernel.Accounts, card, locked, broke, hidden, fund())
 	onCard, weekly := repeating("on card", 900, on(3, 22)), repeating("weekly", 250, on(3, 6))
 	onCard.AccountID, weekly.Cadence = "visa", domain.CadenceWeekly
 	kerneltest.Seed(t, f, kernel.Recurring, repeating("rent", 40000, on(3, 31)), repeating("late", 30000, on(3, 10)), repeating("paid", 7000, on(3, 25)), onCard, weekly)
-	kerneltest.Seed(t, f, kernel.Goals, saving("trip", 60000, on(9, 18)))
+	kerneltest.Seed(t, f, kernel.Goals, saving("trip", 70000, on(9, 18)), setAside("car", 12000))
+	kerneltest.Seed(t, f, kernel.Earmarks, transfer("later", 700))
 	f.Store.Write(t, "appkv", bills.PaidKey, `{"recurring:paid|2026-03-25":1}`)
 
 	s := home(t, api, "").Spendable
-	// 208000 in cash; 30000 and 250 are late, 40000, 3500 and twice 250 are open, 10000 is for the trip.
-	if s.Left.Amount != usd(208000-30250-44000-10000) {
+	// 208000 in cash; 30000 and 250 are late, 40000, 3500 and twice 250 are open, 10000 is for the trip,
+	// 12000 is set aside for the car, and 700 is still to go to the fund.
+	if s.Left.Amount != usd(208000-30250-44000-10000-12000-700) {
 		t.Fatalf("%+v", s)
 	}
 	at, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (safespend.Household, error) {
 		settings, failed := kernel.Settings(r)
 		out := safespend.Household{Rates: kernelread.Rates(settings), Today: f.Kernel.Now()}
-		var errs [5]error
+		var errs [6]error
 		out.Accounts, errs[0] = kernel.List(r, kernel.Accounts)
 		out.Transactions, errs[1] = kernel.List(r, kernel.Transactions)
 		out.Goals, errs[2] = kernel.List(r, kernel.Goals)
 		out.Recurring, errs[3] = kernelread.Recurring(r)
+		out.Earmarks, errs[5] = kernel.List(r, kernel.Earmarks)
 		out.Settled, errs[4] = kernelread.Settled(r)
 		return out, errors.Join(append(errs[:], failed)...)
 	})
@@ -224,19 +276,19 @@ func TestEveryPageSaysTheSameIsLeft(t *testing.T) {
 	if answer, err := at.Answer(); err != nil || answer.Left != want {
 		t.Errorf("the shared function: %+v, %v", answer, err)
 	}
-	vars := engineenv.Vars(engineenv.Data{Accounts: at.Accounts, Transactions: at.Transactions, Goals: at.Goals, Recurring: at.Recurring,
+	vars := engineenv.Vars(engineenv.Data{Accounts: at.Accounts, Transactions: at.Transactions, Goals: at.Goals, Recurring: at.Recurring, Earmarks: at.Earmarks,
 		Settled: at.Settled, Rates: at.Rates, Now: at.Today})
 	if got := vars["safe_to_spend"]; got != float64(want)/100 {
 		t.Errorf("safe_to_spend is %v", got)
 	}
-	idle, err := idlecash.FromLedger(idlecash.LedgerInputs{Accounts: at.Accounts, Transactions: at.Transactions, Goals: at.Goals, Recurring: at.Recurring,
+	idle, err := idlecash.FromLedger(idlecash.LedgerInputs{Accounts: at.Accounts, Transactions: at.Transactions, Goals: at.Goals, Recurring: at.Recurring, Earmarks: at.Earmarks,
 		Settled: at.Settled, Rates: at.Rates, Now: at.Today, BenchmarkAPRPercent: 4})
 	if err != nil || idle.IdleMinor != want {
 		t.Errorf("idle cash: %+v, %v", idle, err)
 	}
-	plan := planningmodel.Prepare(planningmodel.Snapshot{Accounts: at.Accounts, Transactions: at.Transactions, Goals: at.Goals, Recurring: at.Recurring,
+	plan := planningmodel.Prepare(planningmodel.Snapshot{Accounts: at.Accounts, Transactions: at.Transactions, Goals: at.Goals, Recurring: at.Recurring, Earmarks: at.Earmarks,
 		Settled: at.Settled}, planningmodel.Inputs{Now: at.Today, Base: at.Rates.Base, FXRates: at.Rates.Rates}).SafeToSpend
-	if !plan.Available || plan.Value.SafeToSpend != want {
+	if !plan.Available || plan.Value.Left != want {
 		t.Errorf("planning: %+v", plan)
 	}
 }
@@ -258,7 +310,7 @@ func TestSpendableWithoutCashOrRates(t *testing.T) {
 	kerneltest.Seed(t, f, kernel.Accounts, locked, old, account("yen", "JPY", 5))
 	yen := saving("yen", 600, on(9, 18))
 	yen.CurrentAmount = money.New(5, "JPY")
-	mixed := saving("mixed", 60000, on(9, 18))
+	mixed := saving("mixed", 68000, on(9, 18))
 	mixed.CurrentAmount = money.New(6000, "EUR")
 	kerneltest.Seed(t, f, kernel.Goals, yen, mixed)
 	s := home(t, api, "").Spendable
@@ -548,7 +600,7 @@ func TestOneMember(t *testing.T) {
 	}
 	kerneltest.Seed(t, f, kernel.Tasks, task("a", "sam"), task("b", "kim"), task("c", ""))
 	goal := func(id, owner string) domain.Goal {
-		g := saving(id, 6000, on(9, 18))
+		g := saving(id, 7000, on(9, 18))
 		g.OwnerID = owner
 		return g
 	}

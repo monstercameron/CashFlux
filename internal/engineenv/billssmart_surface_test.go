@@ -120,7 +120,7 @@ func TestBillsSmartVarsOmittedForUnrepresentableSourceMagnitude(t *testing.T) {
 	if vars["liquid_cash"] != 100 {
 		t.Errorf("known cash should remain available, got liquid_cash=%v", vars["liquid_cash"])
 	}
-	for _, name := range []string{"bills_due", "idle_cash", "idle_cash_forgone_annual", "safe_to_spend"} {
+	for _, name := range []string{"bills_due", "idle_cash", "idle_cash_forgone_annual", "planned_transfers", "safe_to_spend"} {
 		if _, ok := vars[name]; ok {
 			t.Errorf("invalid bill commitment should omit dependent %q", name)
 		}

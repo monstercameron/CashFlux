@@ -40,7 +40,7 @@ func TestPrepareChecksTrailingForecastAndSafeSpend(t *testing.T) {
 	if got, want := prepared.TrimForecast.Value.Balances[0], prepared.NetWorth.Value.Net.Amount+prepared.TrailingMonthlyNet.Value+trim; got != want {
 		t.Fatalf("first trimmed forecast month = %d, want %d", got, want)
 	}
-	if !prepared.LiquidBalance.Available || !prepared.SafeToSpend.Available || prepared.SafeToSpend.Value.SafeToSpend != prepared.LiquidBalance.Value.Amount {
+	if !prepared.LiquidBalance.Available || !prepared.SafeToSpend.Available || prepared.SafeToSpend.Value.Left != prepared.LiquidBalance.Value.Amount {
 		t.Fatalf("expected available safe-to-spend with no commitments: liquid=%+v safe=%+v", prepared.LiquidBalance, prepared.SafeToSpend)
 	}
 }

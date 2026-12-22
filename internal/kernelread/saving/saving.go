@@ -32,6 +32,8 @@ type Book struct {
 	dues.Book
 	// All are all goals, in the order the household gives to them.
 	All []domain.Goal
+	// decided are transfers that somebody decided on and still has to make.
+	decided []domain.Earmark
 	// Goals are the ones about money, worked out, in the same order.
 	Goals []goalplan.Goal
 	// Month is the usual month, and Left what is left in it. Left is nil without a usual month, and
@@ -62,6 +64,9 @@ func Read(r kernel.Reader, now time.Time) (Book, error) {
 	}
 	b := Book{Book: list, free: map[string]Account{}}
 	if b.All, err = kernel.List(r, kernel.Goals); err != nil {
+		return b, err
+	}
+	if b.decided, err = kernel.List(r, kernel.Earmarks); err != nil {
 		return b, err
 	}
 	links, err := kernel.List(r, kernel.TxnLinks)

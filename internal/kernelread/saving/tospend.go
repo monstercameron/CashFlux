@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: MIT
+
+package saving
+
+import (
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/cashflow"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
+	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/safespend"
+)
+
+// ToSpend is what can be spent until the end of the month, and why. Cash less all the other parts is
+// Left, which names what is missing in any of them.
+type ToSpend struct {
+	Until time.Time
+	Cash  kernel.Total
+	// Late and Bills are the payments in Owed.
+	Late, Bills kernel.Total
+	// Aside is set aside for goals in Accounts, whoever owns the goal, for each at most what it holds.
+	// Goals is what the goals in view still ask for this month. Setting it aside moves it from one to
+	// the other.
+	Aside, Goals kernel.Total
+	// Planned was shared out on Allocate and still has to be transferred out of the cash.
+	Planned kernel.Total
+	Left    kernel.Total
+	Verdict safespend.Verdict
+	// Lacking is how much is missing by the verdict, and never below zero.
+	Lacking money.Money
+	// Accounts hold the cash. Without any there is no answer.
+	Accounts []domain.Account
+	Owed     safespend.Owed
+	// Loose is what goals in view are said to have, where they save in one of Accounts and nobody said
+	// that the money is there. It is not taken off, because it may be anywhere.
+	Loose kernel.Total
+}
+
+// View narrows ToSpend to some accounts and goals. A nil function takes all of them.
+type View struct {
+	Account func(id string) bool
+	Goal    func(domain.Goal) bool
+}
+
+// ToSpend works out what can be spent. Home, Planning and Allocate show the same figure because all
+// ask here.
+func (b Book) ToSpend(view View) (ToSpend, error) {
+	inView := func(id string) bool { return view.Account == nil || view.Account(id) }
+	h := safespend.Household{
+		Accounts:     slices.DeleteFunc(slices.Clone(b.Accounts), func(a domain.Account) bool { return !inView(a.ID) }),
+		Transactions: b.Transactions,
+		Recurring:    slices.DeleteFunc(slices.Clone(b.Items), func(i domain.Recurring) bool { return i.AccountID != "" && !inView(i.AccountID) }),
+		Goals:        b.All, Asks: view.Goal, Earmarks: b.decided, Settled: b.Settled, Rates: b.Rates, Today: b.Today,
+	}
+	out := ToSpend{Until: safespend.Until(b.Today), Lacking: money.Zero(b.Rates.Base)}
+	var err error
+	if h.Balances, err = ledger.BalancesThrough(h.Accounts, h.Transactions, h.Today); err != nil {
+		return out, err
+	}
+	holdings, err := h.Cash()
+	if err != nil {
+		return out, err
+	}
+	var cash safespend.Part
+	for _, holding := range holdings {
+		out.Accounts, cash.Amounts = append(out.Accounts, holding.Account), append(cash.Amounts, holding.Balance)
+	}
+	if out.Owed, err = h.Owed(); err != nil {
+		return out, err
+	}
+	asked, err := h.Asked()
+	if err != nil {
+		return out, err
+	}
+	planned, err := h.Planned(out.Owed)
+	if err != nil {
+		return out, err
+	}
+	for _, part := range []struct {
+		total *kernel.Total
+		safespend.Part
+	}{
+		{&out.Cash, cash}, {&out.Late, safespend.AmountsOf(out.Owed.Late)}, {&out.Bills, safespend.AmountsOf(out.Owed.Open)},
+		{&out.Aside, h.Aside(holdings)}, {&out.Goals, asked}, {&out.Planned, planned}, {&out.Loose, loose(h, out.Accounts)},
+	} {
+		if *part.total, err = b.sum(part.Part); err != nil {
+			return out, err
+		}
+	}
+	return out, out.judge()
+}
+
+// judge works out what is left.
+func (s *ToSpend) judge() error {
+	verdict, left, lacking, err := safespend.Parts{
+		Cash: s.Cash.Amount.Amount, Late: s.Late.Amount.Amount, Bills: s.Bills.Amount.Amount,
+		Aside: s.Aside.Amount.Amount, Goals: s.Goals.Amount.Amount, Planned: s.Planned.Amount.Amount,
+	}.Judge()
+	if err != nil {
+		return err
+	}
+	s.Verdict, s.Lacking.Amount = verdict, lacking
+	s.Left = kernel.Total{Amount: money.New(left, s.Lacking.Currency),
+		Missing: together(s.Cash.Missing, s.Late.Missing, s.Bills.Missing, s.Aside.Missing, s.Goals.Missing, s.Planned.Missing)}
+	return nil
+}
+
+// loose lists what goals have in no account, where they save in one of these.
+func loose(h safespend.Household, accounts []domain.Account) (out safespend.Part) {
+	for _, g := range h.Goals {
+		if g.Archived || !g.IsFinancial() || !g.CurrentAmount.IsPositive() || h.Asks != nil && !h.Asks(g) {
+			continue
+		}
+		if slices.ContainsFunc(accounts, func(a domain.Account) bool { return a.ID == g.AccountID }) {
+			out.Amounts = append(out.Amounts, g.CurrentAmount)
+		}
+	}
+	return out
+}
+
+// sum adds up a part in the household's currency.
+func (b Book) sum(part safespend.Part) (kernel.Total, error) {
+	out := kernel.Total{Amount: money.Zero(b.Rates.Base), Missing: part.Unrated}
+	for _, amount := range part.Amounts {
+		value, err := b.Value(amount)
+		switch {
+		case err != nil:
+			return out, err
+		case value != nil:
+			if out.Amount, err = out.Amount.Add(*value); err != nil {
+				return out, err
+			}
+		case !amount.IsZero():
+			out.Missing = append(out.Missing, amount.Currency)
+		}
+	}
+	out.Missing = together(out.Missing)
+	return out, nil
+}
+
+// together returns all currencies of some lists, sorted and without repeats.
+func together(lists ...[]string) []string {
+	return slices.Compact(slices.Sorted(slices.Values(slices.Concat(lists...))))
+}
+
+// Everyday is the spending of the usual month that was for nothing on the household's list of dues: no
+// payment that was matched to a bill or that the app booked for one, and none that has the name of an
+// item. It is nil without a usual month.
+func (b Book) Everyday() (*money.Money, error) {
+	if !b.Month.Known() {
+		return nil, nil
+	}
+	paid, names := map[string]bool{}, map[string]bool{}
+	for _, id := range b.Matched {
+		paid[id] = true
+	}
+	for _, item := range b.Items {
+		if name := plain(item.Label); name != "" && item.Amount.IsNegative() {
+			names[name] = true
+		}
+	}
+	rest := slices.Clone(b.netted)
+	for i, t := range rest {
+		if paid[t.ID] || t.Source == domain.TxnSourceRecurring || names[plain(t.Payee)] || names[plain(t.Desc)] {
+			// It stays in the list, because the first record says which months are whole.
+			rest[i].Amount, rest[i].Splits = money.Zero(t.Amount.Currency), nil
+		}
+	}
+	month, err := cashflow.Typical(rest, b.Accounts, b.Rates, b.Today, usualMonths)
+	if err != nil {
+		return nil, err
+	}
+	return &month.Spending, nil
+}
+
+func plain(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
+
+// Payday is the first income after today that is due within some days. It is zero when there is none.
+func (b Book) Payday(days int) (time.Time, error) {
+	incomes, err := b.Incomes(b.Today.AddDate(0, 0, days))
+	if err != nil {
+		return time.Time{}, err
+	}
+	at := slices.IndexFunc(incomes, func(d dues.Due) bool { return d.Day.After(b.Today) })
+	if at < 0 {
+		return time.Time{}, nil
+	}
+	return incomes[at].Day, nil
+}

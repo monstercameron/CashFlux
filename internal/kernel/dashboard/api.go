@@ -98,8 +98,11 @@ const (
 	Fine SpendState = "fine"
 	// Spent means that nothing is left and nothing is missing.
 	Spent SpendState = "spent"
-	// GoalsShort means that the bills are covered and the goals are not.
+	// GoalsShort means that the bills are covered and what is set aside can stay, but there is less than
+	// goals still ask for and than was shared out.
 	GoalsShort SpendState = "goalsShort"
+	// AsideShort means that the bills can only be paid with money that is set aside for goals.
+	AsideShort SpendState = "asideShort"
 	// Short means that the bills, late ones included, come to more than there is.
 	Short SpendState = "short"
 )
@@ -111,8 +114,8 @@ type Late struct {
 	Count int
 }
 
-// Spendable is what can be spent this month: Left is Cash without Late, Bills and Goals. It is the
-// same figure as the variable safe_to_spend.
+// Spendable is what can be spent this month: Left is Cash without Late, Bills, Aside, Goals and
+// Planned. It is the same figure as the variable safe_to_spend.
 type Spendable struct {
 	State SpendState
 	// Until is the last day whose bills count, the last of the month.
@@ -128,17 +131,28 @@ type Spendable struct {
 	LateCount int
 	Bills     kernel.Total
 	BillCount int
-	// Goals is what goals with a target day ask for this month. A shared goal counts in full.
-	Goals, Left kernel.Total
-	// Lacking is how much is missing: for the goals when the bills are covered, otherwise for the
-	// bills. It is zero in the other states.
+	// Aside is set aside for goals in the accounts of Cash, whoever owns the goal, for each account at
+	// most what it holds.
+	Aside kernel.Total
+	// Goals is what goals with a target day still ask for this month. Setting it aside moves it to
+	// Aside and leaves Left as it is. A shared goal counts in full.
+	Goals kernel.Total
+	// Planned was shared out on Allocate and still has to be transferred out of Cash.
+	Planned kernel.Total
+	Left    kernel.Total
+	// Loose is what goals are said to have in these accounts without saying in which one. It may be
+	// anywhere, so it is not taken off.
+	Loose kernel.Total
+	// Lacking is how much is missing: in GoalsShort for the goals and what was shared out, in
+	// AsideShort of what is set aside, and in Short for the bills. It is zero in the other states.
 	Lacking money.Money
 	// Old are the accounts behind Cash whose balance nobody has confirmed for too long.
 	Old []UnconfirmedRow
 }
 
-// CashLine plays the payments that Spendable takes off against the cash, up to Spendable.Until. It has
-// no income, so that nobody spends what has not arrived: the last day is Left and Goals together.
+// CashLine plays the bills that Spendable takes off against the cash, up to Spendable.Until. It has no
+// income, so that nobody spends what has not arrived: the last day is Left, Aside, Goals and Planned
+// together.
 type CashLine struct {
 	// Start is Spendable.Cash, before anything of the line is paid.
 	Start kernel.Total
