@@ -76,7 +76,7 @@ Fill to target, Balanced: Card $139.53, Savings $98.44, **Goal $683.72 although 
 
 - First a restore point is saved, then all or nothing.
 - Goal: "saved" goes up, to the target at most; the rest is reported as "kept back (goals already complete)". No entry in the goal's contributions.
-- Account or debt: a record "earmark" with place, amount and day. No page shows these; only the assistant and the data export read them.
+- Account or debt: a record "earmark" with place, amount and day. No page shows these. The assistant and the data export read them, and an account that has one keeps its currency.
 - **Undo** loads the whole data set as it was before.
 
 ## States
@@ -91,7 +91,7 @@ Fill to target, Balanced: Card $139.53, Savings $98.44, **Goal $683.72 although 
 - No parameters and no shortcuts. Links here from Accounts (idle cash), Budgets, closing a month, Debt, Goals, the annual report, suggestions; it can be the start page.
 - Remembered with the data: amount, buffer, cap, profile, mode (`cashflux:allocate:config`), cash floor and protected accounts (`cashflux:standing-instructions`), saved profiles. Not remembered: excluded places, changed weights, "Not now".
 - Formula figures `alloc_amount`, `alloc_reserve`, `alloc_max_per`, `alloc_allocatable`, `alloc_reserved_pct`, `alloc_destination_count` (`engineenv.go:1123`).
-- Suggestions of the smart engine (`smartengine/allocate.go`): a profile that fits, a buffer (monthly spending times months), what came of the last split.
+- Suggestions of the smart engine (`smartengine/allocate.go`): a profile that fits, a buffer (monthly spending times months), and how soon the monthly surplus would clear the debts.
 
 ## Defects
 
