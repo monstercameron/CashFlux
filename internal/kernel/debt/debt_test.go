@@ -111,7 +111,8 @@ type simulated struct {
 	left     []int64
 }
 
-func simulate(owed, basisPoints, minimums []int64, extra int64) simulated {
+// simulate pays in the order given. terms are the months in which all that is left of a debt is due.
+func simulate(owed, basisPoints, minimums []int64, extra int64, terms ...int) simulated {
 	owed = slices.Clone(owed)
 	budget := extra
 	for _, m := range minimums {
@@ -125,8 +126,12 @@ func simulate(owed, basisPoints, minimums []int64, extra int64) simulated {
 			out.interest += interest
 			owed[i] += interest
 			pay := min(minimums[i], owed[i])
+			if i < len(terms) && terms[i] == out.months+1 {
+				pay = owed[i]
+			}
 			owed[i], pool = owed[i]-pay, pool-pay
 		}
+		pool = max(0, pool)
 		for i := range owed {
 			pay := min(pool, owed[i])
 			owed[i], pool = owed[i]-pay, pool-pay
@@ -647,10 +652,10 @@ func TestCombine(t *testing.T) {
 	// $1,530 at 0.5% a month in twelve payments is $131.68 a month by the usual formula: 1530 × 0.005 /
 	// (1 − 1.005⁻¹²) = 131.681. With $60 that is more than the $155 of the saved plan.
 	saved := simulate([]int64{1000_00, 2000_00, 500_00}, []int64{2400, 1800, 1200}, []int64{50_00, 60_00, 25_00}, 20_00)
-	next := simulate([]int64{2000_00, 1530_00}, []int64{1800, 600}, []int64{60_00, 131_69}, 0)
+	next := simulate([]int64{2000_00, 1530_00}, []int64{1800, 600}, []int64{60_00, 131_68}, 0, 0, 12)
 	cost := next.interest + 30_00 - saved.interest
 	want := debt.Combined{Ready: true, Names: []string{"The visa", "The store"}, Cost: debt.Less, Difference: usd(-cost), Borrowed: usd(1530_00),
-		Payment: usd(131_69), Now: usd(75_00), Above: usd(36_69), Time: debt.Less, Ends: true, SavedEnds: true}
+		Payment: usd(131_68), Now: usd(75_00), Above: usd(36_68), Time: debt.Less, Ends: true, SavedEnds: true}
 	want.Done, want.By = got.Done, got.By
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)

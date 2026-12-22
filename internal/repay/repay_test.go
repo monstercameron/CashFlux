@@ -119,34 +119,104 @@ func TestPublishedSchedule(t *testing.T) {
 func near(a, b int64) int64 { return max(a-b, b-a) }
 
 // The example loan of CFPB form H-25(B): $162,000 at 3.875% for 30 years, $761.78 a month.
+// The first is the loan of the Consumer Financial Protection Bureau's sample closing disclosure, and the
+// others are the examples of docs/port/pages/loans.md. A lender rounds to the cent.
 func TestWorkOut(t *testing.T) {
-	if got, err := WorkOut(16200000, 3.875, 360); err != nil || near(got, 76178) > 1 {
-		t.Errorf("%d, %v", got, err)
-	}
-	for _, owed := range []int64{1, 7, 99999, 16200000} {
-		for _, apr := range []float64{0, 0.01, 6, 29.99} {
-			for _, months := range []int{1, 2, 36, 360} {
-				payment, err := WorkOut(owed, apr, months)
-				if err != nil {
-					t.Fatal(err)
-				}
-				plan, err := payoff.Amortize(payoff.Loan{Balance: owed, APRPercent: apr, Payment: payment})
-				if err != nil || !plan.Clears || len(plan.Rows) > months {
-					t.Errorf("%d at %v in %d: %d a month takes %d", owed, apr, months, payment, len(plan.Rows))
-				}
-				if less, err := payoff.Amortize(payoff.Loan{Balance: owed, APRPercent: apr, Payment: payment - 1}); err != nil || less.Clears && len(less.Rows) <= months {
-					t.Errorf("%d at %v in %d: %d a month would do", owed, apr, months, payment-1)
-				}
-			}
-		}
-	}
-	for _, c := range [][2]int{{0, 12}, {100, 0}} {
-		if got, err := WorkOut(int64(c[0]), 5, c[1]); got != 0 || err != nil {
-			t.Errorf("%v: %d, %v", c, got, err)
+	for _, c := range []struct {
+		owed   int64
+		apr    float64
+		months int
+		want   int64
+	}{
+		{162000_00, 3.875, 360, 761_78},
+		{24000_00, 7.4, 72, 413_80},
+		{24000_00, 7.4, 33, 806_01},
+		{5600_00, 0, 28, 200_00},
+		{0, 5, 12, 0},
+		{100, 5, 0, 0},
+	} {
+		if got, err := WorkOut(c.owed, c.apr, c.months); got != c.want || err != nil {
+			t.Errorf("%+v: %d, %v", c, got, err)
 		}
 	}
 	if _, err := WorkOut(100, math.Inf(1), 12); err == nil {
 		t.Error("an endless rate was taken")
+	}
+	most, err := WorkOut(100_00, 5, payoff.MaxPaymentMonths)
+	if more, errMore := WorkOut(100_00, 5, payoff.MaxPaymentMonths+1); more != most || errors.Join(err, errMore) != nil {
+		t.Errorf("a term above the longest: %d, not %d", more, most)
+	}
+}
+
+// A debt whose payment is worked out ends with its term, and what is paid is what was owed and the
+// interest. Where rounding does not explain the last payment, that is said.
+func TestTheLastPayment(t *testing.T) {
+	even := 0
+	for _, owed := range []int64{1, 7, 100, 99999, 24000_00, 162000_00} {
+		for _, apr := range []float64{0, 0.01, 6, 29.99} {
+			for _, months := range []int{1, 2, 36, 360, 1200, 1300} {
+				payment, err := WorkOut(owed, apr, months)
+				terms := Terms{Standing: Ends, Owed: owed, APR: apr, HasRate: true, Payment: payment, WorkedOut: true, First: day(2026, 1, 15), Day: 15, Left: months}
+				plan, errPlan := terms.With(0)
+				why, errWhy := terms.Last(plan)
+				most, errMost := payoff.RoundingAtMost(apr, terms.Term())
+				if err = errors.Join(err, errPlan, errWhy, errMost); err != nil {
+					t.Fatal(err)
+				}
+				rows := plan.Rows
+				last := rows[len(rows)-1].PaymentMinor
+				if !plan.Clears || len(rows) > months || plan.Paid != owed+plan.Interest || int64(len(rows)-1)*payment+last != plan.Paid {
+					t.Errorf("%d at %v in %d: %d payments of %d, the last %d, %d in all", owed, apr, months, len(rows), payment, last, plan.Paid)
+				}
+				full := len(rows) == terms.Term()
+				switch why {
+				case SameAsOthers:
+					if last != payment || !full {
+						t.Errorf("%d at %v in %d: the last payment is %d of %d", owed, apr, months, last, payment)
+					}
+				case Rounding:
+					if last == payment || !full || max(last-payment, payment-last) > most {
+						t.Errorf("%d at %v in %d: the last payment is %d of %d, and rounding explains %d", owed, apr, months, last, payment, most)
+					}
+				case Uneven:
+					if full && max(last-payment, payment-last) <= most {
+						t.Errorf("%d at %v in %d comes out", owed, apr, months)
+					}
+				default:
+					t.Errorf("%d at %v in %d: %q", owed, apr, months, why)
+				}
+				if why != Uneven {
+					even++
+				}
+				if payment > most && why == Uneven && apr != 0 {
+					if level, err := payoff.MinimumPayment(owed, apr); err != nil || payment != level {
+						t.Errorf("%d at %v in %d should come out: %d a month, rounding explains %d", owed, apr, months, payment, most)
+					}
+				}
+			}
+		}
+	}
+	if even < 40 {
+		t.Errorf("only %d terms come out", even)
+	}
+}
+
+func TestTheLastOfARecordedPayment(t *testing.T) {
+	for payment, want := range map[int64]LastPayment{50_00: SameAsOthers, 30_00: WhatIsLeft} {
+		terms := Terms{Standing: Ends, Owed: 100_00, HasRate: true, Payment: payment, First: day(2026, 1, 15), Day: 15}
+		plan, err := terms.With(0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := terms.Last(plan); got != want || err != nil {
+			t.Errorf("%d a month: %q, %v", payment, got, err)
+		}
+	}
+	if got, err := (Terms{WorkedOut: true}).Last(payoff.Schedule{}); got != SameAsOthers || err != nil {
+		t.Errorf("no payments: %q, %v", got, err)
+	}
+	if _, err := (Terms{WorkedOut: true, APR: math.NaN(), Left: 1}).Last(payoff.Schedule{Rows: []payoff.AmortRow{{}}}); err == nil {
+		t.Error("a rate that is no number was taken")
 	}
 }
 

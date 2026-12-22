@@ -23,6 +23,9 @@ type Debt struct {
 	// counts toward the minimum and the budget of that month. The other debts get their minimums even
 	// when it was more than the budget.
 	Ahead int64
+	// Term is the month in which the term of a loan ends, or zero. All that is still owed is due then,
+	// so rounding the monthly payment leaves nothing for a month after it.
+	Term int
 }
 
 // Strategy chooses which debt receives the extra payment first.
@@ -69,7 +72,8 @@ type DebtMonth struct{ Interest, Paid, Left int64 }
 // focus clears mid-month the leftover cascades to the next focus.
 //
 // The monthly budget is the sum of every debt's minimum plus extra, held constant
-// as debts clear (that constancy is what accelerates payoff). It returns ok=false
+// as debts clear (that constancy is what accelerates payoff). Only a month in which a term ends can
+// take more, when its last payment is higher than the budget covers. It returns ok=false
 // when extra is negative, the budget is non-positive, or a hundred years do not clear
 // the debts. What is owed in total may rise at first: a small debt with a high rate can
 // be cleared, after which the budget is enough for the rest. No debts owed is ok=true
@@ -190,7 +194,7 @@ func newRun(debts []Debt, extra int64, strategy Strategy) (*run, error) {
 	}
 	least := int64(0) // what the first month needs all the same; part of the budget, so it fits
 	for i := range r.active {
-		least += r.active[i].least(true)
+		least += r.active[i].minimum(1)
 	}
 	r.first = max(r.first, least)
 	return r, nil
@@ -203,7 +207,7 @@ func (r *run) next() ([]string, error) {
 	if r.month == 1 {
 		budget = r.first
 	}
-	owed, err := payMonth(r.active, budget, r.strategy, r.month == 1)
+	owed, err := payMonth(r.active, budget, r.strategy, r.month)
 	if err != nil {
 		return nil, err
 	}
@@ -232,13 +236,22 @@ type owing struct {
 	row     DebtMonth // of the month that is being paid
 }
 
-// least is the minimum payment. In the first month what was paid ahead is off it.
-func (d *owing) least(first bool) int64 {
+// minimum is the minimum payment of a month. In the first one what was paid ahead is off it.
+func (d *owing) minimum(month int) int64 {
 	least := max(0, d.MinPayment)
-	if first {
+	if month == 1 {
 		least = max(0, least-max(0, d.Ahead))
 	}
 	return least
+}
+
+// due is what a debt takes in a month before any extra: its minimum, all that is owed in the last month
+// of its term, and never more than that.
+func (d *owing) due(month int) int64 {
+	if month == d.Term {
+		return d.Balance
+	}
+	return min(d.minimum(month), d.Balance)
 }
 
 func (d *owing) pay(amount int64) (err error) {
@@ -250,8 +263,10 @@ func (d *owing) pay(amount int64) (err error) {
 
 // payMonth adds a month's interest to each debt, pays each its minimum, and gives the rest of the
 // budget to one debt after another in the order of the strategy. In the first month what was paid ahead
-// is off the minimums. It returns what is still owed.
-func payMonth(debts []owing, budget int64, strategy Strategy, first bool) (int64, error) {
+// is off the minimums. The budget grows when a term ends and its last payment needs more. It returns
+// what is still owed.
+func payMonth(debts []owing, budget int64, strategy Strategy, month int) (int64, error) {
+	least := int64(0)
 	for i := range debts {
 		d := &debts[i]
 		interest, err := d.rate.Of(d.Balance, money.RoundHalfAwayFromZero)
@@ -265,11 +280,15 @@ func payMonth(debts []owing, budget int64, strategy Strategy, first bool) (int64
 		if err != nil {
 			return 0, fmt.Errorf("interest: %w", err)
 		}
+		if least, err = money.Add(least, d.due(month)); err != nil {
+			return 0, fmt.Errorf("minimums: %w", err)
+		}
 	}
+	budget = max(budget, least)
 	order := make([]int, len(debts))
 	for i := range debts {
 		order[i] = i
-		pay := min(debts[i].least(first), debts[i].Balance, budget)
+		pay := min(debts[i].due(month), budget)
 		budget -= pay
 		if err := debts[i].pay(pay); err != nil {
 			return 0, err

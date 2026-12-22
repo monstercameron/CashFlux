@@ -7,6 +7,10 @@ const Ends
 const EndsEarly
 const EndsNow
 const InFavor
+const LastLeft
+const LastRounding
+const LastSame
+const LastUneven
 const LeftAtTerm
 const NeedsPayment
 const NeedsRate
@@ -94,9 +98,10 @@ Lenderstring
 // there is no interest.
 Rate*money.Rate
 // Payment is what is paid each month, taxes and insurance included, or nil. WorkedOut says that
-// nobody entered it. It is then the smallest payment that clears what is owed today, with interest,
-// by the end of the term: with as many payments as TermCount less those that fell due up to today.
-// That needs a rate, a number of payments and a first payment, and at least one payment left.
+// nobody entered it. It is then the payment that clears what is owed today, with interest, by the end
+// of the term, rounded to the nearest cent as a lender does it: with as many payments as TermCount
+// less those that fell due up to today. The last one takes the rest. That needs a rate, a number of
+// payments and a first payment, and at least one payment left.
 Payment*money.Money
 WorkedOutbool
 // Includes is the part of Payment for taxes and insurance, or nil when nobody said.
@@ -104,9 +109,11 @@ Includes*money.Money
 // DueDay is the payment day from 1 to 31, or 0.
 DueDayint
 // Left is how many payments are to come, LastPayment the last of them, and Total all of them
-// together, without taxes and insurance. They are zero unless State is Ends.
+// together, without taxes and insurance. They are zero unless State is Ends. LastWhy says why
+// LastPayment is not the same as the others.
 Leftint
 LastPaymentmoney.Money
+LastWhyLastReason
 Totalmoney.Money
 // First is the day of the first payment and TermCount how many were agreed, both zero when nobody
 // said. TermEnds is the day of the last one agreed, and zero without both.
@@ -123,6 +130,7 @@ Mortgagebool
 // CanEdit is false for a member who may only look.
 CanEditbool
 }
+type LastReason string
 type Loan struct {
 Row
 FactsFacts

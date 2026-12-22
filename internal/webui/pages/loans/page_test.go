@@ -221,8 +221,10 @@ func TestYearsOpenToMonths(t *testing.T) {
 }
 
 func TestDetails(t *testing.T) {
-	says(t, open(t, page.Example(), "&account=car"), "Interest per year7.4%", "You pay each month$620", "Payments left29", "Still to pay$17,719.67", "LenderRedwood Credit Union")
-	says(t, open(t, page.Example(), "&account=roof"), "6.875%", "worked out from the term", "Its term endsFebruary 2029")
+	says(t, open(t, page.Example(), "&account=car"), "Interest per year7.4%", "You pay each month$620", "Payments left29", "Still to pay$17,719.67", "LenderRedwood Credit Union",
+		"The last payment is $359.67, because that is all that is left by then.")
+	says(t, open(t, page.Example(), "&account=roof"), "6.875%", "$390.17, worked out from the term", "Its term endsFebruary 2029",
+		"The last payment is $390.06, because the payments before it are rounded.")
 }
 
 func TestChangeDetails(t *testing.T) {

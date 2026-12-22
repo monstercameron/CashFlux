@@ -36,7 +36,8 @@ type Terms struct {
 	// Owed is what is owed, or zero, and Favor what was paid too much.
 	Owed, Favor int64
 	// Payment goes to the interest and the debt each month. WorkedOut means that nobody recorded
-	// one, and that it follows from the payments that are left of the term.
+	// one, and that it follows from the payments that are left of the term. The last of them then
+	// takes the rest, a little more or a little less.
 	Payment   int64
 	WorkedOut bool
 	// APR is the yearly rate in percent as the account has it, and HasRate whether it has one.
@@ -101,8 +102,55 @@ func Of(account domain.Account, stated, includes int64, first time.Time, day int
 // With returns every payment when that much is paid on top each month.
 func (t Terms) With(extra int64) (payoff.Schedule, error) {
 	return payoff.Amortize(payoff.Loan{
-		Balance: t.Owed, APRPercent: t.APR, Payment: t.Payment, Extra: extra, First: t.First, DueDay: t.Day,
+		Balance: t.Owed, APRPercent: t.APR, Term: t.Term(), Payment: t.Payment, Extra: extra, First: t.First, DueDay: t.Day,
 	})
+}
+
+// Term is how many payments there are at most, the last of which takes the rest, or zero for a payment
+// that somebody recorded: that one is paid until nothing is owed.
+func (t Terms) Term() int {
+	if !t.WorkedOut {
+		return 0
+	}
+	return min(t.Left, payoff.MaxPaymentMonths)
+}
+
+// LastPayment says why the last payment is not the same as the others.
+type LastPayment string
+
+// The reasons.
+const (
+	SameAsOthers LastPayment = ""
+	WhatIsLeft   LastPayment = "left"     // somebody recorded the payment, and the last one is what is left
+	Rounding     LastPayment = "rounding" // the payment was worked out, and rounding it left a little
+	Uneven       LastPayment = "uneven"   // it is worked out, but the term does not come out by rounding alone
+)
+
+// Last says why the last payment of a schedule without an extra differs. Uneven is a debt so small, or
+// a term so long, that a payment in whole units ends it before its term, or leaves more for the last
+// one than rounding explains.
+func (t Terms) Last(plan payoff.Schedule) (LastPayment, error) {
+	if len(plan.Rows) == 0 {
+		return SameAsOthers, nil
+	}
+	differs := plan.Rows[len(plan.Rows)-1].PaymentMinor - t.Payment
+	if t.WorkedOut {
+		most, err := payoff.RoundingAtMost(t.APR, t.Term())
+		if err != nil {
+			return SameAsOthers, err
+		}
+		if len(plan.Rows) != t.Term() || max(differs, -differs) > most {
+			return Uneven, nil
+		}
+	}
+	switch {
+	case differs == 0:
+		return SameAsOthers, nil
+	case t.WorkedOut:
+		return Rounding, nil
+	default:
+		return WhatIsLeft, nil
+	}
 }
 
 // LeftAtTerm returns what is still owed after the last payment of the term, or zero when the debt ends
@@ -117,40 +165,11 @@ func (t Terms) LeftAtTerm(plan payoff.Schedule) int64 {
 	return plan.Rows[t.Left-1].BalanceMinor
 }
 
-// WorkOut returns the smallest payment that pays off a balance within a number of months. That is the
-// level payment, or a unit beside it, because a schedule rounds the interest of each month.
+// WorkOut returns the payment that pays off a balance in a number of months, as a lender does it: the
+// exact one, rounded to the nearest unit. The last payment takes the rest. It is always more than the
+// first month's interest, and without interest it is rounded up.
 func WorkOut(owed int64, apr float64, months int) (int64, error) { // float: the rate as the account stores it; payoff reads it as a decimal number
-	months = min(months, payoff.MaxPaymentMonths)
-	if owed <= 0 || months <= 0 {
-		return 0, nil
-	}
-	payment, err := payoff.LevelPayment(owed, apr, months)
-	if err != nil {
-		return 0, err
-	}
-	enough := func(payment int64) (bool, error) {
-		plan, err := payoff.Amortize(payoff.Loan{Balance: owed, APRPercent: apr, Payment: payment})
-		return err == nil && plan.Clears && len(plan.Rows) <= months, err
-	}
-	// Paying more never takes longer, so the first change of the answer is the only one.
-	ok, err := enough(payment)
-	for was := ok; err == nil; {
-		if was {
-			if ok, err = enough(payment - 1); err != nil || !ok {
-				break
-			}
-			payment--
-		} else {
-			payment++
-			if ok, err = enough(payment); err != nil || ok {
-				break
-			}
-		}
-	}
-	if err != nil {
-		return 0, err
-	}
-	return payment, nil
+	return payoff.LevelPayment(owed, apr, min(months, payoff.MaxPaymentMonths))
 }
 
 // Interest is what a debt costs in a number of whole months in which nothing was paid, to the nearest

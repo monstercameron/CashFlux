@@ -68,13 +68,13 @@ func TestAPublishedMortgage(t *testing.T) {
 	if loan == nil || loan.State != loans.Ends || !loan.Facts.WorkedOut || loan.Facts.Left != 360 || !loan.Ends.Equal(time.Date(2056, 6, 1, 0, 0, 0, 0, time.UTC)) {
 		t.Fatalf("%+v", loan)
 	}
-	// The smallest payment that is enough can only be a cent beside the rounded one.
-	if p := loan.Payment.Amount; p < 761_77 || p > 761_79 {
-		t.Errorf("%v a month, published are $761.78", loan.Payment)
+	// The disclosure names no last payment. This one was worked out apart from the code.
+	if loan.Payment != usd(761_78) || loan.Facts.LastPayment != usd(764_68) || loan.Facts.LastWhy != loans.LastRounding {
+		t.Errorf("%v a month, published are $761.78; the last one is %v, %q", loan.Payment, loan.Facts.LastPayment, loan.Facts.LastWhy)
 	}
 	facts := loan.Facts
 	if facts.Lender != "Ficus Bank" || facts.Includes != nil || *facts.Payment != loan.Payment || !facts.First.Equal(on(7, 1)) || facts.TermCount != 360 || !facts.TermEnds.Equal(loan.Ends) ||
-		facts.Total != usd(162000_00+loan.Interest.Amount) || facts.Type != domain.TypeMortgage || facts.LastPayment.Amount > loan.Payment.Amount || !reflect.DeepEqual(facts.Rate, percent(t, 3.875)) {
+		facts.Total != usd(162000_00+loan.Interest.Amount) || facts.Type != domain.TypeMortgage || !reflect.DeepEqual(facts.Rate, percent(t, 3.875)) {
 		t.Errorf("facts %+v", facts)
 	}
 	if a := got.Answer; a.Case != loans.Ends || a.Loan != "House" || !a.Last.Equal(loan.Ends) || a.Interest.Amount != loan.Interest || !a.Payment.IsZero() || a.Count != 0 {

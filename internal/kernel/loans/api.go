@@ -280,6 +280,19 @@ type Month struct {
 	Payment, Interest, Principal, Left money.Money
 }
 
+// LastReason says why the last payment of a loan is not the same as the others.
+type LastReason string
+
+// The reasons.
+const (
+	LastSame     LastReason = ""         // it is the same, or there is none
+	LastLeft     LastReason = "left"     // somebody entered the payment, and the last one is what is left
+	LastRounding LastReason = "rounding" // the payment is worked out, and rounding it left a little more or less
+	// LastUneven: the payment is worked out, but the loan is so small or its term so long that payments
+	// in whole cents end it before the term, or leave more for the last one than rounding explains.
+	LastUneven LastReason = "uneven"
+)
+
 // Facts are the details of a loan and what follows from them.
 type Facts struct {
 	// Type is loan, personal loan or mortgage.
@@ -290,9 +303,10 @@ type Facts struct {
 	// there is no interest.
 	Rate *money.Rate
 	// Payment is what is paid each month, taxes and insurance included, or nil. WorkedOut says that
-	// nobody entered it. It is then the smallest payment that clears what is owed today, with interest,
-	// by the end of the term: with as many payments as TermCount less those that fell due up to today.
-	// That needs a rate, a number of payments and a first payment, and at least one payment left.
+	// nobody entered it. It is then the payment that clears what is owed today, with interest, by the end
+	// of the term, rounded to the nearest cent as a lender does it: with as many payments as TermCount
+	// less those that fell due up to today. The last one takes the rest. That needs a rate, a number of
+	// payments and a first payment, and at least one payment left.
 	Payment   *money.Money
 	WorkedOut bool
 	// Includes is the part of Payment for taxes and insurance, or nil when nobody said.
@@ -300,9 +314,11 @@ type Facts struct {
 	// DueDay is the payment day from 1 to 31, or 0.
 	DueDay int
 	// Left is how many payments are to come, LastPayment the last of them, and Total all of them
-	// together, without taxes and insurance. They are zero unless State is Ends.
+	// together, without taxes and insurance. They are zero unless State is Ends. LastWhy says why
+	// LastPayment is not the same as the others.
 	Left        int
 	LastPayment money.Money
+	LastWhy     LastReason
 	Total       money.Money
 	// First is the day of the first payment and TermCount how many were agreed, both zero when nobody
 	// said. TermEnds is the day of the last one agreed, and zero without both.

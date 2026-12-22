@@ -61,7 +61,7 @@ func (b *books) combine(offer Offer) (Combined, error) {
 	out.Ready = true
 
 	// What was paid ahead on a replaced debt stays part of the money of this month.
-	loan, gone := payoff.Debt{Balance: fee, AprPercent: apr}, payoff.Debt{}
+	loan, gone := payoff.Debt{Balance: fee, AprPercent: apr, Term: *offer.Count}, payoff.Debt{}
 	var rest []payoff.Debt
 	var when []clock
 	now := int64(0)

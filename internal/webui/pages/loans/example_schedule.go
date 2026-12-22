@@ -35,15 +35,23 @@ func (s sample) due(n int) time.Time {
 	return month.AddDate(0, 0, min(day, month.AddDate(0, 1, -1).Day())-1)
 }
 
-// schedule returns the payments until nothing is owed, or none when that never happens.
+// schedule returns the payments until nothing is owed, or none when that never happens. The last one of
+// a term whose payment was worked out takes the rest.
 func (s sample) schedule(payment int64) []loans.Month {
 	var out []loans.Month
+	term := 0
+	if s.Payment == nil {
+		term = s.termLeft()
+	}
 	for owed := s.owed; owed > 0; {
 		interest := s.interest(owed).Amount
 		if payment <= interest || len(out) == 1200 {
 			return nil
 		}
 		principal := min(payment-interest, owed)
+		if len(out)+1 == term {
+			principal = owed
+		}
 		owed -= principal
 		out = append(out, loans.Month{Day: s.due(len(out)), Payment: s.money(principal + interest), Interest: s.money(interest), Principal: s.money(principal), Left: s.money(owed)})
 	}
@@ -83,16 +91,13 @@ func (s sample) pays() (payment int64, workedOut bool) {
 	if left == 0 || s.Rate == nil {
 		return 0, false
 	}
-	low, high := int64(1), s.owed+s.interest(s.owed).Amount
-	for low < high {
-		middle := (low + high) / 2
-		if n := len(s.schedule(middle)); n > 0 && n <= left {
-			high = middle
-		} else {
-			low = middle + 1
-		}
+	if s.Rate.Sign() == 0 {
+		return exact(money.CeilDiv(s.owed, int64(left))), true
 	}
-	return low, true
+	month := s.Rate.Mul(exact(money.NewRate(1, 12)))
+	growth := exact(month.Add(exact(money.NewRate(1, 1))).Pow(left))
+	share := exact(month.Mul(growth).Div(growth.Add(exact(money.NewRate(-1, 1)))))
+	return max(exact(share.Of(s.owed, money.RoundHalfAwayFromZero)), s.interest(s.owed).Amount+1), true
 }
 
 func (s sample) state(payment int64) loans.Case {
@@ -148,6 +153,11 @@ func (s sample) loan(extra string) loans.Loan {
 	if last := len(base) - 1; last >= 0 {
 		l.Ends, l.Interest = base[last].Day, s.money(totalInterest(base))
 		l.Facts.Left, l.Facts.LastPayment, l.Facts.Total = len(base), base[last].Payment, s.money(s.owed+totalInterest(base))
+		if base[last].Payment.Amount != s.lowers(payment) {
+			if l.Facts.LastWhy = loans.LastLeft; workedOut {
+				l.Facts.LastWhy = loans.LastRounding
+			}
+		}
 		l.TwoWeeks = s.twoWeeks(payment, base)
 	}
 	l.Balances, l.Years = s.balances(base), byYear(base)

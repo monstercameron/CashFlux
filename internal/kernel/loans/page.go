@@ -277,7 +277,9 @@ func (b *books) facts(l loan) (Facts, error) {
 	if out.Left > 0 {
 		out.LastPayment.Amount = l.plan.Rows[out.Left-1].PaymentMinor
 	}
-	return out, nil
+	why, err := l.terms.Last(l.plan)
+	out.LastWhy = LastReason(why)
+	return out, err
 }
 
 // day is a day as transactions store one, or zero for no day.

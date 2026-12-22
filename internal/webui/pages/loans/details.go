@@ -42,6 +42,9 @@ func (v *view) details(ctx context.Context, page rx.Getter[loans.Page], loan rx.
 					}
 					return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Items: items, Inline: true})
 				}),
+				h.If(func(t *rx.Track) bool { return loan(t).Facts.LastWhy != loans.LastSame }, func(ctx context.Context) h.Node {
+					return h.P(ds.Muted, h.Text(func(t *rx.Track) string { return lastPayment(ctx, loan(t).Facts) }))
+				}),
 				h.If(func(t *rx.Track) bool { return loan(t).Facts.Left > 0 }, func(ctx context.Context) h.Node {
 					return h.P(ds.Muted, kit.Msg("web.loans.how").Node(ctx))
 				}),
@@ -49,6 +52,11 @@ func (v *view) details(ctx context.Context, page rx.Getter[loans.Page], loan rx.
 		}
 		return widgets.Panel(ctx, o)
 	})
+}
+
+// lastPayment says why the last payment is not the same as the others.
+func lastPayment(ctx context.Context, f loans.Facts) string {
+	return i18n.T(ctx, "web.loans.last."+string(f.LastWhy), i18n.Str("amount", design.AmountText(f.LastPayment)), i18n.Str("count", strconv.Itoa(f.Left)))
 }
 
 // facts are the details somebody entered or that follow from them. What nobody said is left out.
@@ -72,7 +80,7 @@ func facts(ctx context.Context, l loans.Loan, today time.Time) []fact {
 		if amount := design.AmountText(*f.Payment); !f.WorkedOut {
 			return amount
 		}
-		return i18n.T(ctx, "web.loans.fact.worked", i18n.Str("amount", design.Whole(*f.Payment)))
+		return i18n.T(ctx, "web.loans.fact.worked", i18n.Str("amount", design.AmountText(*f.Payment)))
 	})
 	add(f.Includes != nil, "includes", func() string { return design.AmountText(*f.Includes) })
 	add(f.DueDay != 0, "day", func() string { return strconv.Itoa(f.DueDay) })
