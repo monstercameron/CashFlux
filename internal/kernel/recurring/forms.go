@@ -32,8 +32,22 @@ func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
 		if err != nil {
 			return err
 		}
-		return kernel.Create(tx, kernel.Recurring, item)
+		return create(tx, item)
 	})
+}
+
+// create adds an item. Somebody who tracks what they had cancelled has it again.
+func create(tx *kernel.Tx, item domain.Recurring) error {
+	record, ok, err := named(tx, kernel.Cancellations, item.Label, cancelled)
+	if err != nil {
+		return err
+	}
+	if ok {
+		if _, err := kernel.Delete(tx, kernel.Cancellations, record.ID); err != nil {
+			return err
+		}
+	}
+	return kernel.Create(tx, kernel.Recurring, item)
 }
 
 func (s service) Edit(ctx context.Context, form Form) (kernel.Receipt, error) {

@@ -14,8 +14,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
-	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/pricecreep"
 	"github.com/monstercameron/CashFlux/internal/recurringview"
 	"github.com/monstercameron/CashFlux/internal/subscriptions"
@@ -23,41 +23,75 @@ import (
 
 func (s service) Page(ctx context.Context, view View) (Page, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
-		b, err := s.read(r)
+		b, items, err := s.register(r, view)
 		if err != nil {
 			return Page{}, err
 		}
-		page := Page{Today: b.Today, Base: b.base(), CanEdit: s.k.Allows(kernel.EditRecords)}
-		if page.Items, err = b.list(r); err != nil {
-			return Page{}, err
-		}
+		page := Page{Today: b.Today, Base: b.base(), CanEdit: s.k.Allows(kernel.EditRecords), Items: items, CanSearch: len(items) >= searchFrom}
 		if err := b.addUp(&page); err != nil {
 			return Page{}, err
 		}
-		until, err := b.CycleEnd()
-		if err != nil {
-			return Page{}, err
-		}
-		if page.Forecast, err = b.forecast(until); err != nil {
-			return Page{}, err
-		}
-		for _, d := range page.Forecast.Events {
-			if d.State == Overdue {
-				page.Overdue = append(page.Overdue, d)
+		for _, load := range []func() error{
+			func() error { return b.coming(r, &page) },
+			func() (err error) { page.Groups, err = b.groups(page.Items); return err },
+			func() (err error) { page.ToPost, err = b.toPost(); return err },
+			func() (err error) { page.Agenda, err = b.agenda(); return err },
+			func() (err error) { page.Review, err = b.review(r); return err },
+		} {
+			if err := load(); err != nil {
+				return Page{}, err
 			}
 		}
-		if page.ToPost, err = b.toPost(); err != nil {
-			return Page{}, err
-		}
-		if page.Agenda, err = b.agenda(view); err != nil {
-			return Page{}, err
-		}
-		page.Review, err = b.review(r)
+		page.Empty = len(items) == 0 && len(page.Forecast.Events)+len(page.Forecast.OutsideCash) == 0
+		preferences, err := kernelread.Preferences(r)
+		page.WeekStart = preferences.WeekStartWeekday()
 		return page, err
 	})
 }
 
-// list describes every item, the soonest due first.
+// register loads the records and describes the items.
+func (s service) register(r kernel.Reader, view View) (register, []Item, error) {
+	known, err := s.read(r)
+	if err != nil {
+		return register{}, nil, err
+	}
+	b := register{records: known, view: view, items: map[string]Item{}}
+	items, err := b.list(r)
+	for _, item := range items {
+		b.items[item.ID] = item
+	}
+	return b, items, err
+}
+
+// coming fills in what is ahead: the forecast and what a page says about it.
+func (b register) coming(r kernel.Reader, page *Page) error {
+	until, err := b.CycleEnd()
+	if err != nil {
+		return err
+	}
+	f, err := b.Book.Forecast(until)
+	if err != nil {
+		return err
+	}
+	if page.Forecast, err = b.shown(f); err != nil {
+		return err
+	}
+	for _, d := range page.Forecast.Events {
+		if d.State == Overdue {
+			page.Overdue = append(page.Overdue, d)
+		}
+	}
+	if page.Opening, err = b.opening(f); err != nil {
+		return err
+	}
+	if page.Ahead, err = b.stretches(f); err != nil {
+		return err
+	}
+	page.Needs, err = b.needs(r)
+	return err
+}
+
+// list describes every item, the soonest due first, and the minimum payments that no item covers.
 func (b records) list(r kernel.Reader) ([]Item, error) {
 	categories, err := kernel.List(r, kernel.Categories)
 	if err != nil {
@@ -113,11 +147,16 @@ func (b records) list(r kernel.Reader) ([]Item, error) {
 		default:
 			line.Kind = Commitment
 		}
-		if line.Month, line.Year, err = b.worth(item); err != nil {
+		if line.Month, line.Year, err = b.Worth(item.Amount, item.Cadence); err != nil {
 			return nil, err
 		}
 		out = append(out, line)
 	}
+	minimums, err := b.minimums()
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, minimums...)
 	slices.SortStableFunc(out, func(a, b Item) int {
 		if a.NextDue.IsZero() != b.NextDue.IsZero() {
 			return a.CancelledOn.Compare(b.CancelledOn)
@@ -127,55 +166,49 @@ func (b records) list(r kernel.Reader) ([]Item, error) {
 	return out, nil
 }
 
-// worth returns what an item comes to by month and by year in the household's currency.
-func (b records) worth(item domain.Recurring) (month, year *money.Money, err error) {
-	exact, err := recurringview.Yearly(item.Amount, item.Cadence)
+// minimums describes the minimum payments of debts that no item pays, so that what goes out by month
+// has what the forecast counts.
+func (b records) minimums() ([]Item, error) {
+	list, err := b.Minimums()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	if year, err = b.Value(exact); err != nil || year == nil {
-		return nil, nil, err
+	var out []Item
+	for _, d := range list {
+		debt, _ := b.Account(d.DebtID)
+		line := Item{ID: d.DebtID, Name: d.Name, Kind: DebtPayment, Amount: d.Amount, Cadence: domain.CadenceMonthly, NextDue: d.Day,
+			DebtID: d.DebtID, Debt: debt.Name, PaidByBiller: d.PaidByBiller, Minimum: true}
+		if line.Month, line.Year, err = b.Worth(d.Amount, line.Cadence); err != nil {
+			return nil, err
+		}
+		out = append(out, line)
 	}
-	twelfth, err := recurringview.Monthly(*year)
-	return &twelfth, year, err
+	return out, nil
 }
 
 // addUp fills in the totals and each item's share of them. What is paused or was cancelled counts
 // nowhere.
 func (b records) addUp(page *Page) error {
-	type sums struct{ month, year total }
-	fresh := func() *sums {
-		zero := total{sum: money.Zero(b.base())}
-		return &sums{month: zero, year: zero}
+	var err error
+	if page.In, page.Out, err = b.Regular(); err != nil {
+		return err
 	}
-	incoming, outgoing := fresh(), fresh()
 	kinds, counts := map[Kind]*sums{}, map[Kind]int{}
 	for _, item := range page.Items {
 		if !item.InUse() {
 			continue
 		}
-		side := outgoing
-		if item.Kind == Income {
-			side = incoming
-		}
 		if kinds[item.Kind] == nil {
-			kinds[item.Kind] = fresh()
+			kinds[item.Kind] = b.sums()
 		}
 		counts[item.Kind]++
-		for _, to := range []*sums{side, kinds[item.Kind]} {
-			if err := to.month.add(item.Month, item.Amount.Currency); err != nil {
-				return err
-			}
-			if err := to.year.add(item.Year, item.Amount.Currency); err != nil {
-				return err
-			}
+		if err := kinds[item.Kind].add(item); err != nil {
+			return err
 		}
 	}
-	regular := func(s *sums) Regular { return Regular{Month: s.month.total(), Year: s.year.total()} }
-	page.In, page.Out = regular(incoming), regular(outgoing)
 	for _, kind := range []Kind{Income, DebtPayment, Subscription, Commitment} {
 		if kinds[kind] != nil {
-			page.Kinds = append(page.Kinds, KindTotal{Kind: kind, Count: counts[kind], Regular: regular(kinds[kind])})
+			page.Kinds = append(page.Kinds, KindTotal{Kind: kind, Count: counts[kind], Regular: kinds[kind].regular()})
 		}
 	}
 	for i, item := range page.Items {
@@ -186,7 +219,6 @@ func (b records) addUp(page *Page) error {
 		if item.Kind == Income {
 			whole = page.In.Year.Amount.Amount
 		}
-		var err error
 		if page.Items[i].Percent, err = recurringview.Percent(item.Year.Amount, whole); err != nil {
 			return err
 		}

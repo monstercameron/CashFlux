@@ -28,6 +28,17 @@ import (
 // lateDays is how late a payment may be before it counts as missed.
 const lateDays = 7
 
+// Review returns what the app noticed.
+func (s service) Review(ctx context.Context) (Review, error) {
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Review, error) {
+		b, err := s.read(r)
+		if err != nil {
+			return Review{}, err
+		}
+		return b.review(r)
+	})
+}
+
 func (b records) review(r kernel.Reader) (Review, error) {
 	var out Review
 	household, err := b.searched(r)
@@ -40,7 +51,10 @@ func (b records) review(r kernel.Reader) (Review, error) {
 	}
 	out.Missing, out.Dismissed = found.Missing, household.Decisions.Dismissed()
 	for _, c := range recurringreview.Ordered(found.Candidates) {
-		finding := b.found(c)
+		finding, err := b.found(c)
+		if err != nil {
+			return out, err
+		}
 		if finding.Certainty == Unlikely {
 			out.Weak = append(out.Weak, finding)
 		} else {
@@ -56,6 +70,7 @@ func (b records) review(r kernel.Reader) (Review, error) {
 	}
 	out.Stopped = b.stopped(found.CycleMatches)
 	out.Prices, err = b.prices(r, household.Categories)
+	out.Count = len(out.Found) + len(out.Prices) + len(out.Charging) + len(out.Stopped)
 	return out, err
 }
 
@@ -87,7 +102,7 @@ var (
 	}
 )
 
-func (b records) found(c recurdiscover.Candidate) Found {
+func (b records) found(c recurdiscover.Candidate) (Found, error) {
 	e, base := c.Evidence, b.base()
 	out := Found{Signature: c.Signature, Name: c.Payee, Certainty: certainties[c.Tier],
 		Amount: money.New(e.Amount.Typical, base), Low: money.New(e.Amount.LowMinor, base), High: money.New(e.Amount.HighMinor, base),
@@ -107,7 +122,47 @@ func (b records) found(c recurdiscover.Candidate) Found {
 			out.Charges = append(out.Charges, Seen{TransactionID: id, Payee: strings.TrimSpace(t.Payee), Day: t.Date, Amount: t.Amount})
 		}
 	}
-	return out
+	return b.asCharged(out)
+}
+
+// asCharged gives a finding the amounts of its charges. The search compares in the household's
+// currency, and a yen subscription that is converted there and back does not cost what it did (#535).
+// The usual amount is that of the last charge that comes closest to it.
+func (b records) asCharged(f Found) (Found, error) {
+	if len(f.Charges) == 0 {
+		return f, nil
+	}
+	out, code, closest := f, f.Charges[0].Amount.Currency, int64(0)
+	for i, c := range f.Charges {
+		value, err := b.Value(c.Amount)
+		if err != nil {
+			return f, err
+		}
+		size, err := c.Amount.AbsChecked()
+		if err != nil {
+			return f, err
+		}
+		if value == nil || code == f.Amount.Currency || size.Currency != code {
+			return f, nil
+		}
+		off, err := value.Sub(f.Amount)
+		if err != nil {
+			return f, err
+		}
+		if off, err = off.AbsChecked(); err != nil {
+			return f, err
+		}
+		if i == 0 || off.Amount <= closest {
+			out.Amount, closest = c.Amount, off.Amount
+		}
+		if i == 0 || size.Amount < out.Low.Amount {
+			out.Low = size
+		}
+		if i == 0 || size.Amount > out.High.Amount {
+			out.High = size
+		}
+	}
+	return out, nil
 }
 
 // charging lists what still charges after it was cancelled. One last charge soon after is expected.

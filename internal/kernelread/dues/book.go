@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 // Book is what the list is made from, as it stands at one moment.
@@ -154,7 +155,7 @@ func (b Book) income(item domain.Recurring, day time.Time, state State) (Due, er
 // nothing, so what names it counts as cash like what names none.
 func (b Book) complete(d Due) (Due, error) {
 	if d.ItemID != "" {
-		if t, ok := b.payments[b.Matched[billmatch.Key(d.ItemID, d.Day)]]; ok {
+		if t, ok := b.paymentOf(d.ItemID, d.Day); ok {
 			d.TransactionID, d.Paid, d.PaidOn = t.ID, &t.Amount, dateutil.CalendarDayUTC(t.Date)
 		}
 	}
@@ -166,6 +167,23 @@ func (b Book) complete(d Due) (Due, error) {
 	var err error
 	d.Value, err = b.Value(d.Amount)
 	return d, err
+}
+
+// paymentOf returns the transaction that pays a due date: the one matched to it, or the one that the app
+// booked for it.
+func (b Book) paymentOf(itemID string, due time.Time) (domain.Transaction, bool) {
+	if t, ok := b.payments[b.Matched[billmatch.Key(itemID, due)]]; ok {
+		return t, true
+	}
+	if _, marked := b.Marked[domain.OccurrenceKey(bills.RecurringBill(itemID), due)]; !marked {
+		return domain.Transaction{}, false
+	}
+	for _, side := range []string{"transaction", "out"} {
+		if t, ok := b.payments[transfer.RowID(bills.BookingID(itemID, due), side)]; ok {
+			return t, true
+		}
+	}
+	return domain.Transaction{}, false
 }
 
 // state works out what is known about a due date. The bill is empty for income.
@@ -234,12 +252,26 @@ func (b Book) Between(from, to time.Time) ([]Due, error) {
 	return out, nil
 }
 
+// byDay sorts by day, and what comes in before what goes out on it.
 func byDay(list []Due) {
-	slices.SortStableFunc(list, func(a, b Due) int { return a.Day.Compare(b.Day) })
+	out := func(d Due) int {
+		if d.Amount.IsNegative() {
+			return 1
+		}
+		return 0
+	}
+	slices.SortStableFunc(list, func(a, b Due) int { return cmp.Or(a.Day.Compare(b.Day), out(a)-out(b)) })
 }
 
-// Ahead lists everything that is still to come up to a day, by day: bills that are behind, one line
-// for each, bills and income that are open from today on, and what is entered for a later day.
+// Ahead lists everything that is still to come up to a day, by day: bills and income that are open from
+// today on, what is entered for a later day, and what is late.
+//
+// A late bill is in it, also when it was due long ago. It is one line, however many of its due dates
+// have passed: State is Overdue, Day the first one that is open, and Missed counts the others. Most
+// people who are behind have paid and not said so, and counting every date would turn a forgotten item
+// into a large debt. Every forecast counts that one payment today. Not late are what the biller
+// collects and the minimum payment of a debt, because nobody has to act or the app cannot tell; and
+// income that did not come is not waited for.
 func (b Book) Ahead(to time.Time) ([]Due, error) {
 	if known, ok := b.ahead[to]; ok {
 		return known, nil

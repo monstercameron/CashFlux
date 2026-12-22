@@ -12,9 +12,23 @@ import (
 	"github.com/monstercameron/CashFlux/internal/recurringreview"
 )
 
-// View is what a page asks for: the days of its agenda, both included. They are at most 800, and end
-// at most 800 days from now. When both are zero it is the month of today.
-type View struct{ From, To time.Time }
+// View is what a page asks for.
+type View struct {
+	// From and To are the days of its agenda, both included. They are at most 800, and end at most 800
+	// days from now. When both are zero it is the month of today.
+	From, To time.Time
+	// The filters leave rows out of Ahead, Groups and Agenda, with what those add up to. They change
+	// nothing else, and say no balances. AccountID is an account that pays or a debt that is paid.
+	AccountID string
+	// BudgetID is what counts towards one budget; NoBudget is what no budget counts.
+	BudgetID string
+	// Search looks at names, companies, categories and accounts.
+	Search string
+	Kind   Kind
+}
+
+// NoBudget is the View.BudgetID of what no budget counts.
+const NoBudget = "none"
 
 // Page is everything the page shows, read at one moment. Totals are in the household's currency,
 // Base.
@@ -22,6 +36,18 @@ type Page struct {
 	Today   time.Time
 	Base    string
 	CanEdit bool
+	// Opening answers whether the money reaches, for the whole household.
+	Opening Opening
+	// Needs is what somebody should look at now, the worst first.
+	Needs []Need
+	// Ahead is what is late and what comes up to Opening.Until.
+	Ahead []Stretch
+	// Groups are the items by what they are, the largest first in each.
+	Groups []ItemGroup
+	// WeekStart is the first day of a week.
+	WeekStart time.Weekday
+	// Empty reports that nothing is tracked, and CanSearch that there are enough items to look for one.
+	Empty, CanSearch bool
 	// Items are all of them, also paused ones, the soonest due first.
 	Items []Item
 	// In is what the items in use bring in and Out what they cost, both above zero. Each figure is
@@ -40,7 +66,7 @@ type Page struct {
 }
 
 // Regular is an amount that comes back, by month and by year.
-type Regular struct{ Month, Year kernel.Total }
+type Regular = dues.Regular
 
 // KindTotal is what the items of one kind in use come to, above zero.
 type KindTotal struct {
@@ -59,7 +85,100 @@ const (
 	DebtPayment  Kind = "debt"
 	Subscription Kind = "subscription"
 	Commitment   Kind = "commitment"
+	// Paused and Cancelled are only the kinds of an ItemGroup: an item stays what it was.
+	Paused    Kind = "paused"
+	Cancelled Kind = "cancelled"
 )
+
+// Opening says whether the money reaches up to the next income, but for at least 31 days.
+type Opening struct {
+	Case Case
+	// Until is the last day it is about.
+	Until time.Time
+	// Late counts the bills nobody has paid.
+	Late int
+	// Low is the lowest balance and Short, with CaseRunsOut, the first one below zero, with its amount
+	// above zero.
+	Low, Short Balance
+	// LowAfter and ShortAfter name the largest payment of those days, empty when there is none.
+	LowAfter, ShortAfter string
+	// Keep is what the household wants to have at all times.
+	Keep money.Money
+	// Missing are the currencies of amounts that are left out for want of an exchange rate.
+	Missing []string
+}
+
+// Case picks the sentence of an Opening.
+type Case string
+
+// The cases, from the worst.
+const (
+	// CaseNoCash means that there is no account to pay from, so nothing can be said.
+	CaseNoCash    Case = "no-cash"
+	CaseRunsOut   Case = "runs-out"
+	CaseUnderKeep Case = "under-keep"
+	// CaseTight means that at least a quarter of the cash is used up at the lowest point.
+	CaseTight      Case = "tight"
+	CaseEnough     Case = "enough"
+	CaseNothingDue Case = "nothing-due"
+)
+
+// Need is something to look at now.
+type Need struct {
+	Kind NeedKind
+	// ID is an account, or the item that still charges when there is one with that name.
+	ID, Name string
+	// Cause names the payment after which an account runs short.
+	Cause string
+	// Amount is by how much it runs short, in the currency of the account, or what was charged.
+	Amount kernel.Total
+	// Day is when it runs short, or when the subscription was cancelled.
+	Day time.Time
+}
+
+// NeedKind is what a Need is about.
+type NeedKind string
+
+// The kinds of needs, from the worst.
+const (
+	AccountShort NeedKind = "account-short"
+	// ChargingAgain is a subscription that still charges after it was cancelled.
+	ChargingAgain NeedKind = "still-charging"
+)
+
+// Stretch is a part of what is ahead.
+type Stretch struct {
+	Kind StretchKind
+	// Income names the income that ends it, with StretchUntilIncome. It comes on To and is the first
+	// row of the next stretch.
+	Income   string
+	From, To time.Time
+	// Count is how many payments ToPay adds up. What is charged to a card or another account outside
+	// the household's cash is among Dues only.
+	Count int
+	ToPay kernel.Total
+	Dues  []Due
+}
+
+// StretchKind says what bounds a Stretch.
+type StretchKind string
+
+// The kinds of stretches, in their order.
+const (
+	StretchLate        StretchKind = "late"
+	StretchUntilIncome StretchKind = "until-income"
+	StretchAfterIncome StretchKind = "after-income"
+	// StretchPlain is everything that is not late, when no income is known.
+	StretchPlain StretchKind = "plain"
+)
+
+// ItemGroup is what the items of one kind come to, above zero. Paused and Cancelled say what theirs
+// would, which counts in no total.
+type ItemGroup struct {
+	Kind Kind
+	Regular
+	Items []Item
+}
 
 // Item is one recurring item.
 type Item struct {
@@ -88,6 +207,9 @@ type Item struct {
 	Provider     string
 
 	Paused, PostsItself, PaidByBiller, SetAside bool
+	// Minimum is set on the minimum payment of a debt that no item pays. Its ID is the debt, and it is
+	// changed there.
+	Minimum bool
 	// CancelledOn is when somebody said that it was cancelled. The app keeps watching for charges.
 	CancelledOn time.Time
 	// FormulaName is what formulas call the item, up to the name of the figure.
@@ -116,7 +238,39 @@ const (
 
 // Due is one due date of an item or of the minimum payment of a debt, or a transaction that is entered
 // for a later day.
-type Due struct{ dues.Due }
+type Due struct {
+	dues.Due
+	// Account names the account it moves.
+	Account string
+	// Way is how somebody can say that it is paid; empty when there is nothing to say.
+	Way PayWay
+	// Ask is set when somebody should act now: it is late, or due within a week and paid by hand.
+	Ask bool
+	// Dearer is set when the item costs more than before.
+	Dearer bool
+	// Left is what is left of the household's cash at the end of the day, on the last row of each day
+	// from today on. It is nil when a filter hides rows, and from the first amount without an exchange
+	// rate on.
+	Left *money.Money
+	// Over is by how much the payment was more than expected.
+	Over *money.Money
+	// Matched is set when the payment is a transaction that was matched to the due date, which Unmatch
+	// takes apart. One that Pay booked is not: deleting the transaction makes the date due again.
+	Matched bool
+}
+
+// PayWay is how somebody says that a due date is paid.
+type PayWay string
+
+// The ways to pay.
+const (
+	// PayNow is one Pay with nothing to fill in.
+	PayNow PayWay = "now"
+	// PayAsk needs an account, or an amount in the currency of the account.
+	PayAsk PayWay = "ask"
+	// PayTransfer is the minimum payment of a debt, which is a transfer to it.
+	PayTransfer PayWay = "transfer"
+)
 
 // Forecast is how cash moves from today to the end of a stretch of time if everything that is
 // known to be due is paid on its day. Start - Overdrawn + In - Out = End, and End is the last of Days.
@@ -168,10 +322,60 @@ type Agenda struct {
 	// Days are the balances of the days from today on. Overdue bills count today, also when From
 	// is later.
 	Days []Balance
+	// ByDay has every day from From to To.
+	ByDay []AgendaDay
+}
+
+// AgendaDay is one day of an agenda.
+type AgendaDay struct {
+	Day  time.Time
+	Dues []Due
+	// Balance is what is left at the end of the day; nil for days before today and as for Due.Left.
+	Balance *money.Money
+}
+
+// Detail is everything about one item, or about the minimum payment of a debt.
+type Detail struct {
+	Item
+	// Bill is the due date to act on: the one that is late, or else the next one. It is nil when there is none.
+	Bill *Due
+	// Ahead are the next three due dates from today on, and Past the last six that were paid, newest first.
+	Ahead, Past []Due
+	// Price, Stopped and Charging are what the app noticed about it.
+	Price    *PriceRise
+	Stopped  *Stopped
+	Charging *StillCharging
+	// Since is the day of the first payment known in the last four years, and Lowest the lowest of them.
+	Since  time.Time
+	Lowest *money.Money
+	// GoalID is the goal that saves for it.
+	GoalID, Goal string
+}
+
+// Choices are what the form and the filters offer, by name.
+type Choices struct {
+	// Accounts are those that one can pay from.
+	Accounts, Categories, Budgets []Choice
+	// Companies are those of the items.
+	Companies []string
+	Base      string
+}
+
+// Choice is something to pick. Currency is empty for a category.
+type Choice struct{ ID, Name, Currency string }
+
+// LaterDay is a bill that would leave more in the account if it were due later.
+type LaterDay struct {
+	ItemID, Name string
+	Day, New     time.Time
+	// Gain is by how much the lowest balance would be higher.
+	Gain money.Money
 }
 
 // Review is what the app noticed and somebody should look at.
 type Review struct {
+	// Count is how many entries wait for somebody, without Weak and Dismissed.
+	Count int
 	// Found are repeating charges and pay that are not tracked yet, the surest first. Weak are
 	// those that are more likely habits, such as groceries.
 	Found, Weak []Found
@@ -212,7 +416,8 @@ type Found struct {
 	Signature, Name string
 	Certainty       Certainty
 	// Amount is the usual amount, negative for what is paid. Low and High are the least and the
-	// most seen, above zero. All are in the household's currency.
+	// most seen, above zero. All are in the currency of the charges, or in the household's when they
+	// are in several.
 	Amount, Low, High money.Money
 	// Changed reports one lasting change of the price, from Low to High or back, to Amount.
 	Changed bool

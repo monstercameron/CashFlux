@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
@@ -42,11 +43,19 @@ func (s service) Pay(ctx context.Context, payment Payment) (Paid, error) {
 		case due.Before(item.NextDue) || len(item.DueDates(due, due)) == 0:
 			return problem("due", ProblemNotDue, item.Label, due)
 		}
+		on := dateutil.CalendarDayUTC(tx.Now())
+		if !payment.On.IsZero() {
+			on = dateutil.CalendarDayUTC(payment.On)
+		}
 		note := payment.Note
-		if due.Equal(dateutil.CalendarDayUTC(tx.Now())) {
+		if due.Equal(on) {
 			note = ""
 		}
-		if err := book(tx, item, due, tx.Now(), note); err != nil {
+		paid, err := payment.of(item)
+		if err != nil {
+			return err
+		}
+		if err := book(tx, paid, due, on, note); err != nil {
 			return err
 		}
 		if !due.Equal(item.NextDue) {
@@ -62,6 +71,58 @@ func (s service) Pay(ctx context.Context, payment Payment) (Paid, error) {
 	}
 	out.Receipt = receipt
 	return out, nil
+}
+
+// of returns the item as it was paid this time.
+func (p Payment) of(item domain.Recurring) (domain.Recurring, error) {
+	if p.AccountID != "" {
+		item.AccountID = p.AccountID
+	}
+	if p.Amount.IsZero() {
+		return item, nil
+	}
+	amount := p.Amount
+	if !amount.IsPositive() {
+		return item, problem("amount", ProblemAmount)
+	}
+	var err error
+	if item.Amount.IsNegative() {
+		amount, err = amount.NegChecked()
+	}
+	item.Amount = amount
+	return item, err
+}
+
+func (s service) MarkAllPaid(ctx context.Context, bills ...Bill) (kernel.Receipt, error) {
+	return s.do(ctx, "markPaid", func(tx *kernel.Tx) error {
+		for _, bill := range bills {
+			if err := mark(tx, bill.ID, bill.Due); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (s service) SetKeep(ctx context.Context, amount money.Money) (kernel.Receipt, error) {
+	return s.do(ctx, "setKeep", func(tx *kernel.Tx) error {
+		household, err := kernel.Settings(tx)
+		if err != nil {
+			return err
+		}
+		if amount.IsNegative() {
+			return problem("amount", ProblemAmount)
+		}
+		// A change of the rate would change it, but without one it cannot be compared at all.
+		if _, err := kernelread.Rates(household).Convert(amount, household.BaseCurrency); err != nil {
+			return problem("amount", ProblemRate, amount.Currency)
+		}
+		raw, err := json.Marshal(amount)
+		if err != nil {
+			return fmt.Errorf("recurring: remember the amount to keep: %w", err)
+		}
+		return kernel.SetValue(tx, kernel.Values, bills.KeepKey, string(raw))
+	})
 }
 
 func (s service) MarkPaid(ctx context.Context, billID string, due time.Time) (kernel.Receipt, error) {

@@ -40,6 +40,9 @@ func Mark(items []domain.Recurring, cancelled []domain.SubscriptionCancellation)
 	return out
 }
 
+// SameName reports whether two names mean the same subscription.
+func SameName(a, b string) bool { return nameKey(a) == nameKey(b) }
+
 func nameKey(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
 
 // GraceDays is how long after a cancellation a charge is still expected.

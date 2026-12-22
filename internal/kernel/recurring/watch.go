@@ -41,7 +41,7 @@ func (s service) Track(ctx context.Context, charge Charge) (kernel.Receipt, erro
 		for i := 0; i < maxDates && !item.NextDue.After(today); i++ {
 			item = item.Advance()
 		}
-		if err := kernel.Create(tx, kernel.Recurring, item); err != nil {
+		if err := create(tx, item); err != nil {
 			return err
 		}
 		return claim(tx, item, charge.TransactionIDs)

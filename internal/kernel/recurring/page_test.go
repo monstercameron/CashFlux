@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/billmatch"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -93,6 +94,23 @@ func write(out *bytes.Buffer, p Page, a Agenda) {
 	total("out, year", p.Out.Year)
 	for _, k := range p.Kinds {
 		fmt.Fprintf(out, "%d %s: %v a month, %v a year\n", k.Count, k.Kind, k.Month.Amount, k.Year.Amount)
+	}
+	o := p.Opening
+	fmt.Fprintf(out, "%s until %s: %d late, lowest %v on %s after %q, keep %v, without %v\n", o.Case, o.Until.Format(time.DateOnly), o.Late, o.Low.Amount, o.Low.Day.Format(time.DateOnly), o.LowAfter, o.Keep, o.Missing)
+	for _, n := range p.Needs {
+		fmt.Fprintf(out, "%s: %s by %v on %s after %q\n", n.Kind, n.Name, n.Amount.Amount, n.Day.Format(time.DateOnly), n.Cause)
+	}
+	for _, s := range p.Ahead {
+		fmt.Fprintf(out, "%s %s to %s %q: %d come to %v %v\n", s.Kind, s.From.Format(time.DateOnly), s.To.Format(time.DateOnly), s.Income, s.Count, s.ToPay.Amount, s.ToPay.Missing)
+		for _, d := range s.Dues {
+			fmt.Fprintf(out, "  %s %-15s way %q ask %t dearer %t left %s\n", d.Day.Format(time.DateOnly), d.Name, d.Way, d.Ask, d.Dearer, opt(d.Left))
+		}
+	}
+	for _, g := range p.Groups {
+		fmt.Fprintf(out, "%s: %v a month, %v a year\n", g.Kind, g.Month.Amount, g.Year.Amount)
+		for _, i := range g.Items {
+			fmt.Fprintf(out, "  %s\n", i.Name)
+		}
 	}
 	out.WriteString("overdue\n")
 	dues(p.Overdue)
@@ -492,6 +510,9 @@ func TestReviewNoticesPrices(t *testing.T) {
 	if len(review.Prices) != 1 || !slices.Equal(review.Missing, []string{"JPY"}) {
 		t.Fatalf("prices %+v, missing %v", review.Prices, review.Missing)
 	}
+	if web, err := api.Item(t.Context(), "web"); err != nil || web.Price == nil || web.Price.New != money.New(2600, "EUR") {
+		t.Errorf("the item does not name its new price: %+v, %v", web.Price, err)
+	}
 	got := review.Prices[0]
 	if got.Old != money.New(2000, "EUR") || got.New != money.New(2600, "EUR") || got.Times < 2 || got.BudgetID != "fun-budget" || got.Now != usd(10000) || got.After != usd(10750) {
 		t.Fatalf("got %+v", got)
@@ -530,6 +551,9 @@ func TestReviewWatchesWhatEnded(t *testing.T) {
 	if len(review.Stopped) != 1 || review.Stopped[0].ItemID != "gone" || review.Stopped[0].Missed != 2 || !review.Stopped[0].Last.Equal(day(1, 15).AddDate(0, -1, 0)) {
 		t.Errorf("stopped %+v", review.Stopped)
 	}
+	if unit, err := api.Item(t.Context(), "gone"); err != nil || unit.Stopped == nil || unit.Stopped.Missed != 2 {
+		t.Errorf("the item does not say that it stopped: %+v, %v", unit.Stopped, err)
+	}
 	if len(review.Charging) != 1 {
 		t.Fatalf("charging %+v", review.Charging)
 	}
@@ -544,16 +568,54 @@ func TestReviewWatchesWhatEnded(t *testing.T) {
 	}
 }
 
+// answers asks everything there is to ask, and returns the questions that were answered.
+func answers(t *testing.T, api API) (answered []string) {
+	t.Helper()
+	ctx := t.Context()
+	for name, ask := range map[string]func() error{
+		"page":    func() error { _, err := api.Page(ctx, View{}); return err },
+		"month":   func() error { _, err := api.Page(ctx, View{From: day(3, 1), To: day(3, 31)}); return err },
+		"review":  func() error { _, err := api.Review(ctx); return err },
+		"item":    func() error { _, err := api.Item(ctx, "gym"); return err },
+		"later":   func() error { _, err := api.Later(ctx); return err },
+		"export":  func() error { _, err := api.Export(ctx, View{}); return err },
+		"choices": func() error { _, err := api.Choices(ctx); return err },
+	} {
+		if ask() == nil {
+			answered = append(answered, name)
+		}
+	}
+	slices.Sort(answered)
+	return answered
+}
+
 func TestQueriesReportBrokenRecords(t *testing.T) {
+	// Paying later needs no names, and only one item looks at goals.
+	for table, fine := range map[string][]string{
+		"recurring": nil, "accounts": nil, "transactions": nil, "categories": {"later"}, "budgets": {"later"},
+		"goals": {"choices", "export", "later", "month", "page", "review"},
+	} {
+		f, api := lived(t)
+		f.Unreadable("a page names what it cannot read")
+		f.Store.Write(t, table, "broken", "not a record")
+		if got := answers(t, api); !slices.Equal(got, fine) {
+			t.Errorf("%s: answered %v", table, got)
+		}
+		if _, err := api.AcceptPrice(t.Context(), PriceChange{ID: "gym", Price: usd(1), BudgetID: "none"}); err == nil {
+			t.Errorf("%s: a budget that does not exist was raised", table)
+		}
+	}
 	for _, table := range []string{"recurring", "accounts", "transactions", "categories", "budgets", "txnlinks", "payeealiases", "subcancellations"} {
 		f, api := lived(t)
+		f.Unreadable("a page names what it cannot read")
 		f.Store.Write(t, table, "broken", "not a record")
 		if _, err := api.Page(t.Context(), View{}); err == nil {
 			t.Errorf("%s: nothing was reported", table)
 		}
 	}
-	for key, space := range map[string]kernel.Keyspace{confirmedKey: kernel.Values, bills.PlanKey: kernel.Values, bills.PaidKey: kernel.Values, recurringreview.DecisionsKey: kernel.SettingValues} {
+	for key, space := range map[string]kernel.Keyspace{confirmedKey: kernel.Values, bills.PlanKey: kernel.Values, bills.PaidKey: kernel.Values, bills.KeepKey: kernel.Values, recurringreview.DecisionsKey: kernel.SettingValues} {
 		f, api := lived(t)
+		f.Unreadable("a page names what it cannot read")
 		mustDo(t, f, func(tx *kernel.Tx) error { return kernel.SetValue(tx, space, key, "[") })
 		if _, err := api.Page(t.Context(), View{}); err == nil {
 			t.Errorf("%s: nothing was reported", key)
@@ -604,6 +666,7 @@ func TestTotalsNeverWrapAround(t *testing.T) {
 	other := full
 	other.ID = "other"
 	kerneltest.Seed(t, f, kernel.Accounts, full, other)
+	f.Broken("two accounts hold more than an amount can", integrity.CheckNetWorth)
 	if page, err := api.Page(t.Context(), View{}); err == nil {
 		t.Errorf("cash: %+v", page.Forecast.Start)
 	}

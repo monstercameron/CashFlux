@@ -29,7 +29,7 @@ func (s service) AcceptPrice(ctx context.Context, change PriceChange) (kernel.Re
 		price := change.Price
 		if item.Amount.IsNegative() {
 			if price, err = price.NegChecked(); err != nil {
-				return problem("price", ProblemAmount)
+				return err
 			}
 		}
 		item.Amount = price

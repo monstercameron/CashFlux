@@ -263,9 +263,6 @@ var waiting = map[string]bool{
 	"TestUnreadableRecordsAreAnError":    true, // dashboard
 	"TestAmountsTooLargeToAddAreAnError": true, // dashboard
 	"TestWhatCannotBeAddedUpIsAnError":   true, // networth
-	"TestDamagedListsStopPayments":       true, // recurring/pay_test.go
-	"TestQueriesReportBrokenRecords":     true, // recurring/page_test.go
-	"TestTotalsNeverWrapAround":          true, // recurring/page_test.go
 }
 
 // waitingAreas are the folders in which every test waits like that.

@@ -284,6 +284,7 @@ func TestPostDueNeverRepeats(t *testing.T) {
 
 func TestDamagedListsStopPayments(t *testing.T) {
 	f, api := setup(t, bill("gym", day(3, 15)))
+	f.Unreadable("a damaged list is not replaced")
 	f.Store.Write(t, "appkv", bills.PaidKey, "{")
 	if _, err := api.Pay(t.Context(), Payment{ID: "gym", Due: day(3, 15)}); err == nil {
 		t.Error("paid without knowing what is paid")

@@ -30,10 +30,23 @@ type API interface {
 	// Page returns everything the page shows: the items and what they add up to, what is overdue, a
 	// forecast, what is due in the days of the view, and what the app noticed.
 	Page(ctx context.Context, view View) (Page, error)
+	// Review returns what the app noticed. It reads through all transactions, so a page asks for it
+	// apart from Page.
+	Review(ctx context.Context) (Review, error)
+	// Item returns everything about one item. The id is that of the item, of its bill, or of a debt
+	// with a minimum payment.
+	Item(ctx context.Context, id string) (Detail, error)
+	// Choices returns what the form and the filters offer.
+	Choices(ctx context.Context) (Choices, error)
+	// Later suggests bills to ask another day for, the one that helps most first.
+	Later(ctx context.Context) ([]LaterDay, error)
+	// Export returns what a view shows as CSV with day, name, amount and currency: the days from From
+	// to To, or what is ahead when both are zero.
+	Export(ctx context.Context, view View) ([]byte, error)
 	// Form returns an item as its form shows it.
 	Form(ctx context.Context, id string) (Form, error)
 
-	// Add creates an item.
+	// Add creates an item. One with the name of something cancelled is in use again.
 	Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
 	// Edit replaces the details of an item. Whether it is paused stays as it is.
 	Edit(ctx context.Context, form Form) (kernel.Receipt, error)
@@ -49,6 +62,10 @@ type API interface {
 	// MarkPaid records that one due date of a bill is paid, without booking anything. The bill is
 	// "recurring:" and the id of an item, or the id of an account with a minimum payment.
 	MarkPaid(ctx context.Context, billID string, due time.Time) (kernel.Receipt, error)
+	// MarkAllPaid does that for several at once, with one undo.
+	MarkAllPaid(ctx context.Context, bills ...Bill) (kernel.Receipt, error)
+	// SetKeep says how much cash the household wants to have at all times; zero for nothing.
+	SetKeep(ctx context.Context, amount money.Money) (kernel.Receipt, error)
 	// PostDue books everything that is due by today for the items that post themselves. An item
 	// that cannot be booked is reported as a notice and stays due; the others go on.
 	PostDue(ctx context.Context) (Posted, error)
@@ -114,13 +131,26 @@ type Form struct {
 	Paused bool
 }
 
-// Payment is one due date to book. The transaction is dated today, not on the due date.
+// Payment is one due date to book.
 type Payment struct {
 	ID  string
 	Due time.Time
+	// Amount is what was paid, above zero and in the currency of the account; zero for the expected
+	// amount.
+	Amount money.Money
+	// On is the day it was paid; zero for today.
+	On time.Time
+	// AccountID is where it was paid from, or where it went; empty for the account of the item.
+	AccountID string
 	// Note goes on the transaction when it is booked on another day than it is due, to say which due
 	// date it is for.
 	Note string
+}
+
+// Bill is one due date of a bill, as in Due.
+type Bill struct {
+	ID  string
+	Due time.Time
 }
 
 // Paid is the outcome of Pay.

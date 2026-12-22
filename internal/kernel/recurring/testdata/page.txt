@@ -6,17 +6,56 @@ Tokyo Cloud     subscription -1200 JPY monthly next 2026-03-22; month -, year -,
 Car payment     debt         -48000 USD monthly next 2026-03-25; month -48000 USD, year -576000 USD, 21%; debt "Car Loan"
 Paycheck        income       240000 USD biweekly next 2026-03-27; month 520000 USD, year 6240000 USD, 100%; debt ""
 Month-end club  subscription -1099 USD monthly next 2026-03-31; month -1099 USD, year -13188 USD, 0%; debt ""
-Rent            commitment   -150000 USD monthly next 2026-04-01; month -150000 USD, year -1800000 USD, 67%; debt ""
+Rent            commitment   -150000 USD monthly next 2026-04-01; month -150000 USD, year -1800000 USD, 66%; debt ""
+Visa            debt         -3500 USD monthly next 2026-04-05; month -3500 USD, year -42000 USD, 2%; debt "Visa"
 Water           commitment   -8000 USD quarterly next 2026-06-12; month -2667 USD, year -32000 USD, 1%; debt ""
 Property tax    commitment   -120001 USD yearly next 2026-12-31; month -10000 USD, year -120001 USD, 4%; debt ""
 in, month  520000 USD []
 in, year   6240000 USD []
-out, month 224727 USD [JPY]
-out, year  2696724 USD [JPY]
+out, month 228227 USD [JPY]
+out, year  2738724 USD [JPY]
 1 income: 520000 USD a month, 6240000 USD a year
-1 debt: 48000 USD a month, 576000 USD a year
+2 debt: 51500 USD a month, 618000 USD a year
 3 subscription: 4099 USD a month, 49188 USD a year
 5 commitment: 172628 USD a month, 2071536 USD a year
+tight until 2026-04-18: 1 late, lowest 128308 USD on 2026-04-05 after "Visa", keep 0 USD, without [JPY]
+late 2026-03-18 to 2026-03-18 "": 1 come to 3000 USD []
+  2026-03-10 Gym membership  way "now" ask true dearer false left -
+until-income 2026-03-18 to 2026-03-27 "Paycheck": 4 come to 53799 USD [JPY]
+  2026-03-18 Phone           way "now" ask true dearer false left 194653 USD
+  2026-03-20 Le Journal      way "ask" ask true dearer false left 193404 USD
+  2026-03-22 Tokyo Cloud     way "ask" ask true dearer false left -
+  2026-03-25 Car payment     way "now" ask true dearer false left -
+after-income 2026-03-27 to 2026-04-18 "": 10 come to 267144 USD []
+  2026-03-27 Paycheck        way "now" ask false dearer false left -
+  2026-03-27 Le Journal      way "ask" ask false dearer false left -
+  2026-03-30 Later           way "" ask false dearer false left -
+  2026-03-31 Month-end club  way "now" ask false dearer false left -
+  2026-04-01 Rent            way "now" ask false dearer false left -
+  2026-04-03 Le Journal      way "ask" ask false dearer false left -
+  2026-04-05 Visa            way "transfer" ask false dearer false left -
+  2026-04-10 Paycheck        way "now" ask false dearer false left -
+  2026-04-10 Gym membership  way "now" ask false dearer false left -
+  2026-04-10 Le Journal      way "ask" ask false dearer false left -
+  2026-04-17 Le Journal      way "ask" ask false dearer false left -
+  2026-04-18 Phone           way "now" ask false dearer false left -
+commitment: 172628 USD a month, 2071536 USD a year
+  Rent
+  Property tax
+  Le Journal
+  Phone
+  Water
+subscription: 4099 USD a month, 49188 USD a year
+  Gym membership
+  Month-end club
+  Tokyo Cloud
+debt: 51500 USD a month, 618000 USD a year
+  Car payment
+  Visa
+income: 520000 USD a month, 6240000 USD a year
+  Paycheck
+paused: 700 USD a month, 8400 USD a year
+  Magazine
 overdue
   2026-03-10 overdue     Gym membership  -3000 USD (-3000 USD) item "gym" debt "" by "" -
 0 to post
@@ -26,16 +65,16 @@ forecast to 2026-04-18: 202203 USD - 0 USD + 480000 USD - 323943 USD = 358260 US
   2026-03-20 open        Le Journal      -999 EUR (-1249 USD) item "news" debt "" by "" -
   2026-03-22 open        Tokyo Cloud     -1200 JPY (-) item "yen" debt "" by "" -
   2026-03-25 open        Car payment     -48000 USD (-48000 USD) item "car-pay" debt "car" by "" -
-  2026-03-27 open        Le Journal      -999 EUR (-1249 USD) item "news" debt "" by "" -
   2026-03-27 open        Paycheck        240000 USD (240000 USD) item "pay" debt "" by "" -
+  2026-03-27 open        Le Journal      -999 EUR (-1249 USD) item "news" debt "" by "" -
   2026-03-30 entered     Later           -99999 USD (-99999 USD) item "" debt "" by "later" -99999 USD
   2026-03-31 open        Month-end club  -1099 USD (-1099 USD) item "end" debt "" by "" -
   2026-04-01 open        Rent            -150000 USD (-150000 USD) item "rent" debt "" by "" -
   2026-04-03 open        Le Journal      -999 EUR (-1249 USD) item "news" debt "" by "" -
   2026-04-05 open        Visa            -3500 USD (-3500 USD) item "" debt "card" by "" -
+  2026-04-10 open        Paycheck        240000 USD (240000 USD) item "pay" debt "" by "" -
   2026-04-10 open        Gym membership  -3000 USD (-3000 USD) item "gym" debt "" by "" -
   2026-04-10 open        Le Journal      -999 EUR (-1249 USD) item "news" debt "" by "" -
-  2026-04-10 open        Paycheck        240000 USD (240000 USD) item "pay" debt "" by "" -
   2026-04-17 open        Le Journal      -999 EUR (-1249 USD) item "news" debt "" by "" -
   2026-04-18 open        Phone           -4550 USD (-4550 USD) item "phone" debt "" by "" -
 agenda 2026-03-01 to 2026-04-30: to pay 374291 USD [JPY], to come 720000 USD

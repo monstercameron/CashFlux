@@ -3,18 +3,18 @@
 package recurring
 
 import (
-	"time"
-
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 )
 
-// forecast plays everything that is known to come up to a day against the cash there is.
-func (b records) forecast(to time.Time) (Forecast, error) {
-	f, err := b.Forecast(to)
-	return b.shown(f), err
-}
-
-func (b records) shown(f dues.Forecast) Forecast {
-	return Forecast{To: f.To, Start: f.Start, Overdrawn: f.Overdrawn, In: f.In, Out: f.Out, End: f.End, Events: b.ours(f.Events),
-		OutsideCash: b.ours(f.OutsideCash), Days: f.Days, Low: f.Low, Tight: f.Tight, NextIncome: f.NextIncome}
+// shown describes a forecast of the shared list as this area shows it.
+func (b register) shown(f dues.Forecast) (Forecast, error) {
+	out := Forecast{To: f.To, Start: f.Start, Overdrawn: f.Overdrawn, In: f.In, Out: f.Out, End: f.End,
+		Days: f.Days, Low: f.Low, Tight: f.Tight, NextIncome: f.NextIncome}
+	b.view = View{}
+	var err error
+	if out.Events, err = b.rows(f.Events, f); err != nil {
+		return out, err
+	}
+	out.OutsideCash, err = b.rows(f.OutsideCash, dues.Forecast{})
+	return out, err
 }

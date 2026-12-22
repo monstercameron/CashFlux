@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 func day(month time.Month, d int) time.Time { return time.Date(2026, month, d, 0, 0, 0, 0, time.UTC) }
@@ -299,5 +300,45 @@ func TestAccountsAddUpToTheHousehold(t *testing.T) {
 				t.Fatalf("seed %d: %s ends with %v, the accounts with %d", seed, d.Day.Format(time.DateOnly), d.Amount, want)
 			}
 		}
+	}
+}
+
+// What goes out regularly has the minimum payments that the forecast counts, and nothing that is
+// paused or was cancelled.
+func TestRegular(t *testing.T) {
+	f := home(t)
+	card := account("visa", domain.TypeCreditCard, usd(-30000))
+	card.MinPayment, card.DueDayOfMonth = usd(2500), 25
+	loan := account("loan", domain.TypeLoan, usd(-900000))
+	loan.MinPayment, loan.DueDayOfMonth = usd(30000), 22
+	kerneltest.Seed(t, f, kernel.Accounts, card, loan)
+	covers := item("loan", usd(-30000), domain.CadenceMonthly, day(3, 22), "chk")
+	paused, gone := item("paused", usd(-1), domain.CadenceMonthly, day(3, 22), "chk"), item("gone", usd(-1), domain.CadenceMonthly, day(3, 22), "chk")
+	paused.Paused = true
+	kerneltest.Seed(t, f, kernel.Recurring, covers, paused, gone, item("news", money.New(-1000, "EUR"), domain.CadenceWeekly, day(3, 20), "chk"),
+		item("cloud", money.New(-990, "JPY"), domain.CadenceMonthly, day(3, 20), "chk"), item("pay", usd(200000), domain.CadenceTwiceAYear, day(3, 27), "chk"))
+	kerneltest.Seed(t, f, kernel.Cancellations, domain.SubscriptionCancellation{ID: "c", SubName: "the gone", CancelledOn: day(3, 1)})
+	type sides struct{ in, out dues.Regular }
+	got := with(t, f, func(b dues.Book) (sides, error) { in, out, err := b.Regular(); return sides{in, out}, err })
+	if got.in.Month.Amount != usd(33333) || got.in.Year.Amount != usd(400000) || got.out.Year.Amount != usd(12*30000+12*2500+52*1250) ||
+		got.out.Month.Amount != usd(30000+2500+5417) || !slices.Equal(got.out.Month.Missing, []string{"JPY"}) {
+		t.Errorf("%+v", got)
+	}
+}
+
+// A payment that the app booked is found without a match.
+func TestABookedPaymentIsKnown(t *testing.T) {
+	f := home(t)
+	kerneltest.Seed(t, f, kernel.Recurring, item("rent", usd(-100), domain.CadenceMonthly, day(3, 10), "chk"))
+	booked := spend(transfer.RowID(bills.BookingID("rent", day(3, 10)), "transaction"), "chk", day(3, 12), usd(-120))
+	kerneltest.Seed(t, f, kernel.Transactions, booked)
+	paid, err := bills.MarkPaid("", bills.RecurringBill("rent"), day(3, 10), day(3, 12))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Store.Write(t, "appkv", bills.PaidKey, paid)
+	got := with(t, f, func(b dues.Book) ([]dues.Due, error) { return b.Between(day(3, 10), day(3, 10)) })
+	if len(got) != 1 || got[0].State != dues.Settled || got[0].TransactionID != booked.ID || *got[0].Paid != usd(-120) || !got[0].PaidOn.Equal(day(3, 12)) {
+		t.Errorf("%+v", got)
 	}
 }

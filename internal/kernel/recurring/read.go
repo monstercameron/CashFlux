@@ -50,15 +50,6 @@ func (b records) next(item domain.Recurring) (time.Time, error) {
 	return item.NextDue, nil
 }
 
-// ours describes the dues of the shared list as this area shows them.
-func (b records) ours(list []dues.Due) []Due {
-	out := make([]Due, 0, len(list))
-	for _, d := range list {
-		out = append(out, Due{Due: d})
-	}
-	return out
-}
-
 // toPost counts what PostDue would book.
 func (b records) toPost() (int, error) {
 	count := 0
@@ -78,6 +69,23 @@ func (b records) toPost() (int, error) {
 	}
 	return count, nil
 }
+
+// sums are what items come to by month and by year.
+type sums struct{ month, year total }
+
+func (b records) sums() *sums {
+	zero := total{sum: money.Zero(b.base())}
+	return &sums{month: zero, year: zero}
+}
+
+func (s *sums) add(item Item) error {
+	if err := s.month.add(item.Month, item.Amount.Currency); err != nil {
+		return err
+	}
+	return s.year.add(item.Year, item.Amount.Currency)
+}
+
+func (s *sums) regular() Regular { return Regular{Month: s.month.total(), Year: s.year.total()} }
 
 // total adds up converted amounts and names the currencies of those that could not be converted.
 type total struct {
