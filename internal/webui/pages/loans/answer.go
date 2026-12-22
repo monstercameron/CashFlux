@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: MIT
+
+package loans
+
+import (
+	"context"
+	"strconv"
+	"strings"
+
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel/loans"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+func (v *view) opening(ctx context.Context, page loans.Page) *design.Opening {
+	o := &design.Opening{Answer: answer(ctx, page.Answer)}
+	if page.Loan != nil && len(page.Loans)+len(page.PaidOff) > 1 {
+		o.Links = append(o.Links, widgets.Action{ID: "all", Label: kit.Msg("web.loans.all"), OnClick: v.leave})
+	}
+	if !page.CanEdit {
+		return o
+	}
+	if page.Loan != nil && (page.Answer.Case == loans.NeedsRate || page.Answer.Case == loans.NeedsPayment) {
+		o.Links = append(o.Links, widgets.Action{ID: "add", Label: kit.Msg("web.loans.add"), Href: editLoan(page.Loan.AccountID)})
+	}
+	for _, concern := range page.Concerns {
+		o.Attention = append(o.Attention, attention(ctx, concern, page))
+	}
+	return o
+}
+
+// answer is about one loan or about all of them; the kernel says which.
+func answer(ctx context.Context, a loans.Answer) []design.Sentence {
+	loan, last := design.Word("loan", a.Loan), design.Figure("month", design.Month(a.Last), design.Plain)
+	done := design.Figure("done", i18n.T(ctx, "web.loans.answer.done.word"), design.Good)
+	switch a.Case {
+	case loans.Ends:
+		return withInterest(a, design.Say("web.loans.answer.ends", loan, last), "web.loans.answer.free",
+			design.Say("web.loans.answer.costs", interest(a)))
+	case loans.NeverEnds:
+		never := design.Figure("never", i18n.T(ctx, "web.loans.answer.never.word"), design.Bad)
+		return []design.Sentence{
+			design.Say("web.loans.answer.never", design.Word("payment", design.AmountText(a.Payment)), loan, never),
+			design.Say("web.loans.answer.neverWhy", design.Word("interest", design.AmountText(a.MonthInterest))),
+		}
+	case loans.NeedsRate:
+		return say("web.loans.answer.needsRate", loan)
+	case loans.NeedsPayment:
+		return say("web.loans.answer.needsPayment", loan)
+	case loans.PaidOff:
+		return say("web.loans.answer.done", loan, done)
+	case loans.InFavor:
+		return say("web.loans.answer.favor", loan, done, design.Word("amount", design.AmountText(a.Favor)))
+	case loans.Unknown:
+		return say("web.loans.answer.unknown", loan)
+	case loans.AllEnd:
+		return withInterest(a, design.Say("web.loans.answer.all", last), "web.loans.answer.all.free",
+			design.SayCount("web.loans.answer.all.costs", a.Count, interest(a)))
+	case loans.SomeEnd:
+		some := design.SayCount("web.loans.answer.some", a.Count, design.Word("known", strconv.Itoa(a.Known)), last)
+		return withInterest(a, some, "web.loans.answer.all.free", design.Say("web.loans.answer.some.costs", interest(a)))
+	case loans.NoneEnd:
+		return say("web.loans.answer.none")
+	case loans.AllPaidOff:
+		return say("web.loans.answer.allDone", done)
+	}
+	return nil
+}
+
+func say(key string, parts ...design.Part) []design.Sentence {
+	return []design.Sentence{design.Say(key, parts...)}
+}
+
+func interest(a loans.Answer) design.Part {
+	return design.Figure("interest", design.Whole(a.Interest.Amount), design.Plain)
+}
+
+// withInterest goes on with what the loans cost until they end: nothing, an amount, or an amount that
+// leaves out a currency without an exchange rate.
+func withInterest(a loans.Answer, ends design.Sentence, free string, costs design.Sentence) []design.Sentence {
+	switch {
+	case !a.Interest.Complete():
+		return []design.Sentence{ends, costs, design.Say("web.loans.answer.partial", design.Word("currencies", strings.Join(a.Interest.Missing, ", ")))}
+	case a.Interest.Amount.IsZero():
+		return []design.Sentence{ends, design.Say(free)}
+	}
+	return []design.Sentence{ends, costs}
+}
+
+// attention is one concern with the way to settle it. The words of the id keep two concerns about one
+// loan apart.
+func attention(ctx context.Context, c loans.Concern, page loans.Page) design.Attention {
+	loan, amount := design.Word("loan", c.Loan), design.Word("amount", design.Whole(c.Amount))
+	payment := design.Word("payment", design.AmountText(c.Payment))
+	out := design.Attention{ID: string(c.Kind) + "-" + c.AccountID, Tone: design.Watch}
+	act := func(id, href string) widgets.Action {
+		return widgets.Action{ID: id + "-" + c.AccountID, Label: kit.Msg("web.loans.act." + id), Href: href}
+	}
+	switch c.Kind {
+	case loans.StaysOpen:
+		out.Tone, out.Text, out.Action = design.Bad, design.Say("web.loans.need.never", payment, loan), act("see", seeLoan(c.AccountID))
+	case loans.WrongBalance:
+		out.Text, out.Action = design.Say("web.loans.need.wrong", loan, amount), act("balance", confirmBalance(c.AccountID))
+	case loans.LeftAtTerm:
+		out.Text, out.Action = design.Say("web.loans.need.left", loan, design.Word("month", design.Month(c.Day)), amount), act("details", editLoan(c.AccountID))
+	case loans.EndsEarly:
+		out.Text, out.Action = design.Say("web.loans.need.early", loan, design.Word("span", span(ctx, c.Early)), payment), act("payment", editLoan(c.AccountID))
+	case loans.OldBalance:
+		out.Text, out.Action = design.Say("web.loans.need.old", loan, design.Word("day", design.Day(ctx, c.Day, page.Today))), act("balance", confirmBalance(c.AccountID))
+		if c.Day.IsZero() {
+			out.Text = design.Say("web.loans.need.unconfirmed", loan)
+		}
+	}
+	return out
+}
+
+// span writes a length of time: "4 months", "2 years", "1 year and 6 months".
+func span(ctx context.Context, s loans.Span) string {
+	years := i18n.Plural(ctx, "web.loans.span.years", float64(s.Years), i18n.Int("count", s.Years))
+	months := i18n.Plural(ctx, "web.loans.span.months", float64(s.Months), i18n.Int("count", s.Months))
+	switch {
+	case s.Years == 0:
+		return months
+	case s.Months == 0:
+		return years
+	}
+	return i18n.T(ctx, "web.loans.span.both", i18n.Str("years", years), i18n.Str("months", months))
+}
