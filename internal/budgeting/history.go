@@ -103,10 +103,10 @@ func ChangePeriod(b domain.Budget, period domain.Period, amount int64, day time.
 	b.RolloverStart = start
 	b.LimitHistory = map[string]int64{startKey: amount}
 	var err error
-	if b.PeriodBoosts, err = RekeyAmounts(b.PeriodBoosts, moved, true); err != nil {
+	if b.PeriodBoosts, err = rekeyAmounts(b.PeriodBoosts, moved); err != nil {
 		return domain.Budget{}, err
 	}
-	if b.PeriodTopups, err = RekeyAmounts(b.PeriodTopups, moved, true); err != nil {
+	if b.PeriodTopups, err = rekeyAmounts(b.PeriodTopups, moved); err != nil {
 		return domain.Budget{}, err
 	}
 	if b.RecurringCover != nil && b.RecurringCover.LastAppliedPeriod != "" {
@@ -119,9 +119,81 @@ func ChangePeriod(b domain.Budget, period domain.Period, amount int64, day time.
 	return b, nil
 }
 
-// RekeyAmounts moves amounts recorded per period to other periods. Amounts that meet are added up,
-// or refused when sumCollisions is false.
-func RekeyAmounts(values map[string]int64, keyOf func(string) (string, error), sumCollisions bool) (map[string]int64, error) {
+// Grid is how days fall into periods: the first day of the week, and a day on which pay came in or
+// zero for none.
+type Grid struct {
+	WeekStart time.Weekday
+	Payday    time.Time
+}
+
+// ChangeGrid moves what a budget has recorded per period to the periods of another grid that contain
+// the middle of the old ones. Two periods of one grid never meet in the other; when a record names no
+// period of its grid and two do meet, nothing is lost: money is added up, notes are put together, and
+// the later limit counts.
+func ChangeGrid(b domain.Budget, was, next Grid) (domain.Budget, error) {
+	moved := func(key string) (string, error) {
+		date, err := time.Parse(time.DateOnly, key)
+		if err != nil {
+			return "", fmt.Errorf("budget %q period: %w", b.ID, err)
+		}
+		from, end := PeriodRangeAnchored(b.Period, date, was.WeekStart, was.Payday)
+		return PeriodKeyWithWeekStart(b.Period, from.Add(end.Sub(from)/2), next.Payday, next.WeekStart), nil
+	}
+	out := b
+	var err error
+	if out.PeriodBoosts, err = rekeyAmounts(b.PeriodBoosts, moved); err != nil {
+		return domain.Budget{}, err
+	}
+	if out.PeriodTopups, err = rekeyAmounts(b.PeriodTopups, moved); err != nil {
+		return domain.Budget{}, err
+	}
+	if out.LimitHistory, err = rekey(b.LimitHistory, moved, func(_, later int64) int64 { return later }); err != nil {
+		return domain.Budget{}, err
+	}
+	if out.PeriodNotes, err = rekey(b.PeriodNotes, moved, func(earlier, later string) string { return earlier + "\n" + later }); err != nil {
+		return domain.Budget{}, err
+	}
+	if !b.RolloverStart.IsZero() {
+		key, err := moved(b.RolloverStart.Format(time.DateOnly))
+		if err != nil {
+			return domain.Budget{}, err
+		}
+		if out.RolloverStart, err = time.Parse(time.DateOnly, key); err != nil {
+			return domain.Budget{}, fmt.Errorf("budget %q carry-over: %w", b.ID, err)
+		}
+	}
+	if b.RecurringCover != nil && b.RecurringCover.LastAppliedPeriod != "" {
+		cover := *b.RecurringCover
+		if cover.LastAppliedPeriod, err = moved(cover.LastAppliedPeriod); err != nil {
+			return domain.Budget{}, err
+		}
+		out.RecurringCover = &cover
+	}
+	return out, nil
+}
+
+// rekey moves values recorded per period. Join gets two that meet, the earlier one first.
+func rekey[V any](values map[string]V, keyOf func(string) (string, error), join func(earlier, later V) V) (map[string]V, error) {
+	if values == nil {
+		return nil, nil
+	}
+	out := make(map[string]V, len(values))
+	for _, key := range slices.Sorted(maps.Keys(values)) {
+		next, err := keyOf(key)
+		if err != nil {
+			return nil, err
+		}
+		value := values[key]
+		if earlier, met := out[next]; met {
+			value = join(earlier, value)
+		}
+		out[next] = value
+	}
+	return out, nil
+}
+
+// rekeyAmounts moves amounts recorded per period to other periods. Amounts that meet are added up.
+func rekeyAmounts(values map[string]int64, keyOf func(string) (string, error)) (map[string]int64, error) {
 	if values == nil {
 		return nil, nil
 	}
@@ -130,9 +202,6 @@ func RekeyAmounts(values map[string]int64, keyOf func(string) (string, error), s
 		next, err := keyOf(key)
 		if err != nil {
 			return nil, err
-		}
-		if _, exists := out[next]; exists && !sumCollisions {
-			return nil, fmt.Errorf("budget periods collide at %s", next)
 		}
 		if out[next], err = money.Add(out[next], values[key]); err != nil {
 			return nil, fmt.Errorf("re-key budget amount: %w", err)
