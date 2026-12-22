@@ -19,11 +19,18 @@ func (c Collection[T]) ID(value T) string
 func (c Collection[T]) Table() string
 func (e *InvalidError) Error() string
 func (e *InvalidError) Is(target error) bool
+func (e *NoRoomError) Error() string
+func (e *NoRoomError) Is(target error) bool
 func (k *Kernel) Actor() Actor
 func (k *Kernel) Allows(needs Access) bool
 func (k *Kernel) Do(ctx context.Context, cmd Command) (Receipt, error)
+func (k *Kernel) DoWithFiles(ctx context.Context, contents []FileContents, cmd Command) (Receipt, error)
+func (k *Kernel) DropStray(ctx context.Context, files []HeldFile, named func(Reader) (map[string]bool, error)) error
+func (k *Kernel) Files() Files
 func (k *Kernel) Now() time.Time
 func (k *Kernel) Reverse(ctx context.Context, entryID string, agree func(tx *Tx, reversal Reversal) error) (Receipt, error)
+func (k *Kernel) StrayFiles(ctx context.Context, named func(Reader) (map[string]bool, error)) ([]HeldFile, error)
+func (k *Kernel) TidyFiles(ctx context.Context, named func(Reader) (map[string]bool, error)) (int, error)
 func (k *Kernel) Today() time.Time
 func (k *Kernel) Together(ctx context.Context, cmd Command, do func(ctx context.Context, tx *Tx) error) (Receipt, error)
 func (k *Kernel) TrimHistory(ctx context.Context) (Receipt, error)
@@ -120,6 +127,11 @@ Reactions[]Hook
 // Invariants run after the reactions and may only accept or refuse the result.
 Invariants[]Hook
 Observers[]Observer
+// Files keeps the contents of files. Without it none can be kept.
+FilesFiles
+// Save writes what commands have changed so far to the disk, and returns when it is there. Without it
+// a commit counts as saved.
+Savefunc(ctx context.Context) error
 // VerifyReads makes every command and query check that no record was changed in place. It is
 // meant for tests.
 VerifyReadsbool
@@ -128,6 +140,44 @@ type Delta[T any] struct {
 IDstring
 Before*T
 After*T
+}
+type FileContents struct {
+ID, MIMEstring
+Data[]byte
+}
+type FileRoom struct {
+Used, Allowedint64
+// MayVanish says that the browser did not promise to keep the files when the device gets full.
+MayVanishbool
+}
+type Files interface {
+// Put keeps contents. They are on the disk when it returns nil, and nothing has changed when it
+// returns an error. Contents never change under one ID: the same again renew the time, others are
+// refused with ErrExists, and only damaged ones are replaced. Without room it fails with ErrNoRoom.
+Put(ctx context.Context, contents FileContents) error
+// Get returns contents, or fails with ErrNotFound or ErrDamaged.
+Get(ctx context.Context, id string) (FileContents, error)
+// Held lists everything that is kept, also what no household knows.
+Held(ctx context.Context) ([]HeldFile, error)
+// Drop deletes those of the files that are still as they were listed. It cannot be taken back.
+Drop(ctx context.Context, files []HeldFile) error
+// Room says how much is taken.
+Room(ctx context.Context) (FileRoom, error)
+// NamedElsewhere returns the IDs that anything outside the open household names, or can name again
+// with an undo: what is saved of every household on the device, including this one, copies to go
+// back to, and changes that are still to be sent. When one of these places cannot be read, it fails.
+NamedElsewhere(ctx context.Context) (map[string]bool, error)
+// Alone runs work while no other window of the app is open, and lets none open until it is done.
+// Otherwise it fails with ErrOpenElsewhere, also when it cannot tell.
+Alone(ctx context.Context, work func() error) error
+}
+type HeldFile struct {
+IDstring
+Bytesint64
+// Written is the last time they were put, and Ours says that it was with this interface. Contents of
+// earlier versions have neither.
+Writtentime.Time
+Oursbool
 }
 type Hook struct {
 // Name identifies the hook in logs, for example "goals.draw-down-fund".
@@ -153,7 +203,12 @@ invariants[]Hook
 observers[]Observer
 verifybool
 cachecache
+filesFiles
+savefunc(ctx context.Context) error
 
+// filesMu is held from the contents of a file until the record that names them is saved, and while
+// contents are deleted. It is taken before commands.
+filesMusync.Mutex
 commandssync.Mutex
 // entryAt is the time of the last entry. Two commands never have the same, so that the history
 // is in the order things happened.
@@ -164,6 +219,10 @@ pending[]Receipt
 notifyingbool
 }
 type Keyspace struct{ table string }
+type NoRoomError struct {
+// Missing is how many more bytes are needed, or 0 when the device does not say.
+Missing int64
+}
 type Notice struct {
 Codestring
 Args[]any
@@ -290,11 +349,16 @@ var Documents
 var Earmarks
 var ErrBusy
 var ErrConflict
+var ErrDamaged
 var ErrExists
 var ErrForbidden
 var ErrInternal
 var ErrInvalid
+var ErrNoFiles
+var ErrNoRoom
 var ErrNotFound
+var ErrNotSaved
+var ErrOpenElsewhere
 var ErrStale
 var Events
 var Formulas

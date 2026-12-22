@@ -2,6 +2,21 @@ The exported API of internal/kernel/kerneltest. Written by: go run ./tools/kerne
 
 func (c *Clock) Now() time.Time
 func (c *Clock) Set(now time.Time)
+func (f *Files) Allow(bytes int64)
+func (f *Files) Alone(_ context.Context, work func() error) error
+func (f *Files) Damage(tb testing.TB, id string)
+func (f *Files) Drop(_ context.Context, files []kernel.HeldFile) error
+func (f *Files) Fail(method string, err error)
+func (f *Files) Get(_ context.Context, id string) (kernel.FileContents, error)
+func (f *Files) Held(context.Context) ([]kernel.HeldFile, error)
+func (f *Files) IDs() []string
+func (f *Files) KeepEarlier(id, mime string, data []byte)
+func (f *Files) Lose(id string)
+func (f *Files) NameElsewhere(id string, named bool)
+func (f *Files) NamedElsewhere(context.Context) (map[string]bool, error)
+func (f *Files) OpenOther(open bool)
+func (f *Files) Put(_ context.Context, contents kernel.FileContents) error
+func (f *Files) Room(context.Context) (kernel.FileRoom, error)
 func (f *Fixture) Broken(why string, checks ...integrity.Check)
 func (f *Fixture) Unreadable(why string)
 func (i *Identity) Actor() kernel.Actor
@@ -18,9 +33,19 @@ func All[T any](tb testing.TB, f *Fixture, c kernel.Collection[T]) []T
 func New(tb testing.TB, options ...func(*kernel.Config)) *Fixture
 func NewStore() *Store
 func Seed[T any](tb testing.TB, f *Fixture, c kernel.Collection[T], values ...T)
+func WithFiles(files *Files) func(*kernel.Config)
 type Clock struct {
 musync.Mutex
 nowtime.Time
+}
+type Files struct {
+musync.Mutex
+keptmap[string]file
+lasttime.Time
+allowedint64
+elsewheremap[string]bool
+failsmap[string]error
+otherOpenbool
 }
 type Fixture struct {
 *kernel.Kernel

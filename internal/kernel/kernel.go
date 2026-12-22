@@ -35,6 +35,11 @@ type Config struct {
 	// Invariants run after the reactions and may only accept or refuse the result.
 	Invariants []Hook
 	Observers  []Observer
+	// Files keeps the contents of files. Without it none can be kept.
+	Files Files
+	// Save writes what commands have changed so far to the disk, and returns when it is there. Without it
+	// a commit counts as saved.
+	Save func(ctx context.Context) error
 	// VerifyReads makes every command and query check that no record was changed in place. It is
 	// meant for tests.
 	VerifyReads bool
@@ -103,7 +108,12 @@ type Kernel struct {
 	observers  []Observer
 	verify     bool
 	cache      cache
+	files      Files
+	save       func(ctx context.Context) error
 
+	// filesMu is held from the contents of a file until the record that names them is saved, and while
+	// contents are deleted. It is taken before commands.
+	filesMu  sync.Mutex
 	commands sync.Mutex
 	// entryAt is the time of the last entry. Two commands never have the same, so that the history
 	// is in the order things happened.
@@ -138,6 +148,8 @@ func New(cfg Config) (*Kernel, error) {
 		observers:  slices.Clone(cfg.Observers),
 		verify:     cfg.VerifyReads,
 		cache:      cache{tables: make(map[string]cached)},
+		files:      cfg.Files,
+		save:       cfg.Save,
 	}, nil
 }
 
