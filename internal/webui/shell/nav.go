@@ -3,10 +3,14 @@
 package shell
 
 import (
+	"slices"
+
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel/pages"
 )
 
 // destination is an entry of the navigation. Its label is the message "web.nav.<id>".
@@ -82,6 +86,16 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.nav.plans":         "Plans",
 	"web.nav.admin":         "Server admin",
 	"web.nav.custom":        "Your page",
+	"web.nav.own":           "Your pages",
+	"web.person.title":      "Who is using CashFlux?",
+	"web.person.now":        "{name} is using CashFlux",
+	"web.person.current":    "Using it now",
+	"web.person.use":        "This is me",
+	"web.person.locked":     "Say who you are to add or change something. Until then you can look at everything.",
+	"web.person.pin":        "PIN",
+	"web.person.pin.title":  "PIN of {name}",
+	"web.person.pin.lost":   "Forgotten? An owner can set a new one on the Household page.",
+	"web.person.back":       "Back",
 	"web.missing.title":     "There is no page here",
 	"web.missing.text":      "The address may be old or mistyped.",
 	"web.missing.home":      "Go to Home",
@@ -90,6 +104,18 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.soon.text":         "It is still in the current version of CashFlux.",
 }}
 
+// withOwn puts the pages people made themselves before the ones that set up the app. Without any
+// there is no such group.
+func withOwn(groups []widgets.NavGroup, list pages.List, onPick func()) []widgets.NavGroup {
+	own := widgets.NavGroup{ID: "own", Label: kit.Msg("web.nav.own")}
+	for _, page := range list.Pages {
+		if !page.Hidden {
+			own.Items = append(own.Items, widgets.NavItem{ID: "own-" + page.ID, Label: kit.Lit(page.Name), Href: "/p/" + page.Slug, OnClick: onPick})
+		}
+	}
+	return slices.Insert(groups, len(groups)-1, own)
+}
+
 func navGroups(onPick func()) []widgets.NavGroup {
 	out := make([]widgets.NavGroup, len(groups))
 	for i, group := range groups {
@@ -97,7 +123,7 @@ func navGroups(onPick func()) []widgets.NavGroup {
 		if group.id == "plan" {
 			label += ".group" // "plan" is also the id of the Fix my finances page
 		}
-		out[i].Label = kit.Msg(label)
+		out[i].ID, out[i].Label = group.id, kit.Msg(label)
 		for _, d := range group.items {
 			out[i].Items = append(out[i].Items, widgets.NavItem{ID: d.id, Label: kit.Msg("web.nav." + d.id), Href: d.path, OnClick: onPick})
 		}

@@ -27,7 +27,7 @@ var shortcuts = []struct {
 	where string
 	keys  []shortcut
 }{
-	{"page", []shortcut{{"search", []key{{"/", "slash"}}}, {"new", []key{{"n", ""}}}, {"close", []key{{"Esc", "escape"}}}}},
+	{"page", []shortcut{{"search", []key{{"/", "slash"}}}, {"new", []key{{"n", ""}}}, {"keys", []key{{"?", "question"}}}, {"close", []key{{"Esc", "escape"}}}}},
 	{"list", []shortcut{
 		{"move", []key{up, down}}, {"open", []key{{"Enter", ""}}}, {"select", []key{{"Space", ""}}},
 		{"several", []key{{"Shift+\u2191", "shiftUp"}, {"Shift+\u2193", "shiftDown"}}},

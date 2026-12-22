@@ -18,6 +18,8 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/kernel/household"
+	"github.com/monstercameron/CashFlux/internal/kernel/pages"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -37,24 +39,35 @@ var (
 	lostListStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; gap: var(--fw-space-2xs); margin: 0; padding: 0; list-style: none"))
 	}}
+	peopleNoteStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("margin: 0 0 var(--fw-space-md); color: var(--fw-fg-soft)"))
+	}}
 	// The strip that marks an example keeps the distance the parts of a page have.
 	exampleStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; flex-direction: column; gap: var(--fw-space-lg)"))
 	}}
 )
 
+// Areas are the parts of the kernel the shell shows something of.
+type Areas struct {
+	Household household.API // who is using the app
+	Pages     pages.API     // the pages people made themselves
+}
+
 // Frame returns the layout that draws the shell around a page. It needs a design.Runtime in ctx.
-func Frame() router.LayoutFunc {
-	return func(ctx context.Context, _ *router.Context, outlet h.Node) h.Node {
+func Frame(areas Areas) router.LayoutFunc {
+	return func(ctx context.Context, rc *router.Context, outlet h.Node) h.Node {
 		i18n.SyncDocumentLang(ctx)
+		who, own := newPerson(ctx, areas.Household), design.Read(ctx, areas.Pages.List)
 		side := rx.New(false)
 		mode := widgets.NewModeToggle(ctx, widgets.ModeToggleOpts{Common: kit.Common{ID: "colour-mode", Size: kit.SizeSm}})
 		wide := observers.MatchMedia(ctx, "(min-width: "+ds.Value("--fw-bp-split")+")")
-		rail := func(ctx context.Context) h.Node { return railOf(ctx, mode, func() { side.Set(false) }) }
+		rail := func(ctx context.Context) h.Node { return railOf(ctx, mode, own, func() { side.Set(false) }) }
 		return h.Div(rootStyle.Sheet(), h.BindHTMLAttr("data-theme", mode.Mode()),
+			h.Shortcut(design.KeyHelp, func(h.Event) { rc.Navigate("/help?view=keys") }, h.SkipEditable()),
 			widgets.AppShell(ctx, widgets.AppShellOpts{
 				Fit:       widgets.FitWide,
-				Header:    func(ctx context.Context) h.Node { return bar(ctx, side, wide) },
+				Header:    func(ctx context.Context) h.Node { return bar(ctx, who, side, wide) },
 				Side:      func(ctx context.Context) h.Node { return h.If(wide, rail) },
 				Main:      func(context.Context) h.Node { return outlet },
 				BottomBar: func(ctx context.Context) h.Node { return bottomBar(ctx, side) },
@@ -62,21 +75,25 @@ func Frame() router.LayoutFunc {
 			widgets.Drawer(ctx, widgets.DrawerOpts{Edge: widgets.EdgeStart, SurfaceOpts: widgets.SurfaceOpts{
 				Common: kit.Common{ID: "pages"}, Open: side, Title: kit.Msg("web.nav"), Dismissible: true, Body: rail,
 			}}),
+			who.drawer(ctx),
 			design.Use(ctx).Toasts.Node(ctx),
 		)
 	}
 }
 
 // railOf is the list of pages, with the colour mode at its end.
-func railOf(ctx context.Context, mode *widgets.ModeToggle, onPick func()) h.Node {
+func railOf(ctx context.Context, mode *widgets.ModeToggle, own *design.Data[pages.List], onPick func()) h.Node {
 	rc := router.From(ctx)
 	return widgets.NavRail(ctx, widgets.NavRailOpts{
 		Common: kit.Common{Attrs: []h.Item{design.SlidingMark(ctx, func(t *rx.Track) string { return rc.Location(t).Path })}},
-		Label:  kit.Msg("web.nav"), Groups: navGroups(onPick), Footer: mode.Node,
+		Label:  kit.Msg("web.nav"), GroupsFn: func(t *rx.Track) []widgets.NavGroup {
+			list, _ := own.Get(t)
+			return withOwn(navGroups(onPick), list, onPick)
+		}, Footer: mode.Node,
 	})
 }
 
-func bar(ctx context.Context, side *rx.Signal[bool], wide rx.Getter[bool]) h.Node {
+func bar(ctx context.Context, who *person, side *rx.Signal[bool], wide rx.Getter[bool]) h.Node {
 	phone := observers.MatchMedia(ctx, ds.BelowMD)
 	return widgets.NavBar(ctx, widgets.NavBarOpts{
 		Brand: kit.Msg("web.brand"), Sticky: true, Fit: widgets.FitWide,
@@ -89,6 +106,7 @@ func bar(ctx context.Context, side *rx.Signal[bool], wide rx.Getter[bool]) h.Nod
 						Leading: design.IconMore.Draw, OnClick: func() { side.Set(true) },
 					})
 				}),
+				who.button(ctx),
 				kit.Button(ctx, kit.ButtonOpts{
 					Common: kit.Common{ID: "notifications", AriaLabel: kit.Msg("web.nav.notifications")}, IconOnly: true,
 					Variant: kit.Ghost, Leading: design.IconBell.Draw, Href: "/notifications",
@@ -115,8 +133,9 @@ func bottomBar(ctx context.Context, side *rx.Signal[bool]) h.Node {
 
 // Missing is the page for an address that leads nowhere, inside the shell like every other. On a
 // phone the list of pages is behind a button, so it is here as well.
-func Missing(ctx context.Context, rc *router.Context) h.Node {
-	return Frame()(ctx, rc, Lost(ctx, rc))
+func Missing(areas Areas) router.PageFunc {
+	frame := Frame(areas)
+	return func(ctx context.Context, rc *router.Context) h.Node { return frame(ctx, rc, Lost(ctx, rc)) }
 }
 
 // Lost is what Missing says, for a place that is inside the shell already.

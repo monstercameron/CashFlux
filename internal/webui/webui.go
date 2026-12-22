@@ -39,7 +39,8 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 	}
 	mux := router.New(router.WithA11yFocus())
 	copy := []i18n.Catalog{shell.Copy}
-	mux.Layout(shell.Frame(), func(mux *router.Mux) {
+	areas := shell.Areas{Household: host.Household, Pages: host.Pages}
+	mux.Layout(shell.Frame(areas), func(mux *router.Mux) {
 		for _, p := range pages {
 			page := p.page
 			if page == nil {
@@ -57,7 +58,7 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 		}
 	})
 	// It is not one of the pages, so the layout does not reach it.
-	mux.NotFound(shell.Missing)
+	mux.NotFound(shell.Missing(areas))
 	return app.New(mux,
 		app.WithGlobalCSS(design.GlobalCSS(design.Theme())...),
 		app.WithI18n(i18n.Config{DefaultLocale: "en", Supported: []string{"en"}, Bundle: design.Bundle(copy...)}),

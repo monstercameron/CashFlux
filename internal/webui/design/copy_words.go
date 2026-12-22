@@ -20,6 +20,7 @@ var copyWords = i18n.Catalog{
 		"web.confirm.word": "delete",
 		"web.key.search":   "Search",
 		"web.key.add":      "Add something, or start the main action",
+		"web.key.help":     "Show the keys",
 		"web.key.close":    "Close, or go back",
 		"web.file.choose":  "Choose files",
 		"web.file.photo":   "Take photo",

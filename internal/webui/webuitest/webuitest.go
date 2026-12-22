@@ -58,6 +58,11 @@ func New(tb testing.TB) *App {
 	})}
 }
 
+// Tell lets the open pages read again after a change that is no record, such as who is using the app.
+func (a *App) Tell(ctx context.Context, command string) {
+	a.commits.Committed(ctx, kernel.Receipt{Command: command})
+}
+
 // Screen is an open page.
 type Screen struct {
 	*testkit.TestDOM

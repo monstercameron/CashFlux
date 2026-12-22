@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: MIT
+
+package shell
+
+import (
+	"context"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/validate"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/household"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+const iconPerson design.Icon = "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 20a8 8 0 0 1 16 0"
+
+// choosing is what the drawer with the people shows. asked is the id of who has to type a PIN.
+type choosing struct {
+	open  bool
+	asked string
+}
+
+// person says who is using the app and lets somebody else take over. A household of one never sees it.
+type person struct {
+	area    household.API
+	data    *design.Data[household.Using]
+	shown   *rx.Signal[choosing]
+	open    *rx.Signal[bool]
+	command *design.Command
+}
+
+func newPerson(ctx context.Context, area household.API) *person {
+	p := &person{area: area, data: design.Read(ctx, area.Using), shown: rx.New(choosing{}), open: rx.New(false), command: design.NewCommand(ctx)}
+	locked := false
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		using, _ := p.data.Get(t)
+		if using.Locked && !locked { // asked once, so that somebody who only looks can go on looking
+			p.ask(choosing{open: true})
+		}
+		locked = using.Locked
+	})
+	return p
+}
+
+// ask shows the people or a PIN. The drawer closes by its own signal, and keeps what it shows meanwhile.
+func (p *person) ask(what choosing) {
+	if what.open {
+		p.shown.Set(what)
+	}
+	p.open.Set(what.open)
+}
+
+func (p *person) close() { p.ask(choosing{}) }
+
+// now returns who is using the app, or nobody.
+func (p *person) now(t *rx.Track) household.User {
+	using, _ := p.data.Get(t)
+	return find(using, using.PersonID)
+}
+
+func find(using household.Using, id string) household.User {
+	for _, user := range using.People {
+		if user.ID == id {
+			return user
+		}
+	}
+	return household.User{}
+}
+
+// button stands in the bar. On a phone it is a symbol.
+func (p *person) button(ctx context.Context) h.Node {
+	several := func(t *rx.Track) bool { using, _ := p.data.Get(t); return len(using.People) > 1 }
+	phone := observers.MatchMedia(ctx, ds.BelowMD)
+	name := kit.Fn(func(t *rx.Track) string {
+		if now := p.now(t); now.ID != "" {
+			return now.Name
+		}
+		return i18n.T(ctx, "web.person.title")
+	})
+	says := kit.Fn(func(t *rx.Track) string {
+		if now := p.now(t); now.ID != "" {
+			return i18n.T(ctx, "web.person.now", i18n.Str("name", now.Name))
+		}
+		return i18n.T(ctx, "web.person.title")
+	})
+	return h.If(several, func(context.Context) h.Node {
+		return h.Key(rx.Getter[bool](phone), func(ctx context.Context, small bool) h.Node {
+			return kit.Button(ctx, kit.ButtonOpts{
+				Common: kit.Common{ID: "person", AriaLabel: says}, Label: name, IconOnly: small, Variant: kit.Ghost, Leading: iconPerson.Draw,
+				OnClick: func() { p.ask(choosing{open: true}) },
+			})
+		})
+	})
+}
+
+// drawer lists the people, and asks for the PIN of the one who was chosen when there is one.
+func (p *person) drawer(ctx context.Context) h.Node {
+	return widgets.Drawer(ctx, widgets.DrawerOpts{Edge: widgets.EdgeEnd, NarrowEdge: widgets.EdgeBottom, SurfaceOpts: widgets.SurfaceOpts{
+		Common: kit.Common{ID: "people"}, Open: p.open, Dismissible: true, CloseOnOutside: true,
+		Title: kit.Fn(func(t *rx.Track) string {
+			if asked := p.shown.Get(t).asked; asked != "" {
+				return i18n.T(ctx, "web.person.pin.title", i18n.Str("name", find(p.data.Peek(), asked).Name))
+			}
+			return i18n.T(ctx, "web.person.title")
+		}),
+		Body: func(context.Context) h.Node {
+			return h.Key(p.shown.Get, func(ctx context.Context, what choosing) h.Node {
+				if what.asked != "" {
+					return p.pin(ctx, find(p.data.Peek(), what.asked))
+				}
+				return p.people(ctx)
+			})
+		},
+	}})
+}
+
+func (p *person) people(ctx context.Context) h.Node {
+	locked := func(t *rx.Track) bool { using, _ := p.data.Get(t); return using.Locked }
+	return h.Fragment(
+		h.If(locked, func(ctx context.Context) h.Node {
+			return h.P(peopleNoteStyle.Sheet(), kit.Msg("web.person.locked").Node(ctx))
+		}),
+		design.Rows(ctx, design.RowsOpts{Plain: true, Label: kit.Msg("web.person.title"), Rows: func(t *rx.Track) []design.Row {
+			using, _ := p.data.Get(t)
+			rows := make([]design.Row, len(using.People))
+			for i, user := range using.People {
+				rows[i] = design.Row{ID: user.ID, Title: user.Name}
+				if user.ID == using.PersonID {
+					rows[i].Reading = i18n.T(ctx, "web.person.current")
+					continue
+				}
+				rows[i].Actions = []widgets.Action{{ID: "use", Label: kit.Msg("web.person.use"), Busy: p.command.IsBusy, OnClick: func() { p.choose(user) }}}
+			}
+			return rows
+		}}))
+}
+
+func (p *person) choose(user household.User) {
+	if user.AsksPIN {
+		p.ask(choosing{open: true, asked: user.ID})
+		return
+	}
+	p.command.Run(design.RunOpts{
+		Do: func(ctx context.Context) (kernel.Receipt, error) {
+			return kernel.Receipt{}, p.area.Use(ctx, user.ID, "")
+		},
+		Done: kit.Msg("web.person.now", i18n.Str("name", user.Name)), Final: true,
+		Then: func(kernel.Receipt) { p.close() },
+	})
+}
+
+// pin asks for the PIN of user. Giving up leads back to the people.
+func (p *person) pin(ctx context.Context, user household.User) h.Node {
+	return design.Editor(ctx, design.EditorOpts[string]{
+		Fields: func(m *validate.TypedForm[string]) []widgets.FormField[string] {
+			return []widgets.FormField[string]{design.TextInput(m, widgets.Field{
+				Name: "pin", Kind: widgets.FieldPassword, Label: kit.Msg("web.person.pin"), Autocomplete: "off", Required: true,
+				Help: kit.Msg("web.person.pin.lost"),
+			}, func(pin string) string { return pin }, func(pin *string, v string) { *pin = v })}
+		},
+		Save: func(ctx context.Context, pin string) (kernel.Receipt, error) {
+			return kernel.Receipt{}, p.area.Use(ctx, user.ID, pin)
+		},
+		SaveLabel: kit.Msg("web.person.use"), Saved: kit.Msg("web.person.now", i18n.Str("name", user.Name)), Final: true,
+		Close: p.close, GiveUp: func() { p.ask(choosing{open: true}) }, GiveUpLabel: kit.Msg("web.person.back"),
+	})
+}
