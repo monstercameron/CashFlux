@@ -152,6 +152,17 @@ func TestCashStates(t *testing.T) {
 	}
 }
 
+// The lowest day of 60 may lie after the first 30.
+func TestTheLowestOfSixtyDays(t *testing.T) {
+	f, api := setup(t, account("chk", domain.TypeChecking, usd(900000)))
+	kerneltest.Seed(t, f, kernel.Recurring, item("rent", -500000, day(4, 1)), item("pay", 200000, day(4, 20)))
+	for days, want := range map[int]DayAmount{30: {day(4, 1), usd(400000)}, 60: {day(5, 1), usd(100000)}} {
+		if got := must(api.Cash(t.Context(), days))(t); got.Low != want || got.State != CashLasts {
+			t.Errorf("%d days: %s, %v", days, got.State, got.Low)
+		}
+	}
+}
+
 func TestCashHasEverythingThatIsKnown(t *testing.T) {
 	rent, pay, trip := item("rent", -5000, day(3, 10)), item("pay", 9000, day(3, 25)), item("trip", -100, day(3, 30))
 	trip.Amount = money.New(-100, "GBP")

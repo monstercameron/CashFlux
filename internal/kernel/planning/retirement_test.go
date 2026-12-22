@@ -69,6 +69,20 @@ func TestRetirement(t *testing.T) {
 	}
 }
 
+// End, Years and Needed are in today's money, and Then is in that of the year. $100,000 at 5% and $10,000
+// are $115,000 after a year and $130,750 after two, while prices rise by 2% and by 4.04%.
+func TestRetirementIsInTodaysMoney(t *testing.T) {
+	_, api := setup(t, pension(10000000))
+	got := must(api.Retirement(t.Context(), &Assumptions{Year: some(2028), Added: some(usd(1000000)), Spent: some(usd(456000)), Return: some(500), Inflation: some(200)}))(t)
+	if got.End != usd(12567282) || got.Years[1].Amount != usd(11274510) || got.Years[2].Amount != got.End || got.Then.Total != usd(13075000) || got.Then.Growth != usd(1075000) {
+		t.Errorf("%v, %v, %+v", got.End, got.Years[:3], got.Then)
+	}
+	// $4,560 a year take $114,000. After one year there are more dollars than that, but they buy less.
+	if *got.Needed != usd(11400000) || got.Reach != ReachLater || got.ReachYear != 2028 {
+		t.Errorf("%v, %s %d", got.Needed, got.Reach, got.ReachYear)
+	}
+}
+
 func TestRetirementWithLittleToSay(t *testing.T) {
 	left := pension(100)
 	left.Archived = true
