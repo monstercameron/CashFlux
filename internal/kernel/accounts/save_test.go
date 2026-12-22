@@ -15,7 +15,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
+	"github.com/monstercameron/CashFlux/internal/txnform"
 )
 
 func usd(minor int64) money.Money { return money.New(minor, "USD") }
@@ -77,6 +80,38 @@ func TestAddCreatesTheAccountWithItsFirstBalancePoint(t *testing.T) {
 	}
 	if exists(t, f, kernel.Accounts, "wallet") || len(history(t, f, "wallet")) != 0 {
 		t.Fatal("undo left something behind")
+	}
+}
+
+// A purchase on a new card raises the debt and is spending, whichever sign its form used (#530).
+func TestAPurchaseOnANewCardIsSpendingAndIsOwed(t *testing.T) {
+	for name, draft := range map[string]func(*accounts.Draft){
+		"a positive amount": func(d *accounts.Draft) { d.Opening = usd(1000_00) },
+		"a negative amount": func(d *accounts.Draft) { d.Opening = usd(-1000_00) },
+		"said to be owed":   func(d *accounts.Draft) { d.Start = &accounts.Start{Amount: usd(1000_00), Owed: true} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, api := household(t)
+			card := wallet()
+			card.Name, card.Type = "New card", domain.TypeCreditCard
+			draft(&card)
+			if _, err := api.Add(t.Context(), card); err != nil {
+				t.Fatal(err)
+			}
+			account := record(t, f, kernel.Accounts, "wallet")
+			row, err := txnform.BuildQuick(txnform.QuickDraft{Amount: "50", Direction: "Expense", Payee: "Shop", Date: "2026-03-18"},
+				[]domain.Account{account}, "wallet", "", "row", kerneltest.Now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			balance, err := ledger.Balance(account, []domain.Transaction{row})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := reconcile.Stated(balance.Amount, reconcile.ConventionFor(account)); !row.IsExpense() || got != -1050_00 {
+				t.Errorf("spending %v, balance %d", row.IsExpense(), got)
+			}
+		})
 	}
 }
 

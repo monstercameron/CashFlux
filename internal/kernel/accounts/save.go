@@ -23,7 +23,10 @@ func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
 		if err != nil {
 			return err
 		}
-		account = draft.Start.on(account).WithLiabilitySign()
+		account = draft.Start.on(account)
+		if account.LiabilitySign == "" {
+			account = newDebt(account)
+		}
 		_, exists, err := kernel.Get(tx, kernel.Accounts, draft.ID)
 		if err != nil {
 			return err
@@ -101,14 +104,26 @@ func (d Draft) account(tx *kernel.Tx, base domain.Account) (domain.Account, erro
 	return account, problems.Err()
 }
 
-// on writes a starting balance onto an account. A debt without a convention yet gets the one in which
-// what is owed is positive.
+// newDebt gives a debt its sign: what is owed is negative and a charge is negative, as on every other
+// account, so that a purchase raises the debt and is spending (#530). An opening amount of either sign
+// is one that is owed; Start can say otherwise.
+func newDebt(account domain.Account) domain.Account {
+	if account.IsLiability() {
+		account.LiabilitySign = domain.LiabilityNegativeOwed
+		if account.OpeningBalance.IsPositive() {
+			account.OpeningBalance = account.OpeningBalance.Neg()
+		}
+	}
+	return account
+}
+
+// on writes a starting balance onto an account.
 func (s *Start) on(account domain.Account) domain.Account {
 	if s == nil {
 		return account
 	}
 	if account.IsLiability() && account.LiabilitySign == "" {
-		account.LiabilitySign = domain.LiabilityPositiveOwed
+		account.LiabilitySign = domain.LiabilityNegativeOwed
 	}
 	stated := s.Amount.Amount
 	if s.Owed {

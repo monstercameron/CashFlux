@@ -567,8 +567,8 @@ func TestAmountsOwedNeedNoSign(t *testing.T) {
 		stored int64
 		stated int64
 	}{
-		{domain.TypeCreditCard, owed(75_00), 75_00, -75_00},
-		{domain.TypeCreditCard, &accounts.Start{Amount: usd(75_00)}, -75_00, 75_00},
+		{domain.TypeCreditCard, owed(75_00), -75_00, -75_00},
+		{domain.TypeCreditCard, &accounts.Start{Amount: usd(75_00)}, 75_00, 75_00},
 		{domain.TypeChecking, owed(5_00), -5_00, -5_00},
 		{domain.TypeChecking, &accounts.Start{Amount: usd(5_00)}, 5_00, 5_00},
 	} {
