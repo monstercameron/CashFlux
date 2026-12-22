@@ -183,3 +183,19 @@ type RecentRow struct { ID, Name, Category, Account string; Day time.Time; Amoun
 - The new sets; `count` as the only list setting (3, 5 or 10, also for bills); widths 1, 2 and 4. Saved arrangements: `kpi-networth`, `kpi-assets`, `kpi-liabilities`, `trend` become `worth`; `kpi-income`, `kpi-spending`, `savings`, `monthly-recap`, `highlight` become `month`; `goal-states` becomes `goals`; `smart-digest`, `anomaly-hub` become `findings`; `kpi-safetospend`, `attention`, `freshness`, `spotlight` go. The first of several keeps its place.
 
 **Widgets:** [#200](https://github.com/monstercameron/GoWebFrameWidgets/issues/200) `DashboardGrid` places by cell, so reading order and phones do not follow a move; until then `design.Board` is our own grid. [#201](https://github.com/monstercameron/GoWebFrameWidgets/issues/201) `SortableList` cannot move without dragging and loses the focus. [#202](https://github.com/monstercameron/GoWebFrameWidgets/issues/202) `RecordRow` titles cannot be links. Werks: nothing.
+
+## 10. What building showed
+Where this section and the ones above disagree, this one holds.
+
+- **Amounts.** The answer and what needs attention are exact to the cent, because in whole dollars the answer would not match the lines of "How this adds up". Net worth, "Cash ahead" and `worth.household` are in whole amounts.
+- **Rows instead of `Descriptions`.** This month, Net worth, Cash ahead and "How this adds up" use `design.Rows`: their lines can be links and their amounts line up with the other tiles. `recent.line` and `month.keptOf` go; category, day and "50% of what came in" are facts of the row.
+- **Net worth** compares with "the start of {month}" instead of a day, so the sentence also works on the first of a month.
+- **"Worth a look"** is in "More" too. With nothing to look at there is no link under the answer, and the switches would be out of reach. Its buttons are quiet (`kit.Ghost`): twenty outlined ones shouted louder than the sentences.
+- **Members who may only look** get "Open" in place of a button that settles something, and no Getting started, because every step of it adds something.
+- **On the last day** the answer says "until the end of today".
+- **Refused changes.** A command that is refused says why, and the page is read again, so a switch goes back to what is saved.
+- **Loading** is one skeleton of eight lines. One for each tile would need the arrangement before the rest of the page.
+- **Options** show their name above the choices ("Rows", "Time shown"). `kit.Segmented` only has it for screen readers.
+- **More copy:** `changes.name`, `changes.more`, `changes.less`, `month.name`, `goals.of`, `goals.reached`, `goals.unknown`, `cashflow.even`, `breakdown.none`, `answer.unchecked`, `endOfToday`, `options.3`, `options.5`, `options.10`, `options.saved`, `options.back`.
+- **Asked of the kernel area besides section 9:** budgets for saving count as over while `Lacking` is zero, which would read "Holiday is $0 over"; constants for `BudgetRow.State`; `Changes.Since` as a day of the household. The figure behind the answer has the defect of [#537](https://github.com/monstercameron/CashFlux/issues/537): late bills are not taken off.
+- **Asked of the shared parts:** `func PlotText(currency string) func(float64) string`, the way back from `PlotValue` for the axis of a chart; a margin under row buttons that suits outlined ones, which a drawer now cuts off at the right.
