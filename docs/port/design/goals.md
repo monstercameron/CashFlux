@@ -154,46 +154,29 @@ One `design.Drawer`; its `Key` is the parameter with its value. No drawer on top
 | pause, order | `pause.title` Pause {goal}<br>`pause.day` Start again on<br>`pause.cost` Reached in {month} instead of {before}.<br>`pause.save` Pause<br>`pause.done` {goal} paused until {day}<br>`order.text` The first goal gets its amount for the month first, then the next.<br>`order.row` {amount} to go, {month} a month<br>`order.never` No end in sight<br>`order.was` Was {month}<br>`order.up` Up<br>`order.down` Down<br>`order.place` {goal} is now {place} of {count}<br>`order.save` Save order<br>`order.saved` Order saved |
 | round-ups | `round.on` Round up what we spend<br>`round.text` Each purchase counts up to the next whole amount. The change waits here until you set it aside.<br>`round.goal` For<br>`round.accounts` From these accounts<br>`round.all` All accounts<br>`round.jar` {amount} since {day}<br>`round.saved` Round-ups saved |
 
-## 9. Missing
-**Kernel, `internal/kernel/goals`**: all of it (#327). Every method takes a `context.Context` first and returns an `error` too; commands return a `kernel.Receipt`. Most needed first.
+## 9. As built
+Where this differs from the sections above, this holds. The interface is `internal/kernel/goals/api.go` and `views.go`; the wording is in `internal/webui/pages/goals/copy*.go`.
 
-```go
-Page(View) Page; Goal(goalID string) Goal // View{MemberID, AccountID string; ByAccount, Finished bool}
-Proposal(ProposalAsk) Proposal            // {MemberID string; Amounts map[string]*money.Money; WithoutRoundUps bool}
-SetAsideAll(Plan); SetAside(SetAside); TakeOut(TakeOut); Locate(Locate); TakeBack(goalID, entryID string)
-PreviewSetAside(SetAside) []AccountAfter  // Name, Before, After; for a move
-Add(id string, d Draft); Edit(goalID string, d Draft, s kernel.Stamp); Remove(goalID string); Choices(Draft) Choices
-Outcome(Ask) Outcome                      // {GoalID string; Draft *Draft; Monthly *money.Money; PausedUntil time.Time}
-SetPlan(goalID string, monthly *money.Money); SetDay(goalID string, day time.Time); Pause(goalID string, until time.Time); Resume(goalID string)
-Order(ids []string) []Ordered; SetOrder(ids []string); Finish(goalID string); Reopen(goalID string)
-SetDone(goalID string, done bool); CheckIn(goalID string); SetPhoto(goalID string, p Photo); RemovePhoto(goalID string) // contents through the port that Files asks for
-RoundUps() RoundUps; SetRoundUps(RoundUpRule)
-type Page struct { Today time.Time; CanEdit, CanSetAside bool; Members []Choice; Opening Opening; Concerns []Concern; Groups []Group; Accounts []Place }
-type Opening struct { Case Case; Amount, Target, Free kernel.Total; Balance money.Money; Member, Account string; Done, Count int }
-type Row struct { ID, Name string; Kind Kind; Standing Standing; Have, Target, Reading *money.Money; Says Says; Day time.Time; Percent, Expected, Done, Count, Streak int; Missing []string }
-type Goal struct { Row; Form Form; Monthly, Left, Free, Over, Loose *money.Money; Finish time.Time; Growth int; Concerns []Concern; Places []Place; Entries []Entry; Past, Ahead, Needed []DayAmount; Steps []Step; OpenSteps, MonthsMet, Months int; Budgets []Choice; Bill *Choice; Photo string }
-type Place struct { AccountID, Account string; Kind string; Amount, Free, Over money.Money; Goals []Share } // Entry{ID; Day; Account, Payee; Amount; Kind}
-type Proposal struct { Free, Lacking, Total kernel.Total; Rows []Proposed; RoundUp *RoundUp; Plan Plan }
-type Outcome struct { Monthly *money.Money; Finish, Before time.Time; Months int /* negative: sooner */; TooMuch *money.Money }
-```
+| Above | Built | Why |
+| --- | --- | --- |
+| `by=account` | `group=account` | One word for it on every page (DECISIONS.md) |
+| `account=<id>` in the drawers `aside` and `take` | `in=<id>` | `account` already filters the page behind them |
+| `AmountRows` | A `design.Editor` with one `AmountInput` for each goal | Errors at the field, the caret and the warning before something is lost come with it |
+| Buttons "Use $300" beside an amount | The month's amount is filled in, and the help says how much is missing in all | One thing less to read |
+| "Fill it up again after use" | A category means just that | Money that is spent is money the goal needs again |
+| Steps with a tick | Steps lead to To-do | To-dos are ticked in one place |
+| Own fields under "Details" | Only in the form | To follow |
+| Accounts grouped by kind in "Where is it?" | The usual account first, then the ones with most free | The likely answer is on top |
+| Photo | To follow | Needs `kernel.Files` and the shared file picker. The interface has `SetPhoto` |
+| "Something changed meanwhile" of its own | The sentence every form has for that | |
 
-Rules it needs, each with a test and, where amounts are worked out, a proof:
-- **The month's part** is what was missing on the first of the month divided by the months left, less what was set aside since (#591). For that every amount set aside is an entry with its day and account; today `Allocations` have none. Home (`Spendable.Goals`) and Budgets take it from the same function, and money that is already set aside is not free on Home (#584).
-- **`Standing`** has one definition, also for Home, notifications and the assistant: late, behind, on track, no day, paused, reached, unknown. Behind: the money left in a month, given out in the order of the goals, does not reach it. Only "on track" counts as on track (#590).
-- **Free** is the balance less what all goals set aside there and less the account's bills until the end of the month. `SetAside` with a `FromID` books the transfer and sets the money aside in one commit. A purchase in a goal's category takes out exactly what it gives back when it is deleted (#582).
+## 10. Rules
+Each needs a test and, where amounts are worked out, a proof. The interface says them in full.
+- **The month's part** is what was missing on the first of the month divided by the months left, less what was set aside since (#591). Home and Budgets take it from the same function, and money that is already set aside is not free on Home (#584).
+- **`Standing`** has one definition, also for Home, notifications and the assistant. Only "on track" counts as on track (#590).
+- **Free** is the balance less what all goals set aside there and less the account's bills until the end of the month. A purchase in a goal's category takes out exactly what it gives back when it is deleted (#582).
 - What was logged as saved becomes "not tied to an account". Nothing is guessed. Reminders to review become repeating to-dos.
-- A paycheck is shared out once: Allocate and this page read the same month's part, so what one sets aside the other no longer asks for (#570). Goals gives goals their part of the month; what to do with money beyond that is Allocate's question.
+- A paycheck is shared out once: Allocate and this page read the same month's part (#570). What to do with money beyond that is Allocate's question.
+- The monthly round-up transfer in Accounts (#519) and round-ups here never count the same purchase: only one of the two can be on.
 
-**Shared parts**: [KIT.md](../KIT.md) has the rest. New, also for "Plan a month" on Budgets and for Allocate:
-
-```go
-// AmountRows is a list of names, each with an amount to fill in. A field keeps its focus and what is typed when the rows are worked out again.
-type AmountRow struct { ID, Title, Detail, Note string; NoteTone Tone; Currency string; Amount *money.Money }
-type AmountRowsOpts struct { Label kit.Text; Field func(AmountRow) kit.Text; Rows rx.Getter[[]AmountRow]; OnChange func(id string, amount *money.Money) }
-func AmountRows(ctx context.Context, o AmountRowsOpts) h.Node
-```
-Also `Section.Title` may be empty (the photo). Fields that depend on others ("From", check-ins) use `widgets.Field.Hidden`.
-
-**Other pages**: `/todo?goal=<id>` and `/todo?open=new&goal=<id>`; `/assistant?about=goal:<id>`; Budgets' "For the goal" as the only place that links a budget to a goal. The monthly round-up transfer in Accounts (#519) and round-ups here must not count the same purchase: only one of the two can be on.
-
-**Widgets, Werks**: nothing found that is missing. Not tried in code.
+**Other pages** provide `/todo?goal=<id>`, `/todo?open=new&goal=<id>`, `/assistant?about=goal:<id>`, and in Budgets "For the goal" as the only place that links a budget to a goal.
