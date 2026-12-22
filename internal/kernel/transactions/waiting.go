@@ -5,7 +5,6 @@ package transactions
 import (
 	"encoding/json"
 	"fmt"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -87,9 +86,4 @@ func (b *books) tier(t domain.Transaction) (TierKind, error) {
 	default:
 		return TierUnsure, nil
 	}
-}
-
-// inAWeek is when something that is put off now comes back: when that day starts where the household is.
-func inAWeek(now time.Time) time.Time {
-	return time.Date(now.Year(), now.Month(), now.Day()+7, 0, 0, 0, 0, now.Location())
 }

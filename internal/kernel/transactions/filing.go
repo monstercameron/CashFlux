@@ -6,6 +6,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/reviewqueue"
@@ -193,8 +194,9 @@ func (s service) Snooze(ctx context.Context, transactions []Ref) (kernel.Receipt
 		if err != nil {
 			return err
 		}
+		comesBack := dateutil.DayBegins(tx.Now(), 7)
 		for _, t := range rows {
-			asides.Snooze(t.ID, inAWeek(tx.Now()))
+			asides.Snooze(t.ID, comesBack)
 		}
 		return saveAsides(tx, asides)
 	})
