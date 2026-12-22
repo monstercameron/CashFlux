@@ -55,12 +55,17 @@ func Key(t domain.Transaction) string {
 // Signature is the within-account half of Key.
 func Signature(t domain.Transaction) string {
 	day := t.Date.Format("2006-01-02")
+	return day + "|" + strconv.FormatInt(t.Amount.Amount, 10) + "|" + strings.ToUpper(t.Amount.Currency) + "|" + payeeOf(t)
+}
+
+// payeeOf returns whom a transaction was with, without regard to case and extra spaces. The
+// description stands in for a payee that is missing.
+func payeeOf(t domain.Transaction) string {
 	merchant := t.Payee
 	if strings.TrimSpace(merchant) == "" {
 		merchant = t.Desc
 	}
-	norm := strings.ToLower(strings.Join(strings.Fields(strings.TrimSpace(merchant)), " "))
-	return day + "|" + strconv.FormatInt(t.Amount.Amount, 10) + "|" + strings.ToUpper(t.Amount.Currency) + "|" + norm
+	return strings.ToLower(strings.Join(strings.Fields(merchant), " "))
 }
 
 // AmbiguityKey groups rows with equal date, signed amount, currency, and account
