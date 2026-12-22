@@ -41,7 +41,8 @@ type Switch struct { On bool; Label string; Set func(on bool) } // shows On, lik
 type Fact struct { Text string; Tone Tone }
 type Tick struct { Done bool; Label string; Set func(done bool) }
 // Meter is a bar under the row. Marker, from 1 to 100, is where it should be by now; 0 draws none.
-type Meter struct { Percent, Marker int; MarkerText string; Tone Tone }
+// Limit is for a target that should not be passed, such as a budget: the bar has room beyond it, and what goes over is red.
+type Meter struct { Percent, Marker int; Limit bool; MarkerText string; Tone Tone }
 
 // Share is a part of a row's bar. Percent is of the whole list. Color is as stored, "" for ink.
 type Share struct { Name string; Percent int; Color string }
@@ -166,6 +167,22 @@ type DayAmount struct { Day time.Time; Amount money.Money }
 // with the same numbers.
 type TrendOpts struct { Title, Name, OtherName kit.Text; Past, Expected, Other rx.Getter[[]DayAmount] }
 func Trend(ctx context.Context, o TrendOpts) h.Node
+
+// The showpiece of a page, and motion. COMPONENT_MAP.md has an example for each.
+func Showpiece(ctx context.Context, o ShowpieceOpts) h.Node // the frame: message, readout, arrow keys, table, empty state
+func LinePicture(o LineOpts) Picture     // one amount over time, with a second line, the space between, bills, an amount to keep
+func BandsPicture(o BandsOpts) Picture   // a whole and its parts over time
+func SidesPicture(o SidesOpts) Picture   // what is owned above zero, what is owed below, and what that leaves
+func ReasonsPicture(o ReasonsOpts) Picture // from one amount to another, a step for each reason
+func PacePicture(bars rx.Getter[[]PaceBar]) Picture // bars with their limit, and today across them
+func PathPicture(stops rx.Getter[[]PathStop], here rx.Getter[string]) Picture // the steps of a plan
+func ChartPicture(chart func(context.Context) h.Node) Picture // a chart of Widgets in the same frame
+func WhatIf(ctx context.Context, o WhatIfOpts) h.Node      // a slider, for ShowpieceOpts.Control
+func KeyFigure(ctx context.Context, o KeyFigureOpts) h.Node // the main figure of a page and how it adds up
+type Stretch struct { From, To rx.Getter[time.Time]; Choose func(from, to time.Time) } // a stretch of time to choose in a picture
+func Counting(ctx context.Context, name string, text rx.Getter[string]) h.Node // a figure that rolls to its value
+func Stamp(ctx context.Context, event string, text kit.Text) h.Node // an ink stamp, once for each event
+func Turning(ctx context.Context, turned rx.Getter[bool], front, back func(context.Context) h.Node) h.Node // a tile with its settings on the back
 
 // Record is a record to read, inside a Drawer: its answer, what needs attention, its buttons, then sections.
 type Section struct { Title kit.Text; When rx.Getter[bool]; Body func(context.Context) h.Node } // When nil: always there

@@ -1,0 +1,430 @@
+// SPDX-License-Identifier: MIT
+
+package design
+
+import (
+	"context"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// LineOpts parameterises LinePicture. All amounts are in one currency and all lists in the order of
+// their days.
+type LineOpts struct {
+	Line rx.Getter[[]DayAmount]
+	// Start makes it a line of steps, for cash: Line holds what is left at the end of each day,
+	// and Start what there is before the first one. The line falls on the day, and not over two.
+	Start rx.Getter[money.Money]
+	// Past is what there was at the end of each day before the first one of a line of steps. It
+	// leads up to today, where a rule parts what was from what comes.
+	Past rx.Getter[[]DayAmount]
+	// Expected goes on where Line ends, dotted. It is not for a line of steps.
+	Expected rx.Getter[[]DayAmount]
+	// Other is how it would go otherwise, drawn lighter behind the line. It may be longer.
+	Other rx.Getter[[]DayAmount]
+	// Between fills the space between the two lines, green where Line is above and red where it is
+	// below. Both need amounts on the same days.
+	Between bool
+	// Says is a word of the page about a day, first in what is read out. Nil or "": nothing.
+	Says func(t *rx.Track, day time.Time) string
+	// Name and OtherName stand at the end of the two lines. One line needs no name.
+	Name, OtherName kit.Text
+	// Keep is the amount that should always be there. What lies below is shaded. Zero draws none.
+	Keep rx.Getter[money.Money]
+	// Mark is the point the picture is about, such as the lowest one. It is read out at rest.
+	Mark rx.Getter[*LineMark]
+	// Drops hang on the line on their days: the bills that make it fall.
+	Drops rx.Getter[[]LineDrop]
+	Today time.Time
+	// Stretch lets people choose a stretch of time. Nil: they cannot.
+	Stretch *Stretch
+}
+
+// LineMark is a point worth a word: "$1,204.00 on Dec 29".
+type LineMark struct {
+	Day  time.Time
+	Text string
+	Tone Tone
+}
+
+// LineDrop is a payment on a line of cash. Its sign does not matter, and it may be in the currency
+// it is paid in: the line itself says what it costs.
+type LineDrop struct {
+	Day    time.Time
+	Name   string
+	Amount money.Money
+}
+
+// LinePicture draws an amount over time: a line in ink with its wash, on ruled paper. Pointing at
+// it reads out each day.
+func LinePicture(o LineOpts) Picture {
+	l := &linePicture{LineOpts: o, words: context.Background()}
+	return Picture{parts: l.parts, rest: l.resting, draw: l.draw, stretch: o.Stretch, begin: func(ctx context.Context) { l.words = ctx }}
+}
+
+type linePicture struct {
+	LineOpts
+	words context.Context // the language of the frame
+}
+
+// dayIDLayout is how the id of a day is written.
+const dayIDLayout = "20060102"
+
+func dayID(day time.Time) string { return day.Format(dayIDLayout) }
+
+func (l *linePicture) stepped() bool { return l.Start != nil }
+
+// before returns the days of Past.
+func (l *linePicture) before(t *rx.Track) []DayAmount {
+	if l.Past == nil || !l.stepped() {
+		return nil
+	}
+	return l.Past(t)
+}
+
+// known returns the days of the line with those that are expected after them.
+func (l *linePicture) known(t *rx.Track) []DayAmount {
+	if l.Expected == nil || l.stepped() {
+		return l.Line(t)
+	}
+	return append(slices.Clone(l.Line(t)), l.Expected(t)...)
+}
+
+// place says where the i-th of n days stands. A line of steps gives every day a column and falls in
+// the middle of it.
+func (l *linePicture) place(i, n int) float64 {
+	if l.stepped() {
+		return (float64(i) + 0.5) / float64(max(n, 1))
+	}
+	return float64(i) / float64(max(n-1, 1))
+}
+
+// dropsOn returns what is paid on a day.
+func (l *linePicture) dropsOn(t *rx.Track, day time.Time) []LineDrop {
+	if l.Drops == nil {
+		return nil
+	}
+	return slices.DeleteFunc(slices.Clone(l.Drops(t)), func(d LineDrop) bool { return dayID(d.Day) != dayID(day) })
+}
+
+func (l *linePicture) parts(t *rx.Track) []PicturePart {
+	past := l.before(t)
+	line := append(slices.Clone(past), l.known(t)...)
+	place := l.across(t)
+	out := make([]PicturePart, len(line))
+	for i, p := range line {
+		var paid []string
+		if l.Says != nil {
+			if text := l.Says(t, p.Day); text != "" {
+				paid = append(paid, text)
+			}
+		}
+		drops := l.dropsOn(t, p.Day)
+		for _, drop := range drops {
+			paid = append(paid, drop.Name+" \u2212"+FullAmount(drop.Amount.Abs()))
+		}
+		if len(drops) == 0 && l.Other != nil {
+			if other := l.otherOn(t, p.Day); other != nil {
+				paid = append(paid, l.OtherName.Resolve(l.words)+" "+FullAmount(*other))
+			}
+		}
+		out[i] = PicturePart{ID: dayID(p.Day), Name: l.dayName(line, p.Day), Value: FullAmount(p.Amount), Note: strings.Join(paid, ", "), at: place(p.Day, i-len(past))}
+	}
+	return out
+}
+
+func (l *linePicture) otherOn(t *rx.Track, day time.Time) *money.Money {
+	for _, p := range l.Other(t) {
+		if dayID(p.Day) == dayID(day) {
+			return &p.Amount
+		}
+	}
+	return nil
+}
+
+// dayName is a day of the week for the coming days, and a month when there is a point for each.
+func (l *linePicture) dayName(line []DayAmount, day time.Time) string {
+	switch {
+	case monthly(line) && day.Day() == 1:
+		return day.Format("January 2, 2006")
+	case l.stepped():
+		return day.Format("Mon, Jan 2")
+	}
+	return day.Format("Jan 2, 2006")
+}
+
+// monthly reports that the points are about a month apart or more.
+func monthly(line []DayAmount) bool {
+	return len(line) > 2 && line[2].Day.Sub(line[1].Day) > 25*24*time.Hour
+}
+
+// across returns where a day stands from left to right. Steps have a column for each day. Other
+// lines stand where their time is, up to the end of the longer one.
+func (l *linePicture) across(t *rx.Track) func(day time.Time, i int) float64 {
+	line := l.known(t)
+	if l.stepped() {
+		// The days of Past have the columns before, with an i below zero.
+		past := len(l.before(t))
+		return func(_ time.Time, i int) float64 { return l.place(i+past, len(line)+past) }
+	}
+	if len(line) == 0 {
+		return func(time.Time, int) float64 { return 0 }
+	}
+	first, last := line[0].Day, line[len(line)-1].Day
+	if l.Other != nil {
+		if other := l.Other(t); len(other) > 0 && other[len(other)-1].Day.After(last) {
+			last = other[len(other)-1].Day
+		}
+	}
+	all := max(last.Sub(first).Seconds(), 1)
+	return func(day time.Time, _ int) float64 { return day.Sub(first).Seconds() / all }
+}
+
+// resting is the day read out while nobody points: the marked one, or the last.
+func (l *linePicture) resting(t *rx.Track) string {
+	if l.Mark != nil {
+		if mark := l.Mark(t); mark != nil {
+			return dayID(mark.Day)
+		}
+	}
+	if line := l.Line(t); len(line) > 0 {
+		return dayID(line[len(line)-1].Day)
+	}
+	return ""
+}
+
+// scale is the range of amounts a drawing shows, and turns an amount into a place from the top.
+type scale struct{ low, high float64 }
+
+func (s scale) down(value float64) float64 {
+	return (s.high - value) / max(s.high-s.low, math.SmallestNonzeroFloat64)
+}
+
+// scaleOf leaves some paper above the highest and below the lowest amount, where the names stand.
+// What lies near zero shows it, so that a small change does not look like a big one.
+func (l *linePicture) scaleOf(t *rx.Track) scale {
+	low, high := math.Inf(1), math.Inf(-1)
+	add := func(value float64) { low, high = min(low, value), max(high, value) }
+	for _, p := range l.known(t) {
+		add(PlotValue(p.Amount))
+	}
+	if l.Other != nil {
+		for _, p := range l.Other(t) {
+			add(PlotValue(p.Amount))
+		}
+	}
+	if l.stepped() {
+		add(PlotValue(l.Start(t)))
+	}
+	for _, p := range l.before(t) {
+		add(PlotValue(p.Amount))
+	}
+	if math.IsInf(low, 0) {
+		return scale{0, 1}
+	}
+	if keep := l.keeping(t); keep > 0 && keep > low-(high-low) {
+		add(keep)
+	}
+	if low >= 0 && low < high*0.6 {
+		low = 0
+	}
+	room := (high - low) * 0.12
+	if room == 0 {
+		room = max(math.Abs(high)*0.1, 1)
+	}
+	if low == 0 {
+		return scale{0, high + room}
+	}
+	return scale{low - room, high + room}
+}
+
+func (l *linePicture) keeping(t *rx.Track) float64 {
+	if l.Keep == nil {
+		return 0
+	}
+	return PlotValue(l.Keep(t))
+}
+
+// outline is a line as numbers, x and y in turn, from 0 to 1. They can glide to those of another.
+func (l *linePicture) outline(t *rx.Track, points []DayAmount, stepped bool) []float64 {
+	s, place := l.scaleOf(t), l.across(t)
+	var out []float64
+	y := 0.0
+	if stepped {
+		y = s.down(PlotValue(l.Start(t)))
+		out = append(out, l.turn(t), y)
+	}
+	for i, p := range points {
+		x, next := place(p.Day, i), s.down(PlotValue(p.Amount))
+		if stepped {
+			out = append(out, x, y)
+		}
+		out = append(out, x, next)
+		y = next
+	}
+	if stepped {
+		out = append(out, 1, y)
+	}
+	return out
+}
+
+// gap is the outline of the space between the two lines, of the part where Line is above the other
+// or of the part where it is below. Where it is neither the two edges lie on each other.
+func (l *linePicture) gap(t *rx.Track, above bool) []float64 {
+	s, place := l.scaleOf(t), l.across(t)
+	var out, back []float64
+	for i, p := range l.Line(t) {
+		other := l.otherOn(t, p.Day)
+		if other == nil {
+			continue
+		}
+		x, own, theirs := place(p.Day, i), PlotValue(p.Amount), PlotValue(*other)
+		edge := min(own, theirs)
+		if above {
+			edge = max(own, theirs)
+		}
+		out = append(out, x, s.down(edge))
+		back = append(back, s.down(theirs), x) // read from its end
+	}
+	slices.Reverse(back)
+	return append(out, back...)
+}
+
+// turn is where what was ends and what comes begins.
+func (l *linePicture) turn(t *rx.Track) float64 {
+	past := len(l.before(t))
+	return float64(past) / float64(max(past+len(l.Line(t)), 1))
+}
+
+// wake is the outline of Past, up to the turn.
+func (l *linePicture) wake(t *rx.Track) []float64 {
+	past := l.before(t)
+	if len(past) == 0 {
+		return nil
+	}
+	s, place := l.scaleOf(t), l.across(t)
+	y := s.down(PlotValue(past[0].Amount))
+	out := []float64{0, y}
+	for i, p := range past {
+		x := place(p.Day, i-len(past))
+		out = append(out, x, y)
+		y = s.down(PlotValue(p.Amount))
+		out = append(out, x, y)
+	}
+	start := s.down(PlotValue(l.Start(t)))
+	return append(out, l.turn(t), y, l.turn(t), start)
+}
+
+// path writes an outline for an SVG of 1000 by 1000. closed goes on along the lower edge.
+func path(outline []float64, closed bool) string {
+	if len(outline) < 4 {
+		return ""
+	}
+	number := func(v float64) string { return strconv.FormatFloat(v*1000, 'f', 1, 64) }
+	var d strings.Builder
+	for i := 0; i+1 < len(outline); i += 2 {
+		d.WriteString(map[bool]string{true: "M", false: "L"}[i == 0] + number(outline[i]) + " " + number(outline[i+1]))
+	}
+	if closed {
+		d.WriteString("L" + number(outline[len(outline)-2]) + " 1000L" + number(outline[0]) + " 1000Z")
+	}
+	return d.String()
+}
+
+func (l *linePicture) draw(ctx context.Context, s *stage) h.Node {
+	plot := &h.ElRef{}
+	v := visitOf(ctx)
+	moves := func() bool { return v.moves(plot) }
+	line := v.glide(ctx, moves, func(t *rx.Track) []float64 { return l.outline(t, l.Line(t), l.stepped()) })
+	parts := []h.Item{plotStyle.Sheet(), h.Ref(plot), paper(l.scaleOf, l.money, nil), l.belowKeep(ctx), l.todayRule()}
+	ink := []h.Item{h.Group()}
+	if l.Between && l.Other != nil {
+		for _, above := range []bool{true, false} {
+			gap := v.glide(ctx, moves, func(t *rx.Track) []float64 { return l.gap(t, above) })
+			ink = append(ink, svgSheet(h.Path(gapStyle.Sheet(), h.Data("above", boolText(above)), h.BindAttr("d", func(t *rx.Track) string { return path(gap(t), false) }))))
+		}
+	} else {
+		ink = append(ink, washOf(ctx, line))
+	}
+	if l.Other != nil {
+		other := v.glide(ctx, moves, func(t *rx.Track) []float64 { return l.outline(t, l.Other(t), false) })
+		ink = append(ink, strokeOf(other, true))
+	}
+	if l.Expected != nil {
+		expected := v.glide(ctx, moves, func(t *rx.Track) []float64 { return l.outline(t, goingOn(l.Line(t), l.Expected(t)), false) })
+		ink = append(ink, svgSheet(h.Path(expectedStyle.Sheet(), h.Data("line", "expected"), h.BindAttr("d", func(t *rx.Track) string { return path(expected(t), false) }))))
+	}
+	if l.Past != nil {
+		wake := v.glide(ctx, moves, l.wake)
+		ink = append(ink, svgSheet(h.Path(wakeStyle.Sheet(), h.BindAttr("d", func(t *rx.Track) string { return path(wake(t), false) }))))
+	}
+	ink = append(ink, strokeOf(line, false))
+	// Another number of days is another picture: it is drawn anew instead of being bent.
+	parts = append(parts, h.Div(inkStyle.Sheet(), opened(ctx, s.name+" ink", ink...)), l.drops(), l.names(ctx), l.mark(ctx, s), s.veil(l.spot), s.pointer(l.spot), s.reader())
+	today := i18n.T(ctx, "web.picture.today")
+	return h.Div(h.Div(parts...), days(func(t *rx.Track) []dayLabel { return thinned(l.dayLabels(t, today)) }))
+}
+
+// money writes an amount of the axis.
+func (l *linePicture) money(value float64, t *rx.Track) string {
+	line := l.known(t)
+	if len(line) == 0 {
+		return ""
+	}
+	code := line[0].Amount.Currency
+	return AmountText(money.New(currency.MinorFromMajor(value, code), code))
+}
+
+// paper is the ruled paper of a drawing, with the amounts at the rules. covered says whether something
+// more important stands at the place of an amount, in a wide and in a narrow window. Nil: never.
+func paper(scaleOf rx.Getter[scale], words func(value float64, t *rx.Track) string, covered func(value float64, t *rx.Track) (wide, small bool)) h.Node {
+	return h.ForSlice(func(t *rx.Track) []float64 {
+		s := scaleOf(t)
+		// A rule at the very foot has no room for its amount.
+		return slices.DeleteFunc(ruling(s.low, s.high), func(value float64) bool { return value != 0 && s.down(value) > 0.93 })
+	},
+		func(at float64) float64 { return at }, func(a, b float64) bool { return a == b },
+		func(_ context.Context, at rx.Read[float64], _ rx.Read[int]) h.Node {
+			value := at.Peek()
+			zero := boolText(value == 0)
+			// An amount at the very foot would hang into the days.
+			atFoot := func(t *rx.Track) bool { return scaleOf(t).down(value) > 0.93 }
+			figure := []h.Item{ruleText.Sheet(), h.Text(func(t *rx.Track) string {
+				if atFoot(t) {
+					return ""
+				}
+				return words(value, t)
+			})}
+			if covered != nil {
+				figure = append(figure, h.BindAttr("data-wide", func(t *rx.Track) string { wide, _ := covered(value, t); return noneIf(wide) }),
+					h.BindAttr("data-small", func(t *rx.Track) string { _, small := covered(value, t); return noneIf(small) }))
+			}
+			return h.Div(layerStyle.Sheet(), across0(func(t *rx.Track) float64 { return scaleOf(t).down(value) }), h.Aria("hidden", "true"),
+				h.Div(ruleStyle.Sheet(), h.Data("zero", zero), h.Span(figure...)))
+		})
+}
+
+// belowKeep shades what lies under the amount to keep.
+func (l *linePicture) belowKeep(context.Context) h.Node {
+	if l.Keep == nil {
+		return h.Fragment()
+	}
+	return h.If(func(t *rx.Track) bool { s := l.scaleOf(t); k := l.keeping(t); return k > s.low && k < s.high }, func(ctx context.Context) h.Node {
+		return h.Div(layerStyle.Sheet(), across0(func(t *rx.Track) float64 { return l.scaleOf(t).down(l.keeping(t)) }), h.Aria("hidden", "true"),
+			h.Div(keepStyle.Sheet(), h.Span(keepText.Sheet(), h.Text(func(t *rx.Track) string {
+				return i18n.T(ctx, "web.picture.keep", i18n.Str("amount", AmountText(l.Keep(t))))
+			}))))
+	})
+}

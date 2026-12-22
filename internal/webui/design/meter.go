@@ -16,8 +16,13 @@ import (
 // Meter is a bar under the row: how much of a target is reached, in percent. Marker, from 1 to 100,
 // is where it should be by now; 0 draws none. MarkerText says what the marker means, such as
 // "Day 22 of 31".
+//
+// When the target is a limit, such as that of a budget, set Limit: the bar then has room beyond it,
+// with a mark at the limit, and what goes over it is red. A quarter more than the limit fills the
+// room.
 type Meter struct {
 	Percent, Marker int
+	Limit           bool
 	MarkerText      string
 	Tone            Tone
 }
@@ -33,29 +38,60 @@ var (
 			css.AttrSel(`[data-tone="watch"]`, css.Decls("background: var(--fw-amber)")),
 			css.AttrSel(`[data-tone="bad"]`, css.Decls("background: var(--fw-signal)")))
 	}}
+	// The track of a bar with a limit ends there. The paper beyond it stays empty until something
+	// goes over.
+	meterOpen = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.AttrSel(`[data-limit="true"]`, css.Decls("border-radius: 0; background: linear-gradient(to right, var(--fw-surface-alt) 80%, transparent 80%)")))
+	}}
+	meterOver = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("position: absolute; inset-block: 0; inset-inline-start: 80%; width: var(--c-over); background: var(--fw-signal)"))
+	}}
+	meterLimit = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("position: absolute; inset-block: calc(-1 * var(--fw-space-2xs)); inset-inline-start: 80%; width: var(--fw-border-width-strong); margin-inline-start: calc(-1 * var(--fw-border-width-strong)); background: var(--fw-fg)"))
+	}}
 	meterMarker = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: absolute; inset-block: calc(-1 * var(--fw-space-2xs)); inset-inline-start: var(--c-marker); width: var(--fw-border-width-strong); background: var(--fw-fg)"))
 	}}
 )
 
-// meter draws a Meter. The bar stops at its end, so the words around it carry any overshoot, and
+// meter draws a Meter. The bar stops at its end, so the words around it carry what goes further, and
 // labelledBy is the id of the text that names it.
 func meter(m rx.Getter[Meter], id, labelledBy string) h.Node {
 	percent := func(pick func(Meter) int) rx.Getter[float64] {
-		return func(t *rx.Track) float64 { return float64(barPercent(pick(m(t)))) }
+		return func(t *rx.Track) float64 {
+			if now := m(t); now.Limit {
+				return float64(barPercent(pick(now))) * limitAt
+			}
+			return float64(barPercent(pick(m(t))))
+		}
 	}
+	limit := func(t *rx.Track) bool { return m(t).Limit }
 	marked := func(t *rx.Track) bool { return m(t).Marker > 0 }
-	return h.Div(meterStyle.Sheet(), h.ID(id), h.Role("meter"), h.Aria("labelledby", labelledBy),
+	return h.Div(meterStyle.Sheet(), meterOpen.Sheet(), h.BindAttr("data-limit", func(t *rx.Track) string { return boolText(limit(t)) }), h.ID(id), h.Role("meter"), h.Aria("labelledby", labelledBy),
 		h.Aria("valuemin", "0"), h.Aria("valuemax", "100"),
 		h.BindAttr("aria-valuenow", func(t *rx.Track) string { return strconv.Itoa(barPercent(m(t).Percent)) }),
 		h.BindAttr("aria-valuetext", func(t *rx.Track) string { return strconv.Itoa(m(t).Percent) + "%" }),
 		h.BindAttr("aria-description", func(t *rx.Track) string { return m(t).MarkerText }),
 		h.BindAttr("title", func(t *rx.Track) string { return m(t).MarkerText }),
-		h.Div(meterFill.Sheet(), h.BindAttr("data-tone", func(t *rx.Track) string { return string(m(t).Tone) }),
+		h.Div(meterFill.Sheet(), h.BindAttr("data-tone", func(t *rx.Track) string {
+			// Up to the limit it is ink like the others.
+			if now := m(t); !now.Limit || now.Tone != Bad {
+				return string(now.Tone)
+			}
+			return ""
+		}),
 			css.BindPercent("--c-value", percent(func(m Meter) int { return m.Percent }))),
+		h.If(limit, func(context.Context) h.Node {
+			return h.Fragment(h.Div(meterOver.Sheet(), h.Data("over", ""), css.BindPercent("--c-over", func(t *rx.Track) float64 {
+				return min(float64(max(m(t).Percent-100, 0))*limitAt, 100-100*limitAt)
+			})), h.Div(meterLimit.Sheet()))
+		}),
 		h.If(marked, func(context.Context) h.Node {
 			return h.Div(meterMarker.Sheet(), h.Data("marker", ""), css.BindPercent("--c-marker", percent(func(m Meter) int { return m.Marker })))
 		}))
 }
+
+// limitAt is where the limit stands on a bar that has room beyond it.
+const limitAt = 0.8
 
 func barPercent(percent int) int { return min(max(percent, 0), 100) }

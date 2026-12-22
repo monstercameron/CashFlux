@@ -48,6 +48,7 @@ func Bundle(pages ...i18n.Catalog) *i18n.Bundle {
 	bundle.AddCatalog("en", Copy)
 	bundle.AddCatalog("en", copyForms)
 	bundle.AddCatalog("en", copyWords)
+	bundle.AddCatalog("en", copyPictures)
 	for _, page := range pages {
 		bundle.AddCatalog("en", page)
 	}

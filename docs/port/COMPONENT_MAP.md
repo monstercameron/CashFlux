@@ -113,6 +113,108 @@ When an issue ships, move the callers to the real widget and delete our version.
 | Render | `widgets.Card` |  |
 | RenderFrame | `widgets.Card` |  |
 
+## The showpiece of a page, and motion
+
+One example for each part of `internal/webui/design`. Go to `/specimen` in a preview to see them move.
+No page writes an animation: the parts below play once when somebody comes by a link, glide when their
+figures change, and stand still for whoever has switched motion off.
+
+**The answer**: one sentence with one figure is set large, at most three lines on a phone. Whatever else
+has to be said goes into sentences after it, which are set as text.
+
+```go
+Opening: func(t *rx.Track) *design.Opening {
+	return &design.Opening{Answer: []design.Sentence{
+		design.Say("web.home.spend", design.Figure("amount", design.AmountText(left), design.Plain), design.Word("day", until)),
+		design.Say("web.home.unconfirmed", design.Word("count", "2")), // the note
+	}}
+}
+```
+
+**The key figure** in a panel of its own, with how it adds up. `Said: true` leaves the large amount out
+when the answer has just said it.
+
+```go
+design.KeyFigure(ctx, design.KeyFigureOpts{Title: kit.Msg("web.home.spend.title"), Figure: total, Rows: rows, Sum: kit.Msg("web.home.left"), Note: notes})
+```
+
+**The frame.** `Title` is the message of the picture and not its subject. The frame brings the line that
+reads out, the arrow keys, the table behind the picture, and the empty state.
+
+```go
+design.Showpiece(ctx, design.ShowpieceOpts{
+	ID: "cash", Title: title, Picture: picture, Note: notes,
+	Choose: openDay, ChooseLabel: kit.Msg("web.home.day.open"), CanChoose: hasBills, // leave out if parts lead nowhere
+	Empty: &widgets.EmptyOpts{Title: kit.Msg("web.home.cash.none")}, IsEmpty: noDays,
+})
+```
+
+**One amount over time**: `LinePicture`. With `Start` it is a line of steps, for cash that falls on the
+day of a bill; without it a line from point to point. `Past` puts the days before today in front, `Other`
+draws how it would go otherwise, `Between` fills the space between the two, `Says` adds a word of the page
+to a day, and `Keep` shades what lies under the amount to keep. `Mark` names one day: the lowest one, or
+the last with its date and value.
+
+```go
+design.LinePicture(design.LineOpts{Line: days, Start: cashNow, Past: balances, Drops: bills, Keep: keep, Mark: lowest, Today: today})
+```
+
+**A whole and its parts over time**: `BandsPicture`, one layer for each debt, account or kind, the sum as
+a line, and marks for the days something ended. `SidesPicture` has what is owned above zero and what is
+owed below it. Both, and `LinePicture`, take a `Stretch`: people choose from one day to another by
+dragging, by pressing two days, or with Shift and the arrow keys.
+
+```go
+design.BandsPicture(design.BandsOpts{Line: owed, Bands: debts, Marks: paidOff, Stretch: &design.Stretch{From: from, To: to, Choose: choose}})
+design.SidesPicture(design.SidesOpts{Points: points, UpName: own, DownName: owe, LineName: worth, Marks: marks, Stretch: stretch})
+```
+
+**From one amount to another**: `ReasonsPicture`, one step up or down for each reason.
+
+```go
+design.ReasonsPicture(design.ReasonsOpts{From: before, To: after, Reasons: reasons})
+```
+
+**Bars with a limit**: `PacePicture`. The limit stands at the same place in every bar, today is a line
+across them, and what goes over is red. `Whole: true` makes the larger bar for all of them. In a row or a
+tile the same bar is `Meter{Percent: 106, Limit: true, Marker: 71}`.
+
+```go
+design.PacePicture(func(t *rx.Track) []design.PaceBar { return bars(page(t)) })
+```
+
+**A plan with steps**: `PathPicture`, in ink up to the present stop and dotted after it.
+
+```go
+design.PathPicture(stops, here) // PathStop{ID, Name, Note, State: design.StopDone | StopOpen | StopUnclear}
+```
+
+**What if**: a slider whose picture and sentence follow while it is dragged. The page has every stop
+worked out by the kernel beforehand, so nothing waits.
+
+```go
+Control: func(ctx context.Context) h.Node {
+	return design.WhatIf(ctx, design.WhatIfOpts{ID: "extra", Label: kit.Msg("web.debt.extra"), Value: stop, Stops: len(plans), Format: amountOf, Says: saves, Settled: keepInAddress})
+}
+```
+
+**A chart of Widgets** goes into the same frame with `ChartPicture(func(ctx) h.Node { … })`, and
+`InOneInk(ctx, design.OwnedInk, chart)` draws its parts in steps of one colour.
+
+**Moves without a picture**
+
+```go
+design.Counting(ctx, "total", total)                  // a figure that rolls to its value
+design.Stamp(ctx, "goal-"+id+"-reached", kit.Msg("…")) // an ink stamp, once for each event
+design.Turning(ctx, turned, front, back)              // a tile with its settings on the back
+design.MarkSaved(ctx, id)                             // the pencil mark under a saved record
+```
+
+A picture of your own is a file `figure_<name>.go` in the same package that returns a `Picture`; read
+`figure_reasons.go` first. `parts` are what is read out, `opened` draws the first time, `glide` moves
+numbers to new ones, and `visitOf(ctx).moves(el)` says whether motion is wanted. Never hand anything on
+with `rx.Provide`: `h.If`, `h.Key` and `h.ForSlice` build later, with another context.
+
 ## Page components mapped by hand
 
 | Component | File | Replacement | Note |

@@ -39,9 +39,16 @@ func Theme() ds.Config {
 			{Name: "--fw-amber", Light: "#7D4C00", Dark: "#EDB964"},
 			// The current page is marked in the colour of things you act on, not in red.
 			{Name: "--fw-bar-accent", Light: "var(--fw-blue)", Dark: "var(--fw-blue)", Contrast: "var(--fw-blue)"},
-			{Name: "--fw-chart-1", Light: "#1C6640", Dark: "#7FCF9F"},
-			{Name: "--fw-chart-2", Light: "#4A3A94", Dark: "#BCAEF7"},
-			{Name: "--fw-chart-3", Light: "#A85A00", Dark: "#F0A94E"},
+			// The inks of charts. Each keeps 3 to 1 against a tint of 30% of any other, so that the edge of a
+			// band can be told from its neighbour by those who see few colours.
+			{Name: "--fw-chart-1", Light: "#126840", Dark: "#7EDBA6"},
+			{Name: "--fw-chart-2", Light: "#5A45B8", Dark: "#C6B9FF"},
+			{Name: "--fw-chart-3", Light: "#965200", Dark: "#FFBE6B"},
+			{Name: "--fw-chart-4", Light: "#8E2F6B", Dark: "#F6A3CC"},
+			{Name: "--fw-chart-5", Light: "#1D5C8F", Dark: "#92CAF7"},
+			{Name: "--fw-chart-6", Light: "#0B6665", Dark: "#6BD8D1"},
+			{Name: "--fw-chart-7", Light: "#5A650E", Dark: "#D0DA6C"},
+			{Name: "--fw-chart-8", Light: "#4F5E63", Dark: "#BDCBCF"},
 		},
 	}
 }
@@ -68,5 +75,8 @@ func GlobalCSS(theme ds.Config) []css.GlobalRule {
 		css.Global(css.LayerBase, "body", css.Decls("margin: 0; background: var(--fw-bg); color-scheme: var(--fw-color-scheme)"),
 			// Messages sit above the phone's bottom bar.
 			css.Media(ds.BelowMD, css.Decls("--fw-inset-toast: calc(var(--fw-touch-target) + var(--fw-space-md))"))),
+		// The columns of the bottom bar follow their words, so that "Transactions" fits on a small
+		// phone. The widget makes them equal: monstercameron/GoWebFrameWidgets#254.
+		css.Global(css.LayerWhen, "nav[data-fits] > ul", css.Decls("grid-auto-columns: auto")),
 	}, theme.Globals()...), paperCSS(theme)...)
 }

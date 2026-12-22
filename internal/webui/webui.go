@@ -53,10 +53,11 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 			copy = append(copy, p.copy)
 		}
 		for old, target := range moved {
-			mux.Handle(old, shell.Missing, forward(target))
+			mux.Handle(old, shell.Lost, forward(target))
 		}
-		mux.NotFound(shell.Missing)
 	})
+	// It is not one of the pages, so the layout does not reach it.
+	mux.NotFound(shell.Missing)
 	return app.New(mux,
 		app.WithGlobalCSS(design.GlobalCSS(design.Theme())...),
 		app.WithI18n(i18n.Config{DefaultLocale: "en", Supported: []string{"en"}, Bundle: design.Bundle(copy...)}),

@@ -61,6 +61,7 @@ var (
 // Page is the frame of every page: title, scope and main action, then the answer, then what needs
 // attention, then the body.
 func Page(ctx context.Context, o PageOpts) h.Node {
+	arrive(ctx)
 	title := o.Title.Getter(ctx)
 	items := []h.Item{pageStyle.Sheet(), h.Data("page", "")}
 	if o.Topics != nil {

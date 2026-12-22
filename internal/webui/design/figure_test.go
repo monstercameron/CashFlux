@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package design_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+func onDay(day int, cents int64) design.DayAmount {
+	return design.DayAmount{Day: time.Date(2026, time.December, day, 0, 0, 0, 0, time.UTC), Amount: money.New(cents, "USD")}
+}
+
+func showpiece(t *testing.T, o design.ShowpieceOpts) *webuitest.Screen {
+	t.Helper()
+	o.ID, o.Title = "piece", kit.Lit("Rent takes most of it")
+	return draw(t, webuitest.New(t), func(ctx context.Context) h.Node { return design.Showpiece(ctx, o) })
+}
+
+func cash(o design.LineOpts) design.Picture {
+	o.Line = rx.Const([]design.DayAmount{onDay(22, 300000), onDay(23, 285000), onDay(24, 285000), onDay(25, 100000)})
+	o.Start = rx.Const(money.New(300000, "USD"))
+	o.Drops = rx.Const([]design.LineDrop{{Day: onDay(23, 0).Day, Name: "Power", Amount: money.New(15000, "USD")}, {Day: onDay(25, 0).Day, Name: "Rent", Amount: money.New(185000, "USD")}})
+	return design.LinePicture(o)
+}
+
+func TestLineReadsOutEachDayWithTheArrowKeys(t *testing.T) {
+	var opened []string
+	s := showpiece(t, design.ShowpieceOpts{Picture: cash(design.LineOpts{}), Choose: func(id string) { opened = append(opened, id) }, ChooseLabel: kit.Lit("Open the day")})
+	slider := s.Find("slider", "Rent takes most of it")
+	value := func() string { text, _ := slider.Attr("aria-valuetext"); return text }
+	if got := value(); got != "Fri, Dec 25: $1,000.00, Rent −$1,850.00" {
+		t.Errorf("at rest it says %q", got)
+	}
+	slider.KeyDown("Home")
+	s.Flush()
+	if got := value(); got != "Tue, Dec 22: $3,000.00" {
+		t.Errorf("Home says %q", got)
+	}
+	slider.KeyDown("ArrowRight")
+	s.Flush()
+	if got := value(); got != "Wed, Dec 23: $2,850.00, Power −$150.00" {
+		t.Errorf("the next day says %q", got)
+	}
+	slider.KeyDown("Enter")
+	s.Flush()
+	s.Press("button", "Open the day")
+	if len(opened) != 2 || opened[0] != "20261223" || opened[1] != "20261223" {
+		t.Errorf("opened %v", opened)
+	}
+	slider.KeyDown("Escape")
+	s.Flush()
+	if got := value(); !strings.HasPrefix(got, "Fri, Dec 25") {
+		t.Errorf("Escape goes back to %q", got)
+	}
+}
+
+func TestLineDrawsBesideAnotherOne(t *testing.T) {
+	s := showpiece(t, design.ShowpieceOpts{Picture: design.LinePicture(design.LineOpts{
+		Line: rx.Const([]design.DayAmount{onDay(1, 90000), onDay(8, 40000), onDay(15, 0)}), Name: kit.Lit("With more"),
+		Other: rx.Const([]design.DayAmount{onDay(1, 90000), onDay(8, 60000), onDay(15, 30000), onDay(22, 0)}), OtherName: kit.Lit("As now"),
+	})})
+	for _, want := range []string{"With more", "As now", "As now $300.00"} {
+		if !strings.Contains(s.Text(), want) {
+			t.Errorf("%q is missing in %q", want, s.Text())
+		}
+	}
+}
+
+func TestLineFillsTheSpaceBetweenAndSaysAWord(t *testing.T) {
+	s := showpiece(t, design.ShowpieceOpts{Picture: design.LinePicture(design.LineOpts{
+		Line:  rx.Const([]design.DayAmount{onDay(1, 90000), onDay(8, 40000)}),
+		Other: rx.Const([]design.DayAmount{onDay(1, 80000), onDay(8, 60000)}), OtherName: kit.Lit("Paid in"),
+		Between: true, Says: func(_ *rx.Track, day time.Time) string {
+			if day.Day() == 8 {
+				return "You put in $50"
+			}
+			return ""
+		},
+	})})
+	if above, below := len(s.QueryAll(`path[data-above="true"]`)), len(s.QueryAll(`path[data-above="false"]`)); above != 1 || below != 1 {
+		t.Errorf("%d areas above and %d below", above, below)
+	}
+	if got, _ := s.Find("slider", "Rent takes most of it").Attr("aria-valuetext"); !strings.Contains(got, "You put in $50, Paid in $600.00") {
+		t.Errorf("at rest it says %q", got)
+	}
+}
+
+func TestShowpieceOffersItsNumbers(t *testing.T) {
+	s := showpiece(t, design.ShowpieceOpts{Picture: cash(design.LineOpts{})})
+	if got := s.QueryAll("summary"); len(got) != 1 || got[0].Text() != "Show the numbers" {
+		t.Error("there is no way to the numbers")
+	}
+}
+
+func TestShowpieceWithoutRecords(t *testing.T) {
+	s := showpiece(t, design.ShowpieceOpts{Picture: cash(design.LineOpts{}), IsEmpty: rx.Const(true), Empty: &widgets.EmptyOpts{Title: kit.Lit("Two days make a line")}})
+	if !strings.Contains(s.Text(), "Two days make a line") || len(s.QueryAll("svg")) != 0 {
+		t.Errorf("it shows %q", s.Text())
+	}
+}
+
+func TestReasonsAddUpAndCanBeOpened(t *testing.T) {
+	var opened string
+	s := showpiece(t, design.ShowpieceOpts{Choose: func(id string) { opened = id }, Picture: design.ReasonsPicture(design.ReasonsOpts{
+		From: rx.Const(design.Reason{Name: "Nov 30", Amount: money.New(500000, "USD")}), To: rx.Const(design.Reason{Name: "Today", Amount: money.New(540000, "USD")}),
+		Reasons: rx.Const([]design.Reason{{ID: "saved", Name: "Money saved", Amount: money.New(60000, "USD")}, {ID: "home", Name: "The home", Amount: money.New(-20000, "USD")}}),
+	})})
+	for _, want := range []string{"$5,000.00", "+$600.00", "−$200.00", "$5,400.00"} {
+		if !strings.Contains(s.Text(), want) {
+			t.Errorf("%q is missing in %q", want, s.Text())
+		}
+	}
+	s.Press("button", "The home −$200.00")
+	if opened != "home" || len(s.QueryAll("li button")) != 2 {
+		t.Errorf("opened %q; %d buttons", opened, len(s.QueryAll("li button")))
+	}
+}
+
+func TestPaceSaysWhatTheBarShows(t *testing.T) {
+	s := showpiece(t, design.ShowpieceOpts{Choose: func(string) {}, Picture: design.PacePicture(rx.Const([]design.PaceBar{
+		{ID: "food", Name: "Groceries", Says: "$38.00 over", Tone: design.Bad, Spent: money.New(63800, "USD"), Limit: money.New(60000, "USD"), Elapsed: 71},
+	}))})
+	s.Find("button", "Groceries $638.00 of $600.00 $38.00 over")
+}

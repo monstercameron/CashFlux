@@ -34,10 +34,8 @@ var copyForms = i18n.Catalog{
 		"web.add.plain":   "Keep my words",
 		"web.add.details": "More details",
 
-		"web.trend.past":     "So far",
-		"web.trend.expected": "Expected",
-		"web.trend.zero":     "Zero",
-		"web.trend.tooFew":   "There is nothing to compare yet. The line starts on the second day.",
+		"web.trend.past":   "So far",
+		"web.trend.tooFew": "There is nothing to compare yet. The line starts on the second day.",
 
 		"web.conflict.title":     "Someone changed this while you were editing",
 		"web.conflict.text":      "Nothing is saved yet. Choose the version to keep.",

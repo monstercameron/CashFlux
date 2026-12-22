@@ -33,7 +33,7 @@ var runtimeKey = rx.NewKey[*Runtime]()
 // Provide makes a Runtime available to every part below ctx.
 func Provide(ctx context.Context, r *Runtime) context.Context {
 	r.app, r.refresh = ctx, newRefresh(ctx, r.Commits)
-	return rx.Provide(ctx, runtimeKey, r)
+	return withMotions(rx.Provide(ctx, runtimeKey, r))
 }
 
 // Use returns the Runtime. It panics when the shell did not provide one, which a test of any

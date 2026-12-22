@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: MIT
+
+package design
+
+import (
+	"context"
+	"math"
+	"slices"
+	"strconv"
+
+	"github.com/monstercameron/GoWebFrameWerks/css"
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+)
+
+// Picture is the drawing of a Showpiece. LinePicture, ReasonsPicture and PacePicture make one, and
+// ChartPicture takes a chart of Widgets.
+type Picture struct {
+	// parts are what the drawing can read out, in the order of the arrow keys. Nil: it does that by
+	// itself.
+	parts rx.Getter[[]PicturePart]
+	// begin gets the context of the frame before anything is read, for the words in parts. It may
+	// be nil.
+	begin func(context.Context)
+	// rest is the id of the part that is read out while nobody points at one.
+	rest rx.Getter[string]
+	draw func(context.Context, *stage) h.Node
+	// bare has no line under it that reads out, because the drawing says everything already.
+	bare bool
+	// list and columns are the words for the table behind a picture that is not about amounts: what
+	// opens it, and the titles of name, value and note.
+	list    kit.Text
+	columns [3]kit.Text
+	// stretch lets people choose from one part to another.
+	stretch *Stretch
+}
+
+// ChartPicture puts a chart of Widgets into a Showpiece. It is drawn in the direction of time, reads
+// itself out and brings its own table.
+func ChartPicture(chart func(context.Context) h.Node) Picture {
+	return Picture{bare: true, draw: func(ctx context.Context, s *stage) h.Node { return Drawn(ctx, s.name, chart) }}
+}
+
+// PicturePart is one thing a drawing can read out: "Fri, Dec 25", "$4,120.00", "Car payment
+// −$620.00".
+type PicturePart struct {
+	ID, Name, Value, Note string
+	Tone                  Tone
+	// at is its place along the drawing, from 0 to 1.
+	at float64
+}
+
+// spoken is a part in one breath.
+func (p PicturePart) spoken() string {
+	text := p.Name + ": " + p.Value
+	if p.Note != "" {
+		text += ", " + p.Note
+	}
+	return text
+}
+
+// stage is what a drawing gets from the Showpiece around it.
+type stage struct {
+	name  string // of the showpiece, for what the app remembers
+	parts rx.Getter[[]PicturePart]
+	rest  rx.Getter[string]
+	// pointed is the id of the part under the pointer, the finger or the arrow keys.
+	pointed *rx.Signal[string]
+	label   rx.Getter[string]
+	choose  func(id string) // nil when the parts lead nowhere
+	stretch *stretching     // nil when no stretch can be chosen
+}
+
+// active returns the part that is read out now, and whether somebody points at it.
+func (s *stage) active(t *rx.Track) (part PicturePart, pointed bool) {
+	id := s.pointed.Get(t)
+	if s.stretch != nil {
+		if whole, chosen := s.stretch.part(t); chosen && (id == "" || s.stretch.held != "") {
+			return whole, false
+		}
+	}
+	parts := s.parts(t)
+	for _, want := range []string{id, s.rest(t)} {
+		if i := slices.IndexFunc(parts, func(p PicturePart) bool { return p.ID == want }); want != "" && i >= 0 {
+			return parts[i], want == id
+		}
+	}
+	return PicturePart{}, false
+}
+
+var readerStyle = ds.Lazy{Build: func() css.Sheet {
+	return css.Style(css.Decls("position: absolute; inset: 0; border-radius: var(--fw-radius-sm); touch-action: pan-y; cursor: crosshair"), ds.FocusRing)
+}}
+
+// reader lies over a drawing and finds the part a person points at. To a screen reader and to the
+// keyboard it is a slider along the drawing, which says each part.
+func (s *stage) reader() h.Node {
+	return s.readerBy(func(e h.Event, r h.Rect) string {
+		return nearestPart(s.parts(rx.Untracked()), e.OffsetX()/r.Width)
+	})
+}
+
+// readerBy is reader for a drawing that is not read from left to right. find says which part lies
+// under the pointer, on a surface of this size.
+func (s *stage) readerBy(find func(h.Event, h.Rect) string) h.Node {
+	step := func(by int) {
+		parts := s.parts(rx.Untracked())
+		if len(parts) == 0 {
+			return
+		}
+		now, _ := s.active(rx.Untracked())
+		i := slices.IndexFunc(parts, func(p PicturePart) bool { return p.ID == now.ID })
+		if i < 0 {
+			i = len(parts) - 1
+		}
+		s.pointed.Set(parts[min(max(i+by, 0), len(parts)-1)].ID)
+	}
+	keys := map[string]int{"ArrowRight": 1, "ArrowUp": 1, "ArrowLeft": -1, "ArrowDown": -1, "PageUp": 7, "PageDown": -7, "Home": -math.MaxInt32, "End": math.MaxInt32}
+	surface := &h.ElRef{}
+	point := func(e h.Event) {
+		if r := surface.BoundingRect(); r.Width > 0 && len(s.parts(rx.Untracked())) > 0 {
+			s.pointed.Set(find(e, r))
+		}
+	}
+	extra := h.Group()
+	if s.stretch != nil {
+		extra = s.stretch.listen(point)
+	}
+	return h.Div(readerStyle.Sheet(), h.Ref(surface), extra, h.Role("slider"), h.TabIndex(0), h.BindAttr("aria-label", s.label),
+		h.Aria("valuemin", "1"), h.BindAttr("aria-valuemax", func(t *rx.Track) string { return strconv.Itoa(max(len(s.parts(t)), 1)) }),
+		h.BindAttr("aria-valuenow", func(t *rx.Track) string {
+			now, _ := s.active(t)
+			return strconv.Itoa(max(slices.IndexFunc(s.parts(t), func(p PicturePart) bool { return p.ID == now.ID }), 0) + 1)
+		}),
+		h.BindAttr("aria-valuetext", func(t *rx.Track) string {
+			if now, _ := s.active(t); now.ID != "" {
+				return now.spoken()
+			}
+			return ""
+		}),
+		h.OnPointerMove(point), h.OnPointerDown(point),
+		h.OnClick(func(e h.Event) {
+			// A finger only points. The link under the picture opens what it pointed at.
+			if now, pointed := s.active(rx.Untracked()); s.choose != nil && s.stretch == nil && pointed && e.PointerType() != "touch" {
+				s.choose(now.ID)
+			}
+		}),
+		h.OnPointerLeave(func(e h.Event) {
+			// A finger leaves by letting go. What it pointed at stays to be read.
+			if e.PointerType() != "touch" {
+				s.pointed.Set("")
+			}
+		}),
+		h.OnBlur(func(h.Event) { s.pointed.Set("") }),
+		h.OnKeyDown(func(e h.Event) {
+			if e.Key() == "Escape" && s.stretch != nil && s.stretch.clear() {
+				e.PreventDefault()
+				return
+			}
+			if e.Key() == "Escape" && s.pointed.Peek() != "" {
+				s.pointed.Set("")
+				e.PreventDefault()
+				return
+			}
+			if now, _ := s.active(rx.Untracked()); s.choose != nil && e.Key() == "Enter" {
+				s.choose(now.ID)
+				e.PreventDefault()
+				return
+			}
+			if by, known := keys[e.Key()]; known && !e.CtrlKey() && !e.MetaKey() && !e.AltKey() {
+				if s.stretch != nil {
+					s.stretch.walk(e.ShiftKey(), func() { step(by) })
+				} else {
+					step(by)
+				}
+				e.PreventDefault()
+			}
+		}))
+}
+
+func nearestPart(parts []PicturePart, at float64) string {
+	best := parts[0]
+	for _, p := range parts[1:] {
+		if math.Abs(p.at-at) < math.Abs(best.at-at) {
+			best = p
+		}
+	}
+	return best.ID
+}
+
+// ruling returns the amounts at which a drawing gets a line across, like the rules of ledger paper:
+// two to four round numbers between low and high.
+func ruling(low, high float64) []float64 {
+	span := high - low
+	if !(span > 0) || math.IsInf(span, 0) {
+		return nil
+	}
+	unit := 1.0
+	for unit*10 <= span {
+		unit *= 10
+	}
+	for unit > span {
+		unit /= 10
+	}
+	step := unit * 10
+	for _, times := range []float64{5, 2.5, 2, 1, 0.5, 0.25, 0.2} {
+		if span/(unit*times) > 4 {
+			break
+		}
+		step = unit * times
+	}
+	first := int(low / step)
+	if float64(first)*step < low {
+		first++
+	}
+	var out []float64
+	for i := first; float64(i)*step <= high; i++ {
+		out = append(out, float64(i)*step)
+	}
+	return out
+}

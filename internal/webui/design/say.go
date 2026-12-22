@@ -98,7 +98,19 @@ var strongStyle = ds.Lazy{Build: func() css.Sheet {
 }}
 
 // Nodes returns the sentence with its figures set in bold.
-func (s Sentence) Nodes(ctx context.Context) h.Item {
+func (s Sentence) Nodes(ctx context.Context) h.Item { return s.nodes(ctx, Part.node) }
+
+// counting is Nodes for the answer of a page: its figures count to their value.
+func (s Sentence) counting(ctx context.Context) h.Item {
+	return s.nodes(ctx, func(p Part) h.Node {
+		if !p.Strong || !counts(p.Text) {
+			return p.node()
+		}
+		return h.Strong(strongStyle.Sheet(), h.Attr("data-tone", string(p.Tone)), rolling(ctx, "answer "+p.Name, p.Text))
+	})
+}
+
+func (s Sentence) nodes(ctx context.Context, draw func(Part) h.Node) h.Item {
 	text := s.resolve(ctx, func(i int, _ Part) string { return markOpen + strconv.Itoa(i) + markClose })
 	var out []h.Item
 	for text != "" {
@@ -111,7 +123,7 @@ func (s Sentence) Nodes(ctx context.Context) h.Item {
 		}
 		index, after, _ := strings.Cut(rest, markClose)
 		if i, err := strconv.Atoi(index); err == nil && i < len(s.Parts) {
-			out = append(out, s.Parts[i].node())
+			out = append(out, draw(s.Parts[i]))
 		}
 		text = after
 	}

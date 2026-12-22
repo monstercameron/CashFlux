@@ -52,13 +52,14 @@ func TestTrend(t *testing.T) {
 		opts  design.TrendOpts
 		lines int
 		zero  bool
+		last  string
 	}{
 		{name: "one day is not a line", opts: design.TrendOpts{Past: days(1, 100)}},
-		{name: "one line", opts: design.TrendOpts{Past: days(1, 100, 250)}, lines: 1},
-		{name: "one day and what is expected", opts: design.TrendOpts{Past: days(1, 100), Expected: days(2, 250)}, lines: 2},
-		{name: "across zero", opts: design.TrendOpts{Past: days(1, 100, -250)}, lines: 1, zero: true},
-		{name: "a line without days", opts: design.TrendOpts{Past: days(1, 100, 250), Other: days(1)}, lines: 1},
-		{name: "two to compare", opts: design.TrendOpts{Past: days(1, 100, 250), Other: days(1, -100, -90), OtherName: kit.Lit("You owe")}, lines: 2, zero: true},
+		{name: "one line", opts: design.TrendOpts{Past: days(1, 100, 250)}, lines: 1, last: "Mar 2, $2.50"},
+		{name: "one day and what is expected", opts: design.TrendOpts{Past: days(1, 100), Expected: days(2, 250)}, lines: 2, last: "Mar 1, $1"},
+		{name: "across zero", opts: design.TrendOpts{Past: days(1, 100, -250)}, lines: 1, zero: true, last: "Mar 2, −$2.50"},
+		{name: "a line without days", opts: design.TrendOpts{Past: days(1, 100, 250), Other: days(1)}, lines: 1, last: "Mar 2, $2.50"},
+		{name: "two to compare", opts: design.TrendOpts{Past: days(1, 100, 250), Other: days(1, -100, -90), OtherName: kit.Lit("You owe")}, lines: 2, zero: true, last: "Mar 2, $2.50"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := open(t, "", func(ctx context.Context, _ *router.Context) h.Node {
@@ -70,13 +71,15 @@ func TestTrend(t *testing.T) {
 				s.WaitFor("the reason", func() bool { return strings.Contains(s.Text(), "nothing to compare yet") })
 				return
 			}
-			s.Press("switch", "Show data")
-			s.WaitFor("the amounts", func() bool { return strings.Contains(s.Text(), "Mar 1") && strings.Contains(s.Text(), "$1") })
-			if got := strings.Contains(s.Text(), "Zero"); got != c.zero {
-				t.Errorf("a line at zero: %v, want %v", got, c.zero)
+			s.WaitFor("the last known day", func() bool { return strings.Contains(s.Text(), c.last) })
+			if len(s.QueryAll(`[data-zero="true"]`)) == 0 && c.zero {
+				t.Errorf("there is no line at zero in %s", s.Text())
 			}
-			if c.lines > 1 != (strings.Contains(s.Text(), "Expected") || strings.Contains(s.Text(), "You owe")) {
-				t.Errorf("want %d lines, the page says: %s", c.lines, s.Text())
+			if got := len(s.QueryAll(`path[data-line="expected"]`)) == 1; got != (c.opts.Expected != nil) {
+				t.Errorf("what is expected is drawn: %v", got)
+			}
+			if got := strings.Contains(s.Text(), "You owe"); got != !c.opts.OtherName.Zero() {
+				t.Errorf("the other line has its name: %v", got)
 			}
 		})
 	}

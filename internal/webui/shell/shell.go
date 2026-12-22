@@ -28,6 +28,15 @@ var (
 	barEndStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; align-items: center; gap: var(--fw-space-xs)"))
 	}}
+	lostStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: grid; grid-template-columns: repeat(auto-fill, minmax(min(9rem, 100%), 1fr)); gap: var(--fw-space-lg)"))
+	}}
+	lostTitleStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("margin: 0 0 var(--fw-space-xs); font-size: var(--fw-text-base); font-weight: var(--fw-weight-semibold); color: var(--fw-fg-soft)"))
+	}}
+	lostListStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: grid; gap: var(--fw-space-2xs); margin: 0; padding: 0; list-style: none"))
+	}}
 	// The strip that marks an example keeps the distance the parts of a page have.
 	exampleStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; flex-direction: column; gap: var(--fw-space-lg)"))
@@ -60,8 +69,10 @@ func Frame() router.LayoutFunc {
 
 // railOf is the list of pages, with the colour mode at its end.
 func railOf(ctx context.Context, mode *widgets.ModeToggle, onPick func()) h.Node {
+	rc := router.From(ctx)
 	return widgets.NavRail(ctx, widgets.NavRailOpts{
-		Label: kit.Msg("web.nav"), Groups: navGroups(onPick), Footer: mode.Node,
+		Common: kit.Common{Attrs: []h.Item{design.SlidingMark(ctx, func(t *rx.Track) string { return rc.Location(t).Path })}},
+		Label:  kit.Msg("web.nav"), Groups: navGroups(onPick), Footer: mode.Node,
 	})
 }
 
@@ -88,23 +99,43 @@ func bar(ctx context.Context, side *rx.Signal[bool], wide rx.Getter[bool]) h.Nod
 }
 
 func bottomBar(ctx context.Context, side *rx.Signal[bool]) h.Node {
+	rc := router.From(ctx)
 	return widgets.BottomBar(ctx, widgets.BottomBarOpts{
-		Label: kit.Msg("web.nav"),
+		Common: kit.Common{Attrs: []h.Item{h.Data("fits", "")}},
+		Label:  kit.Msg("web.nav"),
 		Items: []widgets.BottomBarItem{
 			{ID: "home", Label: kit.Msg("web.nav.dashboard"), Leading: design.IconHome.Draw, Href: "/"},
-			{ID: "transactions", Label: kit.Msg("web.nav.transactions.short"), Leading: design.IconTransactions.Draw, Href: "/transactions"},
-			{ID: "add", Label: kit.Msg("web.nav.add"), Leading: design.IconAdd.Draw, Href: "/transactions?open=new"},
+			{ID: "transactions", Label: kit.Msg("web.nav.transactions"), Leading: design.IconTransactions.Draw, Href: "/transactions"},
+			{ID: "add", Label: kit.Msg("web.nav.add"), Leading: design.IconAdd.Draw, OnClick: func() { rc.Navigate("/transactions?open=new") }},
 			{ID: "budgets", Label: kit.Msg("web.nav.budgets"), Leading: design.IconBudgets.Draw, Href: "/budgets"},
 			{ID: "more", Label: kit.Msg("web.more"), Leading: design.IconMore.Draw, Open: side.Get, OnClick: func() { side.Set(!side.Peek()) }},
 		},
 	})
 }
 
-// Missing is the page for an address that leads nowhere.
-func Missing(ctx context.Context, _ *router.Context) h.Node {
-	return widgets.EmptyState(ctx, widgets.EmptyOpts{
-		Title: kit.Msg("web.missing.title"), Text: kit.Msg("web.missing.text"), HeadingLevel: 1,
-		Actions: []widgets.Action{{ID: "home", Label: kit.Msg("web.missing.home"), Href: "/"}},
+// Missing is the page for an address that leads nowhere, inside the shell like every other. On a
+// phone the list of pages is behind a button, so it is here as well.
+func Missing(ctx context.Context, rc *router.Context) h.Node {
+	return Frame()(ctx, rc, Lost(ctx, rc))
+}
+
+// Lost is what Missing says, for a place that is inside the shell already.
+func Lost(ctx context.Context, _ *router.Context) h.Node {
+	return design.Page(ctx, design.PageOpts{
+		Title:   kit.Msg("web.missing.title"),
+		Main:    &widgets.Action{ID: "home", Label: kit.Msg("web.missing.home"), Href: "/"},
+		Opening: rx.Const(&design.Opening{Answer: []design.Sentence{design.Say("web.missing.text")}}),
+		Body: func(ctx context.Context) h.Node {
+			lists := []h.Item{lostStyle.Sheet()}
+			for _, group := range navGroups(nil) {
+				links := []h.Item{lostListStyle.Sheet(), h.Role("list")}
+				for _, page := range group.Items {
+					links = append(links, h.Li(kit.Link(ctx, kit.LinkOpts{Label: page.Label, Href: page.Href})))
+				}
+				lists = append(lists, h.Section(h.H2(lostTitleStyle.Sheet(), group.Label.Node(ctx)), h.Ul(links...)))
+			}
+			return h.Div(lists...)
+		},
 	})
 }
 

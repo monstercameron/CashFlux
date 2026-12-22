@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: MIT
+
+package design
+
+import "github.com/monstercameron/GoWebFrameWerks/i18n"
+
+// copyPictures is the wording of the showpieces.
+var copyPictures = i18n.Catalog{Messages: map[string]string{
+	"web.picture.stretch":      "{from} to {to}",
+	"web.picture.before":       "It was {amount} at the start",
+	"web.picture.choose":       "Drag across the picture, or press two days, to choose a stretch of time.",
+	"web.picture.whole":        "Show all of it",
+	"web.picture.keep":         "Keep {amount}",
+	"web.picture.today":        "Today",
+	"web.picture.numbers":      "Show the numbers",
+	"web.picture.what":         "What",
+	"web.picture.amount":       "Amount",
+	"web.picture.note":         "Note",
+	"web.picture.stop":         "Step {n} of {all}",
+	"web.picture.steps":        "Show the steps as a list",
+	"web.picture.step":         "Step",
+	"web.picture.step.name":    "What to do",
+	"web.picture.step.state":   "How far it is",
+	"web.picture.stop.open":    "Open",
+	"web.picture.stop.done":    "Done",
+	"web.picture.stop.unclear": "Cannot be judged yet",
+	"web.picture.pace":         "{spent} of {limit}",
+}}
