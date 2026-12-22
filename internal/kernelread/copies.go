@@ -7,6 +7,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/payeealias"
 )
 
 // Copies returns the entries of the household that may be there more than once, with what somebody kept
@@ -26,18 +27,32 @@ func Copies(r kernel.Reader) ([]dedupe.Copies, error) {
 	if books.Links, err = kernel.List(r, kernel.TxnLinks); err != nil {
 		return nil, err
 	}
+	if books.Recurring, err = kernel.List(r, kernel.Recurring); err != nil {
+		return nil, err
+	}
+	aliases, err := kernel.List(r, kernel.PayeeAliases)
+	if err != nil {
+		return nil, err
+	}
+	books.Name = payeealias.NewResolver(aliases).Resolve
+	books.Apart, books.ApartNames = saidApart(r, dedupe.ApartName), saidApart(r, dedupe.ApartNamesName)
+	return dedupe.Find(books)
+}
+
+// saidApart looks up whether two entries or two names were kept apart, and reads each value once.
+func saidApart(r kernel.Reader, name func(string) string) func(a, b string) (bool, error) {
 	known := map[string][]string{}
-	books.Apart = func(a, b string) (bool, error) {
+	return func(a, b string) (bool, error) {
 		others, read := known[a]
 		if !read {
-			if others, err = Apart(r, a); err != nil {
+			var err error
+			if others, err = readApart(r, name(a)); err != nil {
 				return false, err
 			}
 			known[a] = others
 		}
 		return slices.Contains(others, b), nil
 	}
-	return dedupe.Find(books)
 }
 
 // Open leaves out the groups that somebody kept apart.
@@ -47,7 +62,16 @@ func Open(copies []dedupe.Copies) []dedupe.Copies {
 
 // Apart returns the entries that somebody said are other payments than the given one.
 func Apart(r kernel.Reader, entryID string) ([]string, error) {
-	text, _, err := kernel.Value(r, kernel.Values, dedupe.ApartName(entryID))
+	return readApart(r, dedupe.ApartName(entryID))
+}
+
+// ApartNames returns the names that somebody said are other payees than the given one.
+func ApartNames(r kernel.Reader, name string) ([]string, error) {
+	return readApart(r, dedupe.ApartNamesName(name))
+}
+
+func readApart(r kernel.Reader, value string) ([]string, error) {
+	text, _, err := kernel.Value(r, kernel.Values, value)
 	if err != nil {
 		return nil, err
 	}

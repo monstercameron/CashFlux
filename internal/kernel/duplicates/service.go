@@ -36,7 +36,7 @@ func (s service) KeepApart(ctx context.Context, group []Entry) (kernel.Receipt, 
 				return err
 			}
 		}
-		return nil
+		return sayNames(tx, copies.Names, true)
 	})
 }
 
@@ -52,7 +52,7 @@ func (s service) AskAgain(ctx context.Context, transactionID string) (kernel.Rec
 				return err
 			}
 		}
-		return nil
+		return sayNames(tx, copies.Names, false)
 	})
 }
 
@@ -74,7 +74,10 @@ func (s service) Merge(ctx context.Context, merge Merge) (kernel.Receipt, error)
 		if err != nil {
 			return err
 		}
-		return p.write(tx, copies)
+		if err := p.write(tx, copies); err != nil {
+			return err
+		}
+		return sayNames(tx, copies.Names, false) // they were one payment after all
 	})
 }
 

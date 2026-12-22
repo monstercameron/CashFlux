@@ -171,6 +171,76 @@ func TestFindWhatTheBankOrABillKnows(t *testing.T) {
 	}
 }
 
+// What a person said of two names holds for every bill and entry of a file that are called so.
+func TestFindTwoNamesThatWereKeptApart(t *testing.T) {
+	named := func(t domain.Transaction, payee string) domain.Transaction { t.Payee = payee; return t }
+	rows := []domain.Transaction{named(entry("b1", "Internet", 1, recurring, ""), "Fiberline"), named(entry("f1", "CARD", 2, imported, "june"), "SHELL Inc"),
+		named(entry("b2", "Internet", 20, recurring, ""), "Fiberline"), named(entry("f2", "CARD", 21, imported, "june"), "Shell")}
+	books := Books{Transactions: rows, Name: func(payee string) string { return strings.TrimSuffix(payee, " Inc") }}
+	got := find(t, books)
+	if !slices.Equal(told(got), []string{"billDays b2 f2", "billDays b1 f1"}) || !slices.Equal(got[1].Names, []string{"fiberline", "shell"}) {
+		t.Fatalf("got %+v", got)
+	}
+	books.ApartNames = keeps("fiberline shell")
+	if got := told(find(t, books)); !slices.Equal(got, []string{"apart billDays b2 f2", "apart billDays b1 f1"}) {
+		t.Errorf("got %q", got)
+	}
+	// Another name is still asked about, before the one that is settled.
+	books.Transactions = append(rows, named(entry("f3", "CARD", 4, imported, "june"), "FL Telecom"))
+	if got := told(find(t, books)); !slices.Equal(got, []string{"apart billDays b2 f2", "billDays b1 f3"}) {
+		t.Errorf("got %q", got)
+	}
+	// The names say nothing about entries that came in another way, or are called the same.
+	for source, want := range map[domain.TxnSource]string{manual: "", recurring: "billDays b f"} {
+		pair := []domain.Transaction{named(entry("b", "", 1, source, ""), "Shell"), named(entry("f", "", 2, imported, "june"), "SHELL Inc")}
+		got := find(t, Books{Transactions: pair, Name: books.Name, ApartNames: func(string, string) (bool, error) { return true, nil }})
+		if strings.Join(told(got), "") != want || len(got) == 1 && got[0].Names != nil {
+			t.Errorf("%s: got %+v", source, got)
+		}
+	}
+	broken := errors.New("unreadable")
+	books.ApartNames = func(string, string) (bool, error) { return false, broken }
+	if _, err := Find(books); !errors.Is(err, broken) {
+		t.Errorf("got %v", err)
+	}
+}
+
+// CashFlux booked a bill and the bank's file brought the payment on another day.
+func TestFindABillThatTheBankBookedLater(t *testing.T) {
+	june := func(d int) time.Time { return day(2026, time.June, d) }
+	item := func(id string, cadence domain.RecurringCadence, next time.Time) domain.Recurring {
+		return domain.Recurring{ID: id, Cadence: cadence, NextDue: next}
+	}
+	monthly := item("net", domain.CadenceMonthly, day(2028, time.January, 9))
+	pays := func(id string, due time.Time) domain.TxnLink { return domain.BillLink("net", due, id, due) }
+	for _, tt := range []struct {
+		name  string
+		payee string // of the entry from the file
+		day   int    // of the entry from the file; the bill was booked on June 9
+		items []domain.Recurring
+		links []domain.TxnLink
+		want  string
+	}{
+		{"a day later", "FIBERLINE", 10, []domain.Recurring{monthly}, []domain.TxnLink{pays("b", june(9))}, "likely billDays b f"},
+		{"five days later", "Fiberline", 14, []domain.Recurring{monthly}, []domain.TxnLink{pays("b", june(9))}, "likely billDays b f"},
+		{"the day before", "Fiberline", 8, []domain.Recurring{monthly}, []domain.TxnLink{pays("b", june(9))}, "likely billDays f b"},
+		{"another name", "FL Telecom", 10, []domain.Recurring{monthly}, []domain.TxnLink{pays("b", june(9))}, "billDays b f"},
+		{"no due date was paid", "Fiberline", 10, []domain.Recurring{monthly}, nil, "billDays b f"},
+		{"the bill is gone", "Fiberline", 10, nil, []domain.TxnLink{pays("b", june(9))}, "billDays b f"},
+		{"each paid one", "Fiberline", 10, []domain.Recurring{monthly}, []domain.TxnLink{pays("b", june(9)), pays("f", day(2026, time.July, 9))}, "bills b f"},
+		{"both paid the same one", "Fiberline", 10, []domain.Recurring{monthly}, []domain.TxnLink{pays("b", june(9)), pays("f", june(9))}, "billDays b f"},
+		{"every week, a day later", "Fiberline", 10, []domain.Recurring{item("net", domain.CadenceWeekly, june(16))}, []domain.TxnLink{pays("b", june(9))}, "likely billDays b f"},
+		{"every week, nearer to the next", "Fiberline", 13, []domain.Recurring{item("net", domain.CadenceWeekly, june(16))}, []domain.TxnLink{pays("b", june(9))}, "billDays b f"},
+		{"every day", "Fiberline", 10, []domain.Recurring{item("net", domain.CadenceDaily, june(16))}, []domain.TxnLink{pays("b", june(9))}, "billDays b f"},
+		{"another rhythm then", "Fiberline", 10, []domain.Recurring{monthly}, []domain.TxnLink{pays("b", june(9)), pays("elsewhere", june(12))}, "billDays b f"},
+	} {
+		rows := []domain.Transaction{entry("b", "Fiberline", 9, recurring, ""), entry("f", tt.payee, tt.day, imported, "june")}
+		if got := told(find(t, Books{Transactions: rows, Links: tt.links, Recurring: tt.items})); !slices.Equal(got, []string{tt.want}) {
+			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
 // keeps is the answer of a person who kept entries apart: "a b" stands for the two.
 func keeps(pairs ...string) func(a, b string) (bool, error) {
 	return func(a, b string) (bool, error) {

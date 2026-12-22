@@ -12,6 +12,10 @@ import (
 // person said are other payments than the given one. Each of the two keeps the other.
 func ApartName(entryID string) string { return "cashflux:apart:" + entryID }
 
+// ApartNamesName is the name of the value that keeps which names a person said are other payees than the
+// given one, as Copies.Names has them. It is read and written like that of an entry.
+func ApartNamesName(name string) string { return "cashflux:apart-names:" + name }
+
 // ReadApart reads such a value.
 func ReadApart(text string) ([]string, error) {
 	if text == "" {

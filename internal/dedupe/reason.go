@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 )
@@ -13,7 +14,8 @@ import (
 // Reason says how the entries of a group came to be there.
 type Reason string
 
-// The reasons of a group that is likely: two entries on one day that came in two ways.
+// The reasons of a group that is likely: two entries on one day that came in two ways. BillDays can be
+// likely as well.
 const (
 	TypedAndFile Reason = "typedAndFile"
 	TwoFiles     Reason = "twoFiles"
@@ -31,7 +33,8 @@ const (
 	Transfers       Reason = "transfers"
 	TransferAndFile Reason = "transferAndFile"
 	// Days is an entry from a file and one that is not, on two days. BillDays is the same with one
-	// that a bill added, also when only the names differ.
+	// that a bill added, also when only the names differ. It is likely when both have the same name and
+	// no other due date of the bill can explain the one from the file.
 	Days     Reason = "days"
 	BillDays Reason = "billDays"
 	SameFile Reason = "sameFile"
@@ -98,12 +101,47 @@ func came(entries []Entry) (Reason, bool) {
 	return Unknown, false
 }
 
+// paid is the due date of a bill that a transaction paid.
+type paid struct {
+	item string
+	due  time.Time
+}
+
+// ofOneBill reports whether an entry that a bill added and one of a file on another day are probably one
+// payment: the first paid a due date, the second has the same name and paid none, and no other due date
+// of that bill is within Near days of it.
+func (f *finder) ofOneBill(pair []int) bool {
+	bill, file := pair[0], pair[1]
+	if !byBill(f.entries[bill].From) {
+		bill, file = file, bill
+	}
+	due, ok := f.bills[f.entries[bill].ID()]
+	item, known := f.items[due.item]
+	if _, other := f.bills[f.entries[file].ID()]; !ok || !known || other || f.called(bill) != f.called(file) {
+		return false
+	}
+	day := dayOf(f.entries[file].From)
+	first, last := day.AddDate(0, 0, -Near), day.AddDate(0, 0, Near)
+	for _, other := range item.DueDates(first, last.AddDate(0, 0, 1).Add(-time.Nanosecond)) {
+		if !dateutil.CalendarDayUTC(other).Equal(due.due) {
+			return false
+		}
+	}
+	// The rhythm may have been another one then, but what was paid is known.
+	for _, other := range f.bills {
+		if other.item == due.item && !other.due.Equal(due.due) && !other.due.Before(first) && !other.due.After(last) {
+			return false
+		}
+	}
+	return true
+}
+
 // ownBills reports whether each entry paid a due date of its own.
 func (f *finder) ownBills(entries []Entry) bool {
-	seen := map[string]bool{}
+	seen := map[paid]bool{}
 	for _, e := range entries {
 		for _, t := range e.Rows() {
-			if due := f.bills[t.ID]; due != "" {
+			if due, ok := f.bills[t.ID]; ok {
 				seen[due] = true
 			}
 		}

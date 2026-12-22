@@ -58,9 +58,10 @@ type API interface {
 	Merge(ctx context.Context, merge Merge) (kernel.Receipt, error)
 	// KeepApart records that the entries of a group are different payments, for every page and for
 	// every member. No balance changes. A further entry that joins the group makes it ask again.
-	// Doing it twice is no error and changes nothing.
+	// Doing it twice is no error and changes nothing. For a group with Group.Remembers it holds for the
+	// two names as well: every such pair is in Page.Kept, until AskAgain or a merge of one of them.
 	KeepApart(ctx context.Context, group []Entry) (kernel.Receipt, error)
-	// AskAgain forgets that for the group of a transaction. It fails with kernel.ErrNotFound when the
+	// AskAgain forgets that for the group of a transaction, and for its two names. It fails with kernel.ErrNotFound when the
 	// transaction is in no group, and changes nothing when the group was not kept as separate.
 	AskAgain(ctx context.Context, transactionID string) (kernel.Receipt, error)
 }
@@ -143,6 +144,11 @@ type Group struct {
 	ID string
 	// Name is the payee of the entry whose values are suggested. It is empty for transfers.
 	Name string
+	// OtherName is the payee of the other entry, for a group of two that are called differently.
+	OtherName string
+	// Remembers means that KeepApart will not ask again about any two entries called Name and OtherName:
+	// one that a bill added and one from a file. It is only set for WhyBillDays with two names.
+	Remembers bool
 	// AccountID and Account are where the money left or came in; for transfers, where it left.
 	AccountID, Account string
 	// ToID and To are set for two transfers, and are where the money went.
@@ -173,7 +179,8 @@ type Entry struct {
 // Why says what the page knows about how the entries came to be there.
 type Why string
 
-// The reasons for a group that is Likely. All its entries have the same day.
+// The reasons for a group that is Likely. All its entries have the same day. WhyBillDays below can be
+// Likely too, and has two days.
 const (
 	// WhyTypedAndFile is one typed in and one from File.
 	WhyTypedAndFile Why = "typedAndFile"
@@ -196,7 +203,9 @@ const (
 	WhyTransfers       Why = "transfers"
 	WhyTransferAndFile Why = "transferAndFile"
 	// WhyDays is one from File and one that is not, on days that differ. WhyBillDays is the same with
-	// one that was added by a bill, and also covers a bill whose name differs from the payee.
+	// one that was added by a bill, and also covers a bill whose name differs from the payee. It is
+	// Likely when the names agree, the first paid a due date and no other due date of the bill lies
+	// within five days of the one from File.
 	WhyDays     Why = "days"
 	WhyBillDays Why = "billDays"
 	// WhySameFile means that all came from File.

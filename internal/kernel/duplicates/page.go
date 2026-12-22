@@ -118,6 +118,7 @@ func (b *books) group(copies dedupe.Copies) (Group, error) {
 		Day:     dateutil.CalendarDayUTC(first.Date),
 		LastDay: dateutil.CalendarDayUTC(focus(entries, entries[len(entries)-1]).Date),
 		Why:     Why(copies.Reason), Statement: copies.Statement,
+		Remembers: len(copies.Names) > 0,
 	}
 	var err error
 	if out.Amount, err = b.held(first.AccountID, first.Amount); err != nil {
@@ -140,6 +141,13 @@ func (b *books) group(copies dedupe.Copies) (Group, error) {
 		out.Entries = append(out.Entries, Entry{TransactionID: e.ID(), Stamp: stamp})
 	}
 	out.File, out.OtherFile = b.filesOf(copies)
+	if len(entries) == 2 && out.Name != "" {
+		for _, e := range entries {
+			if name := b.payee(focus(entries, e)); !strings.EqualFold(name, out.Name) {
+				out.OtherName = name
+			}
+		}
+	}
 	return out, nil
 }
 

@@ -118,6 +118,7 @@ var recordedValues = map[string]parts{
 	"cashflux:import-format:":        allKept,
 	"cashflux:import-account:":       allKept,
 	"cashflux:apart:":                allKept, // entries that somebody said are different payments
+	"cashflux:apart-names:":          allKept, // names that somebody said are different payees
 	"cashflux:gone:":                 allKept,
 	"cashflux:notify:routes":         allKept,
 	"cashflux:notify:ruleconfig":     allKept,

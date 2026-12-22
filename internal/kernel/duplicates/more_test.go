@@ -320,6 +320,85 @@ func TestPage(t *testing.T) {
 	}
 }
 
+func TestAGroupHasTheNamesOfBoth(t *testing.T) {
+	bill := with(pay("bill", 10, domain.TxnSourceRecurring, ""), func(t *domain.Transaction) { t.Payee, t.Desc = "", "Internet" })
+	other := with(filed("filed", 11), func(t *domain.Transaction) { t.Payee, t.Desc = "", "CARD 0231" })
+	_, api := household(t, bill, other, with(typed("one", 14), func(t *domain.Transaction) { t.Payee = "Cafe" }),
+		with(filed("two", 14), func(t *domain.Transaction) { t.Payee = "CAFE" }))
+	names := func(g duplicates.Group) []string { return []string{g.Name, g.OtherName} }
+	page := pageOf(t, api, "")
+	if len(page.Unclear) != 1 || len(page.Likely) != 1 {
+		t.Fatalf("got %+v", page)
+	}
+	if got := names(page.Unclear[0]); !slices.Contains(got, "Internet") || !slices.Contains(got, "Card") {
+		t.Errorf("got %q", got)
+	}
+	if got := page.Likely[0].OtherName; got != "" {
+		t.Errorf("the same payee is there as %q too", got)
+	}
+}
+
+func TestTwoNamesAreAskedAboutOnce(t *testing.T) {
+	called := func(name string, x domain.Transaction) domain.Transaction { x.Payee = name; return x }
+	f, api := household(t, called("Fiberline", pay("bill1", 1, domain.TxnSourceRecurring, "")), called("Shell", filed("gas1", 2)),
+		called("Fiberline", pay("bill2", 11, domain.TxnSourceRecurring, "")), called("Shell", filed("gas2", 12)),
+		called("Fiberline", typed("typed", 16)), called("Fiberline", filed("same", 16)))
+	before := len(f.Store.Dump()["appkv"])
+	count := func(unclear, kept int) {
+		t.Helper()
+		if page := pageOf(t, api, ""); len(page.Unclear) != unclear || len(page.Kept) != kept || len(page.Likely) != 1 || page.Likely[0].Remembers {
+			t.Fatalf("got %+v", page)
+		}
+	}
+	count(2, 0)
+	c := compare(t, api, "gas1")
+	if !c.Remembers {
+		t.Error("the page cannot say that it will not ask again")
+	}
+	if _, err := api.KeepApart(t.Context(), c.Entries); err != nil {
+		t.Fatal(err)
+	}
+	count(0, 2)
+	if _, err := api.AskAgain(t.Context(), "gas2"); err != nil {
+		t.Fatal(err)
+	}
+	count(1, 1) // a person said it of the first pair itself
+	if _, err := api.AskAgain(t.Context(), "gas1"); err != nil {
+		t.Fatal(err)
+	}
+	count(2, 0)
+	if after := len(f.Store.Dump()["appkv"]); after != before {
+		t.Errorf("%d values are left, not %d", after, before)
+	}
+	// A pair that is merged later says that the names can be one payee.
+	if _, err := api.KeepApart(t.Context(), c.Entries); err != nil {
+		t.Fatal(err)
+	}
+	merge(t, f, api, "gas2", nil)
+	if text, _ := f.Store.Dump()["appkv"][dedupe.ApartNamesName("shell")]; len(text) != 0 {
+		t.Errorf("the names are still kept: %s", text)
+	}
+}
+
+// The bank's file brought a bill a day after CashFlux booked it. Both are counted until they are merged.
+func TestABillTheBankBookedLaterIsLikely(t *testing.T) {
+	f, api := household(t, pay("bill", 10, domain.TxnSourceRecurring, ""), filed("filed", 11))
+	kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{ID: "net", Label: "Shop", Cadence: domain.CadenceMonthly, NextDue: day(10).AddDate(0, 1, 0)})
+	kerneltest.Seed(t, f, kernel.TxnLinks, domain.BillLink("net", day(10), "bill", day(10)))
+	page := pageOf(t, api, "")
+	if len(page.Likely) != 1 || page.Likely[0].Why != duplicates.WhyBillDays || !page.Likely[0].LastDay.Equal(day(11)) ||
+		page.Answer.Case != duplicates.Likely || page.Answer.Extra.Off != duplicates.TooLow || page.Answer.Extra.Total.Amount != usd(12_00) {
+		t.Fatalf("got %+v", page)
+	}
+	if c := compare(t, api, "bill"); !c.Likely || c.Why != duplicates.WhyBillDays {
+		t.Errorf("got %+v", c.Group)
+	}
+	merge(t, f, api, "bill", nil)
+	if page = pageOf(t, api, ""); page.Answer.Case != duplicates.None {
+		t.Errorf("got %+v", page)
+	}
+}
+
 func TestHowFarOffTheBalancesAre(t *testing.T) {
 	in := func(id string, d int, currency string, minor int64, source domain.TxnSource) domain.Transaction {
 		out := pay(id, d, source, "")

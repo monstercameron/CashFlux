@@ -48,7 +48,11 @@ func TestCopies(t *testing.T) {
 	if _, err := kernel.Query(t.Context(), f.Kernel, kernelread.Copies); err == nil {
 		t.Error("a value that cannot be read was passed over")
 	}
-	for _, table := range []string{"txnlinks", "accounts", "transactions"} {
+	f.Store.Write(t, "appkv", dedupe.ApartNamesName("cafe"), "{")
+	if _, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) ([]string, error) { return kernelread.ApartNames(r, "cafe") }); err == nil {
+		t.Error("names that cannot be read were passed over")
+	}
+	for _, table := range []string{"payeealiases", "recurring", "txnlinks", "accounts", "transactions"} {
 		f.Unreadable("a record is damaged")
 		f.Store.Write(t, table, "damaged", 7)
 		if _, err := kernel.Query(t.Context(), f.Kernel, kernelread.Copies); err == nil {

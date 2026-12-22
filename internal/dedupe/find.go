@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/transferpair"
 )
@@ -21,10 +22,17 @@ type Books struct {
 	Transactions []domain.Transaction
 	Accounts     []domain.Account
 	Links        []domain.TxnLink
-	Rates        currency.Rates
+	// Recurring are the bills. Without them, an entry that a bill added is never likely to be the one of
+	// a file on another day.
+	Recurring []domain.Recurring
+	// Name returns what the household calls a payee. Without it every payee is called as it is.
+	Name  func(payee string) string
+	Rates currency.Rates
 	// Apart reports whether a person said that two entries are different payments. The ids are those
 	// of Entry.ID. Without it nobody did.
 	Apart func(a, b string) (bool, error)
+	// ApartNames reports the same of two names, as Copies.Names has them. Without it nobody did.
+	ApartNames func(a, b string) (bool, error)
 }
 
 // Entry is one transaction, or a transfer with both its sides.
@@ -61,6 +69,9 @@ type Copies struct {
 	Likely bool
 	// Apart means that a person said that they are different payments. They are no question any more.
 	Apart bool
+	// Names are what the two entries of a group with BillDays are called, when that differs, in the
+	// order of the alphabet. A person who says that they are two payments says it of the names.
+	Names []string
 	// Statement is the day of the statement that all of them were matched with, or zero.
 	Statement time.Time
 }
@@ -88,6 +99,9 @@ func (c Copies) Has(transactionID string) bool {
 // files are left alone: a bank lists each payment once. An entry of which nobody noted how it was made is
 // only compared on its day. Balance corrections are never looked at. What was kept apart gives way to
 // what is still open, so that a new entry is compared with the old ones as well.
+//
+// A group on one day is likely when its entries came in two ways. One on two days is likely only when a
+// bill explains it, as ofOneBill says.
 //
 // The result does not depend on the order of the transactions.
 func Find(b Books) ([]Copies, error) {
@@ -128,20 +142,24 @@ type finder struct {
 	entries  []Entry
 	payees   []string // of From
 	accounts map[string]domain.Account
-	bills    map[string]string // the due date a transaction paid
+	items    map[string]domain.Recurring
+	bills    map[string]paid // by transaction
 	claimed  []bool
 	found    []Copies
 }
 
 func newFinder(b Books) *finder {
-	f := &finder{Books: b, accounts: make(map[string]domain.Account, len(b.Accounts)), bills: map[string]string{}}
+	f := &finder{Books: b, accounts: make(map[string]domain.Account, len(b.Accounts)), bills: map[string]paid{}, items: map[string]domain.Recurring{}}
 	for _, account := range b.Accounts {
 		f.accounts[account.ID] = account
+	}
+	for _, item := range b.Recurring {
+		f.items[item.ID] = item
 	}
 	for _, link := range b.Links {
 		if item, due, ok := link.OccurrenceRef(); ok {
 			for _, id := range link.TxnIDs {
-				f.bills[id] = domain.OccurrenceKey(item, due)
+				f.bills[id] = paid{item, dateutil.CalendarDayUTC(due)}
 			}
 		}
 	}
@@ -209,6 +227,32 @@ func (f *finder) allApart(group []int) (bool, error) {
 	return true, nil
 }
 
+// names returns what a bill's entry and one of a file are called, when that differs.
+func (f *finder) names(p pair) []string {
+	a, b := f.called(p.a), f.called(p.b)
+	if p.reason != BillDays || a == b || a == "" || b == "" {
+		return nil
+	}
+	return []string{min(a, b), max(a, b)}
+}
+
+func (f *finder) namesApart(p pair) (bool, error) {
+	names := f.names(p)
+	if f.ApartNames == nil || names == nil {
+		return false, nil
+	}
+	return f.ApartNames(names[0], names[1])
+}
+
+// called is the payee of an entry as the household calls it, or its text, written as Key writes it.
+func (f *finder) called(entry int) string {
+	if f.Name == nil {
+		return f.payees[entry]
+	}
+	t := f.entries[entry].From
+	return payeeOf(domain.Transaction{Desc: f.Name(cmp.Or(t.Payee, t.Desc))})
+}
+
 // takePairs takes the pairs whose entries are free, those that were kept apart or those that were not.
 func (f *finder) takePairs(rules [][]pair, apart bool) error {
 	for _, pairs := range rules {
@@ -218,11 +262,15 @@ func (f *finder) takePairs(rules [][]pair, apart bool) error {
 				continue
 			}
 			is, err := f.allApart(group)
+			if err == nil && !is {
+				is, err = f.namesApart(p)
+			}
 			if err != nil {
 				return err
 			}
 			if is == apart {
 				f.take(group, p.reason, apart)
+				f.found[len(f.found)-1].Names = f.names(p)
 			}
 		}
 	}
@@ -244,6 +292,8 @@ func (f *finder) take(group []int, reason Reason, apart bool) {
 		out.Reason = Bills
 	case reason == "":
 		out.Reason, out.Likely = came(out.Entries)
+	case reason == BillDays:
+		out.Likely = f.ofOneBill(group)
 	}
 	f.found = append(f.found, out)
 }
