@@ -169,6 +169,33 @@ func TestSeriesAgreesWithLedger(t *testing.T) {
 	}
 }
 
+// An amount in another currency than its account is no figure of that account. The balance fails on
+// the ledger, so it must not show up here as a total that looks right.
+func TestSeriesRefusesAnotherCurrency(t *testing.T) {
+	pounds := func(minor int64) money.Money { return money.New(minor, "GBP") }
+	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"GBP": 2}}
+	opened, booked, later := acct("a", domain.ClassAsset, domain.TypeChecking, 5000), tx("t", "a", 3, 0), tx("t", "a", 20, 0)
+	opened.OpeningBalance, booked.Amount, later.Amount = pounds(5000), pounds(-100), pounds(-100)
+	fine := acct("a", domain.ClassAsset, domain.TypeChecking, 5000)
+	empty := acct("a", domain.ClassAsset, domain.TypeChecking, 0)
+	empty.OpeningBalance = pounds(0)
+	for name, c := range map[string]struct {
+		account domain.Account
+		txn     domain.Transaction
+		wrong   bool
+	}{
+		"opening balance":  {opened, tx("t", "a", 3, 100), true},
+		"transaction":      {fine, booked, true},
+		"after the cutoff": {fine, later, false},
+		"nothing":          {empty, tx("t", "a", 3, 100), false},
+	} {
+		_, err := Series([]domain.Account{c.account}, []domain.Transaction{c.txn}, []time.Time{day(10)}, rates)
+		if wrong := errors.Is(err, money.ErrCurrencyMismatch); wrong != c.wrong || !wrong && err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestSeriesExcludesArchived(t *testing.T) {
 	live := acct("live", domain.ClassAsset, domain.TypeChecking, 100000)
 	gone := acct("gone", domain.ClassAsset, domain.TypeChecking, 999999)

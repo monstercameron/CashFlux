@@ -105,7 +105,9 @@ type Point struct {
 }
 
 // Series returns the composed balance sheet at each cutoff, in the order given.
-// Every point's NetMinor agrees with ledger.NetWorthSeries for the same cutoff.
+// Every point's NetMinor agrees with ledger.NetWorthSeries for the same cutoff. An amount in another
+// currency than its account fails with money.ErrCurrencyMismatch: added up as it stands it would be a
+// wrong total that looks right.
 func Series(accounts []domain.Account, txns []domain.Transaction, cutoffs []time.Time, rates currency.Rates) ([]Point, error) {
 	out := make([]Point, len(cutoffs))
 	for i, at := range cutoffs {
@@ -119,11 +121,17 @@ func Series(accounts []domain.Account, txns []domain.Transaction, cutoffs []time
 		if !account.CountsInNetWorth() {
 			continue
 		}
+		if err := inCurrencyOf(account, account.OpeningBalance); err != nil {
+			return nil, err
+		}
 		for i := range out {
 			balance := account.OpeningBalance.Amount
 			var err error
 			for _, row := range rows[account.ID] {
 				if txns[row].Date.Before(out[i].At) {
+					if err := inCurrencyOf(account, txns[row].Amount); err != nil {
+						return nil, err
+					}
 					if balance, err = money.Add(balance, txns[row].Amount.Amount); err != nil {
 						return nil, fmt.Errorf("balancesheet: account %s: %w", account.ID, err)
 					}
@@ -139,6 +147,15 @@ func Series(accounts []domain.Account, txns []domain.Transaction, cutoffs []time
 		}
 	}
 	return out, nil
+}
+
+// inCurrencyOf checks that an amount can be added to the balance of an account. Nothing is nothing in
+// every currency.
+func inCurrencyOf(account domain.Account, amount money.Money) error {
+	if amount.IsZero() || amount.Currency == account.Currency {
+		return nil
+	}
+	return fmt.Errorf("balancesheet: account %s holds %s, and an amount is in %s: %w", account.ID, account.Currency, amount.Currency, money.ErrCurrencyMismatch)
 }
 
 func newPoint(at time.Time) Point {
