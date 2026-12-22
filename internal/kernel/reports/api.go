@@ -76,7 +76,7 @@ type API interface {
 // The problems commands report.
 const (
 	ProblemName = "reports.problem.name"
-	// ProblemRate is a tax rate below 0% or above 100%.
+	// ProblemRate is a tax rate that is not above 0% and below 100%.
 	ProblemRate = "reports.problem.rate"
 	// ProblemAmount is an amount below zero.
 	ProblemAmount = "reports.problem.amount"
@@ -137,7 +137,7 @@ const (
 	ByCategory By = ""
 	// ByShop goes by the name after the household's rules for names, without regard to case.
 	ByShop By = "shop"
-	// ByMember divides what belongs to several members the way the household shares it.
+	// ByMember divides what belongs to several members in equal parts.
 	ByMember By = "member"
 	// ByTag puts what has several tags into one line of its own, so that nothing counts twice.
 	ByTag By = "tag"
@@ -152,6 +152,9 @@ const (
 // None stands in MemberIDs for nobody in particular.
 const None = "none"
 
+// AccountKind is a kind of account.
+type AccountKind = domain.AccountType
+
 // View is what a page looks at. All filters have to match; within one list any of them is enough.
 type View struct {
 	Time    Time
@@ -159,7 +162,7 @@ type View struct {
 	// AccountIDs, BankID and Kind are the account of a transaction, its bank and its kind.
 	AccountIDs []string
 	BankID     string
-	Kind       domain.AccountType
+	Kind       AccountKind
 	MemberIDs  []string
 	By         By
 	// MostChanged puts the largest change first, up or down alike, instead of the largest amount.
@@ -182,11 +185,15 @@ type Page struct {
 	Against Against
 
 	Answer Answer
-	// In and Out are what came in and what was spent, never below zero. Kept is In less Out, and
-	// KeptPercent its part of In, rounded to a whole number; nil when nothing came in.
+	// In and Out are what came in and what was spent. Out is below zero only when View.MemberIDs picks
+	// the lines of splits that take something off, and then the answer is NothingSpent. Kept is In
+	// less Out, and KeptPercent its part of In, rounded to a whole number; nil when nothing came in.
 	In, Out     kernel.Total
 	Kept        money.Money
 	KeptPercent *int
+	// BeforeMissing are the currencies without an exchange rate in the time before. The comparison
+	// leaves out what was spent in them.
+	BeforeMissing []string
 	// Checks put the answer in doubt. There are none when there is nothing to doubt.
 	Checks []Check
 	Basis  Basis
@@ -254,7 +261,7 @@ type Case string
 
 // The cases. The first that applies is the answer.
 const (
-	// NoRates: not one amount could be converted.
+	// NoRates: something was spent, but not one amount of it could be converted.
 	NoRates Case = "noRates"
 	// NothingSpent: nothing went out, or all of it came back.
 	NothingSpent Case = "nothing"
@@ -268,7 +275,7 @@ type Because string
 
 // The reasons. The first that applies is given, and none when there is no list.
 const (
-	// LeavesOut: amounts are missing, see Page.Out and Page.In.
+	// LeavesOut: amounts are missing, see Page.In, Page.Out and Page.BeforeMissing.
 	LeavesOut Because = "missing"
 	// NothingCameIn: there was no income.
 	NothingCameIn Because = "noIncome"
@@ -370,6 +377,9 @@ const (
 	Everyday   LineKind = "flex"
 	Bills      LineKind = "fixed"
 	NowAndThen LineKind = "non-monthly"
+	// Yes and No are the values of a field that is one or the other.
+	Yes LineKind = "yes"
+	No  LineKind = "no"
 	// Two lines of Page.Shares.
 	KeptMoney   LineKind = "kept"
 	FromSavings LineKind = "savings"
@@ -381,7 +391,9 @@ const FeesID = "fees"
 // Line is one line of a list.
 type Line struct {
 	// ID is the id of a category, or says what it is: "shop:…", "member:…", "tag:…", "class:…",
-	// "field:…". The lines of income begin with "in:". It is empty for Others and NoRate.
+	// "field:…". The lines of income begin with "in:". What has no category is None, and what has no
+	// shop, member, tag or value has nothing after the colon. It is empty for Others and NoRate, and
+	// for ByPayment, where TransactionID says what it is.
 	ID   string
 	Name string
 	Kind LineKind
@@ -391,7 +403,7 @@ type Line struct {
 	// Percent is its part of the total, from 0 to 100, rounded so that the lines of a list come to
 	// 100. It is nil for NoRate, and for all lines of the list when one of them is below zero.
 	Percent *int
-	// Change is nil when there is nothing to compare with.
+	// Change is nil when there is nothing to compare with, and for ByPayment, Others and NoRate.
 	Change *Change
 	// TransactionID, Day and Account are filled in by ByPayment.
 	TransactionID string
@@ -480,7 +492,7 @@ type Weekday struct {
 type Choices struct {
 	Members, Banks, Accounts []Choice
 	// Kinds are the kinds of account the household has, in the order of the Accounts page.
-	Kinds []domain.AccountType
+	Kinds []AccountKind
 }
 
 // SavedView is a view with a name.
@@ -497,7 +509,8 @@ type Detail struct {
 	// Points are its amounts in the Steps of the page.
 	Points []Point
 	// Parts are what it is made of, and add up to its amount: for a category that has them its
-	// subcategories, under their own ids, else shops; for everything else categories.
+	// subcategories, under their own ids, else shops; for everything else categories. What belongs to
+	// a category with subcategories itself is a part with its name and without an ID.
 	Parts   []Line
 	PartsBy PartsBy
 	// Payments are those that count toward it, newest first, and Count how many there are in all.
@@ -530,9 +543,10 @@ type Payment struct {
 	TransactionID string
 	Name, Account string
 	Day           time.Time
-	// Counted is what counts. Whole is the transaction as it was paid, when that is more: because the
-	// line has only a part of a split, or because Returned came back for it. Both are in the currency
-	// of the transaction, and Returned is nil when nothing came back.
+	// Counted is what counts. Whole is the transaction as it was paid, when that is something else:
+	// because the line has only a part of it, because Returned came back for it, or because it was
+	// paid in another currency. Whole and Returned are in the currency of the transaction, and Returned
+	// is nil when nothing came back.
 	Counted  money.Money
 	Whole    *money.Money
 	Returned *money.Money
@@ -544,16 +558,19 @@ type Table struct {
 	// view only, so that a row adds up to its Total unless years were cut off.
 	Columns []Step
 	Cut     bool
-	Rows    []TableRow
+	// Rows are the categories of what was spent, then those of what came in.
+	Rows []TableRow
 	// Totals are In, Out and Kept of all Rows, in this order.
 	In, Out, Kept TableRow
 }
 
-// TableRow is a category, or a total.
+// TableRow is a category, or a total. One of kind NoRate is in its own currency and in no total.
 type TableRow struct {
-	Line  Line
-	Cells []money.Money
-	Total money.Money
+	Line Line
+	// Income says that it came in.
+	Income bool
+	Cells  []money.Money
+	Total  money.Money
 }
 
 // Full is what the version for paper adds.

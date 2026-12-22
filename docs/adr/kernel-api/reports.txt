@@ -43,6 +43,7 @@ const Months
 const MonthsFile
 const More
 const Named
+const No
 const NoRate
 const NoRates
 const NoValue
@@ -70,6 +71,7 @@ const Uncategorized
 const Year
 const YearBefore
 const Yearly
+const Yes
 func Invariants() []kernel.Hook
 func New(*kernel.Kernel) API
 func Reactions() []kernel.Hook
@@ -110,6 +112,7 @@ Copies(ctx context.Context) ([]Copy, error)
 // RemoveCopy deletes one of them. It needs the right to edit records.
 RemoveCopy(ctx context.Context, copyID string) (kernel.Receipt, error)
 }
+type AccountKind = domain.AccountType
 type Against string
 type Answer struct {
 CaseCase
@@ -157,12 +160,12 @@ type Choice struct{ ID, Name string }
 type Choices struct {
 Members, Banks, Accounts[]Choice
 // Kinds are the kinds of account the household has, in the order of the Accounts page.
-Kinds[]domain.AccountType
+Kinds[]AccountKind
 }
 type Copy struct {
+// Name says which time and accounts it was about, in the words of that day.
 ID, Namestring
 Kepttime.Time
-From, Totime.Time
 In, Outmoney.Money
 // Left is In less Out.
 Leftmoney.Money
@@ -175,7 +178,8 @@ Incomebool
 // Points are its amounts in the Steps of the page.
 Points[]Point
 // Parts are what it is made of, and add up to its amount: for a category that has them its
-// subcategories, under their own ids, else shops; for everything else categories.
+// subcategories, under their own ids, else shops; for everything else categories. What belongs to
+// a category with subcategories itself is a part with its name and without an ID.
 Parts[]Line
 PartsByPartsBy
 // Payments are those that count toward it, newest first, and Count how many there are in all.
@@ -191,6 +195,9 @@ type Estimate struct {
 // Deductible says. YearTax is Draft.Rate of the difference, carried on evenly to the end of the
 // year, never below zero.
 Income, Deductions, YearTaxmoney.Money
+// Missing are the currencies without an exchange rate. What came in or was spent in them is not in
+// the estimate.
+Missing[]string
 // Safe is SafePercent of last year's tax: 100, or 110 after an income above the limit of the
 // rules. Sending that much avoids a penalty. It is nil when last year's tax is not known.
 Safe*money.Money
@@ -233,7 +240,9 @@ Lists[]WayList
 }
 type Line struct {
 // ID is the id of a category, or says what it is: "shop:…", "member:…", "tag:…", "class:…",
-// "field:…". The lines of income begin with "in:". It is empty for Others and NoRate.
+// "field:…". The lines of income begin with "in:". What has no category is None, and what has no
+// shop, member, tag or value has nothing after the colon. It is empty for Others and NoRate, and
+// for ByPayment, where TransactionID says what it is.
 IDstring
 Namestring
 KindLineKind
@@ -243,7 +252,7 @@ Amountmoney.Money
 // Percent is its part of the total, from 0 to 100, rounded so that the lines of a list come to
 // 100. It is nil for NoRate, and for all lines of the list when one of them is below zero.
 Percent*int
-// Change is nil when there is nothing to compare with.
+// Change is nil when there is nothing to compare with, and for ByPayment, Others and NoRate.
 Change*Change
 // TransactionID, Day and Account are filled in by ByPayment.
 TransactionIDstring
@@ -270,11 +279,15 @@ Before*Span
 AgainstAgainst
 
 AnswerAnswer
-// In and Out are what came in and what was spent, never below zero. Kept is In less Out, and
-// KeptPercent its part of In, rounded to a whole number; nil when nothing came in.
+// In and Out are what came in and what was spent. Out is below zero only when View.MemberIDs picks
+// the lines of splits that take something off, and then the answer is NothingSpent. Kept is In
+// less Out, and KeptPercent its part of In, rounded to a whole number; nil when nothing came in.
 In, Outkernel.Total
 Keptmoney.Money
 KeptPercent*int
+// BeforeMissing are the currencies without an exchange rate in the time before. The comparison
+// leaves out what was spent in them.
+BeforeMissing[]string
 // Checks put the answer in doubt. There are none when there is nothing to doubt.
 Checks[]Check
 BasisBasis
@@ -312,9 +325,10 @@ type Payment struct {
 TransactionIDstring
 Name, Accountstring
 Daytime.Time
-// Counted is what counts. Whole is the transaction as it was paid, when that is more: because the
-// line has only a part of a split, or because Returned came back for it. Both are in the currency
-// of the transaction, and Returned is nil when nothing came back.
+// Counted is what counts. Whole is the transaction as it was paid, when that is something else:
+// because the line has only a part of it, because Returned came back for it, or because it was
+// paid in another currency. Whole and Returned are in the currency of the transaction, and Returned
+// is nil when nothing came back.
 Countedmoney.Money
 Whole*money.Money
 Returned*money.Money
@@ -345,6 +359,10 @@ type Sales struct {
 Long, Short[]Sale
 // LongGain and ShortGain are their sums, below zero for a loss.
 LongGain, ShortGainmoney.Money
+// Unknown is how many of the sales have no known cost, so that their gain is in no sum, and
+// Missing are the currencies without an exchange rate, whose sales are in no sum either.
+Unknownint
+Missing[]string
 // LossNow is how much of a loss counts this year, and LossLater what goes over to the next. Both
 // are nil without a loss.
 LossNow, LossLater*money.Money
@@ -379,12 +397,15 @@ type Table struct {
 // view only, so that a row adds up to its Total unless years were cut off.
 Columns[]Step
 Cutbool
+// Rows are the categories of what was spent, then those of what came in.
 Rows[]TableRow
 // Totals are In, Out and Kept of all Rows, in this order.
 In, Out, KeptTableRow
 }
 type TableRow struct {
 LineLine
+// Income says that it came in.
+Incomebool
 Cells[]money.Money
 Totalmoney.Money
 }
@@ -398,8 +419,11 @@ Deductiblekernel.Total
 Lines[]TaxLine
 // Sales is nil when no investment was sold.
 Sales*Sales
-// Estimate is nil until the household has said which income has no tax taken out.
+// Estimate is nil until the household has said which income has no tax taken out, and its rate.
 Estimate*Estimate
+// NoRules means that the app does not know the rules of this year. There is no Estimate then, and
+// nothing to enter for one.
+NoRulesbool
 DraftTaxDraft
 Stampkernel.Stamp
 // Income are the income categories to choose from, and DueDays the four days on which tax for
@@ -413,8 +437,12 @@ Yearint
 IncomeCategoryIDs[]string
 // Rate is the tax rate in hundredths of a percent.
 Rate*int
-// LastTax and LastIncome are the tax and the income of the year before; nil when not known.
+// LastTax and LastIncome are the tax and the income of the year before; nil when not known, or
+// when the return was not for all twelve months.
 LastTax, LastIncome*money.Money
+// Separate says that a married person files a return of their own, for which the limit of
+// Estimate.SafePercent is lower.
+Separatebool
 // Sent is what was sent for each of the four days.
 Sent[4]*money.Money
 }
@@ -423,8 +451,10 @@ TaxDraft
 Stampkernel.Stamp
 }
 type TaxLine struct {
-// Code is the number on the form, such as "24b", and empty for categories without a line.
-Codestring
+// Key says which line it is, whatever the year, and Code is its number on the form of this year,
+// such as "24b". Both are empty for categories without a line. Their names are in package
+// schedulec.
+Key, Codestring
 Totalmoney.Money
 // Categories are those that belong to it, largest first.
 Categories[]Line
@@ -441,7 +471,7 @@ AgainstAgainst
 // AccountIDs, BankID and Kind are the account of a transaction, its bank and its kind.
 AccountIDs[]string
 BankIDstring
-Kinddomain.AccountType
+KindAccountKind
 MemberIDs[]string
 ByBy
 // MostChanged puts the largest change first, up or down alike, instead of the largest amount.

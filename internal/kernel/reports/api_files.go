@@ -57,10 +57,13 @@ type Tax struct {
 	Lines      []TaxLine
 	// Sales is nil when no investment was sold.
 	Sales *Sales
-	// Estimate is nil until the household has said which income has no tax taken out.
+	// Estimate is nil until the household has said which income has no tax taken out, and its rate.
 	Estimate *Estimate
-	Draft    TaxDraft
-	Stamp    kernel.Stamp
+	// NoRules means that the app does not know the rules of this year. There is no Estimate then, and
+	// nothing to enter for one.
+	NoRules bool
+	Draft   TaxDraft
+	Stamp   kernel.Stamp
 	// Income are the income categories to choose from, and DueDays the four days on which tax for
 	// this year has to be sent. The last one is in the next year.
 	Income  []Choice
@@ -69,9 +72,11 @@ type Tax struct {
 
 // TaxLine is a line of the form for income from a business.
 type TaxLine struct {
-	// Code is the number on the form, such as "24b", and empty for categories without a line.
-	Code  string
-	Total money.Money
+	// Key says which line it is, whatever the year, and Code is its number on the form of this year,
+	// such as "24b". Both are empty for categories without a line. Their names are in package
+	// schedulec.
+	Key, Code string
+	Total     money.Money
 	// Categories are those that belong to it, largest first.
 	Categories []Line
 }
@@ -82,6 +87,10 @@ type Sales struct {
 	Long, Short []Sale
 	// LongGain and ShortGain are their sums, below zero for a loss.
 	LongGain, ShortGain money.Money
+	// Unknown is how many of the sales have no known cost, so that their gain is in no sum, and
+	// Missing are the currencies without an exchange rate, whose sales are in no sum either.
+	Unknown int
+	Missing []string
 	// LossNow is how much of a loss counts this year, and LossLater what goes over to the next. Both
 	// are nil without a loss.
 	LossNow, LossLater *money.Money
@@ -95,12 +104,14 @@ type Sale struct {
 }
 
 // Estimate is how much tax to send during the year, by the rules of the United States for that year.
-// Without rules for the year Tax fails with ErrInvalid.
 type Estimate struct {
 	// Income is what came in under the chosen categories this year so far, and Deductions what
 	// Deductible says. YearTax is Draft.Rate of the difference, carried on evenly to the end of the
 	// year, never below zero.
 	Income, Deductions, YearTax money.Money
+	// Missing are the currencies without an exchange rate. What came in or was spent in them is not in
+	// the estimate.
+	Missing []string
 	// Safe is SafePercent of last year's tax: 100, or 110 after an income above the limit of the
 	// rules. Sending that much avoids a penalty. It is nil when last year's tax is not known.
 	Safe        *money.Money
@@ -119,8 +130,12 @@ type TaxDraft struct {
 	IncomeCategoryIDs []string
 	// Rate is the tax rate in hundredths of a percent.
 	Rate *int
-	// LastTax and LastIncome are the tax and the income of the year before; nil when not known.
+	// LastTax and LastIncome are the tax and the income of the year before; nil when not known, or
+	// when the return was not for all twelve months.
 	LastTax, LastIncome *money.Money
+	// Separate says that a married person files a return of their own, for which the limit of
+	// Estimate.SafePercent is lower.
+	Separate bool
 	// Sent is what was sent for each of the four days.
 	Sent [4]*money.Money
 }
@@ -133,9 +148,9 @@ type TaxEdit struct {
 
 // Copy is a snapshot an earlier version of the app kept. Its figures are those of that day.
 type Copy struct {
+	// Name says which time and accounts it was about, in the words of that day.
 	ID, Name string
 	Kept     time.Time
-	From, To time.Time
 	In, Out  money.Money
 	// Left is In less Out.
 	Left              money.Money
