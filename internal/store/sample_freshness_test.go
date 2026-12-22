@@ -127,7 +127,8 @@ func TestSeasonalEventsFollowTheShiftedCalendar(t *testing.T) {
 // Prose that names a date must name the SHIFTED one, or the demo's own copy
 // contradicts its ledger.
 func TestDatedCopyFollowsTheShiftedTimeline(t *testing.T) {
-	now := time.Date(2028, time.May, 9, 0, 0, 0, 0, time.UTC)
+	// Far enough away that no month of the shifted story lies in a year it was written with.
+	now := time.Date(2032, time.May, 9, 0, 0, 0, 0, time.UTC)
 	ds := SampleDatasetAt(now)
 
 	var baby domain.Goal

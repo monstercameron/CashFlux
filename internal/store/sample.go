@@ -195,6 +195,8 @@ func SampleDatasetAt(now time.Time) Dataset {
 	babyDueLabel := babyDue.Format("Jan 2006")
 	babyDueMonth := babyDue.Format("January")
 	layoffLabel := date(2023, time.January, 1).Format("January 2006")
+	// Positions in options are named after the month they end in.
+	expires := func(name string, m time.Month) string { return name + " (" + date(2026, m, 1).Format("Jan") + ")" }
 	// Opening balances are stated as of the eve of the modeled history (July
 	// 2021); the 60 months of transactions then carry each account to "today".
 	// BalanceAsOf is when a balance was last CONFIRMED (the freshness anchor,
@@ -900,7 +902,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 	holdings := []domain.Holding{
 		{ID: "hold-401k-tdf", AccountID: k401, Name: "Target 2055 Fund", Shares: 412.6, CostBasisMinor: 1310000, CurrentPriceMinorPerShare: 4120, AssetClass: "Stocks", SecurityType: domain.SecurityMutualFund},
 		{ID: "hold-roth-vti", AccountID: roth, Ticker: "VTI", Name: "Vanguard Total Market ETF", Shares: 19.6, CostBasisMinor: 442000, CurrentPriceMinorPerShare: 29350, AssetClass: "Stocks", SecurityType: domain.SecurityETF},
-		{ID: "hold-wsb-nvda", AccountID: wsb, Ticker: "NVDA", Name: "NVDA calls (Jul)", Shares: 2, CostBasisMinor: 120000, CurrentPriceMinorPerShare: 132000, AssetClass: "Stocks", SecurityType: domain.SecurityStock},
+		{ID: "hold-wsb-nvda", AccountID: wsb, Ticker: "NVDA", Name: expires("NVDA calls", time.July), Shares: 2, CostBasisMinor: 120000, CurrentPriceMinorPerShare: 132000, AssetClass: "Stocks", SecurityType: domain.SecurityStock},
 		{ID: "hold-wsb-tsla", AccountID: wsb, Ticker: "TSLA", Name: "Tesla shares", Shares: 6, CostBasisMinor: 180000, CurrentPriceMinorPerShare: 25150, AssetClass: "Stocks", SecurityType: domain.SecurityStock},
 		{ID: "hold-wsb-gme", AccountID: wsb, Ticker: "GME", Name: "GameStop shares", Shares: 15, CostBasisMinor: 64000, CurrentPriceMinorPerShare: 2770, AssetClass: "Stocks", SecurityType: domain.SecurityStock},
 		{ID: "hold-wsb-pltr", AccountID: wsb, Ticker: "PLTR", Name: "Palantir shares", Shares: 12, CostBasisMinor: 50000, CurrentPriceMinorPerShare: 6790, AssetClass: "Stocks", SecurityType: domain.SecurityStock},
@@ -937,6 +939,15 @@ func SampleDatasetAt(now time.Time) Dataset {
 		return usd(paid)
 	}
 
+	// What the texts below say about the past is read from the ledger, too.
+	story := sampleStory{txns: txns, date: date, today: today}
+	openingChecking := usd(650000)
+	gapLow := story.lowest(checking, openingChecking.Amount, date(2023, time.February, 1), date(2023, time.May, 31))
+	gapLowLabel := fmt.Sprintf("$%d,%d00", gapLow/100_000, gapLow/10_000%10)
+	shipBy := func(days int) string { return today.AddDate(0, 0, days).Format("Jan 2") }
+	shopTables := append(story.shop(catBizInc, catBizExp), story.sideProjects(catSideProj),
+		story.spending(map[string][]string{"Dining": {catDining}, "Groceries": {catGroceries}, "Transport": {catTransport, catGas}}))
+
 	tinyPNG := []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d}
 
 	ds := Dataset{
@@ -945,7 +956,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 			{ID: priya, Name: "Priya Hartley", Color: "#f472b6"},
 		},
 		Accounts: []domain.Account{
-			{ID: checking, Name: "Joint Checking", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(650000), BalanceAsOf: asOf, LiquidityScore: 100, StabilityScore: 95, ExpectedReturnAPR: 0.1, Custom: map[string]any{"last4": "4821"}},
+			{ID: checking, Name: "Joint Checking", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: openingChecking, BalanceAsOf: asOf, LiquidityScore: 100, StabilityScore: 95, ExpectedReturnAPR: 0.1, Custom: map[string]any{"last4": "4821"}},
 			{ID: hysa, Name: "Joint Savings (HYSA)", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassAsset, Type: domain.TypeSavings, Currency: "USD", OpeningBalance: usd(1050000), BalanceAsOf: confirmed(time.June, 2), LiquidityScore: 90, StabilityScore: 98, ExpectedReturnAPR: 4.2},
 			{ID: k401, Name: "Marcus's 401(k)", OwnerID: marcus, Scope: domain.ScopeIndividual, Class: domain.ClassAsset, Type: domain.TypeRetirement, Currency: "USD", OpeningBalance: usd(850000), BalanceAsOf: confirmed(time.March, 31), LiquidityScore: 40, StabilityScore: 55, ExpectedReturnAPR: 7.5},
 			{ID: roth, Name: "Roth IRA", OwnerID: marcus, Scope: domain.ScopeIndividual, Class: domain.ClassAsset, Type: domain.TypeRetirement, Currency: "USD", OpeningBalance: usd(220000), BalanceAsOf: confirmed(time.March, 31), LiquidityScore: 45, StabilityScore: 60, ExpectedReturnAPR: 7.0},
@@ -1046,14 +1057,14 @@ func SampleDatasetAt(now time.Time) Dataset {
 			{ID: "goal-baby", Name: "Baby fund (due " + babyDueLabel + ")", Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, TargetAmount: usd(1200000), CurrentAmount: usd(320000), TargetDate: date(2026, time.December, 1), AccountID: hysa,
 				Allocations: []domain.GoalAllocation{{AccountID: hysa, Amount: usd(300000)}, {AccountID: checking, Amount: usd(200000)}}},
 			{ID: "goal-emergency", Name: "Emergency fund (3 months)", Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, TargetAmount: usd(1500000), CurrentAmount: usd(480000), TargetDate: date(2027, time.June, 1), AccountID: hysa,
-				Notes:       "The 2023 layoff drained us to $7,500 — never again. 3 months = ~$15k. Bump the auto-transfer to $400/mo once the car loan's gone.",
+				Notes:       "The layoff in " + layoffLabel + " took our savings down to $7,700. 3 months of what has to be paid = ~$15k. Bump the auto-transfer to $400/mo once the car loan's gone.",
 				Allocations: []domain.GoalAllocation{{AccountID: hysa, Amount: usd(250000)}}},
 			{ID: "goal-studentloan", Name: "Pay off Priya's student loan", Scope: domain.ScopeIndividual, OwnerID: priya, TargetAmount: usd(3800000), CurrentAmount: paidInto(sloan), TargetDate: date(2029, time.December, 1)},
 			{ID: "goal-car", Name: "Pay off Marcus's car loan", Scope: domain.ScopeIndividual, OwnerID: marcus, TargetAmount: usd(3800000), CurrentAmount: paidInto(carM), TargetDate: date(2030, time.January, 1)},
 		},
 		Tasks: []domain.Task{
 			{ID: "task-card", Title: "Pay down the credit card balance", Notes: "We're carrying a balance — pay more than the minimum this month.", Status: domain.StatusOpen, Priority: domain.PriorityHigh, Due: date(2026, time.June, 22), RelatedType: domain.RelatedAccount, RelatedID: card, MemberID: marcus, Source: domain.SourceManual},
-			{ID: "task-emergency", Title: "Rebuild the emergency fund — we've been through one layoff already", Notes: "The 2023 layoff drained savings to $7,500 and checking almost hit zero. Aim for 3 months of expenses before the baby comes — the $200/mo transfers aren't enough on their own.", Status: domain.StatusOpen, Priority: domain.PriorityHigh, Due: date(2026, time.August, 1), RelatedType: domain.RelatedGoal, RelatedID: "goal-emergency", MemberID: marcus, Source: domain.SourceManual},
+			{ID: "task-emergency", Title: "Rebuild the emergency fund — we've been through one layoff already", Notes: "The layoff took savings down to $7,700 and checking to about " + gapLowLabel + ". Aim for 3 months of what has to be paid before the baby comes — the monthly transfers aren't enough on their own.", Status: domain.StatusOpen, Priority: domain.PriorityHigh, Due: date(2026, time.August, 1), RelatedType: domain.RelatedGoal, RelatedID: "goal-emergency", MemberID: marcus, Source: domain.SourceManual},
 			{ID: "task-baby-budget", Title: "Set up the nursery and finalize baby budget", Status: domain.StatusOpen, Priority: domain.PriorityHigh, Due: date(2026, time.October, 1), RelatedType: domain.RelatedGoal, RelatedID: "goal-baby", MemberID: priya, Source: domain.SourceManual},
 			{ID: "task-dining-budget", Title: "Dining is way over budget — let's cut back", Status: domain.StatusOpen, Priority: domain.PriorityMedium, RelatedType: domain.RelatedBudget, RelatedID: "bud-dining", MemberID: marcus, Source: domain.SourceAI},
 			// Follow-ups pinned to a few budgets (Task.RelatedType=budget) — they surface in the
@@ -1080,7 +1091,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 			// above become actionable: each shows on the ledger as an "open/total" chip that
 			// hover-previews these to-dos and links back here. A couple of charges carry more
 			// than one so the chip reads "1/2" / "2/2" and the popover lists several.
-			{ID: "task-fu-masterclass", Title: "Dispute the MasterClass charge — we cancelled in January", Notes: "It billed a month after we cancelled. Screenshot the cancellation email before disputing.", Status: domain.StatusOpen, Priority: domain.PriorityHigh, Due: date(2026, time.July, 10), RelatedType: domain.RelatedTransaction, RelatedID: "tx-masterclass-late-2025-02", MemberID: marcus, Source: domain.SourceAI},
+			{ID: "task-fu-masterclass", Title: "Dispute the MasterClass charge — we cancelled in " + story.day(2025, time.January, 5, "January"), Notes: "It billed a month after we cancelled. Screenshot the cancellation email before disputing.", Status: domain.StatusOpen, Priority: domain.PriorityHigh, Due: date(2026, time.July, 10), RelatedType: domain.RelatedTransaction, RelatedID: "tx-masterclass-late-2025-02", MemberID: marcus, Source: domain.SourceAI},
 			{ID: "task-fu-doordash", Title: "Get the duplicate DoorDash charge reversed", Notes: "Wingstop hit the card twice on the same day — dispute the second one.", Status: domain.StatusOpen, Priority: domain.PriorityMedium, Due: date(2026, time.July, 8), RelatedType: domain.RelatedTransaction, RelatedID: "tx-dup-doordash-2026-06-a", MemberID: marcus, Source: domain.SourceNudge},
 			{ID: "task-fu-pharmacy", Title: "Submit the prenatal-vitamin receipt to the HSA", Notes: "Riverside Pharmacy — reimbursable from the HSA. Receipt is attached to the charge.", Status: domain.StatusOpen, Priority: domain.PriorityMedium, Due: date(2026, time.July, 15), RelatedType: domain.RelatedTransaction, RelatedID: "tx-receipt-pharmacy-2026-06", MemberID: priya, Source: domain.SourceManual},
 			{ID: "task-fu-amazon", Title: "Confirm the Amazon refund landed on the card", Status: domain.StatusDone, Priority: domain.PriorityLow, RelatedType: domain.RelatedTransaction, RelatedID: "tx-return-2026-03", MemberID: priya, Source: domain.SourceManual},
@@ -1131,27 +1142,27 @@ func SampleDatasetAt(now time.Time) Dataset {
 			{ID: "rule-instacart", Match: "instacart", SetCategoryID: catGroceries},
 		},
 		Documents: []domain.Document{
-			{ID: "doc-statement", Filename: "checking-2026-05.csv", Kind: domain.DocCSV, UploadedAt: date(2026, time.June, 1), AccountID: checking, MemberID: marcus, Status: domain.DocImported, Extracted: []domain.DocumentRow{
-				{Date: "2026-05-06", Description: "Greenfield Market", Amount: "-214.30", Category: "Groceries"},
-				{Date: "2026-05-08", Description: "Riverside Imaging", Amount: "-220.00", Category: "Baby & Childcare"},
+			{ID: "doc-statement", Filename: "checking-" + story.day(2026, time.May, 1, "2006-01") + ".csv", Kind: domain.DocCSV, UploadedAt: date(2026, time.June, 1), AccountID: checking, MemberID: marcus, Status: domain.DocImported, Extracted: []domain.DocumentRow{
+				{Date: story.day(2026, time.May, 6, time.DateOnly), Description: "Greenfield Market", Amount: "-214.30", Category: "Groceries"},
+				{Date: story.day(2026, time.May, 8, time.DateOnly), Description: "Riverside Imaging", Amount: "-220.00", Category: "Baby & Childcare"},
 			}},
 			{ID: "doc-receipt", Filename: "nobu-receipt.png", Kind: domain.DocImage, UploadedAt: date(2026, time.February, 22), AccountID: card, MemberID: marcus, Status: domain.DocExtracted, Extracted: []domain.DocumentRow{
-				{Date: "2026-02-22", Description: "Nobu — Anniversary dinner", Amount: "-240.00", Category: "Dining"},
+				{Date: story.day(2026, time.February, 22, time.DateOnly), Description: "Nobu — Anniversary dinner", Amount: "-240.00", Category: "Dining"},
 			}},
 			{ID: "doc-pending", Filename: "ob-receipt.jpg", Kind: domain.DocImage, UploadedAt: date(2026, time.June, 11), MemberID: priya, Status: domain.DocPending},
 			// Receipt scans behind the recent document-sourced transactions above.
-			{ID: "doc-grocery", Filename: "greenfield-receipt.png", Kind: domain.DocImage, UploadedAt: date(2026, time.June, 22), AccountID: card, MemberID: priya, Status: domain.DocExtracted, Extracted: []domain.DocumentRow{{Date: "2026-06-22", Description: "Greenfield Market", Amount: "-142.80", Category: "Groceries"}}},
-			{ID: "doc-pharmacy", Filename: "pharmacy-receipt.png", Kind: domain.DocImage, UploadedAt: date(2026, time.June, 18), AccountID: card, MemberID: priya, Status: domain.DocExtracted, Extracted: []domain.DocumentRow{{Date: "2026-06-18", Description: "Riverside Pharmacy", Amount: "-48.20", Category: "Health & Fitness"}}},
-			{ID: "doc-hardware", Filename: "hardware-receipt.png", Kind: domain.DocImage, UploadedAt: date(2026, time.June, 9), AccountID: checking, MemberID: marcus, Status: domain.DocExtracted, Extracted: []domain.DocumentRow{{Date: "2026-06-09", Description: "Bishop's Hardware", Amount: "-86.50", Category: "Shopping"}}},
-			{ID: "doc-dining", Filename: "pho-receipt.png", Kind: domain.DocImage, UploadedAt: date(2026, time.June, 5), AccountID: card, MemberID: marcus, Status: domain.DocExtracted, Extracted: []domain.DocumentRow{{Date: "2026-06-05", Description: "Pho Saigon", Amount: "-31.40", Category: "Dining"}}},
+			{ID: "doc-grocery", Filename: "greenfield-receipt.png", Kind: domain.DocImage, UploadedAt: date(2026, time.June, 22), AccountID: card, MemberID: priya, Status: domain.DocExtracted, Extracted: []domain.DocumentRow{{Date: story.day(2026, time.June, 22, time.DateOnly), Description: "Greenfield Market", Amount: "-142.80", Category: "Groceries"}}},
+			{ID: "doc-pharmacy", Filename: "pharmacy-receipt.png", Kind: domain.DocImage, UploadedAt: date(2026, time.June, 18), AccountID: card, MemberID: priya, Status: domain.DocExtracted, Extracted: []domain.DocumentRow{{Date: story.day(2026, time.June, 18, time.DateOnly), Description: "Riverside Pharmacy", Amount: "-48.20", Category: "Health & Fitness"}}},
+			{ID: "doc-hardware", Filename: "hardware-receipt.png", Kind: domain.DocImage, UploadedAt: date(2026, time.June, 9), AccountID: checking, MemberID: marcus, Status: domain.DocExtracted, Extracted: []domain.DocumentRow{{Date: story.day(2026, time.June, 9, time.DateOnly), Description: "Bishop's Hardware", Amount: "-86.50", Category: "Shopping"}}},
+			{ID: "doc-dining", Filename: "pho-receipt.png", Kind: domain.DocImage, UploadedAt: date(2026, time.June, 5), AccountID: card, MemberID: marcus, Status: domain.DocExtracted, Extracted: []domain.DocumentRow{{Date: story.day(2026, time.June, 5, time.DateOnly), Description: "Pho Saigon", Amount: "-31.40", Category: "Dining"}}},
 		},
 		SavedInsights: []domain.SavedInsight{
-			{ID: "insight-dining", Text: "Dining is your biggest leak: it runs roughly $250–$400 over the $300 monthly budget almost every month — about $3,500/year you could redirect to the baby fund or the car loan.", CreatedAt: date(2026, time.May, 2)},
-			{ID: "insight-runway", Text: "Most of your cushion is sitting in checking, earning nothing. Moving the balance above one month of expenses into the HYSA would fund the rest of the emergency goal and start earning ~4%, without changing anything you actually spend. With the baby due in " + babyDueMonth + ", that is the easiest money on the table.", CreatedAt: date(2026, time.June, 5)},
+			{ID: "insight-dining", Text: "Dining is your biggest leak: it runs roughly $150–$450 over the $300 monthly budget every month — about $3,300/year you could redirect to the baby fund or the car loan.", CreatedAt: date(2026, time.May, 2)},
+			{ID: "insight-runway", Text: "Most of your cushion is sitting in checking, earning nothing. Moving the balance above one month of expenses into the HYSA would fund the rest of the emergency goal, without changing anything you actually spend. With the baby due in " + babyDueMonth + ", that is the easiest money on the table.", CreatedAt: date(2026, time.June, 5)},
 			{ID: "insight-debt", Text: "Between the two car loans, the student loan, and the card, debt payments are over $1,600/month. Paying the card down first (25% APR) saves the most interest.", CreatedAt: date(2026, time.June, 6)},
-			{ID: "insight-jobloss", Text: "You've lived this before: when Marcus was laid off in " + layoffLabel + ", checking bottomed out near $1,200 and you drew down savings for months. The cushion is in much better shape now — the thing that has not changed is the debt load, which is what turned four months out of work into a year of catching up.", CreatedAt: date(2026, time.June, 8)},
+			{ID: "insight-jobloss", Text: "You've lived this before: when Marcus was laid off in " + layoffLabel + ", checking went down to about " + gapLowLabel + " and you took $1,800 out of savings. The cushion is in much better shape now. The debts are not: two car loans have come on top since then, so the same four months would cost more today.", CreatedAt: date(2026, time.June, 8)},
 			{ID: "insight-uncategorized", Text: "There are dozens of imported transactions with raw bank names (VENMO, PAYPAL, ZELLE, STEAM…) still uncategorized. Adding three or four rules — or running the Smart+ scan — would clean most of them up and make every report more accurate.", CreatedAt: date(2026, time.June, 20)},
-			{ID: "insight-streak", Text: "The spring-2024 brokerage streak (+$13,300 over four months) worked out because you took profits — the $8,000 you moved to savings is most of what later covered the car down payments. The habit worth keeping is the cash-out, not the streak.", CreatedAt: date(2026, time.June, 14)},
+			{ID: "insight-streak", Text: "The brokerage streak from " + story.day(2024, time.February, 1, "January") + " to " + story.day(2024, time.May, 1, "January 2006") + " (+$13,300 over four months) worked out because you took profits — the $8,000 you moved to savings later covered both car down payments. The habit worth keeping is the cash-out, not the streak.", CreatedAt: date(2026, time.June, 14)},
 		},
 		Recurring: []domain.Recurring{
 			{ID: "rec-salary", Label: "Paycheck (net)", Amount: usd(470000), Cadence: domain.CadenceMonthly, NextDue: nextMonthly(1), AccountID: checking, CategoryID: catSalary, Autopost: true},
@@ -1238,7 +1249,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 					{ID: "w-pb-recent", ColSpan: 2, RowSpan: 2},
 				},
 				Widgets: []domain.PageWidget{
-					{ID: "w-pb-note", Type: "text", Title: "About the shop", Config: widgetcfg.Config{"text": "### 🧵 Priya's Handmade Co.\nA small **Etsy + Shopify** shop selling hand-poured candles and knitwear, open since **November 2021**. Revenue has climbed from **~$60/mo** in the first winter to about **$1,100/mo** now — it even carried groceries through Marcus's 2023 layoff. Most of the profit sweeps to the household as a monthly **owner's draw**.\n\n**This month at a glance**\n- Net margin **~65%**, avg order value **$22.40**, sales tax accruing **$118** (Q2).\n- **4 orders to fulfill**, **3 supplies low** (soy wax, jars, boxes — reorder).\n- Channels: Etsy 59% · Shopify 33% · local market 8%.\n\nEverything below is what a one-person shop actually tracks: P&L, best-sellers, cost breakdown, stock levels, fulfillment queue, and tax set-aside."}},
+					{ID: "w-pb-note", Type: "text", Title: "About the shop", Config: widgetcfg.Config{"text": "### 🧵 Priya's Handmade Co.\nA small **Etsy + Shopify** shop selling hand-poured candles and knitwear, open since **" + story.day(2021, time.November, 1, "January 2006") + "**. Revenue has climbed from **~$140/mo** in the first winter to about **$1,100/mo** now — it even paid for most of the groceries through Marcus's layoff. Most of the profit sweeps to the household as a monthly **owner's draw**.\n\n**" + story.day(2026, time.June, 1, "January") + " at a glance**\n- Net margin **over 80%**, avg order value **~$22.50**, sales tax set aside **$44**.\n- **4 orders to fulfill**, **3 supplies low** (soy wax, jars, boxes — reorder).\n- Channels: Etsy 59% · Shopify 33% · local market 8%.\n\nEverything below is what a one-person shop actually tracks: P&L, best-sellers, cost breakdown, stock levels, fulfillment queue, and tax set-aside."}},
 					{ID: "w-pb-rev", Type: "chart", Title: "Shop revenue (live, 12 months)", Spec: &domain.WidgetSpec{SchemaVersion: domain.WidgetSpecVersion, ID: "w-pb-rev", Kind: domain.KindChart, Title: "Shop revenue (live, 12 months)", Pipeline: &domain.Pipeline{Source: domain.Source{Kind: domain.SourceSeries, Series: domain.SeriesSpec{Metric: "flow", Months: 12, Filter: "cat:cat-business-income"}}}}},
 					{ID: "w-pb-orders", Type: "image", Title: "Orders by month", Config: widgetcfg.Config{}, Binding: domain.WidgetBinding{ArtifactID: "art-shop-orders"}},
 					{ID: "w-pb-costs-live", Type: "chart", Title: "Shop costs (live, 12 months)", Spec: &domain.WidgetSpec{SchemaVersion: domain.WidgetSpecVersion, ID: "w-pb-costs-live", Kind: domain.KindChart, Title: "Shop costs (live, 12 months)", Pipeline: &domain.Pipeline{Source: domain.Source{Kind: domain.SourceSeries, Series: domain.SeriesSpec{Metric: "flow", Months: 12, Filter: "cat:cat-business-expense", Abs: true}}}}},
@@ -1271,7 +1282,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 					{ID: "w-mh-recent", ColSpan: 2, RowSpan: 2},
 				},
 				Widgets: []domain.PageWidget{
-					{ID: "w-mh-note", Type: "text", Title: "Hobbies & side projects", Config: widgetcfg.Config{"text": "### 🚀 Marcus's playground\nWhere the side income and the *risky fun* live.\n\n**Side projects** — a couple of apps plus freelance gigs. Lumpy income, and the thing that kept him sane (and paid) during the **2023 layoff**.\n\n**The brokerage** — five years of honest history: crypto bought at the **Nov 2021 top** and capitulated in the crash (−$4,200 realized), a dead-quiet 2023 (no gambling money while unemployed), then the **spring-2024 hot streak** — four straight green months, +$13,300 — and, for once, profits actually taken: **$8k moved to savings**. Current positions below — decidedly mixed.\n\n> 🧠 Rule of thumb: only money he can afford to lose goes into the Stonks account — it stays hobby-sized on purpose. It is **not** the retirement plan."}},
+					{ID: "w-mh-note", Type: "text", Title: "Hobbies & side projects", Config: widgetcfg.Config{"text": "### 🚀 Marcus's playground\nWhere the side income and the *risky fun* live.\n\n**Side projects** — a couple of apps plus freelance gigs. Lumpy income, and the thing that kept him sane (and paid) during the **layoff**.\n\n**The brokerage** — five years of honest history: crypto bought at the **" + story.day(2021, time.November, 1, "Jan 2006") + " top** and capitulated in the crash (−$4,200 realized), nothing at all while he was out of work, then the **hot streak of " + story.day(2024, time.May, 1, "January 2006") + "** — four straight green months, +$13,300 — and, for once, profits actually taken: **$8k moved to savings**. Current positions below — decidedly mixed.\n\n> 🧠 Rule of thumb: only money he can afford to lose goes into the Stonks account — it stays hobby-sized on purpose. It is **not** the retirement plan."}},
 					{ID: "w-mh-wsbval", Type: "image", Title: "WSB account value (the rollercoaster)", Config: widgetcfg.Config{}, Binding: domain.WidgetBinding{ArtifactID: "art-wsb-value"}},
 					{ID: "w-mh-sideproj", Type: "chart", Title: "Side-project income (live — by custom field)", Spec: &domain.WidgetSpec{SchemaVersion: domain.WidgetSpecVersion, ID: "w-mh-sideproj", Kind: domain.KindChart, Title: "Side-project income (live — by custom field)", Pipeline: &domain.Pipeline{Source: domain.Source{Kind: domain.SourceSeries, Series: domain.SeriesSpec{Metric: "flow", Months: 24, Filter: "cf:project=Side hustle"}}}}},
 					{ID: "w-mh-networth", Type: "kpi", Title: "Net worth", Spec: &domain.WidgetSpec{SchemaVersion: domain.WidgetSpecVersion, ID: "w-mh-networth", Kind: domain.KindKPI, Title: "Net worth", Scalar: &domain.ScalarBind{Expr: "net_worth", Format: "currency", Sub: "assets minus debts, today"}}},
@@ -1287,84 +1298,40 @@ func SampleDatasetAt(now time.Time) Dataset {
 			{ID: "art-pharmacy", Name: "pharmacy-receipt.png", Kind: "image", MIME: "image/png", Bytes: tinyPNG, Size: len(tinyPNG), CreatedAt: date(2026, time.June, 18)},
 			{ID: "art-hardware", Name: "hardware-receipt.png", Kind: "image", MIME: "image/png", Bytes: tinyPNG, Size: len(tinyPNG), CreatedAt: date(2026, time.June, 9)},
 			{ID: "art-dining", Name: "pho-receipt.png", Kind: "image", MIME: "image/png", Bytes: tinyPNG, Size: len(tinyPNG), CreatedAt: date(2026, time.June, 5)},
-			{ID: "art-spending", Name: "spending-by-category.csv", Kind: "csv", Columns: []string{"Category", "This month", "Average"}, Rows: [][]string{
-				{"Dining", "540.00", "470.00"},
-				{"Groceries", "412.00", "395.00"},
-				{"Transport", "1186.00", "1190.00"},
-			}, CreatedAt: date(2026, time.June, 1)},
-			// Priya's shop sales by month — backs the Table widget on her business page.
-			{ID: "art-shop-sales", Name: "shop-sales-by-month.csv", Kind: "csv", Columns: []string{"Month", "Revenue", "Orders", "Net"}, Rows: [][]string{
-				{"Jan 2026", "$1,012", "45", "$718"},
-				{"Feb 2026", "$1,031", "46", "$730"},
-				{"Mar 2026", "$1,058", "47", "$752"},
-				{"Apr 2026", "$1,076", "48", "$772"},
-				{"May 2026", "$1,091", "50", "$766"},
-				{"Jun 2026", "$1,108", "49", "$791"},
-			}, CreatedAt: date(2026, time.June, 1)},
 			// Marcus's WSB positions — backs the Table widget on his hobbies page.
 			{ID: "art-wsb", Name: "wsb-positions.csv", Kind: "csv", Columns: []string{"Position", "Cost basis", "Current value", "P&L"}, Rows: [][]string{
-				{"NVDA calls (Jul)", "$1,200", "$2,640", "+$1,440"},
+				{expires("NVDA calls", time.July), "$1,200", "$2,640", "+$1,440"},
 				{"TSLA shares", "$1,800", "$1,510", "-$290"},
 				{"GME shares", "$640", "$415", "-$225"},
-				{"SPY puts (Aug)", "$900", "$120", "-$780"},
+				{expires("SPY puts", time.August), "$900", "$120", "-$780"},
 				{"PLTR shares", "$500", "$815", "+$315"},
 			}, CreatedAt: date(2026, time.June, 12)},
 
-			// --- SVG chart artifacts (rendered as <img>) for the showcase pages ---
-			// Priya: shop revenue (bar) and orders (bar).
-			func() domain.Artifact {
-				b := svgBarChart("Shop revenue by month", "#10b981",
-					[]string{"Jan", "Feb", "Mar", "Apr", "May", "Jun"},
-					[]float64{1012, 1031, 1058, 1076, 1091, 1108}, dollarsLab)
-				return domain.Artifact{ID: "art-shop-rev", Name: "shop-revenue.svg", Kind: "image", MIME: "image/svg+xml", Bytes: b, Size: len(b), CreatedAt: date(2026, time.June, 1)}
-			}(),
-			func() domain.Artifact {
-				b := svgBarChart("Orders per month", "#22d3ee",
-					[]string{"Jan", "Feb", "Mar", "Apr", "May", "Jun"},
-					[]float64{45, 46, 47, 48, 50, 49}, intLab)
-				return domain.Artifact{ID: "art-shop-orders", Name: "shop-orders.svg", Kind: "image", MIME: "image/svg+xml", Bytes: b, Size: len(b), CreatedAt: date(2026, time.June, 1)}
-			}(),
-			// Marcus: WSB account value over time (line — the rollercoaster) and
-			// side-project revenue (bar).
+			// Marcus: WSB account value over time (line — the rollercoaster).
 			func() domain.Artifact {
 				b := svgLineChart("Brokerage value — five years", "#a78bfa",
-					[]string{"Jul 21", "Jan 22", "Jul 22", "Jan 23", "Jul 23", "Jan 24", "May 24", "Jul 24", "Jul 25", "Jun 26"},
+					[]string{
+						story.day(2021, time.July, 1, "Jan 06"), story.day(2022, time.January, 1, "Jan 06"), story.day(2022, time.July, 1, "Jan 06"), story.day(2023, time.January, 1, "Jan 06"), story.day(2023, time.July, 1, "Jan 06"),
+						story.day(2024, time.January, 1, "Jan 06"), story.day(2024, time.May, 1, "Jan 06"), story.day(2024, time.July, 1, "Jan 06"), story.day(2025, time.July, 1, "Jan 06"), story.day(2026, time.June, 1, "Jan 06"),
+					},
 					[]float64{550, 4830, 80, 350, 220, 790, 14090, 6070, 6730, 8190}, dollarsLab)
 				return domain.Artifact{ID: "art-wsb-value", Name: "wsb-value.svg", Kind: "image", MIME: "image/svg+xml", Bytes: b, Size: len(b), CreatedAt: date(2026, time.June, 12)}
 			}(),
-			func() domain.Artifact {
-				b := svgBarChart("Side-project revenue", "#16a34a",
-					[]string{"Jan", "Feb", "Mar", "Apr", "May", "Jun"},
-					[]float64{220, 0, 310, 90, 480}, dollarsLab)
-				return domain.Artifact{ID: "art-sideproj", Name: "sideproject-revenue.svg", Kind: "image", MIME: "image/svg+xml", Bytes: b, Size: len(b), CreatedAt: date(2026, time.June, 1)}
-			}(),
-
-			// --- Priya's Business: operational artifacts a small shop tracks ---
-			// Profit & loss by month.
-			{ID: "art-shop-pnl", Name: "shop-pnl.csv", Kind: "csv", Columns: []string{"Month", "Revenue", "COGS", "Fees", "Net"}, Rows: [][]string{
-				{"Jan 2026", "$1,012", "$253", "$101", "$658"},
-				{"Feb 2026", "$1,031", "$258", "$103", "$670"},
-				{"Mar 2026", "$1,058", "$264", "$106", "$688"},
-				{"Apr 2026", "$1,076", "$269", "$108", "$699"},
-				{"May 2026", "$1,091", "$273", "$109", "$709"},
-				{"Jun 2026", "$1,108", "$277", "$111", "$720"},
-			}, CreatedAt: date(2026, time.June, 1)},
 			// Best-selling products.
-			{ID: "art-shop-products", Name: "top-products.csv", Kind: "csv", Columns: []string{"Product", "Units (mo)", "Revenue", "Margin"}, Rows: [][]string{
-				{"Lavender soy candle", "31", "$465", "72%"},
-				{"Chunky knit beanie", "12", "$300", "64%"},
-				{"Eucalyptus candle", "9", "$144", "70%"},
-				{"Wool scarf", "4", "$120", "61%"},
-				{"Gift set (candle + card)", "5", "$175", "66%"},
+			{ID: "art-shop-products", Name: "top-products.csv", Kind: "csv", Columns: []string{"Product", "Units (mo)", "Sales before fees", "Margin"}, Rows: [][]string{
+				{"Lavender soy candle", "31", "$465", "88%"},
+				{"Chunky knit beanie", "12", "$300", "83%"},
+				{"Eucalyptus candle", "9", "$144", "87%"},
+				{"Wool scarf", "4", "$120", "81%"},
+				{"Gift set (candle + card)", "5", "$175", "84%"},
 			}, CreatedAt: date(2026, time.June, 1)},
 			// Cost breakdown for the month.
-			{ID: "art-shop-costs", Name: "cost-breakdown.csv", Kind: "csv", Columns: []string{"Cost", "This month", "% of rev"}, Rows: [][]string{
-				{"Materials (wax, wool, oils)", "$198", "18%"},
-				{"Shipping & postage", "$86", "8%"},
-				{"Packaging & labels", "$41", "4%"},
-				{"Etsy + Shopify fees", "$110", "10%"},
-				{"Software (Shopify)", "$39", "4%"},
-				{"Marketing (ads)", "$30", "3%"},
+			{ID: "art-shop-costs", Name: "cost-breakdown.csv", Kind: "csv", Columns: []string{"Cost", story.day(2026, time.June, 1, "January"), "% of rev"}, Rows: [][]string{
+				{"Materials (wax, wool, oils)", "$96", "8%"},
+				{"Shipping & postage", "$48", "4%"},
+				{"Packaging & labels", "$19", "2%"},
+				{"Software (Shopify)", "$39", "3%"},
+				{"Marketing (ads)", "$12", "1%"},
 			}, CreatedAt: date(2026, time.June, 1)},
 			// Inventory / stock with low-stock flags.
 			{ID: "art-shop-inventory", Name: "inventory.csv", Kind: "csv", Columns: []string{"Item", "On hand", "Reorder at", "Status"}, Rows: [][]string{
@@ -1377,36 +1344,22 @@ func SampleDatasetAt(now time.Time) Dataset {
 			}, CreatedAt: date(2026, time.June, 1)},
 			// Sales by channel.
 			{ID: "art-shop-channels", Name: "sales-by-channel.csv", Kind: "csv", Columns: []string{"Channel", "Orders", "Revenue", "Share"}, Rows: [][]string{
-				{"Etsy", "29", "$648", "59%"},
-				{"Shopify (own site)", "14", "$361", "33%"},
-				{"Local market", "6", "$87", "8%"},
+				{"Etsy", "30", "$680.50", "59%"},
+				{"Shopify (own site)", "15", "$380.70", "33%"},
+				{"Local market", "6", "$92.30", "8%"},
 			}, CreatedAt: date(2026, time.June, 1)},
 			// Open orders to fulfill.
 			{ID: "art-shop-fulfillment", Name: "to-fulfill.csv", Kind: "csv", Columns: []string{"Order", "Item", "Status", "Ship by"}, Rows: [][]string{
-				{"#1042", "Lavender candle ×2", "Packed", "Jun 13"},
-				{"#1043", "Chunky beanie", "Making", "Jun 14"},
-				{"#1044", "Gift set", "Awaiting wax", "Jun 16"},
-				{"#1045", "Wool scarf", "Packed", "Jun 14"},
+				{"#1042", "Lavender candle ×2", "Packed", shipBy(1)},
+				{"#1043", "Chunky beanie", "Making", shipBy(2)},
+				{"#1044", "Gift set", "Awaiting wax", shipBy(4)},
+				{"#1045", "Wool scarf", "Packed", shipBy(2)},
 			}, CreatedAt: date(2026, time.June, 12)},
-			// Tax set-aside (sales tax collected, owed quarterly).
-			{ID: "art-shop-tax", Name: "tax-set-aside.csv", Kind: "csv", Columns: []string{"Quarter", "Sales tax collected", "Set aside", "Status"}, Rows: [][]string{
-				{"Q1 2026", "$142", "$142", "Filed"},
-				{"Q2 2026 (so far)", "$118", "$118", "Accruing"},
+			// Tax set-aside (sales tax collected, owed every month).
+			{ID: "art-shop-tax", Name: "tax-set-aside.csv", Kind: "csv", Columns: []string{"Month", "Sales tax collected", "Set aside", "Status"}, Rows: [][]string{
+				{story.day(2026, time.May, 1, "Jan 2006"), "$41", "$41", "Filed"},
+				{story.day(2026, time.June, 1, "Jan 2006"), "$44", "$44", "Set aside"},
 			}, CreatedAt: date(2026, time.June, 1)},
-			// Average order value trend (line chart).
-			func() domain.Artifact {
-				b := svgLineChart("Avg order value", "#f59e0b",
-					[]string{"Jan", "Feb", "Mar", "Apr", "May", "Jun"},
-					[]float64{22.8, 22.3, 22.4, 22.1, 22.4}, dollarsLab)
-				return domain.Artifact{ID: "art-shop-aov", Name: "shop-aov.svg", Kind: "image", MIME: "image/svg+xml", Bytes: b, Size: len(b), CreatedAt: date(2026, time.June, 1)}
-			}(),
-			// Margin % trend (line chart).
-			func() domain.Artifact {
-				b := svgLineChart("Net margin %", "#10b981",
-					[]string{"Jan", "Feb", "Mar", "Apr", "May", "Jun"},
-					[]float64{65, 65, 65, 65, 65}, intLab)
-				return domain.Artifact{ID: "art-shop-margin", Name: "shop-margin.svg", Kind: "image", MIME: "image/svg+xml", Bytes: b, Size: len(b), CreatedAt: date(2026, time.June, 1)}
-			}(),
 		},
 		Workflows: []workflow.Workflow{
 			{ID: "wf-flag-big", Name: "Flag large purchases", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded}, Condition: "txn_abs > 200", Actions: []workflow.Action{{Kind: workflow.ActionFlagReview}}},
@@ -1449,8 +1402,8 @@ func SampleDatasetAt(now time.Time) Dataset {
 				{ID: "cm-2", Role: "assistant", Text: "Your biggest controllable categories are dining (~$540/mo, well over the $300 budget), the two car payments (~$1,100/mo combined), and travel. Dining is the easiest lever — trimming it by half would free up ~$270 a month for the baby fund.", CreatedAt: date(2026, time.May, 28)},
 			}},
 			{ID: "conv-baby", Title: "Can we afford the baby?", Named: true, CreatedAt: date(2026, time.June, 6), UpdatedAt: date(2026, time.June, 6), Messages: []domain.ChatMessage{
-				{ID: "cm-3", Role: "user", Text: "With the baby coming in December, are we going to be okay?", CreatedAt: date(2026, time.June, 6)},
-				{ID: "cm-4", Role: "assistant", Text: "It's tight but workable. The biggest risks are the thin emergency fund (~1.5 months) and dining overspend. If you redirect the dining excess and a bit of the stonks deposits to the baby and emergency funds, you'll be in much steadier shape by the due date.", CreatedAt: date(2026, time.June, 6)},
+				{ID: "cm-3", Role: "user", Text: "With the baby coming in " + babyDueMonth + ", are we going to be okay?", CreatedAt: date(2026, time.June, 6)},
+				{ID: "cm-4", Role: "assistant", Text: "It's tight but workable. The biggest risks are the thin emergency fund (about one month) and dining overspend. If you redirect the dining excess and a bit of the stonks deposits to the baby and emergency funds, you'll be in much steadier shape by the due date.", CreatedAt: date(2026, time.June, 6)},
 			}},
 		},
 		// A short audit trail so the audit/undo view has real history to show.
@@ -1479,6 +1432,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 	// and set the baseline a bit higher, so the card shows real, sensible progress.
 	// Use the bulk balance helper so this derivation scans the generated ledger
 	// once, rather than once for every included liability account.
+	ds.Artifacts = append(ds.Artifacts, shopTables...)
 	ds.Settings.PayoffBaseline = samplePayoffBaseline(ds.Accounts, ds.Transactions, date(2025, time.September, 1))
 
 	return ds
