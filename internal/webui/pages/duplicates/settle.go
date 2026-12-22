@@ -98,7 +98,7 @@ func (d *deck) panel(ctx context.Context, common kit.Common, now rx.Getter[dupli
 		Body: func(ctx context.Context) h.Node {
 			return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
 				func(ctx context.Context) h.Node {
-					return sentences(func(t *rx.Track) []design.Sentence { g := now(t); return reasons(ctx, g.Group, g.Today) })
+					return sentences(func(t *rx.Track) []design.Sentence { return reasons(ctx, now(t)) })
 				},
 				func(context.Context) h.Node { return changedNote(c.changed) },
 				func(ctx context.Context) h.Node { return d.tickList(ctx, now) },
@@ -128,7 +128,7 @@ func sentences(get rx.Getter[[]design.Sentence]) h.Node {
 // changedNote says that somebody else changed the group meanwhile.
 func changedNote(changed *rx.Signal[bool]) h.Node {
 	return h.If(changed.Get, func(ctx context.Context) h.Node {
-		return widgets.Alert(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Text: kit.Msg("web.duplicates.changed"), Live: true})
+		return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Text: kit.Msg("web.duplicates.changed"), Live: true})
 	})
 }
 
@@ -155,7 +155,7 @@ func warnings(ctx context.Context, now rx.Getter[duplicates.Comparison]) h.Node 
 		var items []func(context.Context) h.Node
 		for _, w := range warningsOf(ctx, now(rx.Untracked())) {
 			items = append(items, func(ctx context.Context) h.Node {
-				return widgets.Alert(ctx, widgets.AlertOpts{
+				return design.Notice(ctx, widgets.AlertOpts{
 					Tone: widgets.ToneWarning, Text: kit.Msg("web.duplicates."+w.key, i18n.Str("account", w.account), i18n.Str("day", w.day)),
 					Actions: []widgets.Action{{ID: w.key, Label: kit.Msg("web.duplicates." + w.key + ".do"), Variant: kit.Secondary, Href: w.href}},
 				})

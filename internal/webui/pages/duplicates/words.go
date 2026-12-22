@@ -104,7 +104,7 @@ func accountOf(ctx context.Context, g duplicates.Group) string {
 
 // reasons say why the entries may be one payment: what they share, then where they came from. The
 // name is left out for the kinds that are found whatever it is.
-func reasons(ctx context.Context, g duplicates.Group, today time.Time) []design.Sentence {
+func reasons(ctx context.Context, g duplicates.Comparison) []design.Sentence {
 	shared := "name"
 	switch g.Why {
 	case duplicates.WhyTransfers:
@@ -115,11 +115,14 @@ func reasons(ctx context.Context, g duplicates.Group, today time.Time) []design.
 	if !g.LastDay.Equal(g.Day) {
 		shared += ".days"
 	}
-	return []design.Sentence{
-		design.Say("web.duplicates.shared."+shared, design.Word("first", design.Day(ctx, g.Day, today)), design.Word("last", design.Day(ctx, g.LastDay, today))),
-		design.Say("web.duplicates.why."+string(g.Why), design.Word("file", fileName(ctx, g.File)),
-			design.Word("other", fileName(ctx, g.OtherFile)), design.Word("day", design.Day(ctx, g.Statement, today))),
+	out := []design.Sentence{design.Say("web.duplicates.shared."+shared, design.Word("first", design.Day(ctx, g.Day, g.Today)), design.Word("last", design.Day(ctx, g.LastDay, g.Today)))}
+	if slices.ContainsFunc(g.Lines, func(l duplicates.Line) bool {
+		return l.Field == duplicates.FieldDescription && l.Match == duplicates.MatchDiffers
+	}) && strings.HasPrefix(shared, "amount") {
+		out = append(out, design.Say("web.duplicates.names"))
 	}
+	return append(out, design.Say("web.duplicates.why."+string(g.Why), design.Word("file", fileName(ctx, g.File)),
+		design.Word("other", fileName(ctx, g.OtherFile)), design.Word("day", design.Day(ctx, g.Statement, g.Today))))
 }
 
 // outcomes say what merging does to the balances and the goals, and what the entry that stays has.

@@ -228,6 +228,19 @@ func TestEffects(t *testing.T) {
 	}
 }
 
+// TestTwoNames has a bill and a payment under another name, which may well be two payments.
+func TestTwoNames(t *testing.T) {
+	a := example()
+	a.compare = func(c *duplicates.Comparison) {
+		c.Why = duplicates.WhyBillDays
+		c.Lines = append(c.Lines, duplicates.Line{Field: duplicates.FieldDescription, Match: duplicates.MatchDiffers, Values: []duplicates.Value{{Text: "Fiberline"}, {Text: "Shell"}}})
+	}
+	s := open(t, a, "/duplicates?open=pasta-1")
+	for _, want := range []string{"Same account and amount, on Jun 30 and on Jul 3. Their descriptions differ, so look at them closely.", "Fiberline", "Shell"} {
+		s.WaitFor(want, has(s, want))
+	}
+}
+
 // TestOneKeyDecides walks down the list with the keyboard alone.
 func TestOneKeyDecides(t *testing.T) {
 	a := example()
@@ -350,6 +363,7 @@ func TestOneFile(t *testing.T) {
 	}
 	s.Press("link", "Osteria Lucia")
 	card(s, "Osteria Lucia")
+	s.WaitFor("the focus on the card", func() bool { return s.FocusedID() == "pair" })
 }
 
 func TestSettledElsewhere(t *testing.T) {

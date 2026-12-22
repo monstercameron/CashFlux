@@ -41,6 +41,9 @@ type SwipeOpts struct {
 // swipeFar is how far a finger has to go, in pixels, before letting go decides.
 const swipeFar = 96
 
+// swipeAbove is how far above the finger the word stands, in pixels.
+const swipeAbove = 88
+
 // swipe is a finger on the content.
 type swipe struct {
 	o     SwipeOpts
@@ -49,7 +52,10 @@ type swipe struct {
 	moved *rx.Signal[float64]
 	held  *rx.Signal[bool]
 	// gone says that letting go decided. The content stays there until that is done.
-	gone    *rx.Signal[bool]
+	gone *rx.Signal[bool]
+	// top is where the word stands: above the finger, because the content can be longer than the screen.
+	top     *rx.Signal[float64]
+	frame   *h.ElRef
 	pointer int
 	x, y    float64
 }
@@ -57,9 +63,9 @@ type swipe struct {
 // Swipe lets a finger decide: the content follows it and shows what letting go will do. Going back
 // before letting go decides nothing. A mouse selects text as usual.
 func Swipe(ctx context.Context, o SwipeOpts) h.Node {
-	s := &swipe{o: o, still: anim.MotionPreference(ctx), moved: rx.New(0.0), held: rx.New(false), gone: rx.New(false)}
+	s := &swipe{o: o, still: anim.MotionPreference(ctx), moved: rx.New(0.0), held: rx.New(false), gone: rx.New(false), top: rx.New(0.0), frame: &h.ElRef{}}
 	touched := observers.MatchMedia(ctx, ds.Coarse)
-	return h.Div(swipeStyle.Sheet(), h.Data("swipe", ""),
+	return h.Div(swipeStyle.Sheet(), h.Data("swipe", ""), h.Ref(s.frame),
 		h.BindAttr("data-away", func(t *rx.Track) string { return yes(s.shift(t) != 0) }),
 		s.word(ctx, o.Right, 1), s.word(ctx, o.Left, -1),
 		h.Div(swipeContent.Sheet(), h.BindAttr("data-held", func(t *rx.Track) string { return yes(s.held.Get(t)) }),
@@ -112,6 +118,7 @@ func (s *swipe) down(e h.Event) {
 		return
 	}
 	s.pointer, s.x, s.y = e.PointerID(), e.ClientX(), e.ClientY()
+	s.top.Set(max(s.y-s.frame.BoundingRect().Top-swipeAbove, 0))
 	s.moved.Set(0)
 	s.gone.Set(false)
 	s.held.Set(true)
@@ -151,6 +158,7 @@ func (s *swipe) word(ctx context.Context, side *SwipeSide, toward float64) h.Nod
 	return h.Div(swipeWord.Sheet(), h.Aria("hidden", "true"),
 		h.Data("side", map[bool]string{true: "right", false: "left"}[toward > 0]),
 		h.BindAttr("data-ready", func(t *rx.Track) string { return yes(at(t) == 1) }),
+		css.BindProp("--top", func(t *rx.Track) string { return strconv.FormatFloat(s.top.Get(t), 'f', 0, 64) + "px" }),
 		css.BindProp("--near", func(t *rx.Track) string { return strconv.FormatFloat(at(t), 'f', 2, 64) }),
 		side.Word.Node(ctx))
 }
@@ -159,7 +167,7 @@ var (
 	swipeStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: relative; min-width: 0"),
 			// What slides out must not make the page wider.
-			css.AttrSel(`[data-away="true"]`, css.Decls("overflow-x: clip")))
+			css.AttrSel(`[data-away="true"]`, css.Decls("overflow-x: clip; overflow-clip-margin: var(--fw-space-md)")))
 	}}
 	swipeContent = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: relative; translate: var(--shift) 0; touch-action: pan-y pinch-zoom; transition: translate var(--fw-duration-fast) var(--fw-ease-out)"),
@@ -168,7 +176,7 @@ var (
 	}}
 	// The word lies above the content, so that it can be read without motion too.
 	swipeWord = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: absolute; z-index: 1; inset-block-start: var(--fw-space-md); max-width: 45%; padding: var(--fw-space-2xs) var(--fw-space-sm); border: var(--fw-border-width-strong) solid var(--fw-muted); border-radius: var(--fw-radius-sm); background: var(--fw-surface-elev); font-weight: var(--fw-weight-bold); color: var(--fw-fg-soft); opacity: var(--near); pointer-events: none"),
+		return css.Style(css.Decls("position: absolute; z-index: 1; inset-block-start: var(--top); max-width: 45%; padding: var(--fw-space-2xs) var(--fw-space-sm); border: var(--fw-border-width-strong) solid var(--fw-muted); border-radius: var(--fw-radius-sm); background: var(--fw-surface-elev); font-weight: var(--fw-weight-bold); color: var(--fw-fg-soft); opacity: var(--near); pointer-events: none"),
 			css.AttrSel(`[data-side="right"]`, css.Decls("left: var(--fw-space-md)")),
 			css.AttrSel(`[data-side="left"]`, css.Decls("right: var(--fw-space-md)")),
 			css.AttrSel(`[data-ready="true"]`, css.Decls("border-color: var(--fw-emerald); color: var(--fw-emerald)")))

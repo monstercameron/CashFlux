@@ -40,6 +40,7 @@ var Copy = i18n.Catalog{
 		"web.duplicates.shared.amount.days":   "Same account and amount, on {first} and on {last}.",
 		"web.duplicates.shared.transfer":      "Same two accounts and same amount, on the same day.",
 		"web.duplicates.shared.transfer.days": "Same two accounts and same amount, on {first} and on {last}.",
+		"web.duplicates.names":                "Their descriptions differ, so look at them closely.",
 		"web.duplicates.file.unnamed":         "a file",
 
 		"web.duplicates.compare":         "The entries side by side",

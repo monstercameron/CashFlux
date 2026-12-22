@@ -222,9 +222,11 @@ func (d *deck) card(ctx context.Context) h.Node {
 				if d.back.Peek() {
 					common.Motion.Preset = kit.MotionRight
 				}
-				common.Attrs = append(common.Attrs, h.OnMount(func(_ context.Context, card *h.ElRef) {
-					card.Focus()
-					card.ScrollIntoView(h.ScrollOpts{Block: "nearest"})
+				common.Attrs = append(common.Attrs, h.OnMount(func(ctx context.Context, card *h.ElRef) {
+					rx.AfterCommit(ctx, func() { // the list gives the focus back to its row until then
+						card.Focus()
+						card.ScrollIntoView(h.ScrollOpts{Block: "nearest"})
+					})
 				}))
 			}
 			d.drawn = d.drawn || id != ""
