@@ -333,19 +333,24 @@ func ratioPercentTrunc(a, b, denom int64) int64 {
 // SavingsRate returns the share of income that wasn't spent, as a whole percent
 // (income and expense in the same minor units). It returns 0 when income is
 // non-positive (no meaningful rate), can go negative when spending exceeds
-// income, and truncates toward zero — matching the dashboard's KPI.
+// income, and rounds to the nearest whole percent, halves away from zero, so that
+// every page says the same.
 func SavingsRate(income, expense int64) int {
 	if income <= 0 {
 		return 0
 	}
-	pct := ratioPercentTrunc(income, expense, income)
-	if pct > math.MaxInt {
-		return math.MaxInt
-	}
-	if pct < math.MinInt {
+	// Twice the ratio, plus or minus one half, cut off: in big numbers, so nothing overflows.
+	kept := new(big.Int).Sub(big.NewInt(income), big.NewInt(expense))
+	twice := new(big.Int).Mul(kept, big.NewInt(200))
+	twice.Add(twice, big.NewInt(int64(kept.Sign())*income))
+	pct := twice.Quo(twice, new(big.Int).Mul(big.NewInt(income), big.NewInt(2)))
+	switch {
+	case pct.IsInt64() && pct.Int64() <= math.MaxInt && pct.Int64() >= math.MinInt:
+		return int(pct.Int64())
+	case pct.Sign() < 0:
 		return math.MinInt
 	}
-	return int(pct)
+	return math.MaxInt
 }
 
 // Utilization returns credit utilization as a whole percent — how much of a

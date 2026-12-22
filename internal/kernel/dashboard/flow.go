@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -54,8 +55,7 @@ func (f *Flow) saved() {
 	if !f.Net.Complete() || f.Income.Amount.Amount <= 0 {
 		return
 	}
-	percent, err := money.MulDiv(f.Net.Amount.Amount, 100, f.Income.Amount.Amount, money.RoundTowardZero)
-	f.SavedPercent, f.SavedKnown = percent, err == nil
+	f.SavedPercent, f.SavedKnown = int64(ledger.SavingsRate(f.Income.Amount.Amount, f.Spending.Amount.Amount)), true
 }
 
 // union joins two sorted lists of currencies.

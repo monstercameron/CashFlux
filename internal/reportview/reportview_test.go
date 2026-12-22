@@ -45,7 +45,7 @@ func TestBuildSeriesScopeAndHouseholdCapacity(t *testing.T) {
 		if !reflect.DeepEqual(got.HouseholdFlows, all.MonthFlows) {
 			t.Fatalf("scope %v changed household capacity: %v vs %v", sc, got.HouseholdFlows, all.MonthFlows)
 		}
-		if len(got.Accounts) > 0 && (got.Flow.Income != 300000 || got.Flow.Expense != 100000 || got.SavingsRates[0] != 66) {
+		if len(got.Accounts) > 0 && (got.Flow.Income != 300000 || got.Flow.Expense != 100000 || got.SavingsRates[0] != 67) {
 			t.Fatalf("scope %v flow = %+v, savings %v", sc, got.Flow, got.SavingsRates)
 		}
 	}

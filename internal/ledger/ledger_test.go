@@ -609,7 +609,11 @@ func TestSavingsRate(t *testing.T) {
 		{"saved 20pct", 1000, 800, 20},
 		{"overspent is negative", 1000, 1200, -20},
 		{"spent nothing is 100", 1000, 0, 100},
-		{"truncates toward zero", 300, 100, 66},
+		{"rounds up", 300, 100, 67},
+		{"rounds down", 300, 200, 33},
+		{"a half goes up", 200, 101, 50},
+		{"a negative half goes down", 200, 201, -1},
+		{"a little overspent", 1000, 1004, 0},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
