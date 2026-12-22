@@ -380,7 +380,7 @@ func (l *linePicture) draw(ctx context.Context, s *stage) h.Node {
 		match = resampled(1) // it is compared while a slider moves
 	}
 	line := v.travel(ctx, moves, outline, match)
-	parts := []h.Item{plotStyle.Sheet(), h.Ref(plot), paper(l.scaleOf, l.money, l.figure), l.belowKeep(ctx), l.todayRule()}
+	parts := []h.Item{plotStyle.Sheet(), h.Ref(plot), paper(l.scaleOf), l.belowKeep(ctx), l.todayRule()}
 	ink := []h.Item{h.Group()}
 	if l.Between && l.Other != nil {
 		for _, above := range []bool{true, false} {
@@ -391,7 +391,7 @@ func (l *linePicture) draw(ctx context.Context, s *stage) h.Node {
 		ink = append(ink, washOf(ctx, line))
 	}
 	if l.Other != nil {
-		other := v.glide(ctx, moves, func(t *rx.Track) []float64 { return l.outline(t, l.Other(t), false) })
+		other := v.glide(ctx, moves, func(t *rx.Track) []float64 { return l.outline(t, l.Other(t), l.stepped()) })
 		ink = append(ink, strokeOf(other, true))
 	}
 	if l.Expected != nil {
@@ -405,7 +405,7 @@ func (l *linePicture) draw(ctx context.Context, s *stage) h.Node {
 	ink = append(ink, strokeOf(line, false))
 	// Without a line to compare with, another number of days is another picture: it is drawn anew
 	// instead of being bent.
-	parts = append(parts, h.Div(inkStyle.Sheet(), opened(ctx, s.name+" ink", ink...)), l.drops(), l.names(ctx), l.mark(ctx, s), s.veil(l.spot), s.pointer(l.spot), s.reader())
+	parts = append(parts, h.Div(inkStyle.Sheet(), opened(ctx, s.name+" ink", ink...)), ruleAmounts(l.scaleOf, l.money, l.figure), l.drops(), l.names(ctx), l.mark(ctx, s), s.veil(l.spot), s.pointer(l.spot), s.reader())
 	today := i18n.T(ctx, "web.picture.today")
 	return h.Div(h.Div(parts...), days(func(t *rx.Track) []dayLabel { return thinned(l.dayLabels(t, today)) }))
 }

@@ -134,3 +134,30 @@ func TestBandsBesideAnotherWay(t *testing.T) {
 		t.Error("the other way is not drawn")
 	}
 }
+
+// On a phone the names of the bands are in a list below, and pressing one lets the others step back.
+func TestSlimBandsHaveAList(t *testing.T) {
+	band := func(id, name, note string) design.TimeBand {
+		return design.TimeBand{ID: id, Name: name, Note: note, Amounts: []money.Money{money.New(5000, "USD"), money.New(2000, "USD")}}
+	}
+	bands := rx.NewEqual([]design.TimeBand{band("car", "Car loan", "February 2031"), band("card", "Credit card", "March 2027")}, func(_, _ []design.TimeBand) bool { return false })
+	s := showpiece(t, design.ShowpieceOpts{Picture: design.BandsPicture(design.BandsOpts{Line: rx.Const([]design.DayAmount{onDay(22, 100), onDay(23, 40)}), Bands: bands.Get})})
+	entries := s.QueryAll("[data-bands] button")
+	if len(entries) != 2 || !strings.Contains(entries[0].Text(), "Credit card March 2027") {
+		t.Fatalf("the list has %d entries, the upper band first: %q", len(entries), s.Text())
+	}
+	stands := func(id string) string { on, _ := s.QueryAll(`[data-band="` + id + `"]`)[0].Attr("data-on"); return on }
+	for _, want := range []struct{ pressed, car, card string }{{"true", "false", "true"}, {"false", "true", "true"}} {
+		entries[0].Click()
+		s.Flush()
+		if pressed, _ := entries[0].Attr("aria-pressed"); pressed != want.pressed || stands("car") != want.car || stands("card") != want.card {
+			t.Errorf("pressed is %s, the car stands %s and the card %s, want %v", pressed, stands("car"), stands("card"), want)
+		}
+	}
+	entries[1].Click()
+	bands.Set([]design.TimeBand{band("card", "Credit card", "")})
+	s.Flush()
+	if len(s.QueryAll("[data-bands]")) != 0 || stands("card") != "true" {
+		t.Error("a band that is alone has no list and is drawn in full")
+	}
+}

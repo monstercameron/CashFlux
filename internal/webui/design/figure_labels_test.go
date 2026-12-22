@@ -81,11 +81,12 @@ func TestTheAxisGivesWayToWordsAndLines(t *testing.T) {
 		value       float64
 		wide, small figureAt
 	}{
-		"nothing near":              {BandsOpts{Line: rx.Const(line)}, 10000, underRule, underRule},
-		"a line across a phone's":   {BandsOpts{Line: rx.Const(line)}, 20000, underRule, leftOut},
-		"a mark far away":           {BandsOpts{Line: rx.Const(line), Marks: rx.Const(marksAt(line, 1))}, 5000, underRule, underRule},
+		"nothing near":              {BandsOpts{Line: rx.Const(line)}, 10000, aboveRule, aboveRule},
+		"a line across a phone's":   {BandsOpts{Line: rx.Const(line)}, 20000, aboveRule, leftOut},
+		"a mark far away":           {BandsOpts{Line: rx.Const(line), Marks: rx.Const(marksAt(line, 1))}, 5000, aboveRule, aboveRule},
 		"the edge of a band below":  {BandsOpts{Line: rx.Const(line), Bands: own(29000)}, 30000, aboveRule, aboveRule},
-		"a band at the rule itself": {BandsOpts{Line: rx.Const(line), Bands: own(30000)}, 30000, underRule, underRule},
+		"a band at the rule itself": {BandsOpts{Line: rx.Const(line), Bands: own(30000)}, 30000, aboveRule, aboveRule},
+		"the edge of a band above":  {BandsOpts{Line: rx.Const(line), Bands: own(31000)}, 30000, underRule, underRule},
 	} {
 		b := &bandsPicture{BandsOpts: c.opts, words: context.Background()}
 		b.line = linePicture{LineOpts: LineOpts{Line: b.days}}
@@ -199,8 +200,8 @@ func TestTheMarkedPointHasItsWordsBesideTheLine(t *testing.T) {
 			}
 			for _, value := range rules(l.scaleOf(rx.Untracked())) {
 				wide, small := l.figure(value, rx.Untracked())
-				if p == widePrint && wide != leftOut && p.figure(l.money(value, rx.Untracked()), lineInset, l.scaleOf(rx.Untracked()).down(value), wide).meets(own) ||
-					p == smallPrint && small != leftOut && p.figure(l.money(value, rx.Untracked()), lineInset, l.scaleOf(rx.Untracked()).down(value), small).meets(own) {
+				if p == widePrint && wide != leftOut && p.figure(l.money(value, rx.Untracked()), axisInset, l.scaleOf(rx.Untracked()).down(value), wide).meets(own) ||
+					p == smallPrint && small != leftOut && p.figure(l.money(value, rx.Untracked()), axisInset, l.scaleOf(rx.Untracked()).down(value), small).meets(own) {
 					t.Errorf("%s, %s: the amount %v lies under the words", name, window, value)
 				}
 			}

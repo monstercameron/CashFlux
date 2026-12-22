@@ -196,7 +196,7 @@ func (o ScoreOpts) partAt(t *rx.Track, x, y float64) string {
 
 var (
 	scoreStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("--ink: var(--fw-chart-1); --piece-inset: 0px; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-md) var(--fw-space-xl); align-items: center"),
+		return css.Style(css.Decls("--ink: var(--fw-chart-1); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-md) var(--fw-space-xl); align-items: center"),
 			css.Container("(min-width: 44rem)", css.Decls("grid-template-columns: minmax(0, 6fr) minmax(0, 5fr)")))
 	}}
 	// The reading of a part stands under the opening of the dial, that of a month over the months.
@@ -251,7 +251,7 @@ var (
 	// The points at the rules stand to the left of the plot, where no line runs through them.
 	monthsStyle = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("margin-inline-start: 1.75rem")) }}
 	monthsPlot  = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("--piece-inset: -1.75rem; position: relative; height: 7.5rem"), css.Container("(min-width: 44rem)", css.Decls("height: 12rem")))
+		return css.Style(css.Decls("--figure-inset: -1.75rem; position: relative; height: 7.5rem"), css.Container("(min-width: 44rem)", css.Decls("height: 12rem")))
 	}}
 	monthName = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("--back: -50%"), css.Container(largeLetters, css.AttrSel(`[data-end="false"]`, css.Decls("display: none"))))
@@ -287,15 +287,17 @@ func (o ScoreOpts) dial(ctx context.Context, s *stage) h.Node {
 	return h.Div(dialStyle.Sheet(), h.Ref(plate), h.Data("dial", ""),
 		h.OnMount(func(ctx context.Context, _ *h.ElRef) { rx.After(ctx, drawWait, func() { filled.Set(true) }) }),
 		// A finger that lifts has chosen. A mouse chooses with the click that the reader hears.
-		h.OnClick(func(e h.Event) {
-			if now, pointed := ring.active(rx.Untracked()); s.choose != nil && pointed && e.PointerType() == "touch" {
+		h.OnClick(func(h.Event) {
+			if now, pointed := ring.active(rx.Untracked()); s.choose != nil && pointed && ring.finger {
 				s.choose(now.ID)
 			}
 		}),
-		h.Svg(dialSheet.Sheet(), h.Attr("viewBox", "0 0 400 340"), h.Attr("focusable", "false"), h.Aria("hidden", "true"),
-			h.ForSlice(o.Parts, id, same, func(_ context.Context, item rx.Read[ScorePart], index rx.Read[int]) h.Node {
-				return o.segment(s, numbers, item, index)
-			}),
+		// Every part has a sheet of its own: one that comes later into a drawing that is there would not
+		// be drawn (monstercameron/GoWebFrameWerks#234).
+		h.ForSlice(o.Parts, id, same, func(_ context.Context, item rx.Read[ScorePart], index rx.Read[int]) h.Node {
+			return dialLayer(o.segment(s, numbers, item, index))
+		}),
+		dialLayer(
 			sum(restStroke.Sheet(), none, func([]float64) float64 { return 100 }),
 			sum(offStroke.Sheet(), score, func(n []float64) float64 { return at(n, 0) + at(n, 1) }),
 			sum(pencilStroke.Sheet(), none, score),
@@ -315,6 +317,10 @@ func (o ScoreOpts) dial(ctx context.Context, s *stage) h.Node {
 		ring.readerBy(func(e h.Event, r h.Rect) string {
 			return o.partAt(rx.Untracked(), e.OffsetX()/r.Width, e.OffsetY()/r.Height)
 		}))
+}
+
+func dialLayer(items ...h.Item) h.Node {
+	return h.Svg(append([]h.Item{dialSheet.Sheet(), h.Attr("viewBox", "0 0 400 340"), h.Attr("focusable", "false"), h.Aria("hidden", "true")}, items...)...)
 }
 
 // segment is one part of the outer ring: what it could have, what a change would add, and what it has.

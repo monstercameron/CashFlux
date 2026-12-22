@@ -12,6 +12,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -66,6 +67,22 @@ func TestLineReadsOutEachDayWithTheArrowKeys(t *testing.T) {
 	s.Flush()
 	if got := value(); !strings.HasPrefix(got, "Fri, Dec 25") {
 		t.Errorf("Escape goes back to %q", got)
+	}
+}
+
+// A finger that taps reads out a value, and only a mouse opens the record.
+func TestAFingerOnlyPoints(t *testing.T) {
+	opened := 0
+	s := showpiece(t, design.ShowpieceOpts{Picture: cash(design.LineOpts{}), Choose: func(string) { opened++ }, ChooseLabel: kit.Lit("Open the day")})
+	slider := s.Find("slider", "Rent takes most of it")
+	slider.KeyDown("Home")
+	for i, kind := range []string{"touch", "mouse"} {
+		slider.DispatchEventData("pointerdown", testkit.EventData{PointerID: 7, PointerType: kind})
+		slider.Click()
+		s.Flush()
+		if opened != i {
+			t.Errorf("after a click with %s it opened %d records", kind, opened)
+		}
 	}
 }
 
@@ -168,5 +185,17 @@ func TestADayWithManyPaymentsNamesTwo(t *testing.T) {
 	})})
 	if got, _ := s.Find("slider", "Rent takes most of it").Attr("aria-valuetext"); got != "Wed, Dec 23: $2,950.00, Rent −$10.00, Power −$10.00, and 3 more" {
 		t.Errorf("it says %q", got)
+	}
+}
+
+// A second way of days falls in steps like the first, or it would show money going on days without any payment.
+func TestTheOtherWayOfAStepLineFallsInSteps(t *testing.T) {
+	s := showpiece(t, design.ShowpieceOpts{Picture: cash(design.LineOpts{Other: rx.Const([]design.DayAmount{onDay(22, 300000), onDay(23, 300000), onDay(24, 285000), onDay(25, 100000)})})})
+	of := func(other string) int {
+		d, _ := s.QueryAll(`path[data-other="` + other + `"]`)[0].Attr("d")
+		return strings.Count(d, "L")
+	}
+	if first, second := of("false"), of("true"); first == 0 || first != second {
+		t.Errorf("the first way has %d turns and the second %d", first, second)
 	}
 }

@@ -21,30 +21,33 @@ const (
 	leftOut   figureAt = "none" // something that says more stands on both sides of the rule
 )
 
-// lineInset and bandInset are how far from the left edge of the drawing the amounts begin, in pixels.
-const (
-	lineInset = 24
-	bandInset = 8
-)
+// axisInset is how far from the left edge of the drawing the amounts begin, in pixels.
+const axisInset = 8
 
-// paper is the ruled paper of a drawing, with the amounts at the rules. figure says where an amount
-// stands in a wide and in a narrow window.
-func paper(scaleOf rx.Getter[scale], words func(value float64, t *rx.Track) string, figure func(value float64, t *rx.Track) (wide, small figureAt)) h.Node {
+// paper is the ruled paper of a drawing.
+func paper(scaleOf rx.Getter[scale]) h.Node {
+	return atRules(scaleOf, func(value float64) h.Node { return h.Div(ruleStyle.Sheet(), h.Data("zero", boolText(value == 0))) })
+}
+
+// ruleAmounts are the amounts at the rules. They come after the ink, so that no line runs through them.
+// figure says where an amount stands in a wide and in a narrow window.
+func ruleAmounts(scaleOf rx.Getter[scale], words func(value float64, t *rx.Track) string, figure func(value float64, t *rx.Track) (wide, small figureAt)) h.Node {
+	return atRules(scaleOf, func(value float64) h.Node {
+		return h.Span(ruleText.Sheet(),
+			h.BindAttr("data-wide", func(t *rx.Track) string { wide, _ := figure(value, t); return string(wide) }),
+			h.BindAttr("data-small", func(t *rx.Track) string { _, small := figure(value, t); return string(small) }),
+			// An amount at the very foot would hang into the days.
+			h.BindAttr("data-said", func(t *rx.Track) string { return boolText(!atFoot(scaleOf(t), value)) }),
+			h.Text(func(t *rx.Track) string { return words(value, t) }))
+	})
+}
+
+func atRules(scaleOf rx.Getter[scale], draw func(value float64) h.Node) h.Node {
 	return h.ForSlice(func(t *rx.Track) []float64 { return rules(scaleOf(t)) },
 		func(at float64) float64 { return at }, func(a, b float64) bool { return a == b },
 		func(_ context.Context, at rx.Read[float64], _ rx.Read[int]) h.Node {
 			value := at.Peek()
-			return h.Div(layerStyle.Sheet(), across0(func(t *rx.Track) float64 { return scaleOf(t).down(value) }), h.Aria("hidden", "true"),
-				h.Div(ruleStyle.Sheet(), h.Data("zero", boolText(value == 0)), h.Span(ruleText.Sheet(),
-					h.BindAttr("data-wide", func(t *rx.Track) string { wide, _ := figure(value, t); return string(wide) }),
-					h.BindAttr("data-small", func(t *rx.Track) string { _, small := figure(value, t); return string(small) }),
-					h.Text(func(t *rx.Track) string {
-						// An amount at the very foot would hang into the days.
-						if atFoot(scaleOf(t), value) {
-							return ""
-						}
-						return words(value, t)
-					}))))
+			return h.Div(layerStyle.Sheet(), across0(func(t *rx.Track) float64 { return scaleOf(t).down(value) }), h.Aria("hidden", "true"), draw(value))
 		})
 }
 
@@ -67,7 +70,7 @@ func (p print) figure(text string, inset, y float64, at figureAt) box {
 // free finds the side of a rule where its amount lies neither on something that is taken nor on one of
 // the lines of the drawing, and returns its box there.
 func (p print) free(text string, inset, y float64, taken []box, lines [][]float64) (figureAt, box) {
-	for _, at := range []figureAt{underRule, aboveRule} {
+	for _, at := range []figureAt{aboveRule, underRule} {
 		own := p.figure(text, inset, y, at)
 		crossed := func(line []float64) bool {
 			ink, there := p.stroke(line, own.left/p.width, own.right/p.width)
@@ -115,7 +118,7 @@ func (l *linePicture) figure(value float64, t *rx.Track) (wide, small figureAt) 
 		if _, words := l.beside(t, p); words != (box{}) {
 			taken = append(taken, words)
 		}
-		at, _ := p.free(text, lineInset, y, taken, lines)
+		at, _ := p.free(text, axisInset, y, taken, lines)
 		return at
 	}
 	return in(widePrint), in(smallPrint)
@@ -125,7 +128,7 @@ func (l *linePicture) figure(value float64, t *rx.Track) (wide, small figureAt) 
 func (l *linePicture) strokes(t *rx.Track) [][]float64 {
 	out := [][]float64{l.outline(t, l.Line(t), l.stepped()), l.wake(t)}
 	if l.Other != nil {
-		out = append(out, l.outline(t, l.Other(t), false))
+		out = append(out, l.outline(t, l.Other(t), l.stepped()))
 	}
 	if l.Expected != nil {
 		out = append(out, l.outline(t, goingOn(l.Line(t), l.Expected(t)), false))
@@ -217,7 +220,7 @@ func (l *linePicture) things(t *rx.Track, p print) []box {
 	if l.Keep != nil && keep > s.low && keep < s.high {
 		at := s.down(keep) * p.height
 		width := p.letter * float64(len([]rune(l.keepWords(t)))+1)
-		out = append(out, box{right: p.width, top: at - 1, bottom: at + 1}, box{left: p.width - lineInset - width, right: p.width, top: at, bottom: at + 17})
+		out = append(out, box{right: p.width, top: at - 1, bottom: at + 1}, box{left: p.width - axisInset - width, right: p.width, top: at, bottom: at + 17})
 	}
 	return out
 }
@@ -230,8 +233,8 @@ func (l *linePicture) keepWords(t *rx.Track) string {
 func (b *bandsPicture) figure(value float64, t *rx.Track) (wide, small figureAt) {
 	lines, flags, names := b.strokes(t), b.flags(t), b.tags(t)
 	text, y := b.money(value, t), b.scaleOf(t).down(value)
-	wide, _ = widePrint.free(text, bandInset, y, append(widePrint.taken(flags, wideBerth), widePrint.tagged(names)...), lines)
-	small, _ = smallPrint.free(text, bandInset, y, append(smallPrint.taken(flags, smallBerth), smallPrint.tagged(names)...), lines)
+	wide, _ = widePrint.free(text, axisInset, y, append(widePrint.taken(flags, wideBerth), widePrint.tagged(names)...), lines)
+	small, _ = smallPrint.free(text, axisInset, y, append(smallPrint.taken(flags, smallBerth), smallPrint.tagged(names)...), lines)
 	return wide, small
 }
 
@@ -266,7 +269,7 @@ func (b *bandsPicture) inUse(t *rx.Track, p print, pick func(flag) berth) []box 
 	out, lines, s := append(p.taken(b.flags(t), pick), p.tagged(b.tags(t))...), b.strokes(t), b.scaleOf(t)
 	words := slices.Clone(out)
 	for _, value := range rules(s) {
-		if at, own := p.free(b.money(value, t), bandInset, s.down(value), words, lines); at != leftOut {
+		if at, own := p.free(b.money(value, t), axisInset, s.down(value), words, lines); at != leftOut {
 			out = append(out, own)
 		}
 	}

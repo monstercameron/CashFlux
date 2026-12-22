@@ -32,6 +32,8 @@ type TimeBand struct {
 	ID, Name string
 	// Amounts has one for each day of the line, none of them below zero.
 	Amounts []money.Money
+	// Note stands beside the name in the list of bands that a slim picture has, such as "February 2031".
+	Note string
 	// Ink is the colour. 0 takes the next one that is free.
 	Ink Ink
 }
@@ -342,6 +344,7 @@ type flag struct {
 	mark        LineMark
 	x, y        float64
 	wide, small berth
+	last        bool // the only one with words in a slim picture
 }
 
 // berth is where the words of a mark stand: on which line above their point, and whether there is
@@ -431,6 +434,15 @@ func (b *bandsPicture) flags(t *rx.Track) []flag {
 	wide, small := widePrint.settle(out), smallPrint.settle(out)
 	for i := range out {
 		out[i].wide, out[i].small = wide[i], small[i]
+	}
+	if len(out) > 0 {
+		end := 0
+		for i := range out {
+			if out[i].x > out[end].x {
+				end = i
+			}
+		}
+		out[end].last = true
 	}
 	return out
 }

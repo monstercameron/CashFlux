@@ -20,10 +20,9 @@ import (
 // Everything on a drawing lies on a layer as large as the drawing itself. A share of the layer is
 // then a share of the picture, so that things take their place with a transform and glide there.
 var (
-	// The ink comes in from the left edge of the sheet and ends inside it, so that the last point is
-	// whole.
+	// The ink keeps the same distance from both edges of the sheet as the words above it.
 	plotStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("--ink: var(--fw-chart-1); position: relative; height: var(--piece-height, clamp(12rem, 34cqi, 20rem)); margin-inline: calc(-1 * var(--piece-inset, 0px)) var(--piece-end, 0px); overflow: clip; overflow-clip-margin: 0.75rem"))
+		return css.Style(css.Decls("--ink: var(--fw-chart-1); position: relative; height: var(--piece-height, clamp(12rem, 34cqi, 20rem)); margin-inline: 0 var(--piece-end, 0px); overflow: clip; overflow-clip-margin: 0.75rem"))
 	}}
 	inkStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: absolute; inset: 0; display: grid; pointer-events: none"))
@@ -64,7 +63,7 @@ var (
 	}}
 	aboveTheRule = css.Decls("inset-block: auto calc(100% + var(--fw-space-2xs))")
 	ruleText     = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: absolute; inset-inline-start: var(--figure-inset, var(--piece-inset, 0px)); inset-block-start: var(--fw-space-2xs); font-size: var(--fw-text-xs); font-variant-numeric: tabular-nums lining-nums; line-height: 1; color: var(--fw-fg-soft)"),
+		return css.Style(css.Decls("position: absolute; inset-inline-start: var(--figure-inset, var(--fw-space-2xs)); inset-block-start: var(--fw-space-2xs); padding: 0.1em 0.3em; border-radius: var(--fw-radius-sm); background: color-mix(in srgb, var(--fw-surface-elev) 82%, transparent); font-size: var(--fw-text-xs); font-variant-numeric: tabular-nums lining-nums; line-height: 1; color: var(--fw-fg-soft)"), css.AttrSel(`[data-said="false"]`, css.Decls("display: none")),
 			css.Container("(max-width: 39.99rem)", css.AttrSel(`[data-small="none"]`, css.Decls("display: none")), css.AttrSel(`[data-small="above"]`, aboveTheRule)),
 			css.Container("(min-width: 40rem)", css.AttrSel(`[data-wide="none"]`, css.Decls("display: none")), css.AttrSel(`[data-wide="above"]`, aboveTheRule)))
 	}}
@@ -72,7 +71,7 @@ var (
 		return css.Style(css.Decls("height: 100%; border-block-start: var(--fw-border-width-strong) dashed var(--fw-amber); background: color-mix(in srgb, var(--fw-amber) 14%, transparent)"))
 	}}
 	keepText = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: absolute; inset-inline-end: var(--piece-inset, 0px); inset-block-start: var(--fw-space-2xs); font-size: var(--fw-text-xs); font-weight: var(--fw-weight-medium); line-height: 1; color: var(--fw-amber)"))
+		return css.Style(css.Decls("position: absolute; inset-inline-end: var(--fw-space-xs); inset-block-start: var(--fw-space-2xs); font-size: var(--fw-text-xs); font-weight: var(--fw-weight-medium); line-height: 1; color: var(--fw-amber)"))
 	}}
 
 	dropStyle = ds.Lazy{Build: func() css.Sheet {
@@ -88,7 +87,9 @@ var (
 	}}
 	markText = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(append(toneRules(), css.Decls("position: absolute; inset-block-start: var(--fw-space-sm); inset-inline-start: 0; translate: var(--back) 0; padding: 0.1em 0.35em; border-radius: var(--fw-radius-sm); background: color-mix(in srgb, var(--fw-surface-elev) 82%, transparent); font-size: var(--fw-text-sm); font-weight: var(--fw-weight-semibold); font-variant-numeric: tabular-nums lining-nums; line-height: 1.2; white-space: nowrap"),
-			css.Container("(max-width: 39.99rem)", sideRules("small")...), css.Container("(min-width: 40rem)", sideRules("wide")...))...)
+			css.Container("(max-width: 39.99rem)", sideRules("small")...), css.Container("(min-width: 40rem)", sideRules("wide")...),
+			// With large text on a phone they are wider than the drawing. The line above it says the same.
+			css.Container(slimList, css.Decls("display: none")))...)
 	}}
 	markPoint = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: absolute; inset-block-start: 0; inset-inline-start: 0; width: 0; height: 0"))
@@ -99,7 +100,7 @@ var (
 			css.AttrSel(`[data-side="under-right"]`, css.Decls("inset-block: var(--fw-space-xs) auto")), css.AttrSel(`[data-side="under-left"]`, css.Decls("inset-block: var(--fw-space-xs) auto; inset-inline: auto var(--fw-space-xs)")))
 	}}
 	daysStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: relative; height: 1.5rem; margin-inline: calc(-1 * var(--piece-inset, 0px)) var(--piece-end, 0px); padding-block-start: var(--fw-space-2xs); border-block-start: var(--fw-border-width) solid var(--fw-border-strong); font-size: var(--fw-text-xs); font-variant-numeric: lining-nums; color: var(--fw-muted)"))
+		return css.Style(css.Decls("position: relative; height: 1.5rem; margin-inline: 0 var(--piece-end, 0px); padding-block-start: var(--fw-space-2xs); border-block-start: var(--fw-border-width) solid var(--fw-border-strong); font-size: var(--fw-text-xs); font-variant-numeric: lining-nums; color: var(--fw-muted)"))
 	}}
 	dayStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: absolute; inset-inline-start: var(--at); translate: var(--back) 0; padding-inline: var(--fw-space-xs); white-space: nowrap"),

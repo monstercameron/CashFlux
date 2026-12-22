@@ -126,6 +126,9 @@ type stage struct {
 	label   rx.Getter[string]
 	choose  func(id string) // nil when the parts lead nowhere
 	stretch *stretching     // nil when no stretch can be chosen
+	// finger is true when a finger touched the drawing last. A click does not say what it came from
+	// (monstercameron/GoWebFrameWerks#239).
+	finger bool
 }
 
 // active returns the part that is read out now, and whether somebody points at it.
@@ -195,10 +198,13 @@ func (s *stage) readerBy(find func(h.Event, h.Rect) string) h.Node {
 			}
 			return ""
 		}),
-		h.OnPointerMove(point), h.OnPointerDown(point),
-		h.OnClick(func(e h.Event) {
+		h.OnPointerMove(point), h.OnPointerDown(func(e h.Event) {
+			s.finger = e.PointerType() == "touch"
+			point(e)
+		}),
+		h.OnClick(func(h.Event) {
 			// A finger only points. The link under the picture opens what it pointed at.
-			if now, pointed := s.active(rx.Untracked()); s.choose != nil && s.stretch == nil && pointed && e.PointerType() != "touch" {
+			if now, pointed := s.active(rx.Untracked()); s.choose != nil && s.stretch == nil && pointed && !s.finger {
 				s.choose(now.ID)
 			}
 		}),
