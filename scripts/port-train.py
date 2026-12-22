@@ -14,18 +14,21 @@ seconds:
    those it needs.
    It runs the tests of the packages the commit touches, and all the other gates.
 2. The green ones leave together, at most 15, and run everything. The next train stands on the one
-   before it and does not wait for it, but fewer than five wait for others while checks are open. When the first train is green, the branch moves to it, and files
-   that nobody is changing are placed in the shared folder.
+   before it and does not wait for it, but fewer than five wait for others while checks are open.
+   When the first train is green, the branch moves to it, and files that nobody is changing are
+   placed in the shared folder.
 3. A red commit goes back at once: its answer is in done/<ticket>. It runs a second time only if
    each failed test did nothing but wait in vain, in a package that the commit neither changes nor
-   changes anything for.
-   The file chance keeps a note of each such run.
+   changes anything for. The file chance keeps a note of each such run.
+   A commit that changes the same lines as the branch goes back as well, unless both only add or
+   replace different entries of a list that all pages or areas share (LISTS).
 4. A red train loses the commits that touch what failed; the others leave again.
 
 Files in .git/port-trains, one entry on a line, commits as hashes:
   needs   a commit, and then those that have to land before it
   order   commits that go first, in this order
   alone   commits that travel before all others and without them; their train is their check
+  hold    commits that are checked but do not travel until they are taken off this list
   land    an older train that turned out green after all
   stop    create it to end the program after the present step; the queue is kept
 """
@@ -44,6 +47,8 @@ BRANCH = 'refs/heads/port/gowebframewerks'
 TRAINS = 3  # so many are under way at once
 SEATS = 15
 FEW = 5  # fewer wait for others while a train is under way and checks are open
+URGENT = 4  # and the first of the order need not wait for them
+OPEN = 16  # so many checks are open at once; GitHub takes them as they come, so more would undo the order
 PUSHES = 4  # new checks between two looks at the trains
 DOCUMENTS = re.compile(r'^(docs/port/.*|docs/.*\.md|[^/]*\.md)$')
 # Failures that are no chance: a second look would show the same.
@@ -158,12 +163,75 @@ def full(name):
     return commit
 
 
+IMPORT = r'\t"([\w./-]+)"$'
+# The files in which each page or area keeps lines of its own, with how such a line starts.
+LISTS = {
+    'internal/webui/pages.go': [IMPORT, r'\t\t\{id: ("\w+"), '],
+    'internal/kernel/apphost/apphost.go': [IMPORT, r'\t(\w+) +\w+\.\w+$', r'\t\t(\w+:) +.*,$'],
+    'internal/kernel/recorded.go': [r'\t("[^"]+"): +(?:\{|allKept|allView)'],
+    'internal/kernel/links.go': [IMPORT, r'\t(linked\(\w+, \w+), '],
+}
+
+
+def entries(text, starts):
+    """Returns the entries of a list by name, each with the comment above it, or None when there is
+    anything else in text."""
+    found, comment, name, end = {}, '', '', ''
+    for line in text.splitlines(keepends=True):
+        if end:
+            found[name] += line
+            if re.match(end, line):
+                end = ''
+            continue
+        if re.match(r'\t+//', line):
+            comment += line
+            continue
+        start = next((m for m in (re.match(s, line) for s in starts) if m), None)
+        if not start or start[1] in found:
+            return None
+        name = start[1]
+        found[name], comment = comment + line, ''
+        if line.endswith('{\n'):
+            end = re.match(r'\t+', line)[0] + r'\}'
+    return None if comment or end else found
+
+
+def join_lists(text, starts):
+    """Settles the conflicts in a list, given with diff3 markers. Each side may only add or replace
+    entries that the other side leaves alone. Otherwise it returns None."""
+    out, rest = [], text
+    while '<<<<<<< ' in rest:
+        hunk = re.search(r'^<<<<<<< .*\n((?:.*\n)*?)\|\|\|\|\|\|\| .*\n((?:.*\n)*?)=======\n((?:.*\n)*?)>>>>>>> .*\n', rest, re.M)
+        sides = [entries(part, starts) for part in hunk.groups()] if hunk else [None]
+        if None in sides:
+            return None
+        ours, base, theirs = sides
+        if base.keys() - ours.keys() or base.keys() - theirs.keys():
+            return None
+        same = lambda a, b: a is not None and b is not None and a.split() == b.split()  # gofmt moves columns
+        lines, before = dict(ours), None
+        for name, entry in theirs.items():
+            if not same(entry, base.get(name)) and not same(entry, ours.get(name)):
+                if name not in base and name in ours or name in base and not same(ours[name], base[name]):
+                    return None
+                if name in lines:
+                    lines[name] = entry
+                else:
+                    both = list(lines.items())
+                    at = list(lines).index(before) + 1 if before in lines else 0
+                    lines = dict([*both[:at], (name, entry), *both[at:]])
+            before = name
+        out += [rest[:hunk.start()], ''.join(lines.values())]
+        rest = rest[hunk.end():]
+    return ''.join(out) + rest
+
+
 class Stack:
     """Puts commits on top of each other. One git process does all merges, and one writes the commits:
     a slow computer pays for every process."""
 
     def __init__(self):
-        self.merger = subprocess.Popen(['git', 'merge-tree', '--stdin', '--name-only', '--no-messages'], cwd=ROOT,
+        self.merger = subprocess.Popen(['git', '-c', 'merge.conflictStyle=diff3', 'merge-tree', '--stdin', '--name-only', '--no-messages'], cwd=ROOT,
                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.made = {}
         self.committer = git('var', 'GIT_COMMITTER_IDENT')[1].strip()
@@ -190,6 +258,11 @@ class Stack:
         if parent == top:
             return commit, []
         fits, tree, conflicts = self.merge(parent, known[top][1], commit)
+        if not fits and set(conflicts) <= set(LISTS):
+            settled = self.settle(tree, conflicts)
+            if settled:
+                fits, tree = True, settled
+                say('joined the lists for', commit[:8], *conflicts)
         if not fits:
             return None, conflicts
         if tree == known[top][1]:
@@ -199,6 +272,24 @@ class Stack:
         self.made[made] = body
         known[made] = (top, tree, message)
         return made, []
+
+    def settle(self, tree, names):
+        """Returns the tree with the conflicts in the lists named settled, or None."""
+        new = {}
+        for name in names:
+            text = join_lists(git('show', f'{tree}:{name}')[1], LISTS[name])
+            if text is None:
+                return None
+            failed, text, _ = run('gofmt', data=text.encode())
+            if failed:
+                return None
+            new[name] = git('hash-object', '-w', '--stdin', data=text.encode())[1].strip()
+        with tempfile.TemporaryDirectory() as folder:
+            env = dict(os.environ, GIT_INDEX_FILE=folder + '/index')
+            subprocess.run(['git', 'read-tree', tree], cwd=ROOT, env=env, check=True)
+            lines = ''.join(f'100644 {blob}\t{name}\n' for name, blob in new.items())
+            subprocess.run(['git', 'update-index', '--index-info'], cwd=ROOT, env=env, check=True, input=lines.encode())
+            return subprocess.run(['git', 'write-tree'], cwd=ROOT, env=env, check=True, capture_output=True, text=True).stdout.strip()
 
     def close(self):
         self.merger.stdin.close()
@@ -293,6 +384,15 @@ def failures(number):
         if line.strip() and line not in lines and (race > 0 or TELLING.search(line)):
             lines.append(line)
     return lines[:90]
+
+
+def cancel(sha):
+    """Ends the check of a commit that nobody waits for any more, so that another one gets its place."""
+    code, out, _ = run('gh', 'run', 'list', '-c', sha, '-b', 'port/check/one', '--json', 'databaseId,status')
+    for one in json.loads(out) if code == 0 else []:
+        if one['status'] != 'completed':
+            run('gh', 'run', 'cancel', str(one['databaseId']))
+            say('ended the check', sha[:8], 'as its commit is no longer in the queue')
 
 
 def only_waits(text):
@@ -419,7 +519,8 @@ class Conductor:
     def refuse(self, ticket, commit, number, text):
         say('RED', commit[:8], subject(commit))
         print('      ' + '\n      '.join(line[:200] for line in text[:14]), flush=True)
-        self.answer(ticket, 1, f'CI refused this commit, run {number}:\n' + '\n'.join(text))
+        for same in {ticket} | {t for t, c in tickets() if c == commit}:
+            self.answer(same, 1, f'CI refused this commit, run {number}:\n' + '\n'.join(text))
 
     def land(self, base, top, commits):
         """Moves the branch from base to top. If the branch has moved on, the result has to be the
@@ -457,21 +558,24 @@ class Conductor:
                 self.answer(ticket, 1, f'A newer version of this commit waits: {newest[subject(commit)]}.')
         waiting = tickets()
         for ticket in set(self.checks) - {t for t, _ in waiting}:
-            del self.checks[ticket]
+            check = self.checks.pop(ticket)
+            if not check['green'] and ticket not in aboard:
+                cancel(check['sha'])
         return waiting
 
     def send(self, waiting, base, need):
         """Sends each new commit to CI, on top of the tip and of those it needs."""
         stack, pushes = Stack(), []
+        urgent = {c for _, c in waiting[:URGENT]}
         for ticket, commit in waiting:
-            if ticket in self.checks:
+            if ticket in self.checks or commit in {c['commit'] for c in self.checks.values()}:
                 continue
-            if len(pushes) == PUSHES:
+            if len(pushes) == PUSHES or sum(not c['green'] for c in self.checks.values()) >= OPEN + (URGENT if commit in urgent else 0):
                 break
             under = base
             for needed in need.get(commit, []):
-                under = stack.put(under, needed)[0] or under
-            made, conflicts = stack.put(under, commit)
+                under = under and stack.put(under, needed)[0]
+            made, conflicts = stack.put(under, commit) if under else (None, [])
             if not made and need.get(commit):
                 continue  # it may fit once those it needs are on the branch
             if not made:
@@ -552,7 +656,9 @@ class Conductor:
         """Couples the green commits, those that others need first, behind the last train."""
         gone = {t for train in self.trains for t, _ in train['on']}
         riding = {c for train in self.trains for _, c in train['on']}
-        green = [(t, c) for t, c in tickets() if t not in gone and self.checks.get(t, {}).get('green')]
+        held = {subject(full(line[0])) for line in listing('hold')}  # and so are later versions
+        held = {c for _, c in tickets() if subject(c) in held}
+        green = [(t, c) for t, c in tickets() if t not in gone and c not in held and self.checks.get(t, {}).get('green')]
         first = [full(name) for line in listing('order') for name in line]
         green.sort(key=lambda t: first.index(t[1]) if t[1] in first else len(first))
         by_commit = {c: (t, c) for t, c in green}
@@ -563,7 +669,8 @@ class Conductor:
                     ordered.append(by_commit[commit])
         # A commit on the list "alone" travels before all others and without them. Its train is its check.
         single = [full(name) for line in listing('alone') for name in line]
-        single = sorted((s for s in tickets() if s[1] in single and s[0] not in gone), key=lambda s: single.index(s[1]))
+        waiting = {c for _, c in tickets()} - riding
+        single = sorted((s for s in tickets() if s[1] in single and s[0] not in gone and s[1] not in held and not waiting & set(need.get(s[1], []))), key=lambda s: single.index(s[1]))
         if single:
             ordered = single[:1]
         stack, top, on = Stack(), base, []
