@@ -26,12 +26,13 @@ import (
 // page is the page while it is open.
 type page struct {
 	area     admin.API
+	rc       *router.Context
 	overview *design.Data[checked]
 	// round goes up with every press on "Check again". Everything loads again then.
 	round *rx.Signal[int]
 	lost  *rx.Signal[loss]
-	// longer is how many users are shown beyond the first ones.
-	longer *rx.Signal[int]
+	// longer is how much of the list of users was asked for.
+	longer *rx.Signal[admin.View]
 }
 
 // checked is an answer with the round it was asked for in.
@@ -49,8 +50,8 @@ type loss struct {
 
 // Page returns the page on the admin area.
 func Page(area admin.API) router.PageFunc {
-	return func(ctx context.Context, _ *router.Context) h.Node {
-		p := &page{area: area, round: rx.New(0), lost: rx.New(loss{}), longer: rx.New(0)}
+	return func(ctx context.Context, rc *router.Context) h.Node {
+		p := &page{area: area, rc: rc, round: rx.New(0), lost: rx.New(loss{}), longer: rx.New(admin.View{})}
 		p.overview = design.ReadBy(ctx, p.round.Get, func(ctx context.Context, round int) (checked, error) {
 			overview, err := area.Overview(ctx)
 			return checked{overview, round}, err

@@ -31,13 +31,21 @@ type found struct {
 	round int
 }
 
+// view is what the list shows. Another search starts at the top of its own list.
 func (p *page) view(t *rx.Track) admin.View {
-	return admin.View{Count: usersAtOnce + p.longer.Get(t)}
+	now := admin.View{Search: p.rc.Query(t, design.SearchKey), Count: usersAtOnce}
+	if longer := p.longer.Get(t); longer.Search == now.Search {
+		now.Count += longer.Count
+	}
+	return now
 }
 
-func (p *page) showMore() { p.longer.Set(p.longer.Peek() + usersAtOnce) }
+func (p *page) showMore() {
+	now := p.view(rx.Untracked())
+	p.longer.Set(admin.View{Search: now.Search, Count: now.Count})
+}
 
-// users is the list of users.
+// users is the list of users with its search.
 func (p *page) users(ctx context.Context) h.Node {
 	key := func(t *rx.Track) usersKey { return usersKey{p.view(t), p.round.Get(t)} }
 	data := design.ReadBy(ctx, key, func(ctx context.Context, key usersKey) (found, error) {
@@ -49,7 +57,21 @@ func (p *page) users(ctx context.Context) h.Node {
 			p.lost.Set(loss{now.Access, now.round})
 		}
 	})
-	return design.Load(ctx, design.LoadOpts[found]{Data: data, Lines: 8, View: p.list})
+	return widgets.Grid(ctx, widgets.GridOpts{Columns: 1, Gap: widgets.GapSM, Items: []widgets.GridItem{
+		{Body: func(ctx context.Context) h.Node {
+			return design.Filters(ctx, p.rc, design.FiltersOpts{Search: kit.Msg("web.admin.users.search"), KeepSearch: true})
+		}},
+		{Body: func(ctx context.Context) h.Node {
+			return design.Load(ctx, design.LoadOpts[found]{
+				Data: data, Lines: 8,
+				Empty: func(now found) bool { return now.Access == admin.Granted && len(now.Rows) == 0 },
+				EmptyView: &widgets.EmptyOpts{Title: kit.Msg("web.admin.users.none"), HeadingLevel: 2, Actions: []widgets.Action{{
+					ID: "clear", Label: kit.Msg("web.admin.users.clear"), Variant: kit.Outline, OnClick: func() { design.ClearFilters(p.rc, nil) },
+				}}},
+				View: p.list,
+			})
+		}},
+	}})
 }
 
 func (p *page) list(ctx context.Context, users rx.Getter[found]) h.Node {

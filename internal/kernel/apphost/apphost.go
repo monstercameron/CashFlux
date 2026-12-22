@@ -113,6 +113,8 @@ type Options struct {
 	// Device is where PINs and the person using the app are kept. Without one they are forgotten when
 	// the app ends.
 	Device household.Device
+	// Server reaches the server the app is connected to, for its owners. Nil is an app without one.
+	Server admin.Server
 	// Observers are told about each commit after the App itself.
 	Observers []kernel.Observer
 }
@@ -143,7 +145,7 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		Kernel:        k,
 		Accounts:      accounts.New(k),
 		Activity:      activity.New(k),
-		Admin:         admin.New(k),
+		Admin:         admin.New(k, options.Server),
 		Allocation:    allocation.New(k),
 		OldAllocation: allocation.NewOld(k),
 		Artifacts:     artifacts.New(k),

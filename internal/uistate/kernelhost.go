@@ -7,7 +7,9 @@ package uistate
 import (
 	"context"
 	"errors"
+	"net/http"
 
+	"github.com/monstercameron/CashFlux/internal/adminclient"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
@@ -18,6 +20,18 @@ var (
 	kernelHost   *apphost.Host
 	kernelHostOf uint64
 )
+
+// ServerCredential returns the address of the server the app is connected to and the credential of the
+// present sign-in there, both empty while the connection is turned off. internal/app replaces it at
+// the start, because only that package knows which server a session's credential belongs to. Until
+// then only the credential from the settings is sent, which the person gave for this address.
+var ServerCredential = func() (address, token string) {
+	pr := LoadPrefs().Normalize()
+	if pr.BackendDisabled {
+		return "", ""
+	}
+	return pr.ServerURL, pr.ServerToken
+}
 
 // Kernel returns the kernel on the open dataset, or an error before the dataset is ready. Its
 // commits are saved and redraw the screens by themselves.
@@ -32,6 +46,7 @@ func Kernel() (*apphost.Host, error) {
 	host, err := apphost.New(app, apphost.Options{
 		Device:     memberDevice{},
 		FileReader: fileReader{app},
+		Server:     adminclient.New(http.DefaultClient, func() (string, string) { return ServerCredential() }),
 		Observers:  []kernel.Observer{redraw{}},
 	})
 	if err != nil {

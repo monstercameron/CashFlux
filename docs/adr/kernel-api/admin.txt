@@ -23,7 +23,7 @@ const StatusSynced
 const StatusUnknown
 const Unsupported
 func Invariants() []kernel.Hook
-func New(*kernel.Kernel) API
+func New(k *kernel.Kernel, server Server) API
 func Reactions() []kernel.Hook
 type AIUse struct {
 Requestsint64
@@ -53,6 +53,14 @@ Income*money.Money
 // Unpriced are the Active subscriptions that Income leaves out because their price is not known.
 // It is 0 when Income is nil.
 Unpricedint
+}
+type Connection struct {
+// Address is where the server is, such as "https://money.example.com", without a slash at the end.
+// It is empty when the app has no server.
+Addressstring
+// SignIn tells one sign-in from another and is empty when nobody is signed in. It is never the
+// credential itself, because this area has no use for that.
+SignInstring
 }
 type Overview struct {
 AccessAccess
@@ -84,6 +92,15 @@ Askedtime.Time
 Endstime.Time
 }
 type Role string
+type Server interface {
+// Connection says where the server is and who is signed in to it now.
+Connection() Connection
+// Get asks the server on that connection for a path below its address, such as
+// "/v1/admin/overview", with the credential of its sign-in. It returns the HTTP status and what the
+// server said, whatever the status. An error means that there was no answer, and it is one too when
+// the connection is not the present one any more.
+Get(ctx context.Context, on Connection, path string) (status int, body []byte, err error)
+}
 type Status string
 type User struct {
 IDstring

@@ -129,7 +129,7 @@ func TestAnswer(t *testing.T) {
 			api.overview.Waiting, api.overview.Users = c.waiting, c.users
 			s := open(t, api, "/admin")
 			s.WaitFor("the answer", has(s, c.want))
-			if c.users == 0 && (len(s.QueryAll(`[data-group="users"]`)) > 0) {
+			if c.users == 0 && (has(s, "Search users")() || len(s.QueryAll("input")) > 0) {
 				t.Error("there is a list of users although there are none")
 			}
 		})
@@ -166,6 +166,21 @@ func TestUsers(t *testing.T) {
 	} {
 		s.WaitFor(text, has(s, text))
 	}
+}
+
+func TestSearch(t *testing.T) {
+	s := open(t, running(), "/admin?q=may")
+	s.WaitFor("the user", has(s, "maya"))
+	if has(s, "Suspended")() {
+		t.Error("the address did not search")
+	}
+	field := s.Find("searchbox", "Search users")
+	s.User.Clear(field)
+	s.User.Type(field, "nobody")
+	s.WaitFor("the empty list", has(s, "No user matches"))
+	s.WaitFor("the answer to stay", has(s, "Your server has 2 users."))
+	s.Press("button", "Clear search")
+	s.WaitFor("everybody", has(s, "Suspended"))
 }
 
 func TestShowMore(t *testing.T) {

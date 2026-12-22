@@ -22,7 +22,10 @@ var Copy = i18n.Catalog{
 		"web.admin.waiting.unnamed": "Device without a name",
 
 		"web.admin.users":        "Users",
+		"web.admin.users.search": "Search users",
 		"web.admin.users.more":   "Show {count} more",
+		"web.admin.users.none":   "No user matches",
+		"web.admin.users.clear":  "Clear search",
 		"web.admin.user.device":  "Device user, ends in {end}",
 		"web.admin.user.unnamed": "User, ends in {end}",
 

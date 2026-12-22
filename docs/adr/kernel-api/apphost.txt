@@ -60,6 +60,8 @@ FileReaderdocuments.Reader
 // Device is where PINs and the person using the app are kept. Without one they are forgotten when
 // the app ends.
 Devicehousehold.Device
+// Server reaches the server the app is connected to, for its owners. Nil is an app without one.
+Serveradmin.Server
 // Observers are told about each commit after the App itself.
 Observers[]kernel.Observer
 }

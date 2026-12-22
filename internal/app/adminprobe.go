@@ -7,40 +7,38 @@ package app
 import (
 	"context"
 	"log/slog"
-	"strings"
 
-	"github.com/monstercameron/CashFlux/internal/adminclient"
+	"github.com/monstercameron/CashFlux/internal/kernel/admin"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 )
 
-// probeAdminAccess fires a non-blocking GET /v1/admin/overview. On HTTP 200 it
-// sets uistate.AdminConsoleAvailable true; on any other outcome it leaves the
-// atom false so the nav entry stays hidden. The shared client supplies successful
-// overview data to /admin for the same endpoint/token identity.
-func probeAdminAccess() {
+func init() { uistate.ServerCredential = serverCredential }
+
+// serverCredential returns the server the app is connected to, with the credential that a request to
+// that server may carry.
+func serverCredential() (address, token string) {
 	pr := uistate.LoadPrefs().Normalize()
-	endpoint := strings.TrimSpace(pr.ServerURL)
-	// Preserve the probe's existing rotating-token selection. AdminConsole still
-	// uses the configured prefs token; the shared cache is keyed by token identity,
-	// so those two paths cannot accidentally share a response across credentials.
-	token := strings.TrimSpace(effectiveServerToken(pr))
-	if endpoint == "" || token == "" || validateBackendTransport(endpoint) != nil {
-		return
+	if pr.BackendDisabled {
+		return "", ""
 	}
-	endpoint = normalizedBackendEndpoint(endpoint)
+	return pr.ServerURL, effectiveServerToken(pr)
+}
+
+// probeAdminAccess asks the kernel, without holding anything up, whether the person may look at the
+// server, and shows the menu entry of the admin page if so. The page then opens on the same answer,
+// which the kernel keeps for a while.
+func probeAdminAccess() {
 	go func() {
-		result, err := adminclient.Default.Overview(context.Background(), endpoint, token)
+		host, err := uistate.Kernel()
 		if err != nil {
-			slog.Debug("admin overview fetch error", "err", err)
+			slog.Debug("admin access is not known", "err", err)
 			return
 		}
-		// The probe historically requires exactly HTTP 200. Keep that gate even
-		// though the screen accepts any successful 2xx response.
-		if result.Status != 200 {
-			slog.Debug("admin probe: not admin", "status", result.Status)
+		found, err := host.Admin.Overview(context.Background())
+		if err != nil {
+			slog.Debug("admin access is not known", "err", err)
 			return
 		}
-		uistate.SetAdminConsoleAvailable(true)
-		slog.Debug("admin probe: admin access confirmed")
+		uistate.SetAdminConsoleAvailable(found.Access == admin.Granted)
 	}()
 }
