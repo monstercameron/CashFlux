@@ -7,9 +7,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
-	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
-	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 )
@@ -19,6 +17,12 @@ import (
 const (
 	OpenKey = "open"
 	OpenNew = "new"
+)
+
+// openFilters is the word for the drawer that Filters brings along. The page's own Drawer ignores it.
+const (
+	openFilters = "filters"
+	filtersID   = "filters"
 )
 
 // DrawerOpts parameterises Drawer.
@@ -32,51 +36,47 @@ type DrawerOpts struct {
 	Close func()
 	Title func(key string) kit.Text
 	Body  func(ctx context.Context, key string, close func()) h.Node
+	// id sets the drawer with the filters apart from the one with a record.
+	id string
 }
 
-// Drawer shows a record or a form beside the page, and from the bottom edge on a phone.
+// Drawer shows a record or a form beside the page, and from the bottom edge on a phone. Every way
+// to close it goes through Close, so that a form with unsaved changes can ask first and stay.
 func Drawer(ctx context.Context, o DrawerOpts) h.Node {
-	narrow := observers.MatchMedia(ctx, ds.BelowMD)
-	open, fromBottom := rx.New(false), rx.New(false)
+	open := rx.New(false)
 	shown := rx.New("") // stays while the drawer slides out
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		key := o.Key(t)
-		if o.Ready != nil && !o.Ready(t) {
+		if o.Ready != nil && !o.Ready(t) || (key == openFilters) != (o.id == filtersID) {
 			key = ""
 		}
 		if key != "" {
-			// The edge is chosen on opening: turning a phone must not lose what was typed.
-			if !open.Peek() {
-				fromBottom.Set(narrow(rx.Untracked()))
-			}
 			shown.Set(key)
 		}
 		open.Set(key != "")
 	})
-	// Escape goes through Close, so that a form with unsaved changes can ask first and stay. The
-	// widget would close before anybody could ask: monstercameron/GoWebFrameWidgets#195.
-	h.DelegateDocument(ctx, "keydown", widgets.DefaultPortal, func(e h.Event) {
-		if open.Peek() && e.Key() == "Escape" && !e.DefaultPrevented() {
-			o.Close()
-		}
-	})
-	return h.Key(fromBottom.Get, func(ctx context.Context, bottom bool) h.Node {
-		edge, height := widgets.EdgeEnd, widgets.SheetHeightDefault
-		if bottom {
-			edge, height = widgets.EdgeBottom, widgets.SheetHeightTall
-		}
-		return widgets.Drawer(ctx, widgets.DrawerOpts{
-			Edge: edge, Height: height,
-			SurfaceOpts: widgets.SurfaceOpts{
-				Common: kit.Common{ID: "record"},
-				// No close button: a form has Cancel, and the caret then starts in its first field.
-				Open: open, KeepOnEscape: true,
-				Title: kit.Fn(func(t *rx.Track) string { return o.Title(shown.Get(t)).Getter(ctx)(t) }),
-				Body: func(context.Context) h.Node {
-					return h.Key(shown.Get, func(ctx context.Context, key string) h.Node { return o.Body(ctx, key, o.Close) })
-				},
+	if o.id == "" {
+		o.id = "record"
+	}
+	return widgets.Drawer(ctx, widgets.DrawerOpts{
+		Edge: widgets.EdgeEnd, NarrowEdge: widgets.EdgeBottom, Height: widgets.SheetHeightTall,
+		SurfaceOpts: widgets.SurfaceOpts{
+			Common: kit.Common{ID: o.id}, Open: open, Dismissible: true, CloseOnOutside: true,
+			BeforeClose: func(widgets.CloseReason) bool { o.Close(); return false },
+			Title:       kit.Fn(func(t *rx.Track) string { return o.Title(shown.Get(t)).Getter(ctx)(t) }),
+			Body: func(ctx context.Context) h.Node {
+				return h.Div(startInFirstField(ctx), h.Key(shown.Get, func(ctx context.Context, key string) h.Node { return o.Body(ctx, key, o.Close) }))
 			},
-		})
+		},
+	})
+}
+
+// startInFirstField moves the caret from the close button, where the widget puts it, to the first
+// field. It waits until the drawer is open, because opening moves the focus. InitialFocus cannot
+// do this: it needs the field itself, which the form keeps to itself.
+func startInFirstField(ctx context.Context) h.Item {
+	return h.OnMount(func(_ context.Context, body *h.ElRef) {
+		rx.After(ctx, 0, func() { body.Find("input, select, textarea").Focus() })
 	})
 }
 
