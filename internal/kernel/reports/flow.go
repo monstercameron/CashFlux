@@ -13,6 +13,7 @@ import (
 const (
 	mostSources    = 5
 	mostCategories = 10
+	fewCategories  = 5
 )
 
 // flow shows the way of the money.
@@ -37,16 +38,21 @@ func (r *report) flow(now lookback.Flow) (*Flow, error) {
 	if result.From, err = r.branches(lookback.In, mostSources); err != nil {
 		return nil, err
 	}
-	if result.To, err = r.branches(lookback.Out, mostCategories); err != nil {
-		return nil, err
-	}
 	if result.From, err = r.balance(result.From, FromSavings, now.Kept.Amount, before.Kept.Amount, missing); err != nil {
 		return nil, err
 	}
-	if result.To, err = r.balance(result.To, KeptMoney, now.Kept.Amount, before.Kept.Amount, same); err != nil {
-		return nil, err
+	for _, to := range []struct {
+		lines *[]Line
+		most  int
+	}{{&result.To, mostCategories}, {&result.Few, fewCategories}} {
+		if *to.lines, err = r.branches(lookback.Out, to.most); err != nil {
+			return nil, err
+		}
+		if *to.lines, err = r.balance(*to.lines, KeptMoney, now.Kept.Amount, before.Kept.Amount, same); err != nil {
+			return nil, err
+		}
 	}
-	for _, lines := range [][]Line{result.From, result.To} {
+	for _, lines := range [][]Line{result.From, result.To, result.Few} {
 		if err := percents(lines); err != nil {
 			return nil, err
 		}

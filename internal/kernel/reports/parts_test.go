@@ -119,7 +119,7 @@ func flows(t *testing.T, p reports.Page) {
 	if p.Flow.Through.Amount != max(p.In.Amount.Amount, p.Out.Amount.Amount) {
 		t.Errorf("%v goes through, of %v and %v", p.Flow.Through, p.In, p.Out)
 	}
-	for _, lines := range [][]reports.Line{p.Flow.From, p.Flow.To} {
+	for _, lines := range [][]reports.Line{p.Flow.From, p.Flow.To, p.Flow.Few} {
 		sum, percent := int64(0), 0
 		for _, line := range lines {
 			sum, percent = sum+line.Amount.Amount, percent+*line.Percent
@@ -142,6 +142,9 @@ func TestFlow(t *testing.T) {
 		"Home 1000.00 33% more 100.00\n<none> 60.00 2% new 60.00\nFood 60.00 2% less 20.00\nOffice 20.00 1% new 20.00\nGifts 5.00 0% new 5.00\n<kept> 1855.00 62% less 165.00\n"; got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
 	}
+	if text(p.Flow.Few) != text(p.Flow.To) {
+		t.Errorf("five categories fit: %s", text(p.Flow.Few))
+	}
 	for i := range 12 {
 		id := "c" + strconv.Itoa(i)
 		kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: id, Name: id, Kind: domain.KindExpense})
@@ -152,6 +155,17 @@ func TestFlow(t *testing.T) {
 	// The ten largest of 1,000 to 2,110 leave c0, c1 and what was there before: home, food and the small ones.
 	if got := p.Flow.To[len(p.Flow.To)-1]; len(p.Flow.To) != 11 || got.Kind != reports.Others || got.Amount != usd(100000+110000+114500) || *got.Change != (reports.Change{Way: reports.More, By: usd(324500 - 98000 - 10000)}) {
 		t.Errorf("%s%+v", text(p.Flow.To), got)
+	}
+	// The five largest are the first five of To; the others take in c2 to c6 too, 120,000 to 160,000 each, and what they were before.
+	others, few := p.Flow.To[10], p.Flow.Few
+	if len(few) != 6 || few[5].Kind != reports.Others || few[5].Amount != usd(others.Amount.Amount+700000) ||
+		*few[5].Change != (reports.Change{Way: reports.More, By: usd(others.Change.By.Amount + 700000 - 25000)}) {
+		t.Fatalf("%s%+v", text(few), few[len(few)-1])
+	}
+	for i, line := range few[:5] {
+		if to := p.Flow.To[i]; line.ID != to.ID || line.Amount != to.Amount || line.Kind != reports.Named {
+			t.Errorf("%+v is not %+v", line, to)
+		}
 	}
 	if got := p.Flow.From[len(p.Flow.From)-1]; got.Kind != reports.FromSavings || got.Amount != usd(p.Out.Amount.Amount-300000) || got.Change.Way != reports.Fresh || got.ID != "" {
 		t.Errorf("%+v", got)

@@ -440,7 +440,9 @@ type Flow struct {
 	//
 	// Percent is the part of Through. Change compares Others with everything else that was spent or came
 	// in before, and KeptMoney and FromSavings with what was kept or missing before.
-	To      []Line
+	To []Line
+	// Few is To for a small screen, with at most five categories. With five or fewer it is the same.
+	Few     []Line
 	Through money.Money
 }
 
