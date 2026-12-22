@@ -25,7 +25,7 @@ func detail(t *testing.T, api reports.API, view reports.View, lineID string) rep
 	for _, point := range d.Points {
 		points += point.Amount.Amount
 	}
-	if all := d.Line.Amount.Amount; parts != all || points != all || d.Line.ID != lineID {
+	if all := d.Line.Amount.Amount; parts != all && d.PartsBy != "" || points != all || d.Line.ID != lineID {
 		t.Errorf("%s comes to %v, its parts to %d and its steps to %d", d.Line.ID, d.Line.Amount, parts, points)
 	}
 	return d
@@ -64,7 +64,7 @@ func TestCategoryDetail(t *testing.T) {
 		domain.Budget{ID: "b1", Name: "All food", CategoryID: "food", Period: domain.PeriodMonthly, Limit: usd(1)})
 	d := detail(t, api, march, "food")
 	if d.PartsBy != reports.Subcategories || text(d.Parts) != "Food 30.00 50% less 50.00\nSnacks 30.00 50% new 30.00\n" ||
-		d.Parts[0].ID != "" || d.Parts[1].ID != "snacks" || d.BudgetID != "b1" || d.CategoryID != "food" || d.Count != 3 {
+		d.Parts[0].ID != "food/." || d.Parts[1].ID != "snacks" || d.BudgetID != "b1" || d.CategoryID != "food" || d.Count != 3 {
 		t.Errorf("food: %+v\n%s", d, text(d.Parts))
 	}
 	first, lunch, mart := d.Payments[0], d.Payments[1], d.Payments[2]

@@ -78,8 +78,8 @@ func Reactions() []kernel.Hook
 type API interface {
 // Page returns the report for a view.
 Page(ctx context.Context, view View) (Page, error)
-// Line returns what is behind one line of the report, by its Line.ID or FeesID, with the newest
-// payments, as many as asked for. A line that nothing counts toward in this time has no
+// Line returns what is behind one line of the report, by the Line.ID of a line or of a part, or by
+// FeesID, with the newest payments, as many as asked for. A line that nothing counts toward in this time has no
 // payments. ErrNotFound means that the id names nothing, or a record that is gone.
 Line(ctx context.Context, view View, lineID string, payments int) (Detail, error)
 // Table returns every category by month.
@@ -172,22 +172,30 @@ Leftmoney.Money
 Categories, Shops[]Line
 }
 type Detail struct {
+// Line has as Percent its part of everything that was spent, or came in, also when it is a part.
 LineLine
+// PartOf are the lines it is a part of, outermost first, with their ID, Name and Kind only.
+PartOf[]Line
 // Income says that it came in.
 Incomebool
 // Points are its amounts in the Steps of the page.
 Points[]Point
 // Parts are what it is made of, and add up to its amount: for a category that has them its
-// subcategories, under their own ids, else shops; for everything else categories. What belongs to
-// a category with subcategories itself is a part with its name and without an ID.
+// subcategories, else shops; for everything else categories. What belongs to a category with
+// subcategories itself is a part with its name. There are none, and PartsBy is empty, when both the
+// category and the shop are settled. Percent is the part of the line. Every part can be opened by its
+// ID, except those of kind NoRate.
 Parts[]Line
 PartsByPartsBy
-// Payments are those that count toward it, newest first, and Count how many there are in all.
+// Payments are those that count toward it, newest first, and Count how many there are in all. What
+// is Counted of all of them adds up to the amount of the line.
 Payments[]Payment
 Countint
-// BudgetID is the budget of the category, when it has one.
+// BudgetID is the budget of the category, when the line is one and has one.
 BudgetIDstring
-// CategoryID, MemberID, Shop and Tag are the filters under which Transactions shows the same.
+// CategoryID, MemberID, Shop and Tag are the filters under which Transactions shows the same
+// payments, all of them together. What it adds up can differ: money back on another day and
+// transactions left out of reports count there, and a category has its subcategories.
 CategoryID, MemberID, Shop, Tagstring
 }
 type Estimate struct {
@@ -232,6 +240,16 @@ TransactionIDstring
 EventIDstring
 }
 type FindingKind string
+type Flow struct {
+// From has at most five sources of income, Others, and FromSavings when more went out than came in.
+From[]Line
+// To has at most ten categories, Others, and KeptMoney when more came in than went out.
+//
+// Percent is the part of Through. Change compares Others with everything else that was spent or came
+// in before, and KeptMoney and FromSavings with what was kept or missing before.
+To[]Line
+Throughmoney.Money
+}
 type Full struct {
 TableTable
 // Lists has what went out in all Ways except ByPayment and that of the page, with the 25 largest
@@ -243,6 +261,10 @@ type Line struct {
 // "field:…". The lines of income begin with "in:". What has no category is None, and what has no
 // shop, member, tag or value has nothing after the colon. It is empty for Others and NoRate, and
 // for ByPayment, where TransactionID says what it is.
+//
+// The id of a part begins with that of its line: "food/shop:corner cafe" is what was spent on food
+// at that shop, "member:nora/food" what Nora spent on food, and "food/." what belongs to food and to
+// none of its subcategories. Pass ids on as they are: a "/" in a name is written differently.
 IDstring
 Namestring
 KindLineKind
@@ -303,6 +325,9 @@ KeptIn, Finishedint
 // ten categories, Others, and Kept or FromSavings. They come to exactly the hundred, FromSavings
 // being below zero. There are none when nothing came in.
 Shares[]Share
+// Flow is where the money came from and where it went. It is nil when nothing came in and nothing
+// went out, and when either is below zero.
+Flow*Flow
 
 // Went lists Out by View.By, and Came lists In by category.
 Went, CameList

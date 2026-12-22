@@ -72,7 +72,7 @@ func (f *facts) named(prefix string, name func(domain.Transaction, counted.Line)
 			return key
 		}),
 		line: func(key string) Line {
-			out := Line{ID: prefix + key, Name: cmp.Or(names[key], key)}
+			out := Line{ID: escaped.Replace(prefix + key), Name: cmp.Or(names[key], key)}
 			if key == "" {
 				out.Kind = NoValue
 			}
@@ -112,7 +112,7 @@ func (f *facts) byMember() splitter {
 			if key == "" {
 				return Line{ID: memberID, Kind: NoValue}
 			}
-			return Line{ID: memberID + key, Name: f.member[key].Name}
+			return Line{ID: memberID + escaped.Replace(key), Name: f.member[key].Name}
 		},
 	}
 }
@@ -158,21 +158,21 @@ func (f *facts) byPayment() splitter {
 }
 
 func (f *facts) byCategory(side lookback.Side) splitter {
+	return splitter{
+		by:   lookback.ByCategory(f.root),
+		line: func(key string) Line { return f.categoryLine(side, key) },
+	}
+}
+
+func (f *facts) categoryLine(side lookback.Side, id string) Line {
 	prefix := ""
 	if side == lookback.In {
 		prefix = incomeID
 	}
-	return splitter{
-		by:   lookback.ByCategory(f.root),
-		line: func(key string) Line { return f.categoryLine(prefix, key) },
-	}
-}
-
-func (f *facts) categoryLine(prefix, id string) Line {
 	if id == "" {
 		return Line{ID: prefix + None, Kind: NoValue}
 	}
-	return Line{ID: prefix + id, Name: f.category[id].Name}
+	return Line{ID: prefix + escaped.Replace(id), Name: f.category[id].Name}
 }
 
 func (f *facts) byField(key string) splitter {

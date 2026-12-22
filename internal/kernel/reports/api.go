@@ -38,8 +38,8 @@ import (
 type API interface {
 	// Page returns the report for a view.
 	Page(ctx context.Context, view View) (Page, error)
-	// Line returns what is behind one line of the report, by its Line.ID or FeesID, with the newest
-	// payments, as many as asked for. A line that nothing counts toward in this time has no
+	// Line returns what is behind one line of the report, by the Line.ID of a line or of a part, or by
+	// FeesID, with the newest payments, as many as asked for. A line that nothing counts toward in this time has no
 	// payments. ErrNotFound means that the id names nothing, or a record that is gone.
 	Line(ctx context.Context, view View, lineID string, payments int) (Detail, error)
 	// Table returns every category by month.
@@ -209,6 +209,9 @@ type Page struct {
 	// ten categories, Others, and Kept or FromSavings. They come to exactly the hundred, FromSavings
 	// being below zero. There are none when nothing came in.
 	Shares []Share
+	// Flow is where the money came from and where it went. It is nil when nothing came in and nothing
+	// went out, and when either is below zero.
+	Flow *Flow
 
 	// Went lists Out by View.By, and Came lists In by category.
 	Went, Came List
@@ -394,6 +397,10 @@ type Line struct {
 	// "field:…". The lines of income begin with "in:". What has no category is None, and what has no
 	// shop, member, tag or value has nothing after the colon. It is empty for Others and NoRate, and
 	// for ByPayment, where TransactionID says what it is.
+	//
+	// The id of a part begins with that of its line: "food/shop:corner cafe" is what was spent on food
+	// at that shop, "member:nora/food" what Nora spent on food, and "food/." what belongs to food and to
+	// none of its subcategories. Pass ids on as they are: a "/" in a name is written differently.
 	ID   string
 	Name string
 	Kind LineKind
@@ -422,6 +429,19 @@ type List struct {
 type Share struct {
 	Line      Line
 	OfHundred money.Money
+}
+
+// Flow is the way of the money, always by category. From and To each add up to Through, which is the
+// larger of In and Out. No line is below zero: what is goes into Others.
+type Flow struct {
+	// From has at most five sources of income, Others, and FromSavings when more went out than came in.
+	From []Line
+	// To has at most ten categories, Others, and KeptMoney when more came in than went out.
+	//
+	// Percent is the part of Through. Change compares Others with everything else that was spent or came
+	// in before, and KeptMoney and FromSavings with what was kept or missing before.
+	To      []Line
+	Through money.Money
 }
 
 // Way is a way to list what went out.
@@ -499,57 +519,6 @@ type Choices struct {
 type SavedView struct {
 	ID, Name string
 	View     View
-}
-
-// Detail is what is behind one line.
-type Detail struct {
-	Line Line
-	// Income says that it came in.
-	Income bool
-	// Points are its amounts in the Steps of the page.
-	Points []Point
-	// Parts are what it is made of, and add up to its amount: for a category that has them its
-	// subcategories, under their own ids, else shops; for everything else categories. What belongs to
-	// a category with subcategories itself is a part with its name and without an ID.
-	Parts   []Line
-	PartsBy PartsBy
-	// Payments are those that count toward it, newest first, and Count how many there are in all.
-	Payments []Payment
-	Count    int
-	// BudgetID is the budget of the category, when it has one.
-	BudgetID string
-	// CategoryID, MemberID, Shop and Tag are the filters under which Transactions shows the same.
-	CategoryID, MemberID, Shop, Tag string
-}
-
-// PartsBy says what the parts of a line are.
-type PartsBy string
-
-// What parts can be.
-const (
-	Subcategories PartsBy = "subcategories"
-	Shops         PartsBy = "shops"
-	Categories    PartsBy = "categories"
-)
-
-// Point is an amount in one step.
-type Point struct {
-	Step   Step
-	Amount money.Money
-}
-
-// Payment is a transaction, or the part of one, that counts toward a line.
-type Payment struct {
-	TransactionID string
-	Name, Account string
-	Day           time.Time
-	// Counted is what counts. Whole is the transaction as it was paid, when that is something else:
-	// because the line has only a part of it, because Returned came back for it, or because it was
-	// paid in another currency. Whole and Returned are in the currency of the transaction, and Returned
-	// is nil when nothing came back.
-	Counted  money.Money
-	Whole    *money.Money
-	Returned *money.Money
 }
 
 // Table is what came in and went out by step.

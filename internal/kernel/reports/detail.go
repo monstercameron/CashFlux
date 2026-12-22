@@ -3,6 +3,7 @@
 package reports
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -13,142 +14,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
-
-// asked is a line that somebody wants to look into.
-type asked struct {
-	splitter
-	id   string
-	key  string // of the line, in splitter
-	side lookback.Side
-	// parts splits the line further.
-	parts   splitter
-	partsBy PartsBy
-}
-
-// ask finds out what a line id means.
-func (f *facts) ask(lineID string) (asked, error) {
-	out := asked{id: lineID, parts: f.byCategory(lookback.Out), partsBy: Categories}
-	gone := fmt.Errorf("%w (line %q)", kernel.ErrNotFound, lineID)
-	kind, key, named := strings.Cut(lineID, ":")
-	out.key = key
-	switch {
-	case lineID == FeesID:
-		out.splitter, out.key = f.charges(), FeesID
-	case lineID == severalID:
-		out.splitter, out.key = f.byTag(), severalID
-	case named && kind+":" == shopID:
-		out.splitter = f.splitter(ByShop, lookback.Out)
-	case named && kind+":" == tagID:
-		out.splitter = f.byTag()
-	case named && kind+":" == memberID:
-		if _, known := f.member[key]; !known && key != "" {
-			return asked{}, gone
-		}
-		out.splitter = f.byMember()
-	case named && kind+":" == classID:
-		if key != "" && classKind(key) == NoValue {
-			return asked{}, gone
-		}
-		out.splitter = f.byClass()
-	case named && kind+":" == FieldPrefix:
-		field, value, _ := strings.Cut(key, ":")
-		if _, known := f.way(By(FieldPrefix + field)); !known {
-			return asked{}, gone
-		}
-		out.splitter, out.key = f.byField(field), value
-	default:
-		return f.askCategory(lineID)
-	}
-	return out, nil
-}
-
-func (f *facts) askCategory(lineID string) (asked, error) {
-	id, income := strings.CutPrefix(lineID, incomeID)
-	out := asked{id: lineID, key: id, partsBy: Shops}
-	prefix := ""
-	if income {
-		out.side, prefix = lookback.In, incomeID
-	}
-	out.parts = f.splitter(ByShop, out.side)
-	if id == None {
-		out.splitter, out.key = f.byCategory(out.side), ""
-		return out, nil
-	}
-	if _, known := f.category[id]; !known {
-		return asked{}, fmt.Errorf("%w (category %q)", kernel.ErrNotFound, id)
-	}
-	out.splitter = splitter{
-		by: lookback.ByCategory(func(categoryID string) string {
-			if _, inside := f.under(id, categoryID); inside {
-				return id
-			}
-			return ""
-		}),
-		line: func(key string) Line {
-			if key == "" {
-				return Line{} // everything else
-			}
-			return f.categoryLine(prefix, id)
-		},
-	}
-	if f.root(id) == id {
-		out.splitter = f.byCategory(out.side) // the very list of the page, with the same percentages
-	}
-	if slices.ContainsFunc(f.categories, func(c domain.Category) bool { return c.ParentID == id }) {
-		out.partsBy = Subcategories
-		out.parts = splitter{
-			by: lookback.ByCategory(func(categoryID string) string {
-				child, _ := f.under(id, categoryID)
-				return child
-			}),
-			line: func(key string) Line {
-				if key == id {
-					return Line{Name: f.category[id].Name}
-				}
-				return f.categoryLine(prefix, key)
-			},
-		}
-	}
-	return out, nil
-}
-
-// under reports whether a category is another one or below it, and which of the categories right
-// below that one it belongs to; it is the other one itself when it is none of them.
-func (f *facts) under(id, categoryID string) (child string, inside bool) {
-	child = id
-	for range len(f.categories) {
-		switch categoryID {
-		case id:
-			return child, true
-		case "":
-			return "", false
-		}
-		child, categoryID = categoryID, f.category[categoryID].ParentID
-	}
-	return "", false
-}
-
-// The two halves of what within splits.
-const (
-	insideMark  = "+"
-	outsideMark = "-"
-)
-
-// within splits only what belongs to the line. Everything else has one row, outsideMark. The shares
-// of a payment stay those of the line, so that the rows add up to it.
-func (a asked) within(by lookback.By) lookback.By {
-	return func(t domain.Transaction, line counted.Line) []lookback.Part {
-		parts := a.by(t, line)
-		for i, part := range parts {
-			if part.Key != a.key {
-				parts[i].Key = outsideMark
-				continue
-			}
-			parts[i].Key = insideMark + by(t, line)[0].Key
-		}
-		return parts
-	}
-}
 
 // inside returns the rows that belong to the line.
 func (r *report) inside(a asked, days lookback.Period, by lookback.By) ([]lookback.Row, error) {
@@ -163,8 +28,8 @@ func (r *report) inside(a asked, days lookback.Period, by lookback.By) ([]lookba
 	return rows, nil
 }
 
-// all puts everything into one row.
-func all(domain.Transaction, counted.Line) []lookback.Part { return []lookback.Part{{Weight: 1}} }
+// together puts everything into one row.
+func together(domain.Transaction, counted.Line) []lookback.Part { return []lookback.Part{{Weight: 1}} }
 
 func (r *report) detail(lineID string, most int) (Detail, error) {
 	a, err := r.ask(lineID)
@@ -172,16 +37,8 @@ func (r *report) detail(lineID string, most int) (Detail, error) {
 		return Detail{}, err
 	}
 	out := Detail{Income: a.side == lookback.In, PartsBy: a.partsBy}
-	list, err := r.lines(a.side, a.splitter, false)
-	if err != nil {
+	if out.Line, err = r.whole(a); err != nil {
 		return Detail{}, err
-	}
-	out.Line = Line{Amount: r.zero()}
-	if at := slices.IndexFunc(list.Lines, func(l Line) bool { return l.ID == lineID && l.Kind != NoRate }); at >= 0 {
-		out.Line = list.Lines[at]
-	} else {
-		named := a.line(a.key)
-		out.Line.ID, out.Line.Name, out.Line.Kind = lineID, named.Name, named.Kind
 	}
 	unit := lookback.UnitFor(r.span.period())
 	for _, part := range r.span.period().Steps(unit) {
@@ -189,7 +46,7 @@ func (r *report) detail(lineID string, most int) (Detail, error) {
 		if err != nil {
 			return Detail{}, err
 		}
-		rows, err := r.inside(a, part.Period, all)
+		rows, err := r.inside(a, part.Period, together)
 		if err != nil {
 			return Detail{}, err
 		}
@@ -209,7 +66,30 @@ func (r *report) detail(lineID string, most int) (Detail, error) {
 	return out, err
 }
 
+// whole returns the line itself, with its part of everything on its side.
+func (r *report) whole(a asked) (Line, error) {
+	split := a.all[0].splitter
+	if len(a.all) > 1 {
+		split = splitter{by: a.within(together), line: func(key string) Line { return Line{ID: strings.Replace(key, insideMark, a.id, 1)} }}
+	}
+	list, err := r.lines(a.side, split, false)
+	if err != nil {
+		return Line{}, err
+	}
+	out := Line{Amount: r.zero()}
+	if at := slices.IndexFunc(list.Lines, func(l Line) bool { return l.ID == a.id && l.Kind != NoRate }); at >= 0 {
+		out = list.Lines[at]
+	}
+	named := a.last().named()
+	out.ID, out.Name, out.Kind = a.id, named.Name, named.Kind
+	return out, nil
+}
+
+// partsOf returns what a line is made of.
 func (r *report) partsOf(a asked) ([]Line, error) {
+	if a.partsBy == "" {
+		return nil, nil
+	}
 	now, err := r.inside(a, r.span.period(), a.parts.by)
 	if err != nil {
 		return nil, err
@@ -259,25 +139,27 @@ func (r *report) payments(a asked, most int) ([]Payment, int, error) {
 	return out, len(rows), nil
 }
 
-// elsewhere says where the rest of the app shows the same.
+// elsewhere names what a line is a part of, and where the rest of the app shows the same.
 func (r *report) elsewhere(a asked, out *Detail) error {
-	switch kind, _, named := strings.Cut(a.id, ":"); {
-	case a.partsBy != Categories:
-		out.CategoryID = a.key
-		if a.key == "" {
-			out.CategoryID = None
+	written := strings.Split(a.id, partMark)
+	for i, c := range a.all {
+		named := c.named()
+		if i < len(a.all)-1 {
+			named.ID = strings.Join(written[:i+1], partMark)
+			out.PartOf = append(out.PartOf, named)
 		}
-	case named && kind+":" == memberID:
-		out.MemberID = a.key
-		if a.key == "" {
-			out.MemberID = None
+		switch c.about {
+		case aboutCategory:
+			out.CategoryID = cmp.Or(c.key, None)
+		case aboutMember:
+			out.MemberID = cmp.Or(c.key, None)
+		case aboutShop:
+			out.Shop = named.Name
+		case aboutTag:
+			out.Tag = named.Name
 		}
-	case named && kind+":" == shopID:
-		out.Shop = out.Line.Name
-	case named && kind+":" == tagID:
-		out.Tag = out.Line.Name
 	}
-	if out.CategoryID == "" || out.CategoryID == None || out.Income {
+	if len(a.all) > 1 || out.CategoryID == "" || out.CategoryID == None || out.Income {
 		return nil
 	}
 	budgets, err := kernel.List(r.r, kernel.Budgets)

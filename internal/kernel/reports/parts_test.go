@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: MIT
+
+package reports_test
+
+import (
+	"errors"
+	"reflect"
+	"slices"
+	"strconv"
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernel/reports"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// open opens a line, its parts and all of theirs. It checks for each that it is the one that was
+// pressed, and that its parts, its steps and its payments add up to it. It returns how many it opened.
+func open(t *testing.T, api reports.API, view reports.View, pressed reports.Line, deep int) int {
+	t.Helper()
+	d := must[reports.Detail](t)(api.Line(t.Context(), view, pressed.ID, 1000))
+	if d.Line.ID != pressed.ID || d.Line.Amount != pressed.Amount || d.Line.Name != pressed.Name || d.Line.Kind != pressed.Kind || !reflect.DeepEqual(d.Line.Change, pressed.Change) {
+		t.Errorf("%q: pressed %+v, opened %+v", pressed.ID, pressed, d.Line)
+	}
+	var parts, steps, payments int64
+	for _, point := range d.Points {
+		steps += point.Amount.Amount
+	}
+	for _, payment := range d.Payments {
+		payments += payment.Counted.Amount
+	}
+	opened := 1
+	for _, part := range d.Parts {
+		if part.Kind == reports.NoRate {
+			continue
+		}
+		parts += part.Amount.Amount
+		if deep == 9 {
+			t.Fatalf("%q has no end", part.ID)
+		}
+		opened += open(t, api, view, part, deep+1)
+	}
+	if want := d.Line.Amount.Amount; steps != want || payments != want || d.PartsBy != "" && parts != want || d.Count != len(d.Payments) {
+		t.Errorf("%q comes to %d, its parts to %d, its steps to %d and its %d payments to %d", pressed.ID, want, parts, steps, d.Count, payments)
+	}
+	return opened
+}
+
+func openAll(t *testing.T, api reports.API, view reports.View) int {
+	t.Helper()
+	opened := 0
+	for _, by := range []reports.By{reports.ByCategory, reports.ByShop, reports.ByMember, reports.ByTag, reports.ByClass, "field:project", "field:work"} {
+		view.By = by
+		p := page(t, api, view)
+		flows(t, p)
+		lines := p.Went.Lines
+		if by == reports.ByCategory {
+			lines = append(slices.Clone(lines), p.Came.Lines...)
+		}
+		for _, line := range lines {
+			if line.Kind != reports.NoRate {
+				opened += open(t, api, view, line, 0)
+			}
+		}
+	}
+	return opened
+}
+
+func TestEveryPartIsWhatItSays(t *testing.T) {
+	f, api := household(t)
+	yen(t, f, on(3, 13))
+	slash := paid("slash", on(3, 4), -700, "snacks", "ann")
+	slash.Payee, slash.Tags = "7/11 100% %2f", []string{"a/b", "a/b"}
+	kerneltest.Seed(t, f, kernel.Transactions, slash)
+	if n := openAll(t, api, march); n < 60 {
+		t.Errorf("only %d lines", n)
+	}
+	d := detail(t, api, march, "member:bo/food")
+	if d.MemberID != "bo" || d.CategoryID != "food" || d.Shop != "" || d.BudgetID != "" || d.Line.Name != "Food" || d.Line.Amount != usd(2000) ||
+		len(d.PartOf) != 1 || d.PartOf[0].ID != "member:bo" || d.PartOf[0].Name != "Bo" || d.Parts[0].ID != "member:bo/food/." {
+		t.Errorf("what Bo spent on food: %+v", d)
+	}
+	d = detail(t, api, march, "member:ann/snacks/shop:mega mart")
+	if d.MemberID != "ann" || d.CategoryID != "snacks" || d.Shop != "Mega Mart" || d.Parts != nil || d.PartsBy != "" || len(d.PartOf) != 2 || d.PartOf[1].ID != "member:ann/snacks" || d.PartOf[1].Name != "Snacks" {
+		t.Errorf("snacks for Ann at the Mega Mart: %+v", d)
+	}
+	if d = detail(t, api, march, "food/shop:mega mart"); d.Line.Amount != usd(4000) || *d.Line.Percent != 3 || d.CategoryID != "food" || d.Shop != "Mega Mart" {
+		t.Errorf("food at the Mega Mart: %+v", d) // 40 of 1,152
+	}
+	if d = detail(t, api, march, "in:salary/shop:pay"); !d.Income || d.Line.Amount != usd(300000) || *d.Line.Percent != 100 {
+		t.Errorf("salary: %+v", d)
+	}
+	if d = detail(t, api, march, "member:ann/none"); d.CategoryID != reports.None || d.Line.Kind != reports.NoValue || d.Line.Amount != usd(0) {
+		t.Errorf("nothing of hers lacks a category: %+v", d)
+	}
+	for _, id := range []string{
+		"food/snacks", "none/.", "./food", "/", "food/", "food/./.", "food/shop:x/shop:y", "food/shop:x/.", "shop:x/shop:y", "member:ann/.", "member:ann/shop:x",
+		"member:ann/tag:trip", "member:ann/in:salary", "member:nobody/food", "food/nothing", "in:salary/food", "member:ann/food/snacks",
+	} {
+		if _, err := api.Line(t.Context(), march, id, 1); !errors.Is(err, kernel.ErrNotFound) {
+			t.Errorf("%q: %v", id, err)
+		}
+	}
+}
+
+// flows checks what holds for the way of the money on every page.
+func flows(t *testing.T, p reports.Page) {
+	t.Helper()
+	if p.Flow == nil {
+		if p.In.Amount.IsPositive() && !p.Out.Amount.IsNegative() || p.Out.Amount.IsPositive() && !p.In.Amount.IsNegative() {
+			t.Errorf("no flow for %v and %v", p.In, p.Out)
+		}
+		return
+	}
+	if p.Flow.Through.Amount != max(p.In.Amount.Amount, p.Out.Amount.Amount) {
+		t.Errorf("%v goes through, of %v and %v", p.Flow.Through, p.In, p.Out)
+	}
+	for _, lines := range [][]reports.Line{p.Flow.From, p.Flow.To} {
+		sum, percent := int64(0), 0
+		for _, line := range lines {
+			sum, percent = sum+line.Amount.Amount, percent+*line.Percent
+			if !line.Amount.IsPositive() || (line.Change == nil) != (p.Before == nil) {
+				t.Errorf("a line of the flow: %+v", line)
+			}
+		}
+		if sum != p.Flow.Through.Amount || percent != 100 {
+			t.Errorf("%s of %v, %d%%", text(lines), p.Flow.Through, percent)
+		}
+	}
+}
+
+func TestFlow(t *testing.T) {
+	f, api := household(t)
+	p := page(t, api, march)
+	flows(t, p)
+	// In February by the 18th 2,020 was kept: 3,000 less 980.
+	if got, want := text(p.Flow.From)+text(p.Flow.To), "Salary 3000.00 100% same 0.00\n"+
+		"Home 1000.00 33% more 100.00\n<none> 60.00 2% new 60.00\nFood 60.00 2% less 20.00\nOffice 20.00 1% new 20.00\nGifts 5.00 0% new 5.00\n<kept> 1855.00 62% less 165.00\n"; got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
+	}
+	for i := range 12 {
+		id := "c" + strconv.Itoa(i)
+		kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: id, Name: id, Kind: domain.KindExpense})
+		kerneltest.Seed(t, f, kernel.Transactions, paid(id, on(3, 3), -int64(100000+i*10000), id), paid(id+"-before", on(2, 3), -5000, id))
+	}
+	p = page(t, api, march)
+	flows(t, p)
+	// The ten largest of 1,000 to 2,110 leave c0, c1 and what was there before: home, food and the small ones.
+	if got := p.Flow.To[len(p.Flow.To)-1]; len(p.Flow.To) != 11 || got.Kind != reports.Others || got.Amount != usd(100000+110000+114500) || *got.Change != (reports.Change{Way: reports.More, By: usd(324500 - 98000 - 10000)}) {
+		t.Errorf("%s%+v", text(p.Flow.To), got)
+	}
+	if got := p.Flow.From[len(p.Flow.From)-1]; got.Kind != reports.FromSavings || got.Amount != usd(p.Out.Amount.Amount-300000) || got.Change.Way != reports.Fresh || got.ID != "" {
+		t.Errorf("%+v", got)
+	}
+	alone := march
+	alone.Against = reports.Nothing
+	flows(t, page(t, api, alone))
+}
+
+func TestFlowOfOneSide(t *testing.T) {
+	f, api := empty(t, "USD")
+	kerneltest.Seed(t, f, kernel.Accounts, account("checking", "USD", "", domain.TypeChecking))
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense}, domain.Category{ID: "deposit", Name: "Deposit", Kind: domain.KindExpense})
+	kerneltest.Seed(t, f, kernel.Transactions, paid("early", on(1, 1), -100, "food"))
+	if p := page(t, api, march); p.Flow != nil {
+		t.Errorf("nothing happened: %+v", p.Flow)
+	}
+	groceries := paid("groceries", on(3, 2), -900, "", "ann")
+	groceries.Splits = []domain.CategorySplit{{CategoryID: "food", Amount: usd(-1000)}, {CategoryID: "deposit", Amount: usd(100)}}
+	kerneltest.Seed(t, f, kernel.Transactions, groceries)
+	p := page(t, api, march)
+	flows(t, p)
+	if text(p.Flow.From) != "<savings> 9.00 100% new 9.00\n" || text(p.Flow.To) != "<others> 9.00 100% new 9.00\n" {
+		t.Errorf("%s%s", text(p.Flow.From), text(p.Flow.To))
+	}
+}
+
+// FuzzEveryPart builds random households and opens everything there is to open.
+func FuzzEveryPart(f *testing.F) {
+	for seed := range uint64(12) {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, seed uint64) {
+		random := func(n uint64) int64 {
+			seed = seed*6364136223846793005 + 1442695040888963407
+			return int64((seed >> 33) % n)
+		}
+		pick := func(from ...string) string { return from[random(uint64(len(from)))] }
+		fixture, api := household(t)
+		kerneltest.Seed(t, fixture, kernel.Categories, domain.Category{ID: "sweets", Name: "Sweets", Kind: domain.KindExpense, ParentID: "snacks"})
+		categories := []string{"food", "snacks", "sweets", "home", "office", "", "gone"}
+		for i := range 25 {
+			txn := paid("r"+strconv.Itoa(i), on(3, 1+int(random(18))), random(40001)-30000, pick(categories...), [][]string{nil, {"ann"}, {"ann", "bo"}}[random(3)]...)
+			txn.Payee, txn.Tags = pick("Corner Cafe", "corner cafe", "A/B", "", "100%"), [][]string{nil, {"x/y"}, {"x/y", "z"}}[random(3)]
+			if random(5) == 0 {
+				txn.AccountID, txn.Amount = "yen", money.New(-1-random(900), "JPY")
+			} else if random(3) == 0 {
+				part := random(20001) - 10000
+				txn.Splits = []domain.CategorySplit{{CategoryID: pick(categories...), Amount: usd(part)}, {CategoryID: pick(categories...), Amount: usd(txn.Amount.Amount - part)}}
+			}
+			kerneltest.Seed(t, fixture, kernel.Transactions, txn)
+		}
+		openAll(t, api, march)
+	})
+}

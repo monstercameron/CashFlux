@@ -58,6 +58,7 @@ func (f *facts) page(view View, canEdit bool) (Page, error) {
 			return err
 		},
 		func(p *Page) (err error) { p.Shares, err = r.shares(*p, categories.Lines); return err },
+		func(p *Page) (err error) { p.Flow, err = r.flow(flow); return err },
 		func(p *Page) (err error) { return r.answer(p, flow, categories.Lines) },
 		r.steps, r.checks, r.basis, r.rhythm, r.findings, r.choices, r.saved,
 	} {
