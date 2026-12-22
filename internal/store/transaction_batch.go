@@ -15,6 +15,10 @@ func (s *SQLiteStore) PutTransactionsAtomic(txns []domain.Transaction) error {
 	if len(txns) == 0 {
 		return nil
 	}
+	txns, err := s.markEntries(txns...)
+	if err != nil {
+		return err
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return fmt.Errorf("store: begin transaction batch: %w", err)
@@ -54,6 +58,9 @@ func (s *SQLiteStore) PutTransferBatchAtomic(operationID string, txns []domain.T
 	data, err := json.Marshal(txns)
 	if err != nil {
 		return false, fmt.Errorf("store: encode transfer operation %s: %w", operationID, err)
+	}
+	if txns, err = s.markEntries(txns...); err != nil {
+		return false, err
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -132,6 +139,10 @@ func (s *SQLiteStore) PutImportBatch(txns []domain.Transaction, doc domain.Docum
 func (s *SQLiteStore) PutImportBatchWithChanges(txns []domain.Transaction, doc domain.Document, changes []RecordChange) error {
 	if len(txns) == 0 && doc.ID == "" && len(changes) == 0 {
 		return nil
+	}
+	txns, err := s.markEntries(txns...)
+	if err != nil {
+		return err
 	}
 	tx, err := s.db.Begin()
 	if err != nil {

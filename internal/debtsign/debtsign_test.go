@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: MIT
+
+package debtsign_test
+
+import (
+	"math"
+	"reflect"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/debtsign"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+func usd(minor int64) money.Money { return money.New(minor, "USD") }
+
+func on(day int) time.Time { return time.Date(2026, 1, day, 0, 0, 0, 0, time.UTC) }
+
+// card owes 1,000.00 and stores it as a positive amount.
+func card() domain.Account {
+	return domain.Account{ID: "card", Name: "Card", Class: domain.ClassLiability, Type: domain.TypeCreditCard, Currency: "USD",
+		OpeningBalance: usd(1000_00), LiabilitySign: domain.LiabilityPositiveOwed}
+}
+
+func row(id string, day int, minor int64, change ...func(*domain.Transaction)) domain.Transaction {
+	t := domain.Transaction{ID: id, AccountID: "card", Date: on(day), Desc: id, Amount: usd(minor)}
+	for _, c := range change {
+		c(&t)
+	}
+	return t
+}
+
+func from(source domain.TxnSource) func(*domain.Transaction) {
+	return func(t *domain.Transaction) { t.Source = source }
+}
+
+func transfer(t *domain.Transaction) { t.TransferAccountID, t.TransferGroupID = "bank", "g-"+t.ID }
+
+func cleared(t *domain.Transaction) { t.Cleared = true }
+
+func correction(t *domain.Transaction) {
+	t.BalanceCheckpointAt, t.Source, t.ExcludeFromReports = t.Date, domain.TxnSourceManual, true
+}
+
+var (
+	typed     = from(domain.TxnSourceManual)
+	bill      = from(domain.TxnSourceRecurring)
+	statement = from(domain.TxnSourceScanned)
+	imported  = from(domain.TxnSourceImported)
+)
+
+func matched(day int) domain.Reconciliation {
+	return domain.Reconciliation{StatementDate: on(day), StatementBalance: usd(-1), At: on(28)}
+}
+
+// converted is what Convert leads to, with the note the caller leaves on the account.
+func converted(t *testing.T, in debtsign.Records, reading debtsign.Reading) debtsign.Result {
+	t.Helper()
+	out := debtsign.Convert(in, reading)
+	if out.Outcome != debtsign.Converted {
+		t.Fatalf("outcome %q, %q, open %v", out.Outcome, out.Reason, out.Open)
+	}
+	out.Account.DebtRepair = &domain.DebtRepair{At: on(30), Copy: "copy", Before: out.Before.Amount, After: out.After.Amount}
+	if again := debtsign.Convert(out.Records, reading); again.Outcome != debtsign.Unchanged || !reflect.DeepEqual(again.Records, out.Records) {
+		t.Fatalf("converting twice: %q changed the records", again.Outcome)
+	}
+	return out
+}
+
+func amounts(rows []domain.Transaction) []int64 {
+	var out []int64
+	for _, r := range rows {
+		out = append(out, r.Amount.Amount)
+	}
+	return out
+}
+
+func TestEveryKindOfEntry(t *testing.T) {
+	for name, tt := range map[string]struct {
+		history       []domain.Reconciliation
+		rows          []domain.Transaction
+		want          []int64
+		before, after int64
+	}{
+		"nothing on it": {before: -1000_00, after: -1000_00},
+		"a typed charge had lowered the debt": {
+			rows: []domain.Transaction{row("a", 5, -50_00, typed)}, want: []int64{-50_00}, before: -950_00, after: -1050_00},
+		"so had a bill": {
+			rows: []domain.Transaction{row("a", 5, -50_00, bill)}, want: []int64{-50_00}, before: -950_00, after: -1050_00},
+		"a payment and what was read from a statement followed the account": {
+			rows: []domain.Transaction{row("a", 5, -200_00, transfer), row("b", 6, 30_00, statement)},
+			want: []int64{200_00, -30_00}, before: -830_00, after: -830_00},
+		"the fee of a transfer has no other side": {
+			rows: []domain.Transaction{row("transfer-1-fee", 5, 3_00)}, want: []int64{-3_00}, before: -1003_00, after: -1003_00},
+		"a correction makes up for what is before it": {
+			rows: []domain.Transaction{row("a", 5, -50_00, typed), row("unknown", 5, -7_00), row("fix", 9, 100_00, correction), row("b", 12, -10_00, typed)},
+			want: []int64{-50_00, -7_00, 14_00, -10_00}, before: -1033_00, after: -1053_00},
+		"a statement that matched proves the entries on it": {
+			history: []domain.Reconciliation{matched(10)},
+			rows:    []domain.Transaction{row("a", 5, 40_00, cleared), row("b", 6, -15_00, typed, cleared), row("c", 12, -20_00, typed, cleared)},
+			want:    []int64{-40_00, 15_00, -20_00}, before: -1005_00, after: -1045_00},
+		"an entry that was ticked after the match is not on that statement": {
+			history: []domain.Reconciliation{matched(10)},
+			rows: []domain.Transaction{row("a", 5, -50_00, typed, cleared, func(t *domain.Transaction) { t.ClearedAt = on(29) }),
+				row("b", 6, -15_00, typed, cleared, func(t *domain.Transaction) { t.ClearedAt = on(27) })},
+			want: []int64{-50_00, 15_00}, before: -935_00, after: -1035_00},
+		"an adjustment made up for the entries on its statement": {
+			history: []domain.Reconciliation{matched(10)},
+			rows:    []domain.Transaction{row("a", 5, -50_00, typed, cleared), row("reconcile-adjust-1", 10, 100_00, cleared)},
+			want:    []int64{-50_00, 0}, before: -1050_00, after: -1050_00},
+	} {
+		t.Run(name, func(t *testing.T) {
+			account := card()
+			account.Reconciliations = tt.history
+			in := debtsign.Records{Account: account, Rows: tt.rows, Snapshots: []domain.BalanceSnapshot{{ID: "s", AccountID: "card", BalanceMinor: 1000_00}}}
+			out := converted(t, in, debtsign.Undecided)
+			if got := amounts(out.Rows); !slices.Equal(got, tt.want) {
+				t.Errorf("amounts %v, want %v", got, tt.want)
+			}
+			if out.Before != usd(tt.before) || out.After != usd(tt.after) {
+				t.Errorf("before %v, after %v", out.Before, out.After)
+			}
+			if out.Account.OpeningBalance != usd(-1000_00) || out.Account.LiabilitySign != domain.LiabilityNegativeOwed || out.Snapshots[0].BalanceMinor != -1000_00 {
+				t.Errorf("account %+v, snapshots %+v", out.Account, out.Snapshots)
+			}
+			if in.Snapshots[0].BalanceMinor != 1000_00 || len(tt.rows) > 0 && tt.rows[0].DebtMark != nil {
+				t.Error("the records that came in were changed")
+			}
+		})
+	}
+}
+
+func TestTheRowsOfASplitTurnTogether(t *testing.T) {
+	split := row("a", 5, 40_00, transfer, func(t *domain.Transaction) {
+		t.Splits = []domain.CategorySplit{{CategoryID: "x", Amount: usd(30_00)}, {CategoryID: "y", Amount: usd(10_00)}}
+	})
+	out := converted(t, debtsign.Records{Account: card(), Rows: []domain.Transaction{split}}, debtsign.Undecided)
+	if got := out.Rows[0].Splits; got[0].Amount != usd(-30_00) || got[1].Amount != usd(-10_00) || split.Splits[0].Amount != usd(30_00) {
+		t.Errorf("parts %v, original %v", got, split.Splits)
+	}
+}
+
+// Where nothing settles how an entry was booked, there are two balances to choose from.
+func TestAPersonDecides(t *testing.T) {
+	sameDay := []domain.Transaction{row("a", 9, -50_00, typed), row("fix", 9, 20_00, correction)}
+	for name, tt := range map[string]struct {
+		rows         []domain.Transaction
+		open         []string
+		now          int64
+		shown, typed []int64
+		other        int64
+	}{
+		"an entry that does not say where it came from": {rows: []domain.Transaction{row("a", 5, 50_00)}, open: []string{"a"},
+			now: -1050_00, shown: []int64{-50_00}, typed: []int64{50_00}, other: -950_00},
+		"a file": {rows: []domain.Transaction{row("a", 5, -50_00, imported)}, open: []string{"a"},
+			now: -950_00, shown: []int64{50_00}, typed: []int64{-50_00}, other: -1050_00},
+		"money in that somebody typed": {rows: []domain.Transaction{row("a", 5, 50_00, typed)}, open: []string{"a"},
+			now: -1050_00, shown: []int64{-50_00}, typed: []int64{50_00}, other: -950_00},
+		"a receipt": {rows: []domain.Transaction{row("a", 5, -50_00, statement, func(t *domain.Transaction) {
+			t.Attachments = []domain.AttachmentRef{{ArtifactID: "photo"}}
+		})}, open: []string{"a"}, now: -950_00, shown: []int64{50_00}, typed: []int64{-50_00}, other: -1050_00},
+		"a transfer that somebody marked later": {rows: []domain.Transaction{row("a", 5, -50_00, func(t *domain.Transaction) { t.TransferAccountID = "bank" })},
+			open: []string{"a"}, now: -950_00, shown: []int64{50_00}, typed: []int64{-50_00}, other: -1050_00},
+		"an entry of the day the balance was set": {rows: sameDay, open: []string{"a"},
+			now: -970_00, shown: []int64{-50_00, 80_00}, typed: []int64{-50_00, -20_00}, other: -1070_00},
+	} {
+		t.Run(name, func(t *testing.T) {
+			in := debtsign.Records{Account: card(), Rows: tt.rows}
+			out := debtsign.Convert(in, debtsign.Undecided)
+			if out.Outcome != debtsign.Ask || out.Reason != debtsign.UnknownEntries || !slices.Equal(out.Open, tt.open) || !reflect.DeepEqual(out.Records, in) {
+				t.Fatalf("not asked: %+v", out)
+			}
+			shown, typed := converted(t, in, debtsign.AsShown), converted(t, in, debtsign.AsTyped)
+			if !slices.Equal(amounts(shown.Rows), tt.shown) || shown.After != usd(tt.now) || shown.Before != usd(tt.now) {
+				t.Errorf("as shown: %v, %v", amounts(shown.Rows), shown.After)
+			}
+			if !slices.Equal(amounts(typed.Rows), tt.typed) || typed.After != usd(tt.other) {
+				t.Errorf("as typed: %v, %v", amounts(typed.Rows), typed.After)
+			}
+		})
+	}
+}
+
+// A statement was adjusted and somebody set the balance before its last day. Whichever of the two
+// makes up for the ticked entry, the other balance does not stay.
+func TestACheckedBalanceThatWouldNotStayIsAskedAbout(t *testing.T) {
+	in := debtsign.Records{Account: card(), Rows: []domain.Transaction{row("a", 5, -50_00, typed, cleared), row("fix", 8, 30_00, correction),
+		row("reconcile-adjust-1", 10, 10_00, cleared)}}
+	for _, reading := range []debtsign.Reading{debtsign.Undecided, debtsign.AsTyped} {
+		if out := debtsign.Convert(in, reading); out.Outcome != debtsign.Ask || out.Reason != debtsign.CheckedDiffers || !reflect.DeepEqual(out.Records, in) {
+			t.Errorf("%q: %+v", reading, out)
+		}
+	}
+	if out := converted(t, in, debtsign.AsShown); !slices.Equal(amounts(out.Rows), []int64{50_00, -30_00, -10_00}) || out.After != out.Before {
+		t.Errorf("as shown: %v", amounts(out.Rows))
+	}
+}
+
+func TestWhatIsNotConverted(t *testing.T) {
+	asset, fine := card(), card()
+	asset.Class, asset.Type, asset.LiabilitySign = domain.ClassAsset, domain.TypeChecking, ""
+	fine.LiabilitySign = domain.LiabilityNegativeOwed
+	for _, account := range []domain.Account{asset, fine} {
+		in := debtsign.Records{Account: account, Rows: []domain.Transaction{row("a", 5, 50_00)}}
+		if out := debtsign.Convert(in, debtsign.Undecided); out.Outcome != debtsign.Unchanged || !reflect.DeepEqual(out.Records, in) {
+			t.Errorf("%+v", out)
+		}
+	}
+	for name, in := range map[string]debtsign.Records{
+		"the sum":      {Account: card(), Rows: []domain.Transaction{row("a", 5, math.MaxInt64, transfer)}},
+		"one amount":   {Account: card(), Rows: []domain.Transaction{row("a", 5, math.MinInt64, transfer)}},
+		"a correction": {Account: card(), Rows: []domain.Transaction{row("a", 5, -math.MaxInt64+1, typed), row("fix", 6, 5, correction)}},
+	} {
+		if out := debtsign.Convert(in, debtsign.Undecided); out.Outcome != debtsign.Ask || out.Reason != debtsign.OutOfRange || !reflect.DeepEqual(out.Records, in) {
+			t.Errorf("%s: %+v", name, out)
+		}
+	}
+}
+
+func TestMark(t *testing.T) {
+	account := card()
+	if debtsign.Mark(row("a", 1, 1), nil, account).DebtMark != nil || debtsign.MarkSnapshot(domain.BalanceSnapshot{ID: "s"}, account).DebtMark != nil {
+		t.Error("marked on an account that was not converted")
+	}
+	account.DebtRepair = &domain.DebtRepair{}
+	turned := row("a", 1, 1)
+	turned.DebtMark = &domain.DebtMark{ID: "a", Read: domain.DebtTurned, Was: -1}
+	if got := debtsign.Mark(turned, nil, account); got.DebtMark.Read != domain.DebtTurned {
+		t.Error("an edit lost what the conversion did")
+	}
+	turned.ID = "copy"
+	if got := debtsign.Mark(turned, nil, account); got.DebtMark.ID != "copy" || got.DebtMark.Read != domain.DebtNew {
+		t.Errorf("a copy says %+v", got.DebtMark)
+	}
+	late := row("late", 1, 1)
+	edited := late
+	edited.CategoryID = "food"
+	if got := debtsign.Mark(edited, &late, account); got.DebtMark != nil {
+		t.Error("an edit hid that a row still has its old sign")
+	}
+	edited.Amount = usd(2)
+	if got := debtsign.Mark(edited, &late, account); got.DebtMark == nil {
+		t.Error("an amount that a person typed has an old sign")
+	}
+	if got := debtsign.MarkSnapshot(domain.BalanceSnapshot{ID: "s"}, account); got.DebtMark.Read != domain.DebtNew {
+		t.Errorf("a balance says %+v", got.DebtMark)
+	}
+}
+
+// What a person changes on converted entries stays, however often the conversion runs.
+func TestLaterEditsStay(t *testing.T) {
+	out := converted(t, debtsign.Records{Account: card(), Rows: []domain.Transaction{
+		row("a", 5, -50_00, typed), row("b", 6, -10_00, typed), row("fix", 9, 100_00, correction)}}, debtsign.Undecided)
+	in := out.Records
+	in.Rows = slices.Clone(in.Rows)
+	in.Rows[0].Amount, in.Rows[0].Date = usd(-60_00), on(20)
+	in.Rows[2].Amount = usd(7_00)
+	in.Rows = append(slices.Delete(in.Rows, 1, 2), debtsign.Mark(row("new", 3, -5_00, typed), nil, in.Account))
+	if again := debtsign.Convert(in, debtsign.Undecided); again.Outcome != debtsign.Unchanged {
+		t.Errorf("%q: %v", again.Outcome, amounts(again.Rows))
+	}
+}

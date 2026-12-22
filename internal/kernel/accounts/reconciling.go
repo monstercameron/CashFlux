@@ -17,7 +17,8 @@ import (
 
 // Adjustment books what is left between the ticked transactions and a statement.
 type Adjustment struct {
-	// EntryID comes from kernel.NewID. A new one is needed for the next adjustment.
+	// EntryID comes from kernel.NewID. A new one is needed for the next adjustment. The entry gets
+	// it with reconcile.AdjustmentPrefix in front.
 	EntryID   string
 	Statement Statement
 	// Difference is the one the person saw. The command is refused when it is another one now.
@@ -102,6 +103,10 @@ func setCleared(tx *kernel.Tx, accountID string, cleared bool, transactionIDs []
 }
 
 func (s service) CancelReconciliation(ctx context.Context, accountID string, tickedIDs, bookedIDs []string) (kernel.Receipt, error) {
+	bookedIDs = slices.Clone(bookedIDs)
+	for i, id := range bookedIDs {
+		bookedIDs[i] = reconcile.AdjustmentID(id)
+	}
 	return s.do(ctx, "accounts.cancel-reconciliation", func(tx *kernel.Tx) error {
 		if err := setCleared(tx, accountID, false, tickedIDs); err != nil {
 			return err
@@ -132,8 +137,9 @@ func (s service) CancelReconciliation(ctx context.Context, accountID string, tic
 }
 
 func (s service) AdjustToStatement(ctx context.Context, accountID string, adjustment Adjustment) (kernel.Receipt, error) {
+	entryID := reconcile.AdjustmentID(adjustment.EntryID)
 	return s.do(ctx, "accounts.adjust-to-statement", func(tx *kernel.Tx) error {
-		_, booked, err := kernel.Get(tx, kernel.Transactions, adjustment.EntryID)
+		_, booked, err := kernel.Get(tx, kernel.Transactions, entryID)
 		if err != nil {
 			return err
 		}
@@ -160,7 +166,7 @@ func (s service) AdjustToStatement(ctx context.Context, accountID string, adjust
 			description = provisional.FallbackDesc
 		}
 		entry := domain.Transaction{
-			ID: adjustment.EntryID, AccountID: account.ID, Date: now.Statement.Day, Desc: description,
+			ID: entryID, AccountID: account.ID, Date: now.Statement.Day, Desc: description,
 			Amount: money.New(amount, account.Currency), Cleared: true, Reviewed: true, Source: domain.TxnSourceManual,
 		}
 		if err := kernel.Create(tx, kernel.Transactions, entry); err != nil {

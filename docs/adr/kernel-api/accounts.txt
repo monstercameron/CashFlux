@@ -5,6 +5,12 @@ const ByGroup
 const ByKind
 const CashAndCards
 const CashOnly
+const DebtAsShown
+const DebtAsTyped
+const DebtAsks
+const DebtDone
+const DebtReady
+const DebtUndecided
 const Everything
 const NoAccounts
 const NoRate
@@ -22,6 +28,9 @@ const ProblemAutomaticRate
 const ProblemBalanceUnknown
 const ProblemCurrencyFixed
 const ProblemCustom
+const ProblemDebtChecked
+const ProblemDebtRange
+const ProblemDebtUnclear
 const ProblemDefaultArchived
 const ProblemDifference
 const ProblemFileEmpty
@@ -38,6 +47,7 @@ const ProblemKindFixed
 const ProblemMissing
 const ProblemNegative
 const ProblemNoCash
+const ProblemNoCopy
 const ProblemNoRate
 const ProblemNotOnStatement
 const ProblemNotPositive
@@ -152,6 +162,14 @@ RemoveDocument(ctx context.Context, accountID, fileID string, reminder RenewalTa
 // the tasks whose document was renewed. The app calls it when the page opens.
 RemindOfRenewals(ctx context.Context, reminder RenewalTask) (kernel.Receipt, error)
 
+// DebtRepairs returns the debts that stored what is owed as a positive number (#530): what was
+// changed on each, and which ones need an answer first.
+DebtRepairs(ctx context.Context) (DebtRepairs, error)
+// RepairDebt gives such a debt the sign every other account has, with all its entries at once. The
+// app calls it when it starts and after records came in from elsewhere, and a page when a person
+// has chosen how to read the entries in question.
+RepairDebt(ctx context.Context, accountID string, repair DebtRepair) (kernel.Receipt, error)
+
 // GroupForm returns what the form for a group shows. An empty id is a new group.
 GroupForm(ctx context.Context, groupID string) (GroupForm, error)
 // AddGroup creates a group at the end of the list. Its accounts leave their previous groups.
@@ -171,7 +189,8 @@ EditInstitution(ctx context.Context, edit InstitutionEdit) (kernel.Receipt, erro
 RemoveInstitution(ctx context.Context, institutionID string) (kernel.Receipt, error)
 }
 type Adjustment struct {
-// EntryID comes from kernel.NewID. A new one is needed for the next adjustment.
+// EntryID comes from kernel.NewID. A new one is needed for the next adjustment. The entry gets
+// it with reconcile.AdjustmentPrefix in front.
 EntryIDstring
 StatementStatement
 // Difference is the one the person saw. The command is refused when it is another one now.
@@ -275,6 +294,51 @@ type DayBalance struct {
 Daytime.Time
 Amountmoney.Money
 }
+type DebtReading = debtsign.Reading
+type DebtRepair struct {
+// Copy names the full copy of the household that was stored before. There is no conversion
+// without one.
+Copystring
+ReadingDebtReading
+// Expected is the balance the person was shown for their choice. The command is refused when the
+// account would have another one by now. Nil skips the check.
+Expected*money.Money
+}
+type DebtRepairMonth struct {
+Monthtime.Time
+SpentBeforemoney.Money
+SpentAftermoney.Money
+EarnedBeforemoney.Money
+EarnedAftermoney.Money
+}
+type DebtRepairRow struct {
+AccountIDstring
+Accountstring
+StateDebtState
+// Before is the balance of all entries as it was, After the one they lead to. While the debt asks,
+// both are the balance it shows now.
+Beforemoney.Money
+Aftermoney.Money
+// Question says why a person has to choose. Open are the entries that do not show how they were
+// booked, and Shown and Typed the balance each reading leads to. Typed is nil when it would change
+// a balance that was checked.
+Questionstring
+Open[]StatementRow
+Shown*money.Money
+Typed*money.Money
+// On is when it was converted, and Copy the copy of the household from before.
+Ontime.Time
+Copystring
+// Entries is how many transactions changed. Months are the months whose spending or income did.
+Entriesint
+Months[]DebtRepairMonth
+}
+type DebtRepairs struct {
+// Rows are in the order of names, those with a question first.
+Rows[]DebtRepairRow
+CanEditbool
+}
+type DebtState string
 type Details struct {
 Row
 // Debt is set when the account is money owed.

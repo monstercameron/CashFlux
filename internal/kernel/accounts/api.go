@@ -108,6 +108,14 @@ type API interface {
 	// the tasks whose document was renewed. The app calls it when the page opens.
 	RemindOfRenewals(ctx context.Context, reminder RenewalTask) (kernel.Receipt, error)
 
+	// DebtRepairs returns the debts that stored what is owed as a positive number (#530): what was
+	// changed on each, and which ones need an answer first.
+	DebtRepairs(ctx context.Context) (DebtRepairs, error)
+	// RepairDebt gives such a debt the sign every other account has, with all its entries at once. The
+	// app calls it when it starts and after records came in from elsewhere, and a page when a person
+	// has chosen how to read the entries in question.
+	RepairDebt(ctx context.Context, accountID string, repair DebtRepair) (kernel.Receipt, error)
+
 	// GroupForm returns what the form for a group shows. An empty id is a new group.
 	GroupForm(ctx context.Context, groupID string) (GroupForm, error)
 	// AddGroup creates a group at the end of the list. Its accounts leave their previous groups.
@@ -248,6 +256,13 @@ const (
 
 	ProblemAutomaticAccount = "accounts.problem.automaticAccount"
 	ProblemAutomaticRate    = "accounts.problem.automaticRate"
+
+	// ProblemDebtUnclear means that a person has to choose a reading first, ProblemDebtChecked that
+	// the reading they chose would change a balance that was checked.
+	ProblemDebtUnclear = "accounts.problem.debtUnclear"
+	ProblemDebtChecked = "accounts.problem.debtChecked"
+	ProblemDebtRange   = "accounts.problem.debtRange"
+	ProblemNoCopy      = "accounts.problem.noCopy"
 
 	// ProblemFileTooLarge has the largest size in megabytes as its argument.
 	ProblemFileEmpty    = "accounts.problem.fileEmpty"

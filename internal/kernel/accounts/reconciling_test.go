@@ -119,7 +119,7 @@ func TestAdjustToStatementExplainsTheRestOnce(t *testing.T) {
 		if _, err := api.AdjustToStatement(t.Context(), id, adjustment); err != nil {
 			t.Fatal(err)
 		}
-		entry := record(t, f, kernel.Transactions, "adjust-"+id)
+		entry := record(t, f, kernel.Transactions, "reconcile-adjust-adjust-"+id)
 		if entry.Amount != usd(stored) || !entry.Cleared || !entry.Date.Equal(day(5)) {
 			t.Errorf("%s: adjustment = %+v, want %d", id, entry, stored)
 		}

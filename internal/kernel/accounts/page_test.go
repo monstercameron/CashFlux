@@ -540,7 +540,7 @@ func TestAnUnfinishedMatchRemembersWhatItDid(t *testing.T) {
 	if err != nil || !got.Resumed || *got.Statement.Balance != usd(91_00) {
 		t.Fatalf("%+v, %v", got, err)
 	}
-	if len(got.Ticked) != 1 || got.Ticked[0].ID != "coffee" || !reflect.DeepEqual(got.BookedIDs, []string{"rest"}) {
+	if len(got.Ticked) != 1 || got.Ticked[0].ID != "coffee" || !reflect.DeepEqual(got.BookedIDs, []string{"reconcile-adjust-rest"}) {
 		t.Fatalf("ticked %+v, booked %v", got.Ticked, got.BookedIDs)
 	}
 	if _, err := api.CancelReconciliation(ctx, "checking", []string{"coffee"}, got.BookedIDs); err != nil {

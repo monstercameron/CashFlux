@@ -4,6 +4,7 @@ package reconcile
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -24,4 +25,16 @@ func Correction(booked, stated int64, c Convention) (int64, error) {
 		return 0, fmt.Errorf("reconcile: correct a balance: %w", err)
 	}
 	return amount, nil
+}
+
+// AdjustmentPrefix starts the id of the entry that makes an account match a statement. It tells
+// that entry apart from one somebody typed.
+const AdjustmentPrefix = "reconcile-adjust-"
+
+// AdjustmentID is the id of such an entry for the id a form came up with.
+func AdjustmentID(id string) string {
+	if strings.HasPrefix(id, AdjustmentPrefix) {
+		return id
+	}
+	return AdjustmentPrefix + id
 }

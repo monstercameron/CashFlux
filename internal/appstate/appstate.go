@@ -32,6 +32,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/debtsign"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/extract"
@@ -1167,7 +1168,7 @@ func (a *App) PutAccount(ac domain.Account) error {
 	}
 	if ac.OpeningBalance.Amount != priorBalance {
 		snap := domain.BalanceSnapshot{ID: id.New(), AccountID: ac.ID, BalanceMinor: ac.OpeningBalance.Amount, Currency: ac.Currency, AsOf: asOf}
-		history, err := json.Marshal(snap)
+		history, err := json.Marshal(debtsign.MarkSnapshot(snap, stored))
 		if err != nil {
 			return fmt.Errorf("appstate: encode balance snapshot: %w", err)
 		}
@@ -3103,6 +3104,9 @@ func (a *App) editTransaction(prior, draft domain.Transaction, removePartner boo
 			}
 			changes, _, err := a.transactionDeleteChanges([]string{pair.ID})
 			if err != nil {
+				return err
+			}
+			if draft, err = a.store.MarkEntry(draft); err != nil {
 				return err
 			}
 			before, _ := json.Marshal(current)
