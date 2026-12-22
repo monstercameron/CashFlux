@@ -113,7 +113,7 @@ func finishSecureMigrationWith(snapshot, legacy map[string]string) error {
 	if err != nil {
 		return err
 	}
-	if err := migrateTransientKeys(keys); err != nil {
+	if err := migrateTransientKeys(boot, keys); err != nil {
 		return err
 	}
 	if err := importLegacyValues(legacy); err != nil {
@@ -310,12 +310,14 @@ func removeLegacy(key, expected string) (err error) {
 	return nil
 }
 
-func migrateTransientKeys(keys []string) error {
+// migrateTransientKeys takes values that belong in memory off the disk. It works through records, so
+// that what boot loads afterwards is without them too.
+func migrateTransientKeys(records atrest.RecordBackend, keys []string) error {
 	for _, key := range keys {
 		if atrest.Classify(key) != atrest.ShouldNotPersist {
 			continue
 		}
-		value, present, err := (idbRecords{}).Read(key)
+		value, present, err := records.Read(key)
 		if err != nil {
 			return err
 		}
@@ -325,7 +327,7 @@ func migrateTransientKeys(keys []string) error {
 		if err := retainTransient(key, value); err != nil {
 			return err
 		}
-		if err := (idbRecords{}).Delete(key, &value); err != nil {
+		if err := records.Delete(key, &value); err != nil {
 			return err
 		}
 	}
