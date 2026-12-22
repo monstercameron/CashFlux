@@ -71,6 +71,7 @@ var foldButtonStyle = ds.Lazy{Build: func() css.Sheet {
 }}
 
 const (
+	iconBefore Icon = "m15 5-7 7 7 7"
 	iconClosed Icon = "m9 5 7 7-7 7"
 	iconOpen   Icon = "m5 9 7 7 7-7"
 )
