@@ -24,7 +24,7 @@ Without any debt there is no answer; the empty view speaks. "5 debts in your pla
 
 | Kind | Text | Action |
 | --- | --- | --- |
-| `Grows`, red: the minimum is not above the interest | Sapphire Card grows: its minimum is $60, and the interest is $60.39 a month. | Change minimum: `/accounts?edit=<id>` |
+| `Grows`, red: the minimum is not above the interest | Sapphire Card grows: its minimum is $60, and the interest is $60.39 a month. When it gets the money of others later on (`Row.More`), that follows: "Gets more from February 2031, when Car loan is gone." | Change minimum: `/accounts?edit=<id>` |
 | `WrongBalance`, on its row, amber | You owe about $165.51 more than this | Enter balance: `/accounts?confirm=<id>` |
 | `NoRate`, `NoMinimum`, `NoExchange`, on their rows | the reasons in section 4 | Add rate, Add minimum, Add exchange rate |
 
@@ -124,10 +124,9 @@ func With(area debt.API, views Views) router.PageFunc // Page(area) is the plan 
 `internal/webui/pages/debt/copy.go` and `copy_drawer.go` are the wording; keys start with `web.debt.`, and problems of the kernel have the keys of the kernel. Sentences name the end by its month, amounts of a whole plan without cents, and payments exactly.
 
 ## 9. Built and missing
-**In the picture** at most two days have words, the first debt that is gone and the end. Debts that are gone in the same month are named together. A dotted line shows the way without the extra. "Pay" in the drawer is there only for the plan the household keeps, not for one that is tried.
+**In the picture** at most two days have words, the first debt that is gone and the end. Debts that are gone in the same month are named together. A dotted line shows the way without the extra. On a phone the names stand in a list below the picture, each with its colour and the month in which it is gone, and choosing one marks its band. The row and the drawer of a debt that takes over money say from when and from which. "Pay" in the drawer is there only for the plan the household keeps, not for one that is tried.
 
 **Built**: the answer, the way out of debt with the slider, keeping and Undo, the list with its reasons, the two orders, one debt with its years in the drawer, one new loan, another debt, the switch and the place for the two views, the empty view, the line for viewers.
-**To come**: the way without extra as a lighter line behind the bands (`BandsOpts.Other`).
 
 **Kernel**: the contract is `internal/kernel/debt/api.go` (#333); it wins over this document. Every figure follows #642, #644 and #645.
 - **The rules.** Owed is what `balancesheet` says at the end of today. A debt needs a rate (0 is one), a minimum and an exchange rate to be in the plan; for a loan, the payment that Loans works out from its term will do. The k-th month of the plan is the k-th payment of each debt from now on, on its payment day, by the function Loans uses: until extra or freed money reaches a loan, both views name the same month. `Includes` of a mortgage (Loans) pays nothing off. The money of a month never shrinks. "Only the minimums" does not hand freed minimums on; the old page did, without saying so. Equal rates: the smaller debt first; equal debts: the higher rate; then by id. "Never" means that no order of the same money ends it.

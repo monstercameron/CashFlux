@@ -31,7 +31,7 @@ From `Page.Answer`. Drawn with `design.OpeningPart`, under the switch.
 
 **Links**: "All loans", first, when the address names a loan and there are others. "Add details" → `edit=<id>` for `NeedsRate` and `NeedsPayment`; only with `CanEdit`.
 
-**Attention**, from `Page.Concerns`, worst first, only with `CanEdit`:
+**Attention**, from `Page.Concerns`, worst first, only with `CanEdit`. In the list `WrongBalance` and `OldBalance` stand on the row instead:
 
 | Kind | Text | Action |
 | --- | --- | --- |
@@ -103,7 +103,7 @@ From 56.25 rem one loan has two columns: at the left what to play with and what 
 | Details | `widgets.Panel`, `widgets.Descriptions` `Inline`, only what is known; below it one muted line on how the figures are worked out | `Loan.Facts` | "Edit" → `edit=<id>`; "Last confirmed" links to `/accounts?confirm=<id>` |
 | Form | `design.Drawer` on `edit`, `design.Editor` | `area.Form` | `SetTerms` |
 
-**A row's facts**: `Ends` "Paid off in May 2029", "$1,520 interest to go" (or "No interest"). `NeverEnds` "Never paid off at $140 a month", Bad. `NeedsRate` "Interest rate missing", `NeedsPayment` "Payment missing", Watch. `Unknown` "The balance cannot be worked out" and no amount. `InFavor` "$50 in your favor". An old balance adds "Last confirmed Nov 2", Watch. A loan left out of the household's totals says "Not in your totals" and counts neither in the total nor in the answer.
+**A row's facts**: `Ends` "Paid off in May 2029", "$1,520 interest to go" (or "No interest"). `NeverEnds` "Never paid off at $140 a month", Bad. `NeedsRate` "Interest rate missing", `NeedsPayment` "Payment missing", Watch. `Unknown` "The balance cannot be worked out" and no amount. `InFavor` "$50 in your favor". An old balance adds "Last confirmed Nov 2", Watch. `WrongBalance` stands on the row as "You owe about $84 more than this" with "Update balance", so the list opens with its picture and not with warnings. A loan left out of the household's totals says "Not in your totals" and counts neither in the total nor in the answer.
 
 **The result**, by `Stop.Effect`: `Sooner`, the usual one; `Cheaper` "in the same month, and costs $3 less interest"; `EndsNow`, for a loan that never ends otherwise, "With $60 more a month it is paid off in October 2049."; `Still` "Even with $1 more a month it is never paid off."; no interest: without the last part. With nothing chosen: "See what paying a little more would save."
 
