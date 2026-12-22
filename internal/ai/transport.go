@@ -9,21 +9,29 @@ import (
 	"syscall/js"
 )
 
-// DefaultBaseURL is the OpenAI API base; configurable for proxies/compat servers.
-const DefaultBaseURL = "https://api.openai.com/v1"
-
 // noopCancel is returned when a request never started (e.g. a build error), so
 // callers can always invoke the returned cancel safely.
 func noopCancel() {}
 
-// FetchModels GETs the available model list from baseURL using apiKey and returns
+// FetchModels GETs the available model list of the service using apiKey and returns
 // the chat-capable model ids (via ChatModelIDs) through onResult, or a plain-English
 // message through onError. Single-shot (no retry). Returns a cancel function that
 // aborts the in-flight request and suppresses the callbacks.
-func FetchModels(apiKey, baseURL string, onResult func([]string), onError func(string)) func() {
-	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	if baseURL == "" {
-		baseURL = DefaultBaseURL
+func FetchModels(apiKey string, onResult func([]string), onError func(string)) func() {
+	return fetchModels(apiKey, false, onResult, onError)
+}
+
+// TestKey asks for the models to see whether the service takes a key. A person presses a button for
+// it, so it also works while AI is off.
+func TestKey(apiKey string, onResult func([]string), onError func(string)) func() {
+	return fetchModels(apiKey, true, onResult, onError)
+}
+
+func fetchModels(apiKey string, pressed bool, onResult func([]string), onError func(string)) func() {
+	baseURL, refusal := admit(apiKey, pressed)
+	if refusal != "" {
+		onError(refusal)
+		return noopCancel
 	}
 	controller := js.Global().Get("AbortController").New()
 	headers := map[string]any{}
@@ -82,31 +90,31 @@ func FetchModels(apiKey, baseURL string, onResult func([]string), onError func(s
 	return cancel
 }
 
-// SendChat posts a chat-completions request to baseURL using the user's apiKey,
+// SendChat posts a chat-completions request to the service using the user's apiKey,
 // asynchronously. On success it calls onResult with the assistant's content and
 // the call's token usage; on any failure (build, network, API, or empty response)
 // it calls onError with a plain-English message. Exactly one of the callbacks
 // runs. It returns a cancel function that aborts the in-flight request (and any
 // pending retry); after cancel the callbacks won't fire. This is the only place
 // that talks to the network; the request/response shaping is pure (ai.go).
-func SendChat(apiKey, baseURL, model string, messages []Message, temperature float64, onResult func(string, Usage), onError func(string)) func() {
+func SendChat(apiKey, model string, messages []Message, temperature float64, onResult func(string, Usage), onError func(string)) func() {
 	body, err := BuildRequest(model, messages, temperature)
 	if err != nil {
 		onError(err.Error())
 		return noopCancel
 	}
-	return postCompletions(apiKey, baseURL, body, parseContent(onResult, onError), onError)
+	return postCompletions(apiKey, body, parseContent(onResult, onError), onError)
 }
 
 // SendStructuredChat sends a schema-constrained chat request with model-aware
 // options. The caller must strictly decode and validate the returned JSON.
-func SendStructuredChat(apiKey, baseURL, model string, messages []Message, opts ChatOptions, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
+func SendStructuredChat(apiKey, model string, messages []Message, opts ChatOptions, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
 	body, err := BuildStructuredRequestWithOptions(model, messages, opts, schemaName, schema)
 	if err != nil {
 		onError(err.Error())
 		return noopCancel
 	}
-	return postCompletions(apiKey, baseURL, body, parseContent(onResult, onError), onError)
+	return postCompletions(apiKey, body, parseContent(onResult, onError), onError)
 }
 
 // parseContent adapts a content+usage onResult to the raw-bytes onSuccess that
@@ -128,7 +136,7 @@ func parseContent(onResult func(string, Usage), onError func(string)) func([]byt
 // On success it calls onResult with the assistant's full Message (its content and/or
 // tool_calls) and the call's token usage; the caller drives the tool loop. Same async
 // contract as SendChat; returns a cancel function.
-func SendChatTools(apiKey, baseURL, model string, messages []Message, temperature float64, reasoningEffort string, tools []Tool, onResult func(Message, Usage), onError func(string)) func() {
+func SendChatTools(apiKey, model string, messages []Message, temperature float64, reasoningEffort string, tools []Tool, onResult func(Message, Usage), onError func(string)) func() {
 	// Some reasoning models reject reasoning_effort when function tools are advertised
 	// on /chat/completions (they'd need /v1/responses). Skip a known-incompatible model
 	// upfront; otherwise try with the effort and, if OpenAI rejects it for that reason,
@@ -166,7 +174,7 @@ func SendChatTools(apiKey, baseURL, model string, messages []Message, temperatur
 			}
 			onError(msg)
 		}
-		active = postCompletions(apiKey, baseURL, body, success, onErr)
+		active = postCompletions(apiKey, body, success, onErr)
 	}
 	start(effort)
 	return cancel
@@ -175,50 +183,50 @@ func SendChatTools(apiKey, baseURL, model string, messages []Message, temperatur
 // SendVisionChat posts a multimodal chat-completions request (a system prompt, a
 // user instruction, and one image as a data/URL) using a vision-capable model.
 // Same async contract as SendChat; returns a cancel function.
-func SendVisionChat(apiKey, baseURL, model, systemPrompt, userText, imageURL string, temperature float64, onResult func(string, Usage), onError func(string)) func() {
+func SendVisionChat(apiKey, model, systemPrompt, userText, imageURL string, temperature float64, onResult func(string, Usage), onError func(string)) func() {
 	body, err := BuildVisionRequest(model, systemPrompt, userText, imageURL, temperature)
 	if err != nil {
 		onError(err.Error())
 		return noopCancel
 	}
-	return postCompletions(apiKey, baseURL, body, parseContent(onResult, onError), onError)
+	return postCompletions(apiKey, body, parseContent(onResult, onError), onError)
 }
 
 // SendStructuredVisionChat is SendVisionChat that additionally constrains the
 // reply to the given JSON schema (structured outputs). The reply's content is a
 // JSON string matching the schema — decode it with json.Unmarshal. Same async
 // contract; returns a cancel function.
-func SendStructuredVisionChat(apiKey, baseURL, model, systemPrompt, userText, imageURL string, temperature float64, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
-	return SendStructuredVisionChatWithOptions(apiKey, baseURL, model, systemPrompt, userText, imageURL, ChatOptions{Temperature: temperature, MaxCompletionTokens: DefaultStructuredMaxCompletionTokens}, schemaName, schema, onResult, onError)
+func SendStructuredVisionChat(apiKey, model, systemPrompt, userText, imageURL string, temperature float64, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
+	return SendStructuredVisionChatWithOptions(apiKey, model, systemPrompt, userText, imageURL, ChatOptions{Temperature: temperature, MaxCompletionTokens: DefaultStructuredMaxCompletionTokens}, schemaName, schema, onResult, onError)
 }
 
 // SendStructuredVisionChatWithOptions sends a strict-schema vision request using
 // only options supported by the selected model.
-func SendStructuredVisionChatWithOptions(apiKey, baseURL, model, systemPrompt, userText, imageURL string, opts ChatOptions, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
+func SendStructuredVisionChatWithOptions(apiKey, model, systemPrompt, userText, imageURL string, opts ChatOptions, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
 	body, err := BuildStructuredVisionRequestWithOptions(model, systemPrompt, userText, imageURL, opts, schemaName, schema)
 	if err != nil {
 		onError(err.Error())
 		return noopCancel
 	}
-	return postCompletions(apiKey, baseURL, body, parseContent(onResult, onError), onError)
+	return postCompletions(apiKey, body, parseContent(onResult, onError), onError)
 }
 
 // SendStructuredFileChat is SendStructuredVisionChat but attaches a document (PDF)
 // to the user message instead of an image — the model reads the PDF's text and page
 // images natively. Same async contract; returns a cancel function.
-func SendStructuredFileChat(apiKey, baseURL, model, systemPrompt, userText, filename, fileData string, temperature float64, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
-	return SendStructuredFileChatWithOptions(apiKey, baseURL, model, systemPrompt, userText, filename, fileData, ChatOptions{Temperature: temperature, MaxCompletionTokens: DefaultStructuredMaxCompletionTokens}, schemaName, schema, onResult, onError)
+func SendStructuredFileChat(apiKey, model, systemPrompt, userText, filename, fileData string, temperature float64, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
+	return SendStructuredFileChatWithOptions(apiKey, model, systemPrompt, userText, filename, fileData, ChatOptions{Temperature: temperature, MaxCompletionTokens: DefaultStructuredMaxCompletionTokens}, schemaName, schema, onResult, onError)
 }
 
 // SendStructuredFileChatWithOptions sends a strict-schema file request using
 // only options supported by the selected model.
-func SendStructuredFileChatWithOptions(apiKey, baseURL, model, systemPrompt, userText, filename, fileData string, opts ChatOptions, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
+func SendStructuredFileChatWithOptions(apiKey, model, systemPrompt, userText, filename, fileData string, opts ChatOptions, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
 	body, err := BuildStructuredFileRequestWithOptions(model, systemPrompt, userText, filename, fileData, opts, schemaName, schema)
 	if err != nil {
 		onError(err.Error())
 		return noopCancel
 	}
-	return postCompletions(apiKey, baseURL, body, parseContent(onResult, onError), onError)
+	return postCompletions(apiKey, body, parseContent(onResult, onError), onError)
 }
 
 // SendResponsesWebSearch posts a Responses API request (POST /responses) with the
@@ -229,13 +237,13 @@ func SendStructuredFileChatWithOptions(apiKey, baseURL, model, systemPrompt, use
 // Same async contract as SendChat: exactly one of onResult / onError fires;
 // the returned func() aborts the in-flight request. Retries follow the same
 // IsRetryable / RetryDelayMS policy as postCompletions.
-func SendResponsesWebSearch(apiKey, baseURL, model, input string, onResult func(text string, u Usage), onError func(string)) func() {
+func SendResponsesWebSearch(apiKey, model, input string, onResult func(text string, u Usage), onError func(string)) func() {
 	body, err := BuildResponsesWebSearchRequest(model, input)
 	if err != nil {
 		onError(err.Error())
 		return noopCancel
 	}
-	return postResponses(apiKey, baseURL, body, func(data []byte) {
+	return postResponses(apiKey, body, func(data []byte) {
 		text, usage, err := ParseResponsesText(data)
 		if err != nil {
 			onError(err.Error())
@@ -252,13 +260,13 @@ func SendResponsesWebSearch(apiKey, baseURL, model, input string, onResult func(
 // reasoning models), the thinking level works here for gpt-5.x / o-series. On success
 // it calls onResult with the assistant's Message (content and/or tool_calls) and the
 // token usage; the caller drives the tool loop. Returns a cancel function.
-func SendResponsesChatTools(apiKey, baseURL, model string, messages []Message, temperature float64, reasoningEffort string, tools []Tool, onResult func(Message, Usage), onError func(string)) func() {
+func SendResponsesChatTools(apiKey, model string, messages []Message, temperature float64, reasoningEffort string, tools []Tool, onResult func(Message, Usage), onError func(string)) func() {
 	body, err := BuildResponsesToolRequest(model, messages, temperature, reasoningEffort, tools)
 	if err != nil {
 		onError(err.Error())
 		return noopCancel
 	}
-	return postResponses(apiKey, baseURL, body, func(data []byte) {
+	return postResponses(apiKey, body, func(data []byte) {
 		msg, usage, err := ParseResponsesChat(data)
 		if err != nil {
 			onError(err.Error())
@@ -272,9 +280,11 @@ func SendResponsesChatTools(apiKey, baseURL, model string, messages []Message, t
 // (POST /responses). It mirrors postCompletions in structure — AbortController,
 // retry-on-transient, js.Func lifecycle — but targets /responses instead of
 // /chat/completions.
-func postResponses(apiKey, baseURL string, body []byte, onSuccess func([]byte), onError func(string)) func() {
-	if baseURL == "" {
-		baseURL = DefaultBaseURL
+func postResponses(apiKey string, body []byte, onSuccess func([]byte), onError func(string)) func() {
+	baseURL, refusal := admit(apiKey, false)
+	if refusal != "" {
+		onError(refusal)
+		return noopCancel
 	}
 
 	controller := js.Global().Get("AbortController").New()
@@ -372,9 +382,11 @@ func postResponses(apiKey, baseURL string, body []byte, onSuccess func([]byte), 
 // IsRetryable / RetryDelayMS), giving up with the last error after MaxRetries.
 // It returns a cancel function: calling it aborts the in-flight fetch via an
 // AbortController, clears any pending retry timer, and suppresses the callbacks.
-func postCompletions(apiKey, baseURL string, body []byte, onSuccess func([]byte), onError func(string)) func() {
-	if baseURL == "" {
-		baseURL = DefaultBaseURL
+func postCompletions(apiKey string, body []byte, onSuccess func([]byte), onError func(string)) func() {
+	baseURL, refusal := admit(apiKey, false)
+	if refusal != "" {
+		onError(refusal)
+		return noopCancel
 	}
 
 	cancelled := false
@@ -511,7 +523,7 @@ func postCompletions(apiKey, baseURL string, body []byte, onSuccess func([]byte)
 // A stream that ends without a completed event is an error, not an answer: the
 // visible text may look finished while the tool calls, token counts and finish
 // reason never arrived, and acting on that half-state is worse than retrying.
-func SendResponsesChatToolsStreaming(apiKey, baseURL, model string, messages []Message, temperature float64, reasoningEffort string, tools []Tool, onDelta func(string), onResult func(Message, Usage), onError func(string)) func() {
+func SendResponsesChatToolsStreaming(apiKey, model string, messages []Message, temperature float64, reasoningEffort string, tools []Tool, onDelta func(string), onResult func(Message, Usage), onError func(string)) func() {
 	body, err := BuildStreamingResponsesToolRequest(model, messages, temperature, reasoningEffort, tools, 0)
 	if err != nil {
 		onError(err.Error())
@@ -520,7 +532,7 @@ func SendResponsesChatToolsStreaming(apiKey, baseURL, model string, messages []M
 	var dec StreamDecoder
 	var final []byte
 	var streamErr string
-	return postResponsesStream(apiKey, baseURL, body,
+	return postResponsesStream(apiKey, body,
 		func(chunk []byte) {
 			for _, ev := range dec.Feed(chunk) {
 				switch {
@@ -561,9 +573,11 @@ func SendResponsesChatToolsStreaming(apiKey, baseURL, model string, messages []M
 // starting again would either duplicate that text or replace it with a different
 // answer to the same question. A failed stream reports itself and lets the person
 // decide.
-func postResponsesStream(apiKey, baseURL string, body []byte, onChunk func([]byte), onDone func(), onError func(string)) func() {
-	if baseURL == "" {
-		baseURL = DefaultBaseURL
+func postResponsesStream(apiKey string, body []byte, onChunk func([]byte), onDone func(), onError func(string)) func() {
+	baseURL, refusal := admit(apiKey, false)
+	if refusal != "" {
+		onError(refusal)
+		return noopCancel
 	}
 	controller := js.Global().Get("AbortController").New()
 	opts := map[string]any{

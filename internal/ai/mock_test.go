@@ -15,7 +15,7 @@ func TestMockProviderChatReturnsCannedReply(t *testing.T) {
 	msgs := []Message{{Role: RoleUser, Content: "Explain my spending this month."}}
 	var got string
 	var usage Usage
-	m.Chat("", "", "gpt-5.5", msgs, 0.7, func(s string, u Usage) { got = s; usage = u }, func(e string) { t.Fatalf("unexpected error: %s", e) })
+	m.Chat("", "gpt-5.5", msgs, 0.7, func(s string, u Usage) { got = s; usage = u }, func(e string) { t.Fatalf("unexpected error: %s", e) })
 	if got == "" {
 		t.Error("Chat: expected a non-empty reply")
 	}
@@ -30,7 +30,7 @@ func TestMockProviderChatOverride(t *testing.T) {
 	m := MockProvider{Overrides: map[string]string{"hello": "custom reply"}}
 	msgs := []Message{{Role: RoleUser, Content: "Hello there"}}
 	var got string
-	m.Chat("", "", "", msgs, 0, func(s string, _ Usage) { got = s }, func(e string) { t.Fatalf("unexpected error: %s", e) })
+	m.Chat("", "", msgs, 0, func(s string, _ Usage) { got = s }, func(e string) { t.Fatalf("unexpected error: %s", e) })
 	if got != "custom reply" {
 		t.Errorf("Chat override: got %q, want %q", got, "custom reply")
 	}
@@ -42,7 +42,7 @@ func TestMockProviderChatNoUserTurn(t *testing.T) {
 	m := MockProvider{}
 	msgs := []Message{{Role: RoleSystem, Content: "You are a helpful assistant."}}
 	var got string
-	m.Chat("", "", "", msgs, 0, func(s string, _ Usage) { got = s }, func(e string) { t.Fatalf("unexpected error: %s", e) })
+	m.Chat("", "", msgs, 0, func(s string, _ Usage) { got = s }, func(e string) { t.Fatalf("unexpected error: %s", e) })
 	if got == "" {
 		t.Error("Chat no-user-turn: expected fallback reply, got empty string")
 	}
@@ -53,7 +53,7 @@ func TestMockProviderChatNoUserTurn(t *testing.T) {
 func TestMockProviderVisionChatReturnsReply(t *testing.T) {
 	m := MockProvider{}
 	var got string
-	m.VisionChat("", "", "", "You are a receipt scanner.", "scan this receipt", "data:image/png;base64,ABC", 0,
+	m.VisionChat("", "", "You are a receipt scanner.", "scan this receipt", "data:image/png;base64,ABC", 0,
 		func(s string, _ Usage) { got = s }, func(e string) { t.Fatalf("unexpected error: %s", e) })
 	if !strings.Contains(strings.ToLower(got), "receipt") && got == "" {
 		t.Errorf("VisionChat: got empty reply")
@@ -67,7 +67,7 @@ func TestMockProviderStructuredVisionChatJSON(t *testing.T) {
 	m := MockProvider{}
 	schema := []byte(`{"type":"object","properties":{"description":{"type":"string"},"amount":{"type":"number"}}}`)
 	var got string
-	m.StructuredVisionChat("", "", "", "", "", "", 0, "transaction_import", schema,
+	m.StructuredVisionChat("", "", "", "", "", 0, "transaction_import", schema,
 		func(s string, _ Usage) { got = s }, func(e string) { t.Fatalf("unexpected error: %s", e) })
 	var v map[string]any
 	if err := json.Unmarshal([]byte(got), &v); err != nil {
@@ -83,7 +83,7 @@ func TestMockProviderStructuredVisionChatJSON(t *testing.T) {
 func TestMockProviderStructuredVisionChatBadSchema(t *testing.T) {
 	m := MockProvider{}
 	var errMsg string
-	m.StructuredVisionChat("", "", "", "", "", "", 0, "anything", []byte(`{bad json`),
+	m.StructuredVisionChat("", "", "", "", "", 0, "anything", []byte(`{bad json`),
 		func(s string, _ Usage) { t.Fatalf("expected error but got result: %q", s) },
 		func(e string) { errMsg = e })
 	if !strings.Contains(errMsg, "invalid schema") {
@@ -97,7 +97,7 @@ func TestMockProviderStructuredVisionChatOverride(t *testing.T) {
 	customJSON := `{"title":"custom task","priority":"high","due":""}`
 	m := MockProvider{Overrides: map[string]string{"insights_task": customJSON}}
 	var got string
-	m.StructuredVisionChat("", "", "", "", "", "", 0, "insights_task", nil,
+	m.StructuredVisionChat("", "", "", "", "", 0, "insights_task", nil,
 		func(s string, _ Usage) { got = s }, func(e string) { t.Fatalf("unexpected error: %s", e) })
 	if got != customJSON {
 		t.Errorf("StructuredVisionChat override: got %q, want %q", got, customJSON)
@@ -109,7 +109,7 @@ func TestMockProviderStructuredVisionChatOverride(t *testing.T) {
 func TestMockProviderCancelIsNoop(t *testing.T) {
 	m := MockProvider{}
 	msgs := []Message{{Role: RoleUser, Content: "test"}}
-	cancel := m.Chat("", "", "", msgs, 0, func(string, Usage) {}, func(string) {})
+	cancel := m.Chat("", "", msgs, 0, func(string, Usage) {}, func(string) {})
 	// Must not panic.
 	cancel()
 	cancel() // double-cancel also safe

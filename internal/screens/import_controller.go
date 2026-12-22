@@ -909,7 +909,8 @@ func (c *documentsController) usePdfCard() {
 		}
 		keyChecking.Set(true)
 		keyErr.Set("")
-		ai.FetchModels(trimmed, ai.DefaultBaseURL, func(_ []string) {
+		uistate.AIKeyEntered(trimmed)
+		ai.TestKey(trimmed, func(_ []string) {
 			keyChecking.Set(false)
 			if keyRemember.Get() && c.app != nil {
 				s := c.app.Settings()
@@ -988,7 +989,7 @@ func (c *documentsController) usePdfCard() {
 					Button(css.Class("btn btn-ghost btn-sm"), Type("button"), Attr("data-testid", "statementimport-open-ai-settings"), OnClick(openAISettings), uistate.T("documents.goToSettings"))))),
 			If(!canSend && keySetupOpen.Get(), Form(css.Class("pdf-key-inline"), Attr("data-testid", "statementimport-inline-key-form"), OnSubmit(saveInlineKey),
 				Style(map[string]string{"display": "flex", "flex-direction": "column", "gap": "var(--space-3)", "padding": "var(--space-4)", "border": "var(--border-hairline)", "border-radius": "var(--radius-md)", "background": "var(--bg-elev)"}),
-				P(css.Class(importMuted), Style(map[string]string{"margin": "0"}), "Your key is used directly from this browser to send your PDF to OpenAI when you choose Read statement."),
+				P(css.Class(importMuted), Style(map[string]string{"margin": "0"}), uistate.T("statementimport.keyGoesTo", uistate.AIServiceName())),
 				Input(css.Class("field"), Type("password"), Attr("autocomplete", "off"), Attr("data-testid", "statementimport-key-input"),
 					Attr("aria-label", "OpenAI API key"), Placeholder("sk-..."), Disabled(keyChecking.Get()), OnInput(onKeyInput), uiw.FieldValue(keyDraft.Get())),
 				Label(css.Class("statement-savedoc"), Style(map[string]string{"display": "flex", "align-items": "center", "gap": "var(--space-2)"}),

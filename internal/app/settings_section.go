@@ -368,6 +368,9 @@ type settingsRightProps struct {
 	// AG18 — OpenAI-compatible base-URL override (Ollama/LM Studio/proxy).
 	BaseURL   string
 	OnBaseURL func(string)
+	// KeyWaits means that the key was entered for another address and is held back.
+	KeyWaits     bool
+	OnConfirmKey func()
 	// Cloud & server: owned entirely by CloudConnectionPane (cloudtab.go) now —
 	// see settingsCloudPane's doc comment.
 	// Data
@@ -772,6 +775,10 @@ func settingsAIPane(p settingsRightProps) uic.Node {
 							AriaLabel: uistate.T("settings.aiBaseUrlTitle"), Placeholder: uistate.T("settings.aiBaseUrlPlaceholder"),
 							Extra: []any{Attr("spellcheck", "false"), Attr("data-testid", "settings-ai-base-url")}}),
 						P(css.Class(tw.FontXS, tw.TextDim), uistate.T("settings.aiBaseUrlHint")),
+						If(hasKey && p.KeyWaits, ui.Callout(ui.CalloutProps{Tone: ui.CalloutInfo, Body: Fragment(
+							Span(uistate.T("settings.aiKeyWaits")),
+							ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("settings.aiKeyConfirm"), OnClick: p.OnConfirmKey, TestID: "settings-ai-confirm-key"}),
+						)})),
 						If(localEP, ui.Callout(ui.CalloutProps{Tone: ui.CalloutOK, Body: Span(uistate.T("settings.aiBaseUrlLocal"))})),
 					),
 					ui.Callout(ui.CalloutProps{

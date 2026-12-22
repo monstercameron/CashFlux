@@ -25,6 +25,8 @@ type Credential struct {
 	Key      string `json:"key,omitempty"`
 	Envelope string `json:"envelope,omitempty"`
 	Remember bool   `json:"remember"`
+	// Address is where the key was entered for. Records of earlier versions have none.
+	Address string `json:"address,omitempty"`
 }
 
 // New creates a normalized credential record for a plaintext or encrypted key.

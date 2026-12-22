@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/ai"
-	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 )
@@ -53,12 +52,11 @@ func runScheduledAgentPrompt(prompt string, deliver func(string)) {
 	if model == "" {
 		model = "gpt-5.4-mini"
 	}
-	baseURL := aiprovider.ResolveBaseURL(settings.OpenAIBaseURL, ai.DefaultBaseURL)
 	msgs := []ai.Message{
 		{Role: ai.RoleSystem, Content: scheduledAgentSystemPrompt},
 		{Role: ai.RoleUser, Content: prompt},
 	}
-	ai.SendResponsesChatTools(key, baseURL, model, msgs, 0, settings.OpenAIReasoningEffort, nil,
+	ai.SendResponsesChatTools(key, model, msgs, 0, settings.OpenAIReasoningEffort, nil,
 		func(msg ai.Message, usage ai.Usage) {
 			// The run is booked against the spend meter under its own name, so a
 			// schedule that quietly costs money every week is visible as one.

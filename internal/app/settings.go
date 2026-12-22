@@ -1082,6 +1082,7 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 	aiKey := uic.UseState(curKey)
 	onKey := func(v string) {
 		aiKey.Set(v)
+		uistate.AIKeyEntered(v)
 		if a := appstate.Default; a != nil {
 			s := a.Settings()
 			s.OpenAIKey = v
@@ -1162,10 +1163,7 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 			modelsLoading.Set(false)
 			return nil
 		}
-		if baseURL == "" {
-			baseURL = ai.DefaultBaseURL
-		}
-		return ai.FetchModels(k, baseURL, done, fail)
+		return ai.FetchModels(k, done, fail)
 	}
 	startModels := func() {
 		if cancel := activeModelLookup.Get(); cancel != nil {
@@ -1351,16 +1349,14 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 	}
 
 	// fxAIFetchNode is the live-rate fetch panel; it owns its async hooks so it
-	// must be created via CreateElement (not inlined). Pass the resolved API key
-	// and base URL directly so the component never reads appstate inside a hook.
+	// must be created via CreateElement (not inlined). Pass the API key
+	// directly so the component never reads appstate inside a hook.
 	fxAIFetchAPIKey := ""
-	fxAIFetchBaseURL := ai.DefaultBaseURL
 	if a := appstate.Default; a != nil {
 		fxAIFetchAPIKey = a.Settings().OpenAIKey
 	}
 	fxAIFetchNode := uic.CreateElement(fxAIFetch, fxAIFetchProps{
 		APIKey:       fxAIFetchAPIKey,
-		BaseURL:      fxAIFetchBaseURL,
 		Base:         base,
 		Codes:        fxNonBaseCodes,
 		CurrentRates: fxCurrentRates,
@@ -1460,6 +1456,12 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 		OnWsKey:          onWsKey,
 		BaseURL:          baseURLState.Get(),
 		OnBaseURL:        onBaseURL,
+		KeyWaits:         uistate.AIKeyWaits(aiKey.Get()),
+		OnConfirmKey: func() {
+			// The person says that the key they have is for the new address as well.
+			onKey(aiKey.Get())
+			startModels()
+		},
 
 		OnExportJSON:    func() { exportJSON(notify) },
 		OnExportCSV:     func() { exportCSV(notify) },
@@ -1718,8 +1720,6 @@ func fxRateRow(props fxRateRowProps) uic.Node {
 type fxAIFetchProps struct {
 	// APIKey is the user's OpenAI key; empty means no key is configured.
 	APIKey string
-	// BaseURL is the OpenAI API base URL (for proxy compatibility).
-	BaseURL string
 	// Base is the base currency code (e.g. "USD").
 	Base string
 	// Codes is the list of non-base currency codes to fetch rates for.
@@ -1767,7 +1767,6 @@ func fxAIFetch(props fxAIFetchProps) uic.Node {
 		model := "gpt-5.5"
 		cancel := ai.SendResponsesWebSearch(
 			props.APIKey,
-			props.BaseURL,
 			model,
 			prompt,
 			func(text string, u ai.Usage) {

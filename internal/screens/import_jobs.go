@@ -196,12 +196,12 @@ func (c *documentsController) requestExtraction(source string) {
 			if c.useBackendAI {
 				return ai.SendProxyStructuredVisionChat(c.pr.ServerURL, uistate.EffectiveServerToken(c.pr.ServerToken), c.aiModel, system, "Extract the receipt lines.", data, 0, "transactions", schema, result, fail)
 			}
-			return ai.SendStructuredVisionChatWithOptions(apiKey, ai.DefaultBaseURL, c.aiModel, system, "Extract the receipt lines.", data, opts, "transactions", schema, result, fail)
+			return ai.SendStructuredVisionChatWithOptions(apiKey, c.aiModel, system, "Extract the receipt lines.", data, opts, "transactions", schema, result, fail)
 		case "pdf":
 			opts = importai.PDFRequestOptions(c.aiModel)
 			pdfSchema := importai.PDFExtractionSchemaForCategories(catNames)
 			pdfPrompt := "Extract every posted transaction from all pages of this PDF statement, including dated interest charges and fees. Also return opening_balance, closing_balance, and interest_charged (interest charged this billing period only, not year-to-date; empty string if not printed)."
-			return ai.SendStructuredFileChatWithOptions(apiKey, ai.DefaultBaseURL, c.aiModel, system, pdfPrompt, firstNonEmpty(c.pdfName.Get(), "statement.pdf"), data, opts, "transactions", pdfSchema, result, fail)
+			return ai.SendStructuredFileChatWithOptions(apiKey, c.aiModel, system, pdfPrompt, firstNonEmpty(c.pdfName.Get(), "statement.pdf"), data, opts, "transactions", pdfSchema, result, fail)
 		default:
 			messages, err := importai.ExtractionMessages(data)
 			if err != nil {
@@ -211,7 +211,7 @@ func (c *documentsController) requestExtraction(source string) {
 			if c.useBackendAI {
 				return importProxyStatementChat(c.pr.ServerURL, uistate.EffectiveServerToken(c.pr.ServerToken), c.aiModel, messages, opts.Temperature, result, fail)
 			}
-			return ai.SendStructuredChat(apiKey, ai.DefaultBaseURL, c.aiModel, messages, opts, "transactions", schema, result, fail)
+			return ai.SendStructuredChat(apiKey, c.aiModel, messages, opts, "transactions", schema, result, fail)
 		}
 	}, c.acceptExtraction)
 }
@@ -277,7 +277,7 @@ func (c *documentsController) useCategorizeAI() {
 			return
 		}
 		c.startAI(func(result func(string, ai.Usage), fail func(string)) func() {
-			return ai.SendStructuredChat(apiKey, ai.DefaultBaseURL, c.aiModel, messages, importai.RequestOptions(c.aiModel), "categories", schema, result, fail)
+			return ai.SendStructuredChat(apiKey, c.aiModel, messages, importai.RequestOptions(c.aiModel), "categories", schema, result, fail)
 		}, func(content string) {
 			suggestions, err := importai.DecodeCategorySuggestions(content, len(ids), names)
 			if err != nil {

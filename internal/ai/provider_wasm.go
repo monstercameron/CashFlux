@@ -9,14 +9,14 @@ package ai
 // off; the mock path constructs a MockProvider instead.
 type RealProvider struct{}
 
-func (RealProvider) Chat(apiKey, baseURL, model string, messages []Message, temperature float64, onResult func(string, Usage), onError func(string)) func() {
-	return SendChat(apiKey, baseURL, model, messages, temperature, onResult, onError)
+func (RealProvider) Chat(apiKey, model string, messages []Message, temperature float64, onResult func(string, Usage), onError func(string)) func() {
+	return SendChat(apiKey, model, messages, temperature, onResult, onError)
 }
 
-func (RealProvider) VisionChat(apiKey, baseURL, model, systemPrompt, userText, imageURL string, temperature float64, onResult func(string, Usage), onError func(string)) func() {
-	return SendVisionChat(apiKey, baseURL, model, systemPrompt, userText, imageURL, temperature, onResult, onError)
+func (RealProvider) VisionChat(apiKey, model, systemPrompt, userText, imageURL string, temperature float64, onResult func(string, Usage), onError func(string)) func() {
+	return SendVisionChat(apiKey, model, systemPrompt, userText, imageURL, temperature, onResult, onError)
 }
 
-func (RealProvider) StructuredVisionChat(apiKey, baseURL, model, systemPrompt, userText, imageURL string, temperature float64, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
-	return SendStructuredVisionChat(apiKey, baseURL, model, systemPrompt, userText, imageURL, temperature, schemaName, schema, onResult, onError)
+func (RealProvider) StructuredVisionChat(apiKey, model, systemPrompt, userText, imageURL string, temperature float64, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
+	return SendStructuredVisionChat(apiKey, model, systemPrompt, userText, imageURL, temperature, schemaName, schema, onResult, onError)
 }

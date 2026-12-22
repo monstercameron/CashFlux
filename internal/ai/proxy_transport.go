@@ -20,6 +20,10 @@ import (
 // FetchProxyModels lists the models allowed by the authenticated server. The
 // browser never contacts the provider or reads a provider key on this route.
 func FetchProxyModels(endpoint, token string, onResult func([]string), onError func(string)) func() {
+	if refusal := admitServer(); refusal != "" {
+		onError(refusal)
+		return noopCancel
+	}
 	endpoint = strings.TrimRight(strings.TrimSpace(endpoint), "/")
 	token = strings.TrimSpace(token)
 	if endpoint == "" || token == "" {
@@ -181,6 +185,10 @@ func invokeProxyCompletionStream(endpoint, token, method string, req any, onResu
 }
 
 func invokeProxyCompletionStreamDelta(endpoint, token, method string, req any, onDelta func(string), onResult func(Message, Usage), onError func(string)) func() {
+	if refusal := admitServer(); refusal != "" {
+		onError(refusal)
+		return noopCancel
+	}
 	endpoint = strings.TrimRight(strings.TrimSpace(endpoint), "/")
 	token = strings.TrimSpace(token)
 	if endpoint == "" || token == "" {

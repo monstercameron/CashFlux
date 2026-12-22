@@ -78,6 +78,7 @@ func saveAICredentialForPasscode(key string, remember bool, passcode string, don
 			}
 			return
 		}
+		record.Address = uistate.AIKeyAddress(key)
 		data, err := aicred.Marshal(record)
 		if err != nil {
 			if done != nil {
@@ -144,6 +145,7 @@ func migrateAICredentialAtRest(oldPasscode, newPasscode string, done func(error)
 			}
 			return
 		}
+		uistate.AIKeyLoaded(key, record.Address)
 		saveAICredentialForPasscode(key, record.Remember, newPasscode, done)
 	}
 	if record.Envelope == "" {
@@ -204,10 +206,12 @@ func hydrateDeviceAIKey() {
 					app.Log().Error("stored OpenAI credential could not be decrypted", "err", err)
 					return
 				}
+				uistate.AIKeyLoaded(string(plain), record.Address)
 				applyDeviceAIKey(string(plain))
 			})
 			return
 		}
+		uistate.AIKeyLoaded(record.Key, record.Address)
 		applyDeviceAIKey(record.Key)
 		return
 	}
@@ -219,6 +223,7 @@ func hydrateDeviceAIKey() {
 	if key == "" {
 		return
 	}
+	uistate.AIKeyLoaded(key, "")
 	remember := strings.TrimSpace(settings.OpenAIKey) != "" || strings.TrimSpace(legacy) != ""
 	saveAICredential(key, remember, func(err error) {
 		if err != nil {
