@@ -40,6 +40,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/pages/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/setup"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/studio"
+	"github.com/monstercameron/CashFlux/internal/webui/pages/todo"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/transactions"
 	"github.com/monstercameron/CashFlux/internal/webui/shell"
 )
@@ -60,7 +61,7 @@ func pages(host *apphost.Host, examples bool) []page {
 		{id: "transactions", path: "/transactions", page: on(host.Transactions, transactions.Example, transactions.Page, examples), copy: transactions.Copy},
 		{id: "accounts", path: "/accounts", page: accounts.Page(host.Accounts), copy: accounts.Copy},
 		{id: "recurring", path: "/recurring", page: recurring.Page(host.Recurring), copy: recurring.Copy},
-		{id: "todo", path: "/todo"},
+		{id: "todo", path: "/todo", page: todo.Page(host.Tasks), copy: todo.Copy},
 		{id: "budgets", path: "/budgets", page: budgets.Page(host.Budgets), copy: budgets.Copy},
 		{id: "goals", path: "/goals", page: on(host.Goals, goals.Example, goals.Page, examples), copy: goals.Copy},
 		{id: "allocate", path: "/allocate", page: on(host.Allocation, allocate.Example, allocate.Page, examples), copy: allocate.Copy},
