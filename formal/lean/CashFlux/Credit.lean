@@ -16,7 +16,7 @@ def pay (owed limit : Nat) : Nat := owed - aim limit
 /-- The percentage as it is shown. -/
 def percent (owed limit : Nat) : Nat :=
   let near := roundNat (owed * 100) limit
-  if near = 30 ∧ 0 < pay owed limit ∨ near = 100 ∧ limit < owed then near + 1 else near
+  if near = 0 ∧ 0 < owed ∨ near = 30 ∧ 0 < pay owed limit ∨ near = 100 ∧ limit < owed then near + 1 else near
 
 /-- `Pay` works the limit out in whole hundreds and the rest. -/
 theorem aim_parts (limit : Nat) : limit / 100 * 30 + limit % 100 * 30 / 100 = aim limit := by
@@ -87,5 +87,21 @@ theorem percent_limit (owed limit : Nat) (hl : 0 < limit) : 100 < percent owed l
     have := near_ge (k := 100) hl (by omega : limit * 100 ≤ owed * 100)
     simp only [h, and_true]
     split <;> omega
+
+/-- **It reads zero only when nothing is owed.** -/
+theorem percent_zero (owed limit : Nat) (hl : 0 < limit) : percent owed limit = 0 ↔ owed = 0 := by
+  unfold percent
+  constructor
+  · intro h
+    apply Nat.eq_zero_of_not_pos
+    intro hpos
+    simp only [hpos, and_true] at h
+    split at h <;> omega
+  · intro h
+    subst h
+    have := near_le (owed := 0) (k := 0) hl (by omega)
+    have hp : ¬ 0 < pay 0 limit := by unfold pay; omega
+    simp only [hp, and_false, Nat.lt_irrefl, false_or, Nat.not_lt_zero]
+    simpa using this
 
 end CashFlux.Credit

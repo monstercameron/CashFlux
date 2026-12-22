@@ -10,9 +10,9 @@ import "github.com/monstercameron/CashFlux/internal/money"
 const Target = 30
 
 // Percent returns how much of a limit is used, to the nearest whole percent. More than Target never
-// reads as Target, and more than the whole limit never as 100. It is false without a limit. Amounts are
-// in minor units of one currency; an owed amount below zero was paid too much and uses nothing. The
-// Lean model is in formal/lean/CashFlux/Credit.lean.
+// reads as Target, more than the whole limit never as 100, and something never as nothing. It is false
+// without a limit. Amounts are in minor units of one currency; an owed amount below zero was paid too
+// much and uses nothing. The Lean model is in formal/lean/CashFlux/Credit.lean.
 func Percent(owed, limit int64) (int, bool, error) {
 	if limit <= 0 {
 		return 0, false, nil
@@ -23,7 +23,7 @@ func Percent(owed, limit int64) (int, bool, error) {
 		return 0, false, err
 	}
 	switch {
-	case percent == Target && Pay(owed, limit) > 0, percent == 100 && owed > limit:
+	case percent == 0 && owed > 0, percent == Target && Pay(owed, limit) > 0, percent == 100 && owed > limit:
 		percent++
 	}
 	return int(percent), true, nil
