@@ -169,7 +169,11 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	commitBudget := b
 	commitBudget.CategoryIDs = ScopeOf(b, v.Covers).CategoryIDs
 	if !b.IsSaving() {
-		v.Committed, err = CommittedWithRates(commitBudget, in.Recurring, in.Transactions, st.Remaining, start, end, in.Rates)
+		upcoming := in.Recurring
+		if !p.Now.IsZero() && !p.Now.Before(end) {
+			upcoming = nil // a period that is over has no bills left to pay
+		}
+		v.Committed, err = CommittedWithRates(commitBudget, upcoming, in.Transactions, st.Remaining, start, end, in.Rates)
 		if err == nil {
 			v.FreeAfterCommitted, err = st.Remaining.Sub(v.Committed.Required)
 		}
@@ -216,7 +220,11 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 		v.PaceOver = pace.OverBy
 	}
 	if st.Remaining.Amount > 0 {
-		left := int((end.Sub(p.Now).Hours() + 23) / 24)
+		from := p.Now
+		if from.Before(start) {
+			from = start // a period that has not begun is spread over its own days
+		}
+		left := int((end.Sub(from) + 23*time.Hour) / (24 * time.Hour))
 		if left > 0 {
 			v.RestPerDay, err = money.MulDiv(st.Remaining.Amount, 1, int64(left), money.RoundTowardZero)
 			if err != nil {

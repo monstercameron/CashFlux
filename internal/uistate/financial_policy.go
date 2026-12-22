@@ -65,28 +65,8 @@ func (c DebtConfig) UtilizationBand(pct float64) string {
 	}
 }
 
-// SweepConfig is the persisted leftover-sweep policy (XC6): whether the month-
-// close sweep ritual is on, which budgets contribute their unspent remainder, and
-// the goal the swept total earmarks toward. Stored as config so the ritual is
-// data, not code.
-type SweepConfig struct {
-	// Enabled turns the month-close sweep card + ritual on.
-	Enabled bool `json:"enabled"`
-	// BudgetIDs are the budgets whose leftovers participate.
-	BudgetIDs []string `json:"budgetIds"`
-	// TargetGoalID is the goal the swept total is earmarked toward.
-	TargetGoalID string `json:"targetGoalId"`
-}
-
-// Domain returns the config as the pure-logic budgeting.SweepConfig used by
-// ComputeSweep, so the UI and the tested logic share one shape.
-func (c SweepConfig) Domain() budgeting.SweepConfig {
-	return budgeting.SweepConfig{
-		Enabled:      c.Enabled,
-		BudgetIDs:    c.BudgetIDs,
-		TargetGoalID: c.TargetGoalID,
-	}
-}
+// SweepConfig is the stored rule for money that budgets have left at the end of a month.
+type SweepConfig = budgeting.SweepConfig
 
 // RoundUpConfig is the persisted virtual round-up policy (TX11): whether the
 // round-up jar is on, the goal the jar sweeps into, the sweep cadence, which

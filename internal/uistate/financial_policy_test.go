@@ -17,7 +17,7 @@ func TestFinancialPolicyParsersPreserveDefaultsAndStoredIntent(t *testing.T) {
 		t.Fatal(debt, err)
 	}
 	sweep, err := ParseSweepConfig(`{"enabled":true,"budgetIds":["archived","archived"],"targetGoalId":"old-goal"}`)
-	if err != nil || !reflect.DeepEqual(sweep.Domain().BudgetIDs, []string{"archived", "archived"}) || sweep.Domain().TargetGoalID != "old-goal" {
+	if err != nil || !reflect.DeepEqual(sweep.BudgetIDs, []string{"archived", "archived"}) || sweep.TargetGoalID != "old-goal" {
 		t.Fatal(sweep, err)
 	}
 	roundup, err := ParseRoundUpConfig("")

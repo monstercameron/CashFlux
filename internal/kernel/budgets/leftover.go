@@ -1,0 +1,308 @@
+// SPDX-License-Identifier: MIT
+
+package budgets
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goals"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// Where the rule and what has been done with each month are kept.
+const (
+	leftoverRuleKey   = "cashflux:budgets:sweepconfig"
+	leftoverMonthKey  = "cashflux:budgets:sweepprompt"
+	leftoverMemberKey = "cashflux:budgets:sweepprompt:member:"
+	leftoverBudgetKey = "cashflux:budgets:sweep:"
+	leftoverMoved     = "swept"
+)
+
+// leftoverMonth is how the last month that was dealt with is stored for the whole household.
+type leftoverMonth struct {
+	HandledMonth string `json:"handledMonth"`
+}
+
+// lastMonth is the calendar month that ended most recently.
+func (c calendar) lastMonth() time.Time {
+	return time.Date(c.now.Year(), c.now.Month()-1, 1, 0, 0, 0, 0, time.UTC)
+}
+
+func budgetMonthKey(month time.Time, budgetID string) string {
+	return leftoverBudgetKey + month.Format("2006-01") + ":" + budgetID
+}
+
+func leftoverRule(r kernel.Reader) (budgeting.SweepConfig, error) {
+	var rule budgeting.SweepConfig
+	raw, _, err := kernel.Value(r, kernel.Values, leftoverRuleKey)
+	if err != nil || raw == "" {
+		return rule, err
+	}
+	if err := json.Unmarshal([]byte(raw), &rule); err != nil {
+		return rule, fmt.Errorf("read the rule for leftover money: %w", err)
+	}
+	return rule, nil
+}
+
+func handledMonth(r kernel.Reader, member string) (string, error) {
+	if member != "" {
+		month, _, err := kernel.Value(r, kernel.Values, leftoverMemberKey+member)
+		return month, err
+	}
+	raw, _, err := kernel.Value(r, kernel.Values, leftoverMonthKey)
+	if err != nil || raw == "" {
+		return "", err
+	}
+	var stored leftoverMonth
+	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
+		return "", fmt.Errorf("read which month's leftover was dealt with: %w", err)
+	}
+	return stored.HandledMonth, nil
+}
+
+func setHandledMonth(tx *kernel.Tx, member string, month time.Time) error {
+	if member != "" {
+		return kernel.SetValue(tx, kernel.Values, leftoverMemberKey+member, month.Format("2006-01"))
+	}
+	raw, err := json.Marshal(leftoverMonth{HandledMonth: month.Format("2006-01")})
+	if err != nil {
+		return err
+	}
+	return kernel.SetValue(tx, kernel.Values, leftoverMonthKey, string(raw))
+}
+
+func (s service) Leftover(ctx context.Context, member string) (Leftover, error) {
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Leftover, error) {
+		out, _, err := s.leftover(r, member)
+		return out, err
+	})
+}
+
+// earmarking is where the leftover goes.
+type earmarking struct {
+	goal    domain.Goal
+	account domain.Account
+	rates   currency.Rates
+}
+
+func (s service) leftover(r kernel.Reader, member string) (Leftover, earmarking, error) {
+	fail := func(err error) (Leftover, earmarking, error) { return Leftover{}, earmarking{}, err }
+	in, err := s.view(r, time.Time{})
+	if err != nil {
+		return fail(err)
+	}
+	in.day = in.lastMonth()
+	rule, err := leftoverRule(r)
+	if err != nil {
+		return fail(err)
+	}
+	household, err := kernel.Settings(r)
+	if err != nil {
+		return fail(err)
+	}
+	budgets, err := kernel.List(r, kernel.Budgets)
+	if err != nil {
+		return fail(err)
+	}
+	allGoals, err := kernel.List(r, kernel.Goals)
+	if err != nil {
+		return fail(err)
+	}
+	method := budgeting.ParseMethodology(household.BudgetMethodology)
+	out := Leftover{
+		Rule: LeftoverRule{On: rule.Enabled, Budgets: rule.BudgetIDs, Goal: rule.TargetGoalID}, Month: in.day,
+		Amount: money.Zero(in.base), Found: money.Zero(in.base), CarriedAsPool: in.pooled,
+	}
+	for _, b := range budgets {
+		out.Budgets = append(out.Budgets, LeftoverBudget{ID: b.ID, Name: b.Name, Excluded: excluded(b, method)})
+	}
+	for _, goal := range allGoals {
+		if goals.AcceptsMoney(goal) {
+			out.Goals = append(out.Goals, Choice{ID: goal.ID, Name: goal.Name})
+		}
+	}
+	handled, err := handledMonth(r, member)
+	if err != nil || !rule.Enabled || in.pooled || handled == in.day.Format("2006-01") {
+		return out, earmarking{}, err
+	}
+	for _, id := range rule.BudgetIDs {
+		done, _, err := kernel.Value(r, kernel.Values, budgetMonthKey(in.day, id))
+		if err != nil {
+			return fail(err)
+		}
+		if done != "" {
+			rule.SweptBudgetIDs = append(rule.SweptBudgetIDs, id)
+		}
+	}
+	figures, err := in.figures(r)
+	if err != nil {
+		return fail(err)
+	}
+	plan, err := budgeting.EvaluateSweepWithMethodology(budgets, figures, rule, member, method, nil)
+	if err != nil {
+		return fail(leftoverProblem(err))
+	}
+	if !plan.HasLeftover() {
+		return out, earmarking{}, nil
+	}
+	out.Found, out.Due = plan.Total, true
+	for _, line := range plan.Lines {
+		i := slices.IndexFunc(out.Budgets, func(b LeftoverBudget) bool { return b.ID == line.BudgetID })
+		out.Budgets[i].Amount = line.Leftover
+	}
+	to, room, err := leftoverRoom(r, in, rule.TargetGoalID, allGoals)
+	if err != nil {
+		return fail(err)
+	}
+	if out.Amount = plan.Total; room.Amount < out.Amount.Amount {
+		out.Amount = room
+	}
+	return out, to, nil
+}
+
+// leftoverProblem explains why the leftover of a budget is not known.
+func leftoverProblem(err error) error {
+	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+		var problems kernel.Problems
+		problems.Add("", ProblemLeftoverRate)
+		return problems.Err()
+	}
+	return err
+}
+
+// leftoverRoom returns how much can still be set aside for a goal, in the base currency. It is
+// nothing when the goal cannot take money.
+func leftoverRoom(r kernel.Reader, in calendar, goalID string, all []domain.Goal) (earmarking, money.Money, error) {
+	none := money.Zero(in.base)
+	i := slices.IndexFunc(all, func(g domain.Goal) bool { return g.ID == goalID && goals.AcceptsMoney(g) })
+	if i < 0 {
+		return earmarking{}, none, nil
+	}
+	accounts, err := kernel.List(r, kernel.Accounts)
+	if err != nil {
+		return earmarking{}, none, err
+	}
+	account, err := goals.EarmarkAccount(all[i], accounts)
+	if errors.Is(err, goals.ErrNoAccount) {
+		return earmarking{}, none, nil
+	}
+	transactions, err := kernel.List(r, kernel.Transactions)
+	if err != nil {
+		return earmarking{}, none, err
+	}
+	balance, err := ledger.Balance(account, transactions)
+	if err != nil {
+		return earmarking{}, none, err
+	}
+	room, err := goals.EarmarkRoom(account, balance, all, in.rates)
+	if err != nil {
+		return earmarking{}, none, leftoverProblem(err)
+	}
+	most, err := goals.MostWithin(room, in.base, in.rates)
+	return earmarking{goal: all[i], account: account, rates: in.rates}, most, leftoverProblem(err)
+}
+
+// excluded says why the leftover of a budget cannot be moved.
+func excluded(b domain.Budget, household budgeting.Methodology) string {
+	method := household
+	if own := budgeting.Methodology(b.Methodology); b.Methodology != "" && own.Valid() {
+		method = own
+	}
+	switch {
+	case b.IsSaving():
+		return ExcludedSaving
+	case b.Rollover:
+		return ExcludedCarryOver
+	case b.Period != domain.PeriodMonthly:
+		return ExcludedPeriod
+	case method == budgeting.MethodEnvelope:
+		return ExcludedEnvelope
+	}
+	return ""
+}
+
+func (s service) SetLeftoverRule(ctx context.Context, rule LeftoverRule) (kernel.Receipt, error) {
+	return s.do(ctx, "budgets.setLeftoverRule", func(tx *kernel.Tx) error {
+		stored := budgeting.SweepConfig{Enabled: rule.On, BudgetIDs: []string{}, TargetGoalID: rule.Goal}
+		var problems kernel.Problems
+		if rule.Goal != "" || rule.On {
+			goal, found, err := kernel.Get(tx, kernel.Goals, rule.Goal)
+			if err != nil {
+				return err
+			}
+			if !found || !goals.AcceptsMoney(goal) {
+				problems.Add("goal", ProblemGoal)
+			}
+		}
+		household, err := kernel.Settings(tx)
+		if err != nil {
+			return err
+		}
+		budgets, err := kernel.List(tx, kernel.Budgets)
+		if err != nil {
+			return err
+		}
+		method := budgeting.ParseMethodology(household.BudgetMethodology)
+		for _, b := range budgets {
+			if slices.Contains(rule.Budgets, b.ID) && excluded(b, method) == "" {
+				stored.BudgetIDs = append(stored.BudgetIDs, b.ID)
+			}
+		}
+		if err := problems.Err(); err != nil {
+			return err
+		}
+		raw, err := json.Marshal(stored)
+		if err != nil {
+			return err
+		}
+		return kernel.SetValue(tx, kernel.Values, leftoverRuleKey, string(raw))
+	})
+}
+
+func (s service) MoveLeftover(ctx context.Context, move MoveLeftover) (kernel.Receipt, error) {
+	return s.do(ctx, "budgets.moveLeftover", func(tx *kernel.Tx) error {
+		now, to, err := s.leftover(tx, move.Member)
+		if err != nil {
+			return err
+		}
+		if !now.Month.Equal(move.Month) || !now.Due || now.Amount != move.Amount {
+			return kernel.ErrConflict
+		}
+		if !now.Amount.IsPositive() {
+			var problems kernel.Problems
+			problems.Add("goal", ProblemNoRoom)
+			return problems.Err()
+		}
+		goal, err := goals.Earmark(to.goal, to.account, now.Amount, to.rates)
+		if err != nil {
+			return err
+		}
+		if err := kernel.Put(tx, kernel.Goals, goal); err != nil {
+			return err
+		}
+		for _, b := range now.Budgets {
+			if b.Amount.IsPositive() {
+				if err := kernel.SetValue(tx, kernel.Values, budgetMonthKey(now.Month, b.ID), leftoverMoved); err != nil {
+					return err
+				}
+			}
+		}
+		return setHandledMonth(tx, move.Member, now.Month)
+	})
+}
+
+func (s service) SkipLeftover(ctx context.Context, member string, month time.Time) (kernel.Receipt, error) {
+	return s.do(ctx, "budgets.skipLeftover", func(tx *kernel.Tx) error {
+		return setHandledMonth(tx, member, month)
+	})
+}

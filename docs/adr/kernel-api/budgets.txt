@@ -1,16 +1,31 @@
 The exported API of internal/kernel/budgets. Written by: go run ./tools/kernelgate -update
 
 const ByDate
+const Current
 const Envelope
 const EveryTwoWeeks
+const ExcludedCarryOver
+const ExcludedEnvelope
+const ExcludedPeriod
+const ExcludedSaving
 const Fixed
 const Flex
 const Flexible
+const Future
 const Monthly
+const MoreOften
+const Near
+const NoReason
+const NoSingleCause
 const NoTarget
 const NonMonthly
 const NoticeLeftOut
 const NoticeStandingCover
+const OnTrack
+const OneShop
+const Over
+const Past
+const Pricier
 const ProblemAmount
 const ProblemCarryPeriods
 const ProblemCategory
@@ -22,9 +37,11 @@ const ProblemDuplicate
 const ProblemFormulaName
 const ProblemFromNext
 const ProblemGoal
+const ProblemLeftoverRate
 const ProblemMethod
 const ProblemName
 const ProblemNextShort
+const ProblemNoRoom
 const ProblemNothingLeft
 const ProblemOwner
 const ProblemPercent
@@ -41,7 +58,9 @@ const RefillTo
 const SetAside
 const Shared
 const Simple
+const TooFast
 const TwiceAMonth
+const Unavailable
 const Weekly
 const Yearly
 const ZeroBased
@@ -49,6 +68,12 @@ func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
 type API interface {
+// Page returns everything the page shows for a stretch of time.
+Page(ctx context.Context, view View) (Page, error)
+// Why explains how a budget came to where it is.
+Why(ctx context.Context, id string, day time.Time) (Why, error)
+// Year returns twelve months of the budgets of a member, or of everyone.
+Year(ctx context.Context, year int, member string) (Year, error)
 // Forms returns every budget as its form shows it, with the amounts of the period of day.
 Forms(ctx context.Context, day time.Time) ([]Form, error)
 // Form returns one budget the same way.
@@ -89,6 +114,16 @@ PauseTarget(ctx context.Context, id string, paused bool) (kernel.Receipt, error)
 // StartCarryOver sets the first period from which a budget carries money over.
 StartCarryOver(ctx context.Context, id string, day time.Time) (kernel.Receipt, error)
 
+// Leftover returns what the month that ended last left in the budgets of a member, or of
+// everyone, and where the household wants it to go.
+Leftover(ctx context.Context, member string) (Leftover, error)
+// SetLeftoverRule says which budgets give their leftover to which goal.
+SetLeftoverRule(ctx context.Context, rule LeftoverRule) (kernel.Receipt, error)
+// MoveLeftover sets the leftover aside for the goal, once per month and budget.
+MoveLeftover(ctx context.Context, move MoveLeftover) (kernel.Receipt, error)
+// SkipLeftover stops offering a month's leftover to a member.
+SkipLeftover(ctx context.Context, member string, month time.Time) (kernel.Receipt, error)
+
 // SetMethod changes the household's budgeting method.
 SetMethod(ctx context.Context, method Method) (kernel.Receipt, error)
 // SetFlexAmount sets the one monthly amount of the flex method. Zero clears it.
@@ -123,6 +158,12 @@ ForGoodbool
 // change, and any that changed since, is a conflict.
 Stampsmap[string]kernel.Stamp
 }
+type Bill struct {
+Recurring, Namestring
+Amountmoney.Money
+// SetAside is a part of a bill that falls due in a later period.
+SetAsidebool
+}
 type Change struct {
 IDstring
 Stampkernel.Stamp
@@ -130,6 +171,7 @@ Amountmoney.Money
 // AlsoCount are ids of categories the budget will count as well.
 AlsoCount[]string
 }
+type Choice struct{ ID, Name string }
 type Class string
 type Cover struct {
 Daytime.Time
@@ -171,6 +213,11 @@ type Edit struct {
 Draft
 Stampkernel.Stamp
 }
+type FixedCost struct {
+Category, Namestring
+Expected, Paidmoney.Money
+Donebool
+}
 type Form struct {
 Draft
 Stampkernel.Stamp
@@ -179,7 +226,74 @@ PausedUntiltime.Time
 // StandingCover reports that other budgets give money to this one every period.
 StandingCoverbool
 }
+type Irregular struct {
+Category, Namestring
+Monthly, Spentmoney.Money
+}
+type Leftover struct {
+RuleLeftoverRule
+// Month is the first day of the month that ended last.
+Monthtime.Time
+// Due reports that there is something to move and that it has not been moved or skipped.
+Duebool
+// Found is what the budgets have left. Amount is the part that can be set aside; it is less
+// when the goal's account does not hold enough, and zero when the goal can take nothing.
+Found, Amountmoney.Money
+// CarriedAsPool reports that the household already adds leftover to the next month's income.
+CarriedAsPoolbool
+// Budgets and Goals are the choices for the rule. A budget's Amount is what it adds to Found.
+Budgets[]LeftoverBudget
+Goals[]Choice
+}
+type LeftoverBudget struct {
+ID, Namestring
+Amountmoney.Money
+// Excluded says why it cannot take part: one of the Excluded codes, or empty.
+Excludedstring
+}
+type LeftoverRule struct {
+Onbool
+Budgets[]string
+Goalstring
+}
+type Line struct {
+ID, Name, Ownerstring
+Categories[]string
+Tags[]string
+Savingbool
+MethodMethod
+// From and To bound the budget's own period, which may be shorter or longer than the view.
+PeriodPeriod
+From, Totime.Time
+
+Base, CarriedIn, Raised, Limit, Spent, Leftmoney.Money
+StateState
+Percentint
+// Missing lists the currencies without an exchange rate that leave the budget without figures.
+Missing[]string
+
+// Bills are still to be paid in the period, BillsDue their sum and Free what is left after
+// them. A bill without an exchange rate is listed in its own currency.
+Bills[]Bill
+BillsDuekernel.Total
+Freemoney.Money
+// PerDay is what can be spent each day until the period ends.
+PerDaymoney.Money
+// ProjectedOver is how far over the limit spending will go at this pace; zero when it will not.
+ProjectedOvermoney.Money
+// Envelope is what the envelope holds; nil under other methods.
+Envelope*money.Money
+Previous*Previous
+
+// JustStarted reports that it is too early in the period to judge, Covered that money was
+// moved in, and CarryStartAssumed that the first period carried over is a guess.
+JustStarted, Covered, CarryStartAssumedbool
+}
 type Method string
+type Month struct {
+Planned, Spent, Expectedmoney.Money
+Overbool
+}
 type MonthlySavings struct {
 AccountIDstring
 Amountmoney.Money
@@ -192,13 +306,56 @@ Frommap[string]money.Money
 // FromNext takes the money from the budget's own next period instead.
 FromNextmoney.Money
 }
+type MoveLeftover struct {
+Memberstring
+Monthtime.Time
+Amountmoney.Money
+}
+type Page struct {
+From, Totime.Time
+Basestring
+PhasePhase
+MethodMethod
+// Budgets are sorted: over the limit first, then those that will be, then by share used.
+Budgets[]Line
+
+// Planned is what the spending budgets allow for the days in view, without raises and carried
+// money. Spent counts every transaction in them once, whatever number of budgets track it.
+Planned, Spentkernel.Total
+// Unbudgeted is spending that no budget counts, and Untracked where it went.
+Unbudgetedkernel.Total
+Untracked[]Untracked
+
+// Income is what the plan counts on for the days in view, Received what came in during them.
+Income, Receivedkernel.Total
+// CarriedIn is last period's leftover when the household adds it to the income.
+CarriedInkernel.Total
+// Savings are the savings accounts. Saved is what they and the savings budgets get in the
+// days in view, Funds what the sinking funds ask for.
+Savings[]SavingsAccount
+Saved, Fundskernel.Total
+// Unassigned is income without a job: Income and CarriedIn less Planned and Saved. Negative
+// means that more was given out than comes in. It is nil when there is no income or when a
+// part of it is missing.
+Unassigned*money.Money
+// Pool is the flex method's picture; nil under other methods. Spending without an exchange
+// rate is not in it; Spent and Unbudgeted name the currencies.
+Pool*Pool
+}
 type Period string
+type Phase string
 type Plan struct {
 Daytime.Time
 // New budgets take their day from the plan. Their formula names need not be unique.
 New[]Draft
 Changes[]Change
 }
+type Pool struct {
+Target, Spent, Leftmoney.Money
+Fixed[]FixedCost
+SetAside[]Irregular
+}
+type Previous struct{ Limit, Spent money.Money }
 type Raise struct {
 IDstring
 Stampkernel.Stamp
@@ -207,11 +364,29 @@ Amountmoney.Money
 // ForGood raises every period from this one on.
 ForGoodbool
 }
+type Reason string
+type SavingsAccount struct {
+ID, Name, Typestring
+Monthlymoney.Money
+// Goal is the goal the account pays for, if any.
+Goal, GoalNamestring
+GoalReachedbool
+// Match is the goal's contribution that fits Monthly, for MatchGoal; nil when there is nothing
+// to match. Matched reports that the goal already has it.
+Match*money.Money
+Matchedbool
+}
+type Shop struct {
+Namestring
+Amountmoney.Money
+Lasttime.Time
+}
 type Spread struct {
 Amountmoney.Money
 // Accounts are the accounts with what each gets now, as shown to the person.
 Accounts[]MonthlySavings
 }
+type State string
 type Target struct {
 KindTargetKind
 Amountmoney.Money
@@ -220,3 +395,46 @@ Datetime.Time
 GoalIDstring
 }
 type TargetKind string
+type Untracked struct {
+Category, Namestring
+Spentmoney.Money
+}
+type View struct {
+From, Totime.Time
+Memberstring
+}
+type Why struct {
+LineLine
+ReasonReason
+// By is how far it is over, or will be when the reason is TooFast.
+Bymoney.Money
+// Payments and Average describe this period, the others the one before.
+Payments, PreviousPaymentsint
+Average, PreviousAveragemoney.Money
+// Shops are where the money went, the most first.
+Shops[]Shop
+// Transactions are the ids of what the budget counted, the newest first.
+Transactions[]string
+}
+type Year struct {
+Yearint
+Basestring
+// Ahead is the first month that has not begun, counted from 0; 12 when all have.
+Aheadint
+Budgets[]YearLine
+// Months are the totals of the spending budgets that have figures.
+Months[12]Month
+Planned, Spentmoney.Money
+// LeftOut names the budgets without figures, which are not in the totals.
+LeftOut[]string
+// Missing are the currencies without an exchange rate in bills and goals ahead.
+Missing[]string
+}
+type YearLine struct {
+ID, Namestring
+Savingbool
+Months[12]Month
+Planned, Spentmoney.Money
+// Missing says which currencies leave the budget without figures.
+Missing[]string
+}

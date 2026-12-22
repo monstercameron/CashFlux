@@ -15,7 +15,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/period"
 	"github.com/monstercameron/CashFlux/internal/prefs"
@@ -290,13 +289,6 @@ func calculateBudgetFutureTotals(app *appstate.App, member string, w period.Wind
 	income, err := budgeting.ResolveViewIncome(basis, transactions, categories, incomePeriod, base, rates)
 	if err != nil {
 		return budgetFutureTotals{}, err
-	}
-	explicitIncome := basis.Mode == budgeting.IncomeModeAll || basis.Mode == budgeting.IncomeModePaychecks || basis.Mode == budgeting.IncomeModeFixed || basis.Mode == budgeting.IncomeModeCategories
-	if !explicitIncome && income == 0 {
-		monthStart, _ := budgeting.PeriodRange(domain.PeriodMonthly, incomePeriod.Anchor, incomePeriod.WeekStart)
-		if prior, _, priorErr := ledger.PeriodTotals(transactions, dateutil.AddMonths(monthStart, -1), monthStart, rates); priorErr == nil {
-			income = prior.Amount
-		}
 	}
 	var savingsAssigned int64
 	for _, account := range computeSavingsAccounts(app, member, input.Period.Anchor, base, rates) {

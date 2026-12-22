@@ -34,7 +34,13 @@ var budgetsKernelKeys = Catalog{
 	"budgets.problem.fromNext":    "“%s” carries money over, so it cannot borrow from its next period.",
 	"budgets.problem.unavailable": "“%s” cannot be calculated right now, usually because an exchange rate is missing.",
 	// %s = currency code.
-	"budgets.problem.rate": "Add an exchange rate for %s first.",
+	"budgets.problem.rate":             "Add an exchange rate for %s first.",
+	"budgets.problem.noRoom":           "The goal's account holds no money that is not already set aside. Review your goals first.",
+	"budgets.problem.leftoverRate":     "The leftover cannot be added up because an exchange rate is missing. Add it in Settings.",
+	"budgets.notice.leftoverSaving":    "This budget is for saving, so it has no leftover.",
+	"budgets.notice.leftoverCarryOver": "This budget already carries what is left into the next month.",
+	"budgets.notice.leftoverPeriod":    "Only monthly budgets can give their leftover.",
+	"budgets.notice.leftoverEnvelope":  "Envelope budgets already keep what is left.",
 	// %s = budget name.
 	"budgets.notice.standingCover": "The repeating cover for “%s” could not be done. It will be tried again.",
 	// %s = account name, %s = currency code.

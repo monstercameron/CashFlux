@@ -16,7 +16,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	goalsvc "github.com/monstercameron/CashFlux/internal/goals"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
@@ -266,12 +265,6 @@ func (builder *budgetViewBuilder) addIncome(pr prefs.Prefs) {
 		}
 		slog.Error(operation, "error", err)
 		v.Incomplete = append(v.Incomplete, uistate.T("budgets.incomplete"))
-	}
-	if !explicit && income == 0 {
-		monthStart, _ := budgeting.PeriodRange(domain.PeriodMonthly, in.Period.Anchor, in.Period.WeekStart)
-		if raw, _, err := ledger.PeriodTotals(in.Transactions, dateutil.AddMonths(monthStart, -1), monthStart, in.Rates); err == nil {
-			income = raw.Amount
-		}
 	}
 	v.BannerIncome = income
 }

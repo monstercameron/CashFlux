@@ -94,3 +94,11 @@ Issue numbers are filled in as they are fixed.
 - Totals say "incomplete" but not which exchange rate is missing.
 - Several texts in plan next month, the year grid and the 50/30/20 dialog are only in English.
 - The same facts appear in many places (summary, attention list, cards, table, explain panel), and eight tools change amounts in slightly different ways.
+
+Fixed while the logic moved into the kernel: #510 (amounts changed in the wrong month), #511 (forms that dropped input), #512 (leftover moved twice, currencies without a rate) and #515 (amount per day in a future month, bills in a past one).
+
+What the kernel shows for a fixed household, for every method, in a past, the current and a future month, is recorded in `internal/kernel/budgets/testdata/page.txt`. Three results look odd and are meant:
+
+- "Planned" leaves out one-time raises and carried money; each budget's own limit includes them.
+- A savings budget counts as short until its amount is reached, also in a month that has not begun.
+- Looking at one member's budgets, spending that only another member's budget counts shows as unbudgeted.

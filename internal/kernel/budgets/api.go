@@ -2,9 +2,12 @@
 
 // Package budgets holds the business logic of budgets, their periods, rollover and funding.
 //
-// api.go holds the interface and the types that cross it. forms.go turns what a form holds into a
+// api.go holds the interface and the types of its commands, views.go those of what a page shows.
+// page.go works out the budgets of a view, totals.go everything around them, why.go one budget's
+// story and the year. forms.go turns what a form holds into a
 // record and back, service.go saves single budgets, amounts.go changes amounts, covers.go moves
-// money between budgets, savings.go holds the household's side of the plan.
+// money between budgets, savings.go holds the household's side of the plan, leftover.go moves what a
+// month left over to a goal.
 package budgets
 
 import (
@@ -20,6 +23,12 @@ import (
 // A day picks a period: each budget's own week, month or year that contains it. The zero time
 // means today.
 type API interface {
+	// Page returns everything the page shows for a stretch of time.
+	Page(ctx context.Context, view View) (Page, error)
+	// Why explains how a budget came to where it is.
+	Why(ctx context.Context, id string, day time.Time) (Why, error)
+	// Year returns twelve months of the budgets of a member, or of everyone.
+	Year(ctx context.Context, year int, member string) (Year, error)
 	// Forms returns every budget as its form shows it, with the amounts of the period of day.
 	Forms(ctx context.Context, day time.Time) ([]Form, error)
 	// Form returns one budget the same way.
@@ -59,6 +68,16 @@ type API interface {
 	PauseTarget(ctx context.Context, id string, paused bool) (kernel.Receipt, error)
 	// StartCarryOver sets the first period from which a budget carries money over.
 	StartCarryOver(ctx context.Context, id string, day time.Time) (kernel.Receipt, error)
+
+	// Leftover returns what the month that ended last left in the budgets of a member, or of
+	// everyone, and where the household wants it to go.
+	Leftover(ctx context.Context, member string) (Leftover, error)
+	// SetLeftoverRule says which budgets give their leftover to which goal.
+	SetLeftoverRule(ctx context.Context, rule LeftoverRule) (kernel.Receipt, error)
+	// MoveLeftover sets the leftover aside for the goal, once per month and budget.
+	MoveLeftover(ctx context.Context, move MoveLeftover) (kernel.Receipt, error)
+	// SkipLeftover stops offering a month's leftover to a member.
+	SkipLeftover(ctx context.Context, member string, month time.Time) (kernel.Receipt, error)
 
 	// SetMethod changes the household's budgeting method.
 	SetMethod(ctx context.Context, method Method) (kernel.Receipt, error)
@@ -264,6 +283,56 @@ type MonthlySavings struct {
 	Amount    money.Money
 }
 
+// LeftoverRule says what happens with money that budgets have left at the end of a month.
+type LeftoverRule struct {
+	On      bool
+	Budgets []string
+	Goal    string
+}
+
+// Leftover is what a month left in the budgets.
+type Leftover struct {
+	Rule LeftoverRule
+	// Month is the first day of the month that ended last.
+	Month time.Time
+	// Due reports that there is something to move and that it has not been moved or skipped.
+	Due bool
+	// Found is what the budgets have left. Amount is the part that can be set aside; it is less
+	// when the goal's account does not hold enough, and zero when the goal can take nothing.
+	Found, Amount money.Money
+	// CarriedAsPool reports that the household already adds leftover to the next month's income.
+	CarriedAsPool bool
+	// Budgets and Goals are the choices for the rule. A budget's Amount is what it adds to Found.
+	Budgets []LeftoverBudget
+	Goals   []Choice
+}
+
+// LeftoverBudget is a budget that may give its leftover.
+type LeftoverBudget struct {
+	ID, Name string
+	Amount   money.Money
+	// Excluded says why it cannot take part: one of the Excluded codes, or empty.
+	Excluded string
+}
+
+// Choice is something that can be picked by name.
+type Choice struct{ ID, Name string }
+
+// MoveLeftover is the leftover as the person was shown it.
+type MoveLeftover struct {
+	Member string
+	Month  time.Time
+	Amount money.Money
+}
+
+// Why a budget's leftover cannot be moved.
+const (
+	ExcludedSaving    = "budgets.notice.leftoverSaving"
+	ExcludedCarryOver = "budgets.notice.leftoverCarryOver"
+	ExcludedPeriod    = "budgets.notice.leftoverPeriod"
+	ExcludedEnvelope  = "budgets.notice.leftoverEnvelope"
+)
+
 // The problems commands report.
 const (
 	ProblemName         = "budgets.problem.name"
@@ -291,6 +360,8 @@ const (
 	ProblemFromNext     = "budgets.problem.fromNext"
 	ProblemUnavailable  = "budgets.problem.unavailable"
 	ProblemRate         = "budgets.problem.rate"
+	ProblemNoRoom       = "budgets.problem.noRoom"
+	ProblemLeftoverRate = "budgets.problem.leftoverRate"
 )
 
 // The notices commands give.

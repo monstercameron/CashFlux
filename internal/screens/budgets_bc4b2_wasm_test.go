@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/budgetview"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalfunded"
@@ -24,7 +25,7 @@ func TestBudgetWhyOverUsesEvaluatedCardLimit(t *testing.T) {
 		Limit:  money.New(20000, "USD"), Spent: money.New(25000, "USD"), Remaining: money.New(-5000, "USD"),
 		Projection: budgeting.Pace{Elapsed: .8, Projected: money.New(31250, "USD")},
 	}
-	result, ok := explainWhyOverStatus(status, 5000, 8, 18000, 6)
+	result, ok := budgetview.ExplainOver(status, 5000, 8, 18000, 6)
 	if !ok || result.OverMinor != 5000 {
 		t.Fatalf("why-over result = %+v, ok=%v; want $50 over evaluated $200 cap", result, ok)
 	}

@@ -236,7 +236,7 @@ func TestAssistantDataFinancialKVSharedGettersPreserveLegacyDefaults(t *testing.
 	if c := uistate.RoundUpConfigGet(); c.Cadence != "monthly" || !c.Enabled {
 		t.Fatal(c)
 	}
-	if c := uistate.SweepConfigGet(); !c.Enabled || c.TargetGoalID != "archived-goal" {
+	if c, err := uistate.ParseSweepConfig(uistate.KVGet("cashflux:budgets:sweepconfig")); err != nil || !c.Enabled || c.TargetGoalID != "archived-goal" {
 		t.Fatal(c)
 	}
 	if p := uistate.LoadRetirementPlan(); p.InflationPct != 4.125 || p.AnnualContributionMinor != math.MaxInt64 {

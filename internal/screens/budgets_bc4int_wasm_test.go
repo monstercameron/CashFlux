@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"reflect"
 	"strings"
 	"testing"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	budgetkernel "github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/scope"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -48,9 +51,16 @@ func TestSweepBC4INTHoldRespectsEligibilityAndMemberLens(t *testing.T) {
 		Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, Limit: money.New(10000, "EUR")}, time.Now().AddDate(0, -2, 0)); err != nil {
 		t.Fatal(err)
 	}
-	cfg := uistate.SweepConfig{Enabled: true, BudgetIDs: []string{"unpriced"}}
-	uistate.SetSweepConfig(cfg)
-	_, _, month := closedMonthRange(time.Now())
+	uistate.KVSet("cashflux:budgets:sweepconfig", `{"enabled":true,"budgetIds":["unpriced"]}`)
+	skip := func(member string) {
+		t.Helper()
+		if _, err := runBudgets(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
+			now := time.Now()
+			return api.SkipLeftover(ctx, member, time.Date(now.Year(), now.Month()-1, 1, 0, 0, 0, 0, time.UTC))
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	f := render.New(t)
 	defer f.Cleanup()
 	f.Render(ui.CreateElement(budgetsSweepCard, struct{}{}))
@@ -61,7 +71,7 @@ func TestSweepBC4INTHoldRespectsEligibilityAndMemberLens(t *testing.T) {
 	if byTestID(f, "div", "sweep-hold") == nil {
 		t.Fatal("missing-rate sweep did not show its hold")
 	}
-	uistate.MarkSweepPromptHandled(month)
+	skip("")
 	uistate.BumpDataRevision()
 	f.Stabilize()
 	if byTestID(f, "div", "sweep-hold") != nil {
@@ -74,20 +84,14 @@ func TestSweepBC4INTHoldRespectsEligibilityAndMemberLens(t *testing.T) {
 		if byTestID(f, "div", "sweep-hold") == nil {
 			t.Fatalf("household or another member suppressed %s's hold", member)
 		}
-		markSweepPromptHandledForMember(month, member)
+		skip(member)
 		uistate.BumpDataRevision()
 		f.Stabilize()
 		if byTestID(f, "div", "sweep-hold") != nil {
 			t.Fatalf("handled %s prompt still shows an FX hold", member)
 		}
 	}
-	for _, member := range []string{"", "alice", "bob"} {
-		if sweepPromptDueForMember(month, member, cfg) {
-			t.Fatalf("handling another lens forgot %q's month", member)
-		}
-	}
-	cfg.Enabled = false
-	uistate.SetSweepConfig(cfg)
+	uistate.KVSet("cashflux:budgets:sweepconfig", `{"enabled":false,"budgetIds":["unpriced"]}`)
 	uistate.SetActiveScope(scope.ReportScope{Owners: []string{"carol"}})
 	uistate.BumpDataRevision()
 	f.Stabilize()
@@ -102,7 +106,7 @@ func TestSweepBC4INTDismissalDoesNotHideOtherMember(t *testing.T) {
 		Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, Limit: money.New(10000, "USD")}, time.Now().AddDate(0, -2, 0)); err != nil {
 		t.Fatal(err)
 	}
-	uistate.SetSweepConfig(uistate.SweepConfig{Enabled: true, BudgetIDs: []string{"leftover"}})
+	uistate.KVSet("cashflux:budgets:sweepconfig", `{"enabled":true,"budgetIds":["leftover"]}`)
 	f := render.New(t)
 	defer f.Cleanup()
 	f.Render(ui.CreateElement(budgetsSweepCard, struct{}{}))

@@ -5,15 +5,11 @@
 package screens
 
 import (
+	"context"
 	"log/slog"
-	"time"
 
-	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/domain"
-	goalsvc "github.com/monstercameron/CashFlux/internal/goals"
-	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	budgetkernel "github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -23,29 +19,8 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
-// sweep_card.go is the UI shell for the leftover-sweep ritual (XC6): the quiet
-// month-boundary card on /budgets and the "Sweep leftovers" config flip modal
-// reachable from the budgets toolbar. All computation lives in the tested
-// budgeting.ComputeSweep / appstate.ApplyLeftoverSweep; this file only renders.
-
-// closedMonthRange returns the previous calendar month's [start, end) range and
-// its "YYYY-MM" key, relative to now. Monthly periods ignore week-start.
-func closedMonthRange(now time.Time) (start, end time.Time, key string) {
-	thisMonthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
-	lastMonthRef := thisMonthStart.Add(-time.Nanosecond)
-	start, end = budgeting.PeriodRange(domain.PeriodMonthly, lastMonthRef, time.Sunday)
-	return start, end, lastMonthRef.Format("2006-01")
-}
-
-// goalNameByID looks up a goal's display name, falling back to "your goal".
-func goalNameByID(app *appstate.App, id string) string {
-	for _, g := range app.Goals() {
-		if g.ID == id {
-			return g.Name
-		}
-	}
-	return uistate.T("sweep.fallbackGoal")
-}
+// sweep_card.go shows what the last month left over and lets the person move it to a goal, and holds
+// the dialog with the rule for it. The kernel's budgets area does the work.
 
 // budgetCountPhrase renders "1 budget" / "N budgets".
 func sweepBudgetCountPhrase(n int) string {
@@ -55,124 +30,65 @@ func sweepBudgetCountPhrase(n int) string {
 	return uistate.T("sweep.budgetsMany", n)
 }
 
-// budgetsSweepCard renders the dismissible month-close sweep card, or Fragment()
-// when there is nothing to sweep, the ritual is off, or this month was already
-// handled. One sentence, one primary action ("Sweep $X to Goal"), one dismiss —
-// a quiet month-boundary moment, never naggy. Its own component so the dismissal
-// hook stays at a stable render position.
+// budgetsSweepCard offers to move last month's leftover to the goal, once a month and only when
+// there is something to move. Its own component so its hooks stay at a stable render position.
 func budgetsSweepCard(_ struct{}) ui.Node {
-	app := appstate.Default
 	_ = uistate.UseDataRevision().Get()
-	hidden := ui.UseState("")
 	_ = uistate.UseActiveScope().Get()
 	memberID := uistate.ActiveMemberFromScope()
-	var monthKey, totalStr, goalName, base, capacityStr string
-	var amount int64
-	var planBudgetIDs []string
-	var capacityLimited bool
+	var now budgetkernel.Leftover
+	var goalName string
 	nav := router.UseNavigate()
 	onDismiss := ui.UseEvent(func() {
-		markSweepPromptHandledForMember(monthKey, memberID)
-		uistate.RequestPersist()
-		hidden.Set(monthKey + ":" + memberID)
+		runBudgetsNoticed(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
+			return api.SkipLeftover(ctx, memberID, now.Month)
+		})
 	})
 	onSweep := ui.UseEvent(func() {
-		if app == nil {
-			return
+		receipt, ok := runBudgetsNoticed(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
+			return api.MoveLeftover(ctx, budgetkernel.MoveLeftover{Member: memberID, Month: now.Month, Amount: now.Amount})
+		})
+		if ok {
+			uistate.PostKernelUndo(uistate.T("sweep.done", fmtMoney(now.Amount), goalName), receipt)
 		}
-		if _, err := app.ApplyLeftoverSweep(uistate.SweepConfigGet().TargetGoalID, amount, base); err != nil {
-			slog.Warn("apply leftover sweep", "err", err)
-			uistate.PostNotice(uistate.T("sweep.applyError"), true)
-			return
-		}
-		markSweepBudgetIDs(monthKey, planBudgetIDs, "swept")
-		markSweepPromptHandledForMember(monthKey, memberID)
-		uistate.BumpDataRevision()
-		uistate.RequestPersist()
-		uistate.PostNotice(uistate.T("sweep.done", totalStr, goalName), false)
-		hidden.Set(monthKey + ":" + memberID)
 	})
 	onReview := ui.UseEvent(func() { nav.Navigate(uistate.RoutePath("/goals")) })
 	reviewOnClick := OnClick(onReview)
 	sweepOnClick := OnClick(onSweep)
 	dismissOnClick := OnClick(onDismiss)
-	if app == nil {
-		return Fragment()
-	}
 
-	cfg := uistate.SweepConfigGet()
-	now := time.Now()
-	_, _, monthKey = closedMonthRange(now)
-	if !sweepPromptDueForMember(monthKey, memberID, cfg) || hidden.Get() == monthKey+":"+memberID {
-		return Fragment()
-	}
-
-	mStart, _, _ := closedMonthRange(now)
-	input, err := app.BudgetViewInput(mStart)
+	host, err := uistate.Kernel()
 	if err != nil {
-		slog.Error("calculate month-close sweep", "err", err)
+		return Fragment()
+	}
+	if now, err = host.Budgets.Leftover(context.Background(), memberID); err != nil {
 		return sweepHold(err)
 	}
-	// The live preferences are authoritative for the current view's member/grid.
-	pr := uistate.CurrentPrefs()
-	input.Period.WeekStart = pr.WeekStartWeekday()
-	input.Period.PayCycleAnchor = budgetPayCycleAnchor(pr.PayCycleAnchor)
-	input.PoolRollover = pr.BudgetRolloverLeftover
-	base = input.Base
-	budgets := app.Budgets()
-	domainCfg := cfg.Domain()
-	domainCfg.SweptBudgetIDs = sweepBudgetIDs(monthKey, domainCfg.BudgetIDs)
-	plan, err := budgeting.EvaluateSweepWithMethodology(budgets, input, domainCfg, memberID,
-		budgeting.Methodology(app.Settings().BudgetMethodology), app.SweepAllowedForGoal)
-	if err != nil {
-		slog.Error("calculate month-close sweep", "err", err)
-		return sweepHold(err)
-	}
-	if !plan.HasLeftover() {
+	if !now.Due {
 		return Fragment()
 	}
-	for _, line := range plan.Lines {
-		planBudgetIDs = append(planBudgetIDs, line.BudgetID)
-	}
-
-	goalName = goalNameByID(app, cfg.TargetGoalID)
-	dec := currency.Decimals(base)
-	amount = plan.Total.Amount
-	if !plan.Blocked && cfg.TargetGoalID != "" {
-		capacity, capacityErr := app.LeftoverSweepCapacity(cfg.TargetGoalID, base)
-		if capacityErr != nil {
-			return sweepHold(capacityErr)
-		}
-		if capacity < amount {
-			amount = capacity
-			capacityLimited = true
-			capacityStr = money.FormatMinor(amount, dec)
+	goalName = uistate.T("sweep.fallbackGoal")
+	for _, goal := range now.Goals {
+		if goal.ID == now.Rule.Goal {
+			goalName = goal.Name
 		}
 	}
-	totalStr = money.FormatMinor(amount, dec)
-
-	// The primary action, or — when the target goal's account is over-earmarked
-	// (XC7 gate) — a quiet explanation with a "Review goals" nudge instead.
-	var action ui.Node
-	if plan.Blocked {
-		action = Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap2, tw.Mt3),
-			P(css.Class("t-caption", tw.TextDim), uistate.T("sweep.blocked", goalName)),
-			Button(css.Class("btn btn-sm"), Type("button"),
-				Attr("data-testid", "sweep-review-goals"), reviewOnClick,
-				uistate.T("integrity.reviewGoals")),
-		)
-	} else {
-		action = Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.Mt3),
-			Button(css.Class("btn btn-primary btn-sm"), Type("button"),
-				Attr("data-testid", "sweep-approve"),
-				sweepOnClick,
-				uistate.T("sweep.sweepAction", totalStr, goalName)),
-			Button(css.Class("btn btn-ghost btn-sm"), Type("button"),
-				Attr("data-testid", "sweep-dismiss"), dismissOnClick,
-				uistate.T("sweep.dismiss")),
-		)
+	budgets := 0
+	for _, budget := range now.Budgets {
+		if budget.Amount.IsPositive() {
+			budgets++
+		}
 	}
-
+	primary := Button(css.Class("btn btn-primary btn-sm"), Type("button"), Attr("data-testid", "sweep-approve"),
+		sweepOnClick, uistate.T("sweep.sweepAction", fmtMoney(now.Amount), goalName))
+	explanation := Fragment()
+	if !now.Amount.IsPositive() {
+		primary = Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "sweep-review-goals"),
+			reviewOnClick, uistate.T("integrity.reviewGoals"))
+		explanation = P(css.Class("t-caption", tw.TextDim), uistate.T("sweep.blocked", goalName))
+	} else if now.Amount != now.Found {
+		explanation = P(css.Class("t-caption", tw.TextDim), uistate.T("sweep.capacityLimited", fmtMoney(now.Amount)))
+	}
 	return Div(
 		css.Class("catchup-card"),
 		Attr("role", "complementary"),
@@ -183,58 +99,18 @@ func budgetsSweepCard(_ struct{}) ui.Node {
 				Span(css.Class("catchup-card-icon"), "🧹"),
 				Div(css.Class("catchup-card-text"),
 					Strong(uistate.T("sweep.cardTitle")),
-					P(uistate.T("sweep.cardBody", totalStr, sweepBudgetCountPhrase(plan.BudgetCount()), goalName)),
-					IfElse(capacityLimited, P(css.Class("t-caption", tw.TextDim), uistate.T("sweep.capacityLimited", capacityStr)), Fragment()),
+					P(uistate.T("sweep.cardBody", fmtMoney(now.Found), sweepBudgetCountPhrase(budgets), goalName)),
+					explanation,
 				),
 			),
-			action,
+			Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.Mt3),
+				primary,
+				Button(css.Class("btn btn-ghost btn-sm"), Type("button"),
+					Attr("data-testid", "sweep-dismiss"), dismissOnClick,
+					uistate.T("sweep.dismiss")),
+			),
 		),
 	)
-}
-
-// Household prompts retain the legacy state. Individual lenses keep independent
-// handled months in app KV, so acting for one member cannot dismiss another's
-// prompt, or erase the household's handled month.
-func sweepPromptDueForMember(month, memberID string, cfg uistate.SweepConfig) bool {
-	if memberID == "" {
-		return uistate.SweepPromptDue(month, cfg)
-	}
-	return cfg.Enabled && month != "" && uistate.KVGet(sweepMemberPromptKey(memberID)) != month
-}
-
-func markSweepPromptHandledForMember(month, memberID string) {
-	if memberID == "" {
-		uistate.MarkSweepPromptHandled(month)
-		return
-	}
-	uistate.KVSet(sweepMemberPromptKey(memberID), month)
-}
-
-func sweepMemberPromptKey(memberID string) string {
-	return "cashflux:budgets:sweepprompt:member:" + memberID
-}
-
-func sweepBudgetStatusKey(month, budgetID string) string {
-	return "cashflux:budgets:sweep:" + month + ":" + budgetID
-}
-
-func sweepBudgetIDs(month string, budgetIDs []string) []string {
-	var done []string
-	for _, id := range budgetIDs {
-		status := uistate.KVGet(sweepBudgetStatusKey(month, id))
-		if status == "swept" || status == "dismissed" {
-			done = append(done, id)
-		}
-	}
-	return done
-}
-
-func markSweepBudgetIDs(month string, budgetIDs []string, status string) {
-	for _, id := range budgetIDs {
-		if id != "" {
-			uistate.KVSet(sweepBudgetStatusKey(month, id), status)
-		}
-	}
 }
 
 func sweepHold(err error) ui.Node {
@@ -268,33 +144,34 @@ type sweepConfigFormProps struct {
 	OnDone func()
 }
 
-// sweepConfigForm is the staged Save/Cancel config body: enable toggle, which
-// budgets participate, and the destination goal. Edits are held in local draft
-// state and only committed on Save (staged, like other configs).
+// sweepConfigForm is the body of the dialog: on or off, which budgets take part, and the goal.
+// Nothing is saved before Save.
 func sweepConfigForm(props sweepConfigFormProps) ui.Node {
-	app := appstate.Default
-	if app == nil {
+	host, err := uistate.Kernel()
+	if err != nil {
 		return Fragment()
 	}
-	return ui.CreateElement(sweepConfigFormReady, sweepConfigFormReadyProps{Props: props, App: app})
+	now, err := host.Budgets.Leftover(context.Background(), "")
+	if err != nil {
+		return sweepHold(err)
+	}
+	return ui.CreateElement(sweepConfigFormReady, sweepConfigFormReadyProps{Props: props, Now: now})
 }
 
 type sweepConfigFormReadyProps struct {
 	Props sweepConfigFormProps
-	App   *appstate.App
+	Now   budgetkernel.Leftover
 }
 
 func sweepConfigFormReady(ready sweepConfigFormReadyProps) ui.Node {
-	props := ready.Props
-	app := ready.App
+	props, now := ready.Props, ready.Now
 	_ = uistate.UseDataRevision().Get()
-	cfg := uistate.SweepConfigGet()
 
-	enabled := ui.UseState(cfg.Enabled)
-	goalID := ui.UseState(cfg.TargetGoalID)
+	enabled := ui.UseState(now.Rule.On)
+	goalID := ui.UseState(now.Rule.Goal)
 	// Selected budgets held as a set; seed from the saved config.
 	seed := map[string]bool{}
-	for _, id := range cfg.BudgetIDs {
+	for _, id := range now.Rule.Budgets {
 		seed[id] = true
 	}
 	selected := ui.UseState(seed)
@@ -302,36 +179,19 @@ func sweepConfigFormReady(ready sweepConfigFormReadyProps) ui.Node {
 	onToggleEnabled := ui.UseEvent(func() { enabled.Set(!enabled.Get()) })
 	errMsg := ui.UseState("")
 
-	budgets := app.Budgets()
-	allGoals := app.Goals()
-	goals := make([]domain.Goal, 0, len(allGoals))
-	eligibleGoal := make(map[string]bool, len(allGoals))
-	for _, g := range allGoals {
-		if goalsvc.AcceptsMoney(g) {
-			goals = append(goals, g)
-			eligibleGoal[g.ID] = true
-		}
-	}
-
 	onSave := ui.UseEvent(Prevent(func() {
-		if enabled.Get() && (goalID.Get() == "" || !eligibleGoal[goalID.Get()]) {
-			errMsg.Set(uistate.T("goalsFixes.invalidMoneyGoal"))
-			return
-		}
-		errMsg.Set("")
-		ids := make([]string, 0, len(selected.Get()))
-		for _, b := range budgets { // stable, store order
-			if selected.Get()[b.ID] && sweepBudgetEligible(b, app.Settings().BudgetMethodology) == "" {
-				ids = append(ids, b.ID)
+		rule := budgetkernel.LeftoverRule{On: enabled.Get(), Goal: goalID.Get()}
+		for _, b := range now.Budgets {
+			if selected.Get()[b.ID] {
+				rule.Budgets = append(rule.Budgets, b.ID)
 			}
 		}
-		uistate.SetSweepConfig(uistate.SweepConfig{
-			Enabled:      enabled.Get(),
-			BudgetIDs:    ids,
-			TargetGoalID: goalID.Get(),
-		})
-		uistate.RequestPersist()
-		uistate.BumpDataRevision()
+		if _, err := runBudgets(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
+			return api.SetLeftoverRule(ctx, rule)
+		}); err != nil {
+			errMsg.Set(uistate.KernelProblem(err))
+			return
+		}
 		if props.OnDone != nil {
 			props.OnDone()
 		}
@@ -348,13 +208,15 @@ func sweepConfigFormReady(ready sweepConfigFormReadyProps) ui.Node {
 	// Budget checkbox rows — each its own component (no On* in a loop). They sit in a
 	// bordered inset list so the participation choices read as one aligned group.
 	var budgetRows ui.Node
-	if len(budgets) == 0 {
+	if len(now.Budgets) == 0 {
 		budgetRows = P(css.Class("t-caption", tw.TextDim), uistate.T("sweep.configNoBudgets"))
 	} else {
-		rows := make([]ui.Node, 0, len(budgets))
-		for _, b := range budgets {
-			bid := b.ID
-			reason := sweepBudgetEligible(b, app.Settings().BudgetMethodology)
+		rows := make([]ui.Node, 0, len(now.Budgets))
+		for _, b := range now.Budgets {
+			bid, reason := b.ID, ""
+			if b.Excluded != "" {
+				reason = uistate.T(b.Excluded)
+			}
 			rows = append(rows, ui.CreateElement(sweepBudgetCheckRow, sweepBudgetRowProps{
 				ID: bid, Name: b.Name, Checked: selected.Get()[bid] && reason == "", Disabled: reason != "", Reason: reason,
 				OnToggle: func() {
@@ -373,12 +235,12 @@ func sweepConfigFormReady(ready sweepConfigFormReadyProps) ui.Node {
 	// Destination goal — the standard bordered .field select (via SelectInput), matching
 	// every other config modal's picker.
 	var goalPicker ui.Node
-	if len(goals) == 0 {
+	if len(now.Goals) == 0 {
 		goalPicker = P(css.Class("t-caption", tw.TextDim), uistate.T("sweep.configNoGoals"))
 	} else {
-		opts := make([]uiw.SelectOption, 0, len(goals)+1)
+		opts := make([]uiw.SelectOption, 0, len(now.Goals)+1)
 		opts = append(opts, uiw.SelectOption{Value: "", Label: uistate.T("sweep.configGoalNone")})
-		for _, g := range goals {
+		for _, g := range now.Goals {
 			opts = append(opts, uiw.SelectOption{Value: g.ID, Label: g.Name})
 		}
 		goalPicker = uiw.SelectInput(uiw.SelectInputProps{
@@ -409,7 +271,7 @@ func sweepConfigFormReady(ready sweepConfigFormReadyProps) ui.Node {
 				Span(css.Class("t-caption", tw.TextDim), uistate.T("sweep.configBudgets")),
 				budgetRows,
 			),
-			IfElse(uistate.CurrentPrefs().BudgetRolloverLeftover,
+			IfElse(now.CarriedAsPool,
 				P(css.Class("t-caption", tw.TextDim), uistate.T("sweep.poolRolloverOff")), Fragment()),
 			labeledField(uistate.T("sweep.configGoal"), goalPicker),
 		),
@@ -451,23 +313,4 @@ func sweepBudgetCheckRow(props sweepBudgetRowProps) ui.Node {
 		Input(inputArgs...),
 		Span(css.Class("t-body"), props.Name, IfElse(props.Reason != "", Span(css.Class("t-caption", tw.TextDim), " — ", props.Reason), Fragment())),
 	)
-}
-
-func sweepBudgetEligible(b domain.Budget, householdMethod string) string {
-	method := budgeting.ParseMethodology(householdMethod)
-	if b.Methodology != "" && budgeting.Methodology(b.Methodology).Valid() {
-		method = budgeting.Methodology(b.Methodology)
-	}
-	switch {
-	case b.IsSaving():
-		return uistate.T("sweep.ineligibleSaving")
-	case b.Rollover:
-		return uistate.T("sweep.ineligibleRollover")
-	case b.Period != domain.PeriodMonthly:
-		return uistate.T("sweep.ineligiblePeriod")
-	case method == budgeting.MethodEnvelope:
-		return uistate.T("sweep.ineligibleEnvelope")
-	default:
-		return ""
-	}
 }
