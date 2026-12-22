@@ -216,7 +216,7 @@ func actionOpts(ctx context.Context, first widgets.Action, now rx.Getter[widgets
 
 func rowMenu(ctx context.Context, item rx.Read[Row], onOpen func(open bool)) h.Node {
 	return widgets.Menu(ctx, widgets.MenuOpts{
-		Common:   kit.Common{Size: kit.SizeSm, AriaLabel: nameText(ctx, item, "web.row.more")},
+		Common:   kit.Common{Size: kit.SizeSm, AriaLabel: nameText(ctx, item, "web.row.more"), Attrs: []h.Item{rowMenuButton.Sheet()}},
 		IconOnly: true, Leading: IconDots.Draw, Variant: kit.Ghost, Placement: a11y.BottomEnd,
 		Items: liveEntries(ctx, func(t *rx.Track) []widgets.MenuEntry { return item.Get(t).Menu }),
 		OnSelect: func(id string) {

@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package design_test
+
+import (
+	"context"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/monstercameron/GoWebFrameWerks/app"
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// rowRules draws a row with everything a phone has little room for, and returns a function that finds
+// the declarations of an element under a condition, those for its attributes included. element is a
+// pattern for its opening tag.
+func rowRules(t *testing.T) func(element, condition string) string {
+	t.Helper()
+	row := design.Row{ID: "food", Title: "Food", Detail: "Eating out", Course: days(1, 500, 600)(rx.Untracked()),
+		Href: "?open=food", Reading: "$38 over", FoldLabel: "Subcategories of Food",
+		Rows: []design.Row{{ID: "snacks", Title: "Snacks"}}, Menu: []widgets.MenuEntry{{ID: "edit", Label: kit.Lit("Edit")}}}
+	mux := router.New()
+	mux.Handle("/t", func(ctx context.Context, _ *router.Context) h.Node {
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Records"), Rows: rx.Const([]design.Row{row}), OnFold: func(string, bool) {}})
+	})
+	page := testkit.RenderSSR(t, app.New(mux, app.WithI18n(i18n.Config{DefaultLocale: "en", Supported: []string{"en"}, Bundle: design.Bundle(copyText)})), "/t")
+	return func(element, condition string) string {
+		t.Helper()
+		tag := regexp.MustCompile(element).FindString(page.HTML)
+		class := regexp.MustCompile(`class="([^"]*)"`).FindStringSubmatch(tag)
+		if class == nil {
+			t.Fatalf("the row has no %s", element)
+		}
+		var found []string
+		for _, name := range strings.Fields(class[1]) {
+			for _, rule := range strings.Split(page.CSS, condition+"{."+name)[1:] {
+				if _, declarations, ok := strings.Cut(rule[:strings.Index(rule, "}")], "{"); ok {
+					found = append(found, declarations)
+				}
+			}
+		}
+		return strings.ReplaceAll(strings.Join(found, ";"), " ", "")
+	}
+}
+
+func TestButtonsOfARowAreWideEnoughForAFinger(t *testing.T) {
+	rules := rowRules(t)
+	for name, element := range map[string]string{
+		"the arrow": `<button[^>]*aria-label="Subcategories of Food"[^>]*>`,
+		"the menu":  `<button[^>]*aria-label="More for Food"[^>]*>`,
+	} {
+		if got := rules(element, "@media (pointer: coarse)"); !strings.Contains(got, "min-width:var(--fw-touch-target)") {
+			t.Errorf("%s has only these rules on a touch screen: %q", name, got)
+		}
+	}
+}
+
+func TestARowIsHighEnoughForAFinger(t *testing.T) {
+	if got := rowRules(t)(`<li[^>]*data-row="snacks"[^>]*>`, "@media (pointer: coarse)"); !strings.Contains(got, "min-height:calc(var(--fw-touch-target)+var(--fw-border-width))") {
+		t.Errorf("a row with only a title has these rules on a touch screen: %q", got)
+	}
+}
+
+// With large text on a phone the title has the first line for itself, so that it breaks between words.
+func TestATitleHasItsOwnLineInASlimList(t *testing.T) {
+	rules, slim := rowRules(t), "@container (max-width: 17rem)"
+	for name, want := range map[string][2]string{
+		"the title":  {`<div[^>]*>(?:<[^/][^>]*>)*<a[^>]*href="[^"]*open=food"`, "grid-column:2/-1"},
+		"the figure": {`<div[^>]*>(?:<[^/][^>]*>)*\$38 over`, "grid-row:2"},
+		"the menu":   {`<div[^>]*data-control="menu"[^>]*>`, "grid-row:2"},
+		"the detail": {`<div[^>]*data-beside="true"[^>]*>`, "grid-column:2/-1"},
+		"the course": {`<svg[^>]*data-course[^>]*>`, "grid-row:4"},
+	} {
+		if got := rules(want[0], slim); !strings.Contains(got, want[1]) {
+			t.Errorf("%s has %q in a slim list, want %q", name, got, want[1])
+		}
+	}
+}
