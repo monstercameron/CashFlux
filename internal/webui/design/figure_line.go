@@ -348,7 +348,7 @@ func (l *linePicture) draw(ctx context.Context, s *stage) h.Node {
 	v := visitOf(ctx)
 	moves := func() bool { return v.moves(plot) }
 	line := v.glide(ctx, moves, func(t *rx.Track) []float64 { return l.outline(t, l.Line(t), l.stepped()) })
-	parts := []h.Item{plotStyle.Sheet(), h.Ref(plot), paper(l.scaleOf, l.money, nil), l.belowKeep(ctx), l.todayRule()}
+	parts := []h.Item{plotStyle.Sheet(), h.Ref(plot), paper(l.scaleOf, l.money, l.figure), l.belowKeep(ctx), l.todayRule()}
 	ink := []h.Item{h.Group()}
 	if l.Between && l.Other != nil {
 		for _, above := range []bool{true, false} {
@@ -385,35 +385,6 @@ func (l *linePicture) money(value float64, t *rx.Track) string {
 	}
 	code := line[0].Amount.Currency
 	return AmountText(money.New(currency.MinorFromMajor(value, code), code))
-}
-
-// paper is the ruled paper of a drawing, with the amounts at the rules. covered says whether something
-// more important stands at the place of an amount, in a wide and in a narrow window. Nil: never.
-func paper(scaleOf rx.Getter[scale], words func(value float64, t *rx.Track) string, covered func(value float64, t *rx.Track) (wide, small bool)) h.Node {
-	return h.ForSlice(func(t *rx.Track) []float64 {
-		s := scaleOf(t)
-		// A rule at the very foot has no room for its amount.
-		return slices.DeleteFunc(ruling(s.low, s.high), func(value float64) bool { return value != 0 && s.down(value) > 0.93 })
-	},
-		func(at float64) float64 { return at }, func(a, b float64) bool { return a == b },
-		func(_ context.Context, at rx.Read[float64], _ rx.Read[int]) h.Node {
-			value := at.Peek()
-			zero := boolText(value == 0)
-			// An amount at the very foot would hang into the days.
-			atFoot := func(t *rx.Track) bool { return scaleOf(t).down(value) > 0.93 }
-			figure := []h.Item{ruleText.Sheet(), h.Text(func(t *rx.Track) string {
-				if atFoot(t) {
-					return ""
-				}
-				return words(value, t)
-			})}
-			if covered != nil {
-				figure = append(figure, h.BindAttr("data-wide", func(t *rx.Track) string { wide, _ := covered(value, t); return noneIf(wide) }),
-					h.BindAttr("data-small", func(t *rx.Track) string { _, small := covered(value, t); return noneIf(small) }))
-			}
-			return h.Div(layerStyle.Sheet(), across0(func(t *rx.Track) float64 { return scaleOf(t).down(value) }), h.Aria("hidden", "true"),
-				h.Div(ruleStyle.Sheet(), h.Data("zero", zero), h.Span(figure...)))
-		})
 }
 
 // belowKeep shades what lies under the amount to keep.

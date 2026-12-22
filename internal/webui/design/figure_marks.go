@@ -20,7 +20,6 @@ import (
 // Everything on a drawing lies on a layer as large as the drawing itself. A share of the layer is
 // then a share of the picture, so that things take their place with a transform and glide there.
 var (
-	//
 	// The ink comes in from the left edge of the sheet and ends inside it, so that the last point is
 	// whole.
 	plotStyle = ds.Lazy{Build: func() css.Sheet {
@@ -63,10 +62,11 @@ var (
 		return css.Style(css.Decls("border-block-start: var(--fw-border-width) solid color-mix(in srgb, var(--fw-border) 75%, transparent)"),
 			css.AttrSel(`[data-zero="true"]`, css.Decls("border-block-start-color: var(--fw-border-strong)")))
 	}}
-	ruleText = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: absolute; inset-inline-start: var(--piece-inset, 0px); inset-block-start: var(--fw-space-2xs); font-size: var(--fw-text-xs); font-variant-numeric: tabular-nums lining-nums; line-height: 1; color: var(--fw-fg-soft)"),
-			css.Container("(max-width: 39.99rem)", css.AttrSel(`[data-small="none"]`, css.Decls("display: none"))),
-			css.Container("(min-width: 40rem)", css.AttrSel(`[data-wide="none"]`, css.Decls("display: none"))))
+	aboveTheRule = css.Decls("inset-block: auto calc(100% + var(--fw-space-2xs))")
+	ruleText     = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("position: absolute; inset-inline-start: var(--figure-inset, var(--piece-inset, 0px)); inset-block-start: var(--fw-space-2xs); font-size: var(--fw-text-xs); font-variant-numeric: tabular-nums lining-nums; line-height: 1; color: var(--fw-fg-soft)"),
+			css.Container("(max-width: 39.99rem)", css.AttrSel(`[data-small="none"]`, css.Decls("display: none")), css.AttrSel(`[data-small="above"]`, aboveTheRule)),
+			css.Container("(min-width: 40rem)", css.AttrSel(`[data-wide="none"]`, css.Decls("display: none")), css.AttrSel(`[data-wide="above"]`, aboveTheRule)))
 	}}
 	keepStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("height: 100%; border-block-start: var(--fw-border-width-strong) dashed var(--fw-amber); background: color-mix(in srgb, var(--fw-amber) 14%, transparent)"))

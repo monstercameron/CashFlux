@@ -42,7 +42,8 @@ type BandsOpts struct {
 	// are the days of the picture.
 	Line     rx.Getter[[]DayAmount]
 	LineName kit.Text
-	// Bands lie on each other, the first one on zero. Below hang under zero.
+	// Bands lie on each other, the first one on zero. Below hang under zero. While there are none
+	// the line is alone, on an axis that fits it, and a small change can be seen.
 	Bands, Below rx.Getter[[]TimeBand]
 	// Marks are days worth a word, such as "Car paid off". Where there is no room for all the words
 	// the last day has its word first, and then the others in this order. Pointing at the day says it
@@ -184,9 +185,14 @@ func (b *bandsPicture) layers(t *rx.Track) []layer {
 	return out
 }
 
+// scaleOf shows zero, on which the bands stand. A line that is alone gets paper that fits it.
 func (b *bandsPicture) scaleOf(t *rx.Track) scale {
+	layers := b.layers(t)
+	if len(layers) == 0 {
+		return b.line.scaleOf(t)
+	}
 	low, high := 0.0, 0.0
-	for _, l := range b.layers(t) {
+	for _, l := range layers {
 		for i := range l.uppr {
 			low, high = min(low, l.uppr[i]), max(high, l.uppr[i])
 		}
@@ -331,7 +337,7 @@ type print struct{ width, height, letter, line, first float64 }
 
 var (
 	widePrint  = print{width: 900, height: 300, letter: 7, line: 26, first: 34}
-	smallPrint = print{width: 310, height: 190, letter: 7, line: 26, first: 34}
+	smallPrint = print{width: 296, height: 190, letter: 7, line: 26, first: 34}
 )
 
 // box is the room some words take, in pixels from the upper left corner.
@@ -431,40 +437,4 @@ func (b *bandsPicture) money(value float64, t *rx.Track) string {
 	}
 	code := line[0].Amount.Currency
 	return AmountText(money.New(currency.MinorFromMajor(value, code), code))
-}
-
-// covered reports that the words of a mark or a band stand where an amount of the axis would.
-func (b *bandsPicture) covered(value float64, t *rx.Track) (wide, small bool) {
-	text, flags, names := b.money(value, t), b.flags(t), b.tags(t)
-	is := func(p print, pick func(flag) berth) bool {
-		top := b.scaleOf(t).down(value) * p.height
-		figure := box{left: 16, right: 24 + 7*float64(len([]rune(text))), top: top, bottom: top + 20}
-		return slices.ContainsFunc(p.taken(flags, pick), figure.meets) || slices.ContainsFunc(names, func(g tag) bool {
-			half := p.letter * float64(len([]rune(g.text))+1) / 2
-			return g.room && figure.meets(box{left: g.x*p.width - half, right: g.x*p.width + half, top: g.y*p.height - 9, bottom: g.y*p.height + 9})
-		})
-	}
-	return is(widePrint, wideBerth), is(smallPrint, smallBerth)
-}
-
-// named returns the place for the name of the line, where it is clear of the words of the marks in
-// a wide and in a narrow window. Where there is none the line has no name: the marks say enough.
-func (b *bandsPicture) named(t *rx.Track) (x, y float64, found bool) {
-	line, flags, name := b.days(t), b.flags(t), b.LineName.Resolve(b.words)
-	if len(line) == 0 {
-		return 0, 0, false
-	}
-	for _, share := range []float64{0.33, 0.6, 0.2, 0.47, 0.75} {
-		x, y, _ = b.spot(t, dayID(line[int(share*float64(len(line)-1))].Day))
-		free := func(p print, pick func(flag) berth) bool {
-			own := p.words(name, 0.5, y, 0)
-			shift := (x - 0.5) * p.width
-			own.left, own.right = own.left+shift, own.right+shift
-			return own.top >= 0 && !slices.ContainsFunc(p.taken(flags, pick), own.meets)
-		}
-		if free(widePrint, wideBerth) && free(smallPrint, smallBerth) {
-			return x, y, true
-		}
-	}
-	return 0, 0, false
 }

@@ -66,19 +66,45 @@ func TestWordsOnADrawingNeverOverlap(t *testing.T) {
 	}
 }
 
-func TestTheAxisGivesWayToTheWordsOfAMark(t *testing.T) {
+func TestTheAxisGivesWayToWordsAndLines(t *testing.T) {
 	line := owedOver(24000, 18000, 10000, 5000, 0)
-	b := &bandsPicture{BandsOpts: BandsOpts{Line: rx.Const(line)}}
+	own := func(dollars int64) rx.Getter[[]TimeBand] {
+		band := TimeBand{ID: "own", Name: "You own"}
+		for range line {
+			band.Amounts = append(band.Amounts, money.New(dollars*100, "USD"))
+		}
+		return rx.Const([]TimeBand{band})
+	}
+	for name, c := range map[string]struct {
+		opts        BandsOpts
+		value       float64
+		wide, small figureAt
+	}{
+		"nothing near":              {BandsOpts{Line: rx.Const(line)}, 10000, underRule, underRule},
+		"a line across a phone's":   {BandsOpts{Line: rx.Const(line)}, 20000, underRule, leftOut},
+		"a mark far away":           {BandsOpts{Line: rx.Const(line), Marks: rx.Const(marksAt(line, 1))}, 5000, underRule, underRule},
+		"the edge of a band below":  {BandsOpts{Line: rx.Const(line), Bands: own(29000)}, 30000, aboveRule, aboveRule},
+		"a band at the rule itself": {BandsOpts{Line: rx.Const(line), Bands: own(30000)}, 30000, underRule, underRule},
+	} {
+		b := &bandsPicture{BandsOpts: c.opts, words: context.Background()}
+		b.line = linePicture{LineOpts: LineOpts{Line: b.days}}
+		if wide, small := b.figure(c.value, rx.Untracked()); wide != c.wide || small != c.small {
+			t.Errorf("%s: the amount stands %q and %q, not %q and %q", name, wide, small, c.wide, c.small)
+		}
+	}
+}
+
+func TestALineAloneFillsItsPaper(t *testing.T) {
+	line := owedOver(126084, 131000, 137500, 142116)
+	b := &bandsPicture{BandsOpts: BandsOpts{Line: rx.Const(line), Bands: rx.Const([]TimeBand(nil))}, words: context.Background()}
 	b.line = linePicture{LineOpts: LineOpts{Line: b.days}}
-	if wide, small := b.covered(20000, rx.Untracked()); wide || small {
-		t.Errorf("without marks the amount is covered: %v, %v", wide, small)
+	points := b.outline(rx.Untracked())
+	if from, to := points[1], points[len(points)-1]; from < 0.8 || to > 0.2 {
+		t.Errorf("the line goes from %.2f to %.2f of the height", from, to)
 	}
-	b.Marks = rx.Const(marksAt(line, 1))
-	if _, small := b.covered(20000, rx.Untracked()); !small {
-		t.Error("the words of a mark lie on the amount in a narrow window")
-	}
-	if wide, small := b.covered(0, rx.Untracked()); wide || small {
-		t.Errorf("an amount far from the mark is covered: %v, %v", wide, small)
+	b.Bands = rx.Const([]TimeBand{{ID: "own", Amounts: []money.Money{line[0].Amount, line[1].Amount, line[2].Amount, line[3].Amount}}})
+	if s := b.scaleOf(rx.Untracked()); s.low != 0 {
+		t.Errorf("under bands the paper begins at %.0f", s.low)
 	}
 }
 

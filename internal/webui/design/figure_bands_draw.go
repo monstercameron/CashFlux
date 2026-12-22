@@ -20,6 +20,10 @@ var (
 	bandStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(append(inkRules(), css.Decls("fill: color-mix(in srgb, var(--ink) 30%, var(--fw-surface-elev)); "))...)
 	}}
+	// Areas end as sharply as they begin, so both of their sides keep to the text of the sheet.
+	evenStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("--piece-inset: 0px; --figure-inset: var(--fw-space-xs)"))
+	}}
 	bandEdge = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(append(inkRules(), css.Decls("fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke"))...)
 	}}
@@ -57,13 +61,6 @@ func berthRules(window string) []css.Rule {
 	return []css.Rule{css.AttrSel(`[data-`+window+`="1"]`, css.Decls("--berth: 1")), css.AttrSel(`[data-`+window+`="2"]`, css.Decls("--berth: 2"))}
 }
 
-func noneIf(hidden bool) string {
-	if hidden {
-		return "none"
-	}
-	return ""
-}
-
 func (at berth) attr() string {
 	if !at.there {
 		return "none"
@@ -77,6 +74,7 @@ func (b *bandsPicture) draw(ctx context.Context, s *stage) h.Node {
 	moves := func() bool { return v.moves(plot) }
 	line := v.glide(ctx, moves, b.outline)
 	ink := h.Div(inkStyle.Sheet(), opened(ctx, s.name+" ink",
+		h.If(func(t *rx.Track) bool { return len(b.layers(t)) == 0 }, func(ctx context.Context) h.Node { return washOf(ctx, line) }),
 		h.ForSlice(b.layers, func(l layer) string { return l.band.ID }, func(a, z layer) bool { return a.band.Ink == z.band.Ink }, func(ctx context.Context, item rx.Read[layer], _ rx.Read[int]) h.Node {
 			id := item.Peek().band.ID
 			edges := v.glide(ctx, moves, func(t *rx.Track) []float64 { return b.edges(t, id) })
@@ -92,8 +90,8 @@ func (b *bandsPicture) draw(ctx context.Context, s *stage) h.Node {
 					h.BindAttr("d", func(t *rx.Track) string { return path(edge(t), false) })))
 			}),
 		svgSheet(h.Path(sumStyle.Sheet(), h.BindAttr("d", func(t *rx.Track) string { return path(line(t), false) })))))
-	return h.Div(
-		h.Div(plotStyle.Sheet(), h.Ref(plot), ink, paper(b.scaleOf, b.money, b.covered), b.names(), b.lineTag(ctx), b.flagged(ctx), s.veil(b.spot), s.pointer(b.spot), s.reader()),
+	return h.Div(evenStyle.Sheet(),
+		h.Div(plotStyle.Sheet(), h.Ref(plot), ink, paper(b.scaleOf, b.money, b.figure), b.names(), b.lineTag(ctx), b.flagged(ctx), s.veil(b.spot), s.pointer(b.spot), s.reader()),
 		days(b.dayLabels), b.key())
 }
 
