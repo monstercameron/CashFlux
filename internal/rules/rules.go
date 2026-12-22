@@ -19,6 +19,8 @@ import (
 type ConditionField string
 
 const (
+	// ConditionFieldText is everything a transaction says: payee, name shown, description.
+	ConditionFieldText               ConditionField = "text"
 	ConditionFieldPayee              ConditionField = "payee"
 	ConditionFieldDescription        ConditionField = "description"
 	ConditionFieldAmount             ConditionField = "amount"
@@ -32,6 +34,8 @@ const (
 type ConditionOp string
 
 const (
+	// ConditionOpWord finds a text at the start of a word, as Rule.Match does.
+	ConditionOpWord ConditionOp = "word"
 	// Text operators; equals also compares flow direction.
 	ConditionOpContains ConditionOp = "contains"
 	ConditionOpEquals   ConditionOp = "equals"
