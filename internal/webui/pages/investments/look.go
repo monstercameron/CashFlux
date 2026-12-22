@@ -87,24 +87,38 @@ func (p *page) scope(ctx context.Context) h.Node {
 		s, _ := p.data.Get(t)
 		return scopeOptions(s.Scopes)
 	}
-	return h.If(func(t *rx.Track) bool { return len(options(t)) > 2 }, func(ctx context.Context) h.Node {
-		view, chosen := viewAt(p.rc), rx.New("")
-		rx.WatchSync(ctx, func(t *rx.Track) {
-			switch v := view(t); {
-			case v.AccountID != "":
-				chosen.Set(scopeWord(accountKey, v.AccountID))
-			case v.GroupID != "":
-				chosen.Set(scopeWord(groupKey, v.GroupID))
-			case v.MemberID != "":
-				chosen.Set(scopeWord(design.MemberKey, v.MemberID))
-			default:
-				chosen.Set("")
-			}
-		})
+	return h.If(func(t *rx.Track) bool { return !p.phone(t) && len(options(t)) > 2 }, func(ctx context.Context) h.Node {
+		chosen := rx.New("")
+		rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(p.shown(t)) })
 		return kit.Select(ctx, kit.SelectOpts{
 			Common: kit.Common{ID: "show", AriaLabel: kit.Msg("web.investments.show")}, Value: chosen, OptionsFn: options, OnChange: p.choose,
 		})
 	})
+}
+
+// shown is the choice the address asks for, "" for everything.
+func (p *page) shown(t *rx.Track) string {
+	switch v := viewAt(p.rc)(t); {
+	case v.AccountID != "":
+		return scopeWord(accountKey, v.AccountID)
+	case v.GroupID != "":
+		return scopeWord(groupKey, v.GroupID)
+	case v.MemberID != "":
+		return scopeWord(design.MemberKey, v.MemberID)
+	}
+	return ""
+}
+
+// scopeEntries are the choices of the filter as entries of a menu.
+func (p *page) scopeEntries(options []kit.Option) []widgets.MenuEntry {
+	out := make([]widgets.MenuEntry, len(options))
+	for i, option := range options {
+		out[i] = widgets.MenuEntry{
+			ID: "show-" + option.Value, Label: option.Label, Radio: true, OnSelect: func() { p.choose(option.Value) },
+			Checked: func(t *rx.Track) bool { return p.shown(t) == option.Value },
+		}
+	}
+	return out
 }
 
 func scopeWord(key, id string) string { return key + ":" + id }
@@ -138,7 +152,8 @@ func (p *page) choose(word string) {
 	}
 }
 
-// months chooses how far back the chart goes.
+// months chooses how far back the chart goes. On a phone the choices do not fit side by side, and a
+// list keeps their words whole.
 func (p *page) months(ctx context.Context) h.Node {
 	chosen := rx.New("")
 	rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(monthsWord(monthsOf(p.rc.Query(t, monthsKey)))) })
@@ -147,9 +162,15 @@ func (p *page) months(ctx context.Context) h.Node {
 		word := monthsWord(months)
 		options = append(options, kit.Option{Value: word, Label: kit.Msg("web.investments.months." + word)})
 	}
-	return kit.Segmented(ctx, kit.SegmentedOpts{
-		Common: kit.Common{ID: "months", Size: kit.SizeSm}, Label: kit.Msg("web.investments.months"), Value: chosen, Options: options,
-		OnChange: func(word string) { p.put(monthsKey, word) },
+	choose := func(word string) { p.put(monthsKey, word) }
+	return h.IfElse(p.phone, func(ctx context.Context) h.Node {
+		return kit.Select(ctx, kit.SelectOpts{
+			Common: kit.Common{ID: "months", Size: kit.SizeSm, AriaLabel: kit.Msg("web.investments.months")}, Value: chosen, Options: options, OnChange: choose,
+		})
+	}, func(ctx context.Context) h.Node {
+		return kit.Segmented(ctx, kit.SegmentedOpts{
+			Common: kit.Common{ID: "months", Size: kit.SizeSm}, Label: kit.Msg("web.investments.months"), Value: chosen, Options: options, OnChange: choose,
+		})
 	})
 }
 

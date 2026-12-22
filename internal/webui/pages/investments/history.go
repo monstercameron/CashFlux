@@ -35,15 +35,19 @@ func (s story) points() []investments.Point {
 	return s.Index.Points
 }
 
+func (p *page) story(data rx.Getter[sheet]) rx.Getter[story] {
+	return func(t *rx.Track) story {
+		s := data(t)
+		return story{sheet: s, compares: s.IndexName != "" && p.is(viewKey, comparing)(t), allTime: p.is(monthsKey, allTime)(t)}
+	}
+}
+
 // history is the picture of the page. It draws the value and, dotted, the money paid in, so that
 // paying in does not look like a gain. With an index the dotted line can be the same money in that
 // index.
 func (p *page) history(ctx context.Context, data rx.Getter[sheet]) h.Node {
 	name := func(t *rx.Track) string { return data(t).IndexName }
-	now := func(t *rx.Track) story {
-		s := data(t)
-		return story{sheet: s, compares: s.IndexName != "" && p.is(viewKey, comparing)(t), allTime: p.is(monthsKey, allTime)(t)}
-	}
+	now := p.story(data)
 	line := func(pick func(investments.Point) money.Money) rx.Getter[[]design.DayAmount] {
 		return func(t *rx.Track) []design.DayAmount {
 			list := now(t).points()
@@ -58,7 +62,7 @@ func (p *page) history(ctx context.Context, data rx.Getter[sheet]) h.Node {
 		return kit.Fn(func(t *rx.Track) string { return say(ctx, now(t)) })
 	}
 	return design.Showpiece(ctx, design.ShowpieceOpts{
-		ID: "value", Title: text(message), Note: func(t *rx.Track) []design.Sentence { return legend(ctx, now(t)) },
+		ID: "value", Title: text(message), Note: func(t *rx.Track) []design.Sentence { return legend(now(t)) },
 		Control: func(ctx context.Context) h.Node {
 			return h.Key(name, func(ctx context.Context, index string) h.Node {
 				if index == "" {
@@ -75,7 +79,7 @@ func (p *page) history(ctx context.Context, data rx.Getter[sheet]) h.Node {
 			Text:  text(func(ctx context.Context, s story) string { _, why := s.nothing(); return why.String(ctx) })},
 		Picture: design.LinePicture(design.LineOpts{
 			Line: line(func(p investments.Point) money.Money { return p.Worth }), Name: text(func(ctx context.Context, _ story) string { return i18n.T(ctx, "web.investments.did.worth") }),
-			Other: line(func(p investments.Point) money.Money { return p.PaidIn }), OtherName: text(dotted),
+			Other: line(func(p investments.Point) money.Money { return p.PaidIn }), OtherName: text(dotted), Between: true,
 		}),
 	})
 }
@@ -146,20 +150,29 @@ func compared(p investments.Page) design.Sentence {
 	return design.Say("web.investments.did.index."+key, index, design.Word("amount", whole(p.Index.Worth)), design.Word("gap", whole(p.Index.Gap)))
 }
 
-// legend says what the dotted line is, and how good the result is in percent.
-func legend(ctx context.Context, s story) []design.Sentence {
-	from := design.Word("day", design.Day(ctx, s.From, s.Today))
+// legend says in one sentence how to read the picture. The rest is in "How it adds up".
+func legend(s story) []design.Sentence {
 	switch {
 	case len(s.points()) < 2 || s.Result == nil:
 		return nil
 	case s.compares:
-		return []design.Sentence{design.Say("web.investments.did.index.dots", design.Word("index", s.IndexName), from, design.Word("until", design.Day(ctx, s.Index.Until, s.Today)))}
+		return []design.Sentence{design.Say("web.investments.did.short.index", design.Word("index", s.IndexName))}
 	}
-	key := "web.investments.did.dots.before"
-	if s.allTime {
-		key = "web.investments.did.dots"
+	return []design.Sentence{design.Say("web.investments.did.short")}
+}
+
+// follows says what the dotted line follows, and how good the result is in percent.
+func follows(ctx context.Context, s story) []design.Sentence {
+	from := design.Word("day", design.Day(ctx, s.From, s.Today))
+	dots := design.Say("web.investments.did.dots.before", from)
+	switch {
+	case s.compares && s.Index != nil:
+		dots = design.Say("web.investments.did.index.dots", design.Word("index", s.IndexName), from, design.Word("until", design.Day(ctx, s.Index.Until, s.Today)))
+	case s.allTime:
+		dots = design.Say("web.investments.did.dots")
 	}
-	return append([]design.Sentence{design.Say(key, from)}, returned("web.investments.sum.return", s.Result.Return, s.Result.Yearly, from)...)
+	out := append([]design.Sentence{dots}, returned("web.investments.sum.return", s.Result.Return, s.Result.Yearly, from)...)
+	return append(out, returned("web.investments.sum.yours", s.Result.Yours, s.Result.Yearly, from)...)
 }
 
 // returned says a result in percent, and over which time.
@@ -182,14 +195,14 @@ func (p *page) sum(ctx context.Context, data rx.Getter[sheet]) h.Node {
 	return h.If(func(t *rx.Track) bool { return data(t).Result != nil }, func(ctx context.Context) h.Node {
 		return widgets.Panel(ctx, widgets.PanelOpts{
 			Common: kit.Common{ID: "sum"}, Title: kit.Msg("web.investments.sum"), HeadingLevel: 2, Collapsible: true, Open: rx.New(false),
-			Body: func(ctx context.Context) h.Node { return addsUp(ctx, data) },
+			Body: func(ctx context.Context) h.Node { return addsUp(ctx, p.story(data)) },
 		})
 	})
 }
 
-func addsUp(ctx context.Context, data rx.Getter[sheet]) h.Node {
-	return h.Key(func(t *rx.Track) investments.Result { return *orNone(data(t).Result) }, func(ctx context.Context, r investments.Result) h.Node {
-		s := data(rx.Untracked())
+func addsUp(ctx context.Context, now rx.Getter[story]) h.Node {
+	return h.Key(func(t *rx.Track) investments.Result { return *orNone(now(t).Result) }, func(ctx context.Context, r investments.Result) h.Node {
+		s := now(rx.Untracked())
 		from := design.Word("day", design.Day(ctx, s.From, s.Today))
 		var items []widgets.Description
 		row := func(key string, amount money.Money, signed bool) {
@@ -218,7 +231,12 @@ func addsUp(ctx context.Context, data rx.Getter[sheet]) h.Node {
 		row("web.investments.sum.now", r.Now, false)
 		return h.Fragment(
 			widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: items}),
-			says(ctx, rx.Const(returned("web.investments.sum.yours", r.Yours, r.Yearly, from))),
+			says(ctx, func(t *rx.Track) []design.Sentence {
+				if s := now(t); s.Result != nil {
+					return follows(ctx, s)
+				}
+				return nil
+			}),
 		)
 	})
 }

@@ -261,7 +261,7 @@ func soldRows(ctx context.Context, today time.Time, sales []investments.Sold) []
 	for i, sale := range sales {
 		rows[i] = design.Row{
 			ID: sale.ID, Title: sale.Name, Href: openAddress(sale.ID), Signed: true,
-			Facts: []design.Fact{{Text: many(ctx, "web.investments.sale.count", sale.Shares)}, {Text: design.Day(ctx, sale.Day, today)}},
+			Facts: []design.Fact{{Text: many(ctx, "web.investments.sale.count", sale.Shares, investments.NoUnit)}, {Text: design.Day(ctx, sale.Day, today)}},
 		}
 		if sale.Unclear {
 			rows[i].Note, rows[i].NoteTone = i18n.T(ctx, "web.investments.unclear.row"), design.Watch

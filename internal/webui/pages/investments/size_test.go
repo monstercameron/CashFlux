@@ -33,7 +33,7 @@ func holds(t *testing.T, count int, address string) *webuitest.Screen {
 
 func TestOneHolding(t *testing.T) {
 	s := holds(t, 1, "/investments")
-	sees(t, s, "Your investments are worth $100.", "What you hold has gained $20 since you bought it.", "Fund number 00", "2 at $50.00", "The price needs a look",
+	sees(t, s, "Your investments are worth $100.", "Since you bought it, what you hold has gained $20.", "Fund number 00", "2 at $50.00", "The price needs a look",
 		"Some prices have no date, so nobody can say how old they are.")
 	s.Press("button", "Enter the fee of Fund number 00")
 	s.Field("Yearly fee (%)")
@@ -42,7 +42,7 @@ func TestOneHolding(t *testing.T) {
 // A long list is shortened, says by how much, and the figures count what is out of sight.
 func TestManyHoldings(t *testing.T) {
 	s := holds(t, 60, "/investments")
-	sees(t, s, "Your investments are worth $6,000.", "What you hold has gained $1,200 since you bought it.", "All 60 prices need a look", "50 more")
+	sees(t, s, "Your investments are worth $6,000.", "Since you bought it, what you hold has gained $1,200.", "All 60 prices need a look", "50 more")
 	hides(t, s, "Fund number 59")
 }
 

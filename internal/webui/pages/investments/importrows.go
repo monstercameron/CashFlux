@@ -50,7 +50,7 @@ func rowID(r investments.ImportRow) string {
 
 // is writes what a file or the household says about a holding.
 func is(ctx context.Context, a investments.Amounts) []design.Fact {
-	facts := []design.Fact{{Text: many(ctx, "web.investments.check.held", a.Shares)}}
+	facts := []design.Fact{{Text: many(ctx, "web.investments.check.held", a.Shares, investments.NoUnit)}}
 	if a.Price != nil {
 		facts = append(facts, design.Fact{Text: i18n.T(ctx, "web.investments.check.price", i18n.Str("price", price(*a.Price)))})
 	}
@@ -75,7 +75,7 @@ func (a *importing) changes(ctx context.Context, r investments.ImportRow) design
 			out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.investments.check.becomes", i18n.Str("before", before), i18n.Str("after", after))})
 		}
 	}
-	becomes(many(ctx, "web.investments.check.held", r.Before.Shares), many(ctx, "web.investments.check.held", r.After.Shares))
+	becomes(many(ctx, "web.investments.check.held", r.Before.Shares, investments.NoUnit), many(ctx, "web.investments.check.held", r.After.Shares, investments.NoUnit))
 	unknown := i18n.T(ctx, "web.investments.fact.unknown")
 	priceOf := func(a *investments.Amounts) string {
 		if a.Price == nil {
@@ -92,7 +92,7 @@ func (a *importing) changes(ctx context.Context, r investments.ImportRow) design
 	becomes(priceOf(r.Before), priceOf(r.After))
 	becomes(costOf(r.Before), costOf(r.After))
 	if r.Fewer != 0 {
-		out.Note, out.NoteTone = i18n.T(ctx, "web.investments.check.fewer", i18n.Str("shares", howMany(r.Fewer))), design.Watch
+		out.Note, out.NoteTone = i18n.T(ctx, "web.investments.check.fewer", i18n.Str("shares", howMany(ctx, r.Fewer, investments.NoUnit))), design.Watch
 	}
 	return out
 }

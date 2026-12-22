@@ -4,6 +4,7 @@ package investments
 
 import (
 	"context"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -22,15 +23,18 @@ func (p *page) holding(ctx context.Context) h.Node {
 	open := p.follow(ctx)
 	now := func(t *rx.Track) investments.Holding { return *open(t).holding }
 	// Of an unclear holding only the currency can be said, or it can be deleted.
-	type can struct{ edit, trade bool }
-	return h.Key(func(t *rx.Track) can { held := now(t); return can{held.CanEdit, held.CanEdit && !held.Unclear} }, func(ctx context.Context, may can) h.Node {
+	type can struct{ edit, trade, expired bool }
+	return h.Key(func(t *rx.Track) can {
+		held := now(t)
+		return can{held.CanEdit, held.CanEdit && !held.Unclear, held.Expired}
+	}, func(ctx context.Context, may can) h.Node {
 		id, canEdit := now(rx.Untracked()).ID, may.trade
 		transactions := widgets.MenuEntry{ID: "transactions", Label: kit.Msg("web.investments.one.transactions"), OnSelect: func() {
 			p.rc.Navigate(pageOf("/transactions", accountKey, now(rx.Untracked()).AccountID))
 		}}
 		o := design.RecordOpts{
 			More:   []widgets.MenuEntry{transactions},
-			Answer: func(t *rx.Track) []design.Sentence { return holds(now(t)) },
+			Answer: func(t *rx.Track) []design.Sentence { return holds(ctx, now(t)) },
 			Close:  p.close,
 		}
 		remove := widgets.MenuEntry{ID: "remove", Label: kit.Msg("web.investments.one.remove"), Tone: widgets.ToneDanger, OnSelect: func() { p.remove(now(rx.Untracked())) }}
@@ -50,6 +54,9 @@ func (p *page) holding(ctx context.Context) h.Node {
 				{ID: editKey, Label: kit.Msg("web.investments.one.edit"), OnSelect: to(editKey)},
 				transactions,
 				remove,
+			}
+			if may.expired { // it has no price any more: what is left to do is to say what came of it
+				o.Main, o.Actions = &widgets.Action{ID: sellKey, Label: kit.Msg("web.investments.one.ended"), OnClick: to(sellKey)}, nil
 			}
 		}
 		o.Sections = []design.Section{
@@ -72,15 +79,18 @@ func (p *page) holding(ctx context.Context) h.Node {
 
 // holds is the answer about a holding. It doubts the figure when the purchases add up to more shares
 // than there are.
-func holds(held investments.Holding) []design.Sentence {
-	out := []design.Sentence{worthOf(held.Row)}
+func holds(ctx context.Context, held investments.Holding) []design.Sentence {
+	out := []design.Sentence{worthOf(ctx, held.Row, held.Today)}
 	if held.Explained != nil {
-		out = append(out, design.Say("web.investments.one.differ", design.Word("held", decimal(held.Shares, 0)), design.Word("bought", decimal(*held.Explained, 0))))
+		out = append(out, design.Say("web.investments.one.differ", design.Word("held", howMany(ctx, held.Shares, held.Unit)), design.Word("bought", decimal(*held.Explained, 0))))
 	}
 	return out
 }
 
-func worthOf(r investments.Row) design.Sentence {
+func worthOf(ctx context.Context, r investments.Row, today time.Time) design.Sentence {
+	if r.Expired {
+		return design.Say("web.investments.one.expired", design.Word("day", design.Day(ctx, r.Expires, today)))
+	}
 	if r.Unclear {
 		return design.Say("web.investments.one.unclear")
 	}
@@ -111,8 +121,11 @@ func facts(ctx context.Context, now rx.Getter[investments.Holding]) h.Node {
 				items = append(items, widgets.Description{Term: kit.Msg("web.investments.fact." + key), Value: kit.Lit(value)})
 			}
 		}
-		add("shares", decimal(held.Shares, 0))
-		if !held.Unclear {
+		add("shares", howMany(ctx, held.Shares, held.Unit))
+		if !held.Expires.IsZero() {
+			add("expires", design.Day(ctx, held.Expires, held.Today))
+		}
+		if !held.Unclear && !held.Expired {
 			add("price", priced(ctx, held.Price, held.Priced, held.Today))
 		}
 		cost := i18n.T(ctx, "web.investments.fact.unknown")
@@ -142,7 +155,7 @@ func (p *page) bought(ctx context.Context, now rx.Getter[investments.Holding], c
 		var rows []design.Row
 		for _, purchase := range held.Purchases {
 			row := design.Row{
-				ID: purchase.ID, Title: many(ctx, "web.investments.bought.count", purchase.Shares), Note: purchase.Note,
+				ID: purchase.ID, Title: many(ctx, "web.investments.bought.count", purchase.Shares, held.Unit), Note: purchase.Note,
 				Facts: []design.Fact{{Text: design.Day(ctx, purchase.Day, held.Today)}, {Text: i18n.T(ctx, heldKey(purchase.Long))}},
 			}
 			if !purchase.CostUnknown && !held.Unclear {
@@ -163,7 +176,7 @@ func (p *page) bought(ctx context.Context, now rx.Getter[investments.Holding], c
 			rows = append(rows, row)
 		}
 		if held.Undated != 0 {
-			row := design.Row{ID: "undated", Title: many(ctx, "web.investments.bought.count", held.Undated), Detail: i18n.T(ctx, "web.investments.bought.undated")}
+			row := design.Row{ID: "undated", Title: many(ctx, "web.investments.bought.count", held.Undated, held.Unit), Detail: i18n.T(ctx, "web.investments.bought.undated")}
 			if held.UndatedCost != nil {
 				row.Total = total(*held.UndatedCost)
 			}

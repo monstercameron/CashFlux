@@ -106,19 +106,27 @@ func heldRow(ctx context.Context, r investments.Row, today time.Time) design.Row
 	return out
 }
 
-// countAndPrice says how many there are, what one costs and since when. It names no unit: a holding can
-// be shares, coins or contracts. That a price is old is said quietly here, and once above the page.
+// countAndPrice says how many there are, what one costs and since when, and when an option ends. That a price is old is said quietly here, and once above the page.
 func countAndPrice(ctx context.Context, r investments.Row, today time.Time) []design.Fact {
-	count := decimal(r.Shares, 0)
+	count := howMany(ctx, r.Shares, r.Unit)
 	switch {
 	case r.Unclear:
 		return []design.Fact{{Text: count}}
+	case r.Expired:
+		return []design.Fact{{Text: count}, {Text: i18n.T(ctx, "web.investments.expired", i18n.Str("day", design.Day(ctx, r.Expires, today))), Tone: design.Watch}}
 	case r.Price == nil:
 		return []design.Fact{{Text: count}, {Text: i18n.T(ctx, "web.investments.price.none"), Tone: design.Watch}}
 	}
-	out := []design.Fact{{Text: i18n.T(ctx, "web.investments.at", i18n.Str("shares", count), i18n.Str("price", priced(ctx, r.Price, r.Priced, today)))}}
+	cost := price(*r.Price)
+	if !r.Priced.IsZero() { // what has no date is said once, above the list
+		cost = priced(ctx, r.Price, r.Priced, today)
+	}
+	out := []design.Fact{{Text: i18n.T(ctx, "web.investments.at", i18n.Str("shares", count), i18n.Str("price", cost))}}
 	if r.Old && !r.Priced.IsZero() {
 		out = append(out, design.Fact{Text: i18n.T(ctx, "web.investments.price.old")})
+	}
+	if !r.Expires.IsZero() {
+		out = append(out, design.Fact{Text: i18n.T(ctx, "web.investments.expires", i18n.Str("day", design.Day(ctx, r.Expires, today)))})
 	}
 	return out
 }

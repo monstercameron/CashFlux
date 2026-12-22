@@ -10,6 +10,8 @@ var recordWords = map[string]string{
 	"web.investments.one.same":         "It is worth {amount}, which is what you paid.",
 	"web.investments.one.noCost":       "It is worth {amount}.",
 	"web.investments.one.noPrice":      "It has no price yet, so nobody knows what it is worth.",
+	"web.investments.one.expired":      "This option expired on {day}. Nobody has said yet what came of it, so it counts in no total.",
+	"web.investments.one.ended":        "Say what came of it",
 	"web.investments.one.differ":       "You hold {held}, but the purchases add up to {bought}.",
 	"web.investments.one.income":       "Record dividend",
 	"web.investments.one.transactions": "Transactions",
@@ -18,6 +20,7 @@ var recordWords = map[string]string{
 
 	"web.investments.facts":         "Details",
 	"web.investments.fact.shares":   "How many",
+	"web.investments.fact.expires":  "Last day",
 	"web.investments.fact.price":    "Price",
 	"web.investments.fact.paid":     "You paid",
 	"web.investments.fact.unknown":  "Not known",

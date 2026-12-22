@@ -230,7 +230,11 @@ func (l *priceLine) form(ctx context.Context) h.Node {
 	label := kit.Msg("web.investments.prices.field", nameOf(quote.Name, quote.Ticker), i18n.Str("currency", quote.Currency))
 	help := kit.Fn(func(t *rx.Track) string {
 		now := l.quote(t)
-		return priced(ctx, now.Price, now.Priced, l.round.current(t).Today)
+		text := priced(ctx, now.Price, now.Priced, l.round.current(t).Today)
+		if held, _ := l.round.page.data.Get(t); inContracts(held.Page, now.HoldingIDs) {
+			text = i18n.T(ctx, "web.investments.prices.option", i18n.Str("now", text))
+		}
+		return text
 	})
 	return h.Form(h.Attr("novalidate", ""), h.Submit(func() { l.save(ctx) }), widgets.Grid(ctx, widgets.GridOpts{Columns: 2, Gap: widgets.GapSM, Items: []widgets.GridItem{
 		{Body: func(ctx context.Context) h.Node { return l.field.draw(ctx, "price-"+l.id, label, help, l.do.IsBusy) }},
@@ -305,4 +309,13 @@ func priceIn(all investments.Prices, id string) *investments.Price {
 		}
 	}
 	return nil
+}
+
+// inContracts reports that a price is that of an option.
+func inContracts(p investments.Page, holdings []string) bool {
+	return slices.ContainsFunc(p.Accounts, func(a investments.Account) bool {
+		return slices.ContainsFunc(a.Rows, func(r investments.Row) bool {
+			return r.Unit == investments.ContractsUnit && slices.Contains(holdings, r.ID)
+		})
+	})
 }

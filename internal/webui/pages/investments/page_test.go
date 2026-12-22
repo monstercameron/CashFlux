@@ -12,7 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/testkit"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/investments"
@@ -64,7 +69,7 @@ const (
 func press(s *webuitest.Screen, where, name string) {
 	find := func() *testkit.TestEl {
 		for _, button := range s.QueryAll(where) {
-			if strings.TrimSpace(strings.Trim(button.Text(), "▾")) == name {
+			if strings.Trim(button.Text(), "▾› ") == name {
 				return button
 			}
 		}
@@ -153,8 +158,8 @@ func (f *fake) look(do func()) {
 
 func TestTheAnswerAndItsReasons(t *testing.T) {
 	s := at(t, "/investments")
-	sees(t, s, "Your investments are worth $31,951.", "What you hold has gained $6,471 since you bought it. That leaves out 3 holdings whose cost or price is missing.",
-		"$5,800 of new money, $1,000 taken out and $4,500 of gains since Dec 22, 2025", "What you hold", "Fidelity 401(k)", "$17,800.00", "Target 2050 fund", "412.6 at $41.20, as of Dec 18", "19.6 at $293.50, as of Nov 2", "Old price",
+	sees(t, s, "Your investments are worth $31,951.", "Since you bought it, what you hold has gained $6,471. That leaves out 3 holdings whose cost or price is missing.",
+		"Since Dec 22, 2025, you paid in $5,800, took out $1,000, and gained $4,500", "What you hold", "Fidelity 401(k)", "$17,800.00", "Target 2050 fund", "412.6 at $41.20, as of Dec 18", "19.6 at $293.50, as of Nov 2", "Old price",
 		"Up $3,899.12, 30% since you bought it", "Down $291, 16% since you bought it", "Up $1,440, 120% since you bought it", "Cash and other", "$800.88", "Not in the totals", "About $2,651",
 		"No price yet", "You have not said what you paid", "Got for free",
 		"What the money is in", "Mixed funds", "What it costs", "a year in fund fees.", "holdings have no fee entered.", "Sold")
@@ -177,10 +182,10 @@ func TestEveryAnswer(t *testing.T) {
 		who     string
 		want    []string
 	}{
-		"up":           {investments.Opening{Way: investments.Up, Worth: total(2930000), Gain: total(647102)}, "", []string{"Your investments are worth $29,300. What you hold has gained $6,471 since you bought it."}},
-		"down":         {investments.Opening{Way: investments.Down, Worth: total(2930000), Gain: total(647102)}, "Brokerage", []string{"Brokerage: worth $29,300. What you hold has lost $6,471 since you bought it."}},
+		"up":           {investments.Opening{Way: investments.Up, Worth: total(2930000), Gain: total(647102)}, "", []string{"Your investments are worth $29,300. Since you bought it, what you hold has gained $6,471."}},
+		"down":         {investments.Opening{Way: investments.Down, Worth: total(2930000), Gain: total(647102)}, "Brokerage", []string{"Brokerage: worth $29,300. Since you bought it, what you hold has lost $6,471."}},
 		"same":         {investments.Opening{Way: investments.Same, Worth: total(100000), Gain: total(0)}, "", []string{"What you hold is worth what you paid."}},
-		"one unknown":  {investments.Opening{Way: investments.Up, Worth: total(100000), Gain: total(1000), Unknown: 1}, "", []string{"gained $10 since you bought it. That leaves out 1 holding whose cost or price is missing."}},
+		"one unknown":  {investments.Opening{Way: investments.Up, Worth: total(100000), Gain: total(1000), Unknown: 1}, "", []string{"Since you bought it, what you hold has gained $10. That leaves out 1 holding whose cost or price is missing."}},
 		"no cost":      {investments.Opening{Way: investments.NoCost, Worth: total(100000)}, "", []string{"Your investments are worth $1,000. Say what you paid to see what you gained."}},
 		"no holdings":  {investments.Opening{Way: investments.NoHoldings, Worth: total(100000), LastYear: &year, Months: 12}, "", []string{"In the last 12 months they earned $2,600."}},
 		"lost":         {investments.Opening{Way: investments.NoHoldings, Worth: total(100000), LastYear: &lost, Months: 1}, "", []string{"In the last month they lost $2,600."}},
@@ -204,10 +209,10 @@ func TestHowTheyDid(t *testing.T) {
 		missing []string
 		want    string
 	}{
-		"in":      {result(60000, 0, 10000), nil, "$600 of new money and $100 of gains since Nov 12"},
-		"out":     {result(0, 60000, -10000), nil, "$600 taken out and $100 of losses since Nov 12"},
-		"both":    {result(60000, 20000, 0), nil, "$600 of new money, $200 taken out and no gain since Nov 12"},
-		"neither": {result(0, 0, 10000), nil, "$100 of gains since Nov 12"},
+		"in":      {result(60000, 0, 10000), nil, "Since Nov 12, you paid in $600 and gained $100"},
+		"out":     {result(0, 60000, -10000), nil, "Since Nov 12, you took out $600 and lost $100"},
+		"both":    {result(60000, 20000, 0), nil, "Since Nov 12, you paid in $600, took out $200, and neither gained nor lost"},
+		"neither": {result(0, 0, 10000), nil, "Since Nov 12, you gained $100"},
 		"new":     {nil, nil, "There is nothing to compare with yet"},
 		"no rate": {nil, []string{"CHF"}, "Add an exchange rate for CHF to see how they did."},
 	} {
@@ -217,6 +222,26 @@ func TestHowTheyDid(t *testing.T) {
 			sees(t, s, tt.want)
 		})
 	}
+}
+
+// On a phone the time shown is a list, and the filter is in the menu of the page.
+func TestOnAPhone(t *testing.T) {
+	window := observers.NewMocks()
+	window.SetMediaQuery(ds.BelowMD, true)
+	app, api := household(t)
+	build := page.Page(api)
+	s := app.Open(t, "/investments", "/investments", func(ctx context.Context, rc *router.Context) h.Node {
+		return build(observers.WithMocks(ctx, window), rc)
+	}, page.Copy)
+	sees(t, s, "Your investments are worth $31,951.")
+	s.Find("combobox", "Time shown")
+	if len(s.QueryAll("select#show")) > 0 {
+		t.Error("the filter takes a line of its own")
+	}
+	press(s, inPage, "More")
+	press(s, `[role="menuitem"]`, "Choose what to show")
+	s.Press("menuitemradio", "Brokerage")
+	sees(t, s, "Brokerage: worth $")
 }
 
 func TestHowItAddsUp(t *testing.T) {

@@ -38,7 +38,7 @@ func (p *page) sale(ctx context.Context) h.Node {
 
 func soldFor(ctx context.Context, sale investments.Sale) design.Sentence {
 	if sale.Unclear {
-		return design.Say("web.investments.sale.unclear", design.Word("shares", howMany(sale.Shares)))
+		return design.Say("web.investments.sale.unclear", design.Word("shares", howMany(ctx, sale.Shares, investments.NoUnit)))
 	}
 	key, gain := "web.investments.sale.noCost", ""
 	if sale.Gain != nil {
@@ -52,7 +52,7 @@ func soldFor(ctx context.Context, sale investments.Sale) design.Sentence {
 			key = "web.investments.sale.same"
 		}
 	}
-	return design.Say(key, design.Word("shares", howMany(sale.Shares)), design.Word("name", sale.Name), figure("amount", whole(sale.Received)), figure("gain", gain))
+	return design.Say(key, design.Word("shares", howMany(ctx, sale.Shares, investments.NoUnit)), design.Word("name", sale.Name), figure("amount", whole(sale.Received)), figure("gain", gain))
 }
 
 // saleFacts says how the gain divides by how long the shares were held.
@@ -81,7 +81,7 @@ func used(ctx context.Context, sale investments.Sale) h.Node {
 	}
 	rows := make([]design.Row, len(sale.Used))
 	for i, part := range sale.Used {
-		row := design.Row{ID: "undated", Title: many(ctx, "web.investments.sale.count", part.Shares), Signed: true, Detail: i18n.T(ctx, "web.investments.bought.undated")}
+		row := design.Row{ID: "undated", Title: many(ctx, "web.investments.sale.count", part.Shares, investments.NoUnit), Signed: true, Detail: i18n.T(ctx, "web.investments.bought.undated")}
 		if !part.Bought.IsZero() {
 			row.ID = "used-" + percent(int64(i))
 			row.Detail = i18n.T(ctx, "web.investments.sale.boughtOn", i18n.Str("day", design.Day(ctx, part.Bought, sale.Today)))
@@ -101,7 +101,7 @@ func used(ctx context.Context, sale investments.Sale) h.Node {
 func (p *page) takeBack(ctx context.Context, sale investments.Sale) {
 	p.do.Run(design.RunOpts{
 		Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.TakeBack(ctx, sale.ID) },
-		Done: kit.Msg("web.investments.sale.undone", i18n.Str("shares", howMany(sale.Shares)), i18n.Str("name", sale.Name)),
+		Done: kit.Msg("web.investments.sale.undone", i18n.Str("shares", howMany(ctx, sale.Shares, investments.NoUnit)), i18n.Str("name", sale.Name)),
 		Then: func(kernel.Receipt) { p.open(panel{verb: design.OpenKey, id: sale.HoldingID}) },
 	})
 }

@@ -187,16 +187,20 @@ Rules the figures rest on, for the owner of the area and its tests:
 ## 10. The second pass
 The page runs on the kernel; the made-up records are gone. Its tests run on the kernel too, with a household whose figures were worked out by hand (`household_test.go`).
 
-**Order.** The answer, then two columns: the showpiece with "How it adds up" beside the mix, and what is held beside fees and sales. On a phone they follow each other in that order.
+**Order.** The answer, then two columns that each stack by themselves: the showpiece, "How it adds up" and what is held; beside them the mix, the fees and the sales. In a narrow window the second column follows the first.
 
-**Showpiece.** What the investments were worth, and dotted the same start with only the money paid in and taken out since. What lies between is gain or loss, so new money never looks like a gain. The title says both with their days: "$5,800 of new money, $1,000 taken out and $4,500 of gains since Dec 22, 2025". The dotted line is called "Paid in" only over all time; in a shorter window the money at the start may hold older gains, so it is called "Without gains". Pointer and arrow keys read out a day, the lines are named at their ends, and "Show the numbers" has the table. The control is a small choice from 1 month to 5 years and all; with an index saved there is a second one for the same money in that index.
+**Showpiece.** What the investments were worth, and dotted the same start with only the money paid in and taken out since. The space between is green for a gain and red for a loss, so new money never looks like a gain. The title says both, with the time first: "Since Dec 22, 2025, you paid in $5,800, took out $1,000, and gained $4,500". One sentence below says how to read it; what the dotted line follows and the return in percent are in "How it adds up". The dotted line is called "Paid in" only over all time; in a shorter window the money at the start may hold older gains, so it is called "Without gains". Pointer and arrow keys read out a day, the lines are named at their ends, and "Show the numbers" has the table. The control is a strip from 1 month to 5 years and all, on a phone a list; with an index saved there is a second one for the same money in that index.
+
+**On a phone** the filter is the first entry of "More", "Choose what to show". It would take a line of its own there, and the first sentence names what is chosen.
+
+**Lists** show ten rows and say how many more there are.
 
 **Mix.** Each kind has its share of what is held, and a mark where the person wants it to be. The words count points and money ("6 points more than you want, about $2,100") and never say to buy or sell.
 
 **Words.**
-- The answer says "since you bought it", the picture the day it starts, returns "a year since" a day.
+- Two gains stand on the page, so each starts with its time: "Since you bought it, …" in the answer, "Since Dec 22, 2025, …" on the picture.
 - A price has its day behind it. Prices without a day are explained once above the list, and the rows stay quiet; only a missing price is marked.
-- No text says "shares" where a holding may also be coins or contracts: "2 at $1,320.00", "How many", "Price of one". The kernel will say the unit from the saved type (#689), and then the page names it. The same issue brings the day an option ends.
+- No text says "shares" where a holding may also be coins or contracts: "2 at $1,320.00", "How many", "Price of one". With a saved type the unit is named: "19.6 shares", "0.5 coins", "2 contracts" (#689). An option also has its last day; once that is over it says so, shows no price, and asks what came of it.
 - "What it costs" offers the fee of the first holding without one. The button moves on to the next when the kernel lists them.
 
-**Waiting for others.** Green and red between the two lines and the gain of a day in the readout (shared parts, and `Point.Gain` from the kernel); the list of holdings without a fee; units and the end of options.
+**Waiting for others.** The gain of a day in the readout (`Point.Gain` from the kernel); the list of holdings without a fee; a unit for past sales.

@@ -32,6 +32,8 @@ type draft struct {
 	Paid             *money.Money
 	Price            *int64
 	Priced, Bought   time.Time
+	Option           bool
+	Expires          time.Time
 	Fee              *int64
 	Industry, Region string
 }
@@ -40,6 +42,7 @@ func draftOf(e investments.Edit, account string) draft {
 	out := draft{
 		ID: e.HoldingID, Account: account, Ticker: e.Ticker, Name: e.Name, Class: string(e.Class),
 		Shares: new(int64(e.Shares)), Paid: e.Paid, Industry: e.Industry, Region: e.Region,
+		Option: e.Option, Expires: e.Expires,
 	}
 	if e.Fee != nil {
 		out.Fee = new(int64(*e.Fee))
@@ -48,7 +51,7 @@ func draftOf(e investments.Edit, account string) draft {
 }
 
 func (d draft) details() investments.Details {
-	out := investments.Details{Ticker: d.Ticker, Name: d.Name, Class: investments.Class(d.Class), Industry: d.Industry, Region: d.Region}
+	out := investments.Details{Ticker: d.Ticker, Name: d.Name, Class: investments.Class(d.Class), Industry: d.Industry, Region: d.Region, Option: d.Option, Expires: d.Expires}
 	if d.Fee != nil {
 		out.Fee = new(investments.Decimal(*d.Fee))
 	}
@@ -81,7 +84,7 @@ func (p *page) add(ctx context.Context, form investments.Form, accountID string)
 		}
 	}
 	return design.Editor(ctx, design.EditorOpts[draft]{
-		Initial: start, Close: p.close, Fields: func(m *validate.TypedForm[draft]) []widgets.FormField[draft] { return draftFields(m, form) },
+		Initial: start, Close: p.close, Fields: func(m *validate.TypedForm[draft]) []widgets.FormField[draft] { return draftFields(ctx, m, form) },
 		SaveLabel: kit.Msg("web.investments.form.save"), Saved: kit.Msg("web.investments.form.saved"),
 		Save: func(ctx context.Context, d draft) (kernel.Receipt, error) {
 			out := investments.Draft{ID: d.ID, AccountID: d.Account, Details: d.details(), Shares: typed(d.Shares), Paid: d.Paid, Priced: d.Priced, Bought: d.Bought}
@@ -102,7 +105,7 @@ func (p *page) edit(ctx context.Context, form investments.Form) h.Node {
 	}
 	return design.Editor(ctx, design.EditorOpts[draft]{
 		Initial: draftOf(*form.Edit, form.Account.ID), Close: p.close, Save: save(form.Edit.Stamp),
-		Fields:    func(m *validate.TypedForm[draft]) []widgets.FormField[draft] { return draftFields(m, form) },
+		Fields:    func(m *validate.TypedForm[draft]) []widgets.FormField[draft] { return draftFields(ctx, m, form) },
 		SaveLabel: kit.Msg("web.investments.form.save"), Saved: kit.Msg("web.investments.form.edited"),
 		Reload: func(ctx context.Context) (draft, func(context.Context, draft) (kernel.Receipt, error), error) {
 			now, err := p.area.Form(ctx, form.Edit.HoldingID)
@@ -114,7 +117,7 @@ func (p *page) edit(ctx context.Context, form investments.Form) h.Node {
 	})
 }
 
-func draftFields(m *validate.TypedForm[draft], form investments.Form) []widgets.FormField[draft] {
+func draftFields(ctx context.Context, m *validate.TypedForm[draft], form investments.Form) []widgets.FormField[draft] {
 	isNew := form.Edit == nil
 	money2 := func(d draft) string { return currencyIn(form, d.Account) }
 	field := func(name string) widgets.Field {
@@ -122,6 +125,16 @@ func draftFields(m *validate.TypedForm[draft], form investments.Form) []widgets.
 	}
 	with := func(f widgets.Field, help string) widgets.Field {
 		f.Help = kit.Msg("web.investments.form." + help)
+		return f
+	}
+	// An option is counted in contracts, and entering it by the share makes it a hundred times too small.
+	forOptions := func(f widgets.Field, help string) widgets.Field {
+		f.Help = kit.Fn(func(t *rx.Track) string {
+			if !m.Value(t).Option {
+				return ""
+			}
+			return i18n.T(ctx, "web.investments.form."+help)
+		})
 		return f
 	}
 	required := func(f widgets.Field) widgets.Field { f.Required = true; return f }
@@ -137,12 +150,14 @@ func draftFields(m *validate.TypedForm[draft], form investments.Form) []widgets.
 	fields = append(fields,
 		design.TextInput(m, with(field("ticker"), "ticker.help"), func(d draft) string { return d.Ticker }, func(d *draft, v string) { d.Ticker = v }),
 		design.TextInput(m, field("name"), func(d draft) string { return d.Name }, func(d *draft, v string) { d.Name = v }),
-		design.DecimalInput(m, required(field("shares")), func(d draft) *int64 { return d.Shares }, func(d *draft, v *int64) { d.Shares = v }, investments.DecimalPlaces),
+		design.SwitchInput(m, field("option"), func(d draft) bool { return d.Option }, func(d *draft, v bool) { d.Option = v }),
+		design.DayInput(m, hiddenWhile(field("expires"), m, func(d draft) bool { return !d.Option }), func(d draft) time.Time { return d.Expires }, func(d *draft, v time.Time) { d.Expires = v }),
+		design.DecimalInput(m, forOptions(required(field("shares")), "shares.option"), func(d draft) *int64 { return d.Shares }, func(d *draft, v *int64) { d.Shares = v }, investments.DecimalPlaces),
 		design.AmountInput(m, with(field("paid"), "unknown"), func(d draft) *money.Money { return d.Paid }, func(d *draft, v *money.Money) { d.Paid = v }, money2),
 	)
 	if isNew {
 		fields = append(fields,
-			design.DecimalInput(m, field("price"), func(d draft) *int64 { return d.Price }, func(d *draft, v *int64) { d.Price = v }, investments.DecimalPlaces),
+			design.DecimalInput(m, forOptions(field("price"), "price.option"), func(d draft) *int64 { return d.Price }, func(d *draft, v *int64) { d.Price = v }, investments.DecimalPlaces),
 			design.DayInput(m, hiddenWhile(field("priced"), m, func(d draft) bool { return d.Price == nil }), func(d draft) time.Time { return d.Priced }, func(d *draft, v time.Time) { d.Priced = v }))
 	}
 	more := []widgets.FormField[draft]{

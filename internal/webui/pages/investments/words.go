@@ -58,13 +58,23 @@ func price(p investments.Price) string {
 	return currency.Symbol(p.Currency) + decimal(p.Units, currency.Decimals(p.Currency))
 }
 
-// howMany writes how much is held, without a unit: a holding can also be coins or contracts, and the
-// kernel does not say which yet (#689).
-func howMany(d investments.Decimal) string { return decimal(d, 0) }
+// howMany writes how much is held: "19.6 shares", "1 coin", "2 contracts". A bond or a holding nobody
+// has sorted has no unit, and is only a number.
+func howMany(ctx context.Context, d investments.Decimal, unit investments.Unit) string {
+	number := decimal(d, 0)
+	if unit == investments.NoUnit {
+		return number
+	}
+	count := 2.0 // float: it only picks between one and many
+	if number == "1" {
+		count = 1
+	}
+	return i18n.Plural(ctx, "web.investments.unit."+string(unit), count, i18n.Str("shares", number))
+}
 
-// many puts how much it is into a text: "19.6 bought".
-func many(ctx context.Context, key string, d investments.Decimal) string {
-	return i18n.T(ctx, key, i18n.Str("shares", howMany(d)))
+// many puts how much it is into a text: "19.6 shares bought".
+func many(ctx context.Context, key string, d investments.Decimal, unit investments.Unit) string {
+	return i18n.T(ctx, key, i18n.Str("shares", howMany(ctx, d, unit)))
 }
 
 // tenths writes a number of tenths: "11.4", or "11" when nothing follows the point.

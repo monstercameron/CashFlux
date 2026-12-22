@@ -13,7 +13,9 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -29,6 +31,7 @@ type page struct {
 	data   *design.Data[sheet]
 	opened *design.Data[record]
 	do     *design.Command
+	phone  rx.Getter[bool]
 	words  context.Context // of the page, because a query has none of its own
 }
 
@@ -41,7 +44,7 @@ type sheet struct {
 // Page returns the page on the investments area.
 func Page(area investments.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &page{area: area, rc: rc, do: design.NewCommand(ctx), words: ctx}
+		p := &page{area: area, rc: rc, do: design.NewCommand(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD), words: ctx}
 		p.data = design.ReadBy(ctx, viewAt(rc), p.read)
 		p.opened = design.ReadBy(ctx, panelAt(rc), p.record)
 		return h.Fragment(
@@ -71,12 +74,16 @@ func (p *page) read(ctx context.Context, view investments.View) (sheet, error) {
 	return sheet{Page: out}, err
 }
 
-// more are the things people do here once in a while.
+// more are the things people do here once in a while. On a phone it also has the filter, which would
+// take a line of its own there.
 func (p *page) more(t *rx.Track) []widgets.MenuEntry {
-	if !p.canEdit(t) {
-		return nil
-	}
 	var out []widgets.MenuEntry
+	if s, _ := p.data.Get(t); p.phone(t) && len(scopeOptions(s.Scopes)) > 2 {
+		out = append(out, widgets.MenuEntry{ID: "show", Label: kit.Msg("web.investments.show.which"), Children: p.scopeEntries(scopeOptions(s.Scopes))})
+	}
+	if !p.canEdit(t) {
+		return out
+	}
 	for _, word := range []string{design.OpenNew, importWord, indexWord, targetsWord} {
 		out = append(out, widgets.MenuEntry{ID: word, Label: kit.Msg("web.investments." + titles[word]), OnSelect: func() { p.open(panel{verb: design.OpenKey, id: word}) }})
 	}
@@ -119,39 +126,41 @@ func (p *page) body(ctx context.Context, data rx.Getter[sheet]) h.Node {
 		case c.empty:
 			return nothingYet(ctx, c.canEdit)
 		}
-		var rows []func(context.Context) h.Node
-		if c.counted {
-			rows = append(rows, func(ctx context.Context) h.Node { return p.pictures(ctx, data, c) })
-		}
-		return widgets.Stack(ctx, widgets.StackOpts{Items: append(rows, func(ctx context.Context) h.Node { return p.records(ctx, data, c) })})
+		return p.columns(ctx, data, c)
 	})
 }
 
-// pictures are the value over time, and beside it what the money is in.
-func (p *page) pictures(ctx context.Context, data rx.Getter[sheet], c contents) h.Node {
-	history := func(ctx context.Context) h.Node { return h.Fragment(p.history(ctx, data), p.sum(ctx, data)) }
-	if !c.held {
-		return history(ctx)
+// columns are the value over time and what is held, and beside them what the money is in and the
+// quieter things. Each column stacks by itself, so that a short card leaves no hole.
+func (p *page) columns(ctx context.Context, data rx.Getter[sheet], c contents) h.Node {
+	var main, aside []func(context.Context) h.Node
+	if c.counted {
+		main = append(main, func(ctx context.Context) h.Node { return p.history(ctx, data) }, func(ctx context.Context) h.Node { return p.sum(ctx, data) })
 	}
-	return design.Beside(ctx, history, func(ctx context.Context) h.Node { return p.mix(ctx, data, c.canEdit) })
+	main = append(main, func(ctx context.Context) h.Node { return p.held(ctx, data) })
+	if c.counted && c.held {
+		aside = append(aside, func(ctx context.Context) h.Node { return p.mix(ctx, data, c.canEdit) })
+	}
+	if c.held {
+		aside = append(aside, func(ctx context.Context) h.Node { return p.fees(ctx, data) })
+	}
+	if c.sold {
+		aside = append(aside, func(ctx context.Context) h.Node { return p.sold(ctx, data) })
+	}
+	if len(aside) == 0 {
+		return widgets.Stack(ctx, widgets.StackOpts{Items: main})
+	}
+	return design.Beside(ctx, column(main), column(aside))
 }
 
-// records are the holdings, and beside them the quieter things: what they cost and what was sold.
-func (p *page) records(ctx context.Context, data rx.Getter[sheet], c contents) h.Node {
-	held := func(ctx context.Context) h.Node { return p.held(ctx, data) }
-	if !c.held && !c.sold {
-		return held(ctx)
+func column(parts []func(context.Context) h.Node) func(context.Context) h.Node {
+	return func(ctx context.Context) h.Node {
+		items := make([]h.Item, len(parts))
+		for i, part := range parts {
+			items[i] = part(ctx)
+		}
+		return h.Fragment(items...)
 	}
-	return design.Beside(ctx, held, func(ctx context.Context) h.Node {
-		var quiet []h.Item
-		if c.held {
-			quiet = append(quiet, p.fees(ctx, data))
-		}
-		if c.sold {
-			quiet = append(quiet, p.sold(ctx, data))
-		}
-		return h.Fragment(quiet...)
-	})
 }
 
 func nothingYet(ctx context.Context, canEdit bool) h.Node {

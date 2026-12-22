@@ -67,7 +67,7 @@ func (p *page) buy(ctx context.Context, held investments.Holding, old *investmen
 			if err != nil {
 				return nil, err
 			}
-			return willHold(ctx, after), nil
+			return willHold(ctx, held, after), nil
 		},
 	}
 	if old != nil {
@@ -101,8 +101,8 @@ func purchaseIn(held investments.Holding, id string) (investments.Bought, bool) 
 	return held.Purchases[i], true
 }
 
-func willHold(ctx context.Context, after investments.Outcome) []design.Sentence {
-	left := figure("shares", howMany(after.Left))
+func willHold(ctx context.Context, held investments.Holding, after investments.Outcome) []design.Sentence {
+	left := figure("shares", howMany(ctx, after.Left, held.Unit))
 	if after.Cost == nil {
 		return []design.Sentence{design.Say("web.investments.buy.after.noCost", left)}
 	}
@@ -186,7 +186,7 @@ func sellingFields(ctx context.Context, m *validate.TypedForm[selling], held inv
 		return kit.Option{Value: string(pick), Label: kit.Msg("web.investments.sell." + string(pick))}
 	}
 	return []widgets.FormField[selling]{
-		design.SwitchInput(m, widgets.Field{Name: "all", Label: kit.Msg("web.investments.sell.all", i18n.Str("shares", howMany(held.Shares)))},
+		design.SwitchInput(m, widgets.Field{Name: "all", Label: kit.Msg("web.investments.sell.all", i18n.Str("shares", howMany(ctx, held.Shares, held.Unit)))},
 			func(s selling) bool { return s.All }, func(s *selling, v bool) { s.All = v }),
 		design.DecimalInput(m, widgets.Field{
 			Name: "shares", Label: kit.Msg("web.investments.form.shares"), Required: true,
@@ -218,7 +218,7 @@ func wouldSell(ctx context.Context, held investments.Holding, after investments.
 			out = append(out, design.Say("web.investments.sell.split", design.Word("long", design.AmountText(*long)), design.Word("short", design.AmountText(*short))))
 		}
 	}
-	left := design.Say("web.investments.sell.left", design.Word("shares", howMany(after.Left)))
+	left := design.Say("web.investments.sell.left", design.Word("shares", howMany(ctx, after.Left, held.Unit)))
 	if after.Left == 0 {
 		left = design.Say("web.investments.sell.nothing")
 	}
