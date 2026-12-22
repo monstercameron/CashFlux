@@ -161,3 +161,16 @@ func ReviewAll(all []domain.Goal, tasks []domain.Task, rates currency.Rates, now
 	})
 	return out
 }
+
+// Undecided counts the goals that need a decision: behind, without a planned amount, or reached. A
+// goal that is on track needs none, and neither does one the coach is silent about.
+func Undecided(reviews []Review) int {
+	count := 0
+	for _, r := range reviews {
+		switch r.Kind {
+		case KindBehind, KindUnfunded, KindReached:
+			count++
+		}
+	}
+	return count
+}

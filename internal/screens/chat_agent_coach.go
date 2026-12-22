@@ -111,21 +111,6 @@ func agToolsCoach(app *appstate.App, base string, rates currency.Rates) []chatTo
 	}
 }
 
-// coachGoal adapts a stored goal to the coach's input.
-func coachGoal(g domain.Goal) goalcoach.Goal {
-	return goalcoach.Goal{
-		ID:            g.ID,
-		Name:          g.Name,
-		TargetMinor:   g.TargetAmount.Amount,
-		SavedMinor:    g.CurrentAmount.Amount,
-		MonthlyMinor:  g.MonthlyContribution.Amount,
-		TargetDate:    g.TargetDate,
-		PausedUntil:   g.PausedUntil,
-		Archived:      g.Archived,
-		LastCheckedAt: g.LastReviewedAt,
-	}
-}
-
 var assistantGoalCoachNow = time.Now
 
 // assistantGoalCoachForCall loads each stored Goal with its embedded contribution

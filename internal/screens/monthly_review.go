@@ -172,12 +172,9 @@ func reviewAvailabilityCached(app *appstate.App) reviewAvailMemo {
 				a.BudgetsNeedingAttention++
 			}
 		}
-		allGoals := app.Goals()
-		goals := make([]goalcoach.Goal, 0, len(allGoals))
-		for _, g := range allGoals {
-			goals = append(goals, coachGoal(g))
+		if reviews, err := assistantGoalCoachForCall(app, "", now); err == nil {
+			a.GoalsNeedingAttention = goalcoach.Undecided(reviews)
 		}
-		a.GoalsNeedingAttention = len(goalcoach.CoachAll(goals, now))
 		return reviewAvailMemo{avail: a, findingsCount: findingsCount}
 	})
 }
