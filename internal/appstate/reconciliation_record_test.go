@@ -11,7 +11,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/provisional"
-	"github.com/monstercameron/CashFlux/internal/reconcile"
 )
 
 // asViewer makes every later mutation on app fail the read-only guard.
@@ -36,95 +35,6 @@ func acctCovCheckpoint(t *testing.T, app *App, id, accountID string, deltaMinor 
 	}
 	if err := app.PutTransaction(tx); err != nil {
 		t.Fatalf("PutTransaction %s: %v", id, err)
-	}
-}
-
-func TestRecordReconciliationSavesHistoryAndRetiresCoveredCheckpoints(t *testing.T) {
-	clock := time.Date(2026, 10, 31, 8, 0, 0, 0, time.UTC)
-	app := newTestAppAt(t, clock)
-	if err := app.PutAccount(acctCovAsset("chk", "Checking", 100000, time.Time{})); err != nil {
-		t.Fatal(err)
-	}
-	acctCovCheckpoint(t, app, "old-guess", "chk", 2000, time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC))
-	acctCovCheckpoint(t, app, "later-guess", "chk", 500, time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC))
-
-	ev := domain.Reconciliation{
-		At: clock, StatementDate: time.Date(2026, 10, 15, 0, 0, 0, 0, time.UTC),
-		StatementBalance: money.New(102000, "USD"),
-	}
-	out, err := app.RecordReconciliation("chk", ev)
-	if err != nil {
-		t.Fatalf("RecordReconciliation: %v", err)
-	}
-	if out.Retired != 1 {
-		t.Fatalf("outcome = %+v, want one checkpoint retired", out)
-	}
-
-	account, ok, err := app.Store().GetAccount("chk")
-	if err != nil || !ok {
-		t.Fatalf("GetAccount: ok=%v err=%v", ok, err)
-	}
-	if len(account.Reconciliations) != 1 || account.Reconciliations[0].StatementBalance.Amount != 102000 {
-		t.Fatalf("history = %+v, want the one recorded reconciliation", account.Reconciliations)
-	}
-	if !account.BalanceAsOf.Equal(clock) {
-		t.Fatalf("BalanceAsOf = %v, want the clock %v", account.BalanceAsOf, clock)
-	}
-	// Only the checkpoint after the statement date survives.
-	left := provisional.Of("chk", app.Transactions())
-	if len(left) != 1 || left[0].ID != "later-guess" {
-		t.Fatalf("checkpoints left = %+v, want only later-guess", left)
-	}
-}
-
-func TestRecordReconciliationUsesTheRecordingTimeWhenNoStatementDate(t *testing.T) {
-	clock := time.Date(2026, 10, 31, 8, 0, 0, 0, time.UTC)
-	app := newTestAppAt(t, clock)
-	if err := app.PutAccount(acctCovAsset("chk", "Checking", 100000, time.Time{})); err != nil {
-		t.Fatal(err)
-	}
-	acctCovCheckpoint(t, app, "guess", "chk", 2000, time.Date(2026, 10, 30, 0, 0, 0, 0, time.UTC))
-	out, err := app.RecordReconciliation("chk", domain.Reconciliation{At: clock, StatementBalance: money.New(102000, "USD")})
-	if err != nil || out.Retired != 1 {
-		t.Fatalf("RecordReconciliation = %+v, %v; want the checkpoint before At retired", out, err)
-	}
-}
-
-func TestRecordReconciliationKeepsOnlyTheNewestThirtySixEvents(t *testing.T) {
-	app := newTestAppAt(t, time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC))
-	if err := app.PutAccount(acctCovAsset("chk", "Checking", 0, time.Time{})); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < reconcile.MaxHistory+4; i++ {
-		ev := domain.Reconciliation{At: time.Date(2025, 1, 1+i, 0, 0, 0, 0, time.UTC), StatementBalance: money.New(int64(i), "USD")}
-		if _, err := app.RecordReconciliation("chk", ev); err != nil {
-			t.Fatalf("RecordReconciliation %d: %v", i, err)
-		}
-	}
-	account, _, _ := app.Store().GetAccount("chk")
-	if n := len(account.Reconciliations); n != reconcile.MaxHistory {
-		t.Fatalf("history length = %d, want %d", n, reconcile.MaxHistory)
-	}
-	if first := account.Reconciliations[0].StatementBalance.Amount; first != 4 {
-		t.Fatalf("oldest kept balance = %d, want 4 (the four oldest dropped)", first)
-	}
-}
-
-func TestRecordReconciliationRefusesUnknownAccountAndViewer(t *testing.T) {
-	app := newApp(t, false)
-	if err := app.PutAccount(acctCovAsset("chk", "Checking", 0, time.Time{})); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := app.RecordReconciliation("ghost", domain.Reconciliation{At: time.Now()}); err == nil {
-		t.Fatal("recorded a reconciliation for a missing account")
-	}
-	asViewer(app)
-	if _, err := app.RecordReconciliation("chk", domain.Reconciliation{At: time.Now()}); !errors.Is(err, ErrReadOnly) {
-		t.Fatalf("viewer RecordReconciliation = %v, want ErrReadOnly", err)
-	}
-	account, _, _ := app.Store().GetAccount("chk")
-	if len(account.Reconciliations) != 0 {
-		t.Fatalf("a refused reconciliation was saved: %+v", account.Reconciliations)
 	}
 }
 
@@ -215,32 +125,6 @@ func TestAnchoredBalanceReadsPreferTheNearestSnapshot(t *testing.T) {
 	}
 	if _, ok := app.findAccount("ghost"); ok {
 		t.Error("findAccount found a missing account")
-	}
-}
-
-func TestPostReconcileAdjustmentDatesRowOnTheClockAndRefusesBadInput(t *testing.T) {
-	clock := time.Date(2026, 10, 31, 8, 0, 0, 0, time.UTC)
-	app := newTestAppAt(t, clock)
-	if err := app.PutAccount(acctCovAsset("chk", "Checking", 0, time.Time{})); err != nil {
-		t.Fatal(err)
-	}
-	posted, err := app.PostReconcileAdjustment("chk", -1250, reconcile.AsStated, "Statement difference")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if posted.Date.Year() != 2026 || posted.Date.Month() != time.October || posted.Date.Day() != 31 || posted.Amount.Amount != -1250 {
-		t.Fatalf("posted = %+v, want -1250 dated on the clock's day", posted)
-	}
-	// A transaction must describe itself, so a blank description is refused and nothing is written.
-	if _, err := app.PostReconcileAdjustment("chk", 100, reconcile.AsStated, ""); err == nil {
-		t.Fatal("an adjustment with no description was posted")
-	}
-	asViewer(app)
-	if _, err := app.PostReconcileAdjustment("chk", 100, reconcile.AsStated, "x"); !errors.Is(err, ErrReadOnly) {
-		t.Fatalf("viewer adjustment = %v, want ErrReadOnly", err)
-	}
-	if n := len(app.Transactions()); n != 1 {
-		t.Fatalf("%d transactions, want only the first adjustment", n)
 	}
 }
 
@@ -427,32 +311,5 @@ func TestReconcileDocExpiryLogsAndContinuesWhenTheReminderCannotBeSaved(t *testi
 	app.reconcileDocExpiry(now)
 	if n := len(app.Tasks()); n != 0 {
 		t.Fatalf("%d tasks, want none because the viewer cannot create the reminder", n)
-	}
-}
-
-func TestRestoringARetiredCheckpointKeepsTheReconciliationRecord(t *testing.T) {
-	clock := time.Date(2026, 10, 31, 8, 0, 0, 0, time.UTC)
-	app := newTestAppAt(t, clock)
-	if err := app.PutAccount(acctCovAsset("chk", "Checking", 100000, time.Time{})); err != nil {
-		t.Fatal(err)
-	}
-	acctCovCheckpoint(t, app, "guess", "chk", 2000, time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC))
-	retiredRow, ok := app.TransactionByID("guess")
-	if !ok {
-		t.Fatal("checkpoint missing")
-	}
-	ev := domain.Reconciliation{At: clock, StatementDate: time.Date(2026, 10, 15, 0, 0, 0, 0, time.UTC), StatementBalance: money.New(102000, "USD")}
-	if out, err := app.RecordReconciliation("chk", ev); err != nil || out.Retired != 1 {
-		t.Fatalf("RecordReconciliation = %+v, %v", out, err)
-	}
-	if err := app.RestoreTransactions([]domain.Transaction{retiredRow}); err != nil {
-		t.Fatalf("RestoreTransactions: %v", err)
-	}
-	account, _, _ := app.Store().GetAccount("chk")
-	if len(account.Reconciliations) != 1 || !account.BalanceAsOf.Equal(clock) {
-		t.Fatalf("after restoring the retired checkpoint: history=%d asOf=%v, want the record and stamp kept", len(account.Reconciliations), account.BalanceAsOf)
-	}
-	if _, ok := app.TransactionByID("guess"); !ok {
-		t.Fatal("the retired checkpoint was not restored")
 	}
 }

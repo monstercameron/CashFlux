@@ -20,6 +20,8 @@ var accountsProblemKeys = Catalog{
 	"accounts.problem.kindFixed":        "This account has transactions, so it cannot change between something you own and something you owe.",
 	"accounts.problem.archived":         "%s is archived. Restore it first.",
 	"accounts.problem.futureBalance":    "Pick today or an earlier day.",
+	"accounts.problem.notOnStatement":   "%s cannot be ticked here. It is not a transaction of this account.",
+	"accounts.problem.difference":       "The ticked transactions do not match the statement yet. The difference is %s.",
 }
 
 func init() {

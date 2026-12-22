@@ -16,7 +16,6 @@ func TestReconcileSignHintKeysExist(t *testing.T) {
 		"accounts.reconSignHintDebt",
 		"accounts.reconCancelConfirm",
 		"accounts.reconCancelDone",
-		"accounts.reconCancelPartial",
 	} {
 		got, ok := english[key]
 		if !ok {

@@ -19,7 +19,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -30,7 +29,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
-	"github.com/monstercameron/GoWebComponents/v8/router"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
@@ -57,47 +55,13 @@ func AccountUpdateActionLabel(accountID string) string {
 	return uistate.T("accounts.updateBalance")
 }
 
-// reconSeed is the reconcile form's starting statement balance and date. It is read once, when the
-// modal mounts.
-type reconSeed struct {
-	balance  string
-	dateISO  string
-	hasDraft bool
-}
-
-// loadReconSeed reads the saved reconcile draft for the account. Without a draft the statement date
-// starts at today.
-func loadReconSeed(accountID, todayISO string) *reconSeed {
-	bal, date, has := uistate.LoadReconcileDraft(accountID)
-	if !has || date == "" {
-		date = todayISO
-	}
-	return &reconSeed{balance: bal, dateISO: date, hasDraft: has}
-}
-
-// reconciliationEvent builds the history event for a statement balance. A forced event records the
-// difference that was left standing.
-func reconciliationEvent(stmtMinor int64, cur, statementDate string, diffMinor int64, forced bool) domain.Reconciliation {
-	ev := domain.Reconciliation{
-		At: time.Now(), StatementBalance: money.New(stmtMinor, cur), DifferenceMinor: diffMinor, Forced: forced,
-	}
-	if d, err := dateutil.ParseDate(strings.TrimSpace(statementDate)); err == nil {
-		ev.StatementDate = d
-	}
-	return ev
-}
-
 // editBalances is what the editor shows of the account's balances: the current and cleared figures,
-// the sign convention reconciliation runs in, and the balance strip. They cost a pass over every
+// and the balance strip. They cost a pass over every
 // transaction, so the editor computes them once per data revision, not on every keystroke.
 type editBalances struct {
 	Current, Cleared money.Money
 	// OK is false when the balances could not be calculated.
 	OK bool
-	// Conv is the sign convention of the account's stored balance, and ClearedStated the cleared
-	// balance in the stated convention (positive is money you have).
-	Conv          reconcile.Convention
-	ClearedStated money.Money
 	// Strip is the balance strip, built only for the modes that show it.
 	Strip ui.Node
 }
@@ -106,7 +70,8 @@ type editBalances struct {
 // leaves OK false, so the editors say the figures are unavailable instead of showing a guess.
 func computeEditBalances(app *appstate.App, a domain.Account, found bool, mode string) editBalances {
 	var b editBalances
-	if !found {
+	// The reconcile editor reads its own figures.
+	if !found || mode == uistate.AcctEditModeReconcile {
 		return b
 	}
 	txns := app.Transactions()
@@ -119,15 +84,11 @@ func computeEditBalances(app *appstate.App, a domain.Account, found bool, mode s
 		slog.Error("account editor: calculate balances", "account_id", a.ID, "error", balErr)
 	}
 	b.OK = balErr == nil
-	// Reconciliation runs entirely in the stated convention, where positive is money you have and
-	// negative is money you owe. That is what the account card shows and what a statement prints. The
-	// stored figure cannot be used directly: a debt is stored positive by the "amount you owe" form
-	// and negative by sample data and some importers, so the same debt would reconcile against
-	// opposite statement figures depending on how it happens to be stored.
-	b.Conv, _ = reconcile.ConventionOf(a, b.Current.Amount)
-	b.ClearedStated = money.New(reconcile.Stated(b.Cleared.Amount, b.Conv), a.Currency)
-	if mode != uistate.AcctEditModeReconcile && mode != uistate.AcctEditModeTransfer {
-		b.Strip = accountBalancesStrip(app, a, b.Current, b.ClearedStated, b.OK)
+	// The strip shows the stated convention, where positive is money you have and negative is money
+	// you owe, whichever way the debt happens to be stored.
+	conv, _ := reconcile.ConventionOf(a, b.Current.Amount)
+	if mode != uistate.AcctEditModeTransfer {
+		b.Strip = accountBalancesStrip(app, a, b.Current, money.New(reconcile.Stated(b.Cleared.Amount, conv), a.Currency), b.OK)
 	}
 	return b
 }
@@ -165,13 +126,11 @@ func AccountEditForm(props AccountEditFormProps) ui.Node {
 	cbs := buildAcctRowCallbacks(app)
 	todayISO := dateutil.FormatDate(time.Now())
 
-	// Current balances for the setbal delta preview, the balance strip and the reconcile
-	// difference. When either cannot be calculated the editors say so and the reconcile
-	// form stays closed, because a difference built on a guess is worse than none.
+	// Current balances for the setbal delta preview and the balance strip. When either cannot be
+	// calculated the editors say so.
 	balances := ui.UseMemo(func() editBalances { return computeEditBalances(app, a, found, props.Mode) },
 		props.AccountID, props.Mode, revKey(app))
 	curBal, balancesOK := balances.Current, balances.OK
-	reconConv, curClearedStated := balances.Conv, balances.ClearedStated
 
 	// ---- setbal state ----
 	setBalAmtS := ui.UseState("")
@@ -193,195 +152,6 @@ func AccountEditForm(props AccountEditFormProps) ui.Node {
 	onXferAmt := ui.UseEvent(func(v string) { xferAmtS.Set(v) })
 	onXferDate := ui.UseEvent(func(v string) { xferDateS.Set(v) })
 	onXferDesc := ui.UseEvent(func(v string) { xferDescS.Set(v) })
-
-	// ---- reconcile state ----
-	// reconUndo journals everything this modal writes, so Cancel can put it back. It is
-	// a ref, not state: it is recorded during handlers and read only when the modal
-	// closes, so mutating it must never trigger a re-render mid-write. It is created on
-	// the first render only.
-	reconUndoRef := ui.UseRef[*reconcile.Session](nil)
-	if reconUndoRef.Get() == nil {
-		reconUndoRef.Set(reconcile.NewSession())
-	}
-	reconUndo := reconUndoRef.Get()
-	// reconAdjustKey identifies one adjustment action. It is created when the dialog opens and kept
-	// across failed attempts, so a retry returns the row the first attempt posted instead of posting
-	// a second one. A posted adjustment ends the action, and the next adjustment gets a new key.
-	reconAdjustKey := ui.UseRef("")
-	if reconAdjustKey.Get() == "" {
-		reconAdjustKey.Set(id.New())
-	}
-	// An interrupted reconciliation resumes: the form seeds from the saved per-account
-	// draft ("Save & finish later") when one exists. The draft is read on the first
-	// render only.
-	reconSeedRef := ui.UseRef[*reconSeed](nil)
-	if reconSeedRef.Get() == nil {
-		reconSeedRef.Set(loadReconSeed(props.AccountID, todayISO))
-	}
-	seed := reconSeedRef.Get()
-	stmtBalS := ui.UseState(seed.balance)
-	onStmtBal := ui.UseEvent(func(v string) { stmtBalS.Set(v) })
-	// Statement closing date — the "reconciled through" point recorded with the event.
-	stmtDateS := ui.UseState(seed.dateISO)
-	onStmtDate := ui.UseEvent(func(v string) { stmtDateS.Set(v) })
-	// recordReconciliation saves a completed reconciliation to the account's capped
-	// history and confirms the balance (BalanceAsOf). Both the normal and the forced
-	// finish go through it; it reports whether the event was saved.
-	recordReconciliation := func(ev domain.Reconciliation) (appstate.RecordOutcome, bool) {
-		outcome, err := app.RecordReconciliation(a.ID, ev)
-		if err != nil {
-			postAcctWriteError("record reconciliation", err)
-			return outcome, false
-		}
-		uistate.ClearReconcileDraft(a.ID)
-		reconUndo.Forget() // a recorded reconciliation keeps what it wrote
-		uistate.BumpDataRevision()
-		return outcome, true
-	}
-	// Recording a reconciliation closes the modal. It is only offered once the
-	// difference is zero, so the recorded event is always a true match.
-	doRecordRecon := ui.UseEvent(Prevent(func() {
-		if app == nil {
-			done()
-			return
-		}
-		stmtMinor, perr := money.ParseMinor(strings.TrimSpace(stmtBalS.Get()), dec)
-		if perr != nil {
-			uistate.PostNotice(uistate.T("accounts.invalidBalance"), true)
-			return
-		}
-		ev := reconciliationEvent(stmtMinor, a.Currency, stmtDateS.Get(), 0, false)
-		outcome, ok := recordReconciliation(ev)
-		if !ok {
-			return
-		}
-		msg := uistate.T("accounts.reconRecorded", uistate.CurrentPrefs().FormatDate(ev.Through()))
-		if outcome.Retired > 0 {
-			msg += " " + uistate.T("accounts.reconCheckpointsRetired", outcome.Retired)
-		}
-		uistate.PostNotice(msg, false)
-		done()
-	}))
-	// Discrepancy-resolution paths.
-	// Post an adjustment transaction for the exact difference so the cleared
-	// balance meets the statement; cleared+reviewed, clearly labeled, undoable.
-	doReconAdjust := ui.UseEvent(Prevent(func() {
-		if app == nil {
-			return
-		}
-		stmtDate := parseStatementCutoff(stmtDateS.Get())
-		_, diff, ok := unresolvedDifference(app, a, reconConv, stmtBalS.Get(), stmtDate, dec)
-		if !ok {
-			return
-		}
-		desc := uistate.T("accounts.reconAdjustDesc", strings.TrimSpace(stmtDateS.Get()))
-		posted, err := app.PostReconcileAdjustmentOnDateOnce(a.ID, reconAdjustKey.Get(), diff.DifferenceMinor, reconConv, desc, stmtDate)
-		if err != nil {
-			postAcctWriteError("post reconcile adjustment", err)
-			return
-		}
-		reconAdjustKey.Set(id.New())
-		reconUndo.NoteCreated(posted.ID)
-		uistate.BumpDataRevision()
-		uistate.PostUndoable(uistate.T("accounts.reconAdjustPosted", fmtMoney(money.New(diff.DifferenceMinor, a.Currency))))
-	}))
-	// Force-complete despite a discrepancy: an explicit confirm, then the event
-	// records WITH the unresolved difference (Forced) so history stays honest.
-	doReconForce := ui.UseEvent(Prevent(func() {
-		if app == nil {
-			return
-		}
-		stmtDate := parseStatementCutoff(stmtDateS.Get())
-		stmtMinor, diff, ok := unresolvedDifference(app, a, reconConv, stmtBalS.Get(), stmtDate, dec)
-		if !ok {
-			return
-		}
-		diffStr := fmtMoney(money.New(diff.DifferenceMinor, a.Currency))
-		uistate.ConfirmModal(uistate.T("accounts.reconForceConfirm", diffStr), true, func(ok bool) {
-			if !ok {
-				return
-			}
-			ev := reconciliationEvent(stmtMinor, a.Currency, stmtDateS.Get(), diff.DifferenceMinor, true)
-			if _, saved := recordReconciliation(ev); !saved {
-				return
-			}
-			uistate.PostNotice(uistate.T("accounts.reconForceRecorded", diffStr), false)
-			done()
-		})
-	}))
-	// Save the half-done reconciliation and close; the draft re-seeds next open.
-	doReconSaveDraft := ui.UseEvent(Prevent(func() {
-		reconUndo.Forget() // finishing later KEEPS the rows already ticked
-		uistate.SaveReconcileDraft(a.ID, strings.TrimSpace(stmtBalS.Get()), strings.TrimSpace(stmtDateS.Get()))
-		uistate.PostNotice(uistate.T("accounts.reconDraftSaved"), false)
-		done()
-	}))
-	// Reopen (undo) the most recent recorded reconciliation: pop it from history
-	// and re-seed the form with its figures so the user is back inside it.
-	doReconReopen := ui.UseEvent(Prevent(func() {
-		if app == nil {
-			return
-		}
-		hist, removed, ok := reconcile.Undo(a.Reconciliations)
-		if !ok {
-			return
-		}
-		cp := a
-		cp.Reconciliations = hist
-		if err := app.PutAccount(cp); err != nil {
-			postAcctWriteError("reopen reconciliation", err)
-			return
-		}
-		stmtBalS.Set(money.FormatMinor(removed.StatementBalance.Amount, dec))
-		if !removed.StatementDate.IsZero() {
-			stmtDateS.Set(dateutil.FormatDate(removed.StatementDate))
-		}
-		uistate.BumpDataRevision()
-		uistate.PostNotice(uistate.T("accounts.reconReopened", uistate.CurrentPrefs().FormatDate(removed.Through())), false)
-	}))
-	// Investigate: jump to this account's cleared transactions in the ledger so a
-	// stubborn discrepancy can be hunted where the rows live.
-	reconNav := router.UseNavigate()
-	reconTxFilter := uistate.UseTxFilter()
-	doReconInvestigate := ui.UseEvent(Prevent(func() {
-		reconUndo.Forget() // leaving to investigate KEEPS the rows already ticked
-		f := uistate.TxFilter{Account: a.ID, Cleared: "yes"}.Normalize()
-		reconTxFilter.Set(f)
-		uistate.PersistTxFilter(f)
-		uistate.SaveReconcileDraft(a.ID, strings.TrimSpace(stmtBalS.Get()), strings.TrimSpace(stmtDateS.Get()))
-		done()
-		reconNav.Navigate(uistate.RoutePath("/transactions"))
-	}))
-	// Bulk "Mark all cleared": flip every uncleared transaction on the account
-	// to cleared in one action, so a statement whose lines are all present is
-	// reconciled without clicking each row. Undoable via the shared undo story
-	// (Ctrl+Z restores the pre-batch snapshot). The uncleared set is collected
-	// first, then mutated, so PutTransaction never reshapes the slice mid-loop. A row that
-	// cannot be saved is counted and reported; the other rows still clear.
-	doReconMarkAll := ui.UseEvent(Prevent(func() {
-		if app == nil {
-			return
-		}
-		pending, _ := reconcile.UnclearedThrough(a.ID, app.Transactions(), parseStatementCutoff(stmtDateS.Get()))
-		if len(pending) == 0 {
-			return
-		}
-		now := time.Now()
-		failed := 0
-		for _, t := range pending {
-			reconUndo.NoteBefore(t)
-			if err := app.PutTransaction(t.MarkCleared(true, now)); err != nil {
-				slog.Error("reconcile: mark transaction cleared", "transaction_id", t.ID, "error", err)
-				failed++
-			}
-		}
-		uistate.BumpDataRevision()
-		if failed > 0 {
-			uistate.PostNotice(uistate.T("accounts.reconMarkAllPartial", failed), true)
-			return
-		}
-		postUndoStory(uistate.T("accounts.reconMarkAllDone", len(pending)))
-	}))
 
 	// ---- edit state ----
 	lockISO := ""
@@ -494,36 +264,6 @@ func AccountEditForm(props AccountEditFormProps) ui.Node {
 
 	// ---- save / cancel handlers (own the modal's commit actions) ----
 	cancel := ui.UseEvent(Prevent(func() { done() }))
-	// In the reconcile modal, Cancel means what it says: the ledger
-	// goes back to how it was found. Ticking rows writes them immediately (every
-	// figure in the dialog recomputes from live data), so Cancel rolls back what the
-	// modal wrote; otherwise a person who opened the wrong statement and ticked twenty
-	// rows would keep all twenty, with no record of which they were.
-	//
-	// It asks first, because the rows ticked so far are real work and Cancel is
-	// adjacent to the action that keeps them. Nothing to take back closes at once
-	// rather than asking a pointless question.
-	reconCancel := ui.UseEvent(Prevent(func() {
-		if !reconUndo.Touched() {
-			done()
-			return
-		}
-		n := reconUndo.Count()
-		uistate.ConfirmModal(uistate.T("accounts.reconCancelConfirm", n), true, func(ok bool) {
-			if !ok {
-				return
-			}
-			var failed int
-			app.BulkMutate(func() { failed = reconUndo.Rollback(app) })
-			if failed > 0 {
-				uistate.PostNotice(uistate.T("accounts.reconCancelPartial", failed), true)
-			} else {
-				uistate.PostNotice(uistate.T("accounts.reconCancelDone", n), false)
-			}
-			uistate.BumpDataRevision()
-			done()
-		})
-	}))
 	// "Manage institutions" jumps from the edit form straight to the
 	// institution-directory modal. Declared unconditionally here (not inside
 	// editForm) so the hook count stays stable across every switch branch below.
@@ -628,14 +368,7 @@ func AccountEditForm(props AccountEditFormProps) ui.Node {
 
 	switch props.Mode {
 	case uistate.AcctEditModeReconcile:
-		return reconcileForm(reconcileProps{
-			Account: a, Cleared: curClearedStated, Conv: reconConv, Session: reconUndo, Decimals: dec, App: app,
-			Unavailable: !balancesOK,
-			StmtBal:     stmtBalS, StmtDate: stmtDateS, OnStmtBal: onStmtBal, OnStmtDate: onStmtDate,
-			Cancel: reconCancel, OnRecord: doRecordRecon, OnRefresh: cbs.OnRerender,
-			Actions: reconcileActions{Adjust: doReconAdjust, Force: doReconForce, Investigate: doReconInvestigate,
-				SaveDraft: doReconSaveDraft, Reopen: doReconReopen, MarkAll: doReconMarkAll, HasDraft: seed.hasDraft},
-		})
+		return ui.CreateElement(reconcileForm, reconcileProps{Account: a, OnDone: done})
 	case uistate.AcctEditModeTransfer:
 		return transferForm(transferProps{
 			Account: a, App: app, Accounts: app.Accounts(),
@@ -733,36 +466,6 @@ func accountBalancesStrip(app *appstate.App, a domain.Account, curBal, curCleare
 func statedBalance(a domain.Account, stored money.Money) money.Money {
 	conv, _ := reconcile.ConventionOf(a, stored.Amount)
 	return money.New(reconcile.Stated(stored.Amount, conv), a.Currency)
-}
-
-// unresolvedDifference reads the typed statement balance and compares it with the cleared
-// balance, which is stated in the account's convention. ok is false when no valid balance
-// has been typed, the cleared balance cannot be calculated, or the account already
-// reconciles, so there is nothing to resolve.
-func parseStatementCutoff(raw string) time.Time {
-	t, err := dateutil.ParseDate(strings.TrimSpace(raw))
-	if err != nil {
-		return time.Time{}
-	}
-	return t
-}
-
-func unresolvedDifference(app *appstate.App, a domain.Account, conv reconcile.Convention, stmtText string, stmtDate time.Time, dec int) (int64, reconcile.Result, bool) {
-	stmtMinor, err := money.ParseMinor(strings.TrimSpace(stmtText), dec)
-	if err != nil {
-		return 0, reconcile.Result{}, false
-	}
-	cleared, err := ledger.ClearedBalanceThrough(a, app.Transactions(), stmtDate)
-	if err != nil {
-		slog.Error("reconcile: calculate cleared balance", "account_id", a.ID, "error", err)
-		return 0, reconcile.Result{}, false
-	}
-	diff, err := reconcile.DiffChecked(reconcile.Stated(cleared.Amount, conv), stmtMinor)
-	if err != nil {
-		slog.Error("reconcile: calculate difference", "account_id", a.ID, "error", err)
-		return 0, reconcile.Result{}, false
-	}
-	return stmtMinor, diff, !diff.Reconciled
 }
 
 // signedDiffLabel formats a difference with an explicit plus sign when it is positive,
@@ -899,258 +602,6 @@ func acctValueUpdateSection(a domain.Account, curStated money.Money, balanceKnow
 				OnChange: func(v string) { setBalCatS.Set(v) }, AriaLabel: uistate.T("accounts.setBalanceCategoryLabel"), TestID: "setbal-cat-select"}))),
 		If(isValuationType(a.Type), P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "valuation-manual-note"),
 			uistate.T("accounts.valuationManualNote"))),
-	)
-}
-
-// reconcileActions bundles the discrepancy-resolution handlers: post an adjustment for the
-// difference, force-complete with the gap recorded, jump to the cleared ledger
-// to investigate, save the half-done session as a draft, reopen (undo) the
-// most recent recorded reconciliation, and mark every uncleared row cleared.
-type reconcileActions struct {
-	Adjust, Force, Investigate, SaveDraft, Reopen, MarkAll ui.Handler
-	HasDraft                                               bool
-}
-
-// reconcileProps is everything the reconcile-to-statement editor reads.
-type reconcileProps struct {
-	Account domain.Account
-	// Cleared is the cleared balance, already in the stated convention (positive is money you
-	// have), matching what the account card shows and what the user types off the statement.
-	Cleared  money.Money
-	Conv     reconcile.Convention
-	Session  *reconcile.Session
-	Decimals int
-	App      *appstate.App
-	// Unavailable is set when the balances could not be calculated; the form then says so
-	// and offers no way to record a reconciliation.
-	Unavailable bool
-
-	StmtBal, StmtDate ui.State[string]
-	OnStmtBal         ui.Handler
-	OnStmtDate        ui.Handler
-	Cancel            ui.Handler
-	OnRecord          ui.Handler
-	OnRefresh         func(domain.Account)
-	Actions           reconcileActions
-}
-
-// reconcileForm is the reconcile-to-statement editor. Once the difference hits
-// zero, "Record reconciliation" (OnRecord) appends the event to the account's
-// history; the form also shows the "reconciled through" status and the recent
-// history so past reconciliations are inspectable in place. While a typed
-// statement balance still disagrees with the cleared balance, the resolution
-// row (Actions) offers the legitimate ways out of the dead end.
-func reconcileForm(p reconcileProps) ui.Node {
-	if p.Unavailable {
-		return ui.CreateElement(reconcileUnavailable, p)
-	}
-	return ui.CreateElement(reconcileView, p)
-}
-
-// reconcileUnavailable is the reconcile editor when the balances could not be calculated: it says
-// so and offers only Cancel, because a difference built on a guess is worse than none. It is its
-// own component so the handler hooks of the full editor never change position when the
-// balances become available.
-func reconcileUnavailable(p reconcileProps) ui.Node {
-	return Div(css.Class("acct-edit-form"), Attr("data-testid", "reconcile-statement-mode"),
-		Div(css.Class("modal-scroll"),
-			uiw.Callout(uiw.CalloutProps{Tone: uiw.CalloutDanger, Live: uiw.CalloutLiveAlert, TestID: "reconcile-unavailable",
-				Body: Fragment(uistate.T("calculation.unavailable"))})),
-		Div(css.Class("modal-foot"),
-			Button(css.Class("btn"), Type("button"), OnClick(p.Cancel), uistate.T("action.cancel"))),
-	)
-}
-
-// reconcileView is the full reconcile editor, mounted as a component by reconcileForm.
-func reconcileView(p reconcileProps) ui.Node {
-	a, app, acts := p.Account, p.App, p.Actions
-	stmtText := strings.TrimSpace(p.StmtBal.Get())
-	stmtTyped := stmtText != ""
-	stmtMinor, stmtErr := money.ParseMinor(stmtText, p.Decimals)
-	// A figure that cannot be read is not a statement balance of zero: the difference, the resolution
-	// actions and the finish button wait until it is a number.
-	stmtInvalid := stmtTyped && stmtErr != nil
-	stmtOK := stmtTyped && stmtErr == nil
-	// The same checked subtraction the handlers use, so this view and the Finish gate cannot
-	// disagree on a figure large enough to overflow. An overflow is shown as unavailable and
-	// never counts as reconciled.
-	stmtDate := parseStatementCutoff(p.StmtDate.Get())
-	clearedStated := p.Cleared
-	if !stmtDate.IsZero() {
-		if clearedThrough, err := ledger.ClearedBalanceThrough(a, app.Transactions(), stmtDate); err == nil {
-			clearedStated = money.New(reconcile.Stated(clearedThrough.Amount, p.Conv), a.Currency)
-		}
-	}
-	result, diffErr := reconcile.DiffChecked(clearedStated.Amount, stmtMinor)
-	if diffErr != nil {
-		slog.Error("reconcile: calculate difference", "account_id", a.ID, "error", diffErr)
-		result = reconcile.Result{}
-	}
-	diffOverflow := stmtOK && diffErr != nil
-	reconciled := stmtOK && diffErr == nil && result.Reconciled
-	sym := currency.Symbol(a.Currency)
-	// Signed and thousands-grouped, like the cleared-balance figure it
-	// sits beside ("+$40.50" / "−$26,711.50"), not a bare "-26711.50".
-	diffLabel := signedDiffLabel(result.DifferenceMinor, sym, p.Decimals)
-	switch {
-	case !stmtTyped:
-		// Defer the numeric difference until a statement balance is entered (#266);
-		// a deliberately typed "0" still sets stmtTyped=true and shows the figure.
-		diffLabel = "—"
-	case stmtInvalid || diffOverflow:
-		diffLabel = uistate.T("calculation.unavailable")
-	}
-	stmtErrID := "reconcile-statement-err-" + a.ID
-	stmtErrMsg := ""
-	if stmtInvalid {
-		stmtErrMsg = uistate.T("accounts.invalidBalance")
-	}
-	unclearedTxns, laterTxns := reconcile.UnclearedThrough(a.ID, app.Transactions(), stmtDate)
-	onToggleClear := func(t domain.Transaction) {
-		p.Session.NoteBefore(t) // so Cancel can put this row back
-		if err := app.PutTransaction(t.MarkCleared(!t.Cleared, time.Now())); err != nil {
-			postAcctWriteError("mark transaction cleared", err)
-			return
-		}
-		p.OnRefresh(a) // bumps the data revision → this modal re-derives the difference
-	}
-	keyOfTxn := func(t domain.Transaction) any { return t.ID }
-	renderTxnRow := func(t domain.Transaction) ui.Node {
-		return ui.CreateElement(ReconcileTxnRow, reconcileTxnRowProps{Txn: t, OnToggle: onToggleClear})
-	}
-	// "Reconciled through" status + the recent history (newest first, capped at
-	// six rows here — the full capped history stays on the account).
-	through, hasThrough := reconcile.Through(a.Reconciliations)
-	var histRows []ui.Node
-	for i := len(a.Reconciliations) - 1; i >= 0 && len(histRows) < 6; i-- {
-		r := a.Reconciliations[i]
-		// The wrapper carries the row's test id: EntityRow renders the row itself.
-		histRows = append(histRows, Div(css.Class("acct-s3-item"), Attr("data-testid", "reconcile-history-row"),
-			uiw.EntityRow(uiw.EntityRowProps{
-				Title: uistate.CurrentPrefs().FormatDate(r.Through()),
-				Value: Fragment(
-					If(r.Forced, Span(css.Class("t-caption", tw.TextDim, "acct-recon-forced"), Attr("data-testid", "reconcile-history-forced"),
-						uistate.T("accounts.reconForcedTag", money.FormatMinor(r.DifferenceMinor, p.Decimals)))),
-					Span(fmtMoney(r.StatementBalance))),
-			}),
-		))
-	}
-
-	// Bulk "Mark all cleared" preview: what the remaining difference becomes if
-	// every uncleared row is cleared at once — so the button can promise an exact
-	// match or warn about the gap that would still stand.
-	unclearedAmounts := make([]int64, 0, len(unclearedTxns))
-	for _, t := range unclearedTxns {
-		// Stated, like Cleared. Stated is linear, so a sum of stated legs is the
-		// stated sum. Mixing a stored leg into a stated total would reintroduce the sign
-		// error.
-		unclearedAmounts = append(unclearedAmounts, reconcile.Stated(t.Amount.Amount, p.Conv))
-	}
-	bulk, bulkErr := reconcile.PreviewBulkClearChecked(clearedStated.Amount, stmtMinor, unclearedAmounts)
-	if bulkErr != nil {
-		slog.Error("reconcile: preview marking every row cleared", "account_id", a.ID, "error", bulkErr)
-		bulk = reconcile.BulkClear{Count: len(unclearedAmounts)}
-	}
-	bulkDiffLabel := signedDiffLabel(bulk.Result.DifferenceMinor, sym, p.Decimals)
-	remainingCls := "reconcile-remaining"
-	if reconciled {
-		remainingCls += " is-zero"
-	}
-	bulkPreview := uistate.T("accounts.reconMarkAllPreviewGap", bulk.Count, bulkDiffLabel)
-	switch {
-	case bulkErr != nil:
-		bulkPreview = uistate.T("calculation.unavailable")
-	case bulk.Result.Reconciled:
-		bulkPreview = uistate.T("accounts.reconMarkAllPreviewMatch", bulk.Count)
-	}
-
-	return Div(css.Class("acct-edit-form"), Attr("data-testid", "reconcile-statement-mode"),
-		Div(css.Class("modal-scroll"),
-			// Sticky math header: the statement inputs and the live remaining-
-			// difference readout stay anchored to the top while the transaction
-			// list scrolls, so the reconciliation math is always in view.
-			Div(css.Class("reconcile-header"), Attr("data-testid", "reconcile-header"),
-				If(hasThrough, P(css.Class("budget-sub", "acct-gap-below"), Attr("data-testid", "reconcile-through"),
-					uistate.T("accounts.reconThrough", uistate.CurrentPrefs().FormatDate(through)))),
-				If(acts.HasDraft, P(css.Class("t-caption", tw.TextDim, "acct-gap-below"), Attr("data-testid", "reconcile-draft-note"),
-					uistate.T("accounts.reconDraftNote"))),
-				uiw.Field(uiw.FieldProps{ID: "acct-reconcile-stmt-" + a.ID, Label: uistate.T("accounts.statementBalance"),
-					Control: func(f uiw.FieldA11y) ui.Node {
-						return Input(append([]any{css.Class("field", condName(stmtInvalid, "field-invalid")), Attr("id", f.ID), Attr("autofocus", ""),
-							Attr("data-testid", "reconcile-statement-input"), Type("number"), Step(accountedit.MoneyStep(a.Currency)),
-							Placeholder(uistate.T("accounts.statementBalancePh")), OnInput(p.OnStmtBal)},
-							append(errAttrs(stmtErrID, stmtErrMsg), uiw.FieldValue(p.StmtBal.Get()))...)...)
-					}}),
-				// The input's aria-describedby points at the message span inside the callout.
-				If(stmtInvalid, uiw.Callout(uiw.CalloutProps{Tone: uiw.CalloutDanger, Live: uiw.CalloutLiveAlert, TestID: "reconcile-statement-invalid",
-					Body: Span(Attr("id", stmtErrID), stmtErrMsg)})),
-				If(diffOverflow, uiw.Callout(uiw.CalloutProps{Tone: uiw.CalloutDanger, Live: uiw.CalloutLiveAlert, TestID: "reconcile-difference-overflow",
-					Body: Fragment(uistate.T("calculation.unavailable"))})),
-				uiw.Field(uiw.FieldProps{ID: "acct-reconcile-date-" + a.ID, Label: uistate.T("accounts.reconStmtDate"),
-					Control: func(f uiw.FieldA11y) ui.Node {
-						return Input(css.Class("field"), Attr("id", f.ID), Type("date"), Attr("data-testid", "reconcile-statement-date"),
-							AriaLabel(uistate.T("accounts.reconStmtDate")), Title(uistate.T("accounts.reconStmtDateHint")), OnInput(p.OnStmtDate), uiw.FieldValue(p.StmtDate.Get()))
-					}}),
-				P(css.Class("t-caption", tw.TextDim, "acct-gap-below"), Attr("data-testid", "reconcile-sign-hint"),
-					uistate.T(reconSignHintKey(a))),
-				Div(css.Class("reconcile-summary"),
-					Span(css.Class(tw.TextDim), uistate.T("accounts.clearedBalanceLabel"), fmtMoney(clearedStated)),
-					Span(ClassStr(remainingCls), Attr("data-testid", "reconcile-difference"),
-						uistate.T("accounts.reconRemainingLabel"), diffLabel),
-					If(reconciled, Span(css.Class(tw.TextDim), Attr("data-testid", "reconcile-confirmed"),
-						uistate.T("accounts.reconciledCheck"))),
-				),
-			),
-			// The arithmetic behind the difference. The header states a number;
-			// this states which term it is in, which is the difference between a
-			// lead and a dead end.
-			reconcileWorksheet(app, a, strings.TrimSpace(p.StmtDate.Get()), stmtMinor, stmtOK, clearedStated.Amount, len(unclearedTxns)),
-			// Standing copy: what finishing a reconciliation requires. Shown while
-			// the account isn't yet balanced, so the finish path is never a mystery.
-			If(!reconciled, P(css.Class("t-caption", tw.TextDim, "reconcile-explain"),
-				Attr("data-testid", "reconcile-explain"), uistate.T("accounts.reconExplain"))),
-			// Bulk action: clear every outstanding row at once, with a preview of the
-			// outcome. Hidden once the cleared balance already matches the statement.
-			If(len(unclearedTxns) > 0 && !reconciled, Div(css.Class("reconcile-markall"), Attr("data-testid", "reconcile-markall"),
-				Button(css.Class("btn"), Type("button"), Attr("data-testid", "reconcile-markall-btn"),
-					Title(uistate.T("accounts.reconMarkAllTitle")), OnClick(acts.MarkAll), uistate.T("accounts.reconMarkAll")),
-				If(stmtOK, Span(css.Class("reconcile-markall-preview"), Attr("data-testid", "reconcile-markall-preview"),
-					bulkPreview)))),
-			If(len(laterTxns) > 0 && !stmtDate.IsZero(), P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "reconcile-later-excluded"),
-				uistate.T("accounts.reconLaterExcluded", len(laterTxns), uistate.CurrentPrefs().FormatDate(stmtDate)))),
-			If(len(unclearedTxns) > 0, Div(css.Class("acct-block-above"),
-				P(css.Class("t-caption"), uistate.T("accounts.unclearedHeading")),
-				Div(css.Class("rows"), MapKeyed(unclearedTxns, keyOfTxn, renderTxnRow)))),
-			If(len(unclearedTxns) == 0 && !reconciled,
-				P(css.Class("muted"), uistate.T("accounts.noUncleared"))),
-			// The way out of a stuck difference: adjustment /
-			// investigate / force-complete, offered once a balance is typed.
-			If(stmtOK && !reconciled, Div(css.Class("acct-block-above"),
-				uiw.Callout(uiw.CalloutProps{Tone: uiw.CalloutWarn, TestID: "reconcile-resolve",
-					Body: Fragment(
-						P(uistate.T("accounts.reconResolveHint")),
-						Div(css.Class("acct-recon-actions"),
-							uiw.ToolButton(uiw.ToolButtonProps{Label: uistate.T("accounts.reconAdjustAction"), TestID: "reconcile-adjust"}, OnClick(acts.Adjust)),
-							uiw.ToolButton(uiw.ToolButtonProps{Label: uistate.T("accounts.reconInvestigate"), TestID: "reconcile-investigate"}, OnClick(acts.Investigate)),
-							uiw.ToolButton(uiw.ToolButtonProps{Label: uistate.T("accounts.reconForceAction"), TestID: "reconcile-force"}, OnClick(acts.Force)))),
-				}))),
-			If(len(histRows) > 0, Div(css.Class("acct-block-above"),
-				Attr("data-testid", "reconcile-history"),
-				Div(css.Class("acct-recon-hist-head"),
-					P(css.Class("t-caption"), uistate.T("accounts.reconHistoryHeading")),
-					Button(css.Class("btn"), Type("button"), Attr("data-testid", "reconcile-reopen"),
-						OnClick(acts.Reopen), uistate.T("accounts.reconReopenAction"))),
-				Div(css.Class("rows"), histRows))),
-		),
-		Div(css.Class("modal-foot"),
-			If((stmtTyped || p.Session.Touched()) && !reconciled,
-				Button(css.Class("btn"), Type("button"), Attr("data-testid", "reconcile-save-draft"),
-					OnClick(acts.SaveDraft), uistate.T("accounts.reconSaveDraft"))),
-			Button(css.Class("btn"), Type("button"), OnClick(p.Cancel), uistate.T("action.cancel")),
-			// Finish is the footer's primary action once the difference is zero, as Save is on Update value.
-			If(reconciled, Button(css.Class("btn btn-primary"), Type("button"), Attr("data-testid", "reconcile-done"),
-				OnClick(p.OnRecord), uistate.T("accounts.reconFinishAction"))),
-		),
 	)
 }
 

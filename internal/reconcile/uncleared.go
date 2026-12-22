@@ -9,13 +9,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
-// Uncleared returns the transactions of one account that are not cleared yet, in their given order.
-// The reconcile list, the "Mark all cleared" action and its preview all read this one selection.
-func Uncleared(accountID string, txns []domain.Transaction) []domain.Transaction {
-	inPeriod, _ := UnclearedThrough(accountID, txns, time.Time{})
-	return inPeriod
-}
-
 // UnclearedThrough partitions an account's uncleared transactions into those
 // dated on or before through (inPeriod) and those strictly after through
 // (afterPeriod), by UTC calendar day. A zero through places all in inPeriod (#60).

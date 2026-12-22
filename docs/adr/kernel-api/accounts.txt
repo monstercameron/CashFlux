@@ -4,6 +4,7 @@ const ProblemArchived
 const ProblemCurrencyFixed
 const ProblemCustom
 const ProblemDefaultArchived
+const ProblemDifference
 const ProblemFutureBalance
 const ProblemGroupName
 const ProblemHandleTaken
@@ -13,6 +14,7 @@ const ProblemInstitutionName
 const ProblemKindFixed
 const ProblemMissing
 const ProblemNegative
+const ProblemNotOnStatement
 const ProblemRange
 const ProblemShares
 const ProblemUnusable
@@ -49,6 +51,25 @@ SetHouseholdDefault(ctx context.Context, accountID string) (kernel.Receipt, erro
 // SetMemberDefault does the same for one member, ahead of the household's choice.
 SetMemberDefault(ctx context.Context, memberID, accountID string) (MemberDefault, error)
 
+// Reconciliation compares an account with a statement. Without one it takes up the unfinished
+// reconciliation, if there is one.
+Reconciliation(ctx context.Context, accountID string, statement *Statement) (Reconciliation, error)
+// SetCleared ticks transactions as being on the statement, or takes the tick away.
+SetCleared(ctx context.Context, accountID string, cleared bool, transactionIDs ...string) (kernel.Receipt, error)
+// AdjustToStatement books the difference that is left, so that the account matches.
+AdjustToStatement(ctx context.Context, accountID string, adjustment Adjustment) (kernel.Receipt, error)
+// FinishReconciliation records that the account matches the statement, or that the person
+// accepts the difference. Balance corrections up to that day are replaced by it.
+FinishReconciliation(ctx context.Context, accountID string, finish Finish) (Finished, error)
+// KeepStatement stores a half done reconciliation for later.
+KeepStatement(ctx context.Context, accountID string, statement Statement) (kernel.Receipt, error)
+// CancelReconciliation takes back the rows that were ticked and the adjustments that were
+// booked since the form opened.
+CancelReconciliation(ctx context.Context, accountID string, ticked, booked []string) (kernel.Receipt, error)
+// ReopenReconciliation takes the last finished reconciliation back into work. day is the one
+// the person sees as the last.
+ReopenReconciliation(ctx context.Context, accountID string, day time.Time) (kernel.Receipt, error)
+
 // GroupForm returns what the form for a group shows. An empty id is a new group.
 GroupForm(ctx context.Context, groupID string) (GroupForm, error)
 // AddGroup creates a group at the end of the list. Its accounts leave their previous groups.
@@ -66,6 +87,14 @@ AddInstitution(ctx context.Context, draft InstitutionDraft) (kernel.Receipt, err
 EditInstitution(ctx context.Context, edit InstitutionEdit) (kernel.Receipt, error)
 // RemoveInstitution deletes an institution and takes it off its accounts.
 RemoveInstitution(ctx context.Context, institutionID string) (kernel.Receipt, error)
+}
+type Adjustment struct {
+// EntryID comes from kernel.NewID. A new one is needed for the next adjustment.
+EntryIDstring
+StatementStatement
+// Difference is the one the person saw. The command is refused when it is another one now.
+Differencemoney.Money
+Descriptionstring
 }
 type Balance struct {
 AccountIDstring
@@ -108,6 +137,18 @@ Draft
 Stampkernel.Stamp
 // Balance corrects the balance in the same step. Nil leaves it as it is.
 Balance*BalanceUpdate
+}
+type Finish struct {
+StatementStatement
+// Accepted is the difference the person chose to leave unexplained. Without it the ticked
+// transactions have to match the statement.
+Accepted*money.Money
+}
+type Finished struct {
+kernel.Receipt
+Daytime.Time
+// Replaced is how many balance corrections the statement made unnecessary.
+Replacedint
 }
 type Form struct {
 Edit
@@ -185,4 +226,62 @@ Memberstring
 type Owner struct {
 IDstring
 Namestring
+}
+type Reconciled struct {
+Daytime.Time
+Balancemoney.Money
+// Difference is what was left unexplained when it was finished anyway.
+Differencemoney.Money
+Forcedbool
+}
+type Reconciliation struct {
+AccountIDstring
+Accountstring
+Currencystring
+StatementStatement
+// Resumed is set when the statement is the one of an unfinished reconciliation.
+Resumedbool
+
+// Cleared is what the transactions add up to that are ticked as being on a statement.
+Clearedmoney.Money
+// Difference is what the statement has more than Cleared. It means something only when
+// Compared is set. Matches is set when there is none.
+Differencemoney.Money
+Comparedbool
+Matchesbool
+
+// Open are the transactions up to the day that are not ticked yet, oldest first, Outstanding
+// is what they add up to, and Later is how many come after the day. DifferenceIfAll is what
+// would remain with all of Open ticked.
+Open[]StatementRow
+Outstandingmoney.Money
+Laterint
+DifferenceIfAllmoney.Money
+
+PeriodStatementPeriod
+History[]Reconciled
+CanEditbool
+}
+type Statement struct {
+// Balance is nil until it is typed in.
+Balance*money.Money
+Daytime.Time
+}
+type StatementPeriod struct {
+// First is the first day, or zero before the first reconciliation.
+Firsttime.Time
+Openingmoney.Money
+Inmoney.Money
+Outmoney.Money
+Transfersmoney.Money
+Correctionsmoney.Money
+Closingmoney.Money
+}
+type StatementRow struct {
+IDstring
+Daytime.Time
+Descriptionstring
+Payeestring
+// Amount is what it does to the balance as a person reads it.
+Amountmoney.Money
 }

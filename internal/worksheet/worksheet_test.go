@@ -21,10 +21,10 @@ var (
 	julyEnd   = d(2026, time.August, 1)
 )
 
-func chk(openingMinor int64, recs ...domain.Reconciliation) domain.Account {
+func chk(openingMinor int64) domain.Account {
 	return domain.Account{
 		ID: "chk", Name: "SCCU Checkings", Class: domain.ClassAsset, Type: domain.TypeChecking,
-		Currency: "USD", OpeningBalance: money.New(openingMinor, "USD"), Reconciliations: recs,
+		Currency: "USD", OpeningBalance: money.New(openingMinor, "USD"),
 	}
 }
 
@@ -33,16 +33,11 @@ func row(id string, minor int64, day int) domain.Transaction {
 		Amount: money.New(minor, "USD"), Date: d(2026, time.July, day)}
 }
 
-func statement(minor int64, day int) domain.Reconciliation {
-	on := d(2026, time.July, day)
-	return domain.Reconciliation{At: on, StatementDate: on, StatementBalance: money.New(minor, "USD")}
-}
-
 // C690's acceptance case: July checking, opening $3,210.20, closing $4,493.95.
 // The worksheet's job is to show the arithmetic that gets from one to the other
 // and land on zero left over.
 func TestJulyCheckingAddsUp(t *testing.T) {
-	acc := chk(321020, statement(449395, 31))
+	acc := chk(321020)
 	txns := []domain.Transaction{
 		row("salary", 500000, 3),
 		row("rent", -220000, 5),
@@ -63,15 +58,6 @@ func TestJulyCheckingAddsUp(t *testing.T) {
 	}
 	if l.Computed != 449395 {
 		t.Errorf("Computed = %d, want the statement's 449395", l.Computed)
-	}
-	if !l.HasStatement || l.Residual != 0 {
-		t.Errorf("Residual = %d (hasStatement=%v), want a clean zero", l.Residual, l.HasStatement)
-	}
-	if !l.Explained() {
-		t.Errorf("Explained = false on a line that balances exactly")
-	}
-	if len(r.Unexplained()) != 0 {
-		t.Errorf("Unexplained = %+v, want none", r.Unexplained())
 	}
 }
 
@@ -163,52 +149,6 @@ func TestOnlyThePeriodCountsAsMovement(t *testing.T) {
 	}
 }
 
-// A gap the ledger cannot explain is stated once, as a number to go looking for,
-// rather than implied by two figures that disagree in different places.
-func TestAResidualIsStatedOnce(t *testing.T) {
-	acc := chk(100000, statement(150000, 31))
-	l := Build([]domain.Account{acc}, []domain.Transaction{row("pay", 40000, 4)}, julyStart, julyEnd).Lines[0]
-
-	if l.Computed != 140000 {
-		t.Errorf("Computed = %d, want 140000", l.Computed)
-	}
-	if l.Residual != 10000 {
-		t.Errorf("Residual = %d, want the missing 10000", l.Residual)
-	}
-	if l.Explained() {
-		t.Errorf("Explained = true with $100 unaccounted for")
-	}
-}
-
-// No statement covering the period means there is nothing to disagree with, and
-// a residual of zero would be a claim rather than an absence.
-func TestNoStatementMeansNoResidualClaim(t *testing.T) {
-	acc := chk(100000, statement(999999, 31))
-	// The statement is July's; the worksheet is August's.
-	l := Build([]domain.Account{acc}, nil, d(2026, time.August, 1), d(2026, time.September, 1)).Lines[0]
-
-	if l.HasStatement {
-		t.Errorf("HasStatement = true for a statement outside the period")
-	}
-	if l.Residual != 0 {
-		t.Errorf("Residual = %d, want 0 when there is nothing to compare against", l.Residual)
-	}
-	if !l.Explained() {
-		t.Errorf("Explained = false where no statement disagrees")
-	}
-}
-
-// A period can hold two statements — a card closing mid-month and again at month
-// end. The one that closes the period is the one to check the closing figure
-// against.
-func TestTheLastStatementInThePeriodWins(t *testing.T) {
-	acc := chk(0, statement(11111, 10), statement(22222, 28))
-	l := Build([]domain.Account{acc}, nil, julyStart, julyEnd).Lines[0]
-	if l.Statement != 22222 {
-		t.Errorf("Statement = %d, want the later one", l.Statement)
-	}
-}
-
 // A debt's line reads the way the account card and the reconcile dialog read it,
 // whichever sign the account happens to store — otherwise the worksheet is a
 // fourth convention in an app that already had two.
@@ -257,43 +197,5 @@ func TestAccountsAreKeptApart(t *testing.T) {
 	r := Build([]domain.Account{a, b}, txns, julyStart, julyEnd)
 	if r.Lines[0].In != 10000 || r.Lines[1].In != 500 {
 		t.Errorf("in = %d / %d, want 10000 and 500", r.Lines[0].In, r.Lines[1].In)
-	}
-}
-
-// Found by an adversarial pass: Build only finds a statement already recorded in
-// the account's history, but the statement a person is TYPING into the reconcile
-// dialog is not recorded until they press Record. So the residual — the whole
-// reason to show a worksheet during a reconciliation — could not appear until
-// after the reconciliation was over.
-func TestTheResidualWorksAgainstAStatementBeingTyped(t *testing.T) {
-	// Last reconciled through June 30; the user is now typing July's statement.
-	acc := chk(321020, domain.Reconciliation{
-		At: d(2026, time.June, 30), StatementDate: d(2026, time.June, 30),
-		StatementBalance: money.New(321020, "USD"),
-	})
-	txns := []domain.Transaction{row("pay", 40000, 4)}
-
-	l := Build([]domain.Account{acc}, txns, julyStart, julyEnd).Lines[0]
-	if l.HasStatement {
-		t.Fatalf("fixture should have no July statement recorded yet")
-	}
-	if l.Computed != 361020 {
-		t.Fatalf("Computed = %d, want 361020", l.Computed)
-	}
-
-	// The dialog hands over what is being typed: $3,640.20, a $30 gap.
-	got := l.AgainstStatement(364020)
-	if !got.HasStatement {
-		t.Errorf("HasStatement = false after being handed a statement")
-	}
-	if got.Residual != 3000 {
-		t.Errorf("Residual = %d, want the $30 gap", got.Residual)
-	}
-	if got.Explained() {
-		t.Errorf("Explained = true with $30 unaccounted for")
-	}
-	// And an exact match reconciles.
-	if exact := l.AgainstStatement(361020); !exact.Explained() || exact.Residual != 0 {
-		t.Errorf("an exact statement did not reconcile: %+v", exact)
 	}
 }

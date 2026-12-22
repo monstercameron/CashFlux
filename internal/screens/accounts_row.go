@@ -766,35 +766,6 @@ func accountDetailsPanel(props accountDetailsPanelProps) ui.Node {
 	)
 }
 
-// reconcileTxnRowProps holds the data and callback for a single uncleared
-// transaction row inside the reconcile-to-statement panel.
-type reconcileTxnRowProps struct {
-	Txn domain.Transaction
-	// OnToggle is a plain func — never an On* hook — so the parent can pass it
-	// into MapKeyed without violating the no-On*-in-loop rule (CLAUDE.md §gotchas).
-	OnToggle func(domain.Transaction)
-}
-
-// ReconcileTxnRow renders a single uncleared transaction for the reconcile panel. It
-// owns its click handler, and its "Mark cleared" button label doubles as a status badge.
-func ReconcileTxnRow(props reconcileTxnRowProps) ui.Node {
-	t := props.Txn
-	toggle := ui.UseEvent(Prevent(func() { props.OnToggle(t) }))
-	return Div(css.Class("row"), Attr("data-testid", "reconcile-txn-row"), Attr("data-id", t.ID),
-		Div(css.Class("row-main"),
-			Span(css.Class("row-desc"), t.Desc),
-			Span(css.Class("row-meta"), uistate.CurrentPrefs().FormatDate(t.Date)),
-		),
-		// Standard accounting figure — "$807.45" / "($620.00)" — to match the rest
-		// of the app, not a bare "807.45" / "-620.00".
-		Span(ClassStr("fig "+amountClass(t.Amount)), fmtMoney(t.Amount)),
-		Button(css.Class("btn"), Type("button"),
-			Attr("data-testid", "reconcile-txn-clear-btn"),
-			Title(uistate.T("accounts.markClearedTitle")),
-			OnClick(toggle), uistate.T("transactions.markCleared")),
-	)
-}
-
 // ownerShareRowProps carries data and the callback for one member's percentage
 // field in the fractional-ownership sub-form.
 type ownerShareRowProps struct {

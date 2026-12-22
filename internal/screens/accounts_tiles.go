@@ -109,10 +109,8 @@ func accountRowKey(ac domain.Account) any { return ac.ID }
 type acctRowCallbacks struct {
 	OnDelete  func(string)
 	OnArchive func(domain.Account)
-	// OnRefresh marks the account's balance as confirmed today and posts a notice. OnRerender only
-	// redraws the surface; the reconcile panel uses it after a change that needs no stamp.
+	// OnRefresh marks the account's balance as confirmed today and posts a notice.
 	OnRefresh               func(domain.Account)
-	OnRerender              func(domain.Account)
 	OnTransfer              func(fromID, toID, amountStr, dateStr, desc string) bool
 	OnSetDefaultHousehold   func(string)
 	OnClearDefaultHousehold func()
@@ -179,7 +177,6 @@ func buildAcctRowCallbacks(app *appstate.App) acctRowCallbacks {
 				uistate.PostNotice(uistate.T("accounts.markUpdatedToast", ac.Name), false)
 			}
 		},
-		OnRerender:              func(domain.Account) { uistate.BumpDataRevision() },
 		OnSetDefaultHousehold:   func(accountID string) { setHouseholdDefault(accountID) },
 		OnClearDefaultHousehold: func() { setHouseholdDefault("") },
 		OnSetDefaultMember:      setMemberDefault,

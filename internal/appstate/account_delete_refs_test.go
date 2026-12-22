@@ -170,30 +170,6 @@ func TestBulkMutateRestoresSuppressionAfterAPanic(t *testing.T) {
 	}
 }
 
-func TestRecordReconciliationChangesNothingWhenTheAccountCannotBeSaved(t *testing.T) {
-	at := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
-	app := newApp(t, false)
-	if err := app.PutAccount(acctCovAsset("chk", "Checking", 100000, at)); err != nil {
-		t.Fatal(err)
-	}
-	acctCovCheckpoint(t, app, "cp1", "chk", 5000, at)
-	// An account an older build left unnamed cannot be saved through validation.
-	broken := storedAccount(app, "chk")
-	broken.Name = ""
-	if err := app.Store().PutAccount(broken); err != nil {
-		t.Skipf("store refuses an unnamed account: %v", err)
-	}
-	if _, err := app.RecordReconciliation("chk", domain.Reconciliation{At: at.AddDate(0, 0, 1), StatementBalance: money.New(105000, "USD")}); err == nil {
-		t.Fatal("RecordReconciliation succeeded for an account that does not validate")
-	}
-	if _, ok, _ := app.Store().GetTransaction("cp1"); !ok {
-		t.Fatal("the checkpoint was retired although the reconciliation was not recorded")
-	}
-	if got := storedAccount(app, "chk"); len(got.Reconciliations) != 0 {
-		t.Fatalf("reconciliations = %+v, want none", got.Reconciliations)
-	}
-}
-
 func TestWithoutTriggersRestoresThePauseAfterAPanicAndIgnoresANilFunc(t *testing.T) {
 	app := newApp(t, false)
 	func() {

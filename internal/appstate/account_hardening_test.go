@@ -12,7 +12,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/sweep"
 )
 
@@ -339,58 +338,12 @@ func acceptedDocBytes(name string) []byte {
 	return []byte("%PDF-1.4 data")
 }
 
-func TestPostReconcileAdjustmentGuards(t *testing.T) {
-	at := time.Date(2026, 3, 20, 15, 45, 0, 0, time.UTC)
-	app := newTestAppAt(t, at)
-	if err := app.PutAccount(refsAccount("acc")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := app.PostReconcileAdjustment("acc", 0, reconcile.AsStated, "Adjustment"); err == nil {
-		t.Error("a zero difference posted a row")
-	}
-	first, err := app.PostReconcileAdjustmentOnce("acc", "key-1", 2500, reconcile.AsStated, "Adjustment")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !first.Date.Equal(time.Date(2026, 3, 20, 0, 0, 0, 0, time.UTC)) {
-		t.Errorf("row dated %v, want the start of the day", first.Date)
-	}
-	again, err := app.PostReconcileAdjustmentOnce("acc", "key-1", 2500, reconcile.AsStated, "Adjustment")
-	if err != nil || again.ID != first.ID {
-		t.Fatalf("retry = %+v, %v; want the first row back", again, err)
-	}
-	if n := len(app.Transactions()); n != 1 {
-		t.Fatalf("%d rows after a retried action, want 1", n)
-	}
-	if _, err := app.PostReconcileAdjustmentOnce("acc", "key-2", 100, reconcile.AsStated, "Adjustment"); err != nil {
-		t.Fatal(err)
-	}
-	if n := len(app.Transactions()); n != 2 {
-		t.Fatalf("%d rows after a second action, want 2", n)
-	}
-
-	acc := storedAccount(app, "acc")
-	acc.Archived = true
-	if err := app.PutAccount(acc); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := app.PostReconcileAdjustment("acc", 100, reconcile.AsStated, "Adjustment"); err == nil {
-		t.Error("an archived account was adjusted")
-	}
-	asViewer(app)
-	if _, err := app.PostReconcileAdjustment("acc", 100, reconcile.AsStated, "Adjustment"); !errors.Is(err, ErrReadOnly) {
-		t.Errorf("viewer adjustment = %v, want ErrReadOnly", err)
-	}
-}
-
 func TestAccountMethodsOnAMissingAppReturnAnError(t *testing.T) {
 	var app *App
 	now := time.Now()
 	calls := map[string]func() error{
 		"PutAccount":       func() error { return app.PutAccount(refsAccount("a")) },
 		"SetDefaultMember": func() error { return app.SetDefaultMember("m") },
-		"Record":           func() error { _, err := app.RecordReconciliation("a", domain.Reconciliation{}); return err },
-		"Adjust":           func() error { _, err := app.PostReconcileAdjustment("a", 1, reconcile.AsStated, "x"); return err },
 		"Transfer": func() error {
 			_, _, err := app.CreateTransferPair(TransferParams{FromAccountID: "a", ToAccountID: "b", AmountMinor: 1})
 			return err

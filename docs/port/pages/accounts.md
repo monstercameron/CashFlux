@@ -25,7 +25,7 @@ There are no route parameters. Other places open the page with a dialog already 
 6. **Archived accounts**, when asked for.
 7. **How these numbers are calculated**, when asked for.
 
-A **row** shows icon, name, type, owner, institution, last four digits, balance, how old the balance is, and badges (old, primary, locked, credit used, minimum due, excluded, over its limit). **Details** adds money in and out this period, a balance chart (90 days, 12 months, everything) with the expected line for the next 90 days, the lowest balance expected in 30 days, change in value for holdings, how a card's bill is paid, money set aside for goals, custom fields, notes, documents, and what repeats on the account.
+A **row** shows icon, name, type, owner, institution, balance, how old the balance is, and badges (old, primary, locked, credit used, minimum due, excluded, over its limit). **Details** adds money in and out this period, a balance chart (90 days, 12 months, everything) with the expected line for the next 90 days, the lowest balance expected in 30 days, change in value for holdings, how a card's bill is paid, money set aside for goals, custom fields, notes, documents, and what repeats on the account.
 
 **Services** are accounts for things like insurance or a phone contract: they have a due date and no balance.
 
@@ -33,7 +33,7 @@ A **row** shows icon, name, type, owner, institution, last four digits, balance,
 
 | Action | Rules |
 | --- | --- |
-| Add | Name, type, currency, opening balance, owner, group, institution, last four digits. Debts add credit limit, rate, minimum payment, due day, statement day. Savings and investments add yield, lock date, minimum balance. Custom fields and notes. |
+| Add | Name, type, currency, opening balance, owner, institution. Debts add credit limit, rate, minimum payment, due day, statement day. Savings and investments add yield, lock date, minimum balance. Custom fields and notes. |
 | Edit | As add. The currency is fixed once anything is recorded in it. The type cannot turn an asset into a debt once a debt payment names it. |
 | Set the balance | Type today's balance. The difference is booked as a correction on that day; earlier days stay as they were. Setting it again the same day replaces the correction. |
 | Mark updated, mark all updated | "The balance is still right." Only the date changes. Undo restores the dates. |
@@ -73,8 +73,8 @@ Escape clears the search and closes dialogs. The page has no shortcuts of its ow
 ## Defects and confusing behaviour
 
 - Fixed, #505: deleting left things behind; group and institution forms overwrote each other; templates changed elsewhere were not shown.
-- Editing an account and its balance in one form is saved in two steps.
-- "Mark all cleared" and leaving a reconciliation write row by row, so a failure leaves some rows done.
+- Fixed, #506: a corrected balance could come out wrong next to future transactions; details and balance were saved in two steps; a form overwrote changes made elsewhere.
+- Fixed, #513: ticking and leaving a reconciliation wrote row by row; a finished one could stop matching; reopening twice took off two; a statement from the future was accepted.
 - Marking the bill as paid after a transfer is a second write; when it fails nobody is told.
 - An automatic sweep remembers that it ran after it moved the money. Two open tabs, or a crash in between, can move it twice.
 - Document reminders are created one by one, always in English.

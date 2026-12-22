@@ -5,6 +5,7 @@ package accounts
 
 import (
 	"context"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -40,6 +41,25 @@ type API interface {
 	SetHouseholdDefault(ctx context.Context, accountID string) (kernel.Receipt, error)
 	// SetMemberDefault does the same for one member, ahead of the household's choice.
 	SetMemberDefault(ctx context.Context, memberID, accountID string) (MemberDefault, error)
+
+	// Reconciliation compares an account with a statement. Without one it takes up the unfinished
+	// reconciliation, if there is one.
+	Reconciliation(ctx context.Context, accountID string, statement *Statement) (Reconciliation, error)
+	// SetCleared ticks transactions as being on the statement, or takes the tick away.
+	SetCleared(ctx context.Context, accountID string, cleared bool, transactionIDs ...string) (kernel.Receipt, error)
+	// AdjustToStatement books the difference that is left, so that the account matches.
+	AdjustToStatement(ctx context.Context, accountID string, adjustment Adjustment) (kernel.Receipt, error)
+	// FinishReconciliation records that the account matches the statement, or that the person
+	// accepts the difference. Balance corrections up to that day are replaced by it.
+	FinishReconciliation(ctx context.Context, accountID string, finish Finish) (Finished, error)
+	// KeepStatement stores a half done reconciliation for later.
+	KeepStatement(ctx context.Context, accountID string, statement Statement) (kernel.Receipt, error)
+	// CancelReconciliation takes back the rows that were ticked and the adjustments that were
+	// booked since the form opened.
+	CancelReconciliation(ctx context.Context, accountID string, ticked, booked []string) (kernel.Receipt, error)
+	// ReopenReconciliation takes the last finished reconciliation back into work. day is the one
+	// the person sees as the last.
+	ReopenReconciliation(ctx context.Context, accountID string, day time.Time) (kernel.Receipt, error)
 
 	// GroupForm returns what the form for a group shows. An empty id is a new group.
 	GroupForm(ctx context.Context, groupID string) (GroupForm, error)
@@ -161,4 +181,9 @@ const (
 	ProblemKindFixed     = "accounts.problem.kindFixed"
 	ProblemArchived      = "accounts.problem.archived"
 	ProblemFutureBalance = "accounts.problem.futureBalance"
+
+	// ProblemNotOnStatement has the description of the transaction as its argument,
+	// ProblemDifference the money that is unexplained.
+	ProblemNotOnStatement = "accounts.problem.notOnStatement"
+	ProblemDifference     = "accounts.problem.difference"
 )

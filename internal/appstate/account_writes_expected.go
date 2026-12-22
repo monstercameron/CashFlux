@@ -14,7 +14,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/validate"
 )
@@ -380,34 +379,6 @@ func sameJSON(a, b any) bool {
 	left, err1 := json.Marshal(a)
 	right, err2 := json.Marshal(b)
 	return err1 == nil && err2 == nil && string(left) == string(right)
-}
-
-// accountConvention is how the account stores its balance at rest, taken from its fixed liability
-// sign rather than inferred from balances, so a corrected opening balance or a card in credit
-// never flips the sign a typed figure is booked with.
-func accountConvention(account domain.Account) reconcile.Convention {
-	switch {
-	case !account.IsLiability():
-		return reconcile.AsStated
-	case account.InflowSign() < 0:
-		return reconcile.PositiveOwed
-	default:
-		return reconcile.NegativeOwed
-	}
-}
-
-func storedBalance(stated int64, convention reconcile.Convention) (int64, error) {
-	if convention == reconcile.PositiveOwed {
-		return checkedNegate(stated)
-	}
-	return stated, nil
-}
-
-func checkedNegate(v int64) (int64, error) {
-	if v == math.MinInt64 {
-		return 0, fmt.Errorf("balance update: amount is outside the supported range")
-	}
-	return -v, nil
 }
 
 func checkedAdd(a, b int64) (int64, error) {

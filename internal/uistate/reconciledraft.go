@@ -16,12 +16,6 @@ import (
 // key per account, so an interrupted reconciliation can resume later — and the
 // "continue where I left off" surface can list it.
 
-// SaveReconcileDraft persists an in-progress reconciliation's statement balance
-// (the raw typed string) and ISO closing date for the account.
-func SaveReconcileDraft(accountID, balance, dateISO string) {
-	KVSet(reconcile.DraftKey(accountID), balance+"|"+dateISO)
-}
-
 // LoadReconcileDraft returns the saved draft for the account and whether one
 // exists.
 func LoadReconcileDraft(accountID string) (balance, dateISO string, ok bool) {
@@ -32,7 +26,3 @@ func LoadReconcileDraft(accountID string) (balance, dateISO string, ok bool) {
 	balance, dateISO, _ = strings.Cut(raw, "|")
 	return balance, dateISO, balance != "" || dateISO != ""
 }
-
-// ClearReconcileDraft removes the account's saved draft (called when a
-// reconciliation is recorded, force-completed, or explicitly discarded).
-func ClearReconcileDraft(accountID string) { KVSet(reconcile.DraftKey(accountID), "") }

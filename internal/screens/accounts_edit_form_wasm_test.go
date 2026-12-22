@@ -306,3 +306,71 @@ func TestAccountEditFormReconcileShowsTheWorksheetAndAWarningForADifference(t *t
 		t.Fatal("the worksheet is not a list of facts")
 	}
 }
+
+// TestAccountEditFormReconcileFinishesAndReopens ticks the only row, finishes, and takes the finish
+// back from a fresh dialog.
+func TestAccountEditFormReconcileFinishesAndReopens(t *testing.T) {
+	app := primaryAccountsGoalsApp(t)
+	checking := checkingFixture("checking", "Checking", 10000)
+	if err := app.PutAccount(checking); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.PutTransaction(domain.Transaction{ID: "t1", AccountID: checking.ID, Date: time.Now(), Desc: "Coffee", Amount: money.New(-500, "USD")}); err != nil {
+		t.Fatal(err)
+	}
+	closed := 0
+	open := func() *render.Fixture {
+		f := render.New(t, render.WithQueuedScheduler())
+		f.Render(ui.CreateElement(AccountEditForm, AccountEditFormProps{
+			AccountID: checking.ID, Mode: uistate.AcctEditModeReconcile, OnDone: func() { closed++ }}))
+		f.Stabilize()
+		return f
+	}
+
+	f := open()
+	byTestID(f, "input", "reconcile-statement-input").Input("95")
+	f.Stabilize()
+	byTestID(f, "button", "reconcile-txn-clear-btn").Click()
+	f.Stabilize()
+	byTestID(f, "button", "reconcile-done").Click()
+	f.Stabilize()
+	if got := editFormAccount(t, app, checking.ID).Reconciliations; closed != 1 || len(got) != 1 || got[0].StatementBalance.Amount != 9500 {
+		t.Fatalf("closed %d times with history %+v, want one record of 95.00", closed, got)
+	}
+	f.Cleanup()
+
+	f = open()
+	defer f.Cleanup()
+	byTestID(f, "button", "reconcile-reopen").Click()
+	f.Stabilize()
+	if got := editFormAccount(t, app, checking.ID).Reconciliations; len(got) != 0 {
+		t.Fatalf("history after reopening = %+v, want none", got)
+	}
+	if byTestID(f, "button", "reconcile-done") == nil {
+		t.Fatalf("the reopened balance is not filled in again: %s", f.Text())
+	}
+}
+
+// TestAccountEditFormReconcileExplainsAFutureStatementDay checks that the boxes stay when the day
+// cannot be right.
+func TestAccountEditFormReconcileExplainsAFutureStatementDay(t *testing.T) {
+	app := primaryAccountsGoalsApp(t)
+	checking := checkingFixture("checking", "Checking", 10000)
+	if err := app.PutAccount(checking); err != nil {
+		t.Fatal(err)
+	}
+	f := render.New(t, render.WithQueuedScheduler())
+	defer f.Cleanup()
+	f.Render(ui.CreateElement(AccountEditForm, AccountEditFormProps{AccountID: checking.ID, Mode: uistate.AcctEditModeReconcile}))
+	f.Stabilize()
+
+	byTestID(f, "input", "reconcile-statement-input").Input("100")
+	byTestID(f, "input", "reconcile-statement-date").Input(time.Now().AddDate(0, 0, 9).Format("2006-01-02"))
+	f.Stabilize()
+	if byTestID(f, "div", "reconcile-statement-problem") == nil || byTestID(f, "input", "reconcile-statement-date") == nil {
+		t.Fatalf("a day in the future is not explained next to its box: %s", f.Text())
+	}
+	if byTestID(f, "button", "reconcile-done") != nil {
+		t.Fatal("a statement from the future can be finished")
+	}
+}
