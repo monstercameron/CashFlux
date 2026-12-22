@@ -56,7 +56,9 @@ type shape struct {
 	by     transactions.By
 }
 
-// evidence is the tools and below them the list, or why there is nothing in it.
+// evidence is the tools and below them the days of the month and the list, or why there is nothing in
+// it. The tools come first: they are what people reach for, the filters are for the days too, and a
+// search takes the days away, which must not move the field somebody types in.
 func (p *ledger) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	now := func(t *rx.Track) shape {
 		s := s(t)
@@ -64,8 +66,8 @@ func (p *ledger) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	}
 	return h.IfElse(func(t *rx.Track) bool { return s(t).found() == nothingYet }, p.empty, func(ctx context.Context) h.Node {
 		return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
-			func(ctx context.Context) h.Node { return p.stripOf(ctx, s) },
 			func(ctx context.Context) h.Node { return p.tools(ctx, s) },
+			func(ctx context.Context) h.Node { return p.stripOf(ctx, s) },
 			func(context.Context) h.Node {
 				return h.Key(now, func(ctx context.Context, now shape) h.Node { return p.shown(ctx, now, s) })
 			},
