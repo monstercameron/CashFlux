@@ -70,13 +70,6 @@ func TestCreateFreshnessReminderTask(t *testing.T) {
 func TestDeleteEntities(t *testing.T) {
 	a := newApp(t, false)
 
-	if err := a.PutMember(domain.Member{ID: "m1", Name: "Alice"}); err != nil {
-		t.Fatalf("PutMember: %v", err)
-	}
-	if err := a.DeleteMember("m1"); err != nil {
-		t.Fatalf("DeleteMember: %v", err)
-	}
-
 	if err := a.PutCategory(domain.Category{ID: "c1", Name: "Food", Kind: domain.KindExpense}); err != nil {
 		t.Fatalf("PutCategory: %v", err)
 	}

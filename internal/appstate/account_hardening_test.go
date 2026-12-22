@@ -52,8 +52,7 @@ func TestTransfersRefuseArchivedAccounts(t *testing.T) {
 func TestAccountMethodsOnAMissingAppReturnAnError(t *testing.T) {
 	var app *App
 	calls := map[string]func() error{
-		"PutAccount":       func() error { return app.PutAccount(refsAccount("a")) },
-		"SetDefaultMember": func() error { return app.SetDefaultMember("m") },
+		"PutAccount": func() error { return app.PutAccount(refsAccount("a")) },
 		"Transfer": func() error {
 			_, _, err := app.CreateTransferPair(TransferParams{FromAccountID: "a", ToAccountID: "b", AmountMinor: 1})
 			return err

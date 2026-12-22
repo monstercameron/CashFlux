@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 
+// Package settle works out who owes whom over shared costs and payments, and the payments that bring
+// everyone to even. formal/lean/CashFlux/Settle.lean proves that they do, to the last cent.
 package settle
 
 import (

@@ -51,16 +51,6 @@ func Valid(r domain.MemberRole) bool {
 	}
 }
 
-// ParseRole converts a raw string (e.g. from a form input or import) to a
-// MemberRole. It returns an error for any string that is not a known role.
-func ParseRole(s string) (domain.MemberRole, error) {
-	r := domain.MemberRole(s)
-	if !Valid(r) {
-		return "", fmt.Errorf("memberrole: unknown role %q (want owner|admin|viewer)", s)
-	}
-	return r, nil
-}
-
 // Label returns a short human-readable label for r, suitable for display in a
 // select control or a member list. It panics on an invalid role — callers
 // should validate with Valid or ParseRole before calling Label.

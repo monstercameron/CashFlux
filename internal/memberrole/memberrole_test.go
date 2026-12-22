@@ -29,31 +29,6 @@ func TestValid(t *testing.T) {
 	}
 }
 
-func TestParseRole(t *testing.T) {
-	cases := []struct {
-		input   string
-		want    domain.MemberRole
-		wantErr bool
-	}{
-		{"owner", domain.RoleOwner, false},
-		{"admin", domain.RoleAdmin, false},
-		{"viewer", domain.RoleViewer, false},
-		{"", domain.MemberRole(""), true},
-		{"ADMIN", domain.MemberRole(""), true},
-		{"unknown", domain.MemberRole(""), true},
-	}
-	for _, tc := range cases {
-		got, err := memberrole.ParseRole(tc.input)
-		if (err != nil) != tc.wantErr {
-			t.Errorf("ParseRole(%q) err = %v, wantErr %v", tc.input, err, tc.wantErr)
-			continue
-		}
-		if !tc.wantErr && got != tc.want {
-			t.Errorf("ParseRole(%q) = %q, want %q", tc.input, got, tc.want)
-		}
-	}
-}
-
 func TestLabel(t *testing.T) {
 	cases := []struct {
 		role domain.MemberRole

@@ -140,7 +140,7 @@ From 56.25 rem. Shared costs: the history at the left, "To settle" and "How this
 
 ## 7. Addresses and keys
 
-`/household` (`/members` leads here) and `/household?view=split` (`/split` leads here). At most one of `open=<person, cost or payment>`, `open=new` (a person; with `view=split` a cost), `edit=<id>`, `pay=<payment>`, `pin=<person>`, `remove=<person>`. Another page may fill in a cost: `view=split&open=new&amount=110.00&currency=USD&for=Dinner&day=2026-12-22`. Changing the tab replaces the entry in the history, opening adds one.
+`/household` (`/members` leads here) and `/household?view=split` (`/split` leads here). At most one of `open=<person, cost or payment>`, `open=new` (a person; with `view=split` a cost), `edit=<id>`, `pay=<payment>`, `pin=<person>`, `remove=<person>`. Another page may fill in a cost: `view=split&open=new&amount=110.00&currency=USD&title=Dinner&day=2026-12-22`. Changing the tab replaces the entry in the history, opening adds one.
 
 `n` splits a cost. Escape and Back close a drawer, and ask first when something was typed. Focus: forms start in the first field, for a cost the amount with the number keypad; other drawers at their title. After "Mark as paid" the row goes and focus moves to the next row, else to the heading. The new answer is announced.
 
@@ -202,3 +202,14 @@ type CostDraft struct { ID, What, PayerID string; Day time.Time; Amount *money.M
 - The shell: Household as the last entry of "Every day"; and "Who is using CashFlux?" with the PIN question, which today is in the top bar and belongs to no page.
 
 **Other pages**: Transactions reads `member=none` (Budgets uses `category=none` the same way), Goals reads `member`. A transaction could offer "Split this" with the address of section 7. **Settings** links here for people and owns the app lock.
+
+## 10. What building changed
+
+- The interface is `internal/kernel/household/api.go`. Where it differs from section 9, it wins. It also has `Using` and `Use` for the shell's "Who is using CashFlux?".
+- **To settle** is left out when nobody owes anything: the answer says so already. On wide screens it stands on the left and the history on the right, in the order in which they are read.
+- Under the net worth list, spending that nobody is set for is a sentence, "Spent $212.65 this month", and not an amount in the column that adds up to the total.
+- "Show older ones" in place of "Show 20 more", because the last press may bring fewer. Days are written without "on": "today" and "Jun 3" both fit.
+- A cost of the earlier app that was split unevenly has a third way in its form, "As it was saved". It stays as it is until somebody chooses another one.
+- A cost that cannot be read has a state of its own: the answer says that nobody can tell who owes whom, and the cost can be removed.
+- What a role allows stands under the question and follows the choice, because the options of a form show no text of their own (GoWebFrameWidgets #227).
+- `title` in the address, not `for`, as on the other pages. An empty day is today.

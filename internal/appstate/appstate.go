@@ -17,7 +17,6 @@ import (
 	"log/slog"
 	"os"
 	"reflect"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -849,54 +848,6 @@ func (a *App) PutMember(m domain.Member) error {
 	return nil
 }
 
-// DeleteMember removes a household member. Only an Owner may manage members.
-func (a *App) DeleteMember(id string) error {
-	if err := a.memberRoleGuard(); err != nil {
-		return err
-	}
-	return a.del("member", id, a.store.DeleteMember)
-}
-
-// SetDefaultMember marks exactly one member as the default for new member-scoped
-// forms. The target is resolved before anything is written, so an unknown id leaves
-// the current default in place, and every changed member is written in one commit. Choosing the
-// default is an edit-rights action (roleGuard), not a member-management one (memberRoleGuard): it
-// only picks which existing member new forms attribute to and does not touch any member's details.
-func (a *App) SetDefaultMember(id string) error {
-	if err := a.ready(); err != nil {
-		return err
-	}
-	if err := a.roleGuard(); err != nil {
-		return err
-	}
-	members := a.Members()
-	if !slices.ContainsFunc(members, func(m domain.Member) bool { return m.ID == id }) {
-		return fmt.Errorf("member %q not found", id)
-	}
-	var changes []store.RecordChange
-	for _, m := range members {
-		want := m.ID == id
-		if m.IsDefault == want {
-			continue
-		}
-		before, err := json.Marshal(m)
-		if err != nil {
-			return fmt.Errorf("set default member: encode member %q: %w", m.ID, err)
-		}
-		m.IsDefault = want
-		after, err := json.Marshal(m)
-		if err != nil {
-			return fmt.Errorf("set default member: encode member %q: %w", m.ID, err)
-		}
-		changes = append(changes, store.RecordChange{Table: "members", ID: m.ID, Before: before, After: after})
-	}
-	if err := a.store.ReplayChanges(changes); err != nil {
-		return fmt.Errorf("set default member: %w", err)
-	}
-	a.log.Info("default member set", "id", id)
-	return nil
-}
-
 // DefaultMemberID returns the configured default member, or the first member as
 // a stable fallback when none is marked default.
 func (a *App) DefaultMemberID() string {
@@ -920,130 +871,6 @@ func (a *App) MemberForNewTransaction(account domain.Account) string {
 		return account.OwnerID
 	}
 	return a.DefaultMemberID()
-}
-
-// ReassignOwner moves every account, budget, goal, and transaction owned by oldID
-// to newID, returning how many records moved. Scope follows the new owner (shared
-// for the group owner, individual otherwise); transactions attributed to the old
-// member are re-attributed (cleared when moving to the group). Use it before
-// deleting a member who still owns entities. The member itself is not deleted.
-func (a *App) ReassignOwner(oldID, newID string) (int, error) {
-	scope := domain.ScopeIndividual
-	memberID := newID
-	if newID == domain.GroupOwnerID {
-		scope = domain.ScopeShared
-		memberID = ""
-	}
-	moved := 0
-	for _, ac := range a.Accounts() {
-		changed := false
-		if ac.OwnerID == oldID {
-			ac.OwnerID, ac.Scope = newID, scope
-			changed = true
-		}
-		// Ghost-member guard: also clean up OwnershipShares when the deleted
-		// member appears as a share holder (even if not the OwnerID). Rebuild
-		// the map without oldID, redistribute its percentage to newID, then
-		// clear the map entirely if fewer than two holders remain so the account
-		// reverts to single-owner OwnerID behaviour.
-		if oldShare, ok := ac.OwnershipShares[oldID]; ok {
-			newShares := make(map[string]int, len(ac.OwnershipShares))
-			for k, v := range ac.OwnershipShares {
-				if k != oldID {
-					newShares[k] = v
-				}
-			}
-			newShares[newID] += oldShare
-			if len(newShares) < 2 {
-				ac.OwnershipShares = nil
-			} else {
-				ac.OwnershipShares = newShares
-			}
-			changed = true
-		}
-		if changed {
-			if err := a.store.PutAccount(ac); err != nil {
-				return moved, err
-			}
-			moved++
-		}
-	}
-	for _, b := range a.Budgets() {
-		if b.OwnerID == oldID {
-			b.OwnerID, b.Scope = newID, scope
-			if err := a.store.PutBudget(b); err != nil {
-				return moved, err
-			}
-			moved++
-		}
-	}
-	for _, g := range a.Goals() {
-		if g.OwnerID == oldID {
-			g.OwnerID, g.Scope = newID, scope
-			if err := a.store.PutGoal(g); err != nil {
-				return moved, err
-			}
-			moved++
-		}
-	}
-	validMembers := make(map[string]bool)
-	for _, member := range a.Members() {
-		validMembers[member.ID] = true
-	}
-	transactionUpdates := make([]domain.Transaction, 0)
-	for _, t := range a.Transactions() {
-		owners := t.Owners()
-		updated := make([]string, 0, len(owners))
-		for _, owner := range owners {
-			if owner == oldID {
-				if memberID != "" && validMembers[memberID] {
-					updated = append(updated, memberID)
-				}
-				continue
-			}
-			if validMembers[owner] {
-				updated = append(updated, owner)
-			}
-		}
-		if !sameOwnerIDs(owners, updated) {
-			t.SetOwners(updated)
-			transactionUpdates = append(transactionUpdates, t)
-		}
-	}
-	if err := a.store.PutTransactionsAtomic(transactionUpdates); err != nil {
-		return moved, fmt.Errorf("reassign transaction owners: %w", err)
-	}
-	moved += len(transactionUpdates)
-	a.log.Info("reassigned owner", "from", oldID, "to", newID, "moved", moved)
-	return moved, nil
-}
-
-func sameOwnerIDs(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
-// DeleteMemberAfterReassign moves every owned record away from oldID, deletes the
-// member, and returns the number of records reassigned.
-func (a *App) DeleteMemberAfterReassign(oldID, newID string) (int, error) {
-	if oldID == newID {
-		return 0, fmt.Errorf("new owner must differ from member %q", oldID)
-	}
-	moved, err := a.ReassignOwner(oldID, newID)
-	if err != nil {
-		return moved, err
-	}
-	if err := a.DeleteMember(oldID); err != nil {
-		return moved, err
-	}
-	return moved, nil
 }
 
 // ErrAccountCurrencyLocked is returned by PutAccount when an account that already has transactions,

@@ -43,7 +43,7 @@ func TestPrimaryNotificationRosterWritesRefreshSummaryAndRows(t *testing.T) {
 	if !strings.Contains(byTestID(f, "select", "notif-member-lens").Text(), "Casey") {
 		t.Fatal("member addition did not refresh the lens")
 	}
-	if err := app.DeleteMember("c"); err != nil {
+	if _, err := app.Store().DeleteMember("c"); err != nil {
 		t.Fatal(err)
 	}
 	uistate.BumpDataRevision()

@@ -113,43 +113,6 @@ func TestPutAccountRefusesACurrencyChangeOnceTransactionsExist(t *testing.T) {
 	}
 }
 
-func TestSetDefaultMemberResolvesTheTargetBeforeWriting(t *testing.T) {
-	app := newApp(t, false)
-	for _, m := range []domain.Member{{ID: "m1", Name: "A", IsDefault: true}, {ID: "m2", Name: "B"}} {
-		if err := app.Store().PutMember(m); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := app.SetDefaultMember("ghost"); err == nil {
-		t.Fatal("SetDefaultMember with an unknown id succeeded")
-	}
-	if got := app.DefaultMemberID(); got != "m1" {
-		t.Fatalf("default after a failed change = %q, want m1 kept", got)
-	}
-	if err := app.SetDefaultMember("m2"); err != nil {
-		t.Fatal(err)
-	}
-	defaults := 0
-	for _, m := range app.Members() {
-		if m.IsDefault {
-			defaults++
-			if m.ID != "m2" {
-				t.Fatalf("default member = %q, want m2", m.ID)
-			}
-		}
-	}
-	if defaults != 1 {
-		t.Fatalf("%d default members, want exactly one", defaults)
-	}
-	asViewer(app)
-	if err := app.SetDefaultMember("m1"); !errors.Is(err, ErrReadOnly) {
-		t.Fatalf("viewer SetDefaultMember = %v, want ErrReadOnly", err)
-	}
-	if got := app.DefaultMemberID(); got != "m2" {
-		t.Fatalf("default after a refused change = %q, want m2", got)
-	}
-}
-
 func TestBulkMutateRestoresSuppressionAfterAPanic(t *testing.T) {
 	app := newApp(t, false)
 	fired := 0

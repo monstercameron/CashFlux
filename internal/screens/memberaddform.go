@@ -5,13 +5,14 @@
 package screens
 
 import (
+	"context"
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/id"
-	"github.com/monstercameron/CashFlux/internal/memberrole"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/household"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
@@ -41,15 +42,17 @@ func memberAddForm(props MemberAddFormProps) ui.Node {
 	}
 
 	name := ui.UseState("")
-	color := ui.UseState("#7c83ff")
-	roleS := ui.UseState(string(memberrole.DefaultRole(false)))
+	form, formProblem := askHousehold(func(ctx context.Context, api household.API) (household.PersonForm, error) {
+		return api.PersonForm(ctx, "")
+	})
+	personID := ui.UseState(kernel.NewID())
+	roleS := ui.UseState(string(form.Edit.Role))
 	customVals := ui.UseState(map[string]string{})
 	errMsg := ui.UseState("")
 
 	onName := ui.UseEvent(func(v string) { name.Set(v) })
-	onColor := ui.UseEvent(func(v string) { color.Set(v) })
 
-	memberDefs := app.CustomFieldDefsFor("member")
+	memberDefs := form.Fields
 	onCustom := func(key, value string) {
 		m := customVals.Get()
 		nm := make(map[string]string, len(m)+1)
@@ -61,43 +64,24 @@ func memberAddForm(props MemberAddFormProps) ui.Node {
 	}
 
 	add := ui.UseEvent(Prevent(func() {
-		n := strings.TrimSpace(name.Get())
-		if n == "" {
-			errMsg.Set(uistate.T("members.nameRequired"))
-			return
-		}
-		role, err := memberrole.ParseRole(roleS.Get())
-		if err != nil {
-			role = memberrole.DefaultRole(false)
-		}
 		custom, customIssues := customValuesToMap(memberDefs, customVals.Get())
 		if len(customIssues) > 0 {
 			errMsg.Set(strings.Join(customIssues, " "))
 			return
 		}
-		m := domain.Member{
-			ID:     id.New(),
-			Name:   n,
-			Color:  strings.TrimSpace(color.Get()),
-			Role:   role,
-			Custom: custom,
-		}
-		if err := app.PutMember(m); err != nil {
-			errMsg.Set(err.Error())
+		draft := form.Edit.PersonDraft
+		draft.ID, draft.Name, draft.Role, draft.Custom = personID.Get(), name.Get(), domain.MemberRole(roleS.Get()), custom
+		problem := changeHousehold(uistate.T("members.added", strings.TrimSpace(name.Get())), func(ctx context.Context, api household.API) (kernel.Receipt, error) {
+			return api.AddPerson(ctx, draft)
+		})
+		errMsg.Set(problem)
+		if problem != "" {
 			return
 		}
-		// QA M1: without the revision bump the Household roster kept rendering the
-		// pre-save member list (the modal closed, the count stayed stale, and only
-		// a route change revealed the saved member). The notice is the success
-		// feedback the silent close lacked.
-		uistate.BumpDataRevision()
-		uistate.PostNotice(uistate.T("members.added", n), false)
-		// Reset fields.
+		personID.Set(kernel.NewID())
 		name.Set("")
-		color.Set("#7c83ff")
-		roleS.Set(string(memberrole.DefaultRole(false)))
+		roleS.Set(string(domain.RoleAdmin))
 		customVals.Set(map[string]string{})
-		errMsg.Set("")
 		if props.OnDone != nil {
 			props.OnDone()
 		}
@@ -107,8 +91,6 @@ func memberAddForm(props MemberAddFormProps) ui.Node {
 		Form(css.Class("form-grid"), Attr("id", "member-add-form"), Attr("data-testid", "member-add-form"), OnSubmit(add),
 			labeledField(uistate.T("members.name"),
 				Input(append(append([]any{css.Class("field"), Attr("id", "member-add"), Type("text"), Attr("aria-label", uistate.T("members.name")), Attr("aria-required", "true"), Placeholder(uistate.T("members.name")), OnInput(onName)}, errAttrs("member-err", errMsg.Get())...), uiw.FieldValue(name.Get()))...)),
-			labeledField(uistate.T("members.color"),
-				Input(css.Class("color-input"), Type("color"), Attr("title", uistate.T("members.color")), Attr("aria-label", uistate.T("members.color")), OnInput(onColor), uiw.FieldValue(color.Get()))),
 			labeledField(uistate.T("members.roleLabel"),
 				uiw.SelectInput(uiw.SelectInputProps{
 					Options:   memberRoleOptions(),
@@ -128,5 +110,6 @@ func memberAddForm(props MemberAddFormProps) ui.Node {
 			}),
 		),
 		errText("member-err", errMsg.Get()),
+		householdProblem("member-form-problem", formProblem),
 	)
 }

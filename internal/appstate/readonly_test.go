@@ -189,28 +189,6 @@ func TestPutMemberRoleGating(t *testing.T) {
 	}
 }
 
-func TestDeleteMemberRoleGating(t *testing.T) {
-	cases := []struct {
-		role    domain.MemberRole
-		wantErr bool
-	}{
-		{domain.RoleOwner, false},
-		{domain.RoleAdmin, true},
-		{domain.RoleViewer, true},
-	}
-	for _, tc := range cases {
-		app := makeApp(t, tc.role)
-		err := app.DeleteMember("nonexistent-id")
-		gotReadOnly := errors.Is(err, appstate.ErrReadOnly)
-		if tc.wantErr && !gotReadOnly {
-			t.Errorf("role %q: DeleteMember expected ErrReadOnly, got %v", tc.role, err)
-		}
-		if !tc.wantErr && gotReadOnly {
-			t.Errorf("role %q: DeleteMember unexpected ErrReadOnly", tc.role)
-		}
-	}
-}
-
 // ── SetActiveRoleFunc wiring ───────────────────────────────────────────────
 
 func TestSetActiveRoleFuncDynamic(t *testing.T) {

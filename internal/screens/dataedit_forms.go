@@ -12,6 +12,7 @@
 package screens
 
 import (
+	"context"
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/accountpicker"
@@ -19,7 +20,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/memberrole"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/household"
 	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/schedulec"
 	"github.com/monstercameron/CashFlux/internal/textutil"
@@ -52,35 +54,23 @@ type MemberEditFormProps struct {
 // preferences, role, and member-scoped custom fields — or, in PIN mode, the
 // set/change PIN form (same testids the inline form carried).
 func MemberEditForm(props MemberEditFormProps) ui.Node {
-	app := appstate.Default
 	done := props.OnDone
 	if done == nil {
 		done = func() {}
 	}
-	var m domain.Member
-	found := false
-	if app != nil {
-		for _, mm := range app.Members() {
-			if mm.ID == props.MemberID {
-				m, found = mm, true
-				break
-			}
-		}
-	}
+	form, formProblem := askHousehold(func(ctx context.Context, api household.API) (household.PersonForm, error) {
+		return api.PersonForm(ctx, props.MemberID)
+	})
+	person := form.Edit
 
 	errS := ui.UseState("")
-	color := m.Color
-	if color == "" {
-		color = "#7c83ff"
-	}
-	nameS := ui.UseState(m.Name)
-	colorS := ui.UseState(color)
-	dateStyleS := ui.UseState(m.Prefs.DateStyle)
-	defAcctS := ui.UseState(m.Prefs.DefaultAccountID)
-	roleS := ui.UseState(string(memberrole.Resolve(m)))
-	customS := ui.UseState(customMapToStrings(m.Custom))
+	nameS := ui.UseState(person.Name)
+	dateStyleS := ui.UseState(person.DateStyle)
+	defAcctS := ui.UseState(person.AccountID)
+	roleS := ui.UseState(string(person.Role))
+	customS := ui.UseState(customMapToStrings(person.Custom))
+	stampS := ui.UseState(person.Stamp) // the record as it was when the form opened
 	onName := ui.UseEvent(func(v string) { nameS.Set(v) })
-	onColor := ui.UseEvent(func(v string) { colorS.Set(v) })
 	setCustom := func(key, value string) {
 		cur := customS.Get()
 		next := make(map[string]string, len(cur)+1)
@@ -91,37 +81,23 @@ func MemberEditForm(props MemberEditFormProps) ui.Node {
 		customS.Set(next)
 	}
 
-	var memberDefs []customfields.Def
-	if app != nil {
-		memberDefs = app.CustomFieldDefsFor("member")
-	}
-
 	saveEdit := ui.UseEvent(Prevent(func() {
-		if app == nil || !found {
-			done()
-			return
-		}
-		if n := strings.TrimSpace(nameS.Get()); n != "" {
-			m.Name = n
-		}
-		m.Color = strings.TrimSpace(colorS.Get())
-		// Per-member preferences (§1.19): empty = inherit the household default.
-		m.Prefs.DateStyle = strings.TrimSpace(dateStyleS.Get())
-		m.Prefs.DefaultAccountID = strings.TrimSpace(defAcctS.Get())
-		if r, err := memberrole.ParseRole(strings.TrimSpace(roleS.Get())); err == nil {
-			m.Role = r
-		}
-		custom, customIssues := customValuesToMap(memberDefs, customS.Get())
+		custom, customIssues := customValuesToMap(form.Fields, customS.Get())
 		if len(customIssues) > 0 {
 			errS.Set(strings.Join(customIssues, " "))
 			return
 		}
-		m.Custom = custom
-		if err := app.PutMember(m); err != nil {
-			errS.Set(err.Error())
+		edit := household.PersonEdit{Stamp: stampS.Get(), PersonDraft: household.PersonDraft{
+			ID: props.MemberID, Name: nameS.Get(), Role: domain.MemberRole(roleS.Get()),
+			AccountID: defAcctS.Get(), DateStyle: dateStyleS.Get(), Custom: custom,
+		}}
+		problem := changeHousehold(uistate.T("members.saved"), func(ctx context.Context, api household.API) (kernel.Receipt, error) {
+			return api.EditPerson(ctx, edit)
+		})
+		if problem != "" {
+			errS.Set(problem)
 			return
 		}
-		dataEditSaved()
 		done()
 	}))
 	cancel := ui.UseEvent(Prevent(func() { done() }))
@@ -129,23 +105,22 @@ func MemberEditForm(props MemberEditFormProps) ui.Node {
 	// Land the cursor in the first field when the modal opens (§6.7).
 	ui.UseEffect(func() func() {
 		if props.Mode == uistate.MemberEditModePIN {
-			focusByID("member-pin-" + m.ID)
+			focusByID("member-pin-" + props.MemberID)
 		} else {
-			focusByID("member-edit-" + m.ID)
+			focusByID("member-edit-" + props.MemberID)
 		}
 		return nil
 	}, true)
 
-	if !found {
-		return P(css.Class("empty"), uistate.T("common.notReady"))
+	if formProblem != "" {
+		return householdProblem("member-form-problem", formProblem)
 	}
-
 	if props.Mode == uistate.MemberEditModePIN {
-		return ui.CreateElement(memberPINForm, memberPINFormProps{MemberID: m.ID, OnDone: done})
+		return ui.CreateElement(memberPINForm, memberPINFormProps{MemberID: props.MemberID, OnDone: done})
 	}
 
 	// Custom-field inputs (member-scoped defs), keyed so each owns its hook.
-	customInputs := MapKeyed(memberDefs,
+	customInputs := MapKeyed(form.Fields,
 		func(d customfields.Def) any { return d.Key },
 		func(d customfields.Def) ui.Node {
 			return labeledField(d.Label, ui.CreateElement(CustomFieldInput, customFieldInputProps{
@@ -154,9 +129,7 @@ func MemberEditForm(props MemberEditFormProps) ui.Node {
 		})
 	return Form(css.Class("form-grid"), OnSubmit(saveEdit),
 		labeledField(uistate.T("members.name"),
-			Input(css.Class("field"), Attr("id", "member-edit-"+m.ID), Type("text"), Attr("aria-label", uistate.T("members.name")), Placeholder(uistate.T("members.name")), OnInput(onName), uiw.FieldValue(nameS.Get()))),
-		labeledField(uistate.T("members.color"),
-			Input(css.Class("color-input"), Type("color"), Attr("title", uistate.T("members.color")), Attr("aria-label", uistate.T("members.color")), OnInput(onColor), uiw.FieldValue(colorS.Get()))),
+			Input(css.Class("field"), Attr("id", "member-edit-"+props.MemberID), Type("text"), Attr("aria-label", uistate.T("members.name")), Placeholder(uistate.T("members.name")), OnInput(onName), uiw.FieldValue(nameS.Get()))),
 		// Per-member preferences (§1.19): an optional personal date style and a
 		// default account that seeds this member's quick-add. "Inherit" = use the
 		// household default.
@@ -169,7 +142,7 @@ func MemberEditForm(props MemberEditFormProps) ui.Node {
 			})),
 		labeledField(uistate.T("members.prefDefaultAccount"),
 			accountpicker.Picker(accountpicker.Props{
-				ID:         "member-default-account-" + m.ID,
+				ID:         "member-default-account-" + props.MemberID,
 				Label:      uistate.T("members.prefDefaultAccount"),
 				Accounts:   memberEditorAccounts(),
 				Selected:   defAcctS.Get(),
@@ -182,8 +155,8 @@ func MemberEditForm(props MemberEditFormProps) ui.Node {
 				Options:   memberRoleOptions(),
 				Selected:  roleS.Get(),
 				OnChange:  func(v string) { roleS.Set(v) },
-				AriaLabel: "Role",
-				TestID:    "member-edit-role-" + m.ID,
+				AriaLabel: uistate.T("members.roleLabel"),
+				TestID:    "member-edit-role-" + props.MemberID,
 			})),
 		customInputs,
 		If(errS.Get() != "", P(css.Class("notice-danger"), errS.Get())),
