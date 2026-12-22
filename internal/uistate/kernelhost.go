@@ -30,8 +30,9 @@ func Kernel() (*apphost.Host, error) {
 		return kernelHost, nil
 	}
 	host, err := apphost.New(app, apphost.Options{
-		MemberID:  ActiveIdentityID,
-		Observers: []kernel.Observer{redraw{}},
+		MemberID:   ActiveIdentityID,
+		FileReader: fileReader{app},
+		Observers:  []kernel.Observer{redraw{}},
 	})
 	if err != nil {
 		return nil, err
