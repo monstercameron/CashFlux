@@ -159,7 +159,7 @@ func (f *fake) look(do func()) {
 func TestTheAnswerAndItsReasons(t *testing.T) {
 	s := at(t, "/investments")
 	sees(t, s, "Your investments are worth $31,951.", "Since you bought it, what you hold has gained $6,471. That leaves out 3 holdings whose cost or price is missing.",
-		"Since Dec 22, 2025, you paid in $5,800, took out $1,000, and gained $4,500", "What you hold", "Fidelity 401(k)", "$17,800.00", "Target 2050 fund", "412.6 at $41.20, as of Dec 18", "19.6 at $293.50, as of Nov 2", "Old price",
+		"Since Dec 22, 2025, you paid in $5,800, took out $1,000, and gained $4,500", "What you hold", "Fidelity 401(k)", "$17,800.00", "Target 2050 fund", "412.6", "at $41.20", "as of Dec 18", "at $293.50", "Old, from Nov 2",
 		"Up $3,899.12, 30% since you bought it", "Down $291, 16% since you bought it", "Up $1,440, 120% since you bought it", "Cash and other", "$800.88", "Not in the totals", "About $2,651",
 		"No price yet", "You have not said what you paid", "Got for free",
 		"What the money is in", "Mixed funds", "What it costs", "a year in fund fees.", "holdings have no fee entered.", "Sold")
@@ -235,7 +235,7 @@ func TestOnAPhone(t *testing.T) {
 	s := app.Open(t, "/investments", "/investments", func(ctx context.Context, rc *router.Context) h.Node {
 		return build(observers.WithMocks(ctx, window), rc)
 	}, page.Copy)
-	sees(t, s, "Your investments are worth $31,951.")
+	sees(t, s, "Your investments are worth $31,951.", "412.6 at $41.20, as of Dec 18", "19.6 at $293.50, as of Nov 2", "Old price")
 	s.Find("combobox", "Time shown")
 	if len(s.QueryAll("select#show")) > 0 {
 		t.Error("the filter takes a line of its own")
@@ -247,6 +247,35 @@ func TestOnAPhone(t *testing.T) {
 	press(s, `[role="menuitem"]`, "Choose what to show")
 	s.Press("menuitemradio", "Brokerage")
 	sees(t, s, "Brokerage: worth $")
+}
+
+// A loss of the time shown beside a gain since each purchase says that the two count from different days.
+func TestTwoResultsThatPointDifferentWays(t *testing.T) {
+	for name, tt := range map[string]struct {
+		way    investments.Way
+		earned int64
+		want   string
+	}{
+		"up and down": {investments.Up, -40000, "The gain of $6,471 at the top counts from the day you bought each holding, so it can be from before Dec 22, 2025."},
+		"down and up": {investments.Down, 40000, "The loss of $6,471 at the top counts from the day you bought each holding, so it can be from before Dec 22, 2025."},
+		"both up":     {investments.Up, 40000, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			point := func(day time.Time) investments.Point {
+				return investments.Point{Day: day, Worth: usd(100000), PaidIn: usd(100000 - tt.earned)}
+			}
+			s := open(t, &fake{page: investments.Page{Today: day(2026, 12, 22), From: day(2025, 12, 22),
+				Points:  []investments.Point{point(day(2025, 12, 22)), point(day(2026, 12, 22))},
+				Result:  &investments.Result{Start: usd(0), In: usd(0), Out: usd(0), Earned: usd(tt.earned), Income: usd(0), Prices: usd(tt.earned), Fees: usd(0), Now: usd(100000)},
+				Opening: investments.Opening{Way: tt.way, Worth: kernel.Total{Amount: usd(100000)}, Gain: kernel.Total{Amount: usd(647100)}}}}, "/investments")
+			sees(t, s, "Above the dotted line is a gain, below it a loss.")
+			if tt.want != "" {
+				sees(t, s, tt.want)
+			} else {
+				hides(t, s, "at the top counts from")
+			}
+		})
+	}
 }
 
 func TestHowItAddsUp(t *testing.T) {

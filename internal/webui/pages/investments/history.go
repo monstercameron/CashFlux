@@ -62,7 +62,7 @@ func (p *page) history(ctx context.Context, data rx.Getter[sheet]) h.Node {
 		return kit.Fn(func(t *rx.Track) string { return say(ctx, now(t)) })
 	}
 	return design.Showpiece(ctx, design.ShowpieceOpts{
-		ID: "value", Title: text(message), Note: func(t *rx.Track) []design.Sentence { return legend(now(t)) },
+		ID: "value", Title: text(message), Note: func(t *rx.Track) []design.Sentence { return legend(ctx, now(t)) },
 		Control: func(ctx context.Context) h.Node {
 			return h.Key(name, func(ctx context.Context, index string) h.Node {
 				if index == "" {
@@ -150,15 +150,29 @@ func compared(p investments.Page) design.Sentence {
 	return design.Say("web.investments.did.index."+key, index, design.Word("amount", whole(p.Index.Worth)), design.Word("gap", whole(p.Index.Gap)))
 }
 
-// legend says in one sentence how to read the picture. The rest is in "How it adds up".
-func legend(s story) []design.Sentence {
+// legend says how to read the picture. The rest is in "How it adds up". A loss here beside a gain at
+// the top looks wrong until somebody says that the two count from different days.
+func legend(ctx context.Context, s story) []design.Sentence {
 	switch {
 	case len(s.points()) < 2 || s.Result == nil:
 		return nil
 	case s.compares:
 		return []design.Sentence{design.Say("web.investments.did.short.index", design.Word("index", s.IndexName))}
 	}
-	return []design.Sentence{design.Say("web.investments.did.short")}
+	out := []design.Sentence{design.Say("web.investments.did.short")}
+	top, here := s.Opening, s.Result.Earned
+	key := ""
+	switch {
+	case s.allTime || len(top.Worth.Missing) > 0:
+	case top.Way == investments.Up && here.IsNegative():
+		key = "web.investments.did.longer.up"
+	case top.Way == investments.Down && here.IsPositive():
+		key = "web.investments.did.longer.down"
+	}
+	if key != "" {
+		out = append(out, design.Say(key, design.Word("amount", whole(top.Gain.Amount)), design.Word("day", design.Day(ctx, s.From, s.Today))))
+	}
+	return out
 }
 
 // follows says what the dotted line follows, and how good the result is in percent.

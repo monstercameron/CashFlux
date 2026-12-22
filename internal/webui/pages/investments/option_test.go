@@ -37,7 +37,7 @@ func units(t *testing.T, address string) (*webuitest.Screen, investments.API) {
 
 func TestUnits(t *testing.T) {
 	s, _ := units(t, "/investments")
-	sees(t, s, "2 contracts at $1,320.00", "Ends Jan 15", "$2,640.00", "1 contract", "Expired on Dec 18", "0.5 coins at $1,000.00", "1 share at $300.00")
+	sees(t, s, "2 contracts", "at $1,320.00", "Ends Jan 15", "$2,640.00", "1 contract", "Expired on Dec 18", "0.5 coins", "at $1,000.00", "1 share", "at $300.00")
 }
 
 // An option that ended has no price any more. What came of it only a person can say.

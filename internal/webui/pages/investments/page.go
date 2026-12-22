@@ -132,8 +132,8 @@ func (p *page) body(ctx context.Context, data rx.Getter[sheet]) h.Node {
 	})
 }
 
-// columns are the value over time and what is held, and beside them what the money is in and the
-// quieter things. Each column stacks by itself, so that a short card leaves no hole. In one column
+// columns are the value over time, with what the money is in and the quieter things beside it. The list
+// of what is held is below them over the full width, where a holding takes less height. In one column
 // what the money is in comes before the list, which can be long.
 func (p *page) columns(ctx context.Context, data rx.Getter[sheet], c contents) h.Node {
 	var value, mix, quiet []func(context.Context) h.Node
@@ -149,12 +149,19 @@ func (p *page) columns(ctx context.Context, data rx.Getter[sheet], c contents) h
 	if c.sold {
 		quiet = append(quiet, func(ctx context.Context) h.Node { return p.sold(ctx, data) })
 	}
-	held := []func(context.Context) h.Node{func(ctx context.Context) h.Node { return p.held(ctx, data) }}
-	single := func(t *rx.Track) bool { return p.narrow(t) || len(mix)+len(quiet) == 0 }
-	return h.IfElse(single, func(ctx context.Context) h.Node {
-		return widgets.Stack(ctx, widgets.StackOpts{Items: slices.Concat(value, mix, held, quiet)})
+	held := func(wide bool) []func(context.Context) h.Node {
+		return []func(context.Context) h.Node{func(ctx context.Context) h.Node { return p.held(ctx, data, wide) }}
+	}
+	return h.IfElse(p.narrow, func(ctx context.Context) h.Node {
+		return widgets.Stack(ctx, widgets.StackOpts{Items: slices.Concat(value, mix, held(false), quiet)})
 	}, func(ctx context.Context) h.Node {
-		return design.Beside(ctx, column(slices.Concat(value, held)), column(slices.Concat(mix, quiet)))
+		if len(value) == 0 || len(mix)+len(quiet) == 0 {
+			return widgets.Stack(ctx, widgets.StackOpts{Items: slices.Concat(value, held(true), quiet)})
+		}
+		top := []func(context.Context) h.Node{func(ctx context.Context) h.Node {
+			return design.Beside(ctx, column(value), column(slices.Concat(mix, quiet)))
+		}}
+		return widgets.Stack(ctx, widgets.StackOpts{Items: append(top, held(true)...)})
 	})
 }
 

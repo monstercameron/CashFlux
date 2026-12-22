@@ -30,7 +30,7 @@ func TestAddingAHolding(t *testing.T) {
 	s.Fill("Price of one", "95000.125")
 	press(s, inDrawer, "Save holding")
 	s.WaitFor("the drawer to close", closed(s))
-	sees(t, s, "Tiny Fund", "0.00012 at $95,000.125, as of today", "$11.40")
+	sees(t, s, "Tiny Fund", "0.00012", "at $95,000.125", "as of today", "$11.40")
 }
 
 func TestEditingAHolding(t *testing.T) {
@@ -87,7 +87,7 @@ func TestSellingEverything(t *testing.T) {
 	s.WaitFor("the drawer to close", closed(s))
 	s.WaitFor("GameStop to go", lacks(s, "GameStop"))
 	s.Press("button", "Undo")
-	sees(t, s, "GameStop", "15 at $27.70, as of Nov 2")
+	sees(t, s, "GameStop", "at $27.70", "Old, from Nov 2")
 }
 
 func TestGoingThroughThePrices(t *testing.T) {
@@ -159,7 +159,7 @@ func TestImporting(t *testing.T) {
 	press(s, inDrawer, "Import 3 holdings")
 	s.WaitFor("the drawer to close", closed(s))
 	s.WaitFor("the plan to go", lacks(s, "Employee stock plan"))
-	sees(t, s, "Bond Market Fund", "24.6 at $296.10")
+	sees(t, s, "Bond Market Fund", "24.6", "at $296.10")
 }
 
 // A column nobody can be sure about is asked for, and nothing is guessed.
@@ -196,7 +196,7 @@ func TestSayingTheCurrency(t *testing.T) {
 	press(s, inDrawer, "Save currency")
 	s.WaitFor("the drawer to close", closed(s))
 	s.WaitFor("the question to go", lacks(s, "Currency not known"))
-	sees(t, s, "3 at €24.00, as of Dec 18", "€72.00")
+	sees(t, s, "at €24.00", "as of Dec 18", "€72.00")
 }
 
 // contested is an area in which somebody else has just changed the purchase that is being edited.

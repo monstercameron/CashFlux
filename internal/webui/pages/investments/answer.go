@@ -77,6 +77,7 @@ func links(ctx context.Context, p investments.Page) []widgets.Action {
 		if o.OldPrices == o.Prices {
 			key = "web.investments.old.all"
 		}
+		key += why(p)
 		out = append(out, widgets.Action{ID: "old", Label: kit.Lit(plural(ctx, key, o.OldPrices, i18n.Int("total", o.Prices))), Href: openAddress(pricesWord)})
 	}
 	if o := p.Opening; o.OldBalances > 0 {
@@ -86,6 +87,29 @@ func links(ctx context.Context, p investments.Page) []widgets.Action {
 		out = append(out, widgets.Action{ID: "rate", Label: kit.Msg("web.investments.rate", i18n.Str("currencies", strings.Join(missing, ", "))), Href: currencyRates})
 	}
 	return out
+}
+
+// why ends the key of the link to the prices: whether all prices that need a look have no date, or some.
+func why(p investments.Page) string {
+	none, other := false, false
+	for _, account := range p.Accounts {
+		for _, row := range account.Rows {
+			switch {
+			case row.Expired:
+			case row.Price == nil || row.Old && !row.Priced.IsZero():
+				other = true
+			case row.Priced.IsZero():
+				none = true
+			}
+		}
+	}
+	switch {
+	case none && other:
+		return ".some"
+	case none:
+		return ".undated"
+	}
+	return ""
 }
 
 // attention names the accounts whose two figures contradict each other.
