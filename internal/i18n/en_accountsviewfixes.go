@@ -10,7 +10,6 @@ var accountsViewFixKeys = Catalog{
 	// A write the accounts page could not complete. The detail is logged, not shown.
 	"accounts.writeFailed":   "That change could not be saved. Try again. If it keeps happening, reload the page.",
 	"accounts.writeReadOnly": "This household is open in a viewing role, so accounts cannot be changed here.",
-	"accounts.writeNotFound": "That account no longer exists. Reload the page and try again.",
 
 	// A write rejected because of what the person entered. One sentence per field that can fail.
 	"accounts.issue.name":            "Give the account a name.",

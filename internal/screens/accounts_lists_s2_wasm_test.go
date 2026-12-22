@@ -21,6 +21,7 @@ import (
 func TestAccountDocsDrawerOpensToTheDocumentRowsAndAttachForm(t *testing.T) {
 	acct := checkingFixture("checking", "Checking", 10000)
 	acct.DocRefs = []domain.AccountDocRef{{ArtifactID: "art-1", Label: "March statement", AttachedAt: time.Now()}}
+	s4App(t, acct)
 	f := render.New(t, render.WithQueuedScheduler())
 	defer f.Cleanup()
 	f.Render(ui.CreateElement(accountDocsDrawer, accountDocsDrawerProps{Account: acct}))
@@ -59,12 +60,12 @@ func TestAccountDocsDrawerOpensToTheDocumentRowsAndAttachForm(t *testing.T) {
 // TestAccountDocsDrawerOffersOpenForAFileKeptInTheBlobStore checks a document whose record holds only
 // the file's size, as every attach leaves it once a blob store is wired in.
 func TestAccountDocsDrawerOffersOpenForAFileKeptInTheBlobStore(t *testing.T) {
-	app := primaryAccountsGoalsApp(t)
+	acct := checkingFixture("checking", "Checking", 10000)
+	acct.DocRefs = []domain.AccountDocRef{{ArtifactID: "art-blob", AttachedAt: time.Now()}}
+	app := s4App(t, acct)
 	if err := app.PutArtifact(domain.Artifact{ID: "art-blob", Name: "statement.pdf", Kind: artifacts.KindDocument, MIME: "application/pdf", Size: 42}); err != nil {
 		t.Fatal(err)
 	}
-	acct := checkingFixture("checking", "Checking", 10000)
-	acct.DocRefs = []domain.AccountDocRef{{ArtifactID: "art-blob", AttachedAt: time.Now()}}
 	f := render.New(t, render.WithQueuedScheduler())
 	defer f.Cleanup()
 	f.Render(ui.CreateElement(accountDocsDrawer, accountDocsDrawerProps{Account: acct}))
@@ -79,9 +80,11 @@ func TestAccountDocsDrawerOffersOpenForAFileKeptInTheBlobStore(t *testing.T) {
 // TestAccountDocsDrawerWithoutDocumentsShowsTheEmptyNotice checks the empty drawer: a notice in place
 // of the list, with the attach form still reachable.
 func TestAccountDocsDrawerWithoutDocumentsShowsTheEmptyNotice(t *testing.T) {
+	acct := checkingFixture("checking", "Checking", 0)
+	s4App(t, acct)
 	f := render.New(t, render.WithQueuedScheduler())
 	defer f.Cleanup()
-	f.Render(ui.CreateElement(accountDocsDrawer, accountDocsDrawerProps{Account: checkingFixture("checking", "Checking", 0)}))
+	f.Render(ui.CreateElement(accountDocsDrawer, accountDocsDrawerProps{Account: acct}))
 	f.Stabilize()
 	byTestID(f, "button", "acct-docs-toggle-checking").Click()
 	f.Stabilize()

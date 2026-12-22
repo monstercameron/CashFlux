@@ -78,7 +78,8 @@ Escape clears the search and closes dialogs. The page has no shortcuts of its ow
 - Fixed, #513: ticking and leaving a reconciliation wrote row by row; a finished one could stop matching; reopening twice took off two; a statement from the future was accepted.
 - Fixed, #517: a double click could move money twice; the bill of a transfer was marked in a second write; the transfer preview showed debts with their stored sign.
 - Fixed, #519: automatic sweeps could run twice, took money set aside for goals, and counted future income; round-ups covered only the first days of a month; rules that cannot work said nothing.
-- Document reminders are created one by one, always in English.
+- Fixed, #523: a document renewed every year was reminded of once; reminders were always in English and saved apart from the document.
+- A reminder of a document that a person deletes comes back the next time the page opens.
 - Balances "today" can differ from the balance on other pages, where future transactions count.
 - When the idle cash cannot be calculated, it is simply missing.
 - Viewers are offered actions that are then refused.

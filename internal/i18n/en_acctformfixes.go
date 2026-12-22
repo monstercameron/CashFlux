@@ -18,14 +18,10 @@ func init() {
 	english["accounts.field.owner"] = "Owner"
 	english["accounts.field.currency"] = "Currency"
 	english["accounts.setBalanceAsOfInvalid"] = "Enter the date the balance was true as a real date."
-	english["accounts.documentTypeUnsupported"] = "That kind of file cannot be attached. Use a PDF or an image."
 	// Shown in place of an institution whose name is blank.
 	english["accounts.institutionUntitled"] = "Untitled institution"
 	english["accounts.currencyLocked"] = "This account already has transactions, holdings, recurring bills or goal links, so its currency can no longer be changed."
 	english["acctSweep.stale"] = "This suggestion is out of date because your balances or rule changed. The list has been refreshed."
-	english["accounts.documentEmpty"] = "That file is empty, so it cannot be attached."
-	// %d = the largest file size in megabytes.
-	english["accounts.documentTooLarge"] = "That file is too large to attach. The limit is %d MB."
 	english["accounts.transferUnknownAccount"] = "One of the accounts in this transfer no longer exists. Reload the page and try again."
 	english["accounts.transferNotAllowed"] = "That account can't be used in a transfer. Pick another account."
 	english["accounts.documentFailed"] = "The document could not be saved. Try again."

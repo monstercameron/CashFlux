@@ -5,7 +5,7 @@
 package screens
 
 import (
-	"errors"
+	"context"
 	"log/slog"
 	"strings"
 	"syscall/js"
@@ -14,6 +14,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -28,29 +30,6 @@ import (
 // domain.AccountDocRef. The drawer holds only the metadata and the join; the bytes live
 // once in the artifact store.
 
-// docErrorMessage turns an account-document error into the sentence shown to the person. An error
-// it does not know is logged, and the person gets a general sentence, never the internal text.
-func docErrorMessage(err error) string {
-	switch {
-	case errors.Is(err, appstate.ErrReadOnly):
-		return uistate.T("accounts.writeReadOnly")
-	case errors.Is(err, appstate.ErrInvalidDocExpiry):
-		return uistate.T("accounts.documentExpiryInvalid")
-	case errors.Is(err, appstate.ErrAccountNotFound):
-		return uistate.T("accounts.documentAccountMissing")
-	case errors.Is(err, appstate.ErrAccountDocumentNotFound):
-		return uistate.T("accounts.documentMissing")
-	case errors.Is(err, appstate.ErrUnsupportedDocType):
-		return uistate.T("accounts.documentTypeUnsupported")
-	case errors.Is(err, appstate.ErrDocumentEmpty):
-		return uistate.T("accounts.documentEmpty")
-	case errors.Is(err, appstate.ErrDocumentTooLarge):
-		return uistate.T("accounts.documentTooLarge", appstate.MaxAccountDocumentBytes>>20)
-	}
-	slog.Error("account document", "error", err)
-	return uistate.T("accounts.documentFailed")
-}
-
 // attachPickGuard is how long a second attach click is ignored after the file picker opens. The
 // picker reports nothing when it is cancelled, so the guard is a short window rather than a flag
 // that would have to be cleared by an event that may never come.
@@ -59,35 +38,59 @@ const attachPickGuard = time.Second
 // lastAttachPick is when the file picker was last opened for an attachment.
 var lastAttachPick time.Time
 
-// attachAccountDoc checks the renewal date, opens the file picker (PDF or image), and
-// hands the chosen file with the label and expiry to appstate, which stores it and files
-// it on the account. onDone runs after a successful attach so the caller can clear its
-// inputs; a failure posts an error notice and leaves them untouched.
+// renewalTask is the wording of the task that reminds of a document that runs out.
+func renewalTask() accounts.RenewalTask {
+	return accounts.RenewalTask{
+		Title: func(document string) string {
+			if document == "" {
+				return uistate.T("accounts.renewalUnnamed")
+			}
+			return uistate.T("accounts.renewalTitle", document)
+		},
+		Notes: uistate.T("accounts.renewalNotes"),
+	}
+}
+
+// attachAccountDoc checks the renewal date, opens the file picker (PDF or image), and keeps the
+// chosen file with the account. onDone runs after it worked, so the caller can clear its inputs; a
+// failure is told in a notice and leaves them untouched.
 func attachAccountDoc(accountID, label, expiryISO string, onDone func()) {
 	app := appstate.Default
 	if app == nil {
 		return
 	}
-	if _, err := appstate.ParseDocExpiry(expiryISO); err != nil {
-		uistate.PostNotice(docErrorMessage(err), true)
-		return
+	var renews time.Time
+	if day := strings.TrimSpace(expiryISO); day != "" {
+		var err error
+		if renews, err = time.Parse(time.DateOnly, day); err != nil {
+			uistate.PostNotice(uistate.T("accounts.documentExpiryInvalid"), true)
+			return
+		}
 	}
 	now := time.Now()
 	if now.Sub(lastAttachPick) < attachPickGuard {
 		return
 	}
 	lastAttachPick = now
+	draft := accounts.DocumentDraft{AccountID: accountID, FileID: kernel.NewID(), Label: label, Renews: renews}
 	pickFile("application/pdf,image/*", func(name, mime string, data []byte) {
-		in := appstate.AccountDocumentInput{Name: name, MIME: mime, Data: data, Label: label, ExpiryISO: expiryISO}
+		draft.Name, draft.MIME, draft.Data = name, mime, data
 		// The file store is IndexedDB, which only answers once this FileReader
 		// callback has returned; waiting for it here would freeze the page.
 		go func() {
-			if err := app.AttachAccountDocument(accountID, in); err != nil {
-				uistate.PostNotice(docErrorMessage(err), true)
+			var err error
+			if draft.Kept, err = app.KeepFile(draft.FileID, mime, data); err != nil {
+				slog.Error("keep account document", "account", accountID, "err", err)
+				uistate.PostNotice(uistate.T("accounts.documentFailed"), true)
 				return
 			}
-			uistate.BumpDataRevision()
-			uistate.RequestPersist()
+			if !changeAccounts(func(ctx context.Context, api accounts.API) error {
+				_, err := api.AttachDocument(ctx, draft, renewalTask())
+				return err
+			}) {
+				app.DropFile(draft.FileID)
+				return
+			}
 			uistate.PostNotice(uistate.T("accounts.documentAttached"), false)
 			if onDone != nil {
 				onDone()
@@ -96,20 +99,24 @@ func attachAccountDoc(accountID, label, expiryISO string, onDone func()) {
 	})
 }
 
-// removeAccountDoc deletes one document reference (by artifact id) from an account.
-func removeAccountDoc(accountID, artifactID string) {
+// removeAccountDoc takes a document off an account.
+func removeAccountDoc(accountID, fileID string) {
 	app := appstate.Default
 	if app == nil {
 		return
 	}
 	// Removing the file waits on IndexedDB, so it runs outside the click callback.
 	go func() {
-		if err := app.RemoveAccountDocument(accountID, artifactID); err != nil {
-			uistate.PostNotice(docErrorMessage(err), true)
+		var removed accounts.RemovedDocument
+		if !changeAccounts(func(ctx context.Context, api accounts.API) (err error) {
+			removed, err = api.RemoveDocument(ctx, accountID, fileID, renewalTask())
+			return err
+		}) {
 			return
 		}
-		uistate.BumpDataRevision()
-		uistate.RequestPersist()
+		if removed.FileUnused {
+			app.DropFile(fileID)
+		}
 		uistate.PostNotice(uistate.T("accounts.documentRemoved"), false)
 	}()
 }
@@ -266,32 +273,31 @@ func accountDocsBody(props accountDocsBodyProps) ui.Node {
 	onExpiry := ui.UseEvent(func(v string) { props.SetExpiry(v) })
 	attach := ui.UseEvent(Prevent(props.Attach))
 
-	docs := domain.SortDocRefsByDate(a.DocRefs)
-	artByID := map[string]domain.Artifact{}
-	if app := appstate.Default; app != nil {
-		for _, art := range app.Artifacts() {
-			artByID[art.ID] = art
-		}
+	var view accounts.Documents
+	if err := runAccounts(func(ctx context.Context, api accounts.API) (err error) {
+		view, err = api.Documents(ctx, a.ID)
+		return err
+	}); err != nil {
+		return uiw.Callout(uiw.CalloutProps{Tone: uiw.CalloutWarn, Body: Span(uistate.KernelProblem(err))})
 	}
-
-	rows := make([]ui.Node, 0, len(docs))
-	for _, d := range docs {
-		art := artByID[d.ArtifactID]
-		label := d.DisplayLabel(art.Name)
-		meta := uistate.T("accounts.documentFiledOn", fmtShortDate(d.AttachedAt))
-		if !d.ExpiresAt.IsZero() {
-			meta = uistate.T("accounts.documentMeta", meta, uistate.T("accounts.documentExpiresOn", fmtShortDate(d.ExpiresAt)))
+	rows := make([]ui.Node, 0, len(view.Rows))
+	for _, d := range view.Rows {
+		label := d.Name
+		if label == "" {
+			label = uistate.T("accounts.documentUnnamed")
+		}
+		meta := uistate.T("accounts.documentFiledOn", fmtShortDate(d.FiledOn))
+		if !d.Renews.IsZero() {
+			meta = uistate.T("accounts.documentMeta", meta, uistate.T("accounts.documentExpiresOn", fmtShortDate(d.Renews)))
 		}
 		rows = append(rows, WithKey(ui.CreateElement(accountDocRow, accountDocRowProps{
-			AccountID: a.ID, ArtifactID: d.ArtifactID, Label: label, Meta: meta,
-			// A stored file keeps only its size on the record; its bytes are in IndexedDB.
-			CanOpen: len(art.Bytes) > 0 || art.Size > 0 || art.BlobRef != nil,
-		}), d.ArtifactID))
+			AccountID: a.ID, ArtifactID: d.FileID, Label: label, Meta: meta, CanOpen: d.CanOpen,
+		}), d.FileID))
 	}
 
 	return Div(Attr("data-testid", "acct-docs-drawer-"+a.ID),
-		If(len(docs) == 0, uiw.Callout(uiw.CalloutProps{Body: Span(uistate.T("accounts.documentsEmpty"))})),
-		If(len(docs) > 0, Div(css.Class("rows", tw.Mt1), rows)),
+		If(len(rows) == 0, uiw.Callout(uiw.CalloutProps{Body: Span(uistate.T("accounts.documentsEmpty"))})),
+		If(len(rows) > 0, Div(css.Class("rows", tw.Mt1), rows)),
 		Div(css.Class(tw.Mt2), Attr("data-testid", "acct-docs-attach-"+a.ID),
 			Div(css.Class(tw.Flex, tw.FlexWrap, tw.Gap2, tw.ItemsCenter),
 				uiw.TextInput(uiw.TextFieldProps{

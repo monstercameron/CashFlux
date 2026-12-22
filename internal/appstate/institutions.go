@@ -4,15 +4,12 @@ package appstate
 
 import (
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountview"
 	"github.com/monstercameron/CashFlux/internal/acctproject"
-	"github.com/monstercameron/CashFlux/internal/docexpiry"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/emergencypack"
-	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 )
 
@@ -72,67 +69,6 @@ func (a *App) ProjectAccount(accountID string, asOf time.Time, horizonDays int) 
 		return acctproject.Projection{}, fmt.Errorf("appstate: project account %s recurring flows: %w", accountID, err)
 	}
 	return accountview.PrepareProjectionInputs(withoutServices(recurring)).ProjectFor(acc, bal, asOf, horizonDays)
-}
-
-// --- AC17: document expiry reminders (reconciled against tasks) ---
-
-// ReconcileDocExpiryTasks brings the document-renewal reminder tasks in line with
-// the account documents as of `now`: it creates a to-do for any due, not-yet-tracked
-// document expiry (AC17), and auto-resolves (completes) any existing reminder whose
-// document has been renewed by a newer same-label document or had its expiry cleared
-// (the XC8 self-resolving pattern). It is safe to call on every document mutation;
-// it never spawns duplicates. Returns the number of tasks created and resolved.
-func (a *App) ReconcileDocExpiryTasks(now time.Time, leadDays int) (created, resolved int, err error) {
-	active := docexpiry.ActiveKeys(a.Accounts(), leadDays, now)
-
-	existing := map[string]domain.Task{}
-	for _, t := range a.Tasks() {
-		if k := docexpiry.TaskKey(t); k != "" {
-			existing[k] = t
-		}
-	}
-
-	// Resolve reminders whose document no longer needs one (renewed or expiry cleared).
-	for k, t := range existing {
-		if _, ok := active[k]; ok {
-			continue
-		}
-		if t.Status == domain.StatusDone {
-			continue
-		}
-		if e := a.CompleteTask(t.ID, id.New(), now); e != nil {
-			return created, resolved, fmt.Errorf("appstate: resolve doc-expiry task: %w", e)
-		}
-		resolved++
-	}
-
-	// Create tasks for newly-due reminders we are not already tracking.
-	for k, r := range active {
-		if _, ok := existing[k]; ok {
-			continue
-		}
-		title := "Renew " + r.Label
-		if strings.TrimSpace(r.Label) == "" {
-			title = "Renew a document"
-		}
-		t := domain.Task{
-			ID:          id.New(),
-			Title:       title,
-			Notes:       "This document is coming up for renewal. It will clear itself when you file a newer version.",
-			Due:         r.ExpiresAt,
-			Status:      domain.StatusOpen,
-			Priority:    domain.PriorityMedium,
-			Source:      domain.SourceNudge,
-			RelatedType: domain.RelatedAccount,
-			RelatedID:   r.AccountID,
-			Custom:      map[string]any{docexpiry.TaskField: k},
-		}
-		if e := a.PutTask(t); e != nil {
-			return created, resolved, fmt.Errorf("appstate: create doc-expiry task: %w", e)
-		}
-		created++
-	}
-	return created, resolved, nil
 }
 
 // --- AC16: estate emergency pack ---

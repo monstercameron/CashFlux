@@ -80,12 +80,12 @@ func setCleared(tx *kernel.Tx, accountID string, cleared bool, transactionIDs []
 	return nil
 }
 
-func (s service) CancelReconciliation(ctx context.Context, accountID string, ticked, booked []string) (kernel.Receipt, error) {
+func (s service) CancelReconciliation(ctx context.Context, accountID string, tickedIDs, bookedIDs []string) (kernel.Receipt, error) {
 	return s.do(ctx, "accounts.cancel-reconciliation", func(tx *kernel.Tx) error {
-		if err := setCleared(tx, accountID, false, ticked); err != nil {
+		if err := setCleared(tx, accountID, false, tickedIDs); err != nil {
 			return err
 		}
-		for _, id := range booked {
+		for _, id := range bookedIDs {
 			entry, err := kernel.Require(tx, kernel.Transactions, id)
 			if err != nil {
 				return err

@@ -1,0 +1,223 @@
+// SPDX-License-Identifier: MIT
+
+package accounts
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/docexpiry"
+	"github.com/monstercameron/CashFlux/internal/docfile"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+)
+
+// Documents are the files kept with an account.
+type Documents struct {
+	// Rows start with the one filed last.
+	Rows    []DocumentRow
+	CanEdit bool
+}
+
+// DocumentRow is one file.
+type DocumentRow struct {
+	FileID string
+	// Name is what the person called it, or else the name of the file. It is empty when the file is
+	// gone and was never given a name.
+	Name    string
+	FiledOn time.Time
+	// Renews is the day it runs out, or zero.
+	Renews time.Time
+	// CanOpen says whether there is a file to show.
+	CanOpen bool
+}
+
+// DocumentDraft is a file to keep with an account.
+type DocumentDraft struct {
+	AccountID string
+	// FileID comes from kernel.NewID when the person picks the file.
+	FileID string
+	// Name and MIME are what the browser says about the file.
+	Name string
+	MIME string
+	Data []byte
+	// Kept says that the page has put the contents into the file store of this device under
+	// FileID, so the record does not have to hold them.
+	Kept  bool
+	Label string
+	// Renews is the day it runs out, or zero.
+	Renews time.Time
+}
+
+// RenewalTask is the wording of the task that reminds of a document that runs out.
+type RenewalTask struct {
+	Title func(document string) string
+	Notes string
+}
+
+// RemovedDocument is the outcome of taking a document off an account.
+type RemovedDocument struct {
+	kernel.Receipt
+	// FileUnused says that nothing else uses the file, so its contents can go from the file store.
+	FileUnused bool
+}
+
+func (s service) Documents(ctx context.Context, accountID string) (Documents, error) {
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Documents, error) {
+		account, err := kernel.Require(r, kernel.Accounts, accountID)
+		if err != nil {
+			return Documents{}, err
+		}
+		view := Documents{CanEdit: s.k.Allows(kernel.EditRecords)}
+		for _, ref := range domain.SortDocRefsByDate(account.DocRefs) {
+			file, _, err := kernel.Get(r, kernel.Artifacts, ref.ArtifactID)
+			if err != nil {
+				return Documents{}, err
+			}
+			view.Rows = append(view.Rows, DocumentRow{
+				FileID: ref.ArtifactID, Name: documentName(ref, file), FiledOn: ref.AttachedAt, Renews: ref.ExpiresAt,
+				CanOpen: len(file.Bytes) > 0 || file.Size > 0 || file.BlobRef != nil,
+			})
+		}
+		return view, nil
+	})
+}
+
+func documentName(ref domain.AccountDocRef, file domain.Artifact) string {
+	if label := strings.TrimSpace(ref.Label); label != "" {
+		return label
+	}
+	return strings.TrimSpace(file.Name)
+}
+
+func (s service) AttachDocument(ctx context.Context, draft DocumentDraft, reminder RenewalTask) (kernel.Receipt, error) {
+	return s.do(ctx, "accounts.attach-document", func(tx *kernel.Tx) error {
+		account, err := kernel.Require(tx, kernel.Accounts, draft.AccountID)
+		if err != nil {
+			return err
+		}
+		checked, err := docfile.Check(draft.Name, draft.MIME, draft.Data)
+		if err != nil {
+			return refusedFile(err)
+		}
+		if slices.ContainsFunc(account.DocRefs, func(ref domain.AccountDocRef) bool { return ref.ArtifactID == draft.FileID }) {
+			return nil // sent twice
+		}
+		file := domain.Artifact{
+			ID: draft.FileID, Name: strings.TrimSpace(draft.Name), Kind: checked.Kind, MIME: checked.MIME,
+			Size: len(draft.Data), CreatedAt: tx.Now(),
+		}
+		if !draft.Kept {
+			file.Bytes = draft.Data
+		}
+		if err := kernel.Create(tx, kernel.Artifacts, file); err != nil {
+			return err
+		}
+		ref := domain.AccountDocRef{ArtifactID: file.ID, Label: strings.TrimSpace(draft.Label), AttachedAt: tx.Now()}
+		if !draft.Renews.IsZero() {
+			ref.ExpiresAt = dateutil.DayStart(draft.Renews)
+		}
+		account.DocRefs = append(slices.Clone(account.DocRefs), ref)
+		if err := kernel.Put(tx, kernel.Accounts, account); err != nil {
+			return err
+		}
+		return remindOfRenewals(tx, reminder)
+	})
+}
+
+// refusedFile says why a file cannot be attached.
+func refusedFile(err error) error {
+	var problems kernel.Problems
+	switch {
+	case errors.Is(err, docfile.ErrEmpty):
+		problems.Add("file", ProblemFileEmpty)
+	case errors.Is(err, docfile.ErrTooLarge):
+		problems.Add("file", ProblemFileTooLarge, docfile.MaxBytes>>20)
+	case errors.Is(err, docfile.ErrUnnamed):
+		problems.Add("file", ProblemFileUnnamed)
+	default:
+		problems.Add("file", ProblemFileType)
+	}
+	return problems.Err()
+}
+
+func (s service) RemoveDocument(ctx context.Context, accountID, fileID string, reminder RenewalTask) (RemovedDocument, error) {
+	unused := false
+	receipt, err := s.do(ctx, "accounts.remove-document", func(tx *kernel.Tx) error {
+		account, err := kernel.Require(tx, kernel.Accounts, accountID)
+		if err != nil {
+			return err
+		}
+		removed := func(ref domain.AccountDocRef) bool { return ref.ArtifactID == fileID }
+		i := slices.IndexFunc(account.DocRefs, removed)
+		if i < 0 {
+			return fmt.Errorf("%w: document on account %q", kernel.ErrNotFound, accountID)
+		}
+		ref := account.DocRefs[i]
+		account.DocRefs = slices.DeleteFunc(slices.Clone(account.DocRefs), removed)
+		if err := kernel.Put(tx, kernel.Accounts, account); err != nil {
+			return err
+		}
+		if err := removeFiles(tx, []domain.AccountDocRef{ref}); err != nil {
+			return err
+		}
+		_, kept, err := kernel.Get(tx, kernel.Artifacts, fileID)
+		if err != nil {
+			return err
+		}
+		unused = !kept
+		return remindOfRenewals(tx, reminder)
+	})
+	if err != nil {
+		return RemovedDocument{}, err
+	}
+	return RemovedDocument{Receipt: receipt, FileUnused: unused}, nil
+}
+
+func (s service) RemindOfRenewals(ctx context.Context, reminder RenewalTask) (kernel.Receipt, error) {
+	return s.k.Do(ctx, kernel.Command{Name: "accounts.remind-of-renewals", Needs: kernel.Automatic, Plan: func(tx *kernel.Tx) error {
+		return remindOfRenewals(tx, reminder)
+	}})
+}
+
+// remindOfRenewals adds a task for each document that runs out soon and completes the ones whose
+// document was renewed or removed.
+func remindOfRenewals(tx *kernel.Tx, reminder RenewalTask) error {
+	accounts, err := kernel.List(tx, kernel.Accounts)
+	if err != nil {
+		return err
+	}
+	tasks, err := kernel.List(tx, kernel.Tasks)
+	if err != nil {
+		return err
+	}
+	missing, over := docexpiry.Plan(docexpiry.DueReminders(accounts, docexpiry.DefaultLeadDays, tx.Today()), tasks)
+	for _, task := range over {
+		task.Status = domain.StatusDone
+		if err := kernel.Put(tx, kernel.Tasks, task); err != nil {
+			return err
+		}
+	}
+	for _, r := range missing {
+		file, _, err := kernel.Get(tx, kernel.Artifacts, r.ArtifactID)
+		if err != nil {
+			return err
+		}
+		name := documentName(domain.AccountDocRef{Label: r.Label}, file)
+		if err := kernel.Create(tx, kernel.Tasks, domain.Task{
+			// The key is the same on every device, so two of them do not add the task twice.
+			ID: r.Key, Title: reminder.Title(name), Notes: reminder.Notes, Due: r.ExpiresAt,
+			Status: domain.StatusOpen, Priority: domain.PriorityMedium, Source: domain.SourceNudge,
+			RelatedType: domain.RelatedAccount, RelatedID: r.AccountID,
+			Custom: map[string]any{docexpiry.TaskField: r.Key},
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}

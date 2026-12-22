@@ -103,26 +103,3 @@ func TestPutAccountRefusesAClassOrSignChangeOnceTransactionsExist(t *testing.T) 
 		t.Fatalf("an unset sign keeps the stored one, got %v", err)
 	}
 }
-
-func widgetPageUsing(artifactID string) domain.CustomPage {
-	return domain.CustomPage{ID: "pg", Slug: "pg", Name: "Page", CreatedAt: time.Now(),
-		Widgets: []domain.PageWidget{{ID: "w1", Type: "image", Binding: domain.WidgetBinding{ArtifactID: artifactID}}}}
-}
-
-func TestRemoveAccountDocumentKeepsAFileACustomPageWidgetUses(t *testing.T) {
-	app := newTestAppAt(t, time.Date(2026, 3, 20, 0, 0, 0, 0, time.UTC))
-	ac := docTestAccount(t, app)
-	if err := app.AttachAccountDocument(ac.ID, AccountDocumentInput{Name: "pic.pdf", MIME: "application/pdf", Data: []byte("%PDF-1.4")}); err != nil {
-		t.Fatal(err)
-	}
-	artID := app.Artifacts()[0].ID
-	if err := app.PutCustomPage(widgetPageUsing(artID)); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.RemoveAccountDocument(ac.ID, artID); err != nil {
-		t.Fatal(err)
-	}
-	if len(app.Artifacts()) != 1 {
-		t.Fatal("the file was deleted although a custom-page widget is bound to it")
-	}
-}

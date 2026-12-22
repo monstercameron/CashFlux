@@ -59,6 +59,30 @@ func (a *App) StoreBlobForArtifact(art domain.Artifact) (domain.Artifact, error)
 	return art, nil
 }
 
+// KeepFile puts the contents of a file into this device's file store. It reports false when there
+// is no such store, so the contents have to stay in the record. It waits for the browser, so it
+// must not run inside an event callback.
+func (a *App) KeepFile(id, mime string, data []byte) (bool, error) {
+	if a.blobs == nil || len(data) == 0 {
+		return false, nil
+	}
+	if err := a.blobs.Put(id, mime, data); err != nil {
+		return false, fmt.Errorf("appstate: store file %s: %w", id, err)
+	}
+	return true, nil
+}
+
+// DropFile takes the contents of a file out of the file store. A failure only wastes space, so it
+// is logged. Like KeepFile it must not run inside an event callback.
+func (a *App) DropFile(id string) {
+	if a.blobs == nil {
+		return
+	}
+	if err := a.blobs.Delete(id); err != nil {
+		a.log.Warn("delete a stored file", "id", id, "err", err)
+	}
+}
+
 // GetBlobForArtifact fetches binary bytes from the blob store for the given
 // artifact ID. Returns (nil, nil) when the blob store is not wired in or the
 // ID is not found. An error is returned only for actual storage failures.

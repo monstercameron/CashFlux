@@ -5,13 +5,16 @@
 package screens
 
 import (
+	"context"
+	"errors"
 	"log/slog"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountview"
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/docexpiry"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/CashFlux/internal/widgetrender"
@@ -47,20 +50,14 @@ func Accounts() ui.Node {
 	// flow through these atoms.
 	_ = uistate.UseDataRevision().Get()
 
-	// On entering /accounts, reconcile the document-expiry reminder tasks against the
-	// current document set. This creates any newly due renewal nudge and resolves any
-	// whose document has since been renewed. It runs on mount only, and saves the dataset when it
-	// changed a task; per-change reconciles happen in accounts_docs.go when a document is attached
-	// or removed.
+	// A viewer changes nothing, so the tasks wait until somebody else opens the page.
 	ui.UseEffect(func() func() {
-		created, resolved, err := app.ReconcileDocExpiryTasks(time.Now(), docexpiry.DefaultLeadDays)
-		if err != nil {
-			slog.Warn("reconcile document expiry tasks", "err", err)
-			return nil
-		}
-		if created > 0 || resolved > 0 {
-			uistate.RequestPersist()
-			uistate.BumpDataRevision()
+		err := runAccounts(func(ctx context.Context, api accounts.API) error {
+			_, err := api.RemindOfRenewals(ctx, renewalTask())
+			return err
+		})
+		if err != nil && !errors.Is(err, kernel.ErrForbidden) {
+			slog.Warn("remind of documents that run out", "err", err)
 		}
 		return nil
 	}, app)

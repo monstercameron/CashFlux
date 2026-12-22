@@ -161,7 +161,17 @@ func upkeep(t *testing.T, api accounts.API) map[string]command {
 		}},
 		"edit institution": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) { return a.EditInstitution(ctx, bank) }},
 		"remove account":   {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) { return a.Remove(ctx, "spare") }},
-		"remove group":     {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) { return a.RemoveGroup(ctx, "daily") }},
+		"attach document": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
+			return a.AttachDocument(ctx, pdf("spare", "policy", day(30)), renewal)
+		}},
+		"remove document": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
+			removed, err := a.RemoveDocument(ctx, "held", "title", renewal)
+			return removed.Receipt, err
+		}},
+		"remind of renewals": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
+			return a.RemindOfRenewals(ctx, renewal)
+		}},
+		"remove group": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) { return a.RemoveGroup(ctx, "daily") }},
 		"remove institution": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
 			return a.RemoveInstitution(ctx, "bank")
 		}},
@@ -178,6 +188,8 @@ func organised(t *testing.T) (*kerneltest.Fixture, accounts.API) {
 	kerneltest.Seed(t, f, kernel.Institutions, domain.Institution{ID: "bank", Name: "Bank", Icon: "b"})
 	held := asset("held", "Held", domain.TypeSavings)
 	held.InstitutionID = "bank"
+	held.DocRefs = []domain.AccountDocRef{{ArtifactID: "title", Label: "Title", AttachedAt: day(1), ExpiresAt: day(25)}}
+	kerneltest.Seed(t, f, kernel.Artifacts, domain.Artifact{ID: "title", Name: "title.pdf", Kind: "document", Size: 9})
 	kerneltest.Seed(t, f, kernel.Accounts, held)
 	return f, api
 }

@@ -56,7 +56,7 @@ type API interface {
 	KeepStatement(ctx context.Context, accountID string, statement Statement) (kernel.Receipt, error)
 	// CancelReconciliation takes back the rows that were ticked and the adjustments that were
 	// booked since the form opened.
-	CancelReconciliation(ctx context.Context, accountID string, ticked, booked []string) (kernel.Receipt, error)
+	CancelReconciliation(ctx context.Context, accountID string, tickedIDs, bookedIDs []string) (kernel.Receipt, error)
 	// ReopenReconciliation takes the last finished reconciliation back into work. day is the one
 	// the person sees as the last.
 	ReopenReconciliation(ctx context.Context, accountID string, day time.Time) (kernel.Receipt, error)
@@ -84,6 +84,16 @@ type API interface {
 	// RunMonthlyRoundUp moves the spare change of last month's expenses, once a month. The app calls
 	// it when it starts.
 	RunMonthlyRoundUp(ctx context.Context, description string) (AutomaticMove, error)
+
+	// Documents returns the files kept with an account.
+	Documents(ctx context.Context, accountID string) (Documents, error)
+	// AttachDocument keeps a file with an account. When it runs out soon, a task reminds of it.
+	AttachDocument(ctx context.Context, draft DocumentDraft, reminder RenewalTask) (kernel.Receipt, error)
+	// RemoveDocument takes a file off an account, and deletes it when nothing else uses it.
+	RemoveDocument(ctx context.Context, accountID, fileID string, reminder RenewalTask) (RemovedDocument, error)
+	// RemindOfRenewals adds a task for each document that runs out within 30 days, and completes
+	// the tasks whose document was renewed. The app calls it when the page opens.
+	RemindOfRenewals(ctx context.Context, reminder RenewalTask) (kernel.Receipt, error)
 
 	// GroupForm returns what the form for a group shows. An empty id is a new group.
 	GroupForm(ctx context.Context, groupID string) (GroupForm, error)
@@ -225,4 +235,10 @@ const (
 
 	ProblemAutomaticAccount = "accounts.problem.automaticAccount"
 	ProblemAutomaticRate    = "accounts.problem.automaticRate"
+
+	// ProblemFileTooLarge has the largest size in megabytes as its argument.
+	ProblemFileEmpty    = "accounts.problem.fileEmpty"
+	ProblemFileTooLarge = "accounts.problem.fileTooLarge"
+	ProblemFileUnnamed  = "accounts.problem.fileUnnamed"
+	ProblemFileType     = "accounts.problem.fileType"
 )

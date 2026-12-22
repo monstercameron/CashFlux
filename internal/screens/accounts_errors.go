@@ -26,8 +26,6 @@ func acctWriteErrorText(err error) string {
 		return acctIssueText(issues)
 	case errors.Is(err, appstate.ErrReadOnly):
 		return uistate.T("accounts.writeReadOnly")
-	case errors.Is(err, appstate.ErrAccountNotFound):
-		return uistate.T("accounts.writeNotFound")
 	case errors.Is(err, appstate.ErrAccountCurrencyLocked):
 		return uistate.T("accounts.currencyLocked")
 	case errors.Is(err, appstate.ErrStaleDataset):

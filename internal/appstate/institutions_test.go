@@ -99,40 +99,6 @@ func TestProjectAccountMatchesAccountview(t *testing.T) {
 	}
 }
 
-func TestDocExpiryReconcile(t *testing.T) {
-	app := newApp(t, false)
-	now := time.Date(2026, 3, 20, 0, 0, 0, 0, time.UTC)
-	acc := domain.Account{ID: "a1", Name: "Car", Currency: "USD", Class: domain.ClassAsset, Type: domain.TypeOther, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
-		DocRefs: []domain.AccountDocRef{{ArtifactID: "pol", Label: "Registration", AttachedAt: now.AddDate(0, -2, 0), ExpiresAt: time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)}}}
-	if err := app.PutAccount(acc); err != nil {
-		t.Fatalf("put account: %v", err)
-	}
-	created, resolved, err := app.ReconcileDocExpiryTasks(now, 30)
-	if err != nil {
-		t.Fatalf("reconcile: %v", err)
-	}
-	if created != 1 || resolved != 0 {
-		t.Fatalf("first reconcile created=%d resolved=%d, want 1/0", created, resolved)
-	}
-	// Idempotent: running again creates nothing.
-	created2, _, _ := app.ReconcileDocExpiryTasks(now, 30)
-	if created2 != 0 {
-		t.Errorf("second reconcile should be a no-op, created=%d", created2)
-	}
-	// File a newer Registration → the old reminder auto-resolves.
-	acc.DocRefs = append(acc.DocRefs, domain.AccountDocRef{ArtifactID: "pol2", Label: "Registration", AttachedAt: now, ExpiresAt: time.Date(2027, 4, 1, 0, 0, 0, 0, time.UTC)})
-	if err := app.PutAccount(acc); err != nil {
-		t.Fatalf("put account 2: %v", err)
-	}
-	_, resolved3, err := app.ReconcileDocExpiryTasks(now, 30)
-	if err != nil {
-		t.Fatalf("reconcile 3: %v", err)
-	}
-	if resolved3 != 1 {
-		t.Errorf("renewing the doc should resolve the reminder, resolved=%d", resolved3)
-	}
-}
-
 func TestBuildEmergencyPackNoCredentials(t *testing.T) {
 	app := newApp(t, false)
 	if err := app.store.PutInstitution(domain.Institution{ID: "chase", Name: "Chase", SupportPhone: "1-800-935-9935"}); err != nil {
