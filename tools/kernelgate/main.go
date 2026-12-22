@@ -53,7 +53,7 @@ func main() {
 	failed := 0
 	for _, g := range gates {
 		if g.formal && (*quick || web) {
-			fmt.Printf("SKIP  %-20s CI runs it\n", g.name)
+			fmt.Printf("SKIP  %-20s CI runs it on the port branch, and when formal/ changes\n", g.name)
 			continue
 		}
 		start := time.Now()

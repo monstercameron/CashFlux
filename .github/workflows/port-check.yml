@@ -1,0 +1,15 @@
+name: Port check
+
+# Checks one commit before the port branch moves: scripts/port-commit.sh pushes it to port/check/all
+# and waits. All checks share that branch, because a cache of Actions belongs to a branch.
+on:
+  push:
+    branches: ["port/check/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check
+    uses: ./.github/workflows/kernel-gates.yml

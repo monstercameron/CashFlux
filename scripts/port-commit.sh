@@ -21,7 +21,8 @@ store=$(git rev-parse --absolute-git-dir) || exit 2
 grep -q '^Co-Authored-By: Claude Code <noreply@anthropic.com>$' "$message" || { echo "the message lacks the Co-Authored-By line"; exit 2; }
 
 held=""
-# take gets the lock on the branch. A run that died loses it.
+# take gets the lock on the branch, for as short as possible: about forty agents want it. A run that
+# died loses it.
 take() {
   local lock="$store/port-commit.lock" owner
   until mkdir "$lock" 2>/dev/null; do
@@ -38,10 +39,8 @@ take() {
 free() { rm -rf "$store/port-commit.lock"; held=""; }
 
 index="$store/port-index.$$"
-check=""
 finish() {
   [ -n "$held" ] && free
-  [ -n "$check" ] && git push -q origin --delete "$check" 2>/dev/null
   rm -f "$index" "$index.lock"
 }
 trap finish EXIT
@@ -57,22 +56,25 @@ onto() {
   git log -1 --format=%B "$2" | git commit-tree "$tree" -p "$1" -F -
 }
 
-# checked waits for CI to check commit $1.
+# checked waits for CI to check commit $1. All checks use one branch, so that they share the caches
+# of CI; every push to it is a run of its own.
 checked() {
-  local run="" result=""
-  check="port/check/$(date +%s)-$$"
-  git push -q origin "$1:refs/heads/$check" || { echo "CI could not get the commit"; return 1; }
-  echo "CI checks it as $check"
+  local run="" result="" tries=0
+  until git push -q -f origin "$1:refs/heads/port/check/all" 2>/dev/null; do
+    [ $((tries += 1)) -lt 6 ] || { echo "CI could not get the commit"; return 1; }
+    sleep $((RANDOM % 5 + 1))
+  done
+  echo "CI checks it as $1"
   sleep 90
   for _ in $(seq 60); do
-    result=$(gh api "repos/{owner}/{repo}/actions/runs?head_sha=$1" -q '.workflow_runs[] | select(.name == "Kernel gates") | "\(.id) \(.status) \(.conclusion)"' 2>/dev/null | head -1)
+    result=$(gh api "repos/{owner}/{repo}/actions/runs?head_sha=$1" -q '.workflow_runs[] | select(.name == "Port check") | "\(.id) \(.status) \(.conclusion)"' 2>/dev/null | head -1)
     run=${result%% *}
     case "$result" in
       *" completed success") return 0 ;;
       *" completed "*)
         echo "https://github.com/$(gh repo view --json nameWithOwner -q .nameWithOwner)/actions/runs/$run"
         gh run view "$run" --log-failed | cut -f3- | cut -d' ' -f2- | grep -vE 'no test files|^\s*ok\s|coverage: ' | tail -90
-        result=$(gh run list --branch "$branch" --workflow "Kernel gates" --status completed --limit 1 --json conclusion,url -q '.[] | "\(.conclusion) \(.url)"' 2>/dev/null)
+        result=$(gh run list --branch "$branch" --workflow "Kernel gates" --limit 20 --json conclusion,url -q '[.[] | select(.conclusion == "success" or .conclusion == "failure")][0] | "\(.conclusion) \(.url)"' 2>/dev/null)
         case "$result" in failure*) echo "The branch itself fails too, so this may not be your doing: ${result#* }" ;; esac
         return 1 ;;
     esac
@@ -83,11 +85,10 @@ checked() {
 }
 
 # The picture: a commit with the given paths as they are now, on top of the branch.
+# It has an index of its own, so it needs no lock.
 export GIT_INDEX_FILE="$index"
-take
 base=$(git rev-parse HEAD)
 git read-tree "$base" && git add -A -- "$@" && tree=$(git write-tree) || exit 1
-free
 unset GIT_INDEX_FILE
 [ "$tree" != "$(git rev-parse "$base^{tree}")" ] || { echo "nothing to commit in those paths"; exit 1; }
 commit=$(git commit-tree "$tree" -p "$base" -F "$message") || exit 1
@@ -101,6 +102,11 @@ take
 before=$(git rev-parse HEAD)
 tip=$(onto "$before" "$commit") || { echo "NOT COMMITTED: somebody changed the same lines meanwhile. Look at them and run this again."; exit 1; }
 git update-ref -m "port-commit" "refs/heads/$branch" "$tip" "$before" || { echo "NOT COMMITTED: the branch could not be moved. Run this again."; exit 1; }
-git reset -q || echo "the shared index is busy; the next commit brings it up to date"
+git reset -q --no-refresh || echo "the shared index is busy; the next commit brings it up to date"
+free
 git log -1 --format='committed %h %s' "$tip"
-git push -q origin "$tip:refs/heads/$branch" || { echo "the push failed; the commit is on the local branch"; exit 1; }
+# Without the lock a later commit can be pushed first. It brings this one along.
+git push -q origin "$tip:refs/heads/$branch" 2>/dev/null && exit
+git fetch -q origin "$branch" && git merge-base --is-ancestor "$tip" FETCH_HEAD && exit
+echo "the push failed; the commit is on the local branch, and the next push takes it along"
+exit 1

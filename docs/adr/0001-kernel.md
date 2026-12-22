@@ -93,7 +93,7 @@ A day is midnight UTC of the household's calendar date, as `Kernel.Today` return
 ## Gates
 
 ```
-go run ./tools/kernelgate          before every commit (scripts/port-commit.sh does it)
+go run ./tools/kernelgate          everything; CI does it for scripts/port-commit.sh
 go run ./tools/kernelgate -area x  only the core and area x, while others have unfinished work in the tree
 go run ./tools/kernelgate -quick   while working (skips TLA+ and Lean)
 go run ./tools/kernelgate -update  after a deliberate API change
@@ -111,6 +111,16 @@ go run ./tools/kernelgate -update  after a deliberate API change
 | TLA+ | a specification is violated, or a broken configuration passes |
 | Lean | a proof does not check, contains a shortcut, or the test numbers are out of date |
 
+What CI runs, and when:
+
+| | A commit before it lands | The port branch |
+|---|---|---|
+| Kernel gates without TLA+ and Lean, and vet of the new app | always | always |
+| TLA+ and Lean | when `formal/`, the gates or the workflows change. They read nothing else; the Go code is compared with the numbers of the proofs in every check | always |
+| The current app: vet for wasm and all tests under `internal` | unless only the new interface changes, or an area that has no more than its interface | always |
+
+`scripts/port-changed.sh` decides this. On the port branch one run waits at most and a newer push takes its place, so a red run can come from any commit since the last green one. While the branch is red, only its repair lands.
+
 A floating-point figure that is not money (a chart position, a score) is allowed on a line ending in `// float: <why>`.
 
 Do not weaken a gate to get past it. If a gate is wrong, say so and leave it to the coordinator.
@@ -123,7 +133,9 @@ Several agents work in one checkout on `port/gowebframewerks`. Everyone sees eve
 - **A file that belongs to no area** (`appstate`, `uistate`, `i18n`, a shared pure package, `apphost`) is changed in small steps: read it again just before the edit, change only your lines, make sure the tree builds, and commit it straight away. Never leave it half changed.
 - **Keep the tree building** for the others. New code goes into your own package first. Switch the old screen over at the end, in one go.
 - If the build breaks in a file you do not own, its owner is in the middle of something. Work on something else and look again a few minutes later. Do not repair or revert it.
-- **Commit with `scripts/port-commit.sh <message file> <path>...`**. It takes a picture of your paths, checks that picture in a clean tree, and then commits and pushes it. Commits that wait at the same time are checked together, and in halves when that fails. Commits that only touch the interface have a lane of their own. It runs what the change can break: nothing for documents, the interface's gates for the interface, everything else otherwise, and the proofs when `formal/` changed; CI always runs every gate. If something fails nothing is committed and your files are untouched. Run it in the background. You may go on editing while it runs: only what was there at the start is committed.
+- **Commit with `scripts/port-commit.sh <message file> <path>...`**. It takes a picture of your paths, has CI check that picture on its own, and then puts it on the branch and pushes it. If something fails nothing is committed, your files are untouched and you get the end of the log. Run it in the background; any number can be checked at the same time. You may go on editing while it runs: only what was there at the start is committed. Documents land at once.
+- **This computer runs no full check.** Test your own package here and leave the rest to CI. `scripts/port-race.sh` looks for a data race in one package.
+- **Pages do not wait for the kernel.** The agent of a page writes the interface of its area (`api.go`), and `New` returns nil until the kernel answers all of it. Until then `tools/webpreview` shows the page on made-up records from its `Example()`, under a note that says so. The app itself never shows them.
 - No `git stash`, `checkout`, `switch`, `reset`, `clean`, `add`, `commit --amend` or `rebase`. They act on other people's work.
 - `docs/port/screens-budget.json` is lowered by the coordinator. `kernelgate -area x -update` leaves it alone.
 
