@@ -161,7 +161,13 @@ func resolveTheme(t prefs.Theme) string {
 // storm inside one render or handler — which is the whole cost — while keeping
 // cross-tab staleness below what anyone can perceive. Our own writes invalidate it
 // immediately (see PersistPrefs), so a change made HERE is never stale at all.
+//
+// The memo belongs to one state of one household. Boot, unlocking and switching workspaces load
+// another one within the quarter second, and the preferences read before that are not its own: the
+// next change would write them over the saved ones.
 var (
+	prefsCacheApp   *appstate.App
+	prefsCacheRev   uint64
 	prefsCacheMu    sync.Mutex
 	prefsCacheVal   prefs.Prefs
 	prefsCacheAt    time.Time
@@ -182,8 +188,12 @@ func invalidatePrefsCache() {
 // loadPrefs reads saved preferences from the dataset's settings KV, falling back
 // to defaults when absent or invalid. The result is always normalized.
 func loadPrefs() prefs.Prefs {
+	app, rev := appstate.Default, uint64(0)
+	if app != nil {
+		rev = app.Rev()
+	}
 	prefsCacheMu.Lock()
-	if prefsCacheValid && time.Since(prefsCacheAt) < prefsCacheTTL {
+	if prefsCacheValid && prefsCacheApp == app && prefsCacheRev == rev && time.Since(prefsCacheAt) < prefsCacheTTL {
 		p := prefsCacheVal
 		prefsCacheMu.Unlock()
 		return p
@@ -194,6 +204,7 @@ func loadPrefs() prefs.Prefs {
 
 	prefsCacheMu.Lock()
 	prefsCacheVal, prefsCacheAt, prefsCacheValid = p, time.Now(), true
+	prefsCacheApp, prefsCacheRev = app, rev
 	prefsCacheMu.Unlock()
 	return p
 }
