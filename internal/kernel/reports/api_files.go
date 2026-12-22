@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: MIT
+
+package reports
+
+import (
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// The files, the taxes and the old snapshots of the API.
+
+// FileKind is a table to download.
+type FileKind string
+
+// The tables. Columns with amounts are plain numbers in the base currency, and one column says which
+// currency that is and one which days.
+const (
+	MonthsFile     FileKind = "months"
+	CategoriesFile FileKind = "categories"
+	ShopsFile      FileKind = "shops"
+	MembersFile    FileKind = "members"
+	IncomeFile     FileKind = "income"
+	// PaymentsFile has every transaction that counts, a split in its parts. Its sum is Out less In.
+	PaymentsFile FileKind = "payments"
+	// DeductionsFile and SalesFile are for the calendar year of FileRequest.Year. They ignore the view.
+	DeductionsFile FileKind = "deductions"
+	SalesFile      FileKind = "sales"
+)
+
+// FileRequest says which table. Headings are the names of its columns and kinds of line in the
+// language of the person, by their codes; one without a name keeps its code.
+type FileRequest struct {
+	Kind     FileKind
+	Year     int
+	Headings map[string]string
+}
+
+// File is a file to download. Name has the kind and the days, and Data is safe to open in a
+// spreadsheet: no text in it is taken for a formula.
+type File struct {
+	Name string
+	MIME string
+	Data []byte
+}
+
+// Tax is what a household needs for the taxes of one calendar year. A year that still runs ends
+// today.
+type Tax struct {
+	Today   time.Time
+	CanEdit bool
+	Span    Span
+	// Deductible is what was spent under categories marked as deductible. Lines has it by line of the
+	// tax form, in the order of the form, and what has no line last. They add up to it.
+	Deductible kernel.Total
+	Lines      []TaxLine
+	// Sales is nil when no investment was sold.
+	Sales *Sales
+	// Estimate is nil until the household has said which income has no tax taken out.
+	Estimate *Estimate
+	Draft    TaxDraft
+	Stamp    kernel.Stamp
+	// Income are the income categories to choose from, and DueDays the four days on which tax for
+	// this year has to be sent. The last one is in the next year.
+	Income  []Choice
+	DueDays []time.Time
+}
+
+// TaxLine is a line of the form for income from a business.
+type TaxLine struct {
+	// Code is the number on the form, such as "24b", and empty for categories without a line.
+	Code  string
+	Total money.Money
+	// Categories are those that belong to it, largest first.
+	Categories []Line
+}
+
+// Sales are the investments that were sold.
+type Sales struct {
+	// Long were held for more than a year, Short for a year or less or since an unknown day.
+	Long, Short []Sale
+	// LongGain and ShortGain are their sums, below zero for a loss.
+	LongGain, ShortGain money.Money
+	// LossNow is how much of a loss counts this year, and LossLater what goes over to the next. Both
+	// are nil without a loss.
+	LossNow, LossLater *money.Money
+}
+
+// Sale is one of them. Gain is what it brought beyond what it cost.
+type Sale struct {
+	ID, Name string
+	Day      time.Time
+	Gain     money.Money
+}
+
+// Estimate is how much tax to send during the year, by the rules of the United States for that year.
+// Without rules for the year Tax fails with ErrInvalid.
+type Estimate struct {
+	// Income is what came in under the chosen categories this year so far, and Deductions what
+	// Deductible says. YearTax is Draft.Rate of the difference, carried on evenly to the end of the
+	// year, never below zero.
+	Income, Deductions, YearTax money.Money
+	// Safe is SafePercent of last year's tax: 100, or 110 after an income above the limit of the
+	// rules. Sending that much avoids a penalty. It is nil when last year's tax is not known.
+	Safe        *money.Money
+	SafePercent int
+	Sent        money.Money
+	// Due is what is still to be sent by DueDay, the next of the four days: the part due by then of
+	// the smaller of 90% of YearTax and Safe, less Sent, and never below zero.
+	Due    money.Money
+	DueDay time.Time
+}
+
+// TaxDraft is what a household enters for a year.
+type TaxDraft struct {
+	Year int
+	// IncomeCategoryIDs is the income that has no tax taken out. Without any there is no estimate.
+	IncomeCategoryIDs []string
+	// Rate is the tax rate in hundredths of a percent.
+	Rate *int
+	// LastTax and LastIncome are the tax and the income of the year before; nil when not known.
+	LastTax, LastIncome *money.Money
+	// Sent is what was sent for each of the four days.
+	Sent [4]*money.Money
+}
+
+// TaxEdit is a changed draft. Stamp is the one the form was opened with.
+type TaxEdit struct {
+	TaxDraft
+	Stamp kernel.Stamp
+}
+
+// Copy is a snapshot an earlier version of the app kept. Its figures are those of that day.
+type Copy struct {
+	ID, Name string
+	Kept     time.Time
+	From, To time.Time
+	In, Out  money.Money
+	// Left is In less Out.
+	Left              money.Money
+	Categories, Shops []Line
+}
