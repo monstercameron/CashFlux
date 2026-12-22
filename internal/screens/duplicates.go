@@ -76,6 +76,12 @@ func dupeGroup(props dupeGroupProps) ui.Node {
 		if len(conflicts) > 0 {
 			msg += " " + uistate.T("duplicates.mergeConflicts", strings.Join(conflicts, ", "))
 		}
+		effects, err := mergeEffects(g.IDs, props.Prefs)
+		if err != nil {
+			uistate.PostNotice(uistate.KernelProblem(err), true)
+			return
+		}
+		msg += " " + effects
 		uistate.ConfirmModalLabeled(msg, uistate.T("duplicates.mergeConfirmBtn"), true, func(ok bool) {
 			if ok && props.OnMerge != nil {
 				props.OnMerge(g, chosenID)
@@ -504,53 +510,17 @@ func DuplicatesPanel(props duplicatesPanelProps) ui.Node {
 		uistate.BumpDataRevision() // re-render the panel so the resolved group drops off
 	}
 
-	// C87: merge a duplicate group — keep the first entry (union tags/cleared),
-	// delete the rest. No hook here; plain func passed as a prop.
+	// The kernel merges in one step: every link, split and value that only one entry had stays, a fund
+	// gets back what it paid twice, and undo takes back exactly this.
 	mergeTxns := func(g dedupe.Group, chosenSurvivorID string) {
-		if len(g.IDs) < 2 {
+		receipt, err := mergeCopies(g.IDs, chosenSurvivorID)
+		if err != nil {
+			uistate.PostNotice(uistate.KernelProblem(err), true)
 			return
 		}
-		survivorID, otherIDs := dedupe.ReorderSurvivor(g.IDs, chosenSurvivorID)
-		survivor, ok := txnByID[survivorID]
-		if !ok {
-			return
-		}
-		others := make([]domain.Transaction, 0, len(otherIDs))
-		for _, id := range otherIDs {
-			if t, ok := txnByID[id]; ok {
-				others = append(others, t)
-			}
-		}
-		// C688: merging keeps one row and DELETES the rest, so the last thing before
-		// the writes is a check that they are all on one account. The grouping rule
-		// already guarantees it; this catches a group assembled by any other route,
-		// where the failure is deleting a real payment from another account that
-		// nothing downstream would notice, because the survivor looks just like it.
-		if !dedupe.SameAccount(survivor, others) {
-			uistate.PostNotice(uistate.T("duplicates.crossAccountRefused"), true)
-			return
-		}
-		// C652: same rule as the delete — the restore point goes in before the
-		// writes, not after them.
-		auditview.CaptureNow()
-		merged := dedupe.Merge(survivor, others)
-		if err := app.PutTransaction(merged); err != nil {
-			uistate.PostNotice(err.Error(), false)
-			return
-		}
-		for _, t := range others {
-			if err := app.DeleteTransaction(t.ID); err != nil {
-				uistate.PostNotice(err.Error(), false)
-				return
-			}
-		}
-		// C364: a merge collapses several rows into one — tell the undo story.
-		// C571: name the survivor in the result too, so the toast confirms the same
-		// fact the confirmation promised rather than a generic "merged".
-		uistate.PostUndoable(uistate.T("toast.undoStory",
+		uistate.PostKernelUndo(uistate.T("toast.undoStory",
 			uistate.T("duplicates.merged")+" "+
-				uistate.T("duplicates.survivorLabel", dupEntryLabel(survivor, g.Description))))
-		uistate.BumpDataRevision() // re-render the panel so the merged group drops off
+				uistate.T("duplicates.survivorLabel", dupEntryLabel(txnByID[chosenSurvivorID], g.Description))), receipt)
 	}
 
 	_ = base // reserved for future per-group currency display

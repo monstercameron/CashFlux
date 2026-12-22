@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: MIT
+
+package duplicates
+
+import (
+	"slices"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goals"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
+)
+
+// effects returns what the plan does to the balance of each account it touches.
+func (p *plan) effects() ([]Effect, error) {
+	all, err := kernel.List(p.b.r, kernel.Transactions)
+	if err != nil {
+		return nil, err
+	}
+	var out []Effect
+	for _, row := range p.stays.Rows() {
+		account := p.b.accounts[row.AccountID]
+		before := slices.DeleteFunc(slices.Clone(all), func(t domain.Transaction) bool { return t.AccountID != account.ID })
+		effect, changes, err := p.effect(account, before)
+		if err != nil {
+			return nil, err
+		}
+		if changes {
+			out = append(out, effect)
+		}
+	}
+	return out, nil
+}
+
+// changed returns what the plan adds to the balance of an account by the end of a day, as a person sees
+// it: the entries as they will be, without those that are there now.
+func (p *plan) changed(account domain.Account, counts func(domain.Transaction) bool) (money.Money, error) {
+	sum := money.Zero(account.Currency)
+	add := func(rows []domain.Transaction, sign int64) error {
+		for _, t := range rows {
+			if t.AccountID != account.ID || !counts(t) {
+				continue
+			}
+			amount, err := t.Amount.Mul(sign * account.InflowSign())
+			if err != nil {
+				return err
+			}
+			amount.Currency = account.Currency // copies have the same currency
+			if sum, err = sum.Add(amount); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := add(p.after, 1); err != nil {
+		return sum, err
+	}
+	err := add(p.before, -1)
+	return sum, err
+}
+
+func (p *plan) effect(account domain.Account, rows []domain.Transaction) (Effect, bool, error) {
+	out := Effect{AccountID: account.ID, Account: account.Name, SetByHand: p.setByHand(account, rows), Reopens: p.reopens(account, rows)}
+	change, err := p.changed(account, func(t domain.Transaction) bool { return !p.later(t) })
+	if err != nil {
+		return out, false, err
+	}
+	planned := change.IsZero()
+	if planned {
+		if change, err = p.changed(account, func(domain.Transaction) bool { return true }); err != nil {
+			return out, false, err
+		}
+		if change.IsZero() {
+			return out, false, nil
+		}
+		out.From = p.firstDay(account)
+	}
+	out.Higher = change.IsPositive()
+	if out.Change, err = change.AbsChecked(); err != nil {
+		return out, false, err
+	}
+	stored, err := ledger.BalanceThrough(account, rows, p.b.today)
+	if err != nil || stored.Currency != account.Currency {
+		return Effect{AccountID: out.AccountID, Account: out.Account, Case: Unworkable, Change: out.Change, Higher: out.Higher}, true, nil
+	}
+	before, err := p.b.held(account.ID, stored)
+	if err != nil {
+		return out, false, err
+	}
+	after := before
+	if !planned {
+		if after, err = before.Add(change); err != nil {
+			return out, false, err
+		}
+	}
+	out.Case = effectCase(before, after, planned)
+	if out.Case == Owes {
+		before, after = before.Neg(), after.Neg()
+	}
+	out.Before, out.After = before, after
+	return out, true, nil
+}
+
+func effectCase(before, after money.Money, planned bool) EffectCase {
+	switch {
+	case planned:
+		return Planned
+	case !before.IsNegative() && !after.IsNegative():
+		return Holds
+	case before.IsNegative() && !after.IsPositive():
+		return Owes
+	}
+	return Turns
+}
+
+// firstDay returns the first day after today on which the plan changes the balance of an account.
+func (p *plan) firstDay(account domain.Account) time.Time {
+	var days []time.Time
+	for _, t := range slices.Concat(p.before, p.after) {
+		if t.AccountID == account.ID && p.later(t) {
+			days = append(days, dateutil.CalendarDayUTC(t.Date))
+		}
+	}
+	slices.SortFunc(days, time.Time.Compare)
+	for _, day := range days {
+		change, err := p.changed(account, func(t domain.Transaction) bool { return !dateutil.CalendarDayUTC(t.Date).After(day) })
+		if err == nil && !change.IsZero() {
+			return day
+		}
+	}
+	return time.Time{}
+}
+
+// reopens returns the day of the newest statement whose match is not true any more after the plan. The
+// accounts area opens it by the same rule when the change is written.
+func (p *plan) reopens(account domain.Account, before []domain.Transaction) time.Time {
+	after := slices.DeleteFunc(slices.Clone(before), func(t domain.Transaction) bool {
+		return slices.ContainsFunc(p.before, func(old domain.Transaction) bool { return old.ID == t.ID })
+	})
+	after = append(after, p.after...)
+	var day time.Time
+	for _, match := range account.Reconciliations {
+		if reconcile.Holds(account, before, match) && !reconcile.Holds(account, after, match) && match.Through().After(day) {
+			day = match.Through()
+		}
+	}
+	return day
+}
+
+// setByHand returns the day somebody last typed in the balance of an account, when that was on or after
+// the day of an entry that goes away: the balance was right then, with the entry in it.
+func (p *plan) setByHand(account domain.Account, rows []domain.Transaction) time.Time {
+	var day time.Time
+	matched := slices.ContainsFunc(account.Reconciliations, func(m domain.Reconciliation) bool { return m.At.Equal(account.BalanceAsOf) })
+	if !account.BalanceAsOf.IsZero() && !matched {
+		day = dateutil.CalendarDayUTC(account.BalanceAsOf.In(p.b.now.Location()))
+	}
+	for _, t := range rows {
+		if at := dateutil.CalendarDayUTC(t.BalanceCheckpointAt); t.IsBalanceCheckpoint() && at.After(day) {
+			day = at
+		}
+	}
+	if slices.ContainsFunc(p.before, func(t domain.Transaction) bool {
+		return t.AccountID == account.ID && p.gone(t.ID) && !dateutil.CalendarDayUTC(t.Date).After(day)
+	}) {
+		return day
+	}
+	return time.Time{}
+}
+
+// funds returns the goals that get money back. The goals area does the same when the change is written.
+func (p *plan) funds() ([]Fund, error) {
+	all, err := kernel.List(p.b.r, kernel.Goals)
+	if err != nil {
+		return nil, err
+	}
+	var changes []goals.TransactionChange
+	for i, t := range p.before {
+		change := goals.TransactionChange{Before: &p.before[i]}
+		if at := slices.IndexFunc(p.after, func(a domain.Transaction) bool { return a.ID == t.ID }); at >= 0 {
+			change.After = &p.after[at]
+		}
+		changes = append(changes, change)
+	}
+	exists := func(id string) bool { _, ok := p.b.accounts[id]; return ok }
+	result, err := goals.ApplySpending(all, changes, exists, p.b.rates)
+	if err != nil {
+		return nil, err
+	}
+	var out []Fund
+	for _, goal := range all {
+		at := slices.IndexFunc(result.Goals, func(g domain.Goal) bool { return g.ID == goal.ID })
+		if at < 0 {
+			continue
+		}
+		back, err := p.taken(goal, 1)
+		if err != nil {
+			return nil, err
+		}
+		still, err := p.taken(result.Goals[at], -1)
+		if err != nil {
+			return nil, err
+		}
+		if back, err = back.Add(still); err != nil {
+			return nil, err
+		}
+		if back.IsPositive() {
+			out = append(out, Fund{GoalID: goal.ID, Name: goal.Name, Back: back})
+		}
+	}
+	return out, nil
+}
+
+// taken returns what the ticked entries took from a goal, in its currency, times sign. What was taken in
+// a currency without a rate is left out.
+func (p *plan) taken(goal domain.Goal, sign int64) (money.Money, error) {
+	sum := money.Zero(goal.TargetAmount.Currency)
+	for _, entry := range goal.Spent {
+		if !slices.ContainsFunc(p.before, func(t domain.Transaction) bool { return t.ID == entry.TransactionID }) ||
+			!p.b.rates.Has(entry.Amount.Currency) && entry.Amount.Currency != sum.Currency {
+			continue
+		}
+		amount, err := p.b.rates.Convert(entry.Amount, sum.Currency)
+		if err != nil {
+			return sum, err
+		}
+		if amount, err = amount.Mul(sign); err != nil {
+			return sum, err
+		}
+		if sum, err = sum.Add(amount); err != nil {
+			return sum, err
+		}
+	}
+	return sum, nil
+}

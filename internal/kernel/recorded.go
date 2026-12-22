@@ -109,6 +109,7 @@ var recordedValues = map[string]parts{
 	"cashflux:debt:config":           allKept,
 	"cashflux:goals:roundupconfig":   allKept,
 	"cashflux:txntemplates":          allKept,
+	"cashflux:apart:":                allKept, // entries that somebody said are different payments
 	"cashflux:gone:":                 allKept,
 	"cashflux:notify:routes":         allKept,
 	"cashflux:notify:ruleconfig":     allKept,

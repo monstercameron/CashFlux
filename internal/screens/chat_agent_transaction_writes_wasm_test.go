@@ -137,7 +137,7 @@ func TestMergeDuplicateToolShowsSurvivorAndUsesCanonicalMerge(t *testing.T) {
 			t.Fatalf("merge preview %q lacks %q", preview, want)
 		}
 	}
-	if out := tool.run(raw); !strings.Contains(out, "keeping transaction a") {
+	if out := tool.run(raw); !strings.Contains(out, "keeping what transaction a says") {
 		t.Fatalf("merge result = %q", out)
 	}
 	rows := a.Transactions()

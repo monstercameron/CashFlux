@@ -97,7 +97,11 @@ func agToolsTransactionWrites(app *appstate.App) []chatTool {
 				plan.used = true
 				var writeErr error
 				if merge {
-					writeErr = app.MergeDuplicateTransactionsExpected(plan.rows, plan.survivorID)
+					ids := make([]string, len(plan.rows))
+					for i, row := range plan.rows {
+						ids[i] = row.ID
+					}
+					_, writeErr = mergeCopies(ids, plan.survivorID)
 				} else {
 					writeErr = app.DeleteTransactionExpected(plan.rows[0].ID, plan.rows)
 				}
@@ -105,7 +109,7 @@ func agToolsTransactionWrites(app *appstate.App) []chatTool {
 					return "No change made: " + writeErr.Error()
 				}
 				if merge {
-					return fmt.Sprintf("Merged the approved duplicate group, keeping transaction %s and removing %d duplicate entr%s.", plan.survivorID, len(plan.rows)-1, ifStr(len(plan.rows)-1 == 1, "y", "ies"))
+					return fmt.Sprintf("Merged the approved duplicate group, keeping what transaction %s says and removing %d duplicate entr%s.", plan.survivorID, len(plan.rows)-1, ifStr(len(plan.rows)-1 == 1, "y", "ies"))
 				}
 				return fmt.Sprintf("Deleted the approved transaction %s.", plan.rows[0].ID)
 			},
