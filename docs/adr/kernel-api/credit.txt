@@ -19,7 +19,7 @@ const Unknown
 const Unpaid
 const Within
 func Invariants() []kernel.Hook
-func New(*kernel.Kernel) API
+func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
 type API interface {
 // Page returns how the credit cards in use are used today. Archived cards are left out. Everybody

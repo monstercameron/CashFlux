@@ -2,7 +2,346 @@
 
 package credit
 
-import "github.com/monstercameron/CashFlux/internal/kernel"
+import (
+	"cmp"
+	"context"
+	"slices"
 
-// New returns the credit area on k, or nil while its logic has not been moved here.
-func New(*kernel.Kernel) API { return nil }
+	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/carduse"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/repay"
+)
+
+const pastMonths = 12
+
+type service struct{ k *kernel.Kernel }
+
+var _ API = service{}
+
+// New returns the credit area on k.
+func New(k *kernel.Kernel) API { return service{k} }
+
+func (s service) Page(ctx context.Context, view View) (Page, error) {
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
+		debts, err := kernelread.ReadDebts(r, s.k.Now())
+		if err != nil {
+			return Page{}, err
+		}
+		out := Page{Today: debts.Today, CanEdit: s.k.Allows(kernel.EditRecords)}
+		out.CanPay = out.CanEdit
+		if view.MemberID != "" {
+			member, err := kernel.Require(r, kernel.Members, view.MemberID)
+			if err != nil {
+				return Page{}, err
+			}
+			out.Member = member.Name
+		}
+		cards, err := read(debts, view.MemberID)
+		if err != nil || len(cards) == 0 {
+			return out, err
+		}
+		for _, c := range cards {
+			out.Cards = append(out.Cards, c.Card)
+		}
+		if out.Answer, err = answer(debts, cards); err != nil {
+			return Page{}, err
+		}
+		if err := payments(debts, cards, &out); err != nil {
+			return Page{}, err
+		}
+		out.Concerns = slices.Concat(overLimit(cards), out.Concerns)
+		if out.Answer.Case != Unknown {
+			out.History, err = history(debts, cards)
+		}
+		return out, err
+	})
+}
+
+// card is a card with what the totals need of it.
+type card struct {
+	Card
+	account domain.Account
+	// counted says that the card has a balance, a limit and an exchange rate. The amounts below are in
+	// the base currency and only there then.
+	counted                  bool
+	owed, limit, pay, excess int64
+}
+
+// read returns the cards of a view in the order of the page.
+func read(debts *kernelread.Debts, memberID string) ([]card, error) {
+	var out []card
+	for _, account := range debts.InUse {
+		if account.Type != domain.TypeCreditCard || memberID != "" && account.OwnerID != memberID && !account.IsShared() {
+			continue
+		}
+		c, err := one(debts, account)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	// They come by name, which decides between equals.
+	slices.SortStableFunc(out, func(x, y card) int {
+		switch {
+		case x.counted && y.counted:
+			return cmp.Compare(y.Percent, x.Percent)
+		case x.counted:
+			return -1
+		case y.counted:
+			return 1
+		default:
+			return 0
+		}
+	})
+	return out, nil
+}
+
+func one(debts *kernelread.Debts, account domain.Account) (card, error) {
+	c := card{Card: Card{AccountID: account.ID, Name: account.Name, Target: carduse.Target}, account: account}
+	if account.StatementDay > 0 {
+		c.Closes = bills.NextDue(account.StatementDay, debts.Today)
+	}
+	stated, known := debts.Stated(account)
+	if !known {
+		c.State = Unbalanced
+		return c, nil
+	}
+	amount := func(minor int64) money.Money { return money.New(minor, account.Currency) }
+	owed, err := money.Neg(min(0, stated))
+	if err != nil {
+		return card{}, err
+	}
+	c.Owed, c.Favor, c.Limit, c.Excess, c.Pay = amount(owed), amount(max(0, stated)), amount(0), amount(0), amount(0)
+	if !account.CreditLimit.IsPositive() {
+		c.State = NoLimit
+		return c, nil
+	}
+	own := account.CreditLimit.Currency == account.Currency
+	if !own {
+		for _, code := range []string{account.Currency, account.CreditLimit.Currency} {
+			if !debts.Rates.Has(code) {
+				c.State, c.Missing = NoRate, append(c.Missing, code)
+			}
+		}
+		slices.Sort(c.Missing)
+	}
+	if c.State == NoRate {
+		return c, nil
+	}
+	if c.Limit, err = debts.Rates.Convert(account.CreditLimit, account.Currency); err != nil {
+		return card{}, err
+	}
+	c.Limit.Amount = max(1, c.Limit.Amount) // converted, a small limit may round to nothing
+	c.Excess.Amount, c.Pay.Amount = carduse.Excess(owed, c.Limit.Amount), carduse.Pay(owed, c.Limit.Amount)
+	if c.Percent, _, err = carduse.Percent(owed, c.Limit.Amount); err != nil {
+		return card{}, err
+	}
+	switch {
+	case stated > 0:
+		c.State = InFavor
+	case c.Excess.IsPositive():
+		c.State = Over
+	case c.Pay.IsPositive():
+		c.State = Above
+	default:
+		c.State = Within
+	}
+	if c.counted = debts.Rates.Has(account.Currency); !c.counted {
+		return c, nil
+	}
+	for _, part := range []struct {
+		from money.Money
+		to   *int64
+	}{{c.Owed, &c.owed}, {c.Limit, &c.limit}, {c.Pay, &c.pay}, {c.Excess, &c.excess}} {
+		converted, err := debts.Rates.ToBase(part.from)
+		if err != nil {
+			return card{}, err
+		}
+		*part.to = converted.Amount
+	}
+	return c, nil
+}
+
+// sum adds up a part of the cards that are counted.
+func sum(cards []card, part func(c card) int64) (int64, error) {
+	total := int64(0)
+	for _, c := range cards {
+		if !c.counted {
+			continue
+		}
+		var err error
+		if total, err = money.Add(total, part(c)); err != nil {
+			return 0, err
+		}
+	}
+	return total, nil
+}
+
+func answer(debts *kernelread.Debts, cards []card) (Answer, error) {
+	if i := slices.IndexFunc(cards, func(c card) bool { return c.State == Unbalanced }); i >= 0 {
+		return Answer{Case: Unknown, Card: cards[i].Name}, nil
+	}
+	base := debts.Rates.Base
+	out := Answer{Owed: kernel.Total{Amount: money.Zero(base)}, Pay: kernel.Total{Amount: money.Zero(base)}}
+	counted, waiting, owing := 0, 0, false
+	for _, c := range cards {
+		if err := debts.AddTo(&out.Owed, c.Owed); err != nil {
+			return Answer{}, err
+		}
+		owing = owing || c.Owed.IsPositive()
+		missing := c.Missing
+		if len(missing) == 0 && !debts.Rates.Has(c.account.Currency) {
+			missing = []string{c.account.Currency}
+		}
+		out.Missing = append(out.Missing, missing...)
+		switch {
+		case c.counted:
+			counted++
+		case c.State != NoLimit:
+			waiting++
+		default:
+			out.NoLimit++
+			out.NoLimitCard = c.Name
+		}
+		if c.counted && c.Pay.IsPositive() {
+			out.Above++
+			out.AboveCard, out.PayExact = c.Name, c.Pay
+		}
+	}
+	slices.Sort(out.Missing)
+	out.Missing = slices.Compact(out.Missing)
+	if out.NoLimit != 1 {
+		out.NoLimitCard = ""
+	}
+	if out.Above != 1 {
+		out.AboveCard, out.PayExact = "", money.Money{}
+	}
+	switch {
+	case counted == 0 && waiting > 0:
+		out.Case = NeedsRate
+		return out, nil
+	case counted == 0 && owing:
+		out.Case = NoLimits
+		return out, nil
+	case !owing:
+		out.Case = Nothing
+		return out, nil
+	}
+	owed, err := sum(cards, func(c card) int64 { return c.owed })
+	if err != nil {
+		return Answer{}, err
+	}
+	limit, err := sum(cards, func(c card) int64 { return c.limit })
+	if err != nil {
+		return Answer{}, err
+	}
+	if out.Percent, _, err = carduse.Percent(owed, limit); err != nil {
+		return Answer{}, err
+	}
+	if out.Above == 0 {
+		// Amounts that were rounded to the base currency may add up to a hair more than the target.
+		out.Case, out.Percent = Low, min(out.Percent, carduse.Target)
+		return out, nil
+	}
+	out.Case = High
+	out.Pay.Amount.Amount, err = sum(cards, func(c card) int64 { return c.pay })
+	return out, err
+}
+
+// overLimit are the cards above their limit, the furthest above first and those without an exchange
+// rate last.
+func overLimit(cards []card) []Concern {
+	var over []card
+	for _, c := range cards {
+		if c.State == Over {
+			over = append(over, c)
+		}
+	}
+	slices.SortStableFunc(over, func(x, y card) int { return cmp.Compare(y.excess, x.excess) })
+	var out []Concern
+	for _, c := range over {
+		out = append(out, Concern{Kind: OverLimit, AccountID: c.AccountID, Name: c.Name, Amount: c.Excess, Limit: c.Limit, Pay: c.Pay})
+	}
+	return out
+}
+
+// payments fills in how the cards were paid, and the concerns that follow from it.
+func payments(debts *kernelread.Debts, cards []card, page *Page) error {
+	out := &page.Payments
+	for _, c := range cards {
+		of, err := debts.Payments(c.account)
+		if err != nil {
+			return err
+		}
+		past, err := of.Past(pastMonths)
+		if err != nil {
+			return err
+		}
+		line := CardPayments{AccountID: c.AccountID, Name: c.Name, HasDay: c.account.DueDayOfMonth > 0}
+		for i, due := range past {
+			if due.Verdict == repay.Unjudged {
+				continue
+			}
+			if line.Judged == 0 && due.Verdict == repay.Missed && c.Owed.IsPositive() {
+				page.Concerns = append(page.Concerns, Concern{Kind: Unpaid, AccountID: c.AccountID, Name: c.Name, Amount: c.Owed, Day: due.Day})
+			}
+			line.Judged++
+			out.Months = max(out.Months, i+1)
+			if due.Verdict == repay.Paid {
+				line.Paid++
+			} else {
+				line.Missed = append(line.Missed, Missed{Due: due.Day, From: due.From, To: due.To})
+			}
+		}
+		out.Paid, out.Judged = out.Paid+line.Paid, out.Judged+line.Judged
+		out.Cards = append(out.Cards, line)
+	}
+	slices.SortStableFunc(page.Concerns, func(x, y Concern) int {
+		return cmp.Or(y.Day.Compare(x.Day), cmp.Compare(x.Name, y.Name))
+	})
+	return nil
+}
+
+func history(debts *kernelread.Debts, cards []card) (History, error) {
+	out := History{Way: Same, Change: money.Zero(debts.Rates.Base)}
+	var accounts []domain.Account
+	for _, c := range cards {
+		if c.counted {
+			accounts = append(accounts, c.account)
+		} else {
+			out.LeftOut++
+		}
+	}
+	limit, err := sum(cards, func(c card) int64 { return c.limit })
+	if err != nil {
+		return History{}, err
+	}
+	past, err := debts.Past(accounts, pastMonths)
+	if err != nil {
+		return History{}, err
+	}
+	owing := slices.IndexFunc(past, func(d kernelread.DayOwed) bool { return !d.Owed.IsZero() })
+	if owing < 0 {
+		return out, nil
+	}
+	target := money.New(limit-carduse.Pay(limit, limit), debts.Rates.Base)
+	for _, d := range past[owing:] {
+		out.Points = append(out.Points, Point{Day: d.Day, Owed: d.Owed, Target: target})
+	}
+	first, today := out.Points[0], out.Points[len(out.Points)-1]
+	out.Since = first.Day
+	if out.Change, err = today.Owed.Sub(first.Owed); err != nil {
+		return History{}, err
+	}
+	switch {
+	case out.Change.IsNegative():
+		out.Way, out.Change = Less, out.Change.Neg()
+	case out.Change.IsPositive():
+		out.Way = More
+	}
+	return out, nil
+}
