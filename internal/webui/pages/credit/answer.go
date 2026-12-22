@@ -4,14 +4,9 @@ package credit
 
 import (
 	"context"
-	"fmt"
 	"net/url"
 	"strings"
 
-	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/rx"
-
-	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -24,42 +19,9 @@ import (
 // maxConcerns is how many things the view asks for at once. The rows show the rest.
 const maxConcerns = 3
 
-// opening is what the view says first. The note under the answer is always there.
-//
-// Stands in for the shared part that draws a design.Opening inside a page, which takes over answer,
-// link and attention.
-func opening(ctx context.Context, page rx.Getter[credit.Page]) h.Node {
-	return h.Key(func(t *rx.Track) string { p := page(t); return fmt.Sprint(sentences(p), attention(ctx, p)) },
-		func(ctx context.Context, _ string) h.Node {
-			p := page(rx.Untracked())
-			parts := []func(context.Context) h.Node{
-				func(ctx context.Context) h.Node { return answer(ctx, sentences(p)) },
-				func(ctx context.Context) h.Node {
-					return widgets.Callout(ctx, widgets.CalloutOpts{Text: kit.Msg("web.credit.note"), Variant: widgets.CalloutQuiet, HideIcon: true})
-				},
-			}
-			for _, need := range attention(ctx, p) {
-				parts = append(parts, func(ctx context.Context) h.Node {
-					tone := widgets.ToneWarning
-					if need.Tone == design.Bad {
-						tone = widgets.ToneDanger
-					}
-					return design.Notice(ctx, widgets.AlertOpts{Tone: tone, Text: kit.Lit(need.Text.String(ctx)), Actions: []widgets.Action{need.Action}})
-				})
-			}
-			return widgets.Stack(ctx, widgets.StackOpts{Items: parts})
-		})
-}
-
-func answer(ctx context.Context, said []design.Sentence) h.Node {
-	items := []h.Item{ds.Prose, h.Data("answer", "")}
-	for i, sentence := range said {
-		if i > 0 {
-			items = append(items, h.T(" "))
-		}
-		items = append(items, sentence.Nodes(ctx))
-	}
-	return h.P(items...)
+// opening is what the view says first. That this is no credit score stands there with every figure.
+func opening(ctx context.Context, p credit.Page) *design.Opening {
+	return &design.Opening{Answer: append(sentences(p), design.Say("web.credit.note")), Attention: attention(ctx, p)}
 }
 
 // sentences are the answer: how much is used, and what brings it down. What the figure leaves out

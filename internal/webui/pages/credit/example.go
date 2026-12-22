@@ -53,13 +53,13 @@ func page(member string, answer credit.Answer, cards []credit.Card) credit.Page 
 // The cards. Their figures agree with the answers below.
 var (
 	sapphire = credit.Card{AccountID: "sapphire", Name: "Sapphire Card", State: credit.Over, Percent: 102, Target: 30,
-		Owed: usd(5_120_00), Limit: usd(5_000_00), Excess: usd(120_00), Pay: usd(3_620_00), Closes: on(time.January, 14)}
+		Owed: usd(5_120_00), Limit: usd(5_000_00), Excess: usd(120_00), Pay: usd(3_620_00), Closes: on(time.January, 14), Due: on(time.January, 8), DueLeast: new(usd(154_00))}
 	everyday = credit.Card{AccountID: "everyday", Name: "Everyday Card", State: credit.Above, Percent: 58, Target: 30,
-		Owed: usd(6_960_00), Limit: usd(12_000_00), Pay: usd(3_360_00), Closes: on(time.December, 26)}
+		Owed: usd(6_960_00), Limit: usd(12_000_00), Pay: usd(3_360_00), Closes: on(time.December, 26), Due: on(time.January, 5)}
 	travel = credit.Card{AccountID: "travel", Name: "Travel Card", State: credit.Within, Percent: 25, Target: 30,
 		Owed: money.New(1_000_00, "EUR"), Limit: money.New(4_000_00, "EUR")}
 	cascade = credit.Card{AccountID: "cascade", Name: "Cascade Community Credit Union Platinum Rewards Card", State: credit.Within, Percent: 2, Target: 30,
-		Owed: usd(2_012_40), Limit: usd(125_000_00)}
+		Owed: usd(2_012_40), Limit: usd(125_000_00), Due: on(time.December, 24), DuePaid: true}
 	grocery = credit.Card{AccountID: "grocery", Name: "Grocery Card", State: credit.InFavor, Target: 30,
 		Limit: usd(3_000_00), Favor: usd(38_15)}
 	alpine = credit.Card{AccountID: "alpine", Name: "Alpine Card", State: credit.NoRate, Target: 30,
@@ -89,6 +89,20 @@ func missed(month time.Month, day int) credit.Missed {
 	return credit.Missed{Due: due, From: due.AddDate(0, 0, -20), To: due.AddDate(0, 0, 5)}
 }
 
+// history ends today with the last amount, and has the end of a month for each one before.
+func history(way credit.Way, change, target int64, leftOut int, owed ...int64) credit.History {
+	out := credit.History{Way: way, Change: usd(change), LeftOut: leftOut}
+	for i, amount := range owed {
+		day := on(time.December, 22)
+		if back := len(owed) - 1 - i; back > 0 {
+			day = time.Date(2025, time.December+1-time.Month(back), 0, 0, 0, 0, 0, time.UTC)
+		}
+		out.Points = append(out.Points, credit.Point{Day: day, Owed: usd(amount), Target: usd(target)})
+	}
+	out.Since = out.Points[0].Day
+	return out
+}
+
 func everybody() credit.Page {
 	p := page("", credit.Answer{Case: credit.High, Percent: 10,
 		Owed: kernel.Total{Amount: usd(15_497_40)}, Pay: kernel.Total{Amount: usd(6_980_00)}, Above: 2,
@@ -99,6 +113,7 @@ func everybody() credit.Page {
 	p.Payments = credit.Payments{Months: 12, Paid: 43, Judged: 46, Cards: []credit.CardPayments{
 		paid(sapphire, 12), paid(everyday, 12, missed(time.December, 5), missed(time.July, 5)), paid(travel, 12),
 		paid(cascade, 10, missed(time.November, 18)), paid(grocery, 0), noDay(alpine), noDay(store)}}
+	p.History = history(credit.Less, 2_427_60, 44_796_00, 2, 17_600_00, 18_240_00, 18_010_00, 17_350_00, 16_900_00, 17_120_00, 16_480_00, 15_900_00, 15_640_00, 15_210_00, 14_980_00, 14_870_00, 15_172_40)
 	return p
 }
 
@@ -110,6 +125,7 @@ func robin() credit.Page {
 	p.Concerns = []credit.Concern{unpaid()}
 	p.Payments = credit.Payments{Months: 12, Paid: 22, Judged: 24, Cards: []credit.CardPayments{
 		paid(everyday, 12, missed(time.December, 5), missed(time.July, 5)), paid(travel, 12)}}
+	p.History = history(credit.More, 1_860_00, 4_896_00, 0, 6_180_00, 5_400_00, 4_700_00, 4_350_00, 5_100_00, 6_900_00, 8_040_00)
 	return p
 }
 

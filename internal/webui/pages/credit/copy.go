@@ -30,11 +30,26 @@ var Copy = i18n.Catalog{
 		"web.credit.need.over":   "{card} is {amount} over its limit of {limit}.",
 		"web.credit.need.unpaid": "No payment for {card} was found for {day}.",
 
+		"web.credit.course":             "What you owe on your cards",
+		"web.credit.course.less":        "You owe {amount} less than on {day}",
+		"web.credit.course.less.member": "{member} owes {amount} less than on {day}",
+		"web.credit.course.more":        "You owe {amount} more than on {day}",
+		"web.credit.course.more.member": "{member} owes {amount} more than on {day}",
+		"web.credit.course.same":        "You owe as much as on {day}",
+		"web.credit.course.same.member": "{member} owes as much as on {day}",
+		"web.credit.course.owed":        "Owed",
+		"web.credit.course.target":      "30% of the limits",
+		"web.credit.course.none":        "No months to compare yet",
+		"web.credit.course.none.text":   "This fills in once something was owed on a card with a limit.",
+
 		"web.credit.cards":        "How much you use",
 		"web.credit.cards.member": "How much {member} uses",
 		"web.credit.used":         "{percent} used",
 		"web.credit.of":           "{owed} of {limit}",
 		"web.credit.marker":       "{percent} of the limit",
+		"web.credit.due":          "Next payment due {day}",
+		"web.credit.due.least":    "At least {amount} due {day}",
+		"web.credit.due.paid":     "Payment found for {day}",
 		"web.credit.closes":       "Statement closes {day}",
 		"web.credit.toPay":        "Pay {amount} to reach 30%",
 		"web.credit.over":         "{excess} over the limit. Pay {amount} to reach 30%",
@@ -69,6 +84,10 @@ var Copy = i18n.Catalog{
 		"web.credit.empty.everyone": "Show everyone",
 	},
 	Plurals: map[string]i18n.PluralForms{
+		"web.credit.course.leftOut": {
+			One:   "{count} card is not in this picture, because it has no limit or its currency no exchange rate.",
+			Other: "{count} cards are not in this picture, because they have no limit or their currency no exchange rate.",
+		},
 		"web.credit.answer.noLimit": {
 			One:   "{card} has no limit yet, so it is not counted.",
 			Other: "{count} cards have no limit yet, so they are not counted.",

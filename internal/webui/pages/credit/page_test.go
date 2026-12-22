@@ -93,11 +93,31 @@ func TestAnswers(t *testing.T) {
 	}
 }
 
+func TestPicture(t *testing.T) {
+	for _, test := range []struct {
+		name, member string
+		change       func(*credit.Page)
+		want         string
+	}{
+		{"less", "", func(*credit.Page) {}, "You owe $2,427.60 less than on Dec 31, 2024"},
+		{"cards that are not in it", "", func(*credit.Page) {}, "2 cards are not in this picture"},
+		{"more, for a member", "robin", func(*credit.Page) {}, "Robin owes $1,860 more than on Jun 30, 2025"},
+		{"the same", "robin", func(p *credit.Page) { p.Member, p.History.Way = "", credit.Same }, "You owe as much as on Jun 30, 2025"},
+		{"nothing to compare", "kim", func(*credit.Page) {}, "No months to compare yet"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s := open(t, changed(t, test.member, test.change), "")
+			s.WaitFor(test.want, has(s, test.want))
+		})
+	}
+}
+
 func TestCards(t *testing.T) {
 	s := open(t, page.Example(), "")
 	s.WaitFor("the cards", has(s, "How much you use"))
 	for _, want := range []string{
 		"102% used", "$5,120 of $5,000", "$120 over the limit. Pay $3,620 to reach 30%", "Statement closes Jan 14, 2026",
+		"At least $154 due Jan 8, 2026", "Next payment due Jan 5, 2026", "Payment found for Wednesday",
 		"58% used", "Pay $3,360 to reach 30%", "Statement closes Friday",
 		"€1,000 of €4,000", "0% used", "$38.15 paid too much",
 		"You owe $240", "Needs an exchange rate for CHF", "You owe $85", "No limit yet",

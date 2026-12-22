@@ -2,7 +2,7 @@
 
 // Package credit is the view "Cards" of the page Debt: how much of the limits of the credit cards is
 // used, and which payments were on time. view.go holds the view, answer.go what it says first,
-// cards.go and payments.go the evidence, and copy.go the wording.
+// course.go the picture, cards.go and payments.go the evidence, and copy.go the wording.
 //
 // It shows no score, no grade and no gauge. A figure CashFlux makes up must never look like the one
 // of a credit bureau.
@@ -54,7 +54,10 @@ func body(ctx context.Context, rc *router.Context, page rx.Getter[credit.Page]) 
 			return nothingYet(ctx, rc, c)
 		}
 		return stack(ctx,
-			func(ctx context.Context) h.Node { return opening(ctx, page) },
+			func(ctx context.Context) h.Node {
+				return design.OpeningPart(ctx, func(t *rx.Track) *design.Opening { return opening(ctx, page(t)) })
+			},
+			func(ctx context.Context) h.Node { return course(ctx, page) },
 			func(ctx context.Context) h.Node {
 				return beside(ctx,
 					func(ctx context.Context) h.Node { return cards(ctx, page) },

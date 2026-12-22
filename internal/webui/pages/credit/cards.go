@@ -53,11 +53,26 @@ func cardRow(ctx context.Context, p credit.Page, card credit.Card) design.Row {
 		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, whose(p, "web.credit.owes"),
 			i18n.Str("amount", design.AmountText(card.Owed)), i18n.Str("member", p.Member))})
 	}
+	if !card.Due.IsZero() {
+		row.Facts = append(row.Facts, design.Fact{Text: due(ctx, p, card)})
+	}
 	if !card.Favor.IsZero() {
 		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.credit.favor", i18n.Str("amount", design.AmountText(card.Favor)))})
 	}
 	advise(ctx, p, card, &row)
 	return row
+}
+
+// due says when the next payment is due, or that it is there already.
+func due(ctx context.Context, p credit.Page, card credit.Card) string {
+	day := i18n.Str("day", design.Day(ctx, card.Due, p.Today))
+	switch {
+	case card.DuePaid:
+		return i18n.T(ctx, "web.credit.due.paid", day)
+	case card.DueLeast != nil:
+		return i18n.T(ctx, "web.credit.due.least", i18n.Str("amount", design.AmountText(*card.DueLeast)), day)
+	}
+	return i18n.T(ctx, "web.credit.due", day)
 }
 
 // advise adds what can be done about a card, and the button for it.
