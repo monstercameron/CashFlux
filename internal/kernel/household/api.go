@@ -24,15 +24,15 @@ import (
 // that writes. Others are refused with kernel.ErrForbidden. An id that belongs to nothing is
 // kernel.ErrNotFound, and an edit on an old stamp kernel.ErrConflict. An input that is refused is a
 // kernel.InvalidError whose Field is the name of the draft's field in lower camel case, for example
-// "sharedBy", and "parts.<person id>" for one person's parts.
+// "sharedBy" or "payerId", and "parts.<person id>" for one person's parts.
 type API interface {
 	// Page returns the people with their figures, and who owes whom.
 	Page(ctx context.Context, view View) (Page, error)
 	// Open returns the person, the cost or the payment with this id.
 	Open(ctx context.Context, id string) (Details, error)
 
-	// CostForm returns what the form for a cost shows. An empty id is a new cost: today, in the
-	// household's currency, shared equally by everyone, paid by the person using the app, or by the
+	// CostForm returns what the form for a cost shows. An empty id is a new cost: without a day, in
+	// the household's currency, shared equally by everyone, paid by the person using the app, or by the
 	// one used for new entries when nobody is known to use it. Its ID is empty and the page sets it.
 	CostForm(ctx context.Context, costID string) (CostForm, error)
 	// Parts returns what each person would bear if the draft were saved now, in the order of
@@ -73,8 +73,17 @@ type API interface {
 	// everything else that names them. It is one change, and undoing it brings all of it back. Costs
 	// and payments stay as they are and keep the person's name. When the person was used for new
 	// entries, the first owner of the list is from then on. It is refused with ProblemLastOwner,
-	// ProblemOpenDebts, and with ProblemPersonGone in "heirID".
+	// ProblemOpenDebts, ProblemUnclear, and with ProblemPersonGone in "heirId".
 	RemovePerson(ctx context.Context, personID, heirID string) (kernel.Receipt, error)
+
+	// Using lists the people who can use the app on this device, in the order of the page, and says
+	// who is using it now.
+	Using(ctx context.Context) (Using, error)
+	// Use makes a person the one who uses the app on this device, until somebody else is chosen, also
+	// after a restart. pin is needed when User.AsksPIN, and refused with ProblemPINWrong in "pin" when it
+	// is not theirs; nothing changes then. Anybody may call it. Nothing in the household changes, so
+	// there is no receipt and nothing to undo.
+	Use(ctx context.Context, personID, pin string) error
 
 	// SetPIN sets or replaces the PIN asked for before somebody uses the app as this person on this
 	// device. PINs stay on the device and are not records, so there is nothing to undo. An owner may
@@ -336,7 +345,7 @@ type CostDraft struct {
 	// as one with 1. Each is from 0 to 1000, one that is missing or nil is 1, and at least one has to be
 	// above 0. Entries of other people are ignored.
 	Parts map[string]*int
-	// Day is the day it was paid, not after today.
+	// Day is the day it was paid, not after today. The zero value is today.
 	Day time.Time
 	// What it was for. It may be empty, and has at most 200 characters.
 	What string
@@ -423,6 +432,22 @@ type PersonForm struct {
 // Choice is something that can be picked by name.
 type Choice struct{ ID, Name string }
 
+// Using says who uses the app on this device.
+type Using struct {
+	// PersonID is empty until somebody was chosen, and when the one who was chosen has left. When
+	// there is only one person, it is that person.
+	PersonID string
+	People   []User
+}
+
+// User is somebody who can use the app on this device.
+type User struct {
+	ID, Name string
+	Role     domain.MemberRole
+	// AsksPIN means that Use needs their PIN.
+	AsksPIN bool
+}
+
 // Leaving is what belongs to a person, archived or not, by name.
 type Leaving struct {
 	ID, Name       string
@@ -469,7 +494,6 @@ const (
 	ProblemPartsRange = "household.problem.partsRange"
 	ProblemPartsNone  = "household.problem.partsNone"
 	ProblemDivision   = "household.problem.division"
-	ProblemDay        = "household.problem.day" // missing
 	ProblemFutureDay  = "household.problem.futureDay"
 	ProblemLong       = "household.problem.long" // the most characters allowed
 	// ProblemPersonGone is a person who is no longer in the household and was not part of the cost.
