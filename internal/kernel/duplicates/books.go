@@ -29,6 +29,7 @@ type books struct {
 	accounts map[string]domain.Account
 	files    map[string]string // the names of imports
 	names    *payeealias.Resolver
+	rows     map[string][]domain.Transaction // by account, once somebody asks
 }
 
 func readBooks(r kernel.Reader, now time.Time) (*books, error) {
@@ -54,6 +55,21 @@ func readBooks(r kernel.Reader, now time.Time) (*books, error) {
 	}
 	b.names = payeealias.NewResolver(aliases)
 	return b, nil
+}
+
+// rowsOf returns the transactions of an account.
+func (b *books) rowsOf(accountID string) ([]domain.Transaction, error) {
+	if b.rows == nil {
+		all, err := kernel.List(b.r, kernel.Transactions)
+		if err != nil {
+			return nil, err
+		}
+		b.rows = map[string][]domain.Transaction{}
+		for _, t := range all {
+			b.rows[t.AccountID] = append(b.rows[t.AccountID], t)
+		}
+	}
+	return b.rows[accountID], nil
 }
 
 // payee returns who was paid or paid, as the household names it.

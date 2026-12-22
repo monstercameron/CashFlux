@@ -33,6 +33,11 @@ func (s service) Compare(ctx context.Context, transactionID string, tickedIDs []
 		for i, e := range copies.Entries {
 			out.Copies = append(out.Copies, b.copyOf(out.Entries[i], e))
 		}
+		everyone, err := b.plan(copies.Entries, nil)
+		if err != nil {
+			return Comparison{}, err
+		}
+		out.Lines = everyone.lines()
 		ticked := suggested(copies.Entries)
 		if tickedIDs != nil {
 			ticked = pick(copies.Entries, tickedIDs)
@@ -52,7 +57,14 @@ func (s service) Compare(ctx context.Context, transactionID string, tickedIDs []
 			return Comparison{}, err
 		}
 		out.Questions = p.questions()
-		out.Carried, err = p.carried()
+		kept, err := p.kept()
+		for _, c := range kept {
+			if len(c.TransactionIDs) < len(p.ticked) || c.Kind == CarriedReceipts {
+				out.Carried = append(out.Carried, c)
+			} else {
+				out.Shared = append(out.Shared, c)
+			}
+		}
 		return out, err
 	})
 }
@@ -115,8 +127,9 @@ func (p *plan) questions() []Question {
 	return out
 }
 
-// carried returns what only some of the entries have.
-func (p *plan) carried() ([]Carried, error) {
+// kept returns what the entries have that the one that stays will have, with the entries it is from.
+// A value that all of them have is left out.
+func (p *plan) kept() ([]Carried, error) {
 	var out []Carried
 	for _, c := range p.choices {
 		if len(c.options) == 1 && len(c.options[0]) < len(p.ticked) && c.name != FieldBill {
@@ -143,11 +156,15 @@ func (p *plan) carried() ([]Carried, error) {
 		}
 		return nil
 	})...)
-	links, err := p.carriedLinks()
-	return append(out, links...), err
+	links, err := p.keptLinks()
+	if err != nil {
+		return nil, err
+	}
+	matches, err := p.statements()
+	return slices.Concat(out, links, matches), err
 }
 
-// some returns each text that not all of the entries have, once. mute leaves the text out.
+// some returns each text the entries have, once. mute leaves the text out.
 func (p *plan) some(kind CarriedKind, mute bool, of func(domain.Transaction) []string) []Carried {
 	var out []Carried
 	seen := map[string]int{}
@@ -173,11 +190,11 @@ func (p *plan) some(kind CarriedKind, mute bool, of func(domain.Transaction) []s
 			}
 		}
 	}
-	return slices.DeleteFunc(out, func(c Carried) bool { return len(c.TransactionIDs) == len(p.ticked) })
+	return out
 }
 
-// carriedLinks returns what only some of the entries are linked with.
-func (p *plan) carriedLinks() ([]Carried, error) {
+// keptLinks returns what the entries are linked with.
+func (p *plan) keptLinks() ([]Carried, error) {
 	type linked struct {
 		Carried
 		key string
@@ -217,9 +234,7 @@ func (p *plan) carriedLinks() ([]Carried, error) {
 	slices.SortStableFunc(found, func(a, b linked) int { return slices.Index(order, a.Kind) - slices.Index(order, b.Kind) })
 	var out []Carried
 	for _, l := range found {
-		if len(l.TransactionIDs) < len(p.ticked) {
-			out = append(out, l.Carried)
-		}
+		out = append(out, l.Carried)
 	}
 	return out, nil
 }

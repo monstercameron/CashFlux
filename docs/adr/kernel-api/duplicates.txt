@@ -8,6 +8,7 @@ const CarriedNote
 const CarriedOrder
 const CarriedReceipts
 const CarriedRefund
+const CarriedStatement
 const CarriedTag
 const CarriedValue
 const Even
@@ -18,9 +19,15 @@ const FieldDescription
 const FieldGoal
 const FieldHolding
 const FieldMembers
+const FieldNote
+const FieldReceipts
 const FieldReports
+const FieldTags
 const Holds
 const Likely
+const MatchDiffers
+const MatchSame
+const MatchSome
 const None
 const Owes
 const Planned
@@ -106,6 +113,10 @@ CanEditbool
 Likely, Keptbool
 // Copies are the entries, in the order of Entries.
 Copies[]Copy
+// Lines are the details of all copies side by side, whichever are ticked, in the order of the
+// Field constants. A field in which none of them says anything has no line, and FieldReports has
+// one only when a copy is left out of reports.
+Lines[]Line
 // Ticked are the entries everything below is about, in the order of Entries.
 Ticked[]string
 // Effects has one for each account whose balance changes, where the money left first. It is empty
@@ -118,6 +129,9 @@ Questions[]Question
 // Carried is what only some of the ticked entries know and the one that stays will have, in the
 // order of the CarriedKind constants.
 Carried[]Carried
+// Shared is what every ticked entry has and the one that stays keeps, in the same order. It leaves
+// out the values of fields and the receipts, which Lines and Carried say.
+Shared[]Carried
 }
 type Copy struct {
 Entry
@@ -189,6 +203,15 @@ File, OtherFilestring
 // Statement is the day of the statement, for WhyMatched.
 Statementtime.Time
 }
+type Line struct {
+FieldField
+// Label is the name of a field the household added.
+Labelstring
+// Values has one for each of Copies, in that order. An empty one says nothing.
+Values[]Value
+MatchMatch
+}
+type Match string
 type Merge struct {
 // Group is every entry of the group as the page read it.
 Group[]Entry
@@ -226,12 +249,14 @@ Chosenstring
 }
 type Value struct {
 Textstring
-// Names are records: a category, the members it was for, a goal, a holding or a bill. With Split
-// they are the categories of the parts of a split.
+// Names are records: a category, the members it was for, a goal, a holding or a bill, or the tags.
+// With Split they are the categories of the parts of a split.
 Names[]string
 Splitbool
 Daytime.Time
 On*bool
+// Count is how many receipts there are.
+Countint
 }
 type View struct {
 // DocumentID leaves only the groups with at least one entry from that import. Empty is all.

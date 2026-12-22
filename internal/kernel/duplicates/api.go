@@ -218,6 +218,10 @@ type Comparison struct {
 	Likely, Kept bool
 	// Copies are the entries, in the order of Entries.
 	Copies []Copy
+	// Lines are the details of all copies side by side, whichever are ticked, in the order of the
+	// Field constants. A field in which none of them says anything has no line, and FieldReports has
+	// one only when a copy is left out of reports.
+	Lines []Line
 	// Ticked are the entries everything below is about, in the order of Entries.
 	Ticked []string
 	// Effects has one for each account whose balance changes, where the money left first. It is empty
@@ -230,7 +234,33 @@ type Comparison struct {
 	// Carried is what only some of the ticked entries know and the one that stays will have, in the
 	// order of the CarriedKind constants.
 	Carried []Carried
+	// Shared is what every ticked entry has and the one that stays keeps, in the same order. It leaves
+	// out the values of fields and the receipts, which Lines and Carried say.
+	Shared []Carried
 }
+
+// Line is one detail of the copies.
+type Line struct {
+	Field Field
+	// Label is the name of a field the household added.
+	Label string
+	// Values has one for each of Copies, in that order. An empty one says nothing.
+	Values []Value
+	Match  Match
+}
+
+// Match says how the copies compare in one detail. What is the same is decided as for Questions: a
+// line that is not MatchSame is a question or something carried once all copies are ticked.
+type Match string
+
+// The ways to compare.
+const (
+	// MatchSame also covers a description that only says less than another one.
+	MatchSame    Match = "same"
+	MatchDiffers Match = "differs"
+	// MatchSome means that nothing contradicts, but that some of them say less or nothing.
+	MatchSome Match = "some"
+)
 
 // Copy is one entry of a group.
 type Copy struct {
@@ -295,7 +325,8 @@ type Field string
 
 // The fields two entries can disagree about.
 const (
-	FieldDay         Field = "day"
+	FieldDay Field = "day"
+	// FieldDescription is the payee and the description, as one text.
 	FieldDescription Field = "description"
 	FieldCategory    Field = "category"
 	FieldMembers     Field = "members"
@@ -303,6 +334,13 @@ const (
 	FieldHolding     Field = "holding"
 	FieldBill        Field = "bill"
 	FieldReports     Field = "reports"
+)
+
+// The fields that are only in Lines, because merging keeps them all.
+const (
+	FieldNote     Field = "note"
+	FieldTags     Field = "tags"
+	FieldReceipts Field = "receipts"
 )
 
 // Question is a field for which the ticked entries have different values. An entry without a value
@@ -323,15 +361,17 @@ type Option struct {
 	Value          Value
 }
 
-// Value is a value to show. Exactly one of Text, Names, Day and On is set.
+// Value is a value to show. Exactly one of Text, Names, Day, On and Count is set.
 type Value struct {
 	Text string
-	// Names are records: a category, the members it was for, a goal, a holding or a bill. With Split
-	// they are the categories of the parts of a split.
+	// Names are records: a category, the members it was for, a goal, a holding or a bill, or the tags.
+	// With Split they are the categories of the parts of a split.
 	Names []string
 	Split bool
 	Day   time.Time
 	On    *bool
+	// Count is how many receipts there are.
+	Count int
 }
 
 // CarriedKind is a kind of thing that is kept.
@@ -356,6 +396,9 @@ const (
 	CarriedRefund CarriedKind = "refund"
 	// CarriedOrder means that it is counted as one purchase with other transactions.
 	CarriedOrder CarriedKind = "order"
+	// CarriedStatement is the match with a statement that the entry that stays is still part of after
+	// merging, with the day of the statement in Value.Day. Effect.Reopens is one that is opened again.
+	CarriedStatement CarriedKind = "statement"
 )
 
 // Carried is one thing that is kept, with the entries it comes from.

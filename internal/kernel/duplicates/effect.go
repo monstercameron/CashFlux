@@ -17,14 +17,13 @@ import (
 
 // effects returns what the plan does to the balance of each account it touches.
 func (p *plan) effects() ([]Effect, error) {
-	all, err := kernel.List(p.b.r, kernel.Transactions)
-	if err != nil {
-		return nil, err
-	}
 	var out []Effect
 	for _, row := range p.stays.Rows() {
 		account := p.b.accounts[row.AccountID]
-		before := slices.DeleteFunc(slices.Clone(all), func(t domain.Transaction) bool { return t.AccountID != account.ID })
+		before, err := p.b.rowsOf(account.ID)
+		if err != nil {
+			return nil, err
+		}
 		effect, changes, err := p.effect(account, before)
 		if err != nil {
 			return nil, err
@@ -138,17 +137,31 @@ func (p *plan) firstDay(account domain.Account) time.Time {
 // reopens returns the day of the newest statement whose match is not true any more after the plan. The
 // accounts area opens it by the same rule when the change is written.
 func (p *plan) reopens(account domain.Account, before []domain.Transaction) time.Time {
+	opened, _ := p.matches(account, before)
+	return opened
+}
+
+// matches returns the day of the newest statement whose match the plan opens, and of the newest one that
+// the entry that stays is still part of. A day is zero when there is none.
+func (p *plan) matches(account domain.Account, before []domain.Transaction) (opened, stays time.Time) {
 	after := slices.DeleteFunc(slices.Clone(before), func(t domain.Transaction) bool {
 		return slices.ContainsFunc(p.before, func(old domain.Transaction) bool { return old.ID == t.ID })
 	})
 	after = append(after, p.after...)
-	var day time.Time
 	for _, match := range account.Reconciliations {
-		if reconcile.Holds(account, before, match) && !reconcile.Holds(account, after, match) && match.Through().After(day) {
-			day = match.Through()
+		day := match.Through()
+		switch {
+		case reconcile.Holds(account, before, match) && !reconcile.Holds(account, after, match):
+			if day.After(opened) {
+				opened = day
+			}
+		case day.After(stays) && slices.ContainsFunc(p.after, func(t domain.Transaction) bool {
+			return t.AccountID == account.ID && reconcile.Covers(match, t)
+		}):
+			stays = day
 		}
 	}
-	return day
+	return opened, stays
 }
 
 // setByHand returns the day somebody last typed in the balance of an account, when that was on or after
