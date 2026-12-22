@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -26,6 +27,7 @@ const (
 	keyDrawer   = "key"
 	limitDrawer = "limit"
 	textDrawer  = "text"
+	webDrawer   = "webKey"
 )
 
 // aiModes are the modes and the words for them, which also stand for them in the choice.
@@ -57,12 +59,16 @@ func (p *page) service(ctx context.Context) h.Node {
 	return h.Fragment(
 		design.Load(ctx, design.LoadOpts[settings.Service]{Data: data, Lines: 6, View: p.serviceParts}),
 		p.drawer(ctx, data.Ready, func(id string) kit.Text {
-			if slices.Contains([]string{keyDrawer, limitDrawer, textDrawer}, id) {
+			if slices.Contains([]string{keyDrawer, limitDrawer, textDrawer, webDrawer}, id) {
 				return kit.Msg("web.settings.ai." + id)
 			}
 			return title(service)
 		}, func(ctx context.Context, id string, close func()) h.Node {
 			switch now := data.Peek(); {
+			case id == webDrawer && now.OldWebKey:
+				return p.oldWebKey(ctx, close)
+			case !now.CanReach:
+				return design.Gone(ctx, close)
 			case id == keyDrawer:
 				return p.keyForm(ctx, now, close)
 			case id == limitDrawer && now.CanEdit:
@@ -77,13 +83,56 @@ func (p *page) service(ctx context.Context) h.Node {
 
 func (p *page) serviceParts(ctx context.Context, now rx.Getter[settings.Service]) h.Node {
 	return h.Fragment(
+		h.IfElse(func(t *rx.Track) bool { return now(t).CanReach }, func(ctx context.Context) h.Node { return p.serviceChoices(ctx, now) },
+			func(ctx context.Context) h.Node { return h.P(ds.Prose, kit.Msg("web.settings.ai.notYet").Node(ctx)) }),
+		h.If(func(t *rx.Track) bool { return now(t).OldWebKey }, func(ctx context.Context) h.Node {
+			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.ai.webKey"), Rows: always([]design.Row{{
+				ID: webDrawer, Title: i18n.T(ctx, "web.settings.ai.webKey"), Detail: i18n.T(ctx, "web.settings.ai.webKey.unused"),
+				Actions: []widgets.Action{button("web-key-remove", "web.settings.ai.webKey.remove", p.open(webDrawer))},
+			}})})
+		}),
+	)
+}
+
+// oldWebKey deletes the key for searching the web that an earlier version kept. Nothing uses it any
+// more, and it is never deleted without asking.
+func (p *page) oldWebKey(ctx context.Context, close func()) h.Node {
+	stuck := rx.New(false)
+	return design.Record(ctx, design.RecordOpts{
+		Answer: func(t *rx.Track) []design.Sentence {
+			if stuck.Get(t) {
+				return []design.Sentence{design.Say("web.settings.ai.webKey.damaged")}
+			}
+			return []design.Sentence{design.Say("web.settings.ai.webKey.text")}
+		},
+		Close: close,
+		Main: &widgets.Action{ID: "web-key", Label: kit.Msg("web.settings.ai.webKey.do"), Busy: p.run.IsBusy, OnClick: func() {
+			damaged := false
+			p.act(kit.Text{}, func(ctx context.Context) error {
+				err := p.area.RemoveOldWebKey(ctx)
+				if damaged = refusedWith(err, settings.ProblemDamaged); damaged {
+					return nil
+				}
+				return err
+			}, func() {
+				if stuck.Set(damaged); !damaged {
+					close()
+					p.say(kit.Msg("web.settings.ai.webKey.gone"), kit.Text{}, nil)
+				}
+			})
+		}},
+	})
+}
+
+func (p *page) serviceChoices(ctx context.Context, now rx.Getter[settings.Service]) h.Node {
+	return h.Fragment(
 		panel(ctx, kit.Text{}, func(ctx context.Context) h.Node { return p.modeChoice(ctx, now) }),
 		h.If(func(t *rx.Track) bool { return now(t).Mode != settings.AIOff && len(now(t).Models) > 0 }, func(ctx context.Context) h.Node {
 			return controls(ctx, kit.Text{}, p.pick("ai.model", func(t *rx.Track) string { return now(t).Model },
 				func(_ context.Context, t *rx.Track) []kit.Option { return modelOptions(now(t)) }, ofDevice(p.area.SetModel)))
 		}),
 		design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.ai.keys"), Title: kit.Msg("web.settings.ai.keys"), Rows: func(t *rx.Track) []design.Row {
-			return []design.Row{p.keyRow(ctx, now(t).KeyEnd)}
+			return []design.Row{p.keyRow(ctx, now(t))}
 		}}),
 		design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.ai.shared"), Title: kit.Msg("web.settings.ai.shared"), Rows: func(t *rx.Track) []design.Row {
 			return sharedRows(ctx, now(t))
@@ -95,14 +144,28 @@ func (p *page) serviceParts(ctx context.Context, now rx.Getter[settings.Service]
 	)
 }
 
-// modeChoice asks for a key first when there is none, instead of refusing the choice.
+// hasKey reports whether there is a key. A short one does not say how it ends.
+func hasKey(now settings.Service) bool {
+	return now.KeyEnd != "" || now.Untested || now.Mode == settings.AIKey
+}
+
+// placeOf names where a key goes: the address of an own service, or OpenAI.
+func placeOf(ctx context.Context, address string) string {
+	if address = strings.TrimSpace(address); address != "" {
+		return address
+	}
+	return i18n.T(ctx, "web.settings.ai.address.openai")
+}
+
+// modeChoice asks for a key first when there is none, instead of refusing the choice. Turning AI on
+// tests the key, so the choice says beforehand where it goes.
 func (p *page) modeChoice(ctx context.Context, now rx.Getter[settings.Service]) h.Node {
 	value, change := saved(ctx, p, func(t *rx.Track) string { return modeWord(now(t).Mode) },
 		ofDevice(func(ctx context.Context, word string) error { return p.area.SetAIMode(ctx, modeOf(word)) }))
 	return kit.RadioGroup(ctx, kit.RadioGroupOpts{
 		Common: kit.Common{ID: "mode"}, Legend: kit.Msg("web.settings.ai.mode"), Name: "mode", Value: value,
 		OnChange: func(word string) {
-			if modeOf(word) == settings.AIKey && now(rx.Untracked()).KeyEnd == "" {
+			if modeOf(word) == settings.AIKey && !hasKey(now(rx.Untracked())) {
 				value.Set(modeWord(now(rx.Untracked()).Mode))
 				p.open(keyDrawer)()
 				return
@@ -111,6 +174,9 @@ func (p *page) modeChoice(ctx context.Context, now rx.Getter[settings.Service]) 
 		},
 		OptionsFn: func(t *rx.Track) []kit.Option {
 			out := options("web.settings.ai.mode.", "off", "key", "server")
+			if seen := now(t); seen.Mode != settings.AIKey && hasKey(seen) {
+				out[1].Description = kit.Lit(i18n.T(ctx, "web.settings.ai.mode.key.sends", i18n.Str("address", placeOf(ctx, seen.Address))))
+			}
 			if !now(t).ServerReady {
 				out[2].Disabled, out[2].Description = true, kit.Msg("web.settings.ai.mode.server.why")
 			}
@@ -132,13 +198,19 @@ func modelOptions(now settings.Service) []kit.Option {
 }
 
 // keyRow never shows a key, only how it ends.
-func (p *page) keyRow(ctx context.Context, end string) design.Row {
+func (p *page) keyRow(ctx context.Context, now settings.Service) design.Row {
 	row := design.Row{ID: keyDrawer, Title: i18n.T(ctx, "web.settings.ai.key"), Detail: i18n.T(ctx, "web.settings.ai.key.none")}
-	if end == "" {
+	if !hasKey(now) {
 		row.Actions = []widgets.Action{button("key-add", "web.settings.ai.key.add", p.open(keyDrawer))}
 		return row
 	}
-	row.Detail = i18n.T(ctx, "web.settings.ai.key.saved", i18n.Str("end", end))
+	row.Detail = i18n.T(ctx, "web.settings.ai.key.short")
+	if now.KeyEnd != "" {
+		row.Detail = i18n.T(ctx, "web.settings.ai.key.saved", i18n.Str("end", now.KeyEnd))
+	}
+	if now.Untested {
+		row.Note = i18n.T(ctx, "web.settings.ai.key.untested")
+	}
 	row.Actions = []widgets.Action{
 		button("key-change", "web.settings.change", p.open(keyDrawer)),
 		button("key-remove", "web.settings.ai.key.remove", func() { p.act(kit.Msg("web.settings.ai.key.removed"), p.area.RemoveKey, nil) }),
@@ -160,10 +232,20 @@ func sharedRows(ctx context.Context, now settings.Service) []design.Row {
 	return []design.Row{limit, text}
 }
 
+// keyForm only saves the key while AI is off. While it is on the service is asked first, and the form
+// says which one before the button works.
 func (p *page) keyForm(ctx context.Context, now settings.Service, close func()) h.Node {
+	text, save, done := "web.settings.ai.key.off", "web.settings.ai.key.save", "web.settings.ai.key.done"
+	var says func(context.Context, settings.KeyDraft) ([]design.Sentence, error)
+	if now.Mode != settings.AIOff {
+		text, save, done = "web.settings.ai.key.text", "web.settings.ai.key.test", "web.settings.ai.key.works"
+		says = func(_ context.Context, draft settings.KeyDraft) ([]design.Sentence, error) {
+			return []design.Sentence{design.Say("web.settings.ai.key.sends", design.Word("address", placeOf(ctx, draft.Address)))}, nil
+		}
+	}
 	return ask(ctx, p, question[settings.KeyDraft]{
-		text: []kit.Text{kit.Msg("web.settings.ai.key.text")}, initial: settings.KeyDraft{Address: now.Address},
-		save: kit.Msg("web.settings.ai.key.test"), done: kit.Msg("web.settings.ai.key.works"), do: p.area.SetKey, close: close,
+		text: []kit.Text{kit.Msg(text)}, initial: settings.KeyDraft{Address: now.Address},
+		save: kit.Msg(save), done: kit.Msg(done), do: p.area.SetKey, says: says, close: close,
 		fields: func(model *validate.TypedForm[settings.KeyDraft]) []widgets.FormField[settings.KeyDraft] {
 			return []widgets.FormField[settings.KeyDraft]{
 				secretInput(model, "key", "web.settings.ai.key", "", "off",

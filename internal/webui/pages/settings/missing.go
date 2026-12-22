@@ -43,8 +43,11 @@ func (p *page) missing(ctx context.Context) (absent, error) {
 	}
 	_, err := p.area.Appearance(ctx)
 	ask(err, appearance)
-	_, err = p.area.Service(ctx)
+	ai, err := p.area.Service(ctx)
 	ask(err, service)
+	if err == nil {
+		out[service] = !ai.CanReach && !ai.OldWebKey
+	}
 	_, err = p.area.Safety(ctx)
 	ask(err, files, erase)
 	_, err = p.area.SyncStatus(ctx)

@@ -69,7 +69,7 @@ func (e *whole) onDevice() {
 		},
 	}
 	e.service = settings.Service{
-		CanEdit: true, Mode: settings.AIKey, KeyEnd: "4f2a", Model: "example-large", Models: []string{"example-large", "example-small"},
+		CanReach: true, CanEdit: true, Mode: settings.AIKey, KeyEnd: "4f2a", Model: "example-large", Models: []string{"example-large", "example-small"},
 		Spent: money.New(1240, "USD"), Text: settings.AIText{Instructions: "Keep it short.", Facts: []string{"We are saving for a house.", "Ben is paid every two weeks."}},
 	}
 	e.books = settings.Books{List: []settings.Book{
@@ -190,21 +190,34 @@ func (e *whole) Service(context.Context) (settings.Service, error) {
 }
 
 func (e *whole) SetAIMode(_ context.Context, mode settings.AIMode) error {
-	return e.change(func() error { e.service.Mode, e.cur.CanLookUp = mode, mode != settings.AIOff; return nil })
-}
-
-func (e *whole) SetKey(_ context.Context, draft settings.KeyDraft) error {
 	return e.change(func() error {
-		if len(draft.Key) < 8 {
-			return refused("key", settings.ProblemKeyRefused)
-		}
-		e.service.KeyEnd, e.service.Address, e.service.Mode = draft.Key[len(draft.Key)-4:], draft.Address, settings.AIKey
+		e.service.Mode, e.cur.CanLookUp = mode, mode != settings.AIOff
+		e.service.Untested = e.service.Untested && mode == settings.AIOff
 		return nil
 	})
 }
 
+// SetKey tests a key only while AI is on, as the device does.
+func (e *whole) SetKey(_ context.Context, draft settings.KeyDraft) error {
+	return e.change(func() error {
+		on := e.service.Mode != settings.AIOff
+		if on && len(draft.Key) < 8 {
+			return refused("key", settings.ProblemKeyRefused)
+		}
+		e.service.KeyEnd, e.service.Address, e.service.Untested = draft.Key[max(0, len(draft.Key)-4):], draft.Address, !on
+		return nil
+	})
+}
+
+func (e *whole) RemoveOldWebKey(context.Context) error {
+	return e.change(func() error { e.service.OldWebKey = false; return nil })
+}
+
 func (e *whole) RemoveKey(context.Context) error {
-	return e.change(func() error { e.service.KeyEnd, e.service.Mode = "", settings.AIOff; return nil })
+	return e.change(func() error {
+		e.service.KeyEnd, e.service.Mode, e.service.Untested = "", settings.AIOff, false
+		return nil
+	})
 }
 
 func (e *whole) SetModel(_ context.Context, model string) error {

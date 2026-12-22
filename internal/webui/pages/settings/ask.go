@@ -23,9 +23,11 @@ import (
 
 // question is a short form about this device: some words, a few fields and one button.
 type question[T any] struct {
-	text       []kit.Text
-	initial    T
-	fields     func(*validate.TypedForm[T]) []widgets.FormField[T]
+	text    []kit.Text
+	initial T
+	fields  func(*validate.TypedForm[T]) []widgets.FormField[T]
+	// says is what the button would send, and has to be read before it works.
+	says       func(context.Context, T) ([]design.Sentence, error)
 	save, done kit.Text
 	do         func(context.Context, T) error
 	// close closes the drawer. A question that is one step of several stays, and the next one follows.
@@ -36,6 +38,7 @@ type question[T any] struct {
 func ask[T any](ctx context.Context, p *page, q question[T]) h.Node {
 	o := design.EditorOpts[T]{
 		Initial: q.initial, Fields: q.fields, SaveLabel: q.save, Save: onDevice(p, q.done, q.do), Close: q.close,
+		Says: q.says, SaysFirst: q.says != nil,
 	}
 	if q.stays {
 		o.Close, o.GiveUp = func() {}, q.close
