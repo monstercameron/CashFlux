@@ -1,3 +1,25 @@
+## 2026-12-22 — Setup, Help, Health and Planning, and a check that never ended
+
+More than fifty commits landed between three and a quarter past four, and with them kernel areas that
+several pages were waiting for. What we met on the way:
+
+- A commit that a newer version replaced kept its check, which ran on to the end in a place that
+  others waited for. The queue did try to end it, but had taken it off its list a moment before.
+- Two commits went back that had nothing wrong. They were checked on top of an older version of the one
+  they need. The queue takes the newest version now, and checks first what most others wait for.
+- An invisible character between the minus and the amount kept lines from breaking there. Two tests of
+  Home found it, because they compare letter by letter. It would have been in every copied amount too,
+  so the amount stands in an element that does not break instead.
+- A page read its own data before the variable for it was set. One thread hides that in a browser, and
+  the race detector found it.
+- Old settings of the browser moved into the household's data when they were first read, and the move
+  became a step of its own that Undo took back. It is no step any more, and the old copy goes only
+  after the save is confirmed.
+- Items added to a list inside one svg are not drawn (GoWebFrameWerks#234), so each ribbon of the money
+  flow is a drawing of its own.
+- Pictures of pages were taken while something still moved. They wait until all is at rest now, and
+  GitHub takes them for everybody. Texts that stay invisible are reported.
+
 ## 2026-12-22 — A narrow door, and what stood in it
 
 About a hundred commits landed between eleven and three. GitHub runs twenty jobs at once for us, and

@@ -7,6 +7,16 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Planning works on the household's real figures: how the cash goes from day to day, the day it gets tight, each payment by name, and what everyday spending leaves.
+- An amount to keep at all times is no longer part of "You can spend" on Home. It has a line of its own, and Home says when less than that is left.
+- The kernel asks the first questions of a new household, answers common ones on Help and counts the first steps. Help opens with those questions.
+- Financial health shows where each part of the score stands and where good begins. "What if something goes wrong?" names the money it leaves out.
+- Reports fits on a phone: where the money went in five lines, a flow that opens down to the transactions, and a table that prints all its months.
+- Loans say when the next payment is due, and what is left along the way with an extra amount. Cards say when they are paid next, how much at least, and whether that is done.
+- Imports say what each one brought and how far the files of each account go.
+- Transactions says by how much a split does not add up, and its search looks in more names.
+- Duplicates asks with more sense about a bill and the bank's entry for it.
+- Activity counts the changes of each day and calls an import by its file.
 - The kernel answers and saves goals (#327, #587), categories (#417, #646), budgets as every page counts them (#607, #608), duplicates and files with imports (#481, #620), the Reports page (#359), financial health (#375, #376), Planning (#345, #598), loans and credit (#475, #559, #541), what the members owe each other (#611, #612), pages people make and the studio (#609, #631), Allocate (#339, #566) and the settings of a household (#441).
 - New pages: Imports (#483), Help (#449), Planning (#347) and Settings (#443). Transactions can be listed, added, split and reviewed, with the days of the month above them (#303, #305).
 - Pictures that answer the page's question: the cash of the coming weeks with every bill on it (#317), the way of the money from where it came to where it went (#359), the way out of debt (#335), goals on the way to their day (#329), net worth over time (#371), the plan as a path (#401) and the health score as a dial made of its parts (#377).
@@ -52,6 +62,8 @@ and every commit updates this file under `Unreleased`.
 - Added #119 (`Explain overage` side panel on Budgets): added `budgetview.OverageContributor`, `OverageBreakdown`, and `BuildOverageBreakdown` (`internal/budgetview/overage_explain.go` + unit test `TestBuildOverageBreakdownReconcilesNetMonthlyOverage`) reconciling net monthly overage across over-plan categories, under-plan offsets, and unbudgeted/uncategorized expenses without AI, and wired the right-side `OverlaySheet` breakdown panel (`internal/screens/budgets_overage_explain.go`) with transaction drill-down links.
 
 ### Changed
+- Allocate shares out money without giving a debt or a goal more than it needs. It sets the money aside where it is, and Undo takes back only that.
+- Files are on the disk of the browser before a record names them.
 - The history keeps changes by age and size, not the newest 200, and one press of the undo key takes back one command (#594, #595, #597, #683).
 - There is one plan for the debts on every page (#642, #644).
 - The standard accent is violet, and a chosen green stays apart from it (#441).
@@ -77,6 +89,15 @@ and every commit updates this file under `Unreleased`.
 - Optimized Transactions search, filter, and sort hot paths (`internal/txnfilter/txnfilter.go`, `internal/txnfilter/count_and_fold_test.go`, `internal/screens/txn_countline.go`): added allocation-free `txnfilter.CountWithLabels` for `Search all dates (N)` counts (662 B/op vs 1.5 MB/op over 3,295 rows), zero-allocation ASCII case-insensitive substring/prefix/sort folding (`containsLower`, `hasPrefixLower`, `compareFoldASCII`) with full Unicode fallback, precomputed exclusive upper date bounds (`toExclusive`), and bounded initial result capacity for filtered queries (6.5× lower allocation on search/filter).
 
 ### Fixed
+- Undo takes back the change you just made, and no longer a setting instead of it.
+- No money is set aside for a goal that cannot count it. The reason is shown and nothing is booked.
+- The payment of a loan is worked out to the cent as the lender does it, and the page says why the last one differs.
+- An amount in another currency is no longer counted as if it were the account's own. Home says that its figures cannot be worked out.
+- Health names loan payments that are booked as transfers beside what you keep.
+- A debt without an interest rate no longer counts as 0% in the annual report. The report names it.
+- A sweep leaves alone what is meant for another account.
+- After opening or switching a household, its own settings count from the first moment.
+- Taking an import back says in words what it did, not with a code.
 - Money set aside for goals no longer counts as money to spend (#584).
 - A refund counts with its purchase in every report and formula (#549).
 - Credit makes up no score any more, and each due date is judged once (#541).
