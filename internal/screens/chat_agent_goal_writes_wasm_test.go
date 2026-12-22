@@ -299,7 +299,7 @@ func TestAssistantGoalContributionUnknownFXOverflowAndAtomicFailureLeaveState(t 
 	_ = tool.preview(raw)
 	app.SetActiveRoleFunc(func() domain.MemberRole { return domain.RoleViewer })
 	revision := app.Rev()
-	if out := tool.run(raw); !strings.Contains(out, "read-only") || app.Rev() != revision || assistantStoredGoal(t, app, g.ID).CurrentAmount.Amount != 0 {
+	if out := tool.run(raw); !strings.Contains(out, uistate.T("kernel.forbidden")) || app.Rev() != revision || assistantStoredGoal(t, app, g.ID).CurrentAmount.Amount != 0 {
 		t.Fatalf("role guard bypassed: %s", out)
 	}
 }

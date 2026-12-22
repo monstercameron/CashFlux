@@ -62,11 +62,16 @@ func TestAssistantCompleteTaskCanonicalRecurrenceAndRetry(t *testing.T) {
 	task.Recurrence = domain.CadenceMonthly
 	task.Due = time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	task.Notes, task.ReminderLeadDays = "Keep the series", 3
+	// Finished late, the series goes on at its first day that is not past (#528).
+	next := task.Due.AddDate(0, 1, 0)
+	for today := time.Now().Format("2006-01-02"); next.Format("2006-01-02") < today; {
+		next = next.AddDate(0, 1, 0)
+	}
 	app := assistantTasksApp(t, task)
 	tool := assistantCompleteTool(app)
 	raw := json.RawMessage(`{"task_id":"monthly"}`)
 	preview := tool.preview(raw)
-	for _, want := range []string{"monthly", "Review bills", "next monthly", "2026-11-01"} {
+	for _, want := range []string{"monthly", "Review bills", "next monthly", next.Format("2006-01-02")} {
 		if !strings.Contains(preview, want) {
 			t.Fatalf("preview %q lacks %q", preview, want)
 		}
@@ -84,7 +89,7 @@ func TestAssistantCompleteTaskCanonicalRecurrenceAndRetry(t *testing.T) {
 				t.Fatal("original occurrence stayed open")
 			}
 		} else if got.Status != domain.StatusOpen || got.Recurrence != task.Recurrence || got.Title != task.Title ||
-			got.Notes != task.Notes || got.ReminderLeadDays != task.ReminderLeadDays || !got.Due.Equal(task.Due.AddDate(0, 1, 0)) {
+			got.Notes != task.Notes || got.ReminderLeadDays != task.ReminderLeadDays || !got.Due.Equal(next) {
 			t.Fatalf("incorrect canonical successor: %+v", got)
 		}
 	}

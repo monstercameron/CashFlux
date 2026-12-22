@@ -258,7 +258,7 @@ func TestAssistantPlanningRecurringReadsPaidFlagsAndPaginates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := app.SetSettingKV(bills.PaidKey, paid); err != nil {
+	if err := app.SetKV(bills.PaidKey, paid); err != nil {
 		t.Fatal(err)
 	}
 	result = assistantPlanningRead[struct {
@@ -268,7 +268,7 @@ func TestAssistantPlanningRecurringReadsPaidFlagsAndPaginates(t *testing.T) {
 	if !result.Schedules.Occurrences[0].Paid {
 		t.Fatal("manual paid status stale")
 	}
-	if err := app.SetSettingKV(bills.PaidKey, "{}"); err != nil {
+	if err := app.SetKV(bills.PaidKey, "{}"); err != nil {
 		t.Fatal(err)
 	}
 	result = assistantPlanningRead[struct {
