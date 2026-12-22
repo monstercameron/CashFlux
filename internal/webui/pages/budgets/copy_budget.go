@@ -16,7 +16,7 @@ var budgetCopy = i18n.Catalog{
 		"web.budgets.open.reading":   "{reading}.",
 		"web.budgets.open.last":      "{reading}, and today is the last day.",
 		"web.budgets.open.perDay":    "That is {amount} a day until {day}.",
-		"web.budgets.why.one-shop":   "{shop} got {amount}, most of what is over.",
+		"web.budgets.why.one-shop":   "The largest part went to {shop}: {amount}.",
 		"web.budgets.why.pricier":    "Payments were {amount} on average, up from {before}.",
 		"web.budgets.why.too-fast":   "At this pace it will be about {amount} over by {day}.",
 		"web.budgets.open.now":       "This period",

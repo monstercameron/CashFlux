@@ -13,6 +13,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -70,9 +71,9 @@ func lasting(ctx context.Context, page budgets.Page) []design.Sentence {
 	case !whole.Lasts && !whole.RunsOut.IsZero():
 		out = append(out, say("whole.runsOut", design.Figure("day", design.Day(ctx, whole.RunsOut, page.Today), design.Watch)))
 	case !whole.Lasts:
-		out = append(out, say("whole.aside", design.Word("amount", design.AmountText(whole.EndsWith.Abs()))))
+		out = append(out, say("whole.aside", design.Word("amount", roughly(whole.EndsWith.Abs()))))
 	case whole.EndsWith.IsPositive():
-		out = append(out, say("whole.lasts", design.Word("amount", design.AmountText(whole.EndsWith))))
+		out = append(out, say("whole.lasts", design.Word("amount", roughly(whole.EndsWith))))
 	default:
 		out = append(out, say("whole.just"))
 	}
@@ -227,4 +228,12 @@ func (p *plan) need(ctx context.Context, c budgets.Concern, page budgets.Page) (
 		return out, false
 	}
 	return out, true
+}
+
+// roughly is an amount without cents, as a forecast deserves, but never a bare zero.
+func roughly(m money.Money) string {
+	if text := design.Whole(m); text != design.Whole(money.Zero(m.Currency)) {
+		return text
+	}
+	return design.AmountText(m)
 }

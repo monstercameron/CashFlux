@@ -101,8 +101,8 @@ var monthCopy = i18n.Catalog{
 		"web.budgets.year.missing":  "What bills and goals expect leaves out amounts in {currencies}, which have no exchange rate.",
 		"web.budgets.year.total":    "All budgets",
 		"web.budgets.year.expected": "Expected by bills and goals",
-		"web.budgets.year.over":     "{amount} over",
-		"web.budgets.year.help":     "A month shows what was spent, and by how much it was over. Months ahead show the plan.",
+		"web.budgets.year.over":     "{amount} over plan",
+		"web.budgets.year.help":     "A month shows what was spent, and by how much that is over its plan. What a month carried in or got from other budgets is not in the plan. Months ahead show the plan.",
 		"web.budgets.year.reports":  "See spending by category",
 
 		"web.budgets.alert.plan":     "Your budgets give out {amount} more than comes in.",

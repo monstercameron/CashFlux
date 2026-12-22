@@ -23,7 +23,7 @@ func TestTheLeadIsAboutAllBudgets(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/budgets")
 	// Rent is paid, and $172 of the $600 for food is gone. Today and 13 days are left.
-	s.WaitFor("what is left", has(s, "You have $428 left to spend until Mar 31. That is $30.57 a day.", "At this pace it lasts, with", "All budgets", "$1,372.00 of $1,800.00"))
+	s.WaitFor("what is left", has(s, "You have $428 left to spend until Mar 31. That is $30.57 a day.", "At this pace it lasts, with about $", "All budgets", "$1,372.00 of $1,800.00"))
 	spend(t, app.Fixture, "feast", "food", "", 50000)
 	s = open(t, app, api, "/budgets")
 	s.WaitFor("what is over", has(s, "All in all you are $72 over your budgets for March 2026.", "Food is $72 over"))

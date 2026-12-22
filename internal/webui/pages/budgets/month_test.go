@@ -117,7 +117,7 @@ func TestAWholeYear(t *testing.T) {
 	s := open(t, app, api, "/budgets")
 	s.WaitFor("the month", has(s, "Every budget is on track"))
 	s.Press("button", "Year")
-	s.WaitFor("the year", has(s, "Your budgets allow $21,600 in 2026", "All budgets", "Expected by bills and goals", "$38 over"))
+	s.WaitFor("the year", has(s, "Your budgets allow $21,600 in 2026", "All budgets", "Expected by bills and goals", "$38 over plan"))
 	s = open(t, app, api, "/budgets?view=year&year=2026&month=2026-02&open=food")
 	s.WaitFor("the budget as it was", has(s, "$38 over."))
 }
