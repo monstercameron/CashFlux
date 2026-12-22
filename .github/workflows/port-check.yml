@@ -1,7 +1,8 @@
 name: Port check
 
-# Checks one commit before the port branch moves: scripts/port-commit.sh pushes it to port/check/all
-# and waits. All checks share that branch, because a cache of Actions belongs to a branch.
+# Checks one commit (port/check/one) or a train of them (port/check/all) before the port branch moves.
+# scripts/port-train.py pushes them there. Many checks share a branch because a cache of Actions belongs
+# to one.
 on:
   push:
     branches: ["port/check/**"]

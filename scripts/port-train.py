@@ -12,8 +12,10 @@ seconds:
 
 1. It checks each new commit alone on the tip, all at the same time. A commit is checked on top of
    those it needs.
-2. The green ones leave together, at most 15. When the train is green, the branch moves to it, and
-   files that nobody is changing are placed in the shared folder.
+   It runs the tests of the packages the commit touches, and all the other gates.
+2. The green ones leave together, at most 15, and run everything. The next train stands on the one
+   before it and does not wait for it. When the first train is green, the branch moves to it, and files
+   that nobody is changing are placed in the shared folder.
 3. A red commit goes back at once: its answer is in done/<ticket>. A failed test in a package the
    commit does not touch is not its fault, so it is checked again.
 4. A red train loses the commits that touch what failed; the others leave again.
@@ -36,12 +38,15 @@ import time
 import traceback
 
 BRANCH = 'refs/heads/port/gowebframewerks'
+TRAINS = 3  # so many are under way at once
 SEATS = 15
 LOOKS = 4  # how often a commit is checked again for a failure that is not its own
 DOCUMENTS = re.compile(r'^(docs/port/.*|docs/.*\.md|[^/]*\.md)$')
 # Failures that are no chance: a second look would show the same.
-HARD = re.compile(r'\.go:\d+:\d+: |budget is|calls business|covered, the|out of date|DATA RACE')
-TELLING = re.compile(r'##\[error|--- FAIL|^\s*FAIL\t|waited in vain|_test\.go:\d|^FAIL  |only$|\.go:\d+:|panic:|differ|API listing is|' + HARD.pattern)
+HARD = re.compile(r'^\s*FAIL  (?!tests)|\.go:\d+:\d+: |budget is|calls business|covered, the|out of date|DATA RACE')
+TELLING = re.compile(r'##\[error|--- FAIL|^\s*FAIL\t|waited in vain|timed out after|_test\.go:\d|^FAIL  |only$|\.go:\d+:|panic:|differ|API listing is|' + HARD.pattern)
+# A test that waited too long, which happens by chance on a slow machine.
+VAIN = re.compile(r'waited in vain|timed out after')
 NOISE = re.compile(r'build failed|no test files|downloading|Process completed|go/pkg/mod|hostedtoolcache|Received|Image Release|port-changed|^ok ')
 
 
@@ -200,15 +205,21 @@ def listing(name):
 
 
 def needs():
-    """Returns for each commit all those that have to land before it, in order."""
+    """Returns for each commit all those that still have to land before it, in order."""
+    landed = set(git('log', '-400', '--format=%s', BRANCH)[1].splitlines())
     direct = {}
     for line in listing('needs'):
         direct.setdefault(full(line[0]), []).extend(full(name) for name in line[1:])
+    queued = {c for _, c in tickets()}
+    for commit in queued:  # one made on top of another that waits needs it
+        parent = git('rev-parse', commit + '^')[1].strip()
+        if parent in queued and parent not in direct.get(commit, []):
+            direct.setdefault(commit, []).append(parent)
 
     def before(commit, seen):
         out = []
         for needed in direct.get(commit, []):
-            if needed not in seen:
+            if needed not in seen and subject(needed) not in landed:
                 seen.add(needed)
                 out += before(needed, seen) + [needed]
         return out
@@ -255,6 +266,7 @@ def failures(number):
 
 def blamed(text, commits):
     """Returns the commits that changed a file the errors name, or else one in a failed package."""
+    learn(commits)
     joined = '\n'.join(text)
     files = {c: changed(known[c][0], c) for c in commits}
     named = set(re.findall(r'((?:internal|cmd|tools)(?:/[\w.-]+)+\.go)(?::\d+| calls| imports)', joined))
@@ -290,18 +302,30 @@ def place(before, after):
             os.makedirs(os.path.dirname(target), exist_ok=True)
             with open(target + '.new~', 'wb') as file:
                 file.write(blob)
-            os.replace(target + '.new~', target)
+            for wait in 0, 1, 3:
+                time.sleep(wait)
+                try:
+                    os.replace(target + '.new~', target)
+                    break
+                except PermissionError:  # a program is reading it
+                    continue
+            else:
+                os.remove(target + '.new~')
+                print('      in use, place by hand:', path, flush=True)
 
 
 class Conductor:
     def __init__(self):
-        self.checks, self.train, self.again = {}, None, {}
+        self.checks, self.trains, self.again = {}, [], {}  # each train stands on the one before it
+        self.seats = SEATS
         if os.path.exists(STATE):
             with open(STATE, encoding='utf8') as file:
-                self.checks, self.train, self.again = json.load(file)
+                self.checks, self.trains, self.again = json.load(file)
+            if not isinstance(self.trains, list):
+                self.trains = [self.trains] if self.trains and 'sha' in self.trains else []
 
     def save(self):
-        write(STATE, json.dumps([self.checks, self.train, self.again], indent=1))
+        write(STATE, json.dumps([self.checks, self.trains, self.again], indent=1))
 
     def answer(self, ticket, code, text):
         os.makedirs(QUEUE + '/done', exist_ok=True)
@@ -318,6 +342,7 @@ class Conductor:
     def land(self, base, top, commits):
         """Moves the branch from base to top. If the branch has moved on, the result has to be the
         tree that CI checked, or only documents may have come in between."""
+        learn([top, *commits])  # after a restart they may be new to this process
         with Locked('port-land'):
             now = tip()
             if now != base:
@@ -325,7 +350,6 @@ class Conductor:
                 for commit in commits:
                     on = on and stack.put(on, commit)[0]
                 stack.close()
-                learn([top])
                 if not on or known[on][1] != known[top][1] and not all(map(DOCUMENTS.match, changed(base, now))):
                     say('not the tree that was checked:', top[:8])
                     return False
@@ -345,7 +369,7 @@ class Conductor:
         waiting = tickets()
         learn(c for _, c in waiting)
         newest = {subject(c): c for _, c in waiting}
-        aboard = {t for t, _ in self.train['on']} if self.train else set()
+        aboard = {t for train in self.trains for t, _ in train['on']}
         for ticket, commit in waiting:
             if newest[subject(commit)] != commit and ticket not in aboard:
                 self.answer(ticket, 1, f'A newer version of this commit waits: {newest[subject(commit)]}.')
@@ -372,12 +396,13 @@ class Conductor:
             elif made == base:
                 self.answer(ticket, 0, 'already on the branch')
             else:
+                say('check', commit[:8], subject(commit))
                 self.checks[ticket] = {'commit': commit, 'sha': made, 'green': False, 'attempt': 1}
-                pushes.append(f'{made}:refs/heads/port/check/{ticket}')
+                pushes.append((ticket, made))
         stack.close()
-        if pushes and not push(*pushes):
-            for name in pushes:
-                self.checks.pop(name.rsplit('/', 1)[1], None)
+        for ticket, made in pushes:  # one after the other, as each push is a check of its own
+            if not push(f'{made}:refs/heads/port/check/one'):
+                self.checks.pop(ticket, None)
 
     def look(self, seen, need):
         """Reads the results of the commits that are checked alone."""
@@ -393,7 +418,11 @@ class Conductor:
             text = failures(number) if conclusion == 'failure' else []
             own = blamed(text, [commit] + need.get(commit, []))
             hard = any(map(HARD.search, text))
-            if not text or attempt == 1 and not (own and hard):
+            chance = not hard and (not own or any(map(VAIN.search, text)))
+            if text and chance:
+                with open(QUEUE + '/chance', 'a', encoding='utf8') as file:
+                    file.write('\n'.join([f'{commit[:8]}, run {number}, attempt {attempt}: {subject(commit)}', *text[:12], '', '']))
+            if not text or attempt == 1 and chance:
                 run('gh', 'run', 'rerun', number, *(['--failed'] if text else []))
                 check['attempt'] = attempt + 1
             elif not own and not hard and self.again.get(ticket, 0) < LOOKS:
@@ -404,40 +433,46 @@ class Conductor:
                 self.refuse(ticket, commit, number, text)
 
     def arrive(self, seen):
-        """Ends the journey of the train when CI has judged it."""
-        number, status, conclusion, attempt = seen.get(self.train['sha'], (None, None, None, 0))
-        if status != 'completed' or attempt < self.train['attempt']:
-            return
-        aboard = self.train['on']
+        """Ends the journey of the first train when CI has judged it, and says whether it did."""
+        train = self.trains[0]
+        number, status, conclusion, attempt = seen.get(train['sha'], (None, None, None, 0))
+        if status != 'completed' or attempt < train['attempt']:
+            return False
+        aboard = train['on']
         if conclusion == 'success':
-            if self.land(self.train['base'], self.train['sha'], [c for _, c in aboard]):
-                for ticket, commit in aboard:
-                    self.answer(ticket, 0, 'committed ' + subject(commit))
-        elif conclusion == 'failure':
+            if not self.land(train['base'], train['sha'], [c for _, c in aboard]):
+                self.trains = []
+                return False
+            for ticket, commit in aboard:
+                self.answer(ticket, 0, 'committed ' + subject(commit))
+            self.trains.pop(0)
+            self.seats = SEATS
+            return True
+        if conclusion == 'failure':
             text = failures(number)
             guilty = blamed(text, [c for _, c in aboard])
-            say('TRAIN RED', self.train['sha'][:8], [c[:8] for c in guilty])
+            say('TRAIN RED', train['sha'][:8], [c[:8] for c in guilty])
             print('      ' + '\n      '.join(line[:200] for line in text[:14]), flush=True)
             if len(aboard) == 1:
                 self.refuse(*aboard[0], number, text)
+            elif attempt == 1 and any(map(VAIN.search, text)) and not any(map(HARD.search, text)):
+                run('gh', 'run', 'rerun', number, '--failed')
+                train['attempt'] = 2
+                return False
             elif guilty and len(guilty) < len(aboard):
                 for ticket, commit in aboard:
                     if commit in guilty:
                         self.checks.pop(ticket, None)  # checked alone again, on the next tip
-            elif attempt == 1:
-                run('gh', 'run', 'rerun', number, '--failed')
-                self.train['attempt'] = 2
-                return
             else:
-                self.train = {'half': (len(aboard) + 1) // 2}
-                return
-        self.train = None
+                self.seats = (len(aboard) + 1) // 2
+        self.trains = []  # those behind it stood on what failed
+        return False
 
     def depart(self, base, need):
-        """Couples the green commits, those that others need first."""
-        seats = (self.train or {}).get('half', SEATS)
-        self.train = None
-        green = [(t, c) for t, c in tickets() if self.checks.get(t, {}).get('green')]
+        """Couples the green commits, those that others need first, behind the last train."""
+        gone = {t for train in self.trains for t, _ in train['on']}
+        riding = {c for train in self.trains for _, c in train['on']}
+        green = [(t, c) for t, c in tickets() if t not in gone and self.checks.get(t, {}).get('green')]
         first = [full(name) for line in listing('order') for name in line]
         green.sort(key=lambda t: first.index(t[1]) if t[1] in first else len(first))
         by_commit = {c: (t, c) for t, c in green}
@@ -448,10 +483,10 @@ class Conductor:
                     ordered.append(by_commit[commit])
         stack, top, on = Stack(), base, []
         for ticket, commit in ordered:
-            if len(on) == seats:
+            if len(on) == self.seats:
                 break
-            aboard = {c for _, c in on}
-            if any(n not in aboard and stack.put(top, n)[0] != top for n in need.get(commit, [])):
+            aboard = riding | {c for _, c in on}
+            if any(n not in aboard for n in need.get(commit, [])):
                 continue
             made = stack.put(top, commit)[0]
             if made:
@@ -462,7 +497,7 @@ class Conductor:
             for ticket, _ in on:
                 self.answer(ticket, 0, 'already on the branch')
         elif push(f'{top}:refs/heads/port/check/all'):
-            self.train = {'base': base, 'sha': top, 'on': on, 'attempt': 1}
+            self.trains.append({'base': base, 'sha': top, 'on': on, 'attempt': 1})
             say('train', top[:8], 'leaves with', *(c[:8] for _, c in on))
 
     def step(self):
@@ -482,10 +517,10 @@ class Conductor:
                         self.answer(ticket, 0, 'committed ' + subject(commit))
                 os.remove(QUEUE + '/land')
         self.look(seen, need)
-        if self.train and 'sha' in self.train:
-            self.arrive(seen)
-        if not self.train or 'half' in self.train:
-            self.depart(tip(), need)
+        while self.trains and self.arrive(seen):
+            pass
+        if len(self.trains) < TRAINS:
+            self.depart(self.trains[-1]['sha'] if self.trains else tip(), needs())
         self.save()
 
 

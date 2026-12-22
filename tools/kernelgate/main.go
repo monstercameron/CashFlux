@@ -10,6 +10,9 @@
 //	go run ./tools/kernelgate -area accounts,rules
 //	                                   the core and these areas only, while others are at work
 //	go run ./tools/kernelgate -web     what a change to the interface alone can break
+//	go run ./tools/kernelgate -since main
+//	                                   tests only of the packages that differ from main, as CI does
+//	                                   for a single commit, before all of them run on the train
 //
 // The TLA+ gate needs Java and tla2tools.jar, the Lean gate needs lake. They are looked for in
 // ~/tools/tla and ~/tools/lean, then on PATH; TLA_HOME and LEAN_HOME override the folders.
@@ -37,6 +40,7 @@ func main() {
 		only = strings.Split(value, ",")
 		return nil
 	})
+	flag.StringVar(&since, "since", "", "test only the packages that differ from this commit")
 	flag.Parse()
 
 	gates := []gate{

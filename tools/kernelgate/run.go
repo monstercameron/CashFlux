@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -52,12 +53,46 @@ func checkVet(bool) (string, []string) {
 		name string
 		env  []string
 	}{{"native", nil}, {"wasm", []string{"GOOS=js", "GOARCH=wasm"}}} {
+		if target.name == "wasm" && since != "" {
+			if packages, err = changedPackages(packages); err != nil || len(packages) == 0 {
+				break
+			}
+		}
 		out, err := command("", target.env, "go", append([]string{"vet"}, packages...)...)
 		if err != nil {
 			return "", append([]string{"go vet, " + target.name}, tail(out, 20)...)
 		}
 	}
+	if err != nil {
+		return "", []string{err.Error()}
+	}
 	return "native and wasm", nil
+}
+
+// since is the commit of -since. Empty means that all packages are tested.
+var since string
+
+// changedPackages leaves only the packages with a file that differs from the commit of -since. It
+// leaves all of them when something changed that every package depends on.
+func changedPackages(packages []string) ([]string, error) {
+	out, err := command("", nil, "git", "diff", "--name-only", "--no-renames", since, "HEAD")
+	if err != nil {
+		return nil, fmt.Errorf("git diff: %w: %s", err, out)
+	}
+	changed := make(map[string]bool)
+	for _, file := range strings.Fields(out) {
+		if file == "go.mod" || strings.HasPrefix(file, "tools/kernelgate/") || strings.HasPrefix(file, ".github/") {
+			return packages, nil
+		}
+		// A file for a test or one that is embedded belongs to the closest package above it.
+		for dir := path.Dir(file); dir != "."; dir = path.Dir(dir) {
+			if slices.Contains(packages, "./"+dir) {
+				changed["./"+dir] = true
+				break
+			}
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(packages), func(p string) bool { return !changed[p] }), nil
 }
 
 func checkTests(bool) (string, []string) {
@@ -67,10 +102,19 @@ func checkTests(bool) (string, []string) {
 	if err != nil {
 		return "", []string{err.Error()}
 	}
+	if since != "" {
+		if packages, err = changedPackages(packages); err != nil {
+			return "", []string{err.Error()}
+		}
+		if len(packages) == 0 {
+			return "no package changed", nil
+		}
+	}
 	kernelPackages := slices.DeleteFunc(slices.Clone(packages), func(p string) bool { return !strings.HasPrefix(p, "./"+kernelDir) })
 	// The race detector is not available on Windows for ARM; CI runs it.
 	args := []string{"test", "-count=1", "-shuffle=on"}
-	if !web {
+	covers := !web && len(kernelPackages) > 0
+	if covers {
 		args = append(args, "-coverpkg="+strings.Join(kernelPackages, ","), "-coverprofile="+profile)
 	}
 	race := "no race detector here"
@@ -81,7 +125,7 @@ func checkTests(bool) (string, []string) {
 	if err != nil {
 		return "", failure(out)
 	}
-	if web {
+	if !covers {
 		return fmt.Sprintf("%d packages of the interface, %s", len(packages), race), nil
 	}
 	coverage, err := packageCoverage(profile)
@@ -91,8 +135,8 @@ func checkTests(bool) (string, []string) {
 	var problems []string
 	lowest := 100.0
 	for name, percent := range coverage {
-		// With -area the core lacks the tests of the other areas, which cover part of it.
-		if base := filepath.Base(name); base == "kerneltest" || len(only) > 0 && !slices.Contains(only, base) {
+		// With -area and -since the core lacks the tests of the other areas, which cover part of it.
+		if base := filepath.Base(name); base == "kerneltest" || len(only) > 0 && !slices.Contains(only, base) || since != "" && name == kernelDir {
 			continue
 		}
 		lowest = min(lowest, percent)

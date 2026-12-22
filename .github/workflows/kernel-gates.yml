@@ -18,11 +18,18 @@ permissions:
   contents: read
 
 jobs:
+  # A commit that is checked alone (port/check/one) gets the tests of the packages it touches. The
+  # train it leaves with (port/check/all) gets everything. Each of the two branches keeps a cache of
+  # its own, renewed every hour, because a branch cannot read the cache of another one.
   gates:
     name: Kernel gates
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - name: Name the cache of this hour
+        id: hour
+        run: echo "now=$(date -u +%Y%m%d%H)" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
@@ -47,8 +54,10 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: go-gates-${{ hashFiles('go.sum') }}
-          restore-keys: go-gates-
+          key: go-gates-${{ hashFiles('go.sum') }}-${{ steps.hour.outputs.now }}
+          restore-keys: |
+            go-gates-${{ hashFiles('go.sum') }}-
+            go-gates-
 
       - name: Keep the proof tools
         id: proof-tools
@@ -74,16 +83,21 @@ jobs:
           tar --zstd -xf lean.tar.zst -C dist && rm lean.tar.zst
 
       - name: Run the gates
-        run: go run ./tools/kernelgate ${{ steps.can-break.outputs.proofs != 'true' && '-quick' || '' }}
+        run: go run ./tools/kernelgate ${{ steps.can-break.outputs.proofs != 'true' && '-quick' || '' }} ${{ github.ref == 'refs/heads/port/check/one' && '-since FETCH_HEAD' || '' }}
 
       - name: Vet the new app
         run: GOOS=js GOARCH=wasm go vet ./cmd/cashflux-web
 
   app:
     name: The current app
+    if: github.ref != 'refs/heads/port/check/one'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - name: Name the cache of this hour
+        id: hour
+        run: echo "now=$(date -u +%Y%m%d%H)" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
@@ -110,8 +124,10 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: go-app-${{ hashFiles('go.sum') }}
-          restore-keys: go-app-
+          key: go-app-${{ hashFiles('go.sum') }}-${{ steps.hour.outputs.now }}
+          restore-keys: |
+            go-app-${{ hashFiles('go.sum') }}-
+            go-app-
 
       - name: Vet the screens
         if: steps.can-break.outputs.app == 'true'
