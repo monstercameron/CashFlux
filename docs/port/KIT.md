@@ -64,6 +64,7 @@ func RowBody(ctx context.Context, row Row) h.Node // the row's contents for a ca
 ```go
 func NewSelection(ctx context.Context, all rx.Getter[[]string]) *Selection
 func (s *Selection) IDs(t *rx.Track) []string
+func (s *Selection) Signal() *rx.Signal[[]string] // for a wide DataTable, which then uses the same bar
 func (s *Selection) Button(ctx context.Context) h.Node
 func SelectionBar(ctx context.Context, s *Selection, actions []BulkAction) h.Node
 type BulkAction struct { ID string; Label kit.Text; Run func(ids []string) error; Choices []BulkChoice }
@@ -124,7 +125,9 @@ func Filters(ctx context.Context, rc *router.Context, o FiltersOpts) h.Node
 
 // Trend is an amount over time, with the expected part drawn lighter. For Accounts, Net worth, Debt and Goals.
 type DayAmount struct { Day time.Time; Amount money.Money }
-type TrendOpts struct { Title kit.Text; Past, Expected rx.Getter[[]DayAmount] }
+// The scale follows the data, with a line at zero when the amounts cross it. Other is a second line, told
+// apart by a dash and not only by its colour; Name and OtherName name the two.
+type TrendOpts struct { Title, Name, OtherName kit.Text; Past, Expected, Other rx.Getter[[]DayAmount] }
 func Trend(ctx context.Context, o TrendOpts) h.Node
 
 // Record is a record to read, inside a Drawer: its answer, what needs attention, its buttons, then sections.
@@ -141,6 +144,20 @@ type RecordOpts struct {
 }
 func Record(ctx context.Context, o RecordOpts) h.Node
 ```
+
+**Figures in sentences.** `AmountText` writes "$182,400.37", for amounts a person compares with a bill. `Whole(m money.Money) string` leaves out the cents, for totals: "$182,400". The answer of a page is announced when it changes after the first load.
+
+## One meaning on every page
+
+Pages show the same figure only when the kernel has one definition of it, in a pure package that every area uses.
+
+| Word | Definition |
+| --- | --- |
+| cash and savings | what can be spent now: checking, debit, savings and cash accounts that are in use |
+| you own, you owe | by balance, not by kind: an overpaid card is money owned, an overdrawn account money owed |
+| kinds of account | one set, in one order, for Accounts, Net worth and every picker |
+| left out | accounts excluded by choice, and accounts without an exchange rate. They are named, never silently missing |
+| overdue, due today | compared with the household's day, `Kernel.Today` |
 
 ## Forms (there, extended next)
 

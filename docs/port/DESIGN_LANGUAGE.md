@@ -150,7 +150,7 @@ One primary button on a page or drawer. The rest are secondary or ghost. Icon-on
 | `view` | which tab or layout; left out for the standard one |
 | `from`, `to` | first and last day, both included, as `2026-12-01` |
 | `month` | one month, as `2026-12` |
-| `member`, `account`, `category`, `budget`, `goal`, `event` | filters, by id |
+| `member`, `account`, `category`, `budget`, `goal`, `event`, `transaction` | filters, by id |
 | `q` | what was searched for |
 
 Opening adds to the history, so Back closes. One drawer is open at a time.
