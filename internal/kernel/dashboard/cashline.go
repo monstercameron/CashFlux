@@ -6,7 +6,10 @@ import (
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
+	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -26,6 +29,9 @@ func (f *facts) cashLine(spendable Spendable) (*CashLine, error) {
 			return nil, err
 		}
 	}
+	if out.Past, err = f.cashBefore(); err != nil {
+		return nil, err
+	}
 	moves := slices.Concat(owed.Late, owed.Open)
 	balance := spendable.Cash.Amount
 	for day := f.today; !day.After(spendable.Until); day = day.AddDate(0, 0, 1) {
@@ -41,6 +47,40 @@ func (f *facts) cashLine(spendable Spendable) (*CashLine, error) {
 		}
 	}
 	out.Tight = dues.TightnessOf(out.Start.Amount.Amount, out.Low.Amount.Amount, out.Keep.Amount)
+	return out, nil
+}
+
+// cashBefore is what the accounts that hold cash now held on the days of this month before today.
+func (f *facts) cashBefore() ([]CashDay, error) {
+	accounts, _, err := f.cashAccounts()
+	if err != nil {
+		return nil, err
+	}
+	dated := slices.Clone(accounts)
+	for i := range dated {
+		dated[i].BalanceAsOf = dateutil.RecordedDay(dated[i].BalanceAsOf, f.now)
+	}
+	from := dateutil.MonthStart(f.today)
+	if first, ok := ledger.FirstDay(dated, f.all); !ok || first.After(from) {
+		from = first
+	}
+	theirs := slices.DeleteFunc(slices.Clone(f.all), func(t domain.Transaction) bool {
+		return !slices.ContainsFunc(accounts, func(a domain.Account) bool { return a.ID == t.AccountID })
+	})
+	var out []CashDay
+	for day := from; !day.IsZero() && day.Before(f.today); day = day.AddDate(0, 0, 1) {
+		balances := make([]money.Money, len(accounts))
+		for i, account := range accounts {
+			if balances[i], err = ledger.BalanceThrough(account, theirs, day); err != nil {
+				return nil, err
+			}
+		}
+		held, err := f.sum(balances)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, CashDay{Day: day, Amount: held.Amount})
+	}
 	return out, nil
 }
 

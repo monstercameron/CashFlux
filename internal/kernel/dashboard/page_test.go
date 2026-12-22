@@ -149,6 +149,45 @@ func TestTheCashWithoutARateOrAnAccount(t *testing.T) {
 	}
 }
 
+func TestTheCashOfTheMonthSoFar(t *testing.T) {
+	f, api := sample(t)
+	past := home(t, api, "").Cash.Past
+	if len(past) != 17 || !past[0].Day.Equal(on(3, 1)) || !past[16].Day.Equal(on(3, 17)) {
+		t.Fatalf("%+v", past)
+	}
+	for d, want := range map[int]int64{1: 260000, 2: 220000, 4: 220000, 5: 215000, 10: 205000, 12: 209000, 17: 209000} {
+		if past[d-1].Amount != usd(want) {
+			t.Errorf("on day %d: %v, want %d", d, past[d-1].Amount, want)
+		}
+	}
+	f.Clock.Set(time.Date(2026, 4, 1, 9, 0, 0, 0, time.UTC))
+	if past = home(t, api, "").Cash.Past; past != nil {
+		t.Errorf("on the first of the month: %+v", past)
+	}
+	f, api = fresh(t)
+	young := account("young", "USD", 700)
+	young.BalanceAsOf = time.Date(2026, 3, 16, 20, 0, 0, 0, time.UTC)
+	kerneltest.Seed(t, f, kernel.Accounts, young)
+	if past = home(t, api, "").Cash.Past; len(past) != 2 || !past[0].Day.Equal(on(3, 16)) || past[0].Amount != usd(700) {
+		t.Errorf("an account since the 16th: %+v", past)
+	}
+}
+
+func TestABudgetOfOneMemberNamesThem(t *testing.T) {
+	f, api := sample(t)
+	kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "sam", Name: "Sam"})
+	kerneltest.Seed(t, f, kernel.Budgets,
+		domain.Budget{ID: "own", CategoryID: "food", Scope: domain.ScopeIndividual, OwnerID: "sam", Period: domain.PeriodMonthly, Limit: usd(90000)},
+		domain.Budget{ID: "shared", CategoryID: "home", Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, Period: domain.PeriodMonthly, Limit: usd(90000)})
+	owners := map[string]string{}
+	for _, row := range home(t, api, "", dashboard.TileBudgets).Tiles.Budgets.Rows {
+		owners[row.ID] = row.Owner
+	}
+	if len(owners) != 2 || owners["own"] != "Sam" || owners["shared"] != "" {
+		t.Errorf("%v", owners)
+	}
+}
+
 // Every page that says what can be spent says the same (#537).
 func TestEveryPageSaysTheSameIsLeft(t *testing.T) {
 	f, api := sample(t)

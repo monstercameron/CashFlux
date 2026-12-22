@@ -101,6 +101,10 @@ func (f *facts) budgetList(atRisk bool, limit int) (*Budgets, error) {
 	// To save too little is not to spend too much, so what is overspent goes before it.
 	slices.SortStableFunc(statuses, func(a, b budgeting.Status) int { return overspent(b) - overspent(a) })
 	out := &Budgets{Total: len(f.budgets), Unavailable: unavailable, Missing: f.budgetsWithoutRate()}
+	members, err := kernel.List(f.r, kernel.Members)
+	if err != nil {
+		return nil, err
+	}
 	for _, status := range statuses {
 		saving := status.Budget.IsSaving()
 		switch {
@@ -127,7 +131,7 @@ func (f *facts) budgetList(atRisk bool, limit int) (*Budgets, error) {
 		if pace.Error != nil {
 			return nil, pace.Error
 		}
-		row.Pace = pace.MarkerPct
+		row.Pace, row.Owner = pace.MarkerPct, domain.OwnerName(members, status.Budget.OwnerID)
 		out.Rows = append(out.Rows, row)
 	}
 	return out, nil

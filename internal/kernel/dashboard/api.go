@@ -142,6 +142,9 @@ type Spendable struct {
 type CashLine struct {
 	// Start is Spendable.Cash, before anything of the line is paid.
 	Start kernel.Total
+	// Past is what the same accounts held at the end of every day of this month before today, oldest
+	// first. It begins with their first record when that is later, and is nil without such a day.
+	Past []CashDay
 	// Days is the balance at the end of every day, today first. What is late is taken off today.
 	Days []CashDay
 	// Moves are the payments in the order they are taken off.

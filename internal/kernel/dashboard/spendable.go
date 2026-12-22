@@ -8,6 +8,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/freshness"
 	"github.com/monstercameron/CashFlux/internal/goals"
@@ -246,7 +247,7 @@ func (f *facts) oldBalances(accounts []domain.Account) ([]UnconfirmedRow, error)
 }
 
 func (f *facts) unconfirmedRow(account domain.Account) UnconfirmedRow {
-	return UnconfirmedRow{ID: account.ID, Name: account.Name, Since: account.BalanceAsOf, Days: freshness.DaysSinceUpdate(account, f.now)}
+	return UnconfirmedRow{ID: account.ID, Name: account.Name, Since: dateutil.RecordedDay(account.BalanceAsOf, f.now), Days: freshness.DaysSinceUpdate(account, f.now)}
 }
 
 // unconfirmedAccounts returns the accounts whose balance needs confirming and was not dismissed.

@@ -152,7 +152,10 @@ type Budgets struct {
 
 // BudgetRow is one budget.
 type BudgetRow struct {
-	ID, Name     string
+	ID, Name string
+	// Owner is the name of the member whose spending alone counts, and empty for a budget that
+	// everyone shares.
+	Owner        string
 	State        budgeting.State
 	Spent, Limit money.Money
 	Percent      int
