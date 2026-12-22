@@ -241,6 +241,33 @@ func TestFindABillThatTheBankBookedLater(t *testing.T) {
 	}
 }
 
+// Two real payments of one amount to one payee within a few days stay two payments.
+func TestFindTwoRealPaymentsWithinAFewDays(t *testing.T) {
+	june := func(d int) time.Time { return day(2026, time.June, d) }
+	first, second := entry("f1", "Fiberline", 10, imported, "june"), entry("f2", "Fiberline", 12, imported, "june")
+	if got := told(find(t, Books{Transactions: []domain.Transaction{first, second}})); len(got) != 0 {
+		t.Errorf("two of the bank: %q", got)
+	}
+	// With a bill of the day before, only the nearer one is proposed to be the bill, and the other one is left alone.
+	books := Books{
+		Transactions: []domain.Transaction{entry("b", "Fiberline", 9, recurring, ""), second, first},
+		Recurring:    []domain.Recurring{{ID: "net", Cadence: domain.CadenceMonthly, NextDue: day(2026, time.July, 9)}},
+		Links:        []domain.TxnLink{domain.BillLink("net", june(9), "b", june(9))},
+	}
+	if got := told(find(t, books)); !slices.Equal(got, []string{"likely billDays b f1"}) {
+		t.Errorf("a bill and two of the bank: %q", got)
+	}
+	// The other one came first and the person said that it is another payment. The bill's own is still found.
+	books.Apart = keeps("b f2")
+	if got := told(find(t, books)); !slices.Equal(got, []string{"likely billDays b f1"}) {
+		t.Errorf("one was kept apart: %q", got)
+	}
+	books.Transactions = books.Transactions[:2]
+	if got := find(t, books); len(got) != 1 || !got[0].Apart {
+		t.Errorf("what was kept apart is asked about again: %+v", got)
+	}
+}
+
 // keeps is the answer of a person who kept entries apart: "a b" stands for the two.
 func keeps(pairs ...string) func(a, b string) (bool, error) {
 	return func(a, b string) (bool, error) {
