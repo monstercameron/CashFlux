@@ -1,0 +1,227 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package household_test
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/household"
+	"github.com/monstercameron/CashFlux/internal/money"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/household"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+// open shows the page at an address. The tests run on the made-up records until the kernel has the
+// area.
+func open(t *testing.T, area household.API, address string) *webuitest.Screen {
+	t.Helper()
+	return webuitest.New(t).Open(t, "/household", address, page.Page(area), page.Copy)
+}
+
+func has(s *webuitest.Screen, texts ...string) func() bool {
+	return func() bool {
+		return !slices.ContainsFunc(texts, func(text string) bool { return !strings.Contains(s.Text(), text) })
+	}
+}
+
+func hasNot(s *webuitest.Screen, text string) func() bool {
+	return func() bool { return !strings.Contains(s.Text(), text) }
+}
+
+// fixed is the example with another page, for the states the made-up records do not reach.
+type fixed struct {
+	household.API
+	change func(*household.Page)
+}
+
+func (f fixed) Page(ctx context.Context, view household.View) (household.Page, error) {
+	now, err := f.API.Page(ctx, view)
+	f.change(&now)
+	return now, err
+}
+
+func TestAnswers(t *testing.T) {
+	debt := household.Debt{ID: "d", From: household.Who{ID: "sam", Name: "Sam"}, To: household.Who{Name: ""}, Amount: money.New(12_050, "USD")}
+	for name, c := range map[string]struct {
+		opening household.Opening
+		want    string
+	}{
+		"one":      {household.Opening{Case: household.One, Count: 1, Largest: debt}, "Sam owes Somebody who left $120.50."},
+		"several":  {household.Opening{Case: household.Several, Count: 3, Largest: debt}, "3 payments would make everyone even. The largest: Sam pays Somebody who left $120.50."},
+		"no costs": {household.Opening{Case: household.NoCosts}, "Nobody owes anybody. No cost has been split yet."},
+		"alone":    {household.Opening{Case: household.Alone, Name: "Marcus"}, "Only Marcus is here so far."},
+		"unclear":  {household.Opening{Case: household.Unclear}, "2 costs cannot be read, so nobody can say who owes whom."},
+		"nobody":   {household.Opening{Case: household.Nobody}, "Who shares this money?"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := open(t, fixed{page.Example(), func(now *household.Page) { now.Opening, now.Unclear = c.opening, make([]household.Entry, 2) }}, "/household")
+			s.WaitFor("the answer", has(s, c.want))
+		})
+	}
+	t.Run("even", func(t *testing.T) {
+		s := open(t, fixed{page.Example(), func(now *household.Page) { now.Opening = household.Opening{Case: household.Even, LastSplit: now.Today} }}, "/household")
+		s.WaitFor("the answer", has(s, "Nobody owes anybody. The last cost was split today."))
+	})
+}
+
+func TestPeople(t *testing.T) {
+	s := open(t, page.Example(), "/household")
+	s.WaitFor("the figures", has(s, "$1,467,000.35", "ithout ISK", "Spent $2,010.40 and got $4,250 this month", "Used for new entries", "6 transactions this month"))
+	if href, _ := s.Find("link", "Choose").Attr("href"); href != "/transactions?from=2026-06-01&member=none&to=2026-06-08" {
+		t.Errorf("the transactions without a person are at %q", href)
+	}
+	s.Press("link", "Priya")
+	s.WaitFor("the person", has(s, "Priya has $61,200 and is owed", "Spent last month", "3 accounts", "A PIN is set."))
+}
+
+func TestSplitACost(t *testing.T) {
+	area := page.Example()
+	s := open(t, area, "/household")
+	s.Press("link", "Theo")
+	s.WaitFor("nothing to settle", has(s, "Theo has $0."))
+	s.Press("button", "Close")
+	s.Press("button", "Split a cost")
+	s.Fill("Amount", "100.01")
+	s.WaitFor("the parts, to the cent", has(s, "What each one bears", "$25.01", "$25.00"))
+	s.Press("button", "Split cost")
+	s.WaitFor("the cost in the list", has(s, "Marcus paid, today", "$100.01"))
+}
+
+func TestARefusedCostKeepsWhatWasTyped(t *testing.T) {
+	s := open(t, page.Example(), "/household?view=split&open=new&amount=12.50&title=Taxi&currency=EUR")
+	s.WaitFor("the words of the address", func() bool { return s.Field("Amount").Value() == "12.50" && s.Field("What for").Value() == "Taxi" })
+	s.Fill("Amount", "0")
+	s.Press("button", "Split cost")
+	s.WaitFor("the refusal", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) == 1 })
+	if got := s.Field("What for").Value(); got != "Taxi" {
+		t.Errorf("the form lost what was typed: %q", got)
+	}
+}
+
+func TestSettleUp(t *testing.T) {
+	s := open(t, page.Example(), "/household?view=split")
+	open := func() int {
+		return strings.Count(s.Text(), "Mark as paid")
+	}
+	s.WaitFor("the payments", func() bool { return open() > 1 })
+	for left := open(); left > 0; left = open() {
+		s.Press("button", "Mark as paid")
+		s.WaitFor("one payment fewer", func() bool { return open() < left })
+	}
+	s.WaitFor("the answer", has(s, "Nobody owes anybody."))
+}
+
+func TestPayAPart(t *testing.T) {
+	s := open(t, page.Example(), "/household?view=split")
+	s.Press("button", "Other amount")
+	s.Fill("Amount", "99999999")
+	s.Press("button", "Save payment")
+	s.WaitFor("too much to be refused", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) == 1 })
+	s.Fill("Amount", "10")
+	s.Press("button", "Save payment")
+	s.WaitFor("the payment in the list", func() bool { return has(s, "$10.00")() && len(s.QueryAll(`[role="dialog"]`)) == 0 })
+}
+
+// Every refusal and every way in has a drawer of its own.
+func TestDrawers(t *testing.T) {
+	for address, want := range map[string]string{
+		"open=lake":            "Priya paid $12,480, May 26.",
+		"open=back":            "Marcus gave Priya $4,000, Jun 3.",
+		"open=nothing":         "This no longer exists",
+		"pay=gone":             "This no longer exists",
+		"edit=back":            "This no longer exists",
+		"edit=phone":           "As it was saved",
+		"edit=priya":           "Edit Priya",
+		"pin=priya":            "Remove PIN",
+		"remove=marcus":        "Marcus is the only owner.",
+		"remove=priya":         "Settle up first.",
+		"remove=theo":          "60% of Joint savings",
+		"open=new":             "Change everything but the people.",
+		"view=split&open=new":  "What each one bears",
+		"view=split&open=jo":   "Jo (left)$45.00",
+		"open=moving&pin=theo": "Save PIN",
+	} {
+		t.Run(address, func(t *testing.T) {
+			s := open(t, page.Example(), "/household?"+address)
+			if strings.HasSuffix(address, "split&open=new") {
+				s.Fill("Amount", "10")
+			}
+			s.WaitFor("the drawer", has(s, want))
+		})
+	}
+}
+
+func TestAddChangeAndRemoveAPerson(t *testing.T) {
+	area := page.Example()
+	s := open(t, area, "/household")
+	s.Press("button", "Add person")
+	s.Fill("Name", "priya")
+	save := func() { s.User.Click(s.QueryAll(`button[type="submit"]`)[0]) }
+	save()
+	s.WaitFor("the name to be refused", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) == 1 })
+	s.Fill("Name", "Alma")
+	save()
+	s.WaitFor("the new person", func() bool { return strings.Contains(s.Text(), "Alma") && len(s.QueryAll(`[role="dialog"]`)) == 0 })
+	s = open(t, area, "/household?remove=theo")
+	s.Press("button", "Remove Theo")
+	s.WaitFor("Theo to go", func() bool { return len(s.QueryAll(`[role="dialog"]`)) == 0 && !strings.Contains(s.Text(), "Theo") })
+}
+
+func TestSetAPIN(t *testing.T) {
+	s := open(t, page.Example(), "/household?pin=theo")
+	s.Fill("New PIN", "12")
+	s.Press("button", "Save PIN")
+	s.WaitFor("the short PIN to be refused", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) == 1 })
+	s.Fill("New PIN", "7391")
+	s.Press("button", "Save PIN")
+	s.WaitFor("the message", has(s, "PIN set"))
+}
+
+func TestViewersOnlyLook(t *testing.T) {
+	area := fixed{page.Example(), func(now *household.Page) { now.CanEdit, now.CanManage, now.CanSplit = false, false, false }}
+	for _, address := range []string{"/household", "/household?view=split", "/household?open=lake"} {
+		s := open(t, area, address)
+		s.WaitFor("the note", has(s, "You can look at this page, but not change it."))
+		for _, button := range s.QueryAll("button") {
+			if slices.Contains([]string{"Split a cost", "Add person", "Mark as paid", "Other amount", "Edit", "Remove"}, button.Text()) {
+				t.Errorf("%s: a viewer is offered %q", address, button.Text())
+			}
+		}
+	}
+}
+
+func TestAConflictKeepsWhatWasTyped(t *testing.T) {
+	s := open(t, &conflicting{API: page.Example()}, "/household?edit=phone")
+	s.Fill("What for", "Phone bill")
+	s.Press("button", "Save changes")
+	s.WaitFor("the question", has(s, "Someone changed this while you were editing"))
+	if got := s.Field("What for").Value(); got != "Phone bill" {
+		t.Errorf("the form lost what was typed: %q", got)
+	}
+}
+
+// conflicting is the example while somebody else edits the same cost.
+type conflicting struct {
+	household.API
+	saved atomic.Bool
+}
+
+func (c *conflicting) CostForm(ctx context.Context, id string) (household.CostForm, error) {
+	form, err := c.API.CostForm(ctx, id)
+	if c.saved.Load() {
+		form.Edit.What = "Internet"
+	}
+	return form, err
+}
+
+func (c *conflicting) EditCost(context.Context, household.CostEdit) (kernel.Receipt, error) {
+	c.saved.Store(true)
+	return kernel.Receipt{}, kernel.ErrConflict
+}
