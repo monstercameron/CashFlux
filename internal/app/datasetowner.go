@@ -203,25 +203,12 @@ func materializeLocalDataset() (string, map[string]string, error) {
 		}
 		expected[key] = raw
 	}
-	checkpoint := expected[datasetStoreKey]
-	if checkpoint == "" && expected[datasetHeadKey] == "" {
+	if expected[datasetStoreKey] == "" && expected[datasetHeadKey] == "" {
 		return "", expected, nil
 	}
-	records, err := readDatasetRecords(checkpoint, expected[datasetHeadKey], expected[datasetGenKey], snapshot.workspace, snapshot.Read)
-	if err != nil {
-		return "", expected, err
-	}
-	if cryptobox.IsEnvelope([]byte(checkpoint)) {
-		if activePasscode == "" {
-			return "", expected, errSyncDatasetLocked
-		}
-		plain, err := decryptEnvelopeSync([]byte(checkpoint), activePasscode)
-		if err != nil {
-			return "", expected, fmt.Errorf("open legacy dataset: %w", err)
-		}
-		checkpoint = string(plain)
-	}
-	portable, err := portableDatasetFromRecords(checkpoint, records)
+	whole := snapshot.saved()
+	whole.Open = openLegacyDataset
+	portable, err := whole.Portable()
 	if err != nil {
 		return "", expected, err
 	}
@@ -230,4 +217,18 @@ func materializeLocalDataset() (string, map[string]string, error) {
 		return "", expected, fmt.Errorf("validate saved dataset: %w", err)
 	}
 	return portable, expected, nil
+}
+
+func openLegacyDataset(raw string) (string, error) {
+	if !cryptobox.IsEnvelope([]byte(raw)) {
+		return raw, nil
+	}
+	if activePasscode == "" {
+		return "", errSyncDatasetLocked
+	}
+	plain, err := decryptEnvelopeSync([]byte(raw), activePasscode)
+	if err != nil {
+		return "", fmt.Errorf("open legacy dataset: %w", err)
+	}
+	return string(plain), nil
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
 	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/saved"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/CashFlux/internal/workspace"
@@ -67,7 +68,7 @@ func clearSupersededWorkspaceRecords(values map[string]string, wsIDs ...string) 
 		if wsID == "" {
 			continue
 		}
-		prefixes = append(prefixes, recordWorkspacePrefix(wsID))
+		prefixes = append(prefixes, saved.WorkspacePrefix(wsID))
 	}
 	for _, key := range supersededWorkspaceRecordKeys(browserstore.Keys(), prefixes...) {
 		values[key] = ""
