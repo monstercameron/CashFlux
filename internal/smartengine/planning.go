@@ -304,8 +304,8 @@ func p10BillShock(in Input) []smart.Insight {
 		if r.Cadence.Months() < 2 {
 			continue
 		}
-		annual := abs64(in.toBaseMinor(annualMinor(r), r.Amount.Currency))
-		if annual < billShockMinAnnual {
+		annual, ok := in.inBase(abs64(annualMinor(r)), r.Amount.Currency)
+		if !ok || annual < billShockMinAnnual {
 			continue
 		}
 		due := r.NextDue

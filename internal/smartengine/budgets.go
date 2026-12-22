@@ -32,6 +32,7 @@ func b7Seasonal(in Input) []smart.Insight {
 	curStart := dateutil.MonthStart(in.Now)
 	// category -> per-month spend (base minor), only counting months with spend.
 	byCat := map[string][]int64{}
+	unknown := map[string]bool{} // categories with spending that has no exchange rate
 	for k := 1; k <= seasonalMonths; k++ {
 		s := dateutil.AddMonths(curStart, -k)
 		e := dateutil.AddMonths(curStart, -k+1)
@@ -47,7 +48,11 @@ func b7Seasonal(in Input) []smart.Insight {
 			if t.Date.Before(s) || !t.Date.Before(e) {
 				continue
 			}
-			month[t.CategoryID] += in.toBaseMinor(-t.Amount.Amount, t.Amount.Currency)
+			base, ok := in.inBase(-t.Amount.Amount, t.Amount.Currency)
+			if !ok {
+				unknown[t.CategoryID] = true
+			}
+			month[t.CategoryID] += base
 		}
 		for cat, v := range month {
 			byCat[cat] = append(byCat[cat], v)
@@ -56,7 +61,7 @@ func b7Seasonal(in Input) []smart.Insight {
 	names := categoryNames(in.Categories)
 	var out []smart.Insight
 	for cat, vals := range byCat {
-		if len(vals) < seasonalMinMonths {
+		if unknown[cat] || len(vals) < seasonalMinMonths {
 			continue
 		}
 		lo, hi := vals[0], vals[0]
@@ -238,6 +243,7 @@ func budgetedCategories(bs []domain.Budget) map[string]bool {
 func (in Input) trailingExpenseByCategory() map[string]int64 {
 	curStart := dateutil.MonthStart(in.Now)
 	sum := map[string]int64{}
+	unknown := map[string]bool{} // some of it has no exchange rate
 	for k := 1; k <= trailingMonths; k++ {
 		s := dateutil.AddMonths(curStart, -k)
 		e := dateutil.AddMonths(curStart, -k+1)
@@ -245,10 +251,18 @@ func (in Input) trailingExpenseByCategory() map[string]int64 {
 			if t.IsTransfer() || !t.Amount.IsNegative() || t.Date.Before(s) || !t.Date.Before(e) {
 				continue
 			}
-			sum[t.CategoryID] += in.toBaseMinor(-t.Amount.Amount, t.Amount.Currency)
+			base, ok := in.inBase(-t.Amount.Amount, t.Amount.Currency)
+			if !ok {
+				unknown[t.CategoryID] = true
+			}
+			sum[t.CategoryID] += base
 		}
 	}
 	for k := range sum {
+		if unknown[k] {
+			delete(sum, k)
+			continue
+		}
 		sum[k] /= trailingMonths
 	}
 	return sum

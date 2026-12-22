@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/subscriptions"
 )
@@ -71,7 +72,7 @@ const su15MinCharges = 3 // need this many charges to judge a seasonal pattern
 func su15Pause(in Input) []smart.Insight {
 	type info struct {
 		months map[int]bool // year*12+month buckets that had a charge
-		amt    int64        // a representative amount (base)
+		amt    money.Money  // a representative amount, in the base currency if there is a rate
 		label  string
 	}
 	byMerchant := map[string]*info{}
@@ -89,7 +90,10 @@ func su15Pause(in Input) []smart.Insight {
 			byMerchant[key] = m
 		}
 		m.months[t.Date.Year()*12+int(t.Date.Month())-1] = true
-		m.amt = abs64(in.toBaseMinor(t.Amount.Amount, t.Amount.Currency))
+		m.amt = mny(abs64(t.Amount.Amount), t.Amount.Currency)
+		if base, ok := in.inBase(m.amt.Amount, m.amt.Currency); ok {
+			m.amt = in.baseMoney(base)
+		}
 	}
 	var out []smart.Insight
 	for key, m := range byMerchant {
@@ -119,7 +123,7 @@ func su15Pause(in Input) []smart.Insight {
 		}.
 			WithTitle("smart.su15.title", "%s looks seasonal", m.label).
 			WithDetail("smart.su15.detail", "%s charges only part of the year. Pausing it in the off-months — rather than cancelling and re-subscribing — keeps your settings and saves the gap months.", m.label).
-			WithAmount(mny(m.amt, in.Base)).
+			WithAmount(m.amt).
 			WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/subscriptions"}.
 				WithLabel("smart.su15.action", "Review subscriptions")))
 	}
@@ -387,6 +391,7 @@ func su3TrialConversion(in Input) []smart.Insight {
 		amount int64 // base minor, magnitude
 	}
 	byMerchant := map[string][]charge{}
+	unknown := map[string]bool{} // with a price that has no exchange rate, which is not a free one
 	for _, t := range in.Transactions {
 		if t.IsTransfer() || !t.Amount.IsNegative() {
 			continue
@@ -395,11 +400,18 @@ func su3TrialConversion(in Input) []smart.Insight {
 		if name == "" {
 			continue
 		}
-		byMerchant[name] = append(byMerchant[name], charge{date: t.Date, amount: abs64(in.toBaseMinor(t.Amount.Amount, t.Amount.Currency))})
+		base, ok := in.inBase(t.Amount.Amount, t.Amount.Currency)
+		if !ok {
+			unknown[name] = true
+		}
+		byMerchant[name] = append(byMerchant[name], charge{date: t.Date, amount: abs64(base)})
 	}
 	recentCut := in.Now.AddDate(0, 0, -trialRecentDays)
 	var out []smart.Insight
 	for name, charges := range byMerchant {
+		if unknown[name] {
+			continue
+		}
 		sort.Slice(charges, func(i, j int) bool { return charges[i].date.Before(charges[j].date) })
 		// Find a recent first real charge preceded by an intro/$0 charge.
 		for i, c := range charges {

@@ -60,8 +60,8 @@ func a2DormantAccount(in Input) []smart.Insight {
 		if err != nil || !bal.IsPositive() {
 			continue
 		}
-		baseBal := in.toBaseMinor(bal.Amount, a.Currency)
-		if baseBal < dormantMinBalance {
+		baseBal, ok := in.inBase(bal.Amount, a.Currency)
+		if !ok || baseBal < dormantMinBalance {
 			continue
 		}
 		last, found := lastActivity(in.Transactions, a.ID)
@@ -129,8 +129,8 @@ func a4CashPositioning(in Input) []smart.Insight {
 		if err != nil || !bal.IsPositive() {
 			continue
 		}
-		baseBal := in.toBaseMinor(bal.Amount, a.Currency)
-		if baseBal < cashPositionMinBal {
+		baseBal, ok := in.inBase(bal.Amount, a.Currency)
+		if !ok || baseBal < cashPositionMinBal {
 			continue
 		}
 		gain := pctOf(baseBal, bestAPR-a.ExpectedReturnAPR)
@@ -163,7 +163,10 @@ func a1BalanceAnomaly(in Input) []smart.Insight {
 		if len(txns) == 0 {
 			continue
 		}
-		cur := in.toBaseMinor(monthExpenseMag(txns, curStart, in.Now.AddDate(0, 0, 1)), a.Currency)
+		cur, ok := in.inBase(monthExpenseMag(txns, curStart, in.Now.AddDate(0, 0, 1)), a.Currency)
+		if !ok {
+			continue
+		}
 		// Trailing baseline: mean of prior whole months' expense magnitude.
 		var sum, n int64
 		for k := 1; k <= anomalyLookback; k++ {
@@ -239,7 +242,10 @@ func a8OverdraftForecast(in Input) []smart.Insight {
 		if err != nil {
 			continue
 		}
-		start := in.toBaseMinor(bal.Amount, a.Currency)
+		start, ok := in.inBase(bal.Amount, a.Currency)
+		if !ok {
+			continue
+		}
 		recs := recurringForAccount(in.Recurring, a.ID)
 		if len(recs) == 0 {
 			continue

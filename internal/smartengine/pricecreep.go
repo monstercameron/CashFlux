@@ -63,8 +63,8 @@ func DetectCreep(in Input) []Creep {
 		if !r.Amount.IsNegative() {
 			continue // only expenses creep
 		}
-		expected := abs64(in.toBaseMinor(r.Amount.Amount, r.Amount.Currency))
-		if expected < priceCreepMinExpected {
+		expected, ok := in.inBase(abs64(r.Amount.Amount), r.Amount.Currency)
+		if !ok || expected < priceCreepMinExpected {
 			continue
 		}
 		bounds := recentCycleBoundaries(r, in.Now, priceCreepLookback)
@@ -143,7 +143,7 @@ func bl16PriceCreep(in Input) []smart.Insight {
 // wins — the bill's own charge, not a bigger neighbor in the same category.
 func matchedInWindow(in Input, r domain.Recurring, from, to time.Time) (int64, bool) {
 	label := strings.ToLower(strings.TrimSpace(r.Label))
-	expected := abs64(in.toBaseMinor(r.Amount.Amount, r.Amount.Currency))
+	expected, _ := in.inBase(abs64(r.Amount.Amount), r.Amount.Currency) // DetectCreep asked for the rate
 	best, bestDist := int64(0), int64(-1)
 	bestByLabel := false
 	consider := func(mag int64, byLabel bool) {
@@ -172,7 +172,9 @@ func matchedInWindow(in Input, r domain.Recurring, from, to time.Time) (int64, b
 		if !byLabel && !byCat {
 			continue
 		}
-		consider(abs64(in.toBaseMinor(t.Amount.Amount, t.Amount.Currency)), byLabel)
+		if base, ok := in.inBase(abs64(t.Amount.Amount), t.Amount.Currency); ok {
+			consider(base, byLabel)
+		}
 	}
 	return best, bestDist >= 0
 }

@@ -81,6 +81,10 @@ type Input struct {
 	// detector should skip these so a matched bill is not re-flagged as missed.
 	// Populated by the wasm adapter from appstate.BillMatchPaidOccurrences().
 	PaidOccurrences map[string]bool
+
+	// unknown is set while an engine runs, and becomes true when it needed an amount that has no
+	// exchange rate. See toBaseMinor.
+	unknown *bool
 }
 
 func (in Input) budgetLedger() budgeting.NettedLedger {
@@ -195,7 +199,7 @@ func Run(in Input, s smart.Settings) []smart.Insight {
 	in = in.withDetectedSubs(codes)
 	for _, code := range codes {
 		if fn := engines[code]; fn != nil {
-			out = append(out, fn(in)...)
+			out = append(out, in.run(fn)...)
 		}
 	}
 	out = s.Active(out)
@@ -237,7 +241,7 @@ func RunPage(in Input, s smart.Settings, page smart.Page) []smart.Insight {
 	in = in.withDetectedSubs(codes)
 	for _, code := range codes {
 		if fn := engines[code]; fn != nil {
-			out = append(out, fn(in)...)
+			out = append(out, in.run(fn)...)
 		}
 	}
 	out = s.Active(out)
@@ -284,16 +288,35 @@ func localize(out []smart.Insight) []smart.Insight {
 
 // --- shared helpers -------------------------------------------------------
 
-// toBaseMinor converts an amount in the given currency to base-currency minor
-// units, returning 0 on a missing/invalid rate (engines treat unconvertible
-// figures as absent rather than failing the whole run).
-func (in Input) toBaseMinor(amt int64, from string) int64 {
+// run executes an engine. Its insights are dropped when it needed an amount without an exchange
+// rate: a total that leaves something out is a wrong total.
+func (in Input) run(fn engineFn) []smart.Insight {
+	unknown := false
+	in.unknown = &unknown
+	out := fn(in)
+	if unknown {
+		return nil
+	}
+	return out
+}
+
+// inBase converts an amount to minor units of the base currency. It is false without a usable
+// exchange rate. An engine that looks at each account or bill by itself asks this, and leaves out
+// the one that it knows nothing about.
+func (in Input) inBase(amt int64, from string) (int64, bool) {
 	if from == "" || from == in.Base {
-		return amt
+		return amt, true
 	}
 	v, err := currency.ConvertBetween(amt, from, in.Base, in.Rates)
-	if err != nil {
-		return 0
+	return v, err == nil
+}
+
+// toBaseMinor converts an amount that is needed for the engine to say anything, such as a part of a
+// total. Without an exchange rate it is 0, and run drops what the engine says.
+func (in Input) toBaseMinor(amt int64, from string) int64 {
+	v, ok := in.inBase(amt, from)
+	if !ok && in.unknown != nil {
+		*in.unknown = true
 	}
 	return v
 }

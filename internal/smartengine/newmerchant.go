@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/smart"
 )
 
@@ -38,10 +39,9 @@ const (
 
 // merchantCharge is one resolved expense used by the new-merchant detectors.
 type merchantCharge struct {
-	date     time.Time
-	baseMag  int64  // magnitude in base minor units
-	amount   int64  // raw signed amount, native currency
-	currency string // native currency
+	date  time.Time
+	paid  money.Money // positive, in the currency of the transaction
+	shown money.Money // the same in the base currency, or as it was paid without an exchange rate
 }
 
 // resolvedCharges groups a resolver's non-transfer expenses by the clean
@@ -62,12 +62,12 @@ func resolvedCharges(in Input) (charges map[string][]merchantCharge, labels map[
 			continue
 		}
 		key := strings.ToLower(disp)
-		charges[key] = append(charges[key], merchantCharge{
-			date:     t.Date,
-			baseMag:  abs64(in.toBaseMinor(t.Amount.Amount, t.Amount.Currency)),
-			amount:   t.Amount.Amount,
-			currency: t.Amount.Currency,
-		})
+		charge := merchantCharge{date: t.Date, paid: mny(abs64(t.Amount.Amount), t.Amount.Currency)}
+		charge.shown = charge.paid
+		if base, ok := in.inBase(charge.paid.Amount, charge.paid.Currency); ok {
+			charge.shown = in.baseMoney(base)
+		}
+		charges[key] = append(charges[key], charge)
 		labels[key] = disp
 	}
 	for k := range charges {
@@ -98,8 +98,8 @@ func t19NewMerchant(in Input) []smart.Insight {
 			Severity: smart.SeverityInfo,
 		}.
 			WithTitle("smart.t19.title", "First time you've paid %s", label).
-			WithDetail("smart.t19.detail", "This %s charge of %s is the first time %s appears in your history. If you recognise it, all good — if not, it's worth a second look.", first.date.Format("Jan 2"), hmoneyc(first.baseMag, in.Base), label).
-			WithAmount(mny(first.baseMag, in.Base)).
+			WithDetail("smart.t19.detail", "This %s charge of %s is the first time %s appears in your history. If you recognise it, all good — if not, it's worth a second look.", first.date.Format("Jan 2"), hm(first.shown), label).
+			WithAmount(first.shown).
 			WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/transactions"}.
 				WithLabel("smart.t19.action", "View transactions")))
 	}
@@ -133,7 +133,7 @@ func t20NewSubscription(in Input) []smart.Insight {
 		if gap < newSubMinGap || gap > newSubMaxGap {
 			continue
 		}
-		if !similarAmount(first.baseMag, second.baseMag) {
+		if first.shown.Currency != second.shown.Currency || !similarAmount(first.shown.Amount, second.shown.Amount) {
 			continue
 		}
 		label := labels[key]
@@ -144,13 +144,13 @@ func t20NewSubscription(in Input) []smart.Insight {
 			Severity: smart.SeverityNudge,
 		}.
 			WithTitle("smart.t20.title", "%s looks like a new subscription", label).
-			WithDetail("smart.t20.detail", "%s has charged %s twice, about a month apart (%s and %s). Track it as a recurring charge so it shows up in your plan.", label, hmoneyc(second.baseMag, in.Base), first.date.Format("Jan 2"), second.date.Format("Jan 2")).
-			WithAmount(mny(second.baseMag, in.Base)).
+			WithDetail("smart.t20.detail", "%s has charged %s twice, about a month apart (%s and %s). Track it as a recurring charge so it shows up in your plan.", label, hm(second.shown), first.date.Format("Jan 2"), second.date.Format("Jan 2")).
+			WithAmount(second.shown).
 			WithAction(smart.Action{
 				Kind:              smart.ActionCreateRecurring,
 				RecurringLabel:    label,
-				RecurringAmount:   -abs64(second.amount), // expense (negative), native currency
-				RecurringCurrency: second.currency,
+				RecurringAmount:   -second.paid.Amount, // expense (negative), native currency
+				RecurringCurrency: second.paid.Currency,
 				RecurringCadence:  string(domain.CadenceMonthly),
 			}.
 				WithLabel("smart.t20.action", "Track as recurring")))

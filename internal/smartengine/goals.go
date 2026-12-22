@@ -198,7 +198,9 @@ func g19BorrowWarning(in Input) []smart.Insight {
 			continue
 		}
 		if bal, err := ledger.Balance(a, in.Transactions); err == nil {
-			balByAccount[a.ID] = in.toBaseMinor(bal.Amount, a.Currency)
+			if base, ok := in.inBase(bal.Amount, a.Currency); ok {
+				balByAccount[a.ID] = base
+			}
 		}
 	}
 	var out []smart.Insight
@@ -210,8 +212,8 @@ func g19BorrowWarning(in Input) []smart.Insight {
 		if !ok {
 			continue
 		}
-		cur := in.toBaseMinor(g.CurrentAmount.Amount, g.CurrentAmount.Currency)
-		if cur-bal < g19MinShortfall {
+		cur, ok := in.inBase(g.CurrentAmount.Amount, g.CurrentAmount.Currency)
+		if !ok || cur-bal < g19MinShortfall {
 			continue
 		}
 		out = append(out, smart.Insight{
@@ -444,7 +446,9 @@ func g18Feasibility(in Input) []smart.Insight {
 		if err != nil || !ok {
 			continue
 		}
-		deadlined = append(deadlined, dg{g: g, needed: in.toBaseMinor(needed.Amount, needed.Currency)})
+		// Without a rate it is 0: the goal still gets a share, and nothing is said about it.
+		base, _ := in.inBase(needed.Amount, needed.Currency)
+		deadlined = append(deadlined, dg{g: g, needed: base})
 	}
 	if len(deadlined) == 0 {
 		return nil
@@ -491,8 +495,8 @@ func g13Windfall(in Input) []smart.Insight {
 		if !t.IsIncome() || t.Date.Before(cut) || t.Date.After(in.Now) {
 			continue
 		}
-		base := in.toBaseMinor(t.Amount.Amount, t.Amount.Currency)
-		if base > bestBase {
+		base, ok := in.inBase(t.Amount.Amount, t.Amount.Currency)
+		if ok && base > bestBase {
 			best, bestBase = t, base
 		}
 	}
@@ -563,11 +567,11 @@ func g1SuggestedContribution(in Input) []smart.Insight {
 		if err != nil || !ok {
 			continue
 		}
-		neededBase := in.toBaseMinor(needed.Amount, needed.Currency)
+		neededBase, comparable := in.inBase(needed.Amount, needed.Currency)
 		detailKey := "smart.g1.detail"
 		detailFmt := "Saving %s/mo reaches %s by %s."
 		detailArgs := []any{hm(needed), g.Name, g.TargetDate.Format("Jan 2006")}
-		if surplus > 0 {
+		if surplus > 0 && comparable {
 			switch goals.AssessHealth(neededBase, surplus, n) {
 			case goals.HealthOnTrack:
 				detailKey, detailFmt = "smart.g1.detailOnTrack", detailFmt+" That fits within its roughly %s/mo share of your %s/mo of slack."
