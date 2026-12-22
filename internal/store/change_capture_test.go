@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -53,6 +55,75 @@ func TestChangesSinceReadsEveryPage(t *testing.T) {
 	}
 	if through, changes, err = s.ChangesSince(target); err != nil || through != target || len(changes) != 0 {
 		t.Fatalf("nothing new gave %d changes through %d: %v", len(changes), through, err)
+	}
+}
+
+// Each CommitAt is a group of its own, and what is written in between is one too.
+func TestChangeGroups(t *testing.T) {
+	s := newStore(t)
+	from := cursor(t, s)
+	member := func(id string) {
+		t.Helper()
+		if err := s.PutMember(domain.Member{ID: id, Name: "Ana"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit := func(ids ...string) {
+		t.Helper()
+		var changes []RecordChange
+		for _, id := range ids {
+			changes = append(changes, RecordChange{Table: "members", ID: id, After: json.RawMessage(`{"id":"` + id + `"}`)})
+		}
+		if _, err := s.CommitAt(t.Context(), cursor(t, s), changes); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(from uint64) string {
+		t.Helper()
+		target, groups, err := s.ChangeGroups(from)
+		if err != nil || target != cursor(t, s) {
+			t.Fatalf("through %d: %v", target, err)
+		}
+		var out strings.Builder
+		for _, group := range groups {
+			fmt.Fprintf(&out, "%t", group.Committed)
+			for _, change := range group.Changes {
+				out.WriteString(" " + change.ID)
+			}
+			out.WriteString(";")
+		}
+		if n := len(groups); n > 0 && groups[n-1].Through != target {
+			t.Errorf("the last group ends at %d of %d", groups[n-1].Through, target)
+		}
+		return out.String()
+	}
+	commit("a", "b")
+	member("c")
+	member("d")
+	commit("e")
+	middle := cursor(t, s)
+	commit("f")
+	member("g")
+	if err := s.PruneChanges(from); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(from); got != "true a b;false c d;true e;true f;false g;" {
+		t.Errorf("got %s", got)
+	}
+	if got := read(middle); got != "true f;false g;" {
+		t.Errorf("from the middle: %s", got)
+	}
+	if err := s.PruneChanges(middle); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(middle); got != "true f;false g;" || len(s.commits) != 1 {
+		t.Errorf("after pruning: %s, %d commits kept", got, len(s.commits))
+	}
+	if got := read(cursor(t, s)); got != "" {
+		t.Errorf("nothing new gave %s", got)
+	}
+	if _, err := s.CommitAt(t.Context(), from, []RecordChange{{Table: "members", ID: "late", After: json.RawMessage(`{}`)}}); !errors.Is(err, ErrStaleCommit) || len(s.commits) != 1 {
+		t.Errorf("a refused commit left %d commits: %v", len(s.commits), err)
 	}
 }
 
@@ -443,5 +514,69 @@ func TestCoalescedCaptureKeepsOnlyFinalChangedRecords(t *testing.T) {
 	}
 	if s.Rev() <= beforeRev {
 		t.Fatal("receipt-only mutation did not wake persistence")
+	}
+}
+
+// What the app did because of a change is a group of its own, whoever wrote it.
+func TestFollowUpsAreMarked(t *testing.T) {
+	s := newStore(t)
+	from := cursor(t, s)
+	write := func(id string) {
+		t.Helper()
+		if err := s.PutMember(domain.Member{ID: id, Name: "Ana"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit := func(id string) uint64 {
+		t.Helper()
+		through, err := s.CommitAt(t.Context(), cursor(t, s), []RecordChange{{Table: "members", ID: id, After: json.RawMessage(`{"id":"` + id + `"}`)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return through
+	}
+	mark := func(after uint64) {
+		t.Helper()
+		if err := s.MarkFollowUps(after); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("before")
+	done := commit("command")
+	write("follows")
+	inner := commit("its command")
+	write("follows that")
+	mark(inner)
+	write("follows too")
+	mark(done)
+	write("after")
+	mark(cursor(t, s)) // nothing followed
+	_, groups, err := s.ChangeGroups(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, group := range groups {
+		for _, change := range group.Changes {
+			got = append(got, fmt.Sprintf("%s %t %t", change.ID, group.Committed, group.FollowsUp))
+		}
+	}
+	want := []string{"before false false", "command true false", "follows false true", "its command true true", "follows that false true", "follows too false true", "after false false"}
+	if !slices.Equal(got, want) || len(groups) != len(want) {
+		t.Errorf("got %d groups %q", len(groups), got)
+	}
+	if err := s.PruneChanges(cursor(t, s)); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.commits) != 0 || len(s.followUps) != 0 {
+		t.Errorf("%d commits and %d follow-ups are kept after everybody has read them", len(s.commits), len(s.followUps))
+	}
+	at := cursor(t, s)
+	write("last")
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkFollowUps(at); err == nil {
+		t.Error("nobody hears that the follow-ups could not be marked")
 	}
 }

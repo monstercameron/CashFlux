@@ -85,7 +85,13 @@ func (s *SQLiteStore) CommitAt(ctx context.Context, base uint64, changes []Recor
 	if len(changes) == 0 {
 		return base, nil
 	}
-	return s.commitChanges(ctx, changes, replayOptions{expected: true, atCursor: true, base: base})
+	through, err := s.commitChanges(ctx, changes, replayOptions{expected: true, atCursor: true, base: base})
+	if err == nil {
+		s.commitsMu.Lock()
+		s.commits = append(s.commits, commitRange{after: base, through: through})
+		s.commitsMu.Unlock()
+	}
+	return through, err
 }
 
 func (s *SQLiteStore) recordTable(name string) (recordTable, error) {

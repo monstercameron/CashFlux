@@ -592,6 +592,38 @@ func TestReversingAnUndoPutsBack(t *testing.T) {
 	}
 }
 
+func TestStandingOf(t *testing.T) {
+	f := kerneltest.New(t)
+	standing := func(id string) [2]bool {
+		of, err := kernel.Query(t.Context(), f.Kernel, kernel.StandingOf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		undone, known := of(id)
+		return [2]bool{undone, known}
+	}
+	added := do(t, f, put("test.add", category("a", "Food")))
+	if got := standing(added.EntryID); got != [2]bool{false, true} {
+		t.Errorf("after the command: %v", got)
+	}
+	undo, err := f.Reverse(t.Context(), added.EntryID, yes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := standing(added.EntryID); got != [2]bool{true, true} {
+		t.Errorf("after the undo: %v", got)
+	}
+	if _, err := f.Reverse(t.Context(), undo.EntryID, yes); err != nil {
+		t.Fatal(err)
+	}
+	if got := standing(added.EntryID); got != [2]bool{false, true} {
+		t.Errorf("put back: %v", got)
+	}
+	if got := standing("nothing"); got != [2]bool{false, false} {
+		t.Errorf("an entry that is not there: %v", got)
+	}
+}
+
 // Members who may only change their own things cannot undo what another member did for themselves.
 func TestOwnChangesAreUndoneByTheirMember(t *testing.T) {
 	entry := auditlog.Entry{Needs: "own", MemberID: "sam"}

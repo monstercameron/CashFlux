@@ -111,6 +111,21 @@ func ReversalOf(r Reader, now time.Time, entryID string) (Reversal, error) {
 	return p.out, nil
 }
 
+// StandingOf reads the history and returns what says of an entry whether it is undone today, and whether
+// the history has it at all.
+func StandingOf(r Reader) (func(entryID string) (undone, known bool), error) {
+	entries, err := List(r, History)
+	if err != nil {
+		return nil, err
+	}
+	trail := auditlog.NewTrail(entries)
+	return func(entryID string) (undone, known bool) {
+		_, known = trail.Entry(entryID)
+		_, undone = trail.Standing(entryID)
+		return undone, known
+	}, nil
+}
+
 type planner struct {
 	r        Reader
 	now      time.Time

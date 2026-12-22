@@ -48,7 +48,10 @@ type ChangeSet struct {
 	Label string `json:"label,omitempty"`
 	// UndoID identifies the captured undo point in the live session. It is not
 	// persisted with the dataset or included in audit serialization.
-	UndoID  string   `json:"-"`
+	UndoID string `json:"-"`
+	// Command says that a command of the kernel made the change, under UndoID in the history. The
+	// kernel takes it back; Changes only stand for it here.
+	Command bool     `json:"-"`
 	Changes []Change `json:"changes"`
 }
 
@@ -92,7 +95,7 @@ func Diff(before, after Snapshot) ChangeSet {
 // Invert returns the change set that undoes cs: adds become deletes, deletes become
 // adds, and updates swap before/after.
 func (cs ChangeSet) Invert() ChangeSet {
-	out := ChangeSet{Label: cs.Label, UndoID: cs.UndoID, Changes: make([]Change, len(cs.Changes))}
+	out := ChangeSet{Label: cs.Label, UndoID: cs.UndoID, Command: cs.Command, Changes: make([]Change, len(cs.Changes))}
 	for i, c := range cs.Changes {
 		inv := Change{Collection: c.Collection, ID: c.ID, Before: c.After, After: c.Before}
 		switch c.Op {

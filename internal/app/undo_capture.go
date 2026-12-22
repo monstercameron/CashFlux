@@ -9,6 +9,8 @@ import (
 	"fmt"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/auditview"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/history"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -21,6 +23,29 @@ var undoPending []pendingUndoCapture
 type pendingUndoCapture struct {
 	through uint64
 	change  history.ChangeSet
+}
+
+// undoWith names the step before a step that has to go with it: one run of the assistant made both, or
+// the later one is what the app did because of the earlier one.
+var undoWith = map[string]string{}
+
+// undoLeader is the step that the next follow-up belongs to. It is "" after an undo, because the next
+// undo or redo makes the follow-ups of an undo again.
+var undoLeader string
+
+// commandEntry returns the entry that a command of the kernel wrote into the history together with
+// its changes.
+func commandEntry(group store.ChangeGroup) (auditlog.Entry, bool) {
+	if !group.Committed {
+		return auditlog.Entry{}, false
+	}
+	for _, change := range group.Changes {
+		var entry auditlog.Entry
+		if change.Table == "audit_log" && change.After != nil && json.Unmarshal(change.After, &entry) == nil && entry.Command != "" {
+			return entry, true
+		}
+	}
+	return auditlog.Entry{}, false
 }
 
 var recordCollections = map[string]string{
@@ -167,31 +192,61 @@ func followed(app *appstate.App, through uint64) {
 	lastUndoCaptureApp, lastUndoCaptureRev = app, app.Rev()
 }
 
+// captureIncrementalUndo stages what was changed since the last time as steps that can be undone.
+// Every command of the kernel is a step of its own and is in the history already. What was written
+// in between is one step, which gets its entry here.
 func captureIncrementalUndo(app *appstate.App) error {
-	_, err := captureIncrementalUndoReceipt(app)
+	_, err := captureSteps(app)
 	return err
 }
 
-// captureIncrementalUndoReceipt uses the same canonical filtered capture as the
-// autosave path and returns the audit/undo ID only when it stages a real point.
-func captureIncrementalUndoReceipt(app *appstate.App) (string, error) {
-	target, records, err := app.Store().ChangesSince(undoCaptureCursor)
+// captureSteps is captureIncrementalUndo and returns the ids of the steps, oldest first.
+func captureSteps(app *appstate.App) ([]string, error) {
+	target, groups, err := app.Store().ChangeGroups(undoCaptureCursor)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	cs, err := applyCapturedRecords(lastUndoSnap, records)
-	if err != nil {
-		return "", err
-	}
-	cs = filterCapturedChanges(cs)
-	undoID := ""
-	if !cs.IsEmpty() {
-		undoID = RecordAuditPoint(cs)
-		cs.UndoID = undoID
-		undoPending = append(undoPending, pendingUndoCapture{through: target, change: cs})
+	var steps []string
+	for _, group := range groups {
+		cs, err := applyCapturedRecords(lastUndoSnap, group.Changes)
+		if err != nil {
+			return steps, err
+		}
+		undoCaptureCursor = group.Through
+		entry, command := commandEntry(group)
+		switch {
+		case command:
+			auditview.Feed.Append(entry)
+			if entry.IsUndo() || entry.Action == auditlog.ActionRedone {
+				undoLeader = ""
+				continue // the step it took back or put back is there; Settle finds it
+			}
+			if group.FollowsUp && undoLeader == "" {
+				continue // as below
+			}
+			// The kernel has the values. The entry stands for them.
+			cs = history.ChangeSet{UndoID: entry.ID, Command: true, Changes: []history.Change{{Collection: "auditEntries", ID: entry.ID, Op: history.OpAdd}}}
+		case group.Committed:
+			continue // only how somebody looks at things
+		case group.FollowsUp && undoLeader == "":
+			continue // it follows from an undo, and the next undo or redo does it again
+		default:
+			if cs = filterCapturedChanges(cs); cs.IsEmpty() {
+				continue
+			}
+			cs.UndoID = RecordAuditPoint(cs)
+		}
+		if cs.UndoID != "" {
+			steps = append(steps, cs.UndoID)
+			if group.FollowsUp {
+				undoWith[cs.UndoID] = undoLeader
+			}
+			undoLeader = cs.UndoID
+		}
+		undoPending = append(undoPending, pendingUndoCapture{through: group.Through, change: cs})
 	}
 	followed(app, target)
-	return undoID, nil
+	return steps, nil
 }
 
 // captureAssistantBaseline forces the ordinary household capture before an
@@ -216,7 +271,7 @@ func captureAssistantBaselineChecked() error {
 		}
 		return nil
 	}
-	if _, err := captureIncrementalUndoReceipt(app); err != nil {
+	if err := captureIncrementalUndo(app); err != nil {
 		captureFailed(app, "before an assistant change", err)
 		return err
 	}
@@ -243,12 +298,18 @@ func captureAssistantReceiptChecked() (string, bool, error) {
 		initUndo()
 		return "", false, fmt.Errorf("could not initialize undo baseline")
 	}
-	undoID, err := captureIncrementalUndoReceipt(app)
+	steps, err := captureSteps(app)
 	if err != nil {
 		captureFailed(app, "assistant change", err)
 		return "", false, err
 	}
-	return undoID, undoID != "", nil
+	if len(steps) == 0 {
+		return "", false, nil
+	}
+	for i := 1; i < len(steps); i++ {
+		undoWith[steps[i]] = steps[i-1]
+	}
+	return steps[len(steps)-1], true, nil
 }
 
 func publishDurableUndo(through uint64) {

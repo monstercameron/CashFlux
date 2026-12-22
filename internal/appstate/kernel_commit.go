@@ -21,6 +21,11 @@ func (a *App) AfterKernelCommit(changes []store.RecordChange) error {
 	if err := a.ready(); err != nil {
 		return err
 	}
+	written, err := a.store.ChangeCursor()
+	if err != nil {
+		return err
+	}
+	defer a.markFollowUps(written)
 	var failures []error
 	var added []domain.Transaction
 	transactions := false
@@ -65,4 +70,24 @@ func (a *App) AfterKernelCommit(changes []store.RecordChange) error {
 		a.RunTriggered(workflow.TriggerTxnAdded, nil)
 	}
 	return errors.Join(failures...)
+}
+
+// AfterReversal does the same after an undo or a put back. The records are as they were, so no workflow
+// starts: what it did the first time is undone or put back by itself.
+func (a *App) AfterReversal() error {
+	if err := a.ready(); err != nil {
+		return err
+	}
+	written, err := a.store.ChangeCursor()
+	if err != nil {
+		return err
+	}
+	defer a.markFollowUps(written)
+	a.fireTxnMutated()
+	return nil
+}
+
+// markFollowUps notes that what was written after the given place followed from the kernel's commit.
+func (a *App) markFollowUps(written uint64) {
+	a.logErr("mark what follows from a command, which now counts as a change by the person", a.store.MarkFollowUps(written))
 }

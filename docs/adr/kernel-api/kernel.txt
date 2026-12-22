@@ -63,6 +63,7 @@ func ReversalOf(r Reader, now time.Time, entryID string) (Reversal, error)
 func SetValue(tx *Tx, space Keyspace, name, value string) error
 func Settings(r Reader) (settings.Settings, error)
 func StampOf[T any](r Reader, c Collection[T], id string) (Stamp, error)
+func StandingOf(r Reader) (func(entryID string) (undone, known bool), error)
 func Through(ctx context.Context, cause Cause) context.Context
 func Value(r Reader, space Keyspace, name string) (string, bool, error)
 type Access uint8
@@ -186,6 +187,9 @@ Notices[]Notice
 // EntryID is the command's entry in the history. It is empty for a command that changed only how
 // somebody looks at things.
 EntryIDstring
+// Reverses says that the command undid something or put it back. Work outside the kernel that
+// follows from what happens, such as starting workflows, does not start again then.
+Reversesbool
 // Final is the command's Final: when it is set there is no undo.
 Finalstring
 // OnlyNow says that the command changed too much to keep the values. It can be undone with this

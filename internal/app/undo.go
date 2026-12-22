@@ -5,11 +5,15 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/auditview"
 	"github.com/monstercameron/CashFlux/internal/history"
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 )
@@ -43,7 +47,7 @@ func initUndo() {
 	}
 	lastUndoSnap = snap
 	undoCaptureCursor, _ = appstate.Default.Store().ChangeCursor()
-	undoPending = nil
+	undoPending, undoLeader = nil, ""
 	lastUndoCaptureApp, lastUndoCaptureRev = appstate.Default, appstate.Default.Rev()
 }
 
@@ -165,7 +169,37 @@ func undoExpected(expectedID string, done func(error)) bool {
 	return true
 }
 
+// undoChangeThen undoes a step, or puts it back, together with those that belong to it. When one of
+// them cannot be, the others are as before.
 func undoChangeThen(redo bool, expectedID string, done func(error)) {
+	undoStepThen(redo, expectedID, func(stepID string, err error) {
+		next := undoWith[stepID]
+		if redo {
+			next = undoStack.RedoID()
+			if next == "" || undoWith[next] != stepID {
+				next = ""
+			}
+		} else if next != undoStack.UndoID() {
+			next = "" // it was undone by itself
+		}
+		if err != nil || next == "" {
+			done(err)
+			return
+		}
+		undoChangeThen(redo, next, func(err error) {
+			if err == nil {
+				done(nil)
+				return
+			}
+			undoStepThen(!redo, stepID, func(string, error) { done(err) })
+		})
+	})
+}
+
+// undoStepThen undoes one step, or puts it back, and says which it was.
+func undoStepThen(redo bool, expectedID string, answer func(stepID string, err error)) {
+	stepID := ""
+	done := func(err error) { answer(stepID, err) }
 	app := appstate.Default
 	if app == nil || applyingUndo {
 		done(fmt.Errorf("another change is still being saved"))
@@ -181,7 +215,7 @@ func undoChangeThen(redo bool, expectedID string, done func(error)) {
 				done(result.Err)
 				return
 			}
-			undoChangeThen(redo, expectedID, done)
+			undoStepThen(redo, expectedID, answer)
 		})
 		return
 	}
@@ -204,11 +238,18 @@ func undoChangeThen(redo bool, expectedID string, done func(error)) {
 				done(result.Err)
 				return
 			}
-			undoChangeThen(redo, expectedID, done)
+			undoStepThen(redo, expectedID, answer)
 		})
 		return
 	}
-	if expectedID != "" && undoStack.UndoID() != expectedID {
+	if expectedID == "" {
+		settleUndo()
+	}
+	next := undoStack.UndoID()
+	if redo {
+		next = undoStack.RedoID()
+	}
+	if expectedID != "" && next != expectedID {
 		done(fmt.Errorf("the Assistant change is no longer the top undo item"))
 		return
 	}
@@ -223,6 +264,7 @@ func undoChangeThen(redo bool, expectedID string, done func(error)) {
 		done(fmt.Errorf("there is no change to undo"))
 		return
 	}
+	stepID = cs.UndoID
 	if expectedID != "" && cs.UndoID != expectedID {
 		// The stack is single-threaded, but keep this guard adjacent to the
 		// cursor move so a future caller cannot accidentally weaken the check.
@@ -240,6 +282,13 @@ func undoChangeThen(redo bool, expectedID string, done func(error)) {
 		} else {
 			_, _ = undoStack.Redo()
 		}
+	}
+	if cs.Command {
+		if err := reverseCommand(app, cs.UndoID, redo, done); err != nil {
+			restoreCursor()
+			done(err)
+		}
+		return
 	}
 	records, err := undoRecordChanges(cs)
 	if err != nil {
@@ -296,6 +345,53 @@ func undoChangeThen(redo bool, expectedID string, done func(error)) {
 		// must not move the cursor farther until this restoration has committed.
 		done(result.Err)
 	})
+}
+
+// settleUndo leaves out the steps that were undone or put back since: from the message of a command,
+// on the Activity page, or on another device.
+func settleUndo() {
+	host, err := uistate.Kernel()
+	if err != nil {
+		return // an undo that is not possible any more is refused later
+	}
+	standing, err := kernel.Query(context.Background(), host.Kernel, kernel.StandingOf)
+	if err != nil {
+		return
+	}
+	undoStack.Settle(standing)
+}
+
+// reverseCommand lets the kernel undo one of its commands, or put it back. When it returns an error
+// nothing was changed; otherwise done hears when it is saved. The keys for it never take back more
+// than the step they stand on.
+func reverseCommand(app *appstate.App, entryID string, redo bool, done func(error)) error {
+	host, err := uistate.Kernel()
+	if err != nil {
+		return err
+	}
+	if _, err := host.Kernel.Reverse(context.Background(), entryID, func(_ *kernel.Tx, r kernel.Reversal) error {
+		if len(r.Entries) != 1 || r.PutsBack != redo {
+			return fmt.Errorf("%w: other changes would go with it", kernel.ErrConflict)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err := captureIncrementalUndo(app); err != nil {
+		captureFailed(app, "undoing a command", err)
+	}
+	undoPersistencePending = true
+	undoDurableCursor, _ = app.Store().ChangeCursor()
+	runNotifyCatchUp()
+	applyingUndo = true
+	app.RequestDurable(func(result appstate.DurableResult) {
+		applyingUndo = false
+		if result.Err == nil {
+			undoPersistencePending = false
+		}
+		done(result.Err)
+	})
+	return nil
 }
 
 func undoRecordChanges(cs history.ChangeSet) ([]store.RecordChange, error) {
@@ -365,6 +461,9 @@ func currentSnapshot() (history.Snapshot, error) {
 }
 
 func requestUndoNotice(redo bool) {
+	if app := appstate.Default; app != nil && !applyingUndo {
+		settleUndo()
+	}
 	available := undoStack.CanUndo()
 	emptyKey, successKey := "cmd.nothingToUndo", "cmd.undone"
 	if redo {
@@ -378,7 +477,11 @@ func requestUndoNotice(redo bool) {
 	paletteNotify(uistate.T("tc4n9.savingUndo"), false)
 	undoLastChangeThen(redo, func(err error) {
 		if err != nil {
-			paletteNotify(uistate.T("tc4n9.undoNotSaved"), true)
+			text := uistate.T("tc4n9.undoNotSaved")
+			if errors.Is(err, kernel.ErrInvalid) || errors.Is(err, kernel.ErrConflict) || errors.Is(err, kernel.ErrForbidden) {
+				text = uistate.KernelProblem(err)
+			}
+			paletteNotify(text, true)
 			return
 		}
 		paletteNotify(uistate.T(successKey), false)

@@ -65,6 +65,9 @@ type Receipt struct {
 	// EntryID is the command's entry in the history. It is empty for a command that changed only how
 	// somebody looks at things.
 	EntryID string
+	// Reverses says that the command undid something or put it back. Work outside the kernel that
+	// follows from what happens, such as starting workflows, does not start again then.
+	Reverses bool
 	// Final is the command's Final: when it is set there is no undo.
 	Final string
 	// OnlyNow says that the command changed too much to keep the values. It can be undone with this
@@ -235,6 +238,7 @@ func (k *Kernel) attempt(ctx context.Context, cmd Command, draft entryDraft, act
 			return Receipt{}, fmt.Errorf("kernel: encode the history: %w", err)
 		}
 		receipt.EntryID, receipt.OnlyNow = entry.ID, entry.Dropped
+		receipt.Reverses = len(cmd.undoes) > 0
 		stored = append(slices.Clip(stored), Change{Table: historyTable, ID: entry.ID, After: raw})
 	}
 	next, err := k.storage.Commit(ctx, view.base, stored)

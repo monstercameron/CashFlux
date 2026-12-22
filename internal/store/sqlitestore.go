@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"sync/atomic"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
@@ -27,6 +28,10 @@ type SQLiteStore struct {
 	contentRevision  atomic.Uint64
 	captureReady     bool
 	debtCaptureReady bool
+
+	commitsMu sync.Mutex
+	commits   []commitRange // of CommitAt, oldest first, until PruneChanges
+	followUps []commitRange // of MarkFollowUps, likewise
 }
 
 const sqliteSchema = `

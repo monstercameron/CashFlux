@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
@@ -152,16 +153,108 @@ func (s *SQLiteStore) ChangesSince(after uint64) (uint64, []RecordChange, error)
 	if err != nil {
 		return 0, nil, err
 	}
+	changes, err := s.changesBetween(after, target)
+	if err != nil {
+		return 0, nil, err
+	}
+	return target, changes, nil
+}
+
+func (s *SQLiteStore) changesBetween(after, target uint64) ([]RecordChange, error) {
 	var changes []RecordChange
 	for after < target {
 		page, err := s.CaptureChanges(after, target, 128)
 		if err != nil {
-			return 0, nil, err
+			return nil, err
 		}
 		changes = append(changes, page.Changes...)
 		after = page.Through
 	}
-	return target, changes, nil
+	return changes, nil
+}
+
+// ChangeGroup is changes that belong together, up to a place among all changes.
+type ChangeGroup struct {
+	Through uint64
+	Changes []RecordChange
+	// Committed is set for the changes of one CommitAt. Otherwise they are everything that was
+	// written in between, however many edits that was.
+	Committed bool
+	// FollowsUp is set for changes that MarkFollowUps marked.
+	FollowsUp bool
+}
+
+// MarkFollowUps notes that everything written after the given place up to now was the app's own work
+// that followed from the change before it. After an error they are changes like any other.
+func (s *SQLiteStore) MarkFollowUps(after uint64) error {
+	through, err := s.ChangeCursor()
+	if err != nil || through <= after {
+		return err
+	}
+	s.commitsMu.Lock()
+	defer s.commitsMu.Unlock()
+	s.followUps = append(s.followUps, commitRange{after, through})
+	return nil
+}
+
+// ChangeGroups returns what ChangesSince returns, with every CommitAt by itself.
+func (s *SQLiteStore) ChangeGroups(after uint64) (uint64, []ChangeGroup, error) {
+	target, err := s.ChangeCursor()
+	if err != nil {
+		return 0, nil, err
+	}
+	s.commitsMu.Lock()
+	commits, followUps := slices.Clone(s.commits), slices.Clone(s.followUps)
+	s.commitsMu.Unlock()
+	var groups []ChangeGroup
+	one := func(through uint64, committed bool) error {
+		if through <= after {
+			return nil
+		}
+		changes, err := s.changesBetween(after, through)
+		if err == nil && len(changes) > 0 {
+			follows := slices.ContainsFunc(followUps, func(r commitRange) bool { return r.after <= after && through <= r.through })
+			groups = append(groups, ChangeGroup{Through: through, Changes: changes, Committed: committed, FollowsUp: follows})
+		}
+		after = through
+		return err
+	}
+	add := func(through uint64, committed bool) error {
+		if !committed { // what follows up and what does not are no group together
+			for _, edge := range edges(followUps, after, through) {
+				if err := one(edge, false); err != nil {
+					return err
+				}
+			}
+		}
+		return one(through, committed)
+	}
+	for _, commit := range commits {
+		if commit.after < after || commit.through > target {
+			continue
+		}
+		if err := errors.Join(add(commit.after, false), add(commit.through, true)); err != nil {
+			return 0, nil, err
+		}
+	}
+	return target, groups, add(target, false)
+}
+
+// commitRange is where changes that belong together lie among all changes.
+type commitRange struct{ after, through uint64 }
+
+// edges returns where ranges begin and end between two places, in order.
+func edges(ranges []commitRange, after, through uint64) []uint64 {
+	var out []uint64
+	for _, r := range ranges {
+		for _, edge := range []uint64{r.after, r.through} {
+			if after < edge && edge < through {
+				out = append(out, edge)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // CaptureChanges reads at most limit transitions after after, never beyond the
@@ -262,6 +355,10 @@ func (s *SQLiteStore) PruneChanges(through uint64) error {
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store: commit capture pruning: %w", err)
 	}
+	s.commitsMu.Lock()
+	defer s.commitsMu.Unlock()
+	old := func(r commitRange) bool { return r.through <= through }
+	s.commits, s.followUps = slices.DeleteFunc(s.commits, old), slices.DeleteFunc(s.followUps, old)
 	return nil
 }
 

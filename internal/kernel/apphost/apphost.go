@@ -241,7 +241,11 @@ func tell(observers []kernel.Observer) func(context.Context, string) {
 type follower struct{ app *appstate.App }
 
 func (f follower) Committed(ctx context.Context, receipt kernel.Receipt) {
-	if err := f.app.AfterKernelCommit(recordChanges(receipt.Changes)); err != nil {
+	follow := func() error { return f.app.AfterKernelCommit(recordChanges(receipt.Changes)) }
+	if receipt.Reverses {
+		follow = f.app.AfterReversal
+	}
+	if err := follow(); err != nil {
 		f.app.Log().ErrorContext(ctx, "follow-up after a command failed", "command", receipt.Command, "err", err)
 	}
 }
