@@ -4,10 +4,12 @@ package reports_test
 
 import (
 	"errors"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -174,6 +176,60 @@ func TestFlowOfOneSide(t *testing.T) {
 	flows(t, p)
 	if text(p.Flow.From) != "<savings> 9.00 100% new 9.00\n" || text(p.Flow.To) != "<others> 9.00 100% new 9.00\n" {
 		t.Errorf("%s%s", text(p.Flow.From), text(p.Flow.To))
+	}
+}
+
+// Four quarters come to their year, in every category too, whatever was moved, divided or returned in
+// between. What was returned in another quarter counts in both where the purchase does.
+func TestQuartersAddUpToTheYear(t *testing.T) {
+	seed := uint64(2025)
+	random := func(n int64) int64 {
+		seed = seed*6364136223846793005 + 1442695040888963407
+		return int64(seed>>33) % n
+	}
+	some := func(from ...string) string { return from[random(int64(len(from)))] }
+	for range 12 {
+		f, api := household(t)
+		for i := range 40 {
+			id, date := "r"+strconv.Itoa(i), time.Date(2025, 1, 1+int(random(365)), 0, 0, 0, 0, time.UTC)
+			txn := paid(id, date, -100-random(30000), some("food", "snacks", "home", "gone", ""))
+			switch random(5) {
+			case 0:
+				txn.Amount, txn.CategoryID = usd(1+random(90000)), some("salary", "gigs", "")
+			case 1:
+				part := random(100)
+				txn.Splits = []domain.CategorySplit{{CategoryID: "office", Amount: usd(-part)}, {CategoryID: "food", Amount: usd(txn.Amount.Amount + part)}}
+			case 2:
+				kerneltest.Seed(t, f, kernel.Transactions, paid(id+"-back", date.AddDate(0, 0, int(random(100))), 1+random(100), ""))
+				kerneltest.Seed(t, f, kernel.TxnLinks, domain.TxnLink{ID: id, Kind: domain.TxnLinkRefundPair, TxnIDs: []string{id, id + "-back"}})
+			case 3:
+				kerneltest.Seed(t, f, kernel.Transactions, transfer(id+"-move", date, 1+random(9000))...)
+			}
+			kerneltest.Seed(t, f, kernel.Transactions, txn)
+		}
+		figures := func(times ...reports.Time) map[string]int64 {
+			sums := map[string]int64{}
+			for _, span := range times {
+				p := page(t, api, reports.View{Time: span})
+				sums["in"] += p.In.Amount.Amount
+				sums["out"] += p.Out.Amount.Amount
+				sums["kept"] += p.Kept.Amount
+				for _, line := range slices.Concat(p.Went.Lines, p.Came.Lines) {
+					sums["line "+line.ID] += line.Amount.Amount
+				}
+			}
+			maps.DeleteFunc(sums, func(_ string, sum int64) bool { return sum == 0 })
+			return sums
+		}
+		var quarters []reports.Time
+		for month := time.January; month <= time.December; month += 3 {
+			first := time.Date(2025, month, 1, 0, 0, 0, 0, time.UTC)
+			quarters = append(quarters, reports.Time{Kind: reports.Days, From: first, To: first.AddDate(0, 3, -1)})
+		}
+		year := figures(reports.Time{Kind: reports.Year, From: quarters[0].From})
+		if got := figures(quarters...); !maps.Equal(got, year) || year["out"] == 0 {
+			t.Fatalf("the quarters come to %v, the year to %v", got, year)
+		}
 	}
 }
 

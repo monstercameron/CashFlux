@@ -11,6 +11,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/reports"
 )
 
@@ -147,6 +148,10 @@ func TestCopies(t *testing.T) {
 	if len(copies) != 2 || copies[0].Name != "Feb 2026 · Ann" || copies[0].Left.Amount != 7 || copies[0].Left.Currency != "EUR" ||
 		copies[1].Left != usd(-200) || text(copies[1].Categories) != "Food 7.00\n<none> 0.05\n" || copies[0].Shops[0].Name != "Mart" {
 		t.Errorf("copies: %+v", copies)
+	}
+	kerneltest.Seed(t, f, kernel.Transactions, paid("feb-food", on(2, 10), -1, "food"), paid("older", on(1, 20), -99900, "food"))
+	if again := must[[]reports.Copy](t)(api.Copies(t.Context())); !reflect.DeepEqual(again, copies) {
+		t.Errorf("another past changes a copy: %+v", again)
 	}
 	if n := page(t, api, march).Copies; n != 2 {
 		t.Errorf("the page counts %d", n)
