@@ -23,13 +23,17 @@
 // overdue, less the transfers that were decided on Allocate and are still to be made. A transfer that
 // pays a debt and the bill for the same debt count once. Income that is still to come does not count.
 // It is never below zero. Accounts that can hold money for goals are checking, debit, savings and cash
-// accounts that are in use.
+// accounts that are in use. What is free in the whole household is what Home says can be spent, before
+// the goals get their part. Bills that name no account count there, so it can be less than the accounts
+// together.
 //
 // The month's part. With an amount a month of its own a goal gets that. Otherwise, with a day, it is
-// what was missing at the start of the month divided by the months left and rounded up to the
-// smallest unit: this month counts, and every later month whose first day comes before the goal's
-// day. A day in this month or before it leaves one month. Never more than what was missing. A goal
-// with neither has no part. What is still to be set aside this month is the part, less what was set
+// the least amount that, set aside in every month left, brings what it had at the start of the month to
+// the target: what was missing divided by the months, rounded up to the smallest unit, and less when
+// the goal names a growth. This month counts, and every later month whose first day comes before the
+// goal's day. A day in this month or before it leaves one month. Never more than what was missing. The
+// month in which a goal is reached is worked out from the same months and the same growth, so a goal
+// that gets its part every month is reached before its day. A goal with neither has no part. What is still to be set aside this month is the part, less what was set
 // aside since the first of the month, plus what was taken out since, and never below zero. Money
 // that a purchase spent does not change it before next month. Home and Budgets read it from the same
 // function.
@@ -176,8 +180,8 @@ const (
 // Proposal is what could be set aside now.
 type Proposal struct {
 	Case ProposalCase
-	// Free is what is free in all accounts, Lacking what the goals need beyond it, and Total what
-	// the plan sets aside, round-ups included.
+	// Free is what is free in the whole household, Lacking what the goals need beyond it, and Total
+	// what the plan sets aside, round-ups included.
 	Free, Lacking, Total kernel.Total
 	// Rows are the active goals of the view in their order.
 	Rows []Proposed
@@ -410,8 +414,9 @@ const (
 // Outcome is what a change would do.
 type Outcome struct {
 	Kind OutcomeKind
-	// Monthly is the part a month of a draft with a target and a day, or nil.
-	Monthly *money.Money
+	// Monthly is the part a month of a draft with a target and a day, or nil. Flat is what it would be
+	// without the growth of the draft, or nil when that names none.
+	Monthly, Flat *money.Money
 	// Finish and Before are the first days of the months it is reached in with the change and now, as
 	// in Row.Finish. With TooMuch, and for a goal that would be paused, both say when it would be
 	// reached if it got all of its part each month.

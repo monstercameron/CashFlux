@@ -71,6 +71,35 @@ func TestATrial(t *testing.T) {
 	same(t, "all of it", got.Stops[i].Ends, map[string]time.Time{"first": on(2026, 6, 1), "second": on(2026, 9, 1)})
 }
 
+// What a goal asks for and the month it is reached in count the same months and the same growth: with
+// the part it is there in the last month before its day, and with a cent less a month later (#712).
+func TestThePartReachesTheGoalByItsDay(t *testing.T) {
+	for _, growth := range []int{0, 500} {
+		house := wish("house", on(2028, 11, 1))
+		house.TargetAmount, house.ExpectedReturnBips = usd(2000000), growth
+		_, area := household(t, house)
+		page, err := area.Page(t.Context(), View{})
+		ok(t, err)
+		row, october := rowsOf(page)["house"], on(2028, 10, 1)
+		if row.Standing != OnTrack || !row.Finish.Equal(october) || (row.Monthly.Amount < 62500) != (growth > 0) {
+			t.Errorf("%d: %v a month, %s, reached in %s", growth, row.Monthly, row.Standing, row.Finish)
+		}
+		if growth == 0 && (row.Growth != 0 || row.Flat != nil) || growth > 0 && (row.Growth != growth || row.Flat == nil || *row.Flat != usd(62500)) {
+			t.Errorf("%d: without growth it takes %v", growth, row.Flat)
+		}
+		trial, err := area.Trial(t.Context(), "house")
+		ok(t, err)
+		now := trial.Stops[trial.Now]
+		if now.Monthly != *row.Monthly || !now.Ends["house"].Equal(october) || !now.Outcome.Finish.Equal(october) {
+			t.Errorf("%d: the trial says %+v", growth, now)
+		}
+		less, err := area.Outcome(t.Context(), OutcomeAsk{GoalID: "house", Monthly: some(row.Monthly.Amount - 1)})
+		if err != nil || less.Kind != Later || less.Months != 1 {
+			t.Errorf("%d: a cent less gives %+v, %v", growth, less, err)
+		}
+	}
+}
+
 func TestNothingToTry(t *testing.T) {
 	june := on(2026, 6, 30)
 	paused, unrated, bill := wish("paused", june), wish("unrated", june, domain.GoalAllocation{AccountID: "savings", Amount: money.New(5, "XYZ")}), wish("bill", june)

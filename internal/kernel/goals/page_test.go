@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -163,23 +164,71 @@ func TestTheOpeningAnswersThePage(t *testing.T) {
 	}
 }
 
+// A bill that names no account has to be paid all the same. The page says the same is free as Home,
+// proposes no more than that, and never more than the accounts have (#712).
+func TestFreeIsWhatHomeSays(t *testing.T) {
+	june := on(2026, 6, 30)
+	big := inSavings(wish("big", june), 1)
+	big.TargetAmount = usd(4 * 490000)
+	small := inSavings(wish("small", june), 2)
+	small.AccountID = "checking"
+	f, area := household(t, big, small)
+	kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{ID: "gym", Label: "Gym", Amount: usd(-22000), Cadence: domain.CadenceMonthly, NextDue: on(2026, 3, 25)})
+	page, err := area.Page(t.Context(), View{})
+	ok(t, err)
+	spend, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (saving.ToSpend, error) {
+		b, err := saving.Read(r, f.Kernel.Now())
+		if err != nil {
+			return saving.ToSpend{}, err
+		}
+		return b.ToSpend(saving.View{})
+	})
+	ok(t, err)
+	home := spend.Left.Amount.Amount + spend.Goals.Amount.Amount
+	if page.Opening.Case != Open || page.Opening.Free.Amount != home || home != 1000000-22000 {
+		t.Errorf("Goals says %v is free, Home %d", page.Opening.Free, home)
+	}
+	got := propose(t, area, ProposalAsk{})
+	same(t, "enough", amountsIn(got), map[string]int64{"big": 490000, "small": 30000})
+	same(t, "free", got.Free, kernel.Total{Amount: usd(home)})
+	// $700 left in checking and $4,900 in savings make $5,380 after the gym, and the first goal takes $4,900.
+	put(t, f, domain.Transaction{ID: "roof", AccountID: "checking", CategoryID: "home", Date: f.Today(), Amount: usd(-430000)},
+		domain.Transaction{ID: "tiles", AccountID: "savings", CategoryID: "home", Date: f.Today(), Amount: usd(-10000)})
+	got = propose(t, area, ProposalAsk{})
+	same(t, "less than the accounts have", amountsIn(got), map[string]int64{"big": 490000, "small": 30000})
+	put(t, f, domain.Transaction{ID: "door", AccountID: "checking", CategoryID: "home", Date: f.Today(), Amount: usd(-40000)})
+	got = propose(t, area, ProposalAsk{})
+	same(t, "what is left after the bill", amountsIn(got), map[string]int64{"big": 490000, "small": 8000})
+	if got.Case != ProposalLacking || got.Total.Amount != got.Free.Amount || got.Lacking.Amount != usd(22000) {
+		t.Errorf("got %+v", got)
+	}
+	got = propose(t, area, ProposalAsk{Amounts: map[string]*money.Money{"small": some(20000)}})
+	same(t, "what is typed stays", amountsIn(got), map[string]int64{"big": 478000, "small": 20000})
+}
+
 func TestPlacesAndViews(t *testing.T) {
 	june := on(2026, 6, 30)
 	ann := wish("ann's", june, at("savings", 40000))
 	ann.OwnerID, ann.Scope = "ann", domain.ScopeIndividual
 	both := wish("ours", june, at("savings", 10000), at("checking", 20000))
-	both.CurrentAmount = usd(700)
-	f, area := household(t, ann, both)
+	both.CurrentAmount, both.AccountID = usd(700), "savings"
+	// What was paid off a loan is no money that is anywhere, and nobody knows where that of a goal
+	// without an account is.
+	loan, cash := wish("loan", june), wish("cash", june)
+	loan.CurrentAmount, loan.AccountID, loan.OwnerID = usd(90000), "car loan", "ben"
+	cash.CurrentAmount, cash.OwnerID = usd(80000), "ben"
+	f, area := household(t, ann, both, loan, cash)
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "car loan", Name: "Car loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", OpeningBalance: usd(-100000)})
 	page, err := area.Page(t.Context(), View{})
 	ok(t, err)
-	same(t, "members", page.Members, []Choice{{ID: "ann", Name: "Ann"}})
+	same(t, "members", page.Members, []Choice{{ID: "ann", Name: "Ann"}, {ID: "ben", Name: "Ben"}})
 	same(t, "places", page.Places, []Place{
 		{AccountID: "checking", Account: "Checking", Amount: kernel.Total{Amount: usd(20000)}, Free: some(480000), Goals: []Share{{"ours", "ours", usd(20000)}}},
 		{AccountID: "savings", Account: "Savings", Amount: kernel.Total{Amount: usd(50000)}, Free: some(450000), Goals: []Share{{"ann's", "ann's", usd(40000)}, {"ours", "ours", usd(10000)}}},
 		{Amount: kernel.Total{Amount: usd(700)}, Goals: []Share{{"ours", "ours", usd(700)}}},
 	})
 	for view, want := range map[View][]string{
-		{MemberID: "ann"}: {"ann's"}, {MemberID: Household}: {"ours"}, {AccountID: "checking"}: {"ours"}, {MemberID: "ben"}: nil,
+		{MemberID: "ann"}: {"ann's"}, {MemberID: Household}: {"ours"}, {AccountID: "checking"}: {"ours"}, {MemberID: "ben"}: {"loan", "cash"},
 	} {
 		page, err := area.Page(t.Context(), view)
 		ok(t, err)

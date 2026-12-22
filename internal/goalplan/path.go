@@ -4,6 +4,7 @@ package goalplan
 
 import (
 	"fmt"
+	"math"
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/goalinterest"
@@ -27,6 +28,68 @@ func (s Saver) pays(month int, lacks int64) int64 {
 		return min(s.First, lacks)
 	}
 	return min(s.Monthly, lacks)
+}
+
+// grown is a balance at the start of a month, with the interest of the month before.
+func grown(have int64, growth money.Rate) (int64, error) {
+	interest, err := growth.Of(max(have, 0), money.RoundHalfAwayFromZero)
+	if err != nil {
+		return 0, err
+	}
+	return money.Add(have, interest)
+}
+
+// Least returns the least amount that, set aside every month, makes Path reach the target within some
+// months, of which there is at least one. It is what a goal with a day asks for, so what is asked for
+// and the month it leads to cannot disagree. formal/lean/CashFlux/GoalAsk.lean proves that no smaller
+// amount is enough, and that a larger one is.
+//
+// The first amount is set aside now and the last one months-1 months from now, the last month that
+// begins before the goal's day. What is there grows between them, so have grows for months-1 months
+// and the last amount not at all. The formula for equal payments at the end of each month lets have
+// grow for one month more and comes out lower; docs/adr/0002-money.md has an example.
+func Least(have, target, months int64, growth money.Rate) (int64, error) {
+	missing, err := money.Sub(target, have)
+	if err != nil || missing <= 0 {
+		return 0, err
+	}
+	high, err := money.CeilDiv(missing, months) // enough without any interest
+	if err != nil || growth.Sign() <= 0 {
+		return high, err
+	}
+	// after is the balance when all months have passed. More than fits is more than any target.
+	after := func(each int64) int64 {
+		balance, err := money.Add(have, each)
+		for month := int64(1); month < months && err == nil; month++ {
+			if balance, err = grown(balance, growth); err == nil {
+				balance, err = money.Add(balance, each)
+			}
+		}
+		if err != nil {
+			return math.MaxInt64
+		}
+		return balance
+	}
+	low, atLow, atHigh := int64(0), after(0), after(high)
+	if atLow >= target {
+		return 0, nil // the interest is enough
+	}
+	// low is too little and high is enough. The balance grows with the amount almost in a straight line,
+	// so the first tries go to where that line meets the target.
+	for tries := 0; high-low > 1; tries++ {
+		try := low + (high-low)/2
+		if tries < 8 {
+			if step, err := money.MulDiv(high-low, target-atLow, atHigh-atLow, money.RoundCeiling); err == nil {
+				try = min(max(low+step, low+1), high-1)
+			}
+		}
+		if at := after(try); at < target {
+			low, atLow = try, at
+		} else {
+			high, atHigh = try, at
+		}
+	}
+	return high, nil
 }
 
 // Path returns the balance at the end of each month, up to the one in which the target is reached.
@@ -63,14 +126,12 @@ func Paths(savers []Saver, left *Left) ([][]int64, error) {
 				continue
 			}
 			if month > 0 {
-				interest, err := s.Growth.Of(max(have[i], 0), money.RoundHalfAwayFromZero)
-				if err == nil {
-					have[i], err = money.Add(have[i], interest)
-				}
+				now, err := grown(have[i], s.Growth)
 				if err != nil {
 					return nil, fmt.Errorf("goalplan: month %d: %w", month, err)
 				}
-				moves = moves || interest > 0
+				moves = moves || now > have[i]
+				have[i] = now
 			}
 			lacks, err := money.Sub(s.Target, have[i])
 			if err != nil {

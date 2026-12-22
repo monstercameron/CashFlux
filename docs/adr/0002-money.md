@@ -31,6 +31,17 @@ CashFlux keeps books for a household. It is not audited accounting software and 
 
 A proof covers the formula and a test the cases in it. Neither shows that the right formula was chosen: for that, compare with a source outside the app, such as a published loan table, a bank statement or the text of a tax rule, and name it in the test.
 
+### Example: what a goal asks for each month
+
+$7,500.00 are there, $80,000.00 have to be there on 1 February 2029, and somebody expects 5% a year. In March 2026 there are 35 months to go: this one and every later one that begins before the day.
+
+- The first amount is set aside now, and the last one 34 months from now, in January 2029.
+- What is there grows between two amounts, so the $7,500.00 grow for 34 months and the last amount not at all. A month grows by 1.05^(1/12) − 1, so that twelve months make 5%. The interest of each month is rounded to the cent.
+- $1,901.84 a month make $80,000.04, and $1,901.83 make $79,999.68. So the goal asks for $1,901.84.
+- Without growth it would ask for $72,500.00 / 35 = $2,071.43, rounded up. Growth is an estimate (rule 12), so a page that shows the one says the other.
+
+The formula for equal payments at the end of each month gives $1,900.90: it lets the $7,500.00 grow for one month more. A twelfth of 5% for each month gives $1,898.07: that is 5.12% a year. `Least` in `internal/goalplan` works it out, `formal/lean/CashFlux/GoalAsk.lean` proves that nothing smaller is enough, and `TestTheExampleOfTheStandard` holds these figures.
+
 ## When you find a money bug
 
 It comes before everything else you are doing. Open an issue labelled `defect` and `money` with an example in numbers: what is shown, what is right, and how you know. Fix it where the figure is worked out, not where it is shown. Look for the same mistake in the rest of the app before you close it. If data that people have saved is wrong because of it, say so in the issue and stop there: a repair follows rule 11, and the coordinator decides about it.

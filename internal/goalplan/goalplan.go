@@ -3,8 +3,9 @@
 // Package goalplan works out what goals need this month, what is free for them, and who gets it.
 // Goals, Home, Budgets and Allocate call it, so that all of them show the same amounts.
 //
-// The month's part of a goal is the amount a person set, or what was missing at the start of the
-// month divided by the months left. What is set aside during the month is taken off that part, so a
+// The month's part of a goal is the amount a person set, or the least amount that, set aside in every
+// month left, brings what it had at the start of the month to the target. That is what was missing
+// divided by the months, and less when the goal counts on growth. What is set aside during the month is taken off that part, so a
 // part that is done is not asked for again (#591). formal/lean/CashFlux/Goals.lean proves that equal
 // parts reach the target in time and that sharing out never gives more than there is.
 package goalplan
@@ -38,6 +39,9 @@ type Goal struct {
 	// ByDay is what has to be set aside each month to have the target by its day, or nil without a
 	// day. It differs from Part when a person set an amount a month.
 	ByDay *money.Money
+	// Flat is what ByDay would be if the money did not grow. Nil without a day, and for a goal that
+	// names no growth.
+	Flat *money.Money
 	// Aside is what was set aside since the first of the month, less what was taken out. It can be
 	// below zero.
 	Aside money.Money
@@ -93,12 +97,9 @@ func Of(goal domain.Goal, rates currency.Rates, today time.Time) (Goal, error) {
 	if g.ToGo, err = lacking(goal.TargetAmount, g.Have); err != nil {
 		return Goal{}, err
 	}
-	from := today
 	if g.Paused {
 		// Nothing is asked for before the pause ends, so the part starts from what is there now.
-		from = dateutil.CalendarDayUTC(goal.PausedUntil)
-		g.Part, g.ByDay, err = part(goal, g.ToGo, from)
-		return g, err
+		return g, g.asks(g.ToGo, dateutil.CalendarDayUTC(goal.PausedUntil))
 	}
 	// What it had when the month began: everything since then taken back.
 	start, err := g.Have.Sub(g.Aside)
@@ -112,7 +113,7 @@ func Of(goal domain.Goal, rates currency.Rates, today time.Time) (Goal, error) {
 	if err != nil {
 		return Goal{}, err
 	}
-	if g.Part, g.ByDay, err = part(goal, wanting, from); err != nil || g.Part == nil || !g.Active() {
+	if err = g.asks(wanting, today); err != nil || g.Part == nil || !g.Active() {
 		return g, err
 	}
 	needs, err := lacking(*g.Part, g.Aside)
@@ -121,6 +122,18 @@ func Of(goal domain.Goal, rates currency.Rates, today time.Time) (Goal, error) {
 	}
 	g.Needs = money.New(min(needs.Amount, g.ToGo.Amount), code)
 	return g, nil
+}
+
+// asks works out what the goal asks for each month from a day on, when it lacks an amount then.
+func (g *Goal) asks(missing money.Money, from time.Time) error {
+	var err error
+	if g.Part, g.ByDay, err = part(g.Goal, missing, from); err != nil || g.ByDay == nil || g.ExpectedReturnBips <= 0 {
+		return err
+	}
+	flat := g.Goal
+	flat.ExpectedReturnBips = 0
+	_, g.Flat, err = part(flat, missing, from)
+	return err
 }
 
 // Saver returns the goal as it goes on from this month with an amount a month, in its currency. A
@@ -164,22 +177,26 @@ func All(goals []domain.Goal, rates currency.Rates, today time.Time) ([]Goal, er
 }
 
 // MonthsLeft counts this month and every later one whose first day comes before a day. A day in this
-// month or before it leaves one.
+// month or before it leaves one. It never counts more months than Path looks ahead.
 func MonthsLeft(today, day time.Time) int64 {
 	last := dateutil.CalendarDayUTC(day).AddDate(0, 0, -1)
 	months := (last.Year()-today.Year())*12 + int(last.Month()) - int(today.Month()) + 1
-	return int64(max(months, 1))
+	return int64(min(max(months, 1), goalinterest.MaxMonths+1))
 }
-
-// Part returns what has to be set aside each month so that an amount is there in time, rounded up to
-// the smallest unit. months is above zero.
-func Part(missing, months int64) (int64, error) { return money.CeilDiv(missing, months) }
 
 // part is the month's part of a goal that lacks an amount at the start of the month of a day, and
 // what its day asks for.
 func part(goal domain.Goal, missing money.Money, from time.Time) (part, byDay *money.Money, err error) {
 	if !goal.TargetDate.IsZero() {
-		amount, err := Part(missing.Amount, MonthsLeft(from, goal.TargetDate))
+		growth, err := goalinterest.Return(goal.ExpectedReturnBips)
+		if err != nil {
+			return nil, nil, err
+		}
+		had, err := money.Sub(goal.TargetAmount.Amount, missing.Amount)
+		if err != nil {
+			return nil, nil, err
+		}
+		amount, err := Least(had, goal.TargetAmount.Amount, MonthsLeft(from, goal.TargetDate), growth)
 		if err != nil {
 			return nil, nil, err
 		}

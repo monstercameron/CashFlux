@@ -1377,7 +1377,7 @@ type Goal struct {
 	// flat monthly assignment. Optional/additive — existing goals load with zero.
 	MonthlyContribution money.Money `json:"monthlyContribution,omitempty"`
 	// ExpectedReturnBips is the expected annual return on this goal's balance in
-	// basis points (e.g. 700 = 7.00% APR), for an investment/long-horizon goal where
+	// basis points (e.g. 700 = 7% more after a year), for an investment/long-horizon goal where
 	// compounding materially changes the completion date. When > 0 the goal projects
 	// its completion by growing the balance at this rate plus monthly contributions;
 	// zero means no growth assumed (the default — a plain savings goal). The rate is

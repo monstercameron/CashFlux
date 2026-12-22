@@ -30,21 +30,21 @@ type sharing struct {
 	in    look
 	out   Proposal
 	left  map[string]int64 // what each account can still give
+	free  int64            // what all of them together can, in the household's currency
 	given []money.Money
 }
 
 func (in look) proposal(asked ProposalAsk, k today) (Proposal, error) {
 	p := &sharing{in: in, left: map[string]int64{}, out: Proposal{Plan: Plan{ID: asked.ID, Stamps: map[string]kernel.Stamp{}}}}
 	accounts := in.Holders()
-	var free []money.Money
 	for _, a := range accounts {
 		p.left[a.ID] = a.Free.Amount
-		free = append(free, a.Free)
 	}
 	var err error
-	if p.out.Free, err = in.sum(free...); err != nil {
+	if p.out.Free, err = in.FreeForGoals(); err != nil {
 		return p.out, err
 	}
+	p.free = p.out.Free.Amount.Amount
 	var rows []goalplan.Goal
 	view := View{MemberID: asked.MemberID}
 	for _, g := range in.Goals {
@@ -60,6 +60,9 @@ func (in look) proposal(asked ProposalAsk, k today) (Proposal, error) {
 		// What a person typed stays as it is, so the others get what is left after it.
 		if typed := asked.Amounts[g.ID]; typed != nil && places[i] != nil && typed.IsPositive() {
 			p.left[places[i].ID] -= min(typed.Amount, max(p.left[places[i].ID], 0))
+			if _, err := p.within(*typed); err != nil {
+				return p.out, err
+			}
 		}
 	}
 	short := false
@@ -109,14 +112,34 @@ func (p *sharing) row(g goalplan.Goal, a saving.Account, asked ProposalAsk) (Pro
 	if err != nil {
 		return row, nil // without a rate nothing can be proposed there
 	}
-	gets := min(need.Amount, max(p.left[a.ID], 0))
-	row.Less = gets < need.Amount
-	if gets == 0 {
+	gets, err := p.within(money.New(min(need.Amount, max(p.left[a.ID], 0)), a.Currency))
+	if err != nil {
+		return row, err
+	}
+	row.Less = gets.Amount < need.Amount
+	if gets.IsZero() {
 		return row, nil
 	}
-	p.left[a.ID] -= gets
-	row.Amount = ptr(money.New(gets, a.Currency))
-	return row, p.give(g.ID, a.ID, *row.Amount)
+	p.left[a.ID] -= gets.Amount
+	row.Amount = &gets
+	return row, p.give(g.ID, a.ID, gets)
+}
+
+// within lowers an amount to what is free in all accounts together, and takes it off that. An amount
+// without a rate is in no sum, so it stays as it is.
+func (p *sharing) within(amount money.Money) (money.Money, error) {
+	value, err := p.in.Value(amount)
+	if err != nil || value == nil {
+		return amount, err
+	}
+	if value.Amount > p.free {
+		value.Amount = p.free
+		if amount, err = convertDown(*value, amount.Currency, p.in.Rates); err != nil {
+			return amount, err
+		}
+	}
+	p.free -= value.Amount
+	return amount, nil
 }
 
 // convertDown converts an amount so that it is never worth more than before: a goal must not get
@@ -191,6 +214,9 @@ func (p *sharing) roundUp(rows []goalplan.Goal, places []*saving.Account, asked 
 	there, err := p.in.Rates.Convert(*amount, places[i].Currency)
 	if err != nil || !there.IsPositive() || there.Amount > p.left[places[i].ID] {
 		return nil
+	}
+	if value, err := p.in.Value(there); err != nil || value != nil && value.Amount > p.free {
+		return err
 	}
 	p.out.RoundUp = &RoundUp{GoalID: rows[i].ID, Goal: rows[i].Name, Amount: *amount, Included: !asked.WithoutRoundUps}
 	if asked.WithoutRoundUps {

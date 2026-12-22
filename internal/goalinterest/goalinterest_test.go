@@ -70,14 +70,45 @@ func TestProject(t *testing.T) {
 	}
 }
 
-// An expected return stays a nominal rate: 12% a year is 1% a month.
-func TestReturnIsAddedInTwelfths(t *testing.T) {
-	r, err := Return(1200)
+// A person who expects 6% has 6% more after a year, and not the 6.17% that twelve twelfths make (#733).
+func TestAReturnIsWhatAWholeYearBrings(t *testing.T) {
+	one, err := money.NewRate(1, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p := project(t, 1_000_000, 0, 1_020_100, r); p.Months != 2 || p.FinalMinor != 1_020_100 {
-		t.Errorf("two months at 12%%: %+v", p)
+	for _, tc := range []struct {
+		bips        int
+		from, after int64
+	}{
+		{600, 90_000_000_000_000_00, 95_400_000_000_000_00}, // $90 trillion, to the cent
+		{1, 90_000_000_000_000_00, 90_009_000_000_000_00},
+		{725, 10_000_00, 10_725_00},
+		{3000, 1_00, 1_30},
+		{0, 10_000_00, 10_000_00},
+	} {
+		month, err := Return(tc.bips)
+		if err != nil {
+			t.Fatal(err)
+		}
+		year, err := month.Add(one).Pow(12)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := year.Of(tc.from, money.RoundHalfAwayFromZero); err != nil || got != tc.after {
+			t.Errorf("%d hundredths of a percent on %d for a year: %d, %v, want %d", tc.bips, tc.from, got, err, tc.after)
+		}
+	}
+	// $100,000 double at 6% in 143 months: 1.06^(143/12) is 2.0025 and 1.06^(142/12) is 1.9928. With a
+	// twelfth of 6% a month it was 139.
+	month, err := Return(600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := project(t, 100_000_00, 0, 200_000_00, month); !p.Reached || p.Months != 143 {
+		t.Errorf("doubled after %+v", p)
+	}
+	if _, err := Return(-10_001); !errors.Is(err, money.ErrInvalidRate) {
+		t.Errorf("a return that takes more than everything: %v", err)
 	}
 }
 

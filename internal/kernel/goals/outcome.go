@@ -98,7 +98,7 @@ func (in look) compare(after look, goal domain.Goal) (Outcome, error) {
 	}
 	out := Outcome{}
 	if !g.TargetDate.IsZero() {
-		out.Monthly = g.ByDay
+		out.Monthly, out.Flat = g.ByDay, g.Flat
 	}
 	if after.judged && g.Active() {
 		if over := g.Part.Amount - after.gets[g.ID].Amount; over > 0 { // neither is below zero

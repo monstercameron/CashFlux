@@ -43,28 +43,43 @@ type Projection struct {
 }
 
 // Yield returns the interest of one month for a yield (APY) in percent. A yield is what a balance
-// earns in a whole year with interest on interest (Regulation DD, Appendix A), so a month grows by
-// its twelfth root and not by a twelfth of it.
+// earns in a whole year with interest on interest (Regulation DD, Appendix A).
 func Yield(apy float64) (money.Rate, error) {
 	year, err := money.Growth(apy)
 	if err != nil {
 		return money.Rate{}, err
 	}
+	return ofMonth(year)
+}
+
+// Return returns the interest of one month for an expected yearly return in hundredths of a percent:
+// 600 is 6%, and a balance is 6% larger after a year (docs/adr/0002-money.md has an example). A lender's
+// rate is not one of these: it is a twelfth for each month.
+func Return(bips int) (money.Rate, error) {
+	part, err := money.NewRate(int64(bips), 10_000)
+	if err != nil {
+		return money.Rate{}, err
+	}
+	whole, err := money.NewRate(1, 1)
+	if err != nil {
+		return money.Rate{}, err
+	}
+	return ofMonth(whole.Add(part))
+}
+
+// ofMonth returns the interest of one month for what a year multiplies a balance by. A month grows by
+// the twelfth root of that and not by a twelfth, so that twelve months make the year. money.Rate.Root
+// cuts the root after 30 decimals.
+func ofMonth(year money.Rate) (money.Rate, error) {
 	month, err := year.Root(12)
 	if err != nil {
 		return money.Rate{}, err
 	}
-	one, err := money.NewRate(-1, 1)
+	less, err := money.NewRate(-1, 1)
 	if err != nil {
 		return money.Rate{}, err
 	}
-	return month.Add(one), nil
-}
-
-// Return returns the interest of one month for an expected annual return in hundredths of a
-// percent, which goals keep as a nominal rate: 700 is 7% a year, added in twelve equal parts.
-func Return(bips int) (money.Rate, error) {
-	return money.NewRate(int64(bips), 10_000*12)
+	return month.Add(less), nil
 }
 
 // Project saves monthlyMinor every month, the first time right away, and adds a month's interest

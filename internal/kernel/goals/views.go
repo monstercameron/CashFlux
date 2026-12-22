@@ -75,8 +75,8 @@ const (
 	// the first of the month, for the goals of the view, less what was taken out.
 	Done Case = "done"
 	// Lacking means that the goals still need more this month than is free in all accounts. Amount
-	// is the difference. In this case and the next two Free is what is free in all accounts that can
-	// hold money for goals, in the household's currency; Amount.Missing names what it leaves out.
+	// is the difference. In this case and the next two Free is what is free in the whole household, as
+	// in Proposal.Free, in its currency; Amount.Missing names what it leaves out.
 	Lacking Case = "lacking"
 	// Open means that nothing was set aside yet this month. Amount is what the goals still need.
 	Open Case = "open"
@@ -245,6 +245,12 @@ type Row struct {
 	Since time.Time
 	// Monthly is the month's part, and for a paused goal the one after the pause. Nil without one.
 	Monthly *money.Money
+	// Growth is what the goal counts on a year, in hundredths of a percent, when Monthly is less because
+	// of it, and Flat what Monthly would be without it. Growth is a hope and no payment, so a page that
+	// shows Monthly says both. Zero and nil for a goal that names no growth, has no day, or has an amount
+	// a month of its own.
+	Growth int
+	Flat   *money.Money
 	// Finish is the first day of the month in which a goal about money is reached. An active one gets
 	// its part of what is left in a month, after the goals before it, and what one of those no longer
 	// needs goes to the next; the first payment is that of this month. A paused one gets its part from
@@ -343,7 +349,9 @@ type Holder struct {
 
 // Place is an account with what goals have set aside there.
 type Place struct {
-	// AccountID and Account are empty for money that is not tied to an account.
+	// AccountID and Account are empty for what goals with a usual account have, without being set aside
+	// in any. A goal that names no account, or a debt it pays off, is not in it: nobody knows of such
+	// money, and what was paid off is spent. Goal.Loose has it.
 	AccountID, Account string
 	// Amount is what the goals of the view have there; its parts are Goals.
 	Amount kernel.Total

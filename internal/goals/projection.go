@@ -27,7 +27,7 @@ type GrowthProjection struct {
 	MonthsNoGrowth int
 }
 
-// ProjectWithGrowth projects a goal at annualBips (700 = 7% a year, a twelfth of it each month).
+// ProjectWithGrowth projects a goal at annualBips (700 = 7% in a whole year).
 // The first amount is saved at `from`, as in Project, so without a return both give the same date.
 func ProjectWithGrowth(currentMinor, targetMinor, monthlyMinor int64, annualBips int, from time.Time) GrowthProjection {
 	var out GrowthProjection

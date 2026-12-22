@@ -126,6 +126,9 @@ func (in look) row(goal domain.Goal) (Row, error) {
 	g, _ := in.Goal(goal.ID)
 	row.Target, row.Missing = ptr(goal.TargetAmount), g.Missing
 	row.Since, row.Monthly = addedOn(goal), g.Part
+	if g.Flat != nil && !goal.MonthlyContribution.IsPositive() && g.Flat.Amount > g.ByDay.Amount {
+		row.Growth, row.Flat = goal.ExpectedReturnBips, g.Flat
+	}
 	way, err := in.going(g)
 	if err != nil {
 		return row, err
@@ -267,7 +270,7 @@ func (in look) opening(view View, shown []domain.Goal, members []domain.Member) 
 
 // month answers what the active goals still need this month.
 func (in look) month(out *Opening, about, active, unknown []goalplan.Goal) error {
-	var have, target, needs, aside, free []money.Money
+	var have, target, needs, aside []money.Money
 	parts := false
 	for _, g := range active {
 		have, target, needs = append(have, g.Have), append(target, g.TargetAmount), append(needs, g.Needs)
@@ -275,9 +278,6 @@ func (in look) month(out *Opening, about, active, unknown []goalplan.Goal) error
 	}
 	for _, g := range about {
 		aside = append(aside, g.Aside)
-	}
-	for _, a := range in.Holders() {
-		free = append(free, a.Free)
 	}
 	total := func(amounts []money.Money) (kernel.Total, error) {
 		sum, err := in.sum(amounts...)
@@ -304,7 +304,7 @@ func (in look) month(out *Opening, about, active, unknown []goalplan.Goal) error
 	if err != nil {
 		return err
 	}
-	there, err := in.sum(free...)
+	there, err := in.FreeForGoals()
 	if err != nil {
 		return err
 	}
@@ -498,7 +498,7 @@ func (in look) places(view View) ([]Place, error) {
 				add(goal, a.AccountID, a.Amount)
 			}
 		}
-		if view.AccountID == "" && !goal.Archived {
+		if view.AccountID == "" && !goal.Archived && in.SavedSomewhere(goal) {
 			add(goal, "", inPlace(goal, ""))
 		}
 	}

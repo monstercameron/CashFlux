@@ -221,6 +221,28 @@ func (b Book) Holders() []Account {
 	return out
 }
 
+// FreeForGoals is what the household can still set aside for goals this month: what ToSpend leaves, with
+// what the goals ask for, which it takes off, added again. It is never below zero. It can be less than
+// the Free of all accounts together, because a bill can be due that names none of them.
+func (b Book) FreeForGoals() (kernel.Total, error) {
+	spend, err := b.ToSpend(View{})
+	if err != nil {
+		return kernel.Total{}, err
+	}
+	out := spend.Left
+	if out.Amount, err = spend.Left.Amount.Add(spend.Goals.Amount); err == nil && out.Amount.IsNegative() {
+		out.Amount = money.Zero(out.Amount.Currency)
+	}
+	return out, err
+}
+
+// SavedSomewhere reports whether what a goal is said to have in no account is money that somebody has:
+// the goal names the account it saves in, and that is no debt. What was paid off a loan is spent.
+func (b Book) SavedSomewhere(goal domain.Goal) bool {
+	account, ok := b.Account(goal.AccountID)
+	return ok && account.Class != domain.ClassLiability
+}
+
 // Shares gives what is left in a month to the active goals in their order, each up to its part, and
 // returns what each gets, by goal and in its currency. known is false without a usual month.
 func (b Book) Shares() (gets map[string]money.Money, known bool, err error) {
