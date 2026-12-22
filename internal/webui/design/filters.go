@@ -65,9 +65,11 @@ var (
 		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-xs) var(--fw-space-sm)"))
 	}}
 	// searchRowStyle lines the controls up at their lower edge: a field without a label in view
-	// keeps a gap above it.
+	// keeps a gap above it. Beside tabs the field gives way, because a flex line breaks before anything
+	// in it shrinks. A phone has the row to itself and may need two lines for large text.
 	searchRowStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: end; gap: var(--fw-space-xs) var(--fw-space-sm)"))
+		return css.Style(css.Decls("display: flex; align-items: end; gap: var(--fw-space-xs) var(--fw-space-sm)"),
+			css.Media(ds.BelowMD, css.Decls("flex-wrap: wrap")))
 	}}
 	fieldAndButtonStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--fw-space-sm)"))
