@@ -1,0 +1,228 @@
+// SPDX-License-Identifier: MIT
+
+package kernel
+
+import (
+	"encoding/json"
+	"strings"
+)
+
+// Each area keeps the lines of its own records and named values in this file, and adds one in the
+// commit that brings a new field or name.
+
+// parts says what the history records about one kind of record. A part in none of the lists is
+// treated as hidden, and a test of this package fails until somebody decides about it.
+type parts struct {
+	// name are the parts that name a record, in the order they are tried.
+	name string
+	// kept are the parts recorded with their values.
+	kept string
+	// hidden are the parts that are only recorded as changed: keys, tokens, passcodes and the
+	// addresses of services. History goes into exports, backups and sync.
+	hidden string
+	// view are the parts that only concern how somebody looks at things, or that the app keeps for
+	// itself. They are not recorded, and undoing leaves them alone.
+	view string
+}
+
+// allView marks a kind of record that is not in the history at all.
+var allView = parts{view: "*"}
+
+// recorded holds the parts of every kind of record, by table. The names are those of the stored form.
+var recorded = map[string]parts{
+	"members":            {name: "name", kept: "id color isDefault role prefs custom"},
+	"accounts":           {name: "name", kept: "id ownerId ownershipShares scope class type institution mask institutionId docRefs beneficiaryNote currency openingBalance liabilitySign debtRepair balanceAsOf varName creditLimit interestRateApr minPayment paymentIncludes dueDayOfMonth termMonths originationDate statementDay lender includeInPayoff apy expectedReturnApr liquidityScore stabilityScore lockUntil monthlySavings revalueDays reconciliations freshnessExempt freshnessSnoozeUntil excludeFromNetWorth archived custom notes"},
+	"accountgroups":      {name: "name", kept: "id accountIds order varName"},
+	"institutions":       {name: "name", kept: "id color icon supportPhone supportUrl note"},
+	"balance_snapshots":  {kept: "id accountId balanceMinor currency asOf debtMark"},
+	"categories":         {name: "name", kept: "id kind color parentId deductible taxLine categoryClass custom"},
+	"transactions":       {name: "payee desc", kept: "id accountId date categoryId amount splits transferAccountId transferGroupId cleared clearedAt tags memberIds memberId sourceDocId source attachments custom reviewed excludeFromReports balanceCheckpointAt note holdingId goalId billAccountId subscriptionName debtMark"},
+	"txnlinks":           {kept: "id kind txnIds amount note enteredTotal recurringId occurrenceDate eventId createdAt"},
+	"payeealiases":       {name: "display", kept: "id rawPayee createdAt history"},
+	"rules":              {name: "RenameDesc Match", kept: "ID SetCategoryID SetTags SetBillAccountID SetMemberID SetReviewed SetExcludeFromReports Order Conditions HitCount LastRunAt"},
+	"documents":          {name: "filename", kept: "id kind uploadedAt accountId memberId status extracted rowCount skippedCount duplicateCount failedCount rowsLinked checkpointId"},
+	"recurring":          {name: "label", kept: "id amount cadence nextDue dueDay accountId categoryId autopost autopay smoothIntoBudgets paused service provider"},
+	"subcancellations":   {name: "subName", kept: "id cancelledOn"},
+	"subignores":         {name: "subName", kept: "id ignoredOn"},
+	"budgets":            {name: "name", kept: "id scope ownerId categoryId period limit trackingOnly rollover rolloverStart limitHistory effectiveFrom methodology custom varName recurringCover coveredAt categoryIds trackedTags notes periodBoosts periodTopups periodNotes targetKind targetAmount targetDate linkedGoalId direction rolloverCapPeriods targetSnoozedUntil"},
+	"goals":              {name: "name", kept: "id scope ownerId targetAmount currentAmount targetDate accountId createdAt kind doneAt habitCadence habitTarget checkIns archived priority fundingOrder isSinkingFund categoryId custom varName contributions contributionHistory monthlyContribution expectedReturnBips accountIds budgetIds allocations spent moves finishedOn idea reviewCadence lastReviewedAt goalImageArtifactId pausedUntil pauses pledges essentialBasisMinor notes"},
+	"earmarks":           {name: "note", kept: "id destinationId destinationKind amount currency createdAt"},
+	"allocprofiles":      {name: "name", kept: "id returns stability liquidity debtReduction goalProgress"},
+	"plans":              {name: "name", kept: "id horizonMonths startBalance items annualReturnPct"},
+	"events":             {name: "name", kept: "id start end note icon createdAt"},
+	"sweeprules":         {kept: "id sourceAccountId destAccountId keepMinor cadence lastProposed enabled minSweepMinor"},
+	"debt_payment_links": {kept: "id transactionIds debtAccountId currency principalMinor interestMinor feesMinor escrowMinor estimated method source createdRevision createdAt"},
+	"debt_payee_rules":   {name: "payee", kept: "id workspaceId debtAccountId sourceAccountId createdAt"},
+	"holdings":           {name: "name ticker", kept: "id accountId shares costBasisMinor currentPriceMinorPerShare assetClass securityType sector region lots priceAsOf expenseRatioBps currency price costKnown yearlyFee"},
+	"realizedsales":      {name: "name ticker", kept: "id accountId holdingId date shares proceedsMinor basisMinor gainMinor shortTermGainMinor longTermGainMinor method currency costUnknown used undatedGainMinor closed"},
+	"sharedexpenses":     {name: "desc", kept: "id date payerId shares custom"},
+	"settlements":        {kept: "id fromId toId amount date"},
+	"tasks":              {name: "title", kept: "id notes due status priority parentId relatedType relatedId memberId source custom recurrence anchorDay doneAt reminderLeadDays order resolve"},
+	"customfielddefs":    {name: "label", kept: "id entityType key type options required"},
+	"savedinsights":      {kept: "id text createdAt"},
+	"conversations":      allView, // the assistant keeps its own
+	"formulas":           {name: "name", kept: "id expr enabled"},
+	"custompages":        {name: "name", kept: "id slug icon order hidden layout widgets createdAt former opening"},
+	"placements":         allView,
+	"molecules":          {name: "name", kept: "formula doc title shown replaced"},
+	"artifacts":          {name: "name", kept: "id kind mime bytes blobRef columns rows size createdAt"},
+	"workflows":          {name: "name", kept: "id enabled trigger condition actions"},
+	"workflowruns":       {kept: "id workflowId at dryRun matched effects"},
+	settingsTable: {
+		kept:   "defaultAccountId baseCurrency fxRates fxUpdatedAt openAiModel openAiReasoningEffort freshnessOverrides budgetMethodology flexBudget payoffBaseline aiSpendCapUsd",
+		hidden: "openAiKey openAiBaseUrl",
+		view:   "music aiSpend",
+	},
+}
+
+// recordedValues holds the same for named values, by the start of their name. The longest one counts.
+// A value with a list of its own is a JSON object and is recorded part by part.
+var recordedValues = map[string]parts{
+	"cashflux:prefs": {
+		kept: "weekStart dateStyle backendDisabled aiDisabled aiProxyDisabled payCycleAnchor monthlyIncomeMinor budgetIncomeMode budgetPaycheckMinMinor budgetIncomeAvgMonths budgetIncomeCategoryIds budgetRolloverLeftover idleCashBenchmarkApr " +
+			"sweepEnabled sweepFromAccountId sweepToAccountId sweepBufferMinor sweepLastPeriod roundUpEnabled roundUpFromAccountId roundUpToAccountId roundUpGranularityMinor roundUpLastPeriod",
+		hidden: "serverMode serverUrl serverToken serverCsrf rememberAiKey",
+		view:   "theme accent compact scale motion connectionSegment",
+	},
+
+	"cashflux:occurrences:paid":      allKept,
+	"cashflux:keep":                  allKept,
+	"cashflux:allocate:config":       allKept,
+	"cashflux:invest:pools":          allKept,
+	"cashflux:saved-scopes":          allKept,
+	"cashflux:taxes":                 allKept,
+	"cashflux:tax-plan":              allKept,
+	"cashflux:report-snapshots":      allKept,
+	"cashflux:bills:smartconfig":     allKept,
+	"cashflux:planning:config":       allKept,
+	"cashflux:billmatch:refused":     allKept,
+	"cashflux:budgets:":              allKept,
+	"cashflux:budgets:sweepprompt":   allView,
+	"cashflux:review-resolutions":    allKept,
+	"cashflux:rulesuggest:dismissed": allKept,
+	"cashflux:tasksuggest:dismissed": allKept,
+	"cashflux:subs:confirmed":        allKept,
+	"cashflux:rhythm-detect-pins":    allKept,
+	"cashflux:rebalance-targets":     allKept,
+	"cashflux:benchmark-series":      allKept,
+	"cashflux:debt:config":           allKept,
+	"cashflux:goals:roundupconfig":   allKept,
+	"cashflux:txntemplates":          allKept,
+	"cashflux:gone:":                 allKept,
+	"cashflux:notify:routes":         allKept,
+	"cashflux:notify:ruleconfig":     allKept,
+	"cashflux:backupCadence":         allKept,
+	"recurring-occurrence:":          allKept,
+	"regularSpendOverrides.v1":       allKept,
+	"plan.framework":                 allKept,
+	"plan.q.":                        allKept,
+
+	"cashflux:accounts-grouping":    allView,
+	"cashflux:reports":              allView, // what each member chose and saved for themselves
+	"cashflux:report-range":         allView,
+	"cashflux:saved-reports":        allView,
+	"cashflux:smart-settings":       allView, // what the app found and when, and which hints are on
+	"cashflux:acct-grp-collapsed:":  allView,
+	"cashflux:reconcile:draft:":     allView, // a form that is not finished
+	"cashflux:layout":               allView,
+	"cashflux:board":                allView,
+	"cashflux:dash-preset":          allView,
+	"cashflux:hidden-widgets":       allView,
+	"cashflux:widget-config":        allView,
+	"cashflux:freshness-dismissals": allView,
+	"cashflux:visit:":               allView,
+	"cashflux:onboard-dismissed":    allView,
+	"cashflux:import-wip":           allView,
+	"cashflux:networth:config":      allView,
+	"cashflux:networth-view":        allView,
+	"cashflux:notify:feed":          allView,
+	"cashflux:notify:delivered":     allView,
+	"cashflux:notify:lastSeen":      allView,
+	"cashflux:notifhistory":         allView,
+	"cashflux:wins-seen":            allView,
+	"cashflux:health:trend":         allView,
+	"cashflux:lastBackupAt":         allView,
+	"cashflux:todo-views":           allView,
+	"cashflux:saved-txn-views":      allView,
+}
+
+// allKept marks a named value that is recorded as a whole.
+var allKept = parts{kept: "*"}
+
+// recordedAs is parts in the form the recorder works with.
+type recordedAs struct {
+	known bool
+	name  []string
+	// whole is set for a value that is recorded in one piece, and skip for what is left out.
+	whole, skip        bool
+	kept, hidden, view map[string]bool
+	// plain means that every part is kept, so that the check of a record is that of its stored form.
+	plain bool
+}
+
+func (p parts) read() recordedAs {
+	set := func(list string) map[string]bool {
+		out := make(map[string]bool)
+		for part := range strings.FieldsSeq(list) {
+			out[part] = true
+		}
+		return out
+	}
+	r := recordedAs{known: true, name: strings.Fields(p.name), whole: p.kept == "*", skip: p.view == "*", kept: set(p.kept + " " + p.name), hidden: set(p.hidden), view: set(p.view)}
+	r.plain = p.hidden == "" && p.view == ""
+	return r
+}
+
+var recordedTables = func() map[string]recordedAs {
+	out := make(map[string]recordedAs, len(recorded))
+	for table, p := range recorded {
+		out[table] = p.read()
+	}
+	return out
+}()
+
+// recordedOf returns what the history records about a record or a named value.
+func recordedOf(table, id string) recordedAs {
+	if table == historyTable {
+		return allView.read()
+	}
+	if table != Values.table && table != SettingValues.table {
+		return recordedTables[table]
+	}
+	longest := ""
+	for name := range recordedValues {
+		if len(name) > len(longest) && strings.HasPrefix(id, name) {
+			longest = name
+		}
+	}
+	if longest == "" {
+		return recordedAs{}
+	}
+	return recordedValues[longest].read()
+}
+
+// isValue reports whether a table holds named text values.
+func isValue(table string) bool { return table == Values.table || table == SettingValues.table }
+
+// partsOf splits a stored record into its parts. A named value that is recorded as a whole, or that
+// is no JSON object, is one part without a name.
+func partsOf(table string, as recordedAs, raw json.RawMessage) (map[string]json.RawMessage, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	if isValue(table) {
+		var text string
+		if err := json.Unmarshal(raw, &text); err != nil {
+			return nil, err
+		}
+		if as.whole || !as.known {
+			return map[string]json.RawMessage{"": raw}, nil
+		}
+		raw = json.RawMessage(text)
+	}
+	var out map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}

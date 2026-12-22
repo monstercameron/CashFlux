@@ -3,6 +3,9 @@
 package kernel
 
 import (
+	"encoding/json"
+
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/rules"
@@ -63,6 +66,66 @@ var (
 	Workflows        = Collection[workflow.Workflow]{"workflows", func(v workflow.Workflow) string { return v.ID }}
 	WorkflowRuns     = Collection[workflow.Run]{"workflowruns", func(v workflow.Run) string { return v.ID }}
 )
+
+// rewriters bring a stored record into the form Put gives it, by table. Every collection is here.
+var rewriters = map[string]func(raw json.RawMessage) (json.RawMessage, error){
+	settingsTable:          rewriter(household),
+	Members.table:          rewriter(Members),
+	Accounts.table:         rewriter(Accounts),
+	AccountGroups.table:    rewriter(AccountGroups),
+	Institutions.table:     rewriter(Institutions),
+	BalanceSnapshots.table: rewriter(BalanceSnapshots),
+	Categories.table:       rewriter(Categories),
+	Transactions.table:     rewriter(Transactions),
+	TxnLinks.table:         rewriter(TxnLinks),
+	PayeeAliases.table:     rewriter(PayeeAliases),
+	Rules.table:            rewriter(Rules),
+	Documents.table:        rewriter(Documents),
+	Recurring.table:        rewriter(Recurring),
+	Cancellations.table:    rewriter(Cancellations),
+	Ignores.table:          rewriter(Ignores),
+	Budgets.table:          rewriter(Budgets),
+	Goals.table:            rewriter(Goals),
+	Earmarks.table:         rewriter(Earmarks),
+	AllocProfiles.table:    rewriter(AllocProfiles),
+	Plans.table:            rewriter(Plans),
+	Events.table:           rewriter(Events),
+	SweepRules.table:       rewriter(SweepRules),
+	DebtPayments.table:     rewriter(DebtPayments),
+	DebtPayeeRules.table:   rewriter(DebtPayeeRules),
+	Holdings.table:         rewriter(Holdings),
+	RealizedSales.table:    rewriter(RealizedSales),
+	SharedExpenses.table:   rewriter(SharedExpenses),
+	Settlements.table:      rewriter(Settlements),
+	Tasks.table:            rewriter(Tasks),
+	CustomFields.table:     rewriter(CustomFields),
+	SavedInsights.table:    rewriter(SavedInsights),
+	Conversations.table:    rewriter(Conversations),
+	Formulas.table:         rewriter(Formulas),
+	CustomPages.table:      rewriter(CustomPages),
+	Placements.table:       rewriter(Placements),
+	Molecules.table:        rewriter(Molecules),
+	Artifacts.table:        rewriter(Artifacts),
+	Workflows.table:        rewriter(Workflows),
+	WorkflowRuns.table:     rewriter(WorkflowRuns),
+}
+
+func rewriter[T any](c Collection[T]) func(json.RawMessage) (json.RawMessage, error) {
+	return func(raw json.RawMessage) (json.RawMessage, error) {
+		value, err := decode[T](c.table, "", raw)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(value)
+	}
+}
+
+// historyTable is where the history is kept.
+const historyTable = "audit_log"
+
+// History is what has been done to the dataset. Commands do not write to it: the kernel adds an
+// entry for each of them.
+var History = Collection[auditlog.Entry]{historyTable, func(v auditlog.Entry) string { return v.ID }}
 
 // settingsRow is the table and id of the single household settings record.
 const (

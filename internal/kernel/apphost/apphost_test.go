@@ -175,7 +175,12 @@ func TestIdentityObserversAndAreas(t *testing.T) {
 	if _, err := h.Kernel.Undo(t.Context(), receipt); err != nil {
 		t.Fatal(err)
 	}
-	if after, err := app.Store().Snapshot(); err != nil || !reflect.DeepEqual(before, after) {
+	after, err := app.Store().Snapshot()
+	if len(after.AuditEntries) != len(before.AuditEntries)+2 { // removing and undoing are both in the history
+		t.Errorf("%d entries became %d", len(before.AuditEntries), len(after.AuditEntries))
+	}
+	before.AuditEntries, after.AuditEntries = nil, nil
+	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatalf("undo did not restore the dataset: %v", err)
 	}
 	app.SetActiveRoleFunc(func() domain.MemberRole { return domain.RoleViewer })

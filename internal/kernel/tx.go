@@ -218,21 +218,3 @@ func Deltas[T any](tx *Tx, c Collection[T]) ([]Delta[T], error) {
 	}
 	return out, nil
 }
-
-// reverse stages the opposite of changes, provided each record is still as they left it.
-func (tx *Tx) reverse(changes []Change) error {
-	tx.reversing = true
-	for _, change := range changes {
-		current, err := tx.record(change.Table, change.ID)
-		if err != nil {
-			return err
-		}
-		if !sameRecord(current, change.After) {
-			return recordError(ErrConflict, change.Table, change.ID)
-		}
-		if err := tx.stage(change.Table, change.ID, change.Before); err != nil {
-			return err
-		}
-	}
-	return nil
-}

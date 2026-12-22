@@ -1,9 +1,19 @@
 The exported API of internal/kernel. Written by: go run ./tools/kernelgate -update
 
 const Automatic
+const CauseAssistant
+const CauseImport
+const CauseRule
+const CauseWorkflow
+const ChangedSince
 const EditOwn
 const EditRecords
+const InUse
 const ManageMembers
+const NoObstacle
+const NoValues
+const ProblemUndo
+const TooOld
 func (c Collection[T]) ID(value T) string
 func (c Collection[T]) Table() string
 func (e *InvalidError) Error() string
@@ -12,7 +22,9 @@ func (k *Kernel) Actor() Actor
 func (k *Kernel) Allows(needs Access) bool
 func (k *Kernel) Do(ctx context.Context, cmd Command) (Receipt, error)
 func (k *Kernel) Now() time.Time
+func (k *Kernel) Reverse(ctx context.Context, entryID string, agree func(tx *Tx, reversal Reversal) error) (Receipt, error)
 func (k *Kernel) Today() time.Time
+func (k *Kernel) TrimHistory(ctx context.Context) (Receipt, error)
 func (k *Kernel) Undo(ctx context.Context, receipt Receipt) (Receipt, error)
 func (p *Problems) Add(field, code string, args ...any)
 func (p *Problems) Err() error
@@ -25,11 +37,13 @@ func (tx *Tx) Context() context.Context
 func (tx *Tx) Notify(code string, args ...any)
 func (tx *Tx) Now() time.Time
 func (tx *Tx) Today() time.Time
+func AccessOf(entry auditlog.Entry, who Actor) Access
 func ByID[T any](r Reader, c Collection[T]) (map[string]T, error)
 func ClearValue(tx *Tx, space Keyspace, name string) error
 func Create[T any](tx *Tx, c Collection[T], value T, ignoring ...func(*T)) error
 func Delete[T any](tx *Tx, c Collection[T], id string) (bool, error)
 func Deltas[T any](tx *Tx, c Collection[T]) ([]Delta[T], error)
+func Describe(changes []Change) auditlog.Changes
 func Get[T any](r Reader, c Collection[T], id string) (T, bool, error)
 func List[T any](r Reader, c Collection[T]) ([]T, error)
 func New(cfg Config) (*Kernel, error)
@@ -40,15 +54,23 @@ func Put[T any](tx *Tx, c Collection[T], value T) error
 func Query[T any](ctx context.Context, k *Kernel, read func(Reader) (T, error)) (T, error)
 func RequireStamp[T any](r Reader, c Collection[T], id string, stamp Stamp) (T, error)
 func Require[T any](r Reader, c Collection[T], id string) (T, error)
+func ReversalOf(r Reader, now time.Time, entryID string) (Reversal, error)
 func SetValue(tx *Tx, space Keyspace, name, value string) error
 func Settings(r Reader) (settings.Settings, error)
 func StampOf[T any](r Reader, c Collection[T], id string) (Stamp, error)
+func Through(ctx context.Context, cause Cause) context.Context
 func Value(r Reader, space Keyspace, name string) (string, bool, error)
 type Access uint8
 type Actor struct {
 MemberIDstring
 Roledomain.MemberRole
 }
+type Cause struct {
+KindCauseKind
+// ID is the rule, workflow or file, if there is one.
+IDstring
+}
+type CauseKind string
 type Change struct {
 Tablestring
 IDstring
@@ -68,6 +90,10 @@ Namestring
 NeedsAccess
 // Plan stages the command's records. It may run more than once.
 Planfunc(tx *Tx) error
+
+// undoes are the entries that an undo takes back, or the undo that is reversed when putsBack.
+undoes[]string
+putsBackbool
 }
 type Config struct {
 StorageStorage
@@ -114,6 +140,9 @@ verifybool
 cachecache
 
 commandssync.Mutex
+// entryAt is the time of the last entry. Two commands never have the same, so that the history
+// is in the order things happened.
+entryAttime.Time
 
 notifyMusync.Mutex
 pending[]Receipt
@@ -127,6 +156,7 @@ Args[]any
 type Observer interface {
 Committed(ctx context.Context, receipt Receipt)
 }
+type Obstacle string
 type Problem struct {
 Fieldstring
 Codestring
@@ -145,12 +175,29 @@ Commandstring
 Attime.Time
 Changes[]Change
 Notices[]Notice
+// EntryID is the command's entry in the history. It is empty for a command that changed only how
+// somebody looks at things.
+EntryIDstring
 
 needsAccess
+// takesBack says that the command was an undo, so that undoing it puts something back.
+takesBackbool
 }
 type Record struct {
 IDstring
 Datajson.RawMessage
+}
+type Reversal struct {
+// Entries are those that are taken back, newest first: the one that was asked for and every other
+// one that has to go with it. When PutsBack it is the one undo that is reversed.
+Entries[]auditlog.Entry
+PutsBackbool
+// Changes are what it writes.
+Changes[]Change
+// Obstacle says why it is not possible, and ObstacleTable and ObstacleID which record or entry
+// is in the way.
+ObstacleObstacle
+ObstacleTable, ObstacleIDstring
 }
 type Stamp string
 type Storage interface {
@@ -221,6 +268,7 @@ var ErrStale
 var Events
 var Formulas
 var Goals
+var History
 var Holdings
 var Ignores
 var Institutions

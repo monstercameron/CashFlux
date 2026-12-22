@@ -74,13 +74,14 @@ func (s *Store) Write(tb testing.TB, table, id string, value any) {
 	s.version++
 }
 
-// Dump returns a copy of the whole dataset, for comparing before and after.
+// Dump returns a copy of the whole dataset, for comparing before and after. The history is left out,
+// because an undo adds to it: read it with All.
 func (s *Store) Dump() map[string]map[string]string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := make(map[string]map[string]string)
 	for table, rows := range s.tables {
-		if len(rows) == 0 {
+		if len(rows) == 0 || table == kernel.History.Table() {
 			continue
 		}
 		out[table] = make(map[string]string, len(rows))

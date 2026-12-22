@@ -327,7 +327,7 @@ func TestReactionsCommitWithTheCommand(t *testing.T) {
 		c.Reactions = []kernel.Hook{{Name: "test.count", Tables: []string{"categories"}, Run: func(tx *kernel.Tx) error {
 			runs++
 			tx.Notify("test.counted", runs)
-			return kernel.SetValue(tx, kernel.Values, "last", "categories")
+			return kernel.SetValue(tx, kernel.Values, "plan.framework", "categories")
 		}}}
 	})
 	receipt, err := f.Do(t.Context(), put("test.put", category("a", "A")))
@@ -345,7 +345,7 @@ func TestReactionsCommitWithTheCommand(t *testing.T) {
 	if runs != 1 {
 		t.Fatalf("the reaction ran %d times, want 1", runs)
 	}
-	if _, ok := f.Store.Dump()["appkv"]["last"]; ok {
+	if _, ok := f.Store.Dump()["appkv"]["plan.framework"]; ok {
 		t.Fatal("undo left the reaction's record behind")
 	}
 }
@@ -468,9 +468,9 @@ func TestSettingsAndValues(t *testing.T) {
 	if _, err := f.Do(t.Context(), kernel.Command{Name: "test.settings", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
 		return errors.Join(
 			kernel.PutSettings(tx, settings.Settings{BaseCurrency: "EUR", OpenAIKey: "secret"}),
-			kernel.SetValue(tx, kernel.SettingValues, "a", "1"),
-			kernel.SetValue(tx, kernel.SettingValues, "b", "2"),
-			kernel.ClearValue(tx, kernel.SettingValues, "b"),
+			kernel.SetValue(tx, kernel.SettingValues, "plan.q.a", "1"),
+			kernel.SetValue(tx, kernel.SettingValues, "plan.q.b", "2"),
+			kernel.ClearValue(tx, kernel.SettingValues, "plan.q.b"),
 			kernel.ClearValue(tx, kernel.SettingValues, "never"),
 		)
 	}}); err != nil {
@@ -479,7 +479,7 @@ func TestSettingsAndValues(t *testing.T) {
 	if got := read(); got.BaseCurrency != "EUR" || got.OpenAIKey != "" {
 		t.Fatalf("got %+v", got)
 	}
-	for name, want := range map[string]string{"a": "1", "b": ""} {
+	for name, want := range map[string]string{"plan.q.a": "1", "plan.q.b": ""} {
 		got, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (string, error) {
 			value, ok, err := kernel.Value(r, kernel.SettingValues, name)
 			if ok != (want != "") {

@@ -4,6 +4,7 @@ package kernel
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -46,6 +47,10 @@ type Command struct {
 	Needs Access
 	// Plan stages the command's records. It may run more than once.
 	Plan func(tx *Tx) error
+
+	// undoes are the entries that an undo takes back, or the undo that is reversed when putsBack.
+	undoes   []string
+	putsBack bool
 }
 
 // Receipt says what a command changed. The zero value means nothing.
@@ -54,8 +59,13 @@ type Receipt struct {
 	At      time.Time
 	Changes []Change
 	Notices []Notice
+	// EntryID is the command's entry in the history. It is empty for a command that changed only how
+	// somebody looks at things.
+	EntryID string
 
 	needs Access
+	// takesBack says that the command was an undo, so that undoing it puts something back.
+	takesBack bool
 }
 
 // Changed reports whether anything was written.
@@ -74,6 +84,9 @@ type Kernel struct {
 	cache      cache
 
 	commands sync.Mutex
+	// entryAt is the time of the last entry. Two commands never have the same, so that the history
+	// is in the order things happened.
+	entryAt time.Time
 
 	notifyMu  sync.Mutex
 	pending   []Receipt
@@ -158,9 +171,10 @@ func (k *Kernel) run(ctx context.Context, cmd Command, actor Actor) (Receipt, er
 	k.commands.Lock()
 	defer k.commands.Unlock()
 	now := k.clock.Now()
+	draft := k.draft(cmd, now)
 	inside := context.WithValue(ctx, insideKey{}, true)
 	for range maxAttempts {
-		receipt, err := k.attempt(inside, cmd, actor, now)
+		receipt, err := k.attempt(inside, cmd, draft, actor, now)
 		if errors.Is(err, ErrStale) {
 			continue
 		}
@@ -174,7 +188,7 @@ func (k *Kernel) run(ctx context.Context, cmd Command, actor Actor) (Receipt, er
 	return Receipt{}, fmt.Errorf("%w (%s)", ErrBusy, cmd.Name)
 }
 
-func (k *Kernel) attempt(ctx context.Context, cmd Command, actor Actor, now time.Time) (Receipt, error) {
+func (k *Kernel) attempt(ctx context.Context, cmd Command, draft entryDraft, actor Actor, now time.Time) (Receipt, error) {
 	view, err := k.view(ctx)
 	if err != nil {
 		return Receipt{}, err
@@ -186,18 +200,36 @@ func (k *Kernel) attempt(ctx context.Context, cmd Command, actor Actor, now time
 	if err := view.checkUnchanged(); err != nil {
 		return Receipt{}, err
 	}
-	receipt := Receipt{Command: cmd.Name, At: now, Changes: tx.changes(), Notices: tx.notices, needs: cmd.Needs}
+	receipt := Receipt{Command: cmd.Name, At: now, Changes: tx.changes(), Notices: tx.notices, needs: cmd.Needs,
+		takesBack: len(cmd.undoes) > 0 && !cmd.putsBack}
 	if !receipt.Changed() {
 		return receipt, nil
 	}
 	if err := ctx.Err(); err != nil {
 		return Receipt{}, err
 	}
-	next, err := k.storage.Commit(ctx, view.base, receipt.Changes)
+	// The entry goes with the changes: without it they are not made.
+	stored := receipt.Changes
+	entry, ok, err := k.entry(tx, cmd, draft, stored)
 	if err != nil {
 		return Receipt{}, err
 	}
-	k.cache.advance(view.base, next, receipt.Changes)
+	if ok {
+		raw, err := json.Marshal(entry)
+		if err != nil {
+			return Receipt{}, fmt.Errorf("kernel: encode the history: %w", err)
+		}
+		receipt.EntryID = entry.ID
+		stored = append(slices.Clip(stored), Change{Table: historyTable, ID: entry.ID, After: raw})
+	}
+	next, err := k.storage.Commit(ctx, view.base, stored)
+	if err != nil {
+		return Receipt{}, err
+	}
+	if ok {
+		k.entryAt = entry.At
+	}
+	k.cache.advance(view.base, next, stored)
 	return receipt, nil
 }
 
@@ -272,18 +304,4 @@ func (k *Kernel) notify(ctx context.Context) {
 		}
 		k.notifyMu.Lock()
 	}
-}
-
-// Undo reverses a command. It changes nothing and returns ErrConflict if any record the command
-// wrote has been changed since. Reactions do not run; invariants do. Undoing the returned receipt
-// is a redo.
-func (k *Kernel) Undo(ctx context.Context, receipt Receipt) (Receipt, error) {
-	if !receipt.Changed() {
-		return Receipt{}, nil
-	}
-	return k.Do(ctx, Command{
-		Name:  receipt.Command + ".undo",
-		Needs: receipt.needs,
-		Plan:  func(tx *Tx) error { return tx.reverse(receipt.Changes) },
-	})
 }
