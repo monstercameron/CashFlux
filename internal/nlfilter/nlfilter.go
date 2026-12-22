@@ -240,7 +240,7 @@ func parseDates(orig, low []string, consumed []bool, now time.Time, weekStart ti
 			mark(i, i+1)
 			return 1
 		case "last month":
-			monthRange(dateutil.AddMonths(now, -1))
+			monthRange(dateutil.AddMonths(dateutil.MonthStart(now), -1))
 			mark(i, i+1)
 			return 1
 		case "this week":

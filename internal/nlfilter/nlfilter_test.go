@@ -157,3 +157,17 @@ func TestParseZeroContextUsesLocalCalendarDate(t *testing.T) {
 		})
 	}
 }
+
+// TestLastMonthOnTheLastDay (#674) checks that "last month" on the 31st is not the month it is in.
+func TestLastMonthOnTheLastDay(t *testing.T) {
+	for now, want := range map[time.Time][2]string{
+		time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC): {"2026-11-01", "2026-11-30"},
+		time.Date(2027, 3, 30, 0, 0, 0, 0, time.UTC):  {"2027-02-01", "2027-02-28"},
+	} {
+		ctx := testCtx()
+		ctx.Now = now
+		if got, _ := Parse("last month", ctx); got.From != want[0] || got.To != want[1] {
+			t.Errorf("%s: %s to %s, want %s to %s", now.Format(time.DateOnly), got.From, got.To, want[0], want[1])
+		}
+	}
+}
