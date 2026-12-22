@@ -5,17 +5,17 @@
 package screens
 
 import (
-	"log/slog"
-	"sort"
+	"context"
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/accountdetail"
 	"github.com/monstercameron/CashFlux/internal/accountflow"
 	"github.com/monstercameron/CashFlux/internal/accountview"
-	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -43,20 +43,10 @@ func groupSections(shown []domain.Account, groups []domain.AccountGroup, balance
 // whose group ID is the empty string; used so its collapsed state persists too.
 const ungroupedCollapseID = "_ungrouped"
 
-// acctGroupCollapseKey is the preserved-settings KV key holding whether the group
-// with the given ID is collapsed on the accounts list. Kept per group so the chosen shape survives
-// reloads.
-func acctGroupCollapseKey(groupID string) string {
-	if groupID == "" {
-		groupID = ungroupedCollapseID
-	}
-	return "cashflux:acct-grp-collapsed:" + groupID
-}
-
 // isAcctGroupCollapsed reports whether the group section is collapsed. Read fresh
 // on every list render (the toggle bumps the shared data revision to re-render).
 func isAcctGroupCollapsed(groupID string) bool {
-	return uistate.SettingKVGet(acctGroupCollapseKey(groupID)) == "1"
+	return uistate.SettingKVGet(domain.AccountGroupCollapsedKey(groupID)) == "1"
 }
 
 // toggleAcctGroupCollapsed flips a group section's collapsed state, then bumps the
@@ -69,7 +59,7 @@ func toggleAcctGroupCollapsed(groupID string) {
 	if isAcctGroupCollapsed(groupID) {
 		next = "0"
 	}
-	uistate.SettingKVSetDeferred(acctGroupCollapseKey(groupID), next)
+	uistate.SettingKVSetDeferred(domain.AccountGroupCollapsedKey(groupID), next)
 	uistate.BumpDataRevision()
 }
 
@@ -265,7 +255,7 @@ func flowFigure(class, label, amount, tone string) ui.Node {
 // --- group editor -----------------------------------------------------------------
 
 type groupAccountToggleProps struct {
-	Account  domain.Account
+	Choice   accounts.GroupChoice
 	Checked  bool
 	OnToggle func(string)
 }
@@ -274,15 +264,15 @@ type groupAccountToggleProps struct {
 // component so the per-row click hook is stable inside the account list (never an
 // On* handler in a loop).
 func groupAccountToggle(props groupAccountToggleProps) ui.Node {
-	a := props.Account
-	toggle := ui.UseEvent(Prevent(func() { props.OnToggle(a.ID) }))
+	c := props.Choice
+	toggle := ui.UseEvent(Prevent(func() { props.OnToggle(c.AccountID) }))
 	cls := ClassNames("pool-acct-toggle", When(props.Checked, "is-checked"))
 	checkMark := If(props.Checked, uiw.Icon(icon.Check, css.Class(tw.ShrinkO, tw.W4, tw.H4)))
 	return Button(ClassStr(cls), Type("button"), Role("checkbox"), Attr("aria-checked", ariaBool(props.Checked)),
-		Attr("data-testid", "group-acct-"+a.ID), OnClick(toggle),
+		Attr("data-testid", "group-acct-"+c.AccountID), OnClick(toggle),
 		Span(css.Class("pool-acct-check"), AriaHidden(true), checkMark),
-		Span(css.Class("pool-acct-name"), a.Name),
-		Span(css.Class("inv-chip inv-class"), humanizeType(string(a.Type))),
+		Span(css.Class("pool-acct-name"), c.Name),
+		Span(css.Class("inv-chip inv-class"), humanizeType(string(c.Type))),
 	)
 }
 
@@ -297,34 +287,36 @@ type AccountGroupsFormProps struct {
 // upserts the group. An account belongs to one group, so selecting it here moves it
 // out of any other group. Deleting a group only ungroups its accounts.
 func AccountGroupsForm(props AccountGroupsFormProps) ui.Node {
-	app := appstate.Default
-	var accounts []domain.Account
-	archivedIDs := map[string]bool{}
-	if app != nil {
-		for _, a := range app.Accounts() {
-			if a.Archived {
-				archivedIDs[a.ID] = true
-				continue
-			}
-			accounts = append(accounts, a)
-		}
-		sort.SliceStable(accounts, func(i, j int) bool { return domain.NameLess(accounts[i].Name, accounts[j].Name) })
-	}
 	isNew := props.ID == "" || props.ID == "new"
-	var existing domain.AccountGroup
-	if !isNew && app != nil {
-		if g, ok := app.GetAccountGroup(props.ID); ok {
-			existing = g
-		}
+	groupID := props.ID
+	if isNew {
+		groupID = ""
 	}
+	var form accounts.GroupForm
+	loadErr := runAccounts(func(ctx context.Context, api accounts.API) (err error) {
+		form, err = api.GroupForm(ctx, groupID)
+		return err
+	})
+	newID := form.ID
+	if isNew {
+		newID = kernel.NewID()
+	}
+	draftID := ui.UseState(newID)
+	stamp := ui.UseState(form.Stamp)
 
-	nameS := ui.UseState(existing.Name)
+	nameS := ui.UseState(form.Name)
 	initSel := map[string]bool{}
-	for _, aid := range existing.AccountIDs {
-		initSel[aid] = true
+	for _, choice := range form.Choices {
+		if choice.Included {
+			initSel[choice.AccountID] = true
+		}
 	}
 	selS := ui.UseState(initSel)
-	errS := ui.UseState("")
+	firstErr := ""
+	if loadErr != nil {
+		firstErr = uistate.KernelProblem(loadErr)
+	}
+	errS := ui.UseState(firstErr)
 	onName := func(v string) { nameS.Set(v) }
 
 	toggle := func(aid string) {
@@ -347,63 +339,47 @@ func AccountGroupsForm(props AccountGroupsFormProps) ui.Node {
 	}
 
 	save := ui.UseEvent(Prevent(func() {
-		if app == nil {
-			return
-		}
-		name := strings.TrimSpace(nameS.Get())
-		if name == "" {
-			errS.Set(uistate.T("accounts.groupNameRequired"))
-			return
-		}
-		// Keep the user's chosen order stable: iterate the sorted account list. Archived
-		// members are not offered in the picker, so they keep their place in the group.
-		var ids []string
+		draft := accounts.GroupDraft{ID: draftID.Get(), Name: nameS.Get()}
 		selected := selS.Get()
-		for _, a := range accounts {
-			if selected[a.ID] {
-				ids = append(ids, a.ID)
+		for _, choice := range form.Choices {
+			if selected[choice.AccountID] {
+				draft.AccountIDs = append(draft.AccountIDs, choice.AccountID)
 			}
 		}
-		for _, aid := range existing.AccountIDs {
-			if archivedIDs[aid] {
-				ids = append(ids, aid)
+		err := runAccounts(func(ctx context.Context, api accounts.API) (err error) {
+			if isNew {
+				_, err = api.AddGroup(ctx, draft)
+			} else {
+				_, err = api.EditGroup(ctx, accounts.GroupEdit{GroupDraft: draft, Stamp: stamp.Get()})
 			}
-		}
-		g := existing
-		g.Name = name
-		g.AccountIDs = ids
-		if _, err := app.PutAccountGroup(g); err != nil {
-			slog.Error("save account group", "group", g.ID, "error", err)
-			errS.Set(acctWriteErrorText(err))
+			return err
+		})
+		if err != nil {
+			errS.Set(uistate.KernelProblem(err))
 			return
 		}
-		uistate.RequestPersist()
-		uistate.BumpDataRevision()
 		uistate.PostNotice(uistate.T("accounts.groupSaved"), false)
 		done()
 	}))
 
 	del := ui.UseEvent(Prevent(func() {
-		if app == nil || isNew {
+		if isNew {
 			return
 		}
-		uistate.ConfirmModal(uistate.T("accounts.groupDeleteConfirm", existing.Name), true, func(ok bool) {
-			if !ok {
+		uistate.ConfirmModal(uistate.T("accounts.groupDeleteConfirm", form.Name), true, func(ok bool) {
+			if !ok || !changeAccounts(func(ctx context.Context, api accounts.API) error {
+				_, err := api.RemoveGroup(ctx, form.ID)
+				return err
+			}) {
 				return
 			}
-			if err := app.DeleteAccountGroup(existing.ID); err != nil {
-				postAcctWriteError("delete account group", err)
-				return
-			}
-			uistate.RequestPersist()
-			uistate.BumpDataRevision()
-			uistate.PostNotice(uistate.T("accounts.groupDeleted", existing.Name), false)
+			uistate.PostNotice(uistate.T("accounts.groupDeleted", form.Name), false)
 			done()
 		})
 	}))
 
-	toggles := MapKeyed(accounts, func(a domain.Account) any { return a.ID }, func(a domain.Account) ui.Node {
-		return ui.CreateElement(groupAccountToggle, groupAccountToggleProps{Account: a, Checked: selS.Get()[a.ID], OnToggle: toggle})
+	toggles := MapKeyed(form.Choices, func(c accounts.GroupChoice) any { return c.AccountID }, func(c accounts.GroupChoice) ui.Node {
+		return ui.CreateElement(groupAccountToggle, groupAccountToggleProps{Choice: c, Checked: selS.Get()[c.AccountID], OnToggle: toggle})
 	})
 
 	deleteRow := If(!isNew, Div(css.Class(tw.Mt3),
@@ -418,7 +394,7 @@ func AccountGroupsForm(props AccountGroupsFormProps) ui.Node {
 					Extra: []any{Attr("data-testid", "group-name"), Attr("autofocus", "true")},
 				})),
 			Div(css.Class("pool-acct-list-label", tw.TextDim), uistate.T("accounts.groupPickAccounts")),
-			If(len(accounts) == 0, uiw.Callout(uiw.CalloutProps{Body: Span(uistate.T("accounts.groupNoAccounts"))})),
+			If(loadErr == nil && len(form.Choices) == 0, uiw.Callout(uiw.CalloutProps{Body: Span(uistate.T("accounts.groupNoAccounts"))})),
 			Div(css.Class("pool-acct-list"), toggles),
 			If(errS.Get() != "", uiw.Callout(uiw.CalloutProps{Tone: uiw.CalloutDanger, Live: uiw.CalloutLiveAlert, Body: Span(errS.Get())})),
 			deleteRow,

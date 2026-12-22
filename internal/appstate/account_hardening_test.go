@@ -378,46 +378,6 @@ func acceptedDocBytes(name string) []byte {
 	return []byte("%PDF-1.4 data")
 }
 
-func TestClearDefaultAccountIDReportsAnUnreadableStore(t *testing.T) {
-	app := seedDefaultsFixture(t)
-	if err := app.SetDefaultAccountID("chk"); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.Store().Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.ClearDefaultAccountID(); err == nil {
-		t.Fatal("ClearDefaultAccountID succeeded against a closed store")
-	}
-	if err := app.SetDefaultAccountID("chk"); err == nil {
-		t.Fatal("SetDefaultAccountID succeeded against a closed store")
-	}
-}
-
-func TestMemberDefaultAccountNeedsEditRightsNotMemberManagement(t *testing.T) {
-	app := seedDefaultsFixture(t)
-	app.SetActiveRoleFunc(func() domain.MemberRole { return domain.RoleAdmin })
-	if _, err := app.SetMemberDefaultAccount("m1", "chk"); err != nil {
-		t.Fatalf("editor SetMemberDefaultAccount = %v, want it allowed", err)
-	}
-	if got := memberDefault(t, app, "m1"); got != "chk" {
-		t.Fatalf("default = %q, want chk", got)
-	}
-	if err := app.PutMember(domain.Member{ID: "m2", Name: "Other"}); !errors.Is(err, ErrReadOnly) {
-		t.Fatalf("editor PutMember = %v, want it still refused", err)
-	}
-	asViewer(app)
-	if _, err := app.SetMemberDefaultAccount("m1", "chk"); !errors.Is(err, ErrReadOnly) {
-		t.Errorf("viewer SetMemberDefaultAccount = %v, want ErrReadOnly", err)
-	}
-	if _, err := app.ClearMemberDefaultAccount("m1"); !errors.Is(err, ErrReadOnly) {
-		t.Errorf("viewer ClearMemberDefaultAccount = %v, want ErrReadOnly", err)
-	}
-	if got := memberDefault(t, app, "m1"); got != "chk" {
-		t.Fatalf("default after refused clear = %q, want chk", got)
-	}
-}
-
 func TestPostReconcileAdjustmentGuards(t *testing.T) {
 	at := time.Date(2026, 3, 20, 15, 45, 0, 0, time.UTC)
 	app := newTestAppAt(t, at)
@@ -462,30 +422,19 @@ func TestPostReconcileAdjustmentGuards(t *testing.T) {
 	}
 }
 
-func TestMarkBalancesUpdatedCountsADuplicateIDOnce(t *testing.T) {
-	now := time.Date(2026, 10, 31, 9, 0, 0, 0, time.UTC)
-	app := seedDefaultsFixture(t)
-	written, err := app.MarkBalancesUpdated([]string{"chk", "chk", "old"}, now)
-	if err != nil || written != 2 {
-		t.Fatalf("MarkBalancesUpdated = %d, %v; want 2 distinct accounts", written, err)
-	}
-}
-
 func TestAccountMethodsOnAMissingAppReturnAnError(t *testing.T) {
 	var app *App
 	now := time.Now()
 	calls := map[string]func() error{
 		"PutAccount":       func() error { return app.PutAccount(refsAccount("a")) },
-		"DeleteAccount":    func() error { return app.DeleteAccount("a") },
 		"SetDefaultMember": func() error { return app.SetDefaultMember("m") },
 		"Preview":          func() error { _, err := app.PreviewAccountReconciliation("a", 0, now); return err },
 		"Commit": func() error {
 			_, err := app.CommitAccountReconciliation(AccountReconciliationPreview{}, "")
 			return err
 		},
-		"Record":       func() error { _, err := app.RecordReconciliation("a", domain.Reconciliation{}); return err },
-		"Adjust":       func() error { _, err := app.PostReconcileAdjustment("a", 1, reconcile.AsStated, "x"); return err },
-		"MarkBalances": func() error { _, err := app.MarkBalancesUpdated([]string{"a"}, now); return err },
+		"Record": func() error { _, err := app.RecordReconciliation("a", domain.Reconciliation{}); return err },
+		"Adjust": func() error { _, err := app.PostReconcileAdjustment("a", 1, reconcile.AsStated, "x"); return err },
 		"Transfer": func() error {
 			_, _, err := app.CreateTransferPair(TransferParams{FromAccountID: "a", ToAccountID: "b", AmountMinor: 1})
 			return err
@@ -498,9 +447,8 @@ func TestAccountMethodsOnAMissingAppReturnAnError(t *testing.T) {
 			_, err := app.PreviewExpectedTransfer(TransferParams{FromAccountID: "a", ToAccountID: "b", AmountMinor: 1})
 			return err
 		},
-		"PutSweepRule":  func() error { _, err := app.PutSweepRule(domain.SweepRule{}); return err },
-		"Approve":       func() error { return app.ApproveSweepProposal(sweep.Proposal{}, "x", now) },
-		"MemberDefault": func() error { _, err := app.SetMemberDefaultAccount("m", "a"); return err },
+		"PutSweepRule": func() error { _, err := app.PutSweepRule(domain.SweepRule{}); return err },
+		"Approve":      func() error { return app.ApproveSweepProposal(sweep.Proposal{}, "x", now) },
 		"Attach": func() error {
 			return app.AttachAccountDocument("a", AccountDocumentInput{Name: "a.pdf", MIME: "application/pdf", Data: []byte("x")})
 		},

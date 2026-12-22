@@ -18,8 +18,6 @@ var defaultAccountKeys = Catalog{
 	"defaultAccount.householdCleared":   "Household default account cleared.",
 	"defaultAccount.memberSet":          "%s’s default account saved.",
 	"defaultAccount.memberCleared":      "%s’s default account cleared.",
-	"defaultAccount.memberMissing":      "That household member could not be found.",
-	"defaultAccount.archivedError":      "Archived accounts cannot be a default account.",
 }
 
 func init() {

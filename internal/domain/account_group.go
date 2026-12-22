@@ -39,3 +39,12 @@ func (g AccountGroup) HasAccount(accountID string) bool {
 	}
 	return false
 }
+
+// AccountGroupCollapsedKey is the name of the saved value that says a group's section is closed.
+// An empty id is the section of accounts without a group.
+func AccountGroupCollapsedKey(groupID string) string {
+	if groupID == "" {
+		groupID = "_ungrouped"
+	}
+	return "cashflux:acct-grp-collapsed:" + groupID
+}

@@ -5,6 +5,7 @@
 package app
 
 import (
+	"context"
 	"strconv"
 	"strings"
 
@@ -279,19 +280,16 @@ func settingsDefaultAccountControl(_ struct{}) uic.Node {
 	}
 	selected := app.DefaultAccountID()
 	onChange := func(id string) {
-		var err error
-		if strings.TrimSpace(id) == "" {
-			err = app.ClearDefaultAccountID()
-		} else {
-			err = app.SetDefaultAccountID(id)
+		id = strings.TrimSpace(id)
+		host, err := uistate.Kernel()
+		if err == nil {
+			_, err = host.Accounts.SetHouseholdDefault(context.Background(), id)
 		}
 		if err != nil {
-			uistate.PostNotice(err.Error(), true)
+			uistate.PostNotice(uistate.KernelProblem(err), true)
 			return
 		}
-		uistate.BumpDataRevision()
-		uistate.RequestPersist()
-		if strings.TrimSpace(id) == "" {
+		if id == "" {
 			uistate.PostNotice(uistate.T("defaultAccount.householdCleared"), false)
 		} else {
 			uistate.PostNotice(uistate.T("defaultAccount.householdSet"), false)

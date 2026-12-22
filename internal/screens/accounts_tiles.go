@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -25,6 +26,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/freshness"
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/idlecash"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/liquidity"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/nwchange"
@@ -119,31 +121,15 @@ type acctRowCallbacks struct {
 	OnClearDefaultMember    func(memberID string)
 }
 
-// deleteTemplatesFor removes the quick-add templates that post to the account, so a deleted account
-// leaves no favourite that points at it. The ids are gathered first because deleting rewrites the list
-// being read.
-func deleteTemplatesFor(accountID string) {
-	var ids []string
-	for _, t := range uistate.TxnTemplates() {
-		if t.AccountID == accountID {
-			ids = append(ids, t.ID)
-		}
-	}
-	for _, id := range ids {
-		uistate.DeleteTxnTemplate(id)
-	}
-}
-
 // buildAcctRowCallbacks wires the store mutations for AccountRow. Errors surface
 // through the global notice/toast (PostNotice) rather than a screen-local error
 // state, matching the rest of the widgetized surfaces.
 func buildAcctRowCallbacks(app *appstate.App) acctRowCallbacks {
 	return acctRowCallbacks{
 		OnDelete: func(accountID string) {
-			// Refuse to delete an account that still has transactions, including the far
-			// leg of a transfer, because deleting it would orphan them. Archiving keeps history.
+			// An account that still has transactions is refused before the confirm rather than after.
 			if app.AccountHasTransactions(accountID) {
-				uistate.PostNotice(uistate.T("accounts.deleteHasTxns"), true)
+				uistate.PostNotice(uistate.T(accounts.ProblemHasTransactions), true)
 				return
 			}
 			name := ""
@@ -158,42 +144,41 @@ func buildAcctRowCallbacks(app *appstate.App) acctRowCallbacks {
 			// the modal opens, because opening it moves focus away.
 			restoreFocus := captureRowFocus(".rows", ".row")
 			uistate.ConfirmModal(uistate.T("accounts.deleteConfirm", name), true, func(ok bool) {
-				if !ok {
+				if !ok || !changeAccounts(func(ctx context.Context, api accounts.API) error {
+					_, err := api.Remove(ctx, accountID)
+					return err
+				}) {
 					return
 				}
-				if err := app.DeleteAccount(accountID); err != nil {
-					postAcctWriteError("delete account", err)
-					return
-				}
-				deleteTemplatesFor(accountID)
-				uistate.BumpDataRevision()
 				restoreFocus()
 				auditview.CaptureNow()
 				uistate.PostUndoable(uistate.T("toast.accountDeleted"))
 			})
 		},
 		OnArchive: func(ac domain.Account) {
-			ac.Archived = !ac.Archived
-			if err := app.PutAccount(ac); err != nil {
-				postAcctWriteError("archive account", err)
+			archive := !ac.Archived
+			if !changeAccounts(func(ctx context.Context, api accounts.API) error {
+				_, err := api.SetArchived(ctx, ac.ID, archive)
+				return err
+			}) {
 				return
 			}
-			uistate.BumpDataRevision()
+			auditview.CaptureNow()
 			// Name the change and offer a one-click undo, so archiving does not look like
 			// the row simply vanished.
-			if ac.Archived {
+			if archive {
 				uistate.PostUndoable(uistate.T("accounts.archivedToast", ac.Name))
 			} else {
 				uistate.PostUndoable(uistate.T("accounts.restoredToast", ac.Name))
 			}
 		},
 		OnRefresh: func(ac domain.Account) {
-			if _, err := app.MarkBalancesUpdated([]string{ac.ID}, time.Now()); err != nil {
-				postAcctWriteError("mark balance updated", err)
-				return
+			if changeAccounts(func(ctx context.Context, api accounts.API) error {
+				_, err := api.ConfirmBalances(ctx, ac.ID)
+				return err
+			}) {
+				uistate.PostNotice(uistate.T("accounts.markUpdatedToast", ac.Name), false)
 			}
-			uistate.BumpDataRevision()
-			uistate.PostNotice(uistate.T("accounts.markUpdatedToast", ac.Name), false)
 		},
 		OnRerender: func(domain.Account) { uistate.BumpDataRevision() },
 		OnSave: func(ac domain.Account) bool {
@@ -204,44 +189,10 @@ func buildAcctRowCallbacks(app *appstate.App) acctRowCallbacks {
 			uistate.BumpDataRevision()
 			return true
 		},
-		OnSetDefaultHousehold: func(accountID string) {
-			if err := app.SetDefaultAccountID(accountID); err != nil {
-				postAcctWriteError("set default account", err)
-				return
-			}
-			uistate.BumpDataRevision()
-			uistate.RequestPersist()
-			uistate.PostNotice(uistate.T("defaultAccount.householdSet"), false)
-		},
-		OnClearDefaultHousehold: func() {
-			if err := app.ClearDefaultAccountID(); err != nil {
-				postAcctWriteError("clear default account", err)
-				return
-			}
-			uistate.BumpDataRevision()
-			uistate.RequestPersist()
-			uistate.PostNotice(uistate.T("defaultAccount.householdCleared"), false)
-		},
-		OnSetDefaultMember: func(accountID, memberID string) {
-			name, err := app.SetMemberDefaultAccount(memberID, accountID)
-			if err != nil {
-				postMemberDefaultError(err)
-				return
-			}
-			uistate.BumpDataRevision()
-			uistate.RequestPersist()
-			uistate.PostNotice(uistate.T("defaultAccount.memberSet", name), false)
-		},
-		OnClearDefaultMember: func(memberID string) {
-			name, err := app.ClearMemberDefaultAccount(memberID)
-			if err != nil {
-				postMemberDefaultError(err)
-				return
-			}
-			uistate.BumpDataRevision()
-			uistate.RequestPersist()
-			uistate.PostNotice(uistate.T("defaultAccount.memberCleared", name), false)
-		},
+		OnSetDefaultHousehold:   func(accountID string) { setHouseholdDefault(accountID) },
+		OnClearDefaultHousehold: func() { setHouseholdDefault("") },
+		OnSetDefaultMember:      setMemberDefault,
+		OnClearDefaultMember:    func(memberID string) { setMemberDefault("", memberID) },
 		OnSetBalance: func(ac domain.Account, newStr, catID, asOfISO string) bool {
 			typed, err := money.ParseMinor(strings.TrimSpace(newStr), currency.Decimals(ac.Currency))
 			if err != nil {
@@ -293,15 +244,35 @@ func buildAcctRowCallbacks(app *appstate.App) acctRowCallbacks {
 	}
 }
 
-// postMemberDefaultError tells the user why a member default could not be saved.
-func postMemberDefaultError(err error) {
-	switch {
-	case errors.Is(err, appstate.ErrAccountNotFound), errors.Is(err, appstate.ErrDefaultAccountArchived):
-		uistate.PostNotice(uistate.T("defaultAccount.archivedError"), true)
-	case errors.Is(err, appstate.ErrMemberNotFound):
-		uistate.PostNotice(uistate.T("defaultAccount.memberMissing"), true)
-	default:
-		postAcctWriteError("set member default account", err)
+// setHouseholdDefault saves the household's default account, or clears it, and says so.
+func setHouseholdDefault(accountID string) {
+	if !changeAccounts(func(ctx context.Context, api accounts.API) error {
+		_, err := api.SetHouseholdDefault(ctx, accountID)
+		return err
+	}) {
+		return
+	}
+	if accountID == "" {
+		uistate.PostNotice(uistate.T("defaultAccount.householdCleared"), false)
+	} else {
+		uistate.PostNotice(uistate.T("defaultAccount.householdSet"), false)
+	}
+}
+
+// setMemberDefault saves one member's default account, or clears it, and says so.
+func setMemberDefault(accountID, memberID string) {
+	var name string
+	if !changeAccounts(func(ctx context.Context, api accounts.API) error {
+		saved, err := api.SetMemberDefault(ctx, memberID, accountID)
+		name = saved.Member
+		return err
+	}) {
+		return
+	}
+	if accountID == "" {
+		uistate.PostNotice(uistate.T("defaultAccount.memberCleared", name), false)
+	} else {
+		uistate.PostNotice(uistate.T("defaultAccount.memberSet", name), false)
 	}
 }
 
@@ -847,14 +818,12 @@ func markAllStalePrompt(app *appstate.App) {
 			if !ok {
 				return
 			}
-			written, err := app.MarkBalancesUpdated(ids, time.Now())
-			if err != nil {
-				postAcctWriteError("mark balances updated", err)
-			}
-			uistate.BumpDataRevision()
-			if written > 0 {
+			if changeAccounts(func(ctx context.Context, api accounts.API) error {
+				_, err := api.ConfirmBalances(ctx, ids...)
+				return err
+			}) {
 				auditview.CaptureNow()
-				uistate.PostUndoable(uistate.TN("accounts.markedUpdatedOne", "accounts.markedUpdatedMany", written))
+				uistate.PostUndoable(uistate.TN("accounts.markedUpdatedOne", "accounts.markedUpdatedMany", len(ids)))
 			}
 		})
 }

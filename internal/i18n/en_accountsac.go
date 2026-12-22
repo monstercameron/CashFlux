@@ -14,7 +14,6 @@ var accountsACKeys = Catalog{
 	"accounts.editGroup":          "Edit group",
 	"accounts.groupNameLabel":     "Group name",
 	"accounts.groupNamePh":        "Shared, Liquid, Property…",
-	"accounts.groupNameRequired":  "Give the group a name.",
 	"accounts.groupPickAccounts":  "Choose which accounts belong to this group.",
 	"accounts.groupNoAccounts":    "Add an account first, then group it.",
 	"accounts.createGroup":        "Create group",

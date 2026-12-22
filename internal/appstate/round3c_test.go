@@ -126,39 +126,3 @@ func TestRemoveAccountDocumentKeepsAFileACustomPageWidgetUses(t *testing.T) {
 		t.Fatal("the file was deleted although a custom-page widget is bound to it")
 	}
 }
-
-func TestDeleteAccountKeepsAFileACustomPageWidgetOrGoalImageUses(t *testing.T) {
-	app := newApp(t, false)
-	for _, id := range []string{"a", "b"} {
-		if err := app.PutAccount(refsAccount(id)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, name := range []string{"page.pdf", "goal.pdf", "orphan.pdf"} {
-		if err := app.AttachAccountDocument("a", AccountDocumentInput{Name: name, MIME: "application/pdf", Data: []byte("x" + name)}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	refs := storedAccount(app, "a").DocRefs
-	if len(refs) != 3 {
-		t.Fatalf("%d document refs, want 3", len(refs))
-	}
-	pageArt, goalArt, orphanArt := refs[0].ArtifactID, refs[1].ArtifactID, refs[2].ArtifactID
-	if err := app.PutCustomPage(widgetPageUsing(pageArt)); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.PutGoal(domain.Goal{ID: "g", Name: "Goal", Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, TargetAmount: money.New(1000, "USD"), CurrentAmount: money.New(0, "USD"), GoalImageArtifactID: goalArt}); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.DeleteAccount("a"); err != nil {
-		t.Fatal(err)
-	}
-	for name, art := range map[string]string{"widget": pageArt, "goal image": goalArt} {
-		if _, ok, _ := app.Store().GetArtifact(art); !ok {
-			t.Fatalf("the %s artifact was deleted with the account", name)
-		}
-	}
-	if _, ok, _ := app.Store().GetArtifact(orphanArt); ok {
-		t.Fatal("an unreferenced artifact survived the account delete")
-	}
-}

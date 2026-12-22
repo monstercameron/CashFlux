@@ -11,7 +11,6 @@ var accountsRowKeys = Catalog{
 	"accounts.groupSubtotalNote":       " · %s",
 	"account.percentSuffix":            "%",
 	"accounts.groupDeleteConfirm":      "Delete the \"%s\" group? Its accounts move back to Ungrouped — nothing else changes.",
-	"accounts.institutionColorInvalid": "Pick the colour again — it has to be a hex value such as #7c83ff.",
 }
 
 func init() {

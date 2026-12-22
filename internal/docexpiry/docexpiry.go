@@ -20,6 +20,15 @@ import (
 // non-positive lead: nudge 30 days before the document expires.
 const DefaultLeadDays = 30
 
+// TaskField is the custom field a reminder's task keeps its Reminder.Key in.
+const TaskField = "docExpiryKey"
+
+// TaskKey returns the key of the reminder a task was made for, or "" for any other task.
+func TaskKey(t domain.Task) string {
+	key, _ := t.Custom[TaskField].(string)
+	return key
+}
+
 // Reminder is one document-renewal nudge that is due (its lead window has opened
 // and it has not been superseded). Key is a stable identity the app layer uses to
 // dedupe the generated task, so re-running the reconcile never spawns a duplicate.

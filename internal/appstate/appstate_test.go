@@ -768,13 +768,6 @@ func TestPutValidatesAndPersists(t *testing.T) {
 	if len(a.Accounts()) != 1 {
 		t.Fatalf("expected 1 account, got %d", len(a.Accounts()))
 	}
-
-	if err := a.DeleteAccount("a1"); err != nil {
-		t.Fatalf("DeleteAccount: %v", err)
-	}
-	if len(a.Accounts()) != 0 {
-		t.Error("account not deleted")
-	}
 }
 
 func TestArchiveGoal(t *testing.T) {

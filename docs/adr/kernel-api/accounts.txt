@@ -1,6 +1,95 @@
 The exported API of internal/kernel/accounts. Written by: go run ./tools/kernelgate -update
 
+const ProblemDefaultArchived
+const ProblemGroupName
+const ProblemHasTransactions
+const ProblemInstitutionColor
+const ProblemInstitutionName
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
-type API interface{}
+type API interface {
+// SetArchived puts an account away or brings it back. Its history and any default that names
+// it stay, so restoring it restores those choices.
+SetArchived(ctx context.Context, accountID string, archived bool) (kernel.Receipt, error)
+// Remove deletes an account that no transaction uses, with everything that refers to it.
+Remove(ctx context.Context, accountID string) (kernel.Receipt, error)
+// ConfirmBalances records that the balances of the accounts are right as of now.
+ConfirmBalances(ctx context.Context, accountIDs ...string) (kernel.Receipt, error)
+// SetHouseholdDefault chooses the account new transactions start on. An empty id clears it.
+SetHouseholdDefault(ctx context.Context, accountID string) (kernel.Receipt, error)
+// SetMemberDefault does the same for one member, ahead of the household's choice.
+SetMemberDefault(ctx context.Context, memberID, accountID string) (MemberDefault, error)
+
+// GroupForm returns what the form for a group shows. An empty id is a new group.
+GroupForm(ctx context.Context, groupID string) (GroupForm, error)
+// AddGroup creates a group at the end of the list. Its accounts leave their previous groups.
+AddGroup(ctx context.Context, draft GroupDraft) (kernel.Receipt, error)
+// EditGroup changes a group's name and accounts. Archived accounts stay in it.
+EditGroup(ctx context.Context, edit GroupEdit) (kernel.Receipt, error)
+// RemoveGroup deletes a group. Its accounts stay, without a group.
+RemoveGroup(ctx context.Context, groupID string) (kernel.Receipt, error)
+
+// Institutions returns the directory in the order of its names.
+Institutions(ctx context.Context) (Institutions, error)
+// AddInstitution creates an institution.
+AddInstitution(ctx context.Context, draft InstitutionDraft) (kernel.Receipt, error)
+// EditInstitution replaces an institution's details.
+EditInstitution(ctx context.Context, edit InstitutionEdit) (kernel.Receipt, error)
+// RemoveInstitution deletes an institution and takes it off its accounts.
+RemoveInstitution(ctx context.Context, institutionID string) (kernel.Receipt, error)
+}
+type GroupChoice struct {
+AccountIDstring
+Namestring
+Typedomain.AccountType
+Includedbool
+// OtherGroup is the name of the group the account would leave, or "".
+OtherGroupstring
+}
+type GroupDraft struct {
+// ID comes from kernel.NewID when the form opens.
+IDstring
+Namestring
+// AccountIDs are the accounts chosen, in the order to show them.
+AccountIDs[]string
+}
+type GroupEdit struct {
+GroupDraft
+Stampkernel.Stamp
+}
+type GroupForm struct {
+GroupEdit
+// Choices are the active accounts, by name.
+Choices[]GroupChoice
+CanEditbool
+}
+type InstitutionDraft struct {
+// ID comes from kernel.NewID when the form opens.
+IDstring
+Namestring
+// Color is #rgb or #rrggbb, or empty for the standard colour.
+Colorstring
+SupportPhonestring
+SupportURLstring
+Notestring
+}
+type InstitutionEdit struct {
+InstitutionDraft
+Stampkernel.Stamp
+}
+type InstitutionRow struct {
+InstitutionEdit
+// Swatch is the colour to draw, which is the standard one when none is chosen.
+Swatchstring
+Accountsint
+}
+type Institutions struct {
+Rows[]InstitutionRow
+CanEditbool
+}
+type MemberDefault struct {
+kernel.Receipt
+// Member is the member's name.
+Memberstring
+}

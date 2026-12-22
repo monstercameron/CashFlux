@@ -39,7 +39,6 @@ var accountsViewFixKeys = Catalog{
 	"sm6.trackRateUnavailable":     "There is no exchange rate for %s, so this repeating charge could not be tracked. Add the rate in Settings and try again.",
 
 	// An institution that was removed while its editor was open.
-	"accounts.institutionGone": "That institution no longer exists. Close this and reopen the directory.",
 
 	// A sweep whose money moved but whose suggestion could not be marked as handled.
 	"acctSweep.postedUnmarked": "The money was moved, but this suggestion could not be marked as done. Check your transfers before approving it again.",

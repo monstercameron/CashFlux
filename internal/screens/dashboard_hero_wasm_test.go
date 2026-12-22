@@ -61,7 +61,7 @@ func TestDashboardHeroHandlesUnavailableEmptyPopulatedTransitions(t *testing.T) 
 	if byTestID(f, "button", "hero-load-sample") != nil || byTestID(f, "button", "hero-add-txn") == nil || !strings.Contains(f.Text(), "123.45") {
 		t.Fatalf("populated app did not render a fresh financial summary: %s", f.Text())
 	}
-	if err := app.DeleteAccount(account.ID); err != nil {
+	if _, err := app.Store().DeleteAccount(account.ID); err != nil {
 		t.Fatal(err)
 	}
 	uistate.BumpDataRevision()

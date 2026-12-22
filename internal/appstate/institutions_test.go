@@ -16,27 +16,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
-func TestInstitutionReassignOnDelete(t *testing.T) {
-	app := newApp(t, false)
-	if err := app.PutInstitution(domain.Institution{ID: "chase", Name: "Chase"}); err != nil {
-		t.Fatalf("put institution: %v", err)
-	}
-	acc := domain.Account{ID: "a1", Name: "Checking", Currency: "USD", Class: domain.ClassAsset, Type: domain.TypeChecking, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, InstitutionID: "chase"}
-	if err := app.PutAccount(acc); err != nil {
-		t.Fatalf("put account: %v", err)
-	}
-	if err := app.DeleteInstitution("chase"); err != nil {
-		t.Fatalf("delete institution: %v", err)
-	}
-	got := app.Accounts()
-	if len(got) != 1 || got[0].InstitutionID != "" {
-		t.Errorf("account should fall back to no-institution, got %+v", got)
-	}
-	if len(app.Institutions()) != 0 {
-		t.Errorf("institution should be deleted")
-	}
-}
-
 func TestProjectAccountLowPoint(t *testing.T) {
 	app := newApp(t, false)
 	asOf := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
@@ -156,7 +135,7 @@ func TestDocExpiryReconcile(t *testing.T) {
 
 func TestBuildEmergencyPackNoCredentials(t *testing.T) {
 	app := newApp(t, false)
-	if err := app.PutInstitution(domain.Institution{ID: "chase", Name: "Chase", SupportPhone: "1-800-935-9935"}); err != nil {
+	if err := app.store.PutInstitution(domain.Institution{ID: "chase", Name: "Chase", SupportPhone: "1-800-935-9935"}); err != nil {
 		t.Fatalf("put institution: %v", err)
 	}
 	acc := domain.Account{ID: "a1", Name: "Checking", Currency: "USD", Class: domain.ClassAsset, Type: domain.TypeChecking, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
@@ -170,57 +149,6 @@ func TestBuildEmergencyPackNoCredentials(t *testing.T) {
 	}
 	if len(pack.Institutions) != 1 {
 		t.Errorf("pack should list the institution: %+v", pack.Institutions)
-	}
-}
-
-func TestDeleteInstitutionTouchesOnlyAccountsThatUsedIt(t *testing.T) {
-	app := newApp(t, false)
-	for _, in := range []domain.Institution{{ID: "chase", Name: "Chase"}, {ID: "ally", Name: "Ally"}} {
-		if err := app.PutInstitution(in); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for id, inst := range map[string]string{"a1": "chase", "a2": "ally", "a3": ""} {
-		acc := refsAccount(id)
-		acc.InstitutionID = inst
-		if err := app.PutAccount(acc); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := app.DeleteInstitution("chase"); err != nil {
-		t.Fatal(err)
-	}
-	if got := storedAccount(app, "a1").InstitutionID; got != "" {
-		t.Errorf("a1 institution = %q, want cleared", got)
-	}
-	if got := storedAccount(app, "a2").InstitutionID; got != "ally" {
-		t.Errorf("a2 institution = %q, want ally kept", got)
-	}
-	if len(app.Institutions()) != 1 {
-		t.Errorf("institutions = %+v, want only ally", app.Institutions())
-	}
-	// Deleting an id nothing references changes nothing and is not an error.
-	if err := app.DeleteInstitution("ghost"); err != nil {
-		t.Errorf("deleting an unknown institution = %v, want nil", err)
-	}
-	if err := app.DeleteInstitution("ally"); err != nil {
-		t.Fatal(err)
-	}
-	if got := storedAccount(app, "a2").InstitutionID; got != "" {
-		t.Errorf("a2 institution = %q after deleting ally, want cleared", got)
-	}
-}
-
-func TestDeleteInstitutionReportsUnreadableAccountsAndChangesNothing(t *testing.T) {
-	app := newApp(t, false)
-	if err := app.PutInstitution(domain.Institution{ID: "chase", Name: "Chase"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.Store().Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.DeleteInstitution("chase"); err == nil {
-		t.Fatal("DeleteInstitution succeeded although accounts could not be read")
 	}
 }
 

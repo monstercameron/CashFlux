@@ -3,7 +3,6 @@
 package appstate
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -15,13 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/emergencypack"
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/ledger"
-	"github.com/monstercameron/CashFlux/internal/store"
 )
-
-// docExpiryTaskKey is the Task.Custom key under which a document-expiry reminder
-// task records its stable docexpiry.Reminder key, so the reconcile can find and
-// auto-resolve it later (AC17 ⇄ XC8).
-const docExpiryTaskKey = "docExpiryKey"
 
 // --- AC10: institution directory ---
 
@@ -37,71 +30,6 @@ func (a *App) Institutions() []domain.Institution {
 		a.logErr("institutions", err)
 		return v
 	})
-}
-
-// PutInstitution upserts an institution (needs an ID and a name).
-func (a *App) PutInstitution(in domain.Institution) error {
-	if err := a.roleGuard(); err != nil {
-		return err
-	}
-	if in.ID == "" {
-		return fmt.Errorf("appstate: institution needs an id")
-	}
-	if strings.TrimSpace(in.Name) == "" {
-		return fmt.Errorf("appstate: institution needs a name")
-	}
-	if err := a.store.PutInstitution(in); err != nil {
-		return err
-	}
-	a.log.Info("institution saved", "id", in.ID)
-	return nil
-}
-
-// DeleteInstitution removes an institution and reassigns every account that
-// referenced it back to no-institution (AC10 reassign-on-delete). Only the accounts that
-// actually changed are written, in the same commit as the institution's removal, so a
-// failure leaves both the accounts and the institution as they were.
-func (a *App) DeleteInstitution(instID string) error {
-	if err := a.roleGuard(); err != nil {
-		return err
-	}
-	accounts, err := a.AccountsChecked()
-	if err != nil {
-		return fmt.Errorf("appstate: delete institution: %w", err)
-	}
-	original := make(map[string]domain.Account, len(accounts))
-	for _, acc := range accounts {
-		original[acc.ID] = acc
-	}
-	var changes []store.RecordChange
-	for _, acc := range domain.ReassignAccountsOnInstitutionDelete(accounts, instID) {
-		before, err := json.Marshal(original[acc.ID])
-		if err != nil {
-			return fmt.Errorf("appstate: encode account %q: %w", acc.ID, err)
-		}
-		after, err := json.Marshal(acc)
-		if err != nil {
-			return fmt.Errorf("appstate: encode reassigned account %q: %w", acc.ID, err)
-		}
-		changes = append(changes, store.RecordChange{Table: "accounts", ID: acc.ID, Before: before, After: after})
-	}
-	reassigned := len(changes)
-	inst, found, err := a.store.GetInstitution(instID)
-	if err != nil {
-		return fmt.Errorf("appstate: read institution %q: %w", instID, err)
-	}
-	if found {
-		before, err := json.Marshal(inst)
-		if err != nil {
-			return fmt.Errorf("appstate: encode institution %q: %w", instID, err)
-		}
-		changes = append(changes, store.RecordChange{Table: "institutions", ID: instID, Before: before})
-	}
-	if err := a.store.ReplayChanges(changes); err != nil {
-		return fmt.Errorf("appstate: delete institution %q: %w", instID, err)
-	}
-	a.log.Info("entity deleted", "entity", "institution", "id", instID, "existed", found, "reassigned", reassigned)
-	return nil
 }
 
 // --- AC13: projected balance on the row ---
@@ -159,7 +87,7 @@ func (a *App) ReconcileDocExpiryTasks(now time.Time, leadDays int) (created, res
 
 	existing := map[string]domain.Task{}
 	for _, t := range a.Tasks() {
-		if k, _ := t.Custom[docExpiryTaskKey].(string); k != "" {
+		if k := docexpiry.TaskKey(t); k != "" {
 			existing[k] = t
 		}
 	}
@@ -197,7 +125,7 @@ func (a *App) ReconcileDocExpiryTasks(now time.Time, leadDays int) (created, res
 			Source:      domain.SourceNudge,
 			RelatedType: domain.RelatedAccount,
 			RelatedID:   r.AccountID,
-			Custom:      map[string]any{docExpiryTaskKey: k},
+			Custom:      map[string]any{docexpiry.TaskField: k},
 		}
 		if e := a.PutTask(t); e != nil {
 			return created, resolved, fmt.Errorf("appstate: create doc-expiry task: %w", e)

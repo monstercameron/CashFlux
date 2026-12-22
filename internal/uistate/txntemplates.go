@@ -9,24 +9,22 @@ import (
 	"github.com/monstercameron/CashFlux/internal/txntemplate"
 )
 
-// txnTemplatesKVKey is the single KV blob under which all transaction quick-
-// templates ("favourites") are persisted, mirroring the JSON-blob-in-KV pattern
-// used for occurrences and saved views. No SQL schema is involved.
-const txnTemplatesKVKey = "cashflux:txntemplates"
+// txnTemplatesCache holds the decoded templates and txnTemplatesRaw the saved text they came
+// from, so rendering the picker does not decode the same text again and a change made elsewhere
+// is still seen.
+var (
+	txnTemplatesCache *txntemplate.Store
+	txnTemplatesRaw   string
+)
 
-// txnTemplatesCache lazily holds the decoded store so the picker can render
-// without re-parsing the KV blob every frame. nil means "not loaded yet"; it is
-// (re)populated on first read and refreshed in place whenever we persist.
-var txnTemplatesCache *txntemplate.Store
-
-// loadTxnTemplates returns the decoded store, reading + decoding the KV blob once
-// and caching it. Decoding is tolerant, so a missing/corrupt blob reads as empty.
+// loadTxnTemplates returns the saved templates. A missing or corrupt value reads as empty.
 func loadTxnTemplates() *txntemplate.Store {
-	if txnTemplatesCache != nil {
+	raw := kvGet(txntemplate.Key)
+	if txnTemplatesCache != nil && raw == txnTemplatesRaw {
 		return txnTemplatesCache
 	}
-	s, _ := txntemplate.Unmarshal(kvGet(txnTemplatesKVKey))
-	txnTemplatesCache = &s
+	s, _ := txntemplate.Unmarshal(raw)
+	txnTemplatesCache, txnTemplatesRaw = &s, raw
 	return txnTemplatesCache
 }
 
@@ -36,7 +34,7 @@ func persistTxnTemplates(s *txntemplate.Store) {
 	if err != nil {
 		return
 	}
-	kvSet(txnTemplatesKVKey, raw)
+	kvSet(txntemplate.Key, raw)
 }
 
 // TxnTemplates returns the saved quick-templates (favourites) in stored order. The

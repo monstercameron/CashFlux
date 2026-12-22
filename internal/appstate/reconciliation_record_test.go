@@ -289,40 +289,6 @@ func TestAccountHasTransactionsCountsTransferLegs(t *testing.T) {
 	}
 }
 
-func TestDeleteAccountRefusals(t *testing.T) {
-	app := newApp(t, false)
-	for _, ac := range []domain.Account{
-		acctCovAsset("a", "A", 100000, time.Time{}),
-		acctCovAsset("b", "B", 0, time.Time{}),
-		acctCovAsset("c", "C", 0, time.Time{}),
-	} {
-		if err := app.PutAccount(ac); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, _, err := app.CreateTransferPair(TransferParams{FromAccountID: "a", ToAccountID: "b", AmountMinor: 1000}); err != nil {
-		t.Fatal(err)
-	}
-	for _, id := range []string{"a", "b"} {
-		if err := app.DeleteAccount(id); !errors.Is(err, ErrAccountHasTransactions) {
-			t.Errorf("DeleteAccount(%q) = %v, want ErrAccountHasTransactions", id, err)
-		}
-	}
-	if err := app.DeleteAccount("ghost"); err != nil {
-		t.Fatalf("deleting an unknown account = %v, want a no-op", err)
-	}
-	if n := len(app.Accounts()); n != 3 {
-		t.Fatalf("%d accounts after refused deletes, want 3", n)
-	}
-	asViewer(app)
-	if err := app.DeleteAccount("c"); !errors.Is(err, ErrReadOnly) {
-		t.Fatalf("viewer DeleteAccount = %v, want ErrReadOnly", err)
-	}
-	if n := len(app.Accounts()); n != 3 {
-		t.Fatalf("a viewer removed an account: %d left", n)
-	}
-}
-
 func TestAnchoredBalanceReadsPreferTheNearestSnapshot(t *testing.T) {
 	day := func(d int) time.Time { return time.Date(2026, 10, d, 0, 0, 0, 0, time.UTC) }
 	app := newApp(t, false)
@@ -579,53 +545,6 @@ func TestAccountDocumentRefusalsAndRemoval(t *testing.T) {
 			t.Fatalf("%d tasks from an empty reconcile", n)
 		}
 	})
-}
-
-func TestMarkBalancesUpdatedRefusesViewerAndReportsPartialWrites(t *testing.T) {
-	now := time.Date(2026, 10, 31, 9, 0, 0, 0, time.UTC)
-
-	t.Run("viewer", func(t *testing.T) {
-		app := seedDefaultsFixture(t)
-		asViewer(app)
-		written, err := app.MarkBalancesUpdated([]string{"chk"}, now)
-		if !errors.Is(err, ErrReadOnly) || written != 0 {
-			t.Fatalf("MarkBalancesUpdated = %d, %v; want 0 and ErrReadOnly", written, err)
-		}
-	})
-
-	t.Run("an account that no longer validates is reported and the rest are still stamped", func(t *testing.T) {
-		app := seedDefaultsFixture(t)
-		// Stored directly, bypassing PutAccount's validation, as an older build could have left it.
-		broken := acctCovAsset("broken", "", 0, time.Time{})
-		if err := app.Store().PutAccount(broken); err != nil {
-			t.Skipf("store refuses an unnamed account, so the partial-write path cannot be reached: %v", err)
-		}
-		written, err := app.MarkBalancesUpdated([]string{"broken", "chk"}, now)
-		if err == nil || written != 1 {
-			t.Fatalf("MarkBalancesUpdated = %d, %v; want 1 written and an error for the broken account", written, err)
-		}
-		chk, _, _ := app.Store().GetAccount("chk")
-		if !chk.BalanceAsOf.Equal(now) {
-			t.Fatalf("chk BalanceAsOf = %v, want %v", chk.BalanceAsOf, now)
-		}
-	})
-}
-
-func TestDefaultAccountMutationsRefuseViewer(t *testing.T) {
-	app := seedDefaultsFixture(t)
-	if err := app.SetDefaultAccountID("chk"); err != nil {
-		t.Fatal(err)
-	}
-	asViewer(app)
-	if err := app.SetDefaultAccountID("chk"); !errors.Is(err, ErrReadOnly) {
-		t.Errorf("viewer SetDefaultAccountID = %v, want ErrReadOnly", err)
-	}
-	if err := app.ClearDefaultAccountID(); !errors.Is(err, ErrReadOnly) {
-		t.Errorf("viewer ClearDefaultAccountID = %v, want ErrReadOnly", err)
-	}
-	if got := app.DefaultAccountID(); got != "chk" {
-		t.Fatalf("default account = %q, want it unchanged at chk", got)
-	}
 }
 
 func TestReconcileDocExpiryLogsAndContinuesWhenTheReminderCannotBeSaved(t *testing.T) {

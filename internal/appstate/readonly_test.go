@@ -122,27 +122,6 @@ func TestPutAccountRoleGating(t *testing.T) {
 	}
 }
 
-func TestDeleteAccountRoleGating(t *testing.T) {
-	cases := []struct {
-		role    domain.MemberRole
-		wantErr bool
-	}{
-		{domain.RoleOwner, false}, // no such id → not ErrReadOnly
-		{domain.RoleViewer, true}, // blocked before even checking the id
-	}
-	for _, tc := range cases {
-		app := makeApp(t, tc.role)
-		err := app.DeleteAccount("nonexistent-id")
-		gotReadOnly := errors.Is(err, appstate.ErrReadOnly)
-		if tc.wantErr && !gotReadOnly {
-			t.Errorf("role %q: DeleteAccount expected ErrReadOnly, got %v", tc.role, err)
-		}
-		if !tc.wantErr && gotReadOnly {
-			t.Errorf("role %q: DeleteAccount unexpected ErrReadOnly", tc.role)
-		}
-	}
-}
-
 func TestPutTransactionRoleGating(t *testing.T) {
 	cases := []struct {
 		role    domain.MemberRole

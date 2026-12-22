@@ -97,7 +97,7 @@ func TestAccountDocsDrawerWithoutDocumentsShowsTheEmptyNotice(t *testing.T) {
 // is a row with its Edit action, and Edit swaps in the edit form for that institution.
 func TestInstitutionsManagerListsInstitutionsAndOpensTheEditForm(t *testing.T) {
 	app := primaryAccountsGoalsApp(t)
-	if err := app.PutInstitution(domain.Institution{ID: "inst-1", Name: "First Bank", SupportPhone: "555-0100"}); err != nil {
+	if err := app.Store().PutInstitution(domain.Institution{ID: "inst-1", Name: "First Bank", SupportPhone: "555-0100"}); err != nil {
 		t.Fatal(err)
 	}
 	f := render.New(t, render.WithQueuedScheduler())

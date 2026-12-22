@@ -1,0 +1,389 @@
+// SPDX-License-Identifier: MIT
+
+package accounts_test
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/settings"
+)
+
+func day(d int) time.Time { return time.Date(2026, time.March, d, 0, 0, 0, 0, time.UTC) }
+
+func asset(id, name string, t domain.AccountType) domain.Account {
+	return domain.Account{
+		ID: id, Name: name, Type: t, Class: domain.ClassAsset, OwnerID: domain.GroupOwnerID,
+		Scope: domain.ScopeShared, Currency: "USD", OpeningBalance: money.New(100_00, "USD"),
+	}
+}
+
+func debt(id, name string, t domain.AccountType, sign domain.LiabilitySign) domain.Account {
+	a := asset(id, name, t)
+	a.Class, a.LiabilitySign = domain.ClassLiability, sign
+	return a
+}
+
+// household has a used and an unused checking account, savings, a card and an archived account.
+func household(t *testing.T, options ...func(*kernel.Config)) (*kerneltest.Fixture, accounts.API) {
+	t.Helper()
+	f := kerneltest.New(t, options...)
+	old := asset("old", "Old savings", domain.TypeSavings)
+	old.Archived = true
+	kerneltest.Seed(t, f, kernel.Accounts,
+		asset("checking", "Checking", domain.TypeChecking),
+		asset("savings", "savings", domain.TypeSavings),
+		asset("spare", "Spare", domain.TypeChecking),
+		debt("card", "Card", domain.TypeCreditCard, domain.LiabilityPositiveOwed),
+		old,
+	)
+	kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "ana", Name: "Ana"})
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "coffee", AccountID: "checking", Date: day(3), Amount: money.New(-4_00, "USD"), Desc: "Coffee"},
+		domain.Transaction{ID: "out", AccountID: "checking", TransferAccountID: "savings", Date: day(4), Amount: money.New(-10_00, "USD"), Desc: "Save"},
+	)
+	return f, accounts.New(f.Kernel)
+}
+
+func record[T any](t *testing.T, f *kerneltest.Fixture, c kernel.Collection[T], id string) T {
+	t.Helper()
+	value, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (T, error) { return kernel.Require(r, c, id) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	return value
+}
+
+func exists[T any](t *testing.T, f *kerneltest.Fixture, c kernel.Collection[T], id string) bool {
+	t.Helper()
+	ok, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (bool, error) {
+		_, ok, err := kernel.Get(r, c, id)
+		return ok, err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ok
+}
+
+func problems(t *testing.T, err error) []string {
+	t.Helper()
+	var invalid *kernel.InvalidError
+	if !errors.As(err, &invalid) {
+		t.Fatalf("got %v, want an InvalidError", err)
+	}
+	var codes []string
+	for _, p := range invalid.Problems {
+		codes = append(codes, p.Code)
+	}
+	return codes
+}
+
+func wantProblems(t *testing.T, err error, want ...string) {
+	t.Helper()
+	if got := problems(t, err); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// command is one way to change the dataset, for the promises every command keeps.
+type command struct {
+	run func(context.Context, accounts.API) (kernel.Receipt, error)
+	// moves is set when running it again later is a new fact, such as confirming a balance.
+	moves bool
+}
+
+func upkeep(t *testing.T, api accounts.API) map[string]command {
+	t.Helper()
+	form, err := api.GroupForm(t.Context(), "daily")
+	if err != nil {
+		t.Fatal(err)
+	}
+	form.Name = "Every day"
+	directory, err := api.Institutions(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bank := directory.Rows[0].InstitutionEdit
+	bank.Note = "Ask for Sam"
+	return map[string]command{
+		"archive": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
+			return a.SetArchived(ctx, "spare", true)
+		}},
+		"restore": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
+			return a.SetArchived(ctx, "old", false)
+		}},
+		"confirm": {moves: true, run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
+			return a.ConfirmBalances(ctx, "spare", "savings", "spare")
+		}},
+		"household default": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
+			return a.SetHouseholdDefault(ctx, "savings")
+		}},
+		"member default": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
+			saved, err := a.SetMemberDefault(ctx, "ana", "savings")
+			return saved.Receipt, err
+		}},
+		"add group": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
+			return a.AddGroup(ctx, accounts.GroupDraft{ID: "new", Name: "New", AccountIDs: []string{"card", "checking"}})
+		}},
+		"edit group": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
+			return a.EditGroup(ctx, form.GroupEdit)
+		}},
+		"add institution": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
+			return a.AddInstitution(ctx, accounts.InstitutionDraft{ID: "new", Name: "Credit union", Color: "#abc"})
+		}},
+		"edit institution": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) { return a.EditInstitution(ctx, bank) }},
+		"remove account":   {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) { return a.Remove(ctx, "spare") }},
+		"remove group":     {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) { return a.RemoveGroup(ctx, "daily") }},
+		"remove institution": {run: func(ctx context.Context, a accounts.API) (kernel.Receipt, error) {
+			return a.RemoveInstitution(ctx, "bank")
+		}},
+	}
+}
+
+func organised(t *testing.T) (*kerneltest.Fixture, accounts.API) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.AccountGroups,
+		domain.AccountGroup{ID: "daily", Name: "Daily", Order: 1, AccountIDs: []string{"checking", "old"}, VarName: "day"},
+		domain.AccountGroup{ID: "rest", Name: "Rest", Order: 4, AccountIDs: []string{"savings", "card"}},
+	)
+	kerneltest.Seed(t, f, kernel.Institutions, domain.Institution{ID: "bank", Name: "Bank", Icon: "b"})
+	held := asset("held", "Held", domain.TypeSavings)
+	held.InstitutionID = "bank"
+	kerneltest.Seed(t, f, kernel.Accounts, held)
+	return f, api
+}
+
+// TestCommandPromises checks for each command that it works, that repeating it changes nothing,
+// that a viewer is refused, that a failed write leaves the dataset alone, and that undo restores it.
+func TestCommandPromises(t *testing.T) {
+	_, sample := organised(t)
+	for name := range upkeep(t, sample) {
+		t.Run(name, func(t *testing.T) {
+			f, api := organised(t)
+			cmd := upkeep(t, api)[name]
+			before := f.Store.Dump()
+
+			f.Identity.Become(domain.RoleViewer)
+			if _, err := cmd.run(t.Context(), api); !errors.Is(err, kernel.ErrForbidden) {
+				t.Errorf("a viewer got %v", err)
+			}
+			f.Identity.Become(domain.RoleOwner)
+			f.Store.FailCommits(errors.New("disk full"))
+			if _, err := cmd.run(t.Context(), api); err == nil {
+				t.Error("a failed write was hidden")
+			}
+			if !reflect.DeepEqual(before, f.Store.Dump()) {
+				t.Fatal("a failed command left something behind")
+			}
+			f.Store.FailCommits(nil)
+
+			receipt, err := cmd.run(t.Context(), api)
+			if err != nil || !receipt.Changed() {
+				t.Fatalf("changed %v, %v", receipt.Changed(), err)
+			}
+			after := f.Store.Dump()
+			f.Clock.Set(kerneltest.Now.Add(time.Second))
+			again, err := cmd.run(t.Context(), api)
+			gone := errors.Is(err, kernel.ErrNotFound) || errors.Is(err, kernel.ErrConflict)
+			if err != nil && !gone {
+				t.Errorf("a repeat got %v", err)
+			}
+			if !cmd.moves && (again.Changed() || !reflect.DeepEqual(after, f.Store.Dump())) {
+				t.Error("a repeat changed the dataset")
+			}
+			if cmd.moves {
+				if _, err := f.Undo(t.Context(), again); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := f.Undo(t.Context(), receipt); err != nil || !reflect.DeepEqual(before, f.Store.Dump()) {
+				t.Errorf("undo did not restore the dataset: %v", err)
+			}
+		})
+	}
+}
+
+func TestMissingRecordsAreReported(t *testing.T) {
+	f, api := organised(t)
+	before := f.Store.Dump()
+	for name, run := range map[string]func() error{
+		"archive": func() error { _, err := api.SetArchived(t.Context(), "nope", true); return err },
+		"confirm": func() error { _, err := api.ConfirmBalances(t.Context(), "spare", "nope"); return err },
+		"default": func() error { _, err := api.SetHouseholdDefault(t.Context(), "nope"); return err },
+		"member":  func() error { _, err := api.SetMemberDefault(t.Context(), "nope", "spare"); return err },
+		"member's account": func() error {
+			_, err := api.SetMemberDefault(t.Context(), "ana", "nope")
+			return err
+		},
+		"remove":     func() error { _, err := api.Remove(t.Context(), "nope"); return err },
+		"group form": func() error { _, err := api.GroupForm(t.Context(), "nope"); return err },
+		"group's account": func() error {
+			_, err := api.AddGroup(t.Context(), accounts.GroupDraft{ID: "g", Name: "G", AccountIDs: []string{"nope"}})
+			return err
+		},
+		"remove group":       func() error { _, err := api.RemoveGroup(t.Context(), "nope"); return err },
+		"remove institution": func() error { _, err := api.RemoveInstitution(t.Context(), "nope"); return err },
+	} {
+		if err := run(); !errors.Is(err, kernel.ErrNotFound) {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Error("a refused command changed the dataset")
+	}
+}
+
+func TestConfirmBalances(t *testing.T) {
+	f, api := household(t)
+	receipt, err := api.ConfirmBalances(t.Context(), "spare", "savings", "spare")
+	if err != nil || len(receipt.Changes) != 2 {
+		t.Fatalf("%d changes, %v", len(receipt.Changes), err)
+	}
+	if got := record(t, f, kernel.Accounts, "spare").BalanceAsOf; !got.Equal(kerneltest.Now) {
+		t.Errorf("confirmed at %v", got)
+	}
+}
+
+func TestDefaults(t *testing.T) {
+	f, api := household(t)
+	if _, err := api.SetHouseholdDefault(t.Context(), "spare"); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := api.SetMemberDefault(t.Context(), "ana", "savings")
+	if err != nil || saved.Member != "Ana" || record(t, f, kernel.Members, "ana").Prefs.DefaultAccountID != "savings" {
+		t.Fatalf("member default: %+v, %v", saved, err)
+	}
+	_, err = api.SetHouseholdDefault(t.Context(), "old")
+	wantProblems(t, err, accounts.ProblemDefaultArchived)
+	_, err = api.SetMemberDefault(t.Context(), "ana", "old")
+	wantProblems(t, err, accounts.ProblemDefaultArchived)
+
+	// Archiving keeps the choice for when the account comes back.
+	if _, err := api.SetArchived(t.Context(), "spare", true); err != nil {
+		t.Fatal(err)
+	}
+	if got := householdDefault(t, f); got != "spare" {
+		t.Errorf("the household default became %q", got)
+	}
+	if _, err := api.SetHouseholdDefault(t.Context(), ""); err != nil || householdDefault(t, f) != "" {
+		t.Errorf("the household default was not cleared: %v", err)
+	}
+	if _, err := api.SetMemberDefault(t.Context(), "ana", ""); err != nil || record(t, f, kernel.Members, "ana").Prefs.DefaultAccountID != "" {
+		t.Errorf("the member default was not cleared: %v", err)
+	}
+}
+
+func householdDefault(t *testing.T, f *kerneltest.Fixture) string {
+	t.Helper()
+	value, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (settings.Settings, error) { return kernel.Settings(r) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	return value.DefaultAccountID
+}
+
+func TestGroupForm(t *testing.T) {
+	f, api := organised(t)
+	form, err := api.GroupForm(t.Context(), "daily")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []accounts.GroupChoice{
+		{AccountID: "card", Name: "Card", Type: domain.TypeCreditCard, OtherGroup: "Rest"},
+		{AccountID: "checking", Name: "Checking", Type: domain.TypeChecking, Included: true},
+		{AccountID: "held", Name: "Held", Type: domain.TypeSavings},
+		{AccountID: "savings", Name: "savings", Type: domain.TypeSavings, OtherGroup: "Rest"},
+		{AccountID: "spare", Name: "Spare", Type: domain.TypeChecking},
+	}
+	if !reflect.DeepEqual(form.Choices, want) || form.Name != "Daily" || form.Stamp == "" || !form.CanEdit {
+		t.Errorf("got %+v", form)
+	}
+	f.Identity.Become(domain.RoleViewer)
+	blank, err := api.GroupForm(t.Context(), "")
+	if err != nil || blank.CanEdit || blank.ID != "" || len(blank.Choices) != 5 {
+		t.Errorf("a new group for a viewer: %+v, %v", blank, err)
+	}
+}
+
+func TestGroupsSplitTheAccountsBetweenThem(t *testing.T) {
+	f, api := organised(t)
+	form, err := api.GroupForm(t.Context(), "daily")
+	if err != nil {
+		t.Fatal(err)
+	}
+	form.Name, form.AccountIDs = " Daily money ", []string{"savings", "spare", "savings"}
+	if _, err := api.EditGroup(t.Context(), form.GroupEdit); err != nil {
+		t.Fatal(err)
+	}
+	daily := record(t, f, kernel.AccountGroups, "daily")
+	want := domain.AccountGroup{ID: "daily", Name: "Daily money", Order: 1, AccountIDs: []string{"savings", "spare", "old"}, VarName: "day"}
+	if !reflect.DeepEqual(daily, want) {
+		t.Errorf("got %+v; the archived account and the group's other details stay", daily)
+	}
+	if rest := record(t, f, kernel.AccountGroups, "rest"); !reflect.DeepEqual(rest.AccountIDs, []string{"card"}) {
+		t.Errorf("savings is still in the other group: %v", rest.AccountIDs)
+	}
+	if _, err := api.EditGroup(t.Context(), form.GroupEdit); !errors.Is(err, kernel.ErrConflict) {
+		t.Errorf("an outdated form got %v", err)
+	}
+	if _, err := api.AddGroup(t.Context(), accounts.GroupDraft{ID: "new", Name: "New"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := record(t, f, kernel.AccountGroups, "new").Order; got != 5 {
+		t.Errorf("the new group is at %d, want the end", got)
+	}
+	_, err = api.AddGroup(t.Context(), accounts.GroupDraft{ID: "new", Name: "Another"})
+	if !errors.Is(err, kernel.ErrExists) {
+		t.Errorf("the same id for another group got %v", err)
+	}
+	_, err = api.AddGroup(t.Context(), accounts.GroupDraft{ID: "blank", Name: " "})
+	wantProblems(t, err, accounts.ProblemGroupName)
+}
+
+func TestInstitutions(t *testing.T) {
+	f, api := organised(t)
+	draft := accounts.InstitutionDraft{ID: "abc", Name: " Alpha ", Color: " #aabbcc ", SupportPhone: " 1 ", SupportURL: " https://a.example ", Note: " n "}
+	if _, err := api.AddInstitution(t.Context(), draft); err != nil {
+		t.Fatal(err)
+	}
+	directory, err := api.Institutions(t.Context())
+	if err != nil || len(directory.Rows) != 2 || !directory.CanEdit {
+		t.Fatalf("got %+v, %v", directory, err)
+	}
+	alpha, bank := directory.Rows[0], directory.Rows[1]
+	if want := (accounts.InstitutionDraft{ID: "abc", Name: "Alpha", Color: "#aabbcc", SupportPhone: "1", SupportURL: "https://a.example", Note: "n"}); alpha.InstitutionDraft != want {
+		t.Errorf("got %+v", alpha.InstitutionDraft)
+	}
+	if alpha.Swatch != "#aabbcc" || alpha.Accounts != 0 || bank.Swatch == "" || bank.Color != "" || bank.Accounts != 1 {
+		t.Errorf("got %+v and %+v", alpha, bank)
+	}
+
+	bank.Name, bank.Color = " ", "red; background: url(x)"
+	_, err = api.EditInstitution(t.Context(), bank.InstitutionEdit)
+	wantProblems(t, err, accounts.ProblemInstitutionName, accounts.ProblemInstitutionColor)
+	bank.Name, bank.Color = "Big bank", ""
+	if _, err := api.EditInstitution(t.Context(), bank.InstitutionEdit); err != nil {
+		t.Fatal(err)
+	}
+	if got := record(t, f, kernel.Institutions, "bank"); got.Name != "Big bank" || got.Icon != "b" {
+		t.Errorf("got %+v", got)
+	}
+	if _, err := api.EditInstitution(t.Context(), bank.InstitutionEdit); !errors.Is(err, kernel.ErrConflict) {
+		t.Errorf("an outdated form got %v", err)
+	}
+	if _, err := api.RemoveInstitution(t.Context(), "bank"); err != nil {
+		t.Fatal(err)
+	}
+	if got := record(t, f, kernel.Accounts, "held").InstitutionID; got != "" {
+		t.Errorf("the account still points at %q", got)
+	}
+}
