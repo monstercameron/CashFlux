@@ -6,9 +6,13 @@ package app
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -24,8 +28,10 @@ import (
 	uic "github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
-// adminServer answers in place of the server and notes what it was asked.
+// adminServer answers in place of the server and notes what it was asked. It has the users of its
+// overview, or it repeats itself: the same two users to every question, and always more of them.
 type adminServer struct {
+	repeats        bool
 	mu             sync.Mutex
 	asked          []string
 	credentials    []string
@@ -43,11 +49,28 @@ func (s *adminServer) RoundTrip(r *http.Request) (*http.Response, error) {
 	case "/v1/admin/overview":
 		status, body = s.overviewStatus, `{"totalUsers":70}`
 	case "/v1/admin/users":
-		status, body = s.usersStatus, `{"hasMore":true,"users":[
-			{"id":"user-0001","username":"sam","role":"owner","workspaces":1},
-			{"id":"user-0002","provider":"device","role":"member","workspaces":1,"suspended":true}]}`
+		status, body = s.usersStatus, s.users(r.URL.Query())
 	}
 	return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+}
+
+func (s *adminServer) users(asked url.Values) string {
+	all := []map[string]any{
+		{"id": "user-0001", "username": "sam", "role": "owner", "workspaces": 1},
+		{"id": "user-0002", "provider": "device", "role": "member", "workspaces": 1, "suspended": true},
+	}
+	from, to := 0, len(all)
+	if !s.repeats {
+		for n := len(all) + 1; n <= 70; n++ {
+			all = append(all, map[string]any{"id": fmt.Sprintf("user-%04d", n), "role": "member", "workspaces": 1})
+		}
+		offset, _ := strconv.Atoi(asked.Get("offset"))
+		limit, _ := strconv.Atoi(asked.Get("limit"))
+		from = min(offset, len(all))
+		to = min(from+limit, len(all))
+	}
+	body, _ := json.Marshal(map[string]any{"hasMore": s.repeats || to < len(all), "users": all[from:to]})
+	return string(body)
 }
 
 func (s *adminServer) requests() (asked, credentials []string) {
@@ -125,6 +148,28 @@ func TestAdminEntryAndPageUseTheSession(t *testing.T) {
 		if credential != "Bearer from-the-session" {
 			t.Errorf("asked with %q", credential)
 		}
+	}
+}
+
+// A server that repeats itself does not hold the page: it shows whom it was told about, once, and says
+// that the list may not be complete.
+func TestAdminPageEndsWithAServerThatRepeatsItself(t *testing.T) {
+	server := &adminServer{repeats: true, overviewStatus: http.StatusOK, usersStatus: http.StatusOK}
+	connectAdmin(t, server)
+	f := render.New(t)
+	defer f.Cleanup()
+	f.Render(uic.CreateElement(screens.AdminConsole))
+	waitFor(t, "the users", func() bool { f.Stabilize(); return strings.Contains(f.Text(), "sam") })
+	if text := f.Text(); !strings.Contains(text, uistate.T("admin.usersIncomplete")) || strings.Contains(text, "Show more") {
+		t.Errorf("the page does not say that the list may not be complete, or offers more: %s", text)
+	}
+	if n := strings.Count(f.Text(), "ends in 0002"); n != 1 {
+		t.Errorf("the second user is there %d times", n)
+	}
+	asked, _ := server.requests()
+	asked = slices.DeleteFunc(asked, func(uri string) bool { return !strings.HasPrefix(uri, "/v1/admin/users") })
+	if want := []string{"/v1/admin/users?limit=50&offset=0", "/v1/admin/users?limit=48&offset=2"}; !slices.Equal(asked, want) {
+		t.Errorf("asked %v, want %v", asked, want)
 	}
 }
 
