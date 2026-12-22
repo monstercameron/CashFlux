@@ -105,11 +105,11 @@ func TestTheAnswer(t *testing.T) {
 		items []domain.Recurring
 		want  string
 	}{
-		"enough, one late":  {2_380_00, bills(), "1 bill is late. You have enough for it and for everything due until Apr 18."},
-		"enough":            {2_380_00, bills()[1:], "You have enough for everything due until Apr 18. The lowest point is $2,317.01 on Monday."},
-		"tight":             {200_00, bills()[1:], "but it gets tight. The lowest point is $137.01 on Monday, after Netflix."},
+		"enough, one late":  {2_380_00, bills(), "1 bill is late: $96. You have enough for it and for everything due until Apr 18."},
+		"enough":            {2_380_00, bills()[1:], "Everything due until Apr 18 is covered, with at least $2,317.01 left."},
+		"tight":             {200_00, bills()[1:], "Everything due until Apr 18 is covered, but only $137.01 is left on Monday."},
 		"not enough":        {50_00, bills()[1:], "You will be $12.99 short on Monday, after Netflix."},
-		"late and too much": {100_00, bills(), "1 bill is late. You will be $41 short tomorrow, after Phone. It gets down to $58.99 below zero on Monday."},
+		"late and too much": {100_00, bills(), "1 bill is late: $96. You will be $41 short tomorrow, after Phone. It gets down to $58.99 below zero on Monday."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := open(t, household(t, test.cash, test.items...), "/recurring")
@@ -123,7 +123,9 @@ func TestAnAmountWithoutARateIsNamed(t *testing.T) {
 	s := open(t, household(t, 2_380_00, append(bills()[1:], yen)...), "/recurring")
 	s.WaitFor("the currency", has(s, "That leaves out amounts in JPY, which have no exchange rate."))
 	s.WaitFor("the bill all the same", has(s, "Tokyo Cloud"))
-	before, after, _ := strings.Cut(s.Text(), "Tokyo Cloud")
+	s.WaitFor("why the line ends", has(s, "The line ends on Sunday, because Tokyo Cloud is in JPY, which has no exchange rate."))
+	_, list, _ := strings.Cut(s.Text(), "Coming up")
+	before, after, _ := strings.Cut(list, "Tokyo Cloud")
 	if !strings.Contains(before, "$2,335 left") {
 		t.Error("the balance of the days before is gone")
 	}
@@ -134,9 +136,66 @@ func TestAnAmountWithoutARateIsNamed(t *testing.T) {
 
 func TestComingUp(t *testing.T) {
 	s := open(t, household(t, 2_380_00, bills()...), "/recurring")
-	for _, text := range []string{"Late 1", "Was due Mar 14", "Until Paycheck, Mar 27", "They collect it", "$2,221.01 left", "From Mar 27 to Apr 18", "Minimum payment"} {
+	for _, text := range []string{"Late 1", "Was due Mar 14", "Until Paycheck, Mar 27", "2 payments, 1 of them you make yourself", "They collect it", "$2,221.01 left", "From Mar 27 to Apr 18", "Minimum payment"} {
 		s.WaitFor(text, has(s, text))
 	}
+}
+
+// Only the last bill of a day says what is left, and that it counts all of them.
+func TestTwoBillsOnOneDay(t *testing.T) {
+	gas := item("gas", "Gas", -10_00, day(3, 23))
+	s := open(t, household(t, 2_380_00, append(bills()[1:], gas)...), "/recurring")
+	s.WaitFor("what both leave", has(s, "$2,307.01 left after these 2"))
+	if n := strings.Count(s.Text(), "left after these"); n != 1 {
+		t.Errorf("the balance of the day stands on %d rows", n)
+	}
+	for _, between := range []string{"$2,317.01 left", "$2,325 left"} {
+		if strings.Contains(s.Text(), between) {
+			t.Errorf("a row says %q in the middle of the day", between)
+		}
+	}
+}
+
+// The picture has a day for each day up to the last one, and says the bill after which least is left.
+func TestTheLineOfCash(t *testing.T) {
+	s := open(t, household(t, 2_380_00, bills()[1:]...), "/recurring")
+	s.WaitFor("its message", has(s, "Lowest point: $2,317.01 on Monday, after Netflix"))
+	if drops := len(s.QueryAll("[data-drop]")); drops != 4 {
+		t.Errorf("%d days with bills, not those of Phone, Netflix, Rent and Sapphire Card", drops)
+	}
+	s.Press("button", "Open this day")
+	s.WaitFor("the day", has(s, "$2,317.01 is left at the end of the day."))
+	s.WaitFor("its title", has(s, "Monday, March 23"))
+}
+
+func TestADayBooksItsBills(t *testing.T) {
+	app := household(t, 2_380_00, bills()...)
+	s := open(t, app, "/recurring?open=day&due=2026-03-18")
+	s.WaitFor("what is late, on today", has(s, "$2,284 is left at the end of the day."))
+	var pay *testkit.TestEl
+	for _, button := range s.QueryAll(`[role="dialog"] button`) {
+		if strings.TrimSpace(button.Text()) == "Mark as paid" {
+			pay = button
+		}
+	}
+	if pay == nil {
+		t.Fatal("no button to pay it")
+	}
+	s.User.Click(pay)
+	s.WaitFor("the message", has(s, "City Power marked as paid, $96 booked from Everyday Checking"))
+	s.WaitFor("nothing left on that day", has(s, "Nothing is due that day"))
+}
+
+func TestLateBillsAreThreeAtFirst(t *testing.T) {
+	all := bills()
+	for _, name := range []string{"Water", "Gas", "Trash", "Internet"} {
+		all = append(all, item(strings.ToLower(name), name, -10_00, day(3, 15)))
+	}
+	s := open(t, household(t, 2_380_00, all...), "/recurring")
+	s.WaitFor("the answer", has(s, "5 bills are late, $136 together."))
+	s.WaitFor("three of them", func() bool { return strings.Count(s.Text(), "Was due") == 3 })
+	s.Press("button", "Show 2 more late payments")
+	s.WaitFor("all of them", func() bool { return strings.Count(s.Text(), "Was due") == 5 })
 }
 
 func TestMarkAsPaidAndUndo(t *testing.T) {
@@ -246,7 +305,7 @@ func TestEnteredAheadAndChargedToACard(t *testing.T) {
 	if !strings.Contains(before, "Charged to Sapphire Card$2,255 left") {
 		t.Errorf("the bill on the card: %q", before)
 	}
-	if !strings.Contains(text, "The lowest point is $2,237.01 on Monday.") {
+	if !strings.Contains(text, "with at least $2,237.01 left.") {
 		t.Errorf("2380 - 45 - 80 - 17.99 is not in %q", text)
 	}
 }
@@ -415,7 +474,7 @@ func TestSeveralLateBillsAtOnce(t *testing.T) {
 	app := household(t, 2_380_00, append(bills(), water)...)
 	s := open(t, app, "/recurring")
 	s.WaitFor("both", has(s, "Late 2"))
-	s.Press("button", "All of these are paid")
+	s.Press("button", "All 2 are paid")
 	s.WaitFor("the message", has(s, "2 bills marked as paid"))
 	s.WaitFor("the late group to go", lacks(s, "Was due"))
 	if booked := kerneltest.All(t, app.Fixture, kernel.Transactions); len(booked) != 0 {
@@ -428,7 +487,7 @@ func TestWhatToKeep(t *testing.T) {
 	s := open(t, app, "/recurring?open=keep")
 	s.Fill("Keep at least", "2350")
 	s.Press("button", "Save amount")
-	s.WaitFor("the new answer", has(s, "You can pay everything due until Apr 18, but the lowest point is $2,317.01 on Monday. You want to keep $2,350."))
+	s.WaitFor("the new answer", has(s, "Everything due until Apr 18 is covered, but only $2,317.01 is left on Monday. You want to keep $2,350."))
 	s = open(t, app, "/recurring?open=sum")
 	s.WaitFor("the amount in the sum", has(s, "You want to keep at least $2,350."))
 }
@@ -444,8 +503,9 @@ func TestFiltersAreInTheAddress(t *testing.T) {
 	app := household(t, 2_380_00, bills()...)
 	s := open(t, app, "/recurring?kind=subscription")
 	s.WaitFor("the subscription", has(s, "Netflix"))
-	if text := s.Text(); strings.Contains(text, "City Power") || strings.Contains(text, " left") {
-		t.Errorf("the filter lets too much through: %q", text)
+	s.WaitFor("what the line counts", has(s, "This line counts everything, also what the filters leave out."))
+	if _, list, _ := strings.Cut(s.Text(), "Coming up"); strings.Contains(list, "City Power") || strings.Contains(list, " left") {
+		t.Errorf("the filter lets too much through: %q", list)
 	}
 	s = open(t, app, "/recurring?q=nothing+like+it")
 	s.WaitFor("that nothing matches", has(s, "Nothing here matches"))

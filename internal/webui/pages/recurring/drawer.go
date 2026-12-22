@@ -32,7 +32,7 @@ type record struct {
 func (p *page) record(ctx context.Context, at panel) (record, error) {
 	out := record{panel: at}
 	switch {
-	case at.id == "" || at == panel{openVerb, checkID} || at == panel{openVerb, sumID} || at == panel{openVerb, keepID}, at.verb == priceVerb, at.verb == foundVerb:
+	case at.id == "" || at == panel{openVerb, checkID} || at == panel{openVerb, sumID} || at == panel{openVerb, keepID} || at == panel{openVerb, dayID}, at.verb == priceVerb, at.verb == foundVerb:
 		return out, nil // the page has it already
 	case at == panel{openVerb, helpID}:
 		out.later, out.err = p.area.Later(ctx)
@@ -82,6 +82,8 @@ func (p *page) drawer(ctx context.Context) h.Node {
 				return p.sum(ctx)
 			case at == panel{openVerb, keepID}:
 				return p.keep(ctx)
+			case at == panel{openVerb, dayID}:
+				return p.day(ctx)
 			case at == panel{openVerb, helpID}:
 				return p.help(ctx, loaded.later)
 			case at.verb == priceVerb:
@@ -121,6 +123,8 @@ func (p *page) drawerTitle(ctx context.Context) kit.Text {
 			return i18n.T(ctx, "web.recurring.check.title")
 		case at == panel{openVerb, sumID}, at == panel{openVerb, keepID}, at == panel{openVerb, helpID}:
 			return i18n.T(ctx, "web.recurring.link."+at.id)
+		case at == panel{openVerb, dayID}:
+			return p.dayTitle(ctx)
 		case at.verb == foundVerb:
 			if found := s.found(at.id); found != nil {
 				return found.Name

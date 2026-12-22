@@ -142,13 +142,14 @@ func (p *page) agenda(ctx context.Context, s rx.Getter[sheet]) h.Node {
 // byDay puts due dates, which come in the order of their days, under a heading for each day.
 func (p *page) byDay(ctx context.Context, s sheet, dues []recurring.Due) []design.Group {
 	var out []design.Group
-	for _, due := range dues {
+	rows := p.dues(ctx, s, dues)
+	for i, due := range dues {
 		id := due.Day.Format(time.DateOnly)
 		if len(out) == 0 || out[len(out)-1].ID != id {
 			out = append(out, design.Group{ID: id, Title: i18n.T(ctx, "web.recurring.fact.day", i18n.Str("day", design.Day(ctx, due.Day, s.Today)))})
 		}
 		group := &out[len(out)-1]
-		group.Rows = append(group.Rows, p.due(ctx, s, due))
+		group.Rows = append(group.Rows, rows[i])
 	}
 	return out
 }

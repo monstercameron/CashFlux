@@ -38,6 +38,7 @@ func (p *page) sum(ctx context.Context) h.Node {
 				out := []design.Sentence{
 					design.Say("web.recurring.sum.days", design.Word("day", design.Day(ctx, s.Forecast.To, s.Today))),
 					design.Say("web.recurring.sum.counts"),
+					design.Say("web.recurring.sum.without"),
 				}
 				if s.Opening.Keep.IsPositive() {
 					out = append(out, design.Say("web.recurring.sum.keep", design.Word("amount", design.AmountText(s.Opening.Keep))))

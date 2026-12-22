@@ -68,7 +68,7 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 	on := func(day time.Time) design.Part { return design.Word("on", onDay(ctx, day, s.Today)) }
 	var out []design.Sentence
 	if o.Late > 0 {
-		out = append(out, design.SayCount("web.recurring.answer.late", o.Late))
+		out = append(out, late(s))
 	}
 	switch o.Case {
 	case recurring.CaseNoCash:
@@ -81,21 +81,32 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 			out = append(out, design.Say("web.recurring.answer.worse", amount(size(o.Low.Amount), design.Bad), on(o.Low.Day)))
 		}
 	case recurring.CaseUnderKeep:
-		out = append(out, design.Say("web.recurring.answer.keep", until, amount(design.AmountText(o.Low.Amount), design.Watch), on(o.Low.Day),
-			design.Word("keep", design.AmountText(o.Keep))))
+		out = append(out, design.Say("web.recurring.answer.tight", until, amount(design.AmountText(o.Low.Amount), design.Watch), on(o.Low.Day)),
+			design.Say("web.recurring.answer.keep", design.Word("keep", design.AmountText(o.Keep))))
 	case recurring.CaseTight:
-		out = append(out, design.Say("web.recurring.answer.tight", until), after("web.recurring.answer.left", o.LowAfter, amount(design.AmountText(o.Low.Amount), design.Watch), on(o.Low.Day)))
+		out = append(out, design.Say("web.recurring.answer.tight", until, amount(design.AmountText(o.Low.Amount), design.Watch), on(o.Low.Day)))
 	default:
 		if o.Late > 0 {
 			out = append(out, design.SayCount("web.recurring.answer.lateEnough", o.Late, until))
 			break
 		}
-		out = append(out, design.Say("web.recurring.answer.enough", until, amount(design.AmountText(o.Low.Amount), design.Plain), on(o.Low.Day)))
+		out = append(out, design.Say("web.recurring.answer.enough", until, amount(design.AmountText(o.Low.Amount), design.Plain)))
 	}
 	if len(o.Missing) > 0 {
 		out = append(out, design.Say("web.recurring.answer.missing", design.Word("currencies", strings.Join(o.Missing, ", "))))
 	}
 	return out
+}
+
+// late says how many bills are late and what they come to. While a filter hides some of them the sum
+// is not that of all, and neither is one without an exchange rate or with what a card paid.
+func late(s sheet) design.Sentence {
+	for _, stretch := range s.Ahead {
+		if stretch.Kind == recurring.StretchLate && stretch.Count == s.Opening.Late && len(stretch.ToPay.Missing) == 0 {
+			return design.SayCount("web.recurring.answer.lateSum", s.Opening.Late, design.Figure("amount", design.AmountText(stretch.ToPay.Amount), design.Bad))
+		}
+	}
+	return design.SayCount("web.recurring.answer.late", s.Opening.Late)
 }
 
 // after is a sentence that names the bill after which something happens, when it is known.

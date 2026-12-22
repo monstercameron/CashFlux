@@ -88,16 +88,24 @@ func (l look) filtered() bool { return l.kind != "" || l.account+l.budget+l.sear
 // address takes the place of the one before, so that Back leaves the page instead of walking
 // through every change.
 func (p *page) show(words map[string]string) {
+	p.rc.Navigate(p.address(words), router.WithReplace(), router.WithScroll(false))
+}
+
+// address is that of the page now without some words, and with others changed.
+func (p *page) address(change map[string]string, without ...string) string {
 	at := p.rc.Location(rx.Untracked())
 	query, _ := url.ParseQuery(at.RawQuery)
-	for key, value := range words {
+	for _, key := range without {
+		query.Del(key)
+	}
+	for key, value := range change {
 		if value == "" {
 			query.Del(key)
 		} else {
 			query.Set(key, value)
 		}
 	}
-	p.rc.Navigate(strings.TrimSuffix(at.Path+"?"+query.Encode(), "?"), router.WithReplace(), router.WithScroll(false))
+	return strings.TrimSuffix(at.Path+"?"+query.Encode(), "?")
 }
 
 // The verbs of the address that open a drawer. One is open at a time.
@@ -117,6 +125,7 @@ const (
 	sumID   = "sum"
 	keepID  = "keep"
 	helpID  = "help"
+	dayID   = "day"
 )
 
 // Words that say more about the drawer: which due date to pay, and which way a new item goes.
@@ -124,6 +133,8 @@ const (
 	dueKey = "due"
 	wayKey = "way"
 )
+
+var drawerKeys = append(slices.Clone(verbs), dueKey, wayKey)
 
 // panel says which drawer is open and for what.
 type panel struct{ verb, id string }
@@ -155,18 +166,14 @@ func panelAt(rc *router.Context) rx.Getter[panel] {
 // open shows a drawer in place of the one that is open. more are words for that drawer, each followed
 // by its value.
 func (p *page) open(at panel, more ...string) {
-	now := p.rc.Location(rx.Untracked())
-	query, _ := url.ParseQuery(now.RawQuery)
-	for _, verb := range append(slices.Clone(verbs), dueKey, wayKey) {
-		query.Del(verb)
-	}
+	words := map[string]string{}
 	if at.id != "" {
-		query.Set(at.verb, at.id)
+		words[at.verb] = at.id
 	}
 	for i := 0; i+1 < len(more); i += 2 {
-		query.Set(more[i], more[i+1])
+		words[more[i]] = more[i+1]
 	}
-	p.rc.Navigate(strings.TrimSuffix(now.Path+"?"+query.Encode(), "?"), router.WithScroll(false))
+	p.rc.Navigate(p.address(words, drawerKeys...), router.WithScroll(false))
 }
 
 func (p *page) close() { p.open(panel{}) }

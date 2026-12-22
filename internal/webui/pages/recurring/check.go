@@ -80,10 +80,7 @@ func (p *page) noticed(ctx context.Context, s sheet, closed map[string]bool) []d
 		charging = append(charging, p.still(ctx, s, c))
 	}
 	for _, r := range s.Review.Prices {
-		prices = append(prices, design.Row{
-			ID: "price-" + r.ItemID, Title: r.Name, Href: panel{priceVerb, r.ItemID}.href(),
-			Detail: i18n.T(ctx, "web.recurring.check.price", i18n.Str("new", design.AmountText(r.New)), i18n.Str("old", design.AmountText(r.Old))),
-		})
+		prices = append(prices, priceRow(ctx, r))
 	}
 	for _, gone := range s.Review.Stopped {
 		row := design.Row{ID: "stopped-" + gone.ItemID, Title: gone.Name, Href: panel{openVerb, gone.ItemID}.href(),
@@ -121,6 +118,14 @@ func (p *page) noticed(ctx context.Context, s sheet, closed map[string]bool) []d
 		}
 	}
 	return out
+}
+
+// priceRow is an item that costs more than expected.
+func priceRow(ctx context.Context, r recurring.PriceRise) design.Row {
+	return design.Row{
+		ID: "price-" + r.ItemID, Title: r.Name, Href: panel{priceVerb, r.ItemID}.href(),
+		Detail: i18n.T(ctx, "web.recurring.check.price", i18n.Str("new", design.AmountText(r.New)), i18n.Str("old", design.AmountText(r.Old))),
+	}
 }
 
 // still is a subscription that charges although somebody cancelled it.

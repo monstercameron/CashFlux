@@ -3,11 +3,8 @@
 package recurring
 
 import (
-	"cmp"
 	"context"
 	"maps"
-	"net/url"
-	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -21,24 +18,31 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// firstRows is how many rows a stretch shows until somebody asks for all.
-const firstRows = 12
+// How many rows there are until somebody asks for all.
+const (
+	firstLate   = 3
+	firstRows   = 6
+	firstPrices = 3
+)
 
-// ahead is what is late and what comes next, with the line of the balance beside it.
+// ahead is what is late and what comes next, with what costs more beside it.
 func (p *page) ahead(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	nothing := func(t *rx.Track) bool { now := s(t); return now.look.filtered() && len(now.Ahead) == 0 }
 	return widgets.Grid(ctx, widgets.GridOpts{Columns: 3, Gap: widgets.GapLG, Items: []widgets.GridItem{
 		{Span: 2, Body: func(context.Context) h.Node {
 			return h.IfElse(nothing, p.nothingMatches, func(ctx context.Context) h.Node {
 				return design.Rows(ctx, design.RowsOpts{
-					Label:  kit.Msg("web.recurring.view.ahead"),
-					Groups: func(t *rx.Track) []design.Group { return p.stretches(ctx, s(t), p.whole.Get(t)) },
+					Label:   kit.Msg("web.recurring.view.ahead"),
+					Pointed: p.pointed,
+					Groups:  func(t *rx.Track) []design.Group { return p.stretches(ctx, s(t), p.whole.Get(t)) },
 				})
 			})
 		}},
 		{Body: func(ctx context.Context) h.Node {
 			return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
-				func(ctx context.Context) h.Node { return line(ctx, s) },
+				func(ctx context.Context) h.Node {
+					return h.If(func(t *rx.Track) bool { return len(s(t).Review.Prices) > 0 }, func(ctx context.Context) h.Node { return p.dearer(ctx, s) })
+				},
 				func(ctx context.Context) h.Node { return p.eachMonth(ctx, s) },
 			}})
 		}},
@@ -61,24 +65,45 @@ func (p *page) stretch(ctx context.Context, s sheet, stretch recurring.Stretch, 
 	if stretch.Count > 0 || len(stretch.ToPay.Missing) > 0 {
 		out.Total = &stretch.ToPay
 	}
-	dues := stretch.Dues
+	dues, first, more := stretch.Dues, firstRows, "web.recurring.group.more"
 	switch {
 	case stretch.Kind == recurring.StretchLate:
+		first, more = firstLate, "web.recurring.group.moreLate"
 		out.Count = len(dues)
 		out.Action = p.payAll(ctx, s, dues)
 	case stretch.Count > 0:
-		out.Note = plural(ctx, "web.recurring.group.toPay", stretch.Count)
+		out.Note = toPay(ctx, stretch)
 	case len(dues) == 0:
 		out.Note = i18n.T(ctx, "web.recurring.group.nothing")
 	}
-	if n := len(dues) - firstRows; n > 1 && !whole {
-		dues = dues[:firstRows]
-		out.More = &widgets.Action{ID: "more-" + id, Label: kit.Lit(plural(ctx, "web.recurring.group.more", n)), OnClick: func() { mark(p.whole, id, true) }}
+	// A day stays whole, because its last row says what is left after it.
+	for stretch.Kind != recurring.StretchLate && first < len(dues) && dues[first].Day.Equal(dues[first-1].Day) {
+		first++
 	}
-	for _, due := range dues {
-		out.Rows = append(out.Rows, p.due(ctx, s, due))
+	if n := len(dues) - first; n > 1 && !whole {
+		dues = dues[:first]
+		out.More = &widgets.Action{ID: "more-" + id, Label: kit.Lit(plural(ctx, more, n)), OnClick: func() { mark(p.whole, id, true) }}
 	}
+	out.Rows = p.dues(ctx, s, dues)
 	return out
+}
+
+// toPay says how many payments a stretch has, and how many of them wait for a person: not those that
+// are collected or recorded by themselves, nor what is entered already.
+func toPay(ctx context.Context, stretch recurring.Stretch) string {
+	own := 0
+	for _, due := range stretch.Dues {
+		if due.Amount.IsNegative() && !due.OutsideCash && due.BillID != "" && !due.PostsItself && !due.PaidByBiller {
+			own++
+		}
+	}
+	switch own {
+	case stretch.Count:
+		return plural(ctx, "web.recurring.group.toPay", own)
+	case 0:
+		return plural(ctx, "web.recurring.group.none", stretch.Count)
+	}
+	return plural(ctx, "web.recurring.group.own", stretch.Count, i18n.Int("own", own))
 }
 
 // mark notes something about one group.
@@ -88,119 +113,24 @@ func mark(groups *rx.Signal[map[string]bool], id string, is bool) {
 	groups.Set(now)
 }
 
-// due is one due date as a row.
-func (p *page) due(ctx context.Context, s sheet, due recurring.Due) design.Row {
-	out := design.Row{
-		ID: keyOf(due), Title: due.Name, Href: hrefOf(due),
-		Total: &kernel.Total{Amount: due.Amount}, Signed: true, Facts: dueFacts(ctx, s.Today, due),
-	}
-	if isIncome(due) {
-		out.Tone = design.Good
-	}
-	if due.State == recurring.Overdue && due.PostsItself {
-		out.Note, out.NoteTone = i18n.T(ctx, "web.recurring.fact.failed"), design.Watch
-	}
-	if s.CanEdit {
-		out.Actions, out.Menu = p.dueActions(ctx, due)
-	}
-	return out
-}
-
-// isIncome tells income from what is paid. Something entered for a later day is no bill, but may be either.
-func isIncome(due recurring.Due) bool { return due.Amount.IsPositive() }
-
-// keyOf tells due dates apart, and subjectOf names what they belong to: an item, a debt, or a
-// transaction that is entered for a later day.
-func keyOf(due recurring.Due) string { return subjectOf(due) + " " + due.Day.Format("20060102") }
-
-func subjectOf(due recurring.Due) string { return cmp.Or(due.ItemID, due.BillID, due.TransactionID) }
-
-func hrefOf(due recurring.Due) string {
-	if due.ItemID+due.BillID == "" {
-		return transaction(due.TransactionID)
-	}
-	return panel{openVerb, subjectOf(due)}.href()
-}
-
-func transaction(id string) string {
-	return "/transactions?" + url.Values{design.OpenKey: {id}}.Encode()
-}
-
-// dayFact says when a due date is and what became of it.
-func dayFact(ctx context.Context, today time.Time, due recurring.Due) design.Fact {
-	day := i18n.Str("day", design.Day(ctx, due.Day, today))
-	switch due.State {
-	case recurring.Overdue:
-		return design.Fact{Text: i18n.T(ctx, "web.recurring.fact.late", day), Tone: design.Bad}
-	case recurring.Entered:
-		return design.Fact{Text: i18n.T(ctx, "web.recurring.fact.entered", day)}
-	case recurring.Unconfirmed:
-		return design.Fact{Text: i18n.T(ctx, "web.recurring.fact.unknown", day)}
-	case recurring.Settled:
-		if due.PaidOn.IsZero() {
-			return design.Fact{Text: i18n.T(ctx, "web.recurring.fact.paid"), Tone: design.Good}
-		}
-		return design.Fact{Text: i18n.T(ctx, "web.recurring.fact.paidOn", i18n.Str("day", design.Day(ctx, due.PaidOn, today))), Tone: design.Good}
-	}
-	return design.Fact{Text: i18n.T(ctx, "web.recurring.fact.day", day)}
-}
-
-func dueFacts(ctx context.Context, today time.Time, due recurring.Due) []design.Fact {
-	out := []design.Fact{dayFact(ctx, today, due)}
-	add := func(text string, tone design.Tone) { out = append(out, design.Fact{Text: text, Tone: tone}) }
-	if due.Missed > 0 {
-		add(plural(ctx, "web.recurring.fact.missed", due.Missed), design.Watch)
-	}
-	if due.Over != nil {
-		add(i18n.T(ctx, "web.recurring.fact.over", i18n.Str("amount", design.AmountText(*due.Over))), design.Watch)
-	}
-	switch {
-	case due.BillID == "":
-	case due.ItemID == "":
-		add(i18n.T(ctx, "web.recurring.fact.minimum"), design.Plain)
-	case due.PostsItself:
-		add(i18n.T(ctx, "web.recurring.how.app"), design.Plain)
-	case due.PaidByBiller:
-		add(i18n.T(ctx, "web.recurring.how.them"), design.Plain)
-	}
-	if due.OutsideCash && due.Account != "" && due.ItemID != "" {
-		add(i18n.T(ctx, "web.recurring.fact.other", i18n.Str("account", due.Account)), design.Plain)
-	}
-	if due.Dearer {
-		add(i18n.T(ctx, "web.recurring.fact.dearer"), design.Watch)
-	}
-	if due.Left != nil {
-		left := design.Fact{Text: i18n.T(ctx, "web.recurring.fact.left", i18n.Str("amount", design.AmountText(*due.Left)))}
-		if due.Left.IsNegative() {
-			left.Tone = design.Bad
-		}
-		out = append(out, left)
-	}
-	return out
-}
-
-// line is the balance day by day, with its lowest point as the title.
-func line(ctx context.Context, s rx.Getter[sheet]) h.Node {
-	return widgets.Panel(ctx, widgets.PanelOpts{HeadingLevel: 2, Body: func(ctx context.Context) h.Node {
-		return design.Trend(ctx, design.TrendOpts{
-			Title: kit.Fn(func(t *rx.Track) string {
-				now := s(t)
-				if now.Opening.Case == recurring.CaseRunsOut {
-					return i18n.T(ctx, "web.recurring.line.below", i18n.Str("day", design.Day(ctx, now.Opening.Short.Day, now.Today)))
-				}
-				return i18n.T(ctx, "web.recurring.line.low", i18n.Str("amount", design.AmountText(now.Forecast.Low.Amount)),
-					i18n.Str("day", design.Day(ctx, now.Forecast.Low.Day, now.Today)))
-			}),
-			Past: rx.Const[[]design.DayAmount](nil),
-			Expected: func(t *rx.Track) []design.DayAmount {
-				days := s(t).Forecast.Days
-				out := make([]design.DayAmount, len(days))
-				for i, day := range days {
-					out[i] = design.DayAmount(day)
+// dearer lists what costs more than the last time. What was cancelled and still charges stands above
+// all of it, under the answer.
+func (p *page) dearer(ctx context.Context, s rx.Getter[sheet]) h.Node {
+	prices := func(t *rx.Track) []recurring.PriceRise { return s(t).Review.Prices }
+	return widgets.Panel(ctx, widgets.PanelOpts{Title: kit.Msg("web.recurring.dearer.title"), HeadingLevel: 2, Body: func(ctx context.Context) h.Node {
+		return h.Fragment(
+			design.Rows(ctx, design.RowsOpts{Plain: true, Label: kit.Msg("web.recurring.dearer.title"), Rows: func(t *rx.Track) []design.Row {
+				var out []design.Row
+				for _, rise := range prices(t)[:min(len(prices(t)), firstPrices)] {
+					out = append(out, priceRow(ctx, rise))
 				}
 				return out
-			},
-		})
+			}}),
+			h.If(func(t *rx.Track) bool { return len(prices(t)) > firstPrices }, func(ctx context.Context) h.Node {
+				return kit.Link(ctx, kit.LinkOpts{Label: kit.Fn(func(t *rx.Track) string {
+					return plural(ctx, "web.recurring.dearer.more", len(prices(t))-firstPrices)
+				}), Href: panel{openVerb, checkID}.href()})
+			}))
 	}})
 }
 

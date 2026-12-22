@@ -2,9 +2,10 @@
 
 // Package recurring is the page that says what is about to leave the accounts and whether the money
 // will be there. page.go holds the page, look.go what its address asks for, answer.go what it says
-// first, ahead.go, calendar.go and items.go its three views, commands.go what a press does, and
-// drawer.go which drawer is open. record.go is the one that reads an item, form.go and pay.go those
-// that ask for something, check.go and price.go what the app noticed, and sums.go what explains.
+// first, cash.go the picture below it and day.go one day of that, ahead.go, calendar.go and items.go
+// its three views, dues.go a row of the first two, commands.go what a press does, and drawer.go which
+// drawer is open. record.go is the one that reads an item, form.go and pay.go those that ask for
+// something, check.go and price.go what the app noticed, and sums.go what explains.
 package recurring
 
 import (
@@ -34,6 +35,8 @@ type page struct {
 	folded *rx.Signal[map[string]bool]
 	// whole holds the stretches that show all their rows.
 	whole *rx.Signal[map[string]bool]
+	// pointed is the day somebody points at, in the picture or in a list.
+	pointed *rx.Signal[string]
 }
 
 // sheet is what the kernel returned, with what it was asked for. While another month loads, the
@@ -47,7 +50,7 @@ type sheet struct {
 func Page(area recurring.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		always := func(_, _ map[string]bool) bool { return false }
-		p := &page{area: area, rc: rc, do: design.NewCommand(ctx), folded: rx.NewEqual(map[string]bool{}, always), whole: rx.NewEqual(map[string]bool{}, always)}
+		p := &page{area: area, rc: rc, do: design.NewCommand(ctx), folded: rx.NewEqual(map[string]bool{}, always), whole: rx.NewEqual(map[string]bool{}, always), pointed: rx.New("")}
 		p.look = lookAt(rc, design.Use(ctx).Kernel.Today)
 		p.data = design.ReadBy(ctx, p.look, func(ctx context.Context, asked look) (sheet, error) {
 			out, err := area.Page(ctx, asked.view())
@@ -113,6 +116,7 @@ func (p *page) body(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		}
 		views := map[string]func(context.Context, rx.Getter[sheet]) h.Node{aheadView: p.ahead, calendarView: p.calendar, allView: p.items}
 		return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+			func(ctx context.Context) h.Node { return p.cash(ctx, s) },
 			p.tools,
 			func(ctx context.Context) h.Node { return views[c.view](ctx, s) },
 		}})

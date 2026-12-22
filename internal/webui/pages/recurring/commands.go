@@ -118,7 +118,7 @@ func (p *page) payAll(ctx context.Context, s sheet, dues []recurring.Due) *widge
 	if !s.CanEdit || len(bills) < 2 {
 		return nil
 	}
-	return &widgets.Action{ID: "all-paid", Label: kit.Msg("web.recurring.do.all"), Variant: kit.Ghost, OnClick: func() {
+	return &widgets.Action{ID: "all-paid", Label: kit.Lit(plural(ctx, "web.recurring.do.all", len(bills))), Variant: kit.Ghost, OnClick: func() {
 		p.do.Queue(design.RunOpts{
 			Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.MarkAllPaid(ctx, bills...) },
 			Done: kit.Lit(plural(ctx, "web.recurring.did.all", len(bills))),
