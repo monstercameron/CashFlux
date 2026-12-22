@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: MIT
+
+package bills
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+func TestOutstanding(t *testing.T) {
+	day := func(d int) time.Time { return time.Date(2026, time.March, d, 0, 0, 0, 0, time.UTC) }
+	item := func(id string, cadence domain.RecurringCadence, due int, change func(*domain.Recurring)) domain.Recurring {
+		r := domain.Recurring{ID: id, Label: id, Amount: money.New(-1000, "USD"), Cadence: cadence, NextDue: day(due)}
+		if change != nil {
+			change(&r)
+		}
+		return r
+	}
+	accounts := []domain.Account{
+		{ID: "card", Name: "Card", Class: domain.ClassLiability, Currency: "USD", DueDayOfMonth: 20, MinPayment: money.New(2500, "USD")},
+		{ID: "missed", Name: "Missed", Class: domain.ClassLiability, Currency: "USD", DueDayOfMonth: 10, MinPayment: money.New(2600, "USD")},
+		{ID: "loan", Name: "Loan", Class: domain.ClassLiability, Currency: "USD", DueDayOfMonth: 25, MinPayment: money.New(9900, "USD")},
+	}
+	recurring := []domain.Recurring{
+		item("weekly", domain.CadenceWeekly, 2, nil), // the 2nd is dealt with, the 9th and 16th are not
+		item("coming", domain.CadenceWeekly, 21, nil),
+		item("collected", domain.CadenceMonthly, 12, func(r *domain.Recurring) { r.Autopay = true }),
+		item("paused", domain.CadenceMonthly, 12, func(r *domain.Recurring) { r.Paused = true }),
+		item("pay", domain.CadenceMonthly, 12, func(r *domain.Recurring) { r.Amount = money.New(5000, "USD") }),
+		item("undated", domain.CadenceMonthly, 12, func(r *domain.Recurring) { r.NextDue = time.Time{} }),
+		item("once", "", 5, nil),
+		item("later", domain.CadenceMonthly, 30, nil),
+		item("loan payment", domain.CadenceMonthly, 25, func(r *domain.Recurring) { r.Amount = money.New(-9900, "USD") }),
+	}
+	done := map[string]bool{"recurring:weekly|2": true, "loan|25": true, "recurring:once|5": true}
+	settled := func(id string, due time.Time) (bool, error) {
+		return done[id+"|"+due.Format("2")], nil
+	}
+	paidEarly := []domain.Transaction{{ID: "t", AccountID: "card", Date: day(18), Amount: money.New(2500, "USD")}}
+	got, err := Outstanding(accounts, recurring, paidEarly, settled, day(18), day(28))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []struct {
+		id        string
+		due, days int
+	}{{"recurring:weekly", 9, -9}, {"recurring:coming", 21, 3}, {"recurring:weekly", 23, 5}, {"recurring:coming", 28, 10}}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v", got)
+	}
+	for i, w := range want {
+		if got[i].AccountID != w.id || !got[i].DueDate.Equal(day(w.due)) || got[i].DaysUntil != w.days {
+			t.Errorf("%d: got %s on %s, want %s on the %d", i, got[i].AccountID, got[i].DueDate, w.id, w.due)
+		}
+	}
+	broken := errors.New("unreadable")
+	for _, from := range []int{18, 1} {
+		if _, err := Outstanding(accounts, recurring, nil, func(string, time.Time) (bool, error) { return false, broken }, day(from), day(28)); !errors.Is(err, broken) {
+			t.Errorf("from the %d: %v", from, err)
+		}
+	}
+}
