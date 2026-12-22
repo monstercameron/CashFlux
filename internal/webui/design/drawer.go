@@ -14,6 +14,13 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 )
 
+// The address says which drawer is open: OpenKey holds the id of a record, OpenNew for a new one, or
+// a word for a drawer that is not about a record.
+const (
+	OpenKey = "open"
+	OpenNew = "new"
+)
+
 // DrawerOpts parameterises Drawer.
 type DrawerOpts struct {
 	// Key says which record is open, usually from the address. Empty means the drawer is closed.

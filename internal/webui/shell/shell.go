@@ -97,7 +97,7 @@ func bottomBar(ctx context.Context, side *rx.Signal[bool]) h.Node {
 		Items: []stopgap.BottomBarItem{
 			{ID: "home", Label: kit.Msg("web.nav.dashboard"), Icon: design.IconHome.Draw, Href: "/"},
 			{ID: "transactions", Label: kit.Msg("web.nav.transactions"), Icon: design.IconTransactions.Draw, Href: "/transactions"},
-			{ID: "add", Label: kit.Msg("web.nav.add"), Icon: design.IconAdd.Draw, Href: "/transactions?add=1"},
+			{ID: "add", Label: kit.Msg("web.nav.add"), Icon: design.IconAdd.Draw, Href: "/transactions?open=new"},
 			{ID: "budgets", Label: kit.Msg("web.nav.budgets"), Icon: design.IconBudgets.Draw, Href: "/budgets"},
 			{ID: "more", Label: kit.Msg("web.more"), Icon: design.IconMore.Draw, Open: side.Get, OnClick: func() { side.Set(!side.Peek()) }},
 		},

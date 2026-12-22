@@ -139,7 +139,21 @@ One primary button on a page or drawer. The rest are secondary or ghost. Icon-on
 
 **Undo instead of "Are you sure?".** Every command that can be undone runs at once and offers Undo for 8 seconds. Ask first only when it cannot be undone or leaves the device.
 
-**Addresses.** Tab, filter, period and open record are in the URL, so Back, reload and a shared link work. Old addresses keep working.
+**Addresses.** Tab, filter, period and open record are in the URL, so Back, reload and a shared link work. Old addresses keep working. Every page uses the same words, because pages link to each other:
+
+| Address | Shows |
+| --- | --- |
+| `?open=<id>` | the drawer of a record: its details, or its form when there is nothing else to see |
+| `?open=new` | the form for a new record. Other parameters fill it in, for example `&account=<id>` |
+| `?open=<word>` | a drawer that is not about one record, such as `?open=tiles` |
+| `?<verb>=<id>` | a drawer for one action on a record: `edit`, `pay`, `cover`, `confirm` |
+| `view` | which tab or layout; left out for the standard one |
+| `from`, `to` | first and last day, both included, as `2026-12-01` |
+| `month` | one month, as `2026-12` |
+| `member`, `account`, `category`, `budget`, `goal`, `event` | filters, by id |
+| `q` | what was searched for |
+
+Opening adds to the history, so Back closes. One drawer is open at a time.
 
 **Keyboard.** Tab order follows the page. `/` goes to search, `n` starts the main action, `Esc` closes the top layer and returns focus. In a register, the arrow keys move, Enter opens, Space selects.
 
@@ -181,5 +195,5 @@ A design uses only what exists. If it needs a new shared part, it asks the coord
 1. One package per page: `internal/webui/pages/<page>`, exporting `Page(area.API) router.PageFunc` and `Copy`, and named on its line in `internal/webui/pages.go`. Pages do not import each other. **`internal/webui/pages/events` is the reference: copy its structure.**
 2. Imports: Werks, Widgets, `internal/webui/design`, the page's kernel area, `internal/kernel`, `internal/money`, `internal/currency`, `internal/stopgap`. `kernelgate` enforces it. No `syscall/js`, no `h.Raw`, no CSS beyond layout with tokens.
 3. No arithmetic on money, no comparing of dates, no sorting or filtering of records. If the page needs it, the area's API is missing something: ask its owner.
-4. A page is tested natively with `internal/webui/webuitest`: each state, each action, names of controls. Then run `go run ./tools/webpreview -shots <dir> /events "/events?edit=new"` and **look at the pictures**: 360, 768 and 1280 px, light and dark. It also fails on sideways scrolling, axe violations and console errors. If the sample household has nothing to show, add examples in `cmd/cashflux-web`.
+4. A page is tested natively with `internal/webui/webuitest`: each state, each action, names of controls. Then run `go run ./tools/webpreview -shots <dir> /events "/events?open=new"` and **look at the pictures**: 360, 768 and 1280 px, light and dark. It also fails on sideways scrolling, axe violations and console errors. If the sample household has nothing to show, add examples in `cmd/cashflux-web`.
 5. A missing or rough part of Werks or Widgets gets an issue there first. Then the coordinator adds a stand-in to `internal/stopgap`. Never build one inside a page.

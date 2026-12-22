@@ -21,21 +21,14 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// The page's address. "edit" holds the id of the open event, or adding for a new one.
-const (
-	path    = "/events"
-	editing = "edit"
-	adding  = "new"
-)
-
 // Page returns the page on the events area.
 func Page(area events.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		data := design.Read(ctx, area.Page)
 		open := func(id string) func() {
-			return func() { rc.SetQuery(editing, id) }
+			return func() { rc.SetQuery(design.OpenKey, id) }
 		}
-		add := widgets.Action{ID: "add", Label: kit.Msg("web.events.add"), OnClick: open(adding)}
+		add := widgets.Action{ID: "add", Label: kit.Msg("web.events.add"), OnClick: open(design.OpenNew)}
 		// An empty page has the same button in its middle.
 		canAdd := design.Field(data, func(p events.Page) bool { return p.CanEdit && len(p.Events) > 0 })
 		return h.Fragment(

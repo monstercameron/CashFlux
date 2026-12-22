@@ -74,7 +74,7 @@ func TestEmptyThenAdd(t *testing.T) {
 
 func TestEditAndRemove(t *testing.T) {
 	app, api := household(t)
-	s := open(t, app, api, "/events?edit=trip")
+	s := open(t, app, api, "/events?open=trip")
 	s.Fill("Last day", app.Today().AddDate(0, 0, -5).Format(time.DateOnly))
 	s.Press("button", "Save event")
 	s.WaitFor("the refused day", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) == 1 })
@@ -91,7 +91,7 @@ func TestEditAndRemove(t *testing.T) {
 
 func TestSomebodyElseChangedIt(t *testing.T) {
 	app, api := household(t)
-	s := open(t, app, api, "/events?edit=trip")
+	s := open(t, app, api, "/events?open=trip")
 	s.Fill("Name", "Lisbon")
 	row := first(t, api)
 	row.Name = "Porto"
@@ -129,7 +129,7 @@ func TestViewersOnlyLook(t *testing.T) {
 
 func TestGoneEvent(t *testing.T) {
 	app, api := household(t)
-	s := open(t, app, api, "/events?edit=nothing")
+	s := open(t, app, api, "/events?open=nothing")
 	s.WaitFor("the explanation", has(s, "This no longer exists"))
 	s.Press("button", "Close")
 	s.WaitFor("the drawer to close", func() bool { return len(s.QueryAll(`[role="dialog"]`)) == 0 })

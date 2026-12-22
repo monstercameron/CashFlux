@@ -23,13 +23,13 @@ import (
 
 // editor is the drawer that opens when the address names an event.
 func editor(ctx context.Context, rc *router.Context, area events.API, data *design.Data[events.Page]) h.Node {
-	id := rx.At(rc.Query, editing)
+	id := rx.At(rc.Query, design.OpenKey)
 	return design.Drawer(ctx, design.DrawerOpts{
 		Key:   id,
 		Ready: data.Ready,
-		Close: func() { rc.SetQuery(editing, "") },
+		Close: func() { rc.SetQuery(design.OpenKey, "") },
 		Title: func(id string) kit.Text {
-			if id == adding {
+			if id == design.OpenNew {
 				return kit.Msg("web.events.form.add")
 			}
 			return kit.Msg("web.events.form.edit")
@@ -53,7 +53,7 @@ func form(ctx context.Context, area events.API, page events.Page, id string, clo
 			return done(area.Add(ctx, draft))
 		},
 	}
-	if id != adding {
+	if id != design.OpenNew {
 		i := slices.IndexFunc(page.Events, func(row events.Row) bool { return row.ID == id })
 		if i < 0 {
 			return design.Gone(ctx, close)

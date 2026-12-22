@@ -48,10 +48,10 @@ The rail at the left, and the row's buttons at the right edge after the amount. 
 
 | Part | Component | Data | Action |
 | --- | --- | --- | --- |
-| Head, answer | `design.Page` | `Page.Focus`, `Page.CanEdit` | opens `?edit=new` |
+| Head, answer | `design.Page` | `Page.Focus`, `Page.CanEdit` | opens `?open=new` |
 | List | `design.Rows` | `Page.Events` | |
 | Transactions | link in the row | `Row.ID` | `/transactions?event=<id>` |
-| Edit | button in the row | | opens `?edit=<id>` |
+| Edit | button in the row | | opens `?open=<id>` |
 | Form | `design.Drawer`, `design.Editor` | `Row.Draft`, `Row.Stamp` | `Add`, `Edit`, `Remove` |
 
 ## States
@@ -67,7 +67,7 @@ Loading: six lines. Failed: a message with "Try again", and what was loaded befo
 
 ## Addresses and keys
 
-`/events`, `?edit=new`, `?edit=<event id>`. Escape and Back close the form and ask first when something was typed.
+`/events`, `?open=new`, `?open=<event id>`. Escape and Back close the form and ask first when something was typed.
 
 ## Copy
 
