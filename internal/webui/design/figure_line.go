@@ -59,12 +59,14 @@ type LineMark struct {
 	Tone Tone
 }
 
-// LineDrop is a payment on a line of cash. Its sign does not matter, and it may be in the currency
+// LineDrop is a payment on a line of cash, or money that comes in. Its sign does not matter, and it may be in the currency
 // it is paid in: the line itself says what it costs.
 type LineDrop struct {
 	Day    time.Time
 	Name   string
 	Amount money.Money
+	// Comes says that it comes in, such as a paycheck. It stands on the line in green.
+	Comes bool
 }
 
 // LinePicture draws an amount over time: a line in ink with its wash, on ruled paper. Pointing at
@@ -111,7 +113,7 @@ func (l *linePicture) place(i, n int) float64 {
 	return float64(i) / float64(max(n-1, 1))
 }
 
-// dropsOn returns what is paid on a day.
+// dropsOn returns what is paid and what comes in on a day.
 func (l *linePicture) dropsOn(t *rx.Track, day time.Time) []LineDrop {
 	if l.Drops == nil {
 		return nil
@@ -133,7 +135,11 @@ func (l *linePicture) parts(t *rx.Track) []PicturePart {
 		}
 		drops, whole := l.dropsOn(t, p.Day), ""
 		for _, drop := range drops {
-			paid = append(paid, drop.Name+" \u2212"+FullAmount(drop.Amount.Abs()))
+			sign := " \u2212"
+			if drop.Comes {
+				sign = " +"
+			}
+			paid = append(paid, drop.Name+sign+FullAmount(drop.Amount.Abs()))
 		}
 		// A day with many payments names two, so that the picture below stays where it is.
 		if before := len(paid) - len(drops); len(drops) > 3 {

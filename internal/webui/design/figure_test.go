@@ -192,6 +192,21 @@ func TestADayWithManyPaymentsNamesTwo(t *testing.T) {
 	}
 }
 
+// What comes in has a name too, and stands on the line. A day may have both.
+func TestLineShowsWhatComesIn(t *testing.T) {
+	pay := design.LineDrop{Day: onDay(25, 0).Day, Name: "Paycheck", Amount: money.New(470000, "USD"), Comes: true}
+	rent := design.LineDrop{Day: onDay(25, 0).Day, Name: "Rent", Amount: money.New(185000, "USD")}
+	s := showpiece(t, design.ShowpieceOpts{Picture: design.LinePicture(design.LineOpts{
+		Start: rx.Const(money.New(300000, "USD")), Line: rx.Const([]design.DayAmount{onDay(24, 300000), onDay(25, 585000)}), Drops: rx.Const([]design.LineDrop{rent, pay}),
+	})})
+	if got, _ := s.Find("slider", "Rent takes most of it").Attr("aria-valuetext"); !strings.HasSuffix(got, "Rent \u2212$1,850.00, Paycheck +$4,700.00") {
+		t.Errorf("the day says %q", got)
+	}
+	if paid, came := len(s.QueryAll(`svg[data-comes="false"]`)), len(s.QueryAll(`svg[data-comes="true"]`)); paid != 1 || came != 1 {
+		t.Errorf("%d drops for what is paid and %d for what comes in", paid, came)
+	}
+}
+
 // A second way of days falls in steps like the first, or it would show money going on days without any payment.
 func TestTheOtherWayOfAStepLineFallsInSteps(t *testing.T) {
 	s := showpiece(t, design.ShowpieceOpts{Picture: cash(design.LineOpts{Other: rx.Const([]design.DayAmount{onDay(22, 300000), onDay(23, 300000), onDay(24, 285000), onDay(25, 100000)})})})

@@ -213,7 +213,11 @@ func (l *linePicture) things(t *rx.Track, p print) []box {
 	var out []box
 	if l.Drops != nil {
 		for _, f := range l.falls(t) {
-			out = append(out, box{left: f.x*p.width - 6*f.big, right: f.x*p.width + 6*f.big, top: f.to * p.height, bottom: f.to*p.height + 16*f.big})
+			drop := box{left: f.x*p.width - 6*f.big, right: f.x*p.width + 6*f.big, top: f.to * p.height, bottom: f.to*p.height + 16*f.big}
+			if f.comes {
+				drop.top, drop.bottom = drop.top-16*f.big, drop.top
+			}
+			out = append(out, drop)
 		}
 	}
 	s, keep := l.scaleOf(t), l.keeping(t)

@@ -75,7 +75,9 @@ var (
 	}}
 
 	dropStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: absolute; inset-block-start: 0; inset-inline-start: 0; width: 0.75rem; height: 1rem; margin-inline-start: -0.375rem; fill: var(--ink); transform-origin: 50% 0; scale: var(--size)"))
+		return css.Style(css.Decls("position: absolute; inset-block-start: 0; inset-inline-start: 0; width: 0.75rem; height: 1rem; margin-inline-start: -0.375rem; fill: var(--ink); transform-origin: 50% 0; scale: var(--size)"),
+			// What comes in stands on the line, upside down.
+			css.AttrSel(`[data-comes="true"]`, css.Decls("fill: var(--fw-emerald); scale: var(--size) calc(-1 * var(--size))")))
 	}}
 	hairStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: absolute; inset-block: 0; inset-inline-start: 0; width: 0; border-inline-start: var(--fw-border-width) solid var(--fw-border-strong)"))
@@ -142,8 +144,9 @@ func strokeOf(outline rx.Getter[[]float64], other bool) h.Node {
 
 // fall is where a drop starts and where it hangs.
 type fall struct {
-	id               string
+	id, day          string
 	x, from, to, big float64
+	comes            bool
 }
 
 // drops hang where the line lands on their day, each as large as its payment. When the page is
@@ -167,12 +170,12 @@ func (l *linePicture) drops() h.Node {
 					{"translate": x + " " + percent(f.from), "opacity": "0"}, {"translate": x + " " + percent(f.to), "opacity": "1"},
 				}}, nil)
 			}),
-			h.Svg(dropStyle.Sheet(), h.Attr("viewBox", "0 0 12 16"), h.Attr("focusable", "false"), css.BindProp("--size", func(t *rx.Track) string { return percent(item.Get(t).big) }),
+			h.Svg(dropStyle.Sheet(), h.Data("comes", boolText(item.Peek().comes)), h.Attr("viewBox", "0 0 12 16"), h.Attr("focusable", "false"), css.BindProp("--size", func(t *rx.Track) string { return percent(item.Get(t).big) }),
 				h.Path(h.Attr("d", dropShape))))
 	})
 }
 
-// falls puts the payments of a day into one drop.
+// falls puts the payments of a day into one drop, and what comes in into another.
 func (l *linePicture) falls(t *rx.Track) []fall {
 	line, s, place := l.Line(t), l.scaleOf(t), l.across(t)
 	var out []fall
@@ -181,15 +184,24 @@ func (l *linePicture) falls(t *rx.Track) []fall {
 		before = PlotValue(l.Start(t))
 	}
 	for i, p := range line {
-		sum := 0.0
+		paid, came := 0.0, 0.0
 		for _, drop := range l.dropsOn(t, p.Day) {
-			sum += math.Abs(PlotValue(drop.Amount))
+			if amount := math.Abs(PlotValue(drop.Amount)); drop.Comes {
+				came += amount
+			} else {
+				paid += amount
+			}
 		}
 		now := PlotValue(p.Amount)
-		if sum > 0 {
-			out = append(out, fall{id: dayID(p.Day), x: place(p.Day, i), from: s.down(before), to: s.down(now), big: sum})
-			largest = max(largest, sum)
+		at := fall{id: dayID(p.Day), day: dayID(p.Day), x: place(p.Day, i), from: s.down(before), to: s.down(now), big: paid}
+		if paid > 0 {
+			out = append(out, at)
 		}
+		if came > 0 {
+			at.id, at.big, at.comes = at.day+" in", came, true
+			out = append(out, at)
+		}
+		largest = max(largest, paid, came)
 		before = now
 	}
 	for i := range out {

@@ -55,9 +55,12 @@ func (l *linePicture) dayLabels(t *rx.Track, today string) []dayLabel {
 		falls := l.falls(t)
 		for i, p := range line[1:] {
 			d := dayLabel{day: p.Day, text: p.Day.Format("Jan 2"), at: place(p.Day, i+1)}
-			if k := slices.IndexFunc(falls, func(f fall) bool { return f.id == dayID(p.Day) }); k >= 0 {
-				d.rank = falls[k].big
-			} else if i == len(line)-2 {
+			for _, f := range falls {
+				if f.day == dayID(p.Day) {
+					d.rank = max(d.rank, f.big)
+				}
+			}
+			if d.rank == 0 && i == len(line)-2 {
 				d.rank = 0.5
 			}
 			out = append(out, d)

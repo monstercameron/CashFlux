@@ -42,7 +42,7 @@ var december = time.Date(2026, time.December, 22, 0, 0, 0, 0, time.UTC)
 
 func cashPart(ctx context.Context, _ *router.Context) h.Node {
 	bills := map[int]design.LineDrop{
-		1: {Name: "Electricity", Amount: dollarsOf(142.3)}, 3: {Name: "Car payment", Amount: dollarsOf(412)}, 6: {Name: "Rent", Amount: dollarsOf(1850)}, 9: {Name: "Internet", Amount: dollarsOf(79)},
+		1: {Name: "Electricity", Amount: dollarsOf(142.3)}, 3: {Name: "Car payment", Amount: dollarsOf(412)}, 6: {Name: "Rent", Amount: dollarsOf(1850)}, 8: {Name: "Paycheck", Amount: dollarsOf(2400), Comes: true}, 9: {Name: "Internet", Amount: dollarsOf(79)},
 	}
 	more := rx.New(false)
 	line := func(t *rx.Track) (days []design.DayAmount, drops []design.LineDrop) {
@@ -54,6 +54,9 @@ func cashPart(ctx context.Context, _ *router.Context) h.Node {
 			day := december.AddDate(0, 0, i)
 			if bill, due := bills[i]; due {
 				bill.Day = day
+				if bill.Comes {
+					left += 2 * design.PlotValue(bill.Amount)
+				}
 				left -= design.PlotValue(bill.Amount)
 				drops = append(drops, bill)
 			}
