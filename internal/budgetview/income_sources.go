@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reports"
 )
 
@@ -44,8 +45,8 @@ type IncomeSourceModel struct {
 }
 
 // PrepareIncomeSources builds source averages and stable last-month ranking
-// using the canonical checked report reducer. Per-source truncation can leave a
-// rounding remainder versus an average computed after combining all sources.
+// using the canonical checked report reducer. Each source is rounded
+// by itself, which can leave a unit of difference to an average computed after combining all sources.
 func PrepareIncomeSources(in IncomeSourceInput) IncomeSourceModel {
 	months := max(1, in.Months)
 	start := dateutil.AddMonths(in.MonthStart, -months)
@@ -64,7 +65,10 @@ func PrepareIncomeSources(in IncomeSourceInput) IncomeSourceModel {
 	amounts := make(map[string]int64, len(lines))
 	if amountErr == nil {
 		for _, line := range lines {
-			amounts[line.CategoryID] = line.Amount / int64(months)
+			amounts[line.CategoryID], out.AmountErr = money.MulDiv(line.Amount, 1, int64(months), money.RoundHalfAwayFromZero)
+			if out.AmountErr != nil {
+				return out
+			}
 		}
 	}
 	ranks := make(map[string]int64, len(rankLines))

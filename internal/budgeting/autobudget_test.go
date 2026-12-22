@@ -58,10 +58,10 @@ func TestHealthyLimitDropsSpike(t *testing.T) {
 		expense(20000, "USD", "dining", "", "2026-05-10"),
 		expense(20000, "USD", "dining", "", "2026-06-10"),
 	}
-	// Recent mean over the 6-month span: (5×20000 + 90000)/6 = 31666.
+	// Recent mean over the 6-month span: (5×20000 + 90000)/6 = 31667.
 	recent, _ := SuggestLimit("dining", txns, now, 6, rates)
-	if recent != 31666 {
-		t.Errorf("recent mean = %d, want 31666", recent)
+	if recent != 31667 {
+		t.Errorf("recent mean = %d, want 31667", recent)
 	}
 	// Healthy: drop the 90000 spike, average the other five: 100000/5 = 20000.
 	healthy, _ := HealthyLimit("dining", txns, now, 6, rates)

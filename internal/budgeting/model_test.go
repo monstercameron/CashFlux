@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -102,5 +103,32 @@ func TestRolloverChainMatchesTheProvedModel(t *testing.T) {
 				t.Fatalf("limit %d, plans %v, spending %v: period %d ends with %d; the model says %d", v[0][0], v[1], v[2], i, state.CarryOut.Amount, v[3][i])
 			}
 		}
+	}
+}
+
+func TestDeliverMatchesTheProvedModel(t *testing.T) {
+	for _, v := range vectors(t, "deliver.tsv", 3) {
+		if got := slices.Concat(Deliver(v[0], v[1])...); !slices.Equal(got, v[2]) {
+			t.Errorf("Deliver(%v, %v) = %v; the model says %v", v[0], v[1], got, v[2])
+		}
+	}
+}
+
+func TestUsualMatchesTheProvedModel(t *testing.T) {
+	for _, v := range vectors(t, "usual.tsv", 2) {
+		if got, err := usualOf(v[0]); err != nil || got != v[1][0] {
+			t.Errorf("usualOf(%v) = %d, %v; the model says %d", v[0], got, err, v[1][0])
+		}
+	}
+}
+
+func TestFitMatchesTheProvedModel(t *testing.T) {
+	for _, v := range vectors(t, "fit.tsv", 4) {
+		if got, err := FitRest(v[0][0], v[1][0], v[2]); err != nil || !slices.Equal(got, v[3]) {
+			t.Errorf("FitRest(%d, %d, %v) = %v, %v; the model says %v", v[0][0], v[1][0], v[2], got, err, v[3])
+		}
+	}
+	if got, err := FitRest(5, 0, []int64{0, 0}); err != nil || !slices.Equal(got, []int64{0, 0}) {
+		t.Errorf("nothing to share it by: %v, %v", got, err)
 	}
 }

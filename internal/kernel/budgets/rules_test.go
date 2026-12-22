@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: MIT
+
+package budgets_test
+
+import (
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/prefs"
+)
+
+func rules(t *testing.T, api budgets.API) budgets.Rules {
+	t.Helper()
+	got, err := api.Rules(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestRules(t *testing.T) {
+	f, api := small(t, limit("food", 10000))
+	savePrefs(t, f, `{"weekStart":"monday","somethingNew":{"a":1}}`)
+	want := budgets.Rules{
+		Method: budgets.Simple, Sources: []budgets.Choice{{ID: "salary", Name: "Salary"}},
+		Income: budgets.Income{Kind: budgets.AllIncome, Months: 1, AtLeast: usd(0), Fixed: usd(0)},
+	}
+	if got := rules(t, api); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v\nwant %+v", got, want)
+	}
+	for _, tt := range []struct {
+		set     budgets.Income
+		want    budgets.Income
+		planned int64
+	}{
+		{budgets.Income{Kind: budgets.Paychecks, AtLeast: usd(300001), Months: 2}, budgets.Income{Kind: budgets.Paychecks, AtLeast: usd(300001), Fixed: usd(0), Months: 2}, 0},
+		{budgets.Income{Kind: budgets.FixedIncome, Fixed: usd(123456)}, budgets.Income{Kind: budgets.FixedIncome, AtLeast: usd(300001), Fixed: usd(123456), Months: 1}, 123456},
+		{budgets.Income{Kind: budgets.IncomeFrom, CategoryIDs: []string{"salary"}, Months: 3}, budgets.Income{Kind: budgets.IncomeFrom, AtLeast: usd(300001), Fixed: usd(123456), CategoryIDs: []string{"salary"}, Months: 3}, 200000},
+		{budgets.Income{Kind: budgets.AllIncome, Months: 2}, budgets.Income{Kind: budgets.AllIncome, AtLeast: usd(300001), Fixed: usd(123456), CategoryIDs: []string{"salary"}, Months: 2}, 300000},
+	} {
+		receipt, err := api.SetIncome(t.Context(), tt.set)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := rules(t, api).Income; !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("got %+v, want %+v", got, tt.want)
+		}
+		if got := page(t, api, budgets.View{}); got.Income.Amount != usd(tt.planned) {
+			t.Errorf("%s: the plan counts on %v, want %d", tt.set.Kind, got.Income.Amount, tt.planned)
+		}
+		if again, err := api.SetIncome(t.Context(), tt.set); err != nil || again.Changed() {
+			t.Errorf("the same again: %+v, %v", again, err)
+		}
+		if _, err := f.Undo(t.Context(), receipt); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := api.SetIncome(t.Context(), tt.set); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, tt := range map[string]struct {
+		set  budgets.Income
+		want string
+	}{
+		"no kind":              {budgets.Income{Months: 1}, budgets.ProblemIncome},
+		"no months":            {budgets.Income{Kind: budgets.AllIncome}, budgets.ProblemMonths},
+		"too many months":      {budgets.Income{Kind: budgets.AllIncome, Months: 13}, budgets.ProblemMonths},
+		"no amount":            {budgets.Income{Kind: budgets.FixedIncome, Fixed: usd(0)}, budgets.ProblemAmount},
+		"another currency":     {budgets.Income{Kind: budgets.FixedIncome, Fixed: money.New(5, "EUR")}, budgets.ProblemCurrency},
+		"less than nothing":    {budgets.Income{Kind: budgets.Paychecks, Months: 1, AtLeast: usd(-1)}, budgets.ProblemAmount},
+		"no categories":        {budgets.Income{Kind: budgets.IncomeFrom, Months: 1}, budgets.ProblemCategory},
+		"a spending category":  {budgets.Income{Kind: budgets.IncomeFrom, Months: 1, CategoryIDs: []string{"food"}}, budgets.ProblemCategory},
+		"a category that left": {budgets.Income{Kind: budgets.IncomeFrom, Months: 1, CategoryIDs: []string{"gone"}}, ""},
+	} {
+		if _, err := api.SetIncome(t.Context(), tt.set); err == nil || tt.want != "" && !slices.Equal(codes(err), []string{tt.want}) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for _, on := range []bool{true, false} {
+		if _, err := api.SetPoolLeftover(t.Context(), on); err != nil {
+			t.Fatal(err)
+		}
+		if got := rules(t, api); got.PoolLeftover != on {
+			t.Errorf("leftover is added: %t", got.PoolLeftover)
+		}
+	}
+	raw, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (string, error) {
+		raw, _, err := kernel.Value(r, kernel.SettingValues, prefs.StorageKey)
+		return raw, err
+	})
+	if err != nil || !strings.Contains(raw, `"somethingNew":{"a":1}`) || !strings.Contains(raw, `"weekStart":"monday"`) {
+		t.Errorf("other preferences changed: %s, %v", raw, err)
+	}
+}
+
+func TestClasses(t *testing.T) {
+	f, api := small(t, limit("rent", 10000), limit("food", 10000))
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "bread", Name: "Bread", ParentID: "food", Kind: domain.KindExpense, CategoryClass: "strange"})
+	if _, err := api.Classify(t.Context(), map[string]budgets.Class{"rent": budgets.Fixed}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := api.Classes(t.Context())
+	want := []budgets.CategoryClass{
+		{ID: "bread", Name: "Bread", Parent: "food", Class: budgets.Flexible}, {ID: "food", Name: "food", Class: budgets.Flexible}, {ID: "rent", Name: "rent", Class: budgets.Fixed},
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, %v", got, err)
+	}
+}

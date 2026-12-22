@@ -105,6 +105,7 @@ func TopDrivers(budget domain.Budget, all NettedLedger, start, end time.Time, ra
 		if !t.CountsInReports() || !matchesScope(budget, t, start, end) {
 			continue
 		}
+		t = WholeIn(t, rates, limit.Currency)
 		if budget.TracksAnyTag(t.Tags) {
 			if !ownsTransactionScope(budget, t) {
 				continue

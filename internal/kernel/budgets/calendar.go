@@ -10,7 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/prefs"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 )
 
 // calendar says which period of each budget is looked at.
@@ -32,11 +32,7 @@ func (s service) view(r kernel.Reader, day time.Time) (calendar, error) {
 	if day.IsZero() {
 		day = now
 	}
-	raw, _, err := kernel.Value(r, kernel.SettingValues, prefs.StorageKey)
-	if err != nil {
-		return calendar{}, err
-	}
-	p, err := prefs.Parse(raw)
+	p, err := preferences(r)
 	if err != nil {
 		return calendar{}, err
 	}
@@ -71,7 +67,7 @@ func (c calendar) figures(r kernel.Reader) (budgeting.ViewInput, error) {
 	if err != nil {
 		return budgeting.ViewInput{}, err
 	}
-	recurring, err := kernel.List(r, kernel.Recurring)
+	recurring, err := kernelread.Recurring(r)
 	if err != nil {
 		return budgeting.ViewInput{}, err
 	}

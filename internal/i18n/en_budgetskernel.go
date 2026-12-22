@@ -37,6 +37,8 @@ var budgetsKernelKeys = Catalog{
 	"budgets.problem.rate":             "Add an exchange rate for %s first.",
 	"budgets.problem.noRoom":           "The goal's account holds no money that is not already set aside. Review your goals first.",
 	"budgets.problem.leftoverRate":     "The leftover cannot be added up because an exchange rate is missing. Add it in Settings.",
+	"budgets.problem.income":           "Choose what income your budgets count on.",
+	"budgets.problem.months":           "Choose between 1 and 12 months.",
 	"budgets.notice.leftoverSaving":    "This budget is for saving, so it has no leftover.",
 	"budgets.notice.leftoverCarryOver": "This budget already carries what is left into the next month.",
 	"budgets.notice.leftoverPeriod":    "Only monthly budgets can give their leftover.",

@@ -221,7 +221,7 @@ func (s service) Release(ctx context.Context, id string, stamp kernel.Stamp, day
 	})
 }
 
-func (s service) CopyRaises(ctx context.Context, day time.Time, exceptIDs []string) (kernel.Receipt, error) {
+func (s service) CopyRaises(ctx context.Context, day time.Time, ids []string) (kernel.Receipt, error) {
 	return s.do(ctx, "budgets.copyRaises", func(tx *kernel.Tx) error {
 		in, err := s.view(tx, day)
 		if err != nil {
@@ -231,13 +231,8 @@ func (s service) CopyRaises(ctx context.Context, day time.Time, exceptIDs []stri
 		if err != nil {
 			return err
 		}
-		skip := make(map[string]bool, len(exceptIDs))
-		for _, id := range exceptIDs {
-			skip[id] = true
-		}
-		writes, err := monthclose.ApplyCopyBoosts(budgets, func(b domain.Budget) (from, to time.Time) {
-			return monthclose.CarryTargetsAnchored(b.Period, in.day, in.weekStart, in.payday)
-		}, skip)
+		budgets = slices.DeleteFunc(budgets, func(b domain.Budget) bool { return !slices.Contains(ids, b.ID) })
+		writes, err := monthclose.ApplyCopyBoosts(budgets, in.raisePeriods, nil)
 		if err != nil {
 			return err
 		}

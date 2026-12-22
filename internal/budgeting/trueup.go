@@ -155,7 +155,8 @@ func learnedMonthlySpend(b domain.Budget, txns NettedLedger, cats []domain.Categ
 
 	if historyMonths >= seasonalMinMonths {
 		// Seasonal: average prior same-calendar-month spends (exclude the in-progress month).
-		var total, count int64
+		var total int64
+		var count int
 		for k := 12; k <= historyMonths; k += 12 {
 			ms := dateutil.AddMonths(curStart, -k)
 			me := dateutil.AddMonths(ms, 1)
@@ -170,7 +171,8 @@ func learnedMonthlySpend(b domain.Budget, txns NettedLedger, cats []domain.Categ
 			count++
 		}
 		if count > 0 {
-			return total / count, int(count), true, nil
+			learned, err := average(total, count)
+			return learned, count, true, err
 		}
 	}
 
@@ -195,7 +197,8 @@ func learnedMonthlySpend(b domain.Budget, txns NettedLedger, cats []domain.Categ
 			return 0, 0, false, err
 		}
 	}
-	return total / int64(window), window, false, nil
+	learned, err = average(total, window)
+	return learned, window, false, err
 }
 
 // sumCoveredInRange sums covered expense for a budget in [start, end), in the limit currency.

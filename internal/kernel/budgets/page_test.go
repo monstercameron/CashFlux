@@ -41,6 +41,8 @@ func lived(t *testing.T) (*kerneltest.Fixture, budgets.API) {
 		category("salary", "", domain.KindIncome, ""),
 	)
 	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Checking", Type: domain.TypeChecking, Currency: "USD", OwnerID: budgets.Shared},
+		domain.Account{ID: "euros", Name: "Euros", Type: domain.TypeChecking, Currency: "EUR", OwnerID: budgets.Shared},
 		domain.Account{ID: "savings", Name: "Rainy day", Type: domain.TypeSavings, Currency: "USD", OwnerID: budgets.Shared, MonthlySavings: usd(25000)})
 	budget := func(id, category, owner string, period domain.Period, limit money.Money) domain.Budget {
 		return domain.Budget{ID: id, Name: id, CategoryID: category, OwnerID: owner, Period: period, Limit: limit}
@@ -65,7 +67,7 @@ func lived(t *testing.T) (*kerneltest.Fixture, budgets.API) {
 		split := spend("mix"+n, "", date(month, 9), 9000)
 		split.Splits = []domain.CategorySplit{{CategoryID: "dining", Amount: usd(-6000)}, {CategoryID: "gifts", Amount: usd(-3000)}}
 		hobbies := spend("hobby"+n, "hobby", date(month, 16), 0)
-		hobbies.Amount = money.New(-3333, "EUR")
+		hobbies.Amount, hobbies.AccountID = money.New(-3333, "EUR"), "euros"
 		transactions = append(transactions, pay, split, hobbies,
 			spend("rent"+n, "home", date(month, 1), 120000), spend("food"+n, "food", date(month, 5), 31000+int64(i)*7001),
 			spend("eat"+n, "dining", date(month, 12), 14000), spend("fuel"+n, "car", date(month, 14), 5000), spend("odd"+n, "", date(month, 17), 1234))
@@ -253,11 +255,14 @@ func TestEveryLineAddsUp(t *testing.T) {
 func TestPageNamesCurrenciesWithoutRate(t *testing.T) {
 	f, api := lived(t)
 	yen := spend("yen", "food", date(time.March, 4), 0)
-	yen.Amount = money.New(-900, "JPY")
+	yen.Amount, yen.AccountID = money.New(-900, "JPY"), "JPY"
 	stray := spend("stray", "", date(time.March, 4), 0)
-	stray.Amount = money.New(-900, "SEK")
+	stray.Amount, stray.AccountID = money.New(-900, "SEK"), "SEK"
 	bonus := spend("bonus", "salary", date(time.February, 20), 0)
-	bonus.Amount = money.New(50000, "CHF")
+	bonus.Amount, bonus.AccountID = money.New(50000, "CHF"), "CHF"
+	for _, code := range []string{"JPY", "SEK", "CHF"} {
+		kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: code, Name: code, Currency: code})
+	}
 	kerneltest.Seed(t, f, kernel.Transactions, yen, stray, bonus)
 	kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{ID: "club", Label: "Club", CategoryID: "home", AccountID: "checking", Amount: money.New(-2000, "GBP"), Cadence: domain.CadenceMonthly, NextDue: date(time.March, 28)})
 	p := page(t, api, budgets.View{})
@@ -330,9 +335,9 @@ func TestPageCountsSinkingFundsAndSetAsides(t *testing.T) {
 		t.Errorf("savings are %+v", got)
 	}
 	want := []budgets.Bill{
-		{RecurringID: "water", Name: "Water", Amount: usd(4500)},
-		{RecurringID: "insurance", Name: "insurance", Amount: usd(1000), SetAside: true},
-		{RecurringID: "dues", Name: "dues", Amount: money.New(1000, "GBP"), SetAside: true},
+		{RecurringID: "water", Name: "Water", Amount: usd(4500), Due: date(time.March, 25)},
+		{RecurringID: "insurance", Name: "insurance", Amount: usd(1000), Due: date(time.October, 1), SetAside: true},
+		{RecurringID: "dues", Name: "dues", Amount: money.New(1000, "GBP"), Due: date(time.October, 1), SetAside: true},
 	}
 	bills := line(t, p, "home").Bills
 	slices.SortFunc(bills, func(a, b budgets.Bill) int { return -strings.Compare(a.RecurringID, b.RecurringID) })
@@ -347,6 +352,7 @@ func TestPageCountsSinkingFundsAndSetAsides(t *testing.T) {
 func TestPageCannotBeReadFromBrokenRecords(t *testing.T) {
 	for _, table := range []string{"budgets", "accounts", "goals", "payeealiases", "transactions"} {
 		f, api := lived(t)
+		f.Unreadable("the page says that it cannot read a record")
 		f.Store.Write(t, table, "broken", "not a record")
 		_, pageErr := api.Page(t.Context(), budgets.View{})
 		_, yearErr := api.Year(t.Context(), 2026, "")

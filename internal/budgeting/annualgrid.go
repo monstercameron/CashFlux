@@ -169,7 +169,7 @@ func BuildAnnualGrid(budgets []domain.Budget, all NettedLedger, year int, rates 
 			if txn.Date.Before(start) || !txn.Date.Before(end) {
 				continue
 			}
-			contrib, matched, _ := union.Contribution(txn)
+			contrib, matched, _ := union.Contribution(WholeIn(txn, rates, cur))
 			if !matched {
 				continue
 			}

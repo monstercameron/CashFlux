@@ -40,6 +40,7 @@ func household(t *testing.T) (*kerneltest.Fixture, budgets.API) {
 		domain.Category{ID: "travel", Name: "Travel", Kind: domain.KindExpense},
 		domain.Category{ID: "salary", Name: "Salary", Kind: domain.KindIncome},
 	)
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "checking", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"})
 	api := budgets.New(f.Kernel)
 	f.Clock.Set(kerneltest.Now.AddDate(0, -2, 0))
 	for _, d := range []budgets.Draft{draft("groceries", 40000), draft("dining", 20000), draft("fun", 10000)} {
@@ -150,7 +151,7 @@ func TestDraftProblems(t *testing.T) {
 		want   []string
 	}{
 		"nothing wrong":         {func(*budgets.Draft) {}, nil},
-		"no name":               {func(d *budgets.Draft) { d.Name = " " }, []string{budgets.ProblemName}},
+		"no name":               {func(d *budgets.Draft) { d.Name, d.CategoryIDs, d.Tags = " ", nil, []string{"x"} }, []string{budgets.ProblemName}},
 		"formula name taken":    {func(d *budgets.Draft) { d.FormulaName = "Dining" }, []string{budgets.ProblemFormulaName}},
 		"unknown owner":         {func(d *budgets.Draft) { d.OwnerID = "nobody" }, []string{budgets.ProblemOwner}},
 		"counts nothing":        {func(d *budgets.Draft) { d.CategoryIDs = nil }, []string{budgets.ProblemCounts}},
@@ -278,7 +279,7 @@ func TestRemoveLeavesNothingPointingAtTheBudget(t *testing.T) {
 	dining.RecurringCover = &domain.RecurringCover{AmountMinor: 5, Sources: []domain.CoverShare{{BudgetID: "groceries-budget"}, {BudgetID: "fun-budget"}}}
 	fun.RecurringCover = &domain.RecurringCover{AmountMinor: 5, Sources: []domain.CoverShare{{BudgetID: "groceries-budget"}}}
 	kerneltest.Seed(t, f, kernel.Budgets, dining, fun)
-	kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "g", BudgetIDs: []string{"fun-budget", "groceries-budget"}})
+	kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "g", TargetAmount: usd(50000), BudgetIDs: []string{"fun-budget", "groceries-budget"}})
 	kerneltest.Seed(t, f, kernel.Tasks, domain.Task{ID: "t", RelatedType: domain.RelatedBudget, RelatedID: "groceries-budget"}, domain.Task{ID: "u"})
 	before := f.Store.Dump()
 	stamp := form(t, api, "groceries-budget", time.Time{}).Stamp

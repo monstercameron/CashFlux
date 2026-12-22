@@ -7,7 +7,8 @@
 // story and the year. forms.go turns what a form holds into a
 // record and back, service.go saves single budgets, amounts.go changes amounts, covers.go moves
 // money between budgets, savings.go holds the household's side of the plan, leftover.go moves what a
-// month left over to a goal.
+// month left over to a goal. choices.go says what a form offers, closing.go what a month end asks and
+// what a change to all amounts would do, rules.go how the household budgets, and proposal.go works out a plan.
 package budgets
 
 import (
@@ -34,6 +35,11 @@ type API interface {
 	// Form returns one budget the same way.
 	Form(ctx context.Context, id string, day time.Time) (Form, error)
 
+	// Choices returns what the form for a budget offers.
+	Choices(ctx context.Context) (Choices, error)
+	// Usual returns what is spent in a period as a rule, without spikes; nil when that is not known.
+	Usual(ctx context.Context, ask UsualAsk) (*money.Money, error)
+
 	// Add creates a budget, and its category when the draft names a new one.
 	Add(ctx context.Context, draft Draft) (Added, error)
 	// Edit replaces a budget's details. A changed amount counts from the draft's day on; earlier
@@ -42,19 +48,26 @@ type API interface {
 	// Remove deletes a budget. Transactions stay.
 	Remove(ctx context.Context, id string, stamp kernel.Stamp) (kernel.Receipt, error)
 
+	// Proposal works out a plan for a month. Its Plan is ready for SavePlan.
+	Proposal(ctx context.Context, ask PlanAsk) (Proposal, error)
 	// SavePlan creates and changes several budgets at once, all or none: a plan for next month,
 	// budgets built from past spending, a starter plan.
 	SavePlan(ctx context.Context, plan Plan) (kernel.Receipt, error)
+	// AdjustPreview returns what AdjustAll would do.
+	AdjustPreview(ctx context.Context, adjustment Adjustment) (AdjustPreview, error)
 	// AdjustAll changes every budget of a member by a percentage.
 	AdjustAll(ctx context.Context, adjustment Adjustment) (Adjusted, error)
 	// Raise gives a budget more money that does not come from another budget.
 	Raise(ctx context.Context, raise Raise) (kernel.Receipt, error)
 	// Release lowers a period's amount to what is already spent.
 	Release(ctx context.Context, id string, stamp kernel.Stamp, day time.Time) (kernel.Receipt, error)
-	// CopyRaises repeats this period's raises in the next period, except for the given budgets and
-	// for those that already have one there.
-	CopyRaises(ctx context.Context, day time.Time, exceptIDs []string) (kernel.Receipt, error)
+	// CopyRaises repeats this period's raises of some budgets in the next period. One that already
+	// has a raise there keeps it.
+	CopyRaises(ctx context.Context, day time.Time, ids []string) (kernel.Receipt, error)
 
+	// CoverOffer works out where the money for budgets that need some could come from. Its moves are
+	// ready for Cover.
+	CoverOffer(ctx context.Context, ask CoverAsk) (CoverOffer, error)
 	// Cover moves money between budgets, or from a budget's own next period. All moves happen or
 	// none does.
 	Cover(ctx context.Context, cover Cover) (kernel.Receipt, error)
@@ -69,6 +82,8 @@ type API interface {
 	// StartCarryOver sets the first period from which a budget carries money over.
 	StartCarryOver(ctx context.Context, id string, day time.Time) (kernel.Receipt, error)
 
+	// Closing returns what there is to decide at the end of the month of day.
+	Closing(ctx context.Context, day time.Time, memberID string) (Closing, error)
 	// Leftover returns what the month that ended last left in the budgets of a member, or of
 	// everyone, and where the household wants it to go.
 	Leftover(ctx context.Context, memberID string) (Leftover, error)
@@ -79,10 +94,18 @@ type API interface {
 	// SkipLeftover stops offering a month's leftover to a member.
 	SkipLeftover(ctx context.Context, memberID string, month time.Time) (kernel.Receipt, error)
 
+	// Rules returns how the household budgets.
+	Rules(ctx context.Context) (Rules, error)
+	// SetIncome changes what income a plan counts on.
+	SetIncome(ctx context.Context, income Income) (kernel.Receipt, error)
+	// SetPoolLeftover says whether what a month left is added to the income of the next one.
+	SetPoolLeftover(ctx context.Context, on bool) (kernel.Receipt, error)
 	// SetMethod changes the household's budgeting method.
 	SetMethod(ctx context.Context, method Method) (kernel.Receipt, error)
 	// SetFlexAmount sets the one monthly amount of the flex method. Zero clears it.
 	SetFlexAmount(ctx context.Context, amount money.Money) (kernel.Receipt, error)
+	// Classes returns how the flex method treats each spending category.
+	Classes(ctx context.Context) ([]CategoryClass, error)
 	// Classify sorts categories for the flex method.
 	Classify(ctx context.Context, classes map[string]Class) (kernel.Receipt, error)
 	// SetMonthlySavings sets what the household plans to put into an account each month.
@@ -144,7 +167,8 @@ const Shared = "group"
 // Draft is a budget as filled in on a form.
 type Draft struct {
 	// ID comes from kernel.NewID when the form opens.
-	ID   string
+	ID string
+	// Name may be left empty: the budget is then called like its main category.
 	Name string
 	// FormulaName is what formulas call the budget. Empty means that they use Name.
 	FormulaName string
@@ -270,6 +294,38 @@ type Move struct {
 	FromNext money.Money
 }
 
+// CoverAsk says which budgets need money in the period of Day, and where from.
+type CoverAsk struct {
+	Day time.Time
+	// MemberID limits the budgets to one member's and the shared ones.
+	MemberID string
+	// To is what each budget needs, by id. An amount without a currency means what it is over or
+	// short for its bills. Nil means every budget that is over.
+	To map[string]money.Money
+	// FromIDs are the ids of the budgets to take from. Nil lets the kernel choose: as few as
+	// possible, those with the most to spare first, and none that needs a look itself.
+	FromIDs []string
+	// FromNext takes the money from each budget's own next period instead.
+	FromNext bool
+}
+
+// CoverOffer is a proposal for a cover. Total is what the moves bring and Short what is still
+// missing, both in the currency of the budgets when they share one, otherwise in the household's.
+type CoverOffer struct {
+	// Sources are the budgets that have something, those with the most to spare first.
+	Sources      []Source
+	Moves        []Move
+	Total, Short kernel.Total
+}
+
+// Source is a budget that can give money. Those chosen share the amount by what they have to spare.
+type Source struct {
+	ID, Name string
+	Chosen   bool
+	// Free is what it can give and Kept what it holds back for its bills. After is Free less Gives.
+	Free, Kept, Gives, After money.Money
+}
+
 // Spread is an amount in the base currency for several savings accounts.
 type Spread struct {
 	Amount money.Money
@@ -362,6 +418,8 @@ const (
 	ProblemRate         = "budgets.problem.rate"
 	ProblemNoRoom       = "budgets.problem.noRoom"
 	ProblemLeftoverRate = "budgets.problem.leftoverRate"
+	ProblemIncome       = "budgets.problem.income"
+	ProblemMonths       = "budgets.problem.months"
 )
 
 // The notices commands give.

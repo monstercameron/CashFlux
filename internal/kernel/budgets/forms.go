@@ -88,7 +88,7 @@ type saved struct {
 	lenient bool
 }
 
-func (s service) saved(tx *kernel.Tx, day time.Time) (saved, error) {
+func (s service) saved(tx kernel.Reader, day time.Time) (saved, error) {
 	in, err := s.view(tx, day)
 	if err != nil {
 		return saved{}, err
@@ -112,6 +112,14 @@ func (in saved) record(tx *kernel.Tx, d Draft, before domain.Budget) (domain.Bud
 	b := before
 	b.ID, b.Name, b.VarName = d.ID, strings.TrimSpace(d.Name), strings.TrimSpace(d.FormulaName)
 	b.Notes = strings.TrimSpace(d.Note)
+	b.Direction = domain.DirectionSpend
+	if d.Saving {
+		b.Direction = domain.DirectionSave
+	}
+	category := in.setCounted(&problems, &b, d, before)
+	if b.Name == "" {
+		b.Name = in.categoryName(b.CategoryID, category)
+	}
 	if b.Name == "" {
 		problems.Add("name", ProblemName)
 	} else if other, taken := in.formulaNameTaken(b); taken && !in.lenient {
@@ -120,11 +128,6 @@ func (in saved) record(tx *kernel.Tx, d Draft, before domain.Budget) (domain.Bud
 	if err := setOwner(tx, &problems, &b, d.OwnerID); err != nil {
 		return b, nil, err
 	}
-	b.Direction = domain.DirectionSpend
-	if d.Saving {
-		b.Direction = domain.DirectionSave
-	}
-	category := in.setCounted(&problems, &b, d, before)
 	if !domain.Period(d.Period).Valid() {
 		problems.Add("period", ProblemPeriod)
 	}
@@ -145,6 +148,19 @@ func (in saved) record(tx *kernel.Tx, d Draft, before domain.Budget) (domain.Bud
 		}
 	}
 	return b, category, problems.Err()
+}
+
+// categoryName is what a budget is called when nobody named it.
+func (in saved) categoryName(id string, created *domain.Category) string {
+	if created != nil && created.ID == id {
+		return created.Name
+	}
+	for _, c := range in.categories {
+		if c.ID == id {
+			return c.Name
+		}
+	}
+	return ""
 }
 
 func (in saved) formulaNameTaken(b domain.Budget) (string, bool) {

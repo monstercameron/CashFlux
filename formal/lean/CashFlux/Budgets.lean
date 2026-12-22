@@ -2,9 +2,12 @@
 SPDX-License-Identifier: MIT
 
 The arithmetic of budgets: changing every limit by a percentage, taking what one budget is short
-from others, carrying what is left into the next period, and setting money aside for a yearly bill.
-Go: budgeting.AdjustedLimitBPS, budgeting.CoverSplit, budgeting.BuildRolloverChain, smoothing.SetAside.
+from others, carrying what is left into the next period, setting money aside for a yearly bill,
+what a budget usually needs, and making a plan fit.
+Go: budgeting.AdjustedLimitBPS, budgeting.CoverSplit, budgeting.BuildRolloverChain, smoothing.SetAside,
+budgeting.UsualSpend, budgeting.FitRest.
 -/
+import CashFlux.Allocation
 import CashFlux.Rounding
 
 namespace CashFlux.Budgets
@@ -275,6 +278,55 @@ theorem pinned_total (l : List Nat) : ∀ r, (pinned r l).sum = min r l.sum := b
   | nil => intro r; simp [pinned]
   | cons c rest ih => intro r; simp only [pinned, List.sum_cons, ih]; omega
 
+/-- What sources keep after `pinned`. -/
+def kept (r : Nat) (l : List Nat) : List Nat := List.zipWith (· - ·) l (pinned r l)
+
+/-- **What a source gives and what it keeps is what it had.** -/
+theorem pinned_kept (l : List Nat) : ∀ r, List.zipWith (· + ·) (pinned r l) (kept r l) = l := by
+  induction l with
+  | nil => intro r; simp [kept, pinned]
+  | cons c rest ih =>
+    intro r
+    have := ih (r - min c r)
+    simp only [kept, pinned, List.zipWith_cons_cons] at this ⊢
+    rw [this, show min c r + (c - min c r) = c by omega]
+
+theorem kept_total (l : List Nat) : ∀ r, (kept r l).sum = l.sum - min r l.sum := by
+  induction l with
+  | nil => intro r; simp [kept, pinned]
+  | cons c rest ih =>
+    intro r
+    have := ih (r - min c r)
+    simp only [kept, pinned, List.zipWith_cons_cons, List.sum_cons] at this ⊢
+    omega
+
+/-- Money for several budgets out of the same sources: the first takes what it needs, the next goes
+on with what is left. -/
+def deliver : List Nat → List Nat → List (List Nat)
+  | [], _ => []
+  | need :: needs, gives => pinned need gives :: deliver needs (kept need gives)
+
+/-- **Everything given arrives, and nobody gets more than they need.** -/
+theorem deliver_total (needs : List Nat) : ∀ gives,
+    ((deliver needs gives).map List.sum).sum = min needs.sum gives.sum := by
+  induction needs with
+  | nil => intro gives; simp [deliver]
+  | cons need needs ih =>
+    intro gives
+    simp only [deliver, List.map_cons, List.sum_cons, ih, pinned_total, kept_total]
+    omega
+
+theorem deliver_within (needs : List Nat) : ∀ gives,
+    ∀ p ∈ (deliver needs gives).zip needs, p.1.sum ≤ p.2 := by
+  induction needs with
+  | nil => intro gives p hp; simp [deliver] at hp
+  | cons need needs ih =>
+    intro gives p hp
+    simp only [deliver, List.zip_cons_cons, List.mem_cons] at hp
+    rcases hp with rfl | hp
+    · simp only [pinned_total]; omega
+    · exact ih _ p hp
+
 /-! ### Carrying what is left into the next period -/
 
 /-- What may be carried into a period: with a limit on it, at most `n` times the plan. An overspent
@@ -357,5 +409,113 @@ theorem saved_even (amount cycle x w : Nat) (h : 0 < w) :
   rw [Nat.mul_assoc] at a b c d
   have : w * roundNat (amount * x) w ≤ w * roundNat (amount * x + amount) w := Nat.mul_le_mul_left w (by omega)
   constructor <;> omega
+
+/-! ### What a budget usually needs -/
+
+/-- The highest of the amounts. -/
+def most : List Nat → Nat
+  | [] => 0
+  | a :: l => max a (most l)
+
+/-- What was spent in a usual period: the average, from three periods on without the highest one. -/
+def usual (l : List Nat) : Nat :=
+  if 3 ≤ l.length then roundNat (l.sum - most l) (l.length - 1)
+  else if 1 ≤ l.length then roundNat l.sum l.length
+  else 0
+
+/-- **A spike does not count**: with two other periods or more, the highest one can be anything. -/
+theorem usual_spike (a : Nat) (l : List Nat) (enough : 2 ≤ l.length) (highest : most l ≤ a) :
+    usual (a :: l) = roundNat l.sum l.length := by
+  have h : max a (most l) = a := Nat.max_eq_left highest
+  unfold usual
+  rw [List.length_cons, ite_eq_left (by omega), List.sum_cons]
+  simp only [most, h]
+  rw [show a + l.sum - a = l.sum by omega, show l.length + 1 - 1 = l.length by omega]
+
+theorem sum_le_most (l : List Nat) : l.sum ≤ l.length * most l := by
+  induction l with
+  | nil => simp
+  | cons a l ih =>
+    have m : l.length * most l ≤ l.length * max a (most l) := Nat.mul_le_mul_left _ (Nat.le_max_right ..)
+    have : a ≤ max a (most l) := Nat.le_max_left ..
+    rw [List.sum_cons, List.length_cons]
+    simp only [most]
+    rw [Nat.add_mul, Nat.one_mul]
+    omega
+
+theorem roundNat_le (n d m : Nat) (hd : 0 < d) (h : n ≤ d * m) : roundNat n d ≤ m := by
+  unfold roundNat
+  have : (2 * n + d) / (2 * d) < m + 1 := by
+    rw [Nat.div_lt_iff_lt_mul (by omega), Nat.add_mul, Nat.one_mul]
+    have : m * (2 * d) = 2 * (d * m) := by rw [Nat.mul_left_comm, Nat.mul_comm m d]
+    omega
+  omega
+
+/-- **The usual amount is never more than was spent in some period.** -/
+theorem usual_le_most (l : List Nat) : usual l ≤ most l := by
+  have total := sum_le_most l
+  unfold usual
+  split
+  · refine roundNat_le _ _ _ (by omega) ?_
+    rw [Nat.sub_mul, Nat.one_mul]
+    omega
+  · split
+    · exact roundNat_le _ _ _ (by omega) total
+    · exact Nat.zero_le _
+
+/-! ### Making a plan fit -/
+
+/-- What the amounts of a plan shrink to when it may give out `free` units and those that cannot be
+hit to the unit (another period or currency) use `used` of them already. -/
+def fit (free used : Nat) (weights : List Nat) : List Nat :=
+  Allocation.allocate (min (free - used) weights.sum) weights
+
+/-- **A plan that has to shrink gives out exactly what it may**, to the last unit. -/
+theorem fit_total (free used : Nat) (weights : List Nat) (h : 0 < weights.sum)
+    (room : used ≤ free) (shrink : free ≤ used + weights.sum) :
+    used + (fit free used weights).sum = free := by
+  unfold fit; rw [Allocation.allocate_total _ _ h]; omega
+
+/-- It never gives out more. -/
+theorem fit_within (free used : Nat) (weights : List Nat) (h : 0 < weights.sum) (room : used ≤ free) :
+    used + (fit free used weights).sum ≤ free := by
+  unfold fit; rw [Allocation.allocate_total _ _ h]; omega
+
+/-- Amounts that stay below the parts of an allocation leave room for the rest. -/
+theorem used_within (parts : List Nat) : ∀ used : List Nat, used.length ≤ parts.length →
+    (∀ (i a b : Nat), used[i]? = some a → parts[i]? = some b → a ≤ b) → used.sum ≤ parts.sum := by
+  induction parts with
+  | nil => intro used h _; cases used with
+    | nil => simp
+    | cons a u => simp at h
+  | cons b parts ih =>
+    intro used h le
+    cases used with
+    | nil => simp
+    | cons a used =>
+      have first := le 0 a b rfl rfl
+      have rest := ih used (by simpa using h) fun i x y hx hy => le (i + 1) x y (by simpa using hx) (by simpa using hy)
+      simp only [List.sum_cons]; omega
+
+/-- **Nobody gets more than before** when a plan shrinks. -/
+theorem fit_shrinks (free used : Nat) (weights : List Nat) (i w : Nat) (h : weights[i]? = some w) :
+    ∃ part, (fit free used weights)[i]? = some part ∧ part ≤ w := by
+  have less : min (free - used) weights.sum ≤ weights.sum := Nat.min_le_right ..
+  unfold fit Allocation.allocate
+  generalize min (free - used) weights.sum = amount at less
+  have start : (Allocation.floors amount weights.sum weights)[i]? =
+      some (amount * w / weights.sum, amount * w % weights.sum) := by
+    simp [Allocation.floors, h]
+  obtain ⟨after, ha, fair⟩ := Allocation.awards_fair
+    (amount - Allocation.total (Allocation.floors amount weights.sum weights)) _ i _ start
+  have most : amount * w ≤ weights.sum * w := Nat.mul_le_mul_right w less
+  refine ⟨after.1, by simp [ha], ?_⟩
+  rcases fair with rfl | ⟨pos, rfl⟩
+  · exact Nat.div_le_of_le_mul most
+  · simp only at pos ⊢
+    have split := Nat.div_add_mod (amount * w) weights.sum
+    apply Nat.succ_le_of_lt
+    apply Nat.lt_of_mul_lt_mul_left (a := weights.sum)
+    omega
 
 end CashFlux.Budgets

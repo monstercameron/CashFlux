@@ -58,6 +58,7 @@ func CompositionSlices(b domain.Budget, all NettedLedger, start, end time.Time, 
 		if !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
+		t = WholeIn(t, rates, cur)
 		amount, ok, err := ContributionChecked(b, t, func(id string) bool { return covers[id] })
 		if err != nil {
 			return nil, err

@@ -175,11 +175,11 @@ func TestRaiseAndCopyRaises(t *testing.T) {
 	}
 	check(t, limits(t, f, time.March), map[string]int64{"groceries-budget": 41000, "dining-budget": 20000, "fun-budget": 12500})
 	check(t, limits(t, f, time.April), map[string]int64{"groceries-budget": 41000, "dining-budget": 20000, "fun-budget": 10000})
-	if receipt, err := api.CopyRaises(t.Context(), time.Time{}, []string{"fun-budget"}); err != nil || receipt.Changed() {
-		t.Errorf("a skipped budget changed: %v", err)
+	if receipt, err := api.CopyRaises(t.Context(), time.Time{}, []string{"groceries-budget"}); err != nil || receipt.Changed() {
+		t.Errorf("another budget changed: %v", err)
 	}
 	for range 2 { // the second time changes nothing more
-		if _, err := api.CopyRaises(t.Context(), time.Time{}, nil); err != nil {
+		if _, err := api.CopyRaises(t.Context(), time.Time{}, []string{"fun-budget"}); err != nil {
 			t.Fatal(err)
 		}
 		check(t, limits(t, f, time.April), map[string]int64{"groceries-budget": 41000, "dining-budget": 20000, "fun-budget": 12500})
@@ -203,7 +203,8 @@ func TestRelease(t *testing.T) {
 	if _, err := api.Release(t.Context(), "dining-budget", seen["dining-budget"], time.Time{}); !reflect.DeepEqual(codes(err), []string{budgets.ProblemNothingLeft}) {
 		t.Errorf("an overspent budget: got %v", err)
 	}
-	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "yen", Date: date(time.March, 2), CategoryID: "fun", AccountID: "checking", Amount: money.New(-500, "JPY")})
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "yen", Name: "Yen", Currency: "JPY"})
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "yen", Date: date(time.March, 2), CategoryID: "fun", AccountID: "yen", Amount: money.New(-500, "JPY")})
 	if _, err := api.Release(t.Context(), "fun-budget", seen["fun-budget"], time.Time{}); !reflect.DeepEqual(codes(err), []string{budgets.ProblemUnavailable}) {
 		t.Errorf("spending without a rate: got %v", err)
 	}

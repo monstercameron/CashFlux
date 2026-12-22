@@ -230,3 +230,18 @@ func TestCommittedSinglePostingClearsOnlyOneBill138(t *testing.T) {
 		t.Fatalf("both posted = (%+v, %v), want committed=0 free=6000", got2, err)
 	}
 }
+
+// A bill says when it is due: the first date that is still open, and for a set-aside the next one.
+func TestCommittedDueDays(t *testing.T) {
+	budget := domain.Budget{ID: "b", CategoryID: "home", Period: domain.PeriodMonthly, Limit: money.New(100000, "USD")}
+	weekly := domain.Recurring{ID: "w", CategoryID: "home", Amount: money.New(-1000, "USD"), Cadence: domain.CadenceWeekly, NextDue: cmtDate(2026, 6, 1)}
+	yearly := domain.Recurring{ID: "y", CategoryID: "home", Amount: money.New(-1200, "USD"), Cadence: domain.CadenceYearly, NextDue: cmtDate(2026, 11, 20), SmoothIntoBudgets: true}
+	paid := domain.Transaction{ID: "t", CategoryID: "home", Amount: money.New(-1000, "USD"), Date: cmtDate(2026, 6, 1)}
+	got, err := CommittedWithRates(budget, []domain.Recurring{weekly, yearly}, []domain.Transaction{paid}, budget.Limit, cmtDate(2026, 6, 1), cmtDate(2026, 7, 1), currency.Rates{Base: "USD"})
+	if err != nil || len(got.Items) != 2 {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	if !got.Items[0].Due.Equal(cmtDate(2026, 6, 8)) || got.Items[0].Amount.Amount != 4000 || !got.Items[1].Due.Equal(cmtDate(2026, 11, 20)) {
+		t.Errorf("bills %+v", got.Items)
+	}
+}

@@ -3,7 +3,6 @@
 package budgets
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -30,10 +29,13 @@ type picture struct {
 	prefs     prefs.Prefs
 	household settings.Settings
 	figures   budgeting.ViewInput
+	members   map[string]string // names by id
 	// unratedBills are kept out of figures, so that one bill without an exchange rate does not take
 	// the others with it.
 	unratedBills []domain.Recurring
 	views        []budgeting.ViewBudget
+	// inPlan are the budgets of everyone that were part of the plan, all of them also the others.
+	inPlan, all []domain.Budget
 }
 
 func (s service) Page(ctx context.Context, view View) (Page, error) {
@@ -43,12 +45,41 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 			return Page{}, err
 		}
 		page := Page{From: p.from, To: lastDay(p.to), Base: p.base, Method: Method(p.method()), Phase: p.phase()}
+		page.Today, page.CanEdit = dateutil.DayStart(p.now), s.k.Allows(kernel.EditRecords)
+		if page.Members, err = p.people(r); err != nil {
+			return Page{}, err
+		}
 		for _, v := range p.views {
-			page.Budgets = append(page.Budgets, p.line(v))
+			line, err := p.line(r, v)
+			if err != nil {
+				return Page{}, err
+			}
+			page.Budgets = append(page.Budgets, line)
 		}
 		sortLines(page.Budgets)
-		return page, p.totals(r, &page)
+		if err := p.totals(r, &page); err != nil {
+			return Page{}, err
+		}
+		if err := p.opening(r, &page); err != nil {
+			return Page{}, err
+		}
+		return page, s.concerns(r, p, &page)
 	})
+}
+
+// people returns the members of the household by name and remembers their names.
+func (p *picture) people(r kernel.Reader) ([]Choice, error) {
+	members, err := kernel.List(r, kernel.Members)
+	if err != nil {
+		return nil, err
+	}
+	p.members = make(map[string]string, len(members))
+	out := make([]Choice, len(members))
+	for i, m := range members {
+		out[i], p.members[m.ID] = Choice{ID: m.ID, Name: m.Name}, m.Name
+	}
+	slices.SortFunc(out, byName)
+	return out, nil
 }
 
 // picture loads the records and works out the budgets that were part of the plan during a view.
@@ -62,11 +93,7 @@ func (s service) picture(r kernel.Reader, view View) (picture, error) {
 		p.from, p.to = budgeting.PeriodRange(domain.PeriodMonthly, in.day, in.weekStart)
 	}
 	p.day = budgeting.ResolveViewPeriod(p.from, p.to, in.now, in.weekStart, in.payday).Anchor
-	raw, _, err := kernel.Value(r, kernel.SettingValues, prefs.StorageKey)
-	if err != nil {
-		return picture{}, err
-	}
-	if p.prefs, err = prefs.Parse(raw); err != nil {
+	if p.prefs, err = preferences(r); err != nil {
 		return picture{}, err
 	}
 	if p.household, err = kernel.Settings(r); err != nil {
@@ -77,16 +104,19 @@ func (s service) picture(r kernel.Reader, view View) (picture, error) {
 	}
 	p.figures.ShowPrior = true
 	p.figures.Recurring, p.unratedBills = split(p.figures.Recurring, func(bill domain.Recurring) bool { return p.rated(bill.Amount.Currency) })
-	all, err := kernel.List(r, kernel.Budgets)
-	if err != nil {
+	if p.all, err = kernel.List(r, kernel.Budgets); err != nil {
 		return picture{}, err
 	}
-	for _, b := range budgeting.ViewBudgets(all, view.MemberID) {
-		if b.EffectiveFrom.IsZero() || !p.from.Before(dateutil.DayStart(b.EffectiveFrom)) {
-			p.views = append(p.views, budgeting.EvaluateViewBudget(b, p.figures))
-		}
+	p.inPlan, _ = split(p.all, p.started)
+	for _, b := range budgeting.ViewBudgets(p.inPlan, view.MemberID) {
+		p.views = append(p.views, budgeting.EvaluateViewBudget(b, p.figures))
 	}
 	return p, nil
+}
+
+// started reports whether a budget was part of the plan when the view began.
+func (p picture) started(b domain.Budget) bool {
+	return b.EffectiveFrom.IsZero() || !p.from.Before(dateutil.DayStart(b.EffectiveFrom))
 }
 
 // lastDay returns the last day of a period that ends before a day.
@@ -143,12 +173,30 @@ var states = map[budgeting.State]State{
 	budgeting.StateOK: OnTrack, budgeting.StateNear: Near, budgeting.StateOver: Over, budgeting.StateUnavailable: Unavailable,
 }
 
-func (p picture) line(v budgeting.ViewBudget) Line {
+func (p picture) line(r kernel.Reader, v budgeting.ViewBudget) (Line, error) {
+	if v.CommitmentError != nil {
+		return Line{}, v.CommitmentError // Bills without an exchange rate are not in it: this is an overflow.
+	}
+	line := p.figuresOf(v)
+	line.OwnerName = p.members[line.OwnerID]
+	p.stand(&line)
+	var err error
+	if v.Valid {
+		if line.FromGoals, err = p.fromGoals(v); err != nil {
+			return Line{}, err
+		}
+	}
+	line.Stamp, err = kernel.StampOf(r, kernel.Budgets, line.ID)
+	return line, err
+}
+
+func (p picture) figuresOf(v budgeting.ViewBudget) Line {
 	b, st := v.Budget, v.Status
 	line := Line{
 		ID: b.ID, Name: b.Name, OwnerID: b.OwnerID, CategoryIDs: b.TrackedCategoryIDs(), Tags: b.TrackedTags,
 		Period: Period(b.Period), From: v.Start, To: lastDay(v.End), Saving: b.IsSaving(), Method: Method(p.methodOf(b)),
-		State: Unavailable, JustStarted: v.Early, Covered: v.Covered, CarryStartAssumed: v.Rollover.StartAssumed,
+		OnlyOwner: b.Scope == domain.ScopeIndividual,
+		State:     Unavailable, JustStarted: v.Early, Covered: v.Covered, CarryStartAssumed: v.Rollover.StartAssumed,
 	}
 	if !v.Valid {
 		line.Missing = p.unratedIn(v)
@@ -167,10 +215,10 @@ func (p picture) line(v budgeting.ViewBudget) Line {
 	}
 	line.PerDay = money.New(v.RestPerDay, none.Currency)
 	line.BillsDue, line.Free = kernel.Total{Amount: none}, st.Remaining
-	if !b.IsSaving() && v.CommitmentError == nil {
+	if !b.IsSaving() {
 		line.BillsDue.Amount, line.Free = v.Committed.Required, v.FreeAfterCommitted
 		for _, bill := range v.Committed.Items {
-			line.Bills = append(line.Bills, Bill{RecurringID: bill.RecurringID, Name: bill.Label, Amount: bill.Amount, SetAside: bill.Smoothed})
+			line.Bills = append(line.Bills, Bill{RecurringID: bill.RecurringID, Name: bill.Label, Amount: bill.Amount, Due: bill.Due, SetAside: bill.Smoothed})
 		}
 	}
 	p.addUnratedBills(&line, v)
@@ -197,16 +245,16 @@ func (p picture) addUnratedBills(line *Line, v budgeting.ViewBudget) {
 		if !bill.Active() || !bill.Amount.IsNegative() || !v.Covers[bill.CategoryID] {
 			continue
 		}
-		amount := bill.Amount.Abs()
+		amount, due := bill.Amount.Abs(), smoothing.NextFrom(bill, v.Start)
 		if bill.Smooths() {
 			part, err := smoothing.SetAside(amount, bill.Cadence, v.Start, v.End)
 			if err == nil {
 				amount = part
 			} // else more than an amount can hold: the whole bill is named, and the total stays incomplete
-		} else if len(smoothing.OccurrencesIn(bill, v.Start, v.End)) == 0 {
+		} else if due.IsZero() || !due.Before(v.End) {
 			continue
 		}
-		line.Bills = append(line.Bills, Bill{RecurringID: bill.ID, Name: bill.Label, Amount: amount, SetAside: bill.Smooths()})
+		line.Bills = append(line.Bills, Bill{RecurringID: bill.ID, Name: bill.Label, Amount: amount, Due: due, SetAside: bill.Smooths()})
 		codes = append(codes, bill.Amount.Currency)
 	}
 	line.BillsDue.Missing = p.missing(codes)
@@ -227,20 +275,4 @@ func (p picture) unratedIn(v budgeting.ViewBudget) []string {
 func counts(v budgeting.ViewBudget, t domain.Transaction) bool {
 	return v.Budget.TracksAnyTag(t.Tags) || v.Covers[t.CategoryID] ||
 		slices.ContainsFunc(t.Splits, func(part domain.CategorySplit) bool { return v.Covers[part.CategoryID] })
-}
-
-// sortLines puts what needs attention first, then what is used up most.
-func sortLines(lines []Line) {
-	rank := func(l Line) int {
-		switch {
-		case l.State == Over:
-			return 0
-		case l.State == Near, l.ProjectedOver.IsPositive():
-			return 1
-		}
-		return 2
-	}
-	slices.SortStableFunc(lines, func(a, b Line) int {
-		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(b.Percent, a.Percent), cmp.Compare(a.Name, b.Name))
-	})
 }

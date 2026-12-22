@@ -39,7 +39,9 @@ func TestUnreadableRecordsStopACommand(t *testing.T) {
 		return drop(api.Edit(ctx, budgets.Edit{Draft: seen.Draft, Stamp: seen.Stamp}))
 	}
 	remove := func(api budgets.API, seen budgets.Form) error { return drop(api.Remove(ctx, seen.ID, seen.Stamp)) }
-	copies := func(api budgets.API, _ budgets.Form) error { return drop(api.CopyRaises(ctx, time.Time{}, nil)) }
+	copies := func(api budgets.API, _ budgets.Form) error {
+		return drop(api.CopyRaises(ctx, time.Time{}, []string{"fun-budget"}))
+	}
 	carry := func(api budgets.API, seen budgets.Form) error {
 		return drop(api.StartCarryOver(ctx, seen.ID, time.Time{}))
 	}
@@ -75,6 +77,7 @@ func TestUnreadableRecordsStopACommand(t *testing.T) {
 			if test.table == "settingskv" {
 				id = "cashflux:prefs"
 			}
+			f.Unreadable("a command stops at a record it cannot read")
 			f.Store.Write(t, test.table, id, "{")
 			before := f.Store.Dump()
 			for i, act := range test.actions {

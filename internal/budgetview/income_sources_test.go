@@ -34,7 +34,7 @@ func TestIncomeSourcesPreserveAverageRoundingAndLastMonthRanking(t *testing.T) {
 		incomeSourceTransaction("uncat", "", 10, in.MonthStart.AddDate(0, -1, 9)),
 	}
 	got := PrepareIncomeSources(in)
-	want := []IncomeSource{{"b", "Beta", 66, true}, {"a", "Alpha", 166, true}, {"", "Uncategorized", 3, true}, {"empty", "Zero", 0, true}}
+	want := []IncomeSource{{"b", "Beta", 67, true}, {"a", "Alpha", 167, true}, {"", "Uncategorized", 3, true}, {"empty", "Zero", 0, true}}
 	if got.AmountErr != nil || got.RankErr != nil || !reflect.DeepEqual(got.Rows, want) {
 		t.Fatalf("got %+v; want %+v", got, want)
 	}

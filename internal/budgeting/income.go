@@ -65,7 +65,12 @@ func AveragedIncomeChecked(
 	if err != nil {
 		return 0, err
 	}
-	return total / int64(months), nil
+	return average(total, months)
+}
+
+// average divides a sum by how many amounts it is made of, rounded once, an exact half away from zero.
+func average(total int64, count int) (int64, error) {
+	return money.MulDiv(total, 1, int64(count), money.RoundHalfAwayFromZero)
 }
 
 // IncomeSources is the RESOLVED set of category ids a "by source" income basis
@@ -254,6 +259,7 @@ func ZeroBasedIncomeChecked(
 		if !txn.IsIncome() || !txn.CountsInReports() || !dateutil.InRange(txn.Date, start, end) {
 			continue
 		}
+		txn = WholeIn(txn, rates, base)
 		if mode == IncomeModeCategories && txn.HasSplits() {
 			var allocated int64
 			for _, split := range txn.Splits {

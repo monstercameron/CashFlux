@@ -235,5 +235,5 @@ func HealthyLimit(categoryID string, txns NettedLedger, now time.Time, months in
 			hi = v
 		}
 	}
-	return (total - hi) / int64(len(span)-1), nil
+	return average(total-hi, len(span)-1)
 }

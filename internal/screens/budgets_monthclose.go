@@ -8,6 +8,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -324,16 +326,12 @@ func monthCloseCopyBody(budgets []domain.Budget, catNames map[string]string, cop
 	}
 }
 
-func applyMonthCloseCopy(day time.Time, skipped map[string]bool, count int) error {
-	except := make([]string, 0, len(skipped))
-	for id := range skipped {
-		except = append(except, id)
-	}
+func applyMonthCloseCopy(day time.Time, ids []string) error {
 	receipt, err := runBudgets(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
-		return api.CopyRaises(ctx, day, except)
+		return api.CopyRaises(ctx, day, ids)
 	})
 	if err == nil && receipt.Changed() {
-		uistate.PostKernelUndo(uistate.T("bcs2.copy.applied", budgetCountPhrase(count)), receipt)
+		uistate.PostKernelUndo(uistate.T("bcs2.copy.applied", budgetCountPhrase(len(ids))), receipt)
 	}
 	return err
 }
@@ -442,14 +440,7 @@ func monthCloseBody(_ monthCloseBodyProps) ui.Node {
 	copyAll := monthclose.CopyBoosts(visibleBudgets, periodStarts, nil)
 	copyPlan := monthclose.CopyBoosts(visibleBudgets, periodStarts, monthCloseExcludeSet(excluded.Get()))
 	applyCopy := ui.UseEvent(Prevent(func() {
-		// Budgets of other members are not in the list the person sees, so they keep theirs.
-		skipped := monthCloseExcludeSet(excluded.Get())
-		for _, b := range app.Budgets() {
-			if _, shown := copyPlan[b.ID]; !shown {
-				skipped[b.ID] = true
-			}
-		}
-		if err := applyMonthCloseCopy(anchor, skipped, len(copyPlan)); err != nil {
+		if err := applyMonthCloseCopy(anchor, slices.Collect(maps.Keys(copyPlan))); err != nil {
 			uistate.PostNotice(uistate.KernelProblem(err), true)
 		}
 	}))

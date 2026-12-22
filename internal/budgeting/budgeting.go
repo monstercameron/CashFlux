@@ -141,6 +141,7 @@ func spentCovered(budget domain.Budget, all NettedLedger, start, end time.Time, 
 		if !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
+		t = WholeIn(t, rates, limit.Currency)
 		amount, ok, err := ContributionChecked(budget, t, covers)
 		if err != nil {
 			return money.Money{}, err
@@ -352,6 +353,9 @@ func PeriodRangeAnchored(p domain.Period, ref time.Time, weekStart time.Weekday,
 	start = ancDay.AddDate(0, 0, fortnight)
 	return start, start.AddDate(0, 0, 14)
 }
+
+// PercentSpent returns how much of an amount is spent, in whole percent, as in Status.Percent.
+func PercentSpent(spent, limit money.Money) int { return percent(spent, limit) }
 
 func percent(spent, limit money.Money) int {
 	if limit.Amount <= 0 {

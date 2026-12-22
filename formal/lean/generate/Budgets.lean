@@ -38,6 +38,15 @@ def covers : List String :=
     let rest := rounds (sources.length + 1) (need - first.sum) sources
     s!"{need}\t{row pins}\t{row weights}\t{row caps}\t{row first}\t{row (rest.map Source.given)}"
 
+/-- what budgets need, what sources give, and what each budget gets from each source, one budget after the other -/
+def deliveries : List String :=
+  (randoms 15 1500).map fun s =>
+    let bits := if s % 3 = 0 then 5 else 40
+    let amounts (seed count : Nat) := (randoms seed count).map fun a => draw a bits
+    let needs := amounts (next s) (s / 16 % 5 + 1)
+    let gives := amounts (next (next s)) (s / 1024 % 5 + 1)
+    s!"{row needs}\t{row gives}\t{row (deliver needs gives).flatten}"
+
 /-- how many plans may be carried (0: no limit), plans, spending, what is left after each period -/
 def carries : List String :=
   (randoms 13 2000).map fun s =>
@@ -54,8 +63,26 @@ def setAsides : List String :=
   [3, 12].flatMap fun n => amounts.map fun a =>
     s!"{a}\t{row ((List.range n).map fun x => saved a 0 (x + 1) n - saved a 0 x n)}"
 
+/-- what was spent in each period, what is usual -/
+def usuals : List String :=
+  (randoms 16 1500).map fun s =>
+    let spent := (randoms (next s) (s / 16 % 7)).map fun a => draw a (if s % 3 = 0 then 5 else 40)
+    s!"{row spent}\t{usual spent}"
+
+/-- what may be given out, what is used, the amounts, what they shrink to -/
+def plans : List String :=
+  (randoms 17 1500).filterMap fun s =>
+    let bits := if s % 3 = 0 then 5 else 40
+    let weights := (randoms (next s) (s / 16 % 6 + 1)).map fun a => draw a bits
+    let free := draw (next (next s)) (bits + 1)
+    let used := draw (next (next (next s))) bits % (free + 1)
+    if weights.sum = 0 then none else some s!"{free}\t{used}\t{row weights}\t{row (fit free used weights)}"
+
 def main (args : List String) : IO Unit := do
   write args "adjust.tsv" adjustments
   write args "cover.tsv" covers
+  write args "deliver.tsv" deliveries
   write args "carry.tsv" carries
   write args "set-aside.tsv" setAsides
+  write args "usual.tsv" usuals
+  write args "fit.tsv" plans

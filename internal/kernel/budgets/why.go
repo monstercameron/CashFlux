@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/budgetview"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -47,12 +48,91 @@ func (s service) Why(ctx context.Context, id string, day time.Time) (Why, error)
 			return Why{}, err
 		}
 		p.views = nil
-		return p.why(budgeting.EvaluateViewBudget(b, p.figures), payeealias.NewResolver(aliases).Resolve)
+		if _, err := p.people(r); err != nil {
+			return Why{}, err
+		}
+		view := budgeting.EvaluateViewBudget(b, p.figures)
+		line, err := p.line(r, view)
+		if err != nil {
+			return Why{}, err
+		}
+		out, err := p.why(line, view, payeealias.NewResolver(aliases).Resolve)
+		if err != nil {
+			return Why{}, err
+		}
+		if out.Form, err = form(r, b, in); err != nil {
+			return Why{}, err
+		}
+		out.Earlier = p.earlier(view)
+		out.CanRelease = s.k.Allows(kernel.EditRecords) && !line.Saving && line.Left.IsPositive() && dateutil.DayStart(in.now).Before(view.End)
+		return out, p.around(r, b, &out)
 	})
 }
 
-func (p picture) why(v budgeting.ViewBudget, shopName func(string) string) (Why, error) {
-	out := Why{Line: p.line(v)}
+// periodsShown is how many earlier periods Why lists.
+const periodsShown = 6
+
+// earlier looks back at the periods before one. A period without figures ends the list.
+func (p picture) earlier(v budgeting.ViewBudget) []PastPeriod {
+	first := v.Budget.EffectiveFrom
+	if first.IsZero() {
+		first = v.Start
+		for _, t := range *p.figures.Ledger {
+			if t.Date.Before(first) && counts(v, t) {
+				first = t.Date
+			}
+		}
+	}
+	in := p.figures
+	in.ShowPrior = false
+	var out []PastPeriod
+	for start := v.Start; len(out) < periodsShown && start.After(first); {
+		in.Period.Anchor = lastDay(start)
+		before := budgeting.EvaluateViewBudget(v.Budget, in)
+		if !before.Valid {
+			break
+		}
+		st := before.Status
+		out = append(out, PastPeriod{From: before.Start, To: lastDay(before.End), Limit: st.Limit, Spent: st.Spent, Left: st.Remaining})
+		start = before.Start
+	}
+	return out
+}
+
+// around fills in what belongs to a budget besides its figures.
+func (p picture) around(r kernel.Reader, b domain.Budget, out *Why) error {
+	for _, id := range b.TrackedCategoryIDs() {
+		for _, c := range p.figures.Categories {
+			if c.ID == id {
+				out.Counts = append(out.Counts, c.Name)
+			}
+		}
+	}
+	out.Counts = append(out.Counts, b.TrackedTags...)
+	goals, err := kernel.List(r, kernel.Goals)
+	if err != nil {
+		return err
+	}
+	for _, goal := range goals {
+		linked := goal.ID == b.LinkedGoalID
+		if linked || out.Goal == nil && !goal.Archived && slices.Contains(goal.BudgetIDs, b.ID) {
+			out.Goal = &Choice{ID: goal.ID, Name: goal.Name}
+		}
+		if linked {
+			break
+		}
+	}
+	tasks, err := kernel.List(r, kernel.Tasks)
+	for _, task := range tasks {
+		if task.RelatedType == domain.RelatedBudget && task.RelatedID == b.ID && task.Status != domain.StatusDone {
+			out.OpenTasks++
+		}
+	}
+	return err
+}
+
+func (p picture) why(line Line, v budgeting.ViewBudget, shopName func(string) string) (Why, error) {
+	out := Why{Line: line}
 	if !v.Valid {
 		return out, nil
 	}
@@ -130,7 +210,11 @@ func (c calendar) year(year int, budgets []domain.Budget, figures budgeting.View
 		return Year{}, ahead.Err
 	}
 	month := func(cell budgeting.AnnualGridCell, expected int64) Month {
-		return Month{Planned: cell.Plan, Spent: cell.Actual, Expected: money.New(expected, c.base), Over: cell.Over}
+		by := money.Zero(c.base)
+		if cell.Over {
+			by = money.New(cell.Actual.Amount-cell.Plan.Amount, c.base) // No overflow: both are amounts of the same grid.
+		}
+		return Month{Planned: cell.Plan, Spent: cell.Actual, Expected: money.New(expected, c.base), Over: cell.Over, By: by}
 	}
 	for i, row := range grid.Rows {
 		line := YearLine{ID: row.BudgetID, Name: row.Name, Saving: row.Saving, Planned: row.PlanTotal, Spent: row.ActualTotal}

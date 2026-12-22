@@ -84,7 +84,7 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 		if ps.After(current) {
 			continue
 		}
-		amount, ok, err := ContributionChecked(b, t, func(id string) bool { return covers[id] })
+		amount, ok, err := ContributionChecked(b, WholeIn(t, in.Rates, b.Limit.Currency), func(id string) bool { return covers[id] })
 		if err != nil {
 			return RolloverView{}, err
 		}

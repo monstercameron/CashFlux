@@ -267,9 +267,7 @@ var waiting = map[string]bool{
 }
 
 // waitingAreas are the folders in which every test waits like that.
-var waitingAreas = map[string]bool{
-	"kernel/budgets": true, // its household has transactions and no accounts
-}
+var waitingAreas = map[string]bool{}
 
 func (f *Fixture) checkBooks(tb testing.TB) {
 	tb.Helper()

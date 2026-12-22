@@ -24,6 +24,8 @@ type CommittedItem struct {
 	Label string
 	// Amount is the still-to-come amount this period (positive magnitude).
 	Amount money.Money
+	// Due is the first day the bill is still to be paid. For a set-aside it can be in a later period.
+	Due time.Time
 	// Smoothed is true when this is what the period sets aside for a yearly or quarterly bill,
 	// rather than a directly-expected recurring charge (XC4).
 	Smoothed bool
@@ -74,10 +76,11 @@ func CommittedWithRates(budget domain.Budget, recurrings []domain.Recurring, pos
 			if err != nil {
 				return CommittedResult{}, fmt.Errorf("sum committed recurring amounts: %w", err)
 			}
-			items = append(items, CommittedItem{RecurringID: r.ID, Label: r.Label, Amount: part, Smoothed: true})
+			items = append(items, CommittedItem{RecurringID: r.ID, Label: r.Label, Amount: part, Due: smoothing.NextFrom(r, start), Smoothed: true})
 			continue
 		}
-		expected := len(smoothing.OccurrencesIn(r, start, end))
+		days := smoothing.OccurrencesIn(r, start, end)
+		expected := len(days)
 		if expected == 0 {
 			continue
 		}
@@ -101,7 +104,7 @@ func CommittedWithRates(budget domain.Budget, recurrings []domain.Recurring, pos
 		if err != nil {
 			return CommittedResult{}, fmt.Errorf("sum committed recurring amounts: %w", err)
 		}
-		items = append(items, CommittedItem{RecurringID: r.ID, Label: r.Label, Amount: money.New(amount, cur)})
+		items = append(items, CommittedItem{RecurringID: r.ID, Label: r.Label, Amount: money.New(amount, cur), Due: days[postedCount]})
 	}
 	rem := remaining.Amount
 	if rem <= 0 {

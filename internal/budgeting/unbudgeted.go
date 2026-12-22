@@ -4,6 +4,7 @@ package budgeting
 
 import (
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/categorytree"
@@ -20,6 +21,49 @@ type UnbudgetedCategory struct {
 	CategoryID string
 	Name       string
 	Amount     money.Money
+	// FromGoals is the part of Amount that a goal paid for.
+	FromGoals money.Money
+}
+
+// Coverage tells which spending some budgets count. A savings budget counts none, and a personal
+// one only its owner's.
+type Coverage []coverage
+
+type coverage struct {
+	budget     domain.Budget
+	categories map[string]bool
+}
+
+// CoverageOf returns the coverage of budgets.
+func CoverageOf(budgets []domain.Budget, cats []domain.Category) Coverage {
+	var out Coverage
+	for _, b := range budgets {
+		if !b.IsSaving() {
+			out = append(out, coverage{b, categorytree.DescendantsOfAll(cats, b.TrackedCategoryIDs())})
+		}
+	}
+	return out
+}
+
+// Counts reports whether a budget counts a transaction, or one part of a split one.
+func (c Coverage) Counts(t domain.Transaction, part *domain.CategorySplit) bool {
+	for _, scope := range c {
+		b := scope.budget
+		if b.TracksAnyTag(t.Tags) { // As in ContributionChecked: a tag takes the whole transaction or none of it.
+			if ownsTransactionScope(b, t) {
+				return true
+			}
+			continue
+		}
+		if part != nil {
+			if (b.TracksCategory(part.CategoryID) || scope.categories[part.CategoryID]) && ownsSplitScope(b, t, *part) {
+				return true
+			}
+		} else if (b.TracksCategory(t.CategoryID) || scope.categories[t.CategoryID]) && ownsTransactionScope(b, t) {
+			return true
+		}
+	}
+	return false
 }
 
 // Unbudgeted is the BG11 catch-all: every expense in [start, end) that falls in a category
@@ -66,39 +110,14 @@ func CoveredCategories(budgets []domain.Budget, cats []domain.Category) map[stri
 // as one row with an empty CategoryID. Categories are sorted by amount, largest first, then
 // by id; categories that net to zero or below are omitted.
 func ComputeUnbudgeted(budgets []domain.Budget, cats []domain.Category, all NettedLedger, start, end time.Time, rates currency.Rates) (Unbudgeted, error) {
-	type coverage struct {
-		budget     domain.Budget
-		categories map[string]bool
-	}
-	scopes := make([]coverage, 0, len(budgets))
-	for _, b := range budgets {
-		if !b.IsSaving() {
-			scopes = append(scopes, coverage{b, categorytree.DescendantsOfAll(cats, b.TrackedCategoryIDs())})
-		}
-	}
-	covered := func(t domain.Transaction, split *domain.CategorySplit) bool {
-		for _, scope := range scopes {
-			b := scope.budget
-			if b.TracksAnyTag(t.Tags) && ownsTransactionScope(b, t) {
-				return true
-			}
-			if split != nil {
-				if (b.TracksCategory(split.CategoryID) || scope.categories[split.CategoryID]) && ownsSplitScope(b, t, *split) {
-					return true
-				}
-			} else if (b.TracksCategory(t.CategoryID) || scope.categories[t.CategoryID]) && ownsTransactionScope(b, t) {
-				return true
-			}
-		}
-		return false
-	}
+	covered := CoverageOf(budgets, cats).Counts
 	nameByID := make(map[string]string, len(cats))
 	for _, c := range cats {
 		nameByID[c.ID] = c.Name
 	}
 
-	byCat := make(map[string]money.Money)
-	add := func(categoryID string, amt money.Money) error {
+	byCat, funded := make(map[string]money.Money), make(map[string]money.Money)
+	add := func(t domain.Transaction, categoryID string, amt money.Money) error {
 		contribution, err := expenseContribution(amt)
 		if err != nil {
 			return err
@@ -107,18 +126,27 @@ func ComputeUnbudgeted(budgets []domain.Budget, cats []domain.Category, all Nett
 		if err != nil {
 			return err
 		}
-		current := byCat[categoryID]
-		if current.Currency == "" {
-			current = money.Zero(rates.Base)
+		sums := []map[string]money.Money{byCat}
+		if strings.TrimSpace(t.GoalID) != "" {
+			sums = append(sums, funded)
 		}
-		byCat[categoryID], err = current.Add(conv)
-		return err
+		for _, sum := range sums {
+			current := sum[categoryID]
+			if current.Currency == "" {
+				current = money.Zero(rates.Base)
+			}
+			if sum[categoryID], err = current.Add(conv); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 
 	for _, t := range all {
 		if !t.CountsInReports() || !t.IsExpense() || !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
+		t = WholeIn(t, rates, rates.Base)
 		if t.HasSplits() {
 			linesByCategory := make(map[string][]money.Money)
 			for _, s := range t.Splits {
@@ -132,7 +160,7 @@ func ComputeUnbudgeted(budgets []domain.Budget, cats []domain.Category, all Nett
 				if err != nil {
 					return Unbudgeted{}, err
 				}
-				if err := add(categoryID, net); err != nil {
+				if err := add(t, categoryID, net); err != nil {
 					return Unbudgeted{}, err
 				}
 			}
@@ -141,7 +169,7 @@ func ComputeUnbudgeted(budgets []domain.Budget, cats []domain.Category, all Nett
 		if covered(t, nil) {
 			continue
 		}
-		if err := add(t.CategoryID, t.Amount); err != nil {
+		if err := add(t, t.CategoryID, t.Amount); err != nil {
 			return Unbudgeted{}, err
 		}
 	}
@@ -152,7 +180,7 @@ func ComputeUnbudgeted(budgets []domain.Budget, cats []domain.Category, all Nett
 			continue
 		}
 		out.Categories = append(out.Categories, UnbudgetedCategory{
-			CategoryID: id, Name: nameByID[id], Amount: amount,
+			CategoryID: id, Name: nameByID[id], Amount: amount, FromGoals: money.New(funded[id].Amount, rates.Base),
 		})
 		var err error
 		out.Total, err = out.Total.Add(amount)

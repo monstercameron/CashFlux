@@ -84,14 +84,14 @@ func SuggestLimitIn(covers map[string]bool, txns NettedLedger, now time.Time, mo
 	if oldest == 0 {
 		return 0, nil
 	}
-	return total / int64(oldest), nil
+	return average(total, oldest)
 }
 
 // scopedSpend returns the part of a transaction that falls inside covers, in the
 // rate table's base currency. A split transaction contributes only its covered
 // lines; an unsplit one contributes in full when its own category is covered.
 func scopedSpend(t domain.Transaction, covers map[string]bool, rates currency.Rates) (int64, bool, error) {
-	amount, ok, err := ContributionChecked(domain.Budget{}, t, func(id string) bool { return covers[id] })
+	amount, ok, err := ContributionChecked(domain.Budget{}, WholeIn(t, rates, rates.Base), func(id string) bool { return covers[id] })
 	if err != nil || !ok {
 		return 0, ok, err
 	}

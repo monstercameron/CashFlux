@@ -22,14 +22,14 @@ func TestMonthCloseCopyWritesNextPeriodOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	anchor := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
-	if err := applyMonthCloseCopy(anchor, nil, 1); err != nil {
+	if err := applyMonthCloseCopy(anchor, []string{budget.ID}); err != nil {
 		t.Fatalf("first apply: %v", err)
 	}
 	got := app.Budgets()[0]
 	if got.PeriodBoost(next) != 5_000 || got.PeriodBoost(current) != 5_000 {
 		t.Fatalf("first apply boosts = %v, want current and next both 5000", got.PeriodBoosts)
 	}
-	if err := applyMonthCloseCopy(anchor, nil, 1); err != nil {
+	if err := applyMonthCloseCopy(anchor, []string{budget.ID}); err != nil {
 		t.Fatalf("repeat apply: %v", err)
 	}
 	got = app.Budgets()[0]
