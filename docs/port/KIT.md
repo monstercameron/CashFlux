@@ -116,6 +116,9 @@ func MemberFilter(ctx context.Context, rc *router.Context, members rx.Getter[[]M
 // Period is ‹ March 2026 ›. The address holds ?month=2026-03, or ?year=2026 when Years is set; neither is the current one.
 type PeriodOpts struct { Today rx.Getter[time.Time]; Years bool }
 func Period(ctx context.Context, rc *router.Context, o PeriodOpts) h.Node
+// Days is what Period shows, for a query. Both days are included, as everywhere in the kernel.
+type Days struct { From, To time.Time }
+func PeriodDays(rc *router.Context, o PeriodOpts) rx.Getter[Days]
 
 // Filters is one button with the number of filters that are on, and its drawer. q and each ID are in the address.
 type Filter struct { ID string; Label kit.Text; Options rx.Getter[[]kit.Option] } // the first option is the default
@@ -145,7 +148,7 @@ type RecordOpts struct {
 func Record(ctx context.Context, o RecordOpts) h.Node
 ```
 
-**Figures in sentences.** `AmountText` writes "$182,400.37", for amounts a person compares with a bill. `Whole(m money.Money) string` leaves out the cents, for totals: "$182,400". The answer of a page is announced when it changes after the first load.
+**Figures in sentences.** `AmountText` writes "$182,400.37", for amounts a person compares with a bill. `Whole(m money.Money) string` leaves out the cents, for totals: "$182,400". `PlotValue(m money.Money) float64` is for charts and bars only, never for a text or a sum. The answer of a page is announced when it changes after the first load.
 
 ## One meaning on every page
 
