@@ -29,33 +29,38 @@ func (p place) sameRow(q place) bool { return p.group == q.group && p.row == q.r
 // the focus when the element that has it leaves the page, or only changes its position.
 type focusKeeper struct {
 	list *h.ElRef
-	held *place // nil while the focus is elsewhere
-	el   *h.ElRef
+	held guarded[*holding] // nil while the focus is elsewhere
+}
+
+// holding is the control that has the focus.
+type holding struct {
+	place
+	el *h.ElRef
 }
 
 // keepFocus returns what a list's element needs. rows are the places of its rows and headings from
 // top to bottom; a folded group has only its heading.
 func keepFocus(ctx context.Context, rows rx.Getter[[]place]) h.Item {
 	k := &focusKeeper{list: &h.ElRef{}}
-	var before []place
+	var shown guarded[[]place]
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		now := rows(t)
-		if held := k.held; held != nil {
-			moved := indexOf(before, *held) != indexOf(now, *held)
-			candidates := successors(before, now, *held)
-			rx.AfterCommit(ctx, func() { k.restore(candidates, moved) })
+		before := shown.swap(now)
+		if held := k.held.get(); held != nil {
+			moved := indexOf(before, held.place) != indexOf(now, held.place)
+			candidates := successors(before, now, held.place)
+			rx.AfterCommit(ctx, func() { k.restore(held.el, candidates, moved) })
 		}
-		before = now
 	})
 	return h.Group(h.Ref(k.list),
 		h.Delegate("focusin", "[data-"+controlKey+"]", func(e h.Event) {
 			k.hold(placeOf(e.MatchedEl()), e.MatchedEl())
 		}),
-		h.Delegate("focusout", "[data-"+controlKey+"]", func(h.Event) { k.held = nil }),
+		h.Delegate("focusout", "[data-"+controlKey+"]", func(h.Event) { k.held.set(nil) }),
 		h.Delegate("keydown", "[data-"+walkKey+"]", k.walk))
 }
 
-func (k *focusKeeper) hold(at place, el *h.ElRef) { k.held, k.el = &at, el }
+func (k *focusKeeper) hold(at place, el *h.ElRef) { k.held.set(&holding{at, el}) }
 
 func placeOf(el *h.ElRef) place {
 	return place{el.Closest("[data-group]").Data("group"), el.Closest("[data-row]").Data("row"), el.Data(controlKey)}
@@ -87,8 +92,8 @@ func successors(before, now []place, held place) []place {
 }
 
 // restore gives the focus back when a change took it.
-func (k *focusKeeper) restore(candidates []place, moved bool) {
-	if k.el.IsConnected() && !moved {
+func (k *focusKeeper) restore(from *h.ElRef, candidates []place, moved bool) {
+	if from.IsConnected() && !moved {
 		return
 	}
 	for _, p := range candidates {
