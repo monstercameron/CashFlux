@@ -15,16 +15,15 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// calendar shows what each day came to, and below it the transactions of the chosen day.
+// calendar shows how much went on on each day and what each week came to, and beside it the
+// transactions of the chosen day.
 func (p *ledger) calendar(ctx context.Context, s rx.Getter[sheet]) h.Node {
-	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
-		func(ctx context.Context) h.Node { return p.month(ctx, s) },
-		func(ctx context.Context) h.Node { return p.dayList(ctx, s) },
-	}})
+	return design.Beside(ctx, func(ctx context.Context) h.Node { return p.month(ctx, s) }, func(ctx context.Context) h.Node { return p.dayList(ctx, s) })
 }
 
 // month is the calendar. The address says which month and day it shows, and follows its buttons.
@@ -42,41 +41,50 @@ func (p *ledger) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	})
 	now := s(rx.Untracked())
 	today, _ := a11y.ParseISO(now.Today.Format(time.DateOnly))
-	on := func(days []transactions.DaySum, date a11y.CalendarDate) transactions.DaySum {
-		i := slices.IndexFunc(days, func(d transactions.DaySum) bool { return d.Day.Format(time.DateOnly) == date.ISO() })
-		if i < 0 {
-			return transactions.DaySum{}
-		}
-		return days[i]
-	}
+	count := func(t *rx.Track, date a11y.CalendarDate) int { return sumOn(s(t).calendar.Days, date.ISO()).Count }
 	return widgets.Calendar(ctx, widgets.CalendarOpts{
 		Common: kit.Common{ID: "month", AriaLabel: kit.Msg("web.transactions.cal.label")}, Value: chosen, Month: shown, Today: &today,
 		Monday: now.calendar.Monday, OnChange: func(day string) { p.put(dayKey, day) },
 		FormatDate: func(ctx context.Context, date a11y.CalendarDate) kit.Text {
 			day, _ := time.Parse(time.DateOnly, date.ISO())
-			return kit.Lit(design.Day(ctx, day, now.Today))
+			return kit.Lit(day.Format("Monday, January 2"))
+		},
+		// A cell has no room for an amount of any size: it shows how many there are, its name says what
+		// they came to, and so does the list of the day.
+		DayMetaFn: func(t *rx.Track, date a11y.CalendarDate) widgets.CalendarDayMeta {
+			day := sumOn(s(t).calendar.Days, date.ISO())
+			if day.Count == 0 {
+				return widgets.CalendarDayMeta{Label: kit.Msg("web.transactions.cal.quiet")}
+			}
+			return widgets.CalendarDayMeta{Label: kit.Lit(plural(ctx, "web.transactions.cal.sum", day.Count, i18n.Str("amount", design.FullAmount(day.Total.Amount))))}
 		},
 		DayContent: func(_ context.Context, date a11y.CalendarDate) h.Node {
-			day := func(t *rx.Track) transactions.DaySum { return on(s(t).calendar.Days, date) }
-			return h.If(func(t *rx.Track) bool { return day(t).Count > 0 }, func(ctx context.Context) h.Node {
-				// It has a line of its own: beside the number of the day, 1 and $450 would read as 1450.
-				return h.Div(h.IfElse(p.phone, func(ctx context.Context) h.Node {
-					return widgets.Badge(ctx, widgets.BadgeOpts{Count: func(t *rx.Track) int { return day(t).Count }})
-				}, func(context.Context) h.Node {
-					return h.Text(func(t *rx.Track) string { return design.Whole(day(t).Total.Amount) })
-				}))
+			return h.If(func(t *rx.Track) bool { return count(t, date) > 0 }, func(ctx context.Context) h.Node {
+				// It has a line of its own: beside the number of the day, 1 and 4 would read as 14.
+				return h.Div(widgets.Badge(ctx, widgets.BadgeOpts{Count: func(t *rx.Track) int { return count(t, date) }}))
 			})
 		},
 		WeekContent: func(ctx context.Context, first a11y.CalendarDate) h.Node {
 			return h.Text(func(t *rx.Track) string {
-				week := on(s(t).calendar.Weeks, first)
+				week, key := sumOn(s(t).calendar.Weeks, first.ISO()), "web.transactions.cal.week"
 				if week.Count == 0 {
-					return i18n.T(ctx, "web.transactions.cal.quiet")
+					key = "web.transactions.cal.quiet"
+				} else if !p.phone(t) {
+					return design.Whole(week.Total.Amount) // the column is called Week
 				}
-				return design.Whole(week.Total.Amount)
+				return i18n.T(ctx, key, i18n.Str("amount", design.Whole(week.Total.Amount)))
 			})
 		},
 	})
+}
+
+// sumOn is what the day came to, or the week that begins with it; empty without a transaction.
+func sumOn(days []transactions.DaySum, date string) transactions.DaySum {
+	i := slices.IndexFunc(days, func(d transactions.DaySum) bool { return d.Day.Format(time.DateOnly) == date })
+	if i < 0 {
+		return transactions.DaySum{}
+	}
+	return days[i]
 }
 
 // turnTo shows another month, written as the address writes it.
@@ -104,8 +112,13 @@ func (p *ledger) dayList(ctx context.Context, s rx.Getter[sheet]) h.Node {
 			return widgets.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.transactions.cal.none"), Compact: true, HeadingLevel: 2})
 		}
 		title := i18n.T(ctx, "web.transactions.cal.day", i18n.Str("day", design.Day(ctx, now.day, s(rx.Untracked()).Today)))
-		return design.Rows(ctx, design.RowsOpts{Title: kit.Lit(capital(title)), Rows: func(t *rx.Track) []design.Row {
-			return p.rows(ctx, s(t), s(t).calendar.Chosen)
-		}})
+		return design.Rows(ctx, design.RowsOpts{
+			Title: kit.Lit(capital(title)),
+			Total: func(t *rx.Track) *kernel.Total {
+				day := sumOn(s(t).calendar.Days, now.day.Format(time.DateOnly))
+				return &day.Total
+			},
+			Rows: func(t *rx.Track) []design.Row { return p.rows(ctx, s(t), s(t).calendar.Chosen) },
+		})
 	})
 }

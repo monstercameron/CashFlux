@@ -8,6 +8,7 @@ package transactions
 
 import (
 	"context"
+	"sync/atomic"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -34,6 +35,9 @@ type ledger struct {
 	phone  rx.Getter[bool]
 	// first is the household's day until the kernel has answered.
 	first time.Time
+	// currency is the household's, once the kernel has said it. The first read runs beside the building
+	// of the page, before data is there to ask.
+	currency atomic.Value
 	// unfolded holds the groups a person opened, when the list is not by day.
 	unfolded *rx.Signal[[]string]
 	// pointed is the day somebody points at in the strip or in the list.
@@ -49,6 +53,8 @@ type sheet struct {
 	transactions.Page
 	review   transactions.Review
 	calendar transactions.Calendar
+	// forSome says that a row on screen names whom it is for, so that the list has a column for it.
+	forSome bool
 }
 
 // Page returns the page on the transactions area.
@@ -97,9 +103,23 @@ func Page(area transactions.API) router.PageFunc {
 func (p *ledger) read(ctx context.Context, asked look) (sheet, error) {
 	out, view := sheet{look: asked}, asked.view()
 	var err error
+	if words := asked.values(); words.Get(minKey)+words.Get(maxKey) != "" {
+		// How much "100" is depends on the household's currency, which a link asks for before the page
+		// has it.
+		code, _ := p.currency.Load().(string)
+		if code == "" {
+			if out.Page, err = p.area.Page(ctx, view); err != nil {
+				return out, err
+			}
+			code = out.Currency
+		}
+		view.Min, view.Max = design.AmountRange{Min: minKey, Max: maxKey, Currency: rx.Const(code)}.Of(p.rc)(rx.Untracked())
+	}
 	if out.Page, err = p.area.Page(ctx, view); err != nil {
 		return out, err
 	}
+	p.currency.Store(out.Currency)
+	out.forSome = namesSome(out.Page)
 	if month, _, there := asked.strip(); there {
 		out.calendar, err = p.area.Calendar(ctx, month)
 		return out, err
@@ -134,7 +154,7 @@ func (p *ledger) more(ctx context.Context, s sheet) []widgets.MenuEntry {
 	}
 	var out []widgets.MenuEntry
 	if s.CanEdit {
-		out = append(out, open(lineID), leave("move", "/accounts?open=transfer"), leave("import", "/documents?open=new"), open(templatesID), leave("duplicates", "/duplicates"))
+		out = append(out, open(lineID), leave("lately", "/activity"), leave("move", "/accounts?open=transfer"), leave("import", "/documents?open=new"), open(templatesID), leave("duplicates", "/duplicates"))
 	}
 	return append(out, leave("rules", "/rules"), leave("bills", "/recurring"),
 		widgets.MenuEntry{ID: "download", Label: kit.Msg("web.transactions.download"), OnSelect: p.download(ctx)})

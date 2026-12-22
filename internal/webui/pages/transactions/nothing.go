@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // empty is the page of a household that has not booked anything.
@@ -45,12 +46,50 @@ func (p *ledger) nothing(ctx context.Context, why found, s rx.Getter[sheet]) h.N
 	case nothingThen:
 		o.Title, o.Actions = title("web.transactions.none.month"), []widgets.Action{all}
 	default:
-		o.Title, o.Text = kit.Msg("web.transactions.none.title"), kit.Msg("web.transactions.none.text")
-		o.Actions = []widgets.Action{{ID: "clear", Label: kit.Msg("web.filter.clear"), Variant: kit.Secondary, OnClick: func() { p.show(without(filterKeys...)) }}}
-		if s(rx.Untracked()).Elsewhere > 0 {
-			all.Label = p.everywhere(ctx, s)
-			o.Actions = append([]widgets.Action{all}, o.Actions...)
-		}
+		return p.noMatch(ctx, s, all)
 	}
 	return widgets.EmptyState(ctx, o)
+}
+
+// noMatch says what nothing was found for. It offers all dates unless a search has looked there
+// already, and to take off what narrows the list.
+func (p *ledger) noMatch(ctx context.Context, s rx.Getter[sheet], all widgets.Action) h.Node {
+	type miss struct {
+		search, month string
+		// alone says that no filter is on beside the search.
+		alone, everywhere, elsewhere bool
+	}
+	now := func(t *rx.Track) miss {
+		s := s(t)
+		view := s.look.view()
+		out := miss{search: view.Search, everywhere: view.Time.Kind == transactions.AllDays, elsewhere: s.Elsewhere > 0}
+		out.alone = !s.look.filteredBeside(design.SearchKey)
+		if view.Time.Kind == transactions.ThisMonth || view.Time.Kind == transactions.Month {
+			out.month = monthName(s.From, s.Today)
+		}
+		return out
+	}
+	return h.Key(now, func(ctx context.Context, now miss) h.Node {
+		key, label := "web.transactions.none.filter", kit.Msg("web.filter.clear")
+		switch {
+		case now.search != "" && now.alone:
+			key, label = "web.transactions.none.search", kit.Msg("web.transactions.none.clear")
+		case now.search != "":
+			key = "web.transactions.none.both"
+		}
+		if now.month != "" {
+			key += ".month"
+		}
+		o := widgets.EmptyOpts{HeadingLevel: 2, Compact: true, Title: kit.Lit(i18n.T(ctx, key, i18n.Str("text", now.search), i18n.Str("month", now.month)))}
+		switch {
+		case now.elsewhere:
+			counted := all
+			counted.Label = p.everywhere(ctx, s)
+			o.Actions = append(o.Actions, counted)
+		case now.search == "" && !now.everywhere:
+			o.Actions = append(o.Actions, all)
+		}
+		o.Actions = append(o.Actions, widgets.Action{ID: "clear", Label: label, Variant: kit.Secondary, OnClick: func() { p.show(without(filterKeys...)) }})
+		return widgets.EmptyState(ctx, o)
+	})
 }

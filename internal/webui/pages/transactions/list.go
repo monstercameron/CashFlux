@@ -85,7 +85,7 @@ func (p *ledger) shown(ctx context.Context, now shape, s rx.Getter[sheet]) h.Nod
 		return p.calendar(ctx, s)
 	}
 	o := design.RowsOpts{
-		Label: kit.Msg("web.transactions.title"), Selection: p.chosen, Keys: p.keys(), Pointed: p.pointed,
+		Label: kit.Msg("web.transactions.title"), Abreast: true, Selection: p.chosen, Keys: p.keys(), Pointed: p.pointed,
 		Groups: func(t *rx.Track) []design.Group { return p.groups(ctx, s(t), p.unfolded.Get(t)) },
 	}
 	if grouped(now.by) {

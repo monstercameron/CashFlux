@@ -114,6 +114,7 @@ func (p *ledger) form(ctx context.Context, open transactions.Form, existing bool
 		o.Remove = func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, []transactions.Ref{ref}) }
 	} else {
 		o.Links = []widgets.Action{{ID: "moved", Label: kit.Msg("web.transactions.form.moved"), Href: "/accounts?open=transfer"}}
+		o.Links = append(o.Links, widgets.Action{ID: "line", Label: kit.Msg("web.transactions.line"), OnClick: func() { p.open(panel{openVerb, lineID}) }})
 		if open.HasTemplates {
 			o.Links = append(o.Links, widgets.Action{ID: "template", Label: kit.Msg("web.transactions.form.template"), OnClick: func() { p.open(panel{openVerb, templatesID}) }})
 		}

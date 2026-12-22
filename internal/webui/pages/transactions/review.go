@@ -53,7 +53,7 @@ func (p *ledger) waiting(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		})
 	}
 	return h.IfElse(func(t *rx.Track) bool { return s(t).review.Count == 0 }, done, func(ctx context.Context) h.Node {
-		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.transactions.review.label"), Groups: func(t *rx.Track) []design.Group {
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.transactions.review.label"), Abreast: true, Groups: func(t *rx.Track) []design.Group {
 			s := s(t)
 			out := make([]design.Group, len(s.review.Tiers))
 			for i, tier := range s.review.Tiers {
@@ -94,15 +94,16 @@ func (p *ledger) merchant(ctx context.Context, s sheet, tier transactions.TierKi
 	if m.Payee == "" {
 		out.Title = i18n.T(ctx, "web.transactions.unnamed")
 	}
+	var several design.Fact // a single one leaves its column empty
 	if n := len(m.Transactions); n > 1 {
-		out.Facts = append(out.Facts, design.Fact{Text: plural(ctx, "web.transactions.review.count", n)})
+		several.Text = plural(ctx, "web.transactions.review.count", n)
 	}
 	days := capital(design.Day(ctx, m.To, s.Today))
 	if !m.From.Equal(m.To) {
 		from, to := ends(ctx, m.From, m.To, s.Today)
 		days = capital(i18n.T(ctx, "web.transactions.days", i18n.Str("from", from), i18n.Str("to", to)))
 	}
-	out.Facts = append(out.Facts, design.Fact{Text: days})
+	out.Facts = []design.Fact{{Text: days}, several}
 	if s.CanEdit {
 		out.Actions = p.settle(ctx, tier, m, first)
 	}
@@ -119,6 +120,9 @@ func why(ctx context.Context, m transactions.Merchant) string {
 	case m.Unpaired:
 		return i18n.T(ctx, "web.transactions.note.unpaired")
 	case m.Unbalanced:
+		if by := unevenBy(ctx, m.Loose, m.Excess); by != "" {
+			return by
+		}
 		return i18n.T(ctx, "web.transactions.review.sum")
 	}
 	return ""
@@ -145,6 +149,9 @@ func (p *ledger) settle(ctx context.Context, tier transactions.TierKind, m trans
 	case m.Unpaired:
 		return []widgets.Action{action("find", "is.unpaired.do", kit.Outline, pair)}
 	case m.Unbalanced:
+		if even, needed := p.evening(first, m.Loose, m.Excess); needed {
+			return []widgets.Action{even}
+		}
 		return nil
 	}
 	return []widgets.Action{action("choose", "do.choose", kit.Outline, choose)}

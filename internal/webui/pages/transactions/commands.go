@@ -4,11 +4,9 @@ package transactions
 
 import (
 	"context"
-	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
-	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -65,17 +63,40 @@ func (p *ledger) leaveOut(ctx context.Context, ref transactions.Ref, leftOut boo
 	p.run(ctx, done, func(ctx context.Context) (kernel.Receipt, error) { return p.area.SetLeftOut(ctx, ref, leftOut) })
 }
 
-// refs are the transactions with these ids, as they are on screen.
-func (p *ledger) refs(ids []string) []transactions.Ref {
-	var out []transactions.Ref
+// refs are the transactions with these ids: as they are on screen, so that a change somebody else
+// made meanwhile is noticed, and as they are now when the list has not shown them yet.
+func (p *ledger) refs(ctx context.Context, ids []string) ([]transactions.Ref, error) {
+	shown := map[string]transactions.Ref{}
 	for _, group := range p.data.Peek().Groups {
 		for _, row := range group.Rows {
-			if slices.Contains(ids, row.ID) && !slices.Contains(out, row.Ref) {
-				out = append(out, row.Ref)
-			}
+			shown[row.ID] = row.Ref
 		}
 	}
-	return out
+	var out []transactions.Ref
+	var unseen []string
+	for _, id := range ids {
+		if ref, ok := shown[id]; ok {
+			out = append(out, ref)
+		} else {
+			unseen = append(unseen, id)
+		}
+	}
+	if len(unseen) == 0 {
+		return out, nil
+	}
+	others, err := p.area.Refs(ctx, unseen)
+	return append(out, others...), err
+}
+
+// on does something to the transactions with these ids.
+func (p *ledger) on(ids []string, do func(context.Context, []transactions.Ref) (kernel.Receipt, error)) command {
+	return func(ctx context.Context) (kernel.Receipt, error) {
+		refs, err := p.refs(ctx, ids)
+		if err != nil {
+			return kernel.Receipt{}, err
+		}
+		return do(ctx, refs)
+	}
 }
 
 // keys are the letters that work on the title of a row. A viewer has none.
@@ -87,17 +108,14 @@ func (p *ledger) keys() map[string]func(id string) {
 		"c": func(id string) { p.open(panel{fileVerb, id}) },
 		"e": func(id string) { p.open(panel{editVerb, id}) },
 		"r": func(id string) {
-			p.do.Queue(design.RunOpts{
-				Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.Accept(ctx, p.refs([]string{id})) },
-				Done: kit.Msg("web.transactions.did.right"),
-			})
+			p.do.Queue(design.RunOpts{Do: p.on([]string{id}, p.area.Accept), Done: kit.Msg("web.transactions.did.right")})
 		},
 	}
 }
 
 // export hands transactions to the browser as a file: these, or all that match.
 func (p *ledger) export(ctx context.Context, ids []string) error {
-	file, err := p.area.Export(ctx, p.look(rx.Untracked()).view(), ids)
+	file, err := p.area.Export(ctx, p.view(), ids)
 	if err == nil {
 		err = design.DownloadFile(ctx, design.PickedFile(file))
 	}
@@ -123,28 +141,20 @@ type errorText string
 
 func (e errorText) Error() string { return string(e) }
 
-// listed are the ids of the rows on screen. A person who may only look has nothing to select.
+// listed are all that match, also those further down than the list has shown, so that "Select all"
+// means all. A person who may only look has nothing to select.
 func listed(s sheet) []string {
 	if !s.CanEdit {
 		return nil
 	}
-	var out []string
-	for _, group := range s.Groups {
-		for _, row := range group.Rows {
-			out = append(out, row.ID)
-		}
-	}
-	return out
+	return s.IDs
 }
 
 // bulk are the things to do with several transactions. The first two are buttons, the others a menu.
 func (p *ledger) bulk(ctx context.Context) []design.BulkAction {
 	run := func(done string, do func(context.Context, []transactions.Ref) (kernel.Receipt, error)) func([]string) error {
 		return func(ids []string) error {
-			return p.do.Submit(ctx, design.RunOpts{
-				Do:   func(ctx context.Context) (kernel.Receipt, error) { return do(ctx, p.refs(ids)) },
-				Done: kit.Lit(plural(ctx, done, len(ids))),
-			})
+			return p.do.Submit(ctx, design.RunOpts{Do: p.on(ids, do), Done: kit.Lit(plural(ctx, done, len(ids)))})
 		}
 	}
 	return []design.BulkAction{

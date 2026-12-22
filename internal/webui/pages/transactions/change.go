@@ -56,8 +56,8 @@ func (c change) of(refs []transactions.Ref) transactions.Change {
 }
 
 // changing sets the same details on several transactions, and says beforehand how many change.
-func (p *ledger) changing(ctx context.Context, ids []string) h.Node {
-	refs, start := p.refs(ids), change{category: keep, member: keep, cleared: keep, reports: keep}
+func (p *ledger) changing(ctx context.Context, refs []transactions.Ref) h.Node {
+	start := change{category: keep, member: keep, cleared: keep, reports: keep}
 	preview := func(ctx context.Context, c change) (transactions.ChangePreview, error) {
 		return p.area.PreviewChange(ctx, c.of(refs))
 	}

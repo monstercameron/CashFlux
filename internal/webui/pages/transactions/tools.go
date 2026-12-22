@@ -145,7 +145,7 @@ func (p *ledger) saved(ctx context.Context) *design.ViewsOpts {
 		}),
 		Choose: func(name string) { p.show(words(named(name).View)) },
 		Save: func(name string) {
-			view, id := p.look(rx.Untracked()).view(), kernel.NewID()
+			view, id := p.view(), kernel.NewID()
 			p.run(ctx, "web.filter.saved", func(ctx context.Context) (kernel.Receipt, error) { return p.area.SaveView(ctx, id, name, view) })
 		},
 		Forget: func(name string) {

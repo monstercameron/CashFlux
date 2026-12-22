@@ -4,6 +4,7 @@ package transactions
 
 import (
 	"context"
+	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
@@ -12,6 +13,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -26,7 +28,7 @@ func (p *ledger) rows(ctx context.Context, s sheet, rows []transactions.Row) []d
 func (p *ledger) row(ctx context.Context, s sheet, row transactions.Row) design.Row {
 	out := design.Row{
 		ID: row.ID, Part: design.PartOfDay(row.Day), Title: titleOf(ctx, row, s.aboutAccount()), Href: p.addressWith(panel{openVerb, row.ID}),
-		Facts: facts(ctx, s, row), Note: note(ctx, row), Total: &kernel.Total{Amount: row.Amount},
+		Facts: facts(ctx, s, row), Note: note(ctx, s, row), Total: &kernel.Total{Amount: row.Amount},
 	}
 	out.Signed = row.Flow != transactions.Moved || s.aboutAccount()
 	if row.Flow == transactions.In {
@@ -38,7 +40,7 @@ func (p *ledger) row(ctx context.Context, s sheet, row transactions.Row) design.
 		out.Total, out.Reading = nil, i18n.T(ctx, "web.transactions.moved", i18n.Str("amount", design.FullAmount(row.Amount.Abs())))
 	}
 	switch row.Mark {
-	case transactions.MarkTwice, transactions.MarkUnpaired, transactions.MarkHigh:
+	case transactions.MarkTwice, transactions.MarkUnpaired, transactions.MarkHigh, transactions.MarkUneven:
 		out.NoteTone = design.Watch
 	}
 	if s.CanEdit {
@@ -78,31 +80,43 @@ func titleOf(ctx context.Context, row transactions.Row, sided bool) string {
 }
 
 // facts are what sets one transaction apart from the others. What the heading or the filter says for
-// all of them is left out.
+// all of them is left out. In a wide list they are columns, so every row of a sheet has the same ones
+// in the same order, and one that says nothing here is empty.
 func facts(ctx context.Context, s sheet, row transactions.Row) []design.Fact {
 	var out []design.Fact
-	add := func(text string) {
-		if text != "" {
-			out = append(out, design.Fact{Text: text})
+	add := func(says bool, text func() string) {
+		fact := design.Fact{}
+		if says {
+			fact.Text = text()
 		}
+		out = append(out, fact)
 	}
 	by := s.look.view().By
-	if by != transactions.ByDay || row.Mark == transactions.MarkLater {
-		add(capital(design.Day(ctx, row.Day, s.Today)))
+	if by != transactions.ByDay {
+		add(true, func() string { return capital(design.Day(ctx, row.Day, s.Today)) })
 	}
 	if by != transactions.ByCategory {
-		add(categoryOf(ctx, row))
+		add(true, func() string { return categoryOf(ctx, row) })
 	}
-	if by != transactions.ByAccount && !s.aboutAccount() && !between(s, row) {
-		add(row.Account)
+	if by != transactions.ByAccount && !s.aboutAccount() {
+		add(!between(s, row), func() string { return row.Account })
 	}
-	if s.Members && row.ForOthers {
-		add(i18n.T(ctx, "web.transactions.for", i18n.Str("name", listOf(row.Members))))
+	if s.forSome {
+		add(row.ForOthers, func() string { return i18n.T(ctx, "web.transactions.for", i18n.Str("name", listOf(row.Members))) })
 	}
-	if s.Balances && row.Balance != nil {
-		add(i18n.T(ctx, "web.transactions.after", i18n.Str("balance", design.AmountText(*row.Balance))))
+	if s.Balances {
+		add(row.Balance != nil, func() string {
+			return i18n.T(ctx, "web.transactions.after", i18n.Str("balance", design.AmountText(*row.Balance)))
+		})
 	}
 	return out
+}
+
+// namesSome reports that at least one row has to say whom it is for.
+func namesSome(page transactions.Page) bool {
+	return page.Members && slices.ContainsFunc(page.Groups, func(g transactions.Group) bool {
+		return slices.ContainsFunc(g.Rows, func(r transactions.Row) bool { return r.ForOthers })
+	})
 }
 
 func categoryOf(ctx context.Context, row transactions.Row) string {
@@ -116,16 +130,23 @@ func categoryOf(ctx context.Context, row transactions.Row) string {
 }
 
 // note is the one thing a row says about itself besides its facts.
-func note(ctx context.Context, row transactions.Row) string {
+func note(ctx context.Context, s sheet, row transactions.Row) string {
 	key := "web.transactions.note." + string(row.Mark)
 	switch row.Mark {
 	case transactions.NoMark:
 		return ""
+	case transactions.MarkLater:
+		// By day they stand under one heading, and nothing else says when.
+		if s.look.layout == listing && s.look.view().By == transactions.ByDay {
+			return i18n.T(ctx, key+".day", i18n.Str("day", capital(design.Day(ctx, row.Day, s.Today))))
+		}
 	case transactions.MarkPart:
 		if row.Of == nil {
 			return ""
 		}
 		return i18n.T(ctx, key, i18n.Str("amount", design.AmountText(row.Of.Abs())))
+	case transactions.MarkUneven:
+		return unevenBy(ctx, row.Loose, row.Excess)
 	case transactions.MarkBack:
 		if row.Back == nil {
 			return ""
@@ -142,13 +163,38 @@ func note(ctx context.Context, row transactions.Row) string {
 	return i18n.T(ctx, key)
 }
 
+// unevenBy says by how much the parts of a split miss the whole, or nothing when they add up.
+func unevenBy(ctx context.Context, loose, excess *money.Money) string {
+	switch {
+	case loose != nil:
+		return i18n.T(ctx, "web.transactions.note.short", i18n.Str("amount", design.FullAmount(*loose)))
+	case excess != nil:
+		return i18n.T(ctx, "web.transactions.note.over", i18n.Str("amount", design.FullAmount(*excess)))
+	}
+	return ""
+}
+
+// evening opens the parts of a split that do not add up. When something is missing, the form has a line
+// for it already.
+func (p *ledger) evening(id string, loose, excess *money.Money) (widgets.Action, bool) {
+	label := "web.transactions.do.rest"
+	if excess != nil {
+		label = "web.transactions.do.parts"
+	}
+	return widgets.Action{ID: "even", Label: kit.Msg(label), Variant: kit.Outline, OnClick: func() { p.open(panel{splitVerb, id}) }}, loose != nil || excess != nil
+}
+
 // needsCategory reports that a payment has none and could have one.
 func needsCategory(row transactions.Row) bool {
 	return row.Waiting && row.Category == "" && row.Parts == 0 && payment(row)
 }
 
-// filingActions file a payment without a category: with one press when there is a suggestion.
+// filingActions file a payment without a category, with one press when there is a suggestion, or lead
+// to the parts that do not add up.
 func (p *ledger) filingActions(ctx context.Context, row transactions.Row) []widgets.Action {
+	if even, needed := p.evening(row.ID, row.Loose, row.Excess); needed {
+		return []widgets.Action{even}
+	}
 	if !needsCategory(row) {
 		return nil
 	}

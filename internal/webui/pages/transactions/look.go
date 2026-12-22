@@ -12,7 +12,9 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -36,6 +38,8 @@ const (
 	flowKey     = "flow"
 	stateKey    = "state"
 	sourceKey   = "source"
+	minKey      = "min"
+	maxKey      = "max"
 	reviewKey   = "review"
 
 	viewKey = "view"
@@ -60,13 +64,13 @@ var (
 	timeKeys   = []string{monthKey, yearKey, monthsKey, fromKey, toKey}
 	filterKeys = []string{
 		design.SearchKey, accountKey, categoryKey, design.MemberKey, budgetKey, eventKey, tagKey, shopKey,
-		bankKey, kindKey, documentKey, flowKey, stateKey, sourceKey,
+		bankKey, kindKey, documentKey, flowKey, stateKey, sourceKey, minKey, maxKey,
 	}
 	lookKeys = append(slices.Concat(timeKeys, filterKeys), reviewKey, viewKey, byKey, dayKey, showKey)
 
 	flows  = []transactions.Flow{transactions.In, transactions.Out, transactions.Moved, transactions.Correction}
 	states = []transactions.State{
-		transactions.Uncleared, transactions.Cleared, transactions.LeftOut, transactions.WithReceipt, transactions.Unpaired,
+		transactions.Uncleared, transactions.Cleared, transactions.LeftOut, transactions.WithReceipt, transactions.Unpaired, transactions.Uneven,
 	}
 	orders = []transactions.By{transactions.ByCategory, transactions.ByShop, transactions.ByAccount, transactions.ByAmount}
 )
@@ -117,9 +121,12 @@ func (l look) values() url.Values {
 }
 
 // filtered reports that something besides the time narrows the list.
-func (l look) filtered() bool {
+func (l look) filtered() bool { return l.filteredBeside("") }
+
+// filteredBeside reports the same without counting one word.
+func (l look) filteredBeside(but string) bool {
 	words := l.values()
-	return slices.ContainsFunc(filterKeys, func(key string) bool { return words.Get(key) != "" })
+	return slices.ContainsFunc(filterKeys, func(key string) bool { return key != but && words.Get(key) != "" })
 }
 
 // view asks the kernel for it. A word nobody can read counts as left out, so that an old or mistyped
@@ -144,6 +151,18 @@ func (l look) view() transactions.View {
 	if n, err := strconv.Atoi(words.Get(showKey)); err == nil && n > 0 {
 		out.Limit = n
 	}
+	return out
+}
+
+// amounts are the filter by amount, in the household's currency.
+func (p *ledger) amounts() *design.AmountRange {
+	return &design.AmountRange{Min: minKey, Max: maxKey, Currency: design.Field(p.data, func(s sheet) string { return s.Currency })}
+}
+
+// view is what the address asks the kernel for.
+func (p *ledger) view() transactions.View {
+	out := p.look(rx.Untracked()).view()
+	out.Min, out.Max = p.amounts().Of(p.rc)(rx.Untracked())
 	return out
 }
 
@@ -220,6 +239,11 @@ func words(view transactions.View) map[string]string {
 		design.MemberKey: strings.Join(view.MemberIDs, ","), tagKey: strings.Join(view.Tags, ","),
 	} {
 		out[key] = value
+	}
+	for key, amount := range map[string]*money.Money{minKey: view.Min, maxKey: view.Max} {
+		if amount != nil {
+			out[key] = money.FormatMinor(amount.Amount, currency.Decimals(amount.Currency))
+		}
 	}
 	return out
 }

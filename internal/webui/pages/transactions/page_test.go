@@ -220,7 +220,7 @@ func TestAnswer(t *testing.T) {
 
 func TestList(t *testing.T) {
 	s := open(t, page.Example(), "/transactions")
-	s.WaitFor("the days", has(s, "Today", "Yesterday", "Later", "Greenleaf Foods", "−$42.10", "Everyday Checking to Rainy Day Savings", "Moved $500.00", "3 categories", "Left out of reports", "$30 of it came back"))
+	s.WaitFor("the days", has(s, "Today", "Yesterday", "Later", "Sunday, not counted yet", "Greenleaf Foods", "−$42.10", "Everyday Checking to Rainy Day Savings", "Moved $500.00", "3 categories", "Left out of reports", "$30 of it came back"))
 	s.WaitFor("what needs a person", has(s, "1 transaction can be filed now.", "1 transaction was probably entered more than once.", "Use Groceries"))
 }
 
@@ -243,10 +243,13 @@ func TestAddresses(t *testing.T) {
 		"/transactions?from=2022-01-12&to=2026-12-04":                {"Jan 12, 2022", "Dec 4, 2026"},
 		"/transactions?from=2022-01-12&to=2026-12-22":                {"Jan 12, 2022 to today"},
 		"/transactions?account=savings&months=all":                   {"1 transaction matches."},
-		"/transactions?q=nobody":                                     {"No transaction matches", "Clear"},
+		"/transactions?q=nobody":                                     {"Nothing found for “nobody” in December", "Clear search"},
+		"/transactions?q=nobody&category=home":                       {"Nothing found for “nobody” in December with these filters", "Clear filters"},
+		"/transactions?category=travel&month=2026-11":                {"No transaction in November fits these filters", "Show all dates", "Clear filters"},
+		"/transactions?category=travel&account=savings&months=all":   {"No transaction fits these filters", "Clear filters"},
 		"/transactions?q=lakeside":                                   {"Search all dates (1)"},
 		"/transactions?by=category":                                  {"Eating out", "−$11.50"},
-		"/transactions?by=amount":                                    {"Largest first"},
+		"/transactions?by=amount":                                    {"Largest first", "Sunday"},
 		"/transactions?view=calendar":                                {"Choose a day to see what is on it"},
 		"/transactions?view=calendar&day=2026-12-22":                 {"Corner Market"},
 		"/transactions?review=waiting":                               {"3 transactions of any date need a look.", "Suggestions we are sure of", "Groceries, because you filed it there 6 times", "One at a time"},
@@ -294,6 +297,50 @@ func TestStrip(t *testing.T) {
 			t.Errorf("%s has a strip", address)
 		}
 	}
+}
+
+// A cell of the calendar shows how many transactions the day has, and its name what they came to.
+func TestCalendarSaysWhatADayCameTo(t *testing.T) {
+	s := open(t, page.Example(), "/transactions?view=calendar&day=2026-12-22")
+	s.WaitFor("the day", func() bool {
+		return slices.ContainsFunc(s.QueryAll("[aria-label]"), func(el *testkit.TestEl) bool {
+			name, _ := el.Attr("aria-label")
+			return strings.Contains(name, "December 22, 2 transactions, −$73.85 in all")
+		})
+	})
+	s.WaitFor("its list with the sum", has(s, "Corner Market", "−$73.85"))
+}
+
+// A split whose parts do not add up says by how much, wherever it is seen, and leads to its parts.
+func TestPartsThatDoNotAddUp(t *testing.T) {
+	short := money.New(50_00, "USD")
+	f := examples()
+	f.page = func(p *transactions.Page) {
+		p.Choices.Uneven = true
+		for _, group := range p.Groups {
+			for i := range group.Rows {
+				if group.Rows[i].ID == "warehouse" {
+					group.Rows[i].Mark, group.Rows[i].Loose = transactions.MarkUneven, &short
+				}
+			}
+		}
+	}
+	f.record = func(d *transactions.Details) { d.Excess = &short }
+	s := open(t, f, "/transactions")
+	s.WaitFor("the row", has(s, "Its parts are $50.00 short"))
+	s.Press("button", "File the rest")
+	s.WaitFor("the parts", has(s, "$184.60 in all at Harbor Warehouse Club."))
+	s = open(t, f, "/transactions?open=warehouse")
+	s.WaitFor("the record", has(s, "Its parts are $50.00 more than the payment.", "Correct the parts"))
+	f.review = func(r *transactions.Review) {
+		r.Tiers = []transactions.Tier{{Kind: transactions.TierBroken, Count: 1, Merchants: []transactions.Merchant{{
+			ID: "one", Payee: "Harbor Warehouse Club", Transactions: []transactions.Ref{{ID: "warehouse", Stamp: "1"}}, Total: total(-184_60), Unbalanced: true, Loose: &short,
+		}}}}
+	}
+	s = open(t, f, "/transactions?review=waiting")
+	s.WaitFor("the review", has(s, "Something does not fit", "Its parts are $50.00 short", "File the rest"))
+	s = open(t, f, "/transactions?state=uneven&open=filters")
+	s.WaitFor("the filter", has(s, "Parts that do not add up"))
 }
 
 func TestEmpty(t *testing.T) {

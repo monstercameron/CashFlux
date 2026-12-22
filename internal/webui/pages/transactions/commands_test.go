@@ -6,10 +6,14 @@ package transactions_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/money"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/transactions"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -123,6 +127,26 @@ func TestChangeSeveral(t *testing.T) {
 	}
 }
 
+// "Select all" means all that match, not only the rows the list has shown so far.
+func TestSelectAllReachesWhatIsNotShown(t *testing.T) {
+	f := examples()
+	f.page = func(p *transactions.Page) { p.Groups, p.Left = p.Groups[:1], p.Count-1 }
+	s := open(t, f, "/transactions?account=checking")
+	s.Press("button", "Select")
+	s.Press("button", "Select all")
+	// The bar is the last to say More; the menus of the rows have names of their own.
+	more := slices.DeleteFunc(s.QueryAll("button"), func(el *testkit.TestEl) bool {
+		_, named := el.Attr("aria-label")
+		return named || !strings.HasPrefix(strings.TrimSpace(el.Text()), "More")
+	})
+	s.User.Click(more[len(more)-1])
+	s.Press("menuitem", "Delete")
+	s.WaitFor("the message", has(s, "6 transactions deleted"))
+	if gone := told(f, &f.gone); len(gone) != 6 || slices.ContainsFunc(gone, func(r transactions.Ref) bool { return r.Stamp == "" }) {
+		t.Errorf("deleted %+v", gone)
+	}
+}
+
 func TestAddLine(t *testing.T) {
 	s := open(t, page.Example(), "/transactions?open=line")
 	s.User.Type(s.Find("textbox", "What did you pay?"), "42 Tea House yesterday")
@@ -140,6 +164,18 @@ func TestAsksForWhatTheAddressSays(t *testing.T) {
 		v.State != transactions.LeftOut || v.Source != "imported" || v.By != transactions.ByShop || v.Limit != 100 {
 		t.Errorf("asked for %+v", v)
 	}
+}
+
+// A link can ask for amounts before the page knows the household's currency.
+func TestAsksForAmounts(t *testing.T) {
+	f := examples()
+	s := open(t, f, "/transactions?min=100&max=250.50")
+	s.WaitFor("the amounts", func() bool {
+		return slices.ContainsFunc(told(f, &f.asked), func(v transactions.View) bool {
+			return v.Min != nil && v.Max != nil && *v.Min == money.New(100_00, "USD") && *v.Max == money.New(250_50, "USD")
+		})
+	})
+	s.WaitFor("what narrows the list", has(s, "$100 to $250.50"))
 }
 
 func TestFollowsTheAddress(t *testing.T) {

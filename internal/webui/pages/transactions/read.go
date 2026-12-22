@@ -127,6 +127,13 @@ func (p *ledger) troubles(d transactions.Details) []design.Attention {
 	if d.CanEdit && d.CanCategorize && needsCategory(d.Row) {
 		add("waiting", widgets.Action{OnClick: func() { p.open(panel{fileVerb, d.ID}) }})
 	}
+	if even, needed := p.evening(d.ID, d.Loose, d.Excess); d.CanEdit && needed {
+		by, says := d.Loose, "web.transactions.is.short"
+		if by == nil {
+			by, says = d.Excess, "web.transactions.is.over"
+		}
+		out = append(out, design.Attention{ID: even.ID, Tone: design.Watch, Text: design.Say(says, design.Figure("amount", design.FullAmount(*by), design.Watch)), Action: even})
+	}
 	if d.CanEdit && d.Unpaired {
 		add("unpaired", widgets.Action{OnClick: func() { p.open(panel{transferVerb, d.ID}) }})
 	}

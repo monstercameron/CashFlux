@@ -121,6 +121,8 @@ type record struct {
 	split     transactions.SplitForm
 	other     transactions.Counterparts
 	templates []transactions.Template
+	// refs are the selected transactions, for the drawer that changes them.
+	refs []transactions.Ref
 	// err says why there is nothing to show.
 	err error
 }
@@ -128,7 +130,9 @@ type record struct {
 func (p *ledger) record(ctx context.Context, at panel) (record, error) {
 	out := record{panel: at}
 	switch {
-	case at.id == "" || at.id == lineID || at.id == changeID:
+	case at.id == "" || at.id == lineID:
+	case at == panel{openVerb, changeID}:
+		out.refs, out.err = p.refs(ctx, p.selected())
 	case at == panel{openVerb, design.OpenNew}:
 		out.form, out.err = p.area.Form(ctx, "", p.seed())
 		p.seedAmount(&out.form)
@@ -137,7 +141,7 @@ func (p *ledger) record(ctx context.Context, at panel) (record, error) {
 	case at.verb == editVerb:
 		out.form, out.err = p.area.Form(ctx, at.id, transactions.Seed{})
 	case at.verb == fileVerb:
-		out.filing, out.err = p.area.Filing(ctx, at.id, p.look(rx.Untracked()).view())
+		out.filing, out.err = p.area.Filing(ctx, at.id, p.view())
 	case at.verb == splitVerb:
 		out.split, out.err = p.area.SplitForm(ctx, at.id)
 	case at.verb == transferVerb:
@@ -208,7 +212,7 @@ func (p *ledger) panel(ctx context.Context, loaded record) h.Node {
 	case loaded.panel.id == lineID:
 		return p.lines(ctx)
 	case loaded.panel.id == changeID:
-		return p.changing(ctx, p.selected())
+		return p.changing(ctx, loaded.refs)
 	case loaded.panel.id == templatesID:
 		return p.templates(ctx)
 	}
@@ -226,7 +230,7 @@ func (p *ledger) drawerTitle(ctx context.Context) kit.Text {
 		case at.id == lineID || at.id == templatesID:
 			return i18n.T(ctx, "web.transactions."+at.id)
 		case at.id == changeID:
-			return plural(ctx, "web.transactions.change.title", len(p.selected()))
+			return plural(ctx, "web.transactions.change.title", len(loaded.refs))
 		case at.verb == fileVerb && loaded.filing.ID != "":
 			return titleOf(ctx, loaded.filing.Row, false)
 		case at.verb == splitVerb && loaded.split.ID != "":
