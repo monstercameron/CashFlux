@@ -1,13 +1,114 @@
 // SPDX-License-Identifier: MIT
 
-// Package accounts is the page that says what the household owns and owes, account by account.
+// Package accounts is the page that says what a household has and whether that is still true. page.go
+// holds the page, look.go what its address asks for, answer.go what it says first, list.go and row.go
+// the lists, drawer.go what opens beside them, and the copy files the wording.
 package accounts
 
 import (
+	"context"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// Page returns the page. A nil page has not been rebuilt yet.
-func Page(_ accounts.API) router.PageFunc { return nil }
+// page is the page while it is open.
+type page struct {
+	area accounts.API
+	rc   *router.Context
+	look rx.Getter[look]
+	data *design.Data[sheet]
+	// checks is read together with the page, so that the drawer to update a balance opens at once
+	// and a phone brings up its keypad with the press.
+	checks *design.Data[accounts.Checks]
+	opened *design.Data[record]
+	do     *design.Command
+	// folds keeps how the lists are shown, beside what people do with accounts.
+	folds *design.Command
+}
+
+// sheet is what the kernel returned, with what it was asked for. While another view loads, the page
+// keeps showing the one before.
+type sheet struct {
+	look look
+	accounts.Page
+}
+
+// Page returns the page on the accounts area.
+func Page(area accounts.API) router.PageFunc {
+	return func(ctx context.Context, rc *router.Context) h.Node {
+		p := &page{area: area, rc: rc, look: lookAt(rc), do: design.NewCommand(ctx), folds: design.NewCommand(ctx)}
+		p.data = design.ReadBy(ctx, p.look, func(ctx context.Context, asked look) (sheet, error) {
+			out, err := area.Page(ctx, asked.view())
+			return sheet{asked, out}, err
+		})
+		p.checks = design.Read(ctx, area.Checks)
+		p.opened = design.ReadBy(ctx, askedAt(rc), p.record)
+		return h.Fragment(
+			h.Shortcut("n", func(h.Event) {
+				if p.canUpdate(rx.Untracked()) && !p.asked(rx.Untracked()).open() {
+					p.open(panel{verb: openVerb, id: confirmID})
+				}
+			}, h.SkipEditable()),
+			design.Page(ctx, design.PageOpts{
+				Title:    kit.Msg("web.accounts.title"),
+				Main:     &widgets.Action{ID: "update", Label: kit.Msg("web.accounts.update.all"), Href: panel{verb: openVerb, id: confirmID}.href()},
+				MainWhen: p.canUpdate,
+				MoreFn:   p.more,
+				ViewOnly: func(t *rx.Track) bool { s, ok := p.data.Get(t); return ok && !s.CanEdit },
+				Opening:  func(t *rx.Track) *design.Opening { s, _ := p.data.Get(t); return opening(ctx, s) },
+				Body: func(ctx context.Context) h.Node {
+					return design.Load(ctx, design.LoadOpts[sheet]{Data: p.data, Lines: 9, View: p.evidence})
+				},
+			}),
+			p.drawer(ctx),
+		)
+	}
+}
+
+func (p *page) canUpdate(t *rx.Track) bool {
+	s, _ := p.data.Get(t)
+	return s.CanEdit && s.Accounts > 0
+}
+
+// more are the things people do here less than once a week.
+func (p *page) more(t *rx.Track) []widgets.MenuEntry {
+	s, ok := p.data.Get(t)
+	if !ok {
+		return nil
+	}
+	var out []widgets.MenuEntry
+	entry := func(id, key string) {
+		out = append(out, widgets.MenuEntry{ID: id, Label: kit.Msg("web.accounts." + key), OnSelect: func() { p.open(panel{verb: openVerb, id: id}) }})
+	}
+	if s.CanTransfer {
+		entry(transferID, "transfer")
+	}
+	if s.CanEdit {
+		entry(design.OpenNew, "add")
+		entry(groupsID, "groups")
+		entry(banksID, "banks")
+		if s.CanTransfer {
+			entry(spareID, "spare")
+		}
+		out = append(out, widgets.MenuEntry{Separator: true})
+	}
+	archived := func(t *rx.Track) bool { return p.look(t).archived }
+	return append(out, widgets.MenuEntry{
+		ID: "archived", Label: kit.Msg("web.accounts.archived.show"), Checked: archived,
+		OnSelect: func() {
+			word := "1"
+			if archived(rx.Untracked()) {
+				word = ""
+			}
+			p.put(archivedKey, word)
+		},
+	})
+}

@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package accounts_test
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+)
+
+func TestGroups(t *testing.T) {
+	app, api := household(t, checking(), savings())
+	s := open(t, app, api, "/accounts?open=groups")
+	s.Press("button", "Add group")
+	s.Press("button", "Save group")
+	s.WaitFor("the refusal", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) > 0 })
+	enter(s, "Name", "Family")
+	s.Press("checkbox", "Rainy Day Savings")
+	s.Press("button", "Save group")
+	s.WaitFor("the message", has(s, "Group saved"))
+	s.WaitFor("the list", has(s, "Family1 account"))
+	groups := kerneltest.All(t, app.Fixture, kernel.AccountGroups)
+	if len(groups) != 1 || !slices.Equal(groups[0].AccountIDs, []string{"savings"}) {
+		t.Fatalf("stored %+v", groups)
+	}
+	inDrawer(s, "Edit")
+	s.Press("button", "Remove group")
+	s.WaitFor("the message", has(s, "Group removed."))
+	s.Press("button", "Undo")
+	s.WaitFor("the group to return", has(s, "Family1 account"))
+}
+
+func TestBanks(t *testing.T) {
+	app, api := household(t, checking())
+	s := open(t, app, api, "/accounts?open=banks")
+	s.Press("button", "Add bank")
+	enter(s, "Name", "Northern Bank")
+	enter(s, "Support phone", "555 0100")
+	s.Press("button", "Save bank")
+	s.WaitFor("the message", has(s, "Bank saved"))
+	s.WaitFor("the list", has(s, "Northern Bank0 accounts"))
+	inDrawer(s, "Edit")
+	enter(s, "Website", "northern.example")
+	s.Press("button", "Save bank")
+	s.WaitFor("it to be stored", func() bool { return kerneltest.All(t, app.Fixture, kernel.Institutions)[0].SupportURL != "" })
+	s.WaitFor("the list", has(s, "Northern Bank0 accounts"))
+	banks := kerneltest.All(t, app.Fixture, kernel.Institutions)
+	if len(banks) != 1 || banks[0].SupportURL != "northern.example" || banks[0].SupportPhone != "555 0100" {
+		t.Errorf("stored %+v", banks)
+	}
+}
+
+func TestSpareMoney(t *testing.T) {
+	app, api := household(t, checking(), savings())
+	s := open(t, app, api, "/accounts?open=spare")
+	s.Press("button", "Add rule")
+	s.Field("Account").Change("checking")
+	enter(s, "Keep in it", "1,000")
+	s.Field("Move the rest to").Change("savings")
+	s.Press("button", "Add rule")
+	s.WaitFor("the message", has(s, "Rule added"))
+	s.WaitFor("the rule", has(s, "Keep $1,000 in Everyday Checking and move the rest to Rainy Day Savings every month"))
+	s.Press("button", "Move $1,431.18")
+	s.WaitFor("the message", has(s, "$1,431.18 moved to Rainy Day Savings"))
+	if from, to := today(t, api, "checking"), today(t, api, "savings"); from != usd(1_000_00) || to != usd(10_741_18) {
+		t.Errorf("the accounts hold %v and %v", from, to)
+	}
+	s.Press("button", "Undo")
+	s.WaitFor("the message", has(s, "Undone"))
+	s.WaitFor("the suggestion to return", has(s, "Move $1,431.18"))
+	s.Press("button", "Not this time")
+	s.WaitFor("the message", has(s, "Skipped until next time"))
+	s.WaitFor("the suggestion to go", lacks(s, "Move $1,431.18"))
+	s.Press("button", "Remove rule")
+	s.WaitFor("the message", has(s, "Rule removed"))
+}
+
+func TestDetailsShowWhatIsFilledIn(t *testing.T) {
+	held := checking()
+	held.APY, held.Notes, held.LockUntil = 4.125, "The joint one", time.Date(2027, time.May, 1, 0, 0, 0, 0, time.UTC)
+	app, api := household(t, held)
+	s := open(t, app, api, "/accounts?open=checking")
+	for _, want := range []string{"4.125%", "The joint one", "Locked untilMay 1, 2027"} {
+		s.WaitFor(want, has(s, want))
+	}
+	if strings.Contains(s.Text(), "Who inherits it") {
+		t.Error("the details list something that is not filled in")
+	}
+}

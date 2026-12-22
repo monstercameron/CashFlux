@@ -1,0 +1,223 @@
+// SPDX-License-Identifier: MIT
+
+package accounts
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/validate"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// move is the form for moving money.
+type move struct {
+	From, To              string
+	Amount, Received, Fee *money.Money
+	Day                   time.Time
+	PaysBill              bool
+	Note                  string
+}
+
+// moving is a move in a form that can be compared, to ask the kernel what it would do.
+type moving struct {
+	from, to              string
+	amount, received, fee money.Money
+	day                   time.Time
+}
+
+func (m move) moving() moving {
+	if m.From == "" || m.To == "" || m.Amount == nil {
+		return moving{}
+	}
+	out := moving{from: m.From, to: m.To, amount: *m.Amount, day: m.Day}
+	if m.Received != nil {
+		out.received = *m.Received
+	}
+	if m.Fee != nil {
+		out.fee = *m.Fee
+	}
+	return out
+}
+
+// effect is what a move would do, or nothing when it cannot be made as it is.
+type effect struct {
+	asked  moving
+	change *accounts.TransferPreview
+}
+
+// ends are the two accounts of a move, and pair what the kernel knows about them together.
+type ends struct{ from, to string }
+
+type pair struct {
+	ends ends
+	accounts.TransferForm
+}
+
+// transfer is the open form with what the kernel says about it.
+type transfer struct {
+	page    *page
+	choices []accounts.TransferChoice
+	model   *validate.TypedForm[move]
+	now     *rx.Signal[move]
+	pair    *design.Data[pair]
+	effect  *design.Data[effect]
+}
+
+func (p *page) transferring(ctx context.Context, open record) h.Node {
+	start := move{From: open.panel.from, To: open.panel.to, Day: p.today(), PaysBill: true}
+	f := &transfer{page: p, choices: open.transfer.Accounts, now: rx.NewEqual(start, func(a, b move) bool { return a.moving() == b.moving() && a.From == b.From && a.To == b.To })}
+	f.pair = design.ReadBy(ctx, func(t *rx.Track) ends { now := f.now.Get(t); return ends{now.From, now.To} }, func(ctx context.Context, asked ends) (pair, error) {
+		form, err := p.area.TransferForm(ctx, asked.from, asked.to)
+		return pair{asked, form}, err
+	})
+	f.effect = design.ReadBy(ctx, func(t *rx.Track) moving { return f.now.Get(t).moving() }, f.ask)
+	id := kernel.NewID()
+	return design.Editor(ctx, design.EditorOpts[move]{
+		Initial: start, Close: p.close, SaveLabel: kit.Msg("web.accounts.transfer"), Saved: kit.Msg("web.accounts.move.done"),
+		Save: func(ctx context.Context, m move) (kernel.Receipt, error) {
+			t := m.moving().transfer()
+			t.ID, t.Source, t.Description, t.Shown = id, "manual", m.Note, f.shown(rx.Untracked())
+			t.FromAccountID, t.ToAccountID, t.Day = m.From, m.To, m.Day
+			if t.Description == "" {
+				t.Description = i18n.T(ctx, "web.accounts.move.entry")
+			}
+			if bill := f.bill(rx.Untracked()); bill != nil && m.PaysBill {
+				t.Bill = &bill.BillDue
+			}
+			done, err := p.area.Transfer(ctx, t)
+			return done.Receipt, err
+		},
+		Fields: func(model *validate.TypedForm[move]) []widgets.FormField[move] {
+			f.model = model
+			rx.WatchSync(ctx, func(t *rx.Track) { f.now.Set(model.Value(t)) })
+			return f.fields(ctx)
+		},
+	})
+}
+
+func (m moving) transfer() accounts.Transfer {
+	out := accounts.Transfer{FromAccountID: m.from, ToAccountID: m.to, Amount: m.amount, Day: m.day}
+	if m.received != (money.Money{}) {
+		out.Received = &m.received
+	}
+	if m.fee != (money.Money{}) {
+		out.Fee = &m.fee
+	}
+	return out
+}
+
+func (f *transfer) ask(ctx context.Context, asked moving) (effect, error) {
+	if asked == (moving{}) {
+		return effect{}, nil
+	}
+	change, err := f.page.area.PreviewTransfer(ctx, asked.transfer())
+	var invalid *kernel.InvalidError
+	if errors.As(err, &invalid) || errors.Is(err, kernel.ErrNotFound) {
+		return effect{asked: asked}, nil // the form says what is wrong when it is saved
+	}
+	return effect{asked, &change}, err
+}
+
+// shown is what the move does, or nil while the kernel has not answered what the form says now. No
+// figure on the screen may belong to another amount.
+func (f *transfer) shown(t *rx.Track) *accounts.TransferPreview {
+	if now, ok := f.effect.Get(t); ok && now.asked == f.now.Get(t).moving() {
+		return now.change
+	}
+	return nil
+}
+
+func (f *transfer) bill(t *rx.Track) *accounts.TransferBill {
+	now := f.now.Get(t)
+	if known, ok := f.pair.Get(t); ok && known.ends == (ends{now.From, now.To}) {
+		return known.Bill
+	}
+	return nil
+}
+
+// currency is that of an account, or "" while none is chosen.
+func (f *transfer) currency(accountID string) string { return currencyIn(f.choices, accountID) }
+
+func (f *transfer) fields(ctx context.Context) []widgets.FormField[move] {
+	from := func(m move) string { return f.currency(m.From) }
+	same := func(t *rx.Track, _ func(string) string) bool {
+		now := f.now.Get(t)
+		here, there := f.currency(now.From), f.currency(now.To)
+		return here == "" || there == "" || here == there
+	}
+	names := accountOptions(ctx, f.choices)
+	out := []widgets.FormField[move]{
+		design.ChoiceInput(f.model, widgets.Field{Name: "from", Label: kit.Msg("web.accounts.move.from"), Required: true},
+			func(m move) string { return m.From }, func(m *move, v string) { m.From = v }, names),
+		design.ChoiceInput(f.model, widgets.Field{Name: "to", Label: kit.Msg("web.accounts.move.to"), Required: true},
+			func(m move) string { return m.To }, func(m *move, v string) { m.To = v }, names),
+		design.AmountInput(f.model, widgets.Field{Name: "amount", Label: kit.Msg("web.accounts.move.amount"), Required: true},
+			func(m move) *money.Money { return m.Amount }, func(m *move, v *money.Money) { m.Amount = v }, from),
+		design.AmountInput(f.model, widgets.Field{Name: "received", Label: kit.Msg("web.accounts.move.received"), Help: f.rate(ctx), Hidden: same},
+			func(m move) *money.Money { return m.Received }, func(m *move, v *money.Money) { m.Received = v }, func(m move) string { return f.currency(m.To) }),
+		design.DayInput(f.model, widgets.Field{Name: "day", Label: kit.Msg("web.accounts.move.day"), Required: true},
+			func(m move) time.Time { return m.Day }, func(m *move, v time.Time) { m.Day = v }),
+		design.SwitchInput(f.model, widgets.Field{Name: "bill", Label: kit.Fn(func(t *rx.Track) string {
+			if bill := f.bill(t); bill != nil {
+				return i18n.T(ctx, "web.accounts.move.bill", i18n.Str("day", design.Day(ctx, bill.Day, f.page.today())))
+			}
+			return ""
+		}), Hidden: func(t *rx.Track, _ func(string) string) bool { return f.bill(t) == nil }},
+			func(m move) bool { return m.PaysBill }, func(m *move, v bool) { m.PaysBill = v }),
+	}
+	out = append(out, design.Fold(kit.Msg("web.accounts.form.more"),
+		design.AmountInput(f.model, widgets.Field{Name: "fee", Label: kit.Msg("web.accounts.move.fee")},
+			func(m move) *money.Money { return m.Fee }, func(m *move, v *money.Money) { m.Fee = v }, from),
+		design.TextInput(f.model, widgets.Field{Name: "note", Label: kit.Msg("web.accounts.move.note")},
+			func(m move) string { return m.Note }, func(m *move, v string) { m.Note = v }))...)
+	return append(out,
+		preview[move]("after-from", func(t *rx.Track) string {
+			if change := f.shown(t); change != nil {
+				return becomes(ctx, change.From)
+			}
+			return ""
+		}),
+		preview[move]("after-to", func(t *rx.Track) string {
+			if change := f.shown(t); change != nil {
+				return becomes(ctx, change.To)
+			}
+			return ""
+		}))
+}
+
+// rate says what arrives when nobody fills it in.
+func (f *transfer) rate(ctx context.Context) kit.Text {
+	return kit.Fn(func(t *rx.Track) string {
+		if change := f.shown(t); change != nil && change.Converted {
+			return i18n.T(ctx, "web.accounts.move.rate", i18n.Str("amount", design.AmountText(change.To.Change)))
+		}
+		if now := f.now.Get(t); now.Received == nil {
+			if known, ok := f.pair.Get(t); ok && known.ends == (ends{now.From, now.To}) && !known.Rated {
+				return i18n.T(ctx, "web.accounts.move.unrated")
+			}
+		}
+		return ""
+	})
+}
+
+// becomes says what one account holds before and after. What is owed is said in words, not with a
+// minus.
+func becomes(ctx context.Context, side accounts.TransferSide) string {
+	key, before, after := "web.accounts.move.after", side.Before, side.After
+	if side.Debt && !before.IsPositive() && !after.IsPositive() {
+		key, before, after = "web.accounts.move.debt", before.Neg(), after.Neg()
+	}
+	return i18n.T(ctx, key, i18n.Str("account", side.Account), i18n.Str("before", design.AmountText(before)), i18n.Str("after", design.AmountText(after)))
+}
