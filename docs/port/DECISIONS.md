@@ -1,0 +1,97 @@
+# Decisions on the page designs
+
+All designs in `docs/port/design` are accepted with the decisions below. Where a design says something else, this file wins; change the design when you next touch it. A new question goes to the coordinator, and its answer goes here.
+
+## 1. One definition, one owner
+
+A figure that stands on two pages comes from one function. The owner writes it, proves it where it makes money, and names it in the pull of its area. Everybody else calls it.
+
+| Figure | Rule | Owner |
+|---|---|---|
+| Spent, income, kept (#549, #554) | Split lines count by their own category and tags. A linked refund lowers spending, it is never income. Transfers count as neither. Transactions dated after today are listed and never counted. | Kernel C |
+| Months covered (#557) | Cash today, divided by a usual month of what has to be paid. **Loan payments count, also when they are booked as transfers**, because they still fall due without income. A month that is not complete does not count as a month. | Kernel G |
+| The health score and its factors | One score in the app, on Health and Home. Credit has none. The points add up to the score. | Kernel G |
+| What falls due (#581) | One list of dues, without paid, paused and cancelled ones, for Bills, Accounts, Home and Planning. | Kernel B |
+| The cash forecast | From that list plus what is entered for later days. | Kernel B |
+| The order of debts, months left and interest | Fix my finances, Allocate and Loans call Debt. | Kernel F |
+| Free to share out, and the month's part of a goal (#570) | Goals gives each goal its part of the month, Allocate the money beyond it. | Kernel E |
+| You can spend | Today's rule. Money shared out that still has to be transferred is taken off as well, on a line of its own in the explanation. | Kernel C |
+| Figures written by a household | One package for Studio, custom pages and Home. | Kernel K |
+| Contents of files | One `kernel.Files` for every page. | Kernel L |
+| First steps | Home's four. Help and Setup read the same list. | Kernel L |
+| Which possible copies are still open | In `internal/dedupe`, for every page that mentions them. | Kernel J |
+
+## 2. Saved data
+
+- Nothing saved is changed without the person knowing (ADR 0002, rule 11). A wrong saved amount is shown, explained and corrected by the person, or repaired after they agree, with a copy that can be put back.
+- **Exchange rates** are kept as exact fractions, not `float64` (Kernel D). Reading an old file takes the decimal number as it was written.
+- **Changing the main currency** (#619) needs a rate, shows the result first and can be undone. Going there and back gives the same rates.
+- **Alert limits and income in currencies without cents** (#649): show what the saved limit means today and ask once. Do not guess.
+- **Loan payments already booked** (#561) stay as they are. From now on interest is an entry of its own. A loan whose past payments took off too much says so and asks for the balance the lender gives.
+- **Old "saved" amounts of goals** become "not tied to an account", and the person says where the money is.
+- **Formula names** (`alloc_*`, `pool_*` and others) keep their meaning. A new meaning gets a new name.
+- **One amount to keep** replaces the three of today. It starts with the largest one already set and is changed in the Bills form.
+- **Alerts on saved views** of Transactions keep working until their owner has turned them into a budget or removed them.
+
+## 3. Addresses
+
+The words below join the table in the design language. A word means the same on every page.
+
+| Word | Meaning |
+|---|---|
+| `open` | `new`, a record's id, or the name of a drawer |
+| `view` | which view of the page |
+| `account`, `category`, `member`, `goal`, `transaction`, `document` | only what belongs to that record. `category` includes its subcategories. `member=none` is the household's |
+| `shop`, `bank`, `kind`, `tag`, `flow`, `state`, `source`, `min`, `max` | filters |
+| `from`, `to`, `month`, `year`, `day` | days, last day included |
+| `against`, `sort`, `group`, `show`, `split` | how it is shown |
+| `amount`, `extra`, `title` | fill in a form or a trial |
+| `review`, `line`, `takeback`, `file`, `why`, `send`, `undo` | the drawer or step of that name |
+| `about` | what a question to the assistant is about |
+
+Accounts' transfer form (`/accounts?open=transfer`) reads `amount` and `day`. Goals' form reads `title`, `amount` and `member`. Investments links "sold" to `/reports?view=tax`, Reports links a sale to `/investments?open=<id>`. In Household `open=new` adds a person, and with `view=split` a cost.
+
+Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those listed by Settings, Studio, Assistant, Reports, Recurring and Custom pages.
+
+## 4. Menu and names
+
+- "Household" moves to the end of "Every day". "Documents" is called **Imports**; its address stays. "Your pages" stands between "Understand" and "Set up".
+- "Debt" has the views Plan, Loans and Cards. `internal/webui/pages.go` hands Loans and Cards to `debt.Page`; no page imports another. Each view draws its own answer.
+- A balance "needs confirming" on every page, not "a check".
+- `?` opens `/help?view=keys`. Ctrl+Z is not bound outside text fields.
+- The version and the changelog are on About; Help links there.
+
+## 5. Page by page
+
+- **Activity:** entries are kept 12 months, the values undo needs 90 days. Undo is refused when something left behind would point to a record that is gone, unless those changes go with it.
+- **Admin:** the page only shows; the console on the server keeps the actions.
+- **Allocate:** the step Fix my finances stands on comes first, until the household chooses its own order. The proposed safety and access values are defaults that can be seen and changed.
+- **Assistant:** every member can read every conversation, and the page says so. Nothing is sent without a press.
+- **Bills:** "Mark as paid" stays one tap with Undo and books the payment. An import has to recognise that payment (Imports and Duplicates). Repeating transfers between own accounts come later, as an issue.
+- **Categories:** no colours. Saved ones stay in the data. Budgets says when its income names a category that is gone.
+- **Credit:** no score. "This is not a credit score" stands under the answer.
+- **Custom pages and Home:** taking a tile off a board never deletes it. Home changes its design. `studio.Tile` may be exported beside `Page` and `Copy`; it is the only page package that may.
+- **Debt:** accounts left out of the household's totals are always outside the plan.
+- **Duplicates:** the same payment on two days close together, and transfers entered twice, are found as well, always under "Might both be real".
+- **Files:** a member sees a file when they may see what it belongs to.
+- **Fix my finances:** an order picked on Debt wins. Texts on tax, limits and credit reports are checked against official sources before they are shown.
+- **Imports:** one way to import for the whole app, at `/documents?open=new`.
+- **Investments:** custom charts belong to Studio, index and targets to the household's data.
+- **Loans:** an account can say which part of a payment is taxes and insurance; that part never lowers the debt.
+- **Notifications:** no selection of several, no line about members who only look.
+- **Plans and About:** the page never promises what the code does not do. Cloud says "Cloud is not available yet." until #636 to #640 are settled. Prices stay as they are and come from `internal/cloudoffer`. About uses the corrected sentences of section 9a of its design. Plans may use the settings area.
+- **Reports:** one "How this is computed" for the page. No new snapshots; old ones can still be read and removed.
+- **Settings:** eleven sections in three groups. No music, no quote, no lock screen greeting for now.
+- **Setup:** a first visit starts with an empty household and offers the sample. Every ISO 4217 currency can be chosen, with its own number of decimals (Kernel D).
+
+## 6. Shared parts of `internal/webui/design`
+
+One part per need. Where two designs name the same thing differently, this is the name.
+
+| Owner | Parts |
+|---|---|
+| Forms and filters | `RateInput`, `DecimalInput`, `EntriesInput` (also what Studio calls `RepeatInput`), `Worksheet` (also what Planning calls `Tryout`), `AmountRows`, `EvaluateAmount`, `FormulaInput`, `KindOptions`, `Filter.Several`, `Filter.Range`, `TimeShown` with `RangeOf`, and in `EditorOpts`: `Says`, `SaysFirst`, `Links`, `Actions`, `InPage`, `GiveUp`, `Final`, `Reload`, `History` |
+| Lists and boards | `Row.Switch`, `Row.Picture`, `Row.Rows` with `Folded`, `RowsOpts.Keys`, `BulkAction.Open`, `Selection.End`, `RecordOpts.ActionsLast`, `Arranger` with `More`, `TrendOpts.Floor` |
+| Words and frames | `RateText`, `Decimal`, `Months`, `Percent`, `Bytes`, `Moment`, `Clock`, `ShortMonth`, `ValueText`, `Written`, `OpeningPart`, `Beside`, `Topics` (index beside sections, in `PageOpts`), `PageOpts.Step`, `SettingList`, `NewSaved`, `ConfirmName`, `Shortcuts`, `PickFiles`, `FileView`, `DownloadFile` (also Reports' `Download`), `Print`, `Workbench` |
+
+A part gets the signature the design proposes. Where two differ, take the smaller one that serves both. Text pages use `h.P(ds.Prose, …)`; there is no `design.Prose`.
