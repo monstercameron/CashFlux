@@ -97,6 +97,16 @@ func migrationWait(t *testing.T, condition func() bool) {
 	t.Fatalf("migration did not finish: hydration=%+v sync=%+v", currentHostedHydration(), loadSyncStatus())
 }
 
+// submitProtection sends the passcode form, as its button and the Enter key do.
+func submitProtection(t *testing.T, f *render.Fixture) {
+	t.Helper()
+	button := hostedFirstOpenTestID(f, "hosted-hydration-enable-lock")
+	if button == nil || button.Attr("type") != "submit" {
+		t.Fatal("the button of the passcode form does not send it")
+	}
+	hostedFirstOpenTestID(f, "hosted-hydration-lock").Submit()
+}
+
 func TestLegacyMigrationLoadsPromptsEncryptsAndRefusesDowngrade(t *testing.T) {
 	data := migrationFixture(t)
 	pushes := make(chan backendrpc.PutWorkspaceRequest, 2)
@@ -133,7 +143,7 @@ func TestLegacyMigrationLoadsPromptsEncryptsAndRefusesDowngrade(t *testing.T) {
 	}
 	inputs[0].Input("000000")
 	inputs[1].Input("000000")
-	f.AllByTag("button")[0].Click()
+	submitProtection(t, f)
 	f.Stabilize()
 	if currentHostedHydration().Phase != hostedHydrationProtect || loadAppLock().Enabled {
 		t.Fatal("weak passcode enabled App Lock")
@@ -141,13 +151,13 @@ func TestLegacyMigrationLoadsPromptsEncryptsAndRefusesDowngrade(t *testing.T) {
 	inputs = f.AllByTag("input")
 	inputs[0].Input("migration-passcode")
 	inputs[1].Input("mistyped")
-	f.AllByTag("button")[0].Click()
+	submitProtection(t, f)
 	f.Stabilize()
 	if currentHostedHydration().Phase != hostedHydrationProtect || loadAppLock().Enabled {
 		t.Fatal("mismatched passcode enabled App Lock")
 	}
 	f.AllByTag("input")[1].Input("migration-passcode")
-	f.AllByTag("button")[0].Click()
+	submitProtection(t, f)
 	migrationWait(t, func() bool { return serverWorkspaceWasEncrypted(activeWorkspaceID()) && pendingSyncCount() == 0 })
 	var req backendrpc.PutWorkspaceRequest
 	select {
