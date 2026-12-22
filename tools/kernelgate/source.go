@@ -10,6 +10,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -44,6 +45,38 @@ func (s source) at(pos token.Pos) string {
 	return fmt.Sprintf("%s:%d", s.path, s.set.Position(pos).Line)
 }
 
+// only holds the areas named with -area. Empty means all of them.
+var only []string
+
+// left reports whether -area leaves out a folder, given by its slash-separated path.
+func left(dir string) bool {
+	if len(only) == 0 {
+		return false
+	}
+	for _, parent := range []string{kernelDir + "/", webDir + "/pages/", "formal/"} {
+		rest, within := strings.CutPrefix(dir, parent)
+		if !within || rest == "" {
+			continue
+		}
+		area, _, _ := strings.Cut(rest, "/")
+		return area != "kerneltest" && dir != "formal/kernel" && !slices.Contains(only, area)
+	}
+	return false
+}
+
+// goPackages lists the packages that are vetted and tested.
+func goPackages() ([]string, error) {
+	files, err := load(kernelDir, webDir, "internal/money", "internal/currency", "internal/stopgap")
+	if err != nil {
+		return nil, err
+	}
+	seen := make(map[string]bool)
+	for _, f := range files {
+		seen["./"+path.Dir(f.path)] = true
+	}
+	return slices.Sorted(maps.Keys(seen)), nil
+}
+
 // load parses every Go file under the given folders. Folders that do not exist yet are empty.
 func load(roots ...string) ([]source, error) {
 	var out []source
@@ -55,7 +88,13 @@ func load(roots ...string) ([]source, error) {
 				}
 				return err
 			}
-			if entry.IsDir() || !strings.HasSuffix(name, ".go") {
+			if entry.IsDir() {
+				if left(filepath.ToSlash(name)) {
+					return fs.SkipDir
+				}
+				return nil
+			}
+			if !strings.HasSuffix(name, ".go") {
 				return nil
 			}
 			text, err := os.ReadFile(name)

@@ -1,0 +1,40 @@
+The exported API of internal/kernel/kerneltest. Written by: go run ./tools/kernelgate -update
+
+func (c *Clock) Now() time.Time
+func (c *Clock) Set(now time.Time)
+func (i *Identity) Actor() kernel.Actor
+func (i *Identity) Become(role domain.MemberRole)
+func (s *Store) BeforeCommit(fn func())
+func (s *Store) Commit(_ context.Context, base kernel.Version, changes []kernel.Change) (kernel.Version, error)
+func (s *Store) Dump() map[string]map[string]string
+func (s *Store) FailCommits(err error)
+func (s *Store) Get(_ context.Context, at kernel.Version, table, id string) (json.RawMessage, error)
+func (s *Store) List(_ context.Context, at kernel.Version, table string) ([]kernel.Record, error)
+func (s *Store) Version(context.Context) (kernel.Version, error)
+func (s *Store) Write(tb testing.TB, table, id string, value any)
+func All[T any](tb testing.TB, f *Fixture, c kernel.Collection[T]) []T
+func New(tb testing.TB, options ...func(*kernel.Config)) *Fixture
+func NewStore() *Store
+func Seed[T any](tb testing.TB, f *Fixture, c kernel.Collection[T], values ...T)
+type Clock struct {
+musync.Mutex
+nowtime.Time
+}
+type Fixture struct {
+*kernel.Kernel
+Store*Store
+Clock*Clock
+Identity*Identity
+}
+type Identity struct {
+musync.Mutex
+actorkernel.Actor
+}
+type Store struct {
+musync.Mutex
+versionkernel.Version
+tablesmap[string]map[string]json.RawMessage
+failureerror
+beforefunc()
+}
+var Now

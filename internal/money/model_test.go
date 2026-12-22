@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// vectors calls check with the fields of each line of a file written by formal/lean/Vectors.lean.
+// vectors calls check with the fields of each line of a file written by formal/lean/generate/Core.lean.
 // The Lean definitions behind those files are the ones whose properties are proved.
 func vectors(t *testing.T, name string, fields int, check func(fields []string)) {
 	t.Helper()

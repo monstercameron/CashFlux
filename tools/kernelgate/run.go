@@ -33,15 +33,11 @@ func tail(text string, lines int) []string {
 	return all[max(0, len(all)-lines):]
 }
 
-func present(patterns ...string) []string {
-	return slices.DeleteFunc(patterns, func(pattern string) bool {
-		_, err := os.Stat(strings.TrimSuffix(pattern, "/..."))
-		return err != nil
-	})
-}
-
 func checkVet(bool) (string, []string) {
-	packages := present("./"+kernelDir+"/...", "./"+webDir+"/...", "./internal/money", "./internal/currency", "./internal/stopgap")
+	packages, err := goPackages()
+	if err != nil {
+		return "", []string{err.Error()}
+	}
 	for _, target := range []struct {
 		name string
 		env  []string
@@ -57,9 +53,13 @@ func checkVet(bool) (string, []string) {
 func checkTests(bool) (string, []string) {
 	profile := filepath.Join(os.TempDir(), fmt.Sprintf("kernelgate-%d.out", os.Getpid()))
 	defer os.Remove(profile)
-	packages := present("./"+kernelDir+"/...", "./"+webDir+"/...", "./internal/money", "./internal/currency", "./internal/stopgap")
+	packages, err := goPackages()
+	if err != nil {
+		return "", []string{err.Error()}
+	}
+	kernelPackages := slices.DeleteFunc(slices.Clone(packages), func(p string) bool { return !strings.HasPrefix(p, "./"+kernelDir) })
 	// The race detector is not available on Windows for ARM; CI runs it.
-	args := []string{"test", "-count=1", "-shuffle=on", "-coverpkg=./" + kernelDir + "/...", "-coverprofile=" + profile}
+	args := []string{"test", "-count=1", "-shuffle=on", "-coverpkg=" + strings.Join(kernelPackages, ","), "-coverprofile=" + profile}
 	race := "no race detector here"
 	if runtime.GOOS != "windows" || runtime.GOARCH != "arm64" {
 		args, race = append(args, "-race"), "race detector on"
@@ -75,7 +75,8 @@ func checkTests(bool) (string, []string) {
 	var problems []string
 	lowest := 100.0
 	for name, percent := range coverage {
-		if filepath.Base(name) == "kerneltest" {
+		// With -area the core lacks the tests of the other areas, which cover part of it.
+		if base := filepath.Base(name); base == "kerneltest" || len(only) > 0 && !slices.Contains(only, base) {
 			continue
 		}
 		lowest = min(lowest, percent)
@@ -167,6 +168,7 @@ func checkTLA(bool) (string, []string) {
 		return "", []string{"Java or tla2tools.jar was not found: see docs/adr/0001-kernel.md, Tools"}
 	}
 	configs, err := filepath.Glob(filepath.FromSlash("formal/*/*.cfg"))
+	configs = slices.DeleteFunc(configs, func(c string) bool { return left(filepath.ToSlash(filepath.Dir(c))) })
 	if err != nil || len(configs) == 0 {
 		return "", []string{"there are no TLA+ configurations under formal"}
 	}
@@ -192,16 +194,21 @@ func modelCheck(java, jar, config string) (result, problem string) {
 		return "", err.Error()
 	}
 	defer os.RemoveAll(scratch)
+	// TLC unpacks its standard modules under fixed names in the temporary folder, so runs that share
+	// one overwrite each other's files.
 	name := filepath.Base(config)
 	spec, _, _ := strings.Cut(name, ".")
-	out, err := command(filepath.Dir(config), nil, java, "-XX:+UseParallelGC", "-cp", jar, "tlc2.TLC",
+	out, err := command(filepath.Dir(config), nil, java, "-XX:+UseParallelGC", "-Djava.io.tmpdir="+scratch, "-cp", jar, "tlc2.TLC",
 		"-workers", "4", "-metadir", scratch, "-config", name, spec+".tla")
 	violated := strings.Contains(out, "is violated")
 	if strings.HasSuffix(name, ".broken.cfg") {
-		if !violated {
+		if violated {
+			return "", ""
+		}
+		if statesFound.MatchString(out) {
 			return "", name + ": the guard it switches off is not needed, or the model does not exercise it"
 		}
-		return "", ""
+		return "", name + ": the checker did not finish: " + strings.Join(append(tail(out, 40), fmt.Sprint(err)), "\n          ")
 	}
 	states := statesFound.FindStringSubmatch(out)
 	if err != nil || violated || states == nil {
@@ -222,13 +229,16 @@ func checkLean(update bool) (string, []string) {
 	if lake == "" {
 		return "", []string{"lake was not found: see docs/adr/0001-kernel.md, Tools"}
 	}
-	proofs, err := filepath.Glob(filepath.FromSlash(leanDir + "/CashFlux/*.lean"))
-	if err != nil || len(proofs) == 0 {
+	proofs, errA := leanFiles("CashFlux")
+	generators, errB := leanFiles("generate")
+	if errA != nil || errB != nil || len(proofs) == 0 || len(generators) == 0 {
 		return "", []string{"there are no proofs under " + leanDir}
 	}
 	var problems []string
 	theorems := 0
+	build := []string{"build"}
 	for _, name := range proofs {
+		build = append(build, "CashFlux."+strings.TrimSuffix(filepath.Base(name), ".lean"))
 		text, err := os.ReadFile(name)
 		if err != nil {
 			return "", []string{err.Error()}
@@ -238,7 +248,7 @@ func checkLean(update bool) (string, []string) {
 		}
 		theorems += bytes.Count(text, []byte("\ntheorem "))
 	}
-	if out, err := command(leanDir, nil, lake, "build"); err != nil || strings.Contains(out, "warning:") {
+	if out, err := command(leanDir, nil, lake, build...); err != nil || strings.Contains(out, "warning:") {
 		return "", append(problems, tail(out, 40)...)
 	}
 	target := "vectors"
@@ -250,8 +260,10 @@ func checkLean(update bool) (string, []string) {
 		defer os.RemoveAll(scratch)
 		target = scratch
 	}
-	if out, err := command(leanDir, nil, lake, "env", "lean", "--run", "Vectors.lean", target); err != nil {
-		return "", append(problems, tail(out, 20)...)
+	for _, name := range generators {
+		if out, err := command(leanDir, nil, lake, "env", "lean", "--run", "generate/"+filepath.Base(name), target); err != nil {
+			return "", append(problems, tail(out, 20)...)
+		}
 	}
 	if !update {
 		problems = append(problems, compareVectors(target)...)
@@ -259,10 +271,25 @@ func checkLean(update bool) (string, []string) {
 	return fmt.Sprintf("%d theorems, test numbers current", theorems), problems
 }
 
+// leanBase are the Lean files that belong to no area.
+var leanBase = []string{"Rounding", "Conversion", "Allocation", "Testing", "Core"}
+
+// leanFiles lists the Lean files in a folder. With -area it keeps the shared ones and those whose
+// name starts with one of the areas.
+func leanFiles(folder string) ([]string, error) {
+	names, err := filepath.Glob(filepath.Join(filepath.FromSlash(leanDir), folder, "*.lean"))
+	return slices.DeleteFunc(names, func(name string) bool {
+		base := strings.TrimSuffix(filepath.Base(name), ".lean")
+		return len(only) > 0 && !slices.Contains(leanBase, base) && !slices.ContainsFunc(only, func(area string) bool {
+			return strings.HasPrefix(strings.ToLower(base), area)
+		})
+	}), err
+}
+
 func compareVectors(fresh string) []string {
 	names, err := filepath.Glob(filepath.Join(fresh, "*.tsv"))
 	if err != nil || len(names) == 0 {
-		return []string{"Vectors.lean wrote nothing"}
+		return []string{"the files in " + leanDir + "/generate wrote nothing"}
 	}
 	var problems []string
 	for _, name := range names {

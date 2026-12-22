@@ -15,9 +15,10 @@ import (
 	"strings"
 )
 
-// apiListing holds the exported surface of the kernel. A change to it shows up in review, which
-// is how two people working at once notice that they are pulling an interface apart.
-const apiListing = "docs/adr/kernel-api.txt"
+// apiListings holds the exported surface of the kernel, one file for each package. A change to it
+// shows up in review, which is how two people working at once notice that they are pulling an
+// interface apart.
+const apiListings = "docs/adr/kernel-api"
 
 func checkAPI(update bool) (string, []string) {
 	files, err := load(kernelDir)
@@ -30,28 +31,37 @@ func checkAPI(update bool) (string, []string) {
 			packages[path.Dir(f.path)] = append(packages[path.Dir(f.path)], f)
 		}
 	}
-	var listing strings.Builder
-	listing.WriteString("The kernel's exported API. Written by: go run ./tools/kernelgate -update\n")
 	var problems []string
+	current := make(map[string]bool)
 	for _, dir := range slices.Sorted(maps.Keys(packages)) {
 		if !slices.Contains(supportDirs, path.Base(dir)) && dir != kernelDir && !declaresAPI(packages[dir]) {
 			problems = append(problems, dir+": an area publishes exactly one interface, named API, and a function New that returns it")
 		}
 		lines, undocumented := exported(packages[dir])
 		problems = append(problems, undocumented...)
-		fmt.Fprintf(&listing, "\n== %s\n%s\n", dir, strings.Join(lines, "\n"))
-	}
-	if update {
-		if err := os.WriteFile(apiListing, []byte(listing.String()), 0o644); err != nil {
-			problems = append(problems, err.Error())
+		name := apiListings + "/" + path.Base(dir) + ".txt"
+		current[path.Base(name)] = true
+		listing := fmt.Sprintf("The exported API of %s. Written by: go run ./tools/kernelgate -update\n\n%s\n", dir, strings.Join(lines, "\n"))
+		if update {
+			if err := os.WriteFile(name, []byte(listing), 0o644); err != nil {
+				problems = append(problems, err.Error())
+			}
+		}
+		committed, err := os.ReadFile(name)
+		if err != nil || !bytes.Equal(bytes.ReplaceAll(committed, []byte("\r\n"), []byte("\n")), []byte(listing)) {
+			problems = append(problems, name+" is out of date: run go run ./tools/kernelgate -update and review the difference")
 		}
 	}
-	committed, err := os.ReadFile(apiListing)
-	if err != nil {
-		return "", append(problems, err.Error())
-	}
-	if !bytes.Equal(bytes.ReplaceAll(committed, []byte("\r\n"), []byte("\n")), []byte(listing.String())) {
-		problems = append(problems, apiListing+" is out of date: run go run ./tools/kernelgate -update and review the difference")
+	if len(only) == 0 {
+		entries, err := os.ReadDir(apiListings)
+		if err != nil {
+			return "", append(problems, err.Error())
+		}
+		for _, entry := range entries {
+			if !current[entry.Name()] {
+				problems = append(problems, apiListings+"/"+entry.Name()+" describes a package that is gone: delete it")
+			}
+		}
 	}
 	return fmt.Sprintf("%d packages", len(packages)), problems
 }

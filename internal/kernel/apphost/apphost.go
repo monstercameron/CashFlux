@@ -12,7 +12,40 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/activity"
+	"github.com/monstercameron/CashFlux/internal/kernel/admin"
+	"github.com/monstercameron/CashFlux/internal/kernel/allocation"
+	"github.com/monstercameron/CashFlux/internal/kernel/artifacts"
+	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
+	"github.com/monstercameron/CashFlux/internal/kernel/categories"
+	"github.com/monstercameron/CashFlux/internal/kernel/credit"
+	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
+	"github.com/monstercameron/CashFlux/internal/kernel/debt"
+	"github.com/monstercameron/CashFlux/internal/kernel/documents"
+	"github.com/monstercameron/CashFlux/internal/kernel/duplicates"
 	"github.com/monstercameron/CashFlux/internal/kernel/events"
+	"github.com/monstercameron/CashFlux/internal/kernel/fixplan"
+	"github.com/monstercameron/CashFlux/internal/kernel/goals"
+	"github.com/monstercameron/CashFlux/internal/kernel/health"
+	"github.com/monstercameron/CashFlux/internal/kernel/help"
+	"github.com/monstercameron/CashFlux/internal/kernel/household"
+	"github.com/monstercameron/CashFlux/internal/kernel/investments"
+	"github.com/monstercameron/CashFlux/internal/kernel/loans"
+	"github.com/monstercameron/CashFlux/internal/kernel/networth"
+	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
+	"github.com/monstercameron/CashFlux/internal/kernel/pages"
+	"github.com/monstercameron/CashFlux/internal/kernel/planning"
+	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
+	"github.com/monstercameron/CashFlux/internal/kernel/reports"
+	"github.com/monstercameron/CashFlux/internal/kernel/rules"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/kernel/setup"
+	"github.com/monstercameron/CashFlux/internal/kernel/studio"
+	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
+	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/kernel/workflows"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
@@ -21,7 +54,40 @@ import (
 type Host struct {
 	Kernel *kernel.Kernel
 
-	Events events.API
+	Accounts      accounts.API
+	Activity      activity.API
+	Admin         admin.API
+	Allocation    allocation.API
+	Artifacts     artifacts.API
+	Assistant     assistant.API
+	Budgets       budgets.API
+	Categories    categories.API
+	Credit        credit.API
+	Dashboard     dashboard.API
+	Debt          debt.API
+	Documents     documents.API
+	Duplicates    duplicates.API
+	Events        events.API
+	FixPlan       fixplan.API
+	Goals         goals.API
+	Health        health.API
+	Help          help.API
+	Household     household.API
+	Investments   investments.API
+	Loans         loans.API
+	NetWorth      networth.API
+	Notifications notifications.API
+	Pages         pages.API
+	Planning      planning.API
+	Recurring     recurring.API
+	Reports       reports.API
+	Rules         rules.API
+	Settings      settings.API
+	Setup         setup.API
+	Studio        studio.API
+	Tasks         tasks.API
+	Transactions  transactions.API
+	Workflows     workflows.API
 }
 
 // Options are the parts of the host that depend on the platform.
@@ -38,18 +104,53 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		return nil, errors.New("apphost: there is no dataset to run on")
 	}
 	k, err := kernel.New(kernel.Config{
-		Storage:   storage{app.Store()},
-		Clock:     clock{app},
-		Identity:  identity{app: app, memberID: options.MemberID},
-		Log:       app.Log(),
-		Observers: append([]kernel.Observer{follower{app}}, options.Observers...),
+		Storage:    storage{app.Store()},
+		Clock:      clock{app},
+		Identity:   identity{app: app, memberID: options.MemberID},
+		Log:        app.Log(),
+		Reactions:  reactions(),
+		Invariants: invariants(),
+		Observers:  append([]kernel.Observer{follower{app}}, options.Observers...),
 	})
 	if err != nil {
 		return nil, err
 	}
 	return &Host{
-		Kernel: k,
-		Events: events.New(k),
+		Kernel:        k,
+		Accounts:      accounts.New(k),
+		Activity:      activity.New(k),
+		Admin:         admin.New(k),
+		Allocation:    allocation.New(k),
+		Artifacts:     artifacts.New(k),
+		Assistant:     assistant.New(k),
+		Budgets:       budgets.New(k),
+		Categories:    categories.New(k),
+		Credit:        credit.New(k),
+		Dashboard:     dashboard.New(k),
+		Debt:          debt.New(k),
+		Documents:     documents.New(k),
+		Duplicates:    duplicates.New(k),
+		Events:        events.New(k),
+		FixPlan:       fixplan.New(k),
+		Goals:         goals.New(k),
+		Health:        health.New(k),
+		Help:          help.New(k),
+		Household:     household.New(k),
+		Investments:   investments.New(k),
+		Loans:         loans.New(k),
+		NetWorth:      networth.New(k),
+		Notifications: notifications.New(k),
+		Pages:         pages.New(k),
+		Planning:      planning.New(k),
+		Recurring:     recurring.New(k),
+		Reports:       reports.New(k),
+		Rules:         rules.New(k),
+		Settings:      settings.New(k),
+		Setup:         setup.New(k),
+		Studio:        studio.New(k),
+		Tasks:         tasks.New(k),
+		Transactions:  transactions.New(k),
+		Workflows:     workflows.New(k),
 	}, nil
 }
 

@@ -59,7 +59,7 @@ Read `internal/kernel/doc.go` first. In short:
 11. **Errors** wrap one of the kinds in `errors.go`. Return a `Notice` when the command decided something the person should know, such as a fund skipped for want of an exchange rate. Never only log it.
 12. **Logs** name records by id. No names, amounts, payees or notes.
 
-Register the area in `internal/kernel/apphost`: a field on `Host`, a line in `New`, its hooks in the config.
+Every area already exists as an empty package and is registered in `internal/kernel/apphost`. Fill in `api.go`, `service.go` and `hooks.go`; `Reactions` and `Invariants` return the area's hooks, and `apphost/hooks.go` fixes the order they run in.
 
 ## Money
 
@@ -83,14 +83,15 @@ A day is midnight UTC of the household's calendar date, as `Kernel.Today` return
 | Everything else | Go tests | beside the code |
 
 - **TLA+** is required where a sequence matters: a record moves through states, a command depends on an earlier one, or two devices can act at once. Next to `X.cfg` put an `X.<guard>.broken.cfg` for each guard, which switches it off and must fail. A specification that cannot fail says nothing.
-- **Lean** is required for every formula that produces money. State what a person would be upset about if it were false (*the parts add up*, *the balance reaches zero and never goes below*). `sorry`, `axiom` and `native_decide` are rejected. `Vectors.lean` then writes inputs and results from the proved definitions, and a Go test compares the Go code with them. That step is what ties the proof to the program, so do not skip it.
+- **Lean** is required for every formula that produces money. State what a person would be upset about if it were false (*the parts add up*, *the balance reaches zero and never goes below*). `sorry`, `axiom` and `native_decide` are rejected. A file in `formal/lean/generate` then writes inputs and results from the proved definitions, and a Go test compares the Go code with them. That step is what ties the proof to the program, so do not skip it.
 - **Go tests** for each command: it works; bad input is rejected with the right codes; a viewer is refused; a second submit changes nothing; an outdated stamp is refused; a failed commit leaves the data untouched (`Store.Dump` before and after); undo restores it. Use `kerneltest`, whose clock is set late in the evening west of UTC on purpose.
 - A defect gets a test that fails without the fix.
 
 ## Gates
 
 ```
-go run ./tools/kernelgate          before every commit
+go run ./tools/kernelgate          before every commit (scripts/port-commit.sh does it)
+go run ./tools/kernelgate -area x  only the core and area x, while others have unfinished work in the tree
 go run ./tools/kernelgate -quick   while working (skips TLA+ and Lean)
 go run ./tools/kernelgate -update  after a deliberate API change
 ```
@@ -100,7 +101,7 @@ go run ./tools/kernelgate -update  after a deliberate API change
 | format | a file is not gofmt-clean or lacks the licence line |
 | imports | the kernel imports rendering, storage or I/O; an area imports another; a page reaches past the kernel |
 | source rules | `time.Now`, `panic`, `fmt.Print*`, `math.Round` or an unexplained `float64`; a function over 80 lines or a file over 600 |
-| API listing | the exported API differs from `kernel-api.txt`, an export has no doc comment, or an area lacks `API` and `New` |
+| API listing | the exported API differs from its file in `docs/adr/kernel-api`, an export has no doc comment, or an area lacks `API` and `New` |
 | screens budget | an old screen calls more business logic than before; the numbers only go down |
 | vet | `go vet` complains, natively or for wasm |
 | tests and coverage | a test fails, in shuffled order, or a kernel package is under 90% covered |
@@ -110,6 +111,18 @@ go run ./tools/kernelgate -update  after a deliberate API change
 A floating-point figure that is not money (a chart position, a score) is allowed on a line ending in `// float: <why>`.
 
 Do not weaken a gate to get past it. If a gate is wrong, say so and leave it to the coordinator.
+
+## Working at the same time
+
+Several agents work in one checkout on `port/gowebframewerks`. Everyone sees everyone's changes at once, so interfaces cannot drift apart unnoticed. It works because no two agents write the same file:
+
+- One area, one owner. Its files are `internal/kernel/<area>/`, `formal/<area>/`, `formal/lean/CashFlux/<Area>*.lean`, `formal/lean/generate/<Area>.lean`, `docs/adr/kernel-api/<area>.txt` and the old screen of its page.
+- **A file that belongs to no area** (`appstate`, `uistate`, `i18n`, a shared pure package, `apphost`) is changed in small steps: read it again just before the edit, change only your lines, make sure the tree builds, and commit it straight away. Never leave it half changed.
+- **Keep the tree building** for the others. New code goes into your own package first. Switch the old screen over at the end, in one go.
+- If the build breaks in a file you do not own, its owner is in the middle of something. Work on something else and look again a few minutes later. Do not repair or revert it.
+- **Commit with `scripts/port-commit.sh <message file> <path>...`**. It lets one agent commit at a time, commits only your paths, runs every gate and test on that commit in a clean tree, and pushes. If something fails it takes the commit back and leaves your files alone. It needs a few minutes: run it in the background.
+- No `git stash`, `checkout`, `switch`, `reset`, `clean`, `add`, `commit --amend` or `rebase`. They act on other people's work.
+- `docs/port/screens-budget.json` is lowered by the coordinator. `kernelgate -area x -update` leaves it alone.
 
 ## Tools
 

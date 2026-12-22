@@ -1,0 +1,47 @@
+The exported API of internal/kernel/apphost. Written by: go run ./tools/kernelgate -update
+
+func New(app *appstate.App, options Options) (*Host, error)
+type Host struct {
+Kernel*kernel.Kernel
+
+Accountsaccounts.API
+Activityactivity.API
+Adminadmin.API
+Allocationallocation.API
+Artifactsartifacts.API
+Assistantassistant.API
+Budgetsbudgets.API
+Categoriescategories.API
+Creditcredit.API
+Dashboarddashboard.API
+Debtdebt.API
+Documentsdocuments.API
+Duplicatesduplicates.API
+Eventsevents.API
+FixPlanfixplan.API
+Goalsgoals.API
+Healthhealth.API
+Helphelp.API
+Householdhousehold.API
+Investmentsinvestments.API
+Loansloans.API
+NetWorthnetworth.API
+Notificationsnotifications.API
+Pagespages.API
+Planningplanning.API
+Recurringrecurring.API
+Reportsreports.API
+Rulesrules.API
+Settingssettings.API
+Setupsetup.API
+Studiostudio.API
+Taskstasks.API
+Transactionstransactions.API
+Workflowsworkflows.API
+}
+type Options struct {
+// MemberID returns the id of the member using the app, or "" when none is chosen.
+MemberIDfunc() string
+// Observers are told about each commit after the App itself.
+Observers[]kernel.Observer
+}

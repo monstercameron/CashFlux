@@ -6,7 +6,9 @@
 //
 //	go run ./tools/kernelgate          every gate
 //	go run ./tools/kernelgate -quick   everything but the TLA+ and Lean checks
-//	go run ./tools/kernelgate -update  rewrite the API listing and the screens budget
+//	go run ./tools/kernelgate -update  rewrite the API listings, the test numbers and the screens budget
+//	go run ./tools/kernelgate -area accounts,rules
+//	                                   the core and these areas only, while others are at work
 //
 // The TLA+ gate needs Java and tla2tools.jar, the Lean gate needs lake. They are looked for in
 // ~/tools/tla and ~/tools/lean, then on PATH; TLA_HOME and LEAN_HOME override the folders.
@@ -28,7 +30,11 @@ type gate struct {
 
 func main() {
 	quick := flag.Bool("quick", false, "skip the TLA+ and Lean gates")
-	update := flag.Bool("update", false, "rewrite the API listing and the screens budget")
+	update := flag.Bool("update", false, "rewrite the API listings, the test numbers and the screens budget")
+	flag.Func("area", "check only the core and these areas, separated by commas", func(value string) error {
+		only = strings.Split(value, ",")
+		return nil
+	})
 	flag.Parse()
 
 	gates := []gate{

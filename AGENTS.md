@@ -80,8 +80,10 @@ screens budget, vet, tests and coverage (90%), TLA+, Lean. Never weaken, skip or
 9. **Stay in your lane.** Edit only the areas you were given. `internal/kernel/*.go`, `apphost` apart from
    your own lines, `kerneltest`, `tools/kernelgate`, the ADR and the design language belong to the
    coordinator. If you need a change there, say so in your report.
-10. **While several agents work at once**, leave `CHANGELOG.md` and `DEVLOG.md` to the coordinator and
-    put your entries in your report. Push to your own branch, never to `main` or the port branch.
+10. **Several agents share one checkout.** Read "Working at the same time" in the ADR. Commit only with
+    `scripts/port-commit.sh`, which checks the commit in a clean tree and pushes it. Never switch
+    branches, stash, reset, clean, or stage by hand. Leave `CHANGELOG.md` and `DEVLOG.md` to the
+    coordinator and put your entries in your report.
 
 ## Stack & layout
 

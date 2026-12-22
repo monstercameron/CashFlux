@@ -1,30 +1,14 @@
 /-
 SPDX-License-Identifier: MIT
 
-Writes the inputs and results the Go tests compare against. Run it with
-`lake env lean --run Vectors.lean <directory>`; tools/kernelgate does.
+Writes the inputs and results the Go tests compare against. Each area has its own file here.
+Run one with `lake env lean --run generate/Core.lean <directory>`; tools/kernelgate does.
 -/
-import CashFlux
+import CashFlux.Conversion
+import CashFlux.Allocation
+import CashFlux.Testing
 
-open CashFlux
-
-/-- A small deterministic generator, so the files are the same on every run. -/
-def next (seed : Nat) : Nat := (seed * 6364136223846793005 + 1442695040888963407) % 2 ^ 64
-
-/-- A number below `2 ^ bits`, with the size spread over all bit lengths. -/
-def draw (seed bits : Nat) : Nat := (seed / 2 ^ 8) % 2 ^ ((seed / 2 ^ 56) % (bits + 1))
-
-def randoms (seed count : Nat) : List Nat := Id.run do
-  let mut s := seed
-  let mut out := #[]
-  for _ in [0:count] do
-    s := next s
-    out := out.push s
-  return out.toList
-
-def fits (n : Int) : Bool := -(2 ^ 63) ≤ n && n < 2 ^ 63
-
-def edges : List Int := [0, 1, -1, 2, 3, -5, 99, 100, 101, 2 ^ 63 - 1, -(2 ^ 63)]
+open CashFlux CashFlux.Testing
 
 /-- amount, numerator, denominator, result -/
 def conversions : List String :=
@@ -51,9 +35,5 @@ def allocations : List String :=
       some s!"{a}\t{show' ws}\t{show' (Allocation.allocate a ws)}"
 
 def main (args : List String) : IO Unit := do
-  let dir : System.FilePath := args.headD "vectors"
-  IO.FS.createDirAll dir
-  let write (name : String) (lines : List String) :=
-    IO.FS.withFile (dir / name) .write fun h => h.write ("\n".intercalate lines ++ "\n").toUTF8
-  write "convert.tsv" conversions
-  write "allocate.tsv" allocations
+  write args "convert.tsv" conversions
+  write args "allocate.tsv" allocations

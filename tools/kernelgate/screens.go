@@ -36,7 +36,7 @@ func checkScreens(update bool) (string, []string) {
 			total += n
 		}
 	}
-	if update {
+	if update && len(only) == 0 {
 		data, err := json.MarshalIndent(counts, "", "  ")
 		if err == nil {
 			err = os.WriteFile(screensBudget, append(data, '\n'), 0o644)
