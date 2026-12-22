@@ -5,6 +5,8 @@
 package ai
 
 import (
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -13,7 +15,7 @@ import (
 )
 
 // Only aiprovider knows the address of OpenAI, so that nobody can send there past the settings. The
-// server has its own configuration, and texts may name it.
+// server has its own configuration, and texts may name it: those of i18n, and the copy files of pages, which can do nothing but hold texts.
 func TestNobodyElseKnowsTheAddress(t *testing.T) {
 	allowed := map[string]bool{"aiprovider": true, "server": true, "i18n": true}
 	for _, root := range []string{"..", filepath.Join("..", "..", "cmd")} {
@@ -38,7 +40,7 @@ func TestNobodyElseKnowsTheAddress(t *testing.T) {
 				return err
 			}
 			for _, line := range strings.Split(string(text), "\n") {
-				if code, _, _ := strings.Cut(line, "// "); strings.Contains(code, "api.openai.com") {
+				if code, _, _ := strings.Cut(line, "// "); strings.Contains(code, "api.openai.com") && !onlyTexts(t, path) {
 					t.Errorf("%s names the address of OpenAI: %s", path, strings.TrimSpace(line))
 				}
 			}
@@ -48,4 +50,21 @@ func TestNobodyElseKnowsTheAddress(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// onlyTexts reports whether a file is one with the wording of a page: it imports nothing that could send.
+func onlyTexts(t *testing.T, path string) bool {
+	if !strings.Contains(filepath.ToSlash(path), "/webui/pages/") || !strings.HasPrefix(filepath.Base(path), "copy") {
+		return false
+	}
+	file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, imported := range file.Imports {
+		if name := imported.Path.Value; name != `"maps"` && name != `"github.com/monstercameron/GoWebFrameWerks/i18n"` {
+			return false
+		}
+	}
+	return true
 }
