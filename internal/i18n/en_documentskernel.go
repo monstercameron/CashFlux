@@ -25,6 +25,11 @@ var documentsKernelKeys = Catalog{
 	"documents.problem.key":     "The AI service refused your key.%.0[1]s",
 	"documents.problem.limit":   "This month's limit for the AI service is reached.%.0[1]s",
 	"documents.problem.answer":  "The AI service could not read this file. A sharper picture may help.%.0[1]s",
+	"documents.problem.credit":  "Your account with the AI service has no credit left. The file waits here.%.0[1]s",
+	"documents.problem.busy":    "The AI service is busy or has trouble. Try again in a few minutes. The file waits here.%.0[1]s",
+	// Off, an address, a key or a model.
+	"documents.problem.settings": "The AI service can't be used the way it is set up. Look at AI in Settings. The file waits here.%.0[1]s",
+	"documents.problem.service":  "The AI service did not answer as it should. Try again later. The file waits here.%.0[1]s",
 
 	"documents.problem.choice":   "That is not one of the choices any more.",
 	"documents.problem.columns":  "Choose the columns for the day, the text and the amount.",

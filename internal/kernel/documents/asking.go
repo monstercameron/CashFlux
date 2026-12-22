@@ -24,8 +24,8 @@ type Reader interface {
 	// Terms says who would get a request, what that costs, and why it cannot be sent now. It sends
 	// nothing.
 	Terms(ctx context.Context, request Request) (Terms, error)
-	// Send sends a request once and returns the text of the answer. It fails with ErrOffline, ErrKey
-	// or ErrLimit where that is why.
+	// Send sends a request once and returns the text of the answer. It fails with one of the errors below
+	// where that is why, and with any other one when the service did not answer as it should.
 	Send(ctx context.Context, request Request) (string, error)
 }
 
@@ -51,9 +51,12 @@ type Terms struct {
 
 // The reasons why a Reader could not send a request.
 var (
-	ErrOffline = errors.New("documents: there is no connection")
-	ErrKey     = errors.New("documents: the service refused the key")
-	ErrLimit   = errors.New("documents: the limit for this month is reached")
+	ErrOffline  = errors.New("documents: there is no connection")
+	ErrKey      = errors.New("documents: the service refused the key")
+	ErrLimit    = errors.New("documents: the limit for this month is reached")
+	ErrCredit   = errors.New("documents: the account at the service has no credit left")
+	ErrBusy     = errors.New("documents: the service is busy or in trouble")
+	ErrSettings = errors.New("documents: the settings do not allow the request, or name a model that cannot be used")
 )
 
 // agreedFor is how long an agreement can be used.
@@ -194,6 +197,7 @@ func (s service) ReadWithService(ctx context.Context, importID string, agreed Ag
 		return Outcome{}, refuse("", ProblemAgreed)
 	}
 	var a asked
+	var blocked Blocked
 	for _, ask := range []Ask{AskRead, AskCategories} {
 		found, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (asked, error) { return s.asking(r, importID, ask) })
 		if err != nil {
@@ -201,11 +205,14 @@ func (s service) ReadWithService(ctx context.Context, importID string, agreed Ag
 		}
 		// The service can have been changed in Settings since.
 		if terms, err := s.reader.Terms(ctx, found.Request); err == nil && found.what(terms) == what {
-			a = found
+			a, blocked = found, terms.Blocked
 		}
 	}
 	if a.in == nil {
 		return Outcome{}, refuse("", ProblemAgreed)
+	}
+	if blocked != "" { // since it was offered
+		return Outcome{}, refuse("file", blocked.problem(), a.Name)
 	}
 	answer, err := s.reader.Send(ctx, a.Request)
 	if err != nil {
@@ -232,12 +239,25 @@ func notRead(ctx context.Context, err error, file string) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	for kind, code := range map[error]string{ErrOffline: ProblemOffline, ErrKey: ProblemKey, ErrLimit: ProblemLimit} {
+	for kind, code := range map[error]string{
+		ErrOffline: ProblemOffline, ErrKey: ProblemKey, ErrLimit: ProblemLimit, ErrCredit: ProblemCredit, ErrBusy: ProblemBusy, ErrSettings: ProblemSettings,
+	} {
 		if errors.Is(err, kind) {
 			return refuse("file", code, file)
 		}
 	}
-	return refuse("file", ProblemAnswer, file)
+	return refuse("file", ProblemService, file)
+}
+
+// problem is why a request is not sent any more.
+func (b Blocked) problem() string {
+	switch b {
+	case BlockedLimit:
+		return ProblemLimit
+	case BlockedOffline:
+		return ProblemOffline
+	}
+	return ProblemSettings // there is no key, or AI is off
 }
 
 // categorize sets the categories that a service suggests, where there is still none.

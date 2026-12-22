@@ -38,10 +38,12 @@ const ProblemAgreed
 const ProblemAmount
 const ProblemAnswer
 const ProblemBackup
+const ProblemBusy
 const ProblemCategory
 const ProblemChanged
 const ProblemChoice
 const ProblemColumns
+const ProblemCredit
 const ProblemCurrency
 const ProblemDamaged
 const ProblemDay
@@ -58,6 +60,8 @@ const ProblemLocked
 const ProblemOffline
 const ProblemOld
 const ProblemOpen
+const ProblemService
+const ProblemSettings
 const ProblemSize
 const ProblemText
 const QuestionAccount
@@ -345,8 +349,8 @@ type Reader interface {
 // Terms says who would get a request, what that costs, and why it cannot be sent now. It sends
 // nothing.
 Terms(ctx context.Context, request Request) (Terms, error)
-// Send sends a request once and returns the text of the answer. It fails with ErrOffline, ErrKey
-// or ErrLimit where that is why.
+// Send sends a request once and returns the text of the answer. It fails with one of the errors below
+// where that is why, and with any other one when the service did not answer as it should.
 Send(ctx context.Context, request Request) (string, error)
 }
 type ReceiptLine struct {
@@ -447,6 +451,9 @@ KindKind
 // Done is how many finished imports to return at most. 0 returns 25.
 Doneint
 }
+var ErrBusy
+var ErrCredit
 var ErrKey
 var ErrLimit
 var ErrOffline
+var ErrSettings

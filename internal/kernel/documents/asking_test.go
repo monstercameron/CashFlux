@@ -128,12 +128,33 @@ func TestAnAgreementHoldsForOneService(t *testing.T) {
 	}
 }
 
+// The limit was reached, the connection lost or AI switched off after somebody agreed.
+func TestNothingIsSentThatIsBlockedMeanwhile(t *testing.T) {
+	h, s := newHome(t).withService()
+	if _, err := h.s.Read(t.Context(), "photo", File{Name: "receipt.png", MIME: "image/png", Data: picture}); err != nil {
+		t.Fatal(err)
+	}
+	for blocked, code := range map[Blocked]string{BlockedLimit: ProblemLimit, BlockedOffline: ProblemOffline, BlockedKey: ProblemSettings} {
+		s.terms.Blocked = ""
+		agreed := h.offer("photo", AskRead).Agreed
+		s.terms.Blocked = blocked
+		_, err := h.s.ReadWithService(t.Context(), "photo", agreed)
+		refused(t, err, code)
+	}
+	if len(s.got) != 0 || !h.review("photo").Unread {
+		t.Errorf("%d requests were sent", len(s.got))
+	}
+}
+
 func TestAFailedServiceLeavesTheImport(t *testing.T) {
 	h, s := newHome(t).withService()
 	if _, err := h.s.Read(t.Context(), "photo", File{Name: "receipt.png", MIME: "image/png", Data: picture}); err != nil {
 		t.Fatal(err)
 	}
-	for code, err := range map[string]error{ProblemOffline: ErrOffline, ProblemKey: ErrKey, ProblemLimit: ErrLimit, ProblemAnswer: errors.New("broken")} {
+	for code, err := range map[string]error{
+		ProblemOffline: ErrOffline, ProblemKey: ErrKey, ProblemLimit: ErrLimit, ProblemCredit: ErrCredit, ProblemBusy: ErrBusy, ProblemSettings: ErrSettings,
+		ProblemService: errors.New("broken"),
+	} {
 		s.err = err
 		_, got := h.s.ReadWithService(t.Context(), "photo", h.offer("photo", AskRead).Agreed)
 		refused(t, got, code)

@@ -473,6 +473,12 @@ const (
 	ProblemKey     = "documents.problem.key"    // the service refused the key
 	ProblemLimit   = "documents.problem.limit"  // for this month
 	ProblemAnswer  = "documents.problem.answer" // it answered nothing that can be used
+	ProblemCredit  = "documents.problem.credit" // the account at the service has none left
+	ProblemBusy    = "documents.problem.busy"   // for a while
+	// ProblemSettings: AI is off, or its address, key or model cannot be used as it is set.
+	ProblemSettings = "documents.problem.settings"
+	// ProblemService: it did not answer as it should, and nobody knows more.
+	ProblemService = "documents.problem.service"
 )
 
 // The problems of a review and of an import.
