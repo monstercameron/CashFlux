@@ -64,6 +64,9 @@ func ListInput[T any](model *validate.TypedForm[T], field widgets.Field, get fun
 	typed := validate.RegisterFieldEqual(model, field.Name, rx.NewLens(get, set), slices.Equal[[]string])
 	field.Options = options
 	field.Render = func(ctx context.Context, b widgets.FieldBinding) h.Node {
+		if isReading(ctx) {
+			return h.T(labelsOf(ctx, options, readList(b.Value.Peek())))
+		}
 		chosen := kit.NewList(readList(b.Value.Peek())...)
 		rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(readList(b.Value.Get(t))) })
 		choose := func(values []string) { b.Set(writeList(values)) }

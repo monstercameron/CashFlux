@@ -32,6 +32,9 @@ const Free PickOption = iota
 // picks another one or the kernel refuses it.
 func PickInput[T any](model *validate.TypedForm[T], field widgets.Field, get func(T) string, set func(*T, string), options func(context.Context, T) ([]kit.Option, error), how ...PickOption) widgets.FormField[T] {
 	field.Render = func(ctx context.Context, b widgets.FieldBinding) h.Node {
+		if isReading(ctx) {
+			return pickedText(ctx, b.Value.Peek(), func(ctx context.Context) ([]kit.Option, error) { return options(ctx, model.Peek()) })
+		}
 		found := rx.NewResource(ctx, func(ctx context.Context) ([]kit.Option, error) {
 			return options(ctx, model.Peek())
 		}, rx.WithKeepPrevious[[]kit.Option]())

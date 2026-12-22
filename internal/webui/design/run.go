@@ -5,6 +5,7 @@ package design
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
@@ -27,6 +28,10 @@ const undoFor = 8 * time.Second
 type Command struct {
 	runtime *Runtime
 	busy    *rx.Signal[bool]
+
+	mu      sync.Mutex
+	running bool
+	waiting []RunOpts
 }
 
 // NewCommand returns a Command owned by the part of the page at ctx.
@@ -50,30 +55,66 @@ type RunOpts struct {
 	Invalid func([]kernel.Problem)
 	// Conflict runs when somebody else changed the record. Without it a message says so.
 	Conflict func()
-	// Final leaves out Undo, for a change that cannot be taken back.
+	// Final leaves out Undo, for a change that cannot be taken back. Done is then shown even when no
+	// record changed: a new PIN is kept outside the records.
 	Final bool
 }
 
 // Run starts the command unless it is already running, so pressing twice does nothing twice.
-func (c *Command) Run(o RunOpts) {
-	if c.busy.Peek() {
+func (c *Command) Run(o RunOpts) { c.start(o, false) }
+
+// Queue runs the command after the ones before it, for ticking quickly down a list. One that fails
+// says so and does not hold up the others.
+func (c *Command) Queue(o RunOpts) { c.start(o, true) }
+
+func (c *Command) start(o RunOpts, waits bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.running {
+		if waits {
+			c.waiting = append(c.waiting, o)
+		}
 		return
 	}
+	c.running = true
 	c.busy.Set(true)
 	app.Go(c.runtime.app, func(ctx context.Context) {
-		receipt, err := o.Do(ctx)
-		c.busy.Set(false)
-		if err != nil {
-			c.explain(o, err)
-			return
-		}
-		if o.Then != nil {
-			o.Then(receipt)
-		}
-		if receipt.Changed() && !o.Done.Zero() {
-			c.confirm(o, receipt)
+		for more := true; more; {
+			receipt, err := o.Do(ctx)
+			var next RunOpts
+			next, more = c.next()
+			c.report(o, receipt, err)
+			o = next
 		}
 	})
+}
+
+// next returns the command that waits, or ends the run. It comes before the report, so that what
+// follows a success may start a command of its own.
+func (c *Command) next() (RunOpts, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.waiting) > 0 {
+		next := c.waiting[0]
+		c.waiting = c.waiting[1:]
+		return next, true
+	}
+	c.running = false
+	c.busy.Set(false)
+	return RunOpts{}, false
+}
+
+func (c *Command) report(o RunOpts, receipt kernel.Receipt, err error) {
+	if err != nil {
+		c.explain(o, err)
+		return
+	}
+	if o.Then != nil {
+		o.Then(receipt)
+	}
+	if (receipt.Changed() || o.Final) && !o.Done.Zero() {
+		c.confirm(o, receipt)
+	}
 }
 
 // Submit runs a command for widgets.Form, which waits for it, keeps the person's input when it
@@ -90,26 +131,25 @@ func (c *Command) Submit(ctx context.Context, o RunOpts) error {
 		}
 		return errors.New(c.runtime.Problem(err))
 	}
-	if o.Then != nil {
-		o.Then(receipt)
-	}
-	if receipt.Changed() && !o.Done.Zero() {
-		c.confirm(o, receipt)
-	}
+	c.report(o, receipt, nil)
 	return nil
 }
 
-// fieldErrors is the shape widgets.Form reads rejected inputs from.
-type fieldErrors map[string]string
+// fieldErrors is the shape widgets.Form reads rejected inputs from. The first of them stands for
+// all where there are no fields to show them at.
+type fieldErrors struct {
+	first   string
+	byField map[string]string
+}
 
-func (e fieldErrors) Error() string                  { return "the input was rejected" }
-func (e fieldErrors) FieldErrors() map[string]string { return e }
+func (e fieldErrors) Error() string                  { return e.first }
+func (e fieldErrors) FieldErrors() map[string]string { return e.byField }
 
 func (c *Command) fieldErrors(invalid *kernel.InvalidError) error {
-	out := make(fieldErrors, len(invalid.Problems))
+	out := fieldErrors{first: c.runtime.Problem(invalid), byField: make(map[string]string, len(invalid.Problems))}
 	for _, p := range invalid.Problems {
-		if out[p.Field] == "" {
-			out[p.Field] = c.runtime.Problem(&kernel.InvalidError{Problems: []kernel.Problem{p}})
+		if out.byField[p.Field] == "" {
+			out.byField[p.Field] = c.runtime.Problem(&kernel.InvalidError{Problems: []kernel.Problem{p}})
 		}
 	}
 	return out

@@ -22,15 +22,20 @@ import (
 // same as zero. currency names the currency of the record as it stands, so the field follows a
 // currency chosen in the same form: what was typed stays and is read again in the new one.
 func AmountInput[T any](model *validate.TypedForm[T], field widgets.Field, get func(T) *money.Money, set func(*T, *money.Money), currencyOf func(T) string) widgets.FormField[T] {
-	read := func(text string) (*money.Money, kit.Text) {
-		code := currencyOf(model.Peek())
-		amount, wrong := readAmount(text, code)
-		return new(money.New(amount, code)), wrong
-	}
-	return numberInput(model, field, get, set, notation[money.Money]{
-		read: read, write: func(m money.Money) string { return writeAmount(m.Amount, m.Currency) }, keypad: "decimal",
+	return numberInput(model, field, get, set, amounts(model, currencyOf))
+}
+
+// amounts is how money is written in the currency of a record.
+func amounts[T any](model *validate.TypedForm[T], currencyOf func(T) string) notation[money.Money] {
+	return notation[money.Money]{
+		read: func(text string) (*money.Money, kit.Text) {
+			code := currencyOf(model.Peek())
+			amount, wrong := readAmount(text, code)
+			return new(money.New(amount, code)), wrong
+		},
+		write: func(m money.Money) string { return writeAmount(m.Amount, m.Currency) }, keypad: "decimal",
 		unit: func(t *rx.Track) string { return currency.Symbol(currencyOf(model.Value(t))) },
-	})
+	}
 }
 
 // NumberInput returns a form field for a whole number. An empty field is nil.
@@ -51,6 +56,7 @@ type notation[V any] struct {
 	keypad string            // of a phone: "numeric" or "decimal"
 	unit   rx.Getter[string] // shown before the number; it may change with the record
 	suffix kit.Text
+	unseen bool // the label is only read out, because the words beside the field say it
 }
 
 func wholeNumbers(read func(string) (int64, kit.Text), write func(int64) string, keypad string, suffix kit.Text) notation[int] {
@@ -102,10 +108,17 @@ func numberInput[T any, V comparable](model *validate.TypedForm[T], field widget
 		prefix, reread = kit.Fn(n.unit), rereadWith(n.unit)
 	}
 	field.Render = func(ctx context.Context, b widgets.FieldBinding) h.Node {
+		if isReading(ctx) {
+			return h.T(withUnit(ctx, prefix.Resolve(ctx), b.Value.Peek(), n.suffix))
+		}
 		reread(ctx, b)
 		wrong := rx.NewEqual(kit.Text{}, nil)
+		common, label := controlOf(b), b.Label
+		if n.unseen {
+			common.AriaLabel, label = label, kit.Text{}
+		}
 		return kit.TextField(ctx, kit.TextFieldOpts{
-			Common: controlOf(b), Label: b.Label, Placeholder: field.Placeholder, Required: field.Required,
+			Common: common, Label: label, Placeholder: field.Placeholder, Required: field.Required,
 			Value: mirror(ctx, b.Value), Prefix: prefix, Suffix: n.suffix, InputMode: n.keypad, Autocomplete: "off", NoSpellcheck: true,
 			Invalid: func(t *rx.Track) bool { return !b.Error(t).Zero() || !wrong.Get(t).Zero() },
 			Error:   kit.Fn(func(t *rx.Track) string { return firstOf(b.Error(t), wrong.Get(t)).Getter(ctx)(t) }),
