@@ -16,7 +16,7 @@ func TestAnAnswerThatDoesNotFitIsRefused(t *testing.T) {
 		"sum":          {Price: 1, Now: math.MaxInt64, Usual: 1, Months: 1},
 		"kept":         {Price: 1, Now: math.MinInt64, Keep: 1},
 		"left":         {Price: math.MaxInt64, Now: -2},
-		"goals":        {Price: 1, Goals: []Goal{{math.MaxInt64, math.MaxInt64}, {1, 1}}, Months: 1},
+		"goals":        {Price: 1, Goals: []Goal{{Each: math.MaxInt64, Left: math.MaxInt64}, {Each: 1, Left: 1}}, Months: 1},
 	} {
 		if _, err := Ask(q); !errors.Is(err, money.ErrOverflow) {
 			t.Errorf("%s: %v", name, err)

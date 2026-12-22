@@ -248,13 +248,13 @@ type Drawdown struct {
 // is not available to compound through the year it is spent, and assuming
 // otherwise is the mirror of the end-of-year contribution convention above.
 //
-// Known is false for spending that is not positive, a horizon or start outside
+// Known is false for spending below zero, a horizon or start outside
 // the bounds, a negative balance, or assumptions that support no projection.
 func RunDrawdown(s Spending, a Assumptions) Drawdown {
 	refused := Drawdown{Assumptions: a}
 	rates, ok := a.path()
 	if !ok || s.HorizonYears <= 0 || s.HorizonYears > MaxYears || s.YearsUntil < 0 || s.YearsUntil > MaxYears ||
-		s.AnnualMinor <= 0 || s.BalanceMinor < 0 {
+		s.AnnualMinor < 0 || s.BalanceMinor < 0 {
 		return refused
 	}
 	d := Drawdown{Assumptions: a, Known: true, Years: make([]Year, 0, s.HorizonYears+1)}

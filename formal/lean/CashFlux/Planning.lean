@@ -6,12 +6,26 @@ Go: planning.ProjectChecked, internal/afford and internal/inflation.
 -/
 import CashFlux.Conversion
 import CashFlux.Retirement
+import CashFlux.SavingGrowth
 
 namespace CashFlux.Planning
 
-/-- What a balance earns in a month: a twelfth of the yearly rate `num / den`, while there is some. -/
+/-- The decimals of a month's growth. -/
+def unit : Nat := 10 ^ 30
+
+/-- What a balance earns in a month, while there is some: `num / den` is what a year brings, with what
+the months before have earned. `SavingGrowth.twelve_months` says how close twelve months come to it. -/
 def earned (num : Int) (den : Nat) (balance : Int) : Int :=
-  if 0 < balance then convert num (12 * den) balance else 0
+  if 0 < balance then convert ((SavingGrowth.monthly unit (den + num).toNat den : Nat) - (unit : Int)) unit balance else 0
+
+/-- **Without a return nothing is earned.** -/
+theorem no_return (den : Nat) (hd : 0 < den) (balance : Int) : earned 0 den balance = 0 := by
+  unfold earned
+  rw [show ((den : Int) + 0).toNat = den by omega, SavingGrowth.monthly_zero unit den hd, Int.sub_self]
+  have none : convert 0 unit balance = 0 := by
+    have := convert_zero 0 unit (Nat.pow_pos (by decide))
+    simpa [convert] using this
+  rw [none, ite_self]
 
 /-- **A debt does not shrink by itself.** -/
 theorem debt_earns_nothing (num : Int) (den : Nat) (balance : Int) (h : balance ≤ 0) :
@@ -94,6 +108,22 @@ theorem fits_first (have' : Nat → Int) (price : Int) (fuel month : Nat) (h : f
     price ≤ have' month ∧ ∀ earlier, earlier < month → have' earlier < price := by
   obtain ⟨a, _, c⟩ := Retirement.reach_first have' (fun _ => price) fuel 0 month h
   exact ⟨a, fun e he => c e (by omega) he⟩
+
+/-- The first month in which a price fits from a month on. -/
+def fitsFrom (have' : Nat → Int) (price : Int) (start fuel : Nat) : Option Nat :=
+  (fits (fun m => have' (start + m)) price fuel).map (start + ·)
+
+/-- **Looking from a month on finds the first month since then**, also when it fitted before it. -/
+theorem fits_from_first (have' : Nat → Int) (price : Int) (start fuel month : Nat)
+    (h : fitsFrom have' price start fuel = some month) :
+    start ≤ month ∧ price ≤ have' month ∧ ∀ m, start ≤ m → m < month → have' m < price := by
+  unfold fitsFrom at h
+  rw [Option.map_eq_some_iff] at h
+  obtain ⟨later, found, rfl⟩ := h
+  obtain ⟨a, b⟩ := fits_first _ price fuel later found
+  refine ⟨by omega, a, fun m lo hi => ?_⟩
+  have := b (m - start) (by omega)
+  simpa [show start + (m - start) = m by omega] using this
 
 /-- **A larger purchase is never easier to afford.** If it fits in a month, a smaller one fits then or
 earlier. -/

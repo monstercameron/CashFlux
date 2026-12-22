@@ -29,7 +29,8 @@ def plans : List String :=
     s!"{start}\t{returns}\t{monthly}\t{growth}\t{once}\t{at'}\t{signed (run (earned returns 10000) start moves)}"
 
 /-- free now, usual month, amount to keep, what a goal asks each month, for how many months, price,
-months; what is free then, and the first month it fits, or -1 -/
+months; what is free then, the first month it fits, or -1, how many months the goal waits, and the first
+month it fits from the month asked for on, or -1 -/
 def purchases : List String :=
   (randoms 67 1500).map fun s =>
     let now : Int := (draw (next s) 24 : Nat) - (draw (next (s + 1)) 20 : Nat)
@@ -39,9 +40,12 @@ def purchases : List String :=
     let asks := next (s + 6) / 2 ^ 20 % 30
     let price : Int := draw (next (s + 7)) 26 + 1
     let months := next (s + 8) / 2 ^ 20 % 25
-    let have' := free now usual keep fun m => each * (min m asks : Nat)
-    let first := match fits have' price 1201 with | some m => toString m | none => "-1"
-    s!"{now}\t{usual}\t{keep}\t{each}\t{asks}\t{price}\t{months}\t{have' months}\t{first}"
+    let wait := if s % 2 = 0 then 0 else next (s + 9) / 2 ^ 20 % 12
+    let have' := free now usual keep fun m => each * (min (m - wait) asks : Nat)
+    let shown := fun (m : Option Nat) => match m with | some m => toString m | none => "-1"
+    let first := shown (fits have' price 1201)
+    let onwards := shown (fitsFrom have' price months (1201 - months))
+    s!"{now}\t{usual}\t{keep}\t{each}\t{asks}\t{price}\t{months}\t{have' months}\t{first}\t{wait}\t{onwards}"
 
 /-- amount, inflation, years; what the amount is worth in today's money -/
 def prices : List String :=

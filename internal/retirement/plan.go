@@ -28,6 +28,8 @@ type Plan struct {
 	// today's money.
 	ContributionMinor int64 `json:"contribution,omitempty"`
 	SpendMinor        int64 `json:"spend,omitempty"`
+	// SpendsNothing tells a yearly spending of zero from one that nobody has given.
+	SpendsNothing bool `json:"spendsNothing,omitempty"`
 	// ReturnPct is the yearly growth. 0 is an answer, and nil means that nobody gave one.
 	ReturnPct *float64 `json:"returnPct,omitempty"` // float: a percentage, read exactly
 }

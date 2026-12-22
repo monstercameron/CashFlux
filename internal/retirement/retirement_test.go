@@ -187,13 +187,18 @@ func TestDrawdownRefusesBadInputs(t *testing.T) {
 		horizon int
 		a       Assumptions
 	}{
-		{"no withdrawal", 0, 30, std},
 		{"negative withdrawal", -100, 30, std},
 		{"no horizon", 100, 0, std},
 		{"impossible return", 100, 30, Assumptions{ReturnPct: -150}},
 	} {
 		if got := RunDrawdown(Spending{BalanceMinor: 100000000, AnnualMinor: c.draw, HorizonYears: c.horizon}, c.a); got.Known {
 			t.Errorf("%s: reported a known drawdown", c.name)
+		}
+	}
+	// Whoever spends nothing never runs out, also with nothing.
+	for _, balance := range []int64{0, 100000000} {
+		if got := RunDrawdown(Spending{BalanceMinor: balance, HorizonYears: 30}, std); !got.Known || got.Depleted || got.LastsYears != 30 || got.EndingRealMinor < balance {
+			t.Errorf("nothing spent of %d: %+v", balance, got)
 		}
 	}
 }
@@ -274,5 +279,29 @@ func TestResultsCarryTheirAssumptions(t *testing.T) {
 	bad := Project(1000, 100, 0, std)
 	if bad.Assumptions != std {
 		t.Errorf("a refused projection dropped its assumptions: %+v", bad.Assumptions)
+	}
+}
+
+// Amounts that do not fit are unknown. They never come back as a wrong number.
+func TestAmountsThatDoNotFitAreUnknown(t *testing.T) {
+	most := int64(1<<63 - 1)
+	steep := Assumptions{ReturnPct: 100, InflationPct: 100}
+	if p := Project(most, 0, 5, steep); p.Known || p.GrowthMinor() != 0 {
+		t.Errorf("a balance beyond every number is known: %+v", p)
+	}
+	if p := Project(0, most/2, 5, Assumptions{}); p.Known {
+		t.Errorf("payments beyond every number are known: %+v", p)
+	}
+	if d := RunDrawdown(Spending{BalanceMinor: most, AnnualMinor: 1, HorizonYears: 5}, steep); d.Known {
+		t.Errorf("growth beyond every number is known: %+v", d)
+	}
+	if d := RunDrawdown(Spending{BalanceMinor: most, AnnualMinor: most/2 + 2, HorizonYears: 5}, Assumptions{InflationPct: 100}); d.Known {
+		t.Errorf("spending beyond every number is known: %+v", d)
+	}
+	if n, ok := FIRENumber(most, 1); ok {
+		t.Errorf("FIRENumber = %d", n)
+	}
+	if n, ok := YearsToFI(1, 1, most, steep); ok {
+		t.Errorf("YearsToFI = %d", n)
 	}
 }

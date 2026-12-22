@@ -173,8 +173,8 @@ func TestReturnAppliesToTheOpeningBalanceNotTheClosingOne(t *testing.T) {
 	p := domain.Plan{HorizonMonths: 1, StartBalance: 1_200_000, AnnualReturnPct: 12,
 		Items: []domain.PlanItem{recItem("deposit", 1_000_000)}}
 	curve := curveOf(t, p)
-	// 1% of the opening 1,200,000 is 12,000, then the deposit lands.
-	if curve[0] != 1_200_000+12_000+1_000_000 {
+	// The twelfth root of 1.12 is 1.00948879, so the opening 1,200,000 earns 11,387; then the deposit lands.
+	if curve[0] != 1_200_000+11_387+1_000_000 {
 		t.Errorf("month 1 = %d, want the return on the OPENING balance only", curve[0])
 	}
 }
@@ -191,15 +191,18 @@ func TestANegativeBalanceEarnsNothing(t *testing.T) {
 	}
 }
 
-func TestReturnCompoundsAcrossMonths(t *testing.T) {
-	p := domain.Plan{HorizonMonths: 2, StartBalance: 1_000_000, AnnualReturnPct: 12}
+// A year brings the percentage that was typed, and not more. It used to bring 12.68% (#687).
+func TestTwelveMonthsBringTheYearlyReturn(t *testing.T) {
+	p := domain.Plan{HorizonMonths: 24, StartBalance: 100_000_000, AnnualReturnPct: 12}
 	curve := curveOf(t, p)
-	if curve[0] != 1_010_000 {
-		t.Errorf("month 1 = %d, want 1010000", curve[0])
+	if curve[0] != 100_948_879 {
+		t.Errorf("month 1 = %d, want 100948879", curve[0])
 	}
-	// The second month earns on the first month's result, not on the start.
-	if curve[1] != 1_020_100 {
-		t.Errorf("month 2 = %d, want 1020100 (compounded)", curve[1])
+	// Every month is rounded once, so a year can be off by a few cents.
+	for month, want := range map[int]int64{12: 112_000_000, 24: 125_440_000} {
+		if got := curve[month-1]; got < want-12 || got > want+12 {
+			t.Errorf("month %d = %d, want about %d", month, got, want)
+		}
 	}
 }
 

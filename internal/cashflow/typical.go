@@ -33,6 +33,8 @@ type TypicalMonth struct {
 type MonthFlow struct {
 	From, To         time.Time
 	Income, Spending money.Money
+	// Cost is the month's part of TypicalMonth.Cost.
+	Cost money.Money
 }
 
 // Known reports whether there was a month to look at.
@@ -61,14 +63,13 @@ func Typical(transactions []domain.Transaction, accounts []domain.Account, rates
 		if flow.Income, flow.Spending, err = ledger.PeriodTotals(counted, month, next, rates); err != nil {
 			return TypicalMonth{}, err
 		}
-		_, cost, err := ledger.PeriodTotals(paid, month, next, rates)
-		if err != nil {
+		if _, flow.Cost, err = ledger.PeriodTotals(paid, month, next, rates); err != nil {
 			return TypicalMonth{}, err
 		}
 		for _, sum := range []struct {
 			to  *money.Money
 			add money.Money
-		}{{&out.Income, flow.Income}, {&out.Spending, flow.Spending}, {&out.Cost, cost}} {
+		}{{&out.Income, flow.Income}, {&out.Spending, flow.Spending}, {&out.Cost, flow.Cost}} {
 			if *sum.to, err = sum.to.Add(sum.add); err != nil {
 				return TypicalMonth{}, err
 			}

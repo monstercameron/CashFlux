@@ -108,6 +108,8 @@ type Result struct {
 	// SuccessRatePct is the share of futures in which the money lasted the whole
 	// horizon.
 	SuccessRatePct float64
+	// Successes is how many futures those are.
+	Successes int
 	// MedianEndingMinor, P10EndingMinor and P90EndingMinor describe the spread of
 	// outcomes.
 	//
@@ -196,6 +198,7 @@ func Run(startMinor, annualSpendMinor int64, years int, cfg Config) (Result, boo
 	slices.Sort(endings)
 	return Result{
 		SuccessRatePct:     float64(successes) / float64(c.Iterations) * 100,
+		Successes:          successes,
 		MedianEndingMinor:  percentile(endings, 50),
 		P10EndingMinor:     percentile(endings, 10),
 		P90EndingMinor:     percentile(endings, 90),

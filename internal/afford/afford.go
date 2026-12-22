@@ -26,8 +26,12 @@ const Never = -1
 // ErrInvalid means that a question has a negative price, reserve, goal or month, or looks too far ahead.
 var ErrInvalid = errors.New("afford: invalid question")
 
-// Goal is money set aside each month until there is nothing left to save.
-type Goal struct{ Each, Left int64 }
+// Goal is money set aside each month until there is nothing left to save. Wait is how many months pass
+// before that starts: 0 is the coming month.
+type Goal struct {
+	Each, Left int64
+	Wait       int
+}
 
 // Question is a purchase somebody thinks about.
 type Question struct {
@@ -49,6 +53,9 @@ type Answer struct {
 	Fits bool
 	// First is the first month in which the price fits, or Never.
 	First int
+	// Next is the first month in which it fits from the month asked for on, or Never. It differs from
+	// First when goals ask for more than a month adds, so that a price fits now and not later.
+	Next int
 }
 
 // Ask answers a question. An error means that there is no answer, not that the purchase does not fit.
@@ -57,7 +64,7 @@ func Ask(q Question) (Answer, error) {
 		return Answer{}, ErrInvalid
 	}
 	for _, g := range q.Goals {
-		if g.Each < 0 || g.Left < 0 {
+		if g.Each < 0 || g.Left < 0 || g.Wait < 0 {
 			return Answer{}, fmt.Errorf("%w: a goal cannot ask for less than nothing", ErrInvalid)
 		}
 	}
@@ -65,7 +72,9 @@ func Ask(q Question) (Answer, error) {
 	if err != nil {
 		return Answer{}, err
 	}
-	a.First, err = q.first()
+	if a.First, err = q.first(0); err == nil {
+		a.Next, err = q.first(q.Months)
+	}
 	return a, err
 }
 
@@ -77,10 +86,10 @@ func (q Question) after(months int) (Answer, error) {
 		return Answer{}, fmt.Errorf("afford: usual months: %w", err)
 	}
 	for _, g := range q.Goals {
-		asked := g.Left
+		asked, times := g.Left, int64(max(months-g.Wait, 0))
 		// Compared by division, because the product may not fit.
-		if months == 0 || g.Each <= g.Left/int64(months) {
-			asked = g.Each * int64(months)
+		if times == 0 || g.Each <= g.Left/times {
+			asked = g.Each * times
 		}
 		if a.Goals, err = money.Add(a.Goals, asked); err != nil {
 			return Answer{}, fmt.Errorf("afford: goals: %w", err)
@@ -103,10 +112,10 @@ func (q Question) after(months int) (Answer, error) {
 	return a, nil
 }
 
-// first returns the first month in which the price fits. Goals can ask for more than a month adds
-// until they are reached, so every month is looked at.
-func (q Question) first() (int, error) {
-	for m := 0; m <= MaxMonths; m++ {
+// first returns the first month from one on in which the price fits. Goals can ask for more than a
+// month adds until they are reached, so every month is looked at.
+func (q Question) first(from int) (int, error) {
+	for m := from; m <= MaxMonths; m++ {
 		a, err := q.after(m)
 		switch {
 		case err != nil:
