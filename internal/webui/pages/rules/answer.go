@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: MIT
+
+package rules
+
+import (
+	"context"
+	"net/url"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel/rules"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+func (p *page) opening(ctx context.Context, t *rx.Track) *design.Opening {
+	if p.look(t).names {
+		names, _ := p.names.Get(t)
+		if names.Count == 0 {
+			return nil
+		}
+		return &design.Opening{Answer: []design.Sentence{design.SayCount("web.rules.answer.names", names.Count, number("names", names.Count))}}
+	}
+	s, ok := p.data.Get(t)
+	if !ok {
+		return nil
+	}
+	out := standing(s.Page)
+	for _, trouble := range s.Troubles {
+		out.Attention = append(out.Attention, p.attention(ctx, s, trouble))
+	}
+	return out
+}
+
+func number(name string, n int) design.Part {
+	return design.Figure(name, strconv.Itoa(n), design.Plain)
+}
+
+// standing says how well the rules cover the transactions.
+func standing(page rules.Page) *design.Opening {
+	now, out := page.Standing, &design.Opening{}
+	switch now.Case {
+	case rules.NoRules:
+		if ready := now.Ready; ready > 0 {
+			out.Answer = []design.Sentence{design.SayCount("web.rules.answer.none", ready, number("ready", ready))}
+		}
+		return out
+	case rules.Some:
+		out.Answer = []design.Sentence{design.SayCount("web.rules.answer.some", now.Counted, number("covered", now.Covered))}
+	default:
+		out.Answer = []design.Sentence{design.Say("web.rules.answer." + string(now.Case))}
+	}
+	if now.Uncategorized > 0 {
+		out.Answer = append(out.Answer, design.SayCount("web.rules.answer.open", now.Uncategorized, number("open", now.Uncategorized)))
+		days := url.Values{categoryKey: {"none"}, "from": {page.Since.Format(time.DateOnly)}, "to": {page.Today.Format(time.DateOnly)}}
+		out.Links = []widgets.Action{{ID: "uncategorized", Label: kit.Msg("web.rules.answer.show"), Href: "/transactions?" + days.Encode()}}
+	}
+	return out
+}
+
+// attention is a trouble with the action that settles it.
+func (p *page) attention(ctx context.Context, s sheet, trouble rules.Trouble) design.Attention {
+	out := design.Attention{ID: "trouble-" + trouble.RuleID, Tone: tone(trouble.Kind), Text: design.Say("web.rules.trouble."+string(trouble.Kind),
+		design.Word("rule", s.name(ctx, trouble.RuleID, trouble.Rule)), design.Word("other", s.name(ctx, trouble.OtherID, trouble.Other)))}
+	edit := panel{verb: editVerb, id: trouble.RuleID}.href()
+	switch trouble.Kind {
+	case rules.Hidden:
+		out.Action = widgets.Action{ID: "up", Label: kit.Msg("web.rules.fix.up"), OnClick: func() { p.move(trouble.RuleID, &trouble.OtherID) }}
+	case rules.Double:
+		out.Action = widgets.Action{ID: "delete", Label: kit.Msg("web.rules.fix.delete"), OnClick: func() { p.remove(trouble.RuleID) }}
+	case rules.Unreadable:
+		out.Action = widgets.Action{ID: "limit", Label: kit.Msg("web.rules.fix.limit"), Href: edit}
+	default:
+		out.Action = widgets.Action{ID: "choose", Label: kit.Msg("web.rules.fix.choose"), Href: edit}
+	}
+	if !s.CanEdit {
+		out.Action = widgets.Action{ID: "look", Label: kit.Msg("web.rules.fix.look"), Href: panel{verb: openVerb, id: trouble.RuleID}.href()}
+	}
+	return out
+}
+
+func tone(kind rules.TroubleKind) design.Tone {
+	if kind == rules.Hidden || kind == rules.Double {
+		return design.Watch
+	}
+	return design.Bad
+}
+
+// name is how a sentence calls a rule. One without a text is called by what it fits.
+func (s sheet) name(ctx context.Context, id, text string) string {
+	i := slices.IndexFunc(s.Rules, func(row rules.Row) bool { return row.ID == id })
+	if text != "" || i < 0 {
+		return text
+	}
+	return title(ctx, s.Rules[i])
+}

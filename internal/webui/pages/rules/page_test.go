@@ -1,0 +1,379 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package rules_test
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernel/rules"
+	"github.com/monstercameron/CashFlux/internal/money"
+	engine "github.com/monstercameron/CashFlux/internal/rules"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/rules"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+// day is a day of March 2026. Today is the 18th in every test.
+func day(n int) time.Time { return time.Date(2026, time.March, n, 0, 0, 0, 0, time.UTC) }
+
+func spent(id string, on int, payee, category string, cents int64) domain.Transaction {
+	return domain.Transaction{ID: id, AccountID: "bank", Date: day(on), Payee: payee, Desc: payee, CategoryID: category, Amount: money.New(-cents, "USD")}
+}
+
+func uber() engine.Rule { return engine.Rule{ID: "uber", Match: "Uber", SetCategoryID: "ride"} }
+
+func shell() engine.Rule {
+	return engine.Rule{ID: "shell", Match: "Shell", SetCategoryID: "ride", SetTags: []string{"car"}, Order: 1}
+}
+
+// empty is a household with an account and categories, and nothing else.
+func empty(t *testing.T) (*webuitest.App, rules.API) {
+	t.Helper()
+	app := webuitest.New(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts, domain.Account{ID: "bank", Name: "Checking", Currency: "USD"})
+	kerneltest.Seed(t, app.Fixture, kernel.Categories,
+		domain.Category{ID: "out", Name: "Eating out", Kind: domain.KindExpense},
+		domain.Category{ID: "ride", Name: "Getting around", Kind: domain.KindExpense})
+	return app, rules.New(app.Kernel)
+}
+
+// household has rules, and four transactions of which the rules for Uber and Shell decide three.
+func household(t *testing.T, list ...engine.Rule) (*webuitest.App, rules.API) {
+	t.Helper()
+	app, api := empty(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Rules, list...)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		spent("ride", 2, "Uber", "ride", 1200), spent("eats", 10, "Uber Eats", "out", 2340),
+		spent("fuel", 11, "Shell 47", "", 4000), spent("bean", 18, "Bean", "", 500))
+	return app, api
+}
+
+func open(t *testing.T, app *webuitest.App, api rules.API, address string) *webuitest.Screen {
+	t.Helper()
+	return app.Open(t, "/rules", address, page.Page(api), page.Copy)
+}
+
+func has(s *webuitest.Screen, text string) func() bool {
+	return func() bool { return strings.Contains(s.Text(), text) }
+}
+
+func lacks(s *webuitest.Screen, text string) func() bool {
+	return func() bool { return !strings.Contains(s.Text(), text) }
+}
+
+func closed(s *webuitest.Screen) func() bool {
+	return func() bool { return len(s.QueryAll(`[role="dialog"]`)) == 0 }
+}
+
+// button finds a button of the open drawer. The page behind it can have one of the same name.
+func button(s *webuitest.Screen, name string) *testkit.TestEl {
+	var found *testkit.TestEl
+	s.WaitFor("the button "+name, func() bool {
+		for _, el := range s.QueryAll(`[role="dialog"] button`) {
+			label, _ := el.Attr("aria-label")
+			if label == name || strings.TrimSpace(el.Text()) == name {
+				found = el
+			}
+		}
+		return found != nil
+	})
+	return found
+}
+
+// search types into a field with a list. The list is drawn anew when it has loaded and with every
+// letter, and the field with it, so each letter goes into the field there is then.
+func search(s *webuitest.Screen, label, text string) {
+	s.WaitFor(text+" in the field", func() bool {
+		s.User.Clear(s.Field(label))
+		for _, letter := range text {
+			s.User.Type(s.Field(label), string(letter))
+		}
+		return s.Field(label).Value() == text
+	})
+}
+
+// choose picks an entry from the menu of a row.
+func choose(s *webuitest.Screen, row, entry string) {
+	s.WaitFor("the menu of "+row, func() bool { // the row may be drawn anew under the first press
+		if len(s.QueryAll(`[role="menuitem"]`)) == 0 {
+			s.Press("button", "More for "+row)
+		}
+		return len(s.QueryAll(`[role="menuitem"]`)) > 0
+	})
+	s.Press("menuitem", entry)
+}
+
+// order are the rules as they are saved.
+func order(t *testing.T, api rules.API) string {
+	t.Helper()
+	p, err := api.Page(t.Context(), rules.View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	texts := make([]string, len(p.Rules))
+	for i, rule := range p.Rules {
+		texts[i] = rule.Text
+	}
+	return strings.Join(texts, ", ")
+}
+
+func stored(t *testing.T, app *webuitest.App, id string) domain.Transaction {
+	t.Helper()
+	all := kerneltest.All(t, app.Fixture, kernel.Transactions)
+	return all[slices.IndexFunc(all, func(x domain.Transaction) bool { return x.ID == id })]
+}
+
+func TestAnswerAndRows(t *testing.T) {
+	app, api := household(t, uber(), shell())
+	s := open(t, app, api, "/rules")
+	s.WaitFor("the answer", has(s, "Your rules cover 3 of the 4 transactions of the last 12 months. 2 have no category yet."))
+	now, err := api.Page(t.Context(), rules.View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "/transactions?category=none&from=" + now.Since.Format(time.DateOnly) + "&to=2026-03-18"
+	if href, _ := s.Find("link", "Show them").Attr("href"); href != want {
+		t.Errorf("the link goes to %q, not to %q", href, want)
+	}
+	for _, text := range []string{"Your rules 2", "The first rule that fits decides.", "Goes to Getting around", "Adds the tag car", "2 times", "Once"} {
+		s.WaitFor(text, has(s, text))
+	}
+}
+
+func TestOtherAnswers(t *testing.T) {
+	t.Run("no transactions", func(t *testing.T) {
+		app, api := empty(t)
+		kerneltest.Seed(t, app.Fixture, kernel.Rules, uber())
+		s := open(t, app, api, "/rules")
+		s.WaitFor("the answer", has(s, "Your rules are ready for the first transactions."))
+		s.WaitFor("the count", has(s, "Never"))
+	})
+	t.Run("nothing fits", func(t *testing.T) {
+		app, api := household(t, engine.Rule{ID: "gym", Match: "Gym", SetCategoryID: "out"})
+		s := open(t, app, api, "/rules")
+		s.WaitFor("the answer", has(s, "None of your rules fits a transaction of the last 12 months."))
+	})
+	t.Run("every one", func(t *testing.T) {
+		app, api := household(t, engine.Rule{ID: "all", Conditions: []engine.RuleCondition{{Field: "flow", Op: "equals", Value: "outflow"}}, SetCategoryID: "out"})
+		s := open(t, app, api, "/rules")
+		s.WaitFor("the answer", has(s, "Your rules cover every transaction of the last 12 months."))
+		s.WaitFor("a title for a rule without a text", func() bool { return s.Find("link", "Money going out") != nil })
+	})
+}
+
+func TestEmptyThenAdd(t *testing.T) {
+	app, api := empty(t)
+	s := open(t, app, api, "/rules")
+	s.WaitFor("the empty page", has(s, "Teach it once"))
+	s.Press("button", "Add rule")
+	s.WaitFor("the form", has(s, "When a transaction says"))
+	s.User.Click(button(s, "Add rule"))
+	s.WaitFor("the refusal", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) > 0 })
+	search(s, "When a transaction says", "Netflix")
+	search(s, "File it into", "Films")
+	s.User.Click(button(s, "Add rule"))
+	s.WaitFor("the message", has(s, "Rule added"))
+	s.WaitFor("the new rule with its new category", has(s, "Goes to Films"))
+	s.WaitFor("the drawer to close", closed(s))
+	s.Press("button", "Undo")
+	s.WaitFor("the rule to go", has(s, "Teach it once"))
+}
+
+func TestAddFromATransaction(t *testing.T) {
+	app, api := household(t, shell())
+	s := open(t, app, api, "/rules?open=new&transaction=eats")
+	if got := s.Field("When a transaction says").Value(); got != "Uber Eats" {
+		t.Errorf("the text starts as %q", got)
+	}
+	s.User.Click(button(s, "Add rule"))
+	s.WaitFor("the message", has(s, "Rule added"))
+	if got := order(t, api); got != "Shell, Uber Eats" {
+		t.Errorf("the rules are %s", got)
+	}
+	if got := stored(t, app, "ride").CategoryID; got != "ride" {
+		t.Errorf("a saved transaction moved to %q", got)
+	}
+}
+
+func TestFormSaysWhatSavingDoes(t *testing.T) {
+	app, api := household(t, uber(), shell())
+	s := open(t, app, api, "/rules?open=new&transaction=eats")
+	s.WaitFor("what it fits", has(s, "Fits 1 transaction of the last 12 months, such as Uber Eats."))
+	s.WaitFor("its place", has(s, "It goes above “Uber”, which would have come first."))
+	s.Press("radio", "Change them too")
+	s.WaitFor("that nothing changes", has(s, "No past transaction changes."))
+	s = open(t, app, api, "/rules?edit=shell")
+	s.WaitFor("what it could do", has(s, "1 past transaction could be filled in too."))
+	s.Press("radio", "Fill in what is missing")
+	s.WaitFor("what it does", has(s, "Something is filled in on 1 past transaction."))
+}
+
+func TestEditAndConflict(t *testing.T) {
+	app, api := household(t, uber(), shell())
+	s := open(t, app, api, "/rules?edit=shell")
+	s.WaitFor("the tags in an open part", func() bool { return s.Field("Tags").Value() == "car" })
+	s.Fill("Tags", "car, trip")
+	form, err := api.Form(t.Context(), rules.Seed{RuleID: "shell"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	form.Draft.Rename = "Fuel"
+	if _, err := api.Edit(t.Context(), form.Draft); err != nil {
+		t.Fatal(err)
+	}
+	s.User.Click(button(s, "Save rule"))
+	s.WaitFor("the question", has(s, "Someone changed this while you were editing"))
+	s.Press("button", "Use mine")
+	s.WaitFor("the message", has(s, "Rule saved"))
+	s.WaitFor("the rule, open to read", has(s, "Adds the tags car, trip"))
+}
+
+func TestReadARule(t *testing.T) {
+	app, api := household(t, uber(), shell())
+	s := open(t, app, api, "/rules?open=uber")
+	s.WaitFor("what it does", has(s, "Goes to Getting around. It decided 2 transactions in the last 12 months."))
+	s.WaitFor("what it did in all", has(s, "2 transactions, last on"))
+	if href, _ := s.Find("link", "Uber Eats").Attr("href"); href != "/transactions?open=eats" {
+		t.Errorf("the transaction leads to %q", href)
+	}
+	s.User.Click(button(s, "Use on past transactions"))
+	s.WaitFor("the form", has(s, "Use Uber on past transactions"))
+	s.Press("radio", "Change them too")
+	s.WaitFor("what it does", has(s, "Moves 1 past transaction to another category."))
+	s.User.Click(button(s, "Change transactions"))
+	s.WaitFor("the message", has(s, "Past transactions changed"))
+	if got := stored(t, app, "eats").CategoryID; got != "ride" {
+		t.Errorf("the transaction is in %q", got)
+	}
+	s.Press("button", "Undo")
+	s.WaitFor("the change to be taken back", func() bool { return stored(t, app, "eats").CategoryID == "out" })
+}
+
+func TestDeleteAndMove(t *testing.T) {
+	app, api := household(t, uber(), shell())
+	s := open(t, app, api, "/rules")
+	choose(s, "Uber", "Move down")
+	s.WaitFor("the new order", func() bool { return strings.Index(s.Text(), "Shell") < strings.Index(s.Text(), "Uber") })
+	if got := order(t, api); got != "Shell, Uber" {
+		t.Errorf("the rules are %s", got)
+	}
+	choose(s, "Uber", "Delete")
+	s.WaitFor("the message", has(s, "Rule deleted"))
+	s.WaitFor("one rule", has(s, "Your rules 1"))
+	s.Press("button", "Undo")
+	s.WaitFor("the rule to return", has(s, "Your rules 2"))
+}
+
+func TestOrderDrawer(t *testing.T) {
+	app, api := household(t, uber(), shell())
+	s := open(t, app, api, "/rules?open=order")
+	s.User.Click(button(s, "Move Uber down"))
+	s.WaitFor("the message", has(s, "Order changed"))
+	if got := order(t, api); got != "Shell, Uber" {
+		t.Errorf("the rules are %s", got)
+	}
+	s.User.Click(button(s, "Move Uber up"))
+	s.WaitFor("the order from before", func() bool { return order(t, api) == "Uber, Shell" })
+}
+
+func TestTroubles(t *testing.T) {
+	hidden := engine.Rule{ID: "eats", Match: "Uber Eats", SetCategoryID: "out", Order: 2}
+	gone := engine.Rule{ID: "gone", Match: "Bean", SetCategoryID: "nothing", Order: 3}
+	app, api := household(t, uber(), shell(), hidden, gone)
+	s := open(t, app, api, "/rules")
+	s.WaitFor("the worst trouble", has(s, "“Bean” files into a category that is gone."))
+	s.WaitFor("the hidden rule", has(s, "“Uber Eats” never decides anything: “Uber” above it comes first."))
+	s.Press("button", "Move it up")
+	s.WaitFor("the trouble to go", lacks(s, "never decides anything"))
+	if got := order(t, api); got != "Uber Eats, Uber, Shell, Bean" {
+		t.Errorf("the rules are %s", got)
+	}
+	s.Press("button", "Choose another")
+	s.WaitFor("the form", has(s, "Edit rule"))
+}
+
+func TestSuggestions(t *testing.T) {
+	app, api := empty(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		spent("a", 1, "Bean", "out", 1), spent("b", 2, "Bean", "out", 1), spent("c", 3, "Bean", "out", 1),
+		spent("d", 4, "Metro", "ride", 1), spent("e", 5, "Metro", "ride", 1), spent("f", 6, "Metro", "ride", 1))
+	s := open(t, app, api, "/rules")
+	s.WaitFor("the answer", has(s, "You have no rules yet. 2 are ready, from how you file by hand."))
+	s.WaitFor("why", has(s, "3 of 3 went to Eating out."))
+	s.Press("button", "Not now")
+	s.WaitFor("the message", has(s, "Hidden for 30 days"))
+	s.WaitFor("one suggestion less", has(s, "1 is ready"))
+	s.Press("button", "Add")
+	s.WaitFor("the rule", has(s, "Your rules 1"))
+}
+
+func TestFilterAndSearch(t *testing.T) {
+	app, api := household(t, uber(), engine.Rule{ID: "bean", Match: "Bean", SetCategoryID: "out", Order: 1})
+	s := open(t, app, api, "/rules?category=out")
+	s.WaitFor("only that category", func() bool { return has(s, "Your rules 1")() && has(s, "Bean")() })
+	s = open(t, app, api, "/rules?q=nowhere")
+	s.WaitFor("the explanation", has(s, "Nothing matches"))
+	s.WaitFor("the way out", func() bool { return len(s.QueryAll(`button`)) > 0 })
+	s.Press("button", "Clear filters")
+	s.WaitFor("every rule", has(s, "Your rules 2"))
+}
+
+func TestNames(t *testing.T) {
+	app, api := household(t, uber())
+	s := open(t, app, api, "/rules?view=names")
+	s.WaitFor("the empty view", has(s, "Give merchants names you know"))
+	s.Press("button", "Add a name")
+	search(s, "On statements", "Shell 47")
+	s.User.Press(s.Field("On statements"), "Enter")
+	s.Fill("Show as", "Shell station") // "Shell" is what it is shown as already
+	s.WaitFor("what it changes", has(s, "Changes how 1 transaction is shown."))
+	s.User.Click(button(s, "Save name"))
+	s.WaitFor("the message", has(s, "Name added"))
+	s.WaitFor("the answer", has(s, "1 name on statements is shown the way you chose."))
+	s.WaitFor("the row", has(s, "On statements: Shell 47"))
+	s.WaitFor("the drawer to close", closed(s))
+	choose(s, "Shell station", "Edit")
+	s.Fill("Show as", "Fuel")
+	s.User.Click(button(s, "Save name"))
+	s.WaitFor("the message", has(s, "Name saved"))
+	s.WaitFor("the drawer to close", closed(s))
+	s.Press("link", "Fuel")
+	s.WaitFor("the name from before", has(s, "Earlier names"))
+	s.User.Click(button(s, "Remove"))
+	s.WaitFor("the message", has(s, "Name removed"))
+	s.Press("button", "Undo")
+	s.WaitFor("the name to return", has(s, "On statements: Shell 47"))
+}
+
+func TestViewersOnlyLook(t *testing.T) {
+	app, api := household(t, uber(), shell())
+	app.Identity.Become(domain.RoleViewer)
+	s := open(t, app, api, "/rules?open=uber")
+	s.WaitFor("the note", has(s, "You can look at this page, but not change it."))
+	s.WaitFor("the rule", has(s, "Goes to Getting around."))
+	for _, el := range s.QueryAll("button") {
+		if name := el.Text(); slices.Contains([]string{"Add rule", "Edit", "Use on past transactions", "Delete"}, name) {
+			t.Errorf("a viewer is offered %q", name)
+		}
+	}
+	if menus := s.QueryAll(`[aria-label^="More for"]`); len(menus) > 0 {
+		t.Errorf("a viewer is offered %d menus", len(menus))
+	}
+}
+
+func TestGone(t *testing.T) {
+	for _, address := range []string{"/rules?open=nothing", "/rules?edit=nothing", "/rules?view=names&open=nothing"} {
+		app, api := household(t, uber())
+		s := open(t, app, api, address)
+		s.WaitFor("the explanation at "+address, has(s, "This no longer exists"))
+	}
+}
