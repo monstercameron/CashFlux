@@ -140,7 +140,8 @@ func list(ctx context.Context, o RowsOpts, id string) h.Node {
 	if o.Groups != nil {
 		grid = append(grid, groupItems(limit))
 	} else {
-		grid = append(grid, h.Ul(rowsStyle.Sheet(), o.Label.Attr(ctx, "aria-label"), rowItems(o, func(t *rx.Track) []Row { return limit.shown(t, "", o.Rows(t)) })),
+		shown := func(t *rx.Track) []Row { return limit.shown(t, "", o.Rows(t)) }
+		grid = append(grid, h.Ul(rowsStyle.Sheet(), Glide(ctx, rowIDs(shown)), o.Label.Attr(ctx, "aria-label"), rowItems(o, shown)),
 			limit.button("", o.Rows))
 	}
 	menus := func(t *rx.Track) string { return strconv.FormatBool(hasMenus(o, t)) }
@@ -229,15 +230,26 @@ func totalKey(total *kernel.Total) string {
 func rowItems(o RowsOpts, rows rx.Getter[[]Row]) h.Node {
 	tree := func(t *rx.Track) bool { return branches(o, rows(t)) }
 	return h.ForSlice(rows, func(r Row) string { return r.ID }, sameRow,
-		func(_ context.Context, item rx.Read[Row], index rx.Read[int]) h.Node {
+		func(ctx context.Context, item rx.Read[Row], index rx.Read[int]) h.Node {
 			first := func(t *rx.Track) string { return strconv.FormatBool(index.Get(t) == 0) }
 			menu := holdShape(func(t *rx.Track) string { return shapeOf(item.Get(t)) })
 			return h.Li(rowStyle.Sheet(), h.Data("row", item.Peek().ID), h.BindAttr("data-first", first), o.Selection.mark(item.Peek().ID), o.pointedAt(item),
 				// Parts that come or go redraw the row; new texts do not.
 				h.Key(menu.get, func(ctx context.Context, _ string) h.Node {
 					return drawRow(ctx, o, item, tree, menu.open.Set)
-				}), rowsBelow(o, item))
+				}), Pencilled(ctx, item.Peek().ID), rowsBelow(o, item))
 		})
+}
+
+func rowIDs(rows rx.Getter[[]Row]) rx.Getter[[]string] {
+	return func(t *rx.Track) []string {
+		all := rows(t)
+		ids := make([]string, len(all))
+		for i, row := range all {
+			ids[i] = row.ID
+		}
+		return ids
+	}
 }
 
 // sameRow keeps a row that did not change as it is. Functions never compare as equal, so a row with

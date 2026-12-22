@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package design_test
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+func TestTheMessageSaysHowAChangeCanBeTakenBack(t *testing.T) {
+	changed := []kernel.Change{{Table: "accounts", ID: "visa", After: json.RawMessage(`{}`)}}
+	for _, c := range []struct {
+		name    string
+		receipt kernel.Receipt
+		final   bool
+		says    string
+		undo    bool
+	}{
+		{name: "as always", receipt: kernel.Receipt{Changes: changed}, undo: true},
+		{name: "only from this message", receipt: kernel.Receipt{Changes: changed, OnlyNow: true}, says: "You can only undo it from this message.", undo: true},
+		{name: "never, and why", receipt: kernel.Receipt{Changes: changed, OnlyNow: true, Final: "kernel.undo.inUse"}, says: "something else still uses it"},
+		{name: "never, says the page", receipt: kernel.Receipt{Changes: changed, OnlyNow: true}, final: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+				command := design.NewCommand(ctx)
+				return kit.Button(ctx, kit.ButtonOpts{Label: kit.Lit("Go"), OnClick: func() {
+					command.Run(design.RunOpts{Do: func(context.Context) (kernel.Receipt, error) { return c.receipt, nil }, Done: kit.Lit("Records replaced"), Final: c.final})
+				}})
+			})
+			s.Press("button", "Go")
+			s.WaitFor("the message", func() bool { return strings.Contains(s.Text(), "Records replaced") })
+			if !strings.Contains(s.Text(), c.says) {
+				t.Errorf("%q is missing in %q", c.says, s.Text())
+			}
+			if c.says == "" && strings.Contains(s.Text(), "only undo it") {
+				t.Errorf("it says more than it should: %q", s.Text())
+			}
+			if got := strings.Contains(s.Text(), "Undo"); got != c.undo {
+				t.Errorf("Undo is offered: %v", got)
+			}
+		})
+	}
+}
+
+func TestATileHasItsSettingsOnTheBack(t *testing.T) {
+	turned := rx.New(false)
+	text := func(says string) func(context.Context) h.Node {
+		return func(context.Context) h.Node { return h.P(h.T(says)) }
+	}
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Board(ctx, design.BoardOpts{Label: kit.Lit("Home"), Tiles: rx.Const([]design.Placed{{ID: "bills", Size: design.TileHalf}}),
+			Tile: func(context.Context, string) design.Tile {
+				return design.Tile{Title: kit.Lit("Bills"), Body: text("Two are due"), Back: text("Show paid ones"), Turned: turned.Get}
+			}})
+	})
+	for _, back := range []bool{false, true, false} {
+		turned.Set(back)
+		s.Flush()
+		if got := strings.Contains(s.Text(), "Show paid ones"); got != back || strings.Contains(s.Text(), "Two are due") == back || !strings.Contains(s.Text(), "Bills") {
+			t.Errorf("turned over: %v, but it shows %q", back, s.Text())
+		}
+	}
+}

@@ -47,8 +47,9 @@ func groupItems(limit *rowLimit) h.Node {
 				groupHead(ctx, o, group, id),
 				h.Div(h.ID(id+"-rows"), groupRowsStyle.Sheet(), h.If(open, func(ctx context.Context) h.Node {
 					rows := func(t *rx.Track) []Row { return group.Get(t).Rows }
+					shown := func(t *rx.Track) []Row { return limit.shown(t, group.Peek().ID, rows(t)) }
 					return h.Fragment(
-						h.Ul(rowsStyle.Sheet(), h.Aria("labelledby", id), rowItems(o, func(t *rx.Track) []Row { return limit.shown(t, group.Peek().ID, rows(t)) })),
+						h.Ul(rowsStyle.Sheet(), Glide(ctx, rowIDs(shown)), h.Aria("labelledby", id), rowItems(o, shown)),
 						limit.button(group.Peek().ID, rows),
 						optionalAction(func(t *rx.Track) *widgets.Action { return group.Get(t).More }, groupMoreStyle.Sheet()))
 				})))

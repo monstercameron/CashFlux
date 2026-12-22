@@ -107,6 +107,8 @@ type Tile struct {
 	Empty  rx.Getter[*widgets.EmptyOpts]  // compact, instead of Says and Body
 	Failed rx.Getter[error]
 	Retry  func()
+	Back   func(context.Context) h.Node  // its settings, on the back; Turned says which side is up
+	Turned rx.Getter[bool]
 }
 type BoardOpts struct { Label kit.Text; Tiles rx.Getter[[]Placed]; Tile func(ctx context.Context, id string) Tile; OnAdd func() }
 func Board(ctx context.Context, o BoardOpts) h.Node
@@ -183,6 +185,8 @@ type Stretch struct { From, To rx.Getter[time.Time]; Choose func(from, to time.T
 func Counting(ctx context.Context, name string, text rx.Getter[string]) h.Node // a figure that rolls to its value
 func Stamp(ctx context.Context, event string, text kit.Text) h.Node // an ink stamp, once for each event
 func Turning(ctx context.Context, turned rx.Getter[bool], front, back func(context.Context) h.Node) h.Node // a tile with its settings on the back
+func MarkSaved(ctx context.Context, ids ...string) // a pencil line under saved records; Command does it by itself
+func HeldPicture(o HeldOpts) Picture // two bars of one scale, each made of its parts: what is owned and what is owed (Accounts)
 
 // Record is a record to read, inside a Drawer: its answer, what needs attention, its buttons, then sections.
 type Section struct { Title kit.Text; When rx.Getter[bool]; Body func(context.Context) h.Node } // When nil: always there
@@ -297,7 +301,7 @@ Like `TextInput` and `DayInput`: `(model *validate.TypedForm[T], field widgets.F
 | `FormulaInput` | `string` | a formula with a search for figures; takes `figures` and `check func(context.Context, T) (FormulaCheck, error)` |
 | `SwitchInput` | `bool` | |
 | `ChoiceInput` | `string` | takes `[]kit.Option`; radio up to four, else a list |
-| `PickInput` | `string` | searchable; its options depend on the form: `func(context.Context, T) ([]kit.Option, error)`. With `Free` as a last argument, words that are not in the list may stand as they are, such as the name of a new bank |
+| `PickInput` | `string` | searchable; its options depend on the form: `func(context.Context, T) ([]kit.Option, error)`. With `Free` as a last argument, words that are not in the list may stand as they are, such as the name of a new bank. Leaving the field takes the option when only one fits; words that fit none or several stay, with a sentence, and stop saving |
 | `ListInput` | `[]string` | several of the options |
 | `CustomInputs` | `map[string]any` | the household's own fields, as `[]CustomField{Key, Label, Kind, Options, Required}`; returns several fields, named `custom.<key>` |
 

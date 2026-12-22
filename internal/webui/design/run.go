@@ -5,6 +5,7 @@ package design
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -28,6 +29,7 @@ const undoFor = 8 * time.Second
 type Command struct {
 	runtime *Runtime
 	busy    *rx.Signal[bool]
+	mark    func(ids ...string) // marks saved records on the page
 
 	mu      sync.Mutex
 	running bool
@@ -36,7 +38,7 @@ type Command struct {
 
 // NewCommand returns a Command owned by the part of the page at ctx.
 func NewCommand(ctx context.Context) *Command {
-	return &Command{runtime: Use(ctx), busy: rx.New(false)}
+	return &Command{runtime: Use(ctx), busy: rx.New(false), mark: func(ids ...string) { MarkSaved(ctx, ids...) }}
 }
 
 // IsBusy reports that the command is running, for the button that started it.
@@ -122,9 +124,21 @@ func (c *Command) report(o RunOpts, receipt kernel.Receipt, err error) {
 	if o.Then != nil {
 		o.Then(receipt)
 	}
+	c.mark(kept(receipt)...)
 	if (receipt.Changed() || o.Final) && !o.Done.Zero() {
 		c.confirm(o, receipt)
 	}
+}
+
+// kept are the records a command added or changed, without those it deleted.
+func kept(receipt kernel.Receipt) []string {
+	var ids []string
+	for _, change := range receipt.Changes {
+		if len(change.After) > 0 {
+			ids = append(ids, change.ID)
+		}
+	}
+	return ids
 }
 
 // Submit runs a command for widgets.Form, which waits for it, keeps the person's input when it
@@ -180,10 +194,19 @@ func (c *Command) explain(o RunOpts, err error) {
 
 func (c *Command) confirm(o RunOpts, receipt kernel.Receipt) {
 	toast := widgets.Toast{ID: outcome, Tone: widgets.ToneSuccess, Text: o.Done, Duration: undoFor}
-	if notes := c.runtime.Notices(receipt.Notices); notes != "" {
+	said := slices.Clone(receipt.Notices)
+	final := o.Final || receipt.Final != ""
+	switch {
+	case receipt.Final != "":
+		said = append(said, kernel.Notice{Code: receipt.Final})
+	case receipt.OnlyNow && !final:
+		// There is no other way back later, so the offer waits until it is closed.
+		said, toast.Duration = append(said, kernel.Notice{Code: "kernel.undo.onlyNow"}), -1
+	}
+	if notes := c.runtime.Notices(said); notes != "" {
 		toast.Title, toast.Text = o.Done, kit.Lit(notes)
 	}
-	if !o.Final {
+	if !final {
 		toast.ActionLabel = kit.Msg("web.undo")
 		toast.OnAction = func() { c.undo(receipt) }
 	}

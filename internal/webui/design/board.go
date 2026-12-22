@@ -47,6 +47,10 @@ type Tile struct {
 	// Failed says why the tile could not be worked out. The tiles around it do not care.
 	Failed rx.Getter[error]
 	Retry  func()
+	// Back is what the tile has on its back, such as its settings: the same panel with the same title.
+	// Turned says which side is up.
+	Back   func(context.Context) h.Node
+	Turned rx.Getter[bool]
 }
 
 // BoardOpts parameterises Board.
@@ -77,7 +81,7 @@ func Board(ctx context.Context, o BoardOpts) h.Node {
 						return h.Li(boardItem.Sheet(), h.Data("tile", item.Peek().ID),
 							css.BindProp("--of-2", columns(2)), css.BindProp("--of-4", columns(4)), css.BindProp("--height", height),
 							h.Div(tileSpace.Sheet(), measured, safely(func(ctx context.Context) h.Node {
-								return tile(ctx, o.Tile(ctx, item.Peek().ID), func(t *rx.Track) TileSize { return item.Get(t).Size })
+								return bothSides(ctx, o.Tile(ctx, item.Peek().ID), func(t *rx.Track) TileSize { return item.Get(t).Size })
 							})))
 					})))
 		})
@@ -161,6 +165,17 @@ const (
 	tileEmpty
 	tileBroken
 )
+
+// bothSides draws a tile, and what is on its back when it has been turned over.
+func bothSides(ctx context.Context, o Tile, size rx.Getter[TileSize]) h.Node {
+	if o.Back == nil || o.Turned == nil {
+		return tile(ctx, o, size)
+	}
+	return Turning(ctx, o.Turned, func(ctx context.Context) h.Node { return tile(ctx, o, size) }, func(ctx context.Context) h.Node {
+		id := a11y.UseID(ctx, "tile")
+		return tileFrame(ctx, id, h.H2(tileTitle.Sheet(), h.ID(id), o.Title.Node(ctx)), o.Back(ctx))
+	})
+}
 
 func tile(ctx context.Context, o Tile, size rx.Getter[TileSize]) h.Node {
 	id := a11y.UseID(ctx, "tile")
