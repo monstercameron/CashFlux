@@ -23,10 +23,9 @@ import (
 
 // The drawers of the section.
 const (
-	keyDrawer    = "key"
-	webKeyDrawer = "webKey"
-	limitDrawer  = "limit"
-	textDrawer   = "text"
+	keyDrawer   = "key"
+	limitDrawer = "limit"
+	textDrawer  = "text"
 )
 
 // aiModes are the modes and the words for them, which also stand for them in the choice.
@@ -58,7 +57,7 @@ func (p *page) service(ctx context.Context) h.Node {
 	return h.Fragment(
 		design.Load(ctx, design.LoadOpts[settings.Service]{Data: data, Lines: 6, View: p.serviceParts}),
 		p.drawer(ctx, data.Ready, func(id string) kit.Text {
-			if slices.Contains([]string{keyDrawer, webKeyDrawer, limitDrawer, textDrawer}, id) {
+			if slices.Contains([]string{keyDrawer, limitDrawer, textDrawer}, id) {
 				return kit.Msg("web.settings.ai." + id)
 			}
 			return title(service)
@@ -66,8 +65,6 @@ func (p *page) service(ctx context.Context) h.Node {
 			switch now := data.Peek(); {
 			case id == keyDrawer:
 				return p.keyForm(ctx, now, close)
-			case id == webKeyDrawer:
-				return p.webKeyForm(ctx, close)
 			case id == limitDrawer && now.CanEdit:
 				return p.limitForm(ctx, now, close)
 			case id == textDrawer && now.CanEdit:
@@ -86,10 +83,7 @@ func (p *page) serviceParts(ctx context.Context, now rx.Getter[settings.Service]
 				func(_ context.Context, t *rx.Track) []kit.Option { return modelOptions(now(t)) }, ofDevice(p.area.SetModel)))
 		}),
 		design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.ai.keys"), Title: kit.Msg("web.settings.ai.keys"), Rows: func(t *rx.Track) []design.Row {
-			return []design.Row{
-				p.keyRow(ctx, keyDrawer, now(t).KeyEnd, p.area.RemoveKey),
-				p.keyRow(ctx, webKeyDrawer, now(t).WebKeyEnd, func(ctx context.Context) error { return p.area.SetWebKey(ctx, "") }),
-			}
+			return []design.Row{p.keyRow(ctx, now(t).KeyEnd)}
 		}}),
 		design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.ai.shared"), Title: kit.Msg("web.settings.ai.shared"), Rows: func(t *rx.Track) []design.Row {
 			return sharedRows(ctx, now(t))
@@ -138,16 +132,16 @@ func modelOptions(now settings.Service) []kit.Option {
 }
 
 // keyRow never shows a key, only how it ends.
-func (p *page) keyRow(ctx context.Context, drawer, end string, forget func(context.Context) error) design.Row {
-	row := design.Row{ID: drawer, Title: i18n.T(ctx, "web.settings.ai."+drawer), Detail: i18n.T(ctx, "web.settings.ai.key.none")}
+func (p *page) keyRow(ctx context.Context, end string) design.Row {
+	row := design.Row{ID: keyDrawer, Title: i18n.T(ctx, "web.settings.ai.key"), Detail: i18n.T(ctx, "web.settings.ai.key.none")}
 	if end == "" {
-		row.Actions = []widgets.Action{button(drawer+"-add", "web.settings.ai.key.add", p.open(drawer))}
+		row.Actions = []widgets.Action{button("key-add", "web.settings.ai.key.add", p.open(keyDrawer))}
 		return row
 	}
 	row.Detail = i18n.T(ctx, "web.settings.ai.key.saved", i18n.Str("end", end))
 	row.Actions = []widgets.Action{
-		button(drawer+"-change", "web.settings.change", p.open(drawer)),
-		button(drawer+"-remove", "web.settings.ai.key.remove", func() { p.act(kit.Msg("web.settings.ai.key.removed"), forget, nil) }),
+		button("key-change", "web.settings.change", p.open(keyDrawer)),
+		button("key-remove", "web.settings.ai.key.remove", func() { p.act(kit.Msg("web.settings.ai.key.removed"), p.area.RemoveKey, nil) }),
 	}
 	return row
 }
@@ -177,19 +171,6 @@ func (p *page) keyForm(ctx context.Context, now settings.Service, close func()) 
 				design.TextInput(model, widgets.Field{Name: "address", Label: kit.Msg("web.settings.ai.address"), Help: kit.Msg("web.settings.ai.address.help")},
 					func(d settings.KeyDraft) string { return d.Address }, func(d *settings.KeyDraft, v string) { d.Address = v }),
 			}
-		},
-	})
-}
-
-type webKeyDraft struct{ Key string }
-
-func (p *page) webKeyForm(ctx context.Context, close func()) h.Node {
-	return ask(ctx, p, question[webKeyDraft]{
-		text: []kit.Text{kit.Msg("web.settings.ai.webKey.text")}, save: kit.Msg("web.settings.ai.key.save"), done: kit.Msg("web.settings.ai.key.done"), close: close,
-		do: func(ctx context.Context, draft webKeyDraft) error { return p.area.SetWebKey(ctx, draft.Key) },
-		fields: func(model *validate.TypedForm[webKeyDraft]) []widgets.FormField[webKeyDraft] {
-			return []widgets.FormField[webKeyDraft]{secretInput(model, "key", "web.settings.ai.webKey", "", "off",
-				func(d webKeyDraft) string { return d.Key }, func(d *webKeyDraft, v string) { d.Key = v })}
 		},
 	})
 }

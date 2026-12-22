@@ -210,10 +210,6 @@ func (e *whole) SetModel(_ context.Context, model string) error {
 	return e.change(func() error { e.service.Model = model; return nil })
 }
 
-func (e *whole) SetWebKey(_ context.Context, key string) error {
-	return e.change(func() error { e.service.WebKeyEnd = key[max(0, len(key)-4):]; return nil })
-}
-
 func (e *whole) SetAILimit(_ context.Context, limit *money.Money) (kernel.Receipt, error) {
 	return e.set(func() error { e.service.Limit = limit; return nil })
 }

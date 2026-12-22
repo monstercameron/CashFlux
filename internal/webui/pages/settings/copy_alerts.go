@@ -91,7 +91,7 @@ var aiCopy = i18n.Catalog{
 		"web.settings.ai.mode.server.why": "Turn on sync first.",
 		"web.settings.ai.model":           "Model",
 
-		"web.settings.ai.keys":         "Keys on this device",
+		"web.settings.ai.keys":         "Key on this device",
 		"web.settings.ai.key":          "Key for the AI service",
 		"web.settings.ai.key.text":     "The key is sent to the service with every question.",
 		"web.settings.ai.key.add":      "Add key",
@@ -99,14 +99,10 @@ var aiCopy = i18n.Catalog{
 		"web.settings.ai.key.saved":    "Saved, ends in {end}",
 		"web.settings.ai.key.remove":   "Remove",
 		"web.settings.ai.key.removed":  "Key removed",
-		"web.settings.ai.key.save":     "Save key",
-		"web.settings.ai.key.done":     "Key saved",
 		"web.settings.ai.key.test":     "Test and save key",
 		"web.settings.ai.key.works":    "The key works, and AI is on",
 		"web.settings.ai.address":      "Address of another service",
 		"web.settings.ai.address.help": "Leave it empty for OpenAI.",
-		"web.settings.ai.webKey":       "Key for searching the web",
-		"web.settings.ai.webKey.text":  "With it the assistant can look things up on the web.",
 
 		"web.settings.ai.shared":            "For everyone in the household",
 		"web.settings.ai.limit":             "Most it may cost a month",
