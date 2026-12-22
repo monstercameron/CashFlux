@@ -1,6 +1,889 @@
 The exported API of internal/kernel/settings. Written by: go run ./tools/kernelgate -update
 
+const AIKey
+const AIOff
+const AIServer
+const AboutBackup
+const AboutMissingRate
+const AboutOldRates
+const AboutSync
+const AgeNever
+const AlertBackup
+const AlertBalances
+const AlertBills
+const AlertBudgets
+const AlertLarge
+const AlertLow
+const AlertMissing
+const AlertPay
+const AlertSummary
+const AlertTasks
+const AlertUnusual
+const AmountFlexible
+const AmountIncome
+const AmountLarge
+const AmountLow
+const AmountPay
+const AmountPaycheck
+const AmountRoundUpStep
+const AmountSweepKeep
+const AmountUnusual
+const AsksAmount
+const AsksDays
+const AsksNothing
+const AsksRhythm
+const CopyBack
+const CopyBulk
+const CopyConflict
+const CopyImport
+const CopyRemoved
+const CopyReplace
+const CopyRules
+const CopySample
+const CopyServer
+const CornersRound
+const CornersSoft
+const CornersSquare
+const ExportEmergency
+const ExportJSON
+const ExportLog
+const ExportLook
+const ExportSQLite
+const ExportTexts
+const ExportTransactions
+const FieldChoice
+const FieldDate
+const FieldNumber
+const FieldText
+const FieldYesNo
+const FindingEmptyBudget
+const FindingHalf
+const FindingNoAccount
+const FindingNoCategory
+const FindingNoFile
+const FindingNoMember
+const FindingUnnamed
+const IncomingBackup
+const IncomingHousehold
+const IncomingLook
+const IncomingTexts
+const IncomingTransactions
+const IncomingWorkspace
+const Monthly
+const PermissionNone
+const PermissionOff
+const PermissionOn
+const PermissionRefused
+const PlanEnded
+const PlanLate
+const PlanNone
+const PlanOwnServer
+const PlanPaid
+const PlanTrial
+const PlanUnknown
+const ProblemAddress
+const ProblemAnswer
+const ProblemChoiceUsed
+const ProblemChoices
+const ProblemColour
+const ProblemCurrency
+const ProblemDamaged
+const ProblemDay
+const ProblemDays
+const ProblemDeviceUnlock
+const ProblemFaint
+const ProblemFixed
+const ProblemHint
+const ProblemKey
+const ProblemKeyRefused
+const ProblemKeyUsed
+const ProblemLanguage
+const ProblemLimit
+const ProblemMember
+const ProblemName
+const ProblemNeedsPassphrase
+const ProblemNewer
+const ProblemNoKey
+const ProblemNoLock
+const ProblemNoRoom
+const ProblemNoServer
+const ProblemNotServer
+const ProblemOff
+const ProblemOpen
+const ProblemPage
+const ProblemPasscode
+const ProblemPassphrase
+const ProblemPassword
+const ProblemQuiet
+const ProblemRate
+const ProblemSample
+const ProblemScale
+const ProblemSignIn
+const ProblemTaken
+const ProblemTooLarge
+const ProblemUnknown
+const ProblemUnreachable
+const ProblemWeak
+const ProblemWrongPassphrase
+const ResolveCombine
+const ResolveHere
+const ResolveServer
+const StepLock
+const StepServer
+const StepSignIn
+const StepStart
+const SyncConflict
+const SyncDone
+const SyncFailed
+const SyncLocked
+const SyncOff
+const SyncOffline
+const SyncOther
+const SyncOtherCode
+const SyncRunning
+const SyncSample
+const SyncSetup
+const SyncSignedOut
+const TypefaceCashFlux
+const TypefaceDevice
+const TypefaceSerif
+const WeekMonday
+const WeekSaturday
+const WeekSunday
+const Weekly
+func (s SyncState) Waits() bool
+func AgeChoices() []int
 func Invariants() []kernel.Hook
+func LockMinutes() []int
 func New(*kernel.Kernel) API
 func Reactions() []kernel.Hook
-type API interface{}
+type AI interface {
+Service(ctx context.Context) (Service, error)
+// SetAIMode is refused with ProblemNoKey for AIKey without a key, and with ProblemNoServer for
+// AIServer while sync is not on.
+SetAIMode(ctx context.Context, mode AIMode) error
+// SetKey tests a key and saves it on this device when the service takes it, and turns AI on. The
+// key goes only to the address in the draft. It is refused with ProblemAddress at "address" unless
+// that starts with https or is this device, with ProblemKeyRefused at "key", and with
+// ProblemUnreachable.
+SetKey(ctx context.Context, draft KeyDraft) error
+// RemoveKey forgets the key and turns AI off when it was in use.
+RemoveKey(ctx context.Context) error
+// SetModel takes one of Service.Models or the name of another, for an own service.
+SetModel(ctx context.Context, model string) error
+// SetWebKey saves the key for searching the web. An empty one forgets it.
+SetWebKey(ctx context.Context, key string) error
+// SetAILimit sets what AI may cost in a calendar month, for the household. Nil is no limit. It is
+// refused with ProblemLimit at "limit" unless it is above zero and in US dollars.
+SetAILimit(ctx context.Context, limit *money.Money) (kernel.Receipt, error)
+// SetAIText saves what every answer should follow, and the facts to remember, for the household.
+SetAIText(ctx context.Context, text AIText) (kernel.Receipt, error)
+}
+type AIMode string
+type AIText struct {
+Instructionsstring
+// Facts are in the order they were added. Empty and repeated ones are left out.
+Facts[]string
+}
+type API interface {
+// Page returns what to say first and one line about each section.
+Page(ctx context.Context) (Page, error)
+
+// Currencies returns the main currency and the exchange rates.
+Currencies(ctx context.Context) (Currencies, error)
+// PreviewRate returns what a rate would do. It is refused as SetRate is.
+PreviewRate(ctx context.Context, draft RateDraft) (RateEffect, error)
+// SetRate saves a rate in place of the one there is. It is refused with ProblemCurrency at "code"
+// for an unknown currency or the main one, with ProblemRate at "worth" for what is not a number
+// above zero, and with ProblemDay at "day" for a day after today or none. Nothing is ever read as
+// zero, and a rate that is refused leaves the old one in place.
+SetRate(ctx context.Context, edit RateEdit) (kernel.Receipt, error)
+// RemoveRate deletes a rate. Amounts in that currency are then named as missing in every total.
+RemoveRate(ctx context.Context, code string, stamp kernel.Stamp) (kernel.Receipt, error)
+// LookUp asks the AI service for the rates of every currency in Currencies.Rates. Only the codes
+// and the main currency are sent. It saves nothing. It fails with ProblemOff when AI is off, with
+// ProblemUnreachable or ProblemKey when the service did not answer or refused the key, and with
+// ProblemAnswer when the answer cannot be read or is about another main currency.
+LookUp(ctx context.Context) ([]Proposal, error)
+// SaveProposals saves the rates of these proposals in one commit, each with its own day. It fails
+// with kernel.ErrConflict when the main currency or one of these rates changed since LookUp.
+SaveProposals(ctx context.Context, proposals []Proposal) (kernel.Receipt, error)
+// PreviewBase returns what another main currency would change. It is refused as SetBase is.
+PreviewBase(ctx context.Context, draft BaseDraft) (BaseChange, error)
+// SetBase changes the main currency in one commit: every rate is divided by the new one's, the old
+// main currency gets a rate, and the amounts in BaseChange.Amounts are converted once, half away
+// from zero. Accounts, transactions, budgets and goals stay as they are. Changing back gives the
+// same rates, to the last digit. It is refused with ProblemCurrency at "code" for an unknown
+// currency or the present one, and with ProblemRate at "worth" when there is no rate for it yet
+// and Worth is not a number above zero. The stamp is that of the preview the person saw.
+SetBase(ctx context.Context, draft BaseDraft, stamp kernel.Stamp) (kernel.Receipt, error)
+
+// Calendar returns how days are counted and written.
+Calendar(ctx context.Context) (Calendar, error)
+// SetWeekStart changes the first day of the week. Weekly budgets move with it, in one commit.
+SetWeekStart(ctx context.Context, day WeekStart) (kernel.Receipt, error)
+// SetPayday sets a day on which pay came in. Budgets of two weeks count from it, forwards and
+// backwards. Zero means none, and they count from a fixed Monday.
+SetPayday(ctx context.Context, day time.Time) (kernel.Receipt, error)
+SetDateStyle(ctx context.Context, style DateStyle) (kernel.Receipt, error)
+// SetLanguage takes a tag of Calendar.Languages, else it is refused with ProblemLanguage.
+SetLanguage(ctx context.Context, tag string) (kernel.Receipt, error)
+
+// Fields returns the household's own fields.
+Fields(ctx context.Context) (Fields, error)
+// AddField adds a field at the end of its kind of record. It is refused with ProblemName at "name"
+// when that is empty or another field of the kind has it, with ProblemKey at "key" for a name in
+// formulas that is taken, reserved or not made of letters, digits and underscores, and with
+// ProblemChoices at "choices" when a choice has less than two different ones.
+AddField(ctx context.Context, draft FieldDraft) (kernel.Receipt, error)
+// EditField changes a field. For and Kind stay, whatever the draft says. It is refused as AddField
+// is, with ProblemKeyUsed at "key" when a formula uses the old name, and with ProblemChoiceUsed at
+// "choices" when a choice that a record has is missing.
+EditField(ctx context.Context, edit FieldEdit) (kernel.Receipt, error)
+// RemoveField deletes a field and its values in all records, in one commit. It is refused with
+// ProblemKeyUsed while a formula uses it.
+RemoveField(ctx context.Context, id string) (kernel.Receipt, error)
+
+// Appearance returns the look and which pages the menu shows.
+Appearance(ctx context.Context) (Appearance, error)
+// CheckLook returns how easily each colour of a look can be read, for both modes.
+CheckLook(ctx context.Context, look Look) ([]Contrast, error)
+// SetLook saves a look. It is refused with ProblemColour at the colour's field for what is not a
+// colour such as "#2e8b57", with ProblemFaint when a Contrast is not Enough, and with ProblemScale
+// at "scale" for a text size outside 90 to 200.
+SetLook(ctx context.Context, look Look) (kernel.Receipt, error)
+// SetPageHidden takes a page out of the menu or puts it back. The page keeps its address. It is
+// refused with ProblemPage for a page that is not in Appearance.Pages.
+SetPageHidden(ctx context.Context, pageID string, hidden bool) (kernel.Receipt, error)
+
+// Alerts returns what the household is told about, and when.
+Alerts(ctx context.Context) (Alerts, error)
+// SwitchAlert turns one kind on or off and leaves its limit. ProblemFixed refuses a Fixed one.
+SwitchAlert(ctx context.Context, kind AlertKind, on bool) (kernel.Receipt, error)
+// SetAlert changes one kind. It is refused with ProblemLimit at "limit" for an amount that is
+// missing, not above zero or not in the main currency, with ProblemDays at "days" for less than 1
+// or more than 60, and with ProblemMember at "memberID" for somebody who is not a member. Only the
+// fields that AlertRule.Asks names are looked at. Saving settles AlertRule.Doubt.
+SetAlert(ctx context.Context, edit AlertEdit) (kernel.Receipt, error)
+// SetQuiet sets the hours without messages. It is refused with ProblemQuiet at "until" when both
+// ends are the same.
+SetQuiet(ctx context.Context, quiet Quiet) (kernel.Receipt, error)
+// SetAge sets after how many days a balance of this kind of account counts as old. Zero days is
+// refused with ProblemDays: use AgeNever.
+SetAge(ctx context.Context, accountType string, days int) (kernel.Receipt, error)
+
+Device
+}
+type Age struct {
+// AccountType is the kind as in accounts. Only kinds that an account in use has are listed.
+AccountTypestring
+// Days is AgeNever, one of AgeChoices, or another number that an earlier version allowed.
+Daysint
+}
+type Alert struct {
+KindAlertAbout
+// Sync is set for AboutSync.
+SyncSyncState
+// Currency is the missing one for AboutMissingRate, the first by code when there are several.
+Currencystring
+// Count is the accounts not counted for that currency, the days since the last backup, or the
+// rates that are old.
+Countint
+}
+type AlertAbout string
+type AlertEdit struct {
+KindAlertKind
+Onbool
+Limit*money.Money
+Daysint
+RhythmRhythm
+MemberIDstring
+Stampkernel.Stamp
+}
+type AlertKind string
+type AlertRule struct {
+KindAlertKind
+Onbool
+// Fixed means that it is always on and has nothing to set: AlertMissing.
+Fixedbool
+AsksAsks
+// Limit is never nil when Asks is AsksAmount: a kind without a saved one has its standard, which
+// is worth about $500, $100 or $50 in the main currency, as a round amount.
+Limit*money.Money
+Daysint
+RhythmRhythm
+// Doubt is what a limit saved by an earlier version was probably meant to be, or nil. Such a
+// version read every currency as if it had cents. Limit is what counts until somebody saves one.
+Doubt*money.Money
+// MemberID and Member are whose entries it looks at. Empty is everybody's.
+MemberID, Memberstring
+Stampkernel.Stamp
+}
+type Alerts struct {
+CanEditbool
+// Base is the currency of the limits.
+Basestring
+Rules[]AlertRule
+QuietQuiet
+// Members are the people an alert can be for. Empty with fewer than two.
+Members[]Member
+Ages[]Age
+// Outside is whether this device shows alerts when CashFlux is not in front.
+OutsidePermission
+}
+type AmountKind string
+type AmountMove struct {
+KindAmountKind
+Before, Aftermoney.Money
+}
+type Amounts struct{ Workspaces, Accounts, Transactions, Budgets, Goals, Files int }
+type Appearance struct {
+CanEditbool
+LookLook
+// Standard means that Look is the zero Look with the standard Accent and a Scale of 100.
+Standardbool
+// Accents are the colours to offer, the standard one first.
+Accents[]string
+// Pages are the pages that can be left out of the menu, in its order.
+Pages[]MenuPage
+}
+type Asks string
+type BaseChange struct {
+// Rates are all rates after the change, by code. Before is nil for the old main currency.
+Rates[]RateMove
+// Amounts are the settings that are kept in the main currency.
+Amounts[]AmountMove
+// Missing are the currencies in use that have no rate before or after.
+Missing[]string
+// Stamp covers everything the preview was made of.
+Stampkernel.Stamp
+}
+type BaseDraft struct {
+Codestring
+// Worth is what one unit of Code is worth in the present main currency, as typed. It is ignored
+// when there is a rate already.
+Worthstring
+}
+type Book struct {
+ID, Namestring
+Openbool
+AmountsAmounts
+}
+type Books struct {
+// List has the open one first, then the others by name.
+List[]Book
+// StartWith is the id of the one that opens at the start, or empty for the last one used.
+StartWithstring
+}
+type Calendar struct {
+Todaytime.Time
+CanEditbool
+WeekStartWeekStart
+Paydaytime.Time
+DateStyleDateStyle
+DateStyles[]DateExample
+// Language is the tag in use, such as "en", and Languages those there are texts for.
+Languagestring
+Languages[]Language
+}
+type Comparison struct {
+Workspacestring
+Now, AfterAmounts
+// NewestNow and NewestAfter are the days of the newest transaction, or zero.
+NewestNow, NewestAftertime.Time
+// Earlier means that NewestAfter is before NewestNow.
+Earlierbool
+// Fewer is how many transactions will be missing, or zero, and FewerAccounts the same.
+Fewer, FewerAccountsint
+}
+type Conflict struct {
+IDstring
+// Differences are the first six, by kind and then by name, and More how many others there are.
+Differences[]Difference
+Moreint
+}
+type Contrast struct {
+Darkbool
+// Field is the colour's name in Palette in lower camel case, or "accent".
+Fieldstring
+// Tenths is the lowest contrast with a colour it stands on, 79 for 7.9 to 1, cut and not rounded.
+Tenthsint
+// Enough means at least 4.5 to 1 for texts and 3 to 1 for the accent.
+Enoughbool
+// Better is the nearest colour that is Enough, by making it lighter or darker. It is empty when
+// the colour is Enough, or when no lightness will do: then the page or the panel has to change.
+Betterstring
+}
+type Copy struct {
+IDstring
+Workspacestring
+Attime.Time
+WhyCopyWhy
+// Count belongs to CopyImport: how many transactions came in.
+Countint
+}
+type CopyWhy string
+type Corners string
+type Currencies struct {
+Todaytime.Time
+CanEditbool
+Basestring
+// Rates are the currencies in use and those with a rate: first those without one, then by code.
+Rates[]Rate
+// Choices are all other currencies, by code, for adding a rate or changing the main one. Those
+// in Rates come first.
+Choices[]string
+// CanLookUp: AI is on, the member may edit and Rates is not empty.
+CanLookUpbool
+}
+type DateExample struct {
+StyleDateStyle
+Examplestring
+}
+type DateStyle = prefs.DateStyle
+type Device interface {
+Files
+Sync
+Lock
+AI
+Workspaces
+// SetOutside switches messages outside CashFlux on or off on this device and asks the browser
+// when it has to. It returns what came of it, which is no error when the person refused.
+SetOutside(ctx context.Context, on bool) (Permission, error)
+}
+type Difference struct {
+// Record is the kind of record, such as "budget".
+Record, Namestring
+// Here and There are its amounts, when that is what differs. Both are nil otherwise.
+Here, There*money.Money
+// GoneHere and GoneThere: one side deleted it.
+GoneHere, GoneTherebool
+}
+type Erased struct{ Leave string }
+type ExportKind string
+type Field struct {
+FieldDraft
+// Used is how many records have a value in it.
+Usedint
+// InFormula means that a formula uses it, so its Key is fixed and it cannot be removed.
+InFormulabool
+Stampkernel.Stamp
+}
+type FieldDraft struct {
+// ID comes from kernel.NewID when the form opens.
+IDstring
+// For is one of Fields.Records.
+Forstring
+Namestring
+// Key is its name in formulas. An empty one is made from Name.
+Keystring
+KindFieldKind
+// Choices are for FieldChoice. Empty and repeated ones are left out.
+Choices[]string
+Requiredbool
+}
+type FieldEdit struct {
+FieldDraft
+Stampkernel.Stamp
+}
+type FieldGroup struct {
+Forstring
+Fields[]Field
+}
+type FieldKind = customfields.FieldType
+type Fields struct {
+CanEditbool
+// Records are the kinds of record that can have fields, always the same and in the same order:
+// "account", "transaction", "budget", "cover", "goal", "member".
+Records[]string
+// Groups are the kinds that have some, in that order.
+Groups[]FieldGroup
+}
+type File struct {
+// ID is for Handed.
+IDstring
+Name, Typestring
+Data[]byte
+// Left are the names of files that are not on this device, so that they are not in it.
+Left[]string
+}
+type Files interface {
+Safety(ctx context.Context) (Safety, error)
+// Backup returns one file with every workspace, its files, the look and the settings. With a
+// passphrase it is encrypted; one shorter than 12 characters is refused with ProblemPassphrase at
+// "passphrase", and an empty one gives an open file. No file of CashFlux ever holds a key, a
+// password, a passcode or the sign-in to a server.
+Backup(ctx context.Context, passphrase string) (File, error)
+// Export returns the open workspace for another program or person.
+Export(ctx context.Context, kind ExportKind) (File, error)
+// Handed says that the browser took a backup. Only now it counts as the last one.
+Handed(ctx context.Context, fileID string) error
+// Read looks into a file somebody chose, without changing anything. Its first bytes decide what
+// it is, not its name. It is refused with ProblemUnknown, ProblemDamaged, ProblemNewer or
+// ProblemTooLarge, and at "passphrase" with ProblemNeedsPassphrase when it is encrypted and none
+// was given, or ProblemWrongPassphrase.
+Read(ctx context.Context, name string, data []byte, passphrase string) (Incoming, error)
+// Accept does with the file what Incoming says. Before anything is replaced a copy of each such
+// workspace is kept; without room for it, it is refused with ProblemNoRoom. The keys and sign-ins
+// of this device stay, and an address for the AI service or a server is never taken from a file.
+// It needs the right to change the household's settings. It returns the copy to go back to, or
+// nil when nothing was replaced. An Incoming can be accepted once, and until another file is read.
+Accept(ctx context.Context, incomingID string) (*Copy, error)
+// GoBack puts a copy in place of the workspace it is of, and keeps a copy of that first, which it
+// returns. It needs the right to change the household's settings.
+GoBack(ctx context.Context, copyID string) (Copy, error)
+// CopyFile returns a copy as a file, and RemoveCopy deletes it for good.
+CopyFile(ctx context.Context, copyID string) (File, error)
+RemoveCopy(ctx context.Context, copyID string) error
+// StartSample puts a new sample household in place of the open workspace. A copy is kept first,
+// as in Accept, and returned; it is nil when the workspace was empty. It needs the right to change
+// the household's settings.
+StartSample(ctx context.Context) (*Copy, error)
+// Checks looks for records that contradict each other. It changes nothing.
+Checks(ctx context.Context) ([]Finding, error)
+// LookForUpdate asks whether there is a newer version of the app.
+LookForUpdate(ctx context.Context) (Update, error)
+// Erase deletes everything CashFlux keeps on this device, and signs out. The copy on a server
+// stays. The page has to leave for Erased.Leave at once, where the rest is deleted. ProblemName
+// refuses it at "name" unless that is Safety.Household, without regard to capitals and spaces
+// around it.
+Erase(ctx context.Context, name string) (Erased, error)
+}
+type Finding struct {
+IDstring
+KindFindingKind
+// Name is the record's name, and Count how many records are the same way.
+Namestring
+Countint
+// Href is where it can be put right.
+Hrefstring
+}
+type FindingKind string
+type Incoming struct {
+IDstring
+KindIncomingKind
+// Made is the day the file was made, or zero when it does not say.
+Madetime.Time
+// Compare has a line for each workspace that will be replaced, matched by its id and not by its
+// place. Added are the names of those that will be new.
+Compare[]Comparison
+Added[]string
+}
+type IncomingKind string
+type KeyDraft struct{ Address, Key string }
+type Language struct{ Tag, Name string }
+type LastBackup struct {
+Attime.Time
+Encryptedbool
+}
+type Lock interface {
+LockStatus(ctx context.Context) (LockStatus, error)
+// SetPasscode encrypts the data on this device. Old is ignored while there is no lock, and refused
+// with ProblemPasscode at "old" otherwise. ProblemWeak at "new" refuses fewer than 4 characters,
+// one character repeated and rows such as 1234; ProblemHint at "hint" a hint that holds the
+// passcode. Minutes, sign-ins and sync stay.
+SetPasscode(ctx context.Context, draft PasscodeDraft) error
+// SetHint changes the hint alone. It is refused as in SetPasscode.
+SetHint(ctx context.Context, hint string) error
+// SetLockMinutes takes one of LockMinutes. With 0 CashFlux locks only when it is closed.
+SetLockMinutes(ctx context.Context, minutes int) error
+// SetDeviceUnlock lets the device's own lock, such as a fingerprint, open CashFlux. It is refused
+// with ProblemDeviceUnlock when the device cannot or the person stopped it.
+SetDeviceUnlock(ctx context.Context, on bool) error
+// RemoveLock takes the passcode off, deletes the saved sign-ins and stops sync. It is refused with
+// ProblemPasscode at "passcode".
+RemoveLock(ctx context.Context, passcode string) error
+
+// SignInOf returns what is saved for an account, never the password. Without anything saved only
+// AccountID and Account are set. It fails with kernel.ErrNotFound without the account.
+SignInOf(ctx context.Context, accountID string) (SavedSignIn, error)
+// SaveSignIn is refused with ProblemNoLock without a lock, and with ProblemAddress at "address"
+// for one that is not a web address. An empty password keeps the saved one.
+SaveSignIn(ctx context.Context, draft SignInOfDraft) error
+RemoveSignIn(ctx context.Context, accountID string) error
+// CopyPassword puts the password into the clipboard for 30 seconds. ProblemPasscode refuses it at
+// "passcode".
+CopyPassword(ctx context.Context, accountID, passcode string) error
+}
+type LockStatus struct {
+Onbool
+Minutesint
+Hintstring
+// DeviceUnlock is whether the device's own lock opens CashFlux, CanDeviceUnlock whether it could.
+DeviceUnlock, CanDeviceUnlockbool
+// Syncing means that sync is on and would stop with the lock.
+Syncingbool
+// SignIns are the accounts that have one saved, by name.
+SignIns[]SavedSignIn
+}
+type Look struct {
+// Accent is the colour of buttons and links.
+Accentstring
+// Scale is the size of text in percent, 90 to 200.
+Scaleint
+// Compact leaves less room between lines.
+Compactbool
+CornersCorners
+TypefaceTypeface
+// Still switches movement off. The system's own wish for less movement always counts.
+Stillbool
+// Own are the household's own colours, or nil for those of CashFlux.
+Own*OwnColours
+}
+type Member struct{ ID, Name string }
+type MenuPage struct {
+IDstring
+Hiddenbool
+}
+type Opening struct {
+// Sample: the household is the sample one, and nothing else is said.
+Samplebool
+// Synced: sync is on and nothing is wrong with it. Changes may still be on their way.
+Syncedbool
+// Backup is the day of the last backup that the browser took, or zero for none.
+Backuptime.Time
+}
+type OwnColours struct{ Light, Dark Palette }
+type Page struct {
+// Today is the household's day.
+Todaytime.Time
+// CanEdit is false for a member who may not change the household's settings.
+CanEditbool
+OpeningOpening
+// Alerts are what needs attention, worst first, three at most.
+Alerts[]Alert
+SummarySummary
+}
+type Palette struct{ Page, Panel, Text, Quiet, MoneyIn, Wrong string }
+type PasscodeDraft struct{ Old, New, Hint string }
+type PasswordDraft struct{ Old, New string }
+type Permission string
+type Plan struct {
+StatePlanState
+// Yearly is false for a plan that is paid by the month. It counts for PlanPaid and PlanLate only.
+Yearlybool
+// Until is the last day of the trial or of the time that is paid for, or zero when unknown.
+Untiltime.Time
+// Ends means that it was cancelled and stops after Until.
+Endsbool
+Todaytime.Time
+// Checked is the day the server last answered, or zero for never. Reachable is false after a try
+// that failed, so that the rest may be out of date.
+Checkedtime.Time
+Reachablebool
+}
+type PlanState string
+type Proposal struct {
+Codestring
+// Worth is one unit of Code in Base, as in Rate.
+Worthmoney.Rate
+Basestring
+// Now is the present rate, or nil.
+Now*money.Rate
+// Day is the day the service says the rate is of; today when it says a later one or none.
+Daytime.Time
+// Far means that Worth is more than a tenth above or below Now. Such a rate needs a look first.
+Farbool
+Stampkernel.Stamp
+}
+type Quiet struct {
+Onbool
+From, Untilint
+}
+type Rate struct {
+Codestring
+// Worth is nil when nobody has said it.
+Worth*money.Rate
+// Day is the day the rate is of, or zero for an old one without a day.
+Daytime.Time
+// Old means that Day is more than 30 days ago.
+Oldbool
+// Accounts is how many accounts in use have this currency.
+Accountsint
+Stampkernel.Stamp
+}
+type RateDraft struct {
+Codestring
+// Worth is the number as typed. A comma and a point both separate the decimals: "1,08" is "1.08".
+// It has at most 12 digits before and 12 after them. Spaces are ignored.
+Worthstring
+Daytime.Time
+}
+type RateEdit struct {
+RateDraft
+Stampkernel.Stamp
+}
+type RateEffect struct {
+// Inverse is what one unit of the main currency is worth in this one.
+Inversemoney.Rate
+// Held is the sum of the balances of the accounts in use in this currency, debts negative, and
+// Counts the same in the main currency with this rate. Accounts is how many there are.
+Held, Countsmoney.Money
+Accountsint
+}
+type RateMove struct {
+Codestring
+Before*money.Rate
+Aftermoney.Rate
+}
+type Resolution string
+type Rhythm string
+type Safety struct {
+Todaytime.Time
+CanEditbool
+// Household is the name to type before something is deleted for good.
+Householdstring
+BackupLastBackup
+// Copies are those kept on this device, newest first.
+Copies[]Copy
+// Findings is how many things Checks has found.
+Findingsint
+// Sample: the open workspace is the sample household.
+Samplebool
+// Here is what is on this device, over all workspaces.
+HereAmounts
+// Synced: a server has a copy, which Erase leaves there.
+Syncedbool
+}
+type SavedSignIn struct {
+AccountID, Accountstring
+User, Address, Notestring
+HasPasswordbool
+}
+type ServerHousehold struct{ ID, Name string }
+type Service struct {
+CanEditbool
+ModeAIMode
+// ServerReady: sync is on, so AIServer can be chosen.
+ServerReadybool
+// KeyEnd is the last four characters of the key, or empty without one.
+KeyEndstring
+// Address is that of an own service, or empty for OpenAI.
+Addressstring
+Modelstring
+// Models are those the service offers, as last asked. It is asked again when AI is on.
+Models[]string
+// WebKeyEnd is as KeyEnd, for searching the web.
+WebKeyEndstring
+// Limit and Spent are of the calendar month, in US dollars.
+Limit*money.Money
+Spentmoney.Money
+TextAIText
+}
+type SignInDraft struct {
+Name, Passwordstring
+Newbool
+}
+type SignInOfDraft struct{ AccountID, User, Password, Address, Note string }
+type Summary struct {
+Currencystring
+// Rates is how many currencies besides the main one have a rate.
+Ratesint
+WeekStartWeekStart
+Fieldsint
+// AlertsOn of AlertsAll kinds are on.
+AlertsOn, AlertsAllint
+AIAIMode
+Backuptime.Time
+SyncSyncState
+Lockedbool
+Workspacesint
+}
+type Sync interface {
+SyncStatus(ctx context.Context) (SyncStatus, error)
+// SyncNow sends and fetches at once. In SyncFailed it tries again.
+SyncNow(ctx context.Context) error
+
+// FindServer looks for a CashFlux server and remembers it for the next step. It is refused at
+// "address" with ProblemAddress unless that starts with https or is this device, and with
+// ProblemUnreachable or ProblemNotServer.
+FindServer(ctx context.Context, address string) error
+// SignIn signs in, or makes a new account first. It is refused with ProblemSignIn at "password",
+// without saying whether the name exists, with ProblemTaken at "name" for a new account, and with
+// ProblemPassword at "password" for a new one shorter than 12 characters.
+SignIn(ctx context.Context, draft SignInDraft) error
+// StartSync sends the open workspace, encrypted, and turns sync on. Nothing is sent before. An
+// empty householdID makes a new household on the server. It is refused with ProblemNoLock without
+// a passcode, and with ProblemSample for the sample household.
+StartSync(ctx context.Context, householdID string) error
+// Unlock enters the passcode that protects the server's copy. ProblemPasscode refuses it at
+// "passcode".
+Unlock(ctx context.Context, passcode string) error
+
+// Conflict returns what differs. It is empty when there is no conflict any more.
+Conflict(ctx context.Context) (Conflict, error)
+// Resolve ends a conflict. Copies of both sides are kept first. It fails with kernel.ErrConflict
+// when either side changed since the Conflict with this id was read.
+Resolve(ctx context.Context, conflictID string, how Resolution) error
+
+// SignOut leaves the account. The data stays here and on the server.
+SignOut(ctx context.Context) error
+// SignOutDevice makes another device sign in again before it can sync.
+SignOutDevice(ctx context.Context, deviceID string) error
+// SetPassword is refused with ProblemSignIn at "old" and with ProblemPassword at "new".
+SetPassword(ctx context.Context, draft PasswordDraft) error
+// StopSync turns sync off here. Both copies stay.
+StopSync(ctx context.Context) error
+// DeleteServerCopy deletes this household from the server for good and turns sync off. It is
+// refused with ProblemName at "name" as Files.Erase is. The data on this device stays.
+DeleteServerCopy(ctx context.Context, name string) error
+
+// Plan returns what this device knows about the subscription to CashFlux Cloud. It never waits for
+// the network. The host asks the server at the start of the app and when a page about it opens,
+// keeps the answer apart for each server and account, and forgets it on signing out.
+Plan(ctx context.Context) (Plan, error)
+}
+type SyncDevice struct {
+ID, Namestring
+Thisbool
+Lasttime.Time
+}
+type SyncState string
+type SyncStatus struct {
+Todaytime.Time
+StateSyncState
+// Last is when the server last had every change, or zero for never.
+Lasttime.Time
+Waitingint
+// Reason is the code of a problem in SyncFailed, or empty when nobody knows more.
+Reasonstring
+// Steps are all that this device has to do before the first sync, in order. One that is settled
+// already, such as the passcode, is left out. Step is the next of them; empty once sync is on.
+Steps[]SyncStep
+StepSyncStep
+// Server is its address without "https://", and Own whether it is another than CashFlux Cloud.
+Serverstring
+Ownbool
+// SameSite is the address of the server the app itself came from, or empty.
+SameSitestring
+Accountstring
+Devices[]SyncDevice
+// Households are those of the account, for StepStart and SyncOther.
+Households[]ServerHousehold
+// Household and Here are what will be sent.
+Householdstring
+HereAmounts
+}
+type SyncStep string
+type Typeface string
+type Update struct {
+// Version is the one in use, and Newer the one that is ready, or empty.
+Version, Newer string
+}
+type WeekStart = prefs.WeekStart
+type Workspaces interface {
+Books(ctx context.Context) (Books, error)
+// OpenBook leaves the open workspace, which is saved first, for another one.
+OpenBook(ctx context.Context, id string) error
+// AddBook makes an empty workspace and opens it. AddBook and RenameBook are refused with
+// ProblemName at "name" for an empty name or one that another workspace has.
+AddBook(ctx context.Context, id, name string) error
+RenameBook(ctx context.Context, id, name string) error
+// BookFile returns a workspace as a file that Read knows as IncomingWorkspace.
+BookFile(ctx context.Context, id string) (File, error)
+// RemoveBook deletes a workspace and keeps a copy of it, which it returns. ProblemOpen refuses it
+// for the open one, so there is always one left.
+RemoveBook(ctx context.Context, id string) (Copy, error)
+// StartWith says which workspace opens at the start. An empty id is the last one used.
+StartWith(ctx context.Context, id string) error
+}
