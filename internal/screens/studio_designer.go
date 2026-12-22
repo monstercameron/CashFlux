@@ -122,7 +122,7 @@ func studioDesignerPanel(_ studioDesignerPanelProps) ui.Node {
 			return
 		}
 		s.ID = userSpecPrefix + kernel.NewID()
-		if !uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) {
+		if !uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
 			return api.AddTile(ctx, dashboard.NewTile{ID: s.ID, Spec: &s,
 				Width: clampSpan(atoiOr(cols.Get(), 2), 4), Height: clampSpan(atoiOr(rows.Get(), 1), 4)})
 		}) {

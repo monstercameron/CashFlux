@@ -315,7 +315,7 @@ func nwsSignedCell(minor int64, base string) ui.Node {
 	return Td(ClassStr(cls), sign+fmtMoney(money.New(absMinor(minor), base)))
 }
 
-func nwsWindowMoveCell(row networth.Account, base string) ui.Node {
+func nwsWindowMoveCell(row networth.OldAccount, base string) ui.Node {
 	if !row.Rated {
 		return Td(css.Class("nws-num", tw.TextDim), "—")
 	}
@@ -492,7 +492,7 @@ func nwsSideSection(v nwsView, asset bool) ui.Node {
 
 // nwsWorth is the amount of an account on its side. Without an exchange rate it stays in the
 // account's own currency.
-func nwsWorth(row networth.Account, asset bool) money.Money {
+func nwsWorth(row networth.OldAccount, asset bool) money.Money {
 	switch {
 	case row.Rated:
 		return row.Worth
@@ -503,7 +503,7 @@ func nwsWorth(row networth.Account, asset bool) money.Money {
 }
 
 // nwsLeftOut says why an account in the list is not part of the total.
-func nwsLeftOut(row networth.Account) ui.Node {
+func nwsLeftOut(row networth.OldAccount) ui.Node {
 	key := "nws.leftOutChoice"
 	switch {
 	case row.Counted:

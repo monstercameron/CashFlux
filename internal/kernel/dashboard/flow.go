@@ -72,13 +72,18 @@ func union(a, b []string) []string {
 	return slices.Compact(slices.Sorted(slices.Values(slices.Concat(a, b))))
 }
 
-// cashFlow returns the last months up to the one in view, oldest first.
-func (f *facts) cashFlow() ([]Flow, error) {
+// cashFlow returns the last months up to the one in view, oldest first. Nothing from the day end on
+// is counted.
+func (f *facts) cashFlow(end time.Time) ([]Flow, error) {
 	last := dateutil.MonthStart(f.anchor())
 	out := make([]Flow, 0, cashFlowMonths)
 	for i := cashFlowMonths - 1; i >= 0; i-- {
 		start := dateutil.AddMonths(last, -i)
-		month, err := f.flow(f.ledger, start, dateutil.AddMonths(start, 1))
+		next := dateutil.AddMonths(start, 1)
+		if end.Before(next) {
+			next = end
+		}
+		month, err := f.flow(f.ledger, start, next)
 		if err != nil {
 			return nil, err
 		}
@@ -89,8 +94,8 @@ func (f *facts) cashFlow() ([]Flow, error) {
 
 // breakdown splits the period's spending into the largest main categories and the rest.
 func (f *facts) breakdown(largest int) (*Breakdown, error) {
-	ledger, missing := f.between(f.ledger, f.view.Start, f.view.End)
-	rows, err := reports.SpendingByCategoryChecked(ledger, f.view.Start, f.view.End, f.rates)
+	ledger, missing := f.between(f.ledger, f.start, f.end)
+	rows, err := reports.SpendingByCategoryChecked(ledger, f.start, f.end, f.rates)
 	if err != nil {
 		return nil, err
 	}

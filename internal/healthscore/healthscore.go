@@ -62,6 +62,12 @@ type Inputs struct {
 	// percent; may be negative when spending exceeds income. Applies iff HasIncome.
 	SavingsRatePct int
 	HasIncome      bool
+	// SpentOnly says that money went out and none came in. The savings factor then counts as nothing
+	// kept, and the debt factor as nothing to pay the debts from, instead of leaving the score: losing
+	// all income must not raise it (#557).
+	SpentOnly bool
+	// Overspent says that more went out than came in, also when the rate rounds to 0%.
+	Overspent bool
 
 	// EmergencyMonths is liquid cash ÷ average monthly spending. Applies iff HasLiquidData.
 	EmergencyMonths float64
@@ -214,27 +220,35 @@ func budgetWindow(in Inputs) Window {
 // redistributed proportionally across the rest (so the weights of applicable factors
 // always sum to 1). Fewer than two applicable factors yields BandNoData.
 func Evaluate(in Inputs) Result {
+	hasFlow := in.HasIncome || in.SpentOnly
+	savings, debt := 0, 0
+	if in.HasIncome {
+		savings = savingsScore(in.SavingsRatePct)
+	}
+	if in.HasIncome || !in.HasLiabilities {
+		debt = obligationScore(in.ObligationRatioPct, in.HasLiabilities)
+	}
 	defs := []factorDef{
 		{
 			key: "savings", label: "Savings rate", target: "20% or more", weight: 0.25,
 			window:     WindowTrailing3Mo,
-			applicable: in.HasIncome, rawScore: savingsScore(in.SavingsRatePct),
-			value:     fmt.Sprintf("%d%%", in.SavingsRatePct),
-			targetMet: in.SavingsRatePct >= 20,
+			applicable: hasFlow, rawScore: savings,
+			value:     savingsValue(in),
+			targetMet: in.HasIncome && in.SavingsRatePct >= goodKept,
 		},
 		{
 			key: "emergency", label: "Emergency fund", target: "3–6 months", weight: 0.25,
 			window:     WindowTrailing3Mo,
-			applicable: in.HasLiquidData, rawScore: emergencyScore(in.EmergencyMonths),
+			applicable: in.HasLiquidData, rawScore: emergencyScore(tenths(in.EmergencyMonths)),
 			value:     fmt.Sprintf("%.1f mo", in.EmergencyMonths),
-			targetMet: in.EmergencyMonths >= 3,
+			targetMet: tenths(in.EmergencyMonths) >= goodReserve,
 		},
 		{
-			key: "debt", label: "Debt payments", target: "under 36% of income", weight: 0.20,
+			key: "debt", label: "Debt payments", target: "36% of income or less", weight: 0.20,
 			window:     WindowTrailing3Mo,
-			applicable: in.HasIncome, rawScore: obligationScore(in.ObligationRatioPct, in.HasLiabilities),
-			value:     obligationValue(in.ObligationRatioPct, in.HasLiabilities),
-			targetMet: !in.HasLiabilities || in.ObligationRatioPct < 36,
+			applicable: hasFlow, rawScore: debt,
+			value:     obligationValue(in),
+			targetMet: !in.HasLiabilities || in.HasIncome && in.ObligationRatioPct <= goodPayments,
 		},
 		{
 			key: "budget", label: "Budget adherence", target: "100% on track", weight: 0.10,
@@ -244,18 +258,18 @@ func Evaluate(in Inputs) Result {
 			targetMet: clampPct(in.BudgetAdherencePct) >= 100,
 		},
 		{
-			key: "utilization", label: "Credit utilization", target: "under 30%", weight: 0.10,
+			key: "utilization", label: "Credit utilization", target: "30% or less", weight: 0.10,
 			window:     WindowAsOfToday,
 			applicable: in.HasCredit, rawScore: utilizationScore(in.AggUtilizationPct),
 			value:     fmt.Sprintf("%d%%", clampPct(in.AggUtilizationPct)),
-			targetMet: in.AggUtilizationPct < 30,
+			targetMet: in.AggUtilizationPct <= goodCards,
 		},
 		{
 			key: "nw-trend", label: "Net-worth trend", target: "growing 5% or more", weight: 0.10,
 			window:     WindowTrailing3Mo,
-			applicable: in.HasNWTrend, rawScore: nwTrendScore(in.NWTrendPct),
+			applicable: in.HasNWTrend, rawScore: nwTrendScore(tenths(in.NWTrendPct)),
 			value:     fmt.Sprintf("%.1f%%", in.NWTrendPct),
-			targetMet: in.NWTrendPct >= 5.0,
+			targetMet: tenths(in.NWTrendPct) >= goodWorth,
 		},
 	}
 
@@ -275,7 +289,7 @@ func Evaluate(in Inputs) Result {
 	}
 
 	res := Result{
-		NegativeCashFlow: in.HasIncome && in.Unavailable["savings"] == nil && in.SavingsRatePct < 0,
+		NegativeCashFlow: hasFlow && in.Unavailable["savings"] == nil && (in.Overspent || in.SavingsRatePct < 0),
 		ApplicableCount:  applCount,
 		Factors:          make([]Factor, 0, len(defs)),
 	}
@@ -305,13 +319,7 @@ func Evaluate(in Inputs) Result {
 		return res
 	}
 
-	var weighted float64
-	for _, d := range defs {
-		if d.applicable {
-			weighted += float64(d.rawScore) * (d.weight / applWeight)
-		}
-	}
-	res.Score = clampPct(int(math.Round(weighted)))
+	res.Score = res.average()
 
 	// Soft penalty for running a deficit (C261): negative cash flow already zeroes
 	// the savings factor, but a flat deduction on top keeps a structural shortfall
@@ -324,6 +332,26 @@ func Evaluate(in Inputs) Result {
 	res.Band = BandFor(res.Score)
 	res.Steps = buildSteps(defs)
 	return res
+}
+
+// weights100 are the weights of the factors, in hundredths.
+var weights100 = map[string]int{
+	"savings": 25, "emergency": 25, "debt": 20, "budget": 10, "utilization": 10, "nw-trend": 10,
+}
+
+// average is the weighted average of the factors that count, rounded once.
+func (r Result) average() int {
+	sum, whole := 0, 0
+	for _, f := range r.Factors {
+		if f.Applicable {
+			sum += f.Score * weights100[f.Key]
+			whole += weights100[f.Key]
+		}
+	}
+	if whole == 0 {
+		return 0
+	}
+	return (2*sum + whole) / (2 * whole)
 }
 
 // BandFor maps a 0–100 score to its tier (five tiers; "Critical" distinguishes a
@@ -390,28 +418,30 @@ func stepAction(key string) string {
 
 // ---- factor scoring (each clamps to 0–100) ----
 
-// savingsScore: 0% and below → 0; 20%+ → 100; linear between.
-func savingsScore(pct int) int {
-	if pct <= 0 {
-		return 0
-	}
-	if pct >= 20 {
-		return 100
-	}
-	return clampPct(int(math.Round(float64(pct) * 5))) // 20% → 100
+// tenths reads a figure with one decimal as a whole number of tenths.
+func tenths(v float64) int { return int(math.Round(v * 10)) }
+
+// between returns the score at x on the line from (x0, y0) to (x1, y1), rounded once and an exact half
+// up. The scores along a line are never negative.
+func between(x, x0, y0, x1, y1 int) int {
+	span := x1 - x0
+	return (2*(y0*span+(x-x0)*(y1-y0)) + span) / (2 * span)
 }
 
-// emergencyScore: piecewise-linear through (0,0)(1,25)(3,60)(6,100).
-func emergencyScore(months float64) int {
+// savingsScore: 0% and below → 0; 20%+ → 100; linear between.
+func savingsScore(pct int) int { return between(min(max(pct, 0), goodKept), 0, 0, goodKept, 100) }
+
+// emergencyScore, in tenths of a month: piecewise-linear through (0,0)(1,25)(3,60)(6,100).
+func emergencyScore(months int) int {
 	switch {
 	case months <= 0:
 		return 0
-	case months < 1:
-		return clampPct(int(math.Round(months * 25)))
-	case months < 3:
-		return clampPct(int(math.Round(25 + (months-1)*17.5)))
-	case months < 6:
-		return clampPct(int(math.Round(60 + (months-3)*(40.0/3.0))))
+	case months < 10:
+		return between(months, 0, 0, 10, 25)
+	case months < goodReserve:
+		return between(months, 10, 25, goodReserve, 60)
+	case months < 60:
+		return between(months, goodReserve, 60, 60, 100)
 	default:
 		return 100
 	}
@@ -420,39 +450,45 @@ func emergencyScore(months float64) int {
 // obligationScore: no liabilities → 100 (zero debt is good); else piecewise-linear
 // through (15,100)(36,50)(43,0).
 func obligationScore(pct int, hasLiabilities bool) int {
-	if !hasLiabilities {
-		return 100
-	}
-	p := float64(pct)
 	switch {
-	case p <= 15:
+	case !hasLiabilities, pct <= 15:
 		return 100
-	case p < 36:
-		return clampPct(int(math.Round(100 - (p-15)*(50.0/21.0))))
-	case p < 43:
-		return clampPct(int(math.Round(50 - (p-36)*(50.0/7.0))))
+	case pct < goodPayments:
+		return between(pct, 15, 100, goodPayments, 50)
+	case pct < 43:
+		return between(pct, goodPayments, 50, 43, 0)
 	default:
 		return 0
 	}
 }
 
-func obligationValue(pct int, hasLiabilities bool) string {
-	if !hasLiabilities {
-		return "no debt"
+func savingsValue(in Inputs) string {
+	if !in.HasIncome {
+		return "no income"
 	}
-	return fmt.Sprintf("%d%%", pct)
+	return fmt.Sprintf("%d%%", in.SavingsRatePct)
+}
+
+func obligationValue(in Inputs) string {
+	switch {
+	case !in.HasLiabilities:
+		return "no debt"
+	case !in.HasIncome:
+		return "no income"
+	default:
+		return fmt.Sprintf("%d%%", in.ObligationRatioPct)
+	}
 }
 
 // utilizationScore: piecewise-linear through (10,100)(30,70)(80,0).
 func utilizationScore(pct int) int {
-	p := float64(clampPct(pct))
 	switch {
-	case p <= 10:
+	case pct <= 10:
 		return 100
-	case p < 30:
-		return clampPct(int(math.Round(100 - (p-10)*1.5)))
-	case p < 80:
-		return clampPct(int(math.Round(70 - (p-30)*1.4)))
+	case pct < goodCards:
+		return between(pct, 10, 100, goodCards, 70)
+	case pct < 80:
+		return between(pct, goodCards, 70, 80, 0)
 	default:
 		return 0
 	}
@@ -468,36 +504,18 @@ func clampPct(v int) int {
 	return v
 }
 
-// Net-worth trend scoring breakpoints. All values are percentages.
-//
-//	nwTrendFloor  (-10%) — at or below this, the score is 0 (wealth is shrinking fast)
-//	nwTrendFlat   ( ±2%) — negligible change maps to ~40 (not growing, but not collapsing)
-//	nwTrendGood   ( +5%) — healthy upward momentum maps to ~80
-//	nwTrendGreat  (+10%) — strong growth saturates at 100
-//
-// Linear segments connect each breakpoint pair, giving a smooth and intuitive curve.
-const (
-	nwTrendFloor = -10.0 // pct → score 0
-	nwTrendFlat  = 2.0   // pct → score 40
-	nwTrendGood  = 5.0   // pct → score 80
-	nwTrendGreat = 10.0  // pct → score 100
-)
-
-// nwTrendScore maps a net-worth change percentage to a 0–100 factor score via
-// piecewise-linear interpolation across four named breakpoints.
-func nwTrendScore(pct float64) int {
+// nwTrendScore maps the change of net worth, in tenths of a percent, to a score: piecewise-linear
+// through (-10%,0)(2%,40)(5%,80)(10%,100).
+func nwTrendScore(change int) int {
 	switch {
-	case pct <= nwTrendFloor:
+	case change <= -100:
 		return 0
-	case pct < nwTrendFlat:
-		// linear: (-10,0) → (2,40)
-		return clampPct(int(math.Round((pct - nwTrendFloor) / (nwTrendFlat - nwTrendFloor) * 40)))
-	case pct < nwTrendGood:
-		// linear: (2,40) → (5,80)
-		return clampPct(int(math.Round(40 + (pct-nwTrendFlat)/(nwTrendGood-nwTrendFlat)*40)))
-	case pct < nwTrendGreat:
-		// linear: (5,80) → (10,100)
-		return clampPct(int(math.Round(80 + (pct-nwTrendGood)/(nwTrendGreat-nwTrendGood)*20)))
+	case change < 20:
+		return between(change, -100, 0, 20, 40)
+	case change < goodWorth:
+		return between(change, 20, 40, goodWorth, 80)
+	case change < 100:
+		return between(change, goodWorth, 80, 100, 100)
 	default:
 		return 100
 	}

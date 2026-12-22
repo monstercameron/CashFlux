@@ -119,7 +119,7 @@ func recordVisit() {
 	host, err := uistate.Kernel()
 	if err == nil {
 		visited = app.InstanceID()
-		_, err = host.Dashboard.Visit(context.Background())
+		_, err = host.OldDashboard.Visit(context.Background())
 	}
 	if err != nil {
 		slog.Warn("dashboard: record the visit", "err", err)
@@ -135,13 +135,13 @@ func dashWhatChangedCard() ui.Node {
 		return nil
 	}, "once")
 	onGotIt := ui.UseEvent(func() {
-		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) { return api.CaughtUp(ctx) })
+		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) { return api.CaughtUp(ctx) })
 	})
 	host, err := uistate.Kernel()
 	if err != nil || !settled {
 		return wcPlaceholder()
 	}
-	changes, err := host.Dashboard.WhatChanged(context.Background(), dashboard.ChangesView{Adjustment: uistate.T("accounts.balanceAdjustment")})
+	changes, err := host.OldDashboard.OldWhatChanged(context.Background(), dashboard.ChangesView{Adjustment: uistate.T("accounts.balanceAdjustment")})
 	if err != nil {
 		slog.Error("dashboard: read what changed", "err", err)
 		return wcUnavailable()
@@ -176,7 +176,7 @@ func dashWhatChangedCard() ui.Node {
 }
 
 // wcRowProp phrases one change: its lead, why line and evidence.
-func wcRowProp(change dashboard.Change, idx int) wcRowProps {
+func wcRowProp(change dashboard.OldChange, idx int) wcRowProps {
 	it, base := change.Item, change.Amount.Currency
 	p := wcRowProps{Amount: change.Amount, TestID: fmt.Sprintf("wc-row-%d-%s", idx, string(it.Kind))}
 	switch it.Kind {

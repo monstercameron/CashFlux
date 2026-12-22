@@ -54,28 +54,32 @@ import (
 type Host struct {
 	Kernel *kernel.Kernel
 
-	Accounts      accounts.API
-	Activity      activity.API
-	Admin         admin.API
-	Allocation    allocation.API
-	Artifacts     artifacts.API
-	Assistant     assistant.API
-	Budgets       budgets.API
-	Categories    categories.API
-	Credit        credit.API
-	Dashboard     dashboard.API
-	Debt          debt.API
-	Documents     documents.API
-	Duplicates    duplicates.API
-	Events        events.API
-	FixPlan       fixplan.API
-	Goals         goals.API
-	Health        health.API
-	Help          help.API
-	Household     household.API
-	Investments   investments.API
-	Loans         loans.API
-	NetWorth      networth.API
+	Accounts   accounts.API
+	Activity   activity.API
+	Admin      admin.API
+	Allocation allocation.API
+	Artifacts  artifacts.API
+	Assistant  assistant.API
+	Budgets    budgets.API
+	Categories categories.API
+	Credit     credit.API
+	Dashboard  dashboard.API
+	// OldDashboard serves the screen that the new dashboard replaces, and goes away with it.
+	OldDashboard dashboard.OldAPI
+	Debt         debt.API
+	Documents    documents.API
+	Duplicates   duplicates.API
+	Events       events.API
+	FixPlan      fixplan.API
+	Goals        goals.API
+	Health       health.API
+	Help         help.API
+	Household    household.API
+	Investments  investments.API
+	Loans        loans.API
+	NetWorth     networth.API
+	// OldNetWorth serves the screen that the new page replaces, and goes away with it.
+	OldNetWorth   networth.OldAPI
 	Notifications notifications.API
 	Pages         pages.API
 	Planning      planning.API
@@ -127,6 +131,7 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		Categories:    categories.New(k),
 		Credit:        credit.New(k),
 		Dashboard:     dashboard.New(k),
+		OldDashboard:  dashboard.NewOld(k),
 		Debt:          debt.New(k),
 		Documents:     documents.New(k),
 		Duplicates:    duplicates.New(k),
@@ -139,6 +144,7 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		Investments:   investments.New(k),
 		Loans:         loans.New(k),
 		NetWorth:      networth.New(k),
+		OldNetWorth:   networth.NewOld(k),
 		Notifications: notifications.New(k),
 		Pages:         pages.New(k),
 		Planning:      planning.New(k),

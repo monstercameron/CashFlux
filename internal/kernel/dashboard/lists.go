@@ -3,17 +3,19 @@
 package dashboard
 
 import (
+	"cmp"
+	"maps"
 	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountview"
-	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dashboardview"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/ledger"
-	"github.com/monstercameron/CashFlux/internal/liquidity"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/tasksort"
 )
@@ -38,57 +40,13 @@ func (f *facts) accountList(cleared bool, limit int) (*Accounts, error) {
 		if err != nil {
 			return nil, err
 		}
-		// A debt is stored negative or as the amount owed; it reads as money owed either way.
-		if account.Class == domain.ClassLiability && amount.IsPositive() {
+		// A debt is stored negative or as the amount owed. An overpaid one is money owned.
+		if account.InflowSign() < 0 {
 			if amount, err = amount.NegChecked(); err != nil {
 				return nil, err
 			}
 		}
 		out.Rows = append(out.Rows, AccountRow{ID: account.ID, Name: account.Name, Balance: amount})
-	}
-	return out, nil
-}
-
-// recent returns the latest transactions up to today, newest first.
-func (f *facts) recent(limit int) []domain.Transaction {
-	past := make([]domain.Transaction, 0, len(f.transactions))
-	for _, txn := range f.transactions {
-		if txn.Date.Before(f.tomorrow()) {
-			past = append(past, txn)
-		}
-	}
-	if limit <= 0 {
-		limit = len(past)
-	}
-	return ledger.Recent(past, limit)
-}
-
-// unpaidBills returns the coming bills that nobody has paid, soonest first.
-func (f *facts) unpaidBills() ([]bills.Bill, error) {
-	paid, err := paidBills(f.r)
-	if err != nil {
-		return nil, err
-	}
-	coming := bills.UpcomingAll(f.household, f.recurring, f.today)
-	return bills.FilterPaid(coming, func(bill bills.Bill) bool {
-		return slices.ContainsFunc(bill.Identities(), func(id string) bool { return paid[occurrence(id, bill.DueDate)] })
-	}, f.all), nil
-}
-
-func (f *facts) billList(limit int) (*Bills, error) {
-	unpaid, err := f.unpaidBills()
-	if err != nil {
-		return nil, err
-	}
-	out := &Bills{Total: len(unpaid)}
-	for _, bill := range firstOf(unpaid, limit) {
-		row := Bill{Name: bill.Name, Due: bill.DueDate, Days: bill.DaysUntil, Amount: bill.Amount}
-		if id, ok := bills.RecurringIDFromAccount(bill.AccountID); ok {
-			row.RecurringID, row.AccountID = id, bill.AnchorAccountID
-		} else {
-			row.AccountID = bill.AccountID
-		}
-		out.Rows = append(out.Rows, row)
 	}
 	return out, nil
 }
@@ -116,60 +74,175 @@ func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Statu
 	return statuses, unavailable
 }
 
-func (f *facts) budgetList(atRisk bool, limit int) *Budgets {
-	statuses, unavailable := f.budgetStatuses(f.view.Start, f.view.End)
-	out := &Budgets{Total: len(f.budgets), Unavailable: unavailable}
+// budgetRow is a budget with its figures.
+func budgetRow(status budgeting.Status) (BudgetRow, error) {
+	row := BudgetRow{
+		ID: status.Budget.ID, Name: status.Budget.Name, State: status.State, Percent: status.Percent,
+		Spent: status.Spent, Limit: status.Limit, Lacking: money.Zero(status.Spent.Currency),
+	}
+	way, difference, err := compare(status.Limit, status.Spent)
+	if err != nil {
+		return BudgetRow{}, err
+	}
+	if way == More && !status.Budget.IsSaving() {
+		row.Lacking = difference
+	}
+	return row, nil
+}
+
+// budgetList returns the budgets today, worst first.
+func (f *facts) budgetList(atRisk bool, limit int) (*Budgets, error) {
+	statuses, unavailable := f.budgetStatuses(f.today, f.end)
+	budgeting.SortViewStatuses(statuses, nil)
+	out := &Budgets{Total: len(f.budgets), Unavailable: unavailable, Missing: f.budgetsWithoutRate()}
 	for _, status := range statuses {
-		if atRisk && status.State != budgeting.StateNear && status.State != budgeting.StateOver {
+		switch status.State {
+		case budgeting.StateOver:
+			out.Over++
+		case budgeting.StateNear:
+			out.Near++
+		default:
+			out.Fine++
+			if atRisk {
+				continue
+			}
+		}
+		if len(out.Rows) == limit {
 			continue
 		}
-		out.Rows = append(out.Rows, BudgetRow{ID: status.Budget.ID, Name: status.Budget.Name, Percent: status.Percent, State: status.State})
+		row, err := budgetRow(status)
+		if err != nil {
+			return nil, err
+		}
+		pace := budgeting.ProjectPaceMarker(status, money.Zero(status.Spent.Currency), status.Start, status.End, f.end)
+		if pace.Error != nil {
+			return nil, pace.Error
+		}
+		row.Pace = pace.MarkerPct
+		out.Rows = append(out.Rows, row)
 	}
-	out.Rows = firstOf(out.Rows, limit)
-	return out
+	return out, nil
 }
 
-func (f *facts) goalFacts(nearest bool) *Goals {
-	out := &Goals{GoalFacts: dashboardview.DeriveGoals(f.goals, f.tasks, f.rates, f.today)}
-	if featured, ok := out.GoalFacts.Featured(nearest); ok {
-		out.Featured = &featured
-	}
-	return out
-}
-
-// taskList puts overdue to-dos first and the others in the chosen order.
-func (f *facts) taskList(order tasksort.Mode, limit int, showDone bool) *Tasks {
-	var late, open, done []TaskRow
-	for _, task := range tasksort.OrderBy(f.tasks, order) {
-		row := TaskRow{Task: task}
-		switch {
-		case task.Status == domain.StatusDone:
-			done = append(done, row)
-		case !task.Due.IsZero() && task.Due.Before(f.today):
-			row.Overdue = true
-			late = append(late, row)
-		default:
-			open = append(open, row)
+// budgetsWithoutRate lists the currencies of budgets that have no exchange rate.
+func (f *facts) budgetsWithoutRate() []string {
+	missing := map[string]bool{}
+	for _, budget := range f.budgets {
+		if code := budget.Limit.Currency; code != "" && !f.rates.Has(code) {
+			missing[code] = true
 		}
 	}
-	open = append(late, open...)
-	out := &Tasks{Open: len(open), Done: len(done), Rows: slices.Clone(firstOf(open, limit))}
-	out.More = out.Open - len(out.Rows)
-	if showDone {
-		out.Rows = append(out.Rows, firstOf(done, limit)...)
+	return slices.Sorted(maps.Keys(missing))
+}
+
+// recent returns the latest transactions up to today, newest first.
+func (f *facts) recent(limit int) []RecentRow {
+	accounts := map[string]string{}
+	for _, account := range f.household {
+		accounts[account.ID] = account.Name
+	}
+	rows := []RecentRow{}
+	for _, txn := range f.latest(limit) {
+		category := txn.CategoryID
+		var largest int64
+		for _, split := range txn.Splits {
+			if size := split.Amount.Abs().Amount; size > largest {
+				category, largest = split.CategoryID, size
+			}
+		}
+		row := RecentRow{
+			ID: txn.ID, Name: txn.Payee, Category: f.categoryName(category), Account: accounts[txn.AccountID],
+			Day: txn.Date, Amount: txn.Amount, Transfer: txn.IsTransfer(),
+		}
+		if row.Name == "" {
+			row.Name = txn.Desc
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// latest returns the latest transactions up to today, newest first; a limit of zero returns all.
+func (f *facts) latest(limit int) []domain.Transaction {
+	past := make([]domain.Transaction, 0, len(f.transactions))
+	for _, txn := range f.transactions {
+		if txn.Date.Before(f.tomorrow()) {
+			past = append(past, txn)
+		}
+	}
+	if limit <= 0 {
+		limit = len(past)
+	}
+	return ledger.Recent(past, limit)
+}
+
+// openTasks returns the open to-dos by day, late ones first, those without a day last.
+func (f *facts) openTasks() []TaskRow {
+	var rows []TaskRow
+	for _, task := range tasksort.OrderBy(f.tasks, tasksort.ModeDue) {
+		if task.Status == domain.StatusDone {
+			continue
+		}
+		rows = append(rows, TaskRow{
+			ID: task.ID, Title: task.Title, Due: task.Due, Important: task.Priority == domain.PriorityHigh,
+			Late: !task.Due.IsZero() && dateutil.DaysBetween(task.Due, f.today) > 0,
+		})
+	}
+	return rows
+}
+
+func (f *facts) taskList(limit int) *Tasks {
+	open := f.openTasks()
+	out := &Tasks{Rows: firstOf(open, limit), Open: len(open)}
+	for _, row := range open {
+		if row.Late {
+			out.Late++
+		}
 	}
 	return out
+}
+
+// goalList returns the goals in use, soonest first, then those without a day, then reached ones.
+func (f *facts) goalList(limit int) *Goals {
+	out := &Goals{}
+	for _, goal := range dashboardview.DeriveGoals(f.goals, f.tasks, f.rates, f.today).Rows {
+		e := goal.Evaluation
+		row := GoalRow{
+			ID: goal.Goal.ID, Name: goal.Goal.Name, Financial: goal.Goal.IsFinancial(),
+			Saved: e.Coverage.Saved, Target: goal.Goal.TargetAmount, Percent: e.Progress.Percent,
+			Month: goal.Goal.TargetDate, Reached: e.State == goals.StateCompleted, Unknown: e.Err != nil,
+		}
+		row.OnTrack = !row.Unknown && e.State != goals.StateMissed && e.Pace != goals.PaceDueSoon
+		if row.OnTrack {
+			out.OnTrack++
+		}
+		out.Rows = append(out.Rows, row)
+	}
+	slices.SortStableFunc(out.Rows, func(a, b GoalRow) int {
+		return cmp.Or(yesLast(a.Reached, b.Reached), yesLast(a.Month.IsZero(), b.Month.IsZero()), a.Month.Compare(b.Month))
+	})
+	out.Total, out.Rows = len(out.Rows), firstOf(out.Rows, limit)
+	return out
+}
+
+// yesLast orders false before true.
+func yesLast(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case b:
+		return -1
+	}
+	return 1
 }
 
 // forecast adds up the cash that is free to use, now and after planned payments. Transactions that
 // are already entered for a later day count from that day.
 func (f *facts) forecast() (*Forecast, error) {
 	planned := accountview.PrepareProjectionInputs(f.recurring)
-	var free []domain.Account
-	for _, account := range f.accounts {
-		if account.Class != domain.ClassLiability && liquidity.Of(account, f.today) == liquidity.Available {
-			free = append(free, account)
-		}
+	free, _, err := f.cashAccounts()
+	if err != nil {
+		return nil, err
 	}
 	after := func(days int) (kernel.Total, error) {
 		sum, err := kernel.NewSummer(f.r)

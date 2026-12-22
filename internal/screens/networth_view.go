@@ -17,13 +17,13 @@ import (
 // nwsView is what both views of the page render: one report from the kernel, which is why no number
 // can disagree between them.
 type nwsView struct {
-	networth.Page
+	networth.OldPage
 	Base string
 	// Labels captions the points of the history, one per point (blank where thinned).
 	Labels []string
 }
 
-var netWorthReports = newViewCache[networth.Page](8)
+var netWorthReports = newViewCache[networth.OldPage](8)
 
 // readNetWorth returns the report of a window, read again only after something changed.
 func readNetWorth(app *appstate.App, months int) (nwsView, error) {
@@ -34,13 +34,13 @@ func readNetWorth(app *appstate.App, months int) (nwsView, error) {
 	key := fmt.Sprintf("%s|%s|%d", revKey(app), host.Kernel.Today().Format(dateutil.Layout), months)
 	report, ok := netWorthReports.Get(key)
 	if !ok {
-		report, err = host.NetWorth.Page(context.Background(), networth.View{Months: months, Adjustment: uistate.T("accounts.balanceAdjustment")})
+		report, err = host.OldNetWorth.OldPage(context.Background(), networth.View{Months: months, Adjustment: uistate.T("accounts.balanceAdjustment")})
 		if err != nil {
 			return nwsView{}, err
 		}
 		netWorthReports.Set(key, report)
 	}
-	return nwsView{Page: report, Base: report.Net.Amount.Currency, Labels: nwsLabels(report)}, nil
+	return nwsView{OldPage: report, Base: report.Net.Amount.Currency, Labels: nwsLabels(report)}, nil
 }
 
 // netWorthChoice returns how the page was last left.
@@ -70,7 +70,7 @@ func chooseNetWorth(choice networth.Choice) {
 
 // nwsLabels captions the points: a month per boundary and "Now" at the end, thinned so a long window
 // stays legible. Blank captions keep their slot so spacing stays even.
-func nwsLabels(r networth.Page) []string {
+func nwsLabels(r networth.OldPage) []string {
 	out := make([]string, len(r.Points))
 	step := 1
 	if n := len(out); n > 8 {

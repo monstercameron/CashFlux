@@ -195,7 +195,7 @@ func WidgetManager() ui.Node {
 	list, hidden := arrangement.Tiles, arrangement.Hidden
 
 	setHidden := func(tileIDs []string, hide bool) {
-		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) {
+		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
 			return api.SetHidden(ctx, tileIDs, hide)
 		})
 	}
@@ -203,12 +203,12 @@ func WidgetManager() ui.Node {
 		if place < 0 || place >= len(list) {
 			return
 		}
-		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) {
+		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
 			return api.Move(ctx, tileID, place)
 		})
 	}
 	resize := func(tileID string, width, height int) {
-		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) {
+		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
 			return api.Resize(ctx, tileID, width, height)
 		})
 	}
@@ -341,7 +341,7 @@ func tileStyleEditor(struct{}) ui.Node {
 		for _, k := range widgetstyle.Keys {
 			delete(next, k)
 		}
-		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) {
+		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
 			return api.Configure(ctx, tid, next)
 		})
 	})

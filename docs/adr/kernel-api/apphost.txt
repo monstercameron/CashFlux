@@ -14,6 +14,8 @@ Budgetsbudgets.API
 Categoriescategories.API
 Creditcredit.API
 Dashboarddashboard.API
+// OldDashboard serves the screen that the new dashboard replaces, and goes away with it.
+OldDashboarddashboard.OldAPI
 Debtdebt.API
 Documentsdocuments.API
 Duplicatesduplicates.API
@@ -26,6 +28,8 @@ Householdhousehold.API
 Investmentsinvestments.API
 Loansloans.API
 NetWorthnetworth.API
+// OldNetWorth serves the screen that the new page replaces, and goes away with it.
+OldNetWorthnetworth.OldAPI
 Notificationsnotifications.API
 Pagespages.API
 Planningplanning.API

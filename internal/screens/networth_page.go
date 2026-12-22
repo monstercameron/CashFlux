@@ -380,7 +380,7 @@ func NetWorth() ui.Node {
 		})
 	}
 
-	windows := networth.Windows()
+	windows := []int{1, 6, 12, 24, networth.AllTime}
 	toggle := Div(css.Class("nws-views"),
 		Div(css.Class("nws-viewset"), Attr("role", "group"), Attr("aria-label", uistate.T("nws.viewAria")),
 			Button(ClassStr("nws-view"+If2(isGlance, " is-on", "")), Type("button"),

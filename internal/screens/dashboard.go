@@ -854,7 +854,7 @@ func freshnessActions(struct{}) ui.Node {
 	nav := router.UseNavigate()
 	remind := ui.UseEvent(func() {
 		var reminded dashboard.Reminded
-		if !uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (receipt kernel.Receipt, err error) {
+		if !uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (receipt kernel.Receipt, err error) {
 			reminded, err = api.RemindToConfirm(ctx, dashboard.Reminder{ID: kernel.NewID(), Title: uistate.T("dashboard.staleTaskTitle")})
 			return reminded.Receipt, err
 		}) {
@@ -865,7 +865,7 @@ func freshnessActions(struct{}) ui.Node {
 		nav.Navigate(uistate.RoutePath("/todo"))
 	})
 	dismiss := ui.UseEvent(func() {
-		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) {
+		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
 			return api.DismissUnconfirmed(ctx)
 		})
 	})
@@ -1563,11 +1563,13 @@ func recentTile(c widgetrender.RenderCtx) ui.Node {
 func DashboardLayoutControls() ui.Node {
 	mode := uistate.UseDashboard().Order
 	reset := func() {
-		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) { return api.Reset(ctx) })
+		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) { return api.Reset(ctx) })
 	}
 	onMode := ui.UseEvent(func(e ui.Event) {
 		order := dashlayout.Mode(e.GetValue())
-		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) { return api.SetOrder(ctx, order) })
+		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
+			return api.SetOrder(ctx, order)
+		})
 	})
 	return Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap3, tw.FlexWrap),
 		Select(css.Class("rstep t-caption"), Attr("title", uistate.T("dashboard.layoutMode")), OnChange(onMode),

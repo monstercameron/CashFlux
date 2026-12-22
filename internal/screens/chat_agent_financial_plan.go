@@ -79,7 +79,7 @@ func assistantFinancialPlanForCall(app *appstate.App) (finplan.Assessment, error
 	if err != nil {
 		return finplan.Assessment{}, err
 	}
-	d := engineenv.Data{Now: app.ClockNow().UTC(), Rates: currency.Rates{Base: settings.BaseCurrency, Rates: settings.FXRates}, WeekStart: pr.WeekStartWeekday()}
+	d := engineenv.Data{Now: app.ClockNow().UTC(), Rates: currency.Rates{Base: settings.BaseCurrency, Rates: settings.FXRates}}.WithPreferences(pr)
 	d.Accounts, err = s.ListAccounts()
 	if err != nil {
 		return finplan.Assessment{}, fmt.Errorf("financial plan accounts unavailable: %w", err)
@@ -95,6 +95,10 @@ func assistantFinancialPlanForCall(app *appstate.App) (finplan.Assessment, error
 	d.Budgets, err = s.ListBudgets()
 	if err != nil {
 		return finplan.Assessment{}, fmt.Errorf("financial plan budgets unavailable: %w", err)
+	}
+	d.Recurring, err = s.ListRecurring()
+	if err != nil {
+		return finplan.Assessment{}, fmt.Errorf("financial plan bills unavailable: %w", err)
 	}
 	links, err := s.ListTxnLinks()
 	if err != nil {

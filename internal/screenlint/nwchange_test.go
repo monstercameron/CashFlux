@@ -142,7 +142,7 @@ func TestNwChangeSeamIsActuallyUsed(t *testing.T) {
 	}
 	// The hero shows the kernel's movement through dashboard_page.go, and the kernel takes its
 	// window from nwchange.
-	if !strings.Contains(files["screens/dashboard_hero.go"], "worthChange(") || !strings.Contains(files["kernel/dashboard/worth.go"], "nwchange.") {
+	if !strings.Contains(files["screens/dashboard_hero.go"], "worthChange(") || !strings.Contains(files["kernel/dashboard/old_lists.go"], "nwchange.") {
 		t.Error("dashboard hero no longer reads the canonical net-worth window through the kernel")
 	}
 }

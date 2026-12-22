@@ -18,9 +18,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/widgetcfg"
 )
 
-func empty(t *testing.T) (*kerneltest.Fixture, dashboard.API) {
+func empty(t *testing.T) (*kerneltest.Fixture, dashboard.OldAPI) {
 	f := kerneltest.New(t)
-	return f, dashboard.New(f.Kernel)
+	return f, dashboard.NewOld(f.Kernel)
 }
 
 func arrangement(t *testing.T, api dashboard.API) dashboard.Arrangement {
@@ -48,9 +48,9 @@ func composed() dashboard.NewTile {
 }
 
 // commands are all commands that change the arrangement or a preference.
-func commands() map[string]func(context.Context, dashboard.API) (kernel.Receipt, error) {
-	type api = dashboard.API
-	return map[string]func(context.Context, dashboard.API) (kernel.Receipt, error){
+func commands() map[string]func(context.Context, dashboard.OldAPI) (kernel.Receipt, error) {
+	type api = dashboard.OldAPI
+	return map[string]func(context.Context, dashboard.OldAPI) (kernel.Receipt, error){
 		"move": func(ctx context.Context, a api) (kernel.Receipt, error) {
 			return a.Move(ctx, "bills", 0)
 		},
@@ -132,28 +132,31 @@ func TestBadInput(t *testing.T) {
 	unnamed.ID, unnamed.Spec.ID = "bills", "bills"
 	mixed := composed()
 	mixed.ID = "custom:2"
-	type run func(context.Context, dashboard.API) error
+	type run func(context.Context, dashboard.OldAPI) error
 	drop := func(_ kernel.Receipt, err error) error { return err }
 	tests := map[string]struct {
 		run  run
 		want string
 	}{
-		"move":      {func(ctx context.Context, a dashboard.API) error { return drop(a.Move(ctx, "bills", 99)) }, dashboard.ProblemTile},
-		"mixed ids": {func(ctx context.Context, a dashboard.API) error { return drop(a.AddTile(ctx, mixed)) }, dashboard.ProblemTile},
-		"order":     {func(ctx context.Context, a dashboard.API) error { return drop(a.SetOrder(ctx, "random")) }, dashboard.ProblemOrder},
-		"focus":     {func(ctx context.Context, a dashboard.API) error { return drop(a.Focus(ctx, "nothing")) }, dashboard.ProblemFocus},
-		"hide": {func(ctx context.Context, a dashboard.API) error {
+		"move":      {func(ctx context.Context, a dashboard.OldAPI) error { return drop(a.Move(ctx, "bills", 99)) }, dashboard.ProblemTile},
+		"mixed ids": {func(ctx context.Context, a dashboard.OldAPI) error { return drop(a.AddTile(ctx, mixed)) }, dashboard.ProblemTile},
+		"order":     {func(ctx context.Context, a dashboard.OldAPI) error { return drop(a.SetOrder(ctx, "random")) }, dashboard.ProblemOrder},
+		"focus":     {func(ctx context.Context, a dashboard.OldAPI) error { return drop(a.Focus(ctx, "nothing")) }, dashboard.ProblemFocus},
+		"hide": {func(ctx context.Context, a dashboard.OldAPI) error {
 			return drop(a.SetHidden(ctx, []string{"gone"}, false))
 		}, dashboard.ProblemTile},
-		"size":       {func(ctx context.Context, a dashboard.API) error { return drop(a.Resize(ctx, "bills", 0, 1)) }, dashboard.ProblemTile},
-		"importance": {func(ctx context.Context, a dashboard.API) error { return drop(a.SetImportance(ctx, "bills", 101)) }, dashboard.ProblemTile},
-		"configure":  {func(ctx context.Context, a dashboard.API) error { return drop(a.Configure(ctx, "", nil)) }, dashboard.ProblemTile},
-		"add":        {func(ctx context.Context, a dashboard.API) error { return drop(a.AddTile(ctx, unnamed)) }, dashboard.ProblemTile},
-		"remind": {func(ctx context.Context, a dashboard.API) error {
+		"size":       {func(ctx context.Context, a dashboard.OldAPI) error { return drop(a.Resize(ctx, "bills", 0, 1)) }, dashboard.ProblemTile},
+		"importance": {func(ctx context.Context, a dashboard.OldAPI) error { return drop(a.SetImportance(ctx, "bills", 101)) }, dashboard.ProblemTile},
+		"configure":  {func(ctx context.Context, a dashboard.OldAPI) error { return drop(a.Configure(ctx, "", nil)) }, dashboard.ProblemTile},
+		"add":        {func(ctx context.Context, a dashboard.OldAPI) error { return drop(a.AddTile(ctx, unnamed)) }, dashboard.ProblemTile},
+		"remind": {func(ctx context.Context, a dashboard.OldAPI) error {
 			_, err := a.RemindToConfirm(ctx, dashboard.Reminder{ID: "x"})
 			return err
 		}, dashboard.ProblemReminder},
-		"period": {func(ctx context.Context, a dashboard.API) error { _, err := a.Page(ctx, dashboard.View{}); return err }, dashboard.ProblemPeriod},
+		"period": {func(ctx context.Context, a dashboard.OldAPI) error {
+			_, err := a.OldPage(ctx, dashboard.OldView{})
+			return err
+		}, dashboard.ProblemPeriod},
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {

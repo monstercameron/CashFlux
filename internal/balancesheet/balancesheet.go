@@ -873,7 +873,10 @@ func projectNext(pts []Point) PaceNext {
 	if err != nil {
 		return PaceNext{}
 	}
-	perMonth := gained / int64(months)
+	perMonth, err := money.MulDiv(gained, 1, int64(months), money.RoundHalfAwayFromZero)
+	if err != nil {
+		return PaceNext{}
+	}
 	// The method travels with every outcome, including the ones that decline to
 	// project — a reader is owed the working whether or not there is an answer.
 	method := PaceNext{PerMonthMinor: perMonth, LookbackMonths: months}

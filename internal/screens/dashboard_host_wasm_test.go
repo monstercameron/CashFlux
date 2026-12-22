@@ -127,7 +127,7 @@ func TestDashboardFiguresFollowTheDataScopeAndPeriod(t *testing.T) {
 	if err := app.PutTransaction(domain.Transaction{ID: "foreign-expense", AccountID: "foreign", Desc: "Foreign purchase", Date: agrDay, Amount: money.New(-1000, "EUR")}); err != nil {
 		t.Fatal(err)
 	}
-	if !uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) {
+	if !uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
 		return api.SetHidden(ctx, []string{"kpi-networth", "kpi-income", "kpi-spending", "savings", "cashflow", "recent"}, false)
 	}) {
 		t.Fatal("the tiles could not be shown")
@@ -227,7 +227,7 @@ func TestDashboardReadsAgainOnlyAfterAChange(t *testing.T) {
 		t.Fatal("rendering again built the layout again")
 	}
 	shown := strings.Count(h.tile("recent"), "Groceries")
-	if !uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) {
+	if !uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
 		return api.Configure(ctx, "recent", widgetcfg.Config{"display": "cap", "count": "3"})
 	}) {
 		t.Fatal("the tile could not be set up")
@@ -237,7 +237,7 @@ func TestDashboardReadsAgainOnlyAfterAChange(t *testing.T) {
 		t.Fatalf("a shorter list still shows %d of %d rows", now, shown)
 	}
 	h.wants(t, "recent", "Groceries")
-	if !uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) {
+	if !uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
 		return api.SetHidden(ctx, []string{"recent"}, true)
 	}) {
 		t.Fatal("the tile could not be hidden")

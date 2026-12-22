@@ -596,7 +596,7 @@ func nwsSpreadLabels(tops []float64) []float64 {
 // what the side is made of, right now, at exact figures. Shares are of THIS
 // side only — which is the direct fix for a $304k property holding reducing
 // every other bar on the page to a stub.
-func nwsStrip(asset bool, title string, side networth.Side) ui.Node {
+func nwsStrip(asset bool, title string, side networth.OldSide) ui.Node {
 	if side.Total.IsZero() {
 		return Fragment()
 	}

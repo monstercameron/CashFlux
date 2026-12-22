@@ -54,7 +54,7 @@ func dashboardHero(props heroProps) ui.Node {
 
 // heroProps are the figures the header shows and the name of their period.
 type heroProps struct {
-	Page        dashboard.Page
+	Page        dashboard.OldPage
 	PeriodLabel string
 }
 

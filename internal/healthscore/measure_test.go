@@ -1,0 +1,246 @@
+// SPDX-License-Identifier: MIT
+
+package healthscore
+
+import (
+	"errors"
+	"math"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+func on(year int, month time.Month, day int) time.Time {
+	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+}
+
+var today = on(2026, 12, 22)
+
+func usd(major int64) money.Money { return money.New(major*100, "USD") }
+
+func entry(account string, day time.Time, major int64) domain.Transaction {
+	return domain.Transaction{AccountID: account, Date: day, Amount: usd(major), CategoryID: "food"}
+}
+
+func paid(from, to string, day time.Time, major int64) domain.Transaction {
+	t := entry(from, day, -major)
+	t.TransferAccountID = to
+	return t
+}
+
+func bank(major int64) domain.Account {
+	return domain.Account{ID: "bank", Name: "Bank", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(major)}
+}
+
+func owing(id string, kind domain.AccountType, major, payment, limit int64) domain.Account {
+	return domain.Account{ID: id, Name: id, Type: kind, Class: domain.ClassLiability, LiabilitySign: domain.LiabilityNegativeOwed,
+		Currency: "USD", OpeningBalance: usd(-major), MinPayment: usd(payment), CreditLimit: usd(limit)}
+}
+
+func household(accounts []domain.Account, txns ...domain.Transaction) Records {
+	return Records{Accounts: accounts, View: budgeting.ViewInput{Transactions: txns, Rates: currency.Rates{Base: "USD"}, Base: "USD"}}
+}
+
+// months books the same income and spending in the three months before December.
+func months(in, out int64) []domain.Transaction {
+	var txns []domain.Transaction
+	for month := time.September; month <= time.November; month++ {
+		txns = append(txns, entry("bank", on(2026, month, 1), in), entry("bank", on(2026, month, 2), -out))
+	}
+	return txns
+}
+
+func TestAMonthIsNotAThirdOfAMonth(t *testing.T) {
+	r := household([]domain.Account{bank(5000), owing("car", domain.TypeLoan, 9000, 400, 0)}, entry("bank", on(2026, 11, 1), 4000), entry("bank", on(2026, 11, 2), -3000))
+	m := MeasureOn(r, today, false)
+	if m.Reserve.Value != 20 || m.Reserve.Met || m.Cash != usd(6000) || m.Payments.Value != 10 || !m.Payments.Met || m.Kept.Value != 25 || !m.Kept.Met {
+		t.Errorf("reserve %+v, payments %+v, kept %+v", m.Reserve, m.Payments, m.Kept)
+	}
+	// Records that begin on the 28th say nothing about November.
+	r = household([]domain.Account{bank(6100)}, entry("bank", on(2026, 11, 28), -100))
+	if m = MeasureOn(r, today, false); m.Reserve.Why != NoMonth || m.Kept.Why != NoMonth || m.Payments.Why != NoMonth {
+		t.Errorf("after three days: %+v", m)
+	}
+}
+
+func TestLosingAllIncomeLowersTheScore(t *testing.T) {
+	before := MeasureOn(household([]domain.Account{bank(13500)}, months(3000, 4500)...), today, false)
+	after := MeasureOn(household([]domain.Account{bank(18000)}, months(0, 3000)...), today, false)
+	was, is := Evaluate(before.Inputs(true)), Evaluate(after.Inputs(true))
+	if !was.NegativeCashFlow || !is.NegativeCashFlow || before.Left != usd(-1500) || after.Left != usd(-3000) {
+		t.Errorf("before %+v, after %+v", was, is)
+	}
+	if savings := is.Factors[0]; !savings.Applicable || savings.Score != 0 || savings.Value != "no income" {
+		t.Errorf("savings %+v", savings)
+	}
+	// Without debts there is nothing to pay; with one there is nothing to pay it from.
+	if debt := is.Factors[2]; !debt.Applicable || debt.Score != 100 {
+		t.Errorf("no debts %+v", debt)
+	}
+	r := household([]domain.Account{bank(18000), owing("car", domain.TypeLoan, 9000, 400, 0)}, months(0, 3000)...)
+	if debt := Evaluate(MeasureOn(r, today, false).Inputs(true)).Factors[2]; !debt.Applicable || debt.Score != 0 || debt.TargetMet {
+		t.Errorf("a debt %+v", debt)
+	}
+	// $20 too much is too much, also when it is less than a percent.
+	if m := MeasureOn(household([]domain.Account{bank(9000)}, months(3000, 3020)...), today, false); m.Kept.Value != -1 || !Evaluate(m.Inputs(true)).NegativeCashFlow {
+		t.Errorf("a small shortfall: %+v", m.Kept)
+	}
+}
+
+func TestCards(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cards []domain.Account
+		value int
+		met   bool
+		why   Reason
+	}{
+		"in use":             {[]domain.Account{owing("card", domain.TypeCreditCard, 2100, 0, 5000)}, 42, false, ""},
+		"overpaid":           {[]domain.Account{owing("card", domain.TypeCreditCard, -400, 0, 1000)}, 0, true, ""},
+		"one pays not other": {[]domain.Account{owing("a", domain.TypeCreditCard, -400, 0, 1000), owing("b", domain.TypeCreditCard, 1000, 0, 1000)}, 50, false, ""},
+		"just above":         {[]domain.Account{owing("card", domain.TypeCreditCard, 3001, 0, 10000)}, 31, false, ""},
+		"at the target":      {[]domain.Account{owing("card", domain.TypeCreditCard, 3000, 0, 10000)}, 30, true, ""},
+		"no limit":           {[]domain.Account{owing("card", domain.TypeCreditCard, 3000, 0, 0)}, 0, false, NoLimits},
+		"none":               {nil, 0, false, NoCards},
+	} {
+		m := MeasureOn(household(tc.cards), today, false)
+		if m.Cards.Value != tc.value || m.Cards.Met != tc.met || m.Cards.Why != tc.why || len(m.Lines) != len(tc.cards) {
+			t.Errorf("%s: %+v", name, m.Cards)
+		}
+	}
+}
+
+func TestWhatIsPlannedIsNotThere(t *testing.T) {
+	r := household([]domain.Account{bank(2000)}, append(months(3000, 3000), entry("bank", on(2026, 12, 25), 4000))...)
+	if m := MeasureOn(r, today, false); m.Cash != usd(2000) || m.Reserve.Value != 6 || len(m.Funds) != 1 {
+		t.Errorf("%+v", m)
+	}
+}
+
+func TestLoanPaymentsAreCovered(t *testing.T) {
+	txns := months(4000, 2500)
+	for month := time.September; month <= time.November; month++ {
+		txns = append(txns, paid("bank", "home", on(2026, month, 3), 1500))
+	}
+	m := MeasureOn(household([]domain.Account{bank(12000), owing("home", domain.TypeMortgage, 300000, 1500, 0)}, txns...), today, false)
+	if m.Reserve.Value != 30 || !m.Reserve.Met || m.Typical.Cost != usd(4000) || m.Typical.Spending != usd(2500) {
+		t.Errorf("%+v, a month %+v", m.Reserve, m.Typical)
+	}
+}
+
+func budget(id string, limit int64) domain.Budget {
+	return domain.Budget{ID: id, Name: id, CategoryID: "food", Period: domain.PeriodMonthly, Limit: usd(limit)}
+}
+
+func TestBudgetsKept(t *testing.T) {
+	tracks, saves, later := budget("tracks", 0), budget("saves", 500), budget("later", 1)
+	tracks.TrackingOnly, saves.Direction, later.EffectiveFrom = true, domain.DirectionSave, on(2027, 1, 1)
+	r := household([]domain.Account{bank(0)}, entry("bank", on(2026, 11, 5), -300), entry("bank", on(2026, 12, 5), -138), entry("bank", on(2026, 12, 30), -900))
+	r.Budgets = []domain.Budget{budget("tight", 100), tracks, saves, later}
+	m := MeasureOn(r, today, false)
+	if m.Budgets.Value != 0 || m.Budgets.Met || m.Held != 0 || m.Limited != 1 || len(m.Over) != 1 || m.Over[0].Amount != usd(38) || m.Prior {
+		t.Errorf("%+v, %d of %d, over %+v", m.Budgets, m.Held, m.Limited, m.Over)
+	}
+	// The month has just started: November is what can be judged.
+	r.Budgets = []domain.Budget{budget("tight", 100), budget("wide", 900)}
+	if m = MeasureOn(r, on(2026, 12, 2), false); !m.Prior || m.Month.Month() != time.November || m.Over[0].Amount != usd(200) || m.Budgets.Value != 50 {
+		t.Errorf("in the first days: %+v, over %+v", m.Budgets, m.Over)
+	}
+	if got := m.Inputs(true).BudgetAdherenceWindow; got != WindowPriorPeriod {
+		t.Errorf("window %v", got)
+	}
+	if m = MeasureOn(r, on(2026, 11, 30), true); m.Prior || m.Held != 1 || m.Limited != 2 {
+		t.Errorf("November when it was over: %+v", m.Budgets)
+	}
+	r.Budgets = []domain.Budget{tracks}
+	if m = MeasureOn(r, today, false); m.Budgets.Why != NoBudgets {
+		t.Errorf("without limits: %+v", m.Budgets)
+	}
+}
+
+func TestNetWorthOverSixMonths(t *testing.T) {
+	first := entry("bank", on(2026, 7, 1), 0)
+	for name, tc := range map[string]struct {
+		open, move int64
+		from       time.Time
+		value      int
+		met        bool
+		why        Reason
+	}{
+		"up":           {10000, 310, on(2026, 6, 1), 31, false, ""},
+		"almost":       {10000, 496, on(2026, 6, 1), 49, false, ""},
+		"good":         {10000, 500, on(2026, 6, 1), 50, true, ""},
+		"down":         {10000, -4000, on(2026, 6, 1), -400, false, ""},
+		"below":        {-10, 500, on(2026, 6, 1), 0, false, Below},
+		"no such time": {10000, 500, on(2026, 7, 2), 0, false, Short},
+	} {
+		first.Date = tc.from
+		m := MeasureOn(household([]domain.Account{bank(tc.open)}, first, entry("bank", on(2026, 7, 2), tc.move), entry("bank", on(2026, 12, 23), 9999)), today, false)
+		if m.Worth.Value != tc.value || m.Worth.Met != tc.met || m.Worth.Why != tc.why || !m.Since.Equal(on(2026, 7, 1)) {
+			t.Errorf("%s: %+v since %v", name, m.Worth, m.Since)
+		}
+	}
+}
+
+func TestMissingRatesAreNamed(t *testing.T) {
+	francs := owing("chf", domain.TypeCreditCard, 0, 0, 0)
+	francs.Currency, francs.OpeningBalance, francs.MinPayment, francs.CreditLimit = "CHF", money.New(-500, "CHF"), money.New(5, "CHF"), money.New(1000, "CHF")
+	savings := bank(100)
+	savings.ID, savings.Currency, savings.OpeningBalance = "saved", "CHF", money.New(100, "CHF")
+	shop := entry("chf", on(2026, 10, 5), 0)
+	shop.Amount = money.New(-700, "CHF")
+	r := household([]domain.Account{bank(6000), savings, francs, owing("card", domain.TypeCreditCard, 100, 10, 1000)}, append(months(4000, 3000), shop)...)
+	foreign := budget("foreign", 1)
+	foreign.Limit = money.New(100, "CHF")
+	r.Budgets = []domain.Budget{budget("home", 9000), foreign}
+	m := MeasureOn(r, today, false)
+	for name, measure := range map[string]Measure{"kept": m.Kept, "reserve": m.Reserve, "payments": m.Payments, "budgets": m.Budgets, "cards": m.Cards, "worth": m.Worth} {
+		if !slices.Equal(measure.Missing, []string{"CHF"}) {
+			t.Errorf("%s: %+v", name, measure)
+		}
+		if name != "worth" && measure.Why != "" {
+			t.Errorf("%s does not count: %+v", name, measure)
+		}
+	}
+	if got := Evaluate(m.Inputs(true)); got.ApplicableCount != 5 {
+		t.Errorf("with the rest: %+v", got)
+	}
+	strict := m.Inputs(false)
+	if got := Evaluate(strict); got.ApplicableCount != 0 || !errors.Is(strict.Unavailable["savings"], currency.ErrUnknownRate) {
+		t.Errorf("without a word: %+v", got)
+	}
+	// Nothing is left without the amounts in francs.
+	r = household([]domain.Account{savings, francs}, shop)
+	r.View.Transactions[0].Date = on(2026, 9, 1)
+	r.Budgets = []domain.Budget{foreign}
+	m = MeasureOn(r, today, false)
+	for name, measure := range map[string]Measure{"kept": m.Kept, "reserve": m.Reserve, "payments": m.Payments, "budgets": m.Budgets, "cards": m.Cards, "worth": m.Worth} {
+		if measure.Why != NoRate {
+			t.Errorf("%s: %+v", name, measure)
+		}
+	}
+}
+
+func TestOneFigureFailsAlone(t *testing.T) {
+	broken := owing("broken", domain.TypeCreditCard, 0, 0, 1000)
+	broken.OpeningBalance = money.New(math.MinInt64, "USD")
+	r := household([]domain.Account{bank(6000), broken}, append(months(4000, 3000), entry("broken", on(2026, 9, 1), -1))...)
+	m := MeasureOn(r, today, false)
+	if m.Cards.Why != Unread || m.Payments.Why != Unread || m.Kept.Why != "" || m.Reserve.Why != "" {
+		t.Errorf("%+v", m)
+	}
+	if in := m.Inputs(true); in.Unavailable["utilization"] == nil || !errors.Is(in.Unavailable["debt"], money.ErrOverflow) {
+		t.Errorf("%+v", in.Unavailable)
+	}
+	huge := months(1, 1)
+	for i := range huge {
+		huge[i].Amount = money.New(math.MaxInt64, "USD")
+	}
+	if m = MeasureOn(household([]domain.Account{bank(0)}, huge...), today, false); m.Kept.Why != Unread || m.Reserve.Why != Unread || m.Payments.Why != Unread {
+		t.Errorf("too large: %+v", m)
+	}
+}

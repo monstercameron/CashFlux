@@ -100,7 +100,7 @@ func nwsFact(label, value string) ui.Node {
 // nwsAccountPanel is the investigation panel for one account: where the balance
 // stands, where it came from, and what actually moved it over the window —
 // followed by links aimed at THIS account rather than at the account list.
-func nwsAccountPanel(r networth.Account, v nwsView) ui.Node {
+func nwsAccountPanel(r networth.OldAccount, v nwsView) ui.Node {
 	facts := []ui.Node{nwsFact(uistate.T("nws.factKind"), selectorTypeLabel(r.Type))}
 	if r.Rated {
 		facts = append(facts,

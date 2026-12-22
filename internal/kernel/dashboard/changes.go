@@ -37,13 +37,41 @@ type Changes struct {
 	Missing []string
 }
 
+// ChangeKind says what moved. The comment names the fields that are set besides Amount, Up and
+// Evidence.
+type ChangeKind string
+
+const (
+	// ChangeWorth is net worth: Flow and Balances.
+	ChangeWorth ChangeKind = "worth"
+	// ChangeAccount is the account that moved most: AccountID, Account, Flow and Balances.
+	ChangeAccount ChangeKind = "account"
+	// ChangeCategory is the category most was spent in: CategoryID and Category.
+	ChangeCategory ChangeKind = "category"
+	// ChangeIncome is money that came in.
+	ChangeIncome ChangeKind = "income"
+	// ChangeLarge is one large payment: Payee.
+	ChangeLarge ChangeKind = "large"
+	// ChangePayee is a first payment to somebody: Payee. Count is how many payees were new.
+	ChangePayee ChangeKind = "payee"
+)
+
 // Change is one thing that moved. Amounts are in the household's currency.
 type Change struct {
-	attribution.Item
-	Amount money.Money
+	Kind ChangeKind
+	// Amount is not negative. Up says whether the household has more for it, and is false for net
+	// worth that stayed the same.
+	Amount             money.Money
+	Up                 bool
+	AccountID, Account string
 	// Category is empty for spending without a category.
-	Category string
-	Evidence []Evidence
+	CategoryID, Category string
+	Payee                string
+	Count                int
+	// Flow is what money in and out did, and Balances what balance updates and everything else did.
+	// Both can be negative.
+	Flow, Balances money.Money
+	Evidence       []Evidence
 }
 
 // Evidence is a transaction behind a change.
@@ -53,12 +81,60 @@ type Evidence struct {
 	Amount money.Money
 }
 
+// WhatChanged explains what moved since the previous visit.
 func (s service) WhatChanged(ctx context.Context, view ChangesView) (Changes, error) {
+	found, err := s.OldWhatChanged(ctx, view)
+	if err != nil {
+		return Changes{}, err
+	}
+	out := Changes{Since: found.Since, Missing: found.Missing}
+	for _, item := range found.Items {
+		change, err := newChange(item)
+		if err != nil {
+			return Changes{}, err
+		}
+		out.Items = append(out.Items, change)
+	}
+	return out, nil
+}
+
+var changeKinds = map[attribution.Kind]ChangeKind{
+	attribution.KindNetWorth: ChangeWorth, attribution.KindAccount: ChangeAccount, attribution.KindCategory: ChangeCategory,
+	attribution.KindIncome: ChangeIncome, attribution.KindLargeTxn: ChangeLarge, attribution.KindNewPayee: ChangePayee,
+}
+
+func newChange(item OldChange) (Change, error) {
+	currency := item.Amount.Currency
+	out := Change{
+		Kind: changeKinds[item.Kind], AccountID: item.AccountID, Account: item.AccountName, CategoryID: item.CategoryID,
+		Category: item.Category, Payee: item.Payee, Count: item.Count, Evidence: item.Evidence,
+		Flow: money.Zero(currency), Balances: money.Zero(currency),
+	}
+	way, amount, err := compare(money.Zero(currency), item.Amount)
+	if err != nil {
+		return Change{}, err
+	}
+	out.Up, out.Amount = way == More, amount
+	for _, part := range item.Parts {
+		side := &out.Balances
+		switch part.Kind {
+		case attribution.PartFlow, attribution.PartIncome, attribution.PartSpending:
+			side = &out.Flow
+		}
+		if *side, err = side.Add(money.New(part.AmountMinor, currency)); err != nil {
+			return Change{}, err
+		}
+	}
+	return out, nil
+}
+
+// OldWhatChanged is WhatChanged as the old screen words it.
+func (s service) OldWhatChanged(ctx context.Context, view ChangesView) (OldChanges, error) {
 	today := s.k.Today()
-	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Changes, error) {
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (OldChanges, error) {
 		since, err := moment(r, keyVisitBaseline)
 		if err != nil || since.IsZero() {
-			return Changes{}, err
+			return OldChanges{}, err
 		}
 		return changes(r, view, since.In(s.k.Now().Location()), today)
 	})
@@ -66,14 +142,14 @@ func (s service) WhatChanged(ctx context.Context, view ChangesView) (Changes, er
 
 // changes compares the end of the day of the previous visit with the end of today. Transactions
 // carry a day and no time, so what was entered for the day of the visit is taken as seen.
-func changes(r kernel.Reader, view ChangesView, since, today time.Time) (Changes, error) {
+func changes(r kernel.Reader, view ChangesView, since, today time.Time) (OldChanges, error) {
 	settings, err := kernel.Settings(r)
 	if err != nil {
-		return Changes{}, err
+		return OldChanges{}, err
 	}
 	f := &facts{r: r, rates: kernelread.Rates(settings)}
 	if err := f.records(); err != nil {
-		return Changes{}, err
+		return OldChanges{}, err
 	}
 	accounts, transactions, missing := f.comparable()
 	report, err := attribution.Compute(attribution.Input{
@@ -82,20 +158,20 @@ func changes(r kernel.Reader, view ChangesView, since, today time.Time) (Changes
 		IsAdjustment: ledger.StatedBalances(view.Adjustment),
 	})
 	if err != nil {
-		return Changes{}, err
+		return OldChanges{}, err
 	}
 	byID := make(map[string]domain.Transaction, len(transactions))
 	for _, txn := range transactions {
 		byID[txn.ID] = txn
 	}
-	out := Changes{Since: since, Missing: missing}
+	out := OldChanges{Since: since, Missing: missing}
 	for _, item := range report.Items {
-		change := Change{Item: item, Amount: money.New(item.AmountMinor, f.rates.Base), Category: f.categoryName(item.CategoryID)}
+		change := OldChange{Item: item, Amount: money.New(item.AmountMinor, f.rates.Base), Category: f.categoryName(item.CategoryID)}
 		for _, id := range item.TxnIDs {
 			txn := byID[id]
 			amount, err := f.rates.Convert(txn.Amount, f.rates.Base)
 			if err != nil {
-				return Changes{}, err
+				return OldChanges{}, err
 			}
 			label := txn.Payee
 			if label == "" {
@@ -145,6 +221,9 @@ func remember(tx *kernel.Tx, key string, at time.Time) error {
 
 func (s service) Visit(ctx context.Context) (kernel.Receipt, error) {
 	return s.k.Do(ctx, kernel.Command{Name: "dashboard.visit", Needs: kernel.EditOwn, Plan: func(tx *kernel.Tx) error {
+		if err := takeOver(tx); err != nil {
+			return err
+		}
 		last, err := moment(tx, keyVisitLast)
 		if err != nil {
 			return err

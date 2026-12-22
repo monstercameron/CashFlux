@@ -44,7 +44,7 @@ func UntrackedDashboard() dashboard.Arrangement {
 	if r := &dashboardRead; r.ok && r.app == app.InstanceID() && r.rev == app.Rev() && r.screen == screen {
 		return r.value
 	}
-	value, err := host.Dashboard.Arrangement(context.Background())
+	value, err := host.OldDashboard.Arrangement(context.Background())
 	if err != nil {
 		slog.Error("dashboard: read the arrangement", "err", err)
 		return standard
@@ -61,17 +61,17 @@ func SetTileOption(tileID, key, value string) {
 		settings = widgetcfg.Config{}
 	}
 	settings[key] = value
-	ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) {
+	ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
 		return api.Configure(ctx, tileID, settings)
 	})
 }
 
 // ChangeDashboard runs a command of the dashboard. When it is refused a notice says why and the
 // result is false.
-func ChangeDashboard(run func(context.Context, dashboard.API) (kernel.Receipt, error)) bool {
+func ChangeDashboard(run func(context.Context, dashboard.OldAPI) (kernel.Receipt, error)) bool {
 	host, err := Kernel()
 	if err == nil {
-		_, err = run(context.Background(), host.Dashboard)
+		_, err = run(context.Background(), host.OldDashboard)
 	}
 	if err != nil {
 		PostNotice(KernelProblem(err), true)

@@ -4,10 +4,8 @@ package dashboard
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"slices"
-	"time"
+	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/dashlayout"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -16,59 +14,11 @@ import (
 	"github.com/monstercameron/CashFlux/internal/widgetvis"
 )
 
-// Where the dashboard remembers things.
-const (
-	keyTiles          = "cashflux:layout"
-	keyOrder          = "cashflux:layout-mode"
-	keyFocus          = "cashflux:dash-preset"
-	keyHidden         = "cashflux:hidden-widgets"
-	keySettings       = "cashflux:widget-config"
-	keyDismissals     = "cashflux:freshness-dismissals"
-	keyVisitBaseline  = "cashflux:visit:baseline"
-	keyVisitLast      = "cashflux:visit:lastOpen"
-	keyPaidBills      = "cashflux:occurrences:paid"
-	keySetupDismissed = "cashflux:onboard-dismissed"
-)
-
-// surface is the name placements of the dashboard are stored under.
-const surface = "dashboard"
-
-// stored reads a remembered value. One that cannot be read counts as never set, so a damaged
-// preference cannot take the dashboard away.
-func stored[T any](r kernel.Reader, key string) (T, error) {
-	var value T
-	raw, ok, err := kernel.Value(r, kernel.Values, key)
-	if err != nil || !ok || json.Unmarshal([]byte(raw), &value) != nil {
-		var none T
-		return none, err
-	}
-	return value, nil
+func (s oldService) Arrangement(ctx context.Context) (Arrangement, error) {
+	return kernel.Query(ctx, s.k, oldArrangement)
 }
 
-func store(tx *kernel.Tx, key string, value any) error {
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return fmt.Errorf("dashboard: encode %s: %w", key, err)
-	}
-	return kernel.SetValue(tx, kernel.Values, key, string(raw))
-}
-
-func paidBills(r kernel.Reader) (map[string]bool, error) {
-	marks, err := stored[map[string]int64](r, keyPaidBills)
-	paid := make(map[string]bool, len(marks))
-	for occurrence := range marks {
-		paid[occurrence] = true
-	}
-	return paid, err
-}
-
-func occurrence(billID string, due time.Time) string { return billID + "|" + due.Format("2006-01-02") }
-
-func (s service) Arrangement(ctx context.Context) (Arrangement, error) {
-	return kernel.Query(ctx, s.k, arrangement)
-}
-
-func arrangement(r kernel.Reader) (Arrangement, error) {
+func oldArrangement(r kernel.Reader) (Arrangement, error) {
 	out := Arrangement{Specs: map[string]domain.WidgetSpec{}}
 	order, _, err := kernel.Value(r, kernel.Values, keyOrder)
 	if err != nil {
@@ -120,9 +70,9 @@ func savedTiles(r kernel.Reader, focus string) ([]dashlayout.Item, error) {
 	return dashlayout.Reconcile(tiles), nil
 }
 
-// shownTiles returns the settings of every tile that is on the dashboard and not hidden.
-func shownTiles(r kernel.Reader) (map[string]widgetcfg.Config, error) {
-	a, err := arrangement(r)
+// oldShownTiles returns the settings of every tile that is on the dashboard and not hidden.
+func oldShownTiles(r kernel.Reader) (map[string]widgetcfg.Config, error) {
+	a, err := oldArrangement(r)
 	if err != nil {
 		return nil, err
 	}
@@ -136,9 +86,9 @@ func shownTiles(r kernel.Reader) (map[string]widgetcfg.Config, error) {
 }
 
 // arrange runs a command that changes the person's arrangement.
-func (s service) arrange(ctx context.Context, name string, plan func(*kernel.Tx, Arrangement) error) (kernel.Receipt, error) {
+func (s oldService) arrange(ctx context.Context, name string, plan func(*kernel.Tx, Arrangement) error) (kernel.Receipt, error) {
 	return s.k.Do(ctx, kernel.Command{Name: name, Needs: kernel.EditOwn, Plan: func(tx *kernel.Tx) error {
-		current, err := arrangement(tx)
+		current, err := oldArrangement(tx)
 		if err != nil {
 			return err
 		}
@@ -146,13 +96,7 @@ func (s service) arrange(ctx context.Context, name string, plan func(*kernel.Tx,
 	}})
 }
 
-func invalid(field, code string) error {
-	var problems kernel.Problems
-	problems.Add(field, code)
-	return problems.Err()
-}
-
-func (s service) Move(ctx context.Context, tileID string, place int) (kernel.Receipt, error) {
+func (s oldService) Move(ctx context.Context, tileID string, place int) (kernel.Receipt, error) {
 	return s.arrange(ctx, "dashboard.move", func(tx *kernel.Tx, current Arrangement) error {
 		if !current.has(tileID) || place < 0 || place >= len(current.Tiles) {
 			return invalid("tile", ProblemTile)
@@ -168,7 +112,7 @@ func saveTiles(tx *kernel.Tx, tiles []dashlayout.Item, order dashlayout.Mode) er
 	return kernel.SetValue(tx, kernel.Values, keyOrder, string(order))
 }
 
-func (s service) SetOrder(ctx context.Context, order dashlayout.Mode) (kernel.Receipt, error) {
+func (s oldService) SetOrder(ctx context.Context, order dashlayout.Mode) (kernel.Receipt, error) {
 	return s.arrange(ctx, "dashboard.setOrder", func(tx *kernel.Tx, current Arrangement) error {
 		if !order.Valid() {
 			return invalid("order", ProblemOrder)
@@ -177,7 +121,7 @@ func (s service) SetOrder(ctx context.Context, order dashlayout.Mode) (kernel.Re
 	})
 }
 
-func (s service) Focus(ctx context.Context, focus string) (kernel.Receipt, error) {
+func (s oldService) Focus(ctx context.Context, focus string) (kernel.Receipt, error) {
 	return s.arrange(ctx, "dashboard.focus", func(tx *kernel.Tx, _ Arrangement) error {
 		tiles, known := dashlayout.PresetItems(focus)
 		if focus == FocusEverything {
@@ -193,7 +137,7 @@ func (s service) Focus(ctx context.Context, focus string) (kernel.Receipt, error
 	})
 }
 
-func (s service) Reset(ctx context.Context) (kernel.Receipt, error) {
+func (s oldService) Reset(ctx context.Context) (kernel.Receipt, error) {
 	return s.arrange(ctx, "dashboard.reset", func(tx *kernel.Tx, current Arrangement) error {
 		if err := kernel.SetValue(tx, kernel.Values, keyFocus, FocusEverything); err != nil {
 			return err
@@ -202,7 +146,7 @@ func (s service) Reset(ctx context.Context) (kernel.Receipt, error) {
 	})
 }
 
-func (s service) Resize(ctx context.Context, tileID string, width, height int) (kernel.Receipt, error) {
+func (s oldService) Resize(ctx context.Context, tileID string, width, height int) (kernel.Receipt, error) {
 	return s.arrange(ctx, "dashboard.resize", func(tx *kernel.Tx, current Arrangement) error {
 		if !current.has(tileID) || width < 1 || height < 1 {
 			return invalid("tile", ProblemTile)
@@ -211,7 +155,7 @@ func (s service) Resize(ctx context.Context, tileID string, width, height int) (
 	})
 }
 
-func (s service) SetHidden(ctx context.Context, tileIDs []string, hidden bool) (kernel.Receipt, error) {
+func (s oldService) SetHidden(ctx context.Context, tileIDs []string, hidden bool) (kernel.Receipt, error) {
 	return s.arrange(ctx, "dashboard.setHidden", func(tx *kernel.Tx, current Arrangement) error {
 		set, added := current.Hidden, false
 		for _, id := range tileIDs {
@@ -243,9 +187,7 @@ func standardTile(id string) (dashlayout.Item, bool) {
 	return dashlayout.Item{}, false
 }
 
-func (a Arrangement) has(tileID string) bool { return a.Place(tileID) >= 0 }
-
-func (s service) SetImportance(ctx context.Context, tileID string, importance Importance) (kernel.Receipt, error) {
+func (s oldService) SetImportance(ctx context.Context, tileID string, importance Importance) (kernel.Receipt, error) {
 	return s.arrange(ctx, "dashboard.setImportance", func(tx *kernel.Tx, current Arrangement) error {
 		if !current.has(tileID) || importance < Low || importance > Highest {
 			return invalid("tile", ProblemTile)
@@ -254,7 +196,7 @@ func (s service) SetImportance(ctx context.Context, tileID string, importance Im
 	})
 }
 
-func (s service) Configure(ctx context.Context, tileID string, settings widgetcfg.Config) (kernel.Receipt, error) {
+func (s oldService) Configure(ctx context.Context, tileID string, settings widgetcfg.Config) (kernel.Receipt, error) {
 	return s.arrange(ctx, "dashboard.configure", func(tx *kernel.Tx, current Arrangement) error {
 		if tileID == "" {
 			return invalid("tile", ProblemTile)
@@ -271,12 +213,12 @@ func (s service) Configure(ctx context.Context, tileID string, settings widgetcf
 	})
 }
 
-func (s service) AddTile(ctx context.Context, tile NewTile) (kernel.Receipt, error) {
+func (s oldService) AddTile(ctx context.Context, tile NewTile) (kernel.Receipt, error) {
 	return s.k.Do(ctx, kernel.Command{Name: "dashboard.addTile", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
 		if !dashlayout.IsCustomID(tile.ID) || tile.Width < 1 || tile.Height < 1 {
 			return invalid("tile", ProblemTile)
 		}
-		current, err := arrangement(tx)
+		current, err := oldArrangement(tx)
 		if err != nil {
 			return err
 		}
@@ -301,12 +243,12 @@ func (s service) AddTile(ctx context.Context, tile NewTile) (kernel.Receipt, err
 	}})
 }
 
-func (s service) RemoveTile(ctx context.Context, tileID string) (kernel.Receipt, error) {
+func (s oldService) RemoveTile(ctx context.Context, tileID string) (kernel.Receipt, error) {
 	if !dashlayout.IsCustomID(tileID) {
 		return s.SetHidden(ctx, []string{tileID}, true)
 	}
 	return s.k.Do(ctx, kernel.Command{Name: "dashboard.removeTile", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
-		current, err := arrangement(tx)
+		current, err := oldArrangement(tx)
 		if err != nil {
 			return err
 		}
@@ -318,4 +260,33 @@ func (s service) RemoveTile(ctx context.Context, tileID string) (kernel.Receipt,
 		}
 		return store(tx, keyTiles, slices.DeleteFunc(current.Tiles, func(tile dashlayout.Item) bool { return tile.ID == tileID }))
 	}})
+}
+
+func (s oldService) RemindToConfirm(ctx context.Context, reminder Reminder) (Reminded, error) {
+	var taskID string
+	receipt, err := s.k.Do(ctx, kernel.Command{Name: "dashboard.remindToConfirm", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		title := strings.TrimSpace(reminder.Title)
+		if reminder.ID == "" || title == "" {
+			return invalid("reminder", ProblemReminder)
+		}
+		tasks, err := kernel.List(tx, kernel.Tasks)
+		if err != nil {
+			return err
+		}
+		for _, task := range tasks {
+			if task.ID == reminder.ID || task.Source == domain.SourceNudge && task.Status == domain.StatusOpen && task.Title == title {
+				taskID = task.ID
+				return nil
+			}
+		}
+		taskID = reminder.ID
+		return kernel.Put(tx, kernel.Tasks, domain.Task{
+			ID: reminder.ID, Title: title, Status: domain.StatusOpen,
+			Priority: domain.PriorityMedium, Source: domain.SourceNudge,
+		})
+	}})
+	if err != nil {
+		return Reminded{}, err
+	}
+	return Reminded{Receipt: receipt, TaskID: taskID}, nil
 }

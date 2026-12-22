@@ -67,7 +67,7 @@ func dashPresetDescKey(key string) string {
 
 // applyDashFocus replaces the tiles with a ready-made set and says so.
 func applyDashFocus(focus string) {
-	if uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) { return api.Focus(ctx, focus) }) {
+	if uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) { return api.Focus(ctx, focus) }) {
 		uistate.PostNotice(uistate.T("dashboard.presetApplied", uistate.T(dashPresetLabelKey(focus))), false)
 	}
 }

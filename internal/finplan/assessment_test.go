@@ -114,7 +114,7 @@ func TestFinancialPlanFailedHealthFactorsStayIndependentlyUnavailable(t *testing
 		t.Fatal("missing FX became known savings/emergency completion", got, err)
 	}
 	d = assessmentData("USD")
-	d.Transactions = []domain.Transaction{{ID: "max", AccountID: "cash", Date: d.Now.AddDate(0, -1, 0), Amount: money.New(math.MaxInt64, "USD")}, {ID: "extra", AccountID: "cash", Date: d.Now.AddDate(0, -1, 0), Amount: money.New(1, "USD")}}
+	d.Transactions = []domain.Transaction{{ID: "max", AccountID: "cash", Date: d.Now.AddDate(0, -1, 1-d.Now.Day()), Amount: money.New(math.MaxInt64, "USD")}, {ID: "extra", AccountID: "cash", Date: d.Now.AddDate(0, -1, 0), Amount: money.New(1, "USD")}}
 	got, err = AssessData(d, Choices{Framework: "foo"})
 	if err != nil || got.Inputs.HasIncome || got.Plan.Steps[4].Status != NotAssessable || got.Unavailable["savings"] == "" || got.Liquid != nil {
 		t.Fatal("overflow became a zero/complete assessment", got, err)

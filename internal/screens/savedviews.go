@@ -497,7 +497,7 @@ func pinnedSavedView(arrangement dashboard.Arrangement, viewID string) string {
 
 // unpinSavedView removes a pinned saved view from the dashboard (#270).
 func unpinSavedView(tileID string) bool {
-	return uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) {
+	return uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
 		return api.RemoveTile(ctx, tileID)
 	})
 }
@@ -505,7 +505,7 @@ func unpinSavedView(tileID string) bool {
 // pinSavedView puts a saved view on the dashboard as a tile that shows its total and count.
 func pinSavedView(v savedtxnview.SavedTxnView) bool {
 	tileID := userSpecPrefix + kernel.NewID()
-	return uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) {
+	return uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
 		return api.AddTile(ctx, dashboard.NewTile{ID: tileID, Width: 2, Height: 1, Spec: &domain.WidgetSpec{
 			SchemaVersion: domain.WidgetSpecVersion, ID: tileID, Kind: domain.KindNative, Title: v.Name,
 			NativeID: savedViewNativeID, Settings: map[string]string{savedViewSettingsKey: v.ID},

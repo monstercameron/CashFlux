@@ -34,7 +34,7 @@ type onboardStep struct {
 func dashOnboardCard(setup dashboard.Setup) ui.Node {
 	nav := router.UseNavigate()
 	onDismiss := ui.UseEvent(func() {
-		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) { return api.DismissSetup(ctx) })
+		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) { return api.DismissSetup(ctx) })
 	})
 	onTour := ui.UseEvent(func() {
 		nav.Navigate(uistate.RoutePath("/help"))

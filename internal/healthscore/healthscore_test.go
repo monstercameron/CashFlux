@@ -45,10 +45,10 @@ func TestFactorScoreCurves(t *testing.T) {
 		{"savings 10%", savingsScore(10), 50},
 		{"savings 20%+", savingsScore(40), 100},
 		{"emergency 0mo", emergencyScore(0), 0},
-		{"emergency 1mo", emergencyScore(1), 25},
-		{"emergency 3mo", emergencyScore(3), 60},
-		{"emergency 6mo", emergencyScore(6), 100},
-		{"emergency 9mo", emergencyScore(9), 100},
+		{"emergency 1mo", emergencyScore(10), 25},
+		{"emergency 3mo", emergencyScore(30), 60},
+		{"emergency 6mo", emergencyScore(60), 100},
+		{"emergency 9mo", emergencyScore(90), 100},
 		{"debt 10%", obligationScore(10, true), 100},
 		{"debt 36%", obligationScore(36, true), 50},
 		{"debt 43%+", obligationScore(50, true), 0},
@@ -331,7 +331,7 @@ func TestNWTrendScoreCurve(t *testing.T) {
 		{"midpoint good→great (7.5%)", 7.5, 90},
 	}
 	for _, c := range cases {
-		if got := nwTrendScore(c.pct); got != c.want {
+		if got := nwTrendScore(tenths(c.pct)); got != c.want {
 			t.Errorf("nwTrendScore(%.1f) [%s]: got %d, want %d", c.pct, c.label, got, c.want)
 		}
 	}
@@ -561,9 +561,9 @@ func TestTargetMet(t *testing.T) {
 	want := map[string]bool{
 		"savings":     true,  // 20 >= 20
 		"emergency":   false, // 2.9 < 3
-		"debt":        true,  // 35 < 36
+		"debt":        true,  // 35 <= 36
 		"budget":      true,  // 100
-		"utilization": false, // 30 is not under 30
+		"utilization": true,  // 30 is within the 30 that is advised
 		"nw-trend":    true,  // 5.0 >= 5
 	}
 	for _, f := range Evaluate(in).Factors {

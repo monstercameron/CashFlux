@@ -93,7 +93,7 @@ func Conditions(r kernel.Reader, now time.Time) (txncontext.Dataset, error) {
 	if err != nil {
 		return none, err
 	}
-	data := engineenv.Data{Now: now, Rates: Rates(household), WeekStart: p.WeekStartWeekday()}
+	data := engineenv.Data{Now: now, Rates: Rates(household)}.WithPreferences(p)
 	links, err := kernel.List(r, kernel.TxnLinks)
 	if err != nil {
 		return none, err

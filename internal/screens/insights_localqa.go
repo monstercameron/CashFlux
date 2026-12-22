@@ -383,13 +383,18 @@ func (s *insightsQASource) HealthScore() (int, string, bool) {
 		s.fail(err)
 		return 0, "", false
 	}
+	recurring, err := s.app.Store().ListRecurring()
+	if err != nil {
+		s.fail(fmt.Errorf("read recurring items: %w", err))
+		return 0, "", false
+	}
 	financialPrefs, _, err := assistantDataPreferences(s.app.Store())
 	if err != nil {
 		s.fail(err)
 		return 0, "", false
 	}
 	in := engineenv.HealthInputs(engineenv.Data{Ledger: budgeting.NewNettedLedger(txns, links), Accounts: accounts, Transactions: txns,
-		Budgets: budgets, Categories: categories, WeekStart: financialPrefs.WeekStartWeekday(), Rates: s.rates, Now: s.now})
+		Budgets: budgets, Categories: categories, Recurring: recurring, Rates: s.rates, Now: s.now}.WithPreferences(financialPrefs))
 	result := healthscore.Evaluate(in)
 	if result.Band == healthscore.BandNoData {
 		return 0, "", false

@@ -8,6 +8,7 @@ func init() {
 		"networth.partial":                   "Partial total · excludes %s without exchange rates: %s.",
 		"networth.byChoice":                  "Excludes %s by choice.",
 		"networth.problem.window":            "Choose one of the listed lengths of time.",
+		"networth.problem.balance":           "The balance of %s cannot be worked out. Open the account and check its entries.",
 		"nws.factWindowStatus":               "Window details",
 		"nws.windowUnavailable":              "Unavailable",
 		"insights.affordNetWorthUnavailable": "I can't assess affordability while net worth is incomplete or unavailable. Check account balances and exchange rates first.",

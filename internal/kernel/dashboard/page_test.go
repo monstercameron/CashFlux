@@ -3,83 +3,34 @@
 package dashboard_test
 
 import (
-	"reflect"
+	"errors"
 	"slices"
 	"strconv"
 	"testing"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/attribution"
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/prefs"
-	"github.com/monstercameron/CashFlux/internal/scope"
-	"github.com/monstercameron/CashFlux/internal/settings"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/widgetcfg"
 )
 
-func on(month time.Month, d int) time.Time { return time.Date(2026, month, d, 0, 0, 0, 0, time.UTC) }
-
-func usd(amount int64) money.Money { return money.New(amount, "USD") }
-
-func account(id, currency string, opening int64) domain.Account {
-	return domain.Account{
-		ID: id, Name: id, Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: currency,
-		OpeningBalance: money.New(opening, currency), BalanceAsOf: on(3, 17), Institution: "Bank",
-	}
+// sample is the household of the old tests, seen by the new page.
+func sample(t *testing.T) (*kerneltest.Fixture, dashboard.API) {
+	f, _ := household(t)
+	return f, dashboard.New(f.Kernel)
 }
 
-func entry(id string, date time.Time, amount int64, category string) domain.Transaction {
-	return domain.Transaction{ID: id, AccountID: "checking", Date: date, Payee: id, Amount: usd(amount), CategoryID: category}
-}
-
-// household is seen on the evening of 18 March 2026. A euro is two dollars and yen have no rate.
-func household(t *testing.T) (*kerneltest.Fixture, dashboard.API) {
-	f, api := empty(t)
-	if _, err := f.Do(t.Context(), kernel.Command{Name: "test.settings", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
-		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 2}})
-	}}); err != nil {
-		t.Fatal(err)
-	}
-	card := account("card", "USD", -20000)
-	card.Class, card.Type, card.LiabilitySign = domain.ClassLiability, domain.TypeCreditCard, domain.LiabilityNegativeOwed
-	card.Institution, card.BalanceAsOf = "Other", time.Time{}
-	kerneltest.Seed(t, f, kernel.Accounts, account("checking", "USD", 100000), account("euro", "EUR", 5000), card)
-	kerneltest.Seed(t, f, kernel.Categories,
-		domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense},
-		domain.Category{ID: "snacks", Name: "Snacks", Kind: domain.KindExpense, ParentID: "food"},
-		domain.Category{ID: "home", Name: "Home", Kind: domain.KindExpense},
-	)
-	split := entry("split", on(3, 5), -5000, "")
-	split.Splits = []domain.CategorySplit{{CategoryID: "snacks", Amount: usd(-3000)}, {CategoryID: "home", Amount: usd(-2000)}}
-	kerneltest.Seed(t, f, kernel.Transactions,
-		entry("feb-pay", on(2, 1), 80000, ""),
-		entry("feb-rent", on(2, 2), -30000, "home"),
-		entry("pay", on(3, 1), 100000, ""),
-		entry("rent", on(3, 2), -40000, "home"),
-		split,
-		entry("shoes", on(3, 10), -10000, ""),
-		entry("shoes-back", on(3, 12), 4000, ""),
-		entry("tonight", on(3, 18), -1000, "food"),
-		entry("next-week", on(3, 25), -7000, "food"),
-	)
-	kerneltest.Seed(t, f, kernel.TxnLinks, domain.TxnLink{ID: "refund", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"shoes", "shoes-back"}})
-	return f, api
-}
-
-func march(tiles ...string) dashboard.View {
-	view := dashboard.View{Start: on(3, 1), End: on(4, 1), Tiles: map[string]widgetcfg.Config{}}
+func home(t *testing.T, api dashboard.API, memberID string, tiles ...string) dashboard.Page {
+	t.Helper()
+	view := dashboard.View{MemberID: memberID, Tiles: map[string]widgetcfg.Config{}}
 	for _, tile := range tiles {
 		view.Tiles[tile] = nil
 	}
-	return view
-}
-
-func load(t *testing.T, api dashboard.API, view dashboard.View) dashboard.Page {
-	t.Helper()
 	page, err := api.Page(t.Context(), view)
 	if err != nil {
 		t.Fatal(err)
@@ -87,465 +38,353 @@ func load(t *testing.T, api dashboard.API, view dashboard.View) dashboard.Page {
 	return page
 }
 
-func TestHeadline(t *testing.T) {
-	_, api := household(t)
-	page := load(t, api, march())
-	// Checking: 100000+80000-30000+100000-40000-5000-10000+4000-1000 = 198000; 5000 euro cents = 10000.
-	if w := page.Worth; w.Assets.Amount != usd(208000) || w.Debts.Amount != usd(20000) || w.Net.Amount != usd(188000) || !w.Converted {
+func repeating(id string, amount int64, due time.Time) domain.Recurring {
+	return domain.Recurring{ID: id, Label: id, Amount: usd(-amount), Cadence: domain.CadenceMonthly, NextDue: due}
+}
+
+func saving(id string, target int64, until time.Time) domain.Goal {
+	return domain.Goal{ID: id, Name: id, TargetAmount: usd(target), CurrentAmount: usd(0), TargetDate: until}
+}
+
+func TestSpendable(t *testing.T) {
+	f, api := sample(t)
+	kerneltest.Seed(t, f, kernel.Recurring, repeating("rent", 40000, on(3, 31)), repeating("april", 50000, on(4, 1)))
+	kerneltest.Seed(t, f, kernel.Goals, saving("trip", 60000, on(9, 18)))
+	s := home(t, api, "").Spendable
+	// 198000 in checking and 5000 euro cents; 40000 for the rent and 60000 over six months.
+	if s.State != dashboard.Fine || !s.Until.Equal(on(3, 31)) || s.Cash.Amount != usd(208000) || s.Bills.Amount != usd(40000) ||
+		s.BillCount != 1 || s.Goals.Amount != usd(10000) || s.Left.Amount != usd(158000) || s.Lacking != usd(0) || !s.Left.Complete() {
+		t.Errorf("fine: %+v", s)
+	}
+	for _, c := range []struct {
+		rent, lacking int64
+		state         dashboard.SpendState
+	}{{198000, 0, dashboard.Spent}, {200000, 2000, dashboard.GoalsShort}, {208001, 1, dashboard.Short}} {
+		kerneltest.Seed(t, f, kernel.Recurring, repeating("rent", c.rent, on(3, 31)))
+		if s := home(t, api, "").Spendable; s.State != c.state || s.Lacking != usd(c.lacking) {
+			t.Errorf("rent of %d: %s, %v missing", c.rent, s.State, s.Lacking)
+		}
+	}
+}
+
+func TestSpendableWithoutCashOrRates(t *testing.T) {
+	f, api := fresh(t)
+	kerneltest.Seed(t, f, kernel.Accounts, func() domain.Account {
+		a := account("house", "USD", 100)
+		a.Type = domain.TypeProperty
+		return a
+	}())
+	if s := home(t, api, "").Spendable; s.State != dashboard.Unknown {
+		t.Errorf("a house is no money to spend: %+v", s)
+	}
+
+	f, api = sample(t)
+	locked, old := account("locked", "USD", 7), account("old", "USD", 100)
+	locked.LockUntil, old.BalanceAsOf = on(6, 1), on(1, 2)
+	kerneltest.Seed(t, f, kernel.Accounts, locked, old, account("yen", "JPY", 5))
+	yen := saving("yen", 600, on(9, 18))
+	yen.CurrentAmount = money.New(5, "JPY")
+	mixed := saving("mixed", 60000, on(9, 18))
+	mixed.CurrentAmount = money.New(6000, "EUR")
+	kerneltest.Seed(t, f, kernel.Goals, yen, mixed)
+	s := home(t, api, "").Spendable
+	if s.Cash.Amount != usd(208100) || !slices.Equal(s.Left.Missing, []string{"JPY"}) || s.Goals.Amount != usd(8000) {
+		t.Errorf("got %+v", s)
+	}
+	if len(s.Old) != 1 || s.Old[0].ID != "old" || !s.Old[0].Since.Equal(on(1, 2)) || s.Old[0].Days != 75 {
+		t.Errorf("old balances: %+v", s.Old)
+	}
+}
+
+func kinds(needs []dashboard.Need, level dashboard.NeedLevel) []string {
+	var out []string
+	for _, need := range needs {
+		if need.Level == level {
+			out = append(out, string(need.Kind)+" "+need.Name)
+		}
+	}
+	return out
+}
+
+func TestNeeds(t *testing.T) {
+	f, api := sample(t)
+	broke := account("broke", "USD", -500)
+	broke.BalanceAsOf = on(1, 1)
+	kerneltest.Seed(t, f, kernel.Accounts, broke, account("yen", "JPY", 5))
+	collected := repeating("collected", 100, on(3, 19))
+	collected.Autopay = true
+	weekly := repeating("weekly", 100, on(3, 20))
+	weekly.Cadence = domain.CadenceDaily
+	kerneltest.Seed(t, f, kernel.Recurring, repeating("late", 100, on(3, 10)), repeating("tomorrow", 100, on(3, 19)), collected, weekly, repeating("far", 100, on(3, 26)))
+	budget := func(id string, limit int64) domain.Budget {
+		return domain.Budget{ID: id, Name: id, CategoryID: "home", Period: domain.PeriodMonthly, Limit: usd(limit)}
+	}
+	reached := budget("saving", 100000)
+	reached.Direction = domain.DirectionSave
+	// 42000 went to the home in March.
+	kerneltest.Seed(t, f, kernel.Budgets, budget("over", 40000), budget("near", 44000), budget("fine", 90000), reached)
+	task := func(id string, due time.Time, priority domain.TaskPriority) domain.Task {
+		return domain.Task{ID: id, Title: id, Status: domain.StatusOpen, Due: due, Priority: priority}
+	}
+	kerneltest.Seed(t, f, kernel.Tasks, task("overdue", on(3, 17), domain.PriorityLow), task("today", on(3, 18), domain.PriorityLow),
+		task("important", time.Time{}, domain.PriorityHigh), task("someday", time.Time{}, domain.PriorityLow))
+	f.Store.Write(t, "appkv", reconcile.DraftKey("checking"), "12.00|2026-03-01")
+	f.Store.Write(t, "appkv", "cashflux:import-wip", "4")
+
+	needs := home(t, api, "").Needs
+	if got, want := kinds(needs, dashboard.Wrong), []string{"overdrawn broke", "billLate late", "over over", "taskLate overdue"}; !slices.Equal(got, want) {
+		t.Errorf("wrong: %q", got)
+	}
+	if got, want := kinds(needs, dashboard.Now), []string{"bill tomorrow"}; !slices.Equal(got, want) {
+		t.Errorf("now: %q", got)
+	}
+	if got, want := kinds(needs, dashboard.Soon), []string{"bill collected", "bill weekly", "near near", "taskDue today", "task important", "rate JPY",
+		"balances ", "statement checking", "import ", "review "}; !slices.Equal(got, want) {
+		t.Errorf("soon: %q", got)
+	}
+	by := map[string]dashboard.Need{}
+	for _, need := range needs {
+		by[need.Name+string(need.Kind)] = need
+	}
+	if n := by["brokeoverdrawn"]; n.Amount != usd(500) || n.RecordID != "broke" || n.Household {
+		t.Errorf("overdrawn %+v", n)
+	}
+	if n := by["overover"]; n.Amount != usd(2000) || n.DaysLeft != 13 {
+		t.Errorf("over %+v", n)
+	}
+	if n := by["nearnear"]; n.Amount != usd(2000) || n.DaysLeft != 14 {
+		t.Errorf("near %+v", n)
+	}
+	if n := by["latebillLate"]; n.RecordID != "recurring:late" || !n.Day.Equal(on(3, 10)) || n.Amount != usd(100) {
+		t.Errorf("late %+v", n)
+	}
+	if n := by["overduetaskLate"]; !n.Household || !n.Day.Equal(on(3, 17)) {
+		t.Errorf("task %+v", n)
+	}
+	if by["import"].Count != 4 || by["balances"].Count != 2 || by["review"].Count != 4 {
+		t.Errorf("counts %+v %+v %+v", by["import"], by["balances"], by["review"])
+	}
+
+	if _, err := api.Configure(t.Context(), dashboard.TileAttention, dashboard.NeedOptions{BillDays: 14}.Settings()); err != nil {
+		t.Fatal(err)
+	}
+	if got := kinds(home(t, api, "").Needs, dashboard.Soon); !slices.Equal(got, []string{"rate JPY"}) {
+		t.Errorf("switched off: %q", got)
+	}
+}
+
+func TestMonth(t *testing.T) {
+	f, api := sample(t)
+	m := home(t, api, "", dashboard.TileMonth).Tiles.Month
+	// Home cost 30000 by 18 February and 42000 by today; nothing else changed as much. The 7000 of
+	// next week are not spent yet.
+	if m.Income.Amount != usd(100000) || m.Spending.Amount != usd(52000) || m.SavedPercent != 48 || !m.Before.Equal(on(2, 1)) ||
+		m.Compared != dashboard.More || m.Difference != usd(22000) || m.Mover != "Home" || !m.MoverUp || m.MoverChange != usd(12000) {
+		t.Errorf("got %+v", m)
+	}
+	kerneltest.Seed(t, f, kernel.Transactions, entry("feb-food", on(2, 18), -90000, "food"), entry("feb-late", on(2, 19), -90000, "food"))
+	m = home(t, api, "", dashboard.TileMonth).Tiles.Month
+	if m.Compared != dashboard.Less || m.Difference != usd(68000) || m.Mover != "Food" || m.MoverUp || m.MoverChange != usd(86000) {
+		t.Errorf("less: %+v", m)
+	}
+	f.Clock.Set(on(2, 28).Add(12 * time.Hour))
+	if m = home(t, api, "", dashboard.TileMonth).Tiles.Month; m.Compared != dashboard.NotCompared || m.MoverChange != usd(0) {
+		t.Errorf("nothing in January: %+v", m)
+	}
+}
+
+func TestTiles(t *testing.T) {
+	f, api := sample(t)
+	kerneltest.Seed(t, f, kernel.Recurring, repeating("rent", 40000, on(3, 31)), repeating("gym", 100, on(3, 20)), repeating("april", 1, on(4, 1)))
+	f.Store.Write(t, "appkv", bills.PaidKey, `{"recurring:gym|2026-03-20":1}`)
+	behind, reached, chores := saving("behind", 1000, on(3, 25)), saving("reached", 1000, on(5, 1)), saving("someday", 1000, time.Time{})
+	reached.CurrentAmount = usd(1000)
+	kerneltest.Seed(t, f, kernel.Goals, reached, chores, behind, saving("trip", 1000, on(12, 1)))
+	kerneltest.Seed(t, f, kernel.Tasks,
+		domain.Task{ID: "later", Title: "later", Status: domain.StatusOpen, Due: on(3, 20)}, domain.Task{ID: "open", Title: "open", Status: domain.StatusOpen},
+		domain.Task{ID: "done", Title: "done", Status: domain.StatusDone}, domain.Task{ID: "late", Title: "late", Status: domain.StatusOpen, Due: on(3, 1)})
+	kerneltest.Seed(t, f, kernel.Budgets,
+		domain.Budget{ID: "fine", CategoryID: "food", Period: domain.PeriodMonthly, Limit: usd(90000)},
+		domain.Budget{ID: "over", Name: "over", CategoryID: "home", Period: domain.PeriodMonthly, Limit: usd(40000)},
+		domain.Budget{ID: "yen", Name: "yen", CategoryID: "home", Period: domain.PeriodMonthly, Limit: money.New(1, "JPY")})
+
+	tiles := home(t, api, "", dashboard.TileBills, dashboard.TileGoals, dashboard.TileTasks, dashboard.TileBudgets, dashboard.TileRecent,
+		dashboard.TileCashFlow, dashboard.TileWorth, dashboard.TileAccounts, dashboard.TileBreakdown, dashboard.TileForecast, dashboard.TileChanges).Tiles
+	if len(tiles.Failed) != 0 {
+		t.Fatalf("failed: %v", tiles.Failed)
+	}
+	if b := tiles.Bills; b.Total != 1 || b.Due.Amount != usd(40000) || !b.Until.Equal(on(3, 31)) || b.Rows[0].ID != "recurring:rent" || b.Rows[0].RecurringID != "rent" {
+		t.Errorf("bills %+v", b)
+	}
+	if g := tiles.Goals; g.Total != 4 || g.OnTrack != 3 || g.Rows[0].ID != "behind" || g.Rows[0].OnTrack || g.Rows[1].ID != "trip" || g.Rows[2].ID != "someday" || !g.Rows[3].Reached {
+		t.Errorf("goals %+v", g)
+	}
+	if l := tiles.Tasks; l.Open != 3 || l.Late != 1 || l.Rows[0].ID != "late" || !l.Rows[0].Late || l.Rows[1].ID != "later" || l.Rows[2].ID != "open" {
+		t.Errorf("to-dos %+v", l)
+	}
+	b := tiles.Budgets
+	if b.Total != 3 || b.Over != 1 || b.Near != 0 || b.Fine != 1 || !slices.Equal(b.Unavailable, []string{"yen"}) || !slices.Equal(b.Missing, []string{"JPY"}) || len(b.Rows) != 2 {
+		t.Fatalf("budgets %+v", b)
+	}
+	if r := b.Rows[0]; r.ID != "over" || r.Lacking != usd(2000) || r.Spent != usd(42000) || r.Limit != usd(40000) || r.Pace != 58 {
+		t.Errorf("over %+v", r)
+	}
+	if r := b.Rows[1]; r.Name != "Food" || r.Lacking != usd(0) {
+		t.Errorf("fine %+v", r)
+	}
+	if r := tiles.Recent; len(r) != 5 || r[0].ID != "tonight" || r[0].Category != "Food" || r[0].Account != "checking" || r[0].Amount != usd(-1000) || r[3].Category != "Snacks" {
+		t.Errorf("recent %+v", r)
+	}
+	if c := tiles.CashFlow; len(c.Months) != 4 || c.Compared != dashboard.More || c.Difference != usd(48000) {
+		t.Errorf("months %+v", c)
+	}
+	if w := tiles.Worth; w.Own.Amount != usd(208000) || w.Owe.Amount != usd(20000) || w.Net.Amount != usd(188000) || !w.Since.Equal(on(3, 1)) ||
+		w.Compared != dashboard.More || w.Difference != usd(48000) || len(w.Points) != 7 || w.Household != nil {
 		t.Errorf("worth %+v", w)
 	}
-	if m := page.Worth.Month; m.Start != usd(140000) || m.End != usd(188000) || m.Change != usd(48000) {
-		t.Errorf("month %+v", m)
-	}
-	// The refund lowers spending and is not income. What is planned later this month counts.
-	if p := page.Period; p.Income.Amount != usd(100000) || p.Spending.Amount != usd(59000) || p.Net.Amount != usd(41000) || p.SavedPercent != 41 {
-		t.Errorf("period %+v", p)
-	}
-	if !page.Today.Equal(on(3, 18)) || page.Empty || !page.CanEdit || page.Accounts != 3 {
-		t.Errorf("page %+v", page)
-	}
-	if s := page.Setup; !s.Account || !s.Transaction || s.Budget || s.Goal || s.Done() {
-		t.Errorf("setup %+v", s)
+	if a := tiles.Accounts; a.Total != 3 || tiles.Breakdown.Total.Amount != usd(52000) || tiles.Forecast.Today.Amount != usd(208000) {
+		t.Errorf("accounts %+v", a)
 	}
 }
 
-// A share of no income is unknown, whether or not money was spent.
-func TestNothingIsSavedFromNoIncome(t *testing.T) {
-	_, api := household(t)
-	view := march()
-	view.Start, view.End = on(3, 2), on(3, 12)
-	if p := load(t, api, view).Period; p.SavedKnown || p.SavedPercent != 0 || p.Spending.Amount != usd(51000) || !p.Net.Complete() {
-		t.Errorf("only spending: %+v", p)
-	}
-	view.Start, view.End = on(1, 1), on(2, 1)
-	if p := load(t, api, view).Period; p.SavedKnown {
-		t.Errorf("nothing at all: %+v", p)
-	}
-}
-
-func TestEmptyHousehold(t *testing.T) {
-	_, api := empty(t)
-	view := march()
-	view.Tiles = nil
-	page := load(t, api, view)
-	if !page.Empty || page.Worth.Net.Amount != usd(0) || page.Tiles.Accounts == nil || page.Tiles.Highlight != nil {
-		t.Errorf("got %+v", page)
-	}
-}
-
-func TestMissingRateIsSaidEverywhere(t *testing.T) {
-	f, api := household(t)
-	yen := entry("yen", on(3, 3), 0, "food")
-	yen.AccountID, yen.Amount = "yen", money.New(-900, "JPY")
-	kerneltest.Seed(t, f, kernel.Accounts, account("yen", "JPY", 100000))
-	kerneltest.Seed(t, f, kernel.Transactions, yen)
-	page := load(t, api, march(dashboard.TileBreakdown, dashboard.TileCashFlow, dashboard.TileTrend, dashboard.TileForecast, dashboard.TileRecap))
-	want := []string{"JPY"}
-	for name, got := range map[string][]string{
-		"net worth": page.Worth.Net.Missing, "period": page.Period.Net.Missing, "spending": page.Period.Spending.Missing,
-		"breakdown": page.Tiles.Breakdown.Total.Missing, "cash flow": page.Tiles.CashFlow[3].Net.Missing,
-		"trend": page.Tiles.Trend.Missing, "forecast": page.Tiles.Forecast.In30.Missing, "recap": page.Tiles.Recap.Missing,
-	} {
-		if !slices.Equal(got, want) {
-			t.Errorf("%s: missing %v", name, got)
-		}
-	}
-	if page.Worth.Net.Amount != usd(188000) || page.Period.SavedKnown || !slices.Equal(page.Worth.NoRate, []string{"yen"}) {
-		t.Errorf("worth %+v, period %+v", page.Worth, page.Period)
-	}
-	if page.Tiles.CashFlow[2].Net.Amount != usd(50000) || !page.Tiles.CashFlow[2].Net.Complete() {
-		t.Errorf("February %+v", page.Tiles.CashFlow[2])
-	}
-}
-
-func TestScopeLimitsTheViewAndKeepsTheHousehold(t *testing.T) {
-	_, api := household(t)
-	view := march(dashboard.TileAccounts, dashboard.TileRecent)
-	view.Scope = scope.ReportScope{Institutions: []string{"other"}}
-	page := load(t, api, view)
-	if page.Worth.Net.Amount != usd(-20000) || page.Worth.Household == nil || page.Worth.Household.Net.Amount != usd(188000) {
-		t.Errorf("worth %+v", page.Worth)
-	}
-	if page.Tiles.Accounts.Total != 1 || len(page.Tiles.Recent) != 0 || page.Period.SpendingCount != 0 || page.Accounts != 1 {
-		t.Errorf("got %+v", page)
-	}
-}
-
-func TestListTiles(t *testing.T) {
-	f, api := household(t)
-	kerneltest.Seed(t, f, kernel.Tasks,
-		domain.Task{ID: "late", Title: "Late", Status: domain.StatusOpen, Due: on(3, 17)},
-		domain.Task{ID: "today", Title: "Today", Status: domain.StatusOpen, Due: on(3, 18)},
-		domain.Task{ID: "done", Title: "Done", Status: domain.StatusDone},
-	)
-	kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "g", Name: "Trip", TargetAmount: usd(1000), CurrentAmount: usd(250)})
-	view := march(dashboard.TileAccounts, dashboard.TileRecent, dashboard.TileGoals, dashboard.TileGoalStates, dashboard.TileUnconfirmed, "of another area")
-	view.Tiles[dashboard.TileTasks] = widgetcfg.Config{"showCompleted": "true"}
-	tiles := load(t, api, view).Tiles
+// An overpaid card is money that the household owns.
+func TestAnOverpaidCardIsNotADebt(t *testing.T) {
+	f, api := sample(t)
+	card := account("card", "USD", 300)
+	card.Class, card.Type, card.LiabilitySign = domain.ClassLiability, domain.TypeCreditCard, domain.LiabilityNegativeOwed
+	loan := account("loan", "USD", 700)
+	loan.Class, loan.Type, loan.LiabilitySign = domain.ClassLiability, domain.TypeLoan, domain.LiabilityPositiveOwed
+	kerneltest.Seed(t, f, kernel.Accounts, card, loan)
 	balances := map[string]money.Money{}
-	for _, row := range tiles.Accounts.Rows {
+	for _, row := range home(t, api, "", dashboard.TileAccounts).Tiles.Accounts.Rows {
 		balances[row.ID] = row.Balance
 	}
-	if want := map[string]money.Money{"checking": usd(198000), "euro": money.New(5000, "EUR"), "card": usd(-20000)}; !reflect.DeepEqual(balances, want) {
-		t.Errorf("balances %v", balances)
-	}
-	if tiles.Recent[0].ID != "tonight" || len(tiles.Recent) != 8 {
-		t.Errorf("recent starts with %s and has %d", tiles.Recent[0].ID, len(tiles.Recent))
-	}
-	if tiles.Tasks.Open != 2 || tiles.Tasks.Done != 1 || len(tiles.Tasks.Rows) != 3 || !tiles.Tasks.Rows[0].Overdue || tiles.Tasks.Rows[1].Overdue {
-		t.Errorf("tasks %+v", tiles.Tasks)
-	}
-	if tiles.Goals.Featured == nil || len(tiles.Unconfirmed.Rows) != 1 || tiles.Unconfirmed.Rows[0].ID != "card" || tiles.Unconfirmed.Rows[0].Days != -1 {
-		t.Errorf("goals %+v, unconfirmed %+v", tiles.Goals, tiles.Unconfirmed)
+	if balances["card"] != usd(300) || balances["loan"] != usd(-700) {
+		t.Errorf("got %v", balances)
 	}
 }
 
-func TestListLengthFollowsTheSettings(t *testing.T) {
-	_, api := household(t)
-	view := march()
-	view.Tiles[dashboard.TileRecent] = widgetcfg.Config{"count": "3", "display": "cap"}
-	view.Tiles[dashboard.TileAccounts] = widgetcfg.Config{"count": "1", "display": "scroll", "cleared": "true"}
-	tiles := load(t, api, view).Tiles
-	if len(tiles.Recent) != 3 || len(tiles.Accounts.Rows) != 3 {
-		t.Errorf("%d recent and %d accounts", len(tiles.Recent), len(tiles.Accounts.Rows))
+// One tile that cannot be worked out leaves the page and the other tiles alone.
+func TestATileFailsAlone(t *testing.T) {
+	f, api := sample(t)
+	damaged(f, "only the tile that needs the damaged list fails")
+	f.Store.Write(t, "appkv", bills.PaidKey, "{")
+	kerneltest.Seed(t, f, kernel.Accounts, account("broke", "USD", -1))
+	page := home(t, api, "", dashboard.TileBills, dashboard.TileMonth, dashboard.TileWorth)
+	if len(page.Tiles.Failed) != 2 || page.Tiles.Failed[dashboard.TileBills] == nil || page.Tiles.Failed[dashboard.TileAttention] == nil ||
+		page.Tiles.Month == nil || page.Tiles.Worth == nil {
+		t.Errorf("got %+v", page.Tiles)
 	}
-	if i := slices.IndexFunc(tiles.Accounts.Rows, func(r dashboard.AccountRow) bool { return r.ID == "checking" }); tiles.Accounts.Rows[i].Balance != usd(100000) {
-		t.Errorf("nothing has cleared, got %v", tiles.Accounts.Rows[i].Balance)
+	if len(page.Needs) == 0 || page.Needs[0].Kind != dashboard.NeedOverdrawn {
+		t.Errorf("the needs are gone: %+v", page.Needs)
 	}
-}
-
-func TestBreakdownAddsUpAndItsLinksCoverIt(t *testing.T) {
-	_, api := household(t)
-	view := march()
-	view.Tiles[dashboard.TileBreakdown] = widgetcfg.Config{"topN": "2"}
-	page := load(t, api, view)
-	got := page.Tiles.Breakdown
-	if got.Total.Amount != page.Period.Spending.Amount || len(got.Slices) != 3 {
-		t.Fatalf("got %+v", got)
-	}
-	// Home: 40000 + 2000. Food: 1000 + 7000 and 3000 of snacks. The shoes have no category.
-	home, food, rest := got.Slices[0], got.Slices[1], got.Slices[2]
-	if home.Name != "Home" || home.Amount != usd(42000) || food.Amount != usd(11000) || !rest.Rest || rest.Amount != usd(6000) {
-		t.Errorf("got %+v", got.Slices)
-	}
-	if home.Percent+food.Percent+rest.Percent != 100 {
-		t.Errorf("percentages %+v", got.Slices)
-	}
-	if !slices.Equal(food.CategoryIDs, []string{"food", "snacks"}) || !slices.Equal(rest.CategoryIDs, []string{""}) {
-		t.Errorf("links to %q and %q", food.CategoryIDs, rest.CategoryIDs)
+	if page.Spendable.State != dashboard.Fine {
+		t.Errorf("the answer is gone: %+v", page.Spendable)
 	}
 }
 
-func TestBillsPaidOnesAreNotCounted(t *testing.T) {
-	f, api := household(t)
-	for i, name := range []string{"a", "b", "c", "d", "e"} {
-		kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{
-			ID: name, Label: name, Amount: usd(-1000), Cadence: domain.CadenceMonthly, NextDue: on(3, 20+i), AccountID: "checking",
-		})
+func TestOneMember(t *testing.T) {
+	f, api := sample(t)
+	kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "sam", Name: "Sam"}, domain.Member{ID: "kim", Name: "Kim"})
+	sams, kims, joint := account("sams", "USD", 1000), account("kims", "USD", 20000), account("joint", "USD", 300000)
+	sams.OwnerID, kims.OwnerID, joint.OwnerID = "sam", "kim", domain.GroupOwnerID
+	kerneltest.Seed(t, f, kernel.Accounts, sams, kims, joint)
+	kimsBill, sharedBill := repeating("kims", 5000, on(3, 20)), repeating("shared", 100, on(3, 20))
+	kimsBill.AccountID = "kims"
+	kerneltest.Seed(t, f, kernel.Recurring, kimsBill, sharedBill)
+	task := func(id, member string) domain.Task {
+		return domain.Task{ID: id, Title: id, Status: domain.StatusOpen, MemberID: member}
 	}
-	set(t, f, "cashflux:occurrences:paid", `{"recurring:a|2026-03-20":1}`)
-	bills := load(t, api, march(dashboard.TileBills)).Tiles.Bills
-	if len(bills.Rows) != 3 || bills.Total < 4 || bills.Rows[0].RecurringID != "b" || bills.Rows[0].Days != 3 {
-		t.Errorf("got %+v", bills)
+	kerneltest.Seed(t, f, kernel.Tasks, task("a", "sam"), task("b", "kim"), task("c", ""))
+	goal := func(id, owner string) domain.Goal {
+		g := saving(id, 6000, on(9, 18))
+		g.OwnerID = owner
+		return g
 	}
-	forecast := load(t, api, march(dashboard.TileForecast)).Tiles.Forecast
-	// Free cash today is 198000 and 10000 in euro. Entered for next week: 7000. Five bills of 1000 a month.
-	if forecast.Today.Amount != usd(208000) || forecast.In30.Amount != usd(196000) || forecast.Accounts != 2 {
-		t.Errorf("forecast %+v", forecast)
+	kerneltest.Seed(t, f, kernel.Goals, goal("mine", "sam"), goal("theirs", "kim"), goal("ours", domain.GroupOwnerID))
+	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "b", Name: "b", OwnerID: "kim", CategoryID: "home", Period: domain.PeriodMonthly, Limit: usd(1)})
+
+	page := home(t, api, "sam", dashboard.TileTasks, dashboard.TileWorth, dashboard.TileBudgets, dashboard.TileAccounts)
+	if len(page.Members) != 2 || page.Members[0].Name == "" || !page.Setup.Budget {
+		t.Errorf("page %+v", page)
+	}
+	if s := page.Spendable; s.Cash.Amount != usd(301000) || s.Bills.Amount != usd(100) || s.Goals.Amount != usd(2000) {
+		t.Errorf("spendable %+v", s)
+	}
+	tiles := page.Tiles
+	if tiles.Tasks.Open != 2 || tiles.Budgets.Total != 0 || tiles.Accounts.Total != 2 || tiles.Worth.Net.Amount != usd(301000) ||
+		tiles.Worth.Household == nil || tiles.Worth.Household.Amount != usd(188000+321000) {
+		t.Errorf("tiles %+v, worth %+v", tiles, tiles.Worth)
+	}
+	if _, err := api.Page(t.Context(), dashboard.View{MemberID: "nobody"}); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("an unknown member: %v", err)
 	}
 }
 
-func TestBudgetsUseTheirOwnPeriod(t *testing.T) {
-	f, api := household(t)
-	kerneltest.Seed(t, f, kernel.Budgets,
-		domain.Budget{ID: "year", Name: "Home this year", CategoryID: "home", Period: domain.PeriodYearly, Limit: usd(72000)},
-		domain.Budget{ID: "month", CategoryID: "food", Period: domain.PeriodMonthly, Limit: usd(100000)},
-		domain.Budget{ID: "yen", Name: "Yen", CategoryID: "food", Period: domain.PeriodMonthly, Limit: money.New(1, "JPY")},
-	)
-	budgets := load(t, api, march(dashboard.TileBudgets)).Tiles.Budgets
-	if budgets.Total != 3 || !slices.Equal(budgets.Unavailable, []string{"Yen"}) {
-		t.Fatalf("got %+v", budgets)
+func TestWhatChangedInPlainKinds(t *testing.T) {
+	f, api := sample(t)
+	f.Store.Write(t, "appkv", "cashflux:visit:baseline", strconv.FormatInt(kerneltest.Now.AddDate(0, 0, -10).Unix(), 10))
+	changes, err := api.WhatChanged(t.Context(), dashboard.ChangesView{})
+	if err != nil || len(changes.Items) == 0 {
+		t.Fatalf("got %+v, %v", changes, err)
 	}
-	percent := map[string]int{}
-	for _, row := range budgets.Rows {
-		percent[row.Name] = row.Percent
+	worth := changes.Items[0]
+	if worth.Kind != dashboard.ChangeWorth || worth.Up || worth.Amount != usd(7000) || worth.Flow != usd(-7000) || worth.Balances != usd(0) {
+		t.Errorf("net worth %+v", worth)
 	}
-	if want := map[string]int{"Home this year": 100, "Food": 4}; !reflect.DeepEqual(percent, want) {
-		t.Errorf("got %v", percent)
-	}
-	view := march()
-	view.Tiles[dashboard.TileBudgets] = widgetcfg.Config{"atRisk": "true"}
-	if rows := load(t, api, view).Tiles.Budgets.Rows; len(rows) != 1 || rows[0].ID != "year" {
-		t.Errorf("at risk %+v", rows)
-	}
-}
-
-// The tile measures a budget over the same days as the Budgets page, which reads the same preferences.
-func TestBudgetsFollowTheSavedPreferences(t *testing.T) {
-	f, api := household(t)
-	kerneltest.Seed(t, f, kernel.Transactions, entry("sunday", on(3, 15), -2000, "food"), entry("payday", on(3, 6), -4000, "food"))
-	kerneltest.Seed(t, f, kernel.Budgets,
-		domain.Budget{ID: "week", CategoryID: "food", Period: domain.PeriodWeekly, Limit: usd(10000)},
-		domain.Budget{ID: "pay", CategoryID: "food", Period: domain.PeriodBiweekly, Limit: usd(10000)},
-	)
-	percent := func(preferences string) map[string]int {
-		f.Store.Write(t, "settingskv", prefs.StorageKey, preferences)
-		out := map[string]int{}
-		for _, row := range load(t, api, march(dashboard.TileBudgets)).Tiles.Budgets.Rows {
-			out[row.ID] = row.Percent
-		}
-		return out
-	}
-	// Tonight's 1000 always counts, Sunday's 2000 only in a week that starts on Sunday, and the
-	// 4000 of the 6th only when that is a payday.
-	if got := percent(`{"weekStart":"monday","payCycleAnchor":"2026-03-06"}`); got["week"] != 10 || got["pay"] != 70 {
-		t.Errorf("from Monday and the 6th: %v", got)
-	}
-	if got := percent(`{"weekStart":"sunday","payCycleAnchor":"2026-03-13"}`); got["week"] != 30 || got["pay"] != 30 {
-		t.Errorf("from Sunday and the 13th: %v", got)
-	}
-	f.Store.Write(t, "settingskv", prefs.StorageKey, "{")
-	if _, err := api.Page(t.Context(), march()); err == nil {
-		t.Error("unreadable preferences are taken for the standard ones")
-	}
-}
-
-func TestNoticesAndRecap(t *testing.T) {
-	f, api := household(t)
-	kerneltest.Seed(t, f, kernel.Transactions,
-		entry("d", on(12, 3).AddDate(-1, 0, 0), -1000, "food"), entry("j", on(1, 3), -1000, "food"), entry("f", on(2, 3), -1000, "food"),
-		entry("feast", on(3, 4), -90000, "food"))
-	view := march(dashboard.TileHighlight, dashboard.TileRecap)
-	for severity, least := range map[string]int{"info": 1, "warn": 0, "critical": 0} {
-		view.Tiles[dashboard.TileAttention] = widgetcfg.Config{"minSeverity": severity}
-		if got := len(load(t, api, view).Tiles.Attention); got < least {
-			t.Errorf("%s: %d notices", severity, got)
+	for _, change := range changes.Items {
+		if change.Kind == "" || change.Amount.IsNegative() {
+			t.Errorf("got %+v", change)
 		}
 	}
-	tiles := load(t, api, view).Tiles
-	if tiles.Highlight == nil || tiles.Highlight.CategoryID != "food" {
-		t.Errorf("highlight %+v", tiles.Highlight)
+}
+
+// Without tiles in the view the page follows the saved arrangement and its options.
+func TestThePageFollowsTheArrangement(t *testing.T) {
+	f, api := sample(t)
+	limits := map[string]int64{"a": 90000, "b": 40000, "c": 44000, "d": 41000, "e": 40500}
+	for id, limit := range limits {
+		kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: id, Name: id, CategoryID: "home", Period: domain.PeriodMonthly, Limit: usd(limit)})
 	}
-	if tiles.Recap.TopCategory != "Food" || !tiles.Recap.Day.Equal(on(3, 18)) {
-		t.Errorf("recap %+v", tiles.Recap)
+	done(t)(api.Configure(t.Context(), dashboard.TileBudgets, dashboard.Options{Rows: 3, Months: 6, AtRisk: true}.Settings()))
+	done(t)(api.SetHidden(t.Context(), []string{dashboard.TileMonth}, true))
+	page, err := api.Page(t.Context(), dashboard.View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Tiles.Month != nil || page.Tiles.Worth == nil || page.Tiles.Goals != nil {
+		t.Errorf("other tiles than those on the dashboard: %+v", page.Tiles)
+	}
+	b := page.Tiles.Budgets
+	if b.Over != 3 || b.Near != 1 || b.Fine != 1 || len(b.Rows) != 3 || b.Rows[0].ID != "b" {
+		t.Errorf("budgets %+v", b)
 	}
 }
 
-func TestEarlierPeriod(t *testing.T) {
-	_, api := household(t)
-	view := march(dashboard.TileCashFlow, dashboard.TileTrend, dashboard.TileRecap)
-	view.Start, view.End = on(2, 1), on(3, 1)
-	page := load(t, api, view)
-	flow := page.Tiles.CashFlow
-	if last := flow[len(flow)-1]; !last.Start.Equal(on(2, 1)) || last.Net.Amount != usd(50000) {
-		t.Errorf("cash flow ends with %+v", last)
+// Amounts that cannot be added up fail in the tiles that need them.
+func TestTilesThatOverflow(t *testing.T) {
+	f, api := sample(t)
+	for _, id := range []string{"castle", "palace"} {
+		house := account(id, "USD", 1<<62)
+		house.Type = domain.TypeProperty
+		kerneltest.Seed(t, f, kernel.Accounts, house)
 	}
-	if trend := page.Tiles.Trend; !trend.Points[len(trend.Points)-1].Now || trend.High != usd(188000) || trend.Low != usd(90000) || trend.Change != usd(98000) {
-		t.Errorf("trend %+v", trend)
+	tiles := home(t, api, "", dashboard.TileWorth, dashboard.TileMonth, dashboard.TileCashFlow, dashboard.TileBreakdown).Tiles
+	if tiles.Failed[dashboard.TileWorth] == nil || len(tiles.Failed) != 1 || tiles.Month == nil {
+		t.Errorf("net worth: %v", tiles.Failed)
 	}
-	if !page.Tiles.Recap.Day.Equal(on(2, 28)) {
-		t.Errorf("recap of %v", page.Tiles.Recap.Day)
+	for _, id := range []string{"yacht", "island"} {
+		bought := entry(id, on(3, 4), -1<<62, "home")
+		bought.AccountID = "castle"
+		kerneltest.Seed(t, f, kernel.Transactions, bought)
 	}
-}
-
-func TestDismissUnconfirmed(t *testing.T) {
-	f, api := household(t)
-	must(t)(api.DismissUnconfirmed(t.Context()))
-	if rows := load(t, api, march(dashboard.TileUnconfirmed)).Tiles.Unconfirmed.Rows; len(rows) != 0 {
-		t.Errorf("still shows %+v", rows)
-	}
-	before := f.Store.Dump()
-	if receipt, err := api.DismissUnconfirmed(t.Context()); err != nil || receipt.Changed() || !reflect.DeepEqual(before, f.Store.Dump()) {
-		t.Errorf("dismissing nothing changed the dataset: %v", err)
-	}
-}
-
-func TestOneReminderWhileItIsOpen(t *testing.T) {
-	f, api := household(t)
-	first, err := api.RemindToConfirm(t.Context(), dashboard.Reminder{ID: "one", Title: "Confirm balances"})
-	if err != nil || !first.Changed() {
-		t.Fatal(first, err)
-	}
-	second, err := api.RemindToConfirm(t.Context(), dashboard.Reminder{ID: "two", Title: "Confirm balances"})
-	if err != nil || second.Changed() || second.TaskID != "one" || len(kerneltest.All(t, f, kernel.Tasks)) != 1 {
-		t.Errorf("got %+v, %v", second, err)
-	}
-}
-
-func TestWhatChanged(t *testing.T) {
-	f, api := household(t)
-	view := dashboard.ChangesView{Adjustment: "Correction"}
-	changes := func() dashboard.Changes {
-		t.Helper()
-		got, err := api.WhatChanged(t.Context(), view)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return got
-	}
-	if got := changes(); !got.Since.IsZero() || len(got.Items) != 0 {
-		t.Fatalf("a first visit has nothing to compare with: %+v", got)
-	}
-	must(t)(api.Visit(t.Context()))
-	f.Clock.Set(kerneltest.Now.Add(10 * time.Minute))
-	must(t)(api.Visit(t.Context()))
-	if got := changes(); !got.Since.IsZero() {
-		t.Fatalf("a reload counted as a visit: %+v", got)
-	}
-	last := kerneltest.Now.Add(10 * time.Minute)
-	f.Clock.Set(kerneltest.Now.AddDate(0, 0, 2))
-	correction := domain.Transaction{ID: "fix", AccountID: "euro", Date: on(3, 20), Desc: "Correction", Source: domain.TxnSourceManual, Amount: money.New(100, "EUR")}
-	yen := entry("yen", on(3, 20), 0, "")
-	yen.Amount = money.New(-5, "JPY")
-	dinner := entry("dinner", on(3, 20), -2500, "food")
-	dinner.AccountID = "card"
-	kerneltest.Seed(t, f, kernel.Transactions, entry("lunch", on(3, 19), -1500, "food"), dinner, correction, yen)
-	must(t)(api.Visit(t.Context()))
-	got := changes()
-	if !got.Since.Equal(last) || got.Items[0].Kind != attribution.KindNetWorth || got.Items[0].Amount != usd(-3800) || !slices.Equal(got.Missing, []string{"JPY"}) {
-		t.Fatalf("got %+v", got)
-	}
-	var food *dashboard.Change
-	for i, item := range got.Items {
-		if item.Kind == attribution.KindCategory {
-			food = &got.Items[i]
+	tiles = home(t, api, "", dashboard.TileMonth, dashboard.TileCashFlow, dashboard.TileBreakdown, dashboard.TileRecent).Tiles
+	for _, id := range []string{dashboard.TileMonth, dashboard.TileCashFlow, dashboard.TileBreakdown} {
+		if tiles.Failed[id] == nil {
+			t.Errorf("%s hides that it cannot be added up", id)
 		}
 	}
-	if food == nil || food.Category != "Food" || food.Evidence[0].Label != "dinner" || food.Evidence[0].Amount != usd(-2500) {
-		t.Errorf("got %+v", food)
-	}
-	must(t)(api.CaughtUp(t.Context()))
-	if got := changes(); len(got.Items) != 0 {
-		t.Errorf("still shows %+v", got.Items)
-	}
-}
-
-// Whatever the household holds, net worth is what it has less what it owes, and every tile agrees
-// with the headline.
-func FuzzFiguresAgree(f *testing.F) {
-	for seed := range uint64(60) {
-		f.Add(seed)
-	}
-	f.Fuzz(func(t *testing.T, seed uint64) {
-		random := func(n uint64) int64 {
-			seed = seed*6364136223846793005 + 1442695040888963407
-			return int64((seed >> 33) % n)
-		}
-		fixture, api := household(t)
-		for i := range 25 {
-			txn := entry("r"+strconv.Itoa(i), on(3, 1+int(random(31))), random(200001)-100000, []string{"", "food", "snacks", "home"}[random(4)])
-			switch random(5) {
-			case 0:
-				txn.AccountID, txn.Amount.Currency = "euro", "EUR"
-			case 1:
-				txn.AccountID, txn.Amount.Currency = "yen", "JPY"
-			case 2:
-				txn.AccountID = "card"
-			}
-			kerneltest.Seed(t, fixture, kernel.Transactions, txn)
-		}
-		kerneltest.Seed(t, fixture, kernel.Accounts, account("yen", "JPY", 7))
-		agree(t, load(t, api, march(dashboard.TileBreakdown, dashboard.TileCashFlow, dashboard.TileTrend)))
-	})
-}
-
-func agree(t *testing.T, page dashboard.Page) {
-	t.Helper()
-	if net, err := page.Worth.Assets.Amount.Sub(page.Worth.Debts.Amount); err != nil || net != page.Worth.Net.Amount {
-		t.Errorf("assets %v - debts %v is not %v", page.Worth.Assets, page.Worth.Debts, page.Worth.Net)
-	}
-	if points := page.Tiles.Trend.Points; points[len(points)-1].Amount != page.Worth.Net.Amount {
-		t.Errorf("the trend ends at %v, net worth is %v", points[len(points)-1].Amount, page.Worth.Net.Amount)
-	}
-	if month := page.Tiles.CashFlow[3]; !reflect.DeepEqual(month, page.Period) {
-		t.Errorf("cash flow says %+v, the headline %+v", month, page.Period)
-	}
-	var sum int64
-	for _, slice := range page.Tiles.Breakdown.Slices {
-		sum += slice.Amount.Amount
-	}
-	if sum != page.Tiles.Breakdown.Total.Amount.Amount || sum != page.Period.Spending.Amount.Amount {
-		t.Errorf("slices add up to %d, the total is %v and spending %v", sum, page.Tiles.Breakdown.Total, page.Period.Spending)
-	}
-}
-
-func everyTile() dashboard.View {
-	return march(dashboard.TileAccounts, dashboard.TileAttention, dashboard.TileBills, dashboard.TileBreakdown,
-		dashboard.TileBudgets, dashboard.TileCashFlow, dashboard.TileForecast, dashboard.TileGoals, dashboard.TileHighlight,
-		dashboard.TileRecap, dashboard.TileRecent, dashboard.TileTasks, dashboard.TileTrend, dashboard.TileUnconfirmed)
-}
-
-func TestUnreadableRecordsAreAnError(t *testing.T) {
-	for _, table := range []string{
-		kernel.Accounts.Table(), kernel.Transactions.Table(), kernel.Categories.Table(), kernel.Budgets.Table(),
-		kernel.Recurring.Table(), kernel.Goals.Table(), kernel.Tasks.Table(), kernel.TxnLinks.Table(),
-	} {
-		t.Run(table, func(t *testing.T) {
-			f, api := household(t)
-			must(t)(api.Visit(t.Context()))
-			must(t)(api.CaughtUp(t.Context()))
-			f.Store.Write(t, table, "broken", "not a record")
-			if _, err := api.Page(t.Context(), everyTile()); err == nil {
-				t.Error("the page hides it")
-			}
-			if _, err := api.WhatChanged(t.Context(), dashboard.ChangesView{}); err == nil && table != kernel.TxnLinks.Table() {
-				t.Error("what changed hides it")
-			}
-			if _, err := api.DismissUnconfirmed(t.Context()); err == nil {
-				t.Error("the command hides it")
-			}
-		})
-	}
-}
-
-func TestAmountsTooLargeToAddAreAnError(t *testing.T) {
-	_, valid := household(t)
-	load(t, valid, everyTile())
-	const most = 1<<63 - 1
-	seeds := map[string]func(*kerneltest.Fixture){
-		"balances": func(f *kerneltest.Fixture) {
-			kerneltest.Seed(t, f, kernel.Accounts, account("a", "USD", most), account("b", "USD", most))
-		},
-		"debt": func(f *kerneltest.Fixture) {
-			debt := account("a", "USD", most)
-			debt.Class, debt.Type = domain.ClassLiability, domain.TypeLoan
-			kerneltest.Seed(t, f, kernel.Accounts, debt, account("b", "USD", -most))
-		},
-		"spending": func(f *kerneltest.Fixture) {
-			kerneltest.Seed(t, f, kernel.Transactions, entry("a", on(3, 3), -most, "food"), entry("b", on(3, 3), -most, "food"))
-		},
-		"income": func(f *kerneltest.Fixture) {
-			kerneltest.Seed(t, f, kernel.Transactions, entry("a", on(3, 3), most, ""), entry("b", on(3, 3), most, ""))
-		},
-		"cannot be reversed": func(f *kerneltest.Fixture) {
-			kerneltest.Seed(t, f, kernel.Transactions, entry("a", on(3, 3), -most-1, ""))
-		},
-	}
-	for name, seed := range seeds {
-		t.Run(name, func(t *testing.T) {
-			f, api := household(t)
-			seed(f)
-			if _, err := api.Page(t.Context(), everyTile()); err == nil {
-				t.Error("the page shows a wrong total")
-			}
-		})
-	}
-}
-
-func TestUnreadablePlacementsAreAnError(t *testing.T) {
-	f, api := empty(t)
-	f.Store.Write(t, kernel.Placements.Table(), "broken", "not a record")
-	for _, name := range []string{"move", "reset", "add tile"} {
-		if _, err := commands()[name](t.Context(), api); err == nil {
-			t.Errorf("%s hides it", name)
-		}
-	}
-	if _, err := api.RemoveTile(t.Context(), composed().ID); err == nil {
-		t.Error("removing a tile hides it")
-	}
-	view := march()
-	view.Tiles = nil
-	if _, err := api.Page(t.Context(), view); err == nil {
-		t.Error("the page hides it")
+	if len(tiles.Recent) != 5 {
+		t.Errorf("recent transactions went away: %+v", tiles.Recent)
 	}
 }

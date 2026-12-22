@@ -599,13 +599,13 @@ func gearButton(props gearButtonProps) uic.Node {
 // moveTile puts a tile in the place of another one. The place counts hidden tiles too.
 func moveTile(id, targetID string) {
 	place := uistate.UntrackedDashboard().Place(targetID)
-	uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) {
+	uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
 		return api.Move(ctx, id, place)
 	})
 }
 
 func resizeTile(id string, width, height int) {
-	uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) {
+	uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
 		return api.Resize(ctx, id, width, height)
 	})
 }

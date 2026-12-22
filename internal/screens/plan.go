@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/finplan"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -33,22 +31,7 @@ const (
 // and policy through finplan's native assessment contract. Unknown signals
 // remain NotAssessable instead of falling through a float engine value.
 func livePlanAssessment(app *appstate.App, now time.Time, choices finplan.Choices) finplan.Plan {
-	settings := app.Settings()
-	base := settings.BaseCurrency
-	if base == "" {
-		base = "USD"
-	}
-	data := engineenv.Data{
-		Ledger:       budgetLedgerForApp(app),
-		Accounts:     app.Accounts(),
-		Transactions: app.Transactions(),
-		Budgets:      app.Budgets(),
-		Categories:   app.Categories(),
-		Rates:        currency.Rates{Base: base, Rates: settings.FXRates},
-		Now:          now,
-		WeekStart:    uistate.LoadPrefs().WeekStartWeekday(),
-	}
-	assessment, err := finplan.AssessData(data, choices)
+	assessment, err := finplan.AssessData(liveHealthData(app, now), choices)
 	if err == nil {
 		return assessment.Plan
 	}

@@ -71,8 +71,12 @@ type Data struct {
 	PeriodStart time.Time
 	PeriodEnd   time.Time
 	WeekStart   time.Weekday // week anchor for per-budget period windows (default Sunday)
-	CustomDefs  []customfields.Def
-	Molecules   []domain.Molecule
+	// PayCycleAnchor and PoolRollover are the household's budget settings, so that a budget here is
+	// judged as on the budgets page.
+	PayCycleAnchor time.Time
+	PoolRollover   bool
+	CustomDefs     []customfields.Def
+	Molecules      []domain.Molecule
 	// Pools are user-defined groups of accounts (see the investments page); each becomes a
 	// pool_<slug>_value engine variable so a group's combined value is usable in formulas.
 	Pools []PoolDef
@@ -698,7 +702,7 @@ func computeAtoms(d Data) map[string]float64 {
 	addBillsSmartVars(out, d, major, liquid.Amount, liquidErr)
 	addReportsVars(out, d, major, liquid.Amount, liquidErr)
 	addNetWorthVars(out, d, major, toBase, bals)
-	addHealthVars(out, d, bals)
+	addHealthVars(out, d)
 	addCreditVars(out, d, major, toBase, bals)
 	addAssistantVars(out, d, major)
 	addSmartVars(out, d)

@@ -29,18 +29,23 @@ import (
 // engine variables and the health_score formula molecule are computed from —
 // so the page, the dashboard tile, and the formula surface can never disagree.
 func liveHealthInputs(app *appstate.App, now time.Time) healthscore.Inputs {
-	base := app.Settings().BaseCurrency
+	return engineenv.HealthInputs(liveHealthData(app, now))
+}
+
+// liveHealthData returns the records behind the score and the plan, so that both judge the same.
+func liveHealthData(app *appstate.App, now time.Time) engineenv.Data {
+	settings := app.Settings()
+	base := settings.BaseCurrency
 	if base == "" {
 		base = "USD"
 	}
-	return engineenv.HealthInputs(engineenv.Data{
+	return engineenv.Data{
 		Ledger:   budgetLedgerForApp(app),
 		Accounts: app.Accounts(), Transactions: app.Transactions(),
-		Budgets: app.Budgets(), Categories: app.Categories(),
-		WeekStart: uistate.LoadPrefs().WeekStartWeekday(),
-		Rates:     currency.Rates{Base: base, Rates: app.Settings().FXRates},
-		Now:       now,
-	})
+		Budgets: app.Budgets(), Categories: app.Categories(), Recurring: app.Recurring(),
+		Rates: currency.Rates{Base: base, Rates: settings.FXRates},
+		Now:   now,
+	}.WithPreferences(uistate.LoadPrefs())
 }
 
 // healthHue maps a 0–100 score to a continuous red→amber→green hue (HSL), so the

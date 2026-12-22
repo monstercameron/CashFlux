@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: MIT
+
+package dashboard
+
+import (
+	"cmp"
+	"errors"
+	"maps"
+	"slices"
+	"strconv"
+
+	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
+	"github.com/monstercameron/CashFlux/internal/reviewqueue"
+	"github.com/monstercameron/CashFlux/internal/taskrecur"
+)
+
+// needOrder is the order of needs of the same level.
+var needOrder = []NeedKind{
+	NeedOverdrawn, NeedBillLate, NeedOver, NeedTaskLate, NeedBill, NeedNear, NeedTaskDue, NeedTask,
+	NeedRate, NeedBalances, NeedStatement, NeedImport, NeedReview,
+}
+
+// needs lists everything that deserves a look, worst first. Money below zero and missing exchange
+// rates are always part of it; the rest can be switched off. When something cannot be read, the
+// error says so and the list holds everything else.
+func (f *facts) needs(o NeedOptions) ([]Need, error) {
+	var out []Need
+	var failed error
+	for _, source := range []struct {
+		on   bool
+		list func() ([]Need, error)
+	}{
+		{true, f.overdrawn},
+		{true, f.rateNeeds},
+		{o.Bills, func() ([]Need, error) { return f.billNeeds(o.BillDays) }},
+		{o.Budgets, f.budgetNeeds},
+		{o.Tasks, f.taskNeeds},
+		{o.Balances, f.balanceNeeds},
+		{o.Unfinished, f.unfinished},
+	} {
+		if source.on {
+			found, err := source.list()
+			out, failed = append(out, found...), errors.Join(failed, err)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Need) int {
+		return cmp.Or(
+			cmp.Compare(a.Level, b.Level),
+			cmp.Compare(slices.Index(needOrder, a.Kind), slices.Index(needOrder, b.Kind)),
+			a.Day.Compare(b.Day),
+		)
+	})
+	return out, failed
+}
+
+// overdrawn lists the accounts in view that are below zero.
+func (f *facts) overdrawn() ([]Need, error) {
+	var out []Need
+	for _, account := range f.accounts {
+		if account.IsLiability() {
+			continue
+		}
+		balance, err := ledger.BalanceThrough(account, f.all, f.today)
+		if err != nil {
+			return nil, err
+		}
+		if !balance.IsNegative() {
+			continue
+		}
+		if balance, err = balance.NegChecked(); err != nil {
+			return nil, err
+		}
+		out = append(out, Need{Kind: NeedOverdrawn, Level: Wrong, RecordID: account.ID, Name: account.Name, Amount: balance})
+	}
+	return out, nil
+}
+
+// rateNeeds lists the currencies that keep something out of the figures on the page.
+func (f *facts) rateNeeds() ([]Need, error) {
+	missing := map[string]bool{}
+	for _, account := range f.accounts {
+		missing[account.Currency] = true
+	}
+	for _, budget := range f.budgets {
+		missing[budget.Limit.Currency] = true
+	}
+	for _, goal := range f.goals {
+		if goal.IsFinancial() && !goal.Archived {
+			missing[goal.TargetAmount.Currency] = true
+		}
+	}
+	_, unrated := f.between(f.ledger, dateutil.AddMonths(f.start, 1-cashFlowMonths), f.end)
+	for _, code := range unrated {
+		missing[code] = true
+	}
+	maps.DeleteFunc(missing, func(code string, _ bool) bool { return code == "" || f.rates.Has(code) })
+	var out []Need
+	for _, code := range slices.Sorted(maps.Keys(missing)) {
+		out = append(out, Need{Kind: NeedRate, Level: Soon, Name: code})
+	}
+	return out, nil
+}
+
+// billNeeds lists late bills and the next payment of every bill that is due within some days.
+func (f *facts) billNeeds(days int) ([]Need, error) {
+	due, err := f.outstanding(f.today.AddDate(0, 0, days))
+	if err != nil {
+		return nil, err
+	}
+	var out []Need
+	listed := map[string]bool{}
+	for _, bill := range due {
+		need := Need{Kind: NeedBill, Level: Soon, RecordID: bill.ID, Name: bill.Name, Amount: bill.Amount, Day: bill.Due}
+		switch {
+		case listed[bill.ID]:
+			continue
+		case bill.Days < 0:
+			need.Kind, need.Level = NeedBillLate, Wrong
+		case bill.Days <= 1 && bill.byHand:
+			need.Level = Now
+		}
+		listed[bill.ID] = true
+		out = append(out, need)
+	}
+	return out, nil
+}
+
+// budgetNeeds lists the spending budgets that are used up, or nearly.
+func (f *facts) budgetNeeds() ([]Need, error) {
+	statuses, _ := f.budgetStatuses(f.today, f.end)
+	budgeting.SortViewStatuses(statuses, nil)
+	var out []Need
+	for _, status := range statuses {
+		if status.Budget.IsSaving() || status.State != budgeting.StateOver && status.State != budgeting.StateNear {
+			continue
+		}
+		row, err := budgetRow(status)
+		if err != nil {
+			return nil, err
+		}
+		left := dateutil.DaysBetween(f.today, status.End)
+		need := Need{Kind: NeedOver, Level: Wrong, RecordID: row.ID, Name: row.Name, Amount: row.Lacking, DaysLeft: left - 1}
+		if row.Lacking.IsZero() {
+			need.Kind, need.Level, need.DaysLeft = NeedNear, Soon, left
+			if need.Amount, err = status.Limit.Sub(status.Spent); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, need)
+	}
+	return out, nil
+}
+
+// taskNeeds lists to-dos that are late, near their day, or important.
+func (f *facts) taskNeeds() ([]Need, error) {
+	byID := map[string]domain.Task{}
+	for _, task := range f.tasks {
+		byID[task.ID] = task
+	}
+	var out []Need
+	for _, task := range f.openTasks() {
+		need := Need{Level: Soon, RecordID: task.ID, Name: task.Title, Day: task.Due, Household: true}
+		switch {
+		case task.Late:
+			need.Kind, need.Level = NeedTaskLate, Wrong
+		case taskrecur.ReminderDue(byID[task.ID], f.now):
+			need.Kind = NeedTaskDue
+		case task.Important:
+			need.Kind = NeedTask
+		default:
+			continue
+		}
+		out = append(out, need)
+	}
+	return out, nil
+}
+
+func (f *facts) balanceNeeds() ([]Need, error) {
+	old, err := f.oldBalances(f.accounts)
+	if err != nil || len(old) == 0 {
+		return nil, err
+	}
+	return []Need{{Kind: NeedBalances, Level: Soon, Count: len(old)}}, nil
+}
+
+// unfinished lists work that somebody began: statements, an import, and transactions to review.
+func (f *facts) unfinished() ([]Need, error) {
+	var out []Need
+	for _, account := range f.accounts {
+		draft, _, err := kernel.Value(f.r, kernel.Values, reconcile.DraftKey(account.ID))
+		if err != nil {
+			return nil, err
+		}
+		if draft != "" {
+			out = append(out, Need{Kind: NeedStatement, Level: Soon, RecordID: account.ID, Name: account.Name})
+		}
+	}
+	raw, _, err := kernel.Value(f.r, kernel.Values, keyImport)
+	if err != nil {
+		return nil, err
+	}
+	if rows, err := strconv.Atoi(raw); err == nil && rows > 0 {
+		out = append(out, Need{Kind: NeedImport, Level: Soon, Count: rows})
+	}
+	resolutions, err := storedIn[reviewqueue.Resolutions](f.r, kernel.SettingValues, keyReviews)
+	if err != nil {
+		return nil, err
+	}
+	if waiting := reviewqueue.CountOpen(f.transactions, resolutions, f.now); waiting > 0 {
+		out = append(out, Need{Kind: NeedReview, Level: Soon, Count: waiting})
+	}
+	return out, nil
+}

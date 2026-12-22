@@ -22,7 +22,10 @@ const (
 
 type service struct{ k *kernel.Kernel }
 
-var _ API = service{}
+var (
+	_ API    = service{}
+	_ OldAPI = service{}
+)
 
 // New returns the networth area on k.
 func New(k *kernel.Kernel) API { return service{k} }
@@ -37,7 +40,23 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if err != nil {
 			return Page{}, err
 		}
-		return f.report()
+		out, err := f.page()
+		out.CanEdit = s.k.Allows(kernel.EditRecords)
+		return out, err
+	})
+}
+
+func (s service) OldPage(ctx context.Context, view View) (OldPage, error) {
+	if !slices.Contains(Windows(), view.Months) {
+		return OldPage{}, unknownWindow()
+	}
+	now := s.k.Now()
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (OldPage, error) {
+		f, err := read(r, now, view)
+		if err != nil {
+			return OldPage{}, err
+		}
+		return f.oldReport()
 	})
 }
 

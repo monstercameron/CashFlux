@@ -819,7 +819,7 @@ func importanceRow(props importanceRowProps) uic.Node {
 		if err != nil {
 			return
 		}
-		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) {
+		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
 			return api.SetImportance(ctx, props.ID, dashboard.Importance(n))
 		})
 	})

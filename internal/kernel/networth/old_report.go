@@ -11,107 +11,56 @@ import (
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/cashflow"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/freshness"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-const (
-	// typicalMonths is how many whole months an average month is taken from.
-	typicalMonths = 3
-	// mostPoints is how many months the history shows before it starts to skip some.
-	mostPoints = 36
-)
-
-// facts are the records behind one report.
-type facts struct {
-	now, today time.Time
-	view       View
-	rates      currency.Rates
-	windows    freshness.Windows
-	// accounts are those in use, rated those of them with an exchange rate.
-	accounts, rated []domain.Account
-	transactions    []domain.Transaction
-	links           []domain.TxnLink
-}
-
-func read(r kernel.Reader, now time.Time, view View) (*facts, error) {
-	settings, err := kernel.Settings(r)
-	if err != nil {
-		return nil, err
-	}
-	f := &facts{
-		now: now, today: dateutil.DayStart(now), view: view,
-		rates: kernelread.Rates(settings), windows: kernelread.FreshnessWindows(settings),
-	}
-	accounts, err := kernel.List(r, kernel.Accounts)
-	if err != nil {
-		return nil, err
-	}
-	for _, account := range accounts {
-		if account.Archived {
-			continue
-		}
-		f.accounts = append(f.accounts, account)
-		if f.rates.Has(account.Currency) {
-			f.rated = append(f.rated, account)
-		}
-	}
-	if f.transactions, err = kernel.List(r, kernel.Transactions); err != nil {
-		return nil, err
-	}
-	f.links, err = kernel.List(r, kernel.TxnLinks)
-	return f, err
-}
-
-func (f *facts) base(amount int64) money.Money { return money.New(amount, f.rates.Base) }
-
-func (f *facts) report() (Page, error) {
-	out := Page{Today: f.today, Empty: len(f.accounts) == 0}
+// oldReport builds the old screen.
+func (f *facts) oldReport() (OldPage, error) {
+	out := OldPage{Today: f.today, Empty: len(f.accounts) == 0}
 	if out.Empty {
 		return out, nil
 	}
-	out.Window = f.window()
+	out.Window = f.oldWindow()
 	tomorrow := f.today.AddDate(0, 0, 1)
 	var err error
 	if out.Points, err = balancesheet.Series(f.rated, f.transactions, moments(out.Window, tomorrow), f.rates); err != nil {
-		return Page{}, err
+		return OldPage{}, err
 	}
 	if out.Bridge, err = attribution.BuildBridge(attribution.Input{
 		Accounts: f.rated, Txns: f.transactions, Rates: f.rates,
 		Since: out.Window.From, Until: tomorrow, IsAdjustment: ledger.StatedBalances(f.view.Adjustment),
 	}); err != nil {
-		return Page{}, err
+		return OldPage{}, err
 	}
 	if out.Cause, err = cause(out.Bridge); err != nil {
-		return Page{}, err
+		return OldPage{}, err
 	}
 	out.Pace = balancesheet.BuildPace(out.Points)
 	f.totals(&out)
 	listed, err := f.listed(out.Bridge)
 	if err != nil {
-		return Page{}, err
+		return OldPage{}, err
 	}
 	now := out.Points[len(out.Points)-1]
-	out.Own = f.side(true, now, listed)
-	out.Owe = f.side(false, now, listed)
-	out.Movers = movers(listed)
+	out.Own = f.oldSide(true, now, listed)
+	out.Owe = f.oldSide(false, now, listed)
+	out.Movers = oldMovers(listed)
 	if err := f.assess(&out, now); err != nil {
-		return Page{}, err
+		return OldPage{}, err
 	}
 	return out, nil
 }
 
-// window lays the chosen number of months over the calendar. All time opens in the month of the
+// oldWindow lays the chosen number of months over the calendar. All time opens in the month of the
 // first transaction.
-func (f *facts) window() Window {
+func (f *facts) oldWindow() OldWindow {
 	month := dateutil.MonthStart(f.today)
-	out := Window{Months: f.view.Months, Span: f.view.Months, To: f.today}
+	out := OldWindow{Months: f.view.Months, Span: f.view.Months, To: f.today}
 	if f.view.Months != AllTime {
 		out.From = dateutil.AddMonths(month, 1-f.view.Months)
 		return out
@@ -129,7 +78,7 @@ func (f *facts) window() Window {
 
 // moments are the times a balance sheet is drawn up for: the start of each month, or of every few
 // months of a long window, and the end of today.
-func moments(w Window, tomorrow time.Time) []time.Time {
+func moments(w OldWindow, tomorrow time.Time) []time.Time {
 	step := (w.Span + mostPoints - 1) / mostPoints
 	var out []time.Time
 	for month := 0; month < w.Span; month += step {
@@ -140,9 +89,9 @@ func moments(w Window, tomorrow time.Time) []time.Time {
 
 // cause finds the step that moved most and its part of all movement. Against the net change alone
 // it could read as "99%" while two other steps quietly cancel out.
-func cause(b attribution.Bridge) (*Cause, error) {
+func cause(b attribution.Bridge) (*OldCause, error) {
 	var gross, most int64
-	var out *Cause
+	var out *OldCause
 	for _, leg := range b.Legs {
 		size, err := money.Abs(leg.AmountMinor)
 		if err != nil {
@@ -155,7 +104,7 @@ func cause(b attribution.Bridge) (*Cause, error) {
 			return nil, err
 		}
 		if size > most {
-			most, out = size, &Cause{Leg: leg.Kind}
+			most, out = size, &OldCause{Leg: leg.Kind}
 		}
 	}
 	if out == nil {
@@ -167,7 +116,7 @@ func cause(b attribution.Bridge) (*Cause, error) {
 }
 
 // totals fills in the headline from the last point of the history, and what it leaves out.
-func (f *facts) totals(out *Page) {
+func (f *facts) totals(out *OldPage) {
 	_, missing := ledger.Convertible(f.accounts, f.rates)
 	now := out.Points[len(out.Points)-1]
 	total := func(amount int64) kernel.Total { return kernel.Total{Amount: f.base(amount), Missing: missing} }
@@ -183,7 +132,7 @@ func (f *facts) totals(out *Page) {
 }
 
 // listed describes every account in use.
-func (f *facts) listed(b attribution.Bridge) ([]Account, error) {
+func (f *facts) listed(b attribution.Bridge) ([]OldAccount, error) {
 	balances, err := ledger.BalancesThrough(f.accounts, f.transactions, f.today)
 	if err != nil {
 		return nil, err
@@ -192,9 +141,9 @@ func (f *facts) listed(b attribution.Bridge) ([]Account, error) {
 	for _, move := range b.Accounts {
 		moves[move.AccountID] = move
 	}
-	out := make([]Account, 0, len(f.accounts))
+	out := make([]OldAccount, 0, len(f.accounts))
 	for _, account := range f.accounts {
-		row := Account{Account: account}
+		row := OldAccount{Account: account}
 		if row.Balance, err = balances[account.ID].Mul(account.InflowSign()); err != nil {
 			return nil, err
 		}
@@ -214,19 +163,19 @@ func (f *facts) listed(b attribution.Bridge) ([]Account, error) {
 }
 
 // side gathers what is owned or what is owed.
-func (f *facts) side(owned bool, now balancesheet.Point, listed []Account) Side {
+func (f *facts) oldSide(owned bool, now balancesheet.Point, listed []OldAccount) OldSide {
 	order, amounts, total := balancesheet.LiabilityBuckets, now.Liabilities, now.LiabilitiesMinor
 	if owned {
 		order, amounts, total = balancesheet.AssetBuckets, now.Assets, now.AssetsMinor
 	}
-	out := Side{Total: f.base(total)}
+	out := OldSide{Total: f.base(total)}
 	parts := make([]int64, len(order))
 	for i, bucket := range order {
 		parts[i] = amounts[bucket]
 	}
 	for i, percent := range balancesheet.Shares(parts, total) {
 		if parts[i] != 0 {
-			out.Parts = append(out.Parts, Part{Bucket: order[i], Amount: f.base(parts[i]), Percent: percent})
+			out.Parts = append(out.Parts, OldPart{Bucket: order[i], Amount: f.base(parts[i]), Percent: percent})
 		}
 	}
 	for _, account := range listed {
@@ -234,7 +183,7 @@ func (f *facts) side(owned bool, now balancesheet.Point, listed []Account) Side 
 			out.Accounts = append(out.Accounts, account)
 		}
 	}
-	slices.SortFunc(out.Accounts, func(a, b Account) int {
+	slices.SortFunc(out.Accounts, func(a, b OldAccount) int {
 		return cmp.Or(
 			first(a.Counted, b.Counted), first(a.Rated, b.Rated),
 			cmp.Compare(b.Worth.Amount, a.Worth.Amount), cmp.Compare(a.ID, b.ID))
@@ -262,37 +211,37 @@ func first(a, b bool) int {
 	return 1
 }
 
-// movers are the accounts behind the change. What they moved adds up to it, so an account that is
+// oldMovers are the accounts behind the change. What they moved adds up to it, so an account that is
 // left out of the figures is not among them.
-func movers(listed []Account) []Account {
-	var out []Account
+func oldMovers(listed []OldAccount) []OldAccount {
+	var out []OldAccount
 	for _, account := range listed {
 		if account.Counted && !account.Move.IsZero() {
 			out = append(out, account)
 		}
 	}
-	size := func(a Account) uint64 {
+	size := func(a OldAccount) uint64 {
 		if amount := a.Move.Amount; amount < 0 {
 			return -uint64(amount)
 		}
 		return uint64(a.Move.Amount)
 	}
-	slices.SortFunc(out, func(a, b Account) int {
+	slices.SortFunc(out, func(a, b OldAccount) int {
 		return cmp.Or(cmp.Compare(size(b), size(a)), cmp.Compare(a.ID, b.ID))
 	})
 	return out
 }
 
 // assess works out what the balance sheet says about the household, and how far to trust it.
-func (f *facts) assess(out *Page, now balancesheet.Point) error {
-	spending, err := cashflow.Typical(budgeting.NewNettedLedger(f.transactions, f.links), f.rates, f.today, typicalMonths)
+func (f *facts) assess(out *OldPage, now balancesheet.Point) error {
+	spending, err := cashflow.Typical(budgeting.NewNettedLedger(f.transactions, f.links), f.accounts, f.rates, f.today, typicalMonths)
 	if err != nil {
 		return err
 	}
-	out.Typical = Typical{Spending: kernel.Total{Amount: spending.Spending, Missing: spending.Missing}, Months: spending.Months}
+	out.Typical = OldTypical{Spending: kernel.Total{Amount: spending.Cost, Missing: spending.Missing}, Months: spending.Months}
 	cash := now.Assets[balancesheet.BucketCash]
 	out.Cash = f.base(cash)
-	out.Health = balancesheet.Assess(now.AssetsMinor, now.LiabilitiesMinor, cash, spending.Spending.Amount)
+	out.Health = balancesheet.Assess(now.AssetsMinor, now.LiabilitiesMinor, cash, spending.Cost.Amount)
 
 	counted, _ := ledger.Convertible(f.accounts, f.rates)
 	in := balancesheet.QualityInput{

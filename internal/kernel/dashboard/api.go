@@ -2,50 +2,41 @@
 
 // Package dashboard holds the business logic of the dashboard: its layout and figures.
 //
-// api.go holds the interface and the page's types, tiles.go the types of single tiles, service.go
-// and arrange.go the commands; the other files build the views.
+// api.go holds the interface and the page's types, tiles.go the types of single tiles and board.go
+// the arrangement; the other files build the views. The files named old_ serve the screen that the
+// new page replaces, and are deleted with it.
 package dashboard
 
 import (
 	"context"
-	"slices"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/dashlayout"
-	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/scope"
 	"github.com/monstercameron/CashFlux/internal/widgetcfg"
-	"github.com/monstercameron/CashFlux/internal/widgetvis"
 )
 
 // API is everything a page can do with the dashboard.
 type API interface {
-	// Page returns the headline figures and the figures of every tile that is shown.
+	// Page returns what can be spent, what needs somebody, and the figures of every tile that is
+	// shown.
 	Page(ctx context.Context, view View) (Page, error)
 	// WhatChanged explains what moved since the previous visit.
 	WhatChanged(ctx context.Context, view ChangesView) (Changes, error)
 	// Arrangement returns which tiles are shown, in which order and with which settings.
 	Arrangement(ctx context.Context) (Arrangement, error)
 
-	// Move puts a tile in a place of the arrangement, counted from zero with hidden tiles included,
-	// and keeps the order as the person's own.
+	// Move puts a tile in a place of the arrangement, counted from zero with hidden tiles included.
 	Move(ctx context.Context, tileID string, place int) (kernel.Receipt, error)
-	// SetOrder picks how tiles are ordered. Changing to the person's own order keeps what is on
-	// screen.
-	SetOrder(ctx context.Context, order dashlayout.Mode) (kernel.Receipt, error)
-	// Focus replaces the tiles with a ready-made set.
-	Focus(ctx context.Context, focus string) (kernel.Receipt, error)
-	// Reset restores the standard tiles.
-	Reset(ctx context.Context) (kernel.Receipt, error)
-	// Resize changes how many columns and rows a tile takes. The order stays as it is.
+	// Resize changes how wide a tile is: Small, Half or Full. Only a person's own tiles can be
+	// small. A tile is as tall as its content, so the height is 1.
 	Resize(ctx context.Context, tileID string, width, height int) (kernel.Receipt, error)
 	// SetHidden hides tiles or shows them again.
 	SetHidden(ctx context.Context, tileIDs []string, hidden bool) (kernel.Receipt, error)
-	// SetImportance ranks a tile for the order by importance.
-	SetImportance(ctx context.Context, tileID string, importance Importance) (kernel.Receipt, error)
-	// Configure replaces a tile's settings. Empty settings restore the standard ones.
+	// Focus replaces the tiles with a ready-made set, one of the Focus constants.
+	Focus(ctx context.Context, focus string) (kernel.Receipt, error)
+	// Configure replaces the settings of a tile, or of TileAttention, which says what Needs lists.
+	// Empty settings restore the standard ones.
 	Configure(ctx context.Context, tileID string, settings widgetcfg.Config) (kernel.Receipt, error)
 	// AddTile puts a composed tile, or a pinned saved view, at the end of the dashboard. A tile that
 	// is there already changes in its place.
@@ -53,9 +44,6 @@ type API interface {
 	// RemoveTile takes a tile off the dashboard. A composed tile is deleted.
 	RemoveTile(ctx context.Context, tileID string) (kernel.Receipt, error)
 
-	// RemindToConfirm adds one to-do about balances that need confirming. While that to-do is
-	// open, asking again returns it instead of adding another.
-	RemindToConfirm(ctx context.Context, reminder Reminder) (Reminded, error)
 	// DismissUnconfirmed hides the balances that need confirming now, until they are confirmed and
 	// become old again.
 	DismissUnconfirmed(ctx context.Context) (kernel.Receipt, error)
@@ -70,10 +58,9 @@ type API interface {
 
 // View is what the person is looking at.
 type View struct {
-	// Start is the first day of the period and End the day after its last.
-	Start, End time.Time
-	// Scope limits the accounts. The zero value is the whole household.
-	Scope scope.ReportScope
+	// MemberID limits every figure to the records of one member and the shared ones. Empty is the
+	// whole household.
+	MemberID string
 	// Tiles overrides the saved arrangement: the tiles to calculate, with their settings.
 	Tiles map[string]widgetcfg.Config
 }
@@ -84,53 +71,124 @@ type Page struct {
 	// Empty is true while there are neither accounts nor transactions.
 	Empty bool
 	// CanEdit is false for a member who may only look.
-	CanEdit  bool
-	Accounts int
-	Worth    Worth
-	Period   Flow
-	Setup    Setup
-	Tiles    Tiles
+	CanEdit   bool
+	Members   []Member
+	Spendable Spendable
+	// Needs is everything that deserves a look, worst first.
+	Needs []Need
+	Setup Setup
+	Tiles Tiles
 }
 
-// Worth is the household's position at the end of today.
-type Worth struct {
-	Assets, Debts, Net kernel.Total
-	// NoRate names the accounts left out because their currency has no exchange rate.
-	NoRate []string
-	// ByChoice names the accounts the household keeps out of net worth.
-	ByChoice []string
-	// Converted is true when a balance in another currency is part of the total.
-	Converted bool
-	// Household is the whole household's net worth, set only when the view is limited.
-	Household *Worth
-	// Month is the movement since the month began, and History the last six months.
-	Month   Movement
-	History []Point
+// Member is somebody whose figures can be shown alone.
+type Member struct{ ID, Name string }
+
+// SpendState says what the money there is has to say about the bills and goals to come.
+type SpendState string
+
+const (
+	// Unknown means that no account holds money to spend.
+	Unknown SpendState = "unknown"
+	// Fine means that something is left to spend.
+	Fine SpendState = "fine"
+	// Spent means that nothing is left and nothing is missing.
+	Spent SpendState = "spent"
+	// GoalsShort means that the bills are covered and the goals are not.
+	GoalsShort SpendState = "goalsShort"
+	// Short means that the bills come to more than there is.
+	Short SpendState = "short"
+)
+
+// Spendable is what can be spent this month: Left is Cash without Bills and Goals. It adds up what
+// the variable safe_to_spend adds up.
+type Spendable struct {
+	State SpendState
+	// Until is the last day whose bills count, the last of the month.
+	Until time.Time
+	// Cash is what the cash and savings accounts hold at the end of today.
+	Cash kernel.Total
+	// Bills are the BillCount payments due from today until then, a repeating one once. For one
+	// member they are the bills of the accounts they own or share, and the repeating payments that
+	// name no account. A shared bill counts in full, not divided between the members.
+	Bills     kernel.Total
+	BillCount int
+	// Goals is what goals with a target day ask for this month. A shared goal counts in full.
+	Goals, Left kernel.Total
+	// Lacking is how much is missing: for the goals when the bills are covered, otherwise for the
+	// bills. It is zero in the other states.
+	Lacking money.Money
+	// Old are the accounts behind Cash whose balance nobody has confirmed for too long.
+	Old []UnconfirmedRow
 }
 
-// Movement is how far net worth moved between the start of From and the end of To.
-type Movement struct {
-	From, To           time.Time
-	Start, End, Change money.Money
+// UnconfirmedRow is an account whose balance needs confirming.
+type UnconfirmedRow struct {
+	ID, Name string
+	// Since is the day of the last confirmation, zero when there was none, and Days how long ago
+	// that is, -1 when there was none.
+	Since time.Time
+	Days  int
 }
 
-// Point is net worth at the start of a day. Now marks the current figure.
-type Point struct {
-	Day    time.Time
-	Amount money.Money
-	Now    bool
-}
+// NeedKind says what somebody should look at. The comment names the fields that are set besides
+// Kind, Level and Name.
+type NeedKind string
 
-// Flow is the money that came in and went out over a period, after refunds.
-type Flow struct {
-	// Start is the first day and End the day after the last.
-	Start, End                 time.Time
-	Income, Spending, Net      kernel.Total
-	IncomeCount, SpendingCount int
-	// SavedPercent is the share of income that was kept. It is meaningless unless SavedKnown, which
-	// is false without income and while an exchange rate is missing.
-	SavedPercent int64
-	SavedKnown   bool
+const (
+	// NeedOverdrawn is an account below zero: RecordID, Amount.
+	NeedOverdrawn NeedKind = "overdrawn"
+	// NeedOver is a budget that is used up and more: RecordID, Amount too much, and DaysLeft in its
+	// period after today.
+	NeedOver NeedKind = "over"
+	// NeedBillLate is a payment whose day has passed: RecordID, Amount, Day. RecordID names the bill,
+	// which is a repeating payment ("recurring:" and its id) or a debt (the id of the account).
+	NeedBillLate NeedKind = "billLate"
+	// NeedBill is a payment that is due soon, with the same fields.
+	NeedBill NeedKind = "bill"
+	// NeedTaskLate is a to-do whose day has passed: RecordID, Day.
+	NeedTaskLate NeedKind = "taskLate"
+	// NeedTaskDue is a to-do for today or soon: RecordID, Day.
+	NeedTaskDue NeedKind = "taskDue"
+	// NeedTask is an important to-do without a day that is near: RecordID.
+	NeedTask NeedKind = "task"
+	// NeedNear is a budget that is nearly used up: RecordID, Amount left, and DaysLeft to live on
+	// it with today included.
+	NeedNear NeedKind = "near"
+	// NeedBalances are Count balances that nobody has confirmed for too long.
+	NeedBalances NeedKind = "balances"
+	// NeedRate is a currency without an exchange rate. Name is its code.
+	NeedRate NeedKind = "rate"
+	// NeedStatement is an account whose statement is only partly checked: RecordID.
+	NeedStatement NeedKind = "statement"
+	// NeedImport is an unfinished import of Count transactions.
+	NeedImport NeedKind = "import"
+	// NeedReview are Count transactions waiting for a review.
+	NeedReview NeedKind = "review"
+)
+
+// NeedLevel says how pressing something is. Lower is worse.
+type NeedLevel int
+
+const (
+	// Wrong is something that has gone wrong.
+	Wrong NeedLevel = iota
+	// Now is something to decide today.
+	Now
+	// Soon is something to know about.
+	Soon
+)
+
+// Need is one thing that deserves a look.
+type Need struct {
+	Kind           NeedKind
+	Level          NeedLevel
+	RecordID, Name string
+	Amount         money.Money
+	Day            time.Time
+	DaysLeft       int
+	Count          int
+	// Household marks what is about the household's to-dos and not about money.
+	Household bool
 }
 
 // Setup is the progress through the getting-started steps.
@@ -142,74 +200,36 @@ type Setup struct {
 // Done reports whether every step has been taken.
 func (s Setup) Done() bool { return s.Account && s.Transaction && s.Budget && s.Goal }
 
-// Arrangement is how the dashboard is laid out.
-type Arrangement struct {
-	// Tiles are in the order they are shown, hidden ones included.
-	Tiles []dashlayout.Item
-	Order dashlayout.Mode
-	// Focus is the ready-made set in use; FocusEverything is the standard one.
-	Focus    string
-	Hidden   widgetvis.Set
-	Settings map[string]widgetcfg.Config
-	// Specs are saved contents by tile: all of a composed tile, and what people changed about the
-	// title, content or style of a standard one.
-	Specs map[string]domain.WidgetSpec
-}
+// Comparison says how an amount compares with an earlier one.
+type Comparison string
 
-// Place returns where a tile is in the arrangement, -1 when it is not there.
-func (a Arrangement) Place(tileID string) int {
-	return slices.IndexFunc(a.Tiles, func(tile dashlayout.Item) bool { return tile.ID == tileID })
-}
-
-// Importance ranks a tile. Standard tiles come with ranks in between.
-type Importance int
-
-// The ranks a person can choose.
 const (
-	Low     Importance = 10
-	Normal  Importance = 50
-	High    Importance = 80
-	Highest Importance = 100
+	// NotCompared means that there is nothing to compare with, or that an exchange rate is missing.
+	NotCompared Comparison = ""
+	// Less means that the later amount is the smaller one.
+	Less Comparison = "less"
+	// More means that the later amount is the larger one.
+	More Comparison = "more"
+	// Same means that both are the same.
+	Same Comparison = "same"
 )
 
-// Importance returns the rank a tile has, rounded down to one a person can choose.
-func (a Arrangement) Importance(tileID string) Importance {
-	place := a.Place(tileID)
-	if place < 0 {
-		return Normal
+// compare tells how later compares with earlier, and by how much.
+func compare(earlier, later money.Money) (Comparison, money.Money, error) {
+	change, err := later.Sub(earlier)
+	switch {
+	case err != nil:
+		return NotCompared, money.Money{}, err
+	case change.IsNegative():
+		change, err = change.NegChecked()
+		return Less, change, err
+	case change.IsPositive():
+		return More, change, nil
 	}
-	for _, rank := range []Importance{Highest, High, Normal} {
-		if a.Tiles[place].Importance >= int(rank) {
-			return rank
-		}
-	}
-	return Low
+	return Same, change, nil
 }
 
-// FocusEverything is the standard set of tiles.
-const FocusEverything = "default"
-
-// NewTile is a composed tile to put on the dashboard. Spec is nil for a designed card, whose
-// content is kept with the cards.
-type NewTile struct {
-	ID            string
-	Spec          *domain.WidgetSpec
-	Width, Height int
-}
-
-// Reminder is a to-do to add. ID comes from kernel.NewID, Title is in the person's language.
-type Reminder struct {
-	ID    string
-	Title string
-}
-
-// Reminded says which to-do reminds the household.
-type Reminded struct {
-	kernel.Receipt
-	TaskID string
-}
-
-// The problems commands report.
+// The problems commands and queries report.
 const (
 	ProblemTile     = "dashboard.problem.tile"
 	ProblemOrder    = "dashboard.problem.order"

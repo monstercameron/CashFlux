@@ -29,18 +29,18 @@ import (
 )
 
 // dashboardPages keeps the last pages read, one for each period, scope and set of tiles.
-var dashboardPages = newViewCache[dashboard.Page](16)
+var dashboardPages = newViewCache[dashboard.OldPage](16)
 
 // dashboardView describes what a dashboard looks at. Without tiles it is the saved arrangement.
-func dashboardView(start, end time.Time, accounts scope.ReportScope, tiles map[string]widgetcfg.Config) dashboard.View {
-	return dashboard.View{Start: start, End: end, Scope: accounts, Tiles: tiles}
+func dashboardView(start, end time.Time, accounts scope.ReportScope, tiles map[string]widgetcfg.Config) dashboard.OldView {
+	return dashboard.OldView{Start: start, End: end, Scope: accounts, Tiles: tiles}
 }
 
 // readDashboard returns the figures of a dashboard, read again only after something changed.
-func readDashboard(app *appstate.App, view dashboard.View) (dashboard.Page, error) {
+func readDashboard(app *appstate.App, view dashboard.OldView) (dashboard.OldPage, error) {
 	host, err := uistate.Kernel()
 	if err != nil {
-		return dashboard.Page{}, err
+		return dashboard.OldPage{}, err
 	}
 	// Saving a preference does not count as a change of the data, and budgets depend on three of them.
 	pr := uistate.LoadPrefs()
@@ -49,7 +49,7 @@ func readDashboard(app *appstate.App, view dashboard.View) (dashboard.Page, erro
 	if page, ok := dashboardPages.Get(key); ok {
 		return page, nil
 	}
-	page, err := host.Dashboard.Page(context.Background(), view)
+	page, err := host.OldDashboard.OldPage(context.Background(), view)
 	if err == nil {
 		dashboardPages.Set(key, page)
 	}
@@ -66,7 +66,7 @@ func dashboardProblem(err error) ui.Node {
 }
 
 // showsToday reports whether today is part of the period on the page.
-func showsToday(page dashboard.Page) bool {
+func showsToday(page dashboard.OldPage) bool {
 	return !page.Today.Before(page.Period.Start) && page.Today.Before(page.Period.End)
 }
 
@@ -84,7 +84,7 @@ func withoutRateNote(missing []string) ui.Node {
 }
 
 // worthSnapshot gives the kernel's net worth the form the shared wording takes.
-func worthSnapshot(worth dashboard.Worth) networthview.Snapshot {
+func worthSnapshot(worth dashboard.OldWorth) networthview.Snapshot {
 	return networthview.Snapshot{Known: true, Partial: len(worth.NoRate) > 0, NetWorthResult: ledger.NetWorthResult{
 		Net: worth.Net.Amount, Assets: worth.Assets.Amount, Liabilities: worth.Debts.Amount,
 		ExcludedAccounts: worth.NoRate, ExcludedByChoice: worth.ByChoice, MissingCurrencies: worth.Net.Missing,
@@ -92,7 +92,7 @@ func worthSnapshot(worth dashboard.Worth) networthview.Snapshot {
 }
 
 // worthChange is this month's movement in the form nwChangeSub takes.
-func worthChange(worth dashboard.Worth) nwchange.Change {
+func worthChange(worth dashboard.OldWorth) nwchange.Change {
 	month := worth.Month
 	return nwchange.Change{
 		Window: nwchange.Window{Since: month.From, Until: month.To}, Base: month.End.Currency,
@@ -101,7 +101,7 @@ func worthChange(worth dashboard.Worth) nwchange.Change {
 }
 
 // worthLine is the sentence under the net worth figure, with its tone.
-func worthLine(page dashboard.Page) (text, tone string) {
+func worthLine(page dashboard.OldPage) (text, tone string) {
 	worth := page.Worth
 	snapshot := worthSnapshot(worth)
 	if snapshot.Partial {
@@ -120,7 +120,7 @@ func worthLine(page dashboard.Page) (text, tone string) {
 }
 
 // dashboardFigure returns the exact amount behind a formula that is just the name of one.
-func dashboardFigure(page dashboard.Page, formula string) (kernel.Total, bool) {
+func dashboardFigure(page dashboard.OldPage, formula string) (kernel.Total, bool) {
 	if page.Today.IsZero() {
 		return kernel.Total{}, false
 	}
@@ -143,7 +143,7 @@ func dashboardFigure(page dashboard.Page, formula string) (kernel.Total, bool) {
 
 // withPageFigures puts the page's figures into the variables of people's own formulas, so that a
 // formula and the headline never disagree about the same name.
-func withPageFigures(vars map[string]float64, page dashboard.Page) map[string]float64 {
+func withPageFigures(vars map[string]float64, page dashboard.OldPage) map[string]float64 {
 	vars = maps.Clone(vars)
 	if vars == nil {
 		return nil

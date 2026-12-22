@@ -1,23 +1,22 @@
 // SPDX-License-Identifier: MIT
 
 // Package networth holds the business logic of net worth and its history.
+//
+// The files named old_ serve the screen that the new page replaces, and are deleted with it.
 package networth
 
 import (
 	"context"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/attribution"
-	"github.com/monstercameron/CashFlux/internal/balancesheet"
-	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // API is what pages can read and do.
 type API interface {
-	// Page returns everything the page shows. The short and the full view read the same figures,
-	// so they cannot disagree.
+	// Page returns everything the page shows.
 	Page(ctx context.Context, view View) (Page, error)
 	// Choice returns how the page was last left.
 	Choice(ctx context.Context) (Choice, error)
@@ -25,14 +24,18 @@ type API interface {
 	Choose(ctx context.Context, choice Choice) (kernel.Receipt, error)
 }
 
-// AllTime is the window that opens with the first transaction.
+// AllTime is the window that opens with the first record.
 const AllTime = 0
 
 // Windows are the lengths a window can have, in calendar months with the current one included.
-func Windows() []int { return []int{1, 6, 12, 24, AllTime} }
+func Windows() []int { return []int{1, 6, 12, 24, 60, AllTime} }
 
-// ProblemWindow is the problem code of a window length the page does not offer.
-const ProblemWindow = "networth.problem.window"
+// The problems commands and queries report.
+const (
+	ProblemWindow = "networth.problem.window"
+	// ProblemBalance is an account whose balance cannot be worked out. Its argument is the name.
+	ProblemBalance = "networth.problem.balance"
+)
 
 // View says what to show.
 type View struct {
@@ -45,97 +48,241 @@ type View struct {
 // Choice is what the page remembers.
 type Choice struct {
 	Months int
-	// Full is the numbered document instead of the overview.
+	// Full is the numbered document of the old screen instead of its overview.
 	Full bool
 }
 
-// Page is the household's balance sheet at the end of today and how it got there. Debts are
-// positive amounts owed. An account without an exchange rate is part of no figure but is listed.
+// Page is where the whole household stands at the end of today, and how it got there. All amounts
+// are in the base currency unless they say otherwise. Accounts in LeftOut are part of no amount.
 type Page struct {
 	Today time.Time
-	// Empty means there is no account in use, and nothing below is filled in.
-	Empty  bool
-	Window Window
+	// Empty means there is no account in use, and nothing below but CanEdit is filled in.
+	Empty bool
+	// CanEdit is false for a member who may only look.
+	CanEdit bool
+	Window  Window
+	Answer  Answer
 
-	Net, Assets, Debts kernel.Total
-	// NoRate and ByChoice name the accounts that are not in the figures.
-	NoRate, ByChoice []string
-
-	// Bridge splits the change over the window into steps that add up to it exactly.
-	Bridge attribution.Bridge
-	// Cause is the largest step, nil when nothing moved.
-	Cause *Cause
-	// Points is the balance sheet at the start of each month of the window, and at the end of today.
-	Points []balancesheet.Point
-	// Pace tells which round figures were reached, how fast, and what else is worth marking.
-	Pace balancesheet.Pace
+	Net kernel.Total
+	// Start is net worth when the window opens. The amounts of Steps lead from there to Net, and so
+	// do the moves of Movers.
+	Start money.Money
+	// Steps are the reasons for the change, largest first.
+	Steps []Step
+	// Movers are the accounts whose balance changed, largest change first.
+	Movers []Account
+	// Points is the history over the window, oldest first.
+	Points []Point
 
 	Own, Owe Side
-	// Movers are the accounts in the figures whose balance changed over the window, most first. What
-	// they moved adds up to the change of net worth.
-	Movers []Account
+	// DebtPercent is what is owed as a percentage of what is owned, nil when nothing is owned.
+	DebtPercent *int64
+	Reserve     Reserve
 
-	Health balancesheet.Health
-	// Cash is what can be spent at once.
-	Cash    money.Money
-	Typical Typical
-	// Quality is what the figures rest on.
-	Quality balancesheet.Quality
+	// Counted is how many accounts are in the figures, and InUse how many there are.
+	Counted, InUse int
+	// Converted are the currencies, sorted, that were converted to the base currency.
+	Converted []string
+	// Old are the accounts in the figures whose balance needs a check, longest unchecked first.
+	Old []Account
+	// LeftOut are the accounts in use that are not in the figures.
+	LeftOut []Account
+	// Largest is an account that is a third or more of everything owned, nil when there is none or
+	// when nothing else is owned. LargestOld says that its balance needs a check, so that the whole
+	// answer is in doubt.
+	Largest    *Account
+	LargestOld bool
+
+	// Milestones and Next are about the whole history, whatever window is shown.
+	//
+	// Milestones are the round figures passed, the turns and the falls, newest first.
+	Milestones []Milestone
+	// Next is the round figure ahead, nil when none can be named. Stalled says that this is because
+	// net worth has not been growing.
+	Next    *Next
+	Stalled bool
 }
 
-// Window is the time the page covers: From up to and including To.
+// Window is the time the page covers: From up to and including To, which is today. It does not
+// begin before the first record.
 type Window struct {
-	Months int
-	// Span is the number of calendar months covered, also when Months is AllTime.
-	Span     int
+	Months   int
 	From, To time.Time
 }
 
-// Cause is the step that did most.
-type Cause struct {
-	Leg attribution.LegKind
-	// Percent is its part of everything that moved, up or down.
-	Percent int64
+// Way is how net worth compares with the opening of the window.
+type Way string
+
+const (
+	// Up is more than then.
+	Up Way = "up"
+	// Down is less than then.
+	Down Way = "down"
+	// Same is as much as then.
+	Same Way = "same"
+	// Started means that the window opens today, so there is nothing to compare with yet.
+	Started Way = "started"
+	// NoRates means that no account that counts has an exchange rate.
+	NoRates Way = "noRates"
+	// NoneCounted means that every account is left out by choice.
+	NoneCounted Way = "noneCounted"
+)
+
+// Answer says where the household stands and which way it is going.
+type Answer struct {
+	Way Way
+	// Below is true when more is owed than owned.
+	Below bool
+	// Amount is net worth and Change the difference to the opening of the window. Neither is
+	// negative: Below and Way say what they mean.
+	Amount, Change money.Money
+	// Reason is the largest step in the direction of Way, nil without one.
+	Reason *Reason
 }
 
-// Side is everything owned or everything owed.
+// Reason is a step as a cause. Amount is not negative.
+type Reason struct {
+	Kind   StepKind
+	Amount money.Money
+}
+
+// StepKind says why net worth changed.
+type StepKind string
+
+const (
+	// Kept is what came in less what went out.
+	Kept StepKind = "kept"
+	// Market is what investments gained or lost, apart from money paid in or taken out.
+	Market StepKind = "market"
+	// Paid is what payments and refunds took off debts.
+	Paid StepKind = "paid"
+	// Borrowed is what charges, loans and interest added to debts.
+	Borrowed StepKind = "borrowed"
+	// Values are new values and corrected balances that somebody entered for other accounts.
+	Values StepKind = "values"
+	// Rounding are the cents lost or won by converting each account by itself.
+	Rounding StepKind = "rounding"
+)
+
+// Step is one reason for the change. A negative amount made net worth smaller. The amounts of the
+// accounts add up to it. Rounding belongs to no account.
+type Step struct {
+	Kind     StepKind
+	Amount   money.Money
+	Accounts []StepAccount
+}
+
+// StepAccount is what one account did in a step.
+type StepAccount struct {
+	AccountID, Name string
+	Amount          money.Money
+}
+
+// Point is net worth when Day begins; the last point is now. There is one for the opening of the
+// window and one for each month that begins in it, or for each day when the window is this month. A
+// long history skips some months.
+type Point struct {
+	Day           time.Time
+	Net, Own, Owe money.Money
+}
+
+// Side is everything owned or everything owed, as amounts that are not negative. The balance decides
+// the side and not the kind of account: an overpaid card is owned and an overdrawn account owed.
 type Side struct {
-	Total money.Money
-	// Parts leaves out kinds without an amount. Percentages add up to 100.
+	Total kernel.Total
+	// Parts are the kinds that have an amount, in the order of accountkind.All. Their percentages
+	// add up to 100.
 	Parts []Part
-	// Accounts are all accounts of the side, largest first; those not in the figure come last.
+}
+
+// Part is one kind of account on one side, with its accounts, largest first.
+type Part struct {
+	Kind     accountkind.Kind
+	Amount   money.Money
+	Percent  int64
 	Accounts []Account
 }
 
-// Part is one kind of possession or debt.
-type Part struct {
-	Bucket  balancesheet.Bucket
-	Amount  money.Money
-	Percent int64
-}
+// Exclusion says why an account is not in the figures.
+type Exclusion string
 
-// Account is one account on the balance sheet. Everything except Balance is in the base currency.
+const (
+	// ByChoice means that somebody chose not to count it.
+	ByChoice Exclusion = "byChoice"
+	// NoRate means that its currency has no exchange rate.
+	NoRate Exclusion = "noRate"
+)
+
+// Account is one account on the balance sheet.
 type Account struct {
-	domain.Account
-	// Balance is what the account adds to net worth, in its own currency. Debts are negative.
-	Balance money.Money
-	// Rated is false without an exchange rate. Only Balance is known then.
-	Rated bool
-	// Counted is false for an account that is not part of the figures.
-	Counted bool
-	// Worth is the balance as an amount of its side: what is owned, or what is owed.
-	Worth   money.Money
-	Percent int64
-	// Start and End are what it added to net worth around the window, and Move the difference.
-	// Flow is the money that moved, Adjusted the changes that somebody stated.
-	Start, End, Move, Flow, Adjusted money.Money
-	// Stated reports that the balance is somebody's word and not the sum of transactions.
+	ID, Name string
+	Kind     accountkind.Kind
+	// Owed is the side it is on.
+	Owed bool
+	// Held is the balance in the account's own currency, and Worth in the base currency. Neither is
+	// negative. Percent is the part of its side.
+	Held, Worth money.Money
+	Percent     int64
+	// Start and End are what it added to net worth when the window opened and what it adds now, so
+	// money owed is negative. Flow is the money that moved in between and Adjusted what changed
+	// because somebody entered a balance or a value. Start, Flow and Adjusted add up to End, and
+	// Flow and Adjusted to Move.
+	Start, Flow, Adjusted, End, Move money.Money
+	// Stated reports that the balance is what somebody entered and not the sum of transactions.
 	Stated bool
+	// Checked is when the balance was last confirmed, zero when never. Old means it needs a check.
+	Checked time.Time
+	Old     bool
+	// LeftOut is empty for an account that is in the figures. Without an exchange rate only Held is
+	// known.
+	LeftOut Exclusion
 }
 
-// Typical is the spending of an average month, taken from up to three whole months.
-type Typical struct {
+// Reserve says how long cash and savings would last.
+type Reserve struct {
+	// Cash is what can be spent now.
+	Cash money.Money
+	// Spending is what an average month costs, taken from the last Months whole months, up to three.
+	// Loan payments booked as transfers are in it, for they have to be paid without income too.
 	Spending kernel.Total
-	// Months is how many months it is the average of. Without any it is unknown.
-	Months int
+	Months   int
+	// Tenths is how long the cash lasts, in tenths of a month. Known is false without spending to
+	// compare with.
+	Tenths int64
+	Known  bool
+}
+
+// MilestoneKind says what happened.
+type MilestoneKind string
+
+const (
+	// Passed is a round figure reached: Amount. From is the figure reached before that and Months
+	// how long it took, both zero for the first one.
+	Passed MilestoneKind = "passed"
+	// Above is the turn to more owned than owed.
+	Above MilestoneKind = "above"
+	// Below is the turn to more owed than owned.
+	Below MilestoneKind = "below"
+	// Back is a round figure lost again: Amount.
+	Back MilestoneKind = "back"
+	// High is the highest net worth so far: Amount.
+	High MilestoneKind = "high"
+	// Fall is a fall of a tenth or more: From the figure before to Amount.
+	Fall MilestoneKind = "fall"
+)
+
+// Milestone is something in the history worth remembering. Months are compared, so Day is the last
+// day of the month in which it happened, or today.
+type Milestone struct {
+	Kind         MilestoneKind
+	Day          time.Time
+	Amount, From money.Money
+	Months       int
+}
+
+// Next is the round figure ahead. It is an estimate: that net worth goes on changing by PerMonth, the
+// average of the last Average months whatever caused it, and gets to Amount in Months.
+type Next struct {
+	Amount, PerMonth money.Money
+	Months, Average  int
 }

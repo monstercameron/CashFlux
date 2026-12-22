@@ -131,3 +131,27 @@ func LiquidFromBalances(accounts []domain.Account, balances map[string]money.Mon
 	}
 	return total, nil
 }
+
+// FirstDay returns the day of the first record about these accounts: a transaction, or a balance
+// somebody confirmed.
+func FirstDay(accounts []domain.Account, all []domain.Transaction) (time.Time, bool) {
+	var first time.Time
+	earlier := func(day time.Time) {
+		if day = dateutil.CalendarDayUTC(day); !day.IsZero() && (first.IsZero() || day.Before(first)) {
+			first = day
+		}
+	}
+	known := make(map[string]bool, len(accounts))
+	for _, account := range accounts {
+		known[account.ID] = true
+		if !account.BalanceAsOf.IsZero() {
+			earlier(account.BalanceAsOf)
+		}
+	}
+	for i := range all {
+		if known[all[i].AccountID] && !all[i].Date.IsZero() {
+			earlier(all[i].Date)
+		}
+	}
+	return first, !first.IsZero()
+}

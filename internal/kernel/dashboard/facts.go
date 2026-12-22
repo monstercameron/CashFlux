@@ -3,10 +3,12 @@
 package dashboard
 
 import (
+	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/freshness"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -19,8 +21,12 @@ import (
 // facts are the records behind one reading of the page. All figures come from the same facts, so
 // two tiles can never disagree.
 type facts struct {
-	r     kernel.Reader
-	view  View
+	r kernel.Reader
+	// start is the first day of the period the figures are about and end the day after its last.
+	start, end time.Time
+	// limited is true when not every account of the household is in view.
+	limited bool
+
 	now   time.Time
 	today time.Time
 	rates currency.Rates
@@ -40,6 +46,8 @@ type facts struct {
 	recurring  []domain.Recurring
 	goals      []domain.Goal
 	tasks      []domain.Task
+
+	setup Setup
 }
 
 // tomorrow is the first moment that is not part of today.
@@ -47,7 +55,7 @@ func (f *facts) tomorrow() time.Time { return f.today.AddDate(0, 0, 1) }
 
 // current reports whether today is part of the period.
 func (f *facts) current() bool {
-	return !f.today.Before(f.view.Start) && f.today.Before(f.view.End)
+	return !f.today.Before(f.start) && f.today.Before(f.end)
 }
 
 // anchor is the day trailing figures end on: today, or the last day of a period without today.
@@ -55,11 +63,34 @@ func (f *facts) anchor() time.Time {
 	if f.current() {
 		return f.today
 	}
-	return f.view.End.AddDate(0, 0, -1)
+	return f.end.AddDate(0, 0, -1)
 }
 
-func read(r kernel.Reader, now, today time.Time, view View) (*facts, error) {
-	f := &facts{r: r, view: view, now: now, today: today}
+// read loads this month up to today for one member, or for everyone when memberID is empty.
+func read(r kernel.Reader, now, today time.Time, memberID string) (*facts, error) {
+	view := scope.ReportScope{}
+	if memberID != "" {
+		if _, err := kernel.Require(r, kernel.Members, memberID); err != nil {
+			return nil, err
+		}
+		view.Owners = []string{memberID}
+	}
+	f, err := readScope(r, now, today, view, dateutil.MonthStart(today), today.AddDate(0, 0, 1))
+	if err != nil || memberID == "" {
+		return f, err
+	}
+	theirs := func(ownerID string) bool {
+		return ownerID == memberID || ownerID == "" || ownerID == domain.GroupOwnerID
+	}
+	f.budgets = slices.DeleteFunc(f.budgets, func(budget domain.Budget) bool { return !theirs(budget.OwnerID) })
+	f.goals = slices.DeleteFunc(f.goals, func(goal domain.Goal) bool { return !theirs(goal.OwnerID) })
+	f.tasks = slices.DeleteFunc(f.tasks, func(task domain.Task) bool { return !theirs(task.MemberID) })
+	return f, nil
+}
+
+// readScope loads the figures of a period for some of the accounts.
+func readScope(r kernel.Reader, now, today time.Time, view scope.ReportScope, start, end time.Time) (*facts, error) {
+	f := &facts{r: r, now: now, today: today, start: start, end: end, limited: !view.IsAll()}
 	settings, err := kernel.Settings(r)
 	if err != nil {
 		return nil, err
@@ -71,15 +102,18 @@ func read(r kernel.Reader, now, today time.Time, view View) (*facts, error) {
 	if err := f.records(); err != nil {
 		return nil, err
 	}
+	if f.setup, err = f.setupSteps(); err != nil {
+		return nil, err
+	}
 	links, err := kernel.List(r, kernel.TxnLinks)
 	if err != nil {
 		return nil, err
 	}
-	ids := scope.ResolveScope(f.household, view.Scope, func(a domain.Account) string { return a.Institution })
+	ids := scope.ResolveScope(f.household, view, func(a domain.Account) string { return a.Institution })
 	f.accounts = scope.ApplyScopeToAccounts(f.household, ids)
 	f.everything = budgeting.NewNettedLedger(f.all, links)
 	f.transactions, f.ledger = f.all, f.everything
-	if !view.Scope.IsAll() || len(f.accounts) != len(f.household) {
+	if f.limited || len(f.accounts) != len(f.household) {
 		f.transactions = scope.ApplyScopeToTxns(f.all, ids)
 		f.ledger = budgeting.NettedLedger(scope.ApplyScopeToTxns(f.everything, ids))
 	}
@@ -123,4 +157,14 @@ func (f *facts) categoryName(id string) string {
 		}
 	}
 	return ""
+}
+
+// setupSteps tells which steps the household has taken, whoever is in view.
+func (f *facts) setupSteps() (Setup, error) {
+	dismissed, _, err := kernel.Value(f.r, kernel.SettingValues, keySetupDismissed)
+	return Setup{
+		Account: len(f.household) > 0, Transaction: len(f.all) > 0,
+		Budget: len(f.budgets) > 0, Goal: len(f.goals) > 0,
+		Dismissed: dismissed == "1",
+	}, err
 }

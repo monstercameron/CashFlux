@@ -17,77 +17,18 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/networth"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/settings"
 )
 
-const corrected = "Balance adjustment"
-
-func on(month time.Month, d int) time.Time { return time.Date(2026, month, d, 0, 0, 0, 0, time.UTC) }
-
-func usd(amount int64) money.Money { return money.New(amount, "USD") }
-
-func owned(id string, kind domain.AccountType, currency string, opening int64) domain.Account {
-	return domain.Account{
-		ID: id, Name: id, Class: domain.ClassAsset, Type: kind, Currency: currency,
-		OpeningBalance: money.New(opening, currency), BalanceAsOf: on(3, 17),
-	}
-}
-
-func owed(id string, kind domain.AccountType, opening int64) domain.Account {
-	account := owned(id, kind, "USD", opening)
-	account.Class = domain.ClassLiability
-	return account
-}
-
-func entry(id, account string, date time.Time, amount money.Money) domain.Transaction {
-	return domain.Transaction{ID: id, AccountID: account, Date: date, Payee: id, Amount: amount}
-}
-
-func empty(t *testing.T) (*kerneltest.Fixture, networth.API) {
-	f := kerneltest.New(t)
-	if _, err := f.Do(t.Context(), kernel.Command{Name: "test.settings", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
-		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 2}})
-	}}); err != nil {
-		t.Fatal(err)
-	}
-	return f, networth.New(f.Kernel)
-}
-
-// household is seen on the evening of 18 March 2026. A euro is two dollars and yen have no rate.
-func household(t *testing.T) (*kerneltest.Fixture, networth.API) {
-	f, api := empty(t)
-	home := owned("home", domain.TypeProperty, "USD", 500000)
-	home.BalanceAsOf = on(1, 2)
-	pocket := owned("pocket", domain.TypeInvestment, "USD", 700)
-	pocket.ExcludeFromNetWorth = true
-	old := owned("old", domain.TypeChecking, "USD", 999)
-	old.Archived = true
-	kerneltest.Seed(t, f, kernel.Accounts,
-		owned("checking", domain.TypeChecking, "USD", 100000), owned("euros", domain.TypeSavings, "EUR", 5000), home, pocket, old,
-		owned("yen", domain.TypeSavings, "JPY", 300), owed("loan", domain.TypeLoan, 200000), owed("card", domain.TypeCreditCard, -3000))
-	stated := entry("home-value", "home", on(3, 5), usd(50000))
-	stated.Desc, stated.Source = corrected, domain.TxnSourceManual
-	kerneltest.Seed(t, f, kernel.Transactions,
-		entry("jan-rent", "checking", on(1, 5), usd(-30000)), entry("feb-rent", "checking", on(2, 5), usd(-30000)),
-		entry("feb-shoes", "checking", on(2, 6), usd(-9000)), entry("shoes-back", "checking", on(3, 2), usd(9000)),
-		entry("pay", "checking", on(3, 1), usd(80000)), stated,
-		entry("loan-payment", "loan", on(3, 3), usd(-10000)), entry("loan-interest", "loan", on(3, 4), usd(1000)),
-		entry("card-payment", "card", on(3, 6), usd(5000)), entry("yen-spent", "yen", on(3, 7), money.New(-100, "JPY")),
-		entry("pocket-money", "pocket", on(3, 8), usd(40000)), entry("planned", "checking", on(3, 25), usd(-70000)))
-	kerneltest.Seed(t, f, kernel.TxnLinks, domain.TxnLink{ID: "refund", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"feb-shoes", "shoes-back"}})
-	return f, api
-}
-
-func report(t *testing.T, api networth.API, months int) networth.Page {
+func report(t *testing.T, api networth.API, months int) networth.OldPage {
 	t.Helper()
-	out, err := api.Page(t.Context(), networth.View{Months: months, Adjustment: corrected})
+	out, err := api.(networth.OldAPI).OldPage(t.Context(), networth.View{Months: months, Adjustment: corrected})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return out
 }
 
-func names(accounts []networth.Account) []string {
+func oldNames(accounts []networth.OldAccount) []string {
 	var out []string
 	for _, account := range accounts {
 		out = append(out, account.ID)
@@ -95,7 +36,7 @@ func names(accounts []networth.Account) []string {
 	return out
 }
 
-func TestFigures(t *testing.T) {
+func TestOldFigures(t *testing.T) {
 	_, api := household(t)
 	r := report(t, api, 1)
 	// Checking 120000, euros 10000, home 550000 and 2000 paid too much on the card; the loan is 191000.
@@ -113,11 +54,11 @@ func TestFigures(t *testing.T) {
 		b.Leg(attribution.LegDebtPaidDown) != 15000 || b.Leg(attribution.LegNewDebt) != -1000 || b.Leg(attribution.LegResidual) != 0 {
 		t.Errorf("bridge %+v", b)
 	}
-	if r.Cause == nil || *r.Cause != (networth.Cause{Leg: attribution.LegMoneyKept, Percent: 57}) {
+	if r.Cause == nil || *r.Cause != (networth.OldCause{Leg: attribution.LegMoneyKept, Percent: 57}) {
 		t.Errorf("cause %+v", r.Cause)
 	}
-	// January cost 30000 and February 30000 after the refund: two months are on record.
-	if r.Typical.Months != 2 || r.Typical.Spending.Amount != usd(30000) || !r.Typical.Spending.Complete() || r.Cash != usd(130000) {
+	// February cost 30000 after the refund. January is not on record from its first day.
+	if r.Typical.Months != 1 || r.Typical.Spending.Amount != usd(30000) || !r.Typical.Spending.Complete() || r.Cash != usd(130000) {
 		t.Errorf("typical %+v, cash %v", r.Typical, r.Cash)
 	}
 	if h := r.Health; h.LiquidShare.Pct != 19 || h.DebtToAsset.Pct != 28 || h.RunwayTenths != 43 || h.RunwayBand != balancesheet.BandOK {
@@ -125,19 +66,19 @@ func TestFigures(t *testing.T) {
 	}
 }
 
-func TestSidesListEveryAccountInUse(t *testing.T) {
+func TestOldSidesListEveryAccountInUse(t *testing.T) {
 	_, api := household(t)
 	r := report(t, api, 1)
-	if got := names(r.Own.Accounts); !slices.Equal(got, []string{"home", "checking", "euros", "card", "pocket", "yen"}) {
+	if got := oldNames(r.Own.Accounts); !slices.Equal(got, []string{"home", "checking", "euros", "card", "pocket", "yen"}) {
 		t.Errorf("owned: %v", got)
 	}
-	if got := names(r.Owe.Accounts); !slices.Equal(got, []string{"loan"}) || r.Owe.Accounts[0].Worth != usd(191000) || r.Owe.Accounts[0].Percent != 100 {
+	if got := oldNames(r.Owe.Accounts); !slices.Equal(got, []string{"loan"}) || r.Owe.Accounts[0].Worth != usd(191000) || r.Owe.Accounts[0].Percent != 100 {
 		t.Errorf("owed: %+v", r.Owe.Accounts)
 	}
-	if got := names(r.Movers); !slices.Equal(got, []string{"checking", "home", "loan", "card"}) {
+	if got := oldNames(r.Movers); !slices.Equal(got, []string{"checking", "home", "loan", "card"}) {
 		t.Errorf("movers: %v", got)
 	}
-	want := []networth.Part{
+	want := []networth.OldPart{
 		{Bucket: balancesheet.BucketCash, Amount: usd(130000), Percent: 19},
 		{Bucket: balancesheet.BucketProperty, Amount: usd(550000), Percent: 81},
 		{Bucket: balancesheet.BucketOtherAsset, Amount: usd(2000)},
@@ -161,7 +102,7 @@ func TestSidesListEveryAccountInUse(t *testing.T) {
 	}
 }
 
-func TestQualityIsAboutTheAccountsInTheFigure(t *testing.T) {
+func TestOldQualityIsAboutTheAccountsInTheFigure(t *testing.T) {
 	_, api := household(t)
 	q := report(t, api, 1).Quality
 	if q.AccountsIncluded != 5 || q.ExcludedByChoice != 1 || q.ExcludedNoRate != 1 || !slices.Equal(q.Converted, []string{"EUR"}) {
@@ -172,7 +113,7 @@ func TestQualityIsAboutTheAccountsInTheFigure(t *testing.T) {
 	}
 }
 
-func TestWindows(t *testing.T) {
+func TestOldWindows(t *testing.T) {
 	f, api := household(t)
 	if w := report(t, api, networth.AllTime).Window; !w.From.Equal(on(1, 1)) || w.Span != 3 {
 		t.Errorf("all time %+v", w)
@@ -188,12 +129,12 @@ func TestWindows(t *testing.T) {
 		t.Errorf("a long history: %+v with %d points", r.Window, len(r.Points))
 	}
 	var invalid *kernel.InvalidError
-	if _, err := api.Page(t.Context(), networth.View{Months: 5}); !errors.As(err, &invalid) || invalid.Problems[0].Code != networth.ProblemWindow {
+	if _, err := api.(networth.OldAPI).OldPage(t.Context(), networth.View{Months: 5}); !errors.As(err, &invalid) || invalid.Problems[0].Code != networth.ProblemWindow {
 		t.Errorf("five months: %v", err)
 	}
 }
 
-func TestNothingToReport(t *testing.T) {
+func TestOldNothingToReport(t *testing.T) {
 	f, api := empty(t)
 	if r := report(t, api, 6); !r.Empty {
 		t.Errorf("without accounts: %+v", r)
@@ -211,78 +152,8 @@ func TestNothingToReport(t *testing.T) {
 	}
 }
 
-func TestChoice(t *testing.T) {
-	f, api := empty(t)
-	read := func() networth.Choice {
-		t.Helper()
-		choice, err := api.Choice(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		return choice
-	}
-	if got := read(); got != (networth.Choice{Months: 6}) {
-		t.Errorf("at first: %+v", got)
-	}
-	for _, wanted := range []networth.Choice{{Months: 24}, {Months: networth.AllTime, Full: true}, {Months: 12}} {
-		if _, err := api.Choose(t.Context(), wanted); err != nil {
-			t.Fatal(err)
-		}
-		if got := read(); got != wanted {
-			t.Errorf("chose %+v, got %+v", wanted, got)
-		}
-	}
-	if receipt, err := api.Choose(t.Context(), networth.Choice{Months: 12}); err != nil || len(receipt.Changes) != 0 {
-		t.Errorf("the same again: %+v, %v", receipt, err)
-	}
-	if _, err := api.Choose(t.Context(), networth.Choice{Months: 7}); !errors.Is(err, kernel.ErrInvalid) {
-		t.Errorf("seven months: %v", err)
-	}
-	for _, raw := range []string{"{broken", `{"trendMonths":999}`} {
-		if _, err := f.Do(t.Context(), kernel.Command{Name: "test.damage", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
-			return kernel.SetValue(tx, kernel.Values, "cashflux:networth:config", raw)
-		}}); err != nil {
-			t.Fatal(err)
-		}
-		if got := read(); got.Months != 6 {
-			t.Errorf("%s: %+v", raw, got)
-		}
-	}
-	f.Identity.Become(domain.RoleViewer)
-	if _, err := api.Choose(t.Context(), networth.Choice{Months: 1, Full: true}); err != nil {
-		t.Errorf("somebody who may only look: %v", err)
-	}
-}
-
-func TestWhatCannotBeAddedUpIsAnError(t *testing.T) {
-	const most = 1<<63 - 1
-	mixed := owned("mixed", domain.TypeChecking, "USD", 0)
-	mixed.OpeningBalance.Currency = "EUR"
-	for name, seed := range map[string]func(*kerneltest.Fixture){
-		"balances": func(f *kerneltest.Fixture) {
-			kerneltest.Seed(t, f, kernel.Accounts, owned("a", domain.TypeChecking, "USD", most), owned("b", domain.TypeChecking, "USD", most))
-		},
-		"steps": func(f *kerneltest.Fixture) {
-			kerneltest.Seed(t, f, kernel.Transactions, entry("a", "checking", on(3, 2), usd(most-1000000)), entry("b", "loan", on(3, 2), usd(most-1000000)))
-		},
-		"spending": func(f *kerneltest.Fixture) {
-			kerneltest.Seed(t, f, kernel.Transactions, entry("a", "checking", on(2, 2), usd(-most)), entry("b", "gone", on(2, 2), usd(-most)))
-		},
-		"currencies":   func(f *kerneltest.Fixture) { kerneltest.Seed(t, f, kernel.Accounts, mixed) },
-		"accounts":     func(f *kerneltest.Fixture) { f.Store.Write(t, kernel.Accounts.Table(), "x", "broken") },
-		"transactions": func(f *kerneltest.Fixture) { f.Store.Write(t, kernel.Transactions.Table(), "x", "broken") },
-		"links":        func(f *kerneltest.Fixture) { f.Store.Write(t, kernel.TxnLinks.Table(), "x", "broken") },
-	} {
-		f, api := household(t)
-		seed(f)
-		if r, err := api.Page(t.Context(), networth.View{Months: 1}); err == nil {
-			t.Errorf("%s: net worth %v", name, r.Net)
-		}
-	}
-}
-
-// FuzzFiguresAgree builds random households and checks that no two figures of a report disagree.
-func FuzzFiguresAgree(f *testing.F) {
+// FuzzOldFiguresAgree builds random households and checks that no two figures of a report disagree.
+func FuzzOldFiguresAgree(f *testing.F) {
 	for seed := range uint64(80) {
 		f.Add(seed)
 	}
@@ -307,12 +178,12 @@ func FuzzFiguresAgree(f *testing.F) {
 			kerneltest.Seed(t, fixture, kernel.Transactions, txn)
 		}
 		for _, months := range networth.Windows() {
-			agree(t, report(t, api, months))
+			oldAgree(t, report(t, api, months))
 		}
 	})
 }
 
-func agree(t *testing.T, r networth.Page) {
+func oldAgree(t *testing.T, r networth.OldPage) {
 	t.Helper()
 	for _, p := range r.Points {
 		if p.AssetsMinor-p.LiabilitiesMinor != p.NetMinor {
@@ -327,7 +198,7 @@ func agree(t *testing.T, r networth.Page) {
 		t.Errorf("%v - %v is not %v; sides %v and %v", r.Assets, r.Debts, r.Net, r.Own.Total, r.Owe.Total)
 	}
 	var moved int64
-	for name, side := range map[string]networth.Side{"own": r.Own, "owe": r.Owe} {
+	for name, side := range map[string]networth.OldSide{"own": r.Own, "owe": r.Owe} {
 		var parts, accounts, percent int64
 		for _, part := range side.Parts {
 			parts += part.Amount.Amount
@@ -361,7 +232,7 @@ func agree(t *testing.T, r networth.Page) {
 	}
 }
 
-func TestAReportCanBeReadTwice(t *testing.T) {
+func TestOldAReportCanBeReadTwice(t *testing.T) {
 	_, api := household(t)
 	if a, b := report(t, api, 12), report(t, api, 12); !reflect.DeepEqual(a, b) {
 		t.Error("the two differ")

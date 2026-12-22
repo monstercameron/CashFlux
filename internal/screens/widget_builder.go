@@ -513,7 +513,7 @@ func VisualBuilder() ui.Node {
 		lib[name] = sized(g)
 		vbSaveCards(lib)
 		id := vbCardPrefix + name
-		if !uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) {
+		if !uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
 			return api.AddTile(ctx, dashboard.NewTile{ID: id, Width: col.Get(), Height: row.Get()})
 		}) {
 			publishedOK.Set(false)
@@ -551,7 +551,9 @@ func VisualBuilder() ui.Node {
 			vbSaveCards(lib)
 			// A published card's tile goes with it, or the widget list keeps a tile without content.
 			if id := vbCardPrefix + name; uistate.UntrackedDashboard().Place(id) >= 0 {
-				uistate.ChangeDashboard(func(ctx context.Context, api dashboard.API) (kernel.Receipt, error) { return api.RemoveTile(ctx, id) })
+				uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
+					return api.RemoveTile(ctx, id)
+				})
 			}
 			uistate.RequestPersist()
 			rev.Set(rev.Get() + 1)

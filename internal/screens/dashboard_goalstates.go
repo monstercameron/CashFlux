@@ -31,7 +31,7 @@ func goalStatesWidget(ctx widgetrender.RenderCtx) ui.Node {
 	return ui.CreateElement(goalStatesCard, *facts)
 }
 
-func goalStatesCard(facts dashboard.Goals) ui.Node {
+func goalStatesCard(facts dashboard.OldGoals) ui.Node {
 	nav := router.UseNavigate()
 	open := ui.UseEvent(func() { nav.Navigate(uistate.RoutePath("/goals")) })
 

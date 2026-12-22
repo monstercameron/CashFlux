@@ -52,7 +52,7 @@ type RenderCtx struct {
 
 	// Page holds the exact figures of the standard tiles. The surfaces outside the dashboard and
 	// custom pages leave it empty.
-	Page dashboard.Page
+	Page dashboard.OldPage
 
 	PeriodLabel string
 	// AttnCol and AttnRow are the size of the "needs attention" tile, in cells.
