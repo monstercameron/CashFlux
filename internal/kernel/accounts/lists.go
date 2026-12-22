@@ -44,6 +44,9 @@ func (b *books) page(view View, canEdit bool) (Page, error) {
 	if page.Opening, err = b.opening(inUse, concerns); err != nil {
 		return Page{}, err
 	}
+	if page.Own, page.Owe, err = b.shares(inUse); err != nil {
+		return Page{}, err
+	}
 	if page.By == "" {
 		if page.By, err = b.grouping(); err != nil {
 			return Page{}, err
@@ -70,13 +73,14 @@ func (b *books) rows(list []domain.Account, concerns []Concern) []Row {
 	size := map[string]int64{}
 	unknown := func(id string) bool { _, ok := size[id]; return !ok }
 	out := make([]Row, 0, len(list))
+	pasts := b.pasts(list)
 	for _, account := range list {
 		row := Row{
 			AccountID: account.ID, Name: account.Name, Type: account.Type, Kind: accountkind.Of(account, b.today), Bank: b.bank(account),
 			Owner: b.owner(account), LeftOut: !account.Archived && !accountkind.Counts(account), Checked: b.checked(account), Old: !account.Archived && b.old(account),
 		}
 		if amount, ok := b.stated(account); ok {
-			row.Amount = &amount
+			row.Amount, row.Past = &amount, pasts[account.ID]
 			row.InFavor = account.IsLiability() && amount.IsPositive()
 			if converted, ok := b.inBase(amount); ok {
 				size[account.ID] = converted.Amount
@@ -148,6 +152,11 @@ func owed(row Row) Row {
 		amount := row.InBase.Neg()
 		row.InBase = &amount
 	}
+	past := slices.Clone(row.Past)
+	for i := range past {
+		past[i].Amount = past[i].Amount.Neg()
+	}
+	row.Past = past
 	return row
 }
 

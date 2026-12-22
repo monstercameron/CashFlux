@@ -51,6 +51,9 @@ type Page struct {
 	Members []Owner
 
 	Opening Opening
+	// Own and Owe are the accounts that Opening.Owned and Opening.Owed are made of. Like those they
+	// follow neither the grouping nor the search.
+	Own, Owe []Share
 	// Concerns are what needs attention, worst first, three at most.
 	Concerns []Concern
 	// Sides are what is owned and what is owed, or a single list by bank and by group. A side
@@ -158,6 +161,9 @@ type Row struct {
 	// currency, or nil when it is in that currency already or there is no rate.
 	Amount *money.Money
 	InBase *money.Money
+	// Past is how Amount came about: one balance a week over the last half year, today's last, with
+	// the sign of Amount. It is shorter for a younger account, and nil when it cannot be told.
+	Past []DayBalance
 	// Checked is the day somebody last said the balance is right, or zero.
 	Checked time.Time
 	// Old is set when that is too long ago.
