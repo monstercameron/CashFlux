@@ -46,6 +46,7 @@ var ways = map[dashboard.NeedKind]way{
 	dashboard.NeedStatement: {"web.dashboard.act.continue", "/accounts?match=", "/accounts?open="},
 	dashboard.NeedImport:    {"web.dashboard.act.continue", "/documents", "/documents"},
 	dashboard.NeedReview:    {"web.dashboard.act.review", "/transactions?review=waiting", "/transactions?review=waiting"},
+	dashboard.NeedCopies:    {"web.dashboard.act.compare", "/duplicates", "/duplicates"},
 }
 
 // settle returns the button that settles a need, or that shows it where it cannot be settled here.
@@ -123,6 +124,8 @@ func wordNeed(ctx context.Context, s sheet, need dashboard.Need) design.Sentence
 		return design.Say("web.dashboard.need.statement", name)
 	case dashboard.NeedImport:
 		return design.SayCount("web.dashboard.need.import", need.Count)
+	case dashboard.NeedCopies:
+		return design.SayCount("web.dashboard.need.copies", need.Count)
 	}
 	return design.SayCount("web.dashboard.need.review", need.Count)
 }

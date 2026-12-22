@@ -100,6 +100,7 @@ var pageMessages = map[string]string{
 	"web.dashboard.act.later":    "Not now",
 	"web.dashboard.act.rate":     "Add rate",
 	"web.dashboard.act.continue": "Continue",
+	"web.dashboard.act.compare":  "Compare",
 	"web.dashboard.act.review":   "Review",
 	"web.dashboard.act.open":     "Open",
 	"web.dashboard.done.task":    "To-do done",
@@ -130,5 +131,6 @@ var pagePlurals = map[string]i18n.PluralForms{
 	"web.dashboard.need.near":     {One: "{name} has {amount} left for {count} day.", Other: "{name} has {amount} left for {count} days."},
 	"web.dashboard.need.balances": {One: "{count} balance has not been confirmed for a while.", Other: "{count} balances have not been confirmed for a while."},
 	"web.dashboard.need.import":   {One: "{count} imported transaction is waiting to be checked.", Other: "{count} imported transactions are waiting to be checked."},
+	"web.dashboard.need.copies":   {One: "{count} payment is probably entered twice.", Other: "{count} payments are probably entered twice."},
 	"web.dashboard.need.review":   {One: "{count} transaction is waiting for a review.", Other: "{count} transactions are waiting for a review."},
 }

@@ -216,6 +216,9 @@ const (
 	NeedImport NeedKind = "import"
 	// NeedReview are Count transactions waiting for a review.
 	NeedReview NeedKind = "review"
+	// NeedCopies are Count payments that are probably there more than once, the ones that Duplicates
+	// calls likely. It is about the household and not in the view of one member.
+	NeedCopies NeedKind = "copies"
 )
 
 // NeedLevel says how pressing something is. Lower is worse.

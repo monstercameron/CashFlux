@@ -241,6 +241,44 @@ func kinds(needs []dashboard.Need, level dashboard.NeedLevel) []string {
 	return out
 }
 
+// What is probably entered twice is a need, with the number that Duplicates shows.
+func TestLikelyCopiesAreANeed(t *testing.T) {
+	f, api := sample(t)
+	count := func(memberID string) int {
+		for _, need := range home(t, api, memberID).Needs {
+			if need.Kind == dashboard.NeedCopies {
+				return need.Count
+			}
+		}
+		return 0
+	}
+	if got := count(""); got != 0 {
+		t.Fatalf("%d before anything is there twice", got)
+	}
+	kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "ann", Name: "Ann"})
+	first := entry("lunch", on(3, 9), -1250, "food")
+	first.Source = domain.TxnSourceImported
+	second := first
+	second.ID, second.Source = "lunch-again", domain.TxnSourceManual
+	kerneltest.Seed(t, f, kernel.Transactions, first, second)
+	groups, err := kernel.Query(t.Context(), f.Kernel, kernelread.Copies)
+	if err != nil {
+		t.Fatal(err)
+	}
+	likely := 0
+	for _, group := range kernelread.Open(groups) {
+		if group.Likely {
+			likely++
+		}
+	}
+	if got := count(""); got != likely || got != 1 {
+		t.Errorf("%d, and %d are likely", got, likely)
+	}
+	if got := count("ann"); got != 0 {
+		t.Errorf("%d for one member", got)
+	}
+}
+
 func TestNeeds(t *testing.T) {
 	f, api := sample(t)
 	broke := account("broke", "USD", -500)

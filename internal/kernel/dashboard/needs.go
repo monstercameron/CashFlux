@@ -11,8 +11,10 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/reviewqueue"
@@ -22,7 +24,7 @@ import (
 // needOrder is the order of needs of the same level.
 var needOrder = []NeedKind{
 	NeedOverdrawn, NeedBillLate, NeedOver, NeedTaskLate, NeedBill, NeedNear, NeedTaskDue, NeedTask,
-	NeedRate, NeedBalances, NeedStatement, NeedImport, NeedReview,
+	NeedRate, NeedBalances, NeedStatement, NeedImport, NeedReview, NeedCopies,
 }
 
 // needs lists everything that deserves a look, worst first. Money below zero and missing exchange
@@ -191,7 +193,7 @@ func (f *facts) balanceNeeds() ([]Need, error) {
 	return []Need{{Kind: NeedBalances, Level: Soon, Count: len(old)}}, nil
 }
 
-// unfinished lists work that somebody began: statements, an import, and transactions to review.
+// unfinished lists work that waits: statements, an import, transactions to review and likely copies.
 func (f *facts) unfinished() ([]Need, error) {
 	var out []Need
 	for _, account := range f.accounts {
@@ -216,6 +218,17 @@ func (f *facts) unfinished() ([]Need, error) {
 	}
 	if waiting := reviewqueue.CountOpen(f.transactions, resolutions, f.now); waiting > 0 {
 		out = append(out, Need{Kind: NeedReview, Level: Soon, Count: waiting})
+	}
+	if f.limited {
+		return out, nil
+	}
+	copies, err := kernelread.Copies(f.r)
+	if err != nil {
+		return nil, err
+	}
+	copies = slices.DeleteFunc(kernelread.Open(copies), func(c dedupe.Copies) bool { return !c.Likely })
+	if len(copies) > 0 {
+		out = append(out, Need{Kind: NeedCopies, Level: Soon, Count: len(copies)})
 	}
 	return out, nil
 }
