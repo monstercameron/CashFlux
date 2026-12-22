@@ -6,6 +6,7 @@ package webuitest
 
 import (
 	"context"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -35,8 +36,22 @@ type App struct {
 	commits *design.Commits
 }
 
+// oneThread runs page tests on one processor, because a browser has one thread. On several, an answer
+// from the kernel draws the page while the test types or presses, and the press can be lost. Counted
+// on GitHub with -race and shuffled, on the page packages with the most failures:
+//
+//	all processors                                       46 of 1420 runs failed
+//	all processors, Werks#231 and Werks#232 repaired     16 of 816
+//	one processor                                         0 of 1840
+//
+// It has two limits: Go can still switch in the middle of a drawing, only far more rarely, and races
+// between two threads are harder to see. It can go when testkit draws answers only between two actions
+// of a test.
+func oneThread() { runtime.GOMAXPROCS(1) }
+
 // New returns an App for the household's owner.
 func New(tb testing.TB) *App {
+	oneThread()
 	commits := design.NewCommits()
 	return &App{commits: commits, Fixture: kerneltest.New(tb, func(c *kernel.Config) {
 		c.Observers = append(c.Observers, commits)
