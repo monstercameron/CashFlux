@@ -15,23 +15,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// MonthlyEquivalent normalizes signed minor units, truncating toward zero, with
-// wide intermediates and an error when the final result cannot fit in int64.
+// MonthlyEquivalent returns a twelfth of what an item comes to in a year, rounded once, an exact
+// half away from zero, and an error when it does not fit.
 func MonthlyEquivalent(r domain.Recurring) (int64, error) {
-	switch r.Cadence {
-	case domain.CadenceWeekly:
-		return money.MulDiv(r.Amount.Amount, 52, 12, money.RoundTowardZero)
-	case domain.CadenceBiweekly:
-		return money.MulDiv(r.Amount.Amount, 26, 12, money.RoundTowardZero)
-	case domain.CadenceSemimonthly:
-		return money.MulDiv(r.Amount.Amount, 2, 1, money.RoundTowardZero)
-	case domain.CadenceQuarterly:
-		return money.MulDiv(r.Amount.Amount, 1, 3, money.RoundTowardZero)
-	case domain.CadenceYearly:
-		return money.MulDiv(r.Amount.Amount, 1, 12, money.RoundTowardZero)
-	default:
-		return r.Amount.Amount, nil
-	}
+	return money.MulDiv(r.Amount.Amount, r.Cadence.TimesAYear(), 12, money.RoundHalfAwayFromZero)
 }
 
 // AnnualEquivalent normalizes a known billing cadence directly to annual minor

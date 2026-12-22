@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: MIT
+
+package recurring
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/cancelwatch"
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/payeealias"
+	"github.com/monstercameron/CashFlux/internal/pricecreep"
+	"github.com/monstercameron/CashFlux/internal/recurdiscover"
+	"github.com/monstercameron/CashFlux/internal/recurringreview"
+	"github.com/monstercameron/CashFlux/internal/smartengine"
+)
+
+// lateDays is how late a payment may be before it counts as missed.
+const lateDays = 7
+
+func (b records) review(r kernel.Reader) (Review, error) {
+	var out Review
+	household, err := b.searched(r)
+	if err != nil {
+		return out, err
+	}
+	found, err := recurringreview.Discover(household)
+	if err != nil {
+		return out, err
+	}
+	out.Missing, out.Dismissed = found.Missing, household.Decisions.Dismissed()
+	for _, c := range recurringreview.Ordered(found.Candidates) {
+		finding := b.found(c)
+		if finding.Certainty == Unlikely {
+			out.Weak = append(out.Weak, finding)
+		} else {
+			out.Found = append(out.Found, finding)
+		}
+	}
+	cancelled, err := kernel.List(r, kernel.Cancellations)
+	if err != nil {
+		return out, err
+	}
+	if out.Charging, err = b.charging(cancelled); err != nil {
+		return out, err
+	}
+	out.Stopped = b.stopped(found.CycleMatches, cancelled)
+	out.Prices, err = b.prices(r, household.Categories)
+	return out, err
+}
+
+// searched gathers what the search for repeating charges reads.
+func (b records) searched(r kernel.Reader) (recurringreview.Household, error) {
+	out := recurringreview.Household{Accounts: b.accounts, Transactions: b.transactions, Recurring: b.items, Rates: b.rates, Now: b.now}
+	var err error
+	if out.Categories, err = kernel.List(r, kernel.Categories); err != nil {
+		return out, err
+	}
+	if out.Links, err = kernel.List(r, kernel.TxnLinks); err != nil {
+		return out, err
+	}
+	aliases, err := kernel.List(r, kernel.PayeeAliases)
+	if err != nil {
+		return out, err
+	}
+	out.Payee = payeealias.NewResolver(aliases).Resolve
+	out.Decisions, err = decisions(r)
+	return out, err
+}
+
+var (
+	certainties = map[recurdiscover.Tier]Certainty{
+		recurdiscover.TierLikely: Likely, recurdiscover.TierNeedsReview: Possible, recurdiscover.TierSilent: Unlikely,
+	}
+	rhythms = map[recurdiscover.Cadence]Rhythm{
+		recurdiscover.CadenceEvery4Weeks: EveryFourWeeks, recurdiscover.CadenceSemiannual: TwiceAYear,
+	}
+)
+
+func (b records) found(c recurdiscover.Candidate) Found {
+	e, base := c.Evidence, b.rates.Base
+	out := Found{Signature: c.Signature, Name: c.Payee, Certainty: certainties[c.Tier],
+		Amount: money.New(e.Amount.Typical, base), Low: money.New(e.Amount.LowMinor, base), High: money.New(e.Amount.HighMinor, base),
+		Changed: e.Amount.Kind == recurdiscover.AmountStepped, Cadence: recurdiscover.DomainCadence(e.Cadence),
+		Day: e.AnchorDay, By: e.PostsBy, Count: e.Count, First: e.FirstSeen, Last: e.LastSeen, AccountID: c.AccountID}
+	out.Rhythm = cmp.Or(rhythms[e.Cadence], Rhythm(out.Cadence))
+	if c.Direction == recurdiscover.Out {
+		out.Amount.Amount = -out.Amount.Amount
+	}
+	for _, a := range b.accounts {
+		if a.ID == c.AccountID {
+			out.Account = a.Name
+		}
+	}
+	for _, id := range e.TxnIDs {
+		if t, ok := b.payments[id]; ok {
+			out.Charges = append(out.Charges, Seen{TransactionID: id, Payee: strings.TrimSpace(t.Payee), Day: t.Date, Amount: t.Amount})
+		}
+	}
+	return out
+}
+
+// charging lists what still charges after it was cancelled. One last charge soon after is expected.
+func (b records) charging(cancelled []domain.SubscriptionCancellation) ([]StillCharging, error) {
+	var out []StillCharging
+	for _, c := range cancelwatch.StillCharging(cancelwatch.Check(cancelled, b.transactions, b.now)) {
+		sum := total{sum: money.Zero(b.rates.Base)}
+		for _, charge := range c.Charges {
+			value, err := b.value(charge)
+			if err != nil {
+				return nil, err
+			}
+			if err := sum.add(value, charge.Currency); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, StillCharging{Name: c.Name, CancelledOn: c.CancelledOn, Count: c.ChargesSince, Total: sum.total(), Last: c.LastChargeOn})
+	}
+	return out, nil
+}
+
+// stopped lists items in use whose payments no longer come. Where somebody cancelled the item that
+// is what they wanted.
+func (b records) stopped(cycles []recurdiscover.CommitmentCycle, cancelled []domain.SubscriptionCancellation) []Stopped {
+	var out []Stopped
+	for _, cycle := range cycles {
+		item, ok := b.byID[cycle.CommitmentID]
+		if !ok || !item.Active() || slices.ContainsFunc(cancelled, func(c domain.SubscriptionCancellation) bool {
+			return strings.EqualFold(strings.TrimSpace(c.SubName), strings.TrimSpace(item.Label))
+		}) {
+			continue
+		}
+		if stop, ok := recurdiscover.DetectStopped(item.ID, cycle.Evidence.Cadence, cycle.Evidence.LastSeen, b.now, lateDays); ok {
+			out = append(out, Stopped{ItemID: item.ID, Name: item.Label, Last: stop.LastSeen, Missed: stop.MissedCount})
+		}
+	}
+	return out
+}
+
+// prices lists the items that became more expensive. Each is compared in its own currency, because
+// a change of the exchange rate is not a change of the price.
+func (b records) prices(r kernel.Reader, categories []domain.Category) ([]PriceRise, error) {
+	budgets, err := kernel.List(r, kernel.Budgets)
+	if err != nil {
+		return nil, err
+	}
+	preferences, err := kernelread.Preferences(r)
+	if err != nil {
+		return nil, err
+	}
+	byCurrency := map[string][]domain.Recurring{}
+	for _, item := range b.items {
+		if item.Active() {
+			byCurrency[item.Amount.Currency] = append(byCurrency[item.Amount.Currency], item)
+		}
+	}
+	var out []PriceRise
+	for _, code := range slices.Sorted(maps.Keys(byCurrency)) {
+		for _, c := range smartengine.DetectCreep(smartengine.Input{Now: b.now, Base: code, Rates: b.rates,
+			Transactions: b.convertible(code), Recurring: byCurrency[code]}) {
+			item := b.byID[c.RecurringID]
+			rise := PriceRise{ItemID: item.ID, Name: item.Label, Old: money.New(c.ExpectedMinor, code), New: money.New(c.NewMinor, code), Times: c.Cycles}
+			if budget, ok := pricecreep.BudgetFor(item, b.accounts, categories, budgets); ok {
+				start, _ := budgeting.PeriodRangeAnchored(budget.Period, b.today, preferences.WeekStartWeekday(), preferences.PayAnchor())
+				if now, after, err := raised(budget.WithBaseCurrency(b.rates.Base), item, rise.New, start, b.rates); err == nil {
+					rise.BudgetID, rise.Budget, rise.Now, rise.After = budget.ID, budget.Name, now, after
+				}
+			}
+			out = append(out, rise)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b PriceRise) int { return cmp.Compare(a.Name, b.Name) })
+	return out, nil
+}
+
+// convertible returns the transactions with an amount that can be compared in a currency.
+func (b records) convertible(code string) []domain.Transaction {
+	var out []domain.Transaction
+	for _, t := range b.transactions {
+		if t.Amount.Currency == code {
+			out = append(out, t)
+		} else if _, err := currency.ConvertBetween(t.Amount.Amount, t.Amount.Currency, code, b.rates); err == nil {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func decisions(r kernel.Reader) (recurringreview.Decisions, error) {
+	raw, _, err := kernel.Value(r, kernel.SettingValues, recurringreview.DecisionsKey)
+	if err != nil {
+		return recurringreview.Decisions{}, err
+	}
+	return recurringreview.ParseDecisions(raw)
+}
+
+func (s service) decide(ctx context.Context, name string, change func(recurringreview.Decisions) recurringreview.Decisions) (kernel.Receipt, error) {
+	return s.do(ctx, name, func(tx *kernel.Tx) error {
+		known, err := decisions(tx)
+		if err != nil {
+			return err
+		}
+		raw, err := change(known).Encode()
+		if err != nil {
+			return err
+		}
+		return kernel.SetValue(tx, kernel.SettingValues, recurringreview.DecisionsKey, raw)
+	})
+}
+
+func (s service) Dismiss(ctx context.Context, signature, name string) (kernel.Receipt, error) {
+	if signature == "" {
+		return kernel.Receipt{}, problem("name", ProblemName)
+	}
+	return s.decide(ctx, "dismiss", func(d recurringreview.Decisions) recurringreview.Decisions { return d.Dismiss(signature, name) })
+}
+
+func (s service) Restore(ctx context.Context, signature string) (kernel.Receipt, error) {
+	return s.decide(ctx, "restore", func(d recurringreview.Decisions) recurringreview.Decisions { return d.Restore(signature) })
+}
+
+func (s service) Confirm(ctx context.Context, name string) (kernel.Receipt, error) {
+	return s.do(ctx, "confirm", func(tx *kernel.Tx) error {
+		name := strings.ToLower(strings.TrimSpace(name))
+		if name == "" {
+			return problem("name", ProblemName)
+		}
+		confirmed, err := confirmedNames(tx)
+		if err != nil {
+			return err
+		}
+		confirmed[name] = true
+		raw, err := json.Marshal(slices.Sorted(maps.Keys(confirmed)))
+		if err != nil {
+			return fmt.Errorf("recurring: remember the confirmed subscription: %w", err)
+		}
+		return kernel.SetValue(tx, kernel.Values, confirmedKey, string(raw))
+	})
+}

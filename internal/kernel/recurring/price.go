@@ -4,8 +4,10 @@ package recurring
 
 import (
 	"context"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
@@ -77,27 +79,36 @@ func raise(tx *kernel.Tx, item domain.Recurring, change PriceChange) error {
 		return err
 	}
 	budget = budget.WithBaseCurrency(household.BaseCurrency)
-	old, err := item.Amount.AbsChecked()
-	if err != nil {
-		return problem("price", ProblemAmount)
-	}
-	more, err := pricecreep.Raise(old, change.Price, item.Cadence, budget, kernelread.Rates(household))
-	if err != nil {
-		return problem("budget", ProblemBudget)
-	}
 	weekStart, payday := preferences.WeekStartWeekday(), preferences.PayAnchor()
 	start, _ := budgeting.PeriodRangeAnchored(budget.Period, tx.Today(), weekStart, payday)
-	current, err := budgeting.BudgetBaseAt(budget, start)
+	_, after, err := raised(budget, item, change.Price, start, kernelread.Rates(household))
 	if err != nil {
 		return problem("budget", ProblemBudget)
 	}
-	if more, err = current.Add(more); err != nil || more.IsNegative() {
-		return problem("budget", ProblemBudget)
-	}
-	if budget, err = budgeting.LimitFrom(budget, more.Amount, tx.Today(), weekStart, payday); err != nil {
+	if budget, err = budgeting.LimitFrom(budget, after.Amount, tx.Today(), weekStart, payday); err != nil {
 		return problem("budget", ProblemBudget)
 	}
 	return kernel.Put(tx, kernel.Budgets, budget)
+}
+
+// raised returns what a budget allows in the period that starts on a day, and what it needs when an
+// item costs price instead.
+func raised(budget domain.Budget, item domain.Recurring, price money.Money, start time.Time, rates currency.Rates) (now, after money.Money, err error) {
+	old, err := item.Amount.AbsChecked()
+	if err != nil {
+		return now, after, err
+	}
+	more, err := pricecreep.Raise(old, price, item.Cadence, budget, rates)
+	if err != nil {
+		return now, after, err
+	}
+	if now, err = budgeting.BudgetBaseAt(budget, start); err != nil {
+		return now, after, err
+	}
+	if after, err = now.Add(more); err == nil && after.IsNegative() {
+		err = kernel.ErrInvalid
+	}
+	return now, after, err
 }
 
 func (s service) QuestionPrice(ctx context.Context, question PriceQuestion) (kernel.Receipt, error) {

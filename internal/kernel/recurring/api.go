@@ -2,10 +2,14 @@
 
 // Package recurring holds the business logic of bills, subscriptions and other recurring transactions.
 //
-// api.go holds the interface and its types. forms.go saves items, schedule.go knows which due dates
-// are dealt with, pay.go books payments, match.go finds them among the transactions, price.go takes
-// over new prices, watch.go keeps track of detected charges, and setaside.go keeps the goal that
-// saves for a yearly bill.
+// api.go holds the interface and the types of its commands, views.go those of what pages show.
+//
+// page.go lists the items, agenda.go what is due, forecast.go plays it against the cash there is and
+// review.go gathers what the app noticed; read.go loads the records for them.
+//
+// forms.go saves items, schedule.go knows which due dates are dealt with, pay.go books payments,
+// match.go finds them among the transactions, price.go takes over new prices, watch.go keeps track
+// of detected charges, and setaside.go keeps the goal that saves for a yearly bill.
 //
 // A due date is dealt with once it is booked by the app, matched to a transaction, or marked as
 // paid. The app never books one that is dealt with, and the next due date of an item only moves
@@ -23,6 +27,9 @@ import (
 
 // API is what pages can read and do.
 type API interface {
+	// Page returns everything the page shows: the items and what they add up to, what is overdue, a
+	// forecast, what is due in the days of the view, and what the app noticed.
+	Page(ctx context.Context, view View) (Page, error)
 	// Form returns an item as its form shows it.
 	Form(ctx context.Context, id string) (Form, error)
 
@@ -41,7 +48,7 @@ type API interface {
 	Pay(ctx context.Context, payment Payment) (Paid, error)
 	// MarkPaid records that one due date of a bill is paid, without booking anything. The bill is
 	// "recurring:" and the id of an item, or the id of an account with a minimum payment.
-	MarkPaid(ctx context.Context, bill string, due time.Time) (kernel.Receipt, error)
+	MarkPaid(ctx context.Context, billID string, due time.Time) (kernel.Receipt, error)
 	// PostDue books everything that is due by today for the items that post themselves. An item
 	// that cannot be booked is reported as a notice and stays due; the others go on.
 	PostDue(ctx context.Context) (Posted, error)
@@ -61,6 +68,12 @@ type API interface {
 
 	// Track turns a detected charge into an item and matches the charges it was detected from.
 	Track(ctx context.Context, charge Charge) (kernel.Receipt, error)
+	// Dismiss says that something found does not repeat, so that it is not shown again. The name is
+	// what the person saw. Restore takes that back.
+	Dismiss(ctx context.Context, signature, name string) (kernel.Receipt, error)
+	Restore(ctx context.Context, signature string) (kernel.Receipt, error)
+	// Confirm says that a charge is a subscription, whatever its name looks like.
+	Confirm(ctx context.Context, name string) (kernel.Receipt, error)
 	// Cancel records that subscriptions were cancelled today. Known ones get the new date.
 	Cancel(ctx context.Context, names ...string) (kernel.Receipt, error)
 	// Uncancel takes that back.
@@ -101,10 +114,13 @@ type Form struct {
 	Paused bool
 }
 
-// Payment is one due date to book.
+// Payment is one due date to book. The transaction is dated today, not on the due date.
 type Payment struct {
 	ID  string
 	Due time.Time
+	// Note goes on the transaction when it is booked on another day than it is due, to say which due
+	// date it is for.
+	Note string
 }
 
 // Paid is the outcome of Pay.
@@ -169,6 +185,7 @@ const (
 	ProblemRate         = "recurring.problem.rate"    // args: currency
 	ProblemMatched      = "recurring.problem.matched" // the transaction is not matched to a bill
 	ProblemBudget       = "recurring.problem.budget"
+	ProblemRange        = "recurring.problem.range"
 )
 
 // The notices this area sends.

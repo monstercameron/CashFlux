@@ -56,6 +56,7 @@ func postDueRecurring() (count int, problem string) {
 
 // payRecurring books one due date. It says whether the due date is paid now.
 func payRecurring(payment recurringkernel.Payment) bool {
+	payment.Note = uistate.T("recurring.paymentFor", uistate.LoadPrefs().FormatDate(payment.Due))
 	return doRecurring(func(ctx context.Context, api recurringkernel.API) error {
 		_, err := api.Pay(ctx, payment)
 		return err

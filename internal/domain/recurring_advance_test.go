@@ -88,6 +88,8 @@ func TestDueDates(t *testing.T) {
 		{CadenceQuarterly, utcDay(2026, 5, 31), 0, utcDay(2026, 1, 1), utcDay(2026, 12, 31), "2026-02-28 2026-05-31 2026-08-31 2026-11-30"},
 		// Twice a month used to be stepped back by 15 days, which left the 1st and the 15th.
 		{CadenceSemimonthly, utcDay(2026, 3, 15), 0, utcDay(2026, 1, 20), utcDay(2026, 4, 1), "2026-02-01 2026-02-15 2026-03-01 2026-03-15 2026-04-01"},
+		// A first date that is neither is still a due date.
+		{CadenceSemimonthly, utcDay(2026, 4, 5), 0, utcDay(2026, 3, 10), utcDay(2026, 5, 1), "2026-03-15 2026-04-05 2026-04-15 2026-05-01"},
 		{CadenceBiweekly, utcDay(2026, 3, 13), 0, utcDay(2026, 2, 13), utcDay(2026, 3, 27), "2026-02-13 2026-02-27 2026-03-13 2026-03-27"},
 		{CadenceWeekly, utcDay(2026, 3, 13), 0, utcDay(2026, 3, 14), utcDay(2026, 3, 19), ""},
 		{"", utcDay(2026, 3, 13), 0, utcDay(2026, 3, 1), utcDay(2026, 3, 19), ""},

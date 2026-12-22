@@ -3,6 +3,7 @@
 package cancelwatch
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -60,6 +61,9 @@ func TestOneChargeInsideTheGraceWindowIsTheExpectedEnding(t *testing.T) {
 	}
 	if got[0].ChargesSince != 1 || got[0].TotalSinceMinor != 1_499 {
 		t.Errorf("counted %d charges totalling %d, want 1 / 1499", got[0].ChargesSince, got[0].TotalSinceMinor)
+	}
+	if want := []money.Money{money.New(1_499, txns[0].Amount.Currency)}; !slices.Equal(got[0].Charges, want) {
+		t.Errorf("charges %v, want %v", got[0].Charges, want)
 	}
 }
 

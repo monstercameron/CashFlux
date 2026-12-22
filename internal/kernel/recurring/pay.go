@@ -43,7 +43,11 @@ func (s service) Pay(ctx context.Context, payment Payment) (Paid, error) {
 		case due.Before(item.NextDue) || len(item.DueDates(due, due)) == 0:
 			return problem("due", ProblemNotDue, item.Label, due)
 		}
-		if err := book(tx, item, due, tx.Now()); err != nil {
+		note := payment.Note
+		if due.Equal(dateutil.CalendarDayUTC(tx.Now())) {
+			note = ""
+		}
+		if err := book(tx, item, due, tx.Now(), note); err != nil {
 			return err
 		}
 		if !due.Equal(item.NextDue) {
@@ -61,16 +65,16 @@ func (s service) Pay(ctx context.Context, payment Payment) (Paid, error) {
 	return out, nil
 }
 
-func (s service) MarkPaid(ctx context.Context, bill string, due time.Time) (kernel.Receipt, error) {
-	return s.do(ctx, "markPaid", func(tx *kernel.Tx) error { return mark(tx, bill, due) })
+func (s service) MarkPaid(ctx context.Context, billID string, due time.Time) (kernel.Receipt, error) {
+	return s.do(ctx, "markPaid", func(tx *kernel.Tx) error { return mark(tx, billID, due) })
 }
 
-func mark(tx *kernel.Tx, bill string, due time.Time) error {
+func mark(tx *kernel.Tx, billID string, due time.Time) error {
 	raw, _, err := kernel.Value(tx, kernel.Values, bills.PaidKey)
 	if err != nil {
 		return err
 	}
-	if raw, err = bills.MarkPaid(raw, bill, due, tx.Now()); err != nil {
+	if raw, err = bills.MarkPaid(raw, billID, due, tx.Now()); err != nil {
 		return err
 	}
 	return kernel.SetValue(tx, kernel.Values, bills.PaidKey, raw)
@@ -116,7 +120,7 @@ func catchUp(tx *kernel.Tx, known dates, item domain.Recurring) (int, error) {
 			return 0, err
 		}
 		if !done {
-			err := book(tx, item, item.NextDue, item.NextDue)
+			err := book(tx, item, item.NextDue, item.NextDue, "")
 			if errors.Is(err, kernel.ErrInvalid) {
 				tx.Notify(NoticeNotPosted, item.Label, item.NextDue)
 				break
@@ -136,10 +140,13 @@ func catchUp(tx *kernel.Tx, known dates, item domain.Recurring) (int, error) {
 
 // book stages the transactions of one due date, dated when, and remembers that it was booked. It
 // checks everything before it stages anything.
-func book(tx *kernel.Tx, item domain.Recurring, due, when time.Time) error {
+func book(tx *kernel.Tx, item domain.Recurring, due, when time.Time, note string) error {
 	rows, err := payment(tx, item, due, dateutil.CalendarDayUTC(when))
 	if err != nil {
 		return err
+	}
+	for i := range rows {
+		rows[i].Note = note
 	}
 	for _, row := range rows {
 		// The id follows from the due date, so a row that is already there is this very payment.
@@ -186,9 +193,6 @@ func payment(tx *kernel.Tx, item domain.Recurring, due, when time.Time) ([]domai
 		return nil, problem("amount", ProblemCurrency, from.Name, from.Currency)
 	}
 	row := domain.Transaction{Date: when, Desc: item.Label, Source: domain.TxnSourceRecurring}
-	if when.Before(due) {
-		row.Note = "Payment for " + dateutil.FormatDate(due)
-	}
 	id := bills.BookingID(item.ID, due)
 	to, isDebt := txnclassify.RecurringLiabilityDestination(item, accounts)
 	if !isDebt {

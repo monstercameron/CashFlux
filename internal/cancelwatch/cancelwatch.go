@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // GraceDays is how long after a cancellation a charge is still expected.
@@ -66,6 +67,9 @@ type Status struct {
 	// from an annoyance into a number worth acting on.
 	ChargesSince    int
 	TotalSinceMinor int64
+	// Charges are their amounts, above zero and each in its own currency. TotalSinceMinor adds them
+	// as if they had the same.
+	Charges []money.Money
 	// LastChargeOn is the most recent one, so a surface can say "still charging,
 	// most recently on the 3rd" rather than leaving the reader to go looking.
 	LastChargeOn time.Time
@@ -108,6 +112,7 @@ func Check(cancellations []domain.SubscriptionCancellation, txns []domain.Transa
 				amt = -amt
 			}
 			s.TotalSinceMinor += amt
+			s.Charges = append(s.Charges, money.New(amt, t.Amount.Currency))
 			if t.Date.After(s.LastChargeOn) {
 				s.LastChargeOn = t.Date
 			}

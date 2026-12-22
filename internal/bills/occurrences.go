@@ -47,7 +47,7 @@ func occurrencesRaw(accounts []domain.Account, recurring []domain.Recurring, now
 		if a.DueDayOfMonth <= 0 || a.MinPayment.Amount == 0 {
 			continue
 		}
-		for due, i := NextDue(a.DueDayOfMonth, now), 0; !due.After(end) && i < 60; i++ {
+		for due, i := NextDue(a.DueDayOfMonth, now), 0; !due.After(end) && i < 120; i++ {
 			out = append(out, Bill{
 				AccountID: a.ID,
 				Name:      a.Name,
@@ -66,7 +66,7 @@ func occurrencesRaw(accounts []domain.Account, recurring []domain.Recurring, now
 		if !ok {
 			continue
 		}
-		for i := 0; !due.After(end) && i < 120; i++ {
+		for i := 0; !due.After(end) && i < 1000; i++ {
 			out = append(out, Bill{
 				AccountID: "recurring:" + r.ID,
 				Name:      r.Label,

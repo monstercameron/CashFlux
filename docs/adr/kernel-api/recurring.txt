@@ -1,7 +1,17 @@
 The exported API of internal/kernel/recurring. Written by: go run ./tools/kernelgate -update
 
+const BelowKeep
+const Calm
+const Commitment
+const DebtPayment
+const EveryFourWeeks
+const Income
+const Likely
 const NoticeNotPosted
 const NoticeQuestionDone
+const Open
+const Overdue
+const Possible
 const ProblemAccount
 const ProblemAmount
 const ProblemBudget
@@ -15,11 +25,23 @@ const ProblemNeedsAccount
 const ProblemNoDate
 const ProblemNotDue
 const ProblemPaused
+const ProblemRange
 const ProblemRate
+const RunsOut
+const Settled
+const Subscription
+const Tight
+const TwiceAYear
+const Unconfirmed
+const Unlikely
+func (f Found) Charge(id string) Charge
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
 type API interface {
+// Page returns everything the page shows: the items and what they add up to, what is overdue, a
+// forecast, what is due in the days of the view, and what the app noticed.
+Page(ctx context.Context, view View) (Page, error)
 // Form returns an item as its form shows it.
 Form(ctx context.Context, id string) (Form, error)
 
@@ -38,7 +60,7 @@ Pause(ctx context.Context, id string, paused bool) (kernel.Receipt, error)
 Pay(ctx context.Context, payment Payment) (Paid, error)
 // MarkPaid records that one due date of a bill is paid, without booking anything. The bill is
 // "recurring:" and the id of an item, or the id of an account with a minimum payment.
-MarkPaid(ctx context.Context, bill string, due time.Time) (kernel.Receipt, error)
+MarkPaid(ctx context.Context, billID string, due time.Time) (kernel.Receipt, error)
 // PostDue books everything that is due by today for the items that post themselves. An item
 // that cannot be booked is reported as a notice and stays due; the others go on.
 PostDue(ctx context.Context) (Posted, error)
@@ -58,6 +80,12 @@ QuestionPrice(ctx context.Context, question PriceQuestion) (kernel.Receipt, erro
 
 // Track turns a detected charge into an item and matches the charges it was detected from.
 Track(ctx context.Context, charge Charge) (kernel.Receipt, error)
+// Dismiss says that something found does not repeat, so that it is not shown again. The name is
+// what the person saw. Restore takes that back.
+Dismiss(ctx context.Context, signature, name string) (kernel.Receipt, error)
+Restore(ctx context.Context, signature string) (kernel.Receipt, error)
+// Confirm says that a charge is a subscription, whatever its name looks like.
+Confirm(ctx context.Context, name string) (kernel.Receipt, error)
 // Cancel records that subscriptions were cancelled today. Known ones get the new date.
 Cancel(ctx context.Context, names ...string) (kernel.Receipt, error)
 // Uncancel takes that back.
@@ -67,6 +95,21 @@ Ignore(ctx context.Context, name string) (kernel.Receipt, error)
 // Unignore takes that back.
 Unignore(ctx context.Context, name string) (kernel.Receipt, error)
 }
+type Agenda struct {
+// From and To are both included.
+From, Totime.Time
+Dues[]Due
+// ToPay is what is still open or overdue among them, above zero, and ToCome the income ahead.
+ToPay, ToComekernel.Total
+// Days are the balances of the days from today on. Overdue bills count today, also when From
+// is later.
+Days[]Balance
+}
+type Balance struct {
+Daytime.Time
+Amountmoney.Money
+}
+type Certainty string
 type Charge struct {
 // ID is that of the item to create. It comes from kernel.NewID.
 IDstring
@@ -100,10 +143,124 @@ SetAsidebool
 Servicebool
 Providerstring
 }
+type Due struct {
+// BillID is what MarkPaid takes. It is empty for income.
+BillIDstring
+// ItemID is empty for a minimum payment without an item, and DebtID for what pays no debt.
+ItemID, DebtIDstring
+Namestring
+Daytime.Time
+StateDueState
+// Amount is negative for what is paid. Value is the same in the household's currency; nil
+// without an exchange rate.
+Amountmoney.Money
+Value*money.Money
+// TransactionID is the payment, when one is matched, and Paid its amount.
+TransactionIDstring
+Paid*money.Money
+
+PostsItself, PaidByBillerbool
+}
+type DueState string
+type Forecast struct {
+// To is the last day.
+Totime.Time
+// Start is the household's cash and savings, and Overdrawn what accounts of that kind are below
+// zero. All four are above zero. What is missing in them is left out of the forecast.
+Start, Overdrawn, In, Outkernel.Total
+Endmoney.Money
+// Events are what is counted, by day. What is overdue is counted today.
+Events[]Due
+// Days is the balance at the end of every day, starting with today.
+Days[]Balance
+// Low is the first of the days with the lowest balance.
+LowBalance
+// Tight says whether Low is something to worry about.
+TightTightness
+// NextIncome is the first income in reach, zero when there is none.
+NextIncometime.Time
+}
 type Form struct {
 Draft
 Stampkernel.Stamp
 Pausedbool
+}
+type Found struct {
+// Signature is what Dismiss takes.
+Signature, Namestring
+CertaintyCertainty
+// Amount is the usual amount, negative for what is paid. Low and High are the least and the
+// most seen, above zero. All are in the household's currency.
+Amount, Low, Highmoney.Money
+// Changed reports one lasting change of the price, from Low to High or back, to Amount.
+Changedbool
+RhythmRhythm
+// Cadence is the closest one an item can have.
+Cadencedomain.RecurringCadence
+// Day is the day of the month it usually falls on, or of the week with Monday as 1 for weekly
+// rhythms. By is the latest it usually comes; it equals Day when it never comes late.
+Day, Byint
+Countint
+First, Lasttime.Time
+AccountID, Accountstring
+// Charges are the transactions behind it, the oldest first.
+Charges[]Seen
+}
+type Item struct {
+ID, Namestring
+KindKind
+// Amount is negative for what is paid.
+Amountmoney.Money
+Cadencedomain.RecurringCadence
+// NextDue is the first due date that is not dealt with. It may be in the past.
+NextDuetime.Time
+// Month and Year are what the item comes to in the household's currency, with the sign of
+// Amount. Year is rounded once and Month is a twelfth of it. Both are nil without an exchange
+// rate.
+Month, Year*money.Money
+// Percent is the item's share of In or Out.
+Percentint
+// Risen is by how many percent the last price change raised it, 0 when it did not.
+Risenint
+
+AccountID, Accountstring
+CategoryID, Categorystring
+BudgetID, Budgetstring
+// DebtID is the account that the item pays off.
+DebtID, Debtstring
+Providerstring
+
+Paused, PostsItself, PaidByBiller, SetAsidebool
+// CancelledOn is when somebody said that it was cancelled. The app keeps watching for charges.
+CancelledOntime.Time
+// FormulaName is what formulas call the item, up to the name of the figure.
+FormulaNamestring
+}
+type Kind string
+type KindTotal struct {
+KindKind
+Countint
+Regular
+}
+type Page struct {
+Todaytime.Time
+Basestring
+CanEditbool
+// Items are all of them, also paused ones, the soonest due first.
+Items[]Item
+// In is what the items in use bring in and Out what they cost, both above zero. Each figure is
+// the sum of what the items show.
+In, OutRegular
+// Kinds has the same for each kind there is an item of.
+Kinds[]KindTotal
+// Overdue are the bills nobody has paid, one line for each: an item that is behind shows its
+// first open due date.
+Overdue[]Due
+// ToPost counts the due dates that PostDue would book.
+ToPostint
+ForecastForecast
+AgendaAgenda
+ReviewReview
 }
 type Paid struct {
 kernel.Receipt
@@ -113,6 +270,9 @@ Alreadybool
 type Payment struct {
 IDstring
 Duetime.Time
+// Note goes on the transaction when it is booked on another day than it is due, to say which due
+// date it is for.
+Notestring
 }
 type Posted struct {
 kernel.Receipt
@@ -133,3 +293,50 @@ IDstring
 // OldPrice is what was charged before, above zero and in the currency of the item.
 OldPricemoney.Money
 }
+type PriceRise struct {
+ItemID, Namestring
+Old, Newmoney.Money
+// Times is how many payments in a row were higher.
+Timesint
+// BudgetID is the budget the item counts towards; empty when there is none that could be
+// raised. Accepting the price can raise it from Now to After.
+BudgetID, Budgetstring
+Now, Aftermoney.Money
+}
+type Regular struct{ Month, Year kernel.Total }
+type Review struct {
+// Found are repeating charges and pay that are not tracked yet, the surest first. Weak are
+// those that are more likely habits, such as groceries.
+Found, Weak[]Found
+// Missing are the currencies without an exchange rate. Charges in them were not looked at.
+Missing[]string
+// Dismissed are what somebody said does not repeat.
+Dismissed[]recurringreview.Dismissed
+// Prices are items that cost more than expected.
+Prices[]PriceRise
+// Charging are subscriptions that still charge after they were cancelled.
+Charging[]StillCharging
+// Stopped are items without a payment for at least two periods.
+Stopped[]Stopped
+}
+type Rhythm string
+type Seen struct {
+TransactionID, Payeestring
+Daytime.Time
+Amountmoney.Money
+}
+type StillCharging struct {
+Namestring
+CancelledOntime.Time
+Countint
+Totalkernel.Total
+Lasttime.Time
+}
+type Stopped struct {
+ItemID, Namestring
+Lasttime.Time
+// Missed is how many payments did not come.
+Missedint
+}
+type Tightness string
+type View struct{ From, To time.Time }

@@ -53,6 +53,11 @@ func TestMonthlyEquivalent(t *testing.T) {
 		{domain.CadenceSemimonthly, -1200, -2400, false},
 		{domain.CadenceQuarterly, -1201, -400, false},
 		{domain.CadenceYearly, -1201, -100, false},
+		// $20.00 every quarter is $6.67 a month. It used to be cut off to $6.66.
+		{domain.CadenceBiweekly, 1999, 4331, false},
+		{domain.CadenceQuarterly, -2000, -667, false},
+		{domain.CadenceYearly, -6, -1, false},
+		{domain.CadenceDaily, -500, -15208, false},
 		{domain.CadenceMonthly, math.MinInt64, math.MinInt64, false},
 		{"unknown", 12, 12, false},
 		{domain.CadenceWeekly, 0, 0, false},
@@ -114,11 +119,13 @@ func FuzzMonthlyEquivalentMatchesRational(f *testing.F) {
 	f.Add(int64(math.MaxInt64), uint8(2))
 	f.Add(int64(-1201), uint8(4))
 	f.Fuzz(func(t *testing.T, amount int64, choice uint8) {
-		cadences := []domain.RecurringCadence{domain.CadenceWeekly, domain.CadenceBiweekly, domain.CadenceSemimonthly, domain.CadenceQuarterly, domain.CadenceYearly, domain.CadenceMonthly}
-		numerators, denominators := []int64{52, 26, 2, 1, 1, 1}, []int64{12, 12, 1, 3, 12, 1}
+		cadences := []domain.RecurringCadence{domain.CadenceWeekly, domain.CadenceBiweekly, domain.CadenceSemimonthly, domain.CadenceQuarterly, domain.CadenceYearly, domain.CadenceMonthly, domain.CadenceDaily}
+		numerators, denominators := []int64{52, 26, 2, 1, 1, 1, 365}, []int64{12, 12, 1, 3, 12, 1, 12}
 		i := int(choice) % len(cadences)
 		want := new(big.Int).Mul(big.NewInt(amount), big.NewInt(numerators[i]))
-		want.Quo(want, big.NewInt(denominators[i]))
+		// The nearest unit, an exact half away from zero.
+		half := big.NewInt(denominators[i] * int64(want.Sign()))
+		want.Mul(want, big.NewInt(2)).Add(want, half).Quo(want, big.NewInt(2*denominators[i]))
 		got, err := MonthlyEquivalent(bill("", amount, "USD", cadences[i]))
 		if want.IsInt64() {
 			if err != nil || got != want.Int64() {

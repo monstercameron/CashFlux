@@ -115,17 +115,27 @@ func TestPayBooksADueDateOnce(t *testing.T) {
 	}
 }
 
+func TestPayNotesOnlyAnotherDay(t *testing.T) {
+	f, api := setup(t, bill("gym", day(3, 18)))
+	if _, err := api.Pay(t.Context(), Payment{ID: "gym", Due: day(3, 18), Note: "March 18"}); err != nil {
+		t.Fatal(err)
+	}
+	if rows := booked(t, f); len(rows) != 1 || rows[0].Note != "" {
+		t.Errorf("booked %+v", rows)
+	}
+}
+
 // Paying a later month used to book it under a random id each time, and booked the earlier month
 // instead when the page asked for it.
 func TestPayALaterDueDateFirst(t *testing.T) {
 	f, api := setup(t, bill("gym", day(2, 15)))
 	for range 2 {
-		if _, err := api.Pay(t.Context(), Payment{ID: "gym", Due: day(4, 15)}); err != nil {
+		if _, err := api.Pay(t.Context(), Payment{ID: "gym", Due: day(4, 15), Note: "April"}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	rows := booked(t, f)
-	if len(rows) != 1 || rows[0].Note != "Payment for 2026-04-15" {
+	if len(rows) != 1 || rows[0].Note != "April" {
 		t.Fatalf("booked %+v", rows)
 	}
 	if next := item(t, f, "gym").NextDue; !next.Equal(day(2, 15)) {

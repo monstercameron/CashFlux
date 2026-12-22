@@ -24,6 +24,9 @@ var recurringKernelKeys = Catalog{
 	"recurring.problem.rate":    "There is no exchange rate for %s. Add it in Settings and try again.",
 	"recurring.problem.matched": "This transaction is not matched to a bill.",
 	"recurring.problem.budget":  "This item counts towards another budget now. Open the price change again.",
+	"recurring.problem.range":   "Choose an end day after the first one and at most two years from now.",
+	// The note on a payment that is booked on another day than it was due. %s = date.
+	"recurring.paymentFor": "Payment for %s",
 	// Read from the form before the kernel is asked.
 	"recurring.problem.date": "Choose a date from the calendar.",
 	// %s = name, %s = date.

@@ -202,53 +202,6 @@ func (b Bill) Identities() []string {
 	return []string{b.AccountID, b.AnchorAccountID}
 }
 
-// AnnualAmounts returns the cadence-annualized cost of each recurring obligation,
-// in its own currency: every qualifying liability's minimum payment ×12 (monthly
-// statements), plus each negative recurring cash flow normalized to a yearly
-// amount via its cadence (weekly ×52, monthly ×12, quarterly ×4, yearly ×1). This
-// is the correct basis for a yearly total — unlike multiplying the sum of the
-// current upcoming occurrences by 12, which mixes cadences. Callers FX-convert and
-// sum the results (mirroring how the upcoming list is totalled).
-func AnnualAmounts(accounts []domain.Account, recurring []domain.Recurring) []money.Money {
-	var out []money.Money
-	// Same dedupe rationale as UpcomingAll: a monthly recurring flow that models a
-	// liability's statement payment (same currency, monthly amount, and due day)
-	// is the same obligation and must not be counted twice in the yearly total.
-	key := func(cur string, minor int64, day int) string {
-		return cur + ":" + strconv.FormatInt(minor, 10) + ":" + strconv.Itoa(day)
-	}
-	seen := map[string]bool{}
-	for _, a := range accounts {
-		if a.Archived || a.Class != domain.ClassLiability {
-			continue
-		}
-		if a.DueDayOfMonth <= 0 || a.MinPayment.Amount == 0 {
-			continue
-		}
-		mp := a.MinPayment.Abs()
-		seen[key(mp.Currency, mp.Amount, a.DueDayOfMonth)] = true
-		out = append(out, money.New(mp.Amount*12, mp.Currency))
-	}
-	for _, r := range recurring {
-		if !r.Amount.IsNegative() {
-			continue
-		}
-		// MonthlyEquivalent already normalizes the cadence to a per-month figure;
-		// ×12 yields the yearly amount. Abs since recurring outflows are negative.
-		monthly := r.MonthlyEquivalent()
-		if monthly < 0 {
-			monthly = -monthly
-		}
-		// Only a monthly recurring can be the same obligation as a monthly
-		// liability statement (see UpcomingAll).
-		if r.Cadence == domain.CadenceMonthly && seen[key(r.Amount.Currency, monthly, r.NextDue.Day())] {
-			continue // already counted via the target liability's minimum payment
-		}
-		out = append(out, money.New(monthly*12, r.Amount.Currency))
-	}
-	return out
-}
-
 func billLess(a, b Bill) bool {
 	if !a.DueDate.Equal(b.DueDate) {
 		return a.DueDate.Before(b.DueDate)
@@ -262,7 +215,7 @@ func nextRecurringDue(r domain.Recurring, now time.Time) (time.Time, bool) {
 	}
 	due := dateOnly(r.NextDue)
 	ref := dateOnly(now)
-	for i := 0; due.Before(ref) && i < 240; i++ {
+	for i := 0; due.Before(ref) && i < 2000; i++ {
 		due = dateOnly(r.DueAfter(due))
 	}
 	if due.Before(ref) {

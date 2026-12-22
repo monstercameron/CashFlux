@@ -44,16 +44,4 @@ func TestUpcomingAllDedupesLiabilityRecurring(t *testing.T) {
 	if hoaCount != 1 {
 		t.Errorf("standalone HOA recurring should be kept, got %d", hoaCount)
 	}
-
-	// AnnualAmounts must not double the loan payment either.
-	annual := AnnualAmounts(accounts, recurring)
-	var carYr int
-	for _, m := range annual {
-		if m.Amount == 62000*12 {
-			carYr++
-		}
-	}
-	if carYr != 1 {
-		t.Errorf("annual car payment should be counted once, got %d entries of %d", carYr, 62000*12)
-	}
 }

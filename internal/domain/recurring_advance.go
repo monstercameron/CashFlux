@@ -2,7 +2,10 @@
 
 package domain
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // Next returns the date one cadence step after from. Month-based cadences
 // clamp to the same day where possible; weekly adds seven days. An unknown
@@ -26,6 +29,27 @@ func (c RecurringCadence) Next(from time.Time) time.Time {
 		return monthDate(from, 12, from.Day())
 	default:
 		return monthDate(from, 1, from.Day())
+	}
+}
+
+// TimesAYear returns how often a cadence comes in a year. Like Next, it takes one it does not know
+// as monthly.
+func (c RecurringCadence) TimesAYear() int64 {
+	switch c {
+	case CadenceDaily:
+		return 365
+	case CadenceWeekly:
+		return 52
+	case CadenceBiweekly:
+		return 26
+	case CadenceSemimonthly:
+		return 24
+	case CadenceQuarterly:
+		return 4
+	case CadenceYearly:
+		return 1
+	default:
+		return 12
 	}
 }
 
@@ -112,16 +136,17 @@ func (r Recurring) DueDates(from, until time.Time) []time.Time {
 	if r.Cadence == "" || r.NextDue.IsZero() {
 		return nil
 	}
-	due := r.NextDue
-	for i := 0; i < maxDueDates && due.After(from); i++ {
-		due = r.DueBefore(due)
-	}
 	var out []time.Time
-	for i := 0; i < maxDueDates && !due.After(until); i++ {
+	for i, due := 0, r.DueBefore(r.NextDue); i < maxDueDates && !due.Before(from); i, due = i+1, r.DueBefore(due) {
+		if !due.After(until) {
+			out = append(out, due)
+		}
+	}
+	slices.Reverse(out)
+	for i, due := 0, r.NextDue; i < maxDueDates && !due.After(until); i, due = i+1, r.DueAfter(due) {
 		if !due.Before(from) {
 			out = append(out, due)
 		}
-		due = r.DueAfter(due)
 	}
 	return out
 }
