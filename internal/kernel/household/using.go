@@ -23,25 +23,6 @@ type PIN struct {
 	LastWrong time.Time `json:"lastWrong,omitzero"`
 }
 
-// freeTries is how many wrong tries in a row need no waiting, and longestWait the most there is.
-const (
-	freeTries   = 5
-	longestWait = time.Hour
-)
-
-// wait returns how long it is until the PIN can be tried again. When the clock was set back since, it
-// is not at all: nobody should wait for a day far ahead.
-func (p PIN) wait(now time.Time) time.Duration {
-	if p.Wrong < freeTries || now.Before(p.LastWrong) {
-		return 0
-	}
-	length := longestWait
-	if more := p.Wrong - freeTries; more < 6 {
-		length = time.Minute << more
-	}
-	return max(p.LastWrong.Add(length).Sub(now), 0)
-}
-
 // Device is what this device remembers about the people who use the app on it. None of it is part of
 // the household's records or leaves the device.
 type Device interface {
@@ -209,7 +190,7 @@ func (s service) verify(a acting, personID, pin, field string) error {
 	if pin == "" {
 		return refuse(ProblemPINWrong) // No try: the form was sent before anything was typed.
 	}
-	if wait := kept.wait(now); wait > 0 {
+	if wait := applock.Wait(kept.Wrong, kept.LastWrong, now); wait > 0 {
 		return refuse(ProblemPINWait, int((wait+time.Minute-1)/time.Minute))
 	}
 	ok, old, err := applock.VerifyPasscode(pin, kept.Salt, kept.Hash)
