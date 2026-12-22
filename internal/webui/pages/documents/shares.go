@@ -42,7 +42,7 @@ func (r *review) parts(t *rx.Track) []charts.Share {
 		id    string
 		count int
 		tone  charts.Tone
-	}{{"new", counts.New, ""}, {"need", counts.Need, charts.ToneWarning}, {"here", counts.Here, ""}, {"left", counts.Left, ""}} {
+	}{{"new", counts.New, ""}, {"here", counts.Here, ""}, {"need", counts.Need, charts.ToneWarning}, {"left", counts.Left, ""}} {
 		if part.count > 0 {
 			out = append(out, charts.Share{ID: part.id, Label: kit.Msg("web.documents.lines." + part.id), Value: float64(part.count), Text: kit.Lit(number(part.count)), Tone: part.tone})
 		}

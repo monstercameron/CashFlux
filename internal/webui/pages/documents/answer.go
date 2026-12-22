@@ -34,7 +34,10 @@ func answer(ctx context.Context, page documents.Page) []design.Sentence {
 			return []design.Sentence{design.SayCount("web.documents.answer.waitingMany", a.Count)}
 		}
 		first := design.Say("web.documents.answer.waiting", design.Figure("file", fileName(ctx, a.File), design.Plain))
-		if a.Need == 0 {
+		switch {
+		case a.Need == 0 && a.Account == "":
+			return []design.Sentence{first}
+		case a.Need == 0:
 			return []design.Sentence{first, design.Say("web.documents.answer.ready")}
 		}
 		return []design.Sentence{first, design.SayCount("web.documents.answer.need", a.Need, design.Word("total", number(a.Lines)))}
@@ -57,12 +60,12 @@ func answer(ctx context.Context, page documents.Page) []design.Sentence {
 	return nil
 }
 
-// countWithLast says how many files are in and, when the newest is on the page, on which day it came.
+// countWithLast says how many files are in and on which day the newest one came.
 func countWithLast(ctx context.Context, page documents.Page, key string) design.Sentence {
-	if len(page.Done) == 0 || page.DoneCount != page.Answer.Count {
+	if page.Answer.Last.IsZero() {
 		return design.SayCount(key, page.Answer.Count)
 	}
-	return design.SayCount(key+"Last", page.Answer.Count, design.Figure("day", design.Day(ctx, page.Done[0].At, page.Today), design.Plain))
+	return design.SayCount(key+"Last", page.Answer.Count, design.Figure("day", design.Day(ctx, page.Answer.Last, page.Today), design.Plain))
 }
 
 func (l *list) concern(ctx context.Context, page documents.Page, c documents.Concern) design.Attention {

@@ -51,8 +51,11 @@ func (l *list) details(ctx context.Context, id string, close func()) h.Node {
 func (l *list) became(ctx context.Context, d documents.Details) []design.Sentence {
 	today := l.data.Peek().Today
 	out := []design.Sentence{design.SayCount("web.documents.was.added", d.Counts.New, design.Word("day", design.Day(ctx, d.At, today)))}
-	if d.Counts.Here+d.Counts.Left > 0 {
-		out = append(out, design.Say("web.documents.was.rest", design.Word("here", number(d.Counts.Here)), design.Word("left", number(d.Counts.Left))))
+	if d.Counts.Here > 0 {
+		out = append(out, design.SayCount("web.documents.was.here", d.Counts.Here))
+	}
+	if d.Counts.Left > 0 {
+		out = append(out, design.SayCount("web.documents.was.left", d.Counts.Left))
 	}
 	if d.TakenBack {
 		return append(out, design.Say("web.documents.was.back", design.Word("day", design.Day(ctx, d.TakenBackAt, today))))
@@ -92,7 +95,7 @@ func (l *list) rarer(ctx context.Context, d documents.Details) []widgets.MenuEnt
 		out = append(out, lead("copy", "/artifacts?open="+url.QueryEscape(d.FileID)))
 	}
 	if d.CanTakeBack {
-		out = append(out, widgets.MenuEntry{ID: "takeBack", Label: kit.Msg("web.documents.do.takeBack"), Tone: widgets.ToneDanger, OnSelect: func() { l.takeBack(ctx, d.ID, documents.ChangedAsk) }})
+		out = append(out, widgets.MenuEntry{ID: "takeBack", Label: kit.Msg("web.documents.do.takeBack"), OnSelect: func() { l.takeBack(ctx, d.ID, documents.ChangedAsk) }})
 	}
 	return out
 }
@@ -181,7 +184,7 @@ func (l *list) asking(ctx context.Context, id string, close func()) h.Node {
 			return kit.Lit(i18n.Plural(ctx, "web.documents.back."+key, float64(count), i18n.Int("count", count)))
 		}
 		if d.CanTakeBack {
-			o.Main = &widgets.Action{ID: "all", Label: counted("all", d.Counts.New), Variant: kit.Danger, OnClick: func() { l.takeBack(ctx, id, documents.ChangedRemove) }}
+			o.Main = &widgets.Action{ID: "all", Label: counted("all", d.Counts.New), OnClick: func() { l.takeBack(ctx, id, documents.ChangedRemove) }}
 		}
 		if d.CanTakeBack && d.Changed > 0 {
 			o.Actions = []widgets.Action{{ID: "keep", Label: counted("keep", d.Changed), OnClick: func() { l.takeBack(ctx, id, documents.ChangedKeep) }}}

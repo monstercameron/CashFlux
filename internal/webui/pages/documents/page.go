@@ -29,6 +29,7 @@ import (
 const (
 	accountKey  = "account"
 	fileKey     = "file"
+	kindKey     = "kind"
 	lineKey     = "line"
 	reviewKey   = "review"
 	sendKey     = "send"

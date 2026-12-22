@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/documents"
@@ -114,10 +115,18 @@ func TestAnAccountThatIsBehindIsNamed(t *testing.T) {
 
 func TestOlderImportsSayWhenTheLastOneCame(t *testing.T) {
 	s := open(t, &fake{page: func(p documents.Page) documents.Page {
-		p.Open, p.DoneCount, p.Answer = nil, len(p.Done), documents.Answer{Case: documents.Unknown, Count: len(p.Done)}
+		p.Open, p.DoneCount, p.Answer = nil, len(p.Done), documents.Answer{Case: documents.Unknown, Count: len(p.Done), Last: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)}
 		return p
 	}}, "/documents")
 	shows(s, "files are imported. The last one came in Dec 1.", "Receipt", "Statement", "Imported May 6")
+}
+
+func TestARowSaysWhatItBroughtAndTheListWhatItCanShow(t *testing.T) {
+	s := open(t, &fake{}, "/documents")
+	shows(s, "Corner Market", "−$42.10", "How far your files go", "Through Dec 14", "Through Nov 4")
+	r := open(t, &fake{}, "/documents?kind=receipt")
+	shows(r, "Finished 1")
+	hides(r, "Off by $12.40")
 }
 
 func TestAnEmptyPageLeadsToTheFirstFile(t *testing.T) {

@@ -96,3 +96,35 @@ func TestTheSameFileIsNotAddedTwice(t *testing.T) {
 		t.Errorf("%d transactions, not 3", got)
 	}
 }
+
+func TestAFileWithoutAnAccountIsNotReady(t *testing.T) {
+	f := household(t)
+	area := documents.New(f.Kernel)
+	file := documents.File{Name: "July.csv", Data: []byte("Date,Description,Amount\n2026-07-04,Corner Market,-42.10\n")}
+	if _, err := area.Read(t.Context(), "first", file); err != nil {
+		t.Fatal(err)
+	}
+	s := f.Open(t, "/documents", "/documents", page.Page(area), page.Copy)
+	shows(s, "July.csv", "Which account is it?")
+	hides(s, "ready to be added")
+	hides(s, "Ready to be added")
+}
+
+func TestTheFirstReceiptBringsTheFilterForKinds(t *testing.T) {
+	f := household(t)
+	area := documents.New(f.Kernel)
+	if _, err := area.Read(t.Context(), "first", documents.File{Name: "July.csv", Data: []byte(bankFile), AccountID: "checking"}); err != nil {
+		t.Fatal(err)
+	}
+	s := f.Open(t, "/documents", "/documents", page.Page(area), page.Copy)
+	shows(s, "July.csv")
+	hides(s, "Kind of file")
+	s.Press("button", "Import a file")
+	s.Fill("Lines from your bank, a receipt or an order", "CORNER MARKET\n2026-07-08\nMilk 2.49\nBread 3.20\nTotal 5.69\n")
+	s.Press("button", "Read this text")
+	shows(s, "On the receipt")
+	s.Press("link", "All imports")
+	shows(s, "CORNER MARKET")
+	s.Press("button", "Filters")
+	shows(s, "Kind of file")
+}

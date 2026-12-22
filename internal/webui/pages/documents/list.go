@@ -38,7 +38,7 @@ func (l *list) view(t *rx.Track) documents.View {
 	if l.rc.Query(t, design.OpenKey) == design.OpenNew {
 		account = "" // it is the account to fill then
 	}
-	return documents.View{Search: l.rc.Query(t, design.SearchKey), AccountID: account, Done: done}
+	return documents.View{Search: l.rc.Query(t, design.SearchKey), AccountID: account, Kind: documents.Kind(l.rc.Query(t, kindKey)), Done: done}
 }
 
 func (l *list) draw(ctx context.Context) h.Node {
@@ -102,25 +102,15 @@ func (l *list) toReview(t *rx.Track) {
 
 func (l *list) evidence(ctx context.Context, page rx.Getter[documents.Page]) h.Node {
 	return stack(ctx, "",
-		func(ctx context.Context) h.Node {
-			return design.Filters(ctx, l.rc, design.FiltersOpts{
-				Search: kit.Msg("web.documents.find"),
-				Filters: []design.Filter{{ID: accountKey, Label: kit.Msg("web.documents.for"), Options: func(t *rx.Track) []kit.Option {
-					return append([]kit.Option{{Label: kit.Msg("web.documents.anyAccount")}}, choices(page(t).Accounts)...)
-				}}},
-				Matches: func(t *rx.Track) string {
-					n := page(t).DoneCount + len(page(t).Open)
-					return i18n.Plural(ctx, "web.documents.matches", float64(n), i18n.Int("count", n))
-				},
-			})
-		},
+		func(ctx context.Context) h.Node { return l.reaches(ctx, page) },
+		func(ctx context.Context) h.Node { return l.search(ctx, page) },
 		func(context.Context) h.Node {
 			some := func(t *rx.Track) bool { return len(page(t).Open)+len(page(t).Done) > 0 }
 			return h.IfElse(some, func(ctx context.Context) h.Node {
 				return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.documents.title"), Groups: func(t *rx.Track) []design.Group { return l.groups(ctx, page(t)) }})
 			}, func(ctx context.Context) h.Node {
 				return widgets.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.documents.none.found"), HeadingLevel: 2, Actions: []widgets.Action{{
-					ID: "clear", Label: kit.Msg("web.documents.none.clear"), Variant: kit.Secondary, OnClick: func() { l.replace(design.SearchKey, "", accountKey, "") },
+					ID: "clear", Label: kit.Msg("web.documents.none.clear"), Variant: kit.Secondary, OnClick: func() { l.replace(design.SearchKey, "", accountKey, "", kindKey, "") },
 				}}})
 			})
 		},
@@ -153,18 +143,21 @@ func (l *list) groups(ctx context.Context, page documents.Page) []design.Group {
 
 func (l *list) openRow(ctx context.Context, page documents.Page, row documents.Row) design.Row {
 	href := "?" + reviewKey + "=" + url.QueryEscape(row.ID)
-	out := design.Row{ID: row.ID, Title: fileName(ctx, row.File), Href: href, Facts: plainFacts(kindName(ctx, row.Kind), row.Account)}
+	out := design.Row{ID: row.ID, Title: fileName(ctx, row.File), Href: href, Facts: plainFacts(kindName(ctx, row.Kind), row.Shop, row.Account)}
+	brought(&out, row)
 	switch {
 	case row.Unread:
 		out.Href = "?" + sendKey + "=" + url.QueryEscape(row.ID)
 		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.documents.fact.unread"), Tone: design.Watch})
 	case row.Counts.Need > 0:
 		out.Facts = append(out.Facts, design.Fact{Text: i18n.Plural(ctx, "web.documents.review.need", float64(row.Counts.Need), i18n.Int("count", row.Counts.Need)), Tone: design.Watch})
+	case row.Kind == documents.Statement && row.Account == "":
+		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.documents.read.account"), Tone: design.Watch})
 	default:
 		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.documents.fact.ready")})
 	}
 	if page.CanEdit {
-		out.Menu = []widgets.MenuEntry{{ID: "discard", Label: kit.Msg("web.documents.do.discard"), Tone: widgets.ToneDanger, OnSelect: func() { l.discard(ctx, row.ID) }}}
+		out.Menu = []widgets.MenuEntry{{ID: "discard", Label: kit.Msg("web.documents.do.discard"), OnSelect: func() { l.discard(ctx, row.ID) }}}
 	}
 	return out
 }
@@ -181,7 +174,8 @@ func (l *list) doneRow(ctx context.Context, page documents.Page, row documents.R
 		return i18n.Plural(ctx, "web.documents.fact."+key, float64(count), i18n.Int("count", count))
 	}
 	out := design.Row{ID: row.ID, Title: fileName(ctx, row.File), Href: "?" + design.OpenKey + "=" + url.QueryEscape(row.ID)}
-	out.Facts = plainFacts(kindName(ctx, row.Kind), row.Account, days(ctx, row, page), counted("added", row.Counts.New), counted("here", row.Counts.Here), counted("left", row.Counts.Left),
+	brought(&out, row)
+	out.Facts = plainFacts(kindName(ctx, row.Kind), row.Shop, row.Account, days(ctx, row, page), counted("added", row.Counts.New), counted("here", row.Counts.Here), counted("left", row.Counts.Left),
 		i18n.T(ctx, "web.documents.fact.at", i18n.Str("day", design.Day(ctx, row.At, page.Today))))
 	if row.Off != nil {
 		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.documents.fact.off", i18n.Str("amount", design.AmountText(row.Off.Abs()))), Tone: design.Watch})
@@ -195,9 +189,21 @@ func (l *list) doneRow(ctx context.Context, page documents.Page, row documents.R
 	}
 	out.Menu = []widgets.MenuEntry{{ID: "see", Label: kit.Msg("web.documents.see"), OnSelect: func() { l.rc.Navigate(transactionsOf(row.ID)) }}}
 	if page.CanEdit {
-		out.Menu = append(out.Menu, widgets.MenuEntry{ID: "takeBack", Label: kit.Msg("web.documents.do.takeBack"), Tone: widgets.ToneDanger, OnSelect: func() { l.takeBack(ctx, row.ID, documents.ChangedAsk) }})
+		out.Menu = append(out.Menu, widgets.MenuEntry{ID: "takeBack", Label: kit.Msg("web.documents.do.takeBack"), OnSelect: func() { l.takeBack(ctx, row.ID, documents.ChangedAsk) }})
 	}
 	return out
+}
+
+// brought shows what an import came to, as the list of transactions does: with a minus when it was
+// spent.
+func brought(out *design.Row, row documents.Row) {
+	if row.Total == nil {
+		return
+	}
+	out.Total, out.Signed = &kernel.Total{Amount: row.Total.Neg()}, true
+	if row.Total.IsNegative() {
+		out.Tone = design.Good
+	}
 }
 
 // kindName says what a file is, so that a receipt is not taken for a statement.

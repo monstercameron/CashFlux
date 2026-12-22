@@ -157,7 +157,7 @@ func exampleReceipt(id, file string) documents.Review {
 		return documents.ReceiptLine{ID: fmt.Sprintf("%s-item-%d", id, n), Text: text, Amount: exampleUSD(minor), CategoryID: category, Category: nameOf(exampleCategories, category)}
 	}
 	r := documents.Review{
-		Row:   documents.Row{ID: id, File: file, Kind: documents.Receipt, From: exampleDay(12, 12), To: exampleDay(12, 12), At: exampleDay(12, 20)},
+		Row:   documents.Row{ID: id, File: file, Kind: documents.Receipt, Shop: "Corner Market", Total: exampleAmount(4210), From: exampleDay(12, 12), To: exampleDay(12, 12), At: exampleDay(12, 20)},
 		Today: exampleDay(12, 20), Stamp: "1", CanEdit: true, Currency: "USD", Accounts: exampleAccounts, Categories: exampleCategories,
 		Receipt: &documents.ReceiptSheet{Shop: "Corner Market", Day: exampleDay(12, 12), Total: exampleUSD(4210), Rest: exampleUSD(312), Lines: []documents.ReceiptLine{
 			item(1, "Bread, eggs and milk", 1649, "food"), item(2, "Laundry detergent", 1450, ""), item(3, "Sandwich to go", 799, "eating"),

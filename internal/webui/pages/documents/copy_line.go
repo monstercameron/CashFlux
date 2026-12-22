@@ -42,7 +42,7 @@ var lineCopy = i18n.Catalog{
 		"web.documents.do.same":     "Same payment",
 		"web.documents.do.other":    "Another one",
 		"web.documents.do.this":     "This one",
-		"web.documents.do.allSame":  "All {count} are the same payments",
+		"web.documents.do.allSame":  "Same payment for all {count}",
 		"web.documents.do.transfer": "One transfer",
 		"web.documents.do.separate": "Two separate ones",
 		"web.documents.do.receipt":  "They belong together",

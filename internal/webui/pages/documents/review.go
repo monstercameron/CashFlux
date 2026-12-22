@@ -174,7 +174,7 @@ func (r *review) more(ctx context.Context, now documents.Review) []widgets.MenuE
 			out = append(out, widgets.MenuEntry{ID: "ask", Label: kit.Msg("web.documents.review.ask"), OnSelect: func() { r.open(sendKey, sendsNames) }})
 		}
 	}
-	return append(out, widgets.MenuEntry{ID: "discard", Label: kit.Msg("web.documents.do.discard"), Tone: widgets.ToneDanger, OnSelect: func() {
+	return append(out, widgets.MenuEntry{ID: "discard", Label: kit.Msg("web.documents.do.discard"), OnSelect: func() {
 		r.do.Run(design.RunOpts{
 			Do: func(ctx context.Context) (kernel.Receipt, error) { return r.area.Discard(ctx, r.id) }, Done: kit.Msg("web.documents.did.discard"),
 			Then: func(kernel.Receipt) { r.rc.Navigate("/documents") },

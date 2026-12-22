@@ -65,6 +65,11 @@ func (e *example) Page(_ context.Context, view documents.View) (documents.Page, 
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	p := documents.Page{
+		Kinds: []documents.Kind{documents.Statement, documents.Receipt, documents.Orders},
+		Reaches: []documents.Reach{
+			{AccountID: "card", Account: "Sapphire Card", Through: exampleDay(11, 4), Behind: true},
+			{AccountID: "checking", Account: "Everyday Checking", Through: exampleDay(12, 14)},
+		},
 		Today: exampleDay(12, 20), CanEdit: true, Accounts: exampleAccounts, Limits: documents.Limits{Bytes: 20 << 20, Lines: 20000, Files: 10},
 		Answer: documents.Answer{Case: documents.Behind, Account: "Sapphire Card", AccountID: "card", Through: exampleDay(11, 4), Others: exampleDay(12, 14)},
 		Concerns: []documents.Concern{
@@ -73,7 +78,7 @@ func (e *example) Page(_ context.Context, view documents.View) (documents.Page, 
 		},
 	}
 	for _, s := range e.imports {
-		if view.AccountID != "" && s.AccountID != view.AccountID || !strings.Contains(strings.ToLower(s.File+" "+s.Account), strings.ToLower(view.Search)) {
+		if view.AccountID != "" && s.AccountID != view.AccountID || view.Kind != "" && s.Kind != view.Kind || !strings.Contains(strings.ToLower(s.File+" "+s.Account), strings.ToLower(view.Search)) {
 			continue
 		}
 		if s.done {
