@@ -126,12 +126,14 @@ func (s *Screen) Fill(label, text string) {
 	s.User.Type(field, text)
 }
 
-// WaitFor waits until the page is as expected, and shows the page when that does not happen.
+// WaitFor waits until the page is as expected and has drawn everything that comes with it, or what
+// is pressed next might be replaced under the finger. It shows the page when that does not happen.
 func (s *Screen) WaitFor(what string, done func() bool) {
 	s.tb.Helper()
 	for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(time.Millisecond) {
 		s.Flush()
 		if done() {
+			s.Flush()
 			return
 		}
 	}

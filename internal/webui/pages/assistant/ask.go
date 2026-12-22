@@ -110,14 +110,21 @@ func (p *page) edit(id string) {
 // send asks the service. It is called from the button of the drawer that shows what goes along, and
 // for the next question of a conversation whose owner agreed there.
 func (p *page) send(sending assistant.Sending) {
+	if p.asking.IsBusy(rx.Untracked()) {
+		return
+	}
+	// "Stop" appears before the command begins, and has to work from then on.
+	halted, stop := context.WithCancel(context.Background())
+	p.mu.Lock()
+	p.stop = stop
+	p.mu.Unlock()
 	p.coming.Set(coming{id: sending.MessageID})
 	p.asking.Run(design.RunOpts{
 		Do: func(ctx context.Context) (kernel.Receipt, error) {
 			ctx, cancel := context.WithCancel(ctx)
 			defer cancel()
-			p.mu.Lock()
-			p.stop = cancel
-			p.mu.Unlock()
+			defer context.AfterFunc(halted, cancel)()
+			defer stop()
 			_, err := p.area.Send(ctx, sending, func(soFar string) { p.coming.Set(coming{id: sending.MessageID, text: soFar}) })
 			if err != nil {
 				p.coming.Set(coming{})
