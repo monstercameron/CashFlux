@@ -47,8 +47,9 @@ func told(title string, text rx.Getter[string]) design.Section {
 	}
 }
 
-// paceSections explain the usual month and what it leaves out.
-func paceSections(ctx context.Context, pace rx.Getter[*planning.Pace]) []design.Section {
+// paceSections explain the usual month and what it leaves out. debts is the key of the words about
+// payments to debts: they cannot be spent, but they change nothing about net worth.
+func paceSections(ctx context.Context, debts string, pace rx.Getter[*planning.Pace]) []design.Section {
 	from := func(text func(planning.Pace) string) rx.Getter[string] {
 		return func(t *rx.Track) string {
 			if p := pace(t); p != nil {
@@ -69,6 +70,7 @@ func paceSections(ctx context.Context, pace rx.Getter[*planning.Pace]) []design.
 			}
 			return text
 		})),
+		told("basis.debts.title", from(func(planning.Pace) string { return msg(ctx, debts) })),
 		told("basis.leaves", func(*rx.Track) string { return msg(ctx, "basis.flat") }),
 	}
 }

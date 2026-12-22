@@ -44,13 +44,13 @@ func planRow(ctx context.Context, plan planning.PlanRow) design.Row {
 		return design.Row{ID: plan.ID, Title: plan.Name, Href: openHref(plan.ID), Facts: []design.Fact{{Text: msg(ctx, "plan.unknown"), Tone: design.Watch}}}
 	}
 	row := design.Row{
-		ID: plan.ID, Title: plan.Name, Href: openHref(plan.ID), Total: &kernel.Total{Amount: plan.End.Amount},
+		ID: plan.ID, Title: plan.Name, Href: openHref(plan.ID), Reading: msg(ctx, "plan.left", i18n.Str("amount", whole(plan.End.Amount))),
 		Facts: []design.Fact{{Text: msg(ctx, "plan.until", i18n.Str("month", design.Month(plan.End.Day)))}},
 	}
-	switch plan.State {
-	case planning.PlanShort:
-		row.Facts = append(row.Facts, design.Fact{Text: msg(ctx, "plan.short", i18n.Str("amount", whole(*plan.Short))), Tone: design.Bad})
-	case planning.PlanDips:
+	if plan.State == planning.PlanShort {
+		row.Reading, row.Tone = msg(ctx, "plan.short", i18n.Str("amount", whole(*plan.Short))), design.Bad
+	}
+	if plan.State == planning.PlanShort || plan.State == planning.PlanDips {
 		row.Facts = append(row.Facts, design.Fact{Text: msg(ctx, "plan.out", i18n.Str("month", design.Month(plan.RunsOut))), Tone: design.Bad})
 	}
 	return row
@@ -115,7 +115,7 @@ func (p *planner) planDrawer(ctx context.Context, year *design.Data[planning.Yea
 			got := data.Peek()
 			switch {
 			case key == openBasis:
-				return basisRecord(ctx, paceSections(ctx, func(t *rx.Track) *planning.Pace { y, _ := year.Get(t); return y.Pace }), close)
+				return basisRecord(ctx, paceSections(ctx, "basis.debts.worth", func(t *rx.Track) *planning.Pace { y, _ := year.Get(t); return y.Pace }), close)
 			case got.form != nil:
 				return p.form(ctx, *got.form, year.Peek().Tried, close)
 			case got.plan != nil:
@@ -208,7 +208,7 @@ func planAnswer(plan planning.Plan) []design.Sentence {
 	var answer []design.Sentence
 	switch {
 	case plan.State == planning.PlanShort:
-		answer = append(answer, say("plan.answerShort", out, amount("amount", *plan.Short), month("end", plan.End.Day)))
+		answer = append(answer, say("plan.answerShort", out, amount("amount", *plan.Short)))
 	case plan.State == planning.PlanDips:
 		answer = append(answer, say("plan.answerDips", out, amount("amount", plan.End.Amount), month("end", plan.End.Day)))
 	case plan.Household:
@@ -224,7 +224,7 @@ func planAnswer(plan planning.Plan) []design.Sentence {
 
 func planCourse(ctx context.Context, plan rx.Getter[planning.Plan]) h.Node {
 	return design.Trend(ctx, design.TrendOpts{
-		Title: kit.Msg("web.planning.plan.chart"), OtherName: kit.Msg("web.planning.year.usual"),
+		Title: kit.Msg("web.planning.plan.chart"), Name: kit.Msg("web.planning.plan.line"), OtherName: kit.Msg("web.planning.year.usual"),
 		Past:     func(t *rx.Track) []design.DayAmount { return days([]planning.DayAmount{plan(t).Start}) },
 		Expected: func(t *rx.Track) []design.DayAmount { return days(plan(t).Days) },
 		Other:    func(t *rx.Track) []design.DayAmount { return days(plan(t).Usual) },

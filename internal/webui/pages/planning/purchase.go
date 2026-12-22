@@ -49,7 +49,7 @@ func (p *planner) purchase(ctx context.Context) h.Node {
 				})
 		},
 	}), p.basis(ctx, func(ctx context.Context) []design.Section {
-		return paceSections(ctx, func(t *rx.Track) *planning.Pace { b, _ := data.Get(t); return b.Pace })
+		return paceSections(ctx, "basis.debts.spent", func(t *rx.Track) *planning.Pace { b, _ := data.Get(t); return b.Pace })
 	}))
 }
 

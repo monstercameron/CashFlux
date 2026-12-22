@@ -133,10 +133,12 @@ func (e *example) Cash(ctx context.Context, days int) (planning.Cash, error) {
 	}
 	c.End = *usd(cents)
 	c.DueToday, c.Tonight = *usd(-142_30), c.Days[0].Amount
+	c.Span, c.WithEveryday = days, usd(cents-int64(days)*46_00)
 	c.Daily = &planning.Daily{State: planning.DailyFree, Amount: *usd(149_40), Day: date(2027, 1, 4), Goals: *usd(740_00)}
 	if c.State != planning.CashLasts {
 		c.Daily = &planning.Daily{State: planning.DailyShort, Amount: *usd(0), Day: c.Trouble.Day, Short: usd(246_00), Goals: *usd(740_00)}
 	}
+	c.Moves = slices.Clone(moves)
 	slices.SortStableFunc(moves, func(a, b planning.CashMove) int { return cmp.Compare(b.Amount.Abs().Amount, a.Amount.Abs().Amount) })
 	c.Largest = moves[:min(5, len(moves))]
 	return c, nil

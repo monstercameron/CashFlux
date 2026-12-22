@@ -30,7 +30,11 @@ type assumed struct {
 }
 
 func assumedIn(a planning.Assumptions) assumed {
-	return assumed{Year: a.Year, Added: a.Added, Spent: a.Spent, Return: a.Return, Inflation: a.Inflation}
+	out := assumed{Year: a.Year, Added: a.Added, Spent: a.Spent, Return: a.Return, Inflation: a.Inflation}
+	if out.Added != nil && out.Added.IsZero() {
+		out.Added = nil // the kernel fills in nothing, and nothing is an empty field
+	}
+	return out
 }
 
 func (a assumed) stamped(stamp kernel.Stamp) planning.Assumptions {
@@ -68,15 +72,8 @@ func (p *planner) retirement(ctx context.Context) h.Node {
 			case nothing:
 				return h.Fragment()
 			}
-			known := func(draw func(context.Context) h.Node) func(context.Context) h.Node {
-				return func(context.Context) h.Node {
-					return h.If(func(t *rx.Track) bool { return len(value(t).Years) > 0 }, draw)
-				}
-			}
-			return column(ctx, known(savings(value)), func(ctx context.Context) h.Node {
-				return columns(ctx, panel("assumptions", "", func(ctx context.Context) h.Node { return r.sheet(ctx, value) }),
-					known(func(ctx context.Context) h.Node { return column(ctx, takes(value), then(value)) }))
-			})
+			return columns(ctx, panel("assumptions", "", func(ctx context.Context) h.Node { return r.sheet(ctx, value) }),
+				func(ctx context.Context) h.Node { return column(ctx, savings(value), takes(value), then(value)) })
 		},
 	}), p.basis(ctx, func(ctx context.Context) []design.Section {
 		return retirementBasis(ctx, func(t *rx.Track) planning.Retirement { v, _ := r.data.Get(t); return v })
@@ -90,7 +87,7 @@ func (r *retiring) answer(ctx context.Context, v planning.Retirement) *design.Op
 	case planning.RetirementNoRate:
 		return withoutRate(ctx, v.CanEdit, v.Now.Missing)
 	case planning.RetirementNoYear:
-		return &design.Opening{Answer: partial([]design.Sentence{say("old.noYear", figure("amount", v.Now.Amount, design.Plain))}, v.Now.Missing)}
+		return &design.Opening{Answer: partial([]design.Sentence{say("old.saved.now", figure("amount", v.Now.Amount, design.Plain)), say("old.noYear")}, v.Now.Missing)}
 	}
 	o := &design.Opening{Answer: partial(lasting(v), v.Now.Missing), Links: links(ctx, v.CanEdit, v.Now.Missing)}
 	if v.CountsFromToday && v.CanEdit && !v.Differs {
@@ -161,14 +158,14 @@ func assumptionFields(model *validate.TypedForm[assumed], currency string) []wid
 		return widgets.Field{Name: name, Label: kit.Msg("web.planning.old." + key)}
 	}
 	household := func(assumed) string { return currency }
-	spent, inflation := field("spent", "spent"), field("inflation", "inflation")
-	spent.Help, inflation.Help = kit.Msg("web.planning.old.spentHelp"), kit.Msg("web.planning.old.inflationHelp")
+	spent, growth, inflation := field("spent", "spent"), field("return", "return"), field("inflation", "inflation")
+	spent.Help, growth.Help, inflation.Help = kit.Msg("web.planning.old.spentHelp"), kit.Msg("web.planning.old.returnHelp"), kit.Msg("web.planning.old.inflationHelp")
 	return append([]widgets.FormField[assumed]{
 		design.NumberInput(model, field("year", "year"), func(a assumed) *int { return a.Year }, func(a *assumed, v *int) { a.Year = v }),
+	}, design.FoldOpen(kit.Msg("web.planning.old.more"), false,
 		design.AmountInput(model, field("added", "added"), func(a assumed) *money.Money { return a.Added }, func(a *assumed, v *money.Money) { a.Added = v }, household),
 		design.AmountInput(model, spent, func(a assumed) *money.Money { return a.Spent }, func(a *assumed, v *money.Money) { a.Spent = v }, household),
-	}, design.Fold(kit.Msg("web.planning.old.rates"),
-		design.PercentInput(model, field("return", "return"), func(a assumed) *int { return a.Return }, func(a *assumed, v *int) { a.Return = v }),
+		design.PercentInput(model, growth, func(a assumed) *int { return a.Return }, func(a *assumed, v *int) { a.Return = v }),
 		design.PercentInput(model, inflation, func(a assumed) *int { return a.Inflation }, func(a *assumed, v *int) { a.Inflation = v }))...)
 }
 
@@ -182,7 +179,9 @@ func savings(value rx.Getter[planning.Retirement]) func(context.Context) h.Node 
 				Expected: func(t *rx.Track) []design.DayAmount { return laterDays(value(t).Years) },
 				Mark:     func(t *rx.Track) *design.LineMark { return stopMark(ctx, value(t)) },
 			}),
-			Note: rx.Const([]design.Sentence{say("old.chart")}),
+			Note:    rx.Const([]design.Sentence{say("old.chart")}),
+			Empty:   &widgets.EmptyOpts{Title: kit.Msg("web.planning.old.empty"), HeadingLevel: 3},
+			IsEmpty: func(t *rx.Track) bool { return len(value(t).Years) == 0 },
 		})
 	}
 }

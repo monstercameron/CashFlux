@@ -4,9 +4,9 @@
 // purchase fits, where the next year leads and how long savings last after work.
 //
 // page.go holds the frame and its four views, look.go what the address asks for. Each view has a file
-// with its answer and its evidence: cash.go, purchase.go, year.go and retirement.go. plans.go and
-// planform.go are the drawers of a saved plan, basis.go says how a view was estimated, words.go and
-// copy.go hold the wording.
+// with its answer and its evidence: cash.go with its picture in cashpicture.go, purchase.go, year.go
+// and retirement.go. plans.go and planform.go are the drawers of a saved plan, basis.go says how a
+// view was estimated, words.go and copy.go hold the wording.
 package planning
 
 import (
