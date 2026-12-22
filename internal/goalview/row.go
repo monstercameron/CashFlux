@@ -32,10 +32,7 @@ func Retarget(g domain.Goal, e goals.Evaluation, p Pace, base string, rates curr
 	if err != nil {
 		return time.Time{}, false
 	}
-	if g.IsPaused(now) {
-		now = g.PausedUntil
-	}
-	return goals.WorkableDate(e.Coverage.Remaining.Amount, fair.Amount, now)
+	return goals.WorkableDate(e.Coverage.Remaining.Amount, fair.Amount, goals.SavingFrom(g, now))
 }
 
 // BuildRow evaluates progress once and computes an optional growth projection.
@@ -45,18 +42,12 @@ func BuildRow(g domain.Goal, tasks goals.TaskSummary, rates currency.Rates, now 
 	if !g.IsFinancial() || r.Evaluation.Err != nil || g.ExpectedReturnBips <= 0 || r.Evaluation.Complete {
 		return r
 	}
-	monthly := r.Evaluation.MonthlyNeeded
-	if !r.Evaluation.HasMonthlyNeeded {
-		var err error
-		if g.MonthlyContribution.Amount == 0 {
-			monthly = money.Zero(g.TargetAmount.Currency)
-		} else {
-			monthly, err = rates.Convert(g.MonthlyContribution, g.TargetAmount.Currency)
-		}
-		if err != nil {
-			return r
-		}
+	// The amount the person plans, or what the target date asks for when there is no plan. Without
+	// either only the return moves the goal.
+	monthly, _, err := r.Evaluation.Assignment(g, rates)
+	if err != nil {
+		return r
 	}
-	r.Growth = goals.ProjectWithGrowth(r.Evaluation.Coverage.Covered.Amount, g.TargetAmount.Amount, monthly.Amount, g.ExpectedReturnBips, now)
+	r.Growth = goals.ProjectWithGrowth(r.Evaluation.Coverage.Covered.Amount, g.TargetAmount.Amount, monthly.Amount, g.ExpectedReturnBips, goals.SavingFrom(g, now))
 	return r
 }

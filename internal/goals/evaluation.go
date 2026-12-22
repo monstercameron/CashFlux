@@ -178,9 +178,7 @@ func coveragePace(g domain.Goal, c CoverageEvaluation, now time.Time) Pace {
 }
 
 func monthlyNeededForRemaining(g domain.Goal, rem money.Money, from time.Time) (money.Money, bool) {
-	if g.IsPaused(from) {
-		from = g.PausedUntil
-	}
+	from = SavingFrom(g, from)
 	if g.TargetDate.IsZero() || !g.TargetDate.After(from) || rem.Amount <= 0 {
 		return money.Money{}, false
 	}

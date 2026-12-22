@@ -14,7 +14,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalhistory"
-	"github.com/monstercameron/CashFlux/internal/goalinterest"
 	goalsvc "github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/goaltrajectory"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -120,7 +119,10 @@ func assertGoalDetailServiceParity(t *testing.T, f *render.Fixture, app *appstat
 	if err != nil || !ok {
 		t.Fatalf("bad fixture monthly: %v %v", ok, err)
 	}
-	interest := goalinterest.Project(e.Coverage.Covered.Amount, monthly.Amount, g.TargetAmount.Amount, apy)
+	interest, _, ok, err := e.ProjectWithYield(g, monthly, apy, now)
+	if err != nil || !ok {
+		t.Fatalf("the fixture's goal is not reached: %v %v", ok, err)
+	}
 	interestText := uistate.T("goals.interestEta", fmtMoney(monthly), fmt.Sprintf("%g%%", apy), fmtMoney(g.TargetAmount), interest.Months)
 	if node := byTestID(f, "span", "goal-interest-eta-"+g.ID); node == nil || !strings.Contains(node.Text(), interestText) {
 		t.Fatalf("expanded interest differs from service: %s want %s", f.Text(), interestText)

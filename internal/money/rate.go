@@ -114,6 +114,40 @@ func (r Rate) Pow(n int) (Rate, error) {
 	return Rate{num: new(big.Int).Exp(r.num, power, nil), den: new(big.Int).Exp(r.den, power, nil)}, nil
 }
 
+// rootPlaces is how many decimals Root keeps. On the largest amount that fits in int64 the missing
+// part is less than a millionth of a minor unit.
+const rootPlaces = 30
+
+// Root returns the rate that gives r when it is multiplied by itself n times, cut after 30 decimals:
+// the monthly growth for a yearly one is Root(12). formal/lean/CashFlux/SavingGrowth.lean proves
+// that its power is not above r, and that one more unit in the last decimal would be.
+func (r Rate) Root(n int) (Rate, error) {
+	if n < 1 || r.Sign() < 0 {
+		return Rate{}, fmt.Errorf("%w: root %d", ErrInvalidRate, n)
+	}
+	if r.Sign() == 0 || n == 1 {
+		return r, nil
+	}
+	size := new(big.Int).Mul(r.num, powerOfTen(rootPlaces*n))
+	size.Quo(size, r.den)
+	if size.Sign() == 0 {
+		return Rate{}, nil
+	}
+	// Newton's method from above: it falls until it reaches the whole root and then stops.
+	degree, less := big.NewInt(int64(n)), big.NewInt(int64(n-1))
+	root := new(big.Int).Lsh(big.NewInt(1), uint(size.BitLen()/n+1)) // #nosec G115 -- a length is not negative
+	for {
+		next := new(big.Int).Exp(root, less, nil)
+		next.Quo(size, next)
+		next.Add(next, new(big.Int).Mul(root, less))
+		next.Quo(next, degree)
+		if next.Cmp(root) >= 0 {
+			return Rate{num: root, den: powerOfTen(rootPlaces)}, nil
+		}
+		root = next
+	}
+}
+
 // Mul returns r×s, exactly.
 func (r Rate) Mul(s Rate) Rate {
 	if r.Sign() == 0 || s.Sign() == 0 {

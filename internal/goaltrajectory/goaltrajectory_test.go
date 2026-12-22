@@ -241,3 +241,23 @@ func TestRealTargetRefusesAnUnusableRate(t *testing.T) {
 		t.Error("an impossible rate produced a figure")
 	}
 }
+
+func TestAPauseMovesTheFirstAmount(t *testing.T) {
+	now := time.Date(2026, time.January, 31, 0, 0, 0, 0, time.UTC)
+	in := Input{TargetMinor: 30_000, MonthlyMinor: 10_000, Start: now}
+	if got := Project(in); got.MonthsToGoal != 2 || !got.ProjectedDate.Equal(time.Date(2026, time.March, 31, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("three amounts from 31 January: %+v", got)
+	}
+	in.PausedUntil = time.Date(2026, time.April, 30, 0, 0, 0, 0, time.UTC)
+	got := Project(in)
+	if got.MonthsToGoal != 5 || !got.ProjectedDate.Equal(time.Date(2026, time.June, 30, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("after a pause until 30 April: %+v", got)
+	}
+	if first := got.Series[1]; first.BalanceMinor != 10_000 || first.Month.Before(in.PausedUntil) {
+		t.Errorf("something is saved during the pause: %+v", got.Series)
+	}
+	in.PausedUntil = now.AddDate(0, -1, 0)
+	if got := Project(in); got.MonthsToGoal != 2 {
+		t.Errorf("a pause that is over still counts: %+v", got)
+	}
+}

@@ -4,6 +4,7 @@ package money
 
 import (
 	"bufio"
+	"math/big"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -11,7 +12,7 @@ import (
 	"testing"
 )
 
-// vectors calls check with the fields of each line of a file written by formal/lean/generate/Core.lean.
+// vectors calls check with the fields of each line of a file written by formal/lean/generate.
 // The Lean definitions behind those files are the ones whose properties are proved.
 func vectors(t *testing.T, name string, fields int, check func(fields []string)) {
 	t.Helper()
@@ -78,6 +79,27 @@ func TestAllocateMatchesTheProvedModel(t *testing.T) {
 					break
 				}
 			}
+		}
+	})
+}
+
+func TestRootMatchesTheProvedModel(t *testing.T) {
+	vectors(t, "root.tsv", 4, func(fields []string) {
+		v := integers(t, fields[:3]...)
+		rate, err := NewRate(v[0], v[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		root, err := rate.Root(int(v[2]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := new(big.Int)
+		if root.Sign() != 0 {
+			got.Mul(root.num, powerOfTen(rootPlaces)).Quo(got, root.den)
+		}
+		if got.String() != fields[3] {
+			t.Errorf("root %d of %d/%d = %s, the model says %s", v[2], v[0], v[1], got, fields[3])
 		}
 	})
 }

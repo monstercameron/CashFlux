@@ -71,9 +71,7 @@ func (e Evaluation) Project(g domain.Goal, monthly money.Money, from time.Time) 
 	if monthly.Amount <= 0 {
 		return time.Time{}, false, nil
 	}
-	if g.IsPaused(from) {
-		from = g.PausedUntil
-	}
+	from = SavingFrom(g, from)
 	payments := rem / monthly.Amount
 	if rem%monthly.Amount != 0 {
 		payments++
@@ -82,7 +80,7 @@ func (e Evaluation) Project(g domain.Goal, monthly money.Money, from time.Time) 
 	if payments > maxWorkableMonths {
 		return time.Time{}, false, nil
 	}
-	return dateutil.AddMonths(from, int(payments)-1), true, nil
+	return dateutil.AddMonthsClamped(from, int(payments)-1), true, nil
 }
 
 // SliderRange sizes a contribution planner from known coverage without creating

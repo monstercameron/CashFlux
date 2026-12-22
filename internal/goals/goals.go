@@ -100,9 +100,7 @@ func Project(goal domain.Goal, monthly money.Money, from time.Time) (date time.T
 	// Pause honesty (#65): a paused goal contributes nothing until PausedUntil,
 	// so the amortization starts THERE — projecting from `from` while paused
 	// showed a landing date the pause makes impossible.
-	if goal.IsPaused(from) {
-		from = goal.PausedUntil
-	}
+	from = SavingFrom(goal, from)
 	// Contributions land during the CURRENT month first (the same convention
 	// MonthlyNeeded amortizes with — its month count includes this month), so
 	// the Nth and final payment happens in month N-1. Projecting the first
@@ -112,7 +110,7 @@ func Project(goal domain.Goal, monthly money.Money, from time.Time) (date time.T
 	if rem.Amount%monthly.Amount != 0 {
 		payments++
 	}
-	return dateutil.AddMonths(from, payments-1), true, nil
+	return dateutil.AddMonthsClamped(from, payments-1), true, nil
 }
 
 // MonthlyNeeded returns the contribution per remaining month required to reach the
@@ -130,9 +128,7 @@ func MonthlyNeeded(goal domain.Goal, from time.Time) (money.Money, bool, error) 
 	// "needed / mo" undercounts what resuming will actually require. A pause
 	// extending past the target date leaves no contributing months at all, so
 	// the shifted `from` falls through the next check to ok=false.
-	if goal.IsPaused(from) {
-		from = goal.PausedUntil
-	}
+	from = SavingFrom(goal, from)
 	if goal.TargetDate.IsZero() || !goal.TargetDate.After(from) {
 		return money.Money{}, false, nil
 	}

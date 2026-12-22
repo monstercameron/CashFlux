@@ -56,7 +56,7 @@ func ComputePauseCost(goal domain.Goal, monthly money.Money, from time.Time, mon
 		base = goal.TargetDate
 	}
 	cost.Original = base
-	cost.Shifted = dateutil.AddMonths(base, months)
+	cost.Shifted = dateutil.AddMonthsClamped(base, months)
 	cost.HasFinish = true
 	return cost, nil
 }
@@ -69,5 +69,5 @@ func PausedUntilFrom(from time.Time, months int) time.Time {
 	if months <= 0 {
 		return time.Time{}
 	}
-	return dateutil.AddMonths(from, months)
+	return dateutil.AddMonthsClamped(from, months)
 }

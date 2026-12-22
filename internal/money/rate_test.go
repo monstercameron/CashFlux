@@ -158,3 +158,26 @@ func TestRateSumsAndPowers(t *testing.T) {
 		}
 	}
 }
+
+func TestRootRefusesWhatHasNone(t *testing.T) {
+	loss, err := NewRate(-1, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loss.Root(3); !errors.Is(err, ErrInvalidRate) {
+		t.Errorf("the root of a negative rate: %v", err)
+	}
+	if _, err := (Rate{}).Root(0); !errors.Is(err, ErrInvalidRate) {
+		t.Errorf("root 0: %v", err)
+	}
+	if zero, err := (Rate{}).Root(12); err != nil || zero.Sign() != 0 {
+		t.Errorf("the root of 0 = %v, %v", zero, err)
+	}
+	tiny, err := RateOf(1e-300)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if none, err := tiny.Root(2); err != nil || none.Sign() != 0 {
+		t.Errorf("a root below the last decimal = %v, %v", none, err)
+	}
+}

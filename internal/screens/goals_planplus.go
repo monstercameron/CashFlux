@@ -12,10 +12,8 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/emergencyfund"
-	"github.com/monstercameron/CashFlux/internal/goalinterest"
 	goalsvc "github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -229,50 +227,27 @@ func goalContribSlider(props goalSliderProps) ui.Node {
 	)
 }
 
-// planFinish projects a goal's finish date at a monthly contribution. When the
-// goal draws on an APY-bearing account (GL2), it uses the compounding projector
-// (goalinterest) so interest pulls the date in; otherwise it uses the linear
-// slider math. It returns hasFinish=false when no finish can be projected.
-func planFinish(app *appstate.App, g domain.Goal, monthlyMinor int64, now time.Time) (time.Time, bool) {
-	evaluation := goalsvc.EvaluateGoal(g, goalsvc.TaskSummary{}, goalRates(app), now)
-	return planFinishEvaluated(evaluation, goalLinkedAPY(app, g), g, monthlyMinor, now)
-}
-
+// planFinishEvaluated is when a goal is reached with a monthly amount, with the yield of the account
+// it is in when there is one. It returns false when it is not reached or not known.
 func planFinishEvaluated(evaluation goalsvc.Evaluation, apy float64, g domain.Goal, monthlyMinor int64, now time.Time) (time.Time, bool) {
 	if evaluation.Err != nil {
 		return time.Time{}, false
 	}
 	if apy > 0 {
-		p := goalinterest.Project(evaluation.Coverage.Covered.Amount, monthlyMinor, g.TargetAmount.Amount, apy)
-		if !p.Reached {
-			return time.Time{}, false
-		}
-		return dateutil.AddMonths(now, p.Months), true
+		_, finish, ok, err := evaluation.ProjectWithYield(g, money.New(monthlyMinor, g.TargetAmount.Currency), apy, now)
+		return finish, ok && err == nil
 	}
 	finish, has, _ := evaluation.Project(g, money.New(monthlyMinor, g.TargetAmount.Currency), now)
 	return finish, has
 }
 
-// goalLinkedAPY returns the highest APY among the goal's linked accounts (0 when
-// none is APY-bearing), so the finish projection compounds when it should.
+// goalLinkedAPY is the yield the goal card shows (goals.LinkedYield), or 0 without one.
 func goalLinkedAPY(app *appstate.App, g domain.Goal) float64 {
 	if app == nil {
 		return 0
 	}
-	linked := map[string]bool{}
-	for _, id := range g.LinkedAccountIDs() {
-		linked[id] = true
-	}
-	if len(linked) == 0 {
-		return 0
-	}
-	var best float64
-	for _, a := range app.Accounts() {
-		if linked[a.ID] && a.APY > best {
-			best = a.APY
-		}
-	}
-	return best
+	apy, _ := goalsvc.LinkedYield(g, app.Accounts())
+	return apy
 }
 
 // --- GL5: shared-goal pledge split-bar -------------------------------------------

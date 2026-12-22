@@ -114,7 +114,7 @@ func computeGoalCompareStats(g domain.Goal, now time.Time, rates currency.Rates)
 		st.monthly, st.monthlySource, st.hasMonthly = m, src, true
 		res := goaltrajectory.Project(goaltrajectory.Input{
 			CurrentMinor: covered, TargetMinor: g.TargetAmount.Amount,
-			MonthlyMinor: m.Amount, Start: now, TargetDate: g.TargetDate,
+			MonthlyMinor: m.Amount, Start: now, TargetDate: g.TargetDate, PausedUntil: g.PausedUntil,
 		})
 		st.projected, st.reachable = res.ProjectedDate, res.Reachable
 	}

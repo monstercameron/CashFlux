@@ -36,6 +36,7 @@ type Input struct {
 	MonthlyMinor int64
 	Start        time.Time
 	TargetDate   time.Time // zero = none
+	PausedUntil  time.Time // nothing is saved before this day; zero = no pause
 	MaxMonths    int
 }
 
@@ -99,13 +100,18 @@ func Project(in Input) Result {
 		}
 		series := make([]Point, 0, horizon+1)
 		for m := 0; m <= horizon; m++ {
-			series = append(series, Point{Month: dateutil.AddMonths(in.Start, m), BalanceMinor: in.CurrentMinor})
+			series = append(series, Point{Month: dateutil.AddMonthsClamped(in.Start, m), BalanceMinor: in.CurrentMinor})
 		}
 		return Result{Series: series, Reachable: false}
 	}
 
 	// Positive contribution: accrue month by month until the target is reached or
-	// the cap is hit. Month zero seeds the current balance.
+	// the cap is hit. Month zero seeds the current balance. A pause moves the first
+	// amount to its end.
+	first := in.Start
+	if in.PausedUntil.After(first) {
+		first = in.PausedUntil
+	}
 	series := make([]Point, 0, 16)
 	series = append(series, Point{Month: in.Start, BalanceMinor: in.CurrentMinor})
 	bal := in.CurrentMinor
@@ -113,7 +119,7 @@ func Project(in Input) Result {
 	reachable := false
 	for m := 1; m <= maxMonths; m++ {
 		bal += in.MonthlyMinor
-		series = append(series, Point{Month: dateutil.AddMonths(in.Start, m), BalanceMinor: bal})
+		series = append(series, Point{Month: dateutil.AddMonthsClamped(first, m), BalanceMinor: bal})
 		if bal >= in.TargetMinor {
 			// Contributions land during the CURRENT month first (the goals
 			// package's MonthlyNeeded convention), so the m-th payment — the
@@ -126,9 +132,10 @@ func Project(in Input) Result {
 		}
 	}
 
-	res := Result{Series: series, MonthsToGoal: monthsToGoal, Reachable: reachable}
+	res := Result{Series: series, Reachable: reachable}
 	if reachable {
-		res.ProjectedDate = dateutil.AddMonths(in.Start, monthsToGoal)
+		res.ProjectedDate = dateutil.AddMonthsClamped(first, monthsToGoal)
+		res.MonthsToGoal = monthIndex(res.ProjectedDate) - monthIndex(in.Start)
 	}
 	return res
 }

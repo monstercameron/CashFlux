@@ -41,6 +41,28 @@ func TestBuildRowForeignCoverageMatchesFundingAndLifecycle(t *testing.T) {
 	}
 }
 
+// The projected date follows from what is planned. It does not suppose that whatever the target date
+// asks for is being saved.
+func TestGrowthUsesThePlannedAmount(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	rates := currency.Rates{Base: "USD"}
+	g := goal("growth", "USD", 0, 12_000_000)
+	g.TargetDate, g.ExpectedReturnBips = now.AddDate(10, 0, 0), 500
+	g.MonthlyContribution = money.New(10_000, "USD")
+	r := BuildRow(g, goals.TaskSummary{}, rates, now)
+	if want := goals.ProjectWithGrowth(0, 12_000_000, 10_000, 500, now); r.Growth != want || !r.Growth.Date.After(g.TargetDate) {
+		t.Errorf("100 a month towards 120,000 by %v: %+v, want %+v", g.TargetDate, r.Growth, want)
+	}
+	// A return never makes a goal later than saving alone, and a pause moves both.
+	g = goal("paused", "USD", 0, 120_000)
+	g.MonthlyContribution, g.ExpectedReturnBips, g.PausedUntil = money.New(10_000, "USD"), 1, now.AddDate(0, 6, 0)
+	r = BuildRow(g, goals.TaskSummary{}, rates, now)
+	plain, ok, err := r.Evaluation.Project(g, g.MonthlyContribution, now)
+	if err != nil || !ok || !r.Growth.Date.Equal(plain) {
+		t.Errorf("a paused goal: %v with a return, %v without (%v %v)", r.Growth.Date, plain, ok, err)
+	}
+}
+
 func TestBuildRowSharesChecklistProgressAndPreview(t *testing.T) {
 	g := domain.Goal{ID: "g", Name: "Checklist", Kind: domain.GoalKindChecklist}
 	tasks := []domain.Task{{ID: "done", RelatedType: domain.RelatedGoal, RelatedID: "g", Status: domain.StatusDone}, {ID: "open", RelatedType: domain.RelatedGoal, RelatedID: "g", Status: domain.StatusOpen}, {ID: "unrelated", Status: domain.StatusDone}}
