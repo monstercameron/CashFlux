@@ -19,6 +19,10 @@ type Debt struct {
 	Balance    int64
 	AprPercent float64
 	MinPayment int64
+	// Ahead was already paid toward the payment of the first month, and is not in Balance any more. It
+	// counts toward the minimum and the budget of that month. The other debts get their minimums even
+	// when it was more than the budget.
+	Ahead int64
 }
 
 // Strategy chooses which debt receives the extra payment first.
@@ -51,7 +55,12 @@ type DebtOutcome struct {
 	Month int
 	// Interest and Paid are what it costs; Paid is its balance plus Interest.
 	Interest, Paid int64
+	// Rows are its months, up to the one in which it is paid off.
+	Rows []DebtMonth
 }
+
+// DebtMonth is what a plan does with one debt in one month. Left is what is owed after it.
+type DebtMonth struct{ Interest, Paid, Left int64 }
 
 // BuildPlan simulates clearing several debts together using the classic debt
 // snowball/avalanche method: every month each debt accrues interest and is paid
@@ -82,56 +91,36 @@ func BuildPlanChecked(debts []Debt, extra int64, strategy Strategy) (Plan, bool,
 	if extra < 0 {
 		return Plan{}, false, nil
 	}
-	budget, owed := extra, int64(0)
-	var active []owing
-	for _, d := range debts {
-		var err error
-		if budget, err = money.Add(budget, max(0, d.MinPayment)); err != nil {
-			return fail("monthly budget", err)
-		}
-		if d.Balance <= 0 {
-			continue // nothing owed, so it is not part of the plan
-		}
-		if owed, err = money.Add(owed, d.Balance); err != nil {
-			return fail("opening balances", err)
-		}
-		rate, err := monthlyRate(d.AprPercent)
-		if err != nil {
-			return Plan{}, false, err
-		}
-		active = append(active, owing{Debt: d, rate: rate, outcome: DebtOutcome{ID: d.ID, Name: d.Name}})
+	run, err := newRun(debts, extra, strategy)
+	if err != nil {
+		return Plan{}, false, err
 	}
-	if len(active) == 0 {
+	if len(run.active) == 0 {
 		return Plan{}, true, nil
 	}
-	if budget <= 0 {
+	if run.budget <= 0 {
 		return Plan{}, false, nil
 	}
-
 	var plan Plan
-	for month := 1; month <= MaxPaymentMonths && owed > 0; month++ {
-		next, err := payMonth(active, budget, strategy)
-		if err != nil && month == 1 {
+	for run.month < MaxPaymentMonths && run.owed > 0 {
+		cleared, err := run.next()
+		if err != nil && run.month == 1 {
 			return fail("first month", err)
 		}
 		if err != nil {
 			return Plan{}, false, nil // the debts grow beyond any amount, so the budget never clears them
 		}
-		for i := range active {
-			if d := &active[i]; d.Balance == 0 && d.outcome.Month == 0 {
-				d.outcome.Month = month
-				plan.Order = append(plan.Order, d.Name)
-				plan.ClearedMonths = append(plan.ClearedMonths, month)
-			}
+		for _, name := range cleared {
+			plan.Order = append(plan.Order, name)
+			plan.ClearedMonths = append(plan.ClearedMonths, run.month)
 		}
-		owed = next
-		plan.Months = month
-		plan.Schedule = append(plan.Schedule, owed)
+		plan.Months = run.month
+		plan.Schedule = append(plan.Schedule, run.owed)
 	}
-	if owed > 0 {
+	if run.owed > 0 {
 		return Plan{}, false, nil
 	}
-	for _, d := range active {
+	for _, d := range run.active {
 		var err error
 		if plan.TotalInterest, err = money.Add(plan.TotalInterest, d.outcome.Interest); err != nil {
 			return fail("total interest", err)
@@ -144,22 +133,125 @@ func BuildPlanChecked(debts []Debt, extra int64, strategy Strategy) (Plan, bool,
 	return plan, true, nil
 }
 
+// Months returns what a plan does with each debt that is owed in its first months, also when the plan
+// never ends. The rows of a debt stop when it is paid off.
+func Months(debts []Debt, extra int64, strategy Strategy, months int) ([]DebtOutcome, error) {
+	run, err := newRun(debts, max(0, extra), strategy)
+	if err != nil {
+		return nil, err
+	}
+	for run.month < months && run.owed > 0 {
+		if _, err := run.next(); err != nil {
+			return nil, fmt.Errorf("payoff month %d: %w", run.month, err)
+		}
+	}
+	out := make([]DebtOutcome, len(run.active))
+	for i, d := range run.active {
+		out[i] = d.outcome
+	}
+	return out, nil
+}
+
+// run is a plan on its way.
+type run struct {
+	strategy Strategy
+	active   []owing
+	// budget is the money of each month, and first that of the first one.
+	budget, first int64
+	month         int
+	owed          int64
+}
+
+func newRun(debts []Debt, extra int64, strategy Strategy) (*run, error) {
+	fail := func(operation string, err error) (*run, error) {
+		return nil, fmt.Errorf("payoff %s: %w", operation, err)
+	}
+	r := &run{strategy: strategy, budget: extra}
+	for _, d := range debts {
+		var err error
+		if r.budget, err = money.Add(r.budget, max(0, d.MinPayment)); err != nil {
+			return fail("monthly budget", err)
+		}
+		if d.Balance <= 0 {
+			continue // nothing owed, so it is not part of the plan
+		}
+		if r.owed, err = money.Add(r.owed, d.Balance); err != nil {
+			return fail("opening balances", err)
+		}
+		rate, err := monthlyRate(d.AprPercent)
+		if err != nil {
+			return nil, err
+		}
+		r.active = append(r.active, owing{Debt: d, rate: rate, outcome: DebtOutcome{ID: d.ID, Name: d.Name}})
+	}
+	r.first = r.budget
+	for _, d := range debts {
+		r.first = max(0, r.first-max(0, d.Ahead))
+	}
+	least := int64(0) // what the first month needs all the same; part of the budget, so it fits
+	for i := range r.active {
+		least += r.active[i].least(true)
+	}
+	r.first = max(r.first, least)
+	return r, nil
+}
+
+// next pays a month and returns the names of the debts it paid off.
+func (r *run) next() ([]string, error) {
+	r.month++
+	budget := r.budget
+	if r.month == 1 {
+		budget = r.first
+	}
+	owed, err := payMonth(r.active, budget, r.strategy, r.month == 1)
+	if err != nil {
+		return nil, err
+	}
+	var cleared []string
+	for i := range r.active {
+		d := &r.active[i]
+		if d.outcome.Month > 0 {
+			continue
+		}
+		d.row.Left = d.Balance
+		d.outcome.Rows = append(d.outcome.Rows, d.row)
+		if d.Balance == 0 {
+			d.outcome.Month = r.month
+			cleared = append(cleared, d.Name)
+		}
+	}
+	r.owed = owed
+	return cleared, nil
+}
+
 // owing is a debt while the plan runs. Balance goes down to zero.
 type owing struct {
 	Debt
 	rate    money.Rate
 	outcome DebtOutcome
+	row     DebtMonth // of the month that is being paid
+}
+
+// least is the minimum payment. In the first month what was paid ahead is off it.
+func (d *owing) least(first bool) int64 {
+	least := max(0, d.MinPayment)
+	if first {
+		least = max(0, least-max(0, d.Ahead))
+	}
+	return least
 }
 
 func (d *owing) pay(amount int64) (err error) {
 	d.Balance -= amount
+	d.row.Paid += amount // never more than the balance, which fits
 	d.outcome.Paid, err = money.Add(d.outcome.Paid, amount)
 	return err
 }
 
 // payMonth adds a month's interest to each debt, pays each its minimum, and gives the rest of the
-// budget to one debt after another in the order of the strategy. It returns what is still owed.
-func payMonth(debts []owing, budget int64, strategy Strategy) (int64, error) {
+// budget to one debt after another in the order of the strategy. In the first month what was paid ahead
+// is off the minimums. It returns what is still owed.
+func payMonth(debts []owing, budget int64, strategy Strategy, first bool) (int64, error) {
 	for i := range debts {
 		d := &debts[i]
 		interest, err := d.rate.Of(d.Balance, money.RoundHalfAwayFromZero)
@@ -167,6 +259,7 @@ func payMonth(debts []owing, budget int64, strategy Strategy) (int64, error) {
 			d.Balance, err = money.Add(d.Balance, interest)
 		}
 		if err == nil {
+			d.row = DebtMonth{Interest: interest}
 			d.outcome.Interest, err = money.Add(d.outcome.Interest, interest)
 		}
 		if err != nil {
@@ -176,7 +269,7 @@ func payMonth(debts []owing, budget int64, strategy Strategy) (int64, error) {
 	order := make([]int, len(debts))
 	for i := range debts {
 		order[i] = i
-		pay := min(max(0, debts[i].MinPayment), debts[i].Balance, budget)
+		pay := min(debts[i].least(first), debts[i].Balance, budget)
 		budget -= pay
 		if err := debts[i].pay(pay); err != nil {
 			return 0, err
