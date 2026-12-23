@@ -162,6 +162,16 @@ func TestWhatMovesThePart(t *testing.T) {
 		}(), 5000, 0, 5000},
 		"found in an account": {with(domain.GoalMove{Kind: domain.GoalMoveLocated, Day: today, Amount: usd(500)}), 10000, 30000, 0},
 		"moves of last month": {with(domain.GoalMove{Kind: domain.GoalMoveOut, Day: date(2026, time.February, 2), Amount: usd(500)}), 10000, 30000, 0},
+		// A refund brought the goal close to its target: Needs is capped at ToGo, not Part.
+		"refund caps needs at what is left": {func() domain.Goal {
+			g := domain.Goal{
+				TargetAmount:        usd(10000),
+				MonthlyContribution: usd(2000),
+				Allocations:         []domain.GoalAllocation{{AccountID: "a", Amount: usd(9500)}},
+				Moves:               []domain.GoalMove{{Kind: domain.GoalMoveBack, Day: today, Amount: usd(2000)}},
+			}
+			return g
+		}(), 2000, 0, 500},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := of(t, tt.goal, today)

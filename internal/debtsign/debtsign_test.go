@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/debtsign"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -341,5 +342,35 @@ func TestLaterEditsStay(t *testing.T) {
 	in.Rows = append(slices.Delete(in.Rows, 1, 2), debtsign.Mark(row("new", 3, -5_00, typed), nil, in.Account))
 	if again := debtsign.Convert(in, debtsign.Undecided); again.Outcome != debtsign.Unchanged {
 		t.Errorf("%q: %v", again.Outcome, amounts(again.Rows))
+	}
+}
+
+func TestOtherCurrencyAsksAndLeavesAccountAlone(t *testing.T) {
+	foreign := row("fx", 5, -50_00, typed)
+	foreign.Amount = money.New(-50_00, "EUR")
+	in := debtsign.Records{Account: card(), Rows: []domain.Transaction{foreign}}
+	out := debtsign.Convert(in, debtsign.Undecided)
+	if out.Outcome != debtsign.Ask || out.Reason != debtsign.OtherCurrency || !reflect.DeepEqual(out.Records, in) {
+		t.Errorf("other currency: %+v", out)
+	}
+}
+
+func TestCrossCurrencyPaymentToleranceBoundary(t *testing.T) {
+	bank := domain.Account{ID: "bank", Name: "Bank", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "EUR"}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.0})}
+	debtPay := row("pay", 10, -100_00, typed)
+
+	// Exactly 5% difference (105 EUR vs 100 USD at parity) matches as a suspected payment.
+	atLimit := domain.Transaction{ID: "out-at", AccountID: "bank", Date: on(10), Amount: money.New(-105_00, "EUR")}
+	h := debtsign.Household{Accounts: []domain.Account{card(), bank}, Rows: []domain.Transaction{debtPay, atLimit}, Rates: rates}
+	if got := h.Payments(); !got["pay"] {
+		t.Errorf("exact 5%% cross-currency match not detected: %v", got)
+	}
+
+	// Just past 5% (105.01 EUR vs 100 USD) does not match as a payment.
+	pastLimit := domain.Transaction{ID: "out-past", AccountID: "bank", Date: on(10), Amount: money.New(-105_01, "EUR")}
+	h.Rows = []domain.Transaction{debtPay, pastLimit}
+	if got := h.Payments(); got["pay"] {
+		t.Errorf("cross-currency difference >5%% falsely detected as payment: %v", got)
 	}
 }
