@@ -123,7 +123,10 @@ func readScope(r kernel.Reader, now, today time.Time, view scope.ReportScope, st
 	f.everything = budgeting.NewNettedLedger(f.all, links)
 	f.transactions, f.ledger = f.all, f.everything
 	asked := lookback.Asked{}
-	if f.limited || len(f.accounts) != len(f.household) {
+	// Archived accounts stay out of f.accounts (active list, net worth, spendable cash),
+	// while an unscoped household view keeps their historical transactions in f.book and f.ledger
+	// so Home agrees with Reports and Budgets (#865).
+	if f.limited {
 		f.transactions = scope.ApplyScopeToTxns(f.all, ids)
 		f.ledger = budgeting.NettedLedger(scope.ApplyScopeToTxns(f.everything, ids))
 		asked.Account = func(id string) bool { return slices.Contains(ids, id) }

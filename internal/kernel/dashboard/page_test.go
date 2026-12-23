@@ -726,6 +726,43 @@ func TestEveryAccountIsArchived(t *testing.T) {
 	}
 }
 
+// Spending and income booked on an archived account still belong to the household's history on Home,
+// matching Reports and Budgets, while the archived account stays out of net worth and the account list (#865).
+func TestArchivedAccountTransactionsCountInMonth(t *testing.T) {
+	f := kerneltest.New(t)
+	api := dashboard.New(f.Kernel)
+	closed := account("closed", "USD", 500_00)
+	closed.Archived = true
+	kerneltest.Seed(t, f, kernel.Accounts, account("checking", "USD", 3000_00), closed)
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense})
+	archSpend := entry("arch-food", on(3, 6), -110_00, "food")
+	archSpend.AccountID = "closed"
+	kerneltest.Seed(t, f, kernel.Transactions,
+		entry("sal", on(3, 1), 2000_00, ""),
+		entry("active-food", on(3, 5), -60_00, "food"),
+		archSpend,
+	)
+	page, err := api.Page(t.Context(), dashboard.View{Tiles: map[string]widgetcfg.Config{
+		dashboard.TileMonth: nil, dashboard.TileBreakdown: nil, dashboard.TileAccounts: nil, dashboard.TileWorth: nil,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Tiles.Month.Spending.Amount != usd(170_00) {
+		t.Errorf("month spending = %v, want $170.00 (including archived account's $110.00)", page.Tiles.Month.Spending.Amount)
+	}
+	if page.Tiles.Breakdown.Total.Amount != usd(170_00) {
+		t.Errorf("breakdown total = %v, want $170.00", page.Tiles.Breakdown.Total.Amount)
+	}
+	if page.Tiles.Accounts.Total != 1 {
+		t.Errorf("active accounts = %d, want 1", page.Tiles.Accounts.Total)
+	}
+	// Net worth counts only the active checking account: 3000 + 2000 - 60 = 4940.
+	if page.Tiles.Worth.Net.Amount != usd(4940_00) {
+		t.Errorf("net worth = %v, want $4,940.00", page.Tiles.Worth.Net.Amount)
+	}
+}
+
 func TestWhatChangedInPlainKinds(t *testing.T) {
 	f, api := sample(t)
 	f.Store.Write(t, "appkv", "cashflux:visit:baseline", strconv.FormatInt(kerneltest.Now.AddDate(0, 0, -10).Unix(), 10))
