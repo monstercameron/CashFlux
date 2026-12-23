@@ -7,7 +7,6 @@ package uistate
 import (
 	"context"
 	"encoding/base64"
-	"errors"
 	"strings"
 	"time"
 
@@ -43,9 +42,11 @@ func picture(request documents.Request) bool { return strings.HasPrefix(request.
 
 func (f fileReader) Terms(_ context.Context, request documents.Request) (documents.Terms, error) {
 	pr := CurrentPrefs()
+	address, _ := aiprovider.Address(f.app.Settings().OpenAIBaseURL) // keyWorks says when it cannot be used
 	out := documents.Terms{Service: AIServiceName() + " " + f.model(), Through: documents.OwnKey}
 	if BackendAIActive(pr) {
-		out.Service, out.Through = pr.ServerURL, documents.Server
+		address = pr.ServerURL
+		out.Service, out.Through = address, documents.Server
 	}
 	mime := ""
 	if request.Ask == documents.AskRead {
@@ -63,7 +64,7 @@ func (f fileReader) Terms(_ context.Context, request documents.Request) (documen
 		out.Blocked = documents.BlockedKey
 	case limit > 0 && f.app.AISpendThisMonth().CostUSD >= limit:
 		out.Blocked = documents.BlockedLimit
-	case onlineReady && !onlineAtom.Get():
+	case !reachable(!onlineReady || onlineAtom.Get(), address):
 		out.Blocked = documents.BlockedOffline
 	}
 	return out, nil
@@ -87,7 +88,7 @@ func (f fileReader) Send(ctx context.Context, request documents.Request) (string
 		f.app.RecordAISpend("import", model, usage)
 		answers <- answer{text: text}
 	}
-	failed := func(message string) { answers <- answer{err: sendingError(message)} }
+	failed := func(why ai.Failure) { answers <- answer{err: sendingError(why)} }
 	cancel := f.send(request, model, done, failed)
 	late := time.NewTimer(answerWithin)
 	defer late.Stop()
@@ -99,11 +100,11 @@ func (f fileReader) Send(ctx context.Context, request documents.Request) (string
 		return "", ctx.Err()
 	case <-late.C:
 		cancel()
-		return "", documents.ErrOffline
+		return "", documents.ErrBusy
 	}
 }
 
-func (f fileReader) send(request documents.Request, model string, done func(string, ai.Usage), failed func(string)) func() {
+func (f fileReader) send(request documents.Request, model string, done func(string, ai.Usage), failed func(ai.Failure)) func() {
 	const answer = "Return the JSON object."
 	pr, key, options := CurrentPrefs(), f.app.Settings().OpenAIKey, importai.RequestOptions(model)
 	server, token := BackendAIActive(pr), EffectiveServerToken(pr.ServerToken)
@@ -112,27 +113,13 @@ func (f fileReader) send(request documents.Request, model string, done func(stri
 	case request.Ask == documents.AskCategories:
 		messages := []ai.Message{{Role: "system", Content: request.Instruction}, {Role: "user", Content: request.Texts}}
 		if server {
-			return ai.SendProxyChat(pr.ServerURL, token, model, messages, options.Temperature, done, failed)
+			return ai.AskProxy(pr.ServerURL, token, model, messages, options.Temperature, done, failed)
 		}
-		return ai.SendStructuredChat(key, model, messages, options, "categories", request.Schema, done, failed)
+		return ai.AskStructured(key, model, messages, options, "categories", request.Schema, done, failed)
 	case picture(request) && server:
-		return ai.SendProxyStructuredVisionChat(pr.ServerURL, token, model, request.Instruction, answer, data, options.Temperature, "document", request.Schema, done, failed)
+		return ai.AskProxyAboutPicture(pr.ServerURL, token, model, request.Instruction, answer, data, options.Temperature, "document", request.Schema, done, failed)
 	case picture(request):
-		return ai.SendStructuredVisionChatWithOptions(key, model, request.Instruction, answer, data, options, "document", request.Schema, done, failed)
+		return ai.AskAboutPicture(key, model, request.Instruction, answer, data, options, "document", request.Schema, done, failed)
 	}
-	return ai.SendStructuredFileChatWithOptions(key, model, request.Instruction, answer, request.Name, data, options, "document", request.Schema, done, failed)
-}
-
-// sendingError sorts the messages of the service by what a person can do about them.
-func sendingError(message string) error {
-	low := strings.ToLower(message)
-	switch {
-	case strings.Contains(low, "api key"), strings.Contains(low, "your key"), strings.Contains(low, "token are required"):
-		return documents.ErrKey
-	case strings.Contains(low, "couldn't reach"), strings.Contains(low, "couldn't start"):
-		return documents.ErrOffline
-	case strings.Contains(low, "quota"), strings.Contains(low, "rate-limiting"):
-		return documents.ErrLimit
-	}
-	return errors.New(message)
+	return ai.AskAboutFile(key, model, request.Instruction, answer, request.Name, data, options, "document", request.Schema, done, failed)
 }
