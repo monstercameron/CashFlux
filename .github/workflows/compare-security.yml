@@ -13,9 +13,10 @@ defaults:
     shell: "bash {0}" # without -e: every line runs, and the summary tells what failed
 env:
   NAMED: >-
-    TestAStartKeepsEveryValueOfTheDevice TestChangesForOthersHaveNothingOfTheDevice TestAWorkspaceFromAFileGetsTheAIAddressOfTheDevice
-    TestABackupKeepsWhatEachWorkspaceHasOfTheDevice TestARestoreKeepsTheConnections TestChangesOfOthersKeepTheValuesOfTheDevice
-    TestSignInStaysAtItsAddress TestBuyingStaysAtItsAddress TestOneWayOut
+    TestAHouseholdIsSentWithoutWhatBelongsToTheDevice TestOfDevice TestARestoreKeepsTheConnections TestSupersededTabRefusesV2Sync
+    TestAFontIsOnlyTheDataInItsValue TestTheNameOfAFontIsOnlyAName TestABannerLoadsNothingFromElsewhere TestTheColorsOfAThemeAreOnlyColors
+    TestChosenFontsAndBannersStillWork TestFontNamesInAThemeStayAsTheyAre TestCheckSavedKeepsWhatCanBeUsed TestCheckSavedTakesTheRestOut
+    TestImportsTakeOverOnlyALookThatCanBeUsed TestAWorkspaceFromAFileBringsOnlyALookThatCanBeUsed TestASavedLookIsCheckedWhenItIsRead
 jobs:
   native:
     name: native ${{ matrix.ref }}
@@ -25,7 +26,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        ref: [fix/main-device-values, fix/main-server-redirects, fix/main-file-limits]
+        ref: [fix/main-device-values, fix/main-appearance-values]
     steps:
       - uses: actions/checkout@v7
         with: { path: tools }
@@ -57,8 +58,10 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        ref: [fix/main-device-values]
-        package: [app, screens, uistate]
+        ref: [fix/main-device-values, fix/main-appearance-values]
+        package: [app, uistate]
+        include:
+          - { ref: fix/main-appearance-values, package: screens }
     steps:
       - uses: actions/checkout@v7
         with: { path: tools }
@@ -88,11 +91,21 @@ jobs:
         with: { go-version-file: src/go.mod, cache-dependency-path: src/go.sum }
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
-      - name: Device values, app
+      - name: Device values
         working-directory: src
         run: |
           git checkout -q --detach origin/fix/main-device-values
-          sed -i 's/^\tenv.Datasets = datasets$/\t_ = datasets/' internal/app/backupall.go
-          sed -i 's/app.SaveChangesOfOthers(changes)/app.Store().ReplayChanges(changes)/' internal/app/sync_v2_adapter.go
+          sed -i 's/if e.cfg.HouseholdForOthers == nil {/if e != nil {/' internal/syncengine/engine.go
+          sed -i 's/return a.ExportJSON()$/return a.ExportJSONRedacted()/' internal/app/sync_v2_adapter.go
+          sed -i 's/prefs.WithConnectionOf(env.Appearance.Prefs, lsGet(prefsKey))/prefs.WithoutConnection(env.Appearance.Prefs)/' internal/app/backupall.go
           git diff
-          bash ../tools/tools/compare/wasm.sh -run 'TestARestoreKeepsTheConnections|TestChangesOfOthersKeepTheValuesOfTheDevice' ./internal/app/ 2>&1 | python3 ../tools/tools/compare/summary.py
+          go test -json -run TestAHouseholdIsSent ./internal/syncengine 2>&1 | python3 ../tools/tools/compare/summary.py
+          bash ../tools/tools/compare/wasm.sh -run 'TestARestoreKeepsTheConnections|TestSupersededTabRefusesV2Sync' ./internal/app/ 2>&1 | python3 ../tools/tools/compare/summary.py
+      - name: Appearance
+        if: always()
+        working-directory: src
+        run: |
+          git reset -q --hard; git checkout -q --detach origin/fix/main-appearance-values
+          git checkout origin/main -- internal/theme/font.go internal/theme/image.go internal/theme/theme.go internal/uistate/fonts.go internal/uistate/banner.go internal/uistate/theme.go internal/appstate/artifact_ops.go internal/app/prefsredact.go internal/app/backupall.go
+          go test -json -run 'Font|Banner|Look|Theme|Saved' ./internal/theme ./internal/appstate ./internal/app 2>&1 | python3 ../tools/tools/compare/summary.py
+          bash ../tools/tools/compare/wasm.sh -run TestASavedLook ./internal/uistate/ 2>&1 | python3 ../tools/tools/compare/summary.py
