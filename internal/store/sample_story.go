@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/samplepicture"
 )
 
 // sampleStory reads the figures for the texts and tables of the sample from its own ledger, so that
@@ -82,14 +83,15 @@ func (s sampleStory) shop(income, costs string) []domain.Artifact {
 		profit = append(profit, []string{label, sampleDollars(in), sampleDollars(out - software), sampleDollars(software), sampleDollars(in - out)})
 	}
 	made := s.date(2026, time.July, 1)
+	cents := func(v float64) string { return fmt.Sprintf("$%.2f", v) }
 	percent := func(v float64) string { return fmt.Sprintf("%.0f%%", v) }
 	return []domain.Artifact{
 		sampleTable("art-shop-sales", "shop-sales-by-month.csv", made, []string{"Month", "Revenue", "Orders", "Net"}, sales),
 		sampleTable("art-shop-pnl", "shop-pnl.csv", made, []string{"Month", "Revenue", "Supplies & shipping", "Software", "Net"}, profit),
-		samplePicture("art-shop-rev", "shop-revenue.svg", made, svgBarChart("Shop revenue by month", "#10b981", short, revenue, dollarsLab)),
-		samplePicture("art-shop-orders", "shop-orders.svg", made, svgBarChart("Orders per month", "#22d3ee", short, orders, intLab)),
-		samplePicture("art-shop-aov", "shop-aov.svg", made, svgLineChart("Avg order value", "#f59e0b", short, value, dollarsLab)),
-		samplePicture("art-shop-margin", "shop-margin.svg", made, svgLineChart("Net margin %", "#10b981", short, margin, percent)),
+		samplePicture("art-shop-rev", "shop-revenue.png", made, samplepicture.Bars("Shop revenue by month", 0x10b981, samplePoints(short, revenue, dollarsLab))),
+		samplePicture("art-shop-orders", "shop-orders.png", made, samplepicture.Bars("Orders per month", 0x22d3ee, samplePoints(short, orders, intLab))),
+		samplePicture("art-shop-aov", "shop-aov.png", made, samplepicture.Line("Average order value", 0xf59e0b, samplePoints(short, value, cents))),
+		samplePicture("art-shop-margin", "shop-margin.png", made, samplepicture.Line("Net margin", 0x10b981, samplePoints(short, margin, percent))),
 	}
 }
 
@@ -110,7 +112,7 @@ func (s sampleStory) sideProjects(category string) domain.Artifact {
 	for _, m := range sampleShopMonths {
 		short, income = append(short, s.day(2026, m, 1, "Jan")), append(income, float64(s.month(2026, m, category))/100)
 	}
-	return samplePicture("art-sideproj", "sideproject-revenue.svg", s.date(2026, time.July, 1), svgBarChart("Side-project revenue", "#16a34a", short, income, dollarsLab))
+	return samplePicture("art-sideproj", "sideproject-revenue.png", s.date(2026, time.July, 1), samplepicture.Bars("Side-project revenue", 0x16a34a, samplePoints(short, income, dollarsLab)))
 }
 
 // spending compares the last whole month with the twelve before it, for a few categories.
@@ -131,8 +133,17 @@ func sampleTable(id, name string, made time.Time, columns []string, rows [][]str
 	return domain.Artifact{ID: id, Name: name, Kind: "csv", Columns: columns, Rows: rows, CreatedAt: made}
 }
 
-func samplePicture(id, name string, made time.Time, svg []byte) domain.Artifact {
-	return domain.Artifact{ID: id, Name: name, Kind: "image", MIME: "image/svg+xml", Bytes: svg, Size: len(svg), CreatedAt: made}
+func samplePicture(id, name string, made time.Time, file []byte) domain.Artifact {
+	return domain.Artifact{ID: id, Name: name, Kind: "image", MIME: "image/png", Bytes: file, Size: len(file), CreatedAt: made}
+}
+
+// samplePoints are the bars or dots of a picture. caption writes what stands next to each.
+func samplePoints(labels []string, heights []float64, caption func(float64) string) []samplepicture.Point {
+	points := make([]samplepicture.Point, len(heights))
+	for i, h := range heights {
+		points[i] = samplepicture.Point{Label: labels[i], Caption: caption(h), Height: h}
+	}
+	return points
 }
 
 // samplePlain writes cents as a plain number, 1234.50.

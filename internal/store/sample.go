@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/rules"
+	"github.com/monstercameron/CashFlux/internal/samplepicture"
 	"github.com/monstercameron/CashFlux/internal/widgetcfg"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
@@ -905,7 +906,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 	// --- Pregnancy / baby (recent tail) ---
 	add(domain.Transaction{ID: "tx-ob-2026-04", AccountID: card, Date: date(2026, time.April, 9), Payee: "Riverside OB-GYN", Desc: "Prenatal visit", CategoryID: catBaby, Amount: usd(-18000), MemberID: priya, Cleared: true, Tags: []string{"reimbursable", "baby"}, Custom: map[string]any{"reimbursable": true, "project": "Personal"}})
 	add(domain.Transaction{ID: "tx-ultrasound-2026-05", AccountID: card, Date: date(2026, time.May, 8), Payee: "Riverside Imaging", Desc: "Ultrasound", CategoryID: catBaby, Amount: usd(-22000), MemberID: priya, Cleared: true, Tags: []string{"baby"}})
-	add(domain.Transaction{ID: "tx-nursery-2026-05", AccountID: card, Date: date(2026, time.May, 20), Payee: "Babylist", Desc: "Nursery furniture", CategoryID: catBaby, Amount: usd(-85000), MemberID: marcus, Cleared: true, Tags: []string{"baby", "big-purchase"}})
+	add(domain.Transaction{ID: "tx-nursery-2026-05", AccountID: card, Date: date(2026, time.May, 20), Payee: "Babylist", Desc: "Nursery furniture", CategoryID: catBaby, Amount: usd(-85000), MemberID: marcus, Cleared: true, Tags: []string{"baby", "big-purchase"}, Attachments: []domain.AttachmentRef{{ArtifactID: "art-order", Name: "babylist-order.pdf", Kind: "pdf", MIME: "application/pdf"}}})
 	add(domain.Transaction{ID: "tx-babyreg-2026-06", AccountID: card, Date: date(2026, time.June, 10), Payee: "Target", Desc: "Crib & registry items", CategoryID: catBaby, Amount: usd(-45000), MemberID: priya, Cleared: false, Tags: []string{"baby"}})
 	add(domain.Transaction{ID: "tx-ob-2026-06", AccountID: card, Date: date(2026, time.June, 11), Payee: "Riverside OB-GYN", Desc: "Prenatal visit", CategoryID: catBaby, Amount: usd(-18000), MemberID: priya, Cleared: false, Tags: []string{"baby"}})
 
@@ -963,8 +964,6 @@ func SampleDatasetAt(now time.Time) Dataset {
 	shipBy := func(days int) string { return today.AddDate(0, 0, days).Format("Jan 2") }
 	shopTables := append(story.shop(catBizInc, catBizExp), story.sideProjects(catSideProj),
 		story.spending(map[string][]string{"Dining": {catDining}, "Groceries": {catGroceries}, "Transport": {catTransport, catGas}}))
-
-	tinyPNG := []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d}
 
 	ds := Dataset{
 		Members: []domain.Member{
@@ -1320,11 +1319,6 @@ func SampleDatasetAt(now time.Time) Dataset {
 			},
 		},
 		Artifacts: []domain.Artifact{
-			{ID: "art-receipt", Name: "nobu-receipt.png", Kind: "image", MIME: "image/png", Bytes: tinyPNG, Size: len(tinyPNG), CreatedAt: date(2026, time.February, 22)},
-			{ID: "art-grocery", Name: "greenfield-receipt.png", Kind: "image", MIME: "image/png", Bytes: tinyPNG, Size: len(tinyPNG), CreatedAt: date(2026, time.June, 22)},
-			{ID: "art-pharmacy", Name: "pharmacy-receipt.png", Kind: "image", MIME: "image/png", Bytes: tinyPNG, Size: len(tinyPNG), CreatedAt: date(2026, time.June, 18)},
-			{ID: "art-hardware", Name: "hardware-receipt.png", Kind: "image", MIME: "image/png", Bytes: tinyPNG, Size: len(tinyPNG), CreatedAt: date(2026, time.June, 9)},
-			{ID: "art-dining", Name: "pho-receipt.png", Kind: "image", MIME: "image/png", Bytes: tinyPNG, Size: len(tinyPNG), CreatedAt: date(2026, time.June, 5)},
 			// Marcus's WSB positions — backs the Table widget on his hobbies page.
 			{ID: "art-wsb", Name: "wsb-positions.csv", Kind: "csv", Columns: []string{"Position", "Cost basis", "Current value", "P&L"}, Rows: [][]string{
 				{calls, "$1,200", "$2,640", "+$1,440"},
@@ -1336,13 +1330,12 @@ func SampleDatasetAt(now time.Time) Dataset {
 
 			// Marcus: WSB account value over time (line — the rollercoaster).
 			func() domain.Artifact {
-				b := svgLineChart("Brokerage value — five years", "#a78bfa",
+				return samplePicture("art-wsb-value", "wsb-value.png", date(2026, time.June, 12), samplepicture.Line("Brokerage value — five years", 0xa78bfa, samplePoints(
 					[]string{
 						story.day(2021, time.July, 1, "Jan 06"), story.day(2022, time.January, 1, "Jan 06"), story.day(2022, time.July, 1, "Jan 06"), story.day(2023, time.January, 1, "Jan 06"), story.day(2023, time.July, 1, "Jan 06"),
 						story.day(2024, time.January, 1, "Jan 06"), story.day(2024, time.May, 1, "Jan 06"), story.day(2024, time.July, 1, "Jan 06"), story.day(2025, time.July, 1, "Jan 06"), story.day(2026, time.June, 1, "Jan 06"),
 					},
-					[]float64{550, 4830, 80, 350, 220, 790, 14090, 6070, 6730, 8190}, dollarsLab)
-				return domain.Artifact{ID: "art-wsb-value", Name: "wsb-value.svg", Kind: "image", MIME: "image/svg+xml", Bytes: b, Size: len(b), CreatedAt: date(2026, time.June, 12)}
+					[]float64{550, 4830, 80, 350, 220, 790, 14090, 6070, 6730, 8190}, dollarsLab)))
 			}(),
 			// Best-selling products.
 			{ID: "art-shop-products", Name: "top-products.csv", Kind: "csv", Columns: []string{"Product", "Units (mo)", "Sales before fees", "Margin"}, Rows: [][]string{
@@ -1459,7 +1452,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 	// and set the baseline a bit higher, so the card shows real, sensible progress.
 	// Use the bulk balance helper so this derivation scans the generated ledger
 	// once, rather than once for every included liability account.
-	ds.Artifacts = append(ds.Artifacts, shopTables...)
+	ds.Artifacts = append(append(ds.Artifacts, story.papers()...), shopTables...)
 	ds.Settings.PayoffBaseline = samplePayoffBaseline(ds.Accounts, ds.Transactions, date(2025, time.September, 1))
 
 	return ds
@@ -1517,110 +1510,7 @@ func boolN(cond bool, n int64) int64 {
 	return 0
 }
 
-// --- tiny SVG chart generators for the custom-page showcases ---
-// These produce self-contained SVG image artifacts so each custom page shows a real,
-// subject-relevant graph (the built-in chart widget only draws the net-worth trend).
-// They render via cpImageBody as <img src="data:image/svg+xml;...">. Light text/grid
-// so they read on either theme.
-
-const (
-	svgW, svgH       = 360.0, 188.0
-	svgX0, svgX1     = 38.0, 348.0 // plot x range
-	svgYTop, svgYBot = 42.0, 156.0 // plot y range (top..baseline)
-)
-
-func svgMaxf(vals []float64) float64 {
-	m := 0.0
-	for _, v := range vals {
-		if v > m {
-			m = v
-		}
-	}
-	if m <= 0 {
-		m = 1
-	}
-	return m
-}
-
-func svgHeader(b *strings.Builder, title string) {
-	fmt.Fprintf(b, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %.0f %.0f" font-family="ui-sans-serif,system-ui,sans-serif">`, svgW, svgH)
-	// A self-contained dark chip: the chart's light-slate text/labels are baked
-	// into the static artifact and can't adapt to the host card's theme, so
-	// without this they wash out to pale-on-white in light mode. The rounded
-	// dark background makes each chart legible on any surface.
-	fmt.Fprintf(b, `<rect x="0" y="0" width="%.0f" height="%.0f" rx="10" fill="#1a1a1d"/>`, svgW, svgH)
-	fmt.Fprintf(b, `<text x="14" y="24" font-size="14" font-weight="600" fill="#cbd5e1">%s</text>`, title)
-	fmt.Fprintf(b, `<line x1="%.0f" y1="%.1f" x2="%.0f" y2="%.1f" stroke="#94a3b8" stroke-opacity="0.35"/>`, svgX0, svgYBot, svgX1, svgYBot)
-}
-
-// svgBarChart renders a labelled bar chart with value captions above each bar.
-func svgBarChart(title, color string, labels []string, vals []float64, lab func(float64) string) []byte {
-	maxV := svgMaxf(vals)
-	var b strings.Builder
-	svgHeader(&b, title)
-	slot := (svgX1 - svgX0) / float64(len(vals))
-	bw := slot * 0.54
-	for i, v := range vals {
-		h := (v / maxV) * (svgYBot - svgYTop)
-		if h < 0 {
-			h = 0
-		}
-		bx := svgX0 + slot*float64(i) + (slot-bw)/2
-		by := svgYBot - h
-		fmt.Fprintf(&b, `<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="3" fill="%s"/>`, bx, by, bw, h, color)
-		fmt.Fprintf(&b, `<text x="%.1f" y="%.1f" font-size="10" fill="#cbd5e1" text-anchor="middle">%s</text>`, bx+bw/2, by-5, lab(v))
-		if i < len(labels) {
-			fmt.Fprintf(&b, `<text x="%.1f" y="%.1f" font-size="10" fill="#94a3b8" text-anchor="middle">%s</text>`, bx+bw/2, svgYBot+15, labels[i])
-		}
-	}
-	b.WriteString(`</svg>`)
-	return []byte(b.String())
-}
-
-// svgLineChart renders a polyline with point dots and value captions. The y-axis
-// auto-ranges to the data's min..max (with padding) rather than starting at zero, so
-// real variation shows instead of a near-flat line — good for both the WSB
-// rollercoaster and subtler trends like average order value.
-func svgLineChart(title, color string, labels []string, vals []float64, lab func(float64) string) []byte {
-	var b strings.Builder
-	svgHeader(&b, title)
-	n := len(vals)
-	lo, hi := vals[0], vals[0]
-	for _, v := range vals {
-		if v < lo {
-			lo = v
-		}
-		if v > hi {
-			hi = v
-		}
-	}
-	x := func(i int) float64 { return svgX0 + (svgX1-svgX0)*float64(i)/float64(n-1) }
-	var y func(v float64) float64
-	if hi-lo < 1e-9 { // flat series: draw a clean centered line
-		mid := (svgYTop + svgYBot) / 2
-		y = func(float64) float64 { return mid }
-	} else {
-		pad := (hi - lo) * 0.18
-		lo, hi = lo-pad, hi+pad
-		y = func(v float64) float64 { return svgYBot - (v-lo)/(hi-lo)*(svgYBot-svgYTop) }
-	}
-	var pts strings.Builder
-	for i, v := range vals {
-		fmt.Fprintf(&pts, "%.1f,%.1f ", x(i), y(v))
-	}
-	fmt.Fprintf(&b, `<polyline points="%s" fill="none" stroke="%s" stroke-width="2.5"/>`, strings.TrimSpace(pts.String()), color)
-	for i, v := range vals {
-		fmt.Fprintf(&b, `<circle cx="%.1f" cy="%.1f" r="3" fill="%s"/>`, x(i), y(v), color)
-		fmt.Fprintf(&b, `<text x="%.1f" y="%.1f" font-size="9" fill="#cbd5e1" text-anchor="middle">%s</text>`, x(i), y(v)-7, lab(v))
-		if i < len(labels) {
-			fmt.Fprintf(&b, `<text x="%.1f" y="%.1f" font-size="10" fill="#94a3b8" text-anchor="middle">%s</text>`, x(i), svgYBot+15, labels[i])
-		}
-	}
-	b.WriteString(`</svg>`)
-	return []byte(b.String())
-}
-
-// dollarsLab / intLab format chart captions.
+// dollarsLab and intLab write the captions in the pictures of the sample.
 func dollarsLab(v float64) string {
 	if v >= 1000 {
 		return fmt.Sprintf("$%.1fk", v/1000)
