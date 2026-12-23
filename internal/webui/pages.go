@@ -7,6 +7,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/about"
@@ -161,9 +162,14 @@ var spoken = map[string]string{
 	"/to-do":           "/todo",
 }
 
-// forward is a page that sends people on to target.
-func forward(target string) router.RouteOption {
-	return router.WithGuard(func(context.Context, *router.Context) router.GuardResult {
+// forwardMoved sends legacy and spoken addresses on to the page that took over.
+func forwardMoved(_ context.Context, rc *router.Context) router.GuardResult {
+	path := rc.Location(rx.Untracked()).Path
+	if target, ok := moved[path]; ok {
 		return router.SafeLocalRedirect(target, "/", 301)
-	})
+	}
+	if target, ok := spoken[path]; ok {
+		return router.SafeLocalRedirect(target, "/", 301)
+	}
+	return router.Allow()
 }

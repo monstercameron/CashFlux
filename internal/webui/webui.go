@@ -57,26 +57,14 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 	if o.Gate != nil {
 		frame, missing = gate.Frame(*o.Gate, frame), gate.Page(*o.Gate, missing)
 	}
-	mux.Layout(frame, func(mux *router.Mux) {
-		for _, p := range pages {
-			page := p.page
-			if page == nil {
-				page = shell.Soon(kit.Msg("web.nav." + p.id))
-			}
-			if p.path == "/" {
-				mux.HandleIndex(page)
-			} else {
-				mux.Handle(p.path, page)
-			}
-			copy = append(copy, p.copy)
+	for i := range pages {
+		if pages[i].page == nil {
+			pages[i].page = shell.Soon(kit.Msg("web.nav." + pages[i].id))
 		}
-		for _, others := range []map[string]string{moved, spoken} {
-			for other, target := range others {
-				mux.Handle(other, shell.Lost, forward(target))
-			}
-		}
-	})
-	// It is not one of the pages, so the layout does not reach it.
+		copy = append(copy, pages[i].copy)
+	}
+	mountPages(mux, frame, pages)
+	// Fallback when no route matches; /{rest...} handles unknown paths inside the kept frame.
 	mux.NotFound(missing)
 	bundle, translate := design.Bundle(copy...), translated(o.Translate)
 	for tag, texts := range languages() {
