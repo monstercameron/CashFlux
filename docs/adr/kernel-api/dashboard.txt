@@ -491,6 +491,10 @@ Widths[]int
 Widthint
 // Pinned is the saved view it shows. It is nil for a tile from Studio, which Studio draws.
 Pinned*PinnedView
+// Broken is set when it cannot be shown: its record is damaged, or it is of a kind that nothing shows
+// any more. It keeps its place and has no Widths. Title says which one it is, "—" when it has none.
+// RemoveTile takes it off the dashboard; a tile that was saved in Studio stays there as it is.
+Brokenbool
 }
 type Page struct {
 Todaytime.Time
@@ -508,9 +512,9 @@ Cash*CashLine
 Needs[]Need
 SetupSetup
 TilesTiles
-// Own are the household's own tiles on the dashboard by tile, hidden ones included. A tile of the
-// Arrangement that is neither here nor a standard one cannot be shown. When Studio's tiles cannot be
-// read, only the pinned views are here, and OwnFailed says why.
+// Own are the household's own tiles on the dashboard by tile, hidden ones included. One that cannot be
+// shown is Broken and takes nothing else away. When nothing of Studio can be read, only the pinned
+// views are here, and OwnFailed says why.
 Ownmap[string]OwnTile
 OwnFailederror
 }

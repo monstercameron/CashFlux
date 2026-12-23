@@ -53,6 +53,7 @@ func TestTheHouseholdsOwnTiles(t *testing.T) {
 		"us:worth": {Title: "What we have", Widths: every, Width: dashboard.Small},
 		"us:list":  {Title: "Cafés", Widths: wide, Width: dashboard.Half},
 		"us:pin":   {Title: "Eating out", Widths: every, Width: dashboard.Half, Pinned: &dashboard.PinnedView{ViewID: "view-1"}},
+		"us:odd":   {Title: "Odd", Width: dashboard.Small, Broken: true},
 	}
 	for _, member := range []string{"", "ana"} {
 		page := own(t, api, member)
@@ -100,18 +101,55 @@ func TestAViewPinnedOnTheOldDashboard(t *testing.T) {
 }
 
 // Home has to open when a tile from Studio cannot be read.
-func TestAnUnreadableTileTakesNothingElseAway(t *testing.T) {
+// One damaged tile took all tiles of Studio off Home (#783).
+func TestADamagedTileTakesNothingElseAway(t *testing.T) {
 	f, api := fresh(t)
-	done(t)(api.PinView(t.Context(), "us:pin", "view-1", "Eating out"))
-	spec := func(id, graph string) domain.WidgetSpec {
-		return domain.WidgetSpec{SchemaVersion: domain.WidgetSpecVersion, ID: id, Kind: domain.KindBuilder, Title: "Damaged", Graph: json.RawMessage(graph)}
+	ctx, ok := t.Context(), done(t)
+	placed := func(id, surface, title, graph string, width int) domain.Placement {
+		return domain.Placement{SchemaVersion: domain.WidgetSpecVersion, ID: id, Surface: surface, Layout: dashlayout.Item{ID: id, ColSpan: width, RowSpan: 1},
+			Spec: domain.WidgetSpec{SchemaVersion: domain.WidgetSpecVersion, ID: id, Kind: domain.KindBuilder, Title: title, Graph: json.RawMessage(graph)}}
 	}
-	kerneltest.Seed(t, f, kernel.Placements,
-		domain.Placement{SchemaVersion: domain.WidgetSpecVersion, ID: "us:bad", Surface: tiles.Surface, Spec: spec("us:bad", `"no tile"`), Layout: dashlayout.Item{ID: "us:bad", ColSpan: 2, RowSpan: 1}},
-		domain.Placement{SchemaVersion: domain.WidgetSpecVersion, ID: "us:bad", Surface: "dashboard", Spec: spec("us:bad", `{}`), Layout: dashlayout.Item{ID: "us:bad", ColSpan: 2, RowSpan: 1}})
+	sound := tiles.Tile{ID: "us:sound", Title: "Cafés", Width: dashboard.Half, Kind: tiles.Records}
+	record, err := sound.Record()
+	if err != nil {
+		t.Fatal(err)
+	}
+	damaged := placed("us:bad", tiles.Surface, "What we owe", `"no tile"`, dashboard.Full)
+	kerneltest.Seed(t, f, kernel.Placements, record, sound.OnHome(dashboard.Half),
+		damaged, placed("us:bad", "dashboard", "An older form", `{}`, dashboard.Full),
+		placed("us:nameless", tiles.Surface, " ", `"no tile"`, dashboard.Small), placed("us:nameless", "dashboard", "", `{}`, dashboard.Small),
+		placed("us:old", "dashboard", "Of an earlier version", `"no card"`, dashboard.Half))
+	ok(api.PinView(ctx, "us:pin", "view-1", "Eating out"))
+
+	want := map[string]dashboard.OwnTile{
+		"us:sound":    {Title: "Cafés", Widths: []int{dashboard.Half, dashboard.Full}, Width: dashboard.Half},
+		"us:bad":      {Title: "What we owe", Width: dashboard.Full, Broken: true},
+		"us:nameless": {Title: "—", Width: dashboard.Small, Broken: true},
+		"us:old":      {Title: "Of an earlier version", Width: dashboard.Half, Broken: true},
+		"us:pin":      {Title: "Eating out", Widths: []int{dashboard.Small, dashboard.Half, dashboard.Full}, Width: dashboard.Half, Pinned: &dashboard.PinnedView{ViewID: "view-1"}},
+	}
 	page := own(t, api, "")
-	if page.OwnFailed == nil || errors.Is(page.OwnFailed, kernel.ErrStale) || page.Own["us:pin"].Pinned == nil || len(page.Own) != 1 {
-		t.Errorf("%+v, %v", page.Own, page.OwnFailed)
+	if !reflect.DeepEqual(page.Own, want) || page.OwnFailed != nil {
+		t.Errorf("%+v, %v\nwant %+v", page.Own, page.OwnFailed, want)
+	}
+	places := arrangement(t, api)
+	for id := range want {
+		if places.Place(id) < 0 {
+			t.Errorf("%s has lost its place", id)
+		}
+	}
+	if _, err := api.Resize(ctx, "us:bad", dashboard.Half, 1); !errors.Is(err, kernel.ErrInvalid) {
+		t.Errorf("a damaged tile got another width: %v", err)
+	}
+
+	ok(api.RemoveTile(ctx, "us:bad"))
+	delete(want, "us:bad")
+	if page := own(t, api, ""); !reflect.DeepEqual(page.Own, want) || arrangement(t, api).Place("us:bad") >= 0 {
+		t.Errorf("after it was taken off: %+v", page.Own)
+	}
+	left := slices.DeleteFunc(kerneltest.All(t, f, kernel.Placements), func(p domain.Placement) bool { return p.ID != "us:bad" })
+	if len(left) != 1 || !reflect.DeepEqual(left[0], damaged) {
+		t.Errorf("what Studio stored of it changed: %+v", left)
 	}
 }
 

@@ -3,8 +3,10 @@
 package dashboard
 
 import (
+	"cmp"
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/dashlayout"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -22,6 +24,10 @@ type OwnTile struct {
 	Width  int
 	// Pinned is the saved view it shows. It is nil for a tile from Studio, which Studio draws.
 	Pinned *PinnedView
+	// Broken is set when it cannot be shown: its record is damaged, or it is of a kind that nothing shows
+	// any more. It keeps its place and has no Widths. Title says which one it is, "—" when it has none.
+	// RemoveTile takes it off the dashboard; a tile that was saved in Studio stays there as it is.
+	Broken bool
 }
 
 // PinnedView is a saved view of transactions on the dashboard. What it comes to is for the area of
@@ -45,8 +51,9 @@ func pinned(spec domain.WidgetSpec) *PinnedView {
 	return &PinnedView{ViewID: spec.Settings[pinnedAt]}
 }
 
-// own returns the household's own tiles on the board, hidden ones included, by tile. When what was made
-// in Studio cannot be read, the pinned views are there all the same, and the error is for the others.
+// own returns the household's own tiles on the board, hidden ones included, by tile. One that cannot be
+// shown is named like the others. When nothing that was made in Studio can be read, the pinned views are
+// there all the same, and the error is for the others.
 func (f *facts) own(b Arrangement) (map[string]OwnTile, error) {
 	out := map[string]OwnTile{}
 	var others []dashlayout.Item
@@ -68,14 +75,22 @@ func (f *facts) own(b Arrangement) (map[string]OwnTile, error) {
 		return out, err
 	}
 	for _, item := range others {
-		if tile, ok := household.Tile(item.ID); ok {
+		tile, ok := household.Tile(item.ID)
+		if ok {
 			out[item.ID] = OwnTile{Title: tile.Title, Widths: slices.Clone(tile.Widths()), Width: tile.Nearest(item.ColSpan)}
+			continue
 		}
+		title := strings.TrimSpace(b.Specs[item.ID].Title)
+		if damaged, ok := household.UnreadTile(item.ID); ok {
+			title = damaged.Title
+		}
+		out[item.ID] = OwnTile{Title: cmp.Or(title, "—"), Width: item.ColSpan, Broken: true}
 	}
 	return out, nil
 }
 
-// widths returns the widths that suit a tile of the board. One that cannot be shown has those of a list.
+// widths returns the widths that suit a tile of the board: none for one whose record is damaged, and those
+// of a list for one of a kind that only the old dashboard shows.
 func widths(r kernel.Reader, tileID string, own []domain.Placement) ([]int, error) {
 	list := []int{Half, Full}
 	if !dashlayout.IsCustomID(tileID) {
@@ -90,6 +105,9 @@ func widths(r kernel.Reader, tileID string, own []domain.Placement) ([]int, erro
 	}
 	if tile, ok := household.Tile(tileID); ok {
 		return tile.Widths(), nil
+	}
+	if _, damaged := household.UnreadTile(tileID); damaged {
+		return nil, nil
 	}
 	return list, nil
 }

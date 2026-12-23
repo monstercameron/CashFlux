@@ -93,9 +93,9 @@ type Page struct {
 	Needs []Need
 	Setup Setup
 	Tiles Tiles
-	// Own are the household's own tiles on the dashboard by tile, hidden ones included. A tile of the
-	// Arrangement that is neither here nor a standard one cannot be shown. When Studio's tiles cannot be
-	// read, only the pinned views are here, and OwnFailed says why.
+	// Own are the household's own tiles on the dashboard by tile, hidden ones included. One that cannot be
+	// shown is Broken and takes nothing else away. When nothing of Studio can be read, only the pinned
+	// views are here, and OwnFailed says why.
 	Own       map[string]OwnTile
 	OwnFailed error
 }
