@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/copytext"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -49,6 +50,12 @@ func Notices(notices []kernel.Notice, translate func(key string, args ...any) st
 		texts[i] = translate(notice.Code, copyArgs(notice.Args)...)
 	}
 	return strings.Join(texts, " ")
+}
+
+// Text returns the wording for a notice in a form that can be kept and shown in another language later.
+func Text(notice kernel.Notice, translate func(key string, args ...any) string) copytext.Text {
+	args := copyArgs(notice.Args)
+	return copytext.OfKey(notice.Code, translate(notice.Code, args...), args...)
 }
 
 // copyArgs turns the values a problem carries into text.

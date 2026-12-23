@@ -1,0 +1,398 @@
+// SPDX-License-Identifier: MIT
+
+package routines_test
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/artifacts"
+	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+const day = 24 * time.Hour
+
+func usd(amount int64) money.Money { return money.New(amount, "USD") }
+
+// date is a day of March, when the household is first opened on the ninth.
+func date(d int) time.Time { return time.Date(2026, 3, d, 0, 0, 0, 0, time.UTC) }
+
+// household fills the window with accounts and budgets and saves them. Nothing is due.
+func (w *window) household(t *testing.T) {
+	t.Helper()
+	for _, id := range []string{"checking", "savings"} {
+		kind := domain.TypeChecking
+		if id == "savings" {
+			kind = domain.TypeSavings
+		}
+		ok(t, w.app.PutAccount(domain.Account{ID: id, Name: id, Currency: "USD", Class: domain.ClassAsset, Type: kind,
+			OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, OpeningBalance: usd(100000)}))
+	}
+	for _, id := range []string{"dining", "fun"} {
+		ok(t, w.app.PutCategory(domain.Category{ID: id, Name: id, Kind: domain.KindExpense}))
+		ok(t, w.app.PutBudget(domain.Budget{ID: id, Name: id, CategoryID: id, Period: domain.PeriodMonthly, Limit: usd(20000),
+			OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared}))
+	}
+	w.pass(time.Minute)
+}
+
+func (w *window) bill(t *testing.T, id, account string, due time.Time) {
+	t.Helper()
+	ok(t, w.app.PutRecurring(domain.Recurring{ID: id, Label: id, Amount: usd(-4000), Cadence: domain.CadenceMonthly, NextDue: due, AccountID: account, Autopost: true}))
+}
+
+func (w *window) prefers(t *testing.T, preferences string) {
+	t.Helper()
+	ok(t, w.app.Store().SetSettingKV("cashflux:prefs", preferences))
+}
+
+func (w *window) count(desc string) int {
+	return len(slices.DeleteFunc(w.rows(), func(row string) bool { return row != desc }))
+}
+
+// lent is what a budget gave to others in April.
+func (w *window) lent(t *testing.T, id string) int64 {
+	t.Helper()
+	for _, budget := range w.app.Budgets() {
+		if budget.ID == id {
+			return -budget.PeriodBoosts["2026-04-01"]
+		}
+	}
+	t.Fatalf("there is no budget %s", id)
+	return 0
+}
+
+// duties is each work of the app: prepare makes it due after the evening on which the household is saved,
+// and done counts how often it was done.
+var duties = map[string]struct {
+	later   time.Duration
+	prepare func(*testing.T, *window)
+	done    func(*testing.T, *window) int
+}{
+	"a due bill is booked": {day,
+		func(t *testing.T, w *window) { w.bill(t, "Rent", "checking", date(10)) },
+		func(_ *testing.T, w *window) int { return w.count("Rent") }},
+	"a cover repeats": {30 * day,
+		func(t *testing.T, w *window) {
+			ok(t, w.app.PutBudget(domain.Budget{ID: "dining", Name: "dining", CategoryID: "dining", Period: domain.PeriodMonthly, Limit: usd(20000),
+				OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, RecurringCover: &domain.RecurringCover{AmountMinor: 1000,
+					LastAppliedPeriod: "2026-03-01", Sources: []domain.CoverShare{{BudgetID: "fun", Weight: 1}}}}))
+		},
+		func(t *testing.T, w *window) int { return int(w.lent(t, "fun")) / 1000 }},
+	"the monthly sweep runs": {30 * day,
+		func(t *testing.T, w *window) {
+			w.prefers(t, `{"sweepEnabled":true,"sweepFromAccountId":"checking","sweepToAccountId":"savings","sweepBufferMinor":5000,"sweepLastPeriod":"2026-03"}`)
+		},
+		func(_ *testing.T, w *window) int { return w.count("Surplus sweep") / 2 }},
+	"the monthly round-up runs": {30 * day,
+		func(t *testing.T, w *window) {
+			ok(t, w.app.PutTransaction(domain.Transaction{ID: "coffee", AccountID: "checking", Date: date(5), Desc: "Coffee", Amount: usd(-325)}))
+			w.prefers(t, `{"roundUpEnabled":true,"roundUpFromAccountId":"checking","roundUpToAccountId":"savings","roundUpLastPeriod":"2026-03"}`)
+		},
+		func(_ *testing.T, w *window) int { return w.count("Round-up savings") / 2 }},
+	"a document is about to run out": {day,
+		func(t *testing.T, w *window) {
+			ok(t, w.app.PutArtifact(domain.Artifact{ID: "policy", Name: "policy.pdf", Kind: artifacts.KindDocument, MIME: "application/pdf"}))
+			accounts := w.app.Accounts()
+			at := slices.IndexFunc(accounts, func(a domain.Account) bool { return a.ID == "checking" })
+			accounts[at].DocRefs = []domain.AccountDocRef{{ArtifactID: "policy", Label: "Insurance", ExpiresAt: date(10).AddDate(0, 0, 30)}}
+			ok(t, w.app.PutAccount(accounts[at]))
+		},
+		func(_ *testing.T, w *window) int { return len(w.app.Tasks()) }},
+	"an alert is raised": {day,
+		func(t *testing.T, w *window) {
+			ok(t, w.app.PutTask(domain.Task{ID: "passport", Title: "Passport", Due: date(9), Status: domain.StatusOpen, Priority: domain.PriorityHigh}))
+		},
+		func(t *testing.T, w *window) int {
+			count := 0
+			bell, err := w.host.Notifications.Bell(t.Context())
+			ok(t, err)
+			for _, alert := range bell.NeedsYou {
+				if alert.About.ID == "passport" {
+					count++
+				}
+			}
+			return count
+		}},
+}
+
+// The household is opened a day or a month later and the work is done. Opened again, nothing is added, and
+// nothing is written.
+func TestTheHouseholdIsOpenedLater(t *testing.T) {
+	for name, duty := range duties {
+		t.Run(name, func(t *testing.T) {
+			c := newComputer()
+			first := c.window(t)
+			first.household(t)
+			duty.prepare(t, first)
+			first.pass(time.Minute)
+			if got := duty.done(t, first); got != 0 {
+				t.Fatalf("it is done %d times before it is due", got)
+			}
+			c.close()
+			c.now = c.now.Add(duty.later)
+			next := c.window(t)
+			c.pass(5 * time.Minute)
+			if got := duty.done(t, next); got != 1 {
+				t.Fatalf("it is done %d times, want once", got)
+			}
+			c.close()
+			writes := c.disk.writes
+			again := c.window(t)
+			c.pass(5 * time.Minute)
+			if got := duty.done(t, again); got != 1 {
+				t.Errorf("opened again, it is done %d times", got)
+			}
+			if c.disk.writes != writes {
+				t.Errorf("opened again, it writes %d times", c.disk.writes-writes)
+			}
+			if notes := again.notes(t); len(notes) != 0 {
+				t.Errorf("it complains: %v", notes)
+			}
+		})
+	}
+}
+
+// The app stays open, over midnight or while the computer sleeps.
+func TestANewDayBegins(t *testing.T) {
+	for name, duty := range duties {
+		t.Run(name, func(t *testing.T) {
+			c := newComputer()
+			w := c.window(t)
+			w.household(t)
+			duty.prepare(t, w)
+			w.pass(time.Minute)
+			c.sleep(duty.later)
+			if got := duty.done(t, w); got != 1 {
+				t.Errorf("it is done %d times, want once", got)
+			}
+		})
+	}
+	c := newComputer()
+	w := c.window(t)
+	w.household(t)
+	w.bill(t, "Rent", "checking", date(10)) // it is the tenth in UTC already
+	c.pass(3*time.Hour - 2*time.Minute)
+	if w.count("Rent") != 0 {
+		t.Error("the day begins too early")
+	}
+	c.pass(4 * time.Minute)
+	if w.count("Rent") != 1 {
+		t.Error("nothing happens at midnight")
+	}
+}
+
+// While this window may not work, everything waits. It is done as soon as it may.
+func TestItWaits(t *testing.T) {
+	due := func(t *testing.T) (*computer, *window) {
+		t.Helper()
+		c := newComputer()
+		w := c.window(t)
+		w.household(t)
+		w.bill(t, "Rent", "checking", date(9))
+		ok(t, w.keeper.Save(t.Context())) // and nothing is looked at yet
+		c.close()
+		return c, c.closed(t)
+	}
+	for name, block := range map[string]func(*window) (free func()){
+		"it is locked": func(w *window) func() {
+			w.locked = true
+			return func() { w.locked = false }
+		},
+		"somebody only looks": func(w *window) func() {
+			role := domain.RoleViewer
+			w.app.SetActiveRoleFunc(func() domain.MemberRole { return role })
+			return func() {
+				role = domain.RoleOwner
+				w.own.Committed(t.Context(), kernel.Receipt{Command: "household.choose"})
+			}
+		},
+		"the browser does not answer": func(w *window) func() {
+			w.alone = errors.New("no answer")
+			return func() { w.alone = nil }
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, w := due(t)
+			free := block(w)
+			w.open(t)
+			c.pass(5 * time.Minute)
+			if w.count("Rent") != 0 || len(w.notes(t)) != 0 {
+				t.Fatalf("it works all the same: %v, %v", w.rows(), w.notes(t))
+			}
+			free()
+			c.pass(2 * time.Minute)
+			if w.count("Rent") != 1 {
+				t.Error("it is not done afterwards")
+			}
+		})
+	}
+	t.Run("the device is full", func(t *testing.T) {
+		c, w := due(t)
+		w.open(t)
+		c.disk.fails = errors.New("full")
+		ok(t, w.app.PutTask(domain.Task{ID: "mine", Title: "Mine", Status: domain.StatusOpen, Priority: domain.PriorityLow}))
+		c.pass(5 * time.Minute)
+		if w.count("Rent") != 0 || w.keeper.Status().State != settings.SavingFails {
+			t.Fatalf("it works all the same: %v, %+v", w.rows(), w.keeper.Status())
+		}
+		c.disk.fails = nil
+		c.pass(5 * time.Minute)
+		if w.count("Rent") != 1 || w.keeper.Status().State != settings.SavingQuiet {
+			t.Errorf("it is not done afterwards: %+v", w.keeper.Status())
+		}
+	})
+	t.Run("the household is not opened", func(t *testing.T) {
+		c, w := due(t)
+		w.own.Committed(t.Context(), kernel.Receipt{Command: "too early"})
+		c.pass(5 * time.Minute)
+		w.own.Start(w.host)
+		c.pass(5 * time.Minute)
+		if len(w.rows()) != 0 || c.disk.writes == 0 {
+			t.Errorf("it works on nothing: %v", w.rows())
+		}
+	})
+}
+
+// The app closes before its own work is on the device. The next time it is done once.
+func TestItStopsHalfway(t *testing.T) {
+	c := newComputer()
+	w := c.window(t)
+	w.household(t)
+	w.bill(t, "Rent", "checking", date(10))
+	w.pass(time.Minute)
+	c.close()
+	c.now = c.now.Add(day)
+	w = c.window(t)
+	c.disk.fails = errors.New("the power is gone")
+	w.pass(2 * time.Second)
+	if w.count("Rent") != 1 || len(w.raised) != 0 {
+		t.Fatalf("booked %v, told %v", w.rows(), w.raised)
+	}
+	c.close()
+	c.disk.fails = nil
+	w = c.window(t)
+	c.pass(5 * time.Minute)
+	if w.count("Rent") != 1 {
+		t.Errorf("booked %v", w.rows())
+	}
+}
+
+// Two windows are open at midnight. One of them works, the other follows, and neither stops.
+func TestTwoWindows(t *testing.T) {
+	c := newComputer()
+	first := c.window(t)
+	first.household(t)
+	first.bill(t, "Rent", "checking", date(10))
+	first.pass(time.Minute)
+	second := c.window(t)
+	c.pass(4 * time.Hour)
+	// The storage tells a window that another one has saved.
+	for _, w := range []*window{first, second} {
+		ok(t, w.keeper.Elsewhere(t.Context()))
+	}
+	c.pass(5 * time.Minute)
+	for i, w := range []*window{first, second} {
+		if w.count("Rent") != 1 || w.keeper.Status().State != settings.SavingQuiet {
+			t.Errorf("window %d: %v, %+v", i, w.rows(), w.keeper.Status())
+		}
+	}
+	// What the other window enters can be due here at once.
+	first.bill(t, "Gym", "checking", date(9))
+	ok(t, first.keeper.Save(t.Context()))
+	ok(t, second.keeper.Elsewhere(t.Context()))
+	c.pass(5 * time.Minute)
+	if second.count("Gym") != 1 {
+		t.Errorf("after the other window: %v", second.rows())
+	}
+}
+
+// What cannot be done does not stop the rest, and is said once, with what to do about it.
+func TestWhatCannotBeDone(t *testing.T) {
+	c := newComputer()
+	w := c.window(t)
+	w.household(t)
+	w.bill(t, "Closed @ home", "gone", date(9))
+	w.bill(t, "Rent", "checking", date(9))
+	ok(t, w.app.PutBudget(domain.Budget{ID: "dining", Name: "Dining", CategoryID: "dining", Period: domain.PeriodMonthly, Limit: usd(20000),
+		OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, RecurringCover: &domain.RecurringCover{AmountMinor: 9900000, Sources: []domain.CoverShare{{BudgetID: "fun", Weight: 1}}}}))
+	w.prefers(t, `{"sweepEnabled":true,"sweepFromAccountId":"checking","sweepToAccountId":"gone"}`)
+	c.sleep(day)
+	want := []string{
+		"A monthly transfer did not run | The monthly transfer did not run, because one of its accounts cannot be used. Choose another one under Workflows.",
+		"A payment was not booked | “Closed @ home”, due Mar 9, 2026, could not be booked by itself. Check its account and its amount on Bills & recurring.",
+		"A repeating cover was not done | The repeating cover for “Dining” could not be done. Check on Budgets whether the budgets it takes from have enough left.",
+	}
+	got := w.notes(t)
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("it says\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if w.count("Rent") != 1 {
+		t.Errorf("the rest is not done: %v", w.rows())
+	}
+	_, err := w.host.Notifications.DismissAll(t.Context())
+	ok(t, err)
+	c.sleep(day)
+	c.close()
+	w = c.window(t)
+	c.pass(5 * time.Minute)
+	if got := w.notes(t); len(got) != 0 {
+		t.Errorf("it says it again: %v", got)
+	}
+}
+
+// A record that nobody can read stops one work, and the person hears that something is missing.
+func TestSomethingUnexpected(t *testing.T) {
+	c := newComputer()
+	w := c.window(t)
+	w.household(t)
+	w.bill(t, "Rent", "checking", date(9))
+	w.prefers(t, "{")
+	c.sleep(day)
+	if got := w.notes(t); len(got) != 1 || !strings.HasPrefix(got[0], "Some of today’s work was not done | ") {
+		t.Errorf("it says %v", got)
+	}
+	if w.count("Rent") != 1 {
+		t.Errorf("the rest is not done: %v", w.rows())
+	}
+}
+
+// New alerts are told once they are saved. The history is cleared up every day.
+func TestAlertsAndHistory(t *testing.T) {
+	c := newComputer()
+	w := c.window(t)
+	w.household(t)
+	ok(t, w.app.PutTask(domain.Task{ID: "passport", Title: "Passport", Due: date(9), Status: domain.StatusOpen, Priority: domain.PriorityHigh}))
+	c.sleep(day)
+	if len(w.raised) == 0 || len(w.raised[0].New) == 0 {
+		t.Fatalf("nobody is told: %+v", w.raised)
+	}
+	told := len(w.raised)
+	w.bill(t, "Rent", "checking", date(20))
+	c.pass(5 * time.Minute)
+	if len(w.raised) != told {
+		t.Errorf("it is told again: %+v", w.raised[told:])
+	}
+
+	// A command makes the first entry, which is too old after thirteen months.
+	_, err := w.host.Recurring.PostDue(t.Context())
+	ok(t, err)
+	c.sleep(20 * day)
+	before := w.history(t)
+	if len(before) == 0 {
+		t.Fatal("booking the rent made no entry")
+	}
+	oldest := slices.MinFunc(before, func(a, b auditlog.Entry) int { return a.At.Compare(b.At) })
+	c.sleep(400 * day)
+	if slices.ContainsFunc(w.history(t), func(e auditlog.Entry) bool { return e.ID == oldest.ID }) {
+		t.Error("the history is not cleared up")
+	}
+}

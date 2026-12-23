@@ -1,0 +1,232 @@
+// SPDX-License-Identifier: MIT
+
+package routines_test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/device"
+	"github.com/monstercameron/CashFlux/internal/i18n"
+	"github.com/monstercameron/CashFlux/internal/keep"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
+	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/routines"
+)
+
+func ok(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// disk is the device that the windows share.
+type disk struct {
+	values map[string]string
+	fails  error // of the next writes
+	writes int
+}
+
+func (d *disk) Read(_ context.Context, names, prefixes []string) (keep.Contents, error) {
+	out := keep.Contents{Values: map[string]string{}, Errors: map[string]error{}, Source: maps.Clone(d.values)}
+	for name, value := range d.values {
+		if slices.Contains(names, name) || slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(name, p) }) {
+			out.Values[name] = value
+		}
+	}
+	return out, nil
+}
+
+func (d *disk) Write(_ context.Context, values, expected map[string]string) error {
+	if d.fails != nil {
+		return d.fails
+	}
+	for name, want := range expected {
+		if d.values[name] != want {
+			return keep.ErrChanged
+		}
+	}
+	d.writes++
+	for name, value := range values {
+		if d.values[name] = value; value == "" {
+			delete(d.values, name)
+		}
+	}
+	return nil
+}
+
+func (d *disk) Repair(context.Context, map[string]string, keep.Contents, []string) error {
+	return errors.New("nothing here is damaged")
+}
+
+// computer has a clock, a device and the windows on it. Everything on it runs in the test's own goroutine.
+type computer struct {
+	disk   *disk
+	now    time.Time
+	timers []*timer
+	taken  bool // whether a window is at its own work
+}
+
+type timer struct {
+	at time.Time
+	do func()
+}
+
+// evening is a time at which it is the next day already in UTC.
+var evening = time.Date(2026, 3, 9, 21, 0, 0, 0, time.FixedZone("here", -5*60*60))
+
+func newComputer() *computer {
+	return &computer{disk: &disk{values: map[string]string{}}, now: evening}
+}
+
+func (c *computer) after(wait time.Duration, do func()) func() {
+	next := &timer{c.now.Add(wait), do}
+	c.timers = append(c.timers, next)
+	return func() { c.timers = slices.DeleteFunc(c.timers, func(t *timer) bool { return t == next }) }
+}
+
+// pass lets time go by, with everything that is planned in it.
+func (c *computer) pass(wait time.Duration) {
+	for end := c.now.Add(wait); ; {
+		slices.SortStableFunc(c.timers, func(a, b *timer) int { return a.at.Compare(b.at) })
+		if len(c.timers) == 0 || c.timers[0].at.After(end) {
+			c.now = end
+			return
+		}
+		next := c.timers[0]
+		c.timers = c.timers[1:]
+		if next.at.After(c.now) {
+			c.now = next.at
+		}
+		next.do()
+	}
+}
+
+// sleep lets time go by while the computer is off.
+func (c *computer) sleep(wait time.Duration) {
+	c.now = c.now.Add(wait)
+	c.pass(3 * time.Minute)
+}
+
+type window struct {
+	*computer
+	app    *appstate.App
+	home   *device.Device
+	keeper *keep.Keeper
+	host   *apphost.Host
+	own    *routines.Routines
+	locked bool
+	alone  error // when the browser does not say whether another window is at work
+	raised []notifications.Raised
+}
+
+// window opens the app on the computer.
+func (c *computer) window(t *testing.T) *window {
+	t.Helper()
+	w := c.closed(t)
+	w.open(t)
+	return w
+}
+
+// closed is a window that has not opened the household yet.
+func (c *computer) closed(t *testing.T) *window {
+	t.Helper()
+	app, err := appstate.New(io.Discard, false)
+	ok(t, err)
+	t.Cleanup(func() { _ = app.Store().Close() })
+	now := func() time.Time { return c.now }
+	app.SetClock(now)
+	w := &window{computer: c, app: app}
+	words := i18n.DefaultBundle()
+	place := keep.NewPlace(c.disk, nil)
+	w.keeper = keep.New(place, keep.Options{After: c.after, Now: now, Again: func(context.Context) { w.own.Look() }})
+	w.own = routines.New(routines.Options{
+		Saving: w.keeper, Locked: func() bool { return w.locked },
+		Translate: func(key string, args ...any) string { return words.T(i18n.English, key, args...) },
+		Alone: func(_ context.Context, do func()) error {
+			if w.alone != nil {
+				return w.alone
+			}
+			if c.taken {
+				t.Error("two windows are at work at once")
+			}
+			c.taken = true
+			defer func() { c.taken = false }()
+			do()
+			return nil
+		},
+		Raised: func(_ context.Context, raised notifications.Raised) { w.raised = append(w.raised, raised) },
+		After:  func(wait time.Duration, do func()) { c.after(wait, do) },
+	})
+	observers := []kernel.Observer{w.keeper, w.own}
+	w.home = device.New(app, device.Options{Drawer: place, Observers: observers})
+	w.host, err = apphost.New(app, apphost.Options{Observers: observers, Settings: w.home})
+	ok(t, err)
+	return w
+}
+
+func (w *window) open(t *testing.T) {
+	t.Helper()
+	_, err := w.keeper.Open(t.Context(), w.home)
+	ok(t, err)
+	w.own.Start(w.host)
+	w.look()
+}
+
+// look saves every few seconds what no command has made, as browserdisk.Attach does.
+func (w *window) look() {
+	w.after(10*time.Second, func() {
+		if w.keeper.Status().State == settings.SavingQuiet {
+			_ = w.keeper.Save(context.Background())
+		}
+		w.look()
+	})
+}
+
+// close closes every window, saved or not.
+func (c *computer) close() { c.timers = nil }
+
+func (w *window) rows() []string {
+	var out []string
+	for _, row := range w.app.Transactions() {
+		out = append(out, row.Desc)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// notes are the messages of the app about its own work.
+func (w *window) notes(t *testing.T) []string {
+	t.Helper()
+	var out []string
+	for _, tab := range []notifications.Tab{notifications.NeedsYou, notifications.Watching} {
+		page, err := w.host.Notifications.Page(t.Context(), notifications.Lens{Tab: tab})
+		ok(t, err)
+		for _, entry := range page.Entries {
+			for _, alert := range entry.Alerts {
+				if strings.HasPrefix(alert.ID, "routine:") {
+					out = append(out, alert.Title.String()+" | "+alert.Body.String())
+				}
+			}
+		}
+	}
+	return out
+}
+
+func (w *window) history(t *testing.T) []auditlog.Entry {
+	t.Helper()
+	entries, err := kernel.Query(t.Context(), w.host.Kernel, func(r kernel.Reader) ([]auditlog.Entry, error) { return kernel.List(r, kernel.History) })
+	ok(t, err)
+	return entries
+}

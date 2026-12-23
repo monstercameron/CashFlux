@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: MIT
+
+package routines
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
+	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
+	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
+	"github.com/monstercameron/CashFlux/internal/kernelcopy"
+)
+
+// work is something the app does by itself. It returns the notices about what could not be done.
+type work struct {
+	name string
+	do   func(context.Context) ([]kernel.Notice, error)
+}
+
+// works returns them in their order: a cover settles the period that has ended before anything new is booked,
+// and what is moved to savings is what the bills have left.
+func (r *Routines) works() []work {
+	monthly := func(move func(context.Context, string) (accounts.AutomaticMove, error), description string) func(context.Context) ([]kernel.Notice, error) {
+		return func(ctx context.Context) ([]kernel.Notice, error) {
+			moved, err := move(ctx, r.o.Translate(description))
+			return moved.Notices, err
+		}
+	}
+	return []work{
+		{"covers", func(ctx context.Context) ([]kernel.Notice, error) {
+			receipt, err := r.host.Budgets.ApplyStandingCovers(ctx)
+			return receipt.Notices, err
+		}},
+		{"bills", func(ctx context.Context) ([]kernel.Notice, error) {
+			posted, err := r.host.Recurring.PostDue(ctx)
+			return posted.Notices, err
+		}},
+		{"sweep", monthly(r.host.Accounts.RunMonthlySweep, "workflows.sweepTransfer")},
+		{"round-up", monthly(r.host.Accounts.RunMonthlyRoundUp, "workflows.roundUpTransfer")},
+		{"documents", func(ctx context.Context) ([]kernel.Notice, error) {
+			receipt, err := r.host.Accounts.RemindOfRenewals(ctx, r.renewal())
+			return receipt.Notices, err
+		}},
+	}
+}
+
+// renewal is the wording of the task that reminds of a document that runs out.
+func (r *Routines) renewal() accounts.RenewalTask {
+	return accounts.RenewalTask{
+		Title: func(document string) string {
+			if document == "" {
+				return r.o.Translate("accounts.renewalUnnamed")
+			}
+			return r.o.Translate("accounts.renewalTitle", document)
+		},
+		Notes: r.o.Translate("accounts.renewalNotes"),
+	}
+}
+
+// everything does each work. One that fails does not stop the others.
+func (r *Routines) everything(ctx context.Context) {
+	month := r.host.Kernel.Now().Format("2006-01")
+	for _, w := range r.works() {
+		notices, err := w.do(ctx)
+		for _, notice := range notices {
+			r.tell(ctx, month, notice)
+		}
+		var invalid *kernel.InvalidError
+		switch {
+		case err == nil, errors.Is(err, kernel.ErrForbidden): // somebody else has just begun to use the app
+		case errors.As(err, &invalid) && len(invalid.Problems) > 0:
+			problem := invalid.Problems[0]
+			r.say(ctx, id(w.name, month, problem.Code), "routines.transfer", kernel.Notice{Code: problem.Code, Args: problem.Args})
+		default:
+			r.o.Log.ErrorContext(ctx, "the app's own work failed", "work", w.name, "err", err)
+			r.say(ctx, id("failed", r.host.Kernel.Now().Format(time.DateOnly)), "routines.failed", kernel.Notice{Code: "routines.failed.text"})
+		}
+	}
+}
+
+// tell says what a command could not do and what the person can do about it. A command may have other
+// notices, which are not about that.
+func (r *Routines) tell(ctx context.Context, month string, notice kernel.Notice) {
+	switch notice.Code {
+	case recurring.NoticeNotPosted: // the name and the due date
+		r.say(ctx, id(append([]any{"bill"}, notice.Args...)...), "routines.bill", kernel.Notice{Code: "routines.bill.text", Args: notice.Args})
+	case budgets.NoticeStandingCover: // the name
+		r.say(ctx, id(append([]any{"cover", month}, notice.Args...)...), "routines.cover", kernel.Notice{Code: "routines.cover.text", Args: notice.Args})
+	}
+}
+
+// id names a message, so that it is there only once however often the work is tried. A dismissed one does not
+// come back.
+func id(parts ...any) string {
+	out := make([]string, len(parts))
+	for i, part := range parts {
+		if day, ok := part.(time.Time); ok {
+			part = day.Format(time.DateOnly)
+		}
+		out[i] = url.QueryEscape(fmt.Sprint(part)) // a note's id must not contain "@"
+	}
+	return "routine:" + strings.Join(out, ":")
+}
+
+// say puts a message among the alerts.
+func (r *Routines) say(ctx context.Context, id, title string, body kernel.Notice) {
+	_, err := r.host.Notifications.Post(ctx, notifications.Note{ID: id, Severity: notifications.Warning,
+		Title: kernelcopy.Text(kernel.Notice{Code: title}, r.o.Translate), Body: kernelcopy.Text(body, r.o.Translate)})
+	if err != nil {
+		r.o.Log.WarnContext(ctx, "a message was not kept", "id", id, "err", err)
+	}
+}

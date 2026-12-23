@@ -50,3 +50,11 @@ func TestNotices(t *testing.T) {
 		t.Error("no notices need no words")
 	}
 }
+
+func TestText(t *testing.T) {
+	translate := func(key string, args ...any) string { return fmt.Sprint(append([]any{key}, args...)...) }
+	got := Text(kernel.Notice{Code: "a", Args: []any{money.New(100, "USD"), time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC)}}, translate)
+	if want := "a$1.00Mar 4, 2026"; got.Key != "a" || got.String() != want || len(got.Args) != 2 || got.Args[1] != "Mar 4, 2026" {
+		t.Errorf("got %+v, want %q", got, want)
+	}
+}
