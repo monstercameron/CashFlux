@@ -23,6 +23,7 @@ var copyWords = i18n.Catalog{
 		"web.key.help":     "Show the keys",
 		"web.key.close":    "Close, or go back",
 		"web.file.choose":  "Choose files",
+		"web.file.drop":    "Drop a file here, or press to choose it",
 		"web.file.photo":   "Take photo",
 		"web.file.waiting": "Being added",
 		"web.file.added":   "Added",

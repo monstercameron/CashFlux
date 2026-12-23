@@ -52,6 +52,7 @@ func TestPickFiles(t *testing.T) {
 			Line: func(id string) *widgets.Action { return &widgets.Action{ID: "attach", Label: kit.Lit("Attach")} }})
 	})
 	expect(t, len(s.QueryAll("input")), 1) // no camera without a finger
+	expect(t, strings.Contains(s.Text(), "choose them"), true)
 	s.QueryAll("input")[0].SelectFiles(device.NewMemoryFile("a.png", "image/png", []byte("A")), device.NewMemoryFile("b.pdf", "application/pdf", []byte("B")), device.NewMemoryFile("c.png", "image/png", []byte("C")))
 	s.WaitFor("two files, although one failed", func() bool { return strings.Count(s.Text(), "Attach") == 2 })
 	expect(t, len(c.files), 2)
@@ -86,6 +87,7 @@ func TestPickFilesRefusesAHugeFile(t *testing.T) {
 	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
 		return design.PickFiles(ctx, design.PickFilesOpts{Label: kit.Lit("Add files"), Add: c.add})
 	})
+	expect(t, strings.Contains(s.Text(), "Drop a file here, or press to choose it"), true)
 	file := device.NewMemoryFile("film.mov", "video/quicktime", nil)
 	file.Size = 1 << 32
 	s.QueryAll("input")[0].SelectFiles(file)
