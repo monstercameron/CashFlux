@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package design
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// The names of two lines stand clear of both lines, of each other and of the amounts of the axis.
+func TestTheNamesOfTwoLinesStandClear(t *testing.T) {
+	usd := func(dollars int64) rx.Getter[money.Money] { return rx.Const(money.New(dollars*100, "USD")) }
+	for name, c := range map[string]struct {
+		line, other []int64
+		start       rx.Getter[money.Money]
+	}{
+		"a purchase in steps":       {[]int64{9000, 9000, 6000, 6000, 5500, 5500, 8000, 8000, 7600, 7600}, []int64{9000, 9000, 9000, 9000, 8500, 8500, 11000, 11000, 10600, 10600}, usd(9000)},
+		"two ways that part slowly": {[]int64{100, 180, 290, 430, 610, 840, 1130, 1500, 1970, 2560}, []int64{100, 160, 230, 310, 400, 500, 610, 730, 860, 1000}, nil},
+		"two ways that fall":        {[]int64{2560, 1970, 1500, 1130, 840, 610, 430, 290, 180, 100}, []int64{2560, 2300, 2050, 1800, 1550, 1300, 1050, 800, 550, 300}, nil},
+	} {
+		l := &linePicture{LineOpts: LineOpts{Line: rx.Const(owedOver(c.line...)), Other: rx.Const(owedOver(c.other...)), Start: c.start}, words: context.Background()}
+		places := l.nameThem(rx.Untracked(), "If you buy it", "If you do not")
+		for window, p := range map[string]print{"wide": widePrint, "small": smallPrint} {
+			own, other := p.named("If you buy it", places.line), p.named("If you do not", places.other)
+			if own.meets(other) {
+				t.Errorf("%s, %s: the names lie on each other", name, window)
+			}
+			for _, words := range []box{own, other} {
+				if words.left < 0 || words.right > p.width || words.top < 0 || words.bottom > p.height {
+					t.Errorf("%s, %s: a name leaves the drawing: %+v", name, window, words)
+				}
+				for _, line := range l.strokes(rx.Untracked()) {
+					if p.crosses(line, words) {
+						t.Errorf("%s, %s: a line runs through a name at %+v", name, window, words)
+					}
+				}
+			}
+		}
+	}
+}
+
+// Without the lowest and the highest amount of its axis a picture does not say how much it shows.
+func TestTheOuterAmountsOfTheAxisStay(t *testing.T) {
+	l := &linePicture{LineOpts: LineOpts{Line: rx.Const(owedOver(48000, 45700, 48300, 45700, 48300, 45700, 48300, 45700, 48300, 45700, 48300))}, words: context.Background()}
+	s := l.scaleOf(rx.Untracked())
+	var said []float64
+	for _, value := range rules(s) {
+		if !atFoot(s, value) {
+			said = append(said, value)
+		}
+	}
+	if len(said) < 2 {
+		t.Fatalf("only %v have a rule", said)
+	}
+	for _, value := range []float64{said[0], said[len(said)-1]} {
+		if wide, small := l.figure(value, rx.Untracked()); wide == leftOut || small == leftOut {
+			t.Errorf("%.0f stands %q and %q", value, wide, small)
+		}
+	}
+}
+
+func TestADayWithBillsReadsTheOtherLineToo(t *testing.T) {
+	line := owedOver(300, 200)
+	l := &linePicture{LineOpts: LineOpts{
+		Line: rx.Const(line), Other: rx.Const(owedOver(290, 150)), OtherName: kit.Lit("With your usual spending"), Whole: true,
+		Drops: rx.Const([]LineDrop{{Day: line[1].Day, Name: "Rent", Amount: money.New(10000, "USD")}}),
+	}, words: context.Background()}
+	part := l.parts(rx.Untracked())[1]
+	if part.Value != "$200" || part.Note != "With your usual spending $150, Rent \u2212$100" {
+		t.Errorf("the day reads %q, %q", part.Value, part.Note)
+	}
+}
+
+func TestAnEstimateHasNoCents(t *testing.T) {
+	o := KeyFigureOpts{Whole: true, Rows: rx.Const([]Row{{ID: "a", Total: &kernel.Total{Amount: money.New(171500000, "USD")}, Signed: true}, {ID: "b", Total: &kernel.Total{Amount: money.New(-5000, "USD")}}, {ID: "c", Reading: "7%"}})}
+	var said []string
+	for _, row := range o.rows(rx.Untracked()) {
+		said = append(said, row.Reading)
+	}
+	if got := strings.Join(said, " "); got != "+$1,715,000 \u2212$50 7%" {
+		t.Errorf("the rows say %s", got)
+	}
+}

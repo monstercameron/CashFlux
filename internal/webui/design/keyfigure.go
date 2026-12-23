@@ -4,6 +4,7 @@ package design
 
 import (
 	"context"
+	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/css"
@@ -15,6 +16,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // KeyFigureOpts parameterises KeyFigure.
@@ -33,6 +35,8 @@ type KeyFigureOpts struct {
 	// the figure again. Of a Row they show Title, Href, Detail, Total, Reading, Tone and Signed.
 	Rows rx.Getter[[]Row]
 	Sum  kit.Text
+	// Whole leaves the cents out of all its amounts, for an estimate.
+	Whole bool
 }
 
 var (
@@ -83,7 +87,7 @@ func KeyFigure(ctx context.Context, o KeyFigureOpts) h.Node {
 		Body: func(ctx context.Context) h.Node {
 			items := []h.Item{keyFigureStyle.Sheet(), h.H2(keyTitle.Sheet(), h.ID(id), o.Title.Node(ctx))}
 			if !o.Said {
-				items = append(items, h.P(keyAmount.Sheet(), toneAttr(tone), Counting(ctx, "key figure", func(t *rx.Track) string { return AmountText(o.Figure(t).Amount) })))
+				items = append(items, h.P(keyAmount.Sheet(), toneAttr(tone), Counting(ctx, "key figure", func(t *rx.Track) string { return o.large(o.Figure(t).Amount) })))
 			}
 			items = append(items, h.If(func(t *rx.Track) bool { return len(o.Figure(t).Missing) > 0 }, func(ctx context.Context) h.Node {
 				return h.P(noteStyle.Sheet(), h.Text(func(t *rx.Track) string { now := o.Figure(t); return missingText(ctx, &now) }))
@@ -109,13 +113,41 @@ func (o KeyFigureOpts) sum(ctx context.Context) h.Node {
 			return h.Fragment(h.Span(words...), h.T(" "), h.Span(sumEnd.Sheet(), rowEnd(ctx, item)))
 		}))
 	}
-	items := []h.Item{sumList.Sheet(), h.Role("list"), h.ForSlice(o.Rows, func(r Row) string { return r.ID }, sameRow, row)}
+	items := []h.Item{sumList.Sheet(), h.Role("list"), h.ForSlice(o.rows, func(r Row) string { return r.ID }, sameRow, row)}
 	if !o.Sum.Zero() {
 		items = append(items, h.Li(sumLast.Sheet(), h.Span(o.Sum.Node(ctx)), h.T(" "), h.Span(sumTwice.Sheet(), h.Key(func(t *rx.Track) string { return FullAmount(o.Figure(t).Amount) }, func(ctx context.Context, _ string) h.Node {
+			if o.Whole {
+				return h.T(Whole(o.Figure(rx.Untracked()).Amount))
+			}
 			return Amount(ctx, AmountOpts{Value: o.Figure(rx.Untracked()).Amount})
 		}))))
 	}
 	return h.Ul(items...)
+}
+
+// large writes the main figure.
+func (o KeyFigureOpts) large(m money.Money) string {
+	if o.Whole {
+		return Whole(m)
+	}
+	return AmountText(m)
+}
+
+// rows are Rows, with their amounts written without cents when those would say too much.
+func (o KeyFigureOpts) rows(t *rx.Track) []Row {
+	if !o.Whole {
+		return o.Rows(t)
+	}
+	out := slices.Clone(o.Rows(t))
+	for i, row := range out {
+		if row.Reading == "" && row.Total != nil {
+			out[i].Reading = Whole(row.Total.Amount)
+			if row.Signed && row.Total.Amount.Amount > 0 {
+				out[i].Reading = "+" + out[i].Reading
+			}
+		}
+	}
+	return out
 }
 
 func (o KeyFigureOpts) title(ctx context.Context, item rx.Read[Row]) h.Node {

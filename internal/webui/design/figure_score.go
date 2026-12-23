@@ -204,7 +204,7 @@ var (
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: var(--fw-space-xs); min-width: 0"))
 	}}
 	monthsHead = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 var(--fw-space-md)"))
+		return css.Style(css.Decls("--read-width: auto; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 var(--fw-space-md)"))
 	}}
 	monthsTitle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("font-weight: var(--fw-weight-semibold)"))

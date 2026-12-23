@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: MIT
+
+package design
+
+import (
+	"context"
+	"math"
+	"slices"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+)
+
+// namePlace is where the name of a line stands: at a point of it, on one of its sides.
+type namePlace struct {
+	x, y float64
+	at   side
+}
+
+// namePlaces are the places of the two names.
+type namePlaces struct{ line, other namePlace }
+
+// names stand beside the lines, so that nobody has to look them up in a legend.
+func (l *linePicture) names(ctx context.Context) h.Node {
+	if l.Other == nil {
+		return h.Fragment()
+	}
+	line, other := l.Name.Getter(ctx), l.OtherName.Getter(ctx)
+	places := rx.NewMemo(ctx, func(t *rx.Track) namePlaces { return l.nameThem(t, line(t), other(t)) })
+	name := func(text rx.Getter[string], quiet bool, place func(namePlaces) namePlace) h.Node {
+		at := func(t *rx.Track) namePlace { return place(places.Get(t)) }
+		return h.Div(layerStyle.Sheet(), placedStyle.Sheet(), h.Aria("hidden", "true"),
+			placed(func(t *rx.Track) float64 { return at(t).x }, func(t *rx.Track) float64 { return at(t).y }),
+			h.Div(markPoint.Sheet(), h.Span(endText.Sheet(), h.Data("other", boolText(quiet)), h.BindAttr("data-side", func(t *rx.Track) string { return string(at(t).at) }), h.Text(text))))
+	}
+	return h.Fragment(name(other, true, func(p namePlaces) namePlace { return p.other }), name(line, false, func(p namePlaces) namePlace { return p.line }))
+}
+
+// nameThem finds a place for each name that is clear of the lines and of all other words, in a wide and
+// in a narrow window.
+func (l *linePicture) nameThem(t *rx.Track, line, other string) namePlaces {
+	prints := []print{widePrint, smallPrint}
+	lines, s := l.strokes(t), l.scaleOf(t)
+	taken := make([][]box, len(prints))
+	for i, p := range prints {
+		taken[i] = l.things(t, p)
+		if _, words := l.beside(t, p); words != (box{}) {
+			taken[i] = append(taken[i], words)
+		}
+		for _, value := range rules(s) {
+			if at, own := p.amount(s, value, l.money(value, t), taken[i], lines); at != leftOut {
+				taken[i] = append(taken[i], own)
+			}
+		}
+	}
+	above := l.above(t)
+	var out namePlaces
+	out.other = l.nameAt(t, l.Other(t), other, 0.6, above, prints, taken, lines)
+	for i, p := range prints {
+		taken[i] = append(taken[i], p.named(other, out.other))
+	}
+	out.line = l.nameAt(t, l.Line(t), line, 0.4, !above, prints, taken, lines)
+	return out
+}
+
+// nameAt looks for the place of a name along its line, first near share and on the outer side: above a
+// line that falls there is room to the right, and above one that climbs to the left. Where nothing is
+// free it takes that first place.
+func (l *linePicture) nameAt(t *rx.Track, points []DayAmount, text string, share float64, over bool, prints []print, taken [][]box, lines [][]float64) namePlace {
+	if len(points) == 0 || text == "" {
+		return namePlace{at: aboveRight}
+	}
+	climbs := points[0].Amount.Amount < points[len(points)-1].Amount.Amount
+	at := []side{aboveRight, underLeft, aboveLeft, underRight}
+	switch {
+	case over && climbs:
+		at = []side{aboveLeft, underRight, aboveRight, underLeft}
+	case !over && climbs:
+		at = []side{underRight, aboveLeft, underLeft, aboveRight}
+	case !over:
+		at = []side{underLeft, aboveRight, underRight, aboveLeft}
+	}
+	along, down := l.across(t), l.scaleOf(t)
+	spot := func(share float64, at side) namePlace {
+		i := int(share * float64(len(points)-1))
+		return namePlace{along(points[i].Day, i), down.down(PlotValue(points[i].Amount)), at}
+	}
+	clear := func(place namePlace) bool {
+		for i, p := range prints {
+			own := p.named(text, place)
+			if own.left < 0 || own.right > p.width || own.top < 0 || own.bottom > p.height || slices.ContainsFunc(taken[i], own.meets) || slices.ContainsFunc(lines, func(line []float64) bool { return p.crosses(line, own) }) {
+				return false
+			}
+		}
+		return true
+	}
+	for _, away := range []float64{0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6} {
+		for _, now := range []float64{share + away, share - away} {
+			for _, at := range at {
+				if place := spot(math.Min(math.Max(now, 0), 1), at); clear(place) {
+					return place
+				}
+			}
+		}
+	}
+	return spot(share, at[0])
+}
+
+// named is the box of the name of a line.
+func (p print) named(text string, place namePlace) box {
+	width, out := p.letter*float64(len([]rune(text))+1), box{left: place.x*p.width + 4, top: place.y*p.height + 4}
+	if place.at == aboveLeft || place.at == underLeft {
+		out.left = place.x*p.width - 4 - width
+	}
+	if place.at == aboveLeft || place.at == aboveRight {
+		out.top = place.y*p.height - 21
+	}
+	out.right, out.bottom = out.left+width, out.top+17
+	return out
+}
+
+// crosses reports that a line runs through a box.
+func (p print) crosses(line []float64, own box) bool {
+	ink, there := p.stroke(line, own.left/p.width, own.right/p.width)
+	return there && ink.meets(own)
+}
+
+// above reports whether the other line runs above this one, so that the two names go to the two
+// outer sides.
+func (l *linePicture) above(t *rx.Track) bool {
+	line, other := l.Line(t), l.Other(t)
+	i := min(len(line), len(other)) / 2
+	return i < len(line) && i < len(other) && other[i].Amount.Amount > line[i].Amount.Amount
+}

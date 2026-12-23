@@ -61,11 +61,16 @@ var (
 		return css.Style(css.Decls("border-block-start: var(--fw-border-width) solid color-mix(in srgb, var(--fw-border) 75%, transparent)"),
 			css.AttrSel(`[data-zero="true"]`, css.Decls("border-block-start-color: var(--fw-border-strong)")))
 	}}
-	aboveTheRule = css.Decls("inset-block: auto calc(100% + var(--fw-space-2xs))")
-	ruleText     = ds.Lazy{Build: func() css.Sheet {
+	// amountRules place the amount of a rule. It stands under it at the start when nothing else is said.
+	amountRules = func(window string) []css.Rule {
+		const up, end = "inset-block: auto calc(100% + var(--fw-space-2xs)); ", "inset-inline: auto var(--fw-space-2xs)"
+		return []css.Rule{css.AttrSel(`[data-`+window+`="none"]`, css.Decls("display: none")), css.AttrSel(`[data-`+window+`="above"]`, css.Decls(up)),
+			css.AttrSel(`[data-`+window+`="under-end"]`, css.Decls(end)), css.AttrSel(`[data-`+window+`="above-end"]`, css.Decls(up+end))}
+	}
+	ruleText = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: absolute; inset-inline-start: var(--figure-inset, var(--fw-space-2xs)); inset-block-start: var(--fw-space-2xs); padding: 0.1em 0.3em; border-radius: var(--fw-radius-sm); background: color-mix(in srgb, var(--fw-surface-elev) 82%, transparent); font-size: var(--fw-text-xs); font-variant-numeric: tabular-nums lining-nums; line-height: 1; color: var(--fw-fg-soft)"), css.AttrSel(`[data-said="false"]`, css.Decls("display: none")),
-			css.Container("(max-width: 39.99rem)", css.AttrSel(`[data-small="none"]`, css.Decls("display: none")), css.AttrSel(`[data-small="above"]`, aboveTheRule)),
-			css.Container("(min-width: 40rem)", css.AttrSel(`[data-wide="none"]`, css.Decls("display: none")), css.AttrSel(`[data-wide="above"]`, aboveTheRule)))
+			css.Container("(max-width: 39.99rem)", amountRules("small")...),
+			css.Container("(min-width: 40rem)", amountRules("wide")...))
 	}}
 	keepStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("height: 100%; border-block-start: var(--fw-border-width-strong) dashed var(--fw-amber); background: color-mix(in srgb, var(--fw-amber) 14%, transparent)"))
@@ -264,49 +269,6 @@ func appears(ctx context.Context, name string) h.Item {
 			newMover(ctx, el).play(movement{wait: drawWait + drawTime - dropTime, time: dropTime, ease: easeOut, frames: []graphics.Keyframe{{"opacity": "0"}, {"opacity": "1"}}}, nil)
 		}
 	})
-}
-
-// names stand beside the lines, so that nobody has to look them up in a legend. Above a line that
-// falls there is room to the right, and above one that climbs to the left.
-func (l *linePicture) names(ctx context.Context) h.Node {
-	if l.Other == nil {
-		return h.Fragment()
-	}
-	name := func(points rx.Getter[[]DayAmount], share float64, other bool, text rx.Getter[string]) h.Node {
-		at := func(t *rx.Track) (x, y float64) {
-			line := points(t)
-			if len(line) == 0 {
-				return 0, 0
-			}
-			i := int(share * float64(len(line)-1))
-			return l.across(t)(line[i].Day, i), l.scaleOf(t).down(PlotValue(line[i].Amount))
-		}
-		return h.Div(layerStyle.Sheet(), placedStyle.Sheet(), h.Aria("hidden", "true"),
-			placed(func(t *rx.Track) float64 { x, _ := at(t); return x }, func(t *rx.Track) float64 { _, y := at(t); return y }),
-			h.Div(markPoint.Sheet(), h.Span(endText.Sheet(), h.Data("other", boolText(other)),
-				h.BindAttr("data-side", func(t *rx.Track) string {
-					line := points(t)
-					climbs := len(line) > 0 && line[0].Amount.Amount < line[len(line)-1].Amount.Amount
-					switch above := other == l.above(t); {
-					case above && !climbs:
-						return "above-right"
-					case above:
-						return "above-left"
-					case climbs:
-						return "under-right"
-					}
-					return "under-left"
-				}), h.Text(text))))
-	}
-	return h.Fragment(name(l.Other, 0.6, true, l.OtherName.Getter(ctx)), name(l.Line, 0.4, false, l.Name.Getter(ctx)))
-}
-
-// above reports whether the other line runs above this one, so that the two names go to the two
-// outer sides.
-func (l *linePicture) above(t *rx.Track) bool {
-	line, other := l.Line(t), l.Other(t)
-	i := min(len(line), len(other)) / 2
-	return i < len(line) && i < len(other) && other[i].Amount.Amount > line[i].Amount.Amount
 }
 
 // pointer is the hair and the dot at the day somebody points at.

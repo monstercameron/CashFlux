@@ -41,6 +41,8 @@ type LineOpts struct {
 	Says func(t *rx.Track, day time.Time) string
 	// Name and OtherName stand at the end of the two lines. One line needs no name.
 	Name, OtherName kit.Text
+	// Whole leaves the cents out of what is read out and of the table, for an estimate.
+	Whole bool
 	// Keep is the amount that should always be there. What lies below is shaded. Zero draws none.
 	Keep rx.Getter[money.Money]
 	// Mark is the point the picture is about, such as the lowest one. It is read out at rest.
@@ -59,8 +61,8 @@ type LineMark struct {
 	Tone Tone
 }
 
-// LineDrop is a payment on a line of cash, or money that comes in. Its sign does not matter, and it may be in the currency
-// it is paid in: the line itself says what it costs.
+// LineDrop is a payment on a line of cash, or money that comes in. Its sign does not matter, and it may
+// be in the currency it is paid in: the line itself says what it costs.
 type LineDrop struct {
 	Day    time.Time
 	Name   string
@@ -83,6 +85,9 @@ type linePicture struct {
 
 // dayIDLayout is how the id of a day is written.
 const dayIDLayout = "20060102"
+
+// DayPart is the id a day has in a picture over time, for ShowpieceOpts.Pointed and Row.Part.
+func DayPart(day time.Time) string { return dayID(day) }
 
 func dayID(day time.Time) string { return day.Format(dayIDLayout) }
 
@@ -133,27 +138,35 @@ func (l *linePicture) parts(t *rx.Track) []PicturePart {
 				paid = append(paid, text)
 			}
 		}
+		if l.Other != nil {
+			if other := l.otherOn(t, p.Day); other != nil {
+				paid = append(paid, l.OtherName.Resolve(l.words)+" "+l.written(*other))
+			}
+		}
 		drops, whole := l.dropsOn(t, p.Day), ""
 		for _, drop := range drops {
 			sign := " \u2212"
 			if drop.Comes {
 				sign = " +"
 			}
-			paid = append(paid, drop.Name+sign+FullAmount(drop.Amount.Abs()))
+			paid = append(paid, drop.Name+sign+l.written(drop.Amount.Abs()))
 		}
 		// A day with many payments names two, so that the picture below stays where it is.
 		if before := len(paid) - len(drops); len(drops) > 3 {
 			whole = strings.Join(paid, ", ")
 			paid = append(paid[:before+2], i18n.T(l.words, "web.picture.more", i18n.Str("count", strconv.Itoa(len(drops)-2))))
 		}
-		if len(drops) == 0 && l.Other != nil {
-			if other := l.otherOn(t, p.Day); other != nil {
-				paid = append(paid, l.OtherName.Resolve(l.words)+" "+FullAmount(*other))
-			}
-		}
-		out[i] = PicturePart{ID: dayID(p.Day), Name: l.dayName(line, p.Day), Value: FullAmount(p.Amount), Note: strings.Join(paid, ", "), whole: whole, at: place(p.Day, i-len(past))}
+		out[i] = PicturePart{ID: dayID(p.Day), Name: l.dayName(line, p.Day), Value: l.written(p.Amount), Note: strings.Join(paid, ", "), whole: whole, at: place(p.Day, i-len(past))}
 	}
 	return out
+}
+
+// written is an amount as it is read out and stands in the table.
+func (l *linePicture) written(m money.Money) string {
+	if l.Whole {
+		return Whole(m)
+	}
+	return FullAmount(m)
 }
 
 func (l *linePicture) otherOn(t *rx.Track, day time.Time) *money.Money {

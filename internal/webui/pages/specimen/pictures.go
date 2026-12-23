@@ -30,6 +30,7 @@ func pictureParts() []part {
 		{"bands", "Debts that melt away one after the other", bandsPart},
 		{"path", "A plan with its steps", pathPart},
 		{"shares", "Counted things as one bar", sharesPart},
+		{"choices", "Choices, folds and a legend, as on every page", choicesPart},
 		{"dock", "A long page with its sum and its button in sight", dockPart},
 		{"message", "A message with Undo while a drawer and a question are open", messagePart},
 		{"figure", "A key figure with how it adds up", figurePart},

@@ -171,6 +171,8 @@ Use what is in this table before looking for something else. The full list is in
 | On or off, at once | `kit.Switch`; `kit.Checkbox` inside a form |
 | An amount to enter | `design.AmountInput`; `kit.CurrencyField` outside a form |
 
+One of a few is a joined frame that wraps. What opens has an angle: right is closed, down is open. A legend is a dot with a word. `internal/webui/design/onelook.go` gives every page these looks.
+
 One primary button on a page or drawer. The rest are secondary or ghost. Icon-only buttons have an accessible name and a tooltip.
 
 ## Behaviour

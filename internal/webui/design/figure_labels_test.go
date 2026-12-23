@@ -82,7 +82,7 @@ func TestTheAxisGivesWayToWordsAndLines(t *testing.T) {
 		wide, small figureAt
 	}{
 		"nothing near":              {BandsOpts{Line: rx.Const(line)}, 10000, aboveRule, aboveRule},
-		"a line across a phone's":   {BandsOpts{Line: rx.Const(line)}, 20000, aboveRule, leftOut},
+		"a line across a phone's":   {BandsOpts{Line: rx.Const(line)}, 20000, aboveRule, aboveEnd},
 		"a mark far away":           {BandsOpts{Line: rx.Const(line), Marks: rx.Const(marksAt(line, 1))}, 5000, aboveRule, aboveRule},
 		"the edge of a band below":  {BandsOpts{Line: rx.Const(line), Bands: own(29000)}, 30000, aboveRule, aboveRule},
 		"a band at the rule itself": {BandsOpts{Line: rx.Const(line), Bands: own(30000)}, 30000, aboveRule, aboveRule},

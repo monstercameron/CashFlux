@@ -18,6 +18,8 @@ type figureAt string
 const (
 	underRule figureAt = ""
 	aboveRule figureAt = "above"
+	underEnd  figureAt = "under-end" // at the other edge of the drawing
+	aboveEnd  figureAt = "above-end"
 	leftOut   figureAt = "none" // something that says more stands on both sides of the rule
 )
 
@@ -60,27 +62,38 @@ func rules(s scale) []float64 {
 
 // figure is the box of an amount beside its rule.
 func (p print) figure(text string, inset, y float64, at figureAt) box {
-	top := y*p.height + 3
-	if at == aboveRule {
+	top, width := y*p.height+3, p.letter*float64(len([]rune(text))+1)
+	if at == aboveRule || at == aboveEnd {
 		top = y*p.height - 17
 	}
-	return box{left: inset, right: inset + p.letter*float64(len([]rune(text))+1), top: top, bottom: top + 14}
+	left := inset
+	if at == underEnd || at == aboveEnd {
+		left = p.width - inset - width
+	}
+	return box{left: left, right: left + width, top: top, bottom: top + 14}
 }
 
 // free finds the side of a rule where its amount lies neither on something that is taken nor on one of
 // the lines of the drawing, and returns its box there.
 func (p print) free(text string, inset, y float64, taken []box, lines [][]float64) (figureAt, box) {
-	for _, at := range []figureAt{aboveRule, underRule} {
+	for _, at := range []figureAt{aboveRule, underRule, aboveEnd, underEnd} {
 		own := p.figure(text, inset, y, at)
-		crossed := func(line []float64) bool {
-			ink, there := p.stroke(line, own.left/p.width, own.right/p.width)
-			return there && ink.meets(own)
-		}
+		crossed := func(line []float64) bool { return p.crosses(line, own) }
 		if own.top >= 0 && !slices.ContainsFunc(taken, own.meets) && !slices.ContainsFunc(lines, crossed) {
 			return at, own
 		}
 	}
 	return leftOut, box{}
+}
+
+// amount is free for one of the amounts of the axis. The lowest and the highest one say how much the
+// height means, so they stay even where a line runs behind them.
+func (p print) amount(s scale, value float64, text string, taken []box, lines [][]float64) (figureAt, box) {
+	at, own := p.free(text, axisInset, s.down(value), taken, lines)
+	if said := slices.DeleteFunc(rules(s), func(v float64) bool { return atFoot(s, v) }); at == leftOut && len(said) > 0 && (value == said[0] || value == said[len(said)-1]) {
+		return p.free(text, axisInset, s.down(value), taken, nil)
+	}
+	return at, own
 }
 
 // stroke is the box of a line, given as x and y in turn, between two places from left to right.
@@ -112,13 +125,13 @@ func (p print) stroke(line []float64, from, to float64) (box, bool) {
 
 // figure keeps the amounts of the axis clear of the lines.
 func (l *linePicture) figure(value float64, t *rx.Track) (wide, small figureAt) {
-	lines, text, y := l.strokes(t), l.money(value, t), l.scaleOf(t).down(value)
+	lines, text, s := l.strokes(t), l.money(value, t), l.scaleOf(t)
 	in := func(p print) figureAt {
 		var taken []box
 		if _, words := l.beside(t, p); words != (box{}) {
 			taken = append(taken, words)
 		}
-		at, _ := p.free(text, axisInset, y, taken, lines)
+		at, _ := p.amount(s, value, text, taken, lines)
 		return at
 	}
 	return in(widePrint), in(smallPrint)
@@ -193,10 +206,7 @@ func (l *linePicture) beside(t *rx.Track, p print) (side, box) {
 	for _, taken := range [][]box{things, nil} {
 		for _, at := range sides {
 			own := p.beside(mark.Text, x, y, at)
-			crossed := func(line []float64) bool {
-				ink, there := p.stroke(line, own.left/p.width, own.right/p.width)
-				return there && ink.meets(own)
-			}
+			crossed := func(line []float64) bool { return p.crosses(line, own) }
 			if own.left >= 0 && own.right <= p.width && own.top >= 0 && own.bottom <= p.height && !slices.ContainsFunc(taken, own.meets) && !slices.ContainsFunc(lines, crossed) {
 				return at, own
 			}
@@ -236,9 +246,9 @@ func (l *linePicture) keepWords(t *rx.Track) string {
 // figure keeps the amounts of the axis clear of the edges of the bands, and of the words on them.
 func (b *bandsPicture) figure(value float64, t *rx.Track) (wide, small figureAt) {
 	lines, flags, names := b.strokes(t), b.flags(t), b.tags(t)
-	text, y := b.money(value, t), b.scaleOf(t).down(value)
-	wide, _ = widePrint.free(text, axisInset, y, append(widePrint.taken(flags, wideBerth), widePrint.tagged(names)...), lines)
-	small, _ = smallPrint.free(text, axisInset, y, append(smallPrint.taken(flags, smallBerth), smallPrint.tagged(names)...), lines)
+	text, s := b.money(value, t), b.scaleOf(t)
+	wide, _ = widePrint.amount(s, value, text, append(widePrint.taken(flags, wideBerth), widePrint.tagged(names)...), lines)
+	small, _ = smallPrint.amount(s, value, text, append(smallPrint.taken(flags, smallBerth), smallPrint.tagged(names)...), lines)
 	return wide, small
 }
 
@@ -273,7 +283,7 @@ func (b *bandsPicture) inUse(t *rx.Track, p print, pick func(flag) berth) []box 
 	out, lines, s := append(p.taken(b.flags(t), pick), p.tagged(b.tags(t))...), b.strokes(t), b.scaleOf(t)
 	words := slices.Clone(out)
 	for _, value := range rules(s) {
-		if at, own := p.free(b.money(value, t), axisInset, s.down(value), words, lines); at != leftOut {
+		if at, own := p.amount(s, value, b.money(value, t), words, lines); at != leftOut {
 			out = append(out, own)
 		}
 	}
