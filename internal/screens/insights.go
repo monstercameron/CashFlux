@@ -200,16 +200,20 @@ func Insights() ui.Node {
 	starters := ui.UseMemo(func() []string {
 		facts := assistantview.Questions(scopedTxns, app.Categories(), budgetStatusesAt(app, now), app.Goals(), rates, mStart, mEnd, now, goals.BuildTaskIndex(app.Tasks()))
 		ctx := insights.QuestionContext{
-			TopCategory: facts.TopCategory, NearLimitBudget: facts.NearLimitBudget,
-			UpcomingGoal: facts.UpcomingGoal, OverBudgetCount: facts.OverBudgetCount,
+			TopCategory:        facts.TopCategory,
+			OverBudgetCount:    facts.OverBudgetCount,
 			UncategorizedCount: facts.UncategorizedCount,
 		}
-		if facts.LargestExpenseMinor > 0 {
-			ctx.LargestExpensePayee = txnDisplayPayee(facts.LargestExpense)
-			ctx.LargestExpenseAmount = insightsMoneyFmt(facts.LargestExpenseMinor, base)
+		if tier != aicontext.TierAggregatesOnly {
+			ctx.NearLimitBudget = facts.NearLimitBudget
+			ctx.UpcomingGoal = facts.UpcomingGoal
+			if facts.LargestExpenseMinor > 0 {
+				ctx.LargestExpensePayee = txnDisplayPayee(facts.LargestExpense)
+				ctx.LargestExpenseAmount = insightsMoneyFmt(facts.LargestExpenseMinor, base)
+			}
 		}
 		return insights.SuggestedQuestions(ctx)
-	}, app, app.Rev(), dataRevision, scopeKey, now.Format("2006-01-02"), pr.WeekStart, pr.PayCycleAnchor, pr.BudgetRolloverLeftover)
+	}, app, app.Rev(), dataRevision, scopeKey, tier, now.Format("2006-01-02"), pr.WeekStart, pr.PayCycleAnchor, pr.BudgetRolloverLeftover)
 
 	// Mid-conversation, the keyless notice is rendered via assistantKeyStrip (an
 	// isolated component using uiw.ActionButton so its click hook is never called
@@ -442,7 +446,7 @@ func Insights() ui.Node {
 			if t.Role == "assistant" {
 				role = ai.RoleAssistant
 			}
-			msgs = append(msgs, ai.Message{Role: role, Content: t.Text})
+			msgs = append(msgs, ai.Message{Role: role, Content: turnMessageContent(t, tier)})
 		}
 		if len(msgs) > prefixCount {
 			currentStart = len(msgs) - 1
@@ -838,7 +842,7 @@ func Insights() ui.Node {
 
 	// sendText posts a user turn, then either answers deterministically (for
 	// recognised affordability questions) or runs the AI model on the new history.
-	sendText := func(text string) {
+	sendTurn := func(text, attached string) {
 		text = strings.TrimSpace(text)
 		if text == "" || loading.Get() {
 			return
@@ -851,8 +855,8 @@ func Insights() ui.Node {
 		// The device answers first, for everybody. What it can answer goes to no service.
 		if role, says, answered := deviceAnswer(text); answered {
 			hist := append(append([]chatTurn{}, turns.Get()...),
-				chatTurn{ID: id.New(), Role: "user", Text: text},
-				chatTurn{ID: id.New(), Role: role, Text: says},
+				chatTurn{ID: id.New(), Role: "user", Text: text, tier: tier},
+				chatTurn{ID: id.New(), Role: role, Text: says, tier: tier},
 			)
 			turns.Set(hist)
 			setComposer("")
@@ -864,65 +868,44 @@ func Insights() ui.Node {
 			errMsg.Set(uistate.T("insights.needKey"))
 			return
 		}
-		hist := append(append([]chatTurn{}, turns.Get()...), chatTurn{ID: id.New(), Role: "user", Text: text, tier: tier})
+		if tier == aicontext.TierAggregatesOnly {
+			attached = ""
+		}
+		hist := append(append([]chatTurn{}, turns.Get()...), chatTurn{ID: id.New(), Role: "user", Text: text, attachedContext: attached, tier: tier})
 		turns.Set(hist)
 		setComposer("")
 		ctxAttach.Set(nil)
 		histIdx.Set(-1)
 		run(hist)
 	}
-
-	// withContext folds any attached flag-context bubbles into a short preamble ahead
-	// of a message body (the bubbles never live in the editable input); with nothing
-	// attached it returns the body unchanged.
-	withContext := func(body string) string {
-		atts := ctxAttach.Get()
-		if len(atts) == 0 {
-			return body
-		}
-		var b strings.Builder
-		b.WriteString(uistate.T("assistant.contextPreamble"))
-		for _, c := range atts {
-			b.WriteString("\n• ")
-			b.WriteString(c.Title)
-			if c.Detail != "" {
-				b.WriteString(": ")
-				b.WriteString(c.Detail)
-			}
-		}
-		// AG8: the gathered evidence follows the headline list, so the model reasons
-		// over the app's own figures rather than looking them up again — or, worse,
-		// answering from the headline alone.
-		for _, c := range atts {
-			if strings.TrimSpace(c.Brief) != "" {
-				b.WriteString("\n\n")
-				b.WriteString(c.Brief)
-			}
-		}
-		b.WriteString("\n\n")
-		b.WriteString(body)
-		return b.String()
+	sendText := func(text string) {
+		sendTurn(text, "")
 	}
-	// submitChat sends the composer as one user turn, folding in any attached context.
+
+	// submitChat sends the composer as one user turn, keeping any attached flag
+	// context separate from the typed text so buildMessages folds it in only when
+	// the conversation's privacy tier allows item-level detail.
 	submitChat := func() {
 		typed := strings.TrimSpace(composerText())
-		if typed == "" && len(ctxAttach.Get()) == 0 {
+		atts := ctxAttach.Get()
+		if typed == "" && len(atts) == 0 {
 			return
 		}
 		body := typed
 		if body == "" {
 			body = uistate.T("assistant.contextDefaultAsk")
 		}
-		sendText(withContext(body))
+		sendTurn(body, formatFlagContext(atts))
 	}
 	// sendRemediation starts a one-click fix for the attached flag: it sends the chosen
-	// remediation instruction (with the flag folded in as context) so the agent proposes
-	// the concrete change for the user to approve in-thread — it never mutates directly.
+	// remediation instruction (with the flag attached separately for Full detail) so the
+	// agent proposes the concrete change for the user to approve in-thread — it never
+	// mutates directly.
 	sendRemediation := func(instruction string) {
 		if loading.Get() {
 			return
 		}
-		sendText(withContext(instruction))
+		sendTurn(instruction, formatFlagContext(ctxAttach.Get()))
 	}
 
 	// resendLast re-answers the latest user prompt: drop any trailing assistant
@@ -969,10 +952,12 @@ func Insights() ui.Node {
 		hist := make([]chatTurn, 0, len(kept))
 		for i, m := range kept {
 			turn := chatTurn{ID: m.ID, Role: m.Role, Text: m.Text, tier: tier}
-			// Everything before the edit keeps its own accounting and sources;
-			// only the reworded turn starts clean.
+			// Everything before the edit keeps its own accounting, sources, and
+			// attached context; only the reworded turn starts clean.
 			if i < len(kept)-1 && i < len(cur) {
-				turn.Usage, turn.Sources, turn.Feedback, turn.tier = cur[i].Usage, cur[i].Sources, cur[i].Feedback, cur[i].tier
+				turn.Usage, turn.Sources, turn.Feedback, turn.attachedContext, turn.tier = cur[i].Usage, cur[i].Sources, cur[i].Feedback, cur[i].attachedContext, cur[i].tier
+			} else if tier == aicontext.TierAggregatesOnly && i < len(cur) && cur[i].tier == "" {
+				turn.Text = stripLegacyFlagContext(turn.Text)
 			}
 			hist = append(hist, turn)
 		}
@@ -1671,6 +1656,10 @@ func Insights() ui.Node {
 					return ui.CreateElement(ctxBubble, ctxBubbleProps{ID: c.ID, Title: c.Title, Detail: c.Detail, OnRemove: removeCtx})
 				},
 			),
+			If(tier == aicontext.TierAggregatesOnly,
+				Span(css.Class("t-caption", tw.TextFaint), Attr("data-testid", "assistant-ctx-aggregates-notice"),
+					uistate.T("assistant.contextAggregatesHidden")),
+			),
 		)
 	}
 	// Remediation action chips for the most-recently-attached flag: one-click ways to
@@ -1796,7 +1785,10 @@ func Insights() ui.Node {
 			continue
 		}
 		shareTurns++
-		shareChars += len(t.Text)
+		shareChars += len(turnMessageContent(t, tier))
+	}
+	if !aggOnly && len(atts) > 0 {
+		shareChars += len(formatFlagContext(atts))
 	}
 	shareEstTokens := shareChars / 4
 	chatControls := ui.If(ctrlOpen.Get(), func() ui.Node {
@@ -2350,7 +2342,66 @@ type chatTurn struct {
 	// Feedback is the reader's verdict on this answer (G2-C7). It stays on the
 	// device: it marks which answers were worth keeping, and goes nowhere.
 	Feedback chatpolish.Feedback
-	tier     aicontext.ConversationTier
+	// attachedContext holds the formatted flagged-activity details for a user
+	// turn, separate from Text so buildMessages includes it only in Full detail.
+	attachedContext string
+	tier            aicontext.ConversationTier
+}
+
+// formatFlagContext formats attached flagged-activity bubbles into a context
+// preamble sent ahead of a user's question in Full detail.
+func formatFlagContext(atts []flagContext) string {
+	if len(atts) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString(uistate.T("assistant.contextPreamble"))
+	for _, c := range atts {
+		b.WriteString("\n• ")
+		b.WriteString(c.Title)
+		if c.Detail != "" {
+			b.WriteString(": ")
+			b.WriteString(c.Detail)
+		}
+	}
+	// AG8: the gathered evidence follows the headline list, so the model reasons
+	// over the app's own figures rather than looking them up again — or, worse,
+	// answering from the headline alone.
+	for _, c := range atts {
+		if strings.TrimSpace(c.Brief) != "" {
+			b.WriteString("\n\n")
+			b.WriteString(c.Brief)
+		}
+	}
+	return b.String()
+}
+
+// turnMessageContent returns the outgoing text for one turn at the active
+// privacy tier. Attached flag context is folded in only in Full detail; under
+// Aggregates only it stays on the device, and legacy restored turns whose Text
+// predates this separation have any stored flag preamble stripped too.
+func turnMessageContent(t chatTurn, tier aicontext.ConversationTier) string {
+	if tier == aicontext.TierAggregatesOnly {
+		if t.Role == "user" && t.tier == "" {
+			return stripLegacyFlagContext(t.Text)
+		}
+		return t.Text
+	}
+	if t.attachedContext != "" {
+		return t.attachedContext + "\n\n" + t.Text
+	}
+	return t.Text
+}
+
+func stripLegacyFlagContext(text string) string {
+	preamble := uistate.T("assistant.contextPreamble")
+	if preamble == "" || !strings.HasPrefix(text, preamble) {
+		return text
+	}
+	if idx := strings.LastIndex(text, "\n\n"); idx >= 0 {
+		return strings.TrimSpace(text[idx+2:])
+	}
+	return ""
 }
 
 // asstVoiceButtonProps carries the callback the mic fills the composer with.
