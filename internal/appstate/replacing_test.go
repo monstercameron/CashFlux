@@ -150,3 +150,81 @@ func TestAnEditorKeepsWhoMayDoWhat(t *testing.T) {
 		t.Error("a household without members is blocked")
 	}
 }
+
+func TestMayReplace(t *testing.T) {
+	ana := domain.Member{ID: "ana", Name: "Ana", Role: domain.RoleOwner}
+	ben := domain.Member{ID: "ben", Name: "Ben", Role: domain.RoleAdmin}
+	mia := domain.Member{ID: "mia", Name: "Mia", Role: domain.RoleViewer}
+	householdOf := func(members ...domain.Member) (*appstate.App, []byte) {
+		t.Helper()
+		app := makeApp(t, domain.RoleOwner)
+		for _, m := range members {
+			if err := app.PutMember(m); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return app, exported(t, app)
+	}
+	benOwner := ben
+	benOwner.Role = domain.RoleOwner
+
+	app, here := householdOf(ana, ben, mia)
+	_, same := householdOf(ana, ben, mia)
+	_, changed := householdOf(ana, benOwner, mia)
+	corrupt := []byte("{not a household")
+
+	roleOf := func(personID string) func([]domain.Member) domain.MemberRole {
+		return func(members []domain.Member) domain.MemberRole {
+			for _, m := range members {
+				if m.ID == personID {
+					return m.Role
+				}
+			}
+			return domain.RoleViewer
+		}
+	}
+
+	for name, tc := range map[string]struct {
+		before, after []byte
+		person        string
+		want          error
+	}{
+		"viewer same members":    {here, same, mia.ID, appstate.ErrReadOnly},
+		"viewer changed members": {here, changed, mia.ID, appstate.ErrReadOnly},
+		"editor same members":    {here, same, ben.ID, nil},
+		"editor changed members": {here, changed, ben.ID, appstate.ErrMembersChange},
+		"owner changed members":  {here, changed, ana.ID, nil},
+		"before unreadable":      {corrupt, changed, mia.ID, nil},
+		"after unreadable":       {here, corrupt, mia.ID, nil},
+		"both unreadable":        {corrupt, corrupt, mia.ID, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := appstate.MayReplace(tc.before, tc.after, roleOf(tc.person)); !errors.Is(err, tc.want) {
+				t.Errorf("got %v, want %v", err, tc.want)
+			}
+		})
+	}
+
+	if err := appstate.MayReplace(here, same, nil); !errors.Is(err, appstate.ErrReadOnly) {
+		t.Errorf("nil roleOf: got %v, want %v", err, appstate.ErrReadOnly)
+	}
+
+	// MayReplace lets an unreadable replacement pass so DatasetFromFile and ImportFile refuse it
+	// themselves without writing anything.
+	if _, err := appstate.DatasetFromFile(corrupt, here); err == nil {
+		t.Error("DatasetFromFile accepted an unreadable replacement")
+	}
+	if _, err := appstate.DatasetFromFile(corrupt, corrupt); err == nil {
+		t.Error("DatasetFromFile accepted two unreadable households")
+	}
+	if err := app.PutAccount(validAccount()); err != nil {
+		t.Fatal(err)
+	}
+	before := exported(t, app)
+	if err := app.ImportFile(corrupt); err == nil {
+		t.Error("ImportFile accepted an unreadable file")
+	}
+	if !bytes.Equal(before, exported(t, app)) {
+		t.Error("an unreadable file changed the household")
+	}
+}
