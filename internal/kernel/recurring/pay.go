@@ -216,11 +216,15 @@ func (s service) PostDue(ctx context.Context) (Posted, error) {
 		if err != nil {
 			return err
 		}
+		open, err := readUnbooked(tx, items, known.Settled, dateutil.CalendarDayUTC(tx.Now()))
+		if err != nil {
+			return err
+		}
 		for _, item := range items {
-			if item.Paused || !item.Autopost || item.AccountID == "" || item.NextDue.IsZero() {
+			if !booksItself(item) {
 				continue
 			}
-			count, err := catchUp(tx, known, kernelread.ByDay(item))
+			count, err := catchUp(tx, known, open, kernelread.ByDay(item))
 			if err != nil {
 				return err
 			}
@@ -237,9 +241,10 @@ func (s service) PostDue(ctx context.Context) (Posted, error) {
 
 // catchUp books every open due date of an item up to today and returns how many there were. The next due
 // date stays at one that somebody only marked as paid or skipped until something after it is dealt with, so
-// that taking it back opens it again. A match or a booking goes back by itself: see reopen.
-func catchUp(tx *kernel.Tx, known dates, item domain.Recurring) (int, error) {
-	today, first, count := dateutil.CalendarDayUTC(tx.Now()), item.NextDue, 0
+// that taking it back opens it again. A match or a booking goes back by itself: see reopen. It stays for
+// good at one whose booking somebody took back, which is for them to pay or to skip.
+func catchUp(tx *kernel.Tx, known dates, open unbooked, item domain.Recurring) (int, error) {
+	today, first, count, stays := dateutil.CalendarDayUTC(tx.Now()), item.NextDue, 0, false
 	passed := item
 	for i := 0; i < maxDates && !item.DayOf(item.NextDue).After(today) && !item.Ended(item.NextDue); i++ {
 		done, err := known.dealtWith(item.ID, item.NextDue)
@@ -250,7 +255,9 @@ func catchUp(tx *kernel.Tx, known dates, item domain.Recurring) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		if !done {
+		if open.takenBack(item.ID, item.NextDue) {
+			stays = true
+		} else if !done {
 			day := item.DayOf(item.NextDue)
 			err := book(tx, item, item.NextDue, day, "")
 			if errors.Is(err, kernel.ErrInvalid) {
@@ -263,12 +270,12 @@ func catchUp(tx *kernel.Tx, known dates, item domain.Recurring) (int, error) {
 			count++
 		}
 		item = item.Advance()
-		if !marked {
+		if !marked && !stays {
 			passed = item
 		}
 	}
 	if passed.NextDue.Equal(first) {
-		return 0, nil
+		return count, nil
 	}
 	return count, kernel.Put(tx, kernel.Recurring, passed)
 }

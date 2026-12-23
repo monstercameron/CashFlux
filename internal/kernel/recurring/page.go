@@ -28,14 +28,14 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if err != nil {
 			return Page{}, err
 		}
-		page := Page{Today: b.Today, Base: b.base(), CanEdit: s.k.Allows(kernel.EditRecords), Items: items, CanSearch: len(items) >= searchFrom}
+		page := Page{Today: b.Today, Base: b.base(), CanEdit: s.k.Allows(kernel.EditRecords), Items: items, CanSearch: len(items) >= searchFrom,
+			ToPost: b.unbooked.toPost()}
 		if err := b.addUp(&page); err != nil {
 			return Page{}, err
 		}
 		for _, load := range []func() error{
 			func() error { return b.coming(r, &page) },
 			func() (err error) { page.Groups, err = b.groups(page.Items); return err },
-			func() (err error) { page.ToPost, err = b.toPost(); return err },
 			func() (err error) { page.Agenda, err = b.agenda(); return err },
 			func() (err error) { page.Review, err = b.review(r); return err },
 		} {

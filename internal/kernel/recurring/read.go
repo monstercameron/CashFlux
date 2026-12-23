@@ -6,7 +6,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
@@ -16,13 +15,18 @@ import (
 // records is what the queries read: the list of what falls due that every page shares.
 type records struct {
 	dues.Book
-	now time.Time
+	now      time.Time
+	unbooked unbooked
 }
 
 func (s service) read(r kernel.Reader) (records, error) {
 	now := s.k.Now()
 	book, err := dues.Read(r, now)
-	return records{Book: book, now: now}, err
+	if err != nil {
+		return records{}, err
+	}
+	open, err := readUnbooked(r, book.Items, book.Settled, book.Today)
+	return records{Book: book, now: now, unbooked: open}, err
 }
 
 func (b records) base() string { return b.Rates.Base }
@@ -54,26 +58,6 @@ func (b records) atNext(item domain.Recurring) (domain.Recurring, error) {
 		}
 	}
 	return item, nil
-}
-
-// toPost counts what PostDue would book.
-func (b records) toPost() (int, error) {
-	count := 0
-	for _, item := range b.Items {
-		if item.Paused || !item.Autopost || item.AccountID == "" || item.NextDue.IsZero() {
-			continue
-		}
-		for _, p := range item.OpenPayments(time.Time{}, b.Today) {
-			done, err := b.Settled(bills.RecurringBill(item.ID), p.Scheduled)
-			if err != nil {
-				return 0, err
-			}
-			if !done {
-				count++
-			}
-		}
-	}
-	return count, nil
 }
 
 // sums are what items come to by month and by year.

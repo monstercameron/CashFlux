@@ -108,7 +108,7 @@ func (b register) left(f dues.Forecast) map[time.Time]*money.Money {
 func (b register) row(d dues.Due) (Due, error) {
 	item := b.items[cmp.Or(d.ItemID, d.BillID)]
 	account, known := b.Account(d.AccountID)
-	out := Due{Due: d, Account: account.Name, Dearer: item.Risen > 0}
+	out := Due{Due: d, Account: account.Name, Dearer: item.Risen > 0, TakenBack: b.unbooked.takenBack(d.ItemID, d.Named())}
 	out.Matched = d.TransactionID != "" && b.Matched[billmatch.Key(d.ItemID, d.Named())] == d.TransactionID
 	if d.State == Open || d.State == Waiting || d.State == Overdue {
 		switch {

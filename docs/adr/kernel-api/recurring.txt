@@ -115,7 +115,8 @@ Move(ctx context.Context, itemID string, due, to time.Time) (kernel.Receipt, err
 // SetKeep says how much cash the household wants to have at all times; zero for nothing.
 SetKeep(ctx context.Context, amount money.Money) (kernel.Receipt, error)
 // PostDue books everything that is due by today for the items that post themselves. An item
-// that cannot be booked is reported as a notice and stays due; the others go on.
+// that cannot be booked is reported as a notice and stays due; the others go on. A due date whose
+// booking somebody took back is left to them: it stays due, and Pay books it.
 PostDue(ctx context.Context) (Posted, error)
 // Match looks for transactions that pay a due date, as it happens after every command that
 // changes transactions.
@@ -239,6 +240,9 @@ dues.Due
 Accountstring
 // Way is how somebody can say that it is paid; empty when there is nothing to say.
 WayPayWay
+// TakenBack is set when the item books itself and somebody took the booking of this due date back.
+// The app leaves it to them now.
+TakenBackbool
 // Ask is set when somebody should act now: it is late, or due within a week and paid by hand.
 Askbool
 // Dearer is set when the item costs more than before.

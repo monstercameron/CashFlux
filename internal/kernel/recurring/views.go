@@ -250,6 +250,9 @@ type Due struct {
 	Account string
 	// Way is how somebody can say that it is paid; empty when there is nothing to say.
 	Way PayWay
+	// TakenBack is set when the item books itself and somebody took the booking of this due date back.
+	// The app leaves it to them now.
+	TakenBack bool
 	// Ask is set when somebody should act now: it is late, or due within a week and paid by hand.
 	Ask bool
 	// Dearer is set when the item costs more than before.

@@ -79,7 +79,8 @@ type API interface {
 	// SetKeep says how much cash the household wants to have at all times; zero for nothing.
 	SetKeep(ctx context.Context, amount money.Money) (kernel.Receipt, error)
 	// PostDue books everything that is due by today for the items that post themselves. An item
-	// that cannot be booked is reported as a notice and stays due; the others go on.
+	// that cannot be booked is reported as a notice and stays due; the others go on. A due date whose
+	// booking somebody took back is left to them: it stays due, and Pay books it.
 	PostDue(ctx context.Context) (Posted, error)
 	// Match looks for transactions that pay a due date, as it happens after every command that
 	// changes transactions.
