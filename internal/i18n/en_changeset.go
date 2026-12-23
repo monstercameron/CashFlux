@@ -79,7 +79,7 @@ var changesetKeys = Catalog{
 	// %s = a ballpark price, %s = the provider's name.
 	"assistant.keyCost":     "About %s a question on %s's cheapest model — you pay them directly, we take nothing.",
 	"assistant.keyWhere":    "Get a key at",
-	"assistant.keyPrivacy":  "Only what you ask and a summary of your figures is sent. Your transactions stay on this device.",
+	"assistant.keyPrivacy":  "An AI request sends what it needs for the answer, which can include individual transactions in Full detail mode. Switch to “Aggregates only” to keep individual records on this device.",
 	"assistant.keyAdd":      "Add a key in Settings",
 	"assistant.keyGateAria": "What adding an API key involves",
 	// PS7: the capability sheet. %d = how many things it can change, %d = how many
