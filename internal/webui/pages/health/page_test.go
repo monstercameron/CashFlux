@@ -273,6 +273,7 @@ func TestTheFirstScore(t *testing.T) {
 // Every part of the dial has a short name, and a row in the list below lights up its part.
 func TestARowAndItsPart(t *testing.T) {
 	s := open(t, page.Example(), "/health")
+	s.WaitFor("the dial", func() bool { return len(s.QueryAll("[data-dial]")) > 0 })
 	for _, name := range []string{"Kept", "Cash", "Debts", "Budgets", "Cards", "Net worth"} {
 		if !strings.Contains(s.QueryAll("[data-dial]")[0].Text(), name) {
 			t.Errorf("no part of the dial is called %q", name)
