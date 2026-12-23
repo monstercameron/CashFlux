@@ -7,7 +7,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -30,19 +29,6 @@ var languageNames = map[string]string{
 	"zh": "中文", "zh-CN": "简体中文", "zh-TW": "繁體中文",
 }
 
-// payday returns the saved day on which pay came in, or zero for none and for one nobody can read.
-func payday(p prefs.Prefs) time.Time {
-	day, err := time.Parse(time.DateOnly, p.PayCycleAnchor)
-	if err != nil {
-		return time.Time{}
-	}
-	return day
-}
-
-func gridOf(p prefs.Prefs) budgeting.Grid {
-	return budgeting.Grid{WeekStart: p.WeekStartWeekday(), Payday: payday(p)}
-}
-
 func (s service) Calendar(ctx context.Context) (Calendar, error) {
 	today := s.k.Today()
 	out, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (Calendar, error) {
@@ -50,7 +36,7 @@ func (s service) Calendar(ctx context.Context) (Calendar, error) {
 		if err != nil {
 			return Calendar{}, err
 		}
-		out := Calendar{Today: today, WeekStart: p.WeekStart, Payday: payday(p), DateStyle: p.DateStyle}
+		out := Calendar{Today: today, WeekStart: p.WeekStart, Payday: kernelread.Payday(p), DateStyle: p.DateStyle}
 		for _, style := range []DateStyle{prefs.DateLong, prefs.DateUS, prefs.DateEU, prefs.DateISO} {
 			out.DateStyles = append(out.DateStyles, DateExample{Style: style, Example: prefs.Prefs{DateStyle: style}.FormatDate(today)})
 		}
@@ -132,20 +118,8 @@ func setGrid(tx *kernel.Tx, name string, value any, change func(*prefs.Prefs)) e
 	if next.WeekStart == was.WeekStart && next.PayCycleAnchor == was.PayCycleAnchor {
 		return nil
 	}
-	if from, to := gridOf(was), gridOf(next); from != to {
-		budgets, err := kernel.List(tx, kernel.Budgets)
-		if err != nil {
-			return err
-		}
-		for _, budget := range budgets {
-			moved, err := budgeting.ChangeGrid(budget, from, to)
-			if err != nil {
-				return err
-			}
-			if err := kernel.Put(tx, kernel.Budgets, moved); err != nil {
-				return err
-			}
-		}
+	if err := kernelread.MoveBudgets(tx, was, next); err != nil {
+		return err
 	}
 	return setPreferences(tx, map[string]any{name: value})
 }

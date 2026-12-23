@@ -26,6 +26,7 @@ type API interface {
 Page(ctx context.Context, view View) (Page, error)
 // SetCurrency saves the household's currency together with the first day of its week, in one
 // commit, and records that somebody has chosen them. Saving what is chosen already changes nothing.
+// What budgets have saved for single weeks moves with the day.
 // It never touches an exchange rate or an amount: with one of them the currency is fixed. It is refused with
 // ProblemCurrency at "currency" for a code that is not in Page.Currencies, with ProblemWeekStart at
 // "weekStart" for another day than the three there are, and with ProblemCurrencyFixed at "currency"

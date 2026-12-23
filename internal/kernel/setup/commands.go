@@ -13,6 +13,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 )
 
@@ -44,6 +45,11 @@ func (s service) SetCurrency(ctx context.Context, code string, weekStart WeekSta
 			}
 		}
 		if weekStart != f.prefs.WeekStart {
+			next := f.prefs
+			next.WeekStart = weekStart
+			if err := kernelread.MoveBudgets(tx, f.prefs, next); err != nil {
+				return err
+			}
 			if err := changePreferences(tx, func(fields map[string]json.RawMessage) error {
 				raw, err := json.Marshal(weekStart)
 				fields["weekStart"] = raw

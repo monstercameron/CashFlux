@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/setup"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	firststeps "github.com/monstercameron/CashFlux/internal/setup"
@@ -115,5 +116,29 @@ func TestGoingOnWithTheSuggestionIsAChoice(t *testing.T) {
 	}
 	if page := read(t, area, "de-DE"); page.Currency != "USD" || page.WeekStart != prefs.WeekSunday || !page.Steps[0].Done {
 		t.Errorf("%s, weeks from %s", page.Currency, page.WeekStart)
+	}
+}
+
+// Another first day of the week cuts weekly budgets into other weeks. What somebody saved for one week
+// goes with it, in the same commit, and comes back with an undo.
+func TestAnotherFirstDayMovesTheWeeksOfBudgets(t *testing.T) {
+	f, area := open(t)
+	kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "m-you", Name: "You"})
+	sunday := map[string]int64{"2026-03-15": 500}
+	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "food", Name: "Food", OwnerID: domain.GroupOwnerID,
+		Period: domain.PeriodWeekly, Limit: money.New(30000, "USD"), PeriodBoosts: sunday, LimitHistory: map[string]int64{"2026-03-15": 30000}})
+	receipt, err := area.SetCurrency(t.Context(), "USD", prefs.WeekMonday)
+	if err != nil {
+		t.Fatal(err)
+	}
+	food := kerneltest.All(t, f, kernel.Budgets)[0]
+	if !reflect.DeepEqual(food.PeriodBoosts, map[string]int64{"2026-03-16": 500}) || !reflect.DeepEqual(food.LimitHistory, map[string]int64{"2026-03-16": 30000}) {
+		t.Errorf("got %v and %v", food.PeriodBoosts, food.LimitHistory)
+	}
+	if _, err := f.Undo(t.Context(), receipt); err != nil {
+		t.Fatal(err)
+	}
+	if food := kerneltest.All(t, f, kernel.Budgets)[0]; !reflect.DeepEqual(food.PeriodBoosts, sunday) {
+		t.Errorf("after the undo: %v", food.PeriodBoosts)
 	}
 }
