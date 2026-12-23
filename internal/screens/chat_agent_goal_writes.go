@@ -261,7 +261,8 @@ func agToolsGoalWrites(app *appstate.App, _ string, _ currency.Rates) []chatTool
 			}
 			host, err := uistate.Kernel()
 			if err == nil {
-				_, err = host.OldGoals.Save(context.Background(), kernelgoals.SetAside{ID: kernel.NewID(), GoalID: current.ID, Amount: &p.amount})
+				ctx := kernel.Through(context.Background(), kernel.Cause{Kind: kernel.CauseAssistant})
+				_, err = host.OldGoals.Save(ctx, kernelgoals.SetAside{ID: kernel.NewID(), GoalID: current.ID, Amount: &p.amount})
 			}
 			if err != nil {
 				return "Couldn't record the contribution: " + uistate.KernelProblem(err)

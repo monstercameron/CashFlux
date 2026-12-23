@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel/activity"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 )
@@ -88,6 +89,21 @@ func TestAssistantGoalContributionCanonicalHistoryUndoAndRetry(t *testing.T) {
 	host, err := uistate.Kernel()
 	if err != nil {
 		t.Fatal(err)
+	}
+	history, err := host.Activity.Page(t.Context(), activity.View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proposed := 0
+	for _, day := range history.Days {
+		for _, change := range day.Changes {
+			if change.Source == activity.ByAssistant {
+				proposed++
+			}
+		}
+	}
+	if proposed != 1 {
+		t.Fatalf("Activity names the assistant for %d changes, not 1: %+v", proposed, history.Days)
 	}
 	undone, err := host.OldGoals.TakeBackLast(t.Context(), updated.ID)
 	if err != nil || undone.Amount == nil || *undone.Amount != money.New(1234, "EUR") {
