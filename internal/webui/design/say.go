@@ -6,6 +6,7 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -96,8 +97,11 @@ func (s Sentence) String(ctx context.Context) string {
 	return s.resolve(ctx, func(_ int, p Part) string { return p.Text })
 }
 
+// An amount stays in one piece. A day or a name breaks between its words, like the words around it: with
+// large letters on a phone "Mar 22, 2027" is wider than the page.
 var strongStyle = ds.Lazy{Build: func() css.Sheet {
 	return css.Style(css.Decls("font-weight: var(--fw-weight-bold); font-variant-numeric: lining-nums; white-space: nowrap"),
+		css.AttrSel(`[data-words="true"]`, css.Decls("white-space: normal; overflow-wrap: anywhere")),
 		css.AttrSel(`[data-tone="good"]`, css.Decls("color: var(--fw-emerald)")),
 		css.AttrSel(`[data-tone="watch"]`, css.Decls("color: var(--fw-amber)")),
 		css.AttrSel(`[data-tone="bad"]`, css.Decls("color: var(--fw-signal)")))
@@ -117,10 +121,10 @@ func (s Sentence) Nodes(ctx context.Context) h.Item {
 // counting is Nodes for the answer of a page: its figures count to their value.
 func (s Sentence) counting(ctx context.Context) h.Item {
 	return s.nodes(ctx, func(p Part) h.Node {
-		if !p.Strong || !counts(p.Text) {
+		if !p.Strong || p.words() || !counts(p.Text) {
 			return p.node(ctx)
 		}
-		return h.Strong(strongStyle.Sheet(), h.Attr("data-tone", string(p.Tone)), rolling(ctx, "answer "+p.Name, p.Text))
+		return p.strong(rolling(ctx, "answer "+p.Name, p.Text))
 	})
 }
 
@@ -151,5 +155,14 @@ func (p Part) node(ctx context.Context) h.Node {
 	if !p.Strong {
 		return h.T(p.Text)
 	}
-	return h.Strong(strongStyle.Sheet(), h.Attr("data-tone", string(p.Tone)), h.T(p.Text))
+	return p.strong(h.T(p.Text))
+}
+
+func (p Part) strong(text h.Node) h.Node {
+	return h.Strong(strongStyle.Sheet(), h.Attr("data-tone", string(p.Tone)), h.Data("words", boolText(p.words())), text)
+}
+
+// words tells a day or a name of several words from an amount.
+func (p Part) words() bool {
+	return strings.Contains(p.Text, " ") && strings.ContainsFunc(p.Text, unicode.IsLower)
 }

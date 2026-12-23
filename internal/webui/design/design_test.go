@@ -89,6 +89,18 @@ func TestSentence(t *testing.T) {
 	}
 }
 
+// With large letters on a phone a day or a name breaks between its words. An amount stays whole.
+func TestOnlyWordsInASentenceBreak(t *testing.T) {
+	for text, breaks := range map[string]string{"Mar 22, 2027": "true", "Rewards Credit Card": "true", "$1,412.50": "false", "CHF 1 412": "false", "Food": "false"} {
+		s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+			return h.P(design.Say("t.over", design.Figure("name", text, design.Plain)).Nodes(ctx))
+		})
+		if got := s.QueryAll(`strong[data-words="` + breaks + `"]`); len(got) != 1 || got[0].Text() != text {
+			t.Errorf("%s: want data-words %s", text, breaks)
+		}
+	}
+}
+
 // A link stands inside its sentence, and the sentence as plain text has its word.
 func TestSentenceWithALink(t *testing.T) {
 	sentence := design.Say("t.over", design.Link("name", "Food", "/budgets?open=food"))
