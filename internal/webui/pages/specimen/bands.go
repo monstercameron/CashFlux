@@ -88,7 +88,10 @@ func bandsPart(ctx context.Context, _ *router.Context) h.Node {
 		return line, bands, ends
 	}
 	return onPage(ctx, func(ctx context.Context) h.Node {
-		return design.Showpiece(ctx, design.ShowpieceOpts{ID: "bands", Title: kit.Lit("The last debt is gone in 2029"),
+		return design.Showpiece(ctx, design.ShowpieceOpts{ID: "bands", Title: kit.Fn(func(t *rx.Track) string {
+			_, _, ends := melt(t)
+			return "The last debt is gone in " + ends[len(ends)-1].Day.Format("January 2006")
+		}), Longest: rx.Const("The last debt is gone in September 2029"),
 			Control: func(ctx context.Context) h.Node {
 				return design.WhatIf(ctx, design.WhatIfOpts{ID: "more", Label: kit.Lit("More each month"), Value: more, Stops: 9, Format: func(stop int) string { return design.AmountText(dollarsOf(each * float64(stop))) },
 					Says: func(t *rx.Track) []design.Sentence {

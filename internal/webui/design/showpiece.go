@@ -22,6 +22,9 @@ type ShowpieceOpts struct {
 	ID string
 	// Title is the message of the picture: "Friday leaves the least", not "Cash forecast".
 	Title kit.Text
+	// Longest is the longest that Title gets while the Control moves. It keeps that much room, so that a
+	// shorter one does not move the slider under the finger. Unset the title has the room it needs.
+	Longest rx.Getter[string]
 	// Note are quiet lines under the picture, such as an account that is left out because its
 	// exchange rate is missing.
 	Note    rx.Getter[[]Sentence]
@@ -66,6 +69,10 @@ var (
 	pieceTitle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("flex: 1 1 14rem; margin: 0; font-size: var(--piece-title, var(--fw-text-lg)); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); text-wrap: balance; color: var(--fw-fg)"))
 	}}
+	// The title lies over the longest one it can become, which nobody sees or hears.
+	pieceRoom    = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("display: grid")) }}
+	pieceNow     = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("grid-area: 1 / 1")) }}
+	pieceLongest = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("grid-area: 1 / 1; visibility: hidden")) }}
 	// The line that reads out has its place from the start, so that nothing jumps when it speaks.
 	readStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("flex: 0 1 auto; display: flex; flex-wrap: wrap; justify-content: flex-start; align-content: flex-start; align-items: baseline; gap: var(--fw-space-2xs) var(--fw-space-sm); min-height: var(--piece-read, 2.75rem); line-height: var(--fw-leading-tight)"),
@@ -119,7 +126,7 @@ func Showpiece(ctx context.Context, o ShowpieceOpts) h.Node {
 	if !o.Picture.bare {
 		reads = h.If(func(t *rx.Track) bool { return !o.empty(t) }, func(ctx context.Context) h.Node { return s.reads(o.Control != nil) })
 	}
-	head := []h.Item{pieceHead.Sheet(), level(pieceTitle.Sheet(), h.ID(id), o.Title.Node(ctx))}
+	head := []h.Item{pieceHead.Sheet(), level(pieceTitle.Sheet(), h.ID(id), o.title(ctx))}
 	if o.Control == nil {
 		head = append(head, reads)
 	}
@@ -136,6 +143,14 @@ func Showpiece(ctx context.Context, o ShowpieceOpts) h.Node {
 		sheet = quietStyle.Sheet()
 	}
 	return h.Section(sheet, h.Aria("labelledby", id), h.Data("showpiece", o.ID), h.Div(items...))
+}
+
+// title is the title, with the room of the longest one behind it.
+func (o ShowpieceOpts) title(ctx context.Context) h.Node {
+	if o.Longest == nil {
+		return o.Title.Node(ctx)
+	}
+	return h.Span(pieceRoom.Sheet(), h.Span(pieceNow.Sheet(), o.Title.Node(ctx)), h.Span(pieceLongest.Sheet(), h.Aria("hidden", "true"), h.Text(o.Longest)))
 }
 
 func (o ShowpieceOpts) empty(t *rx.Track) bool {
