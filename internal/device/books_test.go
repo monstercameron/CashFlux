@@ -142,6 +142,67 @@ func TestNothingHappensWhenSavingFails(t *testing.T) {
 	}
 }
 
+// What cannot be read is never taken for empty: whichever read fails, the command says so and changes
+// nothing, and it still works afterwards.
+func TestNothingIsTakenForEmpty(t *testing.T) {
+	for name, command := range map[string]func(ctx context.Context, f *fixture, copyID, boatCopy, incoming string) error{
+		"accept":       func(ctx context.Context, f *fixture, _, _, in string) error { return failed(f.Accept(ctx, in)) },
+		"access":       func(ctx context.Context, f *fixture, _, _, _ string) error { return failed(f.Access(ctx)) },
+		"add":          func(ctx context.Context, f *fixture, _, _, _ string) error { return f.AddBook(ctx, "new", "New") },
+		"ask":          func(ctx context.Context, f *fixture, _, _, _ string) error { return failed(f.Ask(ctx, "q")) },
+		"back":         func(ctx context.Context, f *fixture, id, _, _ string) error { return failed(f.GoBack(ctx, id)) },
+		"back to boat": func(ctx context.Context, f *fixture, _, id, _ string) error { return failed(f.GoBack(ctx, id)) },
+		"backup":       func(ctx context.Context, f *fixture, _, _, _ string) error { return failed(f.Backup(ctx, "")) },
+		"books":        func(ctx context.Context, f *fixture, _, _, _ string) error { return failed(f.Books(ctx)) },
+		"copy":         func(ctx context.Context, f *fixture, id, _, _ string) error { return failed(f.CopyFile(ctx, id)) },
+		"erase":        func(ctx context.Context, f *fixture, _, _, _ string) error { return failed(f.Erase(ctx, "Household")) },
+		"file":         func(ctx context.Context, f *fixture, _, _, _ string) error { return failed(f.BookFile(ctx, "boat")) },
+		"key": func(ctx context.Context, f *fixture, _, _, _ string) error {
+			return f.SetKey(ctx, settings.KeyDraft{Key: rightKey})
+		},
+		"model":       func(ctx context.Context, f *fixture, _, _, _ string) error { return f.SetModel(ctx, "large") },
+		"old key":     func(ctx context.Context, f *fixture, _, _, _ string) error { return f.RemoveOldWebKey(ctx) },
+		"on":          func(ctx context.Context, f *fixture, _, _, _ string) error { return f.SetAIMode(ctx, settings.AIKey) },
+		"open":        func(ctx context.Context, f *fixture, _, _, _ string) error { return f.OpenBook(ctx, "boat") },
+		"remove":      func(ctx context.Context, f *fixture, _, _, _ string) error { return failed(f.RemoveBook(ctx, "boat")) },
+		"remove copy": func(ctx context.Context, f *fixture, id, _, _ string) error { return f.RemoveCopy(ctx, id) },
+		"remove key":  func(ctx context.Context, f *fixture, _, _, _ string) error { return f.RemoveKey(ctx) },
+		"rename":      func(ctx context.Context, f *fixture, _, _, _ string) error { return f.RenameBook(ctx, "boat", "New") },
+		"safety":      func(ctx context.Context, f *fixture, _, _, _ string) error { return failed(f.Safety(ctx)) },
+		"sample":      func(ctx context.Context, f *fixture, _, _, _ string) error { return failed(f.StartSample(ctx)) },
+		"service":     func(ctx context.Context, f *fixture, _, _, _ string) error { return failed(f.Service(ctx)) },
+		"start":       func(ctx context.Context, f *fixture, _, _, _ string) error { return f.StartWith(ctx, "boat") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, ctx := home(t), t.Context()
+			ok(t, f.SetKey(ctx, settings.KeyDraft{Key: rightKey}))
+			ok(t, f.SetAIMode(ctx, settings.AIKey))
+			ok(t, f.AddBook(ctx, "boat", "Boat"))
+			fill(t, f.app, "boat-loan")
+			boatCopy := must(t, f.StartSample).ID
+			ok(t, f.OpenBook(ctx, "default"))
+			copyID := must(t, f.StartSample).ID
+			in := f.read(t, must(t, with(f.Backup, "")).Data, "")
+			before, open := fmt.Sprint(f.drawer.values), f.accounts()
+			f.drawer.unread = errors.New("broken")
+			for at := 1; ; at++ {
+				f.drawer.failsAt = at
+				err := command(ctx, f, copyID, boatCopy, in.ID)
+				if f.drawer.failsAt > 0 { // all reads went well
+					ok(t, err)
+					if at == 1 {
+						t.Error("it reads nothing")
+					}
+					return
+				}
+				if !errors.Is(err, f.drawer.unread) || fmt.Sprint(f.drawer.values) != before || f.accounts() != open {
+					t.Fatalf("read %d fails: got %v", at, err)
+				}
+			}
+		})
+	}
+}
+
 func TestLastBackup(t *testing.T) {
 	f := home(t)
 	ctx := t.Context()

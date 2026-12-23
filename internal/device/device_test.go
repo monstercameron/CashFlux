@@ -20,13 +20,23 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// drawer is a Drawer whose writes can fail.
+// drawer is a Drawer whose writes can fail, and one of its reads.
 type drawer struct {
 	values map[string]string
 	fails  error
+	// failsAt is the read that fails with unread, counted down to zero. Below zero none does.
+	failsAt int
+	unread  error
 }
 
-func (d *drawer) Get(name string) (string, error) { return d.values[name], nil }
+func (d *drawer) Get(name string) (string, error) {
+	if d.unread != nil {
+		if d.failsAt--; d.failsAt == 0 {
+			return "", d.unread
+		}
+	}
+	return d.values[name], nil
+}
 
 func (d *drawer) Set(values map[string]string) error {
 	if d.fails != nil {
