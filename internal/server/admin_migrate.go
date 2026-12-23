@@ -58,11 +58,19 @@ func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) bool {
 // handleAdminMigratePreview serves POST /v1/admin/migrations/preview.
 func handleAdminMigratePreview(cfg Config, store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := adminAuthorize(cfg, store, w, r, "admin.migration.preview", "workspace"); !ok {
+		admin, ok := adminAuthorize(cfg, store, w, r, "admin.migration.preview", "workspace")
+		if !ok {
 			return
 		}
 		var req adminMigratePreviewRequest
 		if !decodeJSONBody(w, r, &req) {
+			return
+		}
+		if err := store.mayTouchAccounts(callerOf(cfg, admin), req.SourceUserID, req.TargetUserID); writeOwnerRefusal(w, err) {
+			auditFromRequest(r, store, admin, "admin.migration.preview.denied", "workspace", strings.TrimSpace(req.WorkspaceID))
+			return
+		} else if err != nil {
+			writeErrorJSON(w, ErrorReasonInternal, "preview failed")
 			return
 		}
 		preview, err := migrationPreview(store, req)
@@ -159,6 +167,14 @@ func handleAdminMigrateCommit(cfg Config, store *Store) http.HandlerFunc {
 				"confirm must repeat the id of the workspace being changed")
 			return
 		}
+		caller := callerOf(cfg, admin)
+		if err := store.mayTouchAccounts(caller, req.SourceUserID, req.TargetUserID); writeOwnerRefusal(w, err) {
+			auditFromRequest(r, store, admin, "admin.migration.commit.denied", "workspace", expected)
+			return
+		} else if err != nil {
+			writeErrorJSON(w, ErrorReasonInternal, "preview failed")
+			return
+		}
 		// Re-preview immediately before committing. The console's preview may be
 		// minutes old, and the thing it described may have moved since — that is
 		// exactly the window in which a second operator resolves the same case.
@@ -176,8 +192,8 @@ func handleAdminMigrateCommit(cfg Config, store *Store) http.HandlerFunc {
 		var result MigrationResult
 		switch mode {
 		case MigrateReplace:
-			result, err = store.ReplaceWorkspaceSnapshot(
-				req.SourceUserID, req.WorkspaceID, req.TargetUserID, req.TargetWorkspaceID, now, true)
+			result, err = store.replaceWorkspaceSnapshotBy(
+				caller, req.SourceUserID, req.WorkspaceID, req.TargetUserID, req.TargetWorkspaceID, now, true)
 		case MigrateMerge:
 			policy, ok := parseMergePolicy(req.Policy)
 			if !ok {
@@ -185,8 +201,12 @@ func handleAdminMigrateCommit(cfg Config, store *Store) http.HandlerFunc {
 					"unknown conflict policy — use \"prefer-target\" or \"prefer-source\"")
 				return
 			}
-			result, mergeReport, mergeErr := store.MergeWorkspaceSnapshot(
-				req.SourceUserID, req.WorkspaceID, req.TargetUserID, req.TargetWorkspaceID, policy, now, true)
+			result, mergeReport, mergeErr := store.mergeWorkspaceSnapshotBy(
+				caller, req.SourceUserID, req.WorkspaceID, req.TargetUserID, req.TargetWorkspaceID, policy, now, true)
+			if writeOwnerRefusal(w, mergeErr) {
+				auditFromRequest(r, store, admin, "admin.migration.commit.denied", "workspace", expected)
+				return
+			}
 			if !writeMigrationError(w, mergeErr) {
 				return
 			}
@@ -199,7 +219,11 @@ func handleAdminMigrateCommit(cfg Config, store *Store) http.HandlerFunc {
 			writeJSON(w, adminMergeResponse{MigrationResult: result, Merge: mergeReport})
 			return
 		default:
-			result, err = store.TransferWorkspace(req.SourceUserID, req.TargetUserID, req.WorkspaceID, now, true)
+			result, err = store.transferWorkspaceBy(caller, req.SourceUserID, req.TargetUserID, req.WorkspaceID, now, true)
+		}
+		if writeOwnerRefusal(w, err) {
+			auditFromRequest(r, store, admin, "admin.migration.commit.denied", "workspace", expected)
+			return
 		}
 		if !writeMigrationError(w, err) {
 			return
@@ -241,7 +265,11 @@ func handleAdminMigrateRollback(cfg Config, store *Store) http.HandlerFunc {
 				"confirm must repeat the id of the workspace being restored")
 			return
 		}
-		result, err := store.RollbackWorkspaceSnapshot(req.UserID, req.WorkspaceID, req.Version, time.Now().UTC())
+		result, err := store.rollbackWorkspaceSnapshotBy(callerOf(cfg, admin), req.UserID, req.WorkspaceID, req.Version, time.Now().UTC())
+		if writeOwnerRefusal(w, err) {
+			auditFromRequest(r, store, admin, "admin.migration.rollback.denied", "workspace", strings.TrimSpace(req.WorkspaceID))
+			return
+		}
 		if !writeMigrationError(w, err) {
 			return
 		}
