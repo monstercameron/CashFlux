@@ -64,6 +64,8 @@ type Tile struct {
 	// Turned says which side is up.
 	Back   func(context.Context) h.Node
 	Turned rx.Getter[bool]
+	// Grows is the key under which the tile grows into something else and back, see Grown.
+	Grows string
 }
 
 // BoardOpts parameterises Board.
@@ -270,7 +272,7 @@ func spans(tiles []Placed, columns int) []int {
 // safely draws a tile so that a fault in it stays in it.
 func safely(draw func(context.Context) h.Node) h.Node {
 	return h.ErrorBoundary(func(_ error, reset func()) h.Node {
-		return withContext(func(ctx context.Context) h.Node { return tileFrame(ctx, "", tileFailed(ctx, nil, reset)) })
+		return withContext(func(ctx context.Context) h.Node { return tileFrame(ctx, "", "", tileFailed(ctx, nil, reset)) })
 	}, draw)
 }
 
@@ -293,7 +295,7 @@ func bothSides(ctx context.Context, board BoardOpts, o Tile, place rx.Read[Place
 	}
 	return Turning(ctx, o.Turned, front, func(ctx context.Context) h.Node {
 		id := a11y.UseID(ctx, "tile")
-		return tileFrame(ctx, id, h.Div(tileHead.Sheet(), board.tileTitle(tileTitle.Sheet(), h.ID(id), o.Title.Node(ctx))), o.Back(ctx))
+		return tileFrame(ctx, id, o.Grows, h.Div(tileHead.Sheet(), board.tileTitle(tileTitle.Sheet(), h.ID(id), o.Title.Node(ctx))), o.Back(ctx))
 	})
 }
 
@@ -332,7 +334,7 @@ func tile(ctx context.Context, board BoardOpts, o Tile, place rx.Read[Placed]) h
 		more := kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, "web.row.more", i18n.Str("name", o.Title.Getter(ctx)(t))) })
 		parts = append(parts, h.Div(tileMenu.Sheet(), dots(ctx, widgets.MenuOpts{Common: kit.Common{AriaLabel: more}, Items: o.Menu})))
 	}
-	return tileFrame(ctx, id, append(parts, h.Key(state, func(ctx context.Context, now tileState) h.Node {
+	return tileFrame(ctx, id, o.Grows, append(parts, h.Key(state, func(ctx context.Context, now tileState) h.Node {
 		switch now {
 		case tileBroken:
 			return tileFailed(ctx, o.Failed(rx.Untracked()), o.Retry)
@@ -359,8 +361,8 @@ func opensTile(ctx context.Context, href string) h.Item {
 
 // tileFrame is the panel of a tile. Its heading is drawn here, because the sentence of a small tile
 // stands beside it.
-func tileFrame(ctx context.Context, titleID string, parts ...h.Item) h.Node {
-	attrs := []h.Item{tilePanel.Sheet()}
+func tileFrame(ctx context.Context, titleID, grows string, parts ...h.Item) h.Node {
+	attrs := []h.Item{tilePanel.Sheet(), Grown(ctx, grows)}
 	if titleID != "" {
 		attrs = append(attrs, h.Aria("labelledby", titleID))
 	}
