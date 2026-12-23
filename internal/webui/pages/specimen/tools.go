@@ -100,6 +100,8 @@ func filesPage(ctx context.Context, _ *router.Context) h.Node {
 			return h.Fragment(
 				design.FileView(ctx, design.FileViewOpts{ID: "receipt", Name: kit.Lit("A chequered square"), Load: load(receipt, nil)}),
 				design.FileView(ctx, design.FileViewOpts{ID: "contract", Name: kit.Lit("A contract"), Load: load(design.PickedFile{MIME: "application/pdf"}, nil)}),
+				design.Photo(ctx, design.PhotoOpts{ID: "small", Load: load(receipt, nil)}),
+				design.Photo(ctx, design.PhotoOpts{ID: "wide", Load: load(receipt, nil), Wide: true, Name: kit.Lit("A chequered square")}),
 			)
 		},
 	})

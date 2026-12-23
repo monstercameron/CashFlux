@@ -266,6 +266,9 @@ func PickFiles(ctx context.Context, o PickFilesOpts) h.Node
 // FileView shows a picture the app keeps itself, or says why it cannot.
 type FileViewOpts struct { ID string; Name kit.Text; Load func(ctx context.Context, id string) (PickedFile, error) }
 func FileView(ctx context.Context, o FileViewOpts) h.Node
+// Photo shows the photo of a record in a place of fixed size, small or Wide. One that cannot be read or drawn gives the place back, or shows Else. Its small form stands on a way through Way.PhotoID and WaysOpts.Photo.
+type PhotoOpts struct { ID string; Load func(ctx context.Context, id string) (PickedFile, error); Name kit.Text; Wide bool; Else func(context.Context) h.Node }
+func Photo(ctx context.Context, o PhotoOpts) h.Node
 func DownloadFile(ctx context.Context, file PickedFile) error
 func Print(ctx context.Context) error // it blocks: call it in app.Go. Navigation and the page's buttons are left out on paper
 

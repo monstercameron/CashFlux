@@ -24,6 +24,8 @@ type Way struct {
 	// row: "$490 short".
 	Note, Says string
 	Tone       Tone
+	// PhotoID is a file with a photo of it, for WaysOpts.Photo. Empty is a way without one.
+	PhotoID string
 	// From is where it began. When that is not known, zero, the way starts at the line of today.
 	From time.Time
 	// Day is the day it is meant for, drawn as a flag. Without one the way leads to End.
@@ -51,6 +53,8 @@ type WaysOpts struct {
 	Ways  rx.Getter[[]Way]
 	// Under stands below the chosen way, such as a WhatIf that moves its end. Nil: nothing does.
 	Under func(ctx context.Context, id string) h.Node
+	// Photo reads the photo of a way. Nil: no way shows one.
+	Photo func(ctx context.Context, fileID string) (PickedFile, error)
 }
 
 // WaysPicture draws everything on its way to a day on one line of time. A way goes from its beginning
@@ -192,8 +196,9 @@ var (
 		return css.Style(css.Decls("min-width: 0; margin-block-end: var(--fw-space-sm); padding: var(--fw-space-sm); border-radius: 0 0 var(--fw-radius-sm) var(--fw-radius-sm); background: var(--fw-surface-alt); box-shadow: inset 0.1875rem 0 0 var(--fw-chart-1)"))
 	}}
 	wayWho = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: grid; min-width: 0"), css.Container(wideWays, css.Decls("padding-block: var(--fw-space-xs)")))
+		return css.Style(css.Decls("display: flex; gap: var(--fw-space-sm); align-items: center; justify-content: space-between; min-width: 0"), css.Container(wideWays, css.Decls("padding-block: var(--fw-space-xs)")))
 	}}
+	wayText = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("display: grid; min-width: 0")) }}
 	wayName = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("overflow-wrap: anywhere; font-weight: var(--fw-weight-medium)"))
 	}}
@@ -265,7 +270,7 @@ func (o WaysOpts) draw(ctx context.Context, s *stage) h.Node {
 			func(ctx context.Context, item rx.Read[drawnWay], _ rx.Read[int]) h.Node {
 				id := item.Peek().ID
 				under := func(t *rx.Track) bool { return o.Under != nil && item.Get(t).Chosen }
-				return h.Li(reasonItem.Sheet(), h.Data("way", id), wayOf(ctx, s, item),
+				return h.Li(reasonItem.Sheet(), h.Data("way", id), o.wayOf(ctx, s, item),
 					h.If(under, func(ctx context.Context) h.Node { return h.Div(wayUnder.Sheet(), o.Under(ctx, id)) }))
 			})),
 		o.years())
@@ -290,13 +295,14 @@ func (o WaysOpts) years() h.Node {
 }
 
 // wayOf is one row. It is a button when it leads somewhere.
-func wayOf(ctx context.Context, s *stage, item rx.Read[drawnWay]) h.Node {
+func (o WaysOpts) wayOf(ctx context.Context, s *stage, item rx.Read[drawnWay]) h.Node {
 	text := func(pick func(drawnWay) string) h.Item {
 		return h.Text(func(t *rx.Track) string { return pick(item.Get(t)) })
 	}
 	tone := toneAttr(func(t *rx.Track) Tone { return item.Get(t).Tone })
 	items := []h.Item{wayRow.Sheet(),
-		h.Span(wayWho.Sheet(), h.Span(wayName.Sheet(), text(func(d drawnWay) string { return d.Name })), h.T(" "), h.Span(wayNote.Sheet(), text(func(d drawnWay) string { return d.Note }))), h.T(" "),
+		h.Span(wayWho.Sheet(), h.Span(wayText.Sheet(), h.Span(wayName.Sheet(), text(func(d drawnWay) string { return d.Name })), h.T(" "), h.Span(wayNote.Sheet(), text(func(d drawnWay) string { return d.Note }))),
+			h.Key(func(t *rx.Track) string { return item.Get(t).PhotoID }, o.photo)), h.T(" "),
 		h.Span(waySays.Sheet(), tone, h.IfElse(func(t *rx.Track) bool { return item.Get(t).Done },
 			func(ctx context.Context) h.Node {
 				return Stamp(ctx, s.name+"-"+item.Peek().ID, kit.Lit(item.Peek().Says))
@@ -310,6 +316,15 @@ func wayOf(ctx context.Context, s *stage, item rx.Read[drawnWay]) h.Node {
 	id := item.Peek().ID
 	return h.Button(append(items, h.Type("button"), h.BindAttr("aria-current", func(t *rx.Track) string { return boolText(item.Get(t).Chosen) }),
 		h.OnClick(func(h.Event) { s.choose(id) }))...)
+}
+
+// photo stands behind the text, so that all names begin at one edge whether they have a photo or not.
+// It says nothing by itself, because the name is right beside it.
+func (o WaysOpts) photo(ctx context.Context, fileID string) h.Node {
+	if fileID == "" || o.Photo == nil {
+		return h.Fragment()
+	}
+	return Photo(ctx, PhotoOpts{ID: fileID, Load: o.Photo})
 }
 
 // wayLaneOf is the drawing of one way.
