@@ -50,10 +50,19 @@ write_env() {
   ENV_FILE="$INSTALL_DIR/deploy/cashflux-server.env"
   if [ -f "$ENV_FILE" ]; then
     log "Env file already exists — leaving it untouched."
+    if [ -n "$(find "$ENV_FILE" -perm /077)" ]; then
+      log "It holds the keys of the server, and other accounts of this machine can read it."
+      log "To keep it to root, run: chmod 600 $ENV_FILE"
+    fi
+    if grep -q '^CASHFLUX_SERVER_TRUSTED_PROXIES=[[:space:]]*$' "$ENV_FILE"; then
+      log "CASHFLUX_SERVER_TRUSTED_PROXIES is empty: set it to the value in deploy/cashflux-server.env.example so that the server knows the bundled Caddy proxy."
+    fi
     return
   fi
   log "Generating server token, master key and session key ..."
-  cp "$INSTALL_DIR/deploy/cashflux-server.env.example" "$ENV_FILE"
+  # It holds the keys of the server, so only root may read it, from the first moment on.
+  (umask 077 && cp "$INSTALL_DIR/deploy/cashflux-server.env.example" "$ENV_FILE")
+  chmod 600 "$ENV_FILE"
   MASTER_KEY="$(gen_master_key)"
   SESSION_KEY="$(gen_secret)"
   # rotate-token derives + prints the token and its sha256; capture the sha for the env.
@@ -62,10 +71,16 @@ write_env() {
   SHA="$(printf '%s' "$TOKEN_OUT" | grep -iEo '[a-f0-9]{64}' | head -n1 || true)"
   sed -i "s|^CASHFLUX_SERVER_MASTER_KEY=.*|CASHFLUX_SERVER_MASTER_KEY=$MASTER_KEY|" "$ENV_FILE"
   sed -i "s|^CASHFLUX_SERVER_SESSION_KEY=.*|CASHFLUX_SERVER_SESSION_KEY=$SESSION_KEY|" "$ENV_FILE"
+  # Caddy asks the server from the Docker network, and nothing else can reach it there.
+  sed -i "s|^CASHFLUX_SERVER_TRUSTED_PROXIES=.*|CASHFLUX_SERVER_TRUSTED_PROXIES=172.16.0.0/12|" "$ENV_FILE"
   [ -n "$SHA" ] && sed -i "s|^CASHFLUX_SERVER_TOKEN_SHA256=.*|CASHFLUX_SERVER_TOKEN_SHA256=$SHA|" "$ENV_FILE"
   log "Wrote $ENV_FILE — edit CASHFLUX_DOMAIN / CASHFLUX_TLS_EMAIL before going live."
-  printf '\n%s\n' "$TOKEN_OUT"
-  echo ">>> Save the access token above; it is shown only once."
+  if [ -n "$TOKEN_OUT" ]; then
+    TOKEN_FILE="$INSTALL_DIR/deploy/cashflux-initial-token.txt"
+    (umask 077 && printf '%s\n' "$TOKEN_OUT" > "$TOKEN_FILE")
+    chmod 600 "$TOKEN_FILE"
+    log "Saved the one-time access token to $TOKEN_FILE (readable by root only). Save it somewhere private and delete that file."
+  fi
 }
 
 up() {
