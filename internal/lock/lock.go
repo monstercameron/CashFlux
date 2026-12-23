@@ -126,11 +126,12 @@ type Lock struct {
 	// passcode is the one that opened CashFlux, while it is open.
 	passcode string
 	// early is a household that an early version closed with the passcode, until it was opened.
-	early    string
-	locked   bool
-	unsaved  bool
-	reloaded bool
-	seen     time.Time // when somebody last did something
+	early     string
+	locked    bool
+	unsaved   bool
+	reloaded  bool
+	prompting bool
+	seen      time.Time // when somebody last did something
 }
 
 var (
@@ -208,6 +209,17 @@ func parse(raw string) (applock.Config, error) {
 // LockStatus implements settings.Lock. It never returns the hint of an earlier version, which stays
 // where it is.
 func (l *Lock) LockStatus(ctx context.Context) (settings.LockStatus, error) {
+	out, err := l.lockStatus()
+	if err != nil {
+		return settings.LockStatus{}, err
+	}
+	if out.On && !out.Paused && l.o.DeviceUnlock != nil {
+		out.CanDeviceUnlock = l.o.DeviceUnlock.Available(ctx)
+	}
+	return out, nil
+}
+
+func (l *Lock) lockStatus() (settings.LockStatus, error) {
 	l.turn.Lock()
 	defer l.turn.Unlock()
 	c, err := l.config()
@@ -224,7 +236,6 @@ func (l *Lock) LockStatus(ctx context.Context) (settings.LockStatus, error) {
 		return out, nil
 	}
 	if l.o.DeviceUnlock != nil {
-		out.CanDeviceUnlock = l.o.DeviceUnlock.Available(ctx)
 		if out.DeviceUnlock, err = l.deviceUnlockOn(); err != nil {
 			return settings.LockStatus{}, err
 		}

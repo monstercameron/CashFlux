@@ -36,6 +36,10 @@ type fakeDeviceUnlock struct {
 	storedCred []byte
 	storedSalt []byte
 	storedPRF  []byte
+	regCalls   int
+	authCalls  int
+	onRegister func(context.Context)
+	onAuth     func(context.Context)
 	box        *box
 	storage    *storage
 }
@@ -78,7 +82,14 @@ func (f *fakeDeviceUnlock) Registered() ([]byte, []byte, bool) {
 	return slices.Clone(f.storedCred), slices.Clone(f.storedSalt), true
 }
 
-func (f *fakeDeviceUnlock) Register(context.Context) ([]byte, []byte, []byte, error) {
+func (f *fakeDeviceUnlock) Register(ctx context.Context) ([]byte, []byte, []byte, error) {
+	f.mu.Lock()
+	f.regCalls++
+	hook := f.onRegister
+	f.mu.Unlock()
+	if hook != nil {
+		hook(ctx)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.regErr != nil {
@@ -87,7 +98,14 @@ func (f *fakeDeviceUnlock) Register(context.Context) ([]byte, []byte, []byte, er
 	return slices.Clone(f.nextCredID), slices.Clone(f.nextSalt), slices.Clone(f.nextPRF), nil
 }
 
-func (f *fakeDeviceUnlock) Authenticate(_ context.Context, credID, prfSalt []byte) ([]byte, error) {
+func (f *fakeDeviceUnlock) Authenticate(ctx context.Context, credID, prfSalt []byte) ([]byte, error) {
+	f.mu.Lock()
+	f.authCalls++
+	hook := f.onAuth
+	f.mu.Unlock()
+	if hook != nil {
+		hook(ctx)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.authErr != nil {
@@ -343,4 +361,191 @@ func TestPasscodeChangeAndRemoveClearDeviceUnlock(t *testing.T) {
 			t.Errorf("%s survived RemoveLock: %q", k, s.values[k])
 		}
 	}
+}
+
+func TestPromptDoesNotBlockPasscodeOrStartSecondPrompt(t *testing.T) {
+	s := empty()
+	dev := newFakeDeviceUnlock(s)
+	w := startWithDevice(t, s, dev)
+	w.add("rent")
+	ok(t, w.set("", first))
+	ok(t, w.SetDeviceUnlock(t.Context(), true))
+	ok(t, w.LockNow(t.Context()))
+
+	// Hang the browser's authentication prompt indefinitely.
+	authEntered := make(chan struct{})
+	releaseAuth := make(chan struct{})
+	dev.onAuth = func(context.Context) {
+		close(authEntered)
+		<-releaseAuth
+	}
+	authDone := make(chan error, 1)
+	go func() { authDone <- w.UnlockWithDevice(t.Context()) }()
+	<-authEntered
+
+	// A second click must not start another prompt.
+	refused(t, w.UnlockWithDevice(t.Context()), "", settings.ProblemDeviceUnlock)
+	dev.mu.Lock()
+	calls := dev.authCalls
+	dev.mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("authCalls = %d, want 1", calls)
+	}
+
+	// Passcode unlock still opens immediately while the prompt is ignored.
+	ok(t, w.Unlock(t.Context(), first))
+	if w.Locked() {
+		t.Fatal("passcode unlock did not open while prompt was hanging")
+	}
+	w.shows("rent")
+
+	// When the late prompt eventually returns, it sees CashFlux is already open and does nothing.
+	close(releaseAuth)
+	ok(t, <-authDone)
+	dev.onAuth = nil
+
+	// Same for SetDeviceUnlock: a hanging registration prompt must not start a second prompt
+	// and must not block LockNow or store anything after state has changed.
+	ok(t, w.SetDeviceUnlock(t.Context(), false))
+	regEntered := make(chan struct{})
+	releaseReg := make(chan struct{})
+	dev.onRegister = func(context.Context) {
+		close(regEntered)
+		<-releaseReg
+	}
+	regDone := make(chan error, 1)
+	go func() { regDone <- w.SetDeviceUnlock(t.Context(), true) }()
+	<-regEntered
+
+	refused(t, w.SetDeviceUnlock(t.Context(), true), "", settings.ProblemDeviceUnlock)
+	dev.mu.Lock()
+	regCalls := dev.regCalls
+	dev.mu.Unlock()
+	if regCalls != 1 {
+		t.Fatalf("regCalls = %d, want 1", regCalls)
+	}
+	// Locking and reading status while the registration prompt is open both succeed immediately.
+	if st := w.status(); !st.On || st.DeviceUnlock {
+		t.Fatalf("status while registering: %+v", st)
+	}
+	ok(t, w.LockNow(t.Context()))
+	close(releaseReg)
+	refused(t, <-regDone, "", settings.ProblemDeviceUnlock)
+	if _, _, reg := dev.Registered(); reg {
+		t.Fatal("late registration stored a passkey wrap after LockNow")
+	}
+	for _, k := range []string{saved.DeviceUnlockKey, saved.DeviceUnlockSaltKey, saved.DeviceUnlockVaultKey} {
+		if s.values[k] != "" {
+			t.Errorf("late registration wrote %s = %q", k, s.values[k])
+		}
+	}
+}
+
+type failingTryKeeper struct {
+	lock.Keeper
+	tryErr error
+}
+
+func (k *failingTryKeeper) Try(ctx context.Context) error {
+	if k.tryErr != nil {
+		return k.tryErr
+	}
+	return k.Keeper.Try(ctx)
+}
+
+func TestUnlockWithDeviceClearsTriesOnlyAfterKeeperTrySucceeds(t *testing.T) {
+	s := empty()
+	dev := newFakeDeviceUnlock(s)
+	w := startWithDevice(t, s, dev)
+	ok(t, w.set("", first))
+	ok(t, w.SetDeviceUnlock(t.Context(), true))
+	ok(t, w.LockNow(t.Context()))
+
+	// Build a window whose Keeper.Try fails with keep.ErrPasscode.
+	b := &box{storage: s, open: false, at: s.changed}
+	dev.withBox(b)
+	app, err := appstate.New(io.Discard, false)
+	ok(t, err)
+	t.Cleanup(func() { _ = app.Store().Close() })
+	var l *lock.Lock
+	place := keep.NewPlace(b, func(raw string) (string, error) { return l.Undo(raw) })
+	realKeeper := keep.New(place, keep.Options{After: func(time.Duration, func()) func() { return func() {} }})
+	fk := &failingTryKeeper{Keeper: realKeeper, tryErr: keep.ErrPasscode}
+	l = lock.New(lock.Options{
+		Place: place, Keeper: fk, Vault: &passkeyBox{box: b, dev: dev}, Cipher: plainly{}, Tries: b,
+		DeviceUnlock: dev,
+		Account:      func(string) (string, bool) { return "", false },
+		Now:          func() time.Time { return w.now },
+		Salt:         func() (string, error) { return "salt", nil },
+	})
+	place.WithKey(l)
+	_, _ = realKeeper.Open(t.Context(), device.New(app, device.Options{Drawer: place, Observers: []kernel.Observer{realKeeper}}))
+
+	// Record a wrong passcode try first.
+	refused(t, l.Unlock(t.Context(), "wrong passcode"), "passcode", settings.ProblemPasscode)
+	if s.tries == "" {
+		t.Fatal("expected wrong try to be recorded")
+	}
+
+	// Device unlock fails when Keeper.Try rejects with ErrPasscode: tries must NOT be cleared.
+	refused(t, l.UnlockWithDevice(t.Context()), "", settings.ProblemDeviceUnlock)
+	if !l.Locked() || !b.Locked() {
+		t.Fatal("failed Keeper.Try left lock or storage open")
+	}
+	if s.tries == "" {
+		t.Fatal("wrong-passcode tries were cleared despite Keeper.Try failure")
+	}
+
+	// Once Keeper.Try succeeds, tries are cleared.
+	fk.tryErr = nil
+	ok(t, l.UnlockWithDevice(t.Context()))
+	if l.Locked() {
+		t.Fatal("still locked after succeeding Keeper.Try")
+	}
+	if s.tries != "" {
+		t.Fatalf("wrong-passcode tries not cleared after successful unlock: %q", s.tries)
+	}
+}
+
+func TestLegacyAppPasskeyShowsOffAndCanBeReenabled(t *testing.T) {
+	s := empty()
+	dev := newFakeDeviceUnlock(s)
+	w := startWithDevice(t, s, dev)
+	w.add("legacy-event")
+	ok(t, w.set("", first))
+	ok(t, w.LockNow(t.Context()))
+
+	// Simulate a household that set up passkeys in today's app: the three cashflux:webauthn-*
+	// records exist in storage, but there is no WrapPasskey on the storage keyring.
+	s.values[saved.DeviceUnlockKey] = "bGVnYWN5LWNyZWQ="
+	s.values[saved.DeviceUnlockSaltKey] = "bGVnYWN5LXNhbHQ="
+	s.values[saved.DeviceUnlockVaultKey] = `{"v":1,"iv":"legacy","cipher":"legacy"}`
+
+	cold := startWithDevice(t, s, dev)
+	if cold.CanDeviceUnlock(t.Context()) {
+		t.Fatal("CanDeviceUnlock true for legacy-only records without keyring wrap")
+	}
+	// Passcode opens normally.
+	ok(t, cold.Unlock(t.Context(), first))
+	cold.shows("legacy-event")
+
+	// Settings shows device unlock as off (while available to enable).
+	st := cold.status()
+	if st.DeviceUnlock || !st.CanDeviceUnlock {
+		t.Fatalf("legacy passkey status = %+v, want DeviceUnlock=false CanDeviceUnlock=true", st)
+	}
+
+	// Switching device unlock on again replaces the legacy records cleanly and works after lock.
+	ok(t, cold.SetDeviceUnlock(t.Context(), true))
+	st = cold.status()
+	if !st.DeviceUnlock || !st.CanDeviceUnlock {
+		t.Fatalf("after re-enabling legacy passkey: %+v", st)
+	}
+	ok(t, cold.LockNow(t.Context()))
+	reopened := startWithDevice(t, s, dev)
+	if !reopened.CanDeviceUnlock(t.Context()) {
+		t.Fatal("CanDeviceUnlock false after re-enabling legacy passkey")
+	}
+	ok(t, reopened.UnlockWithDevice(t.Context()))
+	reopened.shows("legacy-event")
 }

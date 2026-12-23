@@ -3,6 +3,7 @@
 package lock
 
 import (
+	"bytes"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -39,6 +40,22 @@ type DeviceUnlock interface {
 	Unlock(ctx context.Context, credID, prf32 []byte) error
 }
 
+func (l *Lock) beginPrompt() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.prompting {
+		return false
+	}
+	l.prompting = true
+	return true
+}
+
+func (l *Lock) endPrompt() {
+	l.mu.Lock()
+	l.prompting = false
+	l.mu.Unlock()
+}
+
 // deviceUnlockOn reports whether both the storage key passkey wrap and its protected metadata records are present.
 func (l *Lock) deviceUnlockOn() (bool, error) {
 	if l.o.DeviceUnlock == nil {
@@ -59,21 +76,23 @@ func (l *Lock) deviceUnlockOn() (bool, error) {
 	return true, nil
 }
 
-// SetDeviceUnlock implements settings.Lock.
+// SetDeviceUnlock implements settings.Lock. The browser prompt runs without holding l.turn so that
+// LockStatus, locking and passcode changes never stall on an ignored prompt; state is re-checked
+// under l.turn before anything is stored.
 func (l *Lock) SetDeviceUnlock(ctx context.Context, on bool) error {
 	if l.o.DeviceUnlock == nil {
 		return invalid("", settings.ProblemDeviceUnlock)
 	}
-	l.turn.Lock()
-	defer l.turn.Unlock()
-	c, err := l.config()
-	if err != nil {
-		return err
-	}
-	if !l.on(c) {
-		return invalid("", settings.ProblemNoLock)
-	}
 	if !on {
+		l.turn.Lock()
+		defer l.turn.Unlock()
+		c, err := l.config()
+		if err != nil {
+			return err
+		}
+		if !l.on(c) {
+			return invalid("", settings.ProblemNoLock)
+		}
 		if err := l.o.Place.Set(map[string]string{
 			saved.DeviceUnlockKey: "", saved.DeviceUnlockSaltKey: "", saved.DeviceUnlockVaultKey: "",
 		}); err != nil {
@@ -85,27 +104,54 @@ func (l *Lock) SetDeviceUnlock(ctx context.Context, on bool) error {
 		l.told(ctx, "lock.deviceUnlock")
 		return nil
 	}
-	if !l.o.DeviceUnlock.Available(ctx) {
-		return invalid("", settings.ProblemDeviceUnlock)
+
+	l.turn.Lock()
+	c, err := l.config()
+	if err != nil {
+		l.turn.Unlock()
+		return err
+	}
+	if !l.on(c) {
+		l.turn.Unlock()
+		return invalid("", settings.ProblemNoLock)
 	}
 	passcode := l.used()
-	if passcode == "" {
+	l.turn.Unlock()
+	if passcode == "" || !l.o.DeviceUnlock.Available(ctx) {
 		return invalid("", settings.ProblemDeviceUnlock)
 	}
-	// Read any prior values so keep.Place allows overwriting them.
-	for _, key := range []string{saved.DeviceUnlockKey, saved.DeviceUnlockSaltKey, saved.DeviceUnlockVaultKey} {
-		if _, err := l.o.Place.Get(key); err != nil {
-			return named(err)
-		}
+	if !l.beginPrompt() {
+		return invalid("", settings.ProblemDeviceUnlock)
 	}
+	defer l.endPrompt()
+
 	credID, prfSalt, prf32, err := l.o.DeviceUnlock.Register(ctx)
 	if err != nil || len(credID) == 0 || len(prfSalt) == 0 || len(prf32) != 32 {
 		clear(prf32)
 		return invalid("", settings.ProblemDeviceUnlock)
 	}
 	defer clear(prf32)
+
+	l.turn.Lock()
+	defer l.turn.Unlock()
+	if l.Locked() {
+		return invalid("", settings.ProblemDeviceUnlock)
+	}
+	c, err = l.config()
+	if err != nil {
+		return err
+	}
+	if !l.on(c) {
+		return invalid("", settings.ProblemNoLock)
+	}
 	if l.used() != passcode {
 		return invalid("", settings.ProblemDeviceUnlock)
+	}
+	// Read any prior values (including records left by today's app) so keep.Place allows overwriting them.
+	for _, key := range []string{saved.DeviceUnlockKey, saved.DeviceUnlockSaltKey, saved.DeviceUnlockVaultKey} {
+		if _, err := l.o.Place.Get(key); err != nil {
+			return named(err)
+		}
 	}
 	vaultJSON, err := sealPasscodeVault(passcode, prf32)
 	if err != nil {
@@ -140,27 +186,41 @@ func (l *Lock) CanDeviceUnlock(ctx context.Context) bool {
 	return l.o.DeviceUnlock.Available(ctx)
 }
 
-// UnlockWithDevice opens CashFlux using the device's own lock (WebAuthn PRF). On any failure, the storage
-// remains locked and ProblemDeviceUnlock is returned so the person can still unlock with their passcode.
+// UnlockWithDevice opens CashFlux using the device's own lock (WebAuthn PRF). The authenticator prompt
+// runs without holding l.turn so that unlocking with the passcode remains available if the prompt is
+// ignored. On any failure, the storage remains locked and ProblemDeviceUnlock is returned.
 func (l *Lock) UnlockWithDevice(ctx context.Context) error {
-	l.turn.Lock()
-	defer l.turn.Unlock()
-	if !l.Locked() {
-		return nil
-	}
 	if l.o.DeviceUnlock == nil {
 		return invalid("", settings.ProblemDeviceUnlock)
+	}
+	if !l.Locked() {
+		return nil
 	}
 	credID, prfSalt, ok := l.o.DeviceUnlock.Registered()
 	if !ok {
 		return invalid("", settings.ProblemDeviceUnlock)
 	}
+	if !l.beginPrompt() {
+		return invalid("", settings.ProblemDeviceUnlock)
+	}
+	defer l.endPrompt()
+
 	prf32, err := l.o.DeviceUnlock.Authenticate(ctx, credID, prfSalt)
 	if err != nil || len(prf32) != 32 {
 		clear(prf32)
 		return invalid("", settings.ProblemDeviceUnlock)
 	}
 	defer clear(prf32)
+
+	l.turn.Lock()
+	defer l.turn.Unlock()
+	if !l.Locked() {
+		return nil
+	}
+	nowCred, nowSalt, ok := l.o.DeviceUnlock.Registered()
+	if !ok || !bytes.Equal(nowCred, credID) || !bytes.Equal(nowSalt, prfSalt) {
+		return invalid("", settings.ProblemDeviceUnlock)
+	}
 	if l.o.Vault.Locked() {
 		err := l.o.DeviceUnlock.Unlock(ctx, credID, prf32)
 		if errors.Is(err, ErrWrong) {
@@ -183,7 +243,6 @@ func (l *Lock) UnlockWithDevice(ctx context.Context) error {
 			return invalid("", settings.ProblemDeviceUnlock)
 		}
 	}
-	l.keep(applock.Tries{})
 	l.mu.Lock()
 	l.passcode, l.early, l.seen = passcode, "", l.o.Now()
 	l.mu.Unlock()
@@ -192,6 +251,7 @@ func (l *Lock) UnlockWithDevice(ctx context.Context) error {
 		l.use("")
 		return invalid("", settings.ProblemDeviceUnlock)
 	}
+	l.keep(applock.Tries{})
 	_ = l.o.Keeper.Elsewhere(ctx)
 	l.setUnsaved(false)
 	l.ask(false)
@@ -199,6 +259,8 @@ func (l *Lock) UnlockWithDevice(ctx context.Context) error {
 }
 
 // prfVault matches internal/app/vaultfmt.go v1 so both apps read the same wrapped-passcode JSON.
+// The keyring's storage-key wrap derives its own KEK from the PRF output via HKDF-SHA256 with label
+// "cfv2/passkey" (internal/keyring/wrap.go DerivePasskeyKEK), separate from this passcode vault key.
 type prfVault struct {
 	V      int    `json:"v"`
 	IV     string `json:"iv"`
