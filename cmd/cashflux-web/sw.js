@@ -6,7 +6,10 @@
 // Each version has a store of its own, which is complete or not used at all. A note says which version
 // windows get. It changes when a person agrees to a new version, in one step, so whichever worker hands
 // out the files, a window gets those of one version. Nothing is stored after the installation, and
-// every address that is not in the list or a page of the app is left to the network.
+// what is in no store is left to the network.
+//
+// The worker of a new version then stays in the background until all windows are closed. Chromium lost
+// about one page in twenty that was loaded while one worker took the place of another: it stayed empty.
 
 // tools/webrelease writes this line. "files" are {path, pieces}, with the hash of each piece of a file.
 // "whenClosed" lets a new version take over without a question when no window is open.
@@ -56,9 +59,19 @@ async function isRight(store, { path, pieces }) {
   return n === pieces.length;
 }
 
+// clear deletes the stores of versions that no window gets any more.
+async function clear(prefix, keep) {
+  for (const name of await caches.keys()) {
+    if (name.startsWith(prefix) && ![...keep, MINE, NOTE].includes(name)) await caches.delete(name);
+  }
+}
+
 async function download() {
   if (await isWhole(MINE)) return;
   await caches.delete(MINE);
+  // An app that is never closed gets one version after another, and each is large.
+  const { waiting } = self.registration;
+  await clear(`${OURS}web-`, [await chosen(), waiting && `${OURS}web-${new URL(waiting.scriptURL).searchParams.get("build")}`]);
   if (!RELEASE.files.length) throw new Error("this worker belongs to no release");
   const store = await caches.open(MINE);
   for (const file of RELEASE.files) {
@@ -91,17 +104,16 @@ self.addEventListener("activate", (event) => event.waitUntil((async () => {
   if (!keep || RELEASE.whenClosed) { await choose(); keep = MINE; }
   // A still newer version may be filling its store. The next one that takes over clears up then.
   if (self.registration.installing || self.registration.waiting) return;
-  for (const name of await caches.keys()) {
-    if (name.startsWith(OURS) && ![keep, MINE, NOTE].includes(name)) await caches.delete(name);
-  }
+  await clear(OURS, [keep]);
 })()));
 
-// The app before this one says it with this message when the person agrees, and so does pwa.ApplyUpdate.
+// The app before this one says it with this message when the person agrees, and loads its page again once
+// this worker is there. A page of the new app only writes the note (internal/webui/update).
 self.addEventListener("message", (event) => {
   if (event.data === "SKIP_WAITING" || event.data?.type === "SKIP_WAITING") event.waitUntil(isWhole(MINE).then((whole) => whole && choose()).then(() => self.skipWaiting()));
 });
 
-// Programs carry a hash in their names, so those of another version are recognised too.
+// A window can get a version that has other files than this one. Programs carry a hash in their names.
 const listed = new Set(RELEASE.files.map((f) => f.path));
 const isFile = (path) => listed.has(path) || /\.[0-9a-f]{16}\.(wasm|js)$/.test(path);
 
@@ -115,6 +127,5 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET" || origin !== self.location.origin || PLAIN.has(pathname)) return;
   if (SERVER.some((path) => pathname === path || pathname.startsWith(`${path}/`))) return;
   const page = request.mode === "navigate" && !isFile(pathname);
-  if (!page && !isFile(pathname)) return;
   event.respondWith(stored(page ? "/index.html" : pathname).catch(() => undefined).then((found) => found || fetch(request)));
 });

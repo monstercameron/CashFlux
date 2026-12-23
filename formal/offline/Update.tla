@@ -79,7 +79,8 @@ Begin(w) ==
           ELSE IF KeepOthers /\ v \in {active, waiting} THEN store[v] ELSE "none"]
     /\ UNCHANGED <<served, active, waiting, window, page, program, guided, unsaved, lost, unasked>>
 
-\* The stores of other versions are deleted.
+\* The stores of other versions are deleted. sw.js does so later, when the next version is downloaded or
+\* once all windows are closed. No window gets anything from them in between.
 TakeOver(v, stored) ==
     /\ active' = v
     /\ waiting' = None

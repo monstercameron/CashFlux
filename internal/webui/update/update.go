@@ -23,7 +23,8 @@ import (
 
 // The names that sw.js uses as well.
 const (
-	storePrefix = "cashflux-web-"
+	oldPrefix   = "cashflux-" // of the app before this one
+	storePrefix = oldPrefix + "web-"
 	note        = storePrefix + "note"
 	chosenPath  = "/chosen"
 	failedPath  = "/failed"
@@ -223,8 +224,7 @@ func (u *Updates) ready(ctx context.Context) bool {
 	case whole(ctx, storePrefix+build):
 		return true
 	case worker != nil:
-		// The app before this one has no mark for a whole store, but its worker waits only with one.
-		return worker.IsUpdateAvailable(rx.Untracked())
+		return worker.IsUpdateAvailable(rx.Untracked()) && isOld(ctx, build)
 	}
 	return chosen == "" // nothing is stored, so that the page comes from the server
 }
@@ -293,7 +293,9 @@ func (u *Updates) update(ctx context.Context) Held {
 	return ""
 }
 
-// takeOver has windows get the new version from now on, and reports whether they do.
+// takeOver has windows get the new version from now on, and reports whether they do. The worker that is
+// there hands it out as well. The new one is not told to take its place, because a page that is loaded
+// at that moment can stay empty (cmd/cashflux-web/sw.js). Only that of the app before this one has to.
 func (u *Updates) takeOver(ctx context.Context) bool {
 	mine := storePrefix + u.Running
 	u.mu.Lock()
@@ -312,10 +314,12 @@ func (u *Updates) takeOver(ctx context.Context) bool {
 	if done() {
 		return true
 	}
-	if worker != nil && worker.IsUpdateAvailable(rx.Untracked()) {
+	if whole(ctx, storePrefix+build) {
+		if write(ctx, note, chosenPath, storePrefix+build) != nil {
+			return false
+		}
+	} else if worker != nil && worker.IsUpdateAvailable(rx.Untracked()) && isOld(ctx, build) {
 		_ = worker.ApplyUpdate(ctx)
-	} else if whole(ctx, storePrefix+build) && write(ctx, note, chosenPath, storePrefix+build) != nil {
-		return false
 	}
 	patience := time.After(u.Patience)
 	for {
@@ -404,6 +408,15 @@ func (u *Updates) othersBusy(ctx context.Context) bool {
 func exists(ctx context.Context, store string) bool {
 	names, err := cache.CacheNames(ctx)
 	return err == nil && slices.Contains(names, store)
+}
+
+// isOld reports whether a build is one of the app before this one. That has no mark for a whole store,
+// but its worker waits only with one.
+func isOld(ctx context.Context, build string) bool {
+	names, err := cache.CacheNames(ctx)
+	return err == nil && slices.ContainsFunc(names, func(name string) bool {
+		return strings.HasPrefix(name, oldPrefix) && !strings.HasPrefix(name, storePrefix) && strings.HasSuffix(name, "-"+build)
+	})
 }
 
 func read(ctx context.Context, store, path string) (string, bool) {

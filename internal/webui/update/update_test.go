@@ -151,12 +151,21 @@ func TestWhenANewVersionIsReady(t *testing.T) {
 		prepare func(*testing.T, *browser)
 		want    bool
 	}{
-		"the same version":             {"1", func(t *testing.T, b *browser) { b.stores(t, "1", true) }, false},
-		"without a network":            {"", func(t *testing.T, b *browser) { b.stores(t, "1", true) }, false},
-		"still being stored":           {"2", func(t *testing.T, b *browser) { b.stores(t, "1", true); b.put(t, "cashflux-web-2", "/index.html", "") }, false},
-		"stored":                       {"2", func(t *testing.T, b *browser) { b.stores(t, "1", true); b.stores(t, "2", false) }, true},
-		"another window agreed":        {"", func(t *testing.T, b *browser) { b.stores(t, "2", true) }, true},
-		"the app before, waiting":      {"old", func(t *testing.T, b *browser) { b.stores(t, "1", true); b.worker.TriggerUpdateAvailable() }, true},
+		"the same version":      {"1", func(t *testing.T, b *browser) { b.stores(t, "1", true) }, false},
+		"without a network":     {"", func(t *testing.T, b *browser) { b.stores(t, "1", true) }, false},
+		"still being stored":    {"2", func(t *testing.T, b *browser) { b.stores(t, "1", true); b.put(t, "cashflux-web-2", "/index.html", "") }, false},
+		"stored":                {"2", func(t *testing.T, b *browser) { b.stores(t, "1", true); b.stores(t, "2", false) }, true},
+		"another window agreed": {"", func(t *testing.T, b *browser) { b.stores(t, "2", true) }, true},
+		"the app before, waiting": {"old", func(t *testing.T, b *browser) {
+			b.stores(t, "1", true)
+			b.put(t, "cashflux-fav1-old", "/index.html", "")
+			b.worker.TriggerUpdateAvailable()
+		}, true},
+		"stored, while this one's own worker still waits": {"2", func(t *testing.T, b *browser) {
+			b.stores(t, "1", true)
+			b.put(t, "cashflux-web-2", "/index.html", "")
+			b.worker.TriggerUpdateAvailable()
+		}, false},
 		"chosen, but thrown away":      {"1", func(t *testing.T, b *browser) { b.put(t, note, "/chosen", "cashflux-web-2") }, false},
 		"a store of the app before it": {"1", func(t *testing.T, b *browser) { b.put(t, note, "/chosen", "cashflux-old") }, false},
 	} {
@@ -186,16 +195,16 @@ func TestUpdate(t *testing.T) {
 	}
 }
 
-func TestAWaitingWorkerIsToldToTakeOver(t *testing.T) {
+func TestAWaitingWorkerIsLeftWaiting(t *testing.T) {
 	b := newBrowser(t, "2")
 	b.stores(t, "1", true)
 	b.stores(t, "2", false)
 	b.worker.TriggerUpdateAvailable()
 	w := b.open("1")
 	w.Look(b.ctx)
-	w.Update(b.ctx) // nobody answers for the worker here, so nothing changes
-	w.held(t, update.HeldFailed, 0)
-	if !b.worker.UpdateApplied() || b.chosen(t) != "cashflux-web-1" {
+	w.Update(b.ctx) // the worker that is there hands out the new version
+	w.held(t, "", 1)
+	if b.worker.UpdateApplied() || b.chosen(t) != "cashflux-web-2" {
 		t.Errorf("told: %v, windows get %q", b.worker.UpdateApplied(), b.chosen(t))
 	}
 }
@@ -203,6 +212,7 @@ func TestAWaitingWorkerIsToldToTakeOver(t *testing.T) {
 func TestBackToTheAppBefore(t *testing.T) {
 	b := newBrowser(t, "old")
 	b.stores(t, "1", true)
+	b.put(t, "cashflux-fav1-old", "/index.html", "")
 	b.worker.TriggerUpdateAvailable()
 	w := b.open("1")
 	w.Look(b.ctx)

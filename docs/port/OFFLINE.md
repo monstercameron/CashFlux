@@ -21,6 +21,9 @@ preview always shows what was built last.
    with its hash, and a mark is written last. A failed download changes nothing for the version that runs.
 2. **A window never gets files of two versions.** One note says which version windows get. It changes in one
    step.
+   The worker that is there hands out the new version as well. The new worker takes its place once all windows
+   are closed. Chromium lost a page now and then that was loaded while one worker took the place of another, and
+   the window stayed empty: 23 of 548 on GitHub (run 51338190726), and none of 840 since the worker waits.
 3. **The person agrees to a new version**, and only the window in which they did is loaded again. Before
    that this window saves, and asks the other windows whether a form is open or something is not saved.
 4. **Nothing else is stored**, above all no answer of a server. Addresses of the server, `build.json` and

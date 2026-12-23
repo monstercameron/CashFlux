@@ -38,8 +38,8 @@ const loader = (v) => `class Go {
 }
 async function agree() {
   const store = "cashflux-web-" + served;
-  if (registration.waiting) registration.waiting.postMessage({ type: "SKIP_WAITING" });
-  else await (await caches.open("cashflux-web-note")).put("/chosen", new Response(store));
+  if (await caches.match("/whole", { cacheName: store })) await (await caches.open("cashflux-web-note")).put("/chosen", new Response(store));
+  else registration.waiting.postMessage({ type: "SKIP_WAITING" });
   for (;;) {
     const chosen = await (await caches.match("/chosen", { cacheName: "cashflux-web-note" }))?.text();
     if (chosen === store || !(await caches.has("cashflux-web-note"))) break;
@@ -52,13 +52,13 @@ function newApp(v, whenClosed = false) {
   const build = `new-${v}`, wasm = program(v), js = Buffer.from(loader(v));
   const wasmPath = `/app.${hash(wasm).slice(0, 16)}.wasm`, jsPath = `/wasm_exec.${hash(js).slice(0, 16)}.js`;
   const page = Buffer.from(text("cmd/cashflux-web/index.html").replace("/app.wasm", wasmPath).replace("/wasm_exec.js", jsPath));
-  const files = new Map([["/index.html", { type: "text/html", body: page }], [jsPath, { type: "text/javascript", body: js }], [wasmPath, { type: "application/wasm", body: wasm }], ["/fonts/ledger/besley-latin.woff2", { type: "font/woff2", body: Buffer.from("font") }]]);
+  const files = new Map([["/index.html", { type: "text/html", body: page }], [jsPath, { type: "text/javascript", body: js }], [wasmPath, { type: "application/wasm", body: wasm }], ["/fonts/ledger/besley-latin.woff2", { type: "font/woff2", body: Buffer.from("font") }], [`/fonts/only-${v}.woff2`, { type: "font/woff2", body: Buffer.from("font") }]]);
   const list = [...files].map(([path, { body }]) => ({ path, pieces: pieces(body) }));
   const empty = `const RELEASE = { build: "", whenClosed: false, files: [] };`, worker = text("cmd/cashflux-web/sw.js");
   if (!worker.includes(empty)) throw new Error("sw.js has no empty release");
   files.set("/sw.js", { type: "text/javascript", body: worker.replace(empty, `const RELEASE = ${JSON.stringify({ build, whenClosed, files: list })};`) });
   files.set("/build.json", { type: "application/json", body: JSON.stringify({ buildId: build, schema: 3 }) });
-  return { name: `new ${v}/${v}`, build, files, wasmPath };
+  return { name: `new ${v}/${v}`, build, files, wasmPath, own: `/fonts/only-${v}.woff2` };
 }
 
 // oldApp has the worker of the app before this one and a page that treats it as web/index.html and
@@ -138,6 +138,16 @@ const settled = (page, version) => until(page, `the worker of ${version.name} to
   const r = await navigator.serviceWorker.getRegistration();
   return r?.active?.state === "activated" && r.active.scriptURL.endsWith("build=" + build) && !r.waiting && !r.installing;
 }, version.build);
+// cleared opens windows until the worker of a version has taken the place of the one before.
+async function cleared(w, version) {
+  for (const end = Date.now() + 8000; Date.now() < end;) {
+    await new Promise((done) => setTimeout(done, 100));
+    const page = await w.open();
+    if (await page.evaluate(async (build) => { const r = await navigator.serviceWorker.getRegistration(); return r.active?.state === "activated" && r.active.scriptURL.endsWith("=" + build) && !r.waiting; }, version.build)) return page;
+    await page.close();
+  }
+  throw new Error(`the worker of ${version.name} never came`);
+}
 const failed = (page) => until(page, "the reason", async () => (await caches.match("/failed", { cacheName: "cashflux-web-note" }))?.text());
 
 // installed opens a version for the first time and waits until it could start alone.
@@ -151,7 +161,12 @@ async function installed(w, version, path) {
 }
 async function startsAlone(w, version, paths = ["/"]) {
   w.site.down = true;
-  for (const path of paths) { const page = await w.open(path); await shows(page, version); await page.close(); }
+  for (const path of paths) {
+    const page = await w.open(path);
+    await shows(page, version);
+    if (version.own) same(await page.evaluate((own) => fetch(own).then((r) => r.status, () => 0), version.own), 200, "the file that only this version has");
+    await page.close();
+  }
   w.site.down = false;
 }
 // updated moves the server on and has a window ask for the new version, as it does now and then.
@@ -194,8 +209,11 @@ test("an update waits for the person, and changes only the window that agreed", 
   same([await runs(second), await second.inputValue("input"), await runs(third)], [one.name, "not saved yet", one.name], "the other windows");
   await second.reload();
   await shows(second, two);
-  await settled(first, two);
-  same(await stores(first), ["cashflux-web-new-2", "cashflux-web-note"], "the stores afterwards");
+  await startsAlone(w, two, ["/", "/budgets"]);
+  // The worker of the new version comes when no window is left, and clears up.
+  for (const page of [first, second, third]) await page.close();
+  const next = await cleared(w, two);
+  same(await stores(next), ["cashflux-web-new-2", "cashflux-web-note"], "the stores afterwards");
   await startsAlone(w, two, ["/", "/budgets"]);
 });
 
@@ -237,8 +255,23 @@ test("a version that comes while another one waits", async (w) => {
   await startsAlone(w, one);
   await page.evaluate(() => { agree(); });
   await shows(page, three);
-  await settled(page, three);
-  same(await stores(page), ["cashflux-web-new-3", "cashflux-web-note"], "the stores afterwards");
+  await page.close();
+  same(await stores(await cleared(w, three)), ["cashflux-web-new-3", "cashflux-web-note"], "the stores afterwards");
+});
+
+test("an app that is never closed does not pile up versions", async (w) => {
+  const page = await installed(w, one);
+  await page.reload();
+  for (const next of [two, three, newApp(7), newApp(8)]) {
+    await updated(w, page, next);
+    await whole(page, next);
+    await page.waitForFunction((build) => registration.waiting?.scriptURL.endsWith("=" + build), next.build);
+    await page.evaluate(() => { agree(); });
+    await shows(page, next);
+    await page.waitForFunction(() => window.registration);
+  }
+  same(await stores(page), ["cashflux-web-new-7", "cashflux-web-new-8", "cashflux-web-note"], "the stores");
+  await startsAlone(w, newApp(8));
 });
 
 for (const [name, answer] of [
@@ -308,6 +341,7 @@ test("a store that the browser threw away", async (w) => {
 test("only the store of the version is gone, and the next version takes its place", async (w) => {
   const page = await installed(w, one);
   await page.reload();
+  await shows(page, one); // else its program could be gone, and it would load itself again
   await page.evaluate((build) => caches.delete("cashflux-web-" + build), one.build);
   await updated(w, page, two);
   await waiting(page);
