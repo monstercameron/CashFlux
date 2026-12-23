@@ -24,38 +24,53 @@ type occurrence struct {
 
 // checkDueDates finds due dates with two payments and payments that settle two due dates. A payment is
 // what the app booked, which it finds by the id that follows from the due date, or a transaction that
-// was matched. The two sides of a transfer are one payment.
+// was matched. The out and in rows of one booked transfer are one payment, also after "Not a transfer"
+// or being joined with another transaction, and the two sides of any transfer are one payment.
 func (b books) checkDueDates() []Finding {
 	rows := make(map[string]domain.Transaction, len(b.Transactions))
 	for _, t := range b.Transactions {
 		rows[t.ID] = t
 	}
+	bookedByRow := map[string]string{}
+	bookedOccurrences := make([]occurrence, 0, len(b.Paid))
+	for key := range b.Paid {
+		if of, ok := readOccurrence(key); ok {
+			bookedOccurrences = append(bookedOccurrences, of)
+			booking := bills.BookingID(of.itemID, of.due)
+			group := transfer.RowID(booking, "group")
+			for _, side := range []string{"out", "in"} {
+				bookedByRow[transfer.RowID(booking, side)] = group
+			}
+		}
+	}
 	payments := map[occurrence]map[string]domain.Transaction{}
 	settles := map[string]map[occurrence]bool{}
+	first := map[string]domain.Transaction{}
 	pay := func(of occurrence, id string) {
 		t, exists := rows[id]
 		if !exists {
 			return
 		}
-		key := cmp.Or(t.TransferGroupID, t.ID)
+		key := cmp.Or(bookedByRow[id], t.TransferGroupID, t.ID)
 		if payments[of] == nil {
 			payments[of] = map[string]domain.Transaction{}
 		}
 		if _, there := payments[of][key]; !there {
 			payments[of][key] = t
 		}
+		if _, there := first[key]; !there {
+			first[key] = t
+		}
 		if settles[key] == nil {
 			settles[key] = map[occurrence]bool{}
 		}
 		settles[key][of] = true
 	}
-	for key := range b.Paid {
-		if of, ok := readOccurrence(key); ok {
-			booking := bills.BookingID(of.itemID, of.due)
-			pay(of, transfer.RowID(booking, "transaction"))
-			pay(of, transfer.RowID(booking, "out"))
-			pay(of, transfer.RowID(booking, "in"))
-		}
+	for _, of := range bookedOccurrences {
+		booking := bills.BookingID(of.itemID, of.due)
+		pay(of, transfer.RowID(booking, "transaction"))
+		pay(of, transfer.RowID(booking, "out"))
+		pay(of, transfer.RowID(booking, "in"))
 	}
 	for _, link := range b.Links {
 		if itemID, due, ok := link.OccurrenceRef(); ok {
@@ -64,7 +79,7 @@ func (b books) checkDueDates() []Finding {
 			}
 		}
 	}
-	return slices.Concat(b.paidTwice(payments), paysTwoDates(settles, rows))
+	return slices.Concat(b.paidTwice(payments), paysTwoDates(settles, rows, first))
 }
 
 // readOccurrence reads a key of the list of paid due dates that belongs to a recurring item.
@@ -100,13 +115,17 @@ func (b books) paidTwice(payments map[occurrence]map[string]domain.Transaction) 
 	return out
 }
 
-func paysTwoDates(settles map[string]map[occurrence]bool, rows map[string]domain.Transaction) []Finding {
+func paysTwoDates(settles map[string]map[occurrence]bool, rows, first map[string]domain.Transaction) []Finding {
 	var out []Finding
 	for id, dates := range settles {
 		if len(dates) < 2 {
 			continue
 		}
-		found := Finding{Check: CheckPaysTwoDates, Severity: SevWarning, EntityType: "transaction", EntityID: id, Name: rows[id].Desc,
+		t, ok := rows[id]
+		if !ok {
+			t = first[id]
+		}
+		found := Finding{Check: CheckPaysTwoDates, Severity: SevWarning, EntityType: "transaction", EntityID: id, Name: t.Desc,
 			AmountMinor: int64(len(dates)), OtherMinor: 1, Records: []string{id}, Detail: "due dates that one transaction pays"}
 		for of := range dates {
 			found.Records = append(found.Records, fmt.Sprintf("%s|%s", of.itemID, dateutil.FormatDate(of.due)))
