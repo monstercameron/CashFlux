@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: MIT
+
+package appstate
+
+import (
+	"cmp"
+	"encoding/json"
+	"maps"
+	"slices"
+
+	"github.com/monstercameron/CashFlux/internal/atrest"
+	"github.com/monstercameron/CashFlux/internal/prefs"
+	"github.com/monstercameron/CashFlux/internal/store"
+)
+
+// ownNames are saved values that belong to this device, besides those that should not be saved at all.
+var ownNames = []string{"cashflux:credvault", "cashflux:member-pins", "cashflux:applock", "cashflux:cred:openai"}
+
+// OfDevice reports whether the saved value with this name belongs to this device and not to the
+// household. It is in no file and in nothing that is synced, and none is taken from there.
+func OfDevice(name string) bool {
+	return slices.Contains(ownNames, name) || atrest.Classify(name) == atrest.ShouldNotPersist
+}
+
+// LeaveOut takes out of ds what belongs to this device, before it becomes a file or a copy: the AI
+// service and its key, the connection to a server and the values that OfDevice names. It reports
+// whether there was something.
+func LeaveOut(ds *store.Dataset) bool {
+	parts := ownParts{KV: ds.KV, SettingsKV: ds.SettingsKV}
+	parts.Settings.OpenAIKey, parts.Settings.OpenAIBaseURL = ds.Settings.OpenAIKey, ds.Settings.OpenAIBaseURL
+	had := parts.any()
+	leaveOut(ds)
+	return had
+}
+
+func leaveOut(ds *store.Dataset) {
+	ds.Settings.OpenAIKey, ds.Settings.OpenAIBaseURL = "", ""
+	ds.KV, ds.SettingsKV = withOwn(ds.KV, nil), withOwn(ds.SettingsKV, nil)
+	ds.KV = withPreferences(ds.KV, prefs.WithoutConnection(ds.KV[prefs.StorageKey]))
+	ds.SettingsKV = withPreferences(ds.SettingsKV, prefs.WithoutConnection(ds.SettingsKV[prefs.StorageKey]))
+}
+
+// keepOwn puts what belongs to this device into ds, which came from somewhere else, in place of what ds
+// has of it. So an import neither connects the device to a server nor signs it out, and the device asks
+// the AI service that it asked before.
+func (a *App) keepOwn(ds *store.Dataset) error {
+	here, err := a.store.Snapshot()
+	if err != nil {
+		return err
+	}
+	keepOwnOf(ds, here)
+	return nil
+}
+
+func keepOwnOf(ds *store.Dataset, here store.Dataset) {
+	ds.Settings.OpenAIKey, ds.Settings.OpenAIBaseURL = here.Settings.OpenAIKey, here.Settings.OpenAIBaseURL
+	ds.KV, ds.SettingsKV = withOwn(ds.KV, here.KV), withOwn(ds.SettingsKV, here.SettingsKV)
+	// Older versions had the preferences among the other values. They only count when there are no newer.
+	own := cmp.Or(here.SettingsKV[prefs.StorageKey], here.KV[prefs.StorageKey])
+	ds.KV = withPreferences(ds.KV, prefs.WithoutConnection(ds.KV[prefs.StorageKey]))
+	ds.SettingsKV = withPreferences(ds.SettingsKV, prefs.WithConnectionOf(ds.SettingsKV[prefs.StorageKey], own))
+}
+
+// withOwn returns values with those of the device as they are in here, in place of what values has.
+func withOwn(values, here map[string]string) map[string]string {
+	maps.DeleteFunc(values, func(name, _ string) bool { return OfDevice(name) })
+	for name, value := range here {
+		if !OfDevice(name) {
+			continue
+		}
+		if values == nil {
+			values = make(map[string]string)
+		}
+		values[name] = value
+	}
+	return values
+}
+
+// withPreferences returns values with these saved preferences, or without any when they are empty.
+func withPreferences(values map[string]string, saved string) map[string]string {
+	if values[prefs.StorageKey] == saved {
+		if saved == "" {
+			delete(values, prefs.StorageKey)
+		}
+		return values
+	}
+	if values == nil {
+		values = make(map[string]string)
+	}
+	if values[prefs.StorageKey] = saved; saved == "" {
+		delete(values, prefs.StorageKey)
+	}
+	return values
+}
+
+// ownParts are the places of a saved household in which something of the device can be.
+type ownParts struct {
+	Settings struct {
+		OpenAIKey     string `json:"openAiKey"`
+		OpenAIBaseURL string `json:"openAiBaseUrl"`
+	} `json:"settings"`
+	KV         map[string]string `json:"appState"`
+	SettingsKV map[string]string `json:"settingsState"`
+}
+
+// any reports whether something of the device is in them.
+func (p ownParts) any() bool {
+	for _, values := range []map[string]string{p.KV, p.SettingsKV} {
+		if prefs.HasConnection(values[prefs.StorageKey]) {
+			return true
+		}
+		for name := range values {
+			if OfDevice(name) {
+				return true
+			}
+		}
+	}
+	return p.Settings.OpenAIKey != "" || p.Settings.OpenAIBaseURL != ""
+}
+
+// DatasetForFile returns a saved household as it may leave this device: without what LeaveOut takes out.
+func DatasetForFile(data []byte) ([]byte, error) {
+	var has struct{ ownParts }
+	if json.Unmarshal(data, &has) == nil && !has.any() {
+		return data, nil
+	}
+	ds, err := store.Import(data)
+	if err != nil {
+		return nil, err
+	}
+	leaveOut(&ds)
+	return store.Export(ds)
+}
+
+// ValuesForFile returns a copy of the saved values of a workspace as they may leave this device, in the
+// preferences and in the household, which has the name dataset. What cannot be read is left out, because
+// nobody can say what is in it.
+func ValuesForFile(values map[string]string, dataset string) map[string]string {
+	out := make(map[string]string, len(values))
+	for name, value := range values {
+		if !OfDevice(name) {
+			out[name] = value
+		}
+	}
+	if saved, ok := out[prefs.StorageKey]; ok {
+		if out[prefs.StorageKey] = prefs.WithoutConnection(saved); out[prefs.StorageKey] == "" {
+			delete(out, prefs.StorageKey)
+		}
+	}
+	if saved := out[dataset]; saved != "" {
+		clean, err := DatasetForFile([]byte(saved))
+		if out[dataset] = string(clean); err != nil {
+			delete(out, dataset)
+		}
+	}
+	return out
+}
+
+// DatasetFromFile returns a household from a file as this device may save it, with what belongs to the
+// device as it is in here, the household that it takes the place of. When there is none, or it cannot be
+// read, the household is connected to no server and asks the AI service at aiAddress. That is the one the
+// key of this device is meant for.
+func DatasetFromFile(data, here []byte, aiAddress string) ([]byte, error) {
+	ds, err := store.Import(data)
+	if err != nil {
+		return nil, err
+	}
+	now, err := store.Import(here)
+	if err != nil {
+		now = store.Dataset{}
+		now.Settings.OpenAIBaseURL = aiAddress
+	}
+	keepOwnOf(&ds, now)
+	return store.Export(ds)
+}

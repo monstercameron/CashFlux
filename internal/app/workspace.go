@@ -288,8 +288,8 @@ func moveWorkspace(wsID string, toIndex int) {
 //
 // The OpenAI key is user-global and lives outside perWorkspaceKeys, so it never
 // appears here. The server connection fields DO live in perWorkspaceKeys (prefs
-// is bundled per workspace) and are stripped by stripConnectionPrefs on the way
-// out and on the way back in — this comment used to claim the envelope "carries
+// is bundled per workspace, and the dataset has a copy) and are stripped by
+// stripConnectionPrefs on the way out and on the way back in — this comment used to claim the envelope "carries
 // no secrets" while it was writing a live access token into a downloaded file.
 type wsExport struct {
 	Version int               `json:"version"`

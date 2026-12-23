@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: MIT
+
+package appstate
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/json"
+
+	"github.com/monstercameron/CashFlux/internal/prefs"
+	"github.com/monstercameron/CashFlux/internal/store"
+)
+
+// Sync sends whole households and single changes. A household goes through LeaveOut and keepOwn, a
+// change through ChangesForOthers and ChangesForHere.
+
+// The tables of the values that have a name, and the one of the settings.
+const (
+	valuesTable        = "appkv"
+	settingValuesTable = "settingskv"
+	settingsTable      = "settings"
+)
+
+// ChangesForOthers returns changes as other devices may have them: without what belongs to this device.
+// A change that was only about that is not in them, and neither is one that cannot be read, because
+// nobody can say what is in it.
+func ChangesForOthers(changes []store.RecordChange) []store.RecordChange {
+	out := make([]store.RecordChange, 0, len(changes))
+	for _, c := range changes {
+		var clean func(json.RawMessage) (json.RawMessage, bool)
+		switch {
+		case isValue(c) && OfDevice(c.ID):
+			continue
+		case isValue(c) && c.ID == prefs.StorageKey:
+			clean = func(saved json.RawMessage) (json.RawMessage, bool) {
+				return mapPreferences(saved, prefs.WithoutConnection)
+			}
+		case c.Table == settingsTable:
+			clean = func(saved json.RawMessage) (json.RawMessage, bool) { return withAIOf(saved, store.Settings{}) }
+		default:
+			out = append(out, c)
+			continue
+		}
+		after, ok := clean(c.After)
+		if !ok {
+			continue
+		}
+		// What stood there before is only for comparing. When it cannot be read it is left out.
+		before, ok := clean(c.Before)
+		if ok && bytes.Equal(before, after) {
+			continue
+		}
+		c.Before, c.After = before, after
+		out = append(out, c)
+	}
+	return out
+}
+
+// ChangesForHere returns the changes of another device as this one may save them: with what belongs to
+// this device as it is now, in place of what they have of it.
+func (a *App) ChangesForHere(changes []store.RecordChange) ([]store.RecordChange, error) {
+	here, err := a.store.Snapshot()
+	if err != nil {
+		return nil, err
+	}
+	own := map[string]string{
+		valuesTable:        here.KV[prefs.StorageKey],
+		settingValuesTable: cmp.Or(here.SettingsKV[prefs.StorageKey], here.KV[prefs.StorageKey]),
+	}
+	out := make([]store.RecordChange, 0, len(changes))
+	for _, c := range changes {
+		ok := true
+		switch {
+		case isValue(c) && OfDevice(c.ID):
+			continue
+		case isValue(c) && c.ID == prefs.StorageKey:
+			// When the other device has removed its preferences, the connection of this one stays.
+			none := json.RawMessage(`"{}"`)
+			removed := c.After == nil
+			if removed {
+				c.After = none
+			}
+			c.After, ok = mapPreferences(c.After, func(saved string) string {
+				return prefs.WithConnectionOf(saved, own[c.Table])
+			})
+			if removed && bytes.Equal(c.After, none) {
+				c.After = nil
+			}
+		case c.Table == settingsTable:
+			c.After, ok = withAIOf(c.After, here.Settings)
+		}
+		if ok {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+// SaveChangesOfOthers saves the changes of another device, without touching what belongs to this one.
+func (a *App) SaveChangesOfOthers(changes []store.RecordChange) error {
+	changes, err := a.ChangesForHere(changes)
+	if err != nil {
+		return err
+	}
+	return a.store.ReplayChanges(changes)
+}
+
+func isValue(c store.RecordChange) bool {
+	return c.Table == valuesTable || c.Table == settingValuesTable
+}
+
+// mapPreferences returns the saved preferences of a change after turn. It reports false when they
+// cannot be read. None stay none.
+func mapPreferences(saved json.RawMessage, turn func(string) string) (json.RawMessage, bool) {
+	if saved == nil {
+		return nil, true
+	}
+	var value string
+	if json.Unmarshal(saved, &value) != nil || prefs.WithoutConnection(value) == "" {
+		return nil, false
+	}
+	out, err := json.Marshal(turn(value))
+	return out, err == nil
+}
+
+// withAIOf returns the saved settings of a change with the AI service of own and its key. It reports
+// false when they cannot be read. None stay none.
+func withAIOf(saved json.RawMessage, own store.Settings) (json.RawMessage, bool) {
+	if saved == nil {
+		return nil, true
+	}
+	var settings store.Settings
+	if json.Unmarshal(saved, &settings) != nil {
+		return nil, false
+	}
+	settings.OpenAIKey, settings.OpenAIBaseURL = own.OpenAIKey, own.OpenAIBaseURL
+	out, err := json.Marshal(settings)
+	return out, err == nil
+}

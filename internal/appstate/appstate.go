@@ -164,19 +164,20 @@ func (a *App) Log() *slog.Logger { return a.log }
 // LogRing returns the in-app log ring buffer.
 func (a *App) LogRing() *logging.Ring { return a.ring }
 
-// ExportJSON serializes the whole dataset with device credentials removed.
+// ExportJSON serializes the whole dataset without what belongs to this device: the key of the AI
+// service and the connection to a server.
 func (a *App) ExportJSON() ([]byte, error) {
 	ds, err := a.store.Snapshot()
 	if err != nil {
 		return nil, err
 	}
-	ds.Settings.OpenAIKey = ""
+	leaveOut(&ds)
 	return store.Export(ds)
 }
 
-// ExportJSONRedacted serializes the whole dataset with the device credential
-// removed. It is retained for callers that distinguish local snapshots from
-// manual exports; both formats omit credentials.
+// ExportJSONRedacted serializes the whole dataset as this device saves it for itself: without the key
+// of the AI service, and with the connection to a server, which the device needs when it opens the
+// household again. What leaves the device goes through ExportJSON or DatasetForFile.
 func (a *App) ExportJSONRedacted() ([]byte, error) {
 	ds, err := a.store.Snapshot()
 	if err != nil {

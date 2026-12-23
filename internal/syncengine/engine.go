@@ -103,6 +103,9 @@ type Config struct {
 	// HasLocalDataset distinguishes an established local household from an
 	// empty first-run client when bootstrapping a server snapshot.
 	HasLocalDataset func() bool
+	// ForOthers returns changes without what belongs to this device alone. What it leaves out is not
+	// queued, and not sent when it was queued before. Without it everything is sent.
+	ForOthers func([]store.RecordChange) []store.RecordChange
 }
 
 // Engine is the single serialized v2 BlobSync coordinator for one workspace
@@ -157,6 +160,9 @@ func New(cfg Config, transport Transport, cipher Cipher, local LocalDataset, sta
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
+	if cfg.ForOthers != nil {
+		state = sharedState{StateStore: state, forOthers: cfg.ForOthers}
+	}
 	e := &Engine{
 		cfg:       cfg,
 		transport: transport,
@@ -192,6 +198,9 @@ func (e *Engine) setStatus(next StatusSnapshot, force bool) {
 // EnqueueRecords durably appends coalesced local record changes to the v2
 // outbox. It never overwrites or drops any previously queued entry.
 func (e *Engine) EnqueueRecords(changeID string, changes []store.RecordChange) error {
+	if e.cfg.ForOthers != nil {
+		changes = e.cfg.ForOthers(changes)
+	}
 	changes = store.CoalesceChanges(changes)
 	if len(changes) == 0 {
 		return nil
