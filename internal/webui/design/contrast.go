@@ -19,8 +19,9 @@ func contrast() []css.GlobalRule {
 		css.GlobalMedia(css.LayerWhen, forced, `:is(main, [role="dialog"]) :is(span, div):is(:empty, [role="meter"])`, ownInk),
 		// One of a few is in the colour that the system has for what is chosen.
 		css.GlobalMedia(css.LayerWhen, forced, chosen, ownInk, css.Decls("background: Highlight; color: HighlightText")),
-		// Every entry of the menu and every tab has a line. Only that of the open one is to be seen.
+		// Every entry of the menu, of the bar of a phone and every tab has a line. Only that of the open one is to be seen.
 		css.GlobalMedia(css.LayerWhen, forced, `[data-rail] [data-nav-item]:not([aria-current="page"])`, css.Decls("border-inline-start-color: Canvas")),
+		css.GlobalMedia(css.LayerWhen, forced, `[data-has-bottom-bar="true"] > nav :is(a, button):not([aria-current="page"])`, css.Decls("border-block-start-color: Canvas")),
 		css.GlobalMedia(css.LayerWhen, forced, `[role="tab"]:not([aria-selected="true"])`, css.Decls("border-color: Canvas")),
 	}
 }
