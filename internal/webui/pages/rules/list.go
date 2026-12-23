@@ -20,9 +20,10 @@ import (
 // fewSuggestions is how many suggestions stand above the rules until somebody asks for all.
 const fewSuggestions = 3
 
-// evidence is the search and filter, and the rules below them.
+// evidence is the picture, the search and filter, and the rules below them.
 func (p *page) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+		func(context.Context) h.Node { return p.sources(s) },
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return s(t).Count > 0 }, func(ctx context.Context) h.Node {
 				return design.Filters(ctx, p.rc, design.FiltersOpts{
@@ -85,8 +86,14 @@ func (p *page) list(s rx.Getter[sheet]) h.Node {
 		case noMatch:
 			return p.noMatch(ctx, p.filters(ctx))
 		}
-		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.rules.title"), Groups: func(t *rx.Track) []design.Group {
-			return p.groups(ctx, s(t), p.all.Get(t))
+		ideas := func(t *rx.Track) bool { return len(s(t).Suggestions) > 0 && !s(t).look.filtered() }
+		return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+			func(context.Context) h.Node {
+				return h.If(ideas, func(ctx context.Context) h.Node { return p.suggestions(ctx, s) })
+			},
+			func(context.Context) h.Node {
+				return h.If(func(t *rx.Track) bool { return s(t).Count > 0 }, func(ctx context.Context) h.Node { return p.own(ctx, s) })
+			},
 		}})
 	})
 }
@@ -97,48 +104,47 @@ func (p *page) noMatch(ctx context.Context, filters []design.Filter) h.Node {
 	}}})
 }
 
-// groups are the suggestions, for whoever is not looking for something else, and the rules in the
-// order in which they run.
-func (p *page) groups(ctx context.Context, s sheet, all bool) []design.Group {
-	var out []design.Group
-	if len(s.Suggestions) > 0 && !s.look.filtered() {
-		out = append(out, p.suggestions(ctx, s.Suggestions, all))
-	}
-	if s.Count == 0 {
-		return out
-	}
-	own := design.Group{ID: "rules", Title: say(ctx, "list"), Count: s.Matching}
-	if s.Count > 1 {
-		own.Note = say(ctx, "list.note")
-	}
-	for _, rule := range s.Rules {
-		own.Rows = append(own.Rows, p.row(ctx, s, rule))
-	}
-	return append(out, own)
+// own are the rules in the order in which they run. A row and its part of the picture light each
+// other up.
+func (p *page) own(ctx context.Context, s rx.Getter[sheet]) h.Node {
+	return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.rules.list"), Pointed: p.pointed, Groups: func(t *rx.Track) []design.Group {
+		now := s(t)
+		group := design.Group{ID: "rules", Title: say(ctx, "list"), Count: now.Matching}
+		if now.Count > 1 {
+			group.Note = say(ctx, "list.note")
+		}
+		for _, rule := range now.Rules {
+			group.Rows = append(group.Rows, p.row(ctx, now, rule))
+		}
+		return []design.Group{group}
+	}})
 }
 
-func (p *page) suggestions(ctx context.Context, all []rules.Suggestion, every bool) design.Group {
-	out := design.Group{ID: "suggestions", Title: say(ctx, "suggest"), Count: len(all)}
-	if len(all) > fewSuggestions && !every {
-		all = all[:fewSuggestions]
-		out.More = &widgets.Action{ID: "all", Label: kit.Msg("web.rules.suggest.more"), Variant: kit.Ghost, OnClick: func() { p.all.Set(true) }}
+// suggestions are rules worth adding, for whoever is not looking for something else.
+func (p *page) suggestions(ctx context.Context, s rx.Getter[sheet]) h.Node {
+	return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.rules.suggest"), Limit: fewSuggestions, Groups: func(t *rx.Track) []design.Group {
+		group := design.Group{ID: "suggestions", Title: say(ctx, "suggest"), Count: len(s(t).Suggestions)}
+		for _, idea := range s(t).Suggestions {
+			group.Rows = append(group.Rows, p.suggestion(ctx, idea))
+		}
+		return []design.Group{group}
+	}})
+}
+
+func (p *page) suggestion(ctx context.Context, idea rules.Suggestion) design.Row {
+	form := panel{verb: openVerb, id: design.OpenNew, seed: rules.Seed{Text: idea.Text, CategoryID: idea.Category.ID}}
+	return design.Row{
+		ID: "suggestion-" + idea.Key, Title: idea.Text, Href: form.href(),
+		Detail: say(ctx, "suggest.why", i18n.Int("count", idea.Agree), i18n.Int("total", idea.Seen), i18n.Str("category", idea.Category.Name)),
+		Actions: []widgets.Action{
+			{ID: "accept", Label: kit.Msg("web.rules.suggest.add"), Variant: kit.Outline, OnClick: func() { p.accept(idea.Key) }},
+			{ID: "later", Label: kit.Msg("web.rules.suggest.later"), Variant: kit.Ghost, OnClick: func() { p.dismiss(idea.Key) }},
+		},
 	}
-	for _, idea := range all {
-		form := panel{verb: openVerb, id: design.OpenNew, seed: rules.Seed{Text: idea.Text, CategoryID: idea.Category.ID}}
-		out.Rows = append(out.Rows, design.Row{
-			ID: "suggestion-" + idea.Key, Title: idea.Text, Href: form.href(),
-			Detail: say(ctx, "suggest.why", i18n.Int("count", idea.Agree), i18n.Int("total", idea.Seen), i18n.Str("category", idea.Category.Name)),
-			Actions: []widgets.Action{
-				{ID: "accept", Label: kit.Msg("web.rules.suggest.add"), Variant: kit.Outline, OnClick: func() { p.accept(idea.Key) }},
-				{ID: "later", Label: kit.Msg("web.rules.suggest.later"), Variant: kit.Ghost, OnClick: func() { p.dismiss(idea.Key) }},
-			},
-		})
-	}
-	return out
 }
 
 func (p *page) row(ctx context.Context, s sheet, rule rules.Row) design.Row {
-	out := design.Row{ID: rule.ID, Title: title(ctx, rule), Href: panel{verb: openVerb, id: rule.ID}.href(), Reading: times(ctx, rule.Decided)}
+	out := design.Row{ID: rule.ID, Part: rule.ID, Title: title(ctx, rule), Href: panel{verb: openVerb, id: rule.ID}.href(), Reading: times(ctx, rule.Decided)}
 	add := func(texts ...string) {
 		for _, text := range texts {
 			if text != "" {

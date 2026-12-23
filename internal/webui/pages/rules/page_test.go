@@ -6,6 +6,7 @@ package rules_test
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -72,6 +73,18 @@ func lacks(s *webuitest.Screen, text string) func() bool {
 
 func closed(s *webuitest.Screen) func() bool {
 	return func() bool { return len(s.QueryAll(`[role="dialog"]`)) == 0 }
+}
+
+// starting counts the elements with an attribute that starts like this. The selectors of testkit
+// know no ^= and find nothing with it (GoWebFrameWerks#240).
+func starting(s *webuitest.Screen, attribute, prefix string) int {
+	n := 0
+	for _, el := range s.QueryAll("[" + attribute + "]") {
+		if value, _ := el.Attr(attribute); strings.HasPrefix(value, prefix) {
+			n++
+		}
+	}
+	return n
 }
 
 // button finds a button of the open drawer. The page behind it can have one of the same name.
@@ -144,8 +157,43 @@ func TestAnswerAndRows(t *testing.T) {
 	if href, _ := s.Find("link", "Show them").Attr("href"); href != want {
 		t.Errorf("the link goes to %q, not to %q", href, want)
 	}
+	s.WaitFor("what the rules can still do", has(s, "Your rules can file 1 of them now."))
+	if href, _ := s.Find("link", "File them").Attr("href"); href != "/rules?open=past" {
+		t.Errorf("filing them starts at %q", href)
+	}
+	if menus := starting(s, "aria-label", "More for"); menus != 2 {
+		t.Errorf("two rules have %d menus", menus)
+	}
 	for _, text := range []string{"Your rules 2", "The first rule that fits decides.", "Goes to Getting around", "Adds the tag car", "2 times", "Once"} {
 		s.WaitFor(text, has(s, text))
+	}
+}
+
+// The picture counts every transaction once: what each rule covers, and what none does.
+func TestPicture(t *testing.T) {
+	app, api := household(t, uber(), shell())
+	s := open(t, app, api, "/rules")
+	s.WaitFor("the message", has(s, "“Uber” covers the most: 2 transactions."))
+	parts := s.QueryAll("[data-shares] li")
+	if len(parts) != 3 {
+		t.Fatalf("the picture has %d parts, not 3", len(parts))
+	}
+	for i, want := range []string{"Uber", "Shell", "No rule and no category"} {
+		if got := parts[i].Text(); !strings.Contains(got, want) {
+			t.Errorf("part %d says %q, not %q", i+1, got, want)
+		}
+	}
+	bar := s.Find("slider", "“Uber” covers the most: 2 transactions.")
+	if got, _ := bar.Attr("aria-valuetext"); got != "Uber: 2 transactions, Goes to Getting around" {
+		t.Errorf("the first part is read out as %q", got)
+	}
+	bar.KeyDown("Enter")
+	s.WaitFor("the rule behind the part", has(s, "It applies to 2 transactions of the last 12 months."))
+	app, api = household(t)
+	s = open(t, app, api, "/rules")
+	s.WaitFor("the page", has(s, "Teach it once"))
+	if len(s.QueryAll("[data-part]")) > 0 {
+		t.Error("a household without rules gets a picture")
 	}
 }
 
@@ -217,6 +265,35 @@ func TestFormSaysWhatSavingDoes(t *testing.T) {
 	s.WaitFor("what it does", has(s, "Something is filled in on 1 past transaction."))
 }
 
+// A form lists the exact transactions, first those a rule fits and then those that would change.
+func TestFormListsTheTransactions(t *testing.T) {
+	app, api := household(t, uber(), shell())
+	listed := func(s *webuitest.Screen, want ...string) func() bool {
+		return func() bool {
+			var got string
+			for _, row := range s.QueryAll(`[role="dialog"] [data-row]`) {
+				got += row.Text() + "\n"
+			}
+			return !slices.ContainsFunc(want, func(text string) bool { return !strings.Contains(got, text) })
+		}
+	}
+	s := open(t, app, api, "/rules?edit=uber")
+	s.WaitFor("what it fits", has(s, "What it fits"))
+	s.WaitFor("both transactions", listed(s, "Uber Eats", "Eating out", "Getting around"))
+	s.Press("radio", "Change them too")
+	s.WaitFor("what would change", has(s, "What would change"))
+	s.WaitFor("where it goes", listed(s, "Uber Eats", "From Eating out to Getting around"))
+	if rows := s.QueryAll(`[role="dialog"] [data-row]`); len(rows) != 1 {
+		t.Errorf("%d transactions are listed, and 1 would change", len(rows))
+	}
+	if got := stored(t, app, "eats").CategoryID; got != "out" {
+		t.Errorf("a trial moved the transaction to %q", got)
+	}
+
+	s = open(t, app, api, "/rules?open=past")
+	s.WaitFor("what would be filed", listed(s, "Shell", "Into Getting around", "Adds the tag car"))
+}
+
 func TestEditAndConflict(t *testing.T) {
 	app, api := household(t, uber(), shell())
 	s := open(t, app, api, "/rules?edit=shell")
@@ -240,7 +317,7 @@ func TestEditAndConflict(t *testing.T) {
 func TestReadARule(t *testing.T) {
 	app, api := household(t, uber(), shell())
 	s := open(t, app, api, "/rules?open=uber")
-	s.WaitFor("what it does", has(s, "Goes to Getting around. It decided 2 transactions in the last 12 months."))
+	s.WaitFor("what it does", has(s, "Goes to Getting around. It applies to 2 transactions of the last 12 months."))
 	s.WaitFor("what it did in all", has(s, "2 transactions, last on"))
 	if href, _ := s.Find("link", "Uber Eats").Attr("href"); href != "/transactions?open=eats" {
 		t.Errorf("the transaction leads to %q", href)
@@ -262,7 +339,11 @@ func TestDeleteAndMove(t *testing.T) {
 	app, api := household(t, uber(), shell())
 	s := open(t, app, api, "/rules")
 	choose(s, "Uber", "Move down")
-	s.WaitFor("the new order", func() bool { return strings.Index(s.Text(), "Shell") < strings.Index(s.Text(), "Uber") })
+	s.WaitFor("the new order", func() bool {
+		// The picture above names the rules too, by how much they cover.
+		_, list, _ := strings.Cut(s.Text(), "The first rule that fits decides.")
+		return strings.HasPrefix(list, "Shell")
+	})
 	if got := order(t, api); got != "Shell, Uber" {
 		t.Errorf("the rules are %s", got)
 	}
@@ -316,6 +397,23 @@ func TestSuggestions(t *testing.T) {
 	s.WaitFor("the rule", has(s, "Your rules 1"))
 }
 
+// The first suggestions are in sight, and a button says how many more there are.
+func TestManySuggestions(t *testing.T) {
+	app, api := empty(t)
+	var spending []domain.Transaction
+	for _, payee := range []string{"Bean", "Metro", "Grove", "Kiosk", "Arcade"} {
+		for on := 1; on <= 3; on++ {
+			spending = append(spending, spent(payee+strconv.Itoa(on), on, payee, "out", 100))
+		}
+	}
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions, spending...)
+	s := open(t, app, api, "/rules")
+	count := func() int { return starting(s, "data-row", "suggestion-") }
+	s.WaitFor("the first three", func() bool { return count() == 3 })
+	s.Press("button", "2 more")
+	s.WaitFor("all five", func() bool { return count() == 5 })
+}
+
 func TestFilterAndSearch(t *testing.T) {
 	app, api := household(t, uber(), engine.Rule{ID: "bean", Match: "Bean", SetCategoryID: "out", Order: 1})
 	s := open(t, app, api, "/rules?category=out")
@@ -365,8 +463,8 @@ func TestViewersOnlyLook(t *testing.T) {
 			t.Errorf("a viewer is offered %q", name)
 		}
 	}
-	if menus := s.QueryAll(`[aria-label^="More for"]`); len(menus) > 0 {
-		t.Errorf("a viewer is offered %d menus", len(menus))
+	if menus := starting(s, "aria-label", "More for"); menus > 0 {
+		t.Errorf("a viewer is offered %d menus", menus)
 	}
 }
 

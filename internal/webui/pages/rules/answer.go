@@ -4,10 +4,8 @@ package rules
 
 import (
 	"context"
-	"net/url"
 	"slices"
 	"strconv"
-	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
@@ -57,8 +55,13 @@ func standing(page rules.Page) *design.Opening {
 	}
 	if now.Uncategorized > 0 {
 		out.Answer = append(out.Answer, design.SayCount("web.rules.answer.open", now.Uncategorized, number("open", now.Uncategorized)))
-		days := url.Values{categoryKey: {"none"}, "from": {page.Since.Format(time.DateOnly)}, "to": {page.Today.Format(time.DateOnly)}}
-		out.Links = []widgets.Action{{ID: "uncategorized", Label: kit.Msg("web.rules.answer.show"), Href: "/transactions?" + days.Encode()}}
+		out.Links = []widgets.Action{{ID: "uncategorized", Label: kit.Msg("web.rules.answer.show"), Href: uncategorized(page)}}
+	}
+	if now.Fillable > 0 {
+		out.Answer = append(out.Answer, design.SayCount("web.rules.answer.fillable", now.Fillable, number("fillable", now.Fillable)))
+		if page.CanEdit {
+			out.Links = append(out.Links, widgets.Action{ID: "fill", Label: kit.Msg("web.rules.answer.fill"), Href: panel{verb: openVerb, id: pastID}.href()})
+		}
 	}
 	return out
 }

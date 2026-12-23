@@ -44,30 +44,34 @@ func (d draft) filledIn() rules.Draft {
 // adding is the form for a new rule.
 func (p *page) adding(ctx context.Context, form rules.Form) h.Node {
 	form.Draft.ID = kernel.NewID()
+	tryOut := p.trial()
 	return design.Editor(ctx, design.EditorOpts[draft]{
-		Initial: draftOf(form), Fields: ruleForm{form}.fields(ctx), Close: p.close,
+		Initial: draftOf(form), Fields: ruleForm{form, tryOut}.fields(ctx), Close: p.close,
 		Save: func(ctx context.Context, d draft) (kernel.Receipt, error) { return p.area.Add(ctx, d.filledIn()) },
-		Says: p.saysRule, SaveLabel: kit.Msg("web.rules.form.add"), Saved: kit.Msg("web.rules.did.add"),
+		Says: tryOut.rule, SaveLabel: kit.Msg("web.rules.form.add"), Saved: kit.Msg("web.rules.did.add"),
 	})
 }
 
 // editing is the form for a rule that exists. It leads back to the rule.
 func (p *page) editing(ctx context.Context, form rules.Form) h.Node {
-	id := form.Draft.ID
+	id, tryOut := form.Draft.ID, p.trial()
 	save := func(ctx context.Context, d draft) (kernel.Receipt, error) { return p.area.Edit(ctx, d.filledIn()) }
 	return design.Editor(ctx, design.EditorOpts[draft]{
-		Initial: draftOf(form), Fields: ruleForm{form}.fields(ctx), Save: save,
+		Initial: draftOf(form), Fields: ruleForm{form, tryOut}.fields(ctx), Save: save,
 		Reload: func(ctx context.Context) (draft, func(context.Context, draft) (kernel.Receipt, error), error) {
 			newest, err := p.area.Form(ctx, rules.Seed{RuleID: id})
 			return draftOf(newest), save, err
 		},
-		Says: p.saysRule, SaveLabel: kit.Msg("web.rules.form.save"), Saved: kit.Msg("web.rules.did.save"),
+		Says: tryOut.rule, SaveLabel: kit.Msg("web.rules.form.save"), Saved: kit.Msg("web.rules.did.save"),
 		Close: func() { p.open(panel{verb: openVerb, id: id}) },
 	})
 }
 
 // ruleForm is the form for one rule, with what there is to choose from.
-type ruleForm struct{ rules.Form }
+type ruleForm struct {
+	rules.Form
+	trial trial
+}
 
 // inputs are the fields of the form for one record.
 type inputs = []widgets.FormField[draft]
@@ -85,7 +89,7 @@ func (f ruleForm) fields(ctx context.Context) func(*validate.TypedForm[draft]) i
 		leave := kit.Option{Value: string(rules.Leave), Label: kit.Msg("web.rules.past.leave")}
 		return append(out, design.ChoiceInput(m,
 			widgets.Field{Name: "past", Label: kit.Msg("web.rules.past"), Help: kit.Msg("web.rules.past.alone")},
-			func(d draft) string { return string(d.Past) }, func(d *draft, v string) { d.Past = rules.How(v) }, append([]kit.Option{leave}, ways()...)))
+			func(d draft) string { return string(d.Past) }, func(d *draft, v string) { d.Past = rules.How(v) }, append([]kit.Option{leave}, ways()...)), triedField[draft](f.trial))
 	}
 }
 

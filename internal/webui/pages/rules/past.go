@@ -21,14 +21,15 @@ import (
 
 // goingBack is the form for using one rule, or all of them, on saved transactions.
 func (p *page) goingBack(ctx context.Context, ruleID string) h.Node {
+	tryOut := p.trial()
 	return design.Editor(ctx, design.EditorOpts[rules.Past]{
-		Initial: rules.Past{RuleID: ruleID, Since: rules.LastTwelveMonths, How: rules.Fill}, Fields: pastFields,
-		Says: p.saysAll, Save: p.area.FilePast, SaveLabel: kit.Msg("web.rules.past.save"), Saved: kit.Msg("web.rules.did.past"),
+		Initial: rules.Past{RuleID: ruleID, Since: rules.LastTwelveMonths, How: rules.Fill}, Fields: tryOut.pastFields,
+		Says: tryOut.past, Save: p.area.FilePast, SaveLabel: kit.Msg("web.rules.past.save"), Saved: kit.Msg("web.rules.did.past"),
 		Close: p.close,
 	})
 }
 
-func pastFields(m *validate.TypedForm[rules.Past]) []widgets.FormField[rules.Past] {
+func (t trial) pastFields(m *validate.TypedForm[rules.Past]) []widgets.FormField[rules.Past] {
 	return []widgets.FormField[rules.Past]{
 		design.ChoiceInput(m, widgets.Field{Name: "since", Label: kit.Msg("web.rules.past.since")},
 			func(d rules.Past) string { return string(d.Since) }, func(d *rules.Past, v string) { d.Since = rules.Since(v) },
@@ -39,6 +40,7 @@ func pastFields(m *validate.TypedForm[rules.Past]) []widgets.FormField[rules.Pas
 			}),
 		design.ChoiceInput(m, widgets.Field{Name: "past", Label: kit.Msg("web.rules.past.do"), Help: kit.Msg("web.rules.past.alone")},
 			func(d rules.Past) string { return string(d.How) }, func(d *rules.Past, v string) { d.How = rules.How(v) }, ways()),
+		triedField[rules.Past](t),
 	}
 }
 

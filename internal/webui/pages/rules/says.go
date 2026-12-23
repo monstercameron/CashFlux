@@ -10,38 +10,46 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// saysRule is what a rule fits and what saving it would do.
-func (p *page) saysRule(ctx context.Context, d draft) ([]design.Sentence, error) {
-	trial, err := p.area.Try(ctx, d.filledIn())
+// rule is what a rule fits and what saving it would do.
+func (t trial) rule(ctx context.Context, d draft) ([]design.Sentence, error) {
+	found, err := t.page.area.Try(ctx, d.filledIn())
 	if err != nil {
+		t.remember(ctx, tried{})
 		return nil, err
 	}
+	if d.Past == rules.Leave {
+		t.remember(ctx, tried{fitting: found.Fitting})
+	} else {
+		t.remember(ctx, tried{changes: found.Past.List})
+	}
 	out := []design.Sentence{design.Say("web.rules.try.none")}
-	if trial.Fits > 0 {
-		out[0] = design.SayCount("web.rules.try.fits", trial.Fits, design.Word("names", strings.Join(trial.Names, ", ")))
+	if found.Fits > 0 {
+		out[0] = design.SayCount("web.rules.try.fits", found.Fits, design.Word("names", strings.Join(found.Names, ", ")))
 	}
 	switch {
 	case d.Past != rules.Leave:
-		out = append(out, saysPast(trial.Past, d.Past)...)
-		if trial.Past.Categories > 0 {
-			out = append(out, design.Say("web.rules.try.wide", number("categories", trial.Past.Categories)))
+		out = append(out, saysPast(found.Past, d.Past)...)
+		if found.Past.Categories > 0 {
+			out = append(out, design.Say("web.rules.try.wide", number("categories", found.Past.Categories)))
 		}
-	case trial.Past.Fillable > 0:
-		out = append(out, design.SayCount("web.rules.try.could", trial.Past.Fillable))
+	case found.Past.Fillable > 0:
+		out = append(out, design.SayCount("web.rules.try.could", found.Past.Fillable))
 	}
-	if trial.Above != "" {
-		out = append(out, design.Say("web.rules.try.above", design.Word("rule", trial.Above)))
+	if found.Above != "" {
+		out = append(out, design.Say("web.rules.try.above", design.Word("rule", found.Above)))
 	}
 	return out, nil
 }
 
-// saysAll is what a pass over saved transactions would do.
-func (p *page) saysAll(ctx context.Context, past rules.Past) ([]design.Sentence, error) {
-	trial, err := p.area.TryPast(ctx, past)
+// past is what a pass over saved transactions would do.
+func (t trial) past(ctx context.Context, past rules.Past) ([]design.Sentence, error) {
+	found, err := t.page.area.TryPast(ctx, past)
 	if err != nil {
+		t.remember(ctx, tried{})
 		return nil, err
 	}
-	return saysPast(trial, past.How), nil
+	t.remember(ctx, tried{changes: found.List})
+	return saysPast(found, past.How), nil
 }
 
 func saysPast(trial rules.PastTrial, how rules.How) []design.Sentence {

@@ -31,8 +31,8 @@ type page struct {
 	limit  *rx.Signal[int]
 	opened *design.Data[record]
 	do     *design.Command
-	// all shows every suggestion instead of the first few.
-	all *rx.Signal[bool]
+	// pointed is the rule that is pointed at, in the picture or in the list.
+	pointed *rx.Signal[string]
 }
 
 // sheet is what the kernel returned, with what it was asked for. While another view loads, the page
@@ -45,7 +45,7 @@ type sheet struct {
 // Page returns the page on the rules area.
 func Page(area rules.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &page{area: area, rc: rc, look: lookAt(rc), do: design.NewCommand(ctx), limit: rx.New(someTransactions), all: rx.New(false)}
+		p := &page{area: area, rc: rc, look: lookAt(rc), do: design.NewCommand(ctx), limit: rx.New(someTransactions), pointed: rx.New("")}
 		p.load(ctx)
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{
@@ -133,7 +133,7 @@ func (p *page) views(ctx context.Context) h.Node {
 		}
 		chosen.Set(rulesView)
 	})
-	return widgets.Tabs(ctx, widgets.TabsOpts{
+	return design.Tabs(ctx, widgets.TabsOpts{
 		Common: kit.Common{ID: "view"}, Label: kit.Msg("web.rules.view"), Value: chosen, PanelInset: widgets.TabPanelInsetNone,
 		OnChange: func(view string) { p.show(view == namesView) },
 		Tabs: []widgets.Tab{
