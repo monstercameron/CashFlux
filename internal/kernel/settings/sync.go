@@ -212,11 +212,8 @@ type Lock interface {
 	LockStatus(ctx context.Context) (LockStatus, error)
 	// SetPasscode encrypts the data on this device. Old is ignored unless LockStatus.NeedsOld, and then
 	// refused with ProblemPasscode at "old". ProblemWeak at "new" refuses fewer than 4 characters,
-	// one character repeated and rows such as 1234; ProblemHint at "hint" a hint that holds the
-	// passcode. Minutes, sign-ins and sync stay.
+	// one character repeated and rows such as 1234. Minutes, sign-ins and sync stay.
 	SetPasscode(ctx context.Context, draft PasscodeDraft) error
-	// SetHint changes the hint alone. It is refused as in SetPasscode.
-	SetHint(ctx context.Context, hint string) error
 	// SetLockMinutes takes one of LockMinutes. With 0 CashFlux locks only when it is closed. When it then
 	// LocksLater than now, the passcode is needed as for RemoveLock.
 	SetLockMinutes(ctx context.Context, minutes int, passcode string) error
@@ -258,7 +255,6 @@ type LockStatus struct {
 	// typed since. PasscodeDraft.Forgot gives them up.
 	ClosedSignIns, ClosedAIKey bool
 	Minutes                    int
-	Hint                       string
 	// DeviceUnlock is whether the device's own lock opens CashFlux, CanDeviceUnlock whether it could.
 	DeviceUnlock, CanDeviceUnlock bool
 	// Syncing means that sync is on and would stop with the lock.
@@ -273,7 +269,7 @@ type LockStatus struct {
 
 // PasscodeDraft is a passcode as filled in on a form.
 type PasscodeDraft struct {
-	Old, New, Hint string
+	Old, New string
 	// Forgot sets the passcode of a paused lock without the old one. ClosedSignIns and ClosedAIKey of
 	// LockStatus are deleted in the same step, and nobody can bring them back. Otherwise it does nothing.
 	Forgot bool
@@ -319,7 +315,6 @@ const (
 	ProblemSample          = "settings.problem.sample"
 	ProblemPasscode        = "settings.problem.passcode"
 	ProblemWeak            = "settings.problem.weak"
-	ProblemHint            = "settings.problem.hint"
 	ProblemDeviceUnlock    = "settings.problem.deviceUnlock"
 	ProblemNotHere         = "settings.problem.notHere" // this version of the app cannot do it yet
 )

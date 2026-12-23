@@ -149,7 +149,7 @@ func TestWithoutAnything(t *testing.T) {
 		"key": d.SetKey(ctx, settings.KeyDraft{Key: "k"}), "sync now": d.SyncNow(ctx), "server": d.FindServer(ctx, "https://a.example"),
 		"sign in": d.SignIn(ctx, settings.SignInDraft{}), "start": d.StartSync(ctx, ""), "unlock": d.Unlock(ctx, ""), "resolve": d.Resolve(ctx, "", ""),
 		"sign out": d.SignOut(ctx), "device": d.SignOutDevice(ctx, ""), "password": d.SetPassword(ctx, settings.PasswordDraft{}), "stop": d.StopSync(ctx),
-		"server copy": d.DeleteServerCopy(ctx, ""), "passcode": d.SetPasscode(ctx, settings.PasscodeDraft{}), "hint": d.SetHint(ctx, ""),
+		"server copy": d.DeleteServerCopy(ctx, ""), "passcode": d.SetPasscode(ctx, settings.PasscodeDraft{}),
 		"minutes": d.SetLockMinutes(ctx, 1, ""), "unlock by device": d.SetDeviceUnlock(ctx, true), "no lock": d.RemoveLock(ctx, ""),
 	} {
 		t.Run(name, func(t *testing.T) { refused(t, err, ": "+settings.ProblemNotHere) })

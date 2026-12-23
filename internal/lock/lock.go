@@ -206,8 +206,8 @@ func parse(raw string) (applock.Config, error) {
 	return c, nil
 }
 
-// LockStatus implements settings.Lock. It never returns the hint of an earlier version, which stays
-// where it is.
+// LockStatus implements settings.Lock. A hint saved by an earlier version is never returned and is
+// removed on the next change of the lock.
 func (l *Lock) LockStatus(ctx context.Context) (settings.LockStatus, error) {
 	out, err := l.lockStatus()
 	if err != nil {
@@ -316,12 +316,12 @@ func (l *Lock) SetPasscode(ctx context.Context, draft settings.PasscodeDraft) er
 	if err != nil {
 		return fmt.Errorf("lock: prepare a passcode: %w", err)
 	}
-	// The settings and a hint that is there already stay.
+	// AutoLockMinutes stays; any hint saved by an earlier version is removed.
 	prepare := prepares(saved.NewLockChange)
 	if forgot {
 		prepare = givesUp
 	}
-	if err := l.change(ctx, draft.New, c.WithPasscode(draft.New, salt, c.AutoLockMinutes, c.Hint), false, prepare); err != nil {
+	if err := l.change(ctx, draft.New, c.WithPasscode(draft.New, salt, c.AutoLockMinutes, ""), false, prepare); err != nil {
 		return err
 	}
 	l.told(ctx, "lock.set")
@@ -402,10 +402,6 @@ func (l *Lock) change(ctx context.Context, passcode string, c applock.Config, dr
 	return named(err)
 }
 
-// SetHint implements settings.Lock. A hint would be readable without the passcode, or useless, so
-// nobody is asked for one.
-func (l *Lock) SetHint(context.Context, string) error { return invalid("", settings.ProblemNotHere) }
-
 // SetLockMinutes implements settings.Lock.
 func (l *Lock) SetLockMinutes(ctx context.Context, minutes int, passcode string) error {
 	l.turn.Lock()
@@ -425,7 +421,7 @@ func (l *Lock) SetLockMinutes(ctx context.Context, minutes int, passcode string)
 			return err
 		}
 	}
-	c.AutoLockMinutes, c.Suspended = minutes, false
+	c.AutoLockMinutes, c.Suspended, c.Hint = minutes, false, ""
 	raw, err := json.Marshal(c)
 	if err != nil {
 		return fmt.Errorf("lock: save the settings: %w", err)
