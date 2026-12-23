@@ -161,3 +161,23 @@ func TestParseTables_ZipBombEntryCount(t *testing.T) {
 		t.Errorf("unexpected error: %v", err)
 	}
 }
+
+// Whatever is in the document or the file, it is read or refused.
+func FuzzParseTables(f *testing.F) {
+	f.Add([]byte(`<w:tbl><w:tr><w:tc><w:p><w:r><w:t>a</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`))
+	f.Add([]byte(`</w:tc><w:tr><w:tc><w:tbl></w:tr><w:t>x`))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		docx.ParseTables(data)
+		var buf bytes.Buffer
+		w := zip.NewWriter(&buf)
+		entry, err := w.Create("word/document.xml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(entry, `<w:document xmlns:w=%q><w:body>%s</w:body></w:document>`, wNS, data)
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		docx.ParseTables(buf.Bytes())
+	})
+}

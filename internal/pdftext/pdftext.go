@@ -77,7 +77,7 @@ func ExtractText(data []byte) (string, error) {
 // returned as-is (they may not contain text operators but won't cause errors).
 func extractStreams(data []byte) [][]byte {
 	var out [][]byte
-	pos := 0
+	pos, room := 0, int64(maxDecompressedBytes)
 	for {
 		// Find next "stream" keyword.
 		idx := bytes.Index(data[pos:], []byte("stream"))
@@ -110,8 +110,9 @@ func extractStreams(data []byte) [][]byte {
 			bytes.Contains(dictRegion, []byte("/Fl>"))
 
 		if isFlate {
-			if decoded, err := zlibDecode(raw); err == nil {
+			if decoded, err := zlibDecode(raw, room); err == nil {
 				out = append(out, decoded)
+				room -= int64(len(decoded))
 			}
 			// If decoding fails (e.g. corrupted stream), skip it.
 		} else {
@@ -123,8 +124,13 @@ func extractStreams(data []byte) [][]byte {
 	return out
 }
 
-// zlibDecode decompresses a FlateDecode stream (zlib format).
-func zlibDecode(data []byte) ([]byte, error) {
+// maxDecompressedBytes caps all streams of a file together (50 MB), as in the xlsx and docx readers.
+const maxDecompressedBytes = 50 << 20
+
+var errTooLarge = errors.New("pdftext: the streams are too large")
+
+// zlibDecode decompresses a FlateDecode stream (zlib format) of at most room bytes.
+func zlibDecode(data []byte, room int64) ([]byte, error) {
 	// Trim any trailing whitespace that might have been included.
 	data = bytes.TrimRight(data, "\r\n \t")
 	r, err := zlib.NewReader(bytes.NewReader(data))
@@ -132,7 +138,11 @@ func zlibDecode(data []byte) ([]byte, error) {
 		return nil, err
 	}
 	defer r.Close()
-	return io.ReadAll(r)
+	out, err := io.ReadAll(io.LimitReader(r, room+1))
+	if err == nil && int64(len(out)) > room {
+		return nil, errTooLarge
+	}
+	return out, err
 }
 
 // extractTextFromStream extracts the text from a single decoded content stream
@@ -204,9 +214,11 @@ func parseTextBlock(block string) string {
 // tokenizePDF splits a PDF content stream fragment into tokens: string literals
 // (including their delimiters), array literals (including their delimiters), and
 // bare PDF keywords/numbers. This is intentionally simple — it handles the subset
-// of operators used inside BT…ET blocks.
+// of operators used inside BT…ET blocks. Every step moves on, and what is not closed is looked for once,
+// so that the time grows with the length of s and not with its square.
 func tokenizePDF(s string) []string {
 	var tokens []string
+	noHex, noArray := false, false // nothing closes them any more
 	i := 0
 	for i < len(s) {
 		ch := s[i]
@@ -217,24 +229,25 @@ func tokenizePDF(s string) []string {
 			// Literal string: scan to matching unescaped ')'.
 			end, ok := scanLiteralString(s, i)
 			if !ok {
-				i++
-				continue
+				return tokens // The rest is inside the string.
 			}
 			tokens = append(tokens, s[i:end])
 			i = end
-		case ch == '<' && i+1 < len(s) && s[i+1] != '<':
+		case ch == '<' && !noHex && i+1 < len(s) && s[i+1] != '<':
 			// Hex string.
 			end := strings.Index(s[i+1:], ">")
 			if end < 0 {
+				noHex = true
 				i++
 				continue
 			}
 			tokens = append(tokens, s[i:i+1+end+1])
 			i = i + 1 + end + 1
-		case ch == '[':
+		case ch == '[' && !noArray:
 			// Array (for TJ).
 			end := strings.Index(s[i+1:], "]")
 			if end < 0 {
+				noArray = true
 				i++
 				continue
 			}
@@ -249,25 +262,22 @@ func tokenizePDF(s string) []string {
 				i += nl + 1
 			}
 		default:
-			// Keyword or number.
-			end := i
-			for end < len(s) {
-				c := s[end]
-				if c == ' ' || c == '\t' || c == '\r' || c == '\n' ||
-					c == '(' || c == ')' || c == '<' || c == '>' ||
-					c == '[' || c == ']' || c == '{' || c == '}' || c == '/' || c == '%' {
-					break
+			// Keyword, number, or a name such as /F1. Any other delimiter stands for itself.
+			end := i + 1
+			if ch == '/' || !isDelimiter(ch) {
+				for end < len(s) && !isDelimiter(s[end]) {
+					end++
 				}
-				end++
 			}
-			if end > i {
-				tokens = append(tokens, s[i:end])
-			}
+			tokens = append(tokens, s[i:end])
 			i = end
 		}
 	}
 	return tokens
 }
+
+// isDelimiter reports whether a character ends a keyword, a number or a name.
+func isDelimiter(c byte) bool { return strings.IndexByte(" \t\r\n()<>[]{}/%", c) >= 0 }
 
 // scanLiteralString scans from position start (which must be '(') and returns
 // the end position (exclusive, i.e. past the closing ')') and whether it succeeded.
