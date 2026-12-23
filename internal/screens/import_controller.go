@@ -840,6 +840,9 @@ func (c *documentsController) useSeenSigs() {
 			}
 			if uistate.RestoreCheckpoint(d.CheckpointID) {
 				c.rev.Set(c.rev.Get() + 1)
+				if text, unread := uistate.Restored(""); unread {
+					c.msg.Set(text)
+				}
 			} else {
 				c.msg.Set(uistate.T("ckpt.restoreErr"))
 			}

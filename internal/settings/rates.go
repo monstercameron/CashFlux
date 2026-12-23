@@ -4,7 +4,6 @@ package settings
 
 import (
 	"encoding/json"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -95,12 +94,7 @@ func (s Settings) UnreadRate(code string) string {
 	return text
 }
 
-// CheckRates returns an error that names the first exchange rate that can't be read.
-func (s Settings) CheckRates() error {
-	for _, code := range slices.Sorted(maps.Keys(s.UnreadRates)) {
-		if text := s.UnreadRate(code); text != "" {
-			return fmt.Errorf("the exchange rate for %s cannot be read: “%s”", code, text)
-		}
-	}
-	return nil
+// Unreadable lists the currencies whose rate can't be read, by code.
+func (s Settings) Unreadable() []string {
+	return slices.DeleteFunc(slices.Sorted(maps.Keys(s.UnreadRates)), func(code string) bool { return s.UnreadRate(code) == "" })
 }

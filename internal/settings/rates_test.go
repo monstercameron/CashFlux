@@ -24,8 +24,8 @@ func TestARateThatCannotBeReadIsKeptAsItIs(t *testing.T) {
 			t.Errorf("%s: %q, want %q", code, got, want)
 		}
 	}
-	if err := s.CheckRates(); err == nil || !strings.Contains(err.Error(), "CHF") || !strings.Contains(err.Error(), "one point one") {
-		t.Errorf("the refusal names no rate: %v", err)
+	if got := strings.Join(s.Unreadable(), " "); got != "CHF GBP JPY SEK" {
+		t.Errorf("not readable: %s", got)
 	}
 	saved, err := json.Marshal(s)
 	if err != nil {
@@ -59,13 +59,14 @@ func TestSettingsWithoutDamageAreWrittenAsBefore(t *testing.T) {
 	for _, text := range []string{
 		`{"baseCurrency":"USD"}`,
 		`{"baseCurrency":"USD","fxRates":{"EUR":1.08},"fxUpdatedAt":{"EUR":"2026-03-01T00:00:00Z"},"flexBudget":5}`,
+		`{"baseCurrency":"USD","fxRates":{"CAD":0.74,"EUR":1.08,"GBP":1.27,"JPY":0.0066}}`, // the sample household
 	} {
 		var s Settings
 		if err := json.Unmarshal([]byte(text), &s); err != nil {
 			t.Fatal(err)
 		}
-		if s.CheckRates() != nil {
-			t.Error(s.CheckRates())
+		if got := s.Unreadable(); len(got) != 0 {
+			t.Errorf("not readable: %v", got)
 		}
 		if saved, err := json.Marshal(s); err != nil || string(saved) != text {
 			t.Errorf("saved %s, %v; want %s", saved, err, text)

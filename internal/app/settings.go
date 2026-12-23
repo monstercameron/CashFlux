@@ -2075,7 +2075,7 @@ func importSQLiteFile(onChange func(), notify func(string, bool)) {
 							// A real import means the user is no longer on sample data (L6).
 							uistate.SetSampleActive(false)
 							onChange()
-							notify(replaced("settings.importedSQLite", copied), false)
+							notify(uistate.Restored(replaced("settings.importedSQLite", copied)))
 						})
 					}()
 				},
@@ -2182,14 +2182,14 @@ func importJSON(onChange func(), notify func(string, bool)) {
 					// ImportJSONWithBlobs moves embedded artifact image bytes
 					// into IndexedDB so the autosave doesn't write them back to
 					// localStorage (C294 — blob-complete round-trip on import).
-					if err := app.RestoreJSON(data); err != nil {
+					if err := app.ImportJSONWithBlobs(data); err != nil {
 						notify(uistate.T("settings.importErr", err.Error()), true)
 						return
 					}
 					// A real import means the user is no longer on sample data (L6).
 					uistate.SetSampleActive(false)
 					onChange()
-					notify(replaced("settings.importedData", copied), false)
+					notify(uistate.Restored(replaced("settings.importedData", copied)))
 				})
 			},
 		)

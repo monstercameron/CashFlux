@@ -99,17 +99,15 @@ func TestExchangeRatesKeepTheirDigitsOnEveryWay(t *testing.T) {
 			return out
 		},
 	} {
-		t.Run(name, func(t *testing.T) { check(t, imported(t, way(t, exported(t, start))).Settings, true) })
+		t.Run(name, func(t *testing.T) { check(t, imported(t, way(t, exported(t, start))).Settings) })
 	}
 	t.Run("a database file", func(t *testing.T) {
-		whole := start
-		whole.Settings.UnreadRates = nil // a person's file with one is refused, see below
 		from, to := empty(t), empty(t)
-		must(t, from.ImportJSON(exported(t, whole)))
+		must(t, from.ImportJSON(exported(t, start)))
 		file, err := from.ExportSQLite()
 		must(t, err)
 		must(t, to.ImportSQLite(file))
-		check(t, to.Settings(), false)
+		check(t, to.Settings())
 	})
 }
 
@@ -166,31 +164,38 @@ func differ(want, got string) string {
 	return fmt.Sprintf("%q became %q", cut(want), cut(got))
 }
 
-// A file that a person chooses is refused when one of its rates can't be read. Nothing changes then.
-func TestAFileWithAnUnreadableRateIsRefusedByName(t *testing.T) {
+// A backup has to come back in any case. A rate in it that can't be read stays as it was written, and
+// its currency has no rate until somebody enters it again.
+func TestABackupWithAnUnreadableRateComesBack(t *testing.T) {
 	damaged := empty(t)
-	must(t, damaged.ImportJSON([]byte(`{"schemaVersion":2,"settings":{"baseCurrency":"USD","fxRates":{"CHF":"one point one"}}}`)))
+	must(t, damaged.ImportJSON([]byte(`{"schemaVersion":2,"settings":{"baseCurrency":"USD","fxRates":{"CHF":"one point one","EUR":"1.08"}}}`)))
 	asJSON, err := damaged.ExportJSON()
 	must(t, err)
 	asDatabase, err := damaged.ExportSQLite()
 	must(t, err)
-	const want = "the exchange rate for CHF cannot be read: “one point one”"
 	for name, restore := range map[string]func(*appstate.App) error{
-		"JSON":     func(a *appstate.App) error { return a.RestoreJSON(asJSON) },
+		"JSON":     func(a *appstate.App) error { return a.ImportJSONWithBlobs(asJSON) },
 		"database": func(a *appstate.App) error { return a.ImportSQLite(asDatabase) },
 	} {
 		app := empty(t)
 		must(t, app.PutSettings(store.Settings{BaseCurrency: "EUR"}))
-		if err := restore(app); err == nil || err.Error() != want {
-			t.Errorf("%s: %v, want %q", name, err, want)
+		must(t, restore(app))
+		got := app.Settings()
+		if got.BaseCurrency != "USD" || got.FXRates["EUR"].String() != "1.08" || got.UnreadRate("CHF") != "one point one" {
+			t.Errorf("%s: came back as %+v", name, got)
 		}
-		if got := app.Settings().BaseCurrency; got != "EUR" {
-			t.Errorf("%s: the household changed to %s", name, got)
+		if _, known := got.FXRates["CHF"]; known {
+			t.Errorf("%s: CHF has a rate", name)
+		}
+		again, err := app.ExportJSON()
+		must(t, err)
+		if !bytes.Contains(again, []byte(`"one point one"`)) {
+			t.Errorf("%s: the next backup lost what stood there", name)
 		}
 	}
 }
 
-func check(t *testing.T, got store.Settings, unread bool) {
+func check(t *testing.T, got store.Settings) {
 	t.Helper()
 	for code, want := range longRates {
 		if text := got.FXRates[code].String(); text != want {
@@ -198,11 +203,9 @@ func check(t *testing.T, got store.Settings, unread bool) {
 		}
 	}
 	var compact bytes.Buffer
-	if unread {
-		must(t, json.Compact(&compact, got.UnreadRates["CAD"]))
-		if compact.String() != unreadRate {
-			t.Errorf("the unreadable rate is %q now", compact.String())
-		}
+	must(t, json.Compact(&compact, got.UnreadRates["CAD"]))
+	if compact.String() != unreadRate {
+		t.Errorf("the unreadable rate is %q now", compact.String())
 	}
 	if len(got.FXRates) != len(longRates) {
 		t.Errorf("rates %v", got.FXRates)
