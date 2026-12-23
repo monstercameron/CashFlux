@@ -82,6 +82,57 @@ const unseen = (page) => page.evaluate(() => {
   return [...found].map((e) => `${e.closest("[role=alert]") ? "alert" : e.closest("[role=status]") ? "status" : e.tagName.toLowerCase()}: ${e.textContent.trim().replace(/\s+/g, " ").slice(0, 160)}`);
 });
 
+// broken are the words that run over more than one line, such as a title that gets a column as narrow
+// as one letter. Words with a hyphen, addresses, codes and scripts without spaces may break.
+const broken = (page) => page.evaluate(() => {
+  const found = new Map();
+  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  const lines = () => new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size;
+  for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+    const e = text.parentElement;
+    if (!text.data.trim() || found.has(e) || e.closest("svg, script, style, pre, code") || !e.checkVisibility({ visibilityProperty: true })) continue;
+    if (e.getBoundingClientRect().width <= 1 || getComputedStyle(e).writingMode !== "horizontal-tb") continue;
+    range.selectNodeContents(text);
+    if (lines() < 2) continue;
+    for (const { 0: word, index } of text.data.matchAll(/[^\s\u00a0]+/g)) {
+      const bare = word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}%]+$/gu, "");
+      if (bare.length < 2 || bare.length > 30 || /[-\u00ad\u200b\u2010-\u2015/\\@_:*]|\.\p{L}|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u.test(bare)) continue;
+      const at = index + word.indexOf(bare);
+      range.setStart(text, at);
+      range.setEnd(text, at + bare.length);
+      if (lines() > 1) { found.set(e, `"${bare}" runs over ${lines()} lines in "${e.textContent.trim().replace(/\s+/g, " ").slice(0, 80)}"`); break; }
+    }
+  }
+  return [...new Set(found.values())];
+});
+
+// cut are the texts of drawings that something cuts off: the drawing itself or a box around it. Such
+// a text can read as another number. What one can scroll to is not cut off. A text box is higher than
+// its letters, so a little may be missing above and below.
+const cut = (page) => page.evaluate(() => {
+  const found = new Set();
+  for (const e of document.querySelectorAll("svg text")) {
+    const says = e.textContent.trim(), box = e.getBoundingClientRect();
+    if (!says || !box.width || !box.height || !e.checkVisibility({ visibilityProperty: true })) continue;
+    for (let at = e.ownerSVGElement; at && at !== document.body; at = at.parentElement) {
+      if (at instanceof SVGElement && !(at instanceof SVGSVGElement)) continue;
+      const { overflowX, overflowY } = getComputedStyle(at), edge = at.getBoundingClientRect();
+      const hides = (way) => way === "hidden" || way === "clip";
+      if (edge.width <= 1 || edge.height <= 1) break; // only for screen readers
+      const missing = [
+        ["left", hides(overflowX) ? edge.left - box.left : 0, box.width, 1], ["right", hides(overflowX) ? box.right - edge.right : 0, box.width, 1],
+        ["top", hides(overflowY) ? edge.top - box.top : 0, box.height, box.height * 0.3], ["bottom", hides(overflowY) ? box.bottom - edge.bottom : 0, box.height, box.height * 0.3],
+      ].filter(([, by, , allowed]) => by > allowed);
+      if (missing.length) {
+        found.add(`"${says.slice(0, 80)}", ${missing.map(([side, by, all]) => `${Math.round(Math.min(by, all))} of ${Math.round(all)} pixels on the ${side}`).join(", ")}`);
+        break;
+      }
+    }
+  }
+  return [...found];
+});
+
 for (const path of paths) {
   const address = path.replace(/^\//, "").replace(/[^a-z0-9]+/gi, "-") || "home";
   const page = await context.newPage(), before = failures;
@@ -106,6 +157,8 @@ for (const path of paths) {
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     if (wide > 0) fail(name, `the page is ${wide} pixels wider than the screen`);
     for (const text of await unseen(page)) fail(name, `nobody can see this, its opacity is 0: ${text}`);
+    for (const text of await broken(page)) fail(name, `a word is broken: ${text}`);
+    for (const text of await cut(page)) fail(name, `a text in a drawing is cut off: ${text}`);
     // widgets.Drawer is an <aside role="dialog">: monstercameron/GoWebFrameWidgets#192.
     const { violations } = await page.evaluate(() => window.axe.run({ exclude: ["aside[role=dialog]"] }, { runOnly: ["aria-allowed-role"] })
       .then(async (role) => ({ violations: [...role.violations, ...(await window.axe.run(document, { rules: { "aria-allowed-role": { enabled: false } } })).violations] })));

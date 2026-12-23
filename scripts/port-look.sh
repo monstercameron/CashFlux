@@ -187,6 +187,7 @@ while :; do
   [ "$why" = "$told" ] || say "waiting: $why"
   told=$why
   sleep 60
+  [ "$(cut -d' ' -f1 "$slots/$agent" 2>/dev/null)" = $$ ] || { say "a newer run of yours took its place"; exit 3; }
 done
 
 start=$SECONDS
