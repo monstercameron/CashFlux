@@ -191,6 +191,7 @@ func TestPrimaryAssistantNetWorthAvailabilityInSharedContext(t *testing.T) {
 			if !ok {
 				el = js.Global().Get("Object").New()
 				el.Set("innerHTML", "")
+				el.Set("textContent", "")
 				el.Set("dataset", js.Global().Get("Object").New())
 				markdown[key] = el
 			}
@@ -233,7 +234,11 @@ func TestPrimaryAssistantNetWorthAvailabilityInSharedContext(t *testing.T) {
 	f.Stabilize()
 	renderedUnavailable := false
 	for _, el := range markdown {
-		if strings.Contains(el.Get("innerHTML").String(), uistate.T("insights.affordNetWorthUnavailable")) {
+		body := el.Get("innerHTML").String()
+		if body == "" {
+			body = el.Get("textContent").String()
+		}
+		if strings.Contains(body, uistate.T("insights.affordNetWorthUnavailable")) {
 			renderedUnavailable = true
 		}
 	}

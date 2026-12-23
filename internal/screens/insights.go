@@ -2976,20 +2976,82 @@ func renderMarkdownAttempt(elemID, mdText string, retriesLeft int) {
 	// wrong because it would re-parse an unchanged answer on every render.
 	stamp := markdownStamp(mdText)
 	dataset := el.Get("dataset")
-	if dataset.Truthy() && dataset.Get("cfMd").String() == stamp && el.Get("innerHTML").String() != "" {
+	m := js.Global().Get("marked")
+	dp := js.Global().Get("DOMPurify")
+	dpSupported := dp.Truthy() && dp.Get("sanitize").Type() == js.TypeFunction &&
+		(dp.Get("isSupported").Type() != js.TypeBoolean || dp.Get("isSupported").Bool())
+	canSanitize := m.Truthy() && m.Get("parse").Type() == js.TypeFunction && dpSupported
+	if !canSanitize {
+		wantStamp := "text:" + stamp
+		hasText := el.Get("textContent").Type() == js.TypeString && el.Get("textContent").String() != ""
+		if dataset.Truthy() && dataset.Get("cfMd").String() == wantStamp && (hasText || mdText == "") {
+			return
+		}
+		el.Set("innerHTML", "")
+		el.Set("textContent", mdText)
+		if dataset.Truthy() {
+			dataset.Set("cfMd", wantStamp)
+		}
 		return
 	}
-	html := mdText
-	if m := js.Global().Get("marked"); m.Truthy() {
-		html = m.Call("parse", mdText).String()
+	wantStamp := "html:" + stamp
+	hasHTML := el.Get("innerHTML").Type() == js.TypeString && el.Get("innerHTML").String() != ""
+	if dataset.Truthy() && dataset.Get("cfMd").String() == wantStamp && (hasHTML || mdText == "") {
+		return
 	}
-	if dp := js.Global().Get("DOMPurify"); dp.Truthy() {
-		html = dp.Call("sanitize", html).String()
-	}
+	html := m.Call("parse", mdText).String()
+	html = dp.Call("sanitize", html, markdownSanitizeOptions()).String()
 	el.Set("innerHTML", html)
+	hardenMarkdownLinks(el)
 	if dataset.Truthy() {
-		dataset.Set("cfMd", stamp)
+		dataset.Set("cfMd", wantStamp)
 	}
+}
+
+// hardenMarkdownLinks sets rel="noopener noreferrer" on every rendered link in
+// an assistant Markdown container.
+func hardenMarkdownLinks(el js.Value) {
+	if !el.Truthy() || el.Get("querySelectorAll").Type() != js.TypeFunction {
+		return
+	}
+	links := el.Call("querySelectorAll", "a")
+	for i := 0; i < links.Length(); i++ {
+		link := links.Index(i)
+		if link.Truthy() && link.Get("setAttribute").Type() == js.TypeFunction {
+			link.Call("setAttribute", "rel", "noopener noreferrer")
+		}
+	}
+}
+
+// markdownSanitizeOptions restricts DOMPurify to the exact tags and attributes
+// Markdown prose, lists, tables, and safe links need (external http/https/mailto
+// and in-app relative or hash links), disallowing data/aria attributes and any
+// tags or attributes that can load remote media or submit forms.
+func markdownSanitizeOptions() js.Value {
+	opts := js.Global().Get("Object").New()
+	allowedTags := js.Global().Get("Array").New()
+	for _, tag := range []string{
+		"p", "br", "strong", "em", "del", "code", "pre", "blockquote",
+		"ul", "ol", "li", "h1", "h2", "h3", "h4", "h5", "h6", "hr",
+		"table", "thead", "tbody", "tr", "th", "td", "a",
+	} {
+		allowedTags.Call("push", tag)
+	}
+	allowedAttr := js.Global().Get("Array").New()
+	for _, attr := range []string{"href", "title", "align", "colspan", "rowspan", "start"} {
+		allowedAttr.Call("push", attr)
+	}
+	uriSafeAttr := js.Global().Get("Array").New()
+	for _, attr := range []string{"align", "colspan", "rowspan", "start"} {
+		uriSafeAttr.Call("push", attr)
+	}
+	opts.Set("ALLOWED_TAGS", allowedTags)
+	opts.Set("ALLOWED_ATTR", allowedAttr)
+	opts.Set("ADD_URI_SAFE_ATTR", uriSafeAttr)
+	opts.Set("ALLOW_DATA_ATTR", false)
+	opts.Set("ALLOW_ARIA_ATTR", false)
+	opts.Set("ALLOWED_URI_REGEXP", js.Global().Get("RegExp").New(`^(?:https?:\/\/|mailto:|\/(?![\/\\])|#|\.\.?\/)`, "i"))
+	return opts
 }
 
 // markdownStamp fingerprints an answer for the re-fill guard. It is a hash rather
