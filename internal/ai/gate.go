@@ -18,17 +18,18 @@ type Route struct {
 	KeyFits func(key, address string) bool
 }
 
-// The reasons a request is not made. They are shown to the person.
+// The reasons a request is not made or is stopped. They are shown to the person.
 const (
 	refusedOff     = "AI is switched off in Settings, so nothing was sent."
 	refusedAddress = "The address of the AI service in Settings can't be used, so nothing was sent. It has to start with https://, or be on this device or in your own network."
 	refusedKey     = "Your key was entered for another address, so nothing was sent. Open Settings and confirm your key for the new address."
+	stopped        = "The settings for AI were changed, so this request was stopped."
 )
 
 // Refused reports whether a message is one of these reasons. It tells the person what to do, so it is
 // shown as it is. What a service answers is not.
 func Refused(message string) bool {
-	return message == refusedOff || message == refusedAddress || message == refusedKey
+	return message == refusedOff || message == refusedAddress || message == refusedKey || message == stopped
 }
 
 // route is asked before every request. Until SetRoute was called nothing is sent.
@@ -38,7 +39,7 @@ var route = func() Route { return Route{Off: true} }
 func SetRoute(current func() Route) { route = current }
 
 // changed is why a request that was under way ends.
-var changed = Failure{CauseStopped, "The settings for AI were changed, so this request was stopped."}
+var changed = Failure{CauseStopped, stopped}
 
 // notSent is the failure of a request that is not made for one of these reasons.
 func notSent(reason string) Failure {

@@ -25,7 +25,7 @@ func TestNothingIsSentBeforeTheRouteIsKnown(t *testing.T) {
 }
 
 func TestRefused(t *testing.T) {
-	for message, want := range map[string]bool{refusedOff: true, refusedAddress: true, refusedKey: true, "": false, "HTTP 500: AI is switched off": false} {
+	for message, want := range map[string]bool{refusedOff: true, refusedAddress: true, refusedKey: true, changed.Message: true, "": false, "HTTP 500: AI is switched off": false} {
 		if Refused(message) != want {
 			t.Errorf("%q: got %v", message, !want)
 		}
