@@ -141,9 +141,15 @@ var (
 		return css.Style(css.Decls("grid-column: 2 / 5; grid-row: calc(2 + var(--moved, 0)); min-width: 0; overflow-wrap: anywhere"),
 			css.Container(wideList, css.Decls("grid-column: 4; grid-row: 1; margin-inline-start: var(--fw-space-lg); font-variant-numeric: tabular-nums")))
 	}}
+	// abreastLines keeps the facts above the other details, until the list has room for them beside the
+	// title. Then each has its own place in the row.
+	abreastLines = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("grid-column: 2 / -1; grid-row: calc(2 + var(--moved, 0)); flex: 1 1 auto; display: flex; flex-direction: column; gap: var(--fw-space-2xs); min-width: 0"),
+			css.Container(wideList, css.Decls("grid-column: 2; grid-row: 2")),
+			css.Container(abreastList, css.Decls("display: contents")))
+	}}
 	abreastStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("grid-column: 2 / -1; grid-row: calc(3 + var(--moved, 0)); display: flex; flex-wrap: wrap; gap: 0 var(--fw-space-md); min-width: 0; overflow-wrap: anywhere"),
-			css.Container(wideList, css.Decls("grid-column: 2")),
+		return css.Style(css.Decls("display: flex; flex-wrap: wrap; gap: 0 var(--fw-space-md); min-width: 0; overflow-wrap: anywhere"),
 			css.Container(abreastList, css.Decls("grid-column: 3; grid-row: 1; display: grid; grid-template-columns: repeat(var(--facts), minmax(0, 1fr)); width: min(calc(var(--facts) * 11rem), 44cqi); margin-inline-start: var(--fw-space-lg)")))
 	}}
 	abreastFact = ds.Lazy{Build: func() css.Sheet {

@@ -203,6 +203,9 @@ func TestRowFactsAbreast(t *testing.T) {
 	if got := s.Text(); strings.Count(got, "Groceries") != 1 || !strings.Contains(got, "To check") || !strings.Contains(got, "Dec 3") {
 		t.Errorf("got %q", got)
 	}
+	if got := s.Text(); strings.Index(got, "Dec 3") > strings.Index(got, "To check") {
+		t.Errorf("the note stands before the facts: %q", got)
+	}
 	if empty := s.QueryAll(`[data-none="true"]`); len(empty) != 1 {
 		t.Errorf("%d facts have no words", len(empty))
 	}

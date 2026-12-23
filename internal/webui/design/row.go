@@ -48,18 +48,19 @@ func drawRow(ctx context.Context, o RowsOpts, item rx.Read[Row], tree rx.Getter[
 			h.Div(rowTitleStyle.Sheet(), h.IfElse(selection.active, func(context.Context) h.Node { return rowLabel(item, id) }, title)))
 	}
 	details := rowDetails(ctx, item, o.Abreast)
-	short := row.short() && len(details) == 1
-	below := h.Fragment()
+	lines, below := len(details), h.Fragment()
 	if len(details) > 0 {
 		below = h.Div(append(details, rowDetailsStyle.Sheet(), h.Data("beside", strconv.FormatBool(row.hasCourse())))...)
 	}
+	if o.Abreast && !row.Brief && len(row.Facts) > 0 {
+		lines, below = lines+1, h.Div(abreastLines.Sheet(), factsAbreast(item), below)
+	}
+	short := row.short() && lines == 1
 	if !short {
 		parts = append(parts, below)
 	}
 	if row.Brief && len(row.Facts) > 0 {
 		parts = append(parts, h.Div(briefFactsStyle.Sheet(), facts(item)))
-	} else if o.Abreast && len(row.Facts) > 0 {
-		parts = append(parts, factsAbreast(item))
 	}
 	if row.Meter != nil {
 		parts = append(parts, h.Div(rowMeterStyle.Sheet(), meter(func(t *rx.Track) Meter { return newest(item.Get(t).Meter) }, id+"-meter", id)))
