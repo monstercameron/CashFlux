@@ -18,7 +18,7 @@ import (
 // may do it.
 func TestButtonsInTiles(t *testing.T) {
 	app, h := newHost(t, Options{})
-	account, category, today := app.Accounts()[0], app.Categories()[0], app.ClockNow()
+	account, category, today := app.Accounts()[0], app.Categories()[0], h.Kernel.Today()
 	put(t, h, kernel.Rules, rules.Rule{ID: "tea", Match: "teahouse", SetCategoryID: category.ID})
 	put(t, h, kernel.Transactions, domain.Transaction{ID: "cup", AccountID: account.ID, Date: today.AddDate(0, 0, -1), Payee: "Teahouse", Desc: "Teahouse", Amount: money.New(-300, account.Currency)})
 	put(t, h, kernel.Recurring, domain.Recurring{ID: "paper", Label: "Paper", Amount: money.New(-900, account.Currency), Cadence: domain.CadenceMonthly, NextDue: today.AddDate(0, 0, -1), AccountID: account.ID, Autopost: true})
