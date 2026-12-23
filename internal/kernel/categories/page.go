@@ -56,7 +56,7 @@ func (b *books) standing() Standing {
 	since, some := b.since(), false
 	for _, t := range b.transactions {
 		day := dateutil.CalendarDayUTC(t.Date)
-		if day.Before(since) || day.After(b.today) || t.IsTransfer() || t.IsBalanceCheckpoint() {
+		if day.Before(since) || day.After(b.today) || t.IsTransfer() || t.CorrectsBalance() {
 			continue
 		}
 		some = true
