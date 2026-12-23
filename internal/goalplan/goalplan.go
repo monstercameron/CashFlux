@@ -221,7 +221,11 @@ func (g Goal) Rest() (money.Money, error) {
 	if !g.Bills.IsPositive() && !g.Others.IsPositive() {
 		return rest, nil
 	}
-	each := g.Next().Amount
+	next := g.Next()
+	if next == nil || !next.IsPositive() {
+		return money.Zero(rest.Currency), nil
+	}
+	each := next.Amount
 	all, err := money.Add(each, g.Bills.Amount)
 	if err == nil {
 		all, err = money.Add(all, g.Others.Amount)
