@@ -590,7 +590,7 @@ func publishV2SyncStatus(snap syncengine.StatusSnapshot) {
 	setSyncStatus(next)
 	if snap.Phase == syncstate.PhaseError && !snap.NextRetryAt.IsZero() {
 		scheduleV2Retry(time.Until(snap.NextRetryAt))
-	} else if snap.Phase == syncstate.PhaseSynced || snap.Phase == syncstate.PhaseConflict {
+	} else if snap.Phase == syncstate.PhaseSynced || snap.Phase == syncstate.PhaseConflict || snap.Phase == syncstate.PhaseNewerApp {
 		cancelV2Retry()
 	}
 }

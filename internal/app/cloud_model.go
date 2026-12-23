@@ -89,6 +89,8 @@ func cloudFace(f cloudFacts, step cloudStep) (title, hint string) {
 		return "cloud1.attention", "cloud1.identityHint"
 	case "sample-data":
 		return "cloud1.attention", "cloud1.sampleHint"
+	case "newer-app":
+		return "cloud1.attention", "cloud1.newerAppHint"
 	case "error":
 		return "cloud1.attention", "cloud1.attentionHint"
 	}
@@ -149,7 +151,7 @@ func cloudHeroTone(f cloudFacts, step cloudStep) string {
 	switch f.State {
 	case "error", "conflict", "locked-different-passcode", "needs-rebind", "rebind", "identity-unknown":
 		return "danger"
-	case "locked", "needs-data-protection", "offline", "sample-data":
+	case "locked", "needs-data-protection", "offline", "sample-data", "newer-app":
 		return "warn"
 	}
 	if !f.Protected && f.SignedIn {
@@ -179,7 +181,7 @@ func cloudShowDetailCallout(f cloudFacts, step cloudStep, message string) bool {
 	if strings.TrimSpace(message) == "" || step == cloudOff {
 		return false
 	}
-	if f.State == "needs-rebind" || f.State == "rebind" {
+	if f.State == "needs-rebind" || f.State == "rebind" || f.State == "newer-app" {
 		return false
 	}
 	tone := cloudHeroTone(f, step)
