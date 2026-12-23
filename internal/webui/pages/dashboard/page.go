@@ -2,7 +2,7 @@
 
 // Package dashboard is Home, the page that says what can be spent and what needs somebody. page.go
 // holds the page, answer.go its first sentence, cash.go the picture of it, needs.go and late.go what
-// deserves a look, setup.go the first steps, board.go the tiles, drawers.go what opens beside them, and copy.go the wording.
+// deserves a look, welcome.go the first view of a new person, setup.go the first steps, board.go the tiles, drawers.go what opens beside them, and copy.go the wording.
 package dashboard
 
 import (
@@ -26,7 +26,10 @@ import (
 )
 
 // Commands are what Home does in other areas. Without one, Home links to the page that has it.
-type Commands struct{ Tasks Tasks }
+type Commands struct {
+	Tasks Tasks
+	Start Start
+}
 
 // Tasks does to-dos.
 type Tasks interface {
@@ -136,10 +139,10 @@ func (p *home) body(ctx context.Context) h.Node {
 	return design.Load(ctx, design.LoadOpts[sheet]{Data: p.data, Lines: 8, View: func(ctx context.Context, page rx.Getter[sheet]) h.Node {
 		empty := func(t *rx.Track) bool { return page(t).Empty }
 		return h.Fragment(
-			h.If(empty, p.welcome),
+			h.IfElse(empty, p.welcome, p.exampleOpen),
 			p.cash(ctx),
 			p.latePayments(ctx),
-			h.If(func(t *rx.Track) bool { return page(t).starting() }, p.setup),
+			h.If(func(t *rx.Track) bool { return page(t).starting() && !empty(t) }, p.setup),
 			h.If(func(t *rx.Track) bool { return !empty(t) }, p.tiles))
 	}})
 }

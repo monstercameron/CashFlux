@@ -127,10 +127,20 @@ for (const [size, look] of [["360", phone], ["768", tablet], ["1280", desk]]) {
   });
   await step(`empty at ${size}`, look, async (page) => {
     const wrong = await layout(page);
-    const steps = await page.locator("main").getByRole("link").allInnerTexts();
-    if (steps.join() !== "Set up CashFlux") wrong.push(`an empty Home has these links: ${steps.join(", ")}`);
-    if ((await page.locator("main").innerText()).includes("$")) wrong.push("an empty Home has amounts");
-    return wrong;
+    const ways = [page.getByRole("link", { name: "Set up in a few minutes" }), page.getByRole("button", { name: "Look around in a sample household" })];
+    for (const way of ways) {
+      const box = await way.boundingBox();
+      if (!box || box.y + box.height > look.viewport.height - (look.viewport.width < 768 ? 60 : 0)) wrong.push(`"${await way.innerText()}" needs scrolling`);
+    }
+    await page.locator("[data-showpiece=example]").waitFor();
+    // Every amount belongs to the example, which says that it is one.
+    const own = await page.evaluate(() => {
+      const main = document.querySelector("main").cloneNode(true);
+      main.querySelectorAll("[data-showpiece=example]").forEach((e) => e.remove());
+      return main.textContent;
+    });
+    if (own.includes("$")) wrong.push("an empty Home has amounts of its own");
+    return wrong.concat(await layout(page));
   }, "/?start=empty", "main a[href='/setup']");
 }
 await step("200 percent zoom", doubled, layout);
@@ -142,7 +152,7 @@ for (const [where, address, ready] of [["", "/", undefined], [" of an empty Home
   }, address, ready);
 }
 await step("the first step", phone, async (page) => {
-  await page.getByRole("link", { name: "Set up CashFlux" }).tap();
+  await page.getByRole("link", { name: "Set up in a few minutes" }).tap();
   await page.waitForURL("**/setup*");
 }, "/?start=empty", "main a[href='/setup']");
 
