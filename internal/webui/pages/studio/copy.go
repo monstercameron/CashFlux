@@ -68,6 +68,7 @@ var pageCopy = map[string]string{
 	"web.studio.need.record":  "{name} is about something that was deleted.",
 	"web.studio.need.rate":    "{name} needs an exchange rate for {currencies}.",
 	"web.studio.need.formula": "{name} cannot be worked out. {why}",
+	"web.studio.need.damaged": "{name} cannot be read. {why}",
 	"web.studio.need":         "See why",
 	"web.studio.need.of":      "See why {name} needs a look",
 	"web.studio.act.edit":     "Edit",
@@ -150,6 +151,7 @@ var tileCopy = map[string]string{
 
 	"web.studio.tile.about":   "Only {name}",
 	"web.studio.tile.change":  "Change in Studio",
+	"web.studio.tile.toWall":  "Open Studio",
 	"web.studio.tile.empty":   "Nothing to show yet.",
 	"web.studio.tile.of":      "{percent}% of {target}",
 	"web.studio.tile.before":  "{value} the time before",

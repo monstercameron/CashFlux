@@ -125,7 +125,11 @@ func emptyText(ctx context.Context, shown studio.Shown, saved bool) *widgets.Emp
 		return &widgets.EmptyOpts{Title: kit.Msg("web.studio.preview.wait")}
 	case shown.Trouble != nil:
 		out := &widgets.EmptyOpts{Title: kit.Lit(troubleShort(ctx, *shown.Trouble))}
-		if saved {
+		switch {
+		case !saved:
+		case isDamaged(shown.Trouble):
+			out.Actions = []widgets.Action{{ID: "studio", Label: kit.Msg("web.studio.tile.toWall"), Href: address{view: tilesView}.href()}}
+		default:
 			out.Actions = []widgets.Action{{ID: "change", Label: kit.Msg("web.studio.tile.change"), Href: changeTile(shown.ID).href()}}
 		}
 		return out

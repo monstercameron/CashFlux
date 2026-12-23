@@ -108,8 +108,11 @@ func (p *page) onWall(ctx context.Context, row rx.Getter[studio.TileRow], canEdi
 				})
 		},
 	}
+	if isDamaged(first.Trouble) {
+		tile.Open = ""
+	}
 	if canEdit {
-		tile.Menu = p.tileMenu(first.ID)
+		tile.Menu = p.tileMenu(first)
 	}
 	return tile
 }

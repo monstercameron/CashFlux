@@ -51,6 +51,9 @@ func (p *page) tileNames(ctx context.Context) h.Node {
 			var rows []design.Row
 			for _, board := range made(t).Boards {
 				for _, tile := range board.Tiles {
+					if isDamaged(tile.Trouble) {
+						continue
+					}
 					row := design.Row{ID: tile.ID, Title: tile.Title, Href: changeTile(tile.ID).href()}
 					if tile.ID == open {
 						row.Detail = i18n.T(ctx, "web.studio.isOpen")

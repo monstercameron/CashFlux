@@ -123,9 +123,10 @@ func leadsToNeed(ctx context.Context, tile studio.TileRow) widgets.Action {
 }
 
 func (p *page) tileRow(ctx context.Context, tile studio.TileRow, canEdit bool) design.Row {
-	row := design.Row{
-		ID: tile.ID, Title: tile.Title, Href: changeTile(tile.ID).href(),
-		Facts: []design.Fact{{Text: i18n.T(ctx, "web.studio.kind."+string(tile.Kind))}},
+	row := design.Row{ID: tile.ID, Title: tile.Title}
+	if !isDamaged(tile.Trouble) {
+		row.Href = changeTile(tile.ID).href()
+		row.Facts = []design.Fact{{Text: i18n.T(ctx, "web.studio.kind."+string(tile.Kind))}}
 	}
 	if also := alsoText(ctx, tile.Places); also != "" {
 		row.Facts = append(row.Facts, design.Fact{Text: also})
@@ -134,17 +135,18 @@ func (p *page) tileRow(ctx context.Context, tile studio.TileRow, canEdit bool) d
 		row.Reading = sumText(ctx, *tile.Value, tile.Missing)
 	}
 	if canEdit {
-		row.Menu = p.tileMenu(tile.ID)
+		row.Menu = p.tileMenu(tile)
 	}
 	return row
 }
 
 // tileMenu is what can be done with a tile without opening it.
-func (p *page) tileMenu(id string) []widgets.MenuEntry {
-	return []widgets.MenuEntry{
-		{ID: "copy", Label: kit.Msg("web.studio.copy"), OnSelect: func() { p.goTo(newTile(id)) }},
-		{ID: "delete", Label: kit.Msg("web.studio.delete"), OnSelect: func() { p.removeTile(id) }},
+func (p *page) tileMenu(tile studio.TileRow) []widgets.MenuEntry {
+	remove := widgets.MenuEntry{ID: "delete", Label: kit.Msg("web.studio.delete"), OnSelect: func() { p.removeTile(tile.ID) }}
+	if isDamaged(tile.Trouble) {
+		return []widgets.MenuEntry{remove}
 	}
+	return []widgets.MenuEntry{{ID: "copy", Label: kit.Msg("web.studio.copy"), OnSelect: func() { p.goTo(newTile(tile.ID)) }}, remove}
 }
 
 func (p *page) removeTile(id string) {
