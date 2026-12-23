@@ -220,7 +220,8 @@ func exportJSONFromStore(db *store.SQLiteStore) ([]byte, error) {
 //
 // When localPending record transitions are available, the merge loads serverJSON
 // and replays all non-conflicting local transitions on top, resolving colliding
-// keys according to prefer. Transfers and accounts are never taken in parts (see keepWhole). When localPending is empty (e.g., two full snapshots
+// keys according to prefer. Transfers and accounts are never taken in parts (see keepWhole), and lists
+// of things that people decided one by one keep what both sides added (see keepLists). When localPending is empty (e.g., two full snapshots
 // diverged across a truncated log), it merges entity collections cleanly by ID.
 func MergeDatasets(localJSON, serverJSON []byte, localPending []store.RecordChange, colliding []RecordKey, prefer MergePreference) ([]byte, MergeSummary, error) {
 	if prefer != PreferLocal && prefer != PreferServer {
@@ -274,6 +275,9 @@ func MergeDatasets(localJSON, serverJSON []byte, localPending []store.RecordChan
 		}
 		addRates(&mergedDS.Settings, serverDS.Settings)
 		addRates(&mergedDS.Settings, localDS.Settings)
+		if err := keepLists(&mergedDS, localPending, localDS.KV, serverDS.KV, prefer); err != nil {
+			return nil, summary, err
+		}
 		merged, err := store.Export(mergedDS)
 		if err != nil {
 			return nil, summary, fmt.Errorf("syncengine: export merged dataset: %w", err)
@@ -298,6 +302,9 @@ func MergeDatasets(localJSON, serverJSON []byte, localPending []store.RecordChan
 	}
 	mergedDS := mergeTypedDatasetsFull(base, overlay)
 	addRates(&mergedDS.Settings, base.Settings)
+	if err := keepLists(&mergedDS, nil, localDS.KV, serverDS.KV, prefer); err != nil {
+		return nil, summary, err
+	}
 	raw, err := store.Export(mergedDS)
 	if err != nil {
 		return nil, summary, fmt.Errorf("syncengine: export merged snapshot: %w", err)
