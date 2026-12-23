@@ -29,6 +29,11 @@ func senders(key string, refused func(string)) map[string]func() {
 			SendStructuredFileChat(key, "m", "a", "b", "f.pdf", "data:application/pdf;base64,AA==", 0, "s", schema, text, refused)
 		},
 		"SendResponsesWebSearch": func() { SendResponsesWebSearch(key, "m", "a", text, refused) },
+		"AskStructured":          func() { AskStructured(key, "m", talk, ChatOptions{}, "s", schema, text, told(refused)) },
+		"AskAboutPicture":        func() { AskAboutPicture(key, "m", "a", "b", picture, ChatOptions{}, "s", schema, text, told(refused)) },
+		"AskAboutFile": func() {
+			AskAboutFile(key, "m", "a", "b", "f.pdf", "data:application/pdf;base64,AA==", ChatOptions{}, "s", schema, text, told(refused))
+		},
 		"Search":                 func() { Search(key, "m", "a", text, told(refused)) },
 		"SendResponsesChatTools": func() { SendResponsesChatTools(key, "m", talk, 0, "", nil, message, refused) },
 		"SendAnswerStreaming": func() {

@@ -2,6 +2,8 @@
 
 package ai
 
+import "encoding/json"
+
 // Cause says what a failed request is about, so that a page can offer the right way on. It is never read
 // out of the message, because the service writes a part of some.
 type Cause int
@@ -19,6 +21,12 @@ const (
 	CauseKey
 	// CauseNotReached: the request did not get to the service.
 	CauseNotReached
+	// CauseBusy: the service has too much to do or trouble of its own. Soon it may answer.
+	CauseBusy
+	// CauseNoCredit: the account at the service has nothing left to spend.
+	CauseNoCredit
+	// CauseModel: the service has no such model, or not for this key.
+	CauseModel
 )
 
 // Failure is why a request has no answer. Message is for the person.
@@ -34,10 +42,25 @@ func (f Failure) refused() bool { return f != Failure{} }
 // the key: with 403 the key can be a good one that may not use a model.
 func answered(address string, status int, body []byte) Failure {
 	out := Failure{Message: ErrorMessage(address, status, body)}
-	if status == 401 {
+	switch {
+	case status == 401:
 		out.Cause = CauseKey
+	case status == 403 || status == 404:
+		out.Cause = CauseModel
+	case status == 429 && noCredit(body):
+		out.Cause = CauseNoCredit
+	case status == 429 || status >= 500:
+		out.Cause = CauseBusy
 	}
 	return out
+}
+
+// noCredit reports whether an error has the code of an account without credit. A rate limit has the same
+// status.
+func noCredit(body []byte) bool {
+	const code = "insufficient_quota"
+	var r ChatResponse
+	return json.Unmarshal(body, &r) == nil && r.Error != nil && (r.Error.Code == code || r.Error.Type == code)
 }
 
 // unread is the failure of an answer that cannot be read.

@@ -64,27 +64,32 @@ func SendChat(apiKey, model string, messages []Message, temperature float64, onR
 		onError(err.Error())
 		return noopCancel
 	}
-	return postCompletions(apiKey, body, parseContent(onResult, onError), told(onError))
+	return postCompletions(apiKey, body, parseContent(onResult, told(onError)), told(onError))
 }
 
 // SendStructuredChat sends a schema-constrained chat request with model-aware
 // options. The caller must strictly decode and validate the returned JSON.
 func SendStructuredChat(apiKey, model string, messages []Message, opts ChatOptions, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
+	return AskStructured(apiKey, model, messages, opts, schemaName, schema, onResult, told(onError))
+}
+
+// AskStructured is SendStructuredChat that says why it failed.
+func AskStructured(apiKey, model string, messages []Message, opts ChatOptions, schemaName string, schema []byte, onResult func(string, Usage), onError func(Failure)) func() {
 	body, err := BuildStructuredRequestWithOptions(model, messages, opts, schemaName, schema)
 	if err != nil {
-		onError(err.Error())
+		onError(unread(err))
 		return noopCancel
 	}
-	return postCompletions(apiKey, body, parseContent(onResult, onError), told(onError))
+	return postCompletions(apiKey, body, parseContent(onResult, onError), onError)
 }
 
 // parseContent adapts a content+usage onResult to the raw-bytes onSuccess that
 // postCompletions expects, parsing the assistant's text via ParseResponse.
-func parseContent(onResult func(string, Usage), onError func(string)) func([]byte) {
+func parseContent(onResult func(string, Usage), onError func(Failure)) func([]byte) {
 	return func(data []byte) {
 		content, err := ParseResponse(data)
 		if err != nil {
-			onError(err.Error())
+			onError(unread(err))
 			return
 		}
 		onResult(content, ParseUsage(data))
@@ -150,7 +155,7 @@ func SendVisionChat(apiKey, model, systemPrompt, userText, imageURL string, temp
 		onError(err.Error())
 		return noopCancel
 	}
-	return postCompletions(apiKey, body, parseContent(onResult, onError), told(onError))
+	return postCompletions(apiKey, body, parseContent(onResult, told(onError)), told(onError))
 }
 
 // SendStructuredVisionChat is SendVisionChat that additionally constrains the
@@ -164,12 +169,17 @@ func SendStructuredVisionChat(apiKey, model, systemPrompt, userText, imageURL st
 // SendStructuredVisionChatWithOptions sends a strict-schema vision request using
 // only options supported by the selected model.
 func SendStructuredVisionChatWithOptions(apiKey, model, systemPrompt, userText, imageURL string, opts ChatOptions, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
+	return AskAboutPicture(apiKey, model, systemPrompt, userText, imageURL, opts, schemaName, schema, onResult, told(onError))
+}
+
+// AskAboutPicture is SendStructuredVisionChatWithOptions that says why it failed.
+func AskAboutPicture(apiKey, model, systemPrompt, userText, imageURL string, opts ChatOptions, schemaName string, schema []byte, onResult func(string, Usage), onError func(Failure)) func() {
 	body, err := BuildStructuredVisionRequestWithOptions(model, systemPrompt, userText, imageURL, opts, schemaName, schema)
 	if err != nil {
-		onError(err.Error())
+		onError(unread(err))
 		return noopCancel
 	}
-	return postCompletions(apiKey, body, parseContent(onResult, onError), told(onError))
+	return postCompletions(apiKey, body, parseContent(onResult, onError), onError)
 }
 
 // SendStructuredFileChat is SendStructuredVisionChat but attaches a document (PDF)
@@ -182,12 +192,17 @@ func SendStructuredFileChat(apiKey, model, systemPrompt, userText, filename, fil
 // SendStructuredFileChatWithOptions sends a strict-schema file request using
 // only options supported by the selected model.
 func SendStructuredFileChatWithOptions(apiKey, model, systemPrompt, userText, filename, fileData string, opts ChatOptions, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
+	return AskAboutFile(apiKey, model, systemPrompt, userText, filename, fileData, opts, schemaName, schema, onResult, told(onError))
+}
+
+// AskAboutFile is SendStructuredFileChatWithOptions that says why it failed.
+func AskAboutFile(apiKey, model, systemPrompt, userText, filename, fileData string, opts ChatOptions, schemaName string, schema []byte, onResult func(string, Usage), onError func(Failure)) func() {
 	body, err := BuildStructuredFileRequestWithOptions(model, systemPrompt, userText, filename, fileData, opts, schemaName, schema)
 	if err != nil {
-		onError(err.Error())
+		onError(unread(err))
 		return noopCancel
 	}
-	return postCompletions(apiKey, body, parseContent(onResult, onError), told(onError))
+	return postCompletions(apiKey, body, parseContent(onResult, onError), onError)
 }
 
 // SendResponsesWebSearch posts a Responses API request (POST /responses) with the

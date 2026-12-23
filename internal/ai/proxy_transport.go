@@ -74,7 +74,12 @@ func FetchProxyModels(endpoint, token string, onResult func([]string), onError f
 // SendProxyChat asks the backend proxy for a plain answer — no tools. Callers that
 // want the model to be able to call tools use SendProxyChatTools.
 func SendProxyChat(endpoint, token, model string, messages []Message, temperature float64, onResult func(string, Usage), onError func(string)) func() {
-	return SendProxyChatTools(endpoint, token, model, messages, temperature, "", nil,
+	return AskProxy(endpoint, token, model, messages, temperature, onResult, told(onError))
+}
+
+// AskProxy is SendProxyChat that says why it failed.
+func AskProxy(endpoint, token, model string, messages []Message, temperature float64, onResult func(string, Usage), onError func(Failure)) func() {
+	return SendProxyAnswerStreaming(endpoint, token, model, messages, temperature, "", nil, nil,
 		func(msg Message, u Usage) { onResult(msg.Content, u) }, onError)
 }
 
@@ -106,6 +111,11 @@ func SendProxyAnswerStreaming(endpoint, token, model string, messages []Message,
 }
 
 func SendProxyStructuredVisionChat(endpoint, token, model, systemPrompt, userText, imageURL string, temperature float64, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
+	return AskProxyAboutPicture(endpoint, token, model, systemPrompt, userText, imageURL, temperature, schemaName, schema, onResult, told(onError))
+}
+
+// AskProxyAboutPicture is SendProxyStructuredVisionChat that says why it failed.
+func AskProxyAboutPicture(endpoint, token, model, systemPrompt, userText, imageURL string, temperature float64, schemaName string, schema []byte, onResult func(string, Usage), onError func(Failure)) func() {
 	if ReasoningModel(model) {
 		temperature = 0
 	}
@@ -118,7 +128,7 @@ func SendProxyStructuredVisionChat(endpoint, token, model, systemPrompt, userTex
 		Temperature:  temperature,
 		SchemaName:   strings.TrimSpace(schemaName),
 		Schema:       schema,
-	}, toText, told(onError))
+	}, toText, onError)
 }
 
 func rpcMessages(messages []Message) []backendrpc.Message {
@@ -323,7 +333,11 @@ func invokeProxyCompletionStreamDelta(endpoint, token, method string, req any, o
 func reportProxyError(err error, onError func(Failure)) {
 	var rpcErr *rpcprotocol.Error
 	if errors.As(err, &rpcErr) && strings.TrimSpace(rpcErr.Message) != "" {
-		onError(Failure{Message: rpcErr.Message})
+		why := Failure{Message: rpcErr.Message}
+		if rpcprotocol.IsCode(err, "Unavailable") {
+			why.Cause = CauseBusy // the service of the server, because the server itself was reached
+		}
+		onError(why)
 		return
 	}
 	onError(unread(err))
