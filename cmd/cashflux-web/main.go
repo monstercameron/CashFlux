@@ -9,6 +9,7 @@ package main
 import (
 	"context"
 	"os"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/artifactstore"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
+	"github.com/monstercameron/CashFlux/internal/cryptobox/webbox"
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/keep"
@@ -23,9 +25,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/lock"
+	"github.com/monstercameron/CashFlux/internal/lock/browserlock"
 	"github.com/monstercameron/CashFlux/internal/version"
 	"github.com/monstercameron/CashFlux/internal/webui"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/gate"
 	"github.com/monstercameron/CashFlux/internal/webui/saving"
 )
 
@@ -68,12 +73,18 @@ func run() error {
 	devices := device.Options{Version: version.Version, Texts: words.ExportJSON, AI: service}
 	web := webui.Options{Specimen: true, Translate: func(key string, args ...any) string { return words.T(i18n.English, key, args...) }}
 	var keeper *keep.Keeper
+	var passcode *lock.Lock
 	if keepsHousehold {
 		browserstore.Init()
-		place, status := keep.NewPlace(browserdisk.Disk{}, nil), rx.New(settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleUnread})
+		place, status := keep.NewPlace(browserdisk.Disk{}, func(raw string) (string, error) { return passcode.Undo(raw) }), rx.New(settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleUnread})
 		keeper = keep.New(place, keep.Options{Tell: status.Set, Log: state.Log()})
 		observers, devices.Drawer = append(observers, keeper), place
 		web.Saving = &saving.Options{Saving: keeper, Status: status.Get, Reload: browserdisk.Reload}
+		locked := rx.New(false)
+		passcode = newLock(state, place, keeper, commits, locked.Set)
+		locked.Set(passcode.Locked())
+		place.WithKey(passcode)
+		devices.Lock, web.Gate = passcode, &gate.Options{Gate: passcode, Locked: locked.Get}
 	}
 	devices.Observers = observers
 	here := device.New(state, devices)
@@ -93,8 +104,26 @@ func run() error {
 			state.Log().WarnContext(ctx, "the window saves nothing until the person decides", "err", err)
 		}
 		browserdisk.Attach(ctx, keeper)
+		browserlock.Attach(ctx, passcode)
 	}
 	return webui.New(host, commits, web).Mount("#app")
+}
+
+// newLock is the passcode of this browser. tell hears when it is asked for.
+func newLock(state *appstate.App, place *keep.Place, keeper *keep.Keeper, commits kernel.Observer, tell func(bool)) *lock.Lock {
+	box := &webbox.Box{}
+	return lock.New(lock.Options{
+		Place: place, Keeper: keeper, Vault: browserlock.Vault{Box: box}, Cipher: box, Tries: browserlock.Tries{},
+		Account: func(id string) (string, bool) {
+			for _, account := range state.Accounts() {
+				if account.ID == id {
+					return account.Name, true
+				}
+			}
+			return "", false
+		},
+		Copy: browserlock.Copy, Observers: []kernel.Observer{commits}, Tell: tell, Now: time.Now, Salt: browserlock.Salt,
+	})
 }
 
 // addExamples adds what the sample household lacks, so that every page has something to show: four
