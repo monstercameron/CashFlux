@@ -531,8 +531,9 @@ func addsUp(t *testing.T, api investments.API) {
 // Whatever a person does in whatever order: no cent of the cost gets lost, Undo leaves exactly what
 // was there, and no command changes a balance unless it books money (#364).
 func FuzzTrades(f *testing.F) {
-	f.Add(uint64(3), uint8(10))
-	f.Add(uint64(77), uint8(25))
+	for seed := range uint64(60) { // so that go test alone goes through many of them
+		f.Add(seed, uint8(30))
+	}
 	f.Fuzz(func(t *testing.T, seed uint64, steps uint8) {
 		fixture, api := traded(t)
 		random := dice(seed)
