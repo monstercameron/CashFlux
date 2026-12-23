@@ -1046,7 +1046,7 @@ var english = Catalog{
 	"insights.shareChipTitle":  "See exactly what the next message will send before anything leaves this device",
 	"insights.shareHeading":    "Sent with your next message:",
 	"insights.shareTierFull":   "Privacy: full detail — the assistant may read individual transactions via tools you approve.",
-	"insights.shareTierAgg":    "Privacy: aggregates only — totals and KPIs; no individual transactions or payees.",
+	"insights.shareTierAgg":    "Privacy: aggregates only — totals, category names, and KPIs; no individual accounts, budgets, goals, payees, transactions, remembered facts, or web lookups.",
 	"insights.shareAggregates": "Headline aggregates: %s",
 	"insights.shareNames":      "Your %d category names and %d custom-field names (for grounding — no amounts).",
 	"insights.shareMemory":     "Your saved assistant memory (view it under Edit prompt).",

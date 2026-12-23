@@ -93,17 +93,17 @@ func TestAssistantListsRegistrationAndStrictArguments(t *testing.T) {
 		if !ok || tool.mutates || !strings.Contains(string(tool.spec.Function.Parameters), `"snapshot"`) {
 			t.Fatalf("%s registry did not wire the bounded read helper", name)
 		}
-		wantAllowed := name == "list_tasks" || name == "list_members" || name == "list_categories"
+		wantAllowed := name == "list_categories"
 		if restricted[name] != wantAllowed {
-			t.Fatalf("%s does not retain its existing privacy policy", name)
+			t.Fatalf("%s aggregates-only allowed = %v, want %v", name, restricted[name], wantAllowed)
 		}
 		for _, raw := range []string{`null`, `[]`, `{"unknown":1}`, `{"limit":null}`, `{"Limit":1}`, `{"limit":"1"}`, `{"offset":-1}`, `{"offset":1}`, `{} {}`} {
 			assistantListsError(t, tool, raw)
 		}
 	}
-	for _, name := range []string{"list_transactions", "list_uncategorized_transactions", "find_duplicate_transactions"} {
+	for _, name := range []string{"list_transactions", "list_uncategorized_transactions", "find_duplicate_transactions", "list_tasks", "list_members"} {
 		if restricted[name] {
-			t.Fatalf("financial record tool %s exposed in aggregates-only", name)
+			t.Fatalf("detail tool %s exposed in aggregates-only", name)
 		}
 	}
 }

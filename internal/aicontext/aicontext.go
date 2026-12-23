@@ -62,6 +62,7 @@ type Inputs struct {
 	Liabilities   string
 	Income        string
 	Expense       string
+	AccountCount  int
 	Accounts      []Account
 	Budgets       []Budget
 	Goals         []Goal
@@ -108,6 +109,10 @@ func Build(in Inputs, opts Opts) Context {
 	if opts.RecentN <= 0 {
 		opts.RecentN = 10
 	}
+	accountCount := in.AccountCount
+	if accountCount <= 0 {
+		accountCount = len(in.Accounts)
+	}
 	c := Context{
 		Period:       in.PeriodLabel,
 		NetWorth:     in.NetWorth,
@@ -115,7 +120,7 @@ func Build(in Inputs, opts Opts) Context {
 		Liabilities:  in.Liabilities,
 		Income:       in.Income,
 		Expense:      in.Expense,
-		AccountCount: len(in.Accounts),
+		AccountCount: accountCount,
 	}
 	if opts.Tier >= TierFormulas {
 		c.Formulas = in.Formulas

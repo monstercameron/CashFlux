@@ -407,35 +407,44 @@ func Insights() ui.Node {
 		if names := categoryNames(app.Categories()); names != "" {
 			ctx += " The user's categories: " + names + "."
 		}
-		if cfSummary := customFieldsSummary(app.CustomFieldDefs()); cfSummary != "" {
-			ctx += " The user's custom fields: " + cfSummary + "."
+		if tier != aicontext.TierAggregatesOnly {
+			if cfSummary := customFieldsSummary(app.CustomFieldDefs()); cfSummary != "" {
+				ctx += " The user's custom fields: " + cfSummary + "."
+			}
 		}
 		ctx += " For any specific number (a category total, an account balance, affordability), CALL A TOOL — never guess or say you lack the data."
 		// AG17: in aggregates-only mode, tell the model the boundary explicitly (the
-		// transaction/payee tools are also withheld from its tool list, so this is a
+		// non-aggregate tools are also withheld from its tool list, so this is a
 		// belt-and-braces statement, not the enforcement itself).
 		if tier == aicontext.TierAggregatesOnly {
-			ctx += " PRIVACY: this is an aggregates-only conversation. You can see totals and KPIs but NOT individual transactions or payees; do not ask for or claim per-merchant detail."
+			ctx += " PRIVACY: this is an aggregates-only conversation. You can see totals, category names, and KPIs, but NOT individual accounts, budgets, goals, payees, transactions, remembered personal facts, or web lookups; do not ask for or claim per-account or per-merchant detail."
 		}
 		msgs := []ai.Message{
 			{Role: ai.RoleSystem, Content: persona},
 			{Role: ai.RoleSystem, Content: ctx},
 		}
-		// AG19: inject the user's transparent, durable memory so standing preferences
-		// ("paid biweekly", "don't suggest cutting eating out") ride every turn.
-		if mem := uistate.LoadAgentMemory().Prompt(); mem != "" {
-			msgs = append(msgs, ai.Message{Role: ai.RoleSystem, Content: mem})
+		// AG19: inject the user's transparent, durable memory in Full detail only so
+		// personal facts never leak into Aggregates-only conversations.
+		if tier != aicontext.TierAggregatesOnly {
+			if mem := uistate.LoadAgentMemory().Prompt(); mem != "" {
+				msgs = append(msgs, ai.Message{Role: ai.RoleSystem, Content: mem})
+			}
 		}
 		prefixCount := len(msgs)
 		currentStart := len(msgs)
-		for _, t := range hist {
+		for i, t := range hist {
+			// After switching to Aggregates-only, omit earlier non-aggregate turns
+			// so prior Full-detail answers are not re-sent to the provider.
+			if tier == aicontext.TierAggregatesOnly && i < len(hist)-1 && t.tier != aicontext.TierAggregatesOnly {
+				continue
+			}
 			role := ai.RoleUser
 			if t.Role == "assistant" {
 				role = ai.RoleAssistant
 			}
 			msgs = append(msgs, ai.Message{Role: role, Content: t.Text})
 		}
-		if len(hist) > 0 {
+		if len(msgs) > prefixCount {
 			currentStart = len(msgs) - 1
 		}
 		return msgs, prefixCount, currentStart
@@ -713,7 +722,7 @@ func Insights() ui.Node {
 					if strings.TrimSpace(text) == "" {
 						text = uistate.T("insights.emptyReply")
 					}
-					reply := chatTurn{ID: id.New(), Role: "assistant", Text: text, Usage: total, Sources: sources}
+					reply := chatTurn{ID: id.New(), Role: "assistant", Text: text, Usage: total, Sources: sources, tier: tier}
 					turns.Set(append(append([]chatTurn{}, hist...), reply))
 					// AG20: usage was posted on each response callback, including
 					// partial tool loops and interrupted turns.
@@ -855,7 +864,7 @@ func Insights() ui.Node {
 			errMsg.Set(uistate.T("insights.needKey"))
 			return
 		}
-		hist := append(append([]chatTurn{}, turns.Get()...), chatTurn{ID: id.New(), Role: "user", Text: text})
+		hist := append(append([]chatTurn{}, turns.Get()...), chatTurn{ID: id.New(), Role: "user", Text: text, tier: tier})
 		turns.Set(hist)
 		setComposer("")
 		ctxAttach.Set(nil)
@@ -959,11 +968,11 @@ func Insights() ui.Node {
 		}
 		hist := make([]chatTurn, 0, len(kept))
 		for i, m := range kept {
-			turn := chatTurn{ID: m.ID, Role: m.Role, Text: m.Text}
+			turn := chatTurn{ID: m.ID, Role: m.Role, Text: m.Text, tier: tier}
 			// Everything before the edit keeps its own accounting and sources;
 			// only the reworded turn starts clean.
 			if i < len(kept)-1 && i < len(cur) {
-				turn.Usage, turn.Sources, turn.Feedback = cur[i].Usage, cur[i].Sources, cur[i].Feedback
+				turn.Usage, turn.Sources, turn.Feedback, turn.tier = cur[i].Usage, cur[i].Sources, cur[i].Feedback, cur[i].tier
 			}
 			hist = append(hist, turn)
 		}
@@ -1761,7 +1770,11 @@ func Insights() ui.Node {
 	if sharePersona == "" {
 		sharePersona = defaultChatSystemPrompt
 	}
-	shareMem := uistate.LoadAgentMemory().Prompt()
+	aggOnly := tier == aicontext.TierAggregatesOnly
+	shareMem := ""
+	if !aggOnly {
+		shareMem = uistate.LoadAgentMemory().Prompt()
+	}
 	shareMeta := memoByRev(insightsShareMetaCache, revKey(app), func() insightsShareMeta {
 		cats := app.Categories()
 		defs := app.CustomFieldDefs()
@@ -1772,8 +1785,17 @@ func Insights() ui.Node {
 			cfSummaryLen: len(customFieldsSummary(defs)),
 		}
 	})
-	shareChars := len(sharePersona) + len(aiCtx.Line()) + shareMeta.catNamesLen + shareMeta.cfSummaryLen + len(shareMem)
+	shareCfCount, shareCfLen := shareMeta.cfCount, shareMeta.cfSummaryLen
+	if aggOnly {
+		shareCfCount, shareCfLen = 0, 0
+	}
+	shareChars := len(sharePersona) + len(aiCtx.Line()) + shareMeta.catNamesLen + shareCfLen + len(shareMem)
+	shareTurns := 0
 	for _, t := range turns.Get() {
+		if aggOnly && t.tier != aicontext.TierAggregatesOnly {
+			continue
+		}
+		shareTurns++
 		shareChars += len(t.Text)
 	}
 	shareEstTokens := shareChars / 4
@@ -1807,8 +1829,8 @@ func Insights() ui.Node {
 					privacyChip(privacyChipProps{Tier: tier, OnToggle: togglePrivacy}),
 					sharePreview(sharePreviewProps{
 						Tier: tier, CtxLine: aiCtx.Line(),
-						Categories: shareMeta.catCount, CustomFields: shareMeta.cfCount,
-						MemoryOn: shareMem != "", Turns: len(turns.Get()),
+						Categories: shareMeta.catCount, CustomFields: shareCfCount,
+						MemoryOn: shareMem != "", Turns: shareTurns,
 						EstTokens: shareEstTokens,
 					}),
 				),
@@ -2328,6 +2350,7 @@ type chatTurn struct {
 	// Feedback is the reader's verdict on this answer (G2-C7). It stays on the
 	// device: it marks which answers were worth keeping, and goes nowhere.
 	Feedback chatpolish.Feedback
+	tier     aicontext.ConversationTier
 }
 
 // asstVoiceButtonProps carries the callback the mic fills the composer with.
