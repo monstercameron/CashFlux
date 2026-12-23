@@ -26,7 +26,7 @@ var accountsProblemKeys = Catalog{
 	"accounts.problem.noCash":           "%s only has a value. Money cannot be moved into it or out of it.",
 	"accounts.problem.noRate":           "There is no exchange rate from %s to %s. Enter the amount that arrived.",
 	"accounts.debtRepairCopy":           "Before debts were corrected",
-	"accounts.debtLateCopy":             "Your data before entries from another device were corrected",
+	"accounts.debtLateCopy":             "Before entries from another device were corrected",
 	"accounts.debtRaised":               "%s now shows %s instead of %s, because purchases had lowered it.",
 	"accounts.debtLowered":              "%s now shows %s instead of %s, because payments had raised it.",
 	"accounts.debtOwed":                 "%s owed",
