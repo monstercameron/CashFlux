@@ -4,6 +4,7 @@ package backup
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -13,6 +14,19 @@ import (
 // EnvelopeSchemaVersion is the current full-backup envelope version. Bump it when
 // the envelope shape changes.
 const EnvelopeSchemaVersion = 1
+
+// ErrNewer means that a newer version of CashFlux wrote a backup envelope.
+var ErrNewer = errors.New("backup: written by a newer version of CashFlux")
+
+// NewerEnvelope reports whether data declares a backup envelope schema version newer than this
+// build supports. It reads only schemaVersion so a future format that changes other fields is
+// still recognized as newer rather than damaged.
+func NewerEnvelope(data []byte) bool {
+	var header struct {
+		SchemaVersion int `json:"schemaVersion"`
+	}
+	return json.Unmarshal(data, &header) == nil && header.SchemaVersion > EnvelopeSchemaVersion
+}
 
 // Appearance holds the device-local appearance side-state that lives outside the
 // dataset (its own localStorage keys), so a full backup carries it too. Each field
@@ -51,6 +65,13 @@ func MarshalEnvelope(e Envelope) ([]byte, error) {
 // schema. Unversioned data (version 0) is treated as the initial version; a
 // version newer than supported is rejected rather than silently mishandled.
 func UnmarshalEnvelope(data []byte) (Envelope, error) {
+	if NewerEnvelope(data) {
+		var header struct {
+			SchemaVersion int `json:"schemaVersion"`
+		}
+		_ = json.Unmarshal(data, &header)
+		return Envelope{}, fmt.Errorf("%w: envelope schema version %d is newer than supported version %d", ErrNewer, header.SchemaVersion, EnvelopeSchemaVersion)
+	}
 	var e Envelope
 	if err := json.Unmarshal(data, &e); err != nil {
 		return Envelope{}, fmt.Errorf("backup: unmarshal envelope: %w", err)
@@ -59,7 +80,7 @@ func UnmarshalEnvelope(data []byte) (Envelope, error) {
 		e.SchemaVersion = 1
 	}
 	if e.SchemaVersion > EnvelopeSchemaVersion {
-		return Envelope{}, fmt.Errorf("backup: envelope schema version %d is newer than supported version %d", e.SchemaVersion, EnvelopeSchemaVersion)
+		return Envelope{}, fmt.Errorf("%w: envelope schema version %d is newer than supported version %d", ErrNewer, e.SchemaVersion, EnvelopeSchemaVersion)
 	}
 	if len(e.Datasets) == 0 {
 		return Envelope{}, fmt.Errorf("backup: no workspace datasets")

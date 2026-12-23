@@ -164,6 +164,10 @@ func applyBackup(env backup.Envelope) {
 	r := env.Registry()
 	datasets, err := connectedDatasets(env, r)
 	if err != nil {
+		if errors.Is(err, store.ErrNewer) {
+			paletteNotify(uistate.T("backup.restoreNewer"), true)
+			return
+		}
 		paletteNotify(uistate.ReplaceFailure(err, uistate.T("backup.restoreErr")), true)
 		return
 	}

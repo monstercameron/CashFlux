@@ -7,7 +7,6 @@ package app
 import (
 	"strings"
 
-	"github.com/monstercameron/CashFlux/internal/backup"
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 )
@@ -132,11 +131,15 @@ func openBackup(data []byte) {
 	})
 }
 
-// applyPlainBackup parses and applies a decrypted (or never-encrypted) backup,
-// behind the same destructive confirm the plain path uses.
+// applyPlainBackup parses and validates a decrypted (or never-encrypted) backup
+// before asking the person to confirm replacing their data.
 func applyPlainBackup(data []byte) {
-	env, err := backup.UnmarshalEnvelope(data)
+	env, err := parseBackupForRestore(data)
 	if err != nil {
+		if isNewerBackupErr(err) {
+			paletteNotify(uistate.T("backup.restoreNewer"), true)
+			return
+		}
 		paletteNotify(uistate.T("backup.restoreErr"), true)
 		return
 	}

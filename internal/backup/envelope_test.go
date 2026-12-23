@@ -3,6 +3,7 @@
 package backup
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 )
@@ -44,9 +45,28 @@ func TestUnmarshalEnvelopeVersioning(t *testing.T) {
 	if err != nil || v0.SchemaVersion != 1 {
 		t.Errorf("unversioned envelope: ver=%d err=%v", v0.SchemaVersion, err)
 	}
-	// A newer-than-supported version is rejected, not silently mishandled.
-	if _, err := UnmarshalEnvelope([]byte(`{"schemaVersion":999,"datasets":[]}`)); err == nil {
-		t.Error("a newer schema version should be rejected")
+	// A newer-than-supported version is rejected as ErrNewer, even if a future
+	// version changes the shape of other fields.
+	for _, raw := range []string{
+		`{"schemaVersion":999,"datasets":[]}`,
+		`{"schemaVersion":999,"datasets":{"not":"a list"}}`,
+	} {
+		if !NewerEnvelope([]byte(raw)) {
+			t.Errorf("NewerEnvelope(%s) = false, want true", raw)
+		}
+		if _, err := UnmarshalEnvelope([]byte(raw)); !errors.Is(err, ErrNewer) {
+			t.Errorf("UnmarshalEnvelope(%s) err = %v, want ErrNewer", raw, err)
+		}
+	}
+	for _, raw := range []string{
+		`{"schemaVersion":1,"datasets":["{}"]}`,
+		`{"datasets":["{}"]}`,
+		`{"schemaVersion":"999"}`,
+		`not json`,
+	} {
+		if NewerEnvelope([]byte(raw)) {
+			t.Errorf("NewerEnvelope(%s) = true, want false", raw)
+		}
 	}
 }
 
