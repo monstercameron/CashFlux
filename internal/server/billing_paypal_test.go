@@ -69,12 +69,18 @@ func TestPayPalAPIURLRejectsUnapprovedDestinations(t *testing.T) {
 	if _, err := paypalAPIURL(paypalTestConfig("http://127.0.0.1:8080"), "/v1/billing/subscriptions/I-SUB123"); err != nil {
 		t.Fatalf("paypalAPIURL rejected valid subscription lookup path: %v", err)
 	}
+	if _, err := paypalAPIURL(paypalTestConfig("http://127.0.0.1:8080"), "/v1/billing/plans/P-ANNUAL"); err != nil {
+		t.Fatalf("paypalAPIURL rejected valid plan lookup path: %v", err)
+	}
 	for _, badPath := range []string{
 		"/arbitrary",
 		"/v1/billing/subscriptions/",
 		"/v1/billing/subscriptions/../evil",
 		"/v1/billing/subscriptions/I-SUB123/cancel",
 		"/v1/billing/subscriptions/I-SUB123?foo=bar",
+		"/v1/billing/plans/",
+		"/v1/billing/plans/../evil",
+		"/v1/billing/plans/P-ANNUAL/deactivate",
 	} {
 		if _, err := paypalAPIURL(paypalTestConfig("http://127.0.0.1:8080"), badPath); err == nil {
 			t.Errorf("paypalAPIURL accepted an unapproved API path %q", badPath)
@@ -86,7 +92,7 @@ func TestPayPalCheckoutReturnsApprovalURL(t *testing.T) {
 	srv := mockPayPal(t, "SUCCESS")
 	defer srv.Close()
 	cfg := paypalTestConfig(srv.URL)
-	url, plan, err := (paypalProvider{}).Checkout(context.Background(), cfg, "u1", "annual")
+	url, plan, err := (paypalProvider{}).Checkout(context.Background(), cfg, "u1", "annual", 14)
 	if err != nil {
 		t.Fatalf("checkout: %v", err)
 	}

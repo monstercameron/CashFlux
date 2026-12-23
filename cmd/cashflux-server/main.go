@@ -207,6 +207,12 @@ func main() {
 	}
 	defer func() { _ = store.Close() }()
 
+	if cfg.Billing {
+		offerCtx, offerCancel := context.WithTimeout(context.Background(), 20*time.Second)
+		cfg = server.VerifyBillingOfferAtStartup(offerCtx, cfg)
+		offerCancel()
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           server.NewMux(cfg, store),

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
+	"github.com/monstercameron/CashFlux/internal/cloudoffer"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -72,6 +73,9 @@ func (s *billingServer) CreateCheckoutSession(ctx context.Context, req backendrp
 	if !provider.Configured(s.cfg) {
 		return backendrpc.CreateCheckoutSessionResponse{}, status.Error(codes.FailedPrecondition, "payment provider is not configured")
 	}
+	if reason := strings.TrimSpace(s.cfg.BillingOfferErrors[provider.Name()]); reason != "" {
+		return backendrpc.CreateCheckoutSessionResponse{}, status.Error(codes.FailedPrecondition, "billing offer does not match configured payment provider: "+reason)
+	}
 
 	// Validate the interval up front, matching handleBillingCheckout's contract:
 	// a bad Stripe interval is a clean invalid-argument before any allow-check
@@ -88,7 +92,12 @@ func (s *billingServer) CreateCheckoutSession(ctx context.Context, req backendrp
 		return backendrpc.CreateCheckoutSessionResponse{}, RichBillingLapsedError(reason)
 	}
 
-	sessionURL, _, err := provider.Checkout(ctx, s.cfg, user.ID, req.Plan)
+	trialDays, err := checkoutTrialDays(s.store, user.ID, cloudoffer.Current())
+	if err != nil {
+		return backendrpc.CreateCheckoutSessionResponse{}, status.Error(codes.Internal, "subscription lookup failed")
+	}
+
+	sessionURL, _, err := provider.Checkout(ctx, s.cfg, user.ID, req.Plan, trialDays)
 	if err != nil {
 		if isBillingConfigError(err) {
 			return backendrpc.CreateCheckoutSessionResponse{}, status.Error(codes.InvalidArgument, err.Error())
