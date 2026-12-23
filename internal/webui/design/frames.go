@@ -30,10 +30,26 @@ var (
 // Such a page leaves out PageOpts.Opening.
 func OpeningPart(ctx context.Context, get rx.Getter[*Opening]) h.Node { return opening(ctx, get) }
 
+// fillRules let a picture that is alone in a column of Beside grow until both columns end together. It
+// never gets lower than it is by itself. plotStyle has the height it starts from.
+func fillRules() []css.GlobalRule {
+	const (
+		alone = `[data-column] > [data-showpiece]:only-child`
+		grows = "display: flex; flex-direction: column"
+	)
+	return []css.GlobalRule{
+		css.GlobalMedia(css.LayerWhen, besideRail, `[data-column]:has(> [data-showpiece]:only-child [data-plot])`, css.Decls("align-self: stretch")),
+		css.GlobalMedia(css.LayerWhen, besideRail, alone+`:has([data-plot])`, css.Decls(grows)),
+		css.GlobalMedia(css.LayerWhen, besideRail, alone+` :has([data-plot])`, css.Decls(grows+"; flex: 1 1 auto")),
+		css.GlobalMedia(css.LayerWhen, besideRail, alone+` [data-plot]`, css.Decls("flex: 1 0 "+plotHeight+"; block-size: auto; max-block-size: 30rem")),
+	}
+}
+
 // Beside puts aside next to main where the list of pages is always there, and below it in narrower
-// windows. Each may hold several panels, one under the other: return them as an h.Fragment.
+// windows. Each may hold several panels, one under the other: return them as an h.Fragment. A LinePicture
+// or BandsPicture that is alone in its column grows with the other one.
 func Beside(ctx context.Context, main, aside func(context.Context) h.Node) h.Node {
-	return h.Div(besideStyle.Sheet(), h.Div(columnStyle.Sheet(), main(ctx)), h.Div(columnStyle.Sheet(), aside(ctx)))
+	return h.Div(besideStyle.Sheet(), h.Div(columnStyle.Sheet(), h.Data("column", ""), main(ctx)), h.Div(columnStyle.Sheet(), h.Data("column", ""), aside(ctx)))
 }
 
 // leadToStep moves the focus to the answer when a page of several steps shows another one, and to

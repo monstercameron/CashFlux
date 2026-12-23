@@ -117,3 +117,15 @@ func TestAnEstimateHasNoCents(t *testing.T) {
 		t.Errorf("the rows say %s", got)
 	}
 }
+
+// A page that compares only now and then gives an empty Other. A line in steps starts from an amount, so
+// it would be a level line there.
+func TestALineThatIsNotThereIsNotDrawn(t *testing.T) {
+	l := &linePicture{LineOpts: LineOpts{Line: rx.Const(owedOver(300, 200)), Other: rx.Const([]DayAmount(nil)), Start: rx.Const(money.New(30000, "USD"))}, words: context.Background()}
+	if d := path(l.otherWay(rx.Untracked()), false); d != "" {
+		t.Errorf("the other line is %q", d)
+	}
+	if d := path(l.outline(rx.Untracked(), nil, true), false); d == "" {
+		t.Error("the line itself needs no days to show where the money stands")
+	}
+}

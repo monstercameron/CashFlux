@@ -328,6 +328,15 @@ func (l *linePicture) outline(t *rx.Track, points []DayAmount, stepped bool) []f
 	return out
 }
 
+// otherWay is the outline of the other line. While there is none, it is not a level line of the start.
+func (l *linePicture) otherWay(t *rx.Track) []float64 {
+	points := l.Other(t)
+	if len(points) == 0 {
+		return nil
+	}
+	return l.outline(t, points, l.stepped())
+}
+
 // gap is the outline of the space between the two lines, of the part where Line is above the other
 // or of the part where it is below. Where it is neither the two edges lie on each other.
 func (l *linePicture) gap(t *rx.Track, above bool) []float64 {
@@ -413,7 +422,7 @@ func (l *linePicture) draw(ctx context.Context, s *stage) h.Node {
 		ink = append(ink, h.If(func(t *rx.Track) bool { return l.scaleOf(t).low == 0 }, func(ctx context.Context) h.Node { return washOf(ctx, line) }))
 	}
 	if l.Other != nil {
-		other := v.glide(ctx, moves, func(t *rx.Track) []float64 { return l.outline(t, l.Other(t), l.stepped()) })
+		other := v.glide(ctx, moves, l.otherWay)
 		ink = append(ink, strokeOf(other, true))
 	}
 	if l.Expected != nil {

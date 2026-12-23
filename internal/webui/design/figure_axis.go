@@ -141,7 +141,7 @@ func (l *linePicture) figure(value float64, t *rx.Track) (wide, small figureAt) 
 func (l *linePicture) strokes(t *rx.Track) [][]float64 {
 	out := [][]float64{l.outline(t, l.Line(t), l.stepped()), l.wake(t)}
 	if l.Other != nil {
-		out = append(out, l.outline(t, l.Other(t), l.stepped()))
+		out = append(out, l.otherWay(t))
 	}
 	if l.Expected != nil {
 		out = append(out, l.outline(t, goingOn(l.Line(t), l.Expected(t)), false))

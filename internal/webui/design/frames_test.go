@@ -94,3 +94,18 @@ func TestStepLeadsToTheAnswer(t *testing.T) {
 	step.Set("done")
 	s.WaitFor("the focus on the title", func() bool { return focused(s) == "Budgets" })
 }
+
+// The way to everything else stands in the last line of what needs a decision, and nowhere without it.
+func TestTheWayToTheRestOfWhatWaits(t *testing.T) {
+	more := &widgets.Action{ID: "rest", Label: kit.Msg("t.title"), Href: "/todo"}
+	now := rx.New(&design.Opening{Answer: []design.Sentence{overspent("Food")}, More: more})
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node { return design.OpeningPart(ctx, now.Get) })
+	if len(s.QueryAll("a")) != 0 {
+		t.Error("the link stands without anything to decide")
+	}
+	now.Set(&design.Opening{Answer: []design.Sentence{overspent("Food")}, More: more, Attention: []design.Attention{{ID: "food", Tone: design.Bad, Text: overspent("Food"), Action: widgets.Action{Label: kit.Msg("t.move")}}}})
+	s.WaitFor("the link", func() bool { return len(s.QueryAll("ul a")) == 1 })
+	if lines := s.QueryAll("ul li"); len(lines) != 2 || lines[1].Text() != "Budgets" {
+		t.Errorf("%d lines", len(lines))
+	}
+}

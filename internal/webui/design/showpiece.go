@@ -35,7 +35,8 @@ type ShowpieceOpts struct {
 	// Pointed is the id of the part under the pointer or the focus, "" for none. Give the same
 	// signal to a list, and a row and its part light each other up. Nil: the picture keeps it.
 	Pointed *rx.Signal[string]
-	// Control stands between the title and the picture, such as a WhatIf.
+	// Control stands between the title and the picture, such as a WhatIf. What the picture reads out then
+	// stands below it.
 	Control func(context.Context) h.Node
 
 	// Empty is shown instead of the picture while there is nothing to draw.
@@ -68,14 +69,17 @@ var (
 	// The line that reads out has its place from the start, so that nothing jumps when it speaks.
 	readStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("flex: 0 1 auto; display: flex; flex-wrap: wrap; justify-content: flex-start; align-content: flex-start; align-items: baseline; gap: var(--fw-space-2xs) var(--fw-space-sm); min-height: var(--piece-read, 2.75rem); line-height: var(--fw-leading-tight)"),
-			css.Container("(min-width: 40rem)", css.Decls("flex: 0 0 var(--read-width, 54%); justify-content: var(--read-side, flex-end); text-align: var(--read-text, end)")))
+			css.Container("(min-width: 40rem)", css.Decls("flex: 0 0 var(--read-width, 54%); justify-content: var(--read-side, flex-end); text-align: var(--read-text, end)")),
+			css.AttrSel(`[data-below="true"]`, css.Container("(min-width: 40rem)", css.Decls("justify-content: flex-start; text-align: start"))))
 	}}
-	readName  = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("color: var(--fw-muted)")) }}
+	// Each of the three goes to the next line whole before it breaks. An amount has no place to break at,
+	// and a value that is a name breaks between its words.
+	readName  = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("flex: none; max-width: 100%; color: var(--fw-muted)")) }}
 	readValue = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(append(toneRules(), css.Decls("font-size: var(--fw-text-lg); font-weight: var(--fw-weight-semibold); font-variant-numeric: tabular-nums lining-nums; white-space: nowrap"))...)
+		return css.Style(append(toneRules(), css.Decls("flex: none; max-width: 100%; font-size: var(--fw-text-lg); font-weight: var(--fw-weight-semibold); font-variant-numeric: tabular-nums lining-nums"))...)
 	}}
 	readNote = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("font-size: var(--fw-text-sm); color: var(--fw-muted)"))
+		return css.Style(css.Decls("flex: none; max-width: 100%; font-size: var(--fw-text-sm); color: var(--fw-muted)"))
 	}}
 	stageStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("min-width: 0"), css.AttrSel(`[aria-busy="true"]`, css.Decls("opacity: 0.55")),
@@ -108,13 +112,18 @@ func Showpiece(ctx context.Context, o ShowpieceOpts) h.Node {
 	if o.Quiet {
 		level = h.H3
 	}
-	head := []h.Item{pieceHead.Sheet(), level(pieceTitle.Sheet(), h.ID(id), o.Title.Node(ctx))}
+	reads := h.Fragment()
 	if !o.Picture.bare {
-		head = append(head, h.If(func(t *rx.Track) bool { return !o.empty(t) }, func(ctx context.Context) h.Node { return s.readout() }))
+		reads = h.If(func(t *rx.Track) bool { return !o.empty(t) }, func(ctx context.Context) h.Node { return s.reads(o.Control != nil) })
+	}
+	head := []h.Item{pieceHead.Sheet(), level(pieceTitle.Sheet(), h.ID(id), o.Title.Node(ctx))}
+	if o.Control == nil {
+		head = append(head, reads)
 	}
 	items := []h.Item{pieceBody.Sheet(), h.Div(head...)}
 	if o.Control != nil {
-		items = append(items, o.Control(ctx))
+		// What is read out can take another line while a slider moves, and must not move the slider.
+		items = append(items, o.Control(ctx), reads)
 	}
 	items = append(items, h.IfElse(o.empty, func(ctx context.Context) h.Node { return widgets.EmptyState(ctx, *o.Empty) }, func(ctx context.Context) h.Node {
 		return h.Fragment(o.drawing(ctx, s), o.under(ctx, s))
@@ -181,11 +190,14 @@ func (o ShowpieceOpts) under(ctx context.Context, s *stage) h.Node {
 }
 
 // readout says the part under the pointer, or the one the picture is about.
-func (s *stage) readout() h.Node {
+func (s *stage) readout() h.Node { return s.reads(false) }
+
+// reads is readout beside the title, or below a control.
+func (s *stage) reads(below bool) h.Node {
 	now := func(t *rx.Track) PicturePart { part, _ := s.active(t); return part }
-	return h.Div(readStyle.Sheet(), h.Data("reads", ""),
+	return h.Div(readStyle.Sheet(), h.Data("reads", ""), h.Data("below", boolText(below)),
 		h.Span(readName.Sheet(), unbroken(func(t *rx.Track) string { return now(t).Name })),
-		h.Span(readValue.Sheet(), toneAttr(func(t *rx.Track) Tone { return now(t).Tone }), h.Text(func(t *rx.Track) string { return now(t).Value })),
+		h.Span(readValue.Sheet(), toneAttr(func(t *rx.Track) Tone { return now(t).Tone }), unbroken(func(t *rx.Track) string { return now(t).Value })),
 		h.Span(readNote.Sheet(), unbroken(func(t *rx.Track) string { return now(t).Note })))
 }
 

@@ -112,7 +112,7 @@ func (b *bandsPicture) draw(ctx context.Context, s *stage) h.Node {
 		other,
 		svgSheet(h.Path(sumStyle.Sheet(), h.BindAttr("d", func(t *rx.Track) string { return path(line(t), false) })))))
 	return h.Div(
-		h.Div(plotStyle.Sheet(), h.Ref(plot), ink, paper(b.scaleOf), ruleAmounts(b.scaleOf, b.money, b.figure), b.names(), b.lineTag(ctx, s), b.flagged(ctx), s.veil(b.spot), s.pointer(b.spot), s.reader()),
+		h.Div(plotStyle.Sheet(), h.Data("plot", ""), h.Ref(plot), ink, paper(b.scaleOf), ruleAmounts(b.scaleOf, b.money, b.figure), b.names(), b.lineTag(ctx, s), b.flagged(ctx), s.veil(b.spot), s.pointer(b.spot), s.reader()),
 		days(b.dayLabels), b.key(ctx), b.legend(picked))
 }
 

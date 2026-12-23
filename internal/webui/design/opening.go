@@ -34,6 +34,9 @@ type Opening struct {
 	Links []widgets.Action
 	// Attention holds at most three entries, worst first.
 	Attention []Attention
+	// More is the way to everything else that waits, a link in the last line under Attention: "21 more
+	// things to look at". Without Attention it is not shown.
+	More *widgets.Action
 }
 
 const maxAttention = 3
@@ -71,6 +74,9 @@ var (
 	attentionMarkStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(append(toneRules(), css.Decls("display: inline-flex; flex: none"))...)
 	}}
+	attentionMoreStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("padding: var(--fw-space-xs) var(--fw-space-md); border-block-start: var(--fw-line-subtle); border-inline-start: var(--fw-border-width-accent) solid transparent"))
+	}}
 	attentionTextStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere"))
 	}}
@@ -92,6 +98,13 @@ func opening(ctx context.Context, get rx.Getter[*Opening]) h.Node {
 				return h.Ul(attentionStyle.Sheet(), kit.Msg("web.attention").Attr(ctx, "aria-label"), attentions(func(t *rx.Track) []Attention {
 					all := now(t).Attention
 					return all[:min(maxAttention, len(all))]
+				}), h.If(func(t *rx.Track) bool { return now(t).More != nil }, func(context.Context) h.Node {
+					return h.Li(attentionMoreStyle.Sheet(), onScreen(), textLinks(func(t *rx.Track) []widgets.Action {
+						if more := now(t).More; more != nil {
+							return []widgets.Action{*more}
+						}
+						return nil
+					}))
 				}))
 			}))
 	})

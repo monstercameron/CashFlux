@@ -25,7 +25,13 @@ func (l *linePicture) names(ctx context.Context) h.Node {
 	if l.Other == nil {
 		return h.Fragment()
 	}
-	line, other := l.Name.Getter(ctx), l.OtherName.Getter(ctx)
+	line, plan := l.Name.Getter(ctx), l.OtherName.Getter(ctx)
+	other := func(t *rx.Track) string {
+		if len(l.Other(t)) == 0 {
+			return "" // a line that is not there has no name
+		}
+		return plan(t)
+	}
 	places := rx.NewMemo(ctx, func(t *rx.Track) namePlaces { return l.nameThem(t, line(t), other(t)) })
 	name := func(text rx.Getter[string], quiet bool, place func(namePlaces) namePlace) h.Node {
 		at := func(t *rx.Track) namePlace { return place(places.Get(t)) }

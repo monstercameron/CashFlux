@@ -17,12 +17,15 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 )
 
+// plotHeight is how high a drawing is when nothing makes it grow.
+const plotHeight = "var(--piece-height, clamp(12rem, 34cqi, 20rem))"
+
 // Everything on a drawing lies on a layer as large as the drawing itself. A share of the layer is
 // then a share of the picture, so that things take their place with a transform and glide there.
 var (
 	// The ink keeps the same distance from both edges of the sheet as the words above it.
 	plotStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("--ink: var(--fw-chart-1); position: relative; height: var(--piece-height, clamp(12rem, 34cqi, 20rem)); margin-inline: 0 var(--piece-end, 0px); overflow: clip; overflow-clip-margin: 0.75rem"))
+		return css.Style(css.Decls("--ink: var(--fw-chart-1); position: relative; height: " + plotHeight + "; margin-inline: 0 var(--piece-end, 0px); overflow: clip; overflow-clip-margin: 0.75rem"))
 	}}
 	inkStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: absolute; inset: 0; display: grid; pointer-events: none"))
