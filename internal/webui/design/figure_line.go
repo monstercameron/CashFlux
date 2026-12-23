@@ -50,6 +50,8 @@ type LineOpts struct {
 	// Drops hang on the line on their days: the bills that make it fall.
 	Drops rx.Getter[[]LineDrop]
 	Today time.Time
+	// Ink is the colour of the line: OwedInk for the balance of a debt. Zero is the usual green.
+	Ink Ink
 	// Stretch lets people choose a stretch of time. Nil: they cannot.
 	Stretch *Stretch
 }
@@ -399,7 +401,7 @@ func (l *linePicture) draw(ctx context.Context, s *stage) h.Node {
 		match = resampled(1) // it is compared while a slider moves
 	}
 	line := v.travel(ctx, moves, outline, match)
-	parts := []h.Item{plotStyle.Sheet(), h.Ref(plot), paper(l.scaleOf), l.belowKeep(ctx), l.todayRule()}
+	parts := []h.Item{plotStyle.Sheet(), h.Data("plot", ""), inked(l.Ink), h.Ref(plot), paper(l.scaleOf), l.belowKeep(ctx), l.todayRule()}
 	ink := []h.Item{h.Group()}
 	if l.Between && l.Other != nil {
 		for _, above := range []bool{true, false} {

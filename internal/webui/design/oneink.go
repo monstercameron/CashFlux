@@ -25,6 +25,16 @@ var (
 	}}
 )
 
+var inkOnly = ds.Lazy{Build: func() css.Sheet { return css.Style(inkRules()...) }}
+
+// inked gives a drawing another ink than its own. Zero leaves it.
+func inked(ink Ink) h.Item {
+	if ink == 0 {
+		return h.Group()
+	}
+	return h.Group(inkOnly.Sheet(), h.Data("ink", strconv.Itoa(int(ink))))
+}
+
 // InOneInk lets a chart of Widgets draw its parts in steps of one colour: the parts of what people
 // own in OwnedInk, and those of what they owe in OwedInk.
 func InOneInk(ctx context.Context, ink Ink, chart func(context.Context) h.Node) h.Node {

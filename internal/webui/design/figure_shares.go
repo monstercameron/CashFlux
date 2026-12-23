@@ -82,9 +82,15 @@ func (p sharesOf) places(t *rx.Track) []sharePlace {
 	return out
 }
 
-// named are the parts with room for a name.
+// nameShare is about the share of the narrowest bar with names below it that one letter of a name takes.
+const nameShare = 0.016
+
+// named are the parts with room for a name: the large ones, whose name may be shortened, and those that
+// are wider than their name.
 func (p sharesOf) named(t *rx.Track) []sharePlace {
-	out := slices.DeleteFunc(p.places(t), func(place sharePlace) bool { return place.size < namedFrom })
+	out := slices.DeleteFunc(p.places(t), func(place sharePlace) bool {
+		return place.size < namedFrom && place.size < nameShare*float64(len([]rune(place.Name))+1)
+	})
 	end := 1.0
 	for i := len(out) - 1; i >= 0; i-- {
 		out[i].room = end - out[i].start

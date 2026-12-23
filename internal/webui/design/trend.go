@@ -33,6 +33,8 @@ type TrendOpts struct {
 	Expected rx.Getter[[]DayAmount]
 	// Other is a second line to compare with. Nil leaves it out.
 	Other rx.Getter[[]DayAmount]
+	// Ink is the colour of the line: OwedInk for the balance of a debt. Zero is the usual green.
+	Ink Ink
 }
 
 // Trend draws an amount over time in a tile, a panel or a drawer. It is the LinePicture without a
@@ -48,7 +50,7 @@ func Trend(ctx context.Context, o TrendOpts) h.Node {
 		return n > 1
 	}
 	return h.IfElse(days, func(ctx context.Context) h.Node {
-		line := LineOpts{Line: o.Past, Expected: o.Expected, Mark: func(t *rx.Track) *LineMark { return lastMark(o.Past(t)) }}
+		line := LineOpts{Ink: o.Ink, Line: o.Past, Expected: o.Expected, Mark: func(t *rx.Track) *LineMark { return lastMark(o.Past(t)) }}
 		if o.Other != nil {
 			line.Other, line.OtherName, line.Name = o.Other, o.OtherName, firstOf(o.Name, kit.Msg("web.trend.past"))
 		}

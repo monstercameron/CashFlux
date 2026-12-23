@@ -56,6 +56,7 @@ func TestTrend(t *testing.T) {
 	}{
 		{name: "one day is not a line", opts: design.TrendOpts{Past: days(1, 100)}},
 		{name: "one line", opts: design.TrendOpts{Past: days(1, 100, 250)}, lines: 1, last: "Mar 2, $2.50"},
+		{name: "a debt", opts: design.TrendOpts{Past: days(1, 100, 250), Ink: design.OwedInk}, lines: 1, last: "Mar 2, $2.50"},
 		{name: "one day and what is expected", opts: design.TrendOpts{Past: days(1, 100), Expected: days(2, 250)}, lines: 2, last: "Mar 1, $1"},
 		{name: "across zero", opts: design.TrendOpts{Past: days(1, 100, -250)}, lines: 1, zero: true, last: "Mar 2, −$2.50"},
 		{name: "a line without days", opts: design.TrendOpts{Past: days(1, 100, 250), Other: days(1)}, lines: 1, last: "Mar 2, $2.50"},
@@ -77,6 +78,9 @@ func TestTrend(t *testing.T) {
 			}
 			if got := len(s.QueryAll(`path[data-line="expected"]`)) == 1; got != (c.opts.Expected != nil) {
 				t.Errorf("what is expected is drawn: %v", got)
+			}
+			if got := len(s.QueryAll(`[data-plot][data-ink="3"]`)) == 1; got != (c.opts.Ink == design.OwedInk) {
+				t.Errorf("the line is drawn as a debt: %v", got)
 			}
 			if got := strings.Contains(s.Text(), "You owe"); got != !c.opts.OtherName.Zero() {
 				t.Errorf("the other line has its name: %v", got)
