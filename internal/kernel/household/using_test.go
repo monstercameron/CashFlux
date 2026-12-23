@@ -4,6 +4,7 @@ package household_test
 
 import (
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -86,6 +87,13 @@ func TestNobodyChosen(t *testing.T) {
 	}
 }
 
+// Of a PIN only its fingerprint is kept, with how it was made and a salt, and nothing beside them. Looking for the
+// digits of the PIN in it would fail by chance: a fingerprint can hold any four digits.
+var (
+	keptPIN  = regexp.MustCompile(`^argon2id\$2\$19456\$1\$[0-9a-f]{64}$`)
+	keptSalt = regexp.MustCompile(`^[0-9a-f]{32}$`)
+)
+
 func TestPINs(t *testing.T) {
 	h := open(t)
 	ctx := t.Context()
@@ -94,7 +102,7 @@ func TestPINs(t *testing.T) {
 	refused(t, h.SetPIN(ctx, "ana", "", "1234"), "pin pinSimple")
 	h.must(t, h.SetPIN(ctx, "ana", "", "4711"))
 	pins, _ := h.device.PINs()
-	if kept := pins["ana"]; !strings.HasPrefix(kept.Hash, "argon2") || kept.Salt == "" || strings.Contains(kept.Hash, "4711") {
+	if kept := pins["ana"]; !keptPIN.MatchString(kept.Hash) || !keptSalt.MatchString(kept.Salt) {
 		t.Errorf("kept %+v", kept)
 	}
 	details := func(id string) household.PersonDetails {
