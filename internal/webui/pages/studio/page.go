@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 
 // Package studio is the page where a household makes what CashFlux does not have by itself: tiles,
-// figures, workflows and pages. page.go holds the page, look.go what its address asks for, answer.go
-// what it says first, tiles.go, figures.go and figureform.go the views, maker.go and fields.go the
-// form of a tile, tile.go, chart.go and values.go how a tile is drawn, here and on every board, and
-// the copy files the wording.
+// figures and pages. page.go holds the page, look.go what its address asks for, answer.go what it
+// says first, samples.go the finished tiles to start from, tiles.go and gallery.go the household's
+// own, maker.go and fields.go the form of a tile, counts.go what a tile counts and leaves out,
+// figures.go and figureform.go the figures, pagelist.go the pages, tile.go, evidence.go, chart.go and
+// values.go how a tile is drawn, here and on every board, and the copy files the wording.
 package studio
 
 import (
@@ -13,30 +14,51 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/kernel/pages"
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
+// Areas are what the page works with. Without Pages it leaves that view out.
+type Areas struct {
+	Made  studio.API
+	Pages pages.API
+	// Picture reads a picture from the household's files. Without it a tile only says what it shows.
+	Picture Picture
+}
+
+// Picture reads a file by its id.
+type Picture func(ctx context.Context, fileID string) (design.PickedFile, error)
+
 // page is the page while it is open.
 type page struct {
-	area    studio.API
+	Areas
 	rc      *router.Context
 	at      rx.Getter[address]
 	tiles   *design.Data[studio.Page]
 	figures *design.Data[studio.Figures]
-	do      *design.Command
+	// own are the pages of the household, or nil without that view.
+	own *design.Data[pages.List]
+	do  *design.Command
+	// phone reports that there is no room for pictures of the tiles.
+	phone rx.Getter[bool]
 }
 
-// Page returns the page on the studio area.
-func Page(area studio.API) router.PageFunc {
+// Page returns the page on the areas.
+func Page(areas Areas) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &page{area: area, rc: rc, at: at(rc), do: design.NewCommand(ctx)}
-		p.tiles = design.Read(ctx, area.Page)
-		p.figures = design.ReadBy(ctx, rx.At(rc.Query, searchKey), area.Figures)
+		p := &page{Areas: areas, rc: rc, at: at(rc), do: design.NewCommand(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD)}
+		p.tiles = design.Read(ctx, areas.Made.Page)
+		p.figures = design.ReadBy(ctx, rx.At(rc.Query, design.SearchKey), areas.Made.Figures)
+		if areas.Pages != nil {
+			p.own = design.Read(ctx, areas.Pages.List)
+		}
 		making := func(t *rx.Track) bool { return p.at(t).making() }
 		add := widgets.Action{ID: "add", OnClick: p.add, Label: kit.Fn(func(t *rx.Track) string {
 			return kit.Msg("web.studio.add." + p.at(t).view).Resolve(ctx)
@@ -50,9 +72,16 @@ func Page(area studio.API) router.PageFunc {
 				}},
 				Title:    kit.Msg("web.studio.title"),
 				Main:     &add,
-				MainWhen: func(t *rx.Track) bool { return p.canAdd(t) && !making(t) },
+				MainWhen: func(t *rx.Track) bool { return p.canEdit(t) && !making(t) },
 				More:     p.more(),
 				ViewOnly: func(t *rx.Track) bool { return p.tiles.Ready(t) && !p.canEdit(t) },
+				// Whoever comes back from a tile goes on at the top.
+				Step: func(t *rx.Track) string {
+					if making(t) {
+						return "making"
+					}
+					return "tiles"
+				},
 				Opening: func(t *rx.Track) *design.Opening {
 					if making(t) {
 						return nil
@@ -67,15 +96,6 @@ func Page(area studio.API) router.PageFunc {
 }
 
 func (p *page) canEdit(t *rx.Track) bool { made, _ := p.tiles.Get(t); return made.CanEdit }
-
-// canAdd reports that the head has the button. An empty view has it in its middle.
-func (p *page) canAdd(t *rx.Track) bool {
-	made, _ := p.tiles.Get(t)
-	if p.at(t).view == figuresView {
-		return made.CanEdit
-	}
-	return made.CanEdit && len(made.Tiles) > 0
-}
 
 func (p *page) add() { p.goTo(address{view: p.at(rx.Untracked()).view, open: design.OpenNew}) }
 
@@ -95,16 +115,19 @@ func (p *page) views(ctx context.Context) h.Node {
 	tab := func(id string, body func(context.Context) h.Node) widgets.Tab {
 		return widgets.Tab{ID: id, Label: kit.Msg("web.studio.view." + id), Body: body}
 	}
-	return widgets.Tabs(ctx, widgets.TabsOpts{
-		Common: kit.Common{ID: "view"}, Label: kit.Msg("web.studio.view"), Value: chosen,
-		Tabs: []widgets.Tab{tab(tilesView, p.tileList), tab(figuresView, p.figureList)},
+	tabs := []widgets.Tab{tab(tilesView, p.tileView), tab(figuresView, p.figureList)}
+	if p.own != nil {
+		tabs = append(tabs, tab(pagesView, p.pageList))
+	}
+	return design.Tabs(ctx, widgets.TabsOpts{
+		Common: kit.Common{ID: "view"}, Label: kit.Msg("web.studio.view"), Value: chosen, Tabs: tabs,
 		OnChange: func(view string) {
 			p.rc.Navigate(address{view: view}.href(), router.WithReplace(), router.WithScroll(false))
 		},
 	})
 }
 
-// drawer shows what stands beside the page: what a tile can start with, a figure or its form.
+// drawer shows what stands beside the page: what a tile can start with, a figure or a form.
 func (p *page) drawer(ctx context.Context) h.Node {
 	return design.Drawer(ctx, design.DrawerOpts{
 		Key:   func(t *rx.Track) string { return p.at(t).drawer() },
@@ -112,6 +135,8 @@ func (p *page) drawer(ctx context.Context) h.Node {
 		Close: p.close,
 		Title: func(key string) kit.Text {
 			switch asked := addressOf(key); {
+			case asked.view == pagesView:
+				return kit.Msg("web.studio.page.new")
 			case asked.view != figuresView:
 				return kit.Msg("web.studio.new")
 			case asked.open == design.OpenNew:
@@ -123,6 +148,10 @@ func (p *page) drawer(ctx context.Context) h.Node {
 		},
 		Body: func(ctx context.Context, key string, _ func()) h.Node {
 			switch asked := addressOf(key); {
+			case asked.view == pagesView && p.own != nil && asked.open == design.OpenNew:
+				return p.pageForm(ctx)
+			case asked.view == pagesView:
+				return design.Gone(ctx, p.close)
 			case asked.view != figuresView:
 				return p.starts(ctx, asked)
 			case asked.open == design.OpenNew || asked.edit != "":

@@ -4,7 +4,6 @@ package studio
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -33,6 +32,31 @@ func valueText(ctx context.Context, value studio.Value) string {
 	return numberText(ctx, value.Hundredths)
 }
 
+// shortPercents writes two percentages without decimals, unless they would then look the same.
+func shortPercents(ctx context.Context, a, b studio.Value) (first, last string) {
+	short := func(value studio.Value) string {
+		half := int64(50)
+		if value.Hundredths < 0 {
+			half = -half
+		}
+		value.Hundredths = (value.Hundredths + half) / 100 * 100
+		return i18n.T(ctx, "web.studio.percent", i18n.Str("number", numberText(ctx, value.Hundredths)))
+	}
+	if first, last = short(a), short(b); first == last {
+		return valueText(ctx, a), valueText(ctx, b)
+	}
+	return first, last
+}
+
+// sumText writes a figure and beside it what it leaves out, so that a sum that is not complete never
+// looks like one that is.
+func sumText(ctx context.Context, value studio.Value, missing []string) string {
+	if len(missing) == 0 {
+		return valueText(ctx, value)
+	}
+	return i18n.T(ctx, "web.studio.part", i18n.Str("value", valueText(ctx, value)), i18n.Str("currencies", strings.Join(missing, ", ")))
+}
+
 // numberText writes a number that is kept in hundredths, without zeros at its end.
 func numberText(ctx context.Context, hundredths int64) string {
 	return decimalText(ctx, plotHundredths(hundredths))
@@ -50,26 +74,12 @@ func labelText(ctx context.Context, label studio.Label) string {
 	if label.Code == "" {
 		return label.Text
 	}
-	return wording(ctx, label.Code, label.Args...)
-}
-
-// explained are the problems that stand on the page while somebody types, with wording of its own.
-var explained = map[string]string{
-	studio.ProblemFormula: "formula", studio.ProblemUnknown: "unknown", studio.ProblemMixed: "mixed",
-	studio.ProblemZero: "zero", studio.ProblemCircle: "circle",
+	return design.Wording(ctx, label.Code, label.Args...)
 }
 
 func problemText(ctx context.Context, problem *kernel.Problem) string {
 	if problem == nil {
 		return ""
 	}
-	key, ok := explained[problem.Code]
-	if !ok {
-		return wording(ctx, problem.Code, problem.Args...)
-	}
-	var names []string
-	for _, arg := range problem.Args {
-		names = append(names, fmt.Sprint(arg))
-	}
-	return i18n.T(ctx, "web.studio.problem."+key, i18n.Str("name", strings.Join(names, ", ")))
+	return design.Wording(ctx, problem.Code, problem.Args...)
 }

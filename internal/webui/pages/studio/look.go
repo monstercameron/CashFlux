@@ -36,6 +36,8 @@ type address struct {
 	open, edit string
 	// from, figure and place are what a new record starts with.
 	from, figure, place string
+	// search is what the figures were searched for, so that it is still there when a drawer closes.
+	search string
 }
 
 func at(rc *router.Context) rx.Getter[address] {
@@ -43,7 +45,7 @@ func at(rc *router.Context) rx.Getter[address] {
 }
 
 func read(word func(string) string) address {
-	out := address{view: word(viewKey), open: word(design.OpenKey), edit: word(editKey), from: word(fromKey), figure: word(figureKey), place: word(placeKey)}
+	out := address{view: word(viewKey), open: word(design.OpenKey), edit: word(editKey), from: word(fromKey), figure: word(figureKey), place: word(placeKey), search: word(design.SearchKey)}
 	if out.view == "" {
 		out.view = tilesView
 	}
@@ -58,15 +60,16 @@ func (a address) drawer() string {
 	if a.making() || a.open == "" && a.edit == "" {
 		return ""
 	}
+	a.search = "" // it is about the list
 	return a.words().Encode()
 }
 
 func (a address) words() url.Values {
 	out := url.Values{}
 	for word, value := range map[string]string{
-		viewKey: a.view, design.OpenKey: a.open, editKey: a.edit, fromKey: a.from, figureKey: a.figure, placeKey: a.place,
+		viewKey: a.view, design.OpenKey: a.open, editKey: a.edit, fromKey: a.from, figureKey: a.figure, placeKey: a.place, design.SearchKey: a.search,
 	} {
-		if value != "" && value != tilesView {
+		if value != "" && (word != viewKey || value != tilesView) {
 			out.Set(word, value)
 		}
 	}
@@ -84,12 +87,19 @@ func addressOf(name string) address {
 	return read(words.Get)
 }
 
-func newTile(from string) address    { return address{edit: design.OpenNew, from: from} }
-func changeTile(id string) address   { return address{edit: id} }
+func newTile(from string) address  { return address{edit: design.OpenNew, from: from} }
+func changeTile(id string) address { return address{edit: id} }
+func newFlow(from string) address {
+	return address{view: workflowsView, open: design.OpenNew, from: from}
+}
+func showFlow(id string) address     { return address{view: workflowsView, open: id} }
 func showFigure(name string) address { return address{view: figuresView, open: name} }
 
 // go follows an address without moving the page.
 func (p *page) goTo(to address) { p.rc.Navigate(to.href(), router.WithScroll(false)) }
 
 // close leaves the drawer or the maker and stays in the view.
-func (p *page) close() { p.goTo(address{view: p.at(rx.Untracked()).view}) }
+func (p *page) close() {
+	now := p.at(rx.Untracked())
+	p.goTo(address{view: now.view, search: now.search})
+}

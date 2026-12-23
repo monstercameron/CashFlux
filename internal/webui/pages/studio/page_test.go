@@ -6,21 +6,30 @@ package studio_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/testkit"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/studio"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
 
 func open(t *testing.T, area studio.API, address string) *webuitest.Screen {
 	t.Helper()
-	return webuitest.New(t).Open(t, "/studio", address, page.Page(area), page.Copy)
+	return webuitest.New(t).Open(t, "/studio", address, page.Page(page.Areas{Made: area, Pages: &somePages{}}), page.Copy)
 }
 
 func has(s *webuitest.Screen, text string) func() bool {
@@ -65,6 +74,128 @@ func TestAnswerAndTiles(t *testing.T) {
 	}
 }
 
+// tileOf returns the tile of a board with this id.
+func tileOf(t *testing.T, s *webuitest.Screen, id string) *testkit.TestEl {
+	t.Helper()
+	found := s.QueryAll(`[data-tile="` + id + `"]`)
+	if len(found) != 1 {
+		t.Fatalf("%d tiles are called %s", len(found), id)
+	}
+	return found[0]
+}
+
+func TestGallery(t *testing.T) {
+	s := open(t, page.Example(), "/studio")
+	s.WaitFor("the answer", has(s, "You have made 13 tiles."))
+	for id, want := range map[string][]string{
+		"eating-out": {"Eating out left", "$41.20 for 9 more days", "On Home", "Make a copy"},
+		"trip-money": {"$1,840.50 spent so far, without CHF", "CHF has no exchange rate."},
+		"where":      {"Rent is the largest part"},
+		"large":      {"Hotel Miradouro", "Swiss rail pass", "16 more are not shown"},
+		"broken":     {"It uses a figure that is gone."},
+		"gone":       {"What it was about has been deleted."},
+		"nothing":    {"Nothing to show yet."},
+		"orders":     {"Orders 38"},
+		"worth":      {"Up $214,500"},
+	} {
+		for _, text := range want {
+			if got := tileOf(t, s, id).Text(); !strings.Contains(got, text) {
+				t.Errorf("%s does not say %q but %q", id, text, got)
+			}
+		}
+	}
+	if strings.Contains(tileOf(t, s, "large").Text(), "Greenfield Market") {
+		t.Error("a small picture of a list shows all of it")
+	}
+	link := s.QueryAll(`[aria-label="Change Trip money"]`)
+	if len(link) != 1 {
+		t.Fatalf("%d links lead to the form", len(link))
+	}
+	if href, _ := link[0].Attr("href"); href != "/studio?edit=trip-money" {
+		t.Errorf("it leads to %s", href)
+	}
+}
+
+// On a phone the tiles are a list. A row whose trouble stands above the list only leads there.
+func TestOnAPhone(t *testing.T) {
+	window := observers.NewMocks()
+	window.SetMediaQuery(ds.BelowMD, true)
+	build := page.Page(page.Areas{Made: page.Example()})
+	s := webuitest.New(t).Open(t, "/studio", "/studio", func(ctx context.Context, rc *router.Context) h.Node {
+		return build(observers.WithMocks(ctx, window), rc)
+	}, page.Copy)
+	s.WaitFor("the answer", has(s, "You have made 13 tiles."))
+	if len(s.QueryAll("[data-tile]")) > 0 {
+		t.Error("a phone has the gallery")
+	}
+	if !strings.Contains(s.Text(), "$1,840.50 without CHF") {
+		t.Error("a sum that is not complete looks like one that is")
+	}
+	for _, id := range []string{"trip-money", "gone", "broken"} {
+		if len(s.QueryAll(`a[href="/studio#need-`+id+`"]`)) != 1 || len(s.QueryAll("#need-"+id)) != 1 {
+			t.Errorf("the row of %s does not lead to what is wrong", id)
+		}
+	}
+	if strings.Contains(s.Text(), "It uses a figure that is gone.") {
+		t.Error("the list repeats what stands above it")
+	}
+}
+
+// many has more tiles that do not work than fit above the list.
+type many struct{ studio.API }
+
+func (m many) Page(ctx context.Context) (studio.Page, error) {
+	out, err := m.API.Page(ctx)
+	slices.Reverse(out.Troubles)
+	out.Troubles = append([]studio.Trouble{{Kind: studio.GoneFigure, ID: "a", Title: "A", Figure: true}, {Kind: studio.GoneFigure, ID: "b", Title: "B", Figure: true}}, out.Troubles...)
+	return out, err
+}
+
+func TestMoreTroubleThanFits(t *testing.T) {
+	window := observers.NewMocks()
+	window.SetMediaQuery(ds.BelowMD, true)
+	build := page.Page(page.Areas{Made: many{page.Example()}})
+	s := webuitest.New(t).Open(t, "/studio", "/studio", func(ctx context.Context, rc *router.Context) h.Node {
+		return build(observers.WithMocks(ctx, window), rc)
+	}, page.Copy)
+	s.WaitFor("the answer", has(s, "You have made 13 tiles."))
+	marks := slices.DeleteFunc(s.QueryAll("a[href]"), func(link *testkit.TestEl) bool {
+		href, _ := link.Attr("href")
+		return !strings.HasPrefix(href, "/studio#need-")
+	})
+	if len(marks) != 1 {
+		t.Errorf("%d rows lead to the lines above the list", len(marks))
+	}
+	if !strings.Contains(s.Text(), "What it was about has been deleted.") {
+		t.Error("a tile that does not work says nowhere why")
+	}
+}
+
+// halfBroken cannot read one of the tiles.
+type halfBroken struct{ studio.API }
+
+func (b halfBroken) Tile(ctx context.Context, id string, view studio.View) (studio.Shown, error) {
+	if id == "house" {
+		return studio.Shown{}, errors.New("no such table")
+	}
+	return b.API.Tile(ctx, id, view)
+}
+
+// Other pages put these tiles on their boards.
+func TestTileOnABoard(t *testing.T) {
+	draw := page.Tile(halfBroken{page.Example()}, nil)
+	s := webuitest.New(t).Open(t, "/", "/", func(ctx context.Context, _ *router.Context) h.Node {
+		return design.Board(ctx, design.BoardOpts{Label: kit.Lit("Tiles"), Tile: draw, Tiles: rx.Const([]design.Placed{
+			{ID: "house", Size: design.TileHalf}, {ID: "trip-money", Size: design.TileSmall}, {ID: "broken", Size: design.TileSmall},
+		})})
+	}, page.Copy)
+	s.WaitFor("a figure", func() bool {
+		return strings.Contains(tileOf(t, s, "trip-money").Text(), "$1,840.50 spent so far, without CHF")
+	})
+	s.WaitFor("what is wrong", func() bool { return strings.Contains(tileOf(t, s, "broken").Text(), "Change in Studio") })
+	s.WaitFor("a way to try again", func() bool { return strings.Contains(tileOf(t, s, "house").Text(), "Try again") })
+}
+
 // nothing has no tiles and no figures of its own.
 type nothing struct {
 	studio.API
@@ -77,7 +208,8 @@ func (n nothing) Page(context.Context) (studio.Page, error) {
 
 func TestEmpty(t *testing.T) {
 	s := open(t, nothing{page.Example(), true}, "/studio")
-	s.WaitFor("the invitation", has(s, "Show what matters to you"))
+	s.WaitFor("what will be here", has(s, "Your tiles will stand here"))
+	s.WaitFor("a finished tile with a figure of theirs", has(s, "a day until the end of the month"))
 	s.Press("button", "Add tile")
 	s.WaitFor("what to start with", has(s, "Ready to use"))
 }
@@ -143,21 +275,34 @@ func TestGone(t *testing.T) {
 	}
 }
 
-// late has a tile that somebody else saved in the meantime.
-type late struct{ studio.API }
+// late has a tile that somebody else changes just before it is saved for the first time.
+type late struct {
+	studio.API
+	changed bool
+}
 
-func (late) EditTile(context.Context, studio.Edit) (kernel.Receipt, error) {
-	return kernel.Receipt{}, kernel.ErrConflict
+func (l *late) EditTile(ctx context.Context, edit studio.Edit) (kernel.Receipt, error) {
+	if !l.changed {
+		l.changed = true
+		theirs := edit
+		theirs.Title, theirs.Text = "Packing list for five", "Sun cream"
+		if receipt, err := l.API.EditTile(ctx, theirs); err != nil {
+			return receipt, err
+		}
+	}
+	return l.API.EditTile(ctx, edit)
 }
 
 func TestConflict(t *testing.T) {
-	s := open(t, late{page.Example()}, "/studio?edit=note")
+	s := open(t, &late{API: page.Example()}, "/studio?edit=note")
 	s.Fill("Title", "What to pack")
 	s.Press("button", "Save tile")
-	s.WaitFor("the reason", has(s, "Someone changed this while you were editing."))
+	s.WaitFor("both versions", has(s, "Packing list for five"))
 	if typed := s.Field("Title").Value(); typed != "What to pack" {
 		t.Error("what was typed is lost")
 	}
+	s.Press("button", "Use mine")
+	s.WaitFor("the list with it", func() bool { return has(s, "You have made 13 tiles.")() && has(s, "What to pack")() })
 }
 
 func TestFigures(t *testing.T) {
@@ -182,11 +327,15 @@ func TestAddFigure(t *testing.T) {
 	s := open(t, page.Example(), "/studio?view=figures&open=new")
 	s.Fill("Name", "Left over")
 	s.Fill("Formula", "income - rent")
-	s.WaitFor("the unknown name", has(s, "No figure is called rent."))
+	s.WaitFor("the unknown name", has(s, "There is no figure called “rent”."))
 	s.Fill("Formula", "income - days_left")
-	s.WaitFor("the mix", has(s, "An amount and a number cannot be added or compared."))
+	s.WaitFor("the mix", has(s, "An amount and a number can't be added or compared."))
 	s.Fill("Formula", "income - spending")
 	s.WaitFor("the result", has(s, "Now it is $1,627.62."))
+	s.Fill("Formula", "trip_money")
+	s.WaitFor("a sum that is not complete", has(s, "Now it is $1,840.50 without CHF."))
+	s.Fill("Formula", "income - spending")
+	s.WaitFor("the result again", has(s, "Now it is $1,627.62."))
 	s.Press("button", "Save figure")
 	s.WaitFor("the figure", has(s, "Left over"))
 }
@@ -194,7 +343,7 @@ func TestAddFigure(t *testing.T) {
 func TestTilesShowWhatIsWrong(t *testing.T) {
 	for id, want := range map[string]string{
 		"gone": "What it was about has been deleted.", "broken": "It uses a figure that is gone.", "nothing": "Nothing to show yet.",
-		"trip-money": "Without CHF", "house": "40% of $120,000", "orders": "Orders 38", "large": "14 more are not shown", "where": "Rent is the largest part",
+		"trip-money": "spent so far, without CHF", "house": "40% of $120,000", "orders": "Orders 38", "large": "14 more are not shown", "where": "Rent is the largest part",
 		"months": "was the highest", "worth": "Up $214,500", "month": "26.1%",
 	} {
 		s := open(t, page.Example(), "/studio?edit="+id)

@@ -77,7 +77,7 @@ func exampleTiles() []studio.Edit {
 		{ID: "trip-money", Title: "Trip money", Kind: studio.Figure, Width: studio.Small, Places: trip, Lines: line("trip_money", "spent so far")},
 		{ID: "gone", Title: "Payments with the old travel card", Kind: studio.Records, Places: trip, List: studio.List{Of: studio.Transactions, AccountID: "gone", Rows: 5}},
 		{ID: "broken", Title: "Kept of each order", Kind: studio.Figure, Width: studio.Small, Places: side, Lines: line("per_order", "")},
-		{ID: "large", Title: "Largest payments this month, without rent and transfers", Kind: studio.Records, List: studio.List{Of: studio.Transactions, Order: studio.Largest, Rows: 5}},
+		{ID: "large", Title: "Largest payments this month, without rent and transfers", Kind: studio.Records, List: studio.List{Of: studio.Transactions, Only: studio.Spent, Order: studio.Largest, Rows: 5}},
 		{ID: "orders", Title: "Orders of the shop", Kind: studio.Table, Places: side, File: studio.File{ID: "orders-file"}},
 		{ID: "note", Title: "Packing list", Kind: studio.Note, Text: "We have {{trip_money}} so far.\n\n# Still to buy\n\n- Sun cream\n- A plug for [Portugal](https://www.visitportugal.com)"},
 		{ID: "nothing", Title: "Payments in cash", Kind: studio.Records, Places: trip, List: studio.List{Of: studio.Transactions, Tag: "cash", Rows: 3}},
@@ -156,7 +156,7 @@ func (e *example) showLines(out *studio.Shown, d studio.Draft) {
 			return
 		}
 		out.Missing = append(out.Missing, now.Missing...)
-		shown := studio.LineShown{Label: now.Parts[0].Title, Value: *now.Value, Below: e.words(line.Below)}
+		shown := studio.LineShown{Label: now.Parts[0].Title, Value: *now.Value, Missing: now.Missing, Below: e.words(line.Below)}
 		if target := e.check(line.Target); target.Value != nil {
 			shown.Target, shown.Used = target.Value, 40
 		}
@@ -264,7 +264,7 @@ func (e *example) check(formula string) studio.Checked {
 		}
 		if at := e.figure(part); at >= 0 {
 			figure := e.figures[at]
-			out.Parts = append(out.Parts, studio.FigurePart{Name: figure.Name, Title: figure.Title, Value: figure.Value})
+			out.Parts = append(out.Parts, studio.FigurePart{Name: figure.Name, Title: figure.Title, Value: figure.Value, Missing: figure.Missing})
 			out.Missing = append(out.Missing, figure.Missing...)
 			if figure.Problem != nil {
 				return studio.Checked{Problem: figure.Problem}

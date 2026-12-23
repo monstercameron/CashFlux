@@ -5,6 +5,7 @@ package studio
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -19,17 +20,25 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// figureList is every figure by subject, the household's own first. There are hundreds, so the
-// others are folded until somebody searches or looks.
+// figureList is every figure by subject, the household's own first. There are hundreds, so all but the
+// first subject are folded until somebody searches or looks.
 func (p *page) figureList(ctx context.Context) h.Node {
 	open := rx.NewEqual(map[string]bool{}, func(a, b map[string]bool) bool { return false })
 	folded := func(t *rx.Track, subject studio.Subject, searching bool) bool {
 		if choice, chosen := open.Get(t)[string(subject)]; chosen {
 			return !choice
 		}
-		return subject != studio.Yours && !searching
+		made, _ := p.tiles.Get(t)
+		first := studio.Yours
+		if made.OwnFigures == 0 {
+			first = studio.Money
+		}
+		return subject != first && !searching
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+		func(ctx context.Context) h.Node {
+			return design.Filters(ctx, p.rc, design.FiltersOpts{Search: kit.Msg("web.studio.figures.search"), KeepSearch: true})
+		},
 		func(ctx context.Context) h.Node {
 			return design.Load(ctx, design.LoadOpts[studio.Figures]{
 				Data: p.figures, Lines: 8,
@@ -39,12 +48,12 @@ func (p *page) figureList(ctx context.Context) h.Node {
 					return design.Rows(ctx, design.RowsOpts{
 						Label: kit.Msg("web.studio.view.figures"),
 						Groups: func(t *rx.Track) []design.Group {
-							searching := p.rc.Query(t, searchKey) != ""
+							searching := p.rc.Query(t, design.SearchKey) != ""
 							var groups []design.Group
 							for _, group := range found(t).Groups {
 								groups = append(groups, design.Group{
 									ID: string(group.Subject), Title: i18n.T(ctx, "web.studio.subject."+string(group.Subject)),
-									Count: len(group.Figures), Rows: figureRows(ctx, group.Figures), Folded: folded(t, group.Subject, searching),
+									Count: len(group.Figures), Rows: figureRows(ctx, group.Figures, p.at(t).search), Folded: folded(t, group.Subject, searching),
 								})
 							}
 							return groups
@@ -67,11 +76,11 @@ func (p *page) figureList(ctx context.Context) h.Node {
 	}})
 }
 
-func figureRows(ctx context.Context, figures []studio.FigureRow) []design.Row {
+func figureRows(ctx context.Context, figures []studio.FigureRow, search string) []design.Row {
 	rows := make([]design.Row, len(figures))
 	for i, figure := range figures {
 		row := design.Row{
-			ID: figure.Name, Title: labelText(ctx, figure.Title), Href: showFigure(figure.Name).href(), Detail: labelText(ctx, figure.About),
+			ID: figure.Name, Title: labelText(ctx, figure.Title), Href: address{view: figuresView, open: figure.Name, search: search}.href(), Detail: aboutOf(ctx, figure),
 			Reading: readingOf(ctx, figure),
 		}
 		switch {
@@ -85,6 +94,14 @@ func figureRows(ctx context.Context, figures []studio.FigureRow) []design.Row {
 		rows[i] = row
 	}
 	return rows
+}
+
+// aboutOf explains a figure. One of the household's own that nobody explained says so.
+func aboutOf(ctx context.Context, figure studio.FigureRow) string {
+	if about := labelText(ctx, figure.About); about != "" || !figure.Own {
+		return about
+	}
+	return i18n.T(ctx, "web.studio.figure.noAbout")
 }
 
 func readingOf(ctx context.Context, figure studio.FigureRow) string {
@@ -105,7 +122,7 @@ func (p *page) read(name string) func(context.Context) (opened, error) {
 		if name == "" || name == design.OpenNew {
 			return opened{}, nil
 		}
-		details, err := p.area.Figure(ctx, name)
+		details, err := p.Made.Figure(ctx, name)
 		if errors.Is(err, kernel.ErrNotFound) {
 			return opened{missing: true}, nil
 		}
@@ -128,7 +145,7 @@ func (p *page) figure(ctx context.Context, name string) h.Node {
 
 func (p *page) figureRecord(ctx context.Context, now rx.Getter[opened]) h.Node {
 	first := now(rx.Untracked())
-	shown := recordOpts{Close: p.close, Answer: func(t *rx.Track) []design.Sentence { return figureAnswer(ctx, now(t).FigureRow) }}
+	shown := design.RecordOpts{Close: p.close, Answer: func(t *rx.Track) []design.Sentence { return figureAnswer(ctx, now(t).FigureRow) }}
 	if first.CanEdit {
 		shown.Main = &widgets.Action{ID: "tile", Label: kit.Msg("web.studio.figure.tile"), Href: address{edit: design.OpenNew, figure: first.Name}.href()}
 		if first.Own {
@@ -138,21 +155,24 @@ func (p *page) figureRecord(ctx context.Context, now rx.Getter[opened]) h.Node {
 		}
 	}
 	about := func(t *rx.Track) string { return labelText(ctx, now(t).About) }
-	shown.Sections = []section{
-		{Title: kit.Msg("web.studio.figure.how"), Body: func(ctx context.Context) h.Node {
-			return h.Fragment(
-				h.If(func(t *rx.Track) bool { return about(t) != "" }, func(context.Context) h.Node { return h.P(ds.Prose, h.Text(about)) }),
-				h.If(func(t *rx.Track) bool { return now(t).Formula != "" }, func(context.Context) h.Node {
-					return h.P(ds.Prose, h.Code(h.Text(func(t *rx.Track) string { return now(t).Formula })))
-				}),
-				partRows(ctx, func(t *rx.Track) []studio.FigurePart { return now(t).Parts }))
+	made := func(t *rx.Track) bool { return now(t).Formula != "" }
+	shown.Sections = []design.Section{
+		{Title: kit.Msg("web.studio.counts"), When: func(t *rx.Track) bool { return about(t) != "" }, Body: func(context.Context) h.Node {
+			return h.P(ds.Prose, h.Text(about))
 		}},
-		{Title: kit.Msg("web.studio.figure.used"), Body: func(ctx context.Context) h.Node { return useRows(ctx, now) }},
+		{Title: kit.Msg("web.studio.figure.how"), When: made, Body: func(ctx context.Context) h.Node {
+			return stacked(ctx,
+				func(context.Context) h.Node {
+					return h.P(ds.Prose, h.Code(h.Text(func(t *rx.Track) string { return now(t).Formula })))
+				},
+				func(ctx context.Context) h.Node { return p.partRows(ctx, now) })
+		}},
+		{Title: kit.Msg("web.studio.figure.used"), Body: func(ctx context.Context) h.Node { return p.useRows(ctx, now) }},
 		{Title: kit.Msg("web.studio.figure.name"), Body: func(context.Context) h.Node {
 			return h.P(ds.Prose, h.Code(h.Text(func(t *rx.Track) string { return now(t).Name })))
 		}},
 	}
-	return record(ctx, shown)
+	return design.Record(ctx, shown)
 }
 
 func figureAnswer(ctx context.Context, figure studio.FigureRow) []design.Sentence {
@@ -167,44 +187,65 @@ func figureAnswer(ctx context.Context, figure studio.FigureRow) []design.Sentenc
 	return out
 }
 
-// partRows are the figures inside a formula with their values. Without any it shows nothing.
-func partRows(ctx context.Context, parts rx.Getter[[]studio.FigurePart]) h.Node {
+// partRows are the figures inside a formula, each with its value and what it counts. Below them stand
+// the figures inside the household's own ones that nobody explained. Without any it shows nothing.
+func (p *page) partRows(ctx context.Context, now rx.Getter[opened]) h.Node {
+	parts := func(t *rx.Track) []studio.FigurePart { return now(t).Parts }
+	data := design.ReadBy(ctx, func(t *rx.Track) string { return now(t).Formula }, func(ctx context.Context, formula string) ([]counted, error) {
+		return p.countedBy(ctx, formula)
+	})
 	return h.If(func(t *rx.Track) bool { return len(parts(t)) > 0 }, func(ctx context.Context) h.Node {
 		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.figure.how"), Plain: true, Rows: func(t *rx.Track) []design.Row {
+			told, _ := data.Get(t)
 			var rows []design.Row
 			for _, part := range parts(t) {
 				row := design.Row{ID: part.Name, Title: labelText(ctx, part.Title), Detail: part.Name}
 				if part.Value != nil {
-					row.Reading = valueText(ctx, *part.Value)
+					row.Reading = sumText(ctx, *part.Value, part.Missing)
+				}
+				if i := slices.IndexFunc(told, func(one counted) bool { return one.id == part.Name }); i >= 0 {
+					row.Note = told[i].about
 				}
 				rows = append(rows, row)
+			}
+			for _, one := range told {
+				if !slices.ContainsFunc(rows, func(row design.Row) bool { return row.ID == one.id }) {
+					rows = append(rows, design.Row{ID: one.id, Title: one.title, Detail: one.id, Note: one.about})
+				}
 			}
 			return rows
 		}})
 	})
 }
 
-func useRows(ctx context.Context, now rx.Getter[opened]) h.Node {
+func (p *page) useRows(ctx context.Context, now rx.Getter[opened]) h.Node {
 	some := func(t *rx.Track) bool { return len(now(t).Used) > 0 }
 	return h.IfElse(some, func(ctx context.Context) h.Node {
 		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.figure.used"), Plain: true, Rows: func(t *rx.Track) []design.Row {
 			var rows []design.Row
 			for _, use := range now(t).Used {
-				rows = append(rows, design.Row{ID: string(use.Kind) + use.ID, Title: use.Title, Href: useHref(use), Detail: i18n.T(ctx, "web.studio.use."+string(use.Kind))})
+				rows = append(rows, design.Row{ID: string(use.Kind) + use.ID, Title: use.Title, Href: p.useHref(use), Detail: i18n.T(ctx, "web.studio.use."+string(use.Kind))})
 			}
 			return rows
 		}})
 	}, func(ctx context.Context) h.Node { return h.P(ds.Muted, kit.Msg("web.studio.figure.unused").Node(ctx)) })
 }
 
-func useHref(use studio.Use) string {
+func (p *page) useHref(use studio.Use) string {
 	switch use.Kind {
 	case studio.InTile:
 		return changeTile(use.ID).href()
 	case studio.InFigure:
 		return showFigure(use.ID).href()
-	case studio.InWorkflow:
-		return address{view: workflowsView, open: use.ID}.href()
+	case studio.InPage:
+		if p.own == nil {
+			return ""
+		}
+		for _, one := range p.own.Peek().Pages {
+			if one.ID == use.ID {
+				return pageHref(one.Slug)
+			}
+		}
 	}
-	return address{view: pagesView, open: use.ID}.href()
+	return "" // workflows have no view here yet
 }

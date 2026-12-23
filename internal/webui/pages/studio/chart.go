@@ -19,12 +19,32 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// chart draws what a tile shows over time or in shares.
-func chart(ctx context.Context, shown studio.Shown) h.Node {
+// chart draws what a tile shows over time or in shares. Whoever can open the tile can also have the
+// months as a table.
+func chart(ctx context.Context, shown studio.Shown, table bool) h.Node {
 	if len(shown.Slices) > 0 {
 		return shareBar(ctx, shown)
 	}
-	return monthBars(ctx, shown)
+	if past := course(shown); past != nil {
+		return design.Trend(ctx, design.TrendOpts{Title: kit.Lit(message(ctx, shown).String(ctx)), Past: rx.Const(past)})
+	}
+	return monthBars(ctx, shown, table)
+}
+
+// course is net worth from month to month, for a line. It is nil for what is drawn as bars: a sum of
+// each month, a figure that is no amount, and anything with a month that could not be worked out.
+func course(shown studio.Shown) []design.DayAmount {
+	if !shown.Link.Worth || shown.Says.Kind == "" || len(shown.Points) < 2 {
+		return nil
+	}
+	out := make([]design.DayAmount, len(shown.Points))
+	for i, point := range shown.Points {
+		if point.Value == nil || point.Value.Kind != studio.Amount {
+			return nil
+		}
+		out[i] = design.DayAmount{Day: point.Day, Amount: point.Value.Money}
+	}
+	return out
 }
 
 func shareBar(ctx context.Context, shown studio.Shown) h.Node {
@@ -40,7 +60,7 @@ func shareBar(ctx context.Context, shown studio.Shown) h.Node {
 }
 
 // monthBars has a bar for each month, or two for what came in and what was spent.
-func monthBars(ctx context.Context, shown studio.Shown) h.Node {
+func monthBars(ctx context.Context, shown studio.Shown, table bool) h.Node {
 	var labels []kit.Text
 	first := charts.Values{Key: "first", Name: kit.Lit(shown.Title), Slot: 8}
 	second := charts.Values{Key: "second", Name: kit.Msg("web.studio.chart.out"), Slot: 8}
@@ -58,7 +78,7 @@ func monthBars(ctx context.Context, shown studio.Shown) h.Node {
 		series = []charts.Values{first, second}
 	}
 	return charts.Bar(ctx, charts.BarOpts{
-		Common: kit.Common{AriaLabel: kit.Lit(shown.Title)}, DataToggle: true, Labels: rx.Const(labels), Series: rx.Const(series),
+		Common: kit.Common{AriaLabel: kit.Lit(shown.Title)}, DataToggle: table, Labels: rx.Const(labels), Series: rx.Const(series),
 		FormatValue: func(value float64) string { return plottedText(ctx, shown.Points, value) },
 	})
 }
@@ -85,7 +105,9 @@ func plottedText(ctx context.Context, points []studio.Point, value float64) stri
 			code := point.Value.Money.Currency
 			return design.AmountText(money.New(currency.MinorFromMajor(value, code), code))
 		case studio.Percent:
-			return i18n.T(ctx, "web.studio.percent", i18n.Str("number", decimalText(ctx, value)))
+			// The axis has room for as many characters as a label has, and "%" is wider than one. The
+			// word joiner takes no room itself (monstercameron/GoWebFrameWidgets#277).
+			return "\u2060" + i18n.T(ctx, "web.studio.percent", i18n.Str("number", decimalText(ctx, value)))
 		}
 		return decimalText(ctx, value)
 	}

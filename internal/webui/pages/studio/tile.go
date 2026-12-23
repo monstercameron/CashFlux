@@ -5,6 +5,7 @@ package studio
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -18,6 +19,17 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
+// source is where a tile gets what it shows. Without an area it is a picture of the tile, in which
+// nothing can be pressed.
+type source struct {
+	area    studio.API
+	picture Picture
+	// short leaves out the way to the page behind the tile.
+	short bool
+}
+
+func (p *page) source() source { return source{area: p.Made, picture: p.Picture} }
+
 // look is how a tile is drawn, wherever it stands.
 type look struct {
 	title kit.Text
@@ -27,8 +39,17 @@ type look struct {
 	body  func(context.Context) h.Node
 }
 
+// Tile returns how a board draws the tiles that were made here.
+func Tile(area studio.API, picture Picture) func(ctx context.Context, id string) design.Tile {
+	return func(ctx context.Context, id string) design.Tile {
+		data := design.Read(ctx, func(ctx context.Context) (studio.Shown, error) { return area.Tile(ctx, id, studio.View{}) })
+		look := source{area: area, picture: picture}.drawn(ctx, data, true)
+		return design.Tile{Title: look.title, Says: look.says, Empty: look.empty, Body: look.body}
+	}
+}
+
 // drawn is a tile on what the kernel says it shows. Only a saved tile has a way back to its form.
-func drawn(ctx context.Context, area studio.API, data *design.Data[studio.Shown], saved bool) look {
+func (s source) drawn(ctx context.Context, data *design.Data[studio.Shown], saved bool) look {
 	return look{
 		title: kit.Fn(design.Field(data, func(s studio.Shown) string { return s.Title })),
 		says:  design.Field(data, func(s studio.Shown) *design.Sentence { return says(ctx, s) }),
@@ -42,16 +63,25 @@ func drawn(ctx context.Context, area studio.API, data *design.Data[studio.Shown]
 		body: func(ctx context.Context) h.Node {
 			return design.Load(ctx, design.LoadOpts[studio.Shown]{Data: data, Lines: 3, View: func(ctx context.Context, shown rx.Getter[studio.Shown]) h.Node {
 				return h.Key(func(t *rx.Track) string { return shape(shown(t)) }, func(ctx context.Context, _ string) h.Node {
-					return evidence(ctx, area, shown(rx.Untracked()))
+					return s.evidence(ctx, shown(rx.Untracked()))
 				})
 			}})
 		},
 	}
 }
 
-// panel draws the tile by itself, while it is made.
-func (l look) panel(ctx context.Context) h.Node {
-	return widgets.Panel(ctx, widgets.PanelOpts{Title: l.title, HeadingLevel: 2, Body: func(ctx context.Context) h.Node {
+// still is a picture of a tile.
+func (s source) still(ctx context.Context, shown studio.Shown) look {
+	s.area = nil
+	return look{
+		title: kit.Lit(shown.Title), says: rx.Const(says(ctx, shown)), empty: rx.Const(emptyText(ctx, shown, false)),
+		body: func(ctx context.Context) h.Node { return s.evidence(ctx, shown) },
+	}
+}
+
+// panel draws the tile by itself, with its title as a heading of this level.
+func (l look) panel(ctx context.Context, level int) h.Node {
+	return widgets.Panel(ctx, widgets.PanelOpts{Title: l.title, HeadingLevel: level, Body: func(ctx context.Context) h.Node {
 		return h.Key(func(t *rx.Track) string { return emptyShape(ctx, l.empty(t)) }, func(ctx context.Context, _ string) h.Node {
 			if nothing := l.empty(rx.Untracked()); nothing != nil {
 				return widgets.EmptyState(ctx, *nothing)
@@ -83,8 +113,8 @@ func emptyShape(ctx context.Context, nothing *widgets.EmptyOpts) string {
 	return nothing.Title.Resolve(ctx)
 }
 
-// shape changes with anything a tile shows, so that it is drawn again only then.
-func shape(shown studio.Shown) string {
+// shape changes with anything in a tile or a draft, so that it is drawn or asked for again only then.
+func shape[T any](shown T) string {
 	text, _ := json.Marshal(shown)
 	return string(text)
 }
@@ -111,21 +141,37 @@ func says(ctx context.Context, shown studio.Shown) *design.Sentence {
 	switch {
 	case shown.Kind == studio.Figure && len(shown.Lines) == 1:
 		line := shown.Lines[0]
-		out := design.Say("web.studio.says.figure", design.Figure("value", valueText(ctx, line.Value), design.Plain), design.Word("below", wordsText(ctx, line.Below)))
+		value, below := design.Figure("value", valueText(ctx, line.Value), design.Plain), design.Word("below", wordsText(ctx, line.Below))
+		without := design.Word("currencies", strings.Join(line.Missing, ", "))
+		out := design.Say("web.studio.says.figure", value, below)
+		switch {
+		case len(line.Missing) == 0:
+		case below.Text == "":
+			out = design.Say("web.studio.part", value, without)
+		default:
+			out = design.Say("web.studio.says.part", value, below, without)
+		}
 		return &out
-	case shown.Kind == studio.Chart:
-		return message(ctx, shown.Says)
+	case shown.Kind == studio.Chart && course(shown) == nil: // a line says it itself
+		return message(ctx, shown)
 	}
 	return nil
 }
 
-func message(ctx context.Context, m studio.Message) *design.Sentence {
+func message(ctx context.Context, shown studio.Shown) *design.Sentence {
 	var out design.Sentence
+	m := shown.Says
 	value := design.Figure("value", valueText(ctx, m.Value), design.Plain)
 	change := design.Figure("change", valueText(ctx, m.Change), design.Plain)
 	switch m.Kind {
 	case studio.Rose, studio.Fell:
-		out = design.Say("web.studio.says."+string(m.Kind), change)
+		if out = design.Say("web.studio.says."+string(m.Kind), change); m.Change.Kind == studio.Percent {
+			// From 68% to 26% is 42 points, which nobody should read as 42%.
+			from, to := ends(shown.Points)
+			first, last := shortPercents(ctx, *from.Value, *to.Value)
+			out = design.Say("web.studio.says.went", design.Figure("from", first, design.Plain), design.Word("since", design.Month(from.Day)),
+				design.Figure("to", last, design.Plain), design.Word("month", design.Month(to.Day)))
+		}
 	case studio.Highest:
 		out = design.Say("web.studio.says.highest", design.Word("month", design.Month(m.Day)), value)
 	case studio.Leads:
@@ -136,6 +182,12 @@ func message(ctx context.Context, m studio.Message) *design.Sentence {
 		return nil
 	}
 	return &out
+}
+
+// ends are the first and the last month that could be worked out. A chart that rose or fell has both.
+func ends(points []studio.Point) (first, last studio.Point) {
+	known := slices.DeleteFunc(slices.Clone(points), func(p studio.Point) bool { return p.Value == nil })
+	return known[0], known[len(known)-1]
 }
 
 // wordsText is a text with its figures filled in, as plain text.

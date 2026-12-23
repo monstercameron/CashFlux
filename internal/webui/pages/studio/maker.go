@@ -5,6 +5,7 @@ package studio
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -12,6 +13,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -26,26 +28,74 @@ type sheet struct {
 	missing bool
 }
 
-// maker is where a tile is made or changed: what it looks like, and beside it what can be set.
+// maker is where a tile is made or changed: the household's tiles, the open one as it would look
+// now, and its settings.
 func (p *page) maker(ctx context.Context) h.Node {
+	// The settings own the draft and the canvas follows it. Nothing is drawn while there is none.
+	draft := rx.NewEqual(studio.Draft{}, func(a, b studio.Draft) bool { return reflect.DeepEqual(a, b) })
+	return design.Workbench(ctx, design.WorkbenchOpts{
+		List:        p.tileNames,
+		Canvas:      func(ctx context.Context) h.Node { return p.canvas(ctx, draft) },
+		Inspector:   func(ctx context.Context) h.Node { return p.inspector(ctx, draft) },
+		CanvasLabel: kit.Msg("web.studio.preview"), InspectorLabel: kit.Msg("web.studio.settings"),
+		Open: rx.Const(true), Back: kit.Msg("web.studio.back"), Close: p.close,
+	})
+}
+
+// tileNames leads from one tile to the next.
+func (p *page) tileNames(ctx context.Context) h.Node {
+	return design.Load(ctx, design.LoadOpts[studio.Page]{Data: p.tiles, Lines: 6, View: func(ctx context.Context, made rx.Getter[studio.Page]) h.Node {
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.view.tiles"), Title: kit.Msg("web.studio.view.tiles"), Limit: 12, Rows: func(t *rx.Track) []design.Row {
+			tiles, open := made(t).Tiles, p.at(t).edit
+			rows := make([]design.Row, len(tiles))
+			for i, tile := range tiles {
+				rows[i] = design.Row{ID: tile.ID, Title: tile.Title, Href: changeTile(tile.ID).href()}
+				if tile.ID == open {
+					rows[i].Detail = i18n.T(ctx, "web.studio.isOpen")
+				}
+			}
+			return rows
+		}})
+	}})
+}
+
+// canvas is the tile as it would look now, and what it counts.
+func (p *page) canvas(ctx context.Context, draft *rx.Signal[studio.Draft]) h.Node {
+	return h.Key(func(t *rx.Track) string { return draft.Get(t).ID }, func(ctx context.Context, id string) h.Node {
+		if id == "" {
+			return h.Fragment()
+		}
+		rested := rx.NewEqual(draft.Peek(), func(a, b studio.Draft) bool { return reflect.DeepEqual(a, b) })
+		rest := rx.Debounce(ctx, restBeforeTrying, func() { rested.Set(draft.Peek()) })
+		rx.WatchSync(ctx, func(t *rx.Track) { draft.Get(t); rest() })
+		shown := design.ReadBy(ctx, func(t *rx.Track) string { return shape(rested.Get(t)) }, func(ctx context.Context, _ string) (studio.Shown, error) {
+			return p.Made.Preview(ctx, rested.Peek(), studio.View{})
+		})
+		return stacked(ctx,
+			func(ctx context.Context) h.Node { return p.source().drawn(ctx, shown, false).panel(ctx, 2) },
+			func(ctx context.Context) h.Node {
+				return p.counts(ctx, func(t *rx.Track) string { return countedKey(rested.Get(t)) }, func(ctx context.Context) ([]counted, error) {
+					return p.countedIn(ctx, rested.Peek())
+				})
+			})
+	})
+}
+
+// inspector reads the tile that the address asks for and shows its settings.
+func (p *page) inspector(ctx context.Context, draft *rx.Signal[studio.Draft]) h.Node {
 	return h.Key(p.at, func(ctx context.Context, asked address) h.Node {
+		draft.Set(studio.Draft{})
 		data := design.Read(ctx, func(ctx context.Context) (sheet, error) { return p.sheet(ctx, asked) })
-		return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
-			func(ctx context.Context) h.Node {
-				return h.Div(kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "back"}, Label: kit.Msg("web.studio.back"), Variant: kit.Outline, OnClick: p.close}))
-			},
-			func(ctx context.Context) h.Node {
-				return design.Load(ctx, design.LoadOpts[sheet]{Data: data, Lines: 8, View: func(ctx context.Context, now rx.Getter[sheet]) h.Node {
-					form := now(rx.Untracked())
-					switch {
-					case form.missing:
-						return design.Gone(ctx, p.close)
-					case !form.CanEdit:
-						return p.preview(ctx, rx.Const(form.Draft))
-					}
-					return p.bench(ctx, form)
-				}})
-			},
+		return design.Load(ctx, design.LoadOpts[sheet]{Data: data, Lines: 8, View: func(ctx context.Context, now rx.Getter[sheet]) h.Node {
+			form := now(rx.Untracked())
+			if form.missing {
+				return design.Gone(ctx, p.close)
+			}
+			draft.Set(form.Draft)
+			if !form.CanEdit {
+				return h.P(ds.Muted, kit.Msg("web.studio.canLook").Node(ctx))
+			}
+			return p.settings(ctx, asked, form, draft)
 		}})
 	})
 }
@@ -56,7 +106,7 @@ func (p *page) sheet(ctx context.Context, asked address) (sheet, error) {
 	if asked.edit != design.OpenNew {
 		seed = studio.Seed{TileID: asked.edit}
 	}
-	form, err := p.area.Form(ctx, seed)
+	form, err := p.Made.Form(ctx, seed)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return sheet{missing: true}, nil
 	}
@@ -72,60 +122,52 @@ func (p *page) sheet(ctx context.Context, asked address) (sheet, error) {
 	return sheet{Form: form}, nil
 }
 
-// bench has the tile as it would look now, and its settings.
-func (p *page) bench(ctx context.Context, form sheet) h.Node {
-	var draft *validate.TypedForm[studio.Draft]
-	settings := func(ctx context.Context) h.Node {
-		return p.settings(ctx, form, func(model *validate.TypedForm[studio.Draft]) {
-			if draft == nil {
-				draft = model
-			}
-		})
-	}
-	// The settings own the draft, so they are made first although the tile stands before them.
-	made := settings(ctx)
-	return widgets.Grid(ctx, widgets.GridOpts{Columns: 2, Gap: widgets.GapLG, Items: []widgets.GridItem{
-		{Body: func(ctx context.Context) h.Node { return p.preview(ctx, draft.Value) }},
-		{Body: func(context.Context) h.Node { return made }},
-	}})
-}
-
-// preview draws the tile a moment after the last change. While the next one is worked out the one
-// before stays.
-func (p *page) preview(ctx context.Context, draft rx.Getter[studio.Draft]) h.Node {
-	version := rx.New(0)
-	rest := rx.Debounce(ctx, restBeforeTrying, func() { version.Update(func(n int) int { return n + 1 }) })
-	first := true
-	rx.WatchSync(ctx, func(t *rx.Track) {
-		draft(t)
-		if !first {
-			rest()
-		}
-		first = false
-	})
-	shown := design.ReadBy(ctx, version.Get, func(ctx context.Context, _ int) (studio.Shown, error) {
-		return p.area.Preview(ctx, draft(rx.Untracked()), studio.View{})
-	})
-	return h.Section(kit.Msg("web.studio.preview").Attr(ctx, "aria-label"), drawn(ctx, p.area, shown, false).panel(ctx))
-}
-
 // settings is the form of a tile. The fields are those of its kind.
-func (p *page) settings(ctx context.Context, form sheet, keep func(*validate.TypedForm[studio.Draft])) h.Node {
+func (p *page) settings(ctx context.Context, asked address, form sheet, draft *rx.Signal[studio.Draft]) h.Node {
+	followed := false
 	editor := design.EditorOpts[studio.Draft]{
 		Title: kit.Msg("web.studio.new"), Initial: form.Draft, Close: p.close, SaveLabel: kit.Msg("web.studio.save"), Saved: kit.Msg("web.studio.saved"),
-		Save: p.area.AddTile,
+		Save: p.Made.AddTile, History: true, Says: p.inWords,
 		Fields: func(model *validate.TypedForm[studio.Draft]) []widgets.FormField[studio.Draft] {
-			keep(model)
+			if !followed { // the first form is the one on the page
+				followed = true
+				rx.WatchSync(ctx, func(t *rx.Track) { draft.Set(model.Value(t)) })
+			}
 			return tileFields(ctx, model, form.Form)
 		},
 	}
-	if tileID := p.at(rx.Untracked()).edit; tileID != design.OpenNew {
+	if asked.edit != design.OpenNew {
 		editor.Title = kit.Msg("web.studio.tile.change")
-		editor.Save = func(ctx context.Context, draft studio.Draft) (kernel.Receipt, error) {
-			return p.area.EditTile(ctx, studio.Edit{Draft: draft, Stamp: form.Stamp})
+		editor.Save = p.replaces(form.Stamp)
+		editor.Reload = func(ctx context.Context) (studio.Draft, func(context.Context, studio.Draft) (kernel.Receipt, error), error) {
+			newest, err := p.Made.Form(ctx, studio.Seed{TileID: asked.edit})
+			return newest.Draft, p.replaces(newest.Stamp), err
 		}
 		editor.RemoveLabel, editor.Removed = kit.Msg("web.studio.remove"), kit.Msg("web.studio.deleted")
-		editor.Remove = func(ctx context.Context) (kernel.Receipt, error) { return p.area.RemoveTile(ctx, tileID) }
+		editor.Remove = func(ctx context.Context) (kernel.Receipt, error) { return p.Made.RemoveTile(ctx, asked.edit) }
 	}
 	return widgets.Panel(ctx, widgets.PanelOpts{Title: editor.Title, HeadingLevel: 2, Body: func(ctx context.Context) h.Node { return design.Editor(ctx, editor) }})
+}
+
+// replaces saves a tile over the one with this stamp.
+func (p *page) replaces(stamp kernel.Stamp) func(context.Context, studio.Draft) (kernel.Receipt, error) {
+	return func(ctx context.Context, draft studio.Draft) (kernel.Receipt, error) {
+		return p.Made.EditTile(ctx, studio.Edit{Draft: draft, Stamp: stamp})
+	}
+}
+
+// inWords says under the settings on a phone what the tile shows now, because the tile itself is on
+// the other side of the switch there.
+func (p *page) inWords(ctx context.Context, draft studio.Draft) ([]design.Sentence, error) {
+	if !p.phone(rx.Untracked()) {
+		return nil, nil
+	}
+	shown, err := p.Made.Preview(ctx, draft, studio.View{})
+	if err != nil || shown.Waiting || shown.Empty || shown.Trouble != nil {
+		return nil, err
+	}
+	if now := says(ctx, shown); now != nil {
+		return []design.Sentence{*now}, nil
+	}
+	return nil, nil
 }

@@ -13,13 +13,16 @@ var Copy = i18n.Catalog{Messages: messages(), Plurals: plurals}
 
 func messages() map[string]string {
 	out := maps.Clone(pageCopy)
-	for _, part := range []map[string]string{tileCopy, makerCopy, figureCopy} {
+	for _, part := range []map[string]string{tileCopy, makerCopy, countCopy, figureCopy, pagesCopy} {
 		maps.Copy(out, part)
 	}
 	return out
 }
 
 var plurals = map[string]i18n.PluralForms{
+	"web.studio.answer.wrong":   {One: "{count} thing you made needs a repair.", Other: "{count} things you made need a repair."},
+	"web.studio.answer.pages":   {One: "You have {count} page of your own.", Other: "You have {count} pages of your own."},
+	"web.studio.page.tiles":     {One: "{count} tile", Other: "{count} tiles"},
 	"web.studio.answer.tiles":   {One: "You have made {count} tile.", Other: "You have made {count} tiles."},
 	"web.studio.answer.used":    {One: "{count} of them is on Home or on a page.", Other: "{count} of them are on Home or on a page."},
 	"web.studio.answer.unused":  {One: "It is not on a page yet.", Other: "None of them is on a page yet."},
@@ -27,16 +30,32 @@ var plurals = map[string]i18n.PluralForms{
 	"web.studio.answer.figures": {One: "You have {count} figure of your own.", Other: "You have {count} figures of your own."},
 	"web.studio.tile.more":      {One: "{count} more is not shown.", Other: "{count} more are not shown."},
 	"web.studio.tile.missing":   {One: "Without {currencies}, which has no exchange rate.", Other: "Without {currencies}, which have no exchange rate."},
+	"web.studio.tile.rate":      {One: "{currencies} has no exchange rate.", Other: "{currencies} have no exchange rate."},
 	"web.studio.figure.uses":    {One: "Used in {count} place", Other: "Used in {count} places"},
 }
 
 var pageCopy = map[string]string{
-	"web.studio.title":          "Studio",
-	"web.studio.view":           "What you made",
-	"web.studio.view.tiles":     "Tiles",
-	"web.studio.view.figures":   "Figures",
+	"web.studio.title":        "Studio",
+	"web.studio.view":         "What you made",
+	"web.studio.view.tiles":   "Tiles",
+	"web.studio.view.figures": "Figures",
+	"web.studio.view.pages":   "Pages",
+
+	"web.studio.answer.can.tiles":   "Make your own tiles, figures and pages.",
+	"web.studio.answer.can.figures": "Look up any figure, or work out your own.",
+	"web.studio.answer.can.pages":   "Put the tiles for one subject on a page of its own.",
+	"web.studio.answer.counts":      "Each one says what it counts and what it leaves out.",
+
+	"web.studio.samples":        "Start from a finished tile",
+	"web.studio.samples.text":   "A tile is one thing to look at on Home or on a page of yours: a figure, a list, a chart or a note. These are finished, with your own figures in them. Pick one and change what you like.",
+	"web.studio.samples.pick":   "Finished tiles",
+	"web.studio.samples.use":    "Change and keep it",
+	"web.studio.samples.use.of": "Change and keep it: {name}",
+	"web.studio.samples.more":   "More to start with",
+
 	"web.studio.add.tiles":      "Add tile",
 	"web.studio.add.figures":    "Add figure",
+	"web.studio.add.pages":      "Add page",
 	"web.studio.more.fields":    "Your own fields",
 	"web.studio.more.files":     "Files",
 	"web.studio.more.assistant": "Ask the assistant",
@@ -45,12 +64,14 @@ var pageCopy = map[string]string{
 	"web.studio.need.record":  "{name} is about something that was deleted.",
 	"web.studio.need.rate":    "{name} needs an exchange rate for {currencies}.",
 	"web.studio.need.formula": "{name} cannot be worked out. {why}",
+	"web.studio.need":         "See why",
+	"web.studio.need.of":      "See why {name} needs a look",
 	"web.studio.act.edit":     "Edit",
 	"web.studio.act.look":     "Open",
 	"web.studio.act.rate":     "Add rate",
 
-	"web.studio.empty.tiles":      "Show what matters to you",
-	"web.studio.empty.tiles.text": "Pick a ready tile and change it, or start with a figure, a list or a chart.",
+	"web.studio.empty.tiles":      "Your tiles will stand here",
+	"web.studio.empty.tiles.text": "Keep one, and it can be put on Home and on your pages.",
 
 	"web.studio.home":    "Home",
 	"web.studio.onNone":  "Not shown",
@@ -59,6 +80,10 @@ var pageCopy = map[string]string{
 	"web.studio.onMany":  "On {place} and {count} other pages",
 	"web.studio.copy":    "Make a copy",
 	"web.studio.copyOf":  "{name}, copy",
+	"web.studio.copyFor": "Make a copy of {name}",
+	"web.studio.change":  "Change",
+	"web.studio.open":    "Open",
+	"web.studio.for":     "{act} {name}",
 	"web.studio.delete":  "Delete",
 	"web.studio.deleted": "Tile deleted",
 
@@ -97,9 +122,12 @@ var tileCopy = map[string]string{
 	"web.studio.yes":     "Yes",
 	"web.studio.no":      "No",
 
+	"web.studio.part":           "{value} without {currencies}",
 	"web.studio.says.figure":    "{value} {below}",
+	"web.studio.says.part":      "{value} {below}, without {currencies}",
 	"web.studio.says.rose":      "Up {change} over this time.",
 	"web.studio.says.fell":      "Down {change} over this time.",
+	"web.studio.says.went":      "From {from} in {since} to {to} in {month}.",
 	"web.studio.says.same":      "The same as at the start, {value}.",
 	"web.studio.says.highest":   "{month} was the highest, with {value}.",
 	"web.studio.says.leads":     "{name} is the largest part, {value}.",
@@ -138,6 +166,9 @@ var tileCopy = map[string]string{
 var makerCopy = map[string]string{
 	"web.studio.back":         "All tiles",
 	"web.studio.preview":      "Preview",
+	"web.studio.settings":     "Settings",
+	"web.studio.isOpen":       "Open now",
+	"web.studio.canLook":      "You can look at this tile. Somebody who may edit can change it.",
 	"web.studio.preview.wait": "Choose what to show.",
 	"web.studio.save":         "Save tile",
 	"web.studio.saved":        "Tile saved",
@@ -145,15 +176,17 @@ var makerCopy = map[string]string{
 
 	"web.studio.field.title":       "Title",
 	"web.studio.field.figure":      "Figure",
-	"web.studio.field.figure.n":    "Figure {number}",
+	"web.studio.field.lines":       "More figures in this tile",
+	"web.studio.field.lines.add":   "Add another figure",
 	"web.studio.field.figure.help": "Pick one, or type a formula.",
 	"web.studio.field.line":        "Line below",
 	"web.studio.field.line.help":   "Words, with figures in double braces.",
-	"web.studio.field.more":        "Compare and measure",
+	"web.studio.field.more":        "More settings",
 	"web.studio.field.target":      "Out of",
 	"web.studio.field.target.help": "Another figure, to see how much of it is reached.",
 	"web.studio.field.compare":     "Compare with the time before",
 	"web.studio.field.records":     "What to list",
+	"web.studio.field.side":        "Which ones",
 	"web.studio.field.account":     "Account",
 	"web.studio.field.category":    "Category",
 	"web.studio.field.tag":         "Tag",
@@ -179,6 +212,10 @@ var makerCopy = map[string]string{
 	"web.studio.rows":        "{count} rows",
 	"web.studio.months":      "{count} months",
 
+	"web.studio.side.both":   "Money in and out",
+	"web.studio.side.spent":  "Payments",
+	"web.studio.side.earned": "Income",
+
 	"web.studio.any.account":  "All accounts",
 	"web.studio.any.category": "All categories",
 	"web.studio.any.tag":      "Any tag",
@@ -198,61 +235,4 @@ var makerCopy = map[string]string{
 	"web.studio.over.spending": "Spending by month",
 	"web.studio.over.shares":   "Spending by category",
 	"web.studio.over.figure":   "A figure by month",
-}
-
-var figureCopy = map[string]string{
-	"web.studio.figures.search": "Search figures",
-	"web.studio.figures.none":   "No figure is called that",
-
-	"web.studio.subject.yours":    "Yours",
-	"web.studio.subject.money":    "Money",
-	"web.studio.subject.accounts": "Accounts",
-	"web.studio.subject.budgets":  "Budgets",
-	"web.studio.subject.goals":    "Goals",
-	"web.studio.subject.debts":    "Debts",
-	"web.studio.subject.events":   "Events",
-	"web.studio.subject.plans":    "Plans",
-	"web.studio.subject.payments": "Repeating payments",
-	"web.studio.subject.fields":   "Your own fields",
-	"web.studio.subject.other":    "Everything else",
-
-	"web.studio.figure.title":        "Figure",
-	"web.studio.figure.new":          "Add a figure",
-	"web.studio.figure.edit":         "Edit figure",
-	"web.studio.figure.is":           "{figure} is {value}.",
-	"web.studio.figure.without":      "{text}",
-	"web.studio.figure.how":          "How it is worked out",
-	"web.studio.figure.used":         "Used in",
-	"web.studio.figure.unused":       "Nothing uses it yet.",
-	"web.studio.figure.name":         "Name in formulas",
-	"web.studio.figure.tile":         "Add a tile with it",
-	"web.studio.figure.change":       "Edit",
-	"web.studio.figure.own":          "Make your own from it",
-	"web.studio.figure.yours":        "{name} (yours)",
-	"web.studio.figure.called":       "Name",
-	"web.studio.figure.formula":      "Formula",
-	"web.studio.figure.formula.help": "Use the names of figures with + - * / and brackets.",
-	"web.studio.figure.shown":        "Shown as",
-	"web.studio.figure.shown.help":   "Amounts are always shown as money.",
-	"web.studio.figure.percent":      "Percent",
-	"web.studio.figure.number":       "Number",
-	"web.studio.figure.about":        "Explanation",
-	"web.studio.figure.result":       "Result",
-	"web.studio.figure.now":          "Now it is {value}.",
-	"web.studio.figure.pages":        "The pages of CashFlux keep their own figures. Yours are for tiles and workflows.",
-	"web.studio.figure.save":         "Save figure",
-	"web.studio.figure.saved":        "Figure saved",
-	"web.studio.figure.remove":       "Delete figure",
-	"web.studio.figure.deleted":      "Figure deleted",
-
-	"web.studio.use.tile":     "A tile",
-	"web.studio.use.workflow": "A workflow",
-	"web.studio.use.page":     "The first sentence of a page",
-	"web.studio.use.figure":   "A figure",
-
-	"web.studio.problem.formula": "The formula cannot be read yet.",
-	"web.studio.problem.unknown": "No figure is called {name}.",
-	"web.studio.problem.mixed":   "An amount and a number cannot be added or compared.",
-	"web.studio.problem.zero":    "It divides by zero right now.",
-	"web.studio.problem.circle":  "It would use itself.",
 }

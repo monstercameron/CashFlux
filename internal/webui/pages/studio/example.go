@@ -68,14 +68,14 @@ func (e *example) Page(ctx context.Context) (studio.Page, error) {
 	out := studio.Page{CanEdit: true}
 	for _, tile := range e.tiles {
 		shown := e.show(tile.Draft)
-		row := studio.TileRow{ID: tile.ID, Title: tile.Title, Kind: tile.Kind, Trouble: shown.Trouble}
+		row := studio.TileRow{ID: tile.ID, Title: tile.Title, Kind: tile.Kind, Trouble: shown.Trouble, Shown: shown}
 		for _, place := range examplePlaces {
 			if slices.Contains(tile.Places, place.ID) {
 				row.Places = append(row.Places, place)
 			}
 		}
 		if len(shown.Lines) > 0 {
-			row.Value = &shown.Lines[0].Value
+			row.Value, row.Missing = &shown.Lines[0].Value, shown.Lines[0].Missing
 		}
 		if len(shown.Missing) > 0 {
 			row.Trouble = &studio.Trouble{Kind: studio.NoRate, ID: tile.ID, Title: tile.Title, Currencies: shown.Missing}
@@ -97,7 +97,15 @@ func (e *example) Page(ctx context.Context) (studio.Page, error) {
 	return out, nil
 }
 
-func (e *example) Ready(context.Context) ([]studio.Ready, error) { return exampleReady, nil }
+func (e *example) Ready(context.Context) ([]studio.Ready, error) {
+	e.lock.Lock()
+	defer e.lock.Unlock()
+	out := slices.Clone(exampleReady)
+	for i := range out {
+		out[i].Shown = e.show(startWith(studio.Seed{From: out[i].ID}))
+	}
+	return out, nil
+}
 
 func (e *example) Form(_ context.Context, seed studio.Seed) (studio.Form, error) {
 	e.lock.Lock()
@@ -143,7 +151,7 @@ func startWith(seed studio.Seed) studio.Draft {
 	case "months", "category":
 		out.Kind = studio.Chart
 	case "largest":
-		out.Kind, out.List.Order = studio.Records, studio.Largest
+		out.Kind, out.List.Order, out.List.Only = studio.Records, studio.Largest, studio.Spent
 	}
 	return out
 }

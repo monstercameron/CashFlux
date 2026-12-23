@@ -30,15 +30,15 @@ func tileFields(ctx context.Context, model tileModel, form studio.Form) []tileFi
 			func(d studio.Draft) string { return d.Title }, func(d *studio.Draft, v string) { d.Title = v }),
 	}
 	draft := model.Peek()
+	var rare []tileField
 	switch draft.Kind {
 	case studio.Figure:
-		for i := range draft.Lines {
-			fields = append(fields, lineFields(ctx, model, form, i, len(draft.Lines) > 1)...)
-		}
+		line, more := lineFields(model, form)
+		fields, rare = append(append(fields, line...), moreLines(model, form)), more
 	case studio.Records:
 		fields = append(fields, listFields(model, form)...)
 	case studio.Chart:
-		fields = append(fields, chartFields(ctx, model, form)...)
+		fields = append(fields, chartFields(model, form)...)
 	case studio.Note:
 		fields = append(fields, design.TextInput(model, widgets.Field{Name: "text", Label: kit.Msg("web.studio.field.text"), Help: kit.Msg("web.studio.field.text.help"), Kind: widgets.FieldTextarea, Required: true},
 			func(d studio.Draft) string { return d.Text }, func(d *studio.Draft, v string) { d.Text = v }))
@@ -46,7 +46,7 @@ func tileFields(ctx context.Context, model tileModel, form studio.Form) []tileFi
 		fields = append(fields, fileFields(model, form)...)
 	}
 	if draft.Kind != studio.Note && draft.Kind != studio.Picture && draft.Kind != studio.Table {
-		fields = append(fields, design.ChoiceInput(model, widgets.Field{Name: "time", Label: kit.Msg("web.studio.field.time")},
+		rare = append(rare, design.ChoiceInput(model, widgets.Field{Name: "time", Label: kit.Msg("web.studio.field.time"), Hidden: unless(model, hasTime)},
 			func(d studio.Draft) string { return string(d.Time) }, func(d *studio.Draft, v string) { d.Time = studio.Time(v) },
 			options("web.studio.time.", studio.OnPage, studio.ThisMonth, studio.LastMonth, studio.ThisYear)))
 	}
@@ -54,12 +54,26 @@ func tileFields(ctx context.Context, model tileModel, form studio.Form) []tileFi
 	for _, place := range form.Places {
 		places = append(places, kit.Option{Value: place.ID, Label: kit.Lit(placeName(ctx, place))})
 	}
-	return append(fields,
+	fields = append(fields,
 		design.ListInput(model, widgets.Field{Name: "places", Label: kit.Msg("web.studio.field.on")},
-			func(d studio.Draft) []string { return d.Places }, func(d *studio.Draft, v []string) { d.Places = v }, places),
+			func(d studio.Draft) []string { return d.Places }, func(d *studio.Draft, v []string) { d.Places = v }, places))
+	rare = append(rare,
 		design.ChoiceInput(model, widgets.Field{Name: "width", Label: kit.Msg("web.studio.field.width")},
 			func(d studio.Draft) string { return strconv.Itoa(int(d.Width)) },
 			func(d *studio.Draft, v string) { width, _ := strconv.Atoi(v); d.Width = studio.Width(width) }, widths(draft)))
+	return append(fields, design.FoldOpen(kit.Msg("web.studio.field.more"), false, rare...)...)
+}
+
+// hasTime reports that the time makes a difference. Accounts, budgets and the like are always those of
+// now, and a chart over months has months of its own.
+func hasTime(draft studio.Draft) bool {
+	switch draft.Kind {
+	case studio.Records:
+		return draft.List.Of == studio.Transactions || draft.List.Of == studio.Categories
+	case studio.Chart:
+		return draft.Chart.Over == studio.Shares
+	}
+	return true
 }
 
 // widths are those that suit the tile. Only a single figure can be small.
@@ -102,8 +116,8 @@ func words(all string, texts []string) []kit.Option {
 }
 
 // figureInput asks for a figure by its name, or for a formula that is typed.
-func figureInput(model tileModel, field widgets.Field, form studio.Form, get func(studio.Draft) string, set func(*studio.Draft, string)) tileField {
-	return design.PickInput(model, field, get, set, func(ctx context.Context, _ studio.Draft) ([]kit.Option, error) {
+func figureInput[T any](model *validate.TypedForm[T], field widgets.Field, form studio.Form, get func(T) string, set func(*T, string)) widgets.FormField[T] {
+	return design.PickInput(model, field, get, set, func(ctx context.Context, _ T) ([]kit.Option, error) {
 		out := make([]kit.Option, len(form.Figures))
 		for i, figure := range form.Figures {
 			out[i] = kit.Option{Value: figure.ID, Label: kit.Lit(labelText(ctx, figure.Label))}
@@ -112,38 +126,57 @@ func figureInput(model tileModel, field widgets.Field, form studio.Form, get fun
 	}, design.Free)
 }
 
-// lineFields are the settings of one figure of the tile. Changing one leaves the draft of before as
-// it was, because the form compares the two.
-func lineFields(_ context.Context, model tileModel, form studio.Form, i int, numbered bool) []tileField {
-	line := func(d studio.Draft) studio.Line { return d.Lines[i] }
+// lineFields are the settings of the first figure of a tile, and those few people need. Changing one
+// leaves the draft of before as it was, because the form compares the two.
+func lineFields(model tileModel, form studio.Form) (fields, rare []tileField) {
+	line := func(d studio.Draft) studio.Line { return d.Lines[0] }
 	change := func(d *studio.Draft, do func(*studio.Line)) {
 		d.Lines = slices.Clone(d.Lines)
-		do(&d.Lines[i])
+		do(&d.Lines[0])
 	}
-	name := func(part string) string { return "lines." + strconv.Itoa(i) + "." + part }
-	label := kit.Msg("web.studio.field.figure")
-	if numbered {
-		label = kit.Msg("web.studio.field.figure.n", i18n.Int("number", i+1))
-	}
-	fields := []tileField{
-		figureInput(model, widgets.Field{Name: name("formula"), Label: label, Help: kit.Msg("web.studio.field.figure.help"), Required: true}, form,
+	fields = []tileField{
+		figureInput(model, widgets.Field{Name: "lines.0.formula", Label: kit.Msg("web.studio.field.figure"), Help: kit.Msg("web.studio.field.figure.help"), Required: true}, form,
 			func(d studio.Draft) string { return line(d).Formula },
 			func(d *studio.Draft, v string) { change(d, func(l *studio.Line) { l.Formula = v }) }),
-		design.TextInput(model, widgets.Field{Name: name("below"), Label: kit.Msg("web.studio.field.line"), Help: kit.Msg("web.studio.field.line.help")},
+		design.TextInput(model, widgets.Field{Name: "lines.0.below", Label: kit.Msg("web.studio.field.line"), Help: kit.Msg("web.studio.field.line.help")},
 			func(d studio.Draft) string { return line(d).Below },
 			func(d *studio.Draft, v string) { change(d, func(l *studio.Line) { l.Below = v }) }),
 	}
-	return append(fields, design.Fold(kit.Msg("web.studio.field.more"),
-		figureInput(model, widgets.Field{Name: name("target"), Label: kit.Msg("web.studio.field.target"), Help: kit.Msg("web.studio.field.target.help")}, form,
+	return fields, []tileField{
+		figureInput(model, widgets.Field{Name: "lines.0.target", Label: kit.Msg("web.studio.field.target"), Help: kit.Msg("web.studio.field.target.help")}, form,
 			func(d studio.Draft) string { return line(d).Target },
 			func(d *studio.Draft, v string) { change(d, func(l *studio.Line) { l.Target = v }) }),
-		design.ChoiceInput(model, widgets.Field{Name: name("shown"), Label: kit.Msg("web.studio.figure.shown"), Help: kit.Msg("web.studio.figure.shown.help")},
+		design.ChoiceInput(model, widgets.Field{Name: "lines.0.shown", Label: kit.Msg("web.studio.figure.shown"), Help: kit.Msg("web.studio.figure.shown.help")},
 			func(d studio.Draft) string { return string(line(d).Shown) },
 			func(d *studio.Draft, v string) { change(d, func(l *studio.Line) { l.Shown = studio.ValueKind(v) }) }, shownAs()),
-		design.SwitchInput(model, widgets.Field{Name: name("compare"), Label: kit.Msg("web.studio.field.compare")},
+		design.SwitchInput(model, widgets.Field{Name: "lines.0.compare", Label: kit.Msg("web.studio.field.compare")},
 			func(d studio.Draft) bool { return line(d).Compare },
 			func(d *studio.Draft, v bool) { change(d, func(l *studio.Line) { l.Compare = v }) }),
-	)...)
+	}
+}
+
+// mostLines is how many figures one tile takes.
+const mostLines = 4
+
+// moreLines are the figures below the first one. A tile with several is no longer a small one.
+func moreLines(model tileModel, form studio.Form) tileField {
+	return design.EntriesInput(model, widgets.Field{Name: "lines", Label: kit.Msg("web.studio.field.lines")},
+		func(d studio.Draft) []studio.Line { return d.Lines[1:] },
+		func(d *studio.Draft, more []studio.Line) {
+			d.Lines = append(slices.Clone(d.Lines[:1]), more...)
+			if len(more) > 0 && d.Width == studio.Small {
+				d.Width = studio.Half
+			}
+		},
+		func() studio.Line { return studio.Line{Shown: studio.Number} },
+		func(one *validate.TypedForm[studio.Line]) []widgets.FormField[studio.Line] {
+			return []widgets.FormField[studio.Line]{
+				figureInput(one, widgets.Field{Name: "formula", Label: kit.Msg("web.studio.field.figure"), Required: true}, form,
+					func(l studio.Line) string { return l.Formula }, func(l *studio.Line, v string) { l.Formula = v }),
+				design.TextInput(one, widgets.Field{Name: "below", Label: kit.Msg("web.studio.field.line")},
+					func(l studio.Line) string { return l.Below }, func(l *studio.Line, v string) { l.Below = v }),
+			}
+		}, design.EntriesOpts[studio.Line]{Add: kit.Msg("web.studio.field.lines.add"), Max: mostLines - 1})
 }
 
 // unless hides a field that means nothing for what is chosen.
@@ -159,6 +192,9 @@ func listFields(model tileModel, form studio.Form) []tileField {
 		design.ChoiceInput(model, widgets.Field{Name: "list.of", Label: kit.Msg("web.studio.field.records")},
 			func(d studio.Draft) string { return string(d.List.Of) }, func(d *studio.Draft, v string) { d.List.Of = studio.Listed(v) },
 			options("web.studio.records.", studio.Transactions, studio.Accounts, studio.Budgets, studio.Goals, studio.Bills, studio.Tasks, studio.Categories)),
+		design.ChoiceInput(model, widgets.Field{Name: "list.only", Label: kit.Msg("web.studio.field.side"), Hidden: of(studio.Transactions)},
+			func(d studio.Draft) string { return string(d.List.Only) }, func(d *studio.Draft, v string) { d.List.Only = studio.Side(v) },
+			append([]kit.Option{{Value: string(studio.Both), Label: kit.Msg("web.studio.side.both")}}, options("web.studio.side.", studio.Spent, studio.Earned)...)),
 		design.ChoiceInput(model, widgets.Field{Name: "list.accountId", Label: kit.Msg("web.studio.field.account"), Hidden: of(studio.Transactions, studio.Bills), Kind: widgets.FieldSelect},
 			func(d studio.Draft) string { return d.List.AccountID }, func(d *studio.Draft, v string) { d.List.AccountID = v }, choices("web.studio.any.account", model.Peek().List.AccountID, form.Accounts)),
 		design.ChoiceInput(model, widgets.Field{Name: "list.categoryId", Label: kit.Msg("web.studio.field.category"), Hidden: of(studio.Transactions, studio.Budgets)},
@@ -180,7 +216,7 @@ func numbers(label string, counts ...int) []kit.Option {
 	return out
 }
 
-func chartFields(_ context.Context, model tileModel, form studio.Form) []tileField {
+func chartFields(model tileModel, form studio.Form) []tileField {
 	over := func(kinds ...studio.ChartKind) func(*rx.Track, func(string) string) bool {
 		return unless(model, func(d studio.Draft) bool { return slices.Contains(kinds, d.Chart.Over) })
 	}

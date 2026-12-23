@@ -5,6 +5,7 @@ package studio
 import (
 	"context"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -23,7 +24,7 @@ import (
 )
 
 // evidence is everything below the sentence of a tile.
-func evidence(ctx context.Context, area studio.API, shown studio.Shown) h.Node {
+func (s source) evidence(ctx context.Context, shown studio.Shown) h.Node {
 	var parts []func(context.Context) h.Node
 	add := func(when bool, part func(context.Context) h.Node) {
 		if when {
@@ -43,25 +44,42 @@ func evidence(ctx context.Context, area studio.API, shown studio.Shown) h.Node {
 	case studio.Records:
 		add(true, func(ctx context.Context) h.Node { return recordRows(ctx, shown) })
 	case studio.Chart:
-		add(true, func(ctx context.Context) h.Node { return chart(ctx, shown) })
+		add(true, func(ctx context.Context) h.Node { return chart(ctx, shown, s.area != nil) })
 	case studio.Note:
 		add(true, func(ctx context.Context) h.Node { return note(ctx, shown.Text) })
 	case studio.Table:
 		add(true, func(ctx context.Context) h.Node { return cells(ctx, shown.File) })
 	case studio.Picture:
-		add(true, quiet(shown.File.Describe))
+		add(s.picture == nil || shown.File.ID == "", quiet(shown.File.Describe))
+		add(s.picture != nil && shown.File.ID != "", func(ctx context.Context) h.Node {
+			return design.FileView(ctx, design.FileViewOpts{ID: shown.File.ID, Name: kit.Lit(shown.File.Describe), Load: s.picture})
+		})
 	}
-	add(shown.Button != nil, func(ctx context.Context) h.Node { return pressButton(ctx, area, shown) })
+	add(shown.Button != nil && s.area != nil, func(ctx context.Context) h.Node { return pressButton(ctx, s.area, shown) })
 	for _, part := range shown.Parts {
-		add(true, func(ctx context.Context) h.Node { return evidence(ctx, area, part) })
+		add(true, func(ctx context.Context) h.Node { return s.evidence(ctx, part) })
 	}
 	add(shown.More > 0, quiet(i18n.Plural(ctx, "web.studio.tile.more", float64(shown.More), i18n.Int("count", shown.More))))
-	add(len(shown.Missing) > 0, quiet(withoutText(ctx, shown.Missing)))
+	add(len(shown.Missing) > 0, quiet(missingText(ctx, shown)))
 	key, href := linkOf(shown.Link)
-	add(href != "", func(ctx context.Context) h.Node {
-		return h.Div(kit.Link(ctx, kit.LinkOpts{Label: kit.Msg("web.studio.link." + key), Href: href}))
+	add(href != "" && !s.short, func(ctx context.Context) h.Node {
+		return h.Div(kit.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.studio.link." + key), Href: href, Variant: kit.Ghost}))
 	})
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: parts})
+}
+
+// missingText says what a tile leaves out and why. Figures that say themselves what they leave out
+// only need the reason.
+func missingText(ctx context.Context, shown studio.Shown) string {
+	named := func(code string) bool {
+		return slices.ContainsFunc(shown.Lines, func(line studio.LineShown) bool { return slices.Contains(line.Missing, code) })
+	}
+	for _, code := range shown.Missing {
+		if !named(code) {
+			return withoutText(ctx, shown.Missing)
+		}
+	}
+	return i18n.Plural(ctx, "web.studio.tile.rate", float64(len(shown.Missing)), i18n.Str("currencies", strings.Join(shown.Missing, ", ")))
 }
 
 func withoutText(ctx context.Context, currencies []string) string {
@@ -73,7 +91,7 @@ func lineRows(ctx context.Context, shown studio.Shown) h.Node {
 	single := len(shown.Lines) == 1
 	rows := make([]design.Row, len(shown.Lines))
 	for i, line := range shown.Lines {
-		row := design.Row{ID: strconv.Itoa(i), Title: labelText(ctx, line.Label), Reading: valueText(ctx, line.Value), Detail: wordsText(ctx, line.Below)}
+		row := design.Row{ID: strconv.Itoa(i), Title: labelText(ctx, line.Label), Reading: sumText(ctx, line.Value, line.Missing), Detail: wordsText(ctx, line.Below)}
 		if single {
 			row.Detail = "" // it stands in the sentence above
 		}
@@ -213,7 +231,7 @@ func cells(ctx context.Context, file studio.FileShown) h.Node {
 			row.Facts = append(row.Facts, design.Fact{Text: file.Columns[column] + " " + cell[column]})
 		}
 		if last > 0 {
-			row.Reading, row.Detail = cell[last], file.Columns[last]
+			row.Reading = file.Columns[last] + " " + cell[last]
 		}
 		rows[i] = row
 	}

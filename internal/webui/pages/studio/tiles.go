@@ -4,6 +4,7 @@ package studio
 
 import (
 	"context"
+	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -17,26 +18,47 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// tileList is every tile the household has made.
+// tileList is every tile the household has made: a gallery where there is room for pictures, because a
+// tile is known by how it looks, and a list on a phone.
 func (p *page) tileList(ctx context.Context) h.Node {
 	return design.Load(ctx, design.LoadOpts[studio.Page]{
 		Data: p.tiles, Lines: 6,
-		Empty: func(made studio.Page) bool { return len(made.Tiles) == 0 && made.CanEdit },
-		EmptyView: &widgets.EmptyOpts{
-			Title: kit.Msg("web.studio.empty.tiles"), Text: kit.Msg("web.studio.empty.tiles.text"), HeadingLevel: 2,
-			Actions: []widgets.Action{{ID: "add", Label: kit.Msg("web.studio.add.tiles"), OnClick: p.add}},
-		},
+		Empty:     func(made studio.Page) bool { return len(made.Tiles) == 0 },
+		EmptyView: &widgets.EmptyOpts{Title: kit.Msg("web.studio.empty.tiles"), Text: kit.Msg("web.studio.empty.tiles.text"), HeadingLevel: 2, Compact: true},
 		View: func(ctx context.Context, made rx.Getter[studio.Page]) h.Node {
-			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.view.tiles"), Rows: func(t *rx.Track) []design.Row {
-				now := made(t)
-				rows := make([]design.Row, len(now.Tiles))
-				for i, tile := range now.Tiles {
-					rows[i] = p.tileRow(ctx, tile, now.CanEdit)
-				}
-				return rows
-			}})
+			return h.IfElse(p.phone,
+				func(ctx context.Context) h.Node { return p.tileRows(ctx, made) },
+				func(ctx context.Context) h.Node { return p.gallery(ctx, made) })
 		},
 	})
+}
+
+func (p *page) tileRows(ctx context.Context, made rx.Getter[studio.Page]) h.Node {
+	return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.view.tiles"), Rows: func(t *rx.Track) []design.Row {
+		now := made(t)
+		above := needsOf(now, tilesView)
+		above = above[:min(len(above), mostNeeds)]
+		rows := make([]design.Row, len(now.Tiles))
+		for i, tile := range now.Tiles {
+			rows[i] = p.tileRow(ctx, tile, now.CanEdit)
+			switch {
+			case tile.Trouble == nil:
+			case slices.ContainsFunc(above, func(trouble studio.Trouble) bool { return !trouble.Figure && trouble.ID == tile.ID }):
+				rows[i].Actions = []widgets.Action{leadsToNeed(ctx, tile)}
+			default:
+				rows[i].Note, rows[i].NoteTone = troubleShort(ctx, *tile.Trouble), design.Watch
+			}
+		}
+		return rows
+	}})
+}
+
+// leadsToNeed is the mark of a tile that does not work. What is wrong stands once, above the list.
+func leadsToNeed(ctx context.Context, tile studio.TileRow) widgets.Action {
+	return widgets.Action{
+		ID: "need", Label: kit.Msg("web.studio.need"), Leading: design.IconWarning.Draw, Variant: kit.Ghost, Href: "/studio#" + needID(tile.ID),
+		Attrs: []h.Item{h.Aria("label", i18n.T(ctx, "web.studio.need.of", i18n.Str("name", tile.Title)))},
+	}
 }
 
 func (p *page) tileRow(ctx context.Context, tile studio.TileRow, canEdit bool) design.Row {
@@ -45,10 +67,7 @@ func (p *page) tileRow(ctx context.Context, tile studio.TileRow, canEdit bool) d
 		Facts: []design.Fact{{Text: i18n.T(ctx, "web.studio.kind."+string(tile.Kind))}, {Text: placesText(ctx, tile.Places)}},
 	}
 	if tile.Value != nil {
-		row.Reading = valueText(ctx, *tile.Value)
-	}
-	if tile.Trouble != nil {
-		row.Note, row.NoteTone = troubleShort(ctx, *tile.Trouble), design.Watch
+		row.Reading = sumText(ctx, *tile.Value, tile.Missing)
 	}
 	if canEdit {
 		row.Menu = []widgets.MenuEntry{
@@ -61,7 +80,7 @@ func (p *page) tileRow(ctx context.Context, tile studio.TileRow, canEdit bool) d
 
 func (p *page) removeTile(id string) {
 	p.do.Run(design.RunOpts{
-		Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.RemoveTile(ctx, id) },
+		Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.Made.RemoveTile(ctx, id) },
 		Done: kit.Msg("web.studio.deleted"),
 	})
 }
@@ -106,11 +125,11 @@ var kinds = []studio.Kind{studio.Figure, studio.Records, studio.Chart, studio.No
 
 // starts is what a new tile can begin with: something ready, or a kind.
 func (p *page) starts(ctx context.Context, asked address) h.Node {
-	ready := design.Read(ctx, p.area.Ready)
+	ready := design.Read(ctx, p.Made.Ready)
 	leads := func(from string) string { return address{edit: design.OpenNew, from: from, place: asked.place}.href() }
-	return record(ctx, recordOpts{
+	return design.Record(ctx, design.RecordOpts{
 		Close: p.close,
-		Sections: []section{
+		Sections: []design.Section{
 			{Title: kit.Msg("web.studio.new.ready"), Body: func(ctx context.Context) h.Node {
 				return design.Load(ctx, design.LoadOpts[[]studio.Ready]{Data: ready, Lines: 8, View: func(ctx context.Context, all rx.Getter[[]studio.Ready]) h.Node {
 					return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.new.ready"), Plain: true, Rows: func(t *rx.Track) []design.Row {
@@ -118,7 +137,7 @@ func (p *page) starts(ctx context.Context, asked address) h.Node {
 						for _, tile := range all(t) {
 							row := design.Row{ID: tile.ID, Title: readyTitle(ctx, tile.ID), Href: leads(tile.ID)}
 							if tile.Value != nil {
-								row.Reading = valueText(ctx, *tile.Value)
+								row.Reading = sumText(ctx, *tile.Value, tile.Missing)
 							}
 							rows = append(rows, row)
 						}

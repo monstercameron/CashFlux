@@ -79,7 +79,7 @@ func pages(host *apphost.Host, examples bool) []page {
 		{id: "documents", path: "/documents", page: on(host.Documents, documents.Example, documents.Page, examples), copy: documents.Copy},
 		{id: "artifacts", path: "/artifacts", page: artifacts.Page(host.Artifacts), copy: artifacts.Copy},
 		{id: "household", path: "/household", page: on(host.Household, household.Example, household.Page, examples), copy: household.Copy},
-		{id: "studio", path: "/studio", page: on(host.Studio, studio.Example, studio.Page, examples), copy: studio.Copy},
+		{id: "studio", path: "/studio", page: on(host.Studio, studio.Example, studioPage(host), examples), copy: studio.Copy},
 		{id: "activity", path: "/activity", page: activity.Page(host.Activity), copy: activity.Copy},
 		{id: "settings", path: "/settings", page: on(host.Settings, settings.Example, settings.Page, examples), copy: settings.Copy},
 		{id: "help", path: "/help", page: help.Page(host.Help), copy: help.Copy},
@@ -89,7 +89,7 @@ func pages(host *apphost.Host, examples bool) []page {
 		{id: "setup", path: "/setup", page: setup.Page(newSetupArea(host)), copy: setup.Copy},
 		{id: "plans", path: "/plans", page: plans.Page(), copy: plans.Copy},
 		{id: "admin", path: "/admin", page: admin.Page(host.Admin), copy: admin.Copy},
-		{id: "custom", path: "/p/{slug}", page: on(host.Pages, custom.Example, custom.Page, examples), copy: custom.Copy},
+		{id: "custom", path: "/p/{slug}", page: on(host.Pages, custom.Example, customPage(host), examples), copy: custom.Copy},
 	}
 }
 
