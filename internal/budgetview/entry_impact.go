@@ -3,6 +3,7 @@
 package budgetview
 
 import (
+	"strconv"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
@@ -130,7 +131,7 @@ func formatImpactPeriod(p domain.Period, periodStart, now time.Time) string {
 		return periodStart.Format("2006")
 	case domain.PeriodQuarterly:
 		q := (int(periodStart.Month())-1)/3 + 1
-		return "Q" + string(rune('0'+q)) + " " + periodStart.Format("2006")
+		return "Q" + strconv.Itoa(q) + " " + periodStart.Format("2006")
 	default:
 		if periodStart.Year() == now.Year() && periodStart.Month() == now.Month() {
 			return "this month"
