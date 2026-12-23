@@ -4,6 +4,7 @@ const Cookie
 const Expired
 const NoServer
 const ProblemAddress
+const ProblemName
 const ProblemNotSaved
 const ProblemNotServer
 const ProblemOtherServer
@@ -26,9 +27,11 @@ const WithGoogle
 const WithNewAccount
 const WithPassword
 const WithRecovery
+func (PasswordDraft) String() string
 func (Secret) Format(f fmt.State, _ rune)
 func (Secret) MarshalText() ([]byte, error)
 func (Secret) String() string
+func (d PasswordDraft) GoString() string
 func (s Secret) Empty() bool
 func (s Secret) Open() string
 func (w Way) GoString() string
@@ -53,9 +56,14 @@ SignOut(ctx context.Context) (Exit, error)
 Devices(ctx context.Context) ([]Device, error)
 // SignOutDevice makes another device sign in again.
 SignOutDevice(ctx context.Context, id string) error
-// SetPassword is refused with ProblemRefused at "old", and with ProblemPassword at "new" for fewer
-// than 12 characters.
-SetPassword(ctx context.Context, before, after string) error
+// SetPassword gives the account a password, or another one. The server then ends every sign-in of the
+// account, and this device goes on with a new one. Entry has a new recovery code, and the one before
+// it counts no more; its State is Expired when the server gave no new sign-in.
+//
+// It is refused with ProblemRefused at "old", ProblemPassword at "new" for fewer than 12 characters,
+// ProblemName or ProblemTaken at "name", and ProblemWay for a Typed sign-in, which has no password.
+// After any other error nobody knows whether the password was changed.
+SetPassword(ctx context.Context, draft PasswordDraft) (Entry, error)
 }
 type Account struct{ ID, Name string }
 type Answer struct {
@@ -66,6 +74,8 @@ Bodyio.ReadCloser
 type Backend interface {
 // Look asks who answers at an address. It sends nothing secret.
 Look(ctx context.Context, address string) (Server, error)
+// SignIn returns a Grant with nothing but a RecoveryCode beside an error, when the server gave one
+// and the sign-in failed after that.
 SignIn(ctx context.Context, server Server, way Way) (Grant, error)
 // Renew exchanges a credential for a new Grant, which names the account that the server gave it
 // for. For a Typed one it asks whether it is accepted.
@@ -74,12 +84,14 @@ Renew(ctx context.Context, record Record) (Grant, error)
 End(ctx context.Context, record Record, short Secret) error
 
 Send(ctx context.Context, server Server, short Secret, request Request) (Answer, error)
+// Devices sets Device.This when the server says which one it is.
 Devices(ctx context.Context, server Server, short Secret) ([]Device, error)
 // SignOutDevice fails with kernel.ErrNotFound when there is no such device.
 SignOutDevice(ctx context.Context, server Server, short Secret, id string) error
-// SetPassword fails with ErrRefused only when the short credential is refused, and with ErrOld
-// when the old password is wrong.
-SetPassword(ctx context.Context, server Server, short Secret, before, after string) error
+// SetPassword returns the new sign-in in the place of record, or a Grant without Short when the
+// server changed the password and gave none. It fails with ErrRefused only when the short credential
+// is refused, with ErrOld when the old password is wrong and with ErrTaken for the name.
+SetPassword(ctx context.Context, record Record, short Secret, draft PasswordDraft) (Grant, error)
 }
 type Credential string
 type Device struct {
@@ -100,7 +112,8 @@ ServerServer
 }
 type Entry struct {
 StateState
-// RecoveryCode is set for a new account. It is shown once and kept nowhere.
+// RecoveryCode is set when there is a new one, and also beside an error: the account is there with it
+// even when this device could not sign in. It is shown once and kept nowhere.
 RecoveryCodestring
 }
 type Exit struct {
@@ -119,6 +132,8 @@ SecretSecret
 // Short goes with each request until Ends.
 ShortSecret
 Endstime.Time
+// Device is as in Record. A renewal does not change it.
+Devicestring
 RecoveryCodestring
 }
 type Keeper interface {
@@ -128,6 +143,13 @@ Read(ctx context.Context) (Record, error)
 Replace(ctx context.Context, n uint64, next Record) (Record, error)
 }
 type Kind string
+type PasswordDraft struct {
+// Name is what somebody signs in with from now on. Empty keeps the name of State.Account. One that
+// came with a code from another device or from Google or GitHub has none there, and needs it.
+Namestring
+// Old is empty for the first password.
+Old, Newstring
+}
 type Ports struct {
 KeeperKeeper
 TurnTurn
@@ -148,6 +170,8 @@ ServerServer
 AccountAccount
 CredentialCredential
 SecretSecret
+// Device is what the server calls this sign-in in the list of devices, when it said so.
+Devicestring
 // Refused is set when the server did not accept a Typed credential. It is not sent any more.
 Refusedbool
 // Ended are the sign-ins with a cookie that ended here and that their server may not know of. While

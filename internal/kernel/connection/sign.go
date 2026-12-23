@@ -51,20 +51,21 @@ func (s *service) SignIn(ctx context.Context, server Server, way Way) (Entry, er
 	}
 	found.Plain = plain
 	grant, err := s.ports.Backend.SignIn(ctx, found, way)
+	failed := Entry{RecoveryCode: grant.RecoveryCode} // the server may have made the account all the same
 	switch {
 	case errors.Is(err, ErrRefused):
 		return Entry{}, refuse(field, ProblemRefused)
 	case errors.Is(err, ErrTaken):
 		return Entry{}, refuse("name", ProblemTaken)
 	case ctx.Err() != nil:
-		return Entry{}, ctx.Err()
+		return failed, ctx.Err()
 	case err != nil:
-		return Entry{}, refuse("address", ProblemUnreachable)
+		return failed, refuse("address", ProblemUnreachable)
 	}
 
 	// The server knows this sign-in now, so it is saved, or ended again, even when nobody waits.
 	ctx = context.WithoutCancel(ctx)
-	next := Record{SignIn: s.ports.NewID(), Server: found, Account: grant.Account, Credential: grant.Credential, Secret: grant.Secret}
+	next := Record{SignIn: s.ports.NewID(), Server: found, Account: grant.Account, Credential: grant.Credential, Secret: grant.Secret, Device: grant.Device}
 	for _, e := range before.Ended {
 		if grant.Credential != Cookie || e.Server.ID != found.ID { // the new cookie has replaced that one
 			next.Ended = append(next.Ended, e)
@@ -76,11 +77,11 @@ func (s *service) SignIn(ctx context.Context, server Server, way Way) (Entry, er
 		s.undo(ctx, next, grant.Short, moved)
 		if moved { // another tab was faster, and what it did stays
 			if err := s.Heard(ctx); err != nil {
-				return Entry{}, err
+				return failed, err
 			}
-			return Entry{}, refuse("", ProblemSignedIn)
+			return failed, refuse("", ProblemSignedIn)
 		}
-		return Entry{}, refuse("", ProblemNotSaved)
+		return failed, refuse("", ProblemNotSaved)
 	}
 	s.change(func() { s.enter(saved, grant) })
 	s.ports.Tell()

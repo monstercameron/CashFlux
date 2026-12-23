@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: MIT
+
+package connection
+
+import (
+	"errors"
+	"slices"
+	"testing"
+	"time"
+)
+
+var newPassword = PasswordDraft{Old: "right", New: "long enough for it"}
+
+// The server ends every sign-in of the account. This device goes on with the new one, in all its tabs
+// and after the next start.
+func TestANewPasswordKeepsThisDeviceSignedIn(t *testing.T) {
+	for _, kind := range []Credential{Saved, Cookie} {
+		w := newWorld(t, 2)
+		server := w.serve("https://one.example", "srv-1", kind)
+		w.signedIn(w.tabs[0], "one.example", ana)
+		w.news()
+		first := w.rec
+		w.now = w.now.Add(time.Hour) // the short credential ran out, so it takes two tries
+		entry, err := w.tabs[0].SetPassword(t.Context(), newPassword)
+		if err != nil || entry.RecoveryCode != "new recovery" || entry.State.Kind != SignedIn {
+			t.Fatalf("%s: %+v, %v", kind, entry, err)
+		}
+		if !server.sessions[first.Device].over || w.rec.Device == first.Device || w.rec.SignIn != first.SignIn {
+			t.Errorf("%s: the record is %+v", kind, w.rec)
+		}
+		w.news()
+		w.tab()
+		for i, s := range w.tabs {
+			if state, err := s.Check(t.Context()); err != nil || state.Kind != SignedIn {
+				t.Errorf("%s: tab %d: %+v, %v", kind, i, state, err)
+			}
+			if got, err := ask(t, s, "/x"); err != nil || got != "200 for ana" {
+				t.Errorf("%s: tab %d: %q, %v", kind, i, got, err)
+			}
+		}
+		list, err := w.tabs[0].Devices(t.Context())
+		if this := slices.IndexFunc(list, func(d Device) bool { return d.This }); err != nil || this < 0 || list[this].ID != w.rec.Device {
+			t.Errorf("%s: the devices are %+v, %v", kind, list, err)
+		}
+	}
+}
+
+func TestANewPasswordIsRefused(t *testing.T) {
+	w := newWorld(t, 1)
+	s := w.tabs[0]
+	if _, err := s.SetPassword(t.Context(), newPassword); !errors.Is(err, ErrChanged) {
+		t.Errorf("without a sign-in: %v", err)
+	}
+	w.signedIn(s, "one.example", ana)
+	for field, c := range map[string]struct {
+		draft PasswordDraft
+		code  string
+	}{
+		"new":  {PasswordDraft{Old: "right", New: "short"}, ProblemPassword},
+		"old":  {PasswordDraft{Old: "wrong", New: newPassword.New}, ProblemRefused},
+		"name": {PasswordDraft{Name: " bo ", Old: "right", New: newPassword.New}, ProblemTaken},
+	} {
+		if _, err := s.SetPassword(t.Context(), c.draft); !problem(err, field, c.code) {
+			t.Errorf("%s: %v", field, err)
+		}
+	}
+	w.kinds(SignedIn)
+
+	// A sign-in with a code from another device has no name, and the server would take an empty one.
+	w.rec.Account.Name = ""
+	nameless := w.tab()
+	if _, err := nameless.SetPassword(t.Context(), newPassword); !problem(err, "name", ProblemName) {
+		t.Errorf("without a name: %v", err)
+	}
+	named := newPassword
+	named.Name = "ana"
+	if entry, err := nameless.SetPassword(t.Context(), named); err != nil || entry.State.Account.Name != "ana" || w.rec.Account.Name != "ana" {
+		t.Errorf("with a name: %+v, %v", entry, err)
+	}
+
+	typed := newWorld(t, 1)
+	typed.signedIn(typed.tabs[0], "one.example", Way{Kind: WithAccessCode, Code: "typed-code"})
+	if _, err := typed.tabs[0].SetPassword(t.Context(), newPassword); !problem(err, "", ProblemWay) {
+		t.Errorf("a typed code: %v", err)
+	}
+}
+
+// The password is changed in each of these, so the recovery code has to reach the person.
+func TestTheRecoveryCodeIsNeverLost(t *testing.T) {
+	for name, c := range map[string]struct {
+		prepare func(w *world)
+		want    Kind
+	}{
+		"no new sign-in": {func(w *world) { w.bare = true }, Expired},
+		"not saved":      {func(w *world) { w.unsaved = true }, SignedIn},
+		"signed out in another tab": {func(w *world) {
+			w.locks = false
+			w.between = func(what string) error {
+				if what == "the password" {
+					w.between = nil
+					if _, err := w.tabs[1].SignOut(t.Context()); err != nil {
+						t.Error(err)
+					}
+				}
+				return nil
+			}
+		}, SignedOut},
+		"renewed in another tab": {func(w *world) {
+			w.locks = false
+			w.between = func(what string) error {
+				if what == "asking" {
+					w.between = nil
+					if _, err := w.tabs[1].Check(t.Context()); err != nil {
+						t.Error(err)
+					}
+				}
+				return nil
+			}
+		}, SignedIn},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, 2)
+			w.signedIn(w.tabs[0], "one.example", ana)
+			w.news()
+			c.prepare(w)
+			entry, err := w.tabs[0].SetPassword(t.Context(), newPassword)
+			if err != nil || entry.RecoveryCode != "new recovery" || entry.State.Kind != c.want {
+				w.fail("%+v, %v", entry, err)
+			}
+			if got, err := ask(t, w.tabs[0], "/x"); (err == nil && got == "200 for ana") != (c.want == SignedIn) {
+				w.fail("asked: %q, %v", got, err)
+			}
+			if c.want == SignedIn {
+				return
+			}
+			for id, se := range w.servers["https://one.example"].sessions {
+				if !se.over {
+					w.fail("%s is still signed in at the server", id)
+				}
+			}
+		})
+	}
+}
+
+// The account of a new sign-in is there even when this device cannot keep the sign-in.
+func TestANewAccountGivesItsRecoveryCodeBesideAnError(t *testing.T) {
+	w := newWorld(t, 1)
+	server, err := w.tabs[0].Find(t.Context(), "one.example", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.unsaved = true
+	entry, err := w.tabs[0].SignIn(t.Context(), server, Way{Kind: WithNewAccount, Name: "cy", Password: "long enough for it"})
+	if !problem(err, "", ProblemNotSaved) || entry.RecoveryCode != "recovery" {
+		w.fail("%+v, %v", entry, err)
+	}
+}

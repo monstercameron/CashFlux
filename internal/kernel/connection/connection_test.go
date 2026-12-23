@@ -265,15 +265,6 @@ func TestAPasswordNeedsTwelveCharacters(t *testing.T) {
 		t.Error(err)
 	}
 	w.signedIn(s, "one.example", Way{Kind: WithNewAccount, Name: "cy", Password: "long enough for it"})
-	if err := s.SetPassword(t.Context(), "right", "short"); !problem(err, "new", ProblemPassword) {
-		t.Error(err)
-	}
-	if err := s.SetPassword(t.Context(), "wrong", "long enough for it"); !problem(err, "old", ProblemRefused) {
-		t.Error(err)
-	}
-	if err := s.SetPassword(t.Context(), "right", "long enough for it"); err != nil {
-		t.Error(err)
-	}
 	if err := s.SignOutDevice(t.Context(), "gone"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Error(err)
 	}
@@ -340,7 +331,7 @@ func TestACredentialIsNeverText(t *testing.T) {
 		text += fmt.Sprintf(verb, record) + fmt.Sprintf(verb, &record) + fmt.Sprintf(verb, record.Secret) + fmt.Sprintf(verb, Grant{Secret: NewSecret(value), Short: NewSecret(value)})
 	}
 	for _, verb := range []string{"%v", "%+v", "%#v", "%s"} {
-		text += fmt.Sprintf(verb, way)
+		text += fmt.Sprintf(verb, way) + fmt.Sprintf(verb, PasswordDraft{Old: value, New: value})
 	}
 	if strings.Contains(text, value) || strings.Contains(text, fmt.Sprintf("%x", value)) {
 		t.Errorf("it can be read in %s", text)
@@ -419,7 +410,7 @@ func TestTabsInAnyOrder(t *testing.T) {
 			lossy := seed%4 > 1
 			w.serve("https://one.example", "srv-1", []Credential{Saved, Cookie}[seed/4%2])
 			w.serve("https://two.example", "srv-2", Cookie)
-			depth, calm := 0, false
+			depth, calm, ended := 0, false, false
 			var act func()
 			w.between = func(what string) error {
 				if calm {
@@ -441,7 +432,11 @@ func TestTabsInAnyOrder(t *testing.T) {
 				s := w.tabs[i]
 				var err error
 				what := ""
-				switch rnd.roll(9) {
+				sides := 9
+				if seed%3 == 0 {
+					sides = 10
+				}
+				switch rnd.roll(sides) {
 				case 0:
 					what = "signs out"
 					_, err = s.SignOut(t.Context())
@@ -455,6 +450,10 @@ func TestTabsInAnyOrder(t *testing.T) {
 					err = s.Heard(t.Context())
 				case 4:
 					w.now = w.now.Add(20 * time.Minute)
+				case 9:
+					what = "has a new password"
+					ended = ended || !w.locks // another tab may renew before it hears of the new sign-in
+					_, err = s.SetPassword(t.Context(), PasswordDraft{Old: "right", New: "long enough for it"})
 				default:
 					who := s.Who()
 					what = "asks as " + who.Account
@@ -470,7 +469,7 @@ func TestTabsInAnyOrder(t *testing.T) {
 				if what != "" {
 					w.note("tab %d %s: %v; it says %s %s", i, what, err, s.Now().Kind, s.Now().Account.ID)
 				}
-				if errors.Is(err, ErrExpired) && !lossy {
+				if errors.Is(err, ErrExpired) && !lossy && !ended {
 					w.fail("tab %d was signed out though every answer came", i)
 				}
 			}

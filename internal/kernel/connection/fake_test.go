@@ -31,7 +31,9 @@ type world struct {
 
 	// between is called whenever a tab talks to a server or to the disk.
 	between func(what string) error
-	unsaved bool // the disk takes nothing
+	unsaved bool   // the disk takes nothing
+	device  string // the last one a server gave
+	bare    bool   // a new password comes without a new sign-in
 	trace   []string
 }
 
@@ -158,7 +160,8 @@ func (w *world) Look(ctx context.Context, address string) (Server, error) {
 func (s *fakeServer) grant(w *world, id string) Grant {
 	se := s.sessions[id]
 	se.renew, se.short = w.id("renew"), w.id("short")
-	g := Grant{Account: Account{ID: se.account, Name: se.account}, Credential: s.kind, Short: NewSecret(id + " " + se.short), Ends: w.now.Add(15 * time.Minute)}
+	w.device = id
+	g := Grant{Device: id, Account: Account{ID: se.account, Name: se.account}, Credential: s.kind, Short: NewSecret(id + " " + se.short), Ends: w.now.Add(15 * time.Minute)}
 	if s.kind == Saved {
 		g.Secret = NewSecret(id + " " + se.renew)
 	}
@@ -282,7 +285,7 @@ func (w *world) Send(ctx context.Context, server Server, short Secret, request R
 
 func (w *world) Devices(ctx context.Context, server Server, short Secret) ([]Device, error) {
 	_, _, err := w.asked(ctx, server, short)
-	return []Device{{ID: "d1", This: true}}, err
+	return []Device{{ID: "d1"}, {ID: w.device}}, err
 }
 
 func (w *world) SignOutDevice(ctx context.Context, server Server, short Secret, id string) error {
@@ -295,14 +298,32 @@ func (w *world) SignOutDevice(ctx context.Context, server Server, short Secret, 
 	return nil
 }
 
-func (w *world) SetPassword(ctx context.Context, server Server, short Secret, before, _ string) error {
-	if _, _, err := w.asked(ctx, server, short); err != nil {
-		return err
+// SetPassword ends every sign-in of the account and gives a new one, as the server does.
+func (w *world) SetPassword(ctx context.Context, rec Record, short Secret, draft PasswordDraft) (Grant, error) {
+	s, se, err := w.asked(ctx, rec.Server, short)
+	switch {
+	case err != nil:
+		return Grant{}, err
+	case draft.Name != se.account && draft.Name == "bo":
+		return Grant{}, ErrTaken
+	case draft.Old != "right":
+		return Grant{}, ErrOld
 	}
-	if before != "right" {
-		return ErrOld
+	for _, other := range s.sessions {
+		other.over = other.over || other.account == se.account
 	}
-	return nil
+	g := Grant{RecoveryCode: "new recovery"}
+	if !w.bare {
+		id := w.id("session")
+		s.sessions[id] = &session{account: se.account}
+		g = s.grant(w, id)
+		g.RecoveryCode = "new recovery"
+		if s.kind == Cookie {
+			w.cookies[rec.Server.Address] = id
+		}
+	}
+	w.note("%s has a new password for %s", s.id, se.account)
+	return g, w.step(ctx, "the password")
 }
 
 // dice are numbers that look random and are the same for the same start.

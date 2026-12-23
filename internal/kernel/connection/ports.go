@@ -31,6 +31,8 @@ type Record struct {
 	Account    Account
 	Credential Credential
 	Secret     Secret
+	// Device is what the server calls this sign-in in the list of devices, when it said so.
+	Device string
 	// Refused is set when the server did not accept a Typed credential. It is not sent any more.
 	Refused bool
 	// Ended are the sign-ins with a cookie that ended here and that their server may not know of. While
@@ -75,6 +77,8 @@ type Turn interface {
 type Backend interface {
 	// Look asks who answers at an address. It sends nothing secret.
 	Look(ctx context.Context, address string) (Server, error)
+	// SignIn returns a Grant with nothing but a RecoveryCode beside an error, when the server gave one
+	// and the sign-in failed after that.
 	SignIn(ctx context.Context, server Server, way Way) (Grant, error)
 	// Renew exchanges a credential for a new Grant, which names the account that the server gave it
 	// for. For a Typed one it asks whether it is accepted.
@@ -83,12 +87,14 @@ type Backend interface {
 	End(ctx context.Context, record Record, short Secret) error
 
 	Send(ctx context.Context, server Server, short Secret, request Request) (Answer, error)
+	// Devices sets Device.This when the server says which one it is.
 	Devices(ctx context.Context, server Server, short Secret) ([]Device, error)
 	// SignOutDevice fails with kernel.ErrNotFound when there is no such device.
 	SignOutDevice(ctx context.Context, server Server, short Secret, id string) error
-	// SetPassword fails with ErrRefused only when the short credential is refused, and with ErrOld
-	// when the old password is wrong.
-	SetPassword(ctx context.Context, server Server, short Secret, before, after string) error
+	// SetPassword returns the new sign-in in the place of record, or a Grant without Short when the
+	// server changed the password and gave none. It fails with ErrRefused only when the short credential
+	// is refused, with ErrOld when the old password is wrong and with ErrTaken for the name.
+	SetPassword(ctx context.Context, record Record, short Secret, draft PasswordDraft) (Grant, error)
 }
 
 // ErrOld: the old password is wrong.
@@ -102,8 +108,10 @@ type Grant struct {
 	// Secret renews the sign-in. It is empty for a Cookie.
 	Secret Secret
 	// Short goes with each request until Ends.
-	Short        Secret
-	Ends         time.Time
+	Short Secret
+	Ends  time.Time
+	// Device is as in Record. A renewal does not change it.
+	Device       string
 	RecoveryCode string
 }
 

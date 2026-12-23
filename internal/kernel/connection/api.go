@@ -34,9 +34,14 @@ type API interface {
 	Devices(ctx context.Context) ([]Device, error)
 	// SignOutDevice makes another device sign in again.
 	SignOutDevice(ctx context.Context, id string) error
-	// SetPassword is refused with ProblemRefused at "old", and with ProblemPassword at "new" for fewer
-	// than 12 characters.
-	SetPassword(ctx context.Context, before, after string) error
+	// SetPassword gives the account a password, or another one. The server then ends every sign-in of the
+	// account, and this device goes on with a new one. Entry has a new recovery code, and the one before
+	// it counts no more; its State is Expired when the server gave no new sign-in.
+	//
+	// It is refused with ProblemRefused at "old", ProblemPassword at "new" for fewer than 12 characters,
+	// ProblemName or ProblemTaken at "name", and ProblemWay for a Typed sign-in, which has no password.
+	// After any other error nobody knows whether the password was changed.
+	SetPassword(ctx context.Context, draft PasswordDraft) (Entry, error)
 }
 
 // The problems, as codes of a kernel.InvalidError.
@@ -52,6 +57,7 @@ const (
 	ProblemRefused     = "connection.problem.refused"
 	ProblemTaken       = "connection.problem.taken"
 	ProblemPassword    = "connection.problem.password"
+	ProblemName        = "connection.problem.name"
 	// ProblemWay: the server does not offer this way to sign in.
 	ProblemWay = "connection.problem.way"
 	// ProblemNotSaved: this device could not save the sign-in, so it was ended again.
@@ -133,10 +139,26 @@ func (w Way) String() string { return "way " + string(w.Kind) }
 // GoString is the same for %#v.
 func (w Way) GoString() string { return w.String() }
 
-// Entry is what somebody who signed in has to know.
+// PasswordDraft is a new password for the account.
+type PasswordDraft struct {
+	// Name is what somebody signs in with from now on. Empty keeps the name of State.Account. One that
+	// came with a code from another device or from Google or GitHub has none there, and needs it.
+	Name string
+	// Old is empty for the first password.
+	Old, New string
+}
+
+// String leaves out what is secret.
+func (PasswordDraft) String() string { return "a new password" }
+
+// GoString is the same for %#v.
+func (d PasswordDraft) GoString() string { return d.String() }
+
+// Entry is what somebody has to know who signed in or changed the password.
 type Entry struct {
 	State State
-	// RecoveryCode is set for a new account. It is shown once and kept nowhere.
+	// RecoveryCode is set when there is a new one, and also beside an error: the account is there with it
+	// even when this device could not sign in. It is shown once and kept nowhere.
 	RecoveryCode string
 }
 

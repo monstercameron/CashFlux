@@ -210,7 +210,7 @@ func (s *service) use(ctx context.Context, who Who, f func(ctx context.Context, 
 
 // heardFrom notes whether the server answered at all.
 func (s *service) heardFrom(ctx context.Context, who Who, err error) error {
-	if err != nil && !errors.Is(err, ErrOld) && !errors.Is(err, kernel.ErrNotFound) {
+	if err != nil && !errors.Is(err, ErrOld) && !errors.Is(err, ErrTaken) && !errors.Is(err, kernel.ErrNotFound) {
 		return s.silent(ctx, who, err)
 	}
 	s.change(func() {
@@ -292,6 +292,12 @@ func (s *service) Devices(ctx context.Context) (list []Device, err error) {
 	if err != nil {
 		return nil, err
 	}
+	s.mu.Lock()
+	mine := s.rec.Device
+	s.mu.Unlock()
+	for i := range list {
+		list[i].This = list[i].This || mine != "" && list[i].ID == mine
+	}
 	return list, nil
 }
 
@@ -303,18 +309,4 @@ func (s *service) SignOutDevice(ctx context.Context, id string) error {
 	return s.use(ctx, s.Who(), func(ctx context.Context, server Server, short Secret) error {
 		return s.ports.Backend.SignOutDevice(ctx, server, short, id)
 	})
-}
-
-// SetPassword changes the password of the account.
-func (s *service) SetPassword(ctx context.Context, before, after string) error {
-	if len([]rune(after)) < leastPassword {
-		return refuse("new", ProblemPassword)
-	}
-	err := s.use(ctx, s.Who(), func(ctx context.Context, server Server, short Secret) error {
-		return s.ports.Backend.SetPassword(ctx, server, short, before, after)
-	})
-	if errors.Is(err, ErrOld) {
-		return refuse("old", ProblemRefused)
-	}
-	return err
 }
