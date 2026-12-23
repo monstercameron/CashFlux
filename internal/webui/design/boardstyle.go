@@ -90,8 +90,9 @@ var (
 			// What does not fit goes to a second column, which is out of sight. A row goes there as a whole.
 			css.Media("not all and "+atSplit, css.AttrSel(`[data-short="true"]`, css.Decls("display: block; column-count: 1; column-fill: auto; max-height: 20rem; overflow: clip"))))
 	}}
-	tileRoom    = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("height: var(--room)")) }}
+	tileRoom = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("height: var(--room)")) }}
+	// Not a grid: the title names columns of a list, and those would add their gaps beside the board.
 	titledBoard = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-sm)"))
+		return css.Style(css.Decls("display: flex; flex-direction: column; gap: var(--fw-space-sm); min-width: 0"))
 	}}
 )
