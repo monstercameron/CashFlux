@@ -2,6 +2,8 @@ name: Kernel gates
 
 # The quality gates of docs/adr/0001-kernel.md, on Linux so that the race detector runs too.
 # port-check.yml runs them on single commits, without what the commit cannot break.
+# TLA+ and Lean run separately in proofs.yml (nightly on port/proofs and on demand); Go tests that
+# walk the models and check the proof numbers still run here every time.
 on:
   push:
     branches: ["port/gowebframewerks"]
@@ -59,16 +61,6 @@ jobs:
         with:
           fetch-depth: 2
 
-      - name: See what the commit can break
-        id: can-break
-        run: |
-          if [[ "$GITHUB_REF" == refs/heads/port/check/* ]]; then
-            git fetch -q --depth=1 origin refs/heads/port/gowebframewerks
-            scripts/port-changed.sh FETCH_HEAD HEAD | tee -a "$GITHUB_OUTPUT"
-          else
-            printf 'app=true\nproofs=true\n' | tee -a "$GITHUB_OUTPUT"
-          fi
-
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -84,31 +76,12 @@ jobs:
             go-gates-${{ hashFiles('go.sum') }}-
             go-gates-
 
-      - name: Keep the proof tools
-        id: proof-tools
-        if: steps.can-break.outputs.proofs == 'true'
-        uses: actions/cache@v6
-        with:
-          path: ~/tools
-          key: proof-tools-tla-1.7.4-lean-4.37.1
-
-      - name: Install the TLA+ checker
-        if: steps.can-break.outputs.proofs == 'true' && steps.proof-tools.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p ~/tools/tla && cd ~/tools/tla
-          curl -fsSL -o tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
-          echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  tla2tools.jar" | sha256sum -c
-
-      - name: Install Lean
-        if: steps.can-break.outputs.proofs == 'true' && steps.proof-tools.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p ~/tools/lean/dist && cd ~/tools/lean
-          curl -fsSL -o lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.37.1/lean-4.37.1-linux.tar.zst
-          echo "dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1  lean.tar.zst" | sha256sum -c
-          tar --zstd -xf lean.tar.zst -C dist && rm lean.tar.zst
+      - name: Fetch the port branch for -since
+        if: github.ref == 'refs/heads/port/check/one'
+        run: git fetch -q --depth=1 origin refs/heads/port/gowebframewerks
 
       - name: Run the gates
-        run: go run ./tools/kernelgate ${{ steps.can-break.outputs.proofs != 'true' && '-quick' || '' }} ${{ github.ref == 'refs/heads/port/check/one' && '-since FETCH_HEAD' || '' }}
+        run: go run ./tools/kernelgate -quick ${{ github.ref == 'refs/heads/port/check/one' && '-since FETCH_HEAD' || '' }}
 
       - name: Vet the new app
         run: GOOS=js GOARCH=wasm go vet ./cmd/cashflux-web
@@ -135,7 +108,7 @@ jobs:
             git fetch -q --depth=1 origin refs/heads/port/gowebframewerks
             scripts/port-changed.sh FETCH_HEAD HEAD | tee -a "$GITHUB_OUTPUT"
           else
-            printf 'app=true\nproofs=true\n' | tee -a "$GITHUB_OUTPUT"
+            printf 'app=true\n' | tee -a "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/setup-go@v7

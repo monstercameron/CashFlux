@@ -4,8 +4,9 @@
 // root before every commit that touches internal/kernel, internal/webui, internal/money,
 // internal/currency or formal:
 //
-//	go run ./tools/kernelgate          every gate
-//	go run ./tools/kernelgate -quick   everything but the TLA+ and Lean checks
+//	go run ./tools/kernelgate          every gate, including TLA+ and Lean
+//	go run ./tools/kernelgate -quick   everything but TLA+ and Lean (what CI runs on commits, trains and the port branch)
+//	go run ./tools/kernelgate -proofs  only TLA+ and Lean (what proofs.yml runs nightly on port/proofs and on demand)
 //	go run ./tools/kernelgate -update  rewrite the API listings, the test numbers and the screens budget
 //	go run ./tools/kernelgate -listing rewrite only the API listings and the screens budget, and check nothing;
 //	                                   with -area the budget stays as it is
@@ -37,6 +38,7 @@ type gate struct {
 
 func main() {
 	quick := flag.Bool("quick", false, "skip the TLA+ and Lean gates")
+	proofs := flag.Bool("proofs", false, "run only the TLA+ and Lean gates")
 	flag.BoolVar(&web, "web", false, "vet and test the interface only, and skip the TLA+ and Lean gates")
 	update := flag.Bool("update", false, "rewrite the API listings, the test numbers and the screens budget")
 	listing := flag.Bool("listing", false, "only rewrite the API listings and the screens budget, and check nothing")
@@ -62,11 +64,13 @@ func main() {
 	if *listing {
 		*update = true
 		gates = slices.DeleteFunc(gates, func(g gate) bool { return g.name != "API listing" && g.name != "screens budget" })
+	} else if *proofs {
+		gates = slices.DeleteFunc(gates, func(g gate) bool { return !g.formal })
 	}
 	failed := 0
 	for _, g := range gates {
-		if g.formal && (*quick || web) {
-			fmt.Printf("SKIP  %-20s CI runs it on the port branch, and when formal/ changes\n", g.name)
+		if g.formal && !*proofs && (*quick || web) {
+			fmt.Printf("SKIP  %-20s runs nightly on port/proofs and on demand (proofs.yml)\n", g.name)
 			continue
 		}
 		start := time.Now()

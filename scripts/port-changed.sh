@@ -8,14 +8,15 @@
 #
 # app=true: the current app has to be vetted and tested. The new interface is not part of it, and
 # neither is an area of the kernel that has only its interface so far.
-# proofs=true: TLA+ and Lean have to run. They read nothing but formal/. The Go code that is tested
-# against the numbers of the proofs is tested in every check.
+# TLA+ and Lean do not run in single checks, trains or port pushes; they run nightly on port/proofs
+# and on demand in .github/workflows/proofs.yml. The Go tests that walk the models and check the
+# proof numbers stay in every check.
 set -euo pipefail
 branch=$1 commit=$2
-app=false proofs=false
+app=false
 while read -r file; do
   case "$file" in
-    formal/* | tools/kernelgate/* | .github/* | scripts/port-changed.sh) proofs=true app=true ;;
+    formal/* | tools/kernelgate/* | .github/* | scripts/port-changed.sh) app=true ;;
     internal/webui/* | internal/stopgap/* | cmd/cashflux-web/* | tools/webpreview/* | docs/port/* | docs/adr/*) ;;
     internal/kernel/*/*)
       area=${file#internal/kernel/}
@@ -26,4 +27,3 @@ while read -r file; do
   esac
 done < <(git diff --name-only --no-renames "$branch" "$commit")
 echo "app=$app"
-echo "proofs=$proofs"
