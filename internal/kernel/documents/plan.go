@@ -90,6 +90,9 @@ func (w *world) categorize(v *verdict, account domain.Account) {
 	switch {
 	case v.line.CategoryID != nil:
 		v.plan.CategoryID = *v.line.CategoryID
+		if *v.line.CategoryID != "" {
+			v.plan.Reviewed = true
+		}
 	case importdraft.IsLikelyCardRepayment(account, v.said.Text, v.said.Amount):
 		// Money that pays off a card is no income, also while its other side is not known (#276).
 		v.plan.ExcludeFromReports, v.plan.CategoryID = true, ""

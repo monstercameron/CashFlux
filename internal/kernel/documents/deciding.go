@@ -261,7 +261,7 @@ func (s service) EditLine(ctx context.Context, importID string, e LineEdit) (ker
 		}
 		l.Edit = &edit{Day: dateutil.CalendarDayUTC(e.Day), Text: strings.Join(strings.Fields(e.Text), " "), Amount: e.Amount.Amount}
 		category := e.CategoryID
-		l.CategoryID, l.FromID, l.Decided = &category, e.FromAccountID, nil
+		l.CategoryID, l.ProposedID, l.FromID, l.Decided = &category, "", e.FromAccountID, nil
 		return nil
 	})
 }
@@ -296,14 +296,14 @@ func (s service) Categorize(ctx context.Context, importID, categoryID string, li
 		}
 		for _, id := range lineIDs {
 			if x := in.partOf(id); x != nil {
-				x.CategoryID = &categoryID
+				x.CategoryID, x.ProposedID = &categoryID, ""
 				continue
 			}
 			l := in.line(id)
 			if l == nil {
 				return fmt.Errorf("%w: line %q", kernel.ErrNotFound, id)
 			}
-			l.CategoryID = &categoryID
+			l.CategoryID, l.ProposedID = &categoryID, ""
 		}
 		return nil
 	})

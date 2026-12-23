@@ -33,12 +33,12 @@ func (r *review) receipt(context.Context) h.Node {
 				}
 				return nil
 			},
-			Rows: func(t *rx.Track) []design.Row { return receiptRows(ctx, r.now(t)) },
+			Rows: func(t *rx.Track) []design.Row { return r.receiptRows(ctx, r.now(t)) },
 		})
 	})
 }
 
-func receiptRows(ctx context.Context, now documents.Review) []design.Row {
+func (r *review) receiptRows(ctx context.Context, now documents.Review) []design.Row {
 	sheet := now.Receipt
 	if sheet == nil {
 		return nil
@@ -52,10 +52,20 @@ func receiptRows(ctx context.Context, now documents.Review) []design.Row {
 	var out []design.Row
 	for _, line := range sheet.Lines {
 		category := line.Category
+		var actions []widgets.Action
 		if category == "" {
-			category = i18n.T(ctx, "web.documents.line.noCategory")
+			if line.ProposedCategory != "" {
+				category = i18n.T(ctx, "web.documents.line.proposed", i18n.Str("category", line.ProposedCategory))
+				if now.CanEdit && line.ProposedCategoryID != "" {
+					actions = []widgets.Action{{ID: "accept", Label: kit.Msg("web.documents.do.accept"), Variant: kit.Ghost, OnClick: func() {
+						r.acceptProposal(ctx, line.ID, line.ProposedCategoryID)
+					}}}
+				}
+			} else {
+				category = i18n.T(ctx, "web.documents.line.noCategory")
+			}
 		}
-		out = append(out, design.Row{ID: line.ID, Title: line.Text, Href: href(line.ID), Facts: plainFacts(category), Total: &kernel.Total{Amount: line.Amount}})
+		out = append(out, design.Row{ID: line.ID, Title: line.Text, Href: href(line.ID), Facts: plainFacts(category), Total: &kernel.Total{Amount: line.Amount}, Actions: actions})
 	}
 	if !sheet.Rest.IsZero() {
 		out = append(out, design.Row{

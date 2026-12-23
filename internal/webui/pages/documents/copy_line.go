@@ -8,6 +8,7 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 var lineCopy = i18n.Catalog{
 	Messages: map[string]string{
 		"web.documents.line.noCategory":   "No category",
+		"web.documents.line.proposed":     "Suggested: {category}",
 		"web.documents.line.same":         "Same as {name}?",
 		"web.documents.line.transfer":     "Transfer with {account}?",
 		"web.documents.line.receipt":      "Receipt of {shop}?",
@@ -51,6 +52,7 @@ var lineCopy = i18n.Catalog{
 		"web.documents.do.leave":    "Leave it out",
 		"web.documents.do.leaveAll": "Leave out",
 		"web.documents.do.again":    "Put back",
+		"web.documents.do.accept":   "Accept",
 		"web.documents.do.ask":      "Ask again",
 		"web.documents.do.skip":     "Skip",
 		"web.documents.do.correct":  "Correct it",

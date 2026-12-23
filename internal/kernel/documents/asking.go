@@ -155,7 +155,8 @@ func (w *world) askCategories(in *imported, out *asked) error {
 	var rows []importai.SuggestionInput
 	for _, v := range c.verdicts {
 		text := words(v.said.Text)
-		if v.unfiled() && text != "" && !slices.Contains(out.texts, text) && len(rows) < importai.MaxSuggestionItems {
+		_, proposed := w.category[v.line.ProposedID]
+		if v.unfiled() && !proposed && text != "" && !slices.Contains(out.texts, text) && len(rows) < importai.MaxSuggestionItems {
 			rows = append(rows, importai.SuggestionInput{Index: len(rows), Description: text})
 			out.texts = append(out.texts, text)
 		}
@@ -288,7 +289,7 @@ func (a asked) categorize(tx *kernel.Tx, in *imported, answer string) error {
 	}
 	for _, v := range c.verdicts {
 		if id := w.categoryNamed(named[words(v.said.Text)], v.said.Amount); id != "" && v.unfiled() {
-			v.line.CategoryID = &id
+			v.line.ProposedID = id
 		}
 	}
 	return nil
@@ -314,12 +315,12 @@ func (s service) understand(tx *kernel.Tx, in *imported, answer string, a asked)
 		return nil
 	}
 	in.Kind = Statement
-	in.tableOf(document)
+	in.tableOf(w, document)
 	return in.useFormat(tx)
 }
 
 // receiptOf is a receipt as a service read it. An amount that cannot be read is 0, and then shows in
-// what is open up to the total.
+// what is open up to the total. Categories named by the service are kept as proposals until accepted.
 func (in *imported) receiptOf(w *world, document importai.Document) *purchase {
 	p := purchase{Shop: document.Shop, Currency: in.Currency}
 	if currency.Valid(document.Currency) {
@@ -338,7 +339,7 @@ func (in *imported) receiptOf(w *world, document importai.Document) *purchase {
 	for i, row := range document.Rows {
 		x := part{ID: "1." + strconv.Itoa(i+1), Text: row.Description, Amount: read(row.Amount)}
 		if id := w.categoryNamed(row.Category, -1); id != "" {
-			x.CategoryID = &id
+			x.ProposedID = id
 		}
 		p.Parts = append(p.Parts, x)
 	}
@@ -350,19 +351,29 @@ func (in *imported) receiptOf(w *world, document importai.Document) *purchase {
 	return &p
 }
 
-// tableOf keeps the lines that a service read as a table, which is then read like any other.
-func (in *imported) tableOf(document importai.Document) {
+// tableOf keeps the lines that a service read as a table, which is then read like any other. Categories
+// named by the service are kept as proposals on each line rather than as a category column of the file.
+func (in *imported) tableOf(w *world, document importai.Document) {
 	in.Currency = ""
 	if currency.Valid(document.Currency) {
 		in.Currency = document.Currency
 	}
-	in.Header, in.Separator = []string{"Date", "Description", "Amount", "Currency", "Category"}, '\t'
+	in.Header, in.Separator = []string{"Date", "Description", "Amount", "Currency"}, '\t'
 	for i, row := range document.Rows {
-		cells := []string{row.Date, row.Description, row.Amount, cmp.Or(row.Currency, in.Currency), row.Category}
+		cells := []string{row.Date, row.Description, row.Amount, cmp.Or(row.Currency, in.Currency)}
 		for j := range cells {
 			cells[j] = strings.ReplaceAll(cells[j], `"`, "'") // A quote would join columns.
 		}
-		in.lines = append(in.lines, line{ID: strconv.Itoa(i + 1), Number: i + 1, Raw: strings.Join(cells, "\t")})
+		l := line{ID: strconv.Itoa(i + 1), Number: i + 1, Raw: strings.Join(cells, "\t")}
+		if row.Category != "" {
+			sign := int64(-1)
+			code := cmp.Or(row.Currency, in.Currency)
+			if minor, err := amountmath.Read(row.Amount, currency.Decimals(code), amountmath.Separators{Decimal: '.'}); err == nil && minor > 0 {
+				sign = 1
+			}
+			l.ProposedID = w.categoryNamed(row.Category, sign)
+		}
+		in.lines = append(in.lines, l)
 	}
 	in.StartRaw, in.EndRaw, in.Printed = document.Start, document.End, true
 	if in.Answers == nil {

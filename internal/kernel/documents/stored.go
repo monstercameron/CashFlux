@@ -120,7 +120,9 @@ type line struct {
 	// Edit replaces what the line says. A line that a person added has nothing else.
 	Edit *edit `json:"edit,omitempty"`
 	// CategoryID is what a person chose, also when that is no category at all.
-	CategoryID *string  `json:"category,omitempty"`
+	CategoryID *string `json:"category,omitempty"`
+	// ProposedID is a category an AI service proposed, not accepted yet.
+	ProposedID string   `json:"proposed,omitempty"`
 	FromID     string   `json:"from,omitempty"`
 	Decided    *decided `json:"decided,omitempty"`
 	Done       *outcome `json:"done,omitempty"`
