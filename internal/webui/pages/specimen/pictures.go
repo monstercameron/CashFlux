@@ -33,6 +33,7 @@ func pictureParts() []part {
 		{"choices", "Choices, folds and a legend, as on every page", choicesPart},
 		{"dock", "A long page with its sum and its button in sight", dockPart},
 		{"message", "A message with Undo while a drawer and a question are open", messagePart},
+		{"swipe", "A question that one swipe answers", swipePart},
 		{"figure", "A key figure with how it adds up", figurePart},
 		{"nothing", "A showpiece without records", nothingPart},
 		{"moves", "A stamp, a sheet with a back, rows that glide and a pencil mark", movesPart},
