@@ -22,7 +22,7 @@ func opening(ctx context.Context, page debt.Page) *design.Opening {
 	if page.CanEdit {
 		for _, concern := range page.Concerns {
 			if concern.Kind == debt.Grows {
-				out.Attention = append(out.Attention, attention(ctx, concern, moreFor(page, concern.AccountID)))
+				out.Attention = append(out.Attention, attention(ctx, concern, nil))
 			}
 		}
 	}
@@ -98,16 +98,6 @@ func month(day time.Time) design.Part {
 	return design.Figure("month", design.Month(day), design.Plain)
 }
 
-// moreFor is what a debt gets later in the saved plan. The rows are those of a plan that is tried.
-func moreFor(page debt.Page, accountID string) *debt.Handover {
-	for _, r := range page.Planned.Rows {
-		if r.AccountID == accountID && !page.Trying {
-			return r.More
-		}
-	}
-	return nil
-}
-
 // moreText says from when on a debt gets the money of others.
 func moreText(ctx context.Context, more *debt.Handover) string {
 	month := i18n.Str("month", design.Month(more.From))
@@ -120,6 +110,8 @@ func moreText(ctx context.Context, more *debt.Handover) string {
 	return i18n.Plural(ctx, "web.debt.row.more.many", float64(len(more.Of)), month, i18n.Int("count", len(more.Of)))
 }
 
+// attention is one concern with the way to settle it. more is given in the drawer of the debt only: at
+// the top of the page it would come and go while another amount is tried, and move what is below it.
 func attention(ctx context.Context, c debt.Concern, more *debt.Handover) design.Attention {
 	name := design.Word("debt", c.Debt)
 	out := design.Attention{ID: string(c.Kind) + "-" + c.AccountID, Tone: design.Watch}

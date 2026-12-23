@@ -113,8 +113,12 @@ func TestADebtThatGetsMoreLater(t *testing.T) {
 				row.More = &debt.Handover{From: from, Of: of}
 				p.Concerns = []debt.Concern{{Kind: debt.Grows, AccountID: row.AccountID, Debt: "Rewards", Minimum: usd(220_00), Interest: usd(250_26)}}
 			}
+			grows := "Rewards grows: its minimum is $220, and the interest is $250.26 a month."
 			s := b.open(t, "/debt")
-			says(t, s, want, "Rewards grows: its minimum is $220, and the interest is $250.26 a month. "+want+".")
+			says(t, s, grows, want)
+			if strings.Contains(s.Text(), grows+" "+want) {
+				t.Error("the line at the top would change while another amount is tried")
+			}
 		})
 	}
 }

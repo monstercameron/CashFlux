@@ -24,7 +24,7 @@ Without any debt there is no answer; the empty view speaks. "5 debts in your pla
 
 | Kind | Text | Action |
 | --- | --- | --- |
-| `Grows`, red: the minimum is not above the interest | Sapphire Card grows: its minimum is $60, and the interest is $60.39 a month. When it gets the money of others later on (`Row.More`), that follows: "Gets more from February 2031, when Car loan is gone." | Change minimum: `/accounts?edit=<id>` |
+| `Grows`, red: the minimum is not above the interest | Sapphire Card grows: its minimum is $60, and the interest is $60.39 a month. In its drawer it goes on with `Row.More`: "Gets more from February 2031, when Car loan is gone." At the top it does not, because the line would come and go with the slider and move the picture. | Change minimum: `/accounts?edit=<id>` |
 | `WrongBalance`, on its row, amber | You owe about $166 more than this | Update balance: `/accounts?confirm=<id>` |
 | `NoRate`, `NoMinimum`, `NoExchange`, on their rows | the reasons in section 4 | Add rate, Add minimum, Add exchange rate |
 
