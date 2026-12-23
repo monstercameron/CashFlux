@@ -32,6 +32,8 @@ func oneLook() []css.GlobalRule {
 		// What says that there is nothing starts where everything else on the page starts. The widget
 		// centres it unless each place asks for something else.
 		css.Global(css.LayerWhen, `[data-align=""][data-layout]`, css.Decls("align-items: flex-start; text-align: start; padding-inline: 0")),
+		// Right below the head of a page it begins as high as the answer of every other page.
+		css.Global(css.LayerWhen, `[data-page] > [data-align=""][data-layout]`, css.Decls("justify-content: flex-start; min-height: 0; padding-block: 0")),
 		// A question box before the first message keeps no room for messages.
 		css.Global(css.LayerWhen, `[role="log"]:empty`, css.Decls("display: none")),
 
