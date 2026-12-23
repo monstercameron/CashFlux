@@ -60,6 +60,7 @@ var listCopy = i18n.Catalog{
 		"web.documents.fact.off":       "Off by {amount}",
 		"web.documents.fact.unread":    "Not read yet",
 		"web.documents.fact.ready":     "Ready to be added",
+		"web.documents.fact.asks":      "Has a question about the file",
 		"web.documents.fact.waits":     "Waits for its payment",
 		"web.documents.fact.back":      "Taken back",
 

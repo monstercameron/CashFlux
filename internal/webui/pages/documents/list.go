@@ -151,8 +151,8 @@ func (l *list) openRow(ctx context.Context, page documents.Page, row documents.R
 		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.documents.fact.unread"), Tone: design.Watch})
 	case row.Counts.Need > 0:
 		out.Facts = append(out.Facts, design.Fact{Text: i18n.Plural(ctx, "web.documents.review.need", float64(row.Counts.Need), i18n.Int("count", row.Counts.Need)), Tone: design.Watch})
-	case row.Kind == documents.Statement && row.Account == "":
-		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.documents.read.account"), Tone: design.Watch})
+	case row.Asks:
+		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.documents.fact.asks"), Tone: design.Watch})
 	default:
 		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.documents.fact.ready")})
 	}

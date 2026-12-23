@@ -4,6 +4,8 @@ package documents
 
 import (
 	"context"
+	"errors"
+	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -13,9 +15,13 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/documents"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
+
+// aiSettings is where the key and the limit of the service are.
+const aiSettings = "/settings?view=ai"
 
 // sending is the drawer that asks before anything goes to a service. It asks for every file.
 type sending struct {
@@ -28,11 +34,13 @@ type sending struct {
 	close func()
 	busy  *rx.Signal[bool]
 	wrong *rx.Signal[string]
+	// setUp is set when the settings of the service are what is wrong.
+	setUp *rx.Signal[bool]
 	stop  context.CancelFunc
 }
 
 func (s *sending) draw(ctx context.Context) h.Node {
-	s.ctx, s.busy, s.wrong = ctx, rx.New(false), rx.New("")
+	s.ctx, s.busy, s.wrong, s.setUp = ctx, rx.New(false), rx.New(""), rx.New(false)
 	ask := documents.AskRead
 	if s.names {
 		ask = documents.AskCategories
@@ -79,11 +87,7 @@ func (s *sending) ask(ctx context.Context, o documents.Offer, again func()) h.No
 			}})
 		},
 		func(ctx context.Context) h.Node { return h.P(kit.Msg("web.documents.send.care." + what).Node(ctx)) },
-		func(context.Context) h.Node {
-			return h.If(func(t *rx.Track) bool { return s.wrong.Get(t) != "" }, func(ctx context.Context) h.Node {
-				return design.Notice(ctx, widgets.AlertOpts{Common: kit.Common{ID: "wrong"}, Tone: widgets.ToneDanger, Live: true, Text: kit.Fn(s.wrong.Get)})
-			})
-		},
+		s.refusal,
 		func(ctx context.Context) h.Node { return s.buttons(ctx, o, again) },
 	)
 }
@@ -104,7 +108,7 @@ func (s *sending) buttons(ctx context.Context, o documents.Offer, again func()) 
 		})
 	case documents.BlockedKey:
 		items = append(items, blocked(o), func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "key"}, Label: kit.Msg("web.documents.send.addKey"), Href: "/settings?view=ai"})
+			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "key"}, Label: kit.Msg("web.documents.send.addKey"), Href: aiSettings})
 		})
 	default:
 		items = append(items, blocked(o))
@@ -114,6 +118,29 @@ func (s *sending) buttons(ctx context.Context, o documents.Offer, again func()) 
 	}
 	items = append(items, button("later", "not", kit.Ghost, func() { s.close() }))
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: items})
+}
+
+// refusal says why the last try failed, and leads to the settings when they are the reason.
+func (s *sending) refusal(context.Context) h.Node {
+	type shown struct{ wrong, setUp bool }
+	return h.Key(func(t *rx.Track) shown { return shown{s.wrong.Get(t) != "", s.setUp.Get(t)} }, func(ctx context.Context, now shown) h.Node {
+		if !now.wrong {
+			return h.Fragment()
+		}
+		o := widgets.AlertOpts{Common: kit.Common{ID: "wrong"}, Tone: widgets.ToneDanger, Live: true, Text: kit.Fn(s.wrong.Get)}
+		if now.setUp {
+			o.Actions = []widgets.Action{{ID: "settings", Label: kit.Msg("web.documents.send.settings"), Variant: kit.Secondary, Href: aiSettings}}
+		}
+		return design.Notice(ctx, o)
+	})
+}
+
+// needsSettings reports whether a try failed because of how the service is set up.
+func needsSettings(err error) bool {
+	var invalid *kernel.InvalidError
+	return errors.As(err, &invalid) && slices.ContainsFunc(invalid.Problems, func(p kernel.Problem) bool {
+		return p.Code == documents.ProblemSettings || p.Code == documents.ProblemKey
+	})
 }
 
 // blocked says why nothing can be sent now. The file waits in the list.
@@ -138,6 +165,7 @@ func (s *sending) send(o documents.Offer, again func()) {
 		s.busy.Set(false)
 		if err != nil {
 			if !stopped {
+				s.setUp.Set(needsSettings(err))
 				s.wrong.Set(failure(ctx, err))
 			}
 			again() // an agreement is good for one time only

@@ -35,7 +35,7 @@ func answer(ctx context.Context, page documents.Page) []design.Sentence {
 		}
 		first := design.Say("web.documents.answer.waiting", design.Figure("file", fileName(ctx, a.File), design.Plain))
 		switch {
-		case a.Need == 0 && a.Account == "":
+		case a.Need == 0 && a.Asks:
 			return []design.Sentence{first}
 		case a.Need == 0:
 			return []design.Sentence{first, design.Say("web.documents.answer.ready")}

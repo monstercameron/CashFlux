@@ -105,7 +105,7 @@ func TestAFileWithoutAnAccountIsNotReady(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := f.Open(t, "/documents", "/documents", page.Page(area), page.Copy)
-	shows(s, "July.csv", "Which account is it?")
+	shows(s, "July.csv is not finished.", "Has a question about the file")
 	hides(s, "ready to be added")
 	hides(s, "Ready to be added")
 }

@@ -25,6 +25,7 @@ type fake struct {
 	offer   func(documents.Offer) documents.Offer
 	read    func() error
 	add     func() error
+	send    func() error
 	sent    atomic.Int32
 	answers atomic.Int32
 }
@@ -64,6 +65,11 @@ func (f *fake) Read(ctx context.Context, id string, file documents.File) (docume
 
 func (f *fake) ReadWithService(ctx context.Context, id string, agreed documents.Agreed) (documents.Outcome, error) {
 	f.sent.Add(1)
+	if f.send != nil {
+		if err := f.send(); err != nil {
+			return documents.Outcome{}, err
+		}
+	}
 	return f.API.ReadWithService(ctx, id, agreed)
 }
 
@@ -236,6 +242,31 @@ func TestNothingIsSentBeforeAPersonSaysSo(t *testing.T) {
 	shows(s, "Corner Market, $42.10", "On the receipt", "Which payment is it?")
 	if api.sent.Load() != 1 {
 		t.Errorf("the picture was sent %d times", api.sent.Load())
+	}
+}
+
+func TestARefusalOfTheServiceSaysWhy(t *testing.T) {
+	for _, c := range []struct {
+		code, says string
+		settings   bool
+	}{
+		{documents.ProblemCredit, "Your account with the AI service has no credit left.", false},
+		{documents.ProblemBusy, "The AI service is busy.", false},
+		{documents.ProblemService, "The AI service did not answer as it should.", false},
+		{documents.ProblemSettings, "The AI service cannot be used the way it is set up.", true},
+		{documents.ProblemKey, "The AI service refused your key.", true},
+	} {
+		t.Run(c.code, func(t *testing.T) {
+			s := open(t, &fake{send: func() error {
+				return &kernel.InvalidError{Problems: []kernel.Problem{{Field: "file", Code: c.code, Args: []any{"receipt.jpg"}}}}
+			}}, "/documents?send=photo")
+			shows(s, "Send this picture")
+			s.Press("button", "Send this picture")
+			shows(s, c.says, "Send this picture")
+			if got := strings.Contains(s.Text(), "Look at the settings"); got != c.settings {
+				t.Errorf("a way to the settings: %v, not %v", got, c.settings)
+			}
+		})
 	}
 }
 
