@@ -94,6 +94,7 @@ func TestList(t *testing.T) {
 	}, page.Copy)
 	s.WaitFor("the answer", has(s, "You have made 13 tiles."))
 	asList(s)
+	s.WaitFor("what the tiles show", has(s, "$1,840.50 without CHF")) // the rows come first, their values a moment later
 	if len(s.QueryAll("[data-tile]")) > 0 {
 		t.Error("the list has the wall below it")
 	}
@@ -129,6 +130,7 @@ func TestMoreTroubleThanFits(t *testing.T) {
 	}, page.Copy)
 	s.WaitFor("the answer", has(s, "You have made 13 tiles."))
 	asList(s)
+	s.WaitFor("what is wrong with the tiles", has(s, "What it was about has been deleted.")) // as above
 	marks := slices.DeleteFunc(s.QueryAll("a[href]"), func(link *testkit.TestEl) bool {
 		href, _ := link.Attr("href")
 		return !strings.HasPrefix(href, "/studio#need-")
