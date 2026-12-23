@@ -8,9 +8,9 @@ var monthlyReviewKeys = Catalog{
 	"review.title": "Review",
 	// %d = the current step, %d = how many there are. Stated up front because the
 	// first thing anybody wants to know about a guided flow is how long it is.
-	"review.eyebrow": "Step %d of %d",
-	"review.next":    "Next",
-	"review.finish":  "Done",
+	"review.eyebrow":        "Step %d of %d",
+	"review.next":           "Next",
+	"review.finish":         "Done",
 	"review.skip":           "Skip this",
 	"review.monthlyDismiss": "Not this month",
 
@@ -31,7 +31,9 @@ var monthlyReviewKeys = Catalog{
 	"review.goalsTitle":  "Goals that need a decision",
 	"review.goalsAction": "Look at them",
 	// %d = how many goals the coach has something to say about.
-	"review.goalsBody": "%d goal(s) need a decision — behind, unfunded, or already there.",
+	"review.goalsBody":    "%d goal(s) need a decision — behind, unfunded, or already there.",
+	"review.goalsNoRate":  "We can't tell how %s is doing without an exchange rate for %s.",
+	"review.goalsLeftOut": "We can't tell how %s is doing, because its amounts don't add up.",
 
 	"review.closeTitle": "That's the month",
 	// Shown under the close summary. It exists so ending the review does not feel

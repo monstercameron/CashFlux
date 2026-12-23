@@ -18,6 +18,7 @@ package screens
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
@@ -149,6 +150,7 @@ func reviewStepNumber(s monthlyreview.State) int { return s.Index + 1 }
 type reviewAvailMemo struct {
 	avail         monthlyreview.Availability
 	findingsCount int
+	leftOut       []goalcoach.LeftOut
 }
 
 var reviewAvailCache = newViewCache[reviewAvailMemo](4)
@@ -166,6 +168,7 @@ func reviewAvailabilityCached(app *appstate.App) reviewAvailMemo {
 	return memoByRev(reviewAvailCache, key, func() reviewAvailMemo {
 		findingsCount := len(runAnomalyDetectors(app, pr.WeekStartWeekday()))
 		var a monthlyreview.Availability
+		var leftOut []goalcoach.LeftOut
 		a.HasFindings = findingsCount > 0
 		for _, st := range budgetStatusesAt(app, now) {
 			if budgeting.NeedsViewAttention(st) {
@@ -173,9 +176,10 @@ func reviewAvailabilityCached(app *appstate.App) reviewAvailMemo {
 			}
 		}
 		if reviews, err := assistantGoalCoachForCall(app, "", now); err == nil {
-			a.GoalsNeedingAttention = goalcoach.Undecided(reviews)
+			a.GoalsNeedingAttention, leftOut = goalcoach.Undecided(reviews)
+			a.GoalsLeftOut = len(leftOut)
 		}
-		return reviewAvailMemo{avail: a, findingsCount: findingsCount}
+		return reviewAvailMemo{avail: a, findingsCount: findingsCount, leftOut: leftOut}
 	})
 }
 
@@ -216,7 +220,7 @@ func reviewStepBody(app *appstate.App, step monthlyreview.Step, p monthlyreview.
 	case monthlyreview.StepBudgets:
 		return P(uistate.T("review.budgetsBody", a.BudgetsNeedingAttention))
 	case monthlyreview.StepGoals:
-		return P(uistate.T("review.goalsBody", a.GoalsNeedingAttention))
+		return reviewGoals(a.GoalsNeedingAttention, reviewAvailabilityCached(app).leftOut)
 	case monthlyreview.StepClose:
 		return Fragment(
 			P(monthlyreview.CloseSummary(p, a, time.Now())),
@@ -225,6 +229,22 @@ func reviewStepBody(app *appstate.App, step monthlyreview.Step, p monthlyreview.
 	default:
 		return P(uistate.T("review.recapBody"))
 	}
+}
+
+// reviewGoals says how many goals need a decision, and names those that nothing can be said about.
+func reviewGoals(undecided int, leftOut []goalcoach.LeftOut) ui.Node {
+	var lines []any
+	if undecided > 0 {
+		lines = append(lines, P(uistate.T("review.goalsBody", undecided)))
+	}
+	for _, goal := range leftOut {
+		text := uistate.T("review.goalsLeftOut", goal.Name)
+		if len(goal.Missing) > 0 {
+			text = uistate.T("review.goalsNoRate", goal.Name, strings.Join(goal.Missing, ", "))
+		}
+		lines = append(lines, P(Attr("data-testid", "monthly-review-left-out"), text))
+	}
+	return Fragment(lines...)
 }
 
 // reviewStepRoute is where a step's work actually happens. The card never tries to

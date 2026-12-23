@@ -3,11 +3,14 @@
 package goalcoach
 
 import (
+	"math"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -59,18 +62,39 @@ func TestOnlyAGoalThatNeedsADecisionCounts(t *testing.T) {
 			if r := reviews[0]; r.Kind != tt.kind || r.Extra.Amount != tt.extra {
 				t.Errorf("kind %d and %v more a month, want %d and %d", r.Kind, r.Extra, tt.kind, tt.extra)
 			}
-			if got := Undecided(reviews); got != tt.count {
+			got, left := Undecided(reviews)
+			if got != tt.count {
 				t.Errorf("%d goals need a decision, want %d", got, tt.count)
+			}
+			if (len(left) == 1) != (tt.kind == KindUnavailable) {
+				t.Errorf("left out %+v", left)
 			}
 		})
 		all = append(all, tt.goal)
 		total += tt.count
 	}
 	reviews := ReviewAll(all, nil, rates, now)
-	if got := Undecided(reviews); got != total {
-		t.Errorf("%d of all the goals need a decision, want %d", got, total)
+	if got, left := Undecided(reviews); got != total || len(left) != 1 || !slices.Equal(left[0].Missing, []string{"GBP"}) {
+		t.Errorf("%d of all the goals need a decision, want %d, and %+v left out", got, total, left)
 	}
 	if reviews[0].Kind != KindUnavailable || reviews[1].Kind != KindBehind || reviews[len(reviews)-1].Kind != KindSilent {
 		t.Error("what matters most does not come first")
+	}
+}
+
+func TestWhatAGoalIsMissing(t *testing.T) {
+	now := time.Date(2026, 7, 10, 0, 0, 0, 0, time.UTC)
+	yen := domain.Goal{ID: "g", Name: "Trip", TargetAmount: money.New(100_000, "USD"), CurrentAmount: money.New(1000, "JPY"),
+		MonthlyContribution: money.New(500, "CHF"), TargetDate: now.AddDate(1, 0, 0)}
+	huge := yen
+	huge.CurrentAmount, huge.MonthlyContribution = money.New(1, "USD"), money.Money{}
+	huge.Allocations = []domain.GoalAllocation{{Amount: money.New(math.MaxInt64, "USD")}}
+	for name, c := range map[string]struct {
+		goal domain.Goal
+		want []string
+	}{"rates": {yen, []string{"CHF", "JPY"}}, "amounts that do not add up": {huge, nil}} {
+		if r := ReviewGoal(c.goal, goals.TaskSummary{}, currency.Rates{Base: "USD"}, now); r.Kind != KindUnavailable || !slices.Equal(r.Missing, c.want) {
+			t.Errorf("%s: %+v", name, r)
+		}
 	}
 }

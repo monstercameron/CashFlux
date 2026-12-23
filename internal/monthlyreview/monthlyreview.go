@@ -58,6 +58,8 @@ type Availability struct {
 	BudgetsNeedingAttention int
 	// GoalsNeedingAttention is how many goals the coach has something to say about.
 	GoalsNeedingAttention int
+	// GoalsLeftOut is how many goals cannot be worked out.
+	GoalsLeftOut int
 }
 
 // Progress is where somebody is up to, and what they have decided so far. It is
@@ -98,7 +100,7 @@ func VisibleSteps(a Availability) []Step {
 				continue
 			}
 		case StepGoals:
-			if a.GoalsNeedingAttention == 0 {
+			if a.GoalsNeedingAttention+a.GoalsLeftOut == 0 {
 				continue
 			}
 		}
@@ -111,7 +113,7 @@ func VisibleSteps(a Availability) []Step {
 // nothing is flagged, no budget is off and no goal needs a decision has nothing to
 // review, and opening a ritual to say so wastes the ten minutes it asked for.
 func Worthwhile(a Availability) bool {
-	return a.HasFindings || a.BudgetsNeedingAttention > 0 || a.GoalsNeedingAttention > 0
+	return a.HasFindings || a.BudgetsNeedingAttention > 0 || a.GoalsNeedingAttention > 0 || a.GoalsLeftOut > 0
 }
 
 // State is the resolved position: which steps exist, where in them somebody is,

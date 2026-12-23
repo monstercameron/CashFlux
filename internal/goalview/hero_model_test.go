@@ -5,6 +5,7 @@ package goalview
 import (
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -60,6 +61,31 @@ func TestBuildHeroSummaryTonesAndCounts(t *testing.T) {
 			wantOnTrack:  2,
 			wantHeadKey:  "goalsGlance.headAllOnTrack",
 			wantPctTotal: 100,
+		},
+		{
+			name: "one on track and one without an exchange rate",
+			view: View{
+				Base:   "USD",
+				Active: []domain.Goal{mkGoal("g1"), mkGoal("g2")},
+				Rows:   map[string]RowModel{"g2": {Evaluation: goals.Evaluation{Err: currency.ErrUnknownRate}}},
+				Health: map[string]Pace{"g1": {Health: goals.HealthOnTrack, RequiredMinor: 20000, FairMinor: 50000, SurplusMinor: 100000}},
+			},
+			wantTone:     HeroToneAttention,
+			wantOpen:     2,
+			wantOnTrack:  1,
+			wantHeadKey:  "goalsGlance.headUnknown",
+			wantPctTotal: 100,
+		},
+		{
+			name: "only one without an exchange rate",
+			view: View{
+				Base:   "USD",
+				Active: []domain.Goal{mkGoal("g2")},
+				Rows:   map[string]RowModel{"g2": {Evaluation: goals.Evaluation{Err: currency.ErrUnknownRate}}},
+			},
+			wantTone:    HeroToneAttention,
+			wantOpen:    1,
+			wantHeadKey: "goalsGlance.headUnknown",
 		},
 		{
 			name: "watch only triggers attention",
