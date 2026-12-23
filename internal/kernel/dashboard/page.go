@@ -60,6 +60,11 @@ func (f *facts) page(ctx context.Context, view View) (page Page, err error) {
 	if err := fail(TileAttention, err); err != nil {
 		return Page{}, err
 	}
+	page.Own, err = f.own(board)
+	if errors.Is(err, kernel.ErrStale) || ctx.Err() != nil {
+		return Page{}, errors.Join(err, ctx.Err())
+	}
+	page.OwnFailed = err
 	tiles := view.Tiles
 	if tiles == nil {
 		tiles = board.shown()

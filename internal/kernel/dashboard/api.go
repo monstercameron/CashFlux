@@ -30,8 +30,9 @@ type API interface {
 
 	// Move puts a tile in a place of the arrangement, counted from zero with hidden tiles included.
 	Move(ctx context.Context, tileID string, place int) (kernel.Receipt, error)
-	// Resize changes how wide a tile is: Small, Half or Full. Only a person's own tiles can be
-	// small. A tile is as tall as its content, so the height is 1.
+	// Resize changes how wide a tile is: Small, Half or Full. A standard tile cannot be small, and one
+	// of the household's own takes only its OwnTile.Widths. A tile is as tall as its content, so the
+	// height is 1.
 	Resize(ctx context.Context, tileID string, width, height int) (kernel.Receipt, error)
 	// SetHidden hides tiles or shows them again.
 	SetHidden(ctx context.Context, tileIDs []string, hidden bool) (kernel.Receipt, error)
@@ -40,11 +41,19 @@ type API interface {
 	// Configure replaces the settings of a tile, or of TileAttention, which says what Needs lists.
 	// Empty settings restore the standard ones.
 	Configure(ctx context.Context, tileID string, settings widgetcfg.Config) (kernel.Receipt, error)
-	// AddTile puts a composed tile, or a pinned saved view, at the end of the dashboard. A tile that
-	// is there already changes in its place.
+	// AddTile puts a composed tile at the end of the dashboard. A tile that is there already changes in
+	// its place.
 	AddTile(ctx context.Context, tile NewTile) (kernel.Receipt, error)
 	// RemoveTile takes a tile off the dashboard. A composed tile is deleted.
 	RemoveTile(ctx context.Context, tileID string) (kernel.Receipt, error)
+	// PinnedViews returns the ids of the saved views of transactions that show on the dashboard.
+	PinnedViews(ctx context.Context) ([]string, error)
+	// PinView puts a saved view of transactions at the end of the dashboard, under the given tile ID: "us:"
+	// and a kernel.NewID. A view has one tile. One that is there already stays as it is, and shows
+	// again when it was hidden.
+	PinView(ctx context.Context, tileID, viewID, title string) (kernel.Receipt, error)
+	// UnpinView deletes every tile of a saved view from the dashboard, hidden ones included. The view stays.
+	UnpinView(ctx context.Context, viewID string) (kernel.Receipt, error)
 
 	// DismissUnconfirmed hides the balances that need confirming now, until they are confirmed and
 	// become old again.
@@ -84,6 +93,11 @@ type Page struct {
 	Needs []Need
 	Setup Setup
 	Tiles Tiles
+	// Own are the household's own tiles on the dashboard by tile, hidden ones included. A tile of the
+	// Arrangement that is neither here nor a standard one cannot be shown. When Studio's tiles cannot be
+	// read, only the pinned views are here, and OwnFailed says why.
+	Own       map[string]OwnTile
+	OwnFailed error
 }
 
 // Member is somebody whose figures can be shown alone.

@@ -308,12 +308,17 @@ func (s service) Arrangement(ctx context.Context) (Arrangement, error) {
 // change runs a command that changes the arrangement. The first one also keeps the tiles that were
 // taken over from the old dashboard.
 func (s service) change(ctx context.Context, name string, needs kernel.Access, plan func(*kernel.Tx, *board) error) (kernel.Receipt, error) {
+	return s.changeOwn(ctx, name, needs, func(tx *kernel.Tx, b *board, _ []domain.Placement) error { return plan(tx, b) })
+}
+
+// changeOwn is change for a command that also needs the person's own tiles.
+func (s service) changeOwn(ctx context.Context, name string, needs kernel.Access, plan func(*kernel.Tx, *board, []domain.Placement) error) (kernel.Receipt, error) {
 	return s.k.Do(ctx, kernel.Command{Name: name, Needs: needs, Plan: func(tx *kernel.Tx) error {
 		current, own, err := readBoard(tx)
 		if err != nil {
 			return err
 		}
-		if err := plan(tx, &current); err != nil {
+		if err := plan(tx, &current, own); err != nil {
 			return err
 		}
 		if _, err := keep(tx, current, own); err != nil {
@@ -370,19 +375,21 @@ func (s service) Move(ctx context.Context, tileID string, place int) (kernel.Rec
 }
 
 func (s service) Resize(ctx context.Context, tileID string, width, height int) (kernel.Receipt, error) {
-	return s.change(ctx, "dashboard.resize", kernel.EditOwn, func(_ *kernel.Tx, b *board) error {
+	return s.changeOwn(ctx, "dashboard.resize", kernel.EditOwn, func(tx *kernel.Tx, b *board, own []domain.Placement) error {
 		place := b.place(tileID)
-		if place < 0 || height != 1 || !fits(tileID, width) {
+		if place < 0 || height != 1 {
+			return invalid("tile", ProblemTile)
+		}
+		suit, err := widths(tx, tileID, own)
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(suit, width) {
 			return invalid("tile", ProblemTile)
 		}
 		b.Tiles[place].Width = width
 		return nil
 	})
-}
-
-// fits reports whether a tile can have a width. A standard tile needs room for a list.
-func fits(tileID string, width int) bool {
-	return width == Half || width == Full || width == Small && dashlayout.IsCustomID(tileID)
 }
 
 func (s service) SetHidden(ctx context.Context, tileIDs []string, hidden bool) (kernel.Receipt, error) {
