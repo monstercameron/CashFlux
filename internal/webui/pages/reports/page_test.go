@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/reports"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/provisional"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/reports"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -256,6 +258,23 @@ func TestHowItIsWorkedOut(t *testing.T) {
 	s = open(t, fixed{page: p}, "/reports?open=sum")
 	sees(t, s, "One transaction counts", "Not every account was checked")
 	lacks(t, s, "Not counted", "compared with")
+}
+
+// A balance that somebody corrected is not among what they marked to leave out (#680).
+func TestHowCorrectedBalancesAreCounted(t *testing.T) {
+	app := household(t)
+	down, _ := provisional.New("down", "checking", "", 90_00, 50_00, "USD", on(12, 9), today)
+	up, _ := provisional.New("up", "joint", "", 0, 10_00, "USD", on(12, 10), today)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions, down)
+	s := at(t, app, "/reports?open=sum")
+	sees(t, s, "Not counted", "1 corrected balance", "−$40.00")
+	lacks(t, s, "you marked to leave out")
+
+	marked := paid("marked", on(12, 11), "Kiosk", "food", "checking", -7_00)
+	marked.ExcludeFromReports = true
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions, up, marked)
+	sees(t, at(t, app, "/reports?open=sum"), "1 you marked to leave out", "$7.00", "2 corrected balances", "−$30.00")
+	lacks(t, real(t, "/reports?open=sum"), "corrected balance")
 }
 
 func TestWhenOneSpends(t *testing.T) {

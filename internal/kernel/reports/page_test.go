@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/reports"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/provisional"
 )
 
 func TestMonth(t *testing.T) {
@@ -404,6 +405,24 @@ func TestRhythm(t *testing.T) {
 	value(t, f, kernel.SettingValues, "cashflux:prefs", `{"weekStart":"monday"}`)
 	if r := page(t, api, march).Rhythm; r.Weekdays[0].Day != time.Monday || r.Weekdays[6].Day != time.Sunday {
 		t.Errorf("a week from Monday: %+v", r.Weekdays)
+	}
+}
+
+// Nobody marked a corrected balance to be left out, so it is not among those that somebody did (#680).
+func TestCorrectedBalances(t *testing.T) {
+	f, api := household(t)
+	before := page(t, api, march)
+	down, _ := provisional.New("down", "checking", "", 10000, 6000, "USD", on(3, 9), f.Now())
+	up, _ := provisional.New("up", "euro", "", 0, 500, "EUR", on(3, 10), f.Now())
+	early, _ := provisional.New("early", "checking", "", 0, 700, "USD", on(2, 9), f.Now())
+	kerneltest.Seed(t, f, kernel.Transactions, down, up, early)
+	after := page(t, api, march)
+	if b := after.Basis; b.Corrected != 2 || b.CorrectedAmount.Amount != usd(-3000) || !b.CorrectedAmount.Complete() {
+		t.Errorf("corrections: %+v", b)
+	}
+	after.Basis.Corrected, after.Basis.CorrectedAmount = 0, before.Basis.CorrectedAmount
+	if !reflect.DeepEqual(after.Basis, before.Basis) || !reflect.DeepEqual(after.In, before.In) || !reflect.DeepEqual(after.Out, before.Out) {
+		t.Errorf("something else changed: %+v, before %+v", after.Basis, before.Basis)
 	}
 }
 

@@ -338,6 +338,10 @@ type Basis struct {
 	LeftOut       int
 	LeftOutAmount kernel.Total
 	Later         int
+	// Corrected is how many times the balance of an account was set right, which is neither income nor
+	// spending, and CorrectedAmount what that added to the balances: negative when they went down.
+	Corrected       int
+	CorrectedAmount kernel.Total
 	// CheckedThrough is the last day up to which every account that counts was compared with a
 	// statement; zero when one never was.
 	CheckedThrough time.Time

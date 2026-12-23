@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/provisional"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/budgets"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -117,6 +118,30 @@ func TestPlanComparesWithIncome(t *testing.T) {
 	if href, _ := s.Find("link", "Sort them").Attr("href"); href != "/transactions?category=none" {
 		t.Errorf("sorting leads to %q", href)
 	}
+}
+
+// A corrected balance is neither income nor spending, and the page says so with either method (#680).
+func TestCorrectedBalancesAreNamed(t *testing.T) {
+	app, api := household(t)
+	none := open(t, app, api, "/budgets")
+	none.WaitFor("this month", has(none, "Haircuts"))
+	if strings.Contains(none.Text(), "Not counted") {
+		t.Error("nothing was corrected, and the page says so")
+	}
+	down, _ := provisional.New("down", "checking", "", 9000, 5000, "USD", date(time.March, 12), kerneltest.Now)
+	up, _ := provisional.New("up", "savings", "", 0, 1000, "USD", date(time.February, 12), kerneltest.Now)
+	more, _ := provisional.New("more", "savings", "", 1000, 7000, "USD", date(time.February, 14), kerneltest.Now)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions, down, up, more)
+	s := open(t, app, api, "/budgets")
+	s.WaitFor("this month", has(s, "Not counted", "1 corrected balance", "−$40.00", "$107.34"))
+	s.Press("button", "Previous month")
+	s.WaitFor("the month before", has(s, "Not counted", "2 corrected balances", "+$70.00"))
+
+	if _, err := api.SetMethod(t.Context(), budgets.Flex); err != nil {
+		t.Fatal(err)
+	}
+	s = open(t, app, api, "/budgets")
+	s.WaitFor("the method with one amount", has(s, "Everyday spending", "Not counted", "1 corrected balance", "−$40.00"))
 }
 
 func TestAPlanOverTheIncomeSaysSo(t *testing.T) {

@@ -103,6 +103,9 @@ func notCounted(ctx context.Context, p reports.Page) []design.Row {
 	if b.LeftOut > 0 {
 		rows = append(rows, design.Row{ID: "leftOut", Title: plural(ctx, "web.reports.basis.leftOut", b.LeftOut), Total: &b.LeftOutAmount})
 	}
+	if b.Corrected > 0 {
+		rows = append(rows, design.Row{ID: "corrected", Title: plural(ctx, "web.reports.basis.corrected", b.Corrected), Total: &b.CorrectedAmount, Signed: true})
+	}
 	if b.Later > 0 {
 		rows = append(rows, design.Row{ID: "later", Title: plural(ctx, "web.reports.basis.later", b.Later)})
 	}

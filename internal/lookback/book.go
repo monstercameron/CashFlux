@@ -207,6 +207,10 @@ type Scope struct {
 	// come to, money in and money out added up without their signs.
 	LeftOut    int
 	LeftOutSum Sum
+	// Corrected is the number of times the balance of an account was set right, and CorrectedSum what
+	// that added to the balances: negative when they went down. One that changed nothing is not in it.
+	Corrected    int
+	CorrectedSum Sum
 	// Later is the number of transactions dated after today.
 	Later int
 	// Converted lists the other currencies in the totals, sorted.
@@ -217,7 +221,7 @@ type Scope struct {
 func (b *Book) Scope(p Period) (Scope, error) {
 	var out Scope
 	accounts, currencies, seen := map[string]bool{}, map[string]bool{}, map[string]bool{}
-	var left []Entry
+	var left, corrections []Entry
 	for _, entry := range b.days(p) {
 		t := entry.Transaction
 		switch {
@@ -226,6 +230,10 @@ func (b *Book) Scope(p Period) (Scope, error) {
 		case entry.Kind == counted.Moved:
 			if b.firstHalf(t, seen) {
 				out.Transfers++
+			}
+		case t.IsBalanceCheckpoint():
+			if !entry.Own.IsZero() {
+				corrections = append(corrections, entry)
 			}
 		case entry.Kind == counted.Nothing:
 			out.LeftOut++
@@ -245,8 +253,11 @@ func (b *Book) Scope(p Period) (Scope, error) {
 		}
 	}
 	var err error
-	out.LeftOutSum, err = b.sum(left)
-	out.Accounts, out.Converted = len(accounts), slices.Sorted(maps.Keys(currencies))
+	if out.LeftOutSum, err = b.sum(left); err != nil {
+		return Scope{}, err
+	}
+	out.Corrected, out.Accounts, out.Converted = len(corrections), len(accounts), slices.Sorted(maps.Keys(currencies))
+	out.CorrectedSum, err = b.sum(corrections)
 	return out, err
 }
 

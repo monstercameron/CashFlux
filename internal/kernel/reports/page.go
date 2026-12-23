@@ -286,6 +286,7 @@ func (r *report) basis(p *Page) error {
 	p.Basis = Basis{
 		Transactions: scope.Counted, Accounts: scope.Accounts, Transfers: scope.Transfers,
 		LeftOut: scope.LeftOut, LeftOutAmount: total(scope.LeftOutSum), Later: scope.Later,
+		Corrected: scope.Corrected, CorrectedAmount: total(scope.CorrectedSum),
 		Converted: scope.Converted, CheckedThrough: r.checkedThrough(),
 	}
 	return nil

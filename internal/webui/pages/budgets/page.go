@@ -120,13 +120,31 @@ func (p *plan) month(ctx context.Context) h.Node {
 	return design.Load(ctx, design.LoadOpts[budgets.Page]{Data: p.data, Lines: 8, View: func(ctx context.Context, page rx.Getter[budgets.Page]) h.Node {
 		flex := func(t *rx.Track) bool { return page(t).Pool != nil }
 		return h.IfElse(flex,
-			func(ctx context.Context) h.Node { return p.flex(ctx, page) },
+			func(ctx context.Context) h.Node {
+				return stack(ctx,
+					func(ctx context.Context) h.Node { return p.flex(ctx, page) },
+					func(context.Context) h.Node { return notCounted(page) })
+			},
 			func(ctx context.Context) h.Node {
 				return stack(ctx,
 					func(ctx context.Context) h.Node { return p.evidence(ctx, page) },
-					func(ctx context.Context) h.Node { return p.around(ctx, page) })
+					func(ctx context.Context) h.Node { return p.around(ctx, page) },
+					func(context.Context) h.Node { return notCounted(page) })
 			})
 	}})
+}
+
+// notCounted says how often a balance was corrected, and by how much, because that is neither income nor
+// spending and stands nowhere else on the page.
+func notCounted(page rx.Getter[budgets.Page]) h.Node {
+	some := func(t *rx.Track) bool { return page(t).Corrected > 0 }
+	return h.If(some, func(ctx context.Context) h.Node {
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.budgets.apart"), Title: kit.Msg("web.budgets.apart"), Rows: func(t *rx.Track) []design.Row {
+			now := page(t)
+			title := i18n.Plural(ctx, "web.budgets.apart.corrected", float64(now.Corrected), i18n.Int("count", now.Corrected))
+			return []design.Row{{ID: "corrected", Title: title, Total: &now.CorrectedAmount, Signed: true}}
+		}})
+	})
 }
 
 // stack puts parts of the page under each other.

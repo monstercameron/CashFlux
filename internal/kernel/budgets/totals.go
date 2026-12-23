@@ -177,8 +177,14 @@ func (p picture) income(r kernel.Reader, page *Page) error {
 	if err != nil {
 		return err
 	}
-	flow, err := book.Flow(lookback.Period{From: p.from, To: lastDay(p.to)})
+	inView := lookback.Period{From: p.from, To: lastDay(p.to)}
+	flow, err := book.Flow(inView)
+	if err != nil {
+		return err
+	}
 	page.Received = kernel.Total{Amount: flow.In.Amount, Missing: flow.In.NoRate}
+	scope, err := book.Scope(inView)
+	page.Corrected, page.CorrectedAmount = scope.Corrected, kernel.Total{Amount: scope.CorrectedSum.Amount, Missing: scope.CorrectedSum.NoRate}
 	return err
 }
 

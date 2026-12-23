@@ -58,6 +58,9 @@ func TestBudgetsCountWhatReportsCount(t *testing.T) {
 		if p.Received.Amount != flow.In.Amount {
 			t.Errorf("%s: %v came in, Reports have %v", month, p.Received.Amount, flow.In.Amount)
 		}
+		if p.Corrected != 2 || p.CorrectedAmount.Amount != usd(4321-1234) || !p.CorrectedAmount.Complete() {
+			t.Errorf("%s: %d corrections of %v", month, p.Corrected, p.CorrectedAmount)
+		}
 		if got := p.Spent.Amount.Amount + p.Unbudgeted.Amount.Amount; got != flow.Out.Amount.Amount {
 			t.Errorf("%s: %d spent, Reports have %v", month, got, flow.Out.Amount)
 		}

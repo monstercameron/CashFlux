@@ -158,7 +158,7 @@ func TestFlowCountsWhatWasSpentAndEarned(t *testing.T) {
 		t.Errorf("missing rates %+v", flow)
 	}
 	scope := must[Scope](t)(b.Scope(december))
-	want := Scope{Counted: 5, Accounts: 1, Transfers: 1, LeftOut: 1, LeftOutSum: Sum{Amount: usd(31000), Count: 1}, Later: 1, Converted: []string{"EUR"}}
+	want := Scope{Counted: 5, Accounts: 1, Transfers: 1, LeftOut: 1, LeftOutSum: Sum{Amount: usd(31000), Count: 1}, CorrectedSum: Sum{Amount: usd(0)}, Later: 1, Converted: []string{"EUR"}}
 	if !reflect.DeepEqual(scope, want) {
 		t.Errorf("scope %+v, want %+v", scope, want)
 	}
@@ -356,6 +356,29 @@ func TestChanges(t *testing.T) {
 	}
 	if _, ok := MostChanged(nil, false); ok {
 		t.Error("nothing changed most")
+	}
+}
+
+func TestACorrectedBalanceIsNotLeftOutBySomebody(t *testing.T) {
+	correction := func(id, day string, amount money.Money) domain.Transaction {
+		t := payment(id, day, 0, "")
+		t.Amount, t.BalanceCheckpointAt, t.ExcludeFromReports = amount, on(day), true
+		return t
+	}
+	marked := payment("marked", "2026-12-06", -900, "food")
+	marked.ExcludeFromReports = true
+	b := book(t, Asked{}, nil, marked, correction("up", "2026-12-05", usd(5000)), correction("down", "2026-12-07", usd(-12000)),
+		correction("same", "2026-12-08", usd(0)), correction("franc", "2026-12-09", money.New(700, "CHF")),
+		correction("before", "2026-11-30", usd(100)), correction("later", "2026-12-23", usd(100)))
+	december := Month(on("2026-12-22"))
+	scope := must[Scope](t)(b.Scope(december))
+	want := Scope{LeftOut: 1, LeftOutSum: Sum{Amount: usd(900), Count: 1}, Later: 1,
+		Corrected: 3, CorrectedSum: Sum{Amount: usd(-7000), Count: 3, NoRate: []string{"CHF"}}}
+	if !reflect.DeepEqual(scope, want) {
+		t.Errorf("scope %+v, want %+v", scope, want)
+	}
+	if flow := must[Flow](t)(b.Flow(december)); flow.Kept.Count != 0 || !flow.In.Amount.IsZero() || !flow.Out.Amount.IsZero() {
+		t.Errorf("a correction counts: %+v", flow)
 	}
 }
 
