@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/catname"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
@@ -20,8 +21,8 @@ import (
 type household struct {
 	ruleapply.Household
 	filer *ruleapply.Filer
-	// today and since are the ends of the last 12 months, both included.
-	today, since time.Time
+	// now is when the query or command ran; today and since are the ends of the last 12 months, both included.
+	now, today, since time.Time
 	// transactions are those until today that the rules look at, the newest first.
 	transactions []domain.Transaction
 	categories   map[string]domain.Category
@@ -29,7 +30,11 @@ type household struct {
 	members      map[string]string
 }
 
-func load(r kernel.Reader, today time.Time) (*household, error) {
+func (h *household) day(t domain.Transaction) time.Time {
+	return dateutil.RecordedDay(t.Date, h.now)
+}
+
+func load(r kernel.Reader, now time.Time) (*household, error) {
 	in, err := kernelread.Rules(r)
 	if err != nil {
 		return nil, err
@@ -38,9 +43,10 @@ func load(r kernel.Reader, today time.Time) (*household, error) {
 	if err != nil {
 		return nil, err
 	}
+	today := dateutil.CalendarDayUTC(now)
 	h := &household{
 		Household: in, filer: ruleapply.New(in),
-		today: today, since: yearAgo(today),
+		now: now, today: today, since: yearAgo(today),
 		categories: make(map[string]domain.Category, len(in.Categories)),
 		accounts:   make(map[string]string, len(in.Accounts)),
 		members:    make(map[string]string, len(in.Members)),
@@ -55,14 +61,13 @@ func load(r kernel.Reader, today time.Time) (*household, error) {
 	for _, m := range in.Members {
 		h.members[m.ID] = m.Name
 	}
-	tomorrow := today.AddDate(0, 0, 1) // some dates have a time of day, and that is still today
 	for _, t := range all {
-		if ruleapply.Concerns(t) && t.Date.Before(tomorrow) {
+		if ruleapply.Concerns(t) && !h.day(t).After(today) {
 			h.transactions = append(h.transactions, t)
 		}
 	}
 	slices.SortFunc(h.transactions, func(a, b domain.Transaction) int {
-		return cmp.Or(b.Date.Compare(a.Date), strings.Compare(b.ID, a.ID))
+		return cmp.Or(h.day(b).Compare(h.day(a)), b.Date.Compare(a.Date), strings.Compare(b.ID, a.ID))
 	})
 	return h, nil
 }
@@ -83,7 +88,7 @@ func yearAgo(today time.Time) time.Time {
 func (h *household) lately() []domain.Transaction { return h.from(h.since) }
 
 func (h *household) from(day time.Time) []domain.Transaction {
-	end := slices.IndexFunc(h.transactions, func(t domain.Transaction) bool { return t.Date.Before(day) })
+	end := slices.IndexFunc(h.transactions, func(t domain.Transaction) bool { return h.day(t).Before(day) })
 	if end < 0 {
 		return h.transactions
 	}

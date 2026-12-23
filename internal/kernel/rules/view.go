@@ -15,15 +15,15 @@ import (
 )
 
 func (s service) Page(ctx context.Context, view View) (Page, error) {
-	today, canEdit := s.k.Today(), s.k.Allows(kernel.EditRecords)
+	now, canEdit := s.k.Now(), s.k.Allows(kernel.EditRecords)
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
-		h, err := load(r, today)
+		h, err := load(r, now)
 		if err != nil {
 			return Page{}, err
 		}
-		page := Page{Today: today, Since: h.since, CanEdit: canEdit, Count: len(h.Rules)}
+		page := Page{Today: h.today, Since: h.since, CanEdit: canEdit, Count: len(h.Rules)}
 		if canEdit {
-			if page.Suggestions, err = suggestions(r, h, s.k.Now()); err != nil {
+			if page.Suggestions, err = suggestions(r, h, now); err != nil {
 				return Page{}, err
 			}
 		}
@@ -240,12 +240,12 @@ func (row Row) matches(search string) bool {
 }
 
 func (s service) Rule(ctx context.Context, id string, limit int) (Details, error) {
-	today := s.k.Today()
+	now := s.k.Now()
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Details, error) {
 		if _, err := kernel.Require(r, kernel.Rules, id); err != nil {
 			return Details{}, err
 		}
-		h, err := load(r, today)
+		h, err := load(r, now)
 		if err != nil {
 			return Details{}, err
 		}
@@ -257,7 +257,7 @@ func (s service) Rule(ctx context.Context, id string, limit int) (Details, error
 			if out.Total++; out.Total == 1 {
 				out.Last = t.Date
 			}
-			if t.Date.Before(h.since) {
+			if h.day(t).Before(h.since) {
 				continue
 			}
 			if out.Count++; out.Count <= limit {

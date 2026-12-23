@@ -43,7 +43,7 @@ func (s service) Edit(ctx context.Context, draft Draft) (kernel.Receipt, error) 
 
 // save stages a rule, the category it needs and what it changes on saved transactions.
 func save(tx *kernel.Tx, draft Draft, before rules.Rule, put func(*household, rules.Rule) error) error {
-	h, err := load(tx, tx.Today())
+	h, err := load(tx, tx.Now())
 	if err != nil {
 		return err
 	}
@@ -128,7 +128,7 @@ func filePast(tx *kernel.Tx, past Past) error {
 	if past.How == Leave {
 		return nil
 	}
-	h, err := load(tx, tx.Today())
+	h, err := load(tx, tx.Now())
 	if err != nil {
 		return err
 	}
@@ -156,14 +156,14 @@ func (p Past) first(today time.Time) time.Time {
 }
 
 func (s service) TryPast(ctx context.Context, past Past) (PastTrial, error) {
-	today := s.k.Today()
+	now := s.k.Now()
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (PastTrial, error) {
 		if past.RuleID != "" {
 			if _, err := kernel.Require(r, kernel.Rules, past.RuleID); err != nil {
 				return PastTrial{}, err
 			}
 		}
-		h, err := load(r, today)
+		h, err := load(r, now)
 		if err != nil {
 			return PastTrial{}, err
 		}
@@ -222,9 +222,9 @@ func (h *household) difference(t, filed domain.Transaction) Does {
 const wide = 3
 
 func (s service) Try(ctx context.Context, draft Draft) (Trial, error) {
-	today := s.k.Today()
+	now := s.k.Now()
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Trial, error) {
-		h, err := load(r, today)
+		h, err := load(r, now)
 		if err != nil {
 			return Trial{}, err
 		}
