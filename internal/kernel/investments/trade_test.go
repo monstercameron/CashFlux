@@ -3,6 +3,7 @@
 package investments_test
 
 import (
+	"context"
 	"errors"
 	"reflect"
 	"slices"
@@ -333,7 +334,12 @@ func TestPurchaseThatWasSold(t *testing.T) {
 
 func TestIncome(t *testing.T) {
 	f, api := traded(t)
-	paid := investments.Income{ID: "d", HoldingID: "h", Day: on(2026, 3, 1), Amount: usd(1500), Description: "Dividend from Fund h"}
+	kerneltest.Seed(t, f, kernel.Categories,
+		domain.Category{ID: "div", Name: "Dividends", Kind: domain.KindIncome},
+		domain.Category{ID: "int", Name: "Interest", Kind: domain.KindIncome},
+		domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense},
+	)
+	paid := investments.Income{ID: "d", HoldingID: "h", Day: on(2026, 3, 1), Amount: usd(1500), CategoryID: "div", Description: "Dividend from Fund h"}
 	receipt, err := api.RecordIncome(t.Context(), paid)
 	done(t, receipt, err)
 	if again, err := api.RecordIncome(t.Context(), paid); err != nil || again.Changed() {
@@ -344,13 +350,20 @@ func TestIncome(t *testing.T) {
 	if h.Paid.Year != usd(1500) || len(h.Paid.Rows) != 1 || h.Paid.Rows[0].TransactionID != "d" || h.Paid.Tenths != nil {
 		t.Errorf("%+v", h.Paid)
 	}
+	if h.Paid.LastCategoryID != "div" || len(h.Paid.Categories) != 2 || h.Paid.Categories[0].ID != "div" || h.Paid.Categories[1].ID != "int" {
+		t.Errorf("paid categories = %+v, last = %q", h.Paid.Categories, h.Paid.LastCategoryID)
+	}
 	if got := page(t, api, investments.View{AccountID: "broker", Months: 6}).Result; got.Income != usd(1500) || got.In != usd(9) || got.Prices != usd(0) {
 		t.Errorf("%+v", got)
 	}
 	_, err = api.RecordIncome(t.Context(), investments.Income{ID: "e", HoldingID: "h", Amount: usd(0)})
-	refuses(t, err, "day missing", "amount positive")
-	_, err = api.RecordIncome(t.Context(), investments.Income{ID: "e", HoldingID: "h", Day: today, Amount: eur(5)})
+	refuses(t, err, "day missing", "amount positive", "category category")
+	_, err = api.RecordIncome(t.Context(), investments.Income{ID: "e", HoldingID: "h", Day: today, Amount: eur(5), CategoryID: "div"})
 	refuses(t, err, "amount currency")
+	_, err = api.RecordIncome(t.Context(), investments.Income{ID: "e", HoldingID: "h", Day: today, Amount: usd(500), CategoryID: "food"})
+	refuses(t, err, "category category")
+	_, err = api.RecordIncome(t.Context(), investments.Income{ID: "e", HoldingID: "h", Day: today, Amount: usd(500), CategoryID: "gone"})
+	refuses(t, err, "category category")
 	// The rate is known once the shares were held all year. A payment of a year ago is not in it.
 	quiet := holding("quiet", "broker", 1, 20000, 100)
 	kerneltest.Seed(t, f, kernel.Holdings, quiet)
@@ -359,9 +372,125 @@ func TestIncome(t *testing.T) {
 		row.HoldingID = "quiet"
 		kerneltest.Seed(t, f, kernel.Transactions, row)
 	}
-	if paid := open(t, api, "quiet").Paid; paid.Year != usd(500) || *paid.Tenths != 25 || len(paid.Rows) != 2 || !paid.Rows[0].Day.Equal(on(2025, 3, 19)) {
+	if paid := open(t, api, "quiet").Paid; paid.Year != usd(500) || *paid.Tenths != 25 || len(paid.Rows) != 2 || !paid.Rows[0].Day.Equal(on(2025, 3, 19)) || paid.LastCategoryID != "" {
 		t.Errorf("%+v", paid)
 	}
+}
+
+// TestRecordIncomeCategoryAndContract checks category suggestion, refusal without one,
+// viewer permissions, Undo, failed save, and an empty household for RecordIncome.
+func TestRecordIncomeCategoryAndContract(t *testing.T) {
+	// Empty household: no accounts, holdings, or categories.
+	emptyF, emptyAPI := empty(t)
+	_ = emptyF
+	if p := page(t, emptyAPI, investments.View{}); !p.Empty {
+		t.Fatalf("empty household Page.Empty = false")
+	}
+	if _, err := emptyAPI.RecordIncome(t.Context(), investments.Income{ID: "d", HoldingID: "none", Day: today, Amount: usd(100), CategoryID: "div"}); !errors.Is(err, kernel.ErrNotFound) {
+		t.Fatalf("empty RecordIncome = %v, want ErrNotFound", err)
+	}
+
+	f, api := traded(t)
+	kerneltest.Seed(t, f, kernel.Categories,
+		domain.Category{ID: "div", Name: "Dividends", Kind: domain.KindIncome},
+		domain.Category{ID: "int", Name: "Interest", Kind: domain.KindIncome},
+	)
+	other := holding("other", "broker", 1, 10000, 100)
+	kerneltest.Seed(t, f, kernel.Holdings, other)
+
+	// Refused without a category, changing nothing.
+	before := f.Store.Dump()
+	_, err := api.RecordIncome(t.Context(), investments.Income{ID: "d0", HoldingID: "h", Day: today, Amount: usd(250)})
+	refuses(t, err, "category category")
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Fatal("refused RecordIncome changed store")
+	}
+
+	// Viewer is refused and changes nothing.
+	f.Identity.Become(domain.RoleViewer)
+	if _, err := api.RecordIncome(t.Context(), investments.Income{ID: "dv", HoldingID: "h", Day: today, Amount: usd(250), CategoryID: "div"}); !errors.Is(err, kernel.ErrForbidden) {
+		t.Fatalf("viewer RecordIncome = %v, want ErrForbidden", err)
+	}
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Fatal("viewer RecordIncome changed store")
+	}
+	f.Identity.Become(domain.RoleOwner)
+
+	// Record first dividend with "div": saved as Reviewed=true, suggested for the same holding only.
+	receipt, err := api.RecordIncome(t.Context(), investments.Income{ID: "d1", HoldingID: "h", Day: on(2026, 2, 1), Amount: usd(250), CategoryID: "div", Description: "Dividend"})
+	done(t, receipt, err)
+	txn, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (domain.Transaction, error) {
+		return kernel.Require(r, kernel.Transactions, "d1")
+	})
+	if err != nil || txn.CategoryID != "div" || !txn.Reviewed {
+		t.Fatalf("saved dividend = %+v, %v", txn, err)
+	}
+	if got := open(t, api, "h").Paid.LastCategoryID; got != "div" {
+		t.Errorf("same holding LastCategoryID = %q, want div", got)
+	}
+	if got := open(t, api, "other").Paid.LastCategoryID; got != "" {
+		t.Errorf("other holding LastCategoryID = %q, want empty", got)
+	}
+
+	// Undo removes the dividend and clears the suggestion.
+	undo(t, f, receipt, before)
+	if got := open(t, api, "h").Paid.LastCategoryID; got != "" {
+		t.Errorf("after Undo LastCategoryID = %q, want empty", got)
+	}
+
+	// Person can change the suggested category on a later dividend, and the latest wins.
+	r1, err := api.RecordIncome(t.Context(), investments.Income{ID: "d1", HoldingID: "h", Day: on(2026, 2, 1), Amount: usd(250), CategoryID: "div"})
+	done(t, r1, err)
+	r2, err := api.RecordIncome(t.Context(), investments.Income{ID: "d2", HoldingID: "h", Day: on(2026, 3, 1), Amount: usd(300), CategoryID: "int"})
+	done(t, r2, err)
+	if got := open(t, api, "h").Paid.LastCategoryID; got != "int" {
+		t.Errorf("latest dividend LastCategoryID = %q, want int", got)
+	}
+
+	// Non-person cause (kernel.CauseOf) is allowed without a category and stored unreviewed.
+	autoCtx := kernel.Through(t.Context(), kernel.Cause{Kind: kernel.CauseImport, ID: "imp"})
+	rAuto, err := api.RecordIncome(autoCtx, investments.Income{ID: "d-auto", HoldingID: "h", Day: on(2026, 3, 2), Amount: usd(100)})
+	done(t, rAuto, err)
+	autoTxn, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (domain.Transaction, error) {
+		return kernel.Require(r, kernel.Transactions, "d-auto")
+	})
+	if err != nil || autoTxn.CategoryID != "" || autoTxn.Reviewed {
+		t.Fatalf("automated dividend = %+v, %v", autoTxn, err)
+	}
+
+	// Failed save returns error and leaves state unchanged.
+	var failOn bool
+	errDiskFull := errors.New("disk full")
+	fFail := kerneltest.New(t, func(c *kernel.Config) {
+		c.Storage = failCommitStorage{Storage: c.Storage, fail: func() bool { return failOn }, err: errDiskFull}
+	})
+	fFail.Clock.Set(today)
+	kerneltest.Seed(t, fFail, kernel.Accounts, account("broker", domain.TypeInvestment, usd(50000), on(2024, 1, 1)))
+	kerneltest.Seed(t, fFail, kernel.Holdings, holding("h", "broker", 1, 10000, 100))
+	kerneltest.Seed(t, fFail, kernel.Categories, domain.Category{ID: "div", Name: "Dividends", Kind: domain.KindIncome})
+	failBefore := fFail.Store.Dump()
+	failOn = true
+	failAPI := investments.New(fFail.Kernel)
+	if _, err := failAPI.RecordIncome(t.Context(), investments.Income{ID: "df", HoldingID: "h", Day: today, Amount: usd(100), CategoryID: "div"}); !errors.Is(err, errDiskFull) {
+		t.Fatalf("RecordIncome with failing Commit = %v, want %v", err, errDiskFull)
+	}
+	failOn = false
+	if !reflect.DeepEqual(failBefore, fFail.Store.Dump()) {
+		t.Fatal("failed save changed store")
+	}
+}
+
+type failCommitStorage struct {
+	kernel.Storage
+	fail func() bool
+	err  error
+}
+
+func (s failCommitStorage) Commit(ctx context.Context, base kernel.Version, changes []kernel.Change) (kernel.Version, error) {
+	if s.fail() {
+		return 0, s.err
+	}
+	return s.Storage.Commit(ctx, base, changes)
 }
 
 // dice are random numbers that follow from the first one (splitmix64), so that a failure can be repeated.

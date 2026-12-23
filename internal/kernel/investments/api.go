@@ -91,6 +91,7 @@ type API interface {
 	TakeBack(ctx context.Context, saleID string) (kernel.Receipt, error)
 
 	// RecordIncome books a dividend: an income transaction in the account of a holding, linked to it.
+	// A dividend needs an income category; without one it is refused with ProblemCategory at "category".
 	RecordIncome(ctx context.Context, income Income) (kernel.Receipt, error)
 
 	// PreviewImport reads a table from a broker and says what Import would do. It never guesses: a
@@ -130,6 +131,7 @@ const (
 	ProblemPositive  = "investments.problem.positive"  // zero or less where there must be something
 	ProblemRange     = "investments.problem.range"     // too large, or outside what the field allows
 	ProblemCurrency  = "investments.problem.currency"  // the currency of the account, when it is another one
+	ProblemCategory  = "investments.problem.category"  // a dividend without an income category that exists
 	ProblemFuture    = "investments.problem.future"    // a day after today
 	ProblemOlder     = "investments.problem.older"     // the day of the price on record
 	ProblemPurchases = "investments.problem.purchases" // the Decimal or money.Money the purchases have
@@ -418,6 +420,11 @@ type Payouts struct {
 	Tenths *int64
 	// Rows are the latest ten, latest first.
 	Rows []Payout
+	// LastCategoryID is the income category of the latest dividend of this holding that still exists,
+	// empty when there is none.
+	LastCategoryID string
+	// Categories are the household's income categories, by name.
+	Categories []Choice
 }
 
 // Payout is one payment and its transaction.

@@ -39,8 +39,9 @@ func TestMove(t *testing.T) {
 	h.Lots = []domain.Lot{{ID: "first", Date: on(2024, 1, 10), Shares: 4, CostBasisMinor: 40000, Note: "gift"}, {ID: "second", Date: on(2025, 6, 1), Shares: 3, CostBasisMinor: 45000}}
 	h.Sector, h.Region, h.ExpenseRatioBps = "Energy", "World", 12
 	kerneltest.Seed(t, f, kernel.Holdings, h, same)
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "div", Name: "Dividends", Kind: domain.KindIncome})
 	works(t)(api.Sell(t.Context(), investments.Order{ID: "sold", HoldingID: "h", Day: today, Shares: one, Received: usd(16000), Stamp: open(t, api, "h").Stamp}))
-	works(t)(api.RecordIncome(t.Context(), investments.Income{ID: "paid", HoldingID: "h", Day: on(2026, 2, 1), Amount: usd(700)}))
+	works(t)(api.RecordIncome(t.Context(), investments.Income{ID: "paid", HoldingID: "h", Day: on(2026, 2, 1), Amount: usd(700), CategoryID: "div"}))
 	booked := kerneltest.All(t, f, kernel.Transactions)
 	old, was := open(t, api, "h"), page(t, api, investments.View{Months: 12})
 

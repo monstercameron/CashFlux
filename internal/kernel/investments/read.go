@@ -40,6 +40,7 @@ type books struct {
 	// sales are those of all accounts, and names and currencies are of all accounts too, because a
 	// sale outlives the use of its account.
 	sales      []domain.RealizedSale
+	categories []domain.Category
 	names      map[string]string
 	currencies map[string]string
 }
@@ -88,7 +89,32 @@ func readBooks(r kernel.Reader, now time.Time) (*books, error) {
 	if b.sales, err = kernel.List(r, kernel.RealizedSales); err != nil {
 		return nil, err
 	}
+	if b.categories, err = kernel.List(r, kernel.Categories); err != nil {
+		return nil, err
+	}
 	return b, b.readHoldings()
+}
+
+func (b *books) incomeCategory(id string) bool {
+	if id == "" {
+		return false
+	}
+	return slices.ContainsFunc(b.categories, func(c domain.Category) bool {
+		return c.ID == id && c.Kind == domain.KindIncome
+	})
+}
+
+func (b *books) incomeCategories() []Choice {
+	var out []Choice
+	for _, c := range b.categories {
+		if c.Kind == domain.KindIncome {
+			out = append(out, Choice{ID: c.ID, Name: c.Name})
+		}
+	}
+	slices.SortFunc(out, func(x, y Choice) int {
+		return cmp.Or(compareNames(x.Name, y.Name), cmp.Compare(x.ID, y.ID))
+	})
+	return out
 }
 
 func invested(account domain.Account) bool {

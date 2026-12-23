@@ -149,6 +149,7 @@ type Income struct {
 	HoldingID   string
 	Day         time.Time   // "day", not after today
 	Amount      money.Money // "amount", more than zero
+	CategoryID  string      // "category", an income category
 	Description string      // in the person's language, such as "Dividend from VTI"
 	Note        string      // "note"
 }

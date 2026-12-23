@@ -94,14 +94,19 @@ func each(p holdings.Position) (*Price, error) {
 
 // payouts adds up what a holding paid out over the last 12 months.
 func (b *books) payouts(h held, sales []domain.RealizedSale) (Payouts, error) {
-	out := Payouts{Year: money.Zero(h.account.Currency)}
+	out := Payouts{Year: money.Zero(h.account.Currency), Categories: b.incomeCategories()}
 	since := dateutil.AddMonthsClamped(b.today, -12)
 	recent := func(day time.Time) bool { return day.After(since) && !day.After(b.today) }
+	var latestDay time.Time
+	var latestID, latestCat string
 	for i := range b.transactions {
 		txn := &b.transactions[i]
 		day := dayOf(txn.Date)
 		if txn.HoldingID != h.ID || txn.Amount.Currency != h.account.Currency || !txn.IsIncome() || day.After(b.today) {
 			continue
+		}
+		if latestID == "" || day.After(latestDay) || (day.Equal(latestDay) && txn.ID > latestID) {
+			latestDay, latestID, latestCat = day, txn.ID, txn.CategoryID
 		}
 		out.Rows = append(out.Rows, Payout{TransactionID: txn.ID, Day: day, Amount: txn.Amount})
 		if recent(day) {
@@ -110,6 +115,9 @@ func (b *books) payouts(h held, sales []domain.RealizedSale) (Payouts, error) {
 				return out, err
 			}
 		}
+	}
+	if b.incomeCategory(latestCat) {
+		out.LastCategoryID = latestCat
 	}
 	slices.SortStableFunc(out.Rows, func(x, y Payout) int { return y.Day.Compare(x.Day) })
 	out.Rows = out.Rows[:min(len(out.Rows), mostPayouts)]

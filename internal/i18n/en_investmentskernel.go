@@ -15,6 +15,7 @@ var investmentsKernelKeys = Catalog{
 	"investments.problem.range":    "This is outside of what is possible here. Check the number and the day.",
 	// %s = currency code.
 	"investments.problem.currency": "Enter this amount in %s.",
+	"investments.problem.category": "Choose a category.",
 	"investments.problem.future":   "Choose today or an earlier day.",
 	// %s = date.
 	"investments.problem.older": "There is a newer price already, from %s.",
@@ -104,6 +105,7 @@ var investmentsKernelKeys = Catalog{
 	"income.lastYear": "Has paid you %s in the last 12 months.",
 	// %s = amount, %s = percent.
 	"income.lastYearShare": "Has paid you %s in the last 12 months, %s%% of what the shares cost.",
+	"income.category":      "Category",
 
 	// %d = numbers of holdings.
 	"holdingImport.found":   "%d new, %d changed, %d the same, %d lines left out.",

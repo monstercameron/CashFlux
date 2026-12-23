@@ -365,7 +365,8 @@ func TestUnclear(t *testing.T) {
 		t.Errorf("%+v", part)
 	}
 	// A dividend goes to the account, so it is in the currency of that, and a rate would mix the two.
-	works(t)(api.RecordIncome(t.Context(), investments.Income{ID: "d", HoldingID: "u", Day: today, Amount: eur(300)}))
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "div", Name: "Dividends", Kind: domain.KindIncome})
+	works(t)(api.RecordIncome(t.Context(), investments.Income{ID: "d", HoldingID: "u", Day: today, Amount: eur(300), CategoryID: "div"}))
 	if paid := open(t, api, "u").Paid; paid.Year != eur(300) || paid.Tenths != nil {
 		t.Errorf("%+v", paid)
 	}

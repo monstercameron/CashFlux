@@ -36,6 +36,7 @@ const OtherClass
 const OtherCurrency
 const PriceColumn
 const ProblemBalance
+const ProblemCategory
 const ProblemColumns
 const ProblemCurrency
 const ProblemDecimals
@@ -143,6 +144,7 @@ Sell(ctx context.Context, order Order) (kernel.Receipt, error)
 TakeBack(ctx context.Context, saleID string) (kernel.Receipt, error)
 
 // RecordIncome books a dividend: an income transaction in the account of a holding, linked to it.
+// A dividend needs an income category; without one it is refused with ProblemCategory at "category".
 RecordIncome(ctx context.Context, income Income) (kernel.Receipt, error)
 
 // PreviewImport reads a table from a broker and says what Import would do. It never guesses: a
@@ -369,6 +371,7 @@ IDstring
 HoldingIDstring
 Daytime.Time// "day", not after today
 Amountmoney.Money// "amount", more than zero
+CategoryIDstring// "category", an income category
 Descriptionstring// in the person's language, such as "Dividend from VTI"
 Notestring// "note"
 }
@@ -564,6 +567,11 @@ Yearmoney.Money
 Tenths*int64
 // Rows are the latest ten, latest first.
 Rows[]Payout
+// LastCategoryID is the income category of the latest dividend of this holding that still exists,
+// empty when there is none.
+LastCategoryIDstring
+// Categories are the household's income categories, by name.
+Categories[]Choice
 }
 type Picking string
 type Point struct {
