@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/ai"
+	"github.com/monstercameron/CashFlux/internal/aicontext"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -58,6 +59,7 @@ type assistantFormulaMetric struct {
 	Value          *float64                    `json:"value,omitempty"`
 	DetailRequired bool                        `json:"detail_required,omitempty"`
 	ReadRecord     *assistantFormulaReadRecord `json:"read_record,omitempty"`
+	aggregateSafe  bool
 }
 
 type assistantFormulaReadRecord struct {
@@ -93,10 +95,11 @@ type assistantFormulaToken struct {
 }
 
 type assistantFormulaSelection struct {
-	Filter        string `json:"filter"`
-	Group         string `json:"group"`
-	MoleculesOnly bool   `json:"molecules_only"`
-	IncludeValues bool   `json:"include_values"`
+	Filter         string `json:"filter"`
+	Group          string `json:"group"`
+	MoleculesOnly  bool   `json:"molecules_only"`
+	IncludeValues  bool   `json:"include_values"`
+	AggregatesOnly bool   `json:"aggregates_only,omitempty"`
 }
 
 type assistantFormulaPageArgs struct {
@@ -578,8 +581,10 @@ func assistantFormulaCatalog(metrics []widgetcatalog.Metric, molecules []domain.
 		if metric.Doc == "" {
 			metric.Doc = "Canonical engine variable; units and availability are reported separately."
 		}
+		def, isDefaultMol := defaultMolecules[metric.Name]
+		aggregateSafe := kind == "atom" || (kind == "molecule" && isDefaultMol && def.Formula == metric.Formula)
 		row := assistantFormulaMetric{Name: metric.Name, Label: metric.Label, Doc: metric.Doc, Group: string(metric.Group), Kind: kind,
-			Unit: assistantFormulaUnit(metric, defaultMolecules), Formula: metric.Formula}
+			Unit: assistantFormulaUnit(metric, defaultMolecules), Formula: metric.Formula, aggregateSafe: aggregateSafe}
 		if value, exists := vars[metric.Name]; exists && !math.IsNaN(value) && !math.IsInf(value, 0) {
 			row.Available = true
 			copy := value
@@ -625,9 +630,39 @@ func assistantFormulaUnit(metric widgetcatalog.Metric, defaults map[string]domai
 	return "unspecified"
 }
 
+// assistantFormulaAggregateScope restricts a formula snapshot to built-in
+// household aggregate atoms and unmodified default molecules so Aggregates-only
+// mode never exposes per-account, per-budget, per-goal, custom-field, or
+// user-authored molecule details.
+func assistantFormulaAggregateScope(snapshot *assistantFormulaSnapshot) ([]assistantFormulaMetric, map[string]float64, []domain.Molecule) {
+	allowed := map[string]bool{}
+	rows := make([]assistantFormulaMetric, 0, len(snapshot.Metrics))
+	for _, row := range snapshot.Metrics {
+		if !row.aggregateSafe {
+			continue
+		}
+		allowed[row.Name] = true
+		rows = append(rows, row)
+	}
+	vars := make(map[string]float64, len(allowed))
+	for name := range allowed {
+		if v, ok := snapshot.Vars[name]; ok {
+			vars[name] = v
+		}
+	}
+	mols := make([]domain.Molecule, 0, len(snapshot.Molecules))
+	for _, mol := range snapshot.Molecules {
+		if allowed[mol.Name] {
+			mols = append(mols, mol)
+		}
+	}
+	return rows, vars, mols
+}
+
 // agToolsFormula exposes one coherent canonical engine observation as paginated
 // metadata and exact evaluations, independent of helper reconstruction per turn.
-func agToolsFormula(app *appstate.App, _ string, _ currency.Rates) []chatTool {
+func agToolsFormula(app *appstate.App, _ string, _ currency.Rates, tierOpt ...aicontext.ConversationTier) []chatTool {
+	aggregatesOnly := len(tierOpt) > 0 && tierOpt[0] == aicontext.TierAggregatesOnly
 	return []chatTool{
 		{spec: ai.FunctionTool("list_formula_metrics",
 			"Discover ALL canonical formula metric names, labels, groups, docs, units, formulas and availability. Metadata only by default; set include_values for observed numeric values. Whole household, current calendar month at fixed observed_at, base-currency major units for money. Stable name-order pagination: limit defaults50/max100; response is capped at 24000 bytes and may return fewer rows; continue with snapshot and next_offset using identical filters. A metric with detail_required points to its exact persisted molecules record via read_record; do not infer or omit that metadata. Changed, expired or evicted snapshots require restarting offset0 without snapshot. Unknown/unavailable metrics never imply zero.",
@@ -646,7 +681,7 @@ func agToolsFormula(app *appstate.App, _ string, _ currency.Rates) []chatTool {
 				if args.Limit == 0 {
 					args.Limit = 50
 				}
-				selection := assistantFormulaSelection{strings.ToLower(strings.TrimSpace(args.Filter)), strings.ToLower(strings.TrimSpace(args.Group)), args.MoleculesOnly, args.IncludeValues}
+				selection := assistantFormulaSelection{strings.ToLower(strings.TrimSpace(args.Filter)), strings.ToLower(strings.TrimSpace(args.Group)), args.MoleculesOnly, args.IncludeValues, aggregatesOnly}
 				selectionID, _ := assistantFormulaDigest(selection)
 				snapshot, token, err := assistantFormulaSnapshotFor(app, args.Snapshot)
 				if err != nil {
@@ -655,8 +690,12 @@ func agToolsFormula(app *appstate.App, _ string, _ currency.Rates) []chatTool {
 				if args.Snapshot != "" && token.Select != selectionID {
 					return assistantFormulaFailure(fmt.Errorf("formula selection changed; restart at offset 0 without snapshot"), true)
 				}
+				baseMetrics := snapshot.Metrics
+				if aggregatesOnly {
+					baseMetrics, _, _ = assistantFormulaAggregateScope(snapshot)
+				}
 				rows := []assistantFormulaMetric{}
-				for _, row := range snapshot.Metrics {
+				for _, row := range baseMetrics {
 					if args.MoleculesOnly && row.Kind != "molecule" || selection.Group != "" && strings.ToLower(row.Group) != selection.Group ||
 						selection.Filter != "" && !strings.Contains(strings.ToLower(row.Name+" "+row.Label+" "+row.Doc+" "+row.Formula), selection.Filter) {
 						continue
@@ -669,7 +708,7 @@ func agToolsFormula(app *appstate.App, _ string, _ currency.Rates) []chatTool {
 				if args.Offset > len(rows) {
 					return assistantFormulaFailure(fmt.Errorf("offset exceeds filtered_total"), false)
 				}
-				out, err := assistantFormulaEncodePage(snapshot.Context, assistantFormulaEncodeToken(snapshot, selectionID), len(snapshot.Metrics), args.Offset, args.Limit, rows)
+				out, err := assistantFormulaEncodePage(snapshot.Context, assistantFormulaEncodeToken(snapshot, selectionID), len(baseMetrics), args.Offset, args.Limit, rows)
 				if err != nil {
 					return assistantFormulaFailure(err, false)
 				}
@@ -697,25 +736,29 @@ func agToolsFormula(app *appstate.App, _ string, _ currency.Rates) []chatTool {
 				if err != nil {
 					return assistantFormulaFailure(err, args.Snapshot != "")
 				}
+				vars, mols := snapshot.Vars, snapshot.Molecules
+				if aggregatesOnly {
+					_, vars, mols = assistantFormulaAggregateScope(snapshot)
+				}
 				for _, name := range program.References() {
-					value, exists := snapshot.Vars[name]
+					value, exists := vars[name]
 					if !exists || math.IsNaN(value) || math.IsInf(value, 0) {
 						return assistantFormulaFailure(fmt.Errorf("formula variable %q is unavailable; no zero is implied", name), false)
 					}
 				}
-				value, err := program.Eval(formula.Env{Vars: snapshot.Vars})
+				value, err := program.Eval(formula.Env{Vars: vars})
 				if err != nil {
 					return assistantFormulaFailure(err, false)
 				}
 				var derivation *engineenv.Derivation
-				if _, exists := snapshot.Vars[expr]; exists {
-					if explained, ok := engineenv.Explain(expr, snapshot.Vars, snapshot.Molecules); ok {
+				if _, exists := vars[expr]; exists {
+					if explained, ok := engineenv.Explain(expr, vars, mols); ok {
 						derivation = &explained
 					}
 				}
 				selection := token.Select
 				if selection == "" {
-					selection, _ = assistantFormulaDigest(assistantFormulaSelection{})
+					selection, _ = assistantFormulaDigest(assistantFormulaSelection{AggregatesOnly: aggregatesOnly})
 				}
 				return assistantDataJSON(struct {
 					assistantFormulaContext

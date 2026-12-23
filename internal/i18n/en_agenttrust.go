@@ -12,7 +12,7 @@ var agentTrustKeys = Catalog{
 	"insights.privacyFull":           "Full detail",
 	"insights.privacyAggregates":     "Aggregates only",
 	"insights.privacyFullHint":       "The assistant can see your totals, KPIs, and recent transactions. Click to switch to aggregates only.",
-	"insights.privacyAggregatesHint": "The assistant sees only totals and KPIs — no individual transactions or payees. Click to switch back to full detail.",
+	"insights.privacyAggregatesHint": "The assistant sees only totals, category names, and KPIs — no individual accounts, budgets, goals, payees, transactions, remembered facts, or web lookups. Click to switch back to full detail.",
 	"insights.privacyAria":           "Conversation privacy: %s. Activate to change.",
 
 	// AG18 — BYO OpenAI-compatible endpoint (Settings → AI).
