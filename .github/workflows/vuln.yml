@@ -1,0 +1,25 @@
+name: Known faults in libraries
+on:
+  push:
+    branches: ["test/vuln"]
+permissions:
+  contents: read
+jobs:
+  scan:
+    name: ${{ matrix.ref }} ${{ matrix.goos }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [main, port/gowebframewerks]
+        goos: [linux, js]
+    steps:
+      - uses: actions/checkout@v7
+        with: {ref: "${{ matrix.ref }}"}
+      - uses: actions/setup-go@v7
+        with: {go-version-file: go.mod}
+      - shell: bash
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          if [ "${{ matrix.goos }}" = js ]; then GOOS=js GOARCH=wasm "$(go env GOPATH)/bin/govulncheck" .; else "$(go env GOPATH)/bin/govulncheck" ./...; fi
