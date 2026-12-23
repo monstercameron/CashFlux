@@ -1,0 +1,50 @@
+name: Server tests of one commit
+on:
+  push:
+    branches: ["test/server-*"]
+permissions:
+  contents: read
+jobs:
+  part:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: categories tests and kernelgate
+            run: |
+              set -euo pipefail
+              go test -race -cover ./internal/kernel/categories/...
+              go run ./tools/kernelgate -quick -area categories
+          - name: standing counter-check (fails without fix)
+            run: |
+              set -euo pipefail
+              FIX_SHA=$(git rev-parse HEAD~1)
+              BASE_SHA=$(git rev-parse HEAD~2)
+              git worktree add --detach /tmp/cc-standing "$BASE_SHA"
+              cd /tmp/cc-standing
+              git checkout "$FIX_SHA" -- internal/kernel/categories/categories_test.go
+              set +e
+              out=$(go test -run TestStandingCases ./internal/kernel/categories 2>&1)
+              rc=$?
+              set -e
+              if [ "$rc" -eq 0 ]; then
+                echo "UNEXPECTED PASS without fix!"
+                echo "$out"
+                exit 1
+              fi
+              if ! echo "$out" | grep -q -- "--- FAIL:"; then
+                echo "NON-FAIL ERROR!"
+                echo "$out"
+                exit 1
+              fi
+              echo "COUNTERCHECK OK: TestStandingCases failed without fix as expected"
+    steps:
+      - uses: actions/checkout@v7
+        with: {fetch-depth: 0}
+      - uses: actions/setup-go@v7
+        with: {go-version-file: go.mod}
+      - shell: bash
+        run: ${{ matrix.run }}
