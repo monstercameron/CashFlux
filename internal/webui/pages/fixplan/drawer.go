@@ -169,7 +169,7 @@ func (p *plan) plans(ctx context.Context, page fixplan.Page, close func()) h.Nod
 					Do: func(ctx context.Context) (kernel.Receipt, error) {
 						return p.area.Choose(ctx, fixplan.PlanKind(chosen.Peek()))
 					},
-					Done: kit.Msg("web.fixplan.plans.used"), Then: func(kernel.Receipt) { close() },
+					Done: kit.Msg("web.fixplan.plans.used"), Then: func(kernel.Receipt) { p.last.Set(nil); close() },
 				})
 			}}))
 		})

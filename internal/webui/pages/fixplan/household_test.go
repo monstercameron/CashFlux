@@ -131,6 +131,27 @@ func TestAnswerQuestions(t *testing.T) {
 	}
 }
 
+func TestUndoAnAnswerOnTheNextQuestion(t *testing.T) {
+	app, api := sample(t)
+	s := show(t, app, api, "/plan")
+	s.WaitFor("the first question", func() bool { return here(s) == "Cover your insurance deductibles" })
+	if has(s, "Answered:")() {
+		t.Error("the page speaks of an answer nobody gave")
+	}
+	s.Press("button", "Yes")
+	s.WaitFor("the answer on the next question", has(s, "Answered: Yes."))
+	s.WaitFor("the next place on the path", func() bool { return here(s) == "Get all of your employer's money" })
+	if n := strings.Count(s.Text(), "Undo"); n != 1 {
+		t.Errorf("the page offers Undo %d times", n)
+	}
+	s.Press("button", "Undo")
+	s.WaitFor("the first question again", func() bool { return here(s) == "Cover your insurance deductibles" })
+	s.WaitFor("the focus on it", func() bool { return s.FocusedID() == "step" })
+	if has(s, "Answered:")() || has(s, "Undo")() {
+		t.Errorf("the answer is still there: %s", s.Text())
+	}
+}
+
 func TestTakeAnAnswerBack(t *testing.T) {
 	app, api := sample(t)
 	for _, step := range []fixplan.StepKind{fixplan.Deductibles, fixplan.Match} {

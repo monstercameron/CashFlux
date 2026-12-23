@@ -73,6 +73,7 @@ func (p *plan) now(ctx context.Context, page rx.Getter[fixplan.Page]) h.Node {
 			Title:  title, Subtitle: over, HeadingLevel: 2, Variant: widgets.PanelRaised,
 			Body: func(ctx context.Context) h.Node {
 				main, aside := p.parts(ctx, s, step)
+				main = append(main, func(ctx context.Context) h.Node { return p.lately(ctx, page) })
 				if len(aside) == 0 {
 					return stacked(main)(ctx)
 				}
@@ -98,6 +99,7 @@ func question(ctx context.Context, number, of int) string {
 // view, which has moved on. On a phone the focus alone scrolls the path away.
 func (p *plan) follow(ctx context.Context) func(context.Context, *h.ElRef) {
 	return func(_ context.Context, panel *h.ElRef) {
+		p.card.Store(panel)
 		if p.answered.Swap(false) {
 			rx.After(ctx, 0, func() {
 				panel.Focus()

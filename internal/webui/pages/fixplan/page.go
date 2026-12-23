@@ -37,12 +37,15 @@ type plan struct {
 	answered atomic.Bool
 	// way is the path, which an answer changes too.
 	way atomic.Pointer[h.ElRef]
+	// card is the step to do now, and last the answer that brought it.
+	card atomic.Pointer[h.ElRef]
+	last *rx.Signal[*said]
 }
 
 // Page returns the page on the fixplan area.
 func Page(area fixplan.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &plan{area: area, rc: rc, do: design.NewCommand(ctx), data: design.Read(ctx, area.Page)}
+		p := &plan{area: area, rc: rc, do: design.NewCommand(ctx), data: design.Read(ctx, area.Page), last: rx.New[*said](nil)}
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{
 				Title:    kit.Msg("web.fixplan.title"),
@@ -83,6 +86,8 @@ func (p *plan) body(ctx context.Context, page rx.Getter[fixplan.Page]) h.Node {
 		if !c.finished {
 			// It is the one thing to do here, so it has the whole width.
 			items = append(items, func(ctx context.Context) h.Node { return p.now(ctx, page) })
+		} else {
+			items = append(items, func(ctx context.Context) h.Node { return p.lately(ctx, page) })
 		}
 		items = append(items, creditReports)
 		return widgets.Stack(ctx, widgets.StackOpts{Items: items})
@@ -108,7 +113,8 @@ func creditReports(ctx context.Context) h.Node {
 	}})
 }
 
-// answer saves what a person says about a step.
+// answer saves what a person says about a step. No message follows: the path moves on, and the next
+// step says what was answered.
 func (p *plan) answer(step fixplan.StepKind, answer fixplan.Answer, then func()) {
 	p.do.Run(design.RunOpts{
 		Do: func(ctx context.Context) (kernel.Receipt, error) {
@@ -118,6 +124,9 @@ func (p *plan) answer(step fixplan.StepKind, answer fixplan.Answer, then func())
 			}
 			return receipt, err
 		},
-		Done: kit.Msg("web.fixplan.answered"), Then: func(kernel.Receipt) { then() },
+		Then: func(receipt kernel.Receipt) {
+			p.last.Set(&said{step, answer, receipt})
+			then()
+		},
 	})
 }
