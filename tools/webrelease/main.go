@@ -145,6 +145,7 @@ func (r release) page(program, loader string) ([]byte, error) {
 	}
 	text := string(raw)
 	for _, change := range [][2]string{
+		{`const BUILD = "";`, `const BUILD = "` + r.id + `";`},
 		{`"/app.wasm"`, `"` + program + `"`},
 		{`"/wasm_exec.js"`, `"` + loader + `"`},
 		{`<link rel="preload"`, links + `<link rel="preload"`},

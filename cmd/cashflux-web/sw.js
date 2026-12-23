@@ -10,6 +10,8 @@
 //
 // The worker of a new version then stays in the background until all windows are closed. Chromium lost
 // about one page in twenty that was loaded while one worker took the place of another: it stayed empty.
+//
+// The version before stays until the new one has shown itself. index.html goes back to it otherwise.
 
 // tools/webrelease writes this line. "files" are {path, pieces}, with the hash of each piece of a file.
 // "whenClosed" lets a new version take over without a question when no window is open.
@@ -18,7 +20,10 @@ const PIECE = 8 << 20; // bytes
 
 const OURS = "cashflux-"; // the stores of the app before this one begin with it as well
 const MINE = `${OURS}web-${RELEASE.build}`;
-const NOTE = `${OURS}web-note`; // holds /chosen, the store that windows get, and /failed, why this one is missing
+// The note holds /chosen, the store that windows get, /before, the one that they got before it while the
+// new one has not started yet, /bad, one that could not start, /asked, one that found the household damaged
+// and lets the one before look, and /failed, why this one is missing.
+const NOTE = `${OURS}web-note`;
 const WHOLE = "/whole"; // is written last into a store
 
 // The server answers these itself. internal/server/app.go has the same list.
@@ -30,10 +35,20 @@ const isWhole = async (store) => !!(await read(store, WHOLE));
 
 // chosen is the store that windows get, or "" when nothing is chosen or the browser threw it away.
 async function chosen() {
-  const name = await (await read(NOTE, "/chosen"))?.text();
+  const name = await noted("/chosen");
   return name && await isWhole(name) ? name : "";
 }
-const choose = async () => (await caches.open(NOTE)).put("/chosen", new Response(MINE));
+const noted = async (path) => (await read(NOTE, path))?.text();
+
+// choose gives windows this version. When the one so far never started either, the one before it stays.
+// The pages change the note under the same lock.
+const choose = () => navigator.locks.request("cashflux:version", async () => {
+  const now = await chosen(), before = await noted("/before"), note = await caches.open(NOTE);
+  if (before === MINE) await note.delete("/before");
+  else if (now && now !== MINE && !(before && await isWhole(before))) await note.put("/before", new Response(now));
+  await note.delete("/asked"); // that one is over
+  await note.put("/chosen", new Response(MINE));
+});
 
 async function hash(bytes) {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -60,9 +75,10 @@ async function isRight(store, { path, pieces }) {
 }
 
 // clear deletes the stores of versions that no window gets any more.
-async function clear(prefix, keep) {
+async function clear(prefix, waiting) {
+  const keep = [await chosen(), await noted("/before"), await noted("/asked"), waiting, MINE, NOTE];
   for (const name of await caches.keys()) {
-    if (name.startsWith(prefix) && ![...keep, MINE, NOTE].includes(name)) await caches.delete(name);
+    if (name.startsWith(prefix) && !keep.includes(name)) await caches.delete(name);
   }
 }
 
@@ -71,7 +87,7 @@ async function download() {
   await caches.delete(MINE);
   // An app that is never closed gets one version after another, and each is large.
   const { waiting } = self.registration;
-  await clear(`${OURS}web-`, [await chosen(), waiting && `${OURS}web-${new URL(waiting.scriptURL).searchParams.get("build")}`]);
+  await clear(`${OURS}web-`, waiting && `${OURS}web-${new URL(waiting.scriptURL).searchParams.get("build")}`);
   if (!RELEASE.files.length) throw new Error("this worker belongs to no release");
   const store = await caches.open(MINE);
   for (const file of RELEASE.files) {
@@ -100,11 +116,10 @@ self.addEventListener("install", (event) => event.waitUntil((async () => {
 })()));
 
 self.addEventListener("activate", (event) => event.waitUntil((async () => {
-  let keep = await chosen();
-  if (!keep || RELEASE.whenClosed) { await choose(); keep = MINE; }
+  if (!await chosen() || (RELEASE.whenClosed && ![await noted("/bad"), await noted("/asked")].includes(MINE))) await choose();
   // A still newer version may be filling its store. The next one that takes over clears up then.
   if (self.registration.installing || self.registration.waiting) return;
-  await clear(OURS, [keep]);
+  await clear(OURS);
 })()));
 
 // The app before this one says it with this message when the person agrees, and loads its page again once

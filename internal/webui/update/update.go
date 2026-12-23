@@ -27,6 +27,9 @@ const (
 	storePrefix = oldPrefix + "web-"
 	note        = storePrefix + "note"
 	chosenPath  = "/chosen"
+	beforePath  = "/before"
+	badPath     = "/bad"
+	askedPath   = "/asked"
 	failedPath  = "/failed"
 	wholePath   = "/whole"
 )
@@ -47,6 +50,8 @@ type Options struct {
 	Typing func() bool
 	// Reload loads the page again.
 	Reload func()
+	// Alone runs do while no other window changes which version windows get.
+	Alone func(ctx context.Context, do func()) error
 
 	// Answer is how long other windows have to answer, and Patience how long the new version has to take
 	// over. Zero means a good time for a browser.
@@ -112,6 +117,9 @@ type Updates struct {
 func New(o Options) *Updates {
 	if o.Save == nil {
 		o.Save = func(context.Context) error { return nil }
+	}
+	if o.Alone == nil {
+		o.Alone = func(_ context.Context, do func()) error { do(); return nil }
 	}
 	if o.Unsaved == nil {
 		o.Unsaved = func() bool { return false }
@@ -218,8 +226,10 @@ func (u *Updates) ready(ctx context.Context) bool {
 	u.mu.Lock()
 	build, worker := u.served, u.worker
 	u.mu.Unlock()
+	bad, _ := read(ctx, note, badPath)
+	asked, _ := read(ctx, note, askedPath)
 	switch {
-	case build == "" || build == u.Running:
+	case build == "" || build == u.Running || bad == storePrefix+build || asked == storePrefix+build:
 		return false
 	case whole(ctx, storePrefix+build):
 		return true
@@ -315,7 +325,8 @@ func (u *Updates) takeOver(ctx context.Context) bool {
 		return true
 	}
 	if whole(ctx, storePrefix+build) {
-		if write(ctx, note, chosenPath, storePrefix+build) != nil {
+		var err error
+		if alone := u.Alone(ctx, func() { err = choose(ctx, before, storePrefix+build) }); alone != nil || err != nil {
 			return false
 		}
 	} else if worker != nil && worker.IsUpdateAvailable(rx.Untracked()) && isOld(ctx, build) {
@@ -437,6 +448,29 @@ func write(ctx context.Context, store, path, text string) error {
 		return err
 	}
 	return c.Put(ctx, path, cache.Entry{Status: http.StatusOK, Body: []byte(text)})
+}
+
+// choose gives windows another store. The one so far stays until the new version has started, as in
+// sw.js. When that one never started either, the one before it stays.
+func choose(ctx context.Context, now, store string) error {
+	c, err := cache.Open(ctx, note)
+	if err != nil {
+		return err
+	}
+	if _, err := c.Delete(ctx, askedPath); err != nil {
+		return err // or the version that asked would come back instead of the one before
+	}
+	switch before, _ := read(ctx, note, beforePath); {
+	case before == store:
+		if _, err := c.Delete(ctx, beforePath); err != nil {
+			return err
+		}
+	case now != "" && now != store && !whole(ctx, before):
+		if err := write(ctx, note, beforePath, now); err != nil {
+			return err
+		}
+	}
+	return write(ctx, note, chosenPath, store)
 }
 
 func whole(ctx context.Context, store string) bool {

@@ -97,13 +97,15 @@ func (b *browser) stores(t *testing.T, build string, chosen bool) {
 	}
 }
 
-func (b *browser) chosen(t *testing.T) string {
+func (b *browser) chosen(t *testing.T) string { t.Helper(); return b.noted(t, "/chosen") }
+
+func (b *browser) noted(t *testing.T, path string) string {
 	t.Helper()
 	c, err := cache.Open(b.ctx, note)
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry, _, err := c.Match(b.ctx, "/chosen")
+	entry, _, err := c.Match(b.ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,6 +178,45 @@ func TestWhenANewVersionIsReady(t *testing.T) {
 			w.Look(b.ctx)
 			if got := w.Status(rx.Untracked()).Ready; got != c.want {
 				t.Errorf("ready is %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestAVersionThatWentBackIsNotOffered(t *testing.T) {
+	for _, why := range []string{"/bad", "/asked"} {
+		b := newBrowser(t, "2")
+		b.stores(t, "1", true)
+		b.stores(t, "2", false)
+		b.put(t, note, why, "cashflux-web-2")
+		w := b.open("1")
+		w.Look(b.ctx)
+		if w.Status(rx.Untracked()).Ready {
+			t.Errorf("%s: it offers the version again", why)
+		}
+	}
+}
+
+func TestTheVersionBeforeStays(t *testing.T) {
+	for name, c := range map[string]struct{ before, want string }{
+		"the one so far": {"", "cashflux-web-1"},
+		"an older one, when this one never started": {"cashflux-web-0", "cashflux-web-0"},
+		"none, when it is the new one":              {"cashflux-web-2", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBrowser(t, "2")
+			b.stores(t, "0", false)
+			b.stores(t, "1", true)
+			b.stores(t, "2", false)
+			if c.before != "" {
+				b.put(t, note, "/before", c.before)
+			}
+			w := b.open("1")
+			w.Look(b.ctx)
+			w.Update(b.ctx)
+			w.held(t, "", 1)
+			if got := b.noted(t, "/before"); got != c.want {
+				t.Errorf("the one before is %q, want %q", got, c.want)
 			}
 		})
 	}

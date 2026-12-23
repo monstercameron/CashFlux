@@ -30,6 +30,18 @@ preview always shows what was built last.
    `sw.js` go past the worker.
 5. **The worker is our own only until GoWebFrameWerks can do this**, monstercameron/GoWebFrameWerks#249. It
    gets no other task.
+6. **A version that cannot start gives way to the one before.** That one stays on the device until the new one
+   has started: its page is drawn and the household is read. The program says so itself (`hasStarted` in
+   [index.html](../../cmd/cashflux-web/index.html)), and may save nothing earlier, since the version before
+   could not read it. A program that ends or breaks before that has failed. It is tried twice, then every
+   window gets the version before, and the broken one is not tried again until the server has another. A
+   start that takes long, or a file that does not come, is no failure. The version number of the browser's
+   databases (`browserstore`) must not go up while the version before can still come back, because that one
+   could not open them any more: only after a release that can already open the higher number.
+7. **When a new version finds the household damaged, the one before looks once.** It can be the fault of the
+   version (`canAsk` in `index.html`). When the one before reads the household, it stays and the new one counts as
+   broken. When it says that the household is damaged, or that a newer CashFlux saved it, the new one comes back
+   for good and shows the ways out.
 
 `-when-closed` of `tools/webrelease` lets a new version take over without a question when every window was
 closed. It is off until the owner has decided. It works between versions of the new app only: when the

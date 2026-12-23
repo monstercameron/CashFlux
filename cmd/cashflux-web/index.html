@@ -8,24 +8,121 @@
     <link rel="preload" href="/fonts/ledger/libre-franklin-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/ledger/besley-latin.woff2" as="font" type="font/woff2" crossorigin />
     <script>
-      // A window that is opened while another version takes over may not find its program any more. It loads
-      // itself once more and then gets the other version. Nothing was entered in it yet.
-      function notStarted() {
-        const last = Number(sessionStorage.getItem("cashflux:again"));
-        if (Date.now() - last > 60000) {
-          sessionStorage.setItem("cashflux:again", Date.now());
+      // tools/webrelease writes the id of a release here. cmd/cashflux-web/sw.js explains the note.
+      const BUILD = "";
+      const MINE = `cashflux-web-${BUILD}`, NOTE = "cashflux-web-note", AGAIN = "cashflux:again";
+      let started = false, missing = false;
+
+      const stored = async (store, path) => (store && await caches.has(store)) ? (await caches.open(store)).match(path) : undefined;
+      const noted = async (path) => (await stored(NOTE, path))?.text();
+      // Windows that open at the same moment have to end up with the same version.
+      const alone = (run) => navigator.locks ? navigator.locks.request("cashflux:version", run) : run();
+
+      // The program calls this when it has shown itself and read the household, and saves nothing before it
+      // has ended. The version before is not needed after that. When another window went back to it in the
+      // meantime, this one follows, since nothing was entered yet.
+      async function hasStarted() {
+        started = true;
+        sessionStorage.removeItem(AGAIN);
+        if (!BUILD || !window.caches) return;
+        const follow = await alone(async () => {
+          const chosen = await noted("/chosen");
+          if (chosen !== MINE) return await noted("/bad") === MINE && !!(await stored(chosen, "/whole"));
+          const before = await noted("/before"), asked = await noted("/asked"), note = await caches.open(NOTE);
+          if (before) await note.delete("/before");
+          if (before && before !== MINE) await caches.delete(before);
+          if (asked) {
+            // This version reads the household that the newer one called damaged.
+            await note.put("/bad", new Response(asked));
+            await note.delete("/asked");
+          }
+          return false;
+        }).catch(() => false);
+        if (follow) {
+          location.reload();
+          await new Promise(() => {});
+        }
+      }
+
+      // canAsk is for a version that finds the household damaged, or saved by a newer one. A damaged one can be
+      // the fault of the version, so the one before is asked once, if there is one. When that one cannot read
+      // it either, the new one comes back for good and shows the ways out. It reports whether the page is
+      // loaded again. The program must not have saved anything, and must not go on until this has ended.
+      async function canAsk(damaged) {
+        if (!BUILD || !window.caches) return false;
+        const other = await alone(async () => {
+          const chosen = await noted("/chosen");
+          if (chosen !== MINE) return !!(await stored(chosen, "/whole"));
+          return await comesBack() || (damaged && await goesBack("/asked"));
+        }).catch(() => false);
+        if (!other) return false;
+        started = true;
+        location.reload();
+        return true;
+      }
+
+      // comesBack gives windows the newer version again that asked this one.
+      async function comesBack() {
+        const asked = await noted("/asked");
+        if (!(await stored(asked, "/whole"))) return false;
+        const note = await caches.open(NOTE);
+        await note.put("/chosen", new Response(asked));
+        await note.delete("/asked");
+        return true;
+      }
+
+      // goesBack gives windows the version before again, and notes under why that this one did it.
+      async function goesBack(why) {
+        const before = await noted("/before");
+        if (before === MINE || !(await stored(before, "/whole"))) return false;
+        const note = await caches.open(NOTE);
+        await note.put(why, new Response(MINE));
+        await note.put("/chosen", new Response(before));
+        await note.delete("/before");
+        return true;
+      }
+
+      // hasOther reports whether loading the page again brings another version. When this one is what windows
+      // get and really cannot start, it goes back to the one before and marks this one, so that nobody
+      // gets it again.
+      async function hasOther(broken) {
+        if (!BUILD || !window.caches) return false;
+        const chosen = await noted("/chosen");
+        if (chosen !== MINE) return !!(await stored(chosen, "/whole"));
+        return broken && (await comesBack() || await goesBack("/bad"));
+      }
+
+      // A window that is opened while another version takes over may not find its program any more. So it
+      // first loads itself once more. broken is false when a file did not come, as without a network. A
+      // start that only takes long never gets here.
+      async function notStarted(broken) {
+        if (started) return;
+        if (sessionStorage.getItem(AGAIN) !== MINE) {
+          sessionStorage.setItem(AGAIN, MINE);
+          location.reload();
+          return;
+        }
+        if (await alone(() => hasOther(broken)).catch(() => false)) {
           location.reload();
           return;
         }
         document.getElementById("app").textContent = "CashFlux could not start. Check your connection, then load this page again.";
       }
     </script>
-    <script src="/wasm_exec.js"></script>
+    <script src="/wasm_exec.js" onerror="missing = true"></script>
     <script>
-      addEventListener("DOMContentLoaded", () => {
-        if (typeof Go !== "function") return notStarted();
-        const go = new Go();
-        WebAssembly.instantiateStreaming(fetch("/app.wasm"), go.importObject).then((r) => go.run(r.instance), notStarted);
+      addEventListener("DOMContentLoaded", async () => {
+        if (typeof Go !== "function") return notStarted(!missing);
+        const go = new Go(), answer = await fetch("/app.wasm").catch(() => null);
+        if (!answer?.ok) return notStarted(false);
+        try {
+          const made = await WebAssembly.instantiateStreaming(answer, go.importObject);
+          await go.run(made.instance);
+        } catch (e) {
+          console.error(e);
+        }
+        // The app runs until the window closes, so a program that ends has failed as well.
+        notStarted(true);
       });
     </script>
   </head>

@@ -32,14 +32,18 @@ const program = (v) => Buffer.from([0, 97, 115, 109, 1, 0, 0, 0, 6, 6, 1, 127, 0
 const loader = (v) => `class Go {
   importObject = {};
   run(instance) {
+    hasStarted();
     document.getElementById("app").innerHTML = "<h1>new " + ${v} + "/" + instance.exports.v.value + "</h1><input>";
     fetch("/build.json", { cache: "no-store" }).then((r) => r.json()).then(({ buildId }) => { window.served = buildId; return navigator.serviceWorker.register("/sw.js?build=" + buildId); }).then((r) => { window.registration = r; }, () => {});
   }
 }
 async function agree() {
   const store = "cashflux-web-" + served;
-  if (await caches.match("/whole", { cacheName: store })) await (await caches.open("cashflux-web-note")).put("/chosen", new Response(store));
-  else registration.waiting.postMessage({ type: "SKIP_WAITING" });
+  if (await caches.match("/whole", { cacheName: store })) {
+    const note = await caches.open("cashflux-web-note"), now = await note.match("/chosen");
+    if (now && !(await note.match("/before"))) await note.put("/before", now);
+    await note.put("/chosen", new Response(store));
+  } else registration.waiting.postMessage({ type: "SKIP_WAITING" });
   for (;;) {
     const chosen = await (await caches.match("/chosen", { cacheName: "cashflux-web-note" }))?.text();
     if (chosen === store || !(await caches.has("cashflux-web-note"))) break;
@@ -48,10 +52,15 @@ async function agree() {
   location.reload();
 }`;
 
-function newApp(v, whenClosed = false) {
-  const build = `new-${v}`, wasm = program(v), js = Buffer.from(loader(v));
+// starts is false for a version that is complete and cannot start, and a number for one that takes so long.
+// It is "damaged" or "newer" for one that says so about the household.
+function newApp(v, whenClosed = false, starts = true) {
+  const build = `new-${v}`, wasm = program(v), js = Buffer.from(!starts ? `class Go { importObject = {}; async run() {} } // ${v}`
+    : starts === true ? loader(v) : typeof starts === "string"
+    ? loader(v).replace("run(instance) {", `async run(instance) {\n    if (await canAsk(${starts === "damaged"})) return new Promise(() => {});`)
+    : loader(v).replace("run(instance) {", `async run(instance) {\n    await new Promise((done) => setTimeout(done, ${starts}));`));
   const wasmPath = `/app.${hash(wasm).slice(0, 16)}.wasm`, jsPath = `/wasm_exec.${hash(js).slice(0, 16)}.js`;
-  const page = Buffer.from(text("cmd/cashflux-web/index.html").replace("/app.wasm", wasmPath).replace("/wasm_exec.js", jsPath));
+  const page = Buffer.from(text("cmd/cashflux-web/index.html").replace("/app.wasm", wasmPath).replace("/wasm_exec.js", jsPath).replace('const BUILD = "";', `const BUILD = "${build}";`));
   const files = new Map([["/index.html", { type: "text/html", body: page }], [jsPath, { type: "text/javascript", body: js }], [wasmPath, { type: "application/wasm", body: wasm }], ["/fonts/ledger/besley-latin.woff2", { type: "font/woff2", body: Buffer.from("font") }], ["/signed-in.html", { type: "text/html", body: Buffer.from(text("web/signed-in.html")) }], [`/fonts/only-${v}.woff2`, { type: "font/woff2", body: Buffer.from("font") }]]);
   const list = [...files].map(([path, { body }]) => ({ path, pieces: pieces(body) }));
   const empty = `const RELEASE = { build: "", whenClosed: false, files: [] };`, worker = text("cmd/cashflux-web/sw.js");
@@ -126,7 +135,7 @@ const stores = (page) => page.evaluate(() => caches.keys().then((all) => all.sor
 // until asks the page again and again. waitForFunction takes the first answer of a promise.
 async function until(page, what, ask, given) {
   for (const end = Date.now() + 8000; Date.now() < end; await new Promise((done) => setTimeout(done, 30))) {
-    const got = await page.evaluate(ask, given);
+    const got = await page.evaluate(ask, given).catch((e) => { if (!/navigation|navigating/.test(e.message)) throw e; }); // it loads itself again just then
     if (got) return got;
   }
   throw new Error(`in vain: ${what}`);
@@ -148,6 +157,23 @@ async function cleared(w, version) {
   }
   throw new Error(`the worker of ${version.name} never came`);
 }
+// opensInTheEnd opens windows until one has the version. The browser starts a waiting worker soon after
+// the last window is gone.
+async function opensInTheEnd(w, version, path = "/chosen", value = "cashflux-web-" + version.build, chosen = value) {
+  let last;
+  for (let i = 0; i < 40; i++) {
+    await new Promise((done) => setTimeout(done, 100));
+    const page = await w.context.newPage();
+    await page.goto(w.site.url);
+    await page.waitForSelector("h1");
+    // A page can load itself again just then.
+    last = await runs(page).catch(() => "");
+    const settled = last === version.name && await note(page, "/chosen").catch(() => "") === chosen && await note(page, path).catch(() => "") === value;
+    await page.close();
+    if (settled) return;
+  }
+  same(last, version.name, "the version after a new start");
+}
 const failed = (page) => until(page, "the reason", async () => (await caches.match("/failed", { cacheName: "cashflux-web-note" }))?.text());
 
 // installed opens a version for the first time and waits until it could start alone.
@@ -160,6 +186,7 @@ async function installed(w, version, path) {
   return page;
 }
 async function startsAlone(w, version, paths = ["/"]) {
+  const was = w.site.down;
   w.site.down = true;
   for (const path of paths) {
     const page = await w.open(path);
@@ -167,7 +194,7 @@ async function startsAlone(w, version, paths = ["/"]) {
     if (version.own) same(await page.evaluate((own) => fetch(own).then((r) => r.status, () => 0), version.own), 200, "the file that only this version has");
     await page.close();
   }
-  w.site.down = false;
+  w.site.down = was;
 }
 // updated moves the server on and has a window ask for the new version, as it does now and then.
 async function updated(w, page, version) {
@@ -238,10 +265,159 @@ test("takes over when all windows were closed, where that is allowed", async (w)
   await updated(w, page, allowed);
   await waiting(page);
   await page.close();
-  // The browser starts the waiting worker soon after the last window is gone.
-  let last;
-  for (let i = 0; i < 40 && last !== allowed.name; i++) { await new Promise((done) => setTimeout(done, 100)); const next = await w.open(); last = await runs(next); await next.close(); }
-  same(last, allowed.name, "the version after a new start");
+  // From here on there is no network, so whatever starts comes from the store.
+  w.site.down = true;
+  await opensInTheEnd(w, allowed);
+  await startsAlone(w, allowed, ["/", "/budgets"]);
+  same(await stores(await w.open()), ["cashflux-web-new-4", "cashflux-web-note"], "the stores afterwards");
+});
+
+test("a version that may take over leaves open windows alone", async (w) => {
+  const allowed = newApp(4, true), first = await installed(w, one);
+  await first.reload();
+  await shows(first, one);
+  const second = await w.open("/budgets");
+  await second.fill("input", "not saved yet");
+  let loaded = 0;
+  for (const page of [first, second]) page.on("load", () => loaded++);
+  await updated(w, first, allowed);
+  await waiting(first);
+  await first.waitForTimeout(1500);
+  await first.close();
+  await second.waitForTimeout(1500);
+  same([await runs(second), await second.inputValue("input"), loaded], [one.name, "not saved yet", 0], "the window that stayed open");
+  await startsAlone(w, one);
+  await second.close();
+  await opensInTheEnd(w, allowed);
+});
+
+for (const agreed of [false, true]) {
+  test(`a version that cannot start gives way to the one before, ${agreed ? "after somebody agreed" : "after all windows were closed"}`, async (w) => {
+    const broken = newApp(5, true, false), good = newApp(6, true), page = await installed(w, one);
+    await page.reload();
+    await shows(page, one);
+    const other = agreed ? await w.open("/budgets") : null;
+    await other?.fill("input", "not saved yet");
+    await updated(w, page, broken);
+    await waiting(page);
+    if (agreed) {
+      await page.evaluate(() => { agree(); });
+      await until(page, "the version before to come back", async (bad) => (await (await caches.match("/bad", { cacheName: "cashflux-web-note" }))?.text()) === bad, "cashflux-web-new-5");
+      await shows(page, one);
+      same([await runs(other), await other.inputValue("input")], [one.name, "not saved yet"], "the other window");
+      await other.close();
+    }
+    await page.close();
+    w.site.down = true;
+    // The worker of the broken version comes now. Each window has to end up with the version before.
+    for (let i = 0; i < 6; i++) {
+      await new Promise((done) => setTimeout(done, 200));
+      const next = await w.context.newPage();
+      await next.goto(w.site.url + "/budgets");
+      await shows(next, one);
+      await next.close();
+    }
+    const last = await w.open();
+    same(await last.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); return [r.active.scriptURL.split("=")[1], await (await caches.match("/bad", { cacheName: "cashflux-web-note" })).text()]; }), ["new-5", "cashflux-web-new-5"], "the worker, and what is marked as broken");
+    // The next good version takes over as if nothing had happened.
+    w.site.down = false;
+    await updated(w, last, good);
+    await waiting(last);
+    await last.close();
+    await opensInTheEnd(w, good);
+    await startsAlone(w, good);
+  });
+}
+
+// tookOver has a version take over with no window open, and does not start it yet.
+async function tookOver(w, version) {
+  const page = await installed(w, one);
+  await page.reload();
+  await shows(page, one);
+  await updated(w, page, version);
+  await waiting(page);
+  // A page that the worker leaves to the server can look at the stores without starting any version.
+  const look = await w.context.newPage();
+  await look.goto(w.site.url + "/v1/page");
+  await page.close();
+  await look.close();
+  for (const end = Date.now() + 8000; Date.now() < end;) {
+    await new Promise((done) => setTimeout(done, 200));
+    const after = await w.context.newPage();
+    await after.goto(w.site.url + "/v1/page");
+    if (await note(after, "/chosen") === "cashflux-web-" + version.build) return after;
+    await after.close();
+  }
+  throw new Error(`${version.name} never took over`);
+}
+const note = (page, path) => page.evaluate(async (at) => (await (await caches.match(at, { cacheName: "cashflux-web-note" }))?.text()) ?? "", path);
+
+for (const starts of [true, false]) {
+  test(`two windows that open at the same moment get the same version, when the new one ${starts ? "starts" : "cannot start"}`, async (w) => {
+    const next = newApp(5, true, starts);
+    await tookOver(w, next);
+    w.site.down = true;
+    const both = await Promise.all(["/", "/budgets"].map(async (path) => { const page = await w.context.newPage(); await page.goto(w.site.url + path); return page; }));
+    for (const page of both) await shows(page, starts ? next : one);
+    await both[0].waitForTimeout(500);
+    for (const page of both) await shows(page, starts ? next : one);
+  });
+}
+
+for (const [says, ends] of [[true, "the one before"], ["damaged", "the new one"], ["newer", "the new one"]]) {
+  test(`a new version finds the household damaged, and the one before ${says === true ? "can read it" : `says ${says}`}`, async (w) => {
+    const old = newApp(5, true, says), next = newApp(6, true, "damaged"), good = newApp(7, true);
+    const page = await installed(w, old);
+    await page.reload();
+    await shows(page, old);
+    await updated(w, page, next);
+    await waiting(page);
+    await page.close();
+    w.site.down = true;
+    const want = ends === "the new one" ? next : old;
+    await opensInTheEnd(w, want, "/bad", says === true ? "cashflux-web-new-6" : "", "cashflux-web-" + want.build);
+    // Nothing goes to and fro after that, also when two windows open together.
+    for (let i = 0; i < 3; i++) {
+      const both = await Promise.all(["/", "/budgets"].map(async (path) => { const each = await w.context.newPage(); await each.goto(w.site.url + path); return each; }));
+      for (const each of both) await shows(each, want);
+      let loaded = 0;
+      for (const each of both) each.on("load", () => loaded++);
+      await both[0].waitForTimeout(400);
+      same([loaded, await note(both[0], "/asked"), await note(both[0], "/before")], [0, "", ""], "what happens afterwards");
+      for (const each of both) await each.close();
+    }
+    w.site.down = false;
+    const last = await w.open();
+    await updated(w, last, good);
+    await waiting(last);
+    await last.close();
+    await opensInTheEnd(w, good);
+  });
+}
+
+test("a slow start is no failure", async (w) => {
+  const slow = newApp(5, true, 5000), look = await tookOver(w, slow);
+  w.site.down = true;
+  const page = await w.context.newPage();
+  await page.goto(w.site.url);
+  await page.waitForTimeout(2500);
+  same([await note(look, "/chosen"), await note(look, "/before"), await note(look, "/bad")], ["cashflux-web-new-5", "cashflux-web-new-1", ""], "the note while it starts");
+  await shows(page, slow);
+  await until(look, "the version before to go", async () => !(await caches.has("cashflux-web-new-1")));
+  same([await note(look, "/chosen"), await note(look, "/before"), await note(look, "/bad")], ["cashflux-web-new-5", "", ""], "the note afterwards");
+});
+
+test("a program that does not come without a network is no failure", async (w) => {
+  const next = newApp(5, true), look = await tookOver(w, next);
+  await look.evaluate(async (path) => (await caches.open("cashflux-web-new-5")).delete(path), next.wasmPath);
+  w.site.down = true;
+  const page = await w.context.newPage();
+  await page.goto(w.site.url);
+  await page.waitForFunction(() => document.getElementById("app")?.textContent.startsWith("CashFlux could not start"));
+  same([await note(look, "/chosen"), await note(look, "/before"), await note(look, "/bad")], ["cashflux-web-new-5", "cashflux-web-new-1", ""], "the note");
+  w.site.down = false;
+  await page.reload();
+  await shows(page, next);
 });
 
 test("a version that comes while another one waits", async (w) => {
@@ -270,7 +446,7 @@ test("an app that is never closed does not pile up versions", async (w) => {
     await shows(page, next);
     await page.waitForFunction(() => window.registration);
   }
-  same(await stores(page), ["cashflux-web-new-7", "cashflux-web-new-8", "cashflux-web-note"], "the stores");
+  same(await stores(page), ["cashflux-web-new-8", "cashflux-web-note"], "the stores");
   await startsAlone(w, newApp(8));
 });
 
