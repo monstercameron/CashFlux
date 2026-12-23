@@ -100,7 +100,12 @@ await() {
     read -r run status result < <(gh api "repos/{owner}/{repo}/actions/runs$1" --jq "$2 | \"\(.id) \(.status) \(.conclusion)\"")
     [ -z "$resume" ] || [ "$status" = completed ] || sleep 60
   done
-  [ "$result" != cancelled ] || { say "a newer run of yours took its place"; exit 3; }
+  # GitHub calls a run cancelled that a newer one replaced, and one that reached its time limit as well. Only
+  # the second leaves something.
+  if [ "$result" = cancelled ]; then
+    [ "$(gh api "repos/{owner}/{repo}/actions/runs/$run/artifacts" --jq '[.artifacts[] | select(.name == "look")] | length')" != 0 ] || { say "run $run was cancelled and left nothing, so a newer run of yours probably took its place"; exit 3; }
+    say "run $run was stopped before it ended, probably at its time limit: something may be missing"
+  fi
   say "run $run ended, getting what it found"
   mkdir -p "$to"
   to=$(cygpath -m "$to" 2>/dev/null || echo "$to")
