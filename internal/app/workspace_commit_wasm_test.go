@@ -7,6 +7,7 @@ package app
 import (
 	"encoding/json"
 	"maps"
+	"slices"
 	"strings"
 	"syscall/js"
 	"testing"
@@ -102,6 +103,60 @@ func onReload(t *testing.T) <-chan struct{} {
 	return done
 }
 
+// writesByTransaction notes, until the test ends, which records each transaction writes or deletes.
+func writesByTransaction(t *testing.T) *[]map[string]bool {
+	t.Helper()
+	prototype, transactions, writes := objectStores(t), []js.Value{}, []map[string]bool{}
+	for method, position := range map[string]int{"put": 1, "delete": 0} {
+		original := prototype.Get(method)
+		hook := js.FuncOf(func(this js.Value, args []js.Value) any {
+			if len(args) > position && args[position].Type() == js.TypeString {
+				transaction := this.Get("_tx")
+				at := slices.IndexFunc(transactions, transaction.Equal)
+				if at < 0 {
+					at = len(transactions)
+					transactions, writes = append(transactions, transaction), append(writes, map[string]bool{})
+				}
+				writes[at][args[position].String()] = true
+			}
+			rest := make([]any, len(args))
+			for i, arg := range args {
+				rest[i] = arg
+			}
+			return original.Call("call", append([]any{this}, rest...)...)
+		})
+		prototype.Set(method, hook)
+		t.Cleanup(func() { prototype.Set(method, original); hook.Release() })
+	}
+	return &writes
+}
+
+// inOneTransaction checks that the list of workspaces, the household and the other workspaces were stored
+// together. In two steps the app could stop between them, with the one household in the place of the other.
+func inOneTransaction(t *testing.T, writes []map[string]bool) {
+	t.Helper()
+	replaced := 0
+	for _, written := range writes {
+		if !written[workspacesKey] {
+			for key := range written {
+				if strings.HasPrefix(key, wsBlobPrefix) {
+					t.Errorf("%s was stored apart from the list of workspaces", key)
+				}
+			}
+			continue
+		}
+		replaced++
+		for _, key := range []string{datasetStoreKey, datasetHeadKey, datasetGenKey} {
+			if !written[key] {
+				t.Errorf("%s was not stored together with the list of workspaces", key)
+			}
+		}
+	}
+	if replaced != 1 {
+		t.Errorf("the list of workspaces was stored %d times", replaced)
+	}
+}
+
 // When the browser cannot save, nothing has changed and the open household is saved as before (#651).
 func TestAFailedReplacementLeavesTheHouseholdSaving(t *testing.T) {
 	isolateDurableGlobals(t)
@@ -155,7 +210,7 @@ func TestAReplacementIsSavedBeforeTheReload(t *testing.T) {
 			withOtherWorkspace(t)
 			reloads := onReload(t)
 			copies(t, nil)
-			generation := datasetMyGen
+			generation, writes := datasetMyGen, writesByTransaction(t)
 			fixture.row.Desc = "Typed just before"
 			if err := fixture.app.PutTransaction(fixture.row); err != nil {
 				t.Fatal(err)
@@ -170,6 +225,7 @@ func TestAReplacementIsSavedBeforeTheReload(t *testing.T) {
 			if datasetMyGen == generation || readDatasetGen() != datasetMyGen || !suspendAutosave || len(reloads) != 0 {
 				t.Error("this page could still save the old household over the new one")
 			}
+			inOneTransaction(t, *writes)
 			open, _, err := materializeLocalDataset()
 			if err != nil {
 				t.Fatal(err)
