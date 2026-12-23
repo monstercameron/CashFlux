@@ -4,6 +4,9 @@ package workflows
 
 import (
 	"context"
+	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -40,6 +43,9 @@ func isQuiet(ctx context.Context) bool { return ctx.Value(quietKey{}) != nil }
 // at once and in this order, so a purchase that a workflow puts in a category can push the budget
 // of that category over its limit, but nothing comes round again.
 func start(tx *kernel.Tx) error {
+	if err := goWithPurchases(tx); err != nil {
+		return err
+	}
 	if isQuiet(tx.Context()) {
 		return nil
 	}
@@ -87,9 +93,9 @@ func (e *engine) added(flows []workflow.Workflow, txn domain.Transaction) error 
 	if txn.IsBalanceCheckpoint() || txn.IsTransfer() {
 		return nil
 	}
-	return e.happen(flows, func(w workflow.Workflow) occasion {
+	return e.happen(flows, func(w workflow.Workflow) (occasion, error) {
 		return occasion{event: workflow.TriggerTxnAdded, runID: idOf("run", w.ID, "added", txn.ID),
-			causes: []string{txn.ID}, transaction: &txn}
+			causes: []string{txn.ID}, transaction: &txn}, nil
 	})
 }
 
@@ -98,14 +104,58 @@ func onBudgets(e *engine, flows []workflow.Workflow) error {
 	if err != nil || len(over) == 0 {
 		return err
 	}
-	return e.happen(flows, about(workflow.TriggerBudgetExceeded, over))
+	return e.happenAbout(flows, workflow.TriggerBudgetExceeded, over)
 }
 
-// about is an occasion that has no name of its own, because it can come back: a budget can go over
-// its limit again after somebody raised it.
-func about(event workflow.TriggerKind, causes []string) func(workflow.Workflow) occasion {
-	return func(workflow.Workflow) occasion {
-		return occasion{event: event, runID: kernel.NewID(), causes: causes}
+// happenAbout carries out the workflows for budgets or goals. Such an occasion has no name of its
+// own, because it can come back: a budget can go over its limit again after somebody raised it. Its
+// runs are named after what the command changed and counted, so that two devices that add the same
+// import have the same runs and not two to-dos for one budget.
+func (e *engine) happenAbout(flows []workflow.Workflow, event workflow.TriggerKind, causes []string) error {
+	changed, err := changedBy(e.tx)
+	if err != nil {
+		return err
+	}
+	return e.happen(flows, func(w workflow.Workflow) (occasion, error) {
+		at := occasion{event: event, runID: kernel.NewID(), causes: causes}
+		if len(changed) == 0 {
+			return at, nil // the old app changed something, and nobody knows what
+		}
+		what := append([]string{w.ID, string(event), strings.Join(causes, "\x01")}, changed...)
+		for n := 1; ; n++ {
+			id := idOf("run", append(what, strconv.Itoa(n))...)
+			if _, taken, err := kernel.Get(e.tx, kernel.WorkflowRuns, id); err != nil || !taken {
+				at.runID = id
+				return at, err
+			}
+		}
+	})
+}
+
+// changedBy returns the records of a command that can push a budget over its limit or reach a goal.
+func changedBy(tx *kernel.Tx) ([]string, error) {
+	var out []string
+	for _, ids := range []func(*kernel.Tx) ([]string, error){
+		changedIn(kernel.Transactions), changedIn(kernel.Budgets), changedIn(kernel.Goals), changedIn(kernel.TxnLinks),
+	} {
+		found, err := ids(tx)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, found...)
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+func changedIn[T any](c kernel.Collection[T]) func(*kernel.Tx) ([]string, error) {
+	return func(tx *kernel.Tx) ([]string, error) {
+		deltas, err := kernel.Deltas(tx, c)
+		out := make([]string, len(deltas))
+		for i, delta := range deltas {
+			out[i] = c.Table() + " " + delta.ID
+		}
+		return out, err
 	}
 }
 
@@ -185,5 +235,5 @@ func onGoals(e *engine, flows []workflow.Workflow) error {
 	if len(reached) == 0 {
 		return nil
 	}
-	return e.happen(flows, about(workflow.TriggerGoalReached, reached))
+	return e.happenAbout(flows, workflow.TriggerGoalReached, reached)
 }

@@ -257,13 +257,48 @@ func TestMarksThatCannotBeReadStopTheWork(t *testing.T) {
 	}
 }
 
-// The work is saved before the note about it, so a failure in between must not hide what was done.
-func TestTheWorkStaysWhenOnlyTheNoteFails(t *testing.T) {
+// The app can be closed at any moment, so there must be none at which the work is saved and the note
+// about it is not. Otherwise work that somebody takes back came once more (#773).
+func TestTheNoteIsSavedWithTheWork(t *testing.T) {
+	for name, takeBack := range map[string]func(*testing.T, *kerneltest.Fixture, kernel.Receipt){
+		"from the message": undo,
+		"from the history": func(t *testing.T, f *kerneltest.Fixture, receipt kernel.Receipt) {
+			if _, err := f.Kernel.Reverse(t.Context(), receipt.EntryID, func(*kernel.Tx, kernel.Reversal) error { return nil }); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, api := members(t, flow("pay", workflow.TriggerScheduled, every(domain.CadenceMonthly, day(time.March, 18)), todo("Check")),
+				flow("bill", workflow.TriggerBillDue, todo("Pay the bill")))
+			kerneltest.Seed(t, f, kernel.Recurring, bill("rent", day(time.March, 18)))
+			full := errors.New("the app is closed")
+			f.Store.BeforeCommit(func() { f.Store.BeforeCommit(func() { f.Store.FailCommits(full) }) })
+			done, err := api.RunDue(t.Context())
+			if err != nil || len(done.Runs) != 2 || len(kerneltest.All(t, f, kernel.Tasks)) != 2 {
+				t.Fatalf("got %+v and %v", done, err)
+			}
+			f.Store.BeforeCommit(nil)
+			takeBack(t, f, done.Receipt)
+			if len(kerneltest.All(t, f, kernel.Tasks)) != 0 || len(kerneltest.All(t, f, kernel.WorkflowRuns)) != 0 {
+				t.Fatal("taking it back left something")
+			}
+			if again := open(t, api); len(again.Runs) != 0 || len(kerneltest.All(t, f, kernel.Tasks)) != 0 {
+				t.Errorf("it was done again: %+v", again.Runs)
+			}
+		})
+	}
+}
+
+func TestWorkThatCannotBeSavedIsDoneAtTheNextOpening(t *testing.T) {
 	f, api := members(t, flow("pay", workflow.TriggerScheduled, every(domain.CadenceMonthly, day(time.March, 18)), todo("Check")))
 	full := errors.New("disk full")
-	f.Store.BeforeCommit(func() { f.Store.BeforeCommit(func() { f.Store.FailCommits(full) }) })
-	done, err := api.RunDue(t.Context())
-	if !errors.Is(err, full) || len(done.Runs) != 1 || !done.Changed() || len(kerneltest.All(t, f, kernel.Tasks)) != 1 {
+	f.Store.FailCommits(full)
+	if done, err := api.RunDue(t.Context()); !errors.Is(err, full) || len(done.Runs) != 0 {
 		t.Errorf("got %+v and %v", done, err)
+	}
+	f.Store.FailCommits(nil)
+	if done := open(t, api); len(done.Runs) != 1 || len(kerneltest.All(t, f, kernel.Tasks)) != 1 {
+		t.Errorf("got %+v", done.Runs)
 	}
 }

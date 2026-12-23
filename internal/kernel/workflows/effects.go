@@ -43,7 +43,7 @@ func (e *engine) effect(run workflow.Run, place int) (step, error) {
 		message := effect.Message
 		return func() error { e.tx.Notify(NoticeMessage, message); return nil }, nil
 	case workflow.ActionCreateTask:
-		return e.createTask(effect, idOf("task", run.ID, strconv.Itoa(place)))
+		return e.createTask(effect, taskID(run.ID, place))
 	case workflow.ActionSetCategory, workflow.ActionAddTag, workflow.ActionFlagReview:
 		return e.changeTransaction(effect)
 	case workflow.ActionFlagBudgetOver:
@@ -79,12 +79,20 @@ func (e *engine) createTask(effect *workflow.Effect, id string) (step, error) {
 		return nil, nil
 	}
 	e.titles[effect.Title] = true
+	task := newTask(id, *effect)
+	return func() error { return kernel.Put(e.tx, kernel.Tasks, task) }, nil
+}
+
+func taskID(runID string, place int) string { return idOf("task", runID, strconv.Itoa(place)) }
+
+// newTask is the to-do an action adds.
+func newTask(id string, effect workflow.Effect) domain.Task {
 	task := domain.Task{ID: id, Title: effect.Title, Notes: effect.Notes,
 		Status: domain.StatusOpen, Priority: domain.PriorityMedium, Source: domain.SourceManual}
 	if effect.ResolveCondition != "" {
 		task.Resolve = &domain.TaskResolve{Condition: effect.ResolveCondition}
 	}
-	return func() error { return kernel.Put(e.tx, kernel.Tasks, task) }, nil
+	return task
 }
 
 // changeTransaction sets the category or adds a tag to the transaction that started the workflow.

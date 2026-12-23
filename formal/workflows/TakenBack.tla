@@ -6,25 +6,26 @@
 (* missed count as one. Undoing gives the schedule its day back, so the day    *)
 (* alone would start the same work again at the next opening. The mark stays. *)
 (*                                                                             *)
-(* The mark is saved by a command of its own right after the work. They are   *)
-(* one step here, so this says nothing about an app that stops between them:  *)
-(* the work is done then, and comes again if somebody takes it back.          *)
+(* The work and its mark are saved in one step. With two, the app can stop      *)
+(* between them, and work that somebody takes back then comes once more.       *)
 EXTENDS Naturals, Sequences
 
 CONSTANTS
     LastDay,
     Remembers,  \* a turn that was carried out leaves a mark that undoing does not remove
     GoesOn,     \* the schedule goes on after the marked turn, not after today
-    CoversMissed \* the mark covers the missed turns that counted as one with it
+    CoversMissed, \* the mark covers the missed turns that counted as one with it
+    Together    \* the mark is saved in one step with the work
 
 VARIABLES
     today,
     next,     \* the day of the next turn
     mark,     \* the last turn: the day it was planned for and the day it was carried out
     started,  \* how often each turn was dealt with by itself
-    history   \* the days that undoing puts back, the latest last
+    history,  \* the days that undoing puts back, the latest last
+    unsaved   \* a mark that is not saved yet, or <<0, 0>>
 
-vars == <<today, next, mark, started, history>>
+vars == <<today, next, mark, started, history, unsaved>>
 
 Days == 1..LastDay
 
@@ -34,11 +35,12 @@ Init ==
     /\ mark = <<0, 0>>
     /\ started = [d \in Days |-> 0]
     /\ history = <<>>
+    /\ unsaved = <<0, 0>>
 
 DayPasses ==
     /\ today < LastDay
     /\ today' = today + 1
-    /\ UNCHANGED <<next, mark, started, history>>
+    /\ UNCHANGED <<next, mark, started, history, unsaved>>
 
 (* The turn to carry out, which is a later one when this one was taken back. *)
 Turn ==
@@ -48,21 +50,35 @@ Turn ==
 
 Open ==
     /\ next <= today
+    /\ unsaved = <<0, 0>>
     /\ history' = Append(history, next)
     /\ IF Turn > today
-       THEN next' = Turn /\ UNCHANGED <<mark, started>>
+       THEN next' = Turn /\ UNCHANGED <<mark, started, unsaved>>
        ELSE /\ next' = today + 1
-            /\ mark' = <<Turn, today>>
+            /\ IF Together THEN mark' = <<Turn, today>> /\ UNCHANGED unsaved
+               ELSE unsaved' = <<Turn, today>> /\ UNCHANGED mark
             /\ started' = [d \in Days |-> IF d \in Turn..today /\ started[d] < 2 THEN started[d] + 1 ELSE started[d]]
     /\ UNCHANGED today
+
+Note ==
+    /\ unsaved /= <<0, 0>>
+    /\ mark' = unsaved
+    /\ unsaved' = <<0, 0>>
+    /\ UNCHANGED <<today, next, started, history>>
+
+(* The app stops before the mark is saved. *)
+Stop ==
+    /\ unsaved /= <<0, 0>>
+    /\ unsaved' = <<0, 0>>
+    /\ UNCHANGED <<today, next, mark, started, history>>
 
 TakeBack ==
     /\ history /= <<>>
     /\ next' = history[Len(history)]
     /\ history' = SubSeq(history, 1, Len(history) - 1)
-    /\ UNCHANGED <<today, mark, started>>
+    /\ UNCHANGED <<today, mark, started, unsaved>>
 
-Next == DayPasses \/ Open \/ TakeBack
+Next == DayPasses \/ Open \/ Note \/ Stop \/ TakeBack
 
 Spec == Init /\ [][Next]_vars
 

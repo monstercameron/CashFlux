@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,9 +18,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
-// What is remembered about work that starts by itself. It is saved by a command of its own, so that
-// undoing the work leaves it alone, and what somebody took back is not done again by itself. The
-// history leaves it out as well: see recorded.go of the kernel.
+// What is remembered about work that starts by itself. It is saved in one step with the work, so the
+// app cannot stop between the two. Undoing the work leaves it alone, and what somebody took back is
+// not done again by itself: the history leaves it out, see recorded.go of the kernel, and so does the
+// receipt, see runDue.
 const (
 	// handledKey and the id of a workflow hold its last turn: the day it was planned for, a space and
 	// the day it was carried out, because turns that were missed count as one. With the id of a bill
@@ -37,39 +39,41 @@ type mark struct{ name, value string }
 
 func (e *engine) remember(name, value string) { e.marks = append(e.marks, mark{name, value}) }
 
-// runDue carries out what is due, lets show look at it in the same command, and remembers it. When
-// only the remembering fails, the receipt is that of the work, which stays done.
+// runDue carries out what is due, remembers it, and lets show look at it, all in one command. The
+// receipt does not say what was remembered, because undoing a receipt takes back all it says.
 func (s service) runDue(ctx context.Context, show func(*kernel.Tx, *engine) error) (kernel.Receipt, error) {
-	var marks []mark
 	receipt, err := s.do(ctx, "run-due", kernel.Automatic, func(tx *kernel.Tx) error {
 		e := newEngine(tx)
 		if err := due(tx, e); err != nil {
 			return err
 		}
-		marks = e.marks
+		if err := e.note(); err != nil {
+			return err
+		}
 		return show(tx, e)
 	})
-	if err != nil || len(marks) == 0 {
-		return receipt, err
-	}
-	_, err = s.do(ctx, "remember-due", kernel.Automatic, func(tx *kernel.Tx) error {
-		for _, m := range marks {
-			var err error
-			if m.value == "" {
-				err = kernel.ClearValue(tx, kernel.Values, m.name)
-			} else {
-				err = kernel.SetValue(tx, kernel.Values, m.name, m.value)
-			}
-			if err != nil {
-				return err
-			}
+	receipt.Changes = slices.DeleteFunc(slices.Clone(receipt.Changes), isMark)
+	return receipt, err
+}
+
+// note saves what to remember.
+func (e *engine) note() error {
+	for _, m := range e.marks {
+		var err error
+		if m.value == "" {
+			err = kernel.ClearValue(e.tx, kernel.Values, m.name)
+		} else {
+			err = kernel.SetValue(e.tx, kernel.Values, m.name, m.value)
 		}
-		return nil
-	})
-	if err != nil {
-		return receipt, fmt.Errorf("workflows: remember what was carried out: %w", err)
+		if err != nil {
+			return err
+		}
 	}
-	return receipt, nil
+	return nil
+}
+
+func isMark(change kernel.Change) bool {
+	return change.ID == billsKey || strings.HasPrefix(change.ID, handledKey)
 }
 
 // due carries out the schedules whose day has come and the workflows that wait for a bill to be due.

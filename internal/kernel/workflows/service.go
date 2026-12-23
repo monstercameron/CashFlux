@@ -255,7 +255,7 @@ func (s service) Follow(ctx context.Context, change Change) (OldRan, error) {
 			}
 			return nil
 		case workflow.TriggerBudgetExceeded, workflow.TriggerGoalReached:
-			return e.happen(flows, about(change.Event, nil))
+			return e.happenAbout(flows, change.Event, nil)
 		default:
 			return fmt.Errorf("%w: nothing outside the kernel can cause %q", kernel.ErrInternal, change.Event)
 		}

@@ -3,6 +3,7 @@
 package workflows_test
 
 import (
+	"math/rand/v2"
 	"reflect"
 	"slices"
 	"strings"
@@ -15,33 +16,21 @@ import (
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
-// dice makes up the same numbers for the same seed.
-type dice struct{ state uint64 }
-
-// upTo returns a number from 0 to below n. It is SplitMix64, whose numbers are even enough for a test.
-func (d *dice) upTo(n int) int {
-	d.state += 0x9e3779b97f4a7c15
-	z := d.state
-	z = (z ^ z>>30) * 0xbf58476d1ce4e5b9
-	z = (z ^ z>>27) * 0x94d049bb133111eb
-	return int((z ^ z>>31) % uint64(n))
-}
-
-// rolls returns the numbers of one case of a test.
-func rolls(seed, test uint64) *dice { return &dice{seed<<8 | test} }
+// rolls returns the numbers of one case of a test, the same ones each time.
+func rolls(seed, test uint64) *rand.Rand { return rand.New(rand.NewPCG(seed, test)) }
 
 // anyFlow makes up a workflow, also one that cannot work.
-func anyFlow(random *dice, trigger workflow.TriggerKind) workflow.Workflow {
-	pick := func(from ...string) string { return from[random.upTo(len(from))] }
+func anyFlow(random *rand.Rand, trigger workflow.TriggerKind) workflow.Workflow {
+	pick := func(from ...string) string { return from[random.IntN(len(from))] }
 	texts := []string{"", " ", "Look", "Look", "{{net_worth}}", "{{txn_payee}}", "{{gone}}", "At {{txn_abs}}"}
 	w := flow("w", trigger, when(pick("", "", "", "net_worth > 1", "net_worth < 1", "txn_abs > 1", "gone > 1")))
-	for range 1 + random.upTo(5) {
+	for range 1 + random.IntN(5) {
 		a := workflow.Action{Kind: workflow.ActionKind(pick("createTask", "notify", "applyRules", "setCategory", "addTag", "flagReview", "postRecurring",
 			"flagBudgetOver", "agentRun", "transfer", "transfer", "dance"))}
 		a.Title, a.Notes, a.Message, a.Prompt = pick(texts...), pick(texts...), pick(texts...), pick(texts...)
 		a.CategoryID, a.Tag = pick("food", "fun", "fun", "gone"), pick("a", "b", "")
 		a.TransferFromAccountID, a.TransferToAccountID = pick("checking", "euro", "yen", "old", "gone", ""), pick("checking", "savings", "savings", "euro", "")
-		a.TransferAmount, a.DedupeKey = int64(random.upTo(5000)-100), pick("", "", "k:{period}")
+		a.TransferAmount, a.DedupeKey = int64(random.IntN(5000)-100), pick("", "", "k:{period}")
 		w.Actions = append(w.Actions, a)
 	}
 	return w
@@ -53,7 +42,7 @@ func TestATryPredictsTheRun(t *testing.T) {
 		random := rolls(seed, 1)
 		w := anyFlow(random, workflow.TriggerManual)
 		f, api := members(t, w)
-		spent := purchase("1", "Shop", -int64(5000+random.upTo(10000)))
+		spent := purchase("1", "Shop", -int64(5000+random.IntN(10000)))
 		kerneltest.Seed(t, f, kernel.Transactions, spent)
 		before := f.Store.Dump()
 		now := detailsOf(t, api, "w").Now

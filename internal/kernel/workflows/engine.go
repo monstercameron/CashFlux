@@ -108,7 +108,7 @@ type engine struct {
 	runs []workflow.Run
 	// refused are the runs that are only recorded to say why nothing happened.
 	refused []workflow.Run
-	// marks are what to remember once the command is saved.
+	// marks are what to remember, also when the work is taken back.
 	marks []mark
 	// titles are the to-dos, and changed the transaction, as earlier actions of the same run leave them.
 	titles  map[string]bool
@@ -154,9 +154,13 @@ func waiting(r kernel.Reader, event workflow.TriggerKind) ([]workflow.Workflow, 
 
 // happen carries out the workflows that wait for an occasion. One whose condition cannot be
 // evaluated does nothing: the page shows what is wrong with it.
-func (e *engine) happen(flows []workflow.Workflow, at func(workflow.Workflow) occasion) error {
+func (e *engine) happen(flows []workflow.Workflow, at func(workflow.Workflow) (occasion, error)) error {
 	for _, w := range flows {
-		if _, err := e.run(w, at(w)); err != nil && !isBroken(err) {
+		what, err := at(w)
+		if err != nil {
+			return err
+		}
+		if _, err := e.run(w, what); err != nil && !isBroken(err) {
 			return err
 		}
 	}
