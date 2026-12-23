@@ -85,6 +85,10 @@ func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 	return s.do(ctx, "edit", func(p plan) error { return p.edit(edit) })
 }
 
+func (s service) PreviewMove(ctx context.Context, holdingID, accountID string) (Move, error) {
+	return ask(ctx, s, func(b *books) (Move, error) { return b.previewMove(holdingID, accountID) })
+}
+
 func (s service) Remove(ctx context.Context, holdingID string) (kernel.Receipt, error) {
 	return s.do(ctx, "remove", func(p plan) error { return p.remove(holdingID) })
 }

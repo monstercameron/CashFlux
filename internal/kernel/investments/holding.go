@@ -188,7 +188,7 @@ func (b *books) form(id string) (Form, error) {
 		return Form{}, err
 	}
 	out.Account = &FormAccount{h.account.ID, h.account.Name, h.account.Currency}
-	out.Edit = &Edit{HoldingID: id, Details: h.details(), Shares: Decimal(h.Position.Shares)}
+	out.Edit = &Edit{HoldingID: id, AccountID: h.account.ID, Details: h.details(), Shares: Decimal(h.Position.Shares)}
 	if h.Cost != nil {
 		out.Edit.Paid = amountOf(*h.Cost, h.Position.Currency)
 	}

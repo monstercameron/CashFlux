@@ -160,14 +160,14 @@ func (b *books) behind(accounts []domain.Account) ([]Behind, error) {
 		if err != nil {
 			return nil, err
 		}
-		gap, err := worth.Sub(b.balances[account.ID])
+		gap, err := b.exceeds(worth, account)
 		if err != nil {
 			return nil, err
 		}
-		if worth.IsZero() || !gap.IsPositive() {
+		if gap == nil {
 			continue
 		}
-		if gaps[account.ID], err = b.inBase(&gap); err != nil {
+		if gaps[account.ID], err = b.inBase(gap); err != nil {
 			return nil, err
 		}
 		out = append(out, Behind{AccountID: account.ID, Account: account.Name, Balance: b.balances[account.ID], Holdings: worth})

@@ -48,6 +48,7 @@ const ProblemName
 const ProblemNegative
 const ProblemNoPrice
 const ProblemOlder
+const ProblemOtherAccount
 const ProblemPositive
 const ProblemPurchases
 const ProblemRange
@@ -98,7 +99,15 @@ Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
 // Edit replaces the details of a holding, its shares and what was paid. Purchases with a day keep
 // theirs, so the difference goes to the shares without one. Fewer shares, or less money, than
 // those purchases have is ProblemPurchases at "shares" or "paid".
+//
+// With another account it moves the holding there as it is, with its sales, and keeps its id. No
+// balance changes and nothing is booked: dividends stay where the money arrived. The two accounts
+// need the same currency, else it is ProblemOtherAccount at "account". A holding of the same security
+// that is there already stays beside it.
 Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
+// PreviewMove says what Edit would do with that other account. It refuses what Edit refuses
+// about it, and the account the holding is in already.
+PreviewMove(ctx context.Context, holdingID, accountID string) (Move, error)
 // Remove deletes a holding with its purchases, for one that was entered by mistake. Its sales and
 // the transactions of its dividends stay. A sale of it can no longer be taken back.
 Remove(ctx context.Context, holdingID string) (kernel.Receipt, error)
@@ -246,6 +255,8 @@ Boughttime.Time// "bought"
 }
 type Edit struct {
 HoldingIDstring
+// AccountID is where the holding belongs, "account". Empty leaves it where it is.
+AccountIDstring
 Details
 SharesDecimal
 Paid*money.Money
@@ -279,6 +290,10 @@ Edit*Edit
 Account*FormAccount
 }
 type FormAccount struct{ ID, Name, Currency string }
+type HeldWorth struct {
+kernel.Total
+NoValueint
+}
 type Holding struct {
 Row
 DetailsDetails
@@ -371,6 +386,19 @@ By[]Split
 // false when it has said nothing.
 Targets[]Target
 HasTargetsbool
+}
+type Move struct {
+From, ToMoveSide
+// Sales is how many recorded sales of the holding move with it.
+Salesint
+}
+type MoveSide struct {
+AccountID, Accountstring
+Balancemoney.Money
+// Before and After are what its holdings are worth, in the currency of the account.
+Before, AfterHeldWorth
+// Behind says that the holdings are worth more than the balance afterwards, as in Page.Behind.
+Behindbool
 }
 type NewPrice struct {
 SecurityIDstring

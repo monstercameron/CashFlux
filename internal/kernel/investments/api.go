@@ -47,7 +47,15 @@ type API interface {
 	// Edit replaces the details of a holding, its shares and what was paid. Purchases with a day keep
 	// theirs, so the difference goes to the shares without one. Fewer shares, or less money, than
 	// those purchases have is ProblemPurchases at "shares" or "paid".
+	//
+	// With another account it moves the holding there as it is, with its sales, and keeps its id. No
+	// balance changes and nothing is booked: dividends stay where the money arrived. The two accounts
+	// need the same currency, else it is ProblemOtherAccount at "account". A holding of the same security
+	// that is there already stays beside it.
 	Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
+	// PreviewMove says what Edit would do with that other account. It refuses what Edit refuses
+	// about it, and the account the holding is in already.
+	PreviewMove(ctx context.Context, holdingID, accountID string) (Move, error)
 	// Remove deletes a holding with its purchases, for one that was entered by mistake. Its sales and
 	// the transactions of its dividends stay. A sale of it can no longer be taken back.
 	Remove(ctx context.Context, holdingID string) (kernel.Receipt, error)
@@ -135,7 +143,9 @@ const (
 	ProblemUnclear   = "investments.problem.unclear" // nobody has said in which currency the amounts are
 	ProblemUnknown   = "investments.problem.unknownCurrency"
 	ProblemDecimals  = "investments.problem.decimals" // the currency the amounts were entered in
-	ProblemTable     = "investments.problem.table"    // there is no table, or it is longer than 20,000 lines
+	// ProblemOtherAccount has the currency of the account the holding is in.
+	ProblemOtherAccount = "investments.problem.otherAccount"
+	ProblemTable        = "investments.problem.table" // there is no table, or it is longer than 20,000 lines
 )
 
 // Decimal is an exact number in hundred-millionths: 1.5 is 150000000. It counts shares, which come in

@@ -109,6 +109,12 @@ func (p plan) edit(edit Edit) error {
 	c := p.checks()
 	c.details(edit.Details)
 	c.shares(edit.Shares)
+	to := h.account
+	if edit.AccountID != "" && edit.AccountID != h.AccountID {
+		if to, err = p.target(c, h, edit.AccountID); err != nil {
+			return err
+		}
+	}
 	if edit.Paid != nil {
 		c.amount("paid", *edit.Paid, h.Position.Currency)
 	}
@@ -126,6 +132,12 @@ func (p plan) edit(edit Edit) error {
 		h.Position = changed
 	}
 	edit.fill(&h)
+	if to.ID != h.AccountID {
+		if err := p.moveSales(h, to); err != nil {
+			return err
+		}
+		h.AccountID, h.account = to.ID, to
+	}
 	return p.save(h)
 }
 
