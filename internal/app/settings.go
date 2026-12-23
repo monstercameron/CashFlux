@@ -13,6 +13,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1267,7 +1269,11 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 			base = s.BaseCurrency
 		}
 		fxCurrentRates = s.FXRates
-		for _, code := range currency.Codes() {
+		inUse := slices.Collect(maps.Keys(s.FXRates))
+		for _, account := range app.Accounts() {
+			inUse = append(inUse, account.Currency)
+		}
+		for _, code := range currency.Offered(inUse...) {
 			if code == base {
 				continue
 			}
