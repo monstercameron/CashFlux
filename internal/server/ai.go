@@ -656,6 +656,9 @@ func (s *AIService) doUpstream(ctx context.Context, path string, body []byte, ke
 	if attempts < 1 {
 		attempts = 1
 	}
+	if path == "/chat/completions" {
+		body = ai.NotKept(s.baseURL, body)
+	}
 	var lastErr error
 	for attempt := 0; attempt < attempts; attempt++ {
 		if ctx.Err() != nil {
