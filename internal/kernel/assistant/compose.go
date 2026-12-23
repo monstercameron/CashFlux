@@ -257,7 +257,7 @@ func (w *writer) turns(s subject) {
 }
 
 // namesDetail are the sentences of the device with a bill, a payment or an account in them.
-var namesDetail = map[FactKind]bool{SayBill: true, SayAccount: true, SayDebt: true, SayLargest: true, SayPaid: true, SayReceived: true}
+var namesDetail = map[FactKind]bool{SayBill: true, SayLate: true, SayAccount: true, SayDebt: true, SayLargest: true, SayPaid: true, SayReceived: true}
 
 // spoken is an earlier message as the service gets it, and false when it may not.
 func spoken(m domain.ChatMessage, share Share) (string, bool) {

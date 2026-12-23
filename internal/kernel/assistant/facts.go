@@ -116,6 +116,8 @@ const (
 	SayBills   FactKind = "say.bills"
 	SayNoBills FactKind = "say.noBills"
 	SayBill    FactKind = "say.bill"
+	// SayLate: Count bills are late, Amount together. The oldest is Name, and was due on Day.
+	SayLate FactKind = "say.late"
 	// SayBudget: Amount is left of the budget Name until Until. SayBudgetOver: it is over by Amount.
 	SayBudget     FactKind = "say.budget"
 	SayBudgetOver FactKind = "say.budgetOver"

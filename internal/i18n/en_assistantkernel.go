@@ -108,6 +108,8 @@ var assistantKernelKeys = Catalog{
 	"assistant.fact.say.bills.other":         "{count} bills are due until {until}, {amount} together.",
 	"assistant.fact.say.noBills":             "No bill is due until {until}.",
 	"assistant.fact.say.bill":                "The next one is {name}, {amount}, {day}.",
+	"assistant.fact.say.late.one":            "{name}, {amount}, was due {day} and has not come out of any account.",
+	"assistant.fact.say.late.other":          "{count} bills are late, {amount} together. The oldest is {name}, which was due {day}.",
 	"assistant.fact.say.budget":              "{amount} is left of the budget {name} until {until}.",
 	"assistant.fact.say.budgetOver":          "The budget {name} is {amount} over.",
 	"assistant.fact.say.budgetShort":         "{amount} is still to be set aside for the budget {name} until {until}.",

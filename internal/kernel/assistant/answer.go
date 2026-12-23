@@ -258,15 +258,30 @@ func (b *books) sayBills(q asks) (answer, error) {
 	if len(q.words) > 0 {
 		return cannot(Detail), nil
 	}
-	open, total, err := b.billsUntil(until)
+	all, _, err := b.billsUntil(until)
+	if err != nil {
+		return answer{}, err
+	}
+	var late, open []dues.Due
+	for _, d := range all {
+		if d.State == dues.Overdue {
+			late = append(late, d)
+		} else {
+			open = append(open, d)
+		}
+	}
+	_, total, err := b.Sums(open)
 	if err != nil {
 		return answer{}, err
 	}
 	var out answer
 	out.figure(FigureBills, "", total, OfBills, "", lookback.Period{From: b.Today, To: until})
 	out.figures[0].Says.Count = len(open)
+	if err := b.sayLate(&out, late); err != nil {
+		return answer{}, err
+	}
 	if len(open) == 0 {
-		out.says = []Fact{{Kind: SayNoBills, Until: until}}
+		out.says = append(out.says, Fact{Kind: SayNoBills, Until: until})
 		return out, nil
 	}
 	out.say(Fact{Kind: SayBills, Count: len(open), Amount: total.Amount, Until: until}, total)
@@ -274,6 +289,31 @@ func (b *books) sayBills(q asks) (answer, error) {
 	amount, err := first.Amount.AbsChecked()
 	out.says = append(out.says, Fact{Kind: SayBill, Name: first.Name, Amount: amount, Day: first.Day})
 	return out, err
+}
+
+// sayLate says which bills are late, the oldest first, and nothing when none is. A single one is named
+// with its own amount, which needs no exchange rate.
+func (b *books) sayLate(out *answer, late []dues.Due) error {
+	if len(late) == 0 {
+		return nil
+	}
+	_, total, err := b.Sums(late)
+	if err != nil {
+		return err
+	}
+	out.figure(FigureLate, "", total, OfBills, "", lookback.Period{})
+	out.figures[len(out.figures)-1].Says.Count = len(late)
+	fact := Fact{Kind: SayLate, Name: late[0].Name, Count: len(late), Amount: total.Amount, Day: late[0].Day}
+	switch {
+	case len(late) == 1:
+		fact.Amount, err = late[0].Amount.AbsChecked()
+		out.says = append(out.says, fact)
+	case total.Amount.IsZero() && !total.Complete():
+		out.says = append(out.says, Fact{Kind: SayUnknown, Currencies: total.Missing})
+	default:
+		out.say(fact, total)
+	}
+	return err
 }
 
 func (b *books) sayGoals(q asks) (answer, error) {

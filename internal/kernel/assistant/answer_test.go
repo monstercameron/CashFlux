@@ -5,6 +5,7 @@ package assistant
 import (
 	"math"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -265,6 +266,59 @@ func TestBudgetsWithTheLimitOfTheirMonth(t *testing.T) {
 		"How are my budgets?":                 {{Kind: SayBudgetOver, Name: "Home", Amount: usd(10000), Until: day(3, 31)}, {Kind: SayBudget, Name: "Food", Amount: usd(0), Until: day(3, 31)}},
 		"How is the treats budget?":           {{Kind: CannotSay}},
 	})
+}
+
+// A late bill is not the next one: it is said first and by itself, and what is due leaves it out.
+func TestLateBillsAreNotTheNextOnes(t *testing.T) {
+	bill := func(id, name string, amount money.Money, month time.Month, due int) domain.Recurring {
+		return domain.Recurring{ID: id, Label: name, Amount: amount, Cadence: domain.CadenceMonthly, NextDue: day(month, due), AccountID: "chk"}
+	}
+	water, gym := bill("water", "Water", usd(-4000), 3, 12), bill("gym", "Gym", usd(-5000), 3, 3)
+	next := []Fact{{Kind: SayBills, Count: 1, Amount: usd(8000), Until: day(3, 31)}, {Kind: SayBill, Name: "Power", Amount: usd(8000), Day: day(3, 25)}}
+	oneLate := Fact{Kind: SayLate, Name: "Gym", Count: 1, Amount: usd(5000), Day: day(3, 3)}
+	twoLate := Fact{Kind: SayLate, Name: "Gym", Count: 2, Amount: usd(9000), Day: day(3, 3)}
+	latePounds := oneLate
+	latePounds.Amount = money.New(5000, "GBP")
+	missing := Fact{Kind: SayMissing, Currencies: []string{"GBP"}}
+	for name, c := range map[string]struct {
+		seed         []domain.Recurring
+		month, today []Fact
+	}{
+		"none": {nil, next, []Fact{{Kind: SayNoBills, Until: day(3, 18)}}},
+		"one":  {[]domain.Recurring{gym}, append([]Fact{oneLate}, next...), []Fact{oneLate, {Kind: SayNoBills, Until: day(3, 18)}}},
+		"two":  {[]domain.Recurring{water, gym}, append([]Fact{twoLate}, next...), []Fact{twoLate, {Kind: SayNoBills, Until: day(3, 18)}}},
+		"one without a rate": {[]domain.Recurring{bill("gym", "Gym", money.New(-5000, "GBP"), 3, 3)}, append([]Fact{latePounds}, next...),
+			[]Fact{latePounds, {Kind: SayNoBills, Until: day(3, 18)}}},
+		"two, one without a rate": {[]domain.Recurring{gym, bill("trash", "Trash", money.New(-100, "GBP"), 3, 9)},
+			append([]Fact{{Kind: SayLate, Name: "Gym", Count: 2, Amount: usd(5000), Day: day(3, 3)}, missing}, next...),
+			[]Fact{{Kind: SayLate, Name: "Gym", Count: 2, Amount: usd(5000), Day: day(3, 3)}, missing, {Kind: SayNoBills, Until: day(3, 18)}}},
+		"two without a rate": {[]domain.Recurring{bill("gym", "Gym", money.New(-5000, "GBP"), 3, 3), bill("trash", "Trash", money.New(-100, "GBP"), 3, 9)},
+			append([]Fact{{Kind: SayUnknown, Currencies: []string{"GBP"}}}, next...), nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := household(t)
+			kerneltest.Seed(t, h.Fixture, kernel.Recurring, c.seed...)
+			questions := map[string][]Fact{"which bills are due": c.month}
+			if c.today != nil {
+				questions["what bills are due today"] = c.today
+			}
+			h.answers(t, questions)
+		})
+	}
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring, water, gym)
+	h.put(t, "c", "q", "which bills are due")
+	got := must(h.Explain(t.Context(), "q-a"))(t).Figures
+	if len(got) != 2 || got[0].Says.Kind != FigureBills || got[0].Says.Count != 1 || got[0].Total.Amount != usd(8000) ||
+		got[1].Says.Kind != FigureLate || got[1].Says.Count != 2 || got[1].Total.Amount != usd(9000) {
+		t.Errorf("%+v", got)
+	}
+	// The sentence names a bill, so that it stays here when only totals may go.
+	h.put(t, "c", "q2", unknownQuestion)
+	h.send(t, "q2-a", Totals)
+	if text := sentText(h.service.asked[0]); strings.Contains(text, "Gym") || strings.Contains(text, string(SayLate)) {
+		t.Errorf("a late bill was sent with the totals: %s", text)
+	}
 }
 
 // A budget that only keeps track has no limit, so that nothing is left of it and it is never over.
