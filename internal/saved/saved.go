@@ -51,12 +51,17 @@ func NeedsCheckpoint(initialized, forced bool, journalRecords int) bool {
 // app bundles must quarantine it instead of opening the older base beneath a journal they do not
 // understand and overwriting saved edits. A generation of "" is left out, as in earlier versions.
 func Checkpoint(dataset []byte, generation string) string {
+	return checkpoint(store.SchemaVersion, dataset, generation)
+}
+
+// checkpoint is Checkpoint as the version with this form of the household writes it.
+func checkpoint(version int, dataset []byte, generation string) string {
 	metadata := ""
 	if generation != "" {
 		raw, _ := json.Marshal(generation)
 		metadata = `,"generation":` + string(raw)
 	}
-	return `{"schemaVersion":` + strconv.Itoa(store.SchemaVersion+1) + `,"cashfluxRecordCheckpoint":1` + metadata + `,"dataset":` + string(dataset) + `}`
+	return `{"schemaVersion":` + strconv.Itoa(version+1) + `,"cashfluxRecordCheckpoint":1` + metadata + `,"dataset":` + string(dataset) + `}`
 }
 
 // Generation returns the generation in which a checkpoint was written, or "" if it does not say.
