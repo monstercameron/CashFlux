@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/uistate"
+	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/state"
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
 	uic "github.com/monstercameron/GoWebComponents/v8/ui"
@@ -37,7 +38,7 @@ func baseFixture(t *testing.T) (*appstate.App, *render.Fixture, func() *uistate.
 	f.Render(uic.CreateElement(func() uic.Node {
 		dialog = uistate.UseDialog()
 		uistate.UseNotice()
-		return uic.CreateElement(DialogHost)
+		return Body(uic.CreateElement(DialogHost))
 	}))
 	f.Stabilize()
 	return a, f, func() *uistate.DialogRequest { f.Stabilize(); return dialog.Get() }
