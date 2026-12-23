@@ -64,6 +64,50 @@ func TestTheTotalOfAnOrderWithSeveralRows(t *testing.T) {
 	}
 }
 
+// The columns are found by what they are called, wherever they stand and whatever stands before them.
+func TestTheColumnsOfAnExport(t *testing.T) {
+	for name, tt := range map[string]struct {
+		data string
+		want []Order
+	}{
+		"the date before the number": {"Order Date,Order Number,Product Name,Order Total\n2026-07-01,A1,Lamp,20.00\n2026-07-01,A2,Rug,30.00\n",
+			[]Order{{ID: "A1", TotalMinor: 2000}, {ID: "A2", TotalMinor: 3000}}},
+		"the status before the number": {"Order Status,Order No.,Order Date,Item,Total\nShipped,A1,2026-07-01,Lamp,20.00\nShipped,A2,2026-07-01,Rug,30.00\n",
+			[]Order{{ID: "A1", TotalMinor: 2000}, {ID: "A2", TotalMinor: 3000}}},
+		"a number of the shop": {"Purchase Order Number,Shop Order ID,Order Date,Item,Total\n,A1,2026-07-01,Lamp,20.00\n",
+			[]Order{{ID: "A1", TotalMinor: 2000}}},
+		"the discounts before the total": {"Order ID,Order Date,Product Name,Unit Price,Total Discounts,Total Charged\nA1,2026-07-01,Lamp,20.00,-2.00,18.00\n",
+			[]Order{{ID: "A1", TotalMinor: 1800}}},
+		"discounts and no total": {"Order ID,Order Date,Product Name,Unit Price,Total Discounts\nA1,2026-07-01,Lamp,20.00,-2.00\n",
+			[]Order{{ID: "A1", TotalMinor: 2000}}},
+		"how many before how much": {"Order ID,Order Date,Item Count,Product,Total Items,Total Charged\nA1,2026-07-01,3,Lamp,3,18.00\n",
+			[]Order{{ID: "A1", TotalMinor: 1800}}},
+		"the tax before the price": {"Order ID,Order Date,Product Name,Unit Price Tax,Price each\nA1,2026-07-01,Lamp,1.60,20.00\n",
+			[]Order{{ID: "A1", TotalMinor: 2000}}},
+		"when it was sent before when it was ordered": {"Order ID,Ship Date,Date ordered,Customer Name,Product,Total\nA1,2026-07-09,2026-07-01,Someone,Lamp,20.00\n",
+			[]Order{{ID: "A1", TotalMinor: 2000}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			orders, unread, err := ParseRetailCSV(tt.data, "USD")
+			if err != nil || len(unread) != 0 || len(orders) != len(tt.want) {
+				t.Fatalf("got %+v, unread %+v, %v", orders, unread, err)
+			}
+			for i, o := range orders {
+				if o.ID != tt.want[i].ID || o.TotalMinor != tt.want[i].TotalMinor || !o.Date.Equal(d(2026, 7, 1)) ||
+					len(o.Items) != 1 || o.Items[0].Name != []string{"Lamp", "Rug"}[i] {
+					t.Errorf("order %+v, want %s for %d", o, tt.want[i].ID, tt.want[i].TotalMinor)
+				}
+			}
+		})
+	}
+	if orders, _, err := ParseRetailCSV("Order Date,Product Name,Total\n2026-07-01,Lamp,20.00\n2026-07-01,Rug,30.00\n", "USD"); err != nil || orders != nil {
+		t.Errorf("a file without order numbers has the orders %+v, %v", orders, err)
+	}
+	if orders, unread, err := ParseRetailCSV("Order ID,Product Name\nA1,Lamp\n", "USD"); err != nil || len(orders) != 0 || len(unread) != 1 {
+		t.Errorf("an order without any amount was read as %+v, unread %+v, %v", orders, unread, err)
+	}
+}
+
 // Every row is part of an order or is returned as unread.
 func TestNoRowOfAnExportDisappears(t *testing.T) {
 	orders, unread, err := ParseRetailCSV("Order ID,Product Name,Total Owed\n"+

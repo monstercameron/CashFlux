@@ -126,38 +126,47 @@ func parseDate(s string) time.Time {
 	return time.Time{}
 }
 
-// headerIndex maps a set of fuzzy field aliases to the CSV column index whose
-// header best matches, or -1 when none do. Matching is case-insensitive and
-// ignores spaces/underscores, so "Total Owed", "total_owed", and "TotalOwed" all
-// hit the same field.
-func headerIndex(headers []string, aliases ...string) int {
-	norm := func(s string) string {
-		s = strings.ToLower(s)
-		s = strings.NewReplacer(" ", "", "_", "", "-", "").Replace(s)
-		return strings.TrimSpace(s)
+// field is how the column of a value is found by its heading: one of names, or else the first heading
+// with one of the words in it and none of not. Capitals, spaces and signs do not count.
+type field struct{ names, words, not []string }
+
+var (
+	orderNumber = field{names: []string{"Order ID", "Order Number", "Order No", "Order"}, words: []string{"Order ID", "Order Number", "Order Ref"}}
+	orderDay    = field{names: []string{"Order Date", "Date"}, words: []string{"date"},
+		not: []string{"update", "ship", "deliver", "return", "refund", "due", "pay"}}
+	orderOwed = field{names: []string{"Total Owed", "Order Total", "Grand Total", "Total Amount", "Total"}, words: []string{"total"},
+		not: []string{"sub", "items", "count", "quantity", "discount", "saving", "promo", "refund", "tax", "vat", "ship", "delivery", "before"}}
+	itemName = field{names: []string{"Product Name", "Title", "Item"}, words: []string{"item", "product", "name"},
+		not: []string{"id", "number", "count", "quantity", "price", "total", "tax", "status", "items", "customer", "buyer", "recipient", "seller", "user", "account", "carrier", "pay", "ship"}}
+	itemPrice = field{names: []string{"Unit Price", "Purchase Price Per Unit", "Item Price", "Price"}, words: []string{"price"},
+		not: []string{"tax", "vat", "total", "discount", "list"}}
+	itemQuantity  = field{names: []string{"Quantity", "Qty"}, words: []string{"quantity", "qty"}}
+	orderCurrency = field{names: []string{"Currency", "Currency Code"}, words: []string{"currency"}}
+)
+
+// in returns the place of the column among the headings, or -1.
+func (f field) in(headings []string) int {
+	plain := make([]string, len(headings))
+	for i, h := range headings {
+		plain[i] = plainHeading(h)
 	}
-	normed := make([]string, len(headers))
-	for i, h := range headers {
-		normed[i] = norm(h)
-	}
-	// Exact-normalized match first, then substring.
-	for _, a := range aliases {
-		na := norm(a)
-		for i, h := range normed {
-			if h == na {
-				return i
-			}
+	for _, name := range f.names {
+		if i := slices.Index(plain, plainHeading(name)); i >= 0 {
+			return i
 		}
 	}
-	for _, a := range aliases {
-		na := norm(a)
-		for i, h := range normed {
-			if na != "" && strings.Contains(h, na) {
+	for _, word := range f.words {
+		for i, h := range plain {
+			if strings.Contains(h, plainHeading(word)) && !slices.ContainsFunc(f.not, func(w string) bool { return strings.Contains(h, w) }) {
 				return i
 			}
 		}
 	}
 	return -1
+}
+
+func plainHeading(s string) string {
+	return strings.NewReplacer(" ", "", "_", "", "-", "", ".", "", "#", "").Replace(strings.ToLower(s))
 }
 
 // Unread is a line of the input that could not be used, with what is wrong with it.
@@ -192,7 +201,7 @@ type line struct {
 //
 // Some exports repeat the total of the order on each row, others give each row its own part. A row
 // that cannot be read is returned as unread and takes nothing with it. A file without a column for
-// the order number has no orders.
+// the order number has no orders: neither its date nor its status says which rows belong together.
 func ParseRetailCSV(data string, defaultCurrency string) ([]Order, []Unread, error) {
 	r := csv.NewReader(strings.NewReader(data))
 	r.FieldsPerRecord = -1 // tolerate ragged rows
@@ -204,15 +213,10 @@ func ParseRetailCSV(data string, defaultCurrency string) ([]Order, []Unread, err
 	if len(records) < 2 {
 		return nil, nil, nil
 	}
-	headers := records[0]
+	h := records[0]
 	c := columns{
-		id:       headerIndex(headers, "Order ID", "OrderID", "order"),
-		day:      headerIndex(headers, "Order Date", "OrderDate", "date"),
-		total:    headerIndex(headers, "Total Owed", "Order Total", "Grand Total", "total"),
-		name:     headerIndex(headers, "Product Name", "Title", "Item", "name"),
-		price:    headerIndex(headers, "Unit Price", "Purchase Price Per Unit", "Item Price", "price"),
-		quantity: headerIndex(headers, "Quantity", "Qty", "quantity"),
-		currency: headerIndex(headers, "Currency", "Currency Code"),
+		id: orderNumber.in(h), day: orderDay.in(h), total: orderOwed.in(h), name: itemName.in(h),
+		price: itemPrice.in(h), quantity: itemQuantity.in(h), currency: orderCurrency.in(h),
 	}
 	if c.id < 0 {
 		return nil, nil, nil // nothing dependable to group on
@@ -264,11 +268,11 @@ func group(c columns, rows [][]string, defaultCurrency string) ([]Order, []Unrea
 	return whole, unread, nil
 }
 
-// read reports whether the amounts of a row could be read. A price may be missing, because the
-// export writes "Not Available" for some.
+// read reports whether the amounts of a row could be read. A price may be missing next to a total,
+// because the export writes "Not Available" for some.
 func (c columns) read(row []string, code string) (line, bool) {
 	l := line{raw: strings.Join(row, ","), name: cell(row, c.name), quantity: parseInt(cell(row, c.quantity))}
-	unit, _ := readAmount(cell(row, c.price), code)
+	unit, priced := readAmount(cell(row, c.price), code)
 	price, err := money.Mul(unit, int64(l.quantity))
 	if err != nil {
 		return l, false
@@ -276,7 +280,7 @@ func (c columns) read(row []string, code string) (line, bool) {
 	l.unit, l.price = absMinor(unit), absMinor(price)
 	if c.total < 0 {
 		l.owed = l.price
-		return l, true
+		return l, priced // Without a price nobody knows what this row cost.
 	}
 	owed, ok := readAmount(cell(row, c.total), code)
 	l.owed = absMinor(owed)
