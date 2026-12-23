@@ -84,11 +84,6 @@ func screen(ctx context.Context, gate settings.Gate) h.Node {
 				// Said of the field, it would stop the same passcode from being tried again after the wait.
 				return errors.New(err.Error())
 			}
-			// Taken away in the moment its task ends, a form stops the whole page: GoWebFrameWidgets#236.
-			select {
-			case <-saving.Done():
-			case <-time.After(untilGone):
-			}
 			return nil
 		},
 	})
@@ -105,12 +100,8 @@ func screen(ctx context.Context, gate settings.Gate) h.Node {
 	)
 }
 
-const (
-	// untilUnlocked is longer than a form takes to open again after it was refused.
-	untilUnlocked = 50 * time.Millisecond
-	// untilGone is longer than any page takes to draw what follows the screen.
-	untilGone = 2 * time.Second
-)
+// untilUnlocked is longer than a form takes to open again after it was refused.
+const untilUnlocked = 50 * time.Millisecond
 
 // Copy is the wording of the screen.
 var Copy = i18n.Catalog{Messages: map[string]string{
