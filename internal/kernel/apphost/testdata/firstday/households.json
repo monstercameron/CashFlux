@@ -1,0 +1,314 @@
+{
+ "monday to sunday": {
+  "schemaVersion": 2,
+  "budgets": [
+   {
+    "id": "b",
+    "name": "Coffee",
+    "scope": "shared",
+    "ownerId": "group",
+    "categoryId": "coffee",
+    "period": "weekly",
+    "limit": {
+     "Amount": 10000,
+     "Currency": "USD"
+    },
+    "rolloverStart": "2026-03-15T00:00:00Z",
+    "limitHistory": {
+     "2026-03-15": 10000
+    },
+    "effectiveFrom": "2026-03-16T00:00:00Z",
+    "coveredAt": "0001-01-01T00:00:00Z",
+    "targetAmount": {
+     "Amount": 0,
+     "Currency": ""
+    },
+    "targetDate": "0001-01-01T00:00:00Z",
+    "targetSnoozedUntil": "0001-01-01T00:00:00Z"
+   }
+  ],
+  "settingsState": {
+   "cashflux:prefs": "{\"accent\":\"#2e8b57\",\"backendDisabled\":true,\"compact\":false,\"connectionSegment\":\"local\",\"dateStyle\":\"long\",\"motion\":\"full\",\"scale\":100,\"serverMode\":\"self-hosted\",\"theme\":\"dark\",\"weekStart\":\"sunday\"}"
+  },
+  "settings": {
+   "baseCurrency": "USD"
+  }
+ },
+ "new amount in the first month, then other weeks": {
+  "schemaVersion": 2,
+  "budgets": [
+   {
+    "id": "b",
+    "name": "Coffee",
+    "scope": "shared",
+    "ownerId": "group",
+    "categoryId": "coffee",
+    "period": "monthly",
+    "limit": {
+     "Amount": 12000,
+     "Currency": "USD"
+    },
+    "rolloverStart": "2026-03-01T00:00:00Z",
+    "limitHistory": {
+     "2026-02-01": 0,
+     "2026-03-01": 12000
+    },
+    "effectiveFrom": "2026-03-01T00:00:00Z",
+    "coveredAt": "0001-01-01T00:00:00Z",
+    "targetAmount": {
+     "Amount": 0,
+     "Currency": ""
+    },
+    "targetDate": "0001-01-01T00:00:00Z",
+    "targetSnoozedUntil": "0001-01-01T00:00:00Z"
+   }
+  ],
+  "settingsState": {
+   "cashflux:prefs": "{\"accent\":\"#2e8b57\",\"backendDisabled\":true,\"compact\":false,\"connectionSegment\":\"local\",\"dateStyle\":\"long\",\"motion\":\"full\",\"scale\":100,\"serverMode\":\"self-hosted\",\"theme\":\"dark\",\"weekStart\":\"monday\"}"
+  },
+  "settings": {
+   "baseCurrency": "USD"
+  }
+ },
+ "new amount in the first month": {
+  "schemaVersion": 2,
+  "budgets": [
+   {
+    "id": "b",
+    "name": "Coffee",
+    "scope": "shared",
+    "ownerId": "group",
+    "categoryId": "coffee",
+    "period": "monthly",
+    "limit": {
+     "Amount": 12000,
+     "Currency": "USD"
+    },
+    "rolloverStart": "2026-03-01T00:00:00Z",
+    "limitHistory": {
+     "2026-02-01": 0,
+     "2026-03-01": 12000
+    },
+    "effectiveFrom": "2026-03-01T00:00:00Z",
+    "coveredAt": "0001-01-01T00:00:00Z",
+    "targetAmount": {
+     "Amount": 0,
+     "Currency": ""
+    },
+    "targetDate": "0001-01-01T00:00:00Z",
+    "targetSnoozedUntil": "0001-01-01T00:00:00Z"
+   }
+  ],
+  "settingsState": {
+   "cashflux:prefs": "{\"accent\":\"#2e8b57\",\"backendDisabled\":true,\"compact\":false,\"connectionSegment\":\"local\",\"dateStyle\":\"long\",\"motion\":\"full\",\"scale\":100,\"serverMode\":\"self-hosted\",\"theme\":\"dark\",\"weekStart\":\"monday\"}"
+  },
+  "settings": {
+   "baseCurrency": "USD"
+  }
+ },
+ "raise for good from May": {
+  "schemaVersion": 2,
+  "budgets": [
+   {
+    "id": "b",
+    "name": "Coffee",
+    "scope": "shared",
+    "ownerId": "group",
+    "categoryId": "coffee",
+    "period": "semimonthly",
+    "limit": {
+     "Amount": 13000,
+     "Currency": "USD"
+    },
+    "rolloverStart": "2026-03-16T00:00:00Z",
+    "limitHistory": {
+     "2026-02-16": 0,
+     "2026-03-01": 13000
+    },
+    "effectiveFrom": "2026-03-16T00:00:00Z",
+    "coveredAt": "0001-01-01T00:00:00Z",
+    "targetAmount": {
+     "Amount": 0,
+     "Currency": ""
+    },
+    "targetDate": "0001-01-01T00:00:00Z",
+    "targetSnoozedUntil": "0001-01-01T00:00:00Z"
+   }
+  ],
+  "settings": {
+   "baseCurrency": "USD"
+  }
+ },
+ "raise once from May": {
+  "schemaVersion": 2,
+  "budgets": [
+   {
+    "id": "b",
+    "name": "Coffee",
+    "scope": "shared",
+    "ownerId": "group",
+    "categoryId": "coffee",
+    "period": "semimonthly",
+    "limit": {
+     "Amount": 10000,
+     "Currency": "USD"
+    },
+    "rolloverStart": "2026-03-16T00:00:00Z",
+    "limitHistory": {
+     "2026-03-16": 10000
+    },
+    "effectiveFrom": "2026-03-16T00:00:00Z",
+    "coveredAt": "0001-01-01T00:00:00Z",
+    "periodBoosts": {
+     "2026-03-01": 3000
+    },
+    "periodTopups": {
+     "2026-03-01": 3000
+    },
+    "targetAmount": {
+     "Amount": 0,
+     "Currency": ""
+    },
+    "targetDate": "0001-01-01T00:00:00Z",
+    "targetSnoozedUntil": "0001-01-01T00:00:00Z"
+   }
+  ],
+  "settings": {
+   "baseCurrency": "USD"
+  }
+ },
+ "sunday to monday": {
+  "schemaVersion": 2,
+  "budgets": [
+   {
+    "id": "b",
+    "name": "Coffee",
+    "scope": "shared",
+    "ownerId": "group",
+    "categoryId": "coffee",
+    "period": "weekly",
+    "limit": {
+     "Amount": 10000,
+     "Currency": "USD"
+    },
+    "rolloverStart": "2026-03-16T00:00:00Z",
+    "limitHistory": {
+     "2026-03-16": 10000
+    },
+    "effectiveFrom": "2026-03-15T00:00:00Z",
+    "coveredAt": "0001-01-01T00:00:00Z",
+    "targetAmount": {
+     "Amount": 0,
+     "Currency": ""
+    },
+    "targetDate": "0001-01-01T00:00:00Z",
+    "targetSnoozedUntil": "0001-01-01T00:00:00Z"
+   }
+  ],
+  "settingsState": {
+   "cashflux:prefs": "{\"accent\":\"#2e8b57\",\"backendDisabled\":true,\"compact\":false,\"connectionSegment\":\"local\",\"dateStyle\":\"long\",\"motion\":\"full\",\"scale\":100,\"serverMode\":\"self-hosted\",\"theme\":\"dark\",\"weekStart\":\"monday\"}"
+  },
+  "settings": {
+   "baseCurrency": "USD"
+  }
+ },
+ "weekly to monthly in the next month": {
+  "schemaVersion": 2,
+  "budgets": [
+   {
+    "id": "b",
+    "name": "Coffee",
+    "scope": "shared",
+    "ownerId": "group",
+    "categoryId": "coffee",
+    "period": "monthly",
+    "limit": {
+     "Amount": 40000,
+     "Currency": "USD"
+    },
+    "rolloverStart": "2026-04-01T00:00:00Z",
+    "limitHistory": {
+     "2026-04-01": 40000
+    },
+    "effectiveFrom": "2026-03-29T00:00:00Z",
+    "coveredAt": "0001-01-01T00:00:00Z",
+    "targetAmount": {
+     "Amount": 0,
+     "Currency": ""
+    },
+    "targetDate": "0001-01-01T00:00:00Z",
+    "targetSnoozedUntil": "0001-01-01T00:00:00Z"
+   }
+  ],
+  "settings": {
+   "baseCurrency": "USD"
+  }
+ },
+ "weekly to monthly, then other weeks": {
+  "schemaVersion": 2,
+  "budgets": [
+   {
+    "id": "b",
+    "name": "Coffee",
+    "scope": "shared",
+    "ownerId": "group",
+    "categoryId": "coffee",
+    "period": "monthly",
+    "limit": {
+     "Amount": 40000,
+     "Currency": "USD"
+    },
+    "rolloverStart": "2026-03-01T00:00:00Z",
+    "limitHistory": {
+     "2026-03-01": 40000
+    },
+    "effectiveFrom": "2026-03-16T00:00:00Z",
+    "coveredAt": "0001-01-01T00:00:00Z",
+    "targetAmount": {
+     "Amount": 0,
+     "Currency": ""
+    },
+    "targetDate": "0001-01-01T00:00:00Z",
+    "targetSnoozedUntil": "0001-01-01T00:00:00Z"
+   }
+  ],
+  "settingsState": {
+   "cashflux:prefs": "{\"accent\":\"#2e8b57\",\"backendDisabled\":true,\"compact\":false,\"connectionSegment\":\"local\",\"dateStyle\":\"long\",\"motion\":\"full\",\"scale\":100,\"serverMode\":\"self-hosted\",\"theme\":\"dark\",\"weekStart\":\"sunday\"}"
+  },
+  "settings": {
+   "baseCurrency": "USD"
+  }
+ },
+ "weekly to monthly": {
+  "schemaVersion": 2,
+  "budgets": [
+   {
+    "id": "b",
+    "name": "Coffee",
+    "scope": "shared",
+    "ownerId": "group",
+    "categoryId": "coffee",
+    "period": "monthly",
+    "limit": {
+     "Amount": 40000,
+     "Currency": "USD"
+    },
+    "rolloverStart": "2026-03-01T00:00:00Z",
+    "limitHistory": {
+     "2026-03-01": 40000
+    },
+    "effectiveFrom": "2026-03-15T00:00:00Z",
+    "coveredAt": "0001-01-01T00:00:00Z",
+    "targetAmount": {
+     "Amount": 0,
+     "Currency": ""
+    },
+    "targetDate": "0001-01-01T00:00:00Z",
+    "targetSnoozedUntil": "0001-01-01T00:00:00Z"
+   }
+  ],
+  "settings": {
+   "baseCurrency": "USD"
+  }
+ }
+}
