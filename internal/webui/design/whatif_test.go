@@ -36,3 +36,24 @@ func TestWhatIfNamesItsStops(t *testing.T) {
 		}
 	}
 }
+
+// People come to the choice first, then hear what it comes to, and then move the slider, on every width.
+func TestTriesReadInOrder(t *testing.T) {
+	s := webuitest.New(t).Open(t, "/t", "/t", func(ctx context.Context, _ *router.Context) h.Node {
+		return design.Tries(ctx, func(context.Context) h.Node { return h.P(h.T("the choice")) }, func(ctx context.Context) h.Node {
+			return design.WhatIf(ctx, design.WhatIfOpts{
+				ID: "more", Label: kit.Lit("More each month"), Value: rx.New(0.0), Stops: 5,
+				Format: func(int) string { return "the stop" },
+				Says:   func(*rx.Track) []design.Sentence { return []design.Sentence{design.Say("the sentence")} },
+			})
+		})
+	}, copyText)
+	at := -1
+	for _, part := range []string{"the choice", "the sentence", "More each month"} {
+		next := strings.Index(s.Text(), part)
+		if next <= at {
+			t.Fatalf("%q is out of order in %q", part, s.Text())
+		}
+		at = next
+	}
+}

@@ -180,6 +180,7 @@ func PacePicture(bars rx.Getter[[]PaceBar]) Picture // bars with their limit, an
 func PathPicture(stops rx.Getter[[]PathStop], here rx.Getter[string]) Picture // the steps of a plan
 func ChartPicture(chart func(context.Context) h.Node) Picture // a chart of Widgets in the same frame
 func WhatIf(ctx context.Context, o WhatIfOpts) h.Node      // a slider, for ShowpieceOpts.Control
+func Tries(ctx context.Context, choice, try func(context.Context) h.Node) h.Node // a choice of what to try before its WhatIf: beside the sentence, over a slider of the full width
 func KeyFigure(ctx context.Context, o KeyFigureOpts) h.Node // the main figure of a page and how it adds up
 type Stretch struct { From, To rx.Getter[time.Time]; Choose func(from, to time.Time) } // a stretch of time to choose in a picture
 func Counting(ctx context.Context, name string, text rx.Getter[string]) h.Node // a figure that rolls to its value
