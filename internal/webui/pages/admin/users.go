@@ -91,7 +91,7 @@ func (p *page) users(ctx context.Context) h.Node {
 		{Body: func(ctx context.Context) h.Node {
 			return design.Load(ctx, design.LoadOpts[found]{
 				Data: data, Lines: 8,
-				Empty: func(now found) bool { return now.Access == admin.Granted && len(now.Rows) == 0 },
+				Empty: func(now found) bool { return now.Access == admin.Granted && len(now.Rows) == 0 && !now.Incomplete },
 				EmptyView: &widgets.EmptyOpts{Title: kit.Msg("web.admin.users.none"), HeadingLevel: 2, Actions: []widgets.Action{{
 					ID: "clear", Label: kit.Msg("web.admin.users.clear"), Variant: kit.Outline, OnClick: func() { design.ClearFilters(p.rc, nil) },
 				}}},
@@ -114,8 +114,14 @@ func (p *page) list(ctx context.Context, users rx.Getter[found]) h.Node {
 				Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.admin.trouble.retry"), Variant: kit.Secondary, OnClick: p.again}},
 			})
 		}),
+		h.If(func(t *rx.Track) bool { return users(t).Incomplete }, func(ctx context.Context) h.Node {
+			return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Live: true, Text: kit.Msg("web.admin.users.incomplete")})
+		}),
 		design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.admin.users"), Groups: func(t *rx.Track) []design.Group {
 			now := users(t)
+			if len(now.Rows) == 0 {
+				return nil
+			}
 			group := design.Group{ID: "users", Title: i18n.T(ctx, "web.admin.users")}
 			for _, user := range now.Rows {
 				group.Rows = append(group.Rows, row(ctx, user, now.Today))

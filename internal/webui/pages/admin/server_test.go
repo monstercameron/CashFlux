@@ -31,6 +31,10 @@ type standIn struct {
 	gate     chan struct{}
 	users    int
 	overview string // the figures beside the number of users
+	// held is how many users the server speaks of and never sends.
+	held int
+	// none sends no users, whatever it speaks of.
+	none bool
 }
 
 func (s *standIn) Connection() admin.Connection {
@@ -75,11 +79,11 @@ func (s *standIn) list(asked url.Values) string {
 	limit, _ := strconv.Atoi(asked.Get("limit"))
 	offset, _ := strconv.Atoi(asked.Get("offset"))
 	var rows []string
-	for i := offset; i < min(s.users, offset+limit); i++ {
+	for i := offset; i < min(s.users, offset+limit) && !s.none; i++ {
 		made := time.Date(2025, time.June, 1, 12, 0, 0, 0, time.UTC).AddDate(0, 0, -i)
 		rows = append(rows, fmt.Sprintf(`{"id":"id-%03d","username":"user%03d","createdAt":%q}`, i, i, made.Format(time.RFC3339)))
 	}
-	return fmt.Sprintf(`{"users":[%s],"hasMore":%t}`, strings.Join(rows, ","), offset+limit < s.users)
+	return fmt.Sprintf(`{"users":[%s],"hasMore":%t}`, strings.Join(rows, ","), offset+limit < s.users+s.held)
 }
 
 func (s *standIn) change(do func()) {
@@ -223,4 +227,23 @@ func TestOnlyTheListFails(t *testing.T) {
 	api.change(func() { api.usersErr = nil })
 	s.Press("button", "Try again")
 	s.WaitFor("the message to go", gone(s, "This list is older"))
+}
+
+// A server that speaks of more users than it sends must not make the page ask for ever, or pass a
+// part of the list off as all of it.
+func TestServerSendsOnlyAPart(t *testing.T) {
+	const says = "Your server did not send all of its users, so this list may not be complete."
+	server := newStandIn(3)
+	server.held = 1000
+	s := visit(t, server)
+	s.WaitFor("the message", has(s, says))
+	if !has(s, "user002")() || has(s, "Show more users")() {
+		t.Error("the users that came are gone, or the page offers more that never come")
+	}
+	server.change(func() { server.none = true })
+	checkAgain(s)
+	s.WaitFor("the users to go", gone(s, "user002"))
+	if !has(s, says)() || has(s, "No user matches")() {
+		t.Error("the page says that nobody matches, and nobody knows that")
+	}
 }
