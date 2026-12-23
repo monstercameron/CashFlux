@@ -7,17 +7,17 @@
 package app
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 
-	"github.com/monstercameron/CashFlux/internal/aicred"
 	"github.com/monstercameron/CashFlux/internal/applock"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/atrest"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
+	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/saved"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 )
 
@@ -265,13 +265,9 @@ func quarantinePendingEnvelope(reason string) {
 // between them, either surviving wrap opens this journal and completes the same
 // prepared migration before any protected preference/dataset is consumed.
 // Passcode is never logged, exported or stored outside this encrypted record.
-type secureLockTransition struct {
-	Passcode string            `json:"passcode"`
-	Values   map[string]string `json:"values"`
-	Expected map[string]string `json:"expected"`
-}
+type secureLockTransition = saved.LockChange
 
-const secureLockTransitionKey = "cashflux:applock-transition"
+const secureLockTransitionKey = saved.LockChangeKey
 
 // awaitSecureAction is goroutine-only; it must never park a JS event callback
 // or the browserstore queue worker waiting for a later job on that same queue.
@@ -282,103 +278,27 @@ func awaitSecureAction(start func(func(error))) error {
 }
 
 func prepareSecureLockTransition(passcode string, config applock.Config, discardVault bool) (*secureLockTransition, error) {
-	t := &secureLockTransition{Passcode: passcode, Values: map[string]string{}, Expected: map[string]string{}}
-	configRaw, err := json.Marshal(config)
-	if err != nil {
-		return nil, fmt.Errorf("prepare App Lock settings: %w", err)
-	}
-	t.Values[appLockKey] = string(configRaw)
-	for _, key := range []string{appLockKey, datasetStoreKey, credVaultStoreKey, aiCredentialStoreKey, webauthnCredKey, webauthnSaltKey, webauthnVaultKey} {
+	now := map[string]string{}
+	for _, key := range append(saved.LockNames(), datasetStoreKey) {
 		raw, _, err := browserstore.GetSecure(key)
 		if err != nil {
 			return nil, err
 		}
-		t.Expected[key] = raw
-		if key != appLockKey {
-			t.Values[key] = raw
-		}
+		now[key] = raw
 	}
 	dataset, preconditions, err := materializeLocalDataset()
 	if err != nil {
 		return nil, fmt.Errorf("prepare complete dataset for App Lock: %w", err)
 	}
 	for key, raw := range preconditions {
-		t.Expected[key] = raw
-		if key == datasetOwnerKey || key == workspacesKey {
-			t.Values[key] = raw
-		}
-	}
-	t.Values[datasetStoreKey] = dataset
-	// The legacy vault and dataset still have an inner passcode envelope.
-	// Prepare replacements in memory; never expose a half-rekeyed vault.
-	if raw := t.Values[credVaultStoreKey]; raw != "" && !discardVault {
-		encoded, err := base64.StdEncoding.DecodeString(raw)
-		if err != nil {
-			return nil, fmt.Errorf("%w: invalid base64", errCredVaultUnreadable)
-		}
-		plain, err := decryptEnvelopeSync(encoded, activePasscode)
-		if err != nil {
-			return nil, fmt.Errorf("%w: %v", errCredVaultUnreadable, err)
-		}
-		var vault credVault
-		if err := json.Unmarshal(plain, &vault); err != nil {
-			return nil, fmt.Errorf("%w: invalid contents", errCredVaultUnreadable)
-		}
-		next, err := encryptDatasetSync(plain, passcode)
-		if err != nil {
-			return nil, err
-		}
-		t.Values[credVaultStoreKey] = base64.StdEncoding.EncodeToString(next)
-	}
-	if discardVault {
-		t.Values[credVaultStoreKey] = ""
-	}
-	if cryptobox.IsEnvelope([]byte(t.Expected[datasetStoreKey])) && passcode != "" {
-		next, err := encryptDatasetSync([]byte(dataset), passcode)
-		if err != nil {
-			return nil, err
-		}
-		t.Values[datasetStoreKey] = string(next)
-	}
-	if raw := t.Values[aiCredentialStoreKey]; raw != "" {
-		record, err := aicred.Parse([]byte(raw))
-		if err != nil {
-			return nil, fmt.Errorf("prepare AI credential: %w", err)
-		}
-		key := record.Key
-		if record.Envelope != "" {
-			plain, err := decryptEnvelopeSync([]byte(record.Envelope), activePasscode)
-			if err != nil {
-				return nil, fmt.Errorf("prepare AI credential: %w", err)
-			}
-			key = string(plain)
-		}
-		envelope := ""
-		if passcode != "" {
-			encrypted, err := encryptDatasetSync([]byte(key), passcode)
-			if err != nil {
-				return nil, err
-			}
-			envelope, key = string(encrypted), ""
-		}
-		next, err := aicred.New(key, envelope, record.Remember)
-		if err != nil {
-			return nil, err
-		}
-		encoded, err := aicred.Marshal(next)
-		if err != nil {
-			return nil, err
-		}
-		t.Values[aiCredentialStoreKey] = string(encoded)
-	}
-	// Invalidate stale PRF passcode envelopes in the same record commit.
-	for _, key := range []string{webauthnCredKey, webauthnSaltKey, webauthnVaultKey} {
-		t.Values[key] = ""
+		now[key] = raw
 	}
 	// The re-keyed checkpoint supersedes its journal atomically. A journal-only
 	// edit in another tab must reject this transition just like a changed vault.
-	t.Values, _ = prepareWorkspaceCommit(t.Values, preconditions[datasetGenKey])
-	return t, nil
+	return saved.NewLockChange(passcode, config, now, dataset, id.New(), saved.Passcodes{
+		Open:  func(raw []byte) ([]byte, error) { return decryptEnvelopeSync(raw, activePasscode) },
+		Close: func(plain []byte) ([]byte, error) { return encryptDatasetSync(plain, passcode) },
+	}, discardVault)
 }
 
 func commitSecureLockTransition(t *secureLockTransition, journal string) error {
@@ -399,9 +319,8 @@ func commitSecureLockTransition(t *secureLockTransition, journal string) error {
 			return err
 		}
 	}
-	t.Values[secureLockTransitionKey] = ""
-	t.Expected[secureLockTransitionKey] = journal
-	if err := awaitSecureAction(func(done func(error)) { browserstore.SetSecureBatch(t.Values, t.Expected, done) }); err != nil {
+	values, expected := t.Finish(journal)
+	if err := awaitSecureAction(func(done func(error)) { browserstore.SetSecureBatch(values, expected, done) }); err != nil {
 		return err
 	}
 	datasetMyGen = t.Values[datasetGenKey]
@@ -441,51 +360,21 @@ func recoverSecureLockTransition() (string, bool, error) {
 	if err != nil || raw == "" {
 		return "", false, err
 	}
-	var t secureLockTransition
-	if err := json.Unmarshal([]byte(raw), &t); err != nil {
-		return "", false, fmt.Errorf("read pending App Lock change: %w", err)
+	t, old, err := saved.ReadLockChange(raw)
+	if err != nil {
+		return "", false, err
 	}
-	var config applock.Config
-	if err := json.Unmarshal([]byte(t.Values[appLockKey]), &config); err != nil || config.Enabled != (t.Passcode != "") {
-		return "", false, errors.New("pending App Lock settings are inconsistent")
-	}
-	if config.Enabled && !config.Verify(t.Passcode) {
-		return "", false, errors.New("pending App Lock passcode does not match its settings")
-	}
-	// Refuse a damaged journal rather than acknowledging a key-only transition.
-	for _, key := range []string{appLockKey, datasetStoreKey, credVaultStoreKey, aiCredentialStoreKey, webauthnCredKey, webauthnSaltKey, webauthnVaultKey} {
-		if _, ok := t.Values[key]; !ok {
-			return "", false, errors.New("pending App Lock data is incomplete")
-		}
-		if _, ok := t.Expected[key]; !ok {
-			return "", false, errors.New("pending App Lock preconditions are incomplete")
-		}
-	}
-	if len(t.Values) == 7 && len(t.Expected) == 7 {
-		// A transition prepared by a pre-journal bundle is safe only without a
-		// journal. Never let its checkpoint discard newer record-only writes.
+	if old {
 		head, _, err := browserstore.GetSecure(datasetHeadKey)
-		if err != nil || head != "" {
+		if err != nil {
 			return "", false, errors.New("the older App Lock change needs dataset recovery")
 		}
-		t.Values, _ = prepareWorkspaceCommit(t.Values, readDatasetGen())
-		t.Expected[datasetGenKey], t.Expected[datasetHeadKey] = readDatasetGen(), ""
-	} else {
-		for _, key := range []string{datasetHeadKey, datasetGenKey} {
-			if _, ok := t.Values[key]; !ok {
-				return "", false, errors.New("pending App Lock checkpoint is incomplete")
-			}
+		if err := t.Renew(head, readDatasetGen()); err != nil {
+			return "", false, err
 		}
-		for _, key := range []string{datasetHeadKey, datasetGenKey, datasetOwnerKey, workspacesKey} {
-			if _, ok := t.Expected[key]; !ok {
-				return "", false, errors.New("pending App Lock checkpoint preconditions are incomplete")
-			}
-		}
-		if len(t.Values) != 11 || len(t.Expected) != 11 || t.Values[datasetHeadKey] != "" || t.Values[datasetGenKey] == "" {
-			return "", false, errors.New("pending App Lock data has unexpected records")
-		}
+		t.Values, _ = prepareWorkspaceCommit(t.Values, "")
 	}
-	if err := commitSecureLockTransition(&t, raw); err != nil {
+	if err := commitSecureLockTransition(t, raw); err != nil {
 		return "", false, err
 	}
 	return t.Passcode, true, nil
