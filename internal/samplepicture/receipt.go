@@ -62,18 +62,29 @@ func (c canvas) pair(s style, name, amount string, y int) {
 
 func (c canvas) dashes(y int) {
 	for x := slipEdge; x < SlipWidth-slipEdge; x += 12 {
-		c.fill(x, y, x+6, y+2, func(_, _ float64) float64 { return 1 }, faint)
+		c.fillSolid(x, y, x+6, y+2, faint)
 	}
 }
 
 // newSheet is an empty picture with round corners, which let the page through.
 func newSheet(wide, high int, r float64, col color.NRGBA) canvas {
 	c := canvas{image.NewNRGBA(image.Rect(0, 0, wide, high))}
-	for y := range high {
-		for x := range wide {
-			cover := steps(0.5 - rounded(float64(x)+0.5, float64(y)+0.5, 0, 0, float64(wide), float64(high), r))
-			c.SetNRGBA(x, y, color.NRGBA{col.R, col.G, col.B, uint8(math.Round(cover * 255))})
+	c.fillSolid(0, 0, wide, high, color.NRGBA{col.R, col.G, col.B, 255})
+	ir := min(int(math.Ceil(r))+1, min(wide, high)/2)
+	fw, fh := float64(wide), float64(high)
+	corner := func(x0, y0, x1, y1 int) {
+		for y := y0; y < y1; y++ {
+			fy := float64(y) + 0.5
+			row := y * c.Stride
+			for x := x0; x < x1; x++ {
+				cover := steps(0.5 - rounded(float64(x)+0.5, fy, 0, 0, fw, fh, r))
+				c.Pix[row+x*4+3] = uint8(math.Round(cover * 255))
+			}
 		}
 	}
+	corner(0, 0, ir, ir)
+	corner(wide-ir, 0, wide, ir)
+	corner(0, high-ir, ir, high)
+	corner(wide-ir, high-ir, wide, high)
 	return c
 }
