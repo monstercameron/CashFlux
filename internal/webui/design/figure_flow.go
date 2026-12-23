@@ -238,7 +238,7 @@ var (
 				css.AttrSel(`[data-begins="true"]`, css.Decls("inset-inline-start: 0; translate: none; justify-items: start; text-align: start"))))
 	}}
 	flowSum = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: flex; justify-content: space-between; align-items: baseline; gap: var(--fw-space-md); font-weight: var(--fw-weight-semibold); font-variant-numeric: tabular-nums lining-nums"),
+		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--fw-space-md); font-weight: var(--fw-weight-semibold)"),
 			css.Container(wideFlow, css.Decls("position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap")))
 	}}
 )
@@ -310,7 +310,7 @@ func (o FlowOpts) middle(ctx context.Context, s *stage, plot *h.ElRef, begins rx
 		return whole(t)
 	}
 	return h.Div(flowThrough.Sheet(),
-		h.P(plainStyle.Sheet(), flowSum.Sheet(), h.Span(h.Text(func(t *rx.Track) string { return whole(t).Name })), h.T(" "), h.Span(h.Text(func(t *rx.Track) string { return whole(t).Value }))),
+		h.P(plainStyle.Sheet(), flowSum.Sheet(), h.Span(h.Text(func(t *rx.Track) string { return whole(t).Name })), h.T(" "), h.Span(flowAmount.Sheet(), h.Text(func(t *rx.Track) string { return whole(t).Value }))),
 		h.Div(flowBar.Sheet(), h.Aria("hidden", "true"), css.BindProp("--tall", func(t *rx.Track) string { return percent(tall(t)[0]) })),
 		h.Div(flowSays.Sheet(), h.Aria("hidden", "true"), h.Data("reads", ""), h.BindAttr("data-begins", begins),
 			h.Span(readName.Sheet(), h.Text(func(t *rx.Track) string { return now(t).Name })),
