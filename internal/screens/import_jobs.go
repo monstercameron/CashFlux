@@ -141,12 +141,12 @@ func (c *documentsController) startAI(send func(aiprovider.Service, func(string,
 
 func (c *documentsController) disclosure() string {
 	if c.aiSource() == "categories" {
-		return uistate.T("imb.disclosureCategories", c.aiModel)
+		return uistate.T("imb.disclosureCategories", uistate.AIServiceOf(false), c.aiModel)
 	}
 	if c.byServer() {
 		return uistate.T("imb.disclosureProxy", c.pr.ServerURL, c.aiModel)
 	}
-	return uistate.T("imb.disclosureDirect", c.aiModel)
+	return uistate.T("imb.disclosureDirect", uistate.AIServiceOf(false), c.aiModel)
 }
 
 // byServer reports whether the household's server is asked. The dialog and the request go by it.
