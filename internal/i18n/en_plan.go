@@ -17,9 +17,11 @@ var planKeys = Catalog{
 	"screen.planSub": "One clear next move, backed by proven money frameworks.",
 
 	// Hero.
-	"plan.hero.eyebrow":       "Your roadmap",
-	"plan.hero.intro":         "New to this? Money can feel overwhelming. This page keeps it simple: it gives you ONE thing to do next. Do that, come back, get the next thing.",
-	"plan.hero.next":          "Your next move",
+	"plan.hero.eyebrow": "Your roadmap",
+	"plan.hero.intro":   "New to this? Money can feel overwhelming. This page keeps it simple: it gives you ONE thing to do next. Do that, come back, get the next thing.",
+	"plan.hero.next":    "Your next move",
+	// %s is the name of the page where the step gets done.
+	"plan.hero.open":          "Open %s",
 	"plan.hero.allDone":       "You've cleared every step",
 	"plan.hero.allDoneDetail": "Every step your data can measure reads done. Keep investing, keep the buffer full, and revisit if your income or debts change.",
 	// Shown when the top step is one we can't judge from your data yet — we ask
@@ -42,7 +44,6 @@ var planKeys = Catalog{
 	"plan.fw.ramsey":     "Baby Steps",
 	"plan.fw.fooDesc":    "The Financial Order of Operations (The Money Guy) — nine steps that put free employer match and tax-advantaged investing ahead of low-interest debt. The math-optimal path; our default.",
 	"plan.fw.ramseyDesc": "Dave Ramsey's 7 Baby Steps — kill every non-mortgage debt before you invest. Slower on paper, but the momentum keeps a lot of people going.",
-	"plan.fw.pick":       "Use this playbook",
 	"plan.fw.hint":       "Not sure? Leave it on Order of Operations — it's the recommended pick for most people.",
 
 	// Step list.
@@ -57,7 +58,7 @@ var planKeys = Catalog{
 
 	// Questionnaire (the "on start" questions that resolve the steps data can't see).
 	"plan.q.title":          "What your records can't tell",
-	"plan.q.note":           "Your answers stay on this device and sharpen the roadmap above.",
+	"plan.q.note":           "Your answers are kept with your household's records and sharpen the roadmap above.",
 	"plan.q.match":          "Do you get your employer's full retirement match?",
 	"plan.q.matchHelp":      "If your job matches 401(k) contributions and you're contributing enough to capture all of it.",
 	"plan.q.deductible":     "Could you cover your insurance deductibles in cash today?",

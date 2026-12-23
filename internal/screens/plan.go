@@ -139,7 +139,7 @@ func planHero(page fixplan.Page, onConfirm, onOpen ui.Handler) (ui.Node, string)
 		}
 		if route != "" {
 			action = Button(css.Class("btn"), Type("button"), Attr("data-testid", "plan-cta"),
-				OnClick(onOpen), uistate.T("plan.fw.pick"))
+				OnClick(onOpen), uistate.T("plan.hero.open", uistate.T("nav."+route)))
 		}
 	}
 	return Div(css.Class("rpt-hero"), Attr("id", "sec-plan-hero"),
