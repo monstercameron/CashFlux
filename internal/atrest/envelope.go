@@ -19,8 +19,11 @@ const (
 )
 
 var (
-	// ErrInvalidEnvelope indicates malformed or unsupported envelope data.
+	// ErrInvalidEnvelope indicates malformed envelope data.
 	ErrInvalidEnvelope = errors.New("atrest: invalid envelope")
+	// ErrUnsupportedEnvelopeVersion indicates a record sealed with a newer or
+	// unsupported envelope format version rather than corrupted bytes.
+	ErrUnsupportedEnvelopeVersion = errors.New("atrest: unsupported envelope version")
 	// ErrKeyMismatch indicates the envelope names a different workspace key.
 	ErrKeyMismatch = errors.New("atrest: key identity mismatch")
 	// ErrInvalidStoredValue indicates bytes that are neither a valid envelope
@@ -120,7 +123,7 @@ func (e Envelope) validate() error {
 		return fmt.Errorf("%w: format is %q", ErrInvalidEnvelope, e.Format)
 	}
 	if e.Version != EnvelopeVersion {
-		return fmt.Errorf("%w: unsupported version %d", ErrInvalidEnvelope, e.Version)
+		return fmt.Errorf("%w: version %d", ErrUnsupportedEnvelopeVersion, e.Version)
 	}
 	if e.KeyID.IsZero() || e.KeyVersion == 0 {
 		return fmt.Errorf("%w: key identity is incomplete", ErrInvalidEnvelope)

@@ -232,15 +232,21 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 	resetStaleDatasetState()
 	durableNoticeApp = app
 	workspace := recordWorkspace()
-	checkpoint := browserstore.GetString(datasetStoreKey)
-	writerGeneration := readDatasetGen()
-	writerOwner := browserstore.GetString(datasetOwnerKey)
-	headRaw := browserstore.GetString(datasetHeadKey)
+	var checkpoint, writerGeneration, writerOwner, headRaw string
 	if hydratedDatasetState.app == app {
 		checkpoint = hydratedDatasetState.snapshot.Values[datasetStoreKey]
 		writerGeneration = hydratedDatasetState.snapshot.Values[datasetGenKey]
 		writerOwner = hydratedDatasetState.snapshot.Values[datasetOwnerKey]
 		headRaw = hydratedDatasetState.snapshot.Values[datasetHeadKey]
+	} else {
+		if browserstore.ReadError(datasetStoreKey) == nil {
+			checkpoint = browserstore.GetString(datasetStoreKey)
+		}
+		writerGeneration = readDatasetGen()
+		writerOwner = browserstore.GetString(datasetOwnerKey)
+		if browserstore.ReadError(datasetHeadKey) == nil {
+			headRaw = browserstore.GetString(datasetHeadKey)
+		}
 	}
 	var head datasetRecordHead
 	_ = json.Unmarshal([]byte(headRaw), &head)
@@ -329,6 +335,14 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 				return
 			}
 			completeWaiters(app.Rev(), 0, pausedErr)
+			return
+		}
+		if err := browserstore.ReadError(datasetStoreKey); err != nil {
+			completeWaiters(app.Rev(), 0, err)
+			return
+		}
+		if err := browserstore.ReadError(datasetHeadKey); err != nil {
+			completeWaiters(app.Rev(), 0, err)
 			return
 		}
 		// Only an explicit full replacement adopted by this hydrated App may

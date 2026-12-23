@@ -70,6 +70,38 @@ func flipCiphertext(t *testing.T, raw string) string {
 	return string(out)
 }
 
+func TestIsolatableDamagedRecordList(t *testing.T) {
+	isolatable := []string{
+		"cashflux:dataset",
+		"cashflux:dataset:head",
+		"cashflux:dataset:checkpoint-backup",
+		"cashflux:dataset:record:default:g1:0001",
+		"cashflux:dataset:record:ws2:g2:batch",
+	}
+	for _, key := range isolatable {
+		if !IsolatableDamagedRecord(key) {
+			t.Errorf("IsolatableDamagedRecord(%q) = false, want true", key)
+		}
+	}
+	wholeStore := []string{
+		"cashflux:dataset:gen",
+		"cashflux:dataset-owner",
+		"cashflux:prefs",
+		"cashflux:workspaces",
+		"cashflux:active-lang",
+		"cashflux:credvault",
+		"cashflux:theme",
+		"cashflux:sync-status",
+		"cashflux:ws-data:other",
+		"cashflux:dataset:recovery-source",
+	}
+	for _, key := range wholeStore {
+		if IsolatableDamagedRecord(key) {
+			t.Errorf("IsolatableDamagedRecord(%q) = true, want false (must fail whole store)", key)
+		}
+	}
+}
+
 func TestBootWithOneDamagedRecordIsolatesErrorAndPreservesBytes(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -86,13 +118,6 @@ func TestBootWithOneDamagedRecordIsolatesErrorAndPreservesBytes(t *testing.T) {
 			corrupt: flipCiphertext,
 			wantErr: keyring.ErrAuthenticationFailed,
 		},
-		{
-			name: "newer envelope version",
-			corrupt: func(_ *testing.T, _ string) string {
-				return `{"format":"cashflux-atrest","version":999,"keyId":"AAAAAAAAAAAAAAAAAAAAAA==","keyVersion":1,"nonce":"AAAAAAAAAAAAAAAA","ciphertext":"AAAAAAAAAAAAAAAAAAAAAA=="}`
-			},
-			wantErr: atrest.ErrInvalidEnvelope,
-		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -107,7 +132,7 @@ func TestBootWithOneDamagedRecordIsolatesErrorAndPreservesBytes(t *testing.T) {
 
 			reboot(t)
 			if err := InitError(); err != nil {
-				t.Fatalf("InitError = %v, want nil (per-record damage must not fail whole store)", err)
+				t.Fatalf("InitError = %v, want nil (per-record household damage must not fail whole store)", err)
 			}
 			if Locked() {
 				t.Fatal("Locked() = true, want false")
@@ -117,6 +142,9 @@ func TestBootWithOneDamagedRecordIsolatesErrorAndPreservesBytes(t *testing.T) {
 			}
 			if got := GetString("cashflux:theme"); got != "dark" {
 				t.Fatalf("theme = %q, want dark", got)
+			}
+			if err := ReadError("cashflux:dataset"); !errors.Is(err, tc.wantErr) {
+				t.Fatalf("ReadError(dataset) = %v, want %v", err, tc.wantErr)
 			}
 			func() {
 				defer func() {
@@ -155,10 +183,17 @@ func TestBootWithAllRecordsAndBackupDamaged(t *testing.T) {
 	for _, mode := range []string{"truncated", "ciphertext"} {
 		t.Run(mode, func(t *testing.T) {
 			initFixture(t)
-			keys := []string{"cashflux:dataset", "cashflux:dataset:gen", "cashflux:dataset:checkpoint-backup"}
+			keys := []string{
+				"cashflux:dataset",
+				"cashflux:dataset:head",
+				"cashflux:dataset:checkpoint-backup",
+				"cashflux:dataset:record:default:g1:0001",
+			}
 			put(t, "cashflux:dataset", `{"accounts":[{"id":"a1"}]}`)
-			put(t, "cashflux:dataset:gen", "gen-1")
+			put(t, "cashflux:dataset:head", `{"generation":"g1"}`)
+			put(t, "cashflux:dataset:gen", "g1")
 			put(t, "cashflux:dataset:checkpoint-backup", `{"backup":true}`)
+			put(t, "cashflux:dataset:record:default:g1:0001", `{"entry":1}`)
 
 			damaged := map[string]string{}
 			for _, k := range keys {
@@ -174,6 +209,9 @@ func TestBootWithAllRecordsAndBackupDamaged(t *testing.T) {
 			reboot(t)
 			if err := InitError(); err != nil {
 				t.Fatalf("InitError = %v, want nil", err)
+			}
+			if got := GetString("cashflux:dataset:gen"); got != "g1" {
+				t.Fatalf("gen = %q, want g1", got)
 			}
 			snap, err := ReadSecureSnapshotContext(context.Background(), keys, nil)
 			if err != nil {
@@ -191,6 +229,220 @@ func TestBootWithAllRecordsAndBackupDamaged(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestBootWithDamagedNonHouseholdRecordFailsWholeStore(t *testing.T) {
+	keys := []struct {
+		name  string
+		key   string
+		value string
+	}{
+		{name: "preferences", key: "cashflux:prefs", value: `{"theme":"light"}`},
+		{name: "workspaces", key: "cashflux:workspaces", value: `{"activeId":"default","workspaces":[{"id":"default","name":"Default"}]}`},
+		{name: "dataset generation", key: "cashflux:dataset:gen", value: "gen-1"},
+	}
+	for _, tc := range keys {
+		for _, withPasscode := range []bool{false, true} {
+			mode := "no-passcode"
+			if withPasscode {
+				mode = "with-passcode"
+			}
+			t.Run(tc.name+"/"+mode, func(t *testing.T) {
+				initFixture(t)
+				put(t, "cashflux:dataset", `{"accounts":[{"id":"a1"}]}`)
+				put(t, tc.key, tc.value)
+				if withPasscode {
+					if err := secureKeys.EnableAppLock("blue kite 7"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				damaged := truncateTail(rawRead(t, tc.key))
+				rawOverwrite(t, tc.key, damaged)
+				if err := (idbRecords{}).Replace("cashflux:tx-filter", "plain-filter", nil); err != nil {
+					t.Fatal(err)
+				}
+
+				reboot(t)
+				if withPasscode {
+					if !errors.Is(InitError(), atrest.ErrLocked) {
+						t.Fatalf("InitError = %v, want ErrLocked", InitError())
+					}
+					err := UnlockSecure("blue kite 7")
+					if err == nil || !errors.Is(err, atrest.ErrInvalidStoredValue) {
+						t.Fatalf("UnlockSecure = %v, want ErrInvalidStoredValue", err)
+					}
+					if InitError() == nil {
+						t.Fatal("InitError cleared after damaged non-household record; recovery page would not show")
+					}
+				} else {
+					if !errors.Is(InitError(), atrest.ErrInvalidStoredValue) {
+						t.Fatalf("InitError = %v, want ErrInvalidStoredValue (recovery page must show)", InitError())
+					}
+				}
+				if !Locked() {
+					t.Fatal("Locked() = false, want true")
+				}
+				if got := rawRead(t, "cashflux:tx-filter"); got != "plain-filter" {
+					t.Fatalf("store wrote despite damaged %s: tx-filter=%q", tc.key, got)
+				}
+				if got := rawRead(t, tc.key); got != damaged {
+					t.Fatalf("damaged %s bytes altered", tc.key)
+				}
+			})
+		}
+	}
+}
+
+func TestBootWithNewerEnvelopeVersionFailsWholeStoreAndWritesNothing(t *testing.T) {
+	cases := []struct {
+		name  string
+		key   string
+		value string
+	}{
+		{name: "dataset", key: "cashflux:dataset", value: `{"accounts":[{"id":"a1"}]}`},
+		{name: "preferences", key: "cashflux:prefs", value: `{"theme":"light"}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			initFixture(t)
+			put(t, "cashflux:dataset", `{"accounts":[{"id":"a1"}]}`)
+			put(t, "cashflux:dataset:checkpoint-backup", `{"backup":"older-version-copy"}`)
+			if tc.key != "cashflux:dataset" {
+				put(t, tc.key, tc.value)
+			}
+			newer := `{"format":"cashflux-atrest","version":999,"keyId":"AAAAAAAAAAAAAAAAAAAAAA==","keyVersion":1,"nonce":"AAAAAAAAAAAAAAAA","ciphertext":"AAAAAAAAAAAAAAAAAAAAAA=="}`
+			rawOverwrite(t, tc.key, newer)
+			if err := (idbRecords{}).Replace("cashflux:tx-filter", "plain-filter", nil); err != nil {
+				t.Fatal(err)
+			}
+
+			reboot(t)
+			if !errors.Is(InitError(), atrest.ErrUnsupportedEnvelopeVersion) {
+				t.Fatalf("InitError = %v, want ErrUnsupportedEnvelopeVersion", InitError())
+			}
+			if !Locked() {
+				t.Fatal("Locked() = false, want true")
+			}
+			if _, err := ReadSecureSnapshotContext(context.Background(), []string{"cashflux:dataset", "cashflux:dataset:checkpoint-backup", tc.key}, nil); !errors.Is(err, atrest.ErrUnsupportedEnvelopeVersion) {
+				t.Fatalf("ReadSecureSnapshot = %v, want ErrUnsupportedEnvelopeVersion", err)
+			}
+			if got := rawRead(t, "cashflux:tx-filter"); got != "plain-filter" {
+				t.Fatalf("store wrote on newer envelope version: tx-filter=%q", got)
+			}
+			if got := rawRead(t, tc.key); got != newer {
+				t.Fatalf("newer-version %s bytes were altered", tc.key)
+			}
+		})
+	}
+}
+
+func TestDamagedRecordCannotBeOverwrittenBeforeSnapshotRecovery(t *testing.T) {
+	initFixture(t)
+	put(t, "cashflux:dataset", `{"accounts":[{"id":"a1"}]}`)
+	put(t, "cashflux:dataset:gen", "gen-1")
+	put(t, "cashflux:dataset:checkpoint-backup", `{"accounts":[{"id":"backup"}]}`)
+
+	damaged := truncateTail(rawRead(t, "cashflux:dataset"))
+	rawOverwrite(t, "cashflux:dataset", damaged)
+
+	// Second open window: already booted before the damage occurred, so its
+	// in-memory readErrors is empty and it still holds gen-1.
+	if err := ReadError("cashflux:dataset"); err != nil {
+		t.Fatalf("precondition: open window should have empty ReadError, got %v", err)
+	}
+	done := make(chan error, 1)
+	SetSecure("cashflux:dataset", `{"overwrite":"open-window-setsecure"}`, func(err error) { done <- err })
+	if err := waitResult(t, done); !errors.Is(err, atrest.ErrInvalidStoredValue) {
+		t.Fatalf("open window SetSecure = %v, want ErrInvalidStoredValue", err)
+	}
+	SetSecureBatch(
+		map[string]string{"cashflux:dataset": `{"overwrite":"open-window-gen-cas"}`, "cashflux:dataset:gen": "gen-2"},
+		map[string]string{"cashflux:dataset:gen": "gen-1"},
+		func(err error) { done <- err },
+	)
+	if err := waitResult(t, done); !errors.Is(err, atrest.ErrInvalidStoredValue) {
+		t.Fatalf("open window gen-only SetSecureBatch = %v, want ErrInvalidStoredValue", err)
+	}
+	SetSecureBatch(
+		map[string]string{"cashflux:dataset": `{"overwrite":"open-window-plain-cas"}`, "cashflux:dataset:gen": "gen-2"},
+		map[string]string{"cashflux:dataset": `{"accounts":[{"id":"a1"}]}`, "cashflux:dataset:gen": "gen-1"},
+		func(err error) { done <- err },
+	)
+	if err := waitResult(t, done); !errors.Is(err, atrest.ErrInvalidStoredValue) {
+		t.Fatalf("open window plaintext-CAS SetSecureBatch = %v, want ErrInvalidStoredValue", err)
+	}
+	if got := rawRead(t, "cashflux:dataset"); got != damaged {
+		t.Fatal("open window overwrote damaged dataset bytes")
+	}
+	if got, _, err := GetSecure("cashflux:dataset:gen"); err != nil || got != "gen-1" {
+		t.Fatalf("open window advanced gen despite refused overwrite: gen=%q err=%v", got, err)
+	}
+
+	// Rebooted window: readErrors has cashflux:dataset isolated. Plain Set,
+	// SetSecure, and SetSecureBatch must all refuse to overwrite before recovery.
+	reboot(t)
+	if err := InitError(); err != nil {
+		t.Fatalf("InitError = %v, want nil", err)
+	}
+	Set("cashflux:dataset", `{"overwrite":"rebooted-set"}`)
+	Barrier()
+	if got := rawRead(t, "cashflux:dataset"); got != damaged {
+		t.Fatal("Set overwrote damaged dataset bytes")
+	}
+	if err := ReadError("cashflux:dataset"); !errors.Is(err, atrest.ErrInvalidStoredValue) {
+		t.Fatalf("ReadError cleared after refused Set: %v", err)
+	}
+	SetSecure("cashflux:dataset", `{"overwrite":"rebooted-setsecure"}`, func(err error) { done <- err })
+	if err := waitResult(t, done); !errors.Is(err, atrest.ErrInvalidStoredValue) {
+		t.Fatalf("rebooted SetSecure = %v, want ErrInvalidStoredValue", err)
+	}
+	SetSecureBatch(
+		map[string]string{"cashflux:dataset": `{"overwrite":"rebooted-gen-cas"}`, "cashflux:dataset:gen": "gen-2"},
+		map[string]string{"cashflux:dataset:gen": "gen-1"},
+		func(err error) { done <- err },
+	)
+	if err := waitResult(t, done); !errors.Is(err, atrest.ErrInvalidStoredValue) {
+		t.Fatalf("rebooted gen-only SetSecureBatch = %v, want ErrInvalidStoredValue", err)
+	}
+	if got := rawRead(t, "cashflux:dataset"); got != damaged {
+		t.Fatal("rebooted window overwrote damaged dataset bytes")
+	}
+	if err := ReadError("cashflux:dataset"); !errors.Is(err, atrest.ErrInvalidStoredValue) {
+		t.Fatalf("ReadError cleared before snapshot recovery: %v", err)
+	}
+
+	// Explicit snapshot recovery stores the exact damaged bytes alongside the
+	// repaired checkpoint under ciphertext CAS, then clears readErrors.
+	snap, err := ReadSecureSnapshotContext(context.Background(), []string{"cashflux:dataset", "cashflux:dataset:gen", "cashflux:dataset:checkpoint-backup"}, nil)
+	if err != nil {
+		t.Fatalf("ReadSecureSnapshot: %v", err)
+	}
+	rawDamaged, ok := snap.EncodedRecord("cashflux:dataset")
+	if !ok || rawDamaged != damaged {
+		t.Fatal("snapshot did not retain exact damaged bytes")
+	}
+	SetSecureSnapshotBatch(
+		map[string]string{
+			"cashflux:journal-recovery:keep-damaged": rawDamaged,
+			"cashflux:dataset":                       snap.Values["cashflux:dataset:checkpoint-backup"],
+			"cashflux:dataset:gen":                   "gen-repaired",
+		},
+		snap,
+		[]string{"cashflux:dataset", "cashflux:dataset:gen"},
+		func(err error) { done <- err },
+	)
+	if err := waitResult(t, done); err != nil {
+		t.Fatalf("SetSecureSnapshotBatch recovery failed: %v", err)
+	}
+	if err := ReadError("cashflux:dataset"); err != nil {
+		t.Fatalf("ReadError still set after recovery: %v", err)
+	}
+	if got := GetString("cashflux:dataset"); got != `{"accounts":[{"id":"backup"}]}` {
+		t.Fatalf("repaired dataset = %q", got)
+	}
+	if kept, have, err := GetSecure("cashflux:journal-recovery:keep-damaged"); err != nil || !have || kept != damaged {
+		t.Fatalf("retained damaged copy: have=%v err=%v match=%v", have, err, kept == damaged)
 	}
 }
 

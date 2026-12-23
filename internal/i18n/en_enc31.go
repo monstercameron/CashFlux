@@ -9,6 +9,7 @@ func init() {
 		"enc31.unlockTitle":   "Unlock CashFlux",
 		"enc31.openingTitle":  "Opening CashFlux",
 		"enc31.preserved":     "Your saved data is being kept. Unlock it to continue.",
+		"enc31.newerVersion":  "Your saved data was written by a newer version of CashFlux. Update CashFlux to open it. Your saved data is being kept.",
 		"enc31.perTabScope":   "Each browser tab unlocks separately to keep your data protected. Other open tabs and your saved data are unaffected — enter your passcode to continue to this page.",
 		"enc31.passcode":      "Passcode",
 		"enc31.unlock":        "Unlock",

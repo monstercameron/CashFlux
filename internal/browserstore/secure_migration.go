@@ -101,11 +101,43 @@ func finishSecureMigration() error {
 	return finishSecureMigrationWith(snapshot, legacy)
 }
 
-// isRecordDamageError reports whether err is damage or an unsupported newer
-// envelope on one sealed record rather than a missing, wrong, locked, or
-// changed key or a storage-wide failure.
+// datasetRecoverableKeys and datasetRecoverablePrefixes name the exact
+// household records whose readers handle per-record errors through GetSecure or
+// ReadSecureSnapshotContext and can recover from backup or quarantine. Every
+// other damaged record continues to fail InitError() so callers reading via
+// Get/GetString show the recovery page instead of panicking.
+var datasetRecoverableKeys = []string{
+	"cashflux:dataset",
+	"cashflux:dataset:head",
+	"cashflux:dataset:checkpoint-backup",
+}
+
+var datasetRecoverablePrefixes = []string{
+	"cashflux:dataset:record:",
+}
+
+// IsolatableDamagedRecord reports whether key belongs to the household dataset
+// group whose readers handle per-record read errors explicitly.
+func IsolatableDamagedRecord(key string) bool {
+	for _, exact := range datasetRecoverableKeys {
+		if key == exact {
+			return true
+		}
+	}
+	for _, prefix := range datasetRecoverablePrefixes {
+		if strings.HasPrefix(key, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// isRecordDamageError reports whether err is damage on one sealed record rather
+// than a newer envelope version, a missing, wrong, locked, or changed key, or a
+// storage-wide failure.
 func isRecordDamageError(err error) bool {
-	if errors.Is(err, atrest.ErrKeyMismatch) ||
+	if errors.Is(err, atrest.ErrUnsupportedEnvelopeVersion) ||
+		errors.Is(err, atrest.ErrKeyMismatch) ||
 		errors.Is(err, atrest.ErrLocked) ||
 		errors.Is(err, atrest.ErrKeyStateChanged) ||
 		errors.Is(err, atrest.ErrRecoveryRequired) ||
@@ -147,7 +179,7 @@ func inspectSealedActiveRecords(snapshot map[string]string) (map[string]string, 
 		}
 		value, err := decodeSecureRecord(key, encoded)
 		if err != nil {
-			if isRecordDamageError(err) {
+			if IsolatableDamagedRecord(key) && isRecordDamageError(err) {
 				damaged[key] = &RecordError{Key: key, Err: err}
 				continue
 			}
@@ -223,7 +255,7 @@ func loadSecureCacheFrom(snapshot, predecoded map[string]string, predamaged map[
 		}
 		value, err := decodeSecureRecord(key, encoded)
 		if err != nil {
-			if atrest.Classify(key) == atrest.MustEncrypt && atrest.IsSealed(encoded) && isRecordDamageError(err) {
+			if IsolatableDamagedRecord(key) && atrest.Classify(key) == atrest.MustEncrypt && atrest.IsSealed(encoded) && isRecordDamageError(err) {
 				failed[key] = &RecordError{Key: key, Err: err}
 				continue
 			}
