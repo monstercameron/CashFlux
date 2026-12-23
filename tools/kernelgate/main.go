@@ -50,6 +50,7 @@ func main() {
 	gates := []gate{
 		{name: "format", run: checkFormat},
 		{name: "imports", run: checkImports},
+		{name: "test circles", run: checkCircles},
 		{name: "source rules", run: checkSource},
 		{name: "API listing", run: checkAPI},
 		{name: "screens budget", run: checkScreens},

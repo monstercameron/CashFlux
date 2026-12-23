@@ -152,11 +152,20 @@ func vetUsers() []string {
 // importsOf returns what each package of the patterns imports, with its tests. A package without a
 // file for this target is left out.
 func importsOf(env []string, patterns ...string) (map[string][]string, error) {
-	const format = `{{if or .GoFiles .TestGoFiles .XTestGoFiles}}{{.ImportPath}} {{join .Imports " "}} {{join .TestImports " "}} {{join .XTestImports " "}}{{end}}`
+	return listed(env, `{{if or .GoFiles .TestGoFiles .XTestGoFiles}}{{.ImportPath}} {{join .Imports " "}} {{join .TestImports " "}} {{join .XTestImports " "}}{{end}}`, patterns...)
+}
+
+// listed returns what go list prints for each package in format: its name, then other packages.
+func listed(env []string, format string, patterns ...string) (map[string][]string, error) {
 	out, err := command("", env, "go", append([]string{"list", "-e", "-f", format}, patterns...)...)
 	if err != nil {
 		return nil, fmt.Errorf("go list: %w: %s", err, strings.Join(tail(out, 5), "\n"))
 	}
+	return packagesIn(out), nil
+}
+
+// packagesIn reads the lines of listed. It writes the packages of this module as their folders.
+func packagesIn(out string) map[string][]string {
 	imports := make(map[string][]string)
 	for line := range strings.Lines(out) {
 		names := strings.Fields(line)
@@ -167,11 +176,71 @@ func importsOf(env []string, patterns ...string) (map[string][]string, error) {
 				names[i] = "./" + local
 			}
 		}
-		if len(names) > 0 {
+		// go list also says here what it downloads.
+		if len(names) > 0 && strings.HasPrefix(names[0], ".") {
 			imports[names[0]] = names[1:]
 		}
 	}
-	return imports, nil
+	return imports
+}
+
+// checkCircles looks at every package, also with -since: a commit can close such a circle far away from
+// what it changes, where its own tests do not reach, and Go refuses to build the tests there.
+func checkCircles(bool) (string, []string) {
+	var problems []string
+	seen := 0
+	for _, env := range [][]string{nil, {"GOOS=js", "GOARCH=wasm"}} {
+		all, err := listed(env, `{{.ImportPath}} {{join .Imports " "}} | {{join .TestImports " "}}`, "./cmd/...", "./internal/...", "./tools/...")
+		if err != nil {
+			return "", []string{err.Error()}
+		}
+		imports, inTests := make(map[string][]string), make(map[string][]string)
+		for name, both := range all {
+			i := slices.Index(both, "|")
+			imports[name], inTests[name] = both[:i], both[i+1:]
+		}
+		seen = max(seen, len(imports))
+		for _, circle := range testCircles(imports, inTests) {
+			if !slices.Contains(problems, circle) {
+				problems = append(problems, circle)
+			}
+		}
+	}
+	return fmt.Sprintf("%d packages", seen), problems
+}
+
+// testCircles names each package whose own tests import something that imports the package again. A test in
+// the package beside it, with _test at the end of its name, may do that.
+func testCircles(imports, inTests map[string][]string) []string {
+	var problems []string
+	for _, name := range slices.Sorted(maps.Keys(inTests)) {
+		from := make(map[string]string) // how each package was reached
+		var next []string
+		reach := func(by string, packages []string) {
+			for _, p := range packages {
+				if _, ok := from[p]; !ok {
+					from[p] = by
+					next = append(next, p)
+				}
+			}
+		}
+		reach("", inTests[name])
+		for len(next) > 0 && from[name] == "" {
+			p := next[0]
+			next = next[1:]
+			reach(p, imports[p])
+		}
+		if from[name] == "" {
+			continue
+		}
+		way := []string{name}
+		for p := from[name]; p != ""; p = from[p] {
+			way = append(way, p)
+		}
+		slices.Reverse(way)
+		problems = append(problems, fmt.Sprintf("%s: its tests import %s: move the test to package %s_test", name, strings.Join(way, ", which imports "), path.Base(name)))
+	}
+	return problems
 }
 
 // usersOf returns the changed packages and those that import one of them.

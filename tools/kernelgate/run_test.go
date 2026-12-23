@@ -5,6 +5,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -101,5 +102,32 @@ func TestCoverageCountsTheTestsOfBothRuns(t *testing.T) {
 	}
 	if _, err := packageCoverage(first, filepath.Join(t.TempDir(), "none")); err == nil {
 		t.Error("a run without a profile counts")
+	}
+}
+
+func TestTestsThatImportTheirOwnPackage(t *testing.T) {
+	imports := map[string][]string{
+		"./internal/ledger":    {"./internal/money"},
+		"./internal/goalplan":  {"./internal/ledger"},
+		"./internal/budgeting": {"./internal/money", "./internal/goalplan"},
+	}
+	got := testCircles(imports, map[string][]string{
+		"./internal/ledger":    {"testing", "./internal/budgeting"},
+		"./internal/budgeting": {"testing", "./internal/ledger"},
+	})
+	want := []string{"./internal/ledger: its tests import ./internal/budgeting, which imports ./internal/goalplan, which imports ./internal/ledger: move the test to package ledger_test"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q\nwant %q", got, want)
+	}
+	imports["./internal/goalplan"] = nil
+	if got := testCircles(imports, map[string][]string{"./internal/ledger": {"./internal/budgeting"}}); got != nil {
+		t.Errorf("without a circle: %q", got)
+	}
+}
+
+func TestOnlyPackagesOfThisModuleAreListed(t *testing.T) {
+	got := packagesIn("go: downloading golang.org/x/text v0.30.0\n" + module + "internal/ledger time " + module + "internal/money | testing\n\n")
+	if want := []string{"time", "./internal/money", "|", "testing"}; len(got) != 1 || !slices.Equal(got["./internal/ledger"], want) {
+		t.Errorf("got %q, want only the ledger with %q", got, want)
 	}
 }
