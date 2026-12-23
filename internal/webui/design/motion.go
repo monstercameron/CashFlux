@@ -50,15 +50,19 @@ type motions struct {
 	// saved is the record that was saved last, to be marked in pencil.
 	saved *rx.Signal[saving]
 
-	mu    sync.Mutex
-	known map[string]string // the figures as they were last seen, by page and name
+	// app lives as long as the app.
+	app context.Context
+
+	mu     sync.Mutex
+	known  map[string]string     // the figures as they were last seen, by page and name
+	places map[string]*keptPlace // where something stood that has just left, by its key
 }
 
 var motionsKey = rx.NewKey[*motions]()
 
 // withMotions prepares motion for everything below ctx.
 func withMotions(ctx context.Context) context.Context {
-	m := &motions{still: anim.MotionPreference(ctx), frames: graphics.NewFrameScheduler(), saved: rx.New(saving{}), known: map[string]string{}}
+	m := &motions{still: anim.MotionPreference(ctx), frames: graphics.NewFrameScheduler(), saved: rx.New(saving{}), app: ctx, known: map[string]string{}, places: map[string]*keptPlace{}}
 	rx.OnCleanup(ctx, m.frames.Close)
 	const links = "a[href]"
 	h.DelegateDocument(ctx, "pointerdown", links, func(h.Event) { m.opened.set(true) })

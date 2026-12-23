@@ -245,6 +245,7 @@ func movesPart(ctx context.Context, _ *router.Context) h.Node {
 				func(ctx context.Context) h.Node {
 					return design.Turning(ctx, turned.Get, panel(func(context.Context) h.Node { return h.P(h.T("The front, with the figures")) }), panel(func(context.Context) h.Node { return h.P(h.T("The back, with the settings")) }))
 				},
+				grownTile,
 				func(ctx context.Context) h.Node {
 					return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Goals"), Rows: func(t *rx.Track) []design.Row {
 						var rows []design.Row

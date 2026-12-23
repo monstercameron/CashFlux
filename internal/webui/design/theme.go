@@ -96,7 +96,11 @@ func GlobalCSS(theme ds.Config) []css.GlobalRule {
 		// (monstercameron/GoWebFrameWidgets#265 and #270).
 		css.GlobalMedia(css.LayerWhen, ds.Coarse, `[role="dialog"] h2 + button`, css.Decls("min-inline-size: var(--fw-touch-target)")),
 		css.GlobalMedia(css.LayerWhen, ds.Coarse, `button[id$="-remove"]`, css.Decls("min-inline-size: var(--fw-touch-target); min-block-size: var(--fw-touch-target)")),
-		css.GlobalMedia(css.LayerWhen, ds.Coarse, "input ~ button[aria-controls]::after", css.Decls(`content: ""; position: absolute; inset: -0.375rem`)),
+		css.GlobalMedia(css.LayerWhen, ds.Coarse, "input ~ button[aria-controls]::after", css.Decls(`content: ""; position: absolute; inset-block: -0.375rem; inset-inline: -0.75rem -0.375rem`)),
+		// An empty field keeps no room for the button that clears it, and shortens a hint that does not fit
+		// instead of cutting a letter in half.
+		css.Global(css.LayerWhen, `input[data-trail="clear"]:placeholder-shown`, css.Decls("padding-inline-end: var(--fw-space-sm)")),
+		css.Global(css.LayerWhen, "input:placeholder-shown", css.Decls("text-overflow: ellipsis")),
 		css.GlobalMedia(css.LayerWhen, ds.Coarse, "header[data-sticky] a[href]", css.Decls("min-block-size: var(--fw-touch-target)")),
 		// A value goes below its name when both do not fit on one line. The widget lets it run out of the
 		// window: monstercameron/GoWebFrameWidgets#278.
