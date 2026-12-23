@@ -148,11 +148,8 @@ func (e *example) Allow(_ context.Context, id string, share assistant.Share) (ke
 	}
 	return e.helper(id, func(h *assistant.Helper) {
 		h.Share = share
-		switch {
-		case share == assistant.Nothing:
+		if share == assistant.Nothing {
 			h.Often = assistant.Never
-		case h.Often == assistant.Never:
-			h.Often = assistant.Monthly
 		}
 	})
 }

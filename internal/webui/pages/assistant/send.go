@@ -3,6 +3,7 @@
 package assistant
 
 import (
+	"cmp"
 	"context"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -18,20 +19,40 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
+// offer is what would be sent. helper is the one it is about, when it is about one.
+type offer struct {
+	assistant.Preview
+	helper assistant.Helper
+}
+
+func (p *page) offer(ctx context.Context, id string, share assistant.Share) (offer, error) {
+	now, err := p.area.Preview(ctx, id, share)
+	if err != nil || now.For != assistant.ForHelper {
+		return offer{Preview: now}, err
+	}
+	runs, err := p.area.Automations(ctx)
+	for _, helper := range runs.Senders {
+		if helper.ID == id {
+			return offer{now, helper}, err
+		}
+	}
+	return offer{Preview: now}, cmp.Or(err, kernel.ErrNotFound)
+}
+
 // preview shows who would get what, and what it can cost. Nothing is sent before its button is
 // pressed.
 func (p *page) preview(ctx context.Context, id string) h.Node {
 	chosen := rx.New("")
-	data := design.ReadBy(ctx, chosen.Get, func(ctx context.Context, share string) (found[assistant.Preview], error) {
-		return orGone(p.area.Preview(ctx, id, assistant.Share(share)))
+	data := design.ReadBy(ctx, chosen.Get, func(ctx context.Context, share string) (found[offer], error) {
+		return orGone(p.offer(ctx, id, assistant.Share(share)))
 	})
-	return loadFound(ctx, data, p.closePanel, func(ctx context.Context, now rx.Getter[assistant.Preview]) h.Node {
+	return loadFound(ctx, data, p.closePanel, func(ctx context.Context, now rx.Getter[offer]) h.Node {
 		first := now(rx.Untracked())
 		return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
 			func(ctx context.Context) h.Node {
-				return h.P(ds.Prose, h.T(i18n.T(ctx, previewSays(first), i18n.Str("service", first.Service.Name))))
+				return h.P(ds.Prose, h.T(i18n.T(ctx, previewSays(first.Preview), i18n.Str("service", first.Service.Name))))
 			},
-			func(ctx context.Context) h.Node { return shareChoice(ctx, chosen, first) },
+			func(ctx context.Context) h.Node { return shareChoice(ctx, chosen, first.Preview) },
 			func(ctx context.Context) h.Node { return goesAndStays(ctx, now) },
 			promises,
 			func(ctx context.Context) h.Node { return p.costLine(ctx, now) },
@@ -66,10 +87,10 @@ func shareChoice(ctx context.Context, chosen *rx.Signal[string], first assistant
 	})
 }
 
-func goesAndStays(ctx context.Context, now rx.Getter[assistant.Preview]) h.Node {
+func goesAndStays(ctx context.Context, now rx.Getter[offer]) h.Node {
 	list := func(pick func(assistant.Preview) []assistant.Item) func(context.Context) h.Node {
 		return func(ctx context.Context) h.Node {
-			return lines(func(t *rx.Track) []string { return itemTexts(ctx, pick(now(t))) })
+			return lines(func(t *rx.Track) []string { return itemTexts(ctx, pick(now(t).Preview)) })
 		}
 	}
 	return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Items: []widgets.Description{
@@ -92,7 +113,7 @@ func promises(ctx context.Context) h.Node {
 }
 
 // costLine says the most it can cost, or why it cannot be sent now.
-func (p *page) costLine(ctx context.Context, now rx.Getter[assistant.Preview]) h.Node {
+func (p *page) costLine(ctx context.Context, now rx.Getter[offer]) h.Node {
 	return h.Div(h.Aria("live", "polite"), h.IfElse(func(t *rx.Track) bool { return now(t).Problem != nil }, func(ctx context.Context) h.Node {
 		return widgets.Callout(ctx, widgets.CalloutOpts{Tone: widgets.ToneWarning, Text: kit.Fn(func(t *rx.Track) string {
 			v := now(t)
@@ -117,7 +138,7 @@ func costSentence(ctx context.Context, c assistant.Cost) string {
 }
 
 // previewButtons send a question, or save what a conversation or a helper may send from now on.
-func (p *page) previewButtons(ctx context.Context, id string, now rx.Getter[assistant.Preview]) h.Node {
+func (p *page) previewButtons(ctx context.Context, id string, now rx.Getter[offer]) h.Node {
 	first := now(rx.Untracked())
 	blocked := func(t *rx.Track) bool { return now(t).Problem != nil }
 	allow := func(share assistant.Share, done string) {
@@ -134,8 +155,10 @@ func (p *page) previewButtons(ctx context.Context, id string, now rx.Getter[assi
 			p.send(assistant.Sending{MessageID: id, Share: v.Share, Stamp: v.Stamp})
 		}
 	case assistant.ForHelper:
-		main = kit.Msg("web.assistant.sends.allow")
-		press = func() { allow(now(rx.Untracked()).Share, "web.assistant.sends.on") }
+		if first.helper.Often == assistant.Never {
+			main = kit.Msg("web.assistant.sends.allow")
+			press = func() { p.switchOn(first.helper, now(rx.Untracked()).Share) }
+		}
 	default:
 		blocked = nil // a choice for later can always be saved
 		other, leave = kit.Msg("web.assistant.send.keep"), func() { allow(assistant.Nothing, "web.assistant.send.saved") }
@@ -143,4 +166,18 @@ func (p *page) previewButtons(ctx context.Context, id string, now rx.Getter[assi
 	return h.Div(ds.RowWrap,
 		kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "send", Disabled: blocked}, Label: main, OnClick: press}),
 		button(ctx, "send-not", other, kit.Ghost, leave))
+}
+
+// switchOn lets a helper see share and then switches it on. It says so only when both are done.
+func (p *page) switchOn(helper assistant.Helper, share assistant.Share) {
+	often := assistant.Monthly
+	if helper.Kind == assistant.HelperWorkflow {
+		often = assistant.WithWorkflow
+	}
+	p.change(kit.Msg("web.assistant.sends.on"), func(ctx context.Context) (kernel.Receipt, error) {
+		if receipt, err := p.area.Allow(ctx, helper.ID, share); err != nil {
+			return receipt, err
+		}
+		return p.area.SetHelper(ctx, helper.ID, often)
+	}, p.closePanel)
 }
