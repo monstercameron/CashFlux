@@ -36,7 +36,10 @@ func handleAccountDelete(cfg Config, store *Store) http.HandlerFunc {
 			return
 		}
 		auditFromRequest(r, store, user, "account.delete", "user", user.ID)
-		deleted, err := store.DeleteAccount(user.ID)
+		deleted, err := store.deleteOwnAccount(user.ID)
+		if writeOwnerRefusal(w, err) {
+			return
+		}
 		if err != nil {
 			writeErrorJSON(w, ErrorReasonInternal, "account delete failed")
 			return

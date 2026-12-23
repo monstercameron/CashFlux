@@ -374,7 +374,9 @@ func handleAdminUserDeleteProvisional(cfg Config, store *Store) http.HandlerFunc
 				"this account owns live workspace data — migrate or transfer it before removing the account")
 			return
 		}
-		if _, err := store.DeleteAccount(userID); err != nil {
+		if _, err := store.deleteAccountBy(callerOf(cfg, admin), userID); writeOwnerRefusal(w, err) {
+			return
+		} else if err != nil {
 			writeErrorJSON(w, ErrorReasonInternal, "account removal failed")
 			return
 		}
