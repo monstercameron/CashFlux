@@ -34,7 +34,7 @@ func (p *page) connect(ctx context.Context, now rx.Getter[settings.SyncStatus], 
 		case settings.StepSignIn:
 			form = p.signInStep(ctx, close)
 		case settings.StepLock:
-			form = p.passcodeForm(ctx, false, close, true)
+			form = p.passcodeForm(ctx, settings.LockStatus{}, close, true)
 		case settings.StepStart:
 			form = p.startStep(ctx, status, close)
 		default:

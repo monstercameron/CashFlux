@@ -135,15 +135,21 @@ func (e *whole) LockStatus(context.Context) (settings.LockStatus, error) {
 // SetPasscode takes any present passcode: this one is made up and was never set.
 func (e *whole) SetPasscode(_ context.Context, draft settings.PasscodeDraft) error {
 	return e.change(func() error {
+		needsOld := e.lock.NeedsOld && !(e.lock.Paused && draft.Forgot)
 		switch {
-		case e.lock.On && draft.Old == "":
+		case needsOld && draft.Old == "":
 			return refused("old", settings.ProblemPasscode)
 		case len(draft.New) < 4:
 			return refused("new", settings.ProblemWeak)
 		case strings.Contains(draft.Hint, draft.New):
 			return refused("hint", settings.ProblemHint)
 		}
-		e.lock.On, e.lock.Hint = true, draft.Hint
+		if e.lock.Paused && draft.Forgot && e.lock.ClosedSignIns {
+			e.signIns = nil
+		}
+		e.lock.On, e.lock.Paused, e.lock.NeedsOld = true, false, true
+		e.lock.ClosedSignIns, e.lock.ClosedAIKey = false, false
+		e.lock.Hint = draft.Hint
 		return nil
 	})
 }
