@@ -325,6 +325,37 @@ func TestSaveAgainRefusesWhenDeviceIsNoLongerEmpty(t *testing.T) {
 	}
 }
 
+// SaveAgain succeeds when only the household dataset vanished and GenerationKey stayed behind.
+func TestSaveAgainSucceedsWhenOnlyDatasetVanishedAndGenerationStayed(t *testing.T) {
+	d := newDisk()
+	fill(t, d)
+	w := open(t, d)
+	w.change(t, "kept-in-window")
+
+	// Remove dataset, backup, and head while a non-empty GenerationKey remains (e.g. a setting write
+	// left a generation behind without a dataset).
+	delete(d.values, saved.DatasetKey)
+	delete(d.values, saved.BackupKey)
+	delete(d.values, saved.HeadKey)
+	d.values[saved.GenerationKey] = "leftover-gen"
+
+	if err := w.Save(t.Context()); !errors.Is(err, keep.ErrGone) {
+		t.Fatalf("Save = %v, want ErrGone", err)
+	}
+	if err := w.SaveAgain(t.Context()); err != nil {
+		t.Fatalf("SaveAgain with leftover GenerationKey = %v, want nil", err)
+	}
+	if d.values[saved.GenerationKey] == "leftover-gen" || d.values[saved.GenerationKey] == "" {
+		t.Errorf("SaveAgain did not replace leftover GenerationKey: %q", d.values[saved.GenerationKey])
+	}
+	fresh := open(t, d)
+	ds, err := fresh.app.Store().Snapshot()
+	ok(t, err)
+	if got := names(ds.Events); !strings.Contains(got, "one") || !strings.Contains(got, "kept-in-window") {
+		t.Errorf("restored household has %q", got)
+	}
+}
+
 // Even if a second window had a deferred repair waiting on Options.Ready, an empty device without known
 // erase writes no recovery copy and stops with TroubleGone instead of silently discarding the household.
 func TestEmptyDeviceStopsDeferredRepairWithTroubleGone(t *testing.T) {

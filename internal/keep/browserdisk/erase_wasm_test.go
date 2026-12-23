@@ -6,13 +6,17 @@ package browserdisk_test
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"io"
+	"strings"
 	"syscall/js"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/atrest"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -20,6 +24,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/keep/browserdisk"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/keyring"
 	"github.com/monstercameron/CashFlux/internal/saved"
 )
 
@@ -336,4 +341,223 @@ func TestWindowThatSleptPastEraseMarkerAsksInsteadOfStoppingSilently(t *testing.
 	} else if snap.Values[saved.DatasetKey] == "" {
 		t.Fatal("SaveAgain did not restore household to IndexedDB")
 	}
+}
+
+func clearIDBStore(t *testing.T, dbName, storeName string) {
+	t.Helper()
+	promise := js.Global().Get("Function").New("dbName", "storeName", `
+return new Promise((resolve, reject) => {
+  const req = indexedDB.open(dbName, 1);
+  req.onerror = () => reject(req.error);
+  req.onsuccess = () => {
+    const db = req.result;
+    const tx = db.transaction(storeName, "readwrite");
+    tx.objectStore(storeName).clear();
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onabort = () => { db.close(); reject(tx.error || new Error("aborted")); };
+  };
+});`).Invoke(dbName, storeName)
+	done := make(chan error, 1)
+	okFn := js.FuncOf(func(_ js.Value, _ []js.Value) any { done <- nil; return nil })
+	badFn := js.FuncOf(func(_ js.Value, _ []js.Value) any { done <- errors.New("clearIDBStore failed"); return nil })
+	defer okFn.Release()
+	defer badFn.Release()
+	promise.Call("then", okFn, badFn)
+	if err := <-done; err != nil {
+		t.Fatalf("clearIDBStore(%q, %q): %v", dbName, storeName, err)
+	}
+}
+
+func countIDBKeys(t *testing.T, dbName, storeName string) int {
+	t.Helper()
+	promise := js.Global().Get("Function").New("dbName", "storeName", `
+return new Promise((resolve, reject) => {
+  const req = indexedDB.open(dbName, 1);
+  req.onerror = () => reject(req.error);
+  req.onsuccess = () => {
+    const db = req.result;
+    const tx = db.transaction(storeName, "readonly");
+    const r = tx.objectStore(storeName).getAllKeys();
+    r.onsuccess = () => { db.close(); resolve(r.result.length); };
+    r.onerror = () => { db.close(); reject(r.error); };
+  };
+});`).Invoke(dbName, storeName)
+	done := make(chan struct {
+		n   int
+		err error
+	}, 1)
+	okFn := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		done <- struct {
+			n   int
+			err error
+		}{n: args[0].Int()}
+		return nil
+	})
+	badFn := js.FuncOf(func(_ js.Value, _ []js.Value) any {
+		done <- struct {
+			n   int
+			err error
+		}{err: errors.New("countIDBKeys failed")}
+		return nil
+	})
+	defer okFn.Release()
+	defer badFn.Release()
+	promise.Call("then", okFn, badFn)
+	res := <-done
+	if res.err != nil {
+		t.Fatalf("countIDBKeys(%q, %q): %v", dbName, storeName, res.err)
+	}
+	return res.n
+}
+
+func defaultKeyDBName(t *testing.T) string {
+	t.Helper()
+	scope := keyring.LocalScope("")
+	raw, err := json.Marshal([]string{scope.ServerID, scope.AccountID, "legacy-browser-profile"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "cashflux-atrest-keys-v1:" + base64.RawURLEncoding.EncodeToString(raw)
+}
+
+// With a passcode set:
+//   - If the browser clears all storage (including the wrapped key store), SaveAgain must refuse without
+//     writing ciphertext nobody can unwrap on reload, keeping TroubleGone and the Download copy available.
+//   - If only cashflux-kv is cleared while the key store remains, SaveAgain writes the household again and
+//     a new window unlocks with the passcode and opens it.
+func TestBrowserDiskSaveAgainWithPasscodeWhenStorageRemoved(t *testing.T) {
+	const pin = "cashflux77"
+	keyDB := defaultKeyDBName(t)
+
+	t.Run("all storage including wrapped keys removed", func(t *testing.T) {
+		_ = installEraseEnv(t)
+		initCleanBrowserStore(t)
+		t.Cleanup(func() {
+			clearIDBStore(t, "cashflux-kv", "kv")
+			clearIDBStore(t, keyDB, "keys")
+			_ = browserstore.ReopenSecure()
+		})
+
+		lockDone := make(chan error, 1)
+		browserstore.EnableAppLockSecure(pin, func(err error) { lockDone <- err })
+		if err := <-lockDone; err != nil {
+			t.Fatalf("EnableAppLockSecure: %v", err)
+		}
+		app, keeper, _ := openBrowserWindow(t)
+		if err := app.Store().PutEvent(domain.Event{ID: "secret-event", Name: "Secret Event"}); err != nil {
+			t.Fatal(err)
+		}
+		keeper.Committed(t.Context(), kernel.Receipt{Command: "events.add"})
+		if err := keeper.Save(t.Context()); err != nil {
+			t.Fatalf("initial Save: %v", err)
+		}
+
+		// Browser clears BOTH the data store and the key store while the window stays open.
+		clearIDBStore(t, "cashflux-kv", "kv")
+		clearIDBStore(t, keyDB, "keys")
+
+		if err := app.Store().PutEvent(domain.Event{ID: "unsaved", Name: "Unsaved"}); err != nil {
+			t.Fatal(err)
+		}
+		keeper.Committed(t.Context(), kernel.Receipt{Command: "events.add"})
+		// Window checks storage (Elsewhere) and sees the saved household vanished -> TroubleGone.
+		if err := keeper.Elsewhere(t.Context()); !errors.Is(err, keep.ErrGone) {
+			t.Fatalf("Elsewhere after full eviction = %v, want ErrGone", err)
+		}
+		if got := keeper.Status(); got.State != settings.SavingStopped || got.Trouble != settings.TroubleGone {
+			t.Fatalf("Status = %+v, want SavingStopped/TroubleGone", got)
+		}
+
+		// SaveAgain MUST refuse because the wrapped key records are gone, and MUST write zero keys.
+		err := keeper.SaveAgain(t.Context())
+		if !errors.Is(err, atrest.ErrKeyStateChanged) {
+			t.Fatalf("SaveAgain with missing key records = %v, want ErrKeyStateChanged", err)
+		}
+		if n := countIDBKeys(t, "cashflux-kv", "kv"); n != 0 {
+			t.Fatalf("SaveAgain wrote %d records with missing keys, want 0", n)
+		}
+		if got := keeper.Status(); got.State != settings.SavingStopped || got.Trouble != settings.TroubleGone {
+			t.Fatalf("Status after refused SaveAgain = %+v, want SavingStopped/TroubleGone", got)
+		}
+		file, _, copyErr := keeper.Copy(t.Context())
+		if copyErr != nil || !strings.Contains(string(file.Data), "Secret Event") || !strings.Contains(string(file.Data), "Unsaved") {
+			t.Fatalf("Copy after refused SaveAgain failed or lost data: err=%v", copyErr)
+		}
+	})
+
+	t.Run("only kv cleared while wrapped keys remain", func(t *testing.T) {
+		_ = installEraseEnv(t)
+		initCleanBrowserStore(t)
+		t.Cleanup(func() {
+			clearIDBStore(t, "cashflux-kv", "kv")
+			clearIDBStore(t, keyDB, "keys")
+			_ = browserstore.ReopenSecure()
+		})
+
+		lockDone := make(chan error, 1)
+		browserstore.EnableAppLockSecure(pin, func(err error) { lockDone <- err })
+		if err := <-lockDone; err != nil {
+			t.Fatalf("EnableAppLockSecure: %v", err)
+		}
+		app, keeper, _ := openBrowserWindow(t)
+		if err := app.Store().PutEvent(domain.Event{ID: "kept-event", Name: "Kept Event"}); err != nil {
+			t.Fatal(err)
+		}
+		keeper.Committed(t.Context(), kernel.Receipt{Command: "events.add"})
+		if err := keeper.Save(t.Context()); err != nil {
+			t.Fatalf("initial Save: %v", err)
+		}
+
+		// Clear only cashflux-kv; key store still holds the passcode-wrapped key.
+		clearIDBStore(t, "cashflux-kv", "kv")
+
+		if err := app.Store().PutEvent(domain.Event{ID: "after-clear", Name: "After Clear"}); err != nil {
+			t.Fatal(err)
+		}
+		keeper.Committed(t.Context(), kernel.Receipt{Command: "events.add"})
+		if err := keeper.Save(t.Context()); !errors.Is(err, keep.ErrGone) {
+			t.Fatalf("Save after kv eviction = %v, want ErrGone", err)
+		}
+		if err := keeper.SaveAgain(t.Context()); err != nil {
+			t.Fatalf("SaveAgain with intact key store = %v, want nil", err)
+		}
+
+		// Simulate a fresh window reload: must require the passcode and then open the saved household.
+		if err := browserstore.ReopenSecure(); err != nil {
+			t.Fatalf("ReopenSecure: %v", err)
+		}
+		if !errors.Is(browserstore.InitError(), atrest.ErrLocked) {
+			t.Fatalf("InitError after ReopenSecure = %v, want ErrLocked", browserstore.InitError())
+		}
+		if err := browserstore.UnlockSecure(pin); err != nil {
+			t.Fatalf("UnlockSecure(pin): %v", err)
+		}
+		freshApp, err := appstate.New(io.Discard, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = freshApp.Store().Close() })
+		freshPlace := keep.NewPlace(browserdisk.Disk{}, nil)
+		freshKeeper := keep.New(freshPlace, keep.Options{
+			After: func(time.Duration, func()) func() { return func() {} },
+		})
+		freshHome := device.New(freshApp, device.Options{Drawer: freshPlace, Observers: []kernel.Observer{freshKeeper}})
+		opened, err := freshKeeper.Open(t.Context(), freshHome)
+		if err != nil || !opened {
+			t.Fatalf("fresh Open = (%v, %v), want (true, nil)", opened, err)
+		}
+		ds, err := freshApp.Store().Snapshot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, ev := range ds.Events {
+			if ev.ID == "kept-event" {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("reloaded household missing kept-event: %+v", ds.Events)
+		}
+	})
 }

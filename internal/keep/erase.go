@@ -53,26 +53,30 @@ func (p *Place) SaveAgain(ctx context.Context, dataset []byte) error {
 	if p.erased {
 		return ErrErased
 	}
-	seen, _, err := p.look(ctx)
+	seen, at, err := p.look(ctx)
 	if err != nil {
 		return fmt.Errorf("keep: save again: %w", err)
 	}
 	if seen.Dataset != nil {
 		return fmt.Errorf("keep: save again: %w", ErrChanged)
 	}
-	values := saved.Whole(saved.DefaultWorkspace, "", id.New(), dataset, nil)
+	workspace := seen.Workspace
+	if workspace == "" {
+		workspace = saved.DefaultWorkspace
+	}
+	values := saved.Whole(workspace, at.contents.Values[saved.OwnerKey], id.New(), dataset, nil)
 	expected := map[string]string{
 		saved.DatasetKey:    "",
-		saved.GenerationKey: "",
-		saved.HeadKey:       "",
-		saved.BackupKey:     "",
-		saved.OwnerKey:      "",
-		saved.WorkspacesKey: "",
+		saved.GenerationKey: at.contents.Values[saved.GenerationKey],
+		saved.HeadKey:       at.contents.Values[saved.HeadKey],
+		saved.BackupKey:     at.contents.Values[saved.BackupKey],
+		saved.OwnerKey:      at.contents.Values[saved.OwnerKey],
+		saved.WorkspacesKey: at.contents.Values[saved.WorkspacesKey],
 	}
 	if err := p.disk.Write(ctx, values, expected); err != nil {
 		return fmt.Errorf("keep: save again: %w", err)
 	}
-	next := Seen{Workspace: saved.DefaultWorkspace, known: pick(values)}
+	next := Seen{Workspace: workspace, known: pick(values)}
 	clear(p.others)
 	p.hold(next)
 	p.prepare()
