@@ -140,7 +140,7 @@ var Copy = i18n.Catalog{
 		"web.health.if.short.noCash":      "No cash to make up for it",
 		"web.health.if.short.leaves":      "{amount} left",
 		"web.health.if.short.owes":        "{amount} of debt",
-		"web.health.if.short.costsMore":   "{amount} more a month",
+		"web.health.if.short.costsMore":   "+{amount} a month",
 		"web.health.if.short.owesNothing": "Costs nothing",
 		"web.health.if.says.spares":       "With {percent}% less income you would still have {amount} a month to spare.",
 		"web.health.if.says.lasts":        "With {percent}% less income your cash would last {months}.",

@@ -212,7 +212,7 @@ func TestDrawers(t *testing.T) {
 		"worth":    {"Your net worth is $187,642, 3.1% more than on Jul 1.", "$182,000"},
 		"pay":      {"With 20% less income your cash would last 25 months.", "$80 a month to spare", "Has to be paid a month"},
 		"bill":     {"A bill of $2,000 would leave $6,096 of your cash.", "$1,096 left"},
-		"rates":    {"If card rates went up 5 points, you would pay $9.10 more interest a month.", "$18.21 more a month"},
+		"rates":    {"If card rates went up 5 points, you would pay $9.10 more interest a month.", "+$18.21 a month"},
 	} {
 		t.Run(word, func(t *testing.T) {
 			s := open(t, page.Example(), "/health?open="+word)
