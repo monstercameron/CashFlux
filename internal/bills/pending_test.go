@@ -3,10 +3,13 @@
 package bills
 
 import (
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/billmatch"
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -85,5 +88,59 @@ func TestPendingInWindowKeepsBillDueTodayInNewYork(t *testing.T) {
 	got := PendingInWindow(all, nil, nil, now, end)
 	if len(got) != 1 || got[0].Name != "Rent" {
 		t.Fatalf("pending bills = %+v, want today's Rent bill", got)
+	}
+}
+
+// #555: bills in another currency are converted into the total when a rate exists and named in
+// Missing when none does, even when the foreign-currency bill falls due first.
+func TestPendingMonthMultiCurrencyAndMissingRate(t *testing.T) {
+	now := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
+	accounts := []domain.Account{{
+		ID: "eur-loan", Name: "Euro loan", Currency: "EUR", Class: domain.ClassLiability, Type: domain.TypeLoan,
+		MinPayment: money.New(300_00, "EUR"), DueDayOfMonth: 20,
+	}}
+	recurring := []domain.Recurring{{
+		ID: "rent", Label: "Rent", Amount: money.New(-1200_00, "USD"),
+		Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, 3, 25, 0, 0, 0, 0, time.UTC),
+	}}
+
+	withRate := PendingMonth(accounts, recurring, nil, nil, now, currency.Rates{
+		Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.25}),
+	})
+	if len(withRate.Bills) != 2 || withRate.Total != money.New(1575_00, "USD") || len(withRate.Missing) != 0 {
+		t.Fatalf("with rate = %+v, want 2 bills totaling $1,575.00 with no missing", withRate)
+	}
+
+	noRate := PendingMonth(accounts, recurring, nil, nil, now, currency.Rates{Base: "USD"})
+	if len(noRate.Bills) != 2 || noRate.Total != money.New(1200_00, "USD") || !slices.Equal(noRate.Missing, []string{"EUR"}) {
+		t.Fatalf("without rate = %+v, want 2 bills totaling $1,200.00 missing [EUR]", noRate)
+	}
+}
+
+// #555: a $5 transfer to a card with a $400 minimum payment must leave $395 still due rather than
+// dropping the card bill for the rest of the month.
+func TestPendingMonthPartialCardPaymentLeavesRemainder(t *testing.T) {
+	now := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
+	accounts := []domain.Account{{
+		ID: "card", Name: "Visa", Currency: "USD", Class: domain.ClassLiability, Type: domain.TypeCreditCard,
+		MinPayment: money.New(400_00, "USD"), DueDayOfMonth: 20,
+	}}
+	txns := []domain.Transaction{{
+		ID: "t1", Date: time.Date(2026, 3, 3, 0, 0, 0, 0, time.UTC),
+		AccountID: "card", TransferAccountID: "chk", Amount: money.New(5_00, "USD"),
+	}}
+	got := PendingMonth(accounts, nil, txns, nil, now, currency.Rates{Base: "USD"})
+	if len(got.Bills) != 1 || got.Bills[0].Amount != money.New(395_00, "USD") || got.Total != money.New(395_00, "USD") {
+		t.Fatalf("after $5 transfer = %+v, want 1 bill for $395.00", got)
+	}
+
+	// Paying the remaining $395 settles the card bill.
+	txns = append(txns, domain.Transaction{
+		ID: "t2", Date: time.Date(2026, 3, 9, 0, 0, 0, 0, time.UTC),
+		AccountID: "card", TransferAccountID: "chk", Amount: money.New(395_00, "USD"),
+	})
+	settled := PendingMonth(accounts, nil, txns, nil, now, currency.Rates{Base: "USD"})
+	if len(settled.Bills) != 0 || settled.Total != money.New(0, "USD") {
+		t.Fatalf("after full $400 = %+v, want 0 pending bills", settled)
 	}
 }

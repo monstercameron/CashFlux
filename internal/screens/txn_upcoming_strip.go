@@ -10,10 +10,9 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/billmatch"
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
-	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/txnscope"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -67,42 +66,15 @@ func txnUpcomingInline(struct{}) ui.Node {
 	if !txnUpcomingScopeIncludes(txnscope.Of(filterAtom.Get().From, filterAtom.Get().To, now), now) {
 		return Fragment()
 	}
-	monthEnd := dateutil.AddMonths(dateutil.MonthStart(now), 1)
-	all := bills.UpcomingAll(app.Accounts(), app.Recurring(), now)
-	if len(all) == 0 {
-		return Fragment()
+	settings := app.Settings()
+	base := settings.BaseCurrency
+	if base == "" {
+		base = "USD"
 	}
+	rates := currency.Rates{Base: base, Rates: settings.FXRates}
 	resolver := app.PayeeResolver()
-	monthStart := dateutil.MonthStart(now)
-	var posted []billmatch.Txn
-	settled := map[string]bool{}
-	for _, t := range app.Transactions() {
-		// Only transactions dated from this month's first day through today can
-		// settle this month's preview. Later-dated imports are still planned work.
-		if !txnUpcomingSettlementDate(t.Date, monthStart, now) {
-			continue
-		}
-		// An explicit bill link (or a transfer INTO the liability) settles that
-		// account's bill exactly — stronger than the fuzzy matcher below.
-		if t.BillAccountID != "" {
-			settled[t.BillAccountID] = true
-		}
-		if t.IsTransfer() {
-			if t.Amount.Amount > 0 {
-				settled[t.AccountID] = true // the receiving leg of a payment transfer
-			}
-			continue
-		}
-		posted = append(posted, billmatch.Txn{
-			ID:          t.ID,
-			Date:        t.Date,
-			Payee:       strings.TrimSpace(resolver.Resolve(firstNonEmpty(t.Payee, t.Desc))),
-			CategoryID:  t.CategoryID,
-			AmountMinor: t.Amount.Amount,
-			Currency:    t.Amount.Currency,
-		})
-	}
-	pending := bills.PendingInWindow(all, posted, settled, now, monthEnd)
+	summaryRes := bills.PendingMonth(app.Accounts(), app.Recurring(), app.Transactions(), resolver.Resolve, now, rates)
+	pending := summaryRes.Bills
 	if len(pending) == 0 {
 		return Fragment()
 	}
@@ -142,17 +114,13 @@ func txnUpcomingInline(struct{}) ui.Node {
 	// The whole band was also one big button that navigated away — a 130px click
 	// target over a summary, with no way to look without leaving. Navigation is now
 	// its own named link at the end of the expanded rows.
-	var total money.Money
-	for _, b := range pending {
-		if total.Currency == "" {
-			total = b.Amount
-		} else if sum, err := total.Add(b.Amount); err == nil {
-			total = sum
-		}
+	totalLabel := fmtMoney(summaryRes.Total)
+	if len(summaryRes.Missing) > 0 {
+		totalLabel += " (+ " + strings.Join(summaryRes.Missing, ", ") + ")"
 	}
 	// State the date alongside the due amount so the collapsed band carries a
 	// useful date rather than requiring the reader to open it.
-	summary := txnUpcomingDueSummary(pending, fmtMoney(total), pr.FormatDate)
+	summary := txnUpcomingDueSummary(pending, totalLabel, pr.FormatDate)
 
 	content := Div(css.Class("txn-upcoming-rows txn-count-upcoming-rows"), rows,
 		Span(css.Class("t-caption", tw.TextDim), uistate.T("transactions.upcomingNote")),
