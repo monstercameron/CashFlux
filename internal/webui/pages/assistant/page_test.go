@@ -368,6 +368,21 @@ func TestInsights(t *testing.T) {
 	s.WaitFor("one of three", has(s, "The balance of Cash at home was last confirmed Oct 11."))
 }
 
+// The picture has the categories that have a usual amount, and choosing one leads to its payments.
+func TestThisMonthAndTheUsual(t *testing.T) {
+	api := &watched{API: page.Example(), month: func(v *assistant.Insights) {
+		v.Shifts = slices.Clone(v.Shifts) // the example hands out the same list each time
+		v.Shifts[1].Usual = money.Zero("USD")
+	}}
+	s := open(t, api, "/assistant?view=insights")
+	s.WaitFor("the largest difference", has(s, "Eating out is $120.40 above its usual amount"))
+	s.WaitFor("both amounts", has(s, "$412.60, usually $292.20"))
+	s.WaitFor("what is left out", has(s, "without amounts in CHF, which have no exchange rate"))
+	if has(s, "$239, usually")() || has(s, "$239.00, usually")() {
+		t.Error("a category without a usual amount is compared with one")
+	}
+}
+
 func TestMonthSentences(t *testing.T) {
 	for want, change := range map[string]func(*assistant.Month){
 		"$140.12 less than by Nov 22.":                      func(m *assistant.Month) { m.Compared = assistant.Less },

@@ -23,16 +23,22 @@ func (p *page) noticed(ctx context.Context) h.Node {
 		Data: p.insights, Lines: 8,
 		Empty: func(v assistant.Insights) bool { return v.Empty }, EmptyView: emptyView(),
 		View: func(ctx context.Context, now rx.Getter[assistant.Insights]) h.Node {
-			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.assistant.view.insights"), Limit: few, OnFold: p.fold, Groups: func(t *rx.Track) []design.Group {
-				v := now(t)
-				if v.Today.IsZero() { // not asked for yet
-					return nil
-				}
-				groups := []design.Group{p.findings(ctx, t, v), p.shifts(ctx, t, v)}
-				if len(v.Habits) > 0 {
-					groups = append(groups, p.habits(ctx, t, v))
-				}
-				return groups
+			pointed := rx.New("")
+			list := func(ctx context.Context) h.Node {
+				return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.assistant.view.insights"), Limit: few, OnFold: p.fold, Pointed: pointed, Groups: func(t *rx.Track) []design.Group {
+					v := now(t)
+					if v.Today.IsZero() { // not asked for yet
+						return nil
+					}
+					groups := []design.Group{p.findings(ctx, t, v), p.shifts(ctx, t, v)}
+					if len(v.Habits) > 0 {
+						groups = append(groups, p.habits(ctx, t, v))
+					}
+					return groups
+				}})
+			}
+			return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
+				func(ctx context.Context) h.Node { return p.usualPicture(ctx, now, pointed) }, list,
 			}})
 		},
 	})
@@ -85,7 +91,7 @@ func (p *page) shifts(ctx context.Context, t *rx.Track, v assistant.Insights) de
 		if s.Purchases > 0 {
 			detail += " " + count(ctx, "web.assistant.changed.by", s.Purchases)
 		}
-		row := design.Row{ID: s.ID, Title: s.Name, Detail: detail, Total: &v.Shifts[i].Spent, Href: shiftHref(s)}
+		row := design.Row{ID: s.ID, Part: s.ID, Title: s.Name, Detail: detail, Total: &v.Shifts[i].Spent, Href: shiftHref(s)}
 		if v.CanEdit {
 			row.Menu, row.OnMenu = verdicts, p.judge(s.ID)
 		}

@@ -154,6 +154,13 @@ var viewText = map[string]string{
 	"web.assistant.changed.judged": "Changes saved",
 	"web.assistant.habits":         "Habits",
 
+	"web.assistant.usual.more":      "{category} is {amount} above its usual amount",
+	"web.assistant.usual.less":      "{category} is {amount} below its usual amount",
+	"web.assistant.usual.says.more": "{amount} more than usual",
+	"web.assistant.usual.says.less": "{amount} less than usual",
+	"web.assistant.usual.missing":   "without amounts in {currencies}, which have no exchange rate",
+	"web.assistant.usual.open":      "See the payments",
+
 	"web.assistant.auto.none":   "Nothing here sends anything by itself yet.",
 	"web.assistant.auto.cost":   "AI has cost {amount} this month.",
 	"web.assistant.auto.costOf": "AI has cost {amount} this month, of the {limit} you allow.",
