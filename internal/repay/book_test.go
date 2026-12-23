@@ -132,3 +132,15 @@ func TestAnEntryIsReadByItsSign(t *testing.T) {
 		t.Errorf("missing %d, %v", got, err)
 	}
 }
+
+// A confirmed day is stored as midnight UTC, and is no moment: west of Greenwich it was the day before.
+func TestTheConfirmedDayWestOfGreenwich(t *testing.T) {
+	now := time.Date(2026, 6, 20, 9, 0, 0, 0, time.FixedZone("UTC-5", -5*60*60))
+	loan := bookLoan(7.4)
+	for at, want := range map[time.Time]time.Time{day(2026, 6, 5): day(2026, 6, 5), time.Date(2026, 6, 6, 3, 0, 0, 0, time.UTC): day(2026, 6, 5), {}: {}} {
+		loan.BalanceAsOf = at
+		if got := NewBook(loan, nil, now).Confirmed; !got.Equal(want) {
+			t.Errorf("%s is the day %s, want %s", at, got, want)
+		}
+	}
+}

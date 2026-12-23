@@ -122,7 +122,7 @@ func (f *facts) billNeeds(days int) ([]Need, error) {
 	for _, bill := range due {
 		need := Need{Kind: NeedBill, Level: Soon, RecordID: bill.ID, Name: bill.Name, Amount: bill.Amount, Day: bill.Due}
 		switch {
-		case listed[bill.ID]:
+		case listed[bill.ID], bill.waiting: // Nobody has to act yet, and its money is held back.
 			continue
 		case bill.Days < 0:
 			need.Kind, need.Level, need.Missed = NeedBillLate, Wrong, bill.missed

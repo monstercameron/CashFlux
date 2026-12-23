@@ -42,6 +42,8 @@ type Book struct {
 	payments map[string]domain.Transaction
 	// cash are the accounts whose balances make up the household's cash.
 	cash map[string]bool
+	// behind are the payments of debts that were due and are open, by the id of the debt.
+	behind map[string]bills.Bill
 	// ahead remembers Ahead by its last day, because every forecast starts with it.
 	ahead map[time.Time][]Due
 }
@@ -76,6 +78,14 @@ func Read(r kernel.Reader, now time.Time) (Book, error) {
 	for _, a := range b.Accounts {
 		b.accounts[a.ID] = a
 		b.cash[a.ID] = accountkind.Counts(a) && accountkind.Of(a, b.Today) == accountkind.Cash
+	}
+	behind, err := b.payable.Behind(b.Accounts)
+	if err != nil {
+		return b, err
+	}
+	b.behind = make(map[string]bills.Bill, len(behind))
+	for _, bill := range behind {
+		b.behind[bill.AccountID] = bill
 	}
 	for i, item := range b.Items {
 		b.Items[i] = kernelread.ByDay(item)
@@ -112,6 +122,23 @@ func (b Book) Settled(billID string, due time.Time) (bool, error) {
 // Rest returns what is still to be paid of a bill that is open.
 func (b Book) Rest(bill bills.Bill) (money.Money, error) { return b.payable.Rest(bill) }
 
+// Behind returns the payments of these debts that were due and are open, as repay.Household.Behind.
+func (b Book) Behind(accounts []domain.Account) ([]bills.Bill, error) {
+	var out []bills.Bill
+	for _, account := range accounts {
+		if bill, ok := b.behind[account.ID]; ok {
+			out = append(out, bill)
+		}
+	}
+	return out, nil
+}
+
+// isBehind returns the open payment of a debt whose day has passed, when a bill is that one.
+func (b Book) isBehind(bill bills.Bill) (bills.Bill, bool) {
+	open, ok := b.behind[bill.AccountID]
+	return open, ok && open.DueDate.Equal(bill.DueDate)
+}
+
 // Next returns item with its next due date moved past those that are settled.
 func (b Book) Next(item domain.Recurring) (domain.Recurring, error) {
 	return kernelread.Next(item, b.payable.Settled)
@@ -143,7 +170,10 @@ func (b Book) in(amount money.Money, code string) (*money.Money, error) {
 // bill describes one due date of a bill.
 func (b Book) bill(bill bills.Bill, state State) (Due, error) {
 	rest := bill.Amount
-	if state == Open || state == Overdue {
+	behind, isBehind := b.isBehind(bill)
+	if isBehind {
+		rest = behind.Amount
+	} else if state == Open || state == Overdue {
 		var err error
 		if rest, err = b.Rest(bill); err != nil {
 			return Due{}, err
@@ -159,6 +189,9 @@ func (b Book) bill(bill bills.Bill, state State) (Due, error) {
 		out.ItemID, out.PostsItself, out.AccountID = id, b.items[id].Autopost, b.items[id].AccountID
 	} else {
 		out.DebtID = bill.AccountID
+	}
+	if whole := b.accounts[bill.AccountID].MinPayment.Abs(); isBehind && behind.Part {
+		out.Whole = &whole
 	}
 	return b.complete(out)
 }
@@ -226,6 +259,9 @@ func (b Book) state(bill bills.Bill, item domain.Recurring, p domain.Payment) (S
 			return Settled, err
 		}
 	}
+	if behind, ok := b.isBehind(bill); ok {
+		return stateOf(behind), nil
+	}
 	switch {
 	case item.ID != "" && p.Scheduled.Before(item.NextDue) && !p.Day.Before(b.Today):
 		return Settled, nil // Somebody dealt with it early, and the schedule moved on.
@@ -236,6 +272,14 @@ func (b Book) state(bill bills.Bill, item domain.Recurring, p domain.Payment) (S
 	default:
 		return Overdue, nil
 	}
+}
+
+// stateOf is the state of a payment that is listed although its day has passed.
+func stateOf(bill bills.Bill) State {
+	if bill.Waiting {
+		return Waiting
+	}
+	return Overdue
 }
 
 // Between lists every due date from from to to, both included, by day, also those that are dealt
@@ -300,9 +344,11 @@ func byDay(list []Due) {
 // A late bill is in it, also when it was due long ago. It is one line, however many of its due dates
 // have passed: State is Overdue, Day the first one that is open, and Missed counts the others. Most
 // people who are behind have paid and not said so, and counting every date would turn a forgotten item
-// into a large debt. Every forecast counts that one payment today. Not late are what the biller
-// collects and the minimum payment of a debt, because nobody has to act or the app cannot tell; and
-// income that did not come is not waited for.
+// into a large debt. Every forecast counts that one payment today. What the biller collects is not late,
+// because nobody has to act, and income that did not come is not waited for.
+//
+// The last payment of a debt is in it too when the records say that it is missing (#765): Waiting as long
+// as it can still be booked or when a part of it came in, and Overdue after that.
 func (b Book) Ahead(to time.Time) ([]Due, error) {
 	if known, ok := b.ahead[to]; ok {
 		return known, nil
@@ -311,11 +357,14 @@ func (b Book) Ahead(to time.Time) ([]Due, error) {
 	if err != nil {
 		return nil, err
 	}
+	if open, err = bills.WithBehind(open, b.Accounts, b.Behind); err != nil {
+		return nil, err
+	}
 	out := make([]Due, 0, len(open))
 	for _, bill := range open {
 		state := Open
 		if bill.DueDate.Before(b.Today) {
-			state = Overdue
+			state = stateOf(bill)
 		}
 		d, err := b.bill(bill, state)
 		if err != nil {

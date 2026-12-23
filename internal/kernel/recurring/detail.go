@@ -100,7 +100,7 @@ func (b register) around(out *Detail) error {
 		return err
 	}
 	// Ahead knows a late bill once, with how many more are open. What follows comes from the full list.
-	if at := slices.IndexFunc(ahead, func(d dues.Due) bool { return is(d) && d.State == Overdue }); at >= 0 {
+	if at := slices.IndexFunc(ahead, func(d dues.Due) bool { return is(d) && (d.State == Waiting || d.State == Overdue) }); at >= 0 {
 		row, err := b.row(ahead[at])
 		if err != nil {
 			return err

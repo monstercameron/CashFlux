@@ -229,6 +229,9 @@ const (
 	Open = dues.Open
 	// Overdue has passed, and somebody has to act.
 	Overdue = dues.Overdue
+	// Waiting is the payment of a debt that has passed and is not late: it can still be booked, or only a
+	// part of it came in.
+	Waiting = dues.Waiting
 	// Settled is paid: marked by somebody, booked by the app or matched to a transaction.
 	Settled = dues.Settled
 	// Skipped is left out by somebody: nothing is paid for it, and the next one comes as always.

@@ -778,3 +778,31 @@ func TestTilesThatOverflow(t *testing.T) {
 		t.Errorf("recent transactions went away: %+v", tiles.Recent)
 	}
 }
+
+// #765: the minimum payment of a card is still taken off after the day it was due. It is late when it is
+// missing, and only held back while it can still be booked.
+func TestAMissedMinimumPayment(t *testing.T) {
+	for name, c := range map[string]struct {
+		due, late, open int
+		needs           []string
+	}{"missed": {10, 1, 0, []string{"billLate visa"}}, "it can still arrive": {16, 0, 1, nil}} {
+		f, api := sample(t)
+		card := account("visa", "USD", -90000)
+		card.Type, card.Class, card.DueDayOfMonth, card.MinPayment = domain.TypeCreditCard, domain.ClassLiability, c.due, usd(3500)
+		kerneltest.Seed(t, f, kernel.Accounts, card)
+		kerneltest.Seed(t, f, kernel.Transactions,
+			domain.Transaction{ID: "in", Desc: "Payment", AccountID: "visa", TransferAccountID: "checking", TransferGroupID: "p", Date: on(2, 9), Amount: usd(3500)},
+			domain.Transaction{ID: "out", Desc: "Payment", AccountID: "checking", TransferAccountID: "visa", TransferGroupID: "p", Date: on(2, 9), Amount: usd(-3500)})
+		page := home(t, api, "", dashboard.TileBills)
+		s, line := page.Spendable, page.Cash
+		if s.LateCount != c.late || s.BillCount != c.open || s.Late.Amount.Amount+s.Bills.Amount.Amount != 3500 || page.Late.Count != c.late || page.Tiles.Bills.Total != c.open {
+			t.Errorf("%s: %+v, late %+v", name, s, page.Late)
+		}
+		if len(line.Moves) != 1 || line.Moves[0].Late != (c.late == 1) || !line.Moves[0].Day.Equal(on(3, 18)) || line.Moves[0].Amount != usd(-3500) {
+			t.Errorf("%s: %+v", name, line.Moves)
+		}
+		if got := slices.DeleteFunc(kinds(page.Needs, dashboard.Wrong), func(n string) bool { return n != "billLate visa" }); !slices.Equal(got, c.needs) {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}

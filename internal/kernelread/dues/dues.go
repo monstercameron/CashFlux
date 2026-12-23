@@ -24,13 +24,16 @@ const (
 	Open State = "open"
 	// Overdue has passed, and somebody has to act.
 	Overdue State = "overdue"
+	// Waiting is the payment of a debt that has passed and is not late: nobody has entered it yet and it can
+	// still be booked, or only a part of it came in. Its money is held back like that of an open one.
+	Waiting State = "waiting"
 	// Settled is paid: marked by somebody, booked by the app or matched to a transaction.
 	Settled State = "settled"
 	// Skipped is left out by somebody: nothing is paid for it, and the next one comes as always.
 	Skipped State = "skipped"
 	// Unconfirmed has passed without a payment that the app knows of, and nobody has to act: the
-	// biller collects it, it is a minimum payment that a larger one may have covered, or it is from
-	// before the first due date that somebody is asked about.
+	// biller collects it, it is the payment of a debt and the records do not say that one is missing, or
+	// it is from before the first due date that somebody is asked about.
 	Unconfirmed State = "unconfirmed"
 	// Entered is no due date but a transaction that is already entered for a later day.
 	Entered State = "entered"
@@ -58,6 +61,9 @@ type Due struct {
 	// OutsideCash is set when that is not one of the household's cash accounts: a subscription charged
 	// to a card moves the card on its day, and cash when the card is paid.
 	OutsideCash bool
+	// Whole is what was asked for, above zero, when a part of the payment of a debt came in after its day
+	// had passed; nil otherwise.
+	Whole *money.Money
 	// Missed counts later due dates that have passed and are open too. Only the first one is listed.
 	Missed int
 	// TransactionID is the payment, when one is matched, Paid its amount and PaidOn its day. A

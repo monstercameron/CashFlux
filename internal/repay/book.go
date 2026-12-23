@@ -45,7 +45,7 @@ type Book struct {
 func NewBook(account domain.Account, rows []domain.Transaction, now time.Time) *Book {
 	b := &Book{Account: account, convention: reconcile.ConventionFor(account)}
 	if !account.BalanceAsOf.IsZero() {
-		b.Confirmed = dateutil.CalendarDayUTC(account.BalanceAsOf.In(now.Location()))
+		b.Confirmed = dateutil.RecordedDay(account.BalanceAsOf, now)
 	}
 	for _, match := range account.Reconciliations {
 		if through := dateutil.CalendarDayUTC(match.Through()); through.After(b.Confirmed) {

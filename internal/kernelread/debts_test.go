@@ -140,6 +140,13 @@ func TestCheckedAndIncludes(t *testing.T) {
 	if day, _ := debts.Checked(a); !day.IsZero() {
 		t.Errorf("never: %v", day)
 	}
+	// A stored day is no moment: west of Greenwich the balance was confirmed a day too early.
+	a.BalanceAsOf = june(19)
+	f := debtHousehold(t, a)
+	f.Clock.Set(time.Date(2026, 6, 20, 12, 0, 0, 0, time.FixedZone("UTC-5", -5*60*60)))
+	if day, _ := readDebts(t, f).Checked(a); !day.Equal(june(19)) {
+		t.Errorf("west of Greenwich: %v", day)
+	}
 	if kernelread.Includes(a) != 0 {
 		t.Error("nothing is included")
 	}

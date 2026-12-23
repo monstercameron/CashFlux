@@ -115,6 +115,73 @@ func agree(t *testing.T, app *appstate.App, host *Host, why string) (done, open 
 	return done, open
 }
 
+// agreeOnMissed asks every page that lists bills about the last payment day of each debt, when nobody has
+// dealt with it (#765), and returns how many are late and how many are waited for. All of them have to say
+// the same.
+func agreeOnMissed(t *testing.T, app *appstate.App, host *Host, why string) (late, waiting int) {
+	t.Helper()
+	ctx, now := t.Context(), dateutil.CalendarDayUTC(app.ClockNow())
+	coming, err := host.Recurring.Page(ctx, recurring.View{From: now.AddDate(0, 0, -40), To: now})
+	if err != nil {
+		t.Fatalf("%s: bills: %v", why, err)
+	}
+	cash, err := host.Planning.Cash(ctx, 30)
+	if err != nil {
+		t.Fatalf("%s: planning: %v", why, err)
+	}
+	home, err := host.Dashboard.Page(ctx, dashboard.View{})
+	if err != nil {
+		t.Fatalf("%s: home: %v", why, err)
+	}
+	for _, account := range app.Accounts() {
+		if account.Class != domain.ClassLiability || account.DueDayOfMonth <= 0 {
+			continue
+		}
+		behind := func(d recurring.Due) bool {
+			return d.DebtID == account.ID && d.ItemID == "" && d.Day.Before(now) && (d.State == recurring.Overdue || d.State == recurring.Waiting)
+		}
+		says, state := map[string][]int64{"the calendar": nil, "Planning": nil, "Bills": nil, "Home": nil}, recurring.DueState("")
+		for _, d := range coming.Agenda.Dues {
+			if behind(d) {
+				says["the calendar"], state = append(says["the calendar"], d.Amount.Amount), d.State
+			}
+		}
+		for _, stretch := range coming.Ahead {
+			for _, d := range stretch.Dues {
+				if behind(d) {
+					says["Bills"] = append(says["Bills"], d.Amount.Amount)
+				}
+			}
+		}
+		for _, move := range cash.Moves {
+			if move.ItemID == account.ID && move.Overdue {
+				says["Planning"] = append(says["Planning"], move.Amount.Amount)
+			}
+		}
+		dueToday := bills.NextDue(account.DueDayOfMonth, now).Equal(now)
+		for _, move := range home.Cash.Moves {
+			if move.RecordID == account.ID && move.Day.Equal(now) && !dueToday {
+				says["Home"] = append(says["Home"], move.Amount.Amount)
+				if move.Late != (state == recurring.Overdue) {
+					t.Errorf("%s: %s is %s for Bills, and late for Home: %v", why, account.Name, state, move.Late)
+				}
+			}
+		}
+		for name, amounts := range says {
+			if len(amounts) > 1 || !slices.Equal(amounts, says["Bills"]) {
+				t.Errorf("%s: %s, of the last payment day are open: %v (%s differs)", why, account.Name, says, name)
+			}
+		}
+		switch state {
+		case recurring.Overdue:
+			late++
+		case recurring.Waiting:
+			waiting++
+		}
+	}
+	return late, waiting
+}
+
 // leftOver is the most that the other debts leave of their minimums in a month, because less than that is
 // owed on them. The plan gives it to one of the others.
 func leftOver(accounts []domain.Account, plan debt.Page, id string) int64 {
@@ -195,6 +262,7 @@ func TestThePaymentDaysOfTheSample(t *testing.T) {
 			}
 		}
 		d, o := agree(t, app, host, fmt.Sprint("due on the ", day))
+		agreeOnMissed(t, app, host, fmt.Sprint("due on the ", day))
 		done, open = done+d, open+o
 	}
 	if done == 0 || open == 0 {
@@ -266,16 +334,21 @@ func TestTheBillComesBackWithoutItsPayment(t *testing.T) {
 // the statement, a purchase or a refund for the same amount, bills marked as paid or skipped, items that
 // stand for a debt and post themselves or not, and debts that are alike.
 func TestThePaymentDaysOfRandomHouseholds(t *testing.T) {
-	done, open := 0, 0
+	done, open, late, waiting := 0, 0, 0, 0
 	for seed := range uint64(60) {
 		app, host := emptyHost(t)
 		randomDebts(t, app, host, rand.New(rand.NewPCG(seed, 7)))
 		d, o := agree(t, app, host, fmt.Sprint("household ", seed))
-		done, open = done+d, open+o
+		l, w := agreeOnMissed(t, app, host, fmt.Sprint("household ", seed))
+		done, open, late, waiting = done+d, open+o, late+l, waiting+w
 	}
 	if done < 20 || open < 20 {
 		t.Errorf("%d are done and %d open: too few of one side", done, open)
 	}
+	if late < 5 || waiting < 5 {
+		t.Errorf("%d are late and %d waited for: too few of one side", late, waiting)
+	}
+	t.Logf("%d are done and %d open; of the day before, %d are late and %d waited for", done, open, late, waiting)
 }
 
 func randomDebts(t *testing.T, app *appstate.App, host *Host, r *rand.Rand) {
@@ -314,6 +387,11 @@ func randomDebts(t *testing.T, app *appstate.App, host *Host, r *rand.Rand) {
 			from := []string{"checking", "checking", ""}[r.IntN(3)]
 			must(app.PutRecurring(domain.Recurring{ID: fmt.Sprint("pay ", 2-i), Label: "Payment " + id, AccountID: from,
 				Amount: money.New(-least, "USD"), Cadence: domain.CadenceMonthly, NextDue: due, Autopost: r.IntN(3) == 0, Autopay: r.IntN(4) == 0}))
+		}
+		if r.IntN(2) == 0 {
+			// The debt was paid before, so a payment that does not come is missing.
+			_, _, err := app.CreateTransferPair(appstate.TransferParams{FromAccountID: "checking", ToAccountID: id, AmountMinor: least, Date: now.AddDate(0, 0, -75), Desc: "Payment"})
+			must(err)
 		}
 		for range r.IntN(4) {
 			amount, on := []int64{least, least, least / 2, 20_00, 400_00}[r.IntN(5)], now.AddDate(0, 0, -r.IntN(50))

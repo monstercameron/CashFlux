@@ -22,6 +22,8 @@ type dueBill struct {
 	Bill
 	missed int
 	byHand bool
+	// waiting is a payment whose day has passed and that is not late: see bills.Bill.
+	waiting bool
 }
 
 // recurringInView returns the repeating payments of the accounts in view and those without an
@@ -51,13 +53,16 @@ func (f *facts) outstanding(until time.Time) ([]dueBill, error) {
 	if unpaid, err = bills.Left(unpaid, payable.Rest); err != nil {
 		return nil, err
 	}
+	if unpaid, err = bills.WithBehind(unpaid, f.accounts, payable.Behind); err != nil {
+		return nil, err
+	}
 	collected := map[string]bool{}
 	for _, item := range recurring {
 		collected[bills.RecurringBill(item.ID)] = item.Autopay || item.Autopost
 	}
 	out := make([]dueBill, len(unpaid))
 	for i, bill := range unpaid {
-		out[i] = dueBill{Bill: billRow(bill), missed: bill.Missed, byHand: !collected[bill.AccountID]}
+		out[i] = dueBill{Bill: billRow(bill), missed: bill.Missed, byHand: !collected[bill.AccountID], waiting: bill.Waiting}
 	}
 	return out, nil
 }
@@ -94,7 +99,7 @@ func (f *facts) late() (Late, error) {
 	}
 	var amounts []money.Money
 	for _, bill := range due {
-		if bill.Days < 0 {
+		if bill.Days < 0 && !bill.waiting {
 			amounts = append(amounts, bill.Amount)
 		}
 	}

@@ -73,6 +73,8 @@ type Data struct {
 	Settled bills.Settled
 	// Rest knows what is left of a bill that was paid in part. Without it each counts in full.
 	Rest bills.Rest
+	// Behind knows the payments of debts that were due and are open. Without it there are none.
+	Behind bills.Behind
 	// Categories are the household's category tree — needed by variables that
 	// evaluate budgets with sub-category rollup (the health_* factor atoms).
 	Categories  []domain.Category
@@ -523,7 +525,7 @@ func recordAtoms(d Data) map[string]float64 {
 	// Computed once (from the shared balance map) and threaded into
 	// addBillsSmartVars/addReportsVars below.
 	household := safespend.Household{
-		Accounts: d.Accounts, Transactions: d.Transactions, Recurring: d.Recurring, Settled: d.Settled, Rest: d.Rest,
+		Accounts: d.Accounts, Transactions: d.Transactions, Recurring: d.Recurring, Settled: d.Settled, Rest: d.Rest, Behind: d.Behind,
 		Goals: d.Goals, Earmarks: d.Earmarks, Keep: d.Keep, Rates: checkedRates, Today: d.Now, Balances: bals,
 	}
 	spendable := spendableOf(household, balancesErr)

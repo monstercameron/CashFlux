@@ -80,7 +80,7 @@ func (b register) rows(list []dues.Due, f dues.Forecast) ([]Due, error) {
 	}
 	left := b.left(f)
 	for i := range out {
-		if last := i+1 == len(out) || !out[i+1].Day.Equal(out[i].Day); last && out[i].State != Overdue {
+		if last := i+1 == len(out) || !out[i+1].Day.Equal(out[i].Day); last && out[i].State != Overdue && out[i].State != Waiting {
 			out[i].Left = left[out[i].Day]
 		}
 	}
@@ -110,7 +110,7 @@ func (b register) row(d dues.Due) (Due, error) {
 	account, known := b.Account(d.AccountID)
 	out := Due{Due: d, Account: account.Name, Dearer: item.Risen > 0}
 	out.Matched = d.TransactionID != "" && b.Matched[billmatch.Key(d.ItemID, d.Named())] == d.TransactionID
-	if d.State == Open || d.State == Overdue {
+	if d.State == Open || d.State == Waiting || d.State == Overdue {
 		switch {
 		case d.ItemID == "":
 			out.Way = PayTransfer
@@ -120,7 +120,7 @@ func (b register) row(d dues.Due) (Due, error) {
 			out.Way = PayAsk
 		}
 		byHand := !d.PaidByBiller && !d.PostsItself
-		out.Ask = d.BillID != "" && (d.State == Overdue || byHand && !d.Day.After(b.Today.AddDate(0, 0, askDays)))
+		out.Ask = d.BillID != "" && (d.State == Overdue || byHand && d.State == Open && !d.Day.After(b.Today.AddDate(0, 0, askDays)))
 	}
 	if d.Paid == nil || d.Paid.Currency != d.Amount.Currency || d.State == Entered {
 		return out, nil

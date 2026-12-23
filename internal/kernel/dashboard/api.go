@@ -200,11 +200,13 @@ type CashDay struct {
 // CashMove is one payment of a CashLine. RecordID names the bill, as in Need.
 type CashMove struct {
 	RecordID, Name string
-	// Day is the day it is taken off: today for one that is Late.
+	// Day is the day it is taken off: today for one that was due before.
 	Day time.Time
 	// Amount is below zero, in the currency of the bill.
 	Amount money.Money
-	Late   bool
+	// Late is one that is missing. The minimum payment of a debt is not Late while it can still be
+	// booked, or when a part of it came in.
+	Late bool
 }
 
 // UnconfirmedRow is an account whose balance needs confirming.

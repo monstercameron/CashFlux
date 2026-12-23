@@ -523,3 +523,71 @@ func TestAFindingHasTheAmountsOfItsCharges(t *testing.T) {
 		t.Errorf("tracked with %v", got.Amount)
 	}
 }
+
+// #765: a minimum payment left every list the day after it was due. The loan asks for $480.00 on the 10th,
+// and it was paid in February.
+func TestAMissedMinimumPaymentIsListed(t *testing.T) {
+	paid := func(id string, on time.Time, amount int64) []domain.Transaction {
+		in, out := spend(id, "Loan", on, usd(amount)), spend(id+" out", "Loan", on, usd(-amount))
+		in.AccountID, in.TransferAccountID, in.TransferGroupID = "car", "chk", id
+		out.AccountID, out.TransferAccountID, out.TransferGroupID = "chk", "car", id
+		return []domain.Transaction{in, out}
+	}
+	for name, c := range map[string]struct {
+		due     int
+		part    int64
+		state   DueState
+		ask     bool
+		rest    int64
+		overdue int
+	}{
+		"missed":               {10, 0, Overdue, true, 48000, 1},
+		"it can still arrive":  {16, 0, Waiting, false, 48000, 0},
+		"a part of it arrived": {10, 18000, Waiting, false, 30000, 0},
+	} {
+		f, api := setup(t)
+		mustDo(t, f, func(tx *kernel.Tx) error {
+			loan, err := kernel.Require(tx, kernel.Accounts, "car")
+			if err != nil {
+				return err
+			}
+			loan.DueDayOfMonth = c.due
+			return kernel.Put(tx, kernel.Accounts, loan)
+		})
+		kerneltest.Seed(t, f, kernel.Transactions, spend("start", "Start", day(1, 1), usd(900000)))
+		kerneltest.Seed(t, f, kernel.Transactions, paid("february", day(2, 9), 48000)...)
+		if c.part > 0 {
+			kerneltest.Seed(t, f, kernel.Transactions, paid("part", day(3, 9), c.part)...)
+		}
+		page := pageOf(t, api, View{})
+		first := page.Ahead[0].Dues[0]
+		if first.DebtID != "car" || !first.Day.Equal(day(3, c.due)) || first.State != c.state || first.Ask != c.ask || first.Way != PayTransfer ||
+			first.Amount != usd(-c.rest) || first.Left != nil || (first.Whole != nil) != (c.part > 0) || len(page.Overdue) != c.overdue {
+			t.Errorf("%s: %+v, %d late", name, first, len(page.Overdue))
+		}
+		if len(page.Items) != 1 || page.Items[0].Amount != usd(-48000) || page.Out.Month.Amount != usd(48000) {
+			t.Errorf("%s: by month %+v, items %+v", name, page.Out.Month, page.Items)
+		}
+		agenda, err := agendaOf(t, api, day(3, 1), day(3, 31))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(agenda.Dues) != 1 || agenda.Dues[0].State != c.state || agenda.ToPay.Amount != usd(c.rest) {
+			t.Errorf("%s: March has %+v, %v to pay", name, agenda.Dues, agenda.ToPay.Amount)
+		}
+		one, err := api.Item(t.Context(), "car")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if one.Bill == nil || !one.Bill.Day.Equal(day(3, c.due)) || one.Bill.State != c.state {
+			t.Errorf("%s: the page of the loan has %+v", name, one.Bill)
+		}
+		// Marking it takes it off, and the next one comes.
+		if _, err := api.MarkPaid(t.Context(), "car", day(3, c.due)); err != nil {
+			t.Fatal(err)
+		}
+		if page = pageOf(t, api, View{}); len(page.Overdue) != 0 || !page.Ahead[0].Dues[0].Day.Equal(day(4, c.due)) {
+			t.Errorf("%s: after it was marked %+v", name, page.Ahead)
+		}
+	}
+}

@@ -57,6 +57,7 @@ const Tight
 const TwiceAYear
 const Unconfirmed
 const Unlikely
+const Waiting
 func (f Found) Charge(id string) Charge
 func (i Item) InUse() bool
 func Invariants() []kernel.Hook

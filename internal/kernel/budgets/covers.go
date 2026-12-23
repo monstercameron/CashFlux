@@ -152,7 +152,7 @@ func (c calendar) formulas(r kernel.Reader) (coverformula.Context, error) {
 		func() (err error) { data.Molecules, err = kernel.List(r, kernel.Molecules); return },
 		func() error {
 			payable, err := kernelread.Payable(r, c.now)
-			data.Settled, data.Rest = payable.Settled, payable.Rest
+			data.Settled, data.Rest, data.Behind = payable.Settled, payable.Rest, payable.Behind
 			return err
 		},
 		func() (err error) { data.Keep, err = kernelread.AmountToKeep(r, c.rates); return },

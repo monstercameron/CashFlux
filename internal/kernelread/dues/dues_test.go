@@ -343,3 +343,64 @@ func TestABookedPaymentIsKnown(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+// #765: the minimum payment of a debt was on no list from the day after it was due. The card asks for
+// $25.00 on the 10th.
+func TestAMinimumPaymentThatIsBehind(t *testing.T) {
+	setUp := func(due int, paid ...domain.Transaction) *kerneltest.Fixture {
+		f := home(t)
+		card := account("card", domain.TypeCreditCard, usd(-30000))
+		card.DueDayOfMonth, card.MinPayment = due, usd(2500)
+		kerneltest.Seed(t, f, kernel.Accounts, card)
+		for _, one := range append(paid, domain.Transaction{ID: "before", Date: day(2, 5), Amount: usd(2500)}) {
+			one.AccountID, one.TransferAccountID, one.TransferGroupID = "card", "chk", one.ID
+			back := one
+			back.ID, back.AccountID, back.TransferAccountID, back.Amount = one.ID+" out", "chk", "card", usd(-one.Amount.Amount)
+			kerneltest.Seed(t, f, kernel.Transactions, one, back)
+		}
+		return f
+	}
+	part := domain.Transaction{ID: "part", Date: day(3, 9), Amount: usd(1000)}
+	for name, c := range map[string]struct {
+		due         int
+		paid        []domain.Transaction
+		first, next string
+		whole       *money.Money
+		end         int64
+	}{
+		"missed":              {10, nil, "03-10 The card overdue -2500", "04-10 The card open -2500", nil, 250000 - 3*2500},
+		"it can still arrive": {15, nil, "03-15 The card waiting -2500", "04-15 The card open -2500", nil, 250000 - 3*2500},
+		"a part was paid":     {10, []domain.Transaction{part}, "03-10 The card waiting -1500", "04-10 The card open -2500", new(usd(2500)), 250000 - 3*2500},
+	} {
+		f := setUp(c.due, c.paid...)
+		got := forecast(t, f, day(4, 17))
+		same(t, name, got.Events, c.first, c.next)
+		if got.End != usd(c.end) {
+			t.Errorf("%s: %v are left at the end, want %d", name, got.End, c.end)
+		}
+		all := with(t, f, func(b dues.Book) ([]dues.Due, error) { return b.Between(day(3, 1), day(4, 17)) })
+		same(t, name+", listed", all, c.first, c.next)
+		for _, d := range []dues.Due{got.Events[0], all[0]} {
+			if d.DebtID != "card" || (d.Whole == nil) != (c.whole == nil) || c.whole != nil && *d.Whole != *c.whole {
+				t.Errorf("%s: %+v", name, d)
+			}
+		}
+		// What is left of one month is not what the card costs by month.
+		least := with(t, f, func(b dues.Book) ([]dues.Due, error) { return b.Minimums() })
+		if len(least) != 1 || least[0].Amount != usd(-2500) || *least[0].Value != usd(-2500) {
+			t.Errorf("%s: by month %+v", name, least)
+		}
+	}
+	// Less is owed than the minimum. That is no part of it that came in.
+	f := setUp(15)
+	card := account("card", domain.TypeCreditCard, usd(-3500))
+	card.DueDayOfMonth, card.MinPayment = 15, usd(2500)
+	kerneltest.Seed(t, f, kernel.Accounts, card)
+	if got := forecast(t, f, day(3, 31)).Events; len(got) != 1 || got[0].State != dues.Waiting || got[0].Amount != usd(-1000) || got[0].Whole != nil {
+		t.Errorf("little is owed: %+v", got)
+	}
+	f = setUp(10, part, domain.Transaction{ID: "rest", Date: day(3, 17), Amount: usd(1500)})
+	same(t, "paid late", forecast(t, f, day(4, 9)).Events)
+	all := with(t, f, func(b dues.Book) ([]dues.Due, error) { return b.Between(day(3, 1), day(4, 9)) })
+	same(t, "paid late, listed", all, "03-10 The card unconfirmed -2500")
+}

@@ -34,6 +34,8 @@ type Household struct {
 	Settled bills.Settled
 	// Rest knows what is left of a bill that was paid in part. Without it each counts in full.
 	Rest bills.Rest
+	// Behind knows the payments of debts that were due and are open. Without it there are none.
+	Behind bills.Behind
 	// Keep is the cash that the household wants to have at all times. The zero value is none. One without a
 	// currency was saved before the household chose its own, and is in that of Rates.
 	Keep  money.Money
@@ -94,8 +96,24 @@ func (h Household) Owed() (Owed, error) {
 	if owed.Late, err = bills.Left(owed.Late, h.Rest); err != nil {
 		return Owed{}, err
 	}
-	owed.Open, err = bills.Left(owed.Open, h.Rest)
-	return owed, err
+	if owed.Open, err = bills.Left(owed.Open, h.Rest); err != nil {
+		return Owed{}, err
+	}
+	behind, err := bills.WithBehind(nil, h.Accounts, h.Behind)
+	if err != nil {
+		return Owed{}, err
+	}
+	var late, waiting []bills.Bill
+	for _, bill := range behind {
+		if bill.Waiting {
+			waiting = append(waiting, bill)
+		} else {
+			late = append(late, bill)
+		}
+	}
+	owed.Late = bills.Sorted(owed.Late, late)
+	owed.Open = slices.Concat(waiting, owed.Open)
+	return owed, nil
 }
 
 // Aside returns what is set aside for goals in the accounts of Cash, whoever owns the goal, and for

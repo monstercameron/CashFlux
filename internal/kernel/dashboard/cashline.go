@@ -84,8 +84,8 @@ func (c *CashLine) pay(f *facts, balance money.Money, bill bills.Bill) (money.Mo
 	if err != nil {
 		return balance, err
 	}
-	move := CashMove{RecordID: bill.AccountID, Name: bill.Name, Day: bill.DueDate, Amount: amount, Late: bill.DaysUntil < 0}
-	if move.Late {
+	move := CashMove{RecordID: bill.AccountID, Name: bill.Name, Day: bill.DueDate, Amount: amount, Late: bill.DaysUntil < 0 && !bill.Waiting}
+	if bill.DaysUntil < 0 {
 		move.Day = f.today
 	}
 	c.Moves = append(c.Moves, move)

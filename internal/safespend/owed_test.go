@@ -92,3 +92,33 @@ func lateInTheSample(t *testing.T, today time.Time) {
 		t.Errorf("on %s: %+v, %v", today.Format(time.DateOnly), got, err)
 	}
 }
+
+// A minimum payment whose day has passed is still taken off (#765): one that is missing as late, and one
+// that can still be booked, or of which a part came in, as a bill.
+func TestThePaymentsOfDebtsThatAreBehind(t *testing.T) {
+	behind := []bills.Bill{
+		{AccountID: "visa", Amount: money.New(2000, "USD"), DueDate: march(9), DaysUntil: -9},
+		{AccountID: "loan", Amount: money.New(500, "USD"), DueDate: march(15), DaysUntil: -3, Waiting: true},
+	}
+	h := Household{Today: march(18), Settled: func(string, time.Time) (bool, error) { return false, nil },
+		Recurring: []domain.Recurring{
+			{ID: "late", Label: "late", Amount: money.New(-1000, "USD"), Cadence: domain.CadenceMonthly, NextDue: march(12)},
+			{ID: "rent", Label: "rent", Amount: money.New(-9000, "USD"), Cadence: domain.CadenceMonthly, NextDue: march(30)}},
+		Behind: func([]domain.Account) ([]bills.Bill, error) { return behind, nil }}
+	owed, err := h.Owed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, bill := range owed.All() {
+		got = append(got, bill.AccountID)
+	}
+	if want := []string{"visa", "recurring:late", "loan", "recurring:rent"}; len(owed.Late) != 2 || !slices.Equal(got, want) {
+		t.Errorf("%d are late of %q, want 2 of %q", len(owed.Late), got, want)
+	}
+	broken := errors.New("unreadable")
+	h.Behind = func([]domain.Account) ([]bills.Bill, error) { return nil, broken }
+	if _, err := h.Owed(); !errors.Is(err, broken) {
+		t.Error(err)
+	}
+}

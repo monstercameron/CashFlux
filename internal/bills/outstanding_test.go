@@ -66,3 +66,24 @@ func TestOutstanding(t *testing.T) {
 		}
 	}
 }
+
+// What is open of debts goes between the other bills, by day.
+func TestWithBehind(t *testing.T) {
+	day := func(d int) time.Time { return time.Date(2026, time.March, d, 0, 0, 0, 0, time.UTC) }
+	list := []Bill{{AccountID: "a", DueDate: day(3)}, {AccountID: "b", DueDate: day(20)}}
+	accounts := []domain.Account{{ID: "card"}}
+	behind := func(asked []domain.Account) ([]Bill, error) {
+		return []Bill{{AccountID: asked[0].ID, DueDate: day(10), Waiting: true}}, nil
+	}
+	got, err := WithBehind(list, accounts, behind)
+	if err != nil || len(got) != 3 || got[0].AccountID != "a" || got[1].AccountID != "card" || !got[1].Waiting || got[2].AccountID != "b" {
+		t.Errorf("%+v, %v", got, err)
+	}
+	if got, err := WithBehind(list, accounts, nil); err != nil || len(got) != 2 {
+		t.Errorf("%+v, %v", got, err)
+	}
+	broken := errors.New("unreadable")
+	if _, err := WithBehind(list, accounts, func([]domain.Account) ([]Bill, error) { return nil, broken }); !errors.Is(err, broken) {
+		t.Error(err)
+	}
+}

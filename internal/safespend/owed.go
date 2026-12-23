@@ -17,7 +17,8 @@ type Owed struct {
 	// Late are those whose day has passed. An item that is behind is listed once, however many due
 	// dates it missed; bills.Outstanding says why.
 	Late []bills.Bill
-	// Open are due from today until the last day of the month, every due date by itself.
+	// Open are due from today until the last day of the month, every due date by itself. Before them are the
+	// payments of debts whose day has passed and that are not late yet; see bills.Bill.Waiting.
 	Open []bills.Bill
 }
 

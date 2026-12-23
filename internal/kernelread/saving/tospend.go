@@ -65,7 +65,7 @@ func (b Book) ToSpend(view View) (ToSpend, error) {
 		Accounts:     slices.DeleteFunc(slices.Clone(b.Accounts), func(a domain.Account) bool { return !inView(a.ID) }),
 		Transactions: b.Transactions,
 		Recurring:    slices.DeleteFunc(slices.Clone(b.Items), func(i domain.Recurring) bool { return i.AccountID != "" && !inView(i.AccountID) }),
-		Goals:        b.All, Asks: view.Goal, Earmarks: b.decided, Settled: b.Settled, Rest: b.Rest, Rates: b.Rates, Today: b.Today,
+		Goals:        b.All, Asks: view.Goal, Earmarks: b.decided, Settled: b.Settled, Rest: b.Rest, Behind: b.Behind, Rates: b.Rates, Today: b.Today,
 	}
 	out := ToSpend{Until: safespend.Until(b.Today), Lacking: money.Zero(b.Rates.Base)}
 	var err error

@@ -40,6 +40,11 @@ type Bill struct {
 	// Missed counts the due dates between DueDate and today that nobody has dealt with either. Only
 	// Outstanding sets it.
 	Missed int
+	// Waiting is set for the payment of a debt whose day has passed and that is not late: it can still be
+	// booked, or a part of it came in. Only Behind sets it.
+	Waiting bool
+	// Part means that a part of it came in, and Amount is the rest.
+	Part bool
 	// AnchorAccountID is set by DedupeObligations when this bill absorbed the
 	// liability-statement bill for the SAME real payment: it names the liability
 	// account the payment settles, so a surface can still offer the account

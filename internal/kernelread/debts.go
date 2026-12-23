@@ -185,7 +185,7 @@ func (d *Debts) HasBill(account domain.Account) bool {
 // is too long ago.
 func (d *Debts) Checked(account domain.Account) (day time.Time, old bool) {
 	if !account.BalanceAsOf.IsZero() {
-		day = dateutil.CalendarDayUTC(account.BalanceAsOf.In(d.Now.Location()))
+		day = dateutil.RecordedDay(account.BalanceAsOf, d.Now)
 	}
 	return day, accountkind.Confirmable(account) && freshness.IsStale(account, d.windows, d.Now)
 }

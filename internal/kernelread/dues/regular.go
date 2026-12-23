@@ -60,7 +60,8 @@ func (b Book) Worth(amount money.Money, cadence domain.RecurringCadence) (month,
 	return &twelfth, year, err
 }
 
-// Minimums returns the next minimum payment of every debt that has one and that no item pays.
+// Minimums returns the first open minimum payment of every debt that has one and that no item pays, with
+// the whole minimum: what is left of this month's payment is not what the debt costs by month.
 func (b Book) Minimums() ([]Due, error) {
 	ahead, err := b.Ahead(b.Today.AddDate(0, 0, Longest))
 	if err != nil {
@@ -71,6 +72,12 @@ func (b Book) Minimums() ([]Due, error) {
 	for _, d := range ahead {
 		if d.ItemID == "" && d.DebtID != "" && !seen[d.DebtID] {
 			seen[d.DebtID] = true
+			if d.Amount, err = b.accounts[d.DebtID].MinPayment.Abs().NegChecked(); err != nil {
+				return nil, err
+			}
+			if d.Value, err = b.Value(d.Amount); err != nil {
+				return nil, err
+			}
 			out = append(out, d)
 		}
 	}
