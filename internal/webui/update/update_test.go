@@ -133,6 +133,7 @@ func TestABuildThatIsNoReleaseAsksForNothing(t *testing.T) {
 
 func TestItLooksAgainOnlyAfterAWhile(t *testing.T) {
 	b := newBrowser(t, "1")
+	b.now = time.Date(2026, 12, 23, 14, 0, 0, 0, time.UTC)
 	w := b.open("1")
 	w.Look(b.ctx)
 	b.now = b.now.Add(time.Minute - time.Second)
@@ -145,6 +146,44 @@ func TestItLooksAgainOnlyAfterAWhile(t *testing.T) {
 	if b.asked != 2 {
 		t.Errorf("it asked %d times after a minute, want 2", b.asked)
 	}
+}
+
+func TestLookAgainWhenTheClockMovesBack(t *testing.T) {
+	t.Run("before any look with zero clock", func(t *testing.T) {
+		b := newBrowser(t, "1")
+		w := b.open("1")
+		w.LookAgain(b.ctx, time.Minute)
+		if b.asked != 1 {
+			t.Errorf("it asked %d times on first LookAgain, want 1", b.asked)
+		}
+	})
+
+	t.Run("after clock set back", func(t *testing.T) {
+		b := newBrowser(t, "1")
+		b.now = time.Date(2026, 12, 23, 14, 0, 0, 0, time.UTC)
+		w := b.open("1")
+		w.Look(b.ctx)
+		if b.asked != 1 {
+			t.Fatalf("it asked %d times initially, want 1", b.asked)
+		}
+		// Clock moves back by an hour; LookAgain must not stay stuck waiting for 14:01.
+		b.now = b.now.Add(-time.Hour)
+		w.LookAgain(b.ctx, time.Minute)
+		if b.asked != 2 {
+			t.Errorf("it asked %d times after clock set back, want 2", b.asked)
+		}
+		// Within a minute of the new time it waits again.
+		b.now = b.now.Add(30 * time.Second)
+		w.LookAgain(b.ctx, time.Minute)
+		if b.asked != 2 {
+			t.Errorf("it asked %d times 30s after the check, want 2", b.asked)
+		}
+		b.now = b.now.Add(30 * time.Second)
+		w.LookAgain(b.ctx, time.Minute)
+		if b.asked != 3 {
+			t.Errorf("it asked %d times 1m after the check, want 3", b.asked)
+		}
+	})
 }
 
 func TestWhenANewVersionIsReady(t *testing.T) {
@@ -353,4 +392,141 @@ func TestTheMessage(t *testing.T) {
 	if w.loaded.Load() != 0 || !strings.Contains(s.Text(), "The page") {
 		t.Errorf("the page was loaded %d times and says %q", w.loaded.Load(), s.Text())
 	}
+}
+
+func TestUpdateFailureScenarios(t *testing.T) {
+	t.Run("typing starts during takeover", func(t *testing.T) {
+		b := newBrowser(t, "2")
+		b.stores(t, "1", true)
+		b.stores(t, "2", false)
+		w := b.open("1")
+		w.Alone = func(_ context.Context, do func()) error {
+			do()
+			w.typing.Store(true)
+			return nil
+		}
+		w.Look(b.ctx)
+		w.Update(b.ctx)
+		w.held(t, update.HeldTyping, 0)
+	})
+
+	t.Run("save fails after edit during takeover", func(t *testing.T) {
+		b := newBrowser(t, "2")
+		b.stores(t, "1", true)
+		b.stores(t, "2", false)
+		w := b.open("1")
+		w.Alone = func(_ context.Context, do func()) error {
+			do()
+			w.unsaved.Store(true)
+			w.broken.Store(true)
+			return nil
+		}
+		w.Look(b.ctx)
+		w.Update(b.ctx)
+		w.held(t, update.HeldUnsaved, 0)
+	})
+
+	t.Run("lock interrupted during takeover", func(t *testing.T) {
+		b := newBrowser(t, "2")
+		b.stores(t, "1", true)
+		b.stores(t, "2", false)
+		w := b.open("1")
+		w.Alone = func(context.Context, func()) error { return errors.New("lock lost") }
+		w.Look(b.ctx)
+		w.Update(b.ctx)
+		w.held(t, update.HeldFailed, 0)
+		if got := b.chosen(t); got != "cashflux-web-1" {
+			t.Errorf("windows get %q, want cashflux-web-1", got)
+		}
+	})
+
+	t.Run("context cancelled while waiting for old worker", func(t *testing.T) {
+		b := newBrowser(t, "old")
+		b.stores(t, "1", true)
+		b.put(t, "cashflux-fav1-old", "/index.html", "")
+		b.worker.TriggerUpdateAvailable()
+		w := b.open("1")
+		w.Patience = time.Second
+		w.Look(b.ctx)
+		ctx, cancel := context.WithCancel(b.ctx)
+		go func() {
+			for !b.worker.UpdateApplied() {
+				time.Sleep(time.Millisecond)
+			}
+			cancel()
+		}()
+		w.Update(ctx)
+		w.held(t, update.HeldFailed, 0)
+	})
+
+	t.Run("stale asked and broken before are cleaned on takeover", func(t *testing.T) {
+		b := newBrowser(t, "2")
+		b.stores(t, "1", true)
+		b.stores(t, "2", false)
+		b.put(t, note, "/asked", "cashflux-web-9")
+		b.put(t, note, "/before", "cashflux-web-0") // no /whole store for 0
+		w := b.open("1")
+		w.Look(b.ctx)
+		w.Update(b.ctx)
+		w.held(t, "", 1)
+		if got := b.noted(t, "/asked"); got != "" {
+			t.Errorf("/asked = %q, want empty", got)
+		}
+		if got := b.noted(t, "/before"); got != "cashflux-web-1" {
+			t.Errorf("/before = %q, want cashflux-web-1", got)
+		}
+	})
+
+	t.Run("second window reloads offline after first window agreed", func(t *testing.T) {
+		b := newBrowser(t, "2")
+		b.stores(t, "1", true)
+		b.stores(t, "2", false)
+		w1, w2 := b.open("1"), b.open("1")
+		w1.Listen(b.ctx)
+		w2.Listen(b.ctx)
+		w1.Look(b.ctx)
+		w1.Update(b.ctx)
+		w1.held(t, "", 1)
+
+		// Network goes away; window 2 saves its edits and follows to version 2.
+		b.served = ""
+		w2.unsaved.Store(true)
+		w2.Look(b.ctx)
+		if !w2.Status(rx.Untracked()).Ready {
+			t.Fatal("window 2 does not see the chosen version")
+		}
+		w2.Update(b.ctx)
+		w2.held(t, "", 1)
+		if w2.saved.Load() != 1 {
+			t.Errorf("window 2 saved %d times, want 1", w2.saved.Load())
+		}
+	})
+
+	t.Run("concurrent update calls on one window run once", func(t *testing.T) {
+		b := newBrowser(t, "2")
+		b.stores(t, "1", true)
+		b.stores(t, "2", false)
+		w := b.open("1")
+		entered, release := make(chan struct{}), make(chan struct{})
+		w.Alone = func(_ context.Context, do func()) error {
+			close(entered)
+			<-release
+			do()
+			return nil
+		}
+		w.Look(b.ctx)
+		done := make(chan struct{})
+		go func() {
+			w.Update(b.ctx)
+			close(done)
+		}()
+		<-entered
+		w.Update(b.ctx) // ignored while Busy
+		close(release)
+		<-done
+		w.held(t, "", 1)
+		if w.saved.Load() != 1 {
+			t.Errorf("saved %d times, want 1", w.saved.Load())
+		}
+	})
 }

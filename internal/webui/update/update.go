@@ -171,7 +171,8 @@ func (u *Updates) LookAgain(ctx context.Context, while time.Duration) {
 		return
 	}
 	u.mu.Lock()
-	early := u.Now().Sub(u.looked) < while
+	elapsed := u.Now().Sub(u.looked)
+	early := !u.looked.IsZero() && elapsed >= 0 && elapsed < while
 	u.mu.Unlock()
 	if !early {
 		u.Look(ctx)
