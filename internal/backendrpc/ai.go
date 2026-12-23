@@ -26,6 +26,12 @@ const (
 	MethodSyncWatchWorkspaces = "/cashflux.v1.SyncService/WatchWorkspaces"
 )
 
+// What the server says when a person has used what it allows for a day. A day begins at midnight UTC.
+const (
+	DailyRequestsReached = "daily ai request limit reached"
+	DailyTokensReached   = "daily ai token limit reached"
+)
+
 type SetKeyRequest struct {
 	Provider string `json:"provider"`
 	Key      string `json:"key"`

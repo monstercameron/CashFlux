@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/ai"
+	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -482,9 +483,9 @@ func (s *AIService) completeStreaming(ctx context.Context, up aiUpstream, onDelt
 	}
 	if !allowed {
 		if limit == "tokens" {
-			return AICompletion{}, status.Error(codes.ResourceExhausted, "daily ai token limit reached")
+			return AICompletion{}, status.Error(codes.ResourceExhausted, backendrpc.DailyTokensReached)
 		}
-		return AICompletion{}, status.Error(codes.ResourceExhausted, "daily ai request limit reached")
+		return AICompletion{}, status.Error(codes.ResourceExhausted, backendrpc.DailyRequestsReached)
 	}
 	// The slot is reserved; release it if the request never completes, so only
 	// requests that actually run keep counting against the cap.

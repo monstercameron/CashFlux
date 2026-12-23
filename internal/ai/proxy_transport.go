@@ -334,6 +334,9 @@ func reportProxyError(err error, onError func(Failure)) {
 	var rpcErr *rpcprotocol.Error
 	if errors.As(err, &rpcErr) && strings.TrimSpace(rpcErr.Message) != "" {
 		why := Failure{Message: rpcErr.Message}
+		if limit := limitMessage(rpcErr.Message, time.Now()); limit != "" {
+			why.Message = limit
+		}
 		if rpcprotocol.IsCode(err, "Unavailable") {
 			why.Cause = CauseBusy // the service of the server, because the server itself was reached
 		}
