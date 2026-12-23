@@ -67,6 +67,8 @@ type caller struct {
 	endpoint, dial string
 	mu             sync.Mutex
 	conn           *grpc.ClientConn
+	// stale is how many of the next calls the server refuses as if the credential had run out.
+	stale int
 }
 
 func (c *caller) close() {
@@ -75,27 +77,46 @@ func (c *caller) close() {
 	}
 }
 
-func (c *caller) Invoke(ctx context.Context, endpoint, token, method string, request, response any) error {
+// to returns the connection to the server, and ctx with the credential.
+func (c *caller) to(ctx context.Context, endpoint, token, method string) (context.Context, *grpc.ClientConn, error) {
 	if endpoint != c.endpoint || token == "" {
 		c.t.Errorf("%s goes to %q with a credential of %d characters", method, endpoint, len(token))
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.stale > 0 && !strings.Contains(method, "AuthService") {
+		c.stale--
+		return nil, nil, &rpcprotocol.Error{Code: "Unauthenticated", Message: "too old"}
+	}
 	if c.conn == nil {
 		conn, err := syncbridge.DialEndpoint(context.Background(), c.dial)
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
 		c.conn = conn
+	}
+	return syncbridge.WithDeviceID(syncbridge.WithBearerToken(ctx, token), "a-device"), c.conn, nil
+}
+
+func said(err error) error {
+	if err == nil || err == io.EOF {
+		return err
+	}
+	return &rpcprotocol.Error{Code: status.Code(err).String(), Message: status.Convert(err).Message()}
+}
+
+func (c *caller) Invoke(ctx context.Context, endpoint, token, method string, request, response any) error {
+	ctx, conn, err := c.to(ctx, endpoint, token, method)
+	if err != nil {
+		return err
 	}
 	in, err := json.Marshal(request)
 	if err != nil {
 		return err
 	}
 	var out json.RawMessage
-	ctx = syncbridge.WithDeviceID(syncbridge.WithBearerToken(ctx, token), "a-device")
-	if err := c.conn.Invoke(ctx, method, json.RawMessage(in), &out, grpccodec.CallOptions()...); err != nil {
-		return &rpcprotocol.Error{Code: status.Code(err).String(), Message: status.Convert(err).Message()}
+	if err := conn.Invoke(ctx, method, json.RawMessage(in), &out, grpccodec.CallOptions()...); err != nil {
+		return said(err)
 	}
 	return json.Unmarshal(out, response)
 }

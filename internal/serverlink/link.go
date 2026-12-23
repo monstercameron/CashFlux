@@ -31,15 +31,26 @@ var (
 	ErrRedirect = errors.New("serverlink: the server answered with another address, and that is not followed")
 	ErrAnswer   = errors.New("serverlink: the server gave an answer that is no use")
 	ErrUnsafe   = errors.New("serverlink: this address is not safe to send a credential to")
-	// ErrCall: files and streams of the RPC services do not go through Send yet.
-	ErrCall = errors.New("serverlink: this call carries a file or a stream")
+	// ErrCall: the request does not have the form that its method needs. Calls gives it that.
+	ErrCall = errors.New("serverlink: not the form of this call")
 )
 
 // Caller makes a call of the RPC services of a server. The client of the services worker is one, and its
 // errors are *rpcprotocol.Error when the server gave them.
 type Caller interface {
 	Invoke(ctx context.Context, endpoint, token, method string, request, response any) error
+	// These two carry a file beside the JSON, one there and one back.
+	InvokeWithBinaryRequest(ctx context.Context, endpoint, token, method string, request, response any, file []byte) error
+	InvokeWithBinaryResponse(ctx context.Context, endpoint, token, method string, request, response any) ([]byte, error)
+	// These two send the file in pieces.
+	UploadBlob(ctx context.Context, endpoint, token, method string, header, response any, file []byte) error
+	DownloadBlob(ctx context.Context, endpoint, token, method string, request any) ([]byte, error)
+	// Stream opens a stream, which ends with ctx.
+	Stream(ctx context.Context, endpoint, token, method string, request any) (Events, error)
 }
+
+// patience is how long a stream may take to say that the server refuses it.
+const patience = 2 * time.Second
 
 // Options are what a Link works with.
 type Options struct {
@@ -62,6 +73,7 @@ type Options struct {
 type Link struct {
 	Options
 	plain, cookies *http.Client
+	patience       time.Duration
 }
 
 var _ connection.Backend = (*Link)(nil)
@@ -76,7 +88,7 @@ func New(options Options) *Link {
 	}
 	stay := func(*http.Request, []*http.Request) error { return ErrRedirect }
 	return &Link{
-		Options: options,
+		Options: options, patience: patience,
 		plain:   &http.Client{Transport: options.Transport, CheckRedirect: stay},
 		cookies: &http.Client{Transport: options.Transport, CheckRedirect: stay, Jar: options.Jar},
 	}

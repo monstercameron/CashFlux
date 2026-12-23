@@ -153,6 +153,26 @@ type fails struct{ err error }
 
 func (f fails) Invoke(context.Context, string, string, string, any, any) error { return f.err }
 
+func (f fails) InvokeWithBinaryRequest(context.Context, string, string, string, any, any, []byte) error {
+	return f.err
+}
+
+func (f fails) InvokeWithBinaryResponse(context.Context, string, string, string, any, any) ([]byte, error) {
+	return nil, f.err
+}
+
+func (f fails) UploadBlob(context.Context, string, string, string, any, any, []byte) error {
+	return f.err
+}
+
+func (f fails) DownloadBlob(context.Context, string, string, string, any) ([]byte, error) {
+	return nil, f.err
+}
+
+func (f fails) Stream(context.Context, string, string, string, any) (Events, error) {
+	return nil, f.err
+}
+
 func TestWhatACallAnswers(t *testing.T) {
 	server, short := connection.Server{Address: "https://one.example"}, connection.NewSecret(secret)
 	for code, want := range map[string]struct {
@@ -183,9 +203,6 @@ func TestWhatACallAnswers(t *testing.T) {
 		if raw, _ := io.ReadAll(answer.Body); !strings.Contains(string(raw), `"reason":"WHY"`) {
 			t.Errorf("%s: %s", code, raw)
 		}
-	}
-	if _, err := New(Options{Caller: fails{}}).Send(t.Context(), server, short, connection.Request{Method: "POST", Path: backendrpc.MethodBlobSyncWatch}); err != ErrCall {
-		t.Errorf("a stream: %v", err)
 	}
 	if _, err := New(Options{}).Send(t.Context(), server, short, connection.Request{Method: "POST", Path: backendrpc.MethodBlobSyncListChanges}); err != ErrNoAnswer {
 		t.Errorf("without a worker: %v", err)

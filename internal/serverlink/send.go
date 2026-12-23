@@ -11,21 +11,12 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/kernel/connection"
 	"github.com/monstercameron/CashFlux/internal/rpcprotocol"
 )
 
 // calls is how the path of a call of the RPC services starts.
 const calls = "/cashflux."
-
-// notYet are the calls that the services worker sends as bytes and not as JSON, or little by little.
-var notYet = map[string]bool{
-	backendrpc.MethodSyncPutWorkspace: true, backendrpc.MethodSyncGetWorkspace: true, backendrpc.MethodSyncWatchWorkspaces: true,
-	backendrpc.MethodBlobSyncPutSnapshot: true, backendrpc.MethodBlobSyncGetSnapshot: true, backendrpc.MethodBlobSyncWatch: true,
-	backendrpc.MethodBlobUploadBlob: true, backendrpc.MethodBlobDownloadBlob: true,
-	backendrpc.MethodAIChatStream: true, backendrpc.MethodAIVisionStream: true,
-}
 
 // statusOf says in HTTP what a code of a call means. Any other code means that there was no answer.
 var statusOf = map[string]int{
@@ -35,8 +26,8 @@ var statusOf = map[string]int{
 	"Unimplemented": http.StatusNotImplemented, "Internal": http.StatusInternalServerError, "DataLoss": http.StatusInternalServerError,
 }
 
-// Send sends a request. The answer to a call of the RPC services has JSON: what the server returned, or
-// a rpcprotocol.Error with one of the statuses from 400.
+// Send sends a request. The answer to a call of the RPC services has what the server returned, or a
+// rpcprotocol.Error in JSON with one of the statuses from 400. Calls reads both.
 func (l *Link) Send(ctx context.Context, server connection.Server, short connection.Secret, request connection.Request) (connection.Answer, error) {
 	if strings.HasPrefix(request.Path, calls) {
 		return l.sendCall(ctx, server, short, request)
@@ -54,33 +45,26 @@ func (l *Link) Send(ctx context.Context, server connection.Server, short connect
 
 func (l *Link) sendCall(ctx context.Context, server connection.Server, short connection.Secret, request connection.Request) (connection.Answer, error) {
 	switch {
-	case notYet[request.Path]:
-		return connection.Answer{}, ErrCall
 	case !safe(server) || short.Empty():
 		return connection.Answer{}, ErrUnsafe
 	case l.Caller == nil:
 		return connection.Answer{}, ErrNoAnswer
 	}
-	in := json.RawMessage(request.Body)
-	if len(in) == 0 {
-		in = json.RawMessage("{}")
-	}
-	var out json.RawMessage
-	err := l.Caller.Invoke(ctx, server.Address, short.Open(), request.Path, in, &out)
-	status := http.StatusOK
+	answer, err := l.carry(ctx, howCarried[request.Path], server.Address, short.Open(), request)
 	var said *rpcprotocol.Error
 	switch {
-	case err != nil && ctx.Err() != nil:
+	case err == nil || err == ErrCall:
+		return answer, err
+	case ctx.Err() != nil:
 		return connection.Answer{}, ctx.Err()
-	case errors.As(err, &said) && statusOf[said.Code] != 0:
-		status = statusOf[said.Code]
-		if out, err = json.Marshal(said); err != nil {
-			return connection.Answer{}, ErrAnswer
-		}
-	case err != nil:
+	case !errors.As(err, &said) || statusOf[said.Code] == 0:
 		return connection.Answer{}, understood(err)
 	}
-	return connection.Answer{Status: status, Header: map[string]string{"Content-Type": jsonKind}, Body: io.NopCloser(bytes.NewReader(out))}, nil
+	out, err := json.Marshal(said)
+	if err != nil {
+		return connection.Answer{}, ErrAnswer
+	}
+	return answered(statusOf[said.Code], jsonKind, io.NopCloser(bytes.NewReader(out))), nil
 }
 
 // body is an answer that stops when ctx does. In a browser net/http looks at ctx only until the answer
