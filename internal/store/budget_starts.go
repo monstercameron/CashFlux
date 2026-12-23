@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: MIT
+
+package store
+
+import (
+	"encoding/json"
+	"slices"
+
+	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/prefs"
+)
+
+// mendBudgetStarts puts the first day of budgets that an older app saved back in step with their periods.
+// Which days periods begin on is a setting. When it cannot be read, nothing is known and nothing changes.
+func mendBudgetStarts(ds Dataset) Dataset {
+	p := prefs.Default()
+	if raw := ds.SettingsKV["cashflux:prefs"]; raw != "" {
+		if err := json.Unmarshal([]byte(raw), &p); err != nil {
+			return ds
+		}
+	}
+	p = p.Normalize()
+	grid := budgeting.Grid{WeekStart: p.WeekStartWeekday(), Payday: p.PayAnchor()}
+	if p.PayCycleAnchor != "" && grid.Payday.IsZero() {
+		return ds
+	}
+	ds.Budgets = slices.Clone(ds.Budgets)
+	for i, b := range ds.Budgets {
+		ds.Budgets[i] = budgeting.MendFirstDay(b, grid)
+	}
+	return ds
+}
