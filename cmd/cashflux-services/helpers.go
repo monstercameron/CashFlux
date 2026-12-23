@@ -5,6 +5,7 @@ package main
 import (
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/rpcprotocol"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
@@ -58,6 +59,27 @@ func rpcError(err error, ambiguous bool) *rpcprotocol.Error {
 		}
 	}
 	return out
+}
+
+// joined is a piece of a streamed AI answer with the next one added to it, so that both go to the app
+// as one. Tool calls, the finish reason and the reasoning usually come with the last piece.
+func joined(pending, next backendrpc.CompletionChunk) backendrpc.CompletionChunk {
+	pending.Content += next.Content
+	if next.Usage != (backendrpc.Usage{}) {
+		pending.Usage = next.Usage
+	}
+	pending.ToolCalls = append(pending.ToolCalls, next.ToolCalls...)
+	if next.FinishReason != "" {
+		pending.FinishReason = next.FinishReason
+	}
+	pending.Reasoning = append(pending.Reasoning, next.Reasoning...)
+	pending.Done = pending.Done || next.Done
+	return pending
+}
+
+// nothingIn reports whether a piece has nothing that the app needs.
+func nothingIn(c backendrpc.CompletionChunk) bool {
+	return c.Content == "" && c.Usage == (backendrpc.Usage{}) && len(c.ToolCalls) == 0 && c.FinishReason == "" && len(c.Reasoning) == 0 && !c.Done
 }
 
 func mayHaveApplied(err error) bool {

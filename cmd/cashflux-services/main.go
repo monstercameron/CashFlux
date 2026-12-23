@@ -409,7 +409,7 @@ func (w *serviceWorker) forwardAIStream(id string, stream grpc.ClientStream) {
 		flushFrom = time.Now()
 	)
 	flush := func() bool {
-		if pending.Content == "" && pending.Usage == (backendrpc.Usage{}) && !pending.Done {
+		if nothingIn(pending) {
 			return true
 		}
 		payload, err := json.Marshal(pending)
@@ -436,11 +436,7 @@ func (w *serviceWorker) forwardAIStream(id string, stream grpc.ClientStream) {
 			postFailure(id, rpcError(err, mayHaveApplied(err)))
 			return
 		}
-		pending.Content += chunk.Content
-		if chunk.Usage != (backendrpc.Usage{}) {
-			pending.Usage = chunk.Usage
-		}
-		pending.Done = pending.Done || chunk.Done
+		pending = joined(pending, chunk)
 		if pending.Done || len(pending.Content) >= aiChunkFlushBytes || time.Since(flushFrom) >= aiChunkFlushInterval {
 			done := pending.Done
 			if !flush() {
