@@ -42,9 +42,17 @@ const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: "block", reducedMotion: "reduce" });
 context.setDefaultTimeout(30000);
 const errors = [];
-const open = async (app, path) => {
+// clock moves the day of this page, for what the app does by itself when time has passed.
+const open = async (app, path, clock = 0) => {
   serves = app;
   const page = await context.newPage();
+  if (clock) await page.addInitScript((ahead) => {
+    const Real = Date;
+    globalThis.Date = class extends Real {
+      constructor(...given) { if (given.length) super(...given); else super(Real.now() + ahead); }
+      static now() { return Real.now() + ahead; }
+    };
+  }, clock);
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(url + path, { timeout: 120000 });
   if (app === current) await page.waitForFunction(() => document.documentElement.getAttribute("data-app-ready") === "true", null, { timeout: 120000 });
@@ -209,6 +217,33 @@ await step("the new app notices what a tab of the current app saves", !refuses, 
   await page.bringToFront();
   await until("the new app to follow", () => now.shows(page, "Book the train"));
   await now.quiet(page);
+  await alone();
+});
+
+// The sample household is paid on the first of every month, and the app books that by itself. These are two
+// windows that start at the same moment, in the middle of the month after next.
+await step("what came due is booked by itself, once, with two windows open", true, async () => {
+  const today = new Date(), then = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 2, 10, 12));
+  const month = then.toISOString().slice(0, 7), path = `/transactions?from=${month}-01&to=${month}-28&q=Paycheck`;
+  const paid = (page) => page.getByText("Paycheck (net)", { exact: true }).count();
+  const page = await open(next, path);
+  await saved();
+  if (await paid(page)) throw new Error("it is booked before its day");
+  await alone();
+  const ahead = then.getTime() - Date.now();
+  const both = await Promise.all([open(next, path, ahead), open(next, path, ahead)]);
+  for (const page of both) await until("the paycheck to be booked", async () => (await paid(page)) > 0);
+  await saved();
+  for (const page of both) {
+    if (await paid(page) !== 1) throw new Error(`a window shows it ${await paid(page)} times`);
+    await now.quiet(page);
+  }
+  await alone();
+  const again = await open(next, path, ahead);
+  await until("the paycheck to be there", async () => (await paid(again)) > 0);
+  await saved();
+  if (await paid(again) !== 1) throw new Error(`the next time it is there ${await paid(again)} times`);
+  await now.quiet(again);
   await alone();
 });
 
