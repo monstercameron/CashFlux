@@ -42,3 +42,6 @@ closes leads back to where it was opened.
 | --- | --- | --- |
 | Help (#449) | Search for "passcode": the number of answers is said. Open an answer: it is said to be open, and its text comes next. Open a topic and go back. | not tried yet |
 | About (#453) | Open `/privacy`: the headings come in order, privacy first. Open the license and close it. Follow the link to the backup and come back. | not tried yet |
+| Net worth (#371) | Hear the answer and the reasons in order. Open a reason, then an account in it, and go back twice. Choose another time: the new answer is said once. | not tried yet |
+| Health (#377) | Hear the score and its parts. Open a part and go back. Move the slider that tries a change: the new score is said. | not tried yet |
+| To-do (#383) | Add a to-do, tick it and take it back: each time what happened is said. Move one to another day on the board and in the calendar. | not tried yet |
