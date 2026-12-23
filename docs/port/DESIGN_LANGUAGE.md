@@ -33,7 +33,8 @@ Under the answer stands the second thing to remember: **the page's showpiece**, 
 3. **Colour never speaks alone.** A sign, a word or an icon says the same thing.
 4. Use tokens (`--fw-*`) and tones (`widgets.ToneSuccess` and so on). Never write a colour, a font, a radius or a pixel size in a page.
 5. Chart series use `--fw-chart-1` to `-8` in order. A category keeps its colour across all charts on a page. Income and spending use green and ink.
-6. A page works in light, dark and high contrast, and with any accent the person picks in Appearance.
+6. **Each group of the menu has an ink**, taken from the chart inks that judge nothing: Every day `--fw-chart-6`, Plan `--fw-chart-5`, Understand `--fw-chart-4`, Your pages `--fw-chart-7`, Set up `--fw-chart-8`. It says where one is, and only on what nobody presses: the sign of a page, the lines under its head, the line under the open tab, and a bar without a tone. `design/areas.go` has all of them; a page never names an ink for this.
+7. A page works in light, dark and high contrast, and with any accent the person picks in Appearance.
 
 ## Type
 
@@ -41,6 +42,8 @@ Under the answer stands the second thing to remember: **the page's showpiece**, 
 |---|---|
 | **Besley** (`--fw-font-display`), a Clarendon, the face of ledgers and banknotes | the answer, page titles, the main figure of a panel |
 | **Libre Franklin** (`--fw-font-body`) | everything else |
+
+Headings come in three steps, and a page skips none: the title of the page (`--fw-text-xl`), the title of a panel, a list, a tile or a topic (`--fw-text-lg`), and a part inside one (`--fw-text-base`, `design.SectionTitle` in a drawer). The answer is larger than all of them.
 
 Figures in columns use tabular numerals and line up at the decimal point; `design.Amount` does it. Sentence case everywhere. No all-caps labels, no small label above a heading, no monospace for figures. Prose is at most 70 characters wide.
 
@@ -62,7 +65,7 @@ Figures in columns use tabular numerals and line up at the decimal point; `desig
 
 Top to bottom, and in this order in the markup:
 
-1. **Head.** Two sides. On the left the title, followed by what the page is looking at: the few filters that rule all of it, usually the period and the member (`PageOpts.Scope`). On the right what can be done: the ⋯ menu with everything rare, and last the one main action. Every control is one control high (`--fw-control-icon`) and has the same frame. Below 73 rem the title and the buttons keep the first line, and the filters get a line of their own under it; the main action never drops below the title unless the text is enlarged. `design.Page` does all of this: a page never arranges its own head, and never puts an action among the filters.
+1. **Head.** Two sides. On the left the title, followed by what the page is looking at: the few filters that rule all of it, usually the period and the member (`PageOpts.Scope`). On the right what can be done: the ⋯ menu with everything rare, and last the one main action. Every control is one control high (`--fw-control-icon`) and has the same frame. Below 73 rem the title and the buttons keep the first line, and the filters get a line of their own under it; the main action never drops below the title unless the text is enlarged. `design.Page` does all of this: a page never arranges its own head, and never puts an action among the filters. The sign of the page stands before the title, except on the smallest phones, and two thin lines in the ink of its area close the head, as on the head of a ledger page.
 2. **Answer.** One or two sentences, from the kernel's view model. It states the result, never a tip or a greeting. When it cannot be known, it says what is missing: "Add an account to see what you can spend."
    The answer is **one large sentence with one figure**, at most three lines on a phone. Everything else is a note under it, set as text.
 3. **Attention.** Up to three things that need a decision, worst first, each with the action that fixes it. Absent when there are none. No "all good" box. When a notice offers the main action of the page, the main button is left out or quiet; it comes back when the notice is dismissed.
@@ -70,7 +73,9 @@ Top to bottom, and in this order in the markup:
 5. **The list or table** behind it. A shortened list says how many more there are.
 6. **Everything else**, in panels, collapsed if few people need it.
 
-Left aligned. Panels sit directly on the paper. **No panel inside a panel.** A group inside a panel gets a heading and space, not another box. Do not chop a list into cards: rows are for things you compare, cards only for things you browse by picture.
+Between the parts of a page there is one distance, `--fw-space-lg`. A page takes its columns from three functions and sets no grid of its own: `design.Stacked` for one below the other, `design.Beside` for a part with something about it (wide and narrow), `design.Pair` for two parts of the same weight. All of them are one column in a narrow window.
+
+Left aligned, also where there is nothing to show yet. Panels sit directly on the paper. **No panel inside a panel.** A group inside a panel gets a heading and space, not another box. Do not chop a list into cards: rows are for things you compare, cards only for things you browse by picture.
 
 ### Six kinds of page
 
@@ -92,7 +97,7 @@ Design the phone layout first, at 360 px wide. Then say what a wide screen adds.
 - **Below 48 rem**: the rail becomes a bottom bar: Home, Transactions, Add, Budgets, More. One column. The main action of a page stays in the head as an icon button with a name; "Add" in the bar always means a transaction.
 - **Tables become rows** with two lines: what and how much on the first, when and where on the second. The amount stays at the right edge. A table never scrolls sideways, except a report matrix, inside its own box with the first column fixed.
 - **Drawers open from the bottom** and fill the height a form needs. Dialogs are for confirming only.
-- **48 to 56.25 rem**: the rail is behind "All pages" in the top bar. **From 56.25 rem** it is always there, and evidence may take two columns. The rail is text only.
+- **48 to 56.25 rem**: the rail is behind "All pages" in the top bar. **From 56.25 rem** it is always there, and evidence may take two columns. Each entry of the rail is a sign and a word. The sign has the ink of its group and is never alone.
 - Targets are at least 44 px under a coarse pointer (`ds.Touch()`). Nothing depends on hover. A swipe always has a visible button that does the same.
 - Filters fold into one "Filters" button that shows how many are on.
 - Respect safe areas and the on-screen keyboard: the field being typed in and the Save button stay visible.
@@ -136,7 +141,7 @@ Nothing else moves. Durations and curves are motion tokens and Widgets presets, 
 |---|---|---|
 | **Write** | once, when a page is opened | the answer's figure counts to its value, then the showpiece draws itself in the direction of time. One movement of at most 900 ms. Lists do not fade in. |
 | **Change** | a period, filter or amount changes | figures roll from the old value to the new one, bars and lines move to their new shape, rows glide to their new place |
-| **Connect** | going from one thing to another | a row grows into its drawer, a tile turns over, a chosen part of a chart becomes the heading of what it opens, the current mark in the menu slides |
+| **Connect** | going from one thing to another | a row grows into its drawer, a tile turns over, a chosen part of a chart becomes the heading of what it opens, the mark of the current page in the menu and the line under the open tab slide |
 | **Answer** | a person presses, drags, saves, undoes | a press gives way, a dragged thing lifts and its neighbours make room, a saved row is marked in pencil for a moment |
 | **Celebrate** | a goal is reached, a debt is paid off, a month ends within its budgets | one stamp in ink, once for each event, at most 1.2 s, with a sentence that says what was achieved. The only show without a press. |
 

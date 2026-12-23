@@ -239,9 +239,19 @@ All of them write exact numbers and never go through a float.
 ```go
 // OpeningPart is an answer inside the body, for a page whose views each have one. Opening.More is the way to the rest, in the last line under Attention.
 func OpeningPart(ctx context.Context, get rx.Getter[*Opening]) h.Node
-// Beside is two columns, 3 to 2, where the list of pages is always there, and one below the other elsewhere.
+// Stacked puts the parts of a page under one another, with the distance all of them have.
+func Stacked(ctx context.Context, parts ...func(context.Context) h.Node) h.Node
+// Pair is two parts of the same weight next to each other where there is room, such as came in and went out.
+func Pair(ctx context.Context, parts ...func(context.Context) h.Node) h.Node
+// Beside is two columns, a wide one and a narrow one, where the list of pages is always there, and one below the other elsewhere.
 // A LinePicture or BandsPicture alone in its column grows until both end together.
 func Beside(ctx context.Context, main, aside func(context.Context) h.Node) h.Node
+// TopicLead is the start of a topic: its answer, and at the end of that line its one main action. Either may be nil.
+func TopicLead(ctx context.Context, get rx.Getter[*Opening], main *widgets.Action, when rx.Getter[bool]) h.Node
+// SectionTitle is the title of a part of a drawer that has no frame of its own.
+func SectionTitle(ctx context.Context, title kit.Text) h.Node
+// Sign draws the sign of the page with this address in the ink of its area. AreaOf names that area.
+func Sign(path string) func(context.Context) h.Node
 // PageOpts.Dock keeps a few words and the one main button in sight on a phone; it takes the place of Main. On a wide screen it stands at the
 // end of the page, or with Inside where the page draws it. It rests while a finger types.
 func DockPart(ctx context.Context, o DockOpts) h.Node
