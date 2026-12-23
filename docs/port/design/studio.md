@@ -60,8 +60,6 @@ About the view that is open. Counts and the case come from the kernel.
 The wall, 1280 px, `/studio`. A phone has the same in one column.
 ```
 │ Tiles   Figures   Workflows   Pages                                                          │
-│ ┌ Start from a finished tile ────────────────────────────────────────────────────────────┐   │
-│ └────────────────────────────────────────────────────────────────────────────────────────┘   │
 │ [Search tiles            ]  [Kind: all ▾]                                    [Wall │ List]   │
 │ On Side hustle  5                                                                            │
 │ ┌ Cash flow ───────────────── ⋯ ┐ ┌ Savings rate ──────────────── ⋯ ┐                        │
@@ -71,6 +69,8 @@ The wall, 1280 px, `/studio`. A phone has the same in one column.
 │ On Priya's Business  14                                                                      │
 │ ┌ Best sellers ────────────── ⋯ ┐ ┌ Monthly surplus ⋯ ┐ ┌ Net worth ─ ⋯ ┐                    │
 │ │ three rows, "7 more"          │ │ $1,805.76         │ │ $142,116      │                    │
+│ ┌ Start from a finished tile ────────────────────────────────────────────────────────────┐   │
+│ └────────────────────────────────────────────────────────────────────────────────────────┘   │
 ```
 **48 to 56.25 rem**: preview above, settings below, the list behind "All tiles". Figures, workflows and pages never take the middle: their lists use the full width and their drawers come from the right.
 
@@ -219,8 +219,8 @@ type Checked struct { Value Value; Parts []FigurePart; Problem *kernel.Problem; 
 Where this disagrees with sections 2 to 8, this holds.
 
 - **Each view begins with one sentence about what can be made in it**, also when nothing has been made: "Make your own tiles, figures, workflows and pages." The counts follow. When something needs a repair, that is the first sentence.
-- **Tiles and Workflows show a finished one first**, drawn from the household's own figures, with others to look at beside it. "Change and keep it" opens its form. A finished workflow shows its steps and what it would do right now. Somebody who may only look does not see this part.
-- **The household's own tiles are a wall of living tiles**, grouped by the board they stand on, with a list as the second way to look (sections 3 and 4b). On a phone the wall has one column, and a tall tile is cut at a whole row. A chart is never smaller than on a board.
+- **Tiles and Workflows show a finished one**, drawn from the household's own figures, with others to look at beside it. It comes first while the household has made no tile. Once it has, the wall comes first and the finished ones stand below it, because people come back to see what they made. "Change and keep it" opens its form. A finished workflow shows its steps and what it would do right now. Somebody who may only look does not see this part.
+- **The household's own tiles are a wall of living tiles**, grouped by the board they stand on, with a list as the second way to look (sections 3 and 4b). On a phone the wall has one column, and a tall tile is cut at a whole row. A chart is lower there than on a board, with the names of its colours above it, so that a cut never takes them away.
 - **Opening a tile** lets it grow from its place on the wall into the middle of the workbench, and closing sends it back: the move "Connect", once, at most 400 ms, from the shared parts. With reduced motion it simply changes.
 - **Speed**, measured by `studio.mjs` on GitHub with the 26 tiles of the example household: the first tiles within 300 ms after the view opens, no pause over 100 ms, and nothing moves while somebody scrolls.
 - **What it counts** stands under every preview and in every figure: a sentence for each figure in the tile, what is in it and what is left out. A figure of the household's own without an explanation is explained by the figures it is made of.
