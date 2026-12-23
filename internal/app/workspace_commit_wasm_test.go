@@ -78,6 +78,15 @@ func savedRecords() map[string]string {
 	return out
 }
 
+// replaceable are the saved records that such an action replaces.
+func replaceable() map[string]string {
+	out := savedRecords()
+	maps.DeleteFunc(out, func(key, _ string) bool {
+		return key != datasetStoreKey && key != datasetHeadKey && key != datasetGenKey && key != workspacesKey && !strings.HasPrefix(key, wsBlobPrefix)
+	})
+	return out
+}
+
 // onReload counts the reloads that end such an action, and reports each on the channel.
 func onReload(t *testing.T) <-chan struct{} {
 	t.Helper()
@@ -101,12 +110,16 @@ func TestAFailedReplacementLeavesTheHouseholdSaving(t *testing.T) {
 			fixture := solp22Journal(t)
 			withOtherWorkspace(t)
 			reloads := onReload(t)
-			before := savedRecords()
-			js.Global().Get("__fakeIDB").Call("failNextWrite", "QuotaExceededError")
+			copies(t, nil) // the copy before a restore works, and what comes after it fails
+			before := replaceable()
+			failed := solp23FailPut(t, workspacesKey) // and not just the next write, which another timer can make
 			replacing(t)[name]()
 			browserstore.Barrier()
 			time.Sleep(50 * time.Millisecond) // the answer to the page comes after the write
-			if after := savedRecords(); !maps.Equal(after, before) {
+			if !*failed {
+				t.Fatal("the write did not fail")
+			}
+			if after := replaceable(); !maps.Equal(after, before) {
 				t.Error("a part of it was saved")
 			}
 			if got := fixture.notice.Get(); !got.Err || got.Text != uistate.T("bv6d1.replaceFailed") {
@@ -141,6 +154,7 @@ func TestAReplacementIsSavedBeforeTheReload(t *testing.T) {
 			fixture := solp22Journal(t)
 			withOtherWorkspace(t)
 			reloads := onReload(t)
+			copies(t, nil)
 			generation := datasetMyGen
 			fixture.row.Desc = "Typed just before"
 			if err := fixture.app.PutTransaction(fixture.row); err != nil {

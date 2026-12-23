@@ -149,15 +149,11 @@ func applyBackup(env backup.Envelope) {
 		themeKey: env.Appearance.Theme, fontsKey: env.Appearance.Fonts,
 		bannerKey: env.Appearance.Banner, prefsKey: stripConnectionPrefsJSON(env.Appearance.Prefs),
 	}
-	r := loadRegistry()
-	if env.WorkspaceRegistry != "" {
+	r := env.Registry()
+	if len(r.Workspaces) > 0 {
 		values[workspacesKey] = env.WorkspaceRegistry
-		var restored workspace.Registry
-		if json.Unmarshal([]byte(env.WorkspaceRegistry), &restored) == nil {
-			r = restored
-		}
-	}
-	if len(r.Workspaces) == 0 && len(env.Datasets) > 0 {
+	} else {
+		// The backup of a device without a list of workspaces takes the place of the open one.
 		values[datasetStoreKey] = env.Datasets[0]
 	}
 	for i, w := range r.Workspaces {
@@ -171,7 +167,7 @@ func applyBackup(env backup.Envelope) {
 		b, _ := json.Marshal(map[string]string{datasetStoreKey: env.Datasets[i]})
 		values[wsBlobKey(w.ID)] = string(b)
 	}
-	commitThenReload(values)
+	replaceHousehold(uistate.T("replace.beforeRestore"), func(bool) { commitThenReload(values) })
 }
 
 // strippedPrefsForBackup reads this device's prefs with the connection fields
@@ -188,6 +184,9 @@ func strippedPrefsForBackup() string {
 // message somebody decides on, and a wrong count here is a wrong decision.
 func restoreConfirmMessage(env backup.Envelope) string {
 	base := uistate.T("backup.restoreConfirm")
+	if len(loadRegistry().Workspaces) > 1 && len(env.Registry().Workspaces) > 0 {
+		base += " " + uistate.T("replace.others")
+	}
 	nowSide, ok1 := currentSide()
 	backupSide, ok2 := envelopeSide(env)
 	if !ok1 || !ok2 {
@@ -241,25 +240,17 @@ func currentSide() (restorepreview.Side, bool) {
 	}, true
 }
 
-// envelopeSide counts the ACTIVE workspace's dataset inside a backup.
+// envelopeSide counts the dataset in a backup that belongs to the open workspace.
 //
-// The active one only: a restore replaces every workspace, but the comparison a
+// That one only: a restore replaces every workspace, but the comparison a
 // person can actually check is against the data they are looking at. Counting
 // all of them together would produce a total that matches nothing on screen.
 func envelopeSide(env backup.Envelope) (restorepreview.Side, bool) {
 	if len(env.Datasets) == 0 {
 		return restorepreview.Side{}, false
 	}
-	idx := 0
-	r := loadRegistry()
-	for i, w := range r.Workspaces {
-		if w.ID == r.ActiveID && i < len(env.Datasets) {
-			idx = i
-			break
-		}
-	}
 	var ds store.Dataset
-	if err := json.Unmarshal([]byte(env.Datasets[idx]), &ds); err != nil {
+	if err := json.Unmarshal([]byte(env.Household(loadRegistry().ActiveID)), &ds); err != nil {
 		return restorepreview.Side{}, false
 	}
 	var newest time.Time
@@ -277,4 +268,11 @@ func envelopeSide(env backup.Envelope) (restorepreview.Side, bool) {
 		},
 		Newest: newest,
 	}, true
+}
+
+// checkHouseholdFile says what is wrong with the file of a household, before a person is asked whether
+// it may replace theirs.
+func checkHouseholdFile(data []byte) error {
+	_, err := store.Import(data)
+	return err
 }

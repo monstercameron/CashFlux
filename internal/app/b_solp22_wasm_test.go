@@ -74,6 +74,7 @@ type solp22Fixture struct {
 	checkpoint string
 	atom       state.Atom[prefs.Prefs]
 	notice     state.Atom[uistate.Notice]
+	view       *render.Fixture
 }
 
 // Each fixture commits an unchanged checkpoint, then edits exactly one row via
@@ -193,7 +194,7 @@ func solp22JournalDataset(t *testing.T, ds store.Dataset, workspaceID string) so
 	if browserstore.GetString(datasetStoreKey) != values[datasetStoreKey] || browserstore.GetString(datasetHeadKey) == "" {
 		t.Fatal("fixture did not persist a journal-only edit")
 	}
-	return solp22Fixture{a, row, values[datasetStoreKey], atom, notice}
+	return solp22Fixture{a, row, values[datasetStoreKey], atom, notice, f}
 }
 
 func solp22AssertRow(t *testing.T, portable string, row domain.Transaction) store.Dataset {

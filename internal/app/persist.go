@@ -107,6 +107,7 @@ func wipeFinancialLocalState(then func(), modes ...wipeMode) {
 	data, err := app.ExportJSONRedacted()
 	if err != nil {
 		app.Log().Error("data wipe could not be serialized; reload was stopped", "err", err)
+		uistate.PostNotice(uistate.T("replace.unfinished"), true)
 		return
 	}
 	values := map[string]string{datasetStoreKey: string(data)}
@@ -124,7 +125,7 @@ func wipeFinancialLocalState(then func(), modes ...wipeMode) {
 				break
 			}
 		}
-		if mode == wipeKeepRecoveryCopies && (strings.HasPrefix(key, quarantinePrefix) || strings.HasPrefix(key, journalRecoveryPrefix) || strings.HasPrefix(key, v2ArchiveIndexPrefix) || strings.HasPrefix(key, v2ArchiveDataPrefix)) {
+		if mode == wipeKeepRecoveryCopies && (strings.HasPrefix(key, quarantinePrefix) || strings.HasPrefix(key, journalRecoveryPrefix) || strings.HasPrefix(key, v2ArchiveIndexPrefix) || strings.HasPrefix(key, v2ArchiveDataPrefix) || uistate.IsCheckpointKey(key)) {
 			kept = true
 		}
 		if !kept {
@@ -139,6 +140,7 @@ func wipeFinancialLocalState(then func(), modes ...wipeMode) {
 	browserstore.SetSecureBatch(values, expected, func(err error) {
 		if err != nil {
 			app.Log().Error("data wipe could not be committed; saved data was kept", "err", err)
+			uistate.PostNotice(uistate.T("replace.unfinished"), true)
 			return
 		}
 		if appstate.Default != app {
@@ -168,6 +170,7 @@ func removeFinancialKeysThen(keys []string, done func()) {
 			if app := appstate.Default; app != nil {
 				app.Log().Error("data wipe could not remove saved state", "err", err)
 			}
+			uistate.PostNotice(uistate.T("replace.unfinished"), true)
 			return
 		}
 		removeFinancialKeysThen(keys[1:], done)

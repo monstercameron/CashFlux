@@ -6,6 +6,7 @@ package uistate
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
@@ -26,6 +27,11 @@ const (
 	ckptIndexKey   = "cashflux:checkpoints"
 	ckptBlobPrefix = "cashflux:checkpoint-data:"
 )
+
+// IsCheckpointKey reports whether a key of the browser store belongs to the copies.
+func IsCheckpointKey(key string) bool {
+	return key == ckptIndexKey || strings.HasPrefix(key, ckptBlobPrefix)
+}
 
 var checkpointCommit = browserstore.SetSecureBatch
 
@@ -110,6 +116,36 @@ func SaveCheckpointThen(label string, done func(checkpointID string, err error))
 		}
 		finish(cp.ID, nil)
 	})
+}
+
+// SaveWholeCheckpointThen stores a copy that has everything the open household has when done is called:
+// a copy during which something changed is deleted and made anew, up to three times. whole is false when
+// that did not work. goOn is asked each time a copy is finished; when it returns false, for example because
+// another household was opened, done is not called.
+func SaveWholeCheckpointThen(label string, goOn func() bool, done func(whole bool)) {
+	app := appstate.Default
+	if app == nil {
+		done(false)
+		return
+	}
+	var try func(left int)
+	try = func(left int) {
+		revision := app.Rev()
+		SaveCheckpointThen(label, func(id string, err error) {
+			changed := app.Rev() != revision
+			if err == nil && changed {
+				DeleteCheckpoint(id)
+			}
+			switch {
+			case !goOn():
+			case err == nil && changed && left > 0:
+				try(left - 1)
+			default:
+				done(err == nil && !changed)
+			}
+		})
+	}
+	try(3)
 }
 
 // HasCheckpoint reports whether cpID is still in the ring (its blob restorable).

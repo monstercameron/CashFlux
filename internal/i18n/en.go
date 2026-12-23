@@ -1973,7 +1973,7 @@ var english = Catalog{
 	"settings.importLangsErr":   "Couldn't import languages: %s",
 	"settings.importedData":     "Imported your data.",
 	"settings.importErr":        "Couldn't import that file: %s",
-	"settings.importConfirm":    "Importing a dataset replaces all current accounts, transactions, budgets, and goals on this device. This can't be undone.",
+	"settings.importConfirm":    "Importing a dataset replaces all accounts, transactions, budgets, and goals of this household. A copy of them is saved first, in Settings under Data.",
 	"settings.importConfirmBtn": "Replace all data",
 	"settings.exportedSQLite":   "Saved your database to %s.",
 	"settings.exportSQLiteErr":  "Couldn't export your database: %s",
@@ -1981,7 +1981,7 @@ var english = Catalog{
 	"settings.importSQLiteErr":  "Couldn't import that database: %s",
 	// The import replaces everything, exactly like the JSON one, so it asks the
 	// same question rather than a gentler variant of it.
-	"settings.importSQLiteConfirm":          "Importing a database replaces all current accounts, transactions, budgets, and goals on this device. This can't be undone.",
+	"settings.importSQLiteConfirm":          "Importing a database replaces all accounts, transactions, budgets, and goals of this household. A copy of them is saved first, in Settings under Data.",
 	"settings.importSQLiteWorkspaceChanged": "The workspace changed while preparing this import. Choose the file again in the workspace you want to replace.",
 	"settings.loadedSample":                 "Loaded the sample data.",
 	"settings.loadSampleErr":                "Couldn't load the sample data: %s",

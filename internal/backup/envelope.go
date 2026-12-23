@@ -92,6 +92,32 @@ func UnmarshalEnvelope(data []byte) (Envelope, error) {
 	return e, nil
 }
 
+// Registry returns the workspaces in the backup. It has none when the device had no list of them; the
+// one dataset is then the household that was open.
+func (e Envelope) Registry() workspace.Registry {
+	var r workspace.Registry
+	if json.Unmarshal([]byte(e.WorkspaceRegistry), &r) != nil {
+		return workspace.Registry{}
+	}
+	return r
+}
+
+// Household returns the dataset of the workspace with the given id, or of the one that the backup
+// opens when it does not have it. Datasets are in the order of the registry in the same backup, which
+// can be another one than on the device that restores it. The envelope comes from UnmarshalEnvelope.
+func (e Envelope) Household(id string) string {
+	r := e.Registry()
+	if !r.Has(id) {
+		id = r.ActiveID
+	}
+	for i, w := range r.Workspaces {
+		if w.ID == id && i < len(e.Datasets) {
+			return e.Datasets[i]
+		}
+	}
+	return e.Datasets[0]
+}
+
 // IsEnvelope reports whether data is a full-backup envelope (it has a datasets
 // array) rather than a single-workspace dataset export, so an import can detect
 // which it received and restore accordingly.

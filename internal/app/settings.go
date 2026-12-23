@@ -1478,6 +1478,7 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 			})
 		},
 		OnBackupAll:     backupEverything,
+		OnRestoreAll:    restoreFromBackup,
 		OnImportJSON:    func() { importJSON(bump, notify) },
 		OnLoadSample:    func() { loadSample(bump, notify) },
 		OnResetSample:   func() { resetSampleData(notify) },
@@ -2066,14 +2067,16 @@ func importSQLiteFile(onChange func(), notify func(string, bool)) {
 							notify(uistate.T("settings.importSQLiteWorkspaceChanged"), true)
 							return
 						}
-						if err := app.ImportSQLite(data); err != nil {
-							notify(uistate.T("settings.importSQLiteErr", err.Error()), true)
-							return
-						}
-						// A real import means the user is no longer on sample data (L6).
-						uistate.SetSampleActive(false)
-						onChange()
-						notify(uistate.T("settings.importedSQLite"), false)
+						replaceHousehold(uistate.T("replace.beforeImport"), func(copied bool) {
+							if err := app.ImportSQLite(data); err != nil {
+								notify(uistate.T("settings.importSQLiteErr", err.Error()), true)
+								return
+							}
+							// A real import means the user is no longer on sample data (L6).
+							uistate.SetSampleActive(false)
+							onChange()
+							notify(replaced("settings.importedSQLite", copied), false)
+						})
 					}()
 				},
 			)
@@ -2162,6 +2165,10 @@ func importJSON(onChange func(), notify func(string, bool)) {
 		if app == nil {
 			return
 		}
+		if err := checkHouseholdFile(data); err != nil {
+			notify(uistate.T("settings.importErr", err.Error()), true)
+			return
+		}
 		// C295: confirm before overwriting all current data.
 		uistate.ConfirmModalLabeled(
 			uistate.T("settings.importConfirm"),
@@ -2171,36 +2178,50 @@ func importJSON(onChange func(), notify func(string, bool)) {
 				if !ok {
 					return
 				}
-				// ImportJSONWithBlobs moves embedded artifact image bytes
-				// into IndexedDB so the autosave doesn't write them back to
-				// localStorage (C294 — blob-complete round-trip on import).
-				if err := app.RestoreJSON(data); err != nil {
-					notify(uistate.T("settings.importErr", err.Error()), true)
-					return
-				}
-				// A real import means the user is no longer on sample data (L6).
-				uistate.SetSampleActive(false)
-				onChange()
-				notify(uistate.T("settings.importedData"), false)
+				replaceHousehold(uistate.T("replace.beforeImport"), func(copied bool) {
+					// ImportJSONWithBlobs moves embedded artifact image bytes
+					// into IndexedDB so the autosave doesn't write them back to
+					// localStorage (C294 — blob-complete round-trip on import).
+					if err := app.RestoreJSON(data); err != nil {
+						notify(uistate.T("settings.importErr", err.Error()), true)
+						return
+					}
+					// A real import means the user is no longer on sample data (L6).
+					uistate.SetSampleActive(false)
+					onChange()
+					notify(replaced("settings.importedData", copied), false)
+				})
 			},
 		)
 	})
 }
 
-// loadSample replaces all data with the built-in sample dataset and refreshes.
+// loadSample replaces all data with the built-in sample dataset and refreshes. It asks first when
+// there is something to lose.
 func loadSample(onChange func(), notify func(string, bool)) {
 	app := appstate.Default
 	if app == nil {
 		return
 	}
-	if err := app.LoadSample(); err != nil {
-		notify(uistate.T("settings.loadSampleErr", err.Error()), true)
+	load := func(copied bool) {
+		if err := app.LoadSample(); err != nil {
+			notify(uistate.T("settings.loadSampleErr", err.Error()), true)
+			return
+		}
+		onChange()
+		uistate.SetSampleActive(true)
+		uistate.RequestPersist() // C2: flush before a fast reload can race the autosave ticker
+		notify(replaced("settings.loadedSample", copied), false)
+	}
+	if householdEmpty() {
+		load(false)
 		return
 	}
-	onChange()
-	uistate.SetSampleActive(true)
-	uistate.RequestPersist() // C2: flush before a fast reload can race the autosave ticker
-	notify(uistate.T("settings.loadedSample"), false)
+	uistate.ConfirmModalLabeled(uistate.T("replace.sampleConfirm"), uistate.T("replace.sampleBtn"), true, func(ok bool) {
+		if ok && appstate.Default == app {
+			replaceHousehold(uistate.T("replace.beforeSample"), load)
+		}
+	})
 }
 
 // resetSampleData is the ONE-step demo reset: wipe + load-sample without the
@@ -2219,18 +2240,20 @@ func resetSampleData(notify func(string, bool)) {
 		if app == nil {
 			return
 		}
-		if err := app.LoadSample(); err != nil {
-			notify(uistate.T("settings.loadSampleErr", err.Error()), true)
-			return
-		}
-		auditview.Feed.Clear()
-		uistate.ClearSmartGenerated()
-		uistate.SetSampleActive(true)
-		// Persist the fresh sample and reload after the write commits;
-		// wipeFinancialLocalState snapshots whatever the store now holds — the
-		// sample — while sweeping the satellite keys derived from the old data.
-		suspendAutosave = true
-		wipeFinancialLocalState(reloadPage)
+		replaceHousehold(uistate.T("replace.beforeSample"), func(bool) {
+			if err := app.LoadSample(); err != nil {
+				notify(uistate.T("settings.loadSampleErr", err.Error()), true)
+				return
+			}
+			auditview.Feed.Clear()
+			uistate.ClearSmartGenerated()
+			uistate.SetSampleActive(true)
+			// Persist the fresh sample and reload after the write commits;
+			// wipeFinancialLocalState snapshots whatever the store now holds — the
+			// sample — while sweeping the satellite keys derived from the old data.
+			suspendAutosave = true
+			wipeFinancialLocalState(reloadPage)
+		})
 	})
 }
 

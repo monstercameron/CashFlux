@@ -12,9 +12,10 @@ import (
 )
 
 func TestDataTabUsesSharedHeroCardsAndPreservesContracts(t *testing.T) {
-	backupCalls, wipeCalls, sqliteExportCalls, recoveryCalls := 0, 0, 0, 0
+	backupCalls, restoreCalls, wipeCalls, sqliteExportCalls, recoveryCalls := 0, 0, 0, 0, 0
 	props := settingsRightProps{
 		OnBackupAll:     func() { backupCalls++ },
+		OnRestoreAll:    func() { restoreCalls++ },
 		OnWipe:          func() { wipeCalls++ },
 		OnExportSQLite:  func() { sqliteExportCalls++ },
 		OnRecoverSQLite: func() { recoveryCalls++ },
@@ -46,10 +47,11 @@ func TestDataTabUsesSharedHeroCardsAndPreservesContracts(t *testing.T) {
 		t.Fatalf("button %q not found in redesigned Data tab", label)
 	}
 	clickByLabel(uistate.T("settings.backupAll"))
+	clickByLabel(uistate.T("replace.restoreBtn"))
 	clickByLabel(uistate.T("settings.exportSQLite"))
 	clickByLabel(uistate.T("settings.recoverSQLite"))
 	clickByLabel(uistate.T("settings.wipe"))
-	if backupCalls != 1 || sqliteExportCalls != 1 || recoveryCalls != 1 || wipeCalls != 1 {
-		t.Fatalf("callbacks = (backup:%d, sqlite:%d, recovery:%d, wipe:%d), want (1, 1, 1, 1)", backupCalls, sqliteExportCalls, recoveryCalls, wipeCalls)
+	if backupCalls != 1 || restoreCalls != 1 || sqliteExportCalls != 1 || recoveryCalls != 1 || wipeCalls != 1 {
+		t.Fatalf("callbacks = (backup:%d, restore:%d, sqlite:%d, recovery:%d, wipe:%d), want 1 each", backupCalls, restoreCalls, sqliteExportCalls, recoveryCalls, wipeCalls)
 	}
 }

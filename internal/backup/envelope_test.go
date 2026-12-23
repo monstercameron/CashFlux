@@ -92,3 +92,22 @@ func TestIsEnvelope(t *testing.T) {
 		t.Error("garbage is not an envelope")
 	}
 }
+
+// The datasets are in the order of the workspaces in the file, whatever the order is on this device.
+func TestHouseholdIsFoundByItsWorkspace(t *testing.T) {
+	const home, business = `{"home":1}`, `{"business":1}`
+	registry := `{"activeId":"home","workspaces":[{"id":"business"},{"id":"home"}]}`
+	for name, tt := range map[string]struct {
+		envelope Envelope
+		id, want string
+	}{
+		"the open one":              {Envelope{WorkspaceRegistry: registry, Datasets: []string{business, home}}, "business", business},
+		"the second one":            {Envelope{WorkspaceRegistry: registry, Datasets: []string{business, home}}, "home", home},
+		"not in the backup":         {Envelope{WorkspaceRegistry: registry, Datasets: []string{business, home}}, "holiday", home},
+		"a backup without any list": {Envelope{Datasets: []string{home}}, "business", home},
+	} {
+		if got := tt.envelope.Household(tt.id); got != tt.want {
+			t.Errorf("%s: %s, want %s", name, got, tt.want)
+		}
+	}
+}

@@ -382,6 +382,7 @@ type settingsRightProps struct {
 	OnRecoverSQLite func()
 	OnImportSQLite  func()
 	OnBackupAll     func() // C297: full multi-workspace backup, also in the palette
+	OnRestoreAll    func() // the way back from such a backup
 	OnImportJSON    func()
 	OnLoadSample    func()
 	OnResetSample   func() // one-step wipe + reseed (the demo reset)
@@ -1063,6 +1064,11 @@ func settingsDataPane(p settingsRightProps) uic.Node {
 				Title:       uistate.T("data1.csvTitle"),
 				Description: uistate.T("data1.csvDesc"),
 				Action:      ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("settings.exportCSV"), OnClick: p.OnExportCSV}),
+			}),
+			ui.SettingRow(ui.SettingRowProps{
+				Title:       uistate.T("replace.restoreTitle"),
+				Description: uistate.T("replace.restoreDesc"),
+				Action:      ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("replace.restoreBtn"), OnClick: p.OnRestoreAll}),
 			}),
 		),
 	})
