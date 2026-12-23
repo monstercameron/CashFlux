@@ -180,7 +180,7 @@ func TestPlansDaysAndPauses(t *testing.T) {
 	if _, err := area.SetPhoto(t.Context(), "trip", "gone"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("got %v", err)
 	}
-	kerneltest.Seed(t, f, kernel.Artifacts, domain.Artifact{ID: "photo", Name: "Beach"})
+	kerneltest.Seed(t, f, kernel.Artifacts, domain.Artifact{ID: "photo", Name: "Beach", MIME: "image/jpeg"})
 	if g := change(area.SetPhoto(t.Context(), "trip", "photo")); g.GoalImageArtifactID != "photo" {
 		t.Errorf("got %v", g.GoalImageArtifactID)
 	}

@@ -1435,6 +1435,9 @@ type Goal struct {
 	// so the image is never deleted. Empty = no image. Optional/
 	// additive; JSON round-trips; no store migration needed.
 	GoalImageArtifactID string `json:"goalImageArtifactId,omitempty"`
+	// GoalImageText says what is in that image, for somebody who cannot see it. Another image starts
+	// without words. Empty when nobody wrote any. Additive.
+	GoalImageText string `json:"goalImageText,omitempty"`
 	// PausedUntil pauses the goal until this date (GL7). While paused, contributions
 	// aren't expected and the pace logic treats the goal as not-behind (it stops
 	// scolding) — pausing is a CHOSEN state, not a failure. Zero = not paused. The

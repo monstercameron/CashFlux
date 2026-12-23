@@ -21,6 +21,11 @@ var goalsKernelKeys = Catalog{
 	// %s = currency code.
 	"goals.problem.rate": "There is no exchange rate for %s. Add one in Settings first.",
 
+	"goals.problem.photo": "This picture can't be opened here. Try a JPEG or a PNG.",
+	// %d = megabytes.
+	"goals.problem.photoLarge":  "This picture is too large. Choose one of at most %d MB.",
+	"goals.problem.photoNoRoom": "This device is full, so the picture could not be kept. Make some room and try again.",
+
 	"goals.problem.name":     "Give the goal a name.",
 	"goals.problem.target":   "Enter how much the goal is, above zero.",
 	"goals.problem.monthly":  "Enter an amount above zero, or leave it empty.",

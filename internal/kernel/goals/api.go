@@ -137,9 +137,15 @@ type API interface {
 	// CheckIn records a check-in today for a goal measured by Checks. A second one on the same day
 	// changes nothing.
 	CheckIn(ctx context.Context, goalID string) (kernel.Receipt, error)
-	// SetPhoto shows a file of the household with a goal. An empty id takes the photo off; the file
-	// itself stays.
+	// AddPhoto keeps a picture in Files and shows it with a goal, in place of the one before, which stays
+	// in Files. One Undo takes both back. The same FileID twice changes nothing the second time. It
+	// refuses with ProblemPhoto, ProblemPhotoLarge or ProblemPhotoNoRoom.
+	AddPhoto(ctx context.Context, goalID string, photo Photo) (kernel.Receipt, error)
+	// SetPhoto shows a picture that is in Files already. An empty id takes the photo off; the file itself
+	// stays. Another picture starts without words. It refuses with ProblemPhoto or ProblemPhotoLarge.
 	SetPhoto(ctx context.Context, goalID, fileID string) (kernel.Receipt, error)
+	// SetPhotoText says what is in the photo, or takes the words off when they are empty.
+	SetPhotoText(ctx context.Context, goalID, text string) (kernel.Receipt, error)
 
 	// Order returns the active goals in an order with what each means for the others. Nil is the
 	// order of today. Ids that are not active goals are left out, active goals that are not named
@@ -533,6 +539,12 @@ const (
 	// ProblemCustom means that one of the household's own fields is not valid. The field is
 	// "custom.<key>" and the argument its label.
 	ProblemCustom = "goals.problem.custom"
+	// ProblemPhoto means that a file is no picture that every browser can draw: PNG, JPEG, GIF, WebP and
+	// AVIF are. ProblemPhotoLarge has the most megabytes as its argument. ProblemPhotoNoRoom means that
+	// the device is full. Their field is "photo".
+	ProblemPhoto       = "goals.problem.photo"
+	ProblemPhotoLarge  = "goals.problem.photoLarge"
+	ProblemPhotoNoRoom = "goals.problem.photoNoRoom"
 	// ProblemEmpty means that the amount is empty or not more than zero.
 	ProblemEmpty = "goals.problem.empty"
 	// ProblemAccount means that the account cannot hold money for goals. The argument is its name.

@@ -432,6 +432,7 @@
 3 goals[].finishedOn time.Time
 2 goals[].fundingOrder int
 2 goals[].goalImageArtifactId string
+3 goals[].goalImageText string
 2 goals[].habitCadence string
 2 goals[].habitTarget int
 2 goals[].id string

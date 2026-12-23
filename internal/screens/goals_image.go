@@ -86,7 +86,7 @@ func attachGoalImage(goalID string, onErr func(string)) {
 				if g.ID != goalID {
 					continue
 				}
-				g.GoalImageArtifactID = art.ID
+				g.GoalImageArtifactID, g.GoalImageText = art.ID, "" // The words were about the picture before.
 				if err := app.PutGoal(g); err != nil {
 					if onErr != nil {
 						onErr(err.Error())
@@ -114,7 +114,7 @@ func removeGoalImage(goalID string) {
 		if g.ID != goalID {
 			continue
 		}
-		g.GoalImageArtifactID = ""
+		g.GoalImageArtifactID, g.GoalImageText = "", ""
 		if err := app.PutGoal(g); err == nil {
 			uistate.BumpDataRevision()
 			uistate.PostNotice(uistate.T("goals.photoRemoved"), false)

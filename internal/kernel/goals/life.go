@@ -181,18 +181,6 @@ func (s service) CheckIn(ctx context.Context, goalID string) (kernel.Receipt, er
 	})
 }
 
-func (s service) SetPhoto(ctx context.Context, goalID, fileID string) (kernel.Receipt, error) {
-	return s.change(ctx, "goals.set-photo", goalID, func(tx *kernel.Tx, goal domain.Goal) (domain.Goal, error) {
-		if fileID != "" {
-			if _, err := kernel.Require(tx, kernel.Artifacts, fileID); err != nil {
-				return goal, err
-			}
-		}
-		goal.GoalImageArtifactID = fileID
-		return goal, nil
-	})
-}
-
 func (s service) SetOrder(ctx context.Context, goalIDs []string) (kernel.Receipt, error) {
 	return s.do(ctx, "goals.set-order", func(tx *kernel.Tx) error {
 		all, err := kernel.List(tx, kernel.Goals)

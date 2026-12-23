@@ -36,6 +36,7 @@ const Lacking
 const Late
 const Later
 const LookGroup
+const MaxPhotoBytes
 const Money
 const Monthly
 const Never
@@ -76,6 +77,9 @@ const ProblemOwner
 const ProblemPast
 const ProblemPause
 const ProblemPaysDebt
+const ProblemPhoto
+const ProblemPhotoLarge
+const ProblemPhotoNoRoom
 const ProblemRate
 const ProblemRhythm
 const ProblemRoundUpGoal
@@ -184,9 +188,15 @@ SetDone(ctx context.Context, goalID string, done bool) (kernel.Receipt, error)
 // CheckIn records a check-in today for a goal measured by Checks. A second one on the same day
 // changes nothing.
 CheckIn(ctx context.Context, goalID string) (kernel.Receipt, error)
-// SetPhoto shows a file of the household with a goal. An empty id takes the photo off; the file
-// itself stays.
+// AddPhoto keeps a picture in Files and shows it with a goal, in place of the one before, which stays
+// in Files. One Undo takes both back. The same FileID twice changes nothing the second time. It
+// refuses with ProblemPhoto, ProblemPhotoLarge or ProblemPhotoNoRoom.
+AddPhoto(ctx context.Context, goalID string, photo Photo) (kernel.Receipt, error)
+// SetPhoto shows a picture that is in Files already. An empty id takes the photo off; the file itself
+// stays. Another picture starts without words. It refuses with ProblemPhoto or ProblemPhotoLarge.
 SetPhoto(ctx context.Context, goalID, fileID string) (kernel.Receipt, error)
+// SetPhotoText says what is in the photo, or takes the words off when they are empty.
+SetPhotoText(ctx context.Context, goalID, text string) (kernel.Receipt, error)
 
 // Order returns the active goals in an order with what each means for the others. Nil is the
 // order of today. Ids that are not active goals are left out, active goals that are not named
@@ -355,8 +365,6 @@ Steps[]Step
 OpenStepsint
 // Budgets are those that save for it, by name.
 Budgets[]Choice
-// PhotoID is the file shown with it, or empty.
-PhotoIDstring
 }
 type Group struct {
 KindGroupKind
@@ -485,6 +493,15 @@ Groups[]Group
 // not tied to one.
 Places[]Place
 }
+type Photo struct {
+// FileID comes from kernel.NewID when the picture is chosen.
+FileIDstring
+// Name is that of the file. MIME is what the browser says; what counts is what the contents are.
+Name, MIMEstring
+Data[]byte
+// Text says what is in the picture, for somebody who cannot see it. It may be empty.
+Textstring
+}
 type Place struct {
 // AccountID and Account are empty for what goals with a usual account have, without being set aside
 // in any. A goal that names no account, or a debt it pays off, is not in it: nobody knows of such
@@ -589,6 +606,9 @@ type Row struct {
 ID, Namestring
 MeasureMeasure
 StandingStanding
+// PhotoID is the file shown with it, or empty. PhotoText says what is in the picture, for somebody
+// who cannot see it; empty when nobody wrote it.
+PhotoID, PhotoTextstring
 // Have and Target are in the goal's currency, and nil for goals that are not about money. Have
 // is also nil when it is Unknown.
 Have, Target*money.Money

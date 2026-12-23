@@ -109,7 +109,8 @@ func (in look) row(goal domain.Goal) (Row, error) {
 	if err != nil {
 		return Row{}, err
 	}
-	row := Row{ID: goal.ID, Name: goal.Name, Measure: measureOf(goal), Standing: standing}
+	row := Row{ID: goal.ID, Name: goal.Name, Measure: measureOf(goal), Standing: standing,
+		PhotoID: goal.GoalImageArtifactID, PhotoText: photoText(goal)}
 	if row.Pays, row.Asks, err = in.debts(goal); err != nil {
 		return row, err
 	}

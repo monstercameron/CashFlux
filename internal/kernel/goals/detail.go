@@ -35,7 +35,7 @@ func (s service) Goal(ctx context.Context, goalID string) (Goal, error) {
 }
 
 func (in look) detail(goal domain.Goal) (Goal, error) {
-	out := Goal{Today: in.Today, CanEdit: in.canEdit, PhotoID: goal.GoalImageArtifactID}
+	out := Goal{Today: in.Today, CanEdit: in.canEdit}
 	var err error
 	if out.Row, err = in.row(goal); err != nil {
 		return out, err

@@ -247,6 +247,9 @@ type Row struct {
 	ID, Name string
 	Measure  Measure
 	Standing Standing
+	// PhotoID is the file shown with it, or empty. PhotoText says what is in the picture, for somebody
+	// who cannot see it; empty when nobody wrote it.
+	PhotoID, PhotoText string
 	// Have and Target are in the goal's currency, and nil for goals that are not about money. Have
 	// is also nil when it is Unknown.
 	Have, Target *money.Money
@@ -343,8 +346,6 @@ type Goal struct {
 	OpenSteps int
 	// Budgets are those that save for it, by name.
 	Budgets []Choice
-	// PhotoID is the file shown with it, or empty.
-	PhotoID string
 }
 
 // DayAmount is an amount on a day.
