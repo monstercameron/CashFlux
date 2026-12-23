@@ -230,6 +230,7 @@ func TestVersionAdvertisesPaymentProviders(t *testing.T) {
 	cfg.AuthMode = "token"
 	cfg.Billing = true
 	cfg.StripeSecretKey = "sk_test"
+	cfg.StripePriceAnnual = "price_annual"
 	h := NewMux(cfg, openTestStore(t))
 	req := httptest.NewRequest(http.MethodGet, "/v1/version", nil)
 	rr := httptest.NewRecorder()
