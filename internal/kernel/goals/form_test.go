@@ -333,6 +333,17 @@ func TestOutcomes(t *testing.T) {
 	}
 	d := draft()
 	same(t, "a new goal", outcome(OutcomeAsk{Draft: &d}), Outcome{Kind: ReachedIn, Monthly: some(30000), Finish: june1})
+	for day, risky := range map[time.Time]bool{{}: false, june: true, on(2029, 3, 17): true, on(2029, 3, 18): false} {
+		grows := draft()
+		grows.Day, grows.Growth = day, ptr(500)
+		if got := outcome(OutcomeAsk{Draft: &grows}).GrowthRisky; got != risky {
+			t.Errorf("growth until %v is risky: %t", day, got)
+		}
+		grows.Growth = ptr(0)
+		if outcome(OutcomeAsk{Draft: &grows}).GrowthRisky {
+			t.Errorf("no growth until %v is risky", day)
+		}
+	}
 	d.Idea, d.Target = IdeaEmergency, nil
 	same(t, "basics", outcome(OutcomeAsk{Draft: &d}), Outcome{Basics: &Basics{usd(200000), usd(600000), usd(1200000)}})
 	d.Currency = "JPY"

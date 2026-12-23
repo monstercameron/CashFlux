@@ -18,6 +18,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
+// growthYears is how long money should have to make up for a loss.
+const growthYears = 3
+
 func (s service) Outcome(ctx context.Context, asked OutcomeAsk) (Outcome, error) {
 	return ask(ctx, s, func(in look) (Outcome, error) {
 		if asked.Draft != nil {
@@ -79,6 +82,8 @@ func (in look) draftOutcome(d Draft) (Outcome, error) {
 	if d.Idea == IdeaEmergency && in.Month.Known() {
 		out.Basics, err = in.basics(d.Currency)
 	}
+	out.GrowthRisky = d.Growth != nil && *d.Growth > 0 && !d.Day.IsZero() &&
+		dateutil.CalendarDayUTC(d.Day).Before(in.Today.AddDate(growthYears, 0, 0))
 	return out, err
 }
 

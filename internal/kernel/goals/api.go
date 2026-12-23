@@ -417,6 +417,9 @@ type Outcome struct {
 	// Monthly is the part a month of a draft with a target and a day, or nil. Flat is what it would be
 	// without the growth of the draft, or nil when that names none.
 	Monthly, Flat *money.Money
+	// GrowthRisky means that a draft names growth and has a day less than three years from today. What
+	// grows can also lose, and over so short a time it may not come back. The draft is as good as any.
+	GrowthRisky bool
 	// Finish and Before are the first days of the months it is reached in with the change and now, as
 	// in Row.Finish. With TooMuch, and for a goal that would be paused, both say when it would be
 	// reached if it got all of its part each month.
