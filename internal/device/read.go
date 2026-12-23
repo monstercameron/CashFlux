@@ -383,6 +383,9 @@ func (d *Device) take(in *incoming) (*settings.Copy, error) {
 	}
 	for _, book := range in.books {
 		if !books.Has(book.ID) {
+			if err := d.comesBack(book.ID, book.ds, settings.ProblemFileMembers); err != nil {
+				return nil, err
+			}
 			books = books.Add(book.ID, free(books, book.Name)).SetColor(book.ID, book.Color)
 			if book.ID != openID {
 				values[bookPrefix+book.ID] = bundled(nil, book.ds)

@@ -189,6 +189,9 @@ func (d *Device) GoBack(ctx context.Context, copyID string) (settings.Copy, erro
 		}
 		bookID, values, keep := cmp.Or(from.BookID, books.ActiveID), make(map[string]string), keeping{d: d, why: settings.CopyBack}
 		if !books.Has(bookID) {
+			if err := d.comesBack(bookID, ds, settings.ProblemCopyMembers); err != nil {
+				return err
+			}
 			books = books.Add(bookID, free(books, from.Book)).SetColor(bookID, from.Color)
 			values[booksKey], values[bookPrefix+bookID] = encode(books), bundled(nil, unconnected(ds))
 			return d.save(values)
