@@ -83,6 +83,8 @@ type AIRequest struct {
 	AtMost int64 `json:"atMost,omitempty"`
 	Cost   int64 `json:"cost,omitempty"`
 	Priced bool  `json:"priced,omitempty"`
+	// WithoutDetail means neither single records nor remembered facts were sent, so the answer may go along under Totals.
+	WithoutDetail bool `json:"withoutDetail,omitempty"`
 }
 
 // AIItem is a kind of data that was sent, and how much of it.

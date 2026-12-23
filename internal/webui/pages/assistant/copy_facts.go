@@ -33,7 +33,8 @@ var shareText = map[string]string{
 	"web.assistant.send.keep":   "Keep everything here",
 
 	"web.assistant.item.question": "Your question",
-	"web.assistant.item.own":      "Your instructions and what you asked it to remember",
+	"web.assistant.item.own":      "Your instructions",
+	"web.assistant.item.memory":   "What you asked it to remember",
 	"web.assistant.item.private":  "Notes, files and account numbers",
 }
 

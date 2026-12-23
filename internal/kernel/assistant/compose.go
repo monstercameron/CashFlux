@@ -222,7 +222,7 @@ func (b *books) compose(s subject, model string) (draft, error) {
 			return draft{}, err
 		}
 	}
-	if err := w.own(); err != nil {
+	if err := w.own(s.share); err != nil {
 		return draft{}, err
 	}
 	w.stays = append(w.stays, Item{Kind: ItemPrivate})
@@ -260,21 +260,38 @@ func (w *writer) turns(s subject) {
 var namesDetail = map[FactKind]bool{SayBill: true, SayLate: true, SayAccount: true, SayDebt: true, SayLargest: true, SayPaid: true, SayReceived: true}
 
 // spoken is an earlier message as the service gets it, and false when it may not.
+// Under Totals, an earlier answer goes along only when the app knows no detail or remembered fact
+// was in its request.
 func spoken(m domain.ChatMessage, share Share) (string, bool) {
-	if authorOf(m) == ByPerson {
+	switch authorOf(m) {
+	case ByPerson:
 		return m.Text, filled(m.Text)
-	}
-	if sawOf(m) == Detail && share != Detail || m.State == string(Failed) || m.State == string(Stopped) {
+	case ByService:
+		if m.State == string(Failed) || m.State == string(Stopped) {
+			return "", false
+		}
+		if share != Detail && (sawOf(m) != Totals || m.Request == nil || !m.Request.WithoutDetail) {
+			return "", false
+		}
+		return m.Text, filled(m.Text)
+	case ByDevice:
+		if m.State == string(Failed) || m.State == string(Stopped) {
+			return "", false
+		}
+		if len(m.Says) == 0 {
+			if share != Detail {
+				return "", false
+			}
+			return m.Text, filled(m.Text)
+		}
+		if share != Detail && slices.ContainsFunc(m.Says, func(f domain.AssistantFact) bool { return namesDetail[FactKind(f.Kind)] }) {
+			return "", false
+		}
+		raw, err := json.Marshal(mapped(m.Says, readFact))
+		return string(raw), err == nil && m.Says[0].Kind != string(CannotSay)
+	default:
 		return "", false
 	}
-	if len(m.Says) == 0 {
-		return m.Text, filled(m.Text)
-	}
-	if share != Detail && slices.ContainsFunc(m.Says, func(f domain.AssistantFact) bool { return namesDetail[FactKind(f.Kind)] }) {
-		return "", false
-	}
-	raw, err := json.Marshal(mapped(m.Says, readFact))
-	return string(raw), err == nil && m.Says[0].Kind != string(CannotSay)
 }
 
 func (w *writer) totals() error {
@@ -486,8 +503,8 @@ func (w *writer) credit() {
 	w.sent(ItemLimits, len(out))
 }
 
-// own adds the person's instructions and what they asked to remember.
-func (w *writer) own() error {
+// own adds the person's instructions, and under Detail what they asked to remember.
+func (w *writer) own(share Share) error {
 	instructions, _, err := kernel.Value(w.r, kernel.SettingValues, keyInstructions)
 	if err != nil {
 		return err
@@ -496,12 +513,18 @@ func (w *writer) own() error {
 	if err != nil {
 		return err
 	}
-	w.sheet.Own = agentmemory.Load(raw).Facts
 	if filled(instructions) {
 		w.request.Rules += "\nThe person asks you to follow this in every answer: " + instructions
-	}
-	if filled(instructions) || len(w.sheet.Own) > 0 {
 		w.sends = append(w.sends, Item{Kind: ItemOwn})
+	}
+	facts := agentmemory.Load(raw).Facts
+	if len(facts) > 0 {
+		if share == Detail {
+			w.sheet.Own = facts
+			w.sends = append(w.sends, Item{Kind: ItemMemory})
+		} else {
+			w.stays = append(w.stays, Item{Kind: ItemMemory})
+		}
 	}
 	return nil
 }

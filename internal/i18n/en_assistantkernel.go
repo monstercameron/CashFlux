@@ -178,7 +178,8 @@ var assistantKernelKeys = Catalog{
 	"assistant.fact.habit.payday":  "In the three days after an income you spend {amount} more a day.",
 
 	"assistant.item.question": "Your question",
-	"assistant.item.own":      "Your instructions and what you asked it to remember",
+	"assistant.item.own":      "Your instructions",
+	"assistant.item.memory":   "What you asked it to remember",
 	"assistant.item.private":  "Notes, files and account numbers",
 	// %d = how many of them.
 	"assistant.item.talk.one":         "1 earlier message",
@@ -208,10 +209,10 @@ var assistantKernelKeys = Catalog{
 	"assistant.promise.when":         "Only after you saw what goes along and pressed Send. You choose in the assistant, for each conversation, what may go along. Once you allowed it there, the next questions of that conversation go without asking again. A helper you switched on runs by itself, with what you allowed it.",
 	"assistant.promise.always.title": "What always goes along",
 	// %d = messages, %d = months.
-	"assistant.promise.always":       "Your question and up to %d earlier messages of the conversation. Income and spending by category for up to %d months. The names of your categories, your budgets and your goals. Totals such as cash, open bills and net worth. Your own instructions and what you asked it to remember.",
+	"assistant.promise.always":       "Your question and up to %d earlier messages of the conversation. Income and spending by category for up to %d months. The names of your categories, your budgets and your goals. Totals such as cash, open bills and net worth. Your own instructions.",
 	"assistant.promise.detail.title": "What goes along only with “Payments and shops too”",
 	// %d = payments.
-	"assistant.promise.detail":      "Up to %d payments with shop, day, amount, category and account. A payment without a shop goes with its description. Bills until the end of the month, and your accounts with name and balance. Earlier answers that were made from these. If you ask about them: credit limits, rules, or what looks unusual.",
+	"assistant.promise.detail":      "Up to %d payments with shop, day, amount, category and account. A payment without a shop goes with its description. Bills until the end of the month, and your accounts with name and balance. What you asked it to remember, and earlier answers that were made from these. If you ask about them: credit limits, rules, or what looks unusual.",
 	"assistant.promise.never.title": "What never goes along",
 	// %d = digits.
 	"assistant.promise.never":       "Notes, files, and the internal names of your records. A number of %d or more digits in a name is taken out, so that account numbers stay here.",

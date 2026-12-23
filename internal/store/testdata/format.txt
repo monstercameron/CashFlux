@@ -238,6 +238,7 @@
 3 conversations[].messages[].request.open bool
 3 conversations[].messages[].request.priced bool
 3 conversations[].messages[].request.service string
+3 conversations[].messages[].request.withoutDetail bool
 2 conversations[].messages[].role string
 3 conversations[].messages[].saw string
 3 conversations[].messages[].says[].amount.Amount int64

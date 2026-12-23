@@ -82,6 +82,7 @@ const ItemBudgets
 const ItemCategories
 const ItemGoals
 const ItemLimits
+const ItemMemory
 const ItemOwn
 const ItemPayments
 const ItemPrivate

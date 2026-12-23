@@ -403,7 +403,8 @@ const (
 	ItemBills      ItemKind = "bills"
 	ItemLimits     ItemKind = "limits"  // credit limits, for a question about credit
 	ItemRules      ItemKind = "rules"   // rules, for a question about them
-	ItemOwn        ItemKind = "own"     // the person's instructions and what they asked to remember; no count
+	ItemOwn        ItemKind = "own"     // the person's instructions for every answer; no count
+	ItemMemory     ItemKind = "memory"  // what the person asked it to remember; no count
 	ItemPrivate    ItemKind = "private" // notes, files and account numbers; always stays, no count
 )
 
