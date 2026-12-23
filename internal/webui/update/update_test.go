@@ -1,0 +1,305 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package update_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/cache"
+	"github.com/monstercameron/GoWebFrameWerks/web/pwa"
+	"github.com/monstercameron/GoWebFrameWerks/web/realtime"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/update"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+const note = "cashflux-web-note"
+
+// browser is what the windows of one browser share. The worker itself is tested in a real one, by
+// tools/webpreview/pages/worker.mjs.
+type browser struct {
+	ctx    context.Context
+	worker *pwa.Controller
+	served string // by the server, "" without a network
+	asked  int
+	now    time.Time
+}
+
+func newBrowser(t *testing.T, served string) *browser {
+	b := &browser{worker: pwa.NewController(), served: served}
+	ctx, owner := rx.NewRootContext(t.Context())
+	t.Cleanup(owner.Dispose)
+	b.ctx = realtime.WithBroadcastHub(cache.WithStorage(pwa.WithController(ctx, b.worker), cache.NewMemoryStorage()), realtime.NewBroadcastHub())
+	return b
+}
+
+// window is one of its windows, on the version "1".
+type window struct {
+	*update.Updates
+	typing, unsaved, broken atomic.Bool
+	saved, loaded           atomic.Int32
+}
+
+func (b *browser) open(running string) *window {
+	w := &window{}
+	w.Updates = update.New(update.Options{
+		Running: running,
+		Served: func(context.Context) (string, error) {
+			b.asked++
+			if b.served == "" {
+				return "", errors.New("no network")
+			}
+			return b.served, nil
+		},
+		Now: func() time.Time { return b.now },
+		Save: func(context.Context) error {
+			if w.broken.Load() {
+				return errors.New("no room")
+			}
+			w.saved.Add(1)
+			w.unsaved.Store(false)
+			return nil
+		},
+		Unsaved: w.unsaved.Load, Typing: w.typing.Load, Reload: func() { w.loaded.Add(1) },
+		Answer: 20 * time.Millisecond, Patience: 100 * time.Millisecond,
+	})
+	return w
+}
+
+func (b *browser) put(t *testing.T, store, path, text string) {
+	t.Helper()
+	c, err := cache.Open(b.ctx, store)
+	if err == nil {
+		err = c.Put(b.ctx, path, cache.Entry{Status: 200, Body: []byte(text)})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// stores has the worker store a build, and choose it when windows get it.
+func (b *browser) stores(t *testing.T, build string, chosen bool) {
+	t.Helper()
+	b.put(t, "cashflux-web-"+build, "/whole", build)
+	if chosen {
+		b.put(t, note, "/chosen", "cashflux-web-"+build)
+	}
+}
+
+func (b *browser) chosen(t *testing.T) string {
+	t.Helper()
+	c, err := cache.Open(b.ctx, note)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, _, err := c.Match(b.ctx, "/chosen")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(entry.Body)
+}
+
+func (w *window) held(t *testing.T, want update.Held, loaded int32) {
+	t.Helper()
+	if now := w.Status(rx.Untracked()); now.Held != want || now.Busy {
+		t.Errorf("it says %+v, want it held by %q", now, want)
+	}
+	if got := w.loaded.Load(); got != loaded {
+		t.Errorf("the page was loaded %d times, want %d", got, loaded)
+	}
+}
+
+func TestABuildThatIsNoReleaseAsksForNothing(t *testing.T) {
+	b := newBrowser(t, "2")
+	w := b.open("")
+	w.Look(b.ctx)
+	if b.asked != 0 || w.Status(rx.Untracked()).Ready || w.Stored(b.ctx) != update.StoredNever {
+		t.Errorf("it asked %d times and says %+v, %q", b.asked, w.Status(rx.Untracked()), w.Stored(b.ctx))
+	}
+}
+
+func TestItLooksAgainOnlyAfterAWhile(t *testing.T) {
+	b := newBrowser(t, "1")
+	w := b.open("1")
+	w.Look(b.ctx)
+	b.now = b.now.Add(time.Minute - time.Second)
+	w.LookAgain(b.ctx, time.Minute)
+	if b.asked != 1 {
+		t.Errorf("it asked %d times within a minute, want 1", b.asked)
+	}
+	b.now = b.now.Add(time.Second)
+	w.LookAgain(b.ctx, time.Minute)
+	if b.asked != 2 {
+		t.Errorf("it asked %d times after a minute, want 2", b.asked)
+	}
+}
+
+func TestWhenANewVersionIsReady(t *testing.T) {
+	for name, c := range map[string]struct {
+		served  string
+		prepare func(*testing.T, *browser)
+		want    bool
+	}{
+		"the same version":             {"1", func(t *testing.T, b *browser) { b.stores(t, "1", true) }, false},
+		"without a network":            {"", func(t *testing.T, b *browser) { b.stores(t, "1", true) }, false},
+		"still being stored":           {"2", func(t *testing.T, b *browser) { b.stores(t, "1", true); b.put(t, "cashflux-web-2", "/index.html", "") }, false},
+		"stored":                       {"2", func(t *testing.T, b *browser) { b.stores(t, "1", true); b.stores(t, "2", false) }, true},
+		"another window agreed":        {"", func(t *testing.T, b *browser) { b.stores(t, "2", true) }, true},
+		"the app before, waiting":      {"old", func(t *testing.T, b *browser) { b.stores(t, "1", true); b.worker.TriggerUpdateAvailable() }, true},
+		"chosen, but thrown away":      {"1", func(t *testing.T, b *browser) { b.put(t, note, "/chosen", "cashflux-web-2") }, false},
+		"a store of the app before it": {"1", func(t *testing.T, b *browser) { b.put(t, note, "/chosen", "cashflux-old") }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBrowser(t, c.served)
+			c.prepare(t, b)
+			w := b.open("1")
+			w.Look(b.ctx)
+			if got := w.Status(rx.Untracked()).Ready; got != c.want {
+				t.Errorf("ready is %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestUpdate(t *testing.T) {
+	b := newBrowser(t, "2")
+	b.stores(t, "1", true)
+	b.stores(t, "2", false)
+	w := b.open("1")
+	w.unsaved.Store(true)
+	w.Look(b.ctx)
+	w.Update(b.ctx)
+	w.held(t, "", 1)
+	if b.chosen(t) != "cashflux-web-2" || w.saved.Load() != 1 {
+		t.Errorf("windows get %q, and it saved %d times", b.chosen(t), w.saved.Load())
+	}
+}
+
+func TestAWaitingWorkerIsToldToTakeOver(t *testing.T) {
+	b := newBrowser(t, "2")
+	b.stores(t, "1", true)
+	b.stores(t, "2", false)
+	b.worker.TriggerUpdateAvailable()
+	w := b.open("1")
+	w.Look(b.ctx)
+	w.Update(b.ctx) // nobody answers for the worker here, so nothing changes
+	w.held(t, update.HeldFailed, 0)
+	if !b.worker.UpdateApplied() || b.chosen(t) != "cashflux-web-1" {
+		t.Errorf("told: %v, windows get %q", b.worker.UpdateApplied(), b.chosen(t))
+	}
+}
+
+func TestBackToTheAppBefore(t *testing.T) {
+	b := newBrowser(t, "old")
+	b.stores(t, "1", true)
+	b.worker.TriggerUpdateAvailable()
+	w := b.open("1")
+	w.Look(b.ctx)
+	go func() { // its worker clears away what it does not know
+		for !b.worker.UpdateApplied() {
+			time.Sleep(time.Millisecond)
+		}
+		_, _ = cache.DeleteCache(b.ctx, "cashflux-web-1")
+		_, _ = cache.DeleteCache(b.ctx, note)
+	}()
+	w.Update(b.ctx)
+	w.held(t, "", 1)
+}
+
+func TestNothingIsLostByAnUpdate(t *testing.T) {
+	for name, c := range map[string]struct {
+		prepare func(w, other *window)
+		want    update.Held
+	}{
+		"typing here":            {func(w, _ *window) { w.typing.Store(true) }, update.HeldTyping},
+		"typing in another":      {func(_, other *window) { other.typing.Store(true) }, update.HeldElsewhere},
+		"unsaved in another":     {func(_, other *window) { other.unsaved.Store(true) }, update.HeldElsewhere},
+		"this one does not save": {func(w, _ *window) { w.broken.Store(true) }, update.HeldUnsaved},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBrowser(t, "2")
+			b.stores(t, "1", true)
+			b.stores(t, "2", false)
+			w, other := b.open("1"), b.open("1")
+			w.Listen(b.ctx)
+			other.Listen(b.ctx)
+			w.Look(b.ctx)
+			c.prepare(w, other)
+			w.Update(b.ctx)
+			w.held(t, c.want, 0)
+			if got := b.chosen(t); got != "cashflux-web-1" {
+				t.Errorf("windows get %q", got)
+			}
+			// Once that is settled, it works.
+			for _, each := range []*window{w, other} {
+				each.typing.Store(false)
+				each.unsaved.Store(false)
+				each.broken.Store(false)
+			}
+			w.Update(b.ctx)
+			w.held(t, "", 1)
+		})
+	}
+}
+
+func TestWhetherItStartsWithoutANetwork(t *testing.T) {
+	for name, c := range map[string]struct {
+		prepare func(*testing.T, *browser)
+		want    update.Stored
+	}{
+		"stored":               {func(t *testing.T, b *browser) { b.stores(t, "1", true) }, update.StoredYes},
+		"on its way":           {func(*testing.T, *browser) {}, update.StoredNotYet},
+		"a full device":        {func(t *testing.T, b *browser) { b.put(t, note, "/failed", "room") }, update.StoredNoRoom},
+		"something else":       {func(t *testing.T, b *browser) { b.put(t, note, "/failed", "other") }, update.StoredFailed},
+		"only the newer fails": {func(t *testing.T, b *browser) { b.stores(t, "1", true); b.put(t, note, "/failed", "room") }, update.StoredYes},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBrowser(t, "1")
+			c.prepare(t, b)
+			if got := b.open("1").Stored(b.ctx); got != c.want {
+				t.Errorf("it says %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+// form is one that somebody has begun to fill in.
+func form(ctx context.Context) h.Node {
+	design.GuardDirty(ctx, func(*rx.Track) bool { return true })
+	return h.Fragment()
+}
+
+func TestTheMessage(t *testing.T) {
+	b := newBrowser(t, "2")
+	b.stores(t, "1", true)
+	b.stores(t, "2", false)
+	w := b.open("1")
+	w.Typing = nil // the forms on the page say it
+	frame := update.Frame(w.Updates, func(_ context.Context, _ *router.Context, outlet h.Node) h.Node { return outlet })
+	s := webuitest.New(t).Open(t, "/t", "/t", func(ctx context.Context, rc *router.Context) h.Node {
+		return frame(realtime.WithBroadcastHub(ctx, realtime.BroadcastHubFromContext(b.ctx)), rc, h.P(h.T("The page"), form(ctx)))
+	}, update.Copy)
+	if strings.Contains(s.Text(), "new version") {
+		t.Fatalf("it says %q before there is one", s.Text())
+	}
+	w.Look(b.ctx)
+	s.WaitFor("the message", func() bool { return strings.Contains(s.Text(), "A new version of CashFlux is ready") })
+	s.Press("button", "Open it")
+	s.WaitFor("why it waits", func() bool { return strings.Contains(s.Text(), "You have a form open here") })
+	s.Press("button", "Later")
+	s.WaitFor("the message to go", func() bool { return !strings.Contains(s.Text(), "new version") })
+	if w.loaded.Load() != 0 || !strings.Contains(s.Text(), "The page") {
+		t.Errorf("the page was loaded %d times and says %q", w.loaded.Load(), s.Text())
+	}
+}
