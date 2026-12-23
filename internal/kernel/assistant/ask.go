@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -466,14 +467,31 @@ func (s service) Rename(ctx context.Context, title Title) (kernel.Receipt, error
 	})})
 }
 
+var errOpenRequest = errors.New("assistant: open request")
+
+func hasOpenRequest(messages []domain.ChatMessage) bool {
+	return slices.ContainsFunc(messages, func(m domain.ChatMessage) bool {
+		return m.Request != nil && m.Request.Open
+	})
+}
+
 func (s service) Remove(ctx context.Context, id string) (kernel.Receipt, error) {
-	receipt, err := s.k.Do(ctx, kernel.Command{Name: "assistant.remove", Needs: kernel.EditOwn, Final: FinalRemoved, Plan: s.onOwn(id, func(tx *kernel.Tx, c domain.Conversation) error {
-		if err := drop(tx, c, c.Messages); err != nil {
+	plan := func(allowOpen bool) func(*kernel.Tx, domain.Conversation) error {
+		return func(tx *kernel.Tx, c domain.Conversation) error {
+			if !allowOpen && hasOpenRequest(c.Messages) {
+				return errOpenRequest
+			}
+			if err := drop(tx, c, c.Messages); err != nil {
+				return err
+			}
+			_, err := kernel.Delete(tx, kernel.Conversations, id)
 			return err
 		}
-		_, err := kernel.Delete(tx, kernel.Conversations, id)
-		return err
-	})})
+	}
+	receipt, err := s.k.Do(ctx, kernel.Command{Name: "assistant.remove", Needs: kernel.EditOwn, Plan: s.onOwn(id, plan(false))})
+	if errors.Is(err, errOpenRequest) {
+		receipt, err = s.k.Do(ctx, kernel.Command{Name: "assistant.remove", Needs: kernel.EditOwn, Final: FinalRemoved, Plan: s.onOwn(id, plan(true))})
+	}
 	if err == nil {
 		s.running.withdraw(id, Nothing)
 	}
