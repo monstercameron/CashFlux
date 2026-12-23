@@ -56,10 +56,12 @@ func Outside(ctx context.Context, on bool) (settings.Permission, error) {
 }
 
 // Notify shows one browser notification when Notification is available and permission is already
-// granted. It never asks the browser for permission on its own.
+// granted. It never asks the browser for permission on its own. When constructing Notification
+// directly from the page is disallowed (such as Chrome on Android), it falls back to the active
+// service worker registration's showNotification.
 func Notify(title, body, tag string) {
 	n := js.Global().Get("Notification")
-	if !n.Truthy() || n.Type() != js.TypeFunction {
+	if !n.Truthy() {
 		return
 	}
 	perm := n.Get("permission")
@@ -70,10 +72,61 @@ func Notify(title, body, tag string) {
 	if tag != "" {
 		opts["tag"] = tag
 	}
-	newNotification(n, title, opts)
+	if n.Type() == js.TypeFunction && newNotification(n, title, opts) {
+		return
+	}
+	showServiceWorkerNotification(title, opts)
 }
 
-func newNotification(ctor js.Value, title string, opts map[string]any) {
-	defer func() { _ = recover() }()
+func newNotification(ctor js.Value, title string, opts map[string]any) (ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
 	ctor.New(title, opts)
+	return true
+}
+
+func showServiceWorkerNotification(title string, opts map[string]any) {
+	nav := js.Global().Get("navigator")
+	if !nav.Truthy() {
+		return
+	}
+	sw := nav.Get("serviceWorker")
+	if !sw.Truthy() || sw.Get("getRegistration").Type() != js.TypeFunction {
+		return
+	}
+	promise := sw.Call("getRegistration")
+	if !promise.Truthy() || promise.Get("then").Type() != js.TypeFunction {
+		return
+	}
+	var onReg, onErr js.Func
+	onReg = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		defer onReg.Release()
+		defer onErr.Release()
+		if len(args) == 0 || !args[0].Truthy() {
+			return nil
+		}
+		reg := args[0]
+		if reg.Get("showNotification").Type() != js.TypeFunction {
+			return nil
+		}
+		show := reg.Call("showNotification", title, opts)
+		if show.Truthy() && show.Get("then").Type() == js.TypeFunction {
+			var done js.Func
+			done = js.FuncOf(func(js.Value, []js.Value) any {
+				done.Release()
+				return nil
+			})
+			show.Call("then", done, done)
+		}
+		return nil
+	})
+	onErr = js.FuncOf(func(js.Value, []js.Value) any {
+		defer onReg.Release()
+		defer onErr.Release()
+		return nil
+	})
+	promise.Call("then", onReg, onErr)
 }

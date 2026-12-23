@@ -180,7 +180,7 @@ func run() error {
 			Alone:    browserdisk.OneWindow,
 			Copies:   copies{&here},
 			Unsynced: func() (bool, time.Duration) { return syncer.Unsynced() },
-			Raised:   notifyOutside(&here, web.Translate),
+			Raised:   notifyOutside(&here, &passcode, web.Translate),
 		})
 		observers, devices.Drawer = append(observers, keeper, own, syncer), place
 		devices.Sync = syncer
@@ -342,14 +342,22 @@ func attachSyncListeners(syncer *websync.Sync) {
 	}
 }
 
-// notifyOutside forwards new alerts to the browser when quiet hours are off and alerts outside
-// CashFlux are switched on.
-func notifyOutside(here **device.Device, translate func(string, ...any) string) func(context.Context, notifications.Raised) {
-	return routines.NotifyOutside(
-		func(ctx context.Context) (settings.Permission, error) { return (*here).Outside(ctx) },
-		translate,
-		func(a routines.OutsideAlert) { browserdisk.Notify(a.Title, a.Body, a.ID) },
-	)
+// notifyOutside forwards new alerts to the browser when quiet hours are off, the app is unlocked,
+// and alerts outside CashFlux are switched on. When an app lock is set up, content stays neutral.
+func notifyOutside(here **device.Device, passcode **lock.Lock, translate func(string, ...any) string) func(context.Context, notifications.Raised) {
+	return routines.NotifyOutside(routines.OutsideOptions{
+		Outside: func(ctx context.Context) (settings.Permission, error) { return (*here).Outside(ctx) },
+		Locked:  func() bool { return *passcode != nil && (*passcode).Locked() },
+		Private: func(ctx context.Context) (bool, error) {
+			if *passcode == nil {
+				return false, nil
+			}
+			status, err := (*passcode).LockStatus(ctx)
+			return err != nil || status.On, err
+		},
+		Translate: translate,
+		Send:      func(a routines.OutsideAlert) { browserdisk.Notify(a.Title, a.Body, a.ID) },
+	})
 }
 
 func pageOrigin() string {

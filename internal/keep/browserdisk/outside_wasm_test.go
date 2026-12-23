@@ -52,51 +52,112 @@ func TestOutside(t *testing.T) {
 	}
 }
 
-func TestNotify(t *testing.T) {
+func installNotifyEnv(t *testing.T) (install func(notifExpr, swExpr string), flush func()) {
+	t.Helper()
 	global := js.Global()
 	obj := global.Get("Object")
-	desc := obj.Call("getOwnPropertyDescriptor", global, "Notification")
+	notifDesc := obj.Call("getOwnPropertyDescriptor", global, "Notification")
+	nav := global.Get("navigator")
+	hadNav := nav.Truthy()
+	var swDesc js.Value
+	if hadNav {
+		swDesc = obj.Call("getOwnPropertyDescriptor", nav, "serviceWorker")
+	}
 	t.Cleanup(func() {
-		if desc.Truthy() {
-			obj.Call("defineProperty", global, "Notification", desc)
+		if notifDesc.Truthy() {
+			obj.Call("defineProperty", global, "Notification", notifDesc)
 		} else {
 			global.Get("Reflect").Call("deleteProperty", global, "Notification")
+		}
+		if hadNav {
+			if swDesc.Truthy() {
+				obj.Call("defineProperty", nav, "serviceWorker", swDesc)
+			} else {
+				global.Get("Reflect").Call("deleteProperty", nav, "serviceWorker")
+			}
+		} else {
+			global.Get("Reflect").Call("deleteProperty", global, "navigator")
 		}
 		global.Get("Reflect").Call("deleteProperty", global, "__notifyLog")
 	})
 
-	install := func(expr string) {
+	install = func(notifExpr, swExpr string) {
 		global.Set("__notifyLog", global.Get("Array").New())
-		obj.Call("defineProperty", global, "Notification", map[string]any{"configurable": true, "writable": true, "value": global.Call("eval", expr)})
+		obj.Call("defineProperty", global, "Notification", map[string]any{"configurable": true, "writable": true, "value": global.Call("eval", notifExpr)})
+		target := global.Get("navigator")
+		if !target.Truthy() {
+			target = obj.New()
+			obj.Call("defineProperty", global, "navigator", map[string]any{"configurable": true, "writable": true, "value": target})
+		}
+		obj.Call("defineProperty", target, "serviceWorker", map[string]any{"configurable": true, "writable": true, "value": global.Call("eval", swExpr)})
 	}
+	flush = func() {
+		ch := make(chan struct{}, 1)
+		var cb js.Func
+		cb = js.FuncOf(func(js.Value, []js.Value) any {
+			cb.Release()
+			ch <- struct{}{}
+			return nil
+		})
+		global.Get("Promise").Call("resolve").Call("then", cb)
+		<-ch
+	}
+	return install, flush
+}
+
+func TestNotify(t *testing.T) {
+	global := js.Global()
+	install, flush := installNotifyEnv(t)
 
 	for name, expr := range map[string]string{
 		"undefined": "undefined",
-		"object":    "({permission: 'granted'})",
 		"default":   "(function(){ function N(){ globalThis.__notifyLog.push('built'); } N.permission = 'default'; N.requestPermission = () => { throw Error('asked'); }; return N; })()",
 		"denied":    "(function(){ function N(){ globalThis.__notifyLog.push('built'); } N.permission = 'denied'; return N; })()",
-		"throws":    "(function(){ function N(){ throw new TypeError('Illegal constructor'); } N.permission = 'granted'; return N; })()",
+		"throws-no": "(function(){ function N(){ throw new TypeError('Illegal constructor'); } N.permission = 'granted'; return N; })()",
 	} {
-		install(expr)
+		install(expr, "({getRegistration: async () => undefined})")
 		browserdisk.Notify("Rent due", "Due tomorrow", "bill:rent")
+		flush()
+		flush()
 		if got := global.Get("__notifyLog").Length(); got != 0 {
 			t.Errorf("%s: built %d notifications, want 0", name, got)
 		}
 	}
 
-	install("(function(){ function N(title, opts){ globalThis.__notifyLog.push({title, body: opts.body, hasTag: 'tag' in opts, tag: opts.tag || ''}); } N.permission = 'granted'; N.requestPermission = () => { throw Error('asked'); }; return N; })()")
+	// Desktop: direct Notification succeeds without touching serviceWorker.
+	install(
+		"(function(){ function N(title, opts){ globalThis.__notifyLog.push({via: 'page', title, body: opts.body, hasTag: 'tag' in opts, tag: opts.tag || ''}); } N.permission = 'granted'; N.requestPermission = () => { throw Error('asked'); }; return N; })()",
+		"({getRegistration: () => { throw Error('used sw'); }})",
+	)
 	browserdisk.Notify("Rent due", "Due tomorrow", "bill:rent")
 	browserdisk.Notify("Budget", "Over limit", "")
 	log := global.Get("__notifyLog")
 	if log.Length() != 2 {
-		t.Fatalf("got %d notifications, want 2", log.Length())
+		t.Fatalf("desktop: got %d notifications, want 2", log.Length())
 	}
 	first := log.Index(0)
-	if first.Get("title").String() != "Rent due" || first.Get("body").String() != "Due tomorrow" || !first.Get("hasTag").Bool() || first.Get("tag").String() != "bill:rent" {
+	if first.Get("via").String() != "page" || first.Get("title").String() != "Rent due" || first.Get("body").String() != "Due tomorrow" || !first.Get("hasTag").Bool() || first.Get("tag").String() != "bill:rent" {
 		t.Errorf("first notification mismatch")
 	}
 	second := log.Index(1)
-	if second.Get("title").String() != "Budget" || second.Get("body").String() != "Over limit" || second.Get("hasTag").Bool() {
+	if second.Get("via").String() != "page" || second.Get("title").String() != "Budget" || second.Get("body").String() != "Over limit" || second.Get("hasTag").Bool() {
 		t.Errorf("second notification mismatch")
+	}
+
+	// Chrome on Android: direct Notification throws Illegal constructor; falls back to serviceWorker.showNotification.
+	install(
+		"(function(){ function N(){ throw new TypeError('Illegal constructor'); } N.permission = 'granted'; return N; })()",
+		"({getRegistration: async () => ({showNotification: async (title, opts) => { globalThis.__notifyLog.push({via: 'sw', title, body: opts.body, hasTag: 'tag' in opts, tag: opts.tag || ''}); }})})",
+	)
+	browserdisk.Notify("CashFlux", "You have a new alert in CashFlux", "cashflux:alerts")
+	flush()
+	flush()
+	log = global.Get("__notifyLog")
+	if log.Length() != 1 {
+		t.Fatalf("android fallback: got %d notifications, want 1", log.Length())
+	}
+	sw := log.Index(0)
+	if sw.Get("via").String() != "sw" || sw.Get("title").String() != "CashFlux" || sw.Get("body").String() != "You have a new alert in CashFlux" || !sw.Get("hasTag").Bool() || sw.Get("tag").String() != "cashflux:alerts" {
+		t.Errorf("service worker fallback notification mismatch")
 	}
 }
