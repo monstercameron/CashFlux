@@ -15,7 +15,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/web/graphics"
-	"github.com/monstercameron/GoWebFrameWerks/web/storage"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 )
@@ -41,9 +40,6 @@ type motions struct {
 	still rx.Getter[bool]
 	// frames runs what has to be worked out for every picture.
 	frames *graphics.FrameScheduler
-	// opened is set when a link is pressed, until its page is there. Back and a refresh do not set
-	// it. The router does not say how a page was reached: monstercameron/GoWebFrameWerks#227.
-	opened guarded[bool]
 	// visit is the stay on the page that is shown now. It is kept here and not in the context of the
 	// page, because content that is built later gets the context of the place it is put in.
 	visit guarded[*visit]
@@ -64,15 +60,6 @@ var motionsKey = rx.NewKey[*motions]()
 func withMotions(ctx context.Context) context.Context {
 	m := &motions{still: anim.MotionPreference(ctx), frames: graphics.NewFrameScheduler(), saved: rx.New(saving{}), app: ctx, known: map[string]string{}, places: map[string]*keptPlace{}}
 	rx.OnCleanup(ctx, m.frames.Close)
-	const links = "a[href]"
-	h.DelegateDocument(ctx, "pointerdown", links, func(h.Event) { m.opened.set(true) })
-	h.DelegateDocument(ctx, "pointercancel", links, func(h.Event) { m.opened.set(false) })
-	h.DelegateDocument(ctx, "keydown", links, func(e h.Event) { m.opened.set(e.Key() == "Enter") })
-	// The first page of a visit writes itself too, unless this is a refresh.
-	if started := storage.SessionSignal(ctx, "cashflux.started", false); !started.Peek() {
-		m.opened.set(true)
-		started.Set(true)
-	}
 	return rx.Provide(ctx, motionsKey, m)
 }
 
@@ -80,7 +67,7 @@ func withMotions(ctx context.Context) context.Context {
 type visit struct {
 	*motions
 	path string
-	// fresh says that somebody came by a link and did not go back or refresh.
+	// fresh says that somebody opened the page and did not go back or refresh.
 	fresh bool
 
 	mu    sync.Mutex
@@ -90,8 +77,13 @@ type visit struct {
 // arrive starts a visit. Page calls it before it draws anything.
 func arrive(ctx context.Context) {
 	if m, ok := rx.Use(ctx, motionsKey); ok {
-		path := router.From(ctx).Location(rx.Untracked()).Path
-		m.visit.set(&visit{motions: m, path: path, fresh: m.opened.swap(false), shown: map[string]bool{}})
+		rc := router.From(ctx)
+		path, how, last := rc.Location(rx.Untracked()).Path, rc.Arrival(), m.visit.get()
+		opened := how == router.ArrivedFirst || how == router.ArrivedByLink
+		// A page can change its whole frame while it stays, as Reports does for its tax view. For the
+		// router that is still the same arrival, also on the way back.
+		stays := last != nil && last.path == path
+		m.visit.set(&visit{motions: m, path: path, fresh: opened && !stays, shown: map[string]bool{}})
 	}
 }
 
@@ -105,7 +97,7 @@ func visitOf(ctx context.Context) *visit {
 	return &visit{motions: &motions{still: rx.Const(true), known: map[string]string{}}, shown: map[string]bool{}}
 }
 
-// first reports whether something appears for the first time since the page was opened by a link.
+// first reports whether something appears for the first time since the page was opened.
 // Only then it is drawn before one's eyes.
 func (v *visit) first(name string) bool {
 	v.mu.Lock()
@@ -163,34 +155,20 @@ func (m *mover) stop() { m.running.swap(nil).Cancel() }
 
 // play starts a movement; then, when it is not nil, runs at its end.
 func (m *mover) play(mv movement, then func()) {
-	handle := graphics.Animate(m.el, mv.held(), graphics.AnimOptions{Duration: mv.wait + mv.time, Fill: "backwards"})
+	handle := graphics.Animate(m.el, mv.eased(), graphics.AnimOptions{Delay: mv.wait, Duration: mv.time, Fill: "backwards"})
 	m.running.swap(handle).Cancel()
 	if then != nil {
 		handle.OnFinish(then)
 	}
 }
 
-// held returns the frames with the wait as a part of them, because an animation of Werks has no
-// delay: monstercameron/GoWebFrameWerks#228. The curve belongs to each frame, so that it does not
-// bend the wait.
-func (mv movement) held() []graphics.Keyframe {
-	all := mv.wait + mv.time
-	if all <= 0 || len(mv.frames) == 0 {
-		return mv.frames
-	}
-	hold := float64(mv.wait) / float64(all)
-	at := func(frame graphics.Keyframe, offset float64) graphics.Keyframe {
-		out := maps.Clone(frame)
-		out["offset"], out["easing"] = strconv.FormatFloat(offset, 'f', 4, 64), mv.ease
-		return out
-	}
-	var out []graphics.Keyframe
-	if hold > 0 {
-		out = append(out, at(mv.frames[0], 0))
-	}
-	last := max(len(mv.frames)-1, 1)
+// eased returns the frames with the curve on each of them, so that it bends every step of a movement
+// and not the movement as a whole.
+func (mv movement) eased() []graphics.Keyframe {
+	out := make([]graphics.Keyframe, len(mv.frames))
 	for i, frame := range mv.frames {
-		out = append(out, at(frame, hold+(1-hold)*float64(i)/float64(last)))
+		out[i] = maps.Clone(frame)
+		out[i]["easing"] = mv.ease
 	}
 	return out
 }
