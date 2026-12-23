@@ -15,15 +15,18 @@ import (
 )
 
 // starting reports that the first steps are worth showing. Somebody who may only look cannot take
-// them.
-func (s sheet) starting() bool { return s.CanEdit && !s.Setup.Dismissed && !s.Setup.Done() }
+// them, and an empty Home has one step only: the setup page asks for the rest.
+func (s sheet) starting() bool {
+	return s.CanEdit && !s.Empty && !s.Setup.Dismissed && !s.Setup.Done()
+}
 
-// welcome says what will be here once there is an account.
+// welcome says what will be here once there is an account. The setup page also asks for the currency,
+// which the form for an account does not settle for the household.
 func (p *home) welcome(context.Context) h.Node {
 	return h.Key(design.Field(p.data, func(s sheet) bool { return s.CanEdit }), func(ctx context.Context, canEdit bool) h.Node {
 		o := widgets.EmptyOpts{Title: kit.Msg("web.dashboard.empty.title"), Text: kit.Msg("web.dashboard.empty.text"), HeadingLevel: 2}
 		if canEdit {
-			o.Actions = []widgets.Action{{ID: "first", Label: kit.Msg("web.dashboard.empty.add"), Href: "/accounts?open=new"}}
+			o.Actions = []widgets.Action{{ID: "first", Label: kit.Msg("web.dashboard.empty.start"), Href: "/setup"}}
 		}
 		return widgets.EmptyState(ctx, o)
 	})

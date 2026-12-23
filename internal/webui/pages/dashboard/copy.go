@@ -69,6 +69,7 @@ var pageMessages = map[string]string{
 	"web.dashboard.sum.goals":  "Still to set aside this month",
 	"web.dashboard.sum.moves":  "Still to transfer",
 	"web.dashboard.sum.loose":  "{amount} for goals has no account yet, so it isn’t taken off.",
+	"web.dashboard.sum.link":   "{amount} for goals has no account yet, so it isn’t taken off. {choose}.",
 	"web.dashboard.sum.choose": "Choose its account on Goals",
 	"web.dashboard.sum.keep":   "Kept back, as you asked",
 	"web.dashboard.sum.left":   "Left to spend",
@@ -127,7 +128,7 @@ var pageMessages = map[string]string{
 
 	"web.dashboard.empty.title":       "See what you can spend",
 	"web.dashboard.empty.text":        "Add the account you pay from. CashFlux takes off your bills and goals and tells you what is left.",
-	"web.dashboard.empty.add":         "Add your first account",
+	"web.dashboard.empty.start":       "Set up CashFlux",
 	"web.dashboard.setup.title":       "Getting started",
 	"web.dashboard.setup.account":     "Add an account",
 	"web.dashboard.setup.transaction": "Add a transaction",

@@ -49,7 +49,7 @@ func TestWhatIsSetAsideInTheSum(t *testing.T) {
 	kerneltest.Seed(t, h.Fixture, kernel.Earmarks, domain.Earmark{ID: "later", FromID: "checking", DestinationID: "fund", DestinationKind: domain.EarmarkKindAccount, Amount: usd(4000), Currency: "USD"})
 	s := h.open(t, "/")
 	for _, line := range []string{"You can spend $1,826 until Mar 31.", "Set aside for goals", "−$500.00", "−$100.00", "Still to transfer", "−$40.00", "$1,826.00",
-		"$300 for goals has no account yet, so it isn’t taken off.",
+		"$300 for goals has no account yet, so it isn’t taken off. Choose its account on Goals.",
 		"The amount at the top also takes off $640 for goals and planned transfers."} {
 		s.WaitFor(line, has(s, line))
 	}

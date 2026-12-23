@@ -23,8 +23,9 @@ func (p *home) look(ctx context.Context) h.Node {
 			return h.IfElse(none,
 				func(ctx context.Context) h.Node { return h.P(kit.Msg("web.dashboard.look.none").Node(ctx)) },
 				func(ctx context.Context) h.Node {
-					return design.Rows(ctx, design.RowsOpts{Plain: true, Label: kit.Msg("web.dashboard.look.title"),
-						Groups: design.Field(p.data, func(s sheet) []design.Group { return p.needGroups(ctx, s) })})
+					return design.Rows(ctx, design.RowsOpts{Plain: true, Label: kit.Msg("web.dashboard.look.title"), Limit: maxLooked,
+						MoreText: func(_ string, count int) string { return plural(ctx, "web.dashboard.look.more", count) },
+						Groups:   design.Field(p.data, func(s sheet) []design.Group { return p.needGroups(ctx, s) })})
 				})
 		},
 		func(ctx context.Context) h.Node {

@@ -110,17 +110,27 @@ func TestStart(t *testing.T) {
 	h := empty(t)
 	s := h.open(t, "/")
 	s.WaitFor("the welcome", has(s, "See what you can spend"))
-	leads(t, s, "Add your first account", "/accounts?open=new")
+	leads(t, s, "Set up CashFlux", "/setup")
+	for _, text := range []string{"Getting started", "How this adds up", "Budgets", "$0", "Add transaction"} {
+		if strings.Contains(s.Text(), text) {
+			t.Errorf("%q is on an empty Home, which has one step to begin with", text)
+		}
+	}
+
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, checking(200000))
+	s = h.open(t, "/")
+	s.WaitFor("the other steps", has(s, "Getting started"))
 	leads(t, s, "Set a budget", "/budgets?open=new")
 	s.Press("button", "Hide")
 	s.WaitFor("the steps to go", lacks(s, "Getting started"))
 	s.Press("button", "Undo")
 	s.WaitFor("the steps to return", has(s, "Getting started"))
 
+	h = empty(t)
 	h.Identity.Become(domain.RoleViewer)
 	s = h.open(t, "/")
 	s.WaitFor("the welcome", has(s, "See what you can spend"))
-	if text := s.Text(); strings.Contains(text, "Add your first account") || strings.Contains(text, "Getting started") {
+	if text := s.Text(); strings.Contains(text, "Set up CashFlux") {
 		t.Errorf("a viewer is asked to add something:\n%s", text)
 	}
 }

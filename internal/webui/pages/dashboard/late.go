@@ -23,6 +23,9 @@ import (
 // is one press away.
 const maxListed = 3
 
+// maxLooked is how many things to look at are listed at first, of money and of the house each.
+const maxLooked = 10
+
 // late returns the payments that are late.
 func late(needs []dashboard.Need) []dashboard.Need {
 	return slices.DeleteFunc(slices.Clone(needs), func(need dashboard.Need) bool { return need.Kind != dashboard.NeedBillLate })

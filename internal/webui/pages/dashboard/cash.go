@@ -12,7 +12,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
-	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
@@ -174,29 +173,27 @@ func spokenFor(m dashboard.Spendable) money.Money {
 
 // sum shows how the answer adds up. The answer itself has just been said above.
 func (p *home) sum(ctx context.Context) h.Node {
-	return h.Fragment(
-		design.KeyFigure(ctx, design.KeyFigureOpts{
-			Title: kit.Msg("web.dashboard.sum"), Sum: kit.Msg("web.dashboard.sum.left"), Said: true,
-			Figure: design.Field(p.data, func(s sheet) kernel.Total { return s.Spendable.Left }),
-			Rows:   design.Field(p.data, func(s sheet) []design.Row { return sumRows(ctx, s) }),
-			Note:   design.Field(p.data, looseNote),
-		}),
-		design.OpeningPart(ctx, design.Field(p.data, func(s sheet) *design.Opening {
-			out := &design.Opening{}
-			if len(looseNote(s)) > 0 && s.CanEdit {
-				out.Links = []widgets.Action{{ID: "loose", Label: kit.Msg("web.dashboard.sum.choose"), Href: s.address("/goals", "")}}
-			}
-			return out
-		})))
+	return design.KeyFigure(ctx, design.KeyFigureOpts{
+		Title: kit.Msg("web.dashboard.sum"), Sum: kit.Msg("web.dashboard.sum.left"), Said: true,
+		Figure: design.Field(p.data, func(s sheet) kernel.Total { return s.Spendable.Left }),
+		Rows:   design.Field(p.data, func(s sheet) []design.Row { return sumRows(ctx, s) }),
+		Note:   design.Field(p.data, func(s sheet) []design.Sentence { return looseNote(ctx, s) }),
+	})
 }
 
-// looseNote says what goals have without an account. It can be anywhere, so it is not taken off.
-func looseNote(s sheet) []design.Sentence {
+// looseNote says what goals have without an account, and where to choose one. The money can be
+// anywhere, so it is not taken off.
+func looseNote(ctx context.Context, s sheet) []design.Sentence {
 	loose := s.Spendable.Loose
 	if !loose.Amount.IsPositive() {
 		return nil
 	}
-	return []design.Sentence{design.Say("web.dashboard.sum.loose", design.Word("amount", design.AmountText(loose.Amount)))}
+	amount := design.Word("amount", design.AmountText(loose.Amount))
+	if !s.CanEdit {
+		return []design.Sentence{design.Say("web.dashboard.sum.loose", amount)}
+	}
+	return []design.Sentence{design.Say("web.dashboard.sum.link", amount,
+		design.Link("choose", i18n.T(ctx, "web.dashboard.sum.choose"), s.address("/goals", "")))}
 }
 
 func sumRows(ctx context.Context, s sheet) []design.Row {
