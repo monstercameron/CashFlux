@@ -41,20 +41,31 @@ func loadKVTable(db *sql.DB, table string) (map[string]string, error) {
 }
 
 // replaceKVTable clears a kv table and reinserts the map (used by Load).
-func replaceKVTable(tx *sql.Tx, table string, kv map[string]string) error {
-	if _, err := tx.Exec("DELETE FROM " + table); err != nil {
-		return err
+func replaceKVTable(tx *sql.Tx, table string, kv map[string]string, fresh bool) error {
+	if !fresh {
+		if _, err := tx.Exec("DELETE FROM " + table); err != nil {
+			return err
+		}
 	}
 	if len(kv) == 0 {
 		return nil
 	}
-	stmt, err := tx.Prepare("INSERT INTO " + table + "(k, v) VALUES(?, ?)")
-	if err != nil {
-		return err
-	}
-	defer stmt.Close()
+	prefix := "INSERT INTO " + table + "(k, v) VALUES "
+	var args [insertBatchSize * 2]any
+	n := 0
 	for k, v := range kv {
-		if _, err := stmt.Exec(k, v); err != nil {
+		args[2*n] = k
+		args[2*n+1] = v
+		n++
+		if n == insertBatchSize {
+			if _, err := tx.Exec(prefix+batchValues2[n], args[:2*n]...); err != nil {
+				return err
+			}
+			n = 0
+		}
+	}
+	if n > 0 {
+		if _, err := tx.Exec(prefix+batchValues2[n], args[:2*n]...); err != nil {
 			return err
 		}
 	}

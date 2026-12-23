@@ -26,12 +26,14 @@ import (
 var mutationRev atomic.Uint64
 
 func (s *SQLiteStore) markMutation() {
+	s.freshEmpty = false
 	s.contentRevision.Add(1)
 	s.revision.Add(1)
 	mutationRev.Add(1)
 }
 
 func (s *SQLiteStore) markFilterMutation() {
+	s.freshEmpty = false
 	s.revision.Add(1)
 	mutationRev.Add(1)
 }
