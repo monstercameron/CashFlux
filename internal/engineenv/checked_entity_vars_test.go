@@ -46,7 +46,7 @@ func TestRecurringVariablesCheckedFXAndCadence(t *testing.T) {
 				{ID: "pay", Label: "Pay", Amount: money.New(10000, "EUR"), Cadence: domain.CadenceMonthly},
 				{ID: "rent", Label: "Rent", Amount: money.New(-5000, "USD"), Cadence: domain.CadenceMonthly},
 			},
-			Rates: currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.1}}, Now: now,
+			Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1})}, Now: now,
 		})
 		for name, want := range map[string]float64{
 			"recurring_monthly_in":   110,

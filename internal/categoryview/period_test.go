@@ -38,7 +38,7 @@ func TestPreparePeriodUsesCanonicalRefundSplitAndIncomePolicies(t *testing.T) {
 		{ID: "lost", Date: start, CategoryID: "food", Amount: money.New(-800, "USD"), BalanceCheckpointAt: start},
 	}
 	links := []domain.TxnLink{{Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"buy", "refund"}, Amount: money.New(4000, "USD")}}
-	facts := PreparePeriod(PeriodInput{Transactions: transactions, TxnLinks: links}, start, end, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}})
+	facts := PreparePeriod(PeriodInput{Transactions: transactions, TxnLinks: links}, start, end, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})})
 	if facts.TxnCountByCategory["food"] != 3 || facts.TxnCountByCategory["salary"] != 2 {
 		t.Fatalf("whole-transaction usage counts = %#v", facts.TxnCountByCategory)
 	}

@@ -50,7 +50,7 @@ func tv8gApp(t *testing.T, rows []domain.Transaction, accounts []domain.Account,
 
 func TestTV8GTableSummaryCalendarCountAndSelectAllAgree(t *testing.T) {
 	day := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.25}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.25})}
 	for _, name := range []string{"mortgage", "owners draw", "legacy pair", "ambiguous same day", "cross currency", "multiple accounts"} {
 		t.Run(name, func(t *testing.T) {
 			accounts := []domain.Account{{ID: "a", Name: "Joint Checking", Class: domain.ClassAsset, Currency: "USD"}, {ID: "b", Name: "Business Checking", Class: domain.ClassAsset, Currency: "USD"}}

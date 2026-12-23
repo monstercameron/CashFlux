@@ -14,6 +14,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/assistantdata"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
@@ -38,7 +39,7 @@ func TestAssistantDataCatalogReadsEveryRetainedCollectionAndWhitelistsSettings(t
 	app := primaryAccountsGoalsApp(t)
 	// Seed every typed persisted entity, including collection types not present
 	// in the short chat prompt. Load is the store's real hydration seam.
-	ds := store.Dataset{Settings: store.Settings{BaseCurrency: "USD", OpenAIKey: "DO_NOT_LEAK_API", OpenAIBaseURL: "https://DO_NOT_LEAK_ENDPOINT", FXRates: map[string]float64{"EUR": 1.25}}}
+	ds := store.Dataset{Settings: store.Settings{BaseCurrency: "USD", OpenAIKey: "DO_NOT_LEAK_API", OpenAIBaseURL: "https://DO_NOT_LEAK_ENDPOINT", FXRates: currency.Quotes(map[string]float64{"EUR": 1.25})}}
 	v := reflect.ValueOf(&ds).Elem()
 	typ := v.Type()
 	for i := 0; i < v.NumField(); i++ {

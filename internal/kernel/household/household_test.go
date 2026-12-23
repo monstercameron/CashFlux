@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
@@ -54,7 +55,7 @@ func empty(t *testing.T) *home {
 	t.Helper()
 	h := &home{Fixture: kerneltest.New(t), device: &device{}}
 	h.API = household.New(h.Kernel, h.device, func(_ context.Context, command string) { h.changes = append(h.changes, command) })
-	h.Store.Write(t, "settings", "app", settings.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 2}}) // float: how rates are saved
+	h.Store.Write(t, "settings", "app", settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 2})}) // float: how rates are saved
 	return h
 }
 

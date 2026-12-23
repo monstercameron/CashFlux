@@ -30,7 +30,7 @@ func TestUntrackedApplyPlanCreatesOwnedBudgetAndRaisesAtDestinationCadence(t *te
 		ID: "eur-monthly", Name: "Travel", CategoryIDs: []string{"travel"}, Period: domain.PeriodMonthly,
 		Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, Limit: money.New(5000, "EUR"),
 	}}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 0.8}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 0.8})}
 
 	creates, updates, err := planTrackUntracked(candidates, rows, budgets, "USD", rates, "member-1")
 	if err != nil {

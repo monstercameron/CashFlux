@@ -934,7 +934,7 @@ type txnTableFactsContext struct {
 	Lens     string
 }
 
-func txnTableScopedCountFacts(app *appstate.App, criteria txnfilter.Criteria, rows []domain.Transaction, base string, fxRates map[string]float64, contexts ...txnTableFactsContext) ui.Node {
+func txnTableScopedCountFacts(app *appstate.App, criteria txnfilter.Criteria, rows []domain.Transaction, base string, fxRates map[string]money.Rate, contexts ...txnTableFactsContext) ui.Node {
 	if app == nil {
 		return Fragment()
 	}
@@ -958,7 +958,7 @@ func txnTableScopedCountFacts(app *appstate.App, criteria txnfilter.Criteria, ro
 	return txnTableFactsBand(facts)
 }
 
-func txnTableCountFacts(rows []domain.Transaction, base string, fxRates map[string]float64, cached ...txnview.View) ui.Node {
+func txnTableCountFacts(rows []domain.Transaction, base string, fxRates map[string]money.Rate, cached ...txnview.View) ui.Node {
 	facts := txntable.CountFacts(rows, base, fxRates, cached, txntable.Labels{T: uistate.T, Money: fmtMoney}, txnCountTransactionCount)
 	return txnTableFactsBand(facts)
 }

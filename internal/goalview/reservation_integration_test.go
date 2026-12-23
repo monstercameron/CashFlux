@@ -21,9 +21,9 @@ func TestFundingReusesCanonicalReservationPosition(t *testing.T) {
 	all, accounts := []domain.Goal{first, second}, []domain.Account{a}
 	balances := map[string]money.Money{a.ID: a.OpeningBalance}
 	for _, rate := range []float64{2, 1, 0} {
-		rates := currency.Rates{Base: "USD", Rates: map[string]float64{}}
+		rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{})}
 		if rate > 0 {
-			rates.Rates["EUR"] = rate
+			rates.Rates["EUR"] = currency.Quote(rate)
 		}
 		index := goals.BuildAccountReservations(all, accounts, balances, rates)
 		got := BuildFundingWithReservations(all, accounts, index, rates, "USD")

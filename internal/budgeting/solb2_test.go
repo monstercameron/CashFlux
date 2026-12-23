@@ -149,7 +149,7 @@ func TestSOLB2SweepUsesCardStatus(t *testing.T) {
 	euro.Limit = money.New(10000, "EUR")
 	euro.Rollover = false
 	euro.PeriodBoosts = nil
-	in := ViewInput{Base: "USD", Rates: currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}, Period: ViewPeriod{Anchor: mustDate("2026-09-01"), Now: mustDate("2026-10-19"), WeekStart: time.Monday}, Categories: []domain.Category{{ID: "food"}, {ID: "child", ParentID: "food"}}, Transactions: []domain.Transaction{expense(28000, "USD", "child", "", "2026-08-10"), expense(28000, "USD", "child", "", "2026-09-10")}}
+	in := ViewInput{Base: "USD", Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}, Period: ViewPeriod{Anchor: mustDate("2026-09-01"), Now: mustDate("2026-10-19"), WeekStart: time.Monday}, Categories: []domain.Category{{ID: "food"}, {ID: "child", ParentID: "food"}}, Transactions: []domain.Transaction{expense(28000, "USD", "child", "", "2026-08-10"), expense(28000, "USD", "child", "", "2026-09-10")}}
 	// Sept cap = 30000 + 2000 Aug carry + 1000 boost; its remainder is not swept.
 	cfg := SweepConfig{Enabled: true, BudgetIDs: []string{"food", "annual", "saving", "ordinary", "other", "eur"}}
 	plan, err := EvaluateSweep([]domain.Budget{b, annual, saving, ordinary, other, euro}, in, cfg, "alice", nil)
@@ -187,7 +187,7 @@ func TestSOLB2AdjustOverflowAndBasisPoints(t *testing.T) {
 }
 func TestSOLB2AutoBudgetNormalized(t *testing.T) {
 	budgets := []domain.Budget{{ID: "annual", CategoryID: "travel", Period: domain.PeriodYearly, Limit: usd(120000)}, {ID: "food", CategoryID: "food", Period: domain.PeriodMonthly, Limit: money.New(10000, "EUR")}}
-	got, err := AutoBudgetImpactWithRates(budgets, 100000, map[string]int64{"food": 30000}, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}})
+	got, err := AutoBudgetImpactWithRates(budgets, 100000, map[string]int64{"food": 30000}, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})})
 	if err != nil || got.BudgetedBefore != 30000 || got.BudgetedAfter != 40000 {
 		t.Fatalf("impact=%+v %v", got, err)
 	}

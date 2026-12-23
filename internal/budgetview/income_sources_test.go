@@ -54,7 +54,7 @@ func TestIncomeSourcesPreserveAverageRoundingAndLastMonthRanking(t *testing.T) {
 func TestIncomeSourcesUseCanonicalSplitsFiltersBoundariesAndFXWithoutMutation(t *testing.T) {
 	in := incomeSourceInput()
 	in.Months = 1
-	in.Rates.Rates = map[string]float64{"EUR": 1.5}
+	in.Rates.Rates = currency.Quotes(map[string]float64{"EUR": 1.5})
 	start := in.MonthStart.AddDate(0, -1, 0)
 	row := incomeSourceTransaction("split", "a", 100, start)
 	row.Amount.Currency = "EUR"

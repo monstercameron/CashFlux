@@ -70,7 +70,7 @@ func TestNewMonthlyStoresASpendingServiceMarkedAsAService(t *testing.T) {
 }
 
 func TestMonthlyTotalTable(t *testing.T) {
-	eurRates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.10}}
+	eurRates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.10})}
 	tests := []struct {
 		name    string
 		recs    []domain.Recurring

@@ -61,7 +61,7 @@ func TestBudgetCopyDefaultsRetainsCurrencyCadenceAndSavingDirection(t *testing.T
 }
 
 func TestLimitForPeriodConvertsMonthlySuggestionToBudgetCadenceAndCurrency(t *testing.T) {
-	got, err := LimitForPeriod(money.New(60_000, "USD"), domain.PeriodMonthly, domain.PeriodWeekly, "JPY", currency.Rates{Base: "USD", Rates: map[string]float64{"JPY": 0.0067}})
+	got, err := LimitForPeriod(money.New(60_000, "USD"), domain.PeriodMonthly, domain.PeriodWeekly, "JPY", currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"JPY": 0.0067})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestGenerate5030WithRatesCountsSplitLinesAndConvertsCurrency(t *testing.T) 
 		{ID: "usd", CategoryID: "dining", Amount: money.New(-10_000, "USD"), Date: time.Date(2026, time.May, 3, 0, 0, 0, 0, time.UTC)},
 		{ID: "split", CategoryID: "other", Amount: money.New(-30_000, "USD"), Date: time.Date(2026, time.May, 4, 0, 0, 0, 0, time.UTC), Splits: []domain.CategorySplit{{CategoryID: "dining", Amount: money.New(-20_000, "USD")}, {CategoryID: "other", Amount: money.New(-10_000, "USD")}}},
 	}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"JPY": 0.0067}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"JPY": 0.0067})}
 	got, err := trailingSpend("dining", txns, now, rates)
 	if err != nil {
 		t.Fatal(err)

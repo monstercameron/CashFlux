@@ -24,7 +24,7 @@ func TestIncomePerPaydayCheckedCadenceFXPauseAndFrequency(t *testing.T) {
 		{Amount: money.New(900000, "USD"), Cadence: domain.CadenceMonthly, Paused: true},
 		{Amount: money.New(-900000, "USD"), Cadence: domain.CadenceMonthly},
 	}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	got, err := IncomePerPayday(flows, rates, "biweekly")
 	if err != nil || got != 13846 { // (10000 + 20000) * 12 / 26, truncating toward zero.
 		t.Fatalf("IncomePerPayday = %d, %v; want 13846, nil", got, err)

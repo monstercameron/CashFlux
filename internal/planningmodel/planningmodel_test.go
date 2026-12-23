@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -80,7 +81,7 @@ func TestPrepareDisclosesPartialFXAndRejectsInvalidRunwayBuffer(t *testing.T) {
 
 	prepared = Prepare(Snapshot{Accounts: []domain.Account{account}, Recurring: []domain.Recurring{{
 		ID: "payday", Amount: money.New(5_000, "USD"), Cadence: domain.CadenceMonthly, NextDue: now.AddDate(0, 0, 1),
-	}}}, Inputs{Now: now, Base: "USD", FXRates: map[string]float64{"EUR": 1.1}, RunwayBufferErr: errors.New("invalid runway buffer")})
+	}}}, Inputs{Now: now, Base: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 1.1}), RunwayBufferErr: errors.New("invalid runway buffer")})
 	if prepared.Runway.Available || prepared.Runway.Err == nil || !strings.Contains(prepared.Runway.Err.Error(), "invalid runway buffer") {
 		t.Fatalf("invalid runway input must not produce a plausible projection: %+v", prepared.Runway)
 	}

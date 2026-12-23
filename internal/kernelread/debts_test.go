@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -23,7 +24,7 @@ func debtHousehold(t *testing.T, accounts ...domain.Account) *kerneltest.Fixture
 	f.Clock.Set(time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC))
 	kerneltest.Seed(t, f, kernel.Accounts, accounts...)
 	saveDebts(t, f, func(tx *kernel.Tx) error {
-		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 2, "COP": 0.0001}})
+		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 2, "COP": 0.0001})})
 	})
 	return f
 }

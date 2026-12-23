@@ -50,7 +50,7 @@ func empty(t testing.TB) (*kerneltest.Fixture, investments.API) {
 func setBase(t testing.TB, f *kerneltest.Fixture, base string, rates map[string]float64) {
 	t.Helper()
 	if _, err := f.Do(t.Context(), kernel.Command{Name: "test.settings", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
-		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: base, FXRates: rates})
+		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: base, FXRates: currency.Quotes(rates)})
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestResult(t *testing.T) {
 	}
 	accounts := slices.DeleteFunc(kerneltest.All(t, f, kernel.Accounts), func(a domain.Account) bool { return a.ID == "checking" })
 	bridge, err := attribution.BuildBridge(attribution.Input{
-		Accounts: accounts, Txns: kerneltest.All(t, f, kernel.Transactions), Rates: currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}},
+		Accounts: accounts, Txns: kerneltest.All(t, f, kernel.Transactions), Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})},
 		Since: on(2025, 3, 19), Until: on(2026, 3, 19), IsAdjustment: ledger.StatedBalances(corrected),
 	})
 	if err != nil || bridge.Leg(attribution.LegMarketMovement) != r.Prices.Amount {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -44,7 +45,7 @@ func creditPreparedFixture(t *testing.T) (*appstate.App, domain.Account, domain.
 func creditRate(t *testing.T, app *appstate.App, rates map[string]float64) {
 	t.Helper()
 	settings := app.Settings()
-	settings.BaseCurrency, settings.FXRates = "USD", rates
+	settings.BaseCurrency, settings.FXRates = "USD", currency.Quotes(rates)
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}

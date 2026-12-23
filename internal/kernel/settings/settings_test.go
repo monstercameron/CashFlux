@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -103,7 +104,7 @@ func household(t *testing.T) (*kerneltest.Fixture, settings.API, *host) {
 	})
 	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense})
 	f.Store.Write(t, "settings", "app", stored.Settings{
-		BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 1.08, "GBP": 1.27, "CAD": 0},
+		BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 1.08, "GBP": 1.27, "CAD": 0}),
 		FXUpdatedAt: map[string]time.Time{"EUR": day(time.March, 10), "GBP": day(time.January, 2)}, FlexBudget: 90000,
 	})
 	f.Store.Write(t, "settingskv", "cashflux:prefs", `{"weekStart":"sunday","monthlyIncomeMinor":400000,"serverToken":"secret","later":{"a":1}}`)

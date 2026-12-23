@@ -52,7 +52,7 @@ func TestBQ10BSavingsMonthlyBaseDoesNotFallBackToRawForeignMinorUnits(t *testing
 	if got := savingsMonthlyBase(50_000, "EUR", "USD", currency.Rates{Base: "USD"}); got != 0 {
 		t.Fatalf("unconvertible monthly assignment = %d, want zero", got)
 	}
-	if got := savingsMonthlyBase(50_000, "EUR", "USD", currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.1}}); got != 55_000 {
+	if got := savingsMonthlyBase(50_000, "EUR", "USD", currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1})}); got != 55_000 {
 		t.Fatalf("converted monthly assignment = %d, want 55000 USD minor units", got)
 	}
 }
@@ -71,7 +71,7 @@ func TestBQ10BBudgetCompositionUsesSignedBudgetCurrencySlices(t *testing.T) {
 	categories := []domain.Category{
 		{ID: "food", Name: "Food"}, {ID: "groceries", Name: "Groceries", ParentID: "food"}, {ID: "discount", Name: "Discount", ParentID: "food"},
 	}
-	slices, err := budgetCompositionData(b, []domain.Transaction{txn}, categories, start, end, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.1}})
+	slices, err := budgetCompositionData(b, []domain.Transaction{txn}, categories, start, end, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +142,7 @@ func TestBQ10BGoalFundedBudgetSummaryUsesDescendantsAndPerLineOwner(t *testing.T
 	if over, rescued := summary.OverBy(9_000); over != 0 || !rescued {
 		t.Fatalf("OverBy with same-currency limit = (%d, %t), want (0, true)", over, rescued)
 	}
-	ordinaryOver, err := budgetGoalFundedOverBy(goalfunded.Split{OrdinaryMinor: 250, FundedMinor: 100, TotalMinor: 350}, money.New(100, "EUR"), currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}})
+	ordinaryOver, err := budgetGoalFundedOverBy(goalfunded.Split{OrdinaryMinor: 250, FundedMinor: 100, TotalMinor: 350}, money.New(100, "EUR"), currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})})
 	if err != nil || ordinaryOver != money.New(50, "USD") {
 		t.Fatalf("mixed-currency ordinary overage = %v, %v; want 50 USD minor units", ordinaryOver, err)
 	}

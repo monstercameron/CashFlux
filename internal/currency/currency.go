@@ -143,7 +143,7 @@ func normalize(code string) string { return strings.ToUpper(strings.TrimSpace(co
 // itself always converts at 1.0 and need not appear in the map.
 type Rates struct {
 	Base  string
-	Rates map[string]float64
+	Rates map[string]money.Rate
 }
 
 // rateToBase returns how many base units one unit of code is worth.
@@ -156,11 +156,10 @@ func (r Rates) rateToBase(code string) (money.Rate, error) {
 	if !ok {
 		return money.Rate{}, fmt.Errorf("%w: %q (base %q)", ErrUnknownRate, code, r.Base)
 	}
-	exact, err := money.RateOf(rate)
-	if err != nil || exact.Sign() <= 0 {
+	if rate.Sign() <= 0 {
 		return money.Rate{}, fmt.Errorf("%w: %q", ErrInvalidRate, code)
 	}
-	return exact, nil
+	return rate, nil
 }
 
 // Has reports whether amounts in a currency can be converted to the base currency.

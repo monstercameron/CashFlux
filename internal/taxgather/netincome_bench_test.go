@@ -34,7 +34,7 @@ func netIncomeBenchmarkInput(count int) NetIncomeInput {
 	in := netIncomeFixture()
 	in.From = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	in.To = in.From.AddDate(1, 0, 0)
-	in.Rates = currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2, "JPY": 0.01}}
+	in.Rates = currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2, "JPY": 0.01})}
 	for i := 0; i < count; i++ {
 		id := fmt.Sprintf("row-%d", i)
 		at := in.From.AddDate(0, 0, i%300)

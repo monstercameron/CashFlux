@@ -1945,7 +1945,10 @@ var english = Catalog{
 	// Settings — inline labels and data-action results (toasts/confirms)
 	"settings.freshNever":       "days · 0 means never",
 	"settings.fxRateLabel":      "1 %s =",
+	"settings.fxRateWrong":      "That is not a rate. The rate for %s has not changed. Enter a number above zero, such as 1.08.",
 	"settings.fxInverse":        "1 %s = %s %s",
+	"settings.fxReadAs":         "Read as %s. For a larger number, leave out the comma.", // %s = the rate, such as 1.234
+	"settings.fxUnread":         "The saved rate cannot be read: “%s”. Enter it again.",
 	"settings.fxAsOf":           "as of %s",
 	"settings.fxStale":          "Stale",
 	"settings.fxStaleTitle":     "This exchange rate hasn't been updated in over a month — refresh it so multi-currency totals stay accurate.",

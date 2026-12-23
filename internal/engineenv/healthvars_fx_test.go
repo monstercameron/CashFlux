@@ -45,7 +45,7 @@ func TestHealthInputsExcludeUnconvertibleAmounts(t *testing.T) {
 				{ID: "i2", AccountID: "chk", Date: now.AddDate(0, -2, 0), Amount: money.New(300000, "USD")},
 				{ID: "i3", AccountID: "chk", Date: now.AddDate(0, -3, 5), Amount: money.New(300000, "USD")},
 			},
-			Rates: currency.Rates{Base: "USD", Rates: rates},
+			Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(rates)},
 			Now:   now,
 		}
 	}

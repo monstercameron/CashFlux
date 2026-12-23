@@ -18,7 +18,7 @@ import (
 func TestCategorySpendSelectedMatchesFullFoldForSelectedLines(t *testing.T) {
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	bounds := []time.Time{start, start.AddDate(0, 1, 0), start.AddDate(0, 2, 0)}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	rows := []domain.Transaction{
 		{ID: "split", Date: start, Amount: money.New(-1000, "USD"), CategoryID: "other", Splits: []domain.CategorySplit{{CategoryID: "ded", Amount: money.New(-600, "USD")}, {CategoryID: "other", Amount: money.New(-500, "USD")}, {CategoryID: "ded", Amount: money.New(100, "USD")}}},
 		{ID: "later", Date: bounds[1], Amount: money.New(-100, "EUR"), CategoryID: "ded"},

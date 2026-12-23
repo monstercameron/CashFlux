@@ -20,7 +20,7 @@ func TestSavingsAccountsUsesConvertedReservationsForRemaining(t *testing.T) {
 	goal.Allocations = []domain.GoalAllocation{{AccountID: "other", Amount: money.New(400, "EUR")}}
 	before := goal
 	before.Allocations = append([]domain.GoalAllocation(nil), goal.Allocations...)
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	row := SavingsAccounts([]domain.Account{account}, []domain.Goal{goal}, "alice", now, "USD", rates)[0]
 	if row.GoalError != nil || row.GoalComplete || row.RateMonths != 1 || row.SyncMinor != 100 {
 		t.Fatalf("converted reservation did not reduce the remaining amount to $1: %+v", row)

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
@@ -117,7 +118,7 @@ func TestTransferBetweenCurrencies(t *testing.T) {
 		t.Fatalf("with what arrived: %+v, %v", got, err)
 	}
 	if _, err := f.Kernel.Do(t.Context(), kernel.Command{Name: "test.rates", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
-		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 2}})
+		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 2})})
 	}}); err != nil {
 		t.Fatal(err)
 	}

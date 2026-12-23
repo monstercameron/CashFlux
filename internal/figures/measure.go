@@ -23,10 +23,13 @@ type reading struct {
 }
 
 // The rates that stand in for a missing one to find out which figures depend on it.
-const (
-	lowRate  = 0.001
-	highRate = 1000
-)
+func lowRate() money.Rate  { return worth(1, 1000) }
+func highRate() money.Rate { return worth(1000, 1) }
+
+func worth(num, den int64) money.Rate {
+	rate, _ := money.NewRate(num, den) // it fails for a denominator of zero only
+	return rate
+}
 
 // measure reads the figures. When a currency has no exchange rate, a figure that comes out the same
 // whatever the rate is does not depend on it. Every other one is worked out without the amounts in
@@ -123,12 +126,12 @@ func unrated(d engineenv.Data) []string {
 func withRates(d engineenv.Data, codes []string, high string) engineenv.Data {
 	rates := maps.Clone(d.Rates.Rates)
 	if rates == nil {
-		rates = map[string]float64{}
+		rates = map[string]money.Rate{}
 	}
 	for _, code := range codes {
-		rates[code] = lowRate
+		rates[code] = lowRate()
 		if code == high {
-			rates[code] = highRate
+			rates[code] = highRate()
 		}
 	}
 	d.Rates = currency.Rates{Base: d.Rates.Base, Rates: rates}

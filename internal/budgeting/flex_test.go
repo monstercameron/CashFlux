@@ -181,7 +181,7 @@ func TestEvaluateFlexUsesContributionRulesFXAndRefundNetting(t *testing.T) {
 		{ID: "refund", Date: flexDate(2026, 6, 6), CategoryID: "parent", Payee: "Shop", Amount: money.New(2000, "USD")},
 	}
 	links := []domain.TxnLink{{ID: "pair", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"purchase", "refund"}, Amount: money.New(2000, "USD")}}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"JPY": 0.01}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"JPY": 0.01})}
 	view, err := EvaluateFlex(cats, NewNettedLedger(txns, links), nil, 50000, rates, start, end)
 	if err != nil {
 		t.Fatal(err)
@@ -335,7 +335,7 @@ func TestEvaluateFlexRecurringFX(t *testing.T) {
 		t.Run(string(class), func(t *testing.T) {
 			cats := []domain.Category{flexCat("c", "Category", class)}
 			recs := []domain.Recurring{{ID: "foreign", CategoryID: "c", Amount: money.New(-12000, "EUR"), Cadence: domain.CadenceYearly, NextDue: start, SmoothIntoBudgets: true}}
-			rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.5}}
+			rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.5})}
 			got, err := EvaluateFlex(cats, NewNettedLedger([]domain.Transaction{flexTxn("c", -100, start)}), recs, 0, rates, start, end)
 			if err != nil {
 				t.Fatal(err)
@@ -506,7 +506,7 @@ func FuzzEvaluateFlexReconcilesAndPreservesInputs(f *testing.F) {
 			{ID: "fixed", CategoryID: "b", Amount: money.New(-1000, "USD"), Cadence: domain.CadenceMonthly, NextDue: start},
 			{ID: "annual", CategoryID: "n", Amount: money.New(-1200, "EUR"), Cadence: domain.CadenceYearly, NextDue: start, SmoothIntoBudgets: true},
 		}
-		rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.5}}
+		rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.5})}
 		var txns []domain.Transaction
 		var totals [3]int64
 		for i, b := range data {

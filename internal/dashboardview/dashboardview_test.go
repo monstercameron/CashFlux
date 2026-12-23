@@ -64,7 +64,7 @@ func TestBuildNetWorthTrendMatchesCanonicalMovementAndSpark(t *testing.T) {
 		{AccountID: "usd", Date: time.Date(2026, time.October, 2, 0, 0, 0, 0, time.UTC), Amount: money.New(7000, "USD")},
 		{AccountID: "eur", Date: time.Date(2026, time.September, 2, 0, 0, 0, 0, time.UTC), Amount: money.New(10000, "EUR")},
 	}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.1}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1})}
 	got := BuildNetWorthTrend(accounts, txns, rates, now)
 	want, err := nwchange.MonthToDateChange(accounts, txns, rates, now)
 	if err != nil {

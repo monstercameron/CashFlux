@@ -85,7 +85,7 @@ func TestAccountsSummaryDisclosuresAreCallouts(t *testing.T) {
 			t.Fatalf("headline lost %s: %s", id, f.Text())
 		}
 	}
-	settings.FXRates = map[string]float64{"EUR": 2}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}

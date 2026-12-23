@@ -21,7 +21,7 @@ func TestBudgetAdherenceConvertsNativeSpendBeforeComparing(t *testing.T) {
 		{Date: day(time.April, 2), CategoryID: "food", Amount: money.New(-15000, "EUR")},
 		{Date: day(time.May, 1), CategoryID: "food", Amount: money.New(-999999, "EUR")},
 	}
-	got, err := BuildBudgetAdherence([]domain.Budget{b}, txns, bounds, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}})
+	got, err := BuildBudgetAdherence([]domain.Budget{b}, txns, bounds, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestBudgetAdherenceAnnualCapsUseSharedCadenceRules(t *testing.T) {
 			bounds := []time.Time{day(time.January, 1), day(time.February, 1)}
 			cap := 20000 * tc.count
 			txns := budgeting.NettedLedger{{Date: bounds[0], CategoryID: "food", Amount: money.New(-cap-1, "USD")}}
-			got, err := BuildBudgetAdherence([]domain.Budget{b}, txns, bounds, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}})
+			got, err := BuildBudgetAdherence([]domain.Budget{b}, txns, bounds, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})})
 			if err != nil {
 				t.Fatal(err)
 			}

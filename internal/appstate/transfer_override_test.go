@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -49,7 +50,7 @@ func seedFXPair(t *testing.T, a *App) (from, eur domain.Account) {
 	}
 	s := a.Settings()
 	s.BaseCurrency = "USD"
-	s.FXRates = map[string]float64{"EUR": 2.0}
+	s.FXRates = currency.Quotes(map[string]float64{"EUR": 2.0})
 	if err := a.PutSettings(s); err != nil {
 		t.Fatalf("PutSettings: %v", err)
 	}

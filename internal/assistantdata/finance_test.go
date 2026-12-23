@@ -18,7 +18,7 @@ import (
 
 func financeFixture() FinanceInput {
 	now := time.Date(2026, 8, 15, 12, 0, 0, 0, time.UTC)
-	in := FinanceInput{Now: now, Base: "USD", Rates: currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}, WeekStart: time.Monday,
+	in := FinanceInput{Now: now, Base: "USD", Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}, WeekStart: time.Monday,
 		Accounts: []domain.Account{
 			{ID: "cash", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: money.New(10000, "USD")},
 			{ID: "euro", Name: "Euro cash", Class: domain.ClassAsset, Type: domain.TypeSavings, Currency: "EUR", OpeningBalance: money.New(2000, "EUR")},

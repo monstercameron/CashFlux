@@ -3,6 +3,7 @@
 package settings_test
 
 import (
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -239,6 +240,8 @@ func TestAnotherMainCurrency(t *testing.T) {
 	}
 	if rate := rateOf(t, api, "USD"); !rate.Day.Equal(day(time.March, 10)) {
 		t.Errorf("the old main currency has the day of the rate: %v", rate.Day)
+	} else if text := rate.Worth.String(); !strings.HasPrefix(text, "0.925925925925925925") || strings.Contains(text, "/") {
+		t.Errorf("earlier versions cannot read %q", text)
 	}
 }
 
@@ -265,5 +268,66 @@ func TestAMainCurrencyWithoutARate(t *testing.T) {
 	}
 	if limit := alertOf(t, api, settings.AlertLarge).Limit; *limit != money.New(50000, "JPY") {
 		t.Errorf("the standard limit is %v", limit)
+	}
+}
+
+func TestARateThatCannotBeRead(t *testing.T) {
+	f, api, _ := household(t)
+	f.Store.Write(t, "settings", "app", json.RawMessage(`{"baseCurrency":"USD","fxRates":{"JPY":"n/a","EUR":1.08,"GBP":1.27}}`))
+	yen := rateOf(t, api, "JPY")
+	if yen.Worth != nil || yen.Unread != "n/a" || yen.Accounts != 1 || rateOf(t, api, "EUR").Unread != "" {
+		t.Fatalf("got %+v", yen)
+	}
+	// Another rate changes, and this one stays as it is.
+	pound := rateOf(t, api, "GBP")
+	edit := settings.RateEdit{RateDraft: settings.RateDraft{Code: "GBP", Worth: "1.3", Day: today}, Stamp: pound.Stamp}
+	if _, err := api.SetRate(t.Context(), edit); err != nil {
+		t.Fatal(err)
+	}
+	if got := rateOf(t, api, "JPY"); got.Unread != "n/a" {
+		t.Errorf("it was overwritten: %+v", got)
+	}
+	// Nobody can say it in another main currency.
+	_, err := api.PreviewBase(t.Context(), settings.BaseDraft{Code: "EUR"})
+	expect(t, "another main currency", err, "code: "+settings.ProblemUnread)
+	if _, err := api.PreviewBase(t.Context(), settings.BaseDraft{Code: "JPY", Worth: "0.0066"}); err != nil {
+		t.Errorf("its own currency becomes the main one: %v", err)
+	}
+	receipt, err := api.RemoveRate(t.Context(), "JPY", yen.Stamp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := rateOf(t, api, "JPY"); got.Unread != "" || got.Worth != nil {
+		t.Errorf("not removed: %+v", got)
+	}
+	if _, err := f.Kernel.Undo(t.Context(), receipt); err != nil {
+		t.Fatal(err)
+	}
+	if got := rateOf(t, api, "JPY"); got.Unread != "n/a" {
+		t.Errorf("undo brought back %+v", got)
+	}
+	edit = settings.RateEdit{RateDraft: settings.RateDraft{Code: "JPY", Worth: "0.0066", Day: today}, Stamp: yen.Stamp}
+	if _, err := api.SetRate(t.Context(), edit); err != nil {
+		t.Fatal(err)
+	}
+	if got := rateOf(t, api, "JPY"); got.Unread != "" || got.Worth.String() != "0.0066" {
+		t.Errorf("not replaced: %+v", got)
+	}
+}
+
+// A change that is undone brings back a rate with every digit.
+func TestUndoKeepsEveryDigitOfARate(t *testing.T) {
+	const long = "0.000000006612345678"
+	f, api, _ := household(t)
+	f.Store.Write(t, "settings", "app", json.RawMessage(`{"baseCurrency":"USD","fxRates":{"JPY":`+long+`}}`))
+	receipt, err := api.RemoveRate(t.Context(), "JPY", rateOf(t, api, "JPY").Stamp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Kernel.Undo(t.Context(), receipt); err != nil {
+		t.Fatal(err)
+	}
+	if got := rateOf(t, api, "JPY").Worth; got == nil || got.String() != long {
+		t.Errorf("got %v", got)
 	}
 }

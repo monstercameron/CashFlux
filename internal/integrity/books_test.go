@@ -40,7 +40,7 @@ func household() Input {
 	in.Recurring = []domain.Recurring{{ID: "rent", Label: "Rent"}, {ID: "gym", Label: "Gym"}}
 	in.Links = []domain.TxnLink{{ID: "m", Kind: domain.TxnLinkBillMatch, TxnIDs: []string{"gym"}, RecurringID: "gym", OccurrenceDate: d("2026-07-03")}}
 	in.Paid = map[string]int64{"recurring:rent|2026-07-01": 1, "card|2026-07-05": 1, "damaged": 1}
-	in.Rates = currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.1}}
+	in.Rates = currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1})}
 	return in
 }
 

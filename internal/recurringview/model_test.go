@@ -23,7 +23,7 @@ func TestBuildMonthlyFactsConvertBeforeCheckedAggregation(t *testing.T) {
 		{ID: "paused", Amount: money.New(2000, "USD"), Cadence: domain.CadenceMonthly, NextDue: noDueWindow, Paused: true},
 	}
 	model := Build(flows, now, "USD", currency.Rates{
-		Base: "USD", Rates: map[string]float64{"EUR": 1.5},
+		Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.5}),
 	})
 	if !model.MonthlyAvailable || model.MonthlyIn != 12000 || model.MonthlyOut != 1500 || model.MonthlyNet != 10500 {
 		t.Fatalf("monthly summary = %+v", model)

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/investments"
@@ -54,7 +55,7 @@ func seed(t *testing.T, app *webuitest.App) {
 	t.Helper()
 	f := app.Fixture
 	if _, err := f.Do(t.Context(), kernel.Command{Name: "test.settings", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
-		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 1.1}})
+		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 1.1})})
 	}}); err != nil {
 		t.Fatal(err)
 	}

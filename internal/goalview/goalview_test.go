@@ -25,7 +25,7 @@ func TestBuildFXSummaryUsesSameSubsetAndUnits(t *testing.T) {
 	eur := goal("eur", "EUR", 0, 100)
 	unknown := goal("unknown", "GBP", 10000, 10000)
 	eur.Allocations = []domain.GoalAllocation{{AccountID: "bank", Amount: money.New(20, "EUR")}}
-	v := Build(Input{Goals: []domain.Goal{usd, eur, unknown}, Rates: currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}})
+	v := Build(Input{Goals: []domain.Goal{usd, eur, unknown}, Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}})
 	if v.SavedTotal.Amount != 100 || v.TargetTotal.Amount != 300 || v.SetAsideMin.Amount != 40 || v.OverallPct != 46 {
 		t.Fatalf("summary saved=%v target=%v aside=%v percent=%d", v.SavedTotal, v.TargetTotal, v.SetAsideMin, v.OverallPct)
 	}
@@ -153,7 +153,7 @@ func TestSummaryChecksReservationSumBeforeConversion(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			g := goal("g", "EUR", 0, 100)
 			g.Allocations = tt.allocations
-			v := Build(Input{Goals: []domain.Goal{g}, Rates: currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 0.5}}})
+			v := Build(Input{Goals: []domain.Goal{g}, Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 0.5})}})
 			if v.SetAsideMin.Amount != tt.want || (len(v.ExcludedCurrencies) > 0) != tt.excluded {
 				t.Fatalf("reservation summary = %+v", v)
 			}

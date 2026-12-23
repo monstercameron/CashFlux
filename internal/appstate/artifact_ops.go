@@ -256,6 +256,19 @@ func (a *App) CompleteArtifactSnapshotWithResolver(data []byte, resolve func(dom
 	return store.Export(ds)
 }
 
+// RestoreJSON is ImportJSONWithBlobs for a file that a person chose. It is refused when one of its
+// exchange rates can't be read, because their household would lose amounts without a word.
+func (a *App) RestoreJSON(data []byte) error {
+	ds, err := store.Import(data)
+	if err == nil {
+		err = ds.Settings.CheckRates()
+	}
+	if err != nil {
+		return err
+	}
+	return a.ImportJSONWithBlobs(data)
+}
+
 // ImportJSONWithBlobs replaces all data with the given dataset JSON. When a
 // blob store is wired in, artifact image bytes embedded in the import are moved
 // to IndexedDB and cleared from the in-memory record, so the next autosave does
@@ -454,6 +467,9 @@ func serializeSQLiteDataset(ds store.Dataset) ([]byte, error) {
 func (a *App) ImportSQLite(data []byte) error {
 	ds, err := store.ImportSQLiteFile(data)
 	if err != nil {
+		return err
+	}
+	if err := ds.Settings.CheckRates(); err != nil {
 		return err
 	}
 	// SQLite backups can carry legacy dataset-scoped credentials too. Keep the

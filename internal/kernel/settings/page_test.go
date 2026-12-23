@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/aispend"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
@@ -30,7 +31,7 @@ func TestPage(t *testing.T) {
 
 	// The worst three, and the day of a backup at night is the household's.
 	f.Store.Write(t, "settingskv", "cashflux:lastBackupAt", "2026-02-10T03:00:00Z")
-	f.Store.Write(t, "settings", "app", stored.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 1.08},
+	f.Store.Write(t, "settings", "app", stored.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 1.08}),
 		FXUpdatedAt: map[string]time.Time{"EUR": day(time.January, 1)}})
 	h.sync = settings.SyncSignedOut
 	page = must(t, api.Page)

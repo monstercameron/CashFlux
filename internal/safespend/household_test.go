@@ -36,7 +36,7 @@ func there(account string, amount money.Money) domain.GoalAllocation {
 func household() Household {
 	return Household{
 		Accounts: []domain.Account{holds("checking", domain.TypeChecking, usd(200000)), holds("savings", domain.TypeSavings, usd(500000)), holds("fund", domain.TypeInvestment, usd(900000))},
-		Rates:    currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.25}}, Today: march(18),
+		Rates:    currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.25})}, Today: march(18),
 	}
 }
 

@@ -19,7 +19,7 @@ func TestCommittedWithRatesConvertsRecurringToBudgetCurrency(t *testing.T) {
 	b := cmtBudget(domain.PeriodMonthly, 10000)
 	r := cmtRec("eur", -1000, domain.CadenceMonthly, cmtDate(2026, 6, 15), false)
 	r.Amount.Currency = "EUR"
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.1}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1})}
 	got, err := CommittedWithRates(b, []domain.Recurring{r}, nil, money.New(9000, "USD"), cmtDate(2026, 6, 1), cmtDate(2026, 7, 1), rates)
 	if err != nil {
 		t.Fatal(err)

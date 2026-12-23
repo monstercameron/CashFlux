@@ -214,6 +214,7 @@ const (
 const (
 	ProblemCurrency   = "settings.problem.currency"
 	ProblemRate       = "settings.problem.rate"
+	ProblemUnread     = "settings.problem.unread" // its argument is the currency, a string
 	ProblemDay        = "settings.problem.day"
 	ProblemLanguage   = "settings.problem.language"
 	ProblemName       = "settings.problem.name"

@@ -43,7 +43,7 @@ func TestBudgetFor(t *testing.T) {
 }
 
 func TestRaise(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	for name, tc := range map[string]struct {
 		period domain.Period
 		limit  string

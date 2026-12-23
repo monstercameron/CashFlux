@@ -60,25 +60,25 @@ func TestAssistantAuditReloadsHouseholdFXAndMissingCurrencyIsUnavailable(t *test
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
-	tool := assistantFinanceTestTool(t, agToolsAuditor(app, "JPY", currency.Rates{Base: "JPY", Rates: map[string]float64{"EUR": 999}}), "run_audit")
+	tool := assistantFinanceTestTool(t, agToolsAuditor(app, "JPY", currency.Rates{Base: "JPY", Rates: currency.Quotes(map[string]float64{"EUR": 999})}), "run_audit")
 	out := tool.run(json.RawMessage(`{}`))
 	if !strings.Contains(out, "Audit unavailable: audit input account audit-euro currency:") {
 		t.Fatalf("unavailable FX omitted or captured FX used: %s", out)
 	}
-	settings.FXRates = map[string]float64{"EUR": 2}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
 	in, _, err := assistantAuditInput(app, now)
-	if err != nil || in.Base != "USD" || in.Rates.Rates["EUR"] != 2 || !in.Now.Equal(now) {
+	if err != nil || in.Base != "USD" || in.Rates.Rates["EUR"].String() != "2" || !in.Now.Equal(now) {
 		t.Fatalf("fresh input: %+v / %v", in, err)
 	}
-	settings.FXRates["EUR"] = 3
+	settings.FXRates["EUR"] = currency.Quote(3)
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
 	in, _, err = assistantAuditInput(app, now)
-	if err != nil || in.Rates.Rates["EUR"] != 3 {
+	if err != nil || in.Rates.Rates["EUR"].String() != "3" {
 		t.Fatalf("same app retained FX: %+v / %v", in, err)
 	}
 	if out = tool.run(json.RawMessage(`{}`)); strings.HasPrefix(out, "Audit unavailable:") || strings.Contains(out, "JPY") {
@@ -91,7 +91,7 @@ func TestAssistantAuditImpactOutputRetainsPeriodsAndOriginalCurrency(t *testing.
 		smart.Insight{Key: "monthly"}.WithMonthlyAmount(money.New(100, "EUR")),
 		smart.Insight{Key: "once"}.WithOneTimeAmount(money.New(500, "USD")),
 		smart.Insight{Key: "context"}.WithAmount(money.New(99999, "USD")),
-	}, "USD", currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}})
+	}, "USD", currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})})
 	if err != nil {
 		t.Fatal(err)
 	}

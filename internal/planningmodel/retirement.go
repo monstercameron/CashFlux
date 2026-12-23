@@ -24,7 +24,7 @@ const RetirementDrawdownYears = 40
 // retirement account balances. Amounts are in Base currency minor units.
 type RetirementInputs struct {
 	Base                    string
-	FXRates                 map[string]float64
+	FXRates                 map[string]money.Rate
 	SettingsErr             error
 	YearsToRetirement       int
 	AnnualContributionMinor int64

@@ -29,7 +29,7 @@ func TestAccountReservationsConvertRetainedClaimsAndDeduplicateIdentities(t *tes
 	goals := []domain.Goal{archived, reservationGoal("active", a.ID, "USD", 1000), reservationGoal("active", a.ID, "USD", 0)}
 	balances := map[string]money.Money{a.ID: money.New(10000, "USD")}
 	before, _ := json.Marshal([]any{a, goals, balances})
-	index := BuildAccountReservations(goals, []domain.Account{a}, balances, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}})
+	index := BuildAccountReservations(goals, []domain.Account{a}, balances, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})})
 	p := index.ByAccount[a.ID]
 	if !p.Known || !p.ReservedKnown || !p.BalanceKnown || p.Reserved.Amount != 13000 || p.Free.Amount != -3000 || p.Over.Amount != 3000 || !p.Overbooked || p.Err != nil {
 		t.Fatalf("position=%+v", p)
@@ -48,7 +48,7 @@ func TestAccountReservationsConvertRetainedClaimsAndDeduplicateIdentities(t *tes
 
 func TestAccountReservationsAggregateBeforeRoundingAndRetainArchivedSources(t *testing.T) {
 	a := domain.Account{ID: "bank", Currency: "USD", Archived: true}
-	index := BuildAccountReservations([]domain.Goal{reservationGoal("same", a.ID, "EUR", 1, 1)}, []domain.Account{a}, map[string]money.Money{a.ID: money.New(1, "USD")}, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": .4}})
+	index := BuildAccountReservations([]domain.Goal{reservationGoal("same", a.ID, "EUR", 1, 1)}, []domain.Account{a}, map[string]money.Money{a.ID: money.New(1, "USD")}, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": .4})})
 	p := index.ByAccount[a.ID]
 	if !p.Known || p.Reserved.Amount != 1 || p.Free.Amount != 0 || len(p.GoalRefs) != 1 || !p.Account.Archived {
 		t.Fatalf("rounded retained position=%+v", p)
@@ -119,7 +119,7 @@ func TestAccountReservationsCheckForeignRangeAndRates(t *testing.T) {
 		{"invalid FX", math.NaN(), []int64{10}, currency.ErrInvalidRate},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			index := BuildAccountReservations([]domain.Goal{reservationGoal("g", a.ID, "EUR", tc.amounts...)}, []domain.Account{a}, map[string]money.Money{a.ID: money.New(100, "USD")}, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": tc.rate}})
+			index := BuildAccountReservations([]domain.Goal{reservationGoal("g", a.ID, "EUR", tc.amounts...)}, []domain.Account{a}, map[string]money.Money{a.ID: money.New(100, "USD")}, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": tc.rate})})
 			p := index.ByAccount[a.ID]
 			if p.Known || p.ReservedKnown || !index.Incomplete || !errors.Is(p.Err, tc.cause) {
 				t.Fatalf("invalid FX/range became known: %+v", p)

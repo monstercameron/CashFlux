@@ -19,6 +19,7 @@ var currencyCopy = i18n.Catalog{
 		"web.settings.rates":          "Exchange rates",
 		"web.settings.rate.add":       "Add rate",
 		"web.settings.rate.none":      "No rate",
+		"web.settings.rate.unread":    "The saved rate cannot be read: “{text}”. Enter it again.",
 		"web.settings.rate.from":      "From {day}",
 		"web.settings.rate.old":       "From {day}, older than 30 days",
 		"web.settings.rate.code":      "Currency",

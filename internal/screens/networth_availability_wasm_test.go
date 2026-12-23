@@ -80,7 +80,7 @@ func TestPrimaryNetWorthHeroAccountsAvailabilityTransitions(t *testing.T) {
 			t.Fatalf("missing partial disclosure %s: %s", id, f.Text())
 		}
 	}
-	settings.FXRates = map[string]float64{"EUR": 2}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -131,8 +131,8 @@ func TestPrimaryNetWorthCacheSeparatesRatesScopeAndApp(t *testing.T) {
 		}
 	}
 	missing := netWorthSnapshot(app, app.Accounts(), nil, currency.Rates{Base: "USD"})
-	full := netWorthSnapshot(app, app.Accounts(), nil, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}})
-	changed := netWorthSnapshot(app, app.Accounts(), nil, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 3}})
+	full := netWorthSnapshot(app, app.Accounts(), nil, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})})
+	changed := netWorthSnapshot(app, app.Accounts(), nil, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 3})})
 	scoped := netWorthSnapshot(app, accounts[:1], nil, currency.Rates{Base: "USD"})
 	if !missing.Partial || !full.Complete() || full.Net.Amount != 500 || changed.Net.Amount != 700 || !scoped.Complete() || scoped.Net.Amount != 100 {
 		t.Fatalf("cache reused incompatible rates or account set: %+v %+v %+v %+v", missing, full, changed, scoped)
@@ -144,7 +144,7 @@ func TestPrimaryNetWorthCacheSeparatesRatesScopeAndApp(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	zero := netWorthSnapshot(other, other.Accounts(), nil, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}})
+	zero := netWorthSnapshot(other, other.Accounts(), nil, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})})
 	if !zero.Complete() || zero.Net.Amount != 0 {
 		t.Fatalf("another app reused cached household money: %+v", zero)
 	}
@@ -250,7 +250,7 @@ func TestPrimaryAssistantNetWorthAvailabilityInSharedContext(t *testing.T) {
 	if err := app.PutAccount(debt); err != nil {
 		t.Fatal(err)
 	}
-	settings.FXRates = map[string]float64{"EUR": 2}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +289,7 @@ func TestPrimaryNotificationNetWorthWinRequiresCompleteTotal(t *testing.T) {
 	if strings.Contains(f.Text(), "Net worth") || !strings.Contains(f.Text(), goal.Name) {
 		t.Fatalf("partial net worth falsely celebrated or hid independent win: %s", f.Text())
 	}
-	settings.FXRates = map[string]float64{"EUR": 2}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}

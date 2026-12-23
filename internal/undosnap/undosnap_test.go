@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/history"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -157,7 +158,7 @@ func TestToSnapshotDatasetMatchesExportSnapshotForEveryDatasetField(t *testing.T
 	ds := store.Dataset{Settings: store.Settings{
 		BaseCurrency: "USD",
 		OpenAIKey:    "device-only-secret",
-		FXRates:      map[string]float64{"EUR": 0.91},
+		FXRates:      currency.Quotes(map[string]float64{"EUR": 0.91}),
 	}}
 	populateEveryDatasetSlice(t, &ds)
 	ds.Transactions = []domain.Transaction{{ID: "txn-parity"}}

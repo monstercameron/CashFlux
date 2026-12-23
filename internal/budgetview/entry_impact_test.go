@@ -47,7 +47,7 @@ func TestPreviewEntryBudgetImpact152_153_154(t *testing.T) {
 
 	// #153: EUR entry (€100 at 1 EUR = 1.08 USD) against $300 USD Dining budget -> leaves $192.00 (not $200.00).
 	bDin := domain.Budget{ID: "b-din", Name: "Dining", CategoryID: "din", Period: domain.PeriodMonthly, Limit: money.New(30000, "USD")}
-	ratesEUR := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.08}}
+	ratesEUR := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.08})}
 	got153 := PreviewEntryBudgetImpact(EntryBudgetImpactInput{
 		Budgets:     []domain.Budget{bDin},
 		Categories:  cats,

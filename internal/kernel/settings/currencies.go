@@ -10,10 +10,8 @@ import (
 	"errors"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -28,8 +26,8 @@ import (
 const (
 	// oldAfter is how many days a rate is good for.
 	oldAfter = 30
-	// mostDigits is how many digits a typed rate has before and after the decimal point.
-	mostDigits = 12
+	// storedDigits is how many decimals a rate is stored with. A typed one has at most half of them.
+	storedDigits = 24
 )
 
 // book is the exchange rates as they are stored.
@@ -46,9 +44,16 @@ func openBook(r kernel.Reader, now time.Time) (book, error) {
 		return book{}, err
 	}
 	b := book{settings: stored, base: normalCode(stored.BaseCurrency), rates: make(map[string]money.Rate), now: now}
-	for code, number := range stored.FXRates {
-		if rate, err := money.RateOf(number); err == nil && rate.Sign() > 0 && normalCode(code) != b.base {
+	for code, rate := range stored.FXRates {
+		if rate.Sign() > 0 && normalCode(code) != b.base {
 			b.rates[normalCode(code)] = rate
+		}
+	}
+	for code, raw := range maps.All(stored.UnreadRates) {
+		if normalCode(code) != code {
+			b.settings.UnreadRates = maps.Clone(b.settings.UnreadRates)
+			delete(b.settings.UnreadRates, code)
+			b.settings.UnreadRates[normalCode(code)] = raw
 		}
 	}
 	return b, nil
@@ -71,6 +76,8 @@ func (b book) stamp(code string) kernel.Stamp {
 	parts := []string{b.base, code, "", b.day(code).Format(time.DateOnly)}
 	if rate := b.rate(code); rate != nil {
 		parts[2] = rate.String()
+	} else if text := b.settings.UnreadRate(code); text != "" {
+		parts = append(parts, text)
 	}
 	return stampOf(parts...)
 }
@@ -82,26 +89,39 @@ func stampOf(parts ...string) kernel.Stamp {
 
 // set changes one rate.
 func (b *book) set(code string, rate money.Rate, day time.Time) error {
-	number, err := storedRate(rate)
+	kept, err := storedRate(rate)
 	if err != nil {
 		return err
 	}
-	b.settings.FXRates, b.settings.FXUpdatedAt = maps.Clone(b.settings.FXRates), maps.Clone(b.settings.FXUpdatedAt)
+	b.own()
 	if b.settings.FXRates == nil {
-		b.settings.FXRates = make(map[string]float64) // float: how Settings stores rates; read back as the decimal
+		b.settings.FXRates = make(map[string]money.Rate)
 	}
 	if b.settings.FXUpdatedAt == nil {
 		b.settings.FXUpdatedAt = make(map[string]time.Time)
 	}
 	b.rates[code] = rate
-	b.settings.FXRates[code], b.settings.FXUpdatedAt[code] = number, day
+	b.settings.FXRates[code], b.settings.FXUpdatedAt[code] = kept, day
+	delete(b.settings.UnreadRates, code)
 	return nil
 }
 
-// storedRate returns a rate the way Settings keeps it. A decimal of up to 15 digits comes back as it
-// was.
-func storedRate(rate money.Rate) (float64, error) { // float: Settings.FXRates holds numbers
-	return strconv.ParseFloat(rate.Decimal(2*mostDigits), 64)
+// own copies what the book is about to change.
+func (b *book) own() {
+	s := &b.settings
+	s.FXRates, s.FXUpdatedAt, s.UnreadRates = maps.Clone(s.FXRates), maps.Clone(s.FXUpdatedAt), maps.Clone(s.UnreadRates)
+}
+
+// unread returns the currencies whose stored rate can't be read, by code.
+func (b book) unread() []string {
+	all := slices.Sorted(maps.Keys(b.settings.UnreadRates))
+	return slices.DeleteFunc(all, func(code string) bool { return code == b.base || b.settings.UnreadRate(code) == "" })
+}
+
+// storedRate returns a rate as a decimal. One without an end, such as 25/27, is cut after storedDigits:
+// earlier versions of the app can't read a fraction in the data.
+func storedRate(rate money.Rate) (money.Rate, error) {
+	return money.ParseRate(rate.Decimal(storedDigits))
 }
 
 func (s service) Currencies(ctx context.Context) (Currencies, error) {
@@ -142,9 +162,12 @@ func (b book) page(inUse map[string][]domain.Account) Currencies {
 	for code := range b.rates {
 		listed[code] = true
 	}
+	for _, code := range b.unread() {
+		listed[code] = true
+	}
 	delete(listed, b.base)
 	for _, code := range slices.Sorted(maps.Keys(listed)) {
-		rate := Rate{Code: code, Worth: b.rate(code), Accounts: len(inUse[code]), Stamp: b.stamp(code)}
+		rate := Rate{Code: code, Worth: b.rate(code), Accounts: len(inUse[code]), Unread: b.settings.UnreadRate(code), Stamp: b.stamp(code)}
 		if rate.Worth != nil {
 			rate.Day = b.day(code)
 			rate.Old = !rate.Day.IsZero() && rate.Day.AddDate(0, 0, oldAfter).Before(today)
@@ -178,8 +201,8 @@ func (b book) check(draft RateDraft, inUse map[string][]domain.Account) (string,
 	if !b.known(code, inUse) || code == b.base {
 		problems.Add("code", ProblemCurrency)
 	}
-	worth, ok := parseWorth(draft.Worth)
-	if !ok {
+	worth, err := currency.ParseQuote(draft.Worth)
+	if err != nil {
 		problems.Add("worth", ProblemRate)
 	}
 	if draft.Day.IsZero() || dateutil.DayStart(draft.Day).After(dateutil.DayStart(b.now)) {
@@ -190,25 +213,7 @@ func (b book) check(draft RateDraft, inUse map[string][]domain.Account) (string,
 
 // known reports whether a currency has a name here, or is in the records.
 func (b book) known(code string, inUse map[string][]domain.Account) bool {
-	return currency.Valid(code) || len(inUse[code]) > 0 || b.rate(code) != nil
-}
-
-// parseWorth reads a number above zero with one decimal comma or point. A second one is not taken for
-// a thousands separator, because "1.234,5" and "1,234.5" would then differ by where somebody lives.
-func parseWorth(text string) (money.Rate, bool) {
-	text = strings.Map(func(r rune) rune {
-		if unicode.IsSpace(r) {
-			return -1
-		}
-		return r
-	}, text)
-	whole, decimals, _ := strings.Cut(strings.ReplaceAll(text, ",", "."), ".")
-	digits := whole + decimals
-	if digits == "" || len(whole) > mostDigits || len(decimals) > mostDigits || strings.Trim(digits, "0123456789") != "" {
-		return money.Rate{}, false
-	}
-	rate, err := money.ParseRate("0" + whole + "." + decimals + "0")
-	return rate, err == nil && rate.Sign() > 0
+	return currency.Valid(code) || len(inUse[code]) > 0 || b.rate(code) != nil || b.settings.UnreadRate(code) != ""
 }
 
 func (s service) PreviewRate(ctx context.Context, draft RateDraft) (RateEffect, error) {
@@ -321,13 +326,14 @@ func (s service) RemoveRate(ctx context.Context, code string, stamp kernel.Stamp
 			return err
 		}
 		code := normalCode(code)
-		if b.rate(code) == nil {
+		if b.rate(code) == nil && b.settings.UnreadRate(code) == "" {
 			return nil
 		}
 		if stamp != b.stamp(code) {
 			return conflict("rate", code)
 		}
-		b.settings.FXRates, b.settings.FXUpdatedAt = maps.Clone(b.settings.FXRates), maps.Clone(b.settings.FXUpdatedAt)
+		b.own()
+		delete(b.settings.UnreadRates, code)
 		delete(b.settings.FXRates, code)
 		delete(b.settings.FXUpdatedAt, code)
 		return kernel.PutSettings(tx, b.settings)
@@ -358,7 +364,7 @@ func (s service) LookUp(ctx context.Context) ([]Proposal, error) {
 	if err != nil {
 		return nil, err
 	}
-	numbers, asOf, err := currency.ParseFXReply(answer, page.Base)
+	rates, asOf, err := currency.ParseFXReply(answer, page.Base)
 	if err != nil {
 		return nil, invalid("", ProblemAnswer)
 	}
@@ -368,13 +374,9 @@ func (s service) LookUp(ctx context.Context) ([]Proposal, error) {
 	}
 	var out []Proposal
 	for _, code := range codes {
-		number, answered := numbers[code]
+		worth, answered := rates[code]
 		if !answered {
 			continue
-		}
-		worth, err := money.RateOf(number)
-		if err != nil {
-			return nil, invalid("", ProblemAnswer)
 		}
 		far, err := isFar(asked[code].Worth, worth)
 		if err != nil {

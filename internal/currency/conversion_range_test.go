@@ -13,7 +13,7 @@ import (
 func TestConvertRejectsNonFiniteRates(t *testing.T) {
 	for _, rate := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
 		for _, pair := range [][2]string{{"EUR", "USD"}, {"USD", "EUR"}} {
-			r := Rates{Base: "USD", Rates: map[string]float64{"EUR": rate}}
+			r := Rates{Base: "USD", Rates: Quotes(map[string]float64{"EUR": rate})}
 			got, err := r.Convert(money.New(100, pair[0]), pair[1])
 			if !errors.Is(err, ErrInvalidRate) || got != (money.Money{}) {
 				t.Errorf("%s -> %s at %v = %v, %v; want zero result and error", pair[0], pair[1], rate, got, err)
@@ -23,7 +23,7 @@ func TestConvertRejectsNonFiniteRates(t *testing.T) {
 }
 
 func BenchmarkConvertOrdinary(b *testing.B) {
-	rates := Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.10, "GBP": 1.25}}
+	rates := Rates{Base: "USD", Rates: Quotes(map[string]float64{"EUR": 1.10, "GBP": 1.25})}
 	m := money.New(1_234_567, "EUR")
 	b.ReportAllocs()
 	for b.Loop() {
@@ -37,7 +37,7 @@ func BenchmarkConvertOrdinary(b *testing.B) {
 // TestConvertReadsRatesAsWritten covers amounts whose exact result ends in half a cent. Binary
 // floating point stores 1.005 as slightly less, which used to round these down.
 func TestConvertReadsRatesAsWritten(t *testing.T) {
-	r := Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.005, "JPY": 0.0067}}
+	r := Rates{Base: "USD", Rates: Quotes(map[string]float64{"EUR": 1.005, "JPY": 0.0067})}
 	for _, tt := range []struct {
 		from money.Money
 		to   string
@@ -95,7 +95,7 @@ func TestConvertChecksRoundedIntegerRange(t *testing.T) {
 		{"finite final despite intermediate underflow", 1, math.SmallestNonzeroFloat64, math.SmallestNonzeroFloat64, 1, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			r := Rates{Base: "USD", Rates: map[string]float64{"EUR": tt.sourceRate, "GBP": tt.targetRate}}
+			r := Rates{Base: "USD", Rates: Quotes(map[string]float64{"EUR": tt.sourceRate, "GBP": tt.targetRate})}
 			got, err := r.Convert(money.New(tt.amount, "EUR"), "GBP")
 			if tt.overflow {
 				if !errors.Is(err, money.ErrOverflow) || got != (money.Money{}) {
@@ -111,7 +111,7 @@ func TestConvertChecksRoundedIntegerRange(t *testing.T) {
 }
 
 func TestConvertSameCurrencyDoesNotNeedValidRates(t *testing.T) {
-	r := Rates{Base: "USD", Rates: map[string]float64{"EUR": math.NaN()}}
+	r := Rates{Base: "USD", Rates: Quotes(map[string]float64{"EUR": math.NaN()})}
 	for _, amount := range []int64{math.MinInt64, 0, math.MaxInt64} {
 		m := money.New(amount, "EUR")
 		if got, err := r.Convert(m, "EUR"); err != nil || got != m {

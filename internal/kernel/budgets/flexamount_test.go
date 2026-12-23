@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -85,7 +86,7 @@ func TestAnEverydayAmountWithoutARate(t *testing.T) {
 		t.Errorf("without a rate: %+v", pool)
 	}
 	if _, err := f.Do(t.Context(), kernel.Command{Name: "test.rate", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
-		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", BudgetMethodology: "flex", FXRates: map[string]float64{"CHF": 1.5}})
+		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", BudgetMethodology: "flex", FXRates: currency.Quotes(map[string]float64{"CHF": 1.5})})
 	}}); err != nil {
 		t.Fatal(err)
 	}

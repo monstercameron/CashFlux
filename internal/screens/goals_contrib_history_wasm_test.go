@@ -71,7 +71,7 @@ func TestGoalContributionHistoryShowsUnavailableForAssignmentError(t *testing.T)
 
 func TestGoalCardHistoryUsesCanonicalFXAdjustedDeadlinePlan(t *testing.T) {
 	now := time.Date(2026, time.August, 16, 12, 0, 0, 0, time.UTC)
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.2})}
 	g := domain.Goal{
 		ID: "goal-history-fx-plan", TargetAmount: money.New(10000, "USD"),
 		TargetDate:    now.AddDate(0, 2, 0),

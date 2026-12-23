@@ -221,6 +221,16 @@ func sameRecord(raw json.RawMessage, t domain.Transaction) bool {
 	return errA == nil && errB == nil && string(a) == string(b)
 }
 
+// joined returns the values of both, and first those of b.
+func joined[V any](a, b map[string]V) map[string]V {
+	if a == nil {
+		return maps.Clone(b)
+	}
+	out := maps.Clone(a)
+	maps.Copy(out, b)
+	return out
+}
+
 func unionOfKeys[V any](a, b map[string]V) map[string]bool {
 	out := make(map[string]bool, len(a)+len(b))
 	for id := range a {
@@ -239,10 +249,11 @@ func addRates(settings *store.Settings, other store.Settings) {
 	if settings.BaseCurrency != other.BaseCurrency {
 		return
 	}
-	rates := maps.Clone(other.FXRates)
-	if rates == nil {
-		return
-	}
-	maps.Copy(rates, settings.FXRates)
-	settings.FXRates = rates
+	settings.FXRates = joined(other.FXRates, settings.FXRates)
+	settings.UnreadRates = joined(other.UnreadRates, settings.UnreadRates)
+	// One that can be read counts, whichever device has it.
+	maps.DeleteFunc(settings.UnreadRates, func(code string, _ json.RawMessage) bool {
+		_, known := settings.FXRates[code]
+		return known
+	})
 }

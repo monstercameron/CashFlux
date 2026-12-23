@@ -20,7 +20,7 @@ import (
 // reach the goal either.
 func TestWhatIsAskedForReachesTheGoalByItsDay(t *testing.T) {
 	random := rand.New(rand.NewPCG(7, 11))
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.1, "JPY": 0.0064, "KWD": 3.25}} // float: exchange rates
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1, "JPY": 0.0064, "KWD": 3.25})}
 	codes := []string{"USD", "EUR", "JPY", "KWD"}
 	grew, waited := 0, 0
 	for today := date(2026, time.January, 1); today.Year() == 2026; today = today.AddDate(0, 0, 1) {

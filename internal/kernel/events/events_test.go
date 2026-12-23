@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -236,7 +237,7 @@ func TestNetConvertsAndReportsMissingRates(t *testing.T) {
 	f, api := household(t)
 	kerneltest.Seed(t, f, kernel.Transactions, spend("euro", 6, 1000, "EUR"), spend("yen", 7, 5000, "JPY"))
 	if _, err := f.Do(t.Context(), kernel.Command{Name: "test.rates", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
-		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 1.10}})
+		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 1.10})})
 	}}); err != nil {
 		t.Fatal(err)
 	}

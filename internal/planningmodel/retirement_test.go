@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/montecarlo"
@@ -29,7 +30,7 @@ func TestPrepareRetirementAggregatesBalancesAndPreservesProjectionAssumptions(t 
 		},
 	}
 	facts := PrepareRetirement(snapshot, RetirementInputs{
-		Base: "USD", FXRates: map[string]float64{"EUR": 2},
+		Base: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 2}),
 		YearsToRetirement: 2, AnnualContributionMinor: 10_000,
 		AnnualSpendMinor: 10_000, ReturnPct: 0, InflationPct: 0,
 	})
@@ -82,7 +83,7 @@ func TestPrepareRetirementRequiresCompleteFXAndAccountBalances(t *testing.T) {
 
 	facts = PrepareRetirement(Snapshot{
 		Accounts: []domain.Account{{ID: "broken", Type: domain.TypeRetirement, Currency: "USD", OpeningBalance: money.New(1, "EUR")}},
-	}, RetirementInputs{Base: "USD", FXRates: map[string]float64{"EUR": 2}, YearsToRetirement: 10, ReturnPct: 7, InflationPct: 3})
+	}, RetirementInputs{Base: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 2}), YearsToRetirement: 10, ReturnPct: 7, InflationPct: 3})
 	if facts.StartingPot.Available || facts.Projection.Available || facts.StartingPot.Err == nil {
 		t.Fatalf("invalid account balance must make the whole pot unavailable: %+v", facts)
 	}

@@ -25,7 +25,7 @@ func TestWithOtherSides(t *testing.T) {
 	later := side("later", "sav", "chk", "", usd(50))
 	later.Date = moved.AddDate(0, 0, 1)
 	card := domain.Account{ID: "card", Class: domain.ClassLiability, LiabilitySign: domain.LiabilityPositiveOwed}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.25}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.25})}
 	for _, tt := range []struct {
 		name string
 		rows []domain.Transaction

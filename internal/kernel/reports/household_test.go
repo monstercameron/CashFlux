@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -45,7 +46,7 @@ func must[T any](t *testing.T) func(T, error) T {
 func empty(t *testing.T, base string) (*kerneltest.Fixture, reports.API) {
 	f := kerneltest.New(t)
 	do(t, f, func(tx *kernel.Tx) error {
-		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: base, FXRates: map[string]float64{"EUR": 2}})
+		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: base, FXRates: currency.Quotes(map[string]float64{"EUR": 2})})
 	})
 	return f, reports.New(f.Kernel)
 }

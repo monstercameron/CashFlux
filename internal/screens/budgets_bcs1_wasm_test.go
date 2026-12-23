@@ -121,7 +121,7 @@ func TestBCS1BudgetViewCacheTracksPreferencesAndStoreSettings(t *testing.T) {
 	}
 	settings := app.Settings()
 	settings.BaseCurrency = "EUR"
-	settings.FXRates = map[string]float64{"USD": 1}
+	settings.FXRates = currency.Quotes(map[string]float64{"USD": 1})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}

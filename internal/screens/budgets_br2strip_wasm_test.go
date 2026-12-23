@@ -140,7 +140,7 @@ func TestBR2AnnualPlanNormalizesRatesAndIsViewIndependent(t *testing.T) {
 		{ID: "monthly", Period: domain.PeriodMonthly, Limit: money.New(10000, "USD")},
 		{ID: "weekly", Period: domain.PeriodWeekly, Limit: money.New(1000, "EUR")},
 	}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.1}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1})}
 	for _, viewedMonth := range []time.Month{time.October, time.November} {
 		_ = viewedMonth
 		if got := annualPlanTotalLabel(budgets, rates); got != "$1,772.00" {

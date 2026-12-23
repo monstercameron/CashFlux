@@ -19,7 +19,7 @@ func TestBuildRowForeignCoverageMatchesFundingAndLifecycle(t *testing.T) {
 	g := goal("foreign", "EUR", 2000, 10000)
 	g.TargetDate = now.AddDate(0, 2, 0)
 	g.Allocations = []domain.GoalAllocation{{Amount: money.New(1000, "USD")}}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	v := Build(Input{Goals: []domain.Goal{g}, Rates: rates, Now: now})
 	r := v.Rows[g.ID]
 	if r.Evaluation.Err != nil || r.Evaluation.Coverage.Covered.Amount != 2500 || r.Evaluation.Coverage.Remaining.Amount != 7500 || r.Evaluation.Coverage.CoveragePercent != 25 {

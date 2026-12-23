@@ -4,6 +4,7 @@ package engineenv
 
 import (
 	"github.com/monstercameron/CashFlux/internal/credithealth"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -19,7 +20,7 @@ func TestCreditVarsCheckedMixedCurrencyMatchesNativeAndRefreshesRates(t *testing
 	d.Accounts[0].OpeningBalance = money.New(-80000, "EUR")
 	d.Accounts[0].CreditLimit = money.New(100000, "EUR")
 	for _, rate := range []float64{1, 2} {
-		d.Rates.Rates = map[string]float64{"EUR": rate}
+		d.Rates.Rates = currency.Quotes(map[string]float64{"EUR": rate})
 		bals, err := ledger.Balances(d.Accounts, d.Transactions)
 		if err != nil {
 			t.Fatal(err)
@@ -55,7 +56,7 @@ func TestCreditVarsCheckedUsesFXWeightedUtilizationAndExplicitForeignLimit(t *te
 	d.Accounts[1].Currency = "EUR"
 	d.Accounts[1].OpeningBalance = money.Zero("EUR")
 	d.Accounts[1].CreditLimit = money.New(100000, "EUR")
-	d.Rates.Rates = map[string]float64{"EUR": 2}
+	d.Rates.Rates = currency.Quotes(map[string]float64{"EUR": 2})
 	vars := Vars(d)
 	if got := vars["credit_util_score"]; got != float64(credithealth.UtilScore(27)) {
 		t.Errorf("aggregate native units mixed: score%v", got)

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -28,7 +29,7 @@ func day(d int) time.Time { return time.Date(2026, time.March, d, 0, 0, 0, 0, ti
 
 func seeded(t *testing.T) *kerneltest.Fixture {
 	f := kerneltest.New(t)
-	f.Store.Write(t, "settings", "app", settings.Settings{BaseCurrency: "EUR", FXRates: map[string]float64{"USD": 0.5}, FreshnessOverrides: map[string]int{"checking": 3}})
+	f.Store.Write(t, "settings", "app", settings.Settings{BaseCurrency: "EUR", FXRates: currency.Quotes(map[string]float64{"USD": 0.5}), FreshnessOverrides: map[string]int{"checking": 3}})
 	f.Store.Write(t, "settingskv", kernelread.PreferencesKey, `{"weekStart":"monday","payCycleAnchor":"2026-03-06"}`)
 	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "food", Name: "Food", CategoryID: "food", Period: domain.PeriodWeekly, Limit: money.New(1000, "EUR")})
 	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "euro", Name: "Euro", Currency: "EUR"}, domain.Account{ID: "dollar", Name: "Dollar", Currency: "USD"})

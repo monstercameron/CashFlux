@@ -75,7 +75,7 @@ func TestSplitBySharesCheckedRejectsInvalidAndPreservesOrdinaryHamilton(t *testi
 func TestNetByOwnerCheckedFractionsAndInputs(t *testing.T) {
 	for _, amount := range []int64{math.MinInt64, math.MaxInt64} {
 		accounts := []domain.Account{{ID: "joint", OwnerID: domain.GroupOwnerID, Currency: "USD", OpeningBalance: money.New(amount, "USD"), OwnershipShares: map[string]int{"alice": 60, "bob": 40}}}
-		rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.5}}
+		rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.5})}
 		before, _ := json.Marshal(struct {
 			Accounts []domain.Account
 			Rates    currency.Rates
@@ -95,7 +95,7 @@ func TestNetByOwnerCheckedFractionsAndInputs(t *testing.T) {
 	}
 	// Conversion rounds once at account level, before its ownership split.
 	accounts := []domain.Account{{ID: "joint", Currency: "EUR", OpeningBalance: money.New(1, "EUR"), OwnershipShares: map[string]int{"alice": 50, "bob": 50}}}
-	got, err := NetByOwner(accounts, nil, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.5}})
+	got, err := NetByOwner(accounts, nil, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.5})})
 	if err != nil || got["alice"].Amount != 1 || got["bob"].Amount != 1 {
 		t.Fatalf("conversion/split rounding order changed: %v,%v", got, err)
 	}

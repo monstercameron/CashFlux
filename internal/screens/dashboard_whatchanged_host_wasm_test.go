@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -52,7 +53,7 @@ func putWhatChangedHostLedger(t *testing.T, app *appstate.App, accountCurrency s
 	t.Helper()
 	settings := app.Settings()
 	settings.BaseCurrency = "USD"
-	settings.FXRates = fxRates
+	settings.FXRates = currency.Quotes(fxRates)
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatalf("PutSettings: %v", err)
 	}
@@ -205,7 +206,7 @@ func TestWhatChangedHostRecomputesMountedAmountAfterFXOnlySettingsChange(t *test
 	}
 	revisionBefore := app.Rev()
 	settings := app.Settings()
-	settings.FXRates = map[string]float64{"EUR": 3}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 3})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatalf("PutSettings with the new EUR rate: %v", err)
 	}

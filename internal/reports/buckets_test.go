@@ -119,7 +119,7 @@ func TestBucketSeriesMatchesRangeReference(t *testing.T) {
 	}
 	// Exact boundaries and unsorted spelling changes expose bucket/label drift.
 	txns = append(txns, domain.Transaction{Date: ordered[1], Amount: money.New(-100, "USD"), Desc: "shop"}, domain.Transaction{Date: ordered[3], Amount: money.New(-999999, "USD")})
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.13, "JPY": 0.0067}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.13, "JPY": 0.0067})}
 	for name, bounds := range map[string][]time.Time{"ordered": ordered, "repeated": {ordered[0], ordered[1], ordered[1], ordered[3]}, "overlap": {ordered[0], ordered[2], ordered[1], ordered[3]}, "none": nil, "single": {start}} {
 		t.Run(name, func(t *testing.T) {
 			wantFlow, wantCats, wantPayees, err := legacySeries(txns, bounds, rates)

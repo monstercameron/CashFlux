@@ -108,6 +108,9 @@ func (p *page) rateRow(ctx context.Context, rate settings.Rate, all settings.Cur
 		if rate.Accounts > 0 {
 			row.Detail = message(ctx, "rate.uncounted", rate.Accounts)
 		}
+		if rate.Unread != "" {
+			row.Note, row.NoteTone = i18n.T(ctx, "web.settings.rate.unread", i18n.Str("text", rate.Unread)), design.Watch
+		}
 		return row
 	}
 	row.Reading = design.ExchangeText(*rate.Worth) + " " + all.Base
@@ -154,7 +157,7 @@ func (p *page) rateForm(ctx context.Context, now settings.Currencies, id string,
 			return rateSays(draft.Code, now.Base, effect), err
 		},
 	}
-	if rate.Worth != nil {
+	if rate.Worth != nil || rate.Unread != "" {
 		o.RemoveLabel, o.Removed = kit.Msg("web.settings.rate.remove"), kit.Msg("web.settings.rate.removed", i18n.Str("code", rate.Code))
 		o.Remove = func(ctx context.Context) (kernel.Receipt, error) {
 			return p.then(p.area.RemoveRate(ctx, rate.Code, rate.Stamp))

@@ -10,7 +10,7 @@ import (
 func TestConvertBetween(t *testing.T) {
 	rates := Rates{
 		Base:  "USD",
-		Rates: map[string]float64{"EUR": 1.10, "GBP": 1.25},
+		Rates: Quotes(map[string]float64{"EUR": 1.10, "GBP": 1.25}),
 	}
 
 	tests := []struct {

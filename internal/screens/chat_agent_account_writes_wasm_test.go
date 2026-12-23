@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -140,7 +141,7 @@ func TestTransferToolShowsBothCurrenciesAndRefusesChangedRates(t *testing.T) {
 	app := accountWriteTestApp(t, from, to)
 	settings := app.Settings()
 	settings.BaseCurrency = "USD"
-	settings.FXRates = map[string]float64{"EUR": 2}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -156,14 +157,14 @@ func TestTransferToolShowsBothCurrenciesAndRefusesChangedRates(t *testing.T) {
 		}
 	}
 	changedRates := app.Settings()
-	changedRates.FXRates = map[string]float64{"EUR": 3}
+	changedRates.FXRates = currency.Quotes(map[string]float64{"EUR": 3})
 	if err := app.PutSettings(changedRates); err != nil {
 		t.Fatal(err)
 	}
 	if out := tool.run(raw); !strings.Contains(out, uistate.T("kernel.conflict")) || len(app.Transactions()) != 0 {
 		t.Fatalf("stale transfer = %q; rows=%d", out, len(app.Transactions()))
 	}
-	changedRates.FXRates = map[string]float64{"EUR": 2}
+	changedRates.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(changedRates); err != nil {
 		t.Fatal(err)
 	}

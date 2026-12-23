@@ -140,7 +140,7 @@ func TestAssistantReportsUseFreshFXScopeAndSectionInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	sc := scope.ReportScope{}
-	tools := agToolsReports(app, "USD", currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 999}}, aicontext.TierFull, func() scope.ReportScope { return sc })
+	tools := agToolsReports(app, "USD", currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 999})}, aicontext.TierFull, func() scope.ReportScope { return sc })
 	tool := assistantFinanceTestTool(t, tools, "report_section")
 	independent := map[string]bool{"income_by_category": true, "largest_income": true, "no_spend_days": true, "investment_performance": true, "net_worth": true}
 	for _, sec := range agReportSections() {
@@ -158,7 +158,7 @@ func TestAssistantReportsUseFreshFXScopeAndSectionInputs(t *testing.T) {
 		t.Fatalf("missing-FX household subtotal undisclosed: %s", nw)
 	}
 	settings := app.Settings()
-	settings.FXRates = map[string]float64{"EUR": 2}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestAssistantReportsUseFreshFXScopeAndSectionInputs(t *testing.T) {
 	if out := tool.run(args); !strings.Contains(out, "Bank fees: $10.00") {
 		t.Fatalf("handler retained registration FX: %s", out)
 	}
-	settings.FXRates = map[string]float64{"EUR": 3}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 3})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}

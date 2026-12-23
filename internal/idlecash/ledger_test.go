@@ -13,7 +13,7 @@ import (
 
 func TestFromLedger(t *testing.T) {
 	now := time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC)
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	accounts := []domain.Account{
 		{ID: "chk", Type: domain.TypeChecking, Currency: "USD"},
 		{ID: "eur", Type: domain.TypeSavings, Currency: "EUR"},

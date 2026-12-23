@@ -13,7 +13,7 @@ import (
 )
 
 func TestConvertibleLeavesOutWhatHasNoRateAndSaysSo(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2, "GBP": 0}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2, "GBP": 0})}
 	accounts := []domain.Account{
 		{ID: "dollars", Currency: "USD"}, {ID: "euros", Currency: "EUR"}, {ID: "yen", Currency: "JPY"},
 		{ID: "pounds", Currency: "GBP"}, {ID: "old", Currency: "JPY", Archived: true},

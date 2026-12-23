@@ -26,7 +26,7 @@ func TestAssistantGoalCoachUsesCanonicalCoverageFreshFXAndTargetCurrency(t *test
 	assistantGoalCoachNow = func() time.Time { return now }
 	t.Cleanup(func() { assistantGoalCoachNow = oldNow })
 	settings := app.Settings()
-	settings.FXRates = map[string]float64{"EUR": 2}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestAssistantGoalCoachUsesCanonicalCoverageFreshFXAndTargetCurrency(t *test
 	if err := app.PutGoal(g); err != nil {
 		t.Fatal(err)
 	}
-	tools := agToolsCoach(app, "USD", currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 999}})
+	tools := agToolsCoach(app, "USD", currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 999})})
 	tool := assistantFinanceTestTool(t, tools, "check_goal_pace")
 	raw := json.RawMessage(`{"goal":"Euro trip"}`)
 	out := tool.run(raw)
@@ -46,7 +46,7 @@ func TestAssistantGoalCoachUsesCanonicalCoverageFreshFXAndTargetCurrency(t *test
 	if strings.Contains(out, "$") {
 		t.Fatalf("goal values relabeled as captured USD: %s", out)
 	}
-	settings.FXRates = map[string]float64{"EUR": 4}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 4})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}

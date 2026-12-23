@@ -55,11 +55,11 @@ func TestTV7CacheKeysConversionInputs(t *testing.T) {
 	if err != nil || got.Spent != 100 || got.Unconverted != 0 {
 		t.Fatalf("base currency change reused old conversion: %+v, %v", got, err)
 	}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.2})}
 	if _, err := cache.Get(1, "month", rows, rates, "USD"); err != nil {
 		t.Fatal(err)
 	}
-	rates.Rates["EUR"] = 1.5
+	rates.Rates["EUR"] = currency.Quote(1.5)
 	got, err = cache.Get(1, "month", rows, rates, "USD")
 	if err != nil || got.Spent != 150 || got.Unconverted != 0 {
 		t.Fatalf("in-place rate change reused old conversion: %+v, %v", got, err)

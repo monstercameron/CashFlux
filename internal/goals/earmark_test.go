@@ -13,7 +13,7 @@ import (
 )
 
 func TestEarmark(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 0.8}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 0.8})}
 	euro := domain.Account{ID: "euro", Currency: "EUR"}
 	goal := domain.Goal{ID: "trip", AccountID: "euro", Allocations: []domain.GoalAllocation{{AccountID: "euro", Amount: money.New(20000, "EUR")}}}
 
@@ -44,7 +44,7 @@ func TestEarmark(t *testing.T) {
 }
 
 func TestEarmarkRoom(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 0.8}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 0.8})}
 	account := domain.Account{ID: "a", Currency: "USD"}
 	set := func(amount money.Money) domain.Goal {
 		return domain.Goal{ID: "g", Allocations: []domain.GoalAllocation{{AccountID: "a", Amount: amount}, {AccountID: "other", Amount: money.New(9, "XXX")}}}
@@ -70,7 +70,7 @@ func TestEarmarkRoom(t *testing.T) {
 
 // What is offered is worth no more than the room, and one unit more would be.
 func TestMostWithin(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 0.83, "JPY": 0.0067}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 0.83, "JPY": 0.0067})}
 	for room := int64(0); room < 3000; room += 7 {
 		for _, pair := range [][2]string{{"USD", "EUR"}, {"EUR", "USD"}, {"USD", "JPY"}, {"JPY", "EUR"}, {"USD", "USD"}} {
 			got, err := MostWithin(money.New(room, pair[0]), pair[1], rates)

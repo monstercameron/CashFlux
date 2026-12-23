@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -18,7 +19,7 @@ func TestPutSettingsViewerWritesPerPersonStateButNotHouseholdSettings(t *testing
 	app.SetActiveRoleFunc(func() domain.MemberRole { return role })
 	base := app.Settings()
 	base.BaseCurrency = "USD"
-	base.FXRates = map[string]float64{"EUR": 0.9}
+	base.FXRates = currency.Quotes(map[string]float64{"EUR": 0.9})
 	if err := app.PutSettings(base); err != nil {
 		t.Fatalf("owner PutSettings: %v", err)
 	}
@@ -36,7 +37,7 @@ func TestPutSettingsViewerWritesPerPersonStateButNotHouseholdSettings(t *testing
 	}
 
 	rates := app.Settings()
-	rates.FXRates = map[string]float64{"EUR": 2}
+	rates.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(rates); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("viewer changing FXRates = %v, want ErrReadOnly", err)
 	}
@@ -50,7 +51,7 @@ func TestPutSettingsViewerWritesPerPersonStateButNotHouseholdSettings(t *testing
 	if err := app.PutSettings(flex); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("viewer changing FlexBudget = %v, want ErrReadOnly", err)
 	}
-	if got := app.Settings(); got.BaseCurrency != "USD" || got.FXRates["EUR"] != 0.9 || got.FlexBudget != 0 {
+	if got := app.Settings(); got.BaseCurrency != "USD" || got.FXRates["EUR"].String() != "0.9" || got.FlexBudget != 0 {
 		t.Fatalf("a refused write changed household settings: %+v", got)
 	}
 

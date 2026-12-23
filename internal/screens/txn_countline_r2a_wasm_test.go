@@ -45,7 +45,7 @@ func TestTxnFutureTotalKeepsHouseholdCurrencyAndCountsFXFailures(t *testing.T) {
 		{Amount: money.New(1000, "USD")},
 		{Amount: money.New(2000, "EUR")},
 	}
-	total, unconverted := txnFutureTotal(items, currency.Rates{Base: "GBP", Rates: map[string]float64{"USD": 1.27}}, "GBP")
+	total, unconverted := txnFutureTotal(items, currency.Rates{Base: "GBP", Rates: currency.Quotes(map[string]float64{"USD": 1.27})}, "GBP")
 	if total.Currency != "GBP" || total.Amount != 1270 {
 		t.Errorf("future total = %+v, want 1270 GBP", total)
 	}

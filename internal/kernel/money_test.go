@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -17,7 +18,7 @@ import (
 
 func TestSummer(t *testing.T) {
 	f := kerneltest.New(t)
-	f.Store.Write(t, "settings", "app", settings.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 1.25, "BAD": -1}})
+	f.Store.Write(t, "settings", "app", settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 1.25, "BAD": -1})})
 	total := func(amounts ...money.Money) (kernel.Total, error) {
 		return kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (kernel.Total, error) {
 			sum, err := kernel.NewSummer(r)

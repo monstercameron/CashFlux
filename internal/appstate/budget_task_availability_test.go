@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/freshness"
@@ -25,7 +26,7 @@ func budgetTaskApp(t *testing.T) (*App, time.Time, domain.Budget) {
 	t.Cleanup(func() { lastAutoResolve = previousResolve; _ = a.Store().Close() })
 	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
 	a.now = func() time.Time { return now }
-	if err := a.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 1}}); err != nil {
+	if err := a.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 1})}); err != nil {
 		t.Fatal(err)
 	}
 	for _, code := range []string{"USD", "EUR"} {
@@ -114,7 +115,7 @@ func TestBudgetTaskRemainsOpenOnMissingFXAndResolvesOnceAfterRealRecovery(t *tes
 	if _, found := a.engineVars()["budget_food_over"]; found || notices != 0 {
 		t.Fatal("missing FX published safe overspending or completion notice")
 	}
-	if err := a.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 1}}); err != nil {
+	if err := a.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 1})}); err != nil {
 		t.Fatal(err)
 	}
 	budgetTaskPost(t, a, now, "rates-restored")

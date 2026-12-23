@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -212,8 +213,8 @@ func TestSettingsAndSecrets(t *testing.T) {
 	set := func(s settings.Settings) string {
 		return f.do(kernel.Command{Name: "currencies.set-rate", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error { return kernel.PutSettings(tx, s) }})
 	}
-	set(settings.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 1.08, "GBP": 1.3}})
-	id := set(settings.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 1.17, "GBP": 1.3}})
+	set(settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 1.08, "GBP": 1.3})})
+	id := set(settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 1.17, "GBP": 1.3})})
 	low, _ := money.NewRate(108, 100)
 	high, _ := money.NewRate(117, 100)
 	got := f.change(id)

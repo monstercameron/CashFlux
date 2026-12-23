@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/aispend"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
@@ -29,7 +30,7 @@ func TestWriteAISpendDoesNotWriteWhenTheSettingsReadFails(t *testing.T) {
 
 func TestWriteAISpendKeepsTheRestOfTheSettings(t *testing.T) {
 	var saved store.Settings
-	in := store.Settings{BaseCurrency: "CAD", FXRates: map[string]float64{"USD": 1.3}, AISpendCapUSD: 20}
+	in := store.Settings{BaseCurrency: "CAD", FXRates: currency.Quotes(map[string]float64{"USD": 1.3}), AISpendCapUSD: 20}
 	err := writeAISpend(
 		func() (store.Settings, error) { return in, nil },
 		func(s store.Settings) error { saved = s; return nil },
@@ -38,7 +39,7 @@ func TestWriteAISpendKeepsTheRestOfTheSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if saved.BaseCurrency != "CAD" || saved.FXRates["USD"] != 1.3 || saved.AISpendCapUSD != 20 {
+	if saved.BaseCurrency != "CAD" || saved.FXRates["USD"].String() != "1.3" || saved.AISpendCapUSD != 20 {
 		t.Fatalf("saved settings lost fields: %+v", saved)
 	}
 	if len(saved.AISpend) != 1 || saved.AISpend[0].Calls != 1 || saved.AISpend[0].Tokens != 10 {

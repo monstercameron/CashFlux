@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -42,7 +43,7 @@ func withEuroAccount(t *testing.T, f *kerneltest.Fixture, rate float64) {
 		return
 	}
 	if _, err := do(t, f, func(tx *kernel.Tx) error {
-		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": rate}})
+		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": rate})})
 	}); err != nil {
 		t.Fatal(err)
 	}

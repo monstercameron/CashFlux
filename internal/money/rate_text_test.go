@@ -101,3 +101,32 @@ func FuzzParseRate(f *testing.F) {
 		}
 	})
 }
+
+// Settings that hold rates are compared as a whole in places, so equal rates have to look alike.
+func TestEqualRatesLookAlike(t *testing.T) {
+	of := func(rate Rate, err error) Rate {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rate
+	}
+	want, two := of(ParseRate("1.08")), of(NewRate(2, 1))
+	for name, got := range map[string]Rate{
+		"NewRate": of(NewRate(-216, -200)), "RateOf": of(RateOf(1.08)), "Percent": of(Percent(108)), "Growth": of(Growth(8)),
+		"Mul": of(NewRate(54, 100)).Mul(two), "Div": of(of(NewRate(216, 100)).Div(two)), "Add": of(RateOf(1)).Add(of(RateOf(0.08))),
+		"Pow": of(want.Pow(1)), "Root": of(of(want.Pow(2)).Root(2)), "String": of(ParseRate(want.String())),
+	} {
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %+v is not %+v", name, got, want)
+		}
+	}
+	for name, got := range map[string]Rate{
+		"NewRate": of(NewRate(0, -5)), "RateOf": of(RateOf(0)), "ParseRate": of(ParseRate("-0.00")), "Add": want.Add(of(RateOf(-1.08))),
+		"Mul": want.Mul(Rate{}), "Percent": of(Percent(0)), "Growth": of(Growth(-100)),
+	} {
+		if !reflect.DeepEqual(got, Rate{}) {
+			t.Errorf("%s: %+v is no zero rate", name, got)
+		}
+	}
+}

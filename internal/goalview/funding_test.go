@@ -43,7 +43,7 @@ func TestFundingCountsOwnAndForeignReservations(t *testing.T) {
 	other := goal("other", "EUR", 0, 100)
 	other.Archived = true // archived reservations still consume available money
 	other.Allocations = []domain.GoalAllocation{{AccountID: a.ID, Amount: money.New(10, "EUR")}}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	balances, _ := ledger.Balances([]domain.Account{a}, nil)
 	f := BuildFunding([]domain.Goal{g, other}, []domain.Account{a}, balances, rates, "USD")
 	if got := f.Suggestions[g.ID]; got.Amount != money.New(50, "USD") {
@@ -61,7 +61,7 @@ func TestFundingConvertsThisGoalsOwnForeignAllocation(t *testing.T) {
 	a := fundingAccount("bank", "USD", 10000)
 	g := goal("g", "EUR", 0, 10000)
 	g.Allocations = []domain.GoalAllocation{{AccountID: a.ID, Amount: money.New(1000, "USD")}}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	balances, _ := ledger.Balances([]domain.Account{a}, nil)
 	gap, err := fundingGap(g, rates)
 	if err != nil || gap != money.New(9500, "EUR") {
@@ -89,7 +89,7 @@ func TestFundingConvertsThisGoalsOwnForeignAllocation(t *testing.T) {
 func TestFundingGapAggregatesOwnForeignAllocationsBeforeFX(t *testing.T) {
 	g := goal("g", "EUR", 0, 100)
 	g.Allocations = []domain.GoalAllocation{{Amount: money.New(1, "USD")}, {Amount: money.New(1, "USD")}}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	gap, err := fundingGap(g, rates)
 	if err != nil || gap != money.New(99, "EUR") {
 		t.Fatalf("allocation FX rounded before aggregation: %v, %v", gap, err)
@@ -111,7 +111,7 @@ func TestFundingAggregatesSmallForeignReservationsBeforeRounding(t *testing.T) {
 		g.Allocations = []domain.GoalAllocation{{AccountID: a.ID, Amount: money.New(1, "EUR")}}
 	}
 	balances, _ := ledger.Balances([]domain.Account{a}, nil)
-	f := BuildFunding([]domain.Goal{first, second, receiver}, []domain.Account{a}, balances, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 0.4}}, "USD")
+	f := BuildFunding([]domain.Goal{first, second, receiver}, []domain.Account{a}, balances, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 0.4})}, "USD")
 	if got := f.Suggestions[receiver.ID].Amount.Amount; got != 99 {
 		t.Fatalf("rounded reservations disappeared: headroom = %d, want 99", got)
 	}
@@ -122,7 +122,7 @@ func TestFundingSuggestionChecksExistingForeignRoundingCarry(t *testing.T) {
 	g := goal("g", "EUR", 0, 5)
 	g.Allocations = []domain.GoalAllocation{{AccountID: a.ID, Amount: money.New(1, "EUR")}}
 	balances, _ := ledger.Balances([]domain.Account{a}, nil)
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 0.4}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 0.4})}
 	f := BuildFunding([]domain.Goal{g}, []domain.Account{a}, balances, rates, "USD")
 	if got := f.Suggestions[g.ID].Amount.Amount; got != 2 {
 		t.Fatalf("rounded existing reservation allowed overbooking: got %d, want 2", got)
@@ -203,7 +203,7 @@ func TestFundTargetsUsesFinancialConvertibleSubset(t *testing.T) {
 	usd, eur, unknown := goal("usd", "USD", 0, 100), goal("eur", "EUR", 0, 100), goal("unknown", "GBP", 0, 10000)
 	check, archived := goal("check", "USD", 0, 999), goal("archived", "USD", 0, 999)
 	check.Kind, archived.Archived = domain.GoalKindChecklist, true
-	total, excluded := FundTargets([]domain.Goal{usd, eur, unknown, check, archived}, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}, "USD")
+	total, excluded := FundTargets([]domain.Goal{usd, eur, unknown, check, archived}, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}, "USD")
 	if total != money.New(300, "USD") || !reflect.DeepEqual(excluded, []string{"GBP"}) {
 		t.Fatalf("fund targets = %v, %v", total, excluded)
 	}

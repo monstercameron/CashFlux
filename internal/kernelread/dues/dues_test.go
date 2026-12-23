@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -40,7 +41,7 @@ func home(t *testing.T) *kerneltest.Fixture {
 		if err != nil {
 			return err
 		}
-		household.BaseCurrency, household.FXRates = "USD", map[string]float64{"EUR": 1.25}
+		household.BaseCurrency, household.FXRates = "USD", currency.Quotes(map[string]float64{"EUR": 1.25})
 		return kernel.PutSettings(tx, household)
 	}}); err != nil {
 		t.Fatal(err)

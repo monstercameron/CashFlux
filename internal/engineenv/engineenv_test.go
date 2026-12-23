@@ -29,7 +29,7 @@ func TestVars(t *testing.T) {
 		Budgets: []domain.Budget{{ID: "b1"}, {ID: "b2"}},
 		Goals:   []domain.Goal{{ID: "g1"}},
 		Tasks:   []domain.Task{{ID: "k1"}, {ID: "k2"}, {ID: "k3"}},
-		Rates:   currency.Rates{Base: "USD", Rates: map[string]float64{}},
+		Rates:   currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{})},
 		Now:     now,
 	}
 

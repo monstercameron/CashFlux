@@ -14,7 +14,7 @@ import (
 )
 
 func jobFixture(n int) Input {
-	in := Input{Now: testNow, Rates: currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.2}}}
+	in := Input{Now: testNow, Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.2})}}
 	for i := 0; i < n; i++ {
 		t := txn(fmt.Sprint(i), fmt.Sprintf("Merchant %d", i%19), fmt.Sprintf("category %d", i%5), int64(1000+(i*37)%8000), i%700)
 		t.AccountID = fmt.Sprintf("account %d", i%3)

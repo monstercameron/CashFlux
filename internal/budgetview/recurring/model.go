@@ -21,7 +21,7 @@ type Input struct {
 	Categories             []domain.Category
 	Accounts               []domain.Account
 	BaseCurrency, MemberID string
-	Rates                  map[string]float64
+	Rates                  map[string]money.Rate
 	Now, Start, End        time.Time
 }
 

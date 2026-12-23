@@ -1221,27 +1221,27 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 			uistate.PostNotice(uistate.T("settings.baseSaved"), false) // QA L2
 		}
 	})
-	// setRate writes (or clears, when 0/blank) one currency's rate against the base.
-	setRate := func(code string, rate float64) {
+	// setRate saves one currency's rate against the base, or removes it when the rate is zero.
+	setRate := func(code string, rate money.Rate) {
 		a := appstate.Default
 		if a == nil {
 			return
 		}
-		rate = settingsinput.NormalizeFXRate(rate)
 		s := a.Settings()
 		if s.FXRates == nil {
-			s.FXRates = map[string]float64{}
+			s.FXRates = map[string]money.Rate{}
 		}
 		if s.FXUpdatedAt == nil {
 			s.FXUpdatedAt = map[string]time.Time{}
 		}
-		if rate > 0 {
+		if rate.Sign() > 0 {
 			s.FXRates[code] = rate
 			s.FXUpdatedAt[code] = time.Now() // stamp so staleness can be shown (L4)
 		} else {
 			delete(s.FXRates, code)
 			delete(s.FXUpdatedAt, code)
 		}
+		delete(s.UnreadRates, code)
 		_ = a.PutSettings(s)
 		bump()
 	}
@@ -1251,7 +1251,7 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 	base := "USD"
 	var fxRows []uic.Node
 	var fxNonBaseCodes []string
-	var fxCurrentRates map[string]float64
+	var fxCurrentRates map[string]money.Rate
 	fxConfiguredCount := 0
 	fxStaleCount := 0
 	if app := appstate.Default; app != nil {
@@ -1275,7 +1275,7 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 			}
 			fxNonBaseCodes = append(fxNonBaseCodes, code)
 			rate := s.FXRates[code]
-			if rate > 0 {
+			if rate.Sign() > 0 {
 				fxConfiguredCount++
 			}
 			stale := false
@@ -1290,7 +1290,7 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 				fxStaleCount++
 			}
 			fxRows = append(fxRows, uic.CreateElement(fxRateRow, fxRateRowProps{
-				Code: code, Base: base, Rate: rate, OnSet: setRate, Stale: stale, AsOf: asOf,
+				Code: code, Base: base, Rate: rate, Unread: s.UnreadRate(code), OnSet: setRate, Stale: stale, AsOf: asOf,
 			}))
 		}
 	}
@@ -1669,8 +1669,9 @@ func baseCurrencyOptions(base string) []uic.Node {
 
 type fxRateRowProps struct {
 	Code, Base string
-	Rate       float64
-	OnSet      func(code string, rate float64)
+	Rate       money.Rate
+	Unread     string // what is saved in place of a rate that can't be read
+	OnSet      func(code string, rate money.Rate)
 	Stale      bool   // the rate hasn't been refreshed in a while (L4)
 	AsOf       string // C80: formatted date the rate was last set (empty if never)
 }
@@ -1681,35 +1682,45 @@ type fxRateRowProps struct {
 // empty/zero value clears the rate.
 func fxRateRow(props fxRateRowProps) uic.Node {
 	on := uic.UseEvent(func(e uic.Event) {
-		r := settingsinput.ParseFXRate(e.GetValue())
-		props.OnSet(props.Code, r)
+		text := strings.TrimSpace(e.GetValue())
+		if text == "" {
+			props.OnSet(props.Code, money.Rate{})
+			return
+		}
+		rate, unsure, err := currency.ReadQuote(text)
+		if err != nil {
+			// The old rate stays. Reading a slip as "no rate" would drop the currency from every total.
+			uistate.PostNotice(uistate.T("settings.fxRateWrong", props.Code), true)
+			return
+		}
+		props.OnSet(props.Code, rate)
+		if unsure {
+			uistate.PostNotice(uistate.T("settings.fxReadAs", rate), false)
+		}
 	})
-	val := ""
-	if props.Rate > 0 {
-		val = strconv.FormatFloat(props.Rate, 'f', -1, 64)
-	}
+	val, inv := rateTexts(props.Rate)
 	// C81/C82: when a rate is set, disclose the inverse direction so the user can
 	// confirm they entered it the right way round and see the conversion at a glance
 	// — e.g. "1 USD = 0.92 EUR" (the row) ⇒ "1 EUR = 1.0870 USD" (this hint).
 	var inverseHint uic.Node = Fragment()
-	if props.Rate > 0 {
-		inv := strconv.FormatFloat(1/props.Rate, 'f', 4, 64)
+	if inv != "" {
 		inverseHint = Span(Attr("data-testid", "fx-inverse"),
 			uistate.T("settings.fxInverse", props.Base, inv, props.Code))
 	}
-	hasMeta := props.Rate > 0 || props.AsOf != ""
+	hasMeta := props.Rate.Sign() > 0 || props.AsOf != "" || props.Unread != ""
 	return Div(css.Class("fx-card", "rate-row"),
 		Div(css.Class("fx-card-main"),
 			Span(css.Class("fx-code"), props.Code),
 			Span(css.Class(tw.TextDim, tw.FontXS), uistate.T("settings.fxRateLabel", props.Code)),
 			If(props.Stale, Span(css.Class("fx-stale-badge"), Attr("data-testid", "fx-stale"), Attr("title", uistate.T("settings.fxStaleTitle")), uistate.T("settings.fxStale"))),
 			Div(css.Class("fx-card-input"),
-				Input(css.Class("rate-in"), Type("number"), Attr("step", "any"), Attr("min", "0"), Attr("placeholder", "—"), Attr("aria-label", uistate.T("settings.fxRateAria", props.Code, props.Base)), Value(val), OnChange(on)),
+				Input(css.Class("rate-in"), Type("text"), Attr("inputmode", "decimal"), Attr("placeholder", "—"), Attr("aria-label", uistate.T("settings.fxRateAria", props.Code, props.Base)), Value(val), OnChange(on)),
 				Span(css.Class(tw.TextDim, tw.FontXS), props.Base),
 			),
 		),
 		If(hasMeta, Div(css.Class("fx-card-meta"),
 			inverseHint,
+			If(props.Unread != "", Span(Attr("data-testid", "fx-unread"), uistate.T("settings.fxUnread", props.Unread))),
 			// C80: show when this rate was last set so the user can judge its freshness.
 			If(props.AsOf != "", Span(Attr("data-testid", "fx-asof"), uistate.T("settings.fxAsOf", props.AsOf))),
 		)),
@@ -1725,15 +1736,15 @@ type fxAIFetchProps struct {
 	// Codes is the list of non-base currency codes to fetch rates for.
 	Codes []string
 	// CurrentRates holds the rates already stored (code → current rate).
-	CurrentRates map[string]float64
+	CurrentRates map[string]money.Rate
 	// OnSet applies a rate; mirrors the outer setRate signature.
-	OnSet func(code string, rate float64)
+	OnSet func(code string, rate money.Rate)
 }
 
 // proposedRate holds one AI-proposed rate and its per-row apply state.
 type proposedRate struct {
 	Code     string
-	Proposed float64
+	Proposed money.Rate
 }
 
 // fxAIFetch is the "Fetch live rates with AI" panel inside the Settings FX
@@ -1886,19 +1897,22 @@ func fxAIFetch(props fxAIFetchProps) uic.Node {
 type fxAIProposedRowProps struct {
 	Code     string
 	Base     string
-	Current  float64
-	Proposed float64
+	Current  money.Rate
+	Proposed money.Rate
 	OnApply  func()
 }
+
+// rateTexts writes a rate for a row, and the same rate the other way round. Both are empty without one.
+func rateTexts(rate money.Rate) (text, inverse string) { return currency.QuoteTexts(rate) }
 
 // fxAIProposedRow renders one proposed FX rate with the current rate for
 // comparison and an individual Apply button.
 func fxAIProposedRow(props fxAIProposedRowProps) uic.Node {
-	curStr := "—"
-	if props.Current > 0 {
-		curStr = strconv.FormatFloat(props.Current, 'f', -1, 64)
+	curStr, _ := rateTexts(props.Current)
+	if curStr == "" {
+		curStr = "—"
 	}
-	propStr := strconv.FormatFloat(props.Proposed, 'f', -1, 64)
+	propStr, _ := rateTexts(props.Proposed)
 	return Div(css.Class("rate-row", tw.Mt1),
 		Span(css.Class("fx-code"), props.Code),
 		Span(css.Class(tw.TextDim, tw.FontXS), uistate.T("settings.fxAICurrent")+": "+curStr),
@@ -2160,7 +2174,7 @@ func importJSON(onChange func(), notify func(string, bool)) {
 				// ImportJSONWithBlobs moves embedded artifact image bytes
 				// into IndexedDB so the autosave doesn't write them back to
 				// localStorage (C294 — blob-complete round-trip on import).
-				if err := app.ImportJSONWithBlobs(data); err != nil {
+				if err := app.RestoreJSON(data); err != nil {
 					notify(uistate.T("settings.importErr", err.Error()), true)
 					return
 				}

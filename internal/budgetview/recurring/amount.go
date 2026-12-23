@@ -7,7 +7,6 @@ package recurring
 import (
 	"fmt"
 	"math/big"
-	"strconv"
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -82,7 +81,7 @@ func decimalRate(code string, rates currency.Rates) (*big.Rat, error) {
 	if !ok {
 		return nil, fmt.Errorf("recurring FX: %w: %q (base %q)", currency.ErrUnknownRate, code, rates.Base)
 	}
-	value, ok := new(big.Rat).SetString(strconv.FormatFloat(rate, 'g', -1, 64))
+	value, ok := new(big.Rat).SetString(rate.String())
 	if !ok || value.Sign() <= 0 {
 		return nil, fmt.Errorf("recurring FX: invalid rate for %q", code)
 	}

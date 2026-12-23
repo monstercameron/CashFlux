@@ -105,7 +105,7 @@ func TestAssistantGoalContributionCanonicalHistoryUndoAndRetry(t *testing.T) {
 func TestAssistantGoalContributionExactMajorParsingAndForeignGoalCurrency(t *testing.T) {
 	app, g, tool := assistantGoalWriteFixture(t, "EUR")
 	s := app.Settings()
-	s.FXRates = map[string]float64{"EUR": 2}
+	s.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(s); err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +229,7 @@ func TestAssistantGoalContributionRejectsChangedApprovalGoalOrRates(t *testing.T
 		{"delete", func(app *appstate.App, g domain.Goal) error { return app.DeleteGoal(g.ID) }},
 		{"rates", func(app *appstate.App, g domain.Goal) error {
 			s := app.Settings()
-			s.FXRates = map[string]float64{"EUR": 2}
+			s.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 			return app.PutSettings(s)
 		}},
 	} {

@@ -42,7 +42,7 @@ func (c *settingsSnapshotCache) get(rev uint64, load func() (store.Settings, err
 
 func cloneSettingsSnapshot(in store.Settings) store.Settings {
 	out := in
-	out.FXRates = maps.Clone(in.FXRates)
+	out.FXRates, out.UnreadRates = maps.Clone(in.FXRates), maps.Clone(in.UnreadRates)
 	out.FXUpdatedAt = maps.Clone(in.FXUpdatedAt)
 	out.FreshnessOverrides = maps.Clone(in.FreshnessOverrides)
 	if in.PayoffBaseline != nil {

@@ -120,7 +120,7 @@ func TestAssistantFinanceToolsReadLiveRefundSplitScopeAndFX(t *testing.T) {
 	}
 	settings := app.Settings()
 	settings.BaseCurrency = "USD"
-	settings.FXRates = map[string]float64{"EUR": 2}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestAssistantFinanceToolsExactAmountAvailabilityAndDateRefresh(t *testing.T
 	}
 	settings := app.Settings()
 	settings.BaseCurrency = "JPY"
-	settings.FXRates = map[string]float64{"USD": 1}
+	settings.FXRates = currency.Quotes(map[string]float64{"USD": 1})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}

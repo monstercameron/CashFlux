@@ -22,7 +22,7 @@ func TestDeleteTransactionWithTransferPairMatchesLegacyFXPair(t *testing.T) {
 	for _, bulk := range []bool{false, true} {
 		t.Run(map[bool]string{false: "single", true: "bulk"}[bulk], func(t *testing.T) {
 			a := newApp(t, false)
-			if err := a.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 100.0 / 92.0}}); err != nil {
+			if err := a.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 100.0 / 92.0})}); err != nil {
 				t.Fatal(err)
 			}
 			when := time.Date(2026, 2, 3, 0, 0, 0, 0, time.UTC)

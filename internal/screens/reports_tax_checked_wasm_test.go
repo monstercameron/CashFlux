@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -167,7 +168,7 @@ func TestReportsTaxCheckedPreparationCacheTracksAppRevisionAndExactWindow(t *tes
 		t.Fatalf("app revision did not invalidate preparation: %d", builds)
 	}
 	settings := app.Settings()
-	settings.FXRates = map[string]float64{"EUR": 1.2}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 1.2})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +205,7 @@ func TestReportsTaxCheckedSourceFailureNeverBecomesZeroEstimate(t *testing.T) {
 		t.Fatalf("missing FX became zero/missing-income estimate: %s", f.Text())
 	}
 	settings := app.Settings()
-	settings.FXRates = map[string]float64{"EUR": 2}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}

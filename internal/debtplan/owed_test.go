@@ -31,7 +31,7 @@ func TestOwedIsInTheBaseCurrency(t *testing.T) {
 		debt("payment too large", "EUR", -100, math.MaxInt64),
 		archived, savings,
 	}
-	debts, from, missing := Owed(all, nil, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.25}})
+	debts, from, missing := Owed(all, nil, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.25})})
 	want := []Debt{
 		{ID: "dollars", Name: "dollars", BalanceMinor: 100_000, MinPaymentMinor: 5_000},
 		{ID: "euros", Name: "euros", BalanceMinor: 125_000, MinPaymentMinor: 6_250},

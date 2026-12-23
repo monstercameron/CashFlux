@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -21,7 +22,7 @@ import (
 func primaryGoalAllocationFixture(t *testing.T, cur string) (*appstate.App, domain.Account, domain.Goal) {
 	t.Helper()
 	app := primaryAccountsGoalsApp(t)
-	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 2}}); err != nil {
+	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 2})}); err != nil {
 		t.Fatal(err)
 	}
 	a := domain.Account{ID: "bank", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: money.New(10000, "USD"), OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared}
@@ -125,7 +126,7 @@ func TestPrimaryGoalAllocationSaveRevalidatesLiveBalanceAndRates(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "rates":
-				if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 4}}); err != nil {
+				if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 4})}); err != nil {
 					t.Fatal(err)
 				}
 			default:

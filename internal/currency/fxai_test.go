@@ -131,3 +131,10 @@ func TestParseFXReply(t *testing.T) {
 		})
 	}
 }
+
+func TestACurrencyThatIsThereTwiceIsDropped(t *testing.T) {
+	rates, _, err := ParseFXReply(`{"base":"USD","asOf":"2026-03-17","rates":{"eur":1.08,"EUR":1.1,"GBP":1.27}}`, "USD")
+	if err != nil || len(rates) != 1 || rates["GBP"].String() != "1.27" {
+		t.Errorf("%v, %v", rates, err)
+	}
+}

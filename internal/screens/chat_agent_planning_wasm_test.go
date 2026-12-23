@@ -135,7 +135,7 @@ func TestAssistantPlanningGoalsRefreshRatesTasksAndRetainedClaims(t *testing.T) 
 		t.Fatalf("missing FX hidden: %+v", unknown)
 	}
 	s := app.Settings()
-	s.FXRates = map[string]float64{"EUR": 2}
+	s.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(s); err != nil {
 		t.Fatal(err)
 	}
@@ -327,7 +327,7 @@ func TestAssistantPlanningContinuationRejectsChangedOrMissingRevision(t *testing
 	}
 	oldRevision := page.Revision
 	s := app.Settings()
-	s.FXRates = map[string]float64{"EUR": 2}
+	s.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(s); err != nil {
 		t.Fatal(err)
 	}

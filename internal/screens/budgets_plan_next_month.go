@@ -80,7 +80,7 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 	dec := currency.Decimals(base)
 
 	seedPlan := func() budgetview.NextMonthPlan {
-		var fx map[string]float64
+		var fx map[string]money.Rate
 		var cats []domain.Category
 		var ledger budgeting.NettedLedger
 		if app != nil {

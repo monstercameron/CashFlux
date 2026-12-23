@@ -35,7 +35,7 @@ func TestBuildSeriesScopeAndHouseholdCapacity(t *testing.T) {
 		{AccountID: "mine", Date: day(time.July, 1), Amount: money.New(999999, "USD")},
 	}
 	bounds := []time.Time{day(time.June, 1), day(time.July, 1)}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	all := BuildSeries(accounts, txns, txns, scope.ReportScope{}, bounds, rates)
 	for _, sc := range []scope.ReportScope{{Owners: []string{"me"}}, {AccountIDs: []string{"mine"}}, {AccountIDs: []string{"missing"}}} {
 		got := BuildSeries(accounts, txns, txns, sc, bounds, rates)
@@ -90,7 +90,7 @@ func TestBuildPositionUsesBaseInterestAndHouseholdFlows(t *testing.T) {
 	for i := 2; i < len(flows); i++ {
 		flows[i] = reports.PeriodFlow{Income: 600000, Expense: 300000}
 	}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2, "JPY": 0.01}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2, "JPY": 0.01})}
 	got := BuildPosition(accounts, nil, flows, rates, 150000)
 	if got.MonthsAveraged != 6 || got.Vitals.IncomeMonthlyMinor != 600000 || got.Vitals.ExpenseMonthlyMinor != 300000 {
 		t.Fatalf("household capacity = %+v", got.Vitals)

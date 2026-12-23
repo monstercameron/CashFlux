@@ -29,12 +29,10 @@ func ParseRate(text string) (Rate, error) {
 	if !ok {
 		return Rate{}, wrong
 	}
-	if value.Sign() == 0 {
-		return Rate{}, nil
-	}
-	return Rate{num: value.Num(), den: value.Denom()}, nil
+	return fromRat(value), nil
 }
 
+// reduced returns the value as math/big has it.
 func (r Rate) reduced() *big.Rat {
 	if r.Sign() == 0 {
 		return new(big.Rat)

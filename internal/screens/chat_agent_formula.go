@@ -23,6 +23,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/formula"
 	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/smartai"
 	"github.com/monstercameron/CashFlux/internal/smartengine"
@@ -358,7 +359,7 @@ func assistantFormulaPreflight(app *appstate.App) error {
 // assistantFormulaBusinessIdentity fingerprints the persisted business inputs
 // the formula catalog and evaluator read. The global store revision is too broad:
 // unrelated writes such as AI spend accounting must not invalidate a page token.
-func assistantFormulaBusinessIdentity(app *appstate.App, base string, fx map[string]float64, inputs liveEngineVarInputs) (string, error) {
+func assistantFormulaBusinessIdentity(app *appstate.App, base string, fx map[string]money.Rate, inputs liveEngineVarInputs) (string, error) {
 	s := app.Store()
 	accounts, err := s.ListAccounts()
 	if err != nil {
@@ -420,7 +421,7 @@ func assistantFormulaBusinessIdentity(app *appstate.App, base string, fx map[str
 		AppID        uint64
 		Store        string
 		BaseCurrency string
-		FXRates      map[string]float64
+		FXRates      map[string]money.Rate
 		Inputs       liveEngineVarInputs
 		Accounts     any
 		Transactions any

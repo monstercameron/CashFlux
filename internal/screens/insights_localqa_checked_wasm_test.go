@@ -23,7 +23,7 @@ func TestInsightsQASourceMissingFXIsUnavailable(t *testing.T) {
 	}
 	settings := app.Settings()
 	settings.BaseCurrency = "USD"
-	settings.FXRates = map[string]float64{}
+	settings.FXRates = currency.Quotes(map[string]float64{})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestInsightsQASourceRefreshesBoundStoreSettingsAndFX(t *testing.T) {
 	}
 	settings := app.Settings()
 	settings.BaseCurrency = "EUR"
-	settings.FXRates = map[string]float64{"USD": 2}
+	settings.FXRates = currency.Quotes(map[string]float64{"USD": 2})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}

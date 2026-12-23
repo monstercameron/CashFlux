@@ -93,7 +93,7 @@ func TestBuildDescribesBothSides(t *testing.T) {
 
 func TestAmountsBetweenCurrencies(t *testing.T) {
 	usd, eur := account("a", "USD", ""), account("b", "EUR", domain.LiabilityPositiveOwed)
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	if out, in, err := Amounts(usd, eur, 5000, 0, rates); err != nil || out != money.New(-5000, "USD") || in != money.New(-2500, "EUR") {
 		t.Errorf("at the saved rate: %v, %v, %v", out, in, err)
 	}

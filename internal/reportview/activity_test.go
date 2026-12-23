@@ -34,7 +34,7 @@ func TestActivityMatchesIndependentReportFunctionsUnderScope(t *testing.T) {
 		{ID: "outside-scope", AccountID: "theirs", Date: day(time.June, 6), Desc: "Other", Amount: money.New(-20000, "EUR")},
 		{ID: "end", AccountID: "mine", Date: day(time.August, 1), Desc: "Exclusive", Amount: money.New(-999999, "USD")},
 	}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2, "GBP": 1.5}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2, "GBP": 1.5})}
 	links := []domain.TxnLink{{ID: "pair", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"purchase", "refund"}, Amount: money.New(2000, "EUR")}}
 	bounds := []time.Time{day(time.June, 1), day(time.July, 1), day(time.August, 1)}
 	series := BuildSeries(accounts, txns, budgeting.NewNettedLedger(txns, links), scope.ReportScope{AccountIDs: []string{"mine", "foreign"}}, bounds, rates)

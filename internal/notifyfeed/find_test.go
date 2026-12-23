@@ -41,7 +41,7 @@ func spent(id, payee string, at time.Time, amount money.Money) domain.Transactio
 // input is a household without anything worth an alert.
 func input(change func(*Input)) Input {
 	in := Input{
-		Now: now, Config: notify.DefaultRuleConfig(), Rates: currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2, "JPY": 0.01}},
+		Now: now, Config: notify.DefaultRuleConfig(), Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2, "JPY": 0.01})},
 		Windows: freshness.DefaultWindows(), WeekStart: time.Sunday, Backup: backup.Monthly, LastBackup: now,
 	}
 	change(&in)

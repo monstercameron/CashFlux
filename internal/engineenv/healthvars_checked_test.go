@@ -47,7 +47,7 @@ func TestHealthCheckedMissingPaymentFXPreservesIndependentFactors(t *testing.T) 
 	if !in.HasIncome || in.SavingsRatePct != 25 || !in.HasCredit || in.AggUtilizationPct != 30 || in.Unavailable["savings"] != nil || in.Unavailable["utilization"] != nil {
 		t.Fatalf("independent factors changed: %+v", in)
 	}
-	d.Rates.Rates = map[string]float64{"EUR": 2}
+	d.Rates.Rates = currency.Quotes(map[string]float64{"EUR": 2})
 	in = HealthInputs(d)
 	if in.Unavailable["debt"] != nil || in.ObligationRatioPct != 2 {
 		t.Fatalf("fresh complete payment ratio not restored: %+v", in)
@@ -107,7 +107,7 @@ func TestHealthCheckedBudgetRequiresEveryEvaluation(t *testing.T) {
 	if in.HasBudgets || !errors.Is(in.Unavailable["budget"], currency.ErrUnknownRate) {
 		t.Fatalf("partial budget set claimed adherence: %+v", in)
 	}
-	d.Rates.Rates = map[string]float64{"EUR": 2}
+	d.Rates.Rates = currency.Quotes(map[string]float64{"EUR": 2})
 	in = HealthInputs(d)
 	if !in.HasBudgets || in.BudgetAdherencePct != 100 || in.Unavailable["budget"] != nil {
 		t.Fatalf("complete budgets did not restore adherence: %+v", in)

@@ -50,7 +50,7 @@ func TestOnlyAGoalThatNeedsADecisionCounts(t *testing.T) {
 	}
 	var all []domain.Goal
 	total := 0
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.25}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.25})}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
 			reviews := ReviewAll([]domain.Goal{tt.goal}, nil, rates, now)

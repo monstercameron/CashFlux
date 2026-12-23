@@ -70,8 +70,8 @@ func TestNetWorthSnapshotFatalErrorsNeverBecomeKnownMoney(t *testing.T) {
 		{"account sum", []domain.Account{account("a", "USD", math.MaxInt64, false)}, []domain.Transaction{{AccountID: "a", Amount: money.New(1, "USD")}}, currency.Rates{Base: "USD"}, money.ErrOverflow},
 		{"asset sum", []domain.Account{account("a", "USD", math.MaxInt64, false), account("b", "USD", 1, false)}, nil, currency.Rates{Base: "USD"}, money.ErrOverflow},
 		{"net subtraction", []domain.Account{account("a", "USD", math.MinInt64, false), account("b", "USD", 1, true)}, nil, currency.Rates{Base: "USD"}, money.ErrOverflow},
-		{"FX overflow", []domain.Account{account("a", "EUR", math.MaxInt64, false)}, nil, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}, money.ErrOverflow},
-		{"invalid FX", []domain.Account{account("a", "EUR", 100, false)}, nil, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": math.NaN()}}, currency.ErrInvalidRate},
+		{"FX overflow", []domain.Account{account("a", "EUR", math.MaxInt64, false)}, nil, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}, money.ErrOverflow},
+		{"invalid FX", []domain.Account{account("a", "EUR", 100, false)}, nil, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": math.NaN()})}, currency.ErrInvalidRate},
 		{"liability magnitude", []domain.Account{account("a", "USD", math.MinInt64, true)}, nil, currency.Rates{Base: "USD"}, money.ErrOverflow},
 	} {
 		t.Run(test.name, func(t *testing.T) {

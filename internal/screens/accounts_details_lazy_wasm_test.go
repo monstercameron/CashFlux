@@ -274,7 +274,7 @@ func TestAccountDetailContextIdentity(t *testing.T) {
 	t.Run("rate changes do not share facts", func(t *testing.T) {
 		app := newApp(t)
 		first := newAccountDetailContext(app, accountSnapshot(app), rates, "USD", now).facts(account)
-		changedRates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+		changedRates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 		if changed := newAccountDetailContext(app, accountSnapshot(app), changedRates, "USD", now).facts(account); changed == first {
 			t.Fatal("different rates shared one facts identity")
 		}
@@ -320,7 +320,7 @@ func TestAccountDetailContextIdentity(t *testing.T) {
 	t.Run("a store change does not reuse old facts", func(t *testing.T) {
 		app := newApp(t)
 		before := newAccountDetailContext(app, accountSnapshot(app), rates, "USD", now).facts(app.Accounts()[0])
-		if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 3}}); err != nil {
+		if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 3})}); err != nil {
 			t.Fatal(err)
 		}
 		if after := newAccountDetailContext(app, accountSnapshot(app), rates, "USD", now).facts(app.Accounts()[0]); after == before {

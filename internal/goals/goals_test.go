@@ -74,7 +74,7 @@ func TestMonthlyAssignment(t *testing.T) {
 
 func TestTotalMonthlyAssigned(t *testing.T) {
 	from := mustDate("2026-01-01")
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{})}
 	gs := []domain.Goal{
 		{MonthlyContribution: usd(50000)}, // $500 explicit
 		{TargetAmount: usd(120000), CurrentAmount: usd(0), TargetDate: mustDate("2027-01-01")}, // $100/mo derived
@@ -120,7 +120,7 @@ func goal(target, current int64) domain.Goal {
 }
 
 func TestTotals(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{})}
 	g1 := goal(100000, 30000)
 	g2 := goal(50000, 50000)
 	g3 := goal(20000, 10000)

@@ -11,7 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-var rates = currency.Rates{Base: "USD", Rates: map[string]float64{"USD": 1, "EUR": 1.1}}
+var rates = currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"USD": 1, "EUR": 1.1})}
 
 func d(y int, m time.Month, day int) time.Time {
 	return time.Date(y, m, day, 0, 0, 0, 0, time.UTC)

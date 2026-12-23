@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -174,15 +175,29 @@ func TestAnAccountThatIsStillUsedStaysWhole(t *testing.T) {
 // A rate that only one device has is kept, or every account in that currency leaves the totals.
 func TestAMergeKeepsTheRatesOfBothDevices(t *testing.T) {
 	local, server := household(), household()
-	local.Settings.FXRates = map[string]float64{"EUR": 1.08}
-	server.Settings.FXRates = map[string]float64{"EUR": 1.10, "CHF": 1.12}
+	local.Settings.FXRates = currency.Quotes(map[string]float64{"EUR": 1.08})
+	server.Settings.FXRates = currency.Quotes(map[string]float64{"EUR": 1.10, "CHF": 1.12})
 	got := merge(t, local, local, server, PreferLocal).Settings.FXRates
-	if want := map[string]float64{"EUR": 1.08, "CHF": 1.12}; !reflect.DeepEqual(got, want) {
+	if want := currency.Quotes(map[string]float64{"EUR": 1.08, "CHF": 1.12}); !reflect.DeepEqual(got, want) {
 		t.Errorf("rates = %v, want %v", got, want)
 	}
 	server.Settings.BaseCurrency = "EUR"
 	got = merge(t, local, local, server, PreferLocal).Settings.FXRates
-	if want := map[string]float64{"EUR": 1.08}; !reflect.DeepEqual(got, want) {
+	if want := currency.Quotes(map[string]float64{"EUR": 1.08}); !reflect.DeepEqual(got, want) {
 		t.Errorf("rates against another currency were mixed in: %v", got)
+	}
+}
+
+// A rate that one device can't read gives way to one that the other has.
+func TestAMergeKeepsAnUnreadableRateUntilThereIsABetterOne(t *testing.T) {
+	local, server := household(), household()
+	raw := func(text string) json.RawMessage { return json.RawMessage(`"` + text + `"`) }
+	local.Settings.UnreadRates = map[string]json.RawMessage{"EUR": raw("a"), "CHF": raw("b")}
+	server.Settings.UnreadRates = map[string]json.RawMessage{"CHF": raw("c"), "SEK": raw("d")}
+	server.Settings.FXRates = currency.Quotes(map[string]float64{"EUR": 1.1})
+	got := merge(t, local, local, server, PreferLocal).Settings
+	want := map[string]json.RawMessage{"CHF": raw("b"), "SEK": raw("d")}
+	if !reflect.DeepEqual(got.UnreadRates, want) || got.FXRates["EUR"].String() != "1.1" {
+		t.Errorf("got %s and %v", got.UnreadRates, got.FXRates)
 	}
 }

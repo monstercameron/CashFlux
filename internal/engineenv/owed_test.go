@@ -83,7 +83,7 @@ func TestBudgetsLeftAreInOneCurrency(t *testing.T) {
 	}
 	d := Data{
 		Budgets:     []domain.Budget{budget("food", "USD", 10000), budget("trip", "JPY", 30000)},
-		Rates:       currency.Rates{Base: "USD", Rates: map[string]float64{"JPY": 0.007}},
+		Rates:       currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"JPY": 0.007})},
 		Now:         time.Date(2026, 6, 21, 0, 0, 0, 0, time.UTC),
 		PeriodStart: time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), PeriodEnd: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC),
 	}

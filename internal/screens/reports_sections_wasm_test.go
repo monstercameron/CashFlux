@@ -322,7 +322,7 @@ func TestReportsGoalCountsAndCoverageUseCanonicalFX(t *testing.T) {
 	}
 	settings := app.Settings()
 	settings.BaseCurrency = "USD"
-	settings.FXRates = map[string]float64{"JPY": .005}
+	settings.FXRates = currency.Quotes(map[string]float64{"JPY": .005})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +335,7 @@ func TestReportsGoalCountsAndCoverageUseCanonicalFX(t *testing.T) {
 	if byTestID(f, "p", "rpta-goals-unavailable") != nil {
 		t.Fatal("known-FX goal retained unavailable notice")
 	}
-	settings.FXRates["JPY"] = .01
+	settings.FXRates["JPY"] = currency.Quote(.01)
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}

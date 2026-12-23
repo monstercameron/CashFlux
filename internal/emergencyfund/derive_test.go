@@ -23,7 +23,7 @@ func usd(minor int64) money.Money { return money.New(minor, "USD") }
 func household(months ...time.Month) Records {
 	r := Records{
 		Now:   today,
-		Rates: currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.25}},
+		Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.25})},
 		Categories: []domain.Category{
 			{ID: "rent", CategoryClass: domain.ClassFixed},
 			{ID: "food", CategoryClass: domain.ClassFixed},

@@ -53,7 +53,7 @@ type Snapshot struct {
 type Inputs struct {
 	Now                   time.Time
 	Base                  string
-	FXRates               map[string]float64
+	FXRates               map[string]money.Rate
 	SettingsErr           error
 	TrimMinor             *int64
 	TrimErr               error

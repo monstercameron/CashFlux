@@ -28,7 +28,7 @@ func frameFixture() widgetengine.DataCtx {
 		{ID: "refund", AccountID: "a", Desc: "Refund", CategoryID: "food", Date: start.AddDate(0, 0, 3), Amount: money.New(3000, "USD")},
 		{ID: "foreign", AccountID: "b", Desc: "Foreign groceries", CategoryID: "food", Date: start.AddDate(0, 0, 4), Amount: money.New(-1000, "EUR")},
 	}
-	return widgetengine.DataCtx{Base: "USD", Rates: currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}},
+	return widgetengine.DataCtx{Base: "USD", Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})},
 		Accounts:     []domain.Account{{ID: "a", Name: "Checking", Currency: "USD", Class: domain.ClassAsset, Type: domain.TypeChecking}, {ID: "b", Name: "Euro", Currency: "EUR", Class: domain.ClassAsset, Type: domain.TypeChecking}},
 		Transactions: txns, Ledger: budgeting.NewNettedLedger(txns), Categories: []domain.Category{{ID: "food", Name: "Food", Kind: domain.KindExpense}},
 		Budgets: []domain.Budget{{ID: "food-budget", Name: "Food", CategoryID: "food", Period: domain.PeriodMonthly, Limit: money.New(20000, "USD")}},

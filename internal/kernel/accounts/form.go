@@ -125,7 +125,7 @@ func form(r kernel.Reader, accountID string, canEdit bool) (Form, error) {
 
 // currencyChoices puts the household's currency first, then the common ones, those the household
 // keeps a rate for and the account's own.
-func currencyChoices(base string, rates map[string]float64, current string) []string { // float: rates as the settings store them; only the codes are read
+func currencyChoices(base string, rates map[string]money.Rate, current string) []string {
 	others := []string{current}
 	for code := range rates {
 		others = append(others, strings.ToUpper(strings.TrimSpace(code)))

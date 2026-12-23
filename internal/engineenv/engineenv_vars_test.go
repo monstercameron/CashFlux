@@ -24,7 +24,7 @@ func baseData(now time.Time) Data {
 			{ID: "in", AccountID: "chk", Date: now, Amount: usd(2000)},  // income
 			{ID: "out", AccountID: "chk", Date: now, Amount: usd(-500)}, // expense
 		},
-		Rates: currency.Rates{Base: "USD", Rates: map[string]float64{}},
+		Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{})},
 		Now:   now,
 	}
 }

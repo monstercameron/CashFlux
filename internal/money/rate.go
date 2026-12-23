@@ -20,8 +20,23 @@ var ErrInvalidRate = errors.New("money: invalid rate")
 // Rates are stored in the dataset as float64. RateOf reads one as the decimal number the person
 // typed, so 1.005 means exactly 1005/1000 and not the nearest binary fraction, which is slightly
 // smaller and would round 1.00 × 1.005 down to 1.00. formal/lean proves the rounding rules.
+//
+// Compare rates with Cmp. Two with the same value have different pointers, so == does not compile.
+// They are always in lowest terms, so reflect.DeepEqual tells whether they are equal too.
 type Rate struct {
+	_        [0]func()
 	num, den *big.Int // den is positive; both nil means zero
+}
+
+// lowest returns num/den in lowest terms.
+func lowest(num, den *big.Int) Rate { return fromRat(new(big.Rat).SetFrac(num, den)) }
+
+// fromRat takes value over, which math/big keeps in lowest terms.
+func fromRat(value *big.Rat) Rate {
+	if value.Sign() == 0 {
+		return Rate{}
+	}
+	return Rate{num: value.Num(), den: value.Denom()}
 }
 
 // NewRate returns num/den.
@@ -29,12 +44,7 @@ func NewRate(num, den int64) (Rate, error) {
 	if den == 0 {
 		return Rate{}, ErrDivisionByZero
 	}
-	r := Rate{num: big.NewInt(num), den: big.NewInt(den)}
-	if den < 0 {
-		r.num.Neg(r.num)
-		r.den.Neg(r.den)
-	}
-	return r, nil
+	return lowest(big.NewInt(num), big.NewInt(den)), nil
 }
 
 // RateOf returns the shortest decimal number that v stands for, as an exact fraction.
@@ -49,14 +59,10 @@ func RateOf(v float64) (Rate, error) {
 	if !ok || err != nil {
 		return Rate{}, fmt.Errorf("%w: %v", ErrInvalidRate, v)
 	}
-	r := Rate{num: digits, den: big.NewInt(1)}
-	power -= len(fraction)
-	if power >= 0 {
-		r.num.Mul(r.num, powerOfTen(power))
-	} else {
-		r.den = powerOfTen(-power)
+	if power -= len(fraction); power < 0 {
+		return lowest(digits, powerOfTen(-power)), nil
 	}
-	return r, nil
+	return lowest(digits.Mul(digits, powerOfTen(power)), big.NewInt(1)), nil
 }
 
 // Percent returns v percent as an exact fraction: 7 is 7/100. It reads v like RateOf.
@@ -65,8 +71,7 @@ func Percent(v float64) (Rate, error) {
 	if err != nil || r.Sign() == 0 {
 		return Rate{}, err
 	}
-	r.den = new(big.Int).Mul(r.den, big.NewInt(100))
-	return r, nil
+	return lowest(r.num, new(big.Int).Mul(r.den, big.NewInt(100))), nil
 }
 
 // Growth returns 1 + v percent, which is what an amount is multiplied by when it grows by v percent.
@@ -94,8 +99,7 @@ func (r Rate) Add(s Rate) Rate {
 	case s.Sign() == 0:
 		return r
 	}
-	sum := new(big.Rat).Add(new(big.Rat).SetFrac(r.num, r.den), new(big.Rat).SetFrac(s.num, s.den))
-	return Rate{num: sum.Num(), den: sum.Denom()}
+	return fromRat(new(big.Rat).Add(r.reduced(), s.reduced()))
 }
 
 // Pow returns r multiplied by itself n times, exactly. A power of zero is one; a negative one is an
@@ -111,6 +115,7 @@ func (r Rate) Pow(n int) (Rate, error) {
 		return Rate{num: big.NewInt(1), den: big.NewInt(1)}, nil
 	}
 	power := big.NewInt(int64(n))
+	// Powers of two numbers without a common factor have none either.
 	return Rate{num: new(big.Int).Exp(r.num, power, nil), den: new(big.Int).Exp(r.den, power, nil)}, nil
 }
 
@@ -142,7 +147,7 @@ func (r Rate) Root(n int) (Rate, error) {
 		next.Add(next, new(big.Int).Mul(root, less))
 		next.Quo(next, degree)
 		if next.Cmp(root) >= 0 {
-			return Rate{num: root, den: powerOfTen(rootPlaces)}, nil
+			return lowest(root, powerOfTen(rootPlaces)), nil
 		}
 		root = next
 	}
@@ -153,7 +158,7 @@ func (r Rate) Mul(s Rate) Rate {
 	if r.Sign() == 0 || s.Sign() == 0 {
 		return Rate{}
 	}
-	return Rate{num: new(big.Int).Mul(r.num, s.num), den: new(big.Int).Mul(r.den, s.den)}
+	return lowest(new(big.Int).Mul(r.num, s.num), new(big.Int).Mul(r.den, s.den))
 }
 
 // Div returns r÷s, exactly, or ErrDivisionByZero.
@@ -164,12 +169,7 @@ func (r Rate) Div(s Rate) (Rate, error) {
 	if r.Sign() == 0 {
 		return Rate{}, nil
 	}
-	out := Rate{num: new(big.Int).Mul(r.num, s.den), den: new(big.Int).Mul(r.den, s.num)}
-	if out.den.Sign() < 0 {
-		out.num.Neg(out.num)
-		out.den.Neg(out.den)
-	}
-	return out, nil
+	return lowest(new(big.Int).Mul(r.num, s.den), new(big.Int).Mul(r.den, s.num)), nil
 }
 
 // Of returns amount×r, rounded once. Only the rounded result has to fit in int64.

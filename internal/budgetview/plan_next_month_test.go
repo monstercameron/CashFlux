@@ -66,7 +66,7 @@ func TestNextMonthPlanCeilingAndLocks(t *testing.T) {
 		{ID: "b-food", Name: "Food", Limit: money.New(180000, "USD")},
 		{ID: "b-fun", Name: "Fun", Limit: money.New(75000, "EUR")},
 	}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	want := map[string]money.Money{"b-food": money.New(150000, "USD"), "b-fun": money.New(45000, "EUR")}
 	if got, err := updated.Amounts(existing, rates); err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, %v, want %v", got, err, want)

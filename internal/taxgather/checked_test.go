@@ -33,7 +33,7 @@ func TestGatherCheckedMatchesReportLinesRefundsExclusionsAndGapUnion(t *testing.
 	}
 	links := []domain.TxnLink{{ID: "refund-link", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"original", "refund"}}}
 	before, _ := json.Marshal(txns)
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	got, err := GatherWithLinks(txns, cats, links, 2025, start, end, rates)
 	if err != nil {
 		t.Fatal(err)

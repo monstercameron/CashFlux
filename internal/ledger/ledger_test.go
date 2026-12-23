@@ -138,7 +138,7 @@ func TestRunningBalances(t *testing.T) {
 }
 
 func TestPeriodTotals(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.10}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.10})}
 	mk := func(amount int64, cur, day string, transfer bool) domain.Transaction {
 		tx := domain.Transaction{Date: mustDate(day), Amount: money.New(amount, cur)}
 		if transfer {
@@ -167,7 +167,7 @@ func TestPeriodTotals(t *testing.T) {
 }
 
 func TestTransferBalancesNetWorthAndTotals(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{})}
 	checking := domain.Account{ID: "checking", Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(100000)}
 	savings := domain.Account{ID: "savings", Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(50000)}
 	txns := []domain.Transaction{
@@ -215,7 +215,7 @@ func TestTransferBalancesNetWorthAndTotals(t *testing.T) {
 }
 
 func TestCategorySpendSeries(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.10}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.10})}
 	tx := func(cat string, amount int64, cur, day string, transfer bool) domain.Transaction {
 		t := domain.Transaction{CategoryID: cat, Date: mustDate(day), Amount: money.New(amount, cur)}
 		if transfer {
@@ -264,7 +264,7 @@ func TestCategorySpendSeries(t *testing.T) {
 }
 
 func TestCategorySpendSeriesTooFewBounds(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{})}
 	got, err := CategorySpendSeries(nil, []time.Time{mustDate("2026-06-01")}, rates)
 	if err != nil {
 		t.Fatalf("error: %v", err)
@@ -275,7 +275,7 @@ func TestCategorySpendSeriesTooFewBounds(t *testing.T) {
 }
 
 func TestNetWorthSeries(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{})}
 	accounts := []domain.Account{
 		{ID: "a", Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(10000)}, // $100 opening
 	}
@@ -301,7 +301,7 @@ func TestNetWorthSeries(t *testing.T) {
 }
 
 func TestNetWorth(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.20}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.20})}
 	accounts := []domain.Account{
 		{ID: "sav", Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(100000)},             // +1000
 		{ID: "eur", Class: domain.ClassAsset, Currency: "EUR", OpeningBalance: money.New(50000, "EUR")}, // 500 EUR -> 600 USD
@@ -385,14 +385,14 @@ func TestFXAggregatesRecomputeWithRateChange(t *testing.T) {
 		}
 	}
 
-	assertAggregates(t, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.20}},
+	assertAggregates(t, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.20})},
 		usd(115600), usd(6000), usd(2400), usd(2400))
-	assertAggregates(t, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.50}},
+	assertAggregates(t, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.50})},
 		usd(119500), usd(7500), usd(3000), usd(3000))
 }
 
 func TestNetByOwner(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{})}
 	accounts := []domain.Account{
 		{ID: "a", OwnerID: "m1", Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(50000)},
 		{ID: "b", OwnerID: "m1", Class: domain.ClassLiability, Currency: "USD", OpeningBalance: usd(-10000)},
@@ -411,7 +411,7 @@ func TestNetByOwner(t *testing.T) {
 }
 
 func TestNetWorthRollupsMultiMemberMultiCurrencyArchived(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.20}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.20})}
 	accounts := []domain.Account{
 		{ID: "m1save", OwnerID: "m1", Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(100000)},
 		{ID: "m2eur", OwnerID: "m2", Class: domain.ClassAsset, Currency: "EUR", OpeningBalance: money.New(50000, "EUR")},
@@ -462,7 +462,7 @@ func TestNetWorthRollupsMultiMemberMultiCurrencyArchived(t *testing.T) {
 // across two owner buckets and still aggregates correctly with FX conversion.
 func TestNetByOwnerFractionalShares(t *testing.T) {
 	// EUR→USD rate of 1.25: 1 EUR = 1.25 USD.
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.25}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.25})}
 
 	// A solo account: m1 owns it 100%.
 	solo := domain.Account{
@@ -525,7 +525,7 @@ func TestNetByOwnerFractionalShares(t *testing.T) {
 }
 
 func TestNetWorthRollupsSumToHouseholdAndRestoreArchived(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.20}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.20})}
 	accounts := []domain.Account{
 		{ID: "m1asset", OwnerID: "m1", Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(100000)},
 		{ID: "m2asset", OwnerID: "m2", Class: domain.ClassAsset, Currency: "EUR", OpeningBalance: money.New(50000, "EUR")},

@@ -50,7 +50,7 @@ func TestEffectiveRateAccusesOnlyAnAccountThatPaidTooLittle(t *testing.T) {
 	}
 	noRate := interestAccount(domain.TypeSavings, "EUR", 1_000_000, 4, repeat(12, 3_333)...)
 	mixed := interestAccount(domain.TypeSavings, "EUR", 1_000_000, 4, repeat(12, 3_333)...)
-	mixed.Rates = currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.25}}
+	mixed.Rates = currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.25})}
 	cases := []struct {
 		name string
 		in   Input
@@ -83,7 +83,7 @@ func TestEffectiveRateAccusesOnlyAnAccountThatPaidTooLittle(t *testing.T) {
 
 func TestEffectiveRateSpeaksTheMoneyOfTheAccount(t *testing.T) {
 	in := interestAccount(domain.TypeSavings, "EUR", 1_000_000, 4, repeat(12, 833)...)
-	in.Rates = currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.25}}
+	in.Rates = currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.25})}
 	got := a13EffectiveRate(in)
 	if len(got) != 1 {
 		t.Fatalf("%d insights, want one", len(got))

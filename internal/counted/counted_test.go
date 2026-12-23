@@ -15,7 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-var rates = currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.085, "JPY": 0.0067}}
+var rates = currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.085, "JPY": 0.0067})}
 
 func usd(minor int64) money.Money { return money.New(minor, "USD") }
 

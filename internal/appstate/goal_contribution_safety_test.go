@@ -7,6 +7,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -21,7 +22,7 @@ func contributionSafetyGoal(current int64) domain.Goal {
 func TestPutGoalTriggersOnlyKnownCanonicalCoverageTransition(t *testing.T) {
 	app := newApp(t, false)
 	defer app.Store().Close()
-	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 2}}); err != nil {
+	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 2})}); err != nil {
 		t.Fatal(err)
 	}
 	if err := app.PutWorkflow(workflow.Workflow{ID: "reached", Name: "Reached", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerGoalReached},

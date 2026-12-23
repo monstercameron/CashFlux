@@ -37,7 +37,7 @@ func TestAnnualProjectionMemoReusesScenarioAndWindowUpdates(t *testing.T) {
 	now := time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
 	budgets := []domain.Budget{{ID: "food", Name: "Food", CategoryID: "food", Period: domain.PeriodMonthly, Limit: money.New(1000, "USD")}}
 	categories := []domain.Category{{ID: "food", Name: "Food", Kind: domain.KindExpense}}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	build := budgetview.BuildAnnual(budgets, nil, categories, 2026, rates, time.Monday, now)
 	recurrings := []domain.Recurring{
 		{ID: "first", CategoryID: "food", Amount: money.New(-100, "EUR"), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)},
@@ -68,7 +68,7 @@ func TestAnnualProjectionMemoReusesScenarioAndWindowUpdates(t *testing.T) {
 		t.Fatalf("same-pointer recurring reslice retained old projection: %+v", got)
 	}
 	first = got
-	props.Props.Rates = currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 3}}
+	props.Props.Rates = currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 3})}
 	renderValue()
 	if got == first || got.Totals[10] != 450 {
 		t.Fatalf("FX change retained old annual projection: %+v", got)

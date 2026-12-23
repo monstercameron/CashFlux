@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -77,7 +78,7 @@ func household(t *testing.T) *webuitest.App {
 	app := webuitest.New(t)
 	app.Clock.Set(today.Add(15 * time.Hour))
 	seed(t, app, func(tx *kernel.Tx) error {
-		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 1.08}})
+		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 1.08})})
 	})
 	kerneltest.Seed(t, app.Fixture, kernel.Institutions, domain.Institution{ID: "harbor", Name: "Harbor Bank"}, domain.Institution{ID: "summit", Name: "Summit Credit Union"})
 	kerneltest.Seed(t, app.Fixture, kernel.Accounts,

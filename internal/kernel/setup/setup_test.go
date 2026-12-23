@@ -23,7 +23,7 @@ import (
 
 // smallSample is a sample household with one account, one purchase and a rate.
 func smallSample(tx *kernel.Tx) (settings.Settings, error) {
-	return settings.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 1.08}, FlexBudget: 50000}, errors.Join(
+	return settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 1.08}), FlexBudget: 50000}, errors.Join(
 		kernel.Put(tx, kernel.Members, domain.Member{ID: "m-marcus", Name: "Marcus", Role: domain.RoleOwner}),
 		kernel.Put(tx, kernel.Accounts, account("sample-checking", "Sample checking", domain.TypeChecking)),
 		kernel.Put(tx, kernel.Transactions, purchase("sample-coffee", "sample-checking", tx.Today())),
@@ -177,7 +177,7 @@ func TestATypedIncomeFixesTheCurrency(t *testing.T) {
 
 func TestSetCurrency(t *testing.T) {
 	f, area := open(t)
-	f.Store.Write(t, "settings", "app", settings.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 1.08}, OpenAIModel: "some-model"})
+	f.Store.Write(t, "settings", "app", settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 1.08}), OpenAIModel: "some-model"})
 	f.Store.Write(t, "settingskv", prefs.StorageKey, `{"theme":"dark","fromTheFuture":[1]}`)
 	before := f.Store.Dump()
 	receipt, err := area.SetCurrency(t.Context(), "EUR", prefs.WeekMonday)

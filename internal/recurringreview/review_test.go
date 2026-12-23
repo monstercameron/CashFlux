@@ -20,7 +20,7 @@ func day(month time.Month, d int) time.Time { return time.Date(2026, month, d, 0
 
 // household has a transaction on the 5th of four months for each payee.
 func household(rows map[string]money.Money) Household {
-	h := Household{Now: day(5, 1), Payee: strings.ToUpper, Rates: currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.25}}, // float: the stored form of a rate
+	h := Household{Now: day(5, 1), Payee: strings.ToUpper, Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.25})}, // float: the stored form of a rate
 		Accounts:   []domain.Account{{ID: "chk", Class: domain.ClassAsset, Type: domain.TypeChecking}, {ID: "loan", Class: domain.ClassLiability, Type: domain.TypeLoan}},
 		Categories: []domain.Category{{ID: "food", Name: "Groceries"}, {ID: "fun", Name: "Fun"}}}
 	for payee, amount := range rows {

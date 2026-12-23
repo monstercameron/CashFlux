@@ -88,7 +88,7 @@ func TestAccountValuePreparationAdversarialParity(t *testing.T) {
 		{name: "duplicate IDs retain opening balances", accounts: []domain.Account{a("same", 10), a("same", 20)}, txns: []domain.Transaction{txn("same", 2, 3)}, cutoffs: []time.Time{day(3)}, want: []int64{36}},
 		{name: "blank ID still matches its rows", accounts: []domain.Account{a("", 10)}, txns: []domain.Transaction{txn("", 2, 3)}, cutoffs: []time.Time{day(3)}, want: []int64{13}},
 		{name: "chosen and archived selection", accounts: []domain.Account{a("a", 100), chosen, archived}, txns: []domain.Transaction{txn("chosen", 2, 1), txn("archived", 2, 1)}, cutoffs: []time.Time{day(3)}},
-		{name: "liability signs and per-account FX rounding", accounts: []domain.Account{negative, positive, eur, {ID: "eur2", Currency: "EUR", OpeningBalance: money.New(1, "EUR")}}, cutoffs: []time.Time{day(3)}, rates: currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": .4}}, want: []int64{-700}},
+		{name: "liability signs and per-account FX rounding", accounts: []domain.Account{negative, positive, eur, {ID: "eur2", Currency: "EUR", OpeningBalance: money.New(1, "EUR")}}, cutoffs: []time.Time{day(3)}, rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": .4})}, want: []int64{-700}},
 		{name: "irrelevant corrupt chosen and archived accounts", accounts: []domain.Account{a("a", 100), {ID: "bad", Currency: "USD", OpeningBalance: money.New(1, "EUR"), Archived: true}, {ID: "bad2", Currency: "GBP", OpeningBalance: money.New(1, "GBP"), ExcludeFromNetWorth: true}}, cutoffs: []time.Time{day(3)}},
 		{name: "strict first account error beats row encounter order", accounts: []domain.Account{unrated, a("later", math.MaxInt64)}, txns: []domain.Transaction{txn("later", 1, 1)}, cutoffs: []time.Time{day(3)}, errContains: "GBP"},
 		{name: "opening mismatch before transaction arithmetic", accounts: []domain.Account{badOpening}, txns: []domain.Transaction{txn("bad-opening", 1, math.MaxInt64)}, cutoffs: []time.Time{day(3)}, errContains: "opening balance currency"},
@@ -99,7 +99,7 @@ func TestAccountValuePreparationAdversarialParity(t *testing.T) {
 		{name: "checked liability magnitude", accounts: []domain.Account{{ID: "min", Class: domain.ClassLiability, Currency: "USD", OpeningBalance: usd(math.MinInt64)}}, cutoffs: []time.Time{day(3)}, errContains: "liability magnitude"},
 		{name: "checked account iteration total overflow", accounts: []domain.Account{a("first", math.MaxInt64), a("second", 1), a("third", -1)}, cutoffs: []time.Time{day(3)}, errContains: "amount overflow"},
 		{name: "blank opening currency preserves normalization", accounts: []domain.Account{{ID: "blank", Currency: "USD", OpeningBalance: money.Money{Amount: 99}}}, cutoffs: []time.Time{day(3)}, want: []int64{0}},
-		{name: "invalid FX result remains an error", accounts: []domain.Account{eur}, cutoffs: []time.Time{day(3)}, rates: currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": math.Inf(1)}}, errContains: "finite and positive"},
+		{name: "invalid FX result remains an error", accounts: []domain.Account{eur}, cutoffs: []time.Time{day(3)}, rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": math.Inf(1)})}, errContains: "finite and positive"},
 	}
 	for _, tc := range tests {
 		for _, classView := range []bool{false, true} {
@@ -137,7 +137,7 @@ func TestAccountValuePreparationSeededParity(t *testing.T) {
 	amounts := []int64{0, 1, -1, 100, -100, math.MaxInt64, math.MinInt64}
 	currencies := []string{"USD", "EUR", "JPY", "GBP", ""}
 	at := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": .4, "JPY": .01}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": .4, "JPY": .01})}
 	for fixture := range 400 {
 		accounts := make([]domain.Account, random.IntN(7))
 		for i := range accounts {

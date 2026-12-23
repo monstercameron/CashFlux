@@ -7,6 +7,7 @@ var settingsKernelKeys = Catalog{
 	// The household's settings.
 	"settings.problem.currency":   "Choose another currency from the list.",
 	"settings.problem.rate":       "Enter the rate as a number above zero, such as 1.08.",
+	"settings.problem.unread":     "The saved rate for %s cannot be read. Enter it again or remove it first.", // %s = the currency
 	"settings.problem.day":        "Choose a day that is not in the future.",
 	"settings.problem.language":   "Choose a language from the list.",
 	"settings.problem.name":       "Enter a name that is not taken yet.",

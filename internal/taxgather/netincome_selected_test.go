@@ -40,7 +40,7 @@ func netIncomeGatherReference(in NetIncomeInput) (NetIncome, error) {
 
 func TestNetIncomeSelectedFoldMatchesGatheringAndErrorIdentities(t *testing.T) {
 	in := netIncomeFixture()
-	in.Rates.Rates = map[string]float64{"EUR": 2}
+	in.Rates.Rates = currency.Quotes(map[string]float64{"EUR": 2})
 	for i := 0; i < 300; i++ {
 		at := in.From.Add(time.Duration(i) * time.Hour)
 		row := netIncomeRow(string(rune(1000+i)), "other", "USD", at, -1000)

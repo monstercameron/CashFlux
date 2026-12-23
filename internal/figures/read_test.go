@@ -27,7 +27,7 @@ func entry(id, account, category string, date time.Time, amount money.Money) dom
 // records is a household with one of everything.
 func records() Records {
 	return Records{Data: engineenv.Data{
-		Rates:   currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.25}},
+		Rates:   currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.25})},
 		Members: []domain.Member{{ID: "ann", Name: "Ann"}},
 		Accounts: []domain.Account{
 			{ID: "cash", Name: "Checking", OwnerID: "ann", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(100_000)},
@@ -166,7 +166,7 @@ func TestRead_NoRate(t *testing.T) {
 // in the main one: 9000 yen were 90 dollars.
 func TestRead_BudgetAbroad(t *testing.T) {
 	r := records()
-	r.Data.Rates.Rates["JPY"] = 0.01
+	r.Data.Rates.Rates["JPY"] = currency.Quote(0.01)
 	r.Data.Categories = append(r.Data.Categories, domain.Category{ID: "snacks", Name: "Snacks", ParentID: "fun", Kind: domain.KindExpense}, domain.Category{ID: "fun", Name: "Fun", Kind: domain.KindExpense})
 	r.Data.Budgets = append(r.Data.Budgets,
 		domain.Budget{ID: "x", Name: "Abroad", CategoryID: "fun", Period: domain.PeriodMonthly, Limit: money.New(9_000, "JPY")},
@@ -188,7 +188,7 @@ func TestRead_OneMember(t *testing.T) {
 	r.Data.Transactions = slices.DeleteFunc(slices.Clone(r.All), func(t domain.Transaction) bool { return t.AccountID != "cash" })
 	h := read(t, r, MonthOf(on(time.December, 22)))
 	is(t, h, map[string]string{"expense": "6001/100", "income": "3000", "accounts": "1", "interest_drag_monthly": "0"})
-	r.Data.Rates.Rates = map[string]float64{}
+	r.Data.Rates.Rates = currency.Quotes(map[string]float64{})
 	r.Data.Transactions = append(r.Data.Transactions, entry("odd", "cash", "food", on(time.December, 7), money.New(5, "JPY")))
 	r.All = append(slices.Clone(r.All), r.Data.Transactions[len(r.Data.Transactions)-1])
 	if h, err := Of(r, MonthOf(on(time.December, 22))); err != nil {

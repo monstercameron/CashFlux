@@ -173,7 +173,7 @@ func TestParseTransfer(t *testing.T) {
 
 func TestTransferFXNote(t *testing.T) {
 	accounts := transferAccounts()
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	cases := []struct {
 		name         string
 		rates        currency.Rates
@@ -323,7 +323,7 @@ func TestTransferFXNoteAgreesWithIsCrossCurrency(t *testing.T) {
 		{ID: "blank", Type: domain.TypeChecking},
 		{ID: "eur", Type: domain.TypeChecking, Currency: "EUR"},
 	}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 0.9}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 0.9})}
 	for _, tc := range []struct{ from, to string }{{"usd", "blank"}, {"blank", "eur"}, {"usd", "eur"}, {"usd", "usd"}, {"usd", "ghost"}} {
 		t.Run(tc.from+"->"+tc.to, func(t *testing.T) {
 			note := TransferFXNote(accounts, rates, tc.from, tc.to, "10")

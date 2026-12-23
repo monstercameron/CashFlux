@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/dashlayout"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -1439,7 +1440,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 			// Rates are USD-per-foreign-unit (currency.Rates convention: Rates["EUR"]=1.08 ⇒ 1 EUR = $1.08).
 			// The earlier seed used the inverse (foreign-per-USD), which mis-valued every non-USD account —
 			// e.g. the €535 card showed $492 instead of ~$578, and 1 JPY read as $151 (a 22,000× error).
-			FXRates:            map[string]float64{"EUR": 1.08, "GBP": 1.27, "CAD": 0.74, "JPY": 0.0066},
+			FXRates:            currency.Quotes(map[string]float64{"EUR": 1.08, "GBP": 1.27, "CAD": 0.74, "JPY": 0.0066}),
 			FreshnessOverrides: map[string]int{checking: 7, k401: 90, roth: 90},
 			// PayoffBaseline is computed from the dataset's real debt below so it
 			// always reflects genuine progress (C198), not a stale hardcoded number.

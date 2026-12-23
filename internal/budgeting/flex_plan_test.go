@@ -111,7 +111,7 @@ func TestFlexPlanKeepsOtherMonths(t *testing.T) {
 
 func TestFlexPlanOverMonthsOfItsOwn(t *testing.T) {
 	plan := FlexPlan{Usual: usd(30000)}.With(flexDate(2026, 5, 20), usd(62000), false).With(flexDate(2026, 6, 1), usd(60000), true)
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	for _, tt := range []struct {
 		start, end time.Time
 		want       int64

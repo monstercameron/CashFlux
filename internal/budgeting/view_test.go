@@ -228,9 +228,9 @@ func TestSummarizeViewStatuses(t *testing.T) {
 		issues int
 		fail   bool
 	}{
-		{"converted", currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.1}}, 10000, 11000, 0, false},
+		{"converted", currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1})}, 10000, 11000, 0, false},
 		{"missing rate", currency.Rates{Base: "USD"}, 10000, 0, 1, false},
-		{"overflow", currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1}}, math.MaxInt64, 0, 0, true},
+		{"overflow", currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1})}, math.MaxInt64, 0, 0, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			statuses := []Status{{Budget: domain.Budget{ID: "eur"}, Spent: money.New(tc.amount, "EUR"), Limit: money.New(tc.amount, "EUR"), Remaining: money.Zero("EUR")}}

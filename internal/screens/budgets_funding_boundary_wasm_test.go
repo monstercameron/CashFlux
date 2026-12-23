@@ -12,6 +12,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/period"
@@ -65,7 +66,7 @@ func TestBudgetFundingBoundaryShowsUnavailableAndSuppressesMonthClose(t *testing
 			Class: domain.ClassAsset, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, OpeningBalance: money.Zero("EUR")}); err != nil {
 			t.Fatal(err)
 		}
-		if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: rates}); err != nil {
+		if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(rates)}); err != nil {
 			t.Fatal(err)
 		}
 		start := time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)

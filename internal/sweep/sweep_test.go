@@ -143,7 +143,7 @@ func TestDueCountsCalendarDays(t *testing.T) {
 
 func TestReserved(t *testing.T) {
 	account := domain.Account{ID: "a", Currency: "USD"}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.5}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.5})}
 	goal := func(amounts ...money.Money) domain.Goal {
 		g := domain.Goal{ID: "g"}
 		for _, amount := range amounts {

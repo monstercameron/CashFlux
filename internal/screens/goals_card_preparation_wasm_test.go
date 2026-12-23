@@ -25,7 +25,7 @@ import (
 
 func TestPrimaryGoalCompactCardsSkipDetailPreparation(t *testing.T) {
 	app := primaryAccountsGoalsApp(t)
-	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 2}}); err != nil {
+	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 2})}); err != nil {
 		t.Fatal(err)
 	}
 	a := domain.Account{ID: "bank", Name: "Savings", Type: domain.TypeSavings, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: money.New(100000, "USD"), APY: 3, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared}
@@ -84,7 +84,7 @@ func TestPrimaryGoalCompactCardsSkipDetailPreparation(t *testing.T) {
 	}
 	// Settings revisions should refresh compact figures without constructing the
 	// interest, trajectory, history or expanded-only action content.
-	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 4}}); err != nil {
+	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 4})}); err != nil {
 		t.Fatal(err)
 	}
 	uistate.BumpDataRevision()

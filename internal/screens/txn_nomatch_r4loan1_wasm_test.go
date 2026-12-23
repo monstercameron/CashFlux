@@ -64,7 +64,7 @@ func TestFUT21FutureTotalExcludesScheduledTransfers(t *testing.T) {
 		{Amount: money.New(2500, "EUR"), TransferAccountID: "loan"},
 		{Amount: money.New(2000, "EUR")},
 	}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.5}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.5})}
 	total, unconverted := txnFutureTotal(items, rates, "USD")
 	if total.Amount != 4000 || total.Currency != "USD" || unconverted != 0 {
 		t.Fatalf("future due total = %+v, unconverted %d; want 4000 USD, 0 unconverted", total, unconverted)

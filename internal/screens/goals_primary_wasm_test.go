@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -19,7 +20,7 @@ import (
 
 func TestPrimaryGoalCoverageFXRevisionAndTargetEditPreserveStoredCurrency(t *testing.T) {
 	app := primaryAccountsGoalsApp(t)
-	settings := store.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 2}}
+	settings := store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 2})}
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +41,7 @@ func TestPrimaryGoalCoverageFXRevisionAndTargetEditPreserveStoredCurrency(t *tes
 	if byTestID(f, "button", "goal-archive-primary-"+g.ID) == nil {
 		t.Fatalf("converted coverage should complete goal: %s", f.Text())
 	}
-	settings.FXRates = map[string]float64{"EUR": 4}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 4})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +123,7 @@ func TestPrimaryGoalTaskPreviewToggleRefreshesSharedProgress(t *testing.T) {
 
 func TestPrimaryGoalSummaryUsesConvertedTotalsAndDisclosesExclusions(t *testing.T) {
 	app := primaryAccountsGoalsApp(t)
-	settings := store.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 2}}
+	settings := store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 2})}
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +148,7 @@ func TestPrimaryGoalSummaryUsesConvertedTotalsAndDisclosesExclusions(t *testing.
 		t.Fatalf("missing-FX omission is not disclosed: %v", note)
 	}
 	revision := app.Rev()
-	settings.FXRates["GBP"] = 1
+	settings.FXRates["GBP"] = currency.Quote(1)
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +241,7 @@ func TestPrimaryGoalEarmarksFXRevisionAndRemove(t *testing.T) {
 	if note := byTestID(f, "p", "earmarks-excluded"); note == nil || !strings.Contains(note.Text(), "EUR") {
 		t.Fatalf("missing reservation FX is not disclosed: %s", f.Text())
 	}
-	settings.FXRates = map[string]float64{"EUR": 2}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +290,7 @@ func TestPrimaryGoalFundScopeDisclosesMissingFX(t *testing.T) {
 	if scope := byTestID(f, "p", "goal-headline-scope"); scope == nil || !strings.Contains(scope.Text(), "100.00") {
 		t.Fatalf("unknown foreign target treated as base: %s", f.Text())
 	}
-	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"GBP": 2}}); err != nil {
+	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"GBP": 2})}); err != nil {
 		t.Fatal(err)
 	}
 	uistate.BumpDataRevision()

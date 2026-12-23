@@ -173,7 +173,7 @@ func TestSeriesAgreesWithLedger(t *testing.T) {
 // the ledger, so it must not show up here as a total that looks right.
 func TestSeriesRefusesAnotherCurrency(t *testing.T) {
 	pounds := func(minor int64) money.Money { return money.New(minor, "GBP") }
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"GBP": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"GBP": 2})}
 	opened, booked, later := acct("a", domain.ClassAsset, domain.TypeChecking, 5000), tx("t", "a", 3, 0), tx("t", "a", 20, 0)
 	opened.OpeningBalance, booked.Amount, later.Amount = pounds(5000), pounds(-100), pounds(-100)
 	fine := acct("a", domain.ClassAsset, domain.TypeChecking, 5000)

@@ -107,7 +107,7 @@ func TestNeededWithRatesConvertsGoalCurrencyAndScalesCadence(t *testing.T) {
 	b := domain.Budget{Period: domain.PeriodWeekly, TargetKind: domain.TargetByDate,
 		TargetAmount: money.New(30000, "EUR"), TargetDate: time.Date(2026, time.June, 10, 0, 0, 0, 0, time.UTC)}
 	status := Status{Remaining: usd(0)}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.1}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1})}
 	got, err := NeededWithRates(b, status, time.Date(2026, time.March, 10, 0, 0, 0, 0, time.UTC), money.Zero("USD"), false, rates)
 	if err != nil {
 		t.Fatal(err)

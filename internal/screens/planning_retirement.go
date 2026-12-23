@@ -131,7 +131,7 @@ func cachedRetirementFacts(app *appstate.App, cfg uistate.RetirementPlan, base s
 // retirement preparation: app/store and UI revisions, exact plan assumptions,
 // the selected currency, and the full FX table. The bounded cache can therefore
 // reuse completed simulation output without retaining a result for a partial key.
-func retirementFactsKey(app *appstate.App, cfg uistate.RetirementPlan, base, settingsBase string, rates map[string]float64) string {
+func retirementFactsKey(app *appstate.App, cfg uistate.RetirementPlan, base, settingsBase string, rates map[string]money.Rate) string {
 	var b strings.Builder
 	b.WriteString(revKey(app))
 	b.WriteString("|base=")
@@ -158,7 +158,7 @@ func retirementFactsKey(app *appstate.App, cfg uistate.RetirementPlan, base, set
 		b.WriteString("|fx=")
 		b.WriteString(strconv.Quote(code))
 		b.WriteByte(':')
-		b.WriteString(strconv.FormatUint(math.Float64bits(rates[code]), 16))
+		b.WriteString(rates[code].String())
 	}
 	return b.String()
 }

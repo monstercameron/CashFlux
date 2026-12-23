@@ -135,7 +135,7 @@ func TestNetIncomeWithLinksRefusesAmbiguousRefundAllocation(t *testing.T) {
 
 func TestNetIncomeWithLinksCurrencyPrecisionAndSameCurrencyIndependence(t *testing.T) {
 	in := netIncomeFixture()
-	in.Rates = currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2, "JPY": 0.01}}
+	in.Rates = currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2, "JPY": 0.01})}
 	in.Transactions = []domain.Transaction{netIncomeRow("income", "", "EUR", in.From, 100), netIncomeRow("expense", "ded", "JPY", in.From, -100)}
 	got, err := NetIncomeWithLinks(in)
 	if err != nil || got.IncomeMinor != 200 || got.DeductibleMinor != 100 || got.NetMinor != 100 {
@@ -158,7 +158,7 @@ func TestNetIncomeWithLinksErrorsNeverReturnPartialFinancialFacts(t *testing.T) 
 	}{
 		{"income FX", []domain.Transaction{{Amount: money.New(1, "EUR")}}, currency.Rates{Base: "USD"}, currency.ErrUnknownRate},
 		{"expense FX strict complete fold", []domain.Transaction{{CategoryID: "other", Amount: money.New(-1, "EUR")}}, currency.Rates{Base: "USD"}, currency.ErrUnknownRate},
-		{"invalid FX", []domain.Transaction{{Amount: money.New(1, "EUR")}}, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": math.NaN()}}, currency.ErrInvalidRate},
+		{"invalid FX", []domain.Transaction{{Amount: money.New(1, "EUR")}}, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": math.NaN()})}, currency.ErrInvalidRate},
 		{"minimum magnitude", []domain.Transaction{{CategoryID: "ded", Amount: money.New(math.MinInt64, "USD")}}, currency.Rates{Base: "USD"}, money.ErrOverflow},
 		{"income sum", []domain.Transaction{{Amount: money.New(math.MaxInt64, "USD")}, {Amount: money.New(1, "USD")}}, currency.Rates{Base: "USD"}, money.ErrOverflow},
 		{"expense/category sum", []domain.Transaction{{CategoryID: "ded", Amount: money.New(-math.MaxInt64, "USD")}, {CategoryID: "ded", Amount: money.New(-1, "USD")}}, currency.Rates{Base: "USD"}, money.ErrOverflow},

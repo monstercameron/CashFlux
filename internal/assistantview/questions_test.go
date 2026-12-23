@@ -37,7 +37,7 @@ func TestQuestionsRanksConvertibleReportedExpenses(t *testing.T) {
 	transfer.TransferAccountID = "savings"
 	txns = append(txns, excluded, transfer)
 	categories := []domain.Category{{ID: "food", Name: "Food"}, {ID: "bills", Name: "Bills"}}
-	got := Questions(txns, categories, nil, nil, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}, start, end, now)
+	got := Questions(txns, categories, nil, nil, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}, start, end, now)
 	if got.TopCategory != "Food" || got.LargestExpense.ID != "euro groceries" || got.LargestExpenseMinor != 20000 || got.UncategorizedCount != 1 {
 		t.Fatalf("incorrect facts: %+v", got)
 	}

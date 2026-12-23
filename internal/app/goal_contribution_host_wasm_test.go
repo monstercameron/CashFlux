@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/scope"
@@ -117,7 +118,7 @@ func TestGoalContributionHostUsesLatestProgressMetadataAndNativeCompletion(t *te
 	goal := contributionHostGoal(100)
 	goal.Allocations = []domain.GoalAllocation{{AccountID: "reserved", Amount: money.New(400, "EUR")}}
 	app, edit, notice := contributionHostApp(t, goal)
-	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 2}}); err != nil {
+	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 2})}); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"bank", "new-bank"} {

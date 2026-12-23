@@ -62,7 +62,9 @@ type API interface {
 	// not set. Accounts, transactions, budgets and goals stay as they are. Changing back gives the
 	// same rates, to the last digit. It is refused with ProblemCurrency at "code" for an unknown
 	// currency or the present one, and with ProblemRate at "worth" when there is no rate for it yet
-	// and Worth is not a number above zero. The stamp is that of the preview the person saw.
+	// and Worth is not a number above zero. While another rate can't be read it is refused with
+	// ProblemUnread at "code", because nobody could say that rate in the new main currency. The stamp
+	// is that of the preview the person saw.
 	SetBase(ctx context.Context, draft BaseDraft, stamp kernel.Stamp) (kernel.Receipt, error)
 
 	// Calendar returns how days are counted and written.
@@ -210,6 +212,9 @@ type Rate struct {
 	Code string
 	// Worth is nil when nobody has said it.
 	Worth *money.Rate
+	// Unread is what is stored in place of a rate that can't be read, from a later version or a damaged
+	// file. Worth is nil then. It stays stored until SetRate or RemoveRate.
+	Unread string
 	// Day is the day the rate is of, or zero for an old one without a day.
 	Day time.Time
 	// Old means that Day is more than 30 days ago.

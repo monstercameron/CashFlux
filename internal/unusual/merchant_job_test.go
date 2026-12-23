@@ -74,7 +74,7 @@ func TestSOLP2MerchantNotificationSlices3300(t *testing.T) {
 		in.Transactions[i].Payee = "One merchant"
 		in.Transactions[i].Amount.Amount = -50000 - int64(i%7)
 	}
-	job := NewMerchantJob(in.Transactions, 25000, time.Time{}, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.2}})
+	job := NewMerchantJob(in.Transactions, 25000, time.Time{}, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.2})})
 	var longest time.Duration
 	steps := 0
 	for {

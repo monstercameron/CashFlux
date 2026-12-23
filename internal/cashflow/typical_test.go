@@ -22,7 +22,7 @@ func TestTypicalAveragesOnlyMonthsWithRecords(t *testing.T) {
 	old.Date = time.Date(2025, 11, 30, 0, 0, 0, 0, time.UTC)
 	hidden := on(2, 5, -777, "USD")
 	hidden.ExcludeFromReports = true
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	for name, tc := range map[string]struct {
 		txns    []domain.Transaction
 		want    int64

@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -65,7 +66,7 @@ func TestBuildPartitionsAndDoesNotMutate(t *testing.T) {
 	recs[9].Paused = true
 	recs[10].AccountID = "alice"
 	before := append([]domain.Recurring(nil), recs...)
-	in := Input{Recurring: recs, MemberID: "bob", Accounts: []domain.Account{{ID: "alice", Scope: domain.ScopeIndividual, OwnerID: "alice"}}, Budgets: []domain.Budget{{CategoryID: "home", Scope: domain.ScopeShared}}, Categories: []domain.Category{{ID: "home"}, {ID: "rent", ParentID: "home"}, {ID: "food", Name: "Food"}}, Rates: map[string]float64{"EUR": 2}}
+	in := Input{Recurring: recs, MemberID: "bob", Accounts: []domain.Account{{ID: "alice", Scope: domain.ScopeIndividual, OwnerID: "alice"}}, Budgets: []domain.Budget{{CategoryID: "home", Scope: domain.ScopeShared}}, Categories: []domain.Category{{ID: "home"}, {ID: "rent", ParentID: "home"}, {ID: "food", Name: "Food"}}, Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	got, err := Build(in, "Uncategorized", "Unnamed bill")
 	if err != nil {
 		t.Fatal(err)
@@ -164,7 +165,7 @@ func TestBuildUsesNativeRankAndKeepsOverflowExclusions(t *testing.T) {
 	a.CategoryID, b.CategoryID = "eur", "usd"
 	in := Input{Recurring: []domain.Recurring{
 		a, b, bill("min", math.MinInt64, "USD", ""), bill("weekly min", math.MinInt64, "USD", domain.CadenceWeekly),
-	}, Rates: map[string]float64{"EUR": 100}}
+	}, Rates: currency.Quotes(map[string]float64{"EUR": 100})}
 	m, err := Build(in, "Uncategorized", "Unnamed")
 	if err != nil || m.Count != 2 || len(m.Excluded) != 2 || len(m.Unbudgeted) != 2 || m.Unbudgeted[0].CategoryID != "eur" || m.Unbudgeted[1].CategoryID != "usd" {
 		t.Fatalf("category ranking: %+v %v", m, err)

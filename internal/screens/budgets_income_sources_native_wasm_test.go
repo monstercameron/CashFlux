@@ -176,7 +176,7 @@ func TestBudgetIncomeSourcesNativeHostSeparatesUnknownSourcesFromKnownFixedPrevi
 	byTestID(f, "select", "budgets-zbb-income-mode").Change(budgeting.IncomeModeCategories)
 	f.Stabilize()
 	settings := app.Settings()
-	settings.FXRates = map[string]float64{"EUR": 1.5}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 1.5})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}

@@ -241,7 +241,7 @@ func TestTemplateAndSuggestion(t *testing.T) {
 			for _, code := range []string{"USD", "EUR"} {
 				r := rates
 				if code == "EUR" {
-					r.Rates = map[string]float64{"EUR": 2}
+					r.Rates = currency.Quotes(map[string]float64{"EUR": 2})
 				}
 				s := Suggest("food", cats, ledger, now, "weekly", code, r)
 				if s.Err != nil || s.Amount.Amount <= 0 {

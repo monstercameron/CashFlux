@@ -97,14 +97,14 @@ func TestAssistantSubscriptionMixedCurrencyEvidenceUsesFreshFXWithoutPriceRise(t
 	app, now := subscriptionTestApp(t)
 	subscriptionTestSchedule(t, app, now, "monthly", -2000, domain.CadenceMonthly)
 	settings := app.Settings()
-	settings.FXRates = map[string]float64{"EUR": 2}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
 	for i, amount := range []int64{-2000, -3000, -4000} {
 		subscriptionTestCharge(t, app, []string{"sub-one", "sub-two", "sub-three"}[i], "USD", now.AddDate(0, -3+i, 0), amount)
 	}
-	tool := assistantFinanceTestTool(t, agToolsCoach(app, "JPY", currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 999}}), "prepare_subscription_call")
+	tool := assistantFinanceTestTool(t, agToolsCoach(app, "JPY", currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 999})}), "prepare_subscription_call")
 	raw := json.RawMessage(`{"name":"Streamly"}`)
 	out := tool.run(raw)
 	for _, want := range []string{"240.00 EUR", "20.00 EUR", "mixed-currency history uses current FX", "not historical rates"} {

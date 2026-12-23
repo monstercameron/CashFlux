@@ -49,7 +49,7 @@ func TestSummarySpendingUsesSelectedWindowAndNettedLedger(t *testing.T) {
 
 func TestSummarySpendingConvertsSelectedSplitUnionOnce(t *testing.T) {
 	in := summarySpendingFixture()
-	in.Rates.Rates = map[string]float64{"EUR": 1.5}
+	in.Rates.Rates = currency.Quotes(map[string]float64{"EUR": 1.5})
 	in.Statuses = []budgeting.Status{{Budget: domain.Budget{CategoryIDs: []string{"a", "b"}}}}
 	in.Ledger = budgeting.NettedLedger{{ID: "rounding", Date: in.Start, Amount: money.New(-2, "EUR"), Splits: []domain.CategorySplit{{CategoryID: "a", Amount: money.New(-1, "EUR")}, {CategoryID: "b", Amount: money.New(-1, "EUR")}}}}
 	got := PrepareSummarySpending(in)
@@ -153,7 +153,6 @@ func TestHeadlineUsedPercentUncapped(t *testing.T) {
 		t.Fatalf("BuildHeroSummary UsedPct=%d OverPlan=%v, want 282/true", hero.UsedPct, hero.OverPlan)
 	}
 }
-
 
 func TestBuildHeroSummaryReconcilesTrackedAndUnbudgetedSpending(t *testing.T) {
 	// #93: monthly plan $500, $550 tracked + $40 untracked -> $590 spent, $90 over, 118%

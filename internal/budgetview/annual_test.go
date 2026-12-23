@@ -188,7 +188,7 @@ func TestAnnualMixedCurrenciesAndFailures(t *testing.T) {
 	}{
 		{"empty", nil, usd(), 0, false, false},
 		{"zero", []domain.Budget{budget("zero", 0)}, usd(), 0, false, false},
-		{"mixed", []domain.Budget{budget("usd", 100), euro}, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": .5}}, 1800, false, false},
+		{"mixed", []domain.Budget{budget("usd", 100), euro}, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": .5})}, 1800, false, false},
 		{"missing FX", []domain.Budget{euro}, usd(), 0, true, false},
 		{"row overflow", []domain.Budget{budget("huge", math.MaxInt64)}, usd(), 0, true, false},
 		{"total overflow", []domain.Budget{budget("first", math.MaxInt64/16), budget("second", math.MaxInt64/16)}, usd(), 0, false, true},

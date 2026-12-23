@@ -99,7 +99,7 @@ type Fact struct{ Class, TestID, Text string }
 
 // CountFacts derives existing count, transfer, conversion and exclusion labels.
 // The transaction count formatter is supplied by the toolbar's presentation edge.
-func CountFacts(rows []domain.Transaction, base string, rates map[string]float64, cached []txnview.View, labels Labels, countLabel func(int) string) []Fact {
+func CountFacts(rows []domain.Transaction, base string, rates map[string]money.Rate, cached []txnview.View, labels Labels, countLabel func(int) string) []Fact {
 	facts := []Fact{{Class: "txn-count-fact", TestID: "txn-count-transaction-total", Text: countLabel(len(rows))}}
 	var view txnview.View
 	if len(cached) == 1 {

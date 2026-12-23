@@ -15,7 +15,7 @@ import (
 )
 
 func TestEvaluateCoverageForeignReservationsAndParity(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for _, foreign := range []bool{false, true} {
 		g := mkGoalWithAlloc("g", 10000, 2000, alloc("a", 1000))
@@ -64,7 +64,7 @@ func TestEvaluateCoverageUnknownAndOverflowAreNotCompletion(t *testing.T) {
 func TestEvaluateCoverageAggregatesRoundingAndLegacyZero(t *testing.T) {
 	g := mkGoalWithAlloc("g", 100, 0, domain.GoalAllocation{Amount: money.New(1, "EUR")}, domain.GoalAllocation{Amount: money.New(1, "EUR")})
 	g.CurrentAmount = money.Money{}
-	c, err := EvaluateCoverage(g, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.0 / 3}})
+	c, err := EvaluateCoverage(g, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.0 / 3})})
 	if err != nil || c.SetAside.Amount != 1 || c.Covered.Amount != 1 || !c.SavedKnown {
 		t.Fatalf("aggregate rounding: %+v, %v", c, err)
 	}
@@ -122,7 +122,7 @@ func TestEvaluatedPlanUsesCoverageWithoutChangingGoal(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	g := mkGoalWithAlloc("g", 10000, 1000, domain.GoalAllocation{Amount: money.New(1000, "EUR")})
 	g.TargetDate = now.AddDate(0, 7, 0)
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	e := EvaluateGoal(g, TaskSummary{}, rates, now)
 	if e.Err != nil || !e.HasMonthlyNeeded || e.MonthlyNeeded.Amount != 1000 {
 		t.Fatalf("needed: %+v", e)

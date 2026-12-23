@@ -33,7 +33,7 @@ func payment(id, day string, amount int64, category string) domain.Transaction {
 	return domain.Transaction{ID: id, AccountID: "checking", Date: on(day), Amount: usd(amount), CategoryID: category}
 }
 
-var rates = currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.1}}
+var rates = currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1})}
 
 func book(t *testing.T, asked Asked, links []domain.TxnLink, all ...domain.Transaction) *Book {
 	t.Helper()

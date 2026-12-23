@@ -153,7 +153,7 @@ func TestInsightsSayNothingAboutAmountsWithoutARate(t *testing.T) {
 	})
 	t.Run("with a rate the bills are added up", func(t *testing.T) {
 		in := twoBills
-		in.Rates = currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.2}}
+		in.Rates = currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.2})}
 		got, ok := findInsight(Run(in, enable("SMART-BL10")), "SMART-BL10")
 		if !ok || got.Amount != usd(118_000) {
 			t.Errorf("got %+v, want $1,180.00", got)

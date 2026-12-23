@@ -3,7 +3,6 @@
 package budgeting
 
 import (
-	"maps"
 	"testing"
 	"time"
 
@@ -15,12 +14,7 @@ import (
 // makeRates builds a Rates table with USD as base and optional additional
 // currencies mapped to their USD value per unit.
 func makeRates(extras map[string]float64) currency.Rates {
-	r := currency.Rates{
-		Base:  "USD",
-		Rates: make(map[string]float64),
-	}
-	maps.Copy(r.Rates, extras)
-	return r
+	return currency.Rates{Base: "USD", Rates: currency.Quotes(extras)}
 }
 
 // jan builds a UTC time in January 2024 for test fixtures.

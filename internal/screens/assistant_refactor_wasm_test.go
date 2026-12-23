@@ -12,6 +12,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/assistantview"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/insightsperiod"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -57,7 +58,7 @@ func newAssistantBriefingApp(t *testing.T, multiplier int64) *appstate.App {
 		}
 	}
 	settings := app.Settings()
-	settings.BaseCurrency, settings.FXRates = "USD", map[string]float64{"EUR": 2}
+	settings.BaseCurrency, settings.FXRates = "USD", currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +127,7 @@ func TestAssistantBriefingMemoTracksAppFXAndBrowserRevision(t *testing.T) {
 		t.Fatalf("different app reused equal revision: %d", got.Spent)
 	}
 	settings := otherApp.Settings()
-	settings.FXRates["EUR"] = 3
+	settings.FXRates["EUR"] = currency.Quote(3)
 	if err := otherApp.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}

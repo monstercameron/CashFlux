@@ -21,7 +21,7 @@ func TestAllocationDraftPreservesForeignRecordsAndUsesNativeHeadroom(t *testing.
 	g.Allocations = []domain.GoalAllocation{{AccountID: a.ID, Amount: money.New(1000, "USD")}}
 	other := goal("other", "USD", 0, 10000)
 	other.Allocations = []domain.GoalAllocation{{AccountID: a.ID, Amount: money.New(1000, "USD")}}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	d := BuildAllocationDraft(g, []domain.Goal{g, other}, []domain.Account{a}, map[string]money.Money{a.ID: a.OpeningBalance}, rates)
 	r, _ := d.Row(a.ID)
 	if !r.AmountKnown || r.Amount.Amount != 500 || !r.CanEdit || r.Available.Amount != 4500 || d.Free.Amount != 4500 {
@@ -109,7 +109,7 @@ func TestAllocationDraftChecksAggregateRoundingCarry(t *testing.T) {
 	a := fundingAccount("bank", "USD", 1)
 	g := goal("g", "EUR", 0, 100)
 	other := domain.Goal{ID: "other", Allocations: []domain.GoalAllocation{{AccountID: a.ID, Amount: money.New(1, "EUR")}}}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 0.4}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 0.4})}
 	d := BuildAllocationDraft(g, []domain.Goal{other}, []domain.Account{a}, map[string]money.Money{a.ID: a.OpeningBalance}, rates)
 	r, _ := d.Row(a.ID)
 	if !r.AvailableKnown || r.Available.Amount != 2 {

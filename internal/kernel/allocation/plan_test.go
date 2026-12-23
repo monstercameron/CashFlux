@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -80,7 +81,7 @@ func household(t *testing.T, accounts []domain.Account, goals ...domain.Goal) ho
 	t.Helper()
 	f := kerneltest.New(t, func(c *kernel.Config) { c.Reactions, c.Invariants = Reactions(), Invariants() })
 	do(t, f, func(tx *kernel.Tx) error {
-		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 2}})
+		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 2})})
 	})
 	kerneltest.Seed(t, f, kernel.Accounts, accounts...)
 	kerneltest.Seed(t, f, kernel.Goals, goals...)
@@ -389,7 +390,7 @@ func TestPlacesInOtherCurrencies(t *testing.T) {
 func TestEnoughReachesWhatIsLacking(t *testing.T) {
 	h := household(t, nil)
 	do(t, h.Fixture, func(tx *kernel.Tx) error {
-		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 1.087, "JPY": 0.0067, "KWD": 3.25}})
+		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 1.087, "JPY": 0.0067, "KWD": 3.25})})
 	})
 	_, err := query(t.Context(), h.service, func(b *book) (int, error) {
 		for _, from := range []string{"USD", "EUR", "JPY", "KWD"} {

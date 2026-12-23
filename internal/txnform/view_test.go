@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payeealias"
@@ -202,7 +203,7 @@ func TestMerchantContext(t *testing.T) {
 		{"missing FX", "USD", nil, 2, false}, {"mixed", "USD", map[string]float64{"EUR": 2}, 3, true}, {"default base", "", map[string]float64{"EUR": 2}, 3, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			v := MerchantContext(row, history, nil, tc.base, tc.rates, now, time.Monday)
+			v := MerchantContext(row, history, nil, tc.base, currency.Quotes(tc.rates), now, time.Monday)
 			if v.Stats.Count != tc.count || v.Show != tc.show || !v.HasThis || v.ThisMagnitude != 100 || v.Base != "USD" {
 				t.Fatal(v)
 			}

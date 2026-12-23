@@ -39,7 +39,7 @@ func gather(t *testing.T, sales []domain.RealizedSale, from, until time.Time) Su
 
 func books() Books {
 	return Books{
-		Rates:    currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.5}},
+		Rates:    currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.5})},
 		Accounts: map[string]string{"dollars": "USD", "euros": "EUR"},
 	}
 }

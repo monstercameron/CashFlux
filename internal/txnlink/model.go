@@ -22,7 +22,7 @@ type Input struct {
 	Accounts            []domain.Account
 	Categories          []domain.Category
 	BaseCurrency        string
-	FXRates             map[string]float64
+	FXRates             map[string]money.Rate
 	IgnoredCategoryIDs  []string
 	IgnoredAccountTypes []string
 	MinOccurrences      int

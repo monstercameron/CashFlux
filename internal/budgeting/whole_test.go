@@ -24,7 +24,7 @@ func splitIn(code string, amounts ...int64) domain.Transaction {
 
 // Converted one by one, the three lines come to 9 cents and the receipt to 10.
 func TestTheLinesOfAReceiptAddUpToIt(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.1}} // float: the household's own rate
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1})} // float: the household's own rate
 	receipt := splitIn("EUR", -3, -3, -3)
 	budgets := []domain.Budget{{CategoryID: "a"}, {CategoryID: "b"}, {CategoryID: "c"}}
 	var sum int64
@@ -45,7 +45,7 @@ func TestTheLinesOfAReceiptAddUpToIt(t *testing.T) {
 func TestWholeInFollowsTheRuleOfEveryPage(t *testing.T) {
 	random := rand.New(rand.NewPCG(1, 2))
 	for range 2000 {
-		rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 0.5 + random.Float64()}} // float: the household's own rate
+		rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 0.5 + random.Float64()})} // float: the household's own rate
 		receipt := splitIn("EUR", -random.Int64N(900), 300-random.Int64N(900), -random.Int64N(9), -random.Int64N(9000)-1000)
 		want, err := counted.New(nil, nil, rates).Count(receipt)
 		if err != nil {
@@ -64,7 +64,7 @@ func TestWholeInFollowsTheRuleOfEveryPage(t *testing.T) {
 }
 
 func TestWholeInLeavesTheRestAlone(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.1}} // float: the household's own rate
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1})} // float: the household's own rate
 	loose, mixed := splitIn("EUR", -3, -4), splitIn("EUR", -3, -4)
 	loose.Amount.Amount--
 	mixed.Splits[0].Amount.Currency = "USD"

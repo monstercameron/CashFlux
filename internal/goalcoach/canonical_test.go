@@ -25,7 +25,7 @@ func TestReviewUsesCanonicalCoverageCurrencyAndCurrentMonth(t *testing.T) {
 	g.CurrentAmount = money.New(1000, "USD")
 	g.MonthlyContribution = money.New(500, "USD")
 	g.Allocations = []domain.GoalAllocation{{AccountID: "cash", Amount: money.New(500, "USD")}}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	want := goals.EvaluateGoal(g, goals.TaskSummary{}, rates, now)
 	r := ReviewGoal(g, goals.TaskSummary{}, rates, now)
 	if r.Err != nil || r.Kind != KindBehind || !reflect.DeepEqual(r.Evaluation, want) || r.Monthly.Amount != 250 || r.Monthly.Currency != "EUR" || r.Extra.Currency != "EUR" || r.Extra.Amount != want.MonthlyNeeded.Amount-250 {

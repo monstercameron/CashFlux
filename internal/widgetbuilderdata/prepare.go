@@ -24,7 +24,7 @@ import (
 type Snapshot struct {
 	At           time.Time
 	BaseCurrency string
-	FXRates      map[string]float64
+	FXRates      map[string]money.Rate
 	Categories   []domain.Category
 	Transactions []domain.Transaction
 	Accounts     []domain.Account

@@ -56,7 +56,7 @@ func TestEssentialsLeaveOutTheFun(t *testing.T) {
 func TestGoalInsightsConvertTheMoneyOfTheMonth(t *testing.T) {
 	yen := func(minor int64) money.Money { return money.New(minor, "JPY") }
 	in := baseInput().withBaseline(300_000, 250_000) // $500 a month left over
-	in.Rates = currency.Rates{Base: "USD", Rates: map[string]float64{"JPY": 0.0065}}
+	in.Rates = currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"JPY": 0.0065})}
 	japan := func(due time.Time) []domain.Goal {
 		return []domain.Goal{{ID: "j", Name: "Japan", TargetAmount: yen(500_000), CurrentAmount: yen(0), TargetDate: due}}
 	}

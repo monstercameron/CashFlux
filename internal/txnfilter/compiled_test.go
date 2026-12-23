@@ -28,7 +28,7 @@ func compiledRows() []domain.Transaction {
 }
 
 func compiledLabels(trace *[]string) Labels {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	return Labels{
 		Account: map[string]string{"a": "Zebra", "b": "Apple"}, Category: map[string]string{"food": "Food", "other": "Other"}, BaseCurrency: "USD",
 		Payee: func(raw string) string {

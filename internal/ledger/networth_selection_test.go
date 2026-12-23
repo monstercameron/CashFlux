@@ -16,7 +16,7 @@ import (
 )
 
 func TestNetWorthSelectionAgreesAcrossStrictExplainedAndBalances(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.25}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.25})}
 	accounts := []domain.Account{
 		{ID: "cash", Currency: "USD", OpeningBalance: usd(10000)},
 		{ID: "eur", Currency: "EUR", OpeningBalance: money.New(400, "EUR")},
@@ -120,7 +120,7 @@ func TestAccountNetValueSeriesPreservesClassViewsAndCheckedSemantics(t *testing.
 	}
 	at := mustDate("2026-02-01")
 	txns := []domain.Transaction{{AccountID: "chosen", Date: at, Amount: usd(300)}}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	got, err := AccountNetValueSeries(accounts, txns, []time.Time{at, at.Add(time.Nanosecond)}, rates)
 	if err != nil || !reflect.DeepEqual(got, []money.Money{usd(800), usd(1100)}) {
 		t.Fatalf("class values=%v err=%v", got, err)

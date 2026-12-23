@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/aispend"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
@@ -25,7 +26,7 @@ func BenchmarkSettingsSnapshot(b *testing.B) {
 	b.Cleanup(func() { _ = a.Store().Close() })
 	settings := store.Settings{
 		BaseCurrency:       "USD",
-		FXRates:            map[string]float64{},
+		FXRates:            currency.Quotes(map[string]float64{}),
 		FXUpdatedAt:        map[string]time.Time{},
 		FreshnessOverrides: map[string]int{"checking": 7, "savings": 30, "credit": 14},
 		PayoffBaseline:     &store.PayoffBaseline{TotalOwed: 1200000, Currency: "USD"},
@@ -33,7 +34,7 @@ func BenchmarkSettingsSnapshot(b *testing.B) {
 	}
 	for i := range 8 {
 		code := fmt.Sprintf("FX%d", i)
-		settings.FXRates[code] = 1.2
+		settings.FXRates[code] = currency.Quote(1.2)
 		settings.FXUpdatedAt[code] = time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	}
 	for i := range 12 {

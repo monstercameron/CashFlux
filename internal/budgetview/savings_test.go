@@ -62,7 +62,7 @@ func TestSavingsAccountsConvertsMonthlyAssignmentsAndGoalRate(t *testing.T) {
 	account := savingsTestAccount("foreign", "alice")
 	account.Currency, account.MonthlySavings = "EUR", money.New(100, "")
 	goal := savingsTestGoal("goal", "foreign", "alice", 1000, now.AddDate(0, 5, 0))
-	got := SavingsAccounts([]domain.Account{account}, []domain.Goal{goal}, "alice", now, "USD", currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}})[0]
+	got := SavingsAccounts([]domain.Account{account}, []domain.Goal{goal}, "alice", now, "USD", currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})})[0]
 	if got.AssignedBase != 200 || got.Monthly != 100 || got.Currency != "EUR" || got.SyncMinor != 200 || got.SyncCurrency != "USD" || got.RateMonths != 5 || got.ConversionError != nil {
 		t.Fatalf("cross-currency savings facts = %+v", got)
 	}

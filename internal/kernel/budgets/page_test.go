@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
@@ -81,9 +82,9 @@ func setRate(t *testing.T, f *kerneltest.Fixture, code string, rate float64) {
 	change(t, f, func(s *settings.Settings) {
 		s.BaseCurrency = "USD"
 		if s.FXRates == nil {
-			s.FXRates = map[string]float64{}
+			s.FXRates = currency.Quotes(map[string]float64{})
 		}
-		if s.FXRates[code] = rate; rate == 0 {
+		if s.FXRates[code] = currency.Quote(rate); rate == 0 {
 			delete(s.FXRates, code)
 		}
 	})

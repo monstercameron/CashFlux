@@ -94,7 +94,7 @@ func TestDashboardGoalCoverageRefreshesAfterFXSettingsChange(t *testing.T) {
 	if byTestID(f, "p", "goal-states-unavailable") == nil || !strings.Contains(byTestID(f, "button", "goal-states-current").Text(), "1") || strings.Contains(byTestID(f, "button", "goal-states-completed").Text(), "1") {
 		t.Fatalf("unknown overdue coverage became completed or missed: %s", f.Text())
 	}
-	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 0.5}}); err != nil {
+	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 0.5})}); err != nil {
 		t.Fatal(err)
 	}
 	uistate.BumpDataRevision()
@@ -110,7 +110,7 @@ func TestDashboardGoalCoverageRefreshesAfterFXSettingsChange(t *testing.T) {
 func TestBudgetLinkedGoalNeedConvertsReservationsAndRejectsUnknownFX(t *testing.T) {
 	app := bud2TestApp(t)
 	defer app.Store().Close()
-	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 2}}); err != nil {
+	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 2})}); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
@@ -136,7 +136,7 @@ func TestBudgetLinkedGoalNeedConvertsReservationsAndRejectsUnknownFX(t *testing.
 	if _, err := budgetTargetNeed(app, budget, status, now); err == nil {
 		t.Fatal("missing reservation FX became a known zero or fallback target pace")
 	}
-	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 3}}); err != nil {
+	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 3})}); err != nil {
 		t.Fatal(err)
 	}
 	need, err = budgetTargetNeed(app, budget, status, now)

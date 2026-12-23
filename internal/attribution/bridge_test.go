@@ -212,7 +212,7 @@ func TestBuildBridgeAlwaysBalances(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			b, err := BuildBridge(Input{
 				Accounts: tc.accounts, Txns: tc.txns,
-				Rates: currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.1}},
+				Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1})},
 				Since: since, Until: until, IsAdjustment: isAdjDesc,
 			})
 			if err != nil {
@@ -391,7 +391,7 @@ func TestBuildBridgeSaysWhatEachAccountDid(t *testing.T) {
 			adj(inEuros("said", 13, 7)), inEuros("moved", 13, 11), inEuros("early", 12, 3),
 			txn("market", "custodial", 12, 30, "", ""), later,
 		},
-		Rates: currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.15}},
+		Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.15})},
 		Since: since, Until: until, IsAdjustment: isAdjDesc,
 	})
 	if err != nil {

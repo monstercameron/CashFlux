@@ -61,11 +61,16 @@ func planBase(r kernel.Reader, now time.Time, draft BaseDraft) (baseMove, error)
 	if !b.known(move.code, inUse) || move.code == b.base {
 		return baseMove{}, invalid("code", ProblemCurrency)
 	}
+	for _, code := range b.unread() {
+		if code != move.code { // that one is asked for below
+			return baseMove{}, invalid("code", ProblemUnread, code)
+		}
+	}
 	worth := b.rate(move.code)
 	move.day = b.day(move.code)
 	if worth == nil {
-		typed, ok := parseWorth(draft.Worth)
-		if !ok {
+		typed, err := currency.ParseQuote(draft.Worth)
+		if err != nil {
 			return baseMove{}, invalid("worth", ProblemRate)
 		}
 		worth, move.day = &typed, dateutil.RecordedDay(now, now)
@@ -169,7 +174,7 @@ func (m baseMove) save(tx *kernel.Tx) error {
 	b := m.book
 	days := maps.Clone(b.settings.FXUpdatedAt)
 	b.settings.BaseCurrency = m.code
-	b.settings.FXRates, b.settings.FXUpdatedAt, b.rates = nil, nil, make(map[string]money.Rate)
+	b.settings.FXRates, b.settings.FXUpdatedAt, b.settings.UnreadRates, b.rates = nil, nil, nil, make(map[string]money.Rate)
 	for _, rate := range m.Rates {
 		day := days[rate.Code]
 		if rate.Before == nil {

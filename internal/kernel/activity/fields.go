@@ -3,6 +3,7 @@
 package activity
 
 import (
+	"bytes"
 	"encoding/json"
 	"maps"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
+	"github.com/monstercameron/CashFlux/internal/settings"
 )
 
 // contents are the parts of a record at one moment, by the names they are stored under. The second
@@ -397,34 +399,49 @@ type exchangeRate struct {
 	currency string
 }
 
+// rates reads the stored exchange rates, and apart from them those that can't be read.
+func rates(part json.RawMessage) (map[string]money.Rate, map[string]json.RawMessage) {
+	if part == nil {
+		return nil, nil
+	}
+	read, unread, _ := settings.ReadRates(part) // a part that is no table holds no rates
+	return read, unread
+}
+
 // exchange returns the exchange rate that differs, when it is only one: a field does not say of which
 // currency it is, the name of the change does.
 func exchange(now, before contents) (exchangeRate, bool) {
 	partNow, _ := now("fxRates")
 	partBefore, _ := before("fxRates")
-	ratesNow, _ := read[map[string]float64](partNow)       // float: exchange rates as they are stored
-	ratesBefore, _ := read[map[string]float64](partBefore) // float: exchange rates as they are stored
-	all := maps.Clone(ratesNow)
-	if all == nil {
-		all = make(map[string]float64) // float: exchange rates as they are stored
+	ratesNow, unreadNow := rates(partNow)
+	ratesBefore, unreadBefore := rates(partBefore)
+	all := make(map[string]bool)
+	for _, some := range []map[string]money.Rate{ratesNow, ratesBefore} {
+		for currency := range some {
+			all[currency] = true
+		}
 	}
-	maps.Copy(all, ratesBefore)
+	for _, some := range []map[string]json.RawMessage{unreadNow, unreadBefore} {
+		for currency := range some {
+			all[currency] = true
+		}
+	}
 	var out exchangeRate
 	for currency := range all {
 		n, hasNow := ratesNow[currency]
 		b, hadBefore := ratesBefore[currency]
-		if hasNow == hadBefore && n == b {
+		if hasNow == hadBefore && n.Cmp(b) == 0 && bytes.Equal(unreadNow[currency], unreadBefore[currency]) {
 			continue
 		}
 		if out.currency != "" {
 			return exchangeRate{}, false
 		}
 		out = exchangeRate{Field{Key: FieldExchange}, currency}
-		if rate, err := money.RateOf(n); hasNow && err == nil {
-			out.Now = rate
+		if hasNow {
+			out.Now = n
 		}
-		if rate, err := money.RateOf(b); hadBefore && err == nil {
-			out.Before = rate
+		if hadBefore {
+			out.Before = b
 		}
 	}
 	return out, out.currency != ""

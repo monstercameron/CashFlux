@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/period"
@@ -133,7 +134,7 @@ func TestBudgetSummaryNativeHostDisclosesPartialAndFatalSpendWithoutHidingPlan(t
 			}
 			if !tc.fatal {
 				settings := app.Settings()
-				settings.FXRates = map[string]float64{"EUR": 1}
+				settings.FXRates = currency.Quotes(map[string]float64{"EUR": 1})
 				if err := app.PutSettings(settings); err != nil {
 					t.Fatal(err)
 				}

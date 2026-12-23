@@ -23,7 +23,7 @@ func TestNetWorthExplainedExcludesMissingRate(t *testing.T) {
 		asset("a2", "Savings", "EUR", 50000),   // €500 -> $550 at 1.10
 		asset("a3", "Brokerage", "GBP", 20000), // £200, NO rate -> excluded
 	}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.10}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.10})}
 
 	res, err := NetWorthExplained(accounts, nil, rates)
 	if err != nil {
@@ -49,7 +49,7 @@ func TestNetWorthExplainedAllRatesPresent(t *testing.T) {
 		asset("a1", "Checking", "USD", 100000),
 		asset("a2", "Savings", "EUR", 50000),
 	}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.10}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.10})}
 	res, err := NetWorthExplained(accounts, nil, rates)
 	if err != nil {
 		t.Fatalf("NetWorthExplained: %v", err)
@@ -68,7 +68,7 @@ func TestNetWorthExplainedLiabilityExcluded(t *testing.T) {
 		OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, OpeningBalance: money.New(-10000, "GBP"),
 	}
 	accounts := []domain.Account{asset("a1", "Checking", "USD", 100000), loan}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{})}
 	res, err := NetWorthExplained(accounts, nil, rates)
 	if err != nil {
 		t.Fatalf("NetWorthExplained: %v", err)

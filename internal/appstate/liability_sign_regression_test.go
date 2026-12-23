@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -22,7 +23,7 @@ func TestMirrorRoundedZeroFXLegUsesConventionAndDefaultBase(t *testing.T) {
 	}
 	// Exercise a legacy settings record whose base was omitted, bypassing the
 	// app's settings form defaults. Transfer creation and editing agree on USD.
-	if err := a.store.PutSettings(store.Settings{FXRates: map[string]float64{"EUR": 2}}); err != nil {
+	if err := a.store.PutSettings(store.Settings{FXRates: currency.Quotes(map[string]float64{"EUR": 2})}); err != nil {
 		t.Fatal(err)
 	}
 	edited := domain.Transaction{AccountID: checking.ID, Amount: money.New(-10000, "USD")}
@@ -125,7 +126,7 @@ func TestCrossCurrencyLiabilityPaymentEditsKeepPartnerSigns(t *testing.T) {
 				t.Fatal(err)
 			}
 			settings := a.Settings()
-			settings.BaseCurrency, settings.FXRates = "USD", map[string]float64{"EUR": 2}
+			settings.BaseCurrency, settings.FXRates = "USD", currency.Quotes(map[string]float64{"EUR": 2})
 			if err := a.PutSettings(settings); err != nil {
 				t.Fatal(err)
 			}

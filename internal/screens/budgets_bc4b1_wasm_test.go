@@ -142,7 +142,7 @@ func TestSinkingFundSetAsideConvertsToBaseCurrency(t *testing.T) {
 		IsSinkingFund: true, TargetAmount: money.New(1000, "EUR"), CurrentAmount: money.Zero("EUR"),
 		TargetDate: time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC),
 	}
-	got, err := sinkingFundSetAsideBase(goal, time.Date(2026, time.October, 1, 0, 0, 0, 0, time.UTC), "USD", currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}})
+	got, err := sinkingFundSetAsideBase(goal, time.Date(2026, time.October, 1, 0, 0, 0, 0, time.UTC), "USD", currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})})
 	if err != nil || got != 668 {
 		t.Fatalf("base set-aside = %d, %v; want 668 USD minor units", got, err)
 	}

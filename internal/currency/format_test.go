@@ -9,7 +9,7 @@ import (
 )
 
 func TestFormatInBaseSameCurrency(t *testing.T) {
-	r := Rates{Base: "USD", Rates: map[string]float64{}}
+	r := Rates{Base: "USD", Rates: Quotes(map[string]float64{})}
 	got, err := r.FormatInBase(money.New(123456, "USD"))
 	if err != nil {
 		t.Fatalf("error: %v", err)
@@ -20,7 +20,7 @@ func TestFormatInBaseSameCurrency(t *testing.T) {
 }
 
 func TestFormatInBaseNegativeParenthesized(t *testing.T) {
-	r := Rates{Base: "USD", Rates: map[string]float64{}}
+	r := Rates{Base: "USD", Rates: Quotes(map[string]float64{})}
 	got, _ := r.FormatInBase(money.New(-24055, "USD"))
 	if got != "($240.55)" {
 		t.Errorf("FormatInBase negative = %q, want ($240.55)", got)
@@ -29,7 +29,7 @@ func TestFormatInBaseNegativeParenthesized(t *testing.T) {
 
 func TestFormatInBaseConverts(t *testing.T) {
 	// 1 EUR = 1.10 USD; €100.00 -> $110.00.
-	r := Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.10}}
+	r := Rates{Base: "USD", Rates: Quotes(map[string]float64{"EUR": 1.10})}
 	got, err := r.FormatInBase(money.New(10000, "EUR"))
 	if err != nil {
 		t.Fatalf("error: %v", err)
@@ -41,7 +41,7 @@ func TestFormatInBaseConverts(t *testing.T) {
 
 func TestFormatAccountingTargetCurrency(t *testing.T) {
 	// Format a USD amount in EUR: base USD, 1 EUR = 1.25 USD → $100 = €80.00.
-	r := Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.25}}
+	r := Rates{Base: "USD", Rates: Quotes(map[string]float64{"EUR": 1.25})}
 	got, err := r.FormatAccounting(money.New(10000, "USD"), "EUR")
 	if err != nil {
 		t.Fatalf("error: %v", err)
@@ -52,7 +52,7 @@ func TestFormatAccountingTargetCurrency(t *testing.T) {
 }
 
 func TestFormatAccountingMissingRate(t *testing.T) {
-	r := Rates{Base: "USD", Rates: map[string]float64{}}
+	r := Rates{Base: "USD", Rates: Quotes(map[string]float64{})}
 	if _, err := r.FormatAccounting(money.New(100, "GBP"), "USD"); err == nil {
 		t.Error("expected error for missing GBP rate")
 	}

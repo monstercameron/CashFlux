@@ -16,7 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-var spendingRates = currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.25}}
+var spendingRates = currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.25})}
 
 func carFund(id string, loose int64, set ...domain.GoalAllocation) domain.Goal {
 	return domain.Goal{ID: id, Name: "The " + id, IsSinkingFund: true, CategoryID: "car",
@@ -215,7 +215,7 @@ func TestSpendingInAnotherCurrency(t *testing.T) {
 		t.Errorf("skipped %v", skipped)
 	}
 	// A new rate changes nothing about what comes back.
-	h.rates = currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	h.rates = currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	h.change(TransactionChange{Before: bought})
 	if got := h.goals[0].Allocations; len(got) != 3 || !slices.Contains(got, fund.Allocations[0]) || !slices.Contains(got, fund.Allocations[2]) {
 		t.Errorf("gave back %v", got)

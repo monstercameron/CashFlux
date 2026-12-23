@@ -315,7 +315,7 @@ func TestAssistantFormulaContinuationRejectsTransactionAndFXChanges(t *testing.T
 			case "fx":
 				settings := app.Settings()
 				settings.BaseCurrency = "USD"
-				settings.FXRates = map[string]float64{"EUR": 1.1}
+				settings.FXRates = currency.Quotes(map[string]float64{"EUR": 1.1})
 				if err := app.PutSettings(settings); err != nil {
 					t.Fatal(err)
 				}

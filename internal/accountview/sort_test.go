@@ -142,7 +142,7 @@ func TestSortBalanceConvertsForeignCurrency(t *testing.T) {
 		"usd": money.New(100000, "USD"), // $1,000
 		"eur": money.New(95000, "EUR"),  // €950 * 1.2 = $1,140 > $1,000
 	}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.2})}
 	Sort(accounts, SortBalanceDesc, balances, freshness.DefaultWindows(), rates, "USD", now)
 	if accounts[0].ID != "eur" {
 		t.Errorf("expected EUR account ($1,140) before USD ($1,000), got %s first", accounts[0].ID)
