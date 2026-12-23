@@ -38,7 +38,7 @@ PHONE, 360 px                         NEW, from the bottom (?open=new)      REVI
 │ Groceries  Rewards Card          │  │ [ Groceries                  ˅ ] │  │ You filed it there 6 times.      │
 │ Corner Market   −$31.75        ⋯ │  │ Account                          │  │                                  │
 │ Rewards Card                     │  │ [ Rewards Card               ˅ ] │  │ Also the 3 others from      [on] │
-│ [Use Groceries] Other category   │  │ Day                              │  │ Corner Market without a category │
+│ [Use Groceries]                  │  │ Day                              │  │ Corner Market without a category │
 │ Yesterday                        │  │ [ Today, Dec 22                ] │  │                                  │
 │ Paycheck     +$2,150.00        ⋯ │  │ › More choices                   │  │ Always file it like this   [off] │
 │ Income  Everyday Checking        │  │ [       Add transaction        ] │  │                                  │
@@ -76,7 +76,7 @@ WIDE, 1280 px. Drawers come from the right.
 | Several | `design.SelectionBar`: Change, Mark as looked at; in its menu Count as one purchase, Download, Delete | | `?open=change`, `Accept`, `Group`, `Export`, `Remove` |
 
 **A row.** `Title` who was paid, or "To Rainy Day" for a transfer, which is one row; `Href` `?open=<id>`; `Total`, `Signed`: spending in ink with a minus, money in green with a plus, transfers without a sign, unless one account is chosen. With a category, tag or member filter a split shows the part that counts, so the rows add up to the answer. `Facts`: category ("3 categories" for a split), account, "For Maya" from two members. A fact that a filter makes the same for the whole list is left out. `Note`, one at most, the first that applies: Not counted yet (dated later); Part of $120.00; Possibly entered twice; The other side is missing; 3 times what you usually pay here; Left out of reports; Found in the note: "gift for Ada".
-- **Without a category** the row has two buttons: "Use Groceries" (`Suggested`; runs at once, with Undo) and "Other category"; without a suggestion only "Choose category". The latter two open `?categorize=<id>`. In the table they stand in the column Category.
+- **Without a category** the row has one button: "Use Groceries" (`Suggested`; runs at once, with Undo), and "Other category" is the first entry of its menu; without a suggestion it is "Choose category". The latter two open `?categorize=<id>`. In a wide list the button stands in the column Category. A second button took so much room that most names broke into two lines (22 December 2026).
 - `Menu`: Change category, Edit, Split, Looks right (`Waiting`), Delete. The rest is in its drawer. No swipes, as on To-do.
 - With one account and no other filter, `Balances` is on: the last fact, or the column, says what the account held after it.
 - Transactions dated after today stand first, in the group "Later"; in the table only the note says so.

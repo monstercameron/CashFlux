@@ -82,6 +82,9 @@ func titleOf(ctx context.Context, row transactions.Row, sided bool) string {
 // facts are what sets one transaction apart from the others. What the heading or the filter says for
 // all of them is left out. In a wide list they are columns, so every row of a sheet has the same ones
 // in the same order, and one that says nothing here is empty.
+//
+// A transfer names both accounts in its title and is spent on nothing and for nobody. It leaves those
+// columns to its title, which is a long one.
 func facts(ctx context.Context, s sheet, row transactions.Row) []design.Fact {
 	var out []design.Fact
 	add := func(says bool, text func() string) {
@@ -91,18 +94,18 @@ func facts(ctx context.Context, s sheet, row transactions.Row) []design.Fact {
 		}
 		out = append(out, fact)
 	}
-	by := s.look.view().By
+	by, transfer := s.look.view().By, row.Flow == transactions.Moved && row.Other != ""
 	if by != transactions.ByDay {
 		add(true, func() string { return capital(design.Day(ctx, row.Day, s.Today)) })
 	}
 	if by != transactions.ByCategory {
-		add(true, func() string { return categoryOf(ctx, row) })
+		add(!transfer, func() string { return categoryOf(ctx, row) })
 	}
 	if by != transactions.ByAccount && !s.aboutAccount() {
-		add(!between(s, row), func() string { return row.Account })
+		add(!transfer, func() string { return row.Account })
 	}
 	if s.forSome {
-		add(row.ForOthers, func() string { return i18n.T(ctx, "web.transactions.for", i18n.Str("name", listOf(row.Members))) })
+		add(row.ForOthers && !transfer, func() string { return i18n.T(ctx, "web.transactions.for", i18n.Str("name", listOf(row.Members))) })
 	}
 	if s.Balances {
 		add(row.Balance != nil, func() string {
@@ -190,7 +193,8 @@ func needsCategory(row transactions.Row) bool {
 }
 
 // filingActions file a payment without a category, with one press when there is a suggestion, or lead
-// to the parts that do not add up.
+// to the parts that do not add up. It is one button, so that the names have the room in a long list:
+// another category than the suggested one is in the menu of the row.
 func (p *ledger) filingActions(ctx context.Context, row transactions.Row) []widgets.Action {
 	if even, needed := p.evening(row.ID, row.Loose, row.Excess); needed {
 		return []widgets.Action{even}
@@ -198,15 +202,13 @@ func (p *ledger) filingActions(ctx context.Context, row transactions.Row) []widg
 	if !needsCategory(row) {
 		return nil
 	}
-	choose := widgets.Action{ID: "choose", Label: kit.Msg("web.transactions.do.choose"), Variant: kit.Outline, OnClick: func() { p.open(panel{fileVerb, row.ID}) }}
 	if row.Suggested == nil {
-		return []widgets.Action{choose}
+		return []widgets.Action{{ID: "choose", Label: kit.Msg("web.transactions.do.choose"), Variant: kit.Outline, OnClick: func() { p.open(panel{fileVerb, row.ID}) }}}
 	}
-	choose.Label, choose.Variant = kit.Msg("web.transactions.do.other"), kit.Ghost
 	return []widgets.Action{{
 		ID: "use", Label: kit.Msg("web.transactions.do.use", i18n.Str("category", row.Suggested.Category)), Variant: kit.Outline,
 		OnClick: func() { p.file(ctx, *row.Suggested, row.Ref) },
-	}, choose}
+	}}
 }
 
 // menu is what people do with a row without opening it.
@@ -216,7 +218,14 @@ func (p *ledger) menu(ctx context.Context, row transactions.Row) []widgets.MenuE
 	}
 	var out []widgets.MenuEntry
 	if payment(row) {
-		out = append(out, entry("category", func() { p.open(panel{fileVerb, row.ID}) }))
+		word := "category"
+		if needsCategory(row) {
+			word = "choose"
+			if row.Suggested != nil {
+				word = "other"
+			}
+		}
+		out = append(out, entry(word, func() { p.open(panel{fileVerb, row.ID}) }))
 	}
 	out = append(out, entry("edit", func() { p.open(panel{editVerb, row.ID}) }))
 	if row.Waiting {

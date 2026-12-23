@@ -90,6 +90,15 @@ func TestUseSuggestion(t *testing.T) {
 	s.WaitFor("the message", has(s, "Filed under Groceries"))
 }
 
+// The row has a button for the suggestion only. Whoever wants another category finds it in the menu.
+func TestAnotherThanTheSuggestedCategory(t *testing.T) {
+	s := open(t, examples(), "/transactions")
+	s.WaitFor("the suggestion", has(s, "Use Groceries"))
+	s.Press("button", "More for Corner Market")
+	s.Press("menuitem", "Other category")
+	s.WaitFor("the form", has(s, "Save category"))
+}
+
 func TestReviewGoesOn(t *testing.T) {
 	f := examples()
 	s := open(t, f, "/transactions?review=waiting&categorize=corner")
