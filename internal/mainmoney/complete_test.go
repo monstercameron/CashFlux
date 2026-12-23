@@ -108,6 +108,7 @@ var left = map[string]string{
 	"kernel/documents.part.amount":                                  printed,
 	"kernel/documents.purchase.total":                               printed,
 	"kernel/reports.keptAmount.minor":                               named,
+	"kernelread/aibudget.open.atMost":                               dollars,
 	"notifyfeed.Item.at":                                            moment,
 	"notifyfeed.Item.dueAt":                                         moment,
 	"notifyfeed.Item.from":                                          moment,

@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/aicost"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -60,20 +61,20 @@ func (s service) identity(ctx context.Context) string {
 	return c.identity()
 }
 
-func serviceOf(c Connection, sp spending) Service {
+func serviceOf(c Connection, sp aibudget.Spending) Service {
 	out := Service{State: c.State, Name: c.Name, ByServer: c.ByServer}
-	if sp.limit != nil {
-		limit := money.New(*sp.limit/aicost.PerCent, aicost.Currency)
+	if sp.Limit != nil {
+		limit := money.New(*sp.Limit/aicost.PerCent, aicost.Currency)
 		out.Limit = &limit
 	}
-	if sp.reached() && (c.State == KeyRefused || c.State == Ready) {
+	if sp.Reached() && (c.State == KeyRefused || c.State == Ready) {
 		out.State = LimitReached
 	}
 	return out
 }
 
 func (b *books) service(c Connection) (Service, error) {
-	sp, err := readSpending(b.r, b.now)
+	sp, err := aibudget.Read(b.r, b.now)
 	return serviceOf(c, sp), err
 }
 

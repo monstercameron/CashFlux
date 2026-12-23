@@ -142,6 +142,7 @@ var recordedValues = map[string]parts{
 	"cashflux:import-trail:":         allKept, // which lines of a file became which transactions
 
 	"cashflux:accounts-grouping":    allView,
+	"cashflux:ai-open:":             allView, // what a request to an AI service on its way can cost
 	"cashflux:tx-filter":            allView,
 	"cashflux:reports":              allView, // what each member chose and saved for themselves
 	"cashflux:report-range":         allView,
