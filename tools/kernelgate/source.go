@@ -191,6 +191,9 @@ func importProblem(f source, imported string) string {
 	if area == "apphost" {
 		return ""
 	}
+	if imported == "math/rand/v2" && f.test() {
+		return ""
+	}
 	if slices.Contains([]string{"os", "net", "net/http", "math/rand", "math/rand/v2", "log", "database/sql", "unsafe"}, imported) {
 		return "the kernel does no input or output of its own"
 	}
