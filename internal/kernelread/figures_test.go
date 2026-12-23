@@ -124,3 +124,19 @@ func TestFiguresLeaveOutPaidBills(t *testing.T) {
 		t.Error("a damaged list was read as if nothing was paid")
 	}
 }
+
+// A transfer that somebody decided on is not money to spend any more, as on Home (#584).
+func TestFiguresLeaveOutPlannedTransfers(t *testing.T) {
+	f := complete(t)
+	toSpend := func() float64 {
+		return read(t, f, func(r kernel.Reader) (txncontext.Dataset, error) { return kernelread.Conditions(r, kerneltest.Now) }).Vars["safe_to_spend"]
+	}
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "bank", Name: "Bank", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "EUR", OpeningBalance: money.New(200_000, "EUR")}) // more than what stays at all times
+	before := toSpend()
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "fund", Name: "Fund", Class: domain.ClassAsset, Type: domain.TypeInvestment, Currency: "EUR"})
+	kerneltest.Seed(t, f, kernel.Earmarks, domain.Earmark{ID: "later", FromID: "bank", DestinationID: "fund",
+		DestinationKind: domain.EarmarkKindAccount, Amount: money.New(700, "EUR"), Currency: "EUR"})
+	if left := before - toSpend(); before < 7 || left < 6.99 || left > 7.01 {
+		t.Errorf("7.00 is planned, but %v of %v left", left, before)
+	}
+}

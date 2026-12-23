@@ -68,6 +68,7 @@ func Records(r kernel.Reader, now time.Time) (figures.Records, error) {
 		into(r, kernel.Members, &data.Members),
 		into(r, kernel.Budgets, &data.Budgets),
 		into(r, kernel.Goals, &data.Goals),
+		into(r, kernel.Earmarks, &data.Earmarks),
 		into(r, kernel.Tasks, &data.Tasks),
 		into(r, kernel.Categories, &data.Categories),
 		into(r, kernel.CustomFields, &data.CustomDefs),
