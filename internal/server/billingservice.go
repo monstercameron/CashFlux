@@ -93,7 +93,7 @@ func (s *billingServer) CreateCheckoutSession(ctx context.Context, req backendrp
 		if isBillingConfigError(err) {
 			return backendrpc.CreateCheckoutSessionResponse{}, status.Error(codes.InvalidArgument, err.Error())
 		}
-		return backendrpc.CreateCheckoutSessionResponse{}, status.Error(codes.Unavailable, "checkout session failed")
+		return backendrpc.CreateCheckoutSessionResponse{}, status.Error(codes.Unavailable, whyNoAnswer(err, saysNotBought, "checkout session failed"))
 	}
 
 	return backendrpc.CreateCheckoutSessionResponse{CheckoutURL: sessionURL}, nil

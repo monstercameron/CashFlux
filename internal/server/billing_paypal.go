@@ -27,7 +27,7 @@ import (
 // per-subscription hosted portal, so Portal returns the payer's auto-payments page.
 type paypalProvider struct{}
 
-var paypalHTTPClient = &http.Client{Timeout: 20 * time.Second}
+var paypalHTTPClient = newOutboundClient(20 * time.Second)
 
 func (paypalProvider) Name() string { return "paypal" }
 
@@ -120,7 +120,7 @@ func paypalAccessToken(ctx context.Context, cfg Config) (string, error) {
 	}
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode >= 400 {
+	if resp.StatusCode >= 300 {
 		return "", fmt.Errorf("paypal oauth status %d", resp.StatusCode)
 	}
 	var out struct {
@@ -165,7 +165,7 @@ func paypalDoWithConfig(ctx context.Context, cfg Config, token, method, path str
 	}
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode >= 400 {
+	if resp.StatusCode >= 300 {
 		snippet := strings.TrimSpace(string(data))
 		if len(snippet) > 200 {
 			snippet = snippet[:200]
