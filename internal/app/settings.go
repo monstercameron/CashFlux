@@ -1008,6 +1008,8 @@ func globalSettingsForm() uic.Node {
 			Selected:   tab,
 			ClassParts: []any{"set-tab-strip", tw.Pb2, tw.BorderB, tw.BorderLine},
 			OnSelect: func(v string) {
+				reproEnterClick("settings-tab:" + v)
+				defer reproLeaveClick("settings-tab:" + v)
 				if doc := js.Global().Get("document"); doc.Truthy() {
 					if main := doc.Call("getElementById", "main"); main.Truthy() && main.Get("scrollTop").Float() > 0 {
 						main.Set("scrollTop", 0)

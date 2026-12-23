@@ -7,6 +7,8 @@ package artifactstore
 import (
 	"bytes"
 	"fmt"
+	"runtime"
+	"strings"
 	"syscall/js"
 )
 
@@ -170,7 +172,21 @@ func (s *IDBStore) Get(id string) (mime string, data []byte, ok bool, err error)
 	req.Set("onsuccess", onSuccess)
 	req.Set("onerror", onError)
 
+	var stBuf [16384]byte
+	stN := runtime.Stack(stBuf[:], false)
+	stStr := string(stBuf[:stN])
+	if c := js.Global().Get("console"); c.Truthy() {
+		c.Call("log", fmt.Sprintf("[REPRO-DIAG] IDBStore.Get BEFORE <-ch id=%s\n%s", id, stStr))
+		if strings.Contains(stStr, "settingsDataPane") || strings.Contains(stStr, "FlushScheduledDiscreteWork") {
+			allBuf := make([]byte, 512*1024)
+			allN := runtime.Stack(allBuf, true)
+			c.Call("log", fmt.Sprintf("[REPRO-DIAG] IDBStore.Get ALL GOROUTINES BEFORE <-ch id=%s:\n%s", id, string(allBuf[:allN])))
+		}
+	}
 	r := <-ch
+	if c := js.Global().Get("console"); c.Truthy() {
+		c.Call("log", fmt.Sprintf("[REPRO-DIAG] IDBStore.Get AFTER <-ch id=%s ok=%v err=%v", id, r.ok, r.err))
+	}
 	return r.mime, r.data, r.ok, r.err
 }
 

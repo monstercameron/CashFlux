@@ -1,0 +1,51 @@
+name: Repro Settings Data tab hang
+
+on:
+  push:
+    branches: ["test/repro-settings-data-hang"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  repro:
+    name: Repro Settings Data hang (100x, 4x CPU throttle)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+
+      - name: Build WASM + server
+        run: node e2e/build.mjs
+
+      - name: Install e2e dependencies
+        working-directory: e2e
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        working-directory: e2e
+        run: npx playwright install --with-deps --only-shell chromium
+
+      - name: Run 100-iteration repro
+        working-directory: e2e
+        env:
+          E2E_SKIP_BUILD: "1"
+          E2E_WORKERS: "1"
+          E2E_RETRIES: "0"
+          REPRO_ITERATIONS: "100"
+          REPRO_CPU_THROTTLE: "4"
+        run: npx playwright test repro_settings_data_hang.spec.mjs --project=chromium --workers=1 --retries=0

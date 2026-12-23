@@ -981,6 +981,8 @@ func settingsCloudPane() uic.Node {
 // Card, SettingRow/SettingList, Callout, Pill, and ActionButton primitives —
 // matching the structure and clarity of Settings → Cloud. Pure rendering helper.
 func settingsDataPane(p settingsRightProps) uic.Node {
+	reproDiagLog("settingsDataPane ENTER")
+	defer reproDiagLog("settingsDataPane EXIT")
 	hasBackup := !loadLastBackup().IsZero()
 	findingsCount := len(localIntegrityFindings())
 	heroTone, heroTitleKey := dataHeroState(hasBackup, findingsCount)
@@ -997,7 +999,9 @@ func settingsDataPane(p settingsRightProps) uic.Node {
 	var stats uic.Node
 	var missingFiles []appstate.RecoveryMissingFile
 	if a := appstate.Default; a != nil {
+		reproDiagLog("settingsDataPane BEFORE UnavailableArtifacts artifacts=" + strconv.Itoa(len(a.Artifacts())))
 		missingFiles = a.UnavailableArtifacts()
+		reproDiagLog("settingsDataPane AFTER UnavailableArtifacts missing=" + strconv.Itoa(len(missingFiles)))
 		stats = ui.StatGrid([]ui.Stat{
 			{Label: uistate.T("cloud1.statAccounts"), Value: strconv.Itoa(len(a.Accounts()))},
 			{Label: uistate.T("cloud1.statTransactions"), Value: strconv.Itoa(len(a.Transactions()))},

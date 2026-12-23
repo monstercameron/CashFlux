@@ -202,8 +202,14 @@ func recordTransactionContext(ctx context.Context, write bool, issue func(js.Val
 		return nil
 	})
 	issue(tx, retain, func(err error) { failure = err })
+	if c := js.Global().Get("console"); c.Truthy() {
+		c.Call("log", fmt.Sprintf("[REPRO-DIAG] secure_idb.recordTransactionContext BEFORE wait write=%v", write))
+	}
 	select {
 	case result := <-done:
+		if c := js.Global().Get("console"); c.Truthy() {
+			c.Call("log", fmt.Sprintf("[REPRO-DIAG] secure_idb.recordTransactionContext AFTER wait write=%v err=%v", write, result))
+		}
 		return result
 	case <-ctx.Done():
 		err := fmt.Errorf("IndexedDB transaction did not settle: %w", ctx.Err())
