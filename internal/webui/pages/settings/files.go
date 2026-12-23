@@ -217,10 +217,10 @@ func backupFields(model *validate.TypedForm[backupDraft]) []widgets.FormField[ba
 	open := func(_ *rx.Track, values func(string) string) bool { return values("protect") != "true" }
 	first := widgets.Field{
 		Name: "passphrase", Kind: widgets.FieldPassword, Label: kit.Msg("web.settings.backup.passphrase"), Help: kit.Msg("web.settings.backup.passphrase.help"),
-		Autocomplete: "new-password", Hidden: open,
+		Autocomplete: "off", Hidden: open,
 	}
 	again := widgets.Field{
-		Name: "again", Kind: widgets.FieldPassword, Label: kit.Msg("web.settings.again"), Autocomplete: "new-password", Hidden: open,
+		Name: "again", Kind: widgets.FieldPassword, Label: kit.Msg("web.settings.again"), Autocomplete: "off", Hidden: open,
 		Validate: sameAs("passphrase"),
 	}
 	return []widgets.FormField[backupDraft]{
