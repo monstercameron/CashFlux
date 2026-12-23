@@ -12,6 +12,10 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -181,6 +185,29 @@ func TestNothingIsSentWithoutAPress(t *testing.T) {
 	if sent := api.sendings(); len(sent) != 1 || sent[0].Share != assistant.Detail || sent[0].Stamp == "" {
 		t.Errorf("sent %+v", sent)
 	}
+}
+
+// A question opens its conversation and what would be sent on this page, and closing that stays here.
+func TestAQuestionStaysOnThePage(t *testing.T) {
+	var at *router.Context
+	shown := page.Page(page.Example())
+	s := webuitest.New(t).Open(t, "/assistant", "/assistant?view=ask", func(ctx context.Context, rc *router.Context) h.Node {
+		at = rc
+		return shown(ctx, rc)
+	}, page.Copy)
+	path := func(when string) {
+		t.Helper()
+		if got := at.Location(rx.Untracked()).Path; got != "/assistant" {
+			t.Errorf("%s the address is on %q", when, got)
+		}
+	}
+	s.Fill("Your question", "Should we move?")
+	s.Press("button", "Ask")
+	s.WaitFor("what would be sent", has(s, "14 category names"))
+	path("after a question")
+	s.Press("button", "Not now")
+	s.WaitFor("the drawer to close", func() bool { return len(s.QueryAll(`[role="dialog"]`)) == 0 })
+	path("after the drawer closed")
 }
 
 func TestNotNow(t *testing.T) {

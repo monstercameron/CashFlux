@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
@@ -62,7 +63,8 @@ func (p *page) panel(t *rx.Track) panel {
 	return panel{}
 }
 
-// goTo puts a word into the address and takes out what was open beside the page.
+// goTo puts a word into the address and takes out what was open beside the page. The path goes with
+// it, because the router reads an address of words alone as one of the home page.
 func (p *page) goTo(word, id string) {
 	at := p.rc.Location(rx.Untracked())
 	query, _ := url.ParseQuery(at.RawQuery)
@@ -73,7 +75,7 @@ func (p *page) goTo(word, id string) {
 	if id == "" {
 		query.Del(word)
 	}
-	p.rc.Navigate("?" + query.Encode())
+	p.rc.Navigate(strings.TrimSuffix(at.Path+"?"+query.Encode(), "?"), router.WithScroll(word == design.OpenKey))
 }
 
 // closePanel closes what is open beside the page and leaves the rest as it is.
