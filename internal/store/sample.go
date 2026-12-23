@@ -1233,6 +1233,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 		CustomPages: []domain.CustomPage{
 			{
 				ID: "page-side-hustle", Slug: "side-hustle", Name: "Side hustle", Icon: "briefcase", Order: 0,
+				Opening:   "We kept {{cashflow_net}} in {{month}} so far, side jobs included.",
 				CreatedAt: date(2023, time.January, 10),
 				Layout: []dashlayout.Item{
 					{ID: "w-surplus", ColSpan: 1, RowSpan: 1},
@@ -1244,7 +1245,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 					{ID: "w-surplus", Type: "kpi", Title: "Monthly surplus", Spec: &domain.WidgetSpec{SchemaVersion: domain.WidgetSpecVersion, ID: "w-surplus", Kind: domain.KindKPI, Title: "Monthly surplus", Scalar: &domain.ScalarBind{Expr: "income - expense", Format: "currency", Sub: "whole household, this month"}}},
 					{ID: "w-sh-cashflow", Type: "chart", Title: "Cash flow (12 months)", Spec: &domain.WidgetSpec{SchemaVersion: domain.WidgetSpecVersion, ID: "w-sh-cashflow", Kind: domain.KindChart, Title: "Cash flow (12 months)", Pipeline: &domain.Pipeline{Source: domain.Source{Kind: domain.SourceSeries, Series: domain.SeriesSpec{Metric: "cashflow", Months: 12}}}}},
 					{ID: "w-freelance", Type: "list", Title: "Side projects & business", Config: widgetcfg.Config{}, Binding: domain.WidgetBinding{Source: "transactions", Filter: "tag:business", Columns: []string{"date", "payee", "amount"}}},
-					{ID: "w-sh-savings", Type: "chart", Title: "Savings rate (formula, 12 months)", Spec: &domain.WidgetSpec{SchemaVersion: domain.WidgetSpecVersion, ID: "w-sh-savings", Kind: domain.KindChart, Title: "Savings rate (formula, 12 months)", Pipeline: &domain.Pipeline{Source: domain.Source{Kind: domain.SourceSeries, Series: domain.SeriesSpec{Metric: "formula", Months: 12, Expr: "savings_rate", Format: "percent"}}}}},
+					{ID: "w-sh-savings", Type: "chart", Title: "Savings rate over 12 months", Spec: &domain.WidgetSpec{SchemaVersion: domain.WidgetSpecVersion, ID: "w-sh-savings", Kind: domain.KindChart, Title: "Savings rate over 12 months", Pipeline: &domain.Pipeline{Source: domain.Source{Kind: domain.SourceSeries, Series: domain.SeriesSpec{Metric: "formula", Months: 12, Expr: "savings_rate", Format: "percent"}}}}},
 				},
 			},
 			// Priya's online business — a detailed dashboard for her Etsy/Shopify shop:
@@ -1252,6 +1253,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 			// of KPIs, and the live business-tagged activity feed.
 			{
 				ID: "page-priya-business", Slug: "priya-business", Name: "Priya's Business", Icon: "store", Order: 1,
+				Opening:   "The shop's account took in {{account_priya_s_business_checking_in}} in {{month}} so far.",
 				CreatedAt: date(2024, time.March, 1),
 				Layout: []dashlayout.Item{
 					{ID: "w-pb-note", ColSpan: 4, RowSpan: 1},
@@ -1285,7 +1287,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 					{ID: "w-pb-fulfillment", Type: "table", Title: "Orders to fulfill", Config: widgetcfg.Config{}, Binding: domain.WidgetBinding{ArtifactID: "art-shop-fulfillment"}},
 					{ID: "w-pb-tax", Type: "table", Title: "Sales-tax set-aside", Config: widgetcfg.Config{}, Binding: domain.WidgetBinding{ArtifactID: "art-shop-tax"}},
 					{ID: "w-pb-sales", Type: "table", Title: "Sales detail", Config: widgetcfg.Config{}, Binding: domain.WidgetBinding{ArtifactID: "art-shop-sales"}},
-					{ID: "w-pb-recent", Type: "list", Title: "Recent activity", Config: widgetcfg.Config{}, Binding: domain.WidgetBinding{Source: "transactions"}},
+					{ID: "w-pb-recent", Type: "list", Title: "Recent activity", Config: widgetcfg.Config{"_account": bizchk}, Binding: domain.WidgetBinding{Source: "transactions"}},
 				},
 			},
 			// Marcus's hobbies — side projects + his r/wallstreetbets dabbling: narrative,
@@ -1293,6 +1295,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 			// positions table, net worth + the net-worth trend, and recent activity.
 			{
 				ID: "page-marcus-hobbies", Slug: "marcus-hobbies", Name: "Marcus's Hobbies", Icon: "rocket", Order: 2,
+				Opening:   "The Stonks account stands at {{account_stonks_fun_money_balance}}.",
 				CreatedAt: date(2023, time.June, 15),
 				Layout: []dashlayout.Item{
 					{ID: "w-mh-note", ColSpan: 4, RowSpan: 1},
@@ -1306,11 +1309,11 @@ func SampleDatasetAt(now time.Time) Dataset {
 				Widgets: []domain.PageWidget{
 					{ID: "w-mh-note", Type: "text", Title: "Hobbies & side projects", Config: widgetcfg.Config{"text": "### 🚀 Marcus's playground\nWhere the side income and the *risky fun* live.\n\n**Side projects** — a couple of apps plus freelance gigs. Lumpy income, and the thing that kept him sane (and paid) during the **layoff**.\n\n**The brokerage** — five years of honest history: crypto bought at the **" + story.day(2021, time.November, 1, "Jan 2006") + " top** and capitulated in the crash (−$4,200 realized), nothing at all while he was out of work, then the **hot streak of " + story.day(2024, time.May, 1, "January 2006") + "** — four straight green months, +$13,300 — and, for once, profits actually taken: **$8k moved to savings**. Current positions below — decidedly mixed.\n\n> 🧠 Rule of thumb: only money he can afford to lose goes into the Stonks account — it stays hobby-sized on purpose. It is **not** the retirement plan."}},
 					{ID: "w-mh-wsbval", Type: "image", Title: "WSB account value (the rollercoaster)", Config: widgetcfg.Config{}, Binding: domain.WidgetBinding{ArtifactID: "art-wsb-value"}},
-					{ID: "w-mh-sideproj", Type: "chart", Title: "Side-project income (live — by custom field)", Spec: &domain.WidgetSpec{SchemaVersion: domain.WidgetSpecVersion, ID: "w-mh-sideproj", Kind: domain.KindChart, Title: "Side-project income (live — by custom field)", Pipeline: &domain.Pipeline{Source: domain.Source{Kind: domain.SourceSeries, Series: domain.SeriesSpec{Metric: "flow", Months: 24, Filter: "cf:project=Side hustle"}}}}},
+					{ID: "w-mh-sideproj", Type: "chart", Title: "Side-project income", Spec: &domain.WidgetSpec{SchemaVersion: domain.WidgetSpecVersion, ID: "w-mh-sideproj", Kind: domain.KindChart, Title: "Side-project income", Pipeline: &domain.Pipeline{Source: domain.Source{Kind: domain.SourceSeries, Series: domain.SeriesSpec{Metric: "flow", Months: 24, Filter: "cf:project=Side hustle"}}}}},
 					{ID: "w-mh-networth", Type: "kpi", Title: "Net worth", Spec: &domain.WidgetSpec{SchemaVersion: domain.WidgetSpecVersion, ID: "w-mh-networth", Kind: domain.KindKPI, Title: "Net worth", Scalar: &domain.ScalarBind{Expr: "net_worth", Format: "currency", Sub: "assets minus debts, today"}}},
 					{ID: "w-mh-wsb", Type: "table", Title: "Stonks positions", Config: widgetcfg.Config{}, Binding: domain.WidgetBinding{ArtifactID: "art-wsb"}},
 					{ID: "w-mh-trend", Type: "chart", Title: "Net-worth trend (24 months)", Spec: &domain.WidgetSpec{SchemaVersion: domain.WidgetSpecVersion, ID: "w-mh-trend", Kind: domain.KindChart, Title: "Net-worth trend (24 months)", Pipeline: &domain.Pipeline{Source: domain.Source{Kind: domain.SourceSeries, Series: domain.SeriesSpec{Metric: "networth", Months: 24}}}}},
-					{ID: "w-mh-recent", Type: "list", Title: "Recent side income", Config: widgetcfg.Config{}, Binding: domain.WidgetBinding{Source: "transactions"}},
+					{ID: "w-mh-recent", Type: "list", Title: "Recent side income", Config: widgetcfg.Config{}, Binding: domain.WidgetBinding{Source: "transactions", Filter: "tag:side-hustle"}},
 				},
 			},
 		},
