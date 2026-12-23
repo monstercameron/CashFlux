@@ -29,6 +29,7 @@ func pictureParts() []part {
 		{"sides", "What is owned and owed, with a stretch to choose", sidesPart},
 		{"bands", "Debts that melt away one after the other", bandsPart},
 		{"path", "A plan with its steps", pathPart},
+		{"held", "What is owned and owed as two bars", heldPart},
 		{"shares", "Counted things as one bar", sharesPart},
 		{"choices", "Choices, folds and a legend, as on every page", choicesPart},
 		{"dock", "A long page with its sum and its button in sight", dockPart},
