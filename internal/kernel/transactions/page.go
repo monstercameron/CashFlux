@@ -80,21 +80,28 @@ func (b *books) page(view View, canEdit bool) (Page, error) {
 
 // list fills in the groups of the page, with as many rows as it has room for.
 func (f *filter) list(out *Page, hits []hit) error {
-	groups := f.groups(hits)
+	groups, err := f.groups(hits)
+	if err != nil {
+		return err
+	}
 	limit := f.view.Limit
 	if limit <= 0 {
 		limit = usualLimit
 	}
 	var held map[string]money.Money
-	if f.only() == AboutAccount && f.view.By == ByDay {
+	if f.only() == AboutAccount && (f.view.Table || f.view.By == ByDay) {
 		if account, ok := f.b.account[f.view.AccountIDs[0]]; ok {
-			var err error
 			if held, err = f.b.balances(account); err != nil {
 				return err
 			}
 			out.Balances = held != nil
 		}
 	}
+	paged := f.view.Table || f.view.By == ByDay || f.view.By == ByAmount
+	if paged {
+		out.Skipped = skipped(f.view.Skip, limit, len(hits))
+	}
+	at := 0
 	out.IDs = make([]string, 0, len(hits))
 	listed, known := map[string]bool{}, map[string]bool{}
 	for _, g := range groups {
@@ -104,15 +111,18 @@ func (f *filter) list(out *Page, hits []hit) error {
 		}
 		group := Group{ID: g.id, Name: g.name, Day: g.day, Count: len(g.hits), Total: total}
 		room := groupLimit
-		if f.view.By == ByDay || f.view.By == ByAmount {
+		if paged {
 			room = max(limit-len(listed), 0)
 		}
-		for i, h := range g.hits {
+		for _, h := range g.hits {
 			if !known[h.ID] { // a split stands in several groups
 				known[h.ID] = true
 				out.IDs = append(out.IDs, h.ID)
 			}
-			if i >= room {
+			if at++; at <= out.Skipped {
+				continue
+			}
+			if len(group.Rows) >= room {
 				group.Left++
 				continue
 			}
@@ -130,8 +140,16 @@ func (f *filter) list(out *Page, hits []hit) error {
 			out.Groups = append(out.Groups, group)
 		}
 	}
-	out.Left = len(hits) - len(listed)
+	out.Left = len(hits) - out.Skipped - len(listed)
 	return nil
+}
+
+// skipped is where a page of a list begins. Past the end that is the last page.
+func skipped(asked, limit, count int) int {
+	if asked >= count {
+		asked = (count - 1) / limit * limit
+	}
+	return max(asked, 0)
 }
 
 // bunch is a group before its rows are worked out.
@@ -141,7 +159,15 @@ type bunch struct {
 	hits     []hit
 }
 
-func (f *filter) groups(hits []hit) []bunch {
+func (f *filter) groups(hits []hit) ([]bunch, error) {
+	if f.view.Table {
+		hits, err := f.sorted(hits)
+		return []bunch{{id: GroupAll, hits: hits}}, err
+	}
+	return f.grouped(hits), nil
+}
+
+func (f *filter) grouped(hits []hit) []bunch {
 	switch f.view.By {
 	case ByCategory:
 		return f.largest(hits, func(h hit) []hit { return f.b.perCategory(h) }, func(h hit) (string, string) {

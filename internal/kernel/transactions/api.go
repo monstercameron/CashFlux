@@ -233,6 +233,25 @@ const (
 	ByAmount By = "amount"
 )
 
+// Sort is what a table is sorted by.
+type Sort string
+
+// The orders of a table.
+const (
+	// SortUsual puts payments that have no category yet first, and everything newest first. It is the
+	// zero value.
+	SortUsual Sort = ""
+	SortDay   Sort = "day"
+	// SortPayee goes by the payee, and by the other account for a transfer.
+	SortPayee    Sort = "payee"
+	SortCategory Sort = "category"
+	SortAccount  Sort = "account"
+	// SortMember goes by the names of Row.Members where Row.ForOthers says to show them.
+	SortMember Sort = "member"
+	// SortAmount goes by the amount with its sign, in the household's currency.
+	SortAmount Sort = "amount"
+)
+
 // Waiting is which part of the review a view asks for.
 type Waiting string
 
@@ -279,11 +298,19 @@ type View struct {
 	Review   Waiting
 
 	By By
+	// Table asks for one list instead of groups, GroupAll, in the order of Sort. Down turns that order
+	// round, and does nothing to SortUsual. What cannot be compared stays last. By is then ignored.
+	Table bool
+	Sort  Sort
+	Down  bool
 	// Day is the day whose transactions Calendar returns.
 	Day time.Time
 	// Limit is how many transactions to return; 0 is 50. In groups other than days it is ignored,
 	// and each group has at most ten.
 	Limit int
+	// Skip is how many to leave out before those, for the next page of a list by day, by amount or of a
+	// table. When fewer match, the last page is returned.
+	Skip int
 }
 
 // The problems commands report.

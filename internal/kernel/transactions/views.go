@@ -46,8 +46,12 @@ type storedView struct {
 	Max         *money.Money       `json:"max,omitempty"`
 	Review      Waiting            `json:"review,omitempty"`
 	By          By                 `json:"by,omitempty"`
+	Table       bool               `json:"-"`
+	Sort        Sort               `json:"sort,omitempty"`
+	Down        bool               `json:"down,omitempty"`
 	Day         time.Time          `json:"-"`
 	Limit       int                `json:"-"`
+	Skip        int                `json:"-"`
 }
 
 func readViews(r kernel.Reader) ([]savedtxnview.SavedTxnView, map[string]string, error) {
@@ -174,7 +178,7 @@ func (b *books) viewOf(s savedtxnview.SavedTxnView) (View, error) {
 func (b *books) normal(v View) View {
 	within := daysOf(v.Time, b.today)
 	v.Time = Time{From: within.from, To: within.to}
-	v.Day, v.Limit = time.Time{}, 0
+	v.Day, v.Limit, v.Skip, v.Table = time.Time{}, 0, 0, false
 	v.Search, v.Shop = strings.ToLower(strings.TrimSpace(v.Search)), strings.ToLower(strings.TrimSpace(v.Shop))
 	v.Min, v.Max = b.inBase(v.Min), b.inBase(v.Max)
 	for _, list := range []*[]string{&v.AccountIDs, &v.CategoryIDs, &v.MemberIDs, &v.Tags} {

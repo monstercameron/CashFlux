@@ -29,8 +29,9 @@ type Page struct {
 	Groups []Group
 	// IDs are all matches in the order of the list, also those that were not returned.
 	IDs []string
-	// Count is how many match, a transfer once. Left is how many of them were not returned.
-	Count, Left int
+	// Count is how many match, a transfer once. Skipped is how many of them come before those that were
+	// returned, and Left how many were not returned after them.
+	Count, Skipped, Left int
 	// Elsewhere is how many match a search on other days than those of the view; 0 without a search.
 	Elsewhere int
 	// Balances says that each row has the balance after it: one account, no other filter, by day.
@@ -174,7 +175,7 @@ type Concern struct {
 // Group is a part of the list.
 type Group struct {
 	// ID is the day as 2026-12-22, or the id of the category or account, the name of the shop, or
-	// None. GroupLater holds what is dated after today and comes first; ByAmount has GroupAll.
+	// None. GroupLater holds what is dated after today and comes first; ByAmount and a table have GroupAll.
 	ID string
 	// Name is empty for a day, for None, GroupLater and GroupAll.
 	Name string
@@ -251,6 +252,9 @@ type Row struct {
 	Matched   string
 	Cleared   bool
 	LeftOut   bool
+	// NoCategory says that it is a payment that should have a category and has none, or that a part of a
+	// split one has none.
+	NoCategory bool
 	// Waiting says that Review has it. Suggested is the category it would get, or nil.
 	Waiting   bool
 	Suggested *Suggestion
