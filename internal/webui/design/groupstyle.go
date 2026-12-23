@@ -3,6 +3,8 @@
 package design
 
 import (
+	"fmt"
+
 	"github.com/monstercameron/GoWebFrameWerks/css"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -11,10 +13,10 @@ import (
 // A group takes part in the grid of its list, so that sums stand above the figures they add up.
 const inListGrid = "display: grid; grid-column: 1 / -1; grid-template-columns: subgrid"
 
-// dividedHeading divides long words of a heading with a hyphen where there is little room. The type is
-// larger than that of a row, so shorter words are too long for a line there.
-func dividedHeading() css.Rule {
-	return css.Container(slimList, css.Decls("hyphens: auto"), css.RawDecl("hyphenate-limit-chars", "8 3 3"))
+// dividedHeading keeps the words of a heading whole where there is little room, like slimTitle in a row,
+// and divides those that are still too long with a hyphen. size is that of the heading elsewhere.
+func dividedHeading(size string) css.Rule {
+	return css.Container(slimList, css.Decls("hyphens: auto; "+fmt.Sprintf(slimTitle, size)), css.RawDecl("hyphenate-limit-chars", "8 3 3"))
 }
 
 var (
@@ -33,7 +35,7 @@ var (
 	// The type of the answer and the page title, so that a heading is not taken for a record.
 	groupTitle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("grid-column: var(--title-column, 1) / 4; margin: 0; min-width: 0; overflow-wrap: anywhere; font-family: var(--fw-font-display); font-size: var(--fw-text-lg); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft); outline: none"),
-			dividedHeading(),
+			dividedHeading("var(--fw-text-lg)"),
 			css.FocusVisible(css.Decls("outline: var(--fw-line-focus)")))
 	}}
 	groupCountStyle = ds.Lazy{Build: func() css.Sheet {

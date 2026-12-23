@@ -27,7 +27,12 @@ const (
 	// In a slim list, such as on a phone with large text, the title has the first line for itself. The
 	// figure and the menu go below it and move the lines after them down, so that names break between
 	// words and a figure stays whole.
-	slimList   = "(max-width: 17rem)"
+	slimList = "(max-width: 17rem)"
+	// With large text a slim list has no room for a long word or an amount. Both should stay whole, and
+	// a browser does not divide a word with a capital. So the text gives way a little: at 200 % it is
+	// still half as large again as usual. At its usual size it stays as it is.
+	slimTitle  = "font-size: min(%s, 8cqi)"
+	slimFact   = "font-size: min(var(--fw-text-md), 9cqi)"
 	rowColumns = "grid-template-columns: auto minmax(0, 1fr) auto fit-content(60%) auto auto"
 	// onFirstLine centres something taller than a line of text on the row's first line. It reaches
 	// into the space around it instead of pushing the rows apart.
@@ -92,7 +97,7 @@ var (
 	rowStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: relative; display: grid; break-inside: avoid; "+rowColumns+"; align-items: baseline; row-gap: var(--fw-space-2xs); padding: var(--row-pad, var(--fw-space-sm)) var(--row-inset); border-block-start: var(--fw-line-subtle); font-size: var(--fw-text-base); line-height: var(--fw-leading-normal); color: var(--fw-fg)"),
 			// Long words are divided where people divide them. Shorter ones go to the next line as a whole.
-			css.Container(slimList, css.Decls("--moved: 1; hyphens: auto"), css.RawDecl("hyphenate-limit-chars", "12 5 4")),
+			css.Container(slimList, css.Decls("--moved: 1; hyphens: auto; "+fmt.Sprintf(slimTitle, "var(--fw-text-base)")), css.RawDecl("hyphenate-limit-chars", "12 5 4")),
 			// The line above a row does not open it, so it does not count.
 			css.Media(ds.Coarse, css.Decls("min-height: calc(var(--fw-touch-target) + var(--fw-border-width)); align-content: center")),
 			css.AttrSel(`[data-first="true"]`, css.Decls("border-block-start: none")),
@@ -111,8 +116,8 @@ var (
 			css.Container(wideList, css.Decls("grid-column: 1 / -1; grid-template-columns: subgrid")))
 	}}
 	listTitle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("grid-column: 1 / 4; margin: 0; min-width: 0; overflow-wrap: anywhere; font-family: var(--fw-font-display); font-size: var(--fw-text-xl); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight)"),
-			css.AttrSel(`[data-plain="true"]`, css.Decls("font-family: inherit; font-size: var(--fw-text-base); line-height: var(--fw-leading-normal); color: var(--fw-fg-soft)")))
+		return css.Style(css.Decls("grid-column: 1 / 4; margin: 0; min-width: 0; overflow-wrap: anywhere; font-family: var(--fw-font-display); font-size: var(--fw-text-xl); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight)"), dividedHeading("var(--fw-text-xl)"),
+			css.AttrSel(`[data-plain="true"]`, css.Decls("font-family: inherit; font-size: var(--fw-text-base); line-height: var(--fw-leading-normal); color: var(--fw-fg-soft)"), dividedHeading("var(--fw-text-base)")))
 	}}
 	headLines = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-column: 1 / -1; grid-row: calc(2 + var(--moved, 0))"), css.Container(wideList, css.Decls("grid-row: 2")))
@@ -147,13 +152,13 @@ var (
 			ds.FocusRing, css.Media(ds.Coarse, css.After(css.Decls(`content: ""; position: absolute; inset: 0`))))
 	}}
 	detailStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("font-size: var(--fw-text-md); color: var(--fw-fg-soft)"))
+		return css.Style(css.Decls("font-size: var(--fw-text-md); color: var(--fw-fg-soft)"), css.Container(slimList, css.Decls(slimFact)))
 	}}
 	factsStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; flex-wrap: wrap; gap: 0 var(--fw-space-md)"))
 	}}
 	factStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(append(toneRules(), css.Decls("font-size: var(--fw-text-md); color: var(--fw-muted)"))...)
+		return css.Style(append(toneRules(), css.Decls("font-size: var(--fw-text-md); color: var(--fw-muted)"), css.Container(slimList, css.Decls(slimFact)))...)
 	}}
 	briefFactsStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("grid-column: 2 / 5; grid-row: calc(2 + var(--moved, 0)); min-width: 0; overflow-wrap: anywhere"),
@@ -172,7 +177,7 @@ var (
 			css.Container(abreastList, css.Decls("display: contents")))
 	}}
 	abreastFact = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(append(toneRules(), css.Decls("font-size: var(--fw-text-md); color: var(--fw-muted)"),
+		return css.Style(append(toneRules(), css.Decls("font-size: var(--fw-text-md); color: var(--fw-muted)"), css.Container(slimList, css.Decls(slimFact)),
 			css.AttrSel(`[data-none="true"]`, css.Decls("display: none")),
 			css.Container(abreastList, css.Decls("grid-column: var(--place); grid-row: 1; padding-inline-start: var(--fw-space-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap")))...)
 	}}

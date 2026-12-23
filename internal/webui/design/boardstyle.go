@@ -71,10 +71,12 @@ var (
 			ds.FocusRing, css.After(css.Decls(`content: ""; position: absolute; inset: 0`)))
 	}}
 	tileTitle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("grid-area: title; flex: 1 1 min-content; margin: 0; min-width: 0; overflow-wrap: break-word; font-family: var(--fw-font-display); font-size: var(--fw-text-lg); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft)"), dividedHeading())
+		return css.Style(css.Decls("grid-area: title; flex: 1 1 min-content; margin: 0; min-width: 0; overflow-wrap: break-word; font-family: var(--fw-font-display); font-size: var(--fw-text-lg); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft)"), dividedHeading("var(--fw-text-lg)"))
 	}}
 	tileLink = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: relative; z-index: 1; grid-area: link; justify-self: end; min-width: 0; overflow-wrap: break-word"))
+		return css.Style(css.Decls("position: relative; z-index: 1; grid-area: link; justify-self: end; min-width: 0; overflow-wrap: break-word"),
+			// There it has a line of its own, which goes on below the dots.
+			css.Container(slimList, css.Decls("flex: 1 1 100%; margin-inline-end: calc(-1 * var(--head-end, 0px))")))
 	}}
 	tileSays = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("grid-area: says; margin: 0; max-width: 60ch; text-wrap: pretty; font-size: var(--fw-text-body); color: var(--fw-fg)"))

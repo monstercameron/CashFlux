@@ -30,7 +30,7 @@ func rowRules(t *testing.T) func(element, condition string) string {
 		Href: "?open=food", Reading: "$38 over", FoldLabel: "Subcategories of Food",
 		Rows: []design.Row{{ID: "snacks", Title: "Snacks"}}, Menu: []widgets.MenuEntry{{ID: "edit", Label: kit.Lit("Edit")}}}
 	return rulesOf(t, func(ctx context.Context) h.Node {
-		return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Records"), Rows: rx.Const([]design.Row{row}), OnFold: func(string, bool) {}})
+		return design.Rows(ctx, design.RowsOpts{Title: kit.Lit("Transportation"), Label: kit.Lit("Records"), Rows: rx.Const([]design.Row{row}), OnFold: func(string, bool) {}})
 	})
 }
 
@@ -138,6 +138,21 @@ func TestARowWithItsFactsAbreast(t *testing.T) {
 	} {
 		if got := rules(want[0], want[1]); !strings.Contains(got, want[2]) {
 			t.Errorf("%s has %q, want %q", name, got, want[2])
+		}
+	}
+}
+
+// With large text on a phone a long word or an amount is still shorter than a line, because the text
+// gives way with the list.
+func TestTheTextOfASlimListGivesWay(t *testing.T) {
+	rules, slim := rowRules(t), "@container (max-width: 17rem)"
+	for name, want := range map[string][2]string{
+		"the title of the list":           {`<h2[^>]*>`, "font-size:min(var(--fw-text-xl),8cqi)"},
+		"a row, its title and its figure": {`<li[^>]*data-row="food"[^>]*>`, "font-size:min(var(--fw-text-base),8cqi)"},
+		"the detail":                      {`<span[^>]*>(?:<!--[^>]*-->)*Eating out`, "font-size:min(var(--fw-text-md),9cqi)"},
+	} {
+		if got := rules(want[0], slim); !strings.Contains(got, want[1]) {
+			t.Errorf("%s has %q in a slim list, want %q", name, got, want[1])
 		}
 	}
 }
