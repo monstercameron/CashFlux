@@ -85,15 +85,16 @@ func (tr *trial) trying(t *rx.Track) (goals.Stop, bool) {
 
 // amounts stands under the chosen goal: its amount a month to drag, what that does, and the ways on.
 func (p *page) amounts(ctx context.Context, id string) h.Node {
-	name := func(t *rx.Track) string {
+	goal := func(t *rx.Track) goals.Row {
 		s, _ := p.data.Get(t)
 		for _, row := range s.drawn() {
 			if row.ID == id {
-				return row.Name
+				return row
 			}
 		}
-		return ""
+		return goals.Row{}
 	}
+	name := func(t *rx.Track) string { return goal(t).Name }
 	count := func(t *rx.Track) int {
 		now, ok := p.trial.loaded(t)
 		if !ok {
@@ -119,7 +120,12 @@ func (p *page) amounts(ctx context.Context, id string) h.Node {
 					},
 					Says: func(t *rx.Track) []design.Sentence {
 						stop, _ := p.trial.at(t)
-						return whatComes(name(t), id, stop)
+						out := whatComes(name(t), id, stop)
+						if _, tried := p.trial.trying(t); !tried && goal(t).Flat != nil {
+							out = append(out, design.Say("web.goals.open.growth", design.Word("percent", design.Percent(goal(t).Growth))))
+							out = append(out, flat(goal(t).Flat)...)
+						}
+						return out
 					},
 					Settled: func(int) {
 						stop, _ := p.trial.at(rx.Untracked())

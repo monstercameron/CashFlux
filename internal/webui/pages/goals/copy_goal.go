@@ -21,6 +21,7 @@ var goalCopy = i18n.Catalog{
 		"web.goals.open.notDone":      "It is not done yet.",
 		"web.goals.open.by":           "It is meant for {day}.",
 		"web.goals.open.growth":       "This counts {percent} growth a year.",
+		"web.goals.open.flat":         "Without growth it takes {flat} a month.",
 		"web.goals.open.bill":         "This saves for {bill}.",
 		"web.goals.open.toBill":       "See the bill",
 

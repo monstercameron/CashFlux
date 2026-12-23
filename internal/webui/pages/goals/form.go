@@ -92,6 +92,7 @@ func (p *page) costs(f goalForm) func(context.Context, goals.Draft) ([]design.Se
 		}
 		if o.Monthly != nil {
 			out = append(out, design.Say("web.goals.form.month", design.Figure("amount", textOf(o.Monthly), design.Plain)))
+			out = append(out, flat(o.Flat)...)
 		}
 		out = append(out, outcome(o)...)
 		for _, category := range f.Categories {

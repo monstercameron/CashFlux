@@ -17,6 +17,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/goals"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -43,11 +44,20 @@ func (p *page) stands(ctx context.Context, g goals.Goal) []design.Sentence {
 	}
 	if g.Form.Growth != nil && !g.Finish.IsZero() {
 		out = append(out, design.Say("web.goals.open.growth", design.Word("percent", design.Percent(*g.Form.Growth))))
+		out = append(out, flat(g.Flat)...)
 	}
 	if g.Bill != nil {
 		out = append(out, design.Say("web.goals.open.bill", design.Word("bill", g.Bill.Name)))
 	}
 	return out
+}
+
+// flat says what a month takes without the growth that was hoped for, when that is more.
+func flat(amount *money.Money) []design.Sentence {
+	if amount == nil {
+		return nil
+	}
+	return []design.Sentence{design.Say("web.goals.open.flat", amountPart("flat", amount))}
 }
 
 // next picks the sentence about what comes of a goal. A goal that is late or behind has its concern
