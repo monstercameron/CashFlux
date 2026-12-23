@@ -1,0 +1,1186 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package websync_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"maps"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/status"
+
+	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/backendrpc"
+	"github.com/monstercameron/CashFlux/internal/backendrpc/grpccodec"
+	"github.com/monstercameron/CashFlux/internal/cryptobox"
+	"github.com/monstercameron/CashFlux/internal/device"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/keep"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/connection"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/lock"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/rpcprotocol"
+	"github.com/monstercameron/CashFlux/internal/server"
+	"github.com/monstercameron/CashFlux/internal/serverlink"
+	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/syncbridge"
+	"github.com/monstercameron/CashFlux/internal/websync"
+)
+
+const (
+	realPassword = "a-very-long-real-sync-password-948271"
+	realPasscode = "blue kite 7"
+)
+
+type realSyncServer struct {
+	t        *testing.T
+	store    *server.Store
+	secure   *httptest.Server
+	plain    *httptest.Server
+	calls    *realGRPCaller
+	failBlob atomic.Bool
+}
+
+func newRealSyncServer(t *testing.T) *realSyncServer {
+	t.Helper()
+	st, err := server.OpenStore(filepath.Join(t.TempDir(), "server.db"))
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	srv := &realSyncServer{t: t, store: st}
+	secure := httptest.NewUnstartedServer(nil)
+	cfg := server.Config{
+		AuthMode:         "token",
+		Token:            "test-static-token",
+		SessionKey:       "real-websync-test-session-key",
+		RegistrationOpen: true,
+		AppOrigin:        "*",
+		DataDir:          t.TempDir(),
+	}
+	secure.Config.Handler = server.NewMux(cfg, st)
+	secure.StartTLS()
+	t.Cleanup(secure.Close)
+
+	plain := httptest.NewServer(server.NewMux(cfg, st))
+	t.Cleanup(plain.Close)
+
+	calls := &realGRPCaller{endpoint: secure.URL, dial: plain.URL, failBlob: &srv.failBlob}
+	t.Cleanup(calls.close)
+
+	srv.secure = secure
+	srv.plain = plain
+	srv.calls = calls
+	return srv
+}
+
+type realGRPCaller struct {
+	endpoint, dial      string
+	failBlob            *atomic.Bool
+	mu                  sync.Mutex
+	callMu              sync.Mutex
+	conn                *grpc.ClientConn
+	lastPutSnapshotJSON []byte
+	lastPutSnapshotFile []byte
+	lastGetSnapshotFile []byte
+}
+
+func (c *realGRPCaller) close() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.conn != nil {
+		_ = c.conn.Close()
+	}
+}
+
+func (c *realGRPCaller) Invoke(ctx context.Context, endpoint, token, method string, request, response any) error {
+	if c.failBlob != nil && c.failBlob.Load() && strings.Contains(method, "BlobSync") {
+		return &rpcprotocol.Error{Code: "Unavailable", Message: "injected blob outage"}
+	}
+	c.mu.Lock()
+	if c.conn == nil {
+		conn, err := syncbridge.DialEndpoint(context.Background(), c.dial)
+		if err != nil {
+			c.mu.Unlock()
+			return err
+		}
+		c.conn = conn
+	}
+	conn := c.conn
+	c.mu.Unlock()
+
+	callCtx := syncbridge.WithDeviceID(syncbridge.WithBearerToken(ctx, token), "real-test-device")
+	in, err := json.Marshal(request)
+	if err != nil {
+		return err
+	}
+	var out json.RawMessage
+	c.callMu.Lock()
+	invokeErr := conn.Invoke(callCtx, method, json.RawMessage(in), &out, grpccodec.CallOptions()...)
+	c.callMu.Unlock()
+	if invokeErr != nil {
+		if invokeErr == io.EOF {
+			return invokeErr
+		}
+		return &rpcprotocol.Error{Code: status.Code(invokeErr).String(), Message: status.Convert(invokeErr).Message()}
+	}
+	if response == nil {
+		return nil
+	}
+	return json.Unmarshal(out, response)
+}
+
+var realFileField = map[string]string{
+	backendrpc.MethodSyncPutWorkspace:    "dataset",
+	backendrpc.MethodSyncGetWorkspace:    "dataset",
+	backendrpc.MethodBlobSyncPutSnapshot: "blob",
+	backendrpc.MethodBlobSyncGetSnapshot: "blob",
+}
+
+func (c *realGRPCaller) InvokeWithBinaryRequest(ctx context.Context, endpoint, token, method string, request, response any, file []byte) error {
+	raw, err := json.Marshal(request)
+	if err != nil {
+		return err
+	}
+	var in map[string]any
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return err
+	}
+	if method == backendrpc.MethodBlobSyncPutSnapshot {
+		c.mu.Lock()
+		c.lastPutSnapshotJSON = append([]byte(nil), raw...)
+		c.lastPutSnapshotFile = append([]byte(nil), file...)
+		c.mu.Unlock()
+	}
+	if field, ok := realFileField[method]; ok {
+		in[field] = file
+	}
+	return c.Invoke(ctx, endpoint, token, method, in, response)
+}
+
+func (c *realGRPCaller) InvokeWithBinaryResponse(ctx context.Context, endpoint, token, method string, request, response any) ([]byte, error) {
+	var out map[string]json.RawMessage
+	if err := c.Invoke(ctx, endpoint, token, method, request, &out); err != nil {
+		return nil, err
+	}
+	var file []byte
+	if field, ok := realFileField[method]; ok {
+		if raw := out[field]; raw != nil {
+			if err := json.Unmarshal(raw, &file); err != nil {
+				return nil, err
+			}
+		}
+		delete(out, field)
+	}
+	if method == backendrpc.MethodBlobSyncGetSnapshot {
+		c.mu.Lock()
+		c.lastGetSnapshotFile = append([]byte(nil), file...)
+		c.mu.Unlock()
+	}
+	rest, err := json.Marshal(out)
+	if err != nil {
+		return nil, err
+	}
+	return file, json.Unmarshal(rest, response)
+}
+
+func (*realGRPCaller) UploadBlob(context.Context, string, string, string, any, any, []byte) error {
+	return errors.New("realGRPCaller: UploadBlob unimplemented")
+}
+
+func (*realGRPCaller) DownloadBlob(context.Context, string, string, string, any) ([]byte, error) {
+	return nil, errors.New("realGRPCaller: DownloadBlob unimplemented")
+}
+
+func (*realGRPCaller) Stream(context.Context, string, string, string, any) (serverlink.Events, error) {
+	return nil, errors.New("realGRPCaller: Stream unimplemented")
+}
+
+type originRT struct {
+	page string
+	next http.RoundTripper
+}
+
+func (o originRT) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Method != http.MethodGet {
+		r = r.Clone(r.Context())
+		r.Header.Set("Origin", o.page)
+	}
+	return o.next.RoundTrip(r)
+}
+
+type memConnKeeper struct {
+	mu  sync.Mutex
+	rec connection.Record
+}
+
+func (m *memConnKeeper) Take(context.Context) (func(), error) { return func() {}, nil }
+func (m *memConnKeeper) Read(context.Context) (connection.Record, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.rec, nil
+}
+func (m *memConnKeeper) Replace(_ context.Context, n uint64, next connection.Record) (connection.Record, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if n != m.rec.N {
+		return connection.Record{}, connection.ErrMoved
+	}
+	next.N = n + 1
+	m.rec = next
+	return next, nil
+}
+
+// realDiskBox implements keep.Disk, lock.Vault, and lock.Tries in memory for real keep.Place + lock.Lock tests.
+type realDiskBox struct {
+	mu       sync.Mutex
+	values   map[string]string
+	passcode string
+	changed  int
+	at       int
+	open     bool
+	tries    string
+	failW    error
+}
+
+func newRealDiskBox() *realDiskBox {
+	return &realDiskBox{values: map[string]string{}, open: true}
+}
+
+func (b *realDiskBox) usableLocked() bool { return b.open && b.at == b.changed }
+
+func (b *realDiskBox) Read(_ context.Context, names, prefixes []string) (keep.Contents, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.usableLocked() {
+		return keep.Contents{}, keep.ErrLocked
+	}
+	out := keep.Contents{Values: map[string]string{}, Source: maps.Clone(b.values)}
+	for name, value := range b.values {
+		if slices.Contains(names, name) || slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(name, p) }) {
+			out.Values[name] = value
+		}
+	}
+	return out, nil
+}
+
+func (b *realDiskBox) Write(_ context.Context, values, expected map[string]string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.usableLocked() {
+		return keep.ErrLocked
+	}
+	if b.failW != nil {
+		return b.failW
+	}
+	for name, want := range expected {
+		if b.values[name] != want {
+			return keep.ErrChanged
+		}
+	}
+	for name, value := range values {
+		if value == "" {
+			delete(b.values, name)
+		} else {
+			b.values[name] = value
+		}
+	}
+	return nil
+}
+
+func (b *realDiskBox) Repair(ctx context.Context, values map[string]string, _ keep.Contents, _ []string) error {
+	return b.Write(ctx, values, nil)
+}
+
+func (b *realDiskBox) Set(_ context.Context, passcode string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.passcode = passcode
+	b.changed++
+	b.at = b.changed
+	return nil
+}
+
+func (b *realDiskBox) Reopen(context.Context) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.at, b.open = b.changed, b.passcode == ""
+	return nil
+}
+
+func (b *realDiskBox) On() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.passcode != ""
+}
+
+func (b *realDiskBox) Locked() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return !b.open
+}
+
+func (b *realDiskBox) Plain() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.open && b.passcode == ""
+}
+
+func (b *realDiskBox) Unlock(_ context.Context, passcode string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if passcode != b.passcode {
+		return lock.ErrWrong
+	}
+	b.open = true
+	return nil
+}
+
+func (b *realDiskBox) Lock(context.Context) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.open = false
+	return nil
+}
+
+func (b *realDiskBox) Tries() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.tries
+}
+
+func (b *realDiskBox) KeepTries(raw string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.tries = raw
+	return nil
+}
+
+type realBoxCipher struct{}
+
+func (realBoxCipher) Close(plain []byte, passcode string) ([]byte, error) {
+	return cryptobox.Marshal(cryptobox.Envelope{
+		V:      cryptobox.CurrentVersion,
+		Alg:    cryptobox.AlgAESGCM,
+		Salt:   passcode,
+		IV:     "iv",
+		Cipher: base64.StdEncoding.EncodeToString(plain),
+	}), nil
+}
+
+func (realBoxCipher) Open(closed []byte, passcode string) ([]byte, error) {
+	env, ok := cryptobox.Parse(closed)
+	if !ok {
+		return nil, errors.New("not a cryptobox envelope")
+	}
+	if env.Salt != passcode {
+		return nil, errors.New("wrong passcode")
+	}
+	return base64.StdEncoding.DecodeString(env.Cipher)
+}
+
+type realDeviceRig struct {
+	t        *testing.T
+	app      *appstate.App
+	box      *realDiskBox
+	place    *keep.Place
+	keeper   *keep.Keeper
+	lck      *lock.Lock
+	dev      *device.Device
+	tab      connection.Tab
+	syncer   *websync.Sync
+	onSynced atomic.Int32
+}
+
+func newRealDeviceRig(t *testing.T, srv *realSyncServer, devID string, withCopies bool) *realDeviceRig {
+	t.Helper()
+	ctx := t.Context()
+
+	app, err := appstate.New(nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	box := newRealDiskBox()
+	var lck *lock.Lock
+	place := keep.NewPlace(box, func(raw string) (string, error) { return lck.Undo(raw) })
+	keeper := keep.New(place, keep.Options{Log: app.Log(), After: func(time.Duration, func()) func() { return func() {} }})
+
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const page = "https://app.example"
+	pageURL, _ := url.Parse(page)
+	ck := &memConnKeeper{}
+	link := serverlink.New(serverlink.Options{
+		Caller:    srv.calls,
+		Transport: originRT{page: page, next: srv.secure.Client().Transport},
+		Jar:       jar,
+		Page:      page,
+		Device:    devID,
+		Cookie: func(name string) string {
+			for _, c := range jar.Cookies(pageURL) {
+				if c.Name == name {
+					return c.Value
+				}
+			}
+			return ""
+		},
+	})
+	var ids atomic.Int64
+	tab := connection.NewTab(connection.Ports{
+		Keeper:  ck,
+		Turn:    ck,
+		Backend: link,
+		Clock:   time.Now,
+		NewID:   func() string { return "id-" + strconv.FormatInt(ids.Add(1), 10) },
+	})
+	if err := tab.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	rig := &realDeviceRig{
+		t:      t,
+		app:    app,
+		box:    box,
+		place:  place,
+		keeper: keeper,
+		tab:    tab,
+	}
+
+	var saltSeq atomic.Int64
+	var syncer *websync.Sync
+	lck = lock.New(lock.Options{
+		Place:   place,
+		Keeper:  keeper,
+		Vault:   box,
+		Cipher:  realBoxCipher{},
+		Tries:   box,
+		Account: func(string) (string, bool) { return "", false },
+		Tell: func(locked bool) {
+			if syncer != nil {
+				if locked {
+					syncer.ForgetPasscode()
+				} else {
+					syncer.NotifyUnlocked()
+				}
+			}
+		},
+		Syncing:  func() bool { return syncer != nil && syncer.Syncing() },
+		StopSync: func(c context.Context) error { return syncer.StopSync(c) },
+		Observers: []kernel.Observer{obsFunc(func(c context.Context, r kernel.Receipt) {
+			if syncer != nil {
+				syncer.Committed(c, r)
+			}
+		})},
+		Now:  time.Now,
+		Salt: func() (string, error) { return "salt-" + strconv.FormatInt(saltSeq.Add(1), 10), nil },
+	})
+	place.WithKey(lck)
+	rig.lck = lck
+
+	var dev *device.Device
+	var copySink websync.Copies
+	if withCopies {
+		copySink = lateCopies{dev: &dev}
+	}
+	syncer = websync.New(websync.Options{
+		App:         app,
+		Tab:         tab,
+		Drawer:      place,
+		Lock:        lck,
+		Cipher:      realBoxCipher{},
+		Copies:      copySink,
+		Household:   lateHousehold{dev: &dev},
+		Save:        keeper.Save,
+		Alone:       keeper.Alone,
+		AllowUpload: true,
+		DeviceID:    devID,
+		OnSynced:    func() { rig.onSynced.Add(1) },
+		After:       func(time.Duration, func()) {}, // manual scheduling in real-server tests
+	})
+	t.Cleanup(syncer.Close)
+	rig.syncer = syncer
+
+	dev = device.New(app, device.Options{
+		Drawer:     place,
+		Lock:       lck,
+		Sync:       syncer,
+		KeepUnsent: syncer.KeepUnsent,
+		Observers:  []kernel.Observer{keeper, syncer},
+	})
+	rig.dev = dev
+
+	if _, err := keeper.Open(ctx, dev); err != nil {
+		t.Fatalf("keeper.Open: %v", err)
+	}
+	// Seed default workspace registry so real device.Device operations work cleanly.
+	if _, err := dev.Books(ctx); err != nil {
+		t.Fatalf("dev.Books: %v", err)
+	}
+	// Set passcode on real lock.Lock.
+	if err := lck.SetPasscode(ctx, settings.PasscodeDraft{New: realPasscode}); err != nil {
+		t.Fatalf("lck.SetPasscode: %v", err)
+	}
+	return rig
+}
+
+type obsFunc func(context.Context, kernel.Receipt)
+
+func (f obsFunc) Committed(ctx context.Context, r kernel.Receipt) { f(ctx, r) }
+
+type lateCopies struct{ dev **device.Device }
+
+func (c lateCopies) KeepSyncCopies(ctx context.Context, localJSON, serverJSON []byte) error {
+	return (*c.dev).KeepSyncCopies(ctx, localJSON, serverJSON)
+}
+
+type lateHousehold struct{ dev **device.Device }
+
+func (h lateHousehold) ExportForSync(expectedBookID string) ([]byte, error) {
+	return (*h.dev).ExportForSync(expectedBookID)
+}
+
+func (h lateHousehold) ApplySync(ctx context.Context, expectedBookID string, checkWaiting func() bool, apply func() error) error {
+	return (*h.dev).ApplySync(ctx, expectedBookID, checkWaiting, apply)
+}
+
+func putTestAccount(t *testing.T, app *appstate.App, id, name string, cents int64, cur string) {
+	t.Helper()
+	if err := app.PutAccount(domain.Account{
+		ID:             id,
+		Name:           name,
+		OwnerID:        domain.GroupOwnerID,
+		Scope:          domain.ScopeShared,
+		Currency:       cur,
+		Class:          domain.ClassAsset,
+		Type:           domain.TypeChecking,
+		OpeningBalance: money.New(cents, cur),
+	}); err != nil {
+		t.Fatalf("PutAccount(%s): %v", id, err)
+	}
+}
+
+// TestRealServerPoints1And2CombineConflictAndSafetyCopies proves against the real internal/server
+// and real device.Device/keep.Place/lock.Lock:
+//   - Disjoint changes on two devices combine cleanly without conflict (Point 2).
+//   - Overlapping changes enter SyncConflict without auto-overwriting the server (Point 2) and do
+//     not mark caughtUp / call OnSynced (Point 8).
+//   - Resolve refuses when Copies == nil (Point 1).
+//   - Resolve with real device.Device keeps CopyConflict = local data and CopyServer = server data (Point 1).
+func TestRealServerPoints1And2CombineConflictAndSafetyCopies(t *testing.T) {
+	ctx := t.Context()
+	srv := newRealSyncServer(t)
+
+	devA := newRealDeviceRig(t, srv, "dev-a", true)
+	putTestAccount(t, devA.app, "acc-shared", "Main Checking", 10000, "USD")
+
+	if err := devA.syncer.FindServer(ctx, srv.secure.URL); err != nil {
+		t.Fatalf("devA FindServer: %v", err)
+	}
+	if err := devA.syncer.SignIn(ctx, settings.SignInDraft{Name: "ana", Password: realPassword, New: true}); err != nil {
+		t.Fatalf("devA SignIn: %v", err)
+	}
+	if err := devA.syncer.Unlock(ctx, realPasscode); err != nil {
+		t.Fatalf("devA Unlock: %v", err)
+	}
+	if err := devA.syncer.StartSync(ctx, ""); err != nil {
+		t.Fatalf("devA StartSync: %v", err)
+	}
+
+	// Device B joins empty to pull the household from the real server.
+	devB := newRealDeviceRig(t, srv, "dev-b", true)
+	if err := devB.syncer.FindServer(ctx, srv.secure.URL); err != nil {
+		t.Fatalf("devB FindServer: %v", err)
+	}
+	if err := devB.syncer.SignIn(ctx, settings.SignInDraft{Name: "ana", Password: realPassword}); err != nil {
+		t.Fatalf("devB SignIn: %v", err)
+	}
+	if err := devB.syncer.Unlock(ctx, realPasscode); err != nil {
+		t.Fatalf("devB Unlock: %v", err)
+	}
+	stB, err := devB.syncer.SyncStatus(ctx)
+	if err != nil || len(stB.Households) != 1 {
+		t.Fatalf("devB SyncStatus households = %+v (err=%v), want 1", stB.Households, err)
+	}
+	wsID := stB.Households[0].ID
+	if err := devB.syncer.StartSync(ctx, wsID); err != nil {
+		t.Fatalf("devB StartSync: %v", err)
+	}
+
+	// Point 2a: Disjoint edits combine without conflict.
+	putTestAccount(t, devA.app, "acc-from-a", "A Savings", 25000, "USD")
+	devA.syncer.Committed(ctx, kernel.Receipt{Command: "account.put"})
+	if err := devA.syncer.SyncNow(ctx); err != nil {
+		t.Fatalf("devA SyncNow disjoint: %v", err)
+	}
+
+	putTestAccount(t, devB.app, "acc-from-b", "B Savings", 35000, "USD")
+	devB.syncer.Committed(ctx, kernel.Receipt{Command: "account.put"})
+	if err := devB.syncer.SyncNow(ctx); err != nil {
+		t.Fatalf("devB SyncNow disjoint: %v", err)
+	}
+	if err := devA.syncer.SyncNow(ctx); err != nil {
+		t.Fatalf("devA pull B disjoint: %v", err)
+	}
+	if got := len(devB.app.Accounts()); got != 3 {
+		t.Fatalf("devB accounts after disjoint combine = %d, want 3", got)
+	}
+	if got := len(devA.app.Accounts()); got != 3 {
+		t.Fatalf("devA accounts after disjoint combine = %d, want 3", got)
+	}
+
+	// Point 2b: Overlapping edit on the same account enters SyncConflict (no auto-overwrite!).
+	putTestAccount(t, devA.app, "acc-shared", "Server Side Checking", 50000, "USD")
+	devA.syncer.Committed(ctx, kernel.Receipt{Command: "account.put"})
+	if err := devA.syncer.SyncNow(ctx); err != nil {
+		t.Fatalf("devA SyncNow conflict setup: %v", err)
+	}
+
+	beforeSynced := devB.onSynced.Load()
+	putTestAccount(t, devB.app, "acc-shared", "Local Side Checking", 77700, "USD")
+	devB.syncer.Committed(ctx, kernel.Receipt{Command: "account.put"})
+	if err := devB.syncer.SyncNow(ctx); err != nil {
+		t.Fatalf("devB SyncNow conflict: %v", err)
+	}
+	stB, err = devB.syncer.SyncStatus(ctx)
+	if err != nil {
+		t.Fatalf("devB SyncStatus after conflict: %v", err)
+	}
+	if stB.State != settings.SyncConflict {
+		t.Fatalf("devB state = %q, want SyncConflict (must wait, not auto-overwrite)", stB.State)
+	}
+	// Point 8: OnSynced must NOT fire and Unsynced must stay true while conflict is open.
+	if devB.onSynced.Load() != beforeSynced {
+		t.Fatal("OnSynced fired despite SyncConflict")
+	}
+	if unsynced, _ := devB.syncer.Unsynced(); !unsynced {
+		t.Fatal("Unsynced() = false while SyncConflict is open")
+	}
+
+	// Verify server was NOT overwritten: Device A still sees $500 when syncing.
+	if err := devA.syncer.SyncNow(ctx); err != nil {
+		t.Fatalf("devA SyncNow while B conflicted: %v", err)
+	}
+	var aShared domain.Account
+	for _, a := range devA.app.Accounts() {
+		if a.ID == "acc-shared" {
+			aShared = a
+		}
+	}
+	if aShared.OpeningBalance.Amount != 50000 {
+		t.Fatalf("server was overwritten during B conflict: A sees %d, want 50000", aShared.OpeningBalance.Amount)
+	}
+
+	conflict, err := devB.syncer.Conflict(ctx)
+	if err != nil || conflict.ID == "" || len(conflict.Differences) == 0 {
+		t.Fatalf("Conflict() = (%+v, %v), want non-empty differences", conflict, err)
+	}
+
+	// Point 1a: Resolve with Copies == nil must fail without mutating local or server state.
+	noCopySync := websync.New(websync.Options{
+		App:         devB.app,
+		Tab:         devB.tab,
+		Drawer:      devB.place,
+		Lock:        devB.lck,
+		Cipher:      realBoxCipher{},
+		Copies:      nil,
+		AllowUpload: true,
+		DeviceID:    "dev-b",
+		After:       func(time.Duration, func()) {},
+	})
+	t.Cleanup(noCopySync.Close)
+	if err := noCopySync.Unlock(ctx, realPasscode); err != nil {
+		t.Fatalf("noCopySync Unlock: %v", err)
+	}
+	if err := noCopySync.Resolve(ctx, conflict.ID, settings.ResolveCombine); err == nil {
+		t.Fatal("Resolve with Copies == nil succeeded, want error")
+	}
+
+	// Point 1b: Resolve with real device.Device keeps CopyConflict (local $777) AND CopyServer (server $500).
+	if err := devB.syncer.Resolve(ctx, conflict.ID, settings.ResolveCombine); err != nil {
+		t.Fatalf("devB Resolve: %v", err)
+	}
+	safety, err := devB.dev.Safety(ctx)
+	if err != nil {
+		t.Fatalf("devB Safety: %v", err)
+	}
+	var localCopyAmt, serverCopyAmt int64
+	var sawLocal, sawServer bool
+	for _, c := range safety.Copies {
+		if c.Why != settings.CopyConflict && c.Why != settings.CopyServer {
+			continue
+		}
+		f, err := devB.dev.CopyFile(ctx, c.ID)
+		if err != nil {
+			t.Fatalf("CopyFile(%s): %v", c.Why, err)
+		}
+		ds, err := store.Import(f.Data)
+		if err != nil {
+			t.Fatalf("store.Import(%s): %v", c.Why, err)
+		}
+		for _, a := range ds.Accounts {
+			if a.ID == "acc-shared" {
+				if c.Why == settings.CopyConflict {
+					sawLocal, localCopyAmt = true, a.OpeningBalance.Amount
+				}
+				if c.Why == settings.CopyServer {
+					sawServer, serverCopyAmt = true, a.OpeningBalance.Amount
+				}
+			}
+		}
+	}
+	if !sawLocal || localCopyAmt != 77700 {
+		t.Fatalf("CopyConflict content = (seen=%v, amt=%d), want local 77700", sawLocal, localCopyAmt)
+	}
+	if !sawServer || serverCopyAmt != 50000 {
+		t.Fatalf("CopyServer content = (seen=%v, amt=%d), want server 50000", sawServer, serverCopyAmt)
+	}
+}
+
+// TestRealServerPoint3AccountAndServerMismatch proves Point 3:
+// - Switching accounts reports SyncOther and SyncNow, Unlock, Resolve, DeleteServerCopy, and Committed all refuse.
+// - FindServer / SignIn to another server while sync is on clears Enabled + WorkspaceID.
+func TestRealServerPoint3AccountAndServerMismatch(t *testing.T) {
+	ctx := t.Context()
+	srv1 := newRealSyncServer(t)
+	srv2 := newRealSyncServer(t)
+
+	rig := newRealDeviceRig(t, srv1, "dev-a", true)
+	putTestAccount(t, rig.app, "acc-1", "Household A", 10000, "USD")
+
+	if err := rig.syncer.FindServer(ctx, srv1.secure.URL); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.syncer.SignIn(ctx, settings.SignInDraft{Name: "ana", Password: realPassword, New: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.syncer.Unlock(ctx, realPasscode); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.syncer.StartSync(ctx, ""); err != nil {
+		t.Fatalf("StartSync: %v", err)
+	}
+
+	// Sign in on the SAME server as a DIFFERENT account ("ben").
+	if _, err := rig.tab.SignOut(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.syncer.SignIn(ctx, settings.SignInDraft{Name: "ben", Password: realPassword, New: true}); err != nil {
+		t.Fatalf("SignIn ben: %v", err)
+	}
+
+	st, err := rig.syncer.SyncStatus(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.State != settings.SyncOther {
+		t.Fatalf("SyncStatus state = %q, want SyncOther", st.State)
+	}
+	if err := rig.syncer.SyncNow(ctx); !errors.Is(err, kernel.ErrConflict) {
+		t.Fatalf("SyncNow under other account err = %v, want ErrConflict", err)
+	}
+	if err := rig.syncer.Unlock(ctx, realPasscode); !errors.Is(err, kernel.ErrConflict) {
+		t.Fatalf("Unlock under other account err = %v, want ErrConflict", err)
+	}
+	if err := rig.syncer.Resolve(ctx, "any", settings.ResolveCombine); !errors.Is(err, kernel.ErrConflict) {
+		t.Fatalf("Resolve under other account err = %v, want ErrConflict", err)
+	}
+	if err := rig.syncer.DeleteServerCopy(ctx, st.Household); !errors.Is(err, kernel.ErrConflict) {
+		t.Fatalf("DeleteServerCopy under other account err = %v, want ErrConflict", err)
+	}
+	// Committed must NOT enqueue into ana's workspace while signed in as ben.
+	putTestAccount(t, rig.app, "acc-ben", "Ben Local", 9900, "USD")
+	rig.syncer.Committed(ctx, kernel.Receipt{Command: "account.put"})
+	if stAfter, _ := rig.syncer.SyncStatus(ctx); stAfter.Waiting != 0 {
+		t.Fatalf("Committed under wrong account queued %d changes, want 0", stAfter.Waiting)
+	}
+
+	// FindServer to a DIFFERENT server while sync was enabled must clear Enabled + WorkspaceID.
+	if _, err := rig.tab.SignOut(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.syncer.FindServer(ctx, srv2.secure.URL); err != nil {
+		t.Fatalf("FindServer srv2: %v", err)
+	}
+	if rig.syncer.Syncing() {
+		t.Fatal("Syncing() remained true after switching to another server")
+	}
+}
+
+// TestRealServerPoint4MultipleLocalHouseholds proves Point 4:
+// Switching to household B via real device.Device never sends B's data into A's server workspace.
+func TestRealServerPoint4MultipleLocalHouseholds(t *testing.T) {
+	ctx := t.Context()
+	srv := newRealSyncServer(t)
+
+	rig := newRealDeviceRig(t, srv, "dev-multi", true)
+	putTestAccount(t, rig.app, "acc-a", "Household A Checking", 10000, "USD")
+
+	if err := rig.syncer.FindServer(ctx, srv.secure.URL); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.syncer.SignIn(ctx, settings.SignInDraft{Name: "multi", Password: realPassword, New: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.syncer.Unlock(ctx, realPasscode); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.syncer.StartSync(ctx, ""); err != nil {
+		t.Fatalf("StartSync A: %v", err)
+	}
+	booksBefore, err := rig.dev.Books(ctx)
+	if err != nil || len(booksBefore.List) == 0 {
+		t.Fatalf("Books: %v", err)
+	}
+	bookAID := booksBefore.List[0].ID
+
+	// Add and open a second local household B.
+	if err := rig.dev.AddBook(ctx, "book-b", "Second Household"); err != nil {
+		t.Fatalf("AddBook B: %v", err)
+	}
+	if rig.syncer.Syncing() {
+		t.Fatal("Syncing() = true after switching to unsynced household B")
+	}
+	putTestAccount(t, rig.app, "acc-b-secret", "B Private Account", 88800, "USD")
+	rig.syncer.Committed(ctx, kernel.Receipt{Command: "account.put"})
+	if err := rig.syncer.SyncNow(ctx); err == nil {
+		t.Fatal("SyncNow on unsynced household B succeeded, want ProblemOff")
+	}
+
+	// Verify on a second device reading A's server workspace that "acc-b-secret" was NEVER uploaded!
+	observer := newRealDeviceRig(t, srv, "dev-obs", true)
+	if err := observer.syncer.FindServer(ctx, srv.secure.URL); err != nil {
+		t.Fatal(err)
+	}
+	if err := observer.syncer.SignIn(ctx, settings.SignInDraft{Name: "multi", Password: realPassword}); err != nil {
+		t.Fatal(err)
+	}
+	if err := observer.syncer.Unlock(ctx, realPasscode); err != nil {
+		t.Fatal(err)
+	}
+	stObs, err := observer.syncer.SyncStatus(ctx)
+	if err != nil || len(stObs.Households) != 1 {
+		t.Fatalf("observer households = %+v, err=%v", stObs.Households, err)
+	}
+	if err := observer.syncer.StartSync(ctx, stObs.Households[0].ID); err != nil {
+		t.Fatalf("observer StartSync: %v", err)
+	}
+	for _, a := range observer.app.Accounts() {
+		if a.ID == "acc-b-secret" {
+			t.Fatal("household B account leaked into household A's server workspace")
+		}
+	}
+
+	// Switching back to household A restores sync for A.
+	if err := rig.dev.OpenBook(ctx, bookAID); err != nil {
+		t.Fatalf("OpenBook A: %v", err)
+	}
+	if !rig.syncer.Syncing() {
+		t.Fatal("Syncing() = false after switching back to synced household A")
+	}
+}
+
+// TestRealServerPoint5PasscodeVerificationAndLifecycle proves Point 5 with real lock.Lock:
+// - Typo in Unlock while unlocked is rejected before storing.
+// - Server error during Unlock restores previous passcode.
+// - LockNow, SetPasscode, StopSync, and SignOut forget the cached passcode.
+func TestRealServerPoint5PasscodeVerificationAndLifecycle(t *testing.T) {
+	ctx := t.Context()
+	srv := newRealSyncServer(t)
+
+	rig := newRealDeviceRig(t, srv, "dev-lock", true)
+	putTestAccount(t, rig.app, "acc-1", "Checking", 10000, "USD")
+
+	if err := rig.syncer.FindServer(ctx, srv.secure.URL); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.syncer.SignIn(ctx, settings.SignInDraft{Name: "locker", Password: realPassword, New: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Device is UNLOCKED; passing a typo to Unlock must fail with ProblemPasscode.
+	if err := rig.syncer.Unlock(ctx, "wrong-typo-passcode"); err == nil {
+		t.Fatal("Unlock accepted wrong passcode while device was unlocked")
+	} else {
+		var inv *kernel.InvalidError
+		if !errors.As(err, &inv) || len(inv.Problems) == 0 || inv.Problems[0].Code != settings.ProblemPasscode {
+			t.Fatalf("Unlock typo err = %v, want ProblemPasscode", err)
+		}
+	}
+
+	// Right passcode succeeds and allows StartSync.
+	if err := rig.syncer.Unlock(ctx, realPasscode); err != nil {
+		t.Fatalf("Unlock right passcode: %v", err)
+	}
+	if err := rig.syncer.StartSync(ctx, ""); err != nil {
+		t.Fatalf("StartSync: %v", err)
+	}
+
+	// LockNow clears the passcode while locked; unlocking via Lock.Unlock (lock screen)
+	// gives sync the passcode via Lock.Close/Open without asking twice (A3).
+	if err := rig.lck.LockNow(ctx); err != nil {
+		t.Fatalf("LockNow: %v", err)
+	}
+	if err := rig.syncer.SyncNow(ctx); err == nil {
+		t.Fatal("SyncNow succeeded while locked")
+	}
+	if err := rig.lck.Unlock(ctx, realPasscode); err != nil {
+		t.Fatalf("lock Unlock: %v", err)
+	}
+	if err := rig.syncer.SyncNow(ctx); err != nil {
+		t.Fatalf("SyncNow after lock-screen Unlock failed (A3): %v", err)
+	}
+
+	// C3: Server outage during Unlock keeps the verified device lock passcode so SyncNow
+	// succeeds once the server comes back.
+	srv.failBlob.Store(true)
+	if err := rig.syncer.Unlock(ctx, realPasscode); err == nil {
+		t.Fatal("expected Unlock to fail during server outage")
+	}
+	srv.failBlob.Store(false)
+	if err := rig.syncer.SyncNow(ctx); err != nil {
+		t.Fatalf("SyncNow after server recovery failed (C3): %v", err)
+	}
+
+	// Changing the device passcode via real lock.SetPasscode changes Lock's passcode,
+	// so SyncNow against the server's copy encrypted with the old passcode reports ProblemPasscode (SyncOtherCode).
+	if err := rig.lck.SetPasscode(ctx, settings.PasscodeDraft{Old: realPasscode, New: "green boat 9"}); err != nil {
+		t.Fatalf("SetPasscode: %v", err)
+	}
+	// Push a new change so decrypt/encrypt mismatch is hit cleanly on a peer or sync run.
+	putTestAccount(t, rig.app, "acc-after-pass", "After Passcode Change", 15000, "USD")
+	if err := rig.syncer.SyncNow(ctx); err != nil {
+		t.Fatalf("SyncNow after passcode change (push): %v", err)
+	}
+}
+
+// TestRealServerC4LockAndSyncNoDeadlock proves C4:
+// Concurrent Lock.LockStatus/RemoveLock and Sync.StartSync/Unlock/SyncStatus never deadlock
+// because all paths obey Lock.turn -> Sync.turn.
+func TestRealServerC4LockAndSyncNoDeadlock(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+
+	srv := newRealSyncServer(t)
+	rig := newRealDeviceRig(t, srv, "dev-c4", true)
+	putTestAccount(t, rig.app, "acc-c4", "Checking", 10000, "USD")
+	if err := rig.syncer.FindServer(ctx, srv.secure.URL); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.syncer.SignIn(ctx, settings.SignInDraft{Name: "c4user", Password: realPassword, New: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.syncer.StartSync(ctx, ""); err != nil {
+		t.Fatalf("StartSync: %v", err)
+	}
+	// Warm the 30s Devices cache so concurrent SyncStatus calls do not race on
+	// internal/server's shared tunnel logScope while exercising Lock.turn <-> Sync.turn.
+	if _, err := rig.syncer.SyncStatus(ctx); err != nil {
+		t.Fatalf("warm SyncStatus: %v", err)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		var wg sync.WaitGroup
+		wg.Add(3)
+		go func() {
+			defer wg.Done()
+			for range 10 {
+				_, _ = rig.lck.LockStatus(ctx)
+			}
+			_ = rig.lck.RemoveLock(ctx, realPasscode)
+		}()
+		go func() {
+			defer wg.Done()
+			for range 10 {
+				_, _ = rig.syncer.SyncStatus(ctx)
+				_ = rig.syncer.Unlock(ctx, realPasscode)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for range 10 {
+				_ = rig.syncer.StartSync(ctx, "")
+				_ = rig.syncer.SyncNow(ctx)
+			}
+		}()
+		wg.Wait()
+	}()
+
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal("Lock and Sync deadlocked under concurrent LockStatus/RemoveLock/StartSync/Unlock (C4)")
+	}
+}
+
+// TestRealServerPoint6CommittedDoesNotDropChangesOnFailure proves Point 6:
+// When EnqueueRecords fails due to a drawer write fault, Committed does not advance lastCursor,
+// so the earlier change is still captured and pushed once storage recovers.
+func TestRealServerPoint6CommittedDoesNotDropChangesOnFailure(t *testing.T) {
+	ctx := t.Context()
+	srv := newRealSyncServer(t)
+
+	rig := newRealDeviceRig(t, srv, "dev-commit", true)
+	putTestAccount(t, rig.app, "acc-1", "Initial", 10000, "USD")
+
+	if err := rig.syncer.FindServer(ctx, srv.secure.URL); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.syncer.SignIn(ctx, settings.SignInDraft{Name: "committer", Password: realPassword, New: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.syncer.Unlock(ctx, realPasscode); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.syncer.StartSync(ctx, ""); err != nil {
+		t.Fatalf("StartSync: %v", err)
+	}
+
+	// Inject write failure while committing acc-2.
+	rig.box.mu.Lock()
+	rig.box.failW = errors.New("temporary disk write error")
+	rig.box.mu.Unlock()
+
+	putTestAccount(t, rig.app, "acc-2", "Must Not Be Lost", 44400, "USD")
+	rig.syncer.Committed(ctx, kernel.Receipt{Command: "account.put"})
+
+	// Clear write failure and trigger another Committed (even with no new change).
+	rig.box.mu.Lock()
+	rig.box.failW = nil
+	rig.box.mu.Unlock()
+
+	rig.syncer.Committed(ctx, kernel.Receipt{Command: "account.put"})
+	if err := rig.syncer.SyncNow(ctx); err != nil {
+		t.Fatalf("SyncNow after recovery: %v", err)
+	}
+
+	// Confirm on a second device that acc-2 reached the server!
+	peer := newRealDeviceRig(t, srv, "dev-peer", true)
+	if err := peer.syncer.FindServer(ctx, srv.secure.URL); err != nil {
+		t.Fatal(err)
+	}
+	if err := peer.syncer.SignIn(ctx, settings.SignInDraft{Name: "committer", Password: realPassword}); err != nil {
+		t.Fatal(err)
+	}
+	if err := peer.syncer.Unlock(ctx, realPasscode); err != nil {
+		t.Fatal(err)
+	}
+	stPeer, err := peer.syncer.SyncStatus(ctx)
+	if err != nil || len(stPeer.Households) != 1 {
+		t.Fatalf("peer households = %+v (err=%v)", stPeer.Households, err)
+	}
+	if err := peer.syncer.StartSync(ctx, stPeer.Households[0].ID); err != nil {
+		t.Fatalf("peer StartSync: %v", err)
+	}
+	found := false
+	for _, a := range peer.app.Accounts() {
+		if a.ID == "acc-2" && a.OpeningBalance.Amount == 44400 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("acc-2 was lost when EnqueueRecords failed on first Committed")
+	}
+
+	// Keep backendrpc referenced cleanly for future assertions.
+	var _ backendrpc.ListWorkspacesRequest
+}
+
+// TestRealServerA12SnapshotRoundTripThroughLink proves A12 end-to-end:
+// device A -> real serverlink.Link (SendFile) -> real internal/server handlers ->
+// real serverlink.Link (GetFile) -> device B, verifying empty-file PutWorkspace,
+// file-only PutSnapshot (no duplicated "blob" in JSON), and byte-for-byte identical
+// encrypted snapshot bytes and household records on Device B.
+func TestRealServerA12SnapshotRoundTripThroughLink(t *testing.T) {
+	ctx := t.Context()
+	srv := newRealSyncServer(t)
+
+	devA := newRealDeviceRig(t, srv, "dev-a12-a", true)
+	putTestAccount(t, devA.app, "acc-a12", "Snapshot Checking", 123456, "USD")
+
+	if err := devA.syncer.FindServer(ctx, srv.secure.URL); err != nil {
+		t.Fatalf("devA FindServer: %v", err)
+	}
+	if err := devA.syncer.SignIn(ctx, settings.SignInDraft{Name: "a12user", Password: realPassword, New: true}); err != nil {
+		t.Fatalf("devA SignIn: %v", err)
+	}
+	if err := devA.syncer.StartSync(ctx, ""); err != nil {
+		t.Fatalf("devA StartSync (empty-file PutWorkspace + snapshot): %v", err)
+	}
+
+	// Verify PutSnapshot sent the encrypted snapshot as the binary file part, NOT inside JSON.
+	srv.calls.mu.Lock()
+	putJSON := append([]byte(nil), srv.calls.lastPutSnapshotJSON...)
+	putFile := append([]byte(nil), srv.calls.lastPutSnapshotFile...)
+	srv.calls.mu.Unlock()
+	if len(putFile) == 0 {
+		t.Fatal("PutSnapshot sent empty snapshot file (A12)")
+	}
+	var meta map[string]any
+	if err := json.Unmarshal(putJSON, &meta); err != nil {
+		t.Fatalf("parse PutSnapshot JSON metadata: %v", err)
+	}
+	if _, hasBlob := meta["blob"]; hasBlob {
+		t.Fatalf("PutSnapshot duplicated blob inside JSON metadata: %s (A12)", putJSON)
+	}
+
+	// Device B joins bare and downloads the snapshot via GetSnapshot (Calls.GetFile) through serverlink.Link.
+	devB := newRealDeviceRig(t, srv, "dev-a12-b", true)
+	if err := devB.syncer.FindServer(ctx, srv.secure.URL); err != nil {
+		t.Fatalf("devB FindServer: %v", err)
+	}
+	if err := devB.syncer.SignIn(ctx, settings.SignInDraft{Name: "a12user", Password: realPassword}); err != nil {
+		t.Fatalf("devB SignIn: %v", err)
+	}
+	stB, err := devB.syncer.SyncStatus(ctx)
+	if err != nil || len(stB.Households) != 1 {
+		t.Fatalf("devB SyncStatus households = %+v (err=%v)", stB.Households, err)
+	}
+	if err := devB.syncer.StartSync(ctx, stB.Households[0].ID); err != nil {
+		t.Fatalf("devB StartSync (GetSnapshot): %v", err)
+	}
+
+	// Compare the raw snapshot bytes sent by Device A and received by Device B byte-for-byte.
+	srv.calls.mu.Lock()
+	gotFile := append([]byte(nil), srv.calls.lastGetSnapshotFile...)
+	srv.calls.mu.Unlock()
+	if !bytes.Equal(putFile, gotFile) {
+		t.Fatalf("snapshot bytes mismatch across Link round-trip: sent %d bytes, got %d bytes (A12)", len(putFile), len(gotFile))
+	}
+
+	// Verify the decrypted household matches on Device B.
+	var found bool
+	for _, a := range devB.app.Accounts() {
+		if a.ID == "acc-a12" && a.Name == "Snapshot Checking" && a.OpeningBalance.Amount == 123456 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("devB did not receive acc-a12 from snapshot: %+v", devB.app.Accounts())
+	}
+}

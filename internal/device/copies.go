@@ -76,13 +76,17 @@ func (k *keeping) add(book workspace.Workspace, ds store.Dataset, open bool) err
 	if contentsOf(ds).bare {
 		return nil
 	}
+	return k.addSide(book, ds, k.why, open)
+}
+
+func (k *keeping) addSide(book workspace.Workspace, ds store.Dataset, why settings.CopyWhy, open bool) error {
 	raw, err := store.Export(ds)
 	if err != nil {
 		return fmt.Errorf("keep a copy: %w", err)
 	}
 	made := entry{
-		Checkpoint: checkpoint.Checkpoint{ID: newID(), At: k.d.app.ClockNow(), Label: string(k.why), Size: len(raw)},
-		BookID:     book.ID, Book: book.Name, Color: book.Color, Why: k.why,
+		Checkpoint: checkpoint.Checkpoint{ID: newID(), At: k.d.app.ClockNow(), Label: string(why), Size: len(raw)},
+		BookID:     book.ID, Book: book.Name, Color: book.Color, Why: why,
 	}
 	if k.raw == nil {
 		k.raw = make(map[string]string)
@@ -92,6 +96,37 @@ func (k *keeping) add(book workspace.Workspace, ds store.Dataset, open bool) err
 		k.main = made.ID
 	}
 	return nil
+}
+
+// KeepSyncCopies saves both sides of a sync conflict (this device's household and the server's copy)
+// atomically so a person can inspect or restore either copy later from Settings -> Data.
+func (d *Device) KeepSyncCopies(ctx context.Context, localJSON, serverJSON []byte) error {
+	localDS, err := store.Import(localJSON)
+	if err != nil {
+		return fmt.Errorf("read local sync copy: %w", err)
+	}
+	serverDS, err := store.Import(serverJSON)
+	if err != nil {
+		return fmt.Errorf("read server sync copy: %w", err)
+	}
+	return d.do(ctx, "keepSyncCopies", func() error {
+		books, err := d.books()
+		if err != nil {
+			return err
+		}
+		open, _ := books.Active()
+		values, keep := make(map[string]string), keeping{d: d, why: settings.CopyConflict}
+		if err := keep.addSide(open, localDS, settings.CopyConflict, true); err != nil {
+			return err
+		}
+		if err := keep.addSide(open, serverDS, settings.CopyServer, false); err != nil {
+			return err
+		}
+		if err := keep.into(values); err != nil {
+			return err
+		}
+		return d.save(values)
+	})
 }
 
 // into adds the copies to what a command saves. The oldest make room, but none of this command.

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
@@ -29,15 +31,22 @@ const (
 // last time. An error that a person can do something about is a kernel.InvalidError with
 // settings.ProblemNoRoom, ProblemRefused or ProblemElsewhere, and the next Save tries again.
 //
+// When Options.KeepUnsent is set and sync is active for the open household, the outbound changes
+// since the previous save are written in the same atomic Drawer.Set call as the household itself.
+//
 // What is saved is released from the store's journal of changes. Whoever reads the journal later from
 // an earlier place gets store.ErrCaptureExpired and has to read everything.
 //
-// When the Drawer is a Recorder, only the changes are written, unless it asks for the whole household.
+// When the Drawer is a Recorder, only the changes are written, unless it asks for the whole household
+// or sync needs to write an unsent batch atomically alongside the household.
 func (d *Device) Save(ctx context.Context) (bool, error) {
 	if done, wrote, err := d.saveChanges(ctx); done || err != nil {
 		return wrote, err
 	}
-	return d.keep(ctx, false, func(dataset []byte) error { return d.save(map[string]string{datasetKey: string(dataset)}) })
+	return d.keep(ctx, false, true, func(dataset []byte, values map[string]string) error {
+		values[datasetKey] = string(dataset)
+		return d.save(values)
+	})
 }
 
 // Recorder is a Drawer that can keep changes beside the household, because writing a large one takes long.
@@ -67,6 +76,21 @@ func (d *Device) saveChanges(ctx context.Context) (done, wrote bool, err error) 
 		return false, false, fmt.Errorf("save the household: %w", err)
 	}
 	if changes = store.CoalesceChanges(changes); len(changes) > 0 {
+		if d.options.KeepUnsent != nil {
+			if outbound := appstate.ChangesForOthers(changes); len(outbound) > 0 {
+				books, bErr := d.books()
+				if bErr != nil {
+					return false, false, nil
+				}
+				probe := map[string]string{}
+				release := d.options.KeepUnsent(books.ActiveID, outbound, false, probe)
+				release()
+				if len(probe) > 0 {
+					// Sync is active for this book: write household + UnsentBook atomically in keep().
+					return false, false, nil
+				}
+			}
+		}
 		if wrote, err = to.Add(changes); err != nil || !wrote {
 			return false, false, refused(err)
 		}
@@ -83,11 +107,11 @@ func (d *Device) Hand(ctx context.Context, write func(dataset []byte) error) err
 	if write == nil {
 		return errors.New("device: nobody takes the household")
 	}
-	_, err := d.keep(ctx, true, write)
+	_, err := d.keep(ctx, true, false, func(dataset []byte, _ map[string]string) error { return write(dataset) })
 	return err
 }
 
-func (d *Device) keep(ctx context.Context, anyway bool, write func(dataset []byte) error) (bool, error) {
+func (d *Device) keep(ctx context.Context, anyway, recordUnsent bool, write func(dataset []byte, values map[string]string) error) (bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -102,6 +126,19 @@ func (d *Device) keep(ctx context.Context, anyway bool, write func(dataset []byt
 	if through == d.savedThrough && !anyway {
 		return false, nil
 	}
+	values := make(map[string]string, 2)
+	if recordUnsent && d.options.KeepUnsent != nil {
+		changes, whole, capErr := d.captureUnsent(through)
+		if capErr != nil {
+			return false, capErr
+		}
+		books, bErr := d.books()
+		if bErr != nil {
+			return false, bErr
+		}
+		release := d.options.KeepUnsent(books.ActiveID, changes, whole, values)
+		defer release()
+	}
 	ds, err := d.open()
 	if err != nil {
 		return false, err
@@ -110,9 +147,129 @@ func (d *Device) keep(ctx context.Context, anyway bool, write func(dataset []byt
 	if err != nil {
 		return false, fmt.Errorf("save the household: %w", err)
 	}
-	if err := write(raw); err != nil {
+	if err := write(raw, values); err != nil {
 		return false, err
 	}
 	d.release(ctx, through)
 	return true, nil
+}
+
+// captureUnsent returns outbound household changes between d.savedThrough and through.
+// Caller must hold d.mu.
+func (d *Device) captureUnsent(through uint64) ([]store.RecordChange, bool, error) {
+	if through == d.savedThrough {
+		return nil, false, nil
+	}
+	_, changes, err := d.app.Store().ChangesSince(d.savedThrough)
+	if errors.Is(err, store.ErrCaptureExpired) {
+		return nil, true, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("capture household changes: %w", err)
+	}
+	return appstate.ChangesForOthers(changes), false, nil
+}
+
+// ExportForSync exports the open household for sync only when expectedBookID is still the active
+// local household, serialized with OpenBook under d.mu.
+func (d *Device) ExportForSync(expectedBookID string) ([]byte, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	books, err := d.books()
+	if err != nil {
+		return nil, err
+	}
+	if expectedBookID != "" && books.ActiveID != expectedBookID {
+		return nil, ErrBookChanged
+	}
+	return d.app.ExportJSON()
+}
+
+// ApplySync applies received remote changes to expectedBookID and saves the resulting household
+// durably to the drawer BEFORE returning, without recording the received changes as unsent.
+// If another household is open, returns ErrBookChanged; if unsaved local changes exist or
+// checkWaiting reports pending unsent batches, returns ErrUnsaved.
+func (d *Device) ApplySync(ctx context.Context, expectedBookID string, checkWaiting func() bool, apply func() error) error {
+	if apply == nil {
+		return errors.New("device: nobody applies the sync")
+	}
+	d.mu.Lock()
+	books, err := d.books()
+	if err != nil {
+		d.mu.Unlock()
+		return err
+	}
+	if expectedBookID != "" && books.ActiveID != expectedBookID {
+		d.mu.Unlock()
+		return ErrBookChanged
+	}
+	cur, err := d.app.Store().ChangeCursor()
+	if err != nil {
+		d.mu.Unlock()
+		return err
+	}
+	if cur != d.savedThrough {
+		d.mu.Unlock()
+		return ErrUnsaved
+	}
+	if checkWaiting != nil && checkWaiting() {
+		d.mu.Unlock()
+		return ErrUnsaved
+	}
+	// Keep a rollback copy so if writing to the drawer fails, in-memory SQLite stays
+	// consistent with what is on disk.
+	beforeDS, err := d.open()
+	if err != nil {
+		d.mu.Unlock()
+		return err
+	}
+	beforeRaw, err := store.Export(beforeDS)
+	if err != nil {
+		d.mu.Unlock()
+		return fmt.Errorf("snapshot household before sync apply: %w", err)
+	}
+	if err := apply(); err != nil {
+		d.mu.Unlock()
+		return err
+	}
+	after, err := d.app.Store().ChangeCursor()
+	if err != nil {
+		_ = d.app.OpenJSON(beforeRaw)
+		if cur2, cErr := d.app.Store().ChangeCursor(); cErr == nil {
+			d.savedThrough = cur2
+		}
+		d.mu.Unlock()
+		return err
+	}
+	ds, err := d.open()
+	if err != nil {
+		_ = d.app.OpenJSON(beforeRaw)
+		if cur2, cErr := d.app.Store().ChangeCursor(); cErr == nil {
+			d.savedThrough = cur2
+		}
+		d.mu.Unlock()
+		return err
+	}
+	raw, err := store.Export(ds)
+	if err != nil {
+		_ = d.app.OpenJSON(beforeRaw)
+		if cur2, cErr := d.app.Store().ChangeCursor(); cErr == nil {
+			d.savedThrough = cur2
+		}
+		d.mu.Unlock()
+		return fmt.Errorf("export received household: %w", err)
+	}
+	if err := d.save(map[string]string{datasetKey: string(raw)}); err != nil {
+		_ = d.app.OpenJSON(beforeRaw)
+		if cur2, cErr := d.app.Store().ChangeCursor(); cErr == nil {
+			d.savedThrough = cur2
+		}
+		d.mu.Unlock()
+		return err
+	}
+	d.took(ctx, after)
+	d.mu.Unlock()
+	// Notify pages (Keeper ignores CommandFollow because the household is already saved on disk).
+	d.tell(ctx, kernel.Receipt{Command: CommandFollow, At: d.app.ClockNow(), Whole: true})
+	return nil
 }

@@ -1,0 +1,844 @@
+// SPDX-License-Identifier: MIT
+
+package websync
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/backendrpc"
+	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/device"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/connection"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/serverlink"
+	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/syncengine"
+)
+
+const maxConflictDifferences = 6
+
+func (s *Sync) Conflict(_ context.Context) (settings.Conflict, error) {
+	if err := s.syncBook(); err != nil {
+		return settings.Conflict{}, nil
+	}
+	scope, err := s.matchingScope()
+	if err != nil {
+		return settings.Conflict{}, nil
+	}
+	stored, err := (drawerStore{drawer: s.o.Drawer}).LoadConflict(scope)
+	if err != nil || stored == nil {
+		return settings.Conflict{}, err
+	}
+	return buildConflict(*stored)
+}
+
+func (s *Sync) Resolve(ctx context.Context, conflictID string, how settings.Resolution) error {
+	if err := s.requireEdit(); err != nil {
+		return err
+	}
+	s.turn.Lock()
+	defer s.turn.Unlock()
+	if err := s.syncBook(); err != nil {
+		return err
+	}
+
+	if !s.o.AllowUpload {
+		return invalid("", settings.ProblemNotHere)
+	}
+	scope, err := s.matchingScope()
+	if err != nil {
+		return err
+	}
+	stored, err := (drawerStore{drawer: s.o.Drawer}).LoadConflict(scope)
+	if err != nil {
+		return err
+	}
+	if stored == nil || stored.Checkpoint.ID != conflictID {
+		return kernel.ErrConflict
+	}
+
+	eng, _, err := s.ensureEngine()
+	if err != nil {
+		return err
+	}
+
+	s.mu.Lock()
+	bookID := s.activeBook
+	s.mu.Unlock()
+	localJSON, err := s.exportForBook(bookID)
+	if err != nil {
+		return fmt.Errorf("export local conflict copy: %w", err)
+	}
+	// Always keep both sides BEFORE applying any resolution. If Copies is nil or saving fails,
+	// refuse without changing local or server data.
+	if err := s.preserveBothSides(ctx, *stored, localJSON); err != nil {
+		return err
+	}
+	if err := s.flushUnsent(ctx, eng, scope); err != nil {
+		return err
+	}
+
+	switch how {
+	case settings.ResolveCombine:
+		_, err = eng.ResolveMerge(ctx, syncengine.PreferLocal)
+	case settings.ResolveServer:
+		err = eng.ResolveUseServer(ctx)
+	case settings.ResolveHere:
+		err = eng.ResolveKeepLocal(ctx)
+	default:
+		return invalid("how", settings.ProblemUnknown)
+	}
+	if err != nil {
+		return s.classifySyncError(err)
+	}
+	s.afterSyncRun(eng)
+	s.notify(ctx, "sync.resolve")
+	return nil
+}
+
+func (s *Sync) preserveBothSides(ctx context.Context, stored syncengine.StoredConflict, localJSON []byte) error {
+	if s.o.Copies == nil {
+		return errors.New("websync: conflict copy store is unavailable")
+	}
+	if len(localJSON) == 0 && s.o.App != nil {
+		var err error
+		localJSON, err = s.o.App.ExportJSON()
+		if err != nil {
+			return fmt.Errorf("export local conflict copy: %w", err)
+		}
+	}
+	if err := s.o.Copies.KeepSyncCopies(ctx, localJSON, stored.ServerJSON); err != nil {
+		return fmt.Errorf("keep conflict copies: %w", err)
+	}
+	return nil
+}
+
+func (s *Sync) ensureEngine() (*syncengine.Engine, conflictcheckpoint.Scope, error) {
+	scope, err := s.matchingScope()
+	if err != nil {
+		return nil, conflictcheckpoint.Scope{}, err
+	}
+	s.mu.Lock()
+	bookID := s.activeBook
+	if s.engine != nil && s.engineScope == scope && s.engineBook == bookID {
+		eng := s.engine
+		s.mu.Unlock()
+		return eng, scope, nil
+	}
+	offline := s.offline
+	s.mu.Unlock()
+
+	eng, err := syncengine.New(syncengine.Config{
+		Scope:              scope,
+		DeviceID:           s.deviceID(),
+		DeviceLabel:        s.o.DeviceLabel,
+		Now:                s.o.Now,
+		NewID:              s.o.NewID,
+		Logger:             s.o.Log,
+		ForOthers:          appstate.ChangesForOthers,
+		HouseholdForOthers: appstate.DatasetForFile,
+		OnStatus: func(snap syncengine.StatusSnapshot) {
+			s.mu.Lock()
+			s.lastStatus = snap
+			s.mu.Unlock()
+		},
+		// PreserveConflict stays nil so syncengine combines disjoint changes and pauses in
+		// PhaseConflict on overlapping edits instead of auto-overwriting the server copy.
+		// Resolve preserves both sides via device.Device.KeepSyncCopies before any resolution.
+		HasLocalDataset: func() bool {
+			return s.o.App != nil && !s.isSample()
+		},
+		LocalRevision: func() uint64 {
+			if s.o.App == nil {
+				return ^uint64(0)
+			}
+			return s.o.App.Rev()
+		},
+	}, rpcTransport{s: s}, passcodeCipher{s: s}, localAdapter{s: s, bookID: bookID, scope: scope}, drawerStore{drawer: s.o.Drawer})
+	if err != nil {
+		return nil, conflictcheckpoint.Scope{}, err
+	}
+	if offline {
+		eng.NotifyOffline()
+	}
+	s.mu.Lock()
+	s.engine = eng
+	s.engineScope = scope
+	s.engineBook = bookID
+	s.mu.Unlock()
+	return eng, scope, nil
+}
+
+func (s *Sync) exportForBook(expectedBookID string) ([]byte, error) {
+	if s.o.Household != nil {
+		return s.o.Household.ExportForSync(expectedBookID)
+	}
+	if s.o.App == nil {
+		return nil, errors.New("websync: app state unavailable")
+	}
+	if expectedBookID != "" {
+		curBook, err := s.activeBookIDStrict()
+		if err != nil {
+			return nil, err
+		}
+		if curBook != expectedBookID {
+			return nil, device.ErrBookChanged
+		}
+	}
+	return s.o.App.ExportJSON()
+}
+
+func (s *Sync) exportForScope(scope conflictcheckpoint.Scope) ([]byte, error) {
+	s.mu.Lock()
+	bookID := s.activeBook
+	st := s.persisted
+	s.mu.Unlock()
+	if st.Server.ID != scope.ServerID || st.AccountID != scope.AccountID || st.WorkspaceID != scope.WorkspaceID {
+		return nil, device.ErrBookChanged
+	}
+	return s.exportForBook(bookID)
+}
+
+// rpcTransport implements syncengine.Transport via serverlink.Calls through connection.Door.
+// Viewers (CanEdit() == false) may read remote changes but never publish to the server.
+type rpcTransport struct{ s *Sync }
+
+func (t rpcTransport) who() (connection.Who, error) {
+	who := t.s.o.Tab.Who()
+	if who == (connection.Who{}) {
+		return connection.Who{}, syncengine.ErrIdentityUnknown
+	}
+	return who, nil
+}
+
+func (t rpcTransport) AppendChanges(ctx context.Context, req backendrpc.AppendChangesRequest) (backendrpc.AppendChangesResponse, error) {
+	if !t.s.canEdit() {
+		return backendrpc.AppendChangesResponse{}, kernel.ErrForbidden
+	}
+	who, err := t.who()
+	if err != nil {
+		return backendrpc.AppendChangesResponse{}, err
+	}
+	var resp backendrpc.AppendChangesResponse
+	err = (serverlink.Calls{Door: t.s.o.Tab}).Invoke(ctx, who, backendrpc.MethodBlobSyncAppendChanges, req, &resp)
+	return resp, err
+}
+
+func (t rpcTransport) ListChanges(ctx context.Context, req backendrpc.ListChangesRequest) (backendrpc.ListChangesResponse, error) {
+	who, err := t.who()
+	if err != nil {
+		return backendrpc.ListChangesResponse{}, err
+	}
+	var resp backendrpc.ListChangesResponse
+	err = (serverlink.Calls{Door: t.s.o.Tab}).Invoke(ctx, who, backendrpc.MethodBlobSyncListChanges, req, &resp)
+	return resp, err
+}
+
+func (t rpcTransport) PutSnapshot(ctx context.Context, req backendrpc.PutSnapshotRequest) (backendrpc.PutSnapshotResponse, error) {
+	if !t.s.canEdit() {
+		return backendrpc.PutSnapshotResponse{Accepted: false}, nil
+	}
+	who, err := t.who()
+	if err != nil {
+		return backendrpc.PutSnapshotResponse{}, err
+	}
+	meta := struct {
+		Workspace string `json:"workspace"`
+		CoversSeq int64  `json:"coversSeq"`
+	}{
+		Workspace: req.Workspace,
+		CoversSeq: req.CoversSeq,
+	}
+	var resp backendrpc.PutSnapshotResponse
+	err = (serverlink.Calls{Door: t.s.o.Tab}).SendFile(ctx, who, backendrpc.MethodBlobSyncPutSnapshot, meta, req.Blob, &resp)
+	return resp, err
+}
+
+func (t rpcTransport) GetSnapshot(ctx context.Context, req backendrpc.GetSnapshotRequest) (backendrpc.GetSnapshotResponse, error) {
+	who, err := t.who()
+	if err != nil {
+		return backendrpc.GetSnapshotResponse{}, err
+	}
+	var resp backendrpc.GetSnapshotResponse
+	blob, err := (serverlink.Calls{Door: t.s.o.Tab}).GetFile(ctx, who, backendrpc.MethodBlobSyncGetSnapshot, req, &resp)
+	if err != nil {
+		return backendrpc.GetSnapshotResponse{}, err
+	}
+	resp.Blob = blob
+	return resp, nil
+}
+
+// passcodeCipher implements syncengine.Cipher. When the device lock itself holds the unlocked
+// passcode (LockCloser), sync uses Lock.Close and Lock.Open directly without asking again (A3).
+// When the server copy uses a different passcode, s.passcode overrides it.
+type passcodeCipher struct{ s *Sync }
+
+func (c passcodeCipher) Ready() error {
+	if c.s.o.Cipher == nil && c.s.o.Lock == nil {
+		return syncengine.ErrDataProtectionRequired
+	}
+	if c.s.lockLocked() {
+		return syncengine.ErrDatasetLocked
+	}
+	c.s.mu.Lock()
+	code := c.s.passcode
+	c.s.mu.Unlock()
+	if code != "" {
+		if c.s.o.Cipher == nil {
+			return syncengine.ErrDataProtectionRequired
+		}
+		return nil
+	}
+	if lc, ok := c.s.o.Lock.(LockCloser); ok && lc.HasPasscode() {
+		return nil
+	}
+	return syncengine.ErrDatasetLocked
+}
+
+func (c passcodeCipher) Encrypt(_ context.Context, plain []byte) ([]byte, error) {
+	if err := c.Ready(); err != nil {
+		return nil, err
+	}
+	c.s.mu.Lock()
+	code := c.s.passcode
+	c.s.mu.Unlock()
+	if code != "" {
+		return c.s.o.Cipher.Close(plain, code)
+	}
+	if lc, ok := c.s.o.Lock.(LockCloser); ok {
+		return lc.Close(plain)
+	}
+	return nil, syncengine.ErrDatasetLocked
+}
+
+func (c passcodeCipher) Decrypt(_ context.Context, ciphertext []byte) ([]byte, error) {
+	if c.s.o.Cipher == nil && c.s.o.Lock == nil {
+		return nil, syncengine.ErrDataProtectionRequired
+	}
+	if c.s.lockLocked() {
+		return nil, syncengine.ErrDatasetLocked
+	}
+	c.s.mu.Lock()
+	code := c.s.passcode
+	c.s.mu.Unlock()
+	if code != "" {
+		if c.s.o.Cipher == nil {
+			return nil, syncengine.ErrDataProtectionRequired
+		}
+		plain, err := c.s.o.Cipher.Open(ciphertext, code)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", syncengine.ErrWrongPasscode, err)
+		}
+		return plain, nil
+	}
+	if c.s.o.Lock != nil {
+		plain, err := c.s.o.Lock.Open(ciphertext)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", syncengine.ErrWrongPasscode, err)
+		}
+		return plain, nil
+	}
+	return nil, syncengine.ErrDatasetLocked
+}
+
+// localAdapter implements syncengine.LocalDataset bound to one local household bookID (A7).
+// It never acquires Sync.turn or Engine.opMu (A1), persists received changes before returning
+// so the engine cursor never moves ahead of disk (A4), and refuses if another household is open
+// or if unsaved/unsent local changes arrived while syncing (A7, A10).
+type localAdapter struct {
+	s      *Sync
+	bookID string
+	scope  conflictcheckpoint.Scope
+}
+
+func (l localAdapter) ExportRedactedJSON() ([]byte, error) {
+	return l.s.exportForBook(l.bookID)
+}
+
+func (l localAdapter) apply(fn func() error) error {
+	if l.s.o.App == nil {
+		return errors.New("websync: app state unavailable")
+	}
+	ctx := context.Background()
+	waiting := func() bool {
+		return l.s.canEdit() && l.s.unsent.Waits(l.scope)
+	}
+	if l.s.o.Household != nil {
+		run := func() error {
+			err := l.s.o.Household.ApplySync(ctx, l.bookID, waiting, fn)
+			if errors.Is(err, device.ErrUnsaved) {
+				return syncengine.ErrLocalWaiting
+			}
+			return err
+		}
+		if l.s.o.Alone != nil {
+			err := l.s.o.Alone(ctx, run)
+			if errors.Is(err, device.ErrUnsaved) {
+				return syncengine.ErrLocalWaiting
+			}
+			return err
+		}
+		return run()
+	}
+
+	// Fallback path when no device.Device is wired (standalone unit tests).
+	if l.bookID != "" {
+		curBook, err := l.s.activeBookIDStrict()
+		if err != nil {
+			return err
+		}
+		if curBook != l.bookID {
+			return device.ErrBookChanged
+		}
+	}
+	if waiting() {
+		return syncengine.ErrLocalWaiting
+	}
+	// Check if a local edit happened in the fallback store since the last capture.
+	if l.s.canEdit() {
+		l.s.mu.Lock()
+		prev := l.s.fallbackCur
+		l.s.mu.Unlock()
+		if cur, err := l.s.o.App.Store().ChangeCursor(); err == nil && cur != prev {
+			if _, ch, cErr := l.s.o.App.Store().ChangesSince(prev); cErr != nil || len(appstate.ChangesForOthers(ch)) > 0 {
+				return syncengine.ErrLocalWaiting
+			}
+		}
+	}
+	if err := fn(); err != nil {
+		return err
+	}
+	if after, err := l.s.o.App.Store().ChangeCursor(); err == nil {
+		l.s.mu.Lock()
+		l.s.fallbackCur = after
+		l.s.mu.Unlock()
+	}
+	return nil
+}
+
+func (l localAdapter) ApplyRemoteChanges(changes []store.RecordChange, units currency.Units) error {
+	return l.apply(func() error {
+		return l.s.o.App.SaveChangesOfOthers(changes, units)
+	})
+}
+
+// Units returns what the household of this adapter counts its amounts in. The answer goes with changes
+// that are sent, so it is an error when another household is open, also when that one opens meanwhile.
+func (l localAdapter) Units() (currency.Units, error) {
+	if l.s.o.App == nil {
+		return nil, errors.New("websync: app state unavailable")
+	}
+	if err := l.stillOpen(); err != nil {
+		return nil, err
+	}
+	now, err := l.s.o.App.SettingsChecked()
+	if err != nil {
+		return nil, err
+	}
+	return now.TwoDecimals, l.stillOpen()
+}
+
+func (l localAdapter) stillOpen() error {
+	if l.bookID == "" {
+		return nil
+	}
+	open, err := l.s.activeBookIDStrict()
+	if err != nil {
+		return err
+	}
+	if open != l.bookID {
+		return device.ErrBookChanged
+	}
+	return nil
+}
+
+func (l localAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
+	return l.apply(func() error {
+		return l.s.o.App.ImportJSONWithBlobs(snapshotJSON)
+	})
+}
+
+// drawerStore implements syncengine.StateStore over device.Drawer.
+type drawerStore struct{ drawer device.Drawer }
+
+func scopeHash(scope conflictcheckpoint.Scope) string {
+	sum := sha256.Sum256([]byte(scope.ServerID + "\x00" + scope.AccountID + "\x00" + scope.WorkspaceID))
+	return hex.EncodeToString(sum[:12])
+}
+
+func (d drawerStore) LoadCursor(scope conflictcheckpoint.Scope) (syncengine.WorkspaceCursor, error) {
+	empty := syncengine.WorkspaceCursor{
+		ServerID:    scope.ServerID,
+		AccountID:   scope.AccountID,
+		WorkspaceID: scope.WorkspaceID,
+	}
+	raw, err := d.drawer.Get(cursorPrefix + scopeHash(scope))
+	if err != nil || raw == "" {
+		return empty, err
+	}
+	var cur syncengine.WorkspaceCursor
+	if err := json.Unmarshal([]byte(raw), &cur); err != nil {
+		return empty, err
+	}
+	cur.ServerID = scope.ServerID
+	cur.AccountID = scope.AccountID
+	cur.WorkspaceID = scope.WorkspaceID
+	return cur, nil
+}
+
+func (d drawerStore) SaveCursor(cursor syncengine.WorkspaceCursor) error {
+	raw, err := json.Marshal(cursor)
+	if err != nil {
+		return err
+	}
+	return d.drawer.Set(map[string]string{cursorPrefix + scopeHash(cursor.Scope()): string(raw)})
+}
+
+func (d drawerStore) LoadOutbox() ([]syncengine.OutboxEntry, error) {
+	raw, err := d.drawer.Get(outboxKey)
+	if err != nil || raw == "" {
+		return nil, err
+	}
+	var entries []syncengine.OutboxEntry
+	if err := json.Unmarshal([]byte(raw), &entries); err != nil {
+		return nil, err
+	}
+	return entries, nil
+}
+
+func (d drawerStore) SaveOutbox(entries []syncengine.OutboxEntry) error {
+	if len(entries) == 0 {
+		return d.drawer.Set(map[string]string{outboxKey: ""})
+	}
+	raw, err := json.Marshal(entries)
+	if err != nil {
+		return err
+	}
+	return d.drawer.Set(map[string]string{outboxKey: string(raw)})
+}
+
+// storedConflictDisk wraps syncengine.StoredConflict so LocalJSON and ServerJSON preserve their
+// exact bytes (including indentation) across JSON storage instead of being compacted by json.RawMessage.
+type storedConflictDisk struct {
+	syncengine.StoredConflict
+	LocalRaw  []byte `json:"localRaw,omitempty"`
+	ServerRaw []byte `json:"serverRaw,omitempty"`
+}
+
+func (d drawerStore) LoadConflict(scope conflictcheckpoint.Scope) (*syncengine.StoredConflict, error) {
+	raw, err := d.drawer.Get(conflictPrefix + scopeHash(scope))
+	if err != nil || raw == "" {
+		return nil, err
+	}
+	var rec storedConflictDisk
+	if err := json.Unmarshal([]byte(raw), &rec); err != nil {
+		return nil, err
+	}
+	out := rec.StoredConflict
+	if len(rec.LocalRaw) > 0 {
+		out.LocalJSON = rec.LocalRaw
+	}
+	if len(rec.ServerRaw) > 0 {
+		out.ServerJSON = rec.ServerRaw
+	}
+	return &out, nil
+}
+
+func (d drawerStore) SaveConflict(conflict syncengine.StoredConflict) error {
+	rec := storedConflictDisk{
+		StoredConflict: conflict,
+		LocalRaw:       append([]byte(nil), conflict.LocalJSON...),
+		ServerRaw:      append([]byte(nil), conflict.ServerJSON...),
+	}
+	raw, err := json.Marshal(rec)
+	if err != nil {
+		return err
+	}
+	return d.drawer.Set(map[string]string{conflictPrefix + scopeHash(conflict.Checkpoint.Scope): string(raw)})
+}
+
+func (d drawerStore) ClearConflict(scope conflictcheckpoint.Scope) error {
+	return d.drawer.Set(map[string]string{conflictPrefix + scopeHash(scope): ""})
+}
+
+type keyedDiff struct {
+	id string
+	d  settings.Difference
+}
+
+func buildConflict(stored syncengine.StoredConflict) (settings.Conflict, error) {
+	out := settings.Conflict{ID: stored.Checkpoint.ID}
+	localDS, err := store.Import(stored.LocalJSON)
+	if err != nil {
+		return settings.Conflict{}, fmt.Errorf("websync: read local conflict copy: %w", err)
+	}
+	serverDS, err := store.Import(stored.ServerJSON)
+	if err != nil {
+		return settings.Conflict{}, fmt.Errorf("websync: read server conflict copy: %w", err)
+	}
+
+	var diffs []keyedDiff
+	baseCur := cmp.Or(localDS.Settings.BaseCurrency, serverDS.Settings.BaseCurrency, "USD")
+
+	accCur := make(map[string]string, len(localDS.Accounts)+len(serverDS.Accounts))
+	for _, a := range serverDS.Accounts {
+		if c := cmp.Or(a.Currency, a.OpeningBalance.Currency); c != "" {
+			accCur[a.ID] = c
+		}
+	}
+	for _, a := range localDS.Accounts {
+		if c := cmp.Or(a.Currency, a.OpeningBalance.Currency); c != "" {
+			accCur[a.ID] = c
+		}
+	}
+	catName := make(map[string]string, len(localDS.Categories)+len(serverDS.Categories))
+	for _, c := range serverDS.Categories {
+		if c.Name != "" {
+			catName[c.ID] = c.Name
+		}
+	}
+	for _, c := range localDS.Categories {
+		if c.Name != "" {
+			catName[c.ID] = c.Name
+		}
+	}
+
+	diffs = append(diffs, diffTyped("account", localDS.Accounts, serverDS.Accounts,
+		func(a domain.Account) string { return a.ID },
+		func(a domain.Account) string { return cmp.Or(a.Name, a.ID) },
+		func(l, r domain.Account) (*money.Money, *money.Money) {
+			if l.OpeningBalance != r.OpeningBalance {
+				lh := normMoney(l.OpeningBalance, cmp.Or(l.Currency, baseCur))
+				rh := normMoney(r.OpeningBalance, cmp.Or(r.Currency, baseCur))
+				return &lh, &rh
+			}
+			return nil, nil
+		},
+	)...)
+
+	diffs = append(diffs, diffTyped("transaction", localDS.Transactions, serverDS.Transactions,
+		func(tx domain.Transaction) string { return tx.ID },
+		func(tx domain.Transaction) string { return cmp.Or(tx.Payee, tx.Desc, tx.ID) },
+		func(l, r domain.Transaction) (*money.Money, *money.Money) {
+			lCur := cmp.Or(l.Amount.Currency, accCur[l.AccountID], baseCur)
+			rCur := cmp.Or(r.Amount.Currency, accCur[r.AccountID], baseCur)
+			lh := money.New(l.Amount.Amount, lCur)
+			rh := money.New(r.Amount.Amount, rCur)
+			if lh != rh {
+				return &lh, &rh
+			}
+			return nil, nil
+		},
+	)...)
+
+	diffs = append(diffs, diffTyped("budget", localDS.Budgets, serverDS.Budgets,
+		func(b domain.Budget) string { return b.ID },
+		func(b domain.Budget) string { return cmp.Or(b.Name, catName[b.CategoryID], b.ID) },
+		func(l, r domain.Budget) (*money.Money, *money.Money) {
+			if l.Limit != r.Limit {
+				lh := normMoney(l.Limit, baseCur)
+				rh := normMoney(r.Limit, baseCur)
+				return &lh, &rh
+			}
+			return nil, nil
+		},
+	)...)
+
+	diffs = append(diffs, diffTyped("goal", localDS.Goals, serverDS.Goals,
+		func(g domain.Goal) string { return g.ID },
+		func(g domain.Goal) string { return cmp.Or(g.Name, g.ID) },
+		func(l, r domain.Goal) (*money.Money, *money.Money) {
+			if l.TargetAmount != r.TargetAmount {
+				lh := normMoney(l.TargetAmount, baseCur)
+				rh := normMoney(r.TargetAmount, baseCur)
+				return &lh, &rh
+			}
+			if l.CurrentAmount != r.CurrentAmount {
+				lh := normMoney(l.CurrentAmount, baseCur)
+				rh := normMoney(r.CurrentAmount, baseCur)
+				return &lh, &rh
+			}
+			return nil, nil
+		},
+	)...)
+
+	diffs = append(diffs, diffTyped("category", localDS.Categories, serverDS.Categories,
+		func(c domain.Category) string { return c.ID },
+		func(c domain.Category) string { return cmp.Or(c.Name, c.ID) },
+		nil,
+	)...)
+	diffs = append(diffs, diffTyped("member", localDS.Members, serverDS.Members,
+		func(m domain.Member) string { return m.ID },
+		func(m domain.Member) string { return cmp.Or(m.Name, m.ID) },
+		nil,
+	)...)
+
+	diffs = append(diffs, diffGeneric("recurring", localDS.Recurring, serverDS.Recurring)...)
+	diffs = append(diffs, diffGeneric("rule", localDS.Rules, serverDS.Rules)...)
+	diffs = append(diffs, diffGeneric("workflow", localDS.Workflows, serverDS.Workflows)...)
+	diffs = append(diffs, diffGeneric("task", localDS.Tasks, serverDS.Tasks)...)
+	diffs = append(diffs, diffGeneric("document", localDS.Documents, serverDS.Documents)...)
+	diffs = append(diffs, diffGeneric("file", localDS.Artifacts, serverDS.Artifacts)...)
+	diffs = append(diffs, diffGeneric("holding", localDS.Holdings, serverDS.Holdings)...)
+	diffs = append(diffs, diffGeneric("plan", localDS.Plans, serverDS.Plans)...)
+	diffs = append(diffs, diffGeneric("field", localDS.CustomFields, serverDS.CustomFields)...)
+	diffs = append(diffs, diffGeneric("formula", localDS.Formulas, serverDS.Formulas)...)
+	diffs = append(diffs, diffGeneric("shared", localDS.SharedExpenses, serverDS.SharedExpenses)...)
+	diffs = append(diffs, diffGeneric("settlement", localDS.Settlements, serverDS.Settlements)...)
+	diffs = append(diffs, diffGeneric("earmark", localDS.Earmarks, serverDS.Earmarks)...)
+	diffs = append(diffs, diffGeneric("event", localDS.Events, serverDS.Events)...)
+	diffs = append(diffs, diffGeneric("group", localDS.AccountGroups, serverDS.AccountGroups)...)
+	diffs = append(diffs, diffGeneric("sweep", localDS.SweepRules, serverDS.SweepRules)...)
+	diffs = append(diffs, diffGeneric("institution", localDS.Institutions, serverDS.Institutions)...)
+	diffs = append(diffs, diffGeneric("payee", localDS.PayeeAliases, serverDS.PayeeAliases)...)
+	diffs = append(diffs, diffGeneric("page", localDS.CustomPages, serverDS.CustomPages)...)
+
+	ls, rs := localDS.Settings, serverDS.Settings
+	ls.OpenAIKey, ls.OpenAIBaseURL = "", ""
+	rs.OpenAIKey, rs.OpenAIBaseURL = "", ""
+	if !sameMarshaled(ls, rs) {
+		diffs = append(diffs, keyedDiff{id: "settings", d: settings.Difference{Record: "setting", Name: "Household settings"}})
+	}
+
+	slices.SortFunc(diffs, func(a, b keyedDiff) int {
+		return cmp.Or(
+			cmp.Compare(a.d.Record, b.d.Record),
+			cmp.Compare(a.d.Name, b.d.Name),
+			cmp.Compare(a.id, b.id),
+		)
+	})
+	if len(diffs) > maxConflictDifferences {
+		out.More = len(diffs) - maxConflictDifferences
+		diffs = diffs[:maxConflictDifferences]
+	}
+	out.Differences = make([]settings.Difference, len(diffs))
+	for i, k := range diffs {
+		out.Differences[i] = k.d
+	}
+	return out, nil
+}
+
+func normMoney(m money.Money, fallbackCur string) money.Money {
+	if m.Currency == "" {
+		return money.New(m.Amount, fallbackCur)
+	}
+	return m
+}
+
+func sameMarshaled(a, b any) bool {
+	ab, errA := json.Marshal(a)
+	bb, errB := json.Marshal(b)
+	return errA == nil && errB == nil && bytes.Equal(ab, bb)
+}
+
+func diffTyped[T any](
+	record string,
+	localItems, serverItems []T,
+	getID func(T) string,
+	getName func(T) string,
+	getAmounts func(l, r T) (*money.Money, *money.Money),
+) []keyedDiff {
+	lMap := make(map[string]T, len(localItems))
+	for _, item := range localItems {
+		lMap[getID(item)] = item
+	}
+	rMap := make(map[string]T, len(serverItems))
+	for _, item := range serverItems {
+		rMap[getID(item)] = item
+	}
+	var out []keyedDiff
+	for id, li := range lMap {
+		ri, ok := rMap[id]
+		if !ok {
+			out = append(out, keyedDiff{id: id, d: settings.Difference{Record: record, Name: getName(li), GoneThere: true}})
+			continue
+		}
+		if !sameMarshaled(li, ri) {
+			d := settings.Difference{Record: record, Name: cmp.Or(getName(li), getName(ri), id)}
+			if getAmounts != nil {
+				d.Here, d.There = getAmounts(li, ri)
+			}
+			out = append(out, keyedDiff{id: id, d: d})
+		}
+	}
+	for id, ri := range rMap {
+		if _, ok := lMap[id]; !ok {
+			out = append(out, keyedDiff{id: id, d: settings.Difference{Record: record, Name: getName(ri), GoneHere: true}})
+		}
+	}
+	return out
+}
+
+func diffGeneric[T any](record string, localItems, serverItems []T) []keyedDiff {
+	if len(localItems) == 0 && len(serverItems) == 0 {
+		return nil
+	}
+	toMap := func(items []T) map[string]struct {
+		name string
+		raw  []byte
+	} {
+		m := make(map[string]struct {
+			name string
+			raw  []byte
+		}, len(items))
+		for _, item := range items {
+			raw, err := json.Marshal(item)
+			if err != nil {
+				continue
+			}
+			var fields map[string]any
+			if json.Unmarshal(raw, &fields) != nil {
+				continue
+			}
+			id, _ := fields["id"].(string)
+			if id == "" {
+				continue
+			}
+			name := id
+			for _, key := range []string{"name", "title", "payee", "desc", "description", "filename", "label", "key"} {
+				if v, ok := fields[key].(string); ok && v != "" {
+					name = v
+					break
+				}
+			}
+			m[id] = struct {
+				name string
+				raw  []byte
+			}{name: name, raw: raw}
+		}
+		return m
+	}
+
+	lMap := toMap(localItems)
+	rMap := toMap(serverItems)
+	var out []keyedDiff
+	for id, li := range lMap {
+		ri, ok := rMap[id]
+		if !ok {
+			out = append(out, keyedDiff{id: id, d: settings.Difference{Record: record, Name: li.name, GoneThere: true}})
+			continue
+		}
+		if !bytes.Equal(li.raw, ri.raw) {
+			out = append(out, keyedDiff{id: id, d: settings.Difference{Record: record, Name: cmp.Or(li.name, ri.name, id)}})
+		}
+	}
+	for id, ri := range rMap {
+		if _, ok := lMap[id]; !ok {
+			out = append(out, keyedDiff{id: id, d: settings.Difference{Record: record, Name: ri.name, GoneHere: true}})
+		}
+	}
+	return out
+}

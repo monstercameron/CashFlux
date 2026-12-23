@@ -127,6 +127,14 @@ func (d *Device) turnTo(books workspace.Registry, bookID string, next store.Data
 		return err
 	}
 	values := map[string]string{booksKey: encode(books.SetActive(bookID))}
+	if d.options.KeepUnsent != nil {
+		if through, cErr := d.app.Store().ChangeCursor(); cErr == nil && through != d.savedThrough {
+			if changes, whole, capErr := d.captureUnsent(through); capErr == nil {
+				release := d.options.KeepUnsent(books.ActiveID, changes, whole, values)
+				defer release()
+			}
+		}
+	}
 	if err := d.leave(books.ActiveID, here, values); err != nil {
 		return err
 	}
