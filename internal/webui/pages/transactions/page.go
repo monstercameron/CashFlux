@@ -60,6 +60,8 @@ type sheet struct {
 	// noAccount says that there is no account in use yet, which every transaction needs. It is looked up
 	// only while there is no transaction either.
 	noAccount bool
+	// saved are the words of the saved view that the address named by its id.
+	saved map[string]string
 	// forSome says that a row on screen names whom it is for, so that the list has a column for it.
 	forSome bool
 }
@@ -79,6 +81,7 @@ func New(area transactions.API, files Receipts, home Home) router.PageFunc {
 		p.opened = design.ReadBy(ctx, p.asked, p.record)
 		p.pinned = p.pinnedViews(ctx)
 		p.phone = observers.MatchMedia(ctx, ds.BelowMD)
+		p.spellOut(ctx)
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{
 				Keys: map[string]func(){design.KeyAdd: func() {
@@ -120,7 +123,14 @@ func New(area transactions.API, files Receipts, home Home) router.PageFunc {
 func (p *ledger) read(ctx context.Context, asked look) (sheet, error) {
 	out, view := sheet{look: asked}, asked.view()
 	var err error
-	if words := asked.values(); words.Get(minKey)+words.Get(maxKey) != "" {
+	switch words := asked.values(); {
+	case words.Get(savedKey) != "":
+		if view, out.saved, err = p.savedView(ctx, words.Get(savedKey), several(words[design.MemberKey])); err != nil {
+			return out, err
+		}
+		asked = lookOf(out.saved)
+		out.look = asked
+	case words.Get(minKey)+words.Get(maxKey) != "":
 		// How much "100" is depends on the household's currency, which a link asks for before the page
 		// has it.
 		code, _ := p.currency.Load().(string)

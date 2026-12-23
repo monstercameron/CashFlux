@@ -66,7 +66,7 @@ var (
 		design.SearchKey, accountKey, categoryKey, design.MemberKey, budgetKey, eventKey, tagKey, shopKey,
 		bankKey, kindKey, documentKey, flowKey, stateKey, sourceKey, minKey, maxKey,
 	}
-	lookKeys = append(slices.Concat(timeKeys, filterKeys), reviewKey, viewKey, byKey, dayKey, showKey)
+	lookKeys = append(slices.Concat(timeKeys, filterKeys), reviewKey, viewKey, byKey, dayKey, showKey, savedKey)
 
 	flows  = []transactions.Flow{transactions.In, transactions.Out, transactions.Moved, transactions.Correction}
 	states = []transactions.State{
