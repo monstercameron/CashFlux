@@ -25,10 +25,8 @@ const sessionDeviceBindingCookie = "cashflux_device_binding"
 const oauthIDTokenClockSkew = 5 * time.Minute
 
 // oauthHTTPClient bounds every outbound OAuth provider call (token exchange, userinfo)
-// with an explicit timeout. http.DefaultClient has no timeout, so a slow or hung
-// provider could pin the request goroutine for as long as the transport allowed; the
-// callback flow is unauthenticated, so that is a cheap way to tie up server workers.
-var oauthHTTPClient = &http.Client{Timeout: 15 * time.Second}
+// with an explicit timeout, so that a hung provider cannot pin the request goroutine.
+var oauthHTTPClient = newOutboundClient(15 * time.Second)
 
 type oauthStateData struct {
 	State           string
@@ -145,7 +143,7 @@ func handleOAuthCallback(cfg Config, store *Store) http.HandlerFunc {
 		}
 		token, err := exchangeOAuthCode(r, providerName, provider, code, stateData.Verifier)
 		if err != nil {
-			writeErrorJSON(w, ErrorReasonUpstreamUnavailable, err.Error())
+			writeErrorJSON(w, ErrorReasonUpstreamUnavailable, whyNoAnswer(err, saysNotSignedIn, err.Error()))
 			return
 		}
 		if err := validateOAuthIDToken(providerName, provider, token.IDToken, stateData.Nonce); err != nil {
@@ -154,7 +152,7 @@ func handleOAuthCallback(cfg Config, store *Store) http.HandlerFunc {
 		}
 		user, err := fetchOAuthUser(r, providerName, provider, token.AccessToken)
 		if err != nil {
-			writeErrorJSON(w, ErrorReasonUpstreamUnavailable, err.Error())
+			writeErrorJSON(w, ErrorReasonUpstreamUnavailable, whyNoAnswer(err, saysNotSignedIn, err.Error()))
 			return
 		}
 		if store == nil {
@@ -755,7 +753,7 @@ func exchangeOAuthCode(r *http.Request, providerName string, provider OAuthProvi
 	}
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode >= 400 {
+	if resp.StatusCode >= 300 {
 		return oauthToken{}, fmt.Errorf("oauth token exchange failed with status %d", resp.StatusCode)
 	}
 	var body struct {
@@ -866,7 +864,7 @@ func fetchOAuthUser(r *http.Request, providerName string, provider OAuthProvider
 	}
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode >= 400 {
+	if resp.StatusCode >= 300 {
 		return User{}, fmt.Errorf("oauth user fetch failed with status %d", resp.StatusCode)
 	}
 	var profile struct {

@@ -171,3 +171,25 @@ func TestExtractText_EscapeSequences(t *testing.T) {
 		t.Errorf("want Hello and World in %q", text)
 	}
 }
+
+// A few kilobytes can stand for gigabytes. All streams together have a limit, and those before it are read.
+func TestStreamsThatAreTooLargeAreLeftOut(t *testing.T) {
+	bomb := append([]byte("BT (bomb) Tj ET"), make([]byte, 30<<20)...)
+	got, err := pdftext.ExtractText(buildPDF([][]byte{bomb, bomb, []byte("BT (after) Tj ET")}, true))
+	if err != nil || strings.Count(got, "bomb") != 1 || !strings.Contains(got, "after") {
+		t.Errorf("read %.40q, %v", got, err)
+	}
+}
+
+// Whatever is in a stream or in the file, it is read or refused.
+func FuzzExtractText(f *testing.F) {
+	for _, seed := range []string{
+		"BT /F1 12 Tf (Rent \\(June\\)) Tj [(A) -250 <42>] TJ ET", "BT (open", "BT [(a", "BT <4", "BT (\\", "BT (\\7) Tj ET ET BT", "%PDF stream\r\nendstream",
+	} {
+		f.Add([]byte(seed))
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		pdftext.ExtractText(append([]byte("%PDF-1.7\n"), data...))
+		pdftext.ExtractText(buildPDF([][]byte{data}, true))
+	})
+}

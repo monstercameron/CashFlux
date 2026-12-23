@@ -80,6 +80,7 @@ type Config struct {
 	AIProxyDisabled       bool
 	AIAllowedModels       []string
 	AIUpstreamTimeout     time.Duration
+	AIAnswerTimeout       time.Duration
 	AIUpstreamRetries     int
 	AIRequestMaxBytes     int64
 	AIRequestsPerDay      int64
@@ -189,7 +190,8 @@ func FromEnv() (Config, error) {
 	cfg.OpenAIBaseURL = strings.TrimSpace(os.Getenv("CASHFLUX_SERVER_OPENAI_BASE_URL"))
 	cfg.AIProxyDisabled = !envBool("CASHFLUX_SERVER_AI_PROXY_ENABLED", true)
 	cfg.AIAllowedModels = envCSV("CASHFLUX_SERVER_AI_MODELS")
-	cfg.AIUpstreamTimeout = envDuration("CASHFLUX_SERVER_AI_UPSTREAM_TIMEOUT", 45*time.Second)
+	cfg.AIUpstreamTimeout = envDuration("CASHFLUX_SERVER_AI_UPSTREAM_TIMEOUT", defaultAIUpstreamTimeout)
+	cfg.AIAnswerTimeout = envDuration("CASHFLUX_SERVER_AI_ANSWER_TIMEOUT", defaultAIAnswerTimeout)
 	cfg.AIUpstreamRetries = int(envInt64("CASHFLUX_SERVER_AI_UPSTREAM_RETRIES", 2))
 	cfg.AIRequestMaxBytes = envInt64("CASHFLUX_SERVER_AI_REQUEST_MAX_BYTES", 4<<20)
 	cfg.AIRequestsPerDay = envInt64("CASHFLUX_SERVER_AI_REQUESTS_PER_DAY", 0)
@@ -277,6 +279,9 @@ func (c Config) Validate() error {
 	}
 	if c.AIUpstreamTimeout < 0 {
 		return fmt.Errorf("server: ai upstream timeout must be non-negative")
+	}
+	if c.AIAnswerTimeout < 0 {
+		return fmt.Errorf("server: ai answer timeout must be non-negative")
 	}
 	if c.BlobMaxBytes < 0 || c.BlobIOTimeout < 0 || c.StorageMaxBytes < 0 || c.StorageWarnBytes < 0 {
 		return fmt.Errorf("server: blob limits must be non-negative")
