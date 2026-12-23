@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -61,6 +62,7 @@ type books struct {
 	ever           map[string]bool  // payments of which a person deleted an entry at some time
 	stands         map[place]string // the entry that the last file had for a line
 	steps          []string
+	stopped        int // how often saving broke off
 }
 
 func (b *books) fail(format string, args ...any) {
@@ -165,13 +167,53 @@ func (b *books) answer(f *walkedFile) {
 	f.seen = r.Stamp
 }
 
+// breaksOff gives a command while nothing can be saved, as when the browser stops in the middle of it.
+// Everything stays as it was, also what is known about the file, so the same command can be given again.
+func (b *books) breaksOff(command func() (kernel.Receipt, error)) {
+	b.Helper()
+	if b.random.IntN(3) > 0 {
+		return
+	}
+	before, stop := b.Store.Dump(), errors.New("nothing can be saved")
+	b.Store.FailCommits(stop)
+	_, err := command()
+	b.Store.FailCommits(nil)
+	b.did("saving broke off")
+	if !errors.Is(err, stop) {
+		b.fail("saving broke off, and the command says %v", err)
+	}
+	if after := b.Store.Dump(); !reflect.DeepEqual(after, before) {
+		b.fail("saving broke off, and there is\n%v\nwhere there was\n%v", after, before)
+	}
+	b.stopped++
+}
+
+// inOne gives a command and checks that all of it is one commit. With breaksOff that is everything or nothing.
+func (b *books) inOne(command func() (kernel.Receipt, error)) (kernel.Receipt, error) {
+	b.Helper()
+	commits := 0
+	var count func()
+	count = func() { commits++; b.Store.BeforeCommit(count) }
+	b.Store.BeforeCommit(count)
+	receipt, err := command()
+	b.Store.BeforeCommit(nil)
+	if commits > 1 {
+		b.fail("it took %d commits", commits)
+	}
+	return receipt, err
+}
+
 func (b *books) finish(f *walkedFile) {
 	before, r := b.entries(), b.review(f.id)
 	stamp := r.Stamp
 	if b.random.IntN(2) == 0 {
 		stamp = f.seen // what a person last looked at
 	}
-	receipt, err := b.s.Add(b.Context(), f.id, stamp)
+	add := func() (kernel.Receipt, error) { return b.s.Add(b.Context(), f.id, stamp) }
+	if r.Counts.Need == 0 && stamp == r.Stamp {
+		b.breaksOff(add)
+	}
+	receipt, err := b.inOne(add)
 	var invalid *kernel.InvalidError
 	switch {
 	case stamp != r.Stamp && errors.Is(err, kernel.ErrConflict), r.Counts.Need > 0 && errors.As(err, &invalid):
@@ -277,7 +319,9 @@ func (b *books) takeBack(f *walkedFile) {
 	if errors.As(err, &asks) {
 		b.same(before, nil)
 		how = []Changed{ChangedKeep, ChangedRemove}[b.random.IntN(2)]
-		_, err = b.s.TakeBack(b.Context(), f.id, how)
+		remove := func() (kernel.Receipt, error) { return b.s.TakeBack(b.Context(), f.id, how) }
+		b.breaksOff(remove)
+		_, err = b.inOne(remove)
 	}
 	b.did("%s: taken back (%s)", f.id, how)
 	b.must(err)
@@ -399,9 +443,9 @@ func (b *books) check() {
 }
 
 // TestAnyOrderOfImporting walks through formal/documents/Import.tla at random, with three files that
-// overlap and three payments that look the same.
+// overlap and three payments that look the same. Now and then saving breaks off, and is tried again.
 func TestAnyOrderOfImporting(t *testing.T) {
-	added, back := 0, 0
+	added, back, stopped := 0, 0, 0
 	for seed := range uint64(80) {
 		b := &books{
 			home: newHome(t), random: rand.New(rand.NewPCG(seed, 1)), files: make([]walkedFile, len(overlapping)),
@@ -414,6 +458,7 @@ func TestAnyOrderOfImporting(t *testing.T) {
 			b.step()
 			b.check()
 		}
+		stopped += b.stopped
 		for _, f := range b.files {
 			switch f.state {
 			case "done":
@@ -423,7 +468,7 @@ func TestAnyOrderOfImporting(t *testing.T) {
 			}
 		}
 	}
-	if added < 40 || back < 10 {
-		t.Errorf("only %d files were added in the end and %d taken back", added, back)
+	if added < 40 || back < 10 || stopped < 40 {
+		t.Errorf("only %d files were added in the end and %d taken back, and saving broke off %d times", added, back, stopped)
 	}
 }
