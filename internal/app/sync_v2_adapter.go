@@ -16,7 +16,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/atrest"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
-	"github.com/monstercameron/CashFlux/internal/backoff"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
 	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
@@ -587,6 +586,10 @@ func publishV2SyncStatus(snap syncengine.StatusSnapshot) {
 	if cur.LegacyConflict && cur.State == "conflict" && snap.Phase == syncstate.PhaseSynced && next.State != syncStateRebind {
 		next.State, next.Message, next.Pending, next.LegacyConflict = cur.State, cur.Message, pendingSyncCount(), true
 	}
+	// The stream found out that the person has to sign in again. A round that failed says less.
+	if cur.AuthFailed && v2WatchPace.SignInAgain() && (snap.Phase == syncstate.PhaseSyncing || snap.Phase == syncstate.PhaseError) {
+		next.AuthFailed, next.Message = true, cur.Message
+	}
 	if next.State == string(syncstate.PhaseSynced) {
 		noteSyncActivity()
 	}
@@ -718,9 +721,8 @@ func wakeV2Watch() {
 }
 
 func runV2WatchLoop(ctx context.Context, scope conflictcheckpoint.Scope, wake <-chan struct{}) {
-	attempt := 0
 	for {
-		if ctx.Err() != nil || browserstore.Locked() {
+		if !waitForWatch(ctx, &v2WatchPace, wake) || browserstore.Locked() {
 			return
 		}
 		pr := uistate.LoadPrefs().Normalize()
@@ -728,48 +730,34 @@ func runV2WatchLoop(ctx context.Context, scope conflictcheckpoint.Scope, wake <-
 			return
 		}
 		cursor, _ := (v2BrowserStateStore{}).LoadCursor(scope)
-		stream, err := openWorkerRPCStream(ctx, normalizedBackendEndpoint(pr.ServerURL), effectiveServerToken(pr),
+		stream, err := openWatchStream(ctx, normalizedBackendEndpoint(pr.ServerURL), effectiveServerToken(pr),
 			backendrpc.MethodBlobSyncWatch, backendrpc.WatchRequest{
 				Workspace: scope.WorkspaceID,
 				Since:     cursor.AppliedSeq,
 			})
-		if err != nil {
-			if isAuthError(err) && refreshAccessToken(ctx, pr) {
-				continue
-			}
-			if rpcprotocol.IsCode(err, "Unimplemented") {
-				// Older server without v2 BlobSync; stop v2 watch cleanly.
-				return
-			}
-		} else {
-			attempt = 0
+		if rpcprotocol.IsCode(err, "Unimplemented") {
+			// Older server without v2 BlobSync; stop v2 watch cleanly.
+			return
+		}
+		if err == nil {
+			healthy := time.AfterFunc(watchHealthyAfter, func() { watchWorks(&v2WatchPace) })
 			for {
 				var ev backendrpc.WatchEvent
-				recvErr := stream.Recv(&ev)
-				if recvErr != nil {
+				if err = stream.Recv(&ev); err != nil {
 					stream.Cancel()
-					if isAuthError(recvErr) && refreshAccessToken(ctx, pr) {
-						attempt = 0
-					}
 					break
 				}
+				watchWorks(&v2WatchPace)
 				if ev.Workspace == scope.WorkspaceID {
 					requestV2Sync()
 				}
 			}
+			healthy.Stop()
 		}
-		delay := backoff.Delay(attempt, 2*time.Second, 2*time.Minute)
-		attempt++
-		timer := time.NewTimer(delay)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-wake:
-			timer.Stop()
-			attempt = 0
-		case <-timer.C:
+		if ctx.Err() != nil {
+			return // ended on purpose, which is no failure
 		}
+		watchEnded(ctx, pr, &v2WatchPace, err)
 	}
 }
 
