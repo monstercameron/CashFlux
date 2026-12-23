@@ -118,7 +118,7 @@ func TestAggregatesOnlyWithholdsDetailAndExternalTools(t *testing.T) {
 		"assess_financial_plan", "account_balances", "list_budgets", "list_goals",
 		"check_goal_pace", "run_audit", "list_tasks", "list_members",
 		"list_remembered_facts", "prepare_subscription_call", "run_what_if",
-		"web_search", "fetch_webpage",
+		"add_task", "web_search", "fetch_webpage",
 	} {
 		if ToolAllowed(name, TierAggregatesOnly) {
 			t.Errorf("aggregates-only must withhold %q", name)
@@ -127,7 +127,11 @@ func TestAggregatesOnlyWithholdsDetailAndExternalTools(t *testing.T) {
 			t.Errorf("full tier should allow %q", name)
 		}
 	}
-	for _, name := range []string{"financial_summary", "spending_by_category", "spending_breakdown", "check_affordability", "list_categories", "list_report_sections", "report_section"} {
+	for _, name := range []string{
+		"financial_summary", "spending_by_category", "spending_breakdown",
+		"check_affordability", "list_categories", "list_report_sections",
+		"report_section", "build_diagnostic", "route_image", "create_category",
+	} {
 		if !ToolAllowed(name, TierAggregatesOnly) {
 			t.Errorf("aggregates-only should allow aggregate tool %q", name)
 		}
