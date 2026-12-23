@@ -140,6 +140,8 @@ func resultText(ctx context.Context, step studio.StepShown) string {
 	switch {
 	case step.Problem != nil:
 		return problemText(ctx, step.Problem)
+	case step.Waits != "":
+		return i18n.T(ctx, "web.studio.step.waits."+string(step.Waits))
 	case step.Value != nil:
 		return i18n.T(ctx, "web.studio.step.value", i18n.Str("value", valueText(ctx, *step.Value)))
 	case step.Rows >= 0 && step.Grouped:

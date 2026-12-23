@@ -277,8 +277,8 @@ for (const [name, width, height] of [["touch", 360, 740], ["mouse", 1280, 900]])
     await page.getByText(/^Gives [\d,]+ rows?\.$/).first().waitFor();
     await press(page, page.getByRole("button", { name: "Add step" }));
     await page.getByText("Step 3", { exact: true }).first().waitFor();
-    await settled(page);
-    if (!(await main(page)).includes("Choose one from the list.")) return "the new step does not say what it still needs";
+    await page.getByText("Choose what is missing to see what comes out.").first().waitFor();
+    await page.getByText("Waits for the step it starts from.").first().waitFor();
     await tall(page, `more-steps-${width}`);
     // The new step stands before the one that shows the result, and can go down and up.
     const order = async () => (await main(page)).match(/Keeps the rows that fit|Draws the result/g)?.join();

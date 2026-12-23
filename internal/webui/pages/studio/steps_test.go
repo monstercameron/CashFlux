@@ -40,7 +40,8 @@ func TestIntoSteps(t *testing.T) {
 	s.WaitFor("the same tile", has(s, "Hotel Miradouro da Senhora do Monte"))
 	s.Press("button", "Add step")
 	s.WaitFor("a third step", has(s, "Step 3"))
-	s.WaitFor("what it still needs", has(s, "Choose one from the list."))
+	s.WaitFor("what it still needs", has(s, "Choose what is missing to see what comes out."))
+	s.WaitFor("what the next one waits for", has(s, "Waits for the step it starts from."))
 	s.WaitFor("the new step before the one that shows", func() bool {
 		return strings.Index(s.Text(), "Keeps the rows that fit") < strings.Index(s.Text(), "Draws the result")
 	})

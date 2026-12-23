@@ -48,7 +48,9 @@ func (e *example) showSteps(out *studio.Shown, d studio.Draft) {
 				now.Value, now.Problem = checked.Value, checked.Problem
 			}
 		case studio.Keep:
-			if now.Rows, now.Columns = 5, before.Columns; !slices.ContainsFunc(before.Columns, func(c studio.Column) bool { return c.Name == step.Column }) {
+			if step.Column == "" {
+				now.Waits = studio.WaitsForChoice
+			} else if now.Rows, now.Columns = 5, before.Columns; !slices.ContainsFunc(before.Columns, func(c studio.Column) bool { return c.Name == step.Column }) {
 				now.Rows, now.Columns = -1, nil
 				choose("column")
 			}
@@ -59,6 +61,10 @@ func (e *example) showSteps(out *studio.Shown, d studio.Draft) {
 				now.Value = dollars(461238)
 			}
 		case studio.Show:
+			if before.Waits != "" {
+				now.Waits = studio.WaitsForStep
+				break
+			}
 			e.showStep(out, from, step, before)
 		}
 		out.Steps = append(out.Steps, now)
