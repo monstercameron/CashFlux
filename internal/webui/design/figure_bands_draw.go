@@ -62,9 +62,14 @@ func inkRules() []css.Rule {
 	return out
 }
 
-// berthRules lift the words of a mark by one or two lines.
+// berthRules lift the words of a mark by some lines.
 func berthRules(window string) []css.Rule {
-	return []css.Rule{css.AttrSel(`[data-`+window+`="1"]`, css.Decls("--berth: 1")), css.AttrSel(`[data-`+window+`="2"]`, css.Decls("--berth: 2"))}
+	var out []css.Rule
+	for line := 1; line < highest; line++ {
+		n := strconv.Itoa(line)
+		out = append(out, css.AttrSel(`[data-`+window+`="`+n+`"]`, css.Decls("--berth: "+n)))
+	}
+	return out
 }
 
 func (at berth) attr() string {

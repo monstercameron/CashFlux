@@ -252,6 +252,24 @@ func TestTheMarkedPointHasItsWordsBesideTheLine(t *testing.T) {
 	}
 }
 
+// A debt that is paid off fast runs steeply to its end. The words there stand above the line, and not on it.
+func TestTheLastWordsStandAboveASteepEnd(t *testing.T) {
+	for name, months := range map[string]int{"two years": 24, "five years": 60} {
+		var owed []int64
+		for i := range months + 1 {
+			owed = append(owed, int64(10000*(months-i)/months))
+		}
+		line := owedOver(owed...)
+		b := &bandsPicture{BandsOpts: BandsOpts{Line: rx.Const(line), Marks: rx.Const([]LineMark{{Day: line[months].Day, Text: "Done in April 2032"}})}, words: context.Background()}
+		b.line = linePicture{LineOpts: LineOpts{Line: b.days}}
+		f := b.flags(rx.Untracked())[0]
+		own := widePrint.words(f.mark.Text, f.x, f.y, f.wide.line)
+		if !f.wide.there || slices.ContainsFunc(b.strokes(rx.Untracked()), func(line []float64) bool { return widePrint.crosses(line, own) }) {
+			t.Errorf("%s: the words lie on the line, %+v", name, f.wide)
+		}
+	}
+}
+
 // On Home the days before today fall and dip on the left of the point, and the panels beside the drawing
 // make it higher. The words stand on the other side, and are left out where no side is clear.
 func TestTheWordsHideNoDip(t *testing.T) {

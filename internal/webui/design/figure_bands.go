@@ -392,6 +392,10 @@ func (p print) words(text string, x, y float64, line int) box {
 // of the others say their day when somebody points at them.
 const worded = 2
 
+// highest is how many lines above its point the words of a mark may stand to keep off the lines, see
+// berthRules. A line that falls steeply to its end runs through the first ones.
+const highest = 4
+
 // settle finds a place for the words of the marks. The last day comes first, since it is what a line
 // leads to, and then the first of the others in the order they were given. Names on the bands, rules and
 // lines are ground that the words keep off where they can.
@@ -420,7 +424,7 @@ func (p print) settle(flags []flag, ground []box, lines [][]float64) []berth {
 		full := append(slices.Clone(points), taken...)
 		at, b := p.berth(flags[i], append(slices.Clone(full), ground...), lines, 2)
 		if !at.there {
-			at, b = p.berth(flags[i], full, lines, 2)
+			at, b = p.berth(flags[i], full, lines, highest)
 		}
 		if !at.there {
 			at, b = p.berth(flags[i], full, nil, 3)
