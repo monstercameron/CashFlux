@@ -128,6 +128,8 @@ Newint
 NeedsYou[]Alert
 // Critical is how many of them are critical.
 Criticalint
+// Latest holds the alerts there are now, whatever they ask for, the newest first and ten at most.
+Latest[]Alert
 }
 type Board struct {
 // Groups are the alerts that are not hidden, the most severe first. Empty ones are left out.

@@ -406,6 +406,42 @@ func TestBellAndVisit(t *testing.T) {
 	}
 }
 
+func TestTheBellListsTheNewestAlertsFirst(t *testing.T) {
+	f, n := checked(t)
+	latest := func() []notifications.Alert {
+		b, err := n.Bell(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b.Latest
+	}
+	before := latest()
+	if len(before) == 0 || before[0].ID != call {
+		t.Fatalf("alerts of one moment do not begin with the most pressing one: %v", alertIDs(before))
+	}
+	for i := range 12 {
+		f.Clock.Set(kerneltest.Now.Add(time.Duration(i+1) * time.Hour))
+		if _, err := n.Post(t.Context(), notifications.Note{ID: fmt.Sprintf("note%d", i), Severity: notifications.Info, Title: copytext.Plain("A note")}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := latest()
+	if len(now) != 10 {
+		t.Fatalf("the bell lists %d alerts, want 10", len(now))
+	}
+	for i, alert := range now {
+		if want := kerneltest.Now.Add(time.Duration(12-i) * time.Hour); !alert.RaisedAt.Equal(want) {
+			t.Errorf("alert %d is from %v, want %v", i, alert.RaisedAt, want)
+		}
+	}
+	if _, err := n.Snooze(t.Context(), 1, now[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if after := latest(); after[0].ID != now[1].ID {
+		t.Errorf("an alert that is hidden for now is still listed: %v", alertIDs(after))
+	}
+}
+
 func TestPost(t *testing.T) {
 	f, n := checked(t)
 	note := notifications.Note{ID: "smart-digest:2026-03", Severity: notifications.Info, Title: copytext.Plain("3 things to look at"), Body: copytext.Plain("Food is up.")}

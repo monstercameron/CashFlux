@@ -3,6 +3,7 @@
 package design
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"slices"
@@ -200,6 +201,11 @@ func (p *picture) rules() []css.GlobalRule {
 			fmt.Sprintf(`%ssvg[data-sign="%s"][data-anim="special"] [data-p="%d"]`, host, p.name, i), css.Decls(decls)))
 	}
 	return out
+}
+
+// BellSign is the bell for the alerts. It swings while somebody points at its button.
+func BellSign(ctx context.Context) h.Node {
+	return glyph.Glyph(ctx, glyph.Opts{Symbol: glyph.Bell, Decorative: true, Inline: true, Anim: glyph.AnimSpecial, Trigger: glyph.OnHover})
 }
 
 // signRules are the movements of every sign the app draws.

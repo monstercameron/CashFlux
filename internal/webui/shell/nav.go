@@ -91,6 +91,12 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.nav.admin":         "Server admin",
 	"web.nav.custom":        "Your page",
 	"web.nav.own":           "Your pages",
+	"web.bell.latest":       "The newest notifications",
+	"web.bell.all":          "All notifications",
+	"web.bell.urgent":       "Urgent",
+	"web.bell.noticed":      "Noticed {day}",
+	"web.bell.empty":        "Nothing new",
+	"web.bell.empty.text":   "You read here when a bill is due, a budget runs out or a charge looks unusual.",
 	"web.person.title":      "Who is using CashFlux?",
 	"web.person.now":        "{name} is using CashFlux",
 	"web.person.current":    "Using it now",
@@ -111,6 +117,8 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.example.text":      "Example: these records are made up. The page is ready before its figures are.",
 	"web.soon.title":        "This page is being rebuilt",
 	"web.soon.text":         "It is still in the current version of CashFlux.",
+}, Plurals: map[string]i18n.PluralForms{
+	"web.bell.new": {One: "Notifications, {count} new", Other: "Notifications, {count} new"},
 }}
 
 // withOwn puts the pages people made themselves before the ones that set up the app. Without any

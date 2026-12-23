@@ -274,6 +274,8 @@ type Bell struct {
 	NeedsYou []Alert
 	// Critical is how many of them are critical.
 	Critical int
+	// Latest holds the alerts there are now, whatever they ask for, the newest first and ten at most.
+	Latest []Alert
 }
 
 // Win is something that went well.

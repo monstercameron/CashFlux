@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
+	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/pages"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -54,6 +55,8 @@ type Areas struct {
 	Household household.API // who is using the app
 	Pages     pages.API     // the pages people made themselves
 	Settings  settings.API  // the look of the app and which pages the menu has, or nil
+	// Notifications are what the bell lists. Without them it only leads to the page.
+	Notifications notifications.API
 }
 
 // Frame returns the layout that draws the shell around a page. It needs a design.Runtime in ctx.
@@ -61,7 +64,7 @@ func Frame(areas Areas) router.LayoutFunc {
 	return func(ctx context.Context, rc *router.Context, outlet h.Node) h.Node {
 		i18n.SyncDocumentLang(ctx)
 		who, own, look := newPerson(ctx, areas.Household), design.Read(ctx, areas.Pages.List), readLook(ctx, areas.Settings)
-		side := rx.New(false)
+		news, side := newBell(ctx, areas.Notifications), rx.New(false)
 		// Settings changes it, under the look of the app.
 		mode := widgets.NewModeToggle(ctx, widgets.ModeToggleOpts{})
 		wide := observers.MatchMedia(ctx, "(min-width: "+ds.Value("--fw-bp-split")+")")
@@ -77,7 +80,7 @@ func Frame(areas Areas) router.LayoutFunc {
 			h.Shortcut(design.KeyHelp, func(h.Event) { rc.Navigate("/help?view=keys") }, h.SkipEditable()),
 			widgets.AppShell(ctx, widgets.AppShellOpts{
 				Fit: widgets.FitWide, MainPadding: new(widgets.PaddingLg),
-				Header: func(ctx context.Context) h.Node { return bar(ctx, who, side, wide) },
+				Header: func(ctx context.Context) h.Node { return bar(ctx, who, news, side, wide) },
 				Side:   func(ctx context.Context) h.Node { return h.If(wide, menu(true)) },
 				Main: func(ctx context.Context) h.Node {
 					return h.Fragment(hiddenNote(ctx, look, areas.Settings), outlet)
@@ -106,7 +109,7 @@ func menuOf(ctx context.Context, own *design.Data[pages.List], look *design.Data
 	})
 }
 
-func bar(ctx context.Context, who *person, side *rx.Signal[bool], wide rx.Getter[bool]) h.Node {
+func bar(ctx context.Context, who *person, news *bell, side *rx.Signal[bool], wide rx.Getter[bool]) h.Node {
 	phone := observers.MatchMedia(ctx, ds.BelowMD)
 	return widgets.NavBar(ctx, widgets.NavBarOpts{
 		Common: kit.Common{Attrs: []h.Item{design.BarHeight(ctx)}}, Brand: kit.Msg("web.brand"), Sticky: true, Fit: widgets.FitWide,
@@ -120,10 +123,7 @@ func bar(ctx context.Context, who *person, side *rx.Signal[bool], wide rx.Getter
 					})
 				}),
 				who.button(ctx),
-				kit.Button(ctx, kit.ButtonOpts{
-					Common: kit.Common{ID: "notifications", AriaLabel: kit.Msg("web.nav.notifications")}, IconOnly: true,
-					Variant: kit.Ghost, Leading: design.IconBell.Draw, Href: "/notifications",
-				}),
+				news.button(ctx),
 			)
 		},
 	})

@@ -89,6 +89,8 @@ func layout() []css.GlobalRule {
 		css.Global(css.LayerWhen, rail+" [data-menu-button]", css.Decls("inline-size: var(--menu-tall); block-size: var(--menu-tall)")),
 		// The mark of the app stands on the line of the signs below it, and not where the widest page begins.
 		css.Global(css.LayerWhen, `:root:has(`+rail+`[data-column="true"]) header[data-sticky="true"] > div`, css.Decls("max-width: none; padding-inline-start: calc(var(--fw-space-sm) + var(--fw-border-width-accent) + var(--fw-space-xs) + (1.25rem - var(--fw-size-bar-mark)) / 2)")),
+		// The number on a button lets a press through to it (monstercameron/GoWebFrameWidgets#309).
+		css.Global(css.LayerWhen, "[data-badge-placement]:not(:has(button))", css.Decls("pointer-events: none; translate: 20% -10%")),
 		// A sign alone in its button stands in the middle of it, not on the line of words that are not there.
 		css.Global(css.LayerWhen, `:is(a, button)[data-icon="true"] svg`, css.Decls("display: block")),
 		css.Global(css.LayerWhen, rail+" button [data-area]", css.Decls("color: var(--menu-quiet, "+areaInk+")")),
@@ -132,5 +134,5 @@ func titleInBar() []css.GlobalRule {
 
 // within marks the bell while the page of notifications is shown, which has no entry in the menu.
 func within() []css.GlobalRule {
-	return []css.GlobalRule{css.Global(css.LayerWhen, `#notifications[aria-current="page"]`, css.Decls("background: var(--fw-surface); box-shadow: inset 0 calc(-1 * var(--fw-border-width-accent)) 0 var(--fw-bar-accent)"))}
+	return []css.GlobalRule{css.Global(css.LayerWhen, `#notifications[data-here="true"]`, css.Decls("background: var(--fw-surface); box-shadow: inset 0 calc(-1 * var(--fw-border-width-accent)) 0 var(--fw-bar-accent)"))}
 }

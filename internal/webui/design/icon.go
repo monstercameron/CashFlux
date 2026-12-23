@@ -21,7 +21,6 @@ const (
 	IconAdd          Icon = "M12 5v14M5 12h14"
 	IconBudgets      Icon = mostOfIt + slice
 	IconMore         Icon = "M4 7h16M4 12h16M4 17h16"
-	IconBell         Icon = "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"
 
 	// IconChevron points at what is folded. It is turned when that opens.
 	IconChevron Icon = "m9 5 7 7-7 7"
