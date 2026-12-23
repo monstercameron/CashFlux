@@ -13,9 +13,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/applock"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/backup"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
+	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 )
@@ -298,5 +300,64 @@ func TestARestoreKeepsTheConnections(t *testing.T) {
 		if c.saved == "" || strings.Contains(c.saved, "code-in-file") || !strings.Contains(c.saved, c.code) || c.code == "" && strings.Contains(c.saved, "serverToken") {
 			t.Errorf("%s: %s", name, c.saved)
 		}
+	}
+}
+
+// Whatever saves the household whole clears the changes that were saved one by one before. Left behind,
+// they made the next start say that saved data could not be read.
+func TestSavingTheHouseholdWholeLeavesNoOldChanges(t *testing.T) {
+	isolateDurableGlobals(t)
+	const passcode = "whole-save-passcode"
+	config := applock.Config{}.WithPasscode(passcode, "whole-save-salt", 0, "")
+	for name, save := range map[string]func(*testing.T, solp22Fixture){
+		"cloud settings": func(t *testing.T, fixture solp22Fixture) {
+			next := prefs.Default()
+			next.WeekStart = prefs.WeekMonday
+			if err := enc31Wait(t, func(done func(error)) { cloudCommitPreferences(fixture.atom, next, done) }); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"App Lock": func(t *testing.T, _ solp22Fixture) {
+			if err := runSecureLockTransition(passcode, config, true); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"an App Lock change finished at the next start": func(t *testing.T, _ solp22Fixture) {
+			prepared, err := prepareSecureLockTransition(passcode, config, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, _ := json.Marshal(prepared)
+			solp22Batch(t, map[string]string{secureLockTransitionKey: string(raw)}, nil)
+			if _, changed, err := recoverSecureLockTransition(); err != nil || !changed {
+				t.Fatalf("the change was not finished: %v, %v", changed, err)
+			}
+		},
+		"restore": func(t *testing.T, _ solp22Fixture) {
+			reloads := onReload(t)
+			copies(t, nil)
+			replacing(t)["restore"]()
+			select {
+			case <-reloads:
+			case <-time.After(30 * time.Second):
+				t.Fatal("the page was not reloaded")
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fixture := solp22Journal(t)
+			withOtherWorkspace(t)
+			if len(changeRecords("solp22-workspace")) == 0 {
+				t.Fatal("no change was saved by itself, so this test shows nothing")
+			}
+			save(t, fixture)
+			browserstore.Barrier()
+			if left := changeRecords("solp22-workspace"); len(left) != 0 {
+				t.Errorf("%d old changes are left", len(left))
+			}
+			if head := browserstore.GetString(datasetHeadKey); head != "" {
+				t.Errorf("the household was not saved whole: %s", head)
+			}
+		})
 	}
 }

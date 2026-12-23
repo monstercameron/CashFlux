@@ -320,6 +320,11 @@ func commitSecureLockTransition(t *secureLockTransition, journal string) error {
 		}
 	}
 	values, expected := t.Finish(journal)
+	// The household is written whole. A change saved since it was prepared has moved the head, which stops
+	// this. After FinishAround, which leaves the household as it is, these records would have to stay.
+	for _, key := range changeRecords(recordWorkspace()) {
+		values[key] = ""
+	}
 	if err := awaitSecureAction(func(done func(error)) { browserstore.SetSecureBatch(values, expected, done) }); err != nil {
 		return err
 	}

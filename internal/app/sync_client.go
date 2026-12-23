@@ -2122,11 +2122,15 @@ func saveSyncedDatasetThen(workspaceID string, dataset []byte, meta syncMeta, do
 		}
 		ownerRaw = string(encoded)
 	}
+	old := changeRecords(workspaceID)
 	var attempt func(string, int)
 	attempt = func(generation string, retries int) {
 		updates := map[string]string{datasetStoreKey: string(payload), syncMetaKey(workspaceID): string(data)}
 		if ownerRaw != "" {
 			updates[datasetOwnerKey] = ownerRaw
+		}
+		for _, key := range old {
+			updates[key] = ""
 		}
 		values, expected := prepareWorkspaceCommit(updates, generation)
 		browserstore.SetSecureBatch(values, expected, func(err error) {

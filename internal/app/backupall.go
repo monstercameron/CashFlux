@@ -184,7 +184,14 @@ func applyBackup(env backup.Envelope) {
 		b, _ := json.Marshal(map[string]string{datasetStoreKey: datasets[i]})
 		values[wsBlobKey(w.ID)] = string(b)
 	}
-	replaceHousehold(uistate.T("replace.beforeRestore"), func(bool) { commitThenReload(values) })
+	replaced := []string{recordWorkspace()}
+	for _, w := range r.Workspaces {
+		replaced = append(replaced, w.ID)
+	}
+	replaceHousehold(uistate.T("replace.beforeRestore"), func(bool) {
+		clearSupersededWorkspaceRecords(values, replaced...)
+		commitThenReload(values)
+	})
 }
 
 // connectedDatasets returns the datasets of a backup, each with the connection that the workspace of the

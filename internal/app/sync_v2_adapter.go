@@ -333,6 +333,7 @@ func (a v2LocalDatasetAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 func commitLiveAppliedCheckpoint(app *appstate.App, scope conflictcheckpoint.Scope) error {
 	// Taken before the export: what is written while this saves is not part of it, and has to be
 	// saved again.
+	old := changeRecords(scope.WorkspaceID)
 	cursor, err := app.Store().ChangeCursor()
 	if err != nil {
 		return err
@@ -360,6 +361,9 @@ func commitLiveAppliedCheckpoint(app *appstate.App, scope conflictcheckpoint.Sco
 		}
 		if ownerRaw != "" {
 			updates[datasetOwnerKey] = ownerRaw
+		}
+		for _, key := range old {
+			updates[key] = ""
 		}
 		values, expected := prepareWorkspaceCommit(updates, generation)
 		values[datasetGenKey] = nextGen

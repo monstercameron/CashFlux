@@ -75,6 +75,20 @@ func clearSupersededWorkspaceRecords(values map[string]string, wsIDs ...string) 
 	}
 }
 
+// changeRecords returns the keys of the changes that are saved beside the last whole household of a
+// workspace. Whoever writes that household again, with those changes in it, clears them in the same step.
+// Left behind, they belong to nothing, and the next start would say that saved data cannot be read. What is
+// saved after this was called stays: it is not in the household, and the next whole save clears it.
+func changeRecords(workspaceID string) []string {
+	var left []string
+	for _, key := range supersededWorkspaceRecordKeys(browserstore.Keys(), saved.WorkspacePrefix(workspaceID)) {
+		if browserstore.GetString(key) != "" {
+			left = append(left, key)
+		}
+	}
+	return left
+}
+
 // replaceWorkspace puts a bundle in the place of the open workspace and reloads. others are the
 // bundles of workspaces that are not open; a nil one deletes it. superseded are the workspaces whose
 // changes since their last full save are part of these bundles.

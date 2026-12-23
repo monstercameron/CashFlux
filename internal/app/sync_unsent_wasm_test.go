@@ -186,6 +186,42 @@ func TestUnsentChangesAreSavedInOneStepWithTheHousehold(t *testing.T) {
 	}
 }
 
+// After changes of others, or after loading the household of the account, it is saved whole. The changes
+// saved one by one before are part of it. Left behind, they made the next start say that saved data could
+// not be read.
+func TestAStartAfterChangesOfOthersFindsNothingUnreadable(t *testing.T) {
+	for name, replace := range map[string]func(*testing.T, *appstate.App, conflictcheckpoint.Scope, []byte){
+		"changes of others": func(t *testing.T, a *appstate.App, scope conflictcheckpoint.Scope, _ []byte) {
+			if err := commitLiveAppliedCheckpoint(a, scope); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"the household of the account": func(t *testing.T, _ *appstate.App, scope conflictcheckpoint.Scope, all []byte) {
+			done := make(chan struct{})
+			syncApplyPaused = true
+			saveSyncedDatasetThen(scope.WorkspaceID, all, syncMeta{Owner: scope.AccountID, Server: scope.ServerID}, func() { close(done) })
+			<-done
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, commits, scope := unsentHousehold(t)
+			saveUnsent(t, a, commits)
+			raiseBudget(t, a)
+			if c := saveUnsent(t, a, commits); c.values[datasetStoreKey] != "" || len(changeRecords(scope.WorkspaceID)) == 0 {
+				t.Fatal("the change was not saved by itself, so this test shows nothing")
+			}
+			all, err := localDatasetExport(a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			replace(t, a, scope, all)
+			if _, repair, err := recoverDatasetSnapshot(jrnlRead(t)); err != nil || repair {
+				t.Errorf("the next start repairs something: %v (%v)", repair, err)
+			}
+		})
+	}
+}
+
 // Changes of others are saved with the whole household. It is not sent back to them: only what was
 // changed here is new. They wait as long as this device has changes the sync does not know of.
 func TestChangesOfOthersAreNotSentBack(t *testing.T) {
