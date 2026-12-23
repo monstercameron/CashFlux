@@ -569,3 +569,56 @@ func TestPastedStatementKeepsUnreadableLines(t *testing.T) {
 		t.Errorf("left-out lines not kept in details: %+v, %+v", d.Counts, d.Lines.Left)
 	}
 }
+
+// Taking back still works after more than five later imports, an unfinished review survives a
+// reload, and two categories with the same name are kept apart by id (#621).
+func TestTakeBackAfterSixImportsReloadAndDuplicateCategoryNames(t *testing.T) {
+	t.Run("take back the first of six sequential imports", func(t *testing.T) {
+		h := newHome(t)
+		for i := 1; i <= 6; i++ {
+			id := "imp" + string(rune('0'+i))
+			day := "06/1" + string(rune('2'+i)) + "/2026"
+			h.read(id, "checking", day+",SHOP "+id+",-"+string(rune('0'+i))+".00\n")
+			h.add(id)
+		}
+		h.ok(h.s.TakeBack(t.Context(), "imp1", ChangedAsk))
+		h.want(
+			"checking 06-14 SHOP imp2 -2.00",
+			"checking 06-15 SHOP imp3 -3.00",
+			"checking 06-16 SHOP imp4 -4.00",
+			"checking 06-17 SHOP imp5 -5.00",
+			"checking 06-18 SHOP imp6 -6.00",
+		)
+	})
+
+	t.Run("an unfinished review survives a fresh service", func(t *testing.T) {
+		h := newHome(t)
+		r := h.read("draft", "checking", "06/15/2026,CAFE,-5.50\n06/16/2026,TAXI,-12.00\n")
+		h.ok(h.s.Categorize(t.Context(), "draft", "food", r.Lines.New[0].ID))
+		h.decide("draft", Decision{Kind: Leave}, r.Lines.New[1].ID)
+
+		reloaded := newService(h.Kernel, nil)
+		got, err := reloaded.Review(t.Context(), "draft")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Counts != (Counts{Lines: 2, New: 1, Left: 1}) || got.Lines.New[0].CategoryID != "food" {
+			t.Errorf("after reload got counts %+v, new %+v", got.Counts, got.Lines.New)
+		}
+	})
+
+	t.Run("two categories with the same name stay distinct by id", func(t *testing.T) {
+		h := newHome(t)
+		kerneltest.Seed(t, h.Fixture, kernel.Categories, domain.Category{ID: "food-dup", Name: "Food", Kind: domain.KindExpense})
+		r := h.read("cats", "checking", "06/15/2026,BISTRO,-18.00\n")
+		h.ok(h.s.Categorize(t.Context(), "cats", "food-dup", r.Lines.New[0].ID))
+		if got := h.review("cats"); got.Lines.New[0].CategoryID != "food-dup" {
+			t.Fatalf("review mixed up categories: %+v", got.Lines.New[0])
+		}
+		h.add("cats")
+		txns := kerneltest.All(t, h.Fixture, kernel.Transactions)
+		if len(txns) != 1 || txns[0].CategoryID != "food-dup" {
+			t.Errorf("booked category %q, want food-dup", txns[0].CategoryID)
+		}
+	})
+}
