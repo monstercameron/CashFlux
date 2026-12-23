@@ -5,6 +5,7 @@ func AddSampleHistory(ctx context.Context, app *appstate.App) error
 func Automations(app *appstate.App, host *Host) appstate.Automations
 func New(app *appstate.App, options Options) (*Host, error)
 func OpenExample() (host *Host, forget func() error, err error)
+func PriceTool(ctx context.Context, h *Host, input json.RawMessage) (string, error)
 type Host struct {
 Kernel*kernel.Kernel
 
