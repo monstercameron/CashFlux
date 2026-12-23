@@ -66,13 +66,13 @@ func (g *guide) results(ctx context.Context) h.Node {
 }
 
 func (g *guide) matches(ctx context.Context, get rx.Getter[found]) h.Node {
-	return widgets.Panel(ctx, widgets.PanelOpts{
-		Title: kit.Fn(func(t *rx.Track) string { return get(t).says(ctx) }), HeadingLevel: 2,
+	return widgets.SpecSection(ctx, widgets.SpecSectionOpts{
+		Title: kit.Fn(func(t *rx.Track) string { return get(t).says(ctx) }), HeadingLevel: 2, Full: true, Plain: true,
 		Body: func(context.Context) h.Node {
 			// Drawn again only when other questions are found, so that typing on closes nothing.
 			return h.Key(func(t *rx.Track) string { return strings.Join(ids(get(t).questions), " ") }, func(ctx context.Context, _ string) h.Node {
 				questions := get(rx.Untracked()).questions
-				o := widgets.AccordionOpts{HeadingLevel: 3, Sections: g.answers(questions, topicName)}
+				o := widgets.AccordionOpts{HeadingLevel: 3, Sections: g.answers(questions, true)}
 				if len(questions) == 1 {
 					o.Open = []int{0}
 				}
@@ -88,13 +88,6 @@ func ids(questions []question) []string {
 		out[i] = question.id
 	}
 	return out
-}
-
-func topicName(q question) kit.Text {
-	if topic := topicOf(q.id); topic != nil {
-		return kit.Msg(topic.title())
-	}
-	return kit.Text{}
 }
 
 // find asks the kernel which questions fit, in the language of the reader.

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
@@ -29,14 +30,11 @@ func (g *guide) section(ctx context.Context, topic topic) h.Node {
 	if topic.id == topicStart {
 		parts = append(parts, g.steps)
 	}
-	parts = append(parts, func(ctx context.Context) h.Node {
-		return widgets.Panel(ctx, widgets.PanelOpts{Body: func(ctx context.Context) h.Node {
-			if topic.id == topicKeys {
-				return keys(ctx, level)
-			}
-			return g.questions(ctx, topic, level)
-		}})
-	})
+	if topic.id == topicKeys {
+		parts = append(parts, keys(level)...)
+	} else {
+		parts = append(parts, func(ctx context.Context) h.Node { return g.questions(ctx, topic, level) })
+	}
 	if topic.id == topicReport {
 		parts = append(parts, func(ctx context.Context) h.Node {
 			return h.Div(kit.Link(ctx, kit.LinkOpts{Label: kit.Msg("web.help.version"), Href: "/about"}))
@@ -61,7 +59,7 @@ func (g *guide) questions(ctx context.Context, topic topic, level int) h.Node {
 	}
 	before := expanded.Peek()
 	return accordion(ctx, widgets.AccordionOpts{
-		HeadingLevel: level, Sections: g.answers(topic.questions, nil), ExpandedIDs: expanded, Ref: ref,
+		HeadingLevel: level, Sections: g.answers(topic.questions, false), ExpandedIDs: expanded, Ref: ref,
 		OnChangeIDs: func(open []string) {
 			opened := slices.IndexFunc(open, func(id string) bool { return !slices.Contains(before, id) })
 			before = slices.Clone(open)
@@ -83,39 +81,46 @@ func (g *guide) goTo(address string) {
 
 // accordion opens and closes at once. With a movement, an answer that is open from the start can stay
 // unseen: monstercameron/GoWebFrameWerks#238.
+//
+// The panel around it has no room inside, because a question has its own: with letters of twice the size
+// on a phone, both together tear long words apart.
 func accordion(ctx context.Context, o widgets.AccordionOpts) h.Node {
 	o.Flush, o.Multiple, o.Marker, o.Motion.Preset = true, true, widgets.MarkerChevron, kit.MotionNone
-	return widgets.Accordion(ctx, o)
+	return widgets.Panel(ctx, widgets.PanelOpts{Padding: widgets.PaddingNone, Body: func(ctx context.Context) h.Node {
+		return widgets.Accordion(ctx, o)
+	}})
 }
 
 // elementID is the id of a question in the page, and questionID the way back.
 func elementID(question string) string { return "question-" + question }
 func questionID(element string) string { return strings.TrimPrefix(element, "question-") }
 
-// answers makes a section of every question. badge says which topic it is from; nil says nothing.
-func (g *guide) answers(questions []question, badge func(question) kit.Text) []widgets.Section {
+// answers makes a section of every question. among says that they stand among those of other topics, so
+// that each leads to its own.
+func (g *guide) answers(questions []question, among bool) []widgets.Section {
 	sections := make([]widgets.Section, len(questions))
 	for i, question := range questions {
-		sections[i] = widgets.Section{ID: elementID(question.id), Title: kit.Msg(question.title()), Body: func(ctx context.Context) h.Node { return answer(ctx, question) }}
-		if badge != nil {
-			sections[i].Badge = badge(question)
-		}
+		sections[i] = widgets.Section{ID: elementID(question.id), Title: kit.Msg(question.title()), Body: func(ctx context.Context) h.Node { return answer(ctx, question, among) }}
 	}
 	return sections
 }
 
-func answer(ctx context.Context, question question) h.Node {
-	text := h.P(ds.Prose, kit.Msg(question.text()).Node(ctx))
-	if len(question.links) == 0 {
-		return text
+func answer(ctx context.Context, question question, among bool) h.Node {
+	var links []func(context.Context) h.Node
+	add := func(label kit.Text, href string) {
+		links = append(links, func(ctx context.Context) h.Node {
+			return kit.Link(ctx, kit.LinkOpts{Label: label, Href: href, External: strings.HasPrefix(href, "https:")})
+		})
 	}
-	links := make([]func(context.Context) h.Node, len(question.links))
-	for i, link := range question.links {
-		links[i] = func(ctx context.Context) h.Node {
-			return kit.Link(ctx, kit.LinkOpts{
-				Label: kit.Msg("web.help.to." + link.label), Href: link.href, External: strings.HasPrefix(link.href, "https:"),
-			})
-		}
+	for _, link := range question.links {
+		add(kit.Msg("web.help.to."+link.label), link.href)
+	}
+	if topic := topicOf(question.id); among && topic != nil {
+		add(kit.Msg("web.help.more", i18n.Str("topic", i18n.T(ctx, topic.title()))), address(topic.id, ""))
+	}
+	text := h.P(ds.Prose, kit.Msg(question.text()).Node(ctx))
+	if len(links) == 0 {
+		return text
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(context.Context) h.Node { return text },

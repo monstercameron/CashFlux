@@ -68,6 +68,7 @@ const fits = async (page) => {
 // but they are not this page's to repair. Anything else that is wrong fails.
 const known = [
   { what: /^icon .* 3[12]x4\d$/, issue: "GoWebFrameWidgets#265" },
+  { what: /^icon Clear 32x32$/, issue: "GoWebFrameWidgets#286" },
 ];
 const judge = (what, found) => {
   const news = found.filter((text) => !known.some((k) => k.what.test(text)));
@@ -200,7 +201,7 @@ for (const [name, options] of [["phone", phone], ["desk", desk]]) {
     if (name === "phone") await reachable(page, "main");
   });
   await step(`a misspelled word ${name}`, options, "/help", async (page) => {
-    await look(page, "bugdet", /answers? for "bugdet"/);
+    await look(page, "bugdet", /Showing results for "budget"/);
     if (!(await words(page)).includes("How do I set a budget?")) throw new Error("it does not lead to the budget");
   });
   await step(`nothing found ${name}`, options, "/help", async (page) => {
@@ -244,7 +245,8 @@ await step("every link", { viewport: { width: 1280, height: 1600 } }, "/help", a
     let seen = "";
     for (const link of links.filter((to) => to.startsWith("/"))) {
       await page.goto(url + link);
-      await page.getByRole("heading", { level: 1 }).waitFor({ timeout: 120000 });
+      // An open drawer takes the heading of the page away from screen readers.
+      await page.locator("main h1").first().waitFor({ state: "attached", timeout: 120000 });
       await page.waitForTimeout(1500);
       const more = page.locator("main header").getByRole("button", { name: "More" });
       if (names.includes("Download") && await more.count()) await more.first().click();
@@ -270,9 +272,13 @@ await step("the keys", desk, "/transactions", async (page) => {
   await until("the month before", async () => page.url() !== month);
   await page.keyboard.press("]");
   await until("the month after", async () => page.url() === month);
+  await page.goto(`${url}/accounts`);
+  await page.locator("main h1").first().waitFor({ timeout: 120000 });
+  await page.waitForTimeout(1200);
   await page.keyboard.press("n");
-  await until("the field for a new transaction", async () => (await focused()).startsWith("INPUT"));
-  await page.locator("main h1").focus();
+  await until("the form for an account", async () => page.url().includes("open=new"));
+  await page.keyboard.press("Escape");
+  await until("the form to close", async () => !page.url().includes("open="));
   await page.keyboard.press("?");
   await until("the list of keys", async () => at(page).pathname + at(page).search === "/help?view=keys");
   await page.getByText("On a page with a month").waitFor();
@@ -302,6 +308,7 @@ for (const width of [320, 360]) {
       const cut = await page.locator("main").evaluate((main) => [...main.querySelectorAll("a, button, p, h1, h2, h3, span")]
         .filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible" && e.clientWidth > 1).map((e) => e.textContent.slice(0, 40)));
       if (cut.length) throw new Error(`cut off: ${cut.join("; ")}`);
+      await whole(page);
     });
   }
 }

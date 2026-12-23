@@ -228,7 +228,7 @@ func TestSearch(t *testing.T) {
 	s.WaitFor("the count", has(s, `for "passcode"`))
 	s = open(t, answers(t), "/help?q=reconcile")
 	s.WaitFor("a single answer, already open", has(s, "type what your bank says"))
-	if !has(s, `1 answer for "reconcile"`)() || !has(s, "Accounts and transactions")() {
+	if !has(s, `1 answer for "reconcile"`)() || !has(s, "More: Accounts and transactions")() {
 		t.Errorf("the count or the topic is missing: %s", s.Text())
 	}
 }

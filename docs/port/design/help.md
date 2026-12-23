@@ -78,9 +78,9 @@ While searching, the results take the place of the section, on every width; on a
 | Questions | `widgets.Panel` without a title, in it `widgets.Accordion`: `Flush`, `Multiple`, `HeadingLevel: 3`, `Marker: MarkerChevron`, `ExpandedIDs` from the address, an ID for each question. They open at once, without movement, until GoWebFrameWerks#238 is fixed: an answer that is open from the start could stay unseen | `topics.go` | opening sets `?open=<question>`, closing takes it out |
 | An answer | `h.P(ds.Prose, kit.Msg(key).Node(ctx))` as on About, then its links as `kit.Link`, one below the other on a phone. To GitHub with `External` | | the page it is about |
 | First steps, above the questions of "Getting started"; on a phone also below the search, unless they were put away on Home | `design.Rows`, title "First steps", four rows: an open step has `Href`, a done one `Reading` "Done", the same words as on Home. Left out in the states without a sentence, but shown when they are only hidden on Home. Below it, while there is no account, a link "Set up CashFlux" → `/setup` | `Page.Steps` | the addresses in section 7 |
-| Results | heading (`h2`, `aria-live` polite) and one `widgets.Accordion`, `Badge` is the section; a single result is open. Drawn again only when the list of ids changes | `area.Find` | |
+| Results | heading (`h2`, `aria-live` polite) and one `widgets.Accordion`; under each answer a link to its section, "More: Your data", because a `Badge` beside the question leaves it no room with large letters on a phone; a single result is open. Drawn again only when the list of ids changes | `area.Find` | |
 | No result | `widgets.EmptyState`, `Compact`, `Actions` | | Clear search; Report a problem → `?view=report` |
-| Keyboard | groups by where a key works, each a `widgets.Descriptions` `Inline`: what it does, and `kit.Kbd` with a spoken `Label` | `design.Shortcuts()` and the lists of section 7 | |
+| Keyboard | groups by where a key works, each a `widgets.Panel` with a `widgets.Descriptions` `Inline`: what it does, and `kit.Kbd` with a spoken `Label` | `design.Shortcuts()` and the lists of section 7 | |
 | Report a problem | two accordion questions like the others, then the link "About this version" → `/about` | | |
 
 **Phone.** Index first, section second, questions as accordions (#450). "Keyboard" is left out of the index and the results when no fine pointer is there (`observers.MatchMedia(ctx, "(any-pointer: fine)")`); its address still works, for tablets with a keyboard. Every heading and link is at least 44 px high under a finger. **Wide** adds the index beside the section and nothing else; a line stays at most 70 characters.
@@ -131,7 +131,7 @@ Keys start with `web.help.`. A question is `<id>.q`, its answer `<id>.a`, words 
 | page | `title` Help<br>`search` Search help<br>`topics` Topics<br>`start` Getting started<br>`money` Accounts and transactions<br>`plan` Budgets, bills and goals<br>`household` Household and devices<br>`data` Your data<br>`keys` Keyboard<br>`report` Report a problem |
 | answer | `answer.none` Add an account to see what you can spend.<br>`answer.done` {count} of {all} steps is done. / {count} of {all} steps are done.<br>`answer.next.account` Next, add an account.<br>`answer.next.transaction` Next, add a transaction.<br>`answer.next.budget` Next, set a budget.<br>`answer.next.goal` Next, set a goal. |
 | first steps | `steps` First steps<br>`step.account` Add an account<br>`step.transaction` Add a transaction<br>`step.budget` Set a budget<br>`step.goal` Set a goal<br>`step.done` Done<br>`steps.guide` Set up CashFlux |
-| results | `found` {count} answer for "{text}" / {count} answers for "{text}"<br>`none` Nothing here about "{text}"<br>`none.text` Check the spelling, or try a single word, such as "budget" or "import".<br>`none.clear` Clear search |
+| results | `found` {count} answer for "{text}" / {count} answers for "{text}"<br>`instead` Showing results for "{text}", when a misspelled word was read as another one<br>`none` Nothing here about "{text}"<br>`none.text` Check the spelling, or try a single word, such as "budget" or "import".<br>`none.clear` Clear search |
 | keyboard | `keys.<where>`, `key.<what>` and `name.<sign>` in `copy.go` |
 | version | `version` CashFlux {version}<br>`about` About this version |
 
@@ -174,10 +174,15 @@ Keys start with `web.help.`. A question is `<id>.q`, its answer `<id>.a`, words 
 ```go
 type API interface {
 	Page(ctx context.Context) (Page, error)
-	// Find returns the ids of the entries that match line, best first. Every word has to begin a word of the question, the words
+	// Find returns the entries that match line, best first. Every word has to begin a word of the question, the words
 	// to search by or the answer; capitals and accents do not matter. A question counts more than a word, a word more than an answer;
-	// equals keep their order. An empty line finds nothing.
-	Find(ctx context.Context, line string, entries []Entry) ([]string, error)
+	// equals keep their order. An empty line finds nothing. A line that finds nothing because a word is misspelled is searched for again
+	// with the nearest word.
+	Find(ctx context.Context, line string, entries []Entry) (Found, error)
+}
+type Found struct {
+	IDs     []string
+	Instead string // the line that was searched for when a word was misspelled
 }
 type Entry struct { ID, Question, Answer, Words string } // in the reader's language: the page has the texts, the area the search
 type Page struct {
@@ -188,10 +193,9 @@ type Page struct {
 type Step struct { ID StepID; Done bool }
 ```
 - The four steps have one definition in the pure package `internal/setup`, used by the areas dashboard and help. Setup keeps its own five, which are about facts. Whether the sample is loaded has to be readable there.
-- The version comes from `version.Label()`, so Help needs the same line in `webAllowed` that About asks for.
 - The old screen shows `Page.Steps` in the same commit, and `internal/help` is deleted.
 
-**9c. A check over all pages**: a test in `internal/webui` that every address in `help.Links()` is a page of `pages.go`. The page exports `Links` for it if the coordinator agrees.
+**9c. A check over all pages.** `TestHelpNamesWhatIsThere` in `internal/webui` holds the answers against the words of the pages they speak about, and `tools/webpreview/pages/help.mjs` follows every link.
 
 **9d. Answers that wait.** Whoever adds one of these changes the answer in the same commit; the text for afterwards is here.
 

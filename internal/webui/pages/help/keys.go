@@ -37,8 +37,8 @@ var spoken = map[string]string{
 	"\u2192": "right", "Shift+\u2191": "shiftUp", "Shift+\u2193": "shiftDown",
 }
 
-// keys lists the shortcuts, with headings of the given level.
-func keys(ctx context.Context, level int) h.Node {
+// keys lists the shortcuts, a panel for each place where they work, with headings of the given level.
+func keys(level int) []func(context.Context) h.Node {
 	var everywhere []widgets.Description
 	for _, shortcut := range design.Shortcuts() {
 		everywhere = append(everywhere, widgets.Description{Term: shortcut.Does, Content: drawn(shortcut.Keys)})
@@ -51,17 +51,14 @@ func keys(ctx context.Context, level int) h.Node {
 		}
 		groups = append(groups, keyGroup(group.where, level, items))
 	}
-	return widgets.Stack(ctx, widgets.StackOpts{Items: groups})
+	return groups
 }
 
 func keyGroup(where string, level int, items []widgets.Description) func(context.Context) h.Node {
 	return func(ctx context.Context) h.Node {
-		return widgets.SpecSection(ctx, widgets.SpecSectionOpts{
-			Title: kit.Msg("web.help.keys." + where), HeadingLevel: level, HeadingWidth: widgets.HeadingWidthCompact, RuleStyle: widgets.RuleSubtle, Plain: where == "page",
-			Body: func(ctx context.Context) h.Node {
-				return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: items})
-			},
-		})
+		return widgets.Panel(ctx, widgets.PanelOpts{Title: kit.Msg("web.help.keys." + where), HeadingLevel: level, Body: func(ctx context.Context) h.Node {
+			return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: items})
+		}})
 	}
 }
 
