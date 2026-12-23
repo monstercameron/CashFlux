@@ -91,7 +91,7 @@ func TestANewHousehold(t *testing.T) {
 	if !slices.IsSorted(page.Currencies[1:]) {
 		t.Errorf("not by code: %q", page.Currencies)
 	}
-	want := []setup.StepState{{Step: setup.Currency}, {Step: setup.Accounts}, {Step: setup.Bills}, {Step: setup.Pay}, {Step: setup.People}}
+	want := []setup.StepState{{Step: setup.Currency}, {Step: setup.Accounts}, {Step: setup.Bills}, {Step: setup.Pay}, {Step: setup.Categories}, {Step: setup.People}}
 	if !slices.Equal(page.Steps, want) || page.Next != setup.Currency {
 		t.Errorf("steps = %+v, next %q", page.Steps, page.Next)
 	}
@@ -136,6 +136,7 @@ func TestStepsAreDoneWhereverTheyWereAnswered(t *testing.T) {
 		{Step: setup.Accounts}, // an archived account pays nothing
 		{Step: setup.Bills, Done: true, Count: 3},
 		{Step: setup.Pay, Done: true, Count: 1},
+		{Step: setup.Categories},
 		{Step: setup.People, Done: true, Count: 2},
 	}
 	if !slices.Equal(page.Steps, want) || page.Next != setup.Accounts {
@@ -249,7 +250,8 @@ func TestSkip(t *testing.T) {
 	if page.Next != setup.Pay || !page.Steps[2].Skipped || page.Steps[1].Skipped || !page.Steps[0].Done {
 		t.Errorf("steps = %+v, next %q", page.Steps, page.Next)
 	}
-	next(setup.Pay, setup.People)
+	next(setup.Pay, setup.Categories)
+	next(setup.Categories, setup.People)
 	next(setup.People, "")
 	if receipt, err := area.Skip(t.Context(), setup.Accounts); err != nil || receipt.Changed() {
 		t.Errorf("a step that is done: %+v, %v", receipt, err)
@@ -276,7 +278,7 @@ func TestWhoMayDoWhat(t *testing.T) {
 	}
 	f.Identity.Become(domain.RoleAdmin)
 	page = read(t, area)
-	if !page.CanEdit || len(page.Steps) != 4 || page.Steps[3].Step != setup.Pay {
+	if !page.CanEdit || len(page.Steps) != 5 || page.Steps[4].Step != setup.Categories {
 		t.Errorf("somebody who may not add people: %+v", page.Steps)
 	}
 	_, err := area.Skip(t.Context(), setup.People)
@@ -288,7 +290,10 @@ func commands(area setup.API) map[string]func(*testing.T) (kernel.Receipt, error
 		"SetCurrency": func(t *testing.T) (kernel.Receipt, error) {
 			return area.SetCurrency(t.Context(), "CAD", prefs.WeekMonday)
 		},
-		"Skip":       func(t *testing.T) (kernel.Receipt, error) { return area.Skip(t.Context(), setup.Pay) },
+		"Skip": func(t *testing.T) (kernel.Receipt, error) { return area.Skip(t.Context(), setup.Pay) },
+		"AddCategories": func(t *testing.T) (kernel.Receipt, error) {
+			return area.AddCategories(t.Context(), []setup.Starter{{Key: "travel", Name: "Travel"}, {Key: "salary", Name: "Salary"}})
+		},
 		"LoadSample": func(t *testing.T) (kernel.Receipt, error) { return area.LoadSample(t.Context()) },
 	}
 }

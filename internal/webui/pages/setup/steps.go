@@ -46,7 +46,7 @@ func (g *guide) shape(t *rx.Track) shape {
 		return shape{kind: viewer}
 	case step == "":
 		return shape{kind: overview}
-	case g.adding(t) || !stateOf(page, step).Done:
+	case g.adding(t) && step != setup.Categories || !stateOf(page, step).Done:
 		return shape{step: step, kind: question, form: g.saved.Get(t)}
 	}
 	return shape{step: step, kind: answered}
@@ -89,6 +89,8 @@ func (g *guide) form(ctx context.Context, step setup.Step) h.Node {
 	switch step {
 	case setup.Accounts:
 		return g.accountForm(ctx)
+	case setup.Categories:
+		return g.categoryForm(ctx)
 	case setup.People:
 		return g.personForm(ctx)
 	}
@@ -101,12 +103,15 @@ func (g *guide) added(ctx context.Context, step setup.Step) h.Node {
 	if next := following(g.data.Peek(), step); next != "" {
 		to, label = address(next), "web.setup.next."+string(next)
 	}
+	ways := func(ctx context.Context) h.Node {
+		return buttons(ctx, widgets.Action{ID: "next", Label: kit.Msg(label), OnClick: func() { g.rc.Navigate(to) }},
+			widgets.Action{ID: "more", Label: kit.Msg("web.setup." + string(step) + ".more"), Variant: kit.Outline, OnClick: func() { g.more(step) }})
+	}
+	if step == setup.Categories { // they have a page of their own, and there can be a hundred
+		return ways(ctx)
+	}
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
-		func(ctx context.Context) h.Node { return g.list(ctx, step) },
-		func(ctx context.Context) h.Node {
-			return buttons(ctx, widgets.Action{ID: "next", Label: kit.Msg(label), OnClick: func() { g.rc.Navigate(to) }},
-				widgets.Action{ID: "more", Label: kit.Msg("web.setup." + string(step) + ".more"), Variant: kit.Outline, OnClick: func() { g.more(step) }})
-		},
+		func(ctx context.Context) h.Node { return g.list(ctx, step) }, ways,
 	}})
 }
 
@@ -117,8 +122,12 @@ func (g *guide) moreHere() {
 	}
 }
 
-// more opens the form for another one.
+// more opens the form for another one. That for a category is on the page of the categories.
 func (g *guide) more(step setup.Step) {
+	if step == setup.Categories {
+		g.rc.Navigate(categoriesPage + "?" + design.OpenKey + "=" + design.OpenNew)
+		return
+	}
 	g.rc.Navigate(address(step) + "&" + design.OpenKey + "=" + design.OpenNew)
 }
 

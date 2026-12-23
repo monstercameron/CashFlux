@@ -35,6 +35,7 @@ var pageCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.none.clear":  "Clear search",
 	"web.categories.empty.title": "Name what your money is for",
 	"web.categories.empty.text":  "Categories such as Groceries or Rent show where your money goes, and budgets and rules use them.",
+	"web.categories.empty.set":   "Start with a ready set",
 	"web.categories.parts.two":   "{first} and {second}",
 	"web.categories.parts.in":    "{name} in {parent}",
 }}

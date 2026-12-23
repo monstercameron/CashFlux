@@ -24,14 +24,19 @@ type asked[T any] struct {
 	initial T
 	fields  func(*validate.TypedForm[T]) []widgets.FormField[T]
 	save    func(context.Context, T) (kernel.Receipt, error)
+	// saveLabel and saved replace the words of the step on the button and in the message.
+	saveLabel, saved kit.Text
 }
 
 // ask draws the form. Beside the button that saves is the way on without it: "Skip" while the step
 // has nothing yet, and "Cancel" for one more, which leads back to what was added.
 func ask[T any](ctx context.Context, g *guide, a asked[T]) h.Node {
 	copy := "web.setup." + string(a.step)
+	if a.saveLabel.Zero() {
+		a.saveLabel, a.saved = kit.Msg(copy+".save"), kit.Msg(copy+".saved")
+	}
 	return design.Editor(ctx, design.EditorOpts[T]{
-		Initial: a.initial, Fields: a.fields, SaveLabel: kit.Msg(copy + ".save"), Saved: kit.Msg(copy + ".saved"),
+		Initial: a.initial, Fields: a.fields, SaveLabel: a.saveLabel, Saved: a.saved,
 		Save: a.save,
 		Close: func() {
 			g.saved.Update(func(n int) int { return n + 1 })

@@ -5,17 +5,22 @@ const AsksHeld
 const AsksOwed
 const AsksWorth
 const Bills
+const Categories
 const Currency
 const FirstBudget
 const FirstGoal
 const FirstTransaction
 const Pay
 const People
+const ProblemCategoryName
+const ProblemCategoryTwice
 const ProblemCurrency
 const ProblemCurrencyFixed
+const ProblemNoCategory
 const ProblemNoSample
 const ProblemNotEmpty
 const ProblemOwn
+const ProblemStarter
 const ProblemStep
 const ProblemWeekStart
 func Invariants() []kernel.Hook
@@ -37,6 +42,14 @@ SetCurrency(ctx context.Context, code string, weekStart WeekStart) (kernel.Recei
 // done or skipped already is left as it is. It is refused with ProblemStep for a step that is not in
 // Page.Steps. It needs the right to edit records.
 Skip(ctx context.Context, step Step) (kernel.Receipt, error)
+// AddCategories adds what somebody picked from Page.Starters, under the names they gave it, in one
+// commit that can be undone. A name that a category has already, wherever that is and without regard
+// to case and spaces, is not added again. Once a category of the set is there, whatever it is called
+// by now, nothing is added, so doing it twice changes nothing.
+// It is refused with ProblemNoCategory when nothing is picked and with ProblemStarter for a Key that
+// is not in the set or is there twice. An empty name is refused with ProblemCategoryName and one that
+// is given twice with ProblemCategoryTwice, both at the Key. It needs the right to edit records.
+AddCategories(ctx context.Context, picked []Starter) (kernel.Receipt, error)
 // StartOwn removes the sample household with everything that was added to it, in one commit that can
 // be undone, and leaves an empty household without a member. The preferences of the device stay.
 // mark is the Mark of Page.Own as the person was told: when something else is theirs by now, it is
@@ -125,6 +138,9 @@ PaidFrom[]Choice
 // entered elsewhere, the soonest due first. Paused ones are left out.
 Pay[]Regular
 Bills[]Regular
+// Starters are the categories to offer, all of them to be picked at first. There are none once the
+// household has a category, and none for a member who may only look.
+Starters[]Starter
 // People are the members, in the order of the household page. The one that every new household
 // starts with is not among them until somebody has given them a name.
 People[]Person
@@ -146,14 +162,21 @@ EveryRhythm
 }
 type Rhythm = domain.RecurringCadence
 type Sample func(tx *kernel.Tx) (settings.Settings, error)
+type Starter struct {
+// Key says which one it is, whatever name it gets.
+Keystring
+Namestring
+// Income says that it is for money that comes in. AddCategories goes by the Key and not by this.
+Incomebool
+}
 type Step string
 type StepState struct {
 StepStep
 Donebool
-// Skipped is set when somebody passed over the step and it is not done.
+// Skipped is set when somebody passed over the step, or nobody is to be asked, and it is not done.
 Skippedbool
-// Count is how many there are: accounts in use, items of Page.Pay or Page.Bills, or members. It is
-// zero for Currency.
+// Count is how many there are: accounts in use, items of Page.Pay or Page.Bills, categories, or
+// members. It is zero for Currency.
 Countint
 }
 type View struct {

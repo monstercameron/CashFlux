@@ -153,6 +153,8 @@ func TestEmpty(t *testing.T) {
 	s.WaitFor("the invitation", has(s, "Name what your money is for"))
 	s.Press("button", "Add category")
 	s.Field("Name")
+	// Whoever passed over the set in the setup finds it here again.
+	s.Find("button", "Start with a ready set")
 }
 
 func TestLists(t *testing.T) {
