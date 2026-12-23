@@ -16,6 +16,11 @@ type FileKind string
 
 // The tables. Columns with amounts are plain numbers in the base currency, and one column says which
 // currency that is and one which days.
+//
+// When the page has a time before, MonthsFile to IncomeFile have what it came to beside every amount, and
+// its days in a last column, "daysBefore". The lists call it "before". MonthsFile has "monthBefore",
+// "inBefore", "outBefore" and "keptBefore", and when an amount has no exchange rate it names the
+// currencies that are left out under "missing" and "missingBefore".
 const (
 	MonthsFile     FileKind = "months"
 	CategoriesFile FileKind = "categories"

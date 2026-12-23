@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"encoding/csv"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,14 +39,25 @@ const (
 	columnLong     = "long"
 	columnShort    = "short"
 	columnGain     = "gain"
+	columnMissing  = "missing" // the currencies without an exchange rate, which are in no amount of the row
 	columnCurrency = "currency"
 	columnDays     = "days"
+
+	// The same for the time that the report is compared with.
+	columnMonthBefore   = "monthBefore"
+	columnInBefore      = "inBefore"
+	columnOutBefore     = "outBefore"
+	columnKeptBefore    = "keptBefore"
+	columnMissingBefore = "missingBefore"
+	columnBefore        = "before"
+	columnDaysBefore    = "daysBefore"
 )
 
 // sheet collects the rows of a file.
 type sheet struct {
 	name     string // of the file
 	days     string
+	before   string // the days it is compared with; empty when it is not
 	headings map[string]string
 	rows     [][]string
 }
@@ -53,17 +65,26 @@ type sheet struct {
 // called returns the name of a column or a kind of line in the language of the person.
 func (s *sheet) called(code string) string { return csvsafe.Guard(cmp.Or(s.headings[code], code)) }
 
-// titles starts the file. Every file ends with the currency and the days.
+// titles starts the file. Every file ends with the currency and the days, and one that compares with the
+// days of the time before.
 func (s *sheet) titles(codes ...string) {
 	var row []string
-	for _, code := range append(codes, columnCurrency, columnDays) {
+	codes = append(codes, columnCurrency, columnDays)
+	if s.before != "" {
+		codes = append(codes, columnDaysBefore)
+	}
+	for _, code := range codes {
 		row = append(row, s.called(code))
 	}
 	s.rows = append(s.rows, row)
 }
 
 func (s *sheet) add(code string, cells ...string) {
-	s.rows = append(s.rows, append(cells, code, s.days))
+	cells = append(cells, code, s.days)
+	if s.before != "" {
+		cells = append(cells, s.before)
+	}
+	s.rows = append(s.rows, cells)
 }
 
 // label returns the name of a line, or that of its kind.
@@ -99,6 +120,9 @@ func (f *facts) file(view View, request FileRequest) (File, error) {
 		return File{}, err
 	}
 	s := newSheet(request, r.span.From, r.span.To)
+	if r.before != nil && request.Kind != PaymentsFile { // A payment happens only once.
+		s.before = interval(r.before.From, r.before.To)
+	}
 	switch request.Kind {
 	case MonthsFile:
 		err = r.months(s)
@@ -120,35 +144,108 @@ func (f *facts) file(view View, request FileRequest) (File, error) {
 }
 
 func newSheet(request FileRequest, from, to time.Time) *sheet {
-	days := from.Format(time.DateOnly) + "/" + to.Format(time.DateOnly)
 	return &sheet{
 		name: strings.Join([]string{string(request.Kind), from.Format(time.DateOnly), to.Format(time.DateOnly)}, "-"),
-		days: days, headings: request.Headings,
+		days: interval(from, to), headings: request.Headings,
 	}
 }
 
+// interval returns the first and the last day of a time in the way of ISO 8601.
+func interval(from, to time.Time) string {
+	return from.Format(time.DateOnly) + "/" + to.Format(time.DateOnly)
+}
+
+// months puts the months of the time before beside those of the time, the first beside the first. Days of
+// somebody's own choice can touch one month more than the days before them. The cells beside it are empty.
 func (r *report) months(s *sheet) error {
-	s.titles(columnMonth, columnIn, columnOut, columnKept)
-	for _, month := range r.span.period().Steps(lookback.ByMonth) {
-		step, err := r.step(month.Period, lookback.ByMonth)
-		if err != nil {
+	now, missing, err := r.monthly(r.span.period())
+	if err != nil {
+		return err
+	}
+	titles := []string{columnMonth, columnIn, columnOut, columnKept, columnMissing}
+	var before [][]string
+	if r.before != nil {
+		var also bool
+		if before, also, err = r.monthly(r.before.period()); err != nil {
 			return err
 		}
-		s.add(r.rates.Base, step.ID, plain(step.In), plain(step.Out), plain(step.Kept))
+		missing = missing || also
+		titles = append(titles, columnMonthBefore, columnInBefore, columnOutBefore, columnKeptBefore, columnMissingBefore)
+	}
+	if !missing {
+		titles = slices.DeleteFunc(titles, func(code string) bool { return code == columnMissing || code == columnMissingBefore })
+	}
+	s.titles(titles...)
+	row := func(rows [][]string, i int) []string {
+		cells := make([]string, monthCells)
+		if i < len(rows) {
+			copy(cells, rows[i])
+		}
+		if !missing {
+			cells = cells[:monthCells-1]
+		}
+		return cells
+	}
+	for i := range max(len(now), len(before)) {
+		cells := row(now, i)
+		if r.before != nil {
+			cells = append(cells, row(before, i)...)
+		}
+		s.add(r.rates.Base, cells...)
 	}
 	return nil
 }
 
+// monthCells is how many cells monthly fills for a month.
+const monthCells = 5
+
+// monthly returns for every month of a time its name, what came in, what was spent, what was kept, and
+// the currencies that are in none of these amounts. missing says whether there are any.
+func (r *report) monthly(days lookback.Period) (rows [][]string, missing bool, err error) {
+	for _, month := range days.Steps(lookback.ByMonth) {
+		flow, err := r.book.Flow(month.Period)
+		if err != nil {
+			return nil, false, err
+		}
+		noRate := slices.Compact(slices.Sorted(slices.Values(slices.Concat(flow.In.NoRate, flow.Out.NoRate))))
+		missing = missing || len(noRate) > 0
+		rows = append(rows, []string{
+			month.From.Format("2006-01"), plain(flow.In.Amount), plain(flow.Out.Amount), plain(flow.Kept.Amount), strings.Join(noRate, " "),
+		})
+	}
+	return rows, missing, nil
+}
+
+// listed puts what the lines of a list came to before beside what they come to now. What fell to zero
+// has a line as well.
 func (r *report) listed(s *sheet, column string, side lookback.Side, by By) error {
-	list, err := r.list(side, by, false)
+	split := r.splitter(by, side)
+	now, before, compared, err := r.rows(side, split)
 	if err != nil {
 		return err
 	}
-	s.titles(column, columnAmount)
-	for _, line := range list.Lines {
-		if !line.Amount.IsZero() {
-			s.add(line.Amount.Currency, s.label(line), plain(line.Amount))
+	changes, err := lookback.Changes(now, before)
+	if err != nil {
+		return err
+	}
+	titles := []string{column, columnAmount}
+	if compared {
+		titles = append(titles, columnBefore)
+	}
+	s.titles(titles...)
+	for _, change := range changes {
+		if change.Amount.IsZero() && change.Before.IsZero() {
+			continue
 		}
+		line := Line{Kind: NoRate}
+		if change.NoRate == "" {
+			line = split.line(change.Key)
+		}
+		cells := []string{s.label(line), plain(change.Amount)}
+		if compared {
+			cells = append(cells, plain(change.Before))
+		}
+		s.add(change.Amount.Currency, cells...)
 	}
 	return nil
 }

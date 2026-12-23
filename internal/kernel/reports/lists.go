@@ -227,18 +227,22 @@ func (r *report) list(side lookback.Side, by By, mostChanged bool) (List, error)
 }
 
 func (r *report) lines(side lookback.Side, split splitter, mostChanged bool) (List, error) {
-	now, err := r.book.Rows(r.span.period(), side, split.by)
+	now, before, compared, err := r.rows(side, split)
 	if err != nil {
 		return List{}, err
 	}
-	compared := r.before != nil && !split.single
-	var before []lookback.Row
-	if compared {
-		if before, err = r.book.Rows(r.before.period(), side, split.by); err != nil {
-			return List{}, err
-		}
-	}
 	return r.compare(now, before, split.line, compared, compared && mostChanged)
+}
+
+// rows returns the rows of the time and, when there is something to compare with, those of the one before.
+func (r *report) rows(side lookback.Side, split splitter) (now, before []lookback.Row, compared bool, err error) {
+	if now, err = r.book.Rows(r.span.period(), side, split.by); err != nil {
+		return nil, nil, false, err
+	}
+	if compared = r.before != nil && !split.single; compared {
+		before, err = r.book.Rows(r.before.period(), side, split.by)
+	}
+	return now, before, compared, err
 }
 
 // compare makes lines of the rows of a time and of the one before.

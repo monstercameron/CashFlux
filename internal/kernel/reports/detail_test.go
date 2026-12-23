@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -216,30 +217,32 @@ func TestFiles(t *testing.T) {
 	f, api := household(t)
 	yen(t, f, on(3, 13))
 	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "office", Name: "=Office", Kind: domain.KindExpense, Deductible: true, TaxLine: "18"})
-	const days = "2026-03-01/2026-03-18"
+	const days = "2026-03-01/2026-03-18,2026-02-01/2026-02-18"
 	words := map[string]string{"category": "Kategorie", "none": "Ohne", "noRate": "Ohne Kurs"}
 	if got, want := file(t, api, march, reports.FileRequest{Kind: reports.CategoriesFile, Headings: words}),
-		"Kategorie,amount,currency,days\nHome,1000.00,USD,"+days+"\nOhne,60.00,USD,"+days+"\nFood,60.00,USD,"+days+
-			"\n'=Office,20.00,USD,"+days+"\nGifts,5.00,USD,"+days+"\nOhne Kurs,700,JPY,"+days+"\n"; got != want {
+		"Kategorie,amount,before,currency,days,daysBefore\nHome,1000.00,900.00,USD,"+days+"\nOhne,60.00,0.00,USD,"+days+"\nFood,60.00,80.00,USD,"+days+
+			"\n'=Office,20.00,0.00,USD,"+days+"\nGifts,5.00,0.00,USD,"+days+"\nOhne Kurs,700,0,JPY,"+days+"\n"; got != want {
 		t.Errorf("categories:\n%s\nwant\n%s", got, want)
 	}
 	if got, want := file(t, api, march, reports.FileRequest{Kind: reports.MonthsFile}),
-		"month,in,out,kept,currency,days\n2026-03,3000.00,1145.00,1855.00,USD,"+days+"\n"; got != want {
+		"month,in,out,kept,missing,monthBefore,inBefore,outBefore,keptBefore,missingBefore,currency,days,daysBefore\n"+
+			"2026-03,3000.00,1145.00,1855.00,JPY,2026-02,3000.00,980.00,2020.00,,USD,"+days+"\n"; got != want {
 		t.Errorf("months:\n%s", got)
 	}
-	if got := file(t, api, march, reports.FileRequest{Kind: reports.ShopsFile}); !strings.HasPrefix(got, "shop,amount,currency,days\nRent,1000.00,") || strings.Contains(got, "Feb-") {
+	if got := file(t, api, march, reports.FileRequest{Kind: reports.ShopsFile}); !strings.HasPrefix(got, "shop,amount,before,currency,days,daysBefore\nRent,1000.00,0.00,") || !strings.Contains(got, "\nFeb-rent,0.00,900.00,") || strings.Contains(got, "Feb-late") {
 		t.Errorf("shops:\n%s", got)
 	}
-	if got := file(t, api, march, reports.FileRequest{Kind: reports.MembersFile}); !strings.HasPrefix(got, "member,amount,currency,days\nAnn,550.00,") {
+	if got := file(t, api, march, reports.FileRequest{Kind: reports.MembersFile}); !strings.HasPrefix(got, "member,amount,before,currency,days,daysBefore\nAnn,550.00,450.00,") {
 		t.Errorf("members:\n%s", got)
 	}
-	if got := file(t, api, march, reports.FileRequest{Kind: reports.IncomeFile}); got != "category,amount,currency,days\nSalary,3000.00,USD,"+days+"\n" {
+	if got := file(t, api, march, reports.FileRequest{Kind: reports.IncomeFile}); got != "category,amount,before,currency,days,daysBefore\nSalary,3000.00,3000.00,USD,"+days+"\n" {
 		t.Errorf("income:\n%s", got)
 	}
+	const alone = "2026-03-01/2026-03-18"
 	payments := file(t, api, march, reports.FileRequest{Kind: reports.PaymentsFile})
 	for _, want := range []string{
 		"day,shop,account,category,amount,paid,paidCurrency,currency,days\n",
-		"\n2026-03-05,Mega Mart,checking,Snacks,30.00,30.00,USD,USD," + days + "\n2026-03-05,Mega Mart,checking,'=Office,20.00,20.00,USD,USD,",
+		"\n2026-03-05,Mega Mart,checking,Snacks,30.00,30.00,USD,USD," + alone + "\n2026-03-05,Mega Mart,checking,'=Office,20.00,20.00,USD,USD,",
 		"\n2026-03-10,Shoes,checking,none,60.00,60.00,USD,USD,",
 		"\n2026-03-12,Lunch,euro,Food,20.00,10.00,EUR,USD,",
 		"\n2026-03-13,Noodles-0313,yen,Food,,700,JPY,USD,",
@@ -251,5 +254,39 @@ func TestFiles(t *testing.T) {
 	}
 	if _, err := api.File(t.Context(), march, reports.FileRequest{Kind: "nothing"}); !errors.Is(err, kernel.ErrInvalid) {
 		t.Errorf("no such file: %v", err)
+	}
+}
+
+// The page and its files are compared with the same days.
+func TestFilesSayWhatTheyAreComparedWith(t *testing.T) {
+	f, api := household(t)
+	months := func(view reports.View) string {
+		return file(t, api, view, reports.FileRequest{Kind: reports.MonthsFile})
+	}
+	alone := march
+	alone.Against = reports.Nothing
+	const only = "2026-03-01/2026-03-18"
+	if got := months(alone); got != "month,in,out,kept,currency,days\n2026-03,3000.00,1145.00,1855.00,USD,"+only+"\n" {
+		t.Errorf("compared with nothing:\n%s", got)
+	}
+	if got := file(t, api, alone, reports.FileRequest{Kind: reports.IncomeFile}); got != "category,amount,currency,days\nSalary,3000.00,USD,"+only+"\n" {
+		t.Errorf("income compared with nothing:\n%s", got)
+	}
+	// These fourteen days are in one month, and the fourteen before them in two.
+	yen(t, f, on(2, 21))
+	view := reports.View{Time: reports.Time{Kind: reports.Days, From: on(3, 5), To: on(3, 18)}, Against: reports.TimeBefore}
+	const days = "2026-03-05/2026-03-18,2026-02-19/2026-03-04"
+	if got, want := months(view), "month,in,out,kept,missing,monthBefore,inBefore,outBefore,keptBefore,missingBefore,currency,days,daysBefore\n"+
+		"2026-03,0.00,145.00,-145.00,,2026-02,0.00,20.00,-20.00,JPY,USD,"+days+"\n"+
+		",,,,,2026-03,3000.00,1000.00,2000.00,,USD,"+days+"\n"; got != want {
+		t.Errorf("one month beside two:\n%s\nwant\n%s", got, want)
+	}
+	// Money without an exchange rate that was spent only before has a line of its own.
+	if got := file(t, api, view, reports.FileRequest{Kind: reports.CategoriesFile}); !strings.HasSuffix(got, "\nnoRate,0,700,JPY,"+days+"\n") {
+		t.Errorf("yen before:\n%s", got)
+	}
+	before := page(t, api, view).Before
+	if got := before.From.Format(time.DateOnly) + "/" + before.To.Format(time.DateOnly); !strings.HasSuffix(days, ","+got) {
+		t.Errorf("the page is compared with %s", got)
 	}
 }
