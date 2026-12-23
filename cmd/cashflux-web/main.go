@@ -27,6 +27,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/lock"
 	"github.com/monstercameron/CashFlux/internal/lock/browserlock"
+	"github.com/monstercameron/CashFlux/internal/routines"
 	"github.com/monstercameron/CashFlux/internal/version"
 	"github.com/monstercameron/CashFlux/internal/webui"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -75,14 +76,19 @@ func run() error {
 	var keeper *keep.Keeper
 	var passcode *lock.Lock
 	var here *device.Device
+	var own *routines.Routines
 	if keepsHousehold {
 		browserstore.Init()
 		offer := rx.New(false)
 		place, status := keep.NewPlace(browserdisk.Disk{}, func(raw string) (string, error) { return passcode.Undo(raw) }), rx.New(settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleUnread})
-		keeper = keep.New(place, keep.Options{Tell: status.Set, Log: state.Log(), Saved: func() {
+		keeper = keep.New(place, keep.Options{Tell: status.Set, Log: state.Log(), Again: func(context.Context) { own.Look() }, Saved: func() {
 			go offer.Set(here.LastingDue(context.Background()))
 		}})
-		observers, devices.Drawer = append(observers, keeper), place
+		own = routines.New(routines.Options{
+			Saving: keeper, Locked: func() bool { return passcode.Locked() }, Translate: web.Translate, Log: state.Log(),
+			Alone: func(ctx context.Context, do func()) error { return browserdisk.OneWindow(ctx, "cashflux:routines", do) },
+		})
+		observers, devices.Drawer = append(observers, keeper, own), place
 		web.Saving = &saving.Options{Saving: keeper, Status: status.Get, Reload: browserdisk.Reload, Lasting: askLasting(&here, offer)}
 		devices.Lasting = browserdisk.Lasting
 		locked := rx.New(false)
@@ -108,6 +114,7 @@ func run() error {
 		if _, err := keeper.Open(ctx, here); err != nil {
 			state.Log().WarnContext(ctx, "the window saves nothing until the person decides", "err", err)
 		}
+		own.Start(host)
 		browserdisk.Attach(ctx, keeper)
 		browserlock.Attach(ctx, passcode)
 	}
