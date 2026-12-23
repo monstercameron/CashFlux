@@ -378,8 +378,13 @@ func TestGroups(t *testing.T) {
 			t.Errorf("the group %q gives %v, want %s", group, got, id)
 		}
 	}
-	if got := ids(f.page(activity.View{Group: activity.AnythingElse})); len(got) != 0 {
-		t.Errorf("anything else: %v", got)
+	others := []string{
+		write(f, "pages.add", kernel.CustomPages, domain.CustomPage{ID: "page", Name: "Rainy days", Slug: "rainy"}),
+		write(f, "events.add", kernel.Events, domain.Event{ID: "wedding", Name: "Wedding", Start: on(25)}),
+	}
+	slices.Reverse(others)
+	if got := ids(f.page(activity.View{Group: activity.AnythingElse})); !slices.Equal(got, others) {
+		t.Errorf("anything else: got %v, want %v", got, others)
 	}
 }
 
