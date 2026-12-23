@@ -111,6 +111,9 @@ type Config struct {
 	// ForOthers returns changes without what belongs to this device alone. What it leaves out is not
 	// queued, and not sent when it was queued before. Without it everything is sent.
 	ForOthers func([]store.RecordChange) []store.RecordChange
+	// HouseholdForOthers does the same for a whole household, before it is sent. Without it everything
+	// is sent.
+	HouseholdForOthers func([]byte) ([]byte, error)
 }
 
 // Engine is the single serialized v2 BlobSync coordinator for one workspace
@@ -1097,6 +1100,11 @@ func (e *Engine) pushOutboxLocked(ctx context.Context, cursor *WorkspaceCursor) 
 		wireBatch := make([]backendrpc.BlobChange, 0, len(mine))
 		attemptedIDs := make(map[string]bool, len(mine))
 		for _, entry := range mine {
+			if entry.Kind == BatchKindSnapshot {
+				if entry.SnapshotJSON, err = e.householdForOthers(entry.SnapshotJSON); err != nil {
+					return false, err
+				}
+			}
 			batch := entry.ToBatch()
 			plain, err := batch.Encode()
 			if err != nil {
@@ -1152,6 +1160,19 @@ func (e *Engine) pushOutboxLocked(ctx context.Context, cursor *WorkspaceCursor) 
 	}
 }
 
+// householdForOthers returns a household as it may be sent. One that cannot be read is not sent, because
+// nobody can say what is in it.
+func (e *Engine) householdForOthers(household []byte) ([]byte, error) {
+	if e.cfg.HouseholdForOthers == nil {
+		return household, nil
+	}
+	out, err := e.cfg.HouseholdForOthers(household)
+	if err != nil {
+		return nil, fmt.Errorf("prepare household for sync: %w", err)
+	}
+	return out, nil
+}
+
 func (e *Engine) maybeUploadSnapshotLocked(ctx context.Context, cursor *WorkspaceCursor) error {
 	if cursor.AppliedSeq <= cursor.SnapshotSeq {
 		return nil
@@ -1161,6 +1182,9 @@ func (e *Engine) maybeUploadSnapshotLocked(ctx context.Context, cursor *Workspac
 	}
 	localJSON, err := e.local.ExportRedactedJSON()
 	if err != nil {
+		return err
+	}
+	if localJSON, err = e.householdForOthers(localJSON); err != nil {
 		return err
 	}
 	enc, err := e.cipher.Encrypt(ctx, localJSON)
