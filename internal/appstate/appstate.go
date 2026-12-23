@@ -185,7 +185,8 @@ func (a *App) ExportJSONRedacted() ([]byte, error) {
 	return store.Export(ds)
 }
 
-// ImportJSON replaces all data with the given dataset JSON.
+// ImportJSON opens a household that this device has saved for itself, like ImportParsedDataset. One from
+// outside goes through ImportJSONWithBlobs.
 func (a *App) ImportJSON(data []byte) error {
 	parsed, err := ParseDataset(data)
 	if err != nil {
@@ -210,16 +211,20 @@ func ParseDataset(data []byte) (*ParsedDataset, error) {
 	return &ParsedDataset{dataset: ds}, nil
 }
 
-// ImportParsedDataset replaces all data using a validated parse. Like ImportJSON,
-// it preserves this device's credential, loads through the store's clean ingress,
-// and synchronizes transaction links. It does not retain the parsed handle.
+// ImportParsedDataset replaces all data with a household that this device has saved for itself: at a
+// start, after another window has saved, or from a copy that this device kept. It loads through the
+// store's clean ingress and does not retain the parsed handle.
+//
+// The address of the AI service and the connection to a server come from that household, because at a
+// start the device has them from nowhere else. So nothing from outside may come this way. A file, a
+// backup, a copy that is gone back to and what another device sends keep the values of this device:
+// ImportJSONWithBlobs, ImportSQLite, DatasetFromFile and SaveChangesOfOthers see to that.
 func (a *App) ImportParsedDataset(parsed *ParsedDataset) error {
 	if parsed == nil || parsed.dataset == nil {
 		return errors.New("appstate: dataset has not been parsed")
 	}
-	// OpenAI credentials belong to this device, so every dataset import (sync
-	// pulls, restores and user imports) must replace the incoming value even when
-	// this device has no credential. Otherwise an imported key would be adopted.
+	// The key of the AI service is never saved with a household. One that has a key all the same does not
+	// bring it in, also when this device has none.
 	if err := a.store.LoadPrepared(parsed.dataset, a.Settings().OpenAIKey); err != nil {
 		return err
 	}
