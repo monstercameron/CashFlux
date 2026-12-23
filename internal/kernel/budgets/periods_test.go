@@ -33,6 +33,22 @@ func savePrefs(t *testing.T, f *kerneltest.Fixture, raw string) {
 	}
 }
 
+// A budget for a week that was added today is changed to one for another period. Its first day stayed the
+// first day of the week, so the new period began before the budget did and had a limit of zero.
+func TestABudgetKeepsItsLimitWhenItsPeriodChanges(t *testing.T) {
+	for _, period := range []budgets.Period{budgets.Monthly, budgets.TwiceAMonth, budgets.EveryTwoWeeks, budgets.Quarterly, budgets.Yearly} {
+		f, api := household(t)
+		_, err := api.Add(t.Context(), budgets.Draft{ID: "new", Name: "New", NewCategory: "New", OwnerID: budgets.Shared, Period: budgets.Weekly, Amount: usd(20000)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		setPeriod(t, api, "new", period)
+		if l := line(t, page(t, api, budgets.View{}), "new"); l.Limit.Amount != 20000 {
+			t.Errorf("%s: the limit is %v and the budget begins on %v", period, l.Limit, stored(t, f, "new").EffectiveFrom)
+		}
+	}
+}
+
 func TestCoverUsesEachBudgetsOwnPeriod(t *testing.T) {
 	f, api := household(t)
 	savePrefs(t, f, `{"weekStart":"monday"}`)

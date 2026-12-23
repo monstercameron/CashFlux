@@ -81,7 +81,8 @@ func hasKeyBefore(history map[string]int64, limit string) bool {
 // ChangePeriod moves a budget to another cadence from the period that contains day, with a new
 // amount. Its amounts and carry-over start afresh, but one-off changes are kept: dropping only the
 // credit of a cover would lose money. The current period's stay with it, the others go to the new
-// period that contains their middle, added up where several meet.
+// period that contains their middle, added up where several meet. The first day of the budget becomes that
+// of a new period: a period that begins before the budget does has no limit.
 func ChangePeriod(b domain.Budget, period domain.Period, amount int64, day time.Time, weekStart time.Weekday, payAnchor time.Time) (domain.Budget, error) {
 	start, _ := PeriodRangeAnchored(period, day, weekStart, payAnchor)
 	startKey := start.Format(time.DateOnly)
@@ -101,6 +102,13 @@ func ChangePeriod(b domain.Budget, period domain.Period, amount int64, day time.
 	b.Period = period
 	b.Limit = money.New(amount, b.Limit.Currency)
 	b.RolloverStart = start
+	if !b.EffectiveFrom.IsZero() {
+		first, end := PeriodRangeAnchored(period, b.EffectiveFrom, weekStart, payAnchor)
+		if first.Before(b.EffectiveFrom) && !end.After(start) {
+			first = end // It began within a period that is over by now, so the next one is its first whole one.
+		}
+		b.EffectiveFrom = first
+	}
 	b.LimitHistory = map[string]int64{startKey: amount}
 	var err error
 	if b.PeriodBoosts, err = rekeyAmounts(b.PeriodBoosts, moved); err != nil {
@@ -153,13 +161,16 @@ func ChangeGrid(b domain.Budget, was, next Grid) (domain.Budget, error) {
 	if out.PeriodNotes, err = rekey(b.PeriodNotes, moved, func(earlier, later string) string { return earlier + "\n" + later }); err != nil {
 		return domain.Budget{}, err
 	}
-	if !b.RolloverStart.IsZero() {
-		key, err := moved(b.RolloverStart.Format(time.DateOnly))
+	for _, first := range []*time.Time{&out.RolloverStart, &out.EffectiveFrom} {
+		if first.IsZero() {
+			continue
+		}
+		key, err := moved(first.Format(time.DateOnly))
 		if err != nil {
 			return domain.Budget{}, err
 		}
-		if out.RolloverStart, err = time.Parse(time.DateOnly, key); err != nil {
-			return domain.Budget{}, fmt.Errorf("budget %q carry-over: %w", b.ID, err)
+		if *first, err = time.Parse(time.DateOnly, key); err != nil {
+			return domain.Budget{}, fmt.Errorf("budget %q first day: %w", b.ID, err)
 		}
 	}
 	if b.RecurringCover != nil && b.RecurringCover.LastAppliedPeriod != "" {
@@ -269,6 +280,7 @@ func withHistoryOf(b, next domain.Budget, periodChanged bool) domain.Budget {
 	b.Limit, b.LimitHistory, b.RolloverStart = next.Limit, copyAmounts(next.LimitHistory), next.RolloverStart
 	if periodChanged {
 		b.PeriodBoosts, b.PeriodTopups, b.RecurringCover = next.PeriodBoosts, next.PeriodTopups, next.RecurringCover
+		b.EffectiveFrom = next.EffectiveFrom
 	}
 	return b
 }
