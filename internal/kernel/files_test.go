@@ -290,6 +290,11 @@ func TestStrayFiles(t *testing.T) {
 	if _, err := f.DoWithFiles(t.Context(), []kernel.FileContents{receiptFile("stray", "stray")}, keep("stray")); err != nil {
 		t.Fatal(err)
 	}
+	files.OpenOther(true)
+	if err := f.DropStray(t.Context(), stray, named); !errors.Is(err, kernel.ErrOpenElsewhere) {
+		t.Errorf("another window: got %v", err)
+	}
+	files.OpenOther(false)
 	if err := f.DropStray(t.Context(), stray, named); !errors.Is(err, kernel.ErrConflict) {
 		t.Errorf("one of them has a record by now: got %v", err)
 	}

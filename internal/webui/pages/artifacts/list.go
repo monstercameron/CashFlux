@@ -64,7 +64,7 @@ func (f *files) body(ctx context.Context, page rx.Getter[artifacts.Page]) h.Node
 					}},
 				}))
 		}),
-		space(ctx, page),
+		f.space(ctx, page),
 	)
 }
 

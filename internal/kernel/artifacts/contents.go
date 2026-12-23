@@ -9,7 +9,6 @@ import (
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/artifacts"
-	"github.com/monstercameron/CashFlux/internal/docfile"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
@@ -184,9 +183,5 @@ func (s *service) Contents(ctx context.Context, fileID string) (Contents, error)
 	if err != nil {
 		return Contents{}, err
 	}
-	out := Contents{Name: fileName(file.Artifact), MIME: cmp.Or(file.MIME, found.MIME, mimeOf(file.Artifact)), Data: found.Data}
-	if _, err := docfile.Check(out.Name, out.MIME, out.Data); errors.Is(err, docfile.ErrUnsupported) {
-		out.MIME = plainData // a file of an earlier version, of a type that is not taken any more
-	}
-	return out, nil
+	return handedOut(file.Artifact, found), nil
 }

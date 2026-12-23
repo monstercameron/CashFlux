@@ -4,6 +4,7 @@ package artifactstore
 
 import (
 	"bytes"
+	"context"
 	"maps"
 	"sync"
 	"time"
@@ -12,7 +13,9 @@ import (
 // NewMemoryFiles returns files that are gone when the app closes, for an app that saves nothing. They are
 // not encrypted, because they never reach a disk.
 func NewMemoryFiles(now func() time.Time) *Files {
-	return NewFiles(&memory{objects: map[string]Object{}}, unsealed{}, now, nil)
+	return NewFiles(&memory{objects: map[string]Object{}}, unsealed{}, now, func(context.Context, []string) (map[string]bool, error) {
+		return nil, nil // there is one household, and nothing is saved of it
+	})
 }
 
 type unsealed struct{}

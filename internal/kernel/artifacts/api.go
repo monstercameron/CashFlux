@@ -75,6 +75,22 @@ type API interface {
 	// ProblemInUse or ProblemInUseHidden. Undo brings the files back with their contents: those stay
 	// on the device until Undo is no longer possible.
 	Remove(ctx context.Context, fileIDs []string) (kernel.Receipt, error)
+
+	// The three below are about contents on this device that belong to nothing: no file of the
+	// household, no record that uses one, no change that can still be undone, and nothing else that
+	// is saved on the device. Earlier versions left such contents behind. CashFlux never deletes them
+	// by itself. All three need a member who may edit. When it cannot be told what is still needed,
+	// they are refused with ProblemUnsure.
+
+	// Stray lists them, the largest first. It reads everything that is saved on the device, so ask for
+	// it only when a person wants to know.
+	Stray(ctx context.Context) ([]Stray, error)
+	// StrayContents returns what is in one of them, or fails with kernel.ErrNotFound when it is none.
+	StrayContents(ctx context.Context, fileID string) (Contents, error)
+	// DropStray deletes them as they were listed, all or none. There is no undo. It fails with
+	// kernel.ErrConflict when one of them belongs to something by now, and with
+	// kernel.ErrOpenElsewhere while CashFlux is open in another window.
+	DropStray(ctx context.Context, files []Stray) error
 }
 
 // View says which files to show. The zero value is all of them, newest first.
@@ -308,6 +324,17 @@ type Contents struct {
 	Data       []byte
 }
 
+// Stray is contents that belong to nothing.
+type Stray struct {
+	ID string
+	// Kind is empty when State is not Here. State is Unknown for large contents that were not read.
+	Kind  Kind
+	State State
+	Bytes int64
+	// Stored is when they were kept, or zero for contents of an earlier version.
+	Stored time.Time
+}
+
 // Targets is what a file can be attached to.
 type Targets struct {
 	// Transactions are those of the last twelve months, today included, newest first. Transactions
@@ -388,6 +415,11 @@ const (
 	ProblemInUse        = "artifacts.problem.inUse"
 	ProblemInUseUnnamed = "artifacts.problem.inUseUnnamed"
 	ProblemInUseHidden  = "artifacts.problem.inUseHidden"
+
+	// ProblemUnsure means that a place that can name files could not be read, so nobody knows whether
+	// stored contents are still needed.
+	ProblemUnsure       = "artifacts.problem.unsure"
+	ProblemStrayDamaged = "artifacts.problem.strayDamaged"
 
 	// NoticeDiffers says that the contents put back are not the ones from before.
 	NoticeDiffers = "artifacts.notice.differs"

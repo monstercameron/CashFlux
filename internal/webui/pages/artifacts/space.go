@@ -20,7 +20,7 @@ import (
 )
 
 // space says how much room there is on the device and what kind of file takes it up.
-func space(ctx context.Context, page rx.Getter[artifacts.Page]) h.Node {
+func (f *files) space(ctx context.Context, page rx.Getter[artifacts.Page]) h.Node {
 	return widgets.Panel(ctx, widgets.PanelOpts{
 		Title: kit.Msg("web.artifacts.space"), HeadingLevel: 2,
 		Actions: []widgets.Action{{ID: "backup", Label: kit.Msg("web.artifacts.backup"), Href: "/settings?view=data&open=backup", Variant: kit.Outline}},
@@ -33,6 +33,9 @@ func space(ctx context.Context, page rx.Getter[artifacts.Page]) h.Node {
 				}),
 				h.If(func(t *rx.Track) bool { return page(t).Space.MayVanish }, func(ctx context.Context) h.Node {
 					return h.P(ds.Muted, kit.Msg("web.artifacts.space.vanish").Node(ctx))
+				}),
+				h.If(func(t *rx.Track) bool { return canAdd(page(t)) }, func(ctx context.Context) h.Node {
+					return h.Div(kit.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.artifacts.leftover.look"), Variant: kit.Ghost, OnClick: f.goTo(design.OpenKey, openLeftovers)}))
 				}))
 		},
 	})

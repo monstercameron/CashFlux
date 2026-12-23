@@ -51,8 +51,9 @@ type Disk interface {
 type Files struct {
 	Disk   Disk
 	Cipher Cipher
-	// Names is the NamedElsewhere of kernel.Files. Without it nobody can tell, and nothing is deleted.
-	Names func(ctx context.Context) (map[string]bool, error)
+	// Names is the NamedElsewhere of kernel.Files, see NamedIn. Without it nobody can tell, and nothing is
+	// deleted.
+	Names func(ctx context.Context, ids []string) (map[string]bool, error)
 	Now   func() time.Time
 
 	ask       sync.Once
@@ -62,7 +63,7 @@ type Files struct {
 var _ kernel.Files = (*Files)(nil)
 
 // NewFiles returns the files on disk. Names may be nil.
-func NewFiles(disk Disk, cipher Cipher, now func() time.Time, names func(ctx context.Context) (map[string]bool, error)) *Files {
+func NewFiles(disk Disk, cipher Cipher, now func() time.Time, names func(ctx context.Context, ids []string) (map[string]bool, error)) *Files {
 	return &Files{Disk: disk, Cipher: cipher, Now: now, Names: names}
 }
 
@@ -224,11 +225,11 @@ func (f *Files) Room(ctx context.Context) (kernel.FileRoom, error) {
 }
 
 // NamedElsewhere implements kernel.Files.
-func (f *Files) NamedElsewhere(ctx context.Context) (map[string]bool, error) {
+func (f *Files) NamedElsewhere(ctx context.Context, ids []string) (map[string]bool, error) {
 	if f.Names == nil {
 		return nil, fmt.Errorf("artifactstore: what else names files is unknown: %w", ErrUnavailable)
 	}
-	return f.Names(ctx)
+	return f.Names(ctx, ids)
 }
 
 // Alone implements kernel.Files.

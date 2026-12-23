@@ -28,10 +28,12 @@ const ProblemName
 const ProblemNoRoom
 const ProblemNoRoomFor
 const ProblemNotBroken
+const ProblemStrayDamaged
 const ProblemTarget
 const ProblemTooLarge
 const ProblemType
 const ProblemUnnamed
+const ProblemUnsure
 const Sheet
 const ShowAccounts
 const ShowAll
@@ -86,6 +88,16 @@ Detach(ctx context.Context, fileID string, from Target) (kernel.Receipt, error)
 // ProblemInUse or ProblemInUseHidden. Undo brings the files back with their contents: those stay
 // on the device until Undo is no longer possible.
 Remove(ctx context.Context, fileIDs []string) (kernel.Receipt, error)
+
+// Stray lists them, the largest first. It reads everything that is saved on the device, so ask for
+// it only when a person wants to know.
+Stray(ctx context.Context) ([]Stray, error)
+// StrayContents returns what is in one of them, or fails with kernel.ErrNotFound when it is none.
+StrayContents(ctx context.Context, fileID string) (Contents, error)
+// DropStray deletes them as they were listed, all or none. There is no undo. It fails with
+// kernel.ErrConflict when one of them belongs to something by now, and with
+// kernel.ErrOpenElsewhere while CashFlux is open in another window.
+DropStray(ctx context.Context, files []Stray) error
 }
 type Alert struct {
 KindAlertKind
@@ -210,6 +222,15 @@ MayVanishbool
 Kinds[]KindSpace
 }
 type State string
+type Stray struct {
+IDstring
+// Kind is empty when State is not Here. State is Unknown for large contents that were not read.
+KindKind
+StateState
+Bytesint64
+// Stored is when they were kept, or zero for contents of an earlier version.
+Storedtime.Time
+}
 type Table struct {
 // Columns are the headings, from the first line of the file.
 Columns[]string

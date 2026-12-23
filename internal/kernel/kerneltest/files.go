@@ -212,7 +212,7 @@ func (f *Files) Room(context.Context) (kernel.FileRoom, error) {
 }
 
 // NamedElsewhere implements kernel.Files.
-func (f *Files) NamedElsewhere(context.Context) (map[string]bool, error) {
+func (f *Files) NamedElsewhere(context.Context, []string) (map[string]bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.fails["NamedElsewhere"]; err != nil {

@@ -275,11 +275,13 @@ func TestFilesPassOnFailures(t *testing.T) {
 	if err := f.Alone(t.Context(), func() error { return broken }); !errors.Is(err, broken) {
 		t.Errorf("alone: got %v", err)
 	}
-	if _, err := f.NamedElsewhere(t.Context()); !errors.Is(err, ErrUnavailable) {
+	if _, err := f.NamedElsewhere(t.Context(), []string{"a"}); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("nobody can tell what names files: got %v", err)
 	}
-	f.Names = func(context.Context) (map[string]bool, error) { return map[string]bool{"a": true}, nil }
-	if got, err := f.NamedElsewhere(t.Context()); err != nil || !got["a"] {
+	f.Names = func(_ context.Context, ids []string) (map[string]bool, error) {
+		return map[string]bool{ids[0]: true}, nil
+	}
+	if got, err := f.NamedElsewhere(t.Context(), []string{"a"}); err != nil || !got["a"] {
 		t.Errorf("got %v, %v", got, err)
 	}
 }

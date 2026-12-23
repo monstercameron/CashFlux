@@ -32,6 +32,7 @@ func Problem(err error, translate func(key string, args ...any) string) string {
 		{kernel.ErrForbidden, "kernel.forbidden"},
 		{kernel.ErrBusy, "kernel.busy"},
 		{kernel.ErrNoFiles, "kernel.noFiles"},
+		{kernel.ErrOpenElsewhere, "kernel.openElsewhere"},
 	} {
 		if errors.Is(err, known.err) {
 			return translate(known.key)

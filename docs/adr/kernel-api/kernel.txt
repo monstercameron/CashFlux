@@ -163,10 +163,10 @@ Held(ctx context.Context) ([]HeldFile, error)
 Drop(ctx context.Context, files []HeldFile) error
 // Room says how much is taken.
 Room(ctx context.Context) (FileRoom, error)
-// NamedElsewhere returns the IDs that anything outside the open household names, or can name again
-// with an undo: what is saved of every household on the device, including this one, copies to go
+// NamedElsewhere returns those of the IDs that anything outside the open household names, or can name
+// again with an undo: what is saved of every household on the device, including this one, copies to go
 // back to, and changes that are still to be sent. When one of these places cannot be read, it fails.
-NamedElsewhere(ctx context.Context) (map[string]bool, error)
+NamedElsewhere(ctx context.Context, ids []string) (map[string]bool, error)
 // Alone runs work while no other window of the app is open, and lets none open until it is done.
 // Otherwise it fails with ErrOpenElsewhere, also when it cannot tell.
 Alone(ctx context.Context, work func() error) error

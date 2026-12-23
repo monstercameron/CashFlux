@@ -51,7 +51,7 @@ func (f *files) drawerKey(t *rx.Track) string {
 }
 
 func (f *files) fileID(t *rx.Track) string {
-	if _, value := f.asked(t); value != design.OpenNew {
+	if _, value := f.asked(t); value != design.OpenNew && value != openLeftovers {
 		return value
 	}
 	return ""
@@ -81,8 +81,11 @@ func (f *files) drawer(ctx context.Context) h.Node {
 		Key: f.drawerKey, Ready: f.ready, Close: f.close,
 		Title: func(key string) kit.Text { return f.title(ctx, key) },
 		Body: func(ctx context.Context, key string, close func()) h.Node {
-			if key == design.OpenNew {
+			switch key {
+			case design.OpenNew:
 				return f.addForm(ctx, close)
+			case openLeftovers:
+				return f.leftovers(ctx)
 			}
 			word, _, _ := strings.Cut(key, " ")
 			lost := func(t *rx.Track) error { at, _ := f.open.Get(t); return at.err }
@@ -104,8 +107,11 @@ func (f *files) drawer(ctx context.Context) h.Node {
 }
 
 func (f *files) title(ctx context.Context, key string) kit.Text {
-	if key == design.OpenNew {
+	switch key {
+	case design.OpenNew:
 		return kit.Msg("web.artifacts.add")
+	case openLeftovers:
+		return kit.Msg("web.artifacts.leftover")
 	}
 	word, _, isForm := strings.Cut(key, " ")
 	return kit.Fn(func(t *rx.Track) string {

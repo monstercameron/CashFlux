@@ -13,7 +13,7 @@ func (f *Files) IDs() []string
 func (f *Files) KeepEarlier(id, mime string, data []byte)
 func (f *Files) Lose(id string)
 func (f *Files) NameElsewhere(id string, named bool)
-func (f *Files) NamedElsewhere(context.Context) (map[string]bool, error)
+func (f *Files) NamedElsewhere(context.Context, []string) (map[string]bool, error)
 func (f *Files) OpenOther(open bool)
 func (f *Files) Put(_ context.Context, contents kernel.FileContents) error
 func (f *Files) Room(context.Context) (kernel.FileRoom, error)

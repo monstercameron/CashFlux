@@ -288,3 +288,12 @@ func (e *example) Remove(_ context.Context, fileIDs []string) (kernel.Receipt, e
 	e.refresh()
 	return kernel.Receipt{}, nil
 }
+
+// Stray, StrayContents and DropStray are for tests that bring their own: see leftovers.
+func (e *example) Stray(context.Context) ([]artifacts.Stray, error) { return nil, nil }
+
+func (e *example) StrayContents(context.Context, string) (artifacts.Contents, error) {
+	return artifacts.Contents{}, kernel.ErrNotFound
+}
+
+func (e *example) DropStray(context.Context, []artifacts.Stray) error { return nil }

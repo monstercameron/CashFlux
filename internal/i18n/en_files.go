@@ -5,8 +5,9 @@ package i18n
 // filesKeys holds the wording of the codes from internal/kernel/artifacts, and of what the kernel says about
 // files.
 var filesKeys = Catalog{
-	"kernel.noFiles":  "This browser does not let CashFlux keep files.",
-	"kernel.notSaved": "This is done, but not saved on this device yet. Keep CashFlux open until it is.",
+	"kernel.noFiles":       "This browser does not let CashFlux keep files.",
+	"kernel.openElsewhere": "CashFlux is open in another window. Close it there and try again.",
+	"kernel.notSaved":      "This is done, but not saved on this device yet. Keep CashFlux open until it is.",
 
 	"artifacts.problem.empty":        "This file is empty.",
 	"artifacts.problem.tooLarge":     "This file is larger than %d MB.",
@@ -22,6 +23,8 @@ var filesKeys = Catalog{
 	"artifacts.problem.inUse":        "%s cannot be deleted, because %s still uses it. Take it off there first.",
 	"artifacts.problem.inUseUnnamed": "%s cannot be deleted, because an import still uses it.",
 	"artifacts.problem.inUseHidden":  "%s cannot be deleted, because something you cannot see uses it.",
+	"artifacts.problem.unsure":       "Something saved on this device cannot be read, so CashFlux cannot tell which stored files are still needed.",
+	"artifacts.problem.strayDamaged": "This file is damaged and cannot be opened.",
 	"artifacts.notice.differs":       "This is not the same file as before.",
 	"artifacts.final.restore":        "The contents were gone before, so there is nothing to go back to.",
 }

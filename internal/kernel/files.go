@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"time"
 )
 
@@ -78,10 +79,10 @@ type Files interface {
 	Drop(ctx context.Context, files []HeldFile) error
 	// Room says how much is taken.
 	Room(ctx context.Context) (FileRoom, error)
-	// NamedElsewhere returns the IDs that anything outside the open household names, or can name again
-	// with an undo: what is saved of every household on the device, including this one, copies to go
+	// NamedElsewhere returns those of the IDs that anything outside the open household names, or can name
+	// again with an undo: what is saved of every household on the device, including this one, copies to go
 	// back to, and changes that are still to be sent. When one of these places cannot be read, it fails.
-	NamedElsewhere(ctx context.Context) (map[string]bool, error)
+	NamedElsewhere(ctx context.Context, ids []string) (map[string]bool, error)
 	// Alone runs work while no other window of the app is open, and lets none open until it is done.
 	// Otherwise it fails with ErrOpenElsewhere, also when it cannot tell.
 	Alone(ctx context.Context, work func() error) error
@@ -219,26 +220,34 @@ func (k *Kernel) whileFilesRest(ctx context.Context, named func(Reader) (map[str
 	})
 }
 
-func (k *Kernel) stray(ctx context.Context, named func(Reader) (map[string]bool, error)) ([]HeldFile, error) {
-	elsewhere, err := k.files.NamedElsewhere(ctx)
+// stray lists what is kept before it asks who names it: contents that come later are not in the list.
+func (k *Kernel) stray(ctx context.Context, named func(Reader) (map[string]bool, error)) (stray []HeldFile, err error) {
+	defer func() {
+		if err != nil {
+			k.logFailure(ctx, "files.stray", err)
+		}
+	}()
+	held, err := k.files.Held(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("find what names a file: %w", err)
+		return nil, fmt.Errorf("list the stored files: %w", err)
 	}
 	here, err := Query(ctx, k, func(r Reader) (map[string]bool, error) { return k.namedHere(r, named) })
 	if err != nil {
 		return nil, fmt.Errorf("find what names a file: %w", err)
 	}
-	held, err := k.files.Held(ctx)
+	held = slices.DeleteFunc(held, func(file HeldFile) bool { return here[file.ID] })
+	if len(held) == 0 {
+		return nil, nil
+	}
+	ids := make([]string, len(held))
+	for i, file := range held {
+		ids[i] = file.ID
+	}
+	elsewhere, err := k.files.NamedElsewhere(ctx, ids)
 	if err != nil {
-		return nil, fmt.Errorf("list the stored files: %w", err)
+		return nil, fmt.Errorf("find what names a file: %w", err)
 	}
-	stray := make([]HeldFile, 0, len(held))
-	for _, file := range held {
-		if !here[file.ID] && !elsewhere[file.ID] {
-			stray = append(stray, file)
-		}
-	}
-	return stray, nil
+	return slices.DeleteFunc(held, func(file HeldFile) bool { return elsewhere[file.ID] }), nil
 }
 
 // namedHere returns the IDs of files that the open household names, or can name again with an undo.
