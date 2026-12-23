@@ -13,6 +13,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
 	autorules "github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/settings"
 )
@@ -230,7 +231,7 @@ func TestTheLastOfTheLimitIsUsedOnce(t *testing.T) {
 // Whatever becomes of the answer, what was asked is in the record.
 func TestRequestsThatEndOtherwise(t *testing.T) {
 	broken := errors.New("broken")
-	atMost := func(h *home) int64 { return h.spending(t).booked }
+	atMost := func(h *home) int64 { return h.spending(t).Booked }
 	for name, c := range map[string]struct {
 		reply  Reply
 		err    error
@@ -241,6 +242,7 @@ func TestRequestsThatEndOtherwise(t *testing.T) {
 		"offline":      {err: ErrOffline, state: Failed, code: ProblemOffline},
 		"key":          {err: ErrKey, state: Failed, code: ProblemKey},
 		"not sent":     {err: ErrNotSent, state: Failed, code: ProblemSetup},
+		"declined":     {err: fmt.Errorf("no credit: %w", ErrDeclined), state: Failed, code: ProblemAnswer},
 		"broken":       {reply: Reply{Text: "You"}, err: broken, state: Failed, code: ProblemAnswer, booked: true},
 		"empty":        {reply: Reply{Text: " "}, state: Failed, code: ProblemAnswer, booked: true},
 		"nonsense":     {reply: Reply{Calls: []Call{call("add_task", `{`), call("rm", `{}`)}}, state: Failed, code: ProblemAnswer, booked: true},
@@ -254,7 +256,7 @@ func TestRequestsThatEndOtherwise(t *testing.T) {
 		if got.State != c.state || (got.Problem != nil) != (c.code != "") || got.Problem != nil && got.Problem.Code != c.code || got.Text != c.reply.Text {
 			t.Errorf("%s: %+v", name, got)
 		}
-		if (atMost(h) > 0) != c.booked || h.spending(t).open != 0 {
+		if (atMost(h) > 0) != c.booked || h.spending(t).Open != 0 {
 			t.Errorf("%s: %+v", name, h.spending(t))
 		}
 		if c.state == Failed { // It can be sent again.
@@ -269,9 +271,9 @@ func TestRequestsThatEndOtherwise(t *testing.T) {
 	}
 }
 
-func (h *home) spending(t *testing.T) spending {
+func (h *home) spending(t *testing.T) aibudget.Spending {
 	t.Helper()
-	return must(kernel.Query(t.Context(), h.Kernel, func(r kernel.Reader) (spending, error) { return readSpending(r, h.Now()) }))(t)
+	return must(kernel.Query(t.Context(), h.Kernel, func(r kernel.Reader) (aibudget.Spending, error) { return aibudget.Read(r, h.Now()) }))(t)
 }
 
 func TestStopping(t *testing.T) {
@@ -286,7 +288,7 @@ func TestStopping(t *testing.T) {
 	var heard []string
 	p := must(h.Preview(t.Context(), "q-a", Totals))(t)
 	got := must(h.Send(ctx, Sending{MessageID: "q-a", Share: Totals, Stamp: p.Stamp}, func(soFar string) { heard = append(heard, soFar) }))(t)
-	if got.State != Stopped || got.Text != "Beca" || !slices.Equal(heard, []string{"Beca"}) || h.spending(t).booked == 0 {
+	if got.State != Stopped || got.Text != "Beca" || !slices.Equal(heard, []string{"Beca"}) || h.spending(t).Booked == 0 {
 		t.Errorf("%+v", got)
 	}
 }
@@ -313,7 +315,7 @@ func TestAnswersThatComeTooLate(t *testing.T) {
 		if !errors.Is(err, kernel.ErrNotFound) && !errors.Is(err, kernel.ErrConflict) {
 			t.Errorf("%s: %v", name, err)
 		}
-		if got := h.spending(t); got.open != 0 || got.booked < 2_000_000 {
+		if got := h.spending(t); got.Open != 0 || got.Booked < 2_000_000 {
 			t.Errorf("%s: %+v", name, got)
 		}
 	}

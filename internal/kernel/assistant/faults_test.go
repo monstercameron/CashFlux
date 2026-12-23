@@ -112,7 +112,7 @@ func TestSendingWhenReadsFail(t *testing.T) {
 	h, d, _, _ := onDisk(t)
 	fails(t, h, d, func() error { return sent(h) }, func() {
 		if len(h.service.asked) > 0 {
-			if got := h.spending(t); got.open == 0 {
+			if got := h.spending(t); got.Open == 0 {
 				t.Errorf("%+v", got)
 			}
 			// It is given up on after a while, and can be sent again.

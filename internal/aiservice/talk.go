@@ -85,10 +85,13 @@ func whyNoAnswer(why ai.Failure, begun bool) error {
 		return assistant.ErrStopped
 	case why.Cause == ai.CauseOff || why.Cause == ai.CauseNotSent:
 		return assistant.ErrNotSent
-	case why.Cause == ai.CauseKey && !begun:
+	case begun:
+	case why.Cause == ai.CauseKey:
 		return assistant.ErrKey
-	case why.Cause == ai.CauseNotReached && !begun:
+	case why.Cause == ai.CauseNotReached:
 		return assistant.ErrOffline
+	case why.Free():
+		return fmt.Errorf("%w: %q", assistant.ErrDeclined, why.Message)
 	}
 	return fmt.Errorf("aiservice: the AI service gave no answer: %q", why.Message)
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -27,7 +28,7 @@ type prepared struct {
 	moved        bool
 	share, least Share
 	service      Service
-	spending     spending
+	spending     aibudget.Spending
 	atMost       int64
 	priced       bool
 	stamp        kernel.Stamp
@@ -39,7 +40,7 @@ func waits(m domain.ChatMessage) bool { return m.Needs != string(Nothing) && aut
 
 // stuck says whether a request is over whose answer never came.
 func stuck(tx *kernel.Tx) func(domain.AIRequest) bool {
-	return func(r domain.AIRequest) bool { return tx.Now().Sub(r.At) > openFor }
+	return func(r domain.AIRequest) bool { return tx.Now().Sub(r.At) > aibudget.OpenFor }
 }
 
 // prepare makes the request for a message, a conversation or a helper.
@@ -115,7 +116,7 @@ func (s service) finish(b *books, c Connection, of subject, out *prepared) error
 	if out.stamp, err = out.draft.stamp(c, out.share); err != nil {
 		return err
 	}
-	if out.spending, err = readSpending(b.r, b.now); err != nil {
+	if out.spending, err = aibudget.Read(b.r, b.now); err != nil {
 		return err
 	}
 	out.service = serviceOf(c, out.spending)
@@ -132,7 +133,7 @@ func (p prepared) obstacle() *kernel.Problem {
 	case !covers(p.share, p.least):
 		return problemOf(ProblemShare)
 	}
-	return p.spending.allows(p.atMost, p.priced)
+	return refusal(p.spending, p.atMost, p.priced)
 }
 
 func (s service) Preview(ctx context.Context, id string, share Share) (Preview, error) {
@@ -152,7 +153,7 @@ func (s service) Preview(ctx context.Context, id string, share Share) (Preview, 
 			s.running.show(id, c.identity())
 		}
 		return Preview{For: p.kind, Share: p.share, Least: p.least, Service: p.service, Sends: p.sends, Stays: p.stays,
-			AtMost: costOf(p.atMost, p.priced), Left: p.spending.left(), Problem: p.problem, Stamp: p.stamp}, nil
+			AtMost: costOf(p.atMost, p.priced), Left: p.spending.Left(), Problem: p.problem, Stamp: p.stamp}, nil
 	})
 }
 
@@ -278,14 +279,15 @@ func (s service) request(ctx context.Context, c Connection, p prepared, messageI
 		}
 		request := *m.Request
 		request.Open = false
-		tokens, err := s.costs(c, p, reply, failed, &request)
+		cost, err := s.costs(c, p, reply, failed)
 		if err != nil {
 			return err
 		}
+		request.Cost = cost.Cost
 		m.Request = &request
 		m.By, m.Role, m.Saw, m.CreatedAt = string(ByService), roleAssistant, string(p.share), tx.Now()
 		m.Text, m.Says, m.Figures, m.State, m.Problem, m.Args = reply.Text, nil, nil, "", "", nil
-		m.Tokens, m.PromptTokens, m.CompletionTokens = int(tokens), int(reply.In), int(reply.Out)
+		m.Tokens, m.PromptTokens, m.CompletionTokens = int(cost.Tokens), int(reply.In), int(reply.Out)
 		b, err := readBooks(tx, tx.Now())
 		if err != nil {
 			return err
@@ -301,8 +303,10 @@ func (s service) request(ctx context.Context, c Connection, p prepared, messageI
 		if err := kernel.Put(tx, kernel.Conversations, conversation); err != nil {
 			return err
 		}
-		if err := book(tx, featureOf(conversation), tokens, request); err != nil {
-			return err
+		if cost.Reached {
+			if err := aibudget.Book(tx, featureOf(conversation), cost.Tokens, cost.Cost, request.Priced); err != nil {
+				return err
+			}
 		}
 		out, err = b.readMessage(*m)
 		return err
@@ -310,22 +314,26 @@ func (s service) request(ctx context.Context, c Connection, p prepared, messageI
 	return out, err
 }
 
+// unreached are the reasons for which a service did no work on a request, and takes nothing for it.
+var unreached = []error{ErrOffline, ErrKey, ErrNotSent, ErrDeclined}
+
 // costs says what a request cost. When the service did not count, it is the most it can have been, and
-// nothing when it was never reached.
-func (s service) costs(c Connection, p prepared, reply Reply, failed error, request *domain.AIRequest) (int64, error) {
-	switch {
-	case reply.Counted:
-		tokens, err := money.Add(reply.In, reply.Out)
-		if err != nil || c.Price == nil {
-			return tokens, err
+// nothing when it did no work on it.
+func (s service) costs(c Connection, p prepared, reply Reply, failed error) (aibudget.Outcome, error) {
+	out := aibudget.Outcome{Reached: true, Cost: p.atMost}
+	if !reply.Counted {
+		if slices.ContainsFunc(unreached, func(why error) bool { return errors.Is(failed, why) }) {
+			out = aibudget.Outcome{}
 		}
-		request.Cost, err = tokensCost(*c.Price, reply.In, reply.Out)
-		return tokens, err
-	case errors.Is(failed, ErrOffline) || errors.Is(failed, ErrKey) || errors.Is(failed, ErrNotSent):
-		return 0, nil
+		return out, nil
 	}
-	request.Cost = p.atMost
-	return 0, nil
+	var err error
+	if out.Tokens, err = money.Add(reply.In, reply.Out); err != nil || c.Price == nil {
+		out.Cost = 0
+		return out, err
+	}
+	out.Cost, err = tokensCost(*c.Price, reply.In, reply.Out)
+	return out, err
 }
 
 // receive fills a message with what came back.
