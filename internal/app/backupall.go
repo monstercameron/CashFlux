@@ -8,11 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/backup"
-	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/restorepreview"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -157,9 +157,9 @@ func applyBackup(env backup.Envelope) {
 		paletteNotify("This data is quarantined. Download or recover it before restoring a backup.", true)
 		return
 	}
-	values := map[string]string{
-		themeKey: env.Appearance.Theme, fontsKey: env.Appearance.Fonts,
-		bannerKey: env.Appearance.Banner, prefsKey: prefs.WithConnectionOf(env.Appearance.Prefs, lsGet(prefsKey)),
+	values, leftOut := appstate.BackupAppearance(env.Appearance.Theme, env.Appearance.Fonts, env.Appearance.Banner, env.Appearance.Prefs, lsGet(prefsKey))
+	if leftOut {
+		slog.Warn("restore: left out appearance that is not safe to use")
 	}
 	r := env.Registry()
 	datasets, err := connectedDatasets(env, r)

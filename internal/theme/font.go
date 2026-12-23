@@ -68,19 +68,15 @@ type FontAsset struct {
 // Empty reports whether the asset carries no font data.
 func (f FontAsset) Empty() bool { return strings.TrimSpace(f.DataURL) == "" }
 
-// FontFaceCSS renders an @font-face rule that registers the asset's family from
-// its embedded data URL, so the browser can use it like any installed font. It
-// returns "" for an empty asset or one with no family. `font-display: swap`
-// avoids invisible text while the (already-inline) font initializes.
+// FontFaceCSS renders an @font-face rule that registers the asset's family from its embedded data URL,
+// so the browser can use it like any installed font. It returns "" for an asset that is not Safe.
+// `font-display: swap` avoids invisible text while the (already-inline) font initializes.
 func FontFaceCSS(f FontAsset) string {
-	if f.Empty() || strings.TrimSpace(f.Family) == "" {
+	if !f.Safe() {
 		return ""
 	}
-	src := fmt.Sprintf("url(%s)", f.DataURL)
-	if format, ok := FontFormat(f.MIME); ok {
-		src = fmt.Sprintf("url(%s) format(%q)", f.DataURL, format)
-	}
-	return fmt.Sprintf("@font-face { font-family: %q; src: %s; font-display: swap; }", f.Family, src)
+	mime, _ := embedded(f.DataURL)
+	return fmt.Sprintf("@font-face { font-family: %s; src: url(%s) format(%q); font-display: swap; }", cssString(f.Family), f.DataURL, fontFormats[mime])
 }
 
 // ValidateFontUpload reports human-readable problems with a font upload — an
