@@ -79,7 +79,7 @@ var (
 	// at the end of the line. All of it is one control high. Two lines in the ink of the area close it, as
 	// at the head of a ledger page.
 	headStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-sm) var(--fw-space-md); box-sizing: content-box; min-block-size: var(--fw-control-icon); padding-block-end: var(--fw-space-sm); border-block-end: " + titleLine))
+		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-sm) var(--fw-space-md); box-sizing: content-box; min-block-size: var(--fw-control-icon); padding-block-end: var(--fw-space-sm); border-block-end: "+titleLine), css.Media(ds.BelowMD, css.Decls("column-gap: var(--fw-space-sm)")))
 	}}
 	// Below the title the scope has a line of its own. Beside it, it breaks before the buttons do.
 	scopeStyle = ds.Lazy{Build: func() css.Sheet {
@@ -92,12 +92,12 @@ var (
 	// would leave it less. A line of its own is as high as one with buttons, so that every title is in the
 	// same place.
 	titleStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: flex; align-items: baseline; gap: var(--fw-space-xs); flex: 1 1 min(100%, calc(var(--letters, 0) * 0.3em)); min-width: min-content; margin: 0; padding-block: max(0px, (var(--fw-control-icon) - 1lh) / 2); font-family: var(--fw-font-display); font-size: var(--fw-text-xl); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft)"), css.Media(roomyHead, css.Decls("flex: 0 1 auto")), ds.FocusRing)
+		return css.Style(css.Decls("display: flex; align-items: baseline; gap: var(--fw-space-xs); flex: 1 1 min(100%, calc(var(--letters, 0) * 0.3em)); min-width: min-content; white-space: var(--breaks, normal); margin: 0; padding-block: max(0px, (var(--fw-control-icon) - 1lh) / 2); font-family: var(--fw-font-display); font-size: var(--fw-text-xl); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft)"), css.Media(roomyHead, css.Decls("flex: 0 1 auto")), ds.FocusRing)
 	}}
-	// The sign does not make the line higher. On the smallest phones the title needs its room, so that the
+	// The sign does not make the line higher. On most phones the title needs its room, so that the
 	// buttons stay on its line.
 	titleSign = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("flex: none; margin-block: -0.25em; translate: 0 0.15em"), css.Media("(max-width: 23.5rem)", css.Decls("display: none")))
+		return css.Style(css.Decls("flex: none; margin-block: -0.25em; translate: 0 0.15em"), css.Media("(max-width: 26rem)", css.Decls("display: none")))
 	}}
 	noteStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("margin: 0; max-width: 70ch; color: var(--fw-muted)"))
@@ -178,14 +178,21 @@ func WhyViewOnly(ctx context.Context) kit.Text {
 	return kit.Msg("web.viewOnly")
 }
 
-// titleRoom is how many letters two lines of a title hold. A single word asks for one line of its own,
-// because "To-do" would break at its hyphen.
+// titleRoom is how many letters two lines of a title hold. A single word asks for none: it is never
+// narrower than itself, and a guess that is a little too wide would send the buttons to a second line.
 func titleRoom(title string) int {
-	letters := utf8.RuneCountInString(title)
 	if !strings.Contains(title, " ") {
-		return 2 * letters
+		return 0
 	}
-	return letters
+	return utf8.RuneCountInString(title)
+}
+
+// titleBreaks keeps a title of one word on one line, because "To-do" would break at its hyphen.
+func titleBreaks(title string) string {
+	if strings.Contains(title, " ") {
+		return "normal"
+	}
+	return "nowrap"
 }
 
 // pageSign stands before the title, as before the entry of the page in the menu.
@@ -199,7 +206,8 @@ func pageSign(ctx context.Context) h.Node {
 
 func pageHead(ctx context.Context, o PageOpts, title rx.Getter[string]) h.Node {
 	items := []h.Item{headStyle.Sheet(), h.H1(titleStyle.Sheet(), h.ID(kit.Common{}.ElementID(ctx, "title")), h.TabIndex(-1),
-		css.BindProp("--letters", func(t *rx.Track) string { return strconv.Itoa(titleRoom(title(t))) }), pageSign(ctx), h.Text(title))}
+		css.BindProp("--letters", func(t *rx.Track) string { return strconv.Itoa(titleRoom(title(t))) }),
+		css.BindProp("--breaks", func(t *rx.Track) string { return titleBreaks(title(t)) }), pageSign(ctx), h.Text(title))}
 	// With little room the title shares its line with the buttons, and the scope comes below them.
 	scope := func(ctx context.Context) h.Node { return h.Div(scopeStyle.Sheet(), h.Data("scope", ""), o.Scope(ctx)) }
 	beside := rx.Getter[bool](rx.Const(false))

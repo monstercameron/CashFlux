@@ -188,14 +188,16 @@ func TestAnOpenMenuStaysAsItIs(t *testing.T) {
 	}
 }
 
-// On a phone the buttons go below "To-do" instead of breaking it at its hyphen.
-func TestATitleOfOneWordAsksForItsWholeLine(t *testing.T) {
-	for title, letters := range map[string]string{"To-do": "10", "Net worth": "9"} {
+// On a phone a title of one word takes the room it has and no more, and "To-do" does not break at its hyphen.
+func TestATitleOfOneWordStaysWhole(t *testing.T) {
+	for title, want := range map[string][2]string{"To-do": {"0", "nowrap"}, "Net worth": {"9", "normal"}} {
 		s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
 			return design.Page(ctx, design.PageOpts{Title: kit.Lit(title), Body: func(context.Context) h.Node { return h.Fragment() }})
 		})
-		if got, _ := s.QueryAll("h1")[0].CSSVar("--letters"); got != letters {
-			t.Errorf("%s asks for %s letters, want %s", title, got, letters)
+		letters, _ := s.QueryAll("h1")[0].CSSVar("--letters")
+		breaks, _ := s.QueryAll("h1")[0].CSSVar("--breaks")
+		if got := [2]string{letters, breaks}; got != want {
+			t.Errorf("%s has %v, want %v", title, got, want)
 		}
 	}
 }

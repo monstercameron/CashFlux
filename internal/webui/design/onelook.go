@@ -104,6 +104,8 @@ func layout() []css.GlobalRule {
 		css.Global(css.LayerWhen, "label:empty", css.Decls("display: none")),
 		css.Global(css.LayerWhen, scope+` [role="group"][data-orientation="horizontal"]`, css.Decls("min-block-size: var(--fw-control-icon)")),
 		css.Global(css.LayerWhen, `:is([data-scope], [data-actions]):empty`, css.Decls("display: none")),
+		// On the narrowest phones the main action is words alone, so that it stays beside the title.
+		css.GlobalMedia(css.LayerWhen, "(max-width: 22.75rem)", `[data-actions] > :is(a, button) > span[aria-hidden="true"]`, css.Decls("display: none")),
 		// On a phone the choices fill their lines, so that both edges of the page stay straight.
 		css.GlobalMedia(css.LayerWhen, ds.BelowMD, scope+" > *, "+scope+` > [data-row="true"] > *`, css.Decls("flex: 1 1 auto")),
 		css.GlobalMedia(css.LayerWhen, ds.BelowMD, scope+" > div > button:only-of-type, "+scope+" > div > div > button:only-of-type", css.Decls("inline-size: 100%")),
