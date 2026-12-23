@@ -44,7 +44,7 @@ func sentByTheExample(t *testing.T, share assistant.Share) (aidesk.Talk, map[ass
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := New(app, Options{Asker: service})
+	h, err := New(app, Options{AI: service})
 	if err != nil {
 		t.Fatal(err)
 	}

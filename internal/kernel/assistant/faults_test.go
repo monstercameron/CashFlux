@@ -10,6 +10,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
 	autorules "github.com/monstercameron/CashFlux/internal/rules"
 )
 
@@ -116,7 +117,7 @@ func TestSendingWhenReadsFail(t *testing.T) {
 				t.Errorf("%+v", got)
 			}
 			// It is given up on after a while, and can be sent again.
-			h.Clock.Set(h.Clock.Now().Add(2 * openFor))
+			h.Clock.Set(h.Clock.Now().Add(2 * aibudget.OpenFor))
 		}
 	})
 	if got := h.message(t, "c", "q-a"); got.Proposal == nil || got.Proposal.Count != 4 {
