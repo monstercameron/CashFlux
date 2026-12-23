@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -79,27 +78,5 @@ func TestBC5B5PriceCreepFXMissReturnsErrorWithoutUnconvertedImpact(t *testing.T)
 	}
 	if impact.HasBudget || impact.DeltaMonthlyMinor != 0 {
 		t.Fatalf("FX miss leaked an unconverted value: %+v", impact)
-	}
-}
-
-func TestBC5B5BudgetFlagTaskStoresTranslationKeysAndDedupesByIdentity(t *testing.T) {
-	b := sharedBudget("b", "Food", "food", 10000)
-	task := newBudgetOverTask(b, budgeting.Status{Percent: 125})
-	if task.Title != "tasks.budgetOverLimit" || task.Notes != budgetOverTaskNotesKey ||
-		task.Custom[taskTitleKeyField] != task.Title || task.Custom[taskNotesKeyField] != task.Notes {
-		t.Fatalf("task contains display copy instead of translation keys: %+v", task)
-	}
-	if task.Custom[taskTitleArgsField] == nil || task.Custom[taskNotesArgsField] == nil {
-		t.Fatalf("task is missing localized format arguments: %+v", task.Custom)
-	}
-	if !duplicateBudgetOverTask([]domain.Task{task}, "b") {
-		t.Fatal("same budget's open flag was not deduplicated")
-	}
-	if duplicateBudgetOverTask([]domain.Task{task}, "another") {
-		t.Fatal("different budget was incorrectly deduplicated")
-	}
-	task.Status = domain.StatusDone
-	if duplicateBudgetOverTask([]domain.Task{task}, "b") {
-		t.Fatal("closed task should not block a new flag")
 	}
 }

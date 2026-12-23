@@ -98,6 +98,8 @@ type Host struct {
 	Tasks         tasks.API
 	Transactions  transactions.API
 	Workflows     workflows.API
+	// OldWorkflows serves the screen that Studio replaces, and goes away with it.
+	OldWorkflows workflows.OldAPI
 
 	// OldDebt serves the screen that the new page replaces, and goes away with it.
 	OldDebt debt.OldAPI
@@ -137,7 +139,7 @@ func New(app *appstate.App, options Options) (*Host, error) {
 	if device == nil {
 		device = new(household.Memory)
 	}
-	observers := append([]kernel.Observer{follower{app}}, options.Observers...)
+	host := &Host{}
 	k, err := kernel.New(kernel.Config{
 		Storage:    storage{app.Store()},
 		Files:      options.Files,
@@ -147,12 +149,12 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		Log:        app.Log(),
 		Reactions:  reactions(),
 		Invariants: invariants(),
-		Observers:  observers,
+		Observers:  append([]kernel.Observer{follower{app}, courier{app, host}}, options.Observers...),
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &Host{
+	*host = Host{
 		Kernel:        k,
 		Accounts:      accounts.New(k),
 		Activity:      activity.New(k),
@@ -192,11 +194,13 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		Tasks:         tasks.New(k),
 		Transactions:  transactions.New(k),
 		Workflows:     workflows.New(k),
+		OldWorkflows:  workflows.NewOld(k),
 
 		OldDebt: debt.NewOld(k),
 
 		OldInvestments: investments.NewOld(k),
-	}, nil
+	}
+	return host, nil
 }
 
 type clock struct{ app *appstate.App }

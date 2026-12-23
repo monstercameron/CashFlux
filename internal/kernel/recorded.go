@@ -67,7 +67,7 @@ var recorded = map[string]parts{
 	"molecules":          {name: "name", kept: "formula doc title shown replaced"},
 	"artifacts":          {name: "name", kept: "id kind mime bytes blobRef columns rows size createdAt file digest"},
 	"workflows":          {name: "name", kept: "id enabled trigger condition actions"},
-	"workflowruns":       {kept: "id workflowId at dryRun matched effects"},
+	"workflowruns":       {kept: "id workflowId at dryRun matched effects event causeIds"},
 	settingsTable: {
 		kept:   "defaultAccountId baseCurrency fxRates fxUpdatedAt openAiModel openAiReasoningEffort freshnessOverrides budgetMethodology flexBudget payoffBaseline aiSpendCapUsd",
 		hidden: "openAiKey openAiBaseUrl",
@@ -161,6 +161,7 @@ var recordedValues = map[string]parts{
 	"cashflux:import-draft:":        allView, // a review that is not finished
 	"cashflux:import-file:":         allView, // a picture that waits to be read
 	"cashflux:import-wip":           allView,
+	"workflow-errand:":              allView, // how far the app got with work a workflow asked for
 	"cashflux:networth:config":      allView,
 	"cashflux:networth-view":        allView,
 	"cashflux:notify:feed":          allView,

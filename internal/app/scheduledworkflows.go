@@ -8,36 +8,40 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 )
 
-// runDueScheduledWorkflowsOnBoot runs every enabled scheduled workflow whose
-// NextRun has passed as of boot time, advances each schedule, and forces an
-// immediate re-save so the advanced NextRun survives a reload.
+// runDueScheduledWorkflowsOnBoot does the work whose day has come since the app last ran: workflows
+// on a schedule and those that wait for a bill, what workflows left to do, sinking funds and the
+// monthly transfers.
 func runDueScheduledWorkflowsOnBoot() {
 	app := appstate.Default
 	if app == nil || bootFinancialJobsPaused() {
 		return
 	}
-	now := time.Now()
-	n, err := app.RunDueScheduledWorkflows(now)
-	if err != nil {
-		app.Log().Error("boot run of due scheduled workflows failed", "err", err)
-		return
-	}
-	if n > 0 {
-		app.Log().Info("ran due scheduled workflows on boot", "count", n)
-		if resaveDataset != nil {
-			resaveDataset()
-		}
-	}
+	runDueWorkflows(app)
 
 	runMonthlyTransfers()
+}
+
+// runDueWorkflows carries out what is due and any errand the app was closed on. A person who may not
+// change records leaves both to the next one.
+func runDueWorkflows(app *appstate.App) {
+	host, err := uistate.Kernel()
+	if err == nil {
+		_, err = host.OldWorkflows.RunDue(context.Background())
+	}
+	if err == nil {
+		err = apphost.Automations(app, host).DoErrands(context.Background())
+	}
+	if err != nil && !errors.Is(err, kernel.ErrForbidden) {
+		slog.Error("boot: due workflows", "err", err)
+	}
 }
 
 // runMonthlyTransfers moves the surplus and last month's round-ups, each at most once a month. A
@@ -65,14 +69,4 @@ func runMonthlyTransfers() {
 			resaveDataset()
 		}
 	}
-}
-
-// fireBillDueTriggerOnBoot fires bill-due workflows once on startup if any
-// recurring item is currently on or past its due date.
-func fireBillDueTriggerOnBoot() {
-	app := appstate.Default
-	if app == nil || bootFinancialJobsPaused() {
-		return
-	}
-	app.FireBillDueTrigger(time.Now())
 }

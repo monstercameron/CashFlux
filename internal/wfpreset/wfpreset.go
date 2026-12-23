@@ -56,7 +56,7 @@ func All() []Preset {
 			Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded},
 			// txn_vs_typical is 0 when the merchant has too little history, so the
 			// comparison is false for a first-ever charge — a new subscription is
-			// not a price hike. See appstate.txnContext.
+			// not a price hike. See internal/kernel/workflows.
 			Condition: "txn_vs_typical > " + PriceHikeRatio,
 			Actions: []workflow.Action{{
 				Kind:  workflow.ActionCreateTask,

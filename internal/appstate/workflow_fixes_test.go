@@ -3,7 +3,6 @@
 package appstate
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -35,96 +34,6 @@ func putAccount(t *testing.T, a *App, id, name string) {
 	}
 }
 
-// TestScheduledTransferDedupeSpansPeriods proves the fix for the frozen
-// DedupeKey bug: a pay-yourself-first transfer must execute once per period —
-// a second run in the SAME month is skipped, but a run in the NEXT month
-// transfers again (the old creation-stamped key blocked it forever).
-func TestScheduledTransferDedupeSpansPeriods(t *testing.T) {
-	june := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
-	a := newTestAppAt(t, june)
-	putAccount(t, a, "acc-from", "Checking")
-	putAccount(t, a, "acc-to", "Savings")
-
-	wf, err := a.CreatePayYourselfFirstWorkflow("acc-from", "acc-to", 5000, domain.CadenceMonthly)
-	if err != nil {
-		t.Fatalf("CreatePayYourselfFirstWorkflow: %v", err)
-	}
-	if !strings.Contains(wf.Actions[0].DedupeKey, "{period}") {
-		t.Fatalf("DedupeKey should carry the {period} placeholder, got %q", wf.Actions[0].DedupeKey)
-	}
-
-	countTransfers := func() int {
-		n := 0
-		for _, tx := range a.Transactions() {
-			if tx.IsTransfer() {
-				n++
-			}
-		}
-		return n
-	}
-
-	if _, err := a.RunWorkflow(wf, false); err != nil {
-		t.Fatalf("run 1: %v", err)
-	}
-	if got := countTransfers(); got != 2 { // a transfer is a two-leg pair
-		t.Fatalf("after first run: %d transfer legs, want 2", got)
-	}
-	// Same month again → deduped, no new legs.
-	if _, err := a.RunWorkflow(wf, false); err != nil {
-		t.Fatalf("run 2 (same month): %v", err)
-	}
-	if got := countTransfers(); got != 2 {
-		t.Fatalf("same-month re-run must dedupe: %d legs, want 2", got)
-	}
-	// Next month → a fresh period key → transfers again.
-	a.now = func() time.Time { return june.AddDate(0, 1, 0) }
-	if _, err := a.RunWorkflow(wf, false); err != nil {
-		t.Fatalf("run 3 (next month): %v", err)
-	}
-	if got := countTransfers(); got != 4 {
-		t.Fatalf("next-month run must transfer again: %d legs, want 4", got)
-	}
-}
-
-// TestLegacyDedupeKeyIsRestamped proves an OLD workflow whose key was frozen
-// at creation (":YYYY-MM" suffix) is repaired transparently: the next period
-// still transfers.
-func TestLegacyDedupeKeyIsRestamped(t *testing.T) {
-	june := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
-	a := newTestAppAt(t, june)
-	putAccount(t, a, "acc-from", "Checking")
-	putAccount(t, a, "acc-to", "Savings")
-
-	wf := workflow.Workflow{
-		ID: "legacy-pyf", Name: "Legacy PYF", Enabled: true,
-		Trigger: workflow.Trigger{Kind: workflow.TriggerScheduled, Cadence: domain.CadenceMonthly},
-		Actions: []workflow.Action{{
-			Kind: workflow.ActionTransfer, TransferFromAccountID: "acc-from",
-			TransferToAccountID: "acc-to", TransferAmount: 2500,
-			DedupeKey: "pyf:legacy-pyf:2026-05", // frozen at creation, old format
-		}},
-	}
-	if err := a.PutWorkflow(wf); err != nil {
-		t.Fatalf("PutWorkflow: %v", err)
-	}
-	if _, err := a.RunWorkflow(wf, false); err != nil {
-		t.Fatalf("june run: %v", err)
-	}
-	a.now = func() time.Time { return june.AddDate(0, 1, 0) }
-	if _, err := a.RunWorkflow(wf, false); err != nil {
-		t.Fatalf("july run: %v", err)
-	}
-	legs := 0
-	for _, tx := range a.Transactions() {
-		if tx.IsTransfer() {
-			legs++
-		}
-	}
-	if legs != 4 {
-		t.Fatalf("legacy key must re-stamp per period: %d legs, want 4 (two monthly transfers)", legs)
-	}
-}
-
 // TestTxnContextCustomFieldOverrides proves a condition can read THIS
 // transaction's custom-field values: numbers and yes/no fields as cf_txn_*
 // numbers, text via contains().
@@ -146,7 +55,7 @@ func TestTxnContextCustomFieldOverrides(t *testing.T) {
 		Condition: `and(cf_txn_reimbursable > 0, cf_txn_tip >= 2, contains(cf_txn_project, "hustle"))`,
 		Actions:   []workflow.Action{{Kind: workflow.ActionAddTag, Tag: "reimburse-me"}},
 	}
-	if err := a.PutWorkflow(wf); err != nil {
+	if err := a.store.PutWorkflow(wf); err != nil {
 		t.Fatalf("PutWorkflow: %v", err)
 	}
 
@@ -199,7 +108,7 @@ func TestBudgetExceededFiresFromTransaction(t *testing.T) {
 		Trigger: workflow.Trigger{Kind: workflow.TriggerBudgetExceeded},
 		Actions: []workflow.Action{{Kind: workflow.ActionCreateTask, Title: "Budget went over"}},
 	}
-	if err := a.PutWorkflow(wf); err != nil {
+	if err := a.store.PutWorkflow(wf); err != nil {
 		t.Fatalf("PutWorkflow: %v", err)
 	}
 

@@ -25,7 +25,7 @@ func TestPutGoalTriggersOnlyKnownCanonicalCoverageTransition(t *testing.T) {
 	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 2})}); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.PutWorkflow(workflow.Workflow{ID: "reached", Name: "Reached", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerGoalReached},
+	if err := app.store.PutWorkflow(workflow.Workflow{ID: "reached", Name: "Reached", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerGoalReached},
 		Actions: []workflow.Action{{Kind: workflow.ActionCreateTask, Title: "Celebrate"}}}); err != nil {
 		t.Fatal(err)
 	}

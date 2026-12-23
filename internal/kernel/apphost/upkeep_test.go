@@ -70,37 +70,12 @@ func TestTheAppMatchesBills(t *testing.T) {
 	}
 }
 
-// A workflow can book what is due. What cannot be booked is named and does not hold up the rest.
-func TestAWorkflowBooksWhatIsDue(t *testing.T) {
-	due := today()
-	item := func(id, account string) domain.Recurring {
-		return domain.Recurring{ID: id, Label: id, AccountID: account, Amount: money.New(-100, "USD"),
-			Cadence: domain.CadenceMonthly, NextDue: due, Autopost: true}
-	}
-	app := upkeepApp(t, item("Closed", "gone"), item("Rent", "checking"))
-	var notices []string
-	app.Notifier = func(text string) { notices = append(notices, text) }
-	post := workflow.Workflow{ID: "w", Name: "Post", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerManual},
-		Actions: []workflow.Action{{Kind: workflow.ActionPostRecurring}}}
-	for range 2 {
-		if _, err := app.RunWorkflow(post, false); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if rows := app.Transactions(); len(rows) != 1 || rows[0].Desc != "Rent" {
-		t.Errorf("booked %+v", rows)
-	}
-	if len(notices) == 0 || notices[0] != "Could not post Closed" {
-		t.Errorf("notices = %q", notices)
-	}
-}
-
 // An import that sets off a workflow which books what is due ends with everything saved once.
 func TestAnImportBooksWhatIsDueOnce(t *testing.T) {
 	due := today()
 	app := upkeepApp(t, domain.Recurring{ID: "r", Label: "Rent", AccountID: "checking", Amount: money.New(-100, "USD"),
 		Cadence: domain.CadenceMonthly, NextDue: due, Autopost: true})
-	if err := app.PutWorkflow(workflow.Workflow{ID: "post", Name: "Post", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded},
+	if err := app.Store().PutWorkflow(workflow.Workflow{ID: "post", Name: "Post", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded},
 		Actions: []workflow.Action{{Kind: workflow.ActionPostRecurring}}}); err != nil {
 		t.Fatal(err)
 	}

@@ -204,7 +204,7 @@ func TestBC4BudgetWriteTriggerUsesPreparedHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := workflow.Workflow{ID: "w", Name: "Over", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerBudgetExceeded}, Actions: []workflow.Action{{Kind: workflow.ActionNotify, Message: "Over"}}}
-	if err := a.PutWorkflow(w); err != nil {
+	if err := a.store.PutWorkflow(w); err != nil {
 		t.Fatal(err)
 	}
 	b.Limit.Amount = 10000

@@ -87,7 +87,7 @@ func TestGoalContributionGlobalUndoRedoIncludesLedgerAndWorkflowEffects(t *testi
 	goal := contributionHostGoal(100)
 	a, _, _ := contributionHostApp(t, goal)
 	contributionAccounts(t, a)
-	if err := a.PutWorkflow(workflow.Workflow{ID: "celebrate", Name: "Celebrate", Enabled: true,
+	if err := a.Store().PutWorkflow(workflow.Workflow{ID: "celebrate", Name: "Celebrate", Enabled: true,
 		Trigger: workflow.Trigger{Kind: workflow.TriggerGoalReached},
 		Actions: []workflow.Action{{Kind: workflow.ActionCreateTask, Title: "Plan the trip"}}}); err != nil {
 		t.Fatal(err)

@@ -5,19 +5,17 @@
 package screens
 
 import (
-	"errors"
-	"sort"
+	"context"
+	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountpicker"
-	"github.com/monstercameron/CashFlux/internal/accountselect"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/workflows"
 	"github.com/monstercameron/CashFlux/internal/mermaid"
 	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
@@ -29,28 +27,43 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
+// doWorkflow asks the workflows area of the kernel for something and returns the reason why that
+// was refused, or "".
+func doWorkflow(ask func(context.Context, workflows.OldAPI) error) string {
+	host, err := uistate.Kernel()
+	if err == nil {
+		err = ask(context.Background(), host.OldWorkflows)
+	}
+	if err != nil {
+		return uistate.KernelProblem(err)
+	}
+	return ""
+}
+
 // Workflows is the automation manager, rebuilt as a from-scratch "automations
 // desk" (2026-07-04): a masthead, the three savings quick-starts as a panel
 // band (C183/C184/C185/C188 — still the most likely first action), then the
 // automation registry (ledger rows: status dot, name, trigger · condition ·
 // actions, dry-run-first controls, ⋯ menu with a two-step delete) beside the
 // workflow composer whose footprint reads the draft back in plain English.
-// Planning is the pure internal/workflow engine; applying effects + recording
-// runs is appstate — mechanics unchanged.
+// What a workflow does, and when, is decided by internal/kernel/workflows.
 func Workflows() ui.Node {
-	app := appstate.Default
-	if app == nil {
+	rev := ui.UseState(0)
+	var page workflows.OldPage
+	if appstate.Default == nil {
 		return uiw.Card(uiw.CardProps{Body: P(css.Class("empty"), uistate.T("common.notReady"))})
 	}
-	rev := ui.UseState(0)
-	revVal := rev.Get()
+	problem := doWorkflow(func(ctx context.Context, api workflows.OldAPI) (err error) {
+		page, err = api.Page(ctx)
+		return err
+	})
 	refresh := func() { rev.Set(rev.Get() + 1) }
 
-	wfs := app.Workflows()
+	wfs := page.Workflows
 	rows := MapKeyed(wfs,
-		func(w workflow.Workflow) any { return w.ID },
-		func(w workflow.Workflow) ui.Node {
-			return ui.CreateElement(workflowRow, workflowRowProps{Workflow: w, Refresh: refresh})
+		func(row workflows.OldRow) any { return row.Draft.ID },
+		func(row workflows.OldRow) ui.Node {
+			return ui.CreateElement(workflowRow, workflowRowProps{Row: row, Refresh: refresh})
 		},
 	)
 	var registryBody ui.Node = P(css.Class("wf-empty"), uistate.T("wfs.emptyRegistry"))
@@ -69,16 +82,16 @@ func Workflows() ui.Node {
 		H3(css.Class("wf-sec-title"), uistate.T("workflows.savingsTitle")),
 		P(css.Class("wf-sec-lede"), uistate.T("workflows.savingsDesc")),
 		Div(css.Class("wf-quick-grid"),
-			ui.CreateElement(pyfForm, pyfFormProps{Refresh: refresh}),
-			ui.CreateElement(sweepForm, sweepFormProps{Refresh: refresh}),
-			ui.CreateElement(roundUpForm, roundUpFormProps{Refresh: refresh}),
+			ui.CreateElement(pyfForm, savingsFormProps{Page: page, Refresh: refresh}),
+			ui.CreateElement(sweepForm, savingsFormProps{Page: page, Refresh: refresh}),
+			ui.CreateElement(roundUpForm, savingsFormProps{Page: page, Refresh: refresh}),
 		),
 	)
 
 	// The ready-made catalog sits between the savings quick-starts and the user's
 	// own registry: after the three headline savings automations, before the list
 	// of what they have already built (C405).
-	presets := ui.CreateElement(wfPresetGallery, wfPresetGalleryProps{Refresh: refresh})
+	presets := ui.CreateElement(wfPresetGallery, wfPresetGalleryProps{Presets: page.Presets, Refresh: refresh})
 
 	registryHead := Div(css.Class("wf-sec-head"),
 		H3(css.Class("wf-sec-title"), uistate.T("workflows.yours")),
@@ -87,69 +100,51 @@ func Workflows() ui.Node {
 
 	return Div(css.Class("wf-deck"),
 		masthead,
+		If(problem != "", P(css.Class("err"), Attr("role", "alert"), problem)),
 		quick,
 		presets,
 		Div(css.Class("wf-grid"),
 			Div(css.Class("wf-main"),
 				registryHead,
 				registryBody,
-				// Rev rides along so the component's props CHANGE on refresh —
-				// with empty props the framework memoizes it (reference-equal
-				// props) and a just-completed run wouldn't appear until re-nav.
-				ui.CreateElement(workflowHistory, workflowHistoryProps{Rev: revVal}),
+				ui.CreateElement(workflowHistory, workflowHistoryProps{Runs: page.Runs}),
 			),
 			Div(css.Class("wf-aside"),
-				ui.CreateElement(addWorkflowForm, addWorkflowFormProps{Refresh: refresh}),
+				ui.CreateElement(addWorkflowForm, addWorkflowFormProps{Page: page, Refresh: refresh}),
 			),
 		),
 	)
 }
 
-// pyfFormProps passes the refresh callback into the pay-yourself-first form.
-type pyfFormProps struct{ Refresh func() }
-
-// pyfEntry summarizes one pay-yourself-first workflow for the quick-start
-// panel's "Already set up" block.
-type pyfEntry struct {
-	From, To, Amount, Cadence string
-	Enabled                   bool
+// savingsFormProps gives a savings form what it can choose from and a way to redraw the page.
+type savingsFormProps struct {
+	Page    workflows.OldPage
+	Refresh func()
 }
 
-// pyfActive lists the existing pay-yourself-first workflows — scheduled
-// single-transfer workflows minted by the quick-start, recognized by their
-// "pyf:"-prefixed transfer dedupe key — INCLUDING disabled ones, so the panel
-// reflects what's already set up instead of presenting an eternally blank
-// form, and so a duplicate of a merely-off transfer (which would silently
-// double the money moved once re-enabled) can be caught at save.
-func pyfActive(app *appstate.App, dec int) []pyfEntry {
-	names := map[string]string{}
-	for _, ac := range app.Accounts() {
-		names[ac.ID] = ac.Name
-	}
-	nameOf := func(id string) string {
-		if n := names[id]; n != "" {
-			return n
-		}
-		return id
-	}
-	var out []pyfEntry
-	for _, w := range app.Workflows() {
-		if !workflow.IsPayYourselfFirst(w) {
-			continue
-		}
-		a := w.Actions[0]
-		cadLabel := uistate.T("workflows.pyfCadenceMonthly")
-		if w.Trigger.Cadence == domain.CadenceWeekly {
-			cadLabel = uistate.T("workflows.pyfCadenceWeekly")
-		}
-		out = append(out, pyfEntry{
-			From: nameOf(a.TransferFromAccountID), To: nameOf(a.TransferToAccountID),
-			Amount:  money.FormatMinor(a.TransferAmount, dec),
-			Cadence: cadLabel,
-			Enabled: w.Enabled,
-		})
+// pickable gives the account picker the accounts of the page.
+func pickable(accounts []workflows.Account) []domain.Account {
+	out := make([]domain.Account, len(accounts))
+	for i, a := range accounts {
+		out[i] = domain.Account{ID: a.ID, Name: a.Name, Type: a.Type, Currency: a.Currency}
 	}
 	return out
+}
+
+// currencyOf returns the currency of an account, or the household's when none is chosen yet. Money
+// that leaves an account is entered in its currency.
+func currencyOf(page workflows.OldPage, accountID string) string {
+	for _, a := range page.Accounts {
+		if a.ID == accountID {
+			return a.Currency
+		}
+	}
+	return page.Currency
+}
+
+// amountWithCode writes an amount with the code of its currency.
+func amountWithCode(m money.Money) string {
+	return money.FormatMinor(m.Amount, currency.Decimals(m.Currency)) + " " + m.Currency
 }
 
 // pyfForm is the savings automations section (C188) with the pay-yourself-first
@@ -160,18 +155,8 @@ func pyfActive(app *appstate.App, dec int) []pyfEntry {
 // Its own component so all UseState/UseEvent hooks sit at stable render positions,
 // satisfying the framework's no-hooks-in-loops rule even when the account list
 // changes length.
-func pyfForm(props pyfFormProps) ui.Node {
-	app := appstate.Default
-	if app == nil {
-		return Fragment()
-	}
-
-	base := app.Settings().BaseCurrency
-	if base == "" {
-		base = "USD"
-	}
-	dec := currency.Decimals(base)
-
+func pyfForm(props savingsFormProps) ui.Node {
+	draftID := ui.UseState(kernel.NewID())
 	fromID := ui.UseState("")
 	toID := ui.UseState("")
 	amtStr := ui.UseState("")
@@ -189,10 +174,10 @@ func pyfForm(props pyfFormProps) ui.Node {
 	onCadence := ui.UseEvent(func(e ui.Event) { cadence.Set(e.GetValue()) })
 	onShowForm := ui.UseEvent(Prevent(func() { showForm.Set(true); msg.Set(""); success.Set(false) }))
 
-	active := pyfActive(app, dec)
+	active := props.Page.Savings.Transfers
+	cur := currencyOf(props.Page, fromID.Get())
 
 	save := func() {
-		app := appstate.Default
 		from := fromID.Get()
 		to := toID.Get()
 		if from == "" {
@@ -207,25 +192,20 @@ func pyfForm(props pyfFormProps) ui.Node {
 			msg.Set(uistate.T("workflows.pyfSameAccount"))
 			return
 		}
-		amt, err := money.ParseMinor(strings.TrimSpace(amtStr.Get()), dec)
+		amt, err := money.ParseMinor(strings.TrimSpace(amtStr.Get()), currency.Decimals(cur))
 		if err != nil || amt <= 0 {
 			msg.Set(uistate.T("workflows.pyfNeedAmount"))
 			return
 		}
-		cad := domain.RecurringCadence(cadence.Get())
-		if _, err := app.CreatePayYourselfFirstWorkflow(from, to, amt, cad); err != nil {
-			var duplicate *appstate.DuplicatePayYourselfFirstError
-			if errors.As(err, &duplicate) {
-				if duplicate.ExistingEnabled {
-					msg.Set(uistate.T("wfs.pyfDuplicate"))
-				} else {
-					msg.Set(uistate.T("wfs.pyfDuplicateOff"))
-				}
-			} else {
-				msg.Set(err.Error())
-			}
+		if problem := doWorkflow(func(ctx context.Context, api workflows.OldAPI) error {
+			_, err := api.AddSaving(ctx, workflows.SavingDraft{ID: draftID.Get(), Name: uistate.T("workflows.pyfTitle"),
+				FromAccountID: from, ToAccountID: to, Amount: money.New(amt, cur), Cadence: domain.RecurringCadence(cadence.Get())})
+			return err
+		}); problem != "" {
+			msg.Set(problem)
 			return
 		}
+		draftID.Set(kernel.NewID())
 		// Reset form on success and fold back to the summary.
 		fromID.Set("")
 		toID.Set("")
@@ -241,9 +221,9 @@ func pyfForm(props pyfFormProps) ui.Node {
 
 	// All non-archived accounts are offered on both sides; the user chooses the
 	// appropriate source and destination.
-	accounts := accountselect.Active(app.Accounts())
+	accounts := pickable(props.Page.Accounts)
 
-	amtPlaceholder := uistate.T("workflows.pyfAmount", base)
+	amtPlaceholder := uistate.T("workflows.pyfAmount", cur)
 
 	// "Already set up" summary — one line per PYF transfer, OFF ones dimmed.
 	activeLines := make([]ui.Node, 0, len(active))
@@ -254,9 +234,13 @@ func pyfForm(props pyfFormProps) ui.Node {
 			lineCls += " is-off"
 			dotCls += " is-off"
 		}
+		cadLabel := uistate.T("workflows.pyfCadenceMonthly")
+		if e.Cadence == domain.CadenceWeekly {
+			cadLabel = uistate.T("workflows.pyfCadenceWeekly")
+		}
 		activeLines = append(activeLines, Div(ClassStr(lineCls),
 			Span(ClassStr(dotCls), Attr("aria-hidden", "true")),
-			Span(e.From+" → "+e.To+" · "+e.Amount+" "+base+" · "+e.Cadence),
+			Span(e.From+" → "+e.To+" · "+amountWithCode(e.Amount)+" · "+cadLabel),
 			If(!e.Enabled, Span(css.Class("wman-hidden-tag"), uistate.T("wfs.disabledTag"))),
 		))
 	}
@@ -320,39 +304,23 @@ func anyNodes(ns []ui.Node) []any {
 	return out
 }
 
-// sweepFormProps passes the refresh callback into the surplus-sweep config card.
-type sweepFormProps struct{ Refresh func() }
-
 // sweepForm is the C184 surplus-sweep configuration card. It reads the current
 // sweep prefs, lets the user enable/disable the sweep and choose the source
-// account, destination account, and buffer floor. Saving writes directly to
-// localStorage via uistate.PersistPrefs — the same path used by the appearance
-// and date-format prefs. The boot-time RunDueSweeps reads these on next startup.
+// account, destination account, and buffer floor.
 //
 // Its own component so all UseState/UseEvent hooks sit at stable render
 // positions, satisfying the framework's no-hooks-in-loops rule.
-func sweepForm(_ sweepFormProps) ui.Node {
-	app := appstate.Default
-	if app == nil {
-		return Fragment()
-	}
-
-	base := app.Settings().BaseCurrency
-	if base == "" {
-		base = "USD"
-	}
+func sweepForm(props savingsFormProps) ui.Node {
+	base := props.Page.Currency
 	dec := currency.Decimals(base)
+	p := props.Page.Savings.Sweep
 
-	// Seed form state from persisted prefs so the card always reflects the
-	// currently saved config, even after a reload.
-	p := uistate.LoadPrefs()
-
-	enabled := ui.UseState(p.SweepEnabled)
-	fromID := ui.UseState(p.SweepFromAccountID)
-	toID := ui.UseState(p.SweepToAccountID)
+	enabled := ui.UseState(p.Enabled)
+	fromID := ui.UseState(p.FromAccountID)
+	toID := ui.UseState(p.ToAccountID)
 	bufStr := ui.UseState(func() string {
-		if p.SweepBufferMinor > 0 {
-			return money.FormatMinor(p.SweepBufferMinor, dec)
+		if p.Keep.Amount > 0 {
+			return money.FormatMinor(p.Keep.Amount, dec)
 		}
 		return ""
 	}())
@@ -382,23 +350,6 @@ func sweepForm(_ sweepFormProps) ui.Node {
 	})
 
 	save := func() {
-		from := fromID.Get()
-		to := toID.Get()
-		en := enabled.Get()
-		if en {
-			if from == "" {
-				msg.Set(uistate.T("workflows.sweepNeedFrom"))
-				return
-			}
-			if to == "" {
-				msg.Set(uistate.T("workflows.sweepNeedTo"))
-				return
-			}
-			if from == to {
-				msg.Set(uistate.T("workflows.sweepSameAccount"))
-				return
-			}
-		}
 		var buf int64
 		raw := strings.TrimSpace(bufStr.Get())
 		if raw != "" {
@@ -410,22 +361,20 @@ func sweepForm(_ sweepFormProps) ui.Node {
 			buf = v
 		}
 
-		cur := uistate.LoadPrefs()
-		cur.SweepEnabled = en
-		cur.SweepFromAccountID = from
-		cur.SweepToAccountID = to
-		cur.SweepBufferMinor = buf
-		// SweepLastPeriod is intentionally NOT reset here — clearing it would
-		// cause an immediate re-sweep on the next boot even if one already
-		// ran this month. The user can disable+re-enable to force a re-run.
-		uistate.PersistPrefs(cur)
-		uistate.SetPrefs(cur)
+		if problem := doWorkflow(func(ctx context.Context, api workflows.OldAPI) error {
+			_, err := api.SetSweep(ctx, workflows.Sweep{Enabled: enabled.Get(), FromAccountID: fromID.Get(),
+				ToAccountID: toID.Get(), Keep: money.New(buf, base)})
+			return err
+		}); problem != "" {
+			msg.Set(problem)
+			return
+		}
 		msg.Set("")
 		saved.Set(true)
 	}
 
 	// All non-archived accounts are offered on both sides.
-	accounts := accountselect.Active(app.Accounts())
+	accounts := pickable(props.Page.Accounts)
 
 	bufPlaceholder := uistate.T("workflows.sweepBuffer", base)
 
@@ -463,39 +412,20 @@ func sweepForm(_ sweepFormProps) ui.Node {
 	)
 }
 
-// roundUpFormProps passes the refresh callback into the round-up config card.
-type roundUpFormProps struct{ Refresh func() }
-
 // roundUpForm is the C183 monthly round-up savings configuration card. It lets
 // the user enable the round-up feature, choose the spending account to round up
 // and the savings destination, and set the rounding granularity (nearest $1,
-// $5, or $10). Saving writes directly to localStorage via uistate.PersistPrefs.
-// The boot-time RunDueRoundUps reads these on next startup.
+// $5, or $10).
 //
 // Its own component so all UseState/UseEvent hooks sit at stable render
 // positions, satisfying the framework's no-hooks-in-loops rule.
-func roundUpForm(_ roundUpFormProps) ui.Node {
-	app := appstate.Default
-	if app == nil {
-		return Fragment()
-	}
+func roundUpForm(props savingsFormProps) ui.Node {
+	p := props.Page.Savings.RoundUp
 
-	// Seed form state from persisted prefs.
-	p := uistate.LoadPrefs()
-
-	enabled := ui.UseState(p.RoundUpEnabled)
-	fromID := ui.UseState(p.RoundUpFromAccountID)
-	toID := ui.UseState(p.RoundUpToAccountID)
-	granStr := ui.UseState(func() string {
-		switch p.RoundUpGranularityMinor {
-		case 500:
-			return "500"
-		case 1000:
-			return "1000"
-		default:
-			return "100"
-		}
-	}())
+	enabled := ui.UseState(p.Enabled)
+	fromID := ui.UseState(p.FromAccountID)
+	toID := ui.UseState(p.ToAccountID)
+	granStr := ui.UseState(strconv.FormatInt(p.Step, 10))
 	msg := ui.UseState("")
 	saved := ui.UseState(false)
 
@@ -522,46 +452,21 @@ func roundUpForm(_ roundUpFormProps) ui.Node {
 	})
 
 	save := func() {
-		from := fromID.Get()
-		to := toID.Get()
-		en := enabled.Get()
-		if en {
-			if from == "" {
-				msg.Set(uistate.T("workflows.roundUpNeedFrom"))
-				return
-			}
-			if to == "" {
-				msg.Set(uistate.T("workflows.roundUpNeedTo"))
-				return
-			}
-			if from == to {
-				msg.Set(uistate.T("workflows.roundUpSameAccount"))
-				return
-			}
+		step, _ := strconv.ParseInt(granStr.Get(), 10, 64)
+		if problem := doWorkflow(func(ctx context.Context, api workflows.OldAPI) error {
+			_, err := api.SetRoundUp(ctx, workflows.RoundUp{Enabled: enabled.Get(), FromAccountID: fromID.Get(),
+				ToAccountID: toID.Get(), Step: step})
+			return err
+		}); problem != "" {
+			msg.Set(problem)
+			return
 		}
-		var gran int64 = 100
-		switch granStr.Get() {
-		case "500":
-			gran = 500
-		case "1000":
-			gran = 1000
-		}
-
-		cur := uistate.LoadPrefs()
-		cur.RoundUpEnabled = en
-		cur.RoundUpFromAccountID = from
-		cur.RoundUpToAccountID = to
-		cur.RoundUpGranularityMinor = gran
-		// RoundUpLastPeriod is intentionally NOT reset here — the user can
-		// disable+re-enable to force an immediate re-run if desired.
-		uistate.PersistPrefs(cur)
-		uistate.SetPrefs(cur)
 		msg.Set("")
 		saved.Set(true)
 	}
 
 	// All non-archived accounts are offered on both sides.
-	accounts := accountselect.Active(app.Accounts())
+	accounts := pickable(props.Page.Accounts)
 
 	return Div(css.Class("wf-quick-panel"),
 		H4(css.Class("wf-panel-title"), uistate.T("workflows.roundUpTitle")),
@@ -600,17 +505,21 @@ func roundUpForm(_ roundUpFormProps) ui.Node {
 	)
 }
 
-type addWorkflowFormProps struct{ Refresh func() }
+type addWorkflowFormProps struct {
+	Page    workflows.OldPage
+	Refresh func()
+}
 
 // addWorkflowForm builds a new workflow: name, trigger, optional condition, and a
 // list of actions assembled one at a time. A single stable component so its many
 // form hooks never run inside a loop.
 func addWorkflowForm(props addWorkflowFormProps) ui.Node {
+	draftID := ui.UseState(kernel.NewID())
 	name := ui.UseState("")
 	trigger := ui.UseState(string(workflow.TriggerManual))
 	cadence := ui.UseState(string(domain.CadenceMonthly))
 	condition := ui.UseState("")
-	actions := ui.UseState([]workflow.Action(nil))
+	actions := ui.UseState([]workflows.OldAction(nil))
 	draftKind := ui.UseState(string(workflow.ActionCreateTask))
 	draftText := ui.UseState("")
 	draftCat := ui.UseState("")
@@ -642,48 +551,45 @@ func addWorkflowForm(props addWorkflowFormProps) ui.Node {
 	onDraftTo := func(id string) { draftTo.Set(id) }
 	onDraftAmt := ui.UseEvent(func(v string) { draftAmt.Set(v) })
 
-	base := "USD"
-	if app := appstate.Default; app != nil && app.Settings().BaseCurrency != "" {
-		base = app.Settings().BaseCurrency
+	nameOf := func(accountID string) string {
+		for _, a := range props.Page.Accounts {
+			if a.ID == accountID {
+				return a.Name
+			}
+		}
+		return ""
 	}
-	dec := currency.Decimals(base)
 
 	// buildDraft turns the current action-builder fields into an Action, reporting
 	// whether it's complete enough to add (so an empty draft isn't staged, and a
 	// half-filled one gives a reason rather than failing silently).
-	buildDraft := func() (workflow.Action, bool) {
-		a := workflow.Action{Kind: workflow.ActionKind(draftKind.Get())}
+	buildDraft := func() (workflows.OldAction, bool) {
+		a := workflows.OldAction{Kind: workflow.ActionKind(draftKind.Get())}
+		text := strings.TrimSpace(draftText.Get())
 		switch a.Kind {
 		case workflow.ActionCreateTask:
-			a.Title = strings.TrimSpace(draftText.Get())
-			return a, a.Title != ""
+			a.Title = text
+			return a, text != ""
 		case workflow.ActionNotify:
-			a.Message = strings.TrimSpace(draftText.Get())
-			return a, a.Message != ""
+			a.Message = text
+			return a, text != ""
 		case workflow.ActionAgentRun:
-			a.Prompt = strings.TrimSpace(draftText.Get())
-			return a, a.Prompt != ""
+			a.Question = text
+			return a, text != ""
 		case workflow.ActionAddTag:
-			a.Tag = strings.TrimSpace(draftText.Get())
-			return a, a.Tag != ""
+			a.Tag = text
+			return a, text != ""
 		case workflow.ActionSetCategory:
 			a.CategoryID = draftCat.Get()
 			return a, a.CategoryID != ""
 		case workflow.ActionTransfer:
-			a.TransferFromAccountID = draftFrom.Get()
-			a.TransferToAccountID = draftTo.Get()
-			amt, err := money.ParseMinor(strings.TrimSpace(draftAmt.Get()), dec)
-			if err != nil || amt <= 0 {
-				return a, false
-			}
-			a.TransferAmount = amt
-			if a.TransferFromAccountID == "" || a.TransferToAccountID == "" {
-				return a, false
-			}
-			return a, workflow.ValidateTransferAction(a, workflow.TriggerKind(trigger.Get())) == nil
-		case workflow.ActionPostRecurring, workflow.ActionFlagBudgetOver:
-			return a, true
-		default: // applyRules / flagReview need no parameter
+			a.FromAccountID, a.From = draftFrom.Get(), nameOf(draftFrom.Get())
+			a.ToAccountID, a.To = draftTo.Get(), nameOf(draftTo.Get())
+			cur := currencyOf(props.Page, a.FromAccountID)
+			amt, err := money.ParseMinor(strings.TrimSpace(draftAmt.Get()), currency.Decimals(cur))
+			a.Amount = money.New(amt, cur)
+			return a, err == nil && amt > 0 && a.FromAccountID != "" && a.ToAccountID != "" && a.FromAccountID != a.ToAccountID
+		default: // The others need no value.
 			return a, true
 		}
 	}
@@ -693,7 +599,7 @@ func addWorkflowForm(props addWorkflowFormProps) ui.Node {
 			msg.Set(uistate.T("workflows.actionNeedsValue"))
 			return
 		}
-		actions.Set(append(append([]workflow.Action(nil), actions.Get()...), a))
+		actions.Set(append(slices.Clone(actions.Get()), a))
 		draftText.Set("")
 		draftCat.Set("")
 		draftFrom.Set("")
@@ -708,36 +614,24 @@ func addWorkflowForm(props addWorkflowFormProps) ui.Node {
 		if i < 0 || i >= len(cur) {
 			return
 		}
-		next := append([]workflow.Action(nil), cur[:i]...)
-		next = append(next, cur[i+1:]...)
-		actions.Set(next)
+		actions.Set(slices.Delete(slices.Clone(cur), i, i+1))
+	}
+	// draft is the form as it stands. It folds in a still-pending action the user typed but didn't
+	// click "Add action" for, so a filled-but-unstaged action isn't silently lost (C37).
+	draft := workflows.OldDraft{ID: draftID.Get(), Name: name.Get(), Enabled: true, Trigger: workflow.TriggerKind(trigger.Get()),
+		Cadence: domain.RecurringCadence(cadence.Get()), Condition: condition.Get(), Actions: slices.Clone(actions.Get())}
+	if a, ok := buildDraft(); ok {
+		draft.Actions = append(draft.Actions, a)
 	}
 	save := func() {
-		app := appstate.Default
-		// Fold in a still-pending action the user typed but didn't click "Add
-		// action" for, so a filled-but-unstaged action isn't silently lost (C37).
-		acts := append([]workflow.Action(nil), actions.Get()...)
-		if a, ok := buildDraft(); ok {
-			acts = append(acts, a)
-		}
-		trig := workflow.Trigger{Kind: workflow.TriggerKind(trigger.Get())}
-		if trig.Kind == workflow.TriggerScheduled {
-			trig.Cadence = domain.RecurringCadence(cadence.Get())
-		}
-		w := workflow.Workflow{
-			ID: id.New(), Name: name.Get(), Enabled: true,
-			Trigger:   trig,
-			Condition: condition.Get(), Actions: acts,
-		}
-		w, errs := workflow.PrepareDraft(w, time.Now())
-		if len(errs) > 0 {
-			msg.Set(errs[0])
+		if problem := doWorkflow(func(ctx context.Context, api workflows.OldAPI) error {
+			_, err := api.Add(ctx, draft)
+			return err
+		}); problem != "" {
+			msg.Set(problem)
 			return
 		}
-		if err := app.PutWorkflow(w); err != nil {
-			msg.Set(err.Error())
-			return
-		}
+		draftID.Set(kernel.NewID())
 		name.Set("")
 		condition.Set("")
 		actions.Set(nil)
@@ -757,18 +651,13 @@ func addWorkflowForm(props addWorkflowFormProps) ui.Node {
 	switch workflow.ActionKind(draftKind.Get()) {
 	case workflow.ActionSetCategory:
 		opts := []ui.Node{Option(Value(""), uistate.T("workflows.chooseCategory"))}
-		if appstate.Default != nil {
-			for _, c := range appstate.Default.Categories() {
-				opts = append(opts, Option(Value(c.ID), SelectedIf(draftCat.Get() == c.ID), c.Name))
-			}
+		for _, c := range props.Page.Categories {
+			opts = append(opts, Option(Value(c.ID), SelectedIf(draftCat.Get() == c.ID), c.Name))
 		}
 		paramControl = Select(css.Class("field"), OnChange(onDraftCat), opts)
 	case workflow.ActionTransfer:
-		var accounts []domain.Account
-		if app := appstate.Default; app != nil {
-			accounts = accountselect.Active(app.Accounts())
-		}
-		amtLabel := uistate.T("wfs.transferAmount", base)
+		accounts := pickable(props.Page.Accounts)
+		amtLabel := uistate.T("wfs.transferAmount", currencyOf(props.Page, draftFrom.Get()))
 		paramControl = Fragment(
 			Label(css.Class("fld-field"),
 				Span(css.Class("fld-lbl"), uistate.T("wfs.transferFrom")),
@@ -850,16 +739,26 @@ func addWorkflowForm(props addWorkflowFormProps) ui.Node {
 	case workflow.TriggerBillDue:
 		when = uistate.T("wfs.whenBill")
 	}
-	footActs := append([]workflow.Action(nil), actions.Get()...)
-	if a, ok := buildDraft(); ok {
-		footActs = append(footActs, a)
+	// Live sanity-check of the condition draft: a typo, an unknown variable, or a txn_* variable on a
+	// non-transaction trigger warns HERE instead of surfacing later as a failed run.
+	var check workflows.Check
+	condWarn := ""
+	if strings.TrimSpace(draft.Condition) != "" {
+		doWorkflow(func(ctx context.Context, api workflows.OldAPI) (err error) {
+			check, err = api.Check(ctx, draft)
+			return err
+		})
+		if i := slices.IndexFunc(check.Problems, func(p kernel.Problem) bool { return p.Field == "condition" }); i >= 0 {
+			condWarn = problemText(check.Problems[i])
+		}
 	}
+	footActs := draft.Actions
 	sentence := when
 	rawCond := ""
 	if c := strings.TrimSpace(condition.Get()); c != "" {
 		// Plain English wherever the condition can be confidently translated;
 		// the raw formula stays visible beneath as the auditable form.
-		if eng, ok := wfCondEnglish(c); ok {
+		if eng, ok := wfCondEnglish(check.Clause); ok {
 			sentence += ", " + uistate.T("wfs.ifPart", eng)
 			rawCond = c
 		} else {
@@ -883,35 +782,6 @@ func addWorkflowForm(props addWorkflowFormProps) ui.Node {
 
 	fld := func(lbl string, control ui.Node) ui.Node {
 		return Label(css.Class("fld-field"), Span(css.Class("fld-lbl"), lbl), control)
-	}
-
-	// Live sanity-check of the condition draft: a typo, an unknown variable,
-	// or a txn_* variable on a non-transaction trigger warns HERE instead of
-	// surfacing later as a failed run. Placeholder txn values join the check
-	// surface only when the trigger actually provides them.
-	condWarn := ""
-	if c := strings.TrimSpace(condition.Get()); c != "" && appstate.Default != nil {
-		checkCtx := workflow.Context{Vars: map[string]float64{}, Strs: map[string]string{}}
-		for k, v := range vbVariableSurface() {
-			checkCtx.Vars[k] = v
-		}
-		if trigger.Get() == string(workflow.TriggerTxnAdded) {
-			checkCtx.Vars["txn_amount"], checkCtx.Vars["txn_abs"] = 0, 0
-			for _, k := range []string{"txn_payee", "txn_desc", "txn_category", "txn_account", "txn_tags"} {
-				checkCtx.Strs[k] = ""
-			}
-			for _, def := range appstate.Default.CustomFieldDefsFor("transaction") {
-				switch def.Type {
-				case customfields.TypeNumber, customfields.TypeBool:
-					checkCtx.Vars["cf_txn_"+def.Key] = 0
-				default:
-					checkCtx.Strs["cf_txn_"+def.Key] = ""
-				}
-			}
-		}
-		if _, err := workflow.Eval(c, checkCtx); err != nil {
-			condWarn = err.Error()
-		}
 	}
 
 	return Div(css.Class("wf-composer"), Attr("data-testid", "wf-composer"),
@@ -953,7 +823,8 @@ func addWorkflowForm(props addWorkflowFormProps) ui.Node {
 				ui.CreateElement(condVarButton, condVarButtonProps{Token: "txn_payee", Desc: uistate.T("workflows.varTxnPayee"), OnInsert: insertVar}),
 				ui.CreateElement(condVarButton, condVarButtonProps{Token: "txn_category", Desc: uistate.T("workflows.varTxnCategory"), OnInsert: insertVar}),
 			),
-			ui.CreateElement(wfVarInsert, wfVarInsertProps{OnInsert: insertVar}),
+			ui.CreateElement(wfVarInsert, wfVarInsertProps{Variables: props.Page.Variables,
+				Transaction: draft.Trigger == workflow.TriggerTxnAdded, OnInsert: insertVar}),
 			P(css.Class("wf-hint"), uistate.T("workflows.conditionExamples")),
 		),
 		Div(css.Class("wf-actions-head"), Span(css.Class("fld-lbl"), uistate.T("wfs.actionsHead"))),
@@ -992,8 +863,8 @@ func addWorkflowForm(props addWorkflowFormProps) ui.Node {
 }
 
 type workflowRowProps struct {
-	Workflow workflow.Workflow
-	Refresh  func()
+	Row     workflows.OldRow
+	Refresh func()
 }
 
 // workflowRow is one automation's ledger row: a status dot, the name, its
@@ -1002,9 +873,12 @@ type workflowRowProps struct {
 // The last run's planned/applied effects show beneath. Its own component so
 // the action hooks and the result state stay stable across the list.
 func workflowRow(props workflowRowProps) ui.Node {
-	w := props.Workflow
-	last := ui.UseState((*workflow.Run)(nil))
+	w := props.Row.Draft
+	runID := ui.UseState(kernel.NewID())
+	last := ui.UseState((*workflows.OldRun)(nil))
+	preview := ui.UseState(false)
 	lastErr := ui.UseState("")
+	editErr := ui.UseState("")
 	showDiagram := ui.UseState(false)
 	editing := ui.UseState(false)
 	confirming := ui.UseState(false)
@@ -1023,79 +897,71 @@ func workflowRow(props workflowRowProps) ui.Node {
 	startEdit := ui.UseEvent(Prevent(func() {
 		editName.Set(w.Name)
 		editCond.Set(w.Condition)
+		editErr.Set("")
 		editing.Set(true)
 	}))
 	cancelEdit := ui.UseEvent(Prevent(func() { editing.Set(false) }))
 	saveEdit := ui.UseEvent(Prevent(func() {
-		app := appstate.Default
-		n := strings.TrimSpace(editName.Get())
-		if n == "" {
+		changed := w
+		changed.Name, changed.Condition = editName.Get(), editCond.Get()
+		problem := doWorkflow(func(ctx context.Context, api workflows.OldAPI) error {
+			_, err := api.Edit(ctx, changed)
+			return err
+		})
+		editErr.Set(problem)
+		if problem != "" {
 			return
 		}
-		w2 := w
-		w2.Name = n
-		w2.Condition = strings.TrimSpace(editCond.Get())
-		if err := app.PutWorkflow(w2); err == nil {
-			editing.Set(false)
-			if props.Refresh != nil {
-				props.Refresh()
-			}
+		editing.Set(false)
+		if props.Refresh != nil {
+			props.Refresh()
 		}
 	}))
 
-	run := func(dry bool) {
-		app := appstate.Default
-		var r workflow.Run
-		var err error
-		if w.Trigger.Kind == workflow.TriggerTxnAdded {
-			// A txn-added workflow only means something WITH a transaction:
-			// dry runs preview against the most recent one (so txn_* and
-			// cf_txn_* conditions evaluate truthfully). There is no manual
-			// LIVE run — the button is hidden, and this guard keeps a future
-			// caller from accidentally mutating the user's latest transaction.
-			if !dry {
-				lastErr.Set(uistate.T("wfs.dryNeedsTxn"))
-				last.Set(nil)
-				return
-			}
-			t, ok := latestTransaction(app)
-			if !ok {
-				lastErr.Set(uistate.T("wfs.dryNeedsTxn"))
-				last.Set(nil)
-				return
-			}
-			r, err = app.RunWorkflowOn(w, t, true)
-		} else {
-			r, err = app.RunWorkflow(w, dry)
+	// show keeps the outcome of a command on the row: the reason why it was refused, or what it did.
+	show := func(problem string, run *workflows.OldRun) {
+		lastErr.Set(problem)
+		last.Set(run)
+		if problem == "" && props.Refresh != nil {
+			props.Refresh()
 		}
-		if err != nil {
-			// A broken condition (typo, unknown variable, txn_* var with no
-			// transaction in scope) is NOT "didn't match" — it gets its own
-			// visible state so the user can tell logic-false from broken.
-			lastErr.Set(err.Error())
-			last.Set(nil)
+	}
+	// A workflow that waits for a transaction is previewed on the latest one. It cannot be run by
+	// hand, because there is nothing it would be about.
+	dryRun := func() {
+		var run workflows.OldRun
+		problem := doWorkflow(func(ctx context.Context, api workflows.OldAPI) (err error) {
+			run, err = api.Preview(ctx, w.ID)
+			return err
+		})
+		preview.Set(true)
+		show(problem, &run)
+	}
+	runNow := func() {
+		var ran workflows.OldRan
+		problem := doWorkflow(func(ctx context.Context, api workflows.OldAPI) (err error) {
+			ran, err = api.Run(ctx, runID.Get(), w.ID)
+			return err
+		})
+		preview.Set(false)
+		if problem != "" || len(ran.Runs) == 0 {
+			show(problem, nil)
 			return
 		}
-		lastErr.Set("")
-		rr := r
-		last.Set(&rr)
-		if !dry && props.Refresh != nil {
-			props.Refresh()
-		}
+		runID.Set(kernel.NewID())
+		show("", &ran.Runs[0])
 	}
 	toggle := func() {
-		app := appstate.Default
-		w2 := w
-		w2.Enabled = !w2.Enabled
-		if err := app.PutWorkflow(w2); err == nil && props.Refresh != nil {
-			props.Refresh()
-		}
+		show(doWorkflow(func(ctx context.Context, api workflows.OldAPI) error {
+			_, err := api.SetEnabled(ctx, w.ID, !w.Enabled)
+			return err
+		}), nil)
 	}
 	del := func() {
-		app := appstate.Default
-		if err := app.DeleteWorkflow(w.ID); err == nil && props.Refresh != nil {
-			props.Refresh()
-		}
+		show(doWorkflow(func(ctx context.Context, api workflows.OldAPI) error {
+			_, err := api.Remove(ctx, w.ID)
+			return err
+		}), nil)
 	}
 
 	if editing.Get() {
@@ -1108,6 +974,7 @@ func workflowRow(props workflowRowProps) ui.Node {
 				Button(css.Class("btn btn-primary"), Type("submit"), uistate.T("action.save")),
 				Button(css.Class("btn"), Type("button"), OnClick(cancelEdit), uistate.T("action.cancel")),
 			),
+			If(editErr.Get() != "", P(css.Class("err"), Attr("role", "alert"), editErr.Get())),
 		)
 	}
 
@@ -1124,30 +991,25 @@ func workflowRow(props workflowRowProps) ui.Node {
 	if e := lastErr.Get(); e != "" {
 		result = P(css.Class("wf-result-err"), Attr("role", "alert"), uistate.T("wfs.runErr", e))
 	} else if r := last.Get(); r != nil {
-		if !r.Matched && !r.DryRun {
+		if !r.Matched && !preview.Get() {
 			result = P(css.Class("wf-result-quiet"), uistate.T("workflows.noMatch"))
-		} else if !r.Matched && r.DryRun {
+		} else if !r.Matched {
 			result = P(css.Class("wf-result-quiet"), uistate.T("workflows.dryNoMatch"))
 		} else {
 			var lines []ui.Node
-			allSkipped := len(r.Effects) > 0
 			for _, e := range r.Effects {
-				lines = append(lines, Div(css.Class("wf-result-line"), "• "+e.Summary))
-				if !strings.Contains(e.Summary, "skipped: no transaction") {
-					allSkipped = false
-				}
+				lines = append(lines, Div(css.Class("wf-result-line"), "• "+effectLabel(e)))
 			}
 			head := uistate.T("workflows.applied")
-			if r.DryRun {
+			if preview.Get() {
 				head = uistate.T("workflows.wouldDo")
 			}
-			if allSkipped {
-				// Every effect skipped for lack of a transaction — "DONE" would
-				// oversell a run that changed nothing.
+			if len(r.Effects) > 0 && r.Idle() {
+				// "DONE" would oversell a run that changed nothing.
 				head = uistate.T("wfs.nothingHead")
 			}
 			var note ui.Node = Fragment()
-			if r.DryRun && w.Trigger.Kind == workflow.TriggerTxnAdded {
+			if preview.Get() && w.Trigger == workflow.TriggerTxnAdded {
 				note = Div(css.Class("wf-result-line", tw.TextDim), uistate.T("wfs.dryPreviewTxn"))
 			}
 			result = Div(css.Class("wf-result"), Span(css.Class("wf-result-head"), head), note, Div(lines))
@@ -1164,7 +1026,7 @@ func workflowRow(props workflowRowProps) ui.Node {
 	if w.Condition != "" {
 		// Plain English where translatable (raw formula kept as the hover title);
 		// otherwise the raw expression in mono.
-		if eng, ok := wfCondEnglish(w.Condition); ok {
+		if eng, ok := wfCondEnglish(props.Row.Clause); ok {
 			condPart = Fragment(Span(css.Class("wf-meta-sep"), " · "),
 				Span(Attr("title", w.Condition), uistate.T("wfs.ifPart", eng)))
 		} else {
@@ -1181,7 +1043,7 @@ func workflowRow(props workflowRowProps) ui.Node {
 					If(!w.Enabled, Span(css.Class("wman-hidden-tag"), uistate.T("wfs.disabledTag"))),
 				),
 				Div(css.Class("wf-meta"),
-					Span(triggerLabel(w.Trigger.Kind)),
+					Span(triggerLabel(w.Trigger)),
 					condPart,
 					Span(css.Class("wf-meta-sep"), " · "),
 					Span(actionsLabel(len(w.Actions))),
@@ -1189,13 +1051,13 @@ func workflowRow(props workflowRowProps) ui.Node {
 			),
 			Div(css.Class("wf-row-actions"),
 				// Dry run first — simulation is the safe default instinct (G19).
-				Button(css.Class("data-btn wf-dry"), Type("button"), OnClick(func() { run(true) }), uistate.T("workflows.dryRun")),
+				Button(css.Class("data-btn wf-dry"), Type("button"), OnClick(dryRun), uistate.T("workflows.dryRun")),
 				// Run now only while the workflow is ON (off means quiet) and
 				// only when a manual run can DO something — a txn-added workflow
 				// has no transaction in a manual run, so it gets Dry run (which
 				// previews against the latest transaction) but no live button.
-				If(w.Enabled && w.Trigger.Kind != workflow.TriggerTxnAdded,
-					Button(css.Class("data-btn"), Type("button"), OnClick(func() { run(false) }), uistate.T("workflows.runNow"))),
+				If(props.Row.CanRun,
+					Button(css.Class("data-btn"), Type("button"), OnClick(runNow), uistate.T("workflows.runNow"))),
 				If(!confirming.Get(),
 					uiw.KebabMenu(uiw.KebabMenuProps{
 						ID:           "wf-menu-" + w.ID,
@@ -1214,12 +1076,13 @@ func workflowRow(props workflowRowProps) ui.Node {
 			Button(css.Class("fld-confirm-del"), Type("button"), OnClick(del), uistate.T("wfs.deleteYes")),
 			Button(css.Class("fld-confirm-keep"), Type("button"), Attr("id", "wf-keep-"+w.ID), OnClick(keep), uistate.T("fld.deleteNo")),
 		)),
+		If(len(props.Row.Problems) > 0, P(css.Class("wf-cond-warn"), Attr("role", "status"), problemTexts(props.Row.Problems))),
 		result,
 		// A Mermaid flowchart of this workflow: trigger → condition → actions (C70),
 		// collapsed behind the ⋯ menu (GI3: four open diagrams once buried the page).
 		If(showDiagram.Get(),
 			uiw.Mermaid(uiw.MermaidProps{
-				Source: mermaid.FromWorkflow(w),
+				Source: mermaid.FromWorkflow(diagramOf(w)),
 				Class:  tw.Fold(tw.Mt2),
 				Label:  uistate.T("workflows.flowchartOf", w.Name),
 			}),
@@ -1227,45 +1090,26 @@ func workflowRow(props workflowRowProps) ui.Node {
 	)
 }
 
-// workflowHistoryProps carries the page's refresh revision — its only purpose
-// is to make the props differ across refreshes so the memoized component
-// re-reads the run list (empty props would be reference-equal forever).
-type workflowHistoryProps struct{ Rev int }
+type workflowHistoryProps struct{ Runs []workflows.OldRun }
 
-// workflowHistory shows the most recent applied runs (newest first).
-func workflowHistory(_ workflowHistoryProps) ui.Node {
-	app := appstate.Default
-	runs := app.WorkflowRuns()
+// workflowHistory shows the most recent runs (newest first).
+func workflowHistory(props workflowHistoryProps) ui.Node {
+	runs := props.Runs
 	if len(runs) == 0 {
 		return Fragment()
-	}
-	sort.SliceStable(runs, func(i, j int) bool { return runs[i].At > runs[j].At })
-	names := map[string]string{}
-	for _, w := range app.Workflows() {
-		names[w.ID] = w.Name
 	}
 	var rows []ui.Node
 	for i, r := range runs {
 		if i >= 12 {
 			break
 		}
-		name := names[r.WorkflowID]
+		name := r.Workflow
 		if name == "" {
 			name = uistate.T("workflows.deleted")
 		}
-		// Human date (per the user's date-format preference), not raw RFC3339.
-		// A stamp of exactly midnight UTC is date-only semantics (seed data) and
-		// renders as its UTC date with no time; a real run renders as the LOCAL
-		// date + time, so same-day runs stay distinguishable and the date and
-		// clock never come from different zones.
-		when := r.At
-		if t, err := time.Parse(time.RFC3339, r.At); err == nil {
-			if utc := t.UTC(); utc.Hour() == 0 && utc.Minute() == 0 && utc.Second() == 0 {
-				when = uistate.LoadPrefs().FormatDate(utc)
-			} else {
-				lt := t.Local()
-				when = uistate.LoadPrefs().FormatDate(lt) + " " + lt.Format("3:04 PM")
-			}
+		when := uistate.LoadPrefs().FormatDate(r.At)
+		if !r.DayOnly {
+			when += " " + r.At.Format("3:04 PM")
 		}
 		effWord := uistate.T("workflows.effectsWord")
 		if len(r.Effects) == 1 {
@@ -1284,15 +1128,12 @@ func workflowHistory(_ workflowHistoryProps) ui.Node {
 
 // --- label helpers ---
 
-// wfCondEnglish renders a supported single-clause condition formula as plain
+// wfCondEnglish renders a condition that compares one variable with one value as plain
 // English ("the amount is over 200", `the payee contains "uber"`) so the
-// composer footprint and registry rows don't ask users to decode code. It is
-// deliberately conservative: compound formulas (&&/||), unknown variables, and
-// anything ambiguous return ok=false and the caller falls back to the raw
-// expression.
-func wfCondEnglish(cond string) (string, bool) {
-	c := strings.TrimSpace(cond)
-	if c == "" || strings.Contains(c, "&&") || strings.Contains(c, "||") {
+// composer footprint and registry rows don't ask users to decode code. Without a
+// clause it returns ok=false and the caller falls back to the raw expression.
+func wfCondEnglish(clause *workflows.OldClause) (string, bool) {
+	if clause == nil {
 		return "", false
 	}
 	subject := map[string]string{
@@ -1301,74 +1142,61 @@ func wfCondEnglish(cond string) (string, bool) {
 		"txn_payee":    uistate.T("wfs.subjPayee"),
 		"txn_category": uistate.T("wfs.subjCategory"),
 	}
-	// subj resolves the English subject for a variable: the curated txn_*
-	// phrasings first, then any other engine identifier as its spaced name
-	// ("safe_to_spend" → "safe to spend") — the full surface is fair game now.
-	subj := func(v string) (string, bool) {
-		if s, ok := subject[v]; ok {
-			return s, true
-		}
-		if v == "" || (v[0] >= '0' && v[0] <= '9') {
-			return "", false
-		}
-		for _, r := range v {
-			if r != '_' && (r < 'a' || r > 'z') && (r < '0' || r > '9') {
-				return "", false
-			}
-		}
-		return strings.ReplaceAll(v, "_", " "), true
+	// Any other figure is called by its spaced name: "safe_to_spend" → "safe to spend".
+	s, known := subject[clause.Variable]
+	if !known {
+		s = strings.ReplaceAll(clause.Variable, "_", " ")
 	}
-	if strings.HasPrefix(c, "contains(") && strings.HasSuffix(c, ")") {
-		inner := strings.TrimSuffix(strings.TrimPrefix(c, "contains("), ")")
-		parts := strings.SplitN(inner, ",", 2)
-		if len(parts) == 2 {
-			s, ok := subj(strings.TrimSpace(parts[0]))
-			val := strings.Trim(strings.TrimSpace(parts[1]), `"'`)
-			if ok && val != "" && !strings.ContainsAny(val, `"'(),`) {
-				return uistate.T("wfs.condContains", s, val), true
-			}
+	if clause.Variable == "txn_amount" && clause.Value == "0" {
+		switch clause.Compare {
+		case workflow.Under:
+			return uistate.T("wfs.condMoneyOut"), true
+		case workflow.Over:
+			return uistate.T("wfs.condMoneyIn"), true
 		}
+	}
+	words := map[workflow.Comparison]string{
+		workflow.Over: "wfs.condOver", workflow.AtLeast: "wfs.condAtLeast", workflow.Under: "wfs.condUnder",
+		workflow.AtMost: "wfs.condAtMost", workflow.Equals: "wfs.condIs", workflow.Differs: "wfs.condIsNot",
+		workflow.Contains: "wfs.condContains",
+	}
+	key, ok := words[clause.Compare]
+	if !ok {
 		return "", false
 	}
-	for _, op := range []string{">=", "<=", "==", "!=", ">", "<"} {
-		i := strings.Index(c, op)
-		if i <= 0 {
-			continue
-		}
-		v := strings.TrimSpace(c[:i])
-		rhs := strings.TrimSpace(c[i+len(op):])
-		s, ok := subj(v)
-		if !ok || rhs == "" || strings.ContainsAny(rhs, "<>=&|()") {
-			return "", false
-		}
-		if v == "txn_amount" && rhs == "0" {
-			switch op {
-			case "<":
-				return uistate.T("wfs.condMoneyOut"), true
-			case ">":
-				return uistate.T("wfs.condMoneyIn"), true
-			}
-		}
-		rhs = strings.Trim(rhs, `"'`)
-		switch op {
-		case ">":
-			return uistate.T("wfs.condOver", s, rhs), true
-		case ">=":
-			return uistate.T("wfs.condAtLeast", s, rhs), true
-		case "<":
-			return uistate.T("wfs.condUnder", s, rhs), true
-		case "<=":
-			return uistate.T("wfs.condAtMost", s, rhs), true
-		case "==":
-			return uistate.T("wfs.condIs", s, rhs), true
-		default: // !=
-			return uistate.T("wfs.condIsNot", s, rhs), true
-		}
-	}
-	return "", false
+	return uistate.T(key, s, clause.Value), true
 }
 
-func actionLabel(a workflow.Action) string {
+// problemText returns the wording for something that is wrong with a workflow.
+func problemText(p kernel.Problem) string { return uistate.T(p.Code, p.Args...) }
+
+func problemTexts(problems []kernel.Problem) string {
+	texts := make([]string, len(problems))
+	for i, p := range problems {
+		texts[i] = problemText(p)
+	}
+	return strings.Join(slices.Compact(texts), " ")
+}
+
+// effectLabel says what became of one thing a run did.
+func effectLabel(e workflows.OldEffect) string {
+	label := actionLabel(e.OldAction)
+	if e.Problem != "" {
+		return label + " — " + uistate.T(e.Problem)
+	}
+	return label
+}
+
+// diagramOf gives the diagram the parts of a workflow it draws.
+func diagramOf(d workflows.OldDraft) workflow.Workflow {
+	w := workflow.Workflow{Name: d.Name, Trigger: workflow.Trigger{Kind: d.Trigger}, Condition: d.Condition}
+	for _, a := range d.Actions {
+		w.Actions = append(w.Actions, workflow.Action{Kind: a.Kind, Title: a.Title, Message: a.Message, Tag: a.Tag, Prompt: a.Question})
+	}
+	return w
+}
+
+func actionLabel(a workflows.OldAction) string {
 	switch a.Kind {
 	case workflow.ActionCreateTask:
 		return uistate.T("workflows.actCreateTask") + ": " + a.Title
@@ -1377,7 +1205,7 @@ func actionLabel(a workflow.Action) string {
 	case workflow.ActionNotify:
 		return uistate.T("workflows.actNotify") + ": " + a.Message
 	case workflow.ActionAgentRun:
-		return uistate.T("workflows.actAgentRun") + ": " + a.Prompt
+		return uistate.T("workflows.actAgentRun") + ": " + a.Question
 	case workflow.ActionSetCategory:
 		return uistate.T("workflows.actSetCategory")
 	case workflow.ActionAddTag:
@@ -1389,24 +1217,7 @@ func actionLabel(a workflow.Action) string {
 	case workflow.ActionFlagBudgetOver:
 		return uistate.T("workflows.actFlagBudgetOver")
 	case workflow.ActionTransfer:
-		base := "USD"
-		name := func(id string) string { return id }
-		if app := appstate.Default; app != nil {
-			if app.Settings().BaseCurrency != "" {
-				base = app.Settings().BaseCurrency
-			}
-			name = func(id string) string {
-				for _, ac := range app.Accounts() {
-					if ac.ID == id {
-						return ac.Name
-					}
-				}
-				return id
-			}
-		}
-		return uistate.T("wfs.actTransfer") + ": " +
-			money.FormatMinor(a.TransferAmount, currency.Decimals(base)) + " " + base + " · " +
-			name(a.TransferFromAccountID) + " → " + name(a.TransferToAccountID)
+		return uistate.T("wfs.actTransfer") + ": " + amountWithCode(a.Amount) + " · " + a.From + " → " + a.To
 	default:
 		return string(a.Kind)
 	}
@@ -1457,24 +1268,12 @@ func stagedActionRow(props stagedActionRowProps) ui.Node {
 	)
 }
 
-// latestTransaction returns the most recent non-transfer transaction — the
-// context a txn-added workflow's Dry run previews against, so txn_* and
-// cf_txn_* conditions evaluate against something real instead of erroring.
-func latestTransaction(app *appstate.App) (domain.Transaction, bool) {
-	var best domain.Transaction
-	found := false
-	for _, t := range app.Transactions() {
-		if t.IsTransfer() {
-			continue
-		}
-		if !found || t.Date.After(best.Date) {
-			best, found = t, true
-		}
-	}
-	return best, found
+type wfVarInsertProps struct {
+	Variables []workflows.Variable
+	// Transaction offers what describes the transaction that starts the workflow as well.
+	Transaction bool
+	OnInsert    func(string)
 }
-
-type wfVarInsertProps struct{ OnInsert func(string) }
 
 // wfVarInsert offers every workflow-condition variable — the exact surface the
 // trigger runners evaluate against, custom fields and molecules included — as
@@ -1487,22 +1286,16 @@ func wfVarInsert(p wfVarInsertProps) ui.Node {
 			p.OnInsert(v)
 		}
 	})
-	app := appstate.Default
-	if app == nil {
-		return Fragment()
-	}
 	// General figures (atoms, molecules, custom values) lead; the long tail of
 	// per-entity variables sits after a separator so income / safe_to_spend /
 	// cf_* aren't buried under 40 budget_* rows.
 	var general, perEntity []string
-	for _, n := range app.WorkflowVariableNames() {
+	for _, v := range p.Variables {
 		switch {
-		case strings.HasPrefix(n, "budget_"), strings.HasPrefix(n, "goal_"),
-			strings.HasPrefix(n, "account_"), strings.HasPrefix(n, "debt_"),
-			strings.HasPrefix(n, "plan_"), strings.HasPrefix(n, "pool_"):
-			perEntity = append(perEntity, n)
-		default:
-			general = append(general, n)
+		case v.About == workflows.AboutRecord:
+			perEntity = append(perEntity, v.Name)
+		case v.About == workflows.AboutHousehold || p.Transaction:
+			general = append(general, v.Name)
 		}
 	}
 	opts := []ui.Node{Option(Value(""), SelectedIf(true), uistate.T("wfs.insertVar"))}

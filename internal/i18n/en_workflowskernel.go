@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: MIT
+
+package i18n
+
+// What the workflows area of the kernel has to say: why something was refused, and why a workflow
+// could not do a part of its work.
+func init() {
+	for key, text := range map[string]string{
+		"workflows.problem.id":               "Close the form and open it again.",
+		"workflows.problem.name":             "Give the workflow a name.",
+		"workflows.problem.trigger":          "Choose when the workflow starts.",
+		"workflows.problem.schedule":         "Choose how often the workflow runs.",
+		"workflows.problem.noActions":        "Add at least one action.",
+		"workflows.problem.taskTitle":        "The to-do needs a title.",
+		"workflows.problem.message":          "The notice needs a message.",
+		"workflows.problem.category":         "Choose a category to set.",
+		"workflows.problem.tag":              "Enter the tag to add.",
+		"workflows.problem.question":         "Enter the question for the assistant.",
+		"workflows.problem.from":             "Choose a source account.",
+		"workflows.problem.to":               "Choose the account the money goes to.",
+		"workflows.problem.sameAccount":      "Source and destination must be different accounts.",
+		"workflows.problem.amount":           "Enter an amount above zero, in the currency of the source account.",
+		"workflows.problem.needsAddition":    "Setting a category, adding a tag and flagging for review need the start “When a transaction is added”.",
+		"workflows.problem.notOnAdditions":   "Moving money and asking the assistant can't start from an added transaction: they would repeat for every one.",
+		"workflows.problem.unknownAction":    "This version of the app doesn't know that action.",
+		"workflows.problem.unknownName":      "There is no figure called %s.",
+		"workflows.problem.transactionName":  "%s describes a transaction, so it only works with the start “When a transaction is added”.",
+		"workflows.problem.condition":        "The condition can't be read. Check brackets, quotes and signs.",
+		"workflows.problem.savingExists":     "You already have a transfer between these accounts on this schedule. It is listed under Your workflows.",
+		"workflows.problem.savingExistsOff":  "You already set this transfer up, and it is turned off. Turn it on under Your workflows instead of adding a second one.",
+		"workflows.problem.goalAccount":      "This goal has no account yet. Link one to the goal first.",
+		"workflows.problem.keep":             "Enter zero or more as the amount to keep.",
+		"workflows.problem.step":             "Choose what to round up to.",
+		"workflows.problem.preset":           "This ready-made workflow is no longer available.",
+		"workflows.problem.noTransaction":    "There was no transaction to change.",
+		"workflows.problem.transactionGone":  "The transaction was deleted.",
+		"workflows.problem.categoryGone":     "The category was deleted.",
+		"workflows.problem.split":            "The transaction is split, and its parts keep their own categories.",
+		"workflows.problem.alreadySo":        "Nothing to change.",
+		"workflows.problem.taskOpen":         "A to-do with this title is still open.",
+		"workflows.problem.oncePerChange":    "Done once for all transactions together.",
+		"workflows.problem.alreadyMoved":     "This money was already moved for this period.",
+		"workflows.problem.accountGone":      "An account in this transfer was deleted.",
+		"workflows.problem.accountUnusable":  "An account in this transfer is archived or can't take transfers.",
+		"workflows.problem.noRate":           "An exchange rate between these accounts is missing.",
+		"workflows.problem.noneOver":         "No new budget is over its limit.",
+		"workflows.problem.noFigure":         "%s can't be worked out right now, for example because an exchange rate is missing.",
+		"workflows.problem.off":              "Turn the workflow on first.",
+		"workflows.problem.onlyOnAdditions":  "This workflow is about a transaction, and there is none yet.",
+		"workflows.problem.lapsed":           "It waited for more than a week, so it was left out.",
+		"workflows.problem.unfinished":       "The app was closed before it was finished.",
+		"workflows.problem.errandFailed":     "It didn't work. Try running the workflow again.",
+		"workflows.problem.noAssistant":      "The assistant isn't set up on this device.",
+		"workflows.problem.nameLong":         "Use at most 60 characters for the name.",
+		"workflows.problem.firstDay":         "Choose today or a later day to start on.",
+		"workflows.problem.actions":          "Add at least one action.",
+		"workflows.problem.transferFrom":     "Choose a source account.",
+		"workflows.problem.transferTo":       "Choose the account the money goes to.",
+		"workflows.problem.transferSame":     "Source and destination must be different accounts.",
+		"workflows.problem.transferAmount":   "Enter an amount above zero, in the currency of the source account.",
+		"workflows.problem.roundUp":          "Rounding up works once a month, from the first of a month, to the next 1, 5 or 10, and with nothing else beside it.",
+		"workflows.problem.needsTransaction": "This is about a transaction, so it only works with the start “When a transaction is added”.",
+		"workflows.problem.transferTrigger":  "Moving money and asking the assistant can't start from an added transaction: they would repeat for every one.",
+		"workflows.problem.unknown":          "There is no figure called %s.",
+		"workflows.problem.elsewhere":        "Change this one on the Accounts page.",
+
+		"workflows.notice.message": "%s",
+		"workflows.notice.failed":  "The workflow “%s” could not do everything. See its latest run on the Workflows page.",
+	} {
+		english[key] = text
+	}
+}

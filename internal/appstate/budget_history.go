@@ -57,16 +57,6 @@ func (a *App) budgetViewInput(ref time.Time, p prefs.Prefs, anchor time.Time) bu
 	}
 }
 
-// BudgetOverTaskTitle returns the translation key and arguments for a budget
-// flag task. Task.Custom preserves these for screen-side translation; Title is
-// retained as a readable fallback for older clients and exports.
-func BudgetOverTaskTitle(b domain.Budget) (string, []any) {
-	if b.IsSaving() {
-		return "tasks.budgetSavingShortfall", []any{b.Name}
-	}
-	return "tasks.budgetOverLimit", []any{b.Name}
-}
-
 // PutBudgetAt records a permanent change from the budget's period containing ref,
 // replacing later limit changes. Earlier periods retain their recorded amounts.
 // Use an explicit ref when editing a viewed past or planned period.

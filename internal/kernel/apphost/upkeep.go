@@ -4,7 +4,6 @@ package apphost
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/kernel/loans"
@@ -36,15 +35,4 @@ func (u upkeep) Settle(ctx context.Context, payments []string) error {
 func (u upkeep) Match(ctx context.Context) error {
 	_, err := u.recurring.Match(ctx)
 	return err
-}
-
-func (u upkeep) PostDue(ctx context.Context) ([]string, error) {
-	posted, err := u.recurring.PostDue(ctx)
-	var failed []string
-	for _, notice := range posted.Notices {
-		if notice.Code == recurring.NoticeNotPosted {
-			failed = append(failed, fmt.Sprint(notice.Args[0]))
-		}
-	}
-	return failed, err
 }

@@ -463,9 +463,6 @@ func Run() {
 	bootTiming.BeginPhase("postMountScheduledWorkflowsMs")
 	runDueScheduledWorkflowsOnBoot()
 	bootTiming.EndPhase("postMountScheduledWorkflowsMs")
-	bootTiming.BeginPhase("postMountBillDueTriggerMs")
-	fireBillDueTriggerOnBoot()
-	bootTiming.EndPhase("postMountBillDueTriggerMs")
 
 	// Expose the music checkpoint bridge (window.cashfluxMusicSave) for the JS player.
 	bootTiming.BeginPhase("postMountTailWiringMs")

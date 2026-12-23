@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	recurringkernel "github.com/monstercameron/CashFlux/internal/kernel/recurring"
+	"github.com/monstercameron/CashFlux/internal/kernel/workflows"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
@@ -203,12 +204,8 @@ func smartInsightCard(props smartCardProps) ui.Node {
 			nav.Navigate(uistate.RoutePath("/subscriptions"))
 
 		case smart.ActionAutomateGoal:
-			app := appstate.Default
-			if app == nil {
-				return
-			}
-			if _, err := app.CreateWorkflowFromGoal(ins.Action.GoalID, ins.Action.GoalMonthlyAmount); err != nil {
-				uistate.PostNotice(err.Error(), true)
+			if problem := automateGoal(ins.Action.GoalID, money.New(ins.Action.GoalMonthlyAmount, ins.Amount.Currency)); problem != "" {
+				uistate.PostNotice(problem, true)
 				return
 			}
 			uistate.PostNotice(uistate.T("smart.automateGoalCreated"), false)
@@ -360,4 +357,13 @@ func smartDigestList(insights []smart.Insight) ui.Node {
 			},
 		),
 	)
+}
+
+// automateGoal sets up a monthly transfer to a goal's account and returns the reason why that was
+// refused, or "".
+func automateGoal(goalID string, monthly money.Money) string {
+	return doWorkflow(func(ctx context.Context, api workflows.OldAPI) error {
+		_, err := api.AddSaving(ctx, workflows.SavingDraft{ID: kernel.NewID(), GoalID: goalID, Amount: monthly})
+		return err
+	})
 }

@@ -146,7 +146,7 @@ func TestASandboxWriteNeverFiresAWorkflow(t *testing.T) {
 	// the real spend meter. Sixty synthetic transactions would have meant sixty
 	// live model calls, paid for, from a question the tool promised was discarded.
 	a := sandboxApp(t)
-	if err := a.PutWorkflow(workflow.Workflow{
+	if err := a.store.PutWorkflow(workflow.Workflow{
 		ID: "w1", Name: "on every transaction", Enabled: true,
 		Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded},
 		Actions: []workflow.Action{{Kind: workflow.ActionAgentRun, Prompt: "summarise"}},

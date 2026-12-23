@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -27,7 +28,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/catname"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/customfields"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/debtsign"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
@@ -1525,38 +1525,6 @@ func (a *App) DeleteArtifact(id string) error {
 	return a.del("artifact", id, a.store.DeleteArtifact)
 }
 
-// PutWorkflow saves a user automation (needs an ID and a name).
-func (a *App) PutWorkflow(w workflow.Workflow) error {
-	if err := a.roleGuard(); err != nil {
-		return err
-	}
-	if w.ID == "" {
-		return fmt.Errorf("appstate: workflow needs an id")
-	}
-	if strings.TrimSpace(w.Name) == "" {
-		return fmt.Errorf("appstate: workflow needs a name")
-	}
-	if errs := workflow.Validate(w); len(errs) > 0 {
-		return fmt.Errorf("appstate: invalid workflow: %s", errs[0])
-	}
-	if err := a.checkPayYourselfFirstDuplicate(w); err != nil {
-		return err
-	}
-	if err := a.store.PutWorkflow(w); err != nil {
-		return err
-	}
-	a.log.Info("workflow saved", "id", w.ID)
-	return nil
-}
-
-// DeleteWorkflow removes a workflow.
-func (a *App) DeleteWorkflow(id string) error {
-	if err := a.roleGuard(); err != nil {
-		return err
-	}
-	return a.del("workflow", id, a.store.DeleteWorkflow)
-}
-
 // engineVars builds the workflow condition variable surface from the current
 // dataset: the full engine surface the app can compute without the UI layer —
 // atoms, the user's molecules (persisted edits and custom compound variables
@@ -1575,13 +1543,6 @@ func (a *App) engineVars() map[string]float64 {
 	return engineenv.Vars(data)
 }
 
-// WorkflowVariableNames lists the sorted discovery union across all triggers.
-// Use WorkflowVariableNamesFor when validating a specific trigger's condition;
-// transaction-only names in this union are unavailable to other triggers.
-func (a *App) WorkflowVariableNames() []string {
-	return a.WorkflowVariableNamesFor(workflow.TriggerTxnAdded)
-}
-
 // txnContext builds the workflow context for a transaction-triggered run: the
 // engine variable surface plus the triggering transaction's own fields, so a
 // condition can reference txn_amount/txn_abs (major units) and txn_payee/txn_desc/
@@ -1594,174 +1555,12 @@ func (a *App) txnContext(t domain.Transaction) workflow.Context {
 	})
 }
 
-// RunWorkflow plans a workflow against the current figures and, unless dryRun,
-// applies its effects (creating tasks, applying rules, recording notices) and
-// saves a Run to the audit history. It returns the Run so the UI can show what
-// happened (or would happen). Planning is the pure engine; this is the only place
-// the effects actually change state, keeping runs explainable and dry-runnable.
-func (a *App) RunWorkflow(w workflow.Workflow, dryRun bool) (workflow.Run, error) {
-	return a.runWorkflow(w, workflow.Context{Vars: a.engineVars()}, dryRun)
-}
-
-// RunWorkflowOn runs a workflow in the context of a specific transaction, so its
-// condition and transaction-mutating actions see that transaction.
-func (a *App) RunWorkflowOn(w workflow.Workflow, t domain.Transaction, dryRun bool) (workflow.Run, error) {
-	return a.runWorkflow(w, a.txnContext(t), dryRun)
-}
-
-func (a *App) runWorkflow(w workflow.Workflow, ctx workflow.Context, dryRun bool) (workflow.Run, error) {
-	if errs := workflow.Validate(w); len(errs) > 0 {
-		return workflow.Run{}, fmt.Errorf("appstate: invalid workflow: %s", errs[0])
-	}
-	effects, matched, err := workflow.Plan(w, ctx)
-	if err != nil {
-		return workflow.Run{}, err
-	}
-	// Transfer effects: resolve the DedupeKey's {period} placeholder to the
-	// CURRENT period (ISO week for weekly cadence, calendar month otherwise) —
-	// and re-stamp legacy keys frozen at creation, which matched their own
-	// first run forever and silently blocked every later transfer. Also
-	// rewrite the engine's raw "N minor units from acc-id" summary into money
-	// + account names for the dry-run preview and the run log.
-	for i := range effects {
-		if effects[i].Kind != workflow.ActionTransfer {
-			continue
-		}
-		if effects[i].DedupeKey != "" {
-			effects[i].DedupeKey = stampDedupePeriod(effects[i].DedupeKey, w.Trigger.Cadence, a.clock())
-		}
-		effects[i].Summary = a.transferSummary(effects[i])
-	}
-	run := workflow.Run{
-		ID: id.New(), WorkflowID: w.ID, At: a.clock().Format(time.RFC3339),
-		DryRun: dryRun, Matched: matched, Effects: effects,
-	}
-	if !dryRun && matched {
-		// Suspend triggers while applying so an action that writes data can't
-		// recursively re-fire workflows.
-		prev := a.triggersSuspended
-		a.triggersSuspended = true
-		for _, e := range effects {
-			a.applyEffect(e)
-		}
-		a.triggersSuspended = prev
-		if err := a.store.PutWorkflowRun(run); err != nil {
-			a.logErr("workflowRun", err)
-		}
-	}
-	return run, nil
-}
-
-// applyEffect performs one planned effect. Most effects are write-safe and never
-// create transactions. ActionTransfer is a sanctioned exception: it is loop-safe
-// because the apply path runs inside triggersSuspended=true (so the legs don't
-// re-fire RunTriggered) and ValidateTransferAction prevents its use on
-// TriggerTxnAdded at save time.
-func (a *App) applyEffect(e workflow.Effect) {
-	switch e.Kind {
-	case workflow.ActionCreateTask:
-		// Idempotent: don't pile up duplicate open tasks with the same title when a
-		// txn-added workflow fires repeatedly (e.g. across many adds in a month).
-		for _, tk := range a.Tasks() {
-			if tk.Status == domain.StatusOpen && tk.Title == e.Title {
-				return
-			}
-		}
-		task := domain.Task{
-			ID: id.New(), Title: e.Title, Notes: e.Notes,
-			Status: domain.StatusOpen, Priority: domain.PriorityMedium, Source: domain.SourceManual,
-		}
-		// XC8: a workflow-created task may carry a self-resolve condition so it
-		// auto-completes when the underlying situation resolves.
-		if e.ResolveCondition != "" {
-			task.Resolve = &domain.TaskResolve{Condition: e.ResolveCondition}
-		}
-		_ = a.PutTask(task)
-	case workflow.ActionApplyRules:
-		if _, err := a.ApplyRules(); err != nil {
-			a.logErr("workflowApplyRules", err)
-		}
-	case workflow.ActionSetCategory:
-		a.mutateTxn(e.TxnID, func(t *domain.Transaction) { t.CategoryID = e.CategoryID })
-	case workflow.ActionAddTag:
-		a.mutateTxn(e.TxnID, func(t *domain.Transaction) { t.Tags = addTagUnique(t.Tags, e.Tag) })
-	case workflow.ActionFlagReview:
-		// Skip the auto review-tag when the user explicitly confirmed the entry
-		// (L43): a confident manual add shouldn't be re-flagged for review.
-		a.mutateTxn(e.TxnID, func(t *domain.Transaction) {
-			if t.Reviewed {
-				return
-			}
-			t.Tags = addTagUnique(t.Tags, e.Tag)
-		})
-	case workflow.ActionNotify:
-		a.log.Info("workflow notice", "message", e.Message)
-		if a.Notifier != nil {
-			a.Notifier(e.Message)
-		}
-	case workflow.ActionPostRecurring:
-		a.postDueBills()
-	case workflow.ActionFlagBudgetOver:
-		a.applyFlagBudgetOver()
-	case workflow.ActionAgentRun:
-		// AG5: the scheduled question lands as a conversation to read, never as an
-		// applied change — see agentrun_ops.go for why.
-		a.RunScheduledAgentPrompt(e.Prompt)
-	case workflow.ActionTransfer:
-		// DedupeKey guard: if a prior run already carried this DedupeKey for any
-		// effect, the period transfer has already executed — skip to prevent double
-		// movement. An empty DedupeKey means the caller didn't set one; allow it
-		// (manual / one-shot workflows may omit it intentionally).
-		if e.DedupeKey != "" {
-			for _, run := range a.WorkflowRuns() {
-				for _, prior := range run.Effects {
-					if prior.Kind == workflow.ActionTransfer && prior.DedupeKey == e.DedupeKey {
-						a.log.Info("workflow transfer skipped (already executed this period)", "dedupeKey", e.DedupeKey)
-						return
-					}
-				}
-			}
-		}
-		_, _, err := a.CreateTransferPair(TransferParams{
-			FromAccountID: e.TransferFromAccountID,
-			ToAccountID:   e.TransferToAccountID,
-			AmountMinor:   e.TransferAmount,
-			Desc:          "Automated transfer",
-		})
-		if err != nil {
-			a.logErr("workflowTransfer", err)
-		}
-	}
-}
-
-// mutateTxn loads the transaction with id, applies fn, and saves it via the
-// store (below the trigger layer, so a transaction-mutating action can't re-fire
-// the txn-added trigger). A no-op when id is empty or the transaction is gone.
-func (a *App) mutateTxn(id string, fn func(*domain.Transaction)) {
-	if id == "" {
-		return
-	}
-	t, ok, err := a.store.GetTransaction(id)
-	if err != nil || !ok {
-		return
-	}
-	fn(&t)
-	if err := a.store.PutTransaction(t); err != nil {
-		a.logErr("workflowMutateTxn", err)
-	}
-}
-
-// addTagUnique appends tag to tags if not already present (case-sensitive).
+// addTagUnique adds a tag unless it is blank or already there.
 func addTagUnique(tags []string, tag string) []string {
-	if strings.TrimSpace(tag) == "" {
+	if strings.TrimSpace(tag) == "" || slices.Contains(tags, tag) {
 		return tags
 	}
-	for _, x := range tags {
-		if x == tag {
-			return tags
-		}
-	}
-	return append(append([]string(nil), tags...), tag)
+	return append(slices.Clone(tags), tag)
 }
 
 // clock returns the current time via the injectable seam (a.now), defaulting to
@@ -1771,28 +1570,6 @@ func (a *App) clock() time.Time {
 		return a.now()
 	}
 	return time.Now()
-}
-
-// RunTriggered runs every enabled workflow whose trigger matches the given event.
-// When the event concerns a specific transaction (txn-added), pass it so the
-// workflow's condition and transaction-mutating actions see it; pass nil for
-// aggregate/bulk events (the workflow then runs against the dataset-wide figures
-// only, and transaction-mutating actions no-op).
-func (a *App) RunTriggered(event workflow.TriggerKind, t *domain.Transaction) {
-	for _, w := range a.Workflows() {
-		if !w.Enabled || !workflow.Match(w.Trigger, event) {
-			continue
-		}
-		var err error
-		if t != nil {
-			_, err = a.RunWorkflowOn(w, *t, false)
-		} else {
-			_, err = a.RunWorkflow(w, false)
-		}
-		if err != nil {
-			a.logErr("workflowTriggered", err)
-		}
-	}
 }
 
 // DatasetBytes reports the serialized size of the whole dataset in bytes — what
@@ -1806,113 +1583,6 @@ func (a *App) DatasetBytes() int {
 		return 0
 	}
 	return len(b)
-}
-
-// RunDueScheduledWorkflows finds every enabled scheduled workflow whose NextRun
-// is on or before now, runs it, advances NextRun, and persists the updated
-// trigger. Returns how many workflows ran. Errors on individual workflows are
-// logged and skipped; a store write error aborts and is returned.
-func (a *App) RunDueScheduledWorkflows(now time.Time) (int, error) {
-	ran := 0
-	for _, w := range a.Workflows() {
-		if !w.Enabled || !workflow.IsScheduledWorkflowDue(w, now) {
-			continue
-		}
-		if _, err := a.RunWorkflow(w, false); err != nil {
-			a.logErr("scheduledWorkflow", err)
-			continue
-		}
-		workflow.AdvanceScheduledNextRun(&w, now)
-		if err := a.store.PutWorkflow(w); err != nil {
-			return ran, err
-		}
-		ran++
-	}
-	if ran > 0 {
-		a.log.Info("ran due scheduled workflows", "count", ran)
-	}
-	return ran, nil
-}
-
-// isBudgetOver returns true when the given budget is currently in the StateOver
-// state according to the same evaluated carry/boost model as the budget cards.
-func (a *App) isBudgetOver(b domain.Budget) bool {
-	in, err := a.BudgetViewInput(a.clock())
-	if err != nil {
-		a.log.Error("evaluate budget flag", "budget", b.ID, "err", err)
-		return false
-	}
-	v := budgeting.EvaluateViewBudget(b, in)
-	if v.Error != nil {
-		a.log.Error("evaluate budget flag", "budget", b.ID, "err", v.Error)
-	}
-	return v.Valid && v.Status.State == budgeting.StateOver
-}
-
-// applyFlagBudgetOver creates an open task for every budget that is currently
-// over its limit, skipping any that already have an open task with the same
-// title (deduplication).
-func (a *App) applyFlagBudgetOver() {
-	in, err := a.BudgetViewInput(a.clock())
-	if err != nil {
-		a.log.Error("evaluate budget flags", "err", err)
-		return
-	}
-	existing := a.Tasks()
-	for _, b := range a.Budgets() {
-		v := budgeting.EvaluateViewBudget(b, in)
-		if !v.Valid {
-			a.log.Error("evaluate budget flag", "budget", b.ID, "err", v.Error)
-			continue
-		}
-		st := v.Status
-		if st.State != budgeting.StateOver {
-			continue
-		}
-		titleKey, titleArgs := BudgetOverTaskTitle(b)
-
-		title := "Budget over limit: " + b.Name
-		if b.IsSaving() {
-			title = "Savings target needs funding: " + b.Name
-		}
-		dup := false
-		for _, tk := range existing {
-			if tk.Status == domain.StatusOpen && (tk.RelatedID == b.ID && tk.RelatedType == domain.RelatedType("budget") || tk.RelatedID == "" && tk.Title == title) {
-				dup = true
-				break
-			}
-		}
-		if dup {
-			continue
-		}
-		if err := a.PutTask(domain.Task{
-			RelatedType: domain.RelatedType("budget"), RelatedID: b.ID,
-			Custom:   map[string]any{"titleKey": titleKey, "titleArgs": titleArgs},
-			ID:       id.New(),
-			Title:    title,
-			Notes:    fmt.Sprintf("Budget %q is at %d%% of its limit.", b.Name, st.Percent),
-			Status:   domain.StatusOpen,
-			Priority: domain.PriorityMedium,
-			Source:   domain.SourceManual,
-		}); err != nil {
-			a.log.Error("create budget flag task", "budget", b.ID, "err", err)
-		}
-	}
-}
-
-// FireBillDueTrigger runs every enabled bill-due workflow if any recurring item
-// is on or past its due date as of asOf. It is a no-op when triggers are
-// suspended.
-func (a *App) FireBillDueTrigger(asOf time.Time) {
-	if a.triggersSuspended {
-		return
-	}
-	for _, r := range a.Recurring() {
-		if r.Active() && !r.NextDue.IsZero() && !dateutil.CalendarDayUTC(r.NextDue).After(dateutil.CalendarDayUTC(asOf)) {
-			a.RunTriggered(workflow.TriggerBillDue, nil)
-			return
-		}
-	}
 }
 
 // OnTxnMutated registers fn to be called after every successful transaction
@@ -1981,10 +1651,10 @@ func (a *App) afterTransactionSaved(t domain.Transaction, existed bool, overBefo
 		a.spendFunds(goals.TransactionChange{After: &t})
 	}
 	if !existed && !a.triggersSuspended {
-		a.RunTriggered(workflow.TriggerTxnAdded, &t)
+		a.followWorkflows(workflow.TriggerTxnAdded, t.ID)
 		for id := range a.overBudgetIDs() {
 			if !overBefore[id] {
-				a.RunTriggered(workflow.TriggerBudgetExceeded, nil)
+				a.followWorkflows(workflow.TriggerBudgetExceeded)
 				break
 			}
 		}
@@ -2015,32 +1685,29 @@ func normalizeTransactionDate(date time.Time) time.Time {
 // the transition.
 func (a *App) overBudgetIDs() map[string]bool {
 	out := map[string]bool{}
+	if !a.watchesBudgetExceeded() {
+		return out
+	}
+	in, err := a.BudgetViewInput(a.clock())
+	if err != nil {
+		a.logErr("evaluate budgets", err)
+		return out
+	}
 	for _, b := range a.Budgets() {
-		if a.isBudgetOver(b) {
+		if budgeting.IsOver(b, in) {
 			out[b.ID] = true
 		}
 	}
 	return out
 }
 
-// WithoutTriggers runs fn with automatic transaction-added workflow firing paused
-// (so a bulk add doesn't fire per row), then, if any transactions may have been
-// added, fires the trigger once. Used by import paths.
-// The pause is lifted even if fn panics, and a nil fn does nothing.
-func (a *App) WithoutTriggers(fn func()) {
-	if fn == nil {
-		return
-	}
-	prev := a.triggersSuspended
-	func() {
-		a.triggersSuspended = true
-		defer func() { a.triggersSuspended = prev }()
-		fn()
-	}()
-	if !a.triggersSuspended {
-		// Bulk add: fire aggregate workflows once (no single triggering txn).
-		a.RunTriggered(workflow.TriggerTxnAdded, nil)
-	}
+// WithoutWorkflows runs fn with workflows suspended, for work that a workflow asked for: what it
+// changes starts no other workflow.
+func (a *App) WithoutWorkflows(fn func() error) error {
+	previous := a.triggersSuspended
+	a.triggersSuspended = true
+	defer func() { a.triggersSuspended = previous }()
+	return fn()
 }
 
 // BulkMutate runs fn with BOTH per-row workflow triggers and per-row txn-mutated
@@ -2570,7 +2237,7 @@ func (a *App) afterGoalSaved(g domain.Goal, wasComplete, beforeKnown bool, rates
 	a.log.Info("goal saved", "id", g.ID)
 	isComplete, afterKnown := goalCompletionForWrite(g, rates)
 	if beforeKnown && afterKnown && !wasComplete && isComplete && !a.triggersSuspended {
-		a.RunTriggered(workflow.TriggerGoalReached, nil)
+		a.followWorkflows(workflow.TriggerGoalReached)
 	}
 }
 func (a *App) DeleteGoal(id string) error {

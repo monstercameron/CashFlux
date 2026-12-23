@@ -28,7 +28,6 @@ var startupTimingPhaseNames = [...]string{
 	"postMountWiringMs",
 	"postMountRecurringMs",
 	"postMountScheduledWorkflowsMs",
-	"postMountBillDueTriggerMs",
 	"postMountNotificationScheduleMs",
 	"postMountTailWiringMs",
 	"readySignalMs",

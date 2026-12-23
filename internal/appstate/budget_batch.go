@@ -103,7 +103,7 @@ func (a *App) putBudgetsAt(writes []domain.Budget, ref time.Time) error {
 		a.log.Info("budget saved", "id", budget.ID)
 	}
 	if fire {
-		a.RunTriggered(workflow.TriggerBudgetExceeded, nil)
+		a.followWorkflows(workflow.TriggerBudgetExceeded)
 	}
 	return nil
 }

@@ -16,8 +16,6 @@ import (
 type Upkeep interface {
 	// Match links new payments to the due date of the bill they pay.
 	Match(ctx context.Context) error
-	// PostDue books everything that is due and returns the names of what could not be booked.
-	PostDue(ctx context.Context) (failed []string, err error)
 	// Settle brings the interest that is booked with the payments of loans up to date. payments are the
 	// ids of new ones.
 	Settle(ctx context.Context, payments []string) error
@@ -63,22 +61,6 @@ func (a *App) settleLoans(payments ...string) {
 		err = work.Settle(context.Background(), payments)
 	}
 	a.logErr("settle loans", err)
-}
-
-// postDueBills books what is due, for a workflow.
-func (a *App) postDueBills() {
-	work, err := a.recurringUpkeep()
-	if err != nil || work == nil {
-		a.logErr("workflowPostRecurring", err)
-		return
-	}
-	failed, err := work.PostDue(context.Background())
-	a.logErr("workflowPostRecurring", err)
-	if a.Notifier != nil {
-		for _, name := range failed {
-			a.Notifier("Could not post " + name)
-		}
-	}
 }
 
 // findRecurring returns one recurring item.

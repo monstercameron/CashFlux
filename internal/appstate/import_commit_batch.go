@@ -14,11 +14,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/extract"
 	"github.com/monstercameron/CashFlux/internal/formula"
 	"github.com/monstercameron/CashFlux/internal/goals"
-	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/staging"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/txncontext"
-	"github.com/monstercameron/CashFlux/internal/validate"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
@@ -275,75 +273,19 @@ func (a *App) planImportEffects(txns []domain.Transaction, yield func()) (import
 		}
 		return err
 	}
-	var local []workflow.Workflow
-	for _, w := range a.Workflows() {
-		if !w.Enabled || !workflow.Match(w.Trigger, workflow.TriggerTxnAdded) {
-			continue
-		}
-		local = append(local, w)
-	}
 	names := txncontext.Dataset{Accounts: a.Accounts(), Categories: a.Categories(), CustomFields: a.CustomFieldDefs()}
-	tasks := a.Tasks()
+	flows := a.importWorkflows()
 	sliceStart := time.Now()
 	for i := range txns {
-		original := txns[i]
-		ctx := txncontext.New(original, names)
-		for _, w := range local {
-			effects, matched, err := workflow.Plan(w, ctx)
-			if err != nil {
-				a.logErr("workflowTriggered", err)
-				continue
-			}
-			if !matched {
-				continue
-			}
-			for _, effect := range effects {
-				switch effect.Kind {
-				case workflow.ActionSetCategory:
-					txns[i].CategoryID = effect.CategoryID
-				case workflow.ActionAddTag:
-					txns[i].Tags = addTagUnique(txns[i].Tags, effect.Tag)
-				case workflow.ActionFlagReview:
-					if !txns[i].Reviewed {
-						txns[i].Tags = addTagUnique(txns[i].Tags, effect.Tag)
-					}
-				case workflow.ActionCreateTask:
-					found := false
-					for _, task := range tasks {
-						found = found || task.Status == domain.StatusOpen && task.Title == effect.Title
-					}
-					if !found {
-						task := domain.Task{ID: id.New(), Title: effect.Title, Notes: effect.Notes, Status: domain.StatusOpen, Priority: domain.PriorityMedium, Source: domain.SourceManual}
-						if effect.ResolveCondition != "" {
-							task.Resolve = &domain.TaskResolve{Condition: effect.ResolveCondition}
-						}
-						if issues := validate.ValidateTask(task); !issues.OK() {
-							a.logErr("workflowCreateTask", issues)
-							continue
-						}
-						if err := a.validateCustom("task", task.Custom); err != nil {
-							a.logErr("workflowCreateTask", err)
-							continue
-						}
-						tasks = append(tasks, task)
-						if err := appendChange("tasks", task.ID, nil, task); err != nil {
-							return plan, err
-						}
-					}
-				case workflow.ActionNotify:
-					plan.notices = append(plan.notices, effect.Message)
-				}
-			}
-			run := workflow.Run{ID: id.New(), WorkflowID: w.ID, At: a.clock().Format(time.RFC3339), Matched: true, Effects: effects}
-			if err := appendChange("workflowruns", run.ID, nil, run); err != nil {
-				return plan, err
-			}
+		if _, err := flows.follow(&txns[i], txncontext.New(txns[i], names)); err != nil {
+			return plan, err
 		}
 		if yield != nil && i+1 < len(txns) && time.Since(sliceStart) >= 12*time.Millisecond {
 			yield()
 			sliceStart = time.Now()
 		}
 	}
+	plan.changes, plan.notices = flows.changes, flows.notices
 	// Funds pay for the staged category, before transaction-added workflows, as in the ordinary
 	// transaction write path.
 	spent := make([]goals.TransactionChange, len(originalTxns))

@@ -5,8 +5,8 @@
 // deterministic, side-effect-free planning that turns a workflow into a list of
 // Effects. Matching a trigger to an event and evaluating the condition are pure
 // functions over the engine variable surface, so they unit-test on native Go.
-// Applying the planned Effects (the only place state changes) lives in the wasm
-// app layer, which keeps the engine explainable and dry-runnable.
+// Applying the planned Effects (the only place state changes) is the work of
+// internal/kernel/workflows, which keeps the engine explainable and dry-runnable.
 package workflow
 
 import (
@@ -42,7 +42,11 @@ const (
 type Trigger struct {
 	Kind    TriggerKind             `json:"kind"`
 	Cadence domain.RecurringCadence `json:"cadence,omitempty"`
-	NextRun time.Time               `json:"nextRun,omitempty"`
+	// NextRun is the day of the next run. The zero time means that none is planned yet.
+	NextRun time.Time `json:"nextRun,omitempty"`
+	// Day is the day of the month a schedule keeps when NextRun had to move to the end of a
+	// shorter month: 31 while NextRun is February 28. Zero means the day of NextRun.
+	Day int `json:"day,omitempty"`
 }
 
 // ActionKind is one effect a workflow can perform. The set is write-safe (no
@@ -50,10 +54,8 @@ type Trigger struct {
 // AddTag, and FlagReview act on the transaction that triggered the workflow.
 //
 // ActionTransfer is a sanctioned exception: it does create transactions, but is
-// loop-safe because (1) it is only valid on TriggerScheduled (not TriggerTxnAdded),
-// enforced by ValidateTransferAction; and (2) it carries a DedupeKey so the same
-// scheduled period transfers at most once even if RunTriggeredScheduled fires
-// multiple times.
+// loop-safe because (1) Issues refuses it on TriggerTxnAdded; and (2) it carries a
+// DedupeKey, so that a scheduled period transfers at most once.
 type ActionKind string
 
 const (
@@ -171,7 +173,28 @@ type Effect struct {
 	// Prompt carries an ActionAgentRun's question, already expanded, through to
 	// the apply layer (AG5).
 	Prompt string `json:"prompt,omitempty"`
+	// State says how far a recorded effect got. Problem is the code of the reason when it was
+	// skipped or failed.
+	State   EffectState `json:"state,omitempty"`
+	Problem string      `json:"problem,omitempty"`
 }
+
+// EffectState is how far an effect of a recorded run got.
+type EffectState string
+
+const (
+	// EffectDone means it happened. It is also the state of every effect recorded before states
+	// were.
+	EffectDone EffectState = ""
+	// EffectWaiting means another part of the app still has to do it.
+	EffectWaiting EffectState = "waiting"
+	// EffectStarted means another part of the app was asked to do it and has not reported back.
+	EffectStarted EffectState = "started"
+	// EffectSkipped means there was nothing to do.
+	EffectSkipped EffectState = "skipped"
+	// EffectFailed means it could not be done.
+	EffectFailed EffectState = "failed"
+)
 
 // Run is the audit record of one workflow execution: what it did (or would do, if
 // DryRun) and when. At is supplied by the caller (the engine has no clock).
@@ -182,6 +205,10 @@ type Run struct {
 	DryRun     bool     `json:"dryRun,omitempty"`
 	Matched    bool     `json:"matched"`
 	Effects    []Effect `json:"effects,omitempty"`
+	// Event is what started the run, and CauseIDs are the records it was about: the added
+	// transaction, the budgets, the goals, or the due dates of the bills as DueCause writes them.
+	Event    TriggerKind `json:"event,omitempty"`
+	CauseIDs []string    `json:"causeIds,omitempty"`
 }
 
 // Match reports whether a workflow's trigger fires for the given event kind.
@@ -329,72 +356,6 @@ func truncateForSummary(s string) string {
 	return string(r[:summaryPromptLimit]) + "…"
 }
 
-// IsScheduledWorkflowDue reports whether a scheduled workflow's NextRun is on or
-// before now. It returns false for any non-scheduled trigger.
-func IsScheduledWorkflowDue(w Workflow, now time.Time) bool {
-	if w.Trigger.Kind != TriggerScheduled {
-		return false
-	}
-	return !w.Trigger.NextRun.After(now)
-}
-
-// AdvanceScheduledNextRun bumps w.Trigger.NextRun forward by the workflow's
-// cadence until it is strictly after now, catching up any missed periods. It is
-// a no-op for non-scheduled triggers. The guard cap (600) prevents an infinite
-// loop on a misconfigured zero-interval cadence.
-func AdvanceScheduledNextRun(w *Workflow, now time.Time) {
-	if w.Trigger.Kind != TriggerScheduled {
-		return
-	}
-	for guard := 0; !w.Trigger.NextRun.After(now) && guard < 600; guard++ {
-		w.Trigger.NextRun = w.Trigger.Cadence.Next(w.Trigger.NextRun)
-	}
-}
-
-// ValidateTransferAction checks that a is a well-formed ActionTransfer and that
-// it is safe to execute given triggerKind. It returns a non-nil error if:
-//   - TransferFromAccountID is empty
-//   - TransferToAccountID is empty
-//   - TransferAmount is zero or negative
-//   - triggerKind is TriggerTxnAdded (would cause a recursion loop because the
-//     transfer legs are themselves transactions)
-func ValidateTransferAction(a Action, triggerKind TriggerKind) error {
-	if a.TransferFromAccountID == "" {
-		return fmt.Errorf("workflow: transfer action requires a source account (TransferFromAccountID)")
-	}
-	if a.TransferToAccountID == "" {
-		return fmt.Errorf("workflow: transfer action requires a destination account (TransferToAccountID)")
-	}
-	if a.TransferFromAccountID == a.TransferToAccountID {
-		return fmt.Errorf("workflow: transfer source and destination must be different accounts")
-	}
-	if a.TransferAmount <= 0 {
-		return fmt.Errorf("workflow: transfer amount must be positive, got %d", a.TransferAmount)
-	}
-	if triggerKind == TriggerTxnAdded {
-		return fmt.Errorf("workflow: ActionTransfer is not permitted on TriggerTxnAdded (would loop — transfer legs are transactions)")
-	}
-	return nil
-}
-
-// PrepareDraft applies creation-time schedule defaults to a new workflow and
-// validates it. The supplied clock makes schedule setup deterministic in native
-// tests. Existing nonzero NextRun values and explicit dedupe keys are preserved.
-func PrepareDraft(w Workflow, now time.Time) (Workflow, []string) {
-	w.Actions = append([]Action(nil), w.Actions...)
-	if w.Trigger.Kind == TriggerScheduled {
-		if w.Trigger.NextRun.IsZero() {
-			w.Trigger.NextRun = w.Trigger.Cadence.Next(now)
-		}
-		for i := range w.Actions {
-			if w.Actions[i].Kind == ActionTransfer && w.Actions[i].DedupeKey == "" {
-				w.Actions[i].DedupeKey = "wf:" + w.ID + ":{period}"
-			}
-		}
-	}
-	return w, Validate(w)
-}
-
 func fallback(s, def string) string {
 	if strings.TrimSpace(s) == "" {
 		return def
@@ -410,70 +371,4 @@ func noTxnNote(ctx Context) string {
 		return " — skipped: no transaction in scope for this run"
 	}
 	return ""
-}
-
-// txnOnlyActions are the actions that mutate the TRIGGERING transaction and
-// therefore only make sense on the transaction-added trigger.
-var txnOnlyActions = map[ActionKind]bool{
-	ActionSetCategory: true,
-	ActionAddTag:      true,
-	ActionFlagReview:  true,
-}
-
-// Validate reports problems with a workflow, or nil if valid: it needs an ID, a
-// name, a known trigger, and at least one action; CreateTask actions need a title.
-func Validate(wf Workflow) []string {
-	var errs []string
-	if wf.ID == "" {
-		errs = append(errs, "A workflow needs an id.")
-	}
-	if strings.TrimSpace(wf.Name) == "" {
-		errs = append(errs, "A workflow needs a name.")
-	}
-	switch wf.Trigger.Kind {
-	case TriggerManual, TriggerTxnAdded, TriggerScheduled, TriggerBudgetExceeded, TriggerGoalReached, TriggerBillDue:
-	default:
-		errs = append(errs, "Unknown trigger.")
-	}
-	if len(wf.Actions) == 0 {
-		errs = append(errs, "Add at least one action.")
-	}
-	txnOnlyFlagged := false
-	for _, a := range wf.Actions {
-		switch a.Kind {
-		case ActionCreateTask:
-			if strings.TrimSpace(a.Title) == "" {
-				errs = append(errs, "A \"create task\" action needs a title.")
-			}
-		case ActionSetCategory:
-			if strings.TrimSpace(a.CategoryID) == "" {
-				errs = append(errs, "A \"set category\" action needs a category.")
-			}
-		case ActionAddTag:
-			if strings.TrimSpace(a.Tag) == "" {
-				errs = append(errs, "An \"add tag\" action needs a tag.")
-			}
-		case ActionAgentRun:
-			// Every other action with a required field is checked here, and this
-			// one was not. A workflow saved with an empty prompt — through an
-			// import, a restore, or any editor that does not gate it — would run
-			// forever, do nothing, and never say so.
-			if strings.TrimSpace(a.Prompt) == "" {
-				errs = append(errs, "An \"ask the assistant\" action needs a question.")
-			}
-		case ActionTransfer:
-			if err := ValidateTransferAction(a, wf.Trigger.Kind); err != nil {
-				errs = append(errs, err.Error())
-			}
-		case ActionPostRecurring, ActionFlagBudgetOver: // no required fields
-		}
-		// Transaction-mutating actions act on the transaction that fired the
-		// workflow; on any other trigger there is none and they would silently
-		// no-op — refuse the combination at save instead.
-		if txnOnlyActions[a.Kind] && wf.Trigger.Kind != TriggerTxnAdded && !txnOnlyFlagged {
-			errs = append(errs, "Set category / add tag / flag-for-review actions change the transaction that fired the workflow — they need the \"When a transaction is added\" trigger.")
-			txnOnlyFlagged = true
-		}
-	}
-	return errs
 }

@@ -259,6 +259,7 @@ var loosePointers = map[string]string{
 	"goals.moves.accountId":                      "says where it came from",
 	"tasks.relatedId":                            "a to-do keeps its words when what it is about is gone",
 	"debt_payee_rules.workspaceId":               "not a record",
+	"workflowruns.causeIds":                      "says what started it, also when that is gone",
 	"custompages.widgets.binding.artifactId":     "a tile without its file says so",
 	"custompages.widgets.spec.nativeId":          "the name of a tile",
 	"custompages.widgets.id":                     "its own id",

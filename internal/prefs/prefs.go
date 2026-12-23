@@ -397,3 +397,23 @@ func (p Prefs) PayAnchor() time.Time {
 	}
 	return day
 }
+
+// WithFields changes fields of the stored preferences and keeps everything else as it is, also what
+// this version of the app does not know. raw is empty when nothing is stored yet.
+func WithFields(raw string, changes map[string]any) (string, error) {
+	fields := map[string]json.RawMessage{}
+	if strings.TrimSpace(raw) != "" {
+		if err := json.Unmarshal([]byte(raw), &fields); err != nil {
+			return "", fmt.Errorf("read preferences: %w", err)
+		}
+	}
+	for name, value := range changes {
+		text, err := json.Marshal(value)
+		if err != nil {
+			return "", fmt.Errorf("write preference %q: %w", name, err)
+		}
+		fields[name] = text
+	}
+	out, err := json.Marshal(fields)
+	return string(out), err
+}

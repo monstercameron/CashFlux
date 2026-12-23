@@ -16,7 +16,7 @@ import (
 func TestUndoStartsNoWorkflow(t *testing.T) {
 	app, h := newHost(t, Options{})
 	account := app.Accounts()[0]
-	if err := app.PutWorkflow(workflow.Workflow{ID: "note", Name: "Note it", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded},
+	if err := app.Store().PutWorkflow(workflow.Workflow{ID: "note", Name: "Note it", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded},
 		Actions: []workflow.Action{{Kind: workflow.ActionCreateTask, Title: "Check it"}}}); err != nil {
 		t.Fatal(err)
 	}

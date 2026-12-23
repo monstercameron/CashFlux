@@ -854,14 +854,17 @@
 2 txnLinks[].recurringId string
 2 txnLinks[].txnIds[] string
 2 workflowRuns[].at string
+3 workflowRuns[].causeIds[] string
 2 workflowRuns[].dryRun bool
 2 workflowRuns[].effects[].categoryId string
 2 workflowRuns[].effects[].dedupeKey string
 2 workflowRuns[].effects[].kind string
 2 workflowRuns[].effects[].message string
 2 workflowRuns[].effects[].notes string
+3 workflowRuns[].effects[].problem string
 2 workflowRuns[].effects[].prompt string
 2 workflowRuns[].effects[].resolveCondition string
+3 workflowRuns[].effects[].state string
 2 workflowRuns[].effects[].summary string
 2 workflowRuns[].effects[].tag string
 2 workflowRuns[].effects[].title string
@@ -869,6 +872,7 @@
 2 workflowRuns[].effects[].transferFromAccountId string
 2 workflowRuns[].effects[].transferToAccountId string
 2 workflowRuns[].effects[].txnId string
+3 workflowRuns[].event string
 2 workflowRuns[].id string
 2 workflowRuns[].matched bool
 2 workflowRuns[].workflowId string
@@ -889,5 +893,6 @@
 2 workflows[].id string
 2 workflows[].name string
 2 workflows[].trigger.cadence string
+3 workflows[].trigger.day int
 2 workflows[].trigger.kind string
 2 workflows[].trigger.nextRun time.Time

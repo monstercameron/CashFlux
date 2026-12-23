@@ -36,7 +36,7 @@ func BenchmarkTCW1CSV(b *testing.B) {
 				if err := a.store.PutTransactionsAtomic(existing); err != nil {
 					b.Fatal(err)
 				}
-				if err := a.PutWorkflow(workflow.Workflow{ID: "tag", Name: "Tag purchases", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded}, Condition: "safe_to_spend < 999999999", Actions: []workflow.Action{{Kind: workflow.ActionAddTag, Tag: "imported"}}}); err != nil {
+				if err := a.store.PutWorkflow(workflow.Workflow{ID: "tag", Name: "Tag purchases", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded}, Condition: "safe_to_spend < 999999999", Actions: []workflow.Action{{Kind: workflow.ActionAddTag, Tag: "imported"}}}); err != nil {
 					b.Fatal(err)
 				}
 				if err := a.PutTask(domain.Task{ID: "resolve", Title: "Wait", Status: domain.StatusOpen, Priority: domain.PriorityMedium, Resolve: &domain.TaskResolve{Condition: "txn_abs > 999999"}}); err != nil {

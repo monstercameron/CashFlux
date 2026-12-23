@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/tasksuggest"
+	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
 func budgetTaskApp(t *testing.T) (*App, time.Time, domain.Budget) {
@@ -187,7 +188,7 @@ func TestBudgetTaskKnownZeroStillResolvesAndUnavailableVarsStayDiscoverable(t *t
 		t.Fatal(err)
 	}
 	vars := a.engineVars()
-	names := a.WorkflowVariableNames()
+	names := a.WorkflowVariableNamesFor(workflow.TriggerTxnAdded)
 	if !sort.StringsAreSorted(names) {
 		t.Fatal("variable discovery lost stable sorted order")
 	}

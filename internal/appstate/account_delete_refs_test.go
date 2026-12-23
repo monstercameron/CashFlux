@@ -133,16 +133,15 @@ func TestBulkMutateRestoresSuppressionAfterAPanic(t *testing.T) {
 	}
 }
 
-func TestWithoutTriggersRestoresThePauseAfterAPanicAndIgnoresANilFunc(t *testing.T) {
+func TestWithoutWorkflowsRestoresThePauseAfterAPanic(t *testing.T) {
 	app := newApp(t, false)
 	func() {
 		defer func() { _ = recover() }()
-		app.WithoutTriggers(func() { panic("boom") })
+		_ = app.WithoutWorkflows(func() error { panic("boom") })
 	}()
 	if app.triggersSuspended {
-		t.Fatal("a panic inside WithoutTriggers left workflow triggers paused")
+		t.Fatal("a panic inside WithoutWorkflows left workflow triggers paused")
 	}
-	app.WithoutTriggers(nil)
 	app.BulkMutate(nil)
 	if app.triggersSuspended || app.suppressTxnObservers {
 		t.Fatal("a nil func changed the suppression state")

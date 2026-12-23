@@ -31,6 +31,7 @@ func TestIMV4BatchMatchesOrderedLocalWorkflows(t *testing.T) {
 	defer a.Store().Close()
 	seedAgreementAccount(t, a)
 	putCat(t, a, "food", "Food", domain.KindExpense)
+	putCat(t, a, "other", "Other", domain.KindExpense)
 	if err := a.Store().PutRule(rules.Rule{ID: "coffee", Match: "coffee", SetCategoryID: "food"}); err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +39,7 @@ func TestIMV4BatchMatchesOrderedLocalWorkflows(t *testing.T) {
 		{ID: "flag", Name: "Flag", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded}, Condition: "txn_abs > 4", Actions: []workflow.Action{{Kind: workflow.ActionFlagReview}}},
 		{ID: "category", Name: "Category", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded}, Actions: []workflow.Action{{Kind: workflow.ActionSetCategory, CategoryID: "other"}, {Kind: workflow.ActionCreateTask, Title: "Review imported rows"}, {Kind: workflow.ActionNotify, Message: "Imported {{txn_abs}}"}}},
 	} {
-		if err := a.PutWorkflow(w); err != nil {
+		if err := a.store.PutWorkflow(w); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -84,7 +85,7 @@ func TestIMV4BatchDurabilityAndFailure(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			a := newApp(t, false)
 			defer a.Store().Close()
-			if err := a.PutWorkflow(workflow.Workflow{ID: "notice", Name: "Notice", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded}, Actions: []workflow.Action{{Kind: workflow.ActionNotify, Message: "Import complete"}}}); err != nil {
+			if err := a.store.PutWorkflow(workflow.Workflow{ID: "notice", Name: "Notice", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded}, Actions: []workflow.Action{{Kind: workflow.ActionNotify, Message: "Import complete"}}}); err != nil {
 				t.Fatal(err)
 			}
 			notices := 0

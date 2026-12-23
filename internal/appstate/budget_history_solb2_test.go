@@ -65,12 +65,8 @@ func TestSOLB2BudgetFlagUsesCarryBoostAndAnchor(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if a.isBudgetOver(b) {
+			if a.overBudgetIDs()[b.ID] {
 				t.Fatal("automation contradicts evaluated card")
-			}
-			a.applyFlagBudgetOver()
-			if len(a.Tasks()) != 0 {
-				t.Fatal("created false over-budget task")
 			}
 		})
 	}
@@ -93,26 +89,6 @@ func TestSOLB2BudgetHistoryEffectiveDate(t *testing.T) {
 		t.Fatal(b.LimitHistory)
 	}
 }
-func TestSOLB2BudgetFlagTitleMetadata(t *testing.T) {
-	a := newApp(t, false)
-	a.now = func() time.Time { return moneyDate("2026-10-19") }
-	b := sharedBudget("b", "Food", "food", 10000)
-	if err := a.store.PutBudget(b); err != nil {
-		t.Fatal(err)
-	}
-	txn := domain.Transaction{ID: "t", CategoryID: "food", Amount: b.Limit, Date: moneyDate("2026-10-08")}
-	txn.Amount.Amount = -15000
-	if err := a.store.PutTransaction(txn); err != nil {
-		t.Fatal(err)
-	}
-	a.applyFlagBudgetOver()
-	a.applyFlagBudgetOver()
-	tasks := a.Tasks()
-	if len(tasks) != 1 || tasks[0].RelatedID != b.ID || tasks[0].Custom["titleKey"] != "tasks.budgetOverLimit" {
-		t.Fatalf("tasks=%+v", tasks)
-	}
-}
-
 func TestSOLB2BudgetInputHasExplicitRefundLedger(t *testing.T) {
 	a := newApp(t, false)
 	in, err := a.BudgetViewInput(moneyDate("2026-10-19"))

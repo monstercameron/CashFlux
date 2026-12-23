@@ -55,7 +55,7 @@ func TestTCW1ImportAutomationSingleAtomicBatch(t *testing.T) {
 	for _, entry := range []string{"Commit", "CommitImportBatch"} {
 		t.Run(entry, func(t *testing.T) {
 			a := tcw1App(t)
-			if err := a.PutWorkflow(workflow.Workflow{ID: "tag", Name: "Tag", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded}, Condition: "safe_to_spend < 999999999", Actions: []workflow.Action{{Kind: workflow.ActionAddTag, Tag: "batch"}, {Kind: workflow.ActionCreateTask, Title: "Check import"}}}); err != nil {
+			if err := a.store.PutWorkflow(workflow.Workflow{ID: "tag", Name: "Tag", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded}, Condition: "safe_to_spend < 999999999", Actions: []workflow.Action{{Kind: workflow.ActionAddTag, Tag: "batch"}, {Kind: workflow.ActionCreateTask, Title: "Check import"}}}); err != nil {
 				t.Fatal(err)
 			}
 			if err := a.PutTask(domain.Task{ID: "resolve", Title: "Resolve once", Status: domain.StatusOpen, Priority: domain.PriorityMedium, Resolve: &domain.TaskResolve{Condition: "txn_abs > 1"}}); err != nil {
@@ -108,7 +108,7 @@ func TestTCW1MerchantHistoryIsCurrencyScopedAndExcludesCurrentRow(t *testing.T) 
 		}
 	}
 
-	if err := a.PutWorkflow(workflow.Workflow{ID: "history", Name: "History", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded}, Condition: "and(txn_payee_typical == 1, txn_vs_typical == 5)", Actions: []workflow.Action{{Kind: workflow.ActionAddTag, Tag: "price rise"}}}); err != nil {
+	if err := a.store.PutWorkflow(workflow.Workflow{ID: "history", Name: "History", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded}, Condition: "and(txn_payee_typical == 1, txn_vs_typical == 5)", Actions: []workflow.Action{{Kind: workflow.ActionAddTag, Tag: "price rise"}}}); err != nil {
 		t.Fatal(err)
 	}
 	result, err := a.ImportTransactionsCSV([]byte("date,desc,amount\n2026-10-19,Coffee,-5\n"), "chk", "")
@@ -207,7 +207,7 @@ func TestTCW1CommitDurableHoldsAutomationNotices(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			a := tcw1App(t)
-			if err := a.PutWorkflow(workflow.Workflow{ID: "notice", Name: "Notice", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded}, Condition: "safe_to_spend < 999999999", Actions: []workflow.Action{{Kind: workflow.ActionNotify, Message: "Imported"}}}); err != nil {
+			if err := a.store.PutWorkflow(workflow.Workflow{ID: "notice", Name: "Notice", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded}, Condition: "safe_to_spend < 999999999", Actions: []workflow.Action{{Kind: workflow.ActionNotify, Message: "Imported"}}}); err != nil {
 				t.Fatal(err)
 			}
 			batch, err := a.StageCSV([]byte("date,desc,amount\n2026-10-01,Coffee,-2\n"), "chk")
@@ -263,19 +263,5 @@ func TestTCW1AmountRuleCurrencyAtEveryCaller(t *testing.T) {
 	}
 	if n, err := a.ApplyRules(); err != nil || n != 1 {
 		t.Fatalf("backfill=%d %v", n, err)
-	}
-}
-
-func TestTCW1PausedRecurringDoesNotFireBillWorkflow(t *testing.T) {
-	a := tcw1App(t)
-	if err := a.PutRecurring(domain.Recurring{ID: "r", Label: "Rent", AccountID: "chk", Amount: money.New(-100, "USD"), Cadence: domain.CadenceMonthly, NextDue: tcw1Date(t, "2026-10-01"), Paused: true}); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.PutWorkflow(workflow.Workflow{ID: "bill", Name: "Bill", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerBillDue}, Actions: []workflow.Action{{Kind: workflow.ActionNotify, Message: "Due"}}}); err != nil {
-		t.Fatal(err)
-	}
-	a.FireBillDueTrigger(tcw1Date(t, "2026-10-19"))
-	if len(a.WorkflowRuns()) != 0 {
-		t.Fatal("paused recurring fired bill-due automation")
 	}
 }

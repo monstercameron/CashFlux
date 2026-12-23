@@ -8,6 +8,7 @@ package screens
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -18,6 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/kernel/workflows"
 	"github.com/monstercameron/CashFlux/internal/nlauthor"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
@@ -233,8 +235,15 @@ func agToolsAuthoring(app *appstate.App, base string, rates currency.Rates) []ch
 				if !valid || !reflect.DeepEqual(live, value.wf) {
 					return "The workflow's inputs changed after the preview; review it again. Nothing changed."
 				}
-				if err := app.PutWorkflow(value.wf); err != nil {
-					return "Couldn't save the workflow: " + err.Error()
+				if app != appstate.Default {
+					// The kernel saves in the open household, and this was checked against another one.
+					return "Couldn't save the workflow: another household was opened after the preview. Nothing changed."
+				}
+				if problem := doWorkflow(func(ctx context.Context, api workflows.OldAPI) error {
+					_, err := api.Add(ctx, draftOf(value.wf))
+					return err
+				}); problem != "" {
+					return "Couldn't save the workflow: " + problem
 				}
 				return "Created the workflow: " + describeWorkflow(value.wf, app.Categories()) + openLink("/workflows", value.wf.ID)
 			},
@@ -279,4 +288,14 @@ func assistantRuleSpec() ai.Tool {
 	return ai.FunctionTool("create_rule",
 		"Save a categorization rule for future rule application. Give a payee/description match phrase, a category name, optional tags, and an optional description rewrite. Approval saves only the rule; existing transactions are not recategorized.",
 		json.RawMessage(`{"type":"object","properties":{"match":{"type":"string","description":"case-insensitive phrase in the payee/description, e.g. Trader Joe's"},"category":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}},"rename_desc":{"type":"string","description":"optional: rewrite the matched transaction's description"}},"required":["match"],"additionalProperties":false}`))
+}
+
+// draftOf turns a workflow the assistant compiled into a draft for the kernel.
+func draftOf(wf workflow.Workflow) workflows.OldDraft {
+	draft := workflows.OldDraft{ID: wf.ID, Name: wf.Name, Enabled: wf.Enabled, Trigger: wf.Trigger.Kind, Condition: wf.Condition}
+	for _, a := range wf.Actions {
+		draft.Actions = append(draft.Actions, workflows.OldAction{Kind: a.Kind, Title: a.Title, Notes: a.Notes,
+			Message: a.Message, CategoryID: a.CategoryID, Tag: a.Tag})
+	}
+	return draft
 }

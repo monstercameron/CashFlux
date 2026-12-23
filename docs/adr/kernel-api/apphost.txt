@@ -1,6 +1,7 @@
 The exported API of internal/kernel/apphost. Written by: go run ./tools/kernelgate -update
 
 func Acting(app *appstate.App, device household.Device) kernel.Actor
+func Automations(app *appstate.App, host *Host) appstate.Automations
 func New(app *appstate.App, options Options) (*Host, error)
 type Host struct {
 Kernel*kernel.Kernel
@@ -47,6 +48,8 @@ Studiostudio.API
 Taskstasks.API
 Transactionstransactions.API
 Workflowsworkflows.API
+// OldWorkflows serves the screen that Studio replaces, and goes away with it.
+OldWorkflowsworkflows.OldAPI
 
 // OldDebt serves the screen that the new page replaces, and goes away with it.
 OldDebtdebt.OldAPI

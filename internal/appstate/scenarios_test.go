@@ -11,7 +11,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/pages"
-	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/widgetspec"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
@@ -217,7 +216,7 @@ func TestStory9_OverspendAlert(t *testing.T) {
 		Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded}, Condition: "expense > income",
 		Actions: []workflow.Action{{Kind: workflow.ActionCreateTask, Title: "Review spending"}},
 	}
-	if err := a.PutWorkflow(wf); err != nil {
+	if err := a.store.PutWorkflow(wf); err != nil {
 		t.Fatalf("put workflow: %v", err)
 	}
 	now := thisMonth()
@@ -242,43 +241,6 @@ func TestStory9_OverspendAlert(t *testing.T) {
 	}
 }
 
-// Story 10: manual apply-rules workflow — dry run previews, real run categorizes.
-func TestStory10_ApplyRulesWorkflow(t *testing.T) {
-	a := newApp(t, false)
-	seedAccount(t, a, 0)
-	if err := a.PutCategory(domain.Category{ID: "c1", Name: "Coffee", Kind: domain.KindExpense}); err != nil {
-		t.Fatalf("put category: %v", err)
-	}
-	if err := a.Store().PutRule(rules.Rule{ID: "r1", Match: "starbucks", SetCategoryID: "c1"}); err != nil {
-		t.Fatalf("put rule: %v", err)
-	}
-	// An uncategorized transaction the rule should match.
-	_ = a.PutTransaction(domain.Transaction{ID: "t1", AccountID: "acc1", Date: thisMonth(), Payee: "Starbucks", Desc: "latte", Amount: money.New(-500, "USD")})
-
-	wf := workflow.Workflow{
-		ID: "wf2", Name: "Tidy up", Enabled: true,
-		Trigger: workflow.Trigger{Kind: workflow.TriggerManual},
-		Actions: []workflow.Action{{Kind: workflow.ActionApplyRules}},
-	}
-	_ = a.PutWorkflow(wf)
-
-	// Dry run: previews one effect, changes nothing.
-	dry, err := a.RunWorkflow(wf, true)
-	if err != nil || !dry.Matched || len(dry.Effects) != 1 {
-		t.Fatalf("dry run wrong: %+v err=%v", dry, err)
-	}
-	if tx, _, _ := a.store.GetTransaction("t1"); tx.CategoryID != "" {
-		t.Error("dry run should not have categorized the transaction")
-	}
-	// Real run: applies the rule.
-	if _, err := a.RunWorkflow(wf, false); err != nil {
-		t.Fatalf("run: %v", err)
-	}
-	if tx, _, _ := a.store.GetTransaction("t1"); tx.CategoryID != "c1" {
-		t.Errorf("expected transaction categorized to c1, got %q", tx.CategoryID)
-	}
-}
-
 // Edge cases: bad KPI formula errors (not panics); false condition does nothing;
 // everything survives an export → import round trip.
 func TestEdgeCases(t *testing.T) {
@@ -296,7 +258,7 @@ func TestEdgeCases(t *testing.T) {
 	_ = a.PutCustomPage(domain.CustomPage{ID: "rp", Slug: "rt", Name: "RT", CreatedAt: thisMonth(),
 		Widgets: []domain.PageWidget{{ID: "w", Type: widgetspec.TypeKPI, Binding: domain.WidgetBinding{Expr: "net_worth"}}}})
 	_ = a.PutArtifact(domain.Artifact{ID: "ra", Name: "a", Kind: artifacts.KindImage, MIME: "image/png", Bytes: []byte{1, 2, 3}, Size: 3})
-	_ = a.PutWorkflow(workflow.Workflow{ID: "rw", Name: "W", Trigger: workflow.Trigger{Kind: workflow.TriggerManual}, Actions: []workflow.Action{{Kind: workflow.ActionApplyRules}}})
+	_ = a.store.PutWorkflow(workflow.Workflow{ID: "rw", Name: "W", Trigger: workflow.Trigger{Kind: workflow.TriggerManual}, Actions: []workflow.Action{{Kind: workflow.ActionApplyRules}}})
 
 	blob, err := a.ExportJSON()
 	if err != nil {

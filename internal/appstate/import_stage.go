@@ -10,7 +10,6 @@ import (
 	"math"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditview"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
@@ -355,16 +354,11 @@ func (a *App) Commit(batch StagedImport, documentID, checkpointID string) (CSVIm
 		result.Outcomes[i].Status = "imported"
 		result.Outcomes[i].TransactionID = prepared[j].ID
 	}
-	// Dataset actions are batch actions, even when many rows matched. They
-	// run only after the import transaction commits, with triggers suspended.
-	previous := a.triggersSuspended
+	// Actions on the whole household are errands of the batch, even when many rows matched. They run
+	// once, after the import is saved.
 	previousObservers := a.suppressTxnObservers
-	a.triggersSuspended = true
 	a.suppressTxnObservers = true
-	for _, effect := range plan.deferred {
-		a.applyEffect(effect)
-	}
-	a.triggersSuspended = previous
+	a.doErrands()
 	a.suppressTxnObservers = previousObservers
 	if result.Imported > 0 {
 		a.fireTxnMutated()
@@ -502,10 +496,9 @@ func (a *App) CommitDurable(batch StagedImport, documentID, checkpointID string,
 }
 
 // importAutomationPlan retains all row-local writes and audit runs for one SQL
-// transaction. Dataset-wide actions are deduplicated and run once afterwards.
+// transaction. Dataset-wide actions stay behind as errands and run once afterwards.
 type importAutomationPlan struct {
 	importEffects
-	deferred       []workflow.Effect
 	resolveChanges []store.RecordChange
 	resolvedTitles []string
 }
@@ -610,7 +603,6 @@ func (a *App) planImportAutomation(txns []domain.Transaction) (importAutomationP
 		return plan, nil
 	}
 	context := a.newImportAutomationContext(txns)
-	datasetActions := map[workflow.ActionKind]bool{}
 	born := map[string]int{}
 	originalTxns := append([]domain.Transaction(nil), txns...)
 	appendChange := func(table, recordID string, before, after any) error {
@@ -620,83 +612,18 @@ func (a *App) planImportAutomation(txns []domain.Transaction) (importAutomationP
 		}
 		return err
 	}
-	var local []workflow.Workflow
-	for _, w := range a.Workflows() {
-		if !w.Enabled || !workflow.Match(w.Trigger, workflow.TriggerTxnAdded) {
-			continue
-		}
-		local = append(local, w)
-	}
-
-	tasks := a.Tasks()
-	openTaskTitles := make(map[string]bool, len(tasks))
-	for _, task := range tasks {
-		if task.Status == domain.StatusOpen {
-			openTaskTitles[task.Title] = true
-		}
-	}
-
+	flows, tasks := a.importWorkflows(), a.Tasks()
 	for i := range txns {
-		original := txns[i]
-		ctx := context.event(original)
-		for _, w := range local {
-			effects, matched, err := workflow.Plan(w, ctx)
-			if err != nil {
-				a.logErr("workflowTriggered", err)
-				continue
-			}
-			if !matched {
-				continue
-			}
-			for _, effect := range effects {
-				switch effect.Kind {
-				case workflow.ActionSetCategory:
-					txns[i].CategoryID = effect.CategoryID
-				case workflow.ActionAddTag:
-					txns[i].Tags = addTagUnique(txns[i].Tags, effect.Tag)
-				case workflow.ActionFlagReview:
-					if !txns[i].Reviewed {
-						txns[i].Tags = addTagUnique(txns[i].Tags, effect.Tag)
-					}
-				case workflow.ActionCreateTask:
-					if !openTaskTitles[effect.Title] {
-						task := domain.Task{ID: id.New(), Title: effect.Title, Notes: effect.Notes, Status: domain.StatusOpen, Priority: domain.PriorityMedium, Source: domain.SourceManual}
-						if effect.ResolveCondition != "" {
-							task.Resolve = &domain.TaskResolve{Condition: effect.ResolveCondition}
-						}
-						if issues := validate.ValidateTask(task); !issues.OK() {
-							a.logErr("workflowCreateTask", issues)
-							continue
-						}
-						if err := a.validateCustom("task", task.Custom); err != nil {
-							a.logErr("workflowCreateTask", err)
-							continue
-						}
-						openTaskTitles[task.Title] = true
-						born[task.ID] = i
-						tasks = append(tasks, task)
-						if err := appendChange("tasks", task.ID, nil, task); err != nil {
-							return plan, err
-						}
-					}
-				case workflow.ActionApplyRules, workflow.ActionPostRecurring, workflow.ActionFlagBudgetOver:
-					if !datasetActions[effect.Kind] {
-						datasetActions[effect.Kind] = true
-						plan.deferred = append(plan.deferred, effect)
-					}
-				case workflow.ActionAgentRun, workflow.ActionTransfer:
-					return plan, fmt.Errorf("this workflow action requires a scheduled run, not a transaction import")
-				case workflow.ActionNotify:
-					plan.notices = append(plan.notices, effect.Message)
-				}
-			}
-			run := workflow.Run{ID: id.New(), WorkflowID: w.ID, At: a.clock().Format(time.RFC3339), Matched: true, Effects: effects}
-			if err := appendChange("workflowruns", run.ID, nil, run); err != nil {
-				return plan, err
-			}
+		added, err := flows.follow(&txns[i], context.event(txns[i]))
+		if err != nil {
+			return plan, err
 		}
-
+		for _, task := range added {
+			born[task.ID] = i
+		}
+		tasks = append(tasks, added...)
 	}
+	plan.changes, plan.notices = flows.changes, flows.notices
 	// Resolve against the same batch context used by workflows. Each task is
 	// completed at most once; tasks created by row i cannot see earlier events.
 	for _, task := range tasks {

@@ -8,7 +8,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
@@ -27,7 +26,7 @@ func openTasksWithTitle(a *App, title string) int {
 func TestTriggerFiresOnNewNotEdit(t *testing.T) {
 	a := newApp(t, false)
 	seedAccount(t, a, 0)
-	_ = a.PutWorkflow(workflow.Workflow{
+	_ = a.store.PutWorkflow(workflow.Workflow{
 		ID: "wf", Name: "Tag", Enabled: true,
 		Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded}, // no condition → always
 		Actions: []workflow.Action{{Kind: workflow.ActionCreateTask, Title: "New txn"}},
@@ -58,7 +57,7 @@ func TestTriggerFiresOnNewNotEdit(t *testing.T) {
 func TestBulkImportFiresPerRowTaskIdempotent(t *testing.T) {
 	a := newApp(t, false)
 	seedAccount(t, a, 0)
-	_ = a.PutWorkflow(workflow.Workflow{
+	_ = a.store.PutWorkflow(workflow.Workflow{
 		ID: "wf", Name: "Note", Enabled: true,
 		Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded},
 		Actions: []workflow.Action{{Kind: workflow.ActionCreateTask, Title: "Imported batch"}},
@@ -103,26 +102,11 @@ func TestReimportCSVDeduplicates(t *testing.T) {
 	}
 }
 
-// M2: a createTask workflow run twice produces only one open task.
-func TestCreateTaskDedup(t *testing.T) {
-	a := newApp(t, false)
-	wf := workflow.Workflow{
-		ID: "wf", Name: "Dup", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerManual},
-		Actions: []workflow.Action{{Kind: workflow.ActionCreateTask, Title: "Only once"}},
-	}
-	_ = a.PutWorkflow(wf)
-	_, _ = a.RunWorkflow(wf, false)
-	_, _ = a.RunWorkflow(wf, false)
-	if got := openTasksWithTitle(a, "Only once"); got != 1 {
-		t.Errorf("expected 1 task after two runs, got %d", got)
-	}
-}
-
 // A disabled workflow does not fire on its trigger.
 func TestDisabledWorkflowNotTriggered(t *testing.T) {
 	a := newApp(t, false)
 	seedAccount(t, a, 0)
-	_ = a.PutWorkflow(workflow.Workflow{
+	_ = a.store.PutWorkflow(workflow.Workflow{
 		ID: "wf", Name: "Off", Enabled: false,
 		Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded},
 		Actions: []workflow.Action{{Kind: workflow.ActionCreateTask, Title: "Should not appear"}},
@@ -136,42 +120,6 @@ func TestDisabledWorkflowNotTriggered(t *testing.T) {
 	}
 }
 
-// A multi-action run applies every action (create task, apply rules, notify) and
-// the recorded Run carries each effect, including the notify summary.
-func TestMultiActionApplyAndNotify(t *testing.T) {
-	a := newApp(t, false)
-	seedAccount(t, a, 0)
-	_ = a.PutCategory(domain.Category{ID: "c1", Name: "Coffee", Kind: domain.KindExpense})
-	_ = a.Store().PutRule(rules.Rule{ID: "r1", Match: "starbucks", SetCategoryID: "c1"})
-	_ = a.PutTransaction(domain.Transaction{ID: "t1", AccountID: "acc1", Date: thisMonth(), Payee: "Starbucks", Desc: "coffee", Amount: money.New(-500, "USD")})
-
-	wf := workflow.Workflow{
-		ID: "wf", Name: "Everything", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerManual},
-		Actions: []workflow.Action{
-			{Kind: workflow.ActionCreateTask, Title: "Did it"},
-			{Kind: workflow.ActionApplyRules},
-			{Kind: workflow.ActionNotify, Message: "all done"},
-		},
-	}
-	_ = a.PutWorkflow(wf)
-	run, err := a.RunWorkflow(wf, false)
-	if err != nil {
-		t.Fatalf("run: %v", err)
-	}
-	if len(run.Effects) != 3 {
-		t.Fatalf("want 3 effects, got %d", len(run.Effects))
-	}
-	if run.Effects[2].Kind != workflow.ActionNotify || run.Effects[2].Summary != "Notify: all done" {
-		t.Errorf("notify effect wrong: %+v", run.Effects[2])
-	}
-	if openTasksWithTitle(a, "Did it") != 1 {
-		t.Error("createTask action did not create the task")
-	}
-	if tx, _, _ := a.store.GetTransaction("t1"); tx.CategoryID != "c1" {
-		t.Errorf("applyRules action did not categorize: %q", tx.CategoryID)
-	}
-}
-
 // The keystone value: a txn-added workflow can see the triggering transaction and
 // act on it — categorize by payee, flag by amount.
 func TestTransactionRouting(t *testing.T) {
@@ -179,13 +127,13 @@ func TestTransactionRouting(t *testing.T) {
 	seedAccount(t, a, 0)
 	_ = a.PutCategory(domain.Category{ID: "dining", Name: "Dining", Kind: domain.KindExpense})
 	// Route: anything from a bistro → Dining category.
-	_ = a.PutWorkflow(workflow.Workflow{
+	_ = a.store.PutWorkflow(workflow.Workflow{
 		ID: "route", Name: "Dining router", Enabled: true,
 		Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded}, Condition: `contains(txn_payee, "bistro")`,
 		Actions: []workflow.Action{{Kind: workflow.ActionSetCategory, CategoryID: "dining"}},
 	})
 	// Flag big spends for review.
-	_ = a.PutWorkflow(workflow.Workflow{
+	_ = a.store.PutWorkflow(workflow.Workflow{
 		ID: "flag", Name: "Big spend flag", Enabled: true,
 		Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded}, Condition: "txn_abs > 200",
 		Actions: []workflow.Action{{Kind: workflow.ActionFlagReview}},
@@ -219,19 +167,6 @@ func hasTag(tags []string, tag string) bool {
 		}
 	}
 	return false
-}
-
-// notify fires the Notifier hook so the message reaches the user.
-func TestNotifyHook(t *testing.T) {
-	a := newApp(t, false)
-	var got string
-	a.Notifier = func(m string) { got = m }
-	wf := workflow.Workflow{ID: "n", Name: "Ping", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerManual},
-		Actions: []workflow.Action{{Kind: workflow.ActionNotify, Message: "hello"}}}
-	_, _ = a.RunWorkflow(wf, false)
-	if got != "hello" {
-		t.Errorf("notifier got %q, want hello", got)
-	}
 }
 
 // m1: the clock seam makes month-scoped figures deterministic.
