@@ -50,6 +50,7 @@ const Unknown
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
+func SafeMIME(declared string, data []byte) (safe string, inline bool)
 type API interface {
 // Page returns the files of a view and what there is to say about all of them.
 Page(ctx context.Context, view View) (Page, error)
@@ -136,6 +137,8 @@ type Contents struct {
 // and downloaded, and never be opened as a page.
 Name, MIMEstring
 Data[]byte
+// CanShow reports whether the contents may be shown inline as a picture.
+CanShowbool
 }
 type Draft struct {
 // FileID comes from kernel.NewID when the person picks the file.

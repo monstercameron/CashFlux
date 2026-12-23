@@ -39,19 +39,29 @@ func TestFileView(t *testing.T) {
 }
 
 func TestDownloadAndPrint(t *testing.T) {
-	browser := &device.Mock{}
-	if err := design.DownloadFile(device.WithMock(t.Context(), browser), design.PickedFile{Name: "a.csv", MIME: "text/csv", Data: []byte("1")}); err != nil {
-		t.Fatal(err)
-	}
-	if len(browser.Downloads) != 1 || browser.Downloads[0].Filename != "a.csv" || string(browser.Downloads[0].Data) != "1" {
-		t.Errorf("downloaded %+v", browser.Downloads)
-	}
-	browser = &device.Mock{}
-	if err := design.DownloadFile(device.WithMock(t.Context(), browser), design.PickedFile{Name: "logo.svg", MIME: "image/svg+xml", Data: []byte("<svg/>")}); err != nil {
-		t.Fatal(err)
-	}
-	if len(browser.Downloads) != 1 || browser.Downloads[0].Filename != "logo.svg" || browser.Downloads[0].MimeType != "application/octet-stream" {
-		t.Errorf("a drawing: downloaded %+v", browser.Downloads)
+	png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+	for _, tc := range []struct {
+		name, mime string
+		data       []byte
+		wantMIME   string
+	}{
+		{"a.csv", "text/csv", []byte("date,amount\n2026-01-01,10\n"), "text/csv"},
+		{"doc.pdf", "application/pdf", []byte("%PDF-1.7\n"), "application/pdf"},
+		{"photo.png", "image/png", png, "image/png"},
+		{"logo.svg", "image/svg+xml", []byte("<svg/>"), "application/octet-stream"},
+		{"page.html", "text/html", []byte("<!doctype html><script>alert(1)</script>"), "application/octet-stream"},
+		{"feed.xml", "application/xml", []byte(`<?xml version="1.0"?><a/>`), "application/octet-stream"},
+		{"fake.png", "image/png", []byte("<!doctype html><script>alert(1)</script>"), "application/octet-stream"},
+		{"blob.bin", "application/x-unknown", []byte("hello"), "application/octet-stream"},
+		{"empty.bin", "", []byte("hello"), "application/octet-stream"},
+	} {
+		browser := &device.Mock{}
+		if err := design.DownloadFile(device.WithMock(t.Context(), browser), design.PickedFile{Name: tc.name, MIME: tc.mime, Data: tc.data}); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if len(browser.Downloads) != 1 || browser.Downloads[0].Filename != tc.name || browser.Downloads[0].MimeType != tc.wantMIME {
+			t.Errorf("%s: downloaded %+v, want mime %q", tc.name, browser.Downloads, tc.wantMIME)
+		}
 	}
 	if err := design.Print(t.Context()); !errors.Is(err, device.ErrUnavailable) {
 		t.Errorf("printing off the browser said %v", err)

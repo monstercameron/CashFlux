@@ -4,14 +4,17 @@
 
 package screens
 
-import "syscall/js"
+import (
+	"syscall/js"
 
-// downloadBytes triggers a browser download of data as filename with the given
-// MIME type, by building a Blob and clicking a transient anchor. The data comes
-// from the pure store/appstate layer; this is the only file-egress DOM touch in
-// the screens package.
+	"github.com/monstercameron/CashFlux/internal/kernel/artifacts"
+)
+
+// downloadBytes triggers a browser download of data as filename with a safe
+// non-executable MIME type, by building a Blob and clicking a transient anchor.
 func downloadBytes(filename, mime string, data []byte) {
 	doc := js.Global().Get("document")
+	mime, _ = artifacts.SafeMIME(mime, data)
 
 	buf := js.Global().Get("Uint8Array").New(len(data))
 	js.CopyBytesToJS(buf, data)

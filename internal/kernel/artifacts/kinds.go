@@ -80,6 +80,12 @@ func judged(upload Upload) (domain.Artifact, error) {
 	return record, nil
 }
 
+// SafeMIME returns the non-executable media type a file may be opened or downloaded with, and whether
+// a browser may render it inline in a tab.
+func SafeMIME(declared string, data []byte) (safe string, inline bool) {
+	return docfile.SafeMIME(declared, data)
+}
+
 // notKept says why contents could not be kept.
 func notKept(err error) error {
 	var full *kernel.NoRoomError

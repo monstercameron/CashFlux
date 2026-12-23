@@ -126,3 +126,43 @@ func TestCheckRefusesFilesThatCannotBeStored(t *testing.T) {
 		}
 	}
 }
+
+func TestSafeMIME(t *testing.T) {
+	png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+	jpeg := []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10}
+	for _, tc := range []struct {
+		name       string
+		mime       string
+		data       []byte
+		wantMIME   string
+		wantInline bool
+	}{
+		{"html", "text/html", []byte("<!doctype html><html><script>alert(1)</script></html>"), "application/octet-stream", false},
+		{"html-params", "TEXT/HTML; charset=utf-8", []byte("<html></html>"), "application/octet-stream", false},
+		{"xhtml", "application/xhtml+xml", []byte("<html xmlns=\"http://www.w3.org/1999/xhtml\"/>"), "application/octet-stream", false},
+		{"svg", "image/svg+xml", []byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`), "application/octet-stream", false},
+		{"xml", "text/xml", []byte(`<?xml version="1.0"?><root/>`), "application/octet-stream", false},
+		{"app-xml", "application/xml", []byte(`<root/>`), "application/octet-stream", false},
+		{"js", "text/javascript", []byte("alert(1)"), "application/octet-stream", false},
+		{"renamed-html-as-png", "image/png", []byte("<!doctype html><html><script>alert(1)</script></html>"), "application/octet-stream", false},
+		{"non-raster-as-png", "image/png", []byte("not a png"), "application/octet-stream", false},
+		{"disguised-pdf", "application/pdf", []byte("<html><script>alert(1)</script></html>"), "application/octet-stream", false},
+		{"disguised-txt", "text/plain", []byte("<script>alert(1)</script>"), "application/octet-stream", false},
+		{"unknown-type", "application/x-unknown", []byte("opaque"), "application/octet-stream", false},
+		{"unknown-exe", "application/x-msdownload", []byte("MZ"), "application/octet-stream", false},
+		{"empty-type", "", []byte("plain"), "application/octet-stream", false},
+		{"normal-pdf", "application/pdf", []byte("%PDF-1.7\n"), "application/pdf", true},
+		{"normal-png", "image/png", png, "image/png", true},
+		{"normal-jpeg", "image/jpeg", jpeg, "image/jpeg", true},
+		{"normal-csv", "text/csv", []byte("date,amount\n2026-01-01,10\n"), "text/csv", false},
+		{"normal-json", "application/json", []byte(`{"ok":true}`), "application/json", false},
+		{"normal-md", "text/markdown;charset=utf-8", []byte("# Summary\nAll good."), "text/markdown", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gotMIME, gotInline := docfile.SafeMIME(tc.mime, tc.data)
+			if gotMIME != tc.wantMIME || gotInline != tc.wantInline {
+				t.Errorf("SafeMIME(%q) = (%q, %t), want (%q, %t)", tc.mime, gotMIME, gotInline, tc.wantMIME, tc.wantInline)
+			}
+		})
+	}
+}
