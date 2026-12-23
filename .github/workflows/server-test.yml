@@ -1,0 +1,76 @@
+name: Server tests of one commit
+on:
+  push:
+    branches: ["test/server-*"]
+permissions:
+  contents: read
+jobs:
+  part:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: 741 packages and kernelgate
+            run: |
+              set -euo pipefail
+              go test ./internal/docfile/... ./internal/device/... ./internal/kernel/accounts/... ./internal/kernel/artifacts/... ./internal/kernel/documents/... ./internal/kernel/goals/... ./internal/stopgap/... ./internal/webui/design/... ./internal/webui/pages/artifacts/... ./internal/webui/pages/documents/... ./internal/webui/pages/goals/... ./internal/webui/pages/investments/...
+              go run ./tools/kernelgate -quick -area artifacts,categories,documents,accounts,goals
+              GOOS=js GOARCH=wasm go vet ./internal/screens/...
+          - name: categories Part 2 (race + coverage)
+            run: |
+              set -euo pipefail
+              go test -race -cover -v ./internal/kernel/categories/...
+          - name: 741 counter-check (fails without fix)
+            run: |
+              set -euo pipefail
+              FIX_SHA=$(git rev-parse HEAD~2)
+              BASE_SHA=$(git rev-parse HEAD~3)
+              git worktree add --detach /tmp/cc-741 "$BASE_SHA"
+              cd /tmp/cc-741
+              fail_check() {
+                local label="$1"; shift
+                set +e
+                out=$("$@" 2>&1)
+                rc=$?
+                set -e
+                if [ "$rc" -eq 0 ]; then
+                  echo "UNEXPECTED PASS for $label!"
+                  echo "$out"
+                  exit 1
+                fi
+                if ! echo "$out" | grep -q -- "--- FAIL:"; then
+                  echo "COMPILE/NON-FAIL ERROR for $label!"
+                  echo "$out"
+                  exit 1
+                fi
+                echo "COUNTERCHECK OK ($label): failed without fix as expected"
+              }
+              git checkout "$FIX_SHA" -- internal/webui/design/pickfiles_test.go internal/kernel/documents/reading_test.go internal/kernel/goals/photo_test.go
+              fail_check "pickfiles 20 MB" go test -run TestPickFilesRefusesAHugeFile ./internal/webui/design
+              fail_check "documents 10 MB" go test -run TestFilesThatCannotBeImported ./internal/kernel/documents
+              fail_check "goals photo 5 MB" go test -run TestOnlyPicturesOfFiveMegabytesAreTaken ./internal/kernel/goals
+              cat > internal/docfile/cc_741_test.go <<'GO'
+              package docfile_test
+              import (
+                "bytes"
+                "errors"
+                "testing"
+                "github.com/monstercameron/CashFlux/internal/docfile"
+              )
+              func TestCC741Limit(t *testing.T) {
+                if _, err := docfile.Check("a.pdf", "application/pdf", bytes.Repeat([]byte{'a'}, 20_000_001)); !errors.Is(err, docfile.ErrTooLarge) {
+                  t.Fatalf("20_000_001 bytes: got %v, want ErrTooLarge", err)
+                }
+              }
+              GO
+              fail_check "docfile 20 MB" go test -run TestCC741Limit ./internal/docfile
+    steps:
+      - uses: actions/checkout@v7
+        with: {fetch-depth: 0}
+      - uses: actions/setup-go@v7
+        with: {go-version-file: go.mod}
+      - shell: bash
+        run: ${{ matrix.run }}
