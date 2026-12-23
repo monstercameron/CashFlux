@@ -107,3 +107,53 @@ func TestAllPagesHaveTheFreeMoneyOfHome(t *testing.T) {
 		t.Errorf("Goals was compared with Home in %d households only", compared)
 	}
 }
+
+// The least payment of a card has to be paid, also when nobody said from which account. So it is not free
+// for goals: Goals, its proposal and Allocate offer what Home says and not all that is on the account (#712).
+func TestAPaymentWithoutAnAccountIsNotFreeForGoals(t *testing.T) {
+	day := func(month time.Month, day int) time.Time { return time.Date(2026, month, day, 0, 0, 0, 0, time.UTC) }
+	usd := func(amount int64) money.Money { return money.New(amount, "USD") }
+	for _, tt := range []struct{ minimum, trip, free, left, given int64 }{
+		{0, 500_00, 2_000_00, 1_500_00, 500_00},
+		{220_00, 500_00, 1_780_00, 1_280_00, 500_00},
+		// The trip needs more than there is, so the proposal gives everything that is free.
+		{0, 5_000_00, 2_000_00, 0, 2_000_00},
+		{220_00, 5_000_00, 1_780_00, 0, 1_780_00},
+	} {
+		about := fmt.Sprintf("minimum %d, trip %d", tt.minimum, tt.trip)
+		f := kerneltest.New(t, func(c *kernel.Config) { c.Reactions, c.Invariants = reactions(), invariants() })
+		kerneltest.Seed(t, f, kernel.Accounts,
+			domain.Account{ID: "checking", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OwnerID: domain.GroupOwnerID, OpeningBalance: usd(2_000_00), BalanceAsOf: day(3, 17)},
+			domain.Account{ID: "card", Name: "Card", Type: domain.TypeCreditCard, Class: domain.ClassLiability, Currency: "USD", OwnerID: domain.GroupOwnerID, OpeningBalance: usd(-900_00), BalanceAsOf: day(3, 17), MinPayment: usd(tt.minimum), DueDayOfMonth: 28})
+		kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "trip", Name: "Trip", OwnerID: domain.GroupOwnerID, TargetAmount: usd(tt.trip), CurrentAmount: usd(0), TargetDate: day(4, 1)})
+		home, err := dashboard.New(f.Kernel).Page(t.Context(), dashboard.View{})
+		if err != nil {
+			t.Fatal(about, err)
+		}
+		list, err := goals.New(f.Kernel).Page(t.Context(), goals.View{})
+		if err != nil {
+			t.Fatal(about, err)
+		}
+		proposal, err := goals.New(f.Kernel).Proposal(t.Context(), goals.ProposalAsk{ID: "p"})
+		if err != nil {
+			t.Fatal(about, err)
+		}
+		plan, err := allocation.New(f.Kernel).Plan(t.Context(), allocation.Ask{})
+		if err != nil {
+			t.Fatal(about, err)
+		}
+		// Before the goals get their part.
+		if got := home.Spendable.Left.Amount.Amount + home.Spendable.Goals.Amount.Amount; got != tt.free || home.Spendable.Bills.Amount != usd(tt.minimum) {
+			t.Errorf("%s: Home has %d for goals and to spend, want %d: %+v", about, got, tt.free, home.Spendable)
+		}
+		if list.Opening == nil || list.Opening.Free != usd(tt.free) || list.Opening.Spendable != usd(tt.left) {
+			t.Errorf("%s: Goals opens with %+v, want %d free and %d to spend", about, list.Opening, tt.free, tt.left)
+		}
+		if proposal.Free.Amount != usd(tt.free) || proposal.Total.Amount != usd(tt.given) {
+			t.Errorf("%s: the proposal has %v free and gives %v, want %d and %d", about, proposal.Free, proposal.Total, tt.free, tt.given)
+		}
+		if plan.Spendable != usd(tt.left) || plan.Available != usd(tt.left) {
+			t.Errorf("%s: Allocate has %v to spend and offers %v, want %d", about, plan.Spendable, plan.Available, tt.left)
+		}
+	}
+}
