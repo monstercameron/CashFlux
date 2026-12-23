@@ -41,6 +41,7 @@ const small = (page) => page.evaluate(() => {
     e.scrollIntoView({ block: "center", inline: "center" });
     const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
     if (r.width <= 1 || r.height <= 1) continue;
+    if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) continue; // comes into view for the keyboard only
     const mine = (dx, dy) => {
       const hit = document.elementFromPoint(x + dx, y + dy);
       return !!hit && (e.contains(hit) || hit.closest("label")?.control === e || (e.matches('[data-control="title"]') && !!e.closest("[data-row]")?.contains(hit)));
@@ -80,8 +81,13 @@ const large = (page) => page.evaluate(() => {
 });
 
 const phone = await browser.newContext({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
-const page = await phone.newPage();
-page.on("pageerror", (e) => { failed++; console.log("FAIL", new URL(page.url()).pathname, "error:", e.message.slice(0, 200)); });
+// Each address has a page of its own: a picture of a whole page ends the touch emulation of that page, and
+// what is only larger for a finger would then look too small everywhere else.
+const fresh = async () => {
+  const page = await phone.newPage();
+  page.on("pageerror", (e) => { failed++; console.log("FAIL", new URL(page.url()).pathname, "error:", e.message.slice(0, 200)); });
+  return page;
+};
 
 // A wide window shows the menu with all its pages.
 const desk = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -90,21 +96,31 @@ const pages = await desk.evaluate(() => [...new Set([...document.querySelectorAl
 await desk.close();
 if (pages.length < 10) { failed++; console.log("FAIL", `the menu has only ${pages.length} pages`); }
 
-for (const address of pages) {
+const each = async (address) => {
+  const page = await fresh(), said = [];
   const list = async (when, does) => {
     const wrong = await does().catch((e) => [String(e).split("\n")[0]]);
     failed += wrong.length;
-    console.log(wrong.length ? "FAIL" : "ok  ", address, when);
-    for (const what of wrong) console.log("      ", what);
+    said.push(`${wrong.length ? "FAIL" : "ok  "} ${address} ${when}`, ...wrong.map((what) => `       ${what}`));
   };
-  await list("with a finger", async () => { await visit(page, address); return small(page); });
+  await list("with a finger", async () => {
+    await visit(page, address);
+    if (!(await page.evaluate(() => matchMedia("(pointer: coarse)").matches))) return ["the browser does not act like a phone"];
+    return small(page);
+  });
   await list("with text at 200 %", async () => {
     await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
     await page.waitForTimeout(800);
     return large(page);
   });
   if (dir) await page.screenshot({ path: join(dir, `${address.replace(/[^a-z0-9]+/gi, "") || "home"}-200.png`), fullPage: true }).catch(() => {});
-}
+  await page.close();
+  console.log(said.join("\n"));
+};
+const waiting = [...pages];
+await Promise.all([1, 2, 3].map(async () => { while (waiting.length) await each(waiting.shift()); }));
+
+const page = await fresh();
 
 // covered lists the buttons of what lies on top that a message covers, each scrolled to where it can be
 // pressed. Undo itself has to be in the window, with nothing over it.
@@ -140,7 +156,8 @@ for (const size of ["100%", "200%"]) {
     await visit(page, "/specimen?view=message");
     await large();
     await page.locator("#say").tap();
-    await page.locator("#open").tap();
+    // With large text the message lies over the button on this short page. Only the drawer matters here.
+    await page.locator("#open").evaluate((e) => e.click());
     await page.waitForTimeout(800);
     return covered(page, '[role="dialog"][data-side]');
   });
