@@ -28,9 +28,10 @@ type tableData struct {
 
 	mu      sync.Mutex
 	raw     []Record
-	decoded any          // []T, in the order of ids
-	verify  bool         // keep check up to date
-	check   func() error // reports a decoded record that was changed in place
+	decoded any                 // []T, in the order of ids
+	index   map[string]struct{} // built on first lookup when ids is non-empty
+	verify  bool                // keep check up to date
+	check   func() error        // reports a decoded record that was changed in place
 }
 
 func newTableData(records []Record, verify bool) *tableData {
@@ -39,6 +40,23 @@ func newTableData(records []Record, verify bool) *tableData {
 		ids[i] = record.ID
 	}
 	return &tableData{ids: ids, raw: records, verify: verify}
+}
+
+// has reports whether id belongs to the table at the version this tableData was loaded from.
+func (d *tableData) has(id string) bool {
+	if len(d.ids) == 0 {
+		return false
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.index == nil {
+		d.index = make(map[string]struct{}, len(d.ids))
+		for _, existing := range d.ids {
+			d.index[existing] = struct{}{}
+		}
+	}
+	_, ok := d.index[id]
+	return ok
 }
 
 // List returns every record of a collection ordered by id.

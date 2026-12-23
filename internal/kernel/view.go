@@ -44,6 +44,15 @@ func (v *View) table(name string) (*tableData, error) {
 }
 
 func (v *View) record(table, id string) (json.RawMessage, error) {
+	v.mu.Lock()
+	data, ok := v.loaded[table]
+	v.mu.Unlock()
+	if !ok {
+		data, ok = v.k.cache.get(table, v.base)
+	}
+	if ok && !data.has(id) {
+		return nil, nil
+	}
 	return v.k.storage.Get(v.ctx, v.base, table, id)
 }
 
