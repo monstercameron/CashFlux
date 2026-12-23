@@ -3,6 +3,7 @@
 package settings
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strconv"
@@ -48,6 +49,22 @@ func (p *page) appearance(ctx context.Context) h.Node {
 	)
 }
 
+// mode is light or dark, which each browser has for itself.
+func (p *page) mode(ctx context.Context) h.Node {
+	now := widgets.NewModeToggle(ctx, widgets.ModeToggleOpts{})
+	const device = "device" // as the device has it
+	return controls(ctx, kit.Text{}, p.pick("look.mode",
+		func(t *rx.Track) string { return cmp.Or(now.Preference()(t), device) },
+		fixed(options("web.settings.look.mode.", device, "light", "dark", "contrast")...),
+		func(_ context.Context, want string) (kernel.Receipt, error) {
+			if want == device {
+				want = ""
+			}
+			now.Set(want)
+			return kernel.Receipt{}, nil
+		}).helped())
+}
+
 // look is about colours, sizes and shapes. Each change is saved on top of the look as it is then.
 func (p *page) look(ctx context.Context, now rx.Getter[settings.Appearance]) h.Node {
 	pick := func(key string, get func(settings.Look) string, put func(*settings.Look, string), choices func(context.Context, *rx.Track) []kit.Option) control {
@@ -85,7 +102,6 @@ func (p *page) look(ctx context.Context, now rx.Getter[settings.Appearance]) h.N
 		design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.look.more"), Rows: func(t *rx.Track) []design.Row {
 			seen := now(t)
 			rows := []design.Row{
-				{ID: "mode", Title: i18n.T(ctx, "web.settings.look.mode"), Detail: i18n.T(ctx, "web.settings.look.mode.text")},
 				p.coloursRow(ctx, seen), p.menuRow(ctx, seen),
 			}
 			if seen.CanEdit && !seen.Standard {

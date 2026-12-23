@@ -252,6 +252,8 @@ func TopicLead(ctx context.Context, get rx.Getter[*Opening], main *widgets.Actio
 func SectionTitle(ctx context.Context, title kit.Text) h.Node
 // Sign draws the sign of the page with this address in the ink of its area. AreaOf names that area.
 func Sign(path string) func(context.Context) h.Node
+// PageMenu is the list of pages, for the shell only: a search, groups that fold, a button that narrows it to signs, the current page marked.
+func PageMenu(ctx context.Context, o PageMenuOpts) h.Node
 // PageOpts.Dock keeps a few words and the one main button in sight on a phone; it takes the place of Main. On a wide screen it stands at the
 // end of the page, or with Inside where the page draws it. It rests while a finger types.
 func DockPart(ctx context.Context, o DockOpts) h.Node

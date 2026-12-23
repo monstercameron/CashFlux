@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/testkit"
 	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -207,7 +208,7 @@ func TestHeadKeepsFiltersAndButtonsApart(t *testing.T) {
 		want  []string
 	}{{true, []string{"h1", "scope", "actions"}}, {false, []string{"h1", "actions", "scope"}}} {
 		window := observers.NewMocks()
-		window.SetMediaQuery("(min-width: 73rem)", c.roomy)
+		window.SetMediaQuery("(min-width: "+ds.Value("--fw-bp-split")+")", c.roomy)
 		s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
 			return design.Page(observers.WithMocks(ctx, window), design.PageOpts{
 				Title: kit.Msg("t.title"), Main: &widgets.Action{Label: kit.Lit("Add"), Href: "?open=new"},

@@ -9,6 +9,7 @@ import "github.com/monstercameron/GoWebFrameWidgets/kit"
 const (
 	KeySearch = "/"
 	KeyAdd    = "n"
+	KeyPages  = "g"   // goes to the search of the menu
 	KeyHelp   = "?"   // shows the keys on the Help page; the shell does that
 	KeyClose  = "Esc" // closes a drawer, a dialog or a menu; the widgets do that
 )
@@ -24,6 +25,7 @@ func Shortcuts() []Shortcut {
 	return []Shortcut{
 		{KeySearch, kit.Msg("web.key.search")},
 		{KeyAdd, kit.Msg("web.key.add")},
+		{KeyPages, kit.Msg("web.key.pages")},
 		{KeyHelp, kit.Msg("web.key.help")},
 		{KeyClose, kit.Msg("web.key.close")},
 	}

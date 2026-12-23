@@ -5,7 +5,6 @@
 package shell
 
 import (
-	"slices"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -23,7 +22,7 @@ func TestAPageWithoutAnEntryBelongsToOne(t *testing.T) {
 				found = found || entry.id == parent
 			}
 		}
-		if !found || !slices.Contains(design.MenuParents, parent) {
+		if !found {
 			t.Errorf("%s belongs to %q, which cannot be marked", path, parent)
 		}
 	}

@@ -43,7 +43,7 @@ var pageCopy = i18n.Catalog{
 
 		// What this version cannot do says so in one sentence.
 		"web.settings.later.title":       "Coming later",
-		"web.settings.appearance.notYet": "Light or dark is at the end of the list of pages. You cannot change anything else about the look yet.",
+		"web.settings.appearance.notYet": "You cannot change anything else about the look yet.",
 		"web.settings.ai.notYet":         "You cannot choose an AI service here yet.",
 		"web.settings.data.notYet":       "You cannot save a backup or bring one back here yet.",
 		"web.settings.cloud.notYet":      "Cloud is not available yet. Your records are not synced with other devices.",

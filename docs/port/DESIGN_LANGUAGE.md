@@ -50,8 +50,9 @@ Figures in columns use tabular numerals and line up at the decimal point; `desig
 ## The page
 
 ```
-┌ rail ───────┬───────────────────────────────────────────────────────────────┐
-│ Home        │ Budgets  [‹ March 2026 ›]                [⋯] [Add budget]│  title and filters; menu, main action
+┌ CashFlux ─────Budgets──────────────────────────────── who is here, news ─────┐
+├ rail ───────┬───────────────────────────────────────────────────────────────┤
+│ Home        │ [‹ March 2026 ›]                          [⋯] [Add budget]│  filters; menu, main action
 │ Transactions│                                                               │
 │ Accounts    │ Groceries is $38 over. The other 11 budgets are on track.     │  the answer
 │ …           │                                                               │
@@ -65,7 +66,7 @@ Figures in columns use tabular numerals and line up at the decimal point; `desig
 
 Top to bottom, and in this order in the markup:
 
-1. **Head.** Two sides. On the left the title, followed by what the page is looking at: the few filters that rule all of it, usually the period and the member (`PageOpts.Scope`). On the right what can be done: the ⋯ menu with everything rare, and last the one main action. Every control is one control high (`--fw-control-icon`) and has the same frame. Below 73 rem the title and the buttons keep the first line, and the filters get a line of their own under it; the main action never drops below the title unless the text is enlarged. `design.Page` does all of this: a page never arranges its own head, and never puts an action among the filters. The sign of the page stands before the title, except on the smallest phones, and two thin lines in the ink of its area close the head, as on the head of a ledger page.
+1. **Head.** Two sides. On the left the title, followed by what the page is looking at: the few filters that rule all of it, usually the period and the member (`PageOpts.Scope`). On the right what can be done: the ⋯ menu with everything rare, and last the one main action. Every control is one control high (`--fw-control-icon`) and has the same frame. Where the menu stands beside the page (from 56.25 rem), the title is in the bar of the app, in line with the page below it, and stays in sight. The page then begins with one line of filters and buttons, or with its answer when it has neither. On smaller screens the title and the buttons keep the first line of the page, and the filters get a line of their own under it; the main action never drops below the title unless the text is enlarged. `design.Page` does all of this: a page never arranges its own head, and never puts an action among the filters. The sign of the page stands before the title, except on the smallest phones, and two thin lines in the ink of its area stand under it, as on the head of a ledger page: under the title in the bar, or under the whole head.
 2. **Answer.** One or two sentences, from the kernel's view model. It states the result, never a tip or a greeting. When it cannot be known, it says what is missing: "Add an account to see what you can spend."
    The answer is **one large sentence with one figure**, at most three lines on a phone. Everything else is a note under it, set as text.
 3. **Attention.** Up to three things that need a decision, worst first, each with the action that fixes it. Absent when there are none. No "all good" box. When a notice offers the main action of the page, the main button is left out or quiet; it comes back when the notice is dismissed.
@@ -97,7 +98,11 @@ Design the phone layout first, at 360 px wide. Then say what a wide screen adds.
 - **Below 48 rem**: the rail becomes a bottom bar: Home, Transactions, Add, Budgets, More. One column. The main action of a page stays in the head as an icon button with a name; "Add" in the bar always means a transaction.
 - **Tables become rows** with two lines: what and how much on the first, when and where on the second. The amount stays at the right edge. A table never scrolls sideways, except a report matrix, inside its own box with the first column fixed.
 - **Drawers open from the bottom** and fill the height a form needs. Dialogs are for confirming only.
-- **48 to 56.25 rem**: the rail is behind "All pages" in the top bar. **From 56.25 rem** it is always there, and evidence may take two columns. Each entry of the rail is a sign and a word. The sign has the ink of its group and is never alone.
+- **48 to 56.25 rem**: the rail is behind "All pages" in the top bar. **From 56.25 rem** it is always there, and evidence may take two columns. Each entry of the rail is a sign and a word. The sign has the ink of its group.
+
+  **The menu** (`design.PageMenu`) starts with a search for pages; the key `g` leads to it, and Enter opens the first page it finds. Each group folds and has a sign of its own. A closed group still shows the current page, and its sign takes the ink of the group while it stands for its pages. The button beside the search narrows the menu to its signs, which say their names when one points at them. The browser remembers both. Light, dark and high contrast are chosen in Settings under Look, not in the frame of the app.
+
+  **One grid**: every line of the menu is 2 rem high. The mark of the app, the lens in the search, the signs of the groups and the signs of the pages stand on one vertical line, the words on a second, and what is at the end of a line on a third.
 - Targets are at least 44 px under a coarse pointer (`ds.Touch()`). Nothing depends on hover. A swipe always has a visible button that does the same.
 - Filters fold into one "Filters" button that shows how many are on.
 - Respect safe areas and the on-screen keyboard: the field being typed in and the Save button stay visible.
@@ -133,7 +138,7 @@ It shows this household's own figures from the kernel, answers the page's questi
 | Categories, Rules, Files, Duplicates, Imports | a small one in proportion: a share bar, a before and after |
 | Settings, Help, About, Plans, Admin, Setup | none; motion only |
 
-### Five moves
+### Six moves
 
 Nothing else moves. Durations and curves are motion tokens and Widgets presets, never numbers in a page.
 
@@ -143,6 +148,7 @@ Nothing else moves. Durations and curves are motion tokens and Widgets presets, 
 | **Change** | a period, filter or amount changes | figures roll from the old value to the new one, bars and lines move to their new shape, rows glide to their new place |
 | **Connect** | going from one thing to another | a row grows into its drawer, a tile turns over, a chosen part of a chart becomes the heading of what it opens, the mark of the current page in the menu and the line under the open tab slide |
 | **Answer** | a person presses, drags, saves, undoes | a press gives way, a dragged thing lifts and its neighbours make room, a saved row is marked in pencil for a moment |
+| **Point** | a mouse points at an entry of the menu | its sign shows once what it stands for: the wallet opens, the needle of the compass swings, the coins hop. Each sign has a movement of its own, in `design/signs.go` or from Widgets |
 | **Celebrate** | a goal is reached, a debt is paid off, a month ends within its budgets | one stamp in ink, once for each event, at most 1.2 s, with a sentence that says what was achieved. The only show without a press. |
 
 1. The page can be used from the first frame. Motion never holds back a click, a key or a figure, and a new press overtakes a running one.
@@ -219,7 +225,7 @@ Opening adds to the history, so Back closes. One drawer is open at a time.
 
 **Keyboard.** Tab order follows the page. `/` goes to search, `n` starts the main action, `Esc` closes the top layer and returns focus. In a register, the arrow keys move, Enter opens, Space selects.
 
-**Motion** follows the five moves under "Showpieces and motion".
+**Motion** follows the six moves under "Showpieces and motion".
 
 **Screen readers.** One `h1`, headings without gaps, landmarks from the shell. A chart has a sentence with its message and a table with its numbers. Changes are announced once.
 

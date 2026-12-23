@@ -3,6 +3,8 @@
 package design
 
 import (
+	"slices"
+
 	"github.com/monstercameron/GoWebFrameWerks/css"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -21,7 +23,7 @@ func oneLook() []css.GlobalRule {
 	)
 	down := css.Decls("transform: rotate(45deg)")
 	turns := css.Media("(prefers-reduced-motion: no-preference)", css.Transition("transform var(--fw-duration-fast) var(--fw-ease)"))
-	return append(append(within(), layout()...), []css.GlobalRule{
+	return append(slices.Concat(within(), layout(), titleInBar()), []css.GlobalRule{
 		// One of a few: buttons joined in one frame. With little room they go on in the next line and
 		// fill it. The widget either lets them scroll out of sight or takes them apart
 		// (monstercameron/GoWebFrameWidgets#282). The frame is an outline: a border would make it higher than
@@ -80,11 +82,19 @@ func layout() []css.GlobalRule {
 		css.Global(css.LayerWhen, "div:has(> "+rail+"):has(+ main)", css.Decls("align-self: stretch")),
 		// At the end of the menu the page behind it does not start to scroll.
 		css.Global(css.LayerWhen, rail, css.Decls("overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--fw-border) transparent")),
-		// It opens with the current page in sight, and at its top when the page is there anyway.
-		css.Global(css.LayerWhen, rail+` [aria-current="page"]`, css.RawDecl("scroll-margin-block-start", "40vh"), css.RawDecl("scroll-initial-target", "nearest")),
-		// With a mouse the entries stand closer, so that more of them are in sight.
-		css.GlobalMedia(css.LayerWhen, "(pointer: fine)", rail+" ul", css.Decls("gap: 0")),
-		css.GlobalMedia(css.LayerWhen, "(pointer: fine)", rail+" [data-nav-item]", css.Decls("padding-block: var(--fw-space-2xs)")),
+		// Every sign has one size, whoever drew it. In a narrow menu it is larger, and each entry fills the
+		// column, so that all signs and the buttons above them stand on one line.
+		css.Global(css.LayerWhen, rail+" :is([data-glyph], [data-menu-button] svg)", css.Decls("inline-size: var(--menu-sign); block-size: var(--menu-sign)")),
+		css.Global(css.LayerWhen, rail+" [data-menu-top] input", css.Decls("padding-inline-start: calc(var(--fw-space-xs) + var(--menu-sign) + var(--fw-space-sm) + var(--fw-border-width))")),
+		css.Global(css.LayerWhen, rail+" [data-menu-button]", css.Decls("inline-size: var(--menu-tall); block-size: var(--menu-tall)")),
+		// The mark of the app stands on the line of the signs below it, and not where the widest page begins.
+		css.Global(css.LayerWhen, `:root:has(`+rail+`[data-column="true"]) header[data-sticky="true"] > div`, css.Decls("max-width: none; padding-inline-start: calc(var(--fw-space-sm) + var(--fw-border-width-accent) + var(--fw-space-xs) + (1.25rem - var(--fw-size-bar-mark)) / 2)")),
+		// A sign alone in its button stands in the middle of it, not on the line of words that are not there.
+		css.Global(css.LayerWhen, `:is(a, button)[data-icon="true"] svg`, css.Decls("display: block")),
+		css.Global(css.LayerWhen, rail+" button [data-area]", css.Decls("color: var(--menu-quiet, "+areaInk+")")),
+		css.Global(css.LayerWhen, rail+" li > div > span", css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); inline-size: 100%")),
+		// In a drawer it opens with the current page in sight, and at its top when the page is there anyway.
+		css.Global(css.LayerWhen, rail+`[data-column="false"] [aria-current="page"]`, css.RawDecl("scroll-margin-block-start", "40vh"), css.RawDecl("scroll-initial-target", "nearest")),
 
 		// A field without a visible name keeps no room for one, so that it lines up with the buttons
 		// beside it (monstercameron/GoWebFrameWidgets#289).
@@ -98,17 +108,29 @@ func layout() []css.GlobalRule {
 	}
 }
 
-// MenuParents are the entries of the menu that other pages belong to.
-var MenuParents = []string{"transactions", "settings"}
-
-// within marks an entry of the menu while one of the pages without an entry is shown that belong to it. The
-// menu says which in data-within: Widgets marks an entry only at its own address
-// (monstercameron/GoWebFrameWidgets#291). The page of notifications belongs to the bell.
-func within() []css.GlobalRule {
-	here := css.Decls("color: var(--fw-fg); font-weight: var(--fw-weight-semibold); border-inline-start-color: var(--fw-bar-accent); background: var(--fw-surface)")
-	out := []css.GlobalRule{css.Global(css.LayerWhen, `#notifications[aria-current="page"]`, css.Decls("background: var(--fw-surface); box-shadow: inset 0 calc(-1 * var(--fw-border-width-accent)) 0 var(--fw-bar-accent)"))}
-	for _, id := range MenuParents {
-		out = append(out, css.Global(css.LayerWhen, `[data-within="`+id+`"] [data-nav-item="`+id+`"]`, here))
+// titleInBar puts the title of a page into the bar of the app, right of its mark and in line with the page
+// below, while the menu stands beside the page. There it stays in sight, with the two lines of its area on the
+// line of the bar. The page then begins with what it is looking at and what can be done, or with its answer.
+// The title stays the first thing of the page for a screen reader.
+func titleInBar() []css.GlobalRule {
+	const (
+		column = `:root:has([data-rail][data-column="true"])`
+		head   = column + ` [data-page] > header`
+		title  = head + ` > h1`
+	)
+	return []css.GlobalRule{
+		css.Global(css.LayerWhen, head, css.Decls("align-items: flex-start; border-block-end: none; padding-block-end: 0")),
+		// Without filters and buttons nothing is left of the head.
+		css.Global(css.LayerWhen, head+`:not(:has([data-scope], [data-actions] > *))`, css.Decls("min-block-size: 0; margin-block-end: calc(-1 * var(--fw-space-lg))")),
+		// It has no place of its own from the side, so it begins where the page does.
+		css.Global(css.LayerWhen, title, css.Decls("position: fixed; inset-block-start: 0; z-index: var(--fw-z-sticky); box-sizing: border-box; align-items: center; block-size: "+barHeight+"; max-inline-size: calc(100vw - var(--fw-size-nav-rail) - 24rem); padding-block: 0.25rem 0; border-block-end: 0.25rem double "+areaInk)),
+		css.Global(css.LayerWhen, title+` > span`, css.Decls("margin-block: 0; translate: none")),
+		// Above a narrow menu the mark stands alone, and the title takes the place of the name.
+		css.Global(css.LayerWhen, `:root:has([data-rail][data-slim="true"]) header[data-sticky="true"] a:first-child`, css.Decls("font-size: 0")),
 	}
-	return out
+}
+
+// within marks the bell while the page of notifications is shown, which has no entry in the menu.
+func within() []css.GlobalRule {
+	return []css.GlobalRule{css.Global(css.LayerWhen, `#notifications[aria-current="page"]`, css.Decls("background: var(--fw-surface); box-shadow: inset 0 calc(-1 * var(--fw-border-width-accent)) 0 var(--fw-bar-accent)"))}
 }

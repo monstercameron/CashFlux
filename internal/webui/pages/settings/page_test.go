@@ -483,7 +483,7 @@ func TestViewOnly(t *testing.T) {
 func TestNotYet(t *testing.T) {
 	first := func(f *fake) { f.API, f.forgets = page.Example(), true }
 	for view, want := range map[string]string{
-		"appearance": "Light or dark is at the end of the list of pages.",
+		"appearance": "You cannot change anything else about the look yet.",
 		"ai":         "You cannot choose an AI service here yet.",
 		"data":       "You cannot save a backup or bring one back here yet.",
 		"cloud":      "Cloud is not available yet.",
@@ -493,7 +493,8 @@ func TestNotYet(t *testing.T) {
 	} {
 		s, _ := open(t, "/settings?view="+view, first)
 		s.WaitFor(want, has(s, want))
-		if len(s.QueryAll("main button, input, select")) > 0 {
+		// Light or dark is a choice of this browser, which is always there.
+		if len(s.QueryAll("main button, input, select:not(#mode)")) > 0 {
 			t.Errorf("%s offers something:\n%s", view, s.Text())
 		}
 	}

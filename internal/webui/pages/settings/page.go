@@ -110,7 +110,9 @@ func (p *page) topics(ctx context.Context, data *design.Data[settings.Page], mis
 			topic(currencies, "all", p.currencies), topic(calendar, "all", p.calendar), topic(fields, "all", p.fields),
 		}},
 		{Title: kit.Msg("web.settings.group.you"), Topics: []design.Topic{
-			perhaps(appearance, "all", p.appearance), topic(alerts, "all", p.alerts), perhaps(service, "device", p.service),
+			topic(appearance, "all", func(ctx context.Context) h.Node {
+				return h.Fragment(p.mode(ctx), orNotYet(appearance, missing, p.appearance)(ctx))
+			}), topic(alerts, "all", p.alerts), perhaps(service, "device", p.service),
 		}},
 		{Title: kit.Msg("web.settings.group.data"), Topics: []design.Topic{
 			perhaps(files, "device", p.files), perhaps(cloud, "device", p.cloud), perhaps(vault, "device", p.vault),

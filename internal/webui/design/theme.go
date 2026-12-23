@@ -8,7 +8,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/css"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
-	"github.com/monstercameron/GoWebFrameWidgets/widgets/glyph"
 )
 
 // Theme returns the ledger theme. The person's own choices from Appearance go on top of it.
@@ -124,5 +123,5 @@ func GlobalCSS(theme ds.Config) []css.GlobalRule {
 		css.Global(css.LayerWhen, `:is([role="dialog"], [role="alertdialog"]) h2:first-child`, css.Decls("font-size: min(var(--fw-text-xl), 7.5vw)")),
 		// Without a title there is nothing for the first setting to be kept apart from.
 		css.Global(css.LayerWhen, "ul[data-untitled] > li:first-child", css.Decls("border-block-start: 0; padding-block-start: 0")),
-	}, slices.Concat(oneLook(), contrast(), areaRules(), glyph.Globals(), menuRules(), dockRules(), messageRules(), fillRules())...), theme.Globals()...), paperCSS(theme)...)
+	}, slices.Concat(oneLook(), contrast(), areaRules(), signRules(), menuRules(), dockRules(), messageRules(), fillRules())...), theme.Globals()...), paperCSS(theme)...)
 }

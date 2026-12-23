@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-// Package shell is the frame around every page: navigation, notifications, messages and the
-// colour mode. It belongs to the coordinator.
+// Package shell is the frame around every page: navigation, notifications and messages. It belongs to the coordinator.
 package shell
 
 import (
@@ -63,23 +62,30 @@ func Frame(areas Areas) router.LayoutFunc {
 		i18n.SyncDocumentLang(ctx)
 		who, own, look := newPerson(ctx, areas.Household), design.Read(ctx, areas.Pages.List), readLook(ctx, areas.Settings)
 		side := rx.New(false)
-		mode := widgets.NewModeToggle(ctx, widgets.ModeToggleOpts{Common: kit.Common{ID: "colour-mode", Size: kit.SizeSm}})
+		// Settings changes it, under the look of the app.
+		mode := widgets.NewModeToggle(ctx, widgets.ModeToggleOpts{})
 		wide := observers.MatchMedia(ctx, "(min-width: "+ds.Value("--fw-bp-split")+")")
-		rail := func(ctx context.Context) h.Node { return railOf(ctx, mode, own, look, func() { side.Set(false) }) }
+		menu := func(column bool) func(context.Context) h.Node {
+			return func(ctx context.Context) h.Node {
+				return menuOf(ctx, own, look, column, func() { side.Set(false) })
+			}
+		}
 		return h.Fragment(lookNode(look), h.Div(rootStyle.Sheet(), h.BindHTMLAttr("data-theme", mode.Mode()),
 			h.BindAttr("data-area", func(t *rx.Track) string { return string(design.AreaOf(rc.Location(t).Path)) }),
+			// Without room for the menu beside the page, the key opens the drawer it is in.
+			h.Shortcut(design.KeyPages, func(h.Event) { side.Set(!wide(rx.Untracked())) }, h.SkipEditable()),
 			h.Shortcut(design.KeyHelp, func(h.Event) { rc.Navigate("/help?view=keys") }, h.SkipEditable()),
 			widgets.AppShell(ctx, widgets.AppShellOpts{
 				Fit: widgets.FitWide, MainPadding: new(widgets.PaddingLg),
 				Header: func(ctx context.Context) h.Node { return bar(ctx, who, side, wide) },
-				Side:   func(ctx context.Context) h.Node { return h.If(wide, rail) },
+				Side:   func(ctx context.Context) h.Node { return h.If(wide, menu(true)) },
 				Main: func(ctx context.Context) h.Node {
 					return h.Fragment(hiddenNote(ctx, look, areas.Settings), outlet)
 				},
 				BottomBar: func(ctx context.Context) h.Node { return bottomBar(ctx, look, side) },
 			}),
 			widgets.Drawer(ctx, widgets.DrawerOpts{Edge: widgets.EdgeStart, SurfaceOpts: widgets.SurfaceOpts{
-				Common: kit.Common{ID: "pages"}, Open: side, Title: kit.Msg("web.nav"), Dismissible: true, Body: rail,
+				Common: kit.Common{ID: "pages"}, Open: side, Title: kit.Msg("web.nav"), Dismissible: true, Body: menu(false),
 			}}),
 			who.drawer(ctx),
 			design.Messages(ctx),
@@ -87,16 +93,16 @@ func Frame(areas Areas) router.LayoutFunc {
 	}
 }
 
-// railOf is the list of pages, with the colour mode at its end.
-func railOf(ctx context.Context, mode *widgets.ModeToggle, own *design.Data[pages.List], look *design.Data[chosen], onPick func()) h.Node {
+// menuOf is the list of pages, beside the page or in the drawer. A group without pages is left out.
+func menuOf(ctx context.Context, own *design.Data[pages.List], look *design.Data[chosen], column bool, onPick func()) h.Node {
 	rc := router.From(ctx)
-	return widgets.NavRail(ctx, widgets.NavRailOpts{
-		Common: kit.Common{Attrs: []h.Item{h.Data("rail", ""), h.BindAttr("data-within", func(t *rx.Track) string { return parents[rc.Location(t).Path] }), design.SlidingMark(ctx, func(t *rx.Track) string { return rc.Location(t).Path })}},
-		Label:  kit.Msg("web.nav"), GroupsFn: func(t *rx.Track) []widgets.NavGroup {
+	return design.PageMenu(ctx, design.PageMenuOpts{
+		Label: kit.Msg("web.nav"), Column: column, Belongs: func(t *rx.Track) string { return parents[rc.Location(t).Path] },
+		Groups: func(t *rx.Track) []widgets.NavGroup {
 			list, _ := own.Get(t)
 			c, _ := look.Get(t)
-			return withOwn(c.shown(navGroups(onPick)), list, onPick)
-		}, Footer: mode.Node,
+			return slices.DeleteFunc(withOwn(c.shown(navGroups(onPick)), list, onPick), func(g widgets.NavGroup) bool { return len(g.Items) == 0 })
+		},
 	})
 }
 

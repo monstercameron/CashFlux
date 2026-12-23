@@ -66,8 +66,9 @@ type PageOpts struct {
 	Topics *TopicsOpts
 }
 
-// roomyHead is a window with room for the title, the scope and the buttons on one line, beside the menu.
-const roomyHead = "(min-width: 73rem)"
+// roomyHead is a window with the menu beside the page. There the title stands in the bar of the app, so that
+// the scope and the buttons have one line for themselves.
+var roomyHead = "(min-width: " + ds.Value("--fw-bp-split") + ")"
 
 var (
 	// A column and not a grid: in a grid nothing could stay in sight longer than its own line.
