@@ -17,6 +17,15 @@ type Saver struct {
 	// First is what it still gets in the first month, which may have begun, and Monthly what it gets
 	// in every later one. Neither is below zero.
 	First, Monthly int64
+	// Due and Bills are what others bring in the first month and in every later one, for example the
+	// bill of a loan. That comes first, and out of nothing that Left has. Neither is below zero.
+	Due, Bills int64
+	// With are the savers before this one that pay for the same thing, for example the same loan, in the
+	// same currency. What they get this one has as well, and it wants only the rest of its amount.
+	With []int
+	// Wait is in how many months from the first one on it gets only what others bring. The month after them
+	// brings Monthly.
+	Wait int
 	// Growth is the interest of one month. It is added at the start of every month but the first, as
 	// in goalinterest.Project, which formal/lean/CashFlux/SavingGrowth.lean proves.
 	Growth money.Rate
@@ -24,10 +33,21 @@ type Saver struct {
 
 // pays is what the saver wants in a month, the first of which is zero.
 func (s Saver) pays(month int, lacks int64) int64 {
-	if month == 0 {
+	switch {
+	case month < s.Wait:
+		return 0
+	case month == 0:
 		return min(s.First, lacks)
 	}
 	return min(s.Monthly, lacks)
+}
+
+// comes is what others bring in a month, the first of which is zero.
+func (s Saver) comes(month int, lacks int64) int64 {
+	if month == 0 {
+		return min(s.Due, lacks)
+	}
+	return min(s.Bills, lacks)
 }
 
 // grown is a balance at the start of a month, with the interest of the month before.
@@ -113,7 +133,7 @@ func Paths(savers []Saver, left *Left) ([][]int64, error) {
 	done := make([]bool, len(savers))
 	open := len(savers)
 	for i, s := range savers {
-		if s.First < 0 || s.Monthly < 0 || s.Growth.Sign() < 0 {
+		if s.First < 0 || s.Monthly < 0 || s.Due < 0 || s.Bills < 0 || s.Growth.Sign() < 0 {
 			return nil, goalinterest.ErrInvalid
 		}
 		have[i] = s.Have
@@ -137,7 +157,14 @@ func Paths(savers []Saver, left *Left) ([][]int64, error) {
 			if err != nil {
 				return nil, fmt.Errorf("goalplan: month %d: %w", month, err)
 			}
-			wants[i] = s.pays(month, max(lacks, 0))
+			lacks = max(lacks, 0)
+			brought := s.comes(month, lacks)
+			have[i] += brought // never above the target
+			moves = moves || brought > 0
+			wants[i] = s.pays(month, lacks-brought)
+			for _, j := range s.With {
+				wants[i] = max(wants[i]-wants[j], 0)
+			}
 		}
 		gets, err := left.give(wants, month)
 		if err != nil {
@@ -149,6 +176,9 @@ func Paths(savers []Saver, left *Left) ([][]int64, error) {
 			}
 			moves = moves || gets[i] > 0
 			have[i] += gets[i] // never above the target, or nothing was added
+			for _, j := range savers[i].With {
+				have[i] += min(gets[j], max(savers[i].Target-have[i], 0))
+			}
 			paths[i] = append(paths[i], have[i])
 			if have[i] >= savers[i].Target {
 				done[i] = true

@@ -117,7 +117,8 @@ const (
 	ConcernLate ConcernKind = "late"
 	// ConcernOverbooked means that Amount is set aside in an account that holds only Free.
 	ConcernOverbooked ConcernKind = "overbooked"
-	// ConcernBehind means that the goal's part is Amount and only Free of what is left in a month reaches it.
+	// ConcernBehind means that the goal's part is Amount and only Free of what is left in a month reaches
+	// it. What bills bring to a debt is in neither, here and in ConcernShared.
 	ConcernBehind ConcernKind = "behind"
 	// ConcernShared stands in place of several ConcernBehind. It means that Count goals of the view get
 	// less than their part, because all active goals of the household together ask for Amount a month
@@ -257,6 +258,10 @@ type Row struct {
 	Since time.Time
 	// Monthly is the month's part, and for a paused goal the one after the pause. Nil without one.
 	Monthly *money.Money
+	// Bills is what the bills for its debt bring in each month after this one, for a goal that pays one off,
+	// also when Monthly is nil. It is part of Monthly and can be more. Only the rest has to be found, so
+	// Finish counts it, and Reading and the concerns do not ask for it. Nil when that is nothing.
+	Bills *money.Money
 	// Later is what Monthly becomes with the next month, because purchases took Used out of the goal this
 	// month: this month's part stays what it was, and what was spent is spread over the months after it.
 	// Used is below zero when money came back, and Later is less than Monthly then. Finish counts both.
@@ -271,7 +276,8 @@ type Row struct {
 	// Finish is the first day of the month in which a goal about money is reached. An active one gets
 	// its part of what is left in a month, after the goals before it, and what one of those no longer
 	// needs goes to the next; the first payment is that of this month. A paused one gets its part from
-	// the month in which the pause ends. It counts the growth the goal names. Zero when that is never.
+	// the month in which the pause ends. Bills come in every month, also without a part and in a pause. It
+	// counts the growth the goal names. Zero when that is never.
 	// Order and Trial mean the same by it.
 	Finish time.Time
 	// Percent is how much of the target is reached, rounded down, from 0 to 100.

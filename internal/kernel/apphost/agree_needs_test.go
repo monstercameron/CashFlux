@@ -46,7 +46,9 @@ func TestAllPagesAskTheSameForTheGoals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	asked, sum := map[string]int64{}, int64(0)
+	// What the bills of the two loans bring each month, 620.00 and 320.00, is not asked for again (#780).
+	bills := map[string]int64{"goal-studentloan": 32000, "goal-car": 62000}
+	asked, sum, own := map[string]int64{}, int64(0), int64(0)
 	for _, group := range page.Groups {
 		for _, row := range group.Rows {
 			if row.Monthly == nil || row.Standing == goals.Paused {
@@ -54,10 +56,17 @@ func TestAllPagesAskTheSameForTheGoals(t *testing.T) {
 			}
 			asked[row.ID] = row.Monthly.Amount
 			sum += row.Monthly.Amount
+			own += row.Monthly.Amount - bills[row.ID]
+			if (row.Bills != nil) != (bills[row.ID] > 0) || row.Bills != nil && row.Bills.Amount != bills[row.ID] {
+				t.Errorf("Goals: bills bring %v to %s, want %d", row.Bills, row.ID, bills[row.ID])
+			}
 			if want, ok := byHand[row.ID]; !ok || row.Monthly.Amount != want {
 				t.Errorf("Goals: %s asks for %v, and by hand it is %d", row.ID, row.Monthly, want)
 			}
 		}
+	}
+	if own != 351943 {
+		t.Errorf("Goals: %d has to be found each month, want 3,519.43", own)
 	}
 	if len(asked) != len(byHand) {
 		t.Errorf("Goals: %d goals ask for money, want %d: %v", len(asked), len(byHand), asked)
@@ -84,8 +93,8 @@ func TestAllPagesAskTheSameForTheGoals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if purchase.Pace == nil || purchase.Pace.Goals == nil || purchase.Pace.Goals.Amount != sum {
-		t.Errorf("Planning: the usual month is %+v, and the goals ask for %d", purchase.Pace, sum)
+	if purchase.Pace == nil || purchase.Pace.Goals == nil || purchase.Pace.Goals.Amount != own {
+		t.Errorf("Planning: the usual month is %+v, and the goals ask for %d", purchase.Pace, own)
 	}
 
 	// Nothing was set aside in March yet, so Home still takes off all of it but what was paid on the loans.
@@ -99,5 +108,41 @@ func TestAllPagesAskTheSameForTheGoals(t *testing.T) {
 	// The house would ask for 2,071.43 without growth, the others for the same.
 	if flat := home.Spendable.GoalsFlat; flat == nil || flat.Amount != sum-paid-190184+207143 {
 		t.Errorf("Home says %v without growth", flat)
+	}
+}
+
+// TestTheLoansOfTheExample holds the two goals for loans against a sum by hand. The car loan has 26,220.00
+// left after the 620.00 of March, and the student loan 18,480.00 after 320.00. When a month leaves nothing
+// for them, the bills alone end the first with the 43rd payment after March, in October 2029, and the second
+// with the 58th, in January 2031 (#780).
+func TestTheLoansOfTheExample(t *testing.T) {
+	page, err := goals.New(theExample(t).Kernel).Page(t.Context(), goals.View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, group := range page.Groups {
+		for _, row := range group.Rows {
+			want, ok := map[string]struct {
+				lacks int64
+				alone time.Time
+			}{
+				"goal-car":         {1905, time.Date(2029, time.October, 1, 0, 0, 0, 0, time.UTC)},
+				"goal-studentloan": {13854, time.Date(2031, time.January, 1, 0, 0, 0, 0, time.UTC)},
+			}[row.ID]
+			if !ok {
+				continue
+			}
+			seen++
+			if row.Reading.Kind != goals.ReadsLacks || row.Reading.Amount.Amount != want.lacks {
+				t.Errorf("%s: %+v, want %d short a month", row.ID, row.Reading, want.lacks)
+			}
+			if row.Finish.IsZero() || row.Finish.After(want.alone) {
+				t.Errorf("%s is paid off in %s, and the bills alone do it in %s", row.ID, row.Finish, want.alone)
+			}
+		}
+	}
+	if seen != 2 {
+		t.Errorf("%d of the two loans are on Goals", seen)
 	}
 }

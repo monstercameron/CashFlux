@@ -170,7 +170,7 @@ func (in look) behind(g goalplan.Goal) (bool, error) {
 	if in.short(g.ID) || in.shortLater(g) || in.spentLast(g) {
 		return true, nil
 	}
-	if g.ByDay == nil || g.Part.Amount >= g.ByDay.Amount {
+	if g.ByDay == nil || g.Asks().Amount >= g.Own(*g.ByDay).Amount {
 		return false, nil
 	}
 	path, err := in.pathOf(g, g.Part.Amount)
@@ -190,12 +190,13 @@ func (in look) spentLast(g goalplan.Goal) bool {
 }
 
 // needs is what a goal that is behind has to get each month: its part, or what its day asks for when
-// that is more. gets is what it gets: what is left for it, and no more than its part. When this month's
+// that is more, and of both what the bills for its debt leave. gets is what it gets: what is left for it, and no more than its part. When this month's
 // part is there, both are about the months after it.
 func (in look) needs(g goalplan.Goal) (needs, gets money.Money) {
-	needs, gets = *g.Part, *g.Part
-	if g.ByDay != nil && g.ByDay.Amount > needs.Amount {
-		needs = *g.ByDay
+	needs = *g.Asks()
+	gets = needs
+	if g.ByDay != nil {
+		needs.Amount = max(needs.Amount, g.Own(*g.ByDay).Amount)
 	}
 	if in.judged {
 		gets = in.gets[g.ID]
@@ -243,10 +244,10 @@ func (in look) going(g goalplan.Goal) (path, error) {
 	switch {
 	case g.Active():
 		return in.ways[g.ID], nil
-	case g.Part == nil || !g.Known() || g.Reached() || g.Archived:
+	case !g.Goes() || !g.Known() || g.Reached() || g.Archived:
 		return path{}, nil
 	}
-	return in.pathOf(g, g.Part.Amount)
+	return in.pathOf(g, g.Takes())
 }
 
 // sum adds up amounts in the household's currency.

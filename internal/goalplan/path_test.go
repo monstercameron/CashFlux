@@ -107,3 +107,48 @@ func TestHowAGoalGoesOn(t *testing.T) {
 		t.Errorf("without a day: %v, %v", part, err)
 	}
 }
+
+// What others bring to a debt comes whatever is left in the month, and only the rest is asked of that (#780).
+func TestPathsWithBills(t *testing.T) {
+	left := &Left{First: 0, Amount: 10,
+		Value: func(_ int, amount int64) (int64, error) { return amount, nil },
+		Part:  func(_ int, value int64) (int64, error) { return value, nil }}
+	got, err := Paths([]Saver{{Target: 500, Due: 50, Bills: 100, First: 20, Monthly: 40}, {Target: 20, First: 20, Monthly: 20}}, left)
+	// The bills alone end the first in the sixth month; the 10 a month end it in the fifth, and then the second starts.
+	if err != nil || !reflect.DeepEqual(got, [][]int64{{50, 160, 270, 380, 490, 500}, {0, 0, 0, 0, 0, 10, 20}}) {
+		t.Errorf("got %v, %v", got, err)
+	}
+	if got, reached, err := Path(Saver{Have: 5, Target: 250, Bills: 100}); err != nil || !reached || !reflect.DeepEqual(got, []int64{5, 105, 205, 250}) {
+		t.Errorf("bills alone: %v, %v, %v", got, reached, err)
+	}
+	for _, s := range []Saver{{Target: 5, Due: -1}, {Target: 5, Bills: -1}} {
+		if _, _, err := Path(s); !errors.Is(err, goalinterest.ErrInvalid) {
+			t.Errorf("%+v: %v", s, err)
+		}
+	}
+}
+
+// Two goals pay off one loan. The second has what the first gets and no more than that: nothing while there
+// is nothing left, and it takes over when the first has what it wanted (#780).
+func TestPathsOfGoalsForOneDebt(t *testing.T) {
+	same := func(_ int, amount int64) (int64, error) { return amount, nil }
+	savers := []Saver{{Target: 200, First: 100, Monthly: 100}, {Target: 500, First: 120, Monthly: 120, With: []int{0}}}
+	for there, want := range map[int64][][]int64{
+		1000: {{100, 200}, {120, 240, 360, 480, 500}},
+		50:   {{50, 100, 150, 200}, {50, 100, 150, 200, 250, 300, 350, 400, 450, 500}},
+		0:    {nil, nil},
+	} {
+		got, err := Paths(savers, &Left{First: there, Amount: there, Value: same, Part: same})
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("with %d a month: %v, %v; want %v", there, got, err, want)
+		}
+	}
+}
+
+// While a goal is paused only the bills pay, and then it gets its amount as well (#780).
+func TestAPathThatWaits(t *testing.T) {
+	got, reached, err := Path(Saver{Target: 500, Due: 50, Bills: 100, First: 70, Monthly: 80, Wait: 2})
+	if err != nil || !reached || !reflect.DeepEqual(got, []int64{50, 150, 330, 500}) {
+		t.Errorf("got %v, %v, %v", got, reached, err)
+	}
+}

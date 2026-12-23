@@ -177,8 +177,9 @@ func paying(goal domain.Goal, debt domain.Account, owed money.Money, transaction
 // than its target. All amounts are not below zero, and base is not below target.
 func paidOff(target, base, owed int64) int64 { return min(max(base-owed, 0), target) }
 
-// StillAsks is what a goal that pays off a debt still asks for this month when others pay some of its
-// part: bills and planned transfers to the debt, and goals for the same debt that come before it.
+// StillAsks is what a goal that pays off a debt still asks for in a month when others pay some of its
+// part: bills and planned transfers to the debt, and goals for the same debt that come before it. With
+// them it never comes to more than the part, or than the others when they pay more; see CashFlux.DebtGoal.
 func StillAsks(needs, others int64) int64 { return max(needs-max(others, 0), 0) }
 
 // about are words that say that a goal is there to pay something off. They are English, like the names

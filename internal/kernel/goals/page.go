@@ -129,6 +129,9 @@ func (in look) row(goal domain.Goal) (Row, error) {
 	g, _ := in.Goal(goal.ID)
 	row.Target, row.Missing = ptr(goal.TargetAmount), g.Missing
 	row.Since, row.Monthly = addedOn(goal), g.Part
+	if g.Bills.IsPositive() {
+		row.Bills = ptr(g.Bills)
+	}
 	if g.Later != nil {
 		row.Later, row.Used = g.Later, ptr(g.Used)
 	}
@@ -422,7 +425,7 @@ func (in look) concerns(shown []domain.Goal) ([]Concern, error) {
 // short reports whether what is left in a month does not reach the part of an active goal.
 func (in look) short(id string) bool {
 	g, _ := in.Goal(id)
-	return in.judged && g.Active() && g.Part != nil && in.gets[id].Amount < g.Part.Amount
+	return in.judged && g.Active() && g.Part != nil && in.gets[id].Amount < g.Asks().Amount
 }
 
 // wanting says that several goals want the same money.
@@ -430,7 +433,7 @@ func (in look) wanting(count int) (Concern, error) {
 	var parts []money.Money
 	for _, g := range in.Goals {
 		if g.Active() && g.Part != nil {
-			parts = append(parts, *g.Part)
+			parts = append(parts, *g.Asks())
 		}
 	}
 	total, err := in.sum(parts...)

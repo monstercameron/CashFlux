@@ -51,15 +51,18 @@ func (s service) Trial(ctx context.Context, goalID string) (Trial, error) {
 // stop tries one amount a month.
 func (in look) stop(g goalplan.Goal, amount int64) (Stop, error) {
 	out := Stop{Monthly: money.New(amount, g.TargetAmount.Currency)}
-	if amount == 0 {
+	goal, _ := in.saved(g.ID)
+	switch {
+	case amount == 0 && g.Bills.IsPositive():
+		// The bills go on paying the debt. The least amount is less than they bring, and asks for nothing.
+		goal.MonthlyContribution = money.New(1, g.TargetAmount.Currency)
+	case amount == 0:
 		// No amount of its own would mean what the day asks for, so the goal stands aside instead.
 		out.Outcome = Outcome{Kind: Never}
 		var err error
 		out.Ends, err = in.finishes(slices.DeleteFunc(slices.Clone(in.Goals), func(o goalplan.Goal) bool { return o.ID == g.ID }))
 		return out, err
-	}
-	goal, _ := in.saved(g.ID)
-	if g.Part == nil || amount != g.Part.Amount {
+	case g.Part == nil || amount != g.Part.Amount:
 		// With today's part it goes on as it does now, also when it asks for more from the next month.
 		goal.MonthlyContribution = out.Monthly
 	}

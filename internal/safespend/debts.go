@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -15,8 +16,8 @@ import (
 
 // Saving works out all goals about money, in the order the household gives to them. One that pays off a
 // debt has what was paid off, see goalplan.WithDebts, and does not ask again for what owed and the
-// earmarks pay to that debt this month. One payment does for all goals of the same debt. Accounts are all
-// of the household here, whatever is in view.
+// earmarks pay to that debt this month, nor in later months for what bills pay to it then (#780). One
+// payment does for all goals of the same debt. Accounts are all of the household here, whatever is in view.
 func (h Household) Saving(owed Owed) ([]goalplan.Goal, error) {
 	worked, err := goalplan.WithDebts(h.Goals, h.Accounts, h.Balances, h.Transactions, h.Rates, h.Today)
 	if err != nil {
@@ -26,33 +27,57 @@ func (h Household) Saving(owed Owed) ([]goalplan.Goal, error) {
 	if err != nil {
 		return nil, fmt.Errorf("safespend: what goals ask for: %w", err)
 	}
-	paid := map[string]money.Money{}
+	paid, monthly := map[string]money.Money{}, map[string]money.Money{} // by goals before this one
 	for i := range all {
 		g := &all[i]
 		debt, ok := goalplan.DebtOf(g.Goal, h.Accounts)
-		if !ok || !g.Needs.IsPositive() {
+		if !ok || !g.Known() || g.Reached() {
 			continue
 		}
-		so, seen := paid[debt.ID]
-		if !seen {
-			if so, err = h.paidAnyway(debt, owed); err != nil {
+		if _, seen := paid[debt.ID]; !seen {
+			paid[debt.ID], monthly[debt.ID] = money.Zero(debt.Currency), money.Zero(debt.Currency)
+		}
+		due, err := h.paidAnyway(debt, owed)
+		if err != nil {
+			return nil, err
+		}
+		g.DebtID = debt.ID
+		if g.Paused {
+			until := dateutil.CalendarDayUTC(g.PausedUntil)
+			g.Wait = (until.Year()-h.Today.Year())*12 + int(until.Month()-h.Today.Month())
+		}
+		others := money.Zero(debt.Currency)
+		for _, part := range []struct {
+			to   *money.Money
+			from money.Money
+		}{{&g.Due, due}, {&others, paid[debt.ID]}, {&g.Bills, money.New(owed.Each[debt.ID].Amount, debt.Currency)}, {&g.Others, monthly[debt.ID]}} {
+			if *part.to, err = h.Rates.Convert(part.from, g.Needs.Currency); err != nil {
+				return nil, fmt.Errorf("safespend: payments to debt %s: %w", debt.ID, err)
+			}
+		}
+		g.Needs.Amount = goalplan.StillAsks(goalplan.StillAsks(g.Needs.Amount, g.Due.Amount), others.Amount)
+		if err := h.also(paid, debt, g.Needs); err != nil {
+			return nil, err
+		}
+		if next := g.Next(); next != nil && g.Active() {
+			if err := h.also(monthly, debt, *next); err != nil {
 				return nil, err
 			}
 		}
-		others, err := h.Rates.Convert(so, g.Needs.Currency)
-		if err != nil {
-			return nil, fmt.Errorf("safespend: payments to debt %s: %w", debt.ID, err)
-		}
-		g.Needs.Amount = goalplan.StillAsks(g.Needs.Amount, others.Amount)
-		more, err := h.Rates.Convert(g.Needs, debt.Currency)
-		if err == nil {
-			paid[debt.ID], err = so.Add(more)
-		}
-		if err != nil {
-			return nil, fmt.Errorf("safespend: payments to debt %s: %w", debt.ID, err)
-		}
 	}
 	return all, nil
+}
+
+// also adds what a goal pays to what goes to its debt.
+func (h Household) also(goes map[string]money.Money, debt domain.Account, amount money.Money) error {
+	more, err := h.Rates.Convert(amount, debt.Currency)
+	if err == nil {
+		goes[debt.ID], err = goes[debt.ID].Add(more)
+	}
+	if err != nil {
+		return fmt.Errorf("safespend: payments to debt %s: %w", debt.ID, err)
+	}
+	return nil
 }
 
 // paidAnyway adds up what goes to a debt until the end of the month without its goals: the bills for it,
@@ -62,7 +87,7 @@ func (h Household) paidAnyway(debt domain.Account, owed Owed) (money.Money, erro
 	due, decided := money.Zero(debt.Currency), money.Zero(debt.Currency)
 	add := func(to *money.Money, amount money.Money) error {
 		there, err := h.Rates.Convert(amount, debt.Currency)
-		if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+		if noRate(err) {
 			return nil
 		}
 		if err == nil {
@@ -93,4 +118,8 @@ func (h Household) paidAnyway(debt domain.Account, owed Owed) (money.Money, erro
 		}
 	}
 	return money.New(max(due.Amount, decided.Amount), debt.Currency), nil
+}
+
+func noRate(err error) bool {
+	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
 }

@@ -5,6 +5,7 @@ package goals
 import (
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -264,4 +265,97 @@ func TestWhatWasPaidOffIsInNoPlace(t *testing.T) {
 	if *goal.Have != usd(20000) || goal.Places != nil || goal.Loose != nil {
 		t.Errorf("it has %v, in %+v and %v", goal.Have, goal.Places, goal.Loose)
 	}
+}
+
+// The bill pays $200 of the $300 that the goal for the car loan needs a month. Another goal takes all that
+// is left, so the goal lacks $100 and not $300, and the bill alone pays the loan off in six months (#780).
+func TestABillPaysMostOfAGoal(t *testing.T) {
+	first := wish("first", on(2036, 3, 1))
+	first.TargetAmount, first.FundingOrder = usd(12000000), 1 // $1,000 a month
+	goal := wish("payoff", on(2026, 6, 30))
+	goal.AccountID, goal.CreatedAt, goal.FundingOrder = "car", on(2026, 3, 1), 2
+	f, area := household(t, first, goal)
+	car := loan("car", "Car loan", 120000)
+	car.DueDayOfMonth, car.MinPayment = 25, usd(20000)
+	kerneltest.Seed(t, f, kernel.Accounts, car)
+	row := rowOf(t, area, "payoff")
+	same(t, "part", row.Monthly, some(30000))
+	same(t, "bills", row.Bills, some(20000))
+	same(t, "reading", row.Reading, Reading{Kind: ReadsLacks, Amount: usd(10000)})
+	same(t, "finish", row.Finish, on(2026, 8, 1))
+	page, err := area.Page(t.Context(), View{})
+	ok(t, err)
+	if len(page.Concerns) != 1 || page.Concerns[0].Amount != usd(10000) || !page.Concerns[0].Free.IsZero() {
+		t.Errorf("concerns: %+v", page.Concerns)
+	}
+	trial, err := area.Trial(t.Context(), "payoff")
+	ok(t, err)
+	// With nothing of its own the bill goes on, and more than the bill has to be found.
+	same(t, "nothing", trial.Stops[0].Monthly, usd(0))
+	same(t, "nothing", trial.Stops[0].Outcome.Finish, on(2026, 8, 1))
+	for _, stop := range trial.Stops[1:] {
+		over := stop.Monthly.Amount - 20000
+		if tooMuch := stop.Outcome.TooMuch; (tooMuch != nil) != (over > 0) || over > 0 && tooMuch.Amount != over {
+			t.Errorf("%v a month is too much by %v", stop.Monthly, tooMuch)
+		}
+		if ends := stop.Ends["payoff"]; !ends.Equal(on(2026, 8, 1)) {
+			t.Errorf("%v a month: it ends %s, and only the bill pays", stop.Monthly, ends)
+		}
+	}
+}
+
+// Somebody set $100 a month. The bill pays $200, the day asks for $300, and so $100 are missing each month.
+func TestABillAndAnAmountOfItsOwn(t *testing.T) {
+	f, area := owing(t, linked, func(g *domain.Goal) { g.MonthlyContribution = usd(10000) })
+	card := loan("store", "Store", 120000)
+	card.DueDayOfMonth, card.MinPayment = 25, usd(20000)
+	goal := wish("store goal", on(2026, 6, 30))
+	goal.AccountID, goal.CreatedAt, goal.MonthlyContribution = "store", on(2026, 3, 1), usd(10000)
+	kerneltest.Seed(t, f, kernel.Accounts, card)
+	kerneltest.Seed(t, f, kernel.Goals, goal)
+	row := rowOf(t, area, "store goal")
+	same(t, "standing", row.Standing, Behind)
+	same(t, "reading", row.Reading, Reading{Kind: ReadsLacks, Amount: usd(10000)})
+	same(t, "finish", row.Finish, on(2026, 8, 1))
+	same(t, "without a bill", rowOf(t, area, "payoff").Reading, Reading{Kind: ReadsLacks, Amount: usd(20000)})
+}
+
+// Nobody said what the goal gets or by when. The bill of $200 pays the $1,200 off all the same, from March to
+// August, and also while the goal is paused (#780).
+func TestABillPaysAGoalWithoutAPart(t *testing.T) {
+	billed := func(t *testing.T, change func(*domain.Goal)) service {
+		goal := wish("payoff", time.Time{})
+		goal.AccountID, goal.CreatedAt = "car", on(2026, 3, 1)
+		change(&goal)
+		f, area := household(t, goal)
+		car := loan("car", "Car loan", 120000)
+		car.DueDayOfMonth, car.MinPayment = 25, usd(20000)
+		kerneltest.Seed(t, f, kernel.Accounts, car)
+		return area
+	}
+	area := billed(t, func(*domain.Goal) {})
+	row := rowOf(t, area, "payoff")
+	if row.Monthly != nil {
+		t.Errorf("part: %v", row.Monthly)
+	}
+	same(t, "bills", row.Bills, some(20000))
+	same(t, "standing", row.Standing, NoDay)
+	same(t, "reading", row.Reading, Reading{Kind: ReadsToGo, Amount: usd(120000)})
+	same(t, "finish", row.Finish, on(2026, 8, 1))
+	trial, err := area.Trial(t.Context(), "payoff")
+	ok(t, err)
+	same(t, "nothing of its own", trial.Stops[trial.Now].Ends, map[string]time.Time{"payoff": on(2026, 8, 1)})
+	same(t, "nothing of its own", trial.Stops[trial.Now].Outcome.Kind, Same)
+	sooner, err := area.Outcome(t.Context(), OutcomeAsk{GoalID: "payoff", Monthly: some(40000)})
+	ok(t, err)
+	same(t, "with $400", sooner, Outcome{Kind: Sooner, Months: 3, Before: on(2026, 8, 1), Finish: on(2026, 5, 1)})
+	order, err := area.Order(t.Context(), nil)
+	ok(t, err)
+	same(t, "in the order", order[0].Finish, on(2026, 8, 1))
+
+	pause := func(g *domain.Goal) { g.PausedUntil = on(2026, 5, 1) }
+	same(t, "paused", rowOf(t, billed(t, pause), "payoff").Finish, on(2026, 8, 1))
+	// $200 in March and in April, and then $400: $400, $800, $1,200 at the end of April, May and June.
+	paused := billed(t, func(g *domain.Goal) { pause(g); g.MonthlyContribution = usd(40000) })
+	same(t, "paused, with $400 after it", rowOf(t, paused, "payoff").Finish, on(2026, 6, 1))
 }

@@ -105,15 +105,15 @@ func (in look) try(goal domain.Goal) (Outcome, error) {
 
 func (in look) compare(after look, goal domain.Goal) (Outcome, error) {
 	g, _ := after.Goal(goal.ID)
-	if !g.Known() || g.Archived || g.Reached() || g.Part == nil {
+	if !g.Known() || g.Archived || g.Reached() || !g.Goes() {
 		return Outcome{}, nil
 	}
 	out := Outcome{}
 	if !g.TargetDate.IsZero() {
 		out.Monthly, out.Flat = g.ByDay, g.Flat
 	}
-	if after.judged && g.Active() {
-		if over := g.Part.Amount - after.gets[g.ID].Amount; over > 0 { // neither is below zero
+	if after.judged && g.Active() && g.Part != nil {
+		if over := g.Asks().Amount - after.gets[g.ID].Amount; over > 0 { // neither is below zero
 			out.TooMuch = ptr(money.New(over, g.Part.Currency))
 		}
 	}
@@ -154,10 +154,10 @@ func (in look) finish(g goalplan.Goal) (time.Time, error) {
 
 // planned is the first day of the month a goal is reached in with all of its part, or zero.
 func (in look) planned(g goalplan.Goal) (time.Time, error) {
-	if !g.Known() || g.Part == nil || g.Reached() || g.Archived {
+	if !g.Known() || !g.Goes() || g.Reached() || g.Archived {
 		return time.Time{}, nil
 	}
-	p, err := in.pathOf(g, g.Part.Amount)
+	p, err := in.pathOf(g, g.Takes())
 	return p.month(), err
 }
 

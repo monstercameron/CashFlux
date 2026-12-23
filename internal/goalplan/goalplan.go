@@ -55,6 +55,16 @@ type Goal struct {
 	Used money.Money
 	// Needs is what is still to be set aside this month. It is zero for a goal that is not active.
 	Needs money.Money
+	// DebtID is the debt that the goal pays off. Bills is what the bills for it bring in each month after
+	// this one, and Due what they and transfers that were decided on still bring this month. Others is what
+	// the goals for the same debt that come before this one ask for in a month. All of it is part of Part, and
+	// nobody has to find it again. Empty and zero for a goal that pays off no debt. Of does not know them; see
+	// safespend.Household.Saving.
+	DebtID             string
+	Bills, Due, Others money.Money
+	// Wait is how many months, this one counted, pass before a pause of such a goal ends. The bills go on
+	// in them. Zero for one that is not paused.
+	Wait int
 	// Paused is set when it starts again after today.
 	Paused bool
 }
@@ -74,7 +84,7 @@ func Of(goal domain.Goal, rates currency.Rates, today time.Time) (Goal, error) {
 	code := goal.TargetAmount.Currency
 	today = dateutil.CalendarDayUTC(today)
 	zero := money.Zero(code)
-	g := Goal{Goal: goal, Have: zero, ToGo: zero, Aside: zero, Used: zero, Needs: zero,
+	g := Goal{Goal: goal, Have: zero, ToGo: zero, Aside: zero, Used: zero, Needs: zero, Bills: zero, Due: zero, Others: zero,
 		Paused: dateutil.CalendarDayUTC(goal.PausedUntil).After(today) && !goal.PausedUntil.IsZero()}
 
 	var err error
@@ -171,17 +181,75 @@ func (g *Goal) asks(missing money.Money, from time.Time) error {
 	return err
 }
 
-// Next is what the goal asks for in the months after this one: Later, and otherwise its Part.
-func (g Goal) Next() *money.Money {
-	if g.Later != nil {
-		return g.Later
+// Goes reports whether something is known to come to the goal each month: its Part, or the bills for its
+// debt, which pay that off also when nobody has said what the goal gets.
+func (g Goal) Goes() bool { return g.Part != nil || g.Bills.IsPositive() }
+
+// Takes is the amount of Part, and zero without one.
+func (g Goal) Takes() int64 {
+	if g.Part == nil {
+		return 0
 	}
-	return g.Part
+	return g.Part.Amount
 }
 
-// Saver returns the goal as it goes on from this month with an amount a month, in its currency. A
-// paused one starts with the month in which the pause ends. With its own Part it gets Later in the months
-// after this one.
+// Own is what of an amount a month is left to find for the goal after Bills and Others.
+func (g Goal) Own(monthly money.Money) money.Money {
+	monthly.Amount = StillAsks(StillAsks(monthly.Amount, g.Bills.Amount), g.Others.Amount)
+	return monthly
+}
+
+// Asks is what the goal takes of what is left in a month: its Part after Bills and Others, and nil without a part.
+func (g Goal) Asks() *money.Money { return g.own(g.Part) }
+
+// Next is Asks for the months after this one, in which its part is Later when there is one.
+func (g Goal) Next() *money.Money {
+	if g.Later != nil {
+		return g.own(g.Later)
+	}
+	return g.Asks()
+}
+
+// Rest is what a goal with a part has to find itself in all months after this one. When others pay off its
+// debt too, that is what it asks for in every month until nothing is owed, and otherwise all it lacks then.
+func (g Goal) Rest() (money.Money, error) {
+	rest, err := g.ToGo.Sub(g.Needs)
+	if err != nil {
+		return rest, err
+	}
+	rest.Amount = StillAsks(rest.Amount, g.Due.Amount)
+	if !g.Bills.IsPositive() && !g.Others.IsPositive() {
+		return rest, nil
+	}
+	each := g.Next().Amount
+	all, err := money.Add(each, g.Bills.Amount)
+	if err == nil {
+		all, err = money.Add(all, g.Others.Amount)
+	}
+	if err != nil {
+		return rest, err
+	}
+	months, err := money.CeilDiv(rest.Amount, all)
+	if err != nil {
+		return rest, err
+	}
+	own, err := money.Mul(each, months)
+	rest.Amount = min(own, rest.Amount)
+	return rest, err
+}
+
+func (g Goal) own(monthly *money.Money) *money.Money {
+	if monthly == nil {
+		return nil
+	}
+	own := g.Own(*monthly)
+	return &own
+}
+
+// Saver returns the goal as it goes on from this month with an amount a month, in its currency. What
+// Bills and Due bring is part of that amount, and comes also when it is more. A paused one starts with the
+// month in which the pause ends, but one that pays off a debt starts now, and only gets nothing of its own
+// before that month. With its own Part it gets Later in the months after this one.
 func (g Goal) Saver(monthly int64) (Saver, error) {
 	growth, err := goalinterest.Return(g.ExpectedReturnBips)
 	if err != nil {
@@ -195,13 +263,36 @@ func (g Goal) Saver(monthly int64) (Saver, error) {
 	if g.Later != nil && g.Part != nil && monthly == g.Part.Amount {
 		monthly = g.Later.Amount
 	}
-	return Saver{Have: g.Have.Amount, Target: g.TargetAmount.Amount, First: first, Monthly: monthly, Growth: growth}, nil
+	return Saver{Have: g.Have.Amount, Target: g.TargetAmount.Amount, Growth: growth, Due: g.Due.Amount, Bills: g.Bills.Amount, Wait: g.Wait,
+		First: StillAsks(first, g.Due.Amount), Monthly: StillAsks(monthly, g.Bills.Amount)}, nil
+}
+
+// Savers returns the goals that share what is left in a month, in their order, and how each goes on with
+// its Part. One that pays off a debt is among them without a part too, for others can pay it. Of goals for the same debt a later one has what the ones before it get, as far as they are in
+// one currency.
+func Savers(goals []Goal) (going []Goal, savers []Saver, err error) {
+	for _, g := range goals {
+		if !g.Active() || !g.Known() || g.Part == nil && g.DebtID == "" {
+			continue
+		}
+		saver, err := g.Saver(g.Takes())
+		if err != nil {
+			return nil, nil, err
+		}
+		for i, before := range going {
+			if g.DebtID != "" && before.DebtID == g.DebtID && before.TargetAmount.Currency == g.TargetAmount.Currency {
+				saver.With = append(saver.With, i)
+			}
+		}
+		going, savers = append(going, g), append(savers, saver)
+	}
+	return going, savers, nil
 }
 
 // StartsOn is the first day of the month from which the goal gets something: this one, or the one
-// in which its pause ends.
+// in which its pause ends. The bills for a debt do not wait for that.
 func (g Goal) StartsOn(today time.Time) time.Time {
-	if g.Paused {
+	if g.Paused && g.DebtID == "" {
 		return dateutil.MonthStart(g.PausedUntil)
 	}
 	return dateutil.MonthStart(today)

@@ -3,7 +3,9 @@
 package saving_test
 
 import (
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -167,5 +169,58 @@ func TestDailyIsTightWhenTheUsualIsTooMuch(t *testing.T) {
 		if got, err := b.Daily(ahead); err != nil || got == nil || got.Amount != usd(4000) || got.Tight != tight {
 			t.Errorf("with %d spent a month: %+v, %v", spent, got, err)
 		}
+	}
+}
+
+// A payment to a loan is a transfer and no spending. What its bill asks for is not left for goals (#780).
+func TestWhatBillsPayToDebtsIsNotLeft(t *testing.T) {
+	between := func(from, to string, amount, arrives money.Money) []domain.Transaction {
+		var out []domain.Transaction
+		for i, first := range []time.Time{day(-0, 1), day(1, 1), day(2, 1)} {
+			id := from + to + string(rune('a'+i))
+			out = append(out, domain.Transaction{ID: "out-" + id, AccountID: from, TransferAccountID: to, Date: first.AddDate(0, 0, 9), Amount: amount.Neg()},
+				domain.Transaction{ID: "to-" + id, AccountID: to, TransferAccountID: from, Date: first.AddDate(0, 0, 9), Amount: arrives})
+		}
+		return out
+	}
+	moved := func(to string, amount int64) []domain.Transaction {
+		return between("chk", to, usd(amount), usd(amount))
+	}
+	interest := domain.Transaction{ID: "interest", AccountID: "car", Date: day(2, 10), Amount: usd(-3000)}
+	pays := payoff("car goal", "Freedom", "car", usd(900000))
+	card := payoff("card goal", "No card", "card", usd(300000))
+	for name, c := range map[string]struct {
+		rows  []domain.Transaction
+		goals []domain.Goal
+		left  int64
+	}{
+		"nothing was paid yet":           {nil, []domain.Goal{pays}, 100000},
+		"the bill":                       {moved("car", 20000), []domain.Goal{pays}, 80000},
+		"a loan without a goal":          {moved("car", 20000), nil, 80000},
+		"more than the bill is a choice": {moved("car", 50000), []domain.Goal{pays}, 80000},
+		"less than the bill":             {moved("car", 5000), []domain.Goal{pays}, 95000},
+		"$10 a month of it are interest": {append(moved("car", 20000), interest), []domain.Goal{pays}, 80000},
+		"a card, for what it bought":     {moved("card", 30000), nil, 100000},
+		"a card that a goal pays off":    {moved("card", 30000), []domain.Goal{card}, 97500},
+	} {
+		car, visa := debt("car", domain.TypeLoan, usd(1000000)), debt("card", domain.TypeCreditCard, usd(500000))
+		car.DueDayOfMonth, car.MinPayment, visa.DueDayOfMonth, visa.MinPayment = 25, usd(20000), 25, usd(2500)
+		f := home(t, account("chk", domain.TypeChecking, usd(5000000)), car, visa)
+		usual(t, f, 300000, 200000)
+		kerneltest.Seed(t, f, kernel.Transactions, c.rows...)
+		kerneltest.Seed(t, f, kernel.Goals, c.goals...)
+		if b := read(t, f); b.Left == nil || *b.Left != usd(c.left) {
+			t.Errorf("%s: %v is left, want %d", name, b.Left, c.left)
+		}
+	}
+	// €100 of a month's €160 are a bill, which is $125. Nobody knows what a bill in francs comes to.
+	villa, swiss := debt("villa", domain.TypeLoan, in("EUR", 1000000)), debt("swiss", domain.TypeLoan, in("CHF", 1000000))
+	villa.DueDayOfMonth, villa.MinPayment, swiss.DueDayOfMonth, swiss.MinPayment = 25, in("EUR", 10000), 25, in("CHF", 10000)
+	f := home(t, account("chk", domain.TypeChecking, usd(5000000)), account("francs", domain.TypeChecking, in("CHF", 5000000)), villa, swiss)
+	usual(t, f, 300000, 200000)
+	kerneltest.Seed(t, f, kernel.Transactions, slices.Concat(between("chk", "villa", usd(20000), in("EUR", 16000)),
+		between("chk", "swiss", usd(20000), in("CHF", 16000)), between("francs", "villa", in("CHF", 1000), in("EUR", 1000)))...)
+	if b := read(t, f); b.Left == nil || *b.Left != usd(87500) {
+		t.Errorf("other currencies: %v is left", b.Left)
 	}
 }

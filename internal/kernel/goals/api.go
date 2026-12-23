@@ -44,9 +44,10 @@
 // month, plus what was taken out since, and never below zero. Money that a purchase spent does not change
 // it before next month. Home and Budgets read it from the same function.
 //
-// Left in a month. What the household keeps in its usual month, the one figure Planning, Home and
-// Net worth use. It is given out to the active goals in their order, each up to its part. Without a
-// usual month nothing is judged.
+// Left in a month. What the household keeps in its usual month, as on Planning, Home and Net worth, less
+// what bills paid to debts in it. It is given out to the active goals in their order, each up to its part.
+// A goal that pays off a debt has what the bills for it bring already, and asks only for the rest of its
+// part. Without a usual month nothing is judged.
 //
 // The order of goals is the one a person saved. Goals without a place in it follow, by the priority
 // older versions kept, then by day, those without a day last, then by name.

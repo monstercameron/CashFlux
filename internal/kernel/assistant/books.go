@@ -124,17 +124,9 @@ func (b *books) billsUntil(day time.Time) ([]dues.Due, kernel.Total, error) {
 // goalMonths returns the month in which each active goal has its target, when every goal gets its part
 // and they share what is left as on Goals.
 func (b *books) goalMonths() (map[string]time.Time, error) {
-	var going []goalplan.Goal
-	var savers []goalplan.Saver
-	for _, g := range b.Goals {
-		if !g.Active() || !g.Known() || g.Part == nil {
-			continue
-		}
-		saver, err := g.Saver(g.Part.Amount)
-		if err != nil {
-			return nil, err
-		}
-		going, savers = append(going, g), append(savers, saver)
+	going, savers, err := goalplan.Savers(b.Goals)
+	if err != nil {
+		return nil, err
 	}
 	paths, err := goalplan.Paths(savers, b.Sharing(going))
 	if err != nil {

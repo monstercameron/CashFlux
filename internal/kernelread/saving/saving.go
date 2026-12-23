@@ -39,8 +39,9 @@ type Book struct {
 	// Goals are the ones about money, worked out, in the same order. One that pays off a debt has what was
 	// paid off, and nothing set aside; see safespend.Household.Saving. All has it as it is saved.
 	Goals []goalplan.Goal
-	// Month is the usual month, and Left what is left in it. Left is nil without a usual month, and
-	// can be below zero.
+	// Month is the usual month, and Left what is left in it: the income less the spending and less what
+	// bills paid to debts, which is no spending; see debtBills. Left is nil without a usual month, and can
+	// be below zero.
 	Month cashflow.TypicalMonth
 	Left  *money.Money
 
@@ -82,7 +83,7 @@ func Read(r kernel.Reader, now time.Time) (Book, error) {
 	return b, b.work(links)
 }
 
-// With returns the book as it would be with other goals. Accounts and what is left in a month stay.
+// With returns the book as it would be with other goals. Accounts and the usual month stay.
 func (b Book) With(goals []domain.Goal) (Book, error) {
 	b.All = goals
 	return b, b.goals()
@@ -94,13 +95,6 @@ func (b *Book) work(links []domain.TxnLink) error {
 	if b.Month, err = cashflow.Typical(b.netted, b.Accounts, b.Rates, b.Today, usualMonths); err != nil {
 		return err
 	}
-	if b.Month.Known() {
-		left, err := b.Month.Income.Sub(b.Month.Spending)
-		if err != nil {
-			return err
-		}
-		b.Left = &left
-	}
 	if b.leaving, err = b.going(); err != nil {
 		return err
 	}
@@ -109,6 +103,10 @@ func (b *Book) work(links []domain.TxnLink) error {
 	}
 	bills := safespend.Household{Accounts: b.Accounts, Recurring: b.Items, Settled: b.Settled, Rest: b.Rest, Today: b.Today}
 	if b.owed, err = bills.Owed(); err != nil {
+		return err
+	}
+	bills.Rates = b.Rates
+	if b.owed.Each, err = bills.EachMonth(); err != nil {
 		return err
 	}
 	return b.goals()
@@ -128,6 +126,9 @@ func (b *Book) goals() error {
 		return err
 	}
 	if err := b.questions(); err != nil {
+		return err
+	}
+	if b.Left, err = b.left(); err != nil {
 		return err
 	}
 	b.free = map[string]Account{}
@@ -266,9 +267,10 @@ func (b Book) SavedSomewhere(goal domain.Goal) bool {
 }
 
 // Shares gives what is left in a month to the active goals in their order, each up to its part, and
-// returns what each gets, by goal and in its currency. known is false without a usual month.
+// returns what each gets, by goal and in its currency. The part of a goal for a debt is what its bills leave
+// of it. known is false without a usual month.
 func (b Book) Shares() (gets map[string]money.Money, known bool, err error) {
-	return b.shares(func(g goalplan.Goal) *money.Money { return g.Part })
+	return b.shares(goalplan.Goal.Asks)
 }
 
 // NextShares is Shares for the months after this one, in which a goal asks for more when purchases took
@@ -306,8 +308,8 @@ func (b Book) Sharing(goals []goalplan.Goal) *goalplan.Left {
 	}
 	first := b.Left.Amount
 	for _, g := range goals {
-		// What was set aside this month came out of the same month.
-		if aside, err := b.Rates.Convert(g.Aside, b.Rates.Base); err == nil && aside.IsPositive() {
+		// What was set aside this month came out of the same month. What a bill paid is not in it.
+		if aside, err := b.Rates.Convert(g.Own(g.Aside), b.Rates.Base); err == nil && aside.IsPositive() {
 			first -= min(aside.Amount, max(first, 0))
 		}
 	}
