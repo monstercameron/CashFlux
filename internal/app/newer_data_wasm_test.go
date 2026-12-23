@@ -53,6 +53,20 @@ func collectText(node js.Value) []string {
 	return out
 }
 
+func captureNoticeAtom(t *testing.T) state.Atom[uistate.Notice] {
+	t.Helper()
+	r := render.New(t)
+	var atom state.Atom[uistate.Notice]
+	r.Render(ui.CreateElement(func() ui.Node {
+		atom = uistate.UseNotice()
+		return nil
+	}))
+	r.Stabilize()
+	r.Cleanup()
+	atom.Set(uistate.Notice{})
+	return atom
+}
+
 // TestNewerDataStartWithSavedCopy exercises booting today's main app when a
 // version 3 household written by the new app is already in browser storage
 // (both as a real saved.Whole record checkpoint and as plain v3 JSON).
@@ -61,6 +75,7 @@ func TestNewerDataStartWithSavedCopy(t *testing.T) {
 	for _, layout := range layouts {
 		for _, hh := range newerAppHouseholds {
 			t.Run(layout+"/"+hh, func(t *testing.T) {
+				noticeAtom := captureNoticeAtom(t)
 				f := jrnlFixture(t)
 				_ = f
 
@@ -71,15 +86,6 @@ func TestNewerDataStartWithSavedCopy(t *testing.T) {
 				doc.Set("querySelector", qs)
 				global.Set("document", doc)
 				t.Cleanup(func() { global.Set("document", oldDoc); qs.Release() })
-
-				r := render.New(t)
-				var noticeAtom state.Atom[uistate.Notice]
-				r.Render(ui.CreateElement(func() ui.Node {
-					noticeAtom = uistate.UseNotice()
-					return nil
-				}))
-				r.Stabilize()
-				t.Cleanup(r.Cleanup)
 
 				oldHidden := quarantineBannerHidden
 				oldResave := resaveDataset
@@ -228,16 +234,8 @@ func TestNewerDataBackupRestore(t *testing.T) {
 	for _, hh := range newerAppHouseholds {
 		t.Run(hh, func(t *testing.T) {
 			isolateDurableGlobals(t)
+			noticeAtom := captureNoticeAtom(t)
 			solp22Journal(t)
-
-			r := render.New(t)
-			var noticeAtom state.Atom[uistate.Notice]
-			r.Render(ui.CreateElement(func() ui.Node {
-				noticeAtom = uistate.UseNotice()
-				return nil
-			}))
-			r.Stabilize()
-			t.Cleanup(r.Cleanup)
 
 			oldLoc := js.Global().Get("location")
 			reloads := make(chan struct{}, 4)
