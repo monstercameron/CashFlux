@@ -16,7 +16,7 @@ import (
 )
 
 // MaxPhotoBytes is the size of the largest photo of a goal. It is drawn small, often, and on phones.
-const MaxPhotoBytes = 5 << 20
+const MaxPhotoBytes = 5 * docfile.MB
 
 // Photo is a picture for a goal.
 type Photo struct {
@@ -80,7 +80,7 @@ func (s service) AddPhoto(ctx context.Context, goalID string, photo Photo) (kern
 // browser or the name of the file claims.
 func pictureOf(photo Photo) (domain.Artifact, error) {
 	if len(photo.Data) > MaxPhotoBytes {
-		return domain.Artifact{}, problem("photo", ProblemPhotoLarge, MaxPhotoBytes>>20)
+		return domain.Artifact{}, problem("photo", ProblemPhotoLarge, MaxPhotoBytes/docfile.MB)
 	}
 	kind := docfile.Picture(photo.Data)
 	if kind == "" {
@@ -107,7 +107,7 @@ func (s service) SetPhoto(ctx context.Context, goalID, fileID string) (kernel.Re
 			case !slices.Contains(docfile.PictureTypes, strings.Replace(strings.ToLower(file.MIME), "image/jpg", "image/jpeg", 1)):
 				return goal, problem("photo", ProblemPhoto)
 			case file.Size > MaxPhotoBytes:
-				return goal, problem("photo", ProblemPhotoLarge, MaxPhotoBytes>>20)
+				return goal, problem("photo", ProblemPhotoLarge, MaxPhotoBytes/docfile.MB)
 			}
 		}
 		// What the words say is in the picture they were written for.

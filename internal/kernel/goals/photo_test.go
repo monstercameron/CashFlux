@@ -81,6 +81,9 @@ func TestAPhotoIsOneStep(t *testing.T) {
 func TestOnlyPicturesOfFiveMegabytesAreTaken(t *testing.T) {
 	f, files, area := withFiles(t, wish("trip", time.Time{}))
 	drawing := []byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`)
+	if MaxPhotoBytes != 5_000_000 {
+		t.Fatalf("MaxPhotoBytes = %d, want 5000000", MaxPhotoBytes)
+	}
 	small := picture(t, 1)
 	most := append(slices.Clone(small), make([]byte, MaxPhotoBytes-len(small))...)
 	for name, c := range map[string]struct {

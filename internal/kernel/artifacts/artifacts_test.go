@@ -331,6 +331,24 @@ func TestRestoreOfAnOlderFile(t *testing.T) {
 	}
 }
 
+// TestFilesAboveTheLimit fails when a file that an earlier version took cannot be opened, or be chosen
+// again, because it is larger than what can be added today (#741).
+func TestFilesAboveTheLimit(t *testing.T) {
+	f, files, api := start(t)
+	large := bytes.Repeat([]byte("%PDF-"), 4_100_000)
+	kerneltest.Seed(t, f, kernel.Artifacts, domain.Artifact{ID: "deed", Name: "Deed", Kind: "pdf", MIME: "application/pdf", Size: len(large), Bytes: large},
+		domain.Artifact{ID: "lost", Name: "Lost", Kind: "pdf", MIME: "application/pdf", Size: len(large)})
+	upload := artifacts.Upload{Name: "deed.pdf", MIME: "application/pdf", Data: large}
+	if got, err := api.Contents(t.Context(), "deed"); err != nil || !bytes.Equal(got.Data, large) {
+		t.Errorf("%d bytes, %v", len(got.Data), err)
+	}
+	if receipt, err := api.Restore(t.Context(), "lost", upload); err != nil || len(receipt.Notices) != 0 || !slices.Equal(files.IDs(), []string{"lost"}) {
+		t.Errorf("chosen again: %+v, %v", receipt, err)
+	}
+	_, err := api.Add(t.Context(), artifacts.Draft{FileID: "new", Upload: upload})
+	wantProblem(t, err, artifacts.ProblemTooLarge, 20)
+}
+
 func TestWithoutAStore(t *testing.T) {
 	for name, build := range map[string]func() (*kerneltest.Fixture, error){
 		"no store": func() (*kerneltest.Fixture, error) { return kerneltest.New(t), kernel.ErrNoFiles },

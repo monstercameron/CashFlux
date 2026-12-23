@@ -33,8 +33,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// MaxBytes is the size of the largest file that can be kept.
-const MaxBytes = docfile.MaxBytes
+// MaxBytes is the size of the largest file that can be added, and MaxAgain that of the largest one that
+// Restore takes, because earlier versions took larger ones. A MB is 1,000,000 bytes.
+const (
+	MaxBytes = docfile.MaxBytes
+	MaxAgain = docfile.MaxAgain
+)
 
 // API is everything a page can do with files.
 type API interface {
@@ -60,7 +64,8 @@ type API interface {
 	// both, and when the target is refused, there is no new file either.
 	Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
 	// Restore puts contents back under a file whose contents are missing or damaged. Name, day and
-	// uses stay. It is refused as Add is, and with ProblemNotBroken when the contents are fine. When
+	// uses stay. It is refused as Add is, only that a file may be as large as
+	// MaxAgain, and with ProblemNotBroken when the contents are fine. When
 	// they are known to be others than before, it still works and NoticeDiffers says so. There is no
 	// undo, because there is nothing to go back to. When they are the same as before, the receipt has
 	// no changes, and a page has to read the file again by itself.

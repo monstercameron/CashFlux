@@ -104,7 +104,7 @@ func smallPhoto(ctx context.Context, file design.PickedFile) (goals.Photo, error
 	}
 	switch {
 	case errors.Is(err, stopgap.ErrPictureTooLarge):
-		return goals.Photo{}, refused(goals.ProblemPhotoLarge, stopgap.MaxPicture>>20)
+		return goals.Photo{}, refused(goals.ProblemPhotoLarge, stopgap.MaxPicture/1_000_000)
 	case errors.Is(err, stopgap.ErrPicture):
 		return goals.Photo{}, refused(goals.ProblemPhoto)
 	case err != nil:

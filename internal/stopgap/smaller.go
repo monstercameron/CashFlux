@@ -8,6 +8,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"slices"
+
+	"github.com/monstercameron/CashFlux/internal/docfile"
 )
 
 // Why SmallerPicture has nothing to return.
@@ -19,7 +21,7 @@ var (
 )
 
 // MaxPicture is the size of the largest file SmallerPicture reads, in bytes.
-const MaxPicture = 25 << 20
+const MaxPicture = 25 * docfile.MB
 
 // SmallerPicture returns a picture as a JPEG whose longer side has at most longest pixels, the right way
 // up. One that is small already keeps its measures. White stands behind see-through parts, and of

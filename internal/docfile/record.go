@@ -18,7 +18,16 @@ import (
 // type, size and digest, and the rows of a table. Whose file it is, its id and the day are left to the
 // caller.
 func Record(name, declared string, data []byte) (domain.Artifact, error) {
-	checked, err := Check(name, declared, data)
+	return record(name, declared, data, Check)
+}
+
+// RecordAgain is Record for a file that takes the place of one that was kept before.
+func RecordAgain(name, declared string, data []byte) (domain.Artifact, error) {
+	return record(name, declared, data, CheckAgain)
+}
+
+func record(name, declared string, data []byte, check func(string, string, []byte) (File, error)) (domain.Artifact, error) {
+	checked, err := check(name, declared, data)
 	if err != nil {
 		return domain.Artifact{}, err
 	}

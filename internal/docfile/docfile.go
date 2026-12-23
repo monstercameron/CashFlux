@@ -17,8 +17,15 @@ import (
 	"github.com/monstercameron/CashFlux/internal/artifacts"
 )
 
-// MaxBytes is the size of the largest file that can be attached.
-const MaxBytes = 20 << 20
+// Sizes are counted in thousands everywhere: a MB is 1,000,000 bytes (#741).
+const (
+	MB = 1_000_000
+	// MaxBytes is the size of the largest file that can be attached.
+	MaxBytes = 20 * MB
+	// MaxAgain is the size of the largest file that an earlier version took, 23 times 1024 times 1024
+	// bytes. Such files stay, and can be chosen again when their contents are lost.
+	MaxAgain = 23 << 20
+)
 
 // The reasons a file is refused.
 var (
@@ -39,10 +46,19 @@ type File struct {
 // Check judges a file by its size, its name, the media type the browser declared for it and its
 // first bytes.
 func Check(name, declared string, data []byte) (File, error) {
+	return check(name, declared, data, MaxBytes)
+}
+
+// CheckAgain is Check for a file that takes the place of one that was kept before.
+func CheckAgain(name, declared string, data []byte) (File, error) {
+	return check(name, declared, data, MaxAgain)
+}
+
+func check(name, declared string, data []byte, largest int) (File, error) {
 	switch {
 	case len(data) == 0:
 		return File{}, ErrEmpty
-	case len(data) > MaxBytes:
+	case len(data) > largest:
 		return File{}, ErrTooLarge
 	case strings.TrimSpace(name) == "":
 		return File{}, ErrUnnamed

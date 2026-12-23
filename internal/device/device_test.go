@@ -381,7 +381,7 @@ func TestWhatAFileIs(t *testing.T) {
 			}
 		})
 	}
-	refused(t, failed(f.Read(t.Context(), "", make([]byte, 100<<20+1), "")), ": "+settings.ProblemTooLarge)
+	refused(t, failed(f.Read(t.Context(), "", make([]byte, 105_000_001), "")), ": "+settings.ProblemTooLarge)
 }
 
 func TestLookAndTexts(t *testing.T) {

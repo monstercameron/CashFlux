@@ -15,6 +15,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/backup"
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
+	"github.com/monstercameron/CashFlux/internal/docfile"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -22,8 +23,9 @@ import (
 )
 
 const (
-	// largest is the largest file that is read. The browser needs several times its size.
-	largest      = 100 << 20
+	// largest is the largest file that is read. The browser needs several times its size. Earlier
+	// versions read 100 times 1024 times 1024 bytes, and what they read stays readable.
+	largest      = 105 * docfile.MB
 	languagesKey = "cashflux:languages"
 )
 
@@ -80,7 +82,7 @@ func (d *Device) Read(_ context.Context, _ string, data []byte, passphrase strin
 func read(data []byte, passphrase string) (incoming, error) {
 	switch {
 	case len(data) > largest:
-		return incoming{}, invalid("", settings.ProblemTooLarge, largest>>20)
+		return incoming{}, invalid("", settings.ProblemTooLarge, largest/docfile.MB)
 	case cryptobox.IsEnvelope(data):
 		sealed, ok := cryptobox.Parse(data)
 		if !ok {

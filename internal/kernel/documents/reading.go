@@ -23,7 +23,7 @@ import (
 )
 
 // limits are what Read accepts. A year of a busy account has some two thousand lines.
-var limits = Limits{Bytes: 10 << 20, Lines: 5000, Files: 10}
+var limits = Limits{Bytes: 10 * docfile.MB, Lines: 5000, Files: 10}
 
 func (s service) Read(ctx context.Context, importID string, file File) (Outcome, error) {
 	if file.FileID != "" {

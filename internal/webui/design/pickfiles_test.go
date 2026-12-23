@@ -89,7 +89,7 @@ func TestPickFilesRefusesAHugeFile(t *testing.T) {
 	file := device.NewMemoryFile("film.mov", "video/quicktime", nil)
 	file.Size = 1 << 32
 	s.QueryAll("input")[0].SelectFiles(file)
-	s.WaitFor("the reason", func() bool { return strings.Contains(s.Text(), "larger than 21 MB") })
+	s.WaitFor("the reason", func() bool { return strings.Contains(s.Text(), "larger than 20 MB") })
 	expect(t, len(c.tried), 0)
 }
 
