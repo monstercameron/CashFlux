@@ -54,6 +54,8 @@ type Files struct {
 	// Names is the NamedElsewhere of kernel.Files, see NamedIn. Without it nobody can tell, and nothing is
 	// deleted.
 	Names func(ctx context.Context, ids []string) (map[string]bool, error)
+	// Ready waits until this version of CashFlux may write to the device. Nil means at once.
+	Ready func(ctx context.Context) error
 	Now   func() time.Time
 
 	ask       sync.Once
@@ -70,10 +72,27 @@ func NewFiles(disk Disk, cipher Cipher, now func() time.Time, names func(ctx con
 // tries is how often Put starts again when another window writes the same file at the same time.
 const tries = 5
 
+// await waits until this window may write; see Ready.
+func (f *Files) await(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if f.Ready == nil {
+		return nil
+	}
+	if err := f.Ready(ctx); err != nil {
+		return fmt.Errorf("artifactstore: this version has not started yet: %w", err)
+	}
+	return nil
+}
+
 // Put implements kernel.Files.
 func (f *Files) Put(ctx context.Context, contents kernel.FileContents) error {
 	if contents.ID == "" {
 		return fmt.Errorf("%w: a file without an ID", kernel.ErrInternal)
+	}
+	if err := f.await(ctx); err != nil {
+		return err
 	}
 	f.persist()
 	for range tries {
@@ -188,6 +207,9 @@ func (f *Files) Held(ctx context.Context) ([]kernel.HeldFile, error) {
 
 // Drop implements kernel.Files.
 func (f *Files) Drop(ctx context.Context, files []kernel.HeldFile) error {
+	if err := f.await(ctx); err != nil {
+		return err
+	}
 	for _, file := range files {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -228,6 +250,9 @@ func (f *Files) Room(ctx context.Context) (kernel.FileRoom, error) {
 func (f *Files) NamedElsewhere(ctx context.Context, ids []string) (map[string]bool, error) {
 	if f.Names == nil {
 		return nil, fmt.Errorf("artifactstore: what else names files is unknown: %w", ErrUnavailable)
+	}
+	if err := f.await(ctx); err != nil {
+		return nil, err
 	}
 	return f.Names(ctx, ids)
 }
