@@ -4,6 +4,7 @@ package design
 
 import (
 	"context"
+	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
@@ -27,6 +28,8 @@ type Runtime struct {
 	refresh *refresh
 	// dock is how high the inside of the dock is, in pixels.
 	dock *rx.Signal[float64]
+	// drafts has a question for every part of the page that can hold something unsaved.
+	drafts sync.Map
 }
 
 var runtimeKey = rx.NewKey[*Runtime]()

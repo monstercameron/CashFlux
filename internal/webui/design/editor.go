@@ -14,7 +14,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
@@ -77,7 +76,7 @@ func Editor[T any](ctx context.Context, o EditorOpts[T]) h.Node {
 	o = o.complete()
 	model := validate.NewTypedFormEqual(ctx, o.Initial, o.Equal)
 	saved := rx.New(false)
-	router.GuardDirty(ctx, func(t *rx.Track) bool { return model.IsDirty(t) && !saved.Get(t) })
+	GuardDirty(ctx, func(t *rx.Track) bool { return model.IsDirty(t) && !saved.Get(t) })
 	forgetRefusals(ctx, model)
 	if !closes { // a form that stays has something to lose again
 		rx.WatchSync(ctx, func(t *rx.Track) { model.Value(t); saved.Set(false) })

@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: MIT
+
+package design
+
+import (
+	"context"
+
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+)
+
+// GuardDirty asks before a person leaves the page while dirty is true, and lets Unsaved know. An
+// Editor does it by itself. A part that keeps a draft of its own has to call it.
+func GuardDirty(ctx context.Context, dirty rx.Getter[bool]) {
+	router.GuardDirty(ctx, dirty)
+	drafts := &Use(ctx).drafts
+	drafts.Store(&dirty, dirty)
+	rx.OnCleanup(ctx, func() { drafts.Delete(&dirty) })
+}
+
+// Unsaved says whether anything on the page as it stands would be lost by opening the app anew. It
+// may be asked at any time, from any goroutine.
+func (r *Runtime) Unsaved() bool {
+	unsaved := false
+	r.drafts.Range(func(_, dirty any) bool {
+		unsaved = dirty.(rx.Getter[bool])(rx.Untracked())
+		return !unsaved
+	})
+	return unsaved
+}
