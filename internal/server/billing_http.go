@@ -468,6 +468,14 @@ func subscriptionEventIsStale(previous Subscription, hadPrevious bool, eventTime
 	return hadPrevious && !eventTime.IsZero() && !previous.LastEventAt.IsZero() && !eventTime.After(previous.LastEventAt)
 }
 
+// fillsInCheckout reports whether an event of a subscription says until when it runs, while the
+// subscription is known from its checkout alone. The checkout is often dated a moment after the first
+// event of the subscription, which still has to fill in how it stands.
+func fillsInCheckout(known Subscription, sub stripeSubscriptionObject) bool {
+	opened := (known.Status == "active" || known.Status == "trialing") && known.CurrentPeriodEnd.IsZero() && known.TrialEnd.IsZero()
+	return opened && (sub.CurrentPeriodEnd > 0 || sub.TrialEnd > 0)
+}
+
 type stripeSubscriptionObject struct {
 	ID                string            `json:"id"`
 	Customer          string            `json:"customer"`
@@ -674,6 +682,20 @@ func applyStripeEvent(store *Store, event stripeEvent, now time.Time, metrics *M
 		if userID == "" || strings.TrimSpace(session.Customer) == "" || strings.TrimSpace(session.Subscription) == "" {
 			return fmt.Errorf("stripe checkout session is missing subscription identity")
 		}
+		eventTime := unixTime(event.Created)
+		previous, hadPrevious, err := store.GetSubscription(userID)
+		if err != nil {
+			return err
+		}
+		if hadPrevious && previous.Provider == "stripe" && previous.ProviderSubscription == strings.TrimSpace(session.Subscription) {
+			// The session says who subscribed. How the subscription stands is in its own events, which can
+			// come first, and one of them is here already.
+			observeBillingTransition(metrics, event.Type, Subscription{}, previous)
+			return nil
+		}
+		if subscriptionEventIsStale(previous, hadPrevious, eventTime) {
+			return nil
+		}
 		status := metadataValue(session.Metadata, "subscription_status", "status")
 		if status == "" {
 			if strings.EqualFold(strings.TrimSpace(session.PaymentStatus), "no_payment_required") {
@@ -689,7 +711,7 @@ func applyStripeEvent(store *Store, event stripeEvent, now time.Time, metrics *M
 			Status:               status,
 			Plan:                 metadataValueDefault(session.Metadata, "unknown", "plan", "price"),
 			UpdatedAt:            now,
-			LastEventAt:          unixTime(event.Created),
+			LastEventAt:          eventTime,
 		}
 		if err := store.PutSubscription(next); err != nil {
 			return err
@@ -709,7 +731,7 @@ func applyStripeEvent(store *Store, event stripeEvent, now time.Time, metrics *M
 			return err
 		}
 		eventTime := unixTime(event.Created)
-		if subscriptionEventIsStale(previous, hadPrevious, eventTime) {
+		if subscriptionEventIsStale(previous, hadPrevious, eventTime) && !fillsInCheckout(previous, sub) {
 			return nil
 		}
 		next, err := stripeSubscriptionRecord(store, sub, now)
