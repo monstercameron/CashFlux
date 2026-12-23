@@ -35,6 +35,7 @@ type part struct {
 	Text       string  `json:"text,omitempty"`
 	Amount     int64   `json:"amount"`
 	CategoryID *string `json:"category,omitempty"` // as a person chose it
+	ProposedID string  `json:"proposed,omitempty"` // proposed by an AI service, not accepted yet
 }
 
 func (p purchase) name() string { return cmp.Or(p.Shop, p.Goods) }
@@ -156,6 +157,16 @@ func (w *world) partCategory(x part, code string) string {
 	return cmp.Or(filed.CategoryID, w.categoryNamed(x.Text, -1))
 }
 
+// partChoseCategory reports whether a person chose or accepted categoryID on any part of p.
+func partChoseCategory(p purchase, categoryID string) bool {
+	for _, x := range p.Parts {
+		if x.CategoryID != nil && *x.CategoryID == categoryID {
+			return true
+		}
+	}
+	return false
+}
+
 // divide files a payment by the parts of a purchase. What the parts leave open, and parts without a
 // category, stay in the category of the payment, so that the parts always come to its amount
 // (receiptsplit.Propose).
@@ -163,6 +174,7 @@ func (w *world) divide(t domain.Transaction, p purchase) domain.Transaction {
 	if strings.TrimSpace(t.Payee) == "" {
 		t.Payee = p.Shop
 	}
+	before := t
 	t.Reviewed = true
 	items := make([]receiptsplit.LineItem, 0, len(p.Parts))
 	for _, x := range p.Parts {
@@ -173,6 +185,9 @@ func (w *world) divide(t domain.Transaction, p purchase) domain.Transaction {
 	case !ok:
 	case len(proposal.Splits) == 1:
 		t.CategoryID, t.Splits = proposal.Splits[0].CategoryID, nil
+		if t.CategoryID != "" && !partChoseCategory(p, t.CategoryID) {
+			t.Reviewed = before.Reviewed && t.CategoryID == before.CategoryID
+		}
 	default:
 		t.Splits = proposal.Splits
 	}
@@ -192,6 +207,11 @@ func (c compared) sheet(in *imported) *ReceiptSheet {
 	for _, x := range p.Parts {
 		l := ReceiptLine{ID: x.ID, Text: x.Text, CategoryID: c.world.partCategory(x, p.Currency), Amount: money.New(x.Amount, p.Currency)}
 		l.Category = c.world.category[l.CategoryID].Name
+		if l.CategoryID == "" && x.ProposedID != "" {
+			if cat, ok := c.world.category[x.ProposedID]; ok {
+				l.ProposedCategoryID, l.ProposedCategory = cat.ID, cat.Name
+			}
+		}
 		out.Lines = append(out.Lines, l)
 	}
 	return out

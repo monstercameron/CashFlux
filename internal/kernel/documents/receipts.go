@@ -235,6 +235,6 @@ func (in *imported) editPurchase(w *world, e LineEdit) error {
 		p.Parts = append(p.Parts, part{ID: e.ID})
 		x = &p.Parts[len(p.Parts)-1]
 	}
-	x.Text, x.Amount, x.CategoryID = text, e.Amount.Amount, &category
+	x.Text, x.Amount, x.CategoryID, x.ProposedID = text, e.Amount.Amount, &category, ""
 	return nil
 }

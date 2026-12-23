@@ -227,6 +227,7 @@ func (e *example) EditLine(_ context.Context, id string, edit documents.LineEdit
 		line, _ := s.take(edit.ID)
 		line.ID, line.Day, line.Text, line.Amount, line.FromAccountID = edit.ID, edit.Day, edit.Text, edit.Amount, edit.FromAccountID
 		line.CategoryID, line.Category = edit.CategoryID, nameOf(exampleCategories, edit.CategoryID)
+		line.ProposedCategoryID, line.ProposedCategory = "", ""
 		line.State, line.Doubt, line.Problem = documents.StateNew, "", ""
 		s.put(line)
 		return nil
@@ -239,12 +240,14 @@ func (e *example) Categorize(_ context.Context, id, categoryID string, lineIDs .
 		for i, line := range s.Lines.New {
 			if slices.Contains(lineIDs, line.ID) {
 				s.Lines.New[i].CategoryID, s.Lines.New[i].Category = categoryID, name
+				s.Lines.New[i].ProposedCategoryID, s.Lines.New[i].ProposedCategory = "", ""
 			}
 		}
 		if s.Receipt != nil {
 			for i, line := range s.Receipt.Lines {
 				if slices.Contains(lineIDs, line.ID) {
 					s.Receipt.Lines[i].CategoryID, s.Receipt.Lines[i].Category = categoryID, name
+					s.Receipt.Lines[i].ProposedCategoryID, s.Receipt.Lines[i].ProposedCategory = "", ""
 				}
 			}
 		}

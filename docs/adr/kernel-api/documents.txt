@@ -264,6 +264,9 @@ Amount*money.Money
 Currencystring// only for UnreadableCurrency
 // CategoryID may be empty: a line without a category holds nothing up.
 CategoryID, Categorystring
+// ProposedCategoryID and ProposedCategory name a category an AI service proposed and nobody has
+// accepted yet. A proposal is never booked until a person accepts or chooses it.
+ProposedCategoryID, ProposedCategorystring
 // FromAccountID is the account that paid when the line is a payment to a card or loan.
 FromAccountIDstring
 StateState
@@ -374,6 +377,7 @@ Send(ctx context.Context, request Request) (Reply, error)
 type ReceiptLine struct {
 ID, Textstring
 CategoryID, Categorystring
+ProposedCategoryID, ProposedCategorystring
 Amountmoney.Money
 }
 type ReceiptSheet struct {
