@@ -11,8 +11,8 @@ import (
 )
 
 // link is [words](address). Only addresses of web pages, of mail and of pages of CashFlux are links;
-// anything else stays text.
-var link = regexp.MustCompile(`\[([^\[\]]+)\]\(((?:https?://|mailto:|/)[^\s()]*)\)`)
+// anything else stays text, also one that begins with two strokes, which leads to another site.
+var link = regexp.MustCompile(`\[([^\[\]]+)\]\(((?:(?:https?://|mailto:)[^\s()]*|/(?:[^\s()/\\][^\s()]*)?))\)`)
 
 // mark stands around strong and around stressed words.
 var mark = regexp.MustCompile(`\*\*|\*`)
