@@ -18,13 +18,18 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// tileView is how a tile begins, and then every tile the household has made. Somebody who has never
-// made one sees a finished one first, with the household's own figures in it.
+// tileView is every tile the household has made, and below them finished ones to start from. Somebody
+// who has never made one sees a finished one first, with the household's own figures in it.
 func (p *page) tileView(ctx context.Context) h.Node {
-	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
-		func(context.Context) h.Node { return h.If(p.canEdit, p.samples) },
-		p.tileList,
-	}})
+	samples := func(made bool) func(context.Context) h.Node {
+		return func(context.Context) h.Node {
+			return h.If(func(t *rx.Track) bool {
+				now, _ := p.tiles.Get(t)
+				return now.CanEdit && (len(now.Tiles) > 0) == made
+			}, p.samples)
+		}
+	}
+	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{samples(false), p.tileList, samples(true)}})
 }
 
 // shownSamples are the finished tiles that stand on the page, one of each kind that people ask for

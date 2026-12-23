@@ -20,15 +20,15 @@ import (
 )
 
 // chart draws what a tile shows over time or in shares. Whoever can open the tile can also have the
-// months as a table.
-func chart(ctx context.Context, shown studio.Shown, table bool) h.Node {
+// months as a table. A low one is for a small picture of the tile.
+func chart(ctx context.Context, shown studio.Shown, table, low bool) h.Node {
 	if len(shown.Slices) > 0 {
 		return shareBar(ctx, shown)
 	}
 	if past := course(shown); past != nil {
 		return design.Trend(ctx, design.TrendOpts{Title: kit.Lit(message(ctx, shown).String(ctx)), Past: rx.Const(past)})
 	}
-	return monthBars(ctx, shown, table)
+	return monthBars(ctx, shown, table, low)
 }
 
 // course is net worth from month to month, for a line. It is nil for what is drawn as bars: a sum of
@@ -60,7 +60,7 @@ func shareBar(ctx context.Context, shown studio.Shown) h.Node {
 }
 
 // monthBars has a bar for each month, or two for what came in and what was spent.
-func monthBars(ctx context.Context, shown studio.Shown, table bool) h.Node {
+func monthBars(ctx context.Context, shown studio.Shown, table, low bool) h.Node {
 	var labels []kit.Text
 	first := charts.Values{Key: "first", Name: kit.Lit(shown.Title), Slot: 8}
 	second := charts.Values{Key: "second", Name: kit.Msg("web.studio.chart.out"), Slot: 8}
@@ -77,8 +77,16 @@ func monthBars(ctx context.Context, shown studio.Shown, table bool) h.Node {
 		first.Name, first.Slot = kit.Msg("web.studio.chart.in"), 1
 		series = []charts.Values{first, second}
 	}
+	// What does not fit in a small picture is cut off at its end, so the names of the colours come first.
+	size, legend := kit.SizeMd, charts.LegendAuto
+	if low {
+		size = kit.SizeSm
+		if paired {
+			legend = charts.LegendTop
+		}
+	}
 	return design.Bars(ctx, charts.BarOpts{
-		Common: kit.Common{AriaLabel: kit.Lit(shown.Title)}, DataToggle: table, Labels: rx.Const(labels), Series: rx.Const(series),
+		Common: kit.Common{AriaLabel: kit.Lit(shown.Title), Size: size}, Legend: legend, DataToggle: table, Labels: rx.Const(labels), Series: rx.Const(series),
 		FormatValue: func(value float64) string { return plottedText(ctx, shown.Points, value) },
 	})
 }
@@ -94,6 +102,11 @@ func plot(value *studio.Value) float64 {
 	return plotHundredths(value.Hundredths)
 }
 
+// roomier goes before a label. The axis has room for as many average characters as a label has, and "%"
+// and the digits of a short amount are wider than those. The word joiner takes no room itself
+// (monstercameron/GoWebFrameWidgets#277, mended from v0.21.0 on).
+const roomier = "\u2060"
+
 // plottedText writes a number on the scale of a chart the way the figure itself is written.
 func plottedText(ctx context.Context, points []studio.Point, value float64) string {
 	for _, point := range points {
@@ -103,11 +116,9 @@ func plottedText(ctx context.Context, points []studio.Point, value float64) stri
 		switch point.Value.Kind {
 		case studio.Amount:
 			code := point.Value.Money.Currency
-			return design.AmountText(money.New(currency.MinorFromMajor(value, code), code))
+			return roomier + design.AmountText(money.New(currency.MinorFromMajor(value, code), code))
 		case studio.Percent:
-			// The axis has room for as many characters as a label has, and "%" is wider than one. The
-			// word joiner takes no room itself (monstercameron/GoWebFrameWidgets#277).
-			return "\u2060" + i18n.T(ctx, "web.studio.percent", i18n.Str("number", decimalText(ctx, value)))
+			return roomier + i18n.T(ctx, "web.studio.percent", i18n.Str("number", decimalText(ctx, value)))
 		}
 		return decimalText(ctx, value)
 	}

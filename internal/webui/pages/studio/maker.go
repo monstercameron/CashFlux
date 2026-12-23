@@ -44,14 +44,18 @@ func (p *page) maker(ctx context.Context) h.Node {
 
 // tileNames leads from one tile to the next.
 func (p *page) tileNames(ctx context.Context) h.Node {
-	return design.Load(ctx, design.LoadOpts[studio.Page]{Data: p.tiles, Lines: 6, View: func(ctx context.Context, made rx.Getter[studio.Page]) h.Node {
+	made := design.Read(ctx, func(ctx context.Context) (studio.TileList, error) { return p.Made.Tiles(ctx, studio.TilesQuery{}) })
+	return design.Load(ctx, design.LoadOpts[studio.TileList]{Data: made, Lines: 6, View: func(ctx context.Context, made rx.Getter[studio.TileList]) h.Node {
 		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.view.tiles"), Title: kit.Msg("web.studio.view.tiles"), Limit: 12, Rows: func(t *rx.Track) []design.Row {
-			tiles, open := made(t).Tiles, p.at(t).edit
-			rows := make([]design.Row, len(tiles))
-			for i, tile := range tiles {
-				rows[i] = design.Row{ID: tile.ID, Title: tile.Title, Href: changeTile(tile.ID).href()}
-				if tile.ID == open {
-					rows[i].Detail = i18n.T(ctx, "web.studio.isOpen")
+			open := p.at(t).edit
+			var rows []design.Row
+			for _, board := range made(t).Boards {
+				for _, tile := range board.Tiles {
+					row := design.Row{ID: tile.ID, Title: tile.Title, Href: changeTile(tile.ID).href()}
+					if tile.ID == open {
+						row.Detail = i18n.T(ctx, "web.studio.isOpen")
+					}
+					rows = append(rows, row)
 				}
 			}
 			return rows
@@ -63,7 +67,7 @@ func (p *page) tileNames(ctx context.Context) h.Node {
 func (p *page) canvas(ctx context.Context, draft *rx.Signal[studio.Draft]) h.Node {
 	return h.Key(func(t *rx.Track) string { return draft.Get(t).ID }, func(ctx context.Context, id string) h.Node {
 		if id == "" {
-			return h.Fragment()
+			return widgets.Panel(ctx, widgets.PanelOpts{Body: func(ctx context.Context) h.Node { return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 6}) }})
 		}
 		rested := rx.NewEqual(draft.Peek(), func(a, b studio.Draft) bool { return reflect.DeepEqual(a, b) })
 		rest := rx.Debounce(ctx, restBeforeTrying, func() { rested.Set(draft.Peek()) })

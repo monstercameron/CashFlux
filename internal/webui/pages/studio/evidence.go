@@ -44,7 +44,7 @@ func (s source) evidence(ctx context.Context, shown studio.Shown) h.Node {
 	case studio.Records:
 		add(true, func(ctx context.Context) h.Node { return recordRows(ctx, shown) })
 	case studio.Chart:
-		add(true, func(ctx context.Context) h.Node { return chart(ctx, shown, s.area != nil) })
+		add(true, func(ctx context.Context) h.Node { return chart(ctx, shown, s.area != nil, s.short) })
 	case studio.Note:
 		add(true, func(ctx context.Context) h.Node { return note(ctx, shown.Text) })
 	case studio.Table:
@@ -59,7 +59,7 @@ func (s source) evidence(ctx context.Context, shown studio.Shown) h.Node {
 	for _, part := range shown.Parts {
 		add(true, func(ctx context.Context) h.Node { return s.evidence(ctx, part) })
 	}
-	add(shown.More > 0, quiet(i18n.Plural(ctx, "web.studio.tile.more", float64(shown.More), i18n.Int("count", shown.More))))
+	add(shown.More > 0, quiet(i18n.Plural(ctx, "web.studio.tile.more", float64(shown.More))))
 	add(len(shown.Missing) > 0, quiet(missingText(ctx, shown)))
 	key, href := linkOf(shown.Link)
 	add(href != "" && !s.short, func(ctx context.Context) h.Node {

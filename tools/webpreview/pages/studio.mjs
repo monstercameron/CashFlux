@@ -92,6 +92,15 @@ const misfits = (page) => page.evaluate(() => {
     return true;
   };
   const scrolls = (e) => { for (let at = e; at && at !== root; at = at.parentElement) if (/auto|scroll/.test(getComputedStyle(at).overflowX) && at.scrollWidth > at.clientWidth + 1) return true; return false; };
+  // A tile shows on a phone only what fits. The rest lies beside it, where nobody sees it.
+  const beside = (e, r) => {
+    for (let at = e; at && at !== root; at = at.parentElement) {
+      if (!/clip|hidden/.test(getComputedStyle(at).overflowX)) continue;
+      const box = at.getBoundingClientRect();
+      if (r.left >= box.right - 1 || r.right <= box.left + 1) return true;
+    }
+    return false;
+  };
   const words = [];
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   while (walk.nextNode()) {
@@ -101,7 +110,7 @@ const misfits = (page) => page.evaluate(() => {
     range.selectNodeContents(node);
     // A line box is higher than its letters.
     for (const r of range.getClientRects()) {
-      if (r.width < 2 || r.height < 2) continue;
+      if (r.width < 2 || r.height < 2 || beside(e, r)) continue;
       if (r.right > wide + 1 || r.left < -1) wrong.push(`"${text}" leaves the window`);
       words.push({ node, text, left: r.left, right: r.right, top: r.top + r.height * 0.25, bottom: r.bottom - r.height * 0.2 });
     }
@@ -171,6 +180,13 @@ const rules = async (page) => {
   if (violations.length) return violations.map((v) => `${v.id}: ${v.nodes[0].html.slice(0, 160)}`).join("; ");
 };
 
+// Each part has a browser window of its own, so three of them go side by side. What is measured in
+// milliseconds goes alone, afterwards.
+const parts = [];
+const together = async () => {
+  await Promise.all([1, 2, 3].map(async () => { while (parts.length) await parts.shift()(); }));
+};
+
 const views = [
   { name: "tiles", address: "/studio", says: ["Start from a finished tile", "Change and keep it", "A tile is one thing to look at"] },
   { name: "figures", address: "/studio?view=figures", says: ["Look up any figure", "what it leaves out"] },
@@ -183,7 +199,7 @@ const views = [
   { name: "maker", address: "/studio?edit=new&from=daily", says: ["Save tile", "Show it on"] },
 ];
 for (const [width, height] of [[360, 740], [768, 1024], [1280, 900]]) {
-  for (const scheme of ["light", "dark"]) {
+  for (const scheme of ["light", "dark"]) parts.push(async () => {
     const page = await open(width, height, { scheme, address: "/studio" });
     for (const view of views) {
       const at = `${width} ${scheme} ${view.name}:`;
@@ -202,10 +218,10 @@ for (const [width, height] of [[360, 740], [768, 1024], [1280, 900]]) {
       await tall(page, `${view.name}-${width}-${scheme}`);
     }
     await page.close();
-  }
+  });
 }
 
-for (const [name, width, size] of [["320 wide", 320, "100%"], ["letters of 200 %", 360, "200%"]]) {
+for (const [name, width, size] of [["320 wide", 320, "100%"], ["letters of 200 %", 360, "200%"]]) parts.push(async () => {
   const page = await open(width, 640, { address: "/studio" });
   for (const view of views) {
     await step(page, `${name}: ${view.name} fits`, async () => {
@@ -217,10 +233,10 @@ for (const [name, width, size] of [["320 wide", 320, "100%"], ["letters of 200 %
     await tall(page, `${view.name}-${width}-${size.replace("%", "")}`);
   }
   await page.close();
-}
+});
 
 // From a finished tile to one's own and back, by finger and by mouse.
-for (const [name, width, height] of [["touch", 360, 740], ["mouse", 1280, 900]]) {
+for (const [name, width, height] of [["touch", 360, 740], ["mouse", 1280, 900]]) parts.push(async () => {
   const page = await open(width, height, { address: "/studio" });
   const before = await tiles(page);
   await step(page, `${name}: look at the finished tiles`, async () => {
@@ -274,6 +290,90 @@ for (const [name, width, height] of [["touch", 360, 740], ["mouse", 1280, 900]])
     await undo(page);
     await go(page, "/studio?view=pages");
     if ((await main(page)).includes("Garden plans")) return "the page is still there after Undo";
+  });
+  await page.close();
+});
+
+// The wall: a tile opens wherever it is pressed, and people find one again.
+for (const [name, width, height] of [["touch", 360, 740], ["mouse", 1280, 900]]) parts.push(async () => {
+  const page = await open(width, height, { address: "/studio" });
+  await step(page, `${name}: press a tile on the wall, and come back to it`, async () => {
+    const tile = page.locator("[data-tile]").filter({ hasText: "Net worth" }).first();
+    await tile.scrollIntoViewIfNeeded();
+    await settled(page);
+    // Its last line, away from the name. The space below a tile is not the tile.
+    const box = await tile.locator("[data-opens]").boundingBox(), at = [box.x + box.width / 2, box.y + box.height - 6];
+    await (width < 1000 ? page.touchscreen.tap(...at) : page.mouse.click(...at));
+    await until("whether the tile is open", async () => new URL(page.url()).searchParams.has("edit"), true);
+    await page.goBack();
+    await page.getByText("Start from a finished tile").waitFor();
+  });
+  await step(page, `${name}: the wall comes first, and is as wide as the page`, async () => {
+    await go(page, "/studio");
+    return page.evaluate(() => {
+      const tile = document.querySelector("[data-tile]"), main = document.querySelector("main");
+      const samples = [...main.querySelectorAll("h2")].find((h) => h.innerText === "Start from a finished tile");
+      if (samples.getBoundingClientRect().top < tile.getBoundingClientRect().top) return "the finished tiles stand above the wall";
+      const right = (e) => Math.round(e.getBoundingClientRect().right), edge = right(main.querySelector('[role="tablist"]'));
+      const chain = [];
+      for (let e = tile.closest("ul"); e && e !== main; e = e.parentElement) chain.push(`${e.tagName} ${e.className} ends at ${right(e)}`);
+      if (Math.abs(right(tile.closest("ul")) - edge) > 1) return `the board does not end at ${edge}: ${chain.join(" < ")}`;
+    });
+  });
+  await step(page, `${name}: find a tile by its name, open it, and be back at what was found`, async () => {
+    await go(page, "/studio");
+    const all = await page.locator("[data-tile]").count();
+    await page.getByRole("searchbox").first().fill("shop");
+    await until("the address", async () => new URL(page.url()).searchParams.get("q"), "shop");
+    await settled(page);
+    const found = await page.locator("[data-tile]").count();
+    if (!found || found >= all) return `${found} of ${all} tiles are called shop`;
+    await snap(page, `found-${width}`);
+    await go(page, "/studio?kind=chart");
+    const charts = await page.locator("[data-tile]").count();
+    if (!charts || charts >= all) return `${charts} of ${all} tiles are charts`;
+  });
+  await step(page, `${name}: a list of names, which the device remembers`, async () => {
+    await go(page, "/studio");
+    await press(page, page.getByRole("button", { name: "List", exact: true }));
+    await until("how many tiles are drawn", () => page.locator("[data-tile]").count(), 0);
+    await settled(page);
+    await tall(page, `list-${width}`);
+    await go(page, "/studio");
+    if (await page.locator("[data-tile]").count()) return "the choice is forgotten";
+    await press(page, page.getByRole("button", { name: "Wall", exact: true }));
+    await page.locator("[data-tile]").first().waitFor();
+  });
+  await page.close();
+});
+
+await together();
+
+// How soon the wall is there, coming from another page, so that loading the app does not count, and
+// whether the page ever stands still while somebody looks through it.
+for (const [name, width, height] of [["phone", 360, 740], ["computer", 1280, 900]]) {
+  const page = await open(width, height, { address: "/help", motion: true });
+  await step(page, `speed, ${name}: the first tiles within 300 ms, no pause over 100 ms`, async () => {
+    // The link of the menu, because any other one would load the app again. On a phone the menu opens first.
+    const way = page.locator('a[href="/studio"]:visible').first();
+    if (!(await way.count())) await press(page, page.locator("body *:not(main *)").getByRole("button", { name: "More", exact: true }).last());
+    await way.waitFor();
+    await settled(page);
+    const took = await page.evaluate(() => new Promise((done) => {
+      window.pauses = [];
+      new PerformanceObserver((list) => { for (const e of list.getEntries()) window.pauses.push(Math.round(e.duration)); }).observe({ type: "longtask" });
+      const link = [...document.querySelectorAll('a[href="/studio"]')].find((a) => a.checkVisibility()), from = performance.now();
+      const drawn = () => [...document.querySelectorAll("[data-tile]")].some((tile) => tile.innerText.length > (tile.querySelector("h2, h3")?.innerText.length ?? 0) + 8);
+      const watch = () => (drawn() || performance.now() - from > 20000 ? done(Math.round(performance.now() - from)) : requestAnimationFrame(watch));
+      link.click();
+      watch();
+    }));
+    const opening = await page.evaluate(() => window.pauses.splice(0));
+    for (let i = 0; i < 40; i++) { await page.mouse.wheel(0, 300); await page.waitForTimeout(120); }
+    const looking = await page.evaluate(() => window.pauses);
+    const says = `first tile after ${took} ms, pauses while opening ${opening.join(", ") || "none"}, while looking through ${looking.join(", ") || "none"}`;
+    console.log("     ", name, says);
+    if (took > 300 || [...opening, ...looking].some((ms) => ms > 100)) return says;
   });
   await page.close();
 }

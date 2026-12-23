@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: MIT
+
+package studio
+
+import (
+	"context"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel/studio"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// wall shows the tiles themselves, because a tile is known by how it looks: a board for each board
+// they stand on. A tile is worked out and drawn when it comes near the window.
+func (p *page) wall(ctx context.Context, found rx.Getter[studio.TileList]) h.Node {
+	board := func(t *rx.Track, id string) studio.BoardTiles {
+		for _, one := range found(t).Boards {
+			if one.Place.ID == id {
+				return one
+			}
+		}
+		return studio.BoardTiles{}
+	}
+	places := func(t *rx.Track) []string {
+		var out []string
+		for _, one := range found(t).Boards {
+			out = append(out, one.Place.ID)
+		}
+		return out
+	}
+	return h.Div(ds.ColStack, h.ForSlice(places, func(id string) string { return id }, nil, func(ctx context.Context, item rx.Read[string], _ rx.Read[int]) h.Node {
+		place := item.Peek()
+		return design.Board(ctx, design.BoardOpts{
+			Title: kit.Fn(func(t *rx.Track) string { return boardTitle(ctx, board(t, place).Place) }),
+			Count: func(t *rx.Track) int { return len(board(t, place).Tiles) },
+			Near:  true, Short: true,
+			Tiles: func(t *rx.Track) []design.Placed {
+				tiles := board(t, place).Tiles
+				out := make([]design.Placed, len(tiles))
+				for i, tile := range tiles {
+					out[i] = design.Placed{ID: tile.ID, Size: sizeOnWall(tile), Lines: roomFor(tile.Kind)}
+				}
+				return out
+			},
+			Tile: func(ctx context.Context, id string) design.Tile {
+				return p.onWall(ctx, func(t *rx.Track) studio.TileRow {
+					for _, tile := range board(t, place).Tiles {
+						if tile.ID == id {
+							return tile
+						}
+					}
+					return studio.TileRow{}
+				}, found(rx.Untracked()).CanEdit)
+			},
+		})
+	}))
+}
+
+// boardTitle is the head of the tiles of one board: "On Side hustle".
+func boardTitle(ctx context.Context, place studio.Place) string {
+	if place.ID == "" {
+		return i18n.T(ctx, "web.studio.onNone")
+	}
+	return i18n.T(ctx, "web.studio.onOne", i18n.Str("place", placeName(ctx, place)))
+}
+
+// sizeOnWall gives a small tile its size and every other one half the wall, however wide it is on its
+// board: people look for a tile here, they do not read it.
+func sizeOnWall(tile studio.TileRow) design.TileSize {
+	if tile.Width == studio.Small {
+		return design.TileSmall
+	}
+	return design.TileHalf
+}
+
+// roomFor is about how many lines a tile of this kind will take, so that little moves when it is drawn.
+func roomFor(kind studio.Kind) int {
+	switch kind {
+	case studio.Figure:
+		return 2
+	case studio.Chart, studio.Picture:
+		return 10
+	}
+	return 7
+}
+
+// onWall is one tile of the wall. All of it leads to its form.
+func (p *page) onWall(ctx context.Context, row rx.Getter[studio.TileRow], canEdit bool) design.Tile {
+	first := row(rx.Untracked())
+	tile := design.Tile{
+		Title: kit.Fn(func(t *rx.Track) string { return row(t).Title }), Open: changeTile(first.ID).href(),
+		Body: func(ctx context.Context) h.Node {
+			data := design.Read(ctx, func(ctx context.Context) (studio.Shown, error) { return p.Made.Tile(ctx, first.ID, studio.View{}) })
+			return stacked(ctx,
+				func(ctx context.Context) h.Node {
+					return design.Load(ctx, design.LoadOpts[studio.Shown]{Data: data, Lines: roomFor(first.Kind), View: p.small})
+				},
+				func(ctx context.Context) h.Node {
+					also := func(t *rx.Track) string { return alsoText(ctx, row(t).Places) }
+					return h.If(func(t *rx.Track) bool { return also(t) != "" }, func(context.Context) h.Node { return h.P(ds.Muted, h.Text(also)) })
+				})
+		},
+	}
+	if canEdit {
+		tile.Menu = p.tileMenu(first.ID)
+	}
+	return tile
+}
+
+// small is what a tile shows on the wall.
+func (p *page) small(ctx context.Context, now rx.Getter[studio.Shown]) h.Node {
+	return h.Key(func(t *rx.Track) string { return shape(now(t)) }, func(ctx context.Context, _ string) h.Node {
+		shown := now(rx.Untracked())
+		// What fails says why in its own place.
+		if nothing := emptyText(ctx, shown, false); nothing != nil {
+			return h.P(nothing.Title.Node(ctx))
+		}
+		look := source{picture: p.Picture, short: true}.still(ctx, brief(shown))
+		return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{look.sentence, look.body}})
+	})
+}
+
+// mostSample is how many rows, paragraphs or parts of a tile the wall shows.
+const mostSample = 3
+
+// wideTable is how many columns make the rows of a table so high that one less of them fits.
+const wideTable = 5
+
+// brief is what a tile shows without what does not fit in a small picture of it. What is left out is
+// counted.
+func brief(shown studio.Shown) studio.Shown {
+	if left := len(shown.Rows) - mostSample; left > 0 {
+		shown.Rows, shown.More = shown.Rows[:mostSample], shown.More+left
+	}
+	most := mostSample
+	if len(shown.File.Columns) >= wideTable {
+		most--
+	}
+	if len(shown.File.Cells) > most {
+		shown.File.Cells, shown.More = shown.File.Cells[:most], shown.File.Count-most
+	}
+	shown.Text = shown.Text[:min(len(shown.Text), mostSample)]
+	parts := make([]studio.Shown, min(len(shown.Parts), mostSample))
+	for i := range parts {
+		parts[i] = brief(shown.Parts[i])
+	}
+	shown.Parts = parts
+	return shown
+}

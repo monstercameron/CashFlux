@@ -19,6 +19,7 @@ const (
 	fromKey   = "from"
 	figureKey = "figure"
 	placeKey  = "on"
+	kindKey   = "kind"
 )
 
 // The views. The first one is not in the address.
@@ -36,8 +37,9 @@ type address struct {
 	open, edit string
 	// from, figure and place are what a new record starts with.
 	from, figure, place string
-	// search is what the figures were searched for, so that it is still there when a drawer closes.
-	search string
+	// search and kind are what the tiles or the figures were looked through for, so that it is still
+	// there when a drawer closes.
+	search, kind string
 }
 
 func at(rc *router.Context) rx.Getter[address] {
@@ -45,7 +47,7 @@ func at(rc *router.Context) rx.Getter[address] {
 }
 
 func read(word func(string) string) address {
-	out := address{view: word(viewKey), open: word(design.OpenKey), edit: word(editKey), from: word(fromKey), figure: word(figureKey), place: word(placeKey), search: word(design.SearchKey)}
+	out := address{view: word(viewKey), open: word(design.OpenKey), edit: word(editKey), from: word(fromKey), figure: word(figureKey), place: word(placeKey), search: word(design.SearchKey), kind: word(kindKey)}
 	if out.view == "" {
 		out.view = tilesView
 	}
@@ -57,17 +59,17 @@ func (a address) making() bool { return a.view == tilesView && a.edit != "" }
 
 // drawer names what stands beside the page, for the drawer, which only knows words.
 func (a address) drawer() string {
-	if a.making() || a.open == "" && a.edit == "" {
+	if a.making() || a.open == "" && a.edit == "" || a.open == "filters" { // the filters have a drawer of their own
 		return ""
 	}
-	a.search = "" // it is about the list
+	a.search, a.kind = "", "" // they are about the list
 	return a.words().Encode()
 }
 
 func (a address) words() url.Values {
 	out := url.Values{}
 	for word, value := range map[string]string{
-		viewKey: a.view, design.OpenKey: a.open, editKey: a.edit, fromKey: a.from, figureKey: a.figure, placeKey: a.place, design.SearchKey: a.search,
+		viewKey: a.view, design.OpenKey: a.open, editKey: a.edit, fromKey: a.from, figureKey: a.figure, placeKey: a.place, design.SearchKey: a.search, kindKey: a.kind,
 	} {
 		if value != "" && (word != viewKey || value != tilesView) {
 			out.Set(word, value)
@@ -101,5 +103,8 @@ func (p *page) goTo(to address) { p.rc.Navigate(to.href(), router.WithScroll(fal
 // close leaves the drawer or the maker and stays in the view.
 func (p *page) close() {
 	now := p.at(rx.Untracked())
-	p.goTo(address{view: now.view, search: now.search})
+	if now.making() {
+		now = p.looked.Peek()
+	}
+	p.goTo(address{view: now.view, search: now.search, kind: now.kind})
 }

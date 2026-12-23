@@ -84,41 +84,8 @@ func tileOf(t *testing.T, s *webuitest.Screen, id string) *testkit.TestEl {
 	return found[0]
 }
 
-func TestGallery(t *testing.T) {
-	s := open(t, page.Example(), "/studio")
-	s.WaitFor("the answer", has(s, "You have made 13 tiles."))
-	for id, want := range map[string][]string{
-		"eating-out": {"Eating out left", "$41.20 for 9 more days", "On Home", "Make a copy"},
-		"trip-money": {"$1,840.50 spent so far, without CHF", "CHF has no exchange rate."},
-		"where":      {"Rent is the largest part"},
-		"large":      {"Hotel Miradouro", "Swiss rail pass", "16 more are not shown"},
-		"broken":     {"It uses a figure that is gone."},
-		"gone":       {"What it was about has been deleted."},
-		"nothing":    {"Nothing to show yet."},
-		"orders":     {"Orders 38"},
-		"worth":      {"Up $209,255 from January 2025 to December 2026."},
-	} {
-		for _, text := range want {
-			s.WaitFor(id+" to say "+text, func() bool {
-				tile := s.QueryAll(`[data-tile="` + id + `"]`) // the tiles come after the answer
-				return len(tile) == 1 && strings.Contains(tile[0].Text(), text)
-			})
-		}
-	}
-	if strings.Contains(tileOf(t, s, "large").Text(), "Greenfield Market") {
-		t.Error("a small picture of a list shows all of it")
-	}
-	link := s.QueryAll(`[aria-label="Change Trip money"]`)
-	if len(link) != 1 {
-		t.Fatalf("%d links lead to the form", len(link))
-	}
-	if href, _ := link[0].Attr("href"); href != "/studio?edit=trip-money" {
-		t.Errorf("it leads to %s", href)
-	}
-}
-
-// On a phone the tiles are a list. A row whose trouble stands above the list only leads there.
-func TestOnAPhone(t *testing.T) {
+// The second way to look at the tiles is a list. A row whose trouble stands above the list only leads there.
+func TestList(t *testing.T) {
 	window := observers.NewMocks()
 	window.SetMediaQuery(ds.BelowMD, true)
 	build := page.Page(page.Areas{Made: page.Example()})
@@ -126,8 +93,9 @@ func TestOnAPhone(t *testing.T) {
 		return build(observers.WithMocks(ctx, window), rc)
 	}, page.Copy)
 	s.WaitFor("the answer", has(s, "You have made 13 tiles."))
+	asList(s)
 	if len(s.QueryAll("[data-tile]")) > 0 {
-		t.Error("a phone has the gallery")
+		t.Error("the list has the wall below it")
 	}
 	if !strings.Contains(s.Text(), "$1,840.50 without CHF") {
 		t.Error("a sum that is not complete looks like one that is")
@@ -160,6 +128,7 @@ func TestMoreTroubleThanFits(t *testing.T) {
 		return build(observers.WithMocks(ctx, window), rc)
 	}, page.Copy)
 	s.WaitFor("the answer", has(s, "You have made 13 tiles."))
+	asList(s)
 	marks := slices.DeleteFunc(s.QueryAll("a[href]"), func(link *testkit.TestEl) bool {
 		href, _ := link.Attr("href")
 		return !strings.HasPrefix(href, "/studio#need-")

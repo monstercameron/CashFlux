@@ -9,7 +9,9 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/storage"
 
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -18,38 +20,95 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// tileList is every tile the household has made: a gallery where there is room for pictures, because a
-// tile is known by how it looks, and a list on a phone.
+// The ways to look at the household's tiles. The device remembers the last one.
+const (
+	asWall = "wall"
+	asList = "list"
+)
+
+// manyTiles is from how many on people look for a tile instead of just seeing it.
+const manyTiles = 12
+
+// tileList is every tile the household has made: as a wall of the tiles themselves or as a list, with
+// a search when there are many.
 func (p *page) tileList(ctx context.Context) h.Node {
-	return design.Load(ctx, design.LoadOpts[studio.Page]{
-		Data: p.tiles, Lines: 6,
-		Empty:     func(made studio.Page) bool { return len(made.Tiles) == 0 },
+	remembered := storage.LocalSignal(ctx, "cashflux.studio.tiles", asWall)
+	way := rx.New(remembered.Peek())
+	asked := func(t *rx.Track) studio.TilesQuery {
+		now := p.at(t)
+		return studio.TilesQuery{Search: now.search, Kind: studio.Kind(now.kind), Values: way.Get(t) == asList}
+	}
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		if now := p.at(t); !now.making() {
+			p.looked.Set(address{view: tilesView, search: now.search, kind: now.kind})
+		}
+	})
+	found := design.ReadBy(ctx, asked, p.Made.Tiles)
+	return design.Load(ctx, design.LoadOpts[studio.TileList]{
+		Data: found, Lines: 6,
+		Empty:     func(all studio.TileList) bool { return all.Total == 0 },
 		EmptyView: &widgets.EmptyOpts{Title: kit.Msg("web.studio.empty.tiles"), Text: kit.Msg("web.studio.empty.tiles.text"), HeadingLevel: 2, Compact: true},
-		View: func(ctx context.Context, made rx.Getter[studio.Page]) h.Node {
-			return h.IfElse(p.phone,
-				func(ctx context.Context) h.Node { return p.tileRows(ctx, made) },
-				func(ctx context.Context) h.Node { return p.gallery(ctx, made) })
+		View: func(ctx context.Context, all rx.Getter[studio.TileList]) h.Node {
+			none := func(t *rx.Track) bool { return all(t).Count == 0 }
+			return stacked(ctx,
+				func(ctx context.Context) h.Node { return p.tileTools(ctx, all, way, remembered.Set) },
+				func(ctx context.Context) h.Node {
+					return h.IfElse(none, func(ctx context.Context) h.Node { return h.P(ds.Muted, kit.Msg("web.studio.tiles.none").Node(ctx)) },
+						func(ctx context.Context) h.Node {
+							return h.IfElse(func(t *rx.Track) bool { return way.Get(t) == asList },
+								func(ctx context.Context) h.Node { return p.tileRows(ctx, all) },
+								func(ctx context.Context) h.Node { return p.wall(ctx, all) })
+						})
+				})
 		},
 	})
 }
 
-func (p *page) tileRows(ctx context.Context, made rx.Getter[studio.Page]) h.Node {
-	return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.view.tiles"), Rows: func(t *rx.Track) []design.Row {
-		now := made(t)
-		above := needsOf(now, tilesView)
+// tileTools finds one of many tiles, and changes between the two ways to look at them.
+func (p *page) tileTools(ctx context.Context, all rx.Getter[studio.TileList], way *rx.Signal[string], remember func(string)) h.Node {
+	many := func(t *rx.Track) bool { return all(t).Total >= manyTiles }
+	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Between: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+		func(context.Context) h.Node {
+			return h.If(many, func(ctx context.Context) h.Node {
+				return design.Filters(ctx, p.rc, design.FiltersOpts{Search: kit.Msg("web.studio.tiles.search"), KeepSearch: true, Filters: []design.Filter{{
+					ID: kindKey, Label: kit.Msg("web.studio.tiles.kind"), Options: func(t *rx.Track) []kit.Option {
+						return append([]kit.Option{{Label: kit.Msg("web.studio.tiles.kind.any")}}, options("web.studio.kind.", all(t).Kinds...)...)
+					},
+				}}})
+			})
+		},
+		func(ctx context.Context) h.Node {
+			return kit.Segmented(ctx, kit.SegmentedOpts{
+				Common: kit.Common{ID: "look"}, Label: kit.Msg("web.studio.tiles.look"), Value: way, OnChange: remember,
+				Options: options("web.studio.tiles.", asWall, asList),
+			})
+		},
+	}})
+}
+
+// tileRows are the names of the tiles with what they show, under the same heads as on the wall.
+func (p *page) tileRows(ctx context.Context, all rx.Getter[studio.TileList]) h.Node {
+	return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.view.tiles"), Groups: func(t *rx.Track) []design.Group {
+		now := all(t)
+		made, _ := p.tiles.Get(t)
+		above := needsOf(made, tilesView)
 		above = above[:min(len(above), mostNeeds)]
-		rows := make([]design.Row, len(now.Tiles))
-		for i, tile := range now.Tiles {
-			rows[i] = p.tileRow(ctx, tile, now.CanEdit)
-			switch {
-			case tile.Trouble == nil:
-			case slices.ContainsFunc(above, func(trouble studio.Trouble) bool { return !trouble.Figure && trouble.ID == tile.ID }):
-				rows[i].Actions = []widgets.Action{leadsToNeed(ctx, tile)}
-			default:
-				rows[i].Note, rows[i].NoteTone = troubleShort(ctx, *tile.Trouble), design.Watch
+		groups := make([]design.Group, len(now.Boards))
+		for i, board := range now.Boards {
+			groups[i] = design.Group{ID: "on-" + board.Place.ID, Title: boardTitle(ctx, board.Place), Count: len(board.Tiles)}
+			for _, tile := range board.Tiles {
+				row := p.tileRow(ctx, tile, now.CanEdit)
+				switch {
+				case tile.Trouble == nil:
+				case slices.ContainsFunc(above, func(trouble studio.Trouble) bool { return !trouble.Figure && trouble.ID == tile.ID }):
+					row.Actions = []widgets.Action{leadsToNeed(ctx, tile)}
+				default:
+					row.Note, row.NoteTone = troubleShort(ctx, *tile.Trouble), design.Watch
+				}
+				groups[i].Rows = append(groups[i].Rows, row)
 			}
 		}
-		return rows
+		return groups
 	}})
 }
 
@@ -64,18 +123,26 @@ func leadsToNeed(ctx context.Context, tile studio.TileRow) widgets.Action {
 func (p *page) tileRow(ctx context.Context, tile studio.TileRow, canEdit bool) design.Row {
 	row := design.Row{
 		ID: tile.ID, Title: tile.Title, Href: changeTile(tile.ID).href(),
-		Facts: []design.Fact{{Text: i18n.T(ctx, "web.studio.kind."+string(tile.Kind))}, {Text: placesText(ctx, tile.Places)}},
+		Facts: []design.Fact{{Text: i18n.T(ctx, "web.studio.kind."+string(tile.Kind))}},
+	}
+	if also := alsoText(ctx, tile.Places); also != "" {
+		row.Facts = append(row.Facts, design.Fact{Text: also})
 	}
 	if tile.Value != nil {
 		row.Reading = sumText(ctx, *tile.Value, tile.Missing)
 	}
 	if canEdit {
-		row.Menu = []widgets.MenuEntry{
-			{ID: "copy", Label: kit.Msg("web.studio.copy"), OnSelect: func() { p.goTo(newTile(tile.ID)) }},
-			{ID: "delete", Label: kit.Msg("web.studio.delete"), OnSelect: func() { p.removeTile(tile.ID) }},
-		}
+		row.Menu = p.tileMenu(tile.ID)
 	}
 	return row
+}
+
+// tileMenu is what can be done with a tile without opening it.
+func (p *page) tileMenu(id string) []widgets.MenuEntry {
+	return []widgets.MenuEntry{
+		{ID: "copy", Label: kit.Msg("web.studio.copy"), OnSelect: func() { p.goTo(newTile(id)) }},
+		{ID: "delete", Label: kit.Msg("web.studio.delete"), OnSelect: func() { p.removeTile(id) }},
+	}
 }
 
 func (p *page) removeTile(id string) {
@@ -85,19 +152,19 @@ func (p *page) removeTile(id string) {
 	})
 }
 
-// placesText says on which boards a tile stands: "On Home and Side hustle".
-func placesText(ctx context.Context, places []studio.Place) string {
-	if len(places) == 0 {
-		return i18n.T(ctx, "web.studio.onNone")
+// alsoText names the boards a tile stands on besides the one it is listed under, or is empty.
+func alsoText(ctx context.Context, places []studio.Place) string {
+	if len(places) < 2 {
+		return ""
 	}
-	first := i18n.Str("place", placeName(ctx, places[0]))
+	first := i18n.Str("place", placeName(ctx, places[1]))
 	switch len(places) {
-	case 1:
-		return i18n.T(ctx, "web.studio.onOne", first)
 	case 2:
-		return i18n.T(ctx, "web.studio.onTwo", first, i18n.Str("other", placeName(ctx, places[1])))
+		return i18n.T(ctx, "web.studio.alsoOne", first)
+	case 3:
+		return i18n.T(ctx, "web.studio.alsoTwo", first, i18n.Str("other", placeName(ctx, places[2])))
 	}
-	return i18n.T(ctx, "web.studio.onMany", first, i18n.Int("count", len(places)-1))
+	return i18n.T(ctx, "web.studio.alsoMany", first, i18n.Int("count", len(places)-2))
 }
 
 func placeName(ctx context.Context, place studio.Place) string {
