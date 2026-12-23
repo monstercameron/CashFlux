@@ -1,0 +1,107 @@
+name: Test websync3
+
+on:
+  push:
+    branches:
+      - test/kernel-l-websync
+
+jobs:
+  vet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Vet native and wasm
+        run: |
+          go vet ./internal/websync ./internal/device ./internal/lock ./internal/keep ./internal/syncengine ./cmd/cashflux-web
+          GOOS=js GOARCH=wasm go vet ./cmd/cashflux-web
+
+  test-websync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Test internal/websync (-race)
+        run: go test -v -race -count=1 -timeout=5m ./internal/websync
+
+  test-device:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Test internal/device (full + -race on sync/AI tests)
+        run: |
+          go test -count=1 -timeout=10m ./internal/device
+          go test -v -race -count=1 -timeout=5m -run 'TestKeepSyncCopies|TestIsBare|TestSaveWritesUnsent|TestNoRequestLeaves' ./internal/device
+
+  test-lock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Test internal/lock (-race)
+        run: go test -v -race -count=1 -timeout=5m ./internal/lock
+
+  test-cashflux-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Test cmd/cashflux-web (-race)
+        run: go test -v -race -count=1 -timeout=120s ./cmd/cashflux-web
+
+  test-keep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Test internal/keep
+        run: go test -count=1 -timeout=10m ./internal/keep
+
+  test-syncengine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Test internal/syncengine (-race)
+        run: go test -race -count=1 -timeout=8m ./internal/syncengine
+
+  kernelgate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Kernel gates (-quick)
+        run: go run ./tools/kernelgate -quick
