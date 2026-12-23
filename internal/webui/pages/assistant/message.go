@@ -114,7 +114,7 @@ func (p *page) draw(ctx context.Context, id string) h.Node {
 		if m.By == assistant.ByPerson {
 			return h.P(ds.Prose, h.T(m.Text))
 		}
-		return h.Div(ds.ColTight, p.drawAnswer(ctx, m, now), p.drawNeeds(ctx, m), p.drawProposal(ctx, m))
+		return h.Div(ds.ColTight, p.drawAnswer(ctx, m, now), drawNone(ctx, m), p.drawNeeds(ctx, m), p.drawProposal(ctx, m))
 	})
 }
 
@@ -135,6 +135,25 @@ func (p *page) drawAnswer(ctx context.Context, m assistant.Message, now rx.Gette
 		parts = append(parts, say(ctx, fact, p.talk.Peek().Today).Nodes(ctx))
 	}
 	return h.P(parts...)
+}
+
+// starts are the pages where somebody begins with what an answer says there is none of.
+var starts = map[assistant.FactKind]struct {
+	label string
+	owner assistant.Owner
+}{
+	assistant.SayNoBudgets: {"web.assistant.none.budgets", assistant.OfBudgets},
+	assistant.SayNoGoals:   {"web.assistant.none.goals", assistant.OfGoals},
+}
+
+// drawNone leads to the page that has nothing yet, when the answer is that there is nothing.
+func drawNone(ctx context.Context, m assistant.Message) h.Node {
+	for _, fact := range m.Says {
+		if start, known := starts[fact.Kind]; known {
+			return h.Div(kit.Link(ctx, kit.LinkOpts{Label: kit.Msg(start.label), Href: places[start.owner].path}))
+		}
+	}
+	return h.Fragment()
 }
 
 // drawNeeds offers the service where the device has no answer, or where an answer needs to see more. An

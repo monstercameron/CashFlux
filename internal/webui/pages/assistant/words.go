@@ -5,6 +5,7 @@ package assistant
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -32,6 +33,12 @@ var counted = []assistant.FactKind{
 // dated are the facts about a month that can also be about now, which is without a day.
 var dated = []assistant.FactKind{assistant.StartAfford, assistant.SayAfford, assistant.SayNotAfford}
 
+// single are the facts about one payment. It can be without a name.
+var single = []assistant.FactKind{assistant.SayLargest, assistant.SayPaid, assistant.SayReceived, assistant.FigurePayment}
+
+// bands are how Health calls a score.
+var bands = []string{"excellent", "good", "fair", "weak", "critical"}
+
 // say returns the sentence for a fact, with its amount in bold.
 func say(ctx context.Context, f assistant.Fact, today time.Time) design.Sentence {
 	day := func(d time.Time) string {
@@ -44,13 +51,17 @@ func say(ctx context.Context, f assistant.Fact, today time.Time) design.Sentence
 	switch {
 	case strings.HasPrefix(string(f.Kind), "found.") && f.Name == "" && f.Kind != assistant.FoundUnsorted:
 		key, plural = key+".several", true
-	case f.Name == "" && (f.Kind == assistant.SaySpent || f.Kind == assistant.SaySpentNothing || f.Kind == assistant.FigureSpent):
+	case f.Name == "" && (f.Kind == assistant.SaySpent || f.Kind == assistant.SaySpentNothing || f.Kind == assistant.SayMost || f.Kind == assistant.FigureSpent):
 		key += ".all"
 	case f.Kind == assistant.ChangeCategory && f.Was == "":
 		key += ".first"
 	case f.Day.IsZero() && slices.Contains(dated, f.Kind):
 		key += ".now"
-	case f.Kind == assistant.ChangeTask && f.Day.IsZero():
+	case f.Name == "" && slices.Contains(single, f.Kind):
+		key += ".unnamed"
+	case f.Kind == assistant.SayHealth && slices.Contains(bands, f.Other):
+		key += "." + f.Other
+	case (f.Kind == assistant.ChangeTask || f.Kind == assistant.SayNoHealth) && f.Day.IsZero():
 		key += ".open"
 	}
 	parts := []design.Part{
@@ -62,7 +73,7 @@ func say(ctx context.Context, f assistant.Fact, today time.Time) design.Sentence
 	if plural {
 		return design.SayCount(key, f.Count, parts...)
 	}
-	return design.Say(key, parts...)
+	return design.Say(key, append(parts, design.Word("count", strconv.Itoa(f.Count)))...)
 }
 
 func monthOf(d time.Time) string {

@@ -464,20 +464,85 @@ func TestSentencesOfTheKernel(t *testing.T) {
 		"Yes. After paying $900 now there would still be $20 to spend until Mar 31": {Kind: assistant.SayAfford, Amount: usd(90000), Than: usd(2000), Until: march},
 		"No. To pay $900 in May 2026, $20 is missing.":                              {Kind: assistant.SayNotAfford, Amount: usd(90000), Than: usd(2000), Day: may},
 		"Not now. To pay $900, $20 is missing until Mar 31":                         {Kind: assistant.SayNotAfford, Amount: usd(90000), Than: usd(2000), Until: march},
-		"It fits in May 2026.":                                 {Kind: assistant.SayAffordBy, Amount: usd(90000), Day: may},
-		"Until then there is no usual month to go by.":         {Kind: assistant.SayNoPace, Day: may},
-		"With its part every month it is reached in May 2026.": {Kind: assistant.SayGoalBy, Day: may},
-		"Can we afford $900?":                                  {Kind: assistant.StartAfford, Amount: usd(90000)},
-		"2 bills that are late":                                {Kind: assistant.FigureLate, Count: 2},
-		"1 subscription, a month":                              {Kind: assistant.FigureSubscriptions, Count: 1},
-		"Set aside for goals":                                  {Kind: assistant.FigureAside},
-		"Shared out, still to be moved":                        {Kind: assistant.FigurePlanned},
-		"Left to spend after paying $900":                      {Kind: assistant.FigureAfter, Amount: usd(90000)},
+		"It fits in May 2026.":                                            {Kind: assistant.SayAffordBy, Amount: usd(90000), Day: may},
+		"Until then there is no usual month to go by.":                    {Kind: assistant.SayNoPace, Day: may},
+		"With its part every month it is reached in May 2026.":            {Kind: assistant.SayGoalBy, Day: may},
+		"Can we afford $900?":                                             {Kind: assistant.StartAfford, Amount: usd(90000)},
+		"2 bills that are late":                                           {Kind: assistant.FigureLate, Count: 2},
+		"1 subscription, a month":                                         {Kind: assistant.FigureSubscriptions, Count: 1},
+		"Set aside for goals":                                             {Kind: assistant.FigureAside},
+		"Shared out, still to be moved":                                   {Kind: assistant.FigurePlanned},
+		"Left to spend after paying $900":                                 {Kind: assistant.FigureAfter, Amount: usd(90000)},
+		"You own $900 and owe $20.":                                       {Kind: assistant.SayMadeOf, Amount: usd(90000), Than: usd(2000)},
+		"Most went to Food: $900.":                                        {Kind: assistant.SayMost, Name: "Food", Amount: usd(90000), Day: march, Until: may},
+		"Most went to payments without a category: $900.":                 {Kind: assistant.SayMost, Amount: usd(90000), Day: march, Until: may},
+		"The budget Trip still needs $20 until May 1.":                    {Kind: assistant.SayBudgetShort, Name: "Trip", Amount: usd(2000), Until: may},
+		"The budget Trip has all it needs: $20 is set aside.":             {Kind: assistant.SayBudgetMet, Name: "Trip", Amount: usd(2000)},
+		"At the end of Mar 31, $20 was left of the budget Food.":          {Kind: assistant.SayBudgetWas, Name: "Food", Amount: usd(2000), Day: march},
+		"At the end of Mar 31, the budget Food was $20 over.":             {Kind: assistant.SayBudgetWasOver, Name: "Food", Amount: usd(2000), Day: march},
+		"At the end of Mar 31, the budget Trip still needed $20.":         {Kind: assistant.SayBudgetWasShort, Name: "Trip", Amount: usd(2000), Day: march},
+		"the budget Trip had all it needed: $20 was set aside.":           {Kind: assistant.SayBudgetWasMet, Name: "Trip", Amount: usd(2000), Day: march},
+		"There are no figures for March 2026.":                            {Kind: assistant.SayNoFigures, Day: march},
+		"You have no budgets yet.":                                        {Kind: assistant.SayNoBudgets},
+		"You have no goals yet.":                                          {Kind: assistant.SayNoGoals},
+		"Trip has $20. It has no target yet.":                             {Kind: assistant.SayGoalOpen, Name: "Trip", Amount: usd(2000)},
+		"The largest payment was Landlord, $900, Mar 31.":                 {Kind: assistant.SayLargest, Name: "Landlord", Amount: usd(90000), Day: march},
+		"The largest payment was $900, Mar 31.":                           {Kind: assistant.SayLargest, Amount: usd(90000), Day: march},
+		"You spent $900 in all from Mar 31 to May 1.":                     {Kind: assistant.SayOutOf, Amount: usd(90000), Day: march, Until: may},
+		"You paid CHF\u00a09: Bakery, Mar 31.":                            {Kind: assistant.SayPaid, Name: "Bakery", Amount: money.New(900, "CHF"), Day: march},
+		"You paid $9, Mar 31.":                                            {Kind: assistant.SayPaid, Amount: usd(900), Day: march},
+		"You got $9: Aunt, Mar 31.":                                       {Kind: assistant.SayReceived, Name: "Aunt", Amount: usd(900), Day: march},
+		"You got $9, Mar 31.":                                             {Kind: assistant.SayReceived, Amount: usd(900), Day: march},
+		"Your money health is 82 out of 100, and that is excellent.":      {Kind: assistant.SayHealth, Count: 82, Other: "excellent"},
+		"Your money health is 70 out of 100, and that is good.":           {Kind: assistant.SayHealth, Count: 70, Other: "good"},
+		"Your money health is 55 out of 100, and that is fair.":           {Kind: assistant.SayHealth, Count: 55, Other: "fair"},
+		"Your money health is 40 out of 100, and that is low.":            {Kind: assistant.SayHealth, Count: 40, Other: "weak"},
+		"Your money health is 0 out of 100, and that is very low.":        {Kind: assistant.SayHealth, Other: "critical"},
+		"Your money health is 82 out of 100.":                             {Kind: assistant.SayHealth, Count: 82, Other: "splendid"},
+		"There will be one from May 1 on.":                                {Kind: assistant.SayNoHealth, Day: may},
+		"no score for your money health yet, because there is too little": {Kind: assistant.SayNoHealth},
+		"Payment, Mar 31":                                                 {Kind: assistant.FigurePayment, Day: march},
 	} {
 		s := open(t, &watched{API: page.Example(), talk: func(c *assistant.Conversation) {
 			c.Messages = []assistant.Message{{ID: "m", By: assistant.ByDevice, State: assistant.Done, Says: []assistant.Fact{fact}}}
 		}}, "/assistant?open=food")
 		s.WaitFor(want, has(s, want))
+	}
+}
+
+// explained is the example with figures of a test's own behind each answer.
+type explained struct {
+	assistant.API
+	figures []assistant.Figure
+}
+
+func (e explained) Explain(ctx context.Context, id string) (assistant.Explanation, error) {
+	out, err := e.API.Explain(ctx, id)
+	out.Figures = e.figures
+	return out, err
+}
+
+// Where there are no budgets or goals the answer leads to their page.
+func TestAnAnswerAboutNothing(t *testing.T) {
+	for kind, want := range map[assistant.FactKind][2]string{assistant.SayNoBudgets: {"Go to Budgets", "/budgets"}, assistant.SayNoGoals: {"Go to Goals", "/goals"}} {
+		s := open(t, &watched{API: page.Example(), talk: func(c *assistant.Conversation) {
+			c.Messages = []assistant.Message{{ID: "m", By: assistant.ByDevice, State: assistant.Done, Says: []assistant.Fact{{Kind: kind}}}}
+		}}, "/assistant?open=food")
+		if href, _ := s.Find("link", want[0]).Attr("href"); href != want[1] {
+			t.Errorf("%s leads to %q", kind, href)
+		}
+	}
+}
+
+// A payment behind an answer opens that payment, not a category.
+func TestAPaymentBehindAnAnswer(t *testing.T) {
+	day := time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
+	s := open(t, explained{page.Example(), []assistant.Figure{{
+		Says: assistant.Fact{Kind: assistant.FigurePayment, Name: "Landlord", Day: day}, Total: kernel.Total{Amount: money.New(90000, "USD")},
+		Owner: assistant.OfTransactions, ID: "rent-12", From: day, To: day,
+	}}}, "/assistant?open=food&why=food-2")
+	if href, _ := s.Find("link", "Landlord, Dec 2").Attr("href"); href != "/transactions?open=rent-12" {
+		t.Errorf("it leads to %q", href)
 	}
 }
 

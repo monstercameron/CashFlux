@@ -194,6 +194,8 @@ var viewText = map[string]string{
 	"web.assistant.of.accounts":       "Accounts",
 	"web.assistant.of.bills":          "Bills",
 	"web.assistant.of.budgets":        "Budgets",
+	"web.assistant.none.budgets":      "Go to Budgets",
+	"web.assistant.none.goals":        "Go to Goals",
 	"web.assistant.of.goals":          "Goals",
 	"web.assistant.of.worth":          "Net worth",
 	"web.assistant.of.planning":       "Planning",

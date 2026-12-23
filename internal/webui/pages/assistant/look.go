@@ -128,13 +128,13 @@ var places = map[assistant.Owner]struct{ label, path string }{
 func figureHref(f assistant.Figure) string {
 	query := url.Values{}
 	word := design.OpenKey
-	if f.Owner == assistant.OfTransactions {
+	if f.Owner == assistant.OfTransactions && f.Says.Kind != assistant.FigurePayment {
 		word = "category"
 	}
 	if f.ID != "" {
 		query.Set(word, f.ID)
 	}
-	if !f.From.IsZero() {
+	if !f.From.IsZero() && f.Says.Kind != assistant.FigurePayment { // the payment itself opens
 		query.Set("from", f.From.Format(time.DateOnly))
 		query.Set("to", f.To.Format(time.DateOnly))
 	}
