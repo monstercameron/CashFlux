@@ -119,7 +119,7 @@ func boardTiles(ctx context.Context, o BoardOpts, name h.Item) h.Node {
 		func(ctx context.Context) h.Node {
 			heights := rx.NewEqual(map[string]int{}, maps.Equal[map[string]int])
 			free := func(columns int) rx.Getter[[]int] {
-				return rx.NewMemoEqual(ctx, slices.Equal[[]int], func(t *rx.Track) []int { return freeBelow(o.Tiles(t), heights.Get(t), columns) }).Get
+				return rx.NewMemoEqual(ctx, slices.Equal[[]int], func(t *rx.Track) []int { return fillBelow(o.Tiles(t), heights.Get(t), columns) }).Get
 			}
 			free2, free4 := free(2), free(4)
 			return h.Div(boardStyle.Sheet(), h.Ul(boardGrid.Sheet(), name, keepTileFocus(ctx, o.Tiles),
@@ -201,19 +201,24 @@ func ranges(tiles []Placed, columns int) []columnRange {
 	return out
 }
 
-// freeBelow says how many rows are free between each tile and the next one below it, or the end of
-// the board. It puts the tiles where the browser does, each as high up as it fits. While a height is
-// missing nothing is free.
-func freeBelow(tiles []Placed, heights map[string]int, columns int) []int {
+// mostlyFull is how much a tile may take of what is free below it: a quarter of its height. That closes
+// a small step between neighbours. More would make a short tile a tall one that is half empty, and the
+// room below it stays open instead.
+const mostlyFull = 4
+
+// fillBelow says how many rows each tile takes of what is free between it and the next one below it, or
+// the end of the board. It puts the tiles where the browser does, each as high up as it fits. While a
+// height is missing no tile takes any.
+func fillBelow(tiles []Placed, heights map[string]int, columns int) []int {
 	type area struct {
 		columnRange
 		top, bottom int
 	}
-	free, laid, end := make([]int, len(tiles)), make([]area, 0, len(tiles)), 0
+	fill, laid, end := make([]int, len(tiles)), make([]area, 0, len(tiles)), 0
 	for i, where := range ranges(tiles, columns) {
 		height, known := heights[tiles[i].ID]
 		if !known {
-			return free
+			return fill
 		}
 		a := area{columnRange: where, bottom: height}
 		for moved := true; moved; {
@@ -233,9 +238,11 @@ func freeBelow(tiles []Placed, heights map[string]int, columns int) []int {
 				next = min(next, other.top)
 			}
 		}
-		free[i] = next - a.bottom
+		if free := next - a.bottom; free*mostlyFull <= a.bottom-a.top {
+			fill[i] = free
+		}
 	}
-	return free
+	return fill
 }
 
 // spans says how many of the columns each tile takes.
