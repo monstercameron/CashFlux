@@ -98,11 +98,7 @@ func monthAnswer(ctx context.Context, now assistant.Insights) []design.Sentence 
 }
 
 func costAnswer(now assistant.Automations) []design.Sentence {
-	service := design.Word("service", now.Service.Name)
 	out := []design.Sentence{design.Say("web.assistant.auto.none")}
-	if now.On > 0 {
-		out[0] = design.SayCount("web.assistant.auto.some", now.On, service)
-	}
 	cost := design.Figure("amount", design.AmountText(now.Cost.Total), design.Plain)
 	if limit := now.Service.Limit; limit != nil {
 		return append(out, design.Say("web.assistant.auto.costOf", cost, design.Word("limit", design.AmountText(*limit))))

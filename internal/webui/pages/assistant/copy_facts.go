@@ -9,13 +9,13 @@ var shareText = map[string]string{
 	"web.assistant.share.none":   "Stays on this device",
 	"web.assistant.share.totals": "Sends totals to {service}",
 	"web.assistant.share.detail": "Sends payments and shops to {service}",
-	"web.assistant.share.change": "Change",
+	"web.assistant.share.change": "Change what it may see",
 
 	"web.assistant.send":        "Send to {service}",
 	"web.assistant.send.title":  "What is sent",
 	"web.assistant.send.says":   "This cannot be answered on this device. {service} can, with your own key.",
 	"web.assistant.send.server": "This cannot be answered on this device. Your CashFlux server can ask {service}.",
-	"web.assistant.send.helper": "This runs by itself. Each time it sends this to {service}.",
+	"web.assistant.send.helper": "When this runs by itself, it sends this to {service} each time.",
 	"web.assistant.send.lasts":  "This holds for this conversation until you change it. Nothing is sent before your next question.",
 	"web.assistant.send.see":    "What it may see",
 	"web.assistant.send.totals": "Totals only",
@@ -49,7 +49,6 @@ var shareCounts = map[string]i18n.PluralForms{
 	"web.assistant.item.rules":      {One: "{count} rule", Other: "{count} rules"},
 
 	"web.assistant.changed.by":   {One: "{count} purchase explains most of it.", Other: "{count} purchases explain most of it."},
-	"web.assistant.auto.some":    {One: "{count} helper sends data to {service} by itself.", Other: "{count} helpers send data to {service} by themselves."},
 	"web.assistant.checks.count": {One: "{on} of {count} on", Other: "{on} of {count} on"},
 	"web.assistant.use.count":    {One: "{count} request", Other: "{count} requests"},
 	"web.assistant.cost.unknown": {One: "{count} request without a known price is not in the total.", Other: "{count} requests without a known price are not in the total."},

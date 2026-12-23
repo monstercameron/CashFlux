@@ -32,20 +32,34 @@ func (p *page) conversation(ctx context.Context, id string) (talk, error) {
 	return talk{id: id, Conversation: now}, err
 }
 
-// conversationView is one conversation with the question box under it.
+// conversationView is one conversation, beside the list of all of them where there is room.
 func (p *page) conversationView(ctx context.Context) h.Node {
-	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
-		func(ctx context.Context) h.Node {
-			return h.Div(kit.Link(ctx, kit.LinkOpts{Label: kit.Msg("web.assistant.all"), Href: "/assistant"}))
+	return design.Workbench(ctx, design.WorkbenchOpts{
+		Open: p.isOpen, Back: kit.Msg("web.assistant.all"), Close: func() { p.goTo(design.OpenKey, "") }, CanvasLabel: kit.Msg("web.assistant.talk"),
+		List: func(ctx context.Context) h.Node {
+			return design.Load(ctx, design.LoadOpts[assistant.Page]{Data: p.start, Lines: 6, View: p.talks})
 		},
-		func(ctx context.Context) h.Node {
-			return design.Load(ctx, design.LoadOpts[talk]{Data: p.talk, Lines: 6, View: func(ctx context.Context, now rx.Getter[talk]) h.Node {
-				return h.IfElse(func(t *rx.Track) bool { return now(t).gone }, func(ctx context.Context) h.Node {
-					return design.Gone(ctx, func() { p.goTo(design.OpenKey, "") })
-				}, func(ctx context.Context) h.Node { return p.question(ctx, "web.assistant.ask.send") })
-			}})
+		Canvas: func(ctx context.Context) h.Node {
+			return h.Key(rx.At(p.rc.Query, design.OpenKey), func(ctx context.Context, _ string) h.Node {
+				return design.Load(ctx, design.LoadOpts[talk]{Data: p.talk, Lines: 6, View: func(ctx context.Context, now rx.Getter[talk]) h.Node {
+					return h.IfElse(func(t *rx.Track) bool { return now(t).gone }, func(ctx context.Context) h.Node {
+						return design.Gone(ctx, func() { p.goTo(design.OpenKey, "") })
+					}, p.transcript)
+				}})
+			})
 		},
-	}})
+	})
+}
+
+// transcript is the messages with the question box under them. The page scrolls, and the box stays in
+// sight at its lower edge.
+func (p *page) transcript(ctx context.Context) h.Node {
+	o := p.box(ctx, "web.assistant.ask.send")
+	o.Layout, o.Placeholder = widgets.ConversationPage, kit.Msg("web.assistant.ask.more")
+	o.Messages, o.LatestLabel = p.messages(ctx), kit.Msg("web.assistant.ask.latest")
+	o.RetryLabel, o.OnRetry = kit.Msg("web.assistant.again"), func(id string) { p.again(ctx, p.questionBefore(id)) }
+	o.CancelLabel, o.OnCancel = kit.Msg("web.assistant.ask.stop"), p.halt
+	return widgets.Conversation(ctx, o)
 }
 
 // more are the actions on the open conversation.
@@ -55,6 +69,9 @@ func (p *page) more(ctx context.Context, t *rx.Track) []widgets.MenuEntry {
 		return nil
 	}
 	out := []widgets.MenuEntry{{ID: "download", Label: kit.Msg("web.assistant.download"), OnSelect: func() { p.download(ctx) }}}
+	if p.canShare(t) {
+		out = append(out, widgets.MenuEntry{ID: "share", Label: kit.Msg("web.assistant.share.change"), OnSelect: p.changeShare})
+	}
 	if now.CanEdit {
 		out = append([]widgets.MenuEntry{{ID: "rename", Label: kit.Msg("web.assistant.rename"), OnSelect: func() { p.goTo(editKey, now.ID) }}}, out...)
 		out = append(out, widgets.MenuEntry{ID: "remove", Label: kit.Msg("web.assistant.remove"), Tone: widgets.ToneDanger, OnSelect: p.remove})

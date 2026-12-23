@@ -11,6 +11,7 @@ package assistant
 
 import (
 	"context"
+	"maps"
 	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -43,11 +44,12 @@ type page struct {
 	means *rx.Signal[*assistant.Fact]
 	// replaces is the question that is being changed.
 	replaces *rx.Signal[string]
-	box      *h.ElRef
+	// around holds the question box and the list, for the keys that go there.
+	around *h.ElRef
 	// coming is the answer that is on its way.
 	coming *rx.Signal[coming]
-	// unfolded are the lists somebody asked to see all of.
-	unfolded *rx.Signal[map[string]bool]
+	// folds are the groups and rows somebody opened or closed.
+	folds *rx.Signal[map[string]bool]
 
 	mu   sync.Mutex
 	stop context.CancelFunc
@@ -65,16 +67,16 @@ func Page(area assistant.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		p := &page{
 			area: area, rc: rc, do: design.NewCommand(ctx), asking: design.NewCommand(ctx),
-			draft: rx.New(""), means: rx.New[*assistant.Fact](nil), replaces: rx.New(""), box: &h.ElRef{},
-			coming: rx.New(coming{}), unfolded: rx.NewEqual(map[string]bool{}, nil),
+			draft: rx.New(""), means: rx.New[*assistant.Fact](nil), replaces: rx.New(""), around: &h.ElRef{},
+			coming: rx.New(coming{}), folds: rx.NewEqual(map[string]bool{}, maps.Equal),
 		}
 		p.load(ctx)
 		rx.OnCleanup(ctx, p.halt) // leaving the page stops the answer
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{
 				Keys: map[string]func(){
-					design.KeyAdd:    func() { p.box.Find("textarea").Focus() },
-					design.KeySearch: func() { p.box.Find("input[type=search]").Focus() },
+					design.KeyAdd:    func() { p.around.Find("textarea").Focus() },
+					design.KeySearch: func() { p.around.Find("input[type=search]").Focus() },
 				},
 				Title:    kit.Fn(func(t *rx.Track) string { return p.title(ctx, t) }),
 				Main:     &widgets.Action{ID: "new", Label: kit.Msg("web.assistant.new"), OnClick: func() { p.goTo(design.OpenKey, "") }},
@@ -82,7 +84,7 @@ func Page(area assistant.API) router.PageFunc {
 				MoreFn:   func(t *rx.Track) []widgets.MenuEntry { return p.more(ctx, t) },
 				ViewOnly: func(t *rx.Track) bool { s, ok := p.start.Get(t); return ok && !s.CanEdit },
 				Opening:  func(t *rx.Track) *design.Opening { return p.opening(ctx, t) },
-				Body:     p.body,
+				Body:     func(ctx context.Context) h.Node { return h.Div(h.Ref(p.around), p.body(ctx)) },
 			}),
 			p.drawer(ctx),
 		)
@@ -156,4 +158,18 @@ func (p *page) body(ctx context.Context) h.Node {
 			},
 		})
 	})
+}
+
+// folded reports whether a group or a row hides what is in it. first is how it begins.
+func (p *page) folded(t *rx.Track, id string, first bool) bool {
+	if folded, chosen := p.folds.Get(t)[id]; chosen {
+		return folded
+	}
+	return first
+}
+
+func (p *page) fold(id string, folded bool) {
+	next := maps.Clone(p.folds.Peek())
+	next[id] = folded
+	p.folds.Set(next)
 }

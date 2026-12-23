@@ -119,8 +119,8 @@ func exampleInsights() assistant.Insights {
 		return assistant.Finding{ID: id, Says: assistant.Fact{Kind: assistant.FoundOldBalance, Name: name, Day: last}, Fix: assistant.FixConfirm, RecordID: id}
 	}
 	first := exampleDay(2026, 12, 1)
-	shift := func(id, name string, spent int64, compared assistant.Comparison, by int64, purchases int, missing ...string) assistant.Shift {
-		return assistant.Shift{ID: id, CategoryID: id, Name: name, Spent: kernel.Total{Amount: usd(spent), Missing: missing}, Compared: compared, Difference: usd(by), Purchases: purchases, From: first, To: exampleToday}
+	shift := func(id, name string, spent int64, compared assistant.Comparison, by, usual int64, purchases int, missing ...string) assistant.Shift {
+		return assistant.Shift{ID: id, CategoryID: id, Name: name, Spent: kernel.Total{Amount: usd(spent), Missing: missing}, Compared: compared, Difference: usd(by), Usual: usd(usual), Purchases: purchases, From: first, To: exampleToday}
 	}
 	return assistant.Insights{
 		Today: exampleToday, CanEdit: true, Unchecked: []string{"CHF"},
@@ -135,8 +135,8 @@ func exampleInsights() assistant.Insights {
 			}},
 		},
 		Shifts: []assistant.Shift{
-			shift("eating", "Eating out", 41260, assistant.More, 12040, 2), shift("gifts", "Gifts", 23900, assistant.More, 9700, 1),
-			shift("car", "Car", 6110, assistant.Less, 8425, 0, "CHF"),
+			shift("eating", "Eating out", 41260, assistant.More, 12040, 29220, 2), shift("gifts", "Gifts", 23900, assistant.More, 9700, 14200, 1),
+			shift("car", "Car", 6110, assistant.Less, 8425, 14535, 0, "CHF"),
 		},
 		Habits: []assistant.Fact{{Kind: assistant.HabitWeekend, Amount: usd(3150)}},
 	}

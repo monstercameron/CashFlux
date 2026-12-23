@@ -25,18 +25,21 @@ const (
 	manyTalks = 10
 )
 
-// startView is what the page shows before a conversation is open: the question box, three
-// suggestions and the conversations.
+// startView is what the page shows before a conversation is open: the question box with three
+// suggestions, and the conversations beside it.
 func (p *page) startView(ctx context.Context) h.Node {
 	return design.Load(ctx, design.LoadOpts[assistant.Page]{
 		Data: p.start, Lines: 7,
 		Empty: func(s assistant.Page) bool { return s.Empty }, EmptyView: emptyView(),
 		View: func(ctx context.Context, now rx.Getter[assistant.Page]) h.Node {
-			return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
-				func(ctx context.Context) h.Node { return p.question(ctx, "web.assistant.ask") },
-				func(ctx context.Context) h.Node { return p.starters(ctx, now) },
-				func(ctx context.Context) h.Node { return p.talks(ctx, now) },
-			}})
+			begin := func(ctx context.Context) h.Node {
+				return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+					p.newQuestion, func(ctx context.Context) h.Node { return p.starters(ctx, now) },
+				}})
+			}
+			return h.IfElse(func(t *rx.Track) bool { return now(t).Total > 0 }, func(ctx context.Context) h.Node {
+				return design.Beside(ctx, begin, func(ctx context.Context) h.Node { return p.talks(ctx, now) })
+			}, begin)
 		},
 	})
 }
@@ -61,55 +64,33 @@ func (p *page) starters(ctx context.Context, now rx.Getter[assistant.Page]) h.No
 
 // talks are the conversations, the newest first.
 func (p *page) talks(ctx context.Context, now rx.Getter[assistant.Page]) h.Node {
-	return h.If(func(t *rx.Track) bool { return now(t).Total > 0 }, func(ctx context.Context) h.Node {
-		return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
-			func(ctx context.Context) h.Node {
-				return h.If(func(t *rx.Track) bool { return now(t).Total >= manyTalks }, p.search)
-			},
-			func(ctx context.Context) h.Node {
-				return h.IfElse(func(t *rx.Track) bool { return len(now(t).Conversations) > 0 }, func(ctx context.Context) h.Node {
-					return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.assistant.list"), Groups: func(t *rx.Track) []design.Group {
-						return []design.Group{p.talkGroup(ctx, t, now(t))}
-					}})
-				}, func(ctx context.Context) h.Node {
-					return quiet(func(t *rx.Track) string {
-						return i18n.T(ctx, "web.assistant.list.none", i18n.Str("words", p.rc.Query(t, wordsKey)))
-					})
+	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+		func(ctx context.Context) h.Node {
+			return h.If(func(t *rx.Track) bool { return now(t).Total >= manyTalks }, p.search)
+		},
+		func(ctx context.Context) h.Node {
+			return h.IfElse(func(t *rx.Track) bool { return len(now(t).Conversations) > 0 }, func(ctx context.Context) h.Node {
+				return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.assistant.list"), Limit: few, Groups: func(t *rx.Track) []design.Group {
+					return []design.Group{talkGroup(ctx, now(t))}
+				}})
+			}, func(ctx context.Context) h.Node {
+				return quiet(func(t *rx.Track) string {
+					return i18n.T(ctx, "web.assistant.list.none", i18n.Str("words", p.rc.Query(t, wordsKey)))
 				})
-			},
-		}})
-	})
+			})
+		},
+	}})
 }
 
-func (p *page) talkGroup(ctx context.Context, t *rx.Track, now assistant.Page) design.Group {
+func talkGroup(ctx context.Context, now assistant.Page) design.Group {
 	out := design.Group{ID: "talks", Title: i18n.T(ctx, "web.assistant.list")}
 	if now.Shared {
 		out.Note = i18n.T(ctx, "web.assistant.list.shared")
 	}
-	shown, more := p.first(ctx, t, out.ID, len(now.Conversations))
-	out.More = more
-	for _, line := range now.Conversations[:shown] {
+	for _, line := range now.Conversations {
 		out.Rows = append(out.Rows, design.Row{ID: line.ID, Title: titled(ctx, line.Title, line.Helper), Href: "?" + design.OpenKey + "=" + line.ID, Detail: line.Found, Reading: design.Day(ctx, line.At, now.Today)})
 	}
 	return out
-}
-
-// first says how many records of a list to show, and returns the way to the others.
-func (p *page) first(ctx context.Context, t *rx.Track, list string, all int) (int, *widgets.Action) {
-	if all <= few || p.unfolded.Get(t)[list] {
-		return all, nil
-	}
-	return few, &widgets.Action{ID: list + "-more", Label: kit.Lit(count(ctx, "web.assistant.list.more", all-few)), OnClick: func() { p.unfold(list, true) }}
-}
-
-func (p *page) unfold(id string, open bool) {
-	next := map[string]bool{id: open}
-	for other, was := range p.unfolded.Peek() {
-		if other != id {
-			next[other] = was
-		}
-	}
-	p.unfolded.Set(next)
 }
 
 func (p *page) search(ctx context.Context) h.Node {
@@ -122,28 +103,23 @@ func (p *page) search(ctx context.Context) h.Node {
 
 const searchPause = 300 * time.Millisecond
 
-// question is the box with the line that says what leaves the device.
-func (p *page) question(ctx context.Context, sendLabel string) h.Node {
-	return h.Div(ds.ColTight, h.Ref(p.box),
-		widgets.Conversation(ctx, widgets.ConversationOpts{
-			Common: kit.Common{ID: "question"}, Label: kit.Msg("web.assistant.ask.label"), Placeholder: kit.Msg("web.assistant.ask.placeholder"),
-			Messages: p.messages(ctx), Draft: p.draft, Busy: p.asking.IsBusy,
-			SendLabel: kit.Msg(sendLabel), LatestLabel: kit.Msg("web.assistant.ask.latest"),
-			RetryLabel: kit.Msg("web.assistant.again"), OnRetry: func(id string) { p.again(ctx, p.questionBefore(id)) },
-			OnSend: func(text string, _ []widgets.ConversationAttachment) { p.ask(ctx, text) },
-		}),
-		h.If(func(t *rx.Track) bool { return p.coming.Get(t).id != "" }, func(ctx context.Context) h.Node {
-			return h.Div(button(ctx, "stop", kit.Msg("web.assistant.ask.stop"), kit.Secondary, p.halt))
-		}),
-		h.If(func(t *rx.Track) bool { return p.replaces.Get(t) != "" && p.coming.Get(t).id == "" }, func(ctx context.Context) h.Node {
-			return h.Div(ds.RowWrap, h.Span(ds.Muted, kit.Msg("web.assistant.edit.says").Node(ctx)),
-				button(ctx, "edit-stop", kit.Msg("web.assistant.edit.stop"), kit.Ghost, func() { p.replaces.Set(""); p.draft.Set("") }))
-		}),
-		h.Div(ds.RowWrap, h.Span(ds.Muted, h.Text(func(t *rx.Track) string { return p.shareText(ctx, t) })),
-			h.If(p.canShare, func(ctx context.Context) h.Node {
-				return button(ctx, "share", kit.Msg("web.assistant.share.change"), kit.Ghost, func() { p.goTo(sendKey, p.rc.PeekQuery(design.OpenKey)) })
-			})),
-	)
+// newQuestion is the box that begins a conversation, with the line that says what leaves the device.
+func (p *page) newQuestion(ctx context.Context) h.Node {
+	return widgets.Conversation(ctx, p.box(ctx, "web.assistant.ask"))
+}
+
+// box is the question box of the start and of a conversation.
+func (p *page) box(ctx context.Context, sendLabel string) widgets.ConversationOpts {
+	return widgets.ConversationOpts{
+		Common: kit.Common{ID: "question", Description: kit.Fn(func(t *rx.Track) string {
+			if p.replaces.Get(t) != "" {
+				return i18n.T(ctx, "web.assistant.edit.says")
+			}
+			return p.shareText(ctx, t)
+		})},
+		Label: kit.Msg("web.assistant.ask.label"), Placeholder: kit.Msg("web.assistant.ask.placeholder"), Draft: p.draft, SendLabel: kit.Msg(sendLabel),
+		OnSubmit: func(text string, _ []widgets.ConversationAttachment) bool { return p.ask(ctx, text) },
+	}
 }
 
 // canShare reports that there is a conversation whose sharing can be chosen.
@@ -151,6 +127,9 @@ func (p *page) canShare(t *rx.Track) bool {
 	now, _ := p.talk.Get(t)
 	return p.isOpen(t) && now.ID != "" && now.Service.State == assistant.Ready
 }
+
+// changeShare opens the choice of what the service may see of the open conversation.
+func (p *page) changeShare() { p.goTo(sendKey, p.rc.PeekQuery(design.OpenKey)) }
 
 func (p *page) shareText(ctx context.Context, t *rx.Track) string {
 	now, _ := p.talk.Get(t)

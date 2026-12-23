@@ -52,11 +52,12 @@ func (p *page) suggest(ctx context.Context, fact assistant.Fact) {
 }
 
 // ask puts a question to the device. When only the service can answer it, the person is asked first,
-// unless the conversation allows it already.
-func (p *page) ask(ctx context.Context, text string) {
+// unless the conversation allows it already. It reports whether the question was taken: while an answer
+// is on its way it is not, and stays in the box.
+func (p *page) ask(ctx context.Context, text string) bool {
 	text = strings.TrimSpace(text)
-	if text == "" {
-		return
+	if text == "" || p.asking.IsBusy(rx.Untracked()) {
+		return false
 	}
 	q := assistant.Question{
 		ID: kernel.NewID(), AnswerID: kernel.NewID(), ConversationID: p.rc.PeekQuery(design.OpenKey), Text: text, Replaces: p.replaces.Peek(),
@@ -79,6 +80,7 @@ func (p *page) ask(ctx context.Context, text string) {
 		},
 		Then: func(kernel.Receipt) { p.answered(q, asked) },
 	})
+	return true
 }
 
 func (p *page) answered(q assistant.Question, asked assistant.Asked) {
@@ -104,7 +106,7 @@ func (p *page) again(ctx context.Context, id string) {
 func (p *page) edit(id string) {
 	p.replaces.Set(id)
 	p.draft.Set(p.message(rx.Untracked(), id).Text)
-	p.box.Find("textarea").Focus()
+	p.around.Find("textarea").Focus()
 }
 
 // send asks the service. It is called from the button of the drawer that shows what goes along, and

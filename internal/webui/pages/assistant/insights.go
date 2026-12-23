@@ -23,14 +23,14 @@ func (p *page) noticed(ctx context.Context) h.Node {
 		Data: p.insights, Lines: 8,
 		Empty: func(v assistant.Insights) bool { return v.Empty }, EmptyView: emptyView(),
 		View: func(ctx context.Context, now rx.Getter[assistant.Insights]) h.Node {
-			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.assistant.view.insights"), Groups: func(t *rx.Track) []design.Group {
+			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.assistant.view.insights"), Limit: few, OnFold: p.fold, Groups: func(t *rx.Track) []design.Group {
 				v := now(t)
 				if v.Today.IsZero() { // not asked for yet
 					return nil
 				}
 				groups := []design.Group{p.findings(ctx, t, v), p.shifts(ctx, t, v)}
 				if len(v.Habits) > 0 {
-					groups = append(groups, habits(ctx, v))
+					groups = append(groups, p.habits(ctx, t, v))
 				}
 				return groups
 			}})
@@ -40,36 +40,30 @@ func (p *page) noticed(ctx context.Context) h.Node {
 
 // findings are the unusual things, worst first. Several of one kind are one row that opens.
 func (p *page) findings(ctx context.Context, t *rx.Track, v assistant.Insights) design.Group {
-	out := design.Group{ID: "findings", Title: i18n.T(ctx, "web.assistant.look")}
+	out := design.Group{ID: "findings", Title: i18n.T(ctx, "web.assistant.look"), Folded: p.folded(t, "findings", false)}
 	if len(v.Findings) == 0 {
 		out.Note = i18n.T(ctx, "web.assistant.look.none")
 	}
-	shown, more := p.first(ctx, t, out.ID, len(v.Findings))
-	out.More = more
-	for _, finding := range v.Findings[:shown] {
-		open := p.unfolded.Get(t)[finding.ID]
-		out.Rows = append(out.Rows, p.finding(ctx, finding, v, open))
-		if open {
+	for _, finding := range v.Findings {
+		row := p.finding(ctx, finding, v)
+		if len(finding.Each) > 0 {
+			row.Folded, row.FoldLabel = p.folded(t, finding.ID, true), i18n.T(ctx, "web.assistant.look.each", i18n.Str("finding", row.Title))
 			for _, each := range finding.Each {
-				out.Rows = append(out.Rows, p.finding(ctx, each, v, false))
+				row.Rows = append(row.Rows, p.finding(ctx, each, v))
 			}
 		}
+		out.Rows = append(out.Rows, row)
 	}
 	return out
 }
 
-func (p *page) finding(ctx context.Context, f assistant.Finding, v assistant.Insights, open bool) design.Row {
+func (p *page) finding(ctx context.Context, f assistant.Finding, v assistant.Insights) design.Row {
 	row := design.Row{ID: f.ID, Title: said(ctx, f.Says, v.Today)}
 	if len(f.Each) > 0 {
-		label := kit.Msg("web.assistant.look.each")
-		if open {
-			label = kit.Msg("web.assistant.look.fewer")
-		}
-		row.Actions = []widgets.Action{{ID: "each", Label: label, Variant: kit.Ghost, OnClick: func() { p.unfold(f.ID, !open) }}}
-		return row
+		return row // what is below it has the buttons
 	}
 	if fix, known := fixes[f.Fix]; known {
-		row.Actions = append(row.Actions, widgets.Action{ID: "fix", Label: kit.Msg(fix.label), Variant: kit.Ghost, Href: fixHref(f)})
+		row.Actions = append(row.Actions, widgets.Action{ID: "fix", Label: kit.Msg(fix.label), Variant: kit.Outline, Href: fixHref(f)})
 	}
 	row.Actions = append(row.Actions, widgets.Action{
 		ID: "ask", Label: kit.Msg("web.assistant.ask"), Variant: kit.Ghost, Href: to("/assistant", aboutKey, assistant.AboutFinding+":"+f.ID),
@@ -85,18 +79,13 @@ func (p *page) finding(ctx context.Context, f assistant.Finding, v assistant.Ins
 
 // shifts are the categories away from their usual amount, the largest difference first.
 func (p *page) shifts(ctx context.Context, t *rx.Track, v assistant.Insights) design.Group {
-	out := design.Group{ID: "shifts", Title: i18n.T(ctx, "web.assistant.changed")}
-	shown, more := p.first(ctx, t, out.ID, len(v.Shifts))
-	out.More = more
-	for i, s := range v.Shifts[:shown] {
+	out := design.Group{ID: "shifts", Title: i18n.T(ctx, "web.assistant.changed"), Folded: p.folded(t, "shifts", false)}
+	for i, s := range v.Shifts {
 		detail := i18n.T(ctx, "web.assistant.changed."+string(s.Compared), i18n.Str("amount", design.AmountText(s.Difference)))
 		if s.Purchases > 0 {
 			detail += " " + count(ctx, "web.assistant.changed.by", s.Purchases)
 		}
-		row := design.Row{
-			ID: s.ID, Title: s.Name, Detail: detail, Total: &v.Shifts[i].Spent,
-			Href: figureHref(assistant.Figure{Owner: assistant.OfTransactions, ID: s.CategoryID, From: s.From, To: s.To}),
-		}
+		row := design.Row{ID: s.ID, Title: s.Name, Detail: detail, Total: &v.Shifts[i].Spent, Href: shiftHref(s)}
 		if v.CanEdit {
 			row.Menu, row.OnMenu = verdicts, p.judge(s.ID)
 		}
@@ -106,6 +95,11 @@ func (p *page) shifts(ctx context.Context, t *rx.Track, v assistant.Insights) de
 		out.Note = i18n.T(ctx, "web.assistant.changed.none")
 	}
 	return out
+}
+
+// shiftHref leads to the payments of a category in the days it is about.
+func shiftHref(s assistant.Shift) string {
+	return figureHref(assistant.Figure{Owner: assistant.OfTransactions, ID: s.CategoryID, From: s.From, To: s.To})
 }
 
 var verdicts = []widgets.MenuEntry{
@@ -121,8 +115,8 @@ func (p *page) judge(shiftID string) func(verdict string) {
 	}
 }
 
-func habits(ctx context.Context, v assistant.Insights) design.Group {
-	out := design.Group{ID: "habits", Title: i18n.T(ctx, "web.assistant.habits")}
+func (p *page) habits(ctx context.Context, t *rx.Track, v assistant.Insights) design.Group {
+	out := design.Group{ID: "habits", Title: i18n.T(ctx, "web.assistant.habits"), Folded: p.folded(t, "habits", false)}
 	for _, habit := range v.Habits {
 		out.Rows = append(out.Rows, design.Row{ID: string(habit.Kind), Title: said(ctx, habit, v.Today)})
 	}

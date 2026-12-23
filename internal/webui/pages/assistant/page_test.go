@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
@@ -120,12 +121,15 @@ func lacks(s *webuitest.Screen, text string) func() bool {
 	return func() bool { return !strings.Contains(s.Text(), text) }
 }
 
+// box is the field for a question. While a conversation is open its name is only heard.
+func box(s *webuitest.Screen) *testkit.TestEl { return s.Find("textbox", "Your question") }
+
 func TestStart(t *testing.T) {
 	s := open(t, page.Example(), "/assistant")
 	s.WaitFor("the worst finding", has(s, "7 things are worth a look. First: Netflix was charged 2 times, $15.49 each time."))
 	s.WaitFor("where a question goes", has(s, "Stays on this device"))
 	s.WaitFor("who can read along", has(s, "Everybody in the household can read these."))
-	s.Press("button", "Show 6 more")
+	s.Press("button", "6 more")
 	s.WaitFor("the oldest conversation", has(s, "School fees"))
 	if s.Title() != "Assistant" {
 		t.Errorf("title %q", s.Title())
@@ -238,7 +242,7 @@ func TestStopAndAskAgain(t *testing.T) {
 	s.WaitFor("the reason", has(s, "OpenAI did not answer. Your question is kept."))
 	s.Press("button", "Ask again")
 	s.Press("button", "Stop")
-	s.WaitFor("the end", func() bool { return len(s.QueryAll("#stop")) == 0 })
+	s.WaitFor("the end", has(s, "Response stopped"))
 	if has(s, "would save about $90 a month")() {
 		t.Error("it went on")
 	}
@@ -279,12 +283,13 @@ func TestAConversationWhileAIIsOff(t *testing.T) {
 func TestEditQuestion(t *testing.T) {
 	s := open(t, page.Example(), "/assistant?open=old-0")
 	s.WaitFor("the answer", has(s, "in cash and savings"))
-	s.Press("button", "More for this question")
+	s.Press("button", "More actions")
 	s.Press("menuitem", "Edit question")
-	if got := s.Field("Your question").Value(); got != "Kept answers" {
+	if got := box(s).Value(); got != "Kept answers" {
 		t.Errorf("the box holds %q", got)
 	}
-	s.Fill("Your question", "Which bills are due?")
+	s.User.Clear(box(s))
+	s.User.Type(box(s), "Which bills are due?")
 	s.Press("button", "Send")
 	s.WaitFor("the new answer", has(s, "3 bills are due"))
 	s.WaitFor("the old one to go", lacks(s, "in cash and savings"))
@@ -359,7 +364,7 @@ func TestInsights(t *testing.T) {
 			t.Errorf("paying goes to %q", href)
 		}
 	}
-	s.Press("button", "Show each")
+	s.Press("button", "Each of these: 3 balances need confirming.")
 	s.WaitFor("one of three", has(s, "The balance of Cash at home was last confirmed Oct 11."))
 }
 
@@ -375,15 +380,46 @@ func TestMonthSentences(t *testing.T) {
 	}
 }
 
+// isOn reports what the switch of a helper or a check shows.
+func isOn(s *webuitest.Screen, name string) func() bool {
+	return func() bool {
+		on, _ := s.Find("switch", name).Attr("aria-checked")
+		return on == "true"
+	}
+}
+
 func TestAutomations(t *testing.T) {
 	s := open(t, page.Example(), "/assistant?view=automations")
-	s.WaitFor("what sends", has(s, "1 helper sends data to OpenAI by itself. AI has cost $0.42 this month, of the $5 you allow."))
-	s.Press("button", "Switch on: Look back at the week")
-	s.WaitFor("what it would send", has(s, "This runs by itself. Each time it sends this to OpenAI."))
+	s.WaitFor("that nothing runs", has(s, "Nothing here sends anything by itself yet. AI has cost $0.42 this month, of the $5 you allow."))
+	s.Press("switch", "Look back at the week")
+	s.WaitFor("what it would send", has(s, "When this runs by itself, it sends this to OpenAI each time."))
 	s.Press("button", "Allow and switch on")
-	s.WaitFor("two senders", has(s, "2 helpers send data to OpenAI by themselves."))
-	s.Press("button", "Switch off: Look back at the week")
-	s.WaitFor("one sender", has(s, "1 helper sends data to OpenAI by itself."))
+	s.WaitFor("it to be on", isOn(s, "Look back at the week"))
+	s.Press("switch", "Look back at the week")
+	s.WaitFor("it to be off", func() bool { return !isOn(s, "Look back at the week")() })
+}
+
+// Where there is no room for the list beside a conversation, a button leads back to it.
+func TestBackToAllConversations(t *testing.T) {
+	s := open(t, page.Example(), "/assistant?open=food")
+	s.WaitFor("the answer", has(s, "more than from Oct 1 to Oct 30"))
+	s.Press("button", "All conversations")
+	s.WaitFor("the start", has(s, "What can we spend?"))
+	s.WaitFor("the conversation to close", lacks(s, "more than from Oct 1 to Oct 30"))
+}
+
+// A question that comes while an answer is on its way stays in the box.
+func TestOneQuestionAtATime(t *testing.T) {
+	s := open(t, &watched{API: page.Example(), hold: true}, "/assistant?open=failed")
+	s.Press("button", "Ask again")
+	s.WaitFor("the answer to begin", func() bool { return s.Find("button", "Stop") != nil })
+	s.User.Type(box(s), "Which bills are due?")
+	s.Press("button", "Send")
+	s.Flush()
+	if got := box(s).Value(); got != "Which bills are due?" {
+		t.Errorf("the box holds %q", got)
+	}
+	s.Press("button", "Stop")
 }
 
 func TestQuestionFromAnotherPage(t *testing.T) {
