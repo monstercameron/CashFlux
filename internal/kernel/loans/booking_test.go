@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/loans"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/reviewqueue"
 )
 
 func usd(amount int64) money.Money { return money.New(amount, "USD") }
@@ -143,6 +144,62 @@ func TestThePersonsChoicesStay(t *testing.T) {
 	change(t, f, nil, june)
 	change(t, f, pays("p3", "car", on(6, 15), 50_00))
 	expect(t, f, "deleted by hand", map[string]int64{may: -98_00})
+}
+
+func TestInterestCopiesLatestFiledCategory(t *testing.T) {
+	const july, august = "loan-interest-car-2026-07", "loan-interest-car-2026-08"
+	f := household(t, carLoan())
+	f.Clock.Set(on(8, 20))
+	kerneltest.Seed(t, f, kernel.Categories,
+		domain.Category{ID: "interest", Name: "Interest", Kind: domain.KindExpense},
+		domain.Category{ID: "auto-interest", Name: "Car interest", Kind: domain.KindExpense})
+	byID := func(id string) domain.Transaction {
+		t.Helper()
+		for _, row := range kerneltest.All(t, f, kernel.Transactions) {
+			if row.ID == id {
+				return row
+			}
+		}
+		t.Fatalf("missing transaction %q", id)
+		return domain.Transaction{}
+	}
+	waiting := func() int {
+		return reviewqueue.CountOpen(kerneltest.All(t, f, kernel.Transactions), nil, f.Clock.Now())
+	}
+
+	// First interest entry waits without a category.
+	change(t, f, pays("p1", "car", on(5, 5), 620_00))
+	mayRow := byID(may)
+	if mayRow.CategoryID != "" || !reviewqueue.Needs(mayRow) || reviewqueue.ReasonFor(mayRow) != reviewqueue.ReasonUncategorized || waiting() != 1 {
+		t.Fatalf("first entry: %+v, waiting=%d", mayRow, waiting())
+	}
+
+	// Second entry also waits; filing only the older of the two still gives the next entry that category.
+	change(t, f, pays("p2", "car", on(6, 5), 620_00))
+	juneRow := byID(june)
+	if juneRow.CategoryID != "" || !reviewqueue.Needs(juneRow) || waiting() != 2 {
+		t.Fatalf("second entry: %+v, waiting=%d", juneRow, waiting())
+	}
+	mayRow.CategoryID, mayRow.Reviewed = "interest", true
+	change(t, f, []domain.Transaction{mayRow})
+	if waiting() != 1 {
+		t.Fatalf("after filing older entry: waiting=%d, want 1", waiting())
+	}
+
+	change(t, f, pays("p3", "car", on(7, 5), 620_00))
+	julyRow := byID(july)
+	if julyRow.CategoryID != "interest" || julyRow.Reviewed || reviewqueue.Needs(julyRow) || waiting() != 1 {
+		t.Fatalf("third entry after filing older: %+v, waiting=%d", julyRow, waiting())
+	}
+
+	// Filing the newest entry (July) with another category makes the next one (August) follow it.
+	julyRow.CategoryID, julyRow.Reviewed = "auto-interest", true
+	change(t, f, []domain.Transaction{julyRow})
+	change(t, f, pays("p4", "car", on(8, 5), 620_00))
+	augRow := byID(august)
+	if augRow.CategoryID != "auto-interest" || reviewqueue.Needs(augRow) || waiting() != 1 {
+		t.Fatalf("fourth entry after filing newer: %+v, waiting=%d", augRow, waiting())
+	}
 }
 
 func TestWhatWasSavedBeforeStays(t *testing.T) {

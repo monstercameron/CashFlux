@@ -180,11 +180,11 @@ func (b book) add(tx *kernel.Tx, s share, payment domain.Transaction, fresh []do
 	return amount, nil
 }
 
-// category is the one the household gave the latest of these entries.
+// category is the one the household gave the latest of these entries that has one.
 func (b book) category(s share) string {
 	latest := domain.Transaction{}
 	for _, row := range b.Rows {
-		if strings.HasPrefix(row.ID, s.prefix) && !row.Date.Before(latest.Date) {
+		if strings.HasPrefix(row.ID, s.prefix) && row.CategoryID != "" && !row.Date.Before(latest.Date) {
 			latest = row
 		}
 	}
