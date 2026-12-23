@@ -88,13 +88,15 @@ var (
 		return css.Style(css.Decls("flex: none; max-width: 100%; display: flex; align-items: center; gap: var(--fw-space-xs); margin-inline-start: auto"))
 	}}
 	// A title asks for as much room as two lines of it take. On a phone the buttons go below it when they
-	// would leave it less.
+	// would leave it less. A line of its own is as high as one with buttons, so that every title is in the
+	// same place.
 	titleStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: flex; align-items: baseline; gap: var(--fw-space-xs); flex: 1 1 min(100%, calc(var(--letters, 0) * 0.3em)); min-width: min-content; margin: 0; font-family: var(--fw-font-display); font-size: var(--fw-text-xl); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft)"), css.Media(roomyHead, css.Decls("flex: 0 1 auto")), ds.FocusRing)
+		return css.Style(css.Decls("display: flex; align-items: baseline; gap: var(--fw-space-xs); flex: 1 1 min(100%, calc(var(--letters, 0) * 0.3em)); min-width: min-content; margin: 0; padding-block: max(0px, (var(--fw-control-icon) - 1lh) / 2); font-family: var(--fw-font-display); font-size: var(--fw-text-xl); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft)"), css.Media(roomyHead, css.Decls("flex: 0 1 auto")), ds.FocusRing)
 	}}
-	// On the smallest phones the title needs the room, so that the buttons stay on its line.
+	// The sign does not make the line higher. On the smallest phones the title needs its room, so that the
+	// buttons stay on its line.
 	titleSign = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("flex: none; translate: 0 0.15em"), css.Media("(max-width: 23.5rem)", css.Decls("display: none")))
+		return css.Style(css.Decls("flex: none; margin-block: -0.25em; translate: 0 0.15em"), css.Media("(max-width: 23.5rem)", css.Decls("display: none")))
 	}}
 	noteStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("margin: 0; max-width: 70ch; color: var(--fw-muted)"))
