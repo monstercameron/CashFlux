@@ -19,6 +19,12 @@ func EventLink(eventID, transactionID string, now time.Time) TxnLink {
 		TxnIDs: []string{transactionID}, EventID: eventID, CreatedAt: now}
 }
 
+// NotInEventLink says that a transaction on the days of an event does not belong to it.
+func NotInEventLink(eventID, transactionID string, now time.Time) TxnLink {
+	return TxnLink{ID: "notevent-" + eventID + "-" + transactionID, Kind: TxnLinkNotInEvent,
+		TxnIDs: []string{transactionID}, EventID: eventID, CreatedAt: now}
+}
+
 // RefundLink says that money came back for a purchase.
 func RefundLink(purchaseID, refundID string, now time.Time) TxnLink {
 	return TxnLink{ID: "refund-" + refundID, Kind: TxnLinkRefundPair, TxnIDs: []string{purchaseID, refundID}, CreatedAt: now}

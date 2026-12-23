@@ -134,21 +134,21 @@ func TestDraftProblems(t *testing.T) {
 
 func TestOneDayAndOpenEndedEvents(t *testing.T) {
 	for name, test := range map[string]struct {
-		last time.Time
-		want int
-	}{"one day": {day(5), 1}, "open-ended": {time.Time{}, 3}} {
+		last            time.Time
+		taken, proposed int
+	}{"one day": {day(5), 1, 0}, "two weeks": {day(18), 3, 0}, "a day more": {day(19), 0, 3}, "open-ended": {time.Time{}, 0, 3}} {
 		t.Run(name, func(t *testing.T) {
 			_, api := household(t)
 			draft := trip()
 			draft.LastDay = test.last
-			if tagged, err := api.Add(t.Context(), draft); err != nil || tagged.Transactions != test.want {
-				t.Errorf("tagged %d, %v; want %d", tagged.Transactions, err, test.want)
+			if tagged, err := api.Add(t.Context(), draft); err != nil || tagged.Transactions != test.taken || tagged.Proposed != test.proposed {
+				t.Errorf("took %d and proposed %d, %v; want %d and %d", tagged.Transactions, tagged.Proposed, err, test.taken, test.proposed)
 			}
 		})
 	}
 }
 
-func TestEditTagsOnlyNewlyCoveredDays(t *testing.T) {
+func TestEditProposesNewlyCoveredDays(t *testing.T) {
 	_, api := household(t)
 	if _, err := api.Add(t.Context(), trip()); err != nil {
 		t.Fatal(err)
@@ -160,11 +160,11 @@ func TestEditTagsOnlyNewlyCoveredDays(t *testing.T) {
 	edit := events.Edit{Draft: row.Draft, Stamp: row.Stamp}
 	edit.LastDay = day(11)
 	tagged, err := api.Edit(t.Context(), edit)
-	if err != nil || tagged.Transactions != 1 {
-		t.Fatalf("tagged %d, %v; want only the new last day", tagged.Transactions, err)
+	if err != nil || tagged.Transactions != 0 || tagged.Proposed != 1 {
+		t.Fatalf("took %d and proposed %d, %v; want only the new last day proposed", tagged.Transactions, tagged.Proposed, err)
 	}
-	if got := page(t, api).Events[0].Transactions; got != 2 {
-		t.Errorf("got %d transactions: the one taken out by hand came back", got)
+	if got := page(t, api).Events[0].Transactions; got != 1 {
+		t.Errorf("got %d transactions, want the one it had", got)
 	}
 	if _, err := api.Edit(t.Context(), edit); !errors.Is(err, kernel.ErrConflict) {
 		t.Errorf("an outdated form: got %v, want ErrConflict", err)

@@ -162,8 +162,19 @@ func TestIdentityObserversAndAreas(t *testing.T) {
 	}
 	draft := events.Draft{ID: "e", Name: "All of it", FirstDay: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)}
 	tagged, err := h.Events.Add(t.Context(), draft)
-	if err != nil || tagged.Transactions == 0 || len(app.Events()) != 1 || len(seen.commands) != 1 {
-		t.Fatalf("tagged %d, %d events, observed %v: %v", tagged.Transactions, len(app.Events()), seen.commands, err)
+	if err != nil || tagged.Proposed == 0 || len(app.Events()) != 1 || len(seen.commands) != 1 {
+		t.Fatalf("proposed %d, %d events, observed %v: %v", tagged.Proposed, len(app.Events()), seen.commands, err)
+	}
+	all, err := h.Events.Choosing(t.Context(), draft.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	choice := events.Choice{EventID: draft.ID}
+	for _, payment := range all.Payments {
+		choice.Take = append(choice.Take, payment.Ref)
+	}
+	if done, err := h.Events.Choose(t.Context(), choice); err != nil || done.Transactions != tagged.Proposed || len(app.TxnLinks()) == 0 {
+		t.Fatalf("took %d of %d: %v", done.Transactions, tagged.Proposed, err)
 	}
 	before, err := app.Store().Snapshot()
 	if err != nil {

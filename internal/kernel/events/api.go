@@ -11,20 +11,32 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // API is everything a page can do with events.
 type API interface {
 	// Page returns the events, latest first.
 	Page(ctx context.Context) (Page, error)
-	// Add creates an event and tags the transactions dated within it, except transfers and income.
+	// Add creates an event and takes the payments that most likely belong to it: all on the days of a
+	// short one, and on those of a longer or open-ended one what has its name. The others are proposed.
 	Add(ctx context.Context, draft Draft) (Tagged, error)
-	// Edit replaces an event's details. When its days change, transactions on days it did not
-	// cover before are tagged; nothing is untagged.
+	// Edit replaces an event's details. When its days change, payments on the days it did not have before
+	// are proposed. The event keeps what it has, and what was left out stays out.
 	Edit(ctx context.Context, edit Edit) (Tagged, error)
+	// Choosing returns the payments an event could have, latest first, for the person to choose from.
+	Choosing(ctx context.Context, eventID string) (Choosing, error)
+	// Choose takes payments and leaves others out, all in one step of undo. What is left out is not
+	// proposed again. It refuses everything with kernel.ErrConflict when one of the payments was changed
+	// or put into another event, and with kernel.ErrNotFound when one was deleted, after Choosing
+	// returned it: load Choosing again then. A payment that is in both lists, or that Choosing does not
+	// return, is kernel.ErrInvalid.
+	Choose(ctx context.Context, choice Choice) (Tagged, error)
+	// Cost adds up payments while the person is choosing them, as Row.Net does.
+	Cost(ctx context.Context, transactionIDs []string) (kernel.Total, error)
 	// Remove deletes an event and untags its transactions, which stay in the ledger.
 	Remove(ctx context.Context, id string) (kernel.Receipt, error)
-	// SetTagged adds one transaction to an event or takes it out.
+	// SetTagged adds one transaction to an event or leaves it out.
 	SetTagged(ctx context.Context, eventID, transactionID string, tagged bool) (kernel.Receipt, error)
 }
 
@@ -50,7 +62,75 @@ type Tagged struct {
 	kernel.Receipt
 	// Transactions is how many were newly tagged.
 	Transactions int
+	// Proposed is how many payments on its days wait for the person to choose.
+	Proposed int
 }
+
+// Choice is the person's answer about payments that Choosing returned.
+type Choice struct {
+	EventID     string
+	Take, Leave []Ref
+}
+
+// Ref is a payment as Choosing returned it.
+type Ref struct {
+	ID string
+	// Stamp changes with the transaction, and with the other events it is part of.
+	Stamp kernel.Stamp
+}
+
+// Choosing is an event with the payments it could have. Money back for a purchase is one of them and
+// lowers the cost. Income, corrections of a balance and transfers between the household's own accounts
+// are not, and a transfer never counts.
+type Choosing struct {
+	Event Row
+	// Short says that all payments on its days are suggested.
+	Short bool
+	// Payments are those on its days, and those taken from other days.
+	Payments []Payment
+	// CanEdit is false for a member who may only look.
+	CanEdit bool
+}
+
+// Payment is one payment an event has or could have.
+type Payment struct {
+	Ref
+	Day                      time.Time
+	Payee, Category, Account string
+	// Amount is in the currency of the account, negative for money out.
+	Amount money.Money
+	// Events are the names of the other events it is part of. It counts in each.
+	Events []string
+	Place  Place
+	// Why is the reason a payment is proposed, and Suggested whether it is ticked to begin with. Both
+	// are empty for one that is not proposed.
+	Why       Why
+	Suggested bool
+}
+
+// Place says where a payment stands with an event.
+type Place string
+
+// The places of a payment.
+const (
+	// Proposed waits for the person to choose.
+	Proposed Place = "proposed"
+	Taken    Place = "taken"
+	Left     Place = "left"
+)
+
+// Why says why a payment is proposed.
+type Why string
+
+// The reasons.
+const (
+	// WhyName is a word of the event's name in the payee, the description or a tag.
+	WhyName Why = "name"
+	// WhyCategory is a word of the event's name in the name of the category.
+	WhyCategory Why = "category"
+	// WhyDays is nothing but the day.
+	WhyDays Why = "days"
+)
 
 // Page is what the events page shows.
 type Page struct {
@@ -72,6 +152,8 @@ type Row struct {
 	Transactions int
 	// Net is income minus spending in the base currency; negative for a typical trip.
 	Net kernel.Total
+	// Proposed is how many payments on its days wait for the person to choose.
+	Proposed int
 }
 
 // Status says where an event stands today.

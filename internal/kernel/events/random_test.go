@@ -3,6 +3,7 @@
 package events_test
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,7 +28,7 @@ import (
 // included, its total is the sum of it, and taking an event away leaves every transaction there.
 func TestAnyEventAddsUp(t *testing.T) {
 	zones := []*time.Location{time.UTC, time.FixedZone("UTC-11", -11*60*60), time.FixedZone("UTC+14", 14*60*60)}
-	edges := 0
+	edges, asked := 0, 0
 	for seed := range uint64(60) {
 		state := seed + 1
 		roll := func(n int) int {
@@ -85,7 +86,16 @@ func TestAnyEventAddsUp(t *testing.T) {
 					missing = []string{one.amount.Currency}
 				}
 			}
-			if tagged, err := api.Add(t.Context(), draft); err != nil || tagged.Transactions != count {
+			tagged, err := api.Add(t.Context(), draft)
+			if last-first >= 14 { // too long to take what is only on its days
+				if tagged.Transactions != 0 {
+					t.Fatalf("seed %d: from %d to %d took %d transactions without asking", seed, first, last, tagged.Transactions)
+				}
+				asked++
+				tagged.Transactions = tagged.Proposed
+				err = cmp.Or(err, takeAll(t, api, draft.ID))
+			}
+			if err != nil || tagged.Transactions != count {
 				t.Fatalf("seed %d: from %d to %d are %d transactions, not %d (%v)", seed, first, last, count, tagged.Transactions, err)
 			}
 			got := page(t, api).Events
@@ -104,9 +114,19 @@ func TestAnyEventAddsUp(t *testing.T) {
 			t.Errorf("seed %d: taking the events away changed a transaction, or left something of an event", seed)
 		}
 	}
-	if edges < 50 {
-		t.Errorf("only %d transactions are on a first or last day: this tests too little", edges)
+	if edges < 50 || asked < 10 {
+		t.Errorf("only %d transactions are on a first or last day, and %d events are long: this tests too little", edges, asked)
 	}
+}
+
+// takeAll answers that everything on the days of an event belongs to it.
+func takeAll(t *testing.T, api events.API, id string) error {
+	all, err := api.Choosing(t.Context(), id)
+	if err != nil {
+		return err
+	}
+	_, err = api.Choose(t.Context(), events.Choice{EventID: id, Take: refs(all, ids(all, events.Proposed)...)})
+	return err
 }
 
 // TestAnyOverflowIsSaid adds up to five very large amounts. Either the total is exact, or the page

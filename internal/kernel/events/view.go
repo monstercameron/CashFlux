@@ -26,25 +26,19 @@ func buildPage(r kernel.Reader, today time.Time) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
-	transactions, err := kernel.ByID(r, kernel.Transactions)
-	if err != nil {
-		return Page{}, err
-	}
-	links, err := kernel.List(r, kernel.TxnLinks)
+	b, err := readBooks(r)
 	if err != nil {
 		return Page{}, err
 	}
 	slices.SortStableFunc(events, func(a, b domain.Event) int {
 		return cmp.Or(b.Start.Compare(a.Start), strings.Compare(a.Name, b.Name))
 	})
-	tagged := members(links)
 	rows := make([]Row, 0, len(events))
 	for _, event := range events {
-		row, err := buildRow(r, event, tagged[event.ID], transactions)
+		row, err := b.row(event, today)
 		if err != nil {
 			return Page{}, err
 		}
-		row.Status = statusOf(event, today)
 		rows = append(rows, row)
 	}
 	focus, err := focusOn(rows)
@@ -88,45 +82,34 @@ func focusOn(rows []Row) (*Focus, error) {
 	return &focus, nil
 }
 
-func buildRow(r kernel.Reader, event domain.Event, tagged map[string]bool, transactions map[string]domain.Transaction) (Row, error) {
-	stamp, err := kernel.StampOf(r, kernel.Events, event.ID)
+func (b *books) row(event domain.Event, today time.Time) (Row, error) {
+	stamp, err := kernel.StampOf(b.r, kernel.Events, event.ID)
 	if err != nil {
 		return Row{}, err
 	}
-	sum, err := kernel.NewSummer(r)
-	if err != nil {
-		return Row{}, err
-	}
-	row := Row{
+	count, net, err := b.sum(b.taken[event.ID])
+	return Row{
 		Draft: Draft{ID: event.ID, Name: event.Name, FirstDay: event.Start, LastDay: event.End, Note: event.Note},
-		Stamp: stamp,
-	}
-	for _, id := range slices.Sorted(maps.Keys(tagged)) {
-		txn, ok := transactions[id]
-		if !ok || txn.IsTransfer() {
-			continue
-		}
-		row.Transactions++
-		if err := sum.Add(txn.Amount); err != nil {
-			return Row{}, err
-		}
-	}
-	row.Net = sum.Total()
-	return row, nil
+		Stamp: stamp, Status: statusOf(event, today), Transactions: count, Net: net, Proposed: b.proposed(event),
+	}, err
 }
 
-// members returns the tagged transactions of every event.
-func members(links []domain.TxnLink) map[string]map[string]bool {
-	out := make(map[string]map[string]bool)
-	for _, link := range links {
-		id := link.Primary()
-		if link.Kind != domain.TxnLinkEventTxn || link.EventID == "" || id == "" {
+// sum adds up transactions. Transfers and what is gone do not count.
+func (b *books) sum(chosen map[string]bool) (int, kernel.Total, error) {
+	sum, err := kernel.NewSummer(b.r)
+	if err != nil {
+		return 0, kernel.Total{}, err
+	}
+	count := 0
+	for _, id := range slices.Sorted(maps.Keys(chosen)) {
+		t, ok := b.byID[id]
+		if !ok || t.IsTransfer() {
 			continue
 		}
-		if out[link.EventID] == nil {
-			out[link.EventID] = make(map[string]bool)
+		count++
+		if err := sum.Add(t.Amount); err != nil {
+			return 0, kernel.Total{}, err
 		}
-		out[link.EventID][id] = true
 	}
-	return out
+	return count, sum.Total(), nil
 }

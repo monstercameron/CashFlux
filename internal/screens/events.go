@@ -11,6 +11,7 @@ package screens
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -73,6 +74,28 @@ func eventsTaggedNotice(n int) string {
 	return uistate.TN("events.taggedOne", "events.tagged", n)
 }
 
+// takeProposed takes everything on the days of an event that was just saved, except what was proposed
+// before: this page cannot let the person choose. The new one does.
+func takeProposed(ctx context.Context, area events.API, id string, saved events.Tagged, before events.Choosing) (events.Tagged, error) {
+	if saved.Proposed == 0 {
+		return saved, nil
+	}
+	all, err := area.Choosing(ctx, id)
+	if err != nil {
+		return saved, err
+	}
+	choice := events.Choice{EventID: id}
+	for _, payment := range all.Payments {
+		known := slices.ContainsFunc(before.Payments, func(p events.Payment) bool { return p.ID == payment.ID })
+		if payment.Place == events.Proposed && !known {
+			choice.Take = append(choice.Take, payment.Ref)
+		}
+	}
+	taken, err := area.Choose(ctx, choice)
+	saved.Transactions += taken.Transactions
+	return saved, err
+}
+
 // Events is the /events route — the spending-events management surface (TX10).
 func Events() ui.Node {
 	host, err := uistate.Kernel()
@@ -120,6 +143,9 @@ func Events() ui.Node {
 			return
 		}
 		saved, err := host.Events.Add(ctx, draft)
+		if err == nil {
+			saved, err = takeProposed(ctx, host.Events, draft.ID, saved, events.Choosing{})
+		}
 		if err != nil {
 			errS.Set(uistate.KernelProblem(err))
 			return
@@ -131,7 +157,15 @@ func Events() ui.Node {
 
 	// --- row callbacks ---
 	saveEvent := func(edit events.Edit) string {
-		if _, err := host.Events.Edit(ctx, edit); err != nil {
+		before, err := host.Events.Choosing(ctx, edit.ID)
+		if err != nil {
+			return uistate.KernelProblem(err)
+		}
+		saved, err := host.Events.Edit(ctx, edit)
+		if err == nil {
+			_, err = takeProposed(ctx, host.Events, edit.ID, saved, before)
+		}
+		if err != nil {
 			return uistate.KernelProblem(err)
 		}
 		uistate.PostNotice(uistate.T("events.saved"), false)
