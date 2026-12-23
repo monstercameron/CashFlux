@@ -240,6 +240,31 @@ func (b *books) asked(q Question) asks {
 	return understand(q.Text, b.known())
 }
 
+// afforded asks Planning when a question is whether something can be paid, and returns nil for all others.
+func (s service) afforded(ctx context.Context, q Question) (*Afforded, error) {
+	asked, err := ask(ctx, s, func(b *books) (asks, error) { return b.asked(q), nil })
+	if err != nil || asked.topic != onAfford || s.outside.Afford == nil {
+		return nil, err
+	}
+	says, err := s.outside.Afford(ctx, asked.price, asked.month)
+	return &says, err
+}
+
+func (s service) Answer(ctx context.Context, text string) ([]Fact, error) {
+	q := Question{Text: strings.TrimSpace(text)}
+	if q.Text == "" {
+		return nil, problem("text", ProblemQuestion)
+	}
+	afforded, err := s.afforded(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	return ask(ctx, s, func(b *books) ([]Fact, error) {
+		said, err := b.answer(b.asked(q), afforded)
+		return said.says, err
+	})
+}
+
 func (s service) Ask(ctx context.Context, q Question) (Asked, error) {
 	q.Text = strings.TrimSpace(q.Text)
 	needs, ok := leastFor[q.About]
@@ -253,17 +278,9 @@ func (s service) Ask(ctx context.Context, q Question) (Asked, error) {
 	if err != nil {
 		return Asked{}, err
 	}
-	asked, err := ask(ctx, s, func(b *books) (asks, error) { return b.asked(q), nil })
+	afforded, err := s.afforded(ctx, q)
 	if err != nil {
 		return Asked{}, err
-	}
-	var afforded *Afforded
-	if asked.topic == onAfford && s.outside.Afford != nil {
-		says, err := s.outside.Afford(ctx, asked.price, asked.month)
-		if err != nil {
-			return Asked{}, err
-		}
-		afforded = &says
 	}
 	var out Asked
 	receipt, err := s.do(ctx, "ask", kernel.EditOwn, func(tx *kernel.Tx) error {

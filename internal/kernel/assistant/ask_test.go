@@ -48,6 +48,26 @@ func TestAnsweredOnTheDevice(t *testing.T) {
 	}
 }
 
+// An answer without a conversation is the same one, and leaves nothing behind.
+func TestAnswerKeepsNothing(t *testing.T) {
+	h := household(t)
+	before := must(h.Page(t.Context(), View{}))(t)
+	for _, text := range []string{"what is our net worth", "can we afford $300", "why is the sky blue"} {
+		got := must(h.Answer(t.Context(), " "+text+" "))(t)
+		if after := must(h.Page(t.Context(), View{}))(t); !reflect.DeepEqual(before, after) {
+			t.Errorf("%s: the page became %+v", text, after)
+		}
+		if said, _ := household(t).put(t, "c", "q", text); !reflect.DeepEqual(got, said.Says) {
+			t.Errorf("%s: %+v, but in a conversation %+v", text, got, said.Says)
+		}
+	}
+	if len(h.service.asked) > 0 {
+		t.Error("something was sent")
+	}
+	_, err := h.Answer(t.Context(), " ")
+	refused(t, err, ProblemQuestion)
+}
+
 func TestAskingAgainChangesNothing(t *testing.T) {
 	h := household(t)
 	h.put(t, "c", "q", "what did we spend")
@@ -228,6 +248,8 @@ func TestAfford(t *testing.T) {
 	broken := errors.New("broken")
 	api := NewWith(h.Kernel, Outside{Afford: func(context.Context, money.Money, time.Time) (Afforded, error) { return Afforded{}, broken }})
 	_, err := api.Ask(t.Context(), Question{ID: "x", AnswerID: "y", ConversationID: "c", Text: "can we afford $5"})
+	isError(t, err, broken)
+	_, err = api.Answer(t.Context(), "can we afford $5")
 	isError(t, err, broken)
 }
 

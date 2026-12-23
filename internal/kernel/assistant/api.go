@@ -88,6 +88,9 @@ type API interface {
 	// cannot be answered here gets an answer that says so (CannotSay) and what it Needs. It is
 	// refused with ProblemQuestion on Field "text".
 	Ask(ctx context.Context, question Question) (Asked, error)
+	// Answer answers a question on the device like Ask, for a place that keeps no conversation. It
+	// saves nothing and sends nothing. It is refused with ProblemQuestion on Field "text".
+	Answer(ctx context.Context, text string) ([]Fact, error)
 	// Preview returns what the service would get, what stays, and the most it can cost. id is a
 	// message that Needs the service, a conversation, or a helper. share is what the person looks
 	// at; Nothing means what is agreed already, and Totals when nothing is.
