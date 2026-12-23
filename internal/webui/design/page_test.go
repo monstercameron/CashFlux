@@ -215,7 +215,7 @@ func TestHeadKeepsFiltersAndButtonsApart(t *testing.T) {
 			})
 		})
 		var got []string
-		for _, part := range s.QueryAll("header > h1, header > [data-scope], header > [data-actions]") {
+		for _, part := range s.QueryAll("header h1, header [data-scope], header [data-actions]") {
 			name := "h1"
 			for _, side := range []string{"scope", "actions"} {
 				if _, there := part.Attr("data-" + side); there {
