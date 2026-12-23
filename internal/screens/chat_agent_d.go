@@ -29,6 +29,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/rapidcapture"
 	"github.com/monstercameron/CashFlux/internal/taxgather"
+	"github.com/monstercameron/CashFlux/internal/uistate"
 )
 
 // agToolsCapture returns the rapid-capture tool (AG11): it parses a free-typed or
@@ -64,7 +65,7 @@ func agToolsCapture(app *appstate.App, base string, rates currency.Rates) []chat
 				var b strings.Builder
 				fmt.Fprintf(&b, "%d draft %s to review:\n", len(drafts), pluralWord(len(drafts), "transaction"))
 				for i, d := range drafts {
-					minor, err := d.Amount(base)
+					minor, err := d.Amount(base, uistate.Units())
 					if err != nil {
 						fmt.Fprintf(&b, "%d. %s — I could not read the amount %s\n", i+1, d.Label, d.MajorString)
 						continue
@@ -201,7 +202,7 @@ func agToolsTax(app *appstate.App, base string, rates currency.Rates) []chatTool
 				if currentBase == "" {
 					currentBase = "USD"
 				}
-				currentRates := currency.Rates{Base: currentBase, Rates: settings.FXRates}
+				currentRates := settings.RatesIn(currentBase)
 				cats, err := app.CategoriesChecked()
 				if err != nil {
 					return "Couldn't gather tax records: categories are unavailable."

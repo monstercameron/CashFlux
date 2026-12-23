@@ -112,7 +112,7 @@ func prepareCSVPreflight(app *appstate.App, accountID string, data []byte) (*csv
 	if len(staged.Rows) == 0 {
 		return nil, true, nil
 	}
-	preview := importdraft.BatchPreview(staged.Batch, app.Accounts(), app.Transactions(), accountID)
+	preview := importdraft.BatchPreview(staged.Batch, app.Accounts(), app.Transactions(), accountID, uistate.Units())
 	return &csvPreflightInfo{Total: len(staged.Rows), Dupes: staged.Counts.Duplicate, Batch: staged.Batch, Staged: staged, AccountID: accountID,
 		Failures: preview.Failures, Pairs: preview.Pairs, Dec: preview.Decimals, AcctName: preview.Account.Name,
 		BeforeMinor: preview.Before, NetMinor: preview.Net, AfterMinor: preview.After, HasBal: preview.HasBalance, Jump: preview.Jump}, false, nil
@@ -238,7 +238,7 @@ func draftPageControls(props draftReviewProps, onPrev, onNext ui.Handler) ui.Nod
 }
 
 func importReceiptReview(props draftReviewProps) ui.Node {
-	receipt := importdraft.ReconcileReceipt(props.Rows, props.ReceiptTotal, props.RecBaseCur, len(props.Errors), props.SavingCheckpoint)
+	receipt := importdraft.ReconcileReceipt(props.Rows, props.ReceiptTotal, props.RecBaseCur, len(props.Errors), props.SavingCheckpoint, uistate.Units())
 	var receiptStatus ui.Node = P(css.Class("muted"), uistate.T("documents.linesReconciled"))
 	if receipt.Unreadable {
 		receiptStatus = P(css.Class("err"), Attr("role", "alert"), uistate.T("documents.linesUnreadable"))
@@ -492,7 +492,7 @@ func draftRowDisplay(v draftRowView) ui.Node {
 }
 
 func draftAmountPresentation(raw, cur string, color bool) (text, class string, kind domain.CategoryKind) {
-	return importdraft.AmountPresentation(raw, cur, color, fmtMoney)
+	return importdraft.AmountPresentation(raw, cur, color, fmtMoney, uistate.Units())
 }
 
 func formatPossibleDuplicateNote(m importdraft.RepeatedMatch) string {

@@ -3,9 +3,7 @@
 package store
 
 import (
-	"database/sql"
 	"encoding/json"
-	"errors"
 )
 
 // preservedOnWipe is the set of tables a Wipe must NOT clear. Settings (base
@@ -17,23 +15,17 @@ var preservedOnWipe = map[string]bool{"settings": true, "settingskv": true}
 
 // GetSettings returns the stored settings, or the zero value if none are saved.
 func (s *SQLiteStore) GetSettings() (Settings, error) {
-	var data string
-	err := s.db.QueryRow("SELECT data FROM settings WHERE id = 'app'").Scan(&data)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Settings{}, nil
-	}
-	if err != nil {
-		return Settings{}, err
-	}
-	var st Settings
-	if err := json.Unmarshal([]byte(data), &st); err != nil {
-		return Settings{}, err
-	}
-	return st, nil
+	return savedSettings(s.db)
 }
 
-// PutSettings saves (upserts) the settings.
+// PutSettings saves (upserts) the settings. A currency that the household keeps with two decimals stays
+// one, whatever st says.
 func (s *SQLiteStore) PutSettings(st Settings) error {
+	prior, err := savedSettings(s.db)
+	if err != nil {
+		return err
+	}
+	st.TwoDecimals = prior.TwoDecimals.With(st.TwoDecimals...)
 	data, err := json.Marshal(st)
 	if err != nil {
 		return err
@@ -48,6 +40,7 @@ func (s *SQLiteStore) PutSettings(st Settings) error {
 	// Settings carry the base currency + FX table, which derived values (net worth,
 	// totals) depend on, so a settings write must advance the mutation revision too
 	// — otherwise a memo keyed on it would show a stale figure after an FX edit (§1.6).
+	s.tellUnits()
 	s.markMutation()
 	return nil
 }

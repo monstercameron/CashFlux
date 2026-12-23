@@ -82,10 +82,21 @@ func (s *SQLiteStore) GetRecord(ctx context.Context, name, id string) (RawRecord
 // and returns the cursor after the write. If anything else was written since base it returns
 // ErrStaleCommit and writes nothing.
 func (s *SQLiteStore) CommitAt(ctx context.Context, base uint64, changes []RecordChange) (uint64, error) {
+	return s.commitAt(ctx, changes, replayOptions{expected: true, atCursor: true, base: base})
+}
+
+// TurnAt is CommitAt for changes that make this household the same as another copy of it, or another
+// household: what that one says about the decimals of a currency holds.
+func (s *SQLiteStore) TurnAt(ctx context.Context, base uint64, changes []RecordChange) (uint64, error) {
+	return s.commitAt(ctx, changes, replayOptions{expected: true, atCursor: true, base: base, whole: true})
+}
+
+func (s *SQLiteStore) commitAt(ctx context.Context, changes []RecordChange, options replayOptions) (uint64, error) {
+	base := options.base
 	if len(changes) == 0 {
 		return base, nil
 	}
-	through, err := s.commitChanges(ctx, changes, replayOptions{expected: true, atCursor: true, base: base})
+	through, err := s.commitChanges(ctx, changes, options)
 	if err == nil {
 		s.commitsMu.Lock()
 		s.commits = append(s.commits, commitRange{after: base, through: through})

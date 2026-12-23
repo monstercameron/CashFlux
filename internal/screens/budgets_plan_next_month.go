@@ -80,15 +80,14 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 	dec := currency.Decimals(base)
 
 	seedPlan := func() budgetview.NextMonthPlan {
-		var fx map[string]money.Rate
+		rates := currency.Rates{Base: base}
 		var cats []domain.Category
 		var ledger budgeting.NettedLedger
 		if app != nil {
-			fx = app.Settings().FXRates
+			rates = app.Settings().RatesIn(base)
 			cats = app.Categories()
 			ledger = budgetLedgerForApp(app)
 		}
-		rates := currency.Rates{Base: base, Rates: fx}
 		monthlyPlans := budgetview.WindowMonthlyPlanByBudget(props.View.Statuses, srcStart, srcEnd, rates)
 		monthlyActuals := budgetview.WindowAttributedSpendByBudget(ledger, cats, props.View.Statuses, srcStart, srcEnd, budgetNow(), rates, base)
 		var unbudgetedActual int64
@@ -249,7 +248,7 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 			return
 		}
 		curPlan := planS.Get()
-		amounts, err := curPlan.Amounts(app.Budgets(), currency.Rates{Base: base, Rates: app.Settings().FXRates})
+		amounts, err := curPlan.Amounts(app.Budgets(), app.Settings().RatesIn(base))
 		if err != nil {
 			uistate.PostNotice(uistate.T("budgets.incomplete"), true)
 			return

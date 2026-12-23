@@ -48,8 +48,8 @@ func TestHmoneyc(t *testing.T) {
 		{50050, "USD", "$501"},      // rounds 500.50 → 501
 	}
 	for _, c := range cases {
-		if got := hmoneyc(c.minor, c.cur); got != c.want {
-			t.Errorf("hmoneyc(%d, %q) = %q, want %q", c.minor, c.cur, got, c.want)
+		if got := (Input{}).money(c.minor, c.cur); got != c.want {
+			t.Errorf("(Input{}).money(%d, %q) = %q, want %q", c.minor, c.cur, got, c.want)
 		}
 	}
 }

@@ -30,7 +30,7 @@ func exact(t testing.TB, text string) *quantity.Decimal {
 
 func read(t testing.TB, h domain.Holding) Position {
 	t.Helper()
-	p, err := Read(h, "USD")
+	p, err := Read(h, "USD", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ func TestReadRefuses(t *testing.T) {
 		"cost":     {Shares: 1, Lots: []domain.Lot{{ID: "a", Shares: 1, CostBasisMinor: 1 << 62}, {ID: "b", Shares: 1, CostBasisMinor: 1 << 62}}},
 		"price":    {Shares: 1, CurrentPriceMinorPerShare: 1 << 62},
 	} {
-		if _, err := Read(h, "USD"); err == nil {
+		if _, err := Read(h, "USD", nil); err == nil {
 			t.Errorf("%s: no error", name)
 		}
 	}

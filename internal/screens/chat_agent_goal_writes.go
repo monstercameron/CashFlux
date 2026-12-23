@@ -106,7 +106,7 @@ func assistantContributionRates(app *appstate.App) (currency.Rates, error) {
 	if base == "" {
 		base = "USD"
 	}
-	return currency.Rates{Base: base, Rates: s.FXRates}, nil
+	return s.RatesIn(base), nil
 }
 
 func prepareAssistantGoalContribution(app *appstate.App, raw json.RawMessage) assistantGoalContributionPlan {

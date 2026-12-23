@@ -149,7 +149,7 @@ func TestTrackInputsAndScan(t *testing.T) {
 		raw, base string
 		want      int64
 	}{{"0", "USD", 0}, {"1.23", "USD", 123}, {"-1", "USD", 99}, {"", "USD", 99}, {"no", "USD", 99}, {"9223372036854775808", "JPY", 99}, {"123", "JPY", 123}} {
-		if got := TrackAmountEdit(TrackRow{Amount: 99}, tc.raw, tc.base); got.Amount != tc.want {
+		if got := TrackAmountEdit(TrackRow{Amount: 99}, tc.raw, tc.base, nil); got.Amount != tc.want {
 			t.Fatal(tc, got)
 		}
 	}

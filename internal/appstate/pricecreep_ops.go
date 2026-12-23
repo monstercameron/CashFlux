@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/pricecreep"
@@ -42,7 +41,7 @@ func (a *App) PriceCreepBudgetImpactTarget(recurringID string, newMinor int64) (
 		return pricecreep.BudgetImpact{}, "", fmt.Errorf("recurring %q not found", recurringID)
 	}
 	base := a.baseCurrency()
-	rates := currency.Rates{Base: base, Rates: a.Settings().FXRates}
+	rates := a.Settings().RatesIn(base)
 
 	oldMonthly, err := recurringMonthlyEquivalentChecked(r)
 	if err != nil {

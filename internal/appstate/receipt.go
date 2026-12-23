@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/extract"
 	"github.com/monstercameron/CashFlux/internal/id"
@@ -117,7 +116,7 @@ func (a *App) ImportReceipt(r extract.Receipt, accountID string, date time.Time)
 	if err := validateReceiptCurrency(r, accountCurrency); err != nil {
 		return domain.Transaction{}, err
 	}
-	dec := currency.Decimals(accountCurrency)
+	dec := a.Settings().TwoDecimals.Decimals(accountCurrency)
 	if !r.Reconciles(dec) {
 		return domain.Transaction{}, fmt.Errorf("appstate: receipt line splits do not sum to the total")
 	}
@@ -198,7 +197,7 @@ func (a *App) AttachReceiptToTransaction(txnID string, r extract.Receipt) (domai
 	if err := validateReceiptCurrency(r, accountCurrency); err != nil {
 		return domain.Transaction{}, err
 	}
-	dec := currency.Decimals(accountCurrency)
+	dec := a.Settings().TwoDecimals.Decimals(accountCurrency)
 	if !r.Reconciles(dec) {
 		return domain.Transaction{}, fmt.Errorf("appstate: receipt line splits do not sum to the total")
 	}

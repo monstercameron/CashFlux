@@ -23,6 +23,7 @@ type Input struct {
 	Categories          []domain.Category
 	BaseCurrency        string
 	FXRates             map[string]money.Rate
+	TwoDecimals         currency.Units
 	IgnoredCategoryIDs  []string
 	IgnoredAccountTypes []string
 	MinOccurrences      int
@@ -70,7 +71,7 @@ func Prepare(in Input, txnID string) Model {
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: in.FXRates}
+	rates := currency.Rates{Base: base, Rates: in.FXRates, TwoDecimals: in.TwoDecimals}
 	filtered := detectionTransactions(in)
 	detected := detect(filtered, rates, in.MinOccurrences)
 	categoryNames := make(map[string]string, len(in.Categories))

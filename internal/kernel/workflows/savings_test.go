@@ -105,9 +105,9 @@ func TestMonthlySweepsAreSaved(t *testing.T) {
 	f.Store.Write(t, "settingskv", "cashflux:prefs", `{"theme":"dark","sweepLastPeriod":"2026-03"}`)
 	sweep := workflows.Sweep{Enabled: true, FromAccountID: "checking", ToAccountID: "savings", Keep: usd(20000)}
 	must[kernel.Receipt](t)(api.SetSweep(t.Context(), sweep))
-	roundUp := workflows.RoundUp{Enabled: true, FromAccountID: "checking", ToAccountID: "savings", Step: 500}
+	roundUp := workflows.RoundUp{Enabled: true, FromAccountID: "checking", ToAccountID: "savings", Step: 5}
 	must[kernel.Receipt](t)(api.SetRoundUp(t.Context(), roundUp))
-	if got := page(t, api).Savings; got.Sweep != sweep || got.RoundUp != roundUp || !slices.Contains(got.Steps, 500) {
+	if got := page(t, api).Savings; got.Sweep != sweep || got.RoundUp != roundUp || !slices.Contains(got.Steps, 5) {
 		t.Errorf("got %+v", got)
 	}
 	raw := f.Store.Dump()["settingskv"]["cashflux:prefs"]

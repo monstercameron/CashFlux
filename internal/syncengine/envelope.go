@@ -11,10 +11,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
@@ -57,6 +59,38 @@ type ChangeBatch struct {
 	Changes      []store.RecordChange `json:"changes,omitempty"`
 	SnapshotJSON json.RawMessage      `json:"snapshotJson,omitempty"`
 	CreatedAt    time.Time            `json:"createdAt"`
+	// TwoDecimals are the units that the sender counts the amounts of Changes in. Version 1 does not say
+	// so and kept every currency with two decimals that it did not know.
+	TwoDecimals currency.Units `json:"twoDecimals,omitempty"`
+}
+
+// units returns what the amounts of the changed records are counted in.
+func (b ChangeBatch) units() currency.Units {
+	if b.Version < 2 {
+		return currency.OnceTwoDecimals()
+	}
+	return b.TwoDecimals
+}
+
+// unitsOf returns what the amounts of several batches are counted in. When they do not agree about a
+// currency, the error is store.ErrOtherDecimals.
+func unitsOf(batches []ChangeBatch) (currency.Units, error) {
+	var two, own currency.Units
+	for _, b := range batches {
+		for _, code := range store.OnceTwoAmong(b.Changes) {
+			if slices.Contains(b.units(), code) {
+				two = two.With(code)
+			} else {
+				own = own.With(code)
+			}
+		}
+	}
+	for _, code := range own {
+		if slices.Contains(two, code) {
+			return nil, fmt.Errorf("%w: %s", store.ErrOtherDecimals, code)
+		}
+	}
+	return two, nil
 }
 
 // Validate enforces structural invariants before encoding or applying a batch.

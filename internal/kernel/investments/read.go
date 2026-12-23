@@ -121,7 +121,7 @@ func (b *books) readHoldings() error {
 		if !ok {
 			continue
 		}
-		h, err := newHeld(holding, account)
+		h, err := newHeld(holding, account, b.rates.TwoDecimals)
 		if err != nil {
 			return err
 		}
@@ -139,10 +139,10 @@ func (b *books) readHoldings() error {
 	return nil
 }
 
-func newHeld(holding domain.Holding, account domain.Account) (held, error) {
+func newHeld(holding domain.Holding, account domain.Account, units currency.Units) (held, error) {
 	h := held{Holding: holding, account: account}
 	var err error
-	if h.Position, err = holdings.Read(holding, account.Currency); err != nil {
+	if h.Position, err = holdings.Read(holding, account.Currency, units); err != nil {
 		return h, err
 	}
 	if value, ok, err := h.Value(); err != nil {

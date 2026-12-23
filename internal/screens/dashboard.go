@@ -175,7 +175,7 @@ func periodChartAnchor(start, end time.Time) time.Time {
 func withStudioData(ctx widgetrender.RenderCtx, accounts scope.ReportScope) widgetrender.RenderCtx {
 	app, now := ctx.App, time.Now()
 	ctx.Accounts, ctx.Txns = app.Accounts(), app.Transactions()
-	ctx.Rates = currency.Rates{Base: ctx.Base, Rates: app.Settings().FXRates}
+	ctx.Rates = app.Settings().RatesIn(ctx.Base)
 	ids := scope.ResolveScope(ctx.Accounts, accounts, func(a domain.Account) string { return a.Institution })
 	ctx.ScopedAccounts, ctx.ScopedTxns = scope.ApplyScopeToAccounts(ctx.Accounts, ids), scope.ApplyScopeToTxns(ctx.Txns, ids)
 	view := fmt.Sprintf("%#v", accounts)

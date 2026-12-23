@@ -126,7 +126,7 @@ func budgetTargetNeed(app *appstate.App, b domain.Budget, status budgeting.Statu
 	}
 	settings := app.Settings()
 	base := budgetBaseCurrency(settings.BaseCurrency)
-	rates := currency.Rates{Base: base, Rates: settings.FXRates}
+	rates := settings.RatesIn(base)
 	if b.TargetKind == domain.TargetByDate && b.LinkedGoalID != "" {
 		for _, g := range app.Goals() {
 			if g.ID != b.LinkedGoalID {
@@ -293,7 +293,7 @@ func budgetQuickFillRow(app *appstate.App, b domain.Budget, status budgeting.Sta
 	if base == "" {
 		base = budgetBaseCurrency(base)
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	if anchor.IsZero() {
 		anchor = time.Now()
 	}

@@ -127,6 +127,8 @@ type LeftOut struct {
 
 // List is what a list of holdings says.
 type List struct {
+	units currency.Units // what the household counts amounts in
+
 	Rows    []Row
 	LeftOut []LeftOut
 	// Titles are the names of the columns, nil when it has none. Samples are the first value of each
@@ -142,12 +144,12 @@ type List struct {
 // up. columns are the ones somebody has decided about, by their place, and leave the lines to leave
 // out. A column that cannot be told from its title is asked for and never guessed, and a number that
 // can be read in two ways is not read.
-func ReadList(text, code string, columns map[int]Column, leave []int) (List, error) {
+func ReadList(text, code string, units currency.Units, columns map[int]Column, leave []int) (List, error) {
 	lines, err := readTable(text)
 	if err != nil {
 		return List{}, err
 	}
-	var list List
+	list := List{units: units}
 	if first, found := headingLine(lines); found {
 		list.Titles, lines = lines[first].cells, lines[first+1:]
 	}
@@ -157,7 +159,7 @@ func ReadList(text, code string, columns map[int]Column, leave []int) (List, err
 	}
 	decimal := separatorsOf(list.numbers(lines))
 	for _, l := range lines {
-		row, left, err := list.row(l, decimal, code)
+		row, left, err := list.row(l, decimal, code, units.Decimals(code))
 		if err != nil {
 			return List{}, err
 		}
@@ -249,7 +251,7 @@ func (l *List) text(from line, column Column) string {
 }
 
 // row reads one line, or says why it is left out.
-func (l *List) row(from line, decimal, code string) (Row, *LeftOut, error) {
+func (l *List) row(from line, decimal, code string, decimals int) (Row, *LeftOut, error) {
 	row := Row{
 		Lines: []int{from.number}, Ticker: strings.ToUpper(l.text(from, TickerColumn)), Name: l.text(from, NameColumn),
 		Kind: l.text(from, KindColumn), Sector: l.text(from, SectorColumn), Region: l.text(from, RegionColumn),
@@ -296,9 +298,9 @@ func (l *List) row(from line, decimal, code string) (Row, *LeftOut, error) {
 	var err error
 	switch {
 	case cost != nil:
-		paid, err = cost.Minor(currency.Decimals(code))
+		paid, err = cost.Minor(decimals)
 	case each != nil:
-		paid, err = quantity.Value(*shares, *each, currency.Decimals(code))
+		paid, err = quantity.Value(*shares, *each, decimals)
 	default:
 		if row.Option {
 			row.withoutQuote()

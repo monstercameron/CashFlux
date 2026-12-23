@@ -112,7 +112,7 @@ func withRates(d engineenv.Data, codes []string, high string) engineenv.Data {
 			rates[code] = highRate()
 		}
 	}
-	d.Rates = currency.Rates{Base: d.Rates.Base, Rates: rates}
+	d.Rates = currency.Rates{Base: d.Rates.Base, Rates: rates, TwoDecimals: d.Rates.TwoDecimals}
 	return d
 }
 

@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -246,7 +245,7 @@ func (b *books) fromCriteria(c txnfilter.Criteria) View {
 
 // bound reads a limit as the former page kept it: a number as it was typed.
 func (b *books) bound(text string) *money.Money {
-	minor, err := money.ParseMinor(strings.TrimSpace(text), currency.Decimals(b.rates.Base))
+	minor, err := money.ParseMinor(strings.TrimSpace(text), b.rates.TwoDecimals.Decimals(b.rates.Base))
 	if err != nil || strings.TrimSpace(text) == "" {
 		return nil
 	}

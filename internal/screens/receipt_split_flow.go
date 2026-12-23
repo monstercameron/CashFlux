@@ -91,7 +91,7 @@ func runReceiptSplitVision(agreed aiprovider.Service, app *appstate.App, txn dom
 			uistate.PostNotice(uistate.T("receiptsplit.noneFound"), true)
 			return
 		}
-		validated := importai.ValidateReceiptRows(rows, txn.Amount.Currency)
+		validated := importai.ValidateReceiptRows(rows, txn.Amount.Currency, uistate.Units())
 		ready := make([]extract.Row, 0, len(validated))
 		for _, row := range validated {
 			if row.Valid {

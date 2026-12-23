@@ -80,7 +80,7 @@ func (s service) RunMonthlyRoundUp(ctx context.Context, description string) (Aut
 				}
 				step := p.RoundUpGranularityMinor
 				if step <= 0 {
-					step = 100
+					step = sweep.Unit(from.Currency, h.rates.TwoDecimals)
 				}
 				end := dateutil.MonthStart(now)
 				amount, err := sweep.RoundUps(h.transactions, from.ID, step, end.AddDate(0, -1, 0), end)

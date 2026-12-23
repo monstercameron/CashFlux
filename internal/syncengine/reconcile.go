@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"sort"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/datasetguard"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
@@ -36,6 +37,8 @@ type ReconcileResult struct {
 	// ApplyRecords contains the ordered remote record transitions to replay
 	// live in place (after ApplySnapshotJSON, if any).
 	ApplyRecords []store.RecordChange
+	// Units are what ApplyRecords count their amounts in.
+	Units currency.Units
 }
 
 // ReconcileBatches compares unpushed local changes against decrypted remote
@@ -111,6 +114,11 @@ func ReconcileBatches(localPending []store.RecordChange, localHasSnapshot bool, 
 	if len(collidingSet) > 0 {
 		res.HasConflict = true
 		res.CollidingKeys = sortedRecordKeys(collidingSet)
+		return res
+	}
+	var err error
+	if res.Units, err = unitsOf(remote[startIdx:]); err != nil {
+		res.HasConflict = true // others count a currency in two ways, and a person has to choose
 		return res
 	}
 	res.ApplyRecords = toApply
@@ -262,17 +270,22 @@ func MergeDatasets(localJSON, serverJSON []byte, localPending []store.RecordChan
 		if err != nil {
 			return nil, summary, fmt.Errorf("syncengine: import server dataset for merge: %w", err)
 		}
+		units, err := store.JoinUnits(serverDS, localDS)
+		if err != nil {
+			return nil, summary, fmt.Errorf("syncengine: merge the copies: %w", err)
+		}
 		toReplay, err = keepWhole(sideOf(localDS), sideOf(serverDS), toReplay, prefer)
 		if err != nil {
 			return nil, summary, err
 		}
-		if err := db.ReplayChanges(toReplay); err != nil {
+		if err := db.ReplayFrom(toReplay, units); err != nil {
 			return nil, summary, fmt.Errorf("syncengine: replay local changes onto server: %w", err)
 		}
 		mergedDS, err := db.Snapshot()
 		if err != nil {
 			return nil, summary, fmt.Errorf("syncengine: read merged dataset: %w", err)
 		}
+		mergedDS.Settings.TwoDecimals = units
 		addRates(&mergedDS.Settings, serverDS.Settings)
 		addRates(&mergedDS.Settings, localDS.Settings)
 		if err := keepLists(&mergedDS, localPending, localDS.KV, serverDS.KV, prefer); err != nil {
@@ -296,11 +309,16 @@ func MergeDatasets(localJSON, serverJSON []byte, localPending []store.RecordChan
 	if err != nil {
 		return nil, summary, fmt.Errorf("syncengine: import server dataset: %w", err)
 	}
+	units, err := store.JoinUnits(serverDS, localDS)
+	if err != nil {
+		return nil, summary, fmt.Errorf("syncengine: merge the copies: %w", err)
+	}
 	base, overlay := serverDS, localDS
 	if prefer == PreferServer {
 		base, overlay = localDS, serverDS
 	}
 	mergedDS := mergeTypedDatasetsFull(base, overlay)
+	mergedDS.Settings.TwoDecimals = units
 	addRates(&mergedDS.Settings, base.Settings)
 	if err := keepLists(&mergedDS, nil, localDS.KV, serverDS.KV, prefer); err != nil {
 		return nil, summary, err

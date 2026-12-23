@@ -605,7 +605,7 @@ func txnToolbarWidget(props txnToolbarProps) ui.Node {
 	scope := txntoolbar.SummaryScope(filter)
 	month := dateutil.MonthStart(time.Now())
 	derived := ui.UseMemo(func() txntoolbar.Derived {
-		labels := txnfilter.Labels{Account: indexes.accountNames, Category: indexes.categoryNames, Payee: app.PayeeResolver().Resolve, BaseCurrency: props.Base, ToBase: func(m money.Money) (money.Money, error) { return props.Rates.Convert(m, props.Base) }}
+		labels := txnfilter.Labels{Account: indexes.accountNames, Category: indexes.categoryNames, Payee: app.PayeeResolver().Resolve, BaseCurrency: props.Base, TwoDecimals: uistate.Units(), ToBase: func(m money.Money) (money.Money, error) { return props.Rates.Convert(m, props.Base) }}
 		if props.Derived.Matches(app.Rev(), txnDerivedScope(app, filter)) {
 			return props.Derived.Value
 		}

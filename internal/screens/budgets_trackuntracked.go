@@ -119,7 +119,7 @@ func trackUntrackedForm(_ trackUntrackedFormProps) ui.Node {
 		if settings.BaseCurrency != "" {
 			base = settings.BaseCurrency
 		}
-		rates = currency.Rates{Base: base, Rates: settings.FXRates}
+		rates = settings.RatesIn(base)
 		appRevision = app.Rev()
 	}
 	wStart, wEnd := vw.Range()
@@ -335,7 +335,7 @@ func trackUntrackedRow(props trackUntrackedRowProps) ui.Node {
 	toggleRaise := ui.UseEvent(func() { props.OnChange(r.ToggleRaise()) })
 	raiseOnChange := OnChange(toggleRaise)
 	setAmount := ui.UseEvent(func(s string) {
-		props.OnChange(budgetview.TrackAmountEdit(r, s, props.Base))
+		props.OnChange(budgetview.TrackAmountEdit(r, s, props.Base, uistate.Units()))
 	})
 	setDest := ui.UseEvent(func(s string) { props.OnChange(r.WithDestination(s)) })
 

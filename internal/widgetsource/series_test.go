@@ -110,7 +110,7 @@ func TestFormulaSeries(t *testing.T) {
 	fr := FormulaSeries(now, 3, "", "USD", func(start, end time.Time) (float64, bool) {
 		windows = append(windows, start)
 		return float64(len(windows)) * 1.5, true // 1.5, 3.0, 4.5 dollars
-	})
+	}, nil)
 	if fr.Rows != 3 || len(windows) != 3 {
 		t.Fatalf("want 3 rows/windows, got %d/%d", fr.Rows, len(windows))
 	}
@@ -121,7 +121,7 @@ func TestFormulaSeries(t *testing.T) {
 	if got := val.Num(2); got != 450 { // 4.5 dollars → 450 minor
 		t.Errorf("third value = %v minor, want 450", got)
 	}
-	pct := FormulaSeries(now, 2, "percent", "USD", func(start, end time.Time) (float64, bool) { return 42, true })
+	pct := FormulaSeries(now, 2, "percent", "USD", func(start, end time.Time) (float64, bool) { return 42, true }, nil)
 	pv, _ := pct.Column("value")
 	if pv.Type != domain.FieldPercent || pv.Num(0) != 42 {
 		t.Errorf("percent series: type %s value %v, want percent 42", pv.Type, pv.Num(0))

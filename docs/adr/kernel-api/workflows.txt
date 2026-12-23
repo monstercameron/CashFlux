@@ -481,7 +481,7 @@ Enabledbool
 FromAccountIDstring
 ToAccountIDstring
 // Step is what each expense is rounded up to, one of Savings.Steps.
-Stepint64
+Stepint
 }
 type Row struct {
 ID, Namestring
@@ -546,8 +546,8 @@ type Savings struct {
 Transfers[]Saving
 SweepSweep
 RoundUpRoundUp
-// Steps are the amounts a round-up can round to.
-Steps[]int64
+// Steps are the sizes a round-up can round to, as in Action.Step.
+Steps[]int
 }
 type Seed struct {
 // WorkflowID is the workflow to change. The other fields are then ignored.

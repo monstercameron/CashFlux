@@ -15,6 +15,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -177,11 +178,13 @@ func (d *device) SaveConflict(c StoredConflict) error {
 
 func (d *device) ExportRedactedJSON() ([]byte, error) { return d.local.ExportRedactedJSON() }
 
-func (d *device) ApplyRemoteChanges(changes []store.RecordChange) error {
+func (d *device) Units() (currency.Units, error) { return d.local.Units() }
+
+func (d *device) ApplyRemoteChanges(changes []store.RecordChange, units currency.Units) error {
 	if err := d.meanwhile("applying"); err != nil {
 		return err
 	}
-	return d.local.ApplyRemoteChanges(changes)
+	return d.local.ApplyRemoteChanges(changes, units)
 }
 
 func (d *device) ApplyRemoteSnapshot(raw []byte) error {

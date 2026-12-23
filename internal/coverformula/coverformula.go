@@ -60,7 +60,7 @@ func (c Context) EvalInBudget(expr string, b domain.Budget) (float64, error) {
 		return 0, v.Error
 	}
 	st := v.Status
-	dec := currency.Decimals(st.Limit.Currency)
+	dec := c.Rates.TwoDecimals.Decimals(st.Limit.Currency)
 	ctxVars := engineenv.BudgetVars(b, minorToMajor(st.Spent.Amount, dec), minorToMajor(st.Limit.Amount, dec), c.Defs)
 	value, err := formula.Eval(expr, formula.Env{Vars: engineenv.Merge(c.Base, ctxVars)})
 	if err != nil {
@@ -77,7 +77,7 @@ func (c Context) AmountMinor(expr string, dest domain.Budget) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	dec := currency.Decimals(dest.WithBaseCurrency(c.Rates.Base).Limit.Currency)
+	dec := c.Rates.TwoDecimals.Decimals(dest.WithBaseCurrency(c.Rates.Base).Limit.Currency)
 	scaled := math.Round(major * pow10(dec))
 	if math.IsNaN(scaled) || math.IsInf(scaled, 0) || scaled >= float64(math.MaxInt64) || scaled < float64(math.MinInt64) {
 		return 0, fmt.Errorf("cover formula amount is outside the supported range")

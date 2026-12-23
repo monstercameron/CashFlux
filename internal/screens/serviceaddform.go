@@ -90,7 +90,7 @@ func serviceAddForm(props ServiceAddFormProps) ui.Node {
 
 	add := ui.UseEvent(Prevent(func() {
 		cur := accountedit.BaseCurrencyOrDefault(app.Settings().BaseCurrency)
-		draft, err := services.ParseDraft(name.Get(), provider.Get(), monthly.Get(), cur, time.Now())
+		draft, err := services.ParseDraft(name.Get(), provider.Get(), monthly.Get(), cur, time.Now(), uistate.Units())
 		if err != nil {
 			inputID, msg := "", uistate.T("services.addFailed")
 			switch {

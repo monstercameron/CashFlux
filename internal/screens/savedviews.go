@@ -159,11 +159,11 @@ func savedViewsMenuBody(props txnSavedViewsMenuProps) ui.Node {
 		rows := make([]any, 0, len(views)+1)
 		rows = append(rows, css.Class("saved-views-list"))
 		txns := app.Transactions()
-		rates := currency.Rates{Base: props.Base, Rates: app.Settings().FXRates}
+		rates := app.Settings().RatesIn(props.Base)
 		labels := txnfilter.Labels{
-			BaseCurrency: props.Base,
-			Payee:        app.PayeeResolver().Resolve,
-			ToBase:       func(m money.Money) (money.Money, error) { return rates.Convert(m, props.Base) },
+			BaseCurrency: props.Base, TwoDecimals: uistate.Units(),
+			Payee:  app.PayeeResolver().Resolve,
+			ToBase: func(m money.Money) (money.Money, error) { return rates.Convert(m, props.Base) },
 		}
 		now := time.Now()
 		for _, v := range views {

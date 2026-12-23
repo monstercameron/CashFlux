@@ -55,8 +55,8 @@ func adaptUnusualFinding(finding unusual.Finding, byID map[string]domain.Transac
 		Key:      unusualCode + ":" + string(finding.Signal) + ":" + finding.TxnID,
 		Severity: smart.SeverityWarn,
 	}.
-		WithTitle("smart.u1.title", "%s charge: %s", unusualSignalName(finding.Signal), hmoneyc(amount, currencyCode)).
-		WithDetail("smart.u1.detail", "%s on %s — %s", txnLabel(txn), txn.Date.Format("Jan 2, 2006"), unusualEvidence(finding)).
+		WithTitle("smart.u1.title", "%s charge: %s", unusualSignalName(finding.Signal), in.money(amount, currencyCode)).
+		WithDetail("smart.u1.detail", "%s on %s — %s", txnLabel(txn), txn.Date.Format("Jan 2, 2006"), in.unusualEvidence(finding)).
 		WithAmount(mny(amount, currencyCode)).
 		WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/transactions", RelatedType: "transaction", RelatedID: txn.ID}.
 			WithLabel("smart.u1.action", "View transaction"))
@@ -78,14 +78,14 @@ func unusualSignalName(signal unusual.Signal) string {
 	}
 }
 
-func unusualEvidence(finding unusual.Finding) string {
+func (in Input) unusualEvidence(finding unusual.Finding) string {
 	e := finding.Evidence
 	parts := []string{"confidence " + string(finding.Confidence), unusualMethodText(e.Method)}
 	if e.TypicalMinor > 0 {
-		parts = append(parts, "typical amount "+hmoneyc(e.TypicalMinor, e.CurrencyCode))
+		parts = append(parts, "typical amount "+in.money(e.TypicalMinor, e.CurrencyCode))
 	}
 	if e.DeltaMinor > 0 {
-		parts = append(parts, "above typical by "+hmoneyc(e.DeltaMinor, e.CurrencyCode))
+		parts = append(parts, "above typical by "+in.money(e.DeltaMinor, e.CurrencyCode))
 	}
 	if e.BaselineSource != "" {
 		parts = append(parts, fmt.Sprintf("%s baseline from %d charges", e.BaselineSource, e.HistoryCount))

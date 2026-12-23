@@ -43,7 +43,13 @@ func Preferences(r kernel.Reader) (prefs.Prefs, error) {
 
 // Rates returns the household's exchange rates and base currency.
 func Rates(s settings.Settings) currency.Rates {
-	return currency.Rates{Base: s.BaseCurrency, Rates: s.FXRates}
+	return s.RatesIn(s.BaseCurrency)
+}
+
+// Units returns the decimals that the household counts each currency in.
+func Units(r kernel.Reader) (currency.Units, error) {
+	household, err := kernel.Settings(r)
+	return household.TwoDecimals, err
 }
 
 // Budgets returns what evaluating a budget in the period containing now needs.
@@ -112,6 +118,7 @@ func Conditions(r kernel.Reader, now time.Time) (txncontext.Dataset, error) {
 		Accounts:     data.Accounts,
 		Categories:   data.Categories,
 		CustomFields: data.CustomDefs,
+		TwoDecimals:  data.Rates.TwoDecimals,
 	}, nil
 }
 

@@ -55,7 +55,7 @@ func (a *answer) figure(kind FactKind, name string, total kernel.Total, owner Ow
 }
 
 func (b *books) known() known {
-	return known{today: b.Today, weekStart: b.weekStart, base: b.Rates.Base}
+	return known{today: b.Today, weekStart: b.weekStart, base: b.Rates.Base, units: b.Rates.TwoDecimals}
 }
 
 // heard is what other areas said about a question. What was not asked is nil.

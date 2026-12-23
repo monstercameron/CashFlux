@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/holdings"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -64,7 +65,7 @@ func (p plan) add(draft Draft) error {
 	if err := c.Err(); err != nil {
 		return err
 	}
-	stored, err := draft.holding(account, p.today)
+	stored, err := draft.holding(account, p.rates.TwoDecimals, p.today)
 	if err != nil {
 		return err
 	}
@@ -77,9 +78,9 @@ func (p plan) add(draft Draft) error {
 }
 
 // holding is the record of a draft that has been checked.
-func (d Draft) holding(account domain.Account, today time.Time) (domain.Holding, error) {
+func (d Draft) holding(account domain.Account, units currency.Units, today time.Time) (domain.Holding, error) {
 	h := held{Holding: domain.Holding{ID: d.ID, AccountID: account.ID}, account: account}
-	h.Position.Currency = account.Currency
+	h.Position.Currency, h.Units = account.Currency, units
 	d.fill(&h)
 	if d.Price != nil {
 		price := quantity.Decimal(d.Price.Units)
@@ -204,7 +205,7 @@ func (p plan) confirmPrices(day time.Time, ids []string) error {
 
 func (p plan) reprice(quote Quote, price Price, day time.Time) error {
 	units := quantity.Decimal(price.Units)
-	cents, err := units.Minor(decimals(quote.Currency))
+	cents, err := units.Minor(p.rates.TwoDecimals.Decimals(quote.Currency))
 	if err != nil {
 		return problem("price", ProblemRange)
 	}
@@ -216,7 +217,7 @@ func (p plan) reprice(quote Quote, price Price, day time.Time) error {
 		stored := h.Holding
 		stored.Currency = h.Position.Currency
 		stored.Price, stored.CurrentPriceMinorPerShare, stored.PriceAsOf = &units, cents, dayOf(day)
-		if _, err := newHeld(stored, h.account); err != nil {
+		if _, err := newHeld(stored, h.account, p.rates.TwoDecimals); err != nil {
 			return problem("price", ProblemRange)
 		}
 		if err := kernel.Put(p.tx, kernel.Holdings, stored); err != nil {

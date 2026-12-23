@@ -24,7 +24,7 @@ func (a *App) bgRates() currency.Rates {
 	if base == "" {
 		base = "USD"
 	}
-	return currency.Rates{Base: base, Rates: a.Settings().FXRates}
+	return a.Settings().RatesIn(base)
 }
 
 // bgMethodology is the household budgeting methodology (defaults to simple).

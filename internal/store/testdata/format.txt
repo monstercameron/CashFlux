@@ -708,6 +708,7 @@
 2 settings.payoffBaseline.currency string
 2 settings.payoffBaseline.startedAt time.Time
 2 settings.payoffBaseline.totalOwed int64
+3 settings.twoDecimals[] string
 2 settingsState{} string
 2 settlements[].amount.Amount int64
 2 settlements[].amount.Currency string

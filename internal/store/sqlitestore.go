@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/rules"
@@ -27,6 +28,7 @@ type SQLiteStore struct {
 	contentRevision  atomic.Uint64
 	captureReady     bool
 	debtCaptureReady bool
+	unitsFollower    atomic.Pointer[func(currency.Units)]
 
 	commitsMu sync.Mutex
 	commits   []commitRange // of CommitAt, oldest first, until PruneChanges
@@ -346,6 +348,7 @@ func (s *SQLiteStore) loadPreparedRows(ds Dataset) error {
 	// through here, and revision-keyed memoization (read-accessor caches, derived
 	// views such as the dashboard selectors) must invalidate when the whole dataset
 	// is swapped underneath them, otherwise they serve stale rows.
+	s.tellUnits()
 	s.markMutation()
 	return nil
 }

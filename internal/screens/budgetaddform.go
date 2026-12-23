@@ -137,7 +137,7 @@ func budgetAddFormReady(cp budgetAddFormComponentProps) ui.Node {
 		return nil
 	}, dirty)
 	now := time.Now()
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	categories, budgets := app.Categories(), app.Budgets()
 	income := uistate.CurrentPrefs().MonthlyIncomeMinor
 	template := ui.UseMemo(func() budgetAddTemplateMemo {

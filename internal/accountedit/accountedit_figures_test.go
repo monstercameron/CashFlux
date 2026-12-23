@@ -300,8 +300,8 @@ func TestMoneyStep(t *testing.T) {
 		{"", "0.01"},
 	}
 	for _, tt := range tests {
-		if got := MoneyStep(tt.cur); got != tt.want {
-			t.Errorf("MoneyStep(%q) = %q, want %q", tt.cur, got, tt.want)
+		if got := MoneyStep(tt.cur, nil); got != tt.want {
+			t.Errorf("MoneyStep(%q, nil) = %q, want %q", tt.cur, got, tt.want)
 		}
 	}
 }

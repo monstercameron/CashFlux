@@ -344,7 +344,7 @@ func reconcileHeader(now accounts.Reconciliation, f reconcileFields) ui.Node {
 		uiw.Field(uiw.FieldProps{ID: "acct-reconcile-stmt-" + a.ID, Label: uistate.T("accounts.statementBalance"),
 			Control: func(field uiw.FieldA11y) ui.Node {
 				return Input(append([]any{css.Class("field", condName(f.Unreadable, "field-invalid")), Attr("id", field.ID), Attr("autofocus", ""),
-					Attr("data-testid", "reconcile-statement-input"), Type("number"), Step(accountedit.MoneyStep(a.Currency)),
+					Attr("data-testid", "reconcile-statement-input"), Type("number"), Step(accountedit.MoneyStep(a.Currency, uistate.Units())),
 					Placeholder(uistate.T("accounts.statementBalancePh")), OnInput(f.OnBalance)},
 					append(errAttrs(errID, errText), uiw.FieldValue(f.Balance))...)...)
 			}}),

@@ -13,6 +13,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -755,9 +756,13 @@ func newSQLiteLocalAdapter(t *testing.T) *sqliteLocalAdapter {
 }
 
 func (a *sqliteLocalAdapter) ExportRedactedJSON() ([]byte, error) { return exportJSONFromStore(a.db) }
-func (a *sqliteLocalAdapter) ApplyRemoteChanges(changes []store.RecordChange) error {
+func (a *sqliteLocalAdapter) Units() (currency.Units, error) {
+	settings, err := a.db.GetSettings()
+	return settings.TwoDecimals, err
+}
+func (a *sqliteLocalAdapter) ApplyRemoteChanges(changes []store.RecordChange, units currency.Units) error {
 	a.liveApplyCount++
-	return a.db.ReplayChanges(changes)
+	return a.db.ReplayFrom(changes, units)
 }
 func (a *sqliteLocalAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 	a.snapshotCount++

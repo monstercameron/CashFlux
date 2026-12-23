@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread/made"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/savings"
+	"github.com/monstercameron/CashFlux/internal/sweep"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
@@ -68,7 +69,7 @@ func (d desk) roundUp(draft Draft, before prefs.Prefs) (map[string]any, kernel.P
 	}
 	return map[string]any{
 		"roundUpName": name, "roundUpEnabled": draft.On, "roundUpFromAccountId": action.FromAccountID, "roundUpToAccountId": action.ToAccountID,
-		"roundUpGranularityMinor": int64(action.Step) * stepUnit(d.home.accounts[action.FromAccountID].Currency), "roundUpLastPeriod": last,
+		"roundUpGranularityMinor": int64(action.Step) * sweep.Unit(d.home.accounts[action.FromAccountID].Currency, d.home.rates.TwoDecimals), "roundUpLastPeriod": last,
 	}, problems
 }
 

@@ -99,7 +99,7 @@ func t19NewMerchant(in Input) []smart.Insight {
 			Severity: smart.SeverityInfo,
 		}.
 			WithTitle("smart.t19.title", "First time you've paid %s", label).
-			WithDetail("smart.t19.detail", "This %s charge of %s is the first time %s appears in your history. If you recognise it, all good — if not, it's worth a second look.", first.date.Format("Jan 2"), hm(first.shown), label).
+			WithDetail("smart.t19.detail", "This %s charge of %s is the first time %s appears in your history. If you recognise it, all good — if not, it's worth a second look.", first.date.Format("Jan 2"), in.amount(first.shown), label).
 			WithAmount(first.shown).
 			WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/transactions"}.
 				WithLabel("smart.t19.action", "View transactions")))
@@ -159,7 +159,7 @@ func t20NewSubscription(in Input) []smart.Insight {
 			Severity: smart.SeverityNudge,
 		}.
 			WithTitle("smart.t20.title", "%s looks like a new subscription", s.Name).
-			WithDetail("smart.t20.detail", "%s has charged %s twice, about a month apart (%s and %s). Track it as a recurring charge so it shows up in your plan.", s.Name, hm(s.Shown), s.First.Format("Jan 2"), s.Second.Format("Jan 2")).
+			WithDetail("smart.t20.detail", "%s has charged %s twice, about a month apart (%s and %s). Track it as a recurring charge so it shows up in your plan.", s.Name, in.amount(s.Shown), s.First.Format("Jan 2"), s.Second.Format("Jan 2")).
 			WithAmount(s.Shown).
 			WithAction(smart.Action{
 				Kind:              smart.ActionCreateRecurring,

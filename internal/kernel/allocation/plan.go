@@ -259,7 +259,7 @@ func (b *book) give(c *candidate, amount int64, code string) error {
 	if c.Rate == nil {
 		return nil
 	}
-	yearly, err := units(interest(*c.Rate, amount), code)
+	yearly, err := whole(interest(*c.Rate, amount), code, b.Rates.TwoDecimals)
 	if err == nil && yearly.IsPositive() {
 		c.Yearly = &yearly
 	}
@@ -272,32 +272,23 @@ func interest(rate money.Rate, amount int64) money.Rate {
 	return rate.Mul(times)
 }
 
-// unit is how many minor units a unit of a currency has.
-func unit(code string) int64 {
-	one := int64(1)
-	for range currency.Decimals(code) {
-		one *= 10
-	}
-	return one
-}
-
-// units rounds an amount in minor units to whole units of its currency.
-func units(minor money.Rate, code string) (money.Money, error) {
-	one := unit(code)
+// whole rounds an amount in minor units to whole units of its currency.
+func whole(minor money.Rate, code string, in currency.Units) (money.Money, error) {
+	one := in.Whole(code)
 	per, err := money.NewRate(1, one)
 	if err != nil {
 		return money.Money{}, err
 	}
-	whole, err := minor.Mul(per).Of(1, money.RoundHalfAwayFromZero)
+	count, err := minor.Mul(per).Of(1, money.RoundHalfAwayFromZero)
 	if err != nil {
 		return money.Money{}, err
 	}
-	return money.New(whole, code).Mul(one)
+	return money.New(count, code).Mul(one)
 }
 
 // compare works out what the whole amount would do at each place.
 func (d *draft) compare(rates currency.Rates, code string) error {
-	whole := func(c candidate) money.Rate { return interest(c.interest, min(d.plan.Amount.Amount, c.most)) }
+	yearly := func(c candidate) money.Rate { return interest(c.interest, min(d.plan.Amount.Amount, c.most)) }
 	order := slices.Clone(d.places)
 	slices.SortStableFunc(order, func(x, y candidate) int {
 		if known := func(c candidate) int {
@@ -308,12 +299,12 @@ func (d *draft) compare(rates currency.Rates, code string) error {
 		}; known(x) != known(y) {
 			return known(x) - known(y)
 		}
-		return whole(y).Cmp(whole(x))
+		return yearly(y).Cmp(yearly(x))
 	})
 	for _, c := range order {
 		line := Yearly{PlaceID: c.ID, Name: c.Name}
 		if c.Rate != nil {
-			amount, err := units(whole(c), code)
+			amount, err := whole(yearly(c), code, rates.TwoDecimals)
 			if err != nil {
 				return err
 			}
@@ -328,7 +319,7 @@ func (d *draft) compare(rates currency.Rates, code string) error {
 	if err != nil {
 		return err
 	}
-	apart := whole(d.places[0]).Add(whole(d.places[1]).Mul(minus))
+	apart := yearly(d.places[0]).Add(yearly(d.places[1]).Mul(minus))
 	if apart.Sign() < 0 {
 		apart = apart.Mul(minus)
 	}
@@ -340,10 +331,10 @@ func (d *draft) compare(rates currency.Rates, code string) error {
 	if err != nil {
 		return err
 	}
-	if base.Amount > closeUnits*unit(rates.Base) {
+	if base.Amount > closeUnits*rates.TwoDecimals.Whole(rates.Base) {
 		return nil
 	}
-	near, err := units(apart, code)
+	near, err := whole(apart, code, rates.TwoDecimals)
 	if err != nil {
 		return err
 	}

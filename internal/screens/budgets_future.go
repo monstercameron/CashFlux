@@ -92,7 +92,7 @@ func renderBudgetFutureWidget(props budgetSummaryProps, w period.Window, now tim
 	if base == "" {
 		base = budgetBaseCurrency(base)
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 
 	// Active recurrings only, with a currency lookup for base conversion (Ghost
 	// carries a signed minor amount but not its currency).
@@ -254,7 +254,7 @@ func cachedBudgetFutureView(app *appstate.App, member string, w period.Window, p
 func calculateBudgetFutureTotals(app *appstate.App, member string, w period.Window, p prefs.Prefs) (budgetFutureTotals, error) {
 	settings := app.Settings()
 	base := budgetBaseCurrency(settings.BaseCurrency)
-	rates := currency.Rates{Base: base, Rates: settings.FXRates}
+	rates := settings.RatesIn(base)
 	start, end := w.Range()
 	now := dateutil.WallClockUTC(time.Now())
 	transactions := app.Transactions()

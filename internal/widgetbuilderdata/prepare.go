@@ -25,6 +25,7 @@ type Snapshot struct {
 	At           time.Time
 	BaseCurrency string
 	FXRates      map[string]money.Rate
+	TwoDecimals  currency.Units
 	Categories   []domain.Category
 	Transactions []domain.Transaction
 	Accounts     []domain.Account
@@ -53,7 +54,7 @@ func Prepare(snapshot Snapshot) (Prepared, error) {
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: snapshot.FXRates}
+	rates := currency.Rates{Base: base, Rates: snapshot.FXRates, TwoDecimals: snapshot.TwoDecimals}
 	major := func(m money.Money) float64 {
 		divisor := 1.0
 		for i := 0; i < currency.Decimals(m.Currency); i++ {

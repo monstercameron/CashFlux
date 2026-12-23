@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/scope"
@@ -183,7 +184,7 @@ func TestINT7TableRejectsStaleSnapshotAndCollapsedFallback(t *testing.T) {
 	defer f.Cleanup()
 	// Pass only the transfer's outgoing display leg. A fallback summary over it
 	// invents an orphan; the current full ledger has the counterpart.
-	f.Render(txnTableScopedCountFacts(app, filter, []domain.Transaction{rows[2]}, "USD", nil, txnTableFactsContext{Snapshot: stale}))
+	f.Render(txnTableScopedCountFacts(app, filter, []domain.Transaction{rows[2]}, currency.Rates{Base: "USD"}, txnTableFactsContext{Snapshot: stale}))
 	bands := int7FactsBands(f)
 	if len(bands) != 1 || strings.Contains(bands[0].Text(), "unpaired") || !strings.Contains(bands[0].Text(), "$480.00") {
 		t.Fatalf("stale/collapsed facts: %s", f.Text())

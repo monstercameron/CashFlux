@@ -7,6 +7,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/txncsv"
 )
 
@@ -16,7 +17,11 @@ func (s service) Export(ctx context.Context, view View, transactionIDs []string)
 		if err != nil {
 			return File{}, err
 		}
-		data, err := txncsv.Write(rows, b.exportNames())
+		units, err := kernelread.Units(b.r)
+		if err != nil {
+			return File{}, err
+		}
+		data, err := txncsv.Write(rows, b.exportNames(), units)
 		return File{Name: "transactions-" + dateutil.FormatDate(b.today) + ".csv", MIME: "text/csv", Data: data}, err
 	})
 }

@@ -27,7 +27,7 @@ func TestMonthlySpendCheckedAndCompatible(t *testing.T) {
 		{"magnitude overflow", []extract.Row{{Amount: "-92233720368547758.08"}}, money.ErrOverflow},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := MonthlySpend(tc.rows, "USD")
+			got := MonthlySpend(tc.rows, "USD", nil)
 			if !errors.Is(got.Err, tc.err) {
 				t.Fatal(got.Err)
 			}
@@ -43,7 +43,7 @@ func TestMonthlySpendCheckedAndCompatible(t *testing.T) {
 	for i := range rows {
 		rows[i] = extract.Row{Date: "2026-01-31", Amount: "-0.01"}
 	}
-	got := MonthlySpend(rows, "USD")
+	got := MonthlySpend(rows, "USD", nil)
 	if got.Err != nil || len(got.Months) != 1 || got.Months[0].Count != len(rows) || got.Months[0].Out != 10000 || got.Months[0].Net() != -10000 {
 		t.Fatal(got)
 	}

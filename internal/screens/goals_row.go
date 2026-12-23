@@ -179,7 +179,7 @@ func GoalRow(props goalRowProps) ui.Node {
 					if base == "" {
 						base = "USD"
 					}
-					combined, err := goalview.AddReservationAmount(al.Amount, money.New(amt, cur), currency.Rates{Base: base, Rates: settings.FXRates})
+					combined, err := goalview.AddReservationAmount(al.Amount, money.New(amt, cur), settings.RatesIn(base))
 					if err != nil {
 						uistate.PostNotice(err.Error(), true)
 						return
@@ -234,7 +234,7 @@ func GoalRow(props goalRowProps) ui.Node {
 		var tasks []domain.Task
 		if appstate.Default != nil {
 			settings := appstate.Default.Settings()
-			rates = currency.Rates{Base: settings.BaseCurrency, Rates: settings.FXRates}
+			rates = settings.RatesIn(settings.BaseCurrency)
 			tasks = appstate.Default.Tasks()
 		}
 		prepared := goalview.BuildRow(g, goalsvc.BuildTaskIndex(tasks)[g.ID], rates, now)

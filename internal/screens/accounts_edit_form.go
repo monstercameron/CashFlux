@@ -272,7 +272,8 @@ func AccountEditForm(props AccountEditFormProps) ui.Node {
 	// leaves the form open with its message instead of closing on a transfer that never happened.
 	transferID, _ := useNewID()
 	transferInput := accountselect.TransferInput{
-		FromID: xferFromS.Get(), ToID: xferToS.Get(), Amount: xferAmtS.Get(), Date: xferDateS.Get(), Desc: xferDescS.Get(),
+		TwoDecimals: uistate.Units(),
+		FromID:      xferFromS.Get(), ToID: xferToS.Get(), Amount: xferAmtS.Get(), Date: xferDateS.Get(), Desc: xferDescS.Get(),
 	}
 	shownTransfer := ui.UseRef[*accounts.TransferPreview](nil)
 	doTransfer := ui.UseEvent(Prevent(func() {
@@ -300,7 +301,8 @@ func AccountEditForm(props AccountEditFormProps) ui.Node {
 			cur = accountedit.BaseCurrencyOrDefault(app.Settings().BaseCurrency)
 		}
 		cp, problem := checkAccountForm(a, accountedit.Fields{
-			Name: nameS.Get(), Type: typeS.Get(), Owner: ownerS.Get(), Currency: cur,
+			TwoDecimals: uistate.Units(),
+			Name:        nameS.Get(), Type: typeS.Get(), Owner: ownerS.Get(), Currency: cur,
 			Opening: balS.Get(), AsLiability: asLiabS.Get(), CreditLimit: climS.Get(), APR: aprS.Get(), APY: apyS.Get(),
 			MinPayment: minpS.Get(), DueDay: dueS.Get(), StatementDay: stmtDayS.Get(), Lender: lenderS.Get(),
 			ExpectedReturn: retS.Get(), Liquidity: liqS.Get(), Stability: stabS.Get(), LockUntil: lockS.Get(),
@@ -578,7 +580,7 @@ func acctValueUpdateSection(a domain.Account, curStated money.Money, balanceKnow
 	valID, asOfID := setBalanceInputID(a.ID), setBalanceAsOfInputID(a.ID)
 	valInput := []any{css.Class("field", fieldInvalidName(problem, valID)), Attr("id", valID), Attr("data-testid", "acct-setbal-input"),
 		Type("number"), Placeholder(uistate.T("accounts.setBalanceAmount")),
-		Step(accountedit.MoneyStep(a.Currency)), OnInput(onSetBalAmt)}
+		Step(accountedit.MoneyStep(a.Currency, uistate.Units())), OnInput(onSetBalAmt)}
 	valInput = append(valInput, fieldInvalidAttrs(problem, valID, errID)...)
 	if valueFirst {
 		valInput = append(valInput, Attr("autofocus", ""))
@@ -630,10 +632,10 @@ func transferForm(p transferProps) ui.Node {
 	// Same enable rule as the page form: no posting without a valid positive amount.
 	submitDisabled := sameAcct || fromID == "" || toID == "" || !acctTransferAmountOK(p.App, fromID, p.Amount.Get())
 	// The amount is in the source account's currency, so its box takes that currency's decimals.
-	amountStep := accountedit.MoneyStep(a.Currency)
+	amountStep := accountedit.MoneyStep(a.Currency, uistate.Units())
 	for _, acc := range p.Accounts {
 		if acc.ID == fromID {
-			amountStep = accountedit.MoneyStep(acc.Currency)
+			amountStep = accountedit.MoneyStep(acc.Currency, uistate.Units())
 		}
 	}
 	return Form(css.Class("acct-edit-form"), Attr("id", "acct-transfer-form-"+a.ID),
@@ -721,7 +723,7 @@ func editForm(st editFormState) ui.Node {
 	a, dec, members, accounts := st.Account, st.Decimals, st.Members, st.Accounts
 	saveErrID := st.ErrID
 	idPrefix := "acct-edit-" + a.ID
-	moneyStep := accountedit.MoneyStep(a.Currency)
+	moneyStep := accountedit.MoneyStep(a.Currency, uistate.Units())
 	// box is one input of the editor: its id, the danger marking when the last save refused it, and
 	// the change handler. Every box registers no hook of its own, only the handler it is given.
 	box := func(inputType string, field accountedit.Field, handler ui.Handler, value string, opts ...any) ui.Node {

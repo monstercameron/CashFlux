@@ -375,3 +375,24 @@ func TestAFormOffersWhatItsFieldsCanChoose(t *testing.T) {
 		}
 	}
 }
+
+// A dinar has a thousand fils, so that rounding up to 5 dinars is rounding up to 5000.
+func TestARoundUpCountsInTheUnitsOfTheAccount(t *testing.T) {
+	f, api := members(t)
+	f.Clock.Set(at(time.April, 1))
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "dinar", Name: "Dinar", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "KWD", OpeningBalance: money.New(90_000, "KWD")},
+		domain.Account{ID: "more", Name: "More dinar", Class: domain.ClassAsset, Type: domain.TypeSavings, Currency: "KWD"})
+	lunch := purchase("1", "Lunch", 0)
+	lunch.AccountID, lunch.Amount = "dinar", money.New(-3250, "KWD")
+	kerneltest.Seed(t, f, kernel.Transactions, lunch)
+	draft := formOf(t, api, workflows.Seed{ReadyID: workflows.RoundUpID}).Draft
+	draft.Start.FirstDay = day(time.April, 1)
+	draft.Actions[0] = workflows.Action{Kind: workflows.ActionRoundUp, FromAccountID: "dinar", ToAccountID: "more", Step: 5}
+	must[kernel.Receipt](t)(api.Add(t.Context(), draft))
+	got := detailsOf(t, api, workflows.RoundUpID)
+	same(t, "dinar", acts(got.Now), []string{"roundUp|would|Dinar > More dinar|1750 KWD"})
+	if got.Draft.Actions[0].Step != 5 {
+		t.Errorf("the size came back as %d", got.Draft.Actions[0].Step)
+	}
+}

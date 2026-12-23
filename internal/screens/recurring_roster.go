@@ -11,7 +11,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/bills"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/recurringview"
@@ -77,7 +76,7 @@ func rhyRosterSection(props rhyRosterProps) ui.Node {
 
 	v := recurViewOf(app, now)
 	base := v.Base
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 
 	meta := memoByRev(rhyRosterMetaCache, revKey(app)+"|"+now.Format("2006-01-02")+"|"+base, func() rhyRosterMeta {
 		// Price-creep percentages by flow name (positive changes only).

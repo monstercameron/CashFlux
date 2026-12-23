@@ -68,8 +68,8 @@ func (o Order) ItemsSubtotalMinor() int64 {
 }
 
 // readAmount reads the first amount in a text such as "$45.99", "45,99 €" or "TOTAL $1,234.50", in the
-// decimals of its currency. ok is false when there is none or it cannot be read for certain.
-func readAmount(s, code string) (minor int64, ok bool) {
+// decimals that the household counts its currency in. ok is false when there is none or it cannot be read for certain.
+func readAmount(s, code string, units currency.Units) (minor int64, ok bool) {
 	start := strings.IndexFunc(s, func(r rune) bool { return r >= '0' && r <= '9' })
 	if start < 0 {
 		return 0, false
@@ -78,7 +78,7 @@ func readAmount(s, code string) (minor int64, ok bool) {
 		start--
 	}
 	end := strings.LastIndexFunc(s, func(r rune) bool { return r >= '0' && r <= '9' }) + 1
-	minor, err := amountmath.Read(s[start:end], currency.Decimals(code), amountmath.Separators{})
+	minor, err := amountmath.Read(s[start:end], units.Decimals(code), amountmath.Separators{})
 	if err != nil {
 		return 0, false
 	}
@@ -218,8 +218,9 @@ type line struct {
 //
 // Some exports repeat the total of the order on each row, others give each row its own part. A row
 // that cannot be read is returned as unread and takes nothing with it. A file without a column for
-// the order number has no orders: neither its date nor its status says which rows belong together.
-func ParseRetailCSV(data string, defaultCurrency string) ([]Order, []Unread, error) {
+// the order number has no orders: neither its date nor its status says which rows belong together. units
+// are the decimals that the household counts each currency in.
+func ParseRetailCSV(data string, defaultCurrency string, units currency.Units) ([]Order, []Unread, error) {
 	r := csv.NewReader(strings.NewReader(data))
 	r.FieldsPerRecord = -1 // tolerate ragged rows
 	r.TrimLeadingSpace = true
@@ -238,11 +239,11 @@ func ParseRetailCSV(data string, defaultCurrency string) ([]Order, []Unread, err
 	if c.id < 0 {
 		return nil, nil, nil // nothing dependable to group on
 	}
-	return group(c, records[1:], defaultCurrency)
+	return group(c, records[1:], defaultCurrency, units)
 }
 
 // group puts the rows of each order together, in the order in which they first come.
-func group(c columns, rows [][]string, defaultCurrency string) ([]Order, []Unread, error) {
+func group(c columns, rows [][]string, defaultCurrency string, units currency.Units) ([]Order, []Unread, error) {
 	var orders []Order
 	var unread []Unread
 	lines, bad := map[string][]line{}, map[string]bool{}
@@ -252,7 +253,7 @@ func group(c columns, rows [][]string, defaultCurrency string) ([]Order, []Unrea
 		if code == "" {
 			code = defaultCurrency
 		}
-		l, ok := c.read(row, code)
+		l, ok := c.read(row, code, units)
 		l.number = i + 2 // the first line has the headers
 		if id == "" {
 			unread = append(unread, Unread{Line: l.number, Raw: l.raw, Why: NoOrderNumber})
@@ -292,9 +293,9 @@ func group(c columns, rows [][]string, defaultCurrency string) ([]Order, []Unrea
 
 // read reports whether the amounts of a row could be read. A price may be missing next to a total,
 // because the export writes "Not Available" for some.
-func (c columns) read(row []string, code string) (line, bool) {
+func (c columns) read(row []string, code string, units currency.Units) (line, bool) {
 	l := line{raw: strings.Join(row, ","), name: cell(row, c.name), quantity: parseInt(cell(row, c.quantity))}
-	unit, priced := readAmount(cell(row, c.price), code)
+	unit, priced := readAmount(cell(row, c.price), code, units)
 	price, err := money.Mul(unit, int64(l.quantity))
 	if err != nil {
 		return l, false
@@ -304,7 +305,7 @@ func (c columns) read(row []string, code string) (line, bool) {
 		l.owed = l.price
 		return l, priced // Without a price nobody knows what this row cost.
 	}
-	owed, ok := readAmount(cell(row, c.total), code)
+	owed, ok := readAmount(cell(row, c.total), code, units)
 	l.owed = owed
 	return l, ok
 }

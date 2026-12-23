@@ -9,7 +9,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/healthscore"
@@ -89,7 +88,7 @@ func (h *household) lookBack(kept *Kept) error {
 		if err != nil {
 			return err
 		}
-		if habit.Recent, habit.Usual = money.New(recent, h.rates.Base), money.New(usual, h.rates.Base); recent-usual >= least(h.rates.Base) {
+		if habit.Recent, habit.Usual = money.New(recent, h.rates.Base), money.New(usual, h.rates.Base); recent-usual >= noticed*h.rates.TwoDecimals.Whole(h.rates.Base) {
 			kept.Higher = append(kept.Higher, habit)
 		}
 	}
@@ -130,15 +129,6 @@ func compare(months []int64, last int) (recent, usual int64, err error) {
 	low, high := sorted[(len(sorted)-1)/2], sorted[len(sorted)/2]
 	half, err := money.MulDiv(high-low, 1, 2, money.RoundHalfAwayFromZero)
 	return recent, low + half, err
-}
-
-// least is the difference worth a line, in the smallest units of a currency.
-func least(code string) int64 {
-	amount := int64(noticed)
-	for range currency.Decimals(code) {
-		amount *= 10
-	}
-	return amount
 }
 
 // rateOf returns the yearly rate of a card, unless nobody entered one that can be a rate.

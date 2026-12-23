@@ -173,3 +173,32 @@ func TestRemovingAnAccountStopsItsMonthlyTransfers(t *testing.T) {
 		t.Errorf("preferences %s", left)
 	}
 }
+
+// Without a size of its own, a round-up goes to the next whole unit of the account's currency.
+func TestARoundUpWithoutASizeGoesToAWholeUnit(t *testing.T) {
+	for _, tt := range []struct {
+		code        string
+		units       currency.Units
+		spent, want int64
+	}{
+		{"USD", nil, 3_25, 75},
+		{"KWD", nil, 3_250, 750},
+		{"KWD", currency.Units{"KWD"}, 3_25, 75}, // from before, with two decimals
+		{"JPY", nil, 1230, 70},                   // to a hundred, because to 1 would do nothing
+	} {
+		f, api := automatic(t, `{"roundUpEnabled":true,"roundUpFromAccountId":"from","roundUpToAccountId":"into","roundUpLastPeriod":"2026-02"}`)
+		from, into := asset("from", "From", domain.TypeChecking), asset("into", "Into", domain.TypeSavings)
+		from.Currency, into.Currency = tt.code, tt.code
+		from.OpeningBalance, into.OpeningBalance = money.New(90_000, tt.code), money.Zero(tt.code)
+		kerneltest.Seed(t, f, kernel.Accounts, from, into)
+		kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "lunch", AccountID: "from", Date: kerneltest.Now.AddDate(0, -1, 0), Amount: money.New(-tt.spent, tt.code), Desc: "Lunch"})
+		if _, err := f.Do(t.Context(), kernel.Command{Name: "test.units", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+			return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", TwoDecimals: tt.units})
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		if moved, err := api.RunMonthlyRoundUp(t.Context(), ""); err != nil || moved.Amount != money.New(tt.want, tt.code) {
+			t.Errorf("%s with units %v: moved %v, %v, want %d", tt.code, tt.units, moved.Amount, err, tt.want)
+		}
+	}
+}

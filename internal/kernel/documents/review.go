@@ -39,7 +39,7 @@ func (w *world) compare(in *imported) (compared, error) {
 	if in.Unread {
 		return c, nil
 	}
-	c.said = in.say(c.account, c.known, w.base)
+	c.said = in.say(c.account, c.known, w.base, w.units)
 	code := c.said.code
 	if c.known {
 		code = c.account.Currency

@@ -37,7 +37,7 @@ func NewSummer(r Reader) (*Summer, error) {
 		return nil, err
 	}
 	return &Summer{
-		rates:   currency.Rates{Base: value.BaseCurrency, Rates: value.FXRates},
+		rates:   value.RatesIn(value.BaseCurrency),
 		to:      value.BaseCurrency,
 		sum:     money.Zero(value.BaseCurrency),
 		missing: make(map[string]bool),

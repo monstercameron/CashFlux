@@ -15,7 +15,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/csvsafe"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
@@ -91,13 +90,13 @@ func (s service) Export(ctx context.Context, view View) ([]byte, error) {
 			}
 			rows = agenda.Dues
 		}
-		return table(rows)
+		return table(rows, b.Rates.TwoDecimals)
 	})
 }
 
 // table writes dues as CSV, each amount in its own currency. A name that a spreadsheet would run as a
 // formula is made text.
-func table(rows []Due) ([]byte, error) {
+func table(rows []Due, units currency.Units) ([]byte, error) {
 	var out bytes.Buffer
 	w := csv.NewWriter(&out)
 	if err := w.Write([]string{"day", "name", "amount", "currency"}); err != nil {
@@ -105,7 +104,7 @@ func table(rows []Due) ([]byte, error) {
 	}
 	for _, d := range rows {
 		if err := w.Write([]string{d.Day.Format(time.DateOnly), csvsafe.Guard(d.Name),
-			money.FormatMinor(d.Amount.Amount, currency.Decimals(d.Amount.Currency)), csvsafe.Guard(d.Amount.Currency)}); err != nil {
+			units.Plain(d.Amount), csvsafe.Guard(d.Amount.Currency)}); err != nil {
 			return nil, fmt.Errorf("recurring: write the table: %w", err)
 		}
 	}

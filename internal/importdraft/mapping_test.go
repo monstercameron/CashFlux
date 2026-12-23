@@ -169,11 +169,11 @@ func TestCategoryAndExtractionAdapters(t *testing.T) {
 	if len(inputs) != 2 || inputs[1].Index != 1 || ids[1] != "c" || inputs[0].Description != "Shop" {
 		t.Fatal(inputs, ids)
 	}
-	validated := ValidateExtraction(rows, []domain.Account{{ID: "bank"}}, "USD", time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC))
+	validated := ValidateExtraction(rows, []domain.Account{{ID: "bank"}}, "USD", time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), nil)
 	if len(validated) != 3 || validated[0].Row.Currency != "USD" || validated[2].Row.Currency != "EUR" || validated[2].Valid || rows[0].Currency != "" {
 		t.Fatal(validated)
 	}
-	if len(ValidateExtraction(nil, nil, "", time.Time{})) != 0 {
+	if len(ValidateExtraction(nil, nil, "", time.Time{}, nil)) != 0 {
 		t.Fatal("nil")
 	}
 }

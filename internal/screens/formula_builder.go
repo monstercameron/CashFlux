@@ -13,7 +13,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/billsched"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
@@ -123,7 +122,7 @@ func liveEngineVarsRaw(app *appstate.App, in liveEngineVarInputs) map[string]flo
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	data := app.EngineRecords()
 	data.Ledger, data.Rates, data.Now = budgetLedgerForApp(app), rates, now
 	data.PeriodStart, data.PeriodEnd, data.WeekStart = start, end, in.WeekStart
@@ -164,7 +163,7 @@ func liveBillsSmartDataAt(app *appstate.App, cfg uistate.BillsSmartConfig, ancho
 	}
 	out.Paydays = billsched.Paydays(anchor, cfg.PayFrequency, now, engineenv.BillsSmartHorizonDays)
 	settings := app.Settings()
-	out.IncomePerPayday, err = billsched.IncomePerPayday(app.Recurring(), currency.Rates{Base: settings.BaseCurrency, Rates: settings.FXRates}, cfg.PayFrequency)
+	out.IncomePerPayday, err = billsched.IncomePerPayday(app.Recurring(), settings.RatesIn(settings.BaseCurrency), cfg.PayFrequency)
 	out.Unavailable = err != nil
 	return out
 }
@@ -183,7 +182,7 @@ func liveBillsSmartHorizon(app *appstate.App, horizonDays int) engineenv.BillsSm
 	out.Paydays = billsched.Paydays(anchor, cfg.PayFrequency, time.Now(), horizonDays)
 	var incomeErr error
 	settings := app.Settings()
-	out.IncomePerPayday, incomeErr = billsched.IncomePerPayday(app.Recurring(), currency.Rates{Base: settings.BaseCurrency, Rates: settings.FXRates}, cfg.PayFrequency)
+	out.IncomePerPayday, incomeErr = billsched.IncomePerPayday(app.Recurring(), settings.RatesIn(settings.BaseCurrency), cfg.PayFrequency)
 	out.Unavailable = incomeErr != nil
 	return out
 }

@@ -13,7 +13,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/budgetview"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	budgetkernel "github.com/monstercameron/CashFlux/internal/kernel/budgets"
@@ -38,7 +37,7 @@ func budgetTrackMeta(app *appstate.App, from, to time.Time) (map[string]string, 
 		return map[string]string{}, map[string]int{}, map[string]string{}
 	}
 	base := budgetview.BaseCurrency(app.Settings().BaseCurrency)
-	metadata := budgetview.TrackingMeta(budgetLedgerForApp(app), from, to, time.Now(), base, currency.Rates{Base: base, Rates: app.Settings().FXRates})
+	metadata := budgetview.TrackingMeta(budgetLedgerForApp(app), from, to, time.Now(), base, app.Settings().RatesIn(base))
 	return metadata.Categories, metadata.TagCount, metadata.TagTotal
 }
 

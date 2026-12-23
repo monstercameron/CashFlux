@@ -78,7 +78,11 @@ func (s storedRule) waiting(r kernel.Reader, k today) (kernel.Total, []string, e
 	for _, t := range budgeting.NewNettedLedger(transactions, links) {
 		left[t.ID] = !t.Amount.IsZero()
 	}
-	change, ofToday := s.Waiting(transactions, func(id string) bool { return !left[id] }, k.Today())
+	units, err := kernelread.Units(r)
+	if err != nil {
+		return kernel.Total{}, nil, err
+	}
+	change, ofToday := s.Waiting(transactions, func(id string) bool { return !left[id] }, k.Today(), units)
 	to, err := kernel.NewSummer(r)
 	if err != nil {
 		return kernel.Total{}, nil, err

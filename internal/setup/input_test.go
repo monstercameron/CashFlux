@@ -26,12 +26,12 @@ func TestPrepareIncome(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := PrepareIncome(tt.raw, tt.currency)
+			got, err := PrepareIncome(tt.raw, tt.currency, nil)
 			if (err != nil) != tt.wantErr {
-				t.Fatalf("PrepareIncome() error = %v, wantErr %t", err, tt.wantErr)
+				t.Fatalf("PrepareIncome(nil) error = %v, wantErr %t", err, tt.wantErr)
 			}
 			if got.Set != tt.wantSet || got.MonthlyIncomeMinor != tt.wantMinor {
-				t.Fatalf("PrepareIncome() = %+v, want Set=%t minor=%d", got, tt.wantSet, tt.wantMinor)
+				t.Fatalf("PrepareIncome(nil) = %+v, want Set=%t minor=%d", got, tt.wantSet, tt.wantMinor)
 			}
 		})
 	}
@@ -60,9 +60,9 @@ func TestPrepareAccount(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := PrepareAccount(tt.accountName, tt.raw, tt.currency, tt.typeOf)
+			got, err := PrepareAccount(tt.accountName, tt.raw, tt.currency, tt.typeOf, nil)
 			if (err != nil) != tt.wantErr {
-				t.Fatalf("PrepareAccount() error = %v, wantErr %t", err, tt.wantErr)
+				t.Fatalf("PrepareAccount(nil) error = %v, wantErr %t", err, tt.wantErr)
 			}
 			if tt.wantErr {
 				if got != (AccountPlan{}) {
@@ -71,7 +71,7 @@ func TestPrepareAccount(t *testing.T) {
 				return
 			}
 			if got.Name == "" || got.OpeningBalance.Amount != tt.wantMinor || got.OpeningBalance.Currency != tt.currency || got.Class != tt.wantClass {
-				t.Fatalf("PrepareAccount() = %+v", got)
+				t.Fatalf("PrepareAccount(nil) = %+v", got)
 			}
 			if negative := got.LiabilitySign == domain.LiabilityNegativeOwed; negative != (tt.wantClass == domain.ClassLiability) {
 				t.Errorf("the sign of a debt is %q", got.LiabilitySign)
@@ -81,13 +81,13 @@ func TestPrepareAccount(t *testing.T) {
 }
 
 func TestPrepareInputErrorsAreClassifiable(t *testing.T) {
-	if _, err := PrepareIncome("-1", "USD"); !errors.Is(err, ErrNegativeAmount) {
+	if _, err := PrepareIncome("-1", "USD", nil); !errors.Is(err, ErrNegativeAmount) {
 		t.Fatalf("negative income error = %v", err)
 	}
-	if _, err := PrepareIncome("92233720368547758.08", "USD"); !errors.Is(err, money.ErrOverflow) {
+	if _, err := PrepareIncome("92233720368547758.08", "USD", nil); !errors.Is(err, money.ErrOverflow) {
 		t.Fatalf("overflow income error = %v", err)
 	}
-	if _, err := PrepareAccount("Card", "1", "USD", domain.TypeCreditCard); err != nil {
+	if _, err := PrepareAccount("Card", "1", "USD", domain.TypeCreditCard, nil); err != nil {
 		t.Fatal(err)
 	}
 }

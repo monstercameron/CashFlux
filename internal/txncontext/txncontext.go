@@ -32,13 +32,15 @@ type Dataset struct {
 	Accounts     []domain.Account
 	Categories   []domain.Category
 	CustomFields []customfields.Def
+	// TwoDecimals are the decimals that the household counts each currency in.
+	TwoDecimals currency.Units
 }
 
 // New returns the full description of txn.
 func New(txn domain.Transaction, d Dataset) workflow.Context {
 	defs := TransactionFields(d.CustomFields)
 	return workflow.Context{
-		Vars:  Vars(d.Vars, txn, d.Transactions, defs),
+		Vars:  Vars(d.Vars, txn, d.Transactions, defs, d.TwoDecimals),
 		Strs:  Strings(txn, d.Accounts, d.Categories, defs),
 		TxnID: txn.ID,
 	}
@@ -63,10 +65,10 @@ func TransactionFields(defs []customfields.Def) []customfields.Def {
 //
 // A transaction's own custom field replaces the household total of the same name. A field the
 // transaction does not carry reads 0.
-func Vars(base map[string]float64, txn domain.Transaction, transactions []domain.Transaction, defs []customfields.Def) map[string]float64 {
+func Vars(base map[string]float64, txn domain.Transaction, transactions []domain.Transaction, defs []customfields.Def, units currency.Units) map[string]float64 {
 	vars := make(map[string]float64, len(base)+len(defs)+4)
 	maps.Copy(vars, base)
-	unit := math.Pow10(currency.Decimals(txn.Amount.Currency))
+	unit := math.Pow10(units.Decimals(txn.Amount.Currency))
 	amount := float64(txn.Amount.Amount) / unit
 	vars["txn_amount"] = amount
 	vars["txn_abs"] = math.Abs(amount)

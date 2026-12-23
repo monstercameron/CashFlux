@@ -13,10 +13,8 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/csvsafe"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/lookback"
-	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // The codes of the columns, which FileRequest.Headings names.
@@ -103,9 +101,6 @@ func (s *sheet) file() (File, error) {
 	}
 	return File{Name: s.name + ".csv", MIME: "text/csv", Data: out.Bytes()}, nil
 }
-
-// plain returns an amount as a number without its currency.
-func plain(m money.Money) string { return money.FormatMinor(m.Amount, currency.Decimals(m.Currency)) }
 
 func (f *facts) file(view View, request FileRequest) (File, error) {
 	switch request.Kind {
@@ -210,7 +205,7 @@ func (r *report) monthly(days lookback.Period) (rows [][]string, missing bool, e
 		noRate := slices.Compact(slices.Sorted(slices.Values(slices.Concat(flow.In.NoRate, flow.Out.NoRate))))
 		missing = missing || len(noRate) > 0
 		rows = append(rows, []string{
-			month.From.Format("2006-01"), plain(flow.In.Amount), plain(flow.Out.Amount), plain(flow.Kept.Amount), strings.Join(noRate, " "),
+			month.From.Format("2006-01"), r.rates.TwoDecimals.Plain(flow.In.Amount), r.rates.TwoDecimals.Plain(flow.Out.Amount), r.rates.TwoDecimals.Plain(flow.Kept.Amount), strings.Join(noRate, " "),
 		})
 	}
 	return rows, missing, nil
@@ -241,9 +236,9 @@ func (r *report) listed(s *sheet, column string, side lookback.Side, by By) erro
 		if change.NoRate == "" {
 			line = split.line(change.Key)
 		}
-		cells := []string{s.label(line), plain(change.Amount)}
+		cells := []string{s.label(line), r.rates.TwoDecimals.Plain(change.Amount)}
 		if compared {
-			cells = append(cells, plain(change.Before))
+			cells = append(cells, r.rates.TwoDecimals.Plain(change.Before))
 		}
 		s.add(change.Amount.Currency, cells...)
 	}
@@ -282,9 +277,9 @@ func (r *report) paidLine(s *sheet, entry lookback.Entry, line counted.Line, abo
 		if err != nil {
 			return fmt.Errorf("reports: a payment: %w", err)
 		}
-		amount = plain(value)
+		amount = r.rates.TwoDecimals.Plain(value)
 	}
-	s.add(r.rates.Base, append(about, s.label(category), amount, plain(own), own.Currency)...)
+	s.add(r.rates.Base, append(about, s.label(category), amount, r.rates.TwoDecimals.Plain(own), own.Currency)...)
 	return nil
 }
 
@@ -304,7 +299,7 @@ func (f *facts) taxFile(request FileRequest) (File, error) {
 	s.titles(columnLine, columnCategory, columnAmount)
 	for _, line := range lines {
 		for _, category := range line.Categories {
-			s.add(category.Amount.Currency, csvsafe.Guard(line.Code), s.label(category), plain(category.Amount))
+			s.add(category.Amount.Currency, csvsafe.Guard(line.Code), s.label(category), f.rates.TwoDecimals.Plain(category.Amount))
 		}
 	}
 	return s.file()
@@ -324,7 +319,7 @@ func (f *facts) soldFile(s *sheet, days lookback.Period) error {
 		sales []Sale
 	}{{columnLong, sold.Long}, {columnShort, sold.Short}} {
 		for _, sale := range part.sales {
-			s.add(sale.Gain.Currency, keepDay(sale.Day), csvsafe.Guard(sale.Name), s.called(part.held), plain(sale.Gain))
+			s.add(sale.Gain.Currency, keepDay(sale.Day), csvsafe.Guard(sale.Name), s.called(part.held), f.rates.TwoDecimals.Plain(sale.Gain))
 		}
 	}
 	for _, sale := range sold.LeftOut { // Nobody knows the gain, so its cells stay empty.

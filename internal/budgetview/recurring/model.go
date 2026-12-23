@@ -22,6 +22,7 @@ type Input struct {
 	Accounts               []domain.Account
 	BaseCurrency, MemberID string
 	Rates                  map[string]money.Rate
+	TwoDecimals            currency.Units
 	Now, Start, End        time.Time
 }
 
@@ -109,7 +110,7 @@ func Build(in Input, uncategorized, unnamed string) (Model, error) {
 	covered := Coverage(in.Budgets, in.Categories, in.MemberID)
 	byCategory := make(map[string]int64)
 	var coveredTotal, unbudgetedTotal int64
-	rates := currency.Rates{Base: base, Rates: in.Rates}
+	rates := currency.Rates{Base: base, Rates: in.Rates, TwoDecimals: in.TwoDecimals}
 	for _, r := range recs {
 		amount, err := MonthlyBase(r, base, rates)
 		if err != nil {
@@ -137,12 +138,12 @@ func Build(in Input, uncategorized, unnamed string) (Model, error) {
 	out.CoveredMonthly = money.New(coveredTotal, base)
 	out.UnbudgetedMonthly = money.New(unbudgetedTotal, base)
 	out.TotalMonthly = money.New(total, base)
-	out.Unbudgeted = categoryRows(byCategory, out.Categories, base, uncategorized)
+	out.Unbudgeted = categoryRows(byCategory, out.Categories, base, uncategorized, in.TwoDecimals)
 	sort.Strings(out.Excluded)
 	return out, nil
 }
 
-func categoryRows(amounts map[string]int64, names map[string]string, base, fallback string) []Category {
+func categoryRows(amounts map[string]int64, names map[string]string, base, fallback string, units currency.Units) []Category {
 	ids := make([]string, 0, len(amounts))
 	for id := range amounts {
 		ids = append(ids, id)
@@ -160,7 +161,7 @@ func categoryRows(amounts map[string]int64, names map[string]string, base, fallb
 			name = fallback
 		}
 		rows = append(rows, Category{CategoryID: id, CategoryName: name,
-			Monthly: money.New(amounts[id], base), Amount: formatMoney(money.New(amounts[id], base)), LimitMajor: money.FormatMinor(amounts[id], currency.Decimals(base)), CanBudget: id != ""})
+			Monthly: money.New(amounts[id], base), Amount: units.Format(money.New(amounts[id], base)), LimitMajor: money.FormatMinor(amounts[id], units.Decimals(base)), CanBudget: id != ""})
 	}
 	return rows
 }

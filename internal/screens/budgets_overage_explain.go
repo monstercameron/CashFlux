@@ -10,7 +10,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/budgetview"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -55,7 +54,7 @@ func budgetOverageExplainPanel(props budgetOverageExplainProps) ui.Node {
 	toISO := dateutil.FormatDate(to.AddDate(0, 0, -1))
 	var breakdown budgetview.OverageBreakdown
 	if app := appstate.Default; app != nil {
-		rates := currency.Rates{Base: props.View.Base, Rates: app.Settings().FXRates}
+		rates := app.Settings().RatesIn(props.View.Base)
 		breakdown = budgetview.BuildMonthlyOverageBreakdown(budgetview.MonthlyOverageInput{
 			Ledger:     budgetLedgerForApp(app),
 			Categories: app.Categories(),

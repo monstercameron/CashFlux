@@ -126,7 +126,7 @@ func SetupWizard() ui.Node {
 
 	// confirmIncome saves monthly income and advances to step 2.
 	confirmIncome := ui.UseEvent(Prevent(func() {
-		plan, err := setup.PrepareIncome(incomeStr.Get(), curS.Get())
+		plan, err := setup.PrepareIncome(incomeStr.Get(), curS.Get(), uistate.Units())
 		if err != nil {
 			incomeErrS.Set(uistate.T("setup.amountInvalid"))
 			return
@@ -145,7 +145,7 @@ func SetupWizard() ui.Node {
 
 	// confirmAccount creates the first account and advances to step 3.
 	confirmAccount := ui.UseEvent(Prevent(func() {
-		plan, err := setup.PrepareAccount(acctNameS.Get(), acctBalS.Get(), curS.Get(), domain.AccountType(acctTypeS.Get()))
+		plan, err := setup.PrepareAccount(acctNameS.Get(), acctBalS.Get(), curS.Get(), domain.AccountType(acctTypeS.Get()), uistate.Units())
 		if err != nil {
 			if errors.Is(err, setup.ErrNameRequired) {
 				acctErrS.Set(uistate.T("setup.acctNameRequired"))

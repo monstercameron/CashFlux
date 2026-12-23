@@ -319,7 +319,7 @@ func TestAmounts(t *testing.T) {
 		notify.RuleLowBalance: "ana -€230.50", notify.RuleBillDue: " €50.00", notify.RuleBudget: " $38.00", notify.RuleLarge: " €600.00", notify.RulePaycheck: " $900.00",
 	}
 	for _, c := range found.Candidates {
-		if got := c.MemberID + " " + amount(*c.Amount); got != want[c.RuleID] {
+		if got := c.MemberID + " " + (&finder{}).amount(*c.Amount); got != want[c.RuleID] {
 			t.Errorf("%s: got %q, want %q", c.RuleID, got, want[c.RuleID])
 		}
 		delete(want, c.RuleID)

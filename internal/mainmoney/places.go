@@ -70,12 +70,12 @@ func Places() []Place {
 
 // Read returns the amounts of a stored value that are set. A value that cannot be read has none: the
 // page it belongs to cannot read it either.
-func (p Place) Read(raw, base string) []Amount {
+func (p Place) Read(raw, base string, units currency.Units) []Amount {
 	o, err := decode(raw)
 	if err != nil {
 		return nil
 	}
-	v := visit{from: base}
+	v := visit{from: base, units: units}
 	p.walk(o, &v)
 	return v.found
 }
@@ -83,12 +83,12 @@ func (p Place) Read(raw, base string) []Amount {
 // Convert returns the stored value with every amount changed from the main currency base into the
 // currency to. Whatever else is in it stays, also what this version does not know. A value without an
 // amount, and one that cannot be read, comes back as it is.
-func (p Place) Convert(raw, base, to string, change func(money.Money) (money.Money, error)) (string, error) {
+func (p Place) Convert(raw, base, to string, units currency.Units, change func(money.Money) (money.Money, error)) (string, error) {
 	o, err := decode(raw)
 	if err != nil {
 		return raw, nil
 	}
-	v := visit{from: base, to: to, change: change}
+	v := visit{from: base, to: to, units: units, change: change}
 	p.walk(o, &v)
 	if v.err != nil || len(v.found) == 0 {
 		return raw, v.err
@@ -176,6 +176,7 @@ type object = map[string]any
 // visit goes through the amounts of a value and changes them, if there is a change to make.
 type visit struct {
 	from, to string
+	units    currency.Units
 	change   func(money.Money) (money.Money, error)
 	found    []Amount
 	err      error
@@ -202,7 +203,7 @@ func (v *visit) typed(o object, field string, kind Kind, name string) {
 	if strings.TrimSpace(text) == "" {
 		return
 	}
-	minor, err := money.ParseMinor(strings.TrimSpace(text), currency.Decimals(v.from))
+	minor, err := money.ParseMinor(strings.TrimSpace(text), v.units.Decimals(v.from))
 	if err != nil {
 		return
 	}
@@ -210,7 +211,7 @@ func (v *visit) typed(o object, field string, kind Kind, name string) {
 		return
 	}
 	if after, changed := v.amount(minor, kind, name); changed {
-		o[field] = money.FormatMinor(after, currency.Decimals(v.to))
+		o[field] = money.FormatMinor(after, v.units.Decimals(v.to))
 	}
 }
 

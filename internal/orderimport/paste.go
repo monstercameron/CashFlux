@@ -3,6 +3,7 @@
 package orderimport
 
 import (
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"strconv"
 	"strings"
 )
@@ -15,8 +16,9 @@ import (
 // order on an "order placed" line, captures the first total/order-number/date it
 // sees for that order, and treats other non-empty lines as item titles. Anything
 // it cannot classify is ignored. An order without a total that can be read is
-// returned as unread, with the line it starts on. defaultCurrency is that of the amounts.
-func ParseOrdersPaste(text string, defaultCurrency string) ([]Order, []Unread) {
+// returned as unread, with the line it starts on. defaultCurrency is that of the amounts, and units the
+// decimals that the household counts it in.
+func ParseOrdersPaste(text string, defaultCurrency string, units currency.Units) ([]Order, []Unread) {
 	lines := strings.Split(text, "\n")
 	var orders []Order
 	var unread []Unread
@@ -57,14 +59,14 @@ func ParseOrdersPaste(text string, defaultCurrency string) ([]Order, []Unread) {
 			}
 		case strings.HasPrefix(low, "total") || strings.Contains(low, "grand total"):
 			if cur.TotalMinor == 0 {
-				if v, ok := readAmount(line, defaultCurrency); ok {
+				if v, ok := readAmount(line, defaultCurrency, units); ok {
 					cur.TotalMinor = absMinor(v)
 				}
 			}
 		case isItemLine(line):
 			// A product title line, optionally with a trailing price. Split a trailing
 			// price off the name when present.
-			name, unit := splitNamePrice(line, defaultCurrency)
+			name, unit := splitNamePrice(line, defaultCurrency, units)
 			if name != "" {
 				cur.Items = append(cur.Items, Item{Name: name, UnitMinor: absMinor(unit), Qty: 1})
 			}
@@ -117,9 +119,9 @@ func isItemLine(line string) bool {
 
 // splitNamePrice separates a trailing "$x.xx" price off a product-title line.
 // When no price is present the whole line is the name and unit is 0.
-func splitNamePrice(line, code string) (name string, unit int64) {
+func splitNamePrice(line, code string, units currency.Units) (name string, unit int64) {
 	if i := strings.LastIndex(line, "$"); i > 0 {
-		if v, ok := readAmount(line[i:], code); ok {
+		if v, ok := readAmount(line[i:], code, units); ok {
 			return strings.TrimSpace(strings.TrimRight(line[:i], " -\t")), v
 		}
 	}

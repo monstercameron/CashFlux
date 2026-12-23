@@ -118,7 +118,7 @@ func AdjustAllBody(_ struct{}) ui.Node {
 		fx := currency.Rates{Base: base}
 		if app != nil && app.Settings().BaseCurrency != "" {
 			base = app.Settings().BaseCurrency
-			fx = currency.Rates{Base: base, Rates: app.Settings().FXRates}
+			fx = app.Settings().RatesIn(base)
 		}
 		preview, normalizationErr = budgeting.AdjustAllPreviewNormalized(scoped, pct, scope, overlays, domain.PeriodMonthly,
 			fx)

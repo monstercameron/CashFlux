@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -163,6 +164,13 @@ func ImportSQLiteFile(data []byte) (Dataset, error) {
 	// current. A file written before user_version was stamped reads as 0, which
 	// migrate treats as the initial release.
 	ds.SchemaVersion = version
+	if version < unitsVersion {
+		raw, err := json.Marshal(ds)
+		if err != nil {
+			return Dataset{}, fmt.Errorf("store: read imported database: %w", err)
+		}
+		ds.Settings.TwoDecimals = OnceTwoIn(raw)
+	}
 	migrated, err := migrate(ds)
 	if err != nil {
 		return Dataset{}, err

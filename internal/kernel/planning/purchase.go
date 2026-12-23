@@ -28,7 +28,7 @@ func (s service) Purchase(ctx context.Context, try PurchaseTry) (Purchase, error
 }
 
 func purchase(b saving.Book, try PurchaseTry, canEdit bool) (Purchase, error) {
-	out := Purchase{Today: b.Today, CanEdit: canEdit, State: PurchaseNoAccount, Price: tried(try.Price, b.Rates.Base),
+	out := Purchase{Today: b.Today, CanEdit: canEdit, State: PurchaseNoAccount, Price: tried(try.Price, b.Rates),
 		Left: money.Zero(b.Rates.Base), Short: money.Zero(b.Rates.Base)}
 	free, err := b.ToSpend(saving.View{})
 	if err != nil {

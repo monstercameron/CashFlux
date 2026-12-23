@@ -101,7 +101,7 @@ func planBase(r kernel.Reader, now time.Time, draft BaseDraft) (baseMove, error)
 		return baseMove{}, err
 	}
 	parts := append([]string{b.base, move.code, worth.String()}, move.missing(inUse)...)
-	change, err := changeInto(move.code, *worth)
+	change, err := changeInto(move.code, *worth, move.book.settings.TwoDecimals)
 	if err != nil {
 		return baseMove{}, err
 	}
@@ -138,7 +138,7 @@ func (m *baseMove) missing(inUse map[string][]domain.Account) []string {
 // changing says an amount of the old main currency in the new one.
 type changing = func(money.Money) (money.Money, error)
 
-func changeInto(code string, worth money.Rate) (changing, error) {
+func changeInto(code string, worth money.Rate, in currency.Units) (changing, error) {
 	one, err := money.NewRate(1, 1)
 	if err != nil {
 		return nil, err
@@ -148,7 +148,7 @@ func changeInto(code string, worth money.Rate) (changing, error) {
 		return nil, err
 	}
 	return func(before money.Money) (money.Money, error) {
-		after, err := convert(before, code, toNew)
+		after, err := convert(before, code, toNew, in)
 		// Zero would say that nobody set it.
 		if before.IsNegative() {
 			after.Amount = min(after.Amount, -1)
@@ -176,11 +176,11 @@ func (m *baseMove) convert(r kernel.Reader, change changing) ([]mainmoney.Amount
 		if err != nil {
 			return nil, err
 		}
-		found := place.Read(raw, base)
+		found := place.Read(raw, base, m.book.settings.TwoDecimals)
 		if !ok || len(found) == 0 {
 			continue
 		}
-		text, err := place.Convert(raw, base, m.code, change)
+		text, err := place.Convert(raw, base, m.code, m.book.settings.TwoDecimals, change)
 		if err != nil {
 			return nil, err
 		}

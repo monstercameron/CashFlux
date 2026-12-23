@@ -31,13 +31,13 @@ func TestIMACSVEncodingsAndSourceRecordErrors(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			rows, failed, err := TransactionsFromCSVResilientForAccountList(tc.data, "USD", "chk", []CSVAccount{{ID: "chk", Currency: "USD"}})
+			rows, failed, err := TransactionsFromCSVResilientForAccountList(tc.data, "USD", "chk", []CSVAccount{{ID: "chk", Currency: "USD"}}, nil)
 			if err != nil || len(failed) != 0 || len(rows) != 1 || rows[0].Desc != "Caf\u00e9" || rows[0].Amount.Amount != -450 {
 				t.Fatalf("rows=%+v failed=%+v err=%v", rows, failed, err)
 			}
 		})
 	}
-	_, _, err := TransactionsFromCSVResilient([]byte{0xff, 0xfe, 0x61}, "USD")
+	_, _, err := TransactionsFromCSVResilient([]byte{0xff, 0xfe, 0x61}, "USD", nil)
 	if err == nil {
 		t.Fatal("incomplete UTF16 was silently accepted")
 	}

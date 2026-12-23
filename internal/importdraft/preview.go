@@ -46,7 +46,7 @@ func ApprovedTransactions(batch staging.Batch) []domain.Transaction {
 
 // BatchPreview calculates impact in the selected account's currency only. Missing
 // accounts, currency mismatches and arithmetic failures suppress balance claims.
-func BatchPreview(batch staging.Batch, accounts []domain.Account, txns []domain.Transaction, accountID string) Preview {
+func BatchPreview(batch staging.Batch, accounts []domain.Account, txns []domain.Transaction, accountID string, units currency.Units) Preview {
 	approved := ApprovedTransactions(batch)
 	p := Preview{Pairs: importsafe.TransferPairsWithAccounts(approved, txns, accounts, accountID, 3)}
 	for _, row := range batch.Rows {
@@ -58,7 +58,7 @@ func BatchPreview(batch staging.Batch, accounts []domain.Account, txns []domain.
 	if !ok {
 		return p
 	}
-	p.Account, p.Decimals = account, currency.Decimals(account.Currency)
+	p.Account, p.Decimals = account, units.Decimals(account.Currency)
 	balance, err := ledger.Balance(account, txns)
 	if err != nil {
 		return p
@@ -89,13 +89,13 @@ func BatchPreview(batch staging.Batch, accounts []domain.Account, txns []domain.
 
 // RawPreview preserves the legacy raw-row preview's invalid-amount skipping while
 // checking every addition. No cross-currency aggregation or implicit FX occurs.
-func RawPreview(accounts []domain.Account, txns []domain.Transaction, accountID string, rows []extract.Row) Preview {
+func RawPreview(accounts []domain.Account, txns []domain.Transaction, accountID string, rows []extract.Row, units currency.Units) Preview {
 	var p Preview
 	account, ok := domain.AccountByID(accounts, accountID)
 	if !ok {
 		return p
 	}
-	p.Account, p.Decimals = account, currency.Decimals(account.Currency)
+	p.Account, p.Decimals = account, units.Decimals(account.Currency)
 	for _, row := range rows {
 		amount, err := money.ParseMinor(strings.TrimSpace(row.Amount), p.Decimals)
 		if err != nil {
@@ -127,9 +127,9 @@ func SignedMinor(amount int64, decimals int) string {
 }
 
 // ReceiptCandidates matches a positive, readable receipt against the live ledger.
-func ReceiptCandidates(rows []extract.Row, merchant, total, code string, txns []domain.Transaction, fallback time.Time) []receiptmatch.Candidate {
+func ReceiptCandidates(rows []extract.Row, merchant, total, code string, txns []domain.Transaction, fallback time.Time, units currency.Units) []receiptmatch.Candidate {
 	receipt := Receipt(rows, merchant, total)
-	minor, err := receipt.TotalMinor(currency.Decimals(code))
+	minor, err := receipt.TotalMinor(units.Decimals(code))
 	if err != nil || minor <= 0 {
 		return nil
 	}

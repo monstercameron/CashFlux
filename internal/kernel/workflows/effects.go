@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
@@ -257,7 +256,7 @@ func incomplete(effect workflow.Effect) string {
 func (e *engine) book(h household, effect *workflow.Effect, id, description string) (step, error) {
 	from, to := h.accounts[effect.TransferFromAccountID], h.accounts[effect.TransferToAccountID]
 	effect.Summary = fmt.Sprintf("Move %s %s from %s to %s",
-		money.FormatMinor(effect.TransferAmount, currency.Decimals(from.Currency)), from.Currency, from.Name, to.Name)
+		money.FormatMinor(effect.TransferAmount, h.rates.TwoDecimals.Decimals(from.Currency)), from.Currency, from.Name, to.Name)
 	rows, err := transfer.Build(from, to, transfer.Details{ID: id, Amount: effect.TransferAmount, Date: e.today,
 		Description: description, Source: domain.TxnSourceRecurring}, h.rates)
 	switch {

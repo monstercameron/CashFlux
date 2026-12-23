@@ -131,7 +131,8 @@ func copiedDraft(d accountDraft, ac domain.Account, baseCur, copyName string) ac
 // members that exist.
 func draftFields(d accountDraft, split bool, varName string, memberIDs []string) accountedit.Fields {
 	return accountedit.Fields{
-		Name: d.Name, Type: d.Type, Owner: d.Owner, Currency: d.Currency, Opening: d.Amount,
+		TwoDecimals: uistate.Units(),
+		Name:        d.Name, Type: d.Type, Owner: d.Owner, Currency: d.Currency, Opening: d.Amount,
 		AsLiability: d.AsLiability, CreditLimit: d.CreditLimit, APR: d.APR, MinPayment: d.MinPayment,
 		DueDay: d.DueDay, Lender: d.Lender, Institution: d.Institution, InstitutionID: d.InstitutionID,
 		ExpectedReturn: d.ExpectedReturn, Liquidity: d.Liquidity, Stability: d.Stability, LockUntil: d.LockUntil,
@@ -402,7 +403,7 @@ func accountAddForm(props AccountAddFormProps) ui.Node {
 	if message == "" {
 		message = form.FormError()
 	}
-	moneyStep := accountedit.MoneyStep(d.Currency)
+	moneyStep := accountedit.MoneyStep(d.Currency, uistate.Units())
 
 	// Each optional section is built only when it is shown.
 	var firstRun, copyStarter, otherToggle, ownership, currencyPicker, useOtherCurrency ui.Node

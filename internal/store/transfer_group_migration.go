@@ -3,7 +3,6 @@
 package store
 
 import (
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
@@ -17,6 +16,6 @@ func backfillLegacyTransferGroups(ds Dataset) Dataset {
 		base = "USD"
 	}
 	ds.Transactions = txnclassify.BackfillLegacyTransferGroups(ds.Transactions, ds.Accounts,
-		currency.Rates{Base: base, Rates: ds.Settings.FXRates})
+		ds.Settings.RatesIn(base))
 	return ds
 }

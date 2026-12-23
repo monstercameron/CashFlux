@@ -120,18 +120,18 @@ func (r *report) answer(p *Page, now lookback.Flow, categories []Line) error {
 			return fmt.Errorf("reports: overspent: %w", err)
 		}
 	default:
-		a.Because, a.Line = reason(a.Change.Way, categories)
+		a.Because, a.Line = r.reason(a.Change.Way, categories)
 	}
 	p.Answer = a
 	return nil
 }
 
 // reason names the category that explains a change, or else the largest one.
-func reason(way ChangeWay, categories []Line) (Because, Line) {
+func (f *facts) reason(way ChangeWay, categories []Line) (Because, Line) {
 	named := slices.DeleteFunc(slices.Clone(categories), func(l Line) bool { return l.Kind != Named })
 	if way == More || way == Less {
 		moved := slices.DeleteFunc(slices.Clone(named), func(l Line) bool {
-			grew := l.Change.Way == More || l.Change.Way == Fresh && l.Change.By.Amount >= unit(l.Change.By.Currency)
+			grew := l.Change.Way == More || l.Change.Way == Fresh && l.Change.By.Amount >= f.rates.TwoDecimals.Whole(l.Change.By.Currency)
 			return !(way == More && grew || way == Less && l.Change.Way == Less)
 		})
 		if len(moved) > 0 {
@@ -171,7 +171,7 @@ func (r *report) shares(p Page, categories []Line) ([]Share, error) {
 	}
 	var out []Share
 	for i, line := range lines {
-		of, err := money.New(whole[i], p.In.Amount.Currency).Mul(unit(p.In.Amount.Currency))
+		of, err := money.New(whole[i], p.In.Amount.Currency).Mul(r.rates.TwoDecimals.Whole(p.In.Amount.Currency))
 		if err != nil {
 			return nil, fmt.Errorf("reports: shares: %w", err)
 		}

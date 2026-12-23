@@ -10,7 +10,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/billmatch"
 	"github.com/monstercameron/CashFlux/internal/bills"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -76,7 +75,7 @@ func (o offer) wants(likely bool, name string, amount *money.Money) bool {
 	if strings.Contains(strings.ToLower(name), o.text) {
 		return true
 	}
-	return amount != nil && o.number != "" && o.number == writtenNumber(money.FormatMinor(amount.Abs().Amount, currency.Decimals(amount.Currency)))
+	return amount != nil && o.number != "" && o.number == writtenNumber(o.b.rates.TwoDecimals.Plain(amount.Abs()))
 }
 
 // bills returns the due dates around the payment that are not dealt with. Each bill comes once, with

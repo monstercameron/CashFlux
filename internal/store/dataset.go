@@ -27,6 +27,10 @@ import (
 // save. From 3 on it refuses the household and keeps a copy.
 const SchemaVersion = 3
 
+// unitsVersion is the first version that keeps the amounts of every currency with its own decimals, or
+// says in Settings.TwoDecimals that it does not. It never changes.
+const unitsVersion = 3
+
 // ErrRecoveryCopy means that this is a household as it lay on the device, and not an export.
 var ErrRecoveryCopy = errors.New("store: a copy for recovery and not an export")
 
@@ -117,6 +121,10 @@ func Import(data []byte) (Dataset, error) {
 	}
 	if len(ds.Members)+len(ds.Accounts)+len(ds.Transactions) == 0 && recoveryCopy(data) {
 		return Dataset{}, fmt.Errorf("store: import: %w", ErrRecoveryCopy)
+	}
+	ds.Settings.TwoDecimals = ds.Settings.TwoDecimals.With() // no others than those it can be
+	if ds.SchemaVersion < unitsVersion {
+		ds.Settings.TwoDecimals = OnceTwoIn(data)
 	}
 	migrated, err := migrate(ds)
 	if err != nil {

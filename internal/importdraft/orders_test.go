@@ -160,10 +160,10 @@ func TestChoicesAndBrowserInputPolicies(t *testing.T) {
 }
 
 func TestOrderItemLabel(t *testing.T) {
-	if got := OrderItemLabel(orderimport.Item{Name: "Food", UnitMinor: 100, Qty: 2}, "USD", translation); got != "orderimport.itemLine2Food$2.00" {
+	if got := OrderItemLabel(orderimport.Item{Name: "Food", UnitMinor: 100, Qty: 2}, "USD", translation, nil); got != "orderimport.itemLine2Food$2.00" {
 		t.Fatal(got)
 	}
-	if got := OrderItemLabel(orderimport.Item{UnitMinor: math.MaxInt64, Qty: 2}, "USD", translation); got != "documents.linesUnreadable" {
+	if got := OrderItemLabel(orderimport.Item{UnitMinor: math.MaxInt64, Qty: 2}, "USD", translation, nil); got != "documents.linesUnreadable" {
 		t.Fatal(got)
 	}
 }

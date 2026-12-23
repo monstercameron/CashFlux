@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -18,12 +19,12 @@ type busyLocal struct {
 	waits int
 }
 
-func (l *busyLocal) ApplyRemoteChanges(changes []store.RecordChange) error {
+func (l *busyLocal) ApplyRemoteChanges(changes []store.RecordChange, units currency.Units) error {
 	if l.waits > 0 {
 		l.waits--
 		return ErrLocalWaiting
 	}
-	return l.sqliteLocalAdapter.ApplyRemoteChanges(changes)
+	return l.sqliteLocalAdapter.ApplyRemoteChanges(changes, units)
 }
 
 // The server took a change, but its answer was lost. Then changes of others have to wait for an edit

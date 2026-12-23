@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/formula"
@@ -40,7 +39,7 @@ func readVocabulary(r kernel.Reader, now time.Time) (vocabulary, error) {
 	if err != nil {
 		return out, err
 	}
-	out.base, out.decimals = settings.BaseCurrency, currency.Decimals(settings.BaseCurrency)
+	out.base, out.decimals = settings.BaseCurrency, settings.TwoDecimals.Decimals(settings.BaseCurrency)
 	worked, err := kernelread.Figures(r, figures.MonthOf(now), "")
 	if err != nil {
 		return out, err
