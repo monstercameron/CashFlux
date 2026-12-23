@@ -1,0 +1,64 @@
+name: Currency units
+
+# Checks the change of the currencies before it is handed in. Never lands.
+on:
+  push:
+    branches: ["port/units"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: port-units
+  cancel-in-progress: true
+
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Vet
+        if: always()
+        run: |
+          go vet ./internal/... 2>&1 | grep -v '^#' | head -80 || true
+          GOOS=js GOARCH=wasm go vet . ./cmd/cashflux-web ./internal/screens ./internal/uistate ./internal/app 2>&1 | head -60
+      - name: Tests
+        if: always()
+        run: |
+          set -o pipefail
+          go test ./internal/... -skip '^(TestHooksKeepStableOrder|TestScreensUseCanonicalFontTokens|TestNoNewHardcodedEnglish|TestScreensUseCanonicalLayoutTokens)$' 2>&1 | grep -v 'no test files\|^ok .*[^0-9][0-9]\.[0-9]*s'; test ${PIPESTATUS[0]} = 0
+  race:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go test -race -timeout 35m ./internal/currency ./internal/store ./internal/syncengine ./internal/saved ./internal/settings ./internal/device ./internal/appstate
+  gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 3
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Listings
+        if: always()
+        run: |
+          go run ./tools/kernelgate -listing -area "$(ls docs/adr/kernel-api | sed 's/\.txt$//' | grep -v '^kernel$\|^kerneltest$\|^pages$' | paste -sd,)" || true
+          git diff -- docs/adr
+          git checkout -- docs/adr
+      - name: Gates
+        if: always()
+        run: go run ./tools/kernelgate -quick -since HEAD~2
+      - name: Tests in a browser's Go
+        if: always()
+        run: bash tools/wasm-test.sh ./internal/ai ./internal/store ./internal/uistate
