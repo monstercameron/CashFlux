@@ -4,12 +4,9 @@ package workflows
 
 import (
 	"context"
-	"time"
 
-	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -189,30 +186,4 @@ func onGoals(e *engine, flows []workflow.Workflow) error {
 		return nil
 	}
 	return e.happen(flows, about(workflow.TriggerGoalReached, reached))
-}
-
-// dueBills returns the due dates of bills that have come and are not dealt with.
-func dueBills(r kernel.Reader, today time.Time) ([]string, error) {
-	items, err := kernelread.Recurring(r)
-	if err != nil {
-		return nil, err
-	}
-	settled, err := kernelread.Settled(r)
-	if err != nil {
-		return nil, err
-	}
-	var out []string
-	for _, item := range items {
-		if !item.Active() || item.NextDue.IsZero() || !item.Amount.IsNegative() || dateutil.CalendarDayUTC(item.NextDue).After(today) {
-			continue
-		}
-		done, err := settled(bills.RecurringBill(item.ID), item.NextDue)
-		if err != nil {
-			return nil, err
-		}
-		if !done {
-			out = append(out, workflow.DueCause(item.ID, item.NextDue))
-		}
-	}
-	return out, nil
 }

@@ -211,73 +211,17 @@ func (s service) ran(ctx context.Context, name string, needs kernel.Access, plan
 }
 
 func (s service) RunDue(ctx context.Context) (OldRan, error) {
-	return s.ran(ctx, "run-due", kernel.Automatic, func(tx *kernel.Tx, e *engine) error {
-		schedules, err := waiting(tx, workflow.TriggerScheduled)
-		if err != nil {
-			return err
-		}
-		for _, w := range schedules {
-			if err := e.turn(w); err != nil {
-				return err
-			}
-		}
-		flows, err := waiting(tx, workflow.TriggerBillDue)
-		if err != nil || len(flows) == 0 {
-			return err
-		}
-		return e.bills(flows)
+	var out OldRan
+	receipt, err := s.runDue(ctx, func(tx *kernel.Tx, e *engine) error {
+		runs, err := showRuns(tx, e.runs, tx.Now())
+		out.Runs = runs
+		return err
 	})
-}
-
-// turn carries out a schedule whose day has come and plans the next one in the same step. A
-// schedule without a day gets its first one.
-func (e *engine) turn(w workflow.Workflow) error {
-	today := e.tx.Today()
-	if w.Trigger.DueOn(today) {
-		day := dateutil.CalendarDayUTC(w.Trigger.NextRun)
-		at := occasion{event: workflow.TriggerScheduled, runID: idOf("run", w.ID, "turn", dateutil.FormatDate(day)), day: day}
-		if err := e.happens(w, at); err != nil {
-			return err
-		}
-	} else if !w.Trigger.NextRun.IsZero() {
-		return nil
+	if !receipt.Changed() {
+		out.Runs = nil
 	}
-	w.Trigger = w.Trigger.Planned(today)
-	return kernel.Put(e.tx, kernel.Workflows, w)
-}
-
-// bills carries out the workflows that wait for a bill to be due, once for each due date.
-func (e *engine) bills(flows []workflow.Workflow) error {
-	due, err := dueBills(e.tx, e.tx.Today())
-	if err != nil || len(due) == 0 {
-		return err
-	}
-	runs, err := kernel.List(e.tx, kernel.WorkflowRuns)
-	if err != nil {
-		return err
-	}
-	seen := map[[2]string]bool{}
-	for _, run := range runs {
-		for _, cause := range run.CauseIDs {
-			seen[[2]string{run.WorkflowID, cause}] = true
-		}
-	}
-	for _, w := range flows {
-		var fresh []string
-		for _, cause := range due {
-			if !seen[[2]string{w.ID, cause}] {
-				fresh = append(fresh, cause)
-			}
-		}
-		if len(fresh) == 0 {
-			continue
-		}
-		at := occasion{event: workflow.TriggerBillDue, runID: idOf("run", append([]string{w.ID}, fresh...)...), causes: fresh}
-		if err := e.happens(w, at); err != nil {
-			return err
-		}
-	}
-	return nil
+	out.Receipt = receipt
+	return out, err
 }
 
 // happens carries out a workflow on an occasion that comes once. When its condition cannot be worked

@@ -55,6 +55,19 @@ type API interface {
 	// failed is no error: it is kept, and Ran.Run says why. One that is off is refused with
 	// ProblemOff, and one that starts with a new transaction with ProblemNeedsTransaction.
 	Run(ctx context.Context, workflowID, pressID string) (Ran, error)
+	// RunDue carries out the schedules whose day has come and the workflows that wait for a bill to be
+	// due. The app calls it when it opens, after recurring.API.PostDue, so that a bill that books
+	// itself counts as well. Calling it again does nothing, also in a second window.
+	//
+	// Days that were missed count as one turn. A run that failed is no error: it is among Due.Runs
+	// with its reason, and the workflow waits for its next turn or bill. What somebody undoes is not
+	// done again by itself for that day or that due date; Run still does it. A member who may only
+	// look gets kernel.ErrForbidden. When the work was saved and only the note about it was not, Due
+	// comes with an error.
+	//
+	// It leaves two things to the caller: the work that a run asked other parts of the app for, and
+	// RoundUpID and SpareMoneyID, which accounts carries out.
+	RunDue(ctx context.Context) (Due, error)
 }
 
 // The ids of the two workflows that exist once at most.
@@ -322,6 +335,14 @@ type Effect struct {
 type Ran struct {
 	kernel.Receipt
 	Run Run
+}
+
+// Due is the outcome of RunDue. The receipt can be undone as one change.
+type Due struct {
+	kernel.Receipt
+	// Runs are what was carried out and what failed. The id of a run follows from the workflow and the
+	// day or the due dates it is about, so it is the same on every device.
+	Runs []Run
 }
 
 // The problems Add, Edit, SetOn, Run and Try report. Their field is the name of the field in Draft, like

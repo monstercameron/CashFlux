@@ -106,6 +106,10 @@ type engine struct {
 	// once are the actions on the whole household that this command has already asked for.
 	once map[workflow.ActionKind]bool
 	runs []workflow.Run
+	// refused are the runs that are only recorded to say why nothing happened.
+	refused []workflow.Run
+	// marks are what to remember once the command is saved.
+	marks []mark
 	// titles are the to-dos, and changed the transaction, as earlier actions of the same run leave them.
 	titles  map[string]bool
 	changed map[string]domain.Transaction
@@ -252,6 +256,7 @@ func (e *engine) refuse(w workflow.Workflow, at occasion) (workflow.Run, error) 
 	}
 	run.Problem, run.ProblemArgs = known.reason(h, w)
 	e.tx.Notify(NoticeFailed, w.Name)
+	e.refused = append(e.refused, run)
 	return run, kernel.Put(e.tx, kernel.WorkflowRuns, run)
 }
 

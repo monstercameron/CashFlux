@@ -162,6 +162,8 @@ var recordedValues = map[string]parts{
 	"cashflux:import-file:":         allView, // a picture that waits to be read
 	"cashflux:import-wip":           allView,
 	"workflow-errand:":              allView, // how far the app got with work a workflow asked for
+	"workflow-handled:":             allView, // the days a workflow is done with, also when its work is taken back
+	"workflow-bills":                allView, // until when bills that book themselves were looked at
 	"cashflux:networth:config":      allView,
 	"cashflux:networth-view":        allView,
 	"cashflux:notify:feed":          allView,

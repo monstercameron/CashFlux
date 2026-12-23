@@ -468,3 +468,31 @@ func (a area) Run(ctx context.Context, workflowID, pressID string) (Ran, error) 
 	out.Receipt = receipt
 	return out, nil
 }
+
+func (a area) RunDue(ctx context.Context) (Due, error) {
+	var out Due
+	receipt, err := a.s.runDue(ctx, func(tx *kernel.Tx, e *engine) error {
+		out.Runs = nil
+		runs := slices.Concat(e.runs, e.refused)
+		if len(runs) == 0 {
+			return nil
+		}
+		v, err := readView(tx, tx.Now(), tx.Today())
+		if err != nil {
+			return err
+		}
+		for _, run := range runs {
+			shown, err := v.run(run, false)
+			if err != nil {
+				return err
+			}
+			out.Runs = append(out.Runs, shown)
+		}
+		return nil
+	})
+	if !receipt.Changed() {
+		out.Runs = nil
+	}
+	out.Receipt = receipt
+	return out, err
+}
