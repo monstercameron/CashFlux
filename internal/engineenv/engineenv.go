@@ -19,6 +19,7 @@
 package engineenv
 
 import (
+	"cmp"
 	"errors"
 	"log/slog"
 	"math"
@@ -439,6 +440,20 @@ func warnMoleculeOnce(name, msg string, err error) {
 
 // computeAtoms reduces the fundamental data to the indivisible atoms.
 func computeAtoms(d Data) map[string]float64 {
+	if d.Ledger == nil {
+		d.Ledger = d.budgetLedger()
+	}
+	base := cmp.Or(d.Rates.Base, "USD")
+	major := func(minor int64) float64 { return currency.MajorFromMinor(minor, base) }
+	out := Atoms(d)
+	addBudgetVars(out, d, major)
+	addRemainingDiscretionary(out, d, major)
+	addHealthVars(out, d)
+	return out
+}
+
+// recordAtoms works out the atoms that Atoms returns.
+func recordAtoms(d Data) map[string]float64 {
 	base := d.Rates.Base
 	if base == "" {
 		base = "USD"
@@ -688,8 +703,9 @@ func computeAtoms(d Data) map[string]float64 {
 		delete(out, "min_payments_total")
 	}
 	addCustomFieldVars(out, d, start, end)
-	addBudgetVars(out, d, major)
-	addDailyAllowanceVars(out, d, major, start, end)
+	// Today is a day where the person is, and a period ends at midnight UTC: count days on the
+	// calendar and not hours, or an evening west of Greenwich loses one.
+	out["days_left"] = float64(max(dateutil.DaysBetween(d.Now, end), 0))
 	addAccountVars(out, d, major, checkedRates, bals, clearedBals)
 	addAccountFlowVars(out, d, major, checkedRates, start, end)
 	addGoalVars(out, d, major, checkedRates)
@@ -708,28 +724,16 @@ func computeAtoms(d Data) map[string]float64 {
 	addBillsSmartVars(out, d, major, liquid.Amount, liquidErr)
 	addReportsVars(out, d, major, liquid.Amount, liquidErr)
 	addNetWorthVars(out, d, major, toBaseFunc(d.Rates), bals)
-	addHealthVars(out, d)
 	addCreditVars(out, d, major, toBaseFunc(d.Rates), bals)
 	addAssistantVars(out, d, major)
 	addSmartVars(out, d)
 	return out
 }
 
-// addDailyAllowanceVars computes the two atoms behind the daily-allowance molecule
-// (BG8): days_left, the whole days still remaining in the active period, and
-// remaining_discretionary, the money still available to spend summed across every
-// budget's current period (each budget's limit minus its spend, floored at zero).
-// remaining_discretionary is a budget-derived safe-to-spend slice — the fallback the
-// ticket specifies when flex-mode (BG2) isn't driving the figure. Money is major
-// units of the base currency; the daily_allowance molecule divides the two.
-func addDailyAllowanceVars(out map[string]float64, d Data, major func(int64) float64, start, end time.Time) {
-	// Today is a day where the person is, and a period ends at midnight UTC: count days on the
-	// calendar and not hours, or an evening west of Greenwich loses one.
-	daysLeft := max(dateutil.DaysBetween(d.Now, end), 0)
-	out["days_left"] = float64(daysLeft)
-
-	// Remaining discretionary: Σ max(0, limit − spent) over each budget's own period, in the base
-	// currency. One budget that cannot be worked out leaves no sum to state.
+// addRemainingDiscretionary computes what is still available to spend, the sum of max(0, limit − spent)
+// over each budget's own period, in major units of the base currency. The daily_allowance molecule (BG8)
+// divides it by days_left. One budget that cannot be worked out leaves no sum to state.
+func addRemainingDiscretionary(out map[string]float64, d Data, major func(int64) float64) {
 	var remaining int64
 	for _, b := range d.Budgets {
 		bs, be := budgeting.PeriodRange(b.Period, d.Now, d.WeekStart)

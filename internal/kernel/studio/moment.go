@@ -33,6 +33,7 @@ type moment struct {
 	rates    currency.Rates
 	decimals int
 
+	source *figures.Source // nil before somebody asks for a figure
 	worked map[figures.Window]*figures.Household
 	used   map[string][]Use // filled in by uses
 }
@@ -75,11 +76,18 @@ func (m *moment) figures(p lookback.Period) (*figures.Household, error) {
 	if h, ok := m.worked[w]; ok {
 		return h, nil
 	}
-	work := func() (*figures.Household, error) { return figures.Of(m.records, w) }
-	if m.memberID != "" {
-		work = func() (*figures.Household, error) { return figures.OfMember(m.records, w, m.memberID) }
+	if m.source == nil {
+		var err error
+		if m.memberID == "" {
+			m.source, err = figures.Open(m.records)
+		} else {
+			m.source, err = figures.OpenFor(m.records, m.memberID)
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
-	h, err := work()
+	h, err := m.source.In(w)
 	if err != nil {
 		return nil, err
 	}

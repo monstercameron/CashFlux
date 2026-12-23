@@ -13,20 +13,23 @@ import (
 // budgetsLeft is what is left of all budgets together.
 const budgetsLeft = "remaining_discretionary"
 
-// budgets replaces the figures of the budgets with those of the page Budgets: with the categories
+// ofBudgets reports whether budgeted returns a figure.
+func (a About) ofBudgets() bool {
+	return a.Name == budgetsLeft || a.Meaning == "budget.limit" || a.Meaning == "budget.spent"
+}
+
+// budgeted returns the figures of the budgets as the page Budgets has them: with the categories
 // below, with what was carried over and added, in the period of each budget, and in the main
 // currency. A budget that cannot be worked out has none, and then neither has the sum.
-func budgets(out map[string]float64, d engineenv.Data) {
+func budgeted(d engineenv.Data) map[string]float64 {
+	out := map[string]float64{}
 	in := budgeting.ViewInput{
 		Ledger: &d.Ledger, Transactions: d.Transactions, Categories: d.Categories, Recurring: d.Recurring,
 		Rates: d.Rates, Base: d.Rates.Base, PoolRollover: d.PoolRollover,
 		Period: budgeting.ViewPeriod{Anchor: d.Now, Now: d.Now.Add(12 * time.Hour), WeekStart: d.WeekStart, PayCycleAnchor: d.PayCycleAnchor},
 	}
 	left, complete := int64(0), true
-	delete(out, budgetsLeft)
 	for _, base := range engineenv.BudgetVarBases(d.Budgets) {
-		delete(out, base.Prefix+"limit")
-		delete(out, base.Prefix+"spent")
 		view := budgeting.EvaluateViewBudget(base.Budget, in)
 		if view.Error != nil {
 			complete = false
@@ -47,4 +50,5 @@ func budgets(out map[string]float64, d engineenv.Data) {
 	if complete {
 		out[budgetsLeft] = currency.MajorFromMinor(left, d.Rates.Base)
 	}
+	return out
 }

@@ -7,10 +7,8 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/credithealth"
 	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/healthscore"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -31,55 +29,22 @@ func worth(num, den int64) money.Rate {
 	return rate
 }
 
-// measure reads the figures. When a currency has no exchange rate, a figure that comes out the same
-// whatever the rate is does not depend on it. Every other one is worked out without the amounts in
-// that currency, and names it.
-func measure(r Records, d engineenv.Data) reading {
-	codes := unrated(d)
-	if len(codes) == 0 {
-		return reading{values: atoms(r, d)}
-	}
-	low := atoms(r, withRates(d, codes, ""))
-	out := reading{values: map[string]float64{}, missing: map[string][]string{}}
-	for _, code := range codes {
-		high := atoms(r, withRates(d, codes, code))
-		for _, name := range names(low, high) {
-			a, inLow := low[name]
-			b, inHigh := high[name]
-			if a != b || inLow != inHigh {
-				out.missing[name] = append(out.missing[name], code)
-			}
-		}
-	}
-	rest := atoms(without(r, d, codes))
-	for _, name := range names(low, rest) {
-		from := low
-		if len(out.missing[name]) > 0 {
-			from = rest
-		}
-		if v, ok := from[name]; ok {
-			out.values[name] = v
-		}
-	}
-	return out
-}
-
 func names(a, b map[string]float64) []string {
 	return slices.Compact(slices.Sorted(slices.Values(slices.Concat(slices.Collect(maps.Keys(a)), slices.Collect(maps.Keys(b))))))
 }
 
-// atoms returns the figures that are read from the records. The two scores come from the functions
-// their own pages use.
-func atoms(r Records, d engineenv.Data) map[string]float64 {
-	ledger := budgeting.NewNettedLedger(r.everything(), r.Links)
-	if r.All != nil {
-		mine := r.inView()
-		ledger = slices.DeleteFunc(slices.Clone(ledger), func(t domain.Transaction) bool { return !mine[t.AccountID] })
+// healthNames are the figures that health returns.
+var healthNames = func() map[string]bool {
+	out := map[string]bool{healthScore: true}
+	for _, name := range engineenv.HealthVarNames {
+		out[name] = true
 	}
-	d.Ledger = ledger
-	out := engineenv.Atoms(d)
-	budgets(out, d)
-	measured := engineenv.HealthMeasures(d)
+	return out
+}()
+
+// health returns the figures behind the health score, and the score by the function its own page uses.
+func health(d engineenv.Data) map[string]float64 {
+	out, measured := engineenv.HealthAtoms(d)
 	if !measured.Typical.Known() {
 		// Without a finished month there is no average one. Nothing is not what it costs.
 		for _, name := range []string{"typical_income", "typical_spending", "typical_cost"} {
@@ -91,6 +56,12 @@ func atoms(r Records, d engineenv.Data) map[string]float64 {
 			out[healthScore] = float64(score.Score)
 		}
 	}
+	return out
+}
+
+// recorded returns the other figures that are read from the records.
+func recorded(d engineenv.Data) map[string]float64 {
+	out := engineenv.Atoms(d)
 	if credit := credithealth.EvaluateWithRates(engineenv.CreditInputs(d), d.Rates); credit.ProxyKnown {
 		out[creditProxy] = float64(credit.ProxyScore)
 	}
@@ -147,7 +118,8 @@ func withRates(d engineenv.Data, codes []string, high string) engineenv.Data {
 
 // without returns the same records with every amount in one of the currencies set to zero. The
 // records stay, so that they are still counted and keep their names.
-func without(r Records, d engineenv.Data, codes []string) (Records, engineenv.Data) {
+func (r Records) without(codes []string) Records {
+	d := r.Data
 	e := eraser{codes: codes, base: d.Rates.Base}
 	d.Accounts = erase(e, d.Accounts)
 	d.Transactions = erase(e, d.Transactions)
@@ -159,7 +131,7 @@ func without(r Records, d engineenv.Data, codes []string) (Records, engineenv.Da
 		r.All = erase(e, r.All)
 	}
 	r.Data = d
-	return r, d
+	return r
 }
 
 type eraser struct {

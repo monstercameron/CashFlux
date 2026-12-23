@@ -50,46 +50,11 @@ type Household struct {
 // Of works out the figures of a window. A currency without an exchange rate is no error: what it
 // has a part in names it. The error is an amount too large to work with.
 func Of(r Records, w Window) (*Household, error) {
-	d := r.Data
-	if d.Rates.Base == "" {
-		d.Rates.Base = "USD"
-	}
-	d.Now, d.PeriodStart, d.PeriodEnd = w.Today, w.From, w.To.AddDate(0, 0, 1)
-	d.Molecules = nil
-	out := &Household{BuiltIn: map[string]About{}, Decimals: currency.Decimals(d.Rates.Base)}
-	about := describe(d)
-	for _, a := range about {
-		out.BuiltIn[a.Name] = a
-	}
-	read := measure(r, d)
-	definitions := append(builtIn(d), r.Own...)
-	defined := map[string]bool{}
-	for _, definition := range definitions {
-		defined[definition.Name] = true
-	}
-	values := make(map[string]Value, len(about))
-	var without []About
-	for _, a := range about {
-		if defined[a.Name] {
-			continue
-		}
-		v, ok := out.value(a, read)
-		if !ok {
-			without = append(without, a)
-			continue
-		}
-		values[a.Name] = v
-	}
-	if err := flows(values, r, d, w); err != nil {
+	s, err := Open(r)
+	if err != nil {
 		return nil, err
 	}
-	out.Set = NewSet(values, definitions...)
-	for _, a := range without {
-		if _, ok := values[a.Name]; !ok {
-			out.Without(a.Name, a.Unit)
-		}
-	}
-	return out, nil
+	return s.In(w)
 }
 
 // Vars returns the figures as the plain numbers that conditions compare, laid over those the engine
@@ -120,37 +85,11 @@ func (h *Household) Vars(engine map[string]float64) map[string]float64 {
 // OfMember works out the figures of one member and what everybody shares. A figure that names a
 // record, such as the balance of an account, is about that record whoever looks.
 func OfMember(r Records, w Window, memberID string) (*Household, error) {
-	whole, err := Of(r, w)
+	s, err := OpenFor(r, memberID)
 	if err != nil {
 		return nil, err
 	}
-	part, err := Of(r.of(memberID), w)
-	if err != nil {
-		return nil, err
-	}
-	// The interest is a sum over the member's own debts, by names that are replaced below.
-	if interest, err := part.Value(interestTotal); err == nil {
-		part.values[interestTotal] = interest
-	}
-	for name, about := range whole.BuiltIn {
-		if about.Of == "" || about.Subject == OfFields {
-			continue
-		}
-		part.BuiltIn[name] = about
-		delete(part.values, name)
-		delete(part.missing, name)
-		delete(part.formulas, name)
-		if v, ok := whole.values[name]; ok {
-			part.values[name] = v
-		}
-		if unit, ok := whole.missing[name]; ok {
-			part.missing[name] = unit
-		}
-		if d, ok := whole.formulas[name]; ok {
-			part.formulas[name] = &defined{formula: d.formula, unread: d.unread}
-		}
-	}
-	return part, nil
+	return s.In(w)
 }
 
 // of limits records to those of one member and what everybody shares, as Home does.
@@ -202,27 +141,24 @@ func (h *Household) value(a About, read reading) (Value, bool) {
 // units: dividing by a power of ten and writing the shortest decimal each lose at most a 2^53rd part.
 var mostExact = new(big.Int).Lsh(big.NewInt(1), 51)
 
-// flows sets what came in and was spent. They come from the same calculation as on every other page,
+// flows returns what came in and was spent. They come from the same calculation as on every other page,
 // which takes refunds off and leaves out what somebody marked to leave out.
-func flows(values map[string]Value, r Records, d engineenv.Data, w Window) error {
-	book, err := r.book(d.Rates, w.Today)
-	if err != nil {
-		return fmt.Errorf("figures: %w", err)
-	}
+func (s *Source) flows(w Window) (map[string]Value, error) {
+	book := s.book.AsOf(w.Today)
 	period := lookback.Period{From: dateutil.CalendarDayUTC(w.From), To: dateutil.CalendarDayUTC(w.To)}
 	flow, err := book.Flow(period)
 	if err != nil {
-		return fmt.Errorf("figures: %w", err)
+		return nil, fmt.Errorf("figures: %w", err)
 	}
 	before, err := book.Flow(period.DaysBefore())
 	if err != nil {
-		return fmt.Errorf("figures: %w", err)
+		return nil, fmt.Errorf("figures: %w", err)
 	}
-	decimals := currency.Decimals(d.Rates.Base)
+	values := map[string]Value{}
 	for name, sum := range map[string]lookback.Sum{
 		"income": flow.In, "expense": flow.Out, "report_prev_income": before.In, "report_prev_spend": before.Out,
 	} {
-		values[name] = Money(sum.Amount.Amount, decimals, sum.NoRate...)
+		values[name] = Money(sum.Amount.Amount, s.decimals, sum.NoRate...)
 	}
 	last := w.To
 	if last.After(w.Today) {
@@ -230,7 +166,7 @@ func flows(values map[string]Value, r Records, d engineenv.Data, w Window) error
 	}
 	values[ThisMonth] = InMonth(last)
 	values["income_count"], values["expense_count"] = Count(flow.In.Count), Count(flow.Out.Count)
-	return nil
+	return values, nil
 }
 
 // book returns the transactions in view with what each counts for.
@@ -240,7 +176,11 @@ func (r Records) book(rates currency.Rates, today time.Time) (*lookback.Book, er
 		mine := r.inView()
 		asked.Account = func(id string) bool { return mine[id] }
 	}
-	return lookback.New(r.everything(), r.Links, rates, today, asked)
+	book, err := lookback.New(r.everything(), r.Links, rates, today, asked)
+	if err != nil {
+		return nil, fmt.Errorf("figures: %w", err)
+	}
+	return book, nil
 }
 
 // everything is every transaction of the household.

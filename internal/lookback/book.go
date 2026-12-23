@@ -92,6 +92,13 @@ func New(all []domain.Transaction, links []domain.TxnLink, rates currency.Rates,
 	return out, nil
 }
 
+// AsOf returns the same transactions as they count on another day.
+func (b *Book) AsOf(today time.Time) *Book {
+	out := *b
+	out.today = dateutil.CalendarDayUTC(today)
+	return &out
+}
+
 // First returns the day of the oldest transaction, and false when there is none up to today.
 func (b *Book) First() (time.Time, bool) {
 	if len(b.entries) == 0 {

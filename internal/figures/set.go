@@ -12,6 +12,33 @@ type Set struct {
 	values   map[string]Value
 	missing  map[string]Unit
 	formulas map[string]*defined
+	// unread are figures that are read from the records when somebody asks for a value.
+	unread map[string]unread
+	// whole answers for the names in ofWhole, nil when there are none.
+	whole   *Set
+	ofWhole map[string]bool
+}
+
+// unread is a figure that is still to be read. read reads it together with others.
+type unread struct {
+	unit Unit
+	read func()
+}
+
+// definition is a Definition whose formula has been read.
+type definition struct {
+	name    string
+	formula Formula
+	err     error
+}
+
+func readAll(definitions []Definition) []definition {
+	out := make([]definition, len(definitions))
+	for i, d := range definitions {
+		out[i].name = d.Name
+		out[i].formula, out[i].err = Read(d.Formula)
+	}
+	return out
 }
 
 // defined is a figure with a formula and what is known of it so far.
@@ -35,10 +62,13 @@ const (
 // NewSet returns a set of values and definitions. A value wins over a definition with its name, and
 // of two definitions the last one counts.
 func NewSet(values map[string]Value, definitions ...Definition) *Set {
-	s := &Set{values: values, missing: map[string]Unit{}, formulas: make(map[string]*defined, len(definitions))}
+	return newSet(values, readAll(definitions))
+}
+
+func newSet(values map[string]Value, definitions []definition) *Set {
+	s := &Set{values: values, missing: map[string]Unit{}, formulas: make(map[string]*defined, len(definitions)), unread: map[string]unread{}}
 	for _, d := range definitions {
-		read, err := Read(d.Formula)
-		s.formulas[d.Name] = &defined{formula: read, unread: err}
+		s.formulas[d.name] = &defined{formula: d.formula, unread: d.err}
 	}
 	return s
 }
@@ -49,8 +79,14 @@ func (s *Set) Without(name string, unit Unit) { s.missing[name] = unit }
 
 // Unit returns what a figure counts.
 func (s *Set) Unit(name string) (Unit, error) {
+	if s.ofWhole[name] {
+		return s.whole.Unit(name)
+	}
 	if unit, ok := s.missing[name]; ok {
 		return unit, nil
+	}
+	if later, ok := s.unread[name]; ok {
+		return later.unit, nil
 	}
 	if v, ok := s.values[name]; ok {
 		return v.Unit, nil
@@ -73,6 +109,12 @@ func (s *Set) Unit(name string) (Unit, error) {
 
 // Value returns a figure's value.
 func (s *Set) Value(name string) (Value, error) {
+	if s.ofWhole[name] {
+		return s.whole.Value(name)
+	}
+	if later, ok := s.unread[name]; ok {
+		later.read()
+	}
 	if _, ok := s.missing[name]; ok {
 		return Value{}, &Problem{Reason: NoValue, Name: name}
 	}
@@ -93,7 +135,13 @@ func (s *Set) Value(name string) (Value, error) {
 
 // Definition returns the formula of a figure, and false for one that is read from the records.
 func (s *Set) Definition(name string) (Formula, bool) {
+	if s.ofWhole[name] {
+		return s.whole.Definition(name)
+	}
 	if _, ok := s.values[name]; ok {
+		return Formula{}, false
+	}
+	if _, ok := s.unread[name]; ok {
 		return Formula{}, false
 	}
 	d, ok := s.formulas[name]

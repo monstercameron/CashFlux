@@ -81,12 +81,19 @@ func HealthMeasures(d Data) healthscore.Measures {
 	}, d.Now, false)
 }
 
+// HealthAtoms returns the figures of HealthVarNames, and the measures they come from. A figure that cannot
+// be worked out is not in the map.
+func HealthAtoms(d Data) (map[string]float64, healthscore.Measures) {
+	out := make(map[string]float64, len(HealthVarNames))
+	return out, addHealthVars(out, d)
+}
+
 // addHealthVars runs the health model over the shared HealthInputs derivation
 // and exposes each factor's score + exact weight (zero when inapplicable or in
 // the not-enough-data case), the deficit penalty, and the two raw values. The
 // health_score molecule then reproduces healthscore.Evaluate's headline exactly
 // (guarded by healthscore.TestWeightFormulaIdentity and this package's tests).
-func addHealthVars(out map[string]float64, d Data) {
+func addHealthVars(out map[string]float64, d Data) healthscore.Measures {
 	for _, name := range HealthVarNames {
 		out[name] = 0
 	}
@@ -123,4 +130,5 @@ func addHealthVars(out map[string]float64, d Data) {
 			delete(out, "health_obligation_pct")
 		}
 	}
+	return measured
 }
