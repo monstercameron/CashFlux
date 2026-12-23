@@ -27,7 +27,7 @@ type storedChange struct {
 	Blob               []byte
 }
 
-func (s *Store) appendBlobChanges(ctx context.Context, userID, workspaceID string, changes []storedChange, now time.Time) ([]int64, error) {
+func (s *Store) appendBlobChanges(ctx context.Context, userID, workspaceID string, changes []storedChange, expectedHead *int64, now time.Time) ([]int64, error) {
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("blob sync: acquire connection: %w", err)
@@ -43,24 +43,21 @@ func (s *Store) appendBlobChanges(ctx context.Context, userID, workspaceID strin
 		}
 	}()
 	var deleted string
-	err = conn.QueryRowContext(ctx, `SELECT deleted_at FROM ws_head WHERE user_id=? AND workspace_id=?`, userID, workspaceID).Scan(&deleted)
+	var nextSeq int64
+	err = conn.QueryRowContext(ctx, `SELECT next_seq,deleted_at FROM ws_head WHERE user_id=? AND workspace_id=?`, userID, workspaceID).Scan(&nextSeq, &deleted)
 	if err != nil && err != sql.ErrNoRows {
 		return nil, fmt.Errorf("blob sync: read workspace head: %w", err)
 	}
 	if deleted != "" {
 		return nil, errWorkspaceDeleted
 	}
-	if err == sql.ErrNoRows {
-		if _, err := conn.ExecContext(ctx, `INSERT INTO ws_head(user_id,workspace_id,next_seq) VALUES(?,?,1)`, userID, workspaceID); err != nil {
-			return nil, fmt.Errorf("blob sync: create workspace head: %w", err)
-		}
+	missingHead := err == sql.ErrNoRows
+	if missingHead {
+		nextSeq = 1
 	}
-	var nextSeq int64
-	if err := conn.QueryRowContext(ctx, `SELECT next_seq FROM ws_head WHERE user_id=? AND workspace_id=?`, userID, workspaceID).Scan(&nextSeq); err != nil {
-		return nil, fmt.Errorf("blob sync: read next sequence: %w", err)
-	}
+	currentHead := nextSeq - 1
 	seqs := make([]int64, len(changes))
-	advanced := false
+	hasNew := false
 	for i, change := range changes {
 		var seq int64
 		err := conn.QueryRowContext(ctx, `SELECT seq FROM change_log WHERE user_id=? AND workspace_id=? AND change_id=?`, userID, workspaceID, change.ChangeID).Scan(&seq)
@@ -71,7 +68,22 @@ func (s *Store) appendBlobChanges(ctx context.Context, userID, workspaceID strin
 		if err != sql.ErrNoRows {
 			return nil, fmt.Errorf("blob sync: check idempotency key: %w", err)
 		}
-		seq = nextSeq
+		hasNew = true
+	}
+	if hasNew && expectedHead != nil && currentHead != *expectedHead {
+		return nil, errHeadMismatch
+	}
+	if missingHead {
+		if _, err := conn.ExecContext(ctx, `INSERT INTO ws_head(user_id,workspace_id,next_seq) VALUES(?,?,1)`, userID, workspaceID); err != nil {
+			return nil, fmt.Errorf("blob sync: create workspace head: %w", err)
+		}
+	}
+	advanced := false
+	for i, change := range changes {
+		if seqs[i] > 0 {
+			continue
+		}
+		seq := nextSeq
 		if _, err := conn.ExecContext(ctx, `INSERT INTO change_log(user_id,workspace_id,seq,change_id,device_id,size,created_at,blob) VALUES(?,?,?,?,?,?,?,?)`, userID, workspaceID, seq, change.ChangeID, change.DeviceID, len(change.Blob), formatSortableTime(now), change.Blob); err != nil {
 			return nil, fmt.Errorf("blob sync: append change: %w", err)
 		}
@@ -91,7 +103,10 @@ func (s *Store) appendBlobChanges(ctx context.Context, userID, workspaceID strin
 	return seqs, nil
 }
 
-var errWorkspaceDeleted = fmt.Errorf("workspace has been deleted")
+var (
+	errWorkspaceDeleted = fmt.Errorf("workspace has been deleted")
+	errHeadMismatch     = fmt.Errorf("workspace head has advanced")
+)
 
 func (s *Store) listBlobChanges(ctx context.Context, userID, workspaceID string, since int64, limit int) ([]storedChange, int64, error) {
 	var head int64

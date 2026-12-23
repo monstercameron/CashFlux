@@ -25,9 +25,12 @@ type BlobChange struct {
 }
 
 // AppendChangesRequest appends one encrypted batch to a workspace log.
+// When ExpectedHead is non-nil, the server refuses new appends unless the
+// workspace's current head equals *ExpectedHead.
 type AppendChangesRequest struct {
-	Workspace string       `json:"workspace"`
-	Changes   []BlobChange `json:"changes"`
+	Workspace    string       `json:"workspace"`
+	Changes      []BlobChange `json:"changes"`
+	ExpectedHead *int64       `json:"expectedHead,omitempty"`
 }
 
 // AppendChangesResponse returns the stable sequence for each requested change.

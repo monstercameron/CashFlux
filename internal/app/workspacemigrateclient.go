@@ -6,6 +6,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/datasetmerge"
+	"github.com/monstercameron/CashFlux/internal/syncengine"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 )
 
@@ -78,6 +80,10 @@ func compareWithRemote(workspaceID string, policy datasetmerge.Policy) (remoteCo
 	// The remote is the TARGET of a merge here: the user is deciding what to add
 	// to the copy the account already has.
 	remote, err := hydrateBackendSyncDataset(ctx, pr.ServerURL, effectiveServerToken(pr), workspaceID, resp.Dataset)
+	if errors.Is(err, syncengine.ErrNewerApp) {
+		setSyncNewerAppStatus()
+		return out, errors.New(uistate.T("cloud1.newerAppHint"))
+	}
 	if err != nil {
 		return out, fmt.Errorf("read server files for comparison: %w", err)
 	}
@@ -110,6 +116,18 @@ func replaceRemoteWithLocal(workspaceID string) error {
 	local, err := app.ExportJSONRedactedWithBlobs()
 	if err != nil {
 		return err
+	}
+	pr := uistate.LoadPrefs().Normalize()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	var current backendrpc.GetWorkspaceResponse
+	if err := invokeAuthed(ctx, pr, backendrpc.MethodSyncGetWorkspace,
+		backendrpc.GetWorkspaceRequest{ID: workspaceID}, &current); err != nil {
+		return err
+	}
+	if current.Found && remoteDatasetIsNewer(current.Dataset) {
+		setSyncNewerAppStatus()
+		return errors.New(uistate.T("cloud1.newerAppHint"))
 	}
 	return pushDatasetToWorkspace(workspaceID, local, 0, true)
 }
@@ -149,6 +167,10 @@ func mergeWithRemote(workspaceID string, policy datasetmerge.Policy) (datasetmer
 		return report, pushDatasetToWorkspace(workspaceID, local, resp.Workspace.Version, false)
 	}
 	remote, err := hydrateBackendSyncDataset(ctx, pr.ServerURL, effectiveServerToken(pr), workspaceID, resp.Dataset)
+	if errors.Is(err, syncengine.ErrNewerApp) {
+		setSyncNewerAppStatus()
+		return report, errors.New(uistate.T("cloud1.newerAppHint"))
+	}
 	if err != nil {
 		return report, fmt.Errorf("read server files for merge: %w", err)
 	}

@@ -56,7 +56,10 @@ type ChangeBatch struct {
 
 // Validate enforces structural invariants before encoding or applying a batch.
 func (b ChangeBatch) Validate() error {
-	if b.Version != BatchFormatVersion {
+	if b.Version > supportedBatchVersion {
+		return ErrNewerApp
+	}
+	if b.Version < 1 {
 		return fmt.Errorf("syncengine: unsupported batch version %d", b.Version)
 	}
 	if strings.TrimSpace(b.ChangeID) == "" {
@@ -79,6 +82,9 @@ func (b ChangeBatch) Validate() error {
 	case BatchKindSnapshot:
 		if len(b.SnapshotJSON) == 0 || !json.Valid(b.SnapshotJSON) {
 			return errors.New("syncengine: snapshot batch requires valid JSON")
+		}
+		if snapshotNewer(b.SnapshotJSON) {
+			return ErrNewerApp
 		}
 	default:
 		return fmt.Errorf("syncengine: unknown batch kind %q", b.Kind)

@@ -25,6 +25,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/syncengine"
 	"github.com/monstercameron/CashFlux/internal/syncstate"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 )
@@ -495,6 +496,9 @@ func hydrateBackendSyncDataset(ctx context.Context, endpoint, token, workspaceID
 			return nil, err
 		}
 		data = plain
+	}
+	if syncengine.SnapshotNewer(data) {
+		return nil, syncengine.ErrNewerApp
 	}
 	doneImp := timePhase("hydrate.import")
 	ds, err := store.Import(data)

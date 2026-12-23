@@ -67,7 +67,7 @@ func (c *WorkspaceCursor) RecordAck(changeID string, seq int64) {
 			c.AckedChangeIDs = c.AckedChangeIDs[len(c.AckedChangeIDs)-maxAckedChangeIDs:]
 		}
 	}
-	if seq > c.AppliedSeq {
+	if seq == c.AppliedSeq+1 {
 		c.AppliedSeq = seq
 	}
 	c.ChangesSinceSnapshot++

@@ -50,6 +50,8 @@ func syncChipFace(state string) (labelKey, cls string, ok bool) {
 		return "sync.identityUnknownLabel", "sync-chip sync-warn", true
 	case "sample-data":
 		return "sync.sampleData", "sync-chip sync-warn", true
+	case "newer-app":
+		return "sync.newerApp", "sync-chip sync-warn", true
 	case "error":
 		return "sync.error", "sync-chip sync-err", true
 	case syncStateRebind:
