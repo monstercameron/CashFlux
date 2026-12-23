@@ -368,7 +368,7 @@ func (d *Device) take(in *incoming) (*settings.Copy, error) {
 	}
 	openID := books.ActiveID
 	_, stays := in.find(openID)
-	if in.Kind == settings.IncomingWorkspace || in.Kind == settings.IncomingBackup && !stays && contentsOf(here).empty() {
+	if in.Kind == settings.IncomingWorkspace || in.Kind == settings.IncomingBackup && !stays && contentsOf(here).bare {
 		openID = in.openID
 		if in.Kind == settings.IncomingWorkspace {
 			openID = in.books[0].ID

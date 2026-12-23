@@ -5,6 +5,7 @@ package device
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -21,12 +22,13 @@ import (
 type contents struct {
 	amounts settings.Amounts
 	newest  time.Time // the day of the newest transaction
+	bare    bool      // nobody has entered anything yet
 }
 
 func contentsOf(ds store.Dataset) contents {
 	out := contents{amounts: settings.Amounts{
 		Workspaces: 1, Accounts: len(ds.Accounts), Transactions: len(ds.Transactions), Budgets: len(ds.Budgets), Goals: len(ds.Goals), Files: len(ds.Artifacts),
-	}}
+	}, bare: bare(ds)}
 	for _, t := range ds.Transactions {
 		if t.Date.After(out.newest) {
 			out.newest = t.Date
@@ -38,8 +40,20 @@ func contentsOf(ds store.Dataset) contents {
 	return out
 }
 
-func (c contents) empty() bool {
-	return c.amounts == settings.Amounts{Workspaces: 1}
+// bare reports whether ds has no records besides the person and the history that every household has. It
+// looks at all kinds, also at those that are added later: a household can begin with its bills or a trip.
+func bare(ds store.Dataset) bool {
+	ds.AuditEntries = nil
+	if len(ds.Members) == 1 {
+		ds.Members = nil
+	}
+	records := reflect.ValueOf(ds)
+	for i := range records.NumField() {
+		if kind := records.Field(i); kind.Kind() == reflect.Slice && kind.Len() > 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func add(a, b settings.Amounts) settings.Amounts {

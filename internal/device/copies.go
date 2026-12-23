@@ -64,7 +64,7 @@ type keeping struct {
 
 // add keeps a workspace. One with nothing in it is left out.
 func (k *keeping) add(book workspace.Workspace, ds store.Dataset, open bool) error {
-	if contentsOf(ds).empty() {
+	if contentsOf(ds).bare {
 		return nil
 	}
 	raw, err := store.Export(ds)
