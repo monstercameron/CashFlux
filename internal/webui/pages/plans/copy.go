@@ -27,8 +27,9 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.plans.unknown":     "Your own plan could not be checked.",
 	"web.plans.checked":     "Checked {day}. The server cannot be reached right now.",
 
-	"web.plans.compare":     "Free and Cloud compared",
-	"web.plans.what":        "What you get",
+	"web.plans.compare": "Free and Cloud compared",
+	// Short, because a heading does not wrap: with large letters the table has to fit a tablet.
+	"web.plans.what":        "Compare",
 	"web.plans.free":        "Free",
 	"web.plans.free.yours":  "Free, your plan",
 	"web.plans.cloud":       "Cloud add-on",

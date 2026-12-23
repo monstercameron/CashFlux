@@ -106,6 +106,36 @@ await step("no way leads nowhere", desk, async (page) => {
     if (/not found|no page/i.test(await page.locator("main").innerText())) throw new Error(`${link} leads nowhere`);
   }
 });
+for (const [name, options] of [["desk", desk], ["phone", phone]]) {
+  await step(`only the keyboard on a ${name}`, options, async (page) => {
+    // stop is where the tab key has come to: whether it can be seen and shows that it has the focus.
+    const stop = () => page.evaluate(() => {
+      const e = document.activeElement;
+      if (!e || e === document.body) return null;
+      const box = e.getBoundingClientRect(), look = getComputedStyle(e);
+      window.stops ??= new Set();
+      const again = window.stops.has(e);
+      window.stops.add(e);
+      return {
+        again, name: (e.getAttribute("aria-label") ?? e.textContent).trim().slice(0, 40),
+        shown: box.width > 0 && box.bottom > 0 && box.top < innerHeight,
+        marked: look.outlineStyle !== "none" || look.boxShadow !== "none",
+      };
+    });
+    let stops = 0;
+    for (; stops < 150; stops++) {
+      await page.keyboard.press("Tab");
+      const at = await stop();
+      if (!at || at.again) break;
+      if (!at.shown) throw new Error(`"${at.name}" has the focus and is not to be seen`);
+      if (!at.marked) throw new Error(`"${at.name}" does not show that it has the focus`);
+    }
+    if (stops < 3 || stops === 150) throw new Error(`the tab key makes ${stops} stops`);
+    const missed = await page.evaluate(() => [...document.querySelectorAll('main a[href], main button, main [tabindex="0"]')]
+      .filter((e) => e.checkVisibility() && !window.stops?.has(e)).map((e) => e.textContent.trim().slice(0, 40)));
+    if (missed.length) throw new Error(`the tab key does not reach "${missed[0]}"`);
+  });
+}
 await step("calm motion", { ...phone, reducedMotion: "reduce" }, async (page) => {
   const moving = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running" && a.effect.getComputedTiming().duration > 100).length);
   if (moving) throw new Error(`${moving} things still move`);
