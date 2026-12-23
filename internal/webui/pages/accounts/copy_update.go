@@ -47,7 +47,7 @@ var matchCopy = i18n.Catalog{
 	Messages: map[string]string{
 		"web.accounts.match.one":     "Statement",
 		"web.accounts.match.two":     "Tick",
-		"web.accounts.match.three":   "Finish",
+		"web.accounts.match.three":   "Result",
 		"web.accounts.match.day":     "Last day",
 		"web.accounts.match.balance": "Balance on that day",
 		"web.accounts.match.through": "Matched through {day}.",
