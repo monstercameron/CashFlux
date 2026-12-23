@@ -5,6 +5,8 @@ package design
 import (
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 )
 
 // layered marks an element that keeps what is in it together: nothing in it can lie above what comes after
@@ -16,7 +18,11 @@ func layered() h.Item { return h.Data("layer", "") }
 // come later, and above the rows below its own row. While no menu is open they stay as they are: the
 // header and messages lie above all of them.
 func menuRules() []css.GlobalRule {
+	const open = `[aria-haspopup="menu"][aria-expanded="true"]`
 	return []css.GlobalRule{
-		css.Global(css.LayerWhen, `[data-layer]:has([aria-haspopup="menu"][aria-expanded="true"])`, css.Decls("position: relative; z-index: 3")),
+		css.Global(css.LayerWhen, "[data-layer]:has("+open+")", css.Decls("position: relative; z-index: 3")),
+		// The menu keeps clear of the edge of the window, and does not know of the bar there:
+		// monstercameron/GoWebFrameWidgets#306.
+		css.GlobalMedia(css.LayerWhen, ds.BelowMD, ":root:has([data-layer] "+open+") [data-bottom-bar]", css.Decls("visibility: hidden")),
 	}
 }
