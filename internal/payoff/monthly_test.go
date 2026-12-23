@@ -4,6 +4,7 @@ package payoff
 
 import (
 	"math"
+	"math/rand/v2"
 	"reflect"
 	"slices"
 	"strconv"
@@ -82,8 +83,30 @@ func TestPublishedSnowball(t *testing.T) {
 	}
 }
 
-// The order by rate costs no more than the order by balance and takes no longer. Interest is rounded
-// each month, so it may cost a few units more: half a unit for each debt and month at most.
+// rateFirstIsCheapest checks that the order by rate costs no more interest than the order by balance and
+// takes no longer. Interest is rounded to a whole cent for each debt and month, and what one rounding
+// adds earns interest itself, so with small debts beside a large one the order by rate can come out a few
+// dollars dearer (TestRoundingCanDecideBetweenTheOrders). The rule is about the orders and not about the
+// rounding, so it is checked in millionths of a cent, where all the roundings together are below a cent.
+func rateFirstIsCheapest(t *testing.T, debts []Debt, extra int64) {
+	t.Helper()
+	const fine = 1_000_000
+	scaled := slices.Clone(debts)
+	for i := range scaled {
+		scaled[i].Balance *= fine
+		scaled[i].MinPayment *= fine
+		scaled[i].Ahead *= fine
+	}
+	rate, okRate := BuildPlan(scaled, extra*fine, Avalanche)
+	size, okSize := BuildPlan(scaled, extra*fine, Snowball)
+	if !okRate || !okSize {
+		t.Fatalf("%+v: a plan does not end", debts)
+	}
+	if rate.TotalInterest >= size.TotalInterest+fine || rate.Months > size.Months {
+		t.Errorf("%+v, %d extra: %d in %d months by rate, %d in %d by balance", debts, extra, rate.TotalInterest, rate.Months, size.TotalInterest, size.Months)
+	}
+}
+
 func FuzzTheHighestRateFirstIsCheapest(f *testing.F) {
 	f.Add(uint32(500000), uint32(120000), uint32(900000), uint16(2499), uint16(740), uint16(1900), uint16(30), uint32(20000))
 	f.Fuzz(func(t *testing.T, a, b, c uint32, ra, rb, rc, share uint16, extra uint32) {
@@ -92,15 +115,30 @@ func FuzzTheHighestRateFirstIsCheapest(f *testing.F) {
 			balance, rate := in[0]%10_000_000+1, in[1]%4000
 			debts = append(debts, Debt{Balance: balance, AprPercent: float64(rate) / 100, MinPayment: balance*rate/120000 + balance/int64(share%90+10) + 1})
 		}
-		rate, okRate := BuildPlan(debts, int64(extra%1_000_000), Avalanche)
-		size, okSize := BuildPlan(debts, int64(extra%1_000_000), Snowball)
-		if !okRate || !okSize {
-			t.Fatalf("%+v: a plan does not end", debts)
-		}
-		if slack := int64(rate.Months*len(debts)+1) / 2; rate.TotalInterest > size.TotalInterest+slack || rate.Months > size.Months {
-			t.Errorf("%+v: %d in %d months by rate, %d in %d by balance", debts, rate.TotalInterest, rate.Months, size.TotalInterest, size.Months)
-		}
+		rateFirstIsCheapest(t, debts, int64(extra%1_000_000))
 	})
+}
+
+func TestTheHighestRateFirstIsCheapest(t *testing.T) {
+	r := rand.New(rand.NewPCG(334, 1))
+	for range 10_000 {
+		debts, extra := randomDebts(r)
+		rateFirstIsCheapest(t, debts, extra)
+	}
+}
+
+// Two small cards beside a large debt: in whole cents the order by rate costs 3.26 more over 175 months.
+func TestRoundingCanDecideBetweenTheOrders(t *testing.T) {
+	debts := []Debt{
+		{Balance: 1908, AprPercent: 23.48, MinPayment: 151}, {Balance: 2242, AprPercent: 21.68, MinPayment: 155},
+		{Balance: 970475, AprPercent: 31.72, MinPayment: 25725},
+	}
+	rate, _ := BuildPlan(debts, 1, Avalanche)
+	size, _ := BuildPlan(debts, 1, Snowball)
+	if rate.TotalInterest-size.TotalInterest != 326 || rate.Months != 175 || size.Months != 175 {
+		t.Errorf("%d in %d months by rate, %d in %d by balance", rate.TotalInterest, rate.Months, size.TotalInterest, size.Months)
+	}
+	rateFirstIsCheapest(t, debts, 1)
 }
 
 func TestTheFirstMonthsOfAnyPlan(t *testing.T) {
