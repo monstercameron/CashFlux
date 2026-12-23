@@ -5,6 +5,7 @@ package design
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 
@@ -66,20 +67,34 @@ type BoardOpts struct {
 
 // Board shows tiles in their order, which is also the order on a phone, in the markup and for the
 // Tab key. The last tile of a line fills it, and a tile stands right under the one above it, however
-// tall its neighbours are, so that a board has no holes.
+// tall its neighbours are. What is still free below a tile then belongs to it, so that a board has no
+// holes.
 func Board(ctx context.Context, o BoardOpts) h.Node {
 	return h.IfElse(func(t *rx.Track) bool { return len(o.Tiles(t)) == 0 },
 		func(ctx context.Context) h.Node { return emptyBoard(ctx, o.OnAdd) },
 		func(ctx context.Context) h.Node {
+			heights := rx.NewEqual(map[string]int{}, maps.Equal[map[string]int])
+			free := func(columns int) rx.Getter[[]int] {
+				return rx.NewMemoEqual(ctx, slices.Equal[[]int], func(t *rx.Track) []int { return freeBelow(o.Tiles(t), heights.Get(t), columns) }).Get
+			}
+			free2, free4 := free(2), free(4)
 			return h.Div(boardStyle.Sheet(), h.Ul(boardGrid.Sheet(), o.Label.Attr(ctx, "aria-label"), keepTileFocus(ctx, o.Tiles),
 				h.ForSlice(o.Tiles, func(p Placed) string { return p.ID }, func(a, b Placed) bool { return a == b },
 					func(ctx context.Context, item rx.Read[Placed], index rx.Read[int]) h.Node {
 						columns := func(of int) rx.Getter[string] {
 							return func(t *rx.Track) string { return at(columnsOf(o.Tiles(t), of), index.Get(t)) }
 						}
-						height, measured := tileHeight()
+						filler := func(free rx.Getter[[]int]) rx.Getter[string] {
+							return func(t *rx.Track) string { return strconv.Itoa(at(free(t), index.Get(t))) + "px" }
+						}
+						height, measured := tileHeight(func(rows int) {
+							known := maps.Clone(heights.Peek())
+							known[item.Peek().ID] = rows
+							heights.Set(known)
+						})
 						return h.Li(boardItem.Sheet(), h.Data("tile", item.Peek().ID),
 							css.BindProp("--of-2", columns(2)), css.BindProp("--of-4", columns(4)), css.BindProp("--height", height),
+							css.BindProp("--free-2", filler(free2)), css.BindProp("--free-4", filler(free4)),
 							h.Div(tileSpace.Sheet(), measured, safely(func(ctx context.Context) h.Node {
 								return bothSides(ctx, o.Tile(ctx, item.Peek().ID), func(t *rx.Track) TileSize { return item.Get(t).Size })
 							})))
@@ -97,7 +112,7 @@ func emptyBoard(ctx context.Context, add func()) h.Node {
 
 // tileHeight measures a tile in rows of a pixel. The board then knows where the next one can start.
 // Until the browser has measured it, and without a browser, it is one row that grows.
-func tileHeight() (rx.Getter[string], h.Item) {
+func tileHeight(measured func(rows int)) (rx.Getter[string], h.Item) {
 	rows := rx.New("1")
 	return rows.Get, h.OnMount(func(ctx context.Context, el *h.ElRef) {
 		size := observers.ElementSize(ctx, el)
@@ -109,6 +124,7 @@ func tileHeight() (rx.Getter[string], h.Item) {
 			}
 			if whole > 0 {
 				rows.Set(strconv.Itoa(whole))
+				measured(whole)
 			}
 		})
 	})
@@ -116,14 +132,66 @@ func tileHeight() (rx.Getter[string], h.Item) {
 
 // columnsOf says which of the columns each tile takes, in the words of CSS: "3 / span 2".
 func columnsOf(tiles []Placed, columns int) []string {
-	out, start := make([]string, len(tiles)), 1
+	out := make([]string, len(tiles))
+	for i, at := range ranges(tiles, columns) {
+		out[i] = fmt.Sprintf("%d / span %d", at.start, at.span)
+	}
+	return out
+}
+
+// columnRange is the first column of a tile, counted from 1, and how many it takes.
+type columnRange struct{ start, span int }
+
+func (p columnRange) meets(other columnRange) bool {
+	return p.start < other.start+other.span && other.start < p.start+p.span
+}
+
+func ranges(tiles []Placed, columns int) []columnRange {
+	out, start := make([]columnRange, len(tiles)), 1
 	for i, span := range spans(tiles, columns) {
-		out[i] = fmt.Sprintf("%d / span %d", start, span)
+		out[i] = columnRange{start, span}
 		if start += span; start > columns {
 			start = 1
 		}
 	}
 	return out
+}
+
+// freeBelow says how many rows are free between each tile and the next one below it, or the end of
+// the board. It puts the tiles where the browser does, each as high up as it fits. While a height is
+// missing nothing is free.
+func freeBelow(tiles []Placed, heights map[string]int, columns int) []int {
+	type area struct {
+		columnRange
+		top, bottom int
+	}
+	free, laid, end := make([]int, len(tiles)), make([]area, 0, len(tiles)), 0
+	for i, where := range ranges(tiles, columns) {
+		height, known := heights[tiles[i].ID]
+		if !known {
+			return free
+		}
+		a := area{columnRange: where, bottom: height}
+		for moved := true; moved; {
+			moved = false
+			for _, other := range laid {
+				if a.meets(other.columnRange) && a.top < other.bottom && other.top < a.bottom {
+					a.top, a.bottom, moved = other.bottom, other.bottom+height, true
+				}
+			}
+		}
+		laid, end = append(laid, a), max(end, a.bottom)
+	}
+	for i, a := range laid {
+		next := end
+		for _, other := range laid {
+			if a.meets(other.columnRange) && other.top >= a.bottom {
+				next = min(next, other.top)
+			}
+		}
+		free[i] = next - a.bottom
+	}
+	return free
 }
 
 // spans says how many of the columns each tile takes.
@@ -209,7 +277,7 @@ func tile(ctx context.Context, o Tile, size rx.Getter[TileSize]) h.Node {
 // tileFrame is the panel of a tile. Its heading is drawn here, because the sentence of a small tile
 // stands beside it.
 func tileFrame(ctx context.Context, titleID string, parts ...h.Item) h.Node {
-	var attrs []h.Item
+	attrs := []h.Item{tilePanel.Sheet()}
 	if titleID != "" {
 		attrs = append(attrs, h.Aria("labelledby", titleID))
 	}

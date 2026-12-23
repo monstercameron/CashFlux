@@ -32,8 +32,13 @@ var (
 	}}
 	boardItem = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("min-width: 0"),
-			css.Media(atSplit, css.Decls("grid-column: var(--of-2); grid-row: span var(--height); align-self: start"),
-				css.Container("(min-width: 60rem)", css.Decls("grid-column: var(--of-4)"))))
+			css.Media(atSplit, css.Decls("grid-column: var(--of-2); grid-row: span var(--height); align-self: start; --free: var(--free-2)"),
+				css.Container("(min-width: 60rem)", css.Decls("grid-column: var(--of-4); --free: var(--free-4)"))))
+	}}
+	// The panel reaches into what is free below it. The margin takes that back, so that the measured
+	// height of the tile stays the one of what is in it.
+	tilePanel = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("padding-block-end: var(--free, 0px); margin-block-end: calc(-1 * var(--free, 0px))"))
 	}}
 	// The space below a tile belongs to it, because the board has none between its rows.
 	tileSpace = ds.Lazy{Build: func() css.Sheet {
