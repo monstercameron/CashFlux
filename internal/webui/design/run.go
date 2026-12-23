@@ -38,7 +38,9 @@ type Command struct {
 
 // NewCommand returns a Command owned by the part of the page at ctx.
 func NewCommand(ctx context.Context) *Command {
-	return &Command{runtime: Use(ctx), busy: rx.New(false), mark: func(ids ...string) { MarkSaved(ctx, ids...) }}
+	c := &Command{runtime: Use(ctx), busy: rx.New(false), mark: func(ids ...string) { MarkSaved(ctx, ids...) }}
+	holdDrawerClose(ctx, c.IsBusy)
+	return c
 }
 
 // IsBusy reports that the command is running, for the button that started it.

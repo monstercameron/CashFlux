@@ -4,6 +4,7 @@ package design
 
 import (
 	"context"
+	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/anim"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -57,12 +58,40 @@ type DrawerOpts struct {
 	id string
 }
 
+type drawerHoldKey struct{}
+
+// drawerHold tracks saves and commands running inside an open drawer, so Escape, Cancel, or
+// clicking outside does not ask about unsaved changes or abort an in-flight save.
+type drawerHold struct{ active sync.Map }
+
+func (h *drawerHold) busy() bool {
+	if h == nil {
+		return false
+	}
+	busy := false
+	h.active.Range(func(_, fn any) bool {
+		busy = fn.(rx.Getter[bool])(rx.Untracked())
+		return !busy
+	})
+	return busy
+}
+
+func holdDrawerClose(ctx context.Context, busy rx.Getter[bool]) {
+	hold, ok := ctx.Value(drawerHoldKey{}).(*drawerHold)
+	if !ok || hold == nil || busy == nil {
+		return
+	}
+	hold.active.Store(&busy, busy)
+	rx.OnCleanup(ctx, func() { hold.active.Delete(&busy) })
+}
+
 // Drawer shows a record or a form beside the page, and from the bottom edge on a phone. Every way
 // to close it goes through Close, so that a form with unsaved changes can ask first and stay.
 func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 	if o.id == "" {
 		o.id = recordID
 	}
+	hold := &drawerHold{}
 	open := rx.New(false)
 	shown := rx.New("") // stays while the drawer slides out
 	leaving := holdWhileLeaving(ctx)
@@ -82,10 +111,19 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 		Edge: widgets.EdgeEnd, NarrowEdge: widgets.EdgeBottom, Height: widgets.SheetHeightTall,
 		SurfaceOpts: widgets.SurfaceOpts{
 			Common: kit.Common{ID: o.id}, Open: open, Dismissible: true, CloseOnOutside: true,
-			BeforeClose: func(widgets.CloseReason) bool { o.Close(); return false },
-			Title:       kit.Fn(func(t *rx.Track) string { return o.Title(shown.Get(t)).Getter(ctx)(t) }),
+			BeforeClose: func(widgets.CloseReason) bool {
+				if hold.busy() {
+					return false
+				}
+				o.Close()
+				return false
+			},
+			Title: kit.Fn(func(t *rx.Track) string { return o.Title(shown.Get(t)).Getter(ctx)(t) }),
 			Body: func(ctx context.Context) h.Node {
-				return h.Div(startInForm(ctx), h.Key(shown.Get, func(ctx context.Context, key string) h.Node { return o.Body(ctx, key, o.Close) }))
+				bodyCtx := context.WithValue(ctx, drawerHoldKey{}, hold)
+				return h.Div(startInForm(bodyCtx), h.Key(shown.Get, func(ctx context.Context, key string) h.Node {
+					return o.Body(context.WithValue(ctx, drawerHoldKey{}, hold), key, o.Close)
+				}))
 			},
 		},
 	})
