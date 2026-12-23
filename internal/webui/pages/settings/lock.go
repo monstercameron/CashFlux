@@ -22,7 +22,6 @@ import (
 const (
 	lockDrawer     = "lock"
 	passcodeDrawer = "passcode"
-	hintDrawer     = "hint"
 	unlockDrawer   = "unlock"
 	accountPrefix  = "account:"
 )
@@ -76,9 +75,7 @@ func (p *page) lockDrawers(ctx context.Context, now settings.LockStatus, id stri
 	case signIn:
 		return p.signIn(ctx, now, account, close)
 	case id == lockDrawer && !now.On, id == passcodeDrawer && now.On:
-		return p.passcodeForm(ctx, now.On, now.Hint, close, false)
-	case id == hintDrawer && now.On:
-		return p.hintForm(ctx, now.Hint, close)
+		return p.passcodeForm(ctx, now.On, close, false)
 	case later && now.On:
 		return p.lockLater(ctx, minutes, close)
 	case id == unlockDrawer && now.On:
@@ -91,13 +88,8 @@ func (p *page) lockParts(ctx context.Context, now rx.Getter[settings.LockStatus]
 	return h.Fragment(
 		h.If(func(t *rx.Track) bool { return now(t).On }, func(ctx context.Context) h.Node {
 			return h.Fragment(p.lockControls(ctx, now), design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.lock.passcode"), Rows: func(t *rx.Track) []design.Row {
-				hint := design.Row{ID: hintDrawer, Title: i18n.T(ctx, "web.settings.lock.hint"), Detail: now(t).Hint, Actions: []widgets.Action{button("change-hint", "web.settings.change", p.open(hintDrawer))}}
-				if hint.Detail == "" {
-					hint.Detail = i18n.T(ctx, "web.settings.lock.hint.none")
-				}
 				return []design.Row{
 					{ID: passcodeDrawer, Title: i18n.T(ctx, "web.settings.lock.passcode"), Actions: []widgets.Action{button("change-passcode", "web.settings.change", p.open(passcodeDrawer))}},
-					hint,
 					{ID: unlockDrawer, Title: i18n.T(ctx, "web.settings.lock.off"), Detail: i18n.T(ctx, "web.settings.lock.off.text"), Actions: []widgets.Action{button("turn-off-lock", "web.settings.lock.turnOff", p.open(unlockDrawer))}},
 				}
 			}}))
@@ -115,42 +107,27 @@ func (p *page) lockParts(ctx context.Context, now rx.Getter[settings.LockStatus]
 }
 
 // passcode is one as typed, twice.
-type passcodeDraft struct{ Old, New, Again, Hint string }
+type passcodeDraft struct{ Old, New, Again string }
 
 // passcodeForm sets the first passcode or another one. In the steps of sync it stays open.
-func (p *page) passcodeForm(ctx context.Context, change bool, hint string, close func(), stays bool) h.Node {
+func (p *page) passcodeForm(ctx context.Context, change bool, close func(), stays bool) h.Node {
 	return ask(ctx, p, question[passcodeDraft]{
-		text: []kit.Text{kit.Msg("web.settings.lock.text")}, initial: passcodeDraft{Hint: hint},
+		text: []kit.Text{kit.Msg("web.settings.lock.text")},
 		save: kit.Msg("web.settings.lock.save"), done: kit.Msg("web.settings.lock.saved"), close: close, stays: stays,
 		do: func(ctx context.Context, d passcodeDraft) error {
-			return p.area.SetPasscode(ctx, settings.PasscodeDraft{Old: d.Old, New: d.New, Hint: d.Hint})
+			return p.area.SetPasscode(ctx, settings.PasscodeDraft{Old: d.Old, New: d.New})
 		},
 		fields: func(model *validate.TypedForm[passcodeDraft]) []widgets.FormField[passcodeDraft] {
 			again := widgets.Field{Name: "again", Kind: widgets.FieldPassword, Label: kit.Msg("web.settings.again"), Autocomplete: "new-password", Validate: sameAs("new")}
 			out := []widgets.FormField[passcodeDraft]{
 				secretInput(model, "new", "web.settings.lock.new", "web.settings.lock.new.help", "new-password", func(d passcodeDraft) string { return d.New }, func(d *passcodeDraft, v string) { d.New = v }),
 				design.TextInput(model, again, func(d passcodeDraft) string { return d.Again }, func(d *passcodeDraft, v string) { d.Again = v }),
-				design.TextInput(model, widgets.Field{Name: "hint", Label: kit.Msg("web.settings.lock.hint"), Help: kit.Msg("web.settings.lock.hint.help")},
-					func(d passcodeDraft) string { return d.Hint }, func(d *passcodeDraft, v string) { d.Hint = v }),
 			}
 			if change {
 				old := secretInput(model, "old", "web.settings.lock.old", "", "current-password", func(d passcodeDraft) string { return d.Old }, func(d *passcodeDraft, v string) { d.Old = v })
 				out = append([]widgets.FormField[passcodeDraft]{old}, out...)
 			}
 			return out
-		},
-	})
-}
-
-type hintDraft struct{ Hint string }
-
-func (p *page) hintForm(ctx context.Context, hint string, close func()) h.Node {
-	return ask(ctx, p, question[hintDraft]{
-		initial: hintDraft{hint}, save: kit.Msg("web.settings.lock.hint.save"), done: kit.Msg("web.settings.lock.hint.saved"), close: close,
-		do: func(ctx context.Context, d hintDraft) error { return p.area.SetHint(ctx, d.Hint) },
-		fields: func(model *validate.TypedForm[hintDraft]) []widgets.FormField[hintDraft] {
-			return []widgets.FormField[hintDraft]{design.TextInput(model, widgets.Field{Name: "hint", Label: kit.Msg("web.settings.lock.hint"), Help: kit.Msg("web.settings.lock.hint.help")},
-				func(d hintDraft) string { return d.Hint }, func(d *hintDraft, v string) { d.Hint = v })}
 		},
 	})
 }

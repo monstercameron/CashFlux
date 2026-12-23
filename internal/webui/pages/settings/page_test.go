@@ -352,6 +352,15 @@ func TestLockingLaterAsksForThePasscode(t *testing.T) {
 	s.WaitFor("an hour still", after("60"))
 }
 
+// The new lock keeps no hint, so nobody is asked for one, also when there is an old one.
+func TestThePasscodeHasNoHint(t *testing.T) {
+	s, _ := open(t, "/settings?view=vault&open=passcode")
+	s.WaitFor("the form", has(s, "New passcode"))
+	if has(s, "Hint")() || has(s, "The street we met in")() {
+		t.Errorf("there is a hint:\n%s", s.Text())
+	}
+}
+
 func TestSignInKeepsItsPassword(t *testing.T) {
 	s, _ := open(t, "/settings?account=everyday")
 	s.WaitFor("the note", has(s, "One is saved. Type to replace it."))
