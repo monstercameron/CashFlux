@@ -4,6 +4,7 @@ package shell
 
 import (
 	"slices"
+	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
@@ -121,29 +122,48 @@ var Copy = withFind(i18n.Catalog{Messages: map[string]string{
 	"web.bell.new": {One: "Notifications, {count} new", Other: "Notifications, {count} new"},
 }})
 
+var (
+	ownSign       = design.Sign("/p")
+	baseNavGroups = sync.OnceValue(func() []widgets.NavGroup {
+		out := make([]widgets.NavGroup, len(groups))
+		for i, group := range groups {
+			label := "web.nav." + group.id
+			if group.id == "plan" {
+				label += ".group" // "plan" is also the id of the Fix my finances page
+			}
+			out[i].ID, out[i].Label = group.id, kit.Msg(label)
+			out[i].Items = make([]widgets.NavItem, len(group.items))
+			for j, d := range group.items {
+				out[i].Items[j] = widgets.NavItem{ID: d.id, Label: kit.Msg("web.nav." + d.id), Href: d.path, Leading: design.Sign(d.path)}
+			}
+		}
+		return out
+	})
+)
+
 // withOwn puts the pages people made themselves before the ones that set up the app. Without any
 // there is no such group.
 func withOwn(groups []widgets.NavGroup, list pages.List, onPick func()) []widgets.NavGroup {
 	own := widgets.NavGroup{ID: "own", Label: kit.Msg("web.nav.own")}
 	for _, page := range list.Pages {
 		if !page.Hidden {
-			own.Items = append(own.Items, widgets.NavItem{ID: "own-" + page.ID, Label: kit.Lit(page.Name), Href: "/p/" + page.Slug, Leading: design.Sign("/p"), OnClick: onPick})
+			own.Items = append(own.Items, widgets.NavItem{ID: "own-" + page.ID, Label: kit.Lit(page.Name), Href: "/p/" + page.Slug, Leading: ownSign, OnClick: onPick})
 		}
 	}
 	return slices.Insert(groups, len(groups)-1, own)
 }
 
 func navGroups(onPick func()) []widgets.NavGroup {
-	out := make([]widgets.NavGroup, len(groups))
-	for i, group := range groups {
-		label := "web.nav." + group.id
-		if group.id == "plan" {
-			label += ".group" // "plan" is also the id of the Fix my finances page
+	base := baseNavGroups()
+	out := make([]widgets.NavGroup, len(base))
+	for i, group := range base {
+		items := slices.Clone(group.Items)
+		if onPick != nil {
+			for j := range items {
+				items[j].OnClick = onPick
+			}
 		}
-		out[i].ID, out[i].Label = group.id, kit.Msg(label)
-		for _, d := range group.items {
-			out[i].Items = append(out[i].Items, widgets.NavItem{ID: d.id, Label: kit.Msg("web.nav." + d.id), Href: d.path, Leading: design.Sign(d.path), OnClick: onPick})
-		}
+		out[i] = widgets.NavGroup{ID: group.ID, Label: group.Label, Items: items}
 	}
 	return out
 }

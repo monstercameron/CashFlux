@@ -20,6 +20,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/pages"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/shell"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -146,4 +147,82 @@ func TestQuestionMarkShowsTheKeys(t *testing.T) {
 		now := at.Load().Location(rx.Untracked())
 		return now.Path == "/help" && now.RawQuery == "view=keys"
 	})
+}
+
+type countingHousehold struct {
+	household.API
+	usings atomic.Int64
+}
+
+func (c *countingHousehold) Using(ctx context.Context) (household.Using, error) {
+	c.usings.Add(1)
+	return c.API.Using(ctx)
+}
+
+type countingSettings struct {
+	settings.API
+	appearances atomic.Int64
+	calendars   atomic.Int64
+}
+
+func (c *countingSettings) Appearance(ctx context.Context) (settings.Appearance, error) {
+	c.appearances.Add(1)
+	return c.API.Appearance(ctx)
+}
+
+func (c *countingSettings) Calendar(ctx context.Context) (settings.Calendar, error) {
+	c.calendars.Add(1)
+	return c.API.Calendar(ctx)
+}
+
+func TestShellReusesLookSpeakAndPersonReadsAcrossPageChanges(t *testing.T) {
+	app := webuitest.New(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Members, ana, ben)
+	who := &countingHousehold{API: household.New(app.Kernel, new(household.Memory), app.Tell)}
+	prefs := &countingSettings{API: settings.NewWithHost(app.Kernel, device{})}
+	layout := shell.Frame(shell.Areas{Household: who, Pages: pages.New(app.Kernel), Settings: prefs})
+	var at atomic.Pointer[router.Context]
+	s := app.Open(t, "/{page...}", "/", func(ctx context.Context, rc *router.Context) h.Node {
+		at.Store(rc)
+		return h.Key(rc.Path, func(ctx context.Context, path string) h.Node {
+			return layout(ctx, rc, h.Main(h.H1(h.T("Page "+path))))
+		})
+	}, shell.Copy)
+	s.WaitFor("initial reads", func() bool {
+		return who.usings.Load() >= 1 && prefs.appearances.Load() >= 1 && prefs.calendars.Load() >= 1
+	})
+	baseUsing, baseLook, baseCal := who.usings.Load(), prefs.appearances.Load(), prefs.calendars.Load()
+
+	// Page changes without commits must not re-run Using, Appearance or Calendar.
+	for _, next := range []string{"/accounts", "/budgets", "/"} {
+		at.Load().Navigate(next)
+		s.WaitFor("page "+next, has(s, "Page "+next))
+	}
+	if got := who.usings.Load(); got != baseUsing {
+		t.Errorf("Using after page changes = %d, want %d", got, baseUsing)
+	}
+	if got := prefs.appearances.Load(); got != baseLook {
+		t.Errorf("Appearance after page changes = %d, want %d", got, baseLook)
+	}
+	if got := prefs.calendars.Load(); got != baseCal {
+		t.Errorf("Calendar after page changes = %d, want %d", got, baseCal)
+	}
+
+	// Opening the people drawer mounts its portal on demand.
+	portalsBefore := len(s.QueryAll(`#modal-root > div`))
+	s.Press("button", "Who is using CashFlux?")
+	s.WaitFor("people drawer", has(s, "This is me"))
+	if got := len(s.QueryAll(`#modal-root > div`)); got != portalsBefore+1 {
+		t.Errorf("modal-root children after opening people drawer = %d, want %d", got, portalsBefore+1)
+	}
+
+	// A settings commit refreshes Appearance and Calendar, and switching person refreshes Using.
+	if _, err := prefs.SetLook(t.Context(), settings.Look{Corners: settings.CornersRound}); err != nil {
+		t.Fatal(err)
+	}
+	s.WaitFor("refreshed look", func() bool { return prefs.appearances.Load() == baseLook+1 && prefs.calendars.Load() == baseCal+1 })
+	if err := who.Use(t.Context(), "ben", ""); err != nil {
+		t.Fatal(err)
+	}
+	s.Find("button", "Ben is using CashFlux")
 }

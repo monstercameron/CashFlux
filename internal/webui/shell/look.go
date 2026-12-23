@@ -7,6 +7,7 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/anim"
 	"github.com/monstercameron/GoWebFrameWerks/css"
@@ -18,6 +19,27 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
+
+type lookCache struct {
+	mu      sync.Mutex
+	has     bool
+	version uint64
+	value   chosen
+}
+
+var lookCaches sync.Map // map[any]*lookCache, keyed by *kernel.Kernel (or *design.Runtime)
+
+func lookCacheFor(rt *design.Runtime) *lookCache {
+	var key any = rt
+	if rt != nil && rt.Kernel != nil {
+		key = rt.Kernel
+	}
+	if v, ok := lookCaches.Load(key); ok {
+		return v.(*lookCache)
+	}
+	v, _ := lookCaches.LoadOrStore(key, &lookCache{})
+	return v.(*lookCache)
+}
 
 var stillKey = rx.NewKey[*rx.Signal[bool]]()
 
@@ -38,20 +60,41 @@ type chosen struct {
 	settings.Appearance
 	// links is the colour of what can be pressed, or nothing while the one of CashFlux stays.
 	links ds.Pair
+	css   string
 }
 
 // readLook follows what the household chose. Without area everything is as CashFlux brings it.
 func readLook(ctx context.Context, area settings.API) *design.Data[chosen] {
+	rt := design.Use(ctx)
+	cache := lookCacheFor(rt)
 	data := design.Read(ctx, func(ctx context.Context) (chosen, error) {
 		if area == nil {
 			return chosen{}, nil
+		}
+		if err := ctx.Err(); err != nil {
+			return chosen{}, err
+		}
+		cache.mu.Lock()
+		defer cache.mu.Unlock()
+		if err := ctx.Err(); err != nil {
+			return chosen{}, err
+		}
+		ver := rt.Commits.Peek()
+		if cache.has && cache.version == ver {
+			return cache.value, nil
 		}
 		look, err := area.Appearance(ctx)
 		if err != nil {
 			return chosen{}, err
 		}
 		links, err := linkInks(ctx, area, look)
-		return chosen{Appearance: look, links: links}, err
+		if err != nil {
+			return chosen{}, err
+		}
+		out := chosen{Appearance: look, links: links}
+		out.css = out.styles()
+		cache.has, cache.version, cache.value = true, ver, out
+		return out, nil
 	})
 	if wish, ok := rx.Use(ctx, stillKey); ok {
 		rx.WatchSync(ctx, func(t *rx.Track) {
@@ -251,6 +294,6 @@ func changeable(themes ...ds.Config) []string {
 func lookNode(look *design.Data[chosen]) h.Node {
 	return h.Style(h.Text(func(t *rx.Track) string {
 		c, _ := look.Get(t)
-		return c.styles()
+		return c.css
 	}))
 }

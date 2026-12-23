@@ -4,6 +4,7 @@ package shell
 
 import (
 	"context"
+	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -20,6 +21,27 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
+type personCache struct {
+	mu      sync.Mutex
+	has     bool
+	version uint64
+	value   household.Using
+}
+
+var personCaches sync.Map // map[any]*personCache, keyed by *kernel.Kernel (or *design.Runtime)
+
+func personCacheFor(rt *design.Runtime) *personCache {
+	var key any = rt
+	if rt != nil && rt.Kernel != nil {
+		key = rt.Kernel
+	}
+	if v, ok := personCaches.Load(key); ok {
+		return v.(*personCache)
+	}
+	v, _ := personCaches.LoadOrStore(key, &personCache{})
+	return v.(*personCache)
+}
+
 const iconPerson design.Icon = "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 20a8 8 0 0 1 16 0"
 
 // choosing is what the drawer with the people shows. asked is the id of who has to type a PIN.
@@ -33,12 +55,35 @@ type person struct {
 	area    household.API
 	data    *design.Data[household.Using]
 	shown   *rx.Signal[choosing]
+	mounted *rx.Signal[bool]
 	open    *rx.Signal[bool]
 	command *design.Command
 }
 
 func newPerson(ctx context.Context, area household.API) *person {
-	p := &person{area: area, data: design.Read(ctx, area.Using), shown: rx.New(choosing{}), open: rx.New(false), command: design.NewCommand(ctx)}
+	rt := design.Use(ctx)
+	cache := personCacheFor(rt)
+	read := func(ctx context.Context) (household.Using, error) {
+		if err := ctx.Err(); err != nil {
+			return household.Using{}, err
+		}
+		cache.mu.Lock()
+		defer cache.mu.Unlock()
+		if err := ctx.Err(); err != nil {
+			return household.Using{}, err
+		}
+		ver := rt.Commits.Peek()
+		if cache.has && cache.version == ver {
+			return cache.value, nil
+		}
+		got, err := area.Using(ctx)
+		if err != nil {
+			return household.Using{}, err
+		}
+		cache.has, cache.version, cache.value = true, ver, got
+		return got, nil
+	}
+	p := &person{area: area, data: design.Read(ctx, read), shown: rx.New(choosing{}), mounted: rx.New(false), open: rx.New(false), command: design.NewCommand(ctx)}
 	locked := false
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		using, _ := p.data.Get(t)
@@ -53,6 +98,7 @@ func newPerson(ctx context.Context, area household.API) *person {
 // ask shows the people or a PIN. The drawer closes by its own signal, and keeps what it shows meanwhile.
 func (p *person) ask(what choosing) {
 	if what.open {
+		p.mounted.Set(true)
 		p.shown.Set(what)
 	}
 	p.open.Set(what.open)
@@ -78,7 +124,6 @@ func find(using household.Using, id string) household.User {
 // button stands in the bar. On a phone it is a symbol.
 func (p *person) button(ctx context.Context) h.Node {
 	several := func(t *rx.Track) bool { using, _ := p.data.Get(t); return len(using.People) > 1 }
-	phone := observers.MatchMedia(ctx, ds.BelowMD)
 	name := kit.Fn(func(t *rx.Track) string {
 		if now := p.now(t); now.ID != "" {
 			return now.Name
@@ -91,7 +136,8 @@ func (p *person) button(ctx context.Context) h.Node {
 		}
 		return i18n.T(ctx, "web.person.title")
 	})
-	return h.If(several, func(context.Context) h.Node {
+	return h.If(several, func(ctx context.Context) h.Node {
+		phone := observers.MatchMedia(ctx, ds.BelowMD)
 		return h.Key(rx.Getter[bool](phone), func(ctx context.Context, small bool) h.Node {
 			return design.Button(ctx, kit.ButtonOpts{
 				Common: kit.Common{ID: "person", AriaLabel: says}, Label: name, IconOnly: small, Variant: kit.Ghost, Leading: iconPerson.Draw,
@@ -102,24 +148,27 @@ func (p *person) button(ctx context.Context) h.Node {
 }
 
 // drawer lists the people, and asks for the PIN of the one who was chosen when there is one.
+// It is mounted only once opened so households of one and normal page changes pay no portal or dialog cost.
 func (p *person) drawer(ctx context.Context) h.Node {
-	return widgets.Drawer(ctx, widgets.DrawerOpts{Edge: widgets.EdgeEnd, NarrowEdge: widgets.EdgeBottom, SurfaceOpts: widgets.SurfaceOpts{
-		Common: kit.Common{ID: "people"}, Open: p.open, Dismissible: true, CloseOnOutside: true,
-		Title: kit.Fn(func(t *rx.Track) string {
-			if asked := p.shown.Get(t).asked; asked != "" {
-				return i18n.T(ctx, "web.person.pin.title", i18n.Str("name", find(p.data.Peek(), asked).Name))
-			}
-			return i18n.T(ctx, "web.person.title")
-		}),
-		Body: func(context.Context) h.Node {
-			return h.Key(p.shown.Get, func(ctx context.Context, what choosing) h.Node {
-				if what.asked != "" {
-					return p.pin(ctx, find(p.data.Peek(), what.asked))
+	return h.If(p.mounted.Get, func(ctx context.Context) h.Node {
+		return widgets.Drawer(ctx, widgets.DrawerOpts{Edge: widgets.EdgeEnd, NarrowEdge: widgets.EdgeBottom, SurfaceOpts: widgets.SurfaceOpts{
+			Common: kit.Common{ID: "people"}, Open: p.open, Dismissible: true, CloseOnOutside: true,
+			Title: kit.Fn(func(t *rx.Track) string {
+				if asked := p.shown.Get(t).asked; asked != "" {
+					return i18n.T(ctx, "web.person.pin.title", i18n.Str("name", find(p.data.Peek(), asked).Name))
 				}
-				return p.people(ctx)
-			})
-		},
-	}})
+				return i18n.T(ctx, "web.person.title")
+			}),
+			Body: func(context.Context) h.Node {
+				return h.Key(p.shown.Get, func(ctx context.Context, what choosing) h.Node {
+					if what.asked != "" {
+						return p.pin(ctx, find(p.data.Peek(), what.asked))
+					}
+					return p.people(ctx)
+				})
+			},
+		}})
+	})
 }
 
 func (p *person) people(ctx context.Context) h.Node {
