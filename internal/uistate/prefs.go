@@ -155,6 +155,8 @@ var (
 	prefsCacheMu    sync.Mutex
 	prefsCacheVal   prefs.Prefs
 	prefsCacheAt    time.Time
+	prefsCacheApp   *appstate.App
+	prefsCacheRev   uint64
 	prefsCacheValid bool
 )
 
@@ -165,15 +167,28 @@ const prefsCacheTTL = 250 * time.Millisecond
 // so a caller never reads back something it just replaced.
 func invalidatePrefsCache() {
 	prefsCacheMu.Lock()
+	prefsCacheApp = nil
+	prefsCacheRev = 0
 	prefsCacheValid = false
 	prefsCacheMu.Unlock()
 }
 
 // loadPrefs reads saved preferences from the dataset's settings KV, falling back
 // to defaults when absent or invalid. The result is always normalized.
+//
+// The short memo is bound to the active *appstate.App and its store revision,
+// and pre-init reads (appstate.Default == nil) are never cached, so switching,
+// importing, or unlocking a household immediately reads that household's own
+// preferences instead of returning stale defaults cached during boot or unlock.
 func loadPrefs() prefs.Prefs {
+	app := appstate.Default
+	if app == nil {
+		return readPrefs()
+	}
+	rev := app.Rev()
+
 	prefsCacheMu.Lock()
-	if prefsCacheValid && time.Since(prefsCacheAt) < prefsCacheTTL {
+	if prefsCacheValid && prefsCacheApp == app && prefsCacheRev == rev && time.Since(prefsCacheAt) < prefsCacheTTL {
 		p := prefsCacheVal
 		prefsCacheMu.Unlock()
 		return p
@@ -182,9 +197,12 @@ func loadPrefs() prefs.Prefs {
 
 	p := readPrefs()
 
-	prefsCacheMu.Lock()
-	prefsCacheVal, prefsCacheAt, prefsCacheValid = p, time.Now(), true
-	prefsCacheMu.Unlock()
+	if appstate.Default == app {
+		curRev := app.Rev()
+		prefsCacheMu.Lock()
+		prefsCacheVal, prefsCacheAt, prefsCacheApp, prefsCacheRev, prefsCacheValid = p, time.Now(), app, curRev, true
+		prefsCacheMu.Unlock()
+	}
 	return p
 }
 
