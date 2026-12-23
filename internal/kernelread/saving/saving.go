@@ -268,6 +268,16 @@ func (b Book) SavedSomewhere(goal domain.Goal) bool {
 // Shares gives what is left in a month to the active goals in their order, each up to its part, and
 // returns what each gets, by goal and in its currency. known is false without a usual month.
 func (b Book) Shares() (gets map[string]money.Money, known bool, err error) {
+	return b.shares(func(g goalplan.Goal) *money.Money { return g.Part })
+}
+
+// NextShares is Shares for the months after this one, in which a goal asks for more when purchases took
+// money out of it this month.
+func (b Book) NextShares() (gets map[string]money.Money, known bool, err error) {
+	return b.shares(goalplan.Goal.Next)
+}
+
+func (b Book) shares(asks func(goalplan.Goal) *money.Money) (gets map[string]money.Money, known bool, err error) {
 	gets = map[string]money.Money{}
 	if b.Left == nil {
 		return gets, false, nil
@@ -275,8 +285,8 @@ func (b Book) Shares() (gets map[string]money.Money, known bool, err error) {
 	var active []goalplan.Goal
 	var wants []int64
 	for _, g := range b.Goals {
-		if g.Active() && g.Part != nil {
-			active, wants = append(active, g), append(wants, g.Part.Amount)
+		if part := asks(g); g.Active() && part != nil {
+			active, wants = append(active, g), append(wants, part.Amount)
 		}
 	}
 	given, err := b.Sharing(active).Give(b.Left.Amount, wants)

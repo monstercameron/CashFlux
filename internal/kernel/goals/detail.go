@@ -236,7 +236,13 @@ func (in look) outlook(g goalplan.Goal, out *Goal) error {
 	}
 	needs, gets := in.needs(g)
 	out.Free = &gets
-	needed, err := in.pathOf(g, needs.Amount)
+	monthly := needs.Amount
+	if in.spentLast(g) { // what was set aside this month comes on top of what is missing
+		if monthly, err = money.Add(monthly, max(g.Aside.Amount, 0)); err != nil {
+			return err
+		}
+	}
+	needed, err := in.pathOf(g, monthly)
 	out.Needed = in.days(g, needed)
 	return err
 }

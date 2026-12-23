@@ -45,6 +45,14 @@ type Goal struct {
 	// Aside is what was set aside since the first of the month, less what was taken out. It can be
 	// below zero.
 	Aside money.Money
+	// Later is what Part becomes with the next month when the goal has a day and purchases took money out
+	// of it this month, or brought some back. This month's part stays what it was, so what was spent is
+	// spread over the months after it. Nil when nothing was spent, and when a person set an amount a month:
+	// that one stays.
+	Later *money.Money
+	// Used is what purchases took out of the goal since the first of the month, less what came back. It is
+	// below zero when more came back.
+	Used money.Money
 	// Needs is what is still to be set aside this month. It is zero for a goal that is not active.
 	Needs money.Money
 	// Paused is set when it starts again after today.
@@ -66,7 +74,7 @@ func Of(goal domain.Goal, rates currency.Rates, today time.Time) (Goal, error) {
 	code := goal.TargetAmount.Currency
 	today = dateutil.CalendarDayUTC(today)
 	zero := money.Zero(code)
-	g := Goal{Goal: goal, Have: zero, ToGo: zero, Aside: zero, Needs: zero,
+	g := Goal{Goal: goal, Have: zero, ToGo: zero, Aside: zero, Used: zero, Needs: zero,
 		Paused: dateutil.CalendarDayUTC(goal.PausedUntil).After(today) && !goal.PausedUntil.IsZero()}
 
 	var err error
@@ -121,7 +129,34 @@ func Of(goal domain.Goal, rates currency.Rates, today time.Time) (Goal, error) {
 		return Goal{}, err
 	}
 	g.Needs = money.New(min(needs.Amount, g.ToGo.Amount), code)
-	return g, nil
+	g.Used = used
+	if used.IsZero() || g.ByDay == nil || goal.MonthlyContribution.IsPositive() {
+		return g, nil
+	}
+	g.Later, err = g.later(dateutil.AddMonths(dateutil.MonthStart(today), 1))
+	return g, err
+}
+
+// later works out the part of the next month when this month's is set aside. It is nil when the goal has
+// its target by then.
+func (g Goal) later(next time.Time) (*money.Money, error) {
+	growth, err := goalinterest.Return(g.ExpectedReturnBips)
+	if err != nil {
+		return nil, err
+	}
+	have, err := money.Add(g.Have.Amount, g.Needs.Amount)
+	if err != nil {
+		return nil, err
+	}
+	if have, err = grown(have, growth); err != nil {
+		return nil, err
+	}
+	amount, err := Least(have, g.TargetAmount.Amount, MonthsLeft(next, g.TargetDate), growth)
+	if err != nil || amount == 0 {
+		return nil, err
+	}
+	m := money.New(amount, g.TargetAmount.Currency)
+	return &m, nil
 }
 
 // asks works out what the goal asks for each month from a day on, when it lacks an amount then.
@@ -136,8 +171,17 @@ func (g *Goal) asks(missing money.Money, from time.Time) error {
 	return err
 }
 
+// Next is what the goal asks for in the months after this one: Later, and otherwise its Part.
+func (g Goal) Next() *money.Money {
+	if g.Later != nil {
+		return g.Later
+	}
+	return g.Part
+}
+
 // Saver returns the goal as it goes on from this month with an amount a month, in its currency. A
-// paused one starts with the month in which the pause ends.
+// paused one starts with the month in which the pause ends. With its own Part it gets Later in the months
+// after this one.
 func (g Goal) Saver(monthly int64) (Saver, error) {
 	growth, err := goalinterest.Return(g.ExpectedReturnBips)
 	if err != nil {
@@ -147,6 +191,9 @@ func (g Goal) Saver(monthly int64) (Saver, error) {
 	if !g.Paused {
 		// What was set aside this month is part of the first amount already.
 		first = max(monthly-g.Aside.Amount, 0)
+	}
+	if g.Later != nil && g.Part != nil && monthly == g.Part.Amount {
+		monthly = g.Later.Amount
 	}
 	return Saver{Have: g.Have.Amount, Target: g.TargetAmount.Amount, First: first, Monthly: monthly, Growth: growth}, nil
 }

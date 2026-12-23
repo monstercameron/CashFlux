@@ -28,6 +28,8 @@ type look struct {
 	// month: nothing is behind then.
 	gets   map[string]money.Money
 	judged bool
+	// next is what each gets in the months after this one.
+	next map[string]money.Money
 	// ways is how the active goals go on when they share what is left in a month, by goal. It is the
 	// one answer to when a goal is reached.
 	ways map[string]path
@@ -49,6 +51,9 @@ func (s service) read(r kernel.Reader) (look, error) {
 func (in look) shared() (look, error) {
 	var err error
 	if in.gets, in.judged, err = in.Shares(); err != nil {
+		return in, err
+	}
+	if in.next, _, err = in.NextShares(); err != nil {
 		return in, err
 	}
 	in.ways, err = in.together(in.Goals)
@@ -156,13 +161,13 @@ func onDay(goal domain.Goal) Standing {
 	return OnTrack
 }
 
-// behind reports whether what is left in a month does not reach the part of an active goal, or
-// whether the part a person set does not reach the target by its day.
+// behind reports whether what is left in a month does not reach the part of an active goal, now or in
+// the months after this one, or whether the part a person set does not reach the target by its day.
 func (in look) behind(g goalplan.Goal) (bool, error) {
 	if g.Part == nil {
 		return false, nil
 	}
-	if in.short(g.ID) {
+	if in.short(g.ID) || in.shortLater(g) || in.spentLast(g) {
 		return true, nil
 	}
 	if g.ByDay == nil || g.Part.Amount >= g.ByDay.Amount {
@@ -172,17 +177,37 @@ func (in look) behind(g goalplan.Goal) (bool, error) {
 	return path.reached && int64(len(path.balances)) > goalplan.MonthsLeft(in.Today, g.TargetDate) || !path.reached, err
 }
 
+// shortLater reports whether what is left in the months after this one does not reach what an active goal
+// asks for then.
+func (in look) shortLater(g goalplan.Goal) bool {
+	return in.judged && g.Active() && g.Part != nil && in.next[g.ID].Amount < g.Next().Amount
+}
+
+// spentLast reports whether money was spent from a goal in the month of its day. No later month before
+// that day can bring it back.
+func (in look) spentLast(g goalplan.Goal) bool {
+	return g.Later != nil && g.Later.IsPositive() && goalplan.MonthsLeft(in.Today, g.TargetDate) <= 1
+}
+
 // needs is what a goal that is behind has to get each month: its part, or what its day asks for when
-// that is more. gets is what it gets: what is left for it, and no more than its part.
+// that is more. gets is what it gets: what is left for it, and no more than its part. When this month's
+// part is there, both are about the months after it.
 func (in look) needs(g goalplan.Goal) (needs, gets money.Money) {
-	needs = *g.Part
+	needs, gets = *g.Part, *g.Part
 	if g.ByDay != nil && g.ByDay.Amount > needs.Amount {
 		needs = *g.ByDay
 	}
 	if in.judged {
-		return needs, in.gets[g.ID]
+		gets = in.gets[g.ID]
 	}
-	return needs, *g.Part
+	switch {
+	case in.spentLast(g): // only this month is left to bring what is missing
+		needs, gets.Amount = g.ToGo, min(gets.Amount, g.Needs.Amount)
+	case gets.Amount < needs.Amount:
+	case in.shortLater(g):
+		needs, gets = *g.Next(), in.next[g.ID]
+	}
+	return needs, gets
 }
 
 // path is how a goal goes on from the first day of a month.

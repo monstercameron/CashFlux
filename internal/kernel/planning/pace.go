@@ -83,7 +83,7 @@ func goalsAsk(b saving.Book) (out []afford.Goal, missing []string, err error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		each, err := b.Value(*g.Part)
+		each, err := b.Value(*g.Next())
 		if err != nil {
 			return nil, nil, err
 		}

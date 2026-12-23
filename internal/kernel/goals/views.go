@@ -209,7 +209,8 @@ const (
 	ReadsDone ReadingKind = "done"
 	// ReadsShort is what a late goal is missing.
 	ReadsShort ReadingKind = "short"
-	// ReadsLacks is how much of the part of a goal that is behind is not left in a month.
+	// ReadsLacks is how much of the part of a goal that is behind is not left in a month: this month, or
+	// the months after it when this month's part is there.
 	ReadsLacks ReadingKind = "lacks"
 	// ReadsToGo is what is missing for a goal without a part.
 	ReadsToGo ReadingKind = "toGo"
@@ -249,6 +250,11 @@ type Row struct {
 	Since time.Time
 	// Monthly is the month's part, and for a paused goal the one after the pause. Nil without one.
 	Monthly *money.Money
+	// Later is what Monthly becomes with the next month, because purchases took Used out of the goal this
+	// month: this month's part stays what it was, and what was spent is spread over the months after it.
+	// Used is below zero when money came back, and Later is less than Monthly then. Finish counts both.
+	// Both are nil otherwise, and for a goal with an amount a month of its own.
+	Later, Used *money.Money
 	// Growth is what the goal counts on a year, in hundredths of a percent, when Monthly is less because
 	// of it, and Flat what Monthly would be without it. Growth is a hope and no payment, so a page that
 	// shows Monthly says both. Zero and nil for a goal that names no growth, has no day, or has an amount
@@ -293,7 +299,7 @@ type Goal struct {
 	// Left is what is missing to the target, Over what it has beyond it. One of them is nil, both
 	// when that is Unknown.
 	Left, Over *money.Money
-	// Free is what is left of a month for a goal that is behind.
+	// Free is what is left of a month for a goal that is behind: of the month Reading is about.
 	Free *money.Money
 	// PausedUntil is zero when it is not paused, FinishedOn when it is not finished or not known.
 	PausedUntil, FinishedOn time.Time

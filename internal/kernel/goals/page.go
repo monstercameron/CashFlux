@@ -129,6 +129,9 @@ func (in look) row(goal domain.Goal) (Row, error) {
 	g, _ := in.Goal(goal.ID)
 	row.Target, row.Missing = ptr(goal.TargetAmount), g.Missing
 	row.Since, row.Monthly = addedOn(goal), g.Part
+	if g.Later != nil {
+		row.Later, row.Used = g.Later, ptr(g.Used)
+	}
 	if g.Flat != nil && !goal.MonthlyContribution.IsPositive() && g.Flat.Amount > g.ByDay.Amount {
 		row.Growth, row.Flat = goal.ExpectedReturnBips, g.Flat
 	}

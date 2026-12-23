@@ -59,7 +59,10 @@ func (in look) stop(g goalplan.Goal, amount int64) (Stop, error) {
 		return out, err
 	}
 	goal, _ := in.saved(g.ID)
-	goal.MonthlyContribution = out.Monthly
+	if g.Part == nil || amount != g.Part.Amount {
+		// With today's part it goes on as it does now, also when it asks for more from the next month.
+		goal.MonthlyContribution = out.Monthly
+	}
 	after, err := in.with(goal)
 	if err != nil {
 		return out, err
