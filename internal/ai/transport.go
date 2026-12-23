@@ -4,13 +4,7 @@
 
 package ai
 
-import (
-	"strings"
-	"syscall/js"
-)
-
-// DefaultBaseURL is the OpenAI API base; configurable for proxies/compat servers.
-const DefaultBaseURL = "https://api.openai.com/v1"
+import "syscall/js"
 
 // noopCancel is returned when a request never started (e.g. a build error), so
 // callers can always invoke the returned cancel safely.
@@ -21,20 +15,19 @@ func noopCancel() {}
 // message through onError. Single-shot (no retry). Returns a cancel function that
 // aborts the in-flight request and suppresses the callbacks.
 func FetchModels(apiKey, baseURL string, onResult func([]string), onError func(string)) func() {
-	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	if baseURL == "" {
-		baseURL = DefaultBaseURL
-	}
+	return whileOn(onError, func(finish func() bool, onError func(string)) func() {
+		return fetchModels(apiKey, addressOf(baseURL), func(ids []string) {
+			if finish() {
+				onResult(ids)
+			}
+		}, onError)
+	})
+}
+
+func fetchModels(apiKey, baseURL string, onResult func([]string), onError func(string)) func() {
 	controller := js.Global().Get("AbortController").New()
-	headers := map[string]any{}
-	if key := strings.TrimSpace(apiKey); key != "" {
-		headers["Authorization"] = "Bearer " + key
-	}
-	opts := map[string]any{
-		"method":  "GET",
-		"headers": headers,
-		"signal":  controller.Get("signal"),
-	}
+	opts := options("GET", apiKey, nil)
+	opts["signal"] = controller.Get("signal")
 	cancelled := false
 	cancel := func() {
 		if !cancelled {
@@ -273,20 +266,19 @@ func SendResponsesChatTools(apiKey, baseURL, model string, messages []Message, t
 // retry-on-transient, js.Func lifecycle — but targets /responses instead of
 // /chat/completions.
 func postResponses(apiKey, baseURL string, body []byte, onSuccess func([]byte), onError func(string)) func() {
-	if baseURL == "" {
-		baseURL = DefaultBaseURL
-	}
+	return whileOn(onError, func(finish func() bool, onError func(string)) func() {
+		return postResponsesNow(apiKey, addressOf(baseURL), body, func(data []byte) {
+			if finish() {
+				onSuccess(data)
+			}
+		}, onError)
+	})
+}
 
+func postResponsesNow(apiKey, baseURL string, body []byte, onSuccess func([]byte), onError func(string)) func() {
 	controller := js.Global().Get("AbortController").New()
-	opts := map[string]any{
-		"method": "POST",
-		"headers": map[string]any{
-			"Authorization": "Bearer " + apiKey,
-			"Content-Type":  "application/json",
-		},
-		"body":   string(body),
-		"signal": controller.Get("signal"),
-	}
+	opts := options("POST", apiKey, body)
+	opts["signal"] = controller.Get("signal")
 
 	cancelled := false
 	var pendingTimer js.Value
@@ -305,7 +297,7 @@ func postResponses(apiKey, baseURL string, body []byte, onSuccess func([]byte), 
 
 	var attempt func(n int)
 	attempt = func(n int) {
-		if cancelled {
+		if cancelled || route().Off { // whileOn reports the switch
 			return
 		}
 		var onText, onResp, onCatch js.Func
@@ -373,11 +365,17 @@ func postResponses(apiKey, baseURL string, body []byte, onSuccess func([]byte), 
 // It returns a cancel function: calling it aborts the in-flight fetch via an
 // AbortController, clears any pending retry timer, and suppresses the callbacks.
 func postCompletions(apiKey, baseURL string, body []byte, onSuccess func([]byte), onError func(string)) func() {
-	if baseURL == "" {
-		baseURL = DefaultBaseURL
-	}
-	body = NotKept(baseURL, body)
+	return whileOn(onError, func(finish func() bool, onError func(string)) func() {
+		return postCompletionsNow(apiKey, addressOf(baseURL), body, func(data []byte) {
+			if finish() {
+				onSuccess(data)
+			}
+		}, onError)
+	})
+}
 
+func postCompletionsNow(apiKey, baseURL string, body []byte, onSuccess func([]byte), onError func(string)) func() {
+	body = NotKept(baseURL, body)
 	cancelled := false
 	var pendingTimer js.Value
 	timerSet := false
@@ -404,15 +402,12 @@ func postCompletions(apiKey, baseURL string, body []byte, onSuccess func([]byte)
 
 	var attempt func(n int)
 	attempt = func(n int) {
-		if cancelled {
+		if cancelled || route().Off { // whileOn reports the switch
 			return
 		}
 		controller = js.Global().Get("AbortController").New()
-		opts := map[string]any{
-			"method":  "POST",
-			"headers": map[string]any{"Authorization": "Bearer " + apiKey, "Content-Type": "application/json"},
-			"body":    string(body), "signal": controller.Get("signal"),
-		}
+		opts := options("POST", apiKey, body)
+		opts["signal"] = controller.Get("signal")
 		var onText, onResp, onCatch js.Func
 		release := func() { onText.Release(); onResp.Release(); onCatch.Release() }
 
@@ -563,20 +558,20 @@ func SendResponsesChatToolsStreaming(apiKey, baseURL, model string, messages []M
 // answer to the same question. A failed stream reports itself and lets the person
 // decide.
 func postResponsesStream(apiKey, baseURL string, body []byte, onChunk func([]byte), onDone func(), onError func(string)) func() {
-	if baseURL == "" {
-		baseURL = DefaultBaseURL
-	}
+	return whileOn(onError, func(finish func() bool, onError func(string)) func() {
+		return postResponsesStreamNow(apiKey, addressOf(baseURL), body, onChunk, func() {
+			if finish() {
+				onDone()
+			}
+		}, onError)
+	})
+}
+
+func postResponsesStreamNow(apiKey, baseURL string, body []byte, onChunk func([]byte), onDone func(), onError func(string)) func() {
 	controller := js.Global().Get("AbortController").New()
-	opts := map[string]any{
-		"method": "POST",
-		"headers": map[string]any{
-			"Authorization": "Bearer " + apiKey,
-			"Content-Type":  "application/json",
-			"Accept":        "text/event-stream",
-		},
-		"body":   string(body),
-		"signal": controller.Get("signal"),
-	}
+	opts := options("POST", apiKey, body)
+	opts["headers"].(map[string]any)["Accept"] = "text/event-stream"
+	opts["signal"] = controller.Get("signal")
 
 	cancelled := false
 	cancel := func() {

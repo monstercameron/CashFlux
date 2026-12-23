@@ -1366,7 +1366,7 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 	// must be created via CreateElement (not inlined). Pass the resolved API key
 	// and base URL directly so the component never reads appstate inside a hook.
 	fxAIFetchAPIKey := ""
-	fxAIFetchBaseURL := ai.DefaultBaseURL
+	fxAIFetchBaseURL := "" // the one in Settings
 	if a := appstate.Default; a != nil {
 		fxAIFetchAPIKey = a.Settings().OpenAIKey
 	}

@@ -326,7 +326,7 @@ func Allocate() ui.Node {
 				func(e string) { aiLoading.Set(false); aiErr.Set(e) },
 			)
 		} else {
-			ai.SendChat(aiKey, ai.DefaultBaseURL, aiModel, messages, 0.5,
+			ai.SendChat(aiKey, "", aiModel, messages, 0.5,
 				func(c string, _ ai.Usage) { aiLoading.Set(false); aiResult.Set(c) },
 				func(e string) { aiLoading.Set(false); aiErr.Set(e) },
 			)

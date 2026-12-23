@@ -419,7 +419,7 @@ func rhyReviewSection(_ rhyReviewProps) ui.Node {
 		if uistate.BackendAIActive(pr) {
 			ai.SendProxyChat(pr.ServerURL, uistate.EffectiveServerToken(pr.ServerToken), model, messages, 0.4, done, fail)
 		} else {
-			ai.SendChat(settings.OpenAIKey, ai.DefaultBaseURL, model, messages, 0.4, done, fail)
+			ai.SendChat(settings.OpenAIKey, "", model, messages, 0.4, done, fail)
 		}
 	}))
 
