@@ -487,3 +487,45 @@ func TestTheSourceIsAPlaceOnlyWhenStayingDoesSomething(t *testing.T) {
 	same(t, "step", p.Step, &Step{Kind: string(fixstep.Starter)})
 	same(t, "the reserve stays where it is", parts(p), map[string]int64{"account:checking": 10000, "goal:trip": 0})
 }
+
+// A current account names a token rate, so interest alone does not make the source a place: it has to come
+// first by the rules of the household. Otherwise it takes a part that the debts and goals should get.
+func TestTheSourceIsAPlaceOnlyWhenItComesFirst(t *testing.T) {
+	token := holds("checking", domain.TypeChecking, usd(30000), earns(0.1))
+	for _, split := range []Split{Each, Order} {
+		h := household(t, []domain.Account{token, owes("visa", usd(-5000), 24)}, wish("trip", usd(1000)))
+		h.rule(t, func(r *Rules) { r.MixID, r.Split = MixBalanced, split })
+		p := h.plan(t, Ask{Amount: some(8000)})
+		same(t, string(split)+": the debt and the goal get all they can take", parts(p), map[string]int64{"account:visa": 5000, "goal:trip": 1000})
+		if p.Rest != usd(2000) || len(p.LeftOut) != 0 {
+			t.Errorf("%s: rest %v, left out %+v", split, p.Rest, p.LeftOut)
+		}
+	}
+
+	// Another account earns more, so the source does not lead; when it earns the most, the money stays.
+	better := holds("other", domain.TypeSavings, usd(0), earns(4))
+	h := household(t, []domain.Account{token, better})
+	h.rule(t, func(r *Rules) { r.MixID, r.Split = MixBalanced, Each })
+	same(t, "the better account gets it", parts(h.plan(t, Ask{Amount: some(8000)})), map[string]int64{"account:other": 8000})
+
+	// Two accounts that are just as good: whichever the money is in keeps it, whatever they are called.
+	h = household(t, []domain.Account{holds("a", domain.TypeSavings, usd(9000), earns(4)), holds("b", domain.TypeSavings, usd(9000), earns(4))})
+	h.rule(t, func(r *Rules) { r.MixID, r.Split = MixBalanced, Order })
+	for from, other := range map[string]string{"a": "b", "b": "a"} {
+		p := h.plan(t, Ask{FromAccountID: from, Amount: some(8000)})
+		same(t, "money in "+from, parts(p), map[string]int64{"account:" + from: 8000, "account:" + other: 0})
+	}
+}
+
+// An overdrawn account comes first in the step, and what is left stays where the rules want it most.
+func TestTheSourceStillLeadsAfterAStep(t *testing.T) {
+	h := household(t, []domain.Account{holds("saver", domain.TypeSavings, usd(500000), earns(30)), holds("low", domain.TypeChecking, usd(-700))})
+	h.rule(t, func(r *Rules) { r.MixID, r.Split = MixPlan, Order })
+	p := h.plan(t, Ask{FromAccountID: "saver", Amount: some(2000)})
+	if low := find(t, p, "account:low"); !low.InPlan || low.Gets.Amount != 700 {
+		t.Errorf("got %v", parts(p))
+	}
+	if saver := find(t, p, "account:saver"); saver.Does != Stay || saver.Gets.Amount != 1300 {
+		t.Errorf("got %v", parts(p))
+	}
+}

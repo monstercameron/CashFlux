@@ -274,8 +274,9 @@ const (
 //
 // A debt is one when something is owed on it and its interest rate is known and above zero. An
 // account is one when it holds cash, savings or investments, is in use and not locked. The source is
-// one only when it earns interest, or when Fix my finances wants savings and there is no other place for
-// them; otherwise it is not in LeftOut either, and what no place takes is Rest. A goal is
+// one only when it earns interest and comes first by the rules, or when Fix my finances wants savings and
+// it earns interest or there is no other place for them; otherwise it is not in LeftOut either, and what
+// no place takes is Rest. A goal is
 // one when it is about money, not paused, finished or reached. A goal that pays off a debt is no place of
 // its own: the debt is, with or without an interest rate, and names the goal in Goals.
 type Place struct {
@@ -339,7 +340,7 @@ const (
 	SetAside Does = "setAside"
 	// Transfer leaves a Waiting transfer.
 	Transfer Does = "transfer"
-	// Stay means that the place is the source, where the money earns interest or is the reserve.
+	// Stay means that the place is the source, where the money does the most by the rules or is the reserve.
 	Stay Does = "stay"
 )
 

@@ -125,6 +125,8 @@ func (b *book) ready(now time.Time, ask Ask) (*draft, error) {
 	if err := rank(d.places, b.stored.rules.Weights, b.stored.rules.Points); err != nil {
 		return nil, err
 	}
+	// Asked before a step moves its places to the front: the rules share what the step leaves.
+	leads := len(d.places) > 0 && d.places[0].Does == Stay
 	if b.stored.rules.Mix == MixPlan {
 		step, err := b.next(now)
 		if err != nil {
@@ -137,7 +139,7 @@ func (b *book) ready(now time.Time, ask Ask) (*draft, error) {
 			}
 		}
 	}
-	d.places = slices.DeleteFunc(d.places, func(c candidate) bool { return c.idle && !c.InPlan })
+	d.places = slices.DeleteFunc(d.places, func(c candidate) bool { return c.Does == Stay && !c.InPlan && (c.idle || !leads) })
 	if p.Waiting, err = b.list(ask.MemberID); err != nil {
 		return nil, err
 	}

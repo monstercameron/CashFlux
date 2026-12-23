@@ -31,6 +31,8 @@ type candidate struct {
 	// idle is the source when it earns nothing: money that stays there went nowhere. It is a place only
 	// when a step of Fix my finances wants savings and nothing else can hold them.
 	idle bool
+	// rank is its position by the rules, before a step moves its places to the front.
+	rank int
 }
 
 // places returns where money can go, without an order, and what is left out.
@@ -237,7 +239,8 @@ func (b *book) limit(c *candidate, code string) error {
 	return nil
 }
 
-// rank gives every place its points and puts them in their order.
+// rank gives every place its points and puts them in their order. The source is before a place that is just
+// as good, because no money has to move for it.
 func rank(places []candidate, weights Weights, points []Points) error {
 	var highest *money.Rate
 	for _, c := range places {
@@ -266,9 +269,18 @@ func rank(places []candidate, weights Weights, points []Points) error {
 			{ByAccess, points[at].Access, weights.Access}, {ByDebt, int(debt), weights.Debt}, {ByGoal, c.percent, weights.Goal}}
 		c.Score = score(c.Lines)
 	}
+	stays := func(c candidate) int {
+		if c.Does == Stay {
+			return 0
+		}
+		return 1
+	}
 	slices.SortFunc(places, func(x, y candidate) int {
-		return cmp.Or(cmp.Compare(y.Score, x.Score), y.interest.Cmp(x.interest), cmp.Compare(x.Name, y.Name), cmp.Compare(x.ID, y.ID))
+		return cmp.Or(cmp.Compare(y.Score, x.Score), y.interest.Cmp(x.interest), stays(x)-stays(y), cmp.Compare(x.Name, y.Name), cmp.Compare(x.ID, y.ID))
 	})
+	for i := range places {
+		places[i].rank = i
+	}
 	return nil
 }
 
@@ -337,6 +349,25 @@ func (b *book) serve(places []candidate, step fixstep.Step, code string) error {
 	return nil
 }
 
+// byRank gives the first place by the rules all it has room for, then the next.
+func byRank(amount int64, places []candidate, room []int64) (gets []int64, rest int64) {
+	at := make([]int, len(places))
+	for i := range at {
+		at[i] = i
+	}
+	slices.SortStableFunc(at, func(x, y int) int { return cmp.Compare(places[x].rank, places[y].rank) })
+	ranked := make([]int64, len(at))
+	for i, place := range at {
+		ranked[i] = room[place]
+	}
+	parts, rest := allocate.InOrder(amount, ranked)
+	gets = make([]int64, len(at))
+	for i, place := range at {
+		gets[place] = parts[i]
+	}
+	return gets, rest
+}
+
 // divide splits an amount: first what a person chose, then the places that serve the step, then all by
 // the rules. over is how much more a person chose than there is.
 func divide(amount int64, places []candidate, fixed map[string]int64, split Split) (gets []int64, rest, over int64, err error) {
@@ -364,7 +395,7 @@ func divide(amount int64, places []candidate, fixed map[string]int64, split Spli
 	}
 	var late []int64
 	if split == Order {
-		late, rest = allocate.InOrder(rest, room)
+		late, rest = byRank(rest, places, room)
 	} else if late, rest, err = allocate.Each(rest, parts); err != nil {
 		return nil, 0, 0, err
 	}
