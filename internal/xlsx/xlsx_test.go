@@ -6,6 +6,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -240,6 +241,19 @@ func TestAFileThatSaysItIsHugeIsRefused(t *testing.T) {
 	got, err := xlsx.Parse(sheet(`<row><c r="XFD1"><v>1</v></c></row>`))
 	if err != nil || len(got) != 1 || len(got[0]) != 16384 || got[0][16383] != "1" {
 		t.Errorf("the last column: %v", err)
+	}
+}
+
+// The place of a cell may be left out. Then it is the one after the cell before.
+func TestCellsThatDoNotSayWhereTheyAre(t *testing.T) {
+	got, err := xlsx.Parse(sheet(`<row><c><v>1</v></c><c><v>2</v></c><c r="D2"><v>4</v></c><c><v>5</v></c></row>` +
+		`<row r="3"><c r="B3"><v>2</v></c><c r="3"><v>3</v></c></row>`))
+	want := [][]string{{"1", "2", "", "4", "5"}, {"", "2", "3"}}
+	if err != nil || len(got) != 2 || !slices.Equal(got[0], want[0]) || !slices.Equal(got[1], want[1]) {
+		t.Errorf("got %q, %v", got, err)
+	}
+	if _, err := xlsx.Parse(sheet(`<row><c r="XFD1"><v>1</v></c><c><v>2</v></c></row>`)); err == nil {
+		t.Error("a cell after the last column was read")
 	}
 }
 

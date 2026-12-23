@@ -152,7 +152,7 @@ type wsRow struct {
 }
 
 type wsCell struct {
-	Ref  string  `xml:"r,attr"` // e.g. "B3"
+	Ref  string  `xml:"r,attr"` // e.g. "B3", or empty for the one after the cell before
 	Type string  `xml:"t,attr"` // "s"=shared-string, "inlineStr", "str", "b", ""=number
 	V    string  `xml:"v"`      // numeric value or shared-string index
 	IS   isValue `xml:"is"`     // inline string container
@@ -210,11 +210,14 @@ func parseSheet(data []byte, shared []string) ([][]string, error) {
 		}
 
 		// Find the rightmost column in this row.
-		maxCol := 0
-		for _, c := range wsrow.Cells {
-			if ci := colIndex(colLetters(c.Ref)); ci > maxCol {
-				maxCol = ci
+		columns, maxCol, last := make([]int, len(wsrow.Cells)), 0, -1
+		for i, c := range wsrow.Cells {
+			at := last + 1
+			if letters := colLetters(c.Ref); letters != "" {
+				at = colIndex(letters)
 			}
+			columns[i], last = at, at
+			maxCol = max(maxCol, at)
 		}
 
 		if maxCol >= maxColumns {
@@ -225,9 +228,9 @@ func parseSheet(data []byte, shared []string) ([][]string, error) {
 		}
 
 		row := make([]string, maxCol+1)
-		for _, c := range wsrow.Cells {
-			if ci := colIndex(colLetters(c.Ref)); ci >= 0 && ci < len(row) {
-				row[ci] = cellString(c, shared)
+		for i, c := range wsrow.Cells {
+			if columns[i] >= 0 {
+				row[columns[i]] = cellString(c, shared)
 			}
 		}
 		rows = append(rows, row)
