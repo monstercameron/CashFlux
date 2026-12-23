@@ -20,6 +20,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/textutil"
 )
 
 // Mark returns the items with CancelledOn filled in for those that somebody cancelled. Subscriptions
@@ -179,22 +180,18 @@ func verdictFor(s Status) Verdict {
 // matching returns transactions whose payee or description names the
 // subscription.
 //
-// Substring, case-insensitive, on the household's own text — not fuzzy matching.
+// Whole words, case-insensitive, on the household's own text — not fuzzy matching. A part of a word is
+// another merchant: a cancelled "Max" used to count what "CarMax" charged.
 // A fuzzy match that quietly pulls in a different merchant would produce the
 // worst possible output here: telling somebody a cancellation failed when it did
 // not, which sends them to argue with a company that already did what they asked.
 func matching(txns []domain.Transaction, name string) []domain.Transaction {
-	needle := strings.ToLower(strings.TrimSpace(name))
-	if needle == "" {
-		return nil
-	}
 	var out []domain.Transaction
 	for _, t := range txns {
 		if !t.IsExpense() || !t.CountsInReports() {
 			continue
 		}
-		if strings.Contains(strings.ToLower(t.Payee), needle) ||
-			strings.Contains(strings.ToLower(t.Desc), needle) ||
+		if textutil.Names(t.Payee, name) || textutil.Names(t.Desc, name) ||
 			strings.EqualFold(strings.TrimSpace(t.SubscriptionName), strings.TrimSpace(name)) {
 			out = append(out, t)
 		}

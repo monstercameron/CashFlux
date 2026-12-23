@@ -86,6 +86,17 @@ func TestDiscover(t *testing.T) {
 	}
 }
 
+// A payment that somebody entered for a later day has not been charged yet.
+func TestDiscoverLeavesOutWhatIsPlanned(t *testing.T) {
+	h := household(map[string]money.Money{"Netflix": money.New(-1599, "USD")})
+	h.Transactions = append(h.Transactions, domain.Transaction{ID: "today", Payee: "Netflix", Date: h.Now, Amount: money.New(-1599, "USD"), AccountID: "chk"},
+		domain.Transaction{ID: "planned", Payee: "Netflix", Date: day(6, 5), Amount: money.New(-1599, "USD"), AccountID: "chk"})
+	rows, _, err := Transactions(h)
+	if err != nil || len(rows) != 5 || slices.ContainsFunc(rows, func(x recurdiscover.Txn) bool { return x.ID == "planned" }) {
+		t.Errorf("%+v, %v", rows, err)
+	}
+}
+
 func signature(found Found, payee string) string {
 	for _, c := range found.Candidates {
 		if c.Payee == payee {

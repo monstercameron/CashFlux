@@ -15,6 +15,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/recurdiscover"
@@ -61,12 +62,13 @@ func Discover(h Household) (Found, error) {
 }
 
 // Transactions returns the household's transactions in the shape the search reads, and the
-// currencies of those it had to leave out. Transfers between own accounts are not repeating charges.
+// currencies of those it had to leave out. Transfers between own accounts are not repeating charges,
+// and what was entered for a later day has not been charged yet.
 func Transactions(h Household) ([]recurdiscover.Txn, []string, error) {
 	out := make([]recurdiscover.Txn, 0, len(h.Transactions))
-	missing := map[string]bool{}
+	missing, today := map[string]bool{}, dateutil.CalendarDayUTC(h.Now)
 	for _, t := range h.Transactions {
-		if t.TransferAccountID != "" || t.Amount.IsZero() {
+		if t.TransferAccountID != "" || t.Amount.IsZero() || !h.Now.IsZero() && dateutil.CalendarDayUTC(t.Date).After(today) {
 			continue
 		}
 		amount, rated, err := size(t.Amount, h.Rates)

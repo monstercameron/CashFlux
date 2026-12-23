@@ -528,6 +528,21 @@ func TestReviewNoticesPrices(t *testing.T) {
 	}
 }
 
+// The price went up by 10% in February. A higher one entered for a later day has not been charged yet.
+func TestAPriceIsWhatWasCharged(t *testing.T) {
+	f, api := setup(t, bill("gym", day(4, 15)))
+	for i, minor := range []int64{-3000, -3000, -3300, -3300, -9900} {
+		kerneltest.Seed(t, f, kernel.Transactions, spend(fmt.Sprint("g", i), "Gym", day(time.Month(i), 1), usd(minor)))
+	}
+	page, err := api.Page(t.Context(), View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if at := slices.IndexFunc(page.Items, func(i Item) bool { return i.ID == "gym" }); at < 0 || page.Items[at].Risen != 10 {
+		t.Errorf("%+v", page.Items)
+	}
+}
+
 func TestReviewWatchesWhatEnded(t *testing.T) {
 	gone := bill("gone", day(3, 15))
 	gone.Label = "Storage unit"

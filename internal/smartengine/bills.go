@@ -32,6 +32,11 @@ func init() {
 	register("SMART-BL13", bl13StatementClarity)
 }
 
+// linkedItem returns the id of the recurring item that a payment was linked to.
+func linkedItem(t domain.Transaction) (string, bool) {
+	return bills.RecurringIDFromAccount(t.BillAccountID)
+}
+
 // labelOpenBills is the shared navigate-action label used by every bills engine,
 // declared once so the copy reads identically everywhere — and, since C362, so
 // it is translated in a single place: every site pairs it with the one key

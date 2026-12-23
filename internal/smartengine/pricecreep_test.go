@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
@@ -62,6 +63,43 @@ func TestDetectCreepNeedsConsecutive(t *testing.T) {
 	}
 	if got := DetectCreep(in); len(got) != 0 {
 		t.Fatalf("only one cycle over — want 0, got %d", len(got))
+	}
+}
+
+// Netflix costs what it always did. The cinema of the same category used to become its new price.
+func TestDetectCreepLeavesOtherPayeesAlone(t *testing.T) {
+	in := baseInput()
+	item := gymRecurring()
+	item.Label, item.CategoryID = "Netflix", "fun"
+	in.Recurring = []domain.Recurring{item}
+	at := func(id, payee string, month time.Month, minor int64) domain.Transaction {
+		c := charge(id, time.Date(2026, month, 15, 0, 0, 0, 0, time.UTC), minor)
+		c.Payee, c.CategoryID = payee, "fun"
+		return c
+	}
+	cinema := []domain.Transaction{at("a", "Cinema", 4, -40_00), at("b", "Cinema", 5, -40_00)}
+	provider := []domain.Transaction{at("c", "Provider", 3, -30_00), at("d", "Provider", 4, -36_00), at("e", "Provider", 5, -36_00)}
+	linked := []domain.Transaction{at("f", "Somebody", 4, -36_00), at("g", "Somebody", 5, -36_00)}
+	elsewhere := append([]domain.Transaction(nil), linked...)
+	for i := range linked {
+		linked[i].BillAccountID = bills.RecurringBill(item.ID)
+		elsewhere[i].Payee, elsewhere[i].BillAccountID = "Netflix", bills.RecurringBill("another")
+	}
+	for name, c := range map[string]struct {
+		rows []domain.Transaction
+		want int64
+	}{
+		"another payee in the category":   {cinema, 0},
+		"a payee that charged it before":  {provider, 36_00},
+		"both":                            {append(cinema, provider...), 36_00},
+		"payments linked to the item":     {linked, 36_00},
+		"payments linked to another item": {elsewhere, 0},
+	} {
+		in.Transactions = c.rows
+		got := DetectCreep(in)
+		if (len(got) == 1) != (c.want > 0) || len(got) == 1 && got[0].NewMinor != c.want {
+			t.Errorf("%s: %+v, want %d", name, got, c.want)
+		}
 	}
 }
 

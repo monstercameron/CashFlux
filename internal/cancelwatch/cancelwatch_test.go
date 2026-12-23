@@ -141,6 +141,14 @@ func TestADifferentMerchantIsNotMatched(t *testing.T) {
 	}
 }
 
+func TestANameInsideAnotherIsAnotherMerchant(t *testing.T) {
+	txns := []domain.Transaction{charge("CARMAX AUTO FINANCE", day(2026, time.May, 10), 41_200), charge("CARMAX AUTO FINANCE", day(2026, time.June, 10), 41_200)}
+	got := Check([]domain.SubscriptionCancellation{cancellation("Max", day(2026, time.April, 1))}, txns, day(2026, time.August, 1))
+	if got[0].Acting() || got[0].ChargesSince != 0 {
+		t.Errorf("a car loan was taken for the subscription: %+v", got[0])
+	}
+}
+
 func TestMatchingIsCaseInsensitiveAndPartial(t *testing.T) {
 	cancelled := day(2026, time.April, 1)
 	txns := []domain.Transaction{charge("STREAMLY PREMIUM *UK", day(2026, time.June, 10), 1_499)}

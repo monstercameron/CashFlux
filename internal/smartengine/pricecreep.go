@@ -4,11 +4,12 @@ package smartengine
 
 import (
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/payeebase"
 	"github.com/monstercameron/CashFlux/internal/smart"
+	"github.com/monstercameron/CashFlux/internal/textutil"
 )
 
 func init() {
@@ -76,10 +77,10 @@ func DetectCreep(in Input) []Creep {
 			threshold = expected + 1
 		}
 		// Walk completed cycles most-recent-first: cycle k spans [bounds[k], bounds[k-1]).
-		consecutive := 0
+		consecutive, known := 0, oldPricePayees(in, r, expected, threshold)
 		var newest int64
 		for k := 1; k < len(bounds); k++ {
-			actual, has := matchedInWindow(in, r, bounds[k], bounds[k-1])
+			actual, has := matchedInWindow(in, r, known, bounds[k], bounds[k-1])
 			if !has {
 				break // a cycle with no matched charge breaks the streak
 			}
@@ -137,12 +138,12 @@ func bl16PriceCreep(in Input) []smart.Insight {
 // best represents the recurring's charge within [from, to), and whether one
 // matched. A bill's cycle charge is ONE transaction, so candidates are never
 // summed — a shared category (two tax installments, several streaming services)
-// must not read as one bill "charging" their total. Label matches (the txn's
-// text contains the recurring's label) are trusted first; category matches are
-// the fallback. Among candidates, the amount CLOSEST to the expected amount
+// must not read as one bill "charging" their total. Charges that were linked to the
+// recurring or name its label are trusted first. The fallback are those of its category
+// from a payee in known, because somebody else in the same category says nothing about
+// its price. Among candidates, the amount CLOSEST to the expected amount
 // wins — the bill's own charge, not a bigger neighbor in the same category.
-func matchedInWindow(in Input, r domain.Recurring, from, to time.Time) (int64, bool) {
-	label := strings.ToLower(strings.TrimSpace(r.Label))
+func matchedInWindow(in Input, r domain.Recurring, known map[string]bool, from, to time.Time) (int64, bool) {
 	expected, _ := in.inBase(abs64(r.Amount.Amount), r.Amount.Currency) // DetectCreep asked for the rate
 	best, bestDist := int64(0), int64(-1)
 	bestByLabel := false
@@ -167,9 +168,12 @@ func matchedInWindow(in Input, r domain.Recurring, from, to time.Time) (int64, b
 		if t.Date.Before(from) || !t.Date.Before(to) {
 			continue
 		}
-		byLabel := label != "" && strings.Contains(strings.ToLower(txnLabel(t)), label)
-		byCat := r.CategoryID != "" && t.CategoryID == r.CategoryID
-		if !byLabel && !byCat {
+		linked, isLinked := linkedItem(t)
+		if isLinked && linked != r.ID {
+			continue // it paid another bill
+		}
+		byLabel := isLinked || textutil.Names(txnLabel(t), r.Label)
+		if !byLabel && (t.CategoryID != r.CategoryID || !known[payeebase.Key(t)]) {
 			continue
 		}
 		if base, ok := in.inBase(abs64(t.Amount.Amount), t.Amount.Currency); ok {
@@ -177,6 +181,26 @@ func matchedInWindow(in Input, r domain.Recurring, from, to time.Time) (int64, b
 		}
 	}
 	return best, bestDist >= 0
+}
+
+// oldPricePayees returns who in the recurring's category has charged its expected amount before. Such a
+// payee may be the one that bills it under another name, like "Internet" for what the bank calls by the
+// name of the provider.
+func oldPricePayees(in Input, r domain.Recurring, expected, threshold int64) map[string]bool {
+	out := map[string]bool{}
+	if r.CategoryID == "" {
+		return out
+	}
+	for _, t := range in.Transactions {
+		if t.IsTransfer() || !t.Amount.IsNegative() || t.CategoryID != r.CategoryID {
+			continue
+		}
+		if base, ok := in.inBase(abs64(t.Amount.Amount), t.Amount.Currency); ok && base <= threshold && expected-base <= threshold-expected {
+			out[payeebase.Key(t)] = true
+		}
+	}
+	delete(out, "")
+	return out
 }
 
 // recentCycleBoundaries returns up to count+1 cycle boundaries for a recurring,

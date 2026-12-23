@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -226,7 +227,8 @@ func (b records) addUp(page *Page) error {
 	return nil
 }
 
-// risen returns by how many percent the last price change raised a charge, by name.
+// risen returns by how many percent the last price change raised a charge, by name. What was entered
+// for a later day has not been charged yet.
 func (b records) risen() (map[string]int, error) {
 	var rated []domain.Transaction
 	for _, t := range b.Transactions {
@@ -234,7 +236,7 @@ func (b records) risen() (map[string]int, error) {
 		if err != nil {
 			return nil, err
 		}
-		if value != nil {
+		if value != nil && !dateutil.CalendarDayUTC(t.Date).After(b.Today) {
 			rated = append(rated, t)
 		}
 	}
