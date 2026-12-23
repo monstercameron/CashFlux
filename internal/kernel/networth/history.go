@@ -15,14 +15,18 @@ func (f *facts) series(days []time.Time, accounts []domain.Account) ([]balancesh
 	return balancesheet.Series(accounts, f.transactions, append(slices.Clone(days), f.today.AddDate(0, 0, 1)), f.rates)
 }
 
+// step is how many months lie between two points of a window, or zero when it has one for every day.
+func (w Window) step() int {
+	if w.Months == 1 {
+		return 0
+	}
+	months := (w.To.Year()-w.From.Year())*12 + int(w.To.Month()) - int(w.From.Month()) + 1
+	return (months + mostPoints - 1) / mostPoints
+}
+
 // points is the history over a window.
 func (f *facts) points(w Window, accounts []domain.Account) ([]Point, error) {
-	step := 0
-	if w.Months != 1 {
-		months := (w.To.Year()-w.From.Year())*12 + int(w.To.Month()) - int(w.From.Month()) + 1
-		step = (months + mostPoints - 1) / mostPoints
-	}
-	days := balancesheet.Moments(w.From, f.today, step) // the point of today is the end of the day
+	days := balancesheet.Moments(w.From, f.today, w.step()) // the point of today is the end of the day
 	sheets, err := f.series(days, accounts)
 	if err != nil {
 		return nil, err

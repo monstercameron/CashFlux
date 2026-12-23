@@ -58,6 +58,7 @@ func (f *facts) page() (Page, error) {
 	if out.Points, err = f.points(out.Window, counted); err != nil {
 		return Page{}, err
 	}
+	out.Course = course(out.Points, out.Window.step())
 	if out.Marks, err = f.marks(out.Points); err != nil {
 		return Page{}, err
 	}

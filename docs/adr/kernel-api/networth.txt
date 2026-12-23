@@ -6,11 +6,14 @@ const Back
 const Below
 const Borrowed
 const ByChoice
+const Day
 const Down
 const Fall
 const High
 const Kept
 const Market
+const Month
+const Months
 const NoRate
 const NoRates
 const NoneCounted
@@ -89,6 +92,17 @@ type Choice struct {
 Monthsint
 // Full is the numbered document of the old screen instead of its overview.
 Fullbool
+}
+type Course struct {
+UnitUnit
+// Parts are the times between the points. Rises and Falls are how many of them ended higher or
+// lower, to the cent. The others stayed level.
+Parts, Rises, Fallsint
+// Turn is the day of the point where net worth turned, and Way how it has gone since: Up or Down.
+// Both are empty unless it turned exactly once, so that all rises came before all falls or after
+// them. Level parts do not matter; at the turn itself they come before Turn.
+WayWay
+Turntime.Time
 }
 type Exclusion string
 type Mark struct {
@@ -208,6 +222,8 @@ Steps[]Step
 Movers[]Account
 // Points is the history over the window, oldest first.
 Points[]Point
+// Course is how Points ran.
+CourseCourse
 // Marks are the points before which net worth changed far more than it usually does between two
 // points, at most three, oldest first.
 Marks[]Mark
@@ -289,6 +305,7 @@ From, Totime.Time
 // Adjustment is as in View.
 Adjustmentstring
 }
+type Unit string
 type View struct {
 // Months is the length of the window, one of Windows.
 Monthsint

@@ -101,6 +101,8 @@ type Page struct {
 	Movers []Account
 	// Points is the history over the window, oldest first.
 	Points []Point
+	// Course is how Points ran.
+	Course Course
 	// Marks are the points before which net worth changed far more than it usually does between two
 	// points, at most three, oldest first.
 	Marks []Mark
@@ -217,6 +219,33 @@ type StepAccount struct {
 type Point struct {
 	Day           time.Time
 	Net, Own, Owe money.Money
+}
+
+// Unit is the time from one point of the history to the next.
+type Unit string
+
+const (
+	// Day is one day.
+	Day Unit = "day"
+	// Month is one calendar month.
+	Month Unit = "month"
+	// Months are several, because a long history skips some.
+	Months Unit = "months"
+)
+
+// Course is how net worth ran from one of Page.Points to the next. It has nothing in it when there is
+// only one. The first and the last part can be shorter than a Unit: a history begins with its first
+// record and ends today.
+type Course struct {
+	Unit Unit
+	// Parts are the times between the points. Rises and Falls are how many of them ended higher or
+	// lower, to the cent. The others stayed level.
+	Parts, Rises, Falls int
+	// Turn is the day of the point where net worth turned, and Way how it has gone since: Up or Down.
+	// Both are empty unless it turned exactly once, so that all rises came before all falls or after
+	// them. Level parts do not matter; at the turn itself they come before Turn.
+	Way  Way
+	Turn time.Time
 }
 
 // Mark is a change worth pointing out. It happened between the point before and the one of Day.
