@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/datasetmerge"
 )
 
 // errOwnerOnly and errLastOwner refuse a change to an owner. The first is about who asks, the second
@@ -135,6 +137,166 @@ func (s *Store) deleteOwnAccount(userID string) (bool, error) {
 			return nil
 		}
 		return lastOwnerTx(tx, userID)
+	})
+}
+
+// ownerAccountsTx reports whether caller may act on the named accounts. When any of them is an owner,
+// only a saved active owner or the server's own token is allowed.
+func ownerAccountsTx(tx *sql.Tx, caller accountCaller, accountIDs ...string) error {
+	for _, id := range accountIDs {
+		if strings.TrimSpace(id) == "" {
+			continue
+		}
+		if err := ownerChangeTx(tx, caller, id, false, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// mayTouchAccounts checks ownerAccountsTx in a read transaction.
+func (s *Store) mayTouchAccounts(caller accountCaller, accountIDs ...string) error {
+	if s == nil || s.db == nil {
+		return fmt.Errorf("server store: not configured")
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("server store: begin owner check: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	return ownerAccountsTx(tx, caller, accountIDs...)
+}
+
+func (s *Store) revokeRefreshSessionsBy(caller accountCaller, userID string, now time.Time) (bool, error) {
+	if s == nil || s.db == nil {
+		return false, fmt.Errorf("server store: not configured")
+	}
+	userID = strings.TrimSpace(userID)
+	if userID == "" {
+		return false, fmt.Errorf("server store: refresh user is required")
+	}
+	defer s.observeDB("RevokeRefreshSessionsForUser", time.Now())
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, fmt.Errorf("server store: begin revoke refresh sessions: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var exists int
+	if err := tx.QueryRow(`SELECT 1 FROM users WHERE id = ?`, userID).Scan(&exists); errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	} else if err != nil {
+		return false, fmt.Errorf("server store: user lookup: %w", err)
+	}
+	if err := ownerAccountsTx(tx, caller, userID); err != nil {
+		return false, err
+	}
+	if _, err := tx.Exec(`UPDATE refresh_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at = ''`, formatTime(now.UTC()), userID); err != nil {
+		return false, fmt.Errorf("server store: revoke refresh sessions for user: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("server store: commit revoke refresh sessions: %w", err)
+	}
+	return true, nil
+}
+
+func (s *Store) setUserPlanBy(caller accountCaller, userID, plan, status string, now time.Time) (Subscription, string, error) {
+	if s == nil || s.db == nil {
+		return Subscription{}, "", fmt.Errorf("server store: not configured")
+	}
+	userID = strings.TrimSpace(userID)
+	if userID == "" {
+		return Subscription{}, "", fmt.Errorf("server store: user id is required")
+	}
+	defer s.observeDB("PutSubscription", time.Now())
+	tx, err := s.db.Begin()
+	if err != nil {
+		return Subscription{}, "", fmt.Errorf("server store: begin set user plan: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := ownerAccountsTx(tx, caller, userID); err != nil {
+		return Subscription{}, "", err
+	}
+	sub, found, err := scanSubscription(tx.QueryRow(`
+SELECT user_id, provider, provider_customer, provider_subscription, status, plan, current_period_end, trial_end, updated_at, last_event_at
+FROM subscriptions
+WHERE user_id = ?`, userID))
+	if err != nil {
+		return Subscription{}, "", err
+	}
+	action := "setPlan"
+	if !found {
+		sub = Subscription{
+			UserID:               userID,
+			Provider:             manualProvider,
+			ProviderCustomer:     "manual:" + userID,
+			ProviderSubscription: "manual:" + userID,
+			Status:               "active",
+			Plan:                 "comp",
+		}
+		action = "createPlan"
+	}
+	if plan != "" {
+		sub.Plan = plan
+	}
+	if status != "" {
+		sub.Status = strings.ToLower(status)
+	}
+	sub.UpdatedAt = now.UTC()
+	if strings.TrimSpace(sub.Provider) == "" {
+		sub.Provider = "stripe"
+	}
+	if _, err := tx.Exec(`
+INSERT INTO subscriptions(user_id, provider, provider_customer, provider_subscription, status, plan, current_period_end, trial_end, updated_at, last_event_at)
+VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(user_id) DO UPDATE SET
+  provider = excluded.provider,
+  provider_customer = excluded.provider_customer,
+  provider_subscription = excluded.provider_subscription,
+  status = excluded.status,
+  plan = excluded.plan,
+  current_period_end = excluded.current_period_end,
+  trial_end = excluded.trial_end,
+  updated_at = excluded.updated_at,
+  last_event_at = excluded.last_event_at`,
+		strings.TrimSpace(sub.UserID),
+		strings.TrimSpace(sub.Provider),
+		strings.TrimSpace(sub.ProviderCustomer),
+		strings.TrimSpace(sub.ProviderSubscription),
+		strings.TrimSpace(sub.Status),
+		strings.TrimSpace(sub.Plan),
+		formatOptionalTime(sub.CurrentPeriodEnd),
+		formatOptionalTime(sub.TrialEnd),
+		formatTime(sub.UpdatedAt),
+		formatOptionalTime(sub.LastEventAt)); err != nil {
+		return Subscription{}, "", fmt.Errorf("server store: put subscription: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return Subscription{}, "", fmt.Errorf("server store: commit set user plan: %w", err)
+	}
+	return sub, action, nil
+}
+
+func (s *Store) transferWorkspaceBy(caller accountCaller, sourceUserID, targetUserID, workspaceID string, now time.Time, requireTargetLocked bool) (MigrationResult, error) {
+	return s.transferWorkspace(sourceUserID, targetUserID, workspaceID, now, requireTargetLocked, func(tx *sql.Tx) error {
+		return ownerAccountsTx(tx, caller, sourceUserID, targetUserID)
+	})
+}
+
+func (s *Store) replaceWorkspaceSnapshotBy(caller accountCaller, sourceUserID, sourceWorkspaceID, targetUserID, targetWorkspaceID string, now time.Time, requireTargetLocked bool) (MigrationResult, error) {
+	return s.replaceWorkspaceSnapshot(sourceUserID, sourceWorkspaceID, targetUserID, targetWorkspaceID, now, requireTargetLocked, func(tx *sql.Tx) error {
+		return ownerAccountsTx(tx, caller, sourceUserID, targetUserID)
+	})
+}
+
+func (s *Store) mergeWorkspaceSnapshotBy(caller accountCaller, sourceUserID, sourceWorkspaceID, targetUserID, targetWorkspaceID string, policy datasetmerge.Policy, now time.Time, requireLocked bool) (MigrationResult, datasetmerge.Report, error) {
+	return s.mergeWorkspaceSnapshot(sourceUserID, sourceWorkspaceID, targetUserID, targetWorkspaceID, policy, now, requireLocked, func(tx *sql.Tx) error {
+		return ownerAccountsTx(tx, caller, sourceUserID, targetUserID)
+	})
+}
+
+func (s *Store) rollbackWorkspaceSnapshotBy(caller accountCaller, userID, workspaceID string, version int64, now time.Time) (MigrationResult, error) {
+	return s.rollbackWorkspaceSnapshot(userID, workspaceID, version, now, func(tx *sql.Tx, ownerID string) error {
+		return ownerAccountsTx(tx, caller, ownerID)
 	})
 }
 

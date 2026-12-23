@@ -468,35 +468,12 @@ func handleAdminUserSetPlan(cfg Config, store *Store) http.HandlerFunc {
 			writeErrorJSON(w, ErrorReasonInvalidArgument, "status must be one of: active, trialing, past_due, canceled, revoked, none")
 			return
 		}
-		sub, found, err := store.GetSubscription(target)
-		if err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "subscription lookup failed")
+		sub, action, err := store.setUserPlanBy(callerOf(cfg, admin), target, req.Plan, req.Status, time.Now().UTC())
+		if writeOwnerRefusal(w, err) {
+			auditFromRequest(r, store, admin, "admin.user.setPlan.denied", "user", target)
 			return
 		}
-		action := "setPlan"
-		if !found {
-			// No subscription yet: an operator setting a plan/status creates one — the
-			// comp/manual path. Synthesize a provider-neutral "manual" record with
-			// unique customer/subscription ids so the UNIQUE constraints hold, and sane
-			// defaults (perpetual active with no period end) when only one field is given.
-			sub = Subscription{
-				UserID:               target,
-				Provider:             manualProvider,
-				ProviderCustomer:     "manual:" + target,
-				ProviderSubscription: "manual:" + target,
-				Status:               "active",
-				Plan:                 "comp",
-			}
-			action = "createPlan"
-		}
-		if req.Plan != "" {
-			sub.Plan = req.Plan
-		}
-		if req.Status != "" {
-			sub.Status = strings.ToLower(req.Status)
-		}
-		sub.UpdatedAt = time.Now().UTC()
-		if err := store.PutSubscription(sub); err != nil {
+		if err != nil {
 			writeErrorJSON(w, ErrorReasonInternal, "subscription update failed")
 			return
 		}
@@ -513,15 +490,17 @@ func handleAdminUserRevokeSessions(cfg Config, store *Store) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		if _, found, err := store.GetUserByID(target); err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "user lookup failed")
-			return
-		} else if !found {
-			writeErrorJSON(w, ErrorReasonNotFound, "user not found")
+		found, err := store.revokeRefreshSessionsBy(callerOf(cfg, admin), target, time.Now().UTC())
+		if writeOwnerRefusal(w, err) {
+			auditFromRequest(r, store, admin, "admin.user.revokeSessions.denied", "user", target)
 			return
 		}
-		if err := store.RevokeRefreshSessionsForUser(target, time.Now().UTC()); err != nil {
+		if err != nil {
 			writeErrorJSON(w, ErrorReasonInternal, "revoke failed")
+			return
+		}
+		if !found {
+			writeErrorJSON(w, ErrorReasonNotFound, "user not found")
 			return
 		}
 		auditFromRequest(r, store, admin, "admin.user.revokeSessions", "user", target)
