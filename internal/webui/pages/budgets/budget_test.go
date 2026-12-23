@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
+
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
@@ -89,6 +91,13 @@ func TestAddABudget(t *testing.T) {
 	s.WaitFor("its bar", has(s, "of $60"))
 	s.Press("button", "Undo")
 	s.WaitFor("the budget to go", func() bool { return len(current(t, api).Budgets) == 2 })
+}
+
+func TestTheKeyToAddABudget(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/budgets")
+	s.DispatchDocumentEventData("keydown", testkit.EventData{Key: "n"})
+	s.WaitFor("the form", has(s, "What is it for?"))
 }
 
 func TestCountItInABudgetThatExists(t *testing.T) {
