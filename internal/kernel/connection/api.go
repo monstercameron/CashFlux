@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: MIT
+
+// Package connection keeps the sign-in of this device to a CashFlux server.
+//
+// Nobody outside this package gets what the device signs in with. Pages use API, and areas that ask
+// the server something use Door: they give a path and a body, and the address and the credential both
+// come from the one saved sign-in, so that they cannot be mixed up.
+//
+// The sign-in belongs to the device and not to the household. It is in no export, backup, copy, sync,
+// history or log. All tabs share one saved record, and take turns to change it; each tab reads it again
+// when it is its turn. formal/connection/SignIn.tla is the model of this package.
+package connection
+
+import (
+	"context"
+	"time"
+)
+
+// API is what pages use.
+type API interface {
+	// Now says where the sign-in stands. It never waits for the network.
+	Now() State
+	// Check asks the server whether the sign-in still counts.
+	Check(ctx context.Context) (State, error)
+	// Find looks for a server. It sends nothing secret and remembers nothing. It is refused at
+	// "address" with ProblemAddress, ProblemPlain, ProblemUnreachable or ProblemNotServer.
+	Find(ctx context.Context, address string, plain bool) (Server, error)
+	// SignIn is refused with ProblemSignedIn while somebody is signed in; one that Expired gives way.
+	// server is what Find returned. ProblemOtherServer refuses it when another one answers at the
+	// address now, and ProblemRefused at "password" or "code" when the server does not know them.
+	SignIn(ctx context.Context, server Server, way Way) (Entry, error)
+	// SignOut deletes the sign-in here and then tells the server.
+	SignOut(ctx context.Context) (Exit, error)
+	Devices(ctx context.Context) ([]Device, error)
+	// SignOutDevice makes another device sign in again.
+	SignOutDevice(ctx context.Context, id string) error
+	// SetPassword is refused with ProblemRefused at "old", and with ProblemPassword at "new" for fewer
+	// than 12 characters.
+	SetPassword(ctx context.Context, before, after string) error
+}
+
+// The problems, as codes of a kernel.InvalidError.
+const (
+	ProblemAddress = "connection.problem.address"
+	// ProblemPlain: the address starts with http and is not this computer. What is sent there can be
+	// read on the way, so the person has to agree first.
+	ProblemPlain       = "connection.problem.plain"
+	ProblemUnreachable = "connection.problem.unreachable"
+	ProblemNotServer   = "connection.problem.notServer"
+	ProblemOtherServer = "connection.problem.otherServer"
+	ProblemSignedIn    = "connection.problem.signedIn"
+	ProblemRefused     = "connection.problem.refused"
+	ProblemTaken       = "connection.problem.taken"
+	ProblemPassword    = "connection.problem.password"
+	// ProblemWay: the server does not offer this way to sign in.
+	ProblemWay = "connection.problem.way"
+	// ProblemNotSaved: this device could not save the sign-in, so it was ended again.
+	ProblemNotSaved = "connection.problem.notSaved"
+)
+
+// Kind is where the sign-in stands.
+type Kind string
+
+// The kinds. The zero value is "not known", which is so until Start has read the record.
+const (
+	NoServer  Kind = "noServer"
+	SignedOut Kind = "signedOut"
+	SignedIn  Kind = "signedIn"
+	// Expired: the server refused the sign-in. State still names the account.
+	Expired Kind = "expired"
+	// Unreachable: signed in, and the last try got no answer.
+	Unreachable Kind = "unreachable"
+)
+
+// State is where the sign-in stands.
+type State struct {
+	Kind         Kind
+	Server       Server
+	Account      Account
+	Subscription Subscription
+	// Typed is set for the code of an own server, which a person can change after it Expired.
+	Typed bool
+	// Checked is when the server last confirmed the sign-in, or zero.
+	Checked time.Time
+}
+
+// Server is a CashFlux server.
+type Server struct {
+	// ID stays the same when the address changes.
+	ID      string
+	Address string
+	// Own is set for a server that somebody runs for themselves.
+	Own bool
+	// Plain is set when the person agreed to an address that is not encrypted.
+	Plain bool
+	// Ways are the ways to sign in that it offers.
+	Ways []WayKind
+}
+
+// Account is who is signed in.
+type Account struct{ ID, Name string }
+
+// Subscription is what the server says about it, and nothing before it said something.
+type Subscription struct {
+	Status, Plan string
+	Until        time.Time
+	Active       bool
+}
+
+// WayKind is a way to sign in.
+type WayKind string
+
+// The ways.
+const (
+	WithPassword   WayKind = "password"
+	WithNewAccount WayKind = "newAccount"
+	WithRecovery   WayKind = "recovery" // Code is the recovery code and Password the new password
+	WithGoogle     WayKind = "google"
+	WithGitHub     WayKind = "github"
+	WithDeviceCode WayKind = "deviceCode" // Code is from another device
+	WithAccessCode WayKind = "accessCode" // Code is the code of an own server
+)
+
+// Way is how somebody signs in.
+type Way struct {
+	Kind                 WayKind
+	Name, Password, Code string
+}
+
+// String leaves out what is secret.
+func (w Way) String() string { return "way " + string(w.Kind) }
+
+// GoString is the same for %#v.
+func (w Way) GoString() string { return w.String() }
+
+// Entry is what somebody who signed in has to know.
+type Entry struct {
+	State State
+	// RecoveryCode is set for a new account. It is shown once and kept nowhere.
+	RecoveryCode string
+}
+
+// Exit says what became of signing out.
+type Exit struct {
+	// Deleted is false when this device could not delete the sign-in.
+	Deleted bool
+	// Told is false when the server could not be told. The sign-in can stay valid there for up to 30
+	// days, and can be ended from another device.
+	Told bool
+}
+
+// Device is a device that is signed in to the account.
+type Device struct {
+	ID, Name string
+	This     bool
+	Last     time.Time
+}
