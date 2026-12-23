@@ -2974,20 +2974,52 @@ func renderMarkdownAttempt(elemID, mdText string, retriesLeft int) {
 	// wrong because it would re-parse an unchanged answer on every render.
 	stamp := markdownStamp(mdText)
 	dataset := el.Get("dataset")
-	if dataset.Truthy() && dataset.Get("cfMd").String() == stamp && el.Get("innerHTML").String() != "" {
+	m := js.Global().Get("marked")
+	dp := js.Global().Get("DOMPurify")
+	dpSupported := dp.Truthy() && dp.Get("sanitize").Type() == js.TypeFunction &&
+		(dp.Get("isSupported").Type() != js.TypeBoolean || dp.Get("isSupported").Bool())
+	canSanitize := m.Truthy() && m.Get("parse").Type() == js.TypeFunction && dpSupported
+	if !canSanitize {
+		wantStamp := "text:" + stamp
+		hasText := el.Get("textContent").Type() == js.TypeString && el.Get("textContent").String() != ""
+		if dataset.Truthy() && dataset.Get("cfMd").String() == wantStamp && (hasText || mdText == "") {
+			return
+		}
+		el.Set("innerHTML", "")
+		el.Set("textContent", mdText)
+		if dataset.Truthy() {
+			dataset.Set("cfMd", wantStamp)
+		}
 		return
 	}
-	html := mdText
-	if m := js.Global().Get("marked"); m.Truthy() {
-		html = m.Call("parse", mdText).String()
+	wantStamp := "html:" + stamp
+	hasHTML := el.Get("innerHTML").Type() == js.TypeString && el.Get("innerHTML").String() != ""
+	if dataset.Truthy() && dataset.Get("cfMd").String() == wantStamp && (hasHTML || mdText == "") {
+		return
 	}
-	if dp := js.Global().Get("DOMPurify"); dp.Truthy() {
-		html = dp.Call("sanitize", html).String()
-	}
+	html := m.Call("parse", mdText).String()
+	html = dp.Call("sanitize", html, markdownSanitizeOptions()).String()
 	el.Set("innerHTML", html)
 	if dataset.Truthy() {
-		dataset.Set("cfMd", stamp)
+		dataset.Set("cfMd", wantStamp)
 	}
+}
+
+// markdownSanitizeOptions restricts DOMPurify so assistant Markdown renders prose
+// and safe links (external http/https/mailto and in-app relative or hash links)
+// without loading remote images, media, or inline styles.
+func markdownSanitizeOptions() js.Value {
+	opts := js.Global().Get("Object").New()
+	forbidTags := js.Global().Get("Array").New()
+	for _, tag := range []string{"img", "svg", "math", "style", "iframe", "object", "embed", "picture", "source", "video", "audio"} {
+		forbidTags.Call("push", tag)
+	}
+	forbidAttr := js.Global().Get("Array").New()
+	forbidAttr.Call("push", "style")
+	opts.Set("FORBID_TAGS", forbidTags)
+	opts.Set("FORBID_ATTR", forbidAttr)
+	opts.Set("ALLOWED_URI_REGEXP", js.Global().Get("RegExp").New(`^(?:https?:\/\/|mailto:|\/(?![\/\\])|#|\.\.?\/)`, "i"))
+	return opts
 }
 
 // markdownStamp fingerprints an answer for the re-fill guard. It is a hash rather

@@ -68,6 +68,7 @@ func TestAssistantAffordabilityNamesWhatItLeavesOut(t *testing.T) {
 			if !ok {
 				el = js.Global().Get("Object").New()
 				el.Set("innerHTML", "")
+				el.Set("textContent", "")
 				el.Set("dataset", js.Global().Get("Object").New())
 				markdown[key] = el
 			}
@@ -105,7 +106,11 @@ func TestAssistantAffordabilityNamesWhatItLeavesOut(t *testing.T) {
 			}
 		}
 		for _, el := range markdown {
-			if strings.Contains(el.Get("innerHTML").String(), "leaves out amounts in EUR") {
+			body := el.Get("innerHTML").String()
+			if body == "" {
+				body = el.Get("textContent").String()
+			}
+			if strings.Contains(body, "leaves out amounts in EUR") {
 				partial++
 			}
 		}

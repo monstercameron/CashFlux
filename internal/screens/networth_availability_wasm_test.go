@@ -183,6 +183,7 @@ func TestPrimaryAssistantNetWorthAvailabilityInSharedContext(t *testing.T) {
 			if !ok {
 				el = js.Global().Get("Object").New()
 				el.Set("innerHTML", "")
+				el.Set("textContent", "")
 				el.Set("dataset", js.Global().Get("Object").New())
 				markdown[key] = el
 			}
@@ -227,7 +228,11 @@ func TestPrimaryAssistantNetWorthAvailabilityInSharedContext(t *testing.T) {
 	// not in the way.
 	answered := false
 	for _, el := range markdown {
-		answered = answered || strings.Contains(el.Get("innerHTML").String(), "Not now. To pay $500.00,")
+		body := el.Get("innerHTML").String()
+		if body == "" {
+			body = el.Get("textContent").String()
+		}
+		answered = answered || strings.Contains(body, "Not now. To pay $500.00,")
 	}
 	if !answered {
 		t.Fatalf("a debt without a rate is in the way of what can be paid: %s", f.Text())
