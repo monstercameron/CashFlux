@@ -34,6 +34,7 @@ and every commit updates this file under `Unreleased`.
 
 ### Fixed
 - The address of the AI service stays with the device, like its key. Importing a file, restoring a backup, adding a workspace from a file and syncing no longer change it, so a custom address has to be entered once on each device (`internal/appstate/aiaddress.go`).
+- A PDF whose text names its fonts, as nearly every PDF does, is read to the end (#758). Reading takes no longer than the file is long, also when a bracket or a string in it is never closed (`internal/pdftext/pdftext.go`).
 - Two transfers of very large amounts are no longer taken for the two sides of one move when they differ by more than a tenth: the comparison multiplied the difference by ten, which does not fit for such amounts. The size of an amount and the number of a quarter are now worked out without a conversion that could leave its range (`internal/txnclassify/pair.go`, `internal/budgetview/entry_impact.go`).
 - Release v1.19.162 includes installer, sign-in, PayPal and portal fixes, category refresh, searchable account pickers, app updates, mobile date fields and dependency updates. Operators using example secrets must replace them before restarting.
 - Opening or closing a picker no longer changes its hook order (`GWC-RUNTIME-HOOK-ORDER`, "32 hooks last render, 33 now"), and its option rows are keyed. The framework's `Overlay` calls one more hook while open, so `pickerOverlay` now hosts it in a component of a different type while open and while closed (`internal/ui/picker.go`, `picker_hooks_wasm_test.go`).
