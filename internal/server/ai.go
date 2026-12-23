@@ -63,7 +63,8 @@ type AIService struct {
 	baseURL         string
 	masterKey       []byte
 	allowedModels   map[string]struct{}
-	upstreamTimeout time.Duration
+	upstreamTimeout time.Duration // how long the AI service may be silent
+	answerTimeout   time.Duration // how long a whole answer may take
 	upstreamRetries int
 	requestMaxBytes int64
 	maxOutputTokens int
@@ -80,12 +81,14 @@ type AIService struct {
 }
 
 type AIServiceConfig struct {
-	MasterKey       []byte
-	BaseURL         string
-	Client          aiHTTPDoer
-	Disabled        bool
-	AllowedModels   []string
+	MasterKey     []byte
+	BaseURL       string
+	Client        aiHTTPDoer
+	Disabled      bool
+	AllowedModels []string
+	// UpstreamTimeout is how long the service may be silent, and AnswerTimeout how long a whole answer may take.
 	UpstreamTimeout time.Duration
+	AnswerTimeout   time.Duration
 	UpstreamRetries int
 	RequestMaxBytes int64
 	// MaxOutputTokens bounds one completion's output. It defaults to
@@ -142,7 +145,7 @@ type AICompletion struct {
 func NewAIService(store *Store, cfg AIServiceConfig) *AIService {
 	client := cfg.Client
 	if client == nil {
-		client = http.DefaultClient
+		client = newOutboundClient(0) // whileHeard ends its requests
 	}
 	baseURL := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
 	if baseURL == "" {
@@ -158,6 +161,14 @@ func NewAIService(store *Store, cfg AIServiceConfig) *AIService {
 		if model != "" {
 			allowedModels[model] = struct{}{}
 		}
+	}
+	silence := cfg.UpstreamTimeout
+	if silence <= 0 {
+		silence = defaultAIUpstreamTimeout
+	}
+	all := cfg.AnswerTimeout
+	if all <= 0 {
+		all = defaultAIAnswerTimeout
 	}
 	maxOutputTokens := cfg.MaxOutputTokens
 	if maxOutputTokens <= 0 {
@@ -177,7 +188,8 @@ func NewAIService(store *Store, cfg AIServiceConfig) *AIService {
 		baseURL:         baseURL,
 		masterKey:       cfg.MasterKey,
 		allowedModels:   allowedModels,
-		upstreamTimeout: cfg.UpstreamTimeout,
+		upstreamTimeout: silence,
+		answerTimeout:   all,
 		upstreamRetries: cfg.UpstreamRetries,
 		requestMaxBytes: cfg.RequestMaxBytes,
 		maxOutputTokens: maxOutputTokens,
@@ -360,11 +372,7 @@ func (s *AIService) fallbackModels() []string {
 }
 
 func (s *AIService) fetchUpstreamModels(ctx context.Context, key string) ([]string, error) {
-	upstreamCtx := ctx
-	cancel := func() {}
-	if s.upstreamTimeout > 0 {
-		upstreamCtx, cancel = context.WithTimeout(ctx, s.upstreamTimeout)
-	}
+	upstreamCtx, cancel := context.WithTimeout(ctx, min(s.upstreamTimeout, aiListTimeout))
 	defer cancel()
 	httpReq, err := http.NewRequestWithContext(upstreamCtx, http.MethodGet, s.baseURL+"/models", nil)
 	if err != nil {
@@ -376,7 +384,7 @@ func (s *AIService) fetchUpstreamModels(ctx context.Context, key string) ([]stri
 		return nil, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
+	if resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("upstream /models HTTP %d", resp.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
@@ -481,26 +489,28 @@ func (s *AIService) completeStreaming(ctx context.Context, up aiUpstream, onDelt
 	// The slot is reserved; release it if the request never completes, so only
 	// requests that actually run keep counting against the cap.
 	release := func() { _ = s.store.ReleaseAIRequest(user.ID, day) }
-	upstreamCtx := ctx
-	cancel := func() {}
-	if s.upstreamTimeout > 0 {
-		upstreamCtx, cancel = context.WithTimeout(ctx, s.upstreamTimeout)
-	}
-	defer cancel()
+	upstreamCtx, heard, end := whileHeard(ctx, s.upstreamTimeout, s.answerTimeout)
+	defer end()
 	resp, err := s.doUpstream(upstreamCtx, up.path, body, key)
 	if err != nil {
 		release()
 		if ctx.Err() != nil {
 			return AICompletion{}, status.Error(codes.Canceled, "ai request canceled")
 		}
-		if upstreamCtx.Err() == context.DeadlineExceeded {
+		if tookTooLong(upstreamCtx) {
 			s.recordAIUpstreamFailure(day)
-			return AICompletion{}, status.Error(codes.DeadlineExceeded, "openai request timed out")
+			return AICompletion{}, errAILate
+		}
+		if errors.Is(err, errRedirected) {
+			s.recordAIUpstreamSuccess()
+			return AICompletion{}, errAIMoved()
 		}
 		s.recordAIUpstreamFailure(day)
 		return AICompletion{}, status.Errorf(codes.Unavailable, "openai request failed: %v", err)
 	}
 	defer resp.Body.Close()
+	heard()
+	resp.Body = heardBody{resp.Body, heard}
 	if up.stream && resp.StatusCode < 400 {
 		s.recordAIUpstreamSuccess()
 		completion, streamErr := readAIStream(resp.Body, onDelta)
@@ -518,6 +528,9 @@ func (s *AIService) completeStreaming(ctx context.Context, up aiUpstream, onDelt
 			// answering nothing. The TOKENS above are still recorded: those were
 			// billed whether or not an answer arrived.
 			release()
+			if ctx.Err() == nil && tookTooLong(upstreamCtx) {
+				return AICompletion{}, errAILate
+			}
 			return AICompletion{}, status.Error(codes.Internal, streamErr.Error())
 		}
 		return completion, nil
@@ -525,6 +538,9 @@ func (s *AIService) completeStreaming(ctx context.Context, up aiUpstream, onDelt
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
 		release()
+		if ctx.Err() == nil && tookTooLong(upstreamCtx) {
+			return AICompletion{}, errAILate
+		}
 		return AICompletion{}, status.Errorf(codes.Unavailable, "read openai response: %v", err)
 	}
 	if resp.StatusCode >= 400 {
@@ -660,7 +676,7 @@ func (s *AIService) doUpstream(ctx context.Context, path string, body []byte, ke
 			_ = resp.Body.Close()
 		} else {
 			lastErr = err
-			if attempt == attempts-1 || ctx.Err() != nil {
+			if attempt == attempts-1 || ctx.Err() != nil || errors.Is(err, errRedirected) {
 				return nil, err
 			}
 		}

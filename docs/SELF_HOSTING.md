@@ -273,7 +273,7 @@ See `deploy/production/README.md` for installation and deploy-hook wiring.
 
 ## Reliability Knobs
 
-AI proxy calls use `CASHFLUX_SERVER_AI_UPSTREAM_TIMEOUT` and `CASHFLUX_SERVER_AI_UPSTREAM_RETRIES` to keep upstream OpenAI failures bounded. The defaults are a 45 second deadline and two retries for transient `429`/`5xx` responses or transport errors.
+AI proxy calls use `CASHFLUX_SERVER_AI_UPSTREAM_TIMEOUT` and `CASHFLUX_SERVER_AI_UPSTREAM_RETRIES` to keep upstream OpenAI failures bounded. The first is how long the service may be silent, before an answer begins and while it is being written, and is 3 minutes unless you set it. The second is how often a transient `429`/`5xx` response or a transport error is tried again, and is 2. `CASHFLUX_SERVER_AI_ANSWER_TIMEOUT` ends a whole answer, however lively it is, after 15 minutes unless you set it. Redirects are not followed: requests go to `CASHFLUX_SERVER_OPENAI_BASE_URL` and nowhere else.
 
 Blob disk reads and writes use `CASHFLUX_SERVER_BLOB_IO_TIMEOUT` so request cancellation and slow storage do not hang blob endpoints indefinitely. The default is 10 seconds.
 

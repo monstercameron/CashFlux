@@ -135,6 +135,11 @@ func TestConfigValidate(t *testing.T) {
 		t.Fatal("negative ai upstream retries accepted")
 	}
 	invalid = valid
+	invalid.AIAnswerTimeout = -1
+	if err := invalid.Validate(); err == nil {
+		t.Fatal("a negative time for a whole answer was accepted")
+	}
+	invalid.AIAnswerTimeout = 0
 	invalid.AIUpstreamTimeout = -1
 	if err := invalid.Validate(); err == nil {
 		t.Fatal("negative ai upstream timeout accepted")
