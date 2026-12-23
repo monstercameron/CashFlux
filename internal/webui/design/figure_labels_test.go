@@ -67,6 +67,45 @@ func TestWordsOnADrawingNeverOverlap(t *testing.T) {
 	}
 }
 
+// standing is where an amount of the axis is written.
+func standing(places rx.Getter[axisPlaces], value float64) (wide, small figureAt) {
+	found := places(rx.Untracked())
+	return figureAt(sideOf(found.wide, value)), figureAt(sideOf(found.small, value))
+}
+
+// Debts that end one after the other: the end and the first one have words, no other point lies under
+// one of theirs, and the amounts of the axis stand under each other.
+func TestAPictureHasTwoNotes(t *testing.T) {
+	line := owedOver(60000, 55000, 50000, 45000, 40000, 35000, 30000, 26000, 22000, 18000, 14000, 10000, 8000, 6000, 5000, 4000, 3000, 2000, 1000, 500, 0)
+	b := &bandsPicture{BandsOpts: BandsOpts{Line: rx.Const(line), Marks: rx.Const(marksAt(line, 20, 4, 9, 13, 19))}, words: context.Background()}
+	b.line = linePicture{LineOpts: LineOpts{Line: b.days}}
+	flags := b.flags(rx.Untracked())
+	for i, f := range flags {
+		want := f.mark.Day.Equal(line[20].Day) || f.mark.Day.Equal(line[4].Day)
+		if f.wide.there != want {
+			t.Errorf("%s has words: %t", f.mark.Text, f.wide.there)
+		}
+		if own := widePrint.words(f.mark.Text, f.x, f.y, f.wide.line); i > 0 && want && slices.ContainsFunc(b.strokes(rx.Untracked()), func(line []float64) bool { return widePrint.crosses(line, own) }) {
+			t.Errorf("the line runs through %s", f.mark.Text)
+		}
+	}
+	places, sides := b.figures(rx.Untracked()).wide, map[bool]bool{}
+	for _, place := range places {
+		sides[place.at == aboveEnd || place.at == underEnd] = true
+	}
+	if len(places) < 3 || len(sides) != 1 {
+		t.Errorf("the amounts stand %+v", places)
+	}
+}
+
+// A point without words that lies on another one is not drawn.
+func TestNoPointLiesOnAnother(t *testing.T) {
+	flags := []flag{{x: 0.990, y: 0.98}, {x: 1, y: 1, wide: berth{there: true}}, {x: 0.5, y: 0.5}, {x: 0.505, y: 0.5}}
+	if got := uncovered(flags); len(got) != 2 || got[0].x != 1 || got[1].x != 0.5 {
+		t.Errorf("%+v stay", got)
+	}
+}
+
 func TestTheAxisGivesWayToWordsAndLines(t *testing.T) {
 	line := owedOver(24000, 18000, 10000, 5000, 0)
 	own := func(dollars int64) rx.Getter[[]TimeBand] {
@@ -76,21 +115,22 @@ func TestTheAxisGivesWayToWordsAndLines(t *testing.T) {
 		}
 		return rx.Const([]TimeBand{band})
 	}
+	// On a phone the line runs through the amount at the top, so all of them go to the other side.
 	for name, c := range map[string]struct {
 		opts        BandsOpts
 		value       float64
 		wide, small figureAt
 	}{
-		"nothing near":              {BandsOpts{Line: rx.Const(line)}, 10000, aboveRule, aboveRule},
+		"nothing near":              {BandsOpts{Line: rx.Const(line)}, 10000, aboveRule, aboveEnd},
 		"a line across a phone's":   {BandsOpts{Line: rx.Const(line)}, 20000, aboveRule, aboveEnd},
-		"a mark far away":           {BandsOpts{Line: rx.Const(line), Marks: rx.Const(marksAt(line, 1))}, 5000, aboveRule, aboveRule},
-		"the edge of a band below":  {BandsOpts{Line: rx.Const(line), Bands: own(29000)}, 30000, aboveRule, aboveRule},
-		"a band at the rule itself": {BandsOpts{Line: rx.Const(line), Bands: own(30000)}, 30000, aboveRule, aboveRule},
-		"the edge of a band above":  {BandsOpts{Line: rx.Const(line), Bands: own(31000)}, 30000, underRule, underRule},
+		"a mark far away":           {BandsOpts{Line: rx.Const(line), Marks: rx.Const(marksAt(line, 1))}, 10000, aboveRule, aboveEnd},
+		"the edge of a band below":  {BandsOpts{Line: rx.Const(line), Bands: own(29000)}, 30000, aboveRule, aboveEnd},
+		"a band at the rule itself": {BandsOpts{Line: rx.Const(line), Bands: own(30000)}, 30000, aboveRule, aboveEnd},
+		"the edge of a band above":  {BandsOpts{Line: rx.Const(line), Bands: own(31000)}, 30000, underRule, underEnd},
 	} {
 		b := &bandsPicture{BandsOpts: c.opts, words: context.Background()}
 		b.line = linePicture{LineOpts: LineOpts{Line: b.days}}
-		if wide, small := b.figure(c.value, rx.Untracked()); wide != c.wide || small != c.small {
+		if wide, small := standing(b.figures, c.value); wide != c.wide || small != c.small {
 			t.Errorf("%s: the amount stands %q and %q, not %q and %q", name, wide, small, c.wide, c.small)
 		}
 	}
@@ -199,7 +239,7 @@ func TestTheMarkedPointHasItsWordsBesideTheLine(t *testing.T) {
 				}
 			}
 			for _, value := range rules(l.scaleOf(rx.Untracked())) {
-				wide, small := l.figure(value, rx.Untracked())
+				wide, small := standing(l.figures, value)
 				if p == widePrint && wide != leftOut && p.figure(l.money(value, rx.Untracked()), axisInset, l.scaleOf(rx.Untracked()).down(value), wide).meets(own) ||
 					p == smallPrint && small != leftOut && p.figure(l.money(value, rx.Untracked()), axisInset, l.scaleOf(rx.Untracked()).down(value), small).meets(own) {
 					t.Errorf("%s, %s: the amount %v lies under the words", name, window, value)

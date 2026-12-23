@@ -4,6 +4,7 @@ package design
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
@@ -32,12 +33,13 @@ func paper(scaleOf rx.Getter[scale]) h.Node {
 }
 
 // ruleAmounts are the amounts at the rules. They come after the ink, so that no line runs through them.
-// figure says where an amount stands in a wide and in a narrow window.
-func ruleAmounts(scaleOf rx.Getter[scale], words func(value float64, t *rx.Track) string, figure func(value float64, t *rx.Track) (wide, small figureAt)) h.Node {
+// places says where they stand.
+func ruleAmounts(ctx context.Context, scaleOf rx.Getter[scale], words func(value float64, t *rx.Track) string, places rx.Getter[axisPlaces]) h.Node {
+	found := rx.NewMemoEqual(ctx, axisPlaces.same, places)
 	return atRules(scaleOf, func(value float64) h.Node {
 		return h.Span(ruleText.Sheet(),
-			h.BindAttr("data-wide", func(t *rx.Track) string { wide, _ := figure(value, t); return string(wide) }),
-			h.BindAttr("data-small", func(t *rx.Track) string { _, small := figure(value, t); return string(small) }),
+			h.BindAttr("data-wide", func(t *rx.Track) string { return sideOf(found.Get(t).wide, value) }),
+			h.BindAttr("data-small", func(t *rx.Track) string { return sideOf(found.Get(t).small, value) }),
 			// An amount at the very foot would hang into the days.
 			h.BindAttr("data-said", func(t *rx.Track) string { return boolText(!atFoot(scaleOf(t), value)) }),
 			h.Text(func(t *rx.Track) string { return words(value, t) }))
@@ -73,10 +75,13 @@ func (p print) figure(text string, inset, y float64, at figureAt) box {
 	return box{left: left, right: left + width, top: top, bottom: top + 14}
 }
 
+// anySide are the sides of a rule in the order they are tried.
+var anySide = []figureAt{aboveRule, underRule, aboveEnd, underEnd}
+
 // free finds the side of a rule where its amount lies neither on something that is taken nor on one of
 // the lines of the drawing, and returns its box there.
-func (p print) free(text string, inset, y float64, taken []box, lines [][]float64) (figureAt, box) {
-	for _, at := range []figureAt{aboveRule, underRule, aboveEnd, underEnd} {
+func (p print) free(text string, inset, y float64, taken []box, lines [][]float64, sides []figureAt) (figureAt, box) {
+	for _, at := range sides {
 		own := p.figure(text, inset, y, at)
 		crossed := func(line []float64) bool { return p.crosses(line, own) }
 		if own.top >= 0 && !slices.ContainsFunc(taken, own.meets) && !slices.ContainsFunc(lines, crossed) {
@@ -86,14 +91,54 @@ func (p print) free(text string, inset, y float64, taken []box, lines [][]float6
 	return leftOut, box{}
 }
 
-// amount is free for one of the amounts of the axis. The lowest and the highest one say how much the
-// height means, so they stay even where a line runs behind them.
-func (p print) amount(s scale, value float64, text string, taken []box, lines [][]float64) (figureAt, box) {
-	at, own := p.free(text, axisInset, s.down(value), taken, lines)
-	if said := slices.DeleteFunc(rules(s), func(v float64) bool { return atFoot(s, v) }); at == leftOut && len(said) > 0 && (value == said[0] || value == said[len(said)-1]) {
-		return p.free(text, axisInset, s.down(value), taken, nil)
+// amounts places the amounts of the axis. They stand under each other on one side where all of them are
+// free there, because that reads as one axis. Otherwise each stands where it is free. The lowest and the
+// highest one say how much the height means, so they stay even where a line runs behind them.
+func (p print) amounts(s scale, words func(value float64) string, taken []box, lines [][]float64) map[float64]amountPlace {
+	said := slices.DeleteFunc(rules(s), func(value float64) bool { return atFoot(s, value) })
+	for _, sides := range [][]figureAt{{aboveRule, underRule}, {aboveEnd, underEnd}} {
+		out := map[float64]amountPlace{}
+		for _, value := range said {
+			at, own := p.free(words(value), axisInset, s.down(value), taken, lines, sides)
+			if at == leftOut {
+				break
+			}
+			out[value] = amountPlace{at, own}
+		}
+		if len(out) == len(said) {
+			return out
+		}
 	}
-	return at, own
+	out := map[float64]amountPlace{}
+	for i, value := range said {
+		at, own := p.free(words(value), axisInset, s.down(value), taken, lines, anySide)
+		if at == leftOut && (i == 0 || i == len(said)-1) {
+			at, own = p.free(words(value), axisInset, s.down(value), taken, nil, anySide)
+		}
+		out[value] = amountPlace{at, own}
+	}
+	return out
+}
+
+// amountPlace is where an amount of the axis stands, and its box there.
+type amountPlace struct {
+	at  figureAt
+	own box
+}
+
+// axisPlaces are the places of the amounts of the axis in a wide and in a narrow window.
+type axisPlaces struct{ wide, small map[float64]amountPlace }
+
+func (a axisPlaces) same(b axisPlaces) bool {
+	return maps.Equal(a.wide, b.wide) && maps.Equal(a.small, b.small)
+}
+
+// sideOf is where the amount of a rule stands. One without a place is not written.
+func sideOf(places map[float64]amountPlace, value float64) string {
+	if place, found := places[value]; found {
+		return string(place.at)
+	}
+	return string(leftOut)
 }
 
 // stroke is the box of a line, given as x and y in turn, between two places from left to right.
@@ -123,18 +168,17 @@ func (p print) stroke(line []float64, from, to float64) (box, bool) {
 	return out, there
 }
 
-// figure keeps the amounts of the axis clear of the lines.
-func (l *linePicture) figure(value float64, t *rx.Track) (wide, small figureAt) {
-	lines, text, s := l.strokes(t), l.money(value, t), l.scaleOf(t)
-	in := func(p print) figureAt {
+// figures keeps the amounts of the axis clear of the lines.
+func (l *linePicture) figures(t *rx.Track) axisPlaces {
+	lines, s := l.strokes(t), l.scaleOf(t)
+	in := func(p print) map[float64]amountPlace {
 		taken := l.things(t, p)
 		if _, words := l.beside(t, p); words != (box{}) {
 			taken = append(taken, words)
 		}
-		at, _ := p.amount(s, value, text, taken, lines)
-		return at
+		return p.amounts(s, func(value float64) string { return l.money(value, t) }, taken, lines)
 	}
-	return in(widePrint), in(smallPrint)
+	return axisPlaces{in(widePrint), in(smallPrint)}
 }
 
 // strokes are the lines that are drawn.
@@ -243,13 +287,13 @@ func (l *linePicture) keepWords(t *rx.Track) string {
 	return i18n.T(l.words, "web.picture.keep", i18n.Str("amount", AmountText(l.Keep(t))))
 }
 
-// figure keeps the amounts of the axis clear of the edges of the bands, and of the words on them.
-func (b *bandsPicture) figure(value float64, t *rx.Track) (wide, small figureAt) {
-	lines, flags, names := b.strokes(t), b.flags(t), b.tags(t)
-	text, s := b.money(value, t), b.scaleOf(t)
-	wide, _ = widePrint.amount(s, value, text, append(widePrint.taken(flags, wideBerth), widePrint.tagged(names)...), lines)
-	small, _ = smallPrint.amount(s, value, text, append(smallPrint.taken(flags, smallBerth), smallPrint.tagged(names)...), lines)
-	return wide, small
+// figures keeps the amounts of the axis clear of the edges of the bands, and of the words on them.
+func (b *bandsPicture) figures(t *rx.Track) axisPlaces {
+	lines, flags, names, s := b.strokes(t), b.flags(t), b.tags(t), b.scaleOf(t)
+	in := func(p print, pick func(flag) berth) map[float64]amountPlace {
+		return p.amounts(s, func(value float64) string { return b.money(value, t) }, append(p.taken(flags, pick), p.tagged(names)...), lines)
+	}
+	return axisPlaces{in(widePrint, wideBerth), in(smallPrint, smallBerth)}
 }
 
 // strokes are the lines that are drawn: the outer edges of the bands, and the sum.
@@ -278,16 +322,20 @@ func (p print) tagged(names []tag) []box {
 	return out
 }
 
-// inUse are the boxes of all words of a drawing but the name of the line.
-func (b *bandsPicture) inUse(t *rx.Track, p print, pick func(flag) berth) []box {
-	out, lines, s := append(p.taken(b.flags(t), pick), p.tagged(b.tags(t))...), b.strokes(t), b.scaleOf(t)
-	words := slices.Clone(out)
-	for _, value := range rules(s) {
-		if at, own := p.amount(s, value, b.money(value, t), words, lines); at != leftOut {
-			out = append(out, own)
+// withAmounts adds the boxes of the amounts of the axis to what is taken.
+func (p print) withAmounts(taken []box, amounts map[float64]amountPlace) []box {
+	for _, place := range amounts {
+		if place.at != leftOut {
+			taken = append(taken, place.own)
 		}
 	}
-	return out
+	return taken
+}
+
+// inUse are the boxes of all words of a drawing but the name of the line.
+func (b *bandsPicture) inUse(t *rx.Track, p print, pick func(flag) berth) []box {
+	out := append(p.taken(b.flags(t), pick), p.tagged(b.tags(t))...)
+	return p.withAmounts(out, p.amounts(b.scaleOf(t), func(value float64) string { return b.money(value, t) }, out, b.strokes(t)))
 }
 
 // named returns the place for the name of the line, where it is clear of all other words in a wide

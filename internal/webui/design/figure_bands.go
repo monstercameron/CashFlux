@@ -377,9 +377,14 @@ func (p print) words(text string, x, y float64, line int) box {
 	return box{left: left, right: left + width, top: foot - 20, bottom: foot}
 }
 
-// settle finds a place for the words of each mark. The last day comes first, since it is what a
-// line leads to, and then the others in the order they were given.
-func (p print) settle(flags []flag) []berth {
+// worded is how many marks of a picture have words. More of them stand in each other's way, and the points
+// of the others say their day when somebody points at them.
+const worded = 2
+
+// settle finds a place for the words of the marks. The last day comes first, since it is what a line
+// leads to, and then the first of the others in the order they were given. Names on the bands, rules and
+// lines are ground that the words keep off where they can.
+func (p print) settle(flags []flag, ground []box, lines [][]float64) []berth {
 	out := make([]berth, len(flags))
 	order := make([]int, len(flags))
 	for i := range order {
@@ -400,10 +405,17 @@ func (p print) settle(flags []flag) []berth {
 		// The points themselves stay free too, unless the last day would then have no words.
 		points = append(points, box{left: f.x*p.width - 7, right: f.x*p.width + 7, top: f.y*p.height - 7, bottom: f.y*p.height + 7})
 	}
-	for rank, i := range order {
-		at, b := p.berth(flags[i], append(slices.Clone(points), taken...))
+	for rank, i := range order[:min(worded, len(order))] {
+		full := append(slices.Clone(points), taken...)
+		at, b := p.berth(flags[i], append(slices.Clone(full), ground...), lines, 2)
+		if !at.there {
+			at, b = p.berth(flags[i], full, lines, 2)
+		}
+		if !at.there {
+			at, b = p.berth(flags[i], full, nil, 3)
+		}
 		if !at.there && rank == 0 {
-			at, b = p.berth(flags[i], nil)
+			at, b = p.berth(flags[i], nil, nil, 3)
 		}
 		if out[i] = at; at.there {
 			taken = append(taken, b)
@@ -412,10 +424,13 @@ func (p print) settle(flags []flag) []berth {
 	return out
 }
 
-// berth finds a line above the point of a mark where its words lie on nothing that is taken.
-func (p print) berth(f flag, taken []box) (berth, box) {
-	for line := range 3 {
-		if b := p.words(f.mark.Text, f.x, f.y, line); b.top >= 0 && !slices.ContainsFunc(taken, b.meets) {
+// berth finds one of some lines above the point of a mark where its words lie on nothing that is taken,
+// and no line of the drawing runs through them.
+func (p print) berth(f flag, taken []box, lines [][]float64, up int) (berth, box) {
+	for line := range up {
+		b := p.words(f.mark.Text, f.x, f.y, line)
+		crossed := func(line []float64) bool { return p.crosses(line, b) }
+		if b.top >= 0 && !slices.ContainsFunc(taken, b.meets) && !slices.ContainsFunc(lines, crossed) {
 			return berth{line: line, there: true}, b
 		}
 	}
@@ -431,10 +446,13 @@ func (b *bandsPicture) flags(t *rx.Track) []flag {
 			out = append(out, flag{mark: m, x: x, y: y})
 		}
 	}
-	wide, small := widePrint.settle(out), smallPrint.settle(out)
+	lines, names, s := b.strokes(t), b.tags(t), b.scaleOf(t)
+	settled := func(p print) []berth { return p.settle(out, append(p.tagged(names), p.ruled(s)...), lines) }
+	wide, small := settled(widePrint), settled(smallPrint)
 	for i := range out {
 		out[i].wide, out[i].small = wide[i], small[i]
 	}
+	out = uncovered(out)
 	if len(out) > 0 {
 		end := 0
 		for i := range out {
@@ -443,6 +461,30 @@ func (b *bandsPicture) flags(t *rx.Track) []flag {
 			}
 		}
 		out[end].last = true
+	}
+	return out
+}
+
+// uncovered leaves out the points without words that lie on another one: two points on each other look
+// like a mistake, and the one with words says more.
+func uncovered(flags []flag) []flag {
+	quiet := func(f flag) bool { return !f.wide.there && !f.small.there }
+	var out []flag
+	for i, f := range flags {
+		covers := func(o flag) bool { return math.Hypot((f.x-o.x)*widePrint.width, (f.y-o.y)*widePrint.height) < 14 }
+		if quiet(f) && (slices.ContainsFunc(out, covers) || slices.ContainsFunc(flags[i+1:], func(o flag) bool { return !quiet(o) && covers(o) })) {
+			continue
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+// ruled are the boxes of the rules.
+func (p print) ruled(s scale) []box {
+	var out []box
+	for _, value := range rules(s) {
+		out = append(out, box{right: p.width, top: s.down(value)*p.height - 1, bottom: s.down(value)*p.height + 1})
 	}
 	return out
 }

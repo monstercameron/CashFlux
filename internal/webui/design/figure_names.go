@@ -53,11 +53,7 @@ func (l *linePicture) nameThem(t *rx.Track, line, other string) namePlaces {
 		if _, words := l.beside(t, p); words != (box{}) {
 			taken[i] = append(taken[i], words)
 		}
-		for _, value := range rules(s) {
-			if at, own := p.amount(s, value, l.money(value, t), taken[i], lines); at != leftOut {
-				taken[i] = append(taken[i], own)
-			}
-		}
+		taken[i] = p.withAmounts(taken[i], p.amounts(s, func(value float64) string { return l.money(value, t) }, taken[i], lines))
 	}
 	above := l.above(t)
 	var out namePlaces

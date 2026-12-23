@@ -69,7 +69,7 @@ func TestAnUprightLineDoesNotCutTheAmounts(t *testing.T) {
 		if value < 0 || value > 45000 {
 			continue
 		}
-		if wide, _ := l.figure(value, rx.Untracked()); wide != aboveEnd && wide != underEnd {
+		if wide, _ := standing(l.figures, value); wide != aboveEnd && wide != underEnd {
 			t.Errorf("%.0f stands %q", value, wide)
 		}
 	}
@@ -89,7 +89,7 @@ func TestTheOuterAmountsOfTheAxisStay(t *testing.T) {
 		t.Fatalf("only %v have a rule", said)
 	}
 	for _, value := range []float64{said[0], said[len(said)-1]} {
-		if wide, small := l.figure(value, rx.Untracked()); wide == leftOut || small == leftOut {
+		if wide, small := standing(l.figures, value); wide == leftOut || small == leftOut {
 			t.Errorf("%.0f stands %q and %q", value, wide, small)
 		}
 	}
