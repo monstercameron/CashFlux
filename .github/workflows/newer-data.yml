@@ -1,0 +1,213 @@
+name: Case 6 — main reading v3 data from port/units
+
+on:
+  push:
+    branches: ["test/server-newer-data"]
+
+permissions:
+  contents: read
+
+jobs:
+  newer-data:
+    name: Main refuses v3 files, saved copy, backup, and v2 sync batches
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Check out new code (port/units) to generate real v3 testdata when absent
+        if: hashFiles('testdata/newer/usd/dataset.json') == ''
+        uses: actions/checkout@v7
+        with:
+          ref: port/units
+          path: _newcode
+
+      - name: Generate real v3 files and v2 sync batches with the new code
+        if: hashFiles('testdata/newer/usd/dataset.json') == ''
+        run: |
+          cat > _newcode/gen_newer_testdata.go << 'EOF'
+          //go:build ignore
+
+          package main
+
+          import (
+          	"encoding/json"
+          	"fmt"
+          	"os"
+          	"path/filepath"
+          	"time"
+
+          	"github.com/monstercameron/CashFlux/internal/backup"
+          	"github.com/monstercameron/CashFlux/internal/currency"
+          	"github.com/monstercameron/CashFlux/internal/domain"
+          	"github.com/monstercameron/CashFlux/internal/money"
+          	"github.com/monstercameron/CashFlux/internal/saved"
+          	"github.com/monstercameron/CashFlux/internal/store"
+          	"github.com/monstercameron/CashFlux/internal/syncengine"
+          	"github.com/monstercameron/CashFlux/internal/workspace"
+          )
+
+          func must(err error) {
+          	if err != nil {
+          		panic(err)
+          	}
+          }
+
+          func main() {
+          	outRoot := os.Args[1]
+          	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+
+          	specs := []struct {
+          		name        string
+          		base        string
+          		openMinor   int64
+          		spendMinor  int64
+          		budgetMinor int64
+          		twoDecimals currency.Units
+          	}{
+          		{name: "krw", base: "KRW", openMinor: 150000, spendMinor: -25000, budgetMinor: 500000, twoDecimals: nil},
+          		{name: "kwd", base: "KWD", openMinor: 125500, spendMinor: -12750, budgetMinor: 400000, twoDecimals: nil},
+          		{name: "usd", base: "USD", openMinor: 125000, spendMinor: -4250, budgetMinor: 200000, twoDecimals: nil},
+          		{name: "krw_legacy", base: "KRW", openMinor: 15000000, spendMinor: -2500000, budgetMinor: 50000000, twoDecimals: currency.Units{"KRW"}},
+          	}
+
+          	for _, sp := range specs {
+          		dir := filepath.Join(outRoot, sp.name)
+          		must(os.MkdirAll(dir, 0o755))
+
+          		ds := store.Dataset{
+          			Members: []domain.Member{{ID: "m-1", Name: "Owner", Role: domain.RoleOwner}},
+          			Accounts: []domain.Account{{
+          				ID:             "acc-" + sp.name,
+          				Name:           sp.base + " Checking",
+          				Class:          domain.ClassAsset,
+          				Type:           domain.TypeChecking,
+          				Currency:       sp.base,
+          				OpeningBalance: money.New(sp.openMinor, sp.base),
+          			}},
+          			Categories: []domain.Category{{ID: "cat-food", Name: "Groceries"}},
+          			Transactions: []domain.Transaction{{
+          				ID:         "tx-" + sp.name + "-1",
+          				AccountID:  "acc-" + sp.name,
+          				CategoryID: "cat-food",
+          				Date:       now,
+          				Amount:     money.New(sp.spendMinor, sp.base),
+          				Payee:      "Market",
+          				Desc:       "Weekly groceries",
+          			}},
+          			Budgets: []domain.Budget{{
+          				ID:         "bud-food",
+          				Name:       "Groceries",
+          				Scope:      domain.ScopeShared,
+          				CategoryID: "cat-food",
+          				Period:     domain.PeriodMonthly,
+          				Limit:      money.New(sp.budgetMinor, sp.base),
+          			}},
+          			Settings: store.Settings{
+          				BaseCurrency: sp.base,
+          				TwoDecimals:  sp.twoDecimals,
+          			},
+          		}
+
+          		// 1. Real v3 JSON export + SQLite database file from the new store.
+          		db, err := store.NewMemory()
+          		must(err)
+          		must(db.Load(ds))
+          		snap, err := db.Snapshot()
+          		must(err)
+          		datasetJSON, err := store.Export(snap)
+          		must(err)
+          		sqliteBytes, err := db.SerializeSQLite()
+          		must(err)
+
+          		// Capture a real RecordChange for a v2 record batch.
+          		cursor, err := db.ChangeCursor()
+          		must(err)
+          		must(db.PutTransaction(domain.Transaction{
+          			ID:         "tx-" + sp.name + "-2",
+          			AccountID:  "acc-" + sp.name,
+          			CategoryID: "cat-food",
+          			Date:       now.Add(time.Hour),
+          			Amount:     money.New(sp.spendMinor/2, sp.base),
+          			Payee:      "Cafe",
+          			Desc:       "Lunch",
+          		}))
+          		_, changes, err := db.ChangesSince(cursor)
+          		must(err)
+          		_ = db.Close()
+
+          		// 2. Real full backup envelope carrying the v3 dataset.
+          		wsReg, err := json.Marshal(workspace.Registry{}.Add("default", "My Household"))
+          		must(err)
+          		backupJSON, err := backup.MarshalEnvelope(backup.Envelope{
+          			Datasets:          []string{string(datasetJSON)},
+          			WorkspaceRegistry: string(wsReg),
+          		})
+          		must(err)
+
+          		// 3. Real browser saved copy written by internal/saved.Whole.
+          		whole := saved.Whole("default", "", "gen-v3-"+sp.name, datasetJSON, nil)
+          		wholeJSON, err := json.MarshalIndent(whole, "", "  ")
+          		must(err)
+
+          		// 4. Real syncengine v2 record batch and v2 snapshot batch.
+          		recBatch, err := (syncengine.ChangeBatch{
+          			Version:     syncengine.BatchFormatVersion,
+          			ChangeID:    "chg-rec-" + sp.name,
+          			WorkspaceID: "ws-1",
+          			DeviceID:    "new-app-dev",
+          			BaseSeq:     1,
+          			Kind:        syncengine.BatchKindRecords,
+          			Changes:     changes,
+          			CreatedAt:   now,
+          			TwoDecimals: sp.twoDecimals,
+          		}).Encode()
+          		must(err)
+
+          		snapBatch, err := (syncengine.ChangeBatch{
+          			Version:      syncengine.BatchFormatVersion,
+          			ChangeID:     "chg-snap-" + sp.name,
+          			WorkspaceID:  "ws-1",
+          			DeviceID:     "new-app-dev",
+          			BaseSeq:      1,
+          			Kind:         syncengine.BatchKindSnapshot,
+          			SnapshotJSON: datasetJSON,
+          			CreatedAt:    now,
+          			TwoDecimals:  sp.twoDecimals,
+          		}).Encode()
+          		must(err)
+
+          		must(os.WriteFile(filepath.Join(dir, "dataset.json"), datasetJSON, 0o644))
+          		must(os.WriteFile(filepath.Join(dir, "database.sqlite"), sqliteBytes, 0o644))
+          		must(os.WriteFile(filepath.Join(dir, "backup.json"), backupJSON, 0o644))
+          		must(os.WriteFile(filepath.Join(dir, "saved_whole.json"), wholeJSON, 0o644))
+          		must(os.WriteFile(filepath.Join(dir, "batch_v2_records.json"), recBatch, 0o644))
+          		must(os.WriteFile(filepath.Join(dir, "batch_v2_snapshot.json"), snapBatch, 0o644))
+          		fmt.Printf("generated %s (schemaVersion=%d, batchVersion=%d, twoDecimals=%v)\n",
+          			sp.name, store.SchemaVersion, syncengine.BatchFormatVersion, sp.twoDecimals)
+          	}
+          }
+          EOF
+          (cd _newcode && go run gen_newer_testdata.go "$GITHUB_WORKSPACE/testdata/newer")
+          rm -rf _newcode
+
+      - name: Upload generated testdata
+        uses: actions/upload-artifact@v4
+        with:
+          name: newer-testdata
+          path: testdata/newer
+
+      - name: Run main store and syncengine tests against v3 testdata
+        run: go test -v -run TestNewerData ./internal/store ./internal/syncengine
+
+      - name: Run main wasm start-up (quarantine) and backup restore tests against v3 testdata
+        run: bash tools/wasm-test.sh -v -run TestNewerData ./internal/app/
