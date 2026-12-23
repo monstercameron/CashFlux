@@ -4,7 +4,10 @@ package assistant
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"sync"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -15,6 +18,8 @@ import (
 type running struct {
 	mu  sync.Mutex
 	all map[*underWay]struct{}
+	// shown is the service that the last preview of a helper named, by the id of the helper.
+	shown map[string]string
 }
 
 // underWay is one request: for which conversation, of which helper if it is one, and what it sends.
@@ -59,6 +64,34 @@ func (r *running) withdraw(id string, share Share) {
 			one.stop()
 		}
 	}
+}
+
+// show notes which service a preview of a helper named.
+func (r *running) show(id, service string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.shown == nil {
+		r.shown = map[string]string{}
+	}
+	r.shown[id] = service
+}
+
+// showed reports whether the last preview of a helper named this service, or there was none.
+func (r *running) showed(id, service string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	last, ok := r.shown[id]
+	return !ok || last == service
+}
+
+// identity stands for the service that gets what is sent: for its address, and whether the household's
+// server is in between. It is empty while there is none, and the address cannot be read from it.
+func (c Connection) identity() string {
+	if c.Address == "" || c.State == Off || c.State == NoService {
+		return ""
+	}
+	sum := sha256.Sum256(fmt.Appendf(nil, "%t %s", c.ByServer, c.Address))
+	return hex.EncodeToString(sum[:16])
 }
 
 // switchedOff reports whether the service that was asked is not the one of the settings any more, or

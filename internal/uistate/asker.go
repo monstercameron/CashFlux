@@ -55,6 +55,9 @@ func (a *asker) Connection(context.Context) (assistant.Connection, error) {
 }
 
 func (a *asker) Ask(ctx context.Context, request assistant.Request, words func(soFar string)) (assistant.Reply, error) {
+	if now, err := a.Connection(ctx); err != nil || now.Address != request.To {
+		return assistant.Reply{}, cmp.Or(err, assistant.ErrNotSent)
+	}
 	key := a.app.Settings().OpenAIKey
 	reply, err := aiservice.Talk(ctx, request, a.sender(request, key), words)
 	switch {

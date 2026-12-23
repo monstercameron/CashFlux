@@ -171,6 +171,9 @@ func (s *Service) Ask(ctx context.Context, request assistant.Request, words func
 	if err != nil {
 		return assistant.Reply{}, err
 	}
+	if now.Address != request.To {
+		return assistant.Reply{}, assistant.ErrNotSent
+	}
 	reply, err := Talk(ctx, request, s.send.answer(now.Key, request.Model, request.Longest), words)
 	if err == nil || errors.Is(err, assistant.ErrKey) {
 		s.heard(now.Address, now.Key, err == nil)

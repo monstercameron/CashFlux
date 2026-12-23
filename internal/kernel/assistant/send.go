@@ -144,6 +144,9 @@ func (s service) Preview(ctx context.Context, id string, share Share) (Preview, 
 		if err != nil {
 			return Preview{}, err
 		}
+		if p.kind == ForHelper {
+			s.running.show(id, c.identity())
+		}
 		return Preview{For: p.kind, Share: p.share, Least: p.least, Service: p.service, Sends: p.sends, Stays: p.stays,
 			AtMost: costOf(p.atMost, p.priced), Left: p.spending.left(), Problem: p.problem, Stamp: p.stamp}, nil
 	})
@@ -253,6 +256,7 @@ func (s service) request(ctx context.Context, c Connection, p prepared, messageI
 	}
 	var reply Reply
 	failed := ErrNotSent
+	p.request.To = c.Address
 	if ctx.Err() == nil {
 		reply, failed = s.outside.Asker.Ask(ctx, p.request, words)
 	}

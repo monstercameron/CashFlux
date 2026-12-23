@@ -139,6 +139,9 @@ type Helper struct {
 	AtMost Cost
 	// Last is the last time it ran, nil when it never did.
 	Last *Run
+	// Moved says that the settings name another service than the one this was allowed for. It sends
+	// nothing then, whatever Often says, until somebody allows it for this service with Allow.
+	Moved bool
 }
 
 // Run is one time a helper asked. Explain has what was sent, for the message AnswerID of the

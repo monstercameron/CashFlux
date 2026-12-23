@@ -160,7 +160,7 @@ func TestSwitchingOn(t *testing.T) {
 	if answer, err := w.Device.Ask(ctx, "What is a euro worth?"); answer != "1.08" || err != nil {
 		t.Errorf("%q, %v", answer, err)
 	}
-	reply, err := w.Service.Ask(ctx, assistant.Request{Model: "small"}, nil)
+	reply, err := w.Service.Ask(ctx, assistant.Request{To: ownPlace, Model: "small"}, nil)
 	if err != nil || reply.Text != "Yes." || w.sent[len(w.sent)-1] != "answer "+rightKey+" small" {
 		t.Errorf("%+v, %v after %q", reply, err, w.sent)
 	}
@@ -172,25 +172,32 @@ func TestSwitchingOn(t *testing.T) {
 	// A model that is not for this key, and a request that was not made, say nothing about the key.
 	for _, cause := range []ai.Cause{ai.CauseOther, ai.CauseNotSent, ai.CauseOff, ai.CauseStopped} {
 		w.fails = &ai.Failure{Cause: cause, Message: "Your API key may not use this model."}
-		if _, err := w.Service.Ask(ctx, assistant.Request{}, nil); err == nil || errors.Is(err, assistant.ErrKey) || w.state(t) != assistant.Ready {
+		if _, err := w.Service.Ask(ctx, assistant.Request{To: ownPlace}, nil); err == nil || errors.Is(err, assistant.ErrKey) || w.state(t) != assistant.Ready {
 			t.Errorf("cause %d: %v, and it is %s", cause, err, w.state(t))
 		}
 	}
 	// The service stops accepting the key, and accepts it again.
 	w.fails = &ai.Failure{Cause: ai.CauseKey, Message: "The key is not accepted."}
-	if _, err := w.Service.Ask(ctx, assistant.Request{}, nil); !errors.Is(err, assistant.ErrKey) || w.state(t) != assistant.KeyRefused {
+	if _, err := w.Service.Ask(ctx, assistant.Request{To: ownPlace}, nil); !errors.Is(err, assistant.ErrKey) || w.state(t) != assistant.KeyRefused {
 		t.Errorf("%v, and it is %s", err, w.state(t))
 	}
 	w.fails = nil
-	if _, err := w.Service.Ask(ctx, assistant.Request{}, nil); err != nil || w.state(t) != assistant.Ready {
+	if _, err := w.Service.Ask(ctx, assistant.Request{To: ownPlace}, nil); err != nil || w.state(t) != assistant.Ready {
 		t.Errorf("%v, and it is %s", err, w.state(t))
 	}
 	// Testing the key again tells too that it is accepted.
 	w.fails = &ai.Failure{Cause: ai.CauseKey, Message: "The key is not accepted."}
-	w.Service.Ask(ctx, assistant.Request{}, nil)
+	w.Service.Ask(ctx, assistant.Request{To: ownPlace}, nil)
 	w.fails = nil
 	if _, err := w.Models(ctx, ownPlace, rightKey); err != nil || w.state(t) != assistant.Ready {
 		t.Errorf("%v, and it is %s", err, w.state(t))
+	}
+	// A request that was agreed for another address is not made.
+	before := len(w.sent)
+	for _, to := range []string{"", "https://api.openai.com/v1"} {
+		if _, err := w.Service.Ask(ctx, assistant.Request{To: to}, nil); !errors.Is(err, assistant.ErrNotSent) || len(w.sent) != before {
+			t.Errorf("%q: %v after %q", to, err, w.sent)
+		}
 	}
 	ok(t, w.SetKey(ctx, settings.KeyDraft{Key: rightKey}))
 	if got, err := w.Connection(ctx); err != nil || got.Name != "OpenAI" {

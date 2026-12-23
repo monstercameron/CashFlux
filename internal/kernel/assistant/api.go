@@ -98,7 +98,9 @@ type API interface {
 	// Allow sets what the service may see of a conversation or a helper, and sends nothing. It does
 	// not switch a helper on: only SetHelper does. Going back to Nothing switches one off. After going
 	// from Detail to Totals, earlier answers that were made from payments are not sent again. A request
-	// that is under way with more than share ends, as when the person stops it.
+	// that is under way with more than share ends, as when the person stops it. A helper is allowed
+	// for the service of the settings only: with another one it sends nothing until it is allowed
+	// again (Helper.Moved). ErrConflict says that the last Preview named another service.
 	Allow(ctx context.Context, id string, share Share) (kernel.Receipt, error)
 	// Send asks the service, and is the only thing that does. The answer takes the place of the
 	// message it is for. words receives the answer so far, as it comes in. When ctx ends the
@@ -150,7 +152,7 @@ type API interface {
 	// SetHelper sets how often a helper runs. It is refused with ProblemShare while its Share is
 	// less than its Least, except for Never. A helper for a workflow is on with WithWorkflow, and the
 	// others with Daily, Weekly or Monthly. The first run is at the beginning of the next day, week or
-	// month.
+	// month. It is refused with ProblemShare too while the helper is Moved.
 	SetHelper(ctx context.Context, id string, often Often) (kernel.Receipt, error)
 	// SetDigest sets how often new findings make a notification. It needs no particular access,
 	// and it belongs to the member.

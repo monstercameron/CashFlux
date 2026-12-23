@@ -49,6 +49,16 @@ func (s service) connection(ctx context.Context) (Connection, error) {
 	return s.outside.Asker.Connection(ctx)
 }
 
+// identity is that of the service of the settings. It is empty when nobody can tell, because taking a
+// consent back has to work then too, and nothing is sent for one without a service.
+func (s service) identity(ctx context.Context) string {
+	c, err := s.connection(ctx)
+	if err != nil {
+		return ""
+	}
+	return c.identity()
+}
+
 func serviceOf(c Connection, sp spending) Service {
 	out := Service{State: c.State, Name: c.Name, ByServer: c.ByServer}
 	if sp.limit != nil {
@@ -474,6 +484,7 @@ func (s service) Allow(ctx context.Context, id string, share Share) (kernel.Rece
 	if !isShare(share) {
 		return kernel.Receipt{}, kernel.ErrInvalid
 	}
+	service := s.identity(ctx)
 	receipt, err := s.do(ctx, "allow", kernel.EditOwn, func(tx *kernel.Tx) error {
 		c, found, err := kernel.Get(tx, kernel.Conversations, id)
 		if err != nil {
@@ -486,7 +497,7 @@ func (s service) Allow(ctx context.Context, id string, share Share) (kernel.Rece
 		if !s.k.Allows(kernel.EditRecords) {
 			return s.k.Actor().Refusal()
 		}
-		return s.allowHelper(tx, id, share)
+		return s.allowHelper(tx, id, share, service)
 	})
 	if err == nil {
 		s.running.withdraw(id, share)

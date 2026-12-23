@@ -82,6 +82,12 @@ type Settings struct {
 type Helper struct {
 	Share string `json:"share,omitempty"`
 	Often string `json:"often,omitempty"`
+	// Service stands for the AI service this was agreed for. It is not its address, because these
+	// settings are exported and shared.
+	Service string `json:"service,omitempty"`
+	// Since is when it was switched on or agreed for another service, in Unix seconds. The first run
+	// is counted from then.
+	Since int64 `json:"since,omitempty"`
 	// LastRun is in Unix seconds, and LastAnswer the id of the message it left then.
 	LastRun    int64  `json:"lastRun,omitempty"`
 	LastAnswer string `json:"lastAnswer,omitempty"`

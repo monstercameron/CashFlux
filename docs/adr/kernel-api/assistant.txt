@@ -222,7 +222,9 @@ Preview(ctx context.Context, id string, share Share) (Preview, error)
 // Allow sets what the service may see of a conversation or a helper, and sends nothing. It does
 // not switch a helper on: only SetHelper does. Going back to Nothing switches one off. After going
 // from Detail to Totals, earlier answers that were made from payments are not sent again. A request
-// that is under way with more than share ends, as when the person stops it.
+// that is under way with more than share ends, as when the person stops it. A helper is allowed
+// for the service of the settings only: with another one it sends nothing until it is allowed
+// again (Helper.Moved). ErrConflict says that the last Preview named another service.
 Allow(ctx context.Context, id string, share Share) (kernel.Receipt, error)
 // Send asks the service, and is the only thing that does. The answer takes the place of the
 // message it is for. words receives the answer so far, as it comes in. When ctx ends the
@@ -274,7 +276,7 @@ SetCheck(ctx context.Context, kind FactKind, on bool) (kernel.Receipt, error)
 // SetHelper sets how often a helper runs. It is refused with ProblemShare while its Share is
 // less than its Least, except for Never. A helper for a workflow is on with WithWorkflow, and the
 // others with Daily, Weekly or Monthly. The first run is at the beginning of the next day, week or
-// month.
+// month. It is refused with ProblemShare too while the helper is Moved.
 SetHelper(ctx context.Context, id string, often Often) (kernel.Receipt, error)
 // SetDigest sets how often new findings make a notification. It needs no particular access,
 // and it belongs to the member.
@@ -317,8 +319,9 @@ Agreedbool
 type Asker interface {
 // Connection says how the service stands. It reaches no network.
 Connection(ctx context.Context) (Connection, error)
-// Ask makes one request, to the address of the settings and to no other. words receives the
-// answer so far. A Reply that comes with an error holds what had arrived.
+// Ask makes one request, to the address of the settings and to no other. It makes none and
+// returns ErrNotSent when that is not the one the request is To. words receives the answer so
+// far. A Reply that comes with an error holds what had arrived.
 Ask(ctx context.Context, request Request, words func(soFar string)) (Reply, error)
 }
 type Author string
@@ -449,6 +452,9 @@ Share, LeastShare
 AtMostCost
 // Last is the last time it ran, nil when it never did.
 Last*Run
+// Moved says that the settings name another service than the one this was allowed for. It sends
+// nothing then, whatever Often says, until somebody allows it for this service with Allow.
+Movedbool
 }
 type HelperKind string
 type Insights struct {
@@ -625,6 +631,10 @@ Countedbool
 In, Outint64
 }
 type Request struct {
+// To is the Connection.Address that the request was agreed for. It is not sent, and Ask makes no
+// request to another one.
+Tostring`json:"-"`
+
 Modelstring`json:"model"`
 // Rules are the instructions, and Data the household's figures. Data is never an instruction.
 Rulesstring`json:"rules"`

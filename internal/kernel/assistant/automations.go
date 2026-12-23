@@ -38,12 +38,21 @@ type helper struct {
 	least Share
 	share Share
 	often Often
-	last  time.Time
+	// service is the identity of the one it was agreed for, and since is when that was.
+	service string
+	since   time.Time
+	last    time.Time
 	// answer is the message that was left the last time.
 	answer string
 }
 
 func (h helper) on() bool { return h.often != Never && covers(h.share, h.least) }
+
+// moved reports whether the settings name another service than the one a helper was allowed for. What was
+// agreed does not hold for that one.
+func (h helper) moved(service string) bool {
+	return h.share != Nothing && service != "" && h.service != service
+}
 
 // helpers lists the helpers with what was agreed for them.
 func (b *books) helpers() ([]helper, error) {
@@ -69,9 +78,12 @@ func (b *books) helpers() ([]helper, error) {
 	}
 	for i := range all {
 		agreed := settings.Helpers[all[i].id]
-		all[i].share, all[i].often = Share(agreed.Share), Never
+		all[i].share, all[i].often, all[i].service = Share(agreed.Share), Never, agreed.Service
 		if agreed.Often != "" {
 			all[i].often = Often(agreed.Often)
+		}
+		if agreed.Since > 0 {
+			all[i].since = b.moment(agreed.Since)
 		}
 		if agreed.LastRun > 0 {
 			all[i].last, all[i].answer = b.moment(agreed.LastRun), agreed.LastAnswer
@@ -117,8 +129,8 @@ func (s service) Automations(ctx context.Context) (Automations, error) {
 				return out, err
 			}
 			out.Senders = append(out.Senders, Helper{ID: h.id, Kind: h.kind, Name: h.name, Often: h.often, Share: h.share, Least: h.least,
-				AtMost: costOf(p.atMost, p.priced), Last: last})
-			if h.on() {
+				AtMost: costOf(p.atMost, p.priced), Last: last, Moved: h.moved(c.identity())})
+			if h.on() && !h.moved(c.identity()) {
 				out.On++
 			}
 		}
@@ -243,7 +255,9 @@ func setHelper(tx *kernel.Tx, id string, change func(*smart.Helper)) error {
 	})
 }
 
-func (s service) allowHelper(tx *kernel.Tx, id string, share Share) error {
+// allowHelper keeps what a helper may see, and for which service. The person agrees to the service that
+// the preview named, so nothing is added when the settings changed since. Less is always allowed.
+func (s service) allowHelper(tx *kernel.Tx, id string, share Share, service string) error {
 	b, err := readBooks(tx, tx.Now())
 	if err != nil {
 		return err
@@ -252,14 +266,25 @@ func (s service) allowHelper(tx *kernel.Tx, id string, share Share) error {
 	if err != nil {
 		return err
 	}
+	more, seen := !covers(h.share, share), s.running.showed(id, service)
+	if !seen && (more || share == h.share) && share != Nothing {
+		return kernel.ErrConflict
+	}
 	return setHelper(tx, id, func(agreed *smart.Helper) {
 		if agreed.Share = string(share); !covers(share, h.least) {
 			agreed.Often = string(Never)
+		}
+		switch {
+		case service == "" && more:
+			agreed.Service = "" // nobody could say who would get it
+		case service != "" && seen && agreed.Service != service:
+			agreed.Service, agreed.Since = service, tx.Now().Unix()
 		}
 	})
 }
 
 func (s service) SetHelper(ctx context.Context, id string, often Often) (kernel.Receipt, error) {
+	service := s.identity(ctx)
 	receipt, err := s.do(ctx, "helper", kernel.EditRecords, func(tx *kernel.Tx) error {
 		b, err := readBooks(tx, tx.Now())
 		if err != nil {
@@ -276,12 +301,12 @@ func (s service) SetHelper(ctx context.Context, id string, often Often) (kernel.
 		switch {
 		case !slices.Contains(choices, often):
 			return kernel.ErrInvalid
-		case often != Never && !covers(h.share, h.least):
+		case often != Never && (!covers(h.share, h.least) || h.moved(service)):
 			return problem("often", ProblemShare)
 		case often == h.often:
 			return nil
 		}
-		return setHelper(tx, id, func(agreed *smart.Helper) { agreed.Often, agreed.LastRun = string(often), tx.Now().Unix() })
+		return setHelper(tx, id, func(agreed *smart.Helper) { agreed.Often, agreed.Since = string(often), tx.Now().Unix() })
 	})
 	if err == nil && often == Never {
 		s.running.withdraw(id, Nothing)
@@ -315,6 +340,16 @@ func setDigest(tx *kernel.Tx, change func(*smart.Digest)) error {
 // zone, where it was another day.
 func (b *books) moment(seconds int64) time.Time { return time.Unix(seconds, 0).In(b.now.Location()) }
 
+// runs says whether a helper should ask the service now. Its first time is counted from when it was
+// switched on.
+func (b *books) runs(h helper) bool {
+	last := h.last
+	if h.since.After(last) {
+		last = h.since
+	}
+	return h.on() && b.due(h.often, last)
+}
+
 // due says whether a new day, week or month has begun since the last time.
 func (b *books) due(often Often, last time.Time) bool {
 	day := dateutil.CalendarDayUTC(last)
@@ -336,7 +371,7 @@ func (s service) RunDue(ctx context.Context) error {
 		helpers, err := b.helpers()
 		var out []string
 		for _, h := range helpers {
-			if h.on() && b.due(h.often, h.last) {
+			if b.runs(h) {
 				out = append(out, h.id)
 			}
 		}
@@ -436,7 +471,11 @@ func (s service) run(ctx context.Context, id, question string) (bool, error) {
 			return err
 		}
 		// Another tab may have been faster, or somebody switched it off.
-		if !h.on() || h.often != WithWorkflow && !b.due(h.often, h.last) {
+		if !h.on() || h.often != WithWorkflow && !b.runs(h) {
+			return nil
+		}
+		// Nobody agreed to send anything to this service.
+		if h.service == "" || h.service != c.identity() {
 			return nil
 		}
 		if question != "" {

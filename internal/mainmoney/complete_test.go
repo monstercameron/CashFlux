@@ -137,6 +137,7 @@ var left = map[string]string{
 	"settings.PayoffBaseline.totalOwed":                             named,
 	"smart.Digest.lastRun":                                          moment,
 	"smart.Helper.lastRun":                                          moment,
+	"smart.Helper.since":                                            moment,
 	"smart.Settings.lastRun":                                        moment,
 	"smart.Settings.snoozedUntil":                                   moment,
 	"syncengine.ChangeBatch.baseSeq":                                counter,

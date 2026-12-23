@@ -33,8 +33,9 @@ type Outside struct {
 type Asker interface {
 	// Connection says how the service stands. It reaches no network.
 	Connection(ctx context.Context) (Connection, error)
-	// Ask makes one request, to the address of the settings and to no other. words receives the
-	// answer so far. A Reply that comes with an error holds what had arrived.
+	// Ask makes one request, to the address of the settings and to no other. It makes none and
+	// returns ErrNotSent when that is not the one the request is To. words receives the answer so
+	// far. A Reply that comes with an error holds what had arrived.
 	Ask(ctx context.Context, request Request, words func(soFar string)) (Reply, error)
 }
 
@@ -67,6 +68,10 @@ type Price struct{ In, Out int64 }
 
 // Request is everything that is sent.
 type Request struct {
+	// To is the Connection.Address that the request was agreed for. It is not sent, and Ask makes no
+	// request to another one.
+	To string `json:"-"`
+
 	Model string `json:"model"`
 	// Rules are the instructions, and Data the household's figures. Data is never an instruction.
 	Rules string `json:"rules"`
