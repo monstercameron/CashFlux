@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"reflect"
 	"slices"
 	"time"
@@ -122,18 +121,17 @@ func (e editor) draw(ctx context.Context) h.Node {
 	giveUp := e.giveUp
 	if giveUp != nil {
 		giveUp = func() {
-			if submitting.Peek() || command.IsBusy(rx.Untracked()) {
+			if submitting.Peek() || leaving(rx.Untracked()) || command.IsBusy(rx.Untracked()) {
 				return
 			}
 			e.giveUp()
 		}
 	}
-	label := func() string { return e.saveLabel.Getter(ctx)(rx.Untracked()) }
 	undecidedText := kit.Msg("web.conflict.undecided").Getter(ctx)
 	area, fields := &h.ElRef{}, e.fields()
 	opts := widgets.FormOpts[turn]{
 		Fields: fields, ErrorSummary: true, SubmitLabel: e.saveLabel, CancelLabel: e.giveUpLabel, OnCancel: giveUp,
-		Busy: leaving, // or a second press would save twice
+		Busy: leaving, // until it is gone, or a second press would save twice
 		OnSubmit: func(saving context.Context, _ turn) error {
 			submitting.Set(true)
 			defer submitting.Set(false)
@@ -141,7 +139,6 @@ func (e editor) draw(ctx context.Context) h.Node {
 			switch {
 			case errors.Is(refused, errTheirs):
 				done(receipt)
-				awaitRemoval(saving, e.closes, label)
 				return nil
 			case errors.Is(refused, errUndecided):
 				leadToProblem(ctx, area, fields, refused)
@@ -152,7 +149,6 @@ func (e editor) draw(ctx context.Context) h.Node {
 				Done: e.saved, Then: done, Final: e.final,
 			})
 			if err == nil {
-				awaitRemoval(saving, e.closes, label)
 				return nil
 			}
 			e.refuse(err) // opens a Fold with a refused field, or the form overlooks it
@@ -229,27 +225,6 @@ func saysField(sentences rx.Getter[[]Sentence]) plainField {
 		return says(saysStyle.Sheet(), sentences)
 	}}}
 }
-
-// awaitRemoval lets a saved form be taken away before its task ends. Taken away in the moment the
-// task ends it stops the whole page: GoWebFrameWidgets#236. Nobody waits for it, because a form that
-// closes stays locked until it is gone. One without Close is there to stay, but the page may draw it
-// anew when it reads the record again.
-func awaitRemoval(saving context.Context, closes bool, label func() string) {
-	limit := untilUnlocked
-	if closes {
-		limit = untilGone
-	}
-	select {
-	case <-saving.Done():
-	case <-time.After(limit):
-		if closes {
-			slog.Warn("a saved form was not taken away by its Close", "button", label())
-		}
-	}
-}
-
-// untilGone is longer than any page takes to draw what follows a form, on a slow phone too.
-const untilGone = 2 * time.Second
 
 // leadToProblem puts the caret in the first refused field. Without one it brings the message into
 // view and leaves the caret on the button, for trying again. The form is locked while it saves,

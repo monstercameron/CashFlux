@@ -152,8 +152,8 @@ func TestEditorOnAPage(t *testing.T) {
 	}
 }
 
-// What follows a form may take its time to appear. The page must not stop when that is the moment
-// the form's task ends (GoWebFrameWidgets#236).
+// What follows a form may appear at any moment around the end of the form's task. The page must not
+// stop then, and must not save twice while it waits.
 func TestEditorMakesRoomSlowly(t *testing.T) {
 	for i := range 20 {
 		saved := rx.New(false)
@@ -164,7 +164,7 @@ func TestEditorMakesRoomSlowly(t *testing.T) {
 				}
 				return design.Editor(ctx, design.EditorOpts[record]{
 					Initial: savings(), Fields: recordFields, SaveLabel: kit.Lit("Save"), Save: (&saver{}).save,
-					Close: func() { time.AfterFunc(time.Duration(40+i)*time.Millisecond, func() { saved.Set(true) }) },
+					Close: func() { time.AfterFunc(time.Duration(i)*time.Millisecond/2, func() { saved.Set(true) }) },
 				})
 			})
 		})
