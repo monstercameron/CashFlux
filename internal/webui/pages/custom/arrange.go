@@ -21,10 +21,11 @@ import (
 // openTiles is the word in ?open= for the drawer that arranges the tiles.
 const openTiles = "tiles"
 
-// drawer holds what can be changed about the page: its tiles, or its name and its sentence.
+// drawer holds what can be changed about the page: its tiles, or its name and its sentence. It stays
+// closed for somebody who may only look, also when they come with the address of a form.
 func (p *custom) drawer(ctx context.Context) h.Node {
 	return design.Drawer(ctx, design.DrawerOpts{
-		Key:   func(t *rx.Track) string { return p.rc.Query(t, design.OpenKey) },
+		Key:   p.opened,
 		Ready: func(t *rx.Track) bool { return p.data.Ready(t) && p.list.Ready(t) }, Close: func() { p.open("") },
 		Title: func(key string) kit.Text {
 			if key == openSettings {
@@ -33,15 +34,21 @@ func (p *custom) drawer(ctx context.Context) h.Node {
 			return kit.Msg("web.board.arrange")
 		},
 		Body: func(ctx context.Context, key string, close func()) h.Node {
-			switch {
-			case key == openTiles && p.data.Peek().CanEdit:
-				return p.arranger(ctx)
-			case key == openSettings && p.data.Peek().CanEdit:
+			if key == openSettings {
 				return p.settings(ctx, close)
 			}
-			return design.Gone(ctx, close)
+			return p.arranger(ctx)
 		},
 	})
+}
+
+// opened is the word of the drawer that is open, or empty.
+func (p *custom) opened(t *rx.Track) string {
+	word := p.rc.Query(t, design.OpenKey)
+	if s, ok := p.data.Get(t); !ok || !s.CanEdit || word != openTiles && word != openSettings {
+		return ""
+	}
+	return word
 }
 
 func (p *custom) open(word string) { p.rc.SetQuery(design.OpenKey, word, router.WithScroll(false)) }

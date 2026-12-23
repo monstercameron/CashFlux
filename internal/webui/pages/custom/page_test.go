@@ -141,6 +141,19 @@ func TestSettings(t *testing.T) {
 	}
 }
 
+// An address with a form in it opens no form, and no empty drawer either, for somebody who may only look.
+func TestFormsStayClosedForViewers(t *testing.T) {
+	for _, address := range []string{"/p/garden?open=settings", "/p/garden?open=tiles", "/p/garden?open=nothing"} {
+		s := open(t, changed{page.Example(), viewer}, address)
+		s.WaitFor("the tiles", func() bool { return order(s) != "" })
+		if text := s.Text(); strings.Contains(text, "This no longer exists") || strings.Contains(text, "Page settings") || strings.Contains(text, "On this page") {
+			t.Errorf("%s opens a drawer", address)
+		}
+	}
+	s := open(t, page.Example(), "/p/garden?open=tiles")
+	s.WaitFor("the drawer for somebody who may arrange", has(s, "On this page"))
+}
+
 func TestDelete(t *testing.T) {
 	app, api := household(t)
 	s := openOn(t, app, api, "/p/shop?open=settings")
@@ -255,8 +268,8 @@ func TestArrangeFromAnEmptyBoard(t *testing.T) {
 	s.Press("button", "Add Restaurants")
 	s.WaitFor("the tile", func() bool { return order(s) == "nothing" })
 	s = open(t, changed{page.Example(), viewer}, "/p/new?open=tiles")
-	s.WaitFor("the refusal", has(s, "This no longer exists"))
-	if strings.Contains(s.Text(), "Add tiles") {
+	s.WaitFor("the empty board", has(s, "There are no tiles on this page"))
+	if strings.Contains(s.Text(), "Add tiles") || len(s.QueryAll(`[role="dialog"]`)) > 0 {
 		t.Error("a viewer is asked to add tiles")
 	}
 }
