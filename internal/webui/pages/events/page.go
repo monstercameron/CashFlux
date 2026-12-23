@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 
 // Package events is the page that says what a trip or a project costs. It is the reference for
-// every other page: page.go holds the page, editor.go the form, copy.go the wording.
+// every other page: page.go holds the page, drawer.go what opens beside it, editor.go the
+// form, choosing.go the payments of an event, copy.go the wording.
 package events
 
 import (
 	"context"
-	"net/url"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/events"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
@@ -26,7 +27,10 @@ func Page(area events.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		data := design.Read(ctx, area.Page)
 		open := func(id string) func() {
-			return func() { rc.SetQuery(design.OpenKey, id) }
+			return func() { goTo(rc, design.OpenKey, id) }
+		}
+		choose := func(id string) func() {
+			return func() { goTo(rc, chooseKey, id) }
 		}
 		add := widgets.Action{ID: "add", Label: kit.Msg("web.events.add"), OnClick: open(design.OpenNew)}
 		// An empty page has the same button in its middle.
@@ -48,12 +52,12 @@ func Page(area events.API) router.PageFunc {
 							Actions: []widgets.Action{add},
 						},
 						View: func(ctx context.Context, page rx.Getter[events.Page]) h.Node {
-							return register(ctx, page, open)
+							return register(ctx, page, open, choose)
 						},
 					})
 				},
 			}),
-			editor(ctx, rc, area, data),
+			drawer(ctx, rc, area, data),
 		)
 	}
 }
@@ -75,25 +79,29 @@ func opening(ctx context.Context, page events.Page) *design.Opening {
 	case focus.Status == events.Upcoming && focus.Amount.Amount.IsZero():
 		key = "web.events.answer.nextFree"
 	}
-	answer := []design.Sentence{design.Say(key, name, amount, day)}
-	if missing := focus.Amount.Missing; len(missing) > 0 {
-		answer = append(answer, design.Say("web.events.answer.partial", design.Word("currencies", strings.Join(missing, ", "))))
-	}
-	return &design.Opening{Answer: answer}
+	return &design.Opening{Answer: append([]design.Sentence{design.Say(key, name, amount, day)}, leftOut(focus.Amount)...)}
 }
 
-func register(ctx context.Context, page rx.Getter[events.Page], open func(string) func()) h.Node {
+// leftOut says what a total could not include.
+func leftOut(total kernel.Total) []design.Sentence {
+	if total.Complete() {
+		return nil
+	}
+	return []design.Sentence{design.Say("web.events.answer.partial", design.Word("currencies", strings.Join(total.Missing, ", ")))}
+}
+
+func register(ctx context.Context, page rx.Getter[events.Page], open, choose func(string) func()) h.Node {
 	return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.events.title"), Rows: func(t *rx.Track) []design.Row {
 		page := page(t)
 		rows := make([]design.Row, len(page.Events))
 		for i, event := range page.Events {
-			rows[i] = row(ctx, event, page, open(event.ID))
+			rows[i] = row(ctx, event, page, open(event.ID), choose(event.ID))
 		}
 		return rows
 	}})
 }
 
-func row(ctx context.Context, event events.Row, page events.Page, edit func()) design.Row {
+func row(ctx context.Context, event events.Row, page events.Page, edit, choose func()) design.Row {
 	first := i18n.Str("first", design.Day(ctx, event.FirstDay, page.Today))
 	days := i18n.T(ctx, "web.events.open", first)
 	switch {
@@ -110,10 +118,14 @@ func row(ctx context.Context, event events.Row, page events.Page, edit func()) d
 		if event.Net.Amount.IsPositive() {
 			out.Tone = design.Good
 		}
-		out.Actions = append(out.Actions, widgets.Action{
-			ID: "transactions", Label: kit.Msg("web.events.transactions"), Variant: kit.Ghost,
-			Href: "/transactions?event=" + url.QueryEscape(event.ID),
-		})
+	}
+	switch {
+	case page.CanEdit && event.Proposed > 0:
+		out.Actions = append(out.Actions, widgets.Action{ID: "choose", Variant: kit.Ghost, OnClick: choose, Label: kit.Fn(func(*rx.Track) string {
+			return i18n.Plural(ctx, "web.events.proposed", float64(event.Proposed), i18n.Int("count", event.Proposed))
+		})})
+	case event.Status != events.Upcoming || event.Transactions > 0:
+		out.Actions = append(out.Actions, widgets.Action{ID: "choose", Label: kit.Msg("web.events.payments"), Variant: kit.Ghost, OnClick: choose})
 	}
 	if page.CanEdit {
 		out.Actions = append(out.Actions, widgets.Action{ID: "edit", Label: kit.Msg("web.events.edit"), Variant: kit.Ghost, OnClick: edit})

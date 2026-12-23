@@ -46,11 +46,12 @@ func TestAnswerAndRows(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/events")
 	s.WaitFor("the answer", has(s, "Portugal has cost $125.50 so far."))
-	s.WaitFor("the row", has(s, "1 transaction"))
+	s.WaitFor("the row", has(s, "1 payment"))
 	if s.Title() != "Events" {
 		t.Errorf("title %q", s.Title())
 	}
-	if link := s.Find("link", "Transactions"); link == nil {
+	s.Press("button", "Payments")
+	if link := s.Find("link", "Show in Transactions"); link == nil {
 		t.Error("no way to the transactions")
 	} else if href, _ := link.Attr("href"); href != "/transactions?event=trip" {
 		t.Errorf("transactions link goes to %q", href)
@@ -126,7 +127,9 @@ func TestViewersOnlyLook(t *testing.T) {
 	s := open(t, app, api, "/events")
 	s.WaitFor("the note", has(s, "You can look at this page, but not change it."))
 	for _, button := range s.QueryAll("button") {
-		t.Errorf("a viewer is offered %q", button.Text())
+		if button.Text() != "Payments" {
+			t.Errorf("a viewer is offered %q", button.Text())
+		}
 	}
 }
 

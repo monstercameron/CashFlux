@@ -9,7 +9,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
-	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
@@ -21,36 +20,22 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// editor is the drawer that opens when the address names an event.
-func editor(ctx context.Context, rc *router.Context, area events.API, data *design.Data[events.Page]) h.Node {
-	id := rx.At(rc.Query, design.OpenKey)
-	return design.Drawer(ctx, design.DrawerOpts{
-		Key:   id,
-		Ready: data.Ready,
-		Close: func() { rc.SetQuery(design.OpenKey, "") },
-		Title: func(id string) kit.Text {
-			if id == design.OpenNew {
-				return kit.Msg("web.events.form.add")
-			}
-			return kit.Msg("web.events.form.edit")
-		},
-		Body: func(ctx context.Context, id string, close func()) h.Node {
-			return form(ctx, area, data.Peek(), id, close)
-		},
-	})
-}
-
-func form(ctx context.Context, area events.API, page events.Page, id string, close func()) h.Node {
-	count := rx.New(0)
+// form adds or changes an event. When payments on its days wait for an answer, choosing them comes next.
+func form(ctx context.Context, area events.API, page events.Page, id string, close func(), choose func(id string)) h.Node {
+	taken, waiting, asks := rx.New(0), rx.New(0), false
 	done := func(tagged events.Tagged, err error) (kernel.Receipt, error) {
-		count.Set(tagged.Transactions)
+		taken.Set(tagged.Transactions)
+		waiting.Set(tagged.Proposed)
 		return tagged.Receipt, err
 	}
+	added := events.Draft{ID: kernel.NewID(), FirstDay: page.Today}
 	o := design.EditorOpts[events.Draft]{
-		Initial: events.Draft{ID: kernel.NewID(), FirstDay: page.Today}, Fields: fields, Close: close,
-		SaveLabel: kit.Msg("web.events.form.save"), Saved: outcome(ctx, "web.events.added", count.Get),
+		Initial: added, Fields: fields, GiveUp: close,
+		SaveLabel: kit.Msg("web.events.form.save"), Saved: outcome(ctx, taken.Get, waiting.Get),
 		Save: func(ctx context.Context, draft events.Draft) (kernel.Receipt, error) {
-			return done(area.Add(ctx, draft))
+			tagged, err := area.Add(ctx, draft)
+			asks = err == nil && tagged.Proposed > 0
+			return done(tagged, err)
 		},
 	}
 	if id != design.OpenNew {
@@ -59,23 +44,37 @@ func form(ctx context.Context, area events.API, page events.Page, id string, clo
 			return design.Gone(ctx, close)
 		}
 		row := page.Events[i]
-		o.Initial, o.Saved = row.Draft, outcome(ctx, "web.events.saved", count.Get)
+		o.Initial, o.Saved = row.Draft, kit.Msg("web.events.saved")
 		o.Save = func(ctx context.Context, draft events.Draft) (kernel.Receipt, error) {
-			return done(area.Edit(ctx, events.Edit{Draft: draft, Stamp: row.Stamp}))
+			tagged, err := area.Edit(ctx, events.Edit{Draft: draft, Stamp: row.Stamp})
+			moved := !draft.FirstDay.Equal(row.FirstDay) || !draft.LastDay.Equal(row.LastDay)
+			asks = err == nil && moved && tagged.Proposed > 0
+			return done(tagged, err)
 		}
 		o.RemoveLabel, o.Removed = kit.Msg("web.events.form.remove"), kit.Msg("web.events.removed")
 		o.Remove = func(ctx context.Context) (kernel.Receipt, error) { return area.Remove(ctx, id) }
 	}
+	o.Close = func() {
+		if asks {
+			choose(o.Initial.ID)
+			return
+		}
+		close()
+	}
 	return design.Editor(ctx, o)
 }
 
-// outcome says what was saved and how many transactions came with it.
-func outcome(ctx context.Context, key string, count rx.Getter[int]) kit.Text {
+// outcome says what came with a new event, and what is still open.
+func outcome(ctx context.Context, taken, waiting rx.Getter[int]) kit.Text {
 	return kit.Fn(func(t *rx.Track) string {
-		if n := count(t); n > 0 {
-			return i18n.Plural(ctx, key, float64(n), i18n.Int("count", n))
+		count := taken(t)
+		switch {
+		case count > 0:
+			return i18n.Plural(ctx, "web.events.added", float64(count), i18n.Int("count", count))
+		case waiting(t) > 0:
+			return i18n.T(ctx, "web.events.added.choose")
 		}
-		return i18n.T(ctx, key+".none")
+		return i18n.T(ctx, "web.events.added.none")
 	})
 }
 
