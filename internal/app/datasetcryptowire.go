@@ -195,8 +195,15 @@ func hydrateFromPasscodeThen(passcode string, done func(error)) {
 	env, ok := cryptobox.Parse([]byte(pendingEnvelopeRaw))
 	if !ok {
 		app.Log().Error("encrypted dataset: envelope unreadable after verified passcode; quarantining ciphertext")
-		quarantinePendingEnvelope("The encrypted dataset envelope is unreadable after the passcode was verified.")
-		done(errors.New("legacy dataset envelope is unreadable"))
+		// Keep autosave blocked continuously while handing the unreadable bytes off
+		// the unlock callback stack before quarantine reads IndexedDB records.
+		raw := pendingEnvelopeRaw
+		pendingEnvelopeRaw = ""
+		quarantinePending = true
+		go func() {
+			quarantineDataset(raw, "The encrypted dataset envelope is unreadable after the passcode was verified.")
+			done(errors.New("legacy dataset envelope is unreadable"))
+		}()
 		return
 	}
 	decryptDataset(env, passcode, func(plain []byte, err error) {
