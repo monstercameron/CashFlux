@@ -221,7 +221,11 @@ for (const [way, look] of [["finger", phone], ["finger and large text", phone], 
     const press = async (control) => {
       await control.scrollIntoViewIfNeeded();
       if (way === "keys") {
-        await control.focus();
+        // An open menu follows the arrows, and Enter chooses the entry that they reached.
+        const there = () => control.evaluate((e) => e === document.activeElement);
+        if ((await control.getAttribute("role")) !== "menuitem") await control.focus();
+        for (let i = 0; i < 12 && !(await there()); i++) await page.keyboard.press("ArrowDown");
+        if (!(await there())) throw new Error("the arrows do not reach an entry of the menu");
         await page.keyboard.press("Enter");
       } else await control.tap();
       await settle(page);
@@ -234,6 +238,9 @@ for (const [way, look] of [["finger", phone], ["finger and large text", phone], 
     if (way.includes("large")) await large(page);
     await settle(page);
     await tile.waitFor();
+    // Its message lies over the middle of a phone at large text, where layout measures.
+    const message = page.locator("[data-toast-width] button").last();
+    if (await message.isVisible()) await press(message);
     await tile.scrollIntoViewIfNeeded();
     const text = await tile.innerText();
     if (!text.includes(made) || !/\$[\d,.]+/.test(text)) wrong.push(`the tile says ${text}`);
