@@ -5,7 +5,6 @@ package studio
 import (
 	"context"
 	"encoding/json"
-	"slices"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -165,29 +164,24 @@ func message(ctx context.Context, shown studio.Shown) *design.Sentence {
 	change := design.Figure("change", valueText(ctx, m.Change), design.Plain)
 	switch m.Kind {
 	case studio.Rose, studio.Fell:
-		if out = design.Say("web.studio.says."+string(m.Kind), change); m.Change.Kind == studio.Percent {
+		since, month := design.Word("since", design.Month(m.Since)), design.Word("month", design.Month(m.Day))
+		if out = design.Say("web.studio.says."+string(m.Kind), change, since, month); m.Change.Kind == studio.Percent {
 			// From 68% to 26% is 42 points, which nobody should read as 42%.
-			from, to := ends(shown.Points)
-			first, last := shortPercents(ctx, *from.Value, *to.Value)
-			out = design.Say("web.studio.says.went", design.Figure("from", first, design.Plain), design.Word("since", design.Month(from.Day)),
-				design.Figure("to", last, design.Plain), design.Word("month", design.Month(to.Day)))
+			first, last := shortPercents(ctx, m.From, m.Value)
+			out = design.Say("web.studio.says.went", design.Figure("from", first, design.Plain), since, design.Figure("to", last, design.Plain), month)
 		}
+	case studio.Same:
+		out = design.Say("web.studio.says.same", design.Word("since", design.Month(m.Since)), design.Word("month", design.Month(m.Day)), value)
 	case studio.Highest:
 		out = design.Say("web.studio.says.highest", design.Word("month", design.Month(m.Day)), value)
 	case studio.Leads:
 		out = design.Say("web.studio.says.leads", design.Word("name", m.Name), value)
-	case studio.Same, studio.Kept, studio.Overspent:
+	case studio.Kept, studio.Overspent:
 		out = design.Say("web.studio.says."+string(m.Kind), value)
 	default:
 		return nil
 	}
 	return &out
-}
-
-// ends are the first and the last month that could be worked out. A chart that rose or fell has both.
-func ends(points []studio.Point) (first, last studio.Point) {
-	known := slices.DeleteFunc(slices.Clone(points), func(p studio.Point) bool { return p.Value == nil })
-	return known[0], known[len(known)-1]
 }
 
 // wordsText is a text with its figures filled in, as plain text.

@@ -155,9 +155,10 @@ func (rate) Preview(context.Context, studio.Draft, studio.View) (studio.Shown, e
 	month := func(month time.Month, hundredths int64) studio.Point {
 		return studio.Point{Day: time.Date(2026, month+1, 0, 0, 0, 0, 0, time.UTC), Value: &studio.Value{Kind: studio.Percent, Hundredths: hundredths}}
 	}
+	first, last := month(time.January, 6853), month(time.March, 2584)
 	return studio.Shown{
-		Title: "Savings rate", Kind: studio.Chart, Points: []studio.Point{month(time.January, 6853), {Day: time.Date(2026, 2, 28, 0, 0, 0, 0, time.UTC)}, month(time.March, 2584)},
-		Says: studio.Message{Kind: studio.Fell, Change: studio.Value{Kind: studio.Percent, Hundredths: 4269}},
+		Title: "Savings rate", Kind: studio.Chart, Points: []studio.Point{first, {Day: time.Date(2026, 2, 28, 0, 0, 0, 0, time.UTC)}, last},
+		Says: studio.Message{Kind: studio.Fell, From: *first.Value, Value: *last.Value, Since: first.Day, Day: last.Day, Change: studio.Value{Kind: studio.Percent, Hundredths: 4269}},
 	}, nil
 }
 
@@ -165,4 +166,28 @@ func (rate) Preview(context.Context, studio.Draft, studio.View) (studio.Shown, e
 func TestPercentagesNameBothEnds(t *testing.T) {
 	s := open(t, rate{page.Example()}, "/studio?edit=months")
 	s.WaitFor("both ends", has(s, "From 69% in January 2026 to 26% in March 2026."))
+}
+
+// marked has a note with everything its text can be marked with.
+type marked struct{ studio.API }
+
+func (marked) Preview(context.Context, studio.Draft, studio.View) (studio.Shown, error) {
+	return studio.Shown{Title: "Note", Kind: studio.Note, Text: []studio.Block{
+		{Kind: studio.Paragraph, Words: []studio.Words{{Text: "Open since "}, {Text: "April", Strong: true}, {Text: "gladly", Stressed: true}}},
+		{Kind: studio.Quote, Words: []studio.Words{{Text: "Spend less."}}},
+	}}, nil
+}
+
+func TestMarkedWords(t *testing.T) {
+	s := open(t, marked{page.Example()}, "/studio?edit=months")
+	for tag, want := range map[string]string{"strong": "April", "em": "gladly", "blockquote": "Spend less."} {
+		s.WaitFor("the words in "+tag, func() bool {
+			for _, found := range s.QueryAll(tag) {
+				if found.Text() == want {
+					return true
+				}
+			}
+			return false
+		})
+	}
 }

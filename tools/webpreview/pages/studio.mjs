@@ -191,6 +191,8 @@ for (const [width, height] of [[360, 740], [768, 1024], [1280, 900]]) {
         await go(page, view.address);
         const text = await page.evaluate(() => document.body.innerText);
         if (/being rebuilt|records are made up/.test(text)) return "this is not the page on real records";
+        if (text.includes("**")) return "a note shows its marks";
+        if (view.name === "tiles" && text.includes("Nothing to show yet")) return "a tile of the example household is empty";
         return view.says.filter((want) => !text.includes(want)).map((want) => `it does not say "${want}"`).join("; ");
       });
       await step(page, `${at} the words fit`, () => misfits(page));

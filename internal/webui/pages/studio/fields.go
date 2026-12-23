@@ -48,7 +48,7 @@ func tileFields(ctx context.Context, model tileModel, form studio.Form) []tileFi
 	if draft.Kind != studio.Note && draft.Kind != studio.Picture && draft.Kind != studio.Table {
 		rare = append(rare, design.ChoiceInput(model, widgets.Field{Name: "time", Label: kit.Msg("web.studio.field.time"), Hidden: unless(model, hasTime)},
 			func(d studio.Draft) string { return string(d.Time) }, func(d *studio.Draft, v string) { d.Time = studio.Time(v) },
-			options("web.studio.time.", studio.OnPage, studio.ThisMonth, studio.LastMonth, studio.ThisYear)))
+			options("web.studio.time.", studio.OnPage, studio.ThisMonth, studio.LastMonth, studio.ThisYear, studio.AnyTime)))
 	}
 	var places []kit.Option
 	for _, place := range form.Places {
@@ -223,14 +223,14 @@ func chartFields(model tileModel, form studio.Form) []tileField {
 	return []tileField{
 		design.ChoiceInput(model, widgets.Field{Name: "chart.over", Label: kit.Msg("web.studio.field.over")},
 			func(d studio.Draft) string { return string(d.Chart.Over) }, func(d *studio.Draft, v string) { d.Chart.Over = studio.ChartKind(v) },
-			options("web.studio.over.", studio.NetWorth, studio.Flow, studio.Spending, studio.Shares, studio.OfFigure)),
+			options("web.studio.over.", studio.NetWorth, studio.Flow, studio.Spending, studio.Income, studio.Left, studio.Shares, studio.OfFigure)),
 		figureInput(model, widgets.Field{Name: "chart.formula", Label: kit.Msg("web.studio.field.figure"), Hidden: over(studio.OfFigure)}, form,
 			func(d studio.Draft) string { return d.Chart.Formula }, func(d *studio.Draft, v string) { d.Chart.Formula = v }),
-		design.ChoiceInput(model, widgets.Field{Name: "chart.categoryId", Label: kit.Msg("web.studio.field.category"), Hidden: over(studio.Spending)},
+		design.ChoiceInput(model, widgets.Field{Name: "chart.categoryId", Label: kit.Msg("web.studio.field.category"), Hidden: over(studio.Spending, studio.Income, studio.Left)},
 			func(d studio.Draft) string { return d.Chart.CategoryID }, func(d *studio.Draft, v string) { d.Chart.CategoryID = v }, choices("web.studio.any.category", model.Peek().Chart.CategoryID, form.Categories)),
-		design.ChoiceInput(model, widgets.Field{Name: "chart.tag", Label: kit.Msg("web.studio.field.tag"), Hidden: over(studio.Spending)},
+		design.ChoiceInput(model, widgets.Field{Name: "chart.tag", Label: kit.Msg("web.studio.field.tag"), Hidden: over(studio.Spending, studio.Income, studio.Left)},
 			func(d studio.Draft) string { return d.Chart.Tag }, func(d *studio.Draft, v string) { d.Chart.Tag = v }, words("web.studio.any.tag", form.Tags)),
-		design.ChoiceInput(model, widgets.Field{Name: "chart.months", Label: kit.Msg("web.studio.field.months"), Hidden: over(studio.NetWorth, studio.Flow, studio.Spending, studio.OfFigure)},
+		design.ChoiceInput(model, widgets.Field{Name: "chart.months", Label: kit.Msg("web.studio.field.months"), Hidden: over(studio.NetWorth, studio.Flow, studio.Spending, studio.Income, studio.Left, studio.OfFigure)},
 			func(d studio.Draft) string { return strconv.Itoa(d.Chart.Months) }, func(d *studio.Draft, v string) { d.Chart.Months, _ = strconv.Atoi(v) }, numbers("web.studio.months", 6, 12, 24)),
 	}
 }

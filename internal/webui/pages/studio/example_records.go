@@ -207,7 +207,6 @@ func showChart(out *studio.Shown, chart studio.ChartOf) {
 	if chart.Over == studio.NetWorth {
 		out.Link = studio.Link{Worth: true}
 		base, step = 128431055, -912500
-		out.Says = studio.Message{Kind: studio.Rose, Change: *dollars(21450000)}
 	}
 	for i := range chart.Months {
 		back := chart.Months - 1 - i
@@ -223,9 +222,11 @@ func showChart(out *studio.Shown, chart studio.ChartOf) {
 		}
 		out.Points = append(out.Points, point)
 	}
-	if out.Says.Kind == "" {
-		first := out.Points[0]
-		out.Says = studio.Message{Kind: studio.Highest, Day: first.Day, Value: *first.Value}
+	first, last := out.Points[0], out.Points[len(out.Points)-1]
+	out.Says = studio.Message{Kind: studio.Highest, Day: first.Day, Value: *first.Value}
+	if chart.Over == studio.NetWorth {
+		change := *dollars(last.Value.Money.Amount - first.Value.Money.Amount)
+		out.Says = studio.Message{Kind: studio.Rose, Since: first.Day, Day: last.Day, From: *first.Value, Value: *last.Value, Change: change}
 	}
 }
 

@@ -195,8 +195,11 @@ func note(ctx context.Context, blocks []studio.Block) h.Node {
 		}
 		list()
 		parts = append(parts, func(context.Context) h.Node {
-			if block.Kind == studio.Heading {
+			switch block.Kind {
+			case studio.Heading:
 				return h.H3(append([]h.Item{ds.Prose}, words...)...)
+			case studio.Quote:
+				return h.Blockquote(append([]h.Item{ds.Prose}, words...)...)
 			}
 			return h.P(append([]h.Item{ds.Prose}, words...)...)
 		})
@@ -215,6 +218,12 @@ func noteWords(ctx context.Context, words []studio.Words) []h.Item {
 			out[i] = kit.Link(ctx, kit.LinkOpts{Label: kit.Lit(word.Text), Href: word.Link, External: !strings.HasPrefix(word.Link, "/"), Inherit: true})
 		default:
 			out[i] = h.T(word.Text)
+			if word.Stressed {
+				out[i] = h.Em(out[i])
+			}
+			if word.Strong {
+				out[i] = h.Strong(out[i])
+			}
 		}
 	}
 	return out

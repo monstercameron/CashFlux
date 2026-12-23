@@ -96,7 +96,7 @@ func TestGallery(t *testing.T) {
 		"gone":       {"What it was about has been deleted."},
 		"nothing":    {"Nothing to show yet."},
 		"orders":     {"Orders 38"},
-		"worth":      {"Up $214,500"},
+		"worth":      {"Up $209,255 from January 2025 to December 2026."},
 	} {
 		for _, text := range want {
 			s.WaitFor(id+" to say "+text, func() bool {
@@ -345,7 +345,7 @@ func TestTilesShowWhatIsWrong(t *testing.T) {
 	for id, want := range map[string]string{
 		"gone": "What it was about has been deleted.", "broken": "It uses a figure that is gone.", "nothing": "Nothing to show yet.",
 		"trip-money": "spent so far, without CHF", "house": "40% of $120,000", "orders": "Orders 38", "large": "14 more are not shown", "where": "Rent is the largest part",
-		"months": "was the highest", "worth": "Up $214,500", "month": "26.1%",
+		"months": "was the highest", "worth": "Up $209,255 from January 2025 to December 2026.", "month": "26.1%",
 	} {
 		s := open(t, page.Example(), "/studio?edit="+id)
 		s.WaitFor(want+" on "+id, has(s, want))

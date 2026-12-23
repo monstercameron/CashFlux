@@ -68,6 +68,8 @@ var countCopy = map[string]string{
 	"web.studio.counts.worth":    "What you own without what you owe, at the end of each month and today.",
 	"web.studio.counts.flow":     "What came in and what was spent in each month. Transfers are left out, and refunds make spending smaller.",
 	"web.studio.counts.spending": "What was spent in each month. Transfers are left out, and refunds are taken off.",
+	"web.studio.counts.income":   "What came in, for each month. Transfers are left out.",
+	"web.studio.counts.left":     "What came in less what was spent, for each month. Transfers are left out.",
 	"web.studio.counts.shares":   "The spending of the time you chose: the five largest categories, and the others as one part.",
 }
 
