@@ -3,31 +3,46 @@
 package appstate
 
 import (
+	"cmp"
 	"encoding/json"
 	"maps"
+	"slices"
 
+	"github.com/monstercameron/CashFlux/internal/atrest"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
-// LeaveOut takes out of ds what belongs to this device, before it becomes a file or a copy: the key of
-// the AI service and the connection to a server. It reports whether there was something.
+// ownNames are saved values that belong to this device, besides those that should not be saved at all.
+var ownNames = []string{"cashflux:credvault", "cashflux:member-pins", "cashflux:applock", "cashflux:cred:openai"}
+
+// OfDevice reports whether the saved value with this name belongs to this device and not to the
+// household. It is in no file and in nothing that is synced, and none is taken from there.
+func OfDevice(name string) bool {
+	return slices.Contains(ownNames, name) || atrest.Classify(name) == atrest.ShouldNotPersist
+}
+
+// LeaveOut takes out of ds what belongs to this device, before it becomes a file or a copy: the AI
+// service and its key, the connection to a server and the values that OfDevice names. It reports
+// whether there was something.
 func LeaveOut(ds *store.Dataset) bool {
 	parts := ownParts{KV: ds.KV, SettingsKV: ds.SettingsKV}
-	parts.Settings.OpenAIKey = ds.Settings.OpenAIKey
+	parts.Settings.OpenAIKey, parts.Settings.OpenAIBaseURL = ds.Settings.OpenAIKey, ds.Settings.OpenAIBaseURL
 	had := parts.any()
 	leaveOut(ds)
 	return had
 }
 
 func leaveOut(ds *store.Dataset) {
-	ds.Settings.OpenAIKey = ""
+	ds.Settings.OpenAIKey, ds.Settings.OpenAIBaseURL = "", ""
+	ds.KV, ds.SettingsKV = withOwn(ds.KV, nil), withOwn(ds.SettingsKV, nil)
 	ds.KV = withPreferences(ds.KV, prefs.WithoutConnection(ds.KV[prefs.StorageKey]))
 	ds.SettingsKV = withPreferences(ds.SettingsKV, prefs.WithoutConnection(ds.SettingsKV[prefs.StorageKey]))
 }
 
 // keepOwn puts what belongs to this device into ds, which came from somewhere else, in place of what ds
-// has of it. So an import neither connects the device to a server nor signs it out.
+// has of it. So an import neither connects the device to a server nor signs it out, and the device asks
+// the AI service that it asked before.
 func (a *App) keepOwn(ds *store.Dataset) error {
 	here, err := a.store.Snapshot()
 	if err != nil {
@@ -38,14 +53,27 @@ func (a *App) keepOwn(ds *store.Dataset) error {
 }
 
 func keepOwnOf(ds *store.Dataset, here store.Dataset) {
-	ds.Settings.OpenAIKey = here.Settings.OpenAIKey
+	ds.Settings.OpenAIKey, ds.Settings.OpenAIBaseURL = here.Settings.OpenAIKey, here.Settings.OpenAIBaseURL
+	ds.KV, ds.SettingsKV = withOwn(ds.KV, here.KV), withOwn(ds.SettingsKV, here.SettingsKV)
 	// Older versions had the preferences among the other values. They only count when there are no newer.
-	own := here.SettingsKV[prefs.StorageKey]
-	if own == "" {
-		own = here.KV[prefs.StorageKey]
-	}
+	own := cmp.Or(here.SettingsKV[prefs.StorageKey], here.KV[prefs.StorageKey])
 	ds.KV = withPreferences(ds.KV, prefs.WithoutConnection(ds.KV[prefs.StorageKey]))
 	ds.SettingsKV = withPreferences(ds.SettingsKV, prefs.WithConnectionOf(ds.SettingsKV[prefs.StorageKey], own))
+}
+
+// withOwn returns values with those of the device as they are in here, in place of what values has.
+func withOwn(values, here map[string]string) map[string]string {
+	maps.DeleteFunc(values, func(name, _ string) bool { return OfDevice(name) })
+	for name, value := range here {
+		if !OfDevice(name) {
+			continue
+		}
+		if values == nil {
+			values = make(map[string]string)
+		}
+		values[name] = value
+	}
+	return values
 }
 
 // withPreferences returns values with these saved preferences, or without any when they are empty.
@@ -68,7 +96,8 @@ func withPreferences(values map[string]string, saved string) map[string]string {
 // ownParts are the places of a saved household in which something of the device can be.
 type ownParts struct {
 	Settings struct {
-		OpenAIKey string `json:"openAiKey"`
+		OpenAIKey     string `json:"openAiKey"`
+		OpenAIBaseURL string `json:"openAiBaseUrl"`
 	} `json:"settings"`
 	KV         map[string]string `json:"appState"`
 	SettingsKV map[string]string `json:"settingsState"`
@@ -80,12 +109,16 @@ func (p ownParts) any() bool {
 		if prefs.HasConnection(values[prefs.StorageKey]) {
 			return true
 		}
+		for name := range values {
+			if OfDevice(name) {
+				return true
+			}
+		}
 	}
-	return p.Settings.OpenAIKey != ""
+	return p.Settings.OpenAIKey != "" || p.Settings.OpenAIBaseURL != ""
 }
 
-// DatasetForFile returns a saved household as it may leave this device: without the key of the AI
-// service and without the connection to a server.
+// DatasetForFile returns a saved household as it may leave this device: without what LeaveOut takes out.
 func DatasetForFile(data []byte) ([]byte, error) {
 	var has struct{ ownParts }
 	if json.Unmarshal(data, &has) == nil && !has.any() {
@@ -103,7 +136,12 @@ func DatasetForFile(data []byte) ([]byte, error) {
 // preferences and in the household, which has the name dataset. What cannot be read is left out, because
 // nobody can say what is in it.
 func ValuesForFile(values map[string]string, dataset string) map[string]string {
-	out := maps.Clone(values)
+	out := make(map[string]string, len(values))
+	for name, value := range values {
+		if !OfDevice(name) {
+			out[name] = value
+		}
+	}
 	if saved, ok := out[prefs.StorageKey]; ok {
 		if out[prefs.StorageKey] = prefs.WithoutConnection(saved); out[prefs.StorageKey] == "" {
 			delete(out, prefs.StorageKey)

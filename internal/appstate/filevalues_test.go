@@ -207,6 +207,42 @@ func TestValuesForFileCleansTheHousehold(t *testing.T) {
 	}
 }
 
+// What belongs to this device stays out of an exported workspace, at each place where a version of the
+// app has kept it, and out of what is sent.
+func TestValuesOfTheDeviceStayOnIt(t *testing.T) {
+	const name, value = "cashflux:websearch-key", "made-up-search"
+	ds := store.EmptyDataset()
+	ds.KV, ds.SettingsKV = map[string]string{name: value}, map[string]string{name: value}
+	ds.Settings.OpenAIBaseURL = "https://ai.example.test"
+	data, err := store.Export(ds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle := map[string]string{"cashflux:dataset": string(data), name: value, "cashflux:theme": "dark"}
+	out, err := json.Marshal(ValuesForFile(bundle, "cashflux:dataset"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !LeaveOut(&ds) {
+		t.Error("the household was not marked as changed")
+	}
+	sent, err := store.Export(ds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for place, got := range map[string]string{"workspace": string(out), "sent": string(sent)} {
+		if strings.Contains(got, value) || strings.Contains(got, "ai.example.test") {
+			t.Errorf("%s: %s", place, got)
+		}
+	}
+	if !strings.Contains(string(out), "cashflux:theme") {
+		t.Errorf("the workspace has lost its theme: %s", out)
+	}
+	if bundle[name] != value {
+		t.Error("the workspace on this device was changed")
+	}
+}
+
 func TestValuesForFileBeforeUpload(t *testing.T) {
 	settings := map[string]string{
 		prefs.StorageKey:    `{"theme":"dark","serverUrl":"https://private.example","serverToken":"bearer-secret","serverCsrf":"csrf-secret"}`,

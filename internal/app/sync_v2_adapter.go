@@ -274,7 +274,7 @@ func (a v2LocalDatasetAdapter) ApplyRemoteChanges(changes []store.RecordChange) 
 	syncApplyPaused = true
 	defer func() { syncApplyPaused = false }()
 
-	if err := applyOthersChanges(app, func() error { return app.Store().ReplayChanges(changes) }); err != nil {
+	if err := applyOthersChanges(app, func() error { return app.SaveChangesOfOthers(changes) }); err != nil {
 		return err
 	}
 	if err := commitLiveAppliedCheckpoint(app, a.scope); err != nil {
@@ -537,6 +537,7 @@ func ensureV2Engine() (*syncengine.Engine, bool) {
 		DeviceID:         syncDeviceID(),
 		DeviceLabel:      "This browser",
 		NewID:            id.New,
+		ForOthers:        appstate.ChangesForOthers,
 		OnStatus:         publishV2SyncStatus,
 		PreserveConflict: preserveV2Conflict,
 		HasLocalDataset:  func() bool { return hadLocalDataset && !uistate.SampleActive() },

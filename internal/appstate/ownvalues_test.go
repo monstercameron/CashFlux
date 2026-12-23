@@ -15,8 +15,10 @@ func connection(host, code string) string {
 	return `{"theme":"dark","serverUrl":"https://` + host + `.example.test","serverToken":"` + code + `","serverCsrf":"csrf-` + code + `"}`
 }
 
-// connected returns a household with one account and this connection, at both places where a version of
-// the app has kept it.
+const searchKey = "cashflux:websearch-key"
+
+// connected returns a household with this connection and other values of a device, at both places where
+// a version of the app has kept them. All of them end with code.
 func connected(t *testing.T, host, code string) (*App, store.Dataset) {
 	t.Helper()
 	a, err := New(nil, false)
@@ -25,8 +27,9 @@ func connected(t *testing.T, host, code string) (*App, store.Dataset) {
 	}
 	ds := store.EmptyDataset()
 	ds.Settings.OpenAIKey = "key-" + code
-	ds.KV = map[string]string{prefs.StorageKey: connection(host, code)}
-	ds.SettingsKV = map[string]string{prefs.StorageKey: connection(host, code), "cashflux:language": "en"}
+	ds.Settings.OpenAIBaseURL = "https://ai-" + host + ".example.test"
+	ds.KV = map[string]string{prefs.StorageKey: connection(host, code), searchKey: "search-" + code, "cashflux:credvault": "vault-" + code}
+	ds.SettingsKV = map[string]string{prefs.StorageKey: connection(host, code), searchKey: "search-" + code, "cashflux:language": "en"}
 	if err := a.Store().Load(ds); err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +72,7 @@ func TestNoFileHasTheConnection(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 			continue
 		}
-		for _, secret := range []string{"made-up-code", "money.example.test"} {
+		for _, secret := range []string{"made-up-code", "money.example.test", searchKey} {
 			if bytes.Contains(data, []byte(secret)) {
 				t.Errorf("%s has %q in it", name, secret)
 			}
@@ -80,6 +83,16 @@ func TestNoFileHasTheConnection(t *testing.T) {
 	}
 	if got := preferencesOf(t, a); got.ServerToken != "made-up-code" {
 		t.Errorf("an export has disconnected the device: %+v", got)
+	}
+	// What the device saves for itself has all of it, except the key of the AI service.
+	own, err := a.ExportJSONRedacted()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{`"serverToken\":\"made-up-code`, "search-made-up-code", "vault-made-up-code", "ai-money.example.test"} {
+		if !bytes.Contains(own, []byte(value)) {
+			t.Errorf("the device has not saved %s for itself", value)
+		}
 	}
 }
 
@@ -121,8 +134,11 @@ func TestAnImportKeepsTheConnectionOfTheDevice(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if raw, err := store.Export(now); err != nil || bytes.Contains(raw, []byte("their-code")) {
-			t.Errorf("%s: the other code is on the device now, %v", name, err)
+		if raw, err := store.Export(now); err != nil || bytes.Contains(raw, []byte("their-code")) || bytes.Contains(raw, []byte("theirs.example.test")) {
+			t.Errorf("%s: something of the other device is on this one now, %v", name, err)
+		}
+		if now.KV[searchKey] != "search-my-code" || now.SettingsKV[searchKey] != "search-my-code" || now.KV["cashflux:credvault"] != "vault-my-code" || now.Settings.OpenAIBaseURL != "https://ai-mine.example.test" {
+			t.Errorf("%s: the device has lost values of its own: %v %v", name, now.KV, now.SettingsKV)
 		}
 
 		fresh, err := New(nil, false)
@@ -131,6 +147,9 @@ func TestAnImportKeepsTheConnectionOfTheDevice(t *testing.T) {
 		}
 		if err := load(fresh); err != nil {
 			t.Fatalf("%s: %v", name, err)
+		}
+		if data, err := fresh.ExportJSONRedacted(); err != nil || bytes.Contains(data, []byte("their-code")) || bytes.Contains(data, []byte("theirs.example.test")) {
+			t.Errorf("%s: a new device has something of the other one, %v", name, err)
 		}
 		if got := preferencesOf(t, fresh); got.ServerURL != "" || got.ServerToken != "" || got.Theme != prefs.ThemeDark {
 			t.Errorf("%s on a new device: %+v", name, got)
