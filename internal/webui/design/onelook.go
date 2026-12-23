@@ -41,6 +41,11 @@ func oneLook() []css.GlobalRule {
 		// words hangs out.
 		css.Global(css.LayerWhen, `[data-open] > :is(h2, h3, h4, h5, h6) + div`, css.Decls("margin-inline-end: calc(-1 * var(--fw-space-2xs))")),
 
+		// With large letters the words of a notice go below its sign and use the edges, so that no amount
+		// is divided.
+		css.Global(css.LayerWhen, "[data-notice]", css.Container(slimList, css.Decls("flex-wrap: wrap; gap: var(--fw-space-2xs); padding-inline: var(--fw-space-sm)"))),
+		css.Global(css.LayerWhen, "[data-notice] > div", css.Container(slimList, css.Decls("flex: 1 1 100%"))),
+
 		// Something that opens. The browser draws a triangle for one widget, and another one has a
 		// triangle that points down while it is closed (monstercameron/GoWebFrameWidgets#281).
 		css.Global(css.LayerWhen, "details > summary", css.Decls("display: flex; align-items: center; gap: var(--fw-space-2xs)")),

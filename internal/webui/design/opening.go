@@ -63,7 +63,7 @@ var (
 			css.Media("(hover: hover)", css.Hover(css.Decls("color: var(--fw-blue); text-decoration-color: currentColor"))), ds.FocusRing, ds.Touch())
 	}}
 	attentionStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("overflow: hidden; margin: 0; padding: 0; list-style: none; background: var(--fw-surface); border: var(--fw-line-subtle); border-radius: var(--fw-radius-md)"))
+		return css.Style(css.Decls("container-type: inline-size; overflow: hidden; margin: 0; padding: 0; list-style: none; background: var(--fw-surface); border: var(--fw-line-subtle); border-radius: var(--fw-radius-md)"))
 	}}
 	// The button goes below the text only where the two do not fit on a line. The list cuts off the
 	// line above the first one.
