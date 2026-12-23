@@ -101,3 +101,8 @@ One part per need. Where two designs name the same thing differently, this is th
 | Words and frames | `RateText`, `Decimal`, `Months`, `Percent`, `Bytes`, `Moment`, `Clock`, `ShortMonth`, `ValueText`, `Written`, `OpeningPart`, `Beside`, `Topics` (index beside sections, in `PageOpts`), `PageOpts.Step`, `SettingList`, `NewSaved`, `ConfirmName`, `Shortcuts`, `PickFiles`, `FileView`, `DownloadFile` (also Reports' `Download`), `Print`, `Workbench` |
 
 A part gets the signature the design proposes. Where two differ, take the smaller one that serves both. Text pages use `h.P(ds.Prose, …)`; there is no `design.Prose`.
+## 7. Port rules decided by the owner (2026-12-23)
+
+- **Random numbers in kernel tests:** `_test.go` files under `internal/kernel` may import `math/rand/v2` (enforced by `tools/kernelgate`). Shipping kernel code may not, the older `math/rand` remains disallowed, and no other entry in the gate import list changes. Tests use a fixed seed or print the seed on failure so every failure can be repeated.
+- **Combining changes on sync (#752):** on the port branch, devices combine their changes when they sync instead of letting an established device overrule the others. When two devices changed the same entry without knowing of each other, both copies are kept and the person decides, as #752 describes.
+- **Screen-reader verification (#797):** a page issue may close when its automated checks are green and its manual screen-reader steps are recorded in `PHONE_CHECKLIST.md` ("steps in the checklist; tried by a person before release"). One full manual pass with a real screen reader across all pages blocks release under #797. Real-phone testing is not covered by this rule and still requires physical devices.
