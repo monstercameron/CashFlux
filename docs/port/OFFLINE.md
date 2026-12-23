@@ -48,6 +48,10 @@ middle one):
 A browser keeps the compiled program only for an answer that came from the server. Packed, it compiled
 everything again each time, and what it kept grew from 106 to 445 MB. So the program is stored as it came.
 
+The finished worker with the real program (run 51220108199, 261.5 MB): Home, Budgets, Transactions and a page
+somebody made themselves start with the server switched off, each in a new process of the browser. The heading is
+there after 1.8 s, and after 7.4 s with the page four times slower. The store takes 280 MB and the compiled program 51 MB.
+
 ## The first start, and memory
 
 Measured by the owner of Accounts, also on GitHub with four processors and Chromium, on `/accounts` with the
