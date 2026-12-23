@@ -18,7 +18,7 @@ import (
 
 var sizes = map[int]design.TileSize{dashboard.Small: design.TileSmall, dashboard.Half: design.TileHalf, dashboard.Full: design.TileFull}
 
-// describe returns how a tile is drawn, nil for one this page does not know.
+// describe returns how a standard tile is drawn, nil for any other.
 func describe(id string) func(*home, context.Context) design.Tile {
 	return map[string]func(*home, context.Context) design.Tile{
 		dashboard.TileAccounts:  (*home).accountsTile,
@@ -43,7 +43,7 @@ func (p *home) tiles(context.Context) h.Node {
 		return design.Board(ctx, design.BoardOpts{
 			Label: kit.Msg("web.dashboard.board"), Tiles: p.placed, OnAdd: func() { p.open(openTiles) },
 			Tile: func(ctx context.Context, id string) design.Tile {
-				tile := describe(id)(p, ctx)
+				tile := p.drawn(p.data.Peek(), id)(ctx)
 				if tile.Failed == nil {
 					tile.Failed = design.Field(p.data, func(s sheet) error { return s.Tiles.Failed[id] })
 					tile.Retry = p.data.Reload
@@ -61,10 +61,10 @@ func (p *home) placed(t *rx.Track) []design.Placed {
 	changes, _ := p.changes.Get(t)
 	var out []design.Placed
 	for _, tile := range s.board.Tiles {
-		if s.board.Hidden.IsHidden(tile.ID) || describe(tile.ID) == nil || tile.ID == dashboard.TileChanges && len(changes.Items) == 0 {
+		if s.board.Hidden.IsHidden(tile.ID) || p.drawn(s, tile.ID) == nil || tile.ID == dashboard.TileChanges && len(changes.Items) == 0 {
 			continue
 		}
-		out = append(out, design.Placed{ID: tile.ID, Size: sizes[tile.ColSpan]})
+		out = append(out, design.Placed{ID: tile.ID, Size: s.size(tile.ID, tile.ColSpan)})
 	}
 	return out
 }

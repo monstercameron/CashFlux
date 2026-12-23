@@ -102,7 +102,8 @@ Tiles one can add:
 | **Cash ahead** `forecast`, half | You will have about **$4,900** in 30 days. | `Descriptions`: today, in 30, 60 and 90 days | Planning |
 | **Money health** `health`, half | Your money health is **78** out of 100. | `Rows`, the three factors that cost the most | Health |
 | **Worth checking** `findings`, half | 2 things look unusual. | `Rows` of findings: possible duplicates, unusual amounts, missing payments | Assistant |
-| **Pinned views** `view:…`, small; **tiles from Studio**, any width | **$412** in 9 transactions; theirs | inside the same frame, from `do.CustomTile` | the view; theirs |
+| **Pinned views**, any width (`Page.Own` with `Pinned`; ids are `us:…`) | You spent **$412** in 9 transactions. The words follow `Answer.Case` | the days it is about; what the sum leaves out. From `do.Views.SavedAnswers`, read apart from the page. A view that is gone says so and offers "Delete tile" (`UnpinView`) | These transactions → `/transactions?saved=<view id>` |
+| **Tiles from Studio**, the widths in `Page.Own` | theirs | theirs, inside the same frame, from `do.CustomTile` with the chosen member. When `OwnFailed` is set, each says that it could not be worked out | "Change in Studio" in the drawer "Tiles" |
 
 Ready-made sets, in a `widgets.Menu`; picking one replaces the tiles at once, says so and offers Undo: **Standard** (the seven above), **Payday** (bills, budgets, goals, accounts, forecast), **Month end** (month, breakdown, budgets, cashflow, worth), **Paying off debt** (bills, accounts, month, forecast, worth), **Goals** (goals, forecast, todo, worth).
 
@@ -161,7 +162,7 @@ Keys start with `web.dashboard.` unless the row says otherwise. Plural forms are
 - `Arranger.Move(id, neighbourID)` takes the neighbour's place. `Own` tiles are deleted, the others only taken off; both offer Undo.
 - Not in the kit yet: `func PlotValue(m money.Money) float64`, for charts only. `charts.Bar` in "Money in and out" needs it.
 
-**Wiring** in `pages.go`: `type Commands struct { CompleteTask func(context.Context, string) (kernel.Receipt, error); LoadSample func(context.Context) error; CustomTile func(context.Context, string) design.Tile }`, from `host.Tasks`, the setup area and Studio. The bell in the shell needs the number of unread notifications.
+**Wiring** in `pages.go`: `type Commands struct { CompleteTask func(context.Context, string) (kernel.Receipt, error); LoadSample func(context.Context) error; Views Views; CustomTile func(ctx context.Context, memberID, tileID string) design.Tile }`, from `host.Tasks`, the setup area and Studio. The bell in the shell needs the number of unread notifications.
 
 **`internal/kernel/dashboard`**, most important first. New kinds, states and levels are constants of this package:
 ```go

@@ -2,7 +2,7 @@
 
 // Package dashboard is Home, the page that says what can be spent and what needs somebody. page.go
 // holds the page, answer.go its first sentence, cash.go the picture of it, needs.go and late.go what
-// deserves a look, welcome.go the first view of a new person, setup.go the first steps, board.go the tiles, drawers.go what opens beside them, and copy.go the wording.
+// deserves a look, welcome.go the first view of a new person, setup.go the first steps, board.go the tiles, own.go those of the household, drawers.go what opens beside them, and copy.go the wording.
 package dashboard
 
 import (
@@ -29,6 +29,10 @@ import (
 type Commands struct {
 	Tasks Tasks
 	Start Start
+	// Views and CustomTile are for the tiles that a household put on Home itself. Without them those are
+	// left out.
+	Views      Views
+	CustomTile func(ctx context.Context, memberID, tileID string) design.Tile
 }
 
 // Tasks does to-dos.
@@ -43,6 +47,7 @@ type home struct {
 	rc      *router.Context
 	data    *design.Data[sheet]
 	changes *design.Data[dashboard.Changes]
+	views   *design.Data[pinned]
 	do      *design.Command
 }
 
@@ -63,7 +68,7 @@ func New(area dashboard.API, others Commands) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		p := &home{area: area, others: others, rc: rc, do: design.NewCommand(ctx)}
 		p.data = design.ReadBy(ctx, func(t *rx.Track) string { return rc.Query(t, design.MemberKey) }, p.read)
-		p.changes = p.readChanges(ctx)
+		p.changes, p.views = p.readChanges(ctx), p.readViews(ctx)
 		// On a phone the bar at the bottom has this button.
 		phone := observers.MatchMedia(ctx, ds.BelowMD)
 		return h.Fragment(

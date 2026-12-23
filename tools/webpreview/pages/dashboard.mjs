@@ -211,6 +211,53 @@ await step("a to-do is done, and Undo brings it back", phone, async (page) => {
   await page.getByLabel(name, { exact: true }).first().waitFor();
 });
 
+// A tile that somebody makes in Studio shows on Home and is arranged there like the others. Loading a page
+// would forget it, so the way from Studio to Home is a link.
+const made = "Money for each day";
+const large = (page) => page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+for (const [way, look] of [["finger", phone], ["finger and large text", phone], ["keys", desk]]) {
+  await step(`a tile from Studio by ${way}`, look, async (page) => {
+    const wrong = [], tile = page.locator("main li[data-tile^='us:']"), sheet = page.locator("[role=dialog]").first();
+    const press = async (control) => {
+      await control.scrollIntoViewIfNeeded();
+      if (way === "keys") {
+        await control.focus();
+        await page.keyboard.press("Enter");
+      } else await control.tap();
+      await settle(page);
+    };
+    const picture = async (name) => { if (dir) await page.screenshot({ path: join(dir, `dashboard-own-${name}-${way}.png`.replaceAll(" ", "-")) }); };
+    await page.getByLabel("Title", { exact: false }).first().fill(made);
+    await press(page.getByRole("button", { name: "Save tile" }));
+    await press(page.locator("a[href='/']:visible").first());
+    await page.waitForSelector('[data-showpiece="cash"]');
+    if (way.includes("large")) await large(page);
+    await settle(page);
+    await tile.waitFor();
+    await tile.scrollIntoViewIfNeeded();
+    const text = await tile.innerText();
+    if (!text.includes(made) || !/\$[\d,.]+/.test(text)) wrong.push(`the tile says ${text}`);
+    wrong.push(...await layout(page));
+    await tile.scrollIntoViewIfNeeded();
+    await picture("tile");
+
+    await press(page.getByRole("main").getByRole("button", { name: /^More/ }).first());
+    await press(page.getByRole("menuitem", { name: "Arrange tiles" }));
+    await sheet.waitFor();
+    const menu = sheet.getByRole("button", { name: `More for ${made}` });
+    await menu.scrollIntoViewIfNeeded();
+    wrong.push(...await layout(page));
+    await press(menu);
+    for (const entry of ["Change in Studio", "Take off"]) if (!(await page.getByRole("menuitem", { name: entry }).count())) wrong.push(`the menu has no "${entry}"`);
+    await picture("menu");
+    await press(page.getByRole("menuitem", { name: "Take off" }));
+    await tile.waitFor({ state: "detached" });
+    await press(sheet.getByRole("button", { name: `Add ${made}` }));
+    await tile.waitFor({ state: "attached" });
+    return wrong;
+  }, "/studio?edit=new&from=daily&on=home", "text=Save tile");
+}
+
 // moving lists what is animated after another day of the cash is chosen, with how long it takes.
 const moving = async (page) => {
   await cash(page).focus();

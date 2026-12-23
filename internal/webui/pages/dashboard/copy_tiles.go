@@ -5,6 +5,22 @@ package dashboard
 import "github.com/monstercameron/GoWebFrameWerks/i18n"
 
 var tileMessages = map[string]string{
+	"web.dashboard.own.title":       "A tile from Studio",
+	"web.dashboard.own.change":      "Change in Studio",
+	"web.dashboard.own.broken":      "CashFlux cannot show this tile. What is stored of it may be damaged.",
+	"web.dashboard.view.open":       "These transactions",
+	"web.dashboard.view.none":       "No transactions match right now.",
+	"web.dashboard.view.gone":       "This saved view was deleted in Transactions.",
+	"web.dashboard.view.holds":      "The account holds {balance}. In this time {in} went in and {out} went out.",
+	"web.dashboard.view.owes":       "You owe {balance} on this account. In this time {in} went in and {out} went out.",
+	"web.dashboard.view.parts":      "Of split payments, only the matching parts are counted.",
+	"web.dashboard.view.days.now":   "{month} so far",
+	"web.dashboard.view.days.month": "{month}",
+	"web.dashboard.view.days.range": "{from} to {to}",
+	"web.dashboard.view.days.day":   "{to}",
+	"web.dashboard.view.days.until": "Until {to}",
+	"web.dashboard.view.days.all":   "All time",
+
 	"web.dashboard.changes.name":     "Since your last visit",
 	"web.dashboard.changes.title":    "Since {day}",
 	"web.dashboard.changes.up":       "Your net worth is up {amount}.",
@@ -117,6 +133,15 @@ var tileMessages = map[string]string{
 }
 
 var tilePlurals = map[string]i18n.PluralForms{
+	"web.dashboard.view.out":        {One: "You spent {spent} in {number} transaction.", Other: "You spent {spent} in {number} transactions."},
+	"web.dashboard.view.in":         {One: "{in} came in with {number} transaction.", Other: "{in} came in with {number} transactions."},
+	"web.dashboard.view.both":       {One: "You spent {spent} and {in} came in, in {number} transaction.", Other: "You spent {spent} and {in} came in, in {number} transactions."},
+	"web.dashboard.view.back":       {One: "More came back than you spent, {back} in {number} transaction.", Other: "More came back than you spent, {back} in {number} transactions."},
+	"web.dashboard.view.moved":      {One: "You moved {moved} between your own accounts, in {number} transaction.", Other: "You moved {moved} between your own accounts, in {number} transactions."},
+	"web.dashboard.view.flow":       {One: "{in} went in and {out} went out, in {number} transaction.", Other: "{in} went in and {out} went out, in {number} transactions."},
+	"web.dashboard.view.found":      {One: "{number} transaction matches.", Other: "{number} transactions match."},
+	"web.dashboard.view.left":       {One: "{number} of them is left out of your reports and not counted.", Other: "{number} of them are left out of your reports and not counted."},
+	"web.dashboard.view.later":      {One: "{number} of them is dated later and not counted yet.", Other: "{number} of them are dated later and not counted yet."},
 	"web.dashboard.bills.says":      {One: "{count} bill, {amount}, until {day}.", Other: "{count} bills, {amount} in all, until {day}."},
 	"web.dashboard.bills.after":     {One: "After the late ones: {count} bill, {amount}, until {day}.", Other: "After the late ones: {count} bills, {amount} in all, until {day}."},
 	"web.dashboard.budgets.one":     {One: "{budget} is {amount} over. The other one is on track.", Other: "{budget} is {amount} over. The other {count} are on track."},
