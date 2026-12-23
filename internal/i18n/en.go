@@ -12,7 +12,7 @@ var english = Catalog{
 	"a11y.skipToContent": "Skip to content",
 	// Local-first trust line (C289 / R34-trust) — the privacy differentiator, surfaced
 	// in the rail footer so it's always visible, not buried in the admin console.
-	"trust.localFooter":  "Private — your data stays on this device.",
+	"trust.localFooter":  "Your data stays on this device by default.",
 	"a11y.accentColor":   "Accent color",
 	"household.title":    "Your household",
 	"household.settings": "Settings",
@@ -1748,9 +1748,9 @@ var english = Catalog{
 	"settings.aiTitle":            "AI (OpenAI · bring your own key)",
 	"settings.aiEnable":           "Enable AI features",
 	"settings.aiKeyPlaceholder":   "OpenAI API key (sk-…)",
-	"settings.aiKeyTrust":         "Your key is stored only on this device and used to call OpenAI directly from your browser — it never passes through CashFlux servers.",
+	"settings.aiKeyTrust":         "Your API key stays on this device, is encrypted when App Lock is on, and is not included in exports or sync. CashFlux sends it directly to the AI provider you configured when you use an AI feature.",
 	"settings.aiKeyExplainer":     "Powers assistant chat, insights, and receipt reading. Bring your own OpenAI key (platform.openai.com/api-keys) — you pay OpenAI directly per use; CashFlux never charges for AI.",
-	"settings.aiNoKey":            "AI features stay off until you add a key. Your key is stored on this device and only sent to OpenAI when you ask.",
+	"settings.aiNoKey":            "AI features stay off until you add a key or connect a server AI proxy. A key added here stays on this device and is sent only to your configured AI provider when you use an AI feature.",
 	"settings.rememberKey":        "Remember my key on this device",
 	"settings.rememberKeyNote":    "Off by default: your key is kept only for this session. Turn on to keep it in this browser's encrypted storage across reloads.",
 	"settings.backendTitle":       "Cloud & server",
@@ -1768,7 +1768,7 @@ var english = Catalog{
 
 	// C304: frame the section as the subscription/connection surface, not raw infra.
 	"settings.cloudSectionIntro":   "Connect CashFlux Cloud for sync, automatic encrypted backups, and bundled AI across your devices — or point to your own self-hosted server. The rest of the app stays free and local either way.",
-	"settings.cloudDataDisclosure": "When sync is on, your encrypted financial data (accounts, transactions, budgets, and more) is sent to the server you configure. When sync is off, everything stays on this device — nothing is transmitted.",
+	"settings.cloudDataDisclosure": "When sync is on, your encrypted financial data (accounts, transactions, budgets, and more) is sent to the server you configure. While sync is off, only AI features can send financial data.",
 	// C300: persistent price teaser shown near the Cloud heading so the plan cost is
 	// discoverable in Settings without waiting for the one-shot UpgradeSheet. %s = plan price.
 	"settings.cloudPricingTeaser": "Cloud is an optional add-on — free for 14 days, then %s. The rest of the app stays free and local.",
@@ -1845,7 +1845,7 @@ var english = Catalog{
 	"settings.removeKey":         "Remove server key",
 	"settings.serverKeyFailed":   "Couldn't store the key: %s",
 	"settings.cloudPlanTitle":    "CashFlux Cloud",
-	"settings.cloudPlanNote":     "Sync and the server AI proxy use your configured backend. Checkout opens Stripe; local data stays on this device.",
+	"settings.cloudPlanNote":     "Sync and the server AI proxy use your configured backend. Checkout opens Stripe or PayPal; turning on sync uploads an encrypted copy while keeping your local copy on this device.",
 	"settings.cloudPlanBilling":  "Cloud billing interval",
 	"settings.cloudPriceAnnual":  "$34.99/year",
 	"settings.cloudPriceMonthly": "$3.99/month",
@@ -2057,8 +2057,8 @@ var english = Catalog{
 	"statementimport.noneFound":        "No transactions found in that statement.",
 	"statementimport.needsKey":         "Statement import uses your own OpenAI key — add one in Settings → AI, then try again.",
 	"statementimport.saveDoc":          "Keep a copy in this browser",
-	"statementimport.saveDocHint":      "Save the PDF under Your files, so you can find this statement later. It stays on this device.",
-	"statementimport.privacy":          "Your statement is sent only to OpenAI to read it. CashFlux keeps a copy only if you tick “Keep a copy in this browser” — and then it stays on this device.",
+	"statementimport.saveDocHint":      "Save the PDF under Your files, so you can find this statement later. It stays on this device unless Cloud sync is on.",
+	"statementimport.privacy":          "Your statement is sent to your configured AI provider (or server AI proxy) to read it. CashFlux keeps a copy only if you tick “Keep a copy in this browser” — it stays on this device unless Cloud sync is on.",
 	"transactions.rowActions":          "Transaction actions",
 	"txnlink.title":                    "Link this payment",
 	"txnlink.modeLabel":                "Link to",
@@ -2214,7 +2214,7 @@ var english = Catalog{
 
 	// Accounts screen
 	"accounts.addTitle":               "Add an account",
-	"accounts.firstRunHint":           "Add your first account to start tracking money — a checking account, savings, credit card, or cash. Everything stays on this device.",
+	"accounts.firstRunHint":           "Add your first account to start tracking money — a checking account, savings, credit card, or cash. Everything stays on this device by default.",
 	"accounts.currency":               "Currency",
 	"accounts.useOtherCurrency":       "Use a different currency",
 	"accounts.openingBalance":         "Opening balance",
@@ -3582,8 +3582,8 @@ var english = Catalog{
 
 	// Help / About card (C293) — plain-English identity + privacy context for the
 	// What's new card so it goes beyond a bare version + changelog link.
-	"help.aboutTagline": "CashFlux is a local-first, household-aware budgeting app. Track spending, set budgets and goals, and see where your money goes — all without sending anything to a server.",
-	"help.aboutPrivacy": "Your data is stored on this device and never uploaded or shared. See the privacy section in Help → Your privacy for details.",
+	"help.aboutTagline": "CashFlux is a local-first, household-aware budgeting app. Track spending, set budgets and goals, and see where your money goes on this device.",
+	"help.aboutPrivacy": "CashFlux keeps your data on this device. It leaves the device only when you turn on Cloud sync or use an AI feature, and then only what that feature needs. See Help → Your privacy for details.",
 
 	// Support & feedback card (C325) — in-app contact / bug-report / feedback path
 	// so users always have a way to reach the project without leaving the app.

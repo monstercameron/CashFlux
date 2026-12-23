@@ -25,12 +25,12 @@ func Items() []FAQItem {
 	src := []FAQItem{
 		{
 			Question: "Where is my data stored?",
-			Answer:   "Everything is saved locally on this device in an encrypted in-browser database. Nothing is sent anywhere unless you explicitly enable Cloud Sync or an AI feature.",
+			Answer:   "CashFlux keeps your data on this device in an in-browser database, which you can encrypt at rest with an App Lock passcode. It leaves the device only when you turn on Cloud sync or use an AI feature, and then only what that feature needs.",
 			Keywords: []string{"storage", "local", "device", "database", "where", "save", "offline", "local-first"},
 		},
 		{
 			Question: "Does CashFlux share my financial data with anyone?",
-			Answer:   "No. CashFlux is local-first: your data never leaves your device unless you turn on Cloud Sync (which you opt into) or use an AI feature that contacts an external API (like the OpenAI assistant, which requires your own key).",
+			Answer:   "CashFlux keeps your data on this device. It leaves the device only when you turn on Cloud sync or use an AI feature (using your configured AI provider or sync server's AI proxy), and then only what that feature needs.",
 			Keywords: []string{"privacy", "share", "data", "cloud", "sync", "ai", "openai", "send", "third-party", "security"},
 		},
 		{
@@ -50,12 +50,12 @@ func Items() []FAQItem {
 		},
 		{
 			Question: "What does Cloud Sync do, and does it cost anything?",
-			Answer:   "Cloud Sync keeps your CashFlux data in sync across multiple devices through Anthropic's hosted relay. It is part of the paid plan. Your free plan keeps data local only. When enabled, data is encrypted before leaving your device.",
+			Answer:   "Cloud sync is optional and off by default. When turned on, it sends an encrypted copy of your household data over HTTPS to the CashFlux server you choose — either your own self-hosted server or hosted CashFlux Cloud. Your data stays on this device when sync is off.",
 			Keywords: []string{"cloud", "sync", "multi-device", "devices", "paid", "plan", "subscription", "cost", "price", "encrypted"},
 		},
 		{
 			Question: "How do I use the AI assistant?",
-			Answer:   "CashFlux uses a bring-your-own-key (BYOK) model: go to Settings → AI and paste your OpenAI API key. Once set, open the Insights screen and type a question — the assistant has read-only access to your aggregated data and cannot move money. Without a key, you can still use the free built-in Q&A for common questions.",
+			Answer:   "Go to Settings → AI to connect an AI provider with your own API key (such as OpenAI) or use your sync server's AI proxy. Then open the Assistant screen and ask a question — you can choose Aggregates only or Full detail before sending, and any proposed change requires your approval. Without AI, built-in on-device answers still work.",
 			Keywords: []string{"ai", "assistant", "openai", "key", "byok", "api", "insights", "chat", "question", "gpt"},
 		},
 		{

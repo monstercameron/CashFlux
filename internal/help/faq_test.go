@@ -165,3 +165,19 @@ func TestFilterDoesNotMutateInput(t *testing.T) {
 		}
 	}
 }
+
+func TestFAQPrivacyCopyMatchesAppBehavior(t *testing.T) {
+	forbidden := []string{
+		"Anthropic's hosted relay",
+		"in an encrypted in-browser database",
+		"read-only access to your aggregated data",
+		"never uploaded or shared",
+	}
+	for _, item := range Items() {
+		for _, bad := range forbidden {
+			if strings.Contains(item.Answer, bad) {
+				t.Errorf("FAQ %q still contains outdated claim %q: %s", item.Question, bad, item.Answer)
+			}
+		}
+	}
+}

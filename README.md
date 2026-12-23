@@ -12,7 +12,7 @@
 [![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)](./TODOS.md)
 
 **A local-first, household-aware budgeting suite written in pure Go and compiled to WebAssembly.**  
-Your accounts, transactions, budgets, goals, forecasts, bills, and reports run entirely inside your browser tab on an in-tab SQLite database — no account required, no server required, no data leaving your device.
+Your accounts, transactions, budgets, goals, forecasts, bills, and reports run inside your browser tab on an in-tab SQLite database — no account or server required. Your data stays on this device by default, and leaves only when you turn on Cloud sync or use an AI feature.
 
 - **Try it live:** **[monstercameron.github.io/CashFlux](https://monstercameron.github.io/CashFlux/)** — deploys from `main`. Click **Load sample data** to explore immediately.
 - **Read the case study:** **[earlcameron.com/projects/cashflux](https://www.earlcameron.com/projects/cashflux)** — architecture, trade-offs, and honest status.
