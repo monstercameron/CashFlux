@@ -395,5 +395,5 @@ func TestAMinimumPaymentThatIsBehind(t *testing.T) {
 	f = setUp(10, part, domain.Transaction{ID: "rest", Date: day(3, 17), Amount: usd(1500)})
 	same(t, "paid late", forecast(t, f, day(4, 9)).Events)
 	all := with(t, f, func(b dues.Book) ([]dues.Due, error) { return b.Between(day(3, 1), day(4, 9)) })
-	same(t, "paid late, listed", all, "03-10 The card unconfirmed -2500")
+	same(t, "paid late, listed", all, "03-10 The card settled -2500")
 }

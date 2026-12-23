@@ -216,7 +216,8 @@ func reopen(tx *kernel.Tx) error {
 
 // goBack returns the next due date of an item to one whose match is gone, when it had already moved
 // on. It only does so within reach of matching and when everything after it is dealt with, so that
-// nothing long past is booked anew.
+// nothing long past is booked anew. It also goes back to one that is marked, because the mark can still be
+// taken back.
 func goBack(tx *kernel.Tx, known dates, link domain.TxnLink) error {
 	item, exists, err := kernel.Get(tx, kernel.Recurring, link.RecurringID)
 	if err != nil || !exists {
@@ -228,7 +229,10 @@ func goBack(tx *kernel.Tx, known dates, link domain.TxnLink) error {
 	if !due.Before(item.NextDue) || due.Before(earliest) || len(item.DueDates(due, due)) == 0 {
 		return nil
 	}
-	if done, err := known.dealtWith(item.ID, due); err != nil || done {
+	if _, again := known.Matched[billmatch.Key(item.ID, due)]; again {
+		return nil
+	}
+	if booked, err := known.Booked(item.ID, due); err != nil || booked {
 		return err
 	}
 	back := item.DueOn(due)

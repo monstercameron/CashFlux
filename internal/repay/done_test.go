@@ -134,6 +134,77 @@ func TestTheItemOfADebt(t *testing.T) {
 	}
 }
 
+// A payment that came more than five days after the due date was late, and pays it all the same until the
+// next due date comes.
+func TestALatePaymentPaysItsDueDate(t *testing.T) {
+	due := time.Date(2026, 10, 22, 0, 0, 0, 0, time.UTC)
+	card := domain.Account{ID: "card", Class: domain.ClassLiability, Type: domain.TypeCreditCard, Currency: "USD", DueDayOfMonth: 22, MinPayment: money.New(220_00, "USD"), OpeningBalance: money.New(-900_00, "USD")}
+	in := func(days int, amount int64) domain.Transaction {
+		return domain.Transaction{ID: string(rune('a' + days)), AccountID: "card", TransferAccountID: "checking", Date: due.AddDate(0, 0, days), Amount: money.New(amount, "USD")}
+	}
+	for name, c := range map[string]struct {
+		rows []domain.Transaction
+		done bool
+		rest int64
+	}{
+		"six days after":                {[]domain.Transaction{in(6, 220_00)}, true, 0},
+		"the day before the next":       {[]domain.Transaction{in(30, 220_00)}, true, 0},
+		"on the next due date":          {[]domain.Transaction{in(31, 220_00)}, false, 220_00},
+		"a part on time, the rest late": {[]domain.Transaction{in(0, 100_00), in(12, 120_00)}, true, 0},
+		"a part, late":                  {[]domain.Transaction{in(12, 100_00)}, false, 120_00},
+	} {
+		h := household(due.AddDate(0, 0, 45), -900_00, nil, c.rows, nil, card)
+		if done, err := h.Done(card, due); err != nil || done != c.done {
+			t.Errorf("%s: %v, %v", name, done, err)
+		}
+		if c.done {
+			continue
+		}
+		if rest, err := h.Rest(bills.Bill{AccountID: "card", Amount: money.New(220_00, "USD"), DueDate: due}); err != nil || rest.Amount != c.rest {
+			t.Errorf("%s: %v is left, %v, want %d", name, rest, err, c.rest)
+		}
+	}
+}
+
+// The app books the payment of a loan by itself. Once somebody has undone a booking, the app leaves that due
+// date alone (#779), and a payment made in another way pays it.
+func TestABookingThatWasTakenBack(t *testing.T) {
+	due := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
+	loan := domain.Account{ID: "loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", DueDayOfMonth: 22, MinPayment: money.New(220_00, "USD"), OpeningBalance: money.New(-900_00, "USD")}
+	item := domain.Recurring{ID: "x", Label: "x", AccountID: "checking", Amount: money.New(-220_00, "USD"), Cadence: domain.CadenceMonthly, NextDue: due, Autopost: true}
+	bill := bills.Bill{AccountID: "recurring:x", AnchorAccountID: "loan", Amount: money.New(220_00, "USD"), DueDate: due}
+	paid := func(amount int64) Household {
+		rows := []domain.Transaction{{ID: "t", AccountID: "loan", TransferAccountID: "savings", Date: due.AddDate(0, 0, 3), Amount: money.New(amount, "USD")}}
+		return household(due.AddDate(0, 0, 5), -900_00, nil, rows, []domain.Recurring{item}, loan)
+	}
+	broken := errors.New("unreadable")
+	for name, c := range map[string]struct {
+		amount int64
+		back   func(string, time.Time) (bool, error)
+		done   bool
+		rest   int64
+		err    error
+	}{
+		"nobody can say":             {220_00, nil, false, 220_00, nil},
+		"it will be booked":          {220_00, func(string, time.Time) (bool, error) { return false, nil }, false, 220_00, nil},
+		"taken back, paid":           {220_00, func(id string, on time.Time) (bool, error) { return id == "x" && on.Equal(due), nil }, true, 0, nil},
+		"taken back, a part is paid": {100_00, func(string, time.Time) (bool, error) { return true, nil }, false, 120_00, nil},
+		"the history is unreadable":  {220_00, func(string, time.Time) (bool, error) { return false, broken }, false, 0, broken},
+	} {
+		h := paid(c.amount)
+		h.TakenBack = c.back
+		if done, err := h.Settled("recurring:x", due); !errors.Is(err, c.err) || done != c.done {
+			t.Errorf("%s: %v, %v", name, done, err)
+		}
+		if c.done {
+			continue
+		}
+		if rest, err := h.Rest(bill); !errors.Is(err, c.err) || err == nil && rest.Amount != c.rest {
+			t.Errorf("%s: %v is left, %v, want %d", name, rest, err, c.rest)
+		}
+	}
+}
+
 // What is left of a bill of $220.00 due on December 22.
 func TestTheRestOfAPayment(t *testing.T) {
 	due := time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)

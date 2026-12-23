@@ -30,6 +30,9 @@ type Household struct {
 	// Dealt says whether somebody marked a due date, a transaction was matched to it, or the app has
 	// booked it. It knows nothing about the payments that are found here.
 	Dealt bills.Settled
+	// TakenBack says whether somebody undid the booking of a due date of an item. The app does not book it
+	// again (#779), so it is paid like one that it never books. Without it no booking was undone.
+	TakenBack func(itemID string, due time.Time) (bool, error)
 }
 
 // Payments returns the payments of a debt. What somebody marked as paid in Bills counts, for the bill
@@ -55,8 +58,11 @@ func (h Household) dealt(account domain.Account, due time.Time) (bool, error) {
 // Done reports whether nothing is left to pay for a due date of a debt. A payment that the app is going
 // to book by itself is done when it is booked: an earlier one does not keep the app from booking it.
 func (h Household) Done(account domain.Account, due time.Time) (bool, error) {
-	if h.booksItself(account, due) {
-		return h.dealt(account, due)
+	if done, err := h.dealt(account, due); err != nil || done {
+		return done, err
+	}
+	if books, err := h.booksItself(account, due); err != nil || books {
+		return false, err
 	}
 	payments, err := h.Payments(account)
 	if err != nil {
@@ -65,9 +71,17 @@ func (h Household) Done(account domain.Account, due time.Time) (bool, error) {
 	return payments.Done(due)
 }
 
-func (h Household) booksItself(account domain.Account, due time.Time) bool {
+// booksItself reports whether the app is going to book a due date that is not dealt with.
+func (h Household) booksItself(account domain.Account, due time.Time) (bool, error) {
 	item, ok := h.Item(account)
-	return ok && item.Autopost && item.AccountID != "" && !due.Before(dateutil.CalendarDayUTC(item.NextDue))
+	if !ok || !item.Autopost || item.AccountID == "" || due.Before(dateutil.CalendarDayUTC(item.NextDue)) {
+		return false, nil
+	}
+	if h.TakenBack == nil {
+		return true, nil
+	}
+	back, err := h.TakenBack(item.ID, due)
+	return !back, err
 }
 
 // Settled reports whether nothing is left to do about a due date of a bill, as Dealt does, and for the
@@ -88,20 +102,23 @@ func (h Household) Settled(billID string, due time.Time) (bool, error) {
 // from today on is not above what pays everything off. It is a bills.Rest.
 func (h Household) Rest(bill bills.Bill) (money.Money, error) {
 	account, ok := h.debt(cmp.Or(bill.AnchorAccountID, bill.AccountID))
-	if !ok || h.booksItself(account, bill.Named()) {
+	if !ok {
 		return bill.Amount, nil
+	}
+	if books, err := h.booksItself(account, bill.Named()); err != nil || books {
+		return bill.Amount, err
 	}
 	payments, err := h.Payments(account)
 	if err != nil {
 		return money.Money{}, err
 	}
-	found, err := payments.On(bill.Named())
+	paid, err := payments.paidFor(bill.Named())
 	if err != nil {
 		return money.Money{}, err
 	}
 	rest := bill.Amount
-	if found.Amount > 0 && found.Amount < rest.Amount {
-		rest.Amount -= found.Amount
+	if paid > 0 && paid < rest.Amount {
+		rest.Amount -= paid
 	}
 	if !payments.known || payments.owed <= 0 || !bills.NextDue(account.DueDayOfMonth, payments.today).Equal(dateutil.CalendarDayUTC(bill.Named())) {
 		return rest, nil
