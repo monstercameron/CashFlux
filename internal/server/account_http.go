@@ -74,6 +74,21 @@ func authorizedAccountRequest(w http.ResponseWriter, r *http.Request, cfg Config
 	return user, true
 }
 
+// accountInUse reports whether an account may do more than look at itself. It has answered the request
+// when the account is suspended.
+func accountInUse(w http.ResponseWriter, store *Store, userID string) bool {
+	suspended, err := store.IsUserSuspended(userID)
+	if err != nil {
+		writeErrorJSON(w, ErrorReasonInternal, "suspension check failed")
+		return false
+	}
+	if suspended {
+		writeErrorJSON(w, ErrorReasonPermissionDenied, "account is suspended")
+		return false
+	}
+	return true
+}
+
 func timeNowUTC() time.Time {
 	return time.Now().UTC()
 }
