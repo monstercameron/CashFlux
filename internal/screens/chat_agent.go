@@ -263,7 +263,7 @@ func buildChatTools(app *appstate.App, base string, rates currency.Rates, tier a
 	tools = append(tools, agToolsFinance(app, base, rates, currentScope...)...)
 	tools = append(tools, agToolsGoalWrites(app, base, rates)...)
 	tools = append(tools, agToolsTransactionWrites(app)...)
-	tools = append(tools, agToolsFormula(app, base, rates)...)
+	tools = append(tools, agToolsFormula(app, base, rates, tier)...)
 	tools = append(tools, agToolsAccountWrites(app)...)
 	tools = append(tools, agToolsCreation(app, base, rates)...)
 	tools = append(tools, agToolsBasicCreation(app)...)

@@ -531,3 +531,120 @@ func TestAssistantFormulaCorruptedConfigsNeverFallBackAfterWarmCache(t *testing.
 		})
 	}
 }
+
+func TestAssistantFormulaAggregatesOnlyExcludesEntityCustomFieldAndUserMolecules(t *testing.T) {
+	when := assistantFormulaTestClock(t)
+	app := primaryTodoNotificationsApp(t)
+	if err := app.PutAccount(domain.Account{
+		ID: "acct-secret", Name: "Secret Vault", Currency: "USD",
+		Class: domain.ClassAsset, Type: domain.TypeChecking,
+		OpeningBalance: money.New(777700, "USD"),
+		OwnerID:        domain.GroupOwnerID, Scope: domain.ScopeShared,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.PutCategory(domain.Category{
+		ID: "cat-dining", Name: "Dining", Kind: domain.KindExpense,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.PutBudget(domain.Budget{
+		ID: "bud-secret", Name: "Secret Dining", CategoryID: "cat-dining", Period: domain.PeriodMonthly,
+		Limit: money.New(50000, "USD"), OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.PutGoal(domain.Goal{
+		ID: "goal-secret", Name: "Secret House", TargetAmount: money.New(2500000, "USD"),
+		OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Store().PutCustomFieldDef(customfields.Def{
+		ID: "cf-secret", EntityType: "transaction", Key: "secret_score", Label: "Secret Score", Type: customfields.TypeNumber,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.PutTransaction(domain.Transaction{
+		ID: "t-secret", AccountID: "acct-secret", Desc: "Secret Charge", Date: when,
+		Amount: money.New(-4200, "USD"), Custom: map[string]any{"secret_score": 99.0},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Store().PutMolecule(domain.Molecule{
+		Name: "secret_custom_metric", Formula: "income + 1", Doc: "User-defined secret metric",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Discover the per-record and custom-field names that Full detail exposes.
+	fullMetrics := assistantFormulaTestReadPage(t, app, assistantFormulaPageArgs{Filter: "secret", IncludeValues: true})
+	var forbiddenNames []string
+	for _, m := range fullMetrics.Metrics {
+		forbiddenNames = append(forbiddenNames, m.Name)
+	}
+	if len(forbiddenNames) == 0 {
+		t.Fatal("expected Full detail formula catalog to include seeded entity, custom-field, and custom-molecule metrics")
+	}
+
+	// Build tools through buildChatTools at Aggregates-only tier.
+	var listTool, evalTool chatTool
+	for _, tool := range buildChatTools(app, "USD", currency.Rates{Base: "USD"}, aicontext.TierAggregatesOnly) {
+		switch tool.spec.Function.Name {
+		case "list_formula_metrics":
+			listTool = tool
+		case "evaluate_formula":
+			evalTool = tool
+		}
+	}
+	if listTool.run == nil || evalTool.run == nil {
+		t.Fatal("expected list_formula_metrics and evaluate_formula in Aggregates-only tool set")
+	}
+
+	// Page through the entire Aggregates-only catalog and confirm no entity, custom-field, or user molecule leaks.
+	seenIncome := false
+	offset := 0
+	snapshot := ""
+	for {
+		raw, err := json.Marshal(assistantFormulaPageArgs{IncludeValues: true, Offset: offset, Limit: 100, Snapshot: snapshot})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var page assistantFormulaTestPage
+		out := listTool.run(raw)
+		if err := json.Unmarshal([]byte(out), &page); err != nil || page.Error != "" {
+			t.Fatalf("Aggregates-only list_formula_metrics failed: %s (%v)", out, err)
+		}
+		snapshot = page.Snapshot
+		for _, m := range page.Metrics {
+			if m.Kind == "entity" || m.Kind == "custom_field" {
+				t.Errorf("Aggregates-only catalog exposed %s metric %q", m.Kind, m.Name)
+			}
+			if strings.Contains(strings.ToLower(m.Name+" "+m.Label+" "+m.Doc+" "+m.Formula), "secret") {
+				t.Errorf("Aggregates-only catalog leaked private name in metric %+v", m)
+			}
+			if m.Name == "income" {
+				seenIncome = true
+			}
+		}
+		if page.NextOffset == nil {
+			break
+		}
+		offset = *page.NextOffset
+	}
+	if !seenIncome {
+		t.Error("Aggregates-only formula catalog dropped built-in aggregate metric income")
+	}
+
+	// Aggregate expressions still evaluate; every entity, custom-field, and custom-molecule name fails.
+	if out := evalTool.run(json.RawMessage(`{"expression":"income"}`)); !strings.Contains(out, `"available":true`) {
+		t.Fatalf("Aggregates-only evaluate_formula failed for built-in income: %s", out)
+	}
+	for _, name := range forbiddenNames {
+		arg, _ := json.Marshal(map[string]string{"expression": name})
+		out := evalTool.run(arg)
+		if strings.Contains(out, `"available":true`) {
+			t.Errorf("Aggregates-only evaluate_formula evaluated restricted variable %q: %s", name, out)
+		}
+	}
+}
