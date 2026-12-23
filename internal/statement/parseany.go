@@ -3,6 +3,7 @@
 package statement
 
 import (
+	"archive/zip"
 	"bytes"
 	"fmt"
 	"io"
@@ -105,40 +106,24 @@ func parseZipFormat(data []byte, decimals int) ([]Row, error) {
 	}
 }
 
-// sniffZip scans the local-file-header chain of a ZIP archive to detect
-// whether it contains XLSX (entries under xl/) or DOCX (entries under word/).
-// It does not use archive/zip so it adds no import overhead over what is
-// already present; any malformed header silently ends the scan.
+// sniffZip inspects the ZIP central directory to detect whether data contains
+// XLSX (entries under xl/) or DOCX (entries under word/). Reading the central
+// directory handles archives written with streaming data descriptors (bit 3,
+// where local file headers carry compressed size 0).
 func sniffZip(data []byte) (isXLSX, isDocx bool) {
-	rest := data
-	for len(rest) >= 30 {
-		if !bytes.HasPrefix(rest, []byte("PK\x03\x04")) {
-			break
-		}
-		fnLen := int(rest[26]) | int(rest[27])<<8
-		exLen := int(rest[28]) | int(rest[29])<<8
-		headerLen := 30 + fnLen + exLen
-		if len(rest) < headerLen {
-			break
-		}
-		name := string(rest[30 : 30+fnLen])
-		if strings.HasPrefix(name, "xl/") {
-			isXLSX = true
-			return
-		}
-		if strings.HasPrefix(name, "word/") {
-			isDocx = true
-			return
-		}
-		// Advance past this entry (header + compressed data).
-		compSize := int(rest[18]) | int(rest[19])<<8 | int(rest[20])<<16 | int(rest[21])<<24
-		next := headerLen + compSize
-		if next <= 0 || next >= len(rest) {
-			break
-		}
-		rest = rest[next:]
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil || len(zr.File) > 1_000 {
+		return false, false
 	}
-	return
+	for _, f := range zr.File {
+		if strings.HasPrefix(f.Name, "xl/") {
+			return true, false
+		}
+		if strings.HasPrefix(f.Name, "word/") {
+			return false, true
+		}
+	}
+	return false, false
 }
 
 // parsePDF extracts text from a PDF and feeds it through the delimited parser.
