@@ -72,14 +72,12 @@ func focusOn(rows []Row) (*Focus, error) {
 		}
 	}
 	focus := Focus{ID: pick.ID, Name: pick.Name, Status: pick.Status, FirstDay: pick.FirstDay, Amount: pick.Net, Gained: pick.Net.Amount.Amount > 0}
-	if !focus.Gained {
-		cost, err := pick.Net.Amount.NegChecked()
-		if err != nil {
-			return nil, err
-		}
-		focus.Amount.Amount = cost
+	if focus.Gained {
+		return &focus, nil
 	}
-	return &focus, nil
+	var err error
+	focus.Amount, err = costOf(pick.Net)
+	return &focus, err
 }
 
 func (b *books) row(event domain.Event, today time.Time) (Row, error) {

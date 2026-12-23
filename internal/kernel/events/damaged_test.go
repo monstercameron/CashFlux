@@ -46,6 +46,8 @@ func TestADamagedRecordIsAnError(t *testing.T) {
 			fails("Choosing", err)
 			_, err = api.Cost(t.Context(), []string{"first-day"})
 			fails("Cost", err)
+			_, err = api.Course(t.Context(), "trip")
+			fails("Course", err)
 			if table == "settings" {
 				return // what belongs to an event does not depend on them
 			}

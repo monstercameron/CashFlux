@@ -32,6 +32,8 @@ type API interface {
 	// returned it: load Choosing again then. A payment that is in both lists, or that Choosing does not
 	// return, is kernel.ErrInvalid.
 	Choose(ctx context.Context, choice Choice) (Tagged, error)
+	// Course returns what an event cost day by day.
+	Course(ctx context.Context, eventID string) (Course, error)
 	// Cost adds up payments while the person is choosing them, as Row.Net does.
 	Cost(ctx context.Context, transactionIDs []string) (kernel.Total, error)
 	// Remove deletes an event and untags its transactions, which stay in the ledger.
@@ -131,6 +133,26 @@ const (
 	// WhyDays is nothing but the day.
 	WhyDays Why = "days"
 )
+
+// Course is what an event cost over time. The last Total is the cost that Row and Focus show, with the
+// opposite sign of Row.Net.
+type Course struct {
+	// FirstDay and LastDay are the days to draw: those of the event, and those of payments that were
+	// taken from other days. An event without a last day goes until today.
+	FirstDay, LastDay time.Time
+	// Days is every day from FirstDay to LastDay. In a course of more than ten years, which is most
+	// likely a mistyped year, it is the days with a payment only.
+	Days []CourseDay
+}
+
+// CourseDay is one day of an event.
+type CourseDay struct {
+	Day      time.Time
+	Payments int
+	// Cost is what the day cost, and Total what the event cost up to its end, both in the base currency
+	// and negative when more came back than went out. Each names the currencies it has to leave out.
+	Cost, Total kernel.Total
+}
 
 // Page is what the events page shows.
 type Page struct {
