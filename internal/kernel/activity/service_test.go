@@ -275,6 +275,16 @@ func TestSources(t *testing.T) {
 			t.Errorf("%q belongs to the member: %v", tt.kind, !tt.by.You)
 		}
 	}
+	// The app moves the surplus of a month when it starts. Whoever opened it did not do that.
+	receipt, err := f.Do(t.Context(), kernel.Command{Name: "accounts.monthly-sweep", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.Put(tx, kernel.Transactions, shopping("sweep", "Monthly extra", -100))
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.change(receipt.EntryID).Change; got.Source != activity.ByItself || got.By != (activity.Person{}) {
+		t.Errorf("the monthly transfer is by %+v, %q", got.By, got.Source)
+	}
 	upkeep := through("", kernel.Automatic, "bill")
 	if got := f.change(f.undo(upkeep)).Change; got.Source != activity.ByHand || got.By != you {
 		t.Errorf("undoing upkeep is by %+v, %q", got.By, got.Source)

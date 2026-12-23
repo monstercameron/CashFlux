@@ -172,6 +172,10 @@ func (h *household) signed(actor string) Person {
 // importCommand books a file that a person looked through.
 const importCommand = "documents.add"
 
+// monthly are the transfers that the app makes once a month when it starts, with the rights of whoever
+// opened it.
+var monthly = map[string]bool{"accounts.monthly-sweep": true, "accounts.monthly-round-up": true}
+
 // source says how a change came about. Earlier versions wrote it where the member's name goes.
 func source(e entry) Source {
 	switch kernel.CauseKind(e.Cause) {
@@ -190,7 +194,7 @@ func source(e entry) Source {
 	if e.Command == importCommand {
 		return ByImport
 	}
-	if kernel.AccessOf(e, kernel.Actor{}) == kernel.Automatic {
+	if monthly[e.Command] || kernel.AccessOf(e, kernel.Actor{}) == kernel.Automatic {
 		return ByItself
 	}
 	switch strings.ToLower(e.Actor) {
