@@ -457,9 +457,10 @@ func scheduleCommittedDatasetPush(snapshot history.Snapshot, generation string, 
 	committedPushJob++
 	job := committedPushJob
 	workspace := recordWorkspace()
-	owner, server := signedInUserID(), currentDatasetServerID()
-	current := func() bool {
-		return job == committedPushJob && !suspendAutosave && !syncApplyPaused && recordWorkspace() == workspace && datasetMyGen == generation && signedInUserID() == owner && currentDatasetServerID() == server
+	owner := signedInUserID()
+	serverURL := normalizedDatasetServerURL(uistate.LoadPrefs().Normalize().ServerURL)
+	inMemoryCurrent := func() bool {
+		return job == committedPushJob && !suspendAutosave && !syncApplyPaused && recordWorkspace() == workspace && datasetMyGen == generation && signedInUserID() == owner && normalizedDatasetServerURL(uistate.LoadPrefs().Normalize().ServerURL) == serverURL
 	}
 	time.AfterFunc(10*time.Millisecond, func() {
 		defer func() {
@@ -469,6 +470,13 @@ func scheduleCommittedDatasetPush(snapshot history.Snapshot, generation string, 
 				}
 			}
 		}()
+		if !inMemoryCurrent() {
+			return
+		}
+		server := currentDatasetServerID()
+		current := func() bool {
+			return inMemoryCurrent() && currentDatasetServerID() == server
+		}
 		if !current() {
 			return
 		}
