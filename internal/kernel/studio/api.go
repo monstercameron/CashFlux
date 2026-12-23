@@ -129,6 +129,10 @@ const (
 	DoubtOrder DoubtKind = tiles.DoubtOrder
 	// DoubtChart is something charts no longer show. The tile shows net worth.
 	DoubtChart DoubtKind = tiles.DoubtChart
+	// DoubtAccount is a tile that was about one account, whose name is Was. It counts every account now.
+	DoubtAccount DoubtKind = tiles.DoubtAccount
+	// DoubtSetting is a setting that tiles no longer have, whose name is Was. The tile does without it.
+	DoubtSetting DoubtKind = tiles.DoubtSetting
 )
 
 // Doubt is one thing that a tile of an earlier version may show otherwise than before. Was is how it was

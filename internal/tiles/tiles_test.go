@@ -17,6 +17,7 @@ import (
 var names = Names{
 	Categories: []domain.Category{{ID: "c1", Name: "Dining out"}, {ID: "Dining out", Name: "Odd"}, {ID: "c2", Name: "Fuel"}, {ID: "c3", Name: "Pay", Kind: domain.KindIncome}},
 	Artifacts:  []domain.Artifact{{ID: "photo", Name: "The garden"}},
+	Accounts:   []domain.Account{{ID: "a", Name: "Joint"}},
 }
 
 func TestTheRecordKeepsEverything(t *testing.T) {
@@ -115,9 +116,9 @@ func TestTilesOfTheDesigner(t *testing.T) {
 		"by name":       {spec(domain.KindList, records("accounts", domain.Transform{Kind: domain.TransformSort, Arg: "name"}, domain.Transform{Kind: domain.TransformLimit})), 3, Tile{Kind: Records, Width: Half, List: List{Of: Accounts, Order: "name", Rows: 5}}},
 		"no such order": {spec(domain.KindList, records("strange", domain.Transform{Kind: domain.TransformSort, Arg: "desc"})), 2, Tile{Kind: Records, Time: AnyTime, Width: Half, List: List{Of: Transactions, Rows: 5}, Doubts: []Doubt{{DoubtRecords, "strange"}, {DoubtOrder, "desc"}}}},
 		"with a condition": {spec(domain.KindList, records("transactions", domain.Transform{Kind: domain.TransformFilter, Arg: "type != expense"})), 2, Tile{Kind: Stepped, Time: AnyTime, Width: Half, Steps: []Step{
-			{ID: "s0", Kind: Take, Of: Transactions}, {ID: "k", Kind: Keep, Column: "kind", Test: "isNot", Value: "spending"}, {ID: "s", Kind: Show, As: Records}}}},
+			{ID: "s0", Kind: Take, Of: Transactions}, {ID: "k", Kind: Keep, Column: "kind", Test: "isNot", Value: "spending"}, {ID: "s", Kind: Show, As: Records, List: List{Rows: 5}}}}},
 		"at risk": {spec(domain.KindList, records("budgets", domain.Transform{Kind: domain.TransformFilter, Arg: "atrisk"}, domain.Transform{Kind: domain.TransformFilter, Arg: "nonsense"})), 2, Tile{Kind: Stepped, Width: Half, Steps: []Step{
-			{ID: "s0", Kind: Take, Of: Budgets}, {ID: "k", Kind: Keep, Column: "used", Test: "more", Value: "79"}, {ID: "s", Kind: Show, As: Records}}, Doubts: []Doubt{{DoubtCondition, "nonsense"}}}},
+			{ID: "s0", Kind: Take, Of: Budgets}, {ID: "k", Kind: Keep, Column: "used", Test: "more", Value: "79"}, {ID: "s", Kind: Show, As: Records, List: List{Rows: 5}}}, Doubts: []Doubt{{DoubtCondition, "nonsense"}}}},
 		"net worth":         {spec(domain.KindChart, series("", "", "", 0)), 2, Tile{Kind: Charted, Width: Half, Chart: Chart{Over: OverWorth, Months: 6}}},
 		"in and out":        {spec(domain.KindChart, series("cashflow", "", "", 9)), 2, Tile{Kind: Charted, Width: Half, Chart: Chart{Over: OverFlow, Months: 9}}},
 		"a formula":         {spec(domain.KindChart, series("formula", "", "income - expense", 13)), 2, Tile{Kind: Charted, Width: Half, Chart: Chart{Over: OverFigure, Formula: "income - expense", Months: 13}}},
@@ -212,6 +213,71 @@ func TestWidgetsOfPages(t *testing.T) {
 		if _, ok := FromWidget("pw:1", unknown, 1, names); ok {
 			t.Errorf("%+v, which nobody can show, became a tile", unknown)
 		}
+	}
+}
+
+// TestSettingsOfOldParts holds that a part of the old dashboard keeps the settings it had on a page, or
+// that there is a doubt about each that no tile has. Without it a net worth with a formula of the
+// household's own showed the standard one, and nothing said so.
+func TestSettingsOfOldParts(t *testing.T) {
+	figure := func(formula, shown string) Tile {
+		return Tile{Kind: Figure, Width: Small, Lines: []Line{{Formula: formula, Shown: shown}}}
+	}
+	list := func(of string, rows int) Tile {
+		return Tile{Kind: Records, Width: Half, List: List{Of: of, Rows: rows}}
+	}
+	recent := list(Transactions, 6)
+	recent.Time = AnyTime
+	chart := func(over string, months int) Tile {
+		return Tile{Kind: Charted, Width: Half, Chart: Chart{Over: over, Months: months}}
+	}
+	ordered := list(Tasks, 3)
+	ordered.List.Order = "name"
+	ofOne := list(Bills, 5)
+	ofOne.List.AccountID = "a"
+	doubted := func(t Tile, doubts ...Doubt) Tile {
+		t.Doubts = doubts
+		return t
+	}
+	for name, c := range map[string]struct {
+		part   string
+		config widgetcfg.Config
+		want   Tile
+	}{
+		"own formula":       {"kpi-networth", widgetcfg.Config{"formula": "assets - 1000", "format": "number"}, figure("assets - 1000", AsNumber)},
+		"own share":         {"kpi-income", widgetcfg.Config{"formula": "savings_rate", "format": "percent"}, figure("savings_rate", AsPercent)},
+		"own savings rate":  {"savings", widgetcfg.Config{"formula": "income / 2", "target": "40", "showBar": "false"}, figure("income / 2", AsPercent)},
+		"standard savings":  {"savings", nil, figure("savings_rate", AsPercent)},
+		"standard rows":     {"recent", nil, recent},
+		"standard accounts": {"accounts", nil, list(Accounts, 6)},
+		"standard to-dos":   {"todo", nil, list(Tasks, 3)},
+		"more rows than is": {"budgets", widgetcfg.Config{"count": "500"}, list(Budgets, 20)},
+		"months":            {"trend", widgetcfg.Config{"months": "24", "showXAxis": "false"}, chart(OverWorth, 24)},
+		"by name":           {"todo", widgetcfg.Config{"sort": "az"}, ordered},
+		"by priority":       {"todo", widgetcfg.Config{"sort": "priority"}, doubted(list(Tasks, 3), Doubt{DoubtOrder, "priority"})},
+		"with done ones":    {"todo", widgetcfg.Config{"showCompleted": "true"}, doubted(list(Tasks, 3), Doubt{DoubtSetting, "Show completed"})},
+		"only cleared":      {"accounts", widgetcfg.Config{"cleared": "true", "display": "cap"}, doubted(list(Accounts, 6), Doubt{DoubtSetting, "Show cleared balance only"})},
+		"at risk": {"budgets", widgetcfg.Config{"atRisk": "true", "count": "4"}, Tile{Kind: Stepped, Width: Half, Steps: []Step{
+			{ID: "s0", Kind: Take, Of: Budgets}, {ID: "k", Kind: Keep, Column: "used", Test: "more", Value: "79"}, {ID: "s", Kind: Show, As: Records, List: List{Rows: 4}}}}},
+		"figure of an account":   {"kpi-networth", widgetcfg.Config{"_account": "a"}, doubted(figure("net_worth", AsNumber), Doubt{DoubtAccount, "Joint"})},
+		"chart of an account":    {"cashflow", widgetcfg.Config{"_account": "a"}, doubted(chart(OverFlow, 6), Doubt{DoubtAccount, "Joint"})},
+		"accounts of an account": {"accounts", widgetcfg.Config{"_account": "a"}, doubted(list(Accounts, 6), Doubt{DoubtAccount, "Joint"})},
+		"bills of an account":    {"bills", widgetcfg.Config{"_account": "a"}, ofOne},
+		"an account that went":   {"kpi-networth", widgetcfg.Config{"_account": "gone"}, figure("net_worth", AsNumber)},
+		"never of an account":    {"goals", widgetcfg.Config{"_account": "a"}, list(Goals, 5)},
+	} {
+		c.want.ID, c.want.Title = "pw:1", "T"
+		if c.want.Time == "" {
+			c.want.Time = OnPage
+		}
+		widget := domain.PageWidget{Type: "component", Title: "T", Binding: domain.WidgetBinding{Source: c.part}, Config: c.config}
+		if got, ok := FromWidget("pw:1", widget, 1, names); !ok || !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got %+v\nwant %+v", name, got, c.want)
+		}
+	}
+	plain := domain.PageWidget{Type: "list", Title: "T", Binding: domain.WidgetBinding{Source: "accounts"}, Config: widgetcfg.Config{"_account": "a"}}
+	if got, _ := FromWidget("pw:1", plain, 1, names); len(got.Doubts) != 1 || got.Doubts[0] != (Doubt{DoubtAccount, "Joint"}) || got.List.AccountID != "" {
+		t.Errorf("a list of one account: got %+v", got)
 	}
 }
 

@@ -19,6 +19,7 @@ import (
 type Names struct {
 	Categories []domain.Category
 	Artifacts  []domain.Artifact
+	Accounts   []domain.Account
 	// Debts is true when the household has an account that owes. Accounts were ordered with the sign of
 	// what they hold, and are now ordered without it.
 	Debts bool
@@ -212,9 +213,26 @@ func (t *Tile) fromPipeline(p domain.Pipeline, names Names) {
 		return
 	}
 	// A list has no such condition, so it is worked out in steps.
-	steps := append([]Step{{ID: "s0", Kind: Take, Of: of}}, t.Steps...)
-	t.Steps = append(steps, Step{ID: "s", Kind: Show, As: Records})
+	t.inSteps()
+}
+
+// inSteps turns a list with conditions, which are in Steps, into steps: take, keep and show.
+func (t *Tile) inSteps() {
+	steps := append([]Step{{ID: "s0", Kind: Take, Of: t.List.Of}}, t.Steps...)
+	t.Steps = append(steps, Step{ID: "s", Kind: Show, As: Records, List: List{Order: t.List.Order, Rows: t.List.Rows}})
 	t.Kind, t.List = Stepped, List{}
+}
+
+// oneAccount notes that a tile was about one account when it cannot be so any more. Before, one that
+// was deleted did not count.
+func (t *Tile) oneAccount(names Names) {
+	id := strings.TrimSpace(t.List.AccountID)
+	t.List.AccountID = ""
+	for _, account := range names.Accounts {
+		if account.ID == id {
+			t.doubt(DoubtAccount, account.Name)
+		}
+	}
 }
 
 // rows is how many rows a list had. The form offers fewer choices than there were, but a list keeps its
@@ -351,7 +369,7 @@ func FromWidget(id string, w domain.PageWidget, columns int, names Names) (Tile,
 	t := Tile{ID: id, Title: w.Title, Time: oldTime(w.Config)}
 	switch w.Type {
 	case widgetspec.TypeComponent:
-		part, ok := fromPart(id, w)
+		part, ok := fromPart(id, w, names)
 		if ok {
 			part.Width = part.fit(columns)
 			part.anyDay()
@@ -365,6 +383,9 @@ func FromWidget(id string, w domain.PageWidget, columns int, names Names) (Tile,
 		t.List = List{Of: w.Binding.Source, Rows: 5, AccountID: w.Config[widgetdata.AccountScopeKey]}
 		if tag, ok := strings.CutPrefix(strings.TrimSpace(w.Binding.Filter), "tag:"); ok {
 			t.List.Tag = strings.TrimSpace(tag)
+		}
+		if t.List.Of == Accounts {
+			t.oneAccount(names)
 		}
 	case widgetspec.TypeChart:
 		t.Kind, t.Chart = Charted, Chart{Over: OverWorth, Months: 6}

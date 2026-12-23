@@ -20,10 +20,12 @@ const Chart
 const Choose
 const Contains
 const Damaged
+const DoubtAccount
 const DoubtChart
 const DoubtCondition
 const DoubtOrder
 const DoubtRecords
+const DoubtSetting
 const Earned
 const Entry
 const EverythingOf

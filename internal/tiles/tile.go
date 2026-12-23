@@ -46,6 +46,10 @@ const (
 	DoubtOrder = "order"
 	// DoubtChart is something a chart no longer shows. The chart is about net worth in its place.
 	DoubtChart = "chart"
+	// DoubtAccount is a tile that was about one account and now counts every one of them.
+	DoubtAccount = "account"
+	// DoubtSetting is a setting that tiles no longer have. Was is what the setting was called.
+	DoubtSetting = "setting"
 )
 
 func (t *Tile) doubt(about, was string) { t.Doubts = append(t.Doubts, Doubt{About: about, Was: was}) }

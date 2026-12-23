@@ -191,6 +191,7 @@ func (h *Household) earlier(r kernel.Reader, custom []domain.CustomPage) (err er
 	// Damaged accounts take no page away. They count as owing, so that somebody looks at an order that
 	// depends on them.
 	accounts, damaged := kernel.List(r, kernel.Accounts)
+	names.Accounts = accounts
 	names.Debts = damaged != nil || slices.ContainsFunc(accounts, domain.Account.IsLiability)
 	definitions, err := kernel.List(r, kernel.Molecules)
 	if err != nil {
