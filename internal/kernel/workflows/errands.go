@@ -84,8 +84,14 @@ func (s service) Begin(ctx context.Context, errand Errand) (kernel.Receipt, erro
 		}
 		// The to-dos of the budgets are this area's own work, so it is done in the same step.
 		effect := workflow.Effect{Kind: errand.Kind}
-		if err := newEngine(tx).flagBudgets(&effect, run.ID); err != nil {
+		flag, err := newEngine(tx).flagBudgets(&effect, run.ID)
+		if err != nil {
 			return err
+		}
+		if flag != nil {
+			if err := flag(); err != nil {
+				return err
+			}
 		}
 		return kernel.SetValue(tx, kernel.Values, key, cmp.Or(effect.Problem, errandDone))
 	})

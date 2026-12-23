@@ -126,3 +126,14 @@ func TestOncePerChange(t *testing.T) {
 		t.Error("rules are applied once per change, and messages are written for every transaction")
 	}
 }
+
+func TestMissing(t *testing.T) {
+	ctx := Context{Vars: map[string]float64{"net_worth": 1}, Strs: map[string]string{"txn_payee": ""}}
+	for text, want := range map[string]string{
+		"Hello": "", "{{net_worth}} at {{txn_payee}}": "", "{{net_worth + gone}}": "gone", "{{also_gone}} {{gone}}": "also_gone", "{{net_worth": "",
+	} {
+		if got := Missing(Action{Notes: text}, ctx); got != want {
+			t.Errorf("%q: got %q, want %q", text, got, want)
+		}
+	}
+}

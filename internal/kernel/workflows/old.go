@@ -68,58 +68,13 @@ type OldAPI interface {
 	Finish(ctx context.Context, errand Errand, problem string) (kernel.Receipt, error)
 }
 
-// The reasons why a form is refused.
+// The reasons why a form about saving by itself is refused.
 const (
-	ProblemID              = "workflows.problem.id"
-	ProblemTrigger         = "workflows.problem.trigger"
-	ProblemSchedule        = "workflows.problem.schedule"
-	ProblemNoActions       = "workflows.problem.noActions"
-	ProblemFrom            = "workflows.problem.from"
-	ProblemTo              = "workflows.problem.to"
-	ProblemSameAccount     = "workflows.problem.sameAccount"
-	ProblemAmount          = "workflows.problem.amount"
-	ProblemNeedsAddition   = "workflows.problem.needsAddition"
-	ProblemNotOnAdditions  = "workflows.problem.notOnAdditions"
-	ProblemUnknownAction   = "workflows.problem.unknownAction"
-	ProblemUnknownName     = "workflows.problem.unknownName"     // name of the variable
-	ProblemTransactionName = "workflows.problem.transactionName" // name of the variable
 	ProblemSavingExists    = "workflows.problem.savingExists"
 	ProblemSavingExistsOff = "workflows.problem.savingExistsOff"
 	ProblemGoalAccount     = "workflows.problem.goalAccount"
 	ProblemKeep            = "workflows.problem.keep"
 	ProblemStep            = "workflows.problem.step"
-	ProblemPreset          = "workflows.problem.preset"
-)
-
-// The reasons why a workflow, or one of the things it does, cannot be carried out.
-const (
-	ProblemNoTransaction   = "workflows.problem.noTransaction"
-	ProblemTransactionGone = "workflows.problem.transactionGone"
-	ProblemCategoryGone    = "workflows.problem.categoryGone"
-	ProblemSplit           = "workflows.problem.split"
-	ProblemAlreadySo       = "workflows.problem.alreadySo"
-	ProblemTaskOpen        = "workflows.problem.taskOpen"
-	ProblemOncePerChange   = "workflows.problem.oncePerChange"
-	ProblemAlreadyMoved    = "workflows.problem.alreadyMoved"
-	ProblemAccountGone     = "workflows.problem.accountGone"
-	ProblemAccountUnusable = "workflows.problem.accountUnusable"
-	ProblemNoRate          = "workflows.problem.noRate"
-	ProblemNoneOver        = "workflows.problem.noneOver"
-	ProblemNoFigure        = "workflows.problem.noFigure" // name of the variable
-	ProblemNeedsATxn       = "workflows.problem.onlyOnAdditions"
-	ProblemLapsed          = "workflows.problem.lapsed"
-	ProblemUnfinished      = "workflows.problem.unfinished"
-	ProblemErrandFailed    = "workflows.problem.errandFailed"
-	ProblemNoAssistant     = "workflows.problem.noAssistant"
-)
-
-// The notices a run can add to a receipt.
-const (
-	// NoticeMessage is a message somebody wrote for a workflow to show. Its argument is the text.
-	NoticeMessage = "workflows.notice.message"
-	// NoticeFailed says that a workflow could not do everything. Its argument is the name of the
-	// workflow.
-	NoticeFailed = "workflows.notice.failed"
 )
 
 // OldPage is the Workflows page.

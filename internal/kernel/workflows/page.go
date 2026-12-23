@@ -54,6 +54,8 @@ func readPage(r kernel.Reader, now time.Time) (OldPage, error) {
 		bt, _ := runTime(b)
 		return cmp.Or(bt.Compare(at), cmp.Compare(b.ID, a.ID))
 	})
+	// The old screen cannot show a run that could not even start.
+	stored = slices.DeleteFunc(stored, func(run workflow.Run) bool { return run.Problem != "" })
 	page := OldPage{Currency: h.base, Variables: known.list(), Presets: h.presets(), Categories: []Category{}}
 	if page.Runs, err = showRuns(r, stored[:min(len(stored), latestRuns)], now); err != nil {
 		return OldPage{}, err
@@ -95,10 +97,8 @@ func (h household) row(r kernel.Reader, w workflow.Workflow, known names) (OldRo
 	if err != nil {
 		return OldRow{}, err
 	}
-	problems := h.problems(w, known)
-	known.missing(w, &problems)
 	return OldRow{Draft: h.draft(w, stamp), NextRun: nextRun(w), Clause: clauseOf(w.Condition),
-		Problems: listed(problems), Saving: workflow.IsPayYourselfFirst(w)}, nil
+		Problems: known.whyNot(h, w), Saving: workflow.IsPayYourselfFirst(w)}, nil
 }
 
 // listed returns collected problems for a page to show, rather than to refuse something.
@@ -229,7 +229,7 @@ func (h household) showRun(r kernel.Reader, run workflow.Run, now time.Time) (Ol
 	out := OldRun{ID: run.ID, WorkflowID: run.WorkflowID, Event: run.Event, Matched: run.Matched}
 	out.At, out.DayOnly = runTime(run)
 	if !out.DayOnly {
-		out.At = out.At.In(now.Location())
+		out.At = out.At.In(now.Location()) // moment: a run has a time of day
 	}
 	w, _, err := kernel.Get(r, kernel.Workflows, run.WorkflowID)
 	if err != nil {

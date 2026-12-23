@@ -123,6 +123,8 @@ type Action struct {
 	// Expand like the other free-text fields, so a scheduled question can carry
 	// live figures ("we spent {{spend_mtd}} this month — is that unusual?").
 	Prompt string `json:"prompt,omitempty"`
+	// Step is what a round-up rounds up to, in minor units.
+	Step int64 `json:"step,omitempty"`
 }
 
 // Context is what a workflow is evaluated against: numeric variables (the engine
@@ -177,6 +179,10 @@ type Effect struct {
 	// skipped or failed.
 	State   EffectState `json:"state,omitempty"`
 	Problem string      `json:"problem,omitempty"`
+	// ProblemArgs are what stands in the text of Problem.
+	ProblemArgs []string `json:"problemArgs,omitempty"`
+	// Step is what a round-up rounds up to, in minor units.
+	Step int64 `json:"step,omitempty"`
 }
 
 // EffectState is how far an effect of a recorded run got.
@@ -209,6 +215,10 @@ type Run struct {
 	// transaction, the budgets, the goals, or the due dates of the bills as DueCause writes them.
 	Event    TriggerKind `json:"event,omitempty"`
 	CauseIDs []string    `json:"causeIds,omitempty"`
+	// Problem is the code of the reason why nothing was even tried, such as a condition with a figure
+	// that has no value, and ProblemArgs are what stands in its text.
+	Problem     string   `json:"problem,omitempty"`
+	ProblemArgs []string `json:"problemArgs,omitempty"`
 }
 
 // Match reports whether a workflow's trigger fires for the given event kind.
@@ -308,7 +318,7 @@ func Expand(s string, ctx Context) string {
 func planAction(a Action, ctx Context) Effect {
 	e := Effect{Kind: a.Kind, Title: Expand(a.Title, ctx), Notes: Expand(a.Notes, ctx),
 		Message: Expand(a.Message, ctx), CategoryID: a.CategoryID, Tag: a.Tag, TxnID: ctx.TxnID,
-		ResolveCondition: a.ResolveCondition, Prompt: Expand(a.Prompt, ctx)}
+		ResolveCondition: a.ResolveCondition, Prompt: Expand(a.Prompt, ctx), Step: a.Step}
 	switch a.Kind {
 	case ActionCreateTask:
 		e.Summary = "Create task: " + fallback(e.Title, "(untitled)")
@@ -337,6 +347,8 @@ func planAction(a Action, ctx Context) Effect {
 		e.Summary = fmt.Sprintf("Transfer %d minor units from %s to %s",
 			a.TransferAmount, a.TransferFromAccountID, a.TransferToAccountID)
 	default:
+		// The two monthly transfers are an own kind each. What they move is worked out when they run.
+		e.TransferFromAccountID, e.TransferToAccountID, e.TransferAmount = a.TransferFromAccountID, a.TransferToAccountID, a.TransferAmount
 		e.Summary = "Unknown action: " + string(a.Kind)
 	}
 	return e

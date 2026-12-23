@@ -83,6 +83,74 @@ func TestUnreadableRecordsStopACommand(t *testing.T) {
 	}
 }
 
+// The pages stop at it as well instead of showing half of the truth.
+func TestUnreadableRecordsStopThePages(t *testing.T) {
+	reads := map[string]func(*testing.T, workflows.API, workflows.Form) error{
+		"page": func(t *testing.T, api workflows.API, _ workflows.Form) error { return second(api.Page(t.Context())) },
+		"workflow": func(t *testing.T, api workflows.API, _ workflows.Form) error {
+			return second(api.Workflow(t.Context(), "all"))
+		},
+		"runs": func(t *testing.T, api workflows.API, _ workflows.Form) error { return second(api.Runs(t.Context(), 5)) },
+		"form": func(t *testing.T, api workflows.API, _ workflows.Form) error {
+			return second(api.Form(t.Context(), workflows.Seed{}))
+		},
+		"try": func(t *testing.T, api workflows.API, form workflows.Form) error {
+			return second(api.Try(t.Context(), form.Draft))
+		},
+		"add": func(t *testing.T, api workflows.API, form workflows.Form) error {
+			return second(api.Add(t.Context(), form.Draft))
+		},
+		"edit": func(t *testing.T, api workflows.API, form workflows.Form) error {
+			return second(api.Edit(t.Context(), workflows.Edit{Draft: form.Draft, Stamp: form.Stamp}))
+		},
+		"turn on": func(t *testing.T, api workflows.API, _ workflows.Form) error {
+			return second(api.SetOn(t.Context(), "off", true))
+		},
+		"round-up": func(t *testing.T, api workflows.API, _ workflows.Form) error {
+			return second(api.SetOn(t.Context(), workflows.RoundUpID, false))
+		},
+		"forget": func(t *testing.T, api workflows.API, _ workflows.Form) error {
+			return second(api.Remove(t.Context(), workflows.RoundUpID))
+		},
+		"run": func(t *testing.T, api workflows.API, _ workflows.Form) error {
+			return second(api.Run(t.Context(), "all", "press"))
+		},
+	}
+	everything := []string{"page", "workflow", "form", "try", "add", "edit", "turn on"}
+	for _, test := range []struct {
+		table, id string
+		stops     []string
+	}{
+		{"workflows", "broken", []string{"page", "workflow", "runs", "form", "try", "run"}},
+		{"workflowruns", "broken", []string{"page", "workflow", "runs", "form", "try", "run"}},
+		{"accounts", "broken", append([]string{"runs", "round-up", "run"}, everything...)},
+		{"categories", "broken", append([]string{"runs", "round-up", "run"}, everything...)},
+		{"settings", "app", append([]string{"runs", "round-up", "run"}, everything...)},
+		{"settingskv", "cashflux:prefs", append([]string{"runs", "round-up", "forget", "run"}, everything...)},
+		{"customfielddefs", "broken", everything},
+		{"transactions", "broken", everything},
+		{"goals", "broken", everything},
+		{"molecules", "broken", everything},
+	} {
+		t.Run(test.table, func(t *testing.T) {
+			f, api := members(t, flow("all", workflow.TriggerManual, todo("x"), move("checking", "savings", 5, "")), flow("off", workflow.TriggerManual, off, notify("x")))
+			preferences(t, f, `{"roundUpEnabled":true,"roundUpFromAccountId":"checking","roundUpToAccountId":"savings"}`)
+			form := formOf(t, api, workflows.Seed{WorkflowID: "all"})
+			unreadable(f)
+			f.Store.Write(t, test.table, test.id, "{")
+			before := f.Store.Dump()
+			for _, name := range test.stops {
+				if err := reads[name](t, api, form); err == nil {
+					t.Errorf("%s ignored a record it could not read", name)
+				}
+			}
+			if !reflect.DeepEqual(before, f.Store.Dump()) {
+				t.Error("something was saved")
+			}
+		})
+	}
+}
+
 // The same holds for what another area's command starts: the command is refused as a whole.
 func TestUnreadableRecordsStopTheChangeThatStartsAWorkflow(t *testing.T) {
 	for _, table := range []string{"workflows", "workflowruns", "budgets", "txnlinks", "tasks", "settings"} {

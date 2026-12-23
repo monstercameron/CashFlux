@@ -75,7 +75,7 @@ func (d SavingDraft) workflow(tx *kernel.Tx) (workflow.Workflow, error) {
 			d.Name = goal.Name
 		}
 		if d.ToAccountID = goal.AccountID; d.ToAccountID == "" {
-			return none, refusedField("to", ProblemGoalAccount)
+			return none, refused("to", ProblemGoalAccount)
 		}
 		if d.FromAccountID == "" {
 			if d.FromAccountID, err = everydayAccount(tx, d.ToAccountID); err != nil {
@@ -86,7 +86,7 @@ func (d SavingDraft) workflow(tx *kernel.Tx) (workflow.Workflow, error) {
 	amount := d.Amount
 	if from, ok := h.accounts[d.FromAccountID]; ok && amount.Amount != 0 && amount.Currency != from.Currency {
 		if amount, err = h.rates.Convert(amount, from.Currency); err != nil {
-			return none, refusedField("amount", ProblemNoRate)
+			return none, refused("amount", ProblemNoRate)
 		}
 	}
 	if d.Cadence == "" {
@@ -103,12 +103,6 @@ func (d SavingDraft) workflow(tx *kernel.Tx) (workflow.Workflow, error) {
 			TransferToAccountID: d.ToAccountID, TransferAmount: amount.Amount,
 			DedupeKey: "pyf:" + d.ID + ":" + workflow.PeriodPlaceholder}},
 	}, nil
-}
-
-func refusedField(field, code string) error {
-	var problems kernel.Problems
-	problems.Add(field, code)
-	return problems.Err()
 }
 
 // firstSaving returns the first day of the next week for a weekly rhythm, and of the next month for
@@ -216,11 +210,11 @@ func (h household) checkAccounts(fromID, toID string, problems *kernel.Problems)
 	to, haveTo := h.accounts[toID]
 	switch {
 	case !haveFrom:
-		problems.Add("from", ProblemFrom)
+		problems.Add("from", ProblemTransferFrom)
 	case !haveTo:
-		problems.Add("to", ProblemTo)
+		problems.Add("to", ProblemTransferTo)
 	case fromID == toID:
-		problems.Add("to", ProblemSameAccount)
+		problems.Add("to", ProblemTransferSame)
 	case !transfer.CanSend(from):
 		problems.Add("from", ProblemAccountUnusable)
 	case !transfer.CanReceive(to):

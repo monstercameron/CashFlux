@@ -152,6 +152,26 @@ func TestABillCountsOncePerDueDate(t *testing.T) {
 	}
 }
 
+// A bill that is paused, or that somebody cancelled, is not due.
+func TestABillThatStoppedStartsNothing(t *testing.T) {
+	f, api := household(t, flow("bill", workflow.TriggerBillDue, todo("Pay the bill")))
+	bill := func(id string) domain.Recurring {
+		return domain.Recurring{ID: id, Label: id, AccountID: "checking", CategoryID: "food", Amount: usd(-1000), Cadence: domain.CadenceMonthly, NextDue: day(time.March, 18)}
+	}
+	paused := bill("Gym")
+	paused.Paused = true
+	kerneltest.Seed(t, f, kernel.Recurring, paused, bill("Films"))
+	kerneltest.Seed(t, f, kernel.Cancellations, domain.SubscriptionCancellation{ID: "c", SubName: "Films", CancelledOn: day(time.March, 2)})
+	if runs := due(t, api); len(runs) != 0 {
+		t.Errorf("got %+v", runs)
+	}
+	paused.Paused = false
+	put(t, f, kernel.Recurring, paused)
+	if runs := due(t, api); len(runs) != 1 {
+		t.Errorf("a bill that goes on again does not count: %+v", runs)
+	}
+}
+
 func TestErrandsAreDoneOnce(t *testing.T) {
 	ask := workflow.Action{Kind: workflow.ActionAgentRun, Prompt: "How was {{ 1 + 1 }}?"}
 	f, api := household(t,

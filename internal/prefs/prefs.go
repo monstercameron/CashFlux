@@ -211,6 +211,8 @@ type Prefs struct {
 	// (the default), RunDueRoundUps is a no-op even if the other round-up
 	// fields are set.
 	RoundUpEnabled bool `json:"roundUpEnabled,omitempty"`
+	// RoundUpName is what the household calls its round-up; empty for no name of its own.
+	RoundUpName string `json:"roundUpName,omitempty"`
 	// RoundUpFromAccountID is the spending account whose expense transactions
 	// are rounded up each month. Empty means the feature is effectively disabled.
 	RoundUpFromAccountID string `json:"roundUpFromAccountId,omitempty"`

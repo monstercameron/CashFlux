@@ -180,12 +180,10 @@ func TestAnImportSaysWhatItsWorkflowsCouldNotDo(t *testing.T) {
 	if err != nil || len(page.Runs) != 2 {
 		t.Fatalf("%d runs, %v", len(page.Runs), err)
 	}
-	shared := []string{"transfer failed " + workflows.ProblemNotOnAdditions, "agentRun failed " + workflows.ProblemNotOnAdditions,
-		"dance failed " + workflows.ProblemUnknownAction, "setCategory failed " + workflows.ProblemCategoryGone, "notify failed " + workflows.ProblemMessage}
-	first := append(slices.Clone(shared), "flagBudgetOver skipped "+workflows.ProblemNoneOver, "createTask  ",
-		"createTask failed "+workflows.ProblemTaskTitle, "addTag  ", "addTag skipped "+workflows.ProblemAlreadySo)
-	second := append(slices.Clone(shared), "flagBudgetOver skipped "+workflows.ProblemOncePerChange, "createTask skipped "+workflows.ProblemTaskOpen,
-		"createTask failed "+workflows.ProblemTaskTitle, "addTag  ", "addTag skipped "+workflows.ProblemAlreadySo)
+	want := []string{"transfer failed " + workflows.ProblemTransferTrigger, "agentRun failed " + workflows.ProblemTransferTrigger,
+		"dance failed " + workflows.ProblemUnknownAction, "setCategory failed " + workflows.ProblemCategoryGone, "notify failed " + workflows.ProblemMessage,
+		"flagBudgetOver skipped " + workflows.ProblemStopped, "createTask skipped " + workflows.ProblemStopped,
+		"createTask failed " + workflows.ProblemTaskTitle, "addTag skipped " + workflows.ProblemStopped, "addTag skipped " + workflows.ProblemAlreadySo}
 	var got [][]string
 	for _, run := range page.Runs {
 		var effects []string
@@ -194,8 +192,40 @@ func TestAnImportSaysWhatItsWorkflowsCouldNotDo(t *testing.T) {
 		}
 		got = append(got, effects)
 	}
-	if !(slices.Equal(got[0], first) && slices.Equal(got[1], second) || slices.Equal(got[1], first) && slices.Equal(got[0], second)) {
-		t.Errorf("got  %q\nwant %q\nand  %q", got, first, second)
+	if !slices.Equal(got[0], want) || !slices.Equal(got[1], want) {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+	if slices.ContainsFunc(app.Transactions(), func(t domain.Transaction) bool { return len(t.Tags) != 0 }) || len(app.Tasks()) != 0 {
+		t.Errorf("half of a run that failed was done: %+v, %+v", app.Transactions(), app.Tasks())
+	}
+}
+
+// Without a failure the same actions are done, and what is about the whole household is asked for once.
+func TestAnImportCarriesOutItsWorkflows(t *testing.T) {
+	app := upkeepApp(t)
+	w := automation("all", workflow.TriggerTxnAdded, workflow.ActionFlagBudgetOver, workflow.ActionCreateTask)
+	w.Actions = append(w.Actions, workflow.Action{Kind: workflow.ActionAddTag, Tag: "new"})
+	missing := automation("missing", workflow.TriggerTxnAdded)
+	missing.Actions = []workflow.Action{{Kind: workflow.ActionAddTag, Tag: "never"}, {Kind: workflow.ActionNotify, Message: "{{gone}}"}}
+	host := automationHost(t, app, w, missing)
+	if _, err := app.ImportTransactionsCSV([]byte("date,desc,amount\n2026-03-01,One,-2\n2026-03-02,Two,-3\n"), "checking", ""); err != nil {
+		t.Fatal(err)
+	}
+	page, err := host.OldWorkflows.Page(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := map[string]int{}
+	for _, run := range page.Runs {
+		for _, e := range run.Effects {
+			count[string(e.Kind)+" "+string(e.State)+" "+e.Problem]++
+		}
+	}
+	want := map[string]int{"flagBudgetOver skipped " + workflows.ProblemNoneOver: 1, "flagBudgetOver skipped " + workflows.ProblemOncePerChange: 1,
+		"createTask  ": 1, "createTask skipped " + workflows.ProblemTaskOpen: 1, "addTag  ": 2,
+		"addTag skipped " + workflows.ProblemStopped: 2, "notify failed " + workflows.ProblemNoFigure: 2}
+	if !maps.Equal(count, want) {
+		t.Errorf("got  %v\nwant %v", count, want)
 	}
 	if slices.ContainsFunc(app.Transactions(), func(t domain.Transaction) bool { return !slices.Equal(t.Tags, []string{"new"}) }) {
 		t.Errorf("got %+v", app.Transactions())

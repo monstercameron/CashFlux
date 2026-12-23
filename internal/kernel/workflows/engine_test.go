@@ -107,11 +107,14 @@ func TestAnActionThatCannotBeDoneSaysWhy(t *testing.T) {
 		todo("Twice"), todo("Twice")))
 	receipt := put(t, f, kernel.Transactions, purchase("1", "Shop", -100))
 	same(t, "notices", notices(receipt), []string{workflows.NoticeFailed + " Name of w"})
-	want := []string{"setCategory skipped alreadySo", "setCategory failed categoryGone", "addTag", "dance failed unknownAction",
-		"transfer failed notOnAdditions", "agentRun failed notOnAdditions", "createTask", "createTask skipped taskOpen"}
+	want := []string{"setCategory skipped alreadySo", "setCategory failed categoryGone", "addTag skipped stopped", "dance failed unknownAction",
+		"transfer failed transferTrigger", "agentRun failed transferTrigger", "createTask skipped stopped", "createTask skipped taskOpen"}
 	same(t, "effects", states(page(t, api).Runs[0]), want)
 	if len(kerneltest.All(t, f, kernel.Transactions)) != 1 {
 		t.Error("a purchase moved money")
+	}
+	if len(kerneltest.All(t, f, kernel.Tasks)) != 0 || len(find(t, f, kernel.Transactions, "1").Tags) != 0 {
+		t.Error("half of a run that failed was done")
 	}
 	if problems := rowOf(t, api, "w").Problems; len(problems) < 4 {
 		t.Errorf("the page does not say what is wrong with it: %+v", problems)
@@ -216,7 +219,7 @@ func TestRunningByHandHappensOnce(t *testing.T) {
 	if _, err := api.Run(t.Context(), "r1", "rich"); !errors.Is(err, kernel.ErrExists) {
 		t.Errorf("got %v", err)
 	}
-	for id, want := range map[string]string{"sleeping": workflows.ProblemOff, "added": workflows.ProblemNeedsATxn, "broken": workflows.ProblemCondition} {
+	for id, want := range map[string]string{"sleeping": workflows.ProblemOff, "added": workflows.ProblemNeedsTransaction, "broken": workflows.ProblemCondition} {
 		if _, err := api.Run(t.Context(), "r3", id); codes(t, err)[0] != "condition "+want {
 			t.Errorf("%s: got %v", id, err)
 		}
@@ -248,7 +251,7 @@ func TestAPreviewChangesNothing(t *testing.T) {
 		flow("added", workflow.TriggerTxnAdded, when("txn_vs_typical >= 0"), todo("{{txn_payee}}"), does(workflow.Action{Kind: workflow.ActionApplyRules})),
 		flow("pay", workflow.TriggerScheduled, every(domain.CadenceMonthly, day(time.March, 20)), move("euro", "savings", 5000, "k:{period}"), notify("{{ 1 + 1 }}")),
 		flow("broken", workflow.TriggerManual, when("gone > 1"), todo("x")))
-	if _, err := api.Preview(t.Context(), "added"); codes(t, err)[0] != "condition "+workflows.ProblemNeedsATxn {
+	if _, err := api.Preview(t.Context(), "added"); codes(t, err)[0] != "condition "+workflows.ProblemNoTransactions {
 		t.Errorf("without a transaction: %v", err)
 	}
 	older, leg, other := purchase("1", "Older", -5), purchase("3", "Leg", -5), purchase("4", "Leg", 5)
@@ -303,5 +306,5 @@ func TestAnEmptyTextIsAFailure(t *testing.T) {
 	f, api := household(t, flow("empty", workflow.TriggerTxnAdded, todo("{{txn_payee}}"), notify(" {{txn_payee}} "), todo("Look")))
 	receipt := put(t, f, kernel.Transactions, purchase("1", "", -100))
 	same(t, "notices", notices(receipt), []string{workflows.NoticeFailed + " Name of empty"})
-	same(t, "effects", states(page(t, api).Runs[0]), []string{"createTask failed taskTitle", "notify failed message", "createTask"})
+	same(t, "effects", states(page(t, api).Runs[0]), []string{"createTask failed taskTitle", "notify failed message", "createTask skipped stopped"})
 }

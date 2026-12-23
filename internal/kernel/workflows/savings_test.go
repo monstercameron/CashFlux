@@ -85,7 +85,7 @@ func TestSavingForAGoalFindsTheAccounts(t *testing.T) {
 	if _, err := api.AddSaving(t.Context(), workflows.SavingDraft{ID: "x", GoalID: "gone"}); !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("got %v", err)
 	}
-	if _, err := api.AddSaving(t.Context(), workflows.SavingDraft{ID: "x", FromAccountID: "checking"}); !slices.Contains(codes(t, err), "actions.0 "+workflows.ProblemAmount) {
+	if _, err := api.AddSaving(t.Context(), workflows.SavingDraft{ID: "x", FromAccountID: "checking"}); !slices.Contains(codes(t, err), "actions.0.amount "+workflows.ProblemTransferAmount) {
 		t.Errorf("got %v", err)
 	}
 	for _, id := range []string{"checking", "euro"} {
@@ -128,9 +128,9 @@ func TestMonthlySweepsAreSaved(t *testing.T) {
 		sweep workflows.Sweep
 		want  string
 	}{
-		"no source":   {workflows.Sweep{Enabled: true, ToAccountID: "savings", Keep: usd(0)}, "from " + workflows.ProblemFrom},
-		"no target":   {workflows.Sweep{Enabled: true, FromAccountID: "checking", Keep: usd(0)}, "to " + workflows.ProblemTo},
-		"same":        {workflows.Sweep{Enabled: true, FromAccountID: "checking", ToAccountID: "checking", Keep: usd(0)}, "to " + workflows.ProblemSameAccount},
+		"no source":   {workflows.Sweep{Enabled: true, ToAccountID: "savings", Keep: usd(0)}, "from " + workflows.ProblemTransferFrom},
+		"no target":   {workflows.Sweep{Enabled: true, FromAccountID: "checking", Keep: usd(0)}, "to " + workflows.ProblemTransferTo},
+		"same":        {workflows.Sweep{Enabled: true, FromAccountID: "checking", ToAccountID: "checking", Keep: usd(0)}, "to " + workflows.ProblemTransferSame},
 		"closed from": {workflows.Sweep{Enabled: true, FromAccountID: "old", ToAccountID: "savings", Keep: usd(0)}, "from " + workflows.ProblemAccountUnusable},
 		"closed to":   {workflows.Sweep{Enabled: true, FromAccountID: "checking", ToAccountID: "old", Keep: usd(0)}, "to " + workflows.ProblemAccountUnusable},
 		"negative":    {workflows.Sweep{Keep: usd(-1)}, "keep " + workflows.ProblemKeep},

@@ -232,25 +232,25 @@ func TestAFormSaysWhatIsWrongWithIt(t *testing.T) {
 		draft workflows.OldDraft
 		want  []string
 	}{
-		"nothing filled in": {workflows.OldDraft{}, []string{"id " + workflows.ProblemID, "name " + workflows.ProblemName, "trigger " + workflows.ProblemTrigger, "actions " + workflows.ProblemNoActions}},
+		"nothing filled in": {workflows.OldDraft{}, []string{"id " + workflows.ProblemID, "name " + workflows.ProblemName, "start.kind " + workflows.ProblemTrigger, "actions " + workflows.ProblemActions}},
 		"empty actions": {base(workflow.TriggerTxnAdded, workflows.OldAction{Kind: workflow.ActionCreateTask}, workflows.OldAction{Kind: workflow.ActionNotify},
 			workflows.OldAction{Kind: workflow.ActionSetCategory}, workflows.OldAction{Kind: workflow.ActionAddTag}, workflows.OldAction{Kind: "dance"}),
-			[]string{"actions.0 " + workflows.ProblemTaskTitle, "actions.1 " + workflows.ProblemMessage, "actions.2 " + workflows.ProblemCategory, "actions.3 " + workflows.ProblemTag, "actions.4 " + workflows.ProblemUnknownAction}},
-		"needs a transaction":    {base(workflow.TriggerManual, workflows.OldAction{Kind: workflow.ActionFlagReview}), []string{"actions.0 " + workflows.ProblemNeedsAddition}},
-		"money on each purchase": {base(workflow.TriggerTxnAdded, pay("checking", "savings", usd(1))), []string{"actions.0 " + workflows.ProblemNotOnAdditions}},
-		"question missing":       {base(workflow.TriggerManual, workflows.OldAction{Kind: workflow.ActionAgentRun}), []string{"actions.0 " + workflows.ProblemQuestion}},
-		"no accounts":            {base(workflow.TriggerManual, pay("", "", usd(0))), []string{"actions.0 " + workflows.ProblemFrom, "actions.0 " + workflows.ProblemTo, "actions.0 " + workflows.ProblemAmount}},
-		"same account":           {base(workflow.TriggerManual, pay("checking", "checking", usd(5))), []string{"actions.0 " + workflows.ProblemSameAccount}},
-		"account gone":           {base(workflow.TriggerManual, pay("nowhere", "savings", usd(5))), []string{"actions.0 " + workflows.ProblemAccountGone}},
-		"account closed":         {base(workflow.TriggerManual, pay("checking", "old", usd(5))), []string{"actions.0 " + workflows.ProblemAccountUnusable}},
-		"no exchange rate":       {base(workflow.TriggerManual, pay("checking", "yen", usd(500))), []string{"actions.0 " + workflows.ProblemNoRate}},
-		"other currency":         {base(workflow.TriggerManual, pay("euro", "savings", usd(500))), []string{"actions.0 " + workflows.ProblemAmount}},
-		"category gone":          {base(workflow.TriggerTxnAdded, workflows.OldAction{Kind: workflow.ActionSetCategory, CategoryID: "gone"}), []string{"actions.0 " + workflows.ProblemCategoryGone}},
-		"unknown rhythm":         {badRhythm, []string{"cadence " + workflows.ProblemSchedule}},
+			[]string{"actions.0.title " + workflows.ProblemTaskTitle, "actions.1.text " + workflows.ProblemMessage, "actions.2.categoryId " + workflows.ProblemCategory, "actions.3.tag " + workflows.ProblemTag, "actions.4.kind " + workflows.ProblemUnknownAction}},
+		"needs a transaction":    {base(workflow.TriggerManual, workflows.OldAction{Kind: workflow.ActionFlagReview}), []string{"actions.0.kind " + workflows.ProblemNeedsTransaction}},
+		"money on each purchase": {base(workflow.TriggerTxnAdded, pay("checking", "savings", usd(1))), []string{"actions.0.kind " + workflows.ProblemTransferTrigger}},
+		"question missing":       {base(workflow.TriggerManual, workflows.OldAction{Kind: workflow.ActionAgentRun}), []string{"actions.0.text " + workflows.ProblemQuestion}},
+		"no accounts":            {base(workflow.TriggerManual, pay("", "", usd(0))), []string{"actions.0.fromAccountId " + workflows.ProblemTransferFrom, "actions.0.toAccountId " + workflows.ProblemTransferTo, "actions.0.amount " + workflows.ProblemTransferAmount}},
+		"same account":           {base(workflow.TriggerManual, pay("checking", "checking", usd(5))), []string{"actions.0.toAccountId " + workflows.ProblemTransferSame}},
+		"account gone":           {base(workflow.TriggerManual, pay("nowhere", "savings", usd(5))), []string{"actions.0.fromAccountId " + workflows.ProblemAccountGone}},
+		"account closed":         {base(workflow.TriggerManual, pay("checking", "old", usd(5))), []string{"actions.0.toAccountId " + workflows.ProblemAccountUnusable}},
+		"no exchange rate":       {base(workflow.TriggerManual, pay("checking", "yen", usd(500))), []string{"actions.0.toAccountId " + workflows.ProblemNoRate}},
+		"other currency":         {base(workflow.TriggerManual, pay("euro", "savings", usd(500))), []string{"actions.0.amount " + workflows.ProblemTransferAmount}},
+		"category gone":          {base(workflow.TriggerTxnAdded, workflows.OldAction{Kind: workflow.ActionSetCategory, CategoryID: "gone"}), []string{"actions.0.categoryId " + workflows.ProblemCategoryGone}},
+		"unknown rhythm":         {badRhythm, []string{"start.every " + workflows.ProblemSchedule}},
 		"unreadable condition":   {formula("net_worth >"), []string{"condition " + workflows.ProblemCondition}},
-		"unknown name":           {formula("nett_worth > 1"), []string{"condition " + workflows.ProblemUnknownName}},
-		"name of a transaction":  {formula("txn_abs > 1"), []string{"condition " + workflows.ProblemTransactionName}},
-		"unknown name in a text": {base(workflow.TriggerManual, workflows.OldAction{Kind: workflow.ActionNotify, Message: "{{ oops }}"}), []string{"actions.0 " + workflows.ProblemUnknownName}},
+		"unknown name":           {formula("nett_worth > 1"), []string{"condition " + workflows.ProblemUnknown}},
+		"name of a transaction":  {formula("txn_abs > 1"), []string{"condition " + workflows.ProblemNeedsTransaction}},
+		"unknown name in a text": {base(workflow.TriggerManual, workflows.OldAction{Kind: workflow.ActionNotify, Message: "{{ oops }}"}), []string{"actions.0.text " + workflows.ProblemUnknown}},
 	} {
 		_, err := api.Add(t.Context(), test.draft)
 		if got := codes(t, err); !slices.Equal(got, test.want) {
@@ -326,7 +326,7 @@ func TestTurningAScheduleOnAgainDoesNotCatchUp(t *testing.T) {
 	if again := must[kernel.Receipt](t)(api.SetEnabled(t.Context(), "late", true)); len(again.Changes) != 0 {
 		t.Error("turning it on twice changed something")
 	}
-	if _, err := api.SetEnabled(t.Context(), "broken", true); codes(t, err)[0] != "condition "+workflows.ProblemUnknownName {
+	if _, err := api.SetEnabled(t.Context(), "broken", true); codes(t, err)[0] != "condition "+workflows.ProblemUnknown {
 		t.Error("a workflow that cannot work was turned on")
 	}
 	must[kernel.Receipt](t)(api.SetEnabled(t.Context(), "late", false))
@@ -379,7 +379,7 @@ func TestPresetsWorkAndStartWithTheirNextDay(t *testing.T) {
 	if ran := must[workflows.OldRan](t)(api.RunDue(t.Context())); len(ran.Runs) != 0 {
 		t.Errorf("it ran twice: %+v", ran.Runs)
 	}
-	if _, err := api.AddPreset(t.Context(), workflows.NewPreset{ID: "x", PresetID: "x"}); codes(t, err)[0] != "preset "+workflows.ProblemPreset {
+	if _, err := api.AddPreset(t.Context(), workflows.NewPreset{ID: "x", PresetID: "x"}); codes(t, err)[0] != "preset "+workflows.ProblemReady {
 		t.Error("an unknown preset was added")
 	}
 }

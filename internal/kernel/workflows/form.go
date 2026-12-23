@@ -18,29 +18,41 @@ import (
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
+// fieldCondition is the field of the condition as a formula. Draft has two fields for it.
+const fieldCondition = "condition"
+
 // issueProblems gives each reason why a workflow cannot be saved its code and the field it is about.
-// A field that is empty is the action's.
+// The field of an action stands behind the place of that action.
 var issueProblems = map[workflow.IssueCode]struct{ code, field string }{
 	workflow.IssueID:              {ProblemID, "id"},
 	workflow.IssueName:            {ProblemName, "name"},
-	workflow.IssueTrigger:         {ProblemTrigger, "trigger"},
-	workflow.IssueUnknownSchedule: {ProblemSchedule, "cadence"},
-	workflow.IssueNoActions:       {ProblemNoActions, "actions"},
-	workflow.IssueTaskTitle:       {ProblemTaskTitle, ""},
-	workflow.IssueMessage:         {ProblemMessage, ""},
-	workflow.IssueCategory:        {ProblemCategory, ""},
-	workflow.IssueTag:             {ProblemTag, ""},
-	workflow.IssueQuestion:        {ProblemQuestion, ""},
-	workflow.IssueTransferFrom:    {ProblemFrom, ""},
-	workflow.IssueTransferTo:      {ProblemTo, ""},
-	workflow.IssueTransferSame:    {ProblemSameAccount, ""},
-	workflow.IssueTransferAmount:  {ProblemAmount, ""},
-	workflow.IssueNeedsAddition:   {ProblemNeedsAddition, ""},
-	workflow.IssueNotOnAdditions:  {ProblemNotOnAdditions, ""},
-	workflow.IssueUnknownAction:   {ProblemUnknownAction, ""},
+	workflow.IssueTrigger:         {ProblemTrigger, "start.kind"},
+	workflow.IssueUnknownSchedule: {ProblemSchedule, "start.every"},
+	workflow.IssueNoActions:       {ProblemActions, "actions"},
+	workflow.IssueTaskTitle:       {ProblemTaskTitle, "title"},
+	workflow.IssueMessage:         {ProblemMessage, "text"},
+	workflow.IssueCategory:        {ProblemCategory, "categoryId"},
+	workflow.IssueTag:             {ProblemTag, "tag"},
+	workflow.IssueQuestion:        {ProblemQuestion, "text"},
+	workflow.IssueTransferFrom:    {ProblemTransferFrom, "fromAccountId"},
+	workflow.IssueTransferTo:      {ProblemTransferTo, "toAccountId"},
+	workflow.IssueTransferSame:    {ProblemTransferSame, "toAccountId"},
+	workflow.IssueTransferAmount:  {ProblemTransferAmount, "amount"},
+	workflow.IssueNeedsAddition:   {ProblemNeedsTransaction, "kind"},
+	workflow.IssueNotOnAdditions:  {ProblemTransferTrigger, "kind"},
+	workflow.IssueUnknownAction:   {ProblemUnknownAction, "kind"},
 }
 
-func actionField(place int) string { return fmt.Sprintf("actions.%d", place) }
+func actionField(place int, field string) string { return fmt.Sprintf("actions.%d.%s", place, field) }
+
+// texts are the arguments of a problem as a page and a record of a run hold them.
+func texts(args []any) []string {
+	var out []string
+	for _, arg := range args {
+		out = append(out, fmt.Sprint(arg))
+	}
+	return out
+}
 
 // household is what workflows refer to.
 type household struct {
@@ -70,8 +82,8 @@ func (h household) problems(w workflow.Workflow, known names) kernel.Problems {
 	var problems kernel.Problems
 	for _, issue := range workflow.Issues(w) {
 		p := issueProblems[issue.Code]
-		if p.field == "" {
-			p.field = actionField(issue.Action)
+		if issue.Action >= 0 {
+			p.field = actionField(issue.Action, p.field)
 		}
 		problems.Add(p.field, p.code)
 	}
@@ -79,11 +91,11 @@ func (h household) problems(w workflow.Workflow, known names) kernel.Problems {
 		switch action.Kind {
 		case workflow.ActionSetCategory:
 			if _, ok := h.categories[action.CategoryID]; !ok && action.CategoryID != "" {
-				problems.Add(actionField(i), ProblemCategoryGone)
+				problems.Add(actionField(i, "categoryId"), ProblemCategoryGone)
 			}
 		case workflow.ActionTransfer:
 			if code := h.transferProblem(action.TransferFromAccountID, action.TransferToAccountID, action.TransferAmount); code != "" {
-				problems.Add(actionField(i), code)
+				problems.Add(actionField(i, h.culprit(action.TransferFromAccountID, code)), code)
 			}
 		}
 	}
@@ -108,6 +120,15 @@ func (h household) transferProblem(fromID, toID string, amount int64) string {
 		return ProblemNoRate
 	}
 	return ""
+}
+
+// culprit returns the field of the account a transfer fails for.
+func (h household) culprit(fromID, code string) string {
+	from, known := h.accounts[fromID]
+	if code == ProblemAccountGone && !known || code == ProblemAccountUnusable && !transfer.CanReceive(from) {
+		return "fromAccountId"
+	}
+	return "toAccountId"
 }
 
 // workflow turns a draft into a record. The keys that let a transfer happen once a period are kept
@@ -192,7 +213,7 @@ func (h household) amounts(d OldDraft, problems *kernel.Problems) {
 	for i, a := range d.Actions {
 		from, known := h.accounts[a.FromAccountID]
 		if a.Kind == workflow.ActionTransfer && known && a.Amount.Amount > 0 && a.Amount.Currency != from.Currency {
-			problems.Add(actionField(i), ProblemAmount)
+			problems.Add(actionField(i, "amount"), ProblemTransferAmount)
 		}
 	}
 }
@@ -232,13 +253,48 @@ type names struct {
 	figures map[string]bool
 }
 
-// missing reports the figures in a condition that cannot be worked out right now, for example
-// because an exchange rate is missing. The workflow does not run until they can.
-func (n names) missing(w workflow.Workflow, problems *kernel.Problems) {
-	for _, name := range workflow.Variables(workflow.Workflow{Condition: w.Condition}) {
-		if n.general[name] && !n.transaction[name] && !n.figures[name] {
-			problems.Add("condition", ProblemNoFigure, name)
+// whyNot returns why a workflow cannot run as it is: what is wrong with it, and the figures in its
+// condition and texts that have no value right now, for example because an exchange rate is missing.
+func (n names) whyNot(h household, w workflow.Workflow) []kernel.Problem {
+	problems := h.problems(w, n)
+	report := func(field string, part workflow.Workflow) {
+		for _, name := range workflow.Variables(part) {
+			if n.general[name] && !n.transaction[name] && !n.figures[name] {
+				problems.Add(field, ProblemNoFigure, name)
+			}
 		}
+	}
+	report(fieldCondition, workflow.Workflow{Condition: w.Condition})
+	for i, action := range w.Actions {
+		for _, text := range textsOf(action) {
+			report(actionField(i, text.field), text.alone)
+		}
+	}
+	return listed(problems)
+}
+
+// reason returns why the condition of a workflow cannot be worked out.
+func (n names) reason(h household, w workflow.Workflow) (string, []string) {
+	for _, problem := range n.whyNot(h, w) {
+		if problem.Field == fieldCondition {
+			return problem.Code, texts(problem.Args)
+		}
+	}
+	return ProblemCondition, nil
+}
+
+// text is one text of an action, as an action without anything else.
+type text struct {
+	field string
+	alone workflow.Workflow
+}
+
+func textsOf(a workflow.Action) []text {
+	alone := func(a workflow.Action) workflow.Workflow { return workflow.Workflow{Actions: []workflow.Action{a}} }
+	return []text{
+		{"title", alone(workflow.Action{Title: a.Title})},
+		{"notes", alone(workflow.Action{Notes: a.Notes})},
+		{"text", alone(workflow.Action{Message: a.Message, Prompt: a.Prompt})},
 	}
 }
 
@@ -247,22 +303,24 @@ func (n names) missing(w workflow.Workflow, problems *kernel.Problems) {
 func (n names) check(w workflow.Workflow, problems *kernel.Problems) {
 	if w.Condition != "" {
 		if _, err := formula.References(w.Condition); err != nil {
-			problems.Add("condition", ProblemCondition)
+			problems.Add(fieldCondition, ProblemCondition)
 		}
 	}
-	report := func(field string, used []string) {
-		for _, name := range used {
+	report := func(field string, part workflow.Workflow) {
+		for _, name := range workflow.Variables(part) {
 			switch {
 			case n.general[name], n.transaction[name] && w.Trigger.Kind == workflow.TriggerTxnAdded:
 			case n.transaction[name]:
-				problems.Add(field, ProblemTransactionName, name)
+				problems.Add(field, ProblemNeedsTransaction)
 			default:
-				problems.Add(field, ProblemUnknownName, name)
+				problems.Add(field, ProblemUnknown, name)
 			}
 		}
 	}
-	report("condition", workflow.Variables(workflow.Workflow{Condition: w.Condition}))
+	report(fieldCondition, workflow.Workflow{Condition: w.Condition})
 	for i, action := range w.Actions {
-		report(actionField(i), workflow.Variables(workflow.Workflow{Actions: []workflow.Action{action}}))
+		for _, text := range textsOf(action) {
+			report(actionField(i, text.field), text.alone)
+		}
 	}
 }

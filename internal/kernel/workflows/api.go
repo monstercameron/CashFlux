@@ -7,10 +7,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
 // API is everything a page can do with workflows. They belong to the household and not to a member:
@@ -19,6 +17,9 @@ import (
 //
 // Two things that used to be switches of their own are workflows here as well, with fixed ids:
 // RoundUpID and SpareMoneyID. They are listed once they have been set up.
+//
+// Workflows start by themselves in the same step as the change that starts them; see Reactions. The
+// app carries out those on a schedule when it opens.
 type API interface {
 	// Page returns the workflows, what they did last and what went wrong.
 	Page(ctx context.Context) (Page, error)
@@ -32,8 +33,9 @@ type API interface {
 	Form(ctx context.Context, seed Seed) (Form, error)
 	// Try says what a workflow would do at this moment if it were saved as it is in the draft, by the
 	// same calculation as a real run, and changes nothing. One that starts with a new transaction is
-	// tried on the latest transaction it would start for. A draft that Add would refuse is a run
-	// that failed, with the first problem as its reason.
+	// tried on the latest transaction it would start for, among the latest 500; without any the
+	// condition does not count as met, and the reason is ProblemNoTransactions. A draft that Add
+	// would refuse is a run that failed, with the first problem as its reason.
 	Try(ctx context.Context, draft Draft) (Run, error)
 
 	// Add saves a new workflow. One on a schedule runs first on Draft.FirstDay.
@@ -44,41 +46,38 @@ type API interface {
 	// SetOn turns a workflow on or off. A schedule that is turned on again goes on with its next
 	// day; the days while it was off are left out.
 	SetOn(ctx context.Context, id string, on bool) (kernel.Receipt, error)
-	// Remove deletes a workflow. What it did stays, and so does the list of its runs.
+	// Remove deletes a workflow. What it did stays, and so does the list of its runs. SpareMoneyID is
+	// refused with ProblemElsewhere.
 	Remove(ctx context.Context, id string) (kernel.Receipt, error)
 	// Run carries out a workflow now, whether its schedule asks for it or not. The caller chooses the
 	// id of the press, so that the same press runs it once. Either all its actions are done or
-	// none. An action that finds nothing to do is skipped and does not stop the others. One that is
-	// off is refused with ProblemOff, and one that starts with a new transaction with
-	// ProblemNeedsTransaction.
+	// none. An action that finds nothing to do is skipped and does not stop the others. A run that
+	// failed is no error: it is kept, and Ran.Run says why. One that is off is refused with
+	// ProblemOff, and one that starts with a new transaction with ProblemNeedsTransaction.
 	Run(ctx context.Context, workflowID, pressID string) (Ran, error)
 }
 
 // The ids of the two workflows that exist once at most.
 const (
 	// RoundUpID moves, once a month, what is missing to the next 1, 5 or 10 for each payment of the
-	// month before.
+	// month before. It has no name until somebody gives it one. It starts on the first of a month.
 	RoundUpID = "round-up"
-	// SpareMoneyID moves, once a month, what is above the amount to keep. It is set up on Accounts;
-	// here it can be turned on and off, and Edit refuses it with ProblemElsewhere.
+	// SpareMoneyID moves, once a month, what is above the amount to keep. It has no name. It is set up
+	// on Accounts; here it can be turned on and off, and Edit refuses it with ProblemElsewhere.
 	SpareMoneyID = "spare-money"
 )
-
-// ActionRoundUp is the action of RoundUpID: FromAccountID, ToAccountID and Step. Only a monthly
-// schedule can have it, and it is then the only action.
-const ActionRoundUp workflow.ActionKind = "roundUp"
 
 // Page is what a household lets CashFlux do.
 type Page struct {
 	Today time.Time
 	// CanEdit is false for a member who may only look.
 	CanEdit bool
-	// On and Off are the workflows by name.
+	// On and Off are the workflows by name, those without one last.
 	On, Off []Row
 	// Next is the workflow on a schedule that runs next, nil when none that is on has a schedule.
 	Next *Row
 	// Failed are workflows that are on and whose latest run failed, or that cannot run as they are,
-	// the latest first.
+	// those that cannot run first, then the latest.
 	Failed []Failure
 }
 
@@ -106,11 +105,11 @@ type Failure struct {
 
 // Start is what starts a workflow.
 type Start struct {
-	Kind workflow.TriggerKind
-	// Every and FirstDay count only for workflow.TriggerScheduled. Every is weekly, biweekly,
-	// monthly, quarterly or yearly. FirstDay is today or later in a form; for a workflow that has
-	// run it is the next day. A schedule for the 31st takes the last day of a shorter month.
-	Every    domain.RecurringCadence
+	Kind StartKind
+	// Every and FirstDay count only for StartScheduled. FirstDay is today or later in a form; for a
+	// workflow that has run it is the next day. A schedule for the 31st takes the last day of a
+	// shorter month.
+	Every    Cadence
 	FirstDay time.Time
 }
 
@@ -118,8 +117,8 @@ type Start struct {
 type Seed struct {
 	// WorkflowID is the workflow to change. The other fields are then ignored.
 	WorkflowID string
-	// ReadyID is a ready workflow, and CopyID one of the household's own to copy. Without either the
-	// draft is empty and starts when somebody presses.
+	// ReadyID is a ready workflow, and CopyID one of the household's own to copy, but neither of the
+	// two that exist once. Without either the draft is empty and starts when somebody presses.
 	ReadyID, CopyID string
 }
 
@@ -132,10 +131,12 @@ type Form struct {
 	Stamp kernel.Stamp
 	// CanEdit is false for a member who may only look.
 	CanEdit bool
+	// Currency is the main currency, in which a condition compares amounts.
+	Currency string
 	// Ready are the ids of the workflows that can be started with, in a fixed order. RoundUpID is one
 	// of them until it has been set up.
 	Ready []string
-	// Accounts that are in use, in the order of their page, and Categories.
+	// Accounts that money can go to, with those that the draft names, and Categories, both by name.
 	Accounts, Categories []Choice
 	Tags                 []string
 	// Figures are what a condition can compare, by title. Those of a transaction are marked.
@@ -162,7 +163,8 @@ type Compared struct {
 type ValueKind string
 
 const (
-	// Amount is money in the main currency, or in that of the transaction: Clause.Amount.
+	// Amount is money: Clause.Amount, always written in the main currency. The amount of a
+	// transaction is compared with it in the currency of that transaction, so 500 is 500 of either.
 	Amount ValueKind = "amount"
 	// Number is a number or percentage: Clause.Hundredths, so that 1250 is 12.5.
 	Number ValueKind = "number"
@@ -181,7 +183,7 @@ const (
 	Contains Comparison = "contains"
 )
 
-// Clause is a condition with one comparison.
+// Clause is a condition with one comparison. A text cannot hold a double quote.
 type Clause struct {
 	Name       string
 	Is         Comparison
@@ -216,22 +218,25 @@ type Edit struct {
 // Action is one thing a workflow does. The kind says which fields it uses; the others are ignored.
 // Texts may hold formulas in double braces.
 type Action struct {
-	Kind workflow.ActionKind
-	// Title and Notes are those of a to-do (workflow.ActionCreateTask).
+	Kind ActionKind
+	// Title and Notes are those of a to-do (ActionCreateTask).
 	Title, Notes string
 	// DoneWhen is a formula that ticks the to-do by itself once it is true. Empty is never.
 	DoneWhen string
-	// Text is the message of workflow.ActionNotify and the question of workflow.ActionAgentRun.
+	// Text is the message of ActionNotify and the question of ActionAgentRun.
 	Text string
 	Tag  string
-	// CategoryID is the category for workflow.ActionSetCategory.
+	// CategoryID is the category for ActionSetCategory.
 	CategoryID string
-	// FromAccountID, ToAccountID and Amount are what workflow.ActionTransfer moves. The amount is in
+	// FromAccountID, ToAccountID and Amount are what ActionTransfer moves. The amount is in
 	// the currency of the account it leaves; the other account gets it converted by the rate of
-	// that day. Without a rate the run fails with nothing moved.
+	// that day. Without a rate the run fails with nothing moved. It is nil when that account is
+	// gone, because nobody knows its currency then. In an effect it is what was moved, also for the
+	// two workflows that work it out.
 	FromAccountID, ToAccountID string
 	Amount                     *money.Money
-	// Step is what ActionRoundUp rounds up to: 1, 5 or 10 of the main currency.
+	// Step is what ActionRoundUp rounds up to: 1, 5 or 10 of the currency the account has. A currency
+	// without cents, like the yen, is counted in hundreds.
 	Step int
 }
 
@@ -262,7 +267,8 @@ type Runs struct {
 // Run is one time a workflow ran, or was tried.
 type Run struct {
 	// ID is empty for one that was only tried.
-	ID               string
+	ID string
+	// Name is that of the workflow today, empty when it was deleted.
 	WorkflowID, Name string
 	Day              time.Time
 	// Matched is false when the condition was not met. There are no effects then.
@@ -294,7 +300,8 @@ const (
 	Done State = "done"
 	// Skipped means that there is nothing to do.
 	Skipped State = "skipped"
-	// Failed means that it cannot be done. The run then changes nothing at all.
+	// Failed means that it cannot be done. The run then changes nothing at all, and its other actions
+	// are skipped with ProblemStopped. Work that the app was told to do can also fail later.
 	Failed State = "failed"
 )
 
@@ -317,20 +324,27 @@ type Ran struct {
 	Run Run
 }
 
-// The problems Add, Edit, Run and Try report. Their field is the name of the field in Draft, with
-// "actions.0." in front for the first action.
+// The problems Add, Edit, SetOn, Run and Try report. Their field is the name of the field in Draft, like
+// "start.firstDay", with "actions.0." in front for the first action.
 const (
+	// ProblemID is a workflow or a press without an id.
+	ProblemID = "workflows.problem.id"
 	// ProblemName is an empty name, and ProblemNameLong one of more than 60 characters.
 	ProblemName     = "workflows.problem.name"
 	ProblemNameLong = "workflows.problem.nameLong"
+	// ProblemTrigger is a start this version does not know, and ProblemSchedule such a rhythm.
+	ProblemTrigger  = "workflows.problem.trigger"
+	ProblemSchedule = "workflows.problem.schedule"
 	// ProblemFirstDay is a schedule without a first day or with one that has passed.
 	ProblemFirstDay = "workflows.problem.firstDay"
 	// ProblemCondition is a condition that cannot be read, or a comparison without a value.
 	ProblemCondition = "workflows.problem.condition"
 	// ProblemUnknown is a name in a condition or text that no figure has. Its argument is the name.
 	ProblemUnknown = "workflows.problem.unknown"
-	// ProblemActions is a workflow that does nothing.
-	ProblemActions = "workflows.problem.actions"
+	// ProblemActions is a workflow that does nothing, and ProblemUnknownAction an action this version
+	// does not know.
+	ProblemActions       = "workflows.problem.actions"
+	ProblemUnknownAction = "workflows.problem.unknownAction"
 	// ProblemNeedsTransaction is an action, a condition or a press for a transaction when none
 	// starts the workflow.
 	ProblemNeedsTransaction = "workflows.problem.needsTransaction"
@@ -349,11 +363,63 @@ const (
 	ProblemTransferSame = "workflows.problem.transferSame"
 	// ProblemTransferAmount is an amount of zero or less, or in another currency than the account's.
 	ProblemTransferAmount = "workflows.problem.transferAmount"
-	// ProblemRoundUp is a step that is not 1, 5 or 10, or a round-up beside other actions or
-	// another schedule than a monthly one.
+	// ProblemRoundUp is a step that is not 1, 5 or 10, or a round-up beside other actions, with a
+	// condition, or on another schedule than the first of a month.
 	ProblemRoundUp = "workflows.problem.roundUp"
 	// ProblemOff is a press on a workflow that is off.
 	ProblemOff = "workflows.problem.off"
 	// ProblemElsewhere is a change of SpareMoneyID, which is set up on Accounts.
 	ProblemElsewhere = "workflows.problem.elsewhere"
+	// ProblemReady is a ready workflow this version does not have, or the round-up when it is set up.
+	ProblemReady = "workflows.problem.ready"
+)
+
+// The reasons why a workflow cannot run as it is, and why a run or one of its actions was skipped or
+// failed. The ones above can be reasons as well.
+const (
+	// ProblemCategoryGone, ProblemAccountGone and ProblemTransactionGone are about records that were
+	// deleted, and ProblemAccountUnusable about an account that is archived or takes no transfers.
+	ProblemCategoryGone    = "workflows.problem.categoryGone"
+	ProblemAccountGone     = "workflows.problem.accountGone"
+	ProblemAccountUnusable = "workflows.problem.accountUnusable"
+	ProblemTransactionGone = "workflows.problem.transactionGone"
+	// ProblemNoRate is a transfer between currencies without an exchange rate.
+	ProblemNoRate = "workflows.problem.noRate"
+	// ProblemNoFigure is a figure in a condition or text that has no value right now. Its argument is
+	// the name.
+	ProblemNoFigure = "workflows.problem.noFigure"
+	// ProblemNoBalance means that it cannot be worked out what an account holds or can spare.
+	ProblemNoBalance = "workflows.problem.noBalance"
+	// ProblemNoTransactions is a try of a workflow that waits for a transaction when there is none.
+	ProblemNoTransactions = "workflows.problem.noTransactions"
+	// ProblemStopped is an action that was left out because another one of the run failed.
+	ProblemStopped = "workflows.problem.stopped"
+	// ProblemSplit is a category for a transaction that is split.
+	ProblemSplit = "workflows.problem.split"
+	// ProblemAlreadySo, ProblemTaskOpen, ProblemAlreadyMoved, ProblemNoneOver and ProblemNothingToMove
+	// say why there is nothing to do.
+	ProblemAlreadySo     = "workflows.problem.alreadySo"
+	ProblemTaskOpen      = "workflows.problem.taskOpen"
+	ProblemAlreadyMoved  = "workflows.problem.alreadyMoved"
+	ProblemNoneOver      = "workflows.problem.noneOver"
+	ProblemNothingToMove = "workflows.problem.nothingToMove"
+	// ProblemOncePerChange is work for the whole household that another workflow has asked for in the
+	// same step.
+	ProblemOncePerChange = "workflows.problem.oncePerChange"
+	// ProblemLapsed, ProblemUnfinished, ProblemErrandFailed and ProblemNoAssistant are about work that
+	// the app was told to do: nobody did it for a week, the app was closed before it was finished, it
+	// failed, or the assistant is not set up.
+	ProblemLapsed       = "workflows.problem.lapsed"
+	ProblemUnfinished   = "workflows.problem.unfinished"
+	ProblemErrandFailed = "workflows.problem.errandFailed"
+	ProblemNoAssistant  = "workflows.problem.noAssistant"
+)
+
+// The notices a run can add to a receipt.
+const (
+	// NoticeMessage is a message somebody wrote for a workflow to show. Its argument is the text.
+	NoticeMessage = "workflows.notice.message"
+	// NoticeFailed says that a workflow failed and changed nothing. Its argument is the name of the
+	// workflow.
+	NoticeFailed = "workflows.notice.failed"
 )

@@ -93,6 +93,18 @@ func Variables(w Workflow) []string {
 	return slices.Compact(names)
 }
 
+// Missing returns the first figure in the texts of an action that has no value in a context, or "".
+func Missing(action Action, ctx Context) string {
+	for _, name := range Variables(Workflow{Actions: []Action{action}}) {
+		_, number := ctx.Vars[name]
+		_, text := ctx.Strs[name]
+		if !number && !text {
+			return name
+		}
+	}
+	return ""
+}
+
 // templates returns the formulas between {{ and }} in a text.
 func templates(text string) []string {
 	var out []string

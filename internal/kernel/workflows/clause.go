@@ -1,0 +1,238 @@
+// SPDX-License-Identifier: MIT
+
+package workflows
+
+import (
+	"cmp"
+	"math"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/customfields"
+	"github.com/monstercameron/CashFlux/internal/figures"
+	"github.com/monstercameron/CashFlux/internal/formula"
+	"github.com/monstercameron/CashFlux/internal/i18n"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/txncontext"
+)
+
+// aboutTransaction are the figures of the transaction that starts a workflow.
+var aboutTransaction = map[string]ValueKind{
+	"txn_amount": Amount, "txn_abs": Amount, "txn_payee_typical": Amount, "txn_vs_typical": Number,
+	"txn_payee": Words, "txn_desc": Words, "txn_tags": Words, "txn_account": Words, "txn_category": Words,
+}
+
+// vocabulary is what one comparison can be about, by name.
+type vocabulary struct {
+	figures map[string]Compared
+	// decimals is how many decimals the main currency has.
+	decimals int
+	base     string
+}
+
+func readVocabulary(r kernel.Reader, now time.Time) (vocabulary, error) {
+	out := vocabulary{figures: map[string]Compared{}}
+	settings, err := kernel.Settings(r)
+	if err != nil {
+		return out, err
+	}
+	out.base, out.decimals = settings.BaseCurrency, currency.Decimals(settings.BaseCurrency)
+	worked, err := kernelread.Figures(r, figures.MonthOf(now), "")
+	if err != nil {
+		return out, err
+	}
+	own, err := kernelread.OwnFigures(r, worked.BuiltIn)
+	if err != nil {
+		return out, err
+	}
+	fields, err := kernel.List(r, kernel.CustomFields)
+	if err != nil {
+		return out, err
+	}
+	add := func(one Compared, unit figures.Unit) {
+		switch unit {
+		case figures.Amount:
+			one.Kind = Amount
+		case figures.Number, figures.Typed:
+			one.Kind = Number
+		default:
+			return // Nobody compares whether something is so, or a month, with a value they type.
+		}
+		out.figures[one.Name] = one
+	}
+	for name, about := range worked.BuiltIn {
+		one := Compared{Name: name, Code: "studio.figure." + about.Meaning}
+		if about.Of != "" {
+			one.Args = []any{about.Of}
+		}
+		add(one, about.Unit)
+	}
+	for _, figure := range own {
+		if unit, err := worked.Unit(figure.Name); err == nil {
+			add(Compared{Name: figure.Name, Title: figure.Title}, unit)
+		}
+	}
+	for name, kind := range aboutTransaction {
+		out.figures[name] = Compared{Name: name, Code: "workflows.figure." + name, Kind: kind, OfTransaction: true}
+	}
+	for _, field := range txncontext.TransactionFields(fields) {
+		one := Compared{Name: txncontext.CustomPrefix + field.Key, Title: field.Label, Kind: Words, OfTransaction: true}
+		switch field.Type {
+		case customfields.TypeBool:
+			continue
+		case customfields.TypeNumber:
+			one.Kind = Number
+		}
+		out.figures[one.Name] = one
+	}
+	return out, nil
+}
+
+// list returns the figures by title.
+func (v vocabulary) list() []Compared {
+	out := make([]Compared, 0, len(v.figures))
+	titles := make(map[string]string, len(v.figures))
+	for name, one := range v.figures {
+		out = append(out, one)
+		titles[name] = strings.ToLower(cmp.Or(one.Title, i18n.Source(one.Code, one.Args...)))
+	}
+	slices.SortFunc(out, func(a, b Compared) int {
+		return cmp.Or(strings.Compare(titles[a.Name], titles[b.Name]), strings.Compare(a.Name, b.Name))
+	})
+	return out
+}
+
+// split takes a condition apart: into one comparison, or into a formula when it says more than that
+// or something a form cannot show.
+func (v vocabulary) split(condition string) (*Clause, string) {
+	condition = strings.TrimSpace(condition)
+	if condition == "" {
+		return nil, ""
+	}
+	root, err := formula.Parse(condition)
+	if err != nil {
+		return nil, condition
+	}
+	clause, ok := Clause{}, false
+	switch node := root.(type) {
+	case formula.Call:
+		clause, ok = v.contains(node)
+	case formula.Binary:
+		clause, ok = v.compares(node)
+	}
+	if !ok {
+		return nil, condition
+	}
+	return &clause, ""
+}
+
+func (v vocabulary) contains(call formula.Call) (Clause, bool) {
+	if call.Name != "contains" || len(call.Args) != 2 {
+		return Clause{}, false
+	}
+	name, named := call.Args[0].(formula.Ident)
+	text, typed := call.Args[1].(formula.StringLit)
+	return Clause{Name: name.Name, Is: Contains, Text: text.Value},
+		named && typed && v.figures[name.Name].Kind == Words && strings.TrimSpace(text.Value) != ""
+}
+
+func (v vocabulary) compares(node formula.Binary) (Clause, bool) {
+	is, ok := map[string]Comparison{">": More, "<": Less, "==": Equal}[node.Op]
+	if !ok {
+		return Clause{}, false
+	}
+	if is == Equal {
+		if left, ok := lowered(node.L); ok {
+			right, ok := lowered(node.R)
+			name, named := left.(formula.Ident)
+			text, typed := right.(formula.StringLit)
+			return Clause{Name: name.Name, Is: Equal, Text: text.Value},
+				ok && named && typed && v.figures[name.Name].Kind == Words && strings.TrimSpace(text.Value) != ""
+		}
+	}
+	name, named := node.L.(formula.Ident)
+	number, typed := typedNumber(node.R)
+	if !named || !typed {
+		return Clause{}, false
+	}
+	clause := Clause{Name: name.Name, Is: is}
+	switch v.figures[name.Name].Kind {
+	case Amount:
+		minor, err := money.ParseMinor(number, v.decimals)
+		amount := money.New(minor, v.base)
+		clause.Amount = &amount
+		return clause, err == nil
+	case Number:
+		hundredths, err := money.ParseMinor(number, 2)
+		value := int(hundredths)
+		clause.Hundredths = &value
+		return clause, err == nil && hundredths <= math.MaxInt32 && hundredths >= math.MinInt32
+	}
+	return Clause{}, false
+}
+
+// lowered returns what is put in small letters, so that capitals make no difference.
+func lowered(node formula.Node) (formula.Node, bool) {
+	call, ok := node.(formula.Call)
+	if !ok || call.Name != "lower" || len(call.Args) != 1 {
+		return nil, false
+	}
+	return call.Args[0], true
+}
+
+func typedNumber(node formula.Node) (string, bool) {
+	sign := ""
+	if minus, ok := node.(formula.Unary); ok && minus.Op == "-" {
+		sign, node = "-", minus.X
+	}
+	number, ok := node.(formula.NumberLit)
+	return sign + number.Text, ok
+}
+
+// condition writes a comparison as a formula and reports what is wrong with it.
+func (v vocabulary) condition(c Clause, problems *kernel.Problems) string {
+	figure, known := v.figures[c.Name]
+	if !known {
+		problems.Add("only.name", ProblemUnknown, c.Name)
+		return ""
+	}
+	var number string
+	var err error
+	switch figure.Kind {
+	case Words:
+		text := strings.TrimSpace(c.Text)
+		switch {
+		case text == "" || strings.Contains(text, `"`):
+			problems.Add("only.text", ProblemCondition)
+		case c.Is == Contains:
+			return "contains(" + c.Name + `, "` + text + `")`
+		case c.Is == Equal:
+			return "lower(" + c.Name + `) == lower("` + text + `")`
+		default:
+			problems.Add("only.is", ProblemCondition)
+		}
+		return ""
+	case Amount:
+		if c.Amount == nil || c.Amount.Currency != v.base {
+			problems.Add("only.amount", ProblemCondition)
+			return ""
+		}
+		number, err = money.FormatMinorChecked(c.Amount.Amount, v.decimals)
+	default:
+		if c.Hundredths == nil {
+			problems.Add("only.hundredths", ProblemCondition)
+			return ""
+		}
+		number, err = money.FormatMinorChecked(int64(*c.Hundredths), 2)
+	}
+	sign := map[Comparison]string{More: " > ", Less: " < ", Equal: " == "}[c.Is]
+	if err != nil || sign == "" {
+		problems.Add("only.is", ProblemCondition)
+		return ""
+	}
+	return c.Name + sign + number
+}

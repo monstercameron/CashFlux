@@ -67,7 +67,7 @@ var recorded = map[string]parts{
 	"molecules":          {name: "name", kept: "formula doc title shown replaced"},
 	"artifacts":          {name: "name", kept: "id kind mime bytes blobRef columns rows size createdAt file digest"},
 	"workflows":          {name: "name", kept: "id enabled trigger condition actions"},
-	"workflowruns":       {kept: "id workflowId at dryRun matched effects event causeIds"},
+	"workflowruns":       {kept: "id workflowId at dryRun matched effects event causeIds problem problemArgs"},
 	settingsTable: {
 		kept:   "defaultAccountId baseCurrency fxRates fxUpdatedAt openAiModel openAiReasoningEffort freshnessOverrides budgetMethodology flexBudget payoffBaseline aiSpendCapUsd",
 		hidden: "openAiKey openAiBaseUrl",
@@ -80,7 +80,7 @@ var recorded = map[string]parts{
 var recordedValues = map[string]parts{
 	"cashflux:prefs": {
 		kept: "weekStart dateStyle backendDisabled aiDisabled aiProxyDisabled payCycleAnchor monthlyIncomeMinor budgetIncomeMode budgetPaycheckMinMinor budgetIncomeAvgMonths budgetIncomeCategoryIds budgetRolloverLeftover idleCashBenchmarkApr " +
-			"sweepEnabled sweepFromAccountId sweepToAccountId sweepBufferMinor sweepLastPeriod roundUpEnabled roundUpFromAccountId roundUpToAccountId roundUpGranularityMinor roundUpLastPeriod",
+			"sweepEnabled sweepFromAccountId sweepToAccountId sweepBufferMinor sweepLastPeriod roundUpEnabled roundUpName roundUpFromAccountId roundUpToAccountId roundUpGranularityMinor roundUpLastPeriod",
 		hidden: "serverMode serverUrl serverToken serverCsrf rememberAiKey",
 		view:   "theme accent compact scale motion connectionSegment",
 	},

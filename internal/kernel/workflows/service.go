@@ -18,9 +18,6 @@ type service struct{ k *kernel.Kernel }
 
 var _ OldAPI = service{}
 
-// New returns the workflows area on k, or nil while its logic has not been moved here.
-func New(*kernel.Kernel) API { return nil }
-
 // NewOld returns what the old screen uses.
 func NewOld(k *kernel.Kernel) OldAPI { return service{k} }
 
@@ -39,9 +36,7 @@ func (s service) AddPreset(ctx context.Context, preset NewPreset) (kernel.Receip
 	return s.do(ctx, "add-preset", kernel.EditRecords, func(tx *kernel.Tx) error {
 		found, ok := wfpreset.Find(preset.PresetID)
 		if !ok {
-			var problems kernel.Problems
-			problems.Add("preset", ProblemPreset)
-			return problems.Err()
+			return refused("preset", ProblemReady)
 		}
 		return create(tx, found.Instantiate(preset.ID, preset.Name), OldDraft{})
 	})
@@ -138,11 +133,11 @@ func (s service) Preview(ctx context.Context, workflowID string) (OldRun, error)
 				return OldRun{}, err
 			}
 			if !ok {
-				return OldRun{}, refused(ProblemNeedsATxn)
+				return OldRun{}, refused(fieldCondition, ProblemNoTransactions)
 			}
 			at.transaction, at.causes = &latest, []string{latest.ID}
 		}
-		run, err := plan(&facts{r: r, now: s.k.Now()}, w, at)
+		run, _, err := trial(r, s.k.Now(), s.k.Today()).prepare(w, at)
 		if err != nil {
 			return OldRun{}, wording(err)
 		}
@@ -158,16 +153,16 @@ func (s service) show(r kernel.Reader, run workflow.Run) (OldRun, error) {
 	return h.showRun(r, run, s.k.Now())
 }
 
-func refused(code string, args ...any) error {
+func refused(field, code string) error {
 	var problems kernel.Problems
-	problems.Add("condition", code, args...)
+	problems.Add(field, code)
 	return problems.Err()
 }
 
 // wording turns a condition that could not be evaluated into a problem a person can be told about.
 func wording(err error) error {
 	if isBroken(err) {
-		return refused(ProblemCondition)
+		return refused(fieldCondition, ProblemCondition)
 	}
 	return err
 }
@@ -180,11 +175,11 @@ func (s service) Run(ctx context.Context, runID, workflowID string) (OldRan, err
 		}
 		switch {
 		case runID == "":
-			return refused(ProblemID)
+			return refused(fieldCondition, ProblemID)
 		case !w.Enabled:
-			return refused(ProblemOff)
+			return refused(fieldCondition, ProblemOff)
 		case w.Trigger.Kind == workflow.TriggerTxnAdded:
-			return refused(ProblemNeedsATxn)
+			return refused(fieldCondition, ProblemNeedsTransaction)
 		}
 		run, err := e.run(w, occasion{event: workflow.TriggerManual, runID: runID})
 		if err != nil {
@@ -240,8 +235,8 @@ func (e *engine) turn(w workflow.Workflow) error {
 	today := e.tx.Today()
 	if w.Trigger.DueOn(today) {
 		day := dateutil.CalendarDayUTC(w.Trigger.NextRun)
-		_, err := e.run(w, occasion{event: workflow.TriggerScheduled, runID: idOf("run", w.ID, "turn", dateutil.FormatDate(day)), day: day})
-		if err := e.tell(w, err); err != nil {
+		at := occasion{event: workflow.TriggerScheduled, runID: idOf("run", w.ID, "turn", dateutil.FormatDate(day)), day: day}
+		if err := e.happens(w, at); err != nil {
 			return err
 		}
 	} else if !w.Trigger.NextRun.IsZero() {
@@ -278,20 +273,19 @@ func (e *engine) bills(flows []workflow.Workflow) error {
 			continue
 		}
 		at := occasion{event: workflow.TriggerBillDue, runID: idOf("run", append([]string{w.ID}, fresh...)...), causes: fresh}
-		_, err := e.run(w, at)
-		if err := e.tell(w, err); err != nil {
+		if err := e.happens(w, at); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// tell says that a workflow could not run because its condition cannot be evaluated, and returns
-// any other error.
-func (e *engine) tell(w workflow.Workflow, err error) error {
+// happens carries out a workflow on an occasion that comes once. When its condition cannot be worked
+// out, that is recorded, so that the page can say why nothing happened.
+func (e *engine) happens(w workflow.Workflow, at occasion) error {
+	_, err := e.run(w, at)
 	if isBroken(err) {
-		e.tx.Notify(NoticeFailed, w.Name)
-		return nil
+		_, err = e.refuse(w, at)
 	}
 	return err
 }

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -92,17 +93,44 @@ func (f *facts) data(w workflow.Workflow) (*txncontext.Dataset, error) {
 	return f.names, nil
 }
 
-// engine carries out workflows inside one command.
+// engine works out what workflows do and carries them out inside one command. Without a command it
+// can only try them.
 type engine struct {
+	r     kernel.Reader
 	tx    *kernel.Tx
+	now   time.Time
+	today time.Time
 	facts facts
+	// home is what workflows refer to, once it was needed.
+	home *household
 	// once are the actions on the whole household that this command has already asked for.
 	once map[workflow.ActionKind]bool
 	runs []workflow.Run
+	// titles are the to-dos, and changed the transaction, as earlier actions of the same run leave them.
+	titles  map[string]bool
+	changed map[string]domain.Transaction
 }
 
 func newEngine(tx *kernel.Tx) *engine {
-	return &engine{tx: tx, facts: facts{r: tx, now: tx.Now()}, once: map[workflow.ActionKind]bool{}}
+	e := trial(tx, tx.Now(), tx.Today())
+	e.tx = tx
+	return e
+}
+
+// trial returns an engine that changes nothing.
+func trial(r kernel.Reader, now, today time.Time) *engine {
+	return &engine{r: r, now: now, today: today, facts: facts{r: r, now: now}, once: map[workflow.ActionKind]bool{}}
+}
+
+func (e *engine) household() (household, error) {
+	if e.home == nil {
+		h, err := readHousehold(e.r)
+		if err != nil {
+			return h, err
+		}
+		e.home = &h
+	}
+	return *e.home, nil
 }
 
 // waiting returns the workflows that are on and wait for an event.
@@ -142,7 +170,7 @@ func isBroken(err error) bool {
 }
 
 // run carries out one workflow and records it. A run that is already recorded is not repeated. One
-// whose condition does not hold is not recorded.
+// whose condition does not hold is not recorded. One that failed is, with nothing else changed.
 func (e *engine) run(w workflow.Workflow, at occasion) (workflow.Run, error) {
 	earlier, done, err := kernel.Get(e.tx, kernel.WorkflowRuns, at.runID)
 	if err != nil || done {
@@ -151,33 +179,89 @@ func (e *engine) run(w workflow.Workflow, at occasion) (workflow.Run, error) {
 		}
 		return earlier, err
 	}
-	run, err := plan(&e.facts, w, at)
+	run, steps, err := e.prepare(w, at)
 	if err != nil || !run.Matched {
 		return run, err
 	}
-	failed := false
-	for i := range run.Effects {
-		effect := &run.Effects[i]
-		if effect.Problem == "" {
-			if err := e.apply(w, run, i); err != nil {
-				return workflow.Run{}, fmt.Errorf("workflow %q, action %d: %w", w.ID, i, err)
-			}
+	for _, step := range steps {
+		if err := step(); err != nil {
+			return workflow.Run{}, fmt.Errorf("workflow %q: %w", w.ID, err)
 		}
-		failed = failed || effect.State == workflow.EffectFailed
 	}
-	if failed {
+	if slices.ContainsFunc(run.Effects, isFailed) {
 		e.tx.Notify(NoticeFailed, w.Name)
 	}
-	if err := kernel.Put(e.tx, kernel.WorkflowRuns, run); err != nil {
-		return workflow.Run{}, err
-	}
+	return run, e.keep(run)
+}
+
+func (e *engine) keep(run workflow.Run) error {
 	e.runs = append(e.runs, run)
-	return run, nil
+	return kernel.Put(e.tx, kernel.WorkflowRuns, run)
+}
+
+// step is the writing that one action comes to.
+type step func() error
+
+func isFailed(effect workflow.Effect) bool { return effect.State == workflow.EffectFailed }
+
+// prepare works out what a workflow does on an occasion and returns the steps that do it. It writes
+// nothing itself, so trying a workflow is the same calculation as running it. When one action cannot
+// be done there are no steps at all.
+func (e *engine) prepare(w workflow.Workflow, at occasion) (workflow.Run, []step, error) {
+	run, err := plan(&e.facts, w, at)
+	if err != nil || !run.Matched {
+		return run, nil, err
+	}
+	e.titles, e.changed = map[string]bool{}, map[string]domain.Transaction{}
+	before := maps.Clone(e.once)
+	var steps []step
+	for i := range run.Effects {
+		if run.Effects[i].Problem != "" {
+			continue
+		}
+		do, err := e.effect(run, i)
+		if err != nil {
+			return run, nil, fmt.Errorf("workflow %q, action %d: %w", w.ID, i, err)
+		}
+		if do != nil {
+			steps = append(steps, do)
+		}
+	}
+	if !slices.ContainsFunc(run.Effects, isFailed) {
+		return run, steps, nil
+	}
+	e.once = before
+	for i := range run.Effects {
+		if effect := &run.Effects[i]; effect.State == workflow.EffectDone || effect.State == workflow.EffectWaiting {
+			skip(effect, ProblemStopped)
+		}
+	}
+	return run, nil, nil
+}
+
+// refuse records that a workflow could not run because its condition cannot be worked out, and why.
+func (e *engine) refuse(w workflow.Workflow, at occasion) (workflow.Run, error) {
+	run := begin(w, at, e.now)
+	h, err := e.household()
+	if err != nil {
+		return run, err
+	}
+	known, err := readNames(e.r, e.now)
+	if err != nil {
+		return run, err
+	}
+	run.Problem, run.ProblemArgs = known.reason(h, w)
+	e.tx.Notify(NoticeFailed, w.Name)
+	return run, kernel.Put(e.tx, kernel.WorkflowRuns, run)
+}
+
+func begin(w workflow.Workflow, at occasion, now time.Time) workflow.Run {
+	return workflow.Run{ID: at.runID, WorkflowID: w.ID, At: now.Format(time.RFC3339), Event: at.event, CauseIDs: at.causes}
 }
 
 // plan works out what a workflow does on an occasion, without doing it.
 func plan(f *facts, w workflow.Workflow, at occasion) (workflow.Run, error) {
-	run := workflow.Run{ID: at.runID, WorkflowID: w.ID, At: f.now.Format(time.RFC3339), Event: at.event, CauseIDs: at.causes}
+	run := begin(w, at, f.now)
 	ctx, err := f.context(w, at.transaction)
 	if err != nil {
 		return run, err
@@ -196,11 +280,15 @@ func plan(f *facts, w workflow.Workflow, at occasion) (workflow.Run, error) {
 	keys := map[string]bool{}
 	for i := range run.Effects {
 		effect := &run.Effects[i]
+		missing := workflow.Missing(w.Actions[i], ctx)
 		switch {
 		case workflow.NeedsAddition(effect.Kind) && at.transaction == nil:
-			skip(effect, ProblemNoTransaction)
+			skip(effect, ProblemNeedsTransaction)
 		case workflow.NotOnAdditions(effect.Kind) && at.transaction != nil:
-			fail(effect, ProblemNotOnAdditions)
+			fail(effect, ProblemTransferTrigger)
+		case missing != "":
+			// The text would keep the braces, and nobody is helped by a to-do like that.
+			fail(effect, ProblemNoFigure, missing)
 		case effect.Kind == workflow.ActionTransfer && effect.DedupeKey != "":
 			key := workflow.KeyIn(effect.DedupeKey, w.Trigger.Cadence, day)
 			if keys[key] {
@@ -216,6 +304,6 @@ func skip(effect *workflow.Effect, problem string) {
 	effect.State, effect.Problem = workflow.EffectSkipped, problem
 }
 
-func fail(effect *workflow.Effect, problem string) {
-	effect.State, effect.Problem = workflow.EffectFailed, problem
+func fail(effect *workflow.Effect, problem string, args ...string) {
+	effect.State, effect.Problem, effect.ProblemArgs = workflow.EffectFailed, problem, args
 }

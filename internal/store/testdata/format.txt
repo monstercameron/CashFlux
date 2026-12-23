@@ -862,9 +862,11 @@
 2 workflowRuns[].effects[].message string
 2 workflowRuns[].effects[].notes string
 3 workflowRuns[].effects[].problem string
+3 workflowRuns[].effects[].problemArgs[] string
 2 workflowRuns[].effects[].prompt string
 2 workflowRuns[].effects[].resolveCondition string
 3 workflowRuns[].effects[].state string
+3 workflowRuns[].effects[].step int64
 2 workflowRuns[].effects[].summary string
 2 workflowRuns[].effects[].tag string
 2 workflowRuns[].effects[].title string
@@ -875,6 +877,8 @@
 3 workflowRuns[].event string
 2 workflowRuns[].id string
 2 workflowRuns[].matched bool
+3 workflowRuns[].problem string
+3 workflowRuns[].problemArgs[] string
 2 workflowRuns[].workflowId string
 2 workflows[].actions[].categoryId string
 2 workflows[].actions[].dedupeKey string
@@ -883,6 +887,7 @@
 2 workflows[].actions[].notes string
 2 workflows[].actions[].prompt string
 2 workflows[].actions[].resolveCondition string
+3 workflows[].actions[].step int64
 2 workflows[].actions[].tag string
 2 workflows[].actions[].title string
 2 workflows[].actions[].transferAmount int64

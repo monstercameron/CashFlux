@@ -3,6 +3,8 @@
 package appstate
 
 import (
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,7 +24,6 @@ type importWorkflows struct {
 	openTitles map[string]bool
 	// asked are the actions on the whole household that an earlier row already asked for.
 	asked   map[workflow.ActionKind]bool
-	tasks   []domain.Task
 	notices []string
 	changes []store.RecordChange
 }
@@ -60,13 +61,22 @@ func (w *importWorkflows) follow(txn *domain.Transaction, ctx workflow.Context) 
 		if !matched {
 			continue
 		}
+		try := attempt{txn: *txn, asked: map[workflow.ActionKind]bool{}, titles: map[string]bool{}}
 		for i := range effects {
-			if task, ok := w.apply(&effects[i], txn); ok {
-				added = append(added, task)
-				if err := w.save("tasks", task.ID, task); err != nil {
-					return nil, err
+			w.apply(&effects[i], flow.Actions[i], ctx, &try)
+		}
+		if slices.ContainsFunc(effects, func(e workflow.Effect) bool { return e.State == workflow.EffectFailed }) {
+			// A run is all or nothing.
+			for i := range effects {
+				if effects[i].State == workflow.EffectDone || effects[i].State == workflow.EffectWaiting {
+					effects[i].State, effects[i].Problem = workflow.EffectSkipped, "workflows.problem.stopped"
 				}
 			}
+		} else {
+			if err := w.keep(try); err != nil {
+				return nil, err
+			}
+			*txn, added = try.txn, append(added, try.tasks...)
 		}
 		run := workflow.Run{ID: id.New(), WorkflowID: flow.ID, At: w.app.clock().Format(time.RFC3339), Matched: true,
 			Effects: effects, Event: workflow.TriggerTxnAdded, CauseIDs: []string{txn.ID}}
@@ -83,46 +93,69 @@ func (w *importWorkflows) save(table, recordID string, record any) error {
 	return err
 }
 
-// apply does one effect and notes on it how it went.
-func (w *importWorkflows) apply(effect *workflow.Effect, txn *domain.Transaction) (domain.Task, bool) {
-	end := func(state workflow.EffectState, problem string) {
-		effect.State, effect.Problem = state, "workflows.problem."+problem
+// attempt is what a run comes to, until it is known that nothing in it failed.
+type attempt struct {
+	txn     domain.Transaction
+	asked   map[workflow.ActionKind]bool
+	titles  map[string]bool
+	tasks   []domain.Task
+	notices []string
+}
+
+func (w *importWorkflows) keep(try attempt) error {
+	maps.Copy(w.asked, try.asked)
+	maps.Copy(w.openTitles, try.titles)
+	w.notices = append(w.notices, try.notices...)
+	for _, task := range try.tasks {
+		if err := w.save("tasks", task.ID, task); err != nil {
+			return err
+		}
 	}
+	return nil
+}
+
+// apply works out one effect and notes on it how it went.
+func (w *importWorkflows) apply(effect *workflow.Effect, action workflow.Action, ctx workflow.Context, try *attempt) {
+	end := func(state workflow.EffectState, problem string, args ...string) {
+		effect.State, effect.Problem, effect.ProblemArgs = state, "workflows.problem."+problem, args
+	}
+	missing := workflow.Missing(action, ctx)
 	switch kind := effect.Kind; {
 	case workflow.NotOnAdditions(kind):
-		end(workflow.EffectFailed, "notOnAdditions")
-	case workflow.OncePerChange(kind) && w.asked[kind]:
+		end(workflow.EffectFailed, "transferTrigger")
+	case missing != "":
+		end(workflow.EffectFailed, "noFigure", missing)
+	case workflow.OncePerChange(kind) && (w.asked[kind] || try.asked[kind]):
 		end(workflow.EffectSkipped, "oncePerChange")
 	case workflow.OncePerChange(kind):
-		w.asked[kind], effect.State = true, workflow.EffectWaiting
+		try.asked[kind], effect.State = true, workflow.EffectWaiting
 	case kind == workflow.ActionSetCategory && !w.categories[effect.CategoryID]:
 		end(workflow.EffectFailed, "categoryGone")
-	case kind == workflow.ActionSetCategory && len(txn.Splits) > 0:
+	case kind == workflow.ActionSetCategory && len(try.txn.Splits) > 0:
 		end(workflow.EffectSkipped, "split")
 	case workflow.NeedsAddition(kind):
-		changed, ok := workflow.ChangeTransaction(*txn, *effect)
+		changed, ok := workflow.ChangeTransaction(try.txn, *effect)
 		if !ok {
 			end(workflow.EffectSkipped, "alreadySo")
 		}
-		*txn = changed
+		try.txn = changed
 	case kind == workflow.ActionNotify && strings.TrimSpace(effect.Message) == "":
 		end(workflow.EffectFailed, "message")
 	case kind == workflow.ActionNotify:
-		w.notices = append(w.notices, effect.Message)
+		try.notices = append(try.notices, effect.Message)
 	case kind == workflow.ActionCreateTask && strings.TrimSpace(effect.Title) == "":
 		end(workflow.EffectFailed, "taskTitle")
-	case kind == workflow.ActionCreateTask && w.openTitles[effect.Title]:
+	case kind == workflow.ActionCreateTask && (w.openTitles[effect.Title] || try.titles[effect.Title]):
 		end(workflow.EffectSkipped, "taskOpen")
 	case kind == workflow.ActionCreateTask:
-		w.openTitles[effect.Title] = true
+		try.titles[effect.Title] = true
 		task := domain.Task{ID: id.New(), Title: effect.Title, Notes: effect.Notes, Status: domain.StatusOpen,
 			Priority: domain.PriorityMedium, Source: domain.SourceManual}
 		if effect.ResolveCondition != "" {
 			task.Resolve = &domain.TaskResolve{Condition: effect.ResolveCondition}
 		}
-		return task, true
+		try.tasks = append(try.tasks, task)
 	default:
 		end(workflow.EffectFailed, "unknownAction")
 	}
-	return domain.Task{}, false
 }
