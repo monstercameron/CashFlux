@@ -71,13 +71,32 @@ write_env() {
   # Caddy asks the server from the Docker network, and nothing else can reach it there.
   sed -i "s|^CASHFLUX_SERVER_TRUSTED_PROXIES=.*|CASHFLUX_SERVER_TRUSTED_PROXIES=172.16.0.0/12|" "$ENV_FILE"
   [ -n "$SHA" ] && sed -i "s|^CASHFLUX_SERVER_TOKEN_SHA256=.*|CASHFLUX_SERVER_TOKEN_SHA256=$SHA|" "$ENV_FILE"
-  log "Wrote $ENV_FILE — edit CASHFLUX_DOMAIN / CASHFLUX_TLS_EMAIL before going live."
+  log "Wrote $ENV_FILE."
   if [ -n "$TOKEN_OUT" ]; then
     TOKEN_FILE="$INSTALL_DIR/deploy/cashflux-initial-token.txt"
     (umask 077 && printf '%s\n' "$TOKEN_OUT" > "$TOKEN_FILE")
     chmod 600 "$TOKEN_FILE"
     log "Saved the one-time access token to $TOKEN_FILE (readable by root only). Save it somewhere private and delete that file."
   fi
+}
+
+write_caddy_env() {
+  CADDY_ENV_FILE="$INSTALL_DIR/deploy/caddy.env"
+  if [ -f "$CADDY_ENV_FILE" ]; then
+    log "Caddy env file already exists — leaving it untouched."
+    return
+  fi
+  ENV_FILE="$INSTALL_DIR/deploy/cashflux-server.env"
+  DOMAIN="CASHFLUX_DOMAIN=cashflux.example.com"
+  TLS_EMAIL="CASHFLUX_TLS_EMAIL=admin@example.com"
+  if [ -f "$ENV_FILE" ]; then
+    EXISTING_DOMAIN="$(grep -E '^CASHFLUX_DOMAIN=' "$ENV_FILE" | head -n1 || true)"
+    EXISTING_TLS_EMAIL="$(grep -E '^CASHFLUX_TLS_EMAIL=' "$ENV_FILE" | head -n1 || true)"
+    [ -n "$EXISTING_DOMAIN" ] && DOMAIN="$EXISTING_DOMAIN"
+    [ -n "$EXISTING_TLS_EMAIL" ] && TLS_EMAIL="$EXISTING_TLS_EMAIL"
+  fi
+  printf '%s\n%s\n' "$DOMAIN" "$TLS_EMAIL" > "$CADDY_ENV_FILE"
+  log "Wrote $CADDY_ENV_FILE — edit CASHFLUX_DOMAIN / CASHFLUX_TLS_EMAIL there before going live."
 }
 
 up() {
@@ -90,4 +109,5 @@ need_root
 install_docker
 fetch_repo
 write_env
+write_caddy_env
 up
