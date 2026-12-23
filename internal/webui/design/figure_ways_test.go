@@ -119,6 +119,26 @@ func TestOneFarDayDoesNotSqueezeTheOthers(t *testing.T) {
 	}
 }
 
+// Letters twice as large, on a phone, have room for less.
+func TestWaysInLargeLetters(t *testing.T) {
+	from := onMonth(2026, time.January)
+	s := ways(t, nil, rx.Const([]design.Way{
+		{ID: "trip", Name: "Trip", From: from, Day: onMonth(2029, time.June), End: onMonth(2028, time.June), EndText: "Jun 2028"},
+		{ID: "car", Name: "Car", From: from, Day: onMonth(2027, time.June), End: onMonth(2028, time.September), EndText: "Sep 2028"},
+	}))
+	years := len(s.QueryAll("[data-slim]"))
+	if slim := len(s.QueryAll(`[data-slim="true"]`)); slim == 0 || slim >= years {
+		t.Errorf("%d of %d years stay in large letters", slim, years)
+	}
+	side := func(name string) string {
+		out, _ := s.QueryAll(`[data-way="car"] [data-slim-side]`)[0].Attr(name)
+		return out
+	}
+	if normal, slim := side("data-side"), side("data-slim-side"); normal != "after" || slim != "before" {
+		t.Errorf("the month stands %s its knob, and %s it in large letters", normal, slim)
+	}
+}
+
 func TestAWayCanBeChosen(t *testing.T) {
 	chosen := rx.New("")
 	s := ways(t, chosen.Set, func(t *rx.Track) []design.Way {

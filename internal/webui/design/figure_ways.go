@@ -176,6 +176,30 @@ func (o WaysOpts) laid(t *rx.Track) []drawnWay {
 
 const wideWays = "(min-width: 44rem)"
 
+// Where the month of an end stands when it is not after its knob.
+const (
+	endBefore = "inset-inline: auto calc(100% - 0.4375rem)"
+	endInside = "inset-inline: auto 100%"
+)
+
+// The room the month of an end takes on a phone, as a share of the lane. Letters twice as large take
+// twice as much.
+const (
+	endRoom     = 0.2
+	endRoomSlim = 0.4
+)
+
+// side is where the month of the end stands: on the side away from the flag, as long as there is paper.
+func (d drawnWay) side(room float64) string {
+	switch {
+	case d.end >= 1:
+		return "inside"
+	case d.end > 1-room || d.flagged && d.end <= d.flag && d.end > room:
+		return "before"
+	}
+	return "after"
+}
+
 // wayColumns gives every row the same columns, or the marks of today would not make one line.
 const wayColumns = "display: grid; grid-template-columns: minmax(9rem, 14rem) minmax(0, 1fr) 8.5rem; column-gap: var(--fw-space-md)"
 
@@ -190,7 +214,8 @@ var (
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr) fit-content(9rem); column-gap: var(--fw-space-md); align-items: baseline; box-sizing: border-box; width: 100%; margin: 0; padding: var(--fw-space-xs) var(--fw-space-xs) 0; border: none; border-radius: var(--fw-radius-sm); background: none; font: inherit; line-height: var(--fw-leading-tight); text-align: start; color: inherit"),
 			css.AttrSel(`[type="button"]`, css.Decls("cursor: pointer"), css.Media("(hover: hover)", css.Hover(css.Decls("background: var(--fw-surface-alt)")))),
 			css.AttrSel(`[aria-current="true"]`, css.Decls("background: var(--fw-surface-alt); border-end-start-radius: 0; border-end-end-radius: 0; box-shadow: inset 0.1875rem 0 0 var(--fw-chart-1)")),
-			css.Container(wideWays, css.Decls(wayColumns+"; align-items: center; padding-block: 0")), ds.FocusRing)
+			css.Container(wideWays, css.Decls(wayColumns+"; align-items: center; padding-block: 0")),
+			css.Container(slimList, css.Decls("grid-template-columns: minmax(0, 1fr)")), ds.FocusRing)
 	}}
 	wayUnder = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("min-width: 0; margin-block-end: var(--fw-space-sm); padding: var(--fw-space-sm); border-radius: 0 0 var(--fw-radius-sm) var(--fw-radius-sm); background: var(--fw-surface-alt); box-shadow: inset 0.1875rem 0 0 var(--fw-chart-1)"))
@@ -207,7 +232,7 @@ var (
 	}}
 	waySays = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(append(toneRules(), css.Decls("font-variant-numeric: tabular-nums lining-nums; text-align: end; text-wrap: balance; color: var(--fw-fg-soft)"),
-			css.Container(wideWays, css.Decls("order: 3")))...)
+			css.Container(wideWays, css.Decls("order: 3")), css.Container(slimList, css.Decls("text-align: start")))...)
 	}}
 	// The rows touch each other, so that the marks of today make one line down the picture.
 	wayLane = ds.Lazy{Build: func() css.Sheet {
@@ -240,8 +265,9 @@ var (
 	wayPale = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("opacity: 0.4")) }}
 	wayEnd  = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(append(toneRules(), css.Decls("position: absolute; inset-block-start: 0; inset-inline-start: -0.4375rem; padding-inline: 0.2em; border-radius: var(--fw-radius-sm); background: color-mix(in srgb, var(--fw-surface-elev) 82%, transparent); font-size: var(--fw-text-xs); font-weight: var(--fw-weight-semibold); font-variant-numeric: tabular-nums lining-nums; line-height: 1.25; white-space: nowrap"),
-			css.AttrSel(`[data-side="before"]`, css.Decls("inset-inline: auto calc(100% - 0.4375rem)")),
-			css.AttrSel(`[data-side="inside"]`, css.Decls("inset-inline: auto 100%")))...)
+			css.AttrSel(`[data-side="before"]`, css.Decls(endBefore)), css.AttrSel(`[data-side="inside"]`, css.Decls(endInside)),
+			css.Container(slimList, css.AttrSel(`[data-slim-side="after"]`, css.Decls("inset-inline: -0.4375rem auto")),
+				css.AttrSel(`[data-slim-side="before"]`, css.Decls(endBefore)), css.AttrSel(`[data-slim-side="inside"]`, css.Decls(endInside))))...)
 	}}
 	wayHead = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("height: 1.25rem; padding-inline: var(--fw-space-xs); font-size: var(--fw-text-sm); line-height: 1; color: var(--fw-muted)"),
@@ -258,7 +284,8 @@ var (
 			css.Container(wideWays, css.Decls("grid-column: 2")))
 	}}
 	wayYear = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: absolute; inset-inline-start: var(--at); translate: -50% 0; white-space: nowrap"))
+		return css.Style(css.Decls("position: absolute; inset-inline-start: var(--at); translate: -50% 0; white-space: nowrap"),
+			css.AttrSel(`[data-slim="false"]`, css.Container(slimList, css.Decls("display: none"))))
 	}}
 )
 
@@ -282,6 +309,16 @@ func (o WaysOpts) head(ctx context.Context) h.Node {
 		h.Span(paceTodayText.Sheet(), css.BindProp("--today", func(t *rx.Track) string { return percent(o.line(t).place(o.Today)) }), h.T(i18n.T(ctx, "web.picture.today")))))
 }
 
+// slimYears are the labels with room for letters twice as large. Each stands in the middle of its place,
+// so one at the edge has to go as well.
+func slimYears(all []dayLabel) []dayLabel {
+	const letter = 0.025 // half of a large one, as a share of the drawing on a phone
+	return thinnedFor(slices.DeleteFunc(slices.Clone(all), func(d dayLabel) bool {
+		half := letter * float64(len(d.text))
+		return d.at < half || d.at > 1-half
+	}), 2)
+}
+
 // years writes the time under the ways. Over more than a year the same month stands there twice.
 func (o WaysOpts) years() h.Node {
 	labels := func(t *rx.Track) []dayLabel {
@@ -290,7 +327,8 @@ func (o WaysOpts) years() h.Node {
 	}
 	return h.Div(wayHead.Sheet(), wayYearRow.Sheet(), h.Aria("hidden", "true"), h.Div(wayYears.Sheet(), h.ForSlice(labels, func(d dayLabel) string { return d.text + percent(d.at) }, func(a, b dayLabel) bool { return a == b },
 		func(_ context.Context, item rx.Read[dayLabel], _ rx.Read[int]) h.Node {
-			return h.Span(wayYear.Sheet(), css.BindProp("--at", func(t *rx.Track) string { return percent(item.Get(t).at) }), h.T(item.Peek().text))
+			stays := h.BindAttr("data-slim", func(t *rx.Track) string { return boolText(slices.Contains(slimYears(labels(t)), item.Get(t))) })
+			return h.Span(wayYear.Sheet(), stays, css.BindProp("--at", func(t *rx.Track) string { return percent(item.Get(t).at) }), h.T(item.Peek().text))
 		})))
 }
 
@@ -368,22 +406,14 @@ func wayMarks(item rx.Read[drawnWay]) h.Node {
 		}
 		return Plain
 	})
-	// The month stands on the side away from the flag, as long as there is paper.
-	side := h.BindAttr("data-side", func(t *rx.Track) string {
-		switch d := item.Get(t); {
-		case d.end >= 1:
-			return "inside"
-		case d.end > 0.8 || d.flagged && d.end <= d.flag && d.end > 0.2:
-			return "before"
-		}
-		return "after"
-	})
+	side := h.BindAttr("data-side", func(t *rx.Track) string { return item.Get(t).side(endRoom) })
+	slimSide := h.BindAttr("data-slim-side", func(t *rx.Track) string { return item.Get(t).side(endRoomSlim) })
 	end := func(d drawnWay) float64 { return d.end }
 	return h.Fragment(
 		when(func(d drawnWay) bool { return d.flagged }, func(d drawnWay) float64 { return d.flag }, h.Span(wayPole.Sheet()), h.Span(wayFlag.Sheet())),
 		when(func(d drawnWay) bool { return !d.Was.IsZero() && d.Tried && d.was != d.end }, func(d drawnWay) float64 { return d.was }, h.Span(wayBar.Sheet(), wayPale.Sheet(), h.Span(dotStyle.Sheet()))),
 		when(func(d drawnWay) bool { return d.knob }, end, h.Span(wayBar.Sheet(), h.Span(dotStyle.Sheet(), late))),
-		when(func(d drawnWay) bool { return !d.Done && d.EndText != "" }, end, h.Span(wayEnd.Sheet(), late, side, h.Text(func(t *rx.Track) string {
+		when(func(d drawnWay) bool { return !d.Done && d.EndText != "" }, end, h.Span(wayEnd.Sheet(), late, side, slimSide, h.Text(func(t *rx.Track) string {
 			if d := item.Get(t); d.knob || d.End.IsZero() {
 				return d.EndText
 			}
