@@ -130,8 +130,8 @@ func (p *page) change(done kit.Text, do func(context.Context) (kernel.Receipt, e
 }
 
 func (p *page) title(ctx context.Context, t *rx.Track) string {
-	if now, ok := p.talk.Get(t); ok && now.Title != "" && now.id == p.rc.Query(t, design.OpenKey) {
-		return now.Title
+	if now, ok := p.talk.Get(t); ok && now.ID != "" && now.id == p.rc.Query(t, design.OpenKey) {
+		return titled(ctx, now.Title, now.Helper)
 	}
 	return kit.Msg("web.assistant.title").Getter(ctx)(t)
 }
@@ -141,7 +141,7 @@ func (p *page) body(ctx context.Context) h.Node {
 	return h.IfElse(p.isOpen, p.conversationView, func(ctx context.Context) h.Node {
 		view := rx.New(p.view(rx.Untracked()))
 		rx.WatchSync(ctx, func(t *rx.Track) { view.Set(p.view(t)) })
-		return widgets.Tabs(ctx, widgets.TabsOpts{
+		return design.Tabs(ctx, widgets.TabsOpts{
 			Label: kit.Msg("web.assistant.view"), Value: view,
 			Tabs: []widgets.Tab{
 				{ID: askView, Label: kit.Msg("web.assistant.view.ask"), Body: p.startView},

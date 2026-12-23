@@ -89,7 +89,7 @@ func (p *page) talkGroup(ctx context.Context, t *rx.Track, now assistant.Page) d
 	shown, more := p.first(ctx, t, out.ID, len(now.Conversations))
 	out.More = more
 	for _, line := range now.Conversations[:shown] {
-		out.Rows = append(out.Rows, design.Row{ID: line.ID, Title: line.Title, Href: "?" + design.OpenKey + "=" + line.ID, Detail: line.Found, Reading: design.Day(ctx, line.At, now.Today)})
+		out.Rows = append(out.Rows, design.Row{ID: line.ID, Title: titled(ctx, line.Title, line.Helper), Href: "?" + design.OpenKey + "=" + line.ID, Detail: line.Found, Reading: design.Day(ctx, line.At, now.Today)})
 	}
 	return out
 }

@@ -33,6 +33,7 @@ func (p *page) preview(ctx context.Context, id string) h.Node {
 			},
 			func(ctx context.Context) h.Node { return shareChoice(ctx, chosen, first) },
 			func(ctx context.Context) h.Node { return goesAndStays(ctx, now) },
+			promises,
 			func(ctx context.Context) h.Node { return p.costLine(ctx, now) },
 			func(ctx context.Context) h.Node { return p.previewButtons(ctx, id, now) },
 		}})
@@ -74,6 +75,19 @@ func goesAndStays(ctx context.Context, now rx.Getter[assistant.Preview]) h.Node 
 	return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Items: []widgets.Description{
 		{Term: kit.Msg("web.assistant.send.goes"), Content: list(func(v assistant.Preview) []assistant.Item { return v.Sends })},
 		{Term: kit.Msg("web.assistant.send.stays"), Content: list(func(v assistant.Preview) []assistant.Item { return v.Stays })},
+	}})
+}
+
+// promises are what holds for everything the assistant sends, in the words Settings has too.
+func promises(ctx context.Context) h.Node {
+	return kit.Disclosure(ctx, kit.DisclosureOpts{Common: kit.Common{ID: "promises"}, Summary: kit.Msg("web.assistant.send.rules"), Quiet: true, Body: func(ctx context.Context) h.Node {
+		var out []widgets.Description
+		for _, promise := range assistant.Promises() {
+			out = append(out, widgets.Description{
+				Term: kit.Lit(design.Wording(ctx, promise.Title.Code, promise.Title.Args...)), Value: kit.Lit(design.Wording(ctx, promise.Text.Code, promise.Text.Args...)),
+			})
+		}
+		return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Items: out})
 	}})
 }
 

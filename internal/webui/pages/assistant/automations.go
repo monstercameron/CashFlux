@@ -4,7 +4,9 @@ package assistant
 
 import (
 	"context"
+	"net/url"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -51,18 +53,19 @@ func (p *page) helper(ctx context.Context, helper assistant.Helper, v assistant.
 		row.Note = i18n.T(ctx, "web.assistant.sends."+string(helper.Share), i18n.Str("often", i18n.T(ctx, "web.assistant.often."+string(helper.Often))),
 			i18n.Str("service", v.Service.Name), i18n.Str("amount", costText(ctx, helper.AtMost)))
 	}
+	row.Note, row.Actions = lastRun(ctx, row.Note, helper.Last, v.Today)
 	if !v.CanEdit {
 		return row
 	}
-	row.Actions = []widgets.Action{onOff(ctx, on, row.Title, func(want bool) {
+	row.Actions = append(row.Actions, onOff(ctx, on, row.Title, func(want bool) {
 		if want {
 			p.goTo(sendKey, helper.ID)
 			return
 		}
 		p.setHelper(helper.ID, assistant.Never, "web.assistant.sends.off")
-	})}
+	}))
 	if on {
-		row.Menu = helperMenu(helper.Often)
+		row.Menu = helperMenu(helper)
 		row.OnMenu = func(chosen string) {
 			if chosen == sendKey {
 				p.goTo(sendKey, helper.ID)
@@ -72,6 +75,19 @@ func (p *page) helper(ctx context.Context, helper assistant.Helper, v assistant.
 		}
 	}
 	return row
+}
+
+// lastRun adds to a note when a helper ran, with the way to what it sent then.
+func lastRun(ctx context.Context, note string, last *assistant.Run, today time.Time) (string, []widgets.Action) {
+	if last == nil {
+		return note, nil
+	}
+	note = strings.TrimSpace(note + " " + i18n.T(ctx, "web.assistant.sends.last", i18n.Str("moment", design.Moment(ctx, last.At, today))))
+	if last.AnswerID == "" {
+		return note, nil
+	}
+	return note, []widgets.Action{{ID: "sent", Label: kit.Msg("web.assistant.sends.what"), Variant: kit.Outline,
+		Href: to("/assistant", design.OpenKey, last.ConversationID) + "&" + whyKey + "=" + url.QueryEscape(last.AnswerID)}}
 }
 
 // onOff is the button that switches something on or off, until rows have a switch of their own.
@@ -86,12 +102,17 @@ func onOff(ctx context.Context, on bool, name string, set func(on bool)) widgets
 	}
 }
 
-func helperMenu(now assistant.Often) []widgets.MenuEntry {
+// helperMenu has how often a helper runs and what it may see. One of a workflow runs when that does.
+func helperMenu(helper assistant.Helper) []widgets.MenuEntry {
+	see := widgets.MenuEntry{ID: sendKey, Label: kit.Msg("web.assistant.send.see")}
+	if helper.Kind == assistant.HelperWorkflow {
+		return []widgets.MenuEntry{see}
+	}
 	var out []widgets.MenuEntry
 	for _, often := range []assistant.Often{assistant.Daily, assistant.Weekly, assistant.Monthly} {
-		out = append(out, widgets.MenuEntry{ID: string(often), Label: kit.Msg("web.assistant.often." + string(often)), Radio: true, Checked: rx.Const(often == now)})
+		out = append(out, widgets.MenuEntry{ID: string(often), Label: kit.Msg("web.assistant.often." + string(often)), Radio: true, Checked: rx.Const(often == helper.Often)})
 	}
-	return append(out, widgets.MenuEntry{Separator: true}, widgets.MenuEntry{ID: sendKey, Label: kit.Msg("web.assistant.send.see")})
+	return append(out, widgets.MenuEntry{Separator: true}, see)
 }
 
 func (p *page) setHelper(id string, often assistant.Often, done string) {

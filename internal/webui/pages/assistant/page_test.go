@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -384,4 +385,56 @@ func TestGone(t *testing.T) {
 		s := open(t, page.Example(), "/assistant"+address)
 		s.WaitFor(address, has(s, "This no longer exists"))
 	}
+}
+
+// What the kernel can say about paying for something, with and without a month, and its figures.
+func TestSentencesOfTheKernel(t *testing.T) {
+	usd := func(minor int64) money.Money { return money.New(minor, "USD") }
+	march, may := time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC), time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
+	for want, fact := range map[string]assistant.Fact{
+		"Yes. After paying $900 in May 2026 there would still be $20 to spend.":     {Kind: assistant.SayAfford, Amount: usd(90000), Than: usd(2000), Day: may},
+		"Yes. After paying $900 now there would still be $20 to spend until Mar 31": {Kind: assistant.SayAfford, Amount: usd(90000), Than: usd(2000), Until: march},
+		"No. To pay $900 in May 2026, $20 is missing.":                              {Kind: assistant.SayNotAfford, Amount: usd(90000), Than: usd(2000), Day: may},
+		"Not now. To pay $900, $20 is missing until Mar 31":                         {Kind: assistant.SayNotAfford, Amount: usd(90000), Than: usd(2000), Until: march},
+		"It fits in May 2026.":                                 {Kind: assistant.SayAffordBy, Amount: usd(90000), Day: may},
+		"Until then there is no usual month to go by.":         {Kind: assistant.SayNoPace, Day: may},
+		"With its part every month it is reached in May 2026.": {Kind: assistant.SayGoalBy, Day: may},
+		"Can we afford $900?":                                  {Kind: assistant.StartAfford, Amount: usd(90000)},
+		"2 bills that are late":                                {Kind: assistant.FigureLate, Count: 2},
+		"1 subscription, a month":                              {Kind: assistant.FigureSubscriptions, Count: 1},
+		"Set aside for goals":                                  {Kind: assistant.FigureAside},
+		"Shared out, still to be moved":                        {Kind: assistant.FigurePlanned},
+		"Left to spend after paying $900":                      {Kind: assistant.FigureAfter, Amount: usd(90000)},
+	} {
+		s := open(t, &watched{API: page.Example(), talk: func(c *assistant.Conversation) {
+			c.Messages = []assistant.Message{{ID: "m", By: assistant.ByDevice, State: assistant.Done, Says: []assistant.Fact{fact}}}
+		}}, "/assistant?open=food")
+		s.WaitFor(want, has(s, want))
+	}
+}
+
+// A conversation that a helper began has the name of the helper until somebody gives it another.
+func TestConversationOfAHelper(t *testing.T) {
+	api := &watched{API: page.Example(), talk: func(c *assistant.Conversation) { c.Title, c.Helper = "", assistant.HelperWeek }}
+	s := open(t, api, "/assistant?open=food")
+	s.WaitFor("the title", func() bool { return s.Title() == "Look back at the week" })
+}
+
+// What holds for everything that is sent is beside what is sent now.
+func TestPromises(t *testing.T) {
+	s := open(t, page.Example(), "/assistant?open=car&send=car-2")
+	s.WaitFor("the heading", has(s, "What the assistant sends, and what it never sends"))
+	s.WaitFor("who gets it", has(s, "This is about the assistant only. What it sends goes to the address set in Settings"))
+	s.WaitFor("what never goes along", has(s, "Notes, files, and the internal names of your records."))
+}
+
+// Whoever lets a helper run by itself can see afterwards when it ran and what it sent.
+func TestWhatAHelperSent(t *testing.T) {
+	s := open(t, page.Example(), "/assistant?view=automations")
+	s.WaitFor("when it ran", has(s, "It last ran Dec 1, 9:00 AM."))
+	if href, _ := s.Find("link", "See what it sent").Attr("href"); href != "/assistant?open=year&why=year-2" {
+		t.Errorf("it leads to %q", href)
+	}
+	s = open(t, page.Example(), "/assistant?open=year&why=year-2")
+	s.WaitFor("what was sent", has(s, "What was sent"))
 }

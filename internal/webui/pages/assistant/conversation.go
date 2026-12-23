@@ -65,8 +65,9 @@ func (p *page) more(ctx context.Context, t *rx.Track) []widgets.MenuEntry {
 // download saves the open conversation as a text file.
 func (p *page) download(ctx context.Context) {
 	now := p.talk.Peek()
+	title := titled(ctx, now.Title, now.Helper)
 	var text strings.Builder
-	text.WriteString(now.Title + "\n")
+	text.WriteString(title + "\n")
 	for _, m := range now.Messages {
 		text.WriteString("\n" + author(ctx, m, now.Service.Name) + "\n" + p.plain(ctx, m) + "\n")
 	}
@@ -75,7 +76,7 @@ func (p *page) download(ctx context.Context) {
 			return -1
 		}
 		return r
-	}, now.Title)
+	}, title)
 	if err := device.DownloadBlob(ctx, name+".txt", "text/plain;charset=utf-8", []byte(text.String())); err != nil {
 		design.Use(ctx).Toasts.Show(widgets.Toast{ID: "failed", Tone: widgets.ToneDanger, Text: kit.Msg("web.assistant.download.failed")})
 	}

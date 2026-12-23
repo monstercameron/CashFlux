@@ -26,8 +26,11 @@ const factCopy = "web.assistant.fact."
 // counted are the facts whose words depend on a number.
 var counted = []assistant.FactKind{
 	assistant.FoundDuplicate, assistant.FoundUnsorted, assistant.SayBills, assistant.SaySubscriptions, assistant.SayFindings,
-	assistant.SayTasks, assistant.ChangeMerge, assistant.FigureBills,
+	assistant.SayTasks, assistant.ChangeMerge, assistant.FigureBills, assistant.FigureLate, assistant.FigureSubscriptions,
 }
+
+// dated are the facts about a month that can also be about now, which is without a day.
+var dated = []assistant.FactKind{assistant.StartAfford, assistant.SayAfford, assistant.SayNotAfford}
 
 // say returns the sentence for a fact, with its amount in bold.
 func say(ctx context.Context, f assistant.Fact, today time.Time) design.Sentence {
@@ -45,6 +48,8 @@ func say(ctx context.Context, f assistant.Fact, today time.Time) design.Sentence
 		key += ".all"
 	case f.Kind == assistant.ChangeCategory && f.Was == "":
 		key += ".first"
+	case f.Day.IsZero() && slices.Contains(dated, f.Kind):
+		key += ".now"
 	case f.Kind == assistant.ChangeTask && f.Day.IsZero():
 		key += ".open"
 	}
@@ -65,6 +70,15 @@ func monthOf(d time.Time) string {
 		return ""
 	}
 	return design.Month(d)
+}
+
+// titled is the title of a conversation. One that a helper began has the name of the helper until
+// somebody gives it another.
+func titled(ctx context.Context, title string, helper assistant.HelperKind) string {
+	if title != "" || helper == "" || helper == assistant.HelperWorkflow {
+		return title
+	}
+	return i18n.T(ctx, "web.assistant.helper."+string(helper))
 }
 
 func said(ctx context.Context, f assistant.Fact, today time.Time) string {

@@ -152,9 +152,10 @@ func exampleRuns() assistant.Automations {
 		return out
 	}
 	return assistant.Automations{
-		Service: exampleService, On: 1, Digest: assistant.Weekly, CanEdit: true,
+		Today: exampleToday, Service: exampleService, On: 1, Digest: assistant.Weekly, CanEdit: true,
 		Senders: []assistant.Helper{
-			{ID: "month", Kind: assistant.HelperMonth, Often: assistant.Monthly, Share: assistant.Totals, AtMost: cost},
+			{ID: "month", Kind: assistant.HelperMonth, Often: assistant.Monthly, Share: assistant.Totals, AtMost: cost,
+				Last: &assistant.Run{At: exampleDay(2026, 12, 1).Add(9 * time.Hour), ConversationID: "year", AnswerID: "year-2"}},
 			{ID: "week", Kind: assistant.HelperWeek, Often: assistant.Never, AtMost: cost},
 			{ID: "bills", Kind: assistant.HelperBills, Often: assistant.Never, AtMost: cost},
 			{ID: "workflow", Kind: assistant.HelperWorkflow, Name: "Ask what to cook from what is left", Often: assistant.Never, AtMost: assistant.Cost{}},
