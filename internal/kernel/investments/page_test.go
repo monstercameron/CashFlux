@@ -415,6 +415,37 @@ func TestMix(t *testing.T) {
 	}
 }
 
+// Options are no part of the class they are on, and have no target.
+func TestOptionsAreAPartOfTheirOwn(t *testing.T) {
+	f, api := held(t)
+	call := holding("call", "broker", 1, 5000, 10000)
+	call.AssetClass, call.SecurityType, call.Expires = "Stocks", domain.SecurityOption, on(2027, 1, 15)
+	kerneltest.Seed(t, f, kernel.Holdings, call)
+	if _, err := api.SetTargets(t.Context(), []investments.Target{{Class: investments.Stocks, Percent: ref(10000)}}); err != nil {
+		t.Fatal(err)
+	}
+	sum, found := int64(0), 0
+	for _, part := range page(t, api, investments.View{}).Mix.By[0].Parts {
+		sum += part.Percent
+		switch {
+		case part.Kind != investments.Named:
+		case part.ID == investments.OptionsPart:
+			found++
+			if part.Value.Amount != usd(10000) || part.Off != nil || part.Move != nil {
+				t.Errorf("options: %+v", part)
+			}
+		case part.ID == string(investments.Stocks):
+			found++
+			if part.Value.Amount != usd(150000) || part.Move == nil {
+				t.Errorf("stocks: %+v", part)
+			}
+		}
+	}
+	if found != 2 || sum != 100 || slices.Contains(investments.Classes(), investments.Class(investments.OptionsPart)) {
+		t.Errorf("%d parts, and all are %d%%", found, sum)
+	}
+}
+
 // Holdings that are worth more than the balance are named. They count with their own worth in the mix,
 // while the total stays the sum of the balances.
 func TestBehind(t *testing.T) {

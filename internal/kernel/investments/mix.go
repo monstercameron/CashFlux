@@ -123,7 +123,7 @@ func (s scene) mix(out *Page) error {
 		kind SplitKind
 		word func(slice) string
 	}{
-		{SplitClass, func(p slice) string { return string(p.class()) }},
+		{SplitClass, classPart},
 		{SplitIndustry, func(p slice) string { return p.Sector }},
 		{SplitRegion, func(p slice) string { return p.Region }},
 	} {
@@ -143,6 +143,15 @@ func (s scene) mix(out *Page) error {
 		out.Mix.By = append(out.Mix.By, split)
 	}
 	return nil
+}
+
+// classPart is the part of SplitClass that a holding is in. An option is not a share of what it is on,
+// because all of it can be lost by a day, so options are a part of their own.
+func classPart(p slice) string {
+	if p.option() {
+		return OptionsPart
+	}
+	return string(p.class())
 }
 
 // gather adds the holdings up by a word. Words that differ only in case or in spaces around them are

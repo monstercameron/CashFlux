@@ -496,6 +496,10 @@ const (
 	SplitRegion   SplitKind = "region"
 )
 
+// OptionsPart is the Part.ID of the options in SplitClass, whatever they are on. It is none of Classes,
+// so it has no target and a holding cannot be put into it.
+const OptionsPart = "options"
+
 // Split is one division, largest part first and what is not invested last. Its percentages add up to
 // 100, and so do its parts to the balances that count. An account whose holdings are worth more than
 // its balance counts with its holdings instead.

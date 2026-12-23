@@ -31,6 +31,7 @@ const NoneCounted
 const NotANumber
 const NotUsed
 const OldestFirst
+const OptionsPart
 const OtherClass
 const OtherCurrency
 const PriceColumn
