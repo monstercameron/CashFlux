@@ -190,6 +190,14 @@ func sales(ctx context.Context, tax rx.Getter[reports.Tax]) h.Node {
 				}
 				add("long", now.Long, now.LongGain)
 				add("short", now.Short, now.ShortGain)
+				if len(now.LeftOut) > 0 {
+					group := design.Group{ID: "leftOut", Title: i18n.T(ctx, "web.reports.tax.leftOut"), Note: i18n.T(ctx, "web.reports.tax.leftOut.note")}
+					for _, sale := range now.LeftOut {
+						group.Rows = append(group.Rows, design.Row{ID: sale.ID, Title: sale.Name, Detail: design.Day(ctx, sale.Day, today),
+							Href: investmentsPage + openAddress(sale.ID), Reading: i18n.T(ctx, "web.reports.tax.leftOut."+string(sale.Why))})
+					}
+					groups = append(groups, group)
+				}
 				return groups
 			}}),
 			says(func(t *rx.Track) []design.Sentence {
@@ -200,9 +208,6 @@ func sales(ctx context.Context, tax rx.Getter[reports.Tax]) h.Node {
 				}
 				if now.LossLater != nil && !now.LossLater.IsZero() {
 					out = append(out, design.Say("web.reports.tax.later", design.Figure("amount", whole(*now.LossLater), design.Plain)))
-				}
-				if now.Unknown > 0 {
-					out = append(out, design.SayCount("web.reports.tax.unknown", now.Unknown))
 				}
 				if len(now.Missing) > 0 {
 					out = append(out, design.Say("web.reports.because.missing", design.Word("currencies", currencies(now.Missing))))

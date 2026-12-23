@@ -229,7 +229,6 @@ var copyPlurals = map[string]i18n.PluralForms{
 	"web.reports.basis.transfers": {One: "{count} transfer between accounts", Other: "{count} transfers between accounts"},
 	"web.reports.basis.leftOut":   {One: "{count} you marked to leave out", Other: "{count} you marked to leave out"},
 	"web.reports.basis.later":     {One: "{count} dated after today", Other: "{count} dated after today"},
-	"web.reports.tax.unknown":     {One: "One sale has no known cost and is not in the sums.", Other: "{count} sales have no known cost and are not in the sums."},
 	"web.reports.check.transfers": {
 		One:   "{count} payment looks like a transfer between your own accounts. It adds {amount} to what you spent.",
 		Other: "{count} payments look like transfers between your own accounts. They add {amount} to what you spent.",
