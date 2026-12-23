@@ -9,6 +9,7 @@ package main
 import (
 	"os"
 
+	"github.com/monstercameron/CashFlux/internal/aiservice"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/artifactstore"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -40,10 +41,16 @@ func run() error {
 	}
 	commits, words := design.NewCommits(), i18n.DefaultBundle()
 	observers := []kernel.Observer{commits}
+	// The AI service sends nothing until the person switched AI on in Settings, and then only to the
+	// address there.
+	service := aiservice.New()
+	settings := device.New(state, device.Options{Observers: observers, Version: version.Version, Texts: words.ExportJSON, AI: service})
+	service.Follow(settings)
 	host, err := apphost.New(state, apphost.Options{
 		Observers: observers,
 		Files:     artifactstore.NewMemoryFiles(state.ClockNow),
-		Settings:  device.New(state, device.Options{Observers: observers, Version: version.Version, Texts: words.ExportJSON}),
+		Settings:  settings,
+		Asker:     service,
 	})
 	if err != nil {
 		return err
