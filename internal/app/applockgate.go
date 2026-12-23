@@ -181,6 +181,9 @@ func showProtectedStorageGate(cause error, onReady func()) {
 		}
 	}
 	recovery.Set("disabled", legacy || pendingChange || !canRecover)
+	if !canRecover {
+		recovery.Get("style").Set("display", "none")
+	}
 	if pendingChange {
 		unlock.Set("textContent", protectedGateText("enc31.retry"))
 		input.Set("disabled", true)

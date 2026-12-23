@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/applock"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
@@ -148,9 +149,18 @@ func TestENC35LiveSessionBoundaries(t *testing.T) {
 	atom.Set(base)
 	uistate.PersistPrefs(base)
 	first := backendrpc.TokenPairResponse{AccessToken: "enc35-login-access", RefreshToken: "enc35-login-refresh", ExpiresInSeconds: 900}
+	// A password that was reset with the recovery code of the account signs in the same way. It is not
+	// the passcode of this device, and the lock stays as it is.
+	first.RecoveryCode = "ENC35-ACCOUNT-RECOVERY"
+	lockBefore := loadAppLock()
+	saveAppLock(applock.Config{}.WithPasscode("enc35-passcode", "salt", 5, ""))
 	if err := enc33Result(t, func(done func(error)) { persistAuthSessionThen(atom, base.ServerURL, first, false, done) }); err != nil {
 		t.Fatal(err)
 	}
+	if lock := loadAppLock(); !lock.Active() || !lock.Verify("enc35-passcode") || lock.AutoLockMinutes != 5 || rightPasscode(first.RecoveryCode) {
+		t.Fatal("signing in changed the lock or stands for the passcode")
+	}
+	saveAppLock(lockBefore)
 	if atom.Get().ServerToken != "" || atom.Get().ServerCSRF != "" {
 		t.Fatal("rotating credential reached prefs")
 	}
