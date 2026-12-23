@@ -700,6 +700,9 @@ Pausedbool
 // NeedsOld is whether SetPasscode needs the old passcode. With a paused lock that is so only when
 // sign-ins or the key of the AI service were saved under it.
 NeedsOldbool
+// ClosedSignIns and ClosedAIKey are what a paused lock has closed with a passcode that nobody has
+// typed since. PasscodeDraft.Forgot gives them up.
+ClosedSignIns, ClosedAIKeybool
 Minutesint
 Hintstring
 // DeviceUnlock is whether the device's own lock opens CashFlux, CanDeviceUnlock whether it could.
@@ -753,7 +756,12 @@ Alerts[]Alert
 SummarySummary
 }
 type Palette struct{ Page, Panel, Text, Quiet, MoneyIn, Wrong string }
-type PasscodeDraft struct{ Old, New, Hint string }
+type PasscodeDraft struct {
+Old, New, Hintstring
+// Forgot sets the passcode of a paused lock without the old one. ClosedSignIns and ClosedAIKey of
+// LockStatus are deleted in the same step, and nobody can bring them back. Otherwise it does nothing.
+Forgotbool
+}
 type PasswordDraft struct{ Old, New string }
 type Permission string
 type Plan struct {

@@ -248,8 +248,11 @@ type LockStatus struct {
 	// NeedsOld is whether SetPasscode needs the old passcode. With a paused lock that is so only when
 	// sign-ins or the key of the AI service were saved under it.
 	NeedsOld bool
-	Minutes  int
-	Hint     string
+	// ClosedSignIns and ClosedAIKey are what a paused lock has closed with a passcode that nobody has
+	// typed since. PasscodeDraft.Forgot gives them up.
+	ClosedSignIns, ClosedAIKey bool
+	Minutes                    int
+	Hint                       string
 	// DeviceUnlock is whether the device's own lock opens CashFlux, CanDeviceUnlock whether it could.
 	DeviceUnlock, CanDeviceUnlock bool
 	// Syncing means that sync is on and would stop with the lock.
@@ -263,7 +266,12 @@ type LockStatus struct {
 }
 
 // PasscodeDraft is a passcode as filled in on a form.
-type PasscodeDraft struct{ Old, New, Hint string }
+type PasscodeDraft struct {
+	Old, New, Hint string
+	// Forgot sets the passcode of a paused lock without the old one. ClosedSignIns and ClosedAIKey of
+	// LockStatus are deleted in the same step, and nobody can bring them back. Otherwise it does nothing.
+	Forgot bool
+}
 
 // SavedSignIn is how to sign in at a bank. HasPassword stands in for the password.
 type SavedSignIn struct {

@@ -41,7 +41,8 @@ type storage struct {
 	tries    string
 	fails    error // of writes
 	keyFails error
-	unsure   bool // nobody can tell whether the key needs a passcode
+	unsure   bool   // nobody can tell whether the key needs a passcode
+	keyed    func() // runs once, right after the key has changed
 }
 
 // box is the key as one window holds it. It is the keep.Disk, the lock.Vault and the lock.Tries.
@@ -97,6 +98,10 @@ func (b *box) Set(_ context.Context, passcode string) error {
 	b.passcode = passcode
 	b.changed++
 	b.at = b.changed
+	if run := b.keyed; run != nil {
+		b.keyed = nil
+		run()
+	}
 	return nil
 }
 

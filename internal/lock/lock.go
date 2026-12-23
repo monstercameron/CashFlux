@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -199,7 +200,8 @@ func (l *Lock) LockStatus(context.Context) (settings.LockStatus, error) {
 	}
 	out := settings.LockStatus{On: l.on(c), Minutes: c.AutoLockMinutes, Syncing: l.o.Syncing != nil && l.o.Syncing()}
 	if out.Paused = l.paused(c); out.Paused {
-		out.NeedsOld, err = l.closes()
+		out.ClosedSignIns, out.ClosedAIKey, err = l.closed()
+		out.NeedsOld = out.ClosedSignIns || out.ClosedAIKey
 		return out, err
 	}
 	if out.NeedsOld = out.On; !out.On {
@@ -234,22 +236,23 @@ func (l *Lock) paused(c applock.Config) bool {
 	return c.Enabled && c.Suspended && l.o.Vault.Plain() && !l.Locked()
 }
 
-// closes reports whether a passcode has closed something by itself while the storage is open: the
-// sign-ins, or the key of the AI service.
-func (l *Lock) closes() (bool, error) {
-	raw, err := l.o.Place.Get(saved.SignInsKey)
-	if err != nil || raw != "" {
-		return err == nil, err
+// closed reports what the passcode of an early version has closed by itself while the storage is open, and
+// nobody can read now: the sign-ins, and the key of the AI service.
+func (l *Lock) closed() (signIns, aiKey bool, err error) {
+	if _, err := l.signIns(); errors.Is(err, saved.ErrSignIns) {
+		signIns = true
+	} else if err != nil {
+		return false, false, err
 	}
-	raw, err = l.o.Place.Get(saved.AIKey)
+	raw, err := l.o.Place.Get(saved.AIKey)
 	if errors.Is(err, device.ErrUnreadableKey) {
-		return true, nil
+		return signIns, true, nil
 	}
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	record, err := aicred.Parse([]byte(raw))
-	return err == nil && record.Envelope != "", nil
+	return signIns, err == nil && record.Envelope != "", nil
 }
 
 // SetPasscode implements settings.Lock.
@@ -260,11 +263,13 @@ func (l *Lock) SetPasscode(ctx context.Context, draft settings.PasscodeDraft) er
 	if err != nil {
 		return err
 	}
-	asks := l.on(c)
-	if l.paused(c) {
-		if asks, err = l.closes(); err != nil {
+	asks, forgot := l.on(c), draft.Forgot && l.paused(c)
+	if l.paused(c) && !forgot {
+		signIns, aiKey, err := l.closed()
+		if err != nil {
 			return err
 		}
+		asks = signIns || aiKey
 	}
 	if asks {
 		if err := l.verify(ctx, c, draft.Old, "old"); err != nil {
@@ -279,7 +284,11 @@ func (l *Lock) SetPasscode(ctx context.Context, draft settings.PasscodeDraft) er
 		return fmt.Errorf("lock: prepare a passcode: %w", err)
 	}
 	// The settings and a hint that is there already stay.
-	if err := l.change(ctx, draft.New, c.WithPasscode(draft.New, salt, c.AutoLockMinutes, c.Hint), false); err != nil {
+	prepare := prepares(saved.NewLockChange)
+	if forgot {
+		prepare = givesUp
+	}
+	if err := l.change(ctx, draft.New, c.WithPasscode(draft.New, salt, c.AutoLockMinutes, c.Hint), false, prepare); err != nil {
 		return err
 	}
 	l.told(ctx, "lock.set")
@@ -305,15 +314,38 @@ func (l *Lock) RemoveLock(ctx context.Context, passcode string) error {
 			return fmt.Errorf("lock: stop sync: %w", err)
 		}
 	}
-	if err := l.change(ctx, "", applock.Config{}, true); err != nil {
+	if err := l.change(ctx, "", applock.Config{}, true, saved.NewLockChange); err != nil {
 		return err
 	}
 	l.told(ctx, "lock.remove")
 	return nil
 }
 
+// prepares is the form of saved.NewLockChange.
+type prepares func(passcode string, lock applock.Config, now map[string]string, dataset, generation string, codes saved.Passcodes, dropSignIns bool) (*saved.LockChange, error)
+
+// givesUp is saved.NewLockChange for a person who has forgotten the passcode until now. The sign-ins and
+// the key of the AI service go if they cannot be read, in the same change as everything else.
+func givesUp(passcode string, lock applock.Config, now map[string]string, dataset, generation string, codes saved.Passcodes, _ bool) (*saved.LockChange, error) {
+	left := maps.Clone(now)
+	if record, err := aicred.Parse([]byte(now[saved.AIKey])); err == nil && record.Envelope != "" {
+		if _, err := codes.Open([]byte(record.Envelope)); err != nil {
+			left[saved.AIKey] = ""
+		}
+	}
+	change, err := saved.NewLockChange(passcode, lock, left, dataset, generation, codes, false)
+	if errors.Is(err, saved.ErrSignIns) {
+		change, err = saved.NewLockChange(passcode, lock, left, dataset, generation, codes, true)
+	}
+	if err != nil {
+		return nil, err
+	}
+	change.Expected = now
+	return change, nil
+}
+
 // change puts everything under another passcode. What is closed was closed with the one in use.
-func (l *Lock) change(ctx context.Context, passcode string, c applock.Config, drop bool) error {
+func (l *Lock) change(ctx context.Context, passcode string, c applock.Config, drop bool, prepare prepares) error {
 	old := l.used()
 	codes := saved.Passcodes{
 		Open:  func(raw []byte) ([]byte, error) { return l.o.Cipher.Open(raw, old) },
@@ -321,7 +353,7 @@ func (l *Lock) change(ctx context.Context, passcode string, c applock.Config, dr
 	}
 	err := l.o.Keeper.Alone(ctx, func() error {
 		return l.o.Place.ChangeLock(ctx, func(now map[string]string, dataset, generation string) (*saved.LockChange, error) {
-			return saved.NewLockChange(passcode, c, now, dataset, generation, codes, drop)
+			return prepare(passcode, c, now, dataset, generation, codes, drop)
 		})
 	})
 	switch {
