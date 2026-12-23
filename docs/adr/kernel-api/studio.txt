@@ -591,9 +591,6 @@ Value*Value
 Missing[]string
 // Trouble is nil for a tile that works.
 Trouble*Trouble
-// Shown is everything it shows, without its steps, so that a list can draw it as a board does. Only
-// Page fills it in.
-ShownShown
 }
 type TilesQuery struct {
 // Search finds tiles whose title holds each of its words, without regard to capitals and accents.

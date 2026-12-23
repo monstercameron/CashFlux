@@ -25,10 +25,8 @@ func (m *moment) page() (Page, error) {
 		if err != nil {
 			return Page{}, err
 		}
-		shown.Steps = nil
 		row := m.rowOf(tile)
 		row.works(shown)
-		row.Shown = shown
 		if len(row.Places) > 0 {
 			out.Used++
 		}

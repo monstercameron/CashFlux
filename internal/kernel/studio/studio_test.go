@@ -117,6 +117,16 @@ func (h *home) page(t *testing.T) studio.Page {
 	return page
 }
 
+// saved is what a saved tile shows.
+func (h *home) saved(t *testing.T, id string) studio.Shown {
+	t.Helper()
+	shown, err := h.Tile(t.Context(), id, studio.View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return shown
+}
+
 // figure is a tile with some figures.
 func figure(formulas ...string) studio.Draft {
 	d := studio.Draft{ID: "us:t", Title: "Tile", Kind: studio.Figure, Width: studio.Half}

@@ -411,9 +411,13 @@ func TestOneBadTileStopsNothing(t *testing.T) {
 	h.Broken("the balance of an account is larger than any number", integrity.CheckBalance)
 	var got []string
 	for _, row := range h.page(t).Tiles {
-		got = append(got, row.ID+": "+text(row.Shown))
+		if row.Trouble != nil {
+			got = append(got, row.ID+": "+string(row.Trouble.Kind)+"; "+row.Trouble.Problem.Code)
+			continue
+		}
+		got = append(got, row.ID+": "+text(h.saved(t, row.ID)))
 	}
-	if want := []string{"us:t: trouble formula; studio.problem.failed", "us:todo: Call the bank; Attic"}; !slices.Equal(got, want) {
+	if want := []string{"us:t: formula; studio.problem.failed", "us:todo: Call the bank; Attic"}; !slices.Equal(got, want) {
 		t.Errorf("the tiles show %q", got)
 	}
 	if own := h.figure(t, "kept"); own.Problem == nil || own.Problem.Code != studio.ProblemFailed || own.Formula == "" {

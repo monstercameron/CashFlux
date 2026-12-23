@@ -194,9 +194,9 @@ func TestWhoIsLooking(t *testing.T) {
 func TestARowNamesWhatItsFigureLeavesOut(t *testing.T) {
 	h := household(t)
 	h.add(t, figure("income", "expense"))
-	row := h.page(t).Tiles[0]
-	if len(row.Missing) > 0 || len(row.Shown.Lines[0].Missing) > 0 || !slices.Equal(row.Shown.Lines[1].Missing, []string{"CHF"}) {
-		t.Errorf("the row leaves out %v, its lines %+v", row.Missing, row.Shown.Lines)
+	row, lines := h.page(t).Tiles[0], h.saved(t, "us:t").Lines
+	if len(row.Missing) > 0 || len(lines[0].Missing) > 0 || !slices.Equal(lines[1].Missing, []string{"CHF"}) {
+		t.Errorf("the row leaves out %v, its lines %+v", row.Missing, lines)
 	}
 	if err := h.edit(t, "us:t", func(e *studio.Edit) { e.Lines = e.Lines[1:] }); err != nil {
 		t.Fatal(err)

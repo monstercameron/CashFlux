@@ -29,7 +29,6 @@ func (e *example) Tiles(ctx context.Context, q studio.TilesQuery) (studio.TileLi
 			if first != place || q.Kind != "" && row.Kind != q.Kind || !strings.Contains(strings.ToLower(row.Title), strings.ToLower(strings.TrimSpace(q.Search))) {
 				continue
 			}
-			row.Width, row.Shown = row.Shown.Width, studio.Shown{}
 			if !q.Values {
 				row.Value, row.Missing, row.Trouble = nil, nil, nil
 			}

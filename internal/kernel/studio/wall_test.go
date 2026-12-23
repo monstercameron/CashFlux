@@ -56,7 +56,7 @@ func TestTilesByTheirBoards(t *testing.T) {
 					places = append(places, place.ID)
 				}
 				got += fmt.Sprintf(" %s/%d (%s)", row.ID, row.Width, strings.Join(places, " "))
-				if row.Value != nil || row.Trouble != nil || row.Shown.Kind != "" {
+				if row.Value != nil || row.Trouble != nil {
 					t.Errorf("%s: %s was worked out", name, row.ID)
 				}
 			}

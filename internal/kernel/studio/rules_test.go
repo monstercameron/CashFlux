@@ -62,7 +62,9 @@ func FuzzABrokenWidgetStopsNothing(f *testing.F) {
 		kerneltest.Seed(t, h.Fixture, kernel.CustomPages, domain.CustomPage{ID: "old", Name: "Old", Slug: "old", Widgets: []domain.PageWidget{sound, broken, last}})
 		got := map[string]string{}
 		for _, row := range h.page(t).Tiles {
-			got[row.Title] = text(row.Shown)
+			if row.Title != "Broken" {
+				got[row.Title] = text(h.saved(t, row.ID))
+			}
 		}
 		if got["First"] != "3000.00" || got["Last"] != "Abroad 40.00; Bank 3700.00; Card -25.00" {
 			t.Errorf("beside %s %q %q %q the others show %q and %q", kind, source, filter, expr, got["First"], got["Last"])

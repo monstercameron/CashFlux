@@ -68,7 +68,7 @@ func (e *example) Page(ctx context.Context) (studio.Page, error) {
 	out := studio.Page{CanEdit: true}
 	for _, tile := range e.tiles {
 		shown := e.show(tile.Draft)
-		row := studio.TileRow{ID: tile.ID, Title: tile.Title, Kind: tile.Kind, Trouble: shown.Trouble, Shown: shown}
+		row := studio.TileRow{ID: tile.ID, Title: tile.Title, Kind: tile.Kind, Width: tile.Width, Trouble: shown.Trouble}
 		for _, place := range examplePlaces {
 			if slices.Contains(tile.Places, place.ID) {
 				row.Places = append(row.Places, place)

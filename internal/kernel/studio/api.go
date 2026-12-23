@@ -110,9 +110,6 @@ type TileRow struct {
 	Missing []string
 	// Trouble is nil for a tile that works.
 	Trouble *Trouble
-	// Shown is everything it shows, without its steps, so that a list can draw it as a board does. Only
-	// Page fills it in.
-	Shown Shown
 }
 
 // HomeID is the id of Home among the boards. The others have the ids of their pages.
