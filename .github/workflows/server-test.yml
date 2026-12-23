@@ -1,0 +1,57 @@
+name: Server tests of one commit
+on:
+  push:
+    branches: ["test/server-*"]
+permissions:
+  contents: read
+jobs:
+  part:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: logscope race (new tests)
+            run: |
+              set -euo pipefail
+              go test -race -count=3 -v -run 'TestLogging|TestGRPCTunnelConcurrentRPCsIsolateLogScopes' ./internal/server
+          - name: server full race and api_compat
+            run: |
+              set -euo pipefail
+              go test -race -timeout 25m ./internal/server
+              go vet ./internal/server
+              go run ./cmd/api_compat_guard
+          - name: counter-check (fails without fix)
+            run: |
+              set -euo pipefail
+              FIX_SHA=$(git rev-parse HEAD~1)
+              BASE_SHA=$(git rev-parse HEAD~2)
+              git worktree add --detach /tmp/cc-logscope "$BASE_SHA"
+              cd /tmp/cc-logscope
+              git checkout "$FIX_SHA" -- internal/server/logging_scope_race_test.go
+              for name in TestLoggingInterceptorsIsolateConcurrentScopesOnSharedTunnel TestGRPCTunnelConcurrentRPCsIsolateLogScopes; do
+                set +e
+                out=$(go test -race -v -run "^${name}$" ./internal/server 2>&1)
+                rc=$?
+                set -e
+                if [ "$rc" -eq 0 ]; then
+                  echo "UNEXPECTED PASS for $name without fix!"
+                  echo "$out"
+                  exit 1
+                fi
+                if ! echo "$out" | grep -qE -- '--- FAIL:|WARNING: DATA RACE'; then
+                  echo "COMPILE/NON-FAIL ERROR for $name!"
+                  echo "$out"
+                  exit 1
+                fi
+                echo "COUNTERCHECK OK ($name): failed without fix as expected"
+              done
+    steps:
+      - uses: actions/checkout@v7
+        with: {fetch-depth: 0}
+      - uses: actions/setup-go@v7
+        with: {go-version-file: go.mod}
+      - shell: bash
+        run: ${{ matrix.run }}
