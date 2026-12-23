@@ -33,11 +33,27 @@ func (s *service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) 
 	}
 	receipt, err := s.k.DoWithFiles(ctx, []kernel.FileContents{{ID: file.ID, MIME: file.MIME, Data: draft.Data}},
 		kernel.Command{Name: "artifacts.add", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
-			if there, err := same(tx); there || err != nil {
+			there, err := same(tx)
+			if err != nil {
 				return err
 			}
-			file.CreatedAt = tx.Now()
-			return kernel.Create(tx, kernel.Artifacts, file)
+			if !there {
+				file.CreatedAt = tx.Now()
+				if err := kernel.Create(tx, kernel.Artifacts, file); err != nil {
+					return err
+				}
+			}
+			if draft.For == (Target{}) {
+				return nil
+			}
+			b, err := s.book(tx)
+			if err != nil {
+				return err
+			}
+			if file, err = b.require(tx, file.ID); err != nil {
+				return err
+			}
+			return b.attach(tx, []domain.Artifact{file}, draft.For)
 		}})
 	return receipt, notKept(err)
 }
@@ -125,22 +141,27 @@ func (s *service) AttachAll(ctx context.Context, fileIDs []string, to Target) (k
 				return err
 			}
 		}
-		return b.onTarget(tx, to, func(t *domain.Transaction) {
-			t.Attachments = slices.Clone(t.Attachments)
-			for _, file := range files {
-				if !slices.ContainsFunc(t.Attachments, func(a domain.AttachmentRef) bool { return a.ArtifactID == file.ID }) {
-					t.Attachments = append(t.Attachments, domain.AttachmentRef{ArtifactID: file.ID, Name: file.Name, Kind: file.Kind, MIME: file.MIME})
-				}
-			}
-		}, func(a *domain.Account) {
-			a.DocRefs = slices.Clone(a.DocRefs)
-			for _, file := range files {
-				if !slices.ContainsFunc(a.DocRefs, func(ref domain.AccountDocRef) bool { return ref.ArtifactID == file.ID }) {
-					a.DocRefs = append(a.DocRefs, domain.AccountDocRef{ArtifactID: file.ID, AttachedAt: tx.Now()})
-				}
-			}
-		})
+		return b.attach(tx, files, to)
 	}})
+}
+
+// attach says that files belong to a transaction or an account. Those that do already stay as they are.
+func (b *book) attach(tx *kernel.Tx, files []domain.Artifact, to Target) error {
+	return b.onTarget(tx, to, func(t *domain.Transaction) {
+		t.Attachments = slices.Clone(t.Attachments)
+		for _, file := range files {
+			if !slices.ContainsFunc(t.Attachments, func(a domain.AttachmentRef) bool { return a.ArtifactID == file.ID }) {
+				t.Attachments = append(t.Attachments, domain.AttachmentRef{ArtifactID: file.ID, Name: file.Name, Kind: file.Kind, MIME: file.MIME})
+			}
+		}
+	}, func(a *domain.Account) {
+		a.DocRefs = slices.Clone(a.DocRefs)
+		for _, file := range files {
+			if !slices.ContainsFunc(a.DocRefs, func(ref domain.AccountDocRef) bool { return ref.ArtifactID == file.ID }) {
+				a.DocRefs = append(a.DocRefs, domain.AccountDocRef{ArtifactID: file.ID, AttachedAt: tx.Now()})
+			}
+		}
+	})
 }
 
 func (s *service) Detach(ctx context.Context, fileID string, from Target) (kernel.Receipt, error) {

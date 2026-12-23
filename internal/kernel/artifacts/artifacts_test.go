@@ -516,6 +516,49 @@ func TestAttachAll(t *testing.T) {
 	}
 }
 
+func TestAddForARecord(t *testing.T) {
+	f, _, api := start(t)
+	household(t, f)
+	ctx := t.Context()
+	for i, to := range []artifacts.Target{{Kind: artifacts.ForTransaction, RecordID: "pay-ours"}, {Kind: artifacts.ForAccount, RecordID: "ours"}} {
+		id := []string{"photo", "contract"}[i]
+		draft := artifacts.Draft{FileID: id, Upload: artifacts.Upload{Name: id + ".pdf", Data: []byte(pdfText + id)}, For: to}
+		before := f.Store.Dump()
+		added, err := api.Add(ctx, draft)
+		if err != nil {
+			t.Fatal(err)
+		}
+		uses := file(t, api, id).Uses
+		if len(uses) != 1 || uses[0].Target != to {
+			t.Errorf("%s: the uses are %+v", to.Kind, uses)
+		}
+		if again, err := api.Add(ctx, draft); err != nil || again.Changed() {
+			t.Errorf("%s: the second time %+v, %v", to.Kind, again, err)
+		}
+		undone, err := f.Undo(ctx, added)
+		if err != nil || !reflect.DeepEqual(f.Store.Dump(), before) {
+			t.Fatalf("%s: one undo leaves something behind: %v", to.Kind, err)
+		}
+		if _, err := f.Undo(ctx, undone); err != nil || len(file(t, api, id).Uses) != 1 {
+			t.Errorf("%s: redo: %v", to.Kind, err)
+		}
+	}
+	// A file that was added before it had a record gets one when the whole is tried again.
+	add(t, api, "early", "early.pdf", "", pdfText)
+	to := artifacts.Target{Kind: artifacts.ForAccount, RecordID: "ours"}
+	if _, err := api.Add(ctx, artifacts.Draft{FileID: "early", Upload: artifacts.Upload{Name: "early.pdf", Data: []byte(pdfText)}, For: to}); err != nil || len(file(t, api, "early").Uses) != 1 {
+		t.Errorf("a file that was there: %v", err)
+	}
+	// A refused target means no file.
+	for _, to := range []artifacts.Target{{Kind: artifacts.ForGoal, RecordID: "ours"}, {Kind: artifacts.ForTransaction, RecordID: "gone"}, {RecordID: "ours"}} {
+		before := f.Store.Dump()
+		_, err := api.Add(ctx, artifacts.Draft{FileID: "refused", Upload: artifacts.Upload{Name: "a.pdf", Data: []byte(pdfText)}, For: to})
+		if err == nil || !reflect.DeepEqual(f.Store.Dump(), before) {
+			t.Errorf("%+v: something was kept, %v", to, err)
+		}
+	}
+}
+
 // TestRemoveIsAllOrNothing covers #605: a file that something uses is never deleted, and neither are the
 // others that were chosen with it.
 func TestRemoveIsAllOrNothing(t *testing.T) {

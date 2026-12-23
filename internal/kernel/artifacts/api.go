@@ -55,6 +55,9 @@ type API interface {
 	// same contents again changes nothing, so it is safe to repeat after a failure; with other contents
 	// it fails with kernel.ErrExists. The upload is refused with ProblemEmpty, ProblemTooLarge,
 	// ProblemUnnamed, ProblemType, ProblemNoRoom or ProblemNoRoomFor.
+	//
+	// With Draft.For it attaches the file as Attach does, in the same command: one Undo takes back
+	// both, and when the target is refused, there is no new file either.
 	Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
 	// Restore puts contents back under a file whose contents are missing or damaged. Name, day and
 	// uses stay. It is refused as Add is, and with ProblemNotBroken when the contents are fine. When
@@ -388,6 +391,8 @@ type Draft struct {
 	// FileID comes from kernel.NewID when the person picks the file.
 	FileID string
 	Upload
+	// For is the transaction or the account that the file belongs to from the start. It may be empty.
+	For Target
 }
 
 // Space is how much room there is. The browser shares it among everything CashFlux keeps on this
