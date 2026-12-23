@@ -28,6 +28,8 @@ var plurals = map[string]i18n.PluralForms{
 	"web.studio.answer.unused":  {One: "It is not on a page yet.", Other: "None of them is on a page yet."},
 	"web.studio.answer.allUsed": {One: "You have made {count} tile, and it is in use.", Other: "You have made {count} tiles, and all are in use."},
 	"web.studio.answer.figures": {One: "You have {count} figure of your own.", Other: "You have {count} figures of your own."},
+	"web.studio.in.months":      {One: "{number} month", Other: "{number} months"},
+	"web.studio.in.days":        {One: "{number} day", Other: "{number} days"},
 	"web.studio.tile.more":      {One: "{count} more is not shown.", Other: "{count} more are not shown."},
 	"web.studio.tile.missing":   {One: "Without {currencies}, which has no exchange rate.", Other: "Without {currencies}, which have no exchange rate."},
 	"web.studio.tile.rate":      {One: "{currencies} has no exchange rate.", Other: "{currencies} have no exchange rate."},

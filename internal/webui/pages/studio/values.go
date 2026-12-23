@@ -21,6 +21,9 @@ func valueText(ctx context.Context, value studio.Value) string {
 		return design.AmountText(value.Money)
 	case studio.Percent:
 		return i18n.T(ctx, "web.studio.percent", i18n.Str("number", numberText(ctx, value.Hundredths)))
+	case studio.InMonths, studio.InDays:
+		number := plotHundredths(value.Hundredths)
+		return i18n.Plural(ctx, "web.studio.in."+string(value.Kind), number, i18n.Str("number", decimalText(ctx, number)))
 	case studio.YesNo:
 		if value.Yes {
 			return i18n.T(ctx, "web.studio.yes")

@@ -88,6 +88,8 @@ func shownAs() []kit.Option {
 	return []kit.Option{
 		{Value: string(studio.Number), Label: kit.Msg("web.studio.figure.number")},
 		{Value: string(studio.Percent), Label: kit.Msg("web.studio.figure.percent")},
+		{Value: string(studio.InMonths), Label: kit.Msg("web.studio.figure.months")},
+		{Value: string(studio.InDays), Label: kit.Msg("web.studio.figure.days")},
 	}
 }
 

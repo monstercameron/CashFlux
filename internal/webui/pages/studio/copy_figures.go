@@ -38,6 +38,8 @@ var figureCopy = map[string]string{
 	"web.studio.figure.shown":        "Shown as",
 	"web.studio.figure.shown.help":   "Amounts are always shown as money.",
 	"web.studio.figure.percent":      "Percent",
+	"web.studio.figure.months":       "Months",
+	"web.studio.figure.days":         "Days",
 	"web.studio.figure.number":       "Number",
 	"web.studio.figure.about":        "What it counts, in your words",
 	"web.studio.figure.now":          "Now it is {value}.",
