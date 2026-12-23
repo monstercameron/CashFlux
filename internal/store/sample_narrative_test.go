@@ -95,21 +95,20 @@ func TestSampleNarrative(t *testing.T) {
 		}
 	}
 
-	// The layoff gap: no paycheck Feb–May 2023, four unemployment checks, and
-	// the employer switches from Cohere to Meridian across the gap.
-	for _, month := range []string{"2023-02", "2023-03", "2023-04", "2023-05"} {
+	// The two layoffs: no paycheck Feb–May 2023 and Feb–June 2025, unemployment
+	// checks instead, and another employer after each.
+	for _, month := range []string{"2023-02", "2023-03", "2023-04", "2023-05", "2025-02", "2025-03", "2025-04", "2025-05", "2025-06"} {
 		if payee, ok := salaryByMonth[month]; ok {
 			t.Errorf("gap month %s should have no paycheck, found one from %q", month, payee)
 		}
 	}
-	if got := salaryByMonth["2023-01"]; got != "Cohere Systems" {
-		t.Errorf("Jan 2023 paycheck should be Cohere Systems, got %q", got)
+	for month, want := range map[string]string{"2023-01": "Cohere Systems", "2023-06": "Harbor Analytics", "2025-01": "Harbor Analytics", "2025-07": "Meridian Data"} {
+		if got := salaryByMonth[month]; got != want {
+			t.Errorf("the paycheck of %s should be from %s, got %q", month, want, got)
+		}
 	}
-	if got := salaryByMonth["2023-06"]; got != "Meridian Data" {
-		t.Errorf("Jun 2023 paycheck should be Meridian Data, got %q", got)
-	}
-	if unemployment != 4 {
-		t.Errorf("want 4 unemployment checks (Feb–May 2023), got %d", unemployment)
+	if unemployment != 9 {
+		t.Errorf("want 9 unemployment checks (four in 2023, five in 2025), got %d", unemployment)
 	}
 
 	// The lucky streak: four strictly-escalating green months, Feb–May 2024.
@@ -126,10 +125,11 @@ func TestSampleNarrative(t *testing.T) {
 		prev = amt
 	}
 
-	// Errata: a healthy uncategorized cluster for the rules/Smart+ demos, and
-	// at least one genuinely duplicated import for /duplicates.
-	if uncategorized < 40 {
-		t.Errorf("want ≥40 uncategorized raw imports (rules/Smart+ fodder), got %d", uncategorized)
+	// Errata: a few uncategorized imports for the rules/Smart+ demos (which months
+	// they are in is TestOnlyTheLatestImportsWaitForACategory), and at least one
+	// genuinely duplicated import for /duplicates.
+	if uncategorized < 4 {
+		t.Errorf("want a few uncategorized raw imports (rules/Smart+ fodder), got %d", uncategorized)
 	}
 	dups := 0
 	for _, n := range dupKeys {
