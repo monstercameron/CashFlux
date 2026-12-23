@@ -17,13 +17,14 @@ import (
 var DebtsUnsynced = func() bool { return false }
 
 // DebtNotice says what a person will notice about converted debts: other balances, and months that
-// count differently. It is empty when they will notice nothing.
-func DebtNotice(rows []accounts.DebtRepairRow) string {
+// count differently. It names those that could not be converted, whose balances can still be wrong. It
+// is empty when there is nothing to notice.
+func DebtNotice(converted, failed []accounts.DebtRepairRow) string {
 	const named = 3
 	var lines []string
 	months := map[int64]bool{}
 	more := 0
-	for _, row := range rows {
+	for _, row := range converted {
 		for _, m := range row.Months {
 			months[m.Month.Unix()] = true
 		}
@@ -50,10 +51,18 @@ func DebtNotice(rows []accounts.DebtRepairRow) string {
 	if len(months) > 0 {
 		lines = append(lines, TN("accounts.debtMonthsOne", "accounts.debtMonths", len(months)))
 	}
-	if len(lines) == 0 {
-		return ""
+	if len(lines) > 0 {
+		lines = append(lines, T("accounts.debtCopy"))
 	}
-	return strings.Join(append(lines, T("accounts.debtCopy")), " ")
+	switch more := len(failed) - 1; {
+	case more == 0:
+		lines = append(lines, T("accounts.debtFailed", failed[0].Account))
+	case more == 1:
+		lines = append(lines, T("accounts.debtFailedTwo", failed[0].Account, failed[1].Account))
+	case more > 1:
+		lines = append(lines, T("accounts.debtFailedMore", failed[0].Account, more))
+	}
+	return strings.Join(lines, " ")
 }
 
 // debtText writes a balance of a debt: "$720.00 owed".

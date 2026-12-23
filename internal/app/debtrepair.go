@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/syncstate"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -75,13 +76,7 @@ func repairDebts() {
 			debtRepair.failed = true
 			uistate.PostNotice(uistate.T(accounts.ProblemNoCopy), true)
 		default:
-			converted := convertDebts(app, host.Accounts, ready, copyID, unsynced)
-			if len(converted) == 0 {
-				debtRepair.failed = true
-				uistate.DeleteCheckpoint(copyID)
-			} else if text := uistate.DebtNotice(converted); text != "" {
-				uistate.PostNotice(text, false)
-			}
+			correctDebts(app, host.Accounts, ready, copyID, unsynced)
 		}
 	})
 }
@@ -139,17 +134,34 @@ func debtsHearOfSync(phase syncstate.SyncPhase) {
 	}
 }
 
-// convertDebts converts one debt after the other and returns those that were. Each is one commit, so
-// that stopping in between leaves every debt either converted or untouched. It is no step that Undo
-// takes back: the next check would only convert again.
-func convertDebts(app *appstate.App, api accounts.API, ready []accounts.DebtRepairRow, copyID string, unsynced bool) []accounts.DebtRepairRow {
-	var converted []accounts.DebtRepairRow
+// correctDebts converts debts after their copy was stored, and tells the person what changed and what
+// did not work out.
+func correctDebts(app *appstate.App, api accounts.API, ready []accounts.DebtRepairRow, copyID string, unsynced bool) {
+	converted, failed := convertDebts(app, api, ready, copyID, unsynced)
+	if len(converted) == 0 {
+		uistate.DeleteCheckpoint(copyID)
+	}
+	if len(failed) > 0 {
+		debtRepair.failed = true
+	}
+	if text := uistate.DebtNotice(converted, failed); text != "" {
+		uistate.PostNotice(text, len(failed) > 0)
+	}
+}
+
+// convertDebts converts one debt after the other and returns those that were, and those that could not
+// be. A debt that changed since it was looked at is neither: that change leads to the next check. Each is
+// one commit, so that stopping in between leaves every debt either converted or untouched. It is no step
+// that Undo takes back: the next check would only convert again.
+func convertDebts(app *appstate.App, api accounts.API, ready []accounts.DebtRepairRow, copyID string, unsynced bool) (converted, failed []accounts.DebtRepairRow) {
 	if err := applyOthersChanges(app, func() error {
 		for _, row := range ready {
 			receipt, err := api.RepairDebt(context.Background(), row.AccountID, accounts.DebtRepair{Copy: copyID, Expected: &row.After, Unsynced: unsynced})
 			switch {
+			case errors.Is(err, kernel.ErrConflict):
 			case err != nil:
 				slog.Error("a debt was not converted", "account", row.AccountID, "err", err)
+				failed = append(failed, row)
 			case receipt.Changed():
 				converted = append(converted, row)
 			}
@@ -158,5 +170,5 @@ func convertDebts(app *appstate.App, api accounts.API, ready []accounts.DebtRepa
 	}); err != nil {
 		slog.Error("debts were not converted", "err", err)
 	}
-	return converted
+	return converted, failed
 }

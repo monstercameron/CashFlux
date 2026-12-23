@@ -5,6 +5,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"strconv"
@@ -15,12 +16,17 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/syncengine"
 	"github.com/monstercameron/CashFlux/internal/syncstate"
 	"github.com/monstercameron/CashFlux/internal/uistate"
+	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
+	"github.com/monstercameron/GoWebComponents/v8/state"
+	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
+	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
 // positiveCard stores what is owed as positive.
@@ -229,26 +235,102 @@ func TestWhatTheNoticeSays(t *testing.T) {
 	const kept = " Settings has a copy of your data from before."
 	const visa = "Visa now shows $720.00 owed instead of $680.00, because purchases had lowered it."
 	for name, tt := range map[string]struct {
-		rows []accounts.DebtRepairRow
-		want string
+		rows, failed []accounts.DebtRepairRow
+		want         string
 	}{
-		"nothing to notice": {[]accounts.DebtRepairRow{debt("Loan", -500_00, -500_00)}, ""},
-		"one":               {[]accounts.DebtRepairRow{debt("Visa", -680_00, -720_00)}, visa + kept},
-		"only a month":      {[]accounts.DebtRepairRow{debt("Visa", -5, -5, 3)}, "The spending or income of 1 month counts differently now." + kept},
-		"in credit": {[]accounts.DebtRepairRow{debt("Visa", 20_00, -20_00)},
+		"nothing to notice": {[]accounts.DebtRepairRow{debt("Loan", -500_00, -500_00)}, nil, ""},
+		"one":               {[]accounts.DebtRepairRow{debt("Visa", -680_00, -720_00)}, nil, visa + kept},
+		"only a month":      {[]accounts.DebtRepairRow{debt("Visa", -5, -5, 3)}, nil, "The spending or income of 1 month counts differently now." + kept},
+		"in credit": {[]accounts.DebtRepairRow{debt("Visa", 20_00, -20_00)}, nil,
 			"Visa now shows $20.00 owed instead of $20.00 in credit, because purchases had lowered it." + kept},
-		"money in": {[]accounts.DebtRepairRow{debt("Visa", -20_00, -10_00)},
+		"money in": {[]accounts.DebtRepairRow{debt("Visa", -20_00, -10_00)}, nil,
 			"Visa now shows $10.00 owed instead of $20.00, because payments had raised it." + kept},
-		"four": {[]accounts.DebtRepairRow{debt("Visa", -680_00, -720_00, 1, 2), debt("B", -1_00, -2_00, 2), debt("C", -1_00, -2_00), debt("D", -1_00, -2_00)},
+		"one of two": {[]accounts.DebtRepairRow{debt("Visa", -680_00, -720_00)}, []accounts.DebtRepairRow{debt("Loan", 1, 2)},
+			visa + kept + " Loan could not be corrected, so its balance can still be wrong. CashFlux tries again when you open it the next time."},
+		"none of three": {nil, []accounts.DebtRepairRow{debt("Visa", 1, 2), debt("B", 1, 2), debt("C", 1, 2)},
+			"Visa and 2 more debts could not be corrected, so their balances can still be wrong. CashFlux tries again when you open it the next time."},
+		"four": {[]accounts.DebtRepairRow{debt("Visa", -680_00, -720_00, 1, 2), debt("B", -1_00, -2_00, 2), debt("C", -1_00, -2_00), debt("D", -1_00, -2_00)}, nil,
 			visa + " B now shows $2.00 owed instead of $1.00, because purchases had lowered it. C now shows $2.00 owed instead of $1.00, because purchases had lowered it." +
 				" 1 more debt changed as well, see Accounts. The spending or income of 2 months counts differently now." + kept},
-		"five": {[]accounts.DebtRepairRow{debt("Visa", -680_00, -720_00), debt("B", -1, -2), debt("C", -1, -2), debt("D", -1, -2), debt("E", -1, -2)},
+		"five": {[]accounts.DebtRepairRow{debt("Visa", -680_00, -720_00), debt("B", -1, -2), debt("C", -1, -2), debt("D", -1, -2), debt("E", -1, -2)}, nil,
 			visa + " B now shows $0.02 owed instead of $0.01, because purchases had lowered it. C now shows $0.02 owed instead of $0.01, because purchases had lowered it." +
 				" 2 more debts changed as well, see Accounts." + kept},
 	} {
-		if got := uistate.DebtNotice(tt.rows); got != tt.want {
+		if got := uistate.DebtNotice(tt.rows, tt.failed); got != tt.want {
 			t.Errorf("%s:\n got %s\nwant %s", name, got, tt.want)
 		}
+	}
+}
+
+// refusing converts no debt whose id it has an error for.
+type refusing struct {
+	accounts.API
+	errs map[string]error
+}
+
+func (r refusing) RepairDebt(ctx context.Context, id string, repair accounts.DebtRepair) (kernel.Receipt, error) {
+	if err := r.errs[id]; err != nil {
+		return kernel.Receipt{}, err
+	}
+	return r.API.RepairDebt(ctx, id, repair)
+}
+
+// A debt that cannot be corrected is named, and tried again when the app is opened the next time. One
+// that changed in between is not: the next check has a new copy and the new records.
+func TestADebtThatCannotBeCorrectedIsNamed(t *testing.T) {
+	full := errors.New("storage is full")
+	const named = "Old card could not be corrected, so its balance can still be wrong. CashFlux tries again when you open it the next time."
+	for name, tt := range map[string]struct {
+		errs   map[string]error
+		want   string
+		failed bool
+		copies bool
+	}{
+		"both work":        {want: "", copies: true},
+		"one fails":        {errs: map[string]error{"old-card": full}, want: named, failed: true, copies: true},
+		"both fail":        {errs: map[string]error{"old-card": full, "old-loan": full}, want: "Old card and Old loan could not be corrected, so their balances can still be wrong. CashFlux tries again when you open it the next time.", failed: true},
+		"changed meantime": {errs: map[string]error{"old-card": kernel.ErrConflict, "old-loan": kernel.ErrConflict}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := render.New(t)
+			defer f.Cleanup()
+			var notice state.Atom[uistate.Notice]
+			f.Render(ui.CreateElement(func() ui.Node { notice = uistate.UseNotice(); return Div() }))
+			a := oldDebt(t, checkpointStore(t))
+			loan := positiveCard
+			loan.ID, loan.Name = "old-loan", "Old loan"
+			if err := a.PutAccount(loan); err != nil {
+				t.Fatal(err)
+			}
+			host, err := uistate.Kernel()
+			if err != nil {
+				t.Fatal(err)
+			}
+			found, err := host.Accounts.DebtRepairs(t.Context(), accounts.DebtQuery{Scope: accounts.OpenDebts})
+			if err != nil || len(found.Rows) != 2 {
+				t.Fatalf("got %+v, %v", found.Rows, err)
+			}
+			copyID := ""
+			uistate.SaveOriginalThen(uistate.Original{Label: "before", Repair: "debts"}, func(id string, err error) {
+				if copyID = id; err != nil {
+					t.Fatal(err)
+				}
+			})
+			notice.Set(uistate.Notice{})
+			correctDebts(a, refusing{host.Accounts, tt.errs}, found.Rows, copyID, false)
+			if got := notice.Get(); got.Text != tt.want || got.Err != tt.failed {
+				t.Errorf("it says %q, as an error: %v", got.Text, got.Err)
+			}
+			if debtRepair.failed != tt.failed {
+				t.Errorf("tried again only when the app is opened: %v", debtRepair.failed)
+			}
+			if uistate.HasCheckpoint(copyID) != tt.copies {
+				t.Errorf("the copy is there: %v", !tt.copies)
+			}
+			if card := oldCard(t, a); (card.LiabilitySign == domain.LiabilityNegativeOwed) != (tt.errs["old-card"] == nil) {
+				t.Errorf("the card is %+v", card)
+			}
+		})
 	}
 }
 
