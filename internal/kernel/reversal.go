@@ -5,6 +5,7 @@ package kernel
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
@@ -284,10 +285,25 @@ func Recorded(r Reader, change auditlog.RecordChange) (raw json.RawMessage, unto
 	return raw, err == nil && check(raw, recordedOf(change.Table, change.ID), change.Table) == change.After, err
 }
 
+// proposalKeyPrefix is the named-value prefix for assistant proposals. Proposals belong to
+// conversations (which are allView), so a history entry that only changes proposals cannot be
+// undone from Activity without putting the conversation and proposal out of step. Approvals also
+// change real household records in the same entry and keep full Activity undo.
+const proposalKeyPrefix = "cashflux:proposal:"
+
+func proposalOnly(changes []auditlog.RecordChange) bool {
+	return len(changes) > 0 && !slices.ContainsFunc(changes, func(c auditlog.RecordChange) bool {
+		return c.Table != Values.table || !strings.HasPrefix(c.ID, proposalKeyPrefix)
+	})
+}
+
 // restorable reports whether changes have the values an undo needs, in the form this version records
 // them. The history also comes from other devices, from backups and from other versions of the app,
 // so it is not taken at its word.
 func restorable(changes []auditlog.RecordChange) bool {
+	if proposalOnly(changes) {
+		return false
+	}
 	seen := make(map[recordKey]bool, len(changes))
 	for _, c := range changes {
 		key, as := recordKey{c.Table, c.ID}, recordedOf(c.Table, c.ID)
