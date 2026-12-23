@@ -11,6 +11,7 @@ var baseCurrencyKeys = Catalog{
 	"settings.baseRateNew":    "1 %s: %s %s",
 	"settings.baseAmountMove": "%s: %s before, %s after",
 	"settings.baseMissing":    "Without an exchange rate, and so left out of totals: %s",
+	"settings.rateRemoved":    "The exchange rate for %s is removed. Amounts in it are left out of totals.",
 
 	"settings.baseAmount.income":          "Monthly income",
 	"settings.baseAmount.paycheck":        "The least that counts as pay",

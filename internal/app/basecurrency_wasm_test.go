@@ -7,9 +7,11 @@ package app
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/state"
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
@@ -34,6 +36,7 @@ func baseFixture(t *testing.T) (*appstate.App, *render.Fixture, func() *uistate.
 	t.Cleanup(f.Cleanup)
 	f.Render(uic.CreateElement(func() uic.Node {
 		dialog = uistate.UseDialog()
+		uistate.UseNotice()
 		return uic.CreateElement(DialogHost)
 	}))
 	f.Stabilize()
@@ -93,5 +96,32 @@ func TestAMainCurrencyWithoutARateAsksForIt(t *testing.T) {
 	asked.OnResult(true, "")
 	if s := a.Settings(); s.BaseCurrency != "CAD" || s.FXRates["USD"].Decimal(12) != "1.25" || !ended {
 		t.Errorf("got %s, %v", s.BaseCurrency, s.FXRates)
+	}
+}
+
+// A rate keeps the day it is of, also one that a service delivered days ago, and a rate that was
+// emptied can be brought back (#650).
+func TestARateKeepsItsDayAndComesBack(t *testing.T) {
+	a, _, _ := baseFixture(t)
+	host, err := uistate.Kernel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now, err := host.Settings.Currencies(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rate := currency.Quotes(map[string]float64{"EUR": 1.0825})["EUR"]
+	before := now.Today.AddDate(0, 0, -3)
+	saveRate("EUR", rate, before)
+	if s := a.Settings(); s.FXRates["EUR"].Decimal(12) != "1.0825" || s.FXUpdatedAt["EUR"].Format(time.DateOnly) != before.Format(time.DateOnly) {
+		t.Errorf("got %v of %v, want the day %v", s.FXRates["EUR"], s.FXUpdatedAt["EUR"], before)
+	}
+	saveRate("EUR", money.Rate{}, time.Time{})
+	if _, there := a.Settings().FXRates["EUR"]; there {
+		t.Error("the rate is still there")
+	}
+	if !uistate.UndoOffered() {
+		t.Error("nobody can bring it back")
 	}
 }

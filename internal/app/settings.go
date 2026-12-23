@@ -1230,28 +1230,13 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 			bump()
 		})
 	})
-	// setRate saves one currency's rate against the base, or removes it when the rate is zero.
+	// setRate saves one currency's rate against the base as of today, or removes it when the rate is zero.
 	setRate := func(code string, rate money.Rate) {
-		a := appstate.Default
-		if a == nil {
-			return
-		}
-		s := a.Settings()
-		if s.FXRates == nil {
-			s.FXRates = map[string]money.Rate{}
-		}
-		if s.FXUpdatedAt == nil {
-			s.FXUpdatedAt = map[string]time.Time{}
-		}
-		if rate.Sign() > 0 {
-			s.FXRates[code] = rate
-			s.FXUpdatedAt[code] = time.Now() // stamp so staleness can be shown (L4)
-		} else {
-			delete(s.FXRates, code)
-			delete(s.FXUpdatedAt, code)
-		}
-		delete(s.UnreadRates, code)
-		_ = a.PutSettings(s)
+		saveRate(code, rate, time.Time{})
+		bump()
+	}
+	setRateOf := func(code string, rate money.Rate, day time.Time) {
+		saveRate(code, rate, day)
 		bump()
 	}
 
@@ -1369,7 +1354,7 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 		Base:         base,
 		Codes:        fxNonBaseCodes,
 		CurrentRates: fxCurrentRates,
-		OnSet:        setRate,
+		OnSet:        setRateOf,
 	})
 
 	leftProps := settingsLeftProps{
@@ -1748,8 +1733,8 @@ type fxAIFetchProps struct {
 	Codes []string
 	// CurrentRates holds the rates already stored (code → current rate).
 	CurrentRates map[string]money.Rate
-	// OnSet applies a rate; mirrors the outer setRate signature.
-	OnSet func(code string, rate money.Rate)
+	// OnSet applies a rate of a day, which is zero when the answer names none.
+	OnSet func(code string, rate money.Rate, day time.Time)
 }
 
 // proposedRate holds one AI-proposed rate and its per-row apply state.
@@ -1818,9 +1803,17 @@ func fxAIFetch(props fxAIFetchProps) uic.Node {
 		cancelRef.Set(cancel)
 	}
 
+	// apply keeps the day the answer gives, so that an old rate does not look new.
+	apply := func(r proposedRate) {
+		day, err := time.Parse(time.DateOnly, asOf.Get())
+		if err != nil {
+			day = time.Time{}
+		}
+		props.OnSet(r.Code, r.Proposed, day)
+	}
 	doApplyAll := func() {
 		for _, r := range proposed.Get() {
-			props.OnSet(r.Code, r.Proposed)
+			apply(r)
 		}
 		proposed.Set(nil)
 	}
@@ -1877,7 +1870,7 @@ func fxAIFetch(props fxAIFetchProps) uic.Node {
 							Current:  props.CurrentRates[r.Code],
 							Proposed: r.Proposed,
 							OnApply: func() {
-								props.OnSet(r.Code, r.Proposed)
+								apply(r)
 								// Remove the row from proposed after applying.
 								next := make([]proposedRate, 0, len(proposed.Get()))
 								for _, p2 := range proposed.Get() {
