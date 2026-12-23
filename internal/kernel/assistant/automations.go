@@ -260,7 +260,7 @@ func (s service) allowHelper(tx *kernel.Tx, id string, share Share) error {
 }
 
 func (s service) SetHelper(ctx context.Context, id string, often Often) (kernel.Receipt, error) {
-	return s.do(ctx, "helper", kernel.EditRecords, func(tx *kernel.Tx) error {
+	receipt, err := s.do(ctx, "helper", kernel.EditRecords, func(tx *kernel.Tx) error {
 		b, err := readBooks(tx, tx.Now())
 		if err != nil {
 			return err
@@ -283,6 +283,10 @@ func (s service) SetHelper(ctx context.Context, id string, often Often) (kernel.
 		}
 		return setHelper(tx, id, func(agreed *smart.Helper) { agreed.Often, agreed.LastRun = string(often), tx.Now().Unix() })
 	})
+	if err == nil && often == Never {
+		s.running.withdraw(id, Nothing)
+	}
+	return receipt, err
 }
 
 func (s service) SetDigest(ctx context.Context, often Often) (kernel.Receipt, error) {
@@ -419,6 +423,8 @@ func (s service) run(ctx context.Context, id, question string) (bool, error) {
 	}
 	var p prepared
 	var answerID string
+	ctx, one, end := s.running.begin(ctx)
+	defer end()
 	_, err = s.do(ctx, "run", kernel.Automatic, func(tx *kernel.Tx) error {
 		answerID = ""
 		b, err := readBooks(tx, tx.Now())
@@ -436,7 +442,7 @@ func (s service) run(ctx context.Context, id, question string) (bool, error) {
 		if question != "" {
 			h.task = question
 		}
-		p = prepared{kind: ForHelper, at: 1, agreed: h.share, share: h.share, least: h.least}
+		p = prepared{kind: ForHelper, at: 1, helper: id, agreed: h.share, share: h.share, least: h.least}
 		if err := s.finish(b, c, subject{kind: ForHelper, share: h.share, task: h.task}, &p); err != nil {
 			return err
 		}
@@ -449,6 +455,7 @@ func (s service) run(ctx context.Context, id, question string) (bool, error) {
 		waiting.By, waiting.Needs, waiting.Says = string(ByDevice), string(h.least), []domain.AssistantFact{{Kind: string(CannotSay)}}
 		p.conversation = domain.Conversation{ID: kernel.NewID(), Title: h.name, CreatedAt: tx.Now(), UpdatedAt: tx.Now(), Messages: []domain.ChatMessage{asked, waiting}}
 		p.conversation.Helper = string(h.kind)
+		s.running.allowed(one, p.conversation.ID, id, p.share)
 		if err := s.reserve(tx, c, p); err != nil {
 			return err
 		}

@@ -18,7 +18,9 @@ type prepared struct {
 	kind         Subject
 	conversation domain.Conversation
 	// at is the place of the message that waits for the answer, -1 without one.
-	at           int
+	at int
+	// helper is the id of the helper that asks, and empty when a person does.
+	helper       string
 	agreed       Share
 	share, least Share
 	service      Service
@@ -157,6 +159,8 @@ func (s service) Send(ctx context.Context, sending Sending, words func(soFar str
 	}
 	var there *Message
 	var p prepared
+	ctx, one, end := s.running.begin(ctx)
+	defer end()
 	_, err = s.do(ctx, "send", kernel.EditOwn, func(tx *kernel.Tx) error {
 		there = nil
 		b, err := readBooks(tx, tx.Now())
@@ -185,6 +189,7 @@ func (s service) Send(ctx context.Context, sending Sending, words func(soFar str
 		if !agreed && sending.Stamp != p.stamp {
 			return kernel.ErrConflict
 		}
+		s.running.allowed(one, p.conversation.ID, "", p.share)
 		return s.reserve(tx, c, p)
 	})
 	if err != nil {
@@ -239,13 +244,19 @@ func openRequests(c domain.Conversation) int {
 	return n
 }
 
-// request asks the service and keeps what it answers. What was asked is booked also when ctx has ended.
+// request asks the service once and keeps what it answers. What was asked is booked also when ctx has
+// ended. An answer that arrives after somebody stopped it, took the consent back or switched AI off is
+// kept as text, and nothing it proposes is.
 func (s service) request(ctx context.Context, c Connection, p prepared, messageID string, words func(string)) (Message, error) {
 	if words == nil {
 		words = func(string) {}
 	}
-	reply, failed := s.outside.Asker.Ask(ctx, p.request, words)
-	stopped := failed != nil && (ctx.Err() != nil || errors.Is(failed, ErrStopped))
+	var reply Reply
+	failed := ErrNotSent
+	if ctx.Err() == nil {
+		reply, failed = s.outside.Asker.Ask(ctx, p.request, words)
+	}
+	over := ctx.Err() != nil || errors.Is(failed, ErrStopped) || failed == nil && s.switchedOff(context.WithoutCancel(ctx), c)
 	var out Message
 	_, err := s.do(context.WithoutCancel(ctx), "receive", kernel.EditOwn, func(tx *kernel.Tx) error {
 		conversation, at, err := find(tx, messageID)
@@ -271,7 +282,11 @@ func (s service) request(ctx context.Context, c Connection, p prepared, messageI
 		if err != nil {
 			return err
 		}
-		if err := s.receive(tx, b, p, conversation.ID, m, reply, failed, stopped); err != nil {
+		back, err := withdrawn(b, p, Share(conversation.Share))
+		if err != nil {
+			return err
+		}
+		if err := s.receive(tx, b, p, conversation.ID, m, reply, failed, over || back); err != nil {
 			return err
 		}
 		conversation.UpdatedAt = tx.Now()

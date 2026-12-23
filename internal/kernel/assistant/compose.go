@@ -264,7 +264,7 @@ func spoken(m domain.ChatMessage, share Share) (string, bool) {
 	if authorOf(m) == ByPerson {
 		return m.Text, filled(m.Text)
 	}
-	if sawOf(m) == Detail && share != Detail || m.State == string(Failed) {
+	if sawOf(m) == Detail && share != Detail || m.State == string(Failed) || m.State == string(Stopped) {
 		return "", false
 	}
 	if len(m.Says) == 0 {

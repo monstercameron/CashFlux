@@ -220,12 +220,15 @@ Answer(ctx context.Context, text string) ([]Fact, error)
 // at; Nothing means what is agreed already, and Totals when nothing is.
 Preview(ctx context.Context, id string, share Share) (Preview, error)
 // Allow sets what the service may see of a conversation or a helper, and sends nothing. It does
-// not switch a helper on: only SetHelper does. Going back to Nothing switches one off. After going from Detail to Totals, earlier answers
-// that were made from payments are not sent again.
+// not switch a helper on: only SetHelper does. Going back to Nothing switches one off. After going
+// from Detail to Totals, earlier answers that were made from payments are not sent again. A request
+// that is under way with more than share ends, as when the person stops it.
 Allow(ctx context.Context, id string, share Share) (kernel.Receipt, error)
 // Send asks the service, and is the only thing that does. The answer takes the place of the
 // message it is for. words receives the answer so far, as it comes in. When ctx ends the
-// request ends, and the message keeps what had arrived as Stopped.
+// request ends, and the message keeps what had arrived as Stopped. So it does when the consent is
+// taken back or AI is switched off. There is no second attempt, and a Stopped answer is neither sent
+// along later nor the source of a Proposal.
 //
 // It sends exactly what the preview listed, and only the tools Sending.Share permits are
 // offered; a member without kernel.EditRecords is offered none that change something. What the

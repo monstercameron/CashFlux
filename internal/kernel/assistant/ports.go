@@ -160,10 +160,13 @@ type Planned struct {
 type service struct {
 	k       *kernel.Kernel
 	outside Outside
+	running *running
 }
 
 // New returns the assistant area on k without anything outside of it: it answers on the device only.
-func New(k *kernel.Kernel) API { return service{k: k} }
+func New(k *kernel.Kernel) API { return NewWith(k, Outside{}) }
 
 // NewWith returns the assistant area on k with what it uses outside of it.
-func NewWith(k *kernel.Kernel, outside Outside) API { return service{k: k, outside: outside} }
+func NewWith(k *kernel.Kernel, outside Outside) API {
+	return service{k: k, outside: outside, running: &running{}}
+}

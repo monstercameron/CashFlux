@@ -457,20 +457,24 @@ func (s service) Rename(ctx context.Context, title Title) (kernel.Receipt, error
 }
 
 func (s service) Remove(ctx context.Context, id string) (kernel.Receipt, error) {
-	return s.k.Do(ctx, kernel.Command{Name: "assistant.remove", Needs: kernel.EditOwn, Final: FinalRemoved, Plan: s.onOwn(id, func(tx *kernel.Tx, c domain.Conversation) error {
+	receipt, err := s.k.Do(ctx, kernel.Command{Name: "assistant.remove", Needs: kernel.EditOwn, Final: FinalRemoved, Plan: s.onOwn(id, func(tx *kernel.Tx, c domain.Conversation) error {
 		if err := drop(tx, c, c.Messages); err != nil {
 			return err
 		}
 		_, err := kernel.Delete(tx, kernel.Conversations, id)
 		return err
 	})})
+	if err == nil {
+		s.running.withdraw(id, Nothing)
+	}
+	return receipt, err
 }
 
 func (s service) Allow(ctx context.Context, id string, share Share) (kernel.Receipt, error) {
 	if !isShare(share) {
 		return kernel.Receipt{}, kernel.ErrInvalid
 	}
-	return s.do(ctx, "allow", kernel.EditOwn, func(tx *kernel.Tx) error {
+	receipt, err := s.do(ctx, "allow", kernel.EditOwn, func(tx *kernel.Tx) error {
 		c, found, err := kernel.Get(tx, kernel.Conversations, id)
 		if err != nil {
 			return err
@@ -484,4 +488,8 @@ func (s service) Allow(ctx context.Context, id string, share Share) (kernel.Rece
 		}
 		return s.allowHelper(tx, id, share)
 	})
+	if err == nil {
+		s.running.withdraw(id, share)
+	}
+	return receipt, err
 }
