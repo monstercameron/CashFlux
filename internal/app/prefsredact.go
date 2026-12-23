@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
@@ -61,6 +62,42 @@ func stripConnectionPrefs(bundle map[string]string) map[string]string {
 	return out
 }
 
+// workspaceFromFile returns the values of a workspace from a file as this device may keep them.
+//
+// An imported file is untrusted input: it may be a colleague's export, or a
+// file handed over by somebody who wants this browser talking to their
+// server. Stripping the connection fields on the way IN — not just on the way
+// out — means an older export written before the export-side strip existed,
+// or one hand-edited to add them back, still cannot inject an endpoint or a
+// bearer token into this device's prefs. For the same reason the household in
+// it gets the AI address of this device in place of its own.
+func workspaceFromFile(bundle map[string]string, aiAddress string) (map[string]string, error) {
+	out := stripConnectionPrefs(bundle)
+	saved := out[datasetStoreKey]
+	if strings.TrimSpace(saved) == "" {
+		return out, nil
+	}
+	clean, err := appstate.DatasetWithAIAddress([]byte(saved), aiAddress)
+	if err != nil {
+		return nil, err
+	}
+	out[datasetStoreKey] = string(clean)
+	return out, nil
+}
+
+// datasetsFromFile returns the households of a backup with the AI address of this device.
+func datasetsFromFile(saved []string, aiAddress string) ([]string, error) {
+	out := make([]string, 0, len(saved))
+	for _, one := range saved {
+		clean, err := appstate.DatasetWithAIAddress([]byte(one), aiAddress)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, string(clean))
+	}
+	return out, nil
+}
+
 // prefsStoreKey is the canonical localStorage key holding this device's prefs.
 const prefsStoreKey = "cashflux:prefs"
 
@@ -109,3 +146,8 @@ func stripDatasetDeviceSecrets(ds *store.Dataset) bool {
 	}
 	return changed
 }
+
+// datasetStoreKey is the localStorage key holding the autosaved dataset, so the
+// app's data survives a page reload (previously every reload reset to the sample
+// dataset). The OpenAI key is redacted before saving — it stays session-only.
+const datasetStoreKey = "cashflux:dataset"
