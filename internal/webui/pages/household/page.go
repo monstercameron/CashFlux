@@ -161,7 +161,7 @@ func (p *page) tabs(ctx context.Context, now rx.Getter[household.Page]) h.Node {
 			tab.Set(splitView)
 		}
 	})
-	return widgets.Tabs(ctx, widgets.TabsOpts{
+	return design.Tabs(ctx, widgets.TabsOpts{
 		Label: kit.Msg("web.household.tabs"), Value: tab,
 		Tabs: []widgets.Tab{
 			{ID: "people", Label: kit.Msg("web.household.tab.people"), Body: func(ctx context.Context) h.Node { return p.peopleAndMonth(ctx, now) }},
