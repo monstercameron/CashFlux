@@ -299,6 +299,22 @@ func TestAHouseholdOnAServer(t *testing.T) {
 	s.waits(t, "copied")
 }
 
+// Going back to the earlier app is not undone by a window of the new one, and a copy of that window is of no
+// use there.
+func TestTheEarlierCashFluxIsBack(t *testing.T) {
+	s := open(t, settings.SavingStatus{State: settings.SavingStopped, Trouble: settings.TroubleEarlier, Copied: true})
+	s.says(t, "The earlier CashFlux is in use again")
+	s.says(t, "You can close it.")
+	if text := s.Text(); strings.Contains(text, "Reload") || strings.Contains(text, "Open what is saved") || strings.Contains(text, "newer CashFlux") {
+		t.Errorf("it says %q", text)
+	}
+	s = open(t, settings.SavingStatus{State: settings.SavingStopped, Trouble: settings.TroubleEarlier, Unsaved: 2})
+	s.says(t, "2 changes in this window are not saved")
+	s.says(t, "Only the new CashFlux can open that copy.")
+	s.Press("button", "Download a copy of this window")
+	s.waits(t, "copied")
+}
+
 func TestADamagedHousehold(t *testing.T) {
 	s := open(t, settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleDamaged})
 	s.says(t, "is damaged, and so is its backup. Nothing was deleted")

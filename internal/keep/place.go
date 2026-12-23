@@ -63,6 +63,7 @@ type Place struct {
 	// unlock undoes the passcode encryption of early versions. See saved.Snapshot.Open.
 	unlock func(raw string) (string, error)
 	key    Key
+	now    func() time.Time
 
 	mu   sync.Mutex
 	open bool
@@ -78,7 +79,7 @@ var _ device.Drawer = (*Place)(nil)
 // NewPlace returns the place on disk. unlock undoes the passcode encryption of early versions, and
 // returns ErrPasscode while it cannot. Without one a household closed that way is not opened.
 func NewPlace(disk Disk, unlock func(raw string) (string, error)) *Place {
-	return &Place{disk: disk, unlock: unlock, others: make(map[string]string)}
+	return &Place{disk: disk, unlock: unlock, others: make(map[string]string), now: time.Now}
 }
 
 // WithKey lets the passcode be changed with key, and changes be finished that the app was stopped in.
@@ -191,7 +192,7 @@ func (p *Place) Rescue(ctx context.Context) ([]byte, error) {
 	defer cancel()
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	contents, err := p.disk.Read(ctx, everything(), []string{saved.RecordPrefix, saved.ParkedPrefix, saved.RecoveryPrefix})
+	contents, err := p.disk.Read(ctx, everything(), []string{saved.RecordPrefix, saved.ParkedPrefix, saved.RecoveryPrefix, saved.BeforePrefix})
 	if err != nil {
 		return nil, err
 	}
@@ -208,8 +209,7 @@ func (p *Place) Read(ctx context.Context) (Seen, error) {
 	defer cancel()
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	seen, _, err := p.look(ctx)
-	return seen, err
+	return p.again(ctx)
 }
 
 // Look returns the household on the device if it is no longer the one that this window has read or
@@ -230,8 +230,8 @@ func (p *Place) Look(ctx context.Context) (Seen, bool, error) {
 	if len(now.Errors) == 0 && same(p.seen.known, now.Values) {
 		return Seen{}, false, nil
 	}
-	seen, _, err := p.look(ctx)
-	if errors.Is(err, ErrNewer) || errors.Is(err, ErrServer) {
+	seen, err := p.again(ctx)
+	if errors.Is(err, ErrNewer) || errors.Is(err, ErrServer) || errors.Is(err, ErrEarlier) {
 		p.open = false // not even a setting is written beside it
 	}
 	return seen, err == nil, err
@@ -447,6 +447,7 @@ func (p *Place) repair(ctx context.Context, seen Seen, at found, dataset []byte)
 	if at.lost {
 		values[saved.WorkspacesKey] = list
 	}
+	p.addBefore(at.snapshot.Workspace, at.contents.Values, values)
 	if err := p.disk.Repair(ctx, values, at.contents, compared); err != nil {
 		return Seen{}, err
 	}
@@ -524,15 +525,16 @@ func (p *Place) Set(values map[string]string) error {
 			expected[name] = known // who deletes a value without having read it wants it gone, whatever it is
 		}
 	}
-	var err error
+	put, err := p.beside, error(nil)
 	if raw, ok := values[saved.DatasetKey]; ok {
 		if next, err = p.next(raw, values, write); err != nil {
 			return err
 		}
 		maps.Copy(expected, p.seen.known)
-		err = p.disk.Write(ctx, write, expected)
-	} else {
-		err = p.beside(ctx, write, expected)
+		put = p.disk.Write
+	}
+	if err = p.keepBefore(ctx, values, write); err == nil {
+		err = put(ctx, write, expected)
 	}
 	if err != nil {
 		return refusal(err)
@@ -556,7 +558,7 @@ func (p *Place) beside(ctx context.Context, write, expected map[string]string) e
 		if !errors.Is(err, ErrChanged) {
 			return err
 		}
-		seen, _, lookErr := p.look(ctx)
+		seen, lookErr := p.again(ctx)
 		if lookErr != nil {
 			return lookErr
 		}
@@ -589,7 +591,7 @@ func (p *Place) next(raw string, values, write map[string]string) (Seen, error) 
 
 // refusal returns err in the words of device.Drawer.
 func refusal(err error) error {
-	for _, known := range []struct{ here, there error }{{ErrChanged, device.ErrElsewhere}, {ErrNewer, device.ErrElsewhere}, {ErrServer, device.ErrElsewhere}, {ErrFull, device.ErrNoRoom}, {ErrRefused, device.ErrRefused}} {
+	for _, known := range []struct{ here, there error }{{ErrChanged, device.ErrElsewhere}, {ErrNewer, device.ErrElsewhere}, {ErrServer, device.ErrElsewhere}, {ErrEarlier, device.ErrElsewhere}, {ErrFull, device.ErrNoRoom}, {ErrRefused, device.ErrRefused}} {
 		if errors.Is(err, known.here) {
 			return fmt.Errorf("%w: %w", known.there, err)
 		}

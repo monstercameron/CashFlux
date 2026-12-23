@@ -96,6 +96,7 @@ func New(place *Place, o Options) *Keeper {
 	if o.Log == nil {
 		o.Log = slog.New(slog.DiscardHandler)
 	}
+	place.now = o.Now
 	return &Keeper{place: place, o: o, status: settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleUnread}}
 }
 
@@ -139,7 +140,7 @@ func unopened(err error) settings.Trouble {
 	for _, known := range []struct {
 		err     error
 		trouble settings.Trouble
-	}{{ErrNewer, settings.TroubleNewer}, {ErrServer, settings.TroubleServer}, {ErrOwner, settings.TroubleOwner}, {errUnusable, settings.TroubleUnusable}, {ErrPending, settings.TroublePending}, {ErrLocked, settings.TroubleLocked}, {ErrPasscode, settings.TroublePasscode}, {ErrDamaged, settings.TroubleDamaged}} {
+	}{{ErrNewer, settings.TroubleNewer}, {ErrEarlier, settings.TroubleEarlier}, {ErrServer, settings.TroubleServer}, {ErrOwner, settings.TroubleOwner}, {errUnusable, settings.TroubleUnusable}, {ErrPending, settings.TroublePending}, {ErrLocked, settings.TroubleLocked}, {ErrPasscode, settings.TroublePasscode}, {ErrDamaged, settings.TroubleDamaged}} {
 		if errors.Is(err, known.err) {
 			return known.trouble
 		}
@@ -402,7 +403,7 @@ func (k *Keeper) follow(ctx context.Context) (bool, error) {
 	case errors.Is(err, device.ErrUnsaved):
 		k.set(func() { k.halt("") })
 		return true, ErrUnsaved
-	case errors.Is(err, ErrNewer), errors.Is(err, ErrServer):
+	case errors.Is(err, ErrNewer), errors.Is(err, ErrServer), errors.Is(err, ErrEarlier):
 		// Trying again would not help: this version can not save the household any more.
 		k.o.Log.WarnContext(ctx, "this window stops saving", "err", err)
 		k.set(func() { k.halt(unopened(err)) })

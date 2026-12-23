@@ -139,7 +139,7 @@ func (p *Place) finish(ctx context.Context) error {
 		return err
 	}
 	values, expected := change.Finish(raw)
-	if err := p.whole(ctx, values); err != nil {
+	if err := p.whole(ctx, pick(now.Values), values); err != nil {
 		return err
 	}
 	err = p.disk.Write(ctx, values, expected)
@@ -158,8 +158,8 @@ func (p *Place) finish(ctx context.Context) error {
 }
 
 // whole completes the household in values: with its backup, and without the changes that were kept beside
-// it, which are in it now. A change that comes meanwhile has another head, and then nothing is written.
-func (p *Place) whole(ctx context.Context, values map[string]string) error {
+// it, which are in it now. known are the records that it replaces. A change that comes meanwhile has another head, and then nothing is written.
+func (p *Place) whole(ctx context.Context, known, values map[string]string) error {
 	workspace, err := saved.Workspace(values[saved.WorkspacesKey])
 	if err != nil {
 		return err
@@ -178,7 +178,11 @@ func (p *Place) whole(ctx context.Context, values map[string]string) error {
 		return nil
 	}
 	maps.Copy(values, saved.Whole(workspace, values[saved.OwnerKey], generation, []byte(dataset), journal))
-	return nil
+	if cryptobox.IsEnvelope([]byte(p.plain(known[saved.DatasetKey]))) {
+		p.addBefore(workspace, map[string]string{saved.DatasetKey: dataset}, values) // it is the same, opened
+		return nil
+	}
+	return p.copyBefore(ctx, workspace, known, values)
 }
 
 // replaced notes what finish has written.

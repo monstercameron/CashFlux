@@ -150,6 +150,7 @@ const SyncSample
 const SyncSetup
 const SyncSignedOut
 const TroubleDamaged
+const TroubleEarlier
 const TroubleLocked
 const TroubleNewer
 const TroubleNoRoom
@@ -848,7 +849,7 @@ StartOver(ctx context.Context) error
 type SavingState int
 type SavingStatus struct {
 StateSavingState
-// Trouble is "" when Quiet. When Stopped it is "", TroubleNewer or TroubleServer.
+// Trouble is "" when Quiet. When Stopped it is "", TroubleNewer, TroubleEarlier or TroubleServer.
 TroubleTrouble
 // Unsaved is the number of changes that are not on the device. It is not shown while Quiet.
 Unsavedint

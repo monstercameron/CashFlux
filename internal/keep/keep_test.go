@@ -152,10 +152,15 @@ func ok(t *testing.T, err error) {
 // closed is a window before it opens the household.
 func closed(t *testing.T, d *disk) *window {
 	t.Helper()
+	return closedOn(t, keep.NewPlace(d, nil))
+}
+
+func closedOn(t *testing.T, place *keep.Place) *window {
+	t.Helper()
 	app, err := appstate.New(io.Discard, false)
 	ok(t, err)
 	t.Cleanup(func() { _ = app.Store().Close() })
-	w := &window{app: app, place: keep.NewPlace(d, nil), clock: &clock{now: time.Unix(0, 0)}}
+	w := &window{app: app, place: place, clock: &clock{now: time.Unix(0, 0)}}
 	w.Keeper = keep.New(w.place, keep.Options{After: w.clock.after, Now: func() time.Time { return w.clock.now }, Tell: func(s settings.SavingStatus) { w.told = append(w.told, s) },
 		Again: func(ctx context.Context) {
 			if w.again != nil {

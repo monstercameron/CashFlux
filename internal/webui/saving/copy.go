@@ -45,6 +45,8 @@ var Copy = i18n.Catalog{
 		"web.saving.newer":             "A newer CashFlux has saved this household",
 		"web.saving.newer.text":        "Reload this page to open it with the newer version. Nothing was deleted or changed.",
 		"web.saving.newer.file":        "Download what is saved",
+		"web.saving.earlier":           "The earlier CashFlux is in use again",
+		"web.saving.earlier.text":      "Somebody went back to it in another window. So that nothing changes there, this window does not save any more. You can close it.",
 		"web.saving.server":            "This household is kept on a server",
 		"web.saving.server.text":       "This version of CashFlux cannot save there yet. Open the household in the CashFlux you used until now. Nothing was deleted or changed.",
 		"web.saving.new":               "Start a new household?",
@@ -59,6 +61,10 @@ var Copy = i18n.Catalog{
 		"web.saving.newer.unsaved": {
 			One:   "{count} change in this window is not saved, because this version is too old to add it. Download a copy of this window first, then reload this page.",
 			Other: "{count} changes in this window are not saved, because this version is too old to add them. Download a copy of this window first, then reload this page.",
+		},
+		"web.saving.earlier.unsaved": {
+			One:   "Somebody went back to it in another window, so {count} change in this window is not saved. Download a copy of this window if you want to keep it. Only the new CashFlux can open that copy.",
+			Other: "Somebody went back to it in another window, so {count} changes in this window are not saved. Download a copy of this window if you want to keep them. Only the new CashFlux can open that copy.",
 		},
 		"web.saving.server.unsaved": {
 			One:   "{count} change in this window is not saved, because this version of CashFlux cannot save on a server yet. Download a copy of this window, and open the household in the CashFlux you used until now.",

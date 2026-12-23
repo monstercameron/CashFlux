@@ -14,7 +14,7 @@ import (
 var deferredKeys = map[string]bool{}
 
 func recoveryValueKey(key string) bool {
-	return key == recoveryIndexKey || strings.HasPrefix(key, "cashflux:stale-recovery:") || strings.HasPrefix(key, "cashflux:quarantine:") || strings.HasPrefix(key, "cashflux:journal-recovery:") || key == "cashflux:dataset:checkpoint-backup"
+	return key == recoveryIndexKey || strings.HasPrefix(key, "cashflux:stale-recovery:") || strings.HasPrefix(key, "cashflux:quarantine:") || strings.HasPrefix(key, "cashflux:journal-recovery:") || strings.HasPrefix(key, "cashflux:before:") || key == "cashflux:dataset:checkpoint-backup"
 }
 
 // singleRecordMigration seals a legacy recovery value only when it is requested.

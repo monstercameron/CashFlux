@@ -204,8 +204,11 @@ func (s *saving) over(ctx context.Context, trouble settings.Trouble) h.Node {
 
 // never returns the wording for a household that this version cannot save.
 func never(trouble settings.Trouble) string {
-	if trouble == settings.TroubleServer {
+	switch trouble {
+	case settings.TroubleServer:
 		return "web.saving.server"
+	case settings.TroubleEarlier:
+		return "web.saving.earlier"
 	}
 	return "web.saving.newer"
 }
