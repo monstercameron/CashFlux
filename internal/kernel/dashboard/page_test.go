@@ -202,14 +202,20 @@ func TestTheCashOfTheMonthSoFar(t *testing.T) {
 // one that begins later this month.
 func TestABudgetIsOnHomeFromTheMonthItBegins(t *testing.T) {
 	f, api := household(t)
-	budget := func(id string, begins time.Time) domain.Budget {
-		return domain.Budget{ID: id, Name: id, CategoryID: "home", Period: domain.PeriodSemimonthly, Limit: usd(90000), EffectiveFrom: begins}
+	budget := func(id string, period domain.Period, begins time.Time) domain.Budget {
+		return domain.Budget{ID: id, Name: id, CategoryID: "home", Period: period, Limit: usd(90000), EffectiveFrom: begins}
 	}
 	month := time.Date(kerneltest.Now.Year(), kerneltest.Now.Month(), 1, 0, 0, 0, 0, time.UTC)
-	kerneltest.Seed(t, f, kernel.Budgets, budget("always", time.Time{}), budget("now", month.AddDate(0, 0, 15)), budget("next", month.AddDate(0, 1, 0)))
+	kerneltest.Seed(t, f, kernel.Budgets, budget("always", domain.PeriodSemimonthly, time.Time{}), budget("now", domain.PeriodSemimonthly, month.AddDate(0, 0, 15)),
+		budget("later", domain.PeriodWeekly, month.AddDate(0, 0, 21)), budget("next", domain.PeriodSemimonthly, month.AddDate(0, 1, 0)))
 	b := home(t, api, "", dashboard.TileBudgets).Tiles.Budgets
-	if b.Total != 2 || len(b.Rows) != 2 {
-		t.Errorf("Home has %d budgets: %+v", b.Total, b.Rows)
+	if b.Total != 3 || len(b.Rows) != 3 {
+		t.Fatalf("Home has %d budgets: %+v", b.Total, b.Rows)
+	}
+	for _, row := range b.Rows {
+		if row.Limit.Amount != 90000 || row.ID == "later" && (row.Pace != 0 || !row.Spent.IsZero()) {
+			t.Errorf("%+v", row)
+		}
 	}
 }
 

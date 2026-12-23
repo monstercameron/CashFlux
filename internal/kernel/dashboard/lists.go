@@ -52,7 +52,7 @@ func (f *facts) accountList(cleared bool, limit int) (*Accounts, error) {
 }
 
 // budgetStatuses measures every budget over the period of its own that holds the given days, as
-// the Budgets page does. One that begins after them is left out.
+// the Budgets page does. One that begins after their month is left out.
 func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Status, unavailable []string) {
 	input := budgeting.ViewInput{
 		Ledger:       &f.everything,
@@ -62,7 +62,7 @@ func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Statu
 	}
 	for _, budget := range f.budgets {
 		own, begun := input, false
-		if own.Period, begun = input.Period.For(budget, end); !begun {
+		if own.Period, begun = input.Period.For(budget, monthAfter(end)); !begun {
 			continue
 		}
 		view := budgeting.EvaluateViewBudget(budget, own)
@@ -76,6 +76,11 @@ func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Statu
 		statuses = append(statuses, view.Status)
 	}
 	return statuses, unavailable
+}
+
+// monthAfter returns the first day after the month of the last day before end.
+func monthAfter(end time.Time) time.Time {
+	return dateutil.AddMonths(dateutil.MonthStart(end.AddDate(0, 0, -1)), 1)
 }
 
 // budgetRow is a budget with its figures.
@@ -153,7 +158,7 @@ func overspent(status budgeting.Status) int {
 func (f *facts) budgetsWithoutRate() []string {
 	missing := map[string]bool{}
 	for _, budget := range f.budgets {
-		if _, begun := (budgeting.ViewPeriod{}).For(budget, f.end); !begun {
+		if _, begun := (budgeting.ViewPeriod{}).For(budget, monthAfter(f.end)); !begun {
 			continue
 		}
 		if code := budget.Limit.Currency; code != "" && !f.rates.Has(code) {
