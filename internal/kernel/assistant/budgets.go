@@ -45,6 +45,9 @@ func (b *books) budgetsAt(day, moment time.Time) (measured, error) {
 	}
 	for _, budget := range b.budgets {
 		view := budgeting.EvaluateViewBudget(budget, input)
+		if first := budget.EffectiveFrom; !first.IsZero() && dateutil.CalendarDayUTC(view.Start).Before(dateutil.CalendarDayUTC(first)) {
+			continue // It had not begun, so that it has no limit for these days.
+		}
 		if view.Error != nil {
 			code := b.unrated(view)
 			if code == "" {
@@ -141,10 +144,13 @@ func (b *books) sayBudgetOf(at measured, wanted func(domain.Budget) bool) (answe
 			out.says = append(out.says, Fact{Kind: SayUnknown, Name: b.budgetName(budget), Currencies: []string{code}})
 		}
 	}
-	if len(out.says) == 0 {
-		return cannot(Totals), nil
+	switch {
+	case len(out.says) > 0:
+		return out, nil
+	case at.day.Before(b.Today):
+		return answer{says: []Fact{{Kind: SayNoFigures, Day: dateutil.MonthStart(at.day)}}}, nil
 	}
-	return out, nil
+	return cannot(Totals), nil
 }
 
 // wasOf are the words for a budget that is measured at the end of an earlier day.

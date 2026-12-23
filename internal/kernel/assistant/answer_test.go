@@ -245,6 +245,28 @@ func TestBudgetsOfAMonth(t *testing.T) {
 	h.answers(t, map[string][]Fact{"How is the nest egg budget?": {{Kind: SayBudgetMet, Name: "Nest egg", Amount: usd(10000)}}})
 }
 
+// A month is measured with the limit it had, and not with the one of today. Before a budget began it had
+// no limit, and is not over by everything that was spent.
+func TestBudgetsWithTheLimitOfTheirMonth(t *testing.T) {
+	h := household(t)
+	budget := func(id, name, category string, amount int64) domain.Budget {
+		return domain.Budget{ID: id, Name: name, CategoryID: category, Period: domain.PeriodMonthly, Limit: usd(amount), Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID}
+	}
+	raised := budget("b-food", "Food", "food", 40000)
+	raised.LimitHistory = map[string]int64{"2026-01-01": 15000, "2026-02-01": 30000, "2026-03-01": 40000}
+	begun, later := budget("b-rent", "Home", "rent", 90000), budget("b-fun", "Treats", "fun", 5000)
+	begun.EffectiveFrom, begun.LimitHistory = day(3, 1), map[string]int64{"2026-03-01": 90000}
+	later.EffectiveFrom, later.LimitHistory = day(4, 1), map[string]int64{"2026-04-01": 5000}
+	kerneltest.Seed(t, h.Fixture, kernel.Budgets, raised, begun, later)
+	h.answers(t, map[string][]Fact{
+		"How were my budgets in January?":     {{Kind: SayBudgetWasOver, Name: "Food", Amount: usd(5000), Day: day(1, 31)}},
+		"How were my budgets in February?":    {{Kind: SayBudgetWas, Name: "Food", Amount: usd(10000), Day: day(2, 28)}},
+		"How was the home budget last month?": {{Kind: SayNoFigures, Day: day(2, 1)}},
+		"How are my budgets?":                 {{Kind: SayBudgetOver, Name: "Home", Amount: usd(10000), Until: day(3, 31)}, {Kind: SayBudget, Name: "Food", Amount: usd(0), Until: day(3, 31)}},
+		"How is the treats budget?":           {{Kind: CannotSay}},
+	})
+}
+
 // A budget that only keeps track has no limit, so that nothing is left of it and it is never over.
 func TestABudgetThatOnlyKeepsTrack(t *testing.T) {
 	h := household(t)
