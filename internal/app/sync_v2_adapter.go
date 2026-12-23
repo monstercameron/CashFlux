@@ -260,6 +260,19 @@ func (v2LocalDatasetAdapter) ExportRedactedJSON() ([]byte, error) {
 	return a.ExportJSONRedacted()
 }
 
+// localWaiting says that this device has changes the sync does not know of: edits that are not saved
+// yet, or saved ones that are not in the outbox. Changes of others must not go over them.
+func localWaiting(app *appstate.App, scope conflictcheckpoint.Scope) bool {
+	if unsent.Waits(scope) {
+		return true
+	}
+	if hydratedRecordApp != app || !hadLocalDataset || uistate.SampleActive() || hostedHydrationRequired() {
+		return false
+	}
+	_, changes, err := app.Store().ChangesSince(hydratedRecordCursor)
+	return err == nil && len(changes) > 0
+}
+
 func (a v2LocalDatasetAdapter) ApplyRemoteChanges(changes []store.RecordChange) error {
 	if len(changes) == 0 {
 		return nil
@@ -270,6 +283,9 @@ func (a v2LocalDatasetAdapter) ApplyRemoteChanges(changes []store.RecordChange) 
 	app := appstate.Default
 	if app == nil {
 		return errors.New("app state unavailable")
+	}
+	if localWaiting(app, a.scope) {
+		return syncengine.ErrLocalWaiting
 	}
 	syncApplyPaused = true
 	defer func() { syncApplyPaused = false }()
@@ -292,6 +308,9 @@ func (a v2LocalDatasetAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 	app := appstate.Default
 	if app == nil {
 		return errors.New("app state unavailable")
+	}
+	if localWaiting(app, a.scope) {
+		return syncengine.ErrLocalWaiting
 	}
 	syncApplyPaused = true
 	defer func() { syncApplyPaused = false }()
@@ -352,6 +371,7 @@ func commitLiveAppliedCheckpoint(app *appstate.App, scope conflictcheckpoint.Sco
 			hadLocalDataset = true
 			hydratedRecordApp = app
 			hydratedRecordCursor, hydratedRecordRevision = cursor, revision
+			appliedRecords.app, appliedRecords.generation, appliedRecords.cursor = app, nextGen, cursor
 			publishDurableUndo(cursor)
 			if ownerRaw != "" {
 				lastAcceptedOwnerClaim = acceptedOwnerClaim{app: app, workspace: scope.WorkspaceID, value: ownerRaw}
@@ -595,7 +615,7 @@ func publishV2SyncStatus(snap syncengine.StatusSnapshot) {
 		noteSyncActivity()
 	}
 	setSyncStatus(next)
-	if snap.Phase == syncstate.PhaseError && !snap.NextRetryAt.IsZero() {
+	if (snap.Phase == syncstate.PhaseError || snap.Phase == syncstate.PhaseSyncing) && !snap.NextRetryAt.IsZero() {
 		scheduleV2Retry(time.Until(snap.NextRetryAt))
 	} else if snap.Phase == syncstate.PhaseSynced || snap.Phase == syncstate.PhaseConflict {
 		cancelV2Retry()
@@ -660,6 +680,7 @@ func requestV2Sync() {
 	if browserstore.Locked() || syncApplyPaused || tabSuperseded() {
 		return
 	}
+	scope, _ := currentV2Scope()
 	eng, ok := ensureV2Engine()
 	if !ok {
 		return
@@ -671,7 +692,10 @@ func requestV2Sync() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
-		if err := eng.RequestSync(ctx); err != nil {
+		if err := syncV2(ctx, eng, scope); err != nil {
+			if errors.Is(err, syncengine.ErrLocalWaiting) {
+				return // it goes on as soon as they are saved
+			}
 			if rpcprotocol.IsCode(err, "Unimplemented") {
 				// Fallback gracefully if pointed at an older v1-only server.
 				flushBackendSyncQueue()
@@ -696,6 +720,9 @@ func startV2Watch() {
 	v2SyncCoord.watchWake = wake
 	v2SyncCoord.mu.Unlock()
 	go runV2WatchLoop(ctx, scope, wake)
+	if browserstore.GetString(v2ScopeKey(v2UnsentKeyPrefix, scope)) != "" {
+		requestV2Sync() // what was saved before the sign-in was confirmed
+	}
 }
 
 func stopV2Watch() {
@@ -773,7 +800,7 @@ func resolveV2ConflictKeepLocal() bool {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
-		if err := eng.ResolveKeepLocal(ctx); err != nil {
+		if err := firstUnsent(eng, func() error { return eng.ResolveKeepLocal(ctx) }); err != nil {
 			logSyncError("resolve v2 conflict keep local failed", err)
 			uistate.PostNotice(uistate.T("cloud1.keepLocalFailed", err.Error()), true)
 			return
@@ -794,7 +821,7 @@ func resolveV2ConflictUseServer() bool {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
-		if err := eng.ResolveUseServer(ctx); err != nil {
+		if err := firstUnsent(eng, func() error { return eng.ResolveUseServer(ctx) }); err != nil {
 			logSyncError("resolve v2 conflict use server failed", err)
 			uistate.PostNotice(uistate.T("cloud1.useServerFailed", err.Error()), true)
 			return
@@ -815,7 +842,7 @@ func resolveV2ConflictMerge(prefer syncengine.MergePreference) bool {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
-		if _, err := eng.ResolveMerge(ctx, prefer); err != nil {
+		if err := firstUnsent(eng, func() error { _, err := eng.ResolveMerge(ctx, prefer); return err }); err != nil {
 			logSyncError("resolve v2 conflict merge failed", err)
 			uistate.PostNotice(uistate.T("cloud1.mergeFailed", err.Error()), true)
 			return
@@ -836,6 +863,7 @@ func clearV2ScopeState(workspaceID string) {
 	}
 	lsRemove(v2ScopeKey(v2CursorKeyPrefix, scope))
 	lsRemove(v2ScopeKey(v2ConflictKeyPrefix, scope))
+	lsRemove(v2ScopeKey(v2UnsentKeyPrefix, scope))
 	st := v2BrowserStateStore{}
 	if outbox, err := st.LoadOutbox(); err == nil {
 		_ = st.SaveOutbox(syncengine.ClearOutboxForScope(outbox, scope))

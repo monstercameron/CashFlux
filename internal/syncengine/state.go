@@ -208,6 +208,24 @@ func FlattenedPendingChanges(entries []OutboxEntry, scope conflictcheckpoint.Sco
 	return store.CoalesceChanges(all), hasFullSnapshot
 }
 
+// flatten makes one change of all the changes of a record. Unlike store.CoalesceChanges it keeps a
+// record that ended as it began. The changes that wait are sent one by one, the server may have taken
+// some of them already, and others may have changed the record in between: it is not untouched.
+func flatten(changes []store.RecordChange) []store.RecordChange {
+	at := map[RecordKey]int{}
+	var out []store.RecordChange
+	for _, c := range changes {
+		key := RecordKey{Table: c.Table, ID: c.ID}
+		if i, found := at[key]; found {
+			out[i].After = c.After
+			continue
+		}
+		at[key] = len(out)
+		out = append(out, c)
+	}
+	return out
+}
+
 // DetectLogTruncation reports whether server-side retention pruning has removed
 // log entries between the client's applied cursor (since) and the returned page.
 // Because v2 BlobSync sequences are strictly gap-free (1, 2, 3, ...), any gap

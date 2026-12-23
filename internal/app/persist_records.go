@@ -120,6 +120,8 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 	if initialized {
 		savedCursor = hydratedRecordCursor
 	}
+	// Up to told the other devices know every change: it came from them, or it was kept for them.
+	told, toldKnown := savedCursor, initialized
 	forceVersion, savedForce := uint64(0), uint64(0)
 	inFlight := false
 	var waiters []durableWaiter
@@ -191,6 +193,8 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 		}
 		if datasetMyGen != base.Generation && hydratedRecordApp == app && datasetMyGen == readDatasetGen() {
 			base, initialized = base.Replaced(observed, datasetMyGen), false
+			toldKnown = appliedRecords.app == app && appliedRecords.generation == datasetMyGen
+			told = appliedRecords.cursor
 			mirrorErr = nil
 		}
 		if readDatasetGen() != base.Generation || observed != base.Checkpoint || browserstore.GetString(datasetHeadKey) != base.Head {
@@ -264,6 +268,21 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 				completeWaiters(targetRevision, targetCursor, nil)
 				return
 			}
+			capture := func(from uint64) (changes []store.RecordChange, err error) {
+				for from < targetCursor {
+					page, err := app.Store().CaptureChanges(from, targetCursor, 64)
+					if err != nil {
+						return nil, err
+					}
+					changes = append(changes, page.Changes...)
+
+					from = page.Through
+					if from < targetCursor {
+						time.Sleep(time.Millisecond)
+					}
+				}
+				return store.CoalesceChanges(changes), nil
+			}
 			var next saved.Save
 			var captured []store.RecordChange
 			var fullDataset []byte
@@ -278,21 +297,10 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 				fullDataset = data
 				next = base.Whole(data, nextGeneration)
 			} else {
-				for from := savedCursor; from < targetCursor; {
-					page, err := app.Store().CaptureChanges(from, targetCursor, 64)
-					if err != nil {
-						fail(err)
-						return
-					}
-					captured = append(captured, page.Changes...)
-
-					from = page.Through
-					if from < targetCursor {
-						time.Sleep(time.Millisecond)
-					}
+				if captured, err = capture(savedCursor); err != nil {
+					fail(err)
+					return
 				}
-
-				captured = store.CoalesceChanges(captured)
 				if next, err = base.Changes(captured, nextGeneration, func() { time.Sleep(time.Millisecond) }); err != nil {
 					fail(err)
 					return
@@ -320,7 +328,25 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 			if persistPerfObserve != nil {
 				persistPerfObserve("durable-write")
 			}
+			// The household is written whole for reasons of its own. The other devices need only what
+			// is new, unless nobody knows what that is.
+			news, whole := captured, false
+			if full {
+				var unknown error
+				if whole = !toldKnown || targetForce != savedForce; !whole {
+					news, unknown = capture(told)
+					whole = unknown != nil
+				}
+			}
+			release, kept := keepUnsent(workspace, base.Owner, next.Values, news, whole || syncNeedsArtifactSnapshot(news))
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					release()
+					panic(recovered)
+				}
+			}()
 			commit(next.Values, next.Expected, func(err error) {
+				release()
 				if err != nil {
 					if errors.Is(err, atrest.ErrRecordChanged) {
 						err = fmt.Errorf("saved data changed in another instance: %w", appstate.ErrStaleDataset)
@@ -339,6 +365,7 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 				}
 				base, savedCursor, savedRevision, savedForce = next.Next, targetCursor, targetRevision, targetForce
 				initialized, hadLocalDataset, datasetMyGen = true, true, nextGeneration
+				told, toldKnown = targetCursor, true
 				// A fresh or intentionally empty household gains the same local
 				// writer authority as an imported checkpoint only after its first
 				// save commits. App Lock can then adopt its own replacement without
@@ -346,11 +373,12 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 				hydratedRecordApp = app
 				hydratedRecordCursor, hydratedRecordRevision = targetCursor, targetRevision
 				publishDurableUndo(targetCursor)
-				// Enqueue committed v2 record changes synchronously at the
-				// durable commit boundary before resolving RequestDurable
-				// waiters so neither a subsequent LockSecureThen nor a fast
-				// reload can race with or drop outbox recording.
-				if onLocalDatasetCommitted != nil {
+				// The changes of a household with an owner were written with it. Those of any other
+				// are queued here, before the RequestDurable waiters go on, so that neither a
+				// LockSecureThen nor a fast reload can come before it.
+				if kept {
+					requestV2Sync()
+				} else if onLocalDatasetCommitted != nil {
 					syncFull, syncChanges, syncDataset := full, captured, fullDataset
 					if !syncFull && syncNeedsArtifactSnapshot(captured) {
 						if mirrorErr != nil {

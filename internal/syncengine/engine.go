@@ -27,6 +27,7 @@ var (
 	ErrIdentityUnknown        = errors.New("syncengine: signed-in account is unknown")
 	ErrWorkspaceDeleted       = errors.New("syncengine: remote workspace has been deleted")
 	ErrOffline                = errors.New("syncengine: device is offline")
+	ErrLocalWaiting           = errors.New("syncengine: changes on this device come first")
 	ErrNoActiveConflict       = errors.New("syncengine: no active conflict to resolve")
 	// ErrChangesOutOfOrder means the server repeated changes, left some out, or went back.
 	ErrChangesOutOfOrder    = errors.New("the server did not send the next changes in order, so nothing was changed on this device; CashFlux tries again later")
@@ -558,7 +559,7 @@ func (e *Engine) recordFailureLocked(cursor WorkspaceCursor, err error) error {
 	}
 
 	var nextRetry time.Time
-	if phase == syncstate.PhaseError || phase == syncstate.PhaseOffline {
+	if phase == syncstate.PhaseError || phase == syncstate.PhaseOffline || phase == syncstate.PhaseSyncing {
 		e.runMu.Lock()
 		e.consecutiveFailures++
 		delay := backoff.Delay(e.consecutiveFailures-1, e.cfg.BaseBackoff, e.cfg.MaxBackoff)
@@ -600,6 +601,8 @@ func classifySyncError(err error) syncstate.SyncPhase {
 		return syncstate.PhaseIdentityUnknown
 	case errors.Is(err, ErrOffline):
 		return syncstate.PhaseOffline
+	case errors.Is(err, ErrLocalWaiting):
+		return syncstate.PhaseSyncing
 	default:
 		return syncstate.PhaseError
 	}
@@ -689,14 +692,21 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 	if err != nil {
 		return err
 	}
-	if len(ackedFromPull) > 0 {
-		outbox = RemoveOutboxByIDs(outbox, ackedFromPull)
-		if err := e.state.SaveOutbox(outbox); err != nil {
-			return err
-		}
-		localPending, localHasSnapshot = FlattenedPendingChanges(outbox, e.cfg.Scope)
-		localDirty = len(localPending) > 0 || localHasSnapshot
+	localPending, localHasSnapshot = FlattenedPendingChanges(RemoveOutboxByIDs(outbox, ackedFromPull), e.cfg.Scope)
+	if err := e.reconcileLocked(ctx, cursor, remoteBatches, head, localPending, localHasSnapshot); err != nil || len(ackedFromPull) == 0 {
+		return err
 	}
+	// They leave the outbox last. The changes of others may have to wait for ErrLocalWaiting, and the
+	// next try must still know which changes are its own.
+	if outbox, err = e.state.LoadOutbox(); err != nil {
+		return err
+	}
+	return e.state.SaveOutbox(RemoveOutboxByIDs(outbox, ackedFromPull))
+}
+
+// reconcileLocked takes in the changes of others up to head, next to the ones that wait here.
+func (e *Engine) reconcileLocked(ctx context.Context, cursor *WorkspaceCursor, remoteBatches []ChangeBatch, head int64, localPending []store.RecordChange, localHasSnapshot bool) error {
+	localDirty := len(localPending) > 0 || localHasSnapshot
 	if len(remoteBatches) == 0 {
 		// All new log entries were our own already-applied changes.
 		cursor.AppliedSeq = head
