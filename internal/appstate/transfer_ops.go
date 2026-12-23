@@ -19,7 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/transfer"
-	"github.com/monstercameron/CashFlux/internal/txnclassify"
+	"github.com/monstercameron/CashFlux/internal/transferpair"
 	"github.com/monstercameron/CashFlux/internal/validate"
 )
 
@@ -69,7 +69,7 @@ type TransferParams struct {
 // one account and not the other: the legs stopped summing to zero, so the net
 // total moved by the edit even though no money entered or left the household, and
 // every downstream figure that sums transactions inherited the error. It also
-// broke delete-both, because isReciprocalTransferLeg matches on equal dates and
+// broke delete-both, because the two sides are found by equal dates and
 // exactly opposite amounts — an edited leg no longer looks reciprocal, so deleting
 // it silently orphaned its counterpart.
 //
@@ -148,38 +148,9 @@ func (a *App) PutTransactionWithTransferPairReceived(prior, next domain.Transact
 	return nil
 }
 
+// transferPartner returns the other side of a transfer.
 func (a *App) transferPartner(prior domain.Transaction) (domain.Transaction, bool) {
-	rates := a.transactionPairRates()
-	accounts := a.Accounts()
-	for _, txn := range a.Transactions() {
-		if txn.ID == prior.ID {
-			continue
-		}
-		if prior.TransferGroupID != "" && txn.TransferGroupID == prior.TransferGroupID && txn.IsTransfer() && txn.AccountID == prior.TransferAccountID && txn.TransferAccountID == prior.AccountID {
-			return txn, true
-		}
-		// Normalize the amounts to the same currency before the account-aware
-		// legacy match. Explicit groups never fall back to resemblance.
-		if prior.TransferGroupID == "" && txn.TransferGroupID == "" && prior.IsTransfer() &&
-			txn.TransferAccountID == prior.AccountID && prior.Date.Equal(txn.Date) {
-			left, right := prior, txn
-			if left.Amount.Currency != right.Amount.Currency {
-				var err error
-				left.Amount, err = rates.Convert(left.Amount, rates.Base)
-				if err != nil {
-					continue
-				}
-				right.Amount, err = rates.Convert(right.Amount, rates.Base)
-				if err != nil {
-					continue
-				}
-			}
-			if match, ok := txnclassify.FindReciprocal(left, prior.TransferAccountID, []domain.Transaction{right}, accounts...); ok && match.Exact {
-				return txn, true
-			}
-		}
-	}
-	return domain.Transaction{}, false
+	return transferpair.OtherSide(prior, a.Transactions(), a.transactionPairRates(), a.Accounts()...)
 }
 
 // mirroredLegAmount converts the edited magnitude to the partner's currency,

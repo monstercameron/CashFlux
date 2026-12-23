@@ -37,12 +37,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/logging"
-	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/revalue"
 	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/services"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/taskrecur"
+	"github.com/monstercameron/CashFlux/internal/transferpair"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
 	"github.com/monstercameron/CashFlux/internal/txncontext"
 	"github.com/monstercameron/CashFlux/internal/txnmove"
@@ -2451,8 +2451,7 @@ func (a *App) RestoreTransactions(txns []domain.Transaction) error {
 // an undo built from the selection alone silently restores half a transfer,
 // leaving the other account permanently short.
 func (a *App) ExpandTransferPairs(ids []string) []string {
-	all := a.Transactions()
-	return expandTransferPairs(all, ids, a.transactionPairRates(), a.Accounts()...)
+	return transferpair.WithOtherSides(a.Transactions(), ids, a.transactionPairRates(), a.Accounts()...)
 }
 
 func (a *App) transactionPairRates() currency.Rates {
@@ -2464,73 +2463,13 @@ func (a *App) transactionPairRates() currency.Rates {
 	return currency.Rates{Base: base, Rates: s.FXRates}
 }
 
-func expandTransferPairs(all []domain.Transaction, ids []string, rates currency.Rates, accounts ...domain.Account) []string {
-	byID := make(map[string]domain.Transaction, len(all))
-	grouped := make(map[string]map[transferDirection]domain.Transaction)
-	legacy := make(map[legacyTransferIndexKey][]domain.Transaction)
-	for _, t := range all {
-		byID[t.ID] = t
-		if !t.IsTransfer() {
-			continue
-		}
-		if t.TransferGroupID != "" {
-			if grouped[t.TransferGroupID] == nil {
-				grouped[t.TransferGroupID] = make(map[transferDirection]domain.Transaction)
-			}
-			grouped[t.TransferGroupID][transferDirectionKey(t)] = t
-			continue
-		}
-		if key, ok := legacyTransferPairKey(t, rates, accounts...); ok {
-			legacy[key] = append(legacy[key], t)
-		}
-	}
-	seen := make(map[string]bool, len(ids))
-	out := make([]string, 0, len(ids))
-	add := func(id string) {
-		if !seen[id] {
-			seen[id] = true
-			out = append(out, id)
-		}
-	}
-	for _, id := range ids {
-		if seen[id] {
-			continue
-		}
-		add(id)
-		if t, ok := byID[id]; ok && t.IsTransfer() {
-			var candidates []domain.Transaction
-			if t.TransferGroupID != "" {
-				if candidate, ok := grouped[t.TransferGroupID][transferDirectionKey(t).reverse()]; ok {
-					candidates = append(candidates, candidate)
-				}
-			} else if key, ok := legacyTransferPairKey(t, rates, accounts...); ok {
-				candidates = legacy[reverseLegacyTransferKey(key)]
-			}
-			for i, u := range candidates {
-				if !seen[u.ID] && isReciprocalTransferLegWithRates(t, u, rates, accounts...) {
-					add(u.ID)
-					if t.TransferGroupID == "" {
-						if key, ok := legacyTransferPairKey(t, rates, accounts...); ok {
-							legacy[reverseLegacyTransferKey(key)] = candidates[i+1:]
-						}
-					}
-					break
-				}
-			}
-		}
-	}
-	return out
-}
-
 // DeleteTransactionsBulk removes the selected transactions and any transfer
 // partners atomically. It returns only the IDs that were actually deleted.
 func (a *App) DeleteTransactionsBulk(ids []string) ([]string, error) {
 	if err := a.roleGuard(); err != nil {
 		return nil, err
 	}
-	all := a.Transactions()
-	toDel := expandTransferPairs(all, ids, a.transactionPairRates(), a.Accounts()...)
-	return a.deleteTransactionsAtomic(toDel)
+	return a.deleteTransactionsAtomic(a.ExpandTransferPairs(ids))
 }
 
 // DeleteTransactionsBulkExpanded deletes an already-expanded transaction set
@@ -2588,106 +2527,6 @@ func (a *App) afterTransactionsDeleted(changes []store.RecordChange, deleted []s
 func (a *App) DeleteTransactionWithTransferPair(id string) error {
 	_, err := a.DeleteTransactionsBulk([]string{id})
 	return err
-}
-
-// isReciprocalTransferLeg reports whether candidate is the far side of target.
-//
-// C680: when both legs carry a TransferGroupID, identity settles it and nothing
-// else is consulted. That is the whole point of the id — the resemblance test
-// below fails on exactly the cases that matter most. An edited amount stops two
-// real legs looking reciprocal (that was C629, where a one-sided edit silently
-// orphaned its partner), and a cross-currency pair NEVER matches it, because the
-// two legs carry different magnitudes by design.
-//
-// The legacy fallback remains for rows written before the id existed and for a
-// leg someone classified by hand from an import. It requires exact amounts in
-// one currency, or equal FX-converted base amounts when rates are available. A
-// group id that disagrees with it wins.
-func isReciprocalTransferLeg(target, candidate domain.Transaction) bool {
-	return isReciprocalTransferLegWithRates(target, candidate, currency.Rates{})
-}
-
-func isReciprocalTransferLegWithRates(target, candidate domain.Transaction, rates currency.Rates, accounts ...domain.Account) bool {
-	if candidate.ID == target.ID || !candidate.IsTransfer() {
-		return false
-	}
-	if target.TransferGroupID != "" || candidate.TransferGroupID != "" {
-		// One of them is grouped. Only an exact group match counts: a grouped leg
-		// whose partner is elsewhere must NOT fall through to the heuristic and
-		// adopt a look-alike, which is how an unrelated row gets mutated.
-		return target.TransferGroupID != "" && target.TransferGroupID == candidate.TransferGroupID
-	}
-	if candidate.AccountID != target.TransferAccountID ||
-		candidate.TransferAccountID != target.AccountID || !candidate.Date.Equal(target.Date) ||
-		transferNegative(candidate, accounts) == transferNegative(target, accounts) {
-		return false
-	}
-	if candidate.Amount.Currency == target.Amount.Currency {
-		left, e1 := money.Abs(candidate.Amount.Amount)
-		right, e2 := money.Abs(target.Amount.Amount)
-		return e1 == nil && e2 == nil && left == right
-	}
-	if rates.Base == "" {
-		return false
-	}
-	targetBase, err := rates.Convert(target.Amount.Abs(), rates.Base)
-	if err != nil {
-		return false
-	}
-	candidateBase, err := rates.Convert(candidate.Amount.Abs(), rates.Base)
-	return err == nil && candidateBase.Amount == targetBase.Amount
-}
-
-func legacyTransferPairKey(t domain.Transaction, rates currency.Rates, accounts ...domain.Account) (legacyTransferIndexKey, bool) {
-	if t.TransferGroupID != "" || !t.IsTransfer() || t.TransferAccountID == "" {
-		return legacyTransferIndexKey{}, false
-	}
-	abs := t.Amount.Abs()
-	amount, currencyCode := abs.Amount, abs.Currency
-	if rates.Base != "" {
-		if converted, err := rates.Convert(abs, rates.Base); err == nil {
-			amount, currencyCode = converted.Amount, rates.Base
-		}
-	}
-	key := legacyTransferIndexKey{AccountID: t.AccountID, TransferAccountID: t.TransferAccountID,
-		Date: t.Date.UnixNano(), Currency: currencyCode, Amount: amount, Negative: transferNegative(t, accounts)}
-	return key, true
-}
-
-// transferNegative describes economic direction rather than a liability's
-// booking sign. TCS1 owns the account convention; pairing consumes that API.
-func transferNegative(t domain.Transaction, accounts []domain.Account) bool {
-	negative := t.Amount.IsNegative()
-	if account, ok := domain.AccountByID(accounts, t.AccountID); ok && account.InflowSign() < 0 {
-		return !negative
-	}
-	return negative
-}
-
-type legacyTransferIndexKey struct {
-	AccountID, TransferAccountID string
-	Date                         int64
-	Currency                     string
-	Amount                       int64
-	Negative                     bool
-}
-
-func reverseLegacyTransferKey(key legacyTransferIndexKey) legacyTransferIndexKey {
-	key.AccountID, key.TransferAccountID = key.TransferAccountID, key.AccountID
-	key.Negative = !key.Negative
-	return key
-}
-
-type transferDirection struct {
-	AccountID, TransferAccountID string
-}
-
-func transferDirectionKey(t domain.Transaction) transferDirection {
-	return transferDirection{AccountID: t.AccountID, TransferAccountID: t.TransferAccountID}
-}
-
-func (k transferDirection) reverse() transferDirection {
-	return transferDirection{AccountID: k.TransferAccountID, TransferAccountID: k.AccountID}
 }
 
 // PutBudget saves a budget and records any permanent limit change from the
