@@ -9,7 +9,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/web/device"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/artifacts"
@@ -101,8 +106,30 @@ func TestList(t *testing.T) {
 	for _, text := range []string{"December 2026", "Not used yet", "Greenfield Market", "and 2 more", "Runs out", "Ran out", "Missing", "Damaged", "File without a name", "Photo of Portugal", "On Side hustle"} {
 		s.WaitFor(text, has(s, text))
 	}
+	if rows, marks := len(s.QueryAll("[data-row]")), len(s.QueryAll("[data-row] [data-picture]")); marks != rows {
+		t.Errorf("%d of %d files have a picture or a mark", marks, rows)
+	}
 	s.Press("button", "Show 2 more")
 	s.WaitFor("all files", hasNot(s, "Show 2 more"))
+}
+
+// On a phone a button would take a line of its own in every row, so it is only in the menu.
+func TestRowsOnAPhone(t *testing.T) {
+	window := observers.NewMocks()
+	window.SetMediaQuery(ds.BelowMD, true)
+	build := page.Page(examples())
+	s := webuitest.New(t).Open(t, "/artifacts", "/artifacts", func(ctx context.Context, rc *router.Context) h.Node {
+		return build(observers.WithMocks(ctx, window), rc)
+	}, page.Copy)
+	s.WaitFor("the files", has(s, "Greenfield Market"))
+	if len(s.QueryAll(`[data-row] [data-control="menu"]`)) == 0 {
+		t.Fatal("the rows have no menu")
+	}
+	for _, button := range s.QueryAll("[data-row] button") {
+		if strings.TrimSpace(button.Text()) == "Attach" {
+			t.Error("a row has the button Attach")
+		}
+	}
 }
 
 func TestFiltersInTheAddress(t *testing.T) {

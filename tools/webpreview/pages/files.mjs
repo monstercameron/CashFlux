@@ -157,9 +157,15 @@ const step = async (page, name, does) => {
   await shot(page, `failed-${name.replaceAll(/[^a-z0-9]+/gi, "-")}`, false).catch(() => {});
 };
 
+const fresh = await open({ viewport: { width: 1280, height: 900 } }, "/artifacts?start=empty");
+await step(fresh, "a page without files", async () => {
+  await looks(fresh, "0-empty");
+  if (await fresh.locator("main [data-row]").count()) return "there are files";
+});
+await fresh.close();
 const desk = await open({ viewport: { width: 1280, height: 900 } });
-await step(desk, "a page without files", async () => {
-  await looks(desk, "1-empty");
+await step(desk, "the files of the example household", async () => {
+  await looks(desk, "1-first");
   if (/artifact/i.test(await says(desk))) return "it says Artifacts";
 });
 await step(desk, "add five files", async () => {
@@ -210,10 +216,24 @@ await step(desk, "say what a file is for, and follow it", async () => {
   await desk.waitForURL((at) => at.pathname === "/transactions" && at.searchParams.has("open"));
   await dialog(desk).waitFor();
   await calm(desk);
-  await shot(desk, "9-transaction", false);
+  await shot(desk, "8-transaction", false);
   if (/no longer exists/.test(await says(desk))) return "the link leads to nothing";
   await desk.goBack();
   await calm(desk);
+});
+await step(desk, "a file in use names its places before it goes", async () => {
+  await go(desk, "/artifacts");
+  const used = row(desk, "corner-market");
+  await used.locator('[data-control="menu"] button').first().click();
+  await desk.getByRole("menuitem", { name: "Delete" }).click();
+  await button(dialog(desk), "Delete the file").waitFor();
+  await looks(desk, "9-places");
+  if (!(await dialog(desk).locator('a[href*="/transactions"]').count())) return "the places are no links";
+  await button(dialog(desk), "Delete the file").click();
+  await used.waitFor({ state: "detached" });
+  await button(desk, "Undo").click();
+  await used.waitFor();
+  if (await used.getByText("Not used").count()) return "Undo does not bring its place back";
 });
 await step(desk, "delete, and take it back", async () => {
   await go(desk, "/artifacts");
@@ -253,7 +273,10 @@ await step(desk, "the keys", async () => {
 });
 
 const phone = await open({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
-await step(phone, "a phone without files", () => judge(phone, "20-phone-empty"));
+await step(phone, "a phone with the example household", async () => {
+  await judge(phone, "20-phone-start");
+  if (await phone.locator("main [data-row]").getByRole("button", { name: "Attach", exact: true }).count()) return "a button takes a line in every row";
+});
 await step(phone, "a phone offers a photo", async () => {
   await button(phone.locator("main"), "Add files").click();
   await dialog(phone).waitFor();

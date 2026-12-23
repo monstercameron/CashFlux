@@ -57,7 +57,7 @@ func (f *files) body(ctx context.Context, page rx.Getter[artifacts.Page]) h.Node
 			h.If(canEdit, selection.Button)),
 		h.IfElse(none, f.noMatch, func(ctx context.Context) h.Node {
 			return h.Fragment(
-				design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.artifacts.title"), Selection: selection, Pointed: f.pointed, Groups: func(t *rx.Track) []design.Group { return f.groups(ctx, page(t), f.view(t).Sort) }}),
+				design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.artifacts.title"), Selection: selection, Pointed: f.pointed, Groups: func(t *rx.Track) []design.Group { return f.groups(ctx, t, page(t)) }}),
 				design.SelectionBar(ctx, selection, []design.BulkAction{
 					{ID: "download", Label: kit.Msg("web.artifacts.download"), Run: func(ids []string) error { return f.download(ctx, ids...) }},
 					{ID: "delete", Label: kit.Msg("web.artifacts.delete"), Run: func(ids []string) error {
@@ -76,12 +76,13 @@ func (f *files) noMatch(ctx context.Context) h.Node {
 	})
 }
 
-func (f *files) groups(ctx context.Context, page artifacts.Page, sort artifacts.Sort) []design.Group {
+func (f *files) groups(ctx context.Context, t *rx.Track, page artifacts.Page) []design.Group {
+	narrow := f.narrow(t)
 	groups := make([]design.Group, len(page.Groups))
 	for i, group := range page.Groups {
-		out := design.Group{ID: group.Month.Format(time.DateOnly), Title: groupTitle(ctx, group.Month, sort), Count: group.Count}
+		out := design.Group{ID: group.Month.Format(time.DateOnly), Title: groupTitle(ctx, group.Month, f.view(t).Sort), Count: group.Count}
 		for _, file := range group.Rows {
-			out.Rows = append(out.Rows, f.row(ctx, file, page))
+			out.Rows = append(out.Rows, f.row(ctx, file, page, narrow))
 		}
 		if i == len(page.Groups)-1 && page.Left > 0 {
 			next := min(page.Left, more)
@@ -103,8 +104,9 @@ func groupTitle(ctx context.Context, month time.Time, sort artifacts.Sort) strin
 	return i18n.T(ctx, "web.artifacts.sort."+string(sort))
 }
 
-func (f *files) row(ctx context.Context, file artifacts.Row, page artifacts.Page) design.Row {
-	out := design.Row{ID: file.ID, Part: string(file.Kind), Title: nameOf(ctx, file.Name), Href: openHref(file.ID), Facts: facts(ctx, file, page.Today)}
+// row is a file in the list. In a narrow window its buttons are only in its menu.
+func (f *files) row(ctx context.Context, file artifacts.Row, page artifacts.Page, narrow bool) design.Row {
+	out := design.Row{ID: file.ID, Part: string(file.Kind), Title: nameOf(ctx, file.Name), Href: openHref(file.ID), Picture: f.small(file), Facts: facts(ctx, file, page.Today)}
 	if !file.Added.IsZero() {
 		out.Reading = design.Day(ctx, file.Added, page.Today)
 	}
@@ -118,7 +120,11 @@ func (f *files) row(ctx context.Context, file artifacts.Row, page artifacts.Page
 	if !page.CanEdit {
 		return out
 	}
+	if broken && !page.Opening.Closed {
+		entry("again", f.goTo(restoreKey, file.ID))
+	}
 	switch {
+	case narrow:
 	case broken && !page.Opening.Closed:
 		out.Actions = []widgets.Action{{ID: "again", Label: kit.Msg("web.artifacts.again"), Variant: kit.Ghost, OnClick: f.goTo(restoreKey, file.ID)}}
 	case file.CanRemove:
@@ -127,6 +133,21 @@ func (f *files) row(ctx context.Context, file artifacts.Row, page artifacts.Page
 	entry("rename", f.goTo(editKey, file.ID))
 	entry("attach", f.goTo(attachKey, file.ID))
 	entry("delete", f.remove(ctx, file.ID, file.CanRemove))
+	return out
+}
+
+// small stands before the name: a picture shows itself, any other file the mark of its kind.
+func (f *files) small(file artifacts.Row) *design.RowPicture {
+	out := &design.RowPicture{ID: file.ID, Icon: design.IconFile}
+	switch file.Kind {
+	case artifacts.Picture:
+		out.Icon = design.IconPicture
+		if file.State == artifacts.Here {
+			out.Load = f.contents
+		}
+	case artifacts.Sheet:
+		out.Icon = design.IconTable
+	}
 	return out
 }
 

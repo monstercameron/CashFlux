@@ -11,7 +11,9 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -43,12 +45,14 @@ type files struct {
 	change *design.Command
 	// pointed is the kind of file that is pointed at, in the picture or in the list.
 	pointed *rx.Signal[string]
+	// narrow is a window in which a button would take a line of its own in every row.
+	narrow rx.Getter[bool]
 }
 
 // Page returns the page on the area.
 func Page(area artifacts.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		f := &files{area: area, rc: rc, limit: rx.New(more), change: design.NewCommand(ctx), pointed: rx.New("")}
+		f := &files{area: area, rc: rc, limit: rx.New(more), change: design.NewCommand(ctx), pointed: rx.New(""), narrow: observers.MatchMedia(ctx, ds.BelowMD)}
 		f.page = design.ReadBy(ctx, f.view, area.Page)
 		f.open = design.ReadBy(ctx, f.fileID, f.readFile)
 		add := widgets.Action{ID: "add", Label: kit.Msg("web.artifacts.add"), OnClick: f.goTo(design.OpenKey, design.OpenNew)}
