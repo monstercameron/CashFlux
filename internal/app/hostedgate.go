@@ -35,7 +35,41 @@ const (
 )
 
 type HostedAuthGateProps struct {
-	Content uic.Node
+	Content       uic.Node
+	PublicContent uic.Node
+}
+
+type HostedPublicPageProps struct {
+	View func() uic.Node
+}
+
+// HostedPublicPage renders a static disclosure page (/about or /privacy) on a
+// hosted server before sign-in, showing fixed text, the version, and a link
+// back to sign in without mounting the household shell or reading any records.
+func HostedPublicPage(props HostedPublicPageProps) uic.Node {
+	var body uic.Node
+	if props.View != nil {
+		body = props.View()
+	}
+	return Div(css.Class(tw.HScreen, tw.BgBase, tw.TextFg, tw.FontSans, tw.Flex, tw.JustifyCenter, tw.Px5, tw.Py2),
+		Attr("style", "overflow:auto;"),
+		Div(css.Class(tw.WFull, tw.MxAuto, tw.Flex, tw.FlexCol, tw.Gap4),
+			Attr("style", "max-width:64rem;padding-top:var(--space-5);padding-bottom:var(--space-7);"),
+			Attr("data-testid", "hosted-public-page"),
+			Div(css.Class(tw.Flex, tw.ItemsCenter, tw.JustifyBetween, tw.Gap3, tw.FlexWrap),
+				Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2),
+					Span(css.Class("brand-mark", tw.W9, tw.H9, tw.Rounded, tw.FontDisplay, tw.FontSemibold), "C"),
+					Span(css.Class(tw.FontXL, tw.FontSemibold), uistate.T("app.name")),
+				),
+				A(css.Class("btn btn-primary"),
+					Attr("href", uistate.RoutePath("/")),
+					Attr("data-testid", "hosted-public-signin"),
+					uistate.T("hostedAuth.signIn")),
+			),
+			body,
+		),
+		uic.CreateElement(Toast),
+	)
 }
 
 var hostedValidatedRefreshToken string
@@ -203,6 +237,9 @@ func hostedAuthGateActive(props HostedAuthGateProps) uic.Node {
 		// must not decide hydration from a non-reactive Required read.
 		return uic.CreateElement(hostedDataHydrationGate, props)
 	}
+	if props.PublicContent != nil {
+		return props.PublicContent
+	}
 
 	content := Fragment(
 		Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.JustifyCenter),
@@ -238,9 +275,18 @@ func hostedAuthGateActive(props HostedAuthGateProps) uic.Node {
 				Span(css.Class(tw.Flex1, tw.BorderT, tw.BorderLine)),
 			),
 			uic.CreateElement(PendingDeviceCard, PendingDeviceCardProps{Primary: true}),
-			A(css.Class("btn-link", tw.FontXS, tw.TextDim, tw.TextCenter), Attr("href", "/console/"), uistate.T("hostedAuth.adminConsole")),
 		)
 	}
+
+	footerLinks := Div(css.Class(tw.Flex, tw.ItemsCenter, tw.JustifyCenter, tw.Gap4, tw.FlexWrap),
+		A(css.Class("btn-link", tw.FontXS, tw.TextDim, tw.TextCenter),
+			Attr("href", uistate.RoutePath("/privacy")),
+			Attr("data-testid", "hosted-auth-privacy"),
+			uistate.T("nav.aboutPrivacyLink")),
+		A(css.Class("btn-link", tw.FontXS, tw.TextDim, tw.TextCenter),
+			Attr("href", "/console/"),
+			uistate.T("hostedAuth.adminConsole")),
+	)
 
 	return Div(css.Class(tw.HScreen, tw.BgBase, tw.TextFg, tw.FontSans, tw.Flex, tw.JustifyCenter, tw.Px5, tw.Py2),
 		Attr("style", "overflow:auto;"),
@@ -248,6 +294,7 @@ func hostedAuthGateActive(props HostedAuthGateProps) uic.Node {
 			Attr("style", "max-width:32rem;padding-top:clamp(2rem,8vh,6rem);padding-bottom:var(--space-7);"),
 			Attr("data-testid", "hosted-auth-gate"),
 			content,
+			footerLinks,
 		),
 		uic.CreateElement(Toast),
 		uic.CreateElement(DialogHost), // the question about a sign-in link
