@@ -21,7 +21,7 @@ From `Page.Answer`. File names, accounts and days are `design.Figure`.
 
 **Attention**, picked by the kernel, all `Watch`: a file whose lines do not add up (**Look** → `?open=<id>`); money that moved between two files (**Import a file** → `?open=new&account=<id>`), only when both files state a balance, so that a quiet week raises no alarm; a receipt without its payment for 14 days (**Look**).
 
-**While reviewing** (`?review=<id>`) the page is about that file, from `Review.Answer`: "June.csv has **36** new transactions for **Everyday Checking**. 4 are already here." Then "**3** lines need an answer." or "Its lines add up to the statement." A receipt: "**Corner Market**, **$42.10** on Dec 12." Orders: "**9** of 12 orders fit a payment." Nothing new: "Everything in June.csv is already here."
+**While reviewing** (`?review=<id>`) the page is about that file, from `Review.Answer`: "June.csv has **36** new transactions for **Everyday Checking**. 4 are already here. 5 of them need a category." (`NoCategory`; a line gets one by itself only when a rule, the file or a habit of the person makes it sure) Then "**3** lines need an answer." or "Its lines add up to the statement." A receipt: "**Corner Market**, **$42.10** on Dec 12." Orders: "**9** of 12 orders fit a payment." Nothing new: "Everything in June.csv is already here."
 
 ## 3. Wireframes
 

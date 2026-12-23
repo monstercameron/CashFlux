@@ -206,6 +206,9 @@ func (r *review) opening(ctx context.Context, now documents.Review) *design.Open
 	if now.Counts.Here > 0 && now.Counts.New > 0 {
 		out.Answer = append(out.Answer, design.SayCount("web.documents.review.here", now.Counts.Here))
 	}
+	if now.NoCategory > 0 {
+		out.Answer = append(out.Answer, design.SayCount("web.documents.review.noCategory", now.NoCategory))
+	}
 	switch {
 	case now.Counts.Need > 0:
 		out.Answer = append(out.Answer, design.SayCount("web.documents.review.need", now.Counts.Need))

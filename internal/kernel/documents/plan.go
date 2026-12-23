@@ -5,10 +5,8 @@ package documents
 import (
 	"encoding/json"
 	"slices"
-	"strconv"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/extract"
 	"github.com/monstercameron/CashFlux/internal/importdraft"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/ruleapply"
@@ -18,7 +16,6 @@ import (
 // they cannot differ.
 func (w *world) plan(in *imported, verdicts []verdict) {
 	account := w.account[in.AccountID]
-	var without []*verdict
 	for i := range verdicts {
 		v := &verdicts[i]
 		if in.Kind != Statement {
@@ -46,10 +43,9 @@ func (w *world) plan(in *imported, verdicts []verdict) {
 			continue
 		}
 		if v.plan.CategoryID == "" && v.line.CategoryID == nil && ruleapply.Concerns(v.plan) && !v.plan.ExcludeFromReports {
-			without = append(without, v)
+			w.suggest(v)
 		}
 	}
-	w.suggest(without, account)
 }
 
 // planPurchase fills in what a receipt or an order does to its payment, or books when a person said
@@ -123,25 +119,11 @@ func (w *world) categoryNamed(name string, amount int64) string {
 	return best
 }
 
-// suggest finds categories by how similar payments were filed before.
-func (w *world) suggest(verdicts []*verdict, account domain.Account) {
-	if len(verdicts) == 0 {
-		return
-	}
-	decimals := w.units.Decimals(account.Currency)
-	rows := make([]extract.Row, len(verdicts))
-	for i, v := range verdicts {
-		rows[i] = extract.Row{ID: strconv.Itoa(i), Description: v.said.Text, Amount: money.FormatMinor(v.said.Amount, decimals)}
-	}
-	categories := make([]domain.Category, 0, len(w.category))
-	for _, c := range w.category {
-		categories = append(categories, c)
-	}
-	slices.SortFunc(categories, func(a, b domain.Category) int { return compareBool(a.ID > b.ID, a.ID < b.ID) })
-	for i, row := range importdraft.SuggestLocal(rows, nil, categories, w.all, decimals) {
-		if row.Category != "" {
-			verdicts[i].plan.CategoryID = w.categoryNamed(row.Category, verdicts[i].said.Amount)
-		}
+// suggest files a line where a person always filed this payee. When that is not sure, the line has no
+// category and waits for one: a guess here would be booked without anybody having said so.
+func (w *world) suggest(v *verdict) {
+	if habit, ok := w.habits.Of(v.plan); ok && habit.Sure {
+		v.plan.CategoryID = habit.CategoryID
 	}
 }
 
