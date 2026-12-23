@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/workflows"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -55,40 +56,63 @@ func outcome(t *testing.T, host *Host) []string {
 	return out
 }
 
-func TestTheErrandsOfAWorkflowAreDoneAfterItRan(t *testing.T) {
-	prior := appstate.AgentRunner
-	t.Cleanup(func() { appstate.AgentRunner = prior })
-	var asked []string
-	appstate.AgentRunner = func(prompt string, _ func(string)) { asked = append(asked, prompt) }
+type workflowAsker struct {
+	state assistant.ServiceState
+	asked []string
+}
 
+func (s *workflowAsker) Connection(context.Context) (assistant.Connection, error) {
+	return assistant.Connection{State: s.state, Name: "Test", Address: "https://ai.example", Model: "small", Price: &assistant.Price{In: 1, Out: 1}}, nil
+}
+
+func (s *workflowAsker) Ask(_ context.Context, req assistant.Request, _ func(string)) (assistant.Reply, error) {
+	if n := len(req.Turns); n > 0 {
+		s.asked = append(s.asked, req.Turns[n-1].Text)
+	}
+	return assistant.Reply{Text: "All is well.", Counted: true, In: 10, Out: 10}, nil
+}
+
+func TestTheErrandsOfAWorkflowAreDoneAfterItRan(t *testing.T) {
 	app := upkeepApp(t, domain.Recurring{ID: "r", Label: "Rent", AccountID: "checking", Amount: money.New(-100, "USD"),
 		Cadence: domain.CadenceMonthly, NextDue: today(), Autopost: true})
-	settings := app.Settings()
-	settings.OpenAIKey = "a key"
-	if err := app.PutSettings(settings); err != nil {
-		t.Fatal(err)
-	}
 	store := app.Store()
 	for _, err := range []error{
 		store.PutCategory(domain.Category{ID: "coffee", Name: "Coffee", Kind: domain.KindExpense}),
 		store.PutRule(rules.Rule{ID: "rule", Match: "roastery", SetCategoryID: "coffee"}),
 		store.PutTransaction(domain.Transaction{ID: "old", AccountID: "checking", Date: today(), Payee: "Roastery", Desc: "Beans", Amount: money.New(-500, "USD")}),
+		store.PutWorkflow(automation("all", workflow.TriggerManual, workflow.ActionApplyRules, workflow.ActionPostRecurring, workflow.ActionAgentRun)),
+		store.PutWorkflow(automation("added", workflow.TriggerTxnAdded, workflow.ActionCreateTask)),
 	} {
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	host := automationHost(t, app,
-		automation("all", workflow.TriggerManual, workflow.ActionApplyRules, workflow.ActionPostRecurring, workflow.ActionAgentRun),
-		automation("added", workflow.TriggerTxnAdded, workflow.ActionCreateTask))
+	service := &workflowAsker{state: assistant.Ready}
+	host, err := New(app, Options{Asker: service})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := host.Assistant.Preview(t.Context(), "workflow:all", assistant.Totals); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := host.Assistant.Allow(t.Context(), "workflow:all", assistant.Totals); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := host.Assistant.SetHelper(t.Context(), "workflow:all", assistant.WithWorkflow); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := host.OldWorkflows.Run(t.Context(), "run", "all"); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := outcome(t, host), []string{"applyRules  ", "postRecurring  ", "agentRun  "}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	if !slices.Equal(asked, []string{"How was the week?"}) {
-		t.Errorf("asked %q", asked)
+	if !slices.Equal(service.asked, []string{"How was the week?"}) {
+		t.Errorf("asked %q", service.asked)
+	}
+	page, err := host.Assistant.Page(t.Context(), assistant.View{})
+	if err != nil || len(page.Conversations) != 1 || page.Conversations[0].Helper != assistant.HelperWorkflow {
+		t.Errorf("conversations = %+v, %v", page.Conversations, err)
 	}
 	if old, _ := app.TransactionByID("old"); old.CategoryID != "coffee" || len(app.Transactions()) != 2 {
 		t.Errorf("got %+v", app.Transactions())
@@ -105,6 +129,23 @@ func TestAQuestionWithoutAnAssistantIsAFailure(t *testing.T) {
 	}
 	if got := outcome(t, host); got[0] != "agentRun failed "+workflows.ProblemNoAssistant {
 		t.Errorf("got %q", got)
+	}
+
+	// With a service configured, a workflow whose helper has no consent still sends nothing.
+	app := upkeepApp(t)
+	if err := app.Store().PutWorkflow(automation("ask", workflow.TriggerManual, workflow.ActionAgentRun)); err != nil {
+		t.Fatal(err)
+	}
+	service := &workflowAsker{state: assistant.Ready}
+	host, err := New(app, Options{Asker: service})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := host.OldWorkflows.Run(t.Context(), "run", "ask"); err != nil {
+		t.Fatal(err)
+	}
+	if got := outcome(t, host); got[0] != "agentRun failed "+workflows.ProblemNoAssistant || len(service.asked) != 0 {
+		t.Errorf("got %q, asked %q", got, service.asked)
 	}
 }
 

@@ -90,8 +90,24 @@ func (c courier) do(ctx context.Context, errand workflows.Errand) (problem strin
 		// What cannot be booked is named in the notices of that command.
 		_, err = c.host.Recurring.PostDue(workflows.Quietly(ctx))
 	case workflow.ActionAgentRun:
-		if !c.app.RunScheduledAgentPrompt(errand.Question) {
+		if c.host.Assistant == nil || c.host.Kernel == nil {
 			return workflows.ProblemNoAssistant, nil
+		}
+		run, qerr := kernel.Query(ctx, c.host.Kernel, func(r kernel.Reader) (workflow.Run, error) {
+			return kernel.Require(r, kernel.WorkflowRuns, errand.RunID)
+		})
+		if errors.Is(qerr, kernel.ErrNotFound) {
+			return workflows.ProblemNoAssistant, nil
+		}
+		if qerr != nil {
+			return workflows.ProblemErrandFailed, qerr
+		}
+		asked, aerr := c.host.Assistant.AskWorkflow(ctx, run.WorkflowID, errand.Question)
+		if errors.Is(aerr, kernel.ErrNotFound) || aerr == nil && !asked {
+			return workflows.ProblemNoAssistant, nil
+		}
+		if aerr != nil {
+			return workflows.ProblemErrandFailed, aerr
 		}
 	default:
 		return workflows.ProblemUnknownAction, nil
