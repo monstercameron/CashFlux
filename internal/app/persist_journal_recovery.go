@@ -409,6 +409,19 @@ func hydrateDurableDataset(app *appstate.App, s durableDatasetSnapshot) error {
 		}
 		if repair {
 			app.Log().Info("dataset hydration stage", "stage", "repair", "status", "started")
+			var recKeys []string
+			for k, v := range s.Values {
+				if strings.HasPrefix(k, recordWorkspacePrefix(s.workspace)) && v != "" {
+					sample := v
+					if len(sample) > 300 {
+						sample = sample[:300] + "..."
+					}
+					recKeys = append(recKeys, fmt.Sprintf("%s(len=%d)=%s", k, len(v), sample))
+				}
+			}
+			sort.Strings(recKeys)
+			reproDiagLog(fmt.Sprintf("REPAIR DETAIL workspace=%s headLen=%d gen=%s ckptGen=%s unchainedNonEmpty=%d keys=%v",
+				s.workspace, len(s.Values[datasetHeadKey]), s.Values[datasetGenKey], checkpointGeneration(s.Values[datasetStoreKey]), len(recKeys), recKeys))
 			copy := snapshotRecoveryCopy(s)
 			key := journalRecoveryPrefix + id.New()
 			generation := id.New()

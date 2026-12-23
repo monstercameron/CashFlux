@@ -3,11 +3,17 @@
 package app
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"runtime"
 	"sync/atomic"
 	"syscall/js"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/uistate"
 )
 
 var (
@@ -20,6 +26,33 @@ func init() {
 	reproClickTag.Store("")
 	js.Global().Set("__cfDumpStacks", js.FuncOf(func(js.Value, []js.Value) any {
 		return reproAllStacks()
+	}))
+	js.Global().Set("__cfHouseholdSummary", js.FuncOf(func(js.Value, []js.Value) any {
+		a := appstate.Default
+		if a == nil {
+			return "{}"
+		}
+		raw, err := localDatasetExport(a)
+		hash := ""
+		if err == nil {
+			sum := sha256.Sum256(raw)
+			hash = hex.EncodeToString(sum[:8])
+		}
+		out := map[string]any{
+			"accounts":     len(a.Accounts()),
+			"transactions": len(a.Transactions()),
+			"budgets":      len(a.Budgets()),
+			"goals":        len(a.Goals()),
+			"categories":   len(a.Categories()),
+			"rules":        len(a.Rules()),
+			"artifacts":    len(a.Artifacts()),
+			"datasetHash":  hash,
+			"datasetBytes": len(raw),
+			"serverURL":    uistate.LoadPrefs().Normalize().ServerURL,
+			"sampleActive": uistate.SampleActive(),
+		}
+		b, _ := json.Marshal(out)
+		return string(b)
 	}))
 	go func() {
 		dumpedFor := int64(0)

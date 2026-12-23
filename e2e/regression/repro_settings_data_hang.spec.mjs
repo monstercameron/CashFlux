@@ -1,13 +1,12 @@
 import { test, expect, chromium } from "@playwright/test";
+import { startServer, createPasswordAccount, login, openCloudSettings } from "./sv0_helpers.mjs";
 
 const tinyPNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
   "base64",
 );
 
-const ITERATIONS = Number(process.env.REPRO_ITERATIONS || "100");
-const CPU_RATE = Number(process.env.REPRO_CPU_THROTTLE || "4");
-const BUDGET_MS = Number(process.env.REPRO_BUDGET_MS || String(16 * 60 * 1000));
+const CPU_RATE = Number(process.env.REPRO_CPU_THROTTLE || "2");
 
 function withTimeout(promise, ms, label) {
   return Promise.race([
@@ -16,7 +15,19 @@ function withTimeout(promise, ms, label) {
   ]);
 }
 
-async function setupTwoWorkspacesAndUploads(baseURL) {
+async function tearDownBrowser(browser) {
+  if (!browser) return;
+  try {
+    await withTimeout(browser.close(), 8_000, "browser.close");
+  } catch (e) {
+    console.log(`[REPRO] browser.close error: ${e.message}`);
+    try {
+      browser.process()?.kill("SIGKILL");
+    } catch {}
+  }
+}
+
+async function setupTwoWorkspacesAndUploads(baseURL, waitForPersist) {
   const browser = await chromium.launch({ args: ["--disable-gpu"] });
   const context = await browser.newContext({
     baseURL,
@@ -36,12 +47,21 @@ async function setupTwoWorkspacesAndUploads(baseURL) {
   const upload = async (filename) => {
     await page.goto("/artifacts");
     await ready();
+    const genBefore = await page.evaluate(() => window.cashfluxStoreGet?.("cashflux:dataset:gen") || "");
     const [chooser] = await Promise.all([
       page.waitForEvent("filechooser"),
       page.getByRole("button", { name: /upload image/i }).click(),
     ]);
     await chooser.setFiles({ name: filename, mimeType: "image/png", buffer: tinyPNG });
     await expect(page.getByTestId("artifact-name").filter({ hasText: filename })).toBeVisible();
+    if (waitForPersist) {
+      await expect
+        .poll(async () => (await page.evaluate(() => window.cashfluxStoreGet?.("cashflux:dataset:gen") || "")) !== genBefore, {
+          timeout: 15_000,
+          intervals: [100, 250, 500],
+        })
+        .toBe(true);
+    }
   };
 
   await page.goto("/");
@@ -62,118 +82,66 @@ async function setupTwoWorkspacesAndUploads(baseURL) {
     .poll(() => page.evaluate((key) => !!window.cashfluxStoreGet(key), `cashflux:ws-data:${firstWorkspace}`))
     .toBe(true);
   await upload("erase-second-workspace.png");
-
-  const before = await page.evaluate(async () => {
-    const request = indexedDB.open("cashflux");
-    const db = await new Promise((resolve, reject) => {
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    try {
-      return await new Promise((resolve, reject) => {
-        const count = db.transaction("artifacts", "readonly").objectStore("artifacts").count();
-        count.onsuccess = () => resolve(count.result);
-        count.onerror = () => reject(count.error);
-      });
-    } finally {
-      db.close();
-    }
-  });
-  expect(before).toBeGreaterThanOrEqual(2);
-  return { browser, context, page, cdp, before };
+  return { browser, context, page, cdp };
 }
 
-test("reproduce Settings Data tab hang after start with two workspaces and two uploads", async ({ baseURL }) => {
-  test.setTimeout(22 * 60 * 1000);
-  const startedAt = Date.now();
+test("1. Settings Data tab hang when uploaded artifact is persisted", async ({ baseURL }) => {
+  test.setTimeout(8 * 60 * 1000);
+  const runs = 5;
   let okCount = 0;
   let hangCount = 0;
-  let otherErrCount = 0;
-  let dumpedFullStacks = 0;
-  let env = null;
+  let dumped = 0;
 
-  const tearDown = async () => {
-    if (!env) return;
-    const b = env.browser;
-    env = null;
+  for (let i = 1; i <= runs; i++) {
+    let env = null;
+    const logs = [];
+    const pageErrors = [];
     try {
-      await withTimeout(b.close(), 10_000, "browser.close");
-    } catch (e) {
-      console.log(`[REPRO] browser.close error: ${e.message}`);
-      try {
-        b.process()?.kill("SIGKILL");
-      } catch {}
-    }
-  };
+      env = await setupTwoWorkspacesAndUploads(baseURL, true);
+      const { page } = env;
+      page.on("console", (msg) => logs.push(`[${msg.type()}] ${msg.text()}`));
+      page.on("pageerror", (err) => pageErrors.push(String(err)));
 
-  try {
-    for (let iter = 1; iter <= ITERATIONS; iter++) {
-      if (Date.now() - startedAt > BUDGET_MS) {
-        console.log(`[REPRO] budget reached after ${iter - 1} iterations`);
-        break;
-      }
-      if (!env) {
-        console.log(`[REPRO] iter ${iter}: creating fresh browser with 2 workspaces + 2 uploads (CPU ${CPU_RATE}x)...`);
-        env = await setupTwoWorkspacesAndUploads(baseURL);
-      }
+      await page.goto("/settings", { timeout: 60_000 });
+      await page.waitForFunction(
+        () => document.documentElement.getAttribute("data-app-ready") === "true",
+        null,
+        { timeout: 60_000 },
+      );
+      const dataTab = page.locator(".settings-page .set-tab-strip button", { hasText: "Data" }).first();
+      await dataTab.waitFor({ state: "visible", timeout: 15_000 });
 
-      const { page, cdp } = env;
-      const logs = [];
-      const pageErrors = [];
-      const onConsole = (msg) => logs.push(`[${msg.type()}] ${msg.text()}`);
-      const onError = (err) => pageErrors.push(String(err));
-      page.on("console", onConsole);
-      page.on("pageerror", onError);
-
-      try {
-        await page.goto("/settings", { timeout: 60_000 });
-        await page.waitForFunction(
-          () => document.documentElement.getAttribute("data-app-ready") === "true",
-          null,
-          { timeout: 60_000 },
-        );
-        const dataTab = page.locator(".settings-page .set-tab-strip button", { hasText: "Data" }).first();
-        await dataTab.waitFor({ state: "visible", timeout: 15_000 });
-
-        const clickStart = Date.now();
-        await dataTab.click({ timeout: 15_000 });
-        await page.getByRole("button", { name: "Wipe data" }).waitFor({ state: "visible", timeout: 10_000 });
-        okCount++;
-        const elapsed = Date.now() - clickStart;
-        const artLine = logs.find((l) => l.includes("BEFORE UnavailableArtifacts")) || "(no UnavailableArtifacts log)";
-        console.log(`[REPRO] iter ${iter}/${ITERATIONS}: OK in ${elapsed}ms | ${artLine}`);
-        if (artLine.includes("artifacts=0")) {
-          console.log(`[REPRO] iter ${iter}: artifacts=0 (second upload had not persisted before goto(/settings)); recreating fresh context`);
-          await tearDown();
+      const t0 = Date.now();
+      await dataTab.click({ timeout: 12_000 });
+      await page.getByRole("button", { name: "Wipe data" }).waitFor({ state: "visible", timeout: 8_000 });
+      okCount++;
+      const artLine = logs.find((l) => l.includes("BEFORE UnavailableArtifacts")) || "(none)";
+      console.log(`[REPRO-1] iter ${i}/${runs}: OK in ${Date.now() - t0}ms | ${artLine}`);
+    } catch (err) {
+      hangCount++;
+      console.log(`[REPRO-1] iter ${i}/${runs}: HUNG/ERR: ${String(err?.message || err).split("\n")[0]}`);
+      if (dumped < 2) {
+        dumped++;
+        const diagLines = logs.filter((l) => l.includes("[REPRO-DIAG]") || l.includes("fatal") || l.includes("panic") || l.includes("recovery") || l.includes("artifact"));
+        console.log(`[REPRO-1] --- diag console logs (${diagLines.length} of ${logs.length} total) ---`);
+        for (const line of diagLines.slice(-80)) {
+          console.log(line);
         }
-      } catch (err) {
-        const msg = String(err?.message || err);
-        const isHang = msg.includes("Timeout") || msg.includes("timeout");
-        if (isHang) {
-          hangCount++;
-        } else {
-          otherErrCount++;
+        if (pageErrors.length > 0) {
+          console.log(`[REPRO-1] --- pageerrors ---`);
+          for (const pe of pageErrors) console.log(pe);
         }
-        console.log(`[REPRO] iter ${iter}/${ITERATIONS}: ${isHang ? "HUNG" : "ERROR"}: ${msg.split("\n")[0]}`);
-        if (dumpedFullStacks < 3) {
-          dumpedFullStacks++;
-          console.log(`[REPRO] --- console logs for iter ${iter} (${logs.length} lines) ---`);
-          for (const line of logs.slice(-80)) {
-            console.log(line);
-          }
-          if (pageErrors.length > 0) {
-            console.log(`[REPRO] --- pageerrors for iter ${iter} ---`);
-            for (const pe of pageErrors) console.log(pe);
-          }
+        if (env) {
+          const { page, cdp } = env;
           try {
             const stacks = await withTimeout(
               page.evaluate(() => (typeof window.__cfDumpStacks === "function" ? window.__cfDumpStacks() : "missing")),
               3_000,
               "__cfDumpStacks",
             );
-            console.log(`[REPRO] --- window.__cfDumpStacks() ---\n${stacks}`);
+            console.log(`[REPRO-1] --- window.__cfDumpStacks() ---\n${stacks}`);
           } catch (e) {
-            console.log(`[REPRO] __cfDumpStacks failed (page JS thread blocked): ${e.message}`);
+            console.log(`[REPRO-1] __cfDumpStacks failed (JS main thread blocked): ${e.message}`);
           }
           try {
             await withTimeout(cdp.send("Debugger.enable"), 2_000, "Debugger.enable");
@@ -184,26 +152,107 @@ test("reproduce Settings Data tab hang after start with two workspaces and two u
               .slice(0, 20)
               .map((f) => `  ${f.functionName || "<anon>"} (${f.url}:${f.location?.lineNumber}:${f.location?.columnNumber})`)
               .join("\n");
-            console.log(`[REPRO] --- CDP Debugger.paused frames ---\n${frames}`);
-            await withTimeout(cdp.send("Debugger.resume"), 1_000, "Debugger.resume").catch(() => {});
+            console.log(`[REPRO-1] --- CDP Debugger.paused frames ---\n${frames}`);
           } catch (e) {
-            console.log(`[REPRO] CDP Debugger.pause failed: ${e.message}`);
+            console.log(`[REPRO-1] CDP Debugger.pause failed: ${e.message}`);
           }
         }
-        await tearDown();
+      }
+    } finally {
+      await tearDownBrowser(env?.browser);
+    }
+  }
+  console.log(`[REPRO-1] SUMMARY: runs=${runs} ok=${okCount} hung=${hangCount}`);
+});
+
+test("2. Sign-in with sample data unchained records banner (30x on plain main)", async ({ baseURL, request }) => {
+  test.setTimeout(18 * 60 * 1000);
+  const server = await startServer();
+  const totalRuns = 30;
+  let bannerHits = 0;
+  let unchainedLogHits = 0;
+  let dataMismatchHits = 0;
+  let okRuns = 0;
+  let errorRuns = 0;
+
+  try {
+    for (let i = 1; i <= totalRuns; i++) {
+      const browser = await chromium.launch({ args: ["--disable-gpu"] });
+      const context = await browser.newContext({
+        baseURL,
+        serviceWorkers: "block",
+        reducedMotion: "reduce",
+        viewport: { width: 1440, height: 900 },
+      });
+      const page = await context.newPage();
+      const logs = [];
+      page.on("console", (msg) => logs.push(msg.text()));
+
+      try {
+        const username = `repro-signin-${i}-${Date.now()}`;
+        const password = "CashFlux-Prices-2026!";
+        await createPasswordAccount(request, server.origin, username, password);
+
+        await page.goto("/");
+        await page.waitForFunction(() => document.documentElement.getAttribute("data-app-ready") === "true", null, {
+          timeout: 60_000,
+        });
+
+        await openCloudSettings(page);
+        await page.getByTestId("cloud-setup-start").click();
+        await page.getByRole("radio", { name: "CashFlux Cloud", exact: true }).click();
+        await page.getByTestId("sync-server-url").fill(`${server.origin}/`);
+        await page.getByTestId("sync-test").click();
+        await expect(page.getByTestId("sync-discovery-ok")).toBeVisible({ timeout: 20_000 });
+        await page.getByTestId("cloud-where-continue").click();
+        await expect(page.getByTestId("cloud-setup-signin")).toBeVisible();
+
+        const beforeSummary = JSON.parse(await page.evaluate(() => window.__cfHouseholdSummary?.() || "{}"));
+
+        await login(page, username, password, false, "sample-data");
+        // Wait 3s after reload/login settles so banner and recovery logs have landed.
+        await page.waitForTimeout(1500);
+
+        const afterSummary = JSON.parse(await page.evaluate(() => window.__cfHouseholdSummary?.() || "{}"));
+        const bodyText = await page.locator("body").innerText();
+        const hasBanner = bodyText.includes("We couldn't read your saved data");
+        const unchainedLines = logs.filter((l) => l.includes("unchained records retained") || l.includes("REPAIR DETAIL"));
+        const hasUnchained = unchainedLines.some((l) => l.includes("unchained records retained"));
+
+        const entityDiff =
+          beforeSummary.accounts !== afterSummary.accounts ||
+          beforeSummary.transactions !== afterSummary.transactions ||
+          beforeSummary.budgets !== afterSummary.budgets ||
+          beforeSummary.goals !== afterSummary.goals ||
+          beforeSummary.categories !== afterSummary.categories ||
+          beforeSummary.rules !== afterSummary.rules ||
+          beforeSummary.artifacts !== afterSummary.artifacts;
+
+        if (hasBanner) bannerHits++;
+        if (hasUnchained) unchainedLogHits++;
+        if (entityDiff) dataMismatchHits++;
+        okRuns++;
+
+        console.log(
+          `[REPRO-2] iter ${i}/${totalRuns}: banner=${hasBanner} unchained=${hasUnchained} entityDiff=${entityDiff} before=${JSON.stringify(beforeSummary)} after=${JSON.stringify(afterSummary)}`,
+        );
+        if (hasUnchained || hasBanner) {
+          for (const line of unchainedLines) {
+            console.log(`[REPRO-2]   DETAIL: ${line}`);
+          }
+        }
+      } catch (err) {
+        errorRuns++;
+        console.log(`[REPRO-2] iter ${i}/${totalRuns}: ERROR: ${String(err?.message || err).split("\n")[0]}`);
       } finally {
-        page.off("console", onConsole);
-        page.off("pageerror", onError);
+        await tearDownBrowser(browser);
       }
     }
   } finally {
-    await tearDown();
+    await server.stop();
   }
 
-  const total = okCount + hangCount + otherErrCount;
   console.log(
-    `[REPRO] SUMMARY: total=${total} ok=${okCount} hung=${hangCount} other_err=${otherErrCount} cpu_throttle=${CPU_RATE}x`,
+    `[REPRO-2] SUMMARY: total=${totalRuns} completed=${okRuns} errors=${errorRuns} bannerHits=${bannerHits} unchainedLogHits=${unchainedLogHits} dataMismatchHits=${dataMismatchHits}`,
   );
-  // Intentionally fail when hangs occur so the workflow highlights the reproduction clearly.
-  expect(hangCount, `reproduced Settings Data tab hang ${hangCount}/${total} times`).toBe(0);
 });

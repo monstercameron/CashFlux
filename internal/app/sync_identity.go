@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -58,6 +59,9 @@ func datasetServerIDForURL(serverURL string) string {
 	serverID := ""
 	req, err := http.NewRequest(http.MethodGet, endpoint+"/v1/version", nil)
 	if err == nil {
+		var stBuf [4096]byte
+		stN := runtime.Stack(stBuf[:], false)
+		reproDiagLog(fmt.Sprintf("datasetServerIDForURL BEFORE http.Do url=%s\n%s", endpoint+"/v1/version", string(stBuf[:stN])))
 		client := serverClient(3 * time.Second)
 		if resp, requestErr := client.Do(req); requestErr == nil {
 			var version serverVersionIdentity
@@ -67,6 +71,7 @@ func datasetServerIDForURL(serverURL string) string {
 			}
 			_ = resp.Body.Close()
 		}
+		reproDiagLog(fmt.Sprintf("datasetServerIDForURL AFTER http.Do url=%s serverID=%q", endpoint+"/v1/version", serverID))
 	}
 	if serverID == "" {
 		// Never cache the fallback URL string in datasetServerIDCache: if the

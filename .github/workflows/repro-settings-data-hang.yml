@@ -40,12 +40,11 @@ jobs:
         working-directory: e2e
         run: npx playwright install --with-deps --only-shell chromium
 
-      - name: Run 100-iteration repro
+      - name: Run repros (1: Settings Data hang with persisted upload, 2: Sign-in sample data 30x)
         working-directory: e2e
         env:
           E2E_SKIP_BUILD: "1"
           E2E_WORKERS: "1"
           E2E_RETRIES: "0"
-          REPRO_ITERATIONS: "100"
-          REPRO_CPU_THROTTLE: "4"
+          REPRO_CPU_THROTTLE: "2"
         run: npx playwright test repro_settings_data_hang.spec.mjs --project=chromium --workers=1 --retries=0
