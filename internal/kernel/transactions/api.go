@@ -143,6 +143,10 @@ type API interface {
 	// RemoveTemplate deletes a template. Transactions made from it stay.
 	RemoveTemplate(ctx context.Context, templateID string) (kernel.Receipt, error)
 
+	// SavedAnswers returns what saved views come to, by the id of the view: the answer of Page to
+	// SavedAnswer.View. One that is gone is left out. With a member, a view that names no members is
+	// about that member; one that names some stays as it was saved.
+	SavedAnswers(ctx context.Context, viewIDs []string, memberID string) (map[string]SavedAnswer, error)
 	// SaveView keeps the filters, order and time of a view under a name. A view that has the name
 	// already, without regard to case, is replaced and keeps its id.
 	SaveView(ctx context.Context, viewID, name string, view View) (kernel.Receipt, error)

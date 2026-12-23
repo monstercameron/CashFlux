@@ -4,6 +4,7 @@ package transactions_test
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -38,6 +39,55 @@ func TestSavedViews(t *testing.T) {
 		}
 	}
 	_ = f
+}
+
+// What a saved view comes to is what the page says when somebody follows the link to it.
+func TestSavedAnswers(t *testing.T) {
+	f, api := household(t)
+	month := transactions.Time{Kind: transactions.Days, From: day(1), To: day(31)}
+	done(t)(api.SaveView(t.Context(), "fun", "Fun", transactions.View{CategoryIDs: []string{"fun"}, Time: month}))
+	done(t)(api.SaveView(t.Context(), "ana", "Ana's shoes", transactions.View{Shop: "Shoe Shop", MemberIDs: []string{"ana"}}))
+	done(t)(api.SaveView(t.Context(), "bank", "Checking", transactions.View{AccountIDs: []string{"checking"}}))
+	done(t)(api.SaveView(t.Context(), "other", "Not asked for", transactions.View{}))
+	kept := `{"id":"limit","name":"limit","criteria":{"text":"whole","periodPreset":"this-month"},"threshold":10000}`
+	raw, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (string, error) {
+		raw, _, err := kernel.Value(r, kernel.SettingValues, "cashflux:saved-txn-views")
+		return raw, err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Store.Write(t, "settingskv", "cashflux:saved-txn-views", strings.TrimSuffix(raw, "}")+`,"limit":`+quote(kept)+"}")
+
+	ids := []string{"fun", "ana", "bank", "limit", "gone"}
+	for _, member := range []string{"", "ben"} {
+		got, err := api.SavedAnswers(t.Context(), ids, member)
+		if err != nil {
+			t.Fatal(err)
+		}
+		same(t, "found", slices.Sorted(maps.Keys(got)), []string{"ana", "bank", "fun", "limit"})
+		for id, saved := range got {
+			same(t, id+" as on the page for "+member, saved.Answer, page(t, api, saved.View).Answer)
+		}
+		var everybody []string
+		if member != "" {
+			everybody = []string{member}
+		}
+		same(t, "whose, for "+member, []any{got["fun"].View.MemberIDs, got["ana"].View.MemberIDs, got["limit"].Limit == nil}, []any{everybody, []string{"ana"}, member != ""})
+		if member == "ben" { // his part of a split
+			same(t, "fun for one member", got["fun"].Answer.Spent.Amount, usd(40_00))
+		}
+	}
+	if got, err := api.SavedAnswers(t.Context(), nil, ""); err != nil || len(got) != 0 {
+		t.Errorf("without views: %v, %v", got, err)
+	}
+	if _, err := api.SavedAnswers(t.Context(), ids, "gone"); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("for a member who is gone: %v", err)
+	}
+	f.Store.Write(t, "settingskv", "cashflux:saved-txn-views", "{")
+	if _, err := api.SavedAnswers(t.Context(), ids, ""); err == nil {
+		t.Error("views that cannot be read are no error")
+	}
 }
 
 func second[T any](_ T, err error) error { return err }

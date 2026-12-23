@@ -173,6 +173,27 @@ func (e *example) Page(_ context.Context, view transactions.View) (transactions.
 	return out, nil
 }
 
+func (e *example) SavedAnswers(ctx context.Context, viewIDs []string, memberID string) (map[string]transactions.SavedAnswer, error) {
+	e.mu.Lock()
+	views := slices.Clone(e.views)
+	e.mu.Unlock()
+	out := map[string]transactions.SavedAnswer{}
+	for _, view := range views {
+		if !slices.Contains(viewIDs, view.ID) {
+			continue
+		}
+		if memberID != "" && len(view.View.MemberIDs) == 0 {
+			view.View.MemberIDs, view.Limit = []string{memberID}, nil
+		}
+		page, err := e.Page(ctx, view.View)
+		if err != nil {
+			return nil, err
+		}
+		out[view.ID] = transactions.SavedAnswer{SavedView: view, Answer: page.Answer}
+	}
+	return out, nil
+}
+
 func (e *example) groupOf(by transactions.By, r transactions.Row) transactions.Group {
 	out := transactions.Group{ID: r.Day.Format(time.DateOnly), Day: r.Day, Total: kernel.Total{Amount: money.Zero("USD")}}
 	switch by {

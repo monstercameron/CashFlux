@@ -81,13 +81,9 @@ func (f *filter) savedViews() (views []SavedView, activeID string, err error) {
 	}
 	now := f.b.normal(f.view)
 	for _, s := range saved {
-		out := SavedView{ID: s.ID, Name: s.Name}
-		if out.View, err = f.b.viewOf(s); err != nil {
+		out, err := f.b.savedView(s)
+		if err != nil {
 			return nil, "", err
-		}
-		if s.Threshold > 0 {
-			limit := money.New(s.Threshold, f.b.rates.Base)
-			out.Limit = &limit
 		}
 		if activeID == "" && reflect.DeepEqual(now, f.b.normal(out.View)) {
 			activeID = s.ID
@@ -95,6 +91,65 @@ func (f *filter) savedViews() (views []SavedView, activeID string, err error) {
 		views = append(views, out)
 	}
 	return views, activeID, nil
+}
+
+func (b *books) savedView(s savedtxnview.SavedTxnView) (SavedView, error) {
+	out := SavedView{ID: s.ID, Name: s.Name}
+	var err error
+	if out.View, err = b.viewOf(s); err != nil {
+		return SavedView{}, err
+	}
+	if s.Threshold > 0 {
+		limit := money.New(s.Threshold, b.rates.Base)
+		out.Limit = &limit
+	}
+	return out, nil
+}
+
+func (s service) SavedAnswers(ctx context.Context, viewIDs []string, memberID string) (map[string]SavedAnswer, error) {
+	if len(viewIDs) == 0 {
+		return nil, nil
+	}
+	return query(ctx, s, func(b *books) (map[string]SavedAnswer, error) { return b.savedAnswers(viewIDs, memberID) })
+}
+
+func (b *books) savedAnswers(viewIDs []string, memberID string) (map[string]SavedAnswer, error) {
+	if memberID != "" {
+		if _, err := kernel.Require(b.r, kernel.Members, memberID); err != nil {
+			return nil, err
+		}
+	}
+	saved, _, err := readViews(b.r)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]SavedAnswer, len(viewIDs))
+	for _, s := range saved {
+		if !slices.Contains(viewIDs, s.ID) {
+			continue
+		}
+		view, err := b.savedView(s)
+		if err != nil {
+			return nil, err
+		}
+		if memberID != "" && len(view.View.MemberIDs) == 0 {
+			view.View.MemberIDs, view.Limit = []string{memberID}, nil
+		}
+		f, err := b.filterOf(view.View)
+		if err != nil {
+			return nil, err
+		}
+		hits, err := f.find(f.days.has)
+		if err != nil {
+			return nil, err
+		}
+		answer, err := f.answer(hits)
+		if err != nil {
+			return nil, err
+		}
+		out[s.ID] = SavedAnswer{SavedView: view, Answer: answer}
+	}
+	return out, nil
 }
 
 // viewOf reads a saved view, also one that the former page of transactions saved.

@@ -320,6 +320,14 @@ type SavedView struct {
 	Limit *money.Money
 }
 
+// SavedAnswer is a saved view and what it comes to. When it was asked for one member, that member is in
+// the View, so that a link to it leads to the same answer. Limit is nil then, because it was set for
+// the view as it was saved.
+type SavedAnswer struct {
+	SavedView
+	Answer Answer
+}
+
 // Review is what needs a decision: transactions up to today that have no category or were marked for
 // a second look, payments that may be transfers, splits that do not add up, and transfers without
 // their other side. Not in it are those that were looked at or put off, transfers that are complete,
