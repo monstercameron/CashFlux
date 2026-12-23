@@ -52,7 +52,7 @@ function newApp(v, whenClosed = false) {
   const build = `new-${v}`, wasm = program(v), js = Buffer.from(loader(v));
   const wasmPath = `/app.${hash(wasm).slice(0, 16)}.wasm`, jsPath = `/wasm_exec.${hash(js).slice(0, 16)}.js`;
   const page = Buffer.from(text("cmd/cashflux-web/index.html").replace("/app.wasm", wasmPath).replace("/wasm_exec.js", jsPath));
-  const files = new Map([["/index.html", { type: "text/html", body: page }], [jsPath, { type: "text/javascript", body: js }], [wasmPath, { type: "application/wasm", body: wasm }], ["/fonts/ledger/besley-latin.woff2", { type: "font/woff2", body: Buffer.from("font") }], [`/fonts/only-${v}.woff2`, { type: "font/woff2", body: Buffer.from("font") }]]);
+  const files = new Map([["/index.html", { type: "text/html", body: page }], [jsPath, { type: "text/javascript", body: js }], [wasmPath, { type: "application/wasm", body: wasm }], ["/fonts/ledger/besley-latin.woff2", { type: "font/woff2", body: Buffer.from("font") }], ["/signed-in.html", { type: "text/html", body: Buffer.from(text("web/signed-in.html")) }], [`/fonts/only-${v}.woff2`, { type: "font/woff2", body: Buffer.from("font") }]]);
   const list = [...files].map(([path, { body }]) => ({ path, pieces: pieces(body) }));
   const empty = `const RELEASE = { build: "", whenClosed: false, files: [] };`, worker = text("cmd/cashflux-web/sw.js");
   if (!worker.includes(empty)) throw new Error("sw.js has no empty release");
@@ -328,6 +328,19 @@ test("a full device changes nothing and is named", async (w) => {
   await updated(w, page, large);
   same(await failed(page), "room", "the reason");
   await startsAlone(w, one);
+});
+
+test("the window of a sign-in comes back to its own page and tells the app", async (w) => {
+  const page = await installed(w, one);
+  await page.reload();
+  await shows(page, one);
+  w.site.down = true;
+  const told = await page.evaluate(() => new Promise((done) => {
+    new BroadcastChannel("cashflux-sign-in-window").onmessage = (event) => done(event.data);
+    setTimeout(() => done("nothing"), 6000);
+    window.open("/signed-in.html?for=try-1#oauthCode=code-1");
+  }));
+  same(told, { for: "try-1", code: "code-1" }, "what the app was told");
 });
 
 test("a store that the browser threw away", async (w) => {
