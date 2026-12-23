@@ -309,6 +309,32 @@ func TestCalendarSaysWhatADayCameTo(t *testing.T) {
 	s.WaitFor("its list with the sum", has(s, "Corner Market", "−$73.85"))
 }
 
+// A split with a part without a category leads to its parts, wherever it is seen.
+func TestPartWithoutACategory(t *testing.T) {
+	f := examples()
+	f.page = func(p *transactions.Page) {
+		for _, group := range p.Groups {
+			for i := range group.Rows {
+				if row := &group.Rows[i]; row.ID == "warehouse" {
+					row.Waiting, row.NoCategory = true, true
+				}
+			}
+		}
+	}
+	f.record = func(d *transactions.Details) { d.Waiting, d.NoCategory = true, true }
+	f.review = func(r *transactions.Review) {
+		r.Tiers = []transactions.Tier{{Kind: transactions.TierBroken, Count: 1, Merchants: []transactions.Merchant{{
+			ID: "one", Payee: "Harbor Warehouse Club", Transactions: []transactions.Ref{{ID: "warehouse", Stamp: "1"}}, Total: total(-184_60), Unfiled: true,
+		}}}}
+	}
+	s := open(t, f, "/transactions?open=warehouse")
+	s.WaitFor("the record", has(s, "A part of it needs a category.", "Choose category"))
+	s = open(t, f, "/transactions?review=waiting")
+	s.WaitFor("the review", has(s, "A part of it needs a category", "Choose category"))
+	s.Press("button", "Choose category")
+	s.WaitFor("the parts", has(s, "$184.60 in all at Harbor Warehouse Club."))
+}
+
 // A split whose parts do not add up says by how much, wherever it is seen, and leads to its parts.
 func TestPartsThatDoNotAddUp(t *testing.T) {
 	short := money.New(50_00, "USD")

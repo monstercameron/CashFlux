@@ -142,6 +142,7 @@ var rowCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.note.part":      "Part of {amount}",
 	"web.transactions.note.short":     "Its parts are {amount} short",
 	"web.transactions.note.over":      "Its parts are {amount} more than the payment",
+	"web.transactions.note.part.bare": "A part of it needs a category",
 	"web.transactions.note.back":      "{amount} of it came back",
 	"web.transactions.note.back.in":   "Money back for a purchase",
 	"web.transactions.note.twice":     "Possibly entered twice",

@@ -192,12 +192,20 @@ func needsCategory(row transactions.Row) bool {
 	return row.Waiting && row.Category == "" && row.Parts == 0 && payment(row)
 }
 
+// partNeedsCategory reports that a part of a split payment has no category.
+func partNeedsCategory(row transactions.Row) bool {
+	return row.Waiting && row.NoCategory && row.Parts > 0
+}
+
 // filingActions file a payment without a category, with one press when there is a suggestion, or lead
 // to the parts that do not add up. It is one button, so that the names have the room in a long list:
 // another category than the suggested one is in the menu of the row.
 func (p *ledger) filingActions(ctx context.Context, row transactions.Row) []widgets.Action {
 	if even, needed := p.evening(row.ID, row.Loose, row.Excess); needed {
 		return []widgets.Action{even}
+	}
+	if partNeedsCategory(row) {
+		return []widgets.Action{{ID: "choose", Label: kit.Msg("web.transactions.do.choose"), Variant: kit.Outline, OnClick: func() { p.open(panel{splitVerb, row.ID}) }}}
 	}
 	if !needsCategory(row) {
 		return nil
@@ -228,7 +236,7 @@ func (p *ledger) menu(ctx context.Context, row transactions.Row) []widgets.MenuE
 		out = append(out, entry(word, func() { p.open(panel{fileVerb, row.ID}) }))
 	}
 	out = append(out, entry("edit", func() { p.open(panel{editVerb, row.ID}) }))
-	if row.Waiting && !needsCategory(row) {
+	if row.Waiting && !needsCategory(row) && !partNeedsCategory(row) {
 		out = append(out, entry("right", func() { p.accept(ctx, row.Ref) }))
 	}
 	return append(out, widgets.MenuEntry{Separator: true}, entry("delete", func() { p.remove(ctx, row.Ref) }))

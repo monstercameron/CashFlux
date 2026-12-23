@@ -148,8 +148,9 @@ func (b *books) merchant(kind TierKind, p *pile) (Merchant, error) {
 	return Merchant{
 		ID: p.id, Payee: p.payee, Transactions: refs, Suggested: p.suggested, Account: p.account, Total: total,
 		From: dateutil.CalendarDayUTC(rows[len(rows)-1].Date), To: dateutil.CalendarDayUTC(rows[0].Date),
-		Unpaired: kind == TierBroken && rows[0].IsTransfer(), Unbalanced: kind == TierBroken && !rows[0].IsTransfer(),
-		Loose: loose, Excess: excess,
+		Unpaired: kind == TierBroken && rows[0].IsTransfer(), Unbalanced: kind == TierBroken && rows[0].HasSplits() && !rows[0].SplitsReconcile(),
+		Unfiled: kind == TierBroken && rows[0].HasSplits() && b.lacksCategory(rows[0]),
+		Loose:   loose, Excess: excess,
 	}, err
 }
 

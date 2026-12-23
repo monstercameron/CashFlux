@@ -15,6 +15,8 @@ var recordCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.is.left":        "It is left out of your reports.",
 	"web.transactions.is.waiting":     "It needs a category.",
 	"web.transactions.is.waiting.do":  "Choose category",
+	"web.transactions.is.part":        "A part of it needs a category.",
+	"web.transactions.is.part.do":     "Choose category",
 	"web.transactions.is.short":       "Its parts are {amount} short. Until they add up, the payment counts whole and its parts are set aside.",
 	"web.transactions.is.over":        "Its parts are {amount} more than the payment. Until they add up, the payment counts whole and its parts are set aside.",
 	"web.transactions.is.unpaired":    "The other side of this transfer is missing.",

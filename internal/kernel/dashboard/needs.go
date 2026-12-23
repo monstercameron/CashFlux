@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/reviewqueue"
 	"github.com/monstercameron/CashFlux/internal/taskrecur"
+	"github.com/monstercameron/CashFlux/internal/transferpair"
 )
 
 // needOrder is the order of needs of the same level.
@@ -216,7 +217,7 @@ func (f *facts) unfinished() ([]Need, error) {
 	if err != nil {
 		return nil, err
 	}
-	if waiting := reviewqueue.CountOpen(f.transactions, resolutions, f.now); waiting > 0 {
+	if waiting := f.waiting(resolutions); waiting > 0 {
 		out = append(out, Need{Kind: NeedReview, Level: Soon, Count: waiting})
 	}
 	if f.limited {
@@ -231,4 +232,21 @@ func (f *facts) unfinished() ([]Need, error) {
 		out = append(out, Need{Kind: NeedCopies, Level: Soon, Count: len(copies)})
 	}
 	return out, nil
+}
+
+// waiting counts what Review of Transactions lists for the accounts in view.
+func (f *facts) waiting(asides reviewqueue.Resolutions) int {
+	exists := make(map[string]bool, len(f.categories))
+	for _, c := range f.categories {
+		exists[c.ID] = true
+	}
+	orphans := transferpair.Orphans(f.all, transferpair.NewSides(f.all, f.rates, f.household...), f.household)
+	waits := kernelread.Waiting{Exists: func(id string) bool { return exists[id] }, Orphans: orphans, Asides: asides, Now: f.now}
+	n := 0
+	for _, t := range f.transactions {
+		if waits.Has(t) {
+			n++
+		}
+	}
+	return n
 }

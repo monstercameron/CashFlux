@@ -124,6 +124,8 @@ func why(ctx context.Context, m transactions.Merchant) string {
 			return by
 		}
 		return i18n.T(ctx, "web.transactions.review.sum")
+	case m.Unfiled:
+		return i18n.T(ctx, "web.transactions.note.part.bare")
 	}
 	return ""
 }
@@ -153,6 +155,8 @@ func (p *ledger) settle(ctx context.Context, tier transactions.TierKind, m trans
 			return []widgets.Action{even}
 		}
 		return nil
+	case m.Unfiled:
+		return []widgets.Action{action("choose", "do.choose", kit.Outline, func() { p.open(panel{splitVerb, first}) })}
 	}
 	return []widgets.Action{action("choose", "do.choose", kit.Outline, choose)}
 }

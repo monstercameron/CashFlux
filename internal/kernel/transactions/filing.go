@@ -165,7 +165,7 @@ func (s service) Accept(ctx context.Context, transactions []Ref) (kernel.Receipt
 			// There is nothing right about a payment without a category, but it can be right that it is no transfer.
 			if tier, err := b.tier(t); err != nil {
 				return err
-			} else if b.unfiled(t) && tier != TierTransfer {
+			} else if b.lacksCategory(t) && tier != TierTransfer {
 				return problem("category", ProblemCategory)
 			}
 			if err := kernel.Put(tx, kernel.Transactions, lookedAt(t)); err != nil {
@@ -182,7 +182,7 @@ func (s service) Accept(ctx context.Context, transactions []Ref) (kernel.Receipt
 		for _, t := range rows {
 			if waits, err := b.waiting(b.byID[t.ID]); err != nil {
 				return err
-			} else if waits && !b.unfiled(t) { // a transfer or a split that is meant to be as it is
+			} else if waits && !b.lacksCategory(t) { // a transfer or a split that is meant to be as it is
 				asides.Dismiss(t.ID)
 			}
 		}

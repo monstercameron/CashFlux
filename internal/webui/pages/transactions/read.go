@@ -127,6 +127,9 @@ func (p *ledger) troubles(d transactions.Details) []design.Attention {
 	if d.CanEdit && d.CanCategorize && needsCategory(d.Row) {
 		add("waiting", widgets.Action{OnClick: func() { p.open(panel{fileVerb, d.ID}) }})
 	}
+	if d.CanEdit && partNeedsCategory(d.Row) {
+		add("part", widgets.Action{OnClick: func() { p.open(panel{splitVerb, d.ID}) }})
+	}
 	if even, needed := p.evening(d.ID, d.Loose, d.Excess); d.CanEdit && needed {
 		by, says := d.Loose, "web.transactions.is.short"
 		if by == nil {
@@ -151,7 +154,7 @@ func (p *ledger) rarely(ctx context.Context, d transactions.Details) []widgets.M
 	leave := func(id, href string) widgets.MenuEntry { return entry(id, func() { p.rc.Navigate(href) }) }
 	at := url.QueryEscape(d.ID)
 	var out []widgets.MenuEntry
-	if d.Waiting && !needsCategory(d.Row) {
+	if d.Waiting && !needsCategory(d.Row) && !partNeedsCategory(d.Row) {
 		out = append(out, entry("right", func() { p.accept(ctx, d.Ref) }))
 	}
 	switch {

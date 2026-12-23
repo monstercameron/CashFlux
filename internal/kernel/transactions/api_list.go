@@ -383,11 +383,12 @@ type Merchant struct {
 	// Total is what they come to, negative for money out.
 	Total     kernel.Total
 	Suggested *Suggestion
-	// Account is where the money of TierTransfer may have gone. Unpaired and Unbalanced say what is
-	// wrong in TierBroken.
+	// Account is where the money of TierTransfer may have gone. The next three say what is
+	// wrong in TierBroken: the other side, the sum of the parts, or the category of a part is missing.
 	Account    string
 	Unpaired   bool
 	Unbalanced bool
+	Unfiled    bool
 	// Loose and Excess are those of Row, for an unbalanced one.
 	Loose, Excess *money.Money
 }

@@ -50,6 +50,33 @@ func TestAPersonHasToChooseACategory(t *testing.T) {
 	same(t, "changed", record(t, f, kernel.Transactions, "mystery").Cleared, true)
 }
 
+// A split of which a category was deleted elsewhere waits, and it is not enough to say that it looks right.
+func TestAPartWithoutACategoryWaits(t *testing.T) {
+	f, api := household(t)
+	split := spent("gone-part", "Market", "", day(15), 50_00)
+	split.Splits = []domain.CategorySplit{{CategoryID: "groceries", Amount: usd(-30_00)}, {CategoryID: "gone", Amount: usd(-20_00)}}
+	kerneltest.Seed(t, f, kernel.Transactions, split)
+	found := false
+	for _, tier := range review(t, api, everything).Tiers {
+		for _, m := range tier.Merchants {
+			if m.Transactions[0].ID == "gone-part" {
+				found = true
+				same(t, "why", []any{tier.Kind, m.Unfiled, m.Unbalanced, m.Unpaired}, []any{transactions.TierBroken, true, false, false})
+			}
+		}
+	}
+	same(t, "in the review", found, true)
+	refused(t, transactions.ProblemCategory)(api.Accept(t.Context(), refs(t, api, "gone-part")))
+	form := splitForm(t, api, "gone-part").Split
+	form.Lines[1].CategoryID = "fun"
+	done(t)(api.Split(t.Context(), form))
+	details, err := api.Transaction(t.Context(), "gone-part")
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "waits", []any{details.Waiting, details.NoCategory}, []any{false, false})
+}
+
 // Review and the count on Home agree that a correction waits only when it is tagged.
 func TestACorrectionWaitsOnlyWhenItIsTagged(t *testing.T) {
 	f, api := household(t)
