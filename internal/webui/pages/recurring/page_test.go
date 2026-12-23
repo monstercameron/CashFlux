@@ -210,7 +210,7 @@ func TestAPaymentOnAnotherDay(t *testing.T) {
 	if moved := saved(t, app, "netflix"); !moved.NextDue.Equal(day(3, 23)) {
 		t.Errorf("trying moved it to %s", moved.NextDue)
 	}
-	s.Press("button", "Plan it for this day")
+	s.Press("button", "Move it")
 	s.WaitFor("the message", has(s, "Netflix moved to Mar 28"))
 	s.WaitFor("where it was", has(s, "Moved from Monday"))
 	s.WaitFor("the plan as it is now", has(s, "Lowest point: $2,335 tomorrow, after Phone"))
@@ -221,7 +221,7 @@ func TestAPaymentOnAnotherDay(t *testing.T) {
 func TestADayThatIsTooEarlyRunsOut(t *testing.T) {
 	s := open(t, household(t, 1_000_00, bills()[1:]...), "/recurring?try=recurring:rent&was=2026-04-01&on=2026-03-20")
 	s.WaitFor("that it does not reach", has(s, "You would go below zero."))
-	s.Press("button", "Back to the plan")
+	s.Press("button", "Back")
 	s.WaitFor("the plan", lacks(s, "You would go below zero."))
 }
 

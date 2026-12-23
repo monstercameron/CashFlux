@@ -44,9 +44,15 @@ const step = async (name, does) => {
 };
 
 await step("a bill on the picture", async () => {
-  // The last mark is never today's, which is chosen from the start. A tap opens its day.
+  // The last mark is never today's, which is read out from the start. A finger only reads a day out, and
+  // the link below the picture opens it.
+  const reads = page.locator('[data-showpiece="cash"] [data-reads]');
+  const before = await reads.innerText();
   const box = await middle(page.locator("[data-drop] svg").last());
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  await page.waitForTimeout(700);
+  if ((await reads.innerText()) === before) return `a tap reads out no other day: "${before}"`;
+  await page.getByText("Open this day", { exact: true }).tap();
   await page.waitForTimeout(1500);
   const day = page.getByRole("dialog");
   if (!(await day.count())) return `no drawer at ${page.url()}`;
@@ -100,6 +106,10 @@ await step("a payment on another day", async () => {
   if (!new URL(page.url()).searchParams.has("on")) return `a tap on the slider chose no day: ${page.url()}`;
   if (!(await says("Nothing is changed yet."))) return "does not say after that nothing is changed";
   tried = page.url();
+  // One line of buttons, or the picture is out of sight while somebody drags.
+  const rows = new Set();
+  for (const name of ["Move it", "Add a to-do", "Back"]) rows.add(Math.round((await page.getByRole("button", { name, exact: true }).boundingBox()).y));
+  if (rows.size > 1) return "the buttons take more than one line";
   // The words above the slider change with every day. The slider must not walk away from the finger.
   const places = new Set(), above = new Set();
   const high = (what) => page.locator(`[data-showpiece] ${what}`).first().evaluate((e) => Math.round(e.getBoundingClientRect().height));
@@ -111,23 +121,40 @@ await step("a payment on another day", async () => {
     await page.waitForTimeout(500);
   }
   places.add(Math.round((await slider.boundingBox()).y));
+  // How long the line takes to follow: from the change to the first frame in which it is another one.
+  const took = await slider.evaluate(async (e) => {
+    const line = () => [...document.querySelectorAll('[data-showpiece="cash"] svg path')].map((p) => p.getAttribute("d")).join();
+    const frame = () => new Promise(requestAnimationFrame);
+    const out = [];
+    for (let at = 1; at < 13; at++) {
+      const before = line(), began = performance.now();
+      e.value = String(at);
+      e.dispatchEvent(new Event("input", { bubbles: true }));
+      while (line() === before && performance.now() - began < 1000) await frame();
+      if (line() !== before) out.push(Math.round(performance.now() - began));
+      await frame();
+    }
+    return out;
+  });
+  console.log("info", "the line follows the slider after", took.join(", "), "ms");
   if (places.size > 1) return `the slider moves up and down: ${[...places].join(", ")} (${[...above].join("; ")})`;
   if (box.height < 44) return `the slider is ${Math.round(box.height)} pixels high`;
 });
 
-for (const [width, colorScheme] of tried && dir ? [[360, "dark"], [768, "light"], [1280, "dark"], [1280, "light"]] : []) {
+// At once, as each has a page of its own. Nothing is measured meanwhile.
+await Promise.all((tried && dir ? [[360, "dark"], [768, "light"], [1280, "dark"], [1280, "light"]] : []).map(async ([width, colorScheme]) => {
   const wide = await browser.newPage({ viewport: { width, height: 900 }, colorScheme, reducedMotion: "reduce" });
   await wide.goto(tried);
   await wide.getByRole("slider", { name: /^When to pay / }).waitFor({ timeout: 120000 });
   await wide.waitForTimeout(1000);
   await wide.screenshot({ path: join(dir, `try-${width}-${colorScheme}.png`), fullPage: true });
   await wide.close();
-}
+}));
 
 await step("planning it, and undo", async () => {
   if (!tried) return "no day was tried";
   await page.goto(tried);
-  const plan = page.getByRole("button", { name: "Plan it for this day" });
+  const plan = page.getByRole("button", { name: "Move it", exact: true });
   await plan.waitFor({ timeout: 120000 });
   await middle(plan);
   await plan.tap();
@@ -164,7 +191,7 @@ await step("planning it, and undo", async () => {
   const longest = Math.round(await moving.evaluate(() => globalThis.longest));
   const wrong = longest === 0 || longest > 900;
   if (wrong) failed++;
-  console.log(wrong ? "FAIL" : "ok  ", "the first movement", longest, "ms");
+  console.log(wrong ? "FAIL" : "ok  ", "the picture draws itself in", longest, "ms at 1280");
   await moving.close();
 }
 
