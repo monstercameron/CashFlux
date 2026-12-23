@@ -174,4 +174,4 @@ jobs:
 
       - name: Run the tests that need a browser's Go
         if: steps.can-break.outputs.app == 'true'
-        run: bash tools/wasm-test.sh ./internal/ai ./internal/store ./internal/accountpicker ./internal/localdb ./internal/atrest ./internal/uistate
+        run: bash tools/wasm-test.sh ./internal/ai ./internal/store ./internal/accountpicker ./internal/localdb ./internal/atrest ./internal/uistate ./internal/ui ./internal/styles
