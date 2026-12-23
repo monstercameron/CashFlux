@@ -3,6 +3,7 @@
 package docfile_test
 
 import (
+	"bytes"
 	"errors"
 	"slices"
 	"testing"
@@ -36,6 +37,13 @@ func TestRecord(t *testing.T) {
 	}
 	if _, err := docfile.Record("a.html", "text/html", []byte("<p>")); !errors.Is(err, docfile.ErrUnsupported) {
 		t.Errorf("got %v", err)
+	}
+	above := bytes.Repeat([]byte("%PDF-"), 4_100_000)
+	if _, err := docfile.Record("old.pdf", "application/pdf", above); !errors.Is(err, docfile.ErrTooLarge) {
+		t.Errorf("Record above 20 MB: got %v", err)
+	}
+	if got, err := docfile.RecordAgain("old.pdf", "application/pdf", above); err != nil || got.Size != len(above) || got.Kind != artifacts.KindPDF {
+		t.Errorf("RecordAgain above 20 MB: got %+v, %v", got, err)
 	}
 }
 

@@ -26,7 +26,7 @@ import (
 )
 
 // maxFile is far more than a table of holdings needs. The kernel has the exact limit, in lines.
-const maxFile = 4 << 20
+const maxFile = 4_000_000
 
 // importing takes over the holdings of an account from a file: first the file, then what it would
 // change. Nothing is saved before the person has seen that.

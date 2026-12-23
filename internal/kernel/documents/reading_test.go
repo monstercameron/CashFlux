@@ -342,7 +342,7 @@ func TestFilesThatCannotBeImported(t *testing.T) {
 		"backup":   {[]byte(`{"accounts":[],"transactions":[]}`), ProblemBackup},
 		"numbers":  {[]byte{0, 1, 2, 3}, ProblemKind},
 		"damaged":  {[]byte("%PDF-1.7 and then nothing"), ProblemDamaged},
-		"large":    {make([]byte, 10<<20+1), ProblemSize},
+		"large":    {make([]byte, 10_000_001), ProblemSize},
 		"long":     {[]byte("Date,Description,Amount\n" + strings.Repeat("06/13/2026,SHOP,-1.00\n", 5001)), ProblemLines},
 	} {
 		_, err := h.s.Read(t.Context(), "file", File{Name: name, Data: tc.data})

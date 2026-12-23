@@ -12,6 +12,7 @@ const ForPage
 const ForTile
 const ForTransaction
 const Here
+const MaxAgain
 const MaxBytes
 const Missing
 const NoticeDiffers
@@ -74,7 +75,8 @@ Targets(ctx context.Context, fileID string) (Targets, error)
 // both, and when the target is refused, there is no new file either.
 Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
 // Restore puts contents back under a file whose contents are missing or damaged. Name, day and
-// uses stay. It is refused as Add is, and with ProblemNotBroken when the contents are fine. When
+// uses stay. It is refused as Add is, only that a file may be as large as
+// MaxAgain, and with ProblemNotBroken when the contents are fine. When
 // they are known to be others than before, it still works and NoticeDiffers says so. There is no
 // undo, because there is nothing to go back to. When they are the same as before, the receipt has
 // no changes, and a page has to read the file again by itself.

@@ -121,6 +121,9 @@ func TestCheckRefusesFilesThatCannotBeStored(t *testing.T) {
 		{"a.pdf", bytes.Repeat([]byte{'a'}, docfile.MaxBytes+1), docfile.ErrTooLarge},
 		{" ", []byte("%PDF"), docfile.ErrUnnamed},
 	} {
+		if _, err := docfile.CheckAgain(tt.name, "application/pdf", tt.data); !errors.Is(err, tt.want) && tt.want != docfile.ErrTooLarge {
+			t.Errorf("again: got %v, want %v", err, tt.want)
+		}
 		if _, err := docfile.Check(tt.name, "application/pdf", tt.data); !errors.Is(err, tt.want) {
 			t.Errorf("got %v, want %v", err, tt.want)
 		}
@@ -164,5 +167,24 @@ func TestSafeMIME(t *testing.T) {
 				t.Errorf("SafeMIME(%q) = (%q, %t), want (%q, %t)", tc.mime, gotMIME, gotInline, tc.wantMIME, tc.wantInline)
 			}
 		})
+	}
+}
+
+// TestSizeLimits fails when a file of 20 MB is refused, or one that an earlier version took cannot be
+// chosen again (#741).
+func TestSizeLimits(t *testing.T) {
+	for _, tt := range []struct {
+		size         int
+		first, again error
+	}{
+		{20_000_000, nil, nil}, {20_000_001, docfile.ErrTooLarge, nil}, {23 << 20, docfile.ErrTooLarge, nil}, {23<<20 + 1, docfile.ErrTooLarge, docfile.ErrTooLarge},
+	} {
+		data := bytes.Repeat([]byte{'a'}, tt.size)
+		if _, err := docfile.Check("a.pdf", "application/pdf", data); !errors.Is(err, tt.first) {
+			t.Errorf("%d bytes: %v, want %v", tt.size, err, tt.first)
+		}
+		if _, err := docfile.CheckAgain("a.pdf", "application/pdf", data); !errors.Is(err, tt.again) {
+			t.Errorf("%d bytes again: %v, want %v", tt.size, err, tt.again)
+		}
 	}
 }

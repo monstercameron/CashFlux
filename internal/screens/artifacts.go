@@ -94,7 +94,7 @@ func Artifacts() ui.Node {
 func filesOpening(page files.Page) string {
 	o := page.Opening
 	if o.Files == 0 {
-		return uistate.T("artifacts.addHint", files.MaxBytes>>20)
+		return uistate.T("artifacts.addHint", files.MaxBytes/1_000_000)
 	}
 	said := []string{uistate.TN("artifacts.countOne", "artifacts.count", o.Files, artifacts.HumanSize64(o.Bytes))}
 	switch {
@@ -113,7 +113,7 @@ func filesOpening(page files.Page) string {
 }
 
 func fileTooLarge(int, int) {
-	uistate.PostNotice(uistate.T(files.ProblemTooLarge, files.MaxBytes>>20), true)
+	uistate.PostNotice(uistate.T(files.ProblemTooLarge, files.MaxBytes/1_000_000), true)
 }
 
 // addFile keeps a file. It waits for the browser, so it must leave the callback of the picker first.

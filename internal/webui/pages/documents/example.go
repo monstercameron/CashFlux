@@ -70,7 +70,7 @@ func (e *example) Page(_ context.Context, view documents.View) (documents.Page, 
 			{AccountID: "card", Account: "Sapphire Card", Through: exampleDay(11, 4), Behind: true},
 			{AccountID: "checking", Account: "Everyday Checking", Through: exampleDay(12, 14)},
 		},
-		Today: exampleDay(12, 20), CanEdit: true, Accounts: exampleAccounts, Limits: documents.Limits{Bytes: 20 << 20, Lines: 20000, Files: 10},
+		Today: exampleDay(12, 20), CanEdit: true, Accounts: exampleAccounts, Limits: documents.Limits{Bytes: 20_000_000, Lines: 20000, Files: 10},
 		Answer: documents.Answer{Case: documents.Behind, Account: "Sapphire Card", AccountID: "card", Through: exampleDay(11, 4), Others: exampleDay(12, 14)},
 		Concerns: []documents.Concern{
 			{Kind: documents.ConcernShort, ImportID: "may", File: "May.pdf", Amount: exampleUSD(1240)},

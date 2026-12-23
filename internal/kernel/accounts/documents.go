@@ -170,7 +170,7 @@ func refusedFile(err error) error {
 	case errors.Is(err, docfile.ErrEmpty):
 		problems.Add("file", ProblemFileEmpty)
 	case errors.Is(err, docfile.ErrTooLarge):
-		problems.Add("file", ProblemFileTooLarge, docfile.MaxBytes>>20)
+		problems.Add("file", ProblemFileTooLarge, docfile.MaxBytes/docfile.MB)
 	case errors.Is(err, docfile.ErrUnnamed):
 		problems.Add("file", ProblemFileUnnamed)
 	case errors.Is(err, kernel.ErrNoRoom):

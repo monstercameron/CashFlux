@@ -3,6 +3,7 @@
 package design
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -20,9 +21,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
-// maxPicked is the size of the largest file PickFiles reads, 20 MB. Its contents have to fit into
-// memory more than once.
-const maxPicked = 20 << 20
+// maxPicked is the size of the largest file PickFiles reads when nobody says another. Its contents
+// have to fit into memory more than once.
+const maxPicked = 20_000_000
 
 // PickFilesOpts parameterises PickFiles.
 type PickFilesOpts struct {
@@ -30,6 +31,8 @@ type PickFilesOpts struct {
 	Accept string   // for example "image/*,.pdf"; empty takes every file
 	// Multiple takes several files at once.
 	Multiple bool
+	// Largest is the size of the largest file in bytes. Zero means 20 MB.
+	Largest int64
 	// Add keeps one file. The id is a new one from kernel.NewID, and "Try again" passes it again.
 	Add func(ctx context.Context, id string, file PickedFile) (kernel.Receipt, error)
 	// Done is the message with Undo for each file. Leave it out when the line of the file is enough.
@@ -146,8 +149,8 @@ func (p *filePicker) queue(line picked) {
 // keep reads a file and hands it over, and returns why that did not work. One that is too large is
 // not read at all.
 func (p *filePicker) keep(ctx context.Context, line picked) (kernel.Receipt, string) {
-	if line.file.Size > maxPicked {
-		return kernel.Receipt{}, i18n.T(p.ctx, "web.file.large", i18n.Str("limit", Bytes(p.ctx, maxPicked)))
+	if largest := cmp.Or(p.Largest, maxPicked); line.file.Size > largest {
+		return kernel.Receipt{}, i18n.T(p.ctx, "web.file.large", i18n.Str("limit", Bytes(p.ctx, largest)))
 	}
 	data, err := line.file.Bytes(ctx)
 	if err != nil {

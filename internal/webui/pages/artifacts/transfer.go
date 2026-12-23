@@ -28,7 +28,7 @@ func upload(file design.PickedFile) artifacts.Upload {
 // others wait at the top with the same button.
 func (f *files) addForm(ctx context.Context, close func()) h.Node {
 	return h.Div(ds.ColStack,
-		h.P(ds.Prose, h.T(i18n.T(ctx, "web.artifacts.new.text", i18n.Int("limit", artifacts.MaxBytes>>20)))),
+		h.P(ds.Prose, h.T(i18n.T(ctx, "web.artifacts.new.text", i18n.Int("limit", artifacts.MaxBytes/1_000_000)))),
 		design.PickFiles(ctx, f.adding("web.artifacts.new.drop")),
 		kit.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.artifacts.new.done"), Variant: kit.Secondary, OnClick: close}))
 }
@@ -53,7 +53,7 @@ func (f *files) restoreForm(ctx context.Context, close func()) h.Node {
 	return h.Div(ds.ColStack,
 		h.P(ds.Prose, kit.Msg("web.artifacts.restore.text").Node(ctx)),
 		design.PickFiles(ctx, design.PickFilesOpts{
-			Label: kit.Msg("web.artifacts.restore.drop"), Done: kit.Msg("web.artifacts.did.restored"),
+			Label: kit.Msg("web.artifacts.restore.drop"), Largest: artifacts.MaxAgain, Done: kit.Msg("web.artifacts.did.restored"),
 			Add: func(ctx context.Context, _ string, file design.PickedFile) (kernel.Receipt, error) {
 				receipt, err := f.area.Restore(ctx, fileID, upload(file))
 				if err == nil {

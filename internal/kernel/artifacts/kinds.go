@@ -64,14 +64,19 @@ func fileName(file domain.Artifact) string {
 	return cmp.Or(name, "file") + cmp.Or(endings[file.MIME], kindEndings[kindOf(file)])
 }
 
-// judged is an upload that may be kept, as its record says it.
-func judged(upload Upload) (domain.Artifact, error) {
-	record, err := docfile.Record(upload.Name, upload.MIME, upload.Data)
+// judged is an upload that may be kept, as its record says it. One that is chosen again may be as large
+// as earlier versions took it.
+func judged(upload Upload, again bool) (domain.Artifact, error) {
+	read, largest := docfile.Record, MaxBytes
+	if again {
+		read, largest = docfile.RecordAgain, MaxAgain
+	}
+	record, err := read(upload.Name, upload.MIME, upload.Data)
 	switch {
 	case errors.Is(err, docfile.ErrEmpty):
 		return record, refuse("file", ProblemEmpty)
 	case errors.Is(err, docfile.ErrTooLarge):
-		return record, refuse("file", ProblemTooLarge, MaxBytes>>20)
+		return record, refuse("file", ProblemTooLarge, largest/docfile.MB)
 	case errors.Is(err, docfile.ErrUnnamed):
 		return record, refuse("file", ProblemUnnamed)
 	case err != nil:
@@ -91,7 +96,7 @@ func notKept(err error) error {
 	var full *kernel.NoRoomError
 	switch {
 	case errors.As(err, &full) && full.Missing > 0:
-		return refuse("file", ProblemNoRoomFor, (full.Missing+1<<20-1)>>20)
+		return refuse("file", ProblemNoRoomFor, (full.Missing+docfile.MB-1)/docfile.MB)
 	case errors.Is(err, kernel.ErrNoRoom):
 		return refuse("file", ProblemNoRoom)
 	}

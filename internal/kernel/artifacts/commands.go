@@ -15,7 +15,7 @@ import (
 )
 
 func (s *service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
-	file, err := judged(draft.Upload)
+	file, err := judged(draft.Upload, false)
 	if err != nil {
 		return kernel.Receipt{}, err
 	}
@@ -76,7 +76,7 @@ func (s *service) Restore(ctx context.Context, fileID string, upload Upload) (ke
 	} else if !errors.As(err, &problem) {
 		return kernel.Receipt{}, err
 	}
-	now, err := judged(upload)
+	now, err := judged(upload, true)
 	if err != nil {
 		return kernel.Receipt{}, err
 	}
