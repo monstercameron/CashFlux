@@ -109,13 +109,17 @@ func (s *service) checkOne(ctx context.Context, on shelf, fileID string) error {
 	return ctx.Err()
 }
 
+// largest is more than any file that a browser keeps. A record says how large its file is, and one from
+// elsewhere can say anything; up to here, the sizes of all files can be added up.
+const largest = 1 << 40
+
 // state says whether the contents of a file can be opened, and how large they are.
 func (on shelf) state(file domain.Artifact) (State, int64) {
 	held, ok := on.held[file.ID]
 	seen, read := on.read[file.ID]
 	switch {
 	case on.closed:
-		return Unknown, int64(max(file.Size, len(file.Bytes)))
+		return Unknown, min(int64(max(file.Size, len(file.Bytes))), largest)
 	case ok && read && seen.damaged:
 		return Damaged, seen.bytes
 	case ok && read:

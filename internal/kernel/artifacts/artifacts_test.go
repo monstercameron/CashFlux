@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"slices"
 	"strings"
@@ -545,6 +546,38 @@ func TestListing(t *testing.T) {
 		if got := strings.Join(page(t, api, c.view).IDs, " "); got != c.want {
 			t.Errorf("%+v: got %q, want %q", c.view, got, c.want)
 		}
+	}
+}
+
+// A payment can name a file that is gone, or none. Neither is a file.
+func TestNoFiles(t *testing.T) {
+	f, _, api := start(t)
+	household(t, f)
+	pay := kerneltest.All(t, f, kernel.Transactions)[0]
+	pay.Attachments = []domain.AttachmentRef{{ArtifactID: "gone"}, {}}
+	kerneltest.Seed(t, f, kernel.Transactions, pay)
+	got := page(t, api, artifacts.View{})
+	if got.Opening != (artifacts.Opening{}) || len(got.IDs)+len(got.Groups)+len(got.Alerts)+len(got.Space.Kinds)+got.Found+got.Left != 0 {
+		t.Errorf("without files: %+v", got)
+	}
+}
+
+// Without the store, sizes are what the records say. A record from elsewhere can say anything, and the
+// sum must still be one.
+func TestSizesThatRecordsState(t *testing.T) {
+	f := kerneltest.New(t)
+	api := artifacts.New(f.Kernel)
+	const wide = math.MaxInt32 + 1
+	record := func(id string, size int) domain.Artifact {
+		return domain.Artifact{ID: id, Name: id, Kind: "document", Size: size}
+	}
+	kerneltest.Seed(t, f, kernel.Artifacts, record("a", wide), record("b", wide), record("c", -5))
+	if got := page(t, api, artifacts.View{}); got.Opening.Bytes != 2*wide || got.Space.Kinds[0].Bytes != 2*wide {
+		t.Errorf("wide sizes: %+v, %+v", got.Opening, got.Space)
+	}
+	kerneltest.Seed(t, f, kernel.Artifacts, record("d", math.MaxInt), record("e", math.MaxInt))
+	if got := page(t, api, artifacts.View{}); got.Opening.Bytes <= 2*wide || got.Space.Kinds[0].Bytes != got.Opening.Bytes {
+		t.Errorf("impossible sizes: %+v, %+v", got.Opening, got.Space)
 	}
 }
 
