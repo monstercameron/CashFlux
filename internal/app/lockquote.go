@@ -104,7 +104,7 @@ func refreshDailyLockQuote() {
 	if useBackend {
 		ai.SendProxyChat(prefs.ServerURL, effectiveServerToken(prefs), model, messages, 0.85, onOK, onErr)
 	} else {
-		ai.SendChat(aiKey, ai.DefaultBaseURL, model, messages, 0.85, onOK, onErr)
+		ai.SendChat(aiKey, "", model, messages, 0.85, onOK, onErr)
 	}
 }
 

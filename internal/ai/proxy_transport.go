@@ -20,6 +20,16 @@ import (
 // FetchProxyModels lists the models allowed by the authenticated server. The
 // browser never contacts the provider or reads a provider key on this route.
 func FetchProxyModels(endpoint, token string, onResult func([]string), onError func(string)) func() {
+	return whileOn(onError, func(finish func() bool, onError func(string)) func() {
+		return fetchProxyModels(endpoint, token, func(ids []string) {
+			if finish() {
+				onResult(ids)
+			}
+		}, onError)
+	})
+}
+
+func fetchProxyModels(endpoint, token string, onResult func([]string), onError func(string)) func() {
 	endpoint = strings.TrimRight(strings.TrimSpace(endpoint), "/")
 	token = strings.TrimSpace(token)
 	if endpoint == "" || token == "" {
@@ -181,6 +191,16 @@ func invokeProxyCompletionStream(endpoint, token, method string, req any, onResu
 }
 
 func invokeProxyCompletionStreamDelta(endpoint, token, method string, req any, onDelta func(string), onResult func(Message, Usage), onError func(string)) func() {
+	return whileOn(onError, func(finish func() bool, onError func(string)) func() {
+		return invokeProxyNow(endpoint, token, method, req, onDelta, func(msg Message, usage Usage) {
+			if finish() {
+				onResult(msg, usage)
+			}
+		}, onError)
+	})
+}
+
+func invokeProxyNow(endpoint, token, method string, req any, onDelta func(string), onResult func(Message, Usage), onError func(string)) func() {
 	endpoint = strings.TrimRight(strings.TrimSpace(endpoint), "/")
 	token = strings.TrimSpace(token)
 	if endpoint == "" || token == "" {

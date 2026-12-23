@@ -75,7 +75,7 @@ func sendSmartAIOn(c smartAIConn, model string, req smartai.Request, onResult fu
 		ai.SendProxyChat(c.ServerURL, c.ServerToken, model, msgs, 0, onR, onError)
 		return
 	}
-	ai.SendChat(c.Key, ai.DefaultBaseURL, model, msgs, 0, onR, onError)
+	ai.SendChat(c.Key, "", model, msgs, 0, onR, onError)
 }
 
 // runSmartAI runs a request under the product routing policy: gpt-5.4-mini first,
@@ -480,7 +480,7 @@ func smartReceiptCard(props smartReceiptProps) ui.Node {
 				loading.Set(true)
 				errMsg.Set("")
 				answer.Set("")
-				ai.SendVisionChat(props.Conn.Key, ai.DefaultBaseURL, model, req.System, req.User, dataURL, 0,
+				ai.SendVisionChat(props.Conn.Key, "", model, req.System, req.User, dataURL, 0,
 					func(text string, _ ai.Usage) {
 						t := strings.TrimSpace(text)
 						loading.Set(false)

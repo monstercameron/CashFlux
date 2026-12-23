@@ -291,7 +291,7 @@ func BillsSmartForm(props BillsSmartFormProps) ui.Node {
 		if useBackend {
 			ai.SendProxyChat(pr.ServerURL, uistate.EffectiveServerToken(pr.ServerToken), model, messages, 0.5, done, fail)
 		} else {
-			ai.SendChat(settings.OpenAIKey, ai.DefaultBaseURL, model, messages, 0.5, done, fail)
+			ai.SendChat(settings.OpenAIKey, "", model, messages, 0.5, done, fail)
 		}
 	})
 
