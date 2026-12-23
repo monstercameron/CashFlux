@@ -19,6 +19,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/events"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -82,7 +83,33 @@ func opening(ctx context.Context, page events.Page) *design.Opening {
 	case focus.Status == events.Upcoming && focus.Amount.Amount.IsZero():
 		key = "web.events.answer.nextFree"
 	}
-	return &design.Opening{Answer: append([]design.Sentence{design.Say(key, name, amount, day)}, leftOut(focus.Amount)...)}
+	answer := []design.Sentence{design.Say(key, name, amount, day)}
+	if !focus.Gained {
+		answer = append(answer, against(focus.Planned, focus.Left, focus.Amount.Amount.IsZero())...)
+	}
+	return &design.Opening{Answer: append(answer, leftOut(focus.Amount)...)}
+}
+
+// against says how a cost stands to what was planned, when anything was. free says that there is no
+// cost yet.
+func against(planned *money.Money, left *kernel.Total, free bool) []design.Sentence {
+	if planned == nil {
+		return nil
+	}
+	whole := design.Word("planned", design.AmountText(*planned))
+	if left == nil {
+		return []design.Sentence{design.Say("web.events.answer.noRate", whole, design.Word("currency", planned.Currency))}
+	}
+	key, tone := "web.events.answer.left", design.Plain
+	switch {
+	case free:
+		key = "web.events.answer.planned"
+	case left.Amount.IsNegative():
+		key, tone = "web.events.answer.over", design.Bad
+	case left.Amount.IsZero():
+		key = "web.events.answer.even"
+	}
+	return []design.Sentence{design.Say(key, whole, design.Figure("left", design.AmountText(left.Amount.Abs()), tone))}
 }
 
 // leftOut says what a total could not include.
@@ -122,6 +149,7 @@ func row(ctx context.Context, event events.Row, page events.Page, edit, choose f
 			out.Tone = design.Good
 		}
 	}
+	plan(ctx, event, &out)
 	switch {
 	case page.CanEdit && event.Proposed > 0:
 		out.Actions = append(out.Actions, widgets.Action{ID: "choose", Variant: kit.Ghost, OnClick: choose, Label: kit.Fn(func(*rx.Track) string {
@@ -134,4 +162,25 @@ func row(ctx context.Context, event events.Row, page events.Page, edit, choose f
 		out.Actions = append(out.Actions, widgets.Action{ID: "edit", Label: kit.Msg("web.events.edit"), Variant: kit.Ghost, OnClick: edit})
 	}
 	return out
+}
+
+// plan adds what was planned to a row: a bar up to the plan, and how much of it is left.
+func plan(ctx context.Context, event events.Row, row *design.Row) {
+	if event.Planned == nil {
+		return
+	}
+	detail, planned := i18n.Str("detail", row.Detail), i18n.Str("planned", design.AmountText(*event.Planned))
+	if event.Left == nil {
+		row.Detail = i18n.T(ctx, "web.events.row.planned", detail, planned)
+		return
+	}
+	key, left := "web.events.row.left", event.Left.Amount
+	meter := &design.Meter{Percent: event.Used, Limit: true}
+	if left.IsNegative() {
+		key, meter.Tone = "web.events.row.over", design.Bad
+	}
+	row.Detail = i18n.T(ctx, key, detail, planned, i18n.Str("left", design.AmountText(left.Abs())))
+	if event.Planned.IsPositive() {
+		row.Meter = meter
+	}
 }

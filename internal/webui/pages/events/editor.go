@@ -17,6 +17,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/events"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -30,7 +31,7 @@ func form(ctx context.Context, area events.API, page events.Page, id string, clo
 	}
 	added := events.Draft{ID: kernel.NewID(), FirstDay: page.Today}
 	o := design.EditorOpts[events.Draft]{
-		Initial: added, Fields: fields, GiveUp: close,
+		Initial: added, Fields: fields(page.Currency), GiveUp: close,
 		SaveLabel: kit.Msg("web.events.form.save"), Saved: outcome(ctx, taken.Get, waiting.Get),
 		Save: func(ctx context.Context, draft events.Draft) (kernel.Receipt, error) {
 			tagged, err := area.Add(ctx, draft)
@@ -78,15 +79,26 @@ func outcome(ctx context.Context, taken, waiting rx.Getter[int]) kit.Text {
 	})
 }
 
-func fields(model *validate.TypedForm[events.Draft]) []widgets.FormField[events.Draft] {
-	return []widgets.FormField[events.Draft]{
-		design.TextInput(model, widgets.Field{Name: "name", Label: kit.Msg("web.events.form.name"), Placeholder: kit.Msg("web.events.form.namePh"), Required: true},
-			func(d events.Draft) string { return d.Name }, func(d *events.Draft, v string) { d.Name = v }),
-		design.DayInput(model, widgets.Field{Name: "firstDay", Label: kit.Msg("web.events.form.first"), Required: true},
-			func(d events.Draft) time.Time { return d.FirstDay }, func(d *events.Draft, v time.Time) { d.FirstDay = v }),
-		design.DayInput(model, widgets.Field{Name: "lastDay", Label: kit.Msg("web.events.form.last"), Help: kit.Msg("web.events.form.lastHelp")},
-			func(d events.Draft) time.Time { return d.LastDay }, func(d *events.Draft, v time.Time) { d.LastDay = v }),
-		design.TextInput(model, widgets.Field{Name: "note", Kind: widgets.FieldTextarea, Label: kit.Msg("web.events.form.note")},
-			func(d events.Draft) string { return d.Note }, func(d *events.Draft, v string) { d.Note = v }),
+// fields are those of the form. An amount that was planned before keeps its currency.
+func fields(base string) func(*validate.TypedForm[events.Draft]) []widgets.FormField[events.Draft] {
+	currencyOf := func(d events.Draft) string {
+		if d.Planned != nil {
+			return d.Planned.Currency
+		}
+		return base
+	}
+	return func(model *validate.TypedForm[events.Draft]) []widgets.FormField[events.Draft] {
+		return []widgets.FormField[events.Draft]{
+			design.TextInput(model, widgets.Field{Name: "name", Label: kit.Msg("web.events.form.name"), Placeholder: kit.Msg("web.events.form.namePh"), Required: true},
+				func(d events.Draft) string { return d.Name }, func(d *events.Draft, v string) { d.Name = v }),
+			design.DayInput(model, widgets.Field{Name: "firstDay", Label: kit.Msg("web.events.form.first"), Required: true},
+				func(d events.Draft) time.Time { return d.FirstDay }, func(d *events.Draft, v time.Time) { d.FirstDay = v }),
+			design.DayInput(model, widgets.Field{Name: "lastDay", Label: kit.Msg("web.events.form.last"), Help: kit.Msg("web.events.form.lastHelp")},
+				func(d events.Draft) time.Time { return d.LastDay }, func(d *events.Draft, v time.Time) { d.LastDay = v }),
+			design.AmountInput(model, widgets.Field{Name: "planned", Label: kit.Msg("web.events.form.planned"), Help: kit.Msg("web.events.form.plannedHelp")},
+				func(d events.Draft) *money.Money { return d.Planned }, func(d *events.Draft, v *money.Money) { d.Planned = v }, currencyOf),
+			design.TextInput(model, widgets.Field{Name: "note", Kind: widgets.FieldTextarea, Label: kit.Msg("web.events.form.note")},
+				func(d events.Draft) string { return d.Note }, func(d *events.Draft, v string) { d.Note = v }),
+		}
 	}
 }

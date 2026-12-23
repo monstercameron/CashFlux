@@ -32,7 +32,8 @@ type drawn struct {
 	events.Course
 }
 
-// timeline is the picture of the page: how the cost of one event grew day by day. It begins with the event of the answer. While no event has a payment there is none.
+// timeline is the picture of the page: how the cost of one event grew day by day, against what was
+// planned. It begins with the event of the answer. While no event has a payment there is none.
 type timeline struct {
 	page rx.Getter[events.Page]
 	data *design.Data[drawn]
@@ -95,13 +96,19 @@ func (l *timeline) draw(ctx context.Context) h.Node {
 		Line: func(t *rx.Track) []design.DayAmount {
 			return amounts(l.course(t).Days, func(d events.CourseDay) money.Money { return d.Total.Amount })
 		},
+		Name: kit.Msg("web.events.course.cost"), OtherName: kit.Msg("web.events.course.planned"),
+		Other: func(t *rx.Track) []design.DayAmount {
+			course := l.course(t)
+			if course.Planned == nil {
+				return nil
+			}
+			return amounts(course.Days, func(events.CourseDay) money.Money { return *course.Planned })
+		},
 		Says:  func(t *rx.Track, day time.Time) string { return says(ctx, l.course(t).Days, day) },
 		Today: l.page(rx.Untracked()).Today,
 	}
 	return design.Showpiece(ctx, design.ShowpieceOpts{
-		ID: "course", Title: kit.Fn(func(t *rx.Track) string {
-			return i18n.T(ctx, "web.events.course.title", i18n.Str("event", l.event(t).Name))
-		}),
+		ID: "course", Title: kit.Fn(func(t *rx.Track) string { return courseTitle(ctx, l.event(t)) }),
 		Control: l.pick, Picture: design.LinePicture(line),
 		Choose:      func(string) { goTo(l.rc, chooseKey, l.course(rx.Untracked()).id) },
 		ChooseLabel: kit.Msg("web.events.course.payments"),
@@ -128,6 +135,22 @@ func says(ctx context.Context, days []events.CourseDay, on time.Time) string {
 	}
 	day := days[i]
 	return i18n.Plural(ctx, "web.events.course.day", float64(day.Payments), i18n.Int("count", day.Payments), i18n.Str("amount", design.FullAmount(day.Cost.Amount)))
+}
+
+// courseTitle is the message of the picture.
+func courseTitle(ctx context.Context, event events.Row) string {
+	name := i18n.Str("event", event.Name)
+	if event.Left == nil {
+		return i18n.T(ctx, "web.events.course.title", name)
+	}
+	left := i18n.Str("amount", design.AmountText(event.Left.Amount.Abs()))
+	switch {
+	case event.Left.Amount.IsNegative():
+		return i18n.T(ctx, "web.events.course.title.over", name, left)
+	case event.Left.Amount.IsZero():
+		return i18n.T(ctx, "web.events.course.title.even", name)
+	}
+	return i18n.T(ctx, "web.events.course.title.left", name, left)
 }
 
 // pick chooses the event in the picture. With a single one there is nothing to choose.

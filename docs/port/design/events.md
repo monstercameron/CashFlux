@@ -13,6 +13,11 @@ What did it cost? A **register**.
 | The next one, nothing booked | Wedding starts Mar 21, 2027. Nothing is booked on it yet. |
 | Otherwise the latest | Weekend away cost **$652.13**. |
 | It brought in more than it cost | Garage sale brought in **$310**. |
+| Something was planned, and some of it is left | … **$343.50** of the $4,000 planned are left. |
+| It cost more than planned | … That is **$52.13** more than the $600 planned. |
+| It cost just that | … That is exactly the $600 planned. |
+| Planned, nothing booked yet | … $12,000 is planned for it. |
+| The plan's currency has no exchange rate | … CHF 500 was planned, but CHF has no exchange rate. |
 | Some amounts have no exchange rate | … That leaves out amounts in CHF, which have no exchange rate. |
 | No events | No answer. The empty view explains events and offers "Add event". |
 
@@ -76,8 +81,8 @@ The rail at the left, and the row's buttons at the right edge after the amount. 
 | Part | Component | Data | Action |
 | --- | --- | --- | --- |
 | Head, answer | `design.Page` | `Page.Focus`, `Page.CanEdit` | opens `?open=new` |
-| Picture | `design.Showpiece` with `design.LinePicture`: the cost as it grew day by day | `Course` | walks through the days; "Show its payments" opens `?choose=<id>`; the field "Event" picks another one, `?show=<id>` |
-| List | `design.Rows` | `Page.Events` | |
+| Picture | `design.Showpiece` with `design.LinePicture`: the cost as it grew day by day, and the plan as a level line behind it | `Course` | walks through the days; "Show its payments" opens `?choose=<id>`; the field "Event" picks another one, `?show=<id>` |
+| List | `design.Rows`; a bar up to the plan in the rows that have one | `Page.Events`, `Row.Left`, `Row.Used` | |
 | Choose | button in the row: "60 payments on its days: choose", or "Payments" when none waits | `Row.Proposed` | opens `?choose=<id>` |
 | Payments | `design.Record` with `design.Rows` in groups: most likely, also paid on its days, already part of it, left out before | `Choosing`, `Cost` for what is ticked | `Choose`, one step of undo |
 | Show in Transactions | link in the drawer | `Row.ID` | `/transactions?event=<id>` |
@@ -88,7 +93,7 @@ The rail at the left, and the row's buttons at the right edge after the amount. 
 
 Loading: six lines. Failed: a message with "Try again", and what was loaded before stays. View-only: a line in the head, no buttons but "Payments". Changed by somebody else: the form stays as typed and says so. Event gone: the drawer says so.
 
-The picture begins with the event of the answer, or the latest one with a payment. Without any payment there is no picture, and an event paid on a single day says so instead of drawing a line.
+The picture begins with the event of the answer, or the latest one with a payment. Without any payment there is no picture, and an event paid on a single day says so instead of drawing a line. A plan is optional: without one nothing is said about it, and an empty field is not a plan of zero.
 
 Choosing: each payment says why it is offered (its name, its category, its days) and which other events it is part of. The kernel ticks what is most likely; the cost follows every tick. Payments do not move between the groups while they are ticked. When somebody changes a payment meanwhile, that one is named and stays open, and the rest is saved. A new event of more than two weeks, and one whose days were changed, lead to the choosing when something waits. View-only: the payments the event has, without ticks.
 
