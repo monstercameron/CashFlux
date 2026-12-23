@@ -66,9 +66,9 @@ func Swipe(ctx context.Context, o SwipeOpts) h.Node {
 	s := &swipe{o: o, still: anim.MotionPreference(ctx), moved: rx.New(0.0), held: rx.New(false), gone: rx.New(false), top: rx.New(0.0), frame: &h.ElRef{}}
 	touched := observers.MatchMedia(ctx, ds.Coarse)
 	return h.Div(swipeStyle.Sheet(), h.Data("swipe", ""), h.Ref(s.frame),
-		h.BindAttr("data-away", func(t *rx.Track) string { return yes(s.shift(t) != 0) }),
+		h.BindAttr("data-away", func(t *rx.Track) string { return boolText(s.shift(t) != 0) }),
 		s.word(ctx, o.Right, 1), s.word(ctx, o.Left, -1),
-		h.Div(swipeContent.Sheet(), h.BindAttr("data-held", func(t *rx.Track) string { return yes(s.held.Get(t)) }),
+		h.Div(swipeContent.Sheet(), h.BindAttr("data-held", func(t *rx.Track) string { return boolText(s.held.Get(t)) }),
 			css.BindProp("--shift", func(t *rx.Track) string {
 				if s.still(t) {
 					return "0px"
@@ -81,13 +81,6 @@ func Swipe(ctx context.Context, o SwipeOpts) h.Node {
 		h.If(func(t *rx.Track) bool { return !o.Hint.Zero() && touched(t) }, func(ctx context.Context) h.Node {
 			return h.P(swipeHint.Sheet(), o.Hint.Node(ctx))
 		}))
-}
-
-func yes(on bool) string {
-	if on {
-		return "true"
-	}
-	return "false"
 }
 
 func (s *swipe) busy(t *rx.Track) bool { return s.o.Busy != nil && s.o.Busy(t) }
@@ -157,7 +150,7 @@ func (s *swipe) word(ctx context.Context, side *SwipeSide, toward float64) h.Nod
 	at := func(t *rx.Track) float64 { return min(max(s.shift(t)*toward/swipeFar, 0), 1) }
 	return h.Div(swipeWord.Sheet(), h.Aria("hidden", "true"),
 		h.Data("side", map[bool]string{true: "right", false: "left"}[toward > 0]),
-		h.BindAttr("data-ready", func(t *rx.Track) string { return yes(at(t) == 1) }),
+		h.BindAttr("data-ready", func(t *rx.Track) string { return boolText(at(t) == 1) }),
 		css.BindProp("--top", func(t *rx.Track) string { return strconv.FormatFloat(s.top.Get(t), 'f', 0, 64) + "px" }),
 		css.BindProp("--near", func(t *rx.Track) string { return strconv.FormatFloat(at(t), 'f', 2, 64) }),
 		side.Word.Node(ctx))
@@ -165,7 +158,7 @@ func (s *swipe) word(ctx context.Context, side *SwipeSide, toward float64) h.Nod
 
 var (
 	swipeStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: relative; min-width: 0"),
+		return css.Style(css.Decls("position: relative; min-width: 0; scroll-margin-top: calc(var(--fw-size-bar) + var(--fw-space-sm))"),
 			// What slides out must not make the page wider.
 			css.AttrSel(`[data-away="true"]`, css.Decls("overflow-x: clip; overflow-clip-margin: var(--fw-space-md)")))
 	}}
