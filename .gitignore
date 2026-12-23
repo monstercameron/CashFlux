@@ -46,6 +46,8 @@
 # Local env / editor
 .env
 .env.*
+/deploy/cashflux-server.env
+/deploy/cashflux-initial-token.txt
 *.log
 .DS_Store
 .vscode/

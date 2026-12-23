@@ -230,7 +230,8 @@ In Docker, the proxy's requests arrive from the bridge network gateway (for exam
 `127.0.0.1`, even when nginx proxies to a port published on loopback. Include the Docker range
 (`172.16.0.0/12`) in `CASHFLUX_SERVER_TRUSTED_PROXIES`, or the server treats every request as plain HTTP and
 refuses session sign-in with "secure same-origin request is required" (403). The value lives in the host env
-file, so changing it needs only a container restart, not a new release.
+file, so changing it needs only a container restart, not a new release. `deploy/install.sh` sets the Docker range in a
+new env file. In one that was made before, set it yourself.
 
 Do not expose a default token or example master key in production. Generate real token material with `rotate-token`, set the SHA-256 digest in the env file, and store the plaintext token in a password manager.
 

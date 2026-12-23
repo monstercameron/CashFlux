@@ -19,6 +19,6 @@ runcmd:
   - [ sh, -c, "curl -fsSL https://get.docker.com | sh" ]
   - [ git, clone, --depth, "1", "https://github.com/monstercameron/CashFlux.git", /opt/cashflux ]
   # Run the same installer the curl|sh path uses, so the two stay in lockstep.
-  - [ sh, -c, "CASHFLUX_INSTALL_DIR=/opt/cashflux sh /opt/cashflux/deploy/install.sh | tee /var/log/cashflux-install.log" ]
+  - [ sh, -c, "CASHFLUX_INSTALL_DIR=/opt/cashflux sh /opt/cashflux/deploy/install.sh | (umask 077; tee /var/log/cashflux-install.log)" ]
 
-final_message: "CashFlux self-host stack is up. Token + next steps logged to /var/log/cashflux-install.log."
+final_message: "CashFlux self-host stack is up. Setup log is in /var/log/cashflux-install.log; read the one-time access token as root from /opt/cashflux/deploy/cashflux-initial-token.txt and delete that file after saving it."
