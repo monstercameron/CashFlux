@@ -507,7 +507,7 @@ func (s *AIService) completeStreaming(ctx context.Context, up aiUpstream, onDelt
 			return AICompletion{}, errAIMoved()
 		}
 		s.recordAIUpstreamFailure(day)
-		return AICompletion{}, status.Errorf(codes.Unavailable, "openai request failed: %v", err)
+		return AICompletion{}, errAIUnreached(err)
 	}
 	defer resp.Body.Close()
 	heard()
@@ -542,7 +542,7 @@ func (s *AIService) completeStreaming(ctx context.Context, up aiUpstream, onDelt
 		if ctx.Err() == nil && tookTooLong(upstreamCtx) {
 			return AICompletion{}, errAILate
 		}
-		return AICompletion{}, status.Errorf(codes.Unavailable, "read openai response: %v", err)
+		return AICompletion{}, errAIUnreached(err)
 	}
 	if resp.StatusCode >= 400 {
 		release()
@@ -551,7 +551,7 @@ func (s *AIService) completeStreaming(ctx context.Context, up aiUpstream, onDelt
 		} else {
 			s.recordAIUpstreamSuccess()
 		}
-		return AICompletion{}, status.Error(openAICode(resp.StatusCode), ai.ErrorMessage(s.baseURL, resp.StatusCode, data))
+		return AICompletion{}, status.Error(openAICode(resp.StatusCode), ai.ErrorMessage(publicAddress(s.baseURL), resp.StatusCode, data))
 	}
 	s.recordAIUpstreamSuccess()
 	// A reply that parsed to nothing was still billed upstream, so its tokens are

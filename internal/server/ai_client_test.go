@@ -6,13 +6,16 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"google.golang.org/grpc"
@@ -172,5 +175,53 @@ func TestLeavingEndsTheRequest(t *testing.T) {
 	case <-over:
 	case <-ctx.Done():
 		t.Error("the AI service goes on writing for nobody")
+	}
+}
+
+// The address of another service can hold a name, a password, a port and a path. Only the host is for the
+// members of the household, whatever goes wrong.
+func TestHouseholdReadsOnlyTheHost(t *testing.T) {
+	const address, host = "https://user:secret@llm.example.com:8443/v1", "llm.example.com"
+	answer := func(code int, body io.Reader) roundTripFunc {
+		return func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: code, Header: http.Header{}, Body: io.NopCloser(body)}, nil
+		}
+	}
+	for name, c := range map[string]struct {
+		client roundTripFunc
+		says   string
+	}{
+		"refused key":   {answer(401, strings.NewReader("")), host},
+		"refused":       {answer(403, strings.NewReader("")), host},
+		"no such model": {answer(404, strings.NewReader("")), host},
+		"odd answer":    {answer(418, strings.NewReader("")), host},
+		"too many":      {answer(429, strings.NewReader("")), host},
+		"no credit":     {answer(429, strings.NewReader(`{"error":{"message":"You exceeded your quota"}}`)), host},
+		"trouble":       {answer(500, strings.NewReader("")), host},
+		"redirect": {func(r *http.Request) (*http.Response, error) {
+			return nil, &url.Error{Op: "Post", URL: r.URL.String(), Err: errRedirected}
+		}, "at another address"},
+		"not reached": {func(r *http.Request) (*http.Response, error) {
+			return nil, &url.Error{Op: "Post", URL: r.URL.String(), Err: errors.New("dial tcp 10.0.0.7:8443: refused")}
+		}, "couldn't reach the AI service"},
+		"broke off early": {answer(200, iotest.ErrReader(errors.New("read tcp 10.0.0.7:8443: reset"))), "couldn't reach the AI service"},
+	} {
+		svc, ctx := askingAt(t, address, 0, 0)
+		svc.client, svc.upstreamRetries = c.client, 0
+		_, err := svc.Chat(ctx, AIChatRequest{Model: "gpt-4o", Messages: []ai.Message{{Role: ai.RoleUser, Content: "hello"}}})
+		if err == nil || !strings.Contains(err.Error(), c.says) {
+			t.Errorf("%s: %v does not say %q", name, err, c.says)
+			continue
+		}
+		for _, private := range []string{"user:", "secret", "8443", "/v1", "https:", "10.0.0.7"} {
+			if strings.Contains(err.Error(), private) {
+				t.Errorf("%s: %q holds %s", name, err, private)
+			}
+		}
+	}
+	for address, want := range map[string]string{"": "", "https://api.openai.com/v1": "", address: host, "http://[::1]:80/v1": "::1", "/v1": "The AI service", "::": "The AI service"} {
+		if got := publicAddress(address); got != want {
+			t.Errorf("%q is %q, not %q", address, got, want)
+		}
 	}
 }
