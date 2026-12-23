@@ -191,6 +191,8 @@ type Page struct {
 	In, Out     kernel.Total
 	Kept        money.Money
 	KeptPercent *int
+	// Parts says where Kept went. It is nil when the view asks for some accounts or people only.
+	Parts *Parts
 	// BeforeMissing are the currencies without an exchange rate in the time before. The comparison
 	// leaves out what was spent in them.
 	BeforeMissing []string
@@ -386,7 +388,33 @@ const (
 	// Two lines of Page.Shares.
 	KeptMoney   LineKind = "kept"
 	FromSavings LineKind = "savings"
+	// The ends of Flow for the four Parts.
+	ToDebts    LineKind = "toDebts"
+	ToSavings  LineKind = "toSavings"
+	ToThings   LineKind = "toThings"
+	ToAccounts LineKind = "toAccounts"
 )
+
+// Parts are what was kept, by where it is now. They come to Page.Kept to the cent, and each can be below
+// zero: whoever buys with a card and pays next month has more debts and more in the accounts.
+//
+// Each part is what came in on accounts of its kind less what went out there, and the transfers into
+// them less those out of them. So a card that was paid in full adds nothing to Debts, nor does interest,
+// and a transfer that came back is as if it had never been. Balances that somebody typed, new market values and
+// transfers that are left out of reports are in no part.
+type Parts struct {
+	// Debts is by how much the debts went down.
+	Debts money.Money
+	// Saved is on accounts for savings, investments, retirement and crypto.
+	Saved money.Money
+	// Things is on accounts for property, vehicles and what is neither. It is zero for most people.
+	Things money.Money
+	// Left is on all other accounts, those that are gone included.
+	Left money.Money
+	// Missing are the currencies, sorted, of transfers that are in no part because neither side has an
+	// exchange rate. The parts come to Kept without them, but the money lies elsewhere.
+	Missing []string
+}
 
 // FeesID asks Line for the bank fees and interest that were charged.
 const FeesID = "fees"
@@ -436,10 +464,11 @@ type Share struct {
 type Flow struct {
 	// From has at most five sources of income, Others, and FromSavings when more went out than came in.
 	From []Line
-	// To has at most ten categories, Others, and KeptMoney when more came in than went out.
+	// To has at most ten categories, Others, and what was kept when more came in than went out: a line
+	// for each of the Parts that is above zero, or KeptMoney when there is only one or when one is below zero.
 	//
 	// Percent is the part of Through. Change compares Others with everything else that was spent or came
-	// in before, and KeptMoney and FromSavings with what was kept or missing before.
+	// in before, and what was kept or missing with the same before.
 	To []Line
 	// Few is To for a small screen, with at most five categories. With five or fewer it is the same.
 	Few     []Line

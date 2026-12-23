@@ -68,6 +68,10 @@ const Shops
 const ShopsFile
 const Subcategories
 const TimeBefore
+const ToAccounts
+const ToDebts
+const ToSavings
+const ToThings
 const Transfers
 const Uncategorized
 const Year
@@ -245,10 +249,11 @@ type FindingKind string
 type Flow struct {
 // From has at most five sources of income, Others, and FromSavings when more went out than came in.
 From[]Line
-// To has at most ten categories, Others, and KeptMoney when more came in than went out.
+// To has at most ten categories, Others, and what was kept when more came in than went out: a line
+// for each of the Parts that is above zero, or KeptMoney when there is only one or when one is below zero.
 //
 // Percent is the part of Through. Change compares Others with everything else that was spent or came
-// in before, and KeptMoney and FromSavings with what was kept or missing before.
+// in before, and what was kept or missing with the same before.
 To[]Line
 // Few is To for a small screen, with at most five categories. With five or fewer it is the same.
 Few[]Line
@@ -316,6 +321,8 @@ AnswerAnswer
 In, Outkernel.Total
 Keptmoney.Money
 KeptPercent*int
+// Parts says where Kept went. It is nil when the view asks for some accounts or people only.
+Parts*Parts
 // BeforeMissing are the currencies without an exchange rate in the time before. The comparison
 // leaves out what was spent in them.
 BeforeMissing[]string
@@ -353,6 +360,19 @@ Views[]SavedView
 ActiveViewIDstring
 // Copies is how many snapshots of earlier versions there are.
 Copiesint
+}
+type Parts struct {
+// Debts is by how much the debts went down.
+Debtsmoney.Money
+// Saved is on accounts for savings, investments, retirement and crypto.
+Savedmoney.Money
+// Things is on accounts for property, vehicles and what is neither. It is zero for most people.
+Thingsmoney.Money
+// Left is on all other accounts, those that are gone included.
+Leftmoney.Money
+// Missing are the currencies, sorted, of transfers that are in no part because neither side has an
+// exchange rate. The parts come to Kept without them, but the money lies elsewhere.
+Missing[]string
 }
 type PartsBy string
 type Payment struct {

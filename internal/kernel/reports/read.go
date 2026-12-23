@@ -172,6 +172,8 @@ type report struct {
 	book    *lookback.Book
 	// dearest is the finished step in which most went out, once steps has looked.
 	dearest *Step
+	// moved are the transfers between places, once moves has read them.
+	moved []move
 }
 
 // reportOf answers a view.

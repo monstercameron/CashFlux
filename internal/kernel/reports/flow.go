@@ -17,20 +17,23 @@ const (
 )
 
 // flow shows the way of the money.
-func (r *report) flow(now lookback.Flow) (*Flow, error) {
+func (r *report) flow(now lookback.Flow, parts *Parts) (*Flow, error) {
 	in, out := now.In.Amount, now.Out.Amount
 	if in.IsNegative() || out.IsNegative() || in.IsZero() && out.IsZero() {
 		return nil, nil
 	}
 	before := lookback.Flow{Kept: lookback.Sum{Amount: r.zero()}}
+	var earlier *Parts
 	var err error
 	if r.before != nil {
 		if before, err = r.book.Flow(r.before.period()); err != nil {
 			return nil, err
 		}
+		if earlier, err = r.parts(r.before.period()); err != nil {
+			return nil, err
+		}
 	}
 	missing := func(kept money.Money) (money.Money, error) { return kept.NegChecked() }
-	same := func(kept money.Money) (money.Money, error) { return kept, nil }
 	result := &Flow{Through: in}
 	if out.Amount > in.Amount {
 		result.Through = out
@@ -48,7 +51,7 @@ func (r *report) flow(now lookback.Flow) (*Flow, error) {
 		if *to.lines, err = r.branches(lookback.Out, to.most); err != nil {
 			return nil, err
 		}
-		if *to.lines, err = r.balance(*to.lines, KeptMoney, now.Kept.Amount, before.Kept.Amount, same); err != nil {
+		if *to.lines, err = r.keptEnds(*to.lines, now.Kept.Amount, before.Kept.Amount, parts, earlier); err != nil {
 			return nil, err
 		}
 	}
