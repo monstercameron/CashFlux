@@ -5,6 +5,7 @@ package settings_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -241,8 +242,73 @@ func TestAnotherMainCurrency(t *testing.T) {
 	}
 	if rate := rateOf(t, api, "USD"); !rate.Day.Equal(day(time.March, 10)) {
 		t.Errorf("the old main currency has the day of the rate: %v", rate.Day)
-	} else if text := rate.Worth.String(); !strings.HasPrefix(text, "0.925925925925925925") || strings.Contains(text, "/") {
-		t.Errorf("earlier versions cannot read %q", text)
+	} else if text := rate.Worth.String(); text != "25/27" {
+		t.Errorf("a dollar is %s euros", text)
+	}
+}
+
+// Whoever tries another main currency and goes back has the rates that were typed, to the last digit.
+func TestTheMainCurrencyThereAndBack(t *testing.T) {
+	_, api, _ := household(t)
+	before := must(t, api.Currencies).Rates
+	for _, code := range []string{"EUR", "GBP", "USD"} {
+		mainCurrency(t, api, code)
+	}
+	for i, rate := range must(t, api.Currencies).Rates {
+		if was := before[i]; rate.Code != was.Code || (rate.Worth == nil) != (was.Worth == nil) || rate.Worth != nil && rate.Worth.Cmp(*was.Worth) != 0 {
+			t.Errorf("%s was %v and is %v", was.Code, was.Worth, rate.Worth)
+		}
+	}
+}
+
+func mainCurrency(t *testing.T, api settings.API, code string) {
+	t.Helper()
+	change, err := api.PreviewBase(t.Context(), settings.BaseDraft{Code: code})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.SetBase(t.Context(), settings.BaseDraft{Code: code}, change.Stamp); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The rate of the pound is never typed again while the others are, so it grows by a rate with each new
+// main currency. It has to stay one that can be read back, and as good as exact.
+func TestARateNeverGetsTooLongToRead(t *testing.T) {
+	f, api, _ := household(t)
+	want, cut := *rateOf(t, api, "GBP").Worth, false
+	for i := range 40 {
+		code, typed := "EUR", fmt.Sprintf("1.08000000%04d", 2*i+1)
+		if i%2 == 1 {
+			code, typed = "USD", fmt.Sprintf("0.92000000%04d", 2*i+1)
+		}
+		draft := settings.RateDraft{Code: code, Worth: typed, Day: today}
+		if _, err := api.SetRate(t.Context(), settings.RateEdit{RateDraft: draft, Stamp: rateOf(t, api, code).Stamp}); err != nil {
+			t.Fatal(err)
+		}
+		var err error
+		if want, err = want.Div(parse(t, typed)); err != nil {
+			t.Fatal(err)
+		}
+		mainCurrency(t, api, code)
+		var stored struct {
+			FXRates map[string]json.RawMessage `json:"fxRates"`
+		}
+		if err := json.Unmarshal([]byte(f.Store.Dump()["settings"]["app"]), &stored); err != nil {
+			t.Fatal(err)
+		}
+		if raw := string(stored.FXRates["GBP"]); len(raw) > 202 {
+			t.Fatalf("%d main currencies later the pound is stored with %d characters", i+1, len(raw))
+		} else if cut = cut || !strings.Contains(raw, "/"); i < 3 && cut {
+			t.Fatalf("the pound is stored as %s", raw)
+		}
+		pound := rateOf(t, api, "GBP")
+		if pound.Worth == nil || pound.Unread != "" || pound.Worth.Decimal(18) != want.Decimal(18) {
+			t.Fatalf("%d main currencies later the pound is %+v, want %s", i+1, pound, want.Decimal(18))
+		}
+	}
+	if !cut {
+		t.Error("no rate got so long that it had to be cut")
 	}
 }
 

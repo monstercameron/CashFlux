@@ -26,7 +26,9 @@ import (
 const (
 	// oldAfter is how many days a rate is good for.
 	oldAfter = 30
-	// storedDigits is how many decimals a rate is stored with. A typed one has at most half of them.
+	// longestRate is how many characters a rate is stored with exactly. money.ParseRate reads twice as many.
+	longestRate = 200
+	// storedDigits is how many decimals a longer one is stored with. A typed one has at most half of them.
 	storedDigits = 24
 )
 
@@ -118,9 +120,13 @@ func (b book) unread() []string {
 	return slices.DeleteFunc(all, func(code string) bool { return code == b.base || b.settings.UnreadRate(code) == "" })
 }
 
-// storedRate returns a rate as a decimal. One without an end, such as 25/27, is cut after storedDigits:
-// earlier versions of the app can't read a fraction in the data.
+// storedRate returns a rate as it is stored: exactly, also one without an end as a decimal, such as 25/27.
+// A fraction gets longer each time the main currency changes and another rate is typed. Before it is so
+// long that nobody could read it back, it is cut after storedDigits.
 func storedRate(rate money.Rate) (money.Rate, error) {
+	if len(rate.String()) <= longestRate {
+		return rate, nil
+	}
 	return money.ParseRate(rate.Decimal(storedDigits))
 }
 
