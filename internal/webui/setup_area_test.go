@@ -12,6 +12,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/monstercameron/GoWebFrameWerks/web/device"
+
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -121,6 +123,36 @@ func TestTheFirstAccountAnswers(t *testing.T) {
 	home(243118)
 	do(t)(area.AddBill(ctx, recurring.Draft{ID: "rent", Name: "Rent", Amount: money.New(140000, "CHF"), Cadence: "monthly", NextDue: page.Today, AccountID: "first"}))
 	home(103118)
+}
+
+// Whoever enters pay or a bill before the first account settles the currency with it (#464).
+func TestTheFirstAmountSettlesTheCurrency(t *testing.T) {
+	for name, add := range map[string]func(setupArea, context.Context, recurring.Draft) (kernel.Receipt, error){"pay": setupArea.AddPay, "bill": setupArea.AddBill} {
+		t.Run(name, func(t *testing.T) {
+			area := emptyHousehold(t)
+			ctx := device.WithMock(t.Context(), &device.Mock{Languages: []string{"de-DE"}})
+			page, err := area.Page(ctx, setup.View{Languages: []string{"de-DE"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			draft := recurring.Draft{ID: "first", Name: "First", Amount: money.New(250000, ""), Cadence: "monthly", NextDue: page.Today.AddDate(0, 0, 2)}
+			if _, err := add(area, ctx, draft); !errors.As(err, new(*kernel.InvalidError)) {
+				t.Errorf("an amount in no currency: %v", err)
+			}
+			draft.Amount = money.New(250000, "EUR")
+			for range 2 { // a second press changes nothing
+				do(t)(add(area, ctx, draft))
+			}
+			if page, err = area.Page(ctx, setup.View{}); err != nil || page.Currency != "EUR" || !page.CurrencyFixed || page.WeekStart != "monday" || len(page.Pay)+len(page.Bills) != 1 {
+				t.Errorf("%+v, %v", page, err)
+			}
+			draft.ID, draft.Amount = "second", money.New(100, "USD")
+			var invalid *kernel.InvalidError
+			if _, err := add(area, ctx, draft); !errors.As(err, &invalid) || invalid.Problems[0].Code != setup.ProblemCurrencyFixed {
+				t.Errorf("another currency afterwards: %v", err)
+			}
+		})
+	}
 }
 
 func withCurrency(draft accounts.Draft, code string) accounts.Draft {

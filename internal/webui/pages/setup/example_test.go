@@ -301,11 +301,18 @@ func (e *example) AddFirstAccount(ctx context.Context, week setup.WeekStart, dra
 }
 
 func (e *example) AddPay(_ context.Context, draft recurring.Draft) (kernel.Receipt, error) {
-	return e.do(regularProblems(draft), func() { e.pay = append(e.pay, draft) })
+	return e.do(regularProblems(draft), func() { e.settle(draft); e.pay = append(e.pay, draft) })
 }
 
 func (e *example) AddBill(_ context.Context, draft recurring.Draft) (kernel.Receipt, error) {
-	return e.do(regularProblems(draft), func() { e.bills = append(e.bills, draft) })
+	return e.do(regularProblems(draft), func() { e.settle(draft); e.bills = append(e.bills, draft) })
+}
+
+// settle makes the currency of a first amount the one of the household.
+func (e *example) settle(draft recurring.Draft) {
+	if !e.fixed && len(e.accounts)+len(e.pay)+len(e.bills) == 0 {
+		e.currency = draft.Amount.Currency
+	}
 }
 
 func regularProblems(draft recurring.Draft) []kernel.Problem {

@@ -162,6 +162,35 @@ func TestTheCurrencyIsAGuess(t *testing.T) {
 	}
 }
 
+// Whoever leaves the accounts for later settles the currency with the first pay or bill (#464).
+func TestTheCurrencyComesWithTheFirstAmount(t *testing.T) {
+	app, e := webuitest.New(t), fresh()
+	s := open(t, app, inRegion{e}, "/setup?view=pay")
+	s.WaitFor("the guess", has(s, "A guess from your region: choose another one here."))
+	s.Fill("How much do you get?", "2500")
+	s.Fill("When is the next one?", app.Today().AddDate(0, 0, 2).Format(time.DateOnly))
+	s.Press("button", "Add pay")
+	s.WaitFor("the pay", func() bool { return len(e.pay) == 1 })
+	if e.currency != "CHF" || !e.pay[0].Amount.Equal(money.New(250000, "CHF")) {
+		t.Errorf("%s, %+v", e.currency, e.pay)
+	}
+
+	app, e = webuitest.New(t), fresh()
+	s = open(t, app, e, "/setup?view=bills")
+	s.WaitFor("the question", has(s, "Add bill"))
+	s.Fill("What is it?", "Rent")
+	s.Fill("How much is it?", "1400")
+	s.Fill("When is it due next?", app.Today().AddDate(0, 0, 9).Format(time.DateOnly))
+	s.Press("button", "Add bill")
+	s.WaitFor("the currency is asked for", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) == 1 })
+	s.Field("Currency").Change("JPY")
+	s.Press("button", "Add bill")
+	s.WaitFor("the bill", func() bool { return len(e.bills) == 1 })
+	if e.currency != "JPY" || !e.bills[0].Amount.Equal(money.New(1400, "JPY")) {
+		t.Errorf("%s, %+v", e.currency, e.bills)
+	}
+}
+
 // Once something is saved in the main currency, the first account takes it, and one press leads to
 // where it is changed (#737).
 func TestTheCurrencyWasDecidedInSettings(t *testing.T) {

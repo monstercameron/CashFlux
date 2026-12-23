@@ -29,13 +29,15 @@ type regularDraft struct {
 	Next      time.Time
 	Every     string
 	AccountID string
+	Currency  string // of the household, while nothing has settled it
 }
 
-// regularForm asks for pay or for a bill: the same questions about either.
+// regularForm asks for pay or for a bill: the same questions about either. Whoever skips the accounts
+// settles the currency here.
 func (g *guide) regularForm(ctx context.Context, step setup.Step) h.Node {
 	page, id := g.data.Peek(), kernel.NewID()
-	form := regularQuestions{copy: "web.setup." + string(step), accounts: page.PaidFrom, base: page.Currency}
-	initial, add, rhythms := regularDraft{}, g.area.AddBill, page.BillRhythms
+	form := regularQuestions{copy: "web.setup." + string(step), accounts: page.PaidFrom, page: page}
+	initial, add, rhythms := regularDraft{Currency: page.Currency}, g.area.AddBill, page.BillRhythms
 	if step == setup.Pay {
 		form.accounts, add, rhythms = page.PaidInto, g.area.AddPay, page.PayRhythms
 		initial.Name = i18n.T(ctx, "web.setup.pay.standard")
@@ -61,7 +63,11 @@ func (g *guide) regularForm(ctx context.Context, step setup.Step) h.Node {
 					draft.Cadence = rhythm
 				}
 			}
-			return add(ctx, draft)
+			receipt, err := add(ctx, draft)
+			if currencyFixed(err) {
+				g.data.Reload()
+			}
+			return receipt, err
 		},
 	})
 }
@@ -71,7 +77,7 @@ type regularQuestions struct {
 	copy     string
 	rhythms  []kit.Option
 	accounts []setup.Choice
-	base     string
+	page     setup.Page
 }
 
 func (q regularQuestions) fields(m *validate.TypedForm[regularDraft]) []widgets.FormField[regularDraft] {
@@ -85,6 +91,9 @@ func (q regularQuestions) fields(m *validate.TypedForm[regularDraft]) []widgets.
 		design.ChoiceInput(m, widgets.Field{Name: "cadence", Label: kit.Msg("web.setup.often"), Required: true},
 			func(d regularDraft) string { return d.Every }, func(d *regularDraft, v string) { d.Every = v }, q.rhythms),
 	}
+	if !q.page.CurrencyFixed {
+		return append(out, currencyField(m, q.page, func(d *regularDraft) *string { return &d.Currency }))
+	}
 	if len(q.accounts) < 2 {
 		return out
 	}
@@ -97,7 +106,7 @@ func (q regularQuestions) currency(d regularDraft) string {
 	if i := slices.IndexFunc(q.accounts, func(c setup.Choice) bool { return c.AccountID == d.AccountID }); i >= 0 {
 		return q.accounts[i].Currency
 	}
-	return q.base
+	return d.Currency
 }
 
 func (q regularQuestions) choices() []kit.Option {

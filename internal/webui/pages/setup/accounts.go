@@ -117,7 +117,7 @@ func (q accountQuestions) fields(ctx context.Context, m *validate.TypedForm[acco
 		design.SwitchInput(m, widgets.Field{Name: "turned", Label: turned, Hidden: func(t *rx.Track, _ func(string) string) bool { return !kind(t).Turns }},
 			func(d accountDraft) bool { return d.Turned }, func(d *accountDraft, v bool) { d.Turned = v }))
 	if !q.page.CurrencyFixed {
-		out = append(out, currencyField(m, q.page))
+		out = append(out, currencyField(m, q.page, func(d *accountDraft) *string { return &d.Currency }))
 	}
 	return out
 }

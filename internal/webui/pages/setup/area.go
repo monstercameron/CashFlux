@@ -28,7 +28,8 @@ type Area interface {
 	// AddFirstAccount also makes the currency of the draft the one of the household, and week the first
 	// day of its week. It is for as long as Page.CurrencyFixed is not set.
 	AddFirstAccount(ctx context.Context, week setup.WeekStart, draft accounts.Draft) (kernel.Receipt, error)
-	// AddPay and AddBill take the amount above zero. Which way the money goes is in the name.
+	// AddPay and AddBill take the amount above zero. Which way the money goes is in the name. For as
+	// long as Page.CurrencyFixed is not set, the currency of the amount becomes the one of the household.
 	AddPay(ctx context.Context, draft recurring.Draft) (kernel.Receipt, error)
 	AddBill(ctx context.Context, draft recurring.Draft) (kernel.Receipt, error)
 	AddPerson(ctx context.Context, id, name string) (kernel.Receipt, error)

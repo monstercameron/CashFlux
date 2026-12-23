@@ -22,10 +22,10 @@ import (
 // in it: they have to be converted, and that may need a rate. The last word asks to be led back here.
 const mainCurrency = "/settings?view=currencies&open=base&back=setup"
 
-// currencyField asks which currency the household counts in, as a part of its first account. The one
+// currencyField asks which currency the household counts in, as a part of what is entered first. The one
 // of the region is chosen already and is called a guess. The first day of the week comes with it: the
 // field says which one it is, and the settings change it.
-func currencyField(m *validate.TypedForm[accountDraft], page setup.Page) widgets.FormField[accountDraft] {
+func currencyField[T any](m *validate.TypedForm[T], page setup.Page, of func(*T) *string) widgets.FormField[T] {
 	options := make([]kit.Option, len(page.Currencies))
 	for i, code := range page.Currencies {
 		options[i] = kit.Option{Value: code, Label: kit.Msg("web.setup.currency.option", i18n.Str("name", currencyName(code)), i18n.Str("code", code))}
@@ -36,7 +36,7 @@ func currencyField(m *validate.TypedForm[accountDraft], page setup.Page) widgets
 	}
 	return design.ChoiceInput(m, widgets.Field{
 		Name: "currency", Label: kit.Msg("web.setup.currency"), Help: kit.Msg(help + string(page.WeekStart)), Required: true,
-	}, func(d accountDraft) string { return d.Currency }, func(d *accountDraft, v string) { d.Currency = v }, options)
+	}, func(d T) string { return *of(&d) }, func(d *T, v string) { *of(d) = v }, options)
 }
 
 // currencyFixed reports that a save was refused because the currency can only be changed in the

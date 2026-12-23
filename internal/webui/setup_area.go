@@ -6,6 +6,8 @@ import (
 	"context"
 	"slices"
 
+	"github.com/monstercameron/GoWebFrameWerks/web/device"
+
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
@@ -84,9 +86,28 @@ func (a setupArea) AddFirstAccount(ctx context.Context, week setup.WeekStart, dr
 	return a.accounts.Add(ctx, draft)
 }
 
+// settle makes the currency of a first amount the one of the household, as the first account does.
+// Afterwards an amount that belongs to no account has to be in it.
+func (a setupArea) settle(ctx context.Context, draft recurring.Draft) error {
+	page, err := a.API.Page(ctx, setup.View{Languages: device.PreferredLanguages(ctx)})
+	if err != nil {
+		return err
+	}
+	switch {
+	case !page.CurrencyFixed:
+		_, err = a.SetCurrency(ctx, draft.Amount.Currency, page.WeekStart)
+	case draft.AccountID == "" && draft.Amount.Currency != page.Currency:
+		err = refused("currency", setup.ProblemCurrencyFixed)
+	}
+	return err
+}
+
 func (a setupArea) AddPay(ctx context.Context, draft recurring.Draft) (kernel.Receipt, error) {
 	if !draft.Amount.IsPositive() {
 		return kernel.Receipt{}, refused("amount", recurring.ProblemAmount)
+	}
+	if err := a.settle(ctx, draft); err != nil {
+		return kernel.Receipt{}, err
 	}
 	return a.recurring.Add(ctx, draft)
 }
@@ -95,6 +116,9 @@ func (a setupArea) AddPay(ctx context.Context, draft recurring.Draft) (kernel.Re
 func (a setupArea) AddBill(ctx context.Context, draft recurring.Draft) (kernel.Receipt, error) {
 	if !draft.Amount.IsPositive() {
 		return kernel.Receipt{}, refused("amount", recurring.ProblemAmount)
+	}
+	if err := a.settle(ctx, draft); err != nil {
+		return kernel.Receipt{}, err
 	}
 	draft.Amount = draft.Amount.Neg()
 	return a.recurring.Add(ctx, draft)
