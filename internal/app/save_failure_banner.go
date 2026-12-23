@@ -6,6 +6,7 @@ package app
 
 import (
 	"fmt"
+	"sync/atomic"
 	"syscall/js"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
@@ -130,12 +131,75 @@ func staleDatasetBanner() ui.Node {
 	)
 }
 
+type legacyProtectionCheckState struct {
+	key    string
+	reqID  uint64
+	ready  bool
+	needed bool
+}
+
 func retrySaveBanner() ui.Node {
+	_ = state.UseAtom(syncRevAtomID, 0).Get()
 	retry := ui.UseEvent(func() { uistate.RetryPersistFailures() })
 	protect := ui.UseEvent(func() { showAppLockSetup(nil) })
+
+	wsID := activeWorkspaceID()
+	userID := signedInUserID()
+	endpoint := normalizedDatasetServerURL(uistate.LoadPrefs().Normalize().ServerURL)
+	meta := loadSyncMeta(wsID)
+	candidate := !datasetEncryptionActive() && meta.LegacyPlaintext && meta.Owner == userID && meta.Server != "" && endpoint != ""
+	cachedID, hasCachedID := "", false
+	if candidate {
+		cachedID, hasCachedID = cachedDatasetServerID(endpoint)
+	}
+	checkKey := ""
+	if candidate && !hasCachedID {
+		checkKey = fmt.Sprintf("%s|%s|%s|%s", wsID, userID, endpoint, meta.Server)
+	}
+
+	asyncState := ui.UseState(legacyProtectionCheckState{})
+	reqSeqRef := ui.UseRef((*atomic.Uint64)(nil))
+	if reqSeqRef.Get() == nil {
+		reqSeqRef.Set(&atomic.Uint64{})
+	}
+	ui.UseEffect(func() func() {
+		if checkKey == "" {
+			return nil
+		}
+		seq := reqSeqRef.Get()
+		reqID := seq.Add(1)
+		cancelled := false
+		targetKey := checkKey
+		go func() {
+			needed := legacyWorkspaceNeedsProtection() && !datasetEncryptionActive()
+			if cancelled || seq.Load() != reqID {
+				return
+			}
+			asyncState.Set(legacyProtectionCheckState{
+				key:    targetKey,
+				reqID:  reqID,
+				ready:  true,
+				needed: needed,
+			})
+		}()
+		return func() {
+			cancelled = true
+			seq.Add(1)
+		}
+	}, checkKey)
+
+	needsProtection := false
+	if candidate {
+		if hasCachedID {
+			needsProtection = meta.Server == cachedID
+		} else if st := asyncState.Get(); st.ready && st.key == checkKey {
+			needsProtection = st.needed
+		}
+	}
+
 	message, button, testID := "bv6d.unsaved", "bv6d.retry", "retry-unsaved-changes"
 	action := retry
-	if legacyWorkspaceNeedsProtection() && !datasetEncryptionActive() {
+	if needsProtection {
 		message, button, testID = "migration.syncNeeded", "migration.enableLock", "protect-server-copy"
 		action = protect
 	}
