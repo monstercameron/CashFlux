@@ -641,6 +641,7 @@ func newAIService(store *Store, cfg Config) *AIService {
 		Disabled:        cfg.AIProxyDisabled,
 		AllowedModels:   cfg.AIAllowedModels,
 		UpstreamTimeout: cfg.AIUpstreamTimeout,
+		AnswerTimeout:   cfg.AIAnswerTimeout,
 		UpstreamRetries: cfg.AIUpstreamRetries,
 		RequestMaxBytes: cfg.AIRequestMaxBytes,
 		RequestsPerDay:  cfg.AIRequestsPerDay,
