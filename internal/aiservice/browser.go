@@ -21,9 +21,22 @@ func New() *Service {
 				return ai.SendAnswerStreaming(agreed, key, model, messages, 0, "", tools, longest, piece, done, failed)
 			}
 		},
+		file: AskFile,
 		online: func() bool {
 			state := js.Global().Get("navigator").Get("onLine")
 			return state.IsUndefined() || state.Truthy()
 		},
 	}}
+}
+
+// AskFile sends a request about a file, once.
+func AskFile(a Asked, done func(string, ai.Usage), failed func(ai.Failure)) (cancel func()) {
+	switch {
+	case a.Picture != "":
+		return ai.AskAboutPicture(a.Agreed, a.Key, a.Model, a.Instruction, a.Text, a.Picture, a.Options, a.SchemaName, a.Schema, done, failed)
+	case a.File != "":
+		return ai.AskAboutFile(a.Agreed, a.Key, a.Model, a.Instruction, a.Text, a.Name, a.File, a.Options, a.SchemaName, a.Schema, done, failed)
+	}
+	messages := []ai.Message{{Role: ai.RoleSystem, Content: a.Instruction}, {Role: ai.RoleUser, Content: a.Text}}
+	return ai.AskStructured(a.Agreed, a.Key, a.Model, messages, a.Options, a.SchemaName, a.Schema, done, failed)
 }

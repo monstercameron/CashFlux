@@ -24,16 +24,19 @@ type helper struct {
 	err    error
 	got    []Request
 	before func()
+	// What Answer says about the cost.
+	reached      bool
+	tokens, cost int64
 }
 
 func (s *helper) Terms(context.Context, Request) (Terms, error) { return s.terms, nil }
 
-func (s *helper) Send(_ context.Context, r Request) (string, error) {
+func (s *helper) Send(_ context.Context, r Request) (Reply, error) {
 	s.got = append(s.got, r)
 	if s.before != nil {
 		s.before()
 	}
-	return s.answer, s.err
+	return Reply{Text: s.answer, Reached: s.reached, Tokens: s.tokens, Cost: s.cost}, s.err
 }
 
 var picture = []byte("\x89PNG and the rest")
@@ -141,7 +144,10 @@ func TestNothingIsSentThatIsBlockedMeanwhile(t *testing.T) {
 	if _, err := h.s.Read(t.Context(), "photo", File{Name: "receipt.png", MIME: "image/png", Data: picture}); err != nil {
 		t.Fatal(err)
 	}
-	for blocked, code := range map[Blocked]string{BlockedLimit: ProblemLimit, BlockedOffline: ProblemOffline, BlockedKey: ProblemSettings} {
+	for blocked, code := range map[Blocked]string{
+		BlockedLimit: ProblemLimit, BlockedCost: ProblemCost, BlockedPrice: ProblemPrice, BlockedOffline: ProblemOffline, BlockedKey: ProblemSettings,
+		BlockedOff: ProblemSettings, BlockedRefused: ProblemKey,
+	} {
 		s.terms.Blocked = ""
 		agreed := h.offer("photo", AskRead).Agreed
 		s.terms.Blocked = blocked
@@ -159,7 +165,7 @@ func TestAFailedServiceLeavesTheImport(t *testing.T) {
 		t.Fatal(err)
 	}
 	for code, err := range map[string]error{
-		ProblemOffline: ErrOffline, ProblemKey: ErrKey, ProblemLimit: ErrLimit, ProblemCredit: ErrCredit, ProblemBusy: ErrBusy, ProblemSettings: ErrSettings,
+		ProblemOffline: ErrOffline, ProblemKey: ErrKey, ProblemCredit: ErrCredit, ProblemBusy: ErrBusy, ProblemSettings: ErrSettings,
 		ProblemService: errors.New("broken"),
 	} {
 		s.err = err
