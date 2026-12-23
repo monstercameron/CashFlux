@@ -175,7 +175,8 @@ CoverOffer(ctx context.Context, ask CoverAsk) (CoverOffer, error)
 // none does.
 Cover(ctx context.Context, cover Cover) (kernel.Receipt, error)
 // ApplyStandingCovers does the covers that repeat every period and have not been done in the
-// current one. One that cannot be done is reported as a notice and tried again next time.
+// current one. One that cannot be done is reported as a notice and tried again next time. One
+// that somebody undid is not done again by itself in that period. Cover still moves money.
 ApplyStandingCovers(ctx context.Context) (kernel.Receipt, error)
 // StopStandingCover ends a cover that repeats every period. Money already moved stays.
 StopStandingCover(ctx context.Context, id string) (kernel.Receipt, error)

@@ -7,8 +7,6 @@ import (
 	"errors"
 	"maps"
 	"slices"
-	"strings"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/coverformula"
@@ -130,79 +128,6 @@ func coverProblem(err error, name string) error {
 		return err
 	}
 	return problems.Err()
-}
-
-func (s service) ApplyStandingCovers(ctx context.Context) (kernel.Receipt, error) {
-	return s.k.Do(ctx, kernel.Command{Name: "budgets.applyStandingCovers", Needs: kernel.Automatic, Plan: func(tx *kernel.Tx) error {
-		budgets, err := kernel.List(tx, kernel.Budgets)
-		if err != nil {
-			return err
-		}
-		for _, b := range budgets {
-			if b.RecurringCover == nil || len(b.RecurringCover.Sources) == 0 {
-				continue
-			}
-			if err := s.standingCover(tx, b.ID); err != nil {
-				if tx.Context().Err() != nil || errors.Is(err, kernel.ErrStale) {
-					return err
-				}
-				tx.Notify(NoticeStandingCover, b.Name)
-			}
-		}
-		return nil
-	}})
-}
-
-// standingCover does one budget's repeating cover unless its period already had it. An amount from
-// a formula settles the period that has just ended, so the formula sees the final figures.
-func (s service) standingCover(tx *kernel.Tx, id string) error {
-	b, err := kernel.Require(tx, kernel.Budgets, id)
-	if err != nil {
-		return err
-	}
-	in, err := s.view(tx, time.Time{})
-	if err != nil {
-		return err
-	}
-	in.now = dateutil.WallClockUTC(in.now)
-	if strings.TrimSpace(b.RecurringCover.AmountFormula) != "" {
-		in.now = in.start(b.Period).Add(-time.Nanosecond)
-		in.day = dateutil.DayStart(in.now)
-	}
-	key := in.start(b.Period).Format(time.DateOnly)
-	if b.RecurringCover.LastAppliedPeriod == key {
-		return nil
-	}
-	formulas, err := in.formulas(tx)
-	if err != nil {
-		return err
-	}
-	budgets, err := kernel.List(tx, kernel.Budgets)
-	if err != nil {
-		return err
-	}
-	shares, err := budgeting.StandingCoverShares(b, budgets, formulas.ViewInput(), formulas)
-	if err != nil {
-		return err
-	}
-	writes, err := budgeting.PlanCover(budgets, []budgeting.CoverRequest{{DestinationID: id, Shares: shares}}, formulas.ViewInput())
-	if err != nil {
-		return err
-	}
-	if !slices.ContainsFunc(writes, func(w domain.Budget) bool { return w.ID == id }) {
-		writes = append(writes, b)
-	}
-	for _, write := range writes {
-		if write.ID == id {
-			cover := *write.RecurringCover
-			cover.LastAppliedPeriod = key
-			write.RecurringCover = &cover
-		}
-		if err := kernel.Put(tx, kernel.Budgets, write); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // formulas gives cover formulas the household's figures for the month of the day.

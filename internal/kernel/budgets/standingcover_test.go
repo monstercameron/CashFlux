@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: MIT
+
+package budgets_test
+
+import (
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// coveredHousehold is household with a cover that repeats, from fun to dining.
+func coveredHousehold(t *testing.T, cover domain.RecurringCover) (*kerneltest.Fixture, budgets.API) {
+	t.Helper()
+	f, api := household(t)
+	cover.Sources = []domain.CoverShare{{BudgetID: "fun-budget", Weight: 1}}
+	setCover(t, f, "dining-budget", cover)
+	return f, api
+}
+
+// setCover gives a budget a cover with a command, so that the history knows of it. It refuses to undo a
+// change to a record that is not as the change before it left it.
+func setCover(t *testing.T, f *kerneltest.Fixture, id string, cover domain.RecurringCover) {
+	t.Helper()
+	b := stored(t, f, id)
+	b.RecurringCover = &cover
+	if _, err := f.Do(t.Context(), kernel.Command{Name: "test.cover", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.Put(tx, kernel.Budgets, b)
+	}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// open does the covers that are due, as the app does when it starts.
+func open(t *testing.T, api budgets.API) kernel.Receipt {
+	t.Helper()
+	receipt, err := api.ApplyStandingCovers(t.Context())
+	if err != nil || len(receipt.Notices) != 0 {
+		t.Fatalf("got %+v, %v", receipt.Notices, err)
+	}
+	return receipt
+}
+
+func reverse(t *testing.T, f *kerneltest.Fixture, entryID string) {
+	t.Helper()
+	agree := func(*kernel.Tx, kernel.Reversal) error { return nil }
+	if _, err := f.Reverse(t.Context(), entryID, agree); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// What somebody undid is not done again by itself in that period: neither after the message nor after
+// the history, neither for an amount nor for a formula, which settles the month before (#779).
+func TestAnUndoneStandingCoverStaysUndone(t *testing.T) {
+	undo := map[string]func(*testing.T, *kerneltest.Fixture, kernel.Receipt){
+		"message": func(t *testing.T, f *kerneltest.Fixture, done kernel.Receipt) {
+			if _, err := f.Undo(t.Context(), done); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"history": func(t *testing.T, f *kerneltest.Fixture, done kernel.Receipt) { reverse(t, f, done.EntryID) },
+	}
+	for name, cover := range map[string]domain.RecurringCover{"amount": {AmountMinor: 5000}, "formula": {AmountFormula: "50"}} {
+		for way, undo := range undo {
+			t.Run(name+" "+way, func(t *testing.T) {
+				f, api := coveredHousehold(t, cover)
+				before := kerneltest.All(t, f, kernel.Budgets)
+				done := open(t, api)
+				if !done.Changed() {
+					t.Fatal("the cover was not done")
+				}
+				undo(t, f, done)
+				for _, day := range []int{19, 20, 31} {
+					f.Clock.Set(time.Date(2026, time.March, day, 23, 0, 0, 0, time.UTC))
+					if open(t, api).Changed() {
+						t.Fatalf("done again on March %d", day)
+					}
+				}
+				if after := kerneltest.All(t, f, kernel.Budgets); !reflect.DeepEqual(after, before) {
+					t.Errorf("the budgets are %+v, want %+v", after, before)
+				}
+
+				// By hand it still works, and the next month has its cover.
+				move := budgets.Move{ToID: "dining-budget", Stamp: stamps(t, api)["dining-budget"], From: map[string]money.Money{"fun-budget": usd(1000)}}
+				if _, err := api.Cover(t.Context(), budgets.Cover{Moves: []budgets.Move{move}}); err != nil {
+					t.Fatal(err)
+				}
+				f.Clock.Set(time.Date(2026, time.April, 1, 0, 30, 0, 0, time.UTC))
+				if !open(t, api).Changed() {
+					t.Error("April has no cover")
+				}
+				if open(t, api).Changed() {
+					t.Error("April has two covers")
+				}
+			})
+		}
+	}
+}
+
+// Putting a cover back and taking it back again leaves it as somebody last wanted it.
+func TestAStandingCoverThatWasPutBack(t *testing.T) {
+	f, api := coveredHousehold(t, domain.RecurringCover{AmountMinor: 5000})
+	before := limits(t, f, time.March)
+	done := open(t, api)
+	with := limits(t, f, time.March)
+	for _, want := range []map[string]int64{before, with, before} {
+		reverse(t, f, done.EntryID)
+		if open(t, api).Changed() {
+			t.Error("the cover was done again")
+		}
+		check(t, limits(t, f, time.March), want)
+	}
+}
+
+// A budget that only gave money has a cover of its own, which has nothing to do with the undone one.
+func TestAnUndoneStandingCoverStopsNoOther(t *testing.T) {
+	f, api := coveredHousehold(t, domain.RecurringCover{AmountMinor: 5000})
+	done := open(t, api)
+	reverse(t, f, done.EntryID)
+	setCover(t, f, "fun-budget", domain.RecurringCover{AmountMinor: 2000, Sources: []domain.CoverShare{{BudgetID: "groceries-budget", Weight: 1}}})
+	if !open(t, api).Changed() {
+		t.Error("the other cover was not done")
+	}
+	check(t, limits(t, f, time.March), map[string]int64{"groceries-budget": 38000, "dining-budget": 20000, "fun-budget": 12000})
+}
+
+// The cover of March was taken back, and the budget changes to weeks within March. The week it changes
+// in belongs to that March, as it does for a cover that stands. The next week has its cover.
+func TestAnUndoneStandingCoverSurvivesAChangeOfPeriod(t *testing.T) {
+	f, api := household(t)
+	f.Clock.Set(time.Date(2026, time.March, 2, 12, 0, 0, 0, time.UTC)) // before the first entry of March
+	savePrefs(t, f, `{"weekStart":"monday"}`)
+	setCover(t, f, "dining-budget", domain.RecurringCover{AmountMinor: 5000, Sources: []domain.CoverShare{{BudgetID: "fun-budget", Weight: 1}}})
+	reverse(t, f, open(t, api).EntryID)
+	f.Clock.Set(time.Date(2026, time.March, 18, 12, 0, 0, 0, time.UTC))
+	setPeriod(t, api, "dining-budget", budgets.Weekly)
+	for _, day := range []int{18, 22} {
+		f.Clock.Set(time.Date(2026, time.March, day, 12, 0, 0, 0, time.UTC))
+		if open(t, api).Changed() {
+			t.Errorf("March %d: the cover was done again", day)
+		}
+	}
+	f.Clock.Set(time.Date(2026, time.March, 23, 12, 0, 0, 0, time.UTC))
+	if !open(t, api).Changed() {
+		t.Error("the next week has no cover")
+	}
+}
+
+// A clock that was years ahead when somebody undid a cover does not stop it until then.
+func TestAnUndoneStandingCoverWithAWrongClock(t *testing.T) {
+	f, api := coveredHousehold(t, domain.RecurringCover{AmountMinor: 5000})
+	f.Clock.Set(time.Date(2030, time.March, 2, 12, 0, 0, 0, time.UTC))
+	reverse(t, f, open(t, api).EntryID)
+	f.Clock.Set(kerneltest.Now)
+	if !open(t, api).Changed() {
+		t.Error("the cover waits for a day that the clock once showed by mistake")
+	}
+}
+
+// The history is read when a cover is due. One that cannot be read stops the covers and says so.
+func TestStandingCoversWithAHistoryThatCannotBeRead(t *testing.T) {
+	f, api := coveredHousehold(t, domain.RecurringCover{AmountMinor: 5000})
+	f.Store.Write(t, kernel.History.Table(), "broken", `{"At":5}`)
+	f.Unreadable("a damaged entry of the history")
+	receipt, err := api.ApplyStandingCovers(t.Context())
+	if err != nil || receipt.Changed() || len(receipt.Notices) != 1 || receipt.Notices[0].Code != budgets.NoticeStandingCover {
+		t.Errorf("got %+v, %v", receipt, err)
+	}
+}
