@@ -109,6 +109,20 @@ func already(row goals.Row) []design.Sentence {
 	return []design.Sentence{design.Say("web.goals.open.already", amountPart("bills", row.Bills), design.Word("debt", row.Pays.Name))}
 }
 
+// billsAlone reports that only bills are known to pay for a goal, and that they get it to its end.
+func billsAlone(row goals.Row) bool {
+	return row.Pays != nil && row.Bills != nil && row.Monthly == nil && !row.Finish.IsZero()
+}
+
+// byBills is already for the drawer of a goal. When nothing else is planned for the goal, it also says in
+// which month the bills have paid the debt off.
+func byBills(row goals.Row) []design.Sentence {
+	if !billsAlone(row) {
+		return already(row)
+	}
+	return []design.Sentence{design.Say("web.goals.open.bills", amountPart("bills", row.Bills), design.Word("debt", row.Pays.Name), design.Word("month", monthOf(row.Finish)))}
+}
+
 // owed is the debt that a goal pays off, with the way there.
 func owed(ctx context.Context, now rx.Getter[goals.Goal]) h.Node {
 	return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.goals.debt"), Plain: true, Rows: func(t *rx.Track) []design.Row {

@@ -52,7 +52,7 @@ func (p *page) stands(ctx context.Context, g goals.Goal) []design.Sentence {
 	case g.Later != nil:
 		out = append(out, say(usedOr(g)))
 	}
-	out = append(out, already(g.Row)...)
+	out = append(out, byBills(g.Row)...)
 	if g.Form.Growth != nil && g.Pays == nil && !g.Finish.IsZero() {
 		out = append(out, design.Say("web.goals.open.growth", design.Word("percent", design.Percent(*g.Form.Growth))))
 		out = append(out, flat(g.Flat)...)
@@ -113,6 +113,8 @@ func next(g goals.Goal) string {
 		return ""
 	case g.Measure != goals.Money:
 		return "by"
+	case billsAlone(g.Row):
+		return "" // byBills says it
 	case g.Monthly == nil:
 		return "noPlan"
 	case g.Standing == goals.OnTrack:

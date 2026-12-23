@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/goals"
@@ -166,6 +167,64 @@ func TestWhatBillsBringToADebt(t *testing.T) {
 		under := s.QueryAll(`[data-way="japan"]`)
 		return len(under) == 1 && strings.Contains(under[0].Text(), already)
 	})
+}
+
+// Nobody said what the goal gets or by when, and a bill of $480 pays the $4,000 off in nine payments (#780).
+func TestAGoalThatOnlyBillsPay(t *testing.T) {
+	const (
+		noPlan = "Say what it gets each month to see when it is reached."
+		never  = "No end in sight"
+		bills  = "Bills pay $480 a month towards Car Loan, so it is reached in September 2027."
+	)
+	first := day(2027, 1, 1)
+	last := first.AddDate(0, 9-1, 0)
+	for name, c := range map[string]struct {
+		change      func(*goals.Row)
+		says, lacks []string
+		end         string
+	}{
+		"a bill": {func(*goals.Row) {}, []string{"$0 of $4,000 is paid off.", bills}, []string{noPlan, "already"}, "Sep 2027"},
+		"paused": {func(r *goals.Row) {
+			r.Standing, r.Reading = goals.Paused, goals.Reading{Kind: goals.ReadsUntil, Day: day(2027, 5, 1)}
+		},
+			[]string{"It is paused until", bills}, []string{noPlan}, "Sep 2027"},
+		"no bill": {func(r *goals.Row) { r.Bills, r.Finish = nil, time.Time{} }, []string{noPlan}, []string{"Bills pay"}, never},
+	} {
+		t.Run(name, func(t *testing.T) {
+			owes := func(r *goals.Row) {
+				r.Pays, r.Bills, r.Monthly, r.Later, r.Used, r.Flat = &carLoan, pointer(usd(480_00)), nil, nil, nil, nil
+				r.Have, r.Target, r.Percent = pointer(usd(0)), pointer(usd(4_000_00)), 0
+				r.Day, r.Standing, r.Finish = time.Time{}, goals.NoDay, last
+				r.Reading = goals.Reading{Kind: goals.ReadsToGo, Amount: usd(4_000_00)}
+				c.change(r)
+			}
+			s := open(t, "/goals?open=japan", func(f *fake) {
+				f.edit = func(p *goals.Page) {
+					for _, group := range p.Groups {
+						for i := range group.Rows {
+							if group.Rows[i].ID == "japan" {
+								owes(&group.Rows[i])
+							}
+						}
+					}
+				}
+				f.editGoal = func(g *goals.Goal) {
+					owes(&g.Row)
+					g.Left, g.PausedUntil, g.Concern = g.Target, day(2027, 5, 1), nil // only a paused goal tells the day
+				}
+			})
+			s.drawerSays(c.says...)
+			for _, wrong := range c.lacks {
+				if strings.Contains(s.drawer(), wrong) {
+					t.Errorf("the drawer says %q", wrong)
+				}
+			}
+			way := s.QueryAll(`[data-way="japan"]`)
+			if len(way) != 1 || !strings.Contains(way[0].Text(), c.end) || c.end != never && strings.Contains(way[0].Text(), never) {
+				t.Errorf("its way does not end with %q", c.end)
+			}
+		})
+	}
 }
 
 func TestDebtsInTheMonth(t *testing.T) {
