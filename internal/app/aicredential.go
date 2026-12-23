@@ -184,6 +184,7 @@ func hydrateDeviceAIKey() {
 	if app == nil {
 		return
 	}
+	go func() { _ = uistate.MigrateWebSearchKey() }()
 	data := strings.TrimSpace(browserstore.GetString(aiCredentialStoreKey))
 	if data != "" {
 		record, err := aicred.Parse([]byte(data))

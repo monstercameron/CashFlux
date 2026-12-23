@@ -199,3 +199,11 @@ func DatasetFromFile(data, here []byte) ([]byte, error) {
 	keepOwnOf(&ds, now)
 	return store.Export(ds)
 }
+
+// omitTransient removes transient ShouldNotPersist secrets (such as a legacy
+// web-search key or session tokens) while keeping the device's own connection
+// and AI service address needed to reopen the household locally.
+func omitTransient(ds *store.Dataset) {
+	maps.DeleteFunc(ds.KV, func(name, _ string) bool { return atrest.Classify(name) == atrest.ShouldNotPersist })
+	maps.DeleteFunc(ds.SettingsKV, func(name, _ string) bool { return atrest.Classify(name) == atrest.ShouldNotPersist })
+}
