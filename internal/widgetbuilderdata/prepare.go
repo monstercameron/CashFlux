@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/nwchange"
@@ -145,9 +146,13 @@ func Prepare(snapshot Snapshot) (Prepared, error) {
 
 	goalRows := make([]cardgraph.Row, 0, len(snapshot.Goals))
 	for _, goal := range snapshot.Goals {
+		saved := goal.CurrentAmount
+		if cov, err := goals.EvaluateCoverage(goal, rates); err == nil {
+			saved = cov.Covered
+		}
 		goalRows = append(goalRows, cardgraph.Row{
 			"name": cardgraph.Text(goal.Name), "target": cardgraph.Num(major(goal.TargetAmount)),
-			"saved": cardgraph.Num(major(goal.CurrentAmount)),
+			"saved": cardgraph.Num(major(saved)),
 		})
 	}
 	datasets["goals"] = cardgraph.Collection{

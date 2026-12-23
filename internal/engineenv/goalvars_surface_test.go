@@ -131,6 +131,45 @@ func TestEarmarkSurface(t *testing.T) {
 	}
 }
 
+func TestGoalProgressAndDoneIncludeSetAside(t *testing.T) {
+	now := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
+	usd := func(minor int64) money.Money { return money.New(minor, "USD") }
+	goals := []domain.Goal{
+		// Partially funded via CurrentAmount ($3,200) + Allocations ($5,000) = $8,200 / $12,000 (68%).
+		{ID: "g1", Name: "Baby fund", TargetAmount: usd(1_200_000), CurrentAmount: usd(320_000),
+			Allocations: []domain.GoalAllocation{{AccountID: "hysa", Amount: usd(300_000)}, {AccountID: "chk", Amount: usd(200_000)}}},
+		// Fully funded via Allocations only ($2,000 / $2,000 = 100%, done = 1).
+		{ID: "g2", Name: "Rainy day", TargetAmount: usd(200_000), CurrentAmount: usd(0),
+			Allocations: []domain.GoalAllocation{{AccountID: "hysa", Amount: usd(200_000)}}},
+		// Allocation in an unrated currency: progress and done must be omitted rather than falsely 0.
+		{ID: "g3", Name: "Abroad", TargetAmount: usd(100_000), CurrentAmount: usd(0),
+			Allocations: []domain.GoalAllocation{{AccountID: "fx", Amount: money.New(50_000, "CHF")}}},
+	}
+	vars := Vars(Data{Goals: goals, Rates: currency.Rates{Base: "USD"}, Now: now})
+
+	want := map[string]float64{
+		"goal_baby_fund_progress": 68,
+		"goal_baby_fund_done":     0,
+		"goal_baby_fund_saved":    3200,
+		"goal_baby_fund_coverage": 8200,
+		"goal_rainy_day_progress": 100,
+		"goal_rainy_day_done":     1,
+		"goal_rainy_day_coverage": 2000,
+	}
+	for name, exp := range want {
+		if got, ok := vars[name]; !ok {
+			t.Errorf("missing %q", name)
+		} else if got != exp {
+			t.Errorf("%s = %v, want %v", name, got, exp)
+		}
+	}
+	for _, name := range []string{"goal_abroad_progress", "goal_abroad_done"} {
+		if got, ok := vars[name]; ok {
+			t.Errorf("%s = %v, want omitted when allocation FX rate is missing", name, got)
+		}
+	}
+}
+
 func TestGoalVarBasesCollision(t *testing.T) {
 	goals := []domain.Goal{{ID: "g1", Name: "House"}, {ID: "g2", Name: "House"}}
 	bases := GoalVarBases(goals)

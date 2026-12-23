@@ -96,6 +96,30 @@ func TestPreparePreservesBuilderDatasetContract(t *testing.T) {
 	}
 }
 
+func TestPrepareGoalsSavedIncludesSetAside(t *testing.T) {
+	now := time.Date(2026, 10, 12, 9, 0, 0, 0, time.UTC)
+	prepared, err := Prepare(Snapshot{
+		At: now, BaseCurrency: "USD",
+		Goals: []domain.Goal{
+			{
+				ID: "baby", Name: "Baby fund", TargetAmount: money.New(1_200_000, "USD"), CurrentAmount: money.New(320_000, "USD"),
+				Allocations: []domain.GoalAllocation{{AccountID: "hysa", Amount: money.New(300_000, "USD")}, {AccountID: "chk", Amount: money.New(200_000, "USD")}},
+			},
+			{
+				ID: "rainy", Name: "Rainy day", TargetAmount: money.New(100_000, "USD"), CurrentAmount: money.New(0, "USD"),
+				Allocations: []domain.GoalAllocation{{AccountID: "hysa", Amount: money.New(40_000, "USD")}},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	rows := prepared.Datasets["goals"].Rows
+	if len(rows) != 2 || rows[0]["saved"].Num != 8200 || rows[1]["saved"].Num != 400 {
+		t.Fatalf("goals dataset saved = %+v, want 8200 and 400", rows)
+	}
+}
+
 func TestPrepareUsesDefaultBaseCurrencyAndPreservesUnavailableDerivedSources(t *testing.T) {
 	base := Snapshot{
 		At:       time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC),

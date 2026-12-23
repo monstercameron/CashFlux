@@ -205,3 +205,26 @@ func TestARowNamesWhatItsFigureLeavesOut(t *testing.T) {
 		t.Errorf("the row of the costs leaves out %v", row.Missing)
 	}
 }
+
+func TestGoalsListCountsMoneySetAside(t *testing.T) {
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Goals,
+		domain.Goal{
+			ID: "baby", Name: "Baby fund", TargetAmount: usd(1_200_000), CurrentAmount: usd(320_000),
+			Allocations: []domain.GoalAllocation{{AccountID: "bank", Amount: usd(500_000)}},
+		},
+		domain.Goal{
+			ID: "rainy", Name: "Rainy day", TargetAmount: usd(100_000), CurrentAmount: usd(0),
+			Allocations: []domain.GoalAllocation{{AccountID: "bank", Amount: usd(40_000)}},
+		},
+		domain.Goal{
+			ID: "pass", Name: "Renew passport", Kind: domain.GoalKindMilestone, DoneAt: day(time.March, 1),
+		},
+	)
+	got := text(h.show(t, list(studio.List{Of: studio.Goals})))
+	for _, want := range []string{"Baby fund 8200.00 of 12000.00 68%", "Rainy day 400.00 of 1000.00 40%", "Renew passport"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("goals list = %q, want %q", got, want)
+		}
+	}
+}
