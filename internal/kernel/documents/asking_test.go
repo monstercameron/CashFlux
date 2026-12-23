@@ -83,7 +83,7 @@ func TestAPictureIsSentOnlyAfterAgreeing(t *testing.T) {
 		t.Error("it was sent twice")
 	}
 	r := h.review("photo")
-	if r.Unread || r.Receipt.Total.Amount != 4_50 || r.Receipt.Rest.Amount != 1_30 || r.Receipt.Lines[0].Category != "Food" || r.Receipt.Lines[1].Amount.Amount != 0 {
+	if r.Unread || r.Receipt.Total.Amount != 4_50 || r.Receipt.Rest.Amount != 1_30 || r.Receipt.Lines[0].Category != "" || r.Receipt.Lines[0].ProposedCategory != "Food" || r.Receipt.Lines[1].Amount.Amount != 0 {
 		t.Errorf("got %+v", r.Receipt)
 	}
 	_, err = h.s.Offer(t.Context(), "photo", AskRead) // It is read.
@@ -217,7 +217,7 @@ func TestAStatementThatAServiceRead(t *testing.T) {
 		r.Check.Start.Amount != 100_00 || r.Check.End.Amount != 140_00 {
 		t.Fatalf("got %+v, %+v", r.Counts, r.Check)
 	}
-	if r.Lines.New[0].Category != "Food" || r.Sums.Before.Amount != 0 || r.Sums.After.Amount != 40_00 || !r.Sums.Owed {
+	if r.Lines.New[0].Category != "" || r.Lines.New[0].ProposedCategory != "Food" || r.Sums.Before.Amount != 0 || r.Sums.After.Amount != 40_00 || !r.Sums.Owed {
 		t.Errorf("got %+v, %+v", r.Lines.New[0], r.Sums)
 	}
 	h.add("scan")
@@ -316,7 +316,7 @@ func TestCategoriesAreAskedForWithoutAmounts(t *testing.T) {
 		t.Errorf("sent %s", sent)
 	}
 	r := h.review("june")
-	if r.NoCategory != 1 || r.Lines.New[0].Category != "Food" || r.Lines.New[1].Category != "Food" {
+	if r.NoCategory != 3 || r.Lines.New[0].Category != "" || r.Lines.New[0].ProposedCategory != "Food" || r.Lines.New[1].Category != "" || r.Lines.New[1].ProposedCategory != "Food" {
 		t.Errorf("got %+v", r.Lines.New)
 	}
 	s.answer = "no"

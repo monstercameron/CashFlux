@@ -142,12 +142,23 @@ func (r *review) group(ctx context.Context, now documents.Review, id string, lin
 func (r *review) lineRow(ctx context.Context, now documents.Review, line documents.Line) design.Row {
 	out := lineRow(ctx, line, now.Today)
 	out.Href = "?" + lineKey + "=" + url.QueryEscape(line.ID)
-	if line.State == documents.StateLeft && now.CanEdit {
+	switch {
+	case line.State == documents.StateLeft && now.CanEdit:
 		out.Actions = []widgets.Action{{ID: "again", Label: kit.Msg("web.documents.do.again"), Variant: kit.Ghost, OnClick: func() {
 			r.decide(ctx, documents.Decision{Kind: documents.Again}, nil, line.ID)
 		}}}
+	case line.State == documents.StateNew && line.ProposedCategoryID != "" && now.CanEdit:
+		out.Actions = []widgets.Action{{ID: "accept", Label: kit.Msg("web.documents.do.accept"), Variant: kit.Ghost, OnClick: func() {
+			r.acceptProposal(ctx, line.ID, line.ProposedCategoryID)
+		}}}
 	}
 	return out
+}
+
+func (r *review) acceptProposal(ctx context.Context, lineID, categoryID string) {
+	r.run(ctx, kit.Msg("web.documents.did.save"), func(ctx context.Context) (kernel.Receipt, error) {
+		return r.area.Categorize(ctx, r.id, categoryID, lineID)
+	}, nil)
 }
 
 // decide gives an answer for lines. then runs once it is saved.

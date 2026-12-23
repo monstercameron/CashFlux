@@ -317,3 +317,39 @@ func TestAnImportThatIsGone(t *testing.T) {
 	shows(open(t, &fake{}, "/documents?review=nothing"), "All imports")
 	shows(open(t, &fake{}, "/documents?open=nothing"), "Close")
 }
+
+// An AI-proposed category is shown as a suggestion and can be accepted by a person who may edit.
+func TestProposedCategoryShowsSuggestionAndAccept(t *testing.T) {
+	var wantName string
+	api := &fake{
+		review: func(r documents.Review) documents.Review {
+			if len(r.Lines.New) > 0 && len(r.Categories) > 0 {
+				cat := r.Categories[0]
+				wantName = cat.Name
+				if r.Lines.New[0].CategoryID != cat.ID {
+					r.Lines.New[0].CategoryID, r.Lines.New[0].Category = "", ""
+					r.Lines.New[0].ProposedCategoryID, r.Lines.New[0].ProposedCategory = cat.ID, cat.Name
+				}
+			}
+			return r
+		},
+	}
+	s := open(t, api, "/documents?review=june")
+	shows(s, "Suggested: "+wantName, "Accept")
+	s.Press("button", "Accept")
+	shows(s, "Saved")
+
+	viewer := open(t, &fake{
+		review: func(r documents.Review) documents.Review {
+			r.CanEdit = false
+			if len(r.Lines.New) > 0 && len(r.Categories) > 0 {
+				cat := r.Categories[0]
+				r.Lines.New[0].CategoryID, r.Lines.New[0].Category = "", ""
+				r.Lines.New[0].ProposedCategoryID, r.Lines.New[0].ProposedCategory = cat.ID, cat.Name
+			}
+			return r
+		},
+	}, "/documents?review=june")
+	shows(viewer, "Suggested: "+wantName)
+	hides(viewer, "Accept")
+}

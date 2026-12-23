@@ -228,6 +228,11 @@ func (c compared) line(v verdict) Line {
 	switch v.state {
 	case StateNew:
 		out.CategoryID = v.plan.CategoryID
+		if out.CategoryID == "" && v.line.ProposedID != "" {
+			if cat, ok := c.world.category[v.line.ProposedID]; ok {
+				out.ProposedCategoryID, out.ProposedCategory = cat.ID, cat.Name
+			}
+		}
 	case StateHere:
 		out.TransactionID, out.CategoryID = v.id, c.world.byID[v.id].CategoryID
 	}

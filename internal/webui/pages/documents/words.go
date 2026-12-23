@@ -27,6 +27,8 @@ func lineRow(ctx context.Context, line documents.Line, today time.Time) design.R
 		out.Note, out.NoteTone = doubtText(ctx, line), design.Watch
 	case line.Category != "":
 		out.Facts = append(out.Facts, design.Fact{Text: line.Category})
+	case line.ProposedCategory != "":
+		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.documents.line.proposed", i18n.Str("category", line.ProposedCategory))})
 	case line.State == documents.StateNew:
 		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.documents.line.noCategory")})
 	}

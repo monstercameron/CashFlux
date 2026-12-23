@@ -361,6 +361,9 @@ type Line struct {
 	Currency string // only for UnreadableCurrency
 	// CategoryID may be empty: a line without a category holds nothing up.
 	CategoryID, Category string
+	// ProposedCategoryID and ProposedCategory name a category an AI service proposed and nobody has
+	// accepted yet. A proposal is never booked until a person accepts or chooses it.
+	ProposedCategoryID, ProposedCategory string
 	// FromAccountID is the account that paid when the line is a payment to a card or loan.
 	FromAccountID string
 	State         State
@@ -437,9 +440,10 @@ type ReceiptSheet struct {
 
 // ReceiptLine is one line of a receipt. Its amount is above zero for something bought.
 type ReceiptLine struct {
-	ID, Text             string
-	CategoryID, Category string
-	Amount               money.Money
+	ID, Text                             string
+	CategoryID, Category                 string
+	ProposedCategoryID, ProposedCategory string
+	Amount                               money.Money
 }
 
 // Details is an import that was added.
