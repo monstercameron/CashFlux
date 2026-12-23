@@ -199,7 +199,7 @@ func TestResettingTheSampleKeepsTheCopy(t *testing.T) {
 	if len(all) != 1 || all[0].Label != uistate.T("replace.beforeSample") {
 		t.Fatalf("copies: %+v", all)
 	}
-	if !uistate.RestoreCheckpoint(all[0].ID) {
+	if _, ok := uistate.RestoreCheckpoint(all[0].ID); !ok {
 		t.Fatal("the copy cannot be restored")
 	}
 	if row, found, err := fixture.app.Store().GetTransaction(fixture.row.ID); err != nil || !found || row.Desc != fixture.row.Desc {

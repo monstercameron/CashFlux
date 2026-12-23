@@ -2046,7 +2046,7 @@ func importSQLiteFile(onChange func(), notify func(string, bool)) {
 		go func() {
 			dataset, err := store.ImportSQLiteFile(data)
 			if err != nil {
-				notify(uistate.T("settings.importSQLiteErr", err.Error()), true)
+				notify(uistate.ReplaceFailure(err, uistate.T("settings.importSQLiteErr", err.Error())), true)
 				return
 			}
 			if appstate.Default != app || activeWorkspaceID() != workspace || tabSuperseded() {
@@ -2080,7 +2080,7 @@ func importSQLiteFile(onChange func(), notify func(string, bool)) {
 						}
 						replaceHousehold(uistate.T("replace.beforeImport"), func(copied bool) {
 							if err := app.ImportSQLite(data); err != nil {
-								notify(uistate.T("settings.importSQLiteErr", err.Error()), true)
+								notify(uistate.ReplaceFailure(err, uistate.T("settings.importSQLiteErr", err.Error())), true)
 								return
 							}
 							// A real import means the user is no longer on sample data (L6).
@@ -2177,7 +2177,7 @@ func importJSON(onChange func(), notify func(string, bool)) {
 			return
 		}
 		if err := checkHouseholdFile(data); err != nil {
-			notify(uistate.T("settings.importErr", err.Error()), true)
+			notify(uistate.ReplaceFailure(err, uistate.T("settings.importErr", err.Error())), true)
 			return
 		}
 		// C295: confirm before overwriting all current data.
@@ -2190,11 +2190,11 @@ func importJSON(onChange func(), notify func(string, bool)) {
 					return
 				}
 				replaceHousehold(uistate.T("replace.beforeImport"), func(copied bool) {
-					// ImportJSONWithBlobs moves embedded artifact image bytes
+					// ImportFile moves embedded artifact image bytes
 					// into IndexedDB so the autosave doesn't write them back to
 					// localStorage (C294 — blob-complete round-trip on import).
-					if err := app.ImportJSONWithBlobs(data); err != nil {
-						notify(uistate.T("settings.importErr", err.Error()), true)
+					if err := app.ImportFile(data); err != nil {
+						notify(uistate.ReplaceFailure(err, uistate.T("settings.importErr", err.Error())), true)
 						return
 					}
 					// A real import means the user is no longer on sample data (L6).
@@ -2216,7 +2216,7 @@ func loadSample(onChange func(), notify func(string, bool)) {
 	}
 	load := func(copied bool) {
 		if err := app.LoadSample(); err != nil {
-			notify(uistate.T("settings.loadSampleErr", err.Error()), true)
+			notify(uistate.ReplaceFailure(err, uistate.T("settings.loadSampleErr", err.Error())), true)
 			return
 		}
 		onChange()
@@ -2253,7 +2253,7 @@ func resetSampleData(notify func(string, bool)) {
 		}
 		replaceHousehold(uistate.T("replace.beforeSample"), func(bool) {
 			if err := app.LoadSample(); err != nil {
-				notify(uistate.T("settings.loadSampleErr", err.Error()), true)
+				notify(uistate.ReplaceFailure(err, uistate.T("settings.loadSampleErr", err.Error())), true)
 				return
 			}
 			auditview.Feed.Clear()

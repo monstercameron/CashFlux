@@ -19,6 +19,10 @@ func replaceHousehold(label string, replace func(copied bool)) {
 	if app == nil {
 		return
 	}
+	if !uistate.CanEdit() {
+		uistate.PostNotice(uistate.T("replace.viewing"), true)
+		return
+	}
 	if householdEmpty() {
 		replace(false)
 		return

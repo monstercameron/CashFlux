@@ -164,7 +164,7 @@ func applyBackup(env backup.Envelope) {
 	r := env.Registry()
 	datasets, err := connectedDatasets(env, r)
 	if err != nil {
-		paletteNotify(uistate.T("backup.restoreErr"), true)
+		paletteNotify(uistate.ReplaceFailure(err, uistate.T("backup.restoreErr")), true)
 		return
 	}
 	if len(r.Workspaces) > 0 {
@@ -211,6 +211,9 @@ func connectedDatasets(env backup.Envelope, r workspace.Registry) ([]string, err
 			here = open
 		default:
 			here = []byte(loadBlob(r.Workspaces[i].ID)[datasetStoreKey])
+		}
+		if err := uistate.MayReplace(here, []byte(saved)); err != nil {
+			return nil, err
 		}
 		data, err := appstate.DatasetFromFile([]byte(saved), here)
 		if err != nil {
