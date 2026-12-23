@@ -110,17 +110,37 @@ func (s *service) Rename(ctx context.Context, fileID, name string, stamp kernel.
 }
 
 func (s *service) Attach(ctx context.Context, fileID string, to Target) (kernel.Receipt, error) {
-	return s.change(ctx, "attach", fileID, func(tx *kernel.Tx, b *book, file domain.Artifact) error {
+	return s.AttachAll(ctx, []string{fileID}, to)
+}
+
+func (s *service) AttachAll(ctx context.Context, fileIDs []string, to Target) (kernel.Receipt, error) {
+	return s.k.Do(ctx, kernel.Command{Name: "artifacts.attach", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		b, err := s.book(tx)
+		if err != nil {
+			return err
+		}
+		files := make([]domain.Artifact, len(fileIDs))
+		for i, id := range fileIDs {
+			if files[i], err = b.require(tx, id); err != nil {
+				return err
+			}
+		}
 		return b.onTarget(tx, to, func(t *domain.Transaction) {
-			if !slices.ContainsFunc(t.Attachments, func(a domain.AttachmentRef) bool { return a.ArtifactID == fileID }) {
-				t.Attachments = append(slices.Clone(t.Attachments), domain.AttachmentRef{ArtifactID: fileID, Name: file.Name, Kind: file.Kind, MIME: file.MIME})
+			t.Attachments = slices.Clone(t.Attachments)
+			for _, file := range files {
+				if !slices.ContainsFunc(t.Attachments, func(a domain.AttachmentRef) bool { return a.ArtifactID == file.ID }) {
+					t.Attachments = append(t.Attachments, domain.AttachmentRef{ArtifactID: file.ID, Name: file.Name, Kind: file.Kind, MIME: file.MIME})
+				}
 			}
 		}, func(a *domain.Account) {
-			if !slices.ContainsFunc(a.DocRefs, func(ref domain.AccountDocRef) bool { return ref.ArtifactID == fileID }) {
-				a.DocRefs = append(slices.Clone(a.DocRefs), domain.AccountDocRef{ArtifactID: fileID, AttachedAt: tx.Now()})
+			a.DocRefs = slices.Clone(a.DocRefs)
+			for _, file := range files {
+				if !slices.ContainsFunc(a.DocRefs, func(ref domain.AccountDocRef) bool { return ref.ArtifactID == file.ID }) {
+					a.DocRefs = append(a.DocRefs, domain.AccountDocRef{ArtifactID: file.ID, AttachedAt: tx.Now()})
+				}
 			}
 		})
-	})
+	}})
 }
 
 func (s *service) Detach(ctx context.Context, fileID string, from Target) (kernel.Receipt, error) {

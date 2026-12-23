@@ -279,6 +279,15 @@ func (e *example) Attach(ctx context.Context, fileID string, to artifacts.Target
 	})
 }
 
+func (e *example) AttachAll(ctx context.Context, fileIDs []string, to artifacts.Target) (kernel.Receipt, error) {
+	for _, id := range fileIDs {
+		if _, err := e.Attach(ctx, id, to); err != nil {
+			return kernel.Receipt{}, err
+		}
+	}
+	return kernel.Receipt{}, nil
+}
+
 func (e *example) Detach(_ context.Context, fileID string, from artifacts.Target) (kernel.Receipt, error) {
 	return e.change(fileID, func(f *artifacts.File) {
 		f.Uses = slices.DeleteFunc(slices.Clone(f.Uses), func(use artifacts.Use) bool { return use.Target == from })

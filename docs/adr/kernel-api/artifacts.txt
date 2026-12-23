@@ -58,7 +58,8 @@ File(ctx context.Context, fileID string) (File, error)
 // Contents returns what is in a file, to show or to download it. When the contents are missing
 // or damaged it fails with a kernel.InvalidError that holds ProblemMissing or ProblemDamaged.
 Contents(ctx context.Context, fileID string) (Contents, error)
-// Targets returns what a file can be attached to and is not attached to yet.
+// Targets returns what a file can be attached to and is not attached to yet. Without a file id it
+// returns everything that files can be attached to.
 Targets(ctx context.Context, fileID string) (Targets, error)
 
 // Add keeps a new file. The contents are written first and the record second, so that no record
@@ -81,6 +82,9 @@ Rename(ctx context.Context, fileID, name string, stamp kernel.Stamp) (kernel.Rec
 // Attach says that a file belongs to a transaction or an account. Twice the same is no error.
 // Any other kind of target is refused with ProblemTarget.
 Attach(ctx context.Context, fileID string, to Target) (kernel.Receipt, error)
+// AttachAll attaches several files to one target, with one receipt to undo. Those that belong to it
+// already stay as they are. When one of the files is gone, none is attached.
+AttachAll(ctx context.Context, fileIDs []string, to Target) (kernel.Receipt, error)
 // Detach takes a file off a transaction or an account; the file stays. When it is not attached,
 // nothing changes. Any other kind of target is refused with ProblemTarget.
 Detach(ctx context.Context, fileID string, from Target) (kernel.Receipt, error)

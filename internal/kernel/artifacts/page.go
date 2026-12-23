@@ -260,8 +260,10 @@ func (s *service) Targets(ctx context.Context, fileID string) (Targets, error) {
 		if err != nil {
 			return out, err
 		}
-		if _, err := b.require(r, fileID); err != nil {
-			return out, err
+		if fileID != "" {
+			if _, err := b.require(r, fileID); err != nil {
+				return out, err
+			}
 		}
 		attached := map[Target]bool{}
 		for _, use := range b.uses[fileID] {

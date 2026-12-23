@@ -478,6 +478,44 @@ func TestAttachDetachRemove(t *testing.T) {
 	}
 }
 
+func TestAttachAll(t *testing.T) {
+	f, _, api := start(t)
+	household(t, f)
+	for _, id := range []string{"a", "b", "c"} {
+		add(t, api, id, id+".pdf", "", pdfText+id)
+	}
+	ctx := t.Context()
+	attached := func(id string) int { return len(file(t, api, id).Uses) }
+	for _, to := range []artifacts.Target{{Kind: artifacts.ForTransaction, RecordID: "pay-ours"}, {Kind: artifacts.ForAccount, RecordID: "ours"}} {
+		before := attached("a")
+		if _, err := api.Attach(ctx, "a", to); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := api.AttachAll(ctx, []string{"b", "gone"}, to); !errors.Is(err, kernel.ErrNotFound) || attached("b") != before {
+			t.Errorf("%s: one is gone, and b has %d uses, %v", to.Kind, attached("b"), err)
+		}
+		all, err := api.AttachAll(ctx, []string{"a", "b", "c", "b"}, to)
+		if err != nil || attached("a") != before+1 || attached("b") != before+1 || attached("c") != before+1 {
+			t.Fatalf("%s: %d, %d and %d uses, %v", to.Kind, attached("a"), attached("b"), attached("c"), err)
+		}
+		undone, err := f.Undo(ctx, all)
+		if err != nil || attached("a") != before+1 || attached("b") != before || attached("c") != before {
+			t.Fatalf("%s: undo leaves %d, %d and %d uses, %v", to.Kind, attached("a"), attached("b"), attached("c"), err)
+		}
+		if _, err := f.Undo(ctx, undone); err != nil || attached("c") != before+1 {
+			t.Fatalf("%s: redo leaves %d uses, %v", to.Kind, attached("c"), err)
+		}
+	}
+	// Nothing to attach is no change.
+	if none, err := api.AttachAll(ctx, nil, artifacts.Target{Kind: artifacts.ForAccount, RecordID: "ours"}); err != nil || none.Changed() {
+		t.Errorf("no file: %+v, %v", none, err)
+	}
+	if all, err := api.Targets(ctx, ""); err != nil || !slices.ContainsFunc(all.Accounts, func(c artifacts.Choice) bool { return c.ID == "ours" }) ||
+		!slices.ContainsFunc(all.Transactions, func(c artifacts.Choice) bool { return c.ID == "pay-ours" }) {
+		t.Errorf("without a file: %+v, %v", all, err)
+	}
+}
+
 // TestRemoveIsAllOrNothing covers #605: a file that something uses is never deleted, and neither are the
 // others that were chosen with it.
 func TestRemoveIsAllOrNothing(t *testing.T) {
