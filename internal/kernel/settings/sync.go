@@ -204,8 +204,8 @@ const (
 // Lock protects the data on this device with a passcode, and keeps the sign-ins of accounts.
 type Lock interface {
 	LockStatus(ctx context.Context) (LockStatus, error)
-	// SetPasscode encrypts the data on this device. Old is ignored while there is no lock, and refused
-	// with ProblemPasscode at "old" otherwise. ProblemWeak at "new" refuses fewer than 4 characters,
+	// SetPasscode encrypts the data on this device. Old is ignored unless LockStatus.NeedsOld, and then
+	// refused with ProblemPasscode at "old". ProblemWeak at "new" refuses fewer than 4 characters,
 	// one character repeated and rows such as 1234; ProblemHint at "hint" a hint that holds the
 	// passcode. Minutes, sign-ins and sync stay.
 	SetPasscode(ctx context.Context, draft PasscodeDraft) error
@@ -241,9 +241,15 @@ func LocksLater(from, to int) bool { return from != 0 && (to == 0 || to > from) 
 
 // LockStatus is the section about the lock.
 type LockStatus struct {
-	On      bool
-	Minutes int
-	Hint    string
+	On bool
+	// Paused is a lock that a person has paused in an early version, whose passcode never closed what is
+	// saved here. Then On is false and CashFlux asks for nothing. SetPasscode turns the lock on again.
+	Paused bool
+	// NeedsOld is whether SetPasscode needs the old passcode. With a paused lock that is so only when
+	// sign-ins or the key of the AI service were saved under it.
+	NeedsOld bool
+	Minutes  int
+	Hint     string
 	// DeviceUnlock is whether the device's own lock opens CashFlux, CanDeviceUnlock whether it could.
 	DeviceUnlock, CanDeviceUnlock bool
 	// Syncing means that sync is on and would stop with the lock.

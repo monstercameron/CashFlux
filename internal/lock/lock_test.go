@@ -41,6 +41,7 @@ type storage struct {
 	tries    string
 	fails    error // of writes
 	keyFails error
+	unsure   bool // nobody can tell whether the key needs a passcode
 }
 
 // box is the key as one window holds it. It is the keep.Disk, the lock.Vault and the lock.Tries.
@@ -106,6 +107,7 @@ func (b *box) Reopen(context.Context) error {
 
 func (b *box) On() bool     { return b.passcode != "" }
 func (b *box) Locked() bool { return !b.open }
+func (b *box) Plain() bool  { return !b.unsure && b.open && !b.On() }
 
 func (b *box) Unlock(_ context.Context, passcode string) error {
 	if b.keyFails != nil {

@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/aicred"
 	"github.com/monstercameron/CashFlux/internal/applock"
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/keep"
@@ -53,6 +54,9 @@ type Vault interface {
 	// On reports whether the key needs a passcode, and Locked whether it is asked for now.
 	On() bool
 	Locked() bool
+	// Plain reports that the storage opens without a passcode, for certain. It is false as well when
+	// nobody can tell.
+	Plain() bool
 	// Unlock fails with ErrWrong when the passcode is not the one.
 	Unlock(ctx context.Context, passcode string) error
 	// Reopen looks at the key again after another window has changed it. Locked is true afterwards when
@@ -139,13 +143,13 @@ func (l *Lock) Set(ctx context.Context, passcode string) error {
 }
 
 // Ready implements keep.Key. Early versions asked for a passcode that did not open the storage, and they
-// may have left the household as it was.
+// may have left the household as it was. A person could also pause such a lock, and then nobody is asked.
 func (l *Lock) Ready(raw string) error {
 	c, err := parse(raw)
 	if err != nil {
 		return err
 	}
-	if !c.Active() || l.o.Vault.On() || l.used() != "" {
+	if !c.Enabled || c.Suspended && l.o.Vault.Plain() || l.o.Vault.On() || l.used() != "" {
 		return nil
 	}
 	l.ask(true)
@@ -194,7 +198,11 @@ func (l *Lock) LockStatus(context.Context) (settings.LockStatus, error) {
 		return settings.LockStatus{}, err
 	}
 	out := settings.LockStatus{On: l.on(c), Minutes: c.AutoLockMinutes, Syncing: l.o.Syncing != nil && l.o.Syncing()}
-	if !out.On {
+	if out.Paused = l.paused(c); out.Paused {
+		out.NeedsOld, err = l.closes()
+		return out, err
+	}
+	if out.NeedsOld = out.On; !out.On {
 		return out, nil
 	}
 	all, err := l.signIns()
@@ -216,7 +224,33 @@ func (l *Lock) LockStatus(context.Context) (settings.LockStatus, error) {
 	return out, nil
 }
 
-func (l *Lock) on(c applock.Config) bool { return c.Enabled || l.o.Vault.On() }
+func (l *Lock) on(c applock.Config) bool {
+	return l.o.Vault.On() || c.Enabled && !l.paused(c)
+}
+
+// paused reports whether a person has paused the lock of an early version, whose passcode never closed
+// the storage. When nobody can tell, or the household is closed all the same, the lock is on.
+func (l *Lock) paused(c applock.Config) bool {
+	return c.Enabled && c.Suspended && l.o.Vault.Plain() && !l.Locked()
+}
+
+// closes reports whether a passcode has closed something by itself while the storage is open: the
+// sign-ins, or the key of the AI service.
+func (l *Lock) closes() (bool, error) {
+	raw, err := l.o.Place.Get(saved.SignInsKey)
+	if err != nil || raw != "" {
+		return err == nil, err
+	}
+	raw, err = l.o.Place.Get(saved.AIKey)
+	if errors.Is(err, device.ErrUnreadableKey) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	record, err := aicred.Parse([]byte(raw))
+	return err == nil && record.Envelope != "", nil
+}
 
 // SetPasscode implements settings.Lock.
 func (l *Lock) SetPasscode(ctx context.Context, draft settings.PasscodeDraft) error {
@@ -226,7 +260,13 @@ func (l *Lock) SetPasscode(ctx context.Context, draft settings.PasscodeDraft) er
 	if err != nil {
 		return err
 	}
-	if l.on(c) {
+	asks := l.on(c)
+	if l.paused(c) {
+		if asks, err = l.closes(); err != nil {
+			return err
+		}
+	}
+	if asks {
 		if err := l.verify(ctx, c, draft.Old, "old"); err != nil {
 			return err
 		}
@@ -254,7 +294,7 @@ func (l *Lock) RemoveLock(ctx context.Context, passcode string) error {
 	if err != nil {
 		return err
 	}
-	if !l.on(c) {
+	if !l.on(c) && !l.paused(c) {
 		return nil
 	}
 	if err := l.verify(ctx, c, passcode, "passcode"); err != nil {
@@ -315,7 +355,7 @@ func (l *Lock) SetLockMinutes(ctx context.Context, minutes int, passcode string)
 	if err != nil {
 		return err
 	}
-	if !c.Enabled {
+	if !c.Enabled || l.paused(c) {
 		return invalid("", settings.ProblemNoLock)
 	}
 	if settings.LocksLater(c.AutoLockMinutes, minutes) {

@@ -33,6 +33,12 @@ var _ lock.Vault = Vault{}
 // On implements lock.Vault.
 func (Vault) On() bool { state := browserstore.SecureKeyState(); return state != nil && state.AppLock }
 
+// Plain implements lock.Vault.
+func (Vault) Plain() bool {
+	state := browserstore.SecureKeyState()
+	return state != nil && !state.AppLock && !browserstore.Locked()
+}
+
 // Locked implements lock.Vault.
 func (Vault) Locked() bool { return browserstore.AsksPasscode() }
 

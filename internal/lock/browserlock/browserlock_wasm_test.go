@@ -47,6 +47,9 @@ func ok(t *testing.T, err error) {
 
 // One test, because a page has one storage.
 func TestThePasscodeOpensTheStorage(t *testing.T) {
+	if (browserlock.Vault{}).Plain() {
+		t.Error("a storage that is not open yet needs no passcode for certain")
+	}
 	browserstore.Init()
 	ok(t, browserstore.InitError())
 	ctx, vault, disk := t.Context(), browserlock.Vault{Box: &webbox.Box{}}, browserdisk.Disk{}
@@ -57,7 +60,7 @@ func TestThePasscodeOpensTheStorage(t *testing.T) {
 			t.Fatalf("read %q, %v, %v, want %q", now.Values[saved.SignInsKey], now.Errors, err, want)
 		}
 	}
-	if vault.On() || vault.Locked() {
+	if vault.On() || vault.Locked() || !vault.Plain() {
 		t.Fatal("a new storage is locked")
 	}
 	ok(t, disk.Write(ctx, map[string]string{saved.SignInsKey: "one"}, nil))
@@ -65,12 +68,12 @@ func TestThePasscodeOpensTheStorage(t *testing.T) {
 	ok(t, vault.Set(ctx, "blue kite"))
 	ok(t, vault.Set(ctx, "blue kite")) // as after a crash
 	ok(t, vault.Set(ctx, "green boat"))
-	if !vault.On() || vault.Locked() {
+	if !vault.On() || vault.Locked() || vault.Plain() {
 		t.Fatalf("on %v, locked %v", vault.On(), vault.Locked())
 	}
 	reads("one")
 	ok(t, vault.Lock(ctx))
-	if !vault.Locked() {
+	if !vault.Locked() || vault.Plain() {
 		t.Fatal("it is open")
 	}
 	if _, err := disk.Read(ctx, []string{saved.SignInsKey}, nil); !errors.Is(err, keep.ErrLocked) {
