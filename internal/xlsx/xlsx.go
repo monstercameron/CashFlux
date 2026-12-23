@@ -26,6 +26,11 @@ const (
 	maxDecompressedBytes = 50 << 20
 	// maxZipEntries is the zip-bomb entry-count cap.
 	maxZipEntries = 1_000
+	// maxColumns is how many columns a worksheet can have: the last one is XFD.
+	// https://support.microsoft.com/en-us/office/excel-specifications-and-limits-1672b34d-7043-467e-8e27-269d656771c3
+	maxColumns = 16_384
+	// maxCells caps the padded rows together, which can be far larger than the file.
+	maxCells = 5_000_000
 )
 
 // Parse opens data as an .xlsx zip archive and returns the rows of the first
@@ -179,11 +184,14 @@ func colLetters(ref string) string {
 	return ref
 }
 
-// colIndex converts column letters (A, B, … Z, AA, AB, …) to a 0-based index.
+// colIndex converts column letters (A, B, … Z, AA, AB, …) to a 0-based index. It is maxColumns or more
+// for letters beyond the last column.
 func colIndex(letters string) int {
 	idx := 0
 	for _, ch := range strings.ToUpper(letters) {
-		idx = idx*26 + int(ch-'A'+1)
+		if idx = idx*26 + int(ch-'A'+1); idx > maxColumns {
+			break
+		}
 	}
 	return idx - 1
 }
@@ -194,7 +202,7 @@ func parseSheet(data []byte, shared []string) ([][]string, error) {
 		return nil, err
 	}
 
-	rows := make([][]string, 0, len(sd.Rows))
+	rows, cells := make([][]string, 0, len(sd.Rows)), 0
 	for _, wsrow := range sd.Rows {
 		if len(wsrow.Cells) == 0 {
 			rows = append(rows, []string{})
@@ -207,6 +215,13 @@ func parseSheet(data []byte, shared []string) ([][]string, error) {
 			if ci := colIndex(colLetters(c.Ref)); ci > maxCol {
 				maxCol = ci
 			}
+		}
+
+		if maxCol >= maxColumns {
+			return nil, fmt.Errorf("a cell is in a column after XFD, the last one there is")
+		}
+		if cells += maxCol + 1; cells > maxCells {
+			return nil, fmt.Errorf("the worksheet has more than %d cells", maxCells)
 		}
 
 		row := make([]string, maxCol+1)

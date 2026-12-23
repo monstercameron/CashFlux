@@ -215,3 +215,46 @@ func TestNumbersAreWhatWasTyped(t *testing.T) {
 		}
 	}
 }
+
+// sheet is a file with these rows as they stand in the worksheet.
+func sheet(rows string) []byte {
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	addEntry(w, "xl/worksheets/sheet1.xml", `<worksheet><sheetData>`+rows+`</sheetData></worksheet>`)
+	w.Close()
+	return buf.Bytes()
+}
+
+// A cell can say that it stands in any column, and every row is filled up to its last cell.
+func TestAFileThatSaysItIsHugeIsRefused(t *testing.T) {
+	for name, rows := range map[string]string{
+		"after the last column": `<row><c r="XFE1"><v>1</v></c></row>`,
+		"far after it":          `<row><c r="ZZZZZZZZ1"><v>1</v></c></row>`,
+		"further than a number": `<row><c r="` + strings.Repeat("Z", 40) + `1"><v>1</v></c></row>`,
+		"many wide rows":        strings.Repeat(`<row><c r="XFD1"><v>1</v></c></row>`, 400),
+	} {
+		if got, err := xlsx.Parse(sheet(rows)); err == nil {
+			t.Errorf("%s: read %d rows", name, len(got))
+		}
+	}
+	got, err := xlsx.Parse(sheet(`<row><c r="XFD1"><v>1</v></c></row>`))
+	if err != nil || len(got) != 1 || len(got[0]) != 16384 || got[0][16383] != "1" {
+		t.Errorf("the last column: %v", err)
+	}
+}
+
+// Whatever is in the worksheet or the file, it is read or refused.
+func FuzzParse(f *testing.F) {
+	f.Add([]byte(`<row r="1"><c r="B1" t="s"><v>0</v></c><c r="A1" t="inlineStr"><is><t>x</t></is></c></row>`))
+	f.Add([]byte(`<row><c r="1"><v>1e9</v></c><c><v></v></c><c r="$%5" t="s"><v>-1</v></c></row><row/>`))
+	f.Add([]byte(`<row><c r="AAAAAAAAAAAAAAAAAAAAAAA1" t="b"><v>2</v></c>`))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		xlsx.Parse(data)
+		rows, err := xlsx.Parse(sheet(string(data)))
+		for _, row := range rows {
+			if err != nil || len(row) > 16384 {
+				t.Fatalf("%d cells in a row, %v", len(row), err)
+			}
+		}
+	})
+}
