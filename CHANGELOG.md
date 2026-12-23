@@ -7,6 +7,17 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Tiles can open as a whole and have a menu. Studio shows its finished tiles, sorted by the boards they stand on, and says of every figure what it leaves out.
+- Home stays short when there are very many records, and an empty one begins with Setup. It says how far over a budget is, and shows no history from before the first record.
+- Goals says what a goal takes each month without the growth it counts on, and when growth is a risk for a goal that is close.
+- Allocate shows every amount for a place before one is chosen, and says when the amount takes what bills and goals need.
+- Investments reads out the gain of each day, and names the investments without a yearly fee and the sold ones whose gain cannot be worked out.
+- Settings shows the household's own settings in the preview of the new app.
+- Admin says whether the server is all right, and since when it is not.
+- Financial health names the parts on its ring and lights up a row together with its part.
+- The search of Help forgives one slip in a word, and says so.
+- A typed monthly income can be taken out again.
+- The files that Reports writes name the columns of the time they compare with.
 - One payment can move to another day or be left out once, and Planning shows first what that does to the cash.
 - One month can have another amount for everyday spending, and the other months keep theirs.
 - Allocate and Files work on the household's real figures. Allocate shows where the money goes, and Files says what each file belongs to.
@@ -74,6 +85,12 @@ and every commit updates this file under `Unreleased`.
 - Added #119 (`Explain overage` side panel on Budgets): added `budgetview.OverageContributor`, `OverageBreakdown`, and `BuildOverageBreakdown` (`internal/budgetview/overage_explain.go` + unit test `TestBuildOverageBreakdownReconcilesNetMonthlyOverage`) reconciling net monthly overage across over-plan categories, under-plan offsets, and unbudgeted/uncategorized expenses without AI, and wired the right-side `OverlaySheet` breakdown panel (`internal/screens/budgets_overage_explain.go`) with transaction drill-down links.
 
 ### Changed
+- Exchange rates are kept exactly as somebody typed them. An amount that lies exactly on half a cent can come out one cent different from before.
+- Households are saved in a new version of the file (3). Files of earlier versions open as before. The app released before this change says that such a file is newer, instead of dropping what it does not know.
+- The old Rules page works through the kernel, like the new one.
+- An archived account no longer counts as an account to plan with, and Home says when every account is archived.
+- Goals takes what can be spent from the same figure as Home.
+- On a phone, short rows keep their buttons on the line of their details, choices stand before their slider, and all arrows are large enough for a finger.
 - A goal that counts on growth asks for less each month, because the growth counts for the amount as well as for the date. An expected growth of 6% is what a whole year brings: $10,000.00 become $10,600.00 and not $10,616.79. Goals without growth ask for the same as before.
 - Goals and Allocate offer what Home says is free to spend.
 - Allocate shares out money without giving a debt or a goal more than it needs. It sets the money aside where it is, and Undo takes back only that.
@@ -103,6 +120,15 @@ and every commit updates this file under `Unreleased`.
 - Optimized Transactions search, filter, and sort hot paths (`internal/txnfilter/txnfilter.go`, `internal/txnfilter/count_and_fold_test.go`, `internal/screens/txn_countline.go`): added allocation-free `txnfilter.CountWithLabels` for `Search all dates (N)` counts (662 B/op vs 1.5 MB/op over 3,295 rows), zero-allocation ASCII case-insensitive substring/prefix/sort folding (`containsLower`, `hasPrefixLower`, `compareFoldASCII`) with full Unicode fallback, precomputed exclusive upper date bounds (`toExclusive`), and bounded initial result capacity for filtered queries (6.5× lower allocation on search/filter).
 
 ### Fixed
+- A copy of the household is kept before it is replaced, and a backup is compared with the household it belongs to.
+- A file that ends too early is only added after a question.
+- PDF files whose fonts have names no longer stop the app, every page of them is read, and each line for itself.
+- Accounts says when a payment is late, not that it is still coming up.
+- Reminders come back, and a balance's window ends, when the day ends where the person is.
+- Every debt that is gone in the first month is named in the way out of debt.
+- The import says why the AI service did not read a file, and which file still has a question.
+- The slider that moves a payment to another day keeps still while a finger is on it.
+- Large letters no longer cut off questions of Help, numbers or the names in charts, and no line crosses a name.
 - A line of a file that was imported once is not booked again after its payment was renamed, moved or deleted. The new import also knows the lines that the old page brought in.
 - A weekly budget plans each week with the limit it has in that week.
 - Gains of sold investments are added up in the currency of the sale, and sales without a known cost are named instead of counted as nothing.

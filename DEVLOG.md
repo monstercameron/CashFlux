@@ -1,3 +1,23 @@
+## 2026-12-22 — Exact rates, a new version of the file, and small groups for the old app
+
+About seventy commits landed between a quarter past six and ten. What we took from them:
+
+- Exchange rates are fractions now, exactly as they were typed, and no longer rounded numbers. That
+  changed the type everywhere, so commits that were green an hour earlier did not build any more. A small
+  script finds the old form in what still waits, before a check of eight minutes does.
+- What changes how the app of today saves, undoes, syncs or starts now lands in small groups, and all
+  browser tests are read before the next group. The first group is on the branch: the copy before a
+  household is replaced, version 3 of the file and the old Rules page. Its browser run has not ended yet.
+  In the part of the app itself one test is red. It measures time, and was on the list before.
+- Five tests are off the list of red ones after a run in which they passed.
+- A test for the tiles of Studio waited for the sentence above them and not for the tiles. It was red now
+  and then, in the checks of commits that had nothing to do with it.
+- A commit took tests away together with the code they tested. Asked which test proves the same now, its
+  author found three without a successor, and behind one of them a sum of sizes that could fall below
+  zero. The question costs one message.
+- A commit can be right and its test out of date: the way the settings get their device changed while a
+  test for them waited. The more commits wait, the more often that happens.
+
 ## 2026-12-22 — A test that never ended, and what it hid
 
 About eighty commits landed between a quarter past four and a quarter past six. The longest stop came
