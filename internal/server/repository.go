@@ -2670,10 +2670,11 @@ func (s *Store) UserRole(userID string) (string, error) {
 	return role, nil
 }
 
-// ClearLocalPassword removes an account's password (and only the password -- the
-// username stays, so the person keeps their identity and can be given a new
-// credential). Pair it with RevokeAllUserSessions: on its own it stops future
-// sign-ins while leaving current ones running.
+// ClearLocalPassword removes an account's password and recovery code (the
+// username stays, so the person keeps their identity and can set a new
+// credential after pairing again). Pair it with RevokeRefreshSessionsForUser:
+// on its own it stops future sign-ins and recovery while leaving current
+// sessions running.
 func (s *Store) ClearLocalPassword(userID string) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("server store: not configured")
@@ -2683,7 +2684,7 @@ func (s *Store) ClearLocalPassword(userID string) error {
 		return fmt.Errorf("server store: user id is required")
 	}
 	defer s.observeDB("ClearLocalPassword", time.Now())
-	if _, err := s.db.Exec(`UPDATE users SET password_hash = '' WHERE id = ?`, userID); err != nil {
+	if _, err := s.db.Exec(`UPDATE users SET password_hash = '', recovery_code_hash = '' WHERE id = ?`, userID); err != nil {
 		return fmt.Errorf("server store: clear local password: %w", err)
 	}
 	return nil
