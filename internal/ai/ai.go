@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Role constants for chat messages.
@@ -91,6 +92,10 @@ type ChatOptions struct {
 	MaxCompletionTokens int
 	// ReasoningEffort is "low"/"medium"/"high" and applies to reasoning models only.
 	ReasoningEffort string
+	// Within is how long the service has for the answer, for a request that is sent once and never again:
+	// what took too long may have cost already. Without it there is a second attempt, and 45 seconds for
+	// each. It is not sent.
+	Within time.Duration
 }
 
 // chatRequestWithOptions is a chat-completions body carrying the optional knobs.
