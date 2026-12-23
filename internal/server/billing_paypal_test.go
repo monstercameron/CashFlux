@@ -66,8 +66,19 @@ func TestPayPalAPIURLRejectsUnapprovedDestinations(t *testing.T) {
 			t.Errorf("paypalAPIURL accepted unapproved base %q", base)
 		}
 	}
-	if _, err := paypalAPIURL(paypalTestConfig("http://127.0.0.1:8080"), "/arbitrary"); err == nil {
-		t.Fatal("paypalAPIURL accepted an unapproved API path")
+	if _, err := paypalAPIURL(paypalTestConfig("http://127.0.0.1:8080"), "/v1/billing/subscriptions/I-SUB123"); err != nil {
+		t.Fatalf("paypalAPIURL rejected valid subscription lookup path: %v", err)
+	}
+	for _, badPath := range []string{
+		"/arbitrary",
+		"/v1/billing/subscriptions/",
+		"/v1/billing/subscriptions/../evil",
+		"/v1/billing/subscriptions/I-SUB123/cancel",
+		"/v1/billing/subscriptions/I-SUB123?foo=bar",
+	} {
+		if _, err := paypalAPIURL(paypalTestConfig("http://127.0.0.1:8080"), badPath); err == nil {
+			t.Errorf("paypalAPIURL accepted an unapproved API path %q", badPath)
+		}
 	}
 }
 
@@ -121,7 +132,7 @@ func TestPayPalApplyWebhookUpsertsSubscription(t *testing.T) {
 	// 2026-08-01 and began failing the moment that date passed.
 	nextBilling := time.Now().UTC().AddDate(1, 0, 0).Format(time.RFC3339)
 	raw := []byte(`{"id":"WH-EVT-1","event_type":"BILLING.SUBSCRIPTION.ACTIVATED","resource":{"id":"I-SUB123","custom_id":"u1","status":"ACTIVE","plan_id":"P-ANNUAL","billing_info":{"next_billing_time":"` + nextBilling + `"}}}`)
-	if err := (paypalProvider{}).ApplyWebhook(store, WebhookEvent{ID: "WH-EVT-1", Type: "BILLING.SUBSCRIPTION.ACTIVATED", Raw: raw}, now, nil); err != nil {
+	if err := (paypalProvider{}).ApplyWebhook(context.Background(), Config{}, store, WebhookEvent{ID: "WH-EVT-1", Type: "BILLING.SUBSCRIPTION.ACTIVATED", Raw: raw}, now, nil); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 	got, ok, err := store.GetSubscription("u1")
@@ -171,7 +182,7 @@ func TestPayPalCreatedEventGrantsNoAccess(t *testing.T) {
 		t.Fatalf("UpsertUser: %v", err)
 	}
 	raw := []byte(`{"id":"WH-EVT-0","event_type":"BILLING.SUBSCRIPTION.CREATED","resource":{"id":"I-SUB123","custom_id":"u1","status":"APPROVAL_PENDING","plan_id":"P-ANNUAL"}}`)
-	if err := (paypalProvider{}).ApplyWebhook(store, WebhookEvent{ID: "WH-EVT-0", Type: "BILLING.SUBSCRIPTION.CREATED", Raw: raw}, now, nil); err != nil {
+	if err := (paypalProvider{}).ApplyWebhook(context.Background(), Config{}, store, WebhookEvent{ID: "WH-EVT-0", Type: "BILLING.SUBSCRIPTION.CREATED", Raw: raw}, now, nil); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 	if _, ok, err := store.GetSubscription("u1"); err != nil || ok {
@@ -244,5 +255,224 @@ func TestVersionAdvertisesPaymentProviders(t *testing.T) {
 	}
 	if !has["stripe"] || !has["paypal"] {
 		t.Fatalf("payment providers = %v, want stripe+paypal", out.PaymentProviders)
+	}
+}
+
+func TestPayPalRenewalSaleKeepsCloudActive(t *testing.T) {
+	nextBilling := "2026-02-01T00:00:00Z"
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/oauth2/token", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{"access_token": "A21AAtok"})
+	})
+	mux.HandleFunc("/v1/notifications/verify-webhook-signature", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{"verification_status": "SUCCESS"})
+	})
+	mux.HandleFunc("/v1/billing/subscriptions/I-SUB123", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("subscription lookup method = %s, want GET", r.Method)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id":        "I-SUB123",
+			"plan_id":   "P-MONTHLY",
+			"status":    "ACTIVE",
+			"custom_id": "u1",
+			"billing_info": map[string]any{
+				"next_billing_time": nextBilling,
+			},
+		})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	store := openTestStore(t)
+	jan1 := time.Date(2026, time.January, 1, 12, 0, 0, 0, time.UTC)
+	if err := store.UpsertUser(User{ID: "u1", Provider: "paypal", Subject: "u1", CreatedAt: jan1}); err != nil {
+		t.Fatalf("UpsertUser: %v", err)
+	}
+	cfg := paypalTestConfig(srv.URL)
+	cfg.Billing = true
+	h := NewMux(cfg, store)
+
+	postWebhook := func(payload string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/v1/billing/paypal/webhook", strings.NewReader(payload))
+		for _, k := range []string{"PAYPAL-AUTH-ALGO", "PAYPAL-CERT-URL", "PAYPAL-TRANSMISSION-ID", "PAYPAL-TRANSMISSION-SIG", "PAYPAL-TRANSMISSION-TIME"} {
+			req.Header.Set(k, "x")
+		}
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		return rr
+	}
+
+	// Subscribed Jan 1, next payment Feb 1.
+	rr := postWebhook(`{
+		"id":"WH-ACT-1",
+		"create_time":"2026-01-01T12:00:00Z",
+		"event_type":"BILLING.SUBSCRIPTION.ACTIVATED",
+		"resource":{
+			"id":"I-SUB123",
+			"custom_id":"u1",
+			"status":"ACTIVE",
+			"plan_id":"P-MONTHLY",
+			"billing_info":{"next_billing_time":"2026-02-01T00:00:00Z"}
+		}
+	}`)
+	if rr.Code != http.StatusNoContent {
+		t.Fatalf("activated webhook status = %d body %q", rr.Code, rr.Body.String())
+	}
+
+	// First payment on Jan 1: PayPal sale object has resource.id = sale id,
+	// billing_agreement_id = subscription id, no custom_id, no billing_info.
+	rr = postWebhook(`{
+		"id":"WH-SALE-1",
+		"create_time":"2026-01-01T12:01:00Z",
+		"event_type":"PAYMENT.SALE.COMPLETED",
+		"resource":{
+			"id":"80021663WS6826260",
+			"billing_agreement_id":"I-SUB123",
+			"state":"completed",
+			"amount":{"total":"3.99","currency":"USD"}
+		}
+	}`)
+	if rr.Code != http.StatusNoContent {
+		t.Fatalf("first sale webhook status = %d body %q", rr.Code, rr.Body.String())
+	}
+
+	// Second payment on Feb 1: PayPal advances next_billing_time to Mar 1.
+	nextBilling = "2026-03-01T00:00:00Z"
+	rr = postWebhook(`{
+		"id":"WH-SALE-2",
+		"create_time":"2026-02-01T12:00:00Z",
+		"event_type":"PAYMENT.SALE.COMPLETED",
+		"resource":{
+			"id":"90021663WS6826261",
+			"billing_agreement_id":"I-SUB123",
+			"state":"completed",
+			"amount":{"total":"3.99","currency":"USD"}
+		}
+	}`)
+	if rr.Code != http.StatusNoContent {
+		t.Fatalf("second sale webhook status = %d body %q", rr.Code, rr.Body.String())
+	}
+
+	sub, ok, err := store.GetSubscription("u1")
+	if err != nil || !ok {
+		t.Fatalf("GetSubscription = %v/%v", ok, err)
+	}
+	if sub.ProviderSubscription != "I-SUB123" {
+		t.Fatalf("ProviderSubscription = %q, want I-SUB123", sub.ProviderSubscription)
+	}
+	wantEnd := time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC)
+	if !sub.CurrentPeriodEnd.Equal(wantEnd) {
+		t.Fatalf("CurrentPeriodEnd = %v, want %v", sub.CurrentPeriodEnd, wantEnd)
+	}
+	feb2 := time.Date(2026, time.February, 2, 0, 0, 0, 0, time.UTC)
+	if !subscriptionCloudActive(sub, feb2) {
+		t.Fatalf("Cloud inactive on Feb 2 after second payment: %+v", sub)
+	}
+}
+
+func TestPayPalSaleWebhookDuplicateOutOfOrderStaleAndRetry(t *testing.T) {
+	subFetches := 0
+	failLookup := false
+	nextBilling := "2026-02-01T00:00:00Z"
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/oauth2/token", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{"access_token": "A21AAtok"})
+	})
+	mux.HandleFunc("/v1/notifications/verify-webhook-signature", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{"verification_status": "SUCCESS"})
+	})
+	mux.HandleFunc("/v1/billing/subscriptions/I-SUB999", func(w http.ResponseWriter, _ *http.Request) {
+		subFetches++
+		if failLookup {
+			http.Error(w, "paypal busy", http.StatusServiceUnavailable)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id":        "I-SUB999",
+			"plan_id":   "P-MONTHLY",
+			"status":    "ACTIVE",
+			"custom_id": "u1",
+			"billing_info": map[string]any{
+				"next_billing_time": nextBilling,
+			},
+		})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	store := openTestStore(t)
+	jan1 := time.Date(2026, time.January, 1, 12, 0, 0, 0, time.UTC)
+	if err := store.UpsertUser(User{ID: "u1", Provider: "paypal", Subject: "u1", CreatedAt: jan1}); err != nil {
+		t.Fatalf("UpsertUser: %v", err)
+	}
+	cfg := paypalTestConfig(srv.URL)
+	cfg.Billing = true
+	h := NewMux(cfg, store)
+
+	post := func(payload string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/v1/billing/paypal/webhook", strings.NewReader(payload))
+		for _, k := range []string{"PAYPAL-AUTH-ALGO", "PAYPAL-CERT-URL", "PAYPAL-TRANSMISSION-ID", "PAYPAL-TRANSMISSION-SIG", "PAYPAL-TRANSMISSION-TIME"} {
+			req.Header.Set(k, "x")
+		}
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		return rr
+	}
+
+	// Missing billing_agreement_id on a sale event must fail and never fall back to resource.id.
+	if rr := post(`{"id":"WH-NOSUB","create_time":"2026-01-01T12:00:00Z","event_type":"PAYMENT.SALE.COMPLETED","resource":{"id":"SALE-ONLY"}}`); rr.Code != http.StatusBadRequest {
+		t.Fatalf("sale without billing_agreement_id status = %d, want 400", rr.Code)
+	}
+
+	// Out-of-order: PAYMENT.SALE.COMPLETED arrives before BILLING.SUBSCRIPTION.ACTIVATED,
+	// and the first attempt fails talking to PayPal (503). It must NOT be marked seen so
+	// PayPal's retry succeeds once PayPal recovers.
+	failLookup = true
+	firstSale := `{"id":"WH-SALE-FIRST","create_time":"2026-01-01T12:01:00Z","event_type":"PAYMENT.SALE.COMPLETED","resource":{"id":"SALE-1","billing_agreement_id":"I-SUB999"}}`
+	if rr := post(firstSale); rr.Code != http.StatusBadGateway {
+		t.Fatalf("transient PayPal failure status = %d, want 502", rr.Code)
+	}
+	failLookup = false
+	if rr := post(firstSale); rr.Code != http.StatusNoContent {
+		t.Fatalf("retried out-of-order first sale status = %d body %q", rr.Code, rr.Body.String())
+	}
+	sub, ok, err := store.GetSubscription("u1")
+	if err != nil || !ok || sub.ProviderSubscription != "I-SUB999" || sub.Status != "active" || sub.Plan != "P-MONTHLY" {
+		t.Fatalf("subscription after out-of-order first sale = %+v/%v/%v", sub, ok, err)
+	}
+
+	// Duplicate delivery of the exact same sale event id is deduped without hitting PayPal again.
+	beforeFetches := subFetches
+	if rr := post(firstSale); rr.Code != http.StatusNoContent {
+		t.Fatalf("duplicate sale status = %d", rr.Code)
+	}
+	if subFetches != beforeFetches {
+		t.Fatalf("duplicate sale called PayPal %d extra times", subFetches-beforeFetches)
+	}
+
+	// PAYMENT.SALE.DENIED must also key on billing_agreement_id, never resource.id.
+	if rr := post(`{"id":"WH-DENIED-1","create_time":"2026-01-15T12:00:00Z","event_type":"PAYMENT.SALE.DENIED","resource":{"id":"SALE-DENIED","billing_agreement_id":"I-SUB999"}}`); rr.Code != http.StatusNoContent {
+		t.Fatalf("sale denied status = %d body %q", rr.Code, rr.Body.String())
+	}
+	sub, _, _ = store.GetSubscription("u1")
+	if sub.Status != "past_due" || sub.ProviderSubscription != "I-SUB999" {
+		t.Fatalf("after PAYMENT.SALE.DENIED = %+v, want past_due on I-SUB999", sub)
+	}
+
+	// Late/stale sale event with an older create_time must not overwrite newer past_due state
+	// or call PayPal.
+	beforeFetches = subFetches
+	if rr := post(`{"id":"WH-SALE-LATE","create_time":"2026-01-10T12:00:00Z","event_type":"PAYMENT.SALE.COMPLETED","resource":{"id":"SALE-OLD","billing_agreement_id":"I-SUB999"}}`); rr.Code != http.StatusNoContent {
+		t.Fatalf("stale sale status = %d", rr.Code)
+	}
+	if subFetches != beforeFetches {
+		t.Fatalf("stale sale called PayPal %d times", subFetches-beforeFetches)
+	}
+	sub, _, _ = store.GetSubscription("u1")
+	if sub.Status != "past_due" {
+		t.Fatalf("stale sale overwrote status to %q, want past_due", sub.Status)
 	}
 }
