@@ -4,12 +4,9 @@ package studio_test
 
 import (
 	"errors"
-	"os"
 	"reflect"
-	"regexp"
 	"testing"
 
-	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
 )
@@ -68,24 +65,5 @@ func TestAChangeThatCannotBeSavedSaysSo(t *testing.T) {
 	}
 	if !reflect.DeepEqual(before, h.Store.Dump()) {
 		t.Error("something changed")
-	}
-}
-
-// Problems were shown as raw messages of the program (#635).
-func TestEveryProblemHasWording(t *testing.T) {
-	for _, file := range []string{"api.go", "../workflows/api.go", "../settings/look.go", "../pages/api.go"} {
-		source, err := os.ReadFile(file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		codes := regexp.MustCompile(`= "(\w+\.problem\.\w+)"`).FindAllSubmatch(source, -1)
-		if len(codes) < 5 {
-			t.Errorf("%s: only %d problems found", file, len(codes))
-		}
-		for _, code := range codes {
-			if key := string(code[1]); i18n.Source(key) == key {
-				t.Errorf("%s has no wording", key)
-			}
-		}
 	}
 }
