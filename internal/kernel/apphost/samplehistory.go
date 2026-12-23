@@ -174,7 +174,7 @@ func (s *sampleStory) furnish() error {
 	if err != nil {
 		return err
 	}
-	if err := s.db.PutEvent(domain.Event{ID: sampleNursery, Name: "Nursery", Start: first.Date, Note: "Paint first, then the furniture", CreatedAt: first.Date}); err != nil {
+	if err := s.db.PutEvent(domain.Event{ID: sampleNursery, Name: "Nursery", Start: first.Date, Note: "Paint first, then the furniture", Planned: planned(4000_00), CreatedAt: first.Date}); err != nil {
 		return err
 	}
 	for _, id := range []string{first.ID, "tx-receipt-hardware-2026-06", "tx-card-nursery", "tx-goalfunded-crib"} {
@@ -184,6 +184,9 @@ func (s *sampleStory) furnish() error {
 	}
 	return nil
 }
+
+// planned is what an event was to cost. The sample household counts in dollars.
+func planned(cents int64) *money.Money { return new(money.New(cents, "USD")) }
 
 type sampleStep struct {
 	name string
@@ -282,7 +285,7 @@ func (w *sampleWork) thirdWeek() []sampleStep {
 			return w.todo.RescheduleTo(ctx, task.Due.AddDate(0, 0, 14), task.ID)
 		})},
 		{"weekend", w.on(13, 21, 0), sampleMarcus, changed(onRecord(w.db.GetTransaction, sampleGetaway), func(ctx context.Context, stay domain.Transaction) (events.Tagged, error) {
-			return w.outings.Add(ctx, events.Draft{ID: sampleWeekend, Name: "Weekend away", FirstDay: stay.Date.AddDate(0, 0, -1), LastDay: stay.Date.AddDate(0, 0, 1)})
+			return w.outings.Add(ctx, events.Draft{ID: sampleWeekend, Name: "Weekend away", FirstDay: stay.Date.AddDate(0, 0, -1), LastDay: stay.Date.AddDate(0, 0, 1), Planned: planned(600_00)})
 		})},
 		{"music is not the weekend", w.on(13, 21, 2), sampleMarcus, w.notTheWeekend("tx-2026-06-spotify")},
 		{"nor is the membership", w.on(13, 21, 3), sampleMarcus, w.notTheWeekend("tx-2026-06-prime")},
@@ -319,7 +322,7 @@ func (w *sampleWork) lastWeek() []sampleStep {
 		})},
 		// Nothing has been paid for it yet, and it says so.
 		{"wedding", w.on(2, 20, 50), sampleMarcus, just(func(ctx context.Context) (events.Tagged, error) {
-			return w.outings.Add(ctx, events.Draft{ID: "example-wedding", Name: "Wedding", FirstDay: today.AddDate(0, 3, 0), LastDay: today.AddDate(0, 3, 1)})
+			return w.outings.Add(ctx, events.Draft{ID: "example-wedding", Name: "Wedding", FirstDay: today.AddDate(0, 3, 0), LastDay: today.AddDate(0, 3, 1), Planned: planned(12000_00)})
 		})},
 		{"plants", w.on(1, 15, 10), samplePriya, just(func(ctx context.Context) (kernel.Receipt, error) {
 			return w.todo.Add(ctx, tasks.Draft{ID: w.task.ID, Fields: tasks.Fields{Title: w.task.Title, Priority: tasks.Low, MemberID: w.task.MemberID}})

@@ -176,10 +176,11 @@ func TestTheHistoryOfTheSampleGivesTheEventsTheirPayments(t *testing.T) {
 				name     string
 				payments []string
 				sum      int64
+				left     int64 // of what was planned
 			}{
-				{"Nursery", []string{"tx-nursery-2026-05", "tx-receipt-hardware-2026-06", "tx-babyreg-2026-06", "tx-card-nursery", "tx-goalfunded-crib"}, -3656_50},
-				{"Weekend away", []string{"tx-2026-06-getaway", "tx-2026-06-raw2", "tx-2026-06-smokes-1"}, -652_13},
-				{"Wedding", nil, 0},
+				{"Nursery", []string{"tx-nursery-2026-05", "tx-receipt-hardware-2026-06", "tx-babyreg-2026-06", "tx-card-nursery", "tx-goalfunded-crib"}, -3656_50, 343_50},
+				{"Weekend away", []string{"tx-2026-06-getaway", "tx-2026-06-raw2", "tx-2026-06-smokes-1"}, -652_13, -52_13},
+				{"Wedding", nil, 0, 12000_00},
 			} {
 				var sum int64
 				for _, id := range event.payments {
@@ -193,6 +194,9 @@ func TestTheHistoryOfTheSampleGivesTheEventsTheirPayments(t *testing.T) {
 				if row.Transactions != len(event.payments) || row.Net.Amount.Amount != sum || sum != event.sum {
 					t.Errorf("%s has %d payments of %d; the sample has %d of %d, and %d is expected",
 						event.name, row.Transactions, row.Net.Amount.Amount, len(event.payments), sum, event.sum)
+				}
+				if row.Left == nil || row.Left.Amount.Amount != event.left {
+					t.Errorf("%s has %v left of its plan, not %d", event.name, row.Left, event.left)
 				}
 			}
 			if len(page.Events) != 3 {
