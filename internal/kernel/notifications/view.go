@@ -35,13 +35,13 @@ func (s service) Page(ctx context.Context, lens Lens) (Page, error) {
 		if err != nil {
 			return page, err
 		}
-		if page.LastVisit, err = lastVisit(r); err != nil {
+		now := s.k.Now()
+		if page.LastVisit, err = lastVisit(r, now); err != nil {
 			return page, err
 		}
 		if page.Members, err = members(r); err != nil {
 			return page, err
 		}
-		now := s.k.Now()
 		choose := func(f notificationview.Filter) []notifyfeed.Item {
 			return notificationview.Select(items, now.Unix(), f)
 		}
@@ -74,7 +74,7 @@ func (s service) Page(ctx context.Context, lens Lens) (Page, error) {
 		notificationview.SortForAttention(shown)
 		for _, group := range notificationview.GroupItems(shown, groupFrom) {
 			entry := Entry{RuleID: group.Kind}
-			if entry.Alerts, err = alerts(r, now, group.Items); err != nil {
+			if entry.Alerts, err = alerts(r, now, since, group.Items); err != nil {
 				return page, err
 			}
 			page.Entries = append(page.Entries, entry)
@@ -90,11 +90,11 @@ func (s service) Bell(ctx context.Context) (Bell, error) {
 		if err != nil {
 			return bell, err
 		}
-		seen, err := lastVisit(r)
+		now := s.k.Now()
+		seen, err := lastVisit(r, now)
 		if err != nil {
 			return bell, err
 		}
-		now := s.k.Now()
 		items = notificationview.Select(items, now.Unix(), notificationview.Filter{View: notificationview.ViewNeeds})
 		notificationview.SortForAttention(items)
 		count := notificationview.Count(items, seen.Unix())
@@ -102,7 +102,7 @@ func (s service) Bell(ctx context.Context) (Bell, error) {
 		if seen.IsZero() {
 			bell.New = count.Unread
 		}
-		bell.NeedsYou, err = alerts(r, now, items)
+		bell.NeedsYou, err = alerts(r, now, seen, items)
 		return bell, err
 	})
 }
@@ -123,8 +123,11 @@ func (s service) History(ctx context.Context, search Search) (History, error) {
 			if title.Empty() {
 				title = copytext.Plain(record.Message)
 			}
+			if found.Found++; search.Limit > 0 && found.Found > search.Limit {
+				continue
+			}
 			found.Alerts = append(found.Alerts, Past{
-				ID: record.ID, Severity: severity, Title: title, Link: record.Route, RaisedAt: time.Unix(record.At, 0), Read: record.Read,
+				ID: record.ID, Kind: kindOf(record.ID, severity), About: aboutOf(record.ID), Severity: severity, Title: title, Link: record.Route, RaisedAt: moment(record.At, s.k.Now()), Read: record.Read,
 			})
 		}
 		return found, nil
@@ -144,7 +147,7 @@ func (s service) Preview(ctx context.Context, ruleID string) ([]Alert, error) {
 				items = append(items, notifyfeed.NewItem(c, now))
 			}
 		}
-		return alerts(r, now, items)
+		return alerts(r, now, time.Time{}, items)
 	})
 }
 
@@ -160,11 +163,16 @@ func (s service) Wins(ctx context.Context) ([]Win, error) {
 		}
 		var wins []Win
 		for _, m := range milestones.Detect(notificationview.PrepareWins(in)) {
-			win := Win{Key: m.Key, Kind: m.Kind, Name: m.Name, New: !slices.Contains(seen, strings.TrimSpace(m.Key))}
+			win := Win{Key: m.Key, Kind: m.Kind, GoalID: m.ID, Name: m.Name, New: !slices.Contains(seen, strings.TrimSpace(m.Key))}
 			if m.Kind == NetWorthReached {
 				win.Amount = money.New(m.Value, in.Rates.Base)
 			} else {
 				win.Count = int(m.Value)
+			}
+			if month, ok := strings.CutPrefix(m.Key, "kept:"); ok && m.Kind == BudgetsKept {
+				if win.Month, err = time.Parse("2006-01", month); err != nil {
+					return nil, err
+				}
 			}
 			wins = append(wins, win)
 		}
@@ -204,8 +212,8 @@ func members(r kernel.Reader) ([]Member, error) {
 	return out, nil
 }
 
-// alerts returns stored alerts as they stand on the day of now.
-func alerts(r kernel.Reader, now time.Time, items []notifyfeed.Item) ([]Alert, error) {
+// alerts returns stored alerts as they stand on the day of now. Those raised after since are new.
+func alerts(r kernel.Reader, now, since time.Time, items []notifyfeed.Item) ([]Alert, error) {
 	if len(items) == 0 {
 		return nil, nil
 	}
@@ -215,31 +223,51 @@ func alerts(r kernel.Reader, now time.Time, items []notifyfeed.Item) ([]Alert, e
 	}
 	out := make([]Alert, 0, len(items))
 	for _, item := range items {
-		alert := Alert{
-			ID: item.ID, RuleID: item.Rule(), Severity: severityOf(item.Severity), RaisedAt: time.Unix(item.At, 0),
-			Read: item.Read, MemberID: item.MemberID, Link: notify.RouteFor(routes, item.ID), Why: item.Reason,
+		alert, err := alertOf(r, now, item)
+		if err != nil {
+			return nil, err
 		}
-		alert.Title, alert.Body = wording(item)
-		if item.DueAt > 0 {
-			alert.Due = time.Unix(item.DueAt, 0).UTC()
-			alert.DaysLeft = dateutil.DaysBetween(dateutil.DayStart(now), alert.Due)
-			alert.Body = notifyfeed.DueText(alert.DaysLeft)
-		}
-		target := notify.ParseTarget(item.ID)
-		alert.About = About{Kind: target.Kind, ID: target.ID}
-		if target.Kind == AboutTransaction {
-			txn, _, err := kernel.Get(r, kernel.Transactions, target.ID)
-			if err != nil {
-				return nil, err
-			}
-			alert.About.Search = searchText(txn)
-		}
-		if settle := notify.ResolutionFor(item.ID); settle.Resolvable() {
-			alert.Action = Action{Kind: settle.Kind, ID: settle.EntityID, Day: settle.Occurrence}
-		}
+		alert.Link = notify.RouteFor(routes, item.ID)
+		alert.New = !since.IsZero() && item.At > since.Unix()
 		out = append(out, alert)
 	}
 	return out, nil
+}
+
+func alertOf(r kernel.Reader, now time.Time, item notifyfeed.Item) (Alert, error) {
+	severity := severityOf(item.Severity)
+	alert := Alert{
+		ID: item.ID, Kind: kindOf(item.ID, severity), RuleID: item.Rule(), Severity: severity, RaisedAt: moment(item.At, now),
+		Read: item.Read, MemberID: item.MemberID, Why: item.Reason, Amount: item.Amount, About: aboutOf(item.ID),
+	}
+	alert.Title, alert.Body = wording(item)
+	if item.SnoozedUntil > now.Unix() {
+		alert.HiddenUntil = moment(item.SnoozedUntil, now)
+	}
+	if item.From > 0 && item.To > 0 {
+		alert.About.From, alert.About.To = time.Unix(item.From, 0).UTC(), time.Unix(item.To, 0).UTC()
+	}
+	if item.DueAt > 0 {
+		alert.Due = time.Unix(item.DueAt, 0).UTC()
+		alert.DaysLeft = dateutil.DaysBetween(dateutil.DayStart(now), alert.Due)
+		alert.Late, alert.About.Day = alert.DaysLeft < 0, alert.Due
+		alert.Body = notifyfeed.DueText(alert.DaysLeft)
+	}
+	if alert.About.Kind == AboutTransaction {
+		txn, found, err := kernel.Get(r, kernel.Transactions, alert.About.ID)
+		if err != nil {
+			return Alert{}, err
+		}
+		if found {
+			amount := txn.Amount.Abs()
+			alert.Amount = &amount
+		}
+		alert.About.Search = searchText(txn)
+	}
+	if settle := notify.ResolutionFor(item.ID); settle.Resolvable() {
+		alert.Action = Action{Kind: settle.Kind, ID: settle.EntityID, Day: settle.Occurrence}
+	}
+	return alert, nil
 }
 
 func searchText(txn domain.Transaction) string {

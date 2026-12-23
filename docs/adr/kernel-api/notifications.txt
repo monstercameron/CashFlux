@@ -4,6 +4,12 @@ const AboutAccount
 const AboutBudget
 const AboutTask
 const AboutTransaction
+const BackupDue
+const BalanceLow
+const BalanceOld
+const BillDue
+const BudgetNear
+const BudgetOver
 const BudgetsKept
 const CompleteTask
 const ConfirmBalance
@@ -11,18 +17,28 @@ const Critical
 const DaysWithoutSpend
 const GoalReached
 const Info
+const LargeCharge
 const NeedsYou
 const NetWorthReached
 const NoAction
+const Overdrawn
 const PayBill
+const Paycheck
+const Posted
 const ProblemDays
 const ProblemNote
+const RateMissing
+const Summary
+const TaskDue
+const UnusualCharge
 const Warning
 const Watching
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
 type API interface {
+// Alerts returns every current alert, grouped by how much it matters.
+Alerts(ctx context.Context, view View) (Board, error)
 // Page returns the alerts of a tab, grouped and in the order they are shown.
 Page(ctx context.Context, lens Lens) (Page, error)
 // Bell returns what the bell in the top bar shows.
@@ -46,6 +62,8 @@ SetRead(ctx context.Context, read bool, ids ...string) (kernel.Receipt, error)
 Snooze(ctx context.Context, days int, ids ...string) (kernel.Receipt, error)
 // Dismiss removes alerts. They stay in the history.
 Dismiss(ctx context.Context, ids ...string) (Dismissed, error)
+// Wake ends the hiding of Snooze.
+Wake(ctx context.Context, ids ...string) (kernel.Receipt, error)
 // DismissAll removes every alert, the read and the snoozed ones too.
 DismissAll(ctx context.Context) (Dismissed, error)
 // Restore brings dismissed alerts back, whatever happened since.
@@ -57,7 +75,12 @@ ClearHistory(ctx context.Context) (kernel.Receipt, error)
 }
 type About struct {
 Kindnotify.TargetKind
+// ID is the record's. For BillDue it is the bill's, which is "recurring:" and the id of an item or
+// the id of an account with a minimum payment, and for RateMissing it is the currency.
 IDstring
+// Day is the due day of a bill or a to-do, and From and To are the first and the last day of a
+// Summary.
+Day, From, Totime.Time
 // Search finds a transaction in the ledger. It is empty when the transaction is gone.
 Searchstring
 }
@@ -69,15 +92,26 @@ Daytime.Time
 }
 type Alert struct {
 IDstring
+KindKind
 RuleIDstring
 SeveritySeverity
 // Title and Body say what is up. What is due says how far away that is today.
 Title, BodyText
+// RaisedAt is on the clock of the household, whatever zone the computer is set to.
 RaisedAttime.Time
 // Due is the day something is due, or zero, and DaysLeft how far away it is.
 Duetime.Time
 DaysLeftint
+// Late means that Due has passed.
+Latebool
+// Amount is the bill, the charge or the pay, above zero, or the balance, in its own currency. For a
+// budget it is what it is over by or has left. It is nil for the other kinds.
+Amount*money.Money
 Readbool
+// New means that it came since View.Since, Lens.Since or the last visit.
+Newbool
+// HiddenUntil is when an alert that Snooze hides comes back, or zero.
+HiddenUntiltime.Time
 // MemberID is whose alert it is. Empty means everyone's.
 MemberIDstring
 // Link is the page the alert is about, or empty.
@@ -95,6 +129,23 @@ NeedsYou[]Alert
 // Critical is how many of them are critical.
 Criticalint
 }
+type Board struct {
+// Groups are the alerts that are not hidden, the most severe first. Empty ones are left out.
+Groups[]Group
+// Hidden are the alerts that Snooze hides, by the day they come back.
+Hidden[]Alert
+// Missing are the currencies without an exchange rate that alerts need, also when the alert about
+// it was dismissed. Some alerts may be missing then.
+Missing[]string
+// Unseen is how many of the alerts in Groups came since the last visit, whatever View.Since says.
+// Before the first visit it is all of them.
+Unseenint
+// LastVisit is when the person last looked, or zero. Today is the household's day.
+LastVisit, Todaytime.Time
+Members[]Member
+// CanEdit is false for a member who may only look at the household's records.
+CanEditbool
+}
 type Counts struct{ Critical, Warning, Info, Unread, New int }
 type Dismissed struct {
 Receiptkernel.Receipt
@@ -107,10 +158,22 @@ type Entry struct {
 RuleIDstring
 Alerts[]Alert
 }
+type Group struct {
+SeveritySeverity
+// Count is the number of alerts, not of entries.
+Countint
+// Entries are the most pressing first.
+Entries[]KindEntry
+}
 type History struct {
 Alerts[]Past
-// Total is how many past alerts there are.
-Totalint
+// Found is how many the search found, whatever its Limit, and Total how many past alerts there are.
+Found, Totalint
+}
+type Kind string
+type KindEntry struct {
+KindKind
+Alerts[]Alert
 }
 type Lens struct {
 TabTab
@@ -147,6 +210,9 @@ Members[]Member
 }
 type Past struct {
 IDstring
+KindKind
+// About is what it was about. The record may be gone since.
+AboutAbout
 SeveritySeverity
 TitleText
 Linkstring
@@ -163,15 +229,27 @@ Quietbool
 type Search struct {
 Textstring
 SeveritySeverity
+// Limit is the most alerts to return. Zero returns all.
+Limitint
 }
 type Severity string
 type Tab string
 type Text = copytext.Text
+type View struct {
+// MemberID keeps one member's alerts and the ones that are everyone's. Empty keeps all.
+MemberIDstring
+// Since is what counts as new. Zero means since the last visit. A page passes the LastVisit it
+// got first, so that the alerts stay new while the person looks at them.
+Sincetime.Time
+}
 type Why = notify.Reason
 type Win struct {
 // Key names the win for Visit.
 Keystring
 Kindmilestones.Kind
+// GoalID is the goal's id, and Month the first day of the month for BudgetsKept.
+GoalIDstring
+Monthtime.Time
 // Name is the goal's name. Amount is the net worth reached. Count is a number of days or budgets.
 Namestring
 Amountmoney.Money

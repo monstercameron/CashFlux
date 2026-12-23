@@ -63,7 +63,7 @@ func leadsTo(t *testing.T, s *webuitest.Screen, name, want string) {
 func TestAnswerAndButtons(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/notifications")
-	s.WaitFor("the answer", has(s, "One thing needs you now: Rent is due soon."))
+	s.WaitFor("the answer", has(s, "One thing needs you now: Pay Rent."))
 	s.WaitFor("the rest of it", has(s, "more are worth a look."))
 	s.WaitFor("whose to-do it is", has(s, "For Ana"))
 	leadsTo(t, s, "Record payment", "/recurring?pay=recurring%3Arent&due="+app.Today().Format("2006-01-02"))
@@ -78,7 +78,7 @@ func TestAnswerAndButtons(t *testing.T) {
 func TestOneMember(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/notifications?member=ben")
-	s.WaitFor("what is for everyone", has(s, "Rent is due soon"))
+	s.WaitFor("what is for everyone", has(s, "Pay Rent"))
 	if strings.Contains(s.Text(), "Call the bank") {
 		t.Error("Ben sees what is for Ana")
 	}
@@ -104,18 +104,18 @@ func TestVisitEmptiesTheBell(t *testing.T) {
 func TestRemindMeLater(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/notifications")
-	s.Press("button", "More for Rent is due soon")
+	s.Press("button", "More for Pay Rent")
 	s.Press("menuitem", "In a week")
 	s.WaitFor("the message", has(s, "Hidden for a week"))
-	s.WaitFor("the alert to go", lacks(s, "Rent is due soon"))
+	s.WaitFor("the alert to go", lacks(s, "Pay Rent"))
 	s.Press("button", "Undo")
-	s.WaitFor("the alert to return", has(s, "Rent is due soon"))
+	s.WaitFor("the alert to return", has(s, "Pay Rent"))
 }
 
 func TestDismiss(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/notifications")
-	s.Press("button", "More for Rent is due soon")
+	s.Press("button", "More for Pay Rent")
 	s.Press("menuitem", "Dismiss")
 	s.WaitFor("the message", has(s, "Alert dismissed"))
 	s.WaitFor("the new answer", has(s, "Nothing is urgent."))
@@ -125,13 +125,13 @@ func TestDismiss(t *testing.T) {
 	s.WaitFor("the empty page", has(s, "No alerts"))
 	s.Press("button", "Undo")
 	s.WaitFor("the alerts to return", has(s, "See transaction"))
-	s.WaitFor("only those", lacks(s, "Rent is due soon"))
+	s.WaitFor("only those", lacks(s, "Pay Rent"))
 }
 
 func TestOneAlert(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/notifications")
-	s.Press("link", "Checking balance is low")
+	s.Press("link", "Checking is running low")
 	s.WaitFor("the reason", has(s, "Why you see this"))
 	s.WaitFor("the day", has(s, "Noticed"))
 	dialog := func() bool { return len(s.QueryAll(`[role="dialog"]`)) > 0 }
@@ -140,7 +140,7 @@ func TestOneAlert(t *testing.T) {
 	}
 	s.Press("button", "Dismiss")
 	s.WaitFor("the drawer to close", func() bool { return !dialog() })
-	s.WaitFor("the alert to go", lacks(s, "Checking balance is low"))
+	s.WaitFor("the alert to go", lacks(s, "Checking is running low"))
 }
 
 func TestSettledAlert(t *testing.T) {
@@ -168,25 +168,25 @@ func TestSeveralOfAKind(t *testing.T) {
 func TestHistory(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/notifications?view=history")
-	s.WaitFor("the past alerts", has(s, "Rent is due soon"))
+	s.WaitFor("the past alerts", has(s, "Pay Rent"))
 	// It is late in the evening west of UTC, where a new day has begun.
 	s.WaitFor("the day they were noticed", has(s, "today"))
 	if strings.Contains(s.Text(), "tomorrow") {
 		t.Error("an alert was noticed tomorrow")
 	}
 	s.Fill("Search past alerts", "checking")
-	s.WaitFor("only what matches", lacks(s, "Rent is due soon"))
-	s.WaitFor("the match", has(s, "Checking balance is low"))
+	s.WaitFor("only what matches", lacks(s, "Pay Rent"))
+	s.WaitFor("the match", has(s, "Checking is running low"))
 	s.Fill("Search past alerts", "zebra")
 	s.WaitFor("nothing", has(s, "No past alert matches"))
 	s.Press("link", "Clear filters")
-	s.WaitFor("all of them", has(s, "Rent is due soon"))
+	s.WaitFor("all of them", has(s, "Pay Rent"))
 	pageMenu(s)
 	s.Press("menuitem", "Clear history")
 	s.WaitFor("the message", has(s, "History cleared"))
 	s.WaitFor("no history", has(s, "No past alerts yet"))
 	s.Press("button", "Undo")
-	s.WaitFor("the history to return", has(s, "Rent is due soon"))
+	s.WaitFor("the history to return", has(s, "Pay Rent"))
 }
 
 func TestNothingToSay(t *testing.T) {
@@ -203,7 +203,7 @@ func TestViewersSortThroughThemToo(t *testing.T) {
 	if strings.Contains(s.Text(), "Record payment") || strings.Contains(s.Text(), "Move money") {
 		t.Error("a viewer is offered what only others may do")
 	}
-	s.Press("button", "More for Rent is due soon")
+	s.Press("button", "More for Pay Rent")
 	s.Press("menuitem", "Dismiss")
 	s.WaitFor("the message", has(s, "Alert dismissed"))
 }

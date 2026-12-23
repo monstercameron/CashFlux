@@ -194,13 +194,13 @@ func TestPage(t *testing.T) {
 		t.Errorf("got %+v, want %+v", p.Counts, want)
 	}
 	b := find(t, p, bill)
-	if b.Title.String() != "Rent is due soon" || b.Body.String() != "Due in 2 days." || b.DaysLeft != 2 || !b.Due.Equal(day(time.March, 20)) || b.Link != "/bills" {
+	if b.Title.String() != "Pay Rent" || b.Body.String() != "Due in 2 days." || b.DaysLeft != 2 || !b.Due.Equal(day(time.March, 20)) || b.Link != "/bills" {
 		t.Errorf("got %+v", b)
 	}
 	if want := (notifications.Action{Kind: notifications.PayBill, ID: "recurring:rent", Day: day(time.March, 20)}); b.Action != want {
 		t.Errorf("got %+v", b.Action)
 	}
-	if a := find(t, p, sofa); a.About != (notifications.About{Kind: notifications.AboutTransaction, ID: "sofa", Search: "Sofas"}) || a.Action.Kind != notifications.NoAction {
+	if a := find(t, p, sofa); a.About != (notifications.About{Kind: notifications.AboutTransaction, ID: "sofa", Search: "Sofas"}) || a.Kind != notifications.LargeCharge || a.Amount == nil || a.Action.Kind != notifications.NoAction {
 		t.Errorf("got %+v", a)
 	}
 	if a := find(t, p, call); a.MemberID != "ben" || a.Link != "/todo" || a.Action.Kind != notifications.CompleteTask || a.About.Kind != notifications.AboutTask {
@@ -498,7 +498,7 @@ func TestWins(t *testing.T) {
 		return w
 	}
 	want := []notifications.Win{
-		{Key: "goal:New roof", Kind: notifications.GoalReached, Name: "New roof", New: true},
+		{Key: "goal:New roof", Kind: notifications.GoalReached, GoalID: "roof", Name: "New roof", New: true},
 		{Key: "networth:1000000", Kind: notifications.NetWorthReached, Amount: usd(1000000), New: true},
 		{Key: "nospend:14", Kind: notifications.DaysWithoutSpend, Count: 15, New: true},
 	}
@@ -527,7 +527,7 @@ func TestOldAndDamagedData(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 	f.Unreadable("a damaged list keeps no alert away")
-	for _, name := range []string{"cashflux:notify:feed", "cashflux:notify:delivered", "cashflux:notifhistory", "cashflux:occurrences:paid"} {
+	for _, name := range []string{"cashflux:notify:feed", "cashflux:notify:delivered", "cashflux:notifhistory"} {
 		f.Store.Write(t, "appkv", name, `{"`)
 	}
 	f.Store.Write(t, "settingskv", "cashflux:lastBackupAt", `nonsense`)
@@ -568,6 +568,44 @@ func TestUnreadableRecords(t *testing.T) {
 		}
 		if failed == 0 {
 			t.Errorf("%s: nothing noticed", table)
+		}
+	}
+}
+
+// A household in Tokyo reads "noticed on 19 March" also on a computer that is set to New York.
+func TestTimesAreThoseOfTheHousehold(t *testing.T) {
+	f, n := household(t)
+	at := kerneltest.Now.In(time.FixedZone("UTC+9", 9*60*60))
+	f.Clock.Set(at)
+	check(t, n)
+	if _, err := n.Visit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	board, err := n.Alerts(t.Context(), notifications.View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	past, err := n.History(t.Context(), notifications.Search{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	times := []time.Time{board.LastVisit, page(t, n, notifications.Lens{}).LastVisit}
+	for _, group := range board.Groups {
+		for _, entry := range group.Entries {
+			for _, a := range entry.Alerts {
+				times = append(times, a.RaisedAt)
+			}
+		}
+	}
+	for _, a := range past.Alerts {
+		times = append(times, a.RaisedAt)
+	}
+	if len(times) < 5 {
+		t.Fatalf("only %d times", len(times))
+	}
+	for _, got := range times {
+		if !got.Equal(at) || got.Day() != at.Day() || got.Hour() != at.Hour() {
+			t.Errorf("%v is not %v", got, at)
 		}
 	}
 }

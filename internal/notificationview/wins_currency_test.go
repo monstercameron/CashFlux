@@ -48,7 +48,7 @@ func TestPrepareWinsUsesRateAwareGoalCompletionAndPreservesMilestoneKeys(t *test
 			}
 			wins := milestones.Detect(got)
 			if tc.want {
-				if got.ReachedGoals[0] != name || len(wins) != 1 || wins[0].Kind != milestones.KindGoalReached || wins[0].Key != "goal:"+name || wins[0].Name != name {
+				if got.ReachedGoals[0].Name != name || len(wins) != 1 || wins[0].Kind != milestones.KindGoalReached || wins[0].Key != "goal:"+name || wins[0].Name != name {
 					t.Fatalf("goal name or persisted milestone key changed: %+v", wins)
 				}
 			} else if len(wins) != 0 {

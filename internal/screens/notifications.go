@@ -395,6 +395,9 @@ func notifyRow(props notifyRowProps) ui.Node {
 	// keyboard/screen-reader pass otherwise hears an indistinguishable list of
 	// "Mark as read" ×N (2026-07-18 assessment).
 	title, body := uistate.ResolveText(it.Title), uistate.ResolveText(it.Body)
+	if it.Amount != nil {
+		title += " · " + fmtMoney(*it.Amount)
+	}
 	withTitle := func(action string) string { return action + " — " + title }
 	route := it.Link
 	nav := router.UseNavigate()

@@ -354,7 +354,7 @@ var vSweepKeys = Catalog{
 	"why.lowFloor":       "Floor %d.",
 	"why.lowNow":         "Balance %d.",
 	"why.task":           "A to-do reached its reminder time.",
-	"why.taskLead":       "Reminds %d days before it is due.",
+	"why.taskLead":       "Reminds you %d days before it is due.",
 	"why.taskDays":       "Due in %d days.",
 	"why.unusual":        "A charge was far above what this merchant normally bills.",
 	"why.unusualTypical": "Normally %d.",

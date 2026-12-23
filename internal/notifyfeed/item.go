@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/copytext"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/notify"
 )
 
@@ -29,6 +30,11 @@ type Item struct {
 	SnoozedUntil int64 `json:"snoozedUntil,omitempty"`
 	// DueAt is midnight UTC of the day something is due, in Unix seconds, or zero.
 	DueAt int64 `json:"dueAt,omitempty"`
+	// From and To are midnight UTC of the first and the last day a summary is about, or zero.
+	From int64 `json:"from,omitempty"`
+	To   int64 `json:"to,omitempty"`
+	// Amount is what the alert is about, as of the last check. Alerts of older versions lack it.
+	Amount *money.Money `json:"amount,omitempty"`
 	// TitleText and BodyText are the same texts with their key, so that they can be shown in a
 	// language chosen later. Old alerts lack them.
 	TitleText copytext.Text `json:"titleT,omitempty"`
@@ -50,7 +56,7 @@ func (i Item) Rule() string {
 	return rule
 }
 
-// Limit is how many alerts are kept.
+// Limit is how many alerts about things that happened are kept.
 const Limit = 50
 
 // Outcome is what a check changes.
@@ -117,12 +123,13 @@ func Reconcile(items []Item, delivered notify.DeliveredLog, found Found, enabled
 	return out
 }
 
-// Trim keeps the most severe and then the newest alerts when there are more than Limit.
+// Trim keeps the most severe and then the newest alerts about things that happened when there are more
+// than Limit. The others say what is so now and go by themselves, so none of them may be missing.
 func Trim(items []Item) []Item {
-	if len(items) <= Limit {
+	ranked := slices.DeleteFunc(slices.Clone(items), func(i Item) bool { return known(i.Rule()) && !notify.Lasting(i.Rule()) })
+	if len(ranked) <= Limit {
 		return items
 	}
-	ranked := slices.Clone(items)
 	slices.SortStableFunc(ranked, func(a, b Item) int {
 		return cmp.Or(cmp.Compare(Rank(b.Severity), Rank(a.Severity)), cmp.Compare(b.At, a.At))
 	})
@@ -161,22 +168,26 @@ func NewItem(c notify.Candidate, now time.Time) Item {
 func (i *Item) say(c notify.Candidate) {
 	i.Title, i.TitleText = c.Title.String(), c.Title
 	i.Body, i.BodyText = c.Body.String(), c.Body
-	if !c.Due.IsZero() {
-		i.DueAt = c.Due.Unix()
-	}
+	i.Amount = c.Amount
+	i.DueAt, i.From, i.To = seconds(c.Due), seconds(c.From), seconds(c.To)
 }
 
-// follow updates an alert whose finding still holds and reports whether it became more severe, in
-// which case it counts as new again.
+// seconds returns a day as it is stored: zero for none.
+func seconds(day time.Time) int64 {
+	if day.IsZero() {
+		return 0
+	}
+	return day.Unix()
+}
+
+// follow updates an alert whose finding still holds, so that it never shows a figure of an earlier
+// day, and reports whether it became more severe, in which case it counts as new again.
 func follow(item *Item, c notify.Candidate, now time.Time) bool {
 	item.MemberID, item.Subject = c.MemberID, c.Subject
-	if !c.Due.IsZero() {
-		item.say(c)
-	}
+	item.say(c)
 	worse := Rank(c.Severity.String()) > Rank(item.Severity)
 	item.Severity = c.Severity.String()
 	if worse {
-		item.say(c)
 		item.Reason, item.Read, item.SnoozedUntil, item.At = c.Reason, false, 0, now.Unix()
 	}
 	return worse

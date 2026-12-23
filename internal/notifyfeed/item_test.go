@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/copytext"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/notify"
 )
 
@@ -145,8 +147,12 @@ func TestTrimKeepsWhatMatters(t *testing.T) {
 		items = append(items, Item{ID: fmt.Sprint("info", i), At: int64(1000 - i)})
 	}
 	items = append(items, Item{ID: "old but critical", Severity: "critical", At: 1})
+	var bills int
+	for ; bills < Limit+11; bills++ {
+		items = append(items, Item{ID: fmt.Sprintf("%s@rent%d@2026-04-01", notify.RuleBillDue, bills), Severity: "critical", At: 2000})
+	}
 	kept := Trim(items)
-	if len(kept) != Limit || !has(kept, "old but critical") || !has(kept, "info0") || has(kept, "info59") {
+	if len(kept) != Limit+bills || !has(kept, "old but critical") || !has(kept, "info0") || has(kept, "info59") {
 		t.Errorf("kept %d: %+v", len(kept), kept)
 	}
 }
@@ -212,4 +218,33 @@ func current(holds map[string]bool, ids []string) []notify.Candidate {
 		}
 	}
 	return out
+}
+
+// An alert never shows the figure of an earlier day (#545).
+func TestFiguresFollow(t *testing.T) {
+	account := checking(usd(8000))
+	found := func(m money.Money) []notify.Candidate {
+		account.OpeningBalance = m
+		return Find(input(func(in *Input) { in.Accounts = []domain.Account{account} })).Candidates
+	}
+	var s state
+	s.check(t, now, nil, found(usd(8000))...)
+	s.items[0].Read = true
+	if raised := s.check(t, now, nil, found(usd(7000))...); len(raised) != 0 || *s.items[0].Amount != usd(7000) || !s.items[0].Read {
+		t.Errorf("got %+v, raised %+v", s.items, raised)
+	}
+	if raised := s.check(t, now, nil, found(usd(-23050))...); len(raised) != 1 || *s.items[0].Amount != usd(-23050) || s.items[0].Title != "Checking is overdrawn" || s.items[0].Read {
+		t.Errorf("got %+v, raised %+v", s.items, raised)
+	}
+}
+
+func TestOneSummaryAtATime(t *testing.T) {
+	week := func(key string) notify.Candidate {
+		return finding(notify.RuleDigest, "digest@"+key, "digest", notify.SeverityInfo)
+	}
+	var s state
+	s.check(t, now, nil, week("2026-W12"))
+	if raised := s.check(t, now.AddDate(0, 0, 7), nil, week("2026-W13")); len(raised) != 1 || len(s.items) != 1 || s.items[0].ID != week("2026-W13").ID() {
+		t.Errorf("got %+v", s.items)
+	}
 }

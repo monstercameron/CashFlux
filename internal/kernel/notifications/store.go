@@ -12,9 +12,9 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/backup"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/notifyfeed"
 	"github.com/monstercameron/CashFlux/internal/notifyhistory"
@@ -27,7 +27,6 @@ const (
 	archiveKey   = "cashflux:notifhistory"
 	visitKey     = "cashflux:notify:lastSeen"
 	winsKey      = "cashflux:wins-seen"
-	paidKey      = "cashflux:occurrences:paid"
 
 	lastBackupKey    = "cashflux:lastBackupAt"
 	backupCadenceKey = "cashflux:backupCadence"
@@ -130,8 +129,8 @@ func loadRoutes(r kernel.Reader) ([]notify.Route, error) {
 	return routes, nil
 }
 
-// lastVisit returns when the person last looked, or the zero time.
-func lastVisit(r kernel.Reader) (time.Time, error) {
+// lastVisit returns when the person last looked, as the clock of now shows it, or the zero time.
+func lastVisit(r kernel.Reader, now time.Time) (time.Time, error) {
 	raw, _, err := kernel.Value(r, kernel.Values, visitKey)
 	if err != nil {
 		return time.Time{}, err
@@ -140,8 +139,12 @@ func lastVisit(r kernel.Reader) (time.Time, error) {
 	if err != nil || seconds <= 0 {
 		return time.Time{}, nil
 	}
-	return time.Unix(seconds, 0), nil
+	return moment(seconds, now), nil
 }
+
+// moment is a stored time as the household's clock shows it, so that a day named from it is the right
+// one. The computer may be set to another zone.
+func moment(seconds int64, now time.Time) time.Time { return time.Unix(seconds, 0).In(now.Location()) }
 
 func loadSeenWins(r kernel.Reader) ([]string, error) {
 	raw, _, err := kernel.Value(r, kernel.Values, winsKey)
@@ -167,7 +170,7 @@ func findInput(r kernel.Reader, now time.Time) (notifyfeed.Input, error) {
 		return in, err
 	}
 	in.Activity = *view.Ledger
-	in.Transactions, in.Recurring, in.Rates, in.WeekStart = view.Transactions, view.Recurring, view.Rates, view.Period.WeekStart
+	in.Transactions, in.Rates, in.WeekStart = view.Transactions, view.Rates, view.Period.WeekStart
 	budgets, err := kernel.List(r, kernel.Budgets)
 	if err != nil {
 		return in, err
@@ -189,15 +192,29 @@ func findInput(r kernel.Reader, now time.Time) (notifyfeed.Input, error) {
 	if in.Config, err = ruleConfig(r); err != nil {
 		return in, err
 	}
-	paid := map[string]int64{}
-	if err := loadJSON(r, paidKey, &paid); err != nil {
+	if in.Bills, err = billsAhead(r, now, notifyfeed.BillLead(in.Config)); err != nil {
 		return in, err
 	}
-	in.Paid = func(billID string, due time.Time) bool {
-		_, ok := paid[billID+"|"+dateutil.FormatDate(due)]
-		return ok
-	}
 	return in, backups(r, &in)
+}
+
+// billsAhead returns the bills that are behind and those due up to some days from today.
+func billsAhead(r kernel.Reader, now time.Time, lead int) ([]notifyfeed.Bill, error) {
+	book, err := dues.Read(r, now)
+	if err != nil {
+		return nil, err
+	}
+	ahead, err := book.Ahead(book.Today.AddDate(0, 0, max(lead, 0)))
+	if err != nil {
+		return nil, err
+	}
+	var out []notifyfeed.Bill
+	for _, d := range ahead {
+		if d.BillID != "" {
+			out = append(out, notifyfeed.Bill{ID: d.BillID, Name: d.Name, Day: d.Day, Amount: d.Amount.Abs(), Collected: d.PaidByBiller})
+		}
+	}
+	return out, nil
 }
 
 func backups(r kernel.Reader, in *notifyfeed.Input) error {

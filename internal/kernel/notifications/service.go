@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -69,7 +70,10 @@ func (s service) Check(ctx context.Context) (Raised, error) {
 			return err
 		}
 		raised.Quiet = in.Config.InQuietHours(tx.Now())
-		raised.New, err = alerts(tx, tx.Now(), out.Raised)
+		raised.New, err = alerts(tx, tx.Now(), time.Time{}, out.Raised)
+		for i := range raised.New {
+			raised.New[i].New = true
+		}
 		return err
 	})
 	if err != nil {

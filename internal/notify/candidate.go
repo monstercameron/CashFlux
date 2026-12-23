@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/copytext"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // The rules that raise alerts, by id. Ids are stored, so they never change.
@@ -39,7 +40,11 @@ type Candidate struct {
 	// At orders findings of the same check, for example by the day of a transaction.
 	At time.Time
 	// Due is the day something is due, or zero.
-	Due      time.Time
+	Due time.Time
+	// From and To are the first and the last day that a summary is about.
+	From, To time.Time
+	// Amount is what the finding is about, as it is now, or nil.
+	Amount   *money.Money
 	MemberID string
 	Reason   Reason
 }
@@ -48,10 +53,11 @@ type Candidate struct {
 func (c Candidate) ID() string { return DedupeKey(c.RuleID, c.Occurrence) }
 
 // Lasting reports whether a rule's alerts describe something that happened. They stay until the
-// person removes them. Every other alert describes a state and goes when the state does.
+// person removes them. Every other alert describes a state and goes when the state does; a summary
+// goes when the next one replaces it.
 func Lasting(ruleID string) bool {
 	switch ruleID {
-	case RuleLarge, RuleUnusual, RulePaycheck, RuleDigest:
+	case RuleLarge, RuleUnusual, RulePaycheck:
 		return true
 	}
 	return false

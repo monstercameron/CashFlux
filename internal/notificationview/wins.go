@@ -39,12 +39,12 @@ type WinsInput struct {
 // result never becomes a celebrated win. No input data is modified; localization
 // and seen-state stay with the caller.
 func PrepareWins(in WinsInput) milestones.Input {
-	var reached []string
+	var reached []milestones.Goal
 	taskIndex := goals.BuildTaskIndex(in.Tasks)
 	for _, goal := range in.Goals {
 		evaluation := goals.EvaluateGoal(goal, taskIndex[goal.ID], in.Rates, in.Now)
 		if evaluation.Err == nil && evaluation.Complete {
-			reached = append(reached, goal.Name)
+			reached = append(reached, milestones.Goal{ID: goal.ID, Name: goal.Name})
 		}
 	}
 	var netWorth int64

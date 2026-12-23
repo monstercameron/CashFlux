@@ -4,7 +4,8 @@
 // alerts of the Notifications page and the bell, their history, and the household's wins.
 //
 // An alert is raised once. It goes when what it says is no longer so, and dismissing it is final
-// for as long as it is.
+// for as long as it is. What an alert says and its amount are those of the last Check, which is why
+// Check runs after every change; how far away a due day is always counts from today.
 package notifications
 
 import (
@@ -22,6 +23,8 @@ import (
 // API is what pages can read and do. Alerts are not financial records, so viewers get them and may
 // sort through them too. Commands skip alerts that are already gone.
 type API interface {
+	// Alerts returns every current alert, grouped by how much it matters.
+	Alerts(ctx context.Context, view View) (Board, error)
 	// Page returns the alerts of a tab, grouped and in the order they are shown.
 	Page(ctx context.Context, lens Lens) (Page, error)
 	// Bell returns what the bell in the top bar shows.
@@ -45,6 +48,8 @@ type API interface {
 	Snooze(ctx context.Context, days int, ids ...string) (kernel.Receipt, error)
 	// Dismiss removes alerts. They stay in the history.
 	Dismiss(ctx context.Context, ids ...string) (Dismissed, error)
+	// Wake ends the hiding of Snooze.
+	Wake(ctx context.Context, ids ...string) (kernel.Receipt, error)
 	// DismissAll removes every alert, the read and the snoozed ones too.
 	DismissAll(ctx context.Context) (Dismissed, error)
 	// Restore brings dismissed alerts back, whatever happened since.
@@ -70,6 +75,72 @@ const (
 	Warning  Severity = "warning"
 	Critical Severity = "critical"
 )
+
+// Kind says what an alert is about.
+type Kind string
+
+// The kinds of alerts.
+const (
+	BillDue       Kind = "billDue"
+	BudgetOver    Kind = "budgetOver"
+	BudgetNear    Kind = "budgetNear"
+	BalanceOld    Kind = "balanceOld"
+	BalanceLow    Kind = "balanceLow"
+	Overdrawn     Kind = "overdrawn"
+	LargeCharge   Kind = "largeCharge"
+	UnusualCharge Kind = "unusualCharge"
+	Paycheck      Kind = "paycheck"
+	TaskDue       Kind = "taskDue"
+	Summary       Kind = "summary"
+	BackupDue     Kind = "backupDue"
+	RateMissing   Kind = "rateMissing"
+	// Posted is an alert that came through Post.
+	Posted Kind = "posted"
+)
+
+// View chooses alerts.
+type View struct {
+	// MemberID keeps one member's alerts and the ones that are everyone's. Empty keeps all.
+	MemberID string
+	// Since is what counts as new. Zero means since the last visit. A page passes the LastVisit it
+	// got first, so that the alerts stay new while the person looks at them.
+	Since time.Time
+}
+
+// Board is all current alerts.
+type Board struct {
+	// Groups are the alerts that are not hidden, the most severe first. Empty ones are left out.
+	Groups []Group
+	// Hidden are the alerts that Snooze hides, by the day they come back.
+	Hidden []Alert
+	// Missing are the currencies without an exchange rate that alerts need, also when the alert about
+	// it was dismissed. Some alerts may be missing then.
+	Missing []string
+	// Unseen is how many of the alerts in Groups came since the last visit, whatever View.Since says.
+	// Before the first visit it is all of them.
+	Unseen int
+	// LastVisit is when the person last looked, or zero. Today is the household's day.
+	LastVisit, Today time.Time
+	Members          []Member
+	// CanEdit is false for a member who may only look at the household's records.
+	CanEdit bool
+}
+
+// Group is the alerts of one severity.
+type Group struct {
+	Severity Severity
+	// Count is the number of alerts, not of entries.
+	Count int
+	// Entries are the most pressing first.
+	Entries []KindEntry
+}
+
+// KindEntry is a single alert, or all of a kind when there are three or more. Critical alerts always
+// stand alone, except to-dos.
+type KindEntry struct {
+	Kind   Kind
+	Alerts []Alert
+}
 
 // Tab is one of the two lists of current alerts.
 type Tab string
@@ -127,15 +198,26 @@ type Member struct{ ID, Name string }
 // Alert is one alert as it stands today.
 type Alert struct {
 	ID       string
+	Kind     Kind
 	RuleID   string
 	Severity Severity
 	// Title and Body say what is up. What is due says how far away that is today.
 	Title, Body Text
-	RaisedAt    time.Time
+	// RaisedAt is on the clock of the household, whatever zone the computer is set to.
+	RaisedAt time.Time
 	// Due is the day something is due, or zero, and DaysLeft how far away it is.
 	Due      time.Time
 	DaysLeft int
-	Read     bool
+	// Late means that Due has passed.
+	Late bool
+	// Amount is the bill, the charge or the pay, above zero, or the balance, in its own currency. For a
+	// budget it is what it is over by or has left. It is nil for the other kinds.
+	Amount *money.Money
+	Read   bool
+	// New means that it came since View.Since, Lens.Since or the last visit.
+	New bool
+	// HiddenUntil is when an alert that Snooze hides comes back, or zero.
+	HiddenUntil time.Time
 	// MemberID is whose alert it is. Empty means everyone's.
 	MemberID string
 	// Link is the page the alert is about, or empty.
@@ -148,7 +230,12 @@ type Alert struct {
 // About is the record an alert is about.
 type About struct {
 	Kind notify.TargetKind
-	ID   string
+	// ID is the record's. For BillDue it is the bill's, which is "recurring:" and the id of an item or
+	// the id of an account with a minimum payment, and for RateMissing it is the currency.
+	ID string
+	// Day is the due day of a bill or a to-do, and From and To are the first and the last day of a
+	// Summary.
+	Day, From, To time.Time
 	// Search finds a transaction in the ledger. It is empty when the transaction is gone.
 	Search string
 }
@@ -194,6 +281,9 @@ type Win struct {
 	// Key names the win for Visit.
 	Key  string
 	Kind milestones.Kind
+	// GoalID is the goal's id, and Month the first day of the month for BudgetsKept.
+	GoalID string
+	Month  time.Time
 	// Name is the goal's name. Amount is the net worth reached. Count is a number of days or budgets.
 	Name   string
 	Amount money.Money
@@ -214,18 +304,23 @@ const (
 type Search struct {
 	Text     string
 	Severity Severity
+	// Limit is the most alerts to return. Zero returns all.
+	Limit int
 }
 
 // History is what a search found.
 type History struct {
 	Alerts []Past
-	// Total is how many past alerts there are.
-	Total int
+	// Found is how many the search found, whatever its Limit, and Total how many past alerts there are.
+	Found, Total int
 }
 
 // Past is one past alert.
 type Past struct {
-	ID       string
+	ID   string
+	Kind Kind
+	// About is what it was about. The record may be gone since.
+	About    About
 	Severity Severity
 	Title    Text
 	Link     string

@@ -30,6 +30,7 @@ func (f *finder) base(m money.Money) (money.Money, bool) {
 
 func (f *finder) largeCharges() {
 	limit := f.threshold(notify.RuleLarge)
+	body := say("notify.paymentBody", amount(money.New(limit, f.Rates.Base)))
 	for _, txn := range f.Transactions {
 		if limit <= 0 || !txn.IsExpense() || !f.recent(txn, recentDays) {
 			continue
@@ -38,9 +39,13 @@ func (f *finder) largeCharges() {
 		if !ok || charge.Amount < limit {
 			continue
 		}
+		title, paid := say("notify.paymentTitleUnnamed"), txn.Amount.Abs()
+		if name := described(txn.Payee, txn.Desc); name != "" {
+			title = say("notify.paymentTitle", name)
+		}
 		f.add(notify.Candidate{
 			RuleID: notify.RuleLarge, Severity: notify.SeverityWarning, Occurrence: "txn:" + txn.ID, At: txn.Date,
-			Title: say("notify.largeTitle", amount(charge)), Body: say("notify.largeBody", described(txn.Desc, txn.Payee)),
+			Title: title, Body: body, Amount: &paid,
 		})
 	}
 }
@@ -60,10 +65,10 @@ func (f *finder) unusualCharges() {
 		txn := finding.Transaction
 		charge := amount(money.New(finding.AmountMinor, f.Rates.Base))
 		typical := amount(money.New(finding.TypicalMinor, f.Rates.Base))
-		label := described(txn.Payee, txn.Desc)
+		label, paid := described(txn.Payee, txn.Desc), txn.Amount.Abs()
 		f.add(notify.Candidate{
-			RuleID: notify.RuleUnusual, Severity: notify.SeverityWarning, Occurrence: "unusual:" + txn.ID, At: txn.Date,
-			Title: say("notify.unusualTitle", label), Body: say("notify.unusualBody", charge, typical),
+			RuleID: notify.RuleUnusual, Severity: notify.SeverityWarning, Occurrence: "unusual:" + txn.ID, At: txn.Date, Amount: &paid,
+			Title: say("notify.unusualTitle", label), Body: say("notify.usually", typical),
 			Reason: notify.Reason{
 				Trigger: say("why.unusual"), Threshold: say("why.unusualUsually", typical), Observed: say("why.unusualCharge", charge),
 				EntityLabel: copytext.Plain(label), EntityHref: "/transactions",
@@ -82,15 +87,20 @@ func (f *finder) paychecks() {
 		if !ok || pay.Amount < least {
 			continue
 		}
+		var from copytext.Text
+		if name := described(txn.Payee, txn.Desc); name != "" {
+			from = say("notify.arrivedFrom", name)
+		}
 		f.add(notify.Candidate{
 			RuleID: notify.RulePaycheck, Severity: notify.SeverityInfo, Occurrence: "paycheck:" + txn.ID, At: txn.Date,
-			Title: say("notify.paycheckTitle", amount(pay)), Body: say("notify.paycheckBody", described(txn.Desc, txn.Payee)),
+			Title: say("notify.arrivedTitle"), Body: from, Amount: &txn.Amount,
 		})
 	}
 }
 
 // lowBalances compares what each account holds today with the floor, which is an amount in the
-// base currency. The alert names the balance in the account's own currency.
+// base currency. An account below zero is overdrawn, which needs no exchange rate to say and is
+// more urgent.
 func (f *finder) lowBalances() {
 	floor := f.threshold(notify.RuleLowBalance)
 	if floor <= 0 {
@@ -109,16 +119,21 @@ func (f *finder) lowBalances() {
 			continue // the account itself holds two currencies, which the Accounts page reports
 		}
 		inBase, ok := f.base(balance)
-		if !ok || inBase.Amount >= floor {
+		if !balance.IsNegative() && (!ok || inBase.Amount >= floor) {
 			continue
 		}
+		limit := amount(money.New(floor, f.Rates.Base))
+		severity, title, body := notify.SeverityWarning, "notify.lowTitle", say("notify.lowBody", limit)
+		if balance.IsNegative() {
+			severity, title, body = notify.SeverityCritical, "notify.overdrawnTitle", say("notify.overdrawnBody")
+		}
 		f.add(notify.Candidate{
-			RuleID: notify.RuleLowBalance, Severity: notify.SeverityWarning,
+			RuleID: notify.RuleLowBalance, Severity: severity, MemberID: owner(a.OwnerID), Amount: &balance,
 			Occurrence: "lowbal:" + a.ID + "@" + notify.WeekKey(f.Now), Subject: a.ID,
-			Title: say("notify.lowBalTitle", a.Name), Body: say("notify.lowBalBody", amount(balance)),
+			Title: say(title, a.Name), Body: body,
 			Reason: notify.Reason{
 				Trigger:     say("why.lowBalance"),
-				Threshold:   say("why.lowFloorAmount", amount(money.New(floor, f.Rates.Base))),
+				Threshold:   say("why.lowFloorAmount", limit),
 				Observed:    say("why.lowNowAmount", amount(balance)),
 				EntityLabel: copytext.Plain(a.Name), EntityHref: "/accounts",
 			},
@@ -127,12 +142,13 @@ func (f *finder) lowBalances() {
 }
 
 // digest sums up the week or month that just ended. A period without activity has none, and one
-// with an amount that cannot be converted has none either: half a total is not a summary.
+// with an amount that cannot be converted has none either: half a total is not a summary. It stays
+// until the next one, with the figures of the transactions there are.
 func (f *finder) digest() {
-	resolution, title, body := period.Week, "notify.digestTitle", "notify.digestBody"
+	resolution, title := period.Week, "notify.digestTitle"
 	monthly := f.Config.EffectiveDigestCadence() == notify.DigestMonthly
 	if monthly {
-		resolution, title, body = period.Month, "notify.digestTitleMonthly", "notify.digestBodyMonthly"
+		resolution, title = period.Month, "notify.digestTitleMonthly"
 	}
 	current := period.NewWindow(resolution, f.Now, f.WeekStart)
 	start, _ := current.Range()
@@ -149,17 +165,18 @@ func (f *finder) digest() {
 	}
 	in, out := amount(money.New(flow.Income, f.Rates.Base)), amount(money.New(flow.Expense, f.Rates.Base))
 	f.add(notify.Candidate{
-		RuleID: notify.RuleDigest, Severity: notify.SeverityInfo, Occurrence: "digest@" + key,
-		Title: say(title), Body: say(body, in, out),
+		RuleID: notify.RuleDigest, Severity: notify.SeverityInfo, Occurrence: "digest@" + key, Subject: "digest",
+		From: dateutil.CalendarDayUTC(from), To: dateutil.CalendarDayUTC(to.AddDate(0, 0, -1)),
+		Title: say(title), Body: say("notify.cameAndWent", in, out),
 	})
 }
 
-// described returns the first text that says something.
+// described returns the first text that says something, or "".
 func described(texts ...string) string {
 	for _, text := range texts {
 		if text = strings.TrimSpace(text); text != "" {
 			return text
 		}
 	}
-	return say("notify.largeNoDesc").String()
+	return ""
 }

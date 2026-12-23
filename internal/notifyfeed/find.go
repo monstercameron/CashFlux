@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/backup"
-	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/copytext"
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -40,17 +39,34 @@ type Input struct {
 	Transactions []domain.Transaction
 	// Activity is Transactions with each refund counted where its purchase was made. The summary
 	// of a week or a month adds it up.
-	Activity  budgeting.NettedLedger
-	Recurring []domain.Recurring
-	Tasks     []domain.Task
-	Budgets   []budgeting.ViewBudget
-	// Paid reports whether a bill due on a day was marked as paid.
-	Paid       func(billID string, due time.Time) bool
+	Activity budgeting.NettedLedger
+	Tasks    []domain.Task
+	Budgets  []budgeting.ViewBudget
+	// Bills is what has to be paid, by day: each bill that is behind once, by its first open due date,
+	// and what is due up to BillLead days from today.
+	Bills      []Bill
 	Windows    freshness.Windows
 	Rates      currency.Rates
 	WeekStart  time.Weekday
 	Backup     backup.Cadence
 	LastBackup time.Time
+}
+
+// Bill is one due date that is not dealt with.
+type Bill struct {
+	ID, Name string
+	// Day is a plain day.
+	Day time.Time
+	// Amount is what has to be paid, above zero.
+	Amount money.Money
+	// Collected means that the biller takes the money, so nobody has to pay it.
+	Collected bool
+}
+
+// BillLead returns how many days before the due day the household wants to hear about a bill.
+func BillLead(c notify.RuleConfig) int {
+	f := finder{Input: Input{Config: c}}
+	return int(f.threshold(notify.RuleBillDue))
 }
 
 // Found is what is worth knowing right now.
@@ -124,24 +140,34 @@ func (f *finder) add(c notify.Candidate) {
 
 // missing returns the currencies in use that cannot be converted.
 func (f *finder) missing() []string {
+	budgets := make([]domain.Budget, len(f.Budgets))
+	for i, b := range f.Budgets {
+		budgets[i] = b.Budget
+	}
+	return Missing(f.Now, f.Rates, f.Accounts, f.Transactions, budgets)
+}
+
+// Missing returns the currencies without an exchange rate that alerts need, by code. now is in the
+// household's time zone.
+func Missing(now time.Time, rates currency.Rates, accounts []domain.Account, transactions []domain.Transaction, budgets []domain.Budget) []string {
 	used := make(map[string]bool)
-	for _, a := range f.Accounts {
+	for _, a := range accounts {
 		if !a.Archived {
 			used[a.Currency] = true
 		}
 	}
-	since := f.today.AddDate(0, 0, -recentDays)
-	for _, txn := range f.Transactions {
+	since := dateutil.DayStart(now).AddDate(0, 0, -recentDays)
+	for _, txn := range transactions {
 		if !dateutil.DayStart(txn.Date).Before(since) {
 			used[txn.Amount.Currency] = true
 		}
 	}
-	for _, b := range f.Budgets {
-		used[b.Budget.Limit.Currency] = true
+	for _, b := range budgets {
+		used[b.Limit.Currency] = true
 	}
 	delete(used, "")
 	maps.DeleteFunc(used, func(code string, _ bool) bool {
-		_, err := f.Rates.Convert(money.New(0, code), f.Rates.Base)
+		_, err := rates.Convert(money.New(0, code), rates.Base)
 		return err == nil
 	})
 	return slices.Sorted(maps.Keys(used))
@@ -167,8 +193,8 @@ func (f *finder) staleBalances() {
 		}
 		f.add(notify.Candidate{
 			RuleID: notify.RuleStale, Severity: notify.SeverityWarning,
-			Occurrence: a.ID + "@" + notify.WeekKey(f.Now), Subject: a.ID,
-			Title: say("notify.staleTitle", a.Name), Body: body,
+			Occurrence: a.ID + "@" + notify.WeekKey(f.Now), Subject: a.ID, MemberID: owner(a.OwnerID),
+			Title: say("notify.oldBalanceTitle", a.Name), Body: body,
 			Reason: notify.Reason{
 				Trigger: say("why.stale"), Observed: observed,
 				EntityLabel: copytext.Plain(a.Name), EntityHref: "/accounts",
@@ -177,25 +203,38 @@ func (f *finder) staleBalances() {
 	}
 }
 
+// owner returns the member an account or a budget belongs to, or "" for one that is everyone's.
+func owner(id string) string {
+	if id == domain.GroupOwnerID {
+		return ""
+	}
+	return id
+}
+
+// billsDue reports each bill that is behind until it is dealt with, and the next due date of every
+// bill in reach. The one after that is told when it is the next one.
 func (f *finder) billsDue() {
-	lead := int(f.threshold(notify.RuleBillDue))
-	upcoming := bills.FilterPaid(bills.UpcomingAll(f.Accounts, f.Recurring, f.Now), func(b bills.Bill) bool {
-		return f.Paid != nil && slices.ContainsFunc(b.Identities(), func(id string) bool { return f.Paid(id, b.Named()) })
-	}, f.Transactions)
-	for _, b := range upcoming {
-		if b.DaysUntil > lead {
+	lead := BillLead(f.Config)
+	next := make(map[string]bool)
+	for _, b := range f.Bills {
+		days := dateutil.DaysBetween(f.today, b.Day)
+		if days > lead || days >= 0 && next[b.ID] {
 			continue
 		}
-		severity := notify.SeverityWarning
-		if b.DaysUntil <= 1 {
+		next[b.ID] = next[b.ID] || days >= 0
+		severity, title := notify.SeverityWarning, "notify.payTitle"
+		if days <= 1 {
 			severity = notify.SeverityCritical
 		}
+		if b.Collected {
+			title = "notify.collectedTitle"
+		}
 		f.add(notify.Candidate{
-			RuleID: notify.RuleBillDue, Severity: severity, Due: b.DueDate,
-			Occurrence: b.AccountID + "@" + b.DueDate.Format(time.DateOnly),
-			Title:      say("notify.billTitle", b.Name), Body: DueText(b.DaysUntil),
+			RuleID: notify.RuleBillDue, Severity: severity, Due: b.Day, Amount: &b.Amount,
+			Occurrence: b.ID + "@" + b.Day.Format(time.DateOnly),
+			Title:      say(title, b.Name), Body: DueText(days),
 			Reason: notify.Reason{
-				Trigger: say("why.billDue"), Threshold: say("why.billLead", lead), Observed: DueText(b.DaysUntil),
+				Trigger: say("why.billDue"), Threshold: leadText("why.billLead", lead),
 				EntityLabel: copytext.Plain(b.Name), EntityHref: "/bills",
 			},
 		})
@@ -215,10 +254,11 @@ func (f *finder) budgets() {
 		if b.Budget.Period == domain.PeriodMonthly || b.Budget.Period == "" {
 			period = notify.MonthKey(b.Start)
 		}
+		left := status.Remaining.Abs()
 		c := notify.Candidate{
-			RuleID: notify.RuleBudget, Severity: notify.SeverityWarning,
+			RuleID: notify.RuleBudget, Severity: notify.SeverityWarning, MemberID: owner(b.Budget.OwnerID), Amount: &left,
 			Occurrence: b.Budget.ID + ":" + string(status.State) + "@" + period, Subject: b.Budget.ID,
-			Title: say("notify.budgetNearTitle", b.Budget.Name), Body: say("notify.budgetNearBody"),
+			Title: say("notify.budgetNearTitle", b.Budget.Name), Body: say("notify.spentOf", amount(status.Spent), amount(status.Limit)),
 			Reason: notify.Reason{
 				Trigger: say("why.budget"), Threshold: say("why.budgetLimit", amount(status.Limit)),
 				Observed:    say("why.budgetSpent", amount(status.Spent), status.Percent),
@@ -226,8 +266,7 @@ func (f *finder) budgets() {
 			},
 		}
 		if over {
-			c.Severity = notify.SeverityCritical
-			c.Title, c.Body = say("notify.budgetOverTitle", b.Budget.Name), say("notify.budgetOverBody")
+			c.Severity, c.Title = notify.SeverityCritical, say("notify.budgetOverTitle", b.Budget.Name)
 		}
 		f.add(c)
 	}
@@ -248,7 +287,7 @@ func (f *finder) taskReminders() {
 			Occurrence: t.ID + "@" + t.Due.Format(time.DateOnly),
 			Title:      say("notify.taskTitle", t.Title), Body: DueText(days),
 			Reason: notify.Reason{
-				Trigger: say("why.task"), Threshold: say("why.taskLead", t.ReminderLeadDays), Observed: DueText(days),
+				Trigger: say("why.task"), Threshold: leadText("why.taskLead", t.ReminderLeadDays),
 				EntityLabel: copytext.Plain(t.Title), EntityHref: "/todo",
 			},
 		})
@@ -302,11 +341,27 @@ func DueText(days int) copytext.Text {
 	}
 }
 
+// leadText says how many days ahead an alert comes. key has a wording of its own for no day and for one.
+func leadText(key string, days int) copytext.Text {
+	switch {
+	case days <= 0:
+		return say(key + "None")
+	case days == 1:
+		return say(key + "One")
+	}
+	return say(key, days)
+}
+
 // say returns a text with its key, its arguments and the English source text.
 func say(key string, args ...any) copytext.Text {
 	return copytext.OfKey(key, i18n.Source(key, args...), args...)
 }
 
+// amount writes an amount for a sentence, with a minus when it is below zero.
 func amount(m money.Money) string {
-	return money.FormatAccounting(m.Amount, currency.Decimals(m.Currency), currency.Symbol(m.Currency))
+	digits := money.Group(money.FormatMinor(m.Amount, currency.Decimals(m.Currency)))
+	if plain, below := strings.CutPrefix(digits, "-"); below {
+		return "-" + currency.Symbol(m.Currency) + plain
+	}
+	return currency.Symbol(m.Currency) + digits
 }
