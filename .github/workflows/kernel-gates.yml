@@ -6,10 +6,11 @@ name: Kernel gates
 # walk the models and check the proof numbers still run here every time.
 on:
   push:
-    branches: ["port/gowebframewerks"]
+    branches: ["port/gowebframewerks", "test/compile-*"]
     paths-ignore: ["docs/port/**", "docs/**/*.md", "*.md"]
   pull_request:
   workflow_call:
+  workflow_dispatch:
 
 # On the port branch one run waits at most, and a newer push takes its place. Checks of single
 # commits do not wait for each other.
@@ -43,13 +44,51 @@ jobs:
           echo "green train checks of this commit: $train, green runs of the branch today: $today"
           echo "green=$green" >> "$GITHUB_OUTPUT"
 
+  # Fast merged-tree compile check for trains and agent test/compile-* branches: stops a train in
+  # ~2 minutes when commits clash at compile time, and gives agents a 2-minute compile proof link.
+  build:
+    name: Compile check
+    needs: checked
+    if: ${{ !cancelled() && needs.checked.outputs.green != 'true' && (github.ref == 'refs/heads/port/check/all' || startsWith(github.ref, 'refs/heads/test/compile-') || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Name the cache of this hour
+        id: hour
+        run: echo "now=$(date -u +%Y%m%d%H)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-gates-${{ hashFiles('go.sum') }}-${{ steps.hour.outputs.now }}
+          restore-keys: |
+            go-gates-${{ hashFiles('go.sum') }}-
+            go-gates-
+
+      - name: Vet all native packages and tests
+        run: go vet ./internal/... ./cmd/...
+
+      - name: Vet the browser apps and tests
+        run: GOOS=js GOARCH=wasm go vet ./cmd/cashflux-web ./internal/screens ./internal/uistate ./internal/app .
+
   # A commit that is checked alone (port/check/one) gets the tests of the packages it touches. The
   # train it leaves with (port/check/all) gets everything. Each of the two branches keeps a cache of
   # its own, renewed every hour, because a branch cannot read the cache of another one.
   gates:
     name: Kernel gates
-    needs: checked
-    if: ${{ !cancelled() && needs.checked.outputs.green != 'true' }}
+    needs: [checked, build]
+    if: ${{ !cancelled() && needs.checked.outputs.green != 'true' && !startsWith(github.ref, 'refs/heads/test/compile-') && github.event_name != 'workflow_dispatch' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -88,8 +127,8 @@ jobs:
 
   app:
     name: The current app
-    needs: checked
-    if: ${{ !cancelled() && needs.checked.outputs.green != 'true' && github.ref != 'refs/heads/port/check/one' }}
+    needs: [checked, build]
+    if: ${{ !cancelled() && needs.checked.outputs.green != 'true' && github.ref != 'refs/heads/port/check/one' && !startsWith(github.ref, 'refs/heads/test/compile-') && github.event_name != 'workflow_dispatch' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
