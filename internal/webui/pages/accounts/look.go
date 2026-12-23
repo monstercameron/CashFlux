@@ -50,10 +50,11 @@ const (
 	confirmVerb = "confirm"
 	matchVerb   = "match"
 	editVerb    = "edit"
+	attachVerb  = "attach"
 )
 
 // verbs are in the order in which they win when an address has several.
-var verbs = []string{confirmVerb, matchVerb, editVerb, openVerb}
+var verbs = []string{confirmVerb, matchVerb, editVerb, attachVerb, openVerb}
 
 // The words of ?open= that are not the id of an account.
 const (

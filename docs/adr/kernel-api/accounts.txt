@@ -12,6 +12,7 @@ const DebtDone
 const DebtReady
 const DebtUndecided
 const Everything
+const MaxDocumentBytes
 const NoAccounts
 const NoRate
 const NoRates
@@ -35,6 +36,7 @@ const ProblemDebtUnclear
 const ProblemDefaultArchived
 const ProblemDifference
 const ProblemFileEmpty
+const ProblemFileNoRoom
 const ProblemFileTooLarge
 const ProblemFileType
 const ProblemFileUnnamed
@@ -389,7 +391,7 @@ FileIDstring
 Namestring
 MIMEstring
 Data[]byte
-// Kept says that the page has put the contents into the file store of this device under
+// Kept says that the caller has put the contents into the file store of this device under
 // FileID, so the record does not have to hold them.
 Keptbool
 Labelstring

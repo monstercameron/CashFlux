@@ -253,6 +253,7 @@ func TestEveryAddressOpens(t *testing.T) {
 		"?open=nothing":                      "This no longer exists",
 		"?open=new":                          "How much is in it now?",
 		"?edit=checking":                     "Starting balance",
+		"?attach=checking":                   "Drop a PDF or a picture here",
 		"?open=confirm":                      "Type what your bank shows now.",
 		"?confirm=checking":                  "$2,431.18, confirmed Mar 16",
 		"?match=checking":                    "Balance on that day",

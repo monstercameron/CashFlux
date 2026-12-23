@@ -63,6 +63,30 @@ func TestAttachDocument(t *testing.T) {
 	}
 }
 
+// Where the device keeps files, the contents go there and not into the record.
+func TestAttachDocumentKeepsTheContentsOnTheDevice(t *testing.T) {
+	files := &kerneltest.Files{}
+	f, api := household(t, kerneltest.WithFiles(files))
+	if _, err := api.AttachDocument(t.Context(), pdf("nope", "lost", time.Time{}), renewal); !errors.Is(err, kernel.ErrNotFound) || len(files.IDs()) != 0 {
+		t.Errorf("without its account: %v, kept %v", err, files.IDs())
+	}
+	for range 2 { // the second press changes nothing
+		if _, err := api.AttachDocument(t.Context(), pdf("spare", "policy", day(30)), renewal); err != nil {
+			t.Fatal(err)
+		}
+	}
+	kept, err := files.Get(t.Context(), "policy")
+	if err != nil || string(kept.Data) != "%PDF-1.4" || kept.MIME != "application/pdf" {
+		t.Errorf("kept %+v, %v", kept, err)
+	}
+	if file := record(t, f, kernel.Artifacts, "policy"); len(file.Bytes) != 0 || file.Size != 8 || file.Digest == "" || len(record(t, f, kernel.Accounts, "spare").DocRefs) != 1 {
+		t.Errorf("file %+v", file)
+	}
+	files.Allow(1)
+	_, err = api.AttachDocument(t.Context(), pdf("spare", "second", time.Time{}), renewal)
+	wantProblems(t, err, accounts.ProblemFileNoRoom)
+}
+
 func TestAttachDocumentRefusesFiles(t *testing.T) {
 	f, api := household(t)
 	before := f.Store.Dump()

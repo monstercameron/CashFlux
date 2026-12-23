@@ -269,4 +269,5 @@ const (
 	ProblemFileTooLarge = "accounts.problem.fileTooLarge"
 	ProblemFileUnnamed  = "accounts.problem.fileUnnamed"
 	ProblemFileType     = "accounts.problem.fileType"
+	ProblemFileNoRoom   = "accounts.problem.fileNoRoom"
 )

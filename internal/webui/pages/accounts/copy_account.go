@@ -58,8 +58,8 @@ var accountCopy = i18n.Catalog{Messages: map[string]string{
 	"web.accounts.files":            "Documents",
 	"web.accounts.file.added":       "Added {day}",
 	"web.accounts.file.until":       "Runs out {day}",
+	"web.accounts.file.over":        "Ran out {day}",
 	"web.accounts.file.unnamed":     "Document without a name",
-	"web.accounts.file.open":        "Open",
 	"web.accounts.file.remove":      "Remove",
 	"web.accounts.file.removed":     "Document removed",
 	"web.accounts.file.file":        "File",
@@ -69,6 +69,9 @@ var accountCopy = i18n.Catalog{Messages: map[string]string{
 	"web.accounts.file.expiresHelp": "We add a to-do before this day.",
 	"web.accounts.file.save":        "Attach document",
 	"web.accounts.file.saved":       "Document attached",
+	"web.accounts.file.renew":       "Renew {document}",
+	"web.accounts.file.renew.any":   "Renew a document",
+	"web.accounts.file.renew.note":  "This document runs out soon. The to-do is done by itself when you attach a newer one with the same name.",
 }}
 
 var transferCopy = i18n.Catalog{Messages: map[string]string{

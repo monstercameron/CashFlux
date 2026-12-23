@@ -49,6 +49,7 @@ func (p *page) account(ctx context.Context) h.Node {
 			section("soon", func(t *rx.Track) bool { return len(now(t).Soon) > 0 }, func(ctx context.Context) h.Node { return p.soon(ctx, now) }),
 			section("aside", func(t *rx.Track) bool { return len(now(t).Aside) > 0 }, func(ctx context.Context) h.Node { return p.aside(ctx, now) }),
 			section("details", func(*rx.Track) bool { return true }, func(ctx context.Context) h.Node { return p.particulars(ctx, now) }),
+			section("files", func(t *rx.Track) bool { return len(now(t).Documents) > 0 }, func(ctx context.Context) h.Node { return p.documents(ctx, can, now) }),
 		}})
 	})
 }
@@ -162,6 +163,7 @@ func (p *page) accountMenu(ctx context.Context, can buttons, now rx.Getter[accou
 	}
 	add(can.match, "match", func() { p.open(panel{verb: matchVerb, id: can.id}) })
 	add(true, "edit", func() { p.open(panel{verb: editVerb, id: can.id}) })
+	add(true, "attach", func() { p.open(panel{verb: attachVerb, id: can.id}) })
 	add(true, "signIn", func() { p.rc.Navigate("/settings?view=vault&account=" + escape(can.id)) })
 	if can.own {
 		out = append(out, widgets.MenuEntry{Separator: true})

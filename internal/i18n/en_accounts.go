@@ -42,6 +42,7 @@ var accountsProblemKeys = Catalog{
 	"accounts.problem.fileTooLarge":     "That file is too large to attach. The limit is %d MB.",
 	"accounts.problem.fileUnnamed":      "That file has no name, so it cannot be attached.",
 	"accounts.problem.fileType":         "That kind of file cannot be attached. Use a PDF or an image.",
+	"accounts.problem.fileNoRoom":       "There is no room left on this device. Free some space and try again.",
 	"accounts.notice.reopened":          "The match of %s with your %s statement is open again, because one of its entries changed.",
 	"accounts.renewalTitle":             "Renew %s",
 	"accounts.renewalUnnamed":           "Renew a document",

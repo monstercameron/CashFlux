@@ -30,6 +30,7 @@ type record struct {
 	group    accounts.GroupForm
 	banks    accounts.Institutions
 	spare    accounts.Sweeps
+	papers   accounts.Documents
 	// err says why there is nothing to show.
 	err error
 }
@@ -45,6 +46,8 @@ func (p *page) record(ctx context.Context, want asked) (record, error) {
 		out.form, out.err = p.area.Form(ctx, at.id)
 	case at.verb == matchVerb:
 		out.match, out.err = p.area.Reconciliation(ctx, at.id, nil)
+	case at.verb == attachVerb:
+		out.papers, out.err = p.area.Documents(ctx, at.id)
 	case at.id == transferID:
 		out.transfer, out.err = p.area.TransferForm(ctx, at.from, at.to)
 	case at.id == groupsID && at.sub != "":
@@ -145,6 +148,8 @@ func (p *page) shown(ctx context.Context, open record) h.Node {
 		return p.editing(ctx, open.form)
 	case at.verb == matchVerb:
 		return p.matching(ctx, open.match)
+	case at.verb == attachVerb:
+		return p.attaching(ctx, at.id, open.papers.CanEdit)
 	case at.id == transferID:
 		return p.transferring(ctx, open)
 	case at.id == groupsID && at.sub != "":
@@ -177,6 +182,8 @@ func (p *page) drawerTitle(ctx context.Context, at panel) kit.Text {
 		return kit.Msg("web.accounts.edit")
 	case at.verb == matchVerb:
 		return kit.Msg("web.accounts.match")
+	case at.verb == attachVerb:
+		return kit.Msg("web.accounts.attach")
 	case at.sub != "":
 		word := map[string]string{groupsID: "group", banksID: "bank", spareID: "rule"}[at.id]
 		if at.sub == design.OpenNew {

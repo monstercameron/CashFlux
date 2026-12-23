@@ -58,6 +58,7 @@ func Page(area accounts.API) router.PageFunc {
 		})
 		p.checks = design.Read(ctx, area.Checks)
 		p.opened = design.ReadBy(ctx, askedAt(rc), p.record)
+		p.remind(ctx)
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{
 				Keys: map[string]func(){design.KeyAdd: func() {

@@ -4,6 +4,8 @@ package accounts
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
@@ -16,6 +18,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
+
+// MaxDocumentBytes is the size of the largest file that can be kept with an account.
+const MaxDocumentBytes = docfile.MaxBytes
 
 // Documents are the files kept with an account.
 type Documents struct {
@@ -46,7 +51,7 @@ type DocumentDraft struct {
 	Name string
 	MIME string
 	Data []byte
-	// Kept says that the page has put the contents into the file store of this device under
+	// Kept says that the caller has put the contents into the file store of this device under
 	// FileID, so the record does not have to hold them.
 	Kept  bool
 	Label string
@@ -102,38 +107,59 @@ func documentName(ref domain.AccountDocRef, file domain.Artifact) string {
 }
 
 func (s service) AttachDocument(ctx context.Context, draft DocumentDraft, reminder RenewalTask) (kernel.Receipt, error) {
-	return s.do(ctx, "accounts.attach-document", func(tx *kernel.Tx) error {
-		account, err := kernel.Require(tx, kernel.Accounts, draft.AccountID)
-		if err != nil {
-			return err
-		}
-		checked, err := docfile.Check(draft.Name, draft.MIME, draft.Data)
-		if err != nil {
-			return refusedFile(err)
-		}
-		if slices.ContainsFunc(account.DocRefs, func(ref domain.AccountDocRef) bool { return ref.ArtifactID == draft.FileID }) {
-			return nil // sent twice
-		}
-		file := domain.Artifact{
-			ID: draft.FileID, Name: strings.TrimSpace(draft.Name), Kind: checked.Kind, MIME: checked.MIME,
-			Size: len(draft.Data), CreatedAt: tx.Now(),
-		}
-		if !draft.Kept {
-			file.Bytes = draft.Data
-		}
-		if err := kernel.Create(tx, kernel.Artifacts, file); err != nil {
-			return err
-		}
-		ref := domain.AccountDocRef{ArtifactID: file.ID, Label: strings.TrimSpace(draft.Label), AttachedAt: tx.Now()}
-		if !draft.Renews.IsZero() {
-			ref.ExpiresAt = dateutil.DayStart(draft.Renews)
-		}
-		account.DocRefs = append(slices.Clone(account.DocRefs), ref)
-		if err := kernel.Put(tx, kernel.Accounts, account); err != nil {
-			return err
-		}
-		return remindOfRenewals(tx, reminder)
-	})
+	cmd := kernel.Command{Name: "accounts.attach-document", Needs: kernel.EditRecords}
+	if !s.k.Allows(cmd.Needs) {
+		return kernel.Receipt{}, fmt.Errorf("%w (%s)", kernel.ErrForbidden, cmd.Name)
+	}
+	checked, err := docfile.Check(draft.Name, draft.MIME, draft.Data)
+	if err != nil {
+		return kernel.Receipt{}, refusedFile(err)
+	}
+	name, sum := strings.TrimSpace(draft.Name), sha256.Sum256(draft.Data)
+	file := domain.Artifact{
+		ID: draft.FileID, Name: name, File: name, Kind: checked.Kind, MIME: checked.MIME, Size: len(draft.Data), Digest: hex.EncodeToString(sum[:]),
+	}
+	cmd.Plan = func(tx *kernel.Tx) error { return attach(tx, draft, file, reminder) }
+	switch {
+	case draft.Kept:
+		return s.k.Do(ctx, cmd)
+	case s.k.Files() == nil:
+		file.Bytes = draft.Data
+		return s.k.Do(ctx, cmd)
+	}
+	// Before the contents are kept, or they would lie there for an account that is gone.
+	if _, err := s.Documents(ctx, draft.AccountID); err != nil {
+		return kernel.Receipt{}, err
+	}
+	receipt, err := s.k.DoWithFiles(ctx, []kernel.FileContents{{ID: file.ID, MIME: file.MIME, Data: draft.Data}}, cmd)
+	if errors.Is(err, kernel.ErrNoRoom) {
+		return receipt, refusedFile(err)
+	}
+	return receipt, err
+}
+
+// attach files a document with its account, once.
+func attach(tx *kernel.Tx, draft DocumentDraft, file domain.Artifact, reminder RenewalTask) error {
+	account, err := kernel.Require(tx, kernel.Accounts, draft.AccountID)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(account.DocRefs, func(ref domain.AccountDocRef) bool { return ref.ArtifactID == file.ID }) {
+		return nil // sent twice
+	}
+	file.CreatedAt = tx.Now()
+	if err := kernel.Create(tx, kernel.Artifacts, file); err != nil {
+		return err
+	}
+	ref := domain.AccountDocRef{ArtifactID: file.ID, Label: strings.TrimSpace(draft.Label), AttachedAt: tx.Now()}
+	if !draft.Renews.IsZero() {
+		ref.ExpiresAt = dateutil.DayStart(draft.Renews)
+	}
+	account.DocRefs = append(slices.Clone(account.DocRefs), ref)
+	if err := kernel.Put(tx, kernel.Accounts, account); err != nil {
+		return err
+	}
+	return remindOfRenewals(tx, reminder)
 }
 
 // refusedFile says why a file cannot be attached.
@@ -146,6 +172,8 @@ func refusedFile(err error) error {
 		problems.Add("file", ProblemFileTooLarge, docfile.MaxBytes>>20)
 	case errors.Is(err, docfile.ErrUnnamed):
 		problems.Add("file", ProblemFileUnnamed)
+	case errors.Is(err, kernel.ErrNoRoom):
+		problems.Add("file", ProblemFileNoRoom)
 	default:
 		problems.Add("file", ProblemFileType)
 	}
