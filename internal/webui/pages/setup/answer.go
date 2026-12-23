@@ -32,8 +32,12 @@ func (g *guide) opening(ctx context.Context, t *rx.Track) *design.Opening {
 		return &design.Opening{Answer: g.withoutLoss(append(g.spending(ctx, t, page), nothingLeft(page)...))}
 	}
 	out := &design.Opening{Answer: g.answer(ctx, t, page, step)}
-	if step == setup.Accounts && stateOf(page, step).Done {
-		out.Links = append(out.Links, widgets.Action{ID: "file", Label: kit.Msg("web.setup.accounts.file"), Href: "/documents?open=new"})
+	switch {
+	case step != setup.Accounts:
+	case stateOf(page, step).Done:
+		out.Links = []widgets.Action{{ID: "file", Label: kit.Msg("web.setup.accounts.file"), Href: "/documents?open=new"}}
+	case page.CurrencyFixed:
+		out.Links = []widgets.Action{{ID: "currency", Label: kit.Msg("web.setup.currency.change"), Href: mainCurrency}}
 	}
 	return out
 }
@@ -61,6 +65,9 @@ func (g *guide) answer(ctx context.Context, t *rx.Track, page setup.Page, step s
 	case setup.Accounts:
 		if books, ok := g.accounts.Get(t); ok && known && books.Opening.Case != accounts.NoAccounts {
 			return g.accountsKnown(ctx, t, page, books.Opening)
+		}
+		if !known && page.CurrencyFixed {
+			ask = append(ask, design.Say("web.setup.currency.fixed", design.Word("currency", currencyName(page.Currency))))
 		}
 		return g.withoutLoss(ask)
 	case setup.People:

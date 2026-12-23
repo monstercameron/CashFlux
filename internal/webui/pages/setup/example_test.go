@@ -34,6 +34,7 @@ type example struct {
 	today   time.Time
 
 	currency   string
+	fixed      bool // the currency, before there is any amount
 	week       setup.WeekStart
 	sample     bool
 	own        setup.Own
@@ -66,7 +67,7 @@ func (e *example) Page(ctx context.Context, view setup.View) (setup.Page, error)
 	e.commits, e.today = runtime.Commits, runtime.Kernel.Today()
 	page := setup.Page{
 		Today: e.today, CanEdit: !e.viewer, Sample: e.sample, Own: e.own, Currency: e.currency, WeekStart: e.week, Kinds: kinds,
-		CurrencyFixed: len(e.accounts)+len(e.pay)+len(e.bills) > 0,
+		CurrencyFixed: e.fixed || len(e.accounts)+len(e.pay)+len(e.bills) > 0,
 		PayRhythms:    []setup.Rhythm{"biweekly", "weekly", "semimonthly", "monthly"},
 		BillRhythms:   []setup.Rhythm{"monthly", "weekly", "quarterly", "yearly"},
 		Pay:           regularsOf(e.pay), Bills: regularsOf(e.bills), People: slices.Clone(e.people),
@@ -288,8 +289,14 @@ func (e *example) AddFirstAccount(ctx context.Context, week setup.WeekStart, dra
 		return e.AddAccount(ctx, draft)
 	}
 	e.mu.Lock()
-	e.currency, e.week = draft.Currency, week
+	refused := e.fixed && draft.Currency != e.currency
+	if !refused {
+		e.currency, e.week = draft.Currency, week
+	}
 	e.mu.Unlock()
+	if refused {
+		return kernel.Receipt{}, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "currency", Code: setup.ProblemCurrencyFixed}}}
+	}
 	return e.AddAccount(ctx, draft)
 }
 

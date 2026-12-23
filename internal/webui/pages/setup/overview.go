@@ -51,11 +51,10 @@ func groups(ctx context.Context, page setup.Page) []design.Group {
 	return []design.Group{known, ahead}
 }
 
-// whereItIs is where an answer can be seen and changed. Once amounts are recorded, another currency needs
-// an exchange rate, which the settings ask for.
+// whereItIs is where an answer can be seen and changed.
 func whereItIs(step setup.Step) string {
 	if step == setup.Currency {
-		return "/settings?view=currencies"
+		return mainCurrency
 	}
 	return address(step)
 }

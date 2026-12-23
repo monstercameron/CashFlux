@@ -162,6 +162,44 @@ func TestTheCurrencyIsAGuess(t *testing.T) {
 	}
 }
 
+// Once something is saved in the main currency, the first account takes it, and one press leads to
+// where it is changed (#737).
+func TestTheCurrencyWasDecidedInSettings(t *testing.T) {
+	app, e := webuitest.New(t), fresh()
+	e.currency, e.week, e.fixed = "EUR", "saturday", true
+	s := open(t, app, inRegion{e}, "/setup")
+	s.WaitFor("the main currency", has(s, "Your main currency is Euro."))
+	if way, _ := s.Find("link", "Change the main currency").Attr("href"); way != mainCurrency {
+		t.Errorf("the way leads to %q", way)
+	}
+	if has(s, "A guess from your region")() {
+		t.Error("the currency is asked for, although it cannot be changed here")
+	}
+	s.Fill("How much is in it now?", "612.40")
+	s.Press("button", "Add account")
+	s.WaitFor("the answer", has(s, "you can spend €612.40 until"))
+	if e.week != "saturday" || !e.accounts[0].Start.Amount.Equal(money.New(61240, "EUR")) {
+		t.Errorf("weeks from %s, %+v", e.week, e.accounts[0].Start)
+	}
+}
+
+// The currency can become fixed while the form is open, for example in another window.
+func TestTheCurrencyWasDecidedMeanwhile(t *testing.T) {
+	app, e := webuitest.New(t), fresh()
+	s := open(t, app, inRegion{e}, "/setup")
+	s.WaitFor("the guess", has(s, "A guess from your region"))
+	e.mu.Lock()
+	e.currency, e.fixed = "EUR", true
+	e.mu.Unlock()
+	s.Fill("How much is in it now?", "612.40")
+	s.Press("button", "Add account")
+	s.WaitFor("the main currency", has(s, "Your main currency is Euro."))
+	s.Find("link", "Change the main currency")
+	if len(s.QueryAll(`[aria-invalid="true"]`)) != 1 || len(e.accounts) != 0 || s.Field("How much is in it now?").Value() != "612.40" {
+		t.Errorf("the refusal is not at the currency, or what was typed is gone: %s", s.Text())
+	}
+}
+
 // The page says what Home says, in every state, and does not call the first figure the truth.
 func TestWhatCanBeSpent(t *testing.T) {
 	app := webuitest.New(t)

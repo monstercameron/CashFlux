@@ -28,6 +28,8 @@ var Copy = i18n.Catalog{
 
 		"web.setup.currency":                "Currency",
 		"web.setup.currency.option":         "{name} ({code})",
+		"web.setup.currency.fixed":          "Your main currency is {currency}.",
+		"web.setup.currency.change":         "Change the main currency",
 		"web.setup.currency.sunday":         "Weeks start on Sunday. Settings can change that.",
 		"web.setup.currency.monday":         "Weeks start on Monday. Settings can change that.",
 		"web.setup.currency.saturday":       "Weeks start on Saturday. Settings can change that.",

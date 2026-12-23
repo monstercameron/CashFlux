@@ -54,7 +54,11 @@ func (g *guide) accountForm(ctx context.Context) h.Node {
 					}
 					draft := d.account(blank, id, page.Kinds)
 					if !page.CurrencyFixed {
-						return g.area.AddFirstAccount(ctx, page.WeekStart, draft)
+						receipt, err := g.area.AddFirstAccount(ctx, page.WeekStart, draft)
+						if currencyFixed(err) {
+							g.data.Reload() // the answer above the form then says where to change it
+						}
+						return receipt, err
 					}
 					return g.area.AddAccount(ctx, draft)
 				},

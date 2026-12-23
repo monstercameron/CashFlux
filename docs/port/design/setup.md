@@ -82,7 +82,7 @@ A wide window adds the rail and nothing else. The column stays as wide as a form
 
 **1 Accounts.** A `design.Editor` on an account, from `area.AccountForm` with an id from `kernel.NewID`.
 - Kind: `ChoiceInput`, a list, from `Page.Kinds` with `design.KindOptions`, checking first. Name: only from the second account on; the first one takes the name of its kind.
-- Currency: only while `CurrencyFixed` is not set. A list from `Page.Currencies`, as "US Dollar (USD)", starting at `Page.Currency`: the saved one, else the one of the region in the browser's languages. Then the help says "A guess from your region: choose another one here." Without a region nothing is chosen, never USD as a guess. The help also names the first day of the week, which is saved with it. `area.AddFirstAccount` saves the currency and then the account. Once an amount is recorded another currency needs exchange rates (#619), and the overview leads to Settings for it.
+- Currency: only while `CurrencyFixed` is not set. A list from `Page.Currencies`, as "US Dollar (USD)", starting at `Page.Currency`: the saved one, else the one of the region in the browser's languages. Then the help says "A guess from your region: choose another one here." Without a region nothing is chosen, never USD as a guess. The help also names the first day of the week, which is saved with it. `area.AddFirstAccount` saves the currency and then the account. Once an amount, a limit or an exchange rate is saved, another currency means converting them (#619, #737), which Settings does. The first account then takes the main currency, the answer says "Your main currency is Euro.", and the link "Change the main currency" opens its form in Settings. The overview leads there too.
 - Amount: `AmountInput` named `opening`, **required**. An empty field is not zero; who has nothing types 0. Its label follows the kind: "How much is in it now?", "What is it worth now?", "How much do you owe now?".
 - One `SwitchInput`, off: "It is overdrawn" for cash and savings, "It is in my favor" for debts, `Hidden` for the rest.
 - **The sign is never typed.** `Draft.Start` is the amount with `Owed`: `Kind.Owed`, turned round by the switch. `accounts.Add` stores a debt as negative, so a purchase raises it (#530). $612.40 owed on a card is stored as −612.40, a $50 purchase makes it −662.40. A minus is refused at the field (section 9), because "−612.40" on a card would else mean the opposite.
@@ -104,7 +104,7 @@ A wide window adds the rail and nothing else. The column stays as wide as a form
 - **Saving failed**: the form stays with everything in it. Every step is one command, so nothing is half saved. Pressing twice adds once (the id comes with the form).
 - **Sample data** (`Page.Sample`), on every step: no form. `widgets.EmptyState` "You are looking at sample data", "Start with your own" runs `StartOwn` and opens step 1, with Undo; "Keep looking around" → `/`. The old wizard added the account to the sample household.
 - **Read-only**: `EmptyState` "Somebody else sets this up", "Go to Home". No forms.
-- **Partial**: an account whose currency has no rate cannot arise here. If there is one already, the answer is "That leaves out amounts in CHF, which have no exchange rate." **Conflict**: nothing is edited here, only added. If amounts were saved elsewhere while step 1 was open, another currency is refused with `setup.problem.currencyFixed` at the field. **Offline**: everything works.
+- **Partial**: an account whose currency has no rate cannot arise here. If there is one already, the answer is "That leaves out amounts in CHF, which have no exchange rate." **Conflict**: nothing is edited here, only added. If amounts were saved elsewhere while step 1 was open, another currency is refused with `setup.problem.currencyFixed` at the field, what was typed stays, and the answer names the main currency with the same link. **Offline**: everything works.
 
 ## 6. What moved, merged or went away
 
@@ -125,7 +125,7 @@ A wide window adds the rail and nothing else. The column stays as wide as a form
 
 ## 7. Addresses and keys
 
-`/setup` opens `Page.Next`. `view=accounts|bills|pay|people` is a step (`view=currency` opens accounts), `open=new` the form for one more. "Next" and "Skip" navigate, so Back returns to the step before. An unknown `view` is as none. Links out: `/`, `/documents?open=new`, `/settings?view=currencies`, and `?open=<id>` on accounts, recurring and household; Back from there returns to the step.
+`/setup` opens `Page.Next`. `view=accounts|bills|pay|people` is a step (`view=currency` opens accounts), `open=new` the form for one more. "Next" and "Skip" navigate, so Back returns to the step before. An unknown `view` is as none. Links out: `/`, `/documents?open=new`, `/settings?view=currencies&open=base&back=setup` (Settings leads back to `/setup` after saving or closing), and `?open=<id>` on accounts, recurring and household; Back from there returns to the step.
 
 `n` opens the form for one more, Enter saves. Focus: on arrival nothing takes it, so that no keyboard covers the first thing people see. After that it goes to the answer whenever something else is on the page: after saving, "Next", "Skip", "Add another" and the menu (`PageOpts.Step`). The amount brings the decimal keypad, the name capitals, the day the date picker.
 
