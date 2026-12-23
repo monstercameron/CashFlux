@@ -19,3 +19,16 @@ updates:
       github-actions:
         patterns:
           - "*"
+
+  # The images of the server and of the stack to host it yourself are pinned by digest, so newer ones come here.
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: "docker-compose"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5

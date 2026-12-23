@@ -7,7 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Security
-- GitHub Actions are pinned to exact commits, and each job gets only the permissions it needs.
+- GitHub Actions are pinned to exact commits, server and self-host container images are pinned by digest and tracked by Dependabot, and each job gets only the permissions it needs.
 
 ### Added
 - `accountpicker.Picker`, the one account picker every screen will use: a searchable list grouped by kind of account and sorted A to Z, with an optional "All accounts" / "No account" choice and per-screen label decoration; its option builder is pure and unit-tested, and its wasm tests run in CI (`internal/accountpicker/`, `.github/workflows/ci.yml`).

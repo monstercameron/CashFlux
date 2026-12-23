@@ -1,3 +1,7 @@
+## 2026-12-23 — Pin server and self-host container images by digest
+
+Pinned the base images in `Dockerfile.server` (`golang:1.27-alpine`, `gcr.io/distroless/static:nonroot`) and `docker-compose.selfhost.yml` (`caddy:2.9-alpine`) by digest to match the port, and added `docker` and `docker-compose` ecosystems to `.github/dependabot.yml` so digest updates stay current.
+
 ## 2026-12-22 — Pin the GitHub Actions
 
 Every third-party action is pinned to a commit SHA with its version in a comment, which Dependabot keeps updating. Majors are unchanged. Token permissions moved from the workflow to the jobs that need them, and checkouts no longer keep the token.
