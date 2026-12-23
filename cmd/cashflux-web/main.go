@@ -99,6 +99,7 @@ func run() error {
 	}
 	devices.Observers = observers
 	here = device.New(state, devices)
+	service.Follow(here) // before anything else is made, so that nothing can ask while no answer says "off"
 	host, err := apphost.New(state, apphost.Options{
 		Observers: observers,
 		Files:     artifactstore.NewMemoryFiles(state.ClockNow),
@@ -108,7 +109,6 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	service.Follow(here)
 	if keeper != nil {
 		ctx := context.Background()
 		if _, err := keeper.Open(ctx, here); err != nil {
