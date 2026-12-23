@@ -6,6 +6,7 @@ package screens
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -33,7 +34,7 @@ import (
 // resolved payees, positive magnitudes in the base currency, and the in/out
 // direction. Transfers between the household's own accounts are excluded (they
 // aren't recurring commitments).
-func buildDiscoverTxns(app *appstate.App, rates currency.Rates) []recurdiscover.Txn {
+func buildDiscoverTxns(app *appstate.App, rates currency.Rates) ([]recurdiscover.Txn, []string) {
 	txns := app.Transactions()
 	// ONE resolver for the whole sweep. app.ResolvePayee builds a fresh resolver —
 	// which re-queries the alias table — on every call, so calling it per
@@ -42,6 +43,7 @@ func buildDiscoverTxns(app *appstate.App, rates currency.Rates) []recurdiscover.
 	// doc says to build one when resolving many payees; this is that case.
 	resolver := app.PayeeResolver()
 	out := make([]recurdiscover.Txn, 0, len(txns))
+	var missing []string
 	for _, t := range txns {
 		if t.TransferAccountID != "" || t.Amount.Amount == 0 {
 			continue
@@ -57,6 +59,9 @@ func buildDiscoverTxns(app *appstate.App, rates currency.Rates) []recurdiscover.
 		// labelling it as base currency would misstate it, so the transaction is left out.
 		conv, err := rates.Convert(money.New(mag, t.Amount.Currency), rates.Base)
 		if err != nil {
+			if code := t.Amount.Currency; code != "" {
+				missing = append(missing, code)
+			}
 			continue
 		}
 		mag = conv.Amount
@@ -65,7 +70,9 @@ func buildDiscoverTxns(app *appstate.App, rates currency.Rates) []recurdiscover.
 			AmountMinor: mag, AccountID: t.AccountID, Direction: dir, Currency: rates.Base,
 		})
 	}
-	return out
+	slices.Sort(missing)
+	missing = slices.Compact(missing)
+	return out, missing
 }
 
 // rhyCommitments describes every existing recurring flow to the discovery engine
@@ -77,7 +84,7 @@ func buildDiscoverTxns(app *appstate.App, rates currency.Rates) []recurdiscover.
 //     TxnLinks and BillAccountID-tagged transactions that settled it; and
 //   - an amount + cadence fingerprint, for the (common) case where nothing has
 //     been linked to it yet.
-func rhyCommitments(app *appstate.App, rates currency.Rates) []recurdiscover.Commitment {
+func rhyCommitments(app *appstate.App, rates currency.Rates) ([]recurdiscover.Commitment, []string) {
 	resolver := app.PayeeResolver() // one resolver for the sweep — see buildDiscoverTxns
 	payeeOf := map[string]string{}
 	sigsFor := map[string]map[string]bool{}
@@ -113,6 +120,7 @@ func rhyCommitments(app *appstate.App, rates currency.Rates) []recurdiscover.Com
 
 	recs := app.Recurring()
 	out := make([]recurdiscover.Commitment, 0, len(recs))
+	var missing []string
 	for _, r := range recs {
 		dir := recurdiscover.Out
 		if !r.Amount.IsNegative() {
@@ -123,18 +131,22 @@ func rhyCommitments(app *appstate.App, rates currency.Rates) []recurdiscover.Com
 			sigs = append(sigs, s)
 		}
 		sort.Strings(sigs) // deterministic input to a deterministic engine
-		amt := r.Amount.Abs()
-		if conv, err := rates.Convert(amt, rates.Base); err == nil {
-			amt = conv
+		var amtMinor int64
+		if conv, err := rates.Convert(r.Amount.Abs(), rates.Base); err == nil {
+			amtMinor = conv.Amount
+		} else if code := r.Amount.Currency; code != "" {
+			missing = append(missing, code)
 		}
 		out = append(out, recurdiscover.Commitment{
 			ID: r.ID, Payee: r.Label, AccountID: r.AccountID, Direction: dir,
 			Signatures:  sigs,
-			AmountMinor: amt.Amount,
+			AmountMinor: amtMinor,
 			Cadence:     recurdiscover.FromDomainCadence(r.Cadence),
 		})
 	}
-	return out
+	slices.Sort(missing)
+	missing = slices.Compact(missing)
+	return out, missing
 }
 
 // rhyDemoteNoise lowers candidates that do not read as household commitments to
@@ -510,12 +522,21 @@ func rhyReviewSection(_ rhyReviewProps) ui.Node {
 		}
 	}
 
+	var missingNote ui.Node
+	if missing := discoverMissingCurrencies(app, rates); len(missing) > 0 {
+		missingNote = P(css.Class("muted"), Attr("data-testid", "rhy-review-missing"),
+			uistate.T("bills.smartNoRate", strings.Join(missing, ", ")))
+	}
+
 	// Nothing to review and the deeper lane is idle → hide the strip entirely
 	// (all hooks above have already run, so this early return is hook-safe).
-	if len(groups) == 0 && footer == nil {
+	if len(groups) == 0 && footer == nil && missingNote == nil {
 		return Fragment()
 	}
 	secBody := append([]any{}, groups...)
+	if missingNote != nil {
+		secBody = append(secBody, missingNote)
+	}
 	if footer != nil {
 		secBody = append(secBody, footer)
 	}

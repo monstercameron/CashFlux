@@ -5,9 +5,11 @@ package billsched
 import (
 	"math"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -505,5 +507,30 @@ func TestTheCurveAgreesWithTheMetricsLowPoint(t *testing.T) {
 	if m.Low != pr.LowMinor || !m.LowDate.Equal(pr.LowDate) {
 		t.Errorf("metrics say low %d on %v; curve says %d on %v",
 			m.Low, m.LowDate, pr.LowMinor, pr.LowDate)
+	}
+}
+
+// #760: a bill or liquid account without an exchange rate must be left out of the smart-schedule
+// sums rather than counted as dollars, and its currency must be named in missing.
+func TestPrepareLeavesOutUnratedBillsAndAccounts(t *testing.T) {
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.25})}
+	occs := []bills.Bill{
+		{AccountID: "recurring:rent", Name: "Rent", Amount: money.New(1200_00, "USD"), DueDate: projDay(2026, time.July, 5)},
+		{AccountID: "recurring:euro", Name: "Le Journal", Amount: money.New(100_00, "EUR"), DueDate: projDay(2026, time.July, 10)},
+		{AccountID: "recurring:yen", Name: "Tokyo Cloud", Amount: money.New(1200, "JPY"), DueDate: projDay(2026, time.July, 12)},
+	}
+	accounts := []domain.Account{
+		{ID: "chk", Name: "Checking", Currency: "USD", Class: domain.ClassAsset, Type: domain.TypeChecking, OpeningBalance: money.New(2500_00, "USD")},
+		{ID: "yen", Name: "Tokyo Savings", Currency: "JPY", Class: domain.ClassAsset, Type: domain.TypeSavings, OpeningBalance: money.New(100_000, "JPY")},
+	}
+	liquid, items, missing := Prepare(occs, accounts, nil, rates, func(b bills.Bill) string { return b.AccountID })
+	if liquid != 2500_00 {
+		t.Fatalf("liquid = %d, want 250000 (USD checking only; JPY account must not count as dollars or zero out USD)", liquid)
+	}
+	if len(items) != 2 || items[0].Amount != 1200_00 || items[1].Amount != 125_00 {
+		t.Fatalf("items = %+v, want Rent ($1,200) and Le Journal ($125) without JPY bill", items)
+	}
+	if !slices.Equal(missing, []string{"JPY"}) {
+		t.Fatalf("missing = %v, want [JPY]", missing)
 	}
 }

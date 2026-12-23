@@ -16,7 +16,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/debounce"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -50,6 +49,7 @@ type billsSmartPlan struct {
 	HasAnchor bool
 	Res       billsched.Result
 	Base      string
+	Missing   []string
 }
 
 // computeBillsSmart runs the billsched optimizer over every bill OCCURRENCE in
@@ -73,22 +73,13 @@ func computeBillsSmart(app *appstate.App, now, until time.Time) billsSmartPlan {
 	in := liveBillsSmartHorizon(app, horizonDays)
 
 	occurrences := bills.OccurrencesWithin(app.Accounts(), app.Recurring(), now, until)
-	items := make([]billsched.Item, 0, len(occurrences))
-	for _, b := range occurrences {
-		amt, err := rates.Convert(b.Amount, base)
-		if err != nil {
-			amt = money.New(b.Amount.Amount, base)
-		}
-		items = append(items, billsched.Item{
-			ID: billItemID(b), Name: b.Name, Amount: amt.Amount, Due: b.DueDate, Movable: !b.Autopay,
-		})
-	}
-	liquid, _ := ledger.LiquidBalance(app.Accounts(), app.Transactions(), rates)
+	liquidMinor, items, missing := billsched.Prepare(occurrences, app.Accounts(), app.Transactions(), rates, billItemID)
 	return billsSmartPlan{
 		Cfg:       cfg,
 		HasAnchor: len(in.Paydays) > 0,
-		Res:       billsched.Optimize(liquid.Amount, items, in.Paydays, in.IncomePerPayday, now, horizonDays, in.MinKeepMinor),
+		Res:       billsched.Optimize(liquidMinor, items, in.Paydays, in.IncomePerPayday, now, horizonDays, in.MinKeepMinor),
 		Base:      base,
+		Missing:   missing,
 	}
 }
 
@@ -141,6 +132,8 @@ func billsSmartSummaryTile(props billsSmartSummaryProps) ui.Node {
 				{Value: "smart", Label: uistate.T("bills.viewSmart"), TestID: "bills-view-smart"},
 			},
 		})),
+		If(len(plan.Missing) > 0, P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "bills-smart-missing"),
+			uistate.T("bills.smartNoRate", strings.Join(plan.Missing, ", ")))),
 	)
 	return recurTile("bills-smart", recurSection("sec-bills-smart", uistate.T("bills.smartTitle"), nil, strip))
 }
@@ -427,6 +420,8 @@ func BillsSmartForm(props BillsSmartFormProps) ui.Node {
 		preview = Fragment(
 			chips,
 			lowNote,
+			If(len(plan.Missing) > 0, P(css.Class("muted"), Attr("data-testid", "bills-smart-form-missing"),
+				uistate.T("bills.smartNoRate", strings.Join(plan.Missing, ", ")))),
 			planBody,
 			suggestBody,
 			Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.Mt2),
