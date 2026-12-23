@@ -57,7 +57,7 @@ func TestTheAmountsMakeWayForTheNames(t *testing.T) {
 	cash := int64(4586138)
 	for i := range 90 {
 		day := time.Date(2026, time.December, 23+i, 0, 0, 0, 0, time.UTC)
-		cash += map[int]int64{1: 322000, 6: -46000, 15: -62000, 17: -48000, 22: -150000}[day.Day()]
+		cash += map[int]int64{1: 200000, 6: -46000, 15: -62000, 17: -48000, 22: -150000}[day.Day()]
 		line = append(line, DayAmount{Day: day, Amount: money.New(cash, "USD")})
 		usual = append(usual, DayAmount{Day: day, Amount: money.New(cash-int64(i)*10200, "USD")})
 	}
