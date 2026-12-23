@@ -42,7 +42,9 @@ type Options struct {
 	// Served returns the id of the build that the server has now, and Now the time. A release needs both.
 	Served func(ctx context.Context) (string, error)
 	Now    func() time.Time
-	// Save saves what this window holds, and Unsaved reports whether something is left to save.
+	// Save saves what this window holds, and Unsaved reports whether something is left to save. Without
+	// Save nobody is asked to open a new version, because loading the page again would lose everything.
+	// It then takes over once all windows are closed.
 	Save    func(ctx context.Context) error
 	Unsaved func() bool
 	// Typing reports that a form holds something that would be lost. Without it the forms of
@@ -115,9 +117,6 @@ type Updates struct {
 
 // New returns Updates that do nothing before Look.
 func New(o Options) *Updates {
-	if o.Save == nil {
-		o.Save = func(context.Context) error { return nil }
-	}
 	if o.Alone == nil {
 		o.Alone = func(_ context.Context, do func()) error { do(); return nil }
 	}
@@ -219,6 +218,9 @@ func (u *Updates) change(do func(*Status)) {
 }
 
 func (u *Updates) ready(ctx context.Context) bool {
+	if u.Save == nil {
+		return false
+	}
 	chosen := chosen(ctx)
 	if chosen != "" && chosen != storePrefix+u.Running {
 		return true // another window has agreed already
@@ -284,7 +286,7 @@ func (u *Updates) update(ctx context.Context) Held {
 	if u.isTyping() {
 		return HeldTyping
 	}
-	if err := u.Save(ctx); err != nil {
+	if u.Save == nil || u.Save(ctx) != nil {
 		return HeldUnsaved
 	}
 	if u.othersBusy(ctx) {

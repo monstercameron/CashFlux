@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"flag"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -95,6 +96,13 @@ func TestEveryFileOfTheListIsThere(t *testing.T) {
 	}
 	if info, err := buildinfo.ParseBuildJSON(read(t, out, "build.json")); err != nil || info.BuildID != "test-1" || info.Schema != 3 {
 		t.Errorf("build.json says %+v, %v", info, err)
+	}
+}
+
+// The owner decided that on 2026-12-23. -when-closed=false makes a release that waits for a person.
+func TestAReleaseTakesOverQuietly(t *testing.T) {
+	if !flags(flag.NewFlagSet("", flag.ContinueOnError)).whenClosed {
+		t.Error("a new version waits until a person opens it")
 	}
 }
 

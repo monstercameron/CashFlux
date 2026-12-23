@@ -39,7 +39,8 @@ import (
 // app. Without it the app shows the sample household and forgets everything when the window closes.
 //
 // Before it is set, the contents of files have to be kept on the device as well, and what this version writes
-// must be refused by versions that would drop a part of it (store.SchemaVersion).
+// must be refused by versions that would drop a part of it (store.SchemaVersion). And nothing may be saved
+// before started has returned, because until then the version before can still come back.
 const keepsHousehold = false
 
 func main() {
@@ -121,7 +122,8 @@ func run() error {
 		browserdisk.Attach(ctx, keeper)
 		browserlock.Attach(ctx, passcode)
 	}
-	return webui.New(host, commits, web).Mount("#app")
+	web.Update, web.Drawn = newUpdates(keeper), func() { go started() }
+	return webui.New(host, commits, web).Mount("#app") // returns only when it could not start
 }
 
 // askLasting offers to ask the browser to keep the household. offer ends with the answer.
