@@ -53,7 +53,7 @@ func (b *books) tier(t domain.Transaction) (TierKind, error) {
 			return "", err
 		}
 	}
-	if b.later(t) || t.IsBalanceCheckpoint() || b.asides.Suppressed(t.ID, b.now) {
+	if b.later(t) || b.asides.Suppressed(t.ID, b.now) {
 		return "", nil
 	}
 	if t.IsTransfer() {

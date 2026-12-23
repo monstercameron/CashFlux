@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/reviewqueue"
 	"github.com/monstercameron/CashFlux/internal/rules"
 )
 
@@ -47,6 +48,24 @@ func TestAPersonHasToChooseACategory(t *testing.T) {
 	yes := true
 	done(t)(api.Change(t.Context(), transactions.Change{Transactions: refs(t, api, "mystery", "out", "check"), Cleared: &yes, AddTags: []string{"new"}}))
 	same(t, "changed", record(t, f, kernel.Transactions, "mystery").Cleared, true)
+}
+
+// Review and the count on Home agree that a correction waits only when it is tagged.
+func TestACorrectionWaitsOnlyWhenItIsTagged(t *testing.T) {
+	f, api := household(t)
+	count := func() [2]int {
+		return [2]int{review(t, api, everything).Count, reviewqueue.Count(kerneltest.All(t, f, kernel.Transactions))}
+	}
+	before := count()
+	stated := domain.Transaction{ID: "stated", AccountID: "checking", Date: day(1), Amount: usd(5_00), BalanceCheckpointAt: day(1), Desc: "Balance"}
+	matched := domain.Transaction{ID: "reconcile-adjust-1", AccountID: "checking", Date: day(1), Amount: usd(-5_00), Desc: "Matched"}
+	kerneltest.Seed(t, f, kernel.Transactions, stated, matched)
+	same(t, "untagged", count(), before)
+	stated.ID, stated.Tags, matched.ID, matched.Tags = "stated-2", []string{reviewqueue.ReviewTag}, "reconcile-adjust-2", []string{reviewqueue.ReviewTag}
+	kerneltest.Seed(t, f, kernel.Transactions, stated, matched)
+	same(t, "tagged", count(), [2]int{before[0] + 2, before[1] + 2})
+	done(t)(api.Accept(t.Context(), refs(t, api, "stated-2", "reconcile-adjust-2")))
+	same(t, "looked at", review(t, api, everything).Count, before[0])
 }
 
 // What arrives by itself is kept without a category, and waits.
