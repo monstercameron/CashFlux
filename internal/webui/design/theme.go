@@ -79,6 +79,9 @@ func GlobalCSS(theme ds.Config) []css.GlobalRule {
 		// the page. The widget always puts it below them: monstercameron/GoWebFrameWidgets#284.
 		css.Global(css.LayerWhen, "[data-toast-width] [data-tone] > span + div", css.Decls("flex-flow: row wrap; align-items: center; column-gap: var(--fw-space-sm)")),
 		css.Global(css.LayerWhen, "[data-toast-width] [data-tone] > span + div > :first-child", css.Decls("flex: 1 1 8rem")),
+		// With large letters on a phone the words of a message and of a choice need the room more than the
+		// edges do.
+		css.Global(css.LayerWhen, "[data-toast-width] > [data-tone], [data-columns] > label[data-checked]", css.Decls("padding-inline: min(var(--fw-space-md), 4.5vw)")),
 		// The columns of the bottom bar follow their words, so that "Transactions" fits on a small
 		// phone. The widget makes them equal: monstercameron/GoWebFrameWidgets#254.
 		css.Global(css.LayerWhen, "nav[data-fits] > ul", css.Decls("grid-auto-columns: auto")),
