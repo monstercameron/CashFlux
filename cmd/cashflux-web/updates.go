@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/buildinfo"
 	"github.com/monstercameron/CashFlux/internal/keep"
 	"github.com/monstercameron/CashFlux/internal/keep/browserdisk"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/update"
 )
 
@@ -35,14 +36,27 @@ func newUpdates(keeper *keep.Keeper) *update.Updates {
 	return update.New(o)
 }
 
-// started tells index.html that this version works, so that nobody goes back to the one before. It returns
-// when that is noted. Nothing may be saved earlier, because the version before could not read it.
-func started() {
-	noted := make(chan struct{})
-	done := js.FuncOf(func(js.Value, []js.Value) any { close(noted); return nil })
+// newStart tells index.html when this version works, so that nobody goes back to the one before, and lets
+// keeper save after that. Without a keeper only the page counts.
+func newStart(status func() settings.SavingStatus, lacks func() bool) *update.Start {
+	return update.NewStart(update.StartOptions{
+		Status: status,
+		Lacks:  lacks,
+		CanAsk: func(damaged bool) bool { return ask("canAsk", damaged) },
+		Note:   func() { ask("hasStarted") },
+	})
+}
+
+// ask calls a function of index.html and waits for its answer. One that breaks has the answer no.
+func ask(name string, args ...any) bool {
+	answers := make(chan bool, 1)
+	done := js.FuncOf(func(_ js.Value, got []js.Value) any {
+		answers <- len(got) > 0 && got[0].Equal(js.ValueOf(true))
+		return nil
+	})
 	defer done.Release()
-	js.Global().Call("hasStarted").Call("then", done)
-	<-noted
+	js.Global().Call(name, args...).Call("then", done, done)
+	return <-answers
 }
 
 // served reads build.json. The time in the address keeps stores on the way from answering.

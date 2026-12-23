@@ -39,8 +39,7 @@ import (
 // app. Without it the app shows the sample household and forgets everything when the window closes.
 //
 // Before it is set, the contents of files have to be kept on the device as well, and what this version writes
-// must be refused by versions that would drop a part of it (store.SchemaVersion). And nothing may be saved
-// before started has returned, because until then the version before can still come back.
+// must be refused by versions that would drop a part of it (store.SchemaVersion).
 const keepsHousehold = false
 
 func main() {
@@ -75,6 +74,7 @@ func run() error {
 	devices := device.Options{Version: version.Version, Texts: words.ExportJSON, AI: service}
 	web := webui.Options{Specimen: true, Translate: func(key string, args ...any) string { return words.T(i18n.English, key, args...) }}
 	var keeper *keep.Keeper
+	start := newStart(nil, nil)
 	var passcode *lock.Lock
 	var here *device.Device
 	var own *routines.Routines
@@ -83,7 +83,9 @@ func run() error {
 		browserstore.Init()
 		offer := rx.New(false)
 		place, status := keep.NewPlace(browserdisk.Disk{}, func(raw string) (string, error) { return passcode.Undo(raw) }), rx.New(settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleUnread})
-		keeper = keep.New(place, keep.Options{Tell: status.Set, Log: state.Log(), Again: func(context.Context) { own.Look() }, Saved: func() {
+		start = newStart(func() settings.SavingStatus { return keeper.Status() }, func() bool { return keeper.Lacks() })
+		tell := func(now settings.SavingStatus) { status.Set(now); start.Look() }
+		keeper = keep.New(place, keep.Options{Tell: tell, Ready: start.Ready, Log: state.Log(), Again: func(context.Context) { own.Look() }, Saved: func() {
 			go offer.Set(here.LastingDue(context.Background()))
 		}})
 		own = routines.New(routines.Options{
@@ -122,7 +124,7 @@ func run() error {
 		browserdisk.Attach(ctx, keeper)
 		browserlock.Attach(ctx, passcode)
 	}
-	web.Update, web.Drawn = newUpdates(keeper), func() { go started() }
+	web.Update, web.Drawn = newUpdates(keeper), func() { go start.Drawn(context.Background()) }
 	return webui.New(host, commits, web).Mount("#app") // returns only when it could not start
 }
 
