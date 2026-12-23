@@ -282,11 +282,23 @@ func TestAgUpdateTransactionRejectsAnUnknownCategory(t *testing.T) {
 func TestAgAggregatesOnlyWithholdsTheMerchantSections(t *testing.T) {
 	app := agrApp(t)
 	listed := agrTool(t, app, "list_report_sections", aicontext.TierAggregatesOnly).run(nil)
-	if strings.Contains(listed, "top_payees") || strings.Contains(listed, "largest_expenses") {
-		t.Errorf("aggregates-only listed a merchant-naming section:\n%s", listed)
+	for _, forbidden := range []string{"top_payees", "largest_expenses", "spending_by_member", "spending_by_tag", "spending_by_custom_field", "net_worth", "investment_performance"} {
+		if strings.Contains(listed, forbidden) {
+			t.Errorf("aggregates-only listed detail section %q:\n%s", forbidden, listed)
+		}
+	}
+	if strings.Contains(listed, "trace_report_row") {
+		t.Errorf("aggregates-only advertised trace_report_row:\n%s", listed)
 	}
 	if !strings.Contains(listed, "spending_by_category") {
 		t.Errorf("aggregates-only should still offer the category sections:\n%s", listed)
+	}
+	for _, sec := range []string{"top_payees", "spending_by_member", "spending_by_tag", "spending_by_custom_field", "net_worth", "investment_performance"} {
+		out := agrTool(t, app, "report_section", aicontext.TierAggregatesOnly).
+			run(json.RawMessage(`{"section":"` + sec + `",` + agrArgs + `}`))
+		if !strings.Contains(out, "aggregates-only conversation") {
+			t.Errorf("aggregates-only did not refuse detail section %q:\n%s", sec, out)
+		}
 	}
 	out := agrTool(t, app, "report_section", aicontext.TierAggregatesOnly).
 		run(json.RawMessage(`{"section":"top_payees",` + agrArgs + `}`))

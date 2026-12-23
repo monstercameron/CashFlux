@@ -201,16 +201,20 @@ func Insights() ui.Node {
 	starters := ui.UseMemo(func() []string {
 		facts := assistantview.Questions(scopedTxns, app.Categories(), budgetStatusesAt(app, now), app.Goals(), rates, mStart, mEnd, now, goals.BuildTaskIndex(app.Tasks()))
 		ctx := insights.QuestionContext{
-			TopCategory: facts.TopCategory, NearLimitBudget: facts.NearLimitBudget,
-			UpcomingGoal: facts.UpcomingGoal, OverBudgetCount: facts.OverBudgetCount,
+			TopCategory:        facts.TopCategory,
+			OverBudgetCount:    facts.OverBudgetCount,
 			UncategorizedCount: facts.UncategorizedCount,
 		}
-		if facts.LargestExpenseMinor > 0 {
-			ctx.LargestExpensePayee = txnDisplayPayee(facts.LargestExpense)
-			ctx.LargestExpenseAmount = insightsMoneyFmt(facts.LargestExpenseMinor, base)
+		if tier != aicontext.TierAggregatesOnly {
+			ctx.NearLimitBudget = facts.NearLimitBudget
+			ctx.UpcomingGoal = facts.UpcomingGoal
+			if facts.LargestExpenseMinor > 0 {
+				ctx.LargestExpensePayee = txnDisplayPayee(facts.LargestExpense)
+				ctx.LargestExpenseAmount = insightsMoneyFmt(facts.LargestExpenseMinor, base)
+			}
 		}
 		return insights.SuggestedQuestions(ctx)
-	}, app, app.Rev(), dataRevision, scopeKey, now.Format("2006-01-02"), pr.WeekStart, pr.PayCycleAnchor, pr.BudgetRolloverLeftover)
+	}, app, app.Rev(), dataRevision, scopeKey, tier, now.Format("2006-01-02"), pr.WeekStart, pr.PayCycleAnchor, pr.BudgetRolloverLeftover)
 
 	// Mid-conversation, the keyless notice is rendered via assistantKeyStrip (an
 	// isolated component using uiw.ActionButton so its click hook is never called
@@ -408,35 +412,45 @@ func Insights() ui.Node {
 		if names := categoryNames(app.Categories()); names != "" {
 			ctx += " The user's categories: " + names + "."
 		}
-		if cfSummary := customFieldsSummary(app.CustomFieldDefs()); cfSummary != "" {
-			ctx += " The user's custom fields: " + cfSummary + "."
+		if tier != aicontext.TierAggregatesOnly {
+			if cfSummary := customFieldsSummary(app.CustomFieldDefs()); cfSummary != "" {
+				ctx += " The user's custom fields: " + cfSummary + "."
+			}
 		}
 		ctx += " For any specific number (a category total, an account balance, affordability), CALL A TOOL — never guess or say you lack the data."
 		// AG17: in aggregates-only mode, tell the model the boundary explicitly (the
-		// transaction/payee tools are also withheld from its tool list, so this is a
+		// non-aggregate tools are also withheld from its tool list, so this is a
 		// belt-and-braces statement, not the enforcement itself).
 		if tier == aicontext.TierAggregatesOnly {
-			ctx += " PRIVACY: this is an aggregates-only conversation. You can see totals and KPIs but NOT individual transactions or payees; do not ask for or claim per-merchant detail."
+			ctx += " PRIVACY: this is an aggregates-only conversation. You can see totals, category names, and KPIs, but NOT individual accounts, budgets, goals, payees, transactions, remembered personal facts, or web lookups; do not ask for or claim per-account or per-merchant detail."
 		}
 		msgs := []ai.Message{
 			{Role: ai.RoleSystem, Content: persona},
 			{Role: ai.RoleSystem, Content: ctx},
 		}
-		// AG19: inject the user's transparent, durable memory so standing preferences
-		// ("paid biweekly", "don't suggest cutting eating out") ride every turn.
-		if mem := uistate.LoadAgentMemory().Prompt(); mem != "" {
-			msgs = append(msgs, ai.Message{Role: ai.RoleSystem, Content: mem})
+		// AG19: inject the user's transparent, durable memory in Full detail only so
+		// personal facts never leak into Aggregates-only conversations.
+		if tier != aicontext.TierAggregatesOnly {
+			if mem := uistate.LoadAgentMemory().Prompt(); mem != "" {
+				msgs = append(msgs, ai.Message{Role: ai.RoleSystem, Content: mem})
+			}
 		}
 		prefixCount := len(msgs)
 		currentStart := len(msgs)
-		for _, t := range hist {
+		for i, t := range hist {
+			// After switching to Aggregates-only, omit earlier non-aggregate turns
+			// and on-device answer pairs (localqa / affordability card) so neither
+			// prior Full-detail answers nor device-local record details are sent.
+			if tier == aicontext.TierAggregatesOnly && i < len(hist)-1 && (t.onDevice || t.tier != aicontext.TierAggregatesOnly) {
+				continue
+			}
 			role := ai.RoleUser
 			if t.Role == "assistant" {
 				role = ai.RoleAssistant
 			}
-			msgs = append(msgs, ai.Message{Role: role, Content: t.Text})
+			msgs = append(msgs, ai.Message{Role: role, Content: turnMessageContent(t, tier)})
 		}
-		if len(hist) > 0 {
+		if len(msgs) > prefixCount {
 			currentStart = len(msgs) - 1
 		}
 		return msgs, prefixCount, currentStart
@@ -710,7 +724,7 @@ func Insights() ui.Node {
 					if strings.TrimSpace(text) == "" {
 						text = uistate.T("insights.emptyReply")
 					}
-					reply := chatTurn{ID: id.New(), Role: "assistant", Text: text, Usage: total, Sources: sources}
+					reply := chatTurn{ID: id.New(), Role: "assistant", Text: text, Usage: total, Sources: sources, tier: tier}
 					turns.Set(append(append([]chatTurn{}, hist...), reply))
 					// AG20: usage was posted on each response callback, including
 					// partial tool loops and interrupted turns.
@@ -814,7 +828,7 @@ func Insights() ui.Node {
 
 	// sendText posts a user turn, then either answers deterministically (for
 	// recognised affordability questions) or runs the AI model on the new history.
-	sendText := func(text string) {
+	sendTurn := func(text, attached string) {
 		text = strings.TrimSpace(text)
 		if text == "" || loading.Get() {
 			return
@@ -826,7 +840,7 @@ func Insights() ui.Node {
 
 		// Affordability fast-path: answer from real numbers, no AI key needed.
 		if q, ok := insights.ParseAffordQuery(text); ok {
-			answer := chatTurn{ID: id.New(), Role: "assistant", Text: uistate.T("insights.affordTotalsUnavailable")}
+			answer := chatTurn{ID: id.New(), Role: "assistant", Text: uistate.T("insights.affordTotalsUnavailable"), tier: tier, onDevice: true}
 			if totals.Known && !netWorth.Complete() {
 				answer.Text = uistate.T("insights.affordNetWorthUnavailable")
 			}
@@ -835,7 +849,7 @@ func Insights() ui.Node {
 				answer.Role, answer.Text = "afford", affordCardText(ar, q, base)
 			}
 			hist := append(append([]chatTurn{}, turns.Get()...),
-				chatTurn{ID: id.New(), Role: "user", Text: text},
+				chatTurn{ID: id.New(), Role: "user", Text: text, tier: tier, onDevice: true},
 				answer,
 			)
 			turns.Set(hist)
@@ -856,8 +870,8 @@ func Insights() ui.Node {
 				return insightsMoneyFmt(minor, src.base)
 			}); answered {
 				hist := append(append([]chatTurn{}, turns.Get()...),
-					chatTurn{ID: id.New(), Role: "user", Text: text},
-					chatTurn{ID: id.New(), Role: "assistant", Text: answer},
+					chatTurn{ID: id.New(), Role: "user", Text: text, tier: tier, onDevice: true},
+					chatTurn{ID: id.New(), Role: "assistant", Text: answer, tier: tier, onDevice: true},
 				)
 				turns.Set(hist)
 				setComposer("")
@@ -870,65 +884,44 @@ func Insights() ui.Node {
 			errMsg.Set(uistate.T("insights.needKey"))
 			return
 		}
-		hist := append(append([]chatTurn{}, turns.Get()...), chatTurn{ID: id.New(), Role: "user", Text: text})
+		if tier == aicontext.TierAggregatesOnly {
+			attached = ""
+		}
+		hist := append(append([]chatTurn{}, turns.Get()...), chatTurn{ID: id.New(), Role: "user", Text: text, attachedContext: attached, tier: tier})
 		turns.Set(hist)
 		setComposer("")
 		ctxAttach.Set(nil)
 		histIdx.Set(-1)
 		run(hist)
 	}
-
-	// withContext folds any attached flag-context bubbles into a short preamble ahead
-	// of a message body (the bubbles never live in the editable input); with nothing
-	// attached it returns the body unchanged.
-	withContext := func(body string) string {
-		atts := ctxAttach.Get()
-		if len(atts) == 0 {
-			return body
-		}
-		var b strings.Builder
-		b.WriteString(uistate.T("assistant.contextPreamble"))
-		for _, c := range atts {
-			b.WriteString("\n• ")
-			b.WriteString(c.Title)
-			if c.Detail != "" {
-				b.WriteString(": ")
-				b.WriteString(c.Detail)
-			}
-		}
-		// AG8: the gathered evidence follows the headline list, so the model reasons
-		// over the app's own figures rather than looking them up again — or, worse,
-		// answering from the headline alone.
-		for _, c := range atts {
-			if strings.TrimSpace(c.Brief) != "" {
-				b.WriteString("\n\n")
-				b.WriteString(c.Brief)
-			}
-		}
-		b.WriteString("\n\n")
-		b.WriteString(body)
-		return b.String()
+	sendText := func(text string) {
+		sendTurn(text, "")
 	}
-	// submitChat sends the composer as one user turn, folding in any attached context.
+
+	// submitChat sends the composer as one user turn, keeping any attached flag
+	// context separate from the typed text so buildMessages folds it in only when
+	// the conversation's privacy tier allows item-level detail.
 	submitChat := func() {
 		typed := strings.TrimSpace(composerText())
-		if typed == "" && len(ctxAttach.Get()) == 0 {
+		atts := ctxAttach.Get()
+		if typed == "" && len(atts) == 0 {
 			return
 		}
 		body := typed
 		if body == "" {
 			body = uistate.T("assistant.contextDefaultAsk")
 		}
-		sendText(withContext(body))
+		sendTurn(body, formatFlagContext(atts))
 	}
 	// sendRemediation starts a one-click fix for the attached flag: it sends the chosen
-	// remediation instruction (with the flag folded in as context) so the agent proposes
-	// the concrete change for the user to approve in-thread — it never mutates directly.
+	// remediation instruction (with the flag attached separately for Full detail) so the
+	// agent proposes the concrete change for the user to approve in-thread — it never
+	// mutates directly.
 	sendRemediation := func(instruction string) {
 		if loading.Get() {
 			return
 		}
-		sendText(withContext(instruction))
+		sendTurn(instruction, formatFlagContext(ctxAttach.Get()))
 	}
 
 	// resendLast re-answers the latest user prompt: drop any trailing assistant
@@ -974,11 +967,20 @@ func Insights() ui.Node {
 		}
 		hist := make([]chatTurn, 0, len(kept))
 		for i, m := range kept {
-			turn := chatTurn{ID: m.ID, Role: m.Role, Text: m.Text}
-			// Everything before the edit keeps its own accounting and sources;
-			// only the reworded turn starts clean.
+			turn := chatTurn{ID: m.ID, Role: m.Role, Text: m.Text, tier: tier}
+			// Everything before the edit keeps its own accounting, sources,
+			// attached context, and on-device marker; the reworded turn keeps
+			// its attached context only when the active tier is Full detail.
 			if i < len(kept)-1 && i < len(cur) {
-				turn.Usage, turn.Sources, turn.Feedback = cur[i].Usage, cur[i].Sources, cur[i].Feedback
+				turn.Usage, turn.Sources, turn.Feedback, turn.attachedContext, turn.onDevice, turn.tier = cur[i].Usage, cur[i].Sources, cur[i].Feedback, cur[i].attachedContext, cur[i].onDevice, cur[i].tier
+			} else if i < len(cur) {
+				if tier == aicontext.TierAggregatesOnly {
+					if cur[i].tier == "" {
+						turn.Text = stripLegacyFlagContext(turn.Text)
+					}
+				} else {
+					turn.attachedContext = cur[i].attachedContext
+				}
 			}
 			hist = append(hist, turn)
 		}
@@ -1677,6 +1679,10 @@ func Insights() ui.Node {
 					return ui.CreateElement(ctxBubble, ctxBubbleProps{ID: c.ID, Title: c.Title, Detail: c.Detail, OnRemove: removeCtx})
 				},
 			),
+			If(tier == aicontext.TierAggregatesOnly,
+				Span(css.Class("t-caption", tw.TextFaint), Attr("data-testid", "assistant-ctx-aggregates-notice"),
+					uistate.T("assistant.contextAggregatesHidden")),
+			),
 		)
 	}
 	// Remediation action chips for the most-recently-attached flag: one-click ways to
@@ -1786,7 +1792,11 @@ func Insights() ui.Node {
 	if sharePersona == "" {
 		sharePersona = defaultChatSystemPrompt
 	}
-	shareMem := uistate.LoadAgentMemory().Prompt()
+	aggOnly := tier == aicontext.TierAggregatesOnly
+	shareMem := ""
+	if !aggOnly {
+		shareMem = uistate.LoadAgentMemory().Prompt()
+	}
 	shareMeta := memoByRev(insightsShareMetaCache, revKey(app), func() insightsShareMeta {
 		cats := app.Categories()
 		defs := app.CustomFieldDefs()
@@ -1797,9 +1807,21 @@ func Insights() ui.Node {
 			cfSummaryLen: len(customFieldsSummary(defs)),
 		}
 	})
-	shareChars := len(sharePersona) + len(aiCtx.Line()) + shareMeta.catNamesLen + shareMeta.cfSummaryLen + len(shareMem)
+	shareCfCount, shareCfLen := shareMeta.cfCount, shareMeta.cfSummaryLen
+	if aggOnly {
+		shareCfCount, shareCfLen = 0, 0
+	}
+	shareChars := len(sharePersona) + len(aiCtx.Line()) + shareMeta.catNamesLen + shareCfLen + len(shareMem)
+	shareTurns := 0
 	for _, t := range turns.Get() {
-		shareChars += len(t.Text)
+		if aggOnly && (t.onDevice || t.tier != aicontext.TierAggregatesOnly) {
+			continue
+		}
+		shareTurns++
+		shareChars += len(turnMessageContent(t, tier))
+	}
+	if !aggOnly && len(atts) > 0 {
+		shareChars += len(formatFlagContext(atts))
 	}
 	shareEstTokens := shareChars / 4
 	chatControls := ui.If(ctrlOpen.Get(), func() ui.Node {
@@ -1832,8 +1854,8 @@ func Insights() ui.Node {
 					privacyChip(privacyChipProps{Tier: tier, OnToggle: togglePrivacy}),
 					sharePreview(sharePreviewProps{
 						Tier: tier, CtxLine: aiCtx.Line(),
-						Categories: shareMeta.catCount, CustomFields: shareMeta.cfCount,
-						MemoryOn: shareMem != "", Turns: len(turns.Get()),
+						Categories: shareMeta.catCount, CustomFields: shareCfCount,
+						MemoryOn: shareMem != "", Turns: shareTurns,
 						EstTokens: shareEstTokens,
 					}),
 				),
@@ -2353,6 +2375,70 @@ type chatTurn struct {
 	// Feedback is the reader's verdict on this answer (G2-C7). It stays on the
 	// device: it marks which answers were worth keeping, and goes nowhere.
 	Feedback chatpolish.Feedback
+	// attachedContext holds the formatted flagged-activity details for a user
+	// turn, separate from Text so buildMessages includes it only in Full detail.
+	attachedContext string
+	// onDevice marks turns answered locally on the device (localqa or
+	// affordability card) so Aggregates-only requests and share previews omit
+	// the pair regardless of the active privacy tier.
+	onDevice bool
+	tier     aicontext.ConversationTier
+}
+
+// formatFlagContext formats attached flagged-activity bubbles into a context
+// preamble sent ahead of a user's question in Full detail.
+func formatFlagContext(atts []flagContext) string {
+	if len(atts) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString(uistate.T("assistant.contextPreamble"))
+	for _, c := range atts {
+		b.WriteString("\n• ")
+		b.WriteString(c.Title)
+		if c.Detail != "" {
+			b.WriteString(": ")
+			b.WriteString(c.Detail)
+		}
+	}
+	// AG8: the gathered evidence follows the headline list, so the model reasons
+	// over the app's own figures rather than looking them up again — or, worse,
+	// answering from the headline alone.
+	for _, c := range atts {
+		if strings.TrimSpace(c.Brief) != "" {
+			b.WriteString("\n\n")
+			b.WriteString(c.Brief)
+		}
+	}
+	return b.String()
+}
+
+// turnMessageContent returns the outgoing text for one turn at the active
+// privacy tier. Attached flag context is folded in only in Full detail; under
+// Aggregates only it stays on the device, and legacy restored turns whose Text
+// predates this separation have any stored flag preamble stripped too.
+func turnMessageContent(t chatTurn, tier aicontext.ConversationTier) string {
+	if tier == aicontext.TierAggregatesOnly {
+		if t.Role == "user" && t.tier == "" {
+			return stripLegacyFlagContext(t.Text)
+		}
+		return t.Text
+	}
+	if t.attachedContext != "" {
+		return t.attachedContext + "\n\n" + t.Text
+	}
+	return t.Text
+}
+
+func stripLegacyFlagContext(text string) string {
+	preamble := uistate.T("assistant.contextPreamble")
+	if preamble == "" || !strings.HasPrefix(text, preamble) {
+		return text
+	}
+	if idx := strings.LastIndex(text, "\n\n"); idx >= 0 {
+		return strings.TrimSpace(text[idx+2:])
+	}
+	return ""
 }
 
 // asstVoiceButtonProps carries the callback the mic fills the composer with.
