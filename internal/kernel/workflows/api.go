@@ -125,8 +125,8 @@ type Failure struct {
 type Start struct {
 	Kind StartKind
 	// Every and FirstDay count only for StartScheduled. FirstDay is today or later in a form; for a
-	// workflow that has run it is the next day. A schedule for the 31st takes the last day of a
-	// shorter month.
+	// workflow that has run it is the next day, and for one that is off the day it would start on if it
+	// were turned on now. A schedule for the 31st takes the last day of a shorter month.
 	Every    Cadence
 	FirstDay time.Time
 }

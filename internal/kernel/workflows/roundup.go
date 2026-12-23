@@ -77,7 +77,8 @@ func (d desk) roundUp(draft Draft, before prefs.Prefs) (map[string]any, kernel.P
 func lastPeriod(first, today time.Time, before prefs.Prefs) (string, bool) {
 	next := dateutil.MonthStart(today).AddDate(0, 1, 0)
 	switch {
-	case first.Equal(nextMonthly(today, before.RoundUpLastPeriod, before.RoundUpLastPeriod == "")):
+	case (before.RoundUpEnabled || before.RoundUpLastPeriod == "") &&
+		first.Equal(nextMonthly(today, before.RoundUpLastPeriod, before.RoundUpLastPeriod == "")):
 		return before.RoundUpLastPeriod, true
 	case first.Equal(next):
 		return savings.PeriodKey(today, "monthly"), true
