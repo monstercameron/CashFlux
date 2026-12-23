@@ -450,11 +450,14 @@ func TestWhatCannotBeOpenedIsNotOverwritten(t *testing.T) {
 		"damaged":                      {func(d *disk) { d.damaged[saved.DatasetKey], d.damaged[saved.BackupKey] = true, true }, settings.TroubleDamaged},
 		"without knowing whose it is": {func(d *disk) {
 			d.values[saved.OwnerKey], d.damaged[saved.OwnerKey] = "somebody", true
+		}, settings.TroubleOwner},
+		"without knowing which workspace it is": {func(d *disk) {
+			d.values[saved.WorkspacesKey] = "{"
+			delete(d.values, saved.BackupKey)
 		}, settings.TroubleDamaged},
-		"a list of workspaces that is no list": {func(d *disk) { d.values[saved.WorkspacesKey] = "{" }, settings.TroubleDamaged},
-		"locked":                               {func(d *disk) { d.unread = keep.ErrLocked }, settings.TroubleLocked},
-		"with an old passcode":                 {func(d *disk) { d.values[saved.DatasetKey] = closedByPasscode }, settings.TroublePasscode},
-		"a device that does not answer":        {func(d *disk) { d.unread = context.DeadlineExceeded }, settings.TroubleUnread},
+		"locked":                        {func(d *disk) { d.unread = keep.ErrLocked }, settings.TroubleLocked},
+		"with an old passcode":          {func(d *disk) { d.values[saved.DatasetKey] = closedByPasscode }, settings.TroublePasscode},
+		"a device that does not answer": {func(d *disk) { d.unread = context.DeadlineExceeded }, settings.TroubleUnread},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := newDisk()

@@ -70,8 +70,8 @@ func CopyForRecovery(raw, workspace string, keys []string, read func(string) (st
 	return string(encoded)
 }
 
-// Copy returns everything that could be read of the household, and the rest as it lies on the device. It
-// is kept before a repair.
+// Copy returns everything in s: what could be read as it is, and the rest as it lies on the device. It is
+// kept before a repair. Whoever fills s leaves out what no copy may hold, such as keys and sign-ins.
 func (s Snapshot) Copy() string {
 	keys := make([]string, 0, len(s.Values)+len(s.Errors))
 	for key := range s.Values {
@@ -89,13 +89,21 @@ func (s Snapshot) Copy() string {
 	if copy.ReadErrors == nil {
 		copy.ReadErrors = map[string]string{}
 	}
+	if copy.Records == nil {
+		copy.Records = map[string]string{}
+	}
+	for key, value := range s.Values {
+		switch key {
+		case DatasetKey, HeadKey, GenerationKey, BackupKey, OwnerKey: // they have a place of their own
+		default:
+			copy.Records[key] = value
+		}
+	}
 	copy.ProtectedRecords = map[string]string{}
 	for key, err := range s.Errors {
-		if key == DatasetKey || key == HeadKey || key == GenerationKey || key == BackupKey || strings.HasPrefix(key, WorkspacePrefix(s.Workspace)) {
-			copy.ReadErrors[key] = err.Error()
-			if raw, present := s.stored(key); present {
-				copy.ProtectedRecords[key] = raw
-			}
+		copy.ReadErrors[key] = err.Error()
+		if raw, present := s.stored(key); present {
+			copy.ProtectedRecords[key] = raw
 		}
 	}
 	raw, _ := json.Marshal(copy)

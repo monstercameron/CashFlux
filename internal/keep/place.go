@@ -4,6 +4,7 @@ package keep
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -28,9 +29,15 @@ var (
 	// ErrServer means that the household belongs to an account on a server. What this app saved would not
 	// be sent there, and the server's older state would replace it, so it does not save such a household.
 	ErrServer = errors.New("keep: the saved household is kept on a server")
+	// ErrOwner means that the record is unreadable that says whether the household belongs to an account
+	// on a server. It is treated as one that may.
+	ErrOwner = errors.New("keep: nobody can read whose household this is")
 	// ErrPasscode means that an early version closed the household with a passcode that is needed first.
 	ErrPasscode = errors.New("keep: the saved household needs its passcode")
 )
+
+// errList means that nobody can read which workspace is open. It is always ErrDamaged as well.
+var errList = errors.New("keep: the list of workspaces is damaged")
 
 // limit is how long the device may take for one transaction.
 const limit = 90 * time.Second
@@ -100,22 +107,38 @@ func (p *Place) Open(ctx context.Context) (Seen, error) {
 
 // StartOver puts dataset in place of a household that cannot be read, and lets this window write from
 // now on. A copy of everything that was there is kept in the same transaction. Only a person may decide
-// this, and never for what a newer version has saved.
+// this, and never for what a newer version has saved, or what belongs to a server or may do so.
+//
+// When nobody can say which workspace was open, the dataset goes into a new one, and all others are listed
+// again, so that none of them is lost.
 func (p *Place) StartOver(ctx context.Context, dataset []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	workspace, contents, err := p.read(ctx, true)
+	if errors.Is(err, errList) {
+		workspace = ""
+		contents, err = p.disk.Read(ctx, everything(), []string{saved.RecordPrefix})
+	}
 	if err != nil {
 		return err
 	}
-	at := found{contents: contents, snapshot: p.snapshot(workspace, contents)}
-	if _, _, _, err := at.snapshot.Recover(); errors.Is(err, store.ErrNewer) || newer(contents) {
-		return fmt.Errorf("keep: start over: %w", ErrNewer)
+	if err := foreign(contents); err != nil {
+		return fmt.Errorf("keep: start over: %w", err)
 	}
-	if contents.Values[saved.OwnerKey] != "" {
-		return fmt.Errorf("keep: start over: %w", ErrServer)
+	at := p.found(workspace, contents)
+	if workspace == "" && !at.lost {
+		return fmt.Errorf("keep: start over: %w", ErrChanged)
+	}
+	probe := at.snapshot
+	if workspace == "" {
+		var backup saved.Backup
+		_ = json.Unmarshal([]byte(contents.Values[saved.BackupKey]), &backup)
+		probe.Workspace = backup.Workspace // so that a newer backup is recognised
+	}
+	if _, _, _, err := probe.Recover(); errors.Is(err, store.ErrNewer) {
+		return fmt.Errorf("keep: start over: %w", ErrNewer)
 	}
 	seen, err := p.repair(ctx, Seen{Workspace: workspace}, at, dataset)
 	if err != nil {
@@ -125,15 +148,20 @@ func (p *Place) StartOver(ctx context.Context, dataset []byte) error {
 	return nil
 }
 
-// Rescue returns a copy of everything that is on the device of a household, also of what cannot be read.
+// Rescue returns a copy of everything that is on the device of all workspaces, also of what cannot be
+// read. It fails only when the device hands out nothing. Keys, sign-ins and the app lock are not in it.
 func (p *Place) Rescue(ctx context.Context) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	workspace, contents, err := p.read(ctx, true)
+	contents, err := p.disk.Read(ctx, everything(), []string{saved.RecordPrefix, saved.ParkedPrefix, saved.RecoveryPrefix})
 	if err != nil {
 		return nil, err
+	}
+	workspace, err := active(contents)
+	if err != nil {
+		workspace = "" // the copy says that nobody knows it
 	}
 	return []byte(p.snapshot(workspace, contents).Copy()), nil
 }
@@ -195,6 +223,43 @@ type found struct {
 	contents Contents
 	snapshot saved.Snapshot
 	repair   bool
+	// lost means that the list of workspaces cannot be read and has to be written anew.
+	lost bool
+}
+
+func (p *Place) found(workspace string, contents Contents) found {
+	_, err := active(contents)
+	return found{contents: contents, snapshot: p.snapshot(workspace, contents), lost: err != nil}
+}
+
+// everything returns the names of the open household and of the list of workspaces.
+func everything() []string {
+	return append([]string{saved.WorkspacesKey, saved.BackupKey}, household...)
+}
+
+// active returns the workspace that is open by the list, or errList.
+func active(c Contents) (string, error) {
+	err := c.Errors[saved.WorkspacesKey]
+	if err == nil {
+		var workspace string
+		if workspace, err = saved.Workspace(c.Values[saved.WorkspacesKey]); err == nil {
+			return workspace, nil
+		}
+	}
+	return "", fmt.Errorf("%w: %w: %w", ErrDamaged, errList, err)
+}
+
+// foreign returns why this version may not write a household, however damaged it is.
+func foreign(c Contents) error {
+	switch owner := c.Errors[saved.OwnerKey]; {
+	case newer(c):
+		return ErrNewer
+	case owner != nil:
+		return fmt.Errorf("%w: %w", ErrOwner, owner)
+	case c.Values[saved.OwnerKey] != "":
+		return ErrServer
+	}
+	return nil
 }
 
 // look reads the household without changing anything.
@@ -202,22 +267,23 @@ func (p *Place) look(ctx context.Context) (Seen, found, error) {
 	// The backup is as large as the household, so it is read only when it is needed.
 	for _, backup := range []bool{false, true} {
 		workspace, contents, err := p.read(ctx, backup)
+		if !backup && errors.Is(err, errList) {
+			continue // the backup may say which workspace it is
+		}
 		if err != nil {
 			return Seen{}, found{}, err
 		}
-		at := found{contents: contents, snapshot: p.snapshot(workspace, contents)}
+		if err := foreign(contents); err != nil {
+			return Seen{}, found{}, err
+		}
+		at := p.found(workspace, contents)
 		seen := Seen{Workspace: workspace, known: pick(contents.Values)}
 		for name, value := range contents.Values {
 			if value != "" && strings.HasPrefix(name, saved.WorkspacePrefix(workspace)) {
 				seen.journal = append(seen.journal, name)
 			}
 		}
-		switch {
-		case newer(contents):
-			return Seen{}, found{}, ErrNewer
-		case contents.Values[saved.OwnerKey] != "":
-			return Seen{}, found{}, ErrServer
-		case backup && nothing(at.snapshot):
+		if backup && nothing(at.snapshot) {
 			return seen, at, nil
 		}
 		if err := p.closed(contents.Values[saved.DatasetKey]); err != nil {
@@ -234,7 +300,7 @@ func (p *Place) look(ctx context.Context) (Seen, found, error) {
 		case err != nil:
 			return Seen{}, found{}, err
 		}
-		seen.Dataset, at.repair = []byte(dataset), repair
+		seen.Dataset, at.repair = []byte(dataset), repair || at.lost
 		return seen, at, nil
 	}
 	return Seen{}, found{}, ErrDamaged // not reached: the second round returns
@@ -280,7 +346,8 @@ func (p *Place) snapshot(workspace string, c Contents) saved.Snapshot {
 	return saved.Snapshot{Values: c.Values, Errors: c.Errors, Workspace: workspace, Open: p.unlock, Stored: c.Stored}
 }
 
-// read reads all records of the household that is open according to the device.
+// read reads all records of the household that is open according to the device. When the list of
+// workspaces is damaged and backup is true, the backup says which one that is, if it can.
 func (p *Place) read(ctx context.Context, backup bool) (string, Contents, error) {
 	workspace := p.seen.Workspace
 	if workspace == "" {
@@ -295,15 +362,14 @@ func (p *Place) read(ctx context.Context, backup bool) (string, Contents, error)
 		if err != nil {
 			return "", Contents{}, err
 		}
-		// Without these nobody knows whose household it is.
-		for _, name := range []string{saved.WorkspacesKey, saved.OwnerKey} {
-			if err := contents.Errors[name]; err != nil {
-				return "", Contents{}, fmt.Errorf("%w: %s: %w", ErrDamaged, name, err)
-			}
-		}
-		now, err := saved.Workspace(contents.Values[saved.WorkspacesKey])
+		now, err := active(contents)
 		if err != nil {
-			return "", Contents{}, fmt.Errorf("%w: %w", ErrDamaged, err)
+			if err := foreign(contents); err != nil {
+				return "", Contents{}, err
+			}
+			if now = saved.Origin(contents.Values[saved.DatasetKey], contents.Values[saved.BackupKey]); now == "" {
+				return "", Contents{}, err
+			}
 		}
 		if now == workspace {
 			return workspace, contents, nil
@@ -315,7 +381,16 @@ func (p *Place) read(ctx context.Context, backup bool) (string, Contents, error)
 
 // repair writes dataset in place of what was found, and keeps a copy of that.
 func (p *Place) repair(ctx context.Context, seen Seen, at found, dataset []byte) (Seen, error) {
-	prefix, compared := saved.WorkspacePrefix(seen.Workspace), append([]string{saved.WorkspacesKey, saved.BackupKey}, household...)
+	prefix, compared, list := saved.WorkspacePrefix(seen.Workspace), everything(), ""
+	if seen.Workspace == "" {
+		prefix = saved.RecordPrefix // it may have been any of them
+	}
+	if at.lost {
+		var err error
+		if seen.Workspace, list, err = p.relist(ctx, seen.Workspace); err != nil {
+			return Seen{}, err
+		}
+	}
 	var journal []string
 	for name, value := range at.contents.Values {
 		if strings.HasPrefix(name, prefix) {
@@ -333,12 +408,42 @@ func (p *Place) repair(ctx context.Context, seen Seen, at found, dataset []byte)
 	owner := at.contents.Values[saved.OwnerKey]
 	values := saved.Whole(seen.Workspace, owner, id.New(), dataset, journal)
 	values[saved.RecoveryPrefix+id.New()] = at.snapshot.Copy()
+	if at.lost {
+		values[saved.WorkspacesKey] = list
+	}
 	if err := p.disk.Repair(ctx, values, at.contents, compared); err != nil {
 		return Seen{}, err
 	}
 	out := Seen{Dataset: dataset, Workspace: seen.Workspace, known: pick(values)}
 	out.known[saved.OwnerKey] = owner
 	return out, nil
+}
+
+// relist returns a new list of the workspaces that lie on the device, with open as the open one. If open is
+// "", it is a new one.
+func (p *Place) relist(ctx context.Context, open string) (string, string, error) {
+	// Whoever adds one changes the list as well, and Repair compares that.
+	contents, err := p.disk.Read(ctx, []string{saved.WorkspacesKey}, []string{saved.ParkedPrefix})
+	if err != nil {
+		return "", "", err
+	}
+	var parked []string
+	for name, value := range contents.Values {
+		if value != "" && name != saved.WorkspacesKey {
+			parked = append(parked, name)
+		}
+	}
+	for name := range contents.Errors {
+		if name != saved.WorkspacesKey {
+			parked = append(parked, name)
+		}
+	}
+	if open == "" {
+		if open = saved.DefaultWorkspace; slices.Contains(parked, saved.ParkedPrefix+open) {
+			open = id.New()
+		}
+	}
+	return open, saved.Listed(open, parked), nil
 }
 
 // Get is that of device.Drawer. The household comes back as a plain export.

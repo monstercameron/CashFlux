@@ -186,8 +186,10 @@ func (s *saving) unopened(ctx context.Context, trouble settings.Trouble) h.Node 
 		again := s.action("new", "web.saving.unopened.new", kit.Secondary, s.startOver)
 		again.OnClick = func() { s.asking.Set(true) }
 		actions = append(actions, s.action("file", "web.saving.unopened.file", kit.Secondary, s.rescue), again)
-	case settings.TroubleUnusable:
-		why = "web.saving.unopened.unusable"
+	case settings.TroubleUnusable, settings.TroubleOwner:
+		if why = "web.saving.unopened.unusable"; trouble == settings.TroubleOwner {
+			why = "web.saving.unopened.owner"
+		}
 		actions = append(actions, s.action("file", "web.saving.newer.file", kit.Secondary, s.rescue))
 	case settings.TroubleLocked, settings.TroublePasscode:
 		why = "web.saving.unopened.locked"

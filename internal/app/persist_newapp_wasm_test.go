@@ -5,16 +5,19 @@
 package app
 
 import (
+	"encoding/json"
 	"errors"
 	"maps"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/browserstore"
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/keep"
 	"github.com/monstercameron/CashFlux/internal/keep/browserdisk"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/saved"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
@@ -162,5 +165,66 @@ func TestTheNewAppKeepsWhatItCannotRead(t *testing.T) {
 	now := jrnlRead(t)
 	if _, repair, err := recoverDatasetSnapshot(now); err != nil || repair || now.Values[datasetOwnerKey] != owner {
 		t.Errorf("this app does not read the new household: repair %v, %v", repair, err)
+	}
+}
+
+// The list of workspaces, or whose the household is, lies on the device and cannot be decrypted (#695).
+func TestTheNewAppWithoutARecordAboutTheHousehold(t *testing.T) {
+	f := jrnlFixture(t)
+	before := jrnlRead(t)
+	solp22Batch(t, map[string]string{datasetCheckpointBackupKey: encodeCheckpointBackup(jrnlFixtureWorkspace, before.Values[datasetStoreKey])}, nil)
+	spoil := func(key string) {
+		t.Helper()
+		original := browserstore.GetString(key)
+		t.Cleanup(func() { solp22Batch(t, map[string]string{key: original}, nil) })
+		// The ciphertext of another record does not open under this name.
+		solp22Batch(t, map[string]string{key: "x"}, nil)
+		contents, err := browserstore.ReadSecureSnapshotContext(t.Context(), []string{datasetStoreKey}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		other, _ := contents.EncodedRecord(datasetStoreKey)
+		enc31RawRecord(t, key, other)
+		browserstore.Reload(key)
+	}
+
+	spoil(workspacesKey)
+	place := keep.NewPlace(browserdisk.Disk{}, nil)
+	raw, err := place.Rescue(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file saved.RecoveryCopy
+	if err := json.Unmarshal(raw, &file); err != nil {
+		t.Fatal(err)
+	}
+	if file.ProtectedRecords[workspacesKey] == "" || file.Checkpoint != before.Values[datasetStoreKey] || file.Head != before.Values[datasetHeadKey] {
+		t.Error("the file has not everything")
+	}
+	a, _ := newAppWindow(t)
+	jrnlAssertRow(t, a, f.row.ID, f.row.Desc)
+	if list := loadRegistry(); list.ActiveID != jrnlFixtureWorkspace {
+		t.Errorf("the new list is %+v", list)
+	}
+
+	// jrnlRead fails when it cannot read the owner.
+	household := func() string {
+		t.Helper()
+		contents, err := browserstore.ReadSecureSnapshotContext(t.Context(), []string{datasetStoreKey}, nil)
+		if err != nil || contents.Values[datasetStoreKey] == "" {
+			t.Fatalf("the household cannot be read: %v", err)
+		}
+		return contents.Values[datasetStoreKey]
+	}
+	spoil(datasetOwnerKey)
+	now := household()
+	if _, err := place.Open(t.Context()); !errors.Is(err, keep.ErrOwner) {
+		t.Errorf("Open = %v", err)
+	}
+	if err := place.StartOver(t.Context(), []byte("{}")); !errors.Is(err, keep.ErrOwner) {
+		t.Errorf("StartOver = %v", err)
+	}
+	if household() != now {
+		t.Error("the household was replaced")
 	}
 }

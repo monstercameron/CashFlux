@@ -150,6 +150,7 @@ const TroubleLocked
 const TroubleNewer
 const TroubleNoRoom
 const TroubleOther
+const TroubleOwner
 const TroublePasscode
 const TroubleRefused
 const TroubleServer

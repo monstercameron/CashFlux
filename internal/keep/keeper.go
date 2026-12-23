@@ -135,7 +135,7 @@ func unopened(err error) settings.Trouble {
 	for _, known := range []struct {
 		err     error
 		trouble settings.Trouble
-	}{{ErrNewer, settings.TroubleNewer}, {ErrServer, settings.TroubleServer}, {errUnusable, settings.TroubleUnusable}, {ErrLocked, settings.TroubleLocked}, {ErrPasscode, settings.TroublePasscode}, {ErrDamaged, settings.TroubleDamaged}} {
+	}{{ErrNewer, settings.TroubleNewer}, {ErrServer, settings.TroubleServer}, {ErrOwner, settings.TroubleOwner}, {errUnusable, settings.TroubleUnusable}, {ErrLocked, settings.TroubleLocked}, {ErrPasscode, settings.TroublePasscode}, {ErrDamaged, settings.TroubleDamaged}} {
 		if errors.Is(err, known.err) {
 			return known.trouble
 		}

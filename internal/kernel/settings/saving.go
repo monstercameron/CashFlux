@@ -64,6 +64,9 @@ const (
 	// TroubleServer means that the household is kept on a server, where this version cannot save yet. It is
 	// there with SavingUnopened and SavingStopped.
 	TroubleServer Trouble = "server"
+	// TroubleOwner means that nobody can read whether the household is kept on a server. It is there with
+	// SavingUnopened, and the person can only try again and have the file.
+	TroubleOwner Trouble = "owner"
 	// TroubleUnusable means that the device handed everything out and CashFlux cannot open it.
 	TroubleUnusable Trouble = "unusable"
 )

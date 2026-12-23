@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/saved"
 	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/workspace"
 )
 
 const place = "home"
@@ -519,6 +521,26 @@ func TestNeedsCheckpoint(t *testing.T) {
 	}{{true, false, 0, false}, {true, false, saved.JournalLimit - 1, false}, {true, false, saved.JournalLimit, true}, {true, true, 0, true}, {false, false, 0, true}} {
 		if got := saved.NeedsCheckpoint(test.initialized, test.forced, test.records); got != test.want {
 			t.Errorf("NeedsCheckpoint(%+v) = %v", test, got)
+		}
+	}
+}
+
+func TestListed(t *testing.T) {
+	var list workspace.Registry
+	if err := json.Unmarshal([]byte(saved.Listed("a", []string{saved.ParkedPrefix + "c", saved.ParkedPrefix + "a", saved.ParkedPrefix + "b"})), &list); err != nil {
+		t.Fatal(err)
+	}
+	want := workspace.Registry{}.Add("a", "Default").Add("b", "Recovered 1").Add("c", "Recovered 2")
+	if !reflect.DeepEqual(list, want) {
+		t.Errorf("Listed = %+v, want %+v", list, want)
+	}
+}
+
+func TestOrigin(t *testing.T) {
+	backup := saved.Backup{Workspace: "a", Checkpoint: "one"}.Encode()
+	for _, test := range []struct{ dataset, backup, want string }{{"one", backup, "a"}, {"two", backup, ""}, {"", backup, ""}, {"one", "{", ""}, {"one", "", ""}} {
+		if got := saved.Origin(test.dataset, test.backup); got != test.want {
+			t.Errorf("Origin(%q, %q) = %q, want %q", test.dataset, test.backup, got, test.want)
 		}
 	}
 }

@@ -36,6 +36,7 @@ var Copy = i18n.Catalog{
 		"web.saving.unopened.file":     "Download the damaged data",
 		"web.saving.unopened.new":      "Start a new household",
 		"web.saving.unopened.unusable": "This device handed everything out, but CashFlux could not open it. Download what is saved before you try anything else.",
+		"web.saving.unopened.owner":    "CashFlux cannot read whether this household belongs to a server account. If it does, open it from that account on another device. Otherwise download what is saved here before you try anything else.",
 		"web.saving.reload":            "Reload",
 		"web.saving.newer":             "A newer CashFlux has saved this household",
 		"web.saving.newer.text":        "Reload this page to open it with the newer version. Nothing was deleted or changed.",

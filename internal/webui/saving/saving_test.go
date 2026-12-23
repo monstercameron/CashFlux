@@ -218,6 +218,18 @@ func TestAHouseholdThatThisVersionCannotShow(t *testing.T) {
 	}
 }
 
+func TestNobodyKnowsWhetherTheHouseholdIsOnAServer(t *testing.T) {
+	s := open(t, settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleOwner})
+	s.says(t, "cannot read whether this household belongs to a server account")
+	s.Press("button", "Download what is saved")
+	s.waits(t, "rescue")
+	s.Press("button", "Try again")
+	s.waits(t, "try")
+	if text := s.Text(); strings.Contains(text, "Start a new household") || strings.Contains(text, "damaged") {
+		t.Errorf("it says %q", text)
+	}
+}
+
 func TestANewerCashFluxHasSaved(t *testing.T) {
 	for state, copied := range map[settings.SavingState]string{settings.SavingUnopened: "rescue", settings.SavingStopped: "copied"} {
 		t.Run(copied, func(t *testing.T) {
