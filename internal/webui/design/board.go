@@ -203,10 +203,10 @@ func ranges(tiles []Placed, columns int) []columnRange {
 	return out
 }
 
-// mostlyFull is how much a tile may take of what is free below it: a quarter of its height. That closes
-// a small step between neighbours. More would make a short tile a tall one that is half empty, and the
-// room below it stays open instead.
-const mostlyFull = 4
+// mostlyFull is how much a tile may take of what is free below it: half of its height. That closes the
+// step between neighbours. More would make a short tile a tall one that is mostly empty, and the room
+// below it stays open instead.
+const mostlyFull = 2
 
 // fillBelow says how many rows each tile takes of what is free between it and the next one below it, or
 // the end of the board. It puts the tiles where the browser does, each as high up as it fits. While a

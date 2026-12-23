@@ -86,6 +86,8 @@ var (
 	}}
 	gridStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Container(wideList, css.Decls("display: grid; "+rowColumns)),
+			// Below the title of the list a group is one step quieter.
+			css.AttrSel(`[data-titled="true"]`, css.Decls("--group-size: var(--fw-text-base)")),
 			css.AttrSel(`[data-abreast="true"]`,
 				css.Container(abreastList, css.Decls(abreastColumns+"; --words-edge: 0px; --row-pad: var(--fw-space-xs); --head-pad: var(--fw-space-sm)")),
 				css.Media(ds.Coarse, css.Decls("--row-pad: var(--fw-space-sm)"))))
@@ -116,7 +118,7 @@ var (
 			css.Container(wideList, css.Decls("grid-column: 1 / -1; grid-template-columns: subgrid")))
 	}}
 	listTitle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("grid-column: 1 / 4; margin: 0; min-width: 0; overflow-wrap: anywhere; font-family: var(--fw-font-display); font-size: var(--fw-text-xl); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight)"), dividedHeading("var(--fw-text-xl)"),
+		return css.Style(css.Decls("grid-column: 1 / 4; margin: 0; min-width: 0; overflow-wrap: anywhere; font-family: var(--fw-font-display); font-size: var(--fw-text-lg); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight)"), dividedHeading("var(--fw-text-lg)"),
 			css.AttrSel(`[data-plain="true"]`, css.Decls("font-family: inherit; font-size: var(--fw-text-base); line-height: var(--fw-leading-normal); color: var(--fw-fg-soft)"), dividedHeading("var(--fw-text-base)")))
 	}}
 	headLines = ds.Lazy{Build: func() css.Sheet {
@@ -162,7 +164,7 @@ var (
 	}}
 	briefFactsStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("grid-column: 2 / 5; grid-row: calc(2 + var(--moved, 0)); min-width: 0; overflow-wrap: anywhere"),
-			css.Container(wideList, css.Decls("grid-column: 4; grid-row: 1; margin-inline-start: var(--fw-space-lg); font-variant-numeric: tabular-nums")))
+			css.Container(wideList, css.Decls("grid-column: 4; grid-row: 1; margin-inline-start: var(--fw-space-lg); text-align: end; font-variant-numeric: tabular-nums")))
 	}}
 	// abreastLines keeps the facts above the other details, until the list has room for them beside the
 	// title. Then each has its own place in the row. Until then they run on below the figure.

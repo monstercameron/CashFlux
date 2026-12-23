@@ -67,6 +67,7 @@ func Frame(areas Areas) router.LayoutFunc {
 		wide := observers.MatchMedia(ctx, "(min-width: "+ds.Value("--fw-bp-split")+")")
 		rail := func(ctx context.Context) h.Node { return railOf(ctx, mode, own, look, func() { side.Set(false) }) }
 		return h.Fragment(lookNode(look), h.Div(rootStyle.Sheet(), h.BindHTMLAttr("data-theme", mode.Mode()),
+			h.BindAttr("data-area", func(t *rx.Track) string { return string(design.AreaOf(rc.Location(t).Path)) }),
 			h.Shortcut(design.KeyHelp, func(h.Event) { rc.Navigate("/help?view=keys") }, h.SkipEditable()),
 			widgets.AppShell(ctx, widgets.AppShellOpts{
 				Fit: widgets.FitWide, MainPadding: new(widgets.PaddingLg),

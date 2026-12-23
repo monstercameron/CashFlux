@@ -54,11 +54,10 @@ type ShowpieceOpts struct {
 
 var (
 	pieceStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("--piece-inset: var(--fw-space-md); container-type: inline-size; min-width: 0; background: var(--fw-surface-elev); border-radius: var(--fw-radius-lg); box-shadow: var(--fw-shadow-md); overflow: clip"),
-			css.Media(ds.AtMD, css.Decls("--piece-inset: var(--fw-space-lg)")))
+		return css.Style(css.Decls("--piece-inset: var(--fw-space-md); container-type: inline-size; min-width: 0; background: var(--fw-surface-elev); border-radius: var(--fw-radius-lg); box-shadow: var(--fw-shadow-md); overflow: clip"))
 	}}
 	quietStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("--piece-inset: 0px; --piece-end: 0.5rem; --piece-read: 1.375rem; --piece-height: clamp(9rem, 32cqi, 15rem); --piece-title: var(--fw-text-base); container-type: inline-size; min-width: 0"))
+		return css.Style(css.Decls("--piece-inset: 0px; --piece-end: 0.5rem; --piece-read: 1.375rem; --piece-height: clamp(9rem, 32cqi, 15rem); --piece-title: var(--fw-text-base); --piece-face: inherit; container-type: inline-size; min-width: 0"))
 	}}
 	pieceBody = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-md); padding: var(--fw-space-md) var(--piece-inset)"))
@@ -67,7 +66,7 @@ var (
 		return css.Style(css.Decls("display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: var(--fw-space-xs) var(--fw-space-lg)"))
 	}}
 	pieceTitle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("flex: 1 1 14rem; margin: 0; font-size: var(--piece-title, var(--fw-text-lg)); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); text-wrap: balance; color: var(--fw-fg)"))
+		return css.Style(css.Decls("flex: 1 1 14rem; margin: 0; font-family: var(--piece-face, var(--fw-font-display)); font-size: var(--piece-title, var(--fw-text-lg)); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); text-wrap: balance; color: var(--fw-fg)"))
 	}}
 	// The title lies over the longest one it can become, which nobody sees or hears.
 	pieceRoom    = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("display: grid")) }}

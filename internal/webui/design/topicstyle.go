@@ -23,7 +23,7 @@ var (
 		return css.Style(css.Decls("display: grid; gap: var(--fw-space-2xs)"))
 	}}
 	topicTitleStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("margin: 0; font-family: var(--fw-font-display); font-size: var(--fw-text-xl); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg)"), ds.FocusRing)
+		return css.Style(css.Decls("margin: 0; font-family: var(--fw-font-display); font-size: var(--fw-text-lg); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg)"), ds.FocusRing)
 	}}
 	// The bar at the top of the window stays, so the index stops below it.
 	indexStyle = ds.Lazy{Build: func() css.Sheet {

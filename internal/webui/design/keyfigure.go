@@ -44,7 +44,7 @@ var (
 		return css.Style(css.Decls("container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-xs)"))
 	}}
 	keyTitle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("margin: 0; font-size: var(--fw-text-lg); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg)"))
+		return css.Style(css.Decls("margin: 0; font-family: var(--fw-font-display); font-size: var(--fw-text-lg); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg)"))
 	}}
 	keyAmount = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(append(toneRules(), css.Decls("margin: 0; font-family: var(--fw-font-display); font-size: clamp(2rem, 11cqi, 3.25rem); font-weight: var(--fw-weight-semibold); font-variant-numeric: lining-nums; line-height: 1.1; letter-spacing: -0.01em; white-space: nowrap"))...)

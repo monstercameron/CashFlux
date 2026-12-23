@@ -74,3 +74,39 @@ func TestTabsSayWhatWasChosen(t *testing.T) {
 		t.Errorf("chose %v", chosen)
 	}
 }
+
+// Each tab has a line that can slide. It is drawn and not said, and the name of the tab stays its words.
+func TestTheLineUnderATabIsOnlyDrawn(t *testing.T) {
+	body := func(context.Context) h.Node { return h.P(h.T("inside")) }
+	for variant, want := range map[widgets.TabVariant]int{widgets.TabLine: 2, widgets.TabPill: 0} {
+		s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+			return design.Tabs(ctx, widgets.TabsOpts{Label: kit.Lit("Views"), Variant: variant, Tabs: []widgets.Tab{{ID: "a", Label: kit.Lit("A"), Body: body}, {ID: "b", Label: kit.Lit("B"), Body: body}}})
+		})
+		if got := len(s.QueryAll(`[role="tab"] > span[aria-hidden="true"]`)); got != want {
+			t.Errorf("tabs %q have %d lines, want %d", variant, got, want)
+		}
+		s.Press("tab", "B")
+		if on, _ := s.QueryAll(`[role="tab"]`)[1].Attr("aria-selected"); on != "true" {
+			t.Errorf("tabs %q: the second is not open after a press", variant)
+		}
+	}
+}
+
+// The main action of a topic stands beside its answer, and at the end of the title's line without one.
+func TestTheLeadOfATopic(t *testing.T) {
+	says := func(o *design.Opening) rx.Getter[*design.Opening] { return rx.Const(o) }
+	action := &widgets.Action{ID: "add", Label: kit.Lit("Add rate")}
+	for name, c := range map[string]struct {
+		get   rx.Getter[*design.Opening]
+		alone string
+	}{
+		"no answer":         {nil, "true"},
+		"an answer to come": {says(nil), "true"},
+		"an answer":         {says(&design.Opening{Answer: []design.Sentence{design.Say("t.title")}}), "false"},
+	} {
+		s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node { return design.TopicLead(ctx, c.get, action, nil) })
+		if got, _ := s.QueryAll("[data-alone]")[0].Attr("data-alone"); got != c.alone {
+			t.Errorf("%s: the action stands alone %q, want %q", name, got, c.alone)
+		}
+	}
+}

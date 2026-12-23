@@ -8,6 +8,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/css"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets/glyph"
 )
 
 // Theme returns the ledger theme. The person's own choices from Appearance go on top of it.
@@ -39,6 +40,8 @@ func Theme() ds.Config {
 			{Name: "--fw-rose", Light: "#B3261E", Dark: "#FF8F82"},
 			{Name: "--fw-emerald", Light: "#1C6640", Dark: "#7FCF9F"},
 			{Name: "--fw-amber", Light: "#7D4C00", Dark: "#EDB964"},
+			// The title of a section is as large as that of a panel.
+			{Name: "--fw-text-spec", Light: "var(--fw-text-lg)", Dark: "var(--fw-text-lg)"},
 			// The current page is marked in the colour of things you act on, not in red.
 			{Name: "--fw-bar-accent", Light: "var(--fw-blue)", Dark: "var(--fw-blue)", Contrast: "var(--fw-blue)"},
 			// The inks of charts. Each keeps 3 to 1 against a tint of 30% of any other, so that the edge of a
@@ -94,10 +97,11 @@ func GlobalCSS(theme ds.Config) []css.GlobalRule {
 		// The buttons in the head of a panel go below its title before the title breaks inside a word. The
 		// widget lets the title shrink to nothing: monstercameron/GoWebFrameWidgets#267.
 		css.Global(css.LayerWhen, "[data-open] > :is(h2, h3, h4, h5, h6):first-child", css.Decls("flex-basis: min-content")),
-		// With large letters on a phone the longest word of a title fits on one line.
-		css.Global(css.LayerWhen, `[data-open] > :is(h2, h3, h4, h5, h6):first-child [id$="-title"]`, css.Decls("font-size: min(var(--fw-text-xl), 9vw)")),
+		// The title of a panel is one step below that of the page. With large letters on a phone its longest
+		// word fits on one line.
+		css.Global(css.LayerWhen, `[data-open] > :is(h2, h3, h4, h5, h6):first-child [id$="-title"]`, css.Decls("font-size: min(var(--fw-text-lg), 9vw)")),
 		// The title of a panel that folds has less room, for the mark beside it.
-		css.Global(css.LayerWhen, `[data-open] > :is(h2, h3, h4, h5, h6):first-child button [id$="-title"]`, css.Decls("font-size: min(var(--fw-text-xl), 7.5vw)")),
+		css.Global(css.LayerWhen, `[data-open] > :is(h2, h3, h4, h5, h6):first-child button [id$="-title"]`, css.Decls("font-size: min(var(--fw-text-lg), 7.5vw)")),
 		// Widgets leaves these narrower than a finger needs: the button that closes a drawer, the one that
 		// takes a chip off, the one that opens a list, and the links in the bar of the app
 		// (monstercameron/GoWebFrameWidgets#265 and #270).
@@ -120,5 +124,5 @@ func GlobalCSS(theme ds.Config) []css.GlobalRule {
 		css.Global(css.LayerWhen, `:is([role="dialog"], [role="alertdialog"]) h2:first-child`, css.Decls("font-size: min(var(--fw-text-xl), 7.5vw)")),
 		// Without a title there is nothing for the first setting to be kept apart from.
 		css.Global(css.LayerWhen, "ul[data-untitled] > li:first-child", css.Decls("border-block-start: 0; padding-block-start: 0")),
-	}, slices.Concat(oneLook(), menuRules(), dockRules(), messageRules(), fillRules())...), theme.Globals()...), paperCSS(theme)...)
+	}, slices.Concat(oneLook(), areaRules(), glyph.Globals(), menuRules(), dockRules(), messageRules(), fillRules())...), theme.Globals()...), paperCSS(theme)...)
 }

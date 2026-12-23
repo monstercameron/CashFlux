@@ -28,3 +28,22 @@ func TestAPageWithoutAnEntryBelongsToOne(t *testing.T) {
 		}
 	}
 }
+
+// A page says by its sign and the ink of its area where in the menu it stands, so each entry has both.
+func TestEveryEntryHasASignInTheInkOfItsGroup(t *testing.T) {
+	for _, group := range groups {
+		for _, item := range group.items {
+			if got := design.AreaOf(item.path); string(got) != group.id {
+				t.Errorf("%s stands under %q and has the ink of %q", item.path, group.id, got)
+			}
+		}
+	}
+	for path := range parents {
+		if design.AreaOf(path) == "" {
+			t.Errorf("%s has no sign", path)
+		}
+	}
+	if design.AreaOf("/p/side-hustle") != design.AreaOwn {
+		t.Error("a page somebody made has no sign")
+	}
+}

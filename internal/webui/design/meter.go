@@ -9,6 +9,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/graphics"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 )
@@ -34,9 +35,14 @@ var (
 	meterStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: relative; height: var(--fw-space-xs); border-radius: var(--fw-radius-full); background: " + emptyTrack))
 	}}
-	// The neutral bar is in ink: violet is for things to act on.
+	// The bar moves under a window as wide as the track, so that a change costs the browser no layout.
+	meterWindow = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("position: absolute; inset: 0; transform-origin: 0 50%; border-radius: inherit; overflow: clip"))
+	}}
+	// The neutral bar is in the ink of its area: violet is for things to act on.
 	meterFill = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: absolute; inset-block: 0; inset-inline-start: 0; width: var(--c-value); border-radius: inherit; background: var(--fw-border-strong)"),
+		return css.Style(css.Decls("position: absolute; inset: 0; translate: calc(var(--c-value) - 100%) 0; border-radius: inherit; background: "+areaInk),
+			css.Media("(prefers-reduced-motion: no-preference)", css.Transition("translate var(--fw-duration-long) var(--fw-ease-out)")),
 			css.AttrSel(`[data-tone="good"]`, css.Decls("background: var(--fw-emerald)")),
 			css.AttrSel(`[data-tone="watch"]`, css.Decls("background: var(--fw-amber)")),
 			css.AttrSel(`[data-tone="bad"]`, css.Decls("background: var(--fw-signal)")))
@@ -76,14 +82,14 @@ func meter(m rx.Getter[Meter], id, labelledBy string) h.Node {
 		h.BindAttr("aria-valuetext", func(t *rx.Track) string { return strconv.Itoa(m(t).Percent) + "%" }),
 		h.BindAttr("aria-description", func(t *rx.Track) string { return m(t).MarkerText }),
 		h.BindAttr("title", func(t *rx.Track) string { return m(t).MarkerText }),
-		h.Div(meterFill.Sheet(), h.BindAttr("data-tone", func(t *rx.Track) string {
+		h.Div(meterWindow.Sheet(), fills(id), h.Div(meterFill.Sheet(), h.BindAttr("data-tone", func(t *rx.Track) string {
 			// Up to the limit it is ink like the others.
 			if now := m(t); !now.Limit || now.Tone != Bad {
 				return string(now.Tone)
 			}
 			return ""
 		}),
-			css.BindPercent("--c-value", percent(func(m Meter) int { return m.Percent }))),
+			css.BindPercent("--c-value", percent(func(m Meter) int { return m.Percent })))),
 		h.If(limit, func(context.Context) h.Node {
 			return h.Fragment(h.Div(meterOver.Sheet(), h.Data("over", ""), css.BindPercent("--c-over", func(t *rx.Track) float64 {
 				return min(float64(max(m(t).Percent-100, 0))*limitAt, 100-100*limitAt)
@@ -92,6 +98,15 @@ func meter(m rx.Getter[Meter], id, labelledBy string) h.Node {
 		h.If(marked, func(context.Context) h.Node {
 			return h.Div(meterMarker.Sheet(), h.Data("marker", ""), css.BindPercent("--c-marker", percent(func(m Meter) int { return m.Marker })))
 		}))
+}
+
+// fills lets a bar fill once, when its page was opened by a link and it is there for the first time.
+func fills(id string) h.Item {
+	return h.OnMount(func(ctx context.Context, el *h.ElRef) {
+		if v := visitOf(ctx); v.first("meter "+id) && v.moves(el) {
+			newMover(ctx, el).play(movement{wait: drawWait, time: drawTime, ease: easeOut, frames: []graphics.Keyframe{{"scale": "0 1"}, {"scale": "1 1"}}}, nil)
+		}
+	})
 }
 
 // limitAt is where the limit stands on a bar that has room beyond it.

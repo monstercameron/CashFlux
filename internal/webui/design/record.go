@@ -140,10 +140,15 @@ func recordButton(ctx context.Context, action widgets.Action, variant kit.Varian
 
 func recordSection(ctx context.Context, section Section) h.Node {
 	draw := func(ctx context.Context) h.Node {
-		return h.Section(sectionStyle.Sheet(), h.H3(sectionTitleStyle.Sheet(), section.Title.Node(ctx)), section.Body(ctx))
+		return h.Section(sectionStyle.Sheet(), SectionTitle(ctx, section.Title), section.Body(ctx))
 	}
 	if section.When == nil {
 		return draw(ctx)
 	}
 	return h.If(section.When, draw)
+}
+
+// SectionTitle is the title of a part of a drawer that has no frame of its own.
+func SectionTitle(ctx context.Context, title kit.Text) h.Node {
+	return h.H3(sectionTitleStyle.Sheet(), title.Node(ctx))
 }

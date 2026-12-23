@@ -19,7 +19,7 @@ const (
 	IconHome         Icon = "M4 11 12 4l8 7M6 9.5V20h12V9.5"
 	IconTransactions Icon = "M4 7h13M14 4l3 3-3 3M20 17H7M10 14l-3 3 3 3"
 	IconAdd          Icon = "M12 5v14M5 12h14"
-	IconBudgets      Icon = "M4 20V10M10 20V4M16 20v-7M22 20H2"
+	IconBudgets      Icon = "M11 4.5a8 8 0 1 0 8.5 8.5H11zM14.5 3.5a7.5 7.5 0 0 1 6 6h-6z"
 	IconMore         Icon = "M4 7h16M4 12h16M4 17h16"
 	IconBell         Icon = "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"
 

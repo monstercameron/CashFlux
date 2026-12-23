@@ -4,12 +4,14 @@ package design
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 )
 
 // besideRail matches windows where the list of pages is always there. Contents may then take two
@@ -19,16 +21,44 @@ var besideRail = "(min-width: " + ds.Value("--fw-bp-split") + ")"
 var (
 	besideStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--fw-space-lg)"),
-			css.Media(besideRail, css.Decls("grid-template-columns: minmax(0, 3fr) minmax(0, 2fr)")))
+			css.Media(besideRail, css.Decls("grid-template-columns: minmax(0, 1fr) clamp(20rem, 36%, 27rem)")))
 	}}
+	// A calendar fills its column, so that its days line up with what stands above and below.
 	columnStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-lg); min-width: 0"))
+		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-lg); min-width: 0; --fw-size-calendar: 100%"))
 	}}
 )
 
 // OpeningPart draws an Opening in the body of a page whose views each have an answer of their own.
 // Such a page leaves out PageOpts.Opening.
 func OpeningPart(ctx context.Context, get rx.Getter[*Opening]) h.Node { return opening(ctx, get) }
+
+var topicLeadStyle = ds.Lazy{Build: func() css.Sheet {
+	return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--fw-space-md)"),
+		// Without an answer the action stands at the end of the title's line, as in the head of a page.
+		css.AttrSel(`[data-alone="true"]`, css.Media(roomyHead, css.Decls("justify-content: flex-end; margin-block-start: calc(-1 * var(--fw-space-lg) - var(--fw-control-icon))"))))
+}}
+
+// TopicLead is the start of a topic: its answer, and at the end of that line the one main action. Either
+// may be nil. The action is shown while when is true, or always without it.
+func TopicLead(ctx context.Context, get rx.Getter[*Opening], main *widgets.Action, when rx.Getter[bool]) h.Node {
+	if get == nil && main == nil {
+		return h.Fragment()
+	}
+	items := []h.Item{topicLeadStyle.Sheet(), h.Data("actions", ""), h.BindAttr("data-alone", func(t *rx.Track) string { return strconv.FormatBool(get == nil || get(t) == nil) })}
+	if get != nil {
+		items = append(items, opening(ctx, get))
+	}
+	if main != nil {
+		button := func(ctx context.Context) h.Node { return mainButton(ctx, *main) }
+		if when != nil {
+			items = append(items, h.If(when, button))
+		} else {
+			items = append(items, button(ctx))
+		}
+	}
+	return h.Div(items...)
+}
 
 // fillRules let a picture that is alone in a column of Beside grow until both columns end together. It
 // never gets lower than it is by itself. plotStyle has the height it starts from.
@@ -43,6 +73,17 @@ func fillRules() []css.GlobalRule {
 		css.GlobalMedia(css.LayerWhen, besideRail, alone+` :has([data-plot])`, css.Decls(grows+"; flex: 1 1 auto")),
 		css.GlobalMedia(css.LayerWhen, besideRail, alone+` [data-plot]`, css.Decls("flex: 1 0 "+plotHeight+"; block-size: auto; max-block-size: 30rem")),
 	}
+}
+
+// Stacked puts the parts of a page under one another, with the distance all of them have.
+func Stacked(ctx context.Context, parts ...func(context.Context) h.Node) h.Node {
+	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: parts})
+}
+
+// Pair puts two parts of the same weight next to each other where there is room, such as what came in and
+// what went out. For a part and something about it use Beside.
+func Pair(ctx context.Context, parts ...func(context.Context) h.Node) h.Node {
+	return widgets.Stack(ctx, widgets.StackOpts{Grid: true, Gap: widgets.GapLG, Responsive: widgets.ResponsiveColumns{Base: 1, MD: 1, LG: 2}, Items: parts})
 }
 
 // Beside puts aside next to main where the list of pages is always there, and below it in narrower

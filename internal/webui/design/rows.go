@@ -153,7 +153,7 @@ func list(ctx context.Context, o RowsOpts, id string) h.Node {
 	plain := h.Data("plain", strconv.FormatBool(o.Plain))
 	o.focus = newFocusKeeper(ctx, o.Selection, o.Keys)
 	limit := newRowLimit(o)
-	grid := []h.Item{gridStyle.Sheet(), h.Data("abreast", strconv.FormatBool(o.Abreast)), h.Ref(limit.list)}
+	grid := []h.Item{gridStyle.Sheet(), h.Data("abreast", strconv.FormatBool(o.Abreast)), h.Data("titled", strconv.FormatBool(!o.Title.Zero() && !o.Plain)), h.Ref(limit.list)}
 	if !o.Title.Zero() {
 		grid = append(grid, h.Div(listHeadStyle.Sheet(), plain, listHead(ctx, o, id+"-title", plain)))
 	}

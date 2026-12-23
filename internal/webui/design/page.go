@@ -21,6 +21,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets/glyph"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
@@ -74,9 +75,10 @@ var (
 		return css.Style(css.Decls("display: flex; flex-direction: column; gap: var(--fw-space-lg); padding-block-end: var(--fw-space-lg)"))
 	}}
 	// The head has two sides. What the page is looking at follows the title, and what can be done stands
-	// at the end of the line. All of it is one control high.
+	// at the end of the line. All of it is one control high. Two lines in the ink of the area close it, as
+	// at the head of a ledger page.
 	headStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-sm) var(--fw-space-md); min-block-size: var(--fw-control-icon)"))
+		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-sm) var(--fw-space-md); box-sizing: content-box; min-block-size: var(--fw-control-icon); padding-block-end: var(--fw-space-sm); border-block-end: 0.25rem double " + areaInk))
 	}}
 	// Below the title the scope has a line of its own. Beside it, it breaks before the buttons do.
 	scopeStyle = ds.Lazy{Build: func() css.Sheet {
@@ -88,7 +90,11 @@ var (
 	// A title asks for as much room as two lines of it take. On a phone the buttons go below it when they
 	// would leave it less.
 	titleStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("flex: 1 1 min(100%, calc(var(--letters, 0) * 0.3em)); min-width: min-content; margin: 0; font-family: var(--fw-font-display); font-size: var(--fw-text-xl); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft)"), css.Media(roomyHead, css.Decls("flex: 0 1 auto")), ds.FocusRing)
+		return css.Style(css.Decls("display: flex; align-items: baseline; gap: var(--fw-space-xs); flex: 1 1 min(100%, calc(var(--letters, 0) * 0.3em)); min-width: min-content; margin: 0; font-family: var(--fw-font-display); font-size: var(--fw-text-xl); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft)"), css.Media(roomyHead, css.Decls("flex: 0 1 auto")), ds.FocusRing)
+	}}
+	// On the smallest phones the title needs the room, so that the buttons stay on its line.
+	titleSign = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("flex: none; translate: 0 0.15em"), css.Media("(max-width: 23.5rem)", css.Decls("display: none")))
 	}}
 	noteStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("margin: 0; max-width: 70ch; color: var(--fw-muted)"))
@@ -179,9 +185,18 @@ func titleRoom(title string) int {
 	return letters
 }
 
+// pageSign stands before the title, as before the entry of the page in the menu.
+func pageSign(ctx context.Context) h.Node {
+	path := visitOf(ctx).path
+	if _, ok := signOf(path); !ok || path == "" {
+		return h.Fragment()
+	}
+	return h.Span(titleSign.Sheet(), h.Aria("hidden", "true"), drawSign(ctx, path, glyph.OnLoad))
+}
+
 func pageHead(ctx context.Context, o PageOpts, title rx.Getter[string]) h.Node {
 	items := []h.Item{headStyle.Sheet(), h.H1(titleStyle.Sheet(), h.ID(kit.Common{}.ElementID(ctx, "title")), h.TabIndex(-1),
-		css.BindProp("--letters", func(t *rx.Track) string { return strconv.Itoa(titleRoom(title(t))) }), h.Text(title))}
+		css.BindProp("--letters", func(t *rx.Track) string { return strconv.Itoa(titleRoom(title(t))) }), pageSign(ctx), h.Text(title))}
 	// With little room the title shares its line with the buttons, and the scope comes below them.
 	scope := func(ctx context.Context) h.Node { return h.Div(scopeStyle.Sheet(), h.Data("scope", ""), o.Scope(ctx)) }
 	beside := rx.Getter[bool](rx.Const(false))

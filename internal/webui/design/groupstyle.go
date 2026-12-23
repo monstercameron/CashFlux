@@ -34,8 +34,8 @@ var (
 	}}
 	// The type of the answer and the page title, so that a heading is not taken for a record.
 	groupTitle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("grid-column: var(--title-column, 1) / 4; margin: 0; min-width: 0; overflow-wrap: anywhere; font-family: var(--fw-font-display); font-size: var(--fw-text-lg); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft); outline: none"),
-			dividedHeading("var(--fw-text-lg)"),
+		return css.Style(css.Decls("grid-column: var(--title-column, 1) / 4; margin: 0; min-width: 0; overflow-wrap: anywhere; font-family: var(--fw-font-display); font-size: var(--group-size, var(--fw-text-lg)); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft); outline: none"),
+			dividedHeading("var(--group-size, var(--fw-text-lg))"),
 			css.FocusVisible(css.Decls("outline: var(--fw-line-focus)")))
 	}}
 	groupCountStyle = ds.Lazy{Build: func() css.Sheet {
@@ -51,7 +51,7 @@ var (
 	}}
 	// It stands beside the first line of a title that wraps.
 	chevronStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: inline-flex; align-items: center; height: calc(var(--fw-text-lg) * var(--fw-leading-tight)); font-size: var(--fw-text-base); color: var(--fw-muted)"),
+		return css.Style(css.Decls("display: inline-flex; align-items: center; height: calc(var(--group-size, var(--fw-text-lg)) * var(--fw-leading-tight)); font-size: var(--fw-text-base); color: var(--fw-muted)"),
 			css.Transform("rotate(var(--turn))"),
 			css.Media("(prefers-reduced-motion: no-preference)", css.Transition("transform var(--fw-duration-fast) var(--fw-ease)")))
 	}}

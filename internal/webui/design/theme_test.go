@@ -42,7 +42,7 @@ func TestButtonsOfAPanelGoBelowItsTitle(t *testing.T) {
 		t.Errorf("the title is not the first thing in the head of the panel: %s", page.HTML)
 	}
 	css := strings.ReplaceAll(page.CSS, " ", "")
-	for _, rule := range []string{"{flex-basis:min-content", `[id$="-title"]{font-size:min(var(--fw-text-xl),9vw)`, `button[id$="-title"]{font-size:min(var(--fw-text-xl),7.5vw)`} {
+	for _, rule := range []string{"{flex-basis:min-content", `[id$="-title"]{font-size:min(var(--fw-text-lg),9vw)`, `button[id$="-title"]{font-size:min(var(--fw-text-lg),7.5vw)`} {
 		if !strings.Contains(css, "[data-open]>:is(h2,h3,h4,h5,h6):first-child"+rule) {
 			t.Errorf("no rule %s keeps the words of the title whole", rule)
 		}

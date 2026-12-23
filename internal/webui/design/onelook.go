@@ -29,6 +29,16 @@ func oneLook() []css.GlobalRule {
 		css.Global(css.LayerWhen, strip, css.Decls("min-block-size: var(--c-icon); inline-size: fit-content; max-inline-size: 100%; flex-wrap: wrap; gap: var(--fw-border-width); overflow: clip; border: 0; outline: var(--fw-line-default); outline-offset: calc(-1 * var(--fw-border-width)); border-radius: var(--fw-radius-sm); background: var(--fw-border)")),
 		css.Global(css.LayerWhen, strip+" > button", css.Decls("flex: 1 1 auto; padding-block: var(--fw-space-2xs); max-inline-size: 100%; border: 0; border-radius: 0; white-space: normal; overflow-wrap: anywhere; outline-offset: calc(-1 * var(--fw-focus-width))")),
 
+		// What says that there is nothing starts where everything else on the page starts. The widget
+		// centres it unless each place asks for something else.
+		css.Global(css.LayerWhen, `[data-align=""][data-layout]`, css.Decls("align-items: flex-start; text-align: start; padding-inline: 0")),
+		// A question box before the first message keeps no room for messages.
+		css.Global(css.LayerWhen, `[role="log"]:empty`, css.Decls("display: none")),
+
+		// The quiet button at the end of a panel's title ends where the panel ends: the room around its
+		// words hangs out.
+		css.Global(css.LayerWhen, `[data-open] > :is(h2, h3, h4, h5, h6) + div`, css.Decls("margin-inline-end: calc(-1 * var(--fw-space-2xs))")),
+
 		// Something that opens. The browser draws a triangle for one widget, and another one has a
 		// triangle that points down while it is closed (monstercameron/GoWebFrameWidgets#281).
 		css.Global(css.LayerWhen, "details > summary", css.Decls("display: flex; align-items: center; gap: var(--fw-space-2xs)")),
@@ -76,6 +86,7 @@ func layout() []css.GlobalRule {
 		css.Global(css.LayerWhen, `:is([data-scope], [data-actions]):empty`, css.Decls("display: none")),
 		// On a phone the choices fill their lines, so that both edges of the page stay straight.
 		css.GlobalMedia(css.LayerWhen, ds.BelowMD, scope+" > *, "+scope+` > [data-row="true"] > *`, css.Decls("flex: 1 1 auto")),
+		css.GlobalMedia(css.LayerWhen, ds.BelowMD, scope+" > div > button:only-of-type, "+scope+" > div > div > button:only-of-type", css.Decls("inline-size: 100%")),
 		css.GlobalMedia(css.LayerWhen, ds.BelowMD, scope+" select", css.Decls("inline-size: 100%")),
 	}
 }

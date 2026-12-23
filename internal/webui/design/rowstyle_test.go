@@ -147,7 +147,7 @@ func TestARowWithItsFactsAbreast(t *testing.T) {
 func TestTheTextOfASlimListGivesWay(t *testing.T) {
 	rules, slim := rowRules(t), "@container (max-width: 17rem)"
 	for name, want := range map[string][2]string{
-		"the title of the list":           {`<h2[^>]*>`, "font-size:min(var(--fw-text-xl),8cqi)"},
+		"the title of the list":           {`<h2[^>]*>`, "font-size:min(var(--fw-text-lg),8cqi)"},
 		"a row, its title and its figure": {`<li[^>]*data-row="food"[^>]*>`, "font-size:min(var(--fw-text-base),8cqi)"},
 		"the detail":                      {`<span[^>]*>(?:<!--[^>]*-->)*Eating out`, "font-size:min(var(--fw-text-md),9cqi)"},
 	} {

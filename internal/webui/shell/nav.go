@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/pages"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // destination is an entry of the navigation. Its label is the message "web.nav.<id>".
@@ -118,7 +119,7 @@ func withOwn(groups []widgets.NavGroup, list pages.List, onPick func()) []widget
 	own := widgets.NavGroup{ID: "own", Label: kit.Msg("web.nav.own")}
 	for _, page := range list.Pages {
 		if !page.Hidden {
-			own.Items = append(own.Items, widgets.NavItem{ID: "own-" + page.ID, Label: kit.Lit(page.Name), Href: "/p/" + page.Slug, OnClick: onPick})
+			own.Items = append(own.Items, widgets.NavItem{ID: "own-" + page.ID, Label: kit.Lit(page.Name), Href: "/p/" + page.Slug, Leading: design.Sign("/p"), OnClick: onPick})
 		}
 	}
 	return slices.Insert(groups, len(groups)-1, own)
@@ -133,7 +134,7 @@ func navGroups(onPick func()) []widgets.NavGroup {
 		}
 		out[i].ID, out[i].Label = group.id, kit.Msg(label)
 		for _, d := range group.items {
-			out[i].Items = append(out[i].Items, widgets.NavItem{ID: d.id, Label: kit.Msg("web.nav." + d.id), Href: d.path, OnClick: onPick})
+			out[i].Items = append(out[i].Items, widgets.NavItem{ID: d.id, Label: kit.Msg("web.nav." + d.id), Href: d.path, Leading: design.Sign(d.path), OnClick: onPick})
 		}
 	}
 	return out
