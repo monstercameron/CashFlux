@@ -214,3 +214,54 @@ func TestTheFormOffersDebts(t *testing.T) {
 		}
 	}
 }
+
+// What a goal asks for a debt is not set aside, so the page may not ask for it to be, and says the same
+// amount as the proposal under it.
+func TestTheOpeningKeepsDebtsApart(t *testing.T) {
+	for name, change := range map[string]func(*domain.Goal){"it pays the loan off": linked, "nobody has said so yet": func(*domain.Goal) {}} {
+		_, area := owing(t, change)
+		opening := func() Opening {
+			page, err := area.Page(t.Context(), View{})
+			ok(t, err)
+			return *page.Opening
+		}
+		// Both want $1,200.00 in four months. $10,000.00 are free before the goals.
+		got, p := opening(), propose(t, area, ProposalAsk{})
+		if got.Case != Open || got.Amount.Amount != usd(30000) || got.Debts.Amount != usd(30000) || got.Free != usd(1000000) || got.Spendable != usd(940000) {
+			t.Errorf("%s: %+v", name, got)
+		}
+		if p.Total.Amount != got.Amount.Amount || p.Free.Amount != got.Free || p.Debts.Amount != got.Debts.Amount || p.Case != ProposalFree {
+			t.Errorf("%s: the proposal sets aside %v of %v, and the page says %v", name, p.Total.Amount, p.Free.Amount, got.Amount.Amount)
+		}
+		_, err := area.SetAsideAll(t.Context(), p.Plan)
+		ok(t, err)
+		if got = opening(); got.Case != Done || got.Amount.Amount != usd(30000) || got.Debts.Amount != usd(30000) {
+			t.Errorf("%s: all is set aside, and it says %+v", name, got)
+		}
+		if p = propose(t, area, ProposalAsk{}); p.Case != ProposalNothing || !p.Total.Amount.IsZero() {
+			t.Errorf("%s: there is nothing left to set aside: %+v", name, p)
+		}
+
+		// $300.00 for the trip and $300.00 for the loan are $200.00 more than the $400.00 that are free.
+		f, area := owing(t, change)
+		put(t, f, domain.Transaction{ID: "roof", AccountID: "savings", CategoryID: "home", Date: on(2026, 3, 2), Amount: usd(-500000)},
+			domain.Transaction{ID: "car", AccountID: "checking", CategoryID: "home", Date: on(2026, 3, 2), Amount: usd(-460000)})
+		page, err := area.Page(t.Context(), View{})
+		ok(t, err)
+		p = propose(t, area, ProposalAsk{})
+		if o := page.Opening; o.Case != Lacking || o.Amount.Amount != usd(20000) || o.Free != usd(40000) || o.Debts.Amount != usd(30000) || p.Lacking.Amount != o.Amount.Amount || p.Free.Amount != o.Free {
+			t.Errorf("%s: more than is free: %+v, and the proposal says %+v", name, o, p)
+		}
+	}
+}
+
+// What was paid off lies in no account, and nobody can take it out.
+func TestWhatWasPaidOffIsInNoPlace(t *testing.T) {
+	f, area := owing(t, linked)
+	put(t, f, domain.Transaction{ID: "in", AccountID: "car", Date: f.Today(), Amount: usd(20000)})
+	goal, err := area.Goal(t.Context(), "payoff")
+	ok(t, err)
+	if *goal.Have != usd(20000) || goal.Places != nil || goal.Loose != nil {
+		t.Errorf("it has %v, in %+v and %v", goal.Have, goal.Places, goal.Loose)
+	}
+}

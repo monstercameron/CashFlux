@@ -180,7 +180,8 @@ type ProposalCase string
 const (
 	// ProposalNoAccount means that no account can hold money for goals.
 	ProposalNoAccount ProposalCase = "noAccount"
-	// ProposalNothing means that no goal needs anything more this month.
+	// ProposalNothing means that no goal needs anything more this month, or only for a debt, for which
+	// nothing is set aside.
 	ProposalNothing ProposalCase = "nothing"
 	// ProposalNoneFree means that nothing is free.
 	ProposalNoneFree ProposalCase = "noneFree"
@@ -196,6 +197,9 @@ type Proposal struct {
 	// Free is what is free in the whole household, Lacking what the goals need beyond it, and Total
 	// what the plan sets aside, round-ups included.
 	Free, Lacking, Total kernel.Total
+	// Debts is the part of what the goals need that goes to a debt, as in Opening.Debts. Lacking counts it
+	// too, and Total never does.
+	Debts kernel.Total
 	// Rows are the active goals of the view in their order.
 	Rows []Proposed
 	// RoundUp is what came together, or nil when there is nothing or it is not free.

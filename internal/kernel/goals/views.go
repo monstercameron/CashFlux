@@ -72,11 +72,14 @@ const (
 	// Target what they need in all.
 	NoPlan Case = "noPlan"
 	// Done means that nothing is left to set aside this month. Amount is what was set aside since
-	// the first of the month, for the goals of the view, less what was taken out.
+	// the first of the month, for the goals of the view, less what was taken out. In this case and
+	// in Open and Partly nothing counts in Amount that goes to a debt; that is Debts. Amount is zero when
+	// only debts ask for money.
 	Done Case = "done"
-	// Lacking means that the goals still need more this month than is free in all accounts. Amount
-	// is the difference. In this case and the next two Free is what is free in the whole household, as
-	// in Proposal.Free, in its currency; Amount.Missing names what it leaves out.
+	// Lacking means that the goals still need more this month than is free in all accounts, with what
+	// they ask for a debt. Amount is the difference, as in Proposal.Lacking. In this case and the next two
+	// Free is what is free in the whole household, as in Proposal.Free, in its currency; Amount.Missing
+	// names what it leaves out.
 	Lacking Case = "lacking"
 	// Open means that nothing was set aside yet this month. Amount is what the goals still need.
 	Open Case = "open"
@@ -89,6 +92,10 @@ type Opening struct {
 	Case           Case
 	Amount, Target kernel.Total
 	Free, Balance  money.Money
+	// Debts is what the goals of the view still ask for this month that pay off a debt, or that may be
+	// there for one while nobody has said so, in the four cases about this month. Nothing is set aside for
+	// them.
+	Debts kernel.Total
 	// Spendable is what Home says can be spent, in the four cases about this month: Free less what all
 	// goals of the household still ask for, whoever they belong to, and never below zero. A page that names
 	// Free says that the goals are not taken off yet, or people take the two for one figure.

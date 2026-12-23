@@ -183,6 +183,13 @@ func (in look) debts(goal domain.Goal) (pays, asks *Debt, err error) {
 	return pays, asks, err
 }
 
+// forDebt reports whether nothing is proposed for a goal, because it pays off a debt or may do so.
+func (in look) forDebt(goal domain.Goal) bool {
+	_, pays := in.Debt(goal)
+	_, asks := in.AsksFor(goal)
+	return pays || asks
+}
+
 // payable lists the debts that a goal can pay off.
 func (in look) payable() []Choice {
 	var out []Choice

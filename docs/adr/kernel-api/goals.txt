@@ -404,6 +404,10 @@ type Opening struct {
 CaseCase
 Amount, Targetkernel.Total
 Free, Balancemoney.Money
+// Debts is what the goals of the view still ask for this month that pay off a debt, or that may be
+// there for one while nobody has said so, in the four cases about this month. Nothing is set aside for
+// them.
+Debtskernel.Total
 // Spendable is what Home says can be spent, in the four cases about this month: Free less what all
 // goals of the household still ask for, whoever they belong to, and never below zero. A page that names
 // Free says that the goals are not taken off yet, or people take the two for one figure.
@@ -512,6 +516,9 @@ CaseProposalCase
 // Free is what is free in the whole household, Lacking what the goals need beyond it, and Total
 // what the plan sets aside, round-ups included.
 Free, Lacking, Totalkernel.Total
+// Debts is the part of what the goals need that goes to a debt, as in Opening.Debts. Lacking counts it
+// too, and Total never does.
+Debtskernel.Total
 // Rows are the active goals of the view in their order.
 Rows[]Proposed
 // RoundUp is what came together, or nil when there is nothing or it is not free.

@@ -125,8 +125,8 @@ func (in look) steps(goal domain.Goal, out *Goal) {
 
 // where lists the places the money of a goal is in.
 func (in look) where(goal domain.Goal, out *Goal) {
-	if g, _ := in.Goal(goal.ID); out.Pays != nil {
-		goal.CurrentAmount = g.Goal.CurrentAmount
+	if out.Pays != nil {
+		return // What was paid off is in no place.
 	}
 	for _, a := range goal.Allocations {
 		if a.Amount.IsPositive() {

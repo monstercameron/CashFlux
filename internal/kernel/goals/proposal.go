@@ -68,16 +68,20 @@ func (in look) proposal(asked ProposalAsk, k today) (Proposal, error) {
 			}
 		}
 	}
-	short := false
-	var needs []money.Money
+	short, wanting := false, false
+	var needs, debts []money.Money
 	for i, g := range rows {
 		needs = append(needs, g.Needs)
+		if in.forDebt(g.Goal) {
+			debts = append(debts, g.Needs)
+		}
 		if row, aside, err := p.debt(g, asked); err != nil {
 			return p.out, err
 		} else if aside {
 			p.out.Rows = append(p.out.Rows, row)
 			continue
 		}
+		wanting = wanting || g.Needs.IsPositive()
 		if places[i] == nil {
 			continue
 		}
@@ -91,7 +95,10 @@ func (in look) proposal(asked ProposalAsk, k today) (Proposal, error) {
 	if err := p.roundUp(rows, places, asked, k); err != nil {
 		return p.out, err
 	}
-	return p.finish(needs, short, len(accounts))
+	if p.out.Debts, err = in.sum(debts...); err != nil {
+		return p.out, err
+	}
+	return p.finish(needs, short, wanting, len(accounts))
 }
 
 // debt returns the row of a goal that nothing is proposed for, because it pays off a debt or may do so. A
@@ -250,7 +257,7 @@ func (p *sharing) roundUp(rows []goalplan.Goal, places []*saving.Account, asked 
 	return p.stamp(rows[i].ID, places[i].ID)
 }
 
-func (p *sharing) finish(needs []money.Money, short bool, accounts int) (Proposal, error) {
+func (p *sharing) finish(needs []money.Money, short, wanting bool, accounts int) (Proposal, error) {
 	need, err := p.in.sum(needs...)
 	if err != nil {
 		return p.out, err
@@ -267,7 +274,7 @@ func (p *sharing) finish(needs []money.Money, short bool, accounts int) (Proposa
 	switch {
 	case accounts == 0:
 		p.out.Case = ProposalNoAccount
-	case need.Amount.IsZero():
+	case !wanting || need.Amount.IsZero():
 		p.out.Case = ProposalNothing
 	case !p.out.Free.Amount.IsPositive():
 		p.out.Case = ProposalNoneFree

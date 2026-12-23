@@ -276,14 +276,21 @@ func (in look) opening(view View, shown []domain.Goal, members []domain.Member) 
 
 // month answers what the active goals still need this month.
 func (in look) month(out *Opening, about, active, unknown []goalplan.Goal) error {
-	var have, target, needs, aside []money.Money
+	var have, target, needs, debts, aside []money.Money
 	parts := false
 	for _, g := range active {
-		have, target, needs = append(have, g.Have), append(target, g.TargetAmount), append(needs, g.Needs)
+		have, target = append(have, g.Have), append(target, g.TargetAmount)
 		parts = parts || g.Part != nil
+		if in.forDebt(g.Goal) {
+			debts = append(debts, g.Needs)
+		} else {
+			needs = append(needs, g.Needs)
+		}
 	}
 	for _, g := range about {
-		aside = append(aside, g.Aside)
+		if _, pays := in.Debt(g.Goal); !pays { // what was paid off is not set aside
+			aside = append(aside, g.Aside)
+		}
 	}
 	total := func(amounts []money.Money) (kernel.Total, error) {
 		sum, err := in.sum(amounts...)
@@ -315,17 +322,24 @@ func (in look) month(out *Opening, about, active, unknown []goalplan.Goal) error
 		return err
 	}
 	out.Spendable = after.Amount
+	if out.Debts, err = in.sum(debts...); err != nil {
+		return err
+	}
+	every, err := need.Amount.Add(out.Debts.Amount)
+	if err != nil {
+		return err
+	}
 	if need.Amount.IsZero() {
 		out.Case, out.Amount = Done, done
 		return nil
 	}
-	need.Missing = append(need.Missing, there.Missing...)
+	need.Missing = slices.Concat(need.Missing, out.Debts.Missing, there.Missing)
 	slices.Sort(need.Missing)
 	need.Missing = slices.Compact(need.Missing)
 	switch out.Amount, out.Free = need, there.Amount; {
-	case need.Amount.Amount > there.Amount.Amount:
+	case every.Amount > there.Amount.Amount:
 		out.Case = Lacking
-		out.Amount.Amount, err = need.Amount.Sub(there.Amount)
+		out.Amount.Amount, err = every.Sub(there.Amount)
 	case done.Amount.Amount <= 0:
 		out.Case = Open
 	default:
