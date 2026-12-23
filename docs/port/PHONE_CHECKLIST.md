@@ -34,7 +34,10 @@ Steps 1 to 6 in Chrome, on a phone with 4 GB or less.
 
 ## 3. Each page with a finger and a screen reader
 
-Nobody can do this on a computer, so the point about the screen reader in the issue of a page waits for it. Use VoiceOver on an iPhone or
+A machine cannot do this. The issue of a page may close when its automatic checks are good and its steps are in this table;
+the owner decided that on 23 December 2026. A person then goes through all 35 pages before release, and
+[#797](https://github.com/monstercameron/CashFlux/issues/797) stays open until that is done. Until a line has a day in its last column,
+nobody has tried that page with a screen reader. Use NVDA on Windows, VoiceOver on an iPhone and
 TalkBack on Android. Everywhere: the title is read first, every button says what it does, and a sheet that
 closes leads back to where it was opened.
 
