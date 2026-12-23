@@ -29,6 +29,17 @@ var fileCopy = i18n.Catalog{
 		"web.settings.file.saved":             "File saved",
 		"web.settings.file.notSaved":          "Nothing was saved",
 
+		"web.settings.lasting":          "Kept when space runs low",
+		"web.settings.lasting.on":       "Yes",
+		"web.settings.lasting.on.text":  "Your browser does not delete your household to make room. It still goes when somebody clears the browser's data.",
+		"web.settings.lasting.off":      "Not asked yet",
+		"web.settings.lasting.off.text": "A browser may delete what websites store when the device runs low on space.",
+		"web.settings.lasting.refused":  "Your browser did not agree",
+		"web.settings.lasting.ask":      "Ask the browser",
+		"web.settings.lasting.again":    "Ask again",
+		"web.settings.lasting.yes":      "Your browser keeps your household now",
+		"web.settings.lasting.no":       "Your browser did not agree. A backup keeps you safe.",
+
 		"web.settings.copy.of":      "{name}, {at}",
 		"web.settings.copy.save":    "Save as a file",
 		"web.settings.copy.delete":  "Delete copy",

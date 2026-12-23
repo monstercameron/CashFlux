@@ -53,6 +53,8 @@ type Options struct {
 	// called when this window has given up such work because another one saved first. Whoever lets the
 	// app work by itself brings it; without one that work waits for the next time.
 	Again func(ctx context.Context)
+	// Saved hears that changes that commands made are on the device now. It must not call the Keeper.
+	Saved func()
 	Log   *slog.Logger
 }
 
@@ -300,6 +302,7 @@ func (k *Keeper) save(ctx context.Context) error {
 		}
 		// Nothing else is there after all. The next save shows whether that is so.
 	}
+	news := false
 	k.set(func() {
 		if errors.Is(err, ErrNewer) || errors.Is(err, ErrServer) {
 			k.halt(unopened(err)) // a change of the passcode that this version must not finish
@@ -310,11 +313,15 @@ func (k *Keeper) save(ctx context.Context) error {
 			return
 		}
 		// What came while it was saving is not saved: its command has planned the next save.
+		news = through > k.saved
 		k.saved, k.tries, k.status = max(k.saved, through), 0, settings.SavingStatus{}
 		if k.changes > k.saved && k.stop == nil {
 			k.plan(pause)
 		}
 	})
+	if news && k.o.Saved != nil {
+		k.o.Saved()
+	}
 	if err != nil {
 		k.o.Log.ErrorContext(ctx, "the household is not saved", "err", err)
 	}

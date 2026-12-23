@@ -68,6 +68,8 @@ var commands = map[string]func(context.Context, *device.Device, things) error{
 		_, err := d.SetOutside(ctx, true)
 		return err
 	},
+	"AskLasting":   func(ctx context.Context, d *device.Device, _ things) error { _, err := d.AskLasting(ctx); return err },
+	"LastingLater": func(ctx context.Context, d *device.Device, _ things) error { return d.LastingLater(ctx) },
 	"Handed": func(ctx context.Context, d *device.Device, _ things) error {
 		file, err := d.Backup(ctx, "")
 		return errors.Join(err, d.Handed(ctx, file.ID))
@@ -111,7 +113,7 @@ var commands = map[string]func(context.Context, *device.Device, things) error{
 	"Save": func(ctx context.Context, d *device.Device, _ things) error { _, err := d.Save(ctx); return err },
 }
 
-var reading = []string{"Access", "Ask", "Backup", "BookFile", "Books", "Checks", "CopyFile", "Enter", "Export", "Follow", "Hand", "LookForUpdate", "Outside", "Read", "Safety", "Service", "Window"}
+var reading = []string{"Access", "Ask", "Backup", "BookFile", "Books", "Checks", "CopyFile", "Enter", "Export", "Follow", "Hand", "LastingDue", "LookForUpdate", "Outside", "Read", "Safety", "Service", "Window"}
 
 // writesNothing tries everything that writes on the device.
 func (w *window) writesNothing(t *testing.T, d *disk, on things) {

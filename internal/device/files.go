@@ -51,6 +51,11 @@ func (d *Device) Safety(ctx context.Context) (settings.Safety, error) {
 	if err != nil {
 		return settings.Safety{}, err
 	}
+	state, err := ask(d, d.state)
+	if err != nil {
+		return settings.Safety{}, err
+	}
+	lasting := d.lasting(ctx, state) // it can take a while, and nothing waits for it
 	return ask(d, func() (settings.Safety, error) {
 		books, err := d.books()
 		if err != nil {
@@ -70,7 +75,7 @@ func (d *Device) Safety(ctx context.Context) (settings.Safety, error) {
 		}
 		open, _ := books.Active()
 		out := settings.Safety{
-			Household: open.Name, Here: here, Copies: shown(copies, books),
+			Household: open.Name, Lasting: lasting, Here: here, Copies: shown(copies, books),
 			Backup: settings.LastBackup{At: now.BackedUp, Encrypted: now.Encrypted},
 			Synced: sync.State != settings.SyncOff && sync.State != settings.SyncSetup && sync.State != settings.SyncSample,
 		}

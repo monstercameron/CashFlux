@@ -94,9 +94,14 @@ type screen struct {
 
 func open(t *testing.T, status settings.SavingStatus) *screen {
 	t.Helper()
+	return openWith(t, status, nil)
+}
+
+func openWith(t *testing.T, status settings.SavingStatus, lasting *saving.Lasting) *screen {
+	t.Helper()
 	k, browser := &keeper{status: rx.New(status)}, &device.Mock{}
 	out := &screen{keeper: k, browser: browser}
-	frame := saving.Frame(saving.Options{Saving: k, Status: k.status.Get, Reload: func() { out.loaded++ }}, func(_ context.Context, _ *router.Context, outlet h.Node) h.Node {
+	frame := saving.Frame(saving.Options{Saving: k, Status: k.status.Get, Reload: func() { out.loaded++ }, Lasting: lasting}, func(_ context.Context, _ *router.Context, outlet h.Node) h.Node {
 		return h.Fragment(h.Button(h.T("Add")), outlet)
 	})
 	out.Screen = webuitest.New(t).Open(t, "/t", "/t", func(ctx context.Context, rc *router.Context) h.Node {
@@ -337,4 +342,45 @@ func TestADamagedHousehold(t *testing.T) {
 	s.fail(nil)
 	s.status.Set(settings.SavingStatus{})
 	s.says(t, "The page")
+}
+
+func TestTheBrowserIsAskedOnce(t *testing.T) {
+	for name, c := range map[string]struct {
+		press  string
+		answer settings.Permission
+		fails  bool
+		says   string
+	}{
+		"it agrees":      {"Ask the browser", settings.PermissionOn, false, "Your browser keeps your household now."},
+		"it does not":    {"Ask the browser", settings.PermissionRefused, false, "Your browser did not agree. Make a backup"},
+		"it cannot say":  {"Ask the browser", settings.PermissionNone, true, "That did not work."},
+		"later":          {"Not now", "", false, ""},
+		"later, and not": {"Not now", "", true, "That did not work."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var broken error
+			if c.fails {
+				broken = errDevice
+			}
+			offer := rx.New(false)
+			done := func(err error) error { offer.Set(false); return err }
+			s := openWith(t, settings.SavingStatus{}, &saving.Lasting{Offer: offer.Get,
+				Ask:   func(context.Context) (settings.Permission, error) { return c.answer, done(broken) },
+				Later: func(context.Context) error { return done(broken) },
+			})
+			if strings.Contains(s.Text(), "Ask your browser") {
+				t.Error("it is offered before there is a reason")
+			}
+			offer.Set(true)
+			s.says(t, "Ask your browser to keep your household?")
+			s.says(t, "The page")
+			s.status.Set(settings.SavingStatus{State: settings.SavingFails, Trouble: settings.TroubleOther, Unsaved: 1})
+			s.WaitFor("only what is urgent", func() bool { return !strings.Contains(s.Text(), "Ask your browser") })
+			s.status.Set(settings.SavingStatus{})
+			s.says(t, "Ask your browser to keep your household?")
+			s.Press("button", c.press)
+			s.WaitFor("the offer to go", func() bool { return !strings.Contains(s.Text(), "Ask your browser") })
+			s.says(t, c.says)
+		})
+	}
 }

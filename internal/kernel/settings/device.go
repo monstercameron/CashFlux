@@ -63,6 +63,9 @@ type Files interface {
 	// as in Accept, and returned; it is nil when the workspace was empty. It needs the right to change
 	// the household's settings.
 	StartSample(ctx context.Context) (*Copy, error)
+	// AskLasting asks the browser to keep the household when the device runs low on space. Some browsers ask
+	// the person, others decide by themselves. It returns the answer, which can also be no.
+	AskLasting(ctx context.Context) (Permission, error)
 	// Checks looks for records that contradict each other. It changes nothing.
 	Checks(ctx context.Context) ([]Finding, error)
 	// LookForUpdate asks whether there is a newer version of the app.
@@ -81,6 +84,9 @@ type Safety struct {
 	// Household is the name to type before something is deleted for good.
 	Household string
 	Backup    LastBackup
+	// Lasting is whether the browser keeps the household when the device runs low on space. PermissionOff means
+	// that nobody has asked it yet, and PermissionRefused that it did not agree. It can be asked again.
+	Lasting Permission
 	// Copies are those kept on this device, newest first.
 	Copies []Copy
 	// Findings is how many things Checks has found.

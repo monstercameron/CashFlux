@@ -43,6 +43,18 @@ type Options struct {
 	Status rx.Getter[settings.SavingStatus]
 	// Reload loads the page again. Without it the message only says to do so.
 	Reload func()
+	// Lasting offers once to ask the browser to keep the household. Nil means that this is never offered.
+	Lasting *Lasting
+}
+
+// Lasting is the offer to ask the browser to keep the household when the device runs low on space.
+type Lasting struct {
+	// Offer says when. A good moment is when the person's first change is saved: then there is something
+	// to keep.
+	Offer rx.Getter[bool]
+	// Ask asks the browser, and Later notes that the person does not want that. Both end the offer.
+	Ask   func(ctx context.Context) (settings.Permission, error)
+	Later func(ctx context.Context) error
 }
 
 // Frame returns frame with the message above every page. While the household cannot be opened, the
@@ -67,9 +79,42 @@ func Frame(o Options, frame router.LayoutFunc) router.LayoutFunc {
 		return h.Fragment(
 			h.If(unopened, s.alone),
 			h.If(func(t *rx.Track) bool { return !unopened(t) }, func(ctx context.Context) h.Node {
-				return frame(ctx, rc, h.Fragment(message, outlet))
+				return frame(ctx, rc, h.Fragment(message, s.lasting(), outlet))
 			}),
 		)
+	}
+}
+
+// lasting is shown while there is nothing more urgent to say.
+func (s *saving) lasting() h.Node {
+	if s.Lasting == nil {
+		return h.Fragment()
+	}
+	due := func(t *rx.Track) bool { return s.Lasting.Offer(t) && s.Status(t).State == settings.SavingQuiet }
+	return h.If(due, func(ctx context.Context) h.Node {
+		return design.Notice(ctx, widgets.AlertOpts{
+			Common: kit.Common{ID: "lasting"}, Tone: widgets.ToneInfo, Title: kit.Msg("web.saving.lasting"), Text: kit.Msg("web.saving.lasting.text"),
+			Actions: []widgets.Action{
+				s.action("ask", "web.saving.lasting.ask", kit.Primary, s.askLasting),
+				s.action("later", "web.saving.lasting.later", kit.Ghost, func(ctx context.Context) {
+					if err := s.Lasting.Later(ctx); err != nil {
+						say(ctx, widgets.ToneDanger, kit.Msg("web.saving.lasting.failed"))
+					}
+				}),
+			},
+		})
+	})
+}
+
+func (s *saving) askLasting(ctx context.Context) {
+	got, err := s.Lasting.Ask(ctx)
+	switch {
+	case err != nil:
+		say(ctx, widgets.ToneDanger, kit.Msg("web.saving.lasting.failed"))
+	case got == settings.PermissionOn:
+		say(ctx, widgets.ToneSuccess, kit.Msg("web.saving.lasting.yes"))
+	default:
+		say(ctx, widgets.ToneWarning, kit.Msg("web.saving.lasting.no"))
 	}
 }
 

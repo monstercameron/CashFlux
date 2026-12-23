@@ -92,6 +92,15 @@ func (e *whole) SetOutside(_ context.Context, on bool) (settings.Permission, err
 	return state, e.change(func() error { e.rules.Outside = state; return nil })
 }
 
+// AskLasting is refused the first time, as a browser may do.
+func (e *whole) AskLasting(context.Context) (settings.Permission, error) {
+	got := settings.PermissionRefused
+	if e.safety.Lasting == got {
+		got = settings.PermissionOn
+	}
+	return got, e.change(func() error { e.safety.Lasting = got; return nil })
+}
+
 func (e *whole) Safety(context.Context) (settings.Safety, error) { return read(&e.example, &e.safety) }
 
 func exampleFile(name string) (settings.File, error) {

@@ -60,6 +60,9 @@ type Options struct {
 	AI AIService
 	// Outside asks for messages outside CashFlux. Nil means that the device cannot show any.
 	Outside func(ctx context.Context, on bool) (settings.Permission, error)
+	// Lasting says whether the browser keeps what the app stores when the device runs low on space, and asks
+	// it to with ask. Nil means that nobody can say.
+	Lasting func(ctx context.Context, ask bool) (settings.Permission, error)
 	// Update looks for a newer version, and Version is the one in use.
 	Update  func(ctx context.Context) (string, error)
 	Version string
@@ -146,6 +149,8 @@ type state struct {
 	Encrypted bool                `json:"encrypted,omitempty"`
 	Outside   settings.Permission `json:"outside,omitempty"`
 	AI        aiState             `json:"ai,omitzero"`
+	// Asked: the browser was asked to keep the data, or the person did not want that.
+	Asked bool `json:"lastingAsked,omitempty"`
 }
 
 // load reads a value of the drawer into to. It leaves to alone without one.

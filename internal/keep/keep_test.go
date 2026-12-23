@@ -139,6 +139,7 @@ type window struct {
 	place *keep.Place
 	clock *clock
 	told  []settings.SavingStatus
+	heard int                   // how often a change was saved
 	again func(context.Context) // the work that the app does by itself, or nil
 }
 
@@ -162,12 +163,14 @@ func closedOn(t *testing.T, place *keep.Place) *window {
 	t.Cleanup(func() { _ = app.Store().Close() })
 	w := &window{app: app, place: place, clock: &clock{now: time.Unix(0, 0)}}
 	w.Keeper = keep.New(w.place, keep.Options{After: w.clock.after, Now: func() time.Time { return w.clock.now }, Tell: func(s settings.SavingStatus) { w.told = append(w.told, s) },
+		Saved: func() { w.heard++ },
 		Again: func(ctx context.Context) {
 			if w.again != nil {
 				w.again(ctx)
 			}
 		}})
 	w.home = device.New(app, device.Options{Drawer: w.place, Observers: []kernel.Observer{w.Keeper}, AI: service{},
+		Lasting: func(context.Context, bool) (settings.Permission, error) { return settings.PermissionOff, nil },
 		Outside: func(context.Context, bool) (settings.Permission, error) { return settings.PermissionOn, nil }})
 	return w
 }
@@ -799,5 +802,21 @@ func TestTry(t *testing.T) {
 	ok(t, err)
 	if file.Name != "cashflux-damaged-"+w.clock.now.Format(time.DateOnly)+".json" || !strings.Contains(string(file.Data), "one") {
 		t.Errorf("Rescue = %s with %d bytes", file.Name, len(file.Data))
+	}
+}
+
+// The app offers something once the person's own change is saved, and not for what the app does itself.
+func TestTheAppHearsThatAChangeIsSaved(t *testing.T) {
+	w := open(t, newDisk())
+	w.quietly(t, "by itself")
+	ok(t, w.Save(t.Context()))
+	if w.heard != 0 {
+		t.Fatal("it hears of a save without a change of the person")
+	}
+	w.change(t, "one")
+	w.clock.ring(t)
+	ok(t, w.Save(t.Context()))
+	if w.heard != 1 {
+		t.Errorf("it heard %d times", w.heard)
 	}
 }

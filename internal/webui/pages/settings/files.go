@@ -91,6 +91,9 @@ func (p *page) backupRows(ctx context.Context, now settings.Safety) []design.Row
 		}
 	}
 	rows := []design.Row{last}
+	if now.Lasting != settings.PermissionNone {
+		rows = append(rows, p.lastingRow(ctx, now.Lasting))
+	}
 	if now.CanEdit {
 		rows = append(rows, design.Row{
 			ID: restoreDrawer, Title: i18n.T(ctx, "web.settings.restore.title"), Detail: i18n.T(ctx, "web.settings.restore.text"),
@@ -101,6 +104,35 @@ func (p *page) backupRows(ctx context.Context, now settings.Safety) []design.Row
 		ID: "reminder", Title: i18n.T(ctx, "web.settings.backup.reminder"), Detail: i18n.T(ctx, "web.settings.backup.reminder.text"),
 		Href: at(alerts, reminderDrawer),
 	})
+}
+
+// lastingRow says whether the browser keeps the household when the device runs low on space.
+func (p *page) lastingRow(ctx context.Context, now settings.Permission) design.Row {
+	about := "web.settings.lasting"
+	row := design.Row{ID: "lasting", Title: i18n.T(ctx, about)}
+	if now == settings.PermissionOn {
+		row.Reading, row.Detail = i18n.T(ctx, about+".on"), i18n.T(ctx, about+".on.text")
+		return row
+	}
+	row.Reading, row.Detail = i18n.T(ctx, about+".off"), i18n.T(ctx, about+".off.text")
+	label := about + ".ask"
+	if now == settings.PermissionRefused {
+		row.Reading, row.Tone, label = i18n.T(ctx, about+".refused"), design.Watch, about+".again"
+	}
+	row.Actions = []widgets.Action{button("ask-lasting", label, func() {
+		var got settings.Permission
+		p.act(kit.Text{}, func(ctx context.Context) (err error) {
+			got, err = p.area.AskLasting(ctx)
+			return err
+		}, func() {
+			said := about + ".no"
+			if got == settings.PermissionOn {
+				said = about + ".yes"
+			}
+			p.say(kit.Msg(said), kit.Text{}, nil)
+		})
+	})}
+	return row
 }
 
 func (p *page) copyRow(ctx context.Context, kept settings.Copy, all settings.Safety) design.Row {

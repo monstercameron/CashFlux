@@ -544,3 +544,14 @@ func TestNothingToDoAboutWhatIsNotThere(t *testing.T) {
 	s, _ = open(t, "/settings", func(f *fake) { f.index = index })
 	s.WaitFor("both", func() bool { return has(s, "Back up now")() && has(s, "Sync did not work")() })
 }
+
+// The browser can keep the household when space runs low, and the page says whether it agreed.
+func TestKeptWhenSpaceRunsLow(t *testing.T) {
+	s := onPhone(t, "/settings?view=data")
+	s.WaitFor("nobody asked", has(s, "Not asked yet"))
+	s.Press("button", "Ask the browser")
+	s.WaitFor("no", has(s, "Your browser did not agree. A backup keeps you safe."))
+	s.Press("button", "Ask again")
+	s.WaitFor("yes", has(s, "Your browser keeps your household now"))
+	s.WaitFor("nothing left to do", gone(s, "Ask again"))
+}

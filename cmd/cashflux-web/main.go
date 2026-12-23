@@ -74,12 +74,17 @@ func run() error {
 	web := webui.Options{Specimen: true, Translate: func(key string, args ...any) string { return words.T(i18n.English, key, args...) }}
 	var keeper *keep.Keeper
 	var passcode *lock.Lock
+	var here *device.Device
 	if keepsHousehold {
 		browserstore.Init()
+		offer := rx.New(false)
 		place, status := keep.NewPlace(browserdisk.Disk{}, func(raw string) (string, error) { return passcode.Undo(raw) }), rx.New(settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleUnread})
-		keeper = keep.New(place, keep.Options{Tell: status.Set, Log: state.Log()})
+		keeper = keep.New(place, keep.Options{Tell: status.Set, Log: state.Log(), Saved: func() {
+			go offer.Set(here.LastingDue(context.Background()))
+		}})
 		observers, devices.Drawer = append(observers, keeper), place
-		web.Saving = &saving.Options{Saving: keeper, Status: status.Get, Reload: browserdisk.Reload}
+		web.Saving = &saving.Options{Saving: keeper, Status: status.Get, Reload: browserdisk.Reload, Lasting: askLasting(&here, offer)}
+		devices.Lasting = browserdisk.Lasting
 		locked := rx.New(false)
 		passcode = newLock(state, place, keeper, commits, locked.Set)
 		locked.Set(passcode.Locked())
@@ -87,7 +92,7 @@ func run() error {
 		devices.Lock, web.Gate = passcode, &gate.Options{Gate: passcode, Locked: locked.Get}
 	}
 	devices.Observers = observers
-	here := device.New(state, devices)
+	here = device.New(state, devices)
 	host, err := apphost.New(state, apphost.Options{
 		Observers: observers,
 		Files:     artifactstore.NewMemoryFiles(state.ClockNow),
@@ -107,6 +112,21 @@ func run() error {
 		browserlock.Attach(ctx, passcode)
 	}
 	return webui.New(host, commits, web).Mount("#app")
+}
+
+// askLasting offers to ask the browser to keep the household. offer ends with the answer.
+func askLasting(here **device.Device, offer *rx.Signal[bool]) *saving.Lasting {
+	return &saving.Lasting{
+		Offer: offer.Get,
+		Ask: func(ctx context.Context) (settings.Permission, error) {
+			defer offer.Set(false)
+			return (*here).AskLasting(ctx)
+		},
+		Later: func(ctx context.Context) error {
+			defer offer.Set(false)
+			return (*here).LastingLater(ctx)
+		},
+	}
 }
 
 // newLock is the passcode of this browser. tell hears when it is asked for.
