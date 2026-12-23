@@ -285,3 +285,74 @@ func TestFilesPassOnFailures(t *testing.T) {
 		t.Errorf("got %v, %v", got, err)
 	}
 }
+
+// Nothing is written before the new version has started, while reading still works.
+func TestFilesWaitForReady(t *testing.T) {
+	f, disk, _, _ := newFiles()
+	disk.objects["before"] = Object{MIME: "application/pdf", Data: []byte("kept"), Size: 4}
+
+	allow, waiting := make(chan struct{}), make(chan struct{})
+	f.Ready = func(ctx context.Context) error {
+		close(waiting)
+		select {
+		case <-allow:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	holds(t, f, pdf("before", "kept"))
+	if held, err := f.Held(t.Context()); err != nil || len(held) != 1 {
+		t.Fatalf("held before ready: %+v, %v", held, err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- f.Put(t.Context(), pdf("after", "new")) }()
+	<-waiting
+	if _, ok := disk.objects["after"]; ok || disk.asked != 0 {
+		t.Fatalf("disk touched before Ready: objects=%d asked=%d", len(disk.objects), disk.asked)
+	}
+	close(allow)
+	if err := <-done; err != nil {
+		t.Fatalf("Put after Ready: %v", err)
+	}
+	if disk.asked != 1 {
+		t.Errorf("Persist asked %d times after Ready", disk.asked)
+	}
+	holds(t, f, pdf("after", "new"))
+
+	// When Ready fails, nothing is written, deleted, or scanned.
+	f2, disk2, _, _ := newFiles()
+	disk2.objects["kept"] = Object{MIME: "application/pdf", Data: []byte("kept"), Size: 4}
+	notReady := errors.New("not ready")
+	f2.Ready = func(context.Context) error { return notReady }
+	namesCalled := false
+	f2.Names = func(context.Context, []string) (map[string]bool, error) {
+		namesCalled = true
+		return nil, nil
+	}
+	if err := f2.Put(t.Context(), pdf("blocked", "no")); !errors.Is(err, notReady) || len(disk2.objects) != 1 || disk2.asked != 0 {
+		t.Errorf("Put when not ready: err=%v objects=%d asked=%d", err, len(disk2.objects), disk2.asked)
+	}
+	held, err := f2.Held(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f2.Drop(t.Context(), held); !errors.Is(err, notReady) || len(disk2.objects) != 1 {
+		t.Errorf("Drop when not ready: err=%v objects=%d", err, len(disk2.objects))
+	}
+	if _, err := f2.NamedElsewhere(t.Context(), []string{"kept"}); !errors.Is(err, notReady) || namesCalled {
+		t.Errorf("NamedElsewhere when not ready: err=%v called=%v", err, namesCalled)
+	}
+
+	// A cancelled context fails before calling Ready.
+	over, cancel := context.WithCancel(t.Context())
+	cancel()
+	readyCalled := false
+	f2.Ready = func(context.Context) error { readyCalled = true; return nil }
+	if err := f2.Put(over, pdf("c", "no")); !errors.Is(err, context.Canceled) || readyCalled {
+		t.Errorf("Put cancelled: err=%v called=%v", err, readyCalled)
+	}
+	if err := f2.Drop(over, held); !errors.Is(err, context.Canceled) || readyCalled {
+		t.Errorf("Drop cancelled: err=%v called=%v", err, readyCalled)
+	}
+}
