@@ -347,6 +347,8 @@ type Review struct {
 	FirstID string
 	Tiers   []Tier
 	Choices Choices
+	// NoCategories says that the household has no category at all, so nothing can be filed yet.
+	NoCategories bool
 }
 
 // OldFiled is what FileOld did. Filed is how many payments got a category, and Left how many wait for one.

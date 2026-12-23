@@ -206,6 +206,8 @@ type Filing struct {
 	// Categories are those for the direction, in the order of their tree. For money back also those
 	// for spending.
 	Categories []Choice
+	// NoCategories says that the household has none at all, for either direction.
+	NoCategories bool
 	// Place, Of and NextID are its place in the review of the view, from 1. Place is 0 outside a
 	// review; NextID is empty for the last one.
 	Place, Of int

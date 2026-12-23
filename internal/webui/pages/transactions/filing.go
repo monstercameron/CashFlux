@@ -55,9 +55,13 @@ func (p *ledger) categorizing(ctx context.Context, open transactions.Filing) h.N
 			others = append(others, skip("nothing", "web.transactions.did.right", p.area.Accept))
 		}
 	}
+	var links []widgets.Action
+	if open.NoCategories {
+		links = append(links, startSet())
+	}
 	editor := design.Editor(ctx, design.EditorOpts[filing]{
-		Actions: others,
-		Fields:  categorizeFields(ctx, open), Initial: start, Close: next, Equal: func(a, b filing) bool { return a == b },
+		Actions: others, Links: links,
+		Fields: categorizeFields(ctx, open), Initial: start, Close: next, Equal: func(a, b filing) bool { return a == b },
 		SaveLabel: kit.Msg("web.transactions.file.save"), Saved: kit.Msg("web.transactions.did.filed"),
 		Save: func(ctx context.Context, f filing) (kernel.Receipt, error) {
 			choice := transactions.Categorized{Transactions: []transactions.Ref{open.Ref}, CategoryID: f.categoryID}
@@ -78,6 +82,12 @@ func (p *ledger) categorizing(ctx context.Context, open transactions.Filing) h.N
 		},
 		func(context.Context) h.Node { return editor },
 	}})
+}
+
+// startSet leads to the step of the setup that offers a set of categories. The setup has it only for a
+// household without any.
+func startSet() widgets.Action {
+	return widgets.Action{ID: "set", Label: kit.Msg("web.transactions.file.set"), Href: "/setup?view=categories"}
 }
 
 // filingSays is what helps to recognize a payment.

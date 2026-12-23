@@ -22,7 +22,7 @@ func (b *books) filing(id string, view View, canEdit bool) (Filing, error) {
 	if err != nil {
 		return Filing{}, err
 	}
-	out := Filing{CanEdit: canEdit, BankText: b.bankText(t), Categories: b.tree(kindFor(t))}
+	out := Filing{CanEdit: canEdit, BankText: b.bankText(t), Categories: b.tree(kindFor(t)), NoCategories: len(b.categories) == 0}
 	if b.isRefund(id) {
 		out.Categories = b.tree()
 	}

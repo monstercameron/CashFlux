@@ -102,7 +102,7 @@ func (b *books) review(view View, canEdit bool) (Review, error) {
 	if err != nil {
 		return Review{}, err
 	}
-	out := Review{CanEdit: canEdit}
+	out := Review{CanEdit: canEdit, NoCategories: len(b.categories) == 0}
 	if out.Choices, err = b.choices(); err != nil {
 		return Review{}, err
 	}

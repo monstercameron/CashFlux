@@ -35,7 +35,11 @@ func (p *ledger) reviewOpening(s sheet) *design.Opening {
 	if review.Ready > 0 {
 		out.Answer = append(out.Answer, count("ready", review.Ready))
 	}
-	if review.CanEdit && review.FirstID != "" {
+	switch {
+	case !review.CanEdit:
+	case review.NoCategories:
+		out.Links = append(out.Links, startSet())
+	case review.FirstID != "":
 		out.Links = append(out.Links, widgets.Action{ID: "start", Label: kit.Msg("web.transactions.review.start"), OnClick: func() { p.open(panel{fileVerb, review.FirstID}) }})
 	}
 	out.Links = append(out.Links, widgets.Action{ID: "leave", Label: kit.Msg("web.transactions.done.do"), OnClick: p.leaveReview})

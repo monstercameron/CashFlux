@@ -116,8 +116,8 @@ func TestWithOneAccount(t *testing.T) {
 	if !strings.Contains(s.Text(), "Add what you paid last") || strings.Contains(s.Text(), "Moved between your own accounts?") {
 		t.Errorf("the page says %s", s.Text())
 	}
-	if len(s.QueryAll(`a[href="/categories?open=new"]`)) != 1 {
-		t.Error("a payment needs a category, there is none, and nothing leads to a new one")
+	if len(s.QueryAll(`a[href="/setup?view=categories"]`)) != 1 {
+		t.Error("a payment needs a category, there is none, and nothing leads to the set")
 	}
 }
 
