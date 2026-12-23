@@ -133,8 +133,8 @@ func facts(ctx context.Context, now rx.Getter[investments.Holding]) h.Node {
 			cost = design.AmountText(*held.Cost)
 		}
 		add("paid", cost)
-		if held.Each != nil {
-			add("each", price(*held.Each))
+		if held.Each != nil && held.Each.Units > 0 { // rounded, so that it may not multiply back to the cost
+			add("each", i18n.T(ctx, "web.investments.fact.each.about", i18n.Str("price", price(*held.Each))))
 		}
 		add("account", held.Account)
 		add("ticker", held.Ticker)

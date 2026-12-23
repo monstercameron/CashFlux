@@ -278,6 +278,37 @@ func TestTwoResultsThatPointDifferentWays(t *testing.T) {
 	}
 }
 
+// Each day of the picture says how far the two lines are apart. An index that ends early says until when
+// it compares.
+func TestADayOfThePicture(t *testing.T) {
+	app, api := household(t)
+	build := page.Page(api)
+	reads := func(address, title string, want ...string) {
+		t.Helper()
+		s := app.Open(t, "/investments", address, build, page.Copy)
+		sees(t, s, title)
+		sliders := s.QueryAll(`[data-showpiece="value"] [role="slider"]`)
+		if len(sliders) != 1 {
+			t.Fatalf("%s has %d pictures over time", address, len(sliders))
+		}
+		got, _ := sliders[0].Attr("aria-valuetext")
+		for _, part := range want {
+			if !strings.Contains(got, part) {
+				t.Errorf("%s reads out %q, without %q", address, got, part)
+			}
+		}
+	}
+	reads("/investments", "you paid in $5,800, took out $1,000, and gained $4,500", "Dec 22, 2026: $31,951.00, Gained $4,500.00, Without gains $27,451.00")
+	reads("/investments?view=compare", "The same money in S&P 500 would be worth $33,238", "Dec 22, 2026: $31,951.00, $1,28", " less than in S&P 500, S&P 500 $33,23")
+	if _, err := api.SetIndex(t.Context(), investments.Index{Name: "S&P 500", Table: "2025-12-01, 100\n2026-06-30, 50"}); err != nil {
+		t.Fatal(err)
+	}
+	reads("/investments?view=compare", "On Jun 30, the same money in S&P 500 would have been worth", "Jun 30, 2026: ", " more than in S&P 500")
+	s := app.Open(t, "/investments", "/investments?view=compare", build, page.Copy)
+	press(s, "#sum button", "How it adds up")
+	sees(t, s, "S&P 500 has no values after Jun 30.")
+}
+
 func TestHowItAddsUp(t *testing.T) {
 	s := at(t, "/investments?view=compare")
 	sees(t, s, "The same money in S&P 500 would be worth $33,238, which is $1,287 more", "The dotted line is the same money in S&P 500")
@@ -331,7 +362,7 @@ func TestByGain(t *testing.T) {
 
 func TestAHolding(t *testing.T) {
 	s := at(t, "/investments?open=vti")
-	sees(t, s, "It is worth $5,753, $1,333 more than you paid.", "You paid for one", "Ticker", "VTI", "Stocks", "0.03%", "United States",
+	sees(t, s, "It is worth $5,753, $1,333 more than you paid.", "You paid for one", "About $225.51", "Ticker", "VTI", "Stocks", "0.03%", "United States",
 		"8 bought", "Held for more than a year", "Reinvested dividend", "Held for a year or less", "Without a date", "$74 in the last 12 months.")
 	press(s, inDrawer, "More")
 	s.Press("menuitem", "Record dividend")

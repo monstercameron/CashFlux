@@ -4,6 +4,7 @@ package investments
 
 import (
 	"context"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -80,6 +81,7 @@ func (p *page) history(ctx context.Context, data rx.Getter[sheet]) h.Node {
 		Picture: design.LinePicture(design.LineOpts{
 			Line: line(func(p investments.Point) money.Money { return p.Worth }), Name: text(func(ctx context.Context, _ story) string { return i18n.T(ctx, "web.investments.did.worth") }),
 			Other: line(func(p investments.Point) money.Money { return p.PaidIn }), OtherName: text(dotted), Between: true,
+			Says: func(t *rx.Track, day time.Time) string { return now(t).gained(ctx, day) },
 		}),
 	})
 }
@@ -94,6 +96,20 @@ func dotted(ctx context.Context, s story) string {
 		return i18n.T(ctx, "web.investments.did.paid")
 	}
 	return i18n.T(ctx, "web.investments.did.before")
+}
+
+// gained says how far the two lines are apart on a day.
+func (s story) gained(ctx context.Context, day time.Time) string {
+	key := "web.investments.did.day."
+	if s.compares {
+		key = "web.investments.did.day.index."
+	}
+	for _, point := range s.points() {
+		if point.Day.Equal(day) && !point.Gain.IsZero() {
+			return design.Say(key+direction(point.Gain), design.Word("amount", design.FullAmount(point.Gain.Abs())), design.Word("index", s.IndexName)).String(ctx)
+		}
+	}
+	return ""
 }
 
 // nothing says why there is nothing to draw.
@@ -114,7 +130,7 @@ func message(ctx context.Context, s story) string {
 	case r == nil:
 		return i18n.T(ctx, "web.investments.did.none")
 	case s.compares:
-		return compared(s.Page).String(ctx)
+		return compared(ctx, s.Page).String(ctx)
 	}
 	in, out := !r.In.IsZero(), !r.Out.IsZero()
 	key := "web.investments.did.they."
@@ -140,14 +156,18 @@ func direction(m money.Money) string {
 	return "same"
 }
 
-// compared says what the same money would be worth in the index.
-func compared(p investments.Page) design.Sentence {
+// compared says what the same money would be worth in the index, and on which day when its values end
+// before today.
+func compared(ctx context.Context, p investments.Page) design.Sentence {
 	index := design.Word("index", p.IndexName)
 	if p.Index == nil {
 		return design.Say("web.investments.did.index.none", index)
 	}
-	key := map[string]string{"up": "more", "down": "less", "same": "same"}[direction(p.Index.Gap)]
-	return design.Say("web.investments.did.index."+key, index, design.Word("amount", whole(p.Index.Worth)), design.Word("gap", whole(p.Index.Gap)))
+	key := "web.investments.did.index." + map[string]string{"up": "more", "down": "less", "same": "same"}[direction(p.Index.Gap)]
+	if p.Index.Ended {
+		key += ".ended"
+	}
+	return design.Say(key, index, design.Word("until", design.Day(ctx, p.Index.Until, p.Today)), design.Word("amount", whole(p.Index.Worth)), design.Word("gap", whole(p.Index.Gap)))
 }
 
 // legend says how to read the picture. The rest is in "How it adds up". A loss here beside a gain at
@@ -173,91 +193,4 @@ func legend(ctx context.Context, s story) []design.Sentence {
 		out = append(out, design.Say(key, design.Word("amount", whole(top.Gain.Amount)), design.Word("day", design.Day(ctx, s.From, s.Today))))
 	}
 	return out
-}
-
-// follows says what the dotted line follows, and how good the result is in percent.
-func follows(ctx context.Context, s story) []design.Sentence {
-	from := design.Word("day", design.Day(ctx, s.From, s.Today))
-	dots := design.Say("web.investments.did.dots.before", from)
-	switch {
-	case s.compares && s.Index != nil:
-		dots = design.Say("web.investments.did.index.dots", design.Word("index", s.IndexName), from, design.Word("until", design.Day(ctx, s.Index.Until, s.Today)))
-	case s.allTime:
-		dots = design.Say("web.investments.did.dots")
-	}
-	out := append([]design.Sentence{dots}, returned("web.investments.sum.return", s.Result.Return, s.Result.Yearly, from)...)
-	return append(out, returned("web.investments.sum.yours", s.Result.Yours, s.Result.Yearly, from)...)
-}
-
-// returned says a result in percent, and over which time.
-func returned(key string, value *int64, yearly bool, from design.Part) []design.Sentence {
-	if value == nil {
-		return nil
-	}
-	n := *value
-	if n < 0 {
-		key, n = key+".down", -n
-	}
-	if yearly {
-		key += ".yearly"
-	}
-	return []design.Sentence{design.Say(key, design.Word("percent", tenths(n)), from)}
-}
-
-// sum leads from what there was to what there is. The picture has the message, so it starts closed.
-func (p *page) sum(ctx context.Context, data rx.Getter[sheet]) h.Node {
-	return h.If(func(t *rx.Track) bool { return data(t).Result != nil }, func(ctx context.Context) h.Node {
-		return widgets.Panel(ctx, widgets.PanelOpts{
-			Common: kit.Common{ID: "sum"}, Title: kit.Msg("web.investments.sum"), HeadingLevel: 2, Collapsible: true, Open: rx.New(false),
-			Body: func(ctx context.Context) h.Node { return addsUp(ctx, p.story(data)) },
-		})
-	})
-}
-
-func addsUp(ctx context.Context, now rx.Getter[story]) h.Node {
-	return h.Key(func(t *rx.Track) investments.Result { return *orNone(now(t).Result) }, func(ctx context.Context, r investments.Result) h.Node {
-		s := now(rx.Untracked())
-		from := design.Word("day", design.Day(ctx, s.From, s.Today))
-		var items []widgets.Description
-		row := func(key string, amount money.Money, signed bool) {
-			items = append(items, widgets.Description{
-				Term: kit.Lit(design.Say(key, from).String(ctx)),
-				Content: func(ctx context.Context) h.Node {
-					return design.Amount(ctx, design.AmountOpts{Value: amount, Signed: signed})
-				},
-			})
-		}
-		moved := func(key string, amount money.Money, out bool) {
-			if amount.IsZero() {
-				return
-			}
-			if out {
-				amount = amount.Neg()
-			}
-			row(key, amount, true)
-		}
-		row("web.investments.sum.start", r.Start, false)
-		moved("web.investments.sum.in", r.In, false)
-		moved("web.investments.sum.out", r.Out, true)
-		moved("web.investments.sum.income", r.Income, false)
-		moved("web.investments.sum.prices", r.Prices, false)
-		moved("web.investments.sum.fees", r.Fees, true)
-		row("web.investments.sum.now", r.Now, false)
-		return h.Fragment(
-			widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: items}),
-			says(ctx, func(t *rx.Track) []design.Sentence {
-				if s := now(t); s.Result != nil {
-					return follows(ctx, s)
-				}
-				return nil
-			}),
-		)
-	})
-}
-
-func orNone(r *investments.Result) *investments.Result {
-	if r == nil {
-		return &investments.Result{}
-	}
-	return r
 }
