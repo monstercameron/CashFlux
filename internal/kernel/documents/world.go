@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/importtrail"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/payeealias"
 	"github.com/monstercameron/CashFlux/internal/ruleapply"
 	"github.com/monstercameron/CashFlux/internal/staging"
 )
@@ -29,6 +30,7 @@ type world struct {
 	all      []domain.Transaction
 	byID     map[string]domain.Transaction
 	filer    *ruleapply.Filer
+	habits   *kernelread.Habits
 	base     string // the currency of the household
 	units    currency.Units
 
@@ -78,6 +80,10 @@ func readWorld(r kernel.Reader, now time.Time) (*world, error) {
 	if w.byID, err = kernel.ByID(r, kernel.Transactions); err != nil {
 		return nil, err
 	}
+	names := payeealias.NewResolver(household.Names)
+	w.habits = kernelread.NewHabits(w.all, household.Categories, func(t domain.Transaction) string {
+		return strings.ToLower(names.Resolve(cmp.Or(strings.TrimSpace(t.Payee), strings.TrimSpace(t.Desc))))
+	})
 	if w.heads, w.old, err = heads(r); err != nil {
 		return nil, err
 	}
