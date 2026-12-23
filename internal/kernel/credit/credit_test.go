@@ -359,3 +359,20 @@ func TestAmountsTooLargeToAddUpAreAnError(t *testing.T) {
 		}
 	}
 }
+
+func TestEmptyHousehold(t *testing.T) {
+	f := kerneltest.New(t)
+	f.Clock.Set(time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC))
+	api := credit.New(f.Kernel)
+	got, err := api.Page(t.Context(), credit.View{})
+	if err != nil || !reflect.DeepEqual(got, credit.Page{Today: on(2026, 6, 20), CanEdit: true, CanPay: true}) {
+		t.Errorf("owner: %+v, %v", got, err)
+	}
+	if _, err := api.Page(t.Context(), credit.View{MemberID: "nobody"}); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("unknown member: %v", err)
+	}
+	f.Identity.Become(domain.RoleViewer)
+	if got, err := api.Page(t.Context(), credit.View{}); err != nil || got.CanEdit || got.CanPay || len(got.Cards) != 0 {
+		t.Errorf("viewer: %+v, %v", got, err)
+	}
+}
