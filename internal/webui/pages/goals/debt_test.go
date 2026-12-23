@@ -111,6 +111,27 @@ func TestAGoalThatPaysOffADebt(t *testing.T) {
 	}
 }
 
+func TestAChosenGoalOfADebt(t *testing.T) {
+	s := open(t, "/goals?try=japan", func(f *fake) {
+		f.edit = func(p *goals.Page) {
+			for _, group := range p.Groups {
+				for i := range group.Rows {
+					if group.Rows[i].ID == "japan" {
+						group.Rows[i].Pays = &carLoan
+					}
+				}
+			}
+		}
+	})
+	const under = `[data-way="japan"] `
+	s.WaitFor("the way to a payment", func() bool { return len(s.QueryAll(under+`a[href="/accounts?open=transfer&to=car"]`)) == 1 })
+	for _, button := range s.QueryAll(under + "button") {
+		if strings.TrimSpace(button.Text()) == "Set aside" {
+			t.Error("money can be set aside for a goal that pays off a debt")
+		}
+	}
+}
+
 func TestDebtsInTheMonth(t *testing.T) {
 	of := func(pays, asks string) func(*fake) {
 		return func(f *fake) {

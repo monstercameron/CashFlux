@@ -9,7 +9,7 @@ var waysCopy = i18n.Catalog{
 	Messages: map[string]string{
 		"web.goals.ways.fine":      "Your goals are on their way",
 		"web.goals.ways.rest":      "No goal needs money right now",
-		"web.goals.ways.key":       "A goal is filled as far as it is saved.",
+		"web.goals.ways.key":       "A goal is filled as far as it has come.",
 		"web.goals.ways.steps":     "In equal steps, those that began before today would be filled up to today's line.",
 		"web.goals.ways.late":      "Red is the time a goal takes beyond its day.",
 		"web.goals.ways.ends":      "Reached in {month}",

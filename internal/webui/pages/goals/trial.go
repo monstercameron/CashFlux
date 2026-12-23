@@ -134,13 +134,14 @@ func (p *page) amounts(ctx context.Context, id string) h.Node {
 				})
 			})
 		},
-		func(ctx context.Context) h.Node { return p.trialActions(ctx, id, name) },
+		func(ctx context.Context) h.Node { return p.trialActions(ctx, id, goal) },
 	}})
 }
 
 // trialActions keep the amount that is tried, or lead to the other things that can be done about the
-// goal. Money that is free already gets it there sooner too, so setting it aside is one of them.
-func (p *page) trialActions(ctx context.Context, id string, name rx.Getter[string]) h.Node {
+// goal. Money that is free already gets it there sooner too, so setting it aside is one of them, and for
+// a goal that pays off a debt a payment.
+func (p *page) trialActions(ctx context.Context, id string, goal rx.Getter[goals.Row]) h.Node {
 	button := func(id, key string, variant kit.Variant, do func()) func(context.Context) h.Node {
 		return func(ctx context.Context) h.Node {
 			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "trial-" + id, Size: kit.SizeSm}, Label: kit.Msg("web.goals." + key), Variant: variant, OnClick: do})
@@ -156,7 +157,7 @@ func (p *page) trialActions(ctx context.Context, id string, name rx.Getter[strin
 			return h.If(another, button("keep", "try.use", kit.Secondary, func() {
 				stop, _ := p.trial.at(rx.Untracked())
 				p.run(func(ctx context.Context) (kernel.Receipt, error) { return p.area.SetPlan(ctx, id, &stop.Monthly) },
-					kit.Msg("web.goals.try.used", with("goal", name(rx.Untracked()))))
+					kit.Msg("web.goals.try.used", with("goal", goal(rx.Untracked()).Name)))
 			}))
 		},
 		func(context.Context) h.Node {
@@ -164,7 +165,22 @@ func (p *page) trialActions(ctx context.Context, id string, name rx.Getter[strin
 				button("back", "trial.back", kit.Ghost, func() { p.put(map[string]string{withKey: ""}) }))
 		},
 		func(context.Context) h.Node {
-			return h.If(canEdit, button("aside", "aside", kit.Ghost, func() { p.show(panel{verb: asideVerb, id: id}) }))
+			return h.If(func(t *rx.Track) bool { return canEdit(t) && goal(t).Pays == nil },
+				button("aside", "aside", kit.Ghost, func() { p.show(panel{verb: asideVerb, id: id}) }))
+		},
+		func(context.Context) h.Node {
+			debt := func(t *rx.Track) string {
+				if owed := goal(t).Pays; owed != nil && canEdit(t) {
+					return owed.AccountID
+				}
+				return ""
+			}
+			return h.Key(debt, func(ctx context.Context, accountID string) h.Node {
+				if accountID == "" {
+					return h.Fragment()
+				}
+				return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "trial-pay", Size: kit.SizeSm}, Label: kit.Msg("web.goals.pay"), Variant: kit.Ghost, Href: payHref(accountID)})
+			})
 		},
 		button("open", "trial.open", kit.Ghost, func() { p.openGoal(id) }),
 	}})
