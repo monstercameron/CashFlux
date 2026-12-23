@@ -4,7 +4,6 @@ package setup
 
 import (
 	"context"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -138,7 +137,7 @@ func buttons(ctx context.Context, actions ...widgets.Action) h.Node {
 	var items []func(context.Context) h.Node
 	for _, a := range actions {
 		items = append(items, func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: a.ID}, Label: a.Label, Variant: a.Variant, OnClick: a.OnClick})
+			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: a.ID, Disabled: a.Disabled}, Label: a.Label, Variant: a.Variant, Href: a.Href, OnClick: a.OnClick})
 		})
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, FillNarrow: true, Gap: widgets.GapSM, Items: items})
@@ -168,31 +167,23 @@ func (g *guide) sample(ctx context.Context, own bool) h.Node {
 	if own {
 		actions = append(actions, widgets.Action{ID: "backup", Label: kit.Msg("web.setup.sample.backup"), Variant: kit.Outline, Href: backup})
 	}
-	return widgets.EmptyState(ctx, widgets.EmptyOpts{
-		Title: kit.Msg("web.setup.sample.title"), HeadingLevel: 2,
-		Text: kit.Fn(func(t *rx.Track) string {
-			page, _ := g.data.Get(t)
-			return whatGoes(ctx, page.Own)
-		}),
-		Actions: append(actions, widgets.Action{ID: "stay", Label: kit.Msg("web.setup.sample.stay"), Variant: kit.Outline, Href: home}),
-	})
+	return buttons(ctx, append(actions, widgets.Action{ID: "stay", Label: kit.Msg("web.setup.sample.stay"), Variant: kit.Outline, Href: home})...)
 }
 
 // loses reports that something of the person's own goes with the sample, or may go.
 func loses(own setup.Own) bool { return own.Unknown || own.Added > 0 || own.Changed > 0 }
 
-// whatGoes says what goes away with the sample. It names a number only when that is all there is.
-func whatGoes(ctx context.Context, own setup.Own) string {
-	said := []string{i18n.T(ctx, "web.setup.sample.text")}
-	if own.Unknown {
-		said = append(said, i18n.T(ctx, "web.setup.sample.unknown"))
-	} else {
-		if own.Added > 0 {
-			said = append(said, i18n.Plural(ctx, "web.setup.sample.added", float64(own.Added)))
-		}
-		if own.Changed > 0 {
-			said = append(said, i18n.Plural(ctx, "web.setup.sample.changed", float64(own.Changed)))
-		}
+// whatGoes says what goes away with the sample, with a number only when that is all there is.
+func whatGoes(own setup.Own) []design.Sentence {
+	if !loses(own) {
+		return []design.Sentence{design.Say("web.setup.sample.text"), design.Say("web.setup.sample.undo")}
 	}
-	return strings.Join(append(said, i18n.T(ctx, "web.setup.sample.undo")), " ")
+	said := say("web.setup.sample.text.own")
+	if !own.Unknown && own.Added > 0 {
+		said = append(said, design.SayCount("web.setup.sample.added", own.Added))
+	}
+	if !own.Unknown && own.Changed > 0 {
+		said = append(said, design.SayCount("web.setup.sample.changed", own.Changed))
+	}
+	return append(said, design.Say("web.setup.sample.undo"))
 }

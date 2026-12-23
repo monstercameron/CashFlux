@@ -24,6 +24,9 @@ import (
 // opening says what is known by now, or what is missing.
 func (g *guide) opening(ctx context.Context, t *rx.Track) *design.Opening {
 	page, _ := g.data.Get(t)
+	if page.Sample && page.CanEdit {
+		return &design.Opening{Answer: append(say("web.setup.sample.title"), whatGoes(page.Own)...)}
+	}
 	if !asking(page) {
 		return nil
 	}

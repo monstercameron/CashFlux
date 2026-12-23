@@ -88,7 +88,7 @@ async function walk(look) {
   try {
     // Some come from the example household, the others are new.
     await page.goto(`${url}/setup${look.sample ? "" : "?start=empty"}`);
-    await page.getByText(look.sample ? "You are looking at sample data" : "What is in the account you pay from?").first().waitFor({ timeout: 90000 });
+    await page.getByText(look.sample ? "You are looking at a sample household" : "What is in the account you pay from?").first().waitFor({ timeout: 90000 });
     await page.evaluate(() => document.fonts.ready);
     if (await page.evaluate(() => !!document.activeElement?.closest("[data-answer]"))) fail(tag, "the answer takes the focus on arrival");
     if (look.sample) {

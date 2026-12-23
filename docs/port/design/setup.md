@@ -102,7 +102,7 @@ A wide window adds the rail and nothing else. The column stays as wide as a form
 
 - **Loading**: head at once, four lines after 150 ms. The list of accounts fails on its own; the form still works. **Failed**: `design.Load` with "Try again".
 - **Saving failed**: the form stays with everything in it. Every step is one command, so nothing is half saved. Pressing twice adds once (the id comes with the form).
-- **Sample data** (`Page.Sample`), on every step: no form. `widgets.EmptyState` "You are looking at sample data", "Start with your own" runs `StartOwn` and opens step 1, with Undo; "Keep looking around" → `/`. The old wizard added the account to the sample household.
+- **Sample data** (`Page.Sample`), on every step: no form. The answer says "You are looking at a sample household." and what goes away with it. "Start with your own" runs `StartOwn` and opens step 1, with Undo; "Keep looking around" → `/`. The old wizard added the account to the sample household.
 - **Read-only**: `EmptyState` "Somebody else sets this up", "Go to Home". No forms.
 - **Partial**: an account whose currency has no rate cannot arise here. If there is one already, the answer is "That leaves out amounts in CHF, which have no exchange rate." **Conflict**: nothing is edited here, only added. If amounts were saved elsewhere while step 1 was open, another currency is refused with `setup.problem.currencyFixed` at the field, what was typed stays, and the answer names the main currency with the same link. **Offline**: everything works.
 

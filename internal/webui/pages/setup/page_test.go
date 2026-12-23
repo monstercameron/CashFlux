@@ -360,7 +360,7 @@ func TestSampleComesFirst(t *testing.T) {
 	app, e := webuitest.New(t), fresh()
 	e.sample, e.currency = true, "USD"
 	s := open(t, app, e, "/setup?view=accounts")
-	s.WaitFor("the notice", has(s, "You are looking at sample data"))
+	s.WaitFor("the notice", has(s, "You are looking at a sample household."))
 	if len(s.QueryAll("input")) != 0 {
 		t.Error("something can be typed into the sample")
 	}
@@ -378,10 +378,10 @@ func TestWhatGoesWithTheSample(t *testing.T) {
 		own  setup.Own
 		want string
 	}{
-		{"both", setup.Own{Added: 2, Changed: 1, Mark: "m"}, "The 2 records you added go too. So does your change to 1 example. Right after"},
-		{"one added", setup.Own{Added: 1, Mark: "m"}, "goes away. The 1 record you added goes too. Right after"},
-		{"changes only", setup.Own{Changed: 3, Mark: "m"}, "goes away. So do your changes to 3 examples. Right after"},
-		{"not known", setup.Own{Added: 1, Unknown: true, Mark: "m"}, "goes away. Anything you added or changed in it goes too. Right after"},
+		{"both", setup.Own{Added: 2, Changed: 1, Mark: "m"}, "with everything you changed in it. You added 2 records. You changed 1 of its records. You can undo this"},
+		{"one added", setup.Own{Added: 1, Mark: "m"}, "with everything you changed in it. You added 1 record. You can undo this"},
+		{"changes only", setup.Own{Changed: 3, Mark: "m"}, "with everything you changed in it. You changed 3 of its records. You can undo this"},
+		{"not known", setup.Own{Added: 1, Unknown: true, Mark: "m"}, "with everything you changed in it. You can undo this"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			app, e := webuitest.New(t), fresh()
@@ -398,7 +398,7 @@ func TestMoreThanWasReadIsNotRemoved(t *testing.T) {
 	app, e := webuitest.New(t), fresh()
 	e.sample, e.own = true, setup.Own{Added: 1, Mark: "one"}
 	s := open(t, app, e, "/setup")
-	s.WaitFor("what goes", has(s, "The 1 record you added"))
+	s.WaitFor("what goes", has(s, "You added 1 record."))
 	e.mu.Lock()
 	e.own = setup.Own{Added: 2, Mark: "two"}
 	e.mu.Unlock()
@@ -419,11 +419,11 @@ func TestTheSampleCanComeBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := open(t, app, &kept{example: fresh(), steps: steps}, "/setup")
-	s.WaitFor("the notice", has(s, "You are looking at sample data"))
+	s.WaitFor("the notice", has(s, "You are looking at a sample household."))
 	s.Press("button", "Start with your own")
-	s.WaitFor("the message", has(s, "Sample data removed"))
+	s.WaitFor("the message", has(s, "Sample household removed"))
 	s.Press("button", "Undo")
-	s.WaitFor("the sample again", has(s, "You are looking at sample data"))
+	s.WaitFor("the sample again", has(s, "You are looking at a sample household."))
 }
 
 // kept is the example with a sample household that the kernel really keeps.
