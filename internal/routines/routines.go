@@ -2,7 +2,7 @@
 
 // Package routines starts what the app does by itself: it books what is due, carries out the
 // workflows whose time has come, does the monthly transfers and the covers that repeat, reminds of documents
-// that run out, looks for alerts and clears up the history.
+// that run out, looks for alerts, clears up the history and lets the helpers of the assistant ask.
 //
 // It only decides when to look. The kernel decides what is due, so looking twice, in two windows or after a
 // crash does nothing twice.
@@ -50,9 +50,9 @@ type Options struct {
 	Translate func(key string, args ...any) string
 	// Errands does the work that workflows have left for other parts of the app. Nil means that there is none.
 	Errands func(ctx context.Context) error
-	// Alone runs do while no other window runs it, and does not run it when it returns an error. Nil means
-	// that there is one window.
-	Alone func(ctx context.Context, do func()) error
+	// Alone runs do while no other window runs one of the same name, and does not run it when it returns an
+	// error. Nil means that there is one window.
+	Alone func(ctx context.Context, name string, do func()) error
 	// Copies keeps the household as it was before debts are corrected. Without it none are.
 	Copies Copies
 	// Unsynced says whether other devices can have sent something that is not here yet, and how long to wait
@@ -84,6 +84,8 @@ type Routines struct {
 	waiting bool   // there is a timer for the debts that wait for sync
 	day     string // on which it last looked for everything
 	cleared string // the day on which the history was last cleared up
+	asking  bool
+	asked   time.Time // when the helpers were last let do what is due
 }
 
 // wanted is what has to be looked at.
@@ -103,7 +105,7 @@ func New(o Options) *Routines {
 		o.Errands = func(context.Context) error { return nil }
 	}
 	if o.Alone == nil {
-		o.Alone = func(_ context.Context, do func()) error { do(); return nil }
+		o.Alone = func(_ context.Context, _ string, do func()) error { do(); return nil }
 	}
 	if o.Unsynced == nil {
 		o.Unsynced = func() (bool, time.Duration) { return false, 0 }
@@ -123,6 +125,7 @@ func (r *Routines) Start(host *apphost.Host) {
 	r.host = host
 	r.mu.Unlock()
 	r.Look()
+	r.lookAtHelpers()
 	r.watch()
 }
 
@@ -163,6 +166,7 @@ func (r *Routines) watch() {
 		case waits:
 			r.run()
 		}
+		r.lookAtHelpers()
 		r.watch()
 	})
 }
@@ -180,7 +184,7 @@ func (r *Routines) run() {
 		return
 	}
 	ctx := context.Background()
-	if err := r.o.Alone(ctx, func() { r.work(ctx) }); err != nil {
+	if err := r.o.Alone(ctx, aloneWork, func() { r.work(ctx) }); err != nil {
 		r.o.Log.WarnContext(ctx, "the app's own work waits", "err", err)
 	}
 }

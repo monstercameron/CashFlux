@@ -377,9 +377,14 @@ func (s service) RunDue(ctx context.Context) error {
 		return err
 	}
 	failed := s.tell(ctx)
+	if err := s.kept(ctx); err != nil {
+		return errors.Join(failed, err)
+	}
 	for _, id := range ids {
 		if _, err := s.run(ctx, id, ""); err != nil {
-			failed = errors.Join(failed, err)
+			if failed = errors.Join(failed, err); errors.Is(err, errNotKept) {
+				break // the next one could not note that it has run
+			}
 		}
 	}
 	return failed
@@ -454,6 +459,7 @@ func (s service) run(ctx context.Context, id, question string) (bool, error) {
 	}
 	var p prepared
 	var answerID string
+	var before smart.Helper
 	ctx, one, end := s.running.begin(ctx)
 	defer end()
 	_, err = s.do(ctx, "run", kernel.Automatic, func(tx *kernel.Tx) error {
@@ -495,11 +501,20 @@ func (s service) run(ctx context.Context, id, question string) (bool, error) {
 			return err
 		}
 		answerID = waiting.ID
-		return setHelper(tx, id, func(agreed *smart.Helper) { agreed.LastRun, agreed.LastAnswer = tx.Now().Unix(), answerID })
+		return setHelper(tx, id, func(agreed *smart.Helper) {
+			before = *agreed
+			agreed.LastRun, agreed.LastAnswer = tx.Now().Unix(), answerID
+		})
 	})
 	if err != nil || answerID == "" {
 		return false, err
 	}
-	_, err = s.request(ctx, c, p, answerID, nil)
-	return true, err
+	if sends, err := s.stands(ctx, c, p, answerID); err != nil || !sends {
+		return false, errors.Join(err, s.takeBack(ctx, p, answerID, before))
+	}
+	answer, err := s.request(ctx, c, p, answerID, nil)
+	if err == nil && answer.State == Failed && slices.Contains(neverSent, answer.Problem.Code) {
+		return false, errors.Join(s.takeBack(ctx, p, answerID, before), s.kept(ctx))
+	}
+	return true, errors.Join(err, s.kept(ctx))
 }

@@ -28,6 +28,11 @@ type Outside struct {
 	// Tell gives the member a notification about new findings. count is how many there are and first the
 	// worst of them. The same id is told once.
 	Tell func(ctx context.Context, id string, count int, first Fact) error
+	// Keep returns when everything is on the device, and an error when it is not or when the app may not
+	// go on by itself, because it was locked for example. A helper asks nobody before that: what it noted
+	// could be given up for what another window saves, and then it would ask again. Nil means that a commit
+	// is kept at once.
+	Keep func(ctx context.Context) error
 }
 
 // Asker reaches the AI service of the settings.

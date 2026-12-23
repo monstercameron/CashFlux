@@ -161,7 +161,8 @@ type API interface {
 
 	// RunDue does what is due by itself: it asks the helpers that are on, and tells the member about new
 	// findings. The app calls it when it is opened and once an hour. A helper runs once in its day, week
-	// or month, also with the app open twice, and not at all while the service cannot be asked.
+	// or month, also with the app open twice, and not at all while the service cannot be asked. It stays due
+	// then, and leaves no conversation.
 	RunDue(ctx context.Context) error
 	// AskWorkflow asks the question of a workflow that has just run, with its figures filled in. It asks
 	// nobody, and says so with false, while the helper of the workflow is not on or the service cannot

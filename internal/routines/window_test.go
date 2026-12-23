@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/keep"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
+	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/routines"
@@ -72,10 +73,31 @@ func (d *disk) Repair(context.Context, map[string]string, keep.Contents, []strin
 
 // computer has a clock, a device and the windows on it. Everything on it runs in the test's own goroutine.
 type computer struct {
-	disk   *disk
-	now    time.Time
-	timers []*timer
-	taken  bool // whether a window is at its own work
+	disk    *disk
+	now     time.Time
+	timers  []*timer
+	taken   map[string]bool // what a window is at work on
+	service *service
+}
+
+// service is the AI service that the windows can reach.
+type service struct {
+	state   assistant.ServiceState
+	address string
+	asked   int
+	during  func() // happens while the answer is on its way
+}
+
+func (s *service) Connection(context.Context) (assistant.Connection, error) {
+	return assistant.Connection{State: s.state, Name: "AI", Address: s.address, Model: "small", Price: &assistant.Price{In: 1, Out: 1}}, nil
+}
+
+func (s *service) Ask(context.Context, assistant.Request, func(string)) (assistant.Reply, error) {
+	s.asked++
+	if s.during != nil {
+		s.during()
+	}
+	return assistant.Reply{Text: "All is well.", Counted: true, In: 1, Out: 1}, nil
 }
 
 type timer struct {
@@ -87,7 +109,7 @@ type timer struct {
 var evening = time.Date(2026, 3, 9, 21, 0, 0, 0, time.FixedZone("here", -5*60*60))
 
 func newComputer() *computer {
-	return &computer{disk: &disk{values: map[string]string{}}, now: evening}
+	return &computer{disk: &disk{values: map[string]string{}}, now: evening, taken: map[string]bool{}, service: &service{state: assistant.Ready, address: "https://ai.example/v1"}}
 }
 
 func (c *computer) after(wait time.Duration, do func()) func() {
@@ -134,6 +156,17 @@ type window struct {
 	unsynced bool
 	asked    int // how often
 	wait     time.Duration
+	noted    func() // happens once, after a helper noted that it asks and before that is on the device
+	errand   func() // happens once, while the app is at its own work
+}
+
+// keep is routines.Routines.Keep, with what the test does before it.
+func (w *window) keep(ctx context.Context) error {
+	if noted := w.noted; noted != nil && len(w.app.Conversations()) > 0 {
+		w.noted = nil
+		noted()
+	}
+	return w.own.Keep(ctx)
 }
 
 // window opens the app on the computer.
@@ -159,16 +192,22 @@ func (c *computer) closed(t *testing.T) *window {
 	w.own = routines.New(routines.Options{
 		Saving: w.keeper, Locked: func() bool { return w.locked },
 		Translate: func(key string, args ...any) string { return words.T(i18n.English, key, args...) },
-		Errands:   func(ctx context.Context) error { return apphost.Automations(w.app, w.host).DoErrands(ctx) },
-		Alone: func(_ context.Context, do func()) error {
+		Errands: func(ctx context.Context) error {
+			if errand := w.errand; errand != nil {
+				w.errand = nil
+				errand()
+			}
+			return apphost.Automations(w.app, w.host).DoErrands(ctx)
+		},
+		Alone: func(_ context.Context, name string, do func()) error {
 			if w.alone != nil {
 				return w.alone
 			}
-			if c.taken {
+			if c.taken[name] {
 				t.Error("two windows are at work at once")
 			}
-			c.taken = true
-			defer func() { c.taken = false }()
+			c.taken[name] = true
+			defer func() { c.taken[name] = false }()
 			do()
 			return nil
 		},
@@ -180,7 +219,7 @@ func (c *computer) closed(t *testing.T) *window {
 	observers := []kernel.Observer{w.keeper, w.own}
 	w.home = device.New(app, device.Options{Drawer: place, Observers: observers})
 	w.copies.home = w.home
-	w.host, err = apphost.New(app, apphost.Options{Observers: observers, Settings: w.home})
+	w.host, err = apphost.New(app, apphost.Options{Observers: observers, Settings: w.home, Asker: c.service, Keep: w.keep})
 	ok(t, err)
 	return w
 }

@@ -101,7 +101,7 @@ func run() error {
 		own = routines.New(routines.Options{
 			Saving: keeper, Locked: func() bool { return passcode.Locked() }, Translate: web.Translate, Log: state.Log(),
 			Errands: func(ctx context.Context) error { return errands(ctx) },
-			Alone:   func(ctx context.Context, do func()) error { return browserdisk.OneWindow(ctx, "cashflux:routines", do) },
+			Alone:   browserdisk.OneWindow,
 			Copies:  copies{&here}, // Unsynced comes with sync (#750)
 			Raised:  notifyOutside(&here, web.Translate),
 		})
@@ -118,14 +118,18 @@ func run() error {
 	devices.Observers = observers
 	here = device.New(state, devices)
 	service.Follow(here) // before anything else is made, so that nothing can ask while no answer says "off"
-	host, err := apphost.New(state, apphost.Options{
+	hosted := apphost.Options{
 		Observers: observers,
 		Files:     files,
 		Save:      save,
 		Settings:  here,
 		Device:    device.NewPeople(devices.Drawer),
 		Asker:     service,
-	})
+	}
+	if own != nil {
+		hosted.Keep = own.Keep
+	}
+	host, err := apphost.New(state, hosted)
 	if err != nil {
 		return err
 	}

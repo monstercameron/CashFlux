@@ -65,6 +65,8 @@ type Options struct {
 FileReaderdocuments.Reader
 // Asker reaches the AI service of the settings for the assistant. Nil is none.
 Askerassistant.Asker
+// Keep is assistant.Outside.Keep.
+Keepfunc(ctx context.Context) error
 // Device is where PINs and the person using the app are kept. Without one they are forgotten when
 // the app ends.
 Devicehousehold.Device

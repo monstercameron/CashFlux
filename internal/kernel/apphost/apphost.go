@@ -115,6 +115,8 @@ type Options struct {
 	FileReader documents.Reader
 	// Asker reaches the AI service of the settings for the assistant. Nil is none.
 	Asker assistant.Asker
+	// Keep is assistant.Outside.Keep.
+	Keep func(ctx context.Context) error
 	// Device is where PINs and the person using the app are kept. Without one they are forgotten when
 	// the app ends.
 	Device household.Device
@@ -158,6 +160,8 @@ func New(app *appstate.App, options Options) (*Host, error) {
 	if options.Settings != nil {
 		options.Settings.Guard(replacing(k, app.Log(), device))
 	}
+	asks := assistantOutside(k, options.Asker)
+	asks.Keep = options.Keep
 	*host = Host{
 		Kernel:        k,
 		Accounts:      accounts.New(k),
@@ -166,7 +170,7 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		Allocation:    allocation.New(k),
 		OldAllocation: allocation.NewOld(k),
 		Artifacts:     artifacts.New(k),
-		Assistant:     assistant.NewWith(k, assistantOutside(k, options.Asker)),
+		Assistant:     assistant.NewWith(k, asks),
 		Budgets:       budgets.New(k),
 		Categories:    categories.New(k),
 		Credit:        credit.New(k),

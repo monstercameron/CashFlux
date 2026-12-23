@@ -286,7 +286,8 @@ SetDigest(ctx context.Context, often Often) (kernel.Receipt, error)
 
 // RunDue does what is due by itself: it asks the helpers that are on, and tells the member about new
 // findings. The app calls it when it is opened and once an hour. A helper runs once in its day, week
-// or month, also with the app open twice, and not at all while the service cannot be asked.
+// or month, also with the app open twice, and not at all while the service cannot be asked. It stays due
+// then, and leaves no conversation.
 RunDue(ctx context.Context) error
 // AskWorkflow asks the question of a workflow that has just run, with its figures filled in. It asks
 // nobody, and says so with false, while the helper of the workflow is not on or the service cannot
@@ -541,6 +542,11 @@ Makefunc(ctx context.Context, change Planned) error
 // Tell gives the member a notification about new findings. count is how many there are and first the
 // worst of them. The same id is told once.
 Tellfunc(ctx context.Context, id string, count int, first Fact) error
+// Keep returns when everything is on the device, and an error when it is not or when the app may not
+// go on by itself, because it was locked for example. A helper asks nobody before that: what it noted
+// could be given up for what another window saves, and then it would ask again. Nil means that a commit
+// is kept at once.
+Keepfunc(ctx context.Context) error
 }
 type Owner string
 type Page struct {

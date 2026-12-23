@@ -89,8 +89,10 @@ type home struct {
 	made    []Planned
 	refuse  error
 	told    []string
-	afford  func(money.Money, time.Time) Afforded
-	health  Health
+	// keep happens when a helper wants everything on the device.
+	keep   func() error
+	afford func(money.Money, time.Time) Afforded
+	health Health
 }
 
 func household(t *testing.T, options ...func(*kernel.Config)) *home {
@@ -119,6 +121,12 @@ func household(t *testing.T, options ...func(*kernel.Config)) *home {
 		Tell: func(_ context.Context, id string, count int, first Fact) error {
 			h.told = append(h.told, id)
 			return nil
+		},
+		Keep: func(context.Context) error {
+			if h.keep == nil {
+				return nil
+			}
+			return h.keep()
 		},
 	})
 	kerneltest.Seed(t, h.Fixture, kernel.Accounts, account("chk", "Everyday", domain.TypeChecking, usd(500000)),
