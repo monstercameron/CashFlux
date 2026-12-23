@@ -7,14 +7,13 @@
 package main
 
 import (
+	"context"
 	"os"
 
 	"github.com/monstercameron/CashFlux/internal/aiservice"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/artifactstore"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/device"
-	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
@@ -60,8 +59,8 @@ func run() error {
 	}}).Mount("#app")
 }
 
-// addExamples adds what the sample household lacks, so that every page has something to show. They
-// are part of the example and nobody's changes, so they go past the kernel, which would record them.
+// addExamples adds what the sample household lacks, so that every page has something to show: four
+// weeks of changes by its two adults, and three events.
 func addExamples(state *appstate.App) error {
 	if startsEmpty() {
 		return nil
@@ -70,16 +69,5 @@ func addExamples(state *appstate.App) error {
 	if err := state.SetKV("cashflux:sampleActive", "1"); err != nil {
 		return err
 	}
-	now := state.ClockNow()
-	today := dateutil.CalendarDayUTC(now)
-	for _, event := range []domain.Event{
-		{ID: "example-kitchen", Name: "New kitchen", Start: today.AddDate(0, 0, -20), Note: "Cabinets first, then the floor", CreatedAt: now},
-		{ID: "example-trip", Name: "Portugal trip", Start: today.AddDate(0, -2, 0), End: today.AddDate(0, -2, 9), CreatedAt: now},
-		{ID: "example-wedding", Name: "Wedding", Start: today.AddDate(0, 3, 0), End: today.AddDate(0, 3, 1), CreatedAt: now},
-	} {
-		if err := state.Store().PutEvent(event); err != nil {
-			return err
-		}
-	}
-	return nil
+	return apphost.AddSampleHistory(context.Background(), state)
 }

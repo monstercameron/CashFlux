@@ -1,6 +1,7 @@
 The exported API of internal/kernel/apphost. Written by: go run ./tools/kernelgate -update
 
 func Acting(app *appstate.App, device household.Device) kernel.Actor
+func AddSampleHistory(ctx context.Context, app *appstate.App) error
 func Automations(app *appstate.App, host *Host) appstate.Automations
 func New(app *appstate.App, options Options) (*Host, error)
 type Host struct {
