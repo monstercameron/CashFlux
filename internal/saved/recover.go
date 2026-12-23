@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/atrest"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
@@ -61,12 +62,23 @@ func (s Snapshot) checkpoint(raw string) ([]byte, *appstate.ParsedDataset, error
 // head's base hash; new nodes additionally chain generations and logical cursors. Unusable branches
 // remain in the recovery copy.
 //
+// What a newer version wrote is not repaired, and an older backup never takes its place: then the error
+// is both ErrNoCheckpoint and store.ErrNewer.
+//
 // The parsed form is only there for an unchanged checkpoint. Any replay clears it, so that nobody
 // loads the journal's base by accident.
 func (s Snapshot) Recover() (string, *appstate.ParsedDataset, bool, error) {
 	checkpoint := s.Values[DatasetKey]
 	data, parsed, err := s.checkpoint(checkpoint)
 	repair := s.Errors[DatasetKey] != nil || s.Errors[GenerationKey] != nil
+	for _, unread := range s.Errors {
+		if errors.Is(unread, atrest.ErrNewer) {
+			err = fmt.Errorf("%w: %w", store.ErrNewer, unread)
+		}
+	}
+	if errors.Is(err, store.ErrNewer) {
+		return "", nil, false, fmt.Errorf("%w: %w", ErrNoCheckpoint, err)
+	}
 	if err != nil || s.Errors[DatasetKey] != nil {
 		var backup Backup
 		if s.Errors[BackupKey] != nil || json.Unmarshal([]byte(s.Values[BackupKey]), &backup) != nil || backup.Workspace != s.Workspace || backup.Owner != s.Values[OwnerKey] {
@@ -75,13 +87,16 @@ func (s Snapshot) Recover() (string, *appstate.ParsedDataset, bool, error) {
 		checkpoint = backup.Checkpoint
 		data, parsed, err = s.checkpoint(checkpoint)
 		if err != nil {
-			return "", nil, false, fmt.Errorf("%w: %v", ErrNoCheckpoint, err)
+			return "", nil, false, fmt.Errorf("%w: %w", ErrNoCheckpoint, err)
 		}
 		repair = true
 	}
 	var head Head
 	baseDataset := string(data)
 	headRaw := s.Values[HeadKey]
+	if newerHead(headRaw) {
+		return "", nil, false, fmt.Errorf("%w: read the journal: %w", ErrNoCheckpoint, store.ErrNewer)
+	}
 	if s.Errors[HeadKey] != nil || (headRaw != "" && json.Unmarshal([]byte(headRaw), &head) != nil) {
 		headRaw, head = "", Head{}
 		repair = true
@@ -183,6 +198,15 @@ func (s Snapshot) Recover() (string, *appstate.ParsedDataset, bool, error) {
 		claimed[key] = true
 	}
 	return string(data), parsed, repair || s.HasUnclaimed(claimed), nil
+}
+
+// newerHead reports whether a newer version wrote the head of the journal. That one may have changed the
+// form of a field, so the version is read by itself: otherwise the head would pass for a damaged one.
+func newerHead(raw string) bool {
+	var head struct {
+		Version int `json:"version"`
+	}
+	return json.Unmarshal([]byte(raw), &head) == nil && head.Version > 1
 }
 
 func (s Snapshot) nodes(head Head) ([]Node, map[string]bool, bool) {

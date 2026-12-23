@@ -243,6 +243,13 @@ func TestDecodeStoredDistinguishesLegacyJSONAndEnvelope(t *testing.T) {
 	if _, err := DecodeStored(badEnvelope); !errors.Is(err, ErrInvalidEnvelope) {
 		t.Fatalf("malformed envelope err = %v, want ErrInvalidEnvelope", err)
 	}
+	if _, err := DecodeStored(badEnvelope); errors.Is(err, ErrNewer) {
+		t.Fatal("a damaged envelope counts as written by a newer version")
+	}
+	later := []byte(`{"format":"cashflux-atrest","version":2,"nonce":"in another form"}`)
+	if _, err := DecodeStored(later); !errors.Is(err, ErrNewer) || !errors.Is(err, ErrInvalidEnvelope) {
+		t.Fatalf("an envelope of a newer version: %v, want ErrNewer and ErrInvalidEnvelope", err)
+	}
 }
 
 func cloneEnvelope(e Envelope) Envelope {

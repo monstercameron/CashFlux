@@ -26,6 +26,8 @@ type Options struct {
 	Saving settings.Saving
 	// Status is how it is going at the moment.
 	Status rx.Getter[settings.SavingStatus]
+	// Reload loads the page again. Without it the message only says to do so.
+	Reload func()
 }
 
 // Frame returns frame with the message above every page. While the household cannot be opened, the
@@ -40,6 +42,9 @@ func Frame(o Options, frame router.LayoutFunc) router.LayoutFunc {
 				case settings.SavingFails:
 					return s.failing(ctx)
 				case settings.SavingStopped:
+					if now.trouble != "" {
+						return s.over(ctx, now.trouble)
+					}
 					return s.stopped(ctx)
 				case settings.SavingUnopened:
 					return s.unopened(ctx, now.trouble)
@@ -54,14 +59,14 @@ func Frame(o Options, frame router.LayoutFunc) router.LayoutFunc {
 // shown is what a message is about. While it stays the same, only its text changes.
 type shown struct {
 	state   settings.SavingState
-	trouble settings.Trouble // when nothing could be opened, because it decides what can be done
+	trouble settings.Trouble // unless it fails for now, because it decides what can be done
 }
 
 func show(status settings.SavingStatus) shown {
-	if status.State == settings.SavingUnopened {
-		return shown{status.State, status.Trouble}
+	if status.State == settings.SavingFails {
+		return shown{state: status.State}
 	}
-	return shown{state: status.State}
+	return shown{status.State, status.Trouble}
 }
 
 type saving struct {
@@ -129,12 +134,51 @@ func (s *saving) stopped(ctx context.Context) h.Node {
 	)
 }
 
+// over says that this version cannot save the household any more, since something has changed while the
+// window was open.
+func (s *saving) over(ctx context.Context, trouble settings.Trouble) h.Node {
+	about, actions := never(trouble), s.reload(trouble)
+	return design.Notice(ctx, widgets.AlertOpts{
+		Common: kit.Common{ID: "saving"}, Tone: widgets.ToneWarning, Live: true, Title: kit.Msg(about),
+		Text: kit.Fn(func(t *rx.Track) string {
+			if now := s.Status(t); now.Unsaved == 0 || now.Copied {
+				return i18n.T(ctx, about+".text")
+			}
+			return s.changes(ctx, t, about+".unsaved")
+		}),
+		Actions: append(actions, s.action("copy", "web.saving.stopped.copy", kit.Secondary, s.copy)),
+	})
+}
+
+// never returns the wording for a household that this version cannot save.
+func never(trouble settings.Trouble) string {
+	if trouble == settings.TroubleServer {
+		return "web.saving.server"
+	}
+	return "web.saving.newer"
+}
+
+// reload is the button that brings the newest CashFlux, where that helps and the page can be loaded again.
+func (s *saving) reload(trouble settings.Trouble) []widgets.Action {
+	if s.Reload == nil || trouble != settings.TroubleNewer {
+		return nil
+	}
+	return []widgets.Action{{ID: "reload", Label: kit.Msg("web.saving.reload"), Variant: kit.Primary, OnClick: s.Reload}}
+}
+
 func (s *saving) changes(ctx context.Context, t *rx.Track, key string) string {
 	n := s.Status(t).Unsaved
 	return i18n.Plural(ctx, key, float64(n), i18n.Int("count", n))
 }
 
 func (s *saving) unopened(ctx context.Context, trouble settings.Trouble) h.Node {
+	if trouble == settings.TroubleNewer || trouble == settings.TroubleServer {
+		about := never(trouble)
+		return design.Notice(ctx, widgets.AlertOpts{
+			Common: kit.Common{ID: "saving"}, Tone: widgets.ToneWarning, Live: true, Title: kit.Msg(about), Text: kit.Msg(about + ".text"),
+			Actions: append(s.reload(trouble), s.action("file", "web.saving.newer.file", kit.Secondary, s.rescue)),
+		})
+	}
 	why, actions := "web.saving.unopened.unread", []widgets.Action{s.action("try", "web.saving.try", kit.Primary, s.try)}
 	switch trouble {
 	case settings.TroubleDamaged:
@@ -142,6 +186,9 @@ func (s *saving) unopened(ctx context.Context, trouble settings.Trouble) h.Node 
 		again := s.action("new", "web.saving.unopened.new", kit.Secondary, s.startOver)
 		again.OnClick = func() { s.asking.Set(true) }
 		actions = append(actions, s.action("file", "web.saving.unopened.file", kit.Secondary, s.rescue), again)
+	case settings.TroubleUnusable:
+		why = "web.saving.unopened.unusable"
+		actions = append(actions, s.action("file", "web.saving.newer.file", kit.Secondary, s.rescue))
 	case settings.TroubleLocked, settings.TroublePasscode:
 		why = "web.saving.unopened.locked"
 	}

@@ -47,6 +47,11 @@ func (Disk) Read(ctx context.Context, names, prefixes []string) (keep.Contents, 
 	if err != nil {
 		return keep.Contents{}, named(err)
 	}
+	for name, err := range snapshot.Errors {
+		if errors.Is(err, atrest.ErrNewer) {
+			snapshot.Errors[name] = errors.Join(keep.ErrNewer, err)
+		}
+	}
 	return keep.Contents{Values: snapshot.Values, Errors: snapshot.Errors, Stored: snapshot.EncodedRecord, Source: snapshot}, nil
 }
 
@@ -69,6 +74,9 @@ func (Disk) Repair(ctx context.Context, values map[string]string, read keep.Cont
 	browserstore.SetSecureSnapshotBatchContext(ctx, values, snapshot, same, func(err error) { done <- err })
 	return named(<-done)
 }
+
+// Reload loads the page again, which brings the newest CashFlux.
+func Reload() { js.Global().Get("location").Call("reload") }
 
 // look is how often the app looks for changes that no command has made.
 const look = 10 * time.Second

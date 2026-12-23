@@ -21,6 +21,9 @@ const (
 var (
 	// ErrInvalidEnvelope indicates malformed or unsupported envelope data.
 	ErrInvalidEnvelope = errors.New("atrest: invalid envelope")
+	// ErrNewer indicates an envelope that a newer version of CashFlux wrote. It
+	// comes with ErrInvalidEnvelope.
+	ErrNewer = errors.New("atrest: written by a newer version of CashFlux")
 	// ErrKeyMismatch indicates the envelope names a different workspace key.
 	ErrKeyMismatch = errors.New("atrest: key identity mismatch")
 	// ErrInvalidStoredValue indicates bytes that are neither a valid envelope
@@ -119,6 +122,9 @@ func (e Envelope) validate() error {
 	if e.Format != EnvelopeFormat {
 		return fmt.Errorf("%w: format is %q", ErrInvalidEnvelope, e.Format)
 	}
+	if e.Version > EnvelopeVersion {
+		return fmt.Errorf("%w: %w: version %d", ErrInvalidEnvelope, ErrNewer, e.Version)
+	}
 	if e.Version != EnvelopeVersion {
 		return fmt.Errorf("%w: unsupported version %d", ErrInvalidEnvelope, e.Version)
 	}
@@ -163,7 +169,8 @@ func DecodeStored(raw []byte) (StoredValue, error) {
 		return StoredValue{}, fmt.Errorf("%w: bytes are not valid JSON", ErrInvalidStoredValue)
 	}
 	var marker struct {
-		Format string `json:"format"`
+		Format  string `json:"format"`
+		Version int    `json:"version"`
 	}
 	if err := json.Unmarshal(raw, &marker); err != nil {
 		return StoredValue{}, fmt.Errorf("%w: inspect JSON: %w", ErrInvalidStoredValue, err)
@@ -173,6 +180,9 @@ func DecodeStored(raw []byte) (StoredValue, error) {
 	}
 	var e Envelope
 	if err := json.Unmarshal(raw, &e); err != nil {
+		if marker.Version > EnvelopeVersion {
+			err = errors.Join(ErrNewer, err) // it may have changed the form of any other field
+		}
 		return StoredValue{}, fmt.Errorf("%w: decode envelope: %w", ErrInvalidEnvelope, err)
 	}
 	if err := e.validate(); err != nil {

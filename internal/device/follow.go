@@ -5,6 +5,7 @@ package device
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/artifacts"
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -61,60 +63,88 @@ func (d *Device) show(ctx context.Context, dataset []byte) error {
 
 // Follow takes over what another window has saved, record by record, so that pages, forms and undo keep
 // what has not changed. With changes that are not saved it does nothing and returns ErrUnsaved.
-func (d *Device) Follow(ctx context.Context, dataset []byte) error {
+//
+// Two windows that are open at midnight both book what is due. So when all that is not saved is work
+// that the app does by itself, that is given up, and Follow returns true: the work has to be done again
+// on what the other window saved.
+func (d *Device) Follow(ctx context.Context, dataset []byte) (bool, error) {
 	d.mu.Lock()
-	changes, err := d.follow(ctx, dataset)
+	changes, again, err := d.follow(ctx, dataset)
 	d.mu.Unlock()
 	if err != nil || len(changes) == 0 {
-		return err
+		return again, err
 	}
 	receipt := kernel.Receipt{Command: CommandFollow, At: d.app.ClockNow(), Whole: true}
 	for _, c := range changes {
 		receipt.Changes = append(receipt.Changes, kernel.Change{Table: c.Table, ID: c.ID, Before: c.Before, After: c.After})
 	}
 	d.tell(ctx, receipt)
-	return nil
+	return again, nil
 }
 
-func (d *Device) follow(ctx context.Context, dataset []byte) ([]store.RecordChange, error) {
+func (d *Device) follow(ctx context.Context, dataset []byte) ([]store.RecordChange, bool, error) {
 	ds := store.EmptyDataset()
 	if dataset != nil {
 		var err error
 		if ds, err = store.Import(dataset); err != nil {
-			return nil, fmt.Errorf("read the household: %w", err)
+			return nil, false, fmt.Errorf("read the household: %w", err)
 		}
 		ds.Settings.OpenAIKey = d.app.Settings().OpenAIKey // it is never saved with the household
 	}
 	next, err := store.NewMemory()
 	if err != nil {
-		return nil, fmt.Errorf("read the household: %w", err)
+		return nil, false, fmt.Errorf("read the household: %w", err)
 	}
 	defer func() { _ = next.Close() }()
 	if err := next.Load(ds); err != nil {
-		return nil, fmt.Errorf("read the household: %w", err)
+		return nil, false, fmt.Errorf("read the household: %w", err)
 	}
 	here := d.app.Store()
 	changes, err := difference(ctx, here, next)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	through, err := here.ChangeCursor()
 	if err != nil {
-		return nil, fmt.Errorf("follow the other window: %w", err)
+		return nil, false, fmt.Errorf("follow the other window: %w", err)
 	}
-	if through != d.savedThrough {
-		return nil, ErrUnsaved
+	again := through != d.savedThrough
+	if again && !d.onlyOwnWork(through) {
+		return nil, false, ErrUnsaved
 	}
 	// The store looks again in the same transaction.
-	through, err = here.CommitAt(ctx, d.savedThrough, changes)
+	through, err = here.CommitAt(ctx, through, changes)
 	switch {
 	case errors.Is(err, store.ErrStaleCommit):
-		return nil, ErrUnsaved
+		return nil, false, ErrUnsaved
 	case err != nil:
-		return nil, fmt.Errorf("follow the other window: %w", err)
+		return nil, false, fmt.Errorf("follow the other window: %w", err)
 	}
 	d.took(ctx, through)
-	return changes, nil
+	return changes, again, nil
+}
+
+// onlyOwnWork reports whether everything since the last save, up to through, was done by the app itself
+// and is found again when it looks what is due. The history says so for each command. What a rule or a
+// workflow did answers something that happened once, so it is not given up, and nor is anything that the
+// history does not know.
+func (d *Device) onlyOwnWork(through uint64) bool {
+	now, groups, err := d.app.Store().ChangeGroups(d.savedThrough)
+	if err != nil || now != through || len(groups) == 0 {
+		return false
+	}
+	return !slices.ContainsFunc(groups, func(g store.ChangeGroup) bool { return !g.Committed || !ownWork(g.Changes) })
+}
+
+func ownWork(changes []store.RecordChange) bool {
+	history := func(c store.RecordChange) bool { return c.Table == kernel.History.Table() }
+	at := slices.IndexFunc(changes, func(c store.RecordChange) bool { return history(c) && c.Before == nil && c.After != nil })
+	if at < 0 {
+		// Only shortening the history makes no entry in it.
+		return !slices.ContainsFunc(changes, func(c store.RecordChange) bool { return !history(c) })
+	}
+	var entry auditlog.Entry
+	return json.Unmarshal(changes[at].After, &entry) == nil && entry.Cause == "" && kernel.AccessOf(entry, kernel.Actor{}) == kernel.Automatic
 }
 
 // took notes that everything up to through is on the device, because it came from there.

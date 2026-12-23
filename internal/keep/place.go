@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/saved"
+	"github.com/monstercameron/CashFlux/internal/store"
 )
 
 // Why a household could not be opened. Nothing is written over it.
@@ -24,6 +25,9 @@ var (
 	ErrDamaged = errors.New("keep: the saved household is damaged")
 	// ErrClosed is what a Place returns for writing before the household was opened.
 	ErrClosed = errors.New("keep: the saved household is not open")
+	// ErrServer means that the household belongs to an account on a server. What this app saved would not
+	// be sent there, and the server's older state would replace it, so it does not save such a household.
+	ErrServer = errors.New("keep: the saved household is kept on a server")
 	// ErrPasscode means that an early version closed the household with a passcode that is needed first.
 	ErrPasscode = errors.New("keep: the saved household needs its passcode")
 )
@@ -67,13 +71,14 @@ func NewPlace(disk Disk, unlock func(raw string) (string, error)) *Place {
 	return &Place{disk: disk, unlock: unlock, others: make(map[string]string)}
 }
 
-// Open reads the household and lets this window write it from now on. What is damaged is repaired as
-// far as possible, and a copy of the original is kept.
+// Open reads the household. This window may write nothing until it shows the household and calls Take.
+// What is damaged is repaired as far as possible, and a copy of the original is kept.
 func (p *Place) Open(ctx context.Context) (Seen, error) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.open = false
 	for range 3 {
 		seen, found, err := p.look(ctx)
 		if err != nil {
@@ -88,15 +93,15 @@ func (p *Place) Open(ctx context.Context) (Seen, error) {
 				return Seen{}, fmt.Errorf("keep: repair the household: %w", err)
 			}
 		}
-		p.hold(seen)
 		return seen, nil
 	}
 	return Seen{}, fmt.Errorf("keep: open the household: %w", ErrChanged)
 }
 
-// StartOver lets this window write although the household cannot be read. A copy of everything that is
-// there is kept first. Only a person may decide this.
-func (p *Place) StartOver(ctx context.Context) error {
+// StartOver puts dataset in place of a household that cannot be read, and lets this window write from
+// now on. A copy of everything that was there is kept in the same transaction. Only a person may decide
+// this, and never for what a newer version has saved.
+func (p *Place) StartOver(ctx context.Context, dataset []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	p.mu.Lock()
@@ -105,7 +110,14 @@ func (p *Place) StartOver(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	seen, err := p.repair(ctx, Seen{Workspace: workspace}, found{contents: contents, snapshot: p.snapshot(workspace, contents)}, nil)
+	at := found{contents: contents, snapshot: p.snapshot(workspace, contents)}
+	if _, _, _, err := at.snapshot.Recover(); errors.Is(err, store.ErrNewer) || newer(contents) {
+		return fmt.Errorf("keep: start over: %w", ErrNewer)
+	}
+	if contents.Values[saved.OwnerKey] != "" {
+		return fmt.Errorf("keep: start over: %w", ErrServer)
+	}
+	seen, err := p.repair(ctx, Seen{Workspace: workspace}, at, dataset)
 	if err != nil {
 		return fmt.Errorf("keep: start over: %w", err)
 	}
@@ -155,6 +167,9 @@ func (p *Place) Look(ctx context.Context) (Seen, bool, error) {
 		return Seen{}, false, nil
 	}
 	seen, _, err := p.look(ctx)
+	if errors.Is(err, ErrNewer) || errors.Is(err, ErrServer) {
+		p.open = false // not even a setting is written beside it
+	}
 	return seen, err == nil, err
 }
 
@@ -197,7 +212,12 @@ func (p *Place) look(ctx context.Context) (Seen, found, error) {
 				seen.journal = append(seen.journal, name)
 			}
 		}
-		if backup && nothing(at.snapshot) {
+		switch {
+		case newer(contents):
+			return Seen{}, found{}, ErrNewer
+		case contents.Values[saved.OwnerKey] != "":
+			return Seen{}, found{}, ErrServer
+		case backup && nothing(at.snapshot):
 			return seen, at, nil
 		}
 		if err := p.closed(contents.Values[saved.DatasetKey]); err != nil {
@@ -205,6 +225,8 @@ func (p *Place) look(ctx context.Context) (Seen, found, error) {
 		}
 		dataset, _, repair, err := at.snapshot.Recover()
 		switch {
+		case errors.Is(err, store.ErrNewer):
+			return Seen{}, found{}, fmt.Errorf("%w: %w", ErrNewer, err)
 		case (err != nil || repair) && !backup:
 			continue
 		case errors.Is(err, saved.ErrNoCheckpoint):
@@ -216,6 +238,16 @@ func (p *Place) look(ctx context.Context) (Seen, found, error) {
 		return seen, at, nil
 	}
 	return Seen{}, found{}, ErrDamaged // not reached: the second round returns
+}
+
+// newer reports whether a newer version wrote one of the records that belong to the household.
+func newer(c Contents) bool {
+	for _, err := range c.Errors {
+		if errors.Is(err, ErrNewer) {
+			return true
+		}
+	}
+	return false
 }
 
 // closed returns why a household with the passcode encryption of early versions cannot be read. It is

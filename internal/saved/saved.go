@@ -87,7 +87,10 @@ func Dataset(raw []byte) ([]byte, bool, error) {
 	// ceiling and remain safe to unwrap: the inner Dataset is independently
 	// migrated by store.Import. A larger ceiling still means this build may be
 	// too old to understand the journal and must fail closed.
-	if header.Version != 1 || header.Schema <= 0 || header.Schema > store.SchemaVersion+1 || len(header.Dataset) == 0 {
+	if header.Version > 1 || header.Schema > store.SchemaVersion+1 {
+		return nil, true, fmt.Errorf("read dataset checkpoint: %w", store.ErrNewer)
+	}
+	if header.Version != 1 || header.Schema <= 0 || len(header.Dataset) == 0 {
 		return nil, true, fmt.Errorf("unsupported record checkpoint")
 	}
 	return header.Dataset, true, nil

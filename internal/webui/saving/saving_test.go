@@ -89,16 +89,18 @@ type screen struct {
 	*webuitest.Screen
 	*keeper
 	browser *device.Mock
+	loaded  int // how often the page was loaded again
 }
 
 func open(t *testing.T, status settings.SavingStatus) *screen {
 	t.Helper()
 	k, browser := &keeper{status: rx.New(status)}, &device.Mock{}
-	frame := saving.Frame(saving.Options{Saving: k, Status: k.status.Get}, func(_ context.Context, _ *router.Context, outlet h.Node) h.Node { return outlet })
-	s := webuitest.New(t).Open(t, "/t", "/t", func(ctx context.Context, rc *router.Context) h.Node {
+	out := &screen{keeper: k, browser: browser}
+	frame := saving.Frame(saving.Options{Saving: k, Status: k.status.Get, Reload: func() { out.loaded++ }}, func(_ context.Context, _ *router.Context, outlet h.Node) h.Node { return outlet })
+	out.Screen = webuitest.New(t).Open(t, "/t", "/t", func(ctx context.Context, rc *router.Context) h.Node {
 		return frame(device.WithMock(ctx, browser), rc, h.P(h.T("The page")))
 	}, saving.Copy)
-	return &screen{Screen: s, keeper: k, browser: browser}
+	return out
 }
 
 func (s *screen) says(t *testing.T, want string) {
@@ -201,6 +203,62 @@ func TestTheHouseholdCannotBeOpened(t *testing.T) {
 			s.waits(t, "try")
 		})
 	}
+}
+
+// The household was read, so asking the device again is not all that is offered.
+func TestAHouseholdThatThisVersionCannotShow(t *testing.T) {
+	s := open(t, settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleUnusable})
+	s.says(t, "handed everything out, but CashFlux could not open it")
+	s.Press("button", "Download what is saved")
+	s.waits(t, "rescue")
+	s.Press("button", "Try again")
+	s.waits(t, "try")
+	if text := s.Text(); strings.Contains(text, "Start a new household") || strings.Contains(text, "damaged") {
+		t.Errorf("it says %q", text)
+	}
+}
+
+func TestANewerCashFluxHasSaved(t *testing.T) {
+	for state, copied := range map[settings.SavingState]string{settings.SavingUnopened: "rescue", settings.SavingStopped: "copied"} {
+		t.Run(copied, func(t *testing.T) {
+			s := open(t, settings.SavingStatus{State: state, Trouble: settings.TroubleNewer, Copied: true})
+			s.says(t, "A newer CashFlux has saved this household")
+			s.says(t, "Reload this page")
+			if text := s.Text(); strings.Contains(text, "Start a new household") || strings.Contains(text, "damaged") || strings.Contains(text, "Open what is saved") ||
+				strings.Contains(text, "The page") != (state == settings.SavingStopped) {
+				t.Errorf("it says %q", text)
+			}
+			if state == settings.SavingUnopened {
+				s.Press("button", "Download what is saved")
+			} else {
+				s.Press("button", "Download a copy of this window")
+			}
+			s.waits(t, copied)
+			s.Press("button", "Reload")
+			s.WaitFor("the page to load again", func() bool { return s.loaded == 1 })
+		})
+	}
+	s := open(t, settings.SavingStatus{State: settings.SavingStopped, Trouble: settings.TroubleNewer, Unsaved: 2})
+	s.says(t, "2 changes in this window are not saved, because this version is too old")
+	s.Press("button", "Download a copy of this window")
+	s.says(t, "Nothing was deleted or changed.")
+}
+
+func TestAHouseholdOnAServer(t *testing.T) {
+	s := open(t, settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleServer, Copied: true})
+	s.says(t, "This household is kept on a server")
+	s.says(t, "This version of CashFlux cannot save there yet.")
+	if text := s.Text(); strings.Contains(text, "The page") || strings.Contains(text, "Reload") || strings.Contains(text, "Start a new household") || strings.Contains(text, "damaged") {
+		t.Errorf("it says %q", text)
+	}
+	s.Press("button", "Download what is saved")
+	s.waits(t, "rescue")
+
+	s = open(t, settings.SavingStatus{State: settings.SavingStopped, Trouble: settings.TroubleServer, Unsaved: 1})
+	s.says(t, "1 change in this window is not saved, because this version of CashFlux cannot save on a server yet.")
+	s.says(t, "The page")
+	s.Press("button", "Download a copy of this window")
+	s.waits(t, "copied")
 }
 
 func TestADamagedHousehold(t *testing.T) {

@@ -6,6 +6,7 @@ package app
 
 import (
 	"errors"
+	"maps"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
@@ -87,6 +88,49 @@ func TestTheNewAppAndThisOneShareAHousehold(t *testing.T) {
 	if now := jrnlRead(t); now.Values[datasetStoreKey] != before.Values[datasetStoreKey] {
 		t.Fatal("the new app wrote over the other window")
 	}
+}
+
+// This app adds only a change to its journal and leaves the checkpoint as it is. A window of the new app
+// notices: with a change of its own it stops, and without one it follows.
+func TestTheNewAppNoticesAJournalThatGrew(t *testing.T) {
+	f := jrnlFixture(t)
+	busy, stops := newAppWindow(t)
+	idle, follows := newAppWindow(t)
+	before := jrnlRead(t)
+
+	row := f.row
+	row.Desc = "One more line in the journal"
+	if err := f.app.PutTransaction(row); err != nil {
+		t.Fatal(err)
+	}
+	if err := enc31Wait(t, func(done func(error)) {
+		f.app.RequestDurable(func(result appstate.DurableResult) { done(result.Err) })
+	}); err != nil {
+		t.Fatal(err)
+	}
+	after := jrnlRead(t)
+	if after.Values[datasetStoreKey] != before.Values[datasetStoreKey] {
+		t.Fatal("it wrote a checkpoint, so this shows nothing about the journal")
+	}
+	if after.Values[datasetHeadKey] == before.Values[datasetHeadKey] || after.Values[datasetGenKey] == before.Values[datasetGenKey] {
+		t.Error("a save into the journal leaves the head or the generation as it was")
+	}
+
+	mine := f.row
+	mine.Desc = "Too late"
+	if err := busy.PutTransaction(mine); err != nil {
+		t.Fatal(err)
+	}
+	if err := stops.Save(t.Context()); !errors.Is(err, keep.ErrUnsaved) || stops.Status().State != settings.SavingStopped {
+		t.Errorf("Save = %v, Status = %+v", err, stops.Status())
+	}
+	if now := jrnlRead(t); !maps.Equal(now.Values, after.Values) {
+		t.Fatal("the new app wrote over a journal that it had not seen")
+	}
+	if err := follows.Elsewhere(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	jrnlAssertRow(t, idle, row.ID, row.Desc)
 }
 
 // A household that cannot be read stays as it is until the person decides, and the original is kept.

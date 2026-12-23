@@ -32,6 +32,20 @@ const (
 // What is saved is released from the store's journal of changes. Whoever reads the journal later from
 // an earlier place gets store.ErrCaptureExpired and has to read everything.
 func (d *Device) Save(ctx context.Context) (bool, error) {
+	return d.keep(ctx, false, func(dataset []byte) error { return d.save(map[string]string{datasetKey: string(dataset)}) })
+}
+
+// Hand gives write the open household, whether or not it has changed. When write returns no error, the
+// household counts as saved.
+func (d *Device) Hand(ctx context.Context, write func(dataset []byte) error) error {
+	if write == nil {
+		return errors.New("device: nobody takes the household")
+	}
+	_, err := d.keep(ctx, true, write)
+	return err
+}
+
+func (d *Device) keep(ctx context.Context, anyway bool, write func(dataset []byte) error) (bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -43,7 +57,7 @@ func (d *Device) Save(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("save the household: %w", err)
 	}
-	if through == d.savedThrough {
+	if through == d.savedThrough && !anyway {
 		return false, nil
 	}
 	ds, err := d.open()
@@ -54,7 +68,7 @@ func (d *Device) Save(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("save the household: %w", err)
 	}
-	if err := d.save(map[string]string{datasetKey: string(raw)}); err != nil {
+	if err := write(raw); err != nil {
 		return false, err
 	}
 	d.release(ctx, through)

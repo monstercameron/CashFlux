@@ -20,7 +20,8 @@ type Saving interface {
 	// Rescue returns everything the device holds of a household that cannot be opened. The file is for
 	// repairing, not for opening.
 	Rescue(ctx context.Context) (File, error)
-	// StartOver saves what this window shows from now on. What could not be opened stays on the device.
+	// StartOver saves what this window shows, now and from now on. It is only there for TroubleDamaged,
+	// and what could not be opened stays on the device.
 	StartOver(ctx context.Context) error
 }
 
@@ -32,7 +33,8 @@ const (
 	SavingQuiet SavingState = iota
 	// SavingFails means that it does not work at the moment. It is tried again and again.
 	SavingFails
-	// SavingStopped means that another window has saved something else, and this one holds changes.
+	// SavingStopped means that another window has saved something else, and this one holds changes or
+	// cannot read it.
 	SavingStopped
 	// SavingUnopened means that the household on the device cannot be opened. Nothing is saved.
 	SavingUnopened
@@ -56,12 +58,20 @@ const (
 	TroubleUnread Trouble = "unread"
 	// TroubleDamaged means that neither the household nor its backup can be read.
 	TroubleDamaged Trouble = "damaged"
+	// TroubleNewer means that a newer CashFlux saved the household. This one must not write it, and
+	// reloading the page brings the newer one. It is there with SavingUnopened and SavingStopped.
+	TroubleNewer Trouble = "newer"
+	// TroubleServer means that the household is kept on a server, where this version cannot save yet. It is
+	// there with SavingUnopened and SavingStopped.
+	TroubleServer Trouble = "server"
+	// TroubleUnusable means that the device handed everything out and CashFlux cannot open it.
+	TroubleUnusable Trouble = "unusable"
 )
 
 // SavingStatus says how saving is going.
 type SavingStatus struct {
 	State SavingState
-	// Trouble is "" when Quiet or Stopped.
+	// Trouble is "" when Quiet. When Stopped it is "", TroubleNewer or TroubleServer.
 	Trouble Trouble
 	// Unsaved is the number of changes that are not on the device. It is not shown while Quiet.
 	Unsaved int

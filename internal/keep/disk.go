@@ -21,6 +21,9 @@ var (
 	ErrFull    = errors.New("keep: there is no room")
 	ErrRefused = errors.New("keep: the device refuses to keep it")
 	ErrLocked  = errors.New("keep: the household is locked")
+	// ErrNewer means that a newer version of CashFlux wrote a record. A Disk returns it in
+	// Contents.Errors, and a Place for the whole household. This version may not write anything then.
+	ErrNewer = errors.New("keep: saved by a newer version of CashFlux")
 )
 
 // Contents is what was read in one transaction.

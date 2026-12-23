@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/atrest"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/saved"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -218,6 +219,71 @@ func TestRecoverRefusesAnotherHousehold(t *testing.T) {
 	}
 	if _, _, _, err := d.snapshot().Recover(); !errors.Is(err, appstate.ErrStaleDataset) {
 		t.Errorf("a checkpoint of another workspace: %v, want ErrStaleDataset", err)
+	}
+}
+
+// What a newer version wrote is not damaged. No older state takes its place, and nothing is repaired.
+func TestRecoverLeavesWhatANewerVersionWrote(t *testing.T) {
+	const later = `{"schemaVersion":999,"events":"in another form"}`
+	for name, change := range map[string]func(*device, *saved.Snapshot){
+		"an export":          func(d *device, _ *saved.Snapshot) { d.values[saved.DatasetKey] = later },
+		"a checkpoint":       func(d *device, _ *saved.Snapshot) { d.values[saved.DatasetKey] = saved.Checkpoint([]byte(later), "g") },
+		"another checkpoint": func(d *device, _ *saved.Snapshot) { d.values[saved.DatasetKey] = `{"cashfluxRecordCheckpoint":2}` },
+		"another journal":    func(d *device, _ *saved.Snapshot) { d.values[saved.HeadKey] = `{"version":2}` },
+		"another encryption": func(_ *device, s *saved.Snapshot) {
+			s.Errors[saved.DatasetKey] = fmt.Errorf("read: %w", atrest.ErrNewer)
+		},
+		"an encrypted journal": func(d *device, s *saved.Snapshot) { s.Errors[d.tails[2]] = atrest.ErrNewer },
+		"only its backup is whole": func(d *device, _ *saved.Snapshot) {
+			d.values[saved.DatasetKey], d.values[saved.BackupKey] = "{", saved.Backup{Workspace: place, Checkpoint: later}.Encode()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := onDevice(t)
+			s := d.snapshot()
+			change(d, &s)
+			text, _, repair, err := s.Recover()
+			// Apps that know only ErrNoCheckpoint keep everything and overwrite nothing.
+			if !errors.Is(err, store.ErrNewer) || !errors.Is(err, saved.ErrNoCheckpoint) || repair || text != "" {
+				t.Errorf("Recover = %.20q, repair %v, %v", text, repair, err)
+			}
+		})
+	}
+}
+
+// A window compares the head and the generation to notice another one's save. Both change with every
+// save, also when the checkpoint stays the same.
+func TestEachSaveIsNoticed(t *testing.T) {
+	d := onDevice(t)
+	base, err := saved.BaseOf(place, d.values, d.snapshot().Read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.NewMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	add(t, s, "four")
+	page, err := s.CaptureChanges(0, 1, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	heads, generations := map[string]bool{base.Head: true}, map[string]bool{base.Generation: true}
+	for i := range 3 {
+		save, err := base.Changes(page.Changes, fmt.Sprintf("next%d", i), func() {})
+		if err != nil {
+			t.Fatal(err)
+		}
+		head, generation := save.Values[saved.HeadKey], save.Values[saved.GenerationKey]
+		if _, whole := save.Values[saved.DatasetKey]; whole || head == "" || generation == "" || heads[head] || generations[generation] {
+			t.Errorf("save %d has the head %q and the generation %q", i, head, generation)
+		}
+		heads[head], generations[generation], base = true, true, save.Next
+	}
+	save := base.Whole([]byte(`{"schemaVersion":2}`), "whole")
+	if head, there := save.Values[saved.HeadKey]; !there || head != "" || save.Values[saved.GenerationKey] != "whole" {
+		t.Errorf("a whole save has the head %q and the generation %q", head, save.Values[saved.GenerationKey])
 	}
 }
 

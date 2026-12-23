@@ -73,7 +73,7 @@ func run() error {
 		place, status := keep.NewPlace(browserdisk.Disk{}, nil), rx.New(settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleUnread})
 		keeper = keep.New(place, keep.Options{Tell: status.Set, Log: state.Log()})
 		observers, devices.Drawer = append(observers, keeper), place
-		web.Saving = &saving.Options{Saving: keeper, Status: status.Get}
+		web.Saving = &saving.Options{Saving: keeper, Status: status.Get, Reload: browserdisk.Reload}
 	}
 	devices.Observers = observers
 	here := device.New(state, devices)

@@ -34,6 +34,7 @@ type disk struct {
 	mu      sync.Mutex
 	values  map[string]string
 	damaged map[string]bool
+	why     error  // of the damaged records, or nil for errDamaged
 	fails   error  // of the next writes
 	unread  error  // of all reads
 	during  func() // runs once inside the next write, before it compares
@@ -53,7 +54,9 @@ func (d *disk) Read(_ context.Context, names, prefixes []string) (keep.Contents,
 			continue
 		}
 		if d.damaged[name] {
-			out.Errors[name] = errDamaged
+			if out.Errors[name] = d.why; d.why == nil {
+				out.Errors[name] = errDamaged
+			}
 			continue
 		}
 		out.Values[name] = value
@@ -136,6 +139,7 @@ type window struct {
 	place *keep.Place
 	clock *clock
 	told  []settings.SavingStatus
+	again func(context.Context) // the work that the app does by itself, or nil
 }
 
 func ok(t *testing.T, err error) {
@@ -152,8 +156,14 @@ func closed(t *testing.T, d *disk) *window {
 	ok(t, err)
 	t.Cleanup(func() { _ = app.Store().Close() })
 	w := &window{app: app, place: keep.NewPlace(d, nil), clock: &clock{now: time.Unix(0, 0)}}
-	w.Keeper = keep.New(w.place, keep.Options{After: w.clock.after, Now: func() time.Time { return w.clock.now }, Tell: func(s settings.SavingStatus) { w.told = append(w.told, s) }})
-	w.home = device.New(app, device.Options{Drawer: w.place, Observers: []kernel.Observer{w.Keeper}})
+	w.Keeper = keep.New(w.place, keep.Options{After: w.clock.after, Now: func() time.Time { return w.clock.now }, Tell: func(s settings.SavingStatus) { w.told = append(w.told, s) },
+		Again: func(ctx context.Context) {
+			if w.again != nil {
+				w.again(ctx)
+			}
+		}})
+	w.home = device.New(app, device.Options{Drawer: w.place, Observers: []kernel.Observer{w.Keeper}, AI: service{},
+		Outside: func(context.Context, bool) (settings.Permission, error) { return settings.PermissionOn, nil }})
 	return w
 }
 
@@ -388,7 +398,7 @@ func TestAWindowWithChangesStops(t *testing.T) {
 	}
 }
 
-// What the app does by itself is no command, and is saved and guarded all the same.
+// What no command has done is saved and guarded all the same.
 func TestAChangeWithoutACommandIsNotLost(t *testing.T) {
 	d := newDisk()
 	one, two := open(t, d), open(t, d)
@@ -436,7 +446,8 @@ func TestWhatCannotBeOpenedIsNotOverwritten(t *testing.T) {
 		spoil func(*disk)
 		want  settings.Trouble
 	}{
-		"damaged": {func(d *disk) { d.damaged[saved.DatasetKey], d.damaged[saved.BackupKey] = true, true }, settings.TroubleDamaged},
+		"that this window cannot show": {func(*disk) {}, settings.TroubleUnusable},
+		"damaged":                      {func(d *disk) { d.damaged[saved.DatasetKey], d.damaged[saved.BackupKey] = true, true }, settings.TroubleDamaged},
 		"without knowing whose it is": {func(d *disk) {
 			d.values[saved.OwnerKey], d.damaged[saved.OwnerKey] = "somebody", true
 		}, settings.TroubleDamaged},
@@ -447,14 +458,16 @@ func TestWhatCannotBeOpenedIsNotOverwritten(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := newDisk()
-			first := open(t, d)
-			first.change(t, "one")
-			first.clock.ring(t)
+			things := fill(t, d)
 			test.spoil(d)
 			before := maps.Clone(d.values)
 
 			w := closed(t, d)
-			if w.open(t) == nil {
+			var home keep.Household = w.home
+			if test.want == settings.TroubleUnusable {
+				home = blind{w.home}
+			}
+			if _, err := w.Open(t.Context(), home); err == nil {
 				t.Fatal("it opens")
 			}
 			w.is(t, settings.SavingStatus{State: settings.SavingUnopened, Trouble: test.want, Copied: true})
@@ -472,6 +485,10 @@ func TestWhatCannotBeOpenedIsNotOverwritten(t *testing.T) {
 			if w.Leave() {
 				t.Error("it asks whether to leave, although nothing can be saved")
 			}
+			if test.want != settings.TroubleDamaged && w.StartOver(t.Context()) == nil {
+				t.Error("it starts over, although the household may be all right")
+			}
+			w.writesNothing(t, d, things)
 			if !maps.Equal(before, d.values) {
 				t.Error("something was written")
 			}
@@ -503,7 +520,6 @@ func TestStartOverKeepsACopy(t *testing.T) {
 	}
 	d.fails = nil
 	ok(t, w.StartOver(t.Context()))
-	w.clock.ring(t)
 	d.holds(t, "new")
 	kept := false
 	for name, value := range d.values {
@@ -628,7 +644,7 @@ func TestGet(t *testing.T) {
 	if _, err := w.place.Rescue(t.Context()); err == nil {
 		t.Error("Rescue: no error")
 	}
-	if err := w.place.StartOver(t.Context()); err == nil {
+	if err := w.place.StartOver(t.Context(), []byte("{}")); err == nil {
 		t.Error("StartOver: no error")
 	}
 	if _, _, err := closed(t, d).place.Look(t.Context()); !errors.Is(err, keep.ErrClosed) {
