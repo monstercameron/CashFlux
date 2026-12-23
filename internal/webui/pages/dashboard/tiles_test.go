@@ -7,6 +7,7 @@ package dashboard_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -36,8 +37,19 @@ func TestABudgetOfOneMember(t *testing.T) {
 	s.WaitFor("whose it is", has(s, "Only what Ana spends"))
 }
 
+// longAgo gives a household records from more than a year ago, so that a chart covers all of the time
+// that was chosen. Together they come to nothing.
+func longAgo(t *testing.T, h home) {
+	t.Helper()
+	day := time.Date(2025, time.February, 3, 0, 0, 0, 0, time.UTC)
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "old in", AccountID: "checking", Date: day, Payee: "Acme", Amount: usd(50000)},
+		domain.Transaction{ID: "old out", AccountID: "checking", Date: day, Payee: "Landlord", Amount: usd(-50000)})
+}
+
 func TestTiles(t *testing.T) {
 	h := household(t)
+	longAgo(t, h)
 	s := h.open(t, "/")
 	for _, text := range []string{
 		"Groceries is $38 over.", "$438.00 of $400.00", "$38.00 over",
@@ -88,6 +100,7 @@ func TestWhatChanged(t *testing.T) {
 
 func TestTileOptions(t *testing.T) {
 	h := household(t)
+	longAgo(t, h)
 	s := h.open(t, "/?edit=worth")
 	s.Press("button", "1 year")
 	s.WaitFor("the longer chart", has(s, "The last 12 months"))
