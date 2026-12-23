@@ -175,6 +175,9 @@ var rowCopy = i18n.Catalog{Messages: map[string]string{
 }}
 
 var emptyCopy = i18n.Catalog{Messages: map[string]string{
+	"web.transactions.account.title":     "Add an account first",
+	"web.transactions.account.text":      "Every transaction belongs to an account, such as your checking account, a card or the cash in your wallet.",
+	"web.transactions.account.do":        "Add an account",
 	"web.transactions.empty.look":        "No transactions yet",
 	"web.transactions.empty.title":       "Add what you paid last",
 	"web.transactions.empty.text":        "One is enough to start. You can also bring in a file from your bank.",

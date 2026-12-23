@@ -53,6 +53,9 @@ type sheet struct {
 	transactions.Page
 	review   transactions.Review
 	calendar transactions.Calendar
+	// noAccount says that there is no account in use yet, which every transaction needs. It is looked up
+	// only while there is no transaction either.
+	noAccount bool
 	// forSome says that a row on screen names whom it is for, so that the list has a column for it.
 	forSome bool
 }
@@ -119,6 +122,11 @@ func (p *ledger) read(ctx context.Context, asked look) (sheet, error) {
 		return out, err
 	}
 	p.currency.Store(out.Currency)
+	if out.Empty && out.CanEdit {
+		form, err := p.area.Form(ctx, "", transactions.Seed{})
+		out.noAccount = len(form.Accounts) == 0
+		return out, err
+	}
 	out.forSome = namesSome(out.Page)
 	if month, _, there := asked.strip(); there {
 		out.calendar, err = p.area.Calendar(ctx, month)
@@ -153,7 +161,7 @@ func (p *ledger) more(ctx context.Context, s sheet) []widgets.MenuEntry {
 		return widgets.MenuEntry{ID: id, Label: kit.Msg("web.transactions." + id), OnSelect: func() { p.rc.Navigate(href) }}
 	}
 	var out []widgets.MenuEntry
-	if s.CanEdit {
+	if s.CanEdit && !s.noAccount {
 		out = append(out, open(lineID), leave("lately", "/activity"), leave("move", "/accounts?open=transfer"), leave("import", "/documents?open=new"), open(templatesID), leave("duplicates", "/duplicates"))
 	}
 	return append(out, leave("rules", "/rules"), leave("bills", "/recurring"),

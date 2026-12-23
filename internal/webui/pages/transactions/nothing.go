@@ -18,12 +18,37 @@ import (
 
 // empty is the page of a household that has not booked anything.
 func (p *ledger) empty(ctx context.Context) h.Node {
-	o := widgets.EmptyOpts{Title: kit.Msg("web.transactions.empty.look"), HeadingLevel: 2}
-	if p.data.Peek().CanEdit {
-		o.Title, o.Text = kit.Msg("web.transactions.empty.title"), kit.Msg("web.transactions.empty.text")
-		o.Actions = []widgets.Action{*p.adding(), {ID: "import", Label: kit.Msg("web.transactions.empty.import"), Variant: kit.Secondary, Href: "/documents?open=new"}}
+	type can struct{ add, account bool }
+	return h.Key(design.Field(p.data, func(s sheet) can { return can{s.CanEdit, s.noAccount} }), func(ctx context.Context, now can) h.Node {
+		o := widgets.EmptyOpts{Title: kit.Msg("web.transactions.empty.look"), HeadingLevel: 2}
+		switch {
+		case now.account:
+			o.Title, o.Text = kit.Msg("web.transactions.account.title"), kit.Msg("web.transactions.account.text")
+			o.Actions = []widgets.Action{accountFirst(true)}
+		case now.add:
+			o.Title, o.Text = kit.Msg("web.transactions.empty.title"), kit.Msg("web.transactions.empty.text")
+			o.Actions = []widgets.Action{*p.adding(), {ID: "import", Label: kit.Msg("web.transactions.empty.import"), Variant: kit.Secondary, Href: "/documents?open=new"}}
+		}
+		return widgets.EmptyState(ctx, o)
+	})
+}
+
+// accountFirst leads to where an account is made: to Setup in a household that has booked nothing, and
+// else to Accounts.
+func accountFirst(begins bool) widgets.Action {
+	out := widgets.Action{ID: "account", Label: kit.Msg("web.transactions.account.do"), Href: "/accounts?open=new"}
+	if begins {
+		out.Href = "/setup"
 	}
-	return widgets.EmptyState(ctx, o)
+	return out
+}
+
+// needsAccount stands in the drawer instead of a form that nobody could save.
+func (p *ledger) needsAccount(ctx context.Context) h.Node {
+	return widgets.EmptyState(ctx, widgets.EmptyOpts{
+		Title: kit.Msg("web.transactions.account.title"), Text: kit.Msg("web.transactions.account.text"), Compact: true, HeadingLevel: 3,
+		Actions: []widgets.Action{accountFirst(p.data.Peek().Empty)},
+	})
 }
 
 // nothing says why the list is empty, and offers the way to where there is something.

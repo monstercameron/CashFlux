@@ -130,7 +130,9 @@ type record struct {
 func (p *ledger) record(ctx context.Context, at panel) (record, error) {
 	out := record{panel: at}
 	switch {
-	case at.id == "" || at.id == lineID:
+	case at.id == "":
+	case at == panel{openVerb, lineID}:
+		out.form, out.err = p.area.Form(ctx, "", transactions.Seed{})
 	case at == panel{openVerb, changeID}:
 		out.refs, out.err = p.refs(ctx, p.selected())
 	case at == panel{openVerb, design.OpenNew}:
@@ -199,6 +201,8 @@ func (p *ledger) panel(ctx context.Context, loaded record) h.Node {
 		return design.Gone(ctx, p.close)
 	case loaded.err != nil:
 		return p.failed(ctx, loaded.err)
+	case (loaded.panel.id == design.OpenNew || loaded.panel.id == lineID) && len(loaded.form.Accounts) == 0:
+		return p.needsAccount(ctx)
 	case loaded.panel.id == design.OpenNew, loaded.panel.verb == editVerb:
 		return p.form(ctx, loaded.form, loaded.panel.verb == editVerb)
 	case loaded.panel.verb == fileVerb:

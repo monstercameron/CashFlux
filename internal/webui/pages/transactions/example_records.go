@@ -6,7 +6,6 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
@@ -190,7 +189,7 @@ func (e *example) Filing(_ context.Context, id string, view transactions.View) (
 
 func (e *example) Counterparts(_ context.Context, id string) (transactions.Counterparts, error) {
 	r, err := e.find(id)
-	near := transactions.Row{Ref: transactions.Ref{ID: "near"}, Payee: "Transfer out", Day: r.Day.Add(24 * time.Hour), Account: "Rainy Day Savings", Amount: r.Amount.Neg(), Flow: transactions.In}
+	near := transactions.Row{Ref: transactions.Ref{ID: "near"}, Payee: "Transfer out", Day: r.Day.AddDate(0, 0, 1), Account: "Rainy Day Savings", Amount: r.Amount.Neg(), Flow: transactions.In}
 	return transactions.Counterparts{
 		Row: r, CanEdit: true, ComesIn: r.Amount.IsPositive(), Likely: []transactions.Likely{{Row: near, Days: 1, SameAmount: true}},
 		Accounts: []transactions.AccountChoice{{ID: "savings", Name: "Rainy Day Savings", Currency: "USD"}, {ID: "swiss", Name: "Swiss Savings", Currency: "CHF"}},

@@ -5,6 +5,7 @@
 package transactions_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -78,6 +79,40 @@ func TestOnRealRecords(t *testing.T) {
 	s.WaitFor("nothing else", without(s, "Paint Barn"))
 	s = real(t, app, "/transactions?view=calendar")
 	s.WaitFor("the calendar", func() bool { return len(s.QueryAll("table")) > 0 })
+}
+
+// Without an account no transaction can be saved, so the page and the forms ask for one first.
+func TestWithoutAnAccount(t *testing.T) {
+	app := webuitest.New(t)
+	for _, address := range []string{"/transactions", "/transactions?open=new", "/transactions?open=line"} {
+		s := real(t, app, address)
+		s.WaitFor("the way to an account at "+address, has(s, "Add an account first"))
+		where := ""
+		if address != "/transactions" {
+			where = "[role=dialog] "
+		}
+		s.WaitFor("its link at "+address, func() bool { return len(s.QueryAll(where+`a[href="/setup"]`)) == 1 })
+		if len(s.QueryAll("form")) > 0 || strings.Contains(s.Text(), "Moved between your own accounts?") {
+			t.Errorf("%s has a form that nobody can save", address)
+		}
+	}
+	s := real(t, app, "/transactions")
+	s.WaitFor("the page", has(s, "Add an account first"))
+	if month := app.Kernel.Today().Format("January 2006"); strings.Contains(s.Text(), month) {
+		t.Errorf("the page offers other months than %s", month)
+	}
+}
+
+// Money can move between two accounts, not within one.
+func TestWithOneAccount(t *testing.T) {
+	app := webuitest.New(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Everyday Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(1_000_00)})
+	s := real(t, app, "/transactions?open=new")
+	s.Field("Amount")
+	if !strings.Contains(s.Text(), "Add what you paid last") || strings.Contains(s.Text(), "Moved between your own accounts?") {
+		t.Errorf("the page says %s", s.Text())
+	}
 }
 
 func TestAddOnRealRecords(t *testing.T) {

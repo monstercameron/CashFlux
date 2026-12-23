@@ -20,7 +20,12 @@ import (
 // scope is the month or the year of the page. A link can also ask for days of its own: a chip names
 // them and leads back to this month. Spans of several months are a filter.
 func (p *ledger) scope(ctx context.Context) h.Node {
-	kind := func(t *rx.Track) transactions.TimeKind { return p.look(t).view().Time.Kind }
+	kind := func(t *rx.Track) transactions.TimeKind {
+		if s, _ := p.data.Get(t); s.Empty {
+			return transactions.AllDays // a household without a transaction has no month to go to
+		}
+		return p.look(t).view().Time.Kind
+	}
 	return h.Key(kind, func(ctx context.Context, kind transactions.TimeKind) h.Node {
 		switch kind {
 		case transactions.ThisMonth, transactions.Month, transactions.Year:
