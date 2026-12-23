@@ -75,6 +75,7 @@ const PlanOwnServer
 const PlanPaid
 const PlanTrial
 const PlanUnknown
+const ProblemAIKey
 const ProblemAddress
 const ProblemAnswer
 const ProblemChoice

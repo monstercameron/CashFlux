@@ -27,4 +27,6 @@ const (
 	ProblemUnsaved = "settings.problem.unsaved"
 	// ProblemSignIns means that the saved sign-ins cannot be read. Turning the lock off deletes them.
 	ProblemSignIns = "settings.problem.signIns"
+	// ProblemAIKey means that the saved AI key cannot be read, so the passcode was not changed.
+	ProblemAIKey = "settings.problem.aiKey"
 )

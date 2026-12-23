@@ -9,7 +9,9 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/aicred"
 	"github.com/monstercameron/CashFlux/internal/applock"
+	"github.com/monstercameron/CashFlux/internal/cryptobox"
 	"github.com/monstercameron/CashFlux/internal/device"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/saved"
 )
 
@@ -92,5 +94,112 @@ func TestTheAIKeyOfAnEarlyVersion(t *testing.T) {
 	s.passcode = ""
 	if _, err := start(t, s).place.Get(saved.AIKey); !errors.Is(err, device.ErrUnreadableKey) {
 		t.Errorf("Get without a lock = %v", err)
+	}
+}
+
+func TestUnreadableAIKeyRefusesPasscodeChangeWithProblemAIKey(t *testing.T) {
+	s := empty()
+	w := start(t, s)
+	w.add("one")
+	ok(t, w.keeper.Save(t.Context()))
+	ok(t, w.set("", first))
+
+	wrongEnv, err := plainly{}.Close([]byte("sk-1"), "other-passcode")
+	ok(t, err)
+	wrongRecord, err := aicred.Marshal(aicred.Credential{Version: 1, Provider: aicred.ProviderOpenAI, Envelope: string(wrongEnv), Remember: true})
+	ok(t, err)
+	emptyEnv, err := plainly{}.Close([]byte(""), first)
+	ok(t, err)
+	emptyRecord, err := aicred.Marshal(aicred.Credential{Version: 1, Provider: aicred.ProviderOpenAI, Envelope: string(emptyEnv), Remember: true})
+	ok(t, err)
+
+	for _, tc := range []struct {
+		name string
+		bad  string
+	}{
+		{"malformed json", "{"},
+		{"empty decrypted value", string(emptyRecord)},
+		{"wrong passcode", string(wrongRecord)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s.values[saved.AIKey] = tc.bad
+			refused(t, w.set(first, second), "", settings.ProblemAIKey)
+			refused(t, w.RemoveLock(t.Context(), first), "", settings.ProblemAIKey)
+			if s.passcode != first || s.values[saved.AIKey] != tc.bad {
+				t.Fatalf("failed change altered passcode=%q or AI key", s.passcode)
+			}
+		})
+	}
+
+	// Reading the unreadable AI key (as Settings does) and clearing it unblocks changing and removing the passcode.
+	if _, err := w.place.Get(saved.AIKey); !errors.Is(err, device.ErrUnreadableKey) {
+		t.Fatalf("Place.Get(AIKey) = %v, want ErrUnreadableKey", err)
+	}
+	ok(t, w.place.Set(map[string]string{saved.AIKey: ""}))
+	ok(t, w.set(first, second))
+	ok(t, w.RemoveLock(t.Context(), second))
+}
+
+func TestParkedWorkspaceEnvelopeFollowsPasscodeChangeAndRemoval(t *testing.T) {
+	const boatKey = saved.ParkedPrefix + "boat"
+	const carKey = saved.ParkedPrefix + "car"
+	s := empty()
+	w := start(t, s)
+	w.add("one")
+	ok(t, w.keeper.Save(t.Context()))
+	ok(t, w.set("", first))
+
+	closedFirst, err := plainly{}.Close([]byte(`{"accounts":[{"id":"boat"}]}`), first)
+	ok(t, err)
+	boatRaw, err := json.Marshal(map[string]string{saved.DatasetKey: string(closedFirst), "cashflux:prefs": `{"theme":"light"}`})
+	ok(t, err)
+	carRaw, err := json.Marshal(map[string]string{saved.DatasetKey: `{"accounts":[{"id":"car"}]}`})
+	ok(t, err)
+	s.values[boatKey] = string(boatRaw)
+	s.values[carKey] = string(carRaw)
+
+	// Changing the passcode re-closes the parked early-version envelope under the new passcode.
+	ok(t, w.set(first, second))
+	var boat map[string]string
+	ok(t, json.Unmarshal([]byte(s.values[boatKey]), &boat))
+	if !cryptobox.IsEnvelope([]byte(boat[saved.DatasetKey])) {
+		t.Fatalf("parked dataset not closed after change: %q", boat[saved.DatasetKey])
+	}
+	if _, err := (plainly{}).Open([]byte(boat[saved.DatasetKey]), first); err == nil {
+		t.Fatal("old passcode still opens parked workspace")
+	}
+	plain, err := (plainly{}).Open([]byte(boat[saved.DatasetKey]), second)
+	ok(t, err)
+	if string(plain) != `{"accounts":[{"id":"boat"}]}` || boat["cashflux:prefs"] != `{"theme":"light"}` {
+		t.Fatalf("parked workspace contents = %q, prefs=%q", plain, boat["cashflux:prefs"])
+	}
+	if s.values[carKey] != string(carRaw) {
+		t.Fatal("modern parked workspace was altered")
+	}
+
+	// An unopenable parked envelope blocks a passcode change without altering anything.
+	wrongClosed, err := plainly{}.Close([]byte(`{"accounts":[]}`), "other")
+	ok(t, err)
+	badBoat, err := json.Marshal(map[string]string{saved.DatasetKey: string(wrongClosed)})
+	ok(t, err)
+	s.values[boatKey] = string(badBoat)
+	if err := w.set(second, first); !errors.Is(err, saved.ErrParked) {
+		t.Fatalf("unopenable parked workspace err = %v, want ErrParked", err)
+	}
+	if s.passcode != second || s.values[boatKey] != string(badBoat) {
+		t.Fatal("failed passcode change altered storage")
+	}
+
+	// Restoring a valid envelope and removing the lock opens the parked dataset.
+	closedSecond, err := plainly{}.Close([]byte(`{"accounts":[{"id":"boat"}]}`), second)
+	ok(t, err)
+	boatSecond, err := json.Marshal(map[string]string{saved.DatasetKey: string(closedSecond)})
+	ok(t, err)
+	s.values[boatKey] = string(boatSecond)
+	ok(t, w.RemoveLock(t.Context(), second))
+	var opened map[string]string
+	ok(t, json.Unmarshal([]byte(s.values[boatKey]), &opened))
+	if opened[saved.DatasetKey] != `{"accounts":[{"id":"boat"}]}` {
+		t.Fatalf("parked dataset after RemoveLock = %q", opened[saved.DatasetKey])
 	}
 }

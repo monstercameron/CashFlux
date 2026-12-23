@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/applock"
+	"github.com/monstercameron/CashFlux/internal/cryptobox"
 	"github.com/monstercameron/CashFlux/internal/keep"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/saved"
@@ -362,4 +363,56 @@ func TestAPasscodeBeforeTheFirstHousehold(t *testing.T) {
 		}
 	}
 	withKey(t, d, k).shows(t, "")
+}
+
+func TestChangeLockUpdatesParkedWorkspacesAndWrapsReadErrors(t *testing.T) {
+	const boatKey = saved.ParkedPrefix + "boat"
+	d, k := newDisk(), &key{passcode: "old"}
+	w := withKey(t, d, k)
+	w.change(t, "one")
+	ok(t, w.Save(t.Context()))
+
+	// Unreadable AI key on disk surfaces saved.ErrAIKey before anything is written.
+	d.values[saved.AIKey], d.damaged[saved.AIKey] = "corrupt", true
+	if err := w.setCode(t, "new"); !errors.Is(err, saved.ErrAIKey) {
+		t.Fatalf("damaged AIKey err = %v, want ErrAIKey", err)
+	}
+	delete(d.damaged, saved.AIKey)
+	delete(d.values, saved.AIKey)
+
+	// Unreadable parked workspace on disk surfaces saved.ErrParked before anything is written.
+	d.values[boatKey], d.damaged[boatKey] = "corrupt", true
+	if err := w.setCode(t, "new"); !errors.Is(err, saved.ErrParked) {
+		t.Fatalf("damaged parked workspace err = %v, want ErrParked", err)
+	}
+	delete(d.damaged, boatKey)
+
+	// An early-version parked workspace envelope is re-closed atomically with the passcode change.
+	parked, err := json.Marshal(map[string]string{saved.DatasetKey: cryptobox.EnvelopeMarker + "old:boat-data"})
+	ok(t, err)
+	d.values[boatKey] = string(parked)
+	err = w.Alone(t.Context(), func() error {
+		return w.place.ChangeLock(t.Context(), func(now map[string]string, dataset, generation string) (*saved.LockChange, error) {
+			lock := applock.Config{}.WithPasscode("new", "salt", 5, "")
+			codes := saved.Passcodes{
+				Open: func(raw []byte) ([]byte, error) {
+					plain, found := strings.CutPrefix(string(raw), cryptobox.EnvelopeMarker+"old:")
+					if !found {
+						return nil, errors.New("wrong passcode")
+					}
+					return []byte(plain), nil
+				},
+				Close: func(plain []byte) ([]byte, error) {
+					return append([]byte(cryptobox.EnvelopeMarker+"new:"), plain...), nil
+				},
+			}
+			return saved.NewLockChange("new", lock, now, dataset, generation, codes, false)
+		})
+	})
+	ok(t, err)
+	var after map[string]string
+	ok(t, json.Unmarshal([]byte(d.values[boatKey]), &after))
+	if after[saved.DatasetKey] != cryptobox.EnvelopeMarker+"new:boat-data" {
+		t.Fatalf("parked dataset after ChangeLock = %q", after[saved.DatasetKey])
+	}
 }
