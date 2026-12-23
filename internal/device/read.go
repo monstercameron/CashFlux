@@ -409,7 +409,7 @@ func (d *Device) take(in *incoming) (*settings.Copy, error) {
 			}
 			books = books.Add(book.ID, free(books, book.Name)).SetColor(book.ID, book.Color)
 			if book.ID != openID {
-				values[bookPrefix+book.ID] = bundled(nil, book.ds)
+				values[bookPrefix+book.ID] = bundled(nil, unconnected(book.ds))
 			}
 			continue
 		}

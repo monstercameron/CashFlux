@@ -3,16 +3,14 @@
 package device
 
 import (
-	"encoding/json"
 	"fmt"
 	"maps"
 	"reflect"
-	"slices"
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/artifacts"
-	"github.com/monstercameron/CashFlux/internal/atrest"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
@@ -73,76 +71,32 @@ func compare(name string, now, after contents) settings.Comparison {
 	}
 }
 
-// ownKeys are values of a dataset that belong to the device, besides those that must not be stored at
-// all: they are in no file, and none is taken from one.
-var ownKeys = []string{"cashflux:credvault", "cashflux:member-pins", "cashflux:applock", "cashflux:cred:openai"}
-
-func ofDevice(name string) bool {
-	return slices.Contains(ownKeys, name) || atrest.Classify(name) == atrest.ShouldNotPersist
-}
-
-// connections are the preferences about a server.
-var connections = []string{"serverUrl", "serverToken", "serverCsrf"}
-
 // portable returns ds without what belongs to the device.
-func portable(ds store.Dataset) store.Dataset { return adopt(ds, store.Dataset{}) }
+func portable(ds store.Dataset) store.Dataset {
+	ds = apart(ds)
+	appstate.LeaveOut(&ds)
+	return ds
+}
 
 // adopt returns ds with the device's own values as they are in here.
 func adopt(ds, here store.Dataset) store.Dataset {
-	ds.Settings.OpenAIKey, ds.Settings.OpenAIBaseURL = here.Settings.OpenAIKey, here.Settings.OpenAIBaseURL
-	ds.KV, ds.SettingsKV = withOwn(ds.KV, here.KV), withOwn(ds.SettingsKV, here.SettingsKV)
+	ds = apart(ds)
+	appstate.KeepOwn(&ds, here)
 	return ds
 }
 
 // unconnected returns ds without the connection to a server. Everything else of the device stays.
 func unconnected(ds store.Dataset) store.Dataset {
-	own := ds
-	own.KV, own.SettingsKV = maps.Clone(ds.KV), maps.Clone(ds.SettingsKV)
+	own := apart(ds)
 	delete(own.KV, prefsKey)
 	delete(own.SettingsKV, prefsKey)
 	return adopt(ds, own)
 }
 
-func withOwn(from, here map[string]string) map[string]string {
-	out := make(map[string]string, len(from))
-	for name, value := range from {
-		if !ofDevice(name) {
-			out[name] = value
-		}
-	}
-	for name, value := range here {
-		if ofDevice(name) {
-			out[name] = value
-		}
-	}
-	if raw := connected(out[prefsKey], here[prefsKey]); raw != "" {
-		out[prefsKey] = raw
-	} else {
-		delete(out, prefsKey)
-	}
-	return out
-}
-
-// connected returns preferences with the connections of others. What cannot be read is left out,
-// because nobody knows what is in it.
-func connected(prefs, others string) string {
-	fields, own := map[string]json.RawMessage{}, map[string]json.RawMessage{}
-	if json.Unmarshal([]byte(prefs), &fields) != nil {
-		fields = map[string]json.RawMessage{}
-	}
-	if json.Unmarshal([]byte(others), &own) != nil {
-		own = nil
-	}
-	for _, name := range connections {
-		delete(fields, name)
-		if value, ok := own[name]; ok {
-			fields[name] = value
-		}
-	}
-	if len(fields) == 0 {
-		return ""
-	}
-	return encode(fields)
+// apart returns ds with saved values of its own, so that a change of them leaves those of ds alone.
+func apart(ds store.Dataset) store.Dataset {
+	ds.KV, ds.SettingsKV = maps.Clone(ds.KV), maps.Clone(ds.SettingsKV)
+	return ds
 }
 
 // open returns the open workspace as it is, without the key of the AI service, and its dataset.

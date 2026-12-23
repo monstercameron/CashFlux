@@ -55,11 +55,12 @@ func (a *App) keepOwn(ds *store.Dataset) error {
 	if err != nil {
 		return err
 	}
-	keepOwnOf(ds, here)
+	KeepOwn(ds, here)
 	return nil
 }
 
-func keepOwnOf(ds *store.Dataset, here store.Dataset) {
+// KeepOwn puts what belongs to this device, as it is in here, into ds in place of what ds has of it.
+func KeepOwn(ds *store.Dataset, here store.Dataset) {
 	ds.Settings.OpenAIKey, ds.Settings.OpenAIBaseURL = here.Settings.OpenAIKey, here.Settings.OpenAIBaseURL
 	ds.KV, ds.SettingsKV = withOwn(ds.KV, here.KV), withOwn(ds.SettingsKV, here.SettingsKV)
 	// Older versions had the preferences among the other values. They only count when there are no newer.
@@ -196,7 +197,7 @@ func DatasetFromFile(data, here []byte) ([]byte, error) {
 	if err != nil {
 		now = store.Dataset{}
 	}
-	keepOwnOf(&ds, now)
+	KeepOwn(&ds, now)
 	return store.Export(ds)
 }
 
