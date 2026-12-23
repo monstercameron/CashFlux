@@ -46,22 +46,32 @@ type pageMenu struct {
 	here  rx.Getter[string]
 	rc    *router.Context
 	kept  *storage.StoredSignal[menuKept]
-	name  func(*rx.Track, widgets.NavItem) string
 	typed *rx.Signal[string]
 	// opened is true while a narrow menu is wide for a search.
 	opened *rx.Signal[bool]
 	frame  *h.ElRef
+	topRef *h.ElRef
+
+	slimVal    *rx.Memo[bool]
+	soughtVal  *rx.Memo[string]
+	firstVal   *rx.Memo[string]
+	firstSel   *rx.Selector[string]
+	hereSel    *rx.Selector[string]
+	belongsSel *rx.Selector[string]
+	pathSel    *rx.Selector[string]
 }
 
 // PageMenu is the list of pages: a search, groups that fold, and the current page marked. A closed group
 // still shows the current page. Stands in for monstercameron/GoWebFrameWidgets#303.
 func PageMenu(ctx context.Context, o PageMenuOpts) h.Node {
-	m := &pageMenu{
-		o: o, here: Whereto(ctx), rc: router.From(ctx), kept: storage.LocalSignal(ctx, "cashflux.menu", menuKept{}),
-		name:  func(t *rx.Track, item widgets.NavItem) string { return item.Label.Getter(ctx)(t) },
-		typed: rx.New(""), opened: rx.New(false), frame: &h.ElRef{},
-	}
+	m := newPageMenu(ctx, o)
 	still := anim.MotionPreference(ctx)
+	var list h.Node
+	if o.Column {
+		list = h.IfElse(m.slim, func(ctx context.Context) h.Node { return m.groups(ctx, true) }, func(ctx context.Context) h.Node { return m.groups(ctx, false) })
+	} else {
+		list = m.groups(ctx, false)
+	}
 	return h.Nav(menuStyle.Sheet(), h.Data("rail", ""), h.Data("column", strconv.FormatBool(o.Column)), h.Ref(m.frame), o.Label.Attr(ctx, "aria-label"),
 		h.BindAttr("data-slim", func(t *rx.Track) string { return strconv.FormatBool(m.slim(t)) }),
 		h.BindAttr("data-instant", func(t *rx.Track) string { return strconv.FormatBool(still(t) || m.sought(t) != "") }),
@@ -69,9 +79,9 @@ func PageMenu(ctx context.Context, o PageMenuOpts) h.Node {
 		h.Shortcut(KeyPages, func(e h.Event) { e.PreventDefault(); m.search(ctx) }, h.SkipEditable()),
 		m.keepInSight(ctx),
 		m.top(ctx),
-		h.ForSlice(o.Groups, func(g widgets.NavGroup) string { return g.ID }, never[widgets.NavGroup], m.group),
+		list,
 		h.P(menuNoneStyle.Sheet(), h.Aria("live", "polite"), h.Text(func(t *rx.Track) string {
-			if m.sought(t) == "" || m.first(t) != "" {
+			if m.sought(t) == "" || m.firstVal.Get(t) != "" {
 				return ""
 			}
 			return i18n.T(ctx, "web.menu.none", i18n.Str("text", strings.TrimSpace(m.typed.Get(t))))
@@ -79,20 +89,45 @@ func PageMenu(ctx context.Context, o PageMenuOpts) h.Node {
 	)
 }
 
+func newPageMenu(ctx context.Context, o PageMenuOpts) *pageMenu {
+	m := &pageMenu{
+		o: o, here: Whereto(ctx), rc: router.From(ctx), kept: storage.LocalSignal(ctx, "cashflux.menu", menuKept{}),
+		typed: rx.New(""), opened: rx.New(false), frame: &h.ElRef{}, topRef: &h.ElRef{},
+	}
+	if o.Column {
+		m.slimVal = rx.NewMemo(ctx, func(t *rx.Track) bool { return m.kept.Get(t).Slim && !m.opened.Get(t) })
+	}
+	m.soughtVal = rx.NewMemo(ctx, func(t *rx.Track) string { return strings.ToLower(strings.TrimSpace(m.typed.Get(t))) })
+	m.firstVal = rx.NewMemo(ctx, func(t *rx.Track) string { return m.findFirst(ctx, t) })
+	m.firstSel = rx.NewSelector(ctx, m.firstVal.Get)
+	m.hereSel = rx.NewSelector(ctx, m.here)
+	if o.Belongs != nil {
+		m.belongsSel = rx.NewSelector(ctx, o.Belongs)
+	}
+	if m.rc != nil {
+		m.pathSel = rx.NewSelector(ctx, m.rc.Path)
+	}
+	return m
+}
+
 // keepInSight scrolls the column to the current page when that is out of sight: at the start, on another page
-// and after the menu became narrow or wide.
+// and after the menu became narrow or wide. Deferred past paint so route mounts do not force synchronous layout.
 func (m *pageMenu) keepInSight(ctx context.Context) h.Item {
 	if !m.o.Column {
 		return h.Group()
 	}
+	var cancel func()
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		_, _ = m.here(t), m.slim(t)
-		rx.AfterCommit(ctx, func() {
-			here, top := m.frame.Find(`[data-here="true"]`), m.frame.Find("[data-menu-top]")
-			if !here.IsConnected() || !top.IsConnected() {
+		if cancel != nil {
+			cancel()
+		}
+		cancel = rx.After(ctx, 0, func() {
+			here := m.frame.Find(`[data-here="true"]`)
+			if !here.IsConnected() || !m.topRef.IsConnected() {
 				return
 			}
-			column, entry, covered := m.frame.BoundingRect(), here.BoundingRect(), top.BoundingRect().Height
+			column, entry, covered := m.frame.BoundingRect(), here.BoundingRect(), m.topRef.BoundingRect().Height
 			if from := entry.Top - column.Top; from < covered || from+entry.Height > column.Height {
 				m.frame.SetScrollTop(m.frame.ScrollTop() + from - column.Height/2)
 			}
@@ -101,49 +136,38 @@ func (m *pageMenu) keepInSight(ctx context.Context) h.Item {
 	return h.Group()
 }
 
-// never says that two values differ, for values that cannot be compared.
-func never[T any](_, _ T) bool { return false }
-
 func (m *pageMenu) slim(t *rx.Track) bool {
-	return m.o.Column && m.kept.Get(t).Slim && !m.opened.Get(t)
+	return m.slimVal != nil && m.slimVal.Get(t)
 }
 
 // sought is what somebody looks for, or nothing.
 func (m *pageMenu) sought(t *rx.Track) string {
-	return strings.ToLower(strings.TrimSpace(m.typed.Get(t)))
+	return m.soughtVal.Get(t)
 }
 
 func (m *pageMenu) folded(t *rx.Track, group string) bool {
 	return slices.Contains(m.kept.Get(t).Folded, group)
 }
 
-func (m *pageMenu) current(t *rx.Track, item widgets.NavItem) bool {
-	return item.Href == m.here(t) || m.o.Belongs != nil && item.ID == m.o.Belongs(t)
-}
-
-func (m *pageMenu) matches(t *rx.Track, item widgets.NavItem) bool {
-	return strings.Contains(strings.ToLower(m.name(t, item)), m.sought(t))
-}
-
-// shows says whether an entry of a group is to be seen. A search looks into closed groups as well.
-func (m *pageMenu) shows(t *rx.Track, group string, item widgets.NavItem) bool {
-	switch {
-	case m.sought(t) != "":
-		return m.matches(t, item)
-	case !m.folded(t, group):
+func (m *pageMenu) current(t *rx.Track, id, href string) bool {
+	if m.hereSel.IsSelected(t, href) {
 		return true
 	}
-	return m.current(t, item)
+	return m.belongsSel != nil && m.belongsSel.IsSelected(t, id)
 }
 
-// first is the ID of the first entry that was found, which Enter opens.
-func (m *pageMenu) first(t *rx.Track) string {
+func (m *pageMenu) matches(ctx context.Context, t *rx.Track, item widgets.NavItem) bool {
+	return strings.Contains(strings.ToLower(item.Label.Getter(ctx)(t)), m.sought(t))
+}
+
+// findFirst is the ID of the first entry that was found, which Enter opens.
+func (m *pageMenu) findFirst(ctx context.Context, t *rx.Track) string {
 	if m.sought(t) == "" {
 		return ""
 	}
 	for _, group := range m.o.Groups(t) {
 		for _, item := range group.Items {
-			if m.matches(t, item) {
+			if m.matches(ctx, t, item) {
 				return item.ID
 			}
 		}
@@ -152,7 +176,7 @@ func (m *pageMenu) first(t *rx.Track) string {
 }
 
 func (m *pageMenu) goFirst() {
-	want := m.first(rx.Untracked())
+	want := m.firstVal.Peek()
 	for _, group := range m.o.Groups(rx.Untracked()) {
 		for _, item := range group.Items {
 			if want != "" && item.ID == want {
@@ -197,16 +221,23 @@ func (m *pageMenu) fold(group string, want bool) {
 }
 
 func (m *pageMenu) top(ctx context.Context) h.Node {
-	return h.Div(menuTopStyle.Sheet(), h.Data("menu-top", ""), h.IfElse(m.slim, func(ctx context.Context) h.Node {
-		return m.sign(ctx, "menu-search", lens, kit.Msg("web.menu.search"), func() { m.search(ctx) })
-	}, m.field), h.If(func(*rx.Track) bool { return m.o.Column }, func(ctx context.Context) h.Node {
-		return m.sign(ctx, "menu-narrow", func(context.Context) h.Node { return picColumn.draw(glyph.AnimSpecial, glyph.OnHover) }, kit.Fn(func(t *rx.Track) string {
-			if m.slim(t) {
-				return i18n.T(ctx, "web.menu.wide")
-			}
-			return i18n.T(ctx, "web.menu.narrow")
-		}), m.narrow)
-	}))
+	items := []h.Item{menuTopStyle.Sheet(), h.Data("menu-top", ""), h.Ref(m.topRef)}
+	if m.o.Column {
+		items = append(items,
+			h.IfElse(m.slim, func(ctx context.Context) h.Node {
+				return m.sign(ctx, "menu-search", lens, kit.Msg("web.menu.search"), func() { m.search(ctx) })
+			}, m.field),
+			m.sign(ctx, "menu-narrow", func(context.Context) h.Node { return picColumn.draw(glyph.AnimSpecial, glyph.OnHover) }, kit.Fn(func(t *rx.Track) string {
+				if m.slim(t) {
+					return i18n.T(ctx, "web.menu.wide")
+				}
+				return i18n.T(ctx, "web.menu.narrow")
+			}), m.narrow),
+		)
+	} else {
+		items = append(items, m.field(ctx))
+	}
+	return h.Div(items...)
 }
 
 func lens(ctx context.Context) h.Node {
@@ -220,7 +251,7 @@ func (m *pageMenu) field(ctx context.Context) h.Node {
 				switch {
 				case e.Key() == "Escape" && m.typed.Peek() == "":
 					m.opened.Set(false)
-				case e.Key() == "ArrowDown" && m.first(rx.Untracked()) != "":
+				case e.Key() == "ArrowDown" && m.firstVal.Peek() != "":
 					e.PreventDefault()
 					m.frame.Find(`[data-first="true"] a`).Focus()
 				}
@@ -244,57 +275,118 @@ func (m *pageMenu) sign(ctx context.Context, id string, icon func(context.Contex
 	})
 }
 
-func (m *pageMenu) group(ctx context.Context, group rx.Read[widgets.NavGroup], _ rx.Read[int]) h.Node {
+func (m *pageMenu) groups(ctx context.Context, slim bool) h.Node {
+	sameGroup := func(a, b widgets.NavGroup) bool { return navGroupEqual(ctx, a, b) }
+	return h.ForSlice(m.o.Groups, func(g widgets.NavGroup) string { return g.ID }, sameGroup, func(ctx context.Context, g rx.Read[widgets.NavGroup], idx rx.Read[int]) h.Node {
+		return m.group(ctx, g, slim)
+	})
+}
+
+func (m *pageMenu) group(ctx context.Context, group rx.Read[widgets.NavGroup], slim bool) h.Node {
 	id := group.Peek().ID
 	name := group.Peek().Label
 	lines := kit.Common{}.ElementID(ctx, "menu-"+id)
-	closed := func(t *rx.Track) bool { return m.folded(t, id) }
+	closed := rx.NewMemo(ctx, func(t *rx.Track) bool { return m.folded(t, id) })
 	fold := func(want bool) { m.fold(id, want) }
 	seen := func(t *rx.Track) bool {
-		return slices.ContainsFunc(group.Get(t).Items, func(item widgets.NavItem) bool { return m.sought(t) == "" || m.matches(t, item) })
+		if m.sought(t) == "" {
+			return len(group.Get(t).Items) > 0
+		}
+		return slices.ContainsFunc(group.Get(t).Items, func(item widgets.NavItem) bool { return m.matches(ctx, t, item) })
 	}
+	sameItem := func(a, b widgets.NavItem) bool { return navItemEqual(ctx, a, b) }
 	return h.Div(menuGroupStyle.Sheet(), h.BindAttr("data-shown", func(t *rx.Track) string { return strconv.FormatBool(seen(t)) }),
 		h.BindAttr("data-folded", func(t *rx.Track) string {
-			return strconv.FormatBool(closed(t) && m.sought(t) == "")
+			return strconv.FormatBool(closed.Get(t) && m.sought(t) == "")
 		}),
 		h.Button(menuHeadStyle.Sheet(), h.Type("button"), h.ID(lines+"-fold"), h.Aria("controls", lines), name.Attr(ctx, "aria-label"), name.Attr(ctx, "title"),
-			h.BindAttr("aria-expanded", func(t *rx.Track) string { return strconv.FormatBool(!closed(t) || m.sought(t) != "") }),
-			h.OnClick(func(h.Event) { fold(!closed(rx.Untracked())) }), arrowKeys(func() bool { return closed(rx.Untracked()) }, fold),
+			h.BindAttr("aria-expanded", func(t *rx.Track) string { return strconv.FormatBool(!closed.Get(t) || m.sought(t) != "") }),
+			h.OnClick(func(h.Event) { fold(!closed.Peek()) }), arrowKeys(func() bool { return closed.Peek() }, fold),
 			areaSign(ctx, Area(id)), h.Span(menuWordsStyle.Sheet(), name.Node(ctx)), h.Span(menuArrowStyle.Sheet(), IconChevron.Draw(ctx))),
 		h.Ul(menuListStyle.Sheet(), h.ID(lines), h.Role("list"), name.Attr(ctx, "aria-label"),
-			h.ForSlice(func(t *rx.Track) []widgets.NavItem { return group.Get(t).Items }, func(item widgets.NavItem) string { return item.ID }, never[widgets.NavItem],
+			h.ForSlice(func(t *rx.Track) []widgets.NavItem { return group.Get(t).Items }, func(item widgets.NavItem) string { return item.ID + "\x00" + item.Href }, sameItem,
 				func(ctx context.Context, item rx.Read[widgets.NavItem], _ rx.Read[int]) h.Node {
+					first := item.Peek()
 					return h.Li(menuLineStyle.Sheet(),
-						h.BindAttr("data-shown", func(t *rx.Track) string { return strconv.FormatBool(m.shows(t, id, item.Get(t))) }),
-						h.BindAttr("data-first", func(t *rx.Track) string { return strconv.FormatBool(m.first(t) == item.Peek().ID) }),
-						h.Div(menuFoldStyle.Sheet(), m.entry(ctx, item)))
+						h.BindAttr("data-shown", func(t *rx.Track) string {
+							if m.sought(t) != "" {
+								return strconv.FormatBool(m.matches(ctx, t, item.Get(t)))
+							}
+							if !closed.Get(t) {
+								return "true"
+							}
+							return strconv.FormatBool(m.current(t, first.ID, first.Href))
+						}),
+						h.BindAttr("data-first", func(t *rx.Track) string { return strconv.FormatBool(m.firstSel.IsSelected(t, first.ID)) }),
+						h.Div(menuFoldStyle.Sheet(), m.entry(ctx, item, slim)))
 				})))
 }
 
 // entry is the link to a page. In a narrow menu it is a sign that says its name when one points at it.
-func (m *pageMenu) entry(_ context.Context, item rx.Read[widgets.NavItem]) h.Node {
-	type shape struct {
-		slim bool
-		href string
+func (m *pageMenu) entry(ctx context.Context, item rx.Read[widgets.NavItem], slim bool) h.Node {
+	first := item.Peek()
+	name := first.Label
+	if _, lit := first.Label.Literal(); lit {
+		name = kit.Fn(func(t *rx.Track) string { return item.Get(t).Label.Getter(ctx)(t) })
 	}
-	return h.Key(func(t *rx.Track) shape { return shape{m.slim(t), item.Get(t).Href} }, func(ctx context.Context, now shape) h.Node {
-		first := item.Peek()
-		name := kit.Fn(func(t *rx.Track) string { return m.name(t, item.Get(t)) })
-		link := func(ctx context.Context, attrs []h.Item) h.Node {
-			words := []h.Item{menuNameStyle.Sheet(), name.Node(ctx)}
-			if now.slim {
-				words = append(words, ds.SrOnly)
-			}
-			return router.Link(now.href, append(attrs, menuEntryStyle.Sheet(), h.Data("nav-item", first.ID),
-				h.BindAttr("data-here", func(t *rx.Track) string { return strconv.FormatBool(m.current(t, item.Get(t))) }),
-				h.Span(menuSignStyle.Sheet(), h.Aria("hidden", "true"), first.Leading(ctx)), h.Span(words...),
-				h.Click(func() { m.picked(item.Peek()) }))...)
+	link := func(ctx context.Context, attrs []h.Item) h.Node {
+		words := []h.Item{menuNameStyle.Sheet(), name.Node(ctx)}
+		if slim {
+			words = append(words, ds.SrOnly)
 		}
-		if !now.slim {
-			return link(ctx, nil)
+		aItems := make([]h.Item, 0, len(attrs)+8)
+		aItems = append(aItems, h.Href(first.Href))
+		if m.pathSel != nil {
+			aItems = append(aItems, h.BindAttr("aria-current", func(t *rx.Track) string {
+				if m.pathSel.IsSelected(t, first.Href) {
+					return "page"
+				}
+				return ""
+			}))
 		}
-		return widgets.Tooltip(ctx, widgets.TooltipOpts{Common: kit.Common{ID: "menu-" + first.ID}, Text: name, Placement: a11y.Right, For: link})
-	})
+		aItems = append(aItems, attrs...)
+		aItems = append(aItems, menuEntryStyle.Sheet(), h.Data("nav-item", first.ID),
+			h.BindAttr("data-here", func(t *rx.Track) string { return strconv.FormatBool(m.current(t, first.ID, first.Href)) }),
+			h.Span(menuSignStyle.Sheet(), h.Aria("hidden", "true"), first.Leading(ctx)), h.Span(words...),
+			h.On("click", func(ev h.Event) {
+				if m.rc != nil && !ev.DefaultPrevented() && !ev.CtrlKey() && !ev.MetaKey() && !ev.ShiftKey() && !ev.AltKey() && ev.Button() == 0 {
+					ev.PreventDefault()
+					m.rc.Navigate(first.Href)
+				}
+				m.picked(item.Peek())
+			}),
+		)
+		return h.A(aItems...)
+	}
+	if !slim {
+		return link(ctx, nil)
+	}
+	return widgets.Tooltip(ctx, widgets.TooltipOpts{Common: kit.Common{ID: "menu-" + first.ID}, Text: name, Placement: a11y.Right, For: link})
+}
+
+func navGroupEqual(ctx context.Context, a, b widgets.NavGroup) bool {
+	if a.ID != b.ID || len(a.Items) != len(b.Items) || !navTextEqual(ctx, a.Label, b.Label) {
+		return false
+	}
+	for i := range a.Items {
+		if !navItemEqual(ctx, a.Items[i], b.Items[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func navItemEqual(ctx context.Context, a, b widgets.NavItem) bool {
+	return a.ID == b.ID && a.Href == b.Href && navTextEqual(ctx, a.Label, b.Label)
+}
+
+func navTextEqual(ctx context.Context, a, b kit.Text) bool {
+	al, aok := a.Literal()
+	bl, bok := b.Literal()
+	if aok || bok {
+		return aok && bok && al == bl
+	}
+	return a.Resolve(ctx) == b.Resolve(ctx)
 }
 
 // The signs of the menu, beside their words and alone. There is no token for the size of a sign that does not

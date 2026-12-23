@@ -111,3 +111,45 @@ func TestANarrowMenuHasEverySignWithItsName(t *testing.T) {
 		t.Errorf("a menu that is wide again shows %q", got)
 	}
 }
+
+func TestUnchangedGroupsDoNotRebuildMenuEntries(t *testing.T) {
+	draws := 0
+	makeGroups := func(customName, customHref string) []widgets.NavGroup {
+		lead := func(ctx context.Context) h.Node {
+			draws++
+			return design.IconHome.Draw(ctx)
+		}
+		return []widgets.NavGroup{
+			{ID: "plan", Label: kit.Lit("Plan"), Items: []widgets.NavItem{
+				{ID: "budgets", Label: kit.Lit("Budgets"), Href: "/budgets", Leading: lead},
+				{ID: "own-1", Label: kit.Lit(customName), Href: customHref, Leading: lead},
+			}},
+		}
+	}
+	groups := rx.NewEqual(makeGroups("Shop", "/p/shop"), func(_, _ []widgets.NavGroup) bool { return false })
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.PageMenu(ctx, design.PageMenuOpts{Label: kit.Lit("Pages"), Column: true, Groups: groups.Get})
+	})
+	firstDraws := draws
+	if firstDraws == 0 {
+		t.Fatal("entries were not drawn")
+	}
+	// Emitting an identical slice must not rebuild entries.
+	groups.Set(makeGroups("Shop", "/p/shop"))
+	s.Flush()
+	if draws != firstDraws {
+		t.Errorf("unchanged groups redrew entries: %d -> %d", firstDraws, draws)
+	}
+	// Renaming a custom page updates its label in place.
+	groups.Set(makeGroups("Market", "/p/shop"))
+	s.Flush()
+	if !strings.Contains(s.Text(), "Market") || strings.Contains(s.Text(), "Shop") {
+		t.Errorf("renamed entry did not update: %q", s.Text())
+	}
+	// Changing its address replaces only that entry.
+	groups.Set(makeGroups("Market", "/p/market"))
+	s.Flush()
+	if len(s.QueryAll(`a[href="/p/market"]`)) != 1 {
+		t.Errorf("updated href not present: %q", s.Text())
+	}
+}
