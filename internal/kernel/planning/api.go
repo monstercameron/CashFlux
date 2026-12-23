@@ -121,11 +121,10 @@ type Cash struct {
 	// above zero, or what is left. It is empty in the other states.
 	Trouble DayAmount
 	// Moves are all amounts of In and Out in the order in which they count: what is overdue first, and
-	// then day by day. Largest are the up to five largest of them, largest first whatever their direction.
-	Moves   []CashMove
-	Largest []CashMove
-	// Grouped are the up to five largest again, with all payments of one item that have the same amount as
-	// one of the five, so that a paycheck that comes four times leaves room for the others.
+	// then day by day.
+	Moves []CashMove
+	// Grouped are the up to five largest payments, with all payments of one item that have the same amount
+	// as one of the five, so that a paycheck that comes four times leaves room for the others.
 	Grouped []CashGroup
 	// Others are the Moves that are not in Grouped. Grouped and Others add up to In and Out.
 	Others CashOthers

@@ -328,4 +328,103 @@ func TestPlanCommandsFail(t *testing.T) {
 	}
 }
 
+// Every query and command works cleanly on an empty household, refuses a viewer without changing
+// anything, and restores the exact dataset on Undo (#345).
+func TestCommandsUndoViewerAndEmptyHousehold(t *testing.T) {
+	// 1. Completely empty household (no accounts, transactions, plans, or settings).
+	f := kerneltest.New(t)
+	api := New(f.Kernel)
+	if got := must(api.Cash(t.Context(), 60))(t); got.State != CashNoAccount || !got.CanEdit {
+		t.Errorf("empty cash: %+v", got)
+	}
+	if got := must(api.Purchase(t.Context(), PurchaseTry{Price: "100", Month: day(6, 1)}))(t); got.State != PurchaseNoAccount || !got.CanEdit {
+		t.Errorf("empty purchase: %+v", got)
+	}
+	if got := must(api.Year(t.Context(), "100"))(t); got.State != YearNoAccount || len(got.Plans) != 0 || !got.CanEdit {
+		t.Errorf("empty year: %+v", got)
+	}
+	if got := must(api.Retirement(t.Context(), nil))(t); got.State != RetirementNoAccount || !got.CanEdit {
+		t.Errorf("empty retirement: %+v", got)
+	}
+	if got := must(api.PlanForm(t.Context(), ""))(t); got.Currency != "USD" || len(got.Starts) != 0 || got.StartsWith != StartHousehold {
+		t.Errorf("empty form: %+v", got)
+	}
+	if _, err := api.Plan(t.Context(), "missing"); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("empty plan: %v", err)
+	}
+	before := f.Store.Dump()
+	if _, err := api.AddPlan(t.Context(), draft("trip", func(d *PlanDraft) { d.ID = "" })); !errors.Is(err, kernel.ErrInternal) {
+		t.Errorf("empty id: %v", err)
+	}
+	if _, err := api.SetRetirement(t.Context(), Assumptions{Year: some(2040)}); !errors.Is(err, kernel.ErrConflict) {
+		t.Errorf("stale stamp on empty household: %v", err)
+	}
+	if !reflect.DeepEqual(f.Store.Dump(), before) {
+		t.Error("failed commands changed the empty household")
+	}
+
+	// 2. Undo on AddPlan, EditPlan, RemovePlan, and SetRetirement (both setting and clearing inflation).
+	undoCheck := func(name string, run func() (kernel.Receipt, error)) {
+		t.Helper()
+		snap := f.Store.Dump()
+		receipt, err := run()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if reflect.DeepEqual(f.Store.Dump(), snap) {
+			t.Fatalf("%s did not change the store", name)
+		}
+		if _, err := f.Undo(t.Context(), receipt); err != nil {
+			t.Fatalf("%s undo: %v", name, err)
+		}
+		if !reflect.DeepEqual(f.Store.Dump(), snap) {
+			t.Errorf("%s undo did not restore the store", name)
+		}
+	}
+	undoCheck("AddPlan", func() (kernel.Receipt, error) { return api.AddPlan(t.Context(), draft("trip", nil)) })
+	if _, err := api.AddPlan(t.Context(), draft("trip", nil)); err != nil {
+		t.Fatal(err)
+	}
+	form := must(api.PlanForm(t.Context(), "trip"))(t)
+	form.Name = "Renamed"
+	undoCheck("EditPlan", func() (kernel.Receipt, error) { return api.EditPlan(t.Context(), form.PlanEdit) })
+	undoCheck("RemovePlan", func() (kernel.Receipt, error) { return api.RemovePlan(t.Context(), "trip") })
+
+	kerneltest.Seed(t, f, kernel.Accounts, pension(10000000))
+	ret := must(api.Retirement(t.Context(), nil))(t)
+	wanted := Assumptions{Stamp: ret.Saved.Stamp, Year: some(2045), Added: some(usd(500000)), Spent: some(usd(3000000)), Return: some(600), Inflation: some(250)}
+	undoCheck("SetRetirement", func() (kernel.Receipt, error) { return api.SetRetirement(t.Context(), wanted) })
+	if _, err := api.SetRetirement(t.Context(), wanted); err != nil {
+		t.Fatal(err)
+	}
+	ret = must(api.Retirement(t.Context(), nil))(t)
+	undoCheck("SetRetirement clear inflation", func() (kernel.Receipt, error) {
+		return api.SetRetirement(t.Context(), Assumptions{Stamp: ret.Saved.Stamp})
+	})
+
+	// 3. Viewer without rights: every command is refused with ErrForbidden and leaves the store intact;
+	// every read and try succeeds with CanEdit false.
+	f.Identity.Become(domain.RoleViewer)
+	snap := f.Store.Dump()
+	for name, err := range map[string]error{
+		"AddPlan":       second(api.AddPlan(t.Context(), draft("other", nil))),
+		"EditPlan":      second(api.EditPlan(t.Context(), form.PlanEdit)),
+		"RemovePlan":    second(api.RemovePlan(t.Context(), "trip")),
+		"SetRetirement": second(api.SetRetirement(t.Context(), ret.Saved)),
+	} {
+		if !errors.Is(err, kernel.ErrForbidden) {
+			t.Errorf("viewer %s: %v, want ErrForbidden", name, err)
+		}
+	}
+	if !reflect.DeepEqual(f.Store.Dump(), snap) {
+		t.Error("a viewer changed the store")
+	}
+	if must(api.Cash(t.Context(), 60))(t).CanEdit || must(api.Purchase(t.Context(), PurchaseTry{Price: "50"}))(t).CanEdit ||
+		must(api.Year(t.Context(), "50"))(t).CanEdit || must(api.Plan(t.Context(), "trip"))(t).CanEdit ||
+		must(api.Retirement(t.Context(), &wanted))(t).CanEdit {
+		t.Error("a viewer saw CanEdit true")
+	}
+	_ = must(api.PlanForm(t.Context(), "trip"))(t)
+}
+
 func second[T any](_ T, err error) error { return err }

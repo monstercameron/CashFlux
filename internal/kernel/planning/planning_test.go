@@ -179,10 +179,6 @@ func TestCashHasEverythingThatIsKnown(t *testing.T) {
 	if got.Days[0] != (DayAmount{day(3, 18), usd(396250)}) {
 		t.Errorf("today ends with %v", got.Days[0])
 	}
-	first, gift := got.Largest[0], got.Largest[4]
-	if len(got.Largest) != 5 || first.ItemID != "pay" || first.Amount != usd(9000) || got.Largest[2].ItemID != "rent" || !got.Largest[2].Overdue || gift.Amount != usd(-5000) {
-		t.Errorf("largest %+v", got.Largest)
-	}
 	sum := got.Start.Amount
 	for i, move := range got.Moves {
 		sum = usd(sum.Amount + move.Amount.Amount)
@@ -190,7 +186,7 @@ func TestCashHasEverythingThatIsKnown(t *testing.T) {
 			t.Errorf("move %d is %+v", i, move)
 		}
 	}
-	if sum != got.End || !got.Moves[0].Overdue || slices.ContainsFunc(got.Largest, func(m CashMove) bool { return !slices.Contains(got.Moves, m) }) {
+	if sum != got.End || !got.Moves[0].Overdue {
 		t.Errorf("the moves lead to %v: %+v", sum, got.Moves)
 	}
 	if got.DueToday != usd(-5000) || got.Tonight != usd(396250) {
@@ -223,8 +219,8 @@ func TestCashHasEverythingThatIsKnown(t *testing.T) {
 		t.Errorf("grouped %+v", got.Grouped)
 	}
 	got = must(api.Cash(t.Context(), 30))(t)
-	if len(got.Largest) != 4 || got.Largest[3].TransactionID != "gift" || got.Largest[3].ItemID != "" {
-		t.Errorf("largest %+v", got.Largest)
+	if len(got.Grouped) != 3 || got.Grouped[2].TransactionID != "gift" || got.Grouped[2].ItemID != "" {
+		t.Errorf("grouped %+v", got.Grouped)
 	}
 	// Less than $3 a day is less than the $65.75 that spending as usual takes.
 	keep(t, f, 395000)

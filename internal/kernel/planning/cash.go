@@ -71,7 +71,7 @@ func cash(b saving.Book, days int, canEdit bool) (Cash, error) {
 	}
 	out.Moves = moves(f.Events, b)
 	var rest []CashMove
-	out.Largest, out.Grouped, rest = largest(out.Moves)
+	out.Grouped, rest = largest(out.Moves)
 	if out.Others, err = others(rest); err != nil {
 		return out, err
 	}
@@ -129,9 +129,9 @@ func moves(events []dues.Due, b saving.Book) []CashMove {
 	return out
 }
 
-// largest returns the largest amounts, one by one and with the same amounts of an item together, and what
-// is in none of these groups.
-func largest(all []CashMove) (top []CashMove, groups []CashGroup, rest []CashMove) {
+// largest returns the largest amounts, with the same amounts of an item together, and what is in none of
+// these groups.
+func largest(all []CashMove) (groups []CashGroup, rest []CashMove) {
 	size := func(m CashMove) uint64 {
 		if m.Amount.IsNegative() {
 			return uint64(-(m.Amount.Amount + 1)) + 1 // #nosec G115 -- works for the lowest amount as well
@@ -153,7 +153,7 @@ func largest(all []CashMove) (top []CashMove, groups []CashGroup, rest []CashMov
 			rest = append(rest, m)
 		}
 	}
-	return out[:min(len(out), mostMoves)], groups, rest
+	return groups, rest
 }
 
 // others adds up what comes in and what goes out, each on its own.
