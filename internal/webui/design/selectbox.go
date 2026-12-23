@@ -28,7 +28,7 @@ func (s *Selection) box(ctx context.Context, o selectBox) h.Node {
 	ticked := rx.New(all(rx.Untracked()))
 	rx.WatchSync(ctx, func(t *rx.Track) { ticked.Set(all(t)) })
 	return kit.Checkbox(ctx, kit.CheckboxOpts{
-		Common:  kit.Common{ID: o.id, Size: kit.SizeSm, AriaLabel: o.label, Attrs: append(o.attrs, tickBox.Sheet())},
+		Common:  kit.Common{ID: o.id, Size: kit.SizeSm, AriaLabel: o.label, Attrs: append(o.attrs, fingerTarget.Sheet())},
 		Checked: ticked, Mixed: func(t *rx.Track) bool { _, some := s.chosen(t, o.ids(t)); return some },
 		OnChange: func(bool) {
 			o.press(!all(rx.Untracked()))

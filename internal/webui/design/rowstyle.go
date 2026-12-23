@@ -36,6 +36,9 @@ const (
 	onFirstLineTouch = "margin-block: calc((1lh - var(--fw-touch-target)) / 2)"
 	// inTheMiddle centres the buttons of a wide row on all its lines.
 	inTheMiddle = "grid-row: 1 / 3; align-self: center"
+	// besideFigure puts the buttons of a wide row on its first line, where the figure and the title are.
+	// They are as high as that line and reach out of it evenly, whatever their own height is.
+	besideFigure = "grid-row: 1; align-self: start; align-items: center; flex-wrap: nowrap; height: 1lh; margin-block: 0"
 	// wideActions is the place of the buttons in a wide list. Where a list has menus, the column of
 	// the menus stands between the buttons and the edge, and no button may reach into it.
 	wideActions = "grid-column: var(--buttons-column, 5); display: flex; margin-inline-start: var(--fw-space-md); " + onFirstLine + "; " + inTheMiddle
@@ -104,8 +107,8 @@ var (
 
 	rowTitleStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("grid-column: 2; grid-row: 1; min-width: 0; overflow-wrap: anywhere"),
-			// Only a word that is longer than the line is divided, and then where people divide it.
-			css.Container(slimList, css.Decls("grid-column: 2 / -1; hyphens: auto")))
+			// Only a word that is longer than the line is divided.
+			css.Container(slimList, css.Decls("grid-column: 2 / -1")))
 	}}
 	rowDetailsStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("grid-column: 2 / -1; grid-row: calc(2 + var(--moved, 0)); flex: 1 1 auto; display: grid; justify-items: start; gap: var(--fw-space-2xs); min-width: 0; overflow-wrap: anywhere"),
@@ -165,7 +168,8 @@ var (
 		return css.Style(css.Decls("--turn: 0deg; color: var(--fw-muted)"), css.Transform("rotate(var(--turn))"), css.AttrSel(`[aria-expanded="true"]`, css.Decls("--turn: 90deg")), fingerWide)
 	}}
 	rowMenuButton = ds.Lazy{Build: func() css.Sheet { return css.Style(fingerWide) }}
-	tickBox       = ds.Lazy{Build: func() css.Sheet {
+	// fingerTarget is as wide as a finger needs. What stands beside it moves over.
+	fingerTarget = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Media(ds.Coarse, css.Decls("min-width: var(--fw-touch-target)")))
 	}}
 	rowMeterStyle = ds.Lazy{Build: func() css.Sheet {
@@ -185,11 +189,13 @@ var (
 			css.Container(wideList, css.Decls(wideActions),
 				css.AttrSel(`[data-brief="true"]`, css.Decls(wideActions+"; grid-row: 1")),
 				css.AttrSel(`[data-compact="true"]`, css.Decls(wideActions)),
+				css.AttrSel(`[data-figure="true"]`, css.Decls(besideFigure)),
 				css.AttrSel(`[data-bare="true"]`, css.Decls("margin-inline-end: var(--words-edge, calc(-1 * var(--fw-space-sm)))"))))
 	}}
 	rowMenuStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: relative; z-index: 1; display: var(--resting-line, flex); visibility: var(--resting, visible); grid-column: 6; grid-row: 1; margin-inline: var(--fw-space-xs) calc(-1 * var(--fw-space-xs)); "+onFirstLine),
-			css.Container(slimList, css.Decls("grid-row: 2")), css.Container(wideList, css.Decls("display: flex; "+inTheMiddle)), css.Media(ds.Coarse, css.Decls(onFirstLineTouch)))
+			css.Container(slimList, css.Decls("grid-row: 2")), css.Container(wideList, css.Decls("display: flex; "+inTheMiddle)), css.Media(ds.Coarse, css.Decls(onFirstLineTouch)),
+			css.AttrSel(`[data-figure="true"]`, css.Container(wideList, css.Decls(besideFigure))))
 	}}
 )
 

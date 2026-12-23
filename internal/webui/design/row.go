@@ -70,22 +70,24 @@ func drawRow(ctx context.Context, o RowsOpts, item rx.Read[Row], tree rx.Getter[
 	if row.hasCourse() {
 		parts = append(parts, courseLine(item))
 	}
-	if row.Reading != "" || row.Total != nil {
+	figure := row.Reading != "" || row.Total != nil
+	besideIt := h.Data("figure", strconv.FormatBool(figure))
+	if figure {
 		parts = append(parts, h.Div(rowEndStyle.Sheet(), rowEnd(ctx, item)))
 	}
 	if len(row.Actions) > 0 {
 		last := row.Actions[min(maxActions, len(row.Actions))-1]
-		buttons := h.Div(rowActionsStyle.Sheet(), bare(last), h.Data("compact", strconv.FormatBool(row.compact)), h.Data("brief", strconv.FormatBool(row.Brief)), h.Role("group"), nameText(ctx, item, "web.row.actions").Attr(ctx, "aria-label"), rowActions(ctx, item))
+		buttons := h.Div(rowActionsStyle.Sheet(), bare(last), besideIt, h.Data("compact", strconv.FormatBool(row.compact)), h.Data("brief", strconv.FormatBool(row.Brief)), h.Role("group"), nameText(ctx, item, "web.row.actions").Attr(ctx, "aria-label"), rowActions(ctx, item))
 		if short {
 			buttons = h.Div(shortLineStyle.Sheet(), below, buttons)
 		}
 		parts = append(parts, buttons)
 	}
 	if row.Switch != nil {
-		parts = append(parts, h.Div(rowActionsStyle.Sheet(), h.Data("compact", "true"), rowSwitch(ctx, item)))
+		parts = append(parts, h.Div(rowActionsStyle.Sheet(), h.Data("compact", "true"), besideIt, rowSwitch(ctx, item)))
 	}
 	if len(row.Menu) > 0 {
-		parts = append(parts, h.Div(rowMenuStyle.Sheet(), h.Data(controlKey, menuControl), rowMenu(ctx, item, onMenu)))
+		parts = append(parts, h.Div(rowMenuStyle.Sheet(), besideIt, h.Data(controlKey, menuControl), rowMenu(ctx, item, onMenu)))
 	}
 	return h.Fragment(parts...)
 }
@@ -192,7 +194,7 @@ func tick(ctx context.Context, item rx.Read[Row]) h.Node {
 	})
 	return kit.Checkbox(ctx, kit.CheckboxOpts{
 		Common: kit.Common{Size: kit.SizeSm, AriaLabel: kit.Fn(func(t *rx.Track) string { return now(t).Label }),
-			Attrs: []h.Item{tickBox.Sheet(), h.Data(controlKey, "tick")}},
+			Attrs: []h.Item{fingerTarget.Sheet(), h.Data(controlKey, "tick")}},
 		Checked: done, OnChange: change,
 	})
 }
@@ -202,7 +204,9 @@ func rowActions(ctx context.Context, item rx.Read[Row]) h.Node {
 	for i, first := range item.Peek().Actions[:min(maxActions, len(item.Peek().Actions))] {
 		o := actionOpts(ctx, first, func(t *rx.Track) widgets.Action { return at(item.Get(t).Actions, i) })
 		o.ID = a11y.UseID(ctx, "action")
-		o.IconOnly = item.Peek().compact && first.Leading != nil
+		if o.IconOnly = item.Peek().compact && first.Leading != nil; o.IconOnly {
+			o.Attrs = append(o.Attrs, fingerTarget.Sheet())
+		}
 		buttons = append(buttons, kit.Button(ctx, o))
 	}
 	return h.Fragment(buttons...)
@@ -235,10 +239,9 @@ func actionOpts(ctx context.Context, first widgets.Action, now rx.Getter[widgets
 }
 
 func rowMenu(ctx context.Context, item rx.Read[Row], onOpen func(open bool)) h.Node {
-	return widgets.Menu(ctx, widgets.MenuOpts{
-		Common:   kit.Common{Size: kit.SizeSm, AriaLabel: nameText(ctx, item, "web.row.more"), Attrs: []h.Item{rowMenuButton.Sheet()}},
-		IconOnly: true, Leading: IconDots.Draw, Variant: kit.Ghost, Placement: a11y.BottomEnd,
-		Items: liveEntries(ctx, func(t *rx.Track) []widgets.MenuEntry { return item.Get(t).Menu }),
+	return dots(ctx, widgets.MenuOpts{
+		Common: kit.Common{AriaLabel: nameText(ctx, item, "web.row.more")},
+		Items:  liveEntries(ctx, func(t *rx.Track) []widgets.MenuEntry { return item.Get(t).Menu }),
 		OnSelect: func(id string) {
 			if choose := item.Peek().OnMenu; choose != nil {
 				choose(id)
@@ -246,6 +249,13 @@ func rowMenu(ctx context.Context, item rx.Read[Row], onOpen func(open bool)) h.N
 		},
 		OnOpenChange: onOpen,
 	})
+}
+
+// dots is the menu of one record behind three dots.
+func dots(ctx context.Context, o widgets.MenuOpts) h.Node {
+	o.Size, o.Attrs = kit.SizeSm, []h.Item{rowMenuButton.Sheet()}
+	o.IconOnly, o.Leading, o.Variant, o.Placement = true, IconDots.Draw, kit.Ghost, a11y.BottomEnd
+	return widgets.Menu(ctx, o)
 }
 
 // nameText is a message with the name of the record in it.

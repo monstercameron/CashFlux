@@ -23,25 +23,30 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// rowRules draws a row with everything a phone has little room for, and returns a function that finds
-// the declarations of an element under a condition, those for its attributes included. element is a
-// pattern for its opening tag.
+// rowRules returns the rules of a row with everything a phone has little room for.
 func rowRules(t *testing.T) func(element, condition string) string {
 	t.Helper()
 	row := design.Row{ID: "food", Title: "Food", Detail: "Eating out", Course: days(1, 500, 600)(rx.Untracked()),
 		Href: "?open=food", Reading: "$38 over", FoldLabel: "Subcategories of Food",
 		Rows: []design.Row{{ID: "snacks", Title: "Snacks"}}, Menu: []widgets.MenuEntry{{ID: "edit", Label: kit.Lit("Edit")}}}
-	mux := router.New()
-	mux.Handle("/t", func(ctx context.Context, _ *router.Context) h.Node {
+	return rulesOf(t, func(ctx context.Context) h.Node {
 		return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Records"), Rows: rx.Const([]design.Row{row}), OnFold: func(string, bool) {}})
 	})
+}
+
+// rulesOf draws something and returns a function that finds the declarations of an element under a
+// condition, those for its attributes included. element is a pattern for its opening tag.
+func rulesOf(t *testing.T, draw func(context.Context) h.Node) func(element, condition string) string {
+	t.Helper()
+	mux := router.New()
+	mux.Handle("/t", func(ctx context.Context, _ *router.Context) h.Node { return draw(ctx) })
 	page := testkit.RenderSSR(t, app.New(mux, app.WithI18n(i18n.Config{DefaultLocale: "en", Supported: []string{"en"}, Bundle: design.Bundle(copyText)})), "/t")
 	return func(element, condition string) string {
 		t.Helper()
 		tag := regexp.MustCompile(element).FindString(page.HTML)
 		class := regexp.MustCompile(`class="([^"]*)"`).FindStringSubmatch(tag)
 		if class == nil {
-			t.Fatalf("the row has no %s", element)
+			t.Fatalf("there is no %s", element)
 		}
 		var found []string
 		for _, name := range strings.Fields(class[1]) {
@@ -64,6 +69,24 @@ func TestButtonsOfARowAreWideEnoughForAFinger(t *testing.T) {
 		if got := rules(element, "@media (pointer: coarse)"); !strings.Contains(got, "min-width:var(--fw-touch-target)") {
 			t.Errorf("%s has only these rules on a touch screen: %q", name, got)
 		}
+	}
+}
+
+// The arrows that move a tile are buttons with only a picture too.
+func TestTheArrowsOfATileAreWideEnoughForAFinger(t *testing.T) {
+	bills := []design.BoardChoice{{Placed: design.Placed{ID: "bills", Size: design.TileHalf}, Title: "Bills"}, {Placed: design.Placed{ID: "goals", Size: design.TileHalf}, Title: "Goals"}}
+	rules := rulesOf(t, func(ctx context.Context) h.Node {
+		return design.Arranger(ctx, design.ArrangerOpts{On: rx.Const(bills), Off: rx.Const([]design.BoardChoice(nil))})
+	})
+	if got := rules(`<button[^>]*aria-label="Move Bills down"[^>]*>`, "@media (pointer: coarse)"); !strings.Contains(got, "min-width:var(--fw-touch-target)") {
+		t.Errorf("an arrow has only these rules on a touch screen: %q", got)
+	}
+}
+
+// In a wide list the buttons stand on the line of the amount.
+func TestTheMenuStandsBesideTheFigure(t *testing.T) {
+	if got := rowRules(t)(`<div[^>]*data-control="menu"[^>]*>`, "@container (min-width: 40rem)"); !strings.Contains(got, "height:1lh") {
+		t.Errorf("the menu has these rules in a wide list: %q", got)
 	}
 }
 
