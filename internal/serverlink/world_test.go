@@ -47,13 +47,26 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
+	return newWorldWith(t, func(string) server.Config {
+		return server.Config{AuthMode: "token", Token: typedCode, RegistrationOpen: true, AppOrigin: "*"}
+	})
+}
+
+// newWorldWith is one with another configuration, which can hold the address of the server.
+func newWorldWith(t *testing.T, config func(address string) server.Config) *world {
+	t.Helper()
 	store, err := server.OpenStore(filepath.Join(t.TempDir(), "server.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	handler := server.NewMux(server.Config{AuthMode: "token", Token: typedCode, RegistrationOpen: true, AppOrigin: "*"}, store)
-	secure, plain := httptest.NewTLSServer(handler), httptest.NewServer(handler)
+	secure := httptest.NewUnstartedServer(nil)
+	c := config("https://" + secure.Listener.Addr().String())
+	c.DataDir = t.TempDir()
+	secure.Config.Handler = server.NewMux(c, store)
+	secure.StartTLS()
+	c.AppOrigin = "*" // the calls do not come from a browser here, which would say where the app is from
+	plain := httptest.NewServer(server.NewMux(c, store))
 	t.Cleanup(secure.Close)
 	t.Cleanup(plain.Close)
 	calls := &caller{t: t, endpoint: secure.URL, dial: plain.URL}
@@ -126,9 +139,13 @@ type device struct {
 	connection.Tab
 	t    *testing.T
 	link *Link
+	jar  http.CookieJar
 	rec  connection.Record
 	now  time.Time
 	ids  int
+	// window is what the person does in the window of Google or GitHub. Without it none opens.
+	window func(ctx context.Context, address string) (string, error)
+	back   string
 }
 
 // page is where the app of the device comes from; at the address of the server, cookies are used.
@@ -142,7 +159,7 @@ func (w *world) device(page string) *device {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	d := &device{t: w.t, now: time.Now()}
+	d := &device{t: w.t, jar: jar, now: time.Now()}
 	d.link = New(Options{
 		Caller: w.calls, Transport: origin{page, w.trusts}, Jar: jar, Page: page, Device: "a browser", Clock: func() time.Time { return d.now },
 		Cookie: func(name string) string {
@@ -154,7 +171,7 @@ func (w *world) device(page string) *device {
 			return ""
 		},
 	})
-	d.Tab = connection.NewTab(connection.Ports{Keeper: d, Turn: d, Backend: d.link, Clock: func() time.Time { return d.now }, NewID: func() string { d.ids++; return strconv.Itoa(d.ids) }})
+	d.Tab = connection.NewTab(connection.Ports{Keeper: d, Turn: d, Backend: d.link, Window: d, Clock: func() time.Time { return d.now }, NewID: func() string { d.ids++; return strconv.Itoa(d.ids) }})
 	if err := d.Start(w.t.Context()); err != nil {
 		w.t.Fatal(err)
 	}

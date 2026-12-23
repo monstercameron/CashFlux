@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -195,12 +196,13 @@ func (statusError) Is(target error) bool { return target == ErrAnswer }
 // Look asks who answers at an address.
 func (l *Link) Look(ctx context.Context, address string) (connection.Server, error) {
 	var says struct {
-		ServerID          string `json:"serverId"`
-		APIVersion        string `json:"apiVersion"`
-		AuthMode          string `json:"authMode"`
-		BillingEnabled    bool   `json:"billingEnabled"`
-		CustomAuthEnabled bool   `json:"customAuthEnabled"`
-		RegistrationOpen  bool   `json:"registrationOpen"`
+		ServerID          string   `json:"serverId"`
+		APIVersion        string   `json:"apiVersion"`
+		AuthMode          string   `json:"authMode"`
+		AuthProviders     []string `json:"authProviders"`
+		BillingEnabled    bool     `json:"billingEnabled"`
+		CustomAuthEnabled bool     `json:"customAuthEnabled"`
+		RegistrationOpen  bool     `json:"registrationOpen"`
 	}
 	// Nothing secret goes with this, so it may go anywhere.
 	_, err := l.fetch(ctx, connection.Server{Address: address, Plain: true}, question{method: http.MethodGet, path: "/v1/version"}, &says)
@@ -221,6 +223,14 @@ func (l *Link) Look(ctx context.Context, address string) (connection.Server, err
 	}
 	if says.CustomAuthEnabled && says.RegistrationOpen {
 		server.Ways = append(server.Ways, connection.WithNewAccount)
+	}
+	// At its own address such a server gives a cookie, and that works only with https.
+	if l.Page != address || l.here(server) {
+		for _, way := range []connection.WayKind{connection.WithGoogle, connection.WithGitHub} {
+			if slices.Contains(says.AuthProviders, string(way)) {
+				server.Ways = append(server.Ways, way)
+			}
+		}
 	}
 	if says.AuthMode == "token" {
 		server.Ways = append(server.Ways, connection.WithAccessCode)

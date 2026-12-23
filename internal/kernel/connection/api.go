@@ -30,6 +30,11 @@ type API interface {
 	// address now, ProblemName one without a name or with more than 128 bytes, ProblemRefused at
 	// "password" or "code" one that the server does not know, and ProblemBusy and ProblemSuspended are
 	// what the server says.
+	//
+	// WithGoogle and WithGitHub open a window, in which the person signs in there. SignIn has to be
+	// called at once when the person presses the button, or the browser lets no window open and it is
+	// refused with ProblemWindow. Nobody hears it when the person closes the window, so the page offers a
+	// way to end ctx. After five minutes ProblemLate refuses it.
 	SignIn(ctx context.Context, server Server, way Way) (Entry, error)
 	// SignOut deletes the sign-in here and then tells the server.
 	SignOut(ctx context.Context) (Exit, error)
@@ -68,6 +73,10 @@ const (
 	ProblemSuspended = "connection.problem.suspended"
 	// ProblemNotSaved: this device could not save the sign-in, so it was ended again.
 	ProblemNotSaved = "connection.problem.notSaved"
+	// ProblemWindow: the browser let no window open.
+	ProblemWindow = "connection.problem.window"
+	// ProblemLate: nobody finished in the window in time.
+	ProblemLate = "connection.problem.late"
 )
 
 // Kind is where the sign-in stands.
@@ -137,7 +146,12 @@ const (
 type Way struct {
 	Kind                 WayKind
 	Name, Password, Code string
+
+	window Opened
 }
+
+// Window is the open window of WithGoogle and WithGitHub, for the Backend, and nil otherwise.
+func (w Way) Window() Opened { return w.window }
 
 // String leaves out what is secret.
 func (w Way) String() string { return "way " + string(w.Kind) }

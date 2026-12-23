@@ -60,6 +60,8 @@ var (
 	ErrSuspended = errors.New("connection: the account is suspended")
 	// ErrNotServer: what answers at the address is no CashFlux server.
 	ErrNotServer = errors.New("connection: not a CashFlux server")
+	// ErrLate: nobody finished in the window in time.
+	ErrLate = errors.New("connection: nobody finished in the window in time")
 )
 
 // Keeper keeps the record on this device, encrypted, and apart from the household.
@@ -101,6 +103,23 @@ type Backend interface {
 	SetPassword(ctx context.Context, record Record, short Secret, draft PasswordDraft) (Grant, error)
 }
 
+// Window opens the window of Google or GitHub.
+type Window interface {
+	// Open opens an empty one. It fails when the browser does not let it.
+	Open() (Opened, error)
+}
+
+// Opened is an open window. What comes back with it is worth nothing to anybody else: a server gives a
+// sign-in for the code only to whoever knows what Visit was called with a hash of.
+type Opened interface {
+	// Back is where the server has to send the window in the end.
+	Back() string
+	// Visit shows an address, and waits until the window is Back. It returns the code that came with it,
+	// or nothing when the server has put the sign-in into a cookie.
+	Visit(ctx context.Context, address string) (code string, err error)
+	Close()
+}
+
 // ErrOld: the old password is wrong.
 var ErrOld = errors.New("connection: the old password is wrong")
 
@@ -124,6 +143,8 @@ type Ports struct {
 	Keeper  Keeper
 	Turn    Turn
 	Backend Backend
+	// Window is nil where there is none. Then nobody signs in with Google or GitHub.
+	Window Window
 	// Tell says "changed" to the other tabs, and never what. They call Heard.
 	Tell func()
 	// Changed hears of each new State. It must not call the area back.

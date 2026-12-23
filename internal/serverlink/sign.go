@@ -43,6 +43,8 @@ func (l *Link) SignIn(ctx context.Context, server connection.Server, way connect
 	switch way.Kind {
 	case connection.WithAccessCode:
 		return l.typed(ctx, server, connection.NewSecret(code))
+	case connection.WithGoogle, connection.WithGitHub:
+		return l.visit(ctx, server, way)
 	case connection.WithPassword:
 		call(backendrpc.MethodAuthLogin, backendrpc.LoginRequest{Username: name, Password: way.Password, DeviceLabel: l.Device})
 	case connection.WithNewAccount:
@@ -58,6 +60,16 @@ func (l *Link) SignIn(ctx context.Context, server connection.Server, way connect
 	if err != nil {
 		return connection.Grant{}, err
 	}
+	grant, err := l.enter(ctx, server, pair)
+	if err != nil {
+		return grant, err
+	}
+	grant.Account.Name = name
+	return grant, nil
+}
+
+// enter keeps what the server gave and asks for whom it is. Beside an error there is only a recovery code.
+func (l *Link) enter(ctx context.Context, server connection.Server, pair backendrpc.TokenPairResponse) (connection.Grant, error) {
 	failed := connection.Grant{RecoveryCode: pair.RecoveryCode}
 	grant, err := l.keep(ctx, server, pair)
 	if err != nil {
@@ -66,9 +78,8 @@ func (l *Link) SignIn(ctx context.Context, server connection.Server, way connect
 	grant.Account, grant.Subscription, err = l.me(ctx, server, grant.Short)
 	if err != nil {
 		l.end(ctx, connection.Record{Server: server, Credential: grant.Credential, Secret: grant.Secret}, grant.Short)
-		return failed, err
+		return failed, noRefusal(err)
 	}
-	grant.Account.Name = name
 	return grant, nil
 }
 

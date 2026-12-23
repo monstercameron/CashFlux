@@ -5,6 +5,7 @@ const Expired
 const NoServer
 const ProblemAddress
 const ProblemBusy
+const ProblemLate
 const ProblemName
 const ProblemNotSaved
 const ProblemNotServer
@@ -17,6 +18,7 @@ const ProblemSuspended
 const ProblemTaken
 const ProblemUnreachable
 const ProblemWay
+const ProblemWindow
 const Saved
 const SignedIn
 const SignedOut
@@ -38,6 +40,7 @@ func (s Secret) Empty() bool
 func (s Secret) Open() string
 func (w Way) GoString() string
 func (w Way) String() string
+func (w Way) Window() Opened
 func New(ports Ports) API
 func NewSecret(value string) Secret
 func NewTab(ports Ports) Tab
@@ -54,6 +57,11 @@ Find(ctx context.Context, address string, plain bool) (Server, error)
 // address now, ProblemName one without a name or with more than 128 bytes, ProblemRefused at
 // "password" or "code" one that the server does not know, and ProblemBusy and ProblemSuspended are
 // what the server says.
+//
+// WithGoogle and WithGitHub open a window, in which the person signs in there. SignIn has to be
+// called at once when the person presses the button, or the browser lets no window open and it is
+// refused with ProblemWindow. Nobody hears it when the person closes the window, so the page offers a
+// way to end ctx. After five minutes ProblemLate refuses it.
 SignIn(ctx context.Context, server Server, way Way) (Entry, error)
 // SignOut deletes the sign-in here and then tells the server.
 SignOut(ctx context.Context) (Exit, error)
@@ -147,6 +155,14 @@ Read(ctx context.Context) (Record, error)
 Replace(ctx context.Context, n uint64, next Record) (Record, error)
 }
 type Kind string
+type Opened interface {
+// Back is where the server has to send the window in the end.
+Back() string
+// Visit shows an address, and waits until the window is Back. It returns the code that came with it,
+// or nothing when the server has put the sign-in into a cookie.
+Visit(ctx context.Context, address string) (code string, err error)
+Close()
+}
 type PasswordDraft struct {
 // Name is what somebody signs in with from now on. Empty keeps the name of State.Account. One that
 // came with a code from another device or from Google or GitHub has none there, and needs it.
@@ -158,6 +174,8 @@ type Ports struct {
 KeeperKeeper
 TurnTurn
 BackendBackend
+// Window is nil where there is none. Then nobody signs in with Google or GitHub.
+WindowWindow
 // Tell says "changed" to the other tabs, and never what. They call Heard.
 Tellfunc()
 // Changed hears of each new State. It must not call the area back.
@@ -233,12 +251,19 @@ Take(ctx context.Context) (release func(), err error)
 type Way struct {
 KindWayKind
 Name, Password, Codestring
+
+windowOpened
 }
 type WayKind string
 type Who struct{ Server, Account, SignIn string }
+type Window interface {
+// Open opens an empty one. It fails when the browser does not let it.
+Open() (Opened, error)
+}
 var ErrBusy
 var ErrChanged
 var ErrExpired
+var ErrLate
 var ErrMoved
 var ErrNotServer
 var ErrOld

@@ -30,6 +30,13 @@ func (s *service) SignIn(ctx context.Context, server Server, way Way) (Entry, er
 	case (way.Kind == WithNewAccount || way.Kind == WithRecovery) && len([]rune(way.Password)) < leastPassword:
 		return Entry{}, refuse("password", ProblemPassword)
 	}
+	if way.Kind == WithGoogle || way.Kind == WithGitHub {
+		// First of all: a browser lets a window open only at once after the press of a button.
+		if way.window = s.open(); way.window == nil {
+			return Entry{}, refuse("", ProblemWindow)
+		}
+		defer way.window.Close()
+	}
 	release, err := s.ports.Turn.Take(ctx)
 	if err != nil {
 		return Entry{}, err
@@ -95,10 +102,24 @@ func whyNot(ctx context.Context, err error, field string) error {
 		return refuse("", ProblemBusy)
 	case errors.Is(err, ErrSuspended):
 		return refuse("", ProblemSuspended)
+	case errors.Is(err, ErrLate):
+		return refuse("", ProblemLate)
 	case ctx.Err() != nil:
 		return ctx.Err()
 	}
 	return refuse("address", ProblemUnreachable)
+}
+
+// open opens an empty window, or returns nil.
+func (s *service) open() Opened {
+	if s.ports.Window == nil {
+		return nil
+	}
+	window, err := s.ports.Window.Open()
+	if err != nil {
+		return nil
+	}
+	return window
 }
 
 // named reports whether somebody signs in with a name.

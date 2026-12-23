@@ -35,6 +35,8 @@ type world struct {
 	device  string // the last one a server gave
 	bare    bool   // a new password comes without a new sign-in
 	trace   []string
+	windows []*window
+	blocked bool // the browser lets no window open
 }
 
 // fakeServer replaces a saved credential at each renewal and refuses the ones before it.
@@ -68,7 +70,7 @@ func (w *world) serve(address, id string, kind Credential) *fakeServer {
 }
 
 func (w *world) tab() Tab {
-	s := NewTab(Ports{Keeper: w, Turn: w, Backend: w, Clock: func() time.Time { return w.now }, NewID: func() string { return w.id("sign-in") }})
+	s := NewTab(Ports{Keeper: w, Turn: w, Backend: w, Window: w, Clock: func() time.Time { return w.now }, NewID: func() string { return w.id("sign-in") }})
 	if err := s.Start(w.t.Context()); err != nil {
 		w.t.Fatal(err)
 	}
@@ -175,6 +177,12 @@ func (w *world) SignIn(ctx context.Context, server Server, way Way) (Grant, erro
 	}
 	account := way.Name
 	switch way.Kind {
+	case WithGoogle, WithGitHub:
+		code, err := way.Window().Visit(ctx, server.Address)
+		if err != nil {
+			return Grant{}, err
+		}
+		account = code
 	case WithNewAccount:
 		if slices.ContainsFunc(s.open, func(o Way) bool { return o.Name == way.Name }) {
 			return Grant{}, ErrTaken
@@ -325,6 +333,29 @@ func (w *world) SetPassword(ctx context.Context, rec Record, short Secret, draft
 	w.note("%s has a new password for %s", s.id, se.account)
 	return g, w.step(ctx, "the password")
 }
+
+// window is the window of Google or GitHub.
+type window struct {
+	w      *world
+	closed bool
+}
+
+func (w *world) Open() (Opened, error) {
+	if w.blocked {
+		return nil, errors.New("the browser says no")
+	}
+	w.note("a window opens")
+	w.windows = append(w.windows, &window{w: w})
+	return w.windows[len(w.windows)-1], nil
+}
+
+func (o *window) Back() string { return "https://app.example/signed-in.html" }
+
+func (o *window) Visit(ctx context.Context, address string) (string, error) {
+	return "somebody", o.w.step(ctx, "the window")
+}
+
+func (o *window) Close() { o.closed = true }
 
 // dice are numbers that look random and are the same for the same start.
 type dice struct{ at uint64 }
