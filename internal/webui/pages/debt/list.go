@@ -54,7 +54,7 @@ func row(ctx context.Context, page debt.Page, r debt.Row) design.Row {
 	}
 	for _, concern := range page.Concerns {
 		if concern.Kind == debt.WrongBalance && concern.AccountID == r.AccountID {
-			out.Facts = []design.Fact{{Text: i18n.T(ctx, "web.debt.row.wrong", i18n.Str("amount", design.AmountText(concern.Amount))), Tone: design.Watch}}
+			out.Facts = []design.Fact{{Text: i18n.T(ctx, "web.debt.row.wrong", i18n.Str("amount", design.Whole(concern.Amount))), Tone: design.Watch}}
 			if page.CanEdit {
 				out.Actions = []widgets.Action{{ID: "balance", Variant: kit.Ghost, Label: kit.Msg("web.debt.act.balance"), Href: confirmHref(r.AccountID)}}
 			}
@@ -70,6 +70,9 @@ func planned(ctx context.Context, page debt.Page, r debt.Row) design.Row {
 		done = design.Fact{Text: i18n.T(ctx, "web.debt.row.done", i18n.Str("month", design.Month(r.Done)))}
 	}
 	out.Facts = append(out.Facts, design.Fact{Text: nextText(ctx, "web.debt.row.pay", r.Next, page.Today)}, done)
+	if r.More != nil {
+		out.Facts = append(out.Facts, design.Fact{Text: moreText(ctx, r.More)})
+	}
 	switch {
 	case r.Rate == nil:
 	case r.Rate.Sign() == 0:

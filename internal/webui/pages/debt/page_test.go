@@ -93,9 +93,29 @@ func TestABalanceThatIsTooLow(t *testing.T) {
 		p.Concerns = []debt.Concern{{Kind: debt.WrongBalance, AccountID: "car", Debt: "Car loan", Amount: money.New(165_51, "USD")}}
 	}
 	s := b.open(t, "/debt")
-	says(t, s, "You owe about $165.51 more than this")
+	says(t, s, "You owe about $166 more than this")
 	if href, _ := s.Find("link", "Enter balance").Attr("href"); href != "/accounts?confirm=car" {
 		t.Errorf("the button goes to %q", href)
+	}
+}
+
+func TestADebtThatGetsMoreLater(t *testing.T) {
+	from := time.Date(2031, time.February, 15, 0, 0, 0, 0, time.UTC)
+	for want, of := range map[string][]string{
+		"Gets more from February 2031, when Car loan is gone":               {"Car loan"},
+		"Gets more from February 2031, when Car loan and Old loan are gone": {"Car loan", "Old loan"},
+		"Gets more from February 2031, when 3 other debts are gone":         {"Car loan", "Old loan", "Boat"},
+	} {
+		t.Run(want, func(t *testing.T) {
+			b := household(t)
+			b.change = func(p *debt.Page) {
+				row := &p.Planned.Rows[1]
+				row.More = &debt.Handover{From: from, Of: of}
+				p.Concerns = []debt.Concern{{Kind: debt.Grows, AccountID: row.AccountID, Debt: "Rewards", Minimum: usd(220_00), Interest: usd(250_26)}}
+			}
+			s := b.open(t, "/debt")
+			says(t, s, want, "Rewards grows: its minimum is $220, and the interest is $250.26 a month. "+want+".")
+		})
 	}
 }
 
@@ -119,6 +139,34 @@ func TestEffects(t *testing.T) {
 				p.Plan.Orders[1] = debt.OrderResult{By: debt.ByBalance}
 			}
 			says(t, b.open(t, "/debt"), want, "Never paid off")
+		})
+	}
+}
+
+func TestDebtsThatAreGoneTogether(t *testing.T) {
+	at := func(month time.Month) time.Time { return time.Date(2031, month, 15, 0, 0, 0, 0, time.UTC) }
+	for want, months := range map[string][]time.Month{
+		"Debt A is gone first, in February 2031":             {time.February, time.March, time.March},
+		"Debt A and Debt B are gone first, in February 2031": {time.February, time.February, time.March},
+		"3 debts are gone first, in February 2031":           {time.February, time.February, time.February, time.March},
+		"Debt A and Debt B are gone in February 2031":        {time.February, time.February},
+		"Debt A is gone in February 2031":                    {time.February},
+	} {
+		t.Run(want, func(t *testing.T) {
+			b := household(t)
+			b.change = func(p *debt.Page) {
+				road := debt.Road{Days: []time.Time{p.Today, at(time.February), at(time.March)}, Left: []money.Money{usd(900_00), usd(100_00), usd(0)}}
+				for i, month := range months {
+					left := []money.Money{usd(300_00), usd(0), usd(0)}
+					if month == time.March {
+						left[1] = usd(100_00)
+					}
+					name := string(rune('A' + i))
+					road.Debts = append(road.Debts, debt.RoadDebt{AccountID: name, Name: "Debt " + name, Left: left, Done: at(month)})
+				}
+				p.Plan.Chosen.Road = road
+			}
+			says(t, b.open(t, "/debt"), want)
 		})
 	}
 }
@@ -147,10 +195,10 @@ func TestTryAndKeep(t *testing.T) {
 func TestAnotherAmount(t *testing.T) {
 	s := household(t).open(t, "/debt?extra=300")
 	says(t, s, triedResult)
-	fill(s, "Another amount", "51.67")
+	fill(s, "Another amount ($)", "51.67")
 	says(t, s, "With $51.67 extra a month")
-	fill(s, "Another amount", "-20")
-	s.WaitFor("the amount before it", func() bool { return strings.Contains(s.Field("Another amount").Value(), "51.67") })
+	fill(s, "Another amount ($)", "-20")
+	s.WaitFor("the amount before it", func() bool { return strings.Contains(s.Field("Another amount ($)").Value(), "51.67") })
 	s.Press("button", "Back to your plan")
 	says(t, s, savedResult, "Pay in this order")
 }

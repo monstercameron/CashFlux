@@ -109,7 +109,7 @@ func (d *debts) record(ctx context.Context, do *design.Command, now rx.Getter[de
 			var out []design.Attention
 			if is.CanEdit {
 				for _, concern := range now(t).Concerns {
-					out = append(out, attention(concern))
+					out = append(out, attention(ctx, concern, now(t).More))
 				}
 			}
 			return out

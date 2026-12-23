@@ -2,9 +2,9 @@
 
 // Package debt is the page that says when the debts are gone and what to pay next. page.go holds the
 // head and the switch between the plan, the loans and the cards; the last two are handed in, because
-// pages do not import each other. view.go is the plan, answer.go its first words, road.go the picture
-// of the way out of debt with the slider, order.go where the extra goes, list.go the debts, detail.go
-// one of them, look.go what the address asks for, and copy.go the wording.
+// pages do not import each other. view.go is the plan, answer.go its first words, road.go the way
+// out of debt with the slider and bands.go its picture, order.go where the extra goes, list.go the
+// debts, detail.go one of them, look.go what the address asks for, and copy.go the wording.
 package debt
 
 import (

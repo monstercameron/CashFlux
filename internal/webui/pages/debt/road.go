@@ -4,7 +4,6 @@ package debt
 
 import (
 	"context"
-	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -16,12 +15,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/debt"
-	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
-
-// colours is how many bands can have one of their own.
-const colours = 8
 
 // road is the way out of debt: what is left of each debt over the years, one band above the other.
 // The kernel has worked out every place of the slider, so the bands follow the thumb at once.
@@ -39,7 +34,7 @@ func (p *plan) road(ctx context.Context, page rx.Getter[debt.Page]) h.Node {
 		ID:      "road",
 		Title:   kit.Fn(func(t *rx.Track) string { return firstGone(ctx, shown(t)) }),
 		Control: func(ctx context.Context) h.Node { return p.trying(ctx, page, now, place, shown) },
-		Picture: p.bands(ctx, shown),
+		Picture: p.bands(ctx, now, shown),
 		Note: func(t *rx.Track) []design.Sentence {
 			plan := now(t)
 			if !plan.Interest.IsPositive() {
@@ -64,63 +59,27 @@ func firstGone(ctx context.Context, stop debt.Stop) string {
 	if stop.Effect == debt.Still || len(stop.Road.Debts) == 0 {
 		return i18n.T(ctx, "web.debt.road.never")
 	}
-	key, first := "web.debt.road.first", stop.Road.Debts[0]
-	if len(stop.Road.Debts) == 1 {
-		key = "web.debt.road.one"
-	}
-	return i18n.T(ctx, key, i18n.Str("debt", first.Name), i18n.Str("month", design.Month(first.Done)))
-}
-
-// bands lays the debt that is gone last at the bottom, so that the others melt away from above.
-// Each keeps its colour whatever is tried.
-func (p *plan) bands(ctx context.Context, shown rx.Getter[debt.Stop]) design.Picture {
-	inks := map[string]design.Ink{}
-	for i, planned := range p.frame.Peek().Planned {
-		inks[planned.AccountID] = design.Ink(i%colours + 1)
-	}
-	return design.BandsPicture(design.BandsOpts{
-		Today: p.data.Peek().Today, LineName: kit.Msg("web.debt.road.all"), Line: func(t *rx.Track) []design.DayAmount { return whole(shown(t).Road) },
-		Bands: func(t *rx.Track) []design.TimeBand {
-			debts := shown(t).Road.Debts
-			out := make([]design.TimeBand, len(debts))
-			for i, d := range debts {
-				out[len(out)-1-i] = design.TimeBand{ID: d.AccountID, Name: d.Name, Amounts: d.Left, Ink: inks[d.AccountID]}
-			}
-			return out
-		},
-		Marks: func(t *rx.Track) []design.LineMark { return ends(ctx, shown(t)) },
-	})
-}
-
-// whole is what is left of all debts together.
-func whole(road debt.Road) []design.DayAmount {
-	out := make([]design.DayAmount, len(road.Left))
-	for i, left := range road.Left {
-		out[i] = design.DayAmount{Day: road.Days[i], Amount: left}
-	}
-	return out
-}
-
-// ends marks the days on which debts are gone. The last one comes first: it gets its words even
-// where there is no room for those of all the others.
-func ends(ctx context.Context, stop debt.Stop) []design.LineMark {
-	var out []design.LineMark
-	gone := map[int]int{}
-	for i, d := range stop.Road.Debts {
-		at := slices.IndexFunc(d.Left, money.Money.IsZero)
-		if d.Done.IsZero() || at < 0 {
-			continue
+	first, month := stop.Road.Debts[0], design.Month(stop.Road.Debts[0].Done)
+	together := 0
+	for _, d := range stop.Road.Debts {
+		if !d.Done.IsZero() && design.Month(d.Done) == month {
+			together++
 		}
-		mark := design.LineMark{Day: stop.Road.Days[at], Text: i18n.T(ctx, "web.debt.road.gone", i18n.Str("debt", d.Name)), Tone: design.Good}
-		if gone[at]++; gone[at] > 1 {
-			mark.Text, out = i18n.Plural(ctx, "web.debt.road.several", float64(gone[at]), i18n.Int("count", gone[at])), out[1:]
-		}
-		if i == len(stop.Road.Debts)-1 {
-			mark.Text = i18n.T(ctx, "web.debt.row.done", i18n.Str("month", design.Month(stop.Done)))
-		}
-		out = append([]design.LineMark{mark}, out...)
 	}
-	return out
+	args := []i18n.Arg{i18n.Str("debt", first.Name), i18n.Str("month", month), i18n.Int("count", together)}
+	switch {
+	case len(stop.Road.Debts) == 1:
+		return i18n.T(ctx, "web.debt.road.one", args...)
+	case together == 2 && len(stop.Road.Debts) == 2:
+		return i18n.T(ctx, "web.debt.road.two", append(args, i18n.Str("other", stop.Road.Debts[1].Name))...)
+	case together == len(stop.Road.Debts):
+		return i18n.Plural(ctx, "web.debt.road.all.once", float64(together), args...)
+	case together == 2:
+		return i18n.T(ctx, "web.debt.road.both", append(args, i18n.Str("other", stop.Road.Debts[1].Name))...)
+	case together > 2:
+		return i18n.Plural(ctx, "web.debt.road.many", float64(together), args...)
+	}
+	return i18n.T(ctx, "web.debt.road.first", args...)
 }
 
 // trying is the slider with what it does, a field for any other amount, and what to do with the
@@ -134,7 +93,7 @@ func (p *plan) trying(ctx context.Context, page rx.Getter[debt.Page], now rx.Get
 					Label: kit.Fn(func(t *rx.Track) string {
 						return i18n.T(ctx, "web.debt.more.slider", i18n.Str("minimums", design.AmountText(now(t).Minimums)))
 					}),
-					Format: func(at int) string { return design.AmountText(stopAt(now(rx.Untracked()), at).Extra) },
+					Format: func(at int) string { return design.FullAmount(stopAt(now(rx.Untracked()), at).Extra) },
 					Says:   func(t *rx.Track) []design.Sentence { return []design.Sentence{outcome(ctx, shown(t))} },
 					Settled: func(at int) {
 						if offered := now(rx.Untracked()).Stops; at >= 0 && at < len(offered) {
@@ -159,7 +118,7 @@ func (p *plan) other(now rx.Getter[debt.Plan]) h.Node {
 		minor := rx.New(int64(0))
 		rx.WatchSync(ctx, func(t *rx.Track) { minor.Set(now(t).Chosen.Extra.Amount) })
 		return kit.CurrencyField(ctx, kit.CurrencyFieldOpts{
-			Common: kit.Common{ID: "amount"}, Label: kit.Msg("web.debt.more.other"), Value: minor,
+			Common: kit.Common{ID: "amount"}, Label: kit.Msg("web.debt.more.other", i18n.Str("currency", currency.Symbol(code))), Value: minor,
 			Currency: code, Scale: uint8(currency.Decimals(code)),
 			OnChange: func(typed int64) {
 				extra := now(rx.Untracked()).Chosen.Extra

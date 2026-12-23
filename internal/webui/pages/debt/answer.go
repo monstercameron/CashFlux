@@ -22,7 +22,7 @@ func opening(ctx context.Context, page debt.Page) *design.Opening {
 	if page.CanEdit {
 		for _, concern := range page.Concerns {
 			if concern.Kind == debt.Grows {
-				out.Attention = append(out.Attention, attention(concern))
+				out.Attention = append(out.Attention, attention(ctx, concern, moreFor(page, concern.AccountID)))
 			}
 		}
 	}
@@ -98,7 +98,29 @@ func month(day time.Time) design.Part {
 	return design.Figure("month", design.Month(day), design.Plain)
 }
 
-func attention(c debt.Concern) design.Attention {
+// moreFor is what a debt gets later in the saved plan. The rows are those of a plan that is tried.
+func moreFor(page debt.Page, accountID string) *debt.Handover {
+	for _, r := range page.Planned.Rows {
+		if r.AccountID == accountID && !page.Trying {
+			return r.More
+		}
+	}
+	return nil
+}
+
+// moreText says from when on a debt gets the money of others.
+func moreText(ctx context.Context, more *debt.Handover) string {
+	month := i18n.Str("month", design.Month(more.From))
+	switch of := more.Of; len(of) {
+	case 1:
+		return i18n.T(ctx, "web.debt.row.more", month, i18n.Str("debt", of[0]))
+	case 2:
+		return i18n.T(ctx, "web.debt.row.more.two", month, i18n.Str("debt", of[0]), i18n.Str("other", of[1]))
+	}
+	return i18n.Plural(ctx, "web.debt.row.more.many", float64(len(more.Of)), month, i18n.Int("count", len(more.Of)))
+}
+
+func attention(ctx context.Context, c debt.Concern, more *debt.Handover) design.Attention {
 	name := design.Word("debt", c.Debt)
 	out := design.Attention{ID: string(c.Kind) + "-" + c.AccountID, Tone: design.Watch}
 	act := func(what, href string) widgets.Action {
@@ -108,8 +130,12 @@ func attention(c debt.Concern) design.Attention {
 	case debt.Grows:
 		out.Tone, out.Action = design.Bad, act("change", editHref(c.AccountID))
 		out.Text = design.Say("web.debt.need.grows", name, design.Word("minimum", design.AmountText(c.Minimum)), design.Word("interest", design.AmountText(c.Interest)))
+		if more != nil {
+			out.Text.Key = "web.debt.need.grows.more"
+			out.Text.Parts = append(out.Text.Parts, design.Word("more", moreText(ctx, more)))
+		}
 	case debt.WrongBalance:
-		out.Text = design.Say("web.debt.need.wrong", name, design.Word("amount", design.AmountText(c.Amount)))
+		out.Text = design.Say("web.debt.need.wrong", name, design.Word("amount", design.Whole(c.Amount)))
 		out.Action = act("balance", confirmHref(c.AccountID))
 	}
 	return out
