@@ -28,10 +28,7 @@ func (p *page) calendar(ctx context.Context, s rx.Getter[sheet]) h.Node {
 			return says(ctx, func(t *rx.Track) []design.Sentence { return stillAhead(s(t)) })
 		},
 		func(ctx context.Context) h.Node {
-			return widgets.Grid(ctx, widgets.GridOpts{Columns: 3, Gap: widgets.GapLG, Items: []widgets.GridItem{
-				{Body: func(ctx context.Context) h.Node { return p.month(ctx, s) }},
-				{Span: 2, Body: func(ctx context.Context) h.Node { return p.agenda(ctx, s) }},
-			}})
+			return design.Beside(ctx, func(ctx context.Context) h.Node { return p.month(ctx, s) }, func(ctx context.Context) h.Node { return p.agenda(ctx, s) })
 		},
 	}})
 }

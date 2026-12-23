@@ -24,10 +24,10 @@ func (p *page) sides(ctx context.Context, now rx.Getter[categories.Page]) h.Node
 	spending := func(t *rx.Track) categories.Side { return now(t).Spending }
 	income := func(t *rx.Track) categories.Side { return now(t).Income }
 	return h.IfElse(func(t *rx.Track) bool { return shown(spending(t)) && shown(income(t)) }, func(ctx context.Context) h.Node {
-		return widgets.Stack(ctx, widgets.StackOpts{Grid: true, Responsive: widgets.ResponsiveColumns{Base: 1, MD: 1, LG: 2}, Items: []func(context.Context) h.Node{
+		return design.Pair(ctx,
 			func(ctx context.Context) h.Node { return p.side(ctx, now, categories.Spending, spending) },
 			func(ctx context.Context) h.Node { return p.side(ctx, now, categories.Income, income) },
-		}})
+		)
 	}, func(ctx context.Context) h.Node {
 		return h.IfElse(func(t *rx.Track) bool { return shown(income(t)) },
 			func(ctx context.Context) h.Node { return p.side(ctx, now, categories.Income, income) },

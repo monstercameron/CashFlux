@@ -28,8 +28,8 @@ const (
 // ahead is what is late and what comes next, with what costs more beside it.
 func (p *page) ahead(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	nothing := func(t *rx.Track) bool { now := s(t); return now.look.filtered() && len(now.Ahead) == 0 }
-	return widgets.Grid(ctx, widgets.GridOpts{Columns: 3, Gap: widgets.GapLG, Items: []widgets.GridItem{
-		{Span: 2, Body: func(context.Context) h.Node {
+	return design.Beside(ctx,
+		func(context.Context) h.Node {
 			return h.IfElse(nothing, p.nothingMatches, func(ctx context.Context) h.Node {
 				return design.Rows(ctx, design.RowsOpts{
 					Label:   kit.Msg("web.recurring.view.ahead"),
@@ -37,16 +37,15 @@ func (p *page) ahead(ctx context.Context, s rx.Getter[sheet]) h.Node {
 					Groups:  func(t *rx.Track) []design.Group { return p.stretches(ctx, s(t), p.whole.Get(t)) },
 				})
 			})
-		}},
-		{Body: func(ctx context.Context) h.Node {
-			return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+		},
+		func(ctx context.Context) h.Node {
+			return design.Stacked(ctx,
 				func(ctx context.Context) h.Node {
 					return h.If(func(t *rx.Track) bool { return len(s(t).Review.Prices) > 0 }, func(ctx context.Context) h.Node { return p.dearer(ctx, s) })
 				},
 				func(ctx context.Context) h.Node { return p.eachMonth(ctx, s) },
-			}})
-		}},
-	}})
+			)
+		})
 }
 
 // stretches are the late bills, what comes up to the next income, and what comes from then on.

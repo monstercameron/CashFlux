@@ -29,7 +29,7 @@ func factors(ctx context.Context, page rx.Getter[health.Page], pointed *rx.Signa
 			})
 		}
 	}
-	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{list("web.health.counts", counted), list("web.health.left", notCounted)}})
+	return design.Stacked(ctx, list("web.health.counts", counted), list("web.health.left", notCounted))
 }
 
 // counted are the factors with their points, which add up to the score.

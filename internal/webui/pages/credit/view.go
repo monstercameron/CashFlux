@@ -70,14 +70,12 @@ func body(ctx context.Context, rc *router.Context, page rx.Getter[credit.Page]) 
 }
 
 func stack(ctx context.Context, items ...func(context.Context) h.Node) h.Node {
-	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: items})
+	return design.Stacked(ctx, items...)
 }
 
 // beside puts two parts next to each other where there is room.
 func beside(ctx context.Context, items ...func(context.Context) h.Node) h.Node {
-	return widgets.Stack(ctx, widgets.StackOpts{
-		Grid: true, Responsive: widgets.ResponsiveColumns{Base: 1, MD: 1, LG: 2}, Items: items,
-	})
+	return design.Pair(ctx, items...)
 }
 
 func nothingYet(ctx context.Context, rc *router.Context, c contents) h.Node {

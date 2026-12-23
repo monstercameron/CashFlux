@@ -178,7 +178,7 @@ func outcome(_ context.Context, now rx.Getter[duplicates.Comparison]) h.Node {
 	return h.If(merging, func(ctx context.Context) h.Node {
 		return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 			func(ctx context.Context) h.Node {
-				return h.H3(ds.PlateTitle, kit.Msg("web.duplicates.outcome").Node(ctx))
+				return design.SectionTitle(ctx, kit.Msg("web.duplicates.outcome"))
 			},
 			func(ctx context.Context) h.Node {
 				return sentences(func(t *rx.Track) []design.Sentence { return outcomes(ctx, now(t)) })

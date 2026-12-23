@@ -90,7 +90,7 @@ func (p *plan) body(ctx context.Context, page rx.Getter[fixplan.Page]) h.Node {
 			items = append(items, func(ctx context.Context) h.Node { return p.lately(ctx, page) })
 		}
 		items = append(items, creditReports)
-		return widgets.Stack(ctx, widgets.StackOpts{Items: items})
+		return design.Stacked(ctx, items...)
 	})
 }
 

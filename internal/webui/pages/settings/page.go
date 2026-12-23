@@ -138,18 +138,7 @@ func (s section) draw(ctx context.Context, body h.Node) h.Node {
 	if s.viewOnly != nil {
 		parts = append(parts, h.If(s.viewOnly, func(ctx context.Context) h.Node { return h.P(ds.Prose, design.WhyViewOnly(ctx).Node(ctx)) }))
 	}
-	if s.opening != nil {
-		parts = append(parts, design.OpeningPart(ctx, s.opening))
-	}
-	if s.main != nil {
-		when := s.mainWhen
-		if when == nil {
-			when = always(true)
-		}
-		parts = append(parts, h.If(when, func(ctx context.Context) h.Node {
-			return h.Div(kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: s.main.ID}, Label: s.main.Label, OnClick: s.main.OnClick}))
-		}))
-	}
+	parts = append(parts, design.TopicLead(ctx, s.opening, s.main, s.mainWhen))
 	return h.Fragment(append(parts, body)...)
 }
 

@@ -82,7 +82,7 @@ func section(name string, when rx.Getter[bool], body func(context.Context) h.Nod
 	return func(context.Context) h.Node {
 		return h.If(when, func(ctx context.Context) h.Node {
 			return h.Section(widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
-				func(ctx context.Context) h.Node { return h.H3(ds.PlateTitle, kit.Msg("web.accounts."+name).Node(ctx)) }, body,
+				func(ctx context.Context) h.Node { return design.SectionTitle(ctx, kit.Msg("web.accounts."+name)) }, body,
 			}}))
 		})
 	}

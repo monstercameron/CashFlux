@@ -53,10 +53,10 @@ func Page(area events.API) router.PageFunc {
 							Actions: []widgets.Action{add},
 						},
 						View: func(ctx context.Context, page rx.Getter[events.Page]) h.Node {
-							return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+							return design.Stacked(ctx,
 								func(ctx context.Context) h.Node { return picture(ctx, rc, area, page) },
 								func(ctx context.Context) h.Node { return register(ctx, page, open, choose) },
-							}})
+							)
 						},
 					})
 				},

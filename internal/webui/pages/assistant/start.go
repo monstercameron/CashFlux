@@ -33,8 +33,8 @@ func (p *page) startView(ctx context.Context) h.Node {
 		Empty: func(s assistant.Page) bool { return s.Empty }, EmptyView: emptyView(),
 		View: func(ctx context.Context, now rx.Getter[assistant.Page]) h.Node {
 			begin := func(ctx context.Context) h.Node {
-				return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
-					p.newQuestion, func(ctx context.Context) h.Node { return p.starters(ctx, now) },
+				return widgets.Panel(ctx, widgets.PanelOpts{Body: func(ctx context.Context) h.Node {
+					return h.Fragment(p.newQuestion(ctx), p.starters(ctx, now))
 				}})
 			}
 			return h.IfElse(func(t *rx.Track) bool { return now(t).Total > 0 }, func(ctx context.Context) h.Node {

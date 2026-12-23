@@ -235,16 +235,15 @@ func whenAllOut(all bool, draw drawing) drawing {
 func (p *page) view(ctx context.Context, now rx.Getter[sheet], dock design.DockOpts) h.Node {
 	stack := func(items ...func(context.Context) h.Node) func(context.Context) h.Node {
 		return func(ctx context.Context) h.Node {
-			return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: items})
+			return design.Stacked(ctx, items...)
 		}
 	}
 	part := func(draw drawing) func(context.Context) h.Node {
 		return func(ctx context.Context) h.Node { return draw(ctx, now) }
 	}
-	return widgets.Grid(ctx, widgets.GridOpts{Columns: 3, Gap: widgets.GapLG, Items: []widgets.GridItem{
-		{Span: 2, FullBelow: true, Body: stack(part(p.question), part(p.picture), func(ctx context.Context) h.Node { return p.share(ctx, now, dock) }, part(p.places), part(whenAllOut(true, p.leftOut)))},
-		{FullBelow: true, Body: stack(part(p.waiting), part(whenAllOut(false, p.leftOut)), part(p.rules))},
-	}})
+	return design.Beside(ctx,
+		stack(part(p.question), part(p.picture), func(ctx context.Context) h.Node { return p.share(ctx, now, dock) }, part(p.places), part(whenAllOut(true, p.leftOut))),
+		stack(part(p.waiting), part(whenAllOut(false, p.leftOut)), part(p.rules)))
 }
 
 // drawer shows what the address opens: the rules or a place. A member who may only look sees the page

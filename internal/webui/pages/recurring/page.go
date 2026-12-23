@@ -118,11 +118,11 @@ func (p *page) body(ctx context.Context, s rx.Getter[sheet]) h.Node {
 			return p.nothingYet(ctx, s, c.canEdit)
 		}
 		views := map[string]func(context.Context, rx.Getter[sheet]) h.Node{aheadView: p.ahead, calendarView: p.calendar, allView: p.items}
-		return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+		return design.Stacked(ctx,
 			func(ctx context.Context) h.Node { return p.cash(ctx, s) },
-			p.tools,
-			func(ctx context.Context) h.Node { return views[c.view](ctx, s) },
-		}})
+			func(ctx context.Context) h.Node {
+				return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{p.tools, func(ctx context.Context) h.Node { return views[c.view](ctx, s) }}})
+			})
 	})
 }
 

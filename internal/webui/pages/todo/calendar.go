@@ -20,10 +20,7 @@ import (
 // calendar shows how many to-dos each day has, and beside it what is due in the month, or on the day
 // a person chose.
 func (p *todo) calendar(ctx context.Context, s rx.Getter[sheet]) h.Node {
-	return widgets.Grid(ctx, widgets.GridOpts{Columns: 3, Gap: widgets.GapLG, Items: []widgets.GridItem{
-		{Body: func(ctx context.Context) h.Node { return p.month(ctx, s) }},
-		{Span: 2, Body: func(ctx context.Context) h.Node { return p.agenda(ctx, s) }},
-	}})
+	return design.Beside(ctx, func(ctx context.Context) h.Node { return p.month(ctx, s) }, func(ctx context.Context) h.Node { return p.agenda(ctx, s) })
 }
 
 // chosenDay is the day in the address, or zero for the whole month.

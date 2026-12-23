@@ -46,7 +46,7 @@ func (p *todo) lanes(ctx context.Context, s rx.Getter[sheet]) h.Node {
 			}})
 		}}
 	}
-	return widgets.Grid(ctx, widgets.GridOpts{Columns: len(items), Gap: widgets.GapMD, Items: items})
+	return widgets.Grid(ctx, widgets.GridOpts{Columns: len(items), Gap: widgets.GapLG, Items: items})
 }
 
 // oneLane shows one priority, and the number of the others.

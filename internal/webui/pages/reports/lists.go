@@ -145,37 +145,9 @@ func lineRows(ctx context.Context, p reports.Page, list reports.List, by reports
 	return rows
 }
 
-// shortList shows the first rows of a list and a button for the rest. One row more than that is
-// shown as well, because the button would take its place.
+// shortList shows the first rows of a list and a button for the rest.
 func shortList(ctx context.Context, label kit.Text, few int, rows rx.Getter[[]design.Row]) h.Node {
-	all := rx.New(false)
-	more := func(t *rx.Track) int { return len(rows(t)) - few }
-	return h.Fragment(
-		design.Rows(ctx, design.RowsOpts{Label: label, Plain: true, Rows: func(t *rx.Track) []design.Row {
-			list := rows(t)
-			if more(t) > 1 && !all.Get(t) {
-				return list[:few]
-			}
-			return list
-		}}),
-		h.If(func(t *rx.Track) bool { return more(t) > 1 }, func(ctx context.Context) h.Node {
-			return h.Div(kit.Button(ctx, kit.ButtonOpts{
-				Common: kit.Common{Size: kit.SizeSm, Attrs: []h.Item{h.BindAttr("aria-expanded", func(t *rx.Track) string {
-					if all.Get(t) {
-						return "true"
-					}
-					return "false"
-				})}},
-				Variant: kit.Ghost, OnClick: func() { all.Set(!all.Peek()) },
-				Label: kit.Fn(func(t *rx.Track) string {
-					if all.Get(t) {
-						return i18n.T(ctx, "web.reports.fewer")
-					}
-					return i18n.T(ctx, "web.reports.more", i18n.Int("count", more(t)))
-				}),
-			}))
-		}),
-	)
+	return design.Rows(ctx, design.RowsOpts{Label: label, Plain: true, Limit: few, Rows: rows})
 }
 
 // findings are those that say something: an event does when it says what it cost.

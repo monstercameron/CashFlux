@@ -41,12 +41,15 @@ func (s sheet) found() found {
 
 // evidence is the picture, the tools, the accounts below them, and at the end those that were put away.
 func (p *page) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
-	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
-		func(context.Context) h.Node { return p.held(s) },
+	list := []func(context.Context) h.Node{
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return s(t).Accounts > 0 && (s(t).CanSearch || !p.phone(t)) }, func(ctx context.Context) h.Node { return p.tools(ctx, s) })
 		},
 		func(context.Context) h.Node { return p.inUse(s) },
+	}
+	return design.Stacked(ctx,
+		func(context.Context) h.Node { return p.held(s) },
+		func(ctx context.Context) h.Node { return widgets.Stack(ctx, widgets.StackOpts{Items: list}) },
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return len(s(t).Archived) > 0 }, func(ctx context.Context) h.Node {
 				return design.Rows(ctx, design.RowsOpts{Title: kit.Msg("web.accounts.archived"), Rows: func(t *rx.Track) []design.Row {
@@ -59,7 +62,7 @@ func (p *page) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
 				}})
 			})
 		},
-	}})
+	)
 }
 
 // tools choose how the accounts are put together, and find one of many. On a phone the first is in
@@ -163,7 +166,7 @@ func (p *page) inUse(s rx.Getter[sheet]) h.Node {
 				})
 			}}
 		}
-		return widgets.Grid(ctx, widgets.GridOpts{Columns: now.sides, Items: items})
+		return widgets.Grid(ctx, widgets.GridOpts{Columns: now.sides, Gap: widgets.GapLG, Items: items})
 	})
 }
 

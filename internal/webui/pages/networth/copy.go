@@ -18,8 +18,6 @@ var Copy = i18n.Catalog{
 		"web.networth.empty.title": "See where you stand",
 		"web.networth.empty.text":  "Add what you own and what you owe. CashFlux adds it up and shows which way it is going.",
 		"web.networth.empty.add":   "Add account",
-		"web.networth.showMore":    "Show {count} more",
-		"web.networth.showFewer":   "Show fewer",
 
 		"web.networth.answer.up":           "Your net worth is {amount}, {change} more than on {day}.",
 		"web.networth.answer.down":         "Your net worth is {amount}, {change} less than on {day}.",

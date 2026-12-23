@@ -128,11 +128,11 @@ func (p *planner) nothingYet(ctx context.Context, key, href string) h.Node {
 
 // column puts parts under one another, and columns side by side where there is room.
 func column(ctx context.Context, parts ...func(context.Context) h.Node) h.Node {
-	return widgets.Stack(ctx, widgets.StackOpts{Items: parts})
+	return design.Stacked(ctx, parts...)
 }
 
 func columns(ctx context.Context, parts ...func(context.Context) h.Node) h.Node {
-	return widgets.Stack(ctx, widgets.StackOpts{Grid: true, Responsive: widgets.ResponsiveColumns{Base: 1, MD: 1, LG: 2}, Items: parts})
+	return design.Pair(ctx, parts...)
 }
 
 func panel(id string, title string, body func(context.Context) h.Node, actions ...widgets.Action) func(context.Context) h.Node {

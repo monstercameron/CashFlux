@@ -29,7 +29,7 @@ func (p *page) tileView(ctx context.Context) h.Node {
 			}, p.samples)
 		}
 	}
-	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{samples(false), p.tileList, samples(true)}})
+	return design.Stacked(ctx, samples(false), p.tileList, samples(true))
 }
 
 // shownSamples are the finished tiles that stand on the page, one of each kind that people ask for

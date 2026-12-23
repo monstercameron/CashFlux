@@ -118,8 +118,6 @@ var copyLists = map[string]string{
 	"web.reports.came":        "Where it came from",
 	"web.reports.inAll":       "{amount} in all",
 	"web.reports.pair":        "{first}, {second}",
-	"web.reports.more":        "Show {count} more",
-	"web.reports.fewer":       "Show fewer",
 	"web.reports.by":          "Show by",
 	"web.reports.by.category": "Category",
 	"web.reports.by.shop":     "Shop",

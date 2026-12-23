@@ -180,5 +180,5 @@ func (d *debts) tabs(frame rx.Getter[debt.Frame]) h.Node {
 }
 
 func stack(ctx context.Context, items ...func(context.Context) h.Node) h.Node {
-	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: items})
+	return design.Stacked(ctx, items...)
 }

@@ -96,7 +96,7 @@ func (r *report) menu(t *rx.Track) []widgets.MenuEntry {
 // contents says which parts there are to draw.
 type contents struct{ empty, canEdit, quiet, findings bool }
 
-// body is the evidence. A time in which nothing happened has none, but keeps its filters.
+// body is the evidence. A time in which nothing happened has none.
 func (r *report) body(ctx context.Context, page rx.Getter[reports.Page]) h.Node {
 	return h.Key(func(t *rx.Track) contents {
 		p := page(t)
@@ -105,13 +105,13 @@ func (r *report) body(ctx context.Context, page rx.Getter[reports.Page]) h.Node 
 		if c.empty {
 			return nothingYet(ctx, c.canEdit)
 		}
-		parts := []func(context.Context) h.Node{func(ctx context.Context) h.Node { return r.filters(ctx, page) }}
+		var parts []func(context.Context) h.Node
 		if !c.quiet {
 			parts = append(parts, func(ctx context.Context) h.Node { return r.flow(ctx, page) },
 				func(ctx context.Context) h.Node { return r.reasons(ctx, page, c.findings) },
 				func(ctx context.Context) h.Node { return r.chart(ctx, page) })
 		}
-		return widgets.Stack(ctx, widgets.StackOpts{Items: parts})
+		return design.Stacked(ctx, parts...)
 	})
 }
 
@@ -122,10 +122,10 @@ func (r *report) reasons(ctx context.Context, page rx.Getter[reports.Page], find
 		beside = append(beside, func(ctx context.Context) h.Node { return worthKnowing(ctx, page) })
 	}
 	beside = append(beside, func(ctx context.Context) h.Node { return r.came(ctx, page) })
-	return widgets.Stack(ctx, widgets.StackOpts{Grid: true, Responsive: widgets.ResponsiveColumns{Base: 1, MD: 1, LG: 2}, Items: []func(context.Context) h.Node{
+	return design.Pair(ctx,
 		func(ctx context.Context) h.Node { return r.went(ctx, page) },
-		func(ctx context.Context) h.Node { return widgets.Stack(ctx, widgets.StackOpts{Items: beside}) },
-	}})
+		func(ctx context.Context) h.Node { return design.Stacked(ctx, beside...) },
+	)
 }
 
 func nothingYet(ctx context.Context, canEdit bool) h.Node {

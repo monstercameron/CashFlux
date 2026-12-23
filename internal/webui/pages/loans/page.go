@@ -121,7 +121,7 @@ func oneLoan(page rx.Getter[loans.Page]) rx.Getter[loans.Loan] {
 func hasCourse(l loans.Loan) bool { return len(l.Stops) > 0 }
 
 func stack(ctx context.Context, items ...func(context.Context) h.Node) h.Node {
-	return widgets.Stack(ctx, widgets.StackOpts{Items: items, Gap: widgets.GapLG})
+	return design.Stacked(ctx, items...)
 }
 
 // nothing says that there are no loans, or none of the member the page is limited to.

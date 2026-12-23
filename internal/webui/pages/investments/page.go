@@ -153,15 +153,15 @@ func (p *page) columns(ctx context.Context, data rx.Getter[sheet], c contents) h
 		return []func(context.Context) h.Node{func(ctx context.Context) h.Node { return p.held(ctx, data, wide) }}
 	}
 	return h.IfElse(p.narrow, func(ctx context.Context) h.Node {
-		return widgets.Stack(ctx, widgets.StackOpts{Items: slices.Concat(value, mix, held(false), quiet)})
+		return design.Stacked(ctx, slices.Concat(value, mix, held(false), quiet)...)
 	}, func(ctx context.Context) h.Node {
 		if len(value) == 0 || len(mix)+len(quiet) == 0 {
-			return widgets.Stack(ctx, widgets.StackOpts{Items: slices.Concat(value, held(true), quiet)})
+			return design.Stacked(ctx, slices.Concat(value, held(true), quiet)...)
 		}
 		top := []func(context.Context) h.Node{func(ctx context.Context) h.Node {
 			return design.Beside(ctx, column(value), column(slices.Concat(mix, quiet)))
 		}}
-		return widgets.Stack(ctx, widgets.StackOpts{Items: append(top, held(true)...)})
+		return design.Stacked(ctx, append(top, held(true)...)...)
 	})
 }
 
