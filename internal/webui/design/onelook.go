@@ -120,11 +120,20 @@ func titleInBar() []css.GlobalRule {
 		column = `:root:has([data-rail][data-column="true"])`
 		head   = column + ` [data-page] > header`
 		title  = head + ` > h1`
+		// A page that begins with its tabs has them right below its head.
+		tabbed = head + `:has(+ div > [role="tablist"]):has([data-scope], [data-actions] > *)`
 	)
 	return []css.GlobalRule{
 		css.Global(css.LayerWhen, head, css.Decls("align-items: flex-start; border-block-end: none; padding-block-end: 0")),
 		// Without filters and buttons nothing is left of the head.
 		css.Global(css.LayerWhen, head+`:not(:has([data-scope], [data-actions] > *))`, css.Decls("min-block-size: 0; margin-block-end: calc(-1 * var(--fw-space-lg))")),
+		// Tabs share their line with the filters and buttons, which stand at its end. So the tabs stay where they
+		// are when one of them has a button that another has not.
+		// The head keeps its place, because the title takes its own from it, and lets a press through to the tabs.
+		css.Global(css.LayerWhen, tabbed, css.Decls("pointer-events: none; margin-block-end: calc(-1 * (var(--fw-control-icon) + var(--fw-space-lg)))")),
+		css.Global(css.LayerWhen, tabbed+` > :is([data-scope], [data-actions])`, css.Decls("pointer-events: auto; position: relative; z-index: 1; inset-block-start: calc(-1 * var(--fw-space-xs))")),
+		css.Global(css.LayerWhen, tabbed+` > [data-scope]`, css.Decls("flex: none; margin-inline-start: auto")),
+		css.Global(css.LayerWhen, tabbed+` > [data-scope]:not(:empty) ~ [data-actions]`, css.Decls("margin-inline-start: 0")),
 		// It has no place of its own from the side, so it begins where the page does.
 		css.Global(css.LayerWhen, title, css.Decls("position: fixed; inset-block-start: 0; z-index: var(--fw-z-sticky); box-sizing: border-box; align-items: center; block-size: "+barHeight+"; max-inline-size: calc(100vw - var(--fw-size-nav-rail) - var(--fw-size-table)); padding-block: var(--fw-size-bar-thin) 0; border-block-end: "+titleLine)),
 		// The ring of the focus stays in sight below the edge of the window.
