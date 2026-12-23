@@ -125,3 +125,33 @@ func TestTheWordsAboutAPrice(t *testing.T) {
 		}
 	}
 }
+
+// PriceTool formats amounts with the TwoDecimals units of the household it works on, not the global app state.
+func TestThePriceToolUsesItsHouseholdsTwoDecimals(t *testing.T) {
+	app, h := emptyHost(t)
+	today := h.Kernel.Today()
+	if _, err := h.Kernel.Do(t.Context(), kernel.Command{Name: "test.two-decimals", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		now, err := kernel.Settings(tx)
+		if err != nil {
+			return err
+		}
+		now.BaseCurrency, now.FXRates, now.TwoDecimals = "KRW", nil, currency.Units{"KRW"}
+		return kernel.PutSettings(tx, now)
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.PutAccount(domain.Account{
+		ID: "savings", Name: "Savings", Type: domain.TypeSavings, Class: domain.ClassAsset,
+		Currency: "KRW", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+		OpeningBalance: money.New(500_00, "KRW"), BalanceAsOf: today,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := PriceTool(t.Context(), h, json.RawMessage(`{"amount":"123.45"}`))
+	if err != nil {
+		t.Fatalf("PriceTool: %v", err)
+	}
+	if !strings.Contains(got, "₩123.45") || !strings.Contains(got, "₩376.55 is left to spend.") {
+		t.Errorf("got %q, want ₩123.45 price and ₩376.55 left using household TwoDecimals", got)
+	}
+}
