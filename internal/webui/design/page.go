@@ -45,6 +45,10 @@ type PageOpts struct {
 	// changes, the focus goes to the answer.
 	Step rx.Getter[string]
 	Body func(context.Context) h.Node
+	// Tabs are parts of the page that each answer a question of their own, such as cash and retirement.
+	// They stand below the title, and Opening stands in the panel of the open one. They take the place of
+	// Body. A page with one answer for all of its tabs puts Tabs into its body instead.
+	Tabs *widgets.TabsOpts
 	// Dock stays in sight on a phone, for a page that is longer than the screen and ends with one button.
 	// Its button takes the place of Main.
 	Dock *DockOpts
@@ -103,6 +107,9 @@ func Page(ctx context.Context, o PageOpts) h.Node {
 			return h.P(noteStyle.Sheet(), kit.Msg("web.viewOnly").Node(ctx))
 		}))
 	}
+	if o.Tabs != nil {
+		o.Body, o.Opening = tabbed(*o.Tabs, o.Opening), nil
+	}
 	if o.Opening != nil {
 		items = append(items, opening(ctx, o.Opening))
 	}
@@ -116,6 +123,21 @@ func Page(ctx context.Context, o PageOpts) h.Node {
 		items = append(items, dock(ctx, *o.Dock)...)
 	}
 	return h.Div(items...)
+}
+
+// tabbed draws the tabs of a page, with the answer in each panel.
+func tabbed(o widgets.TabsOpts, get rx.Getter[*Opening]) func(context.Context) h.Node {
+	o.Tabs = slices.Clone(o.Tabs)
+	for i, tab := range o.Tabs {
+		o.Tabs[i].Body = func(ctx context.Context) h.Node {
+			items := []h.Item{pageStyle.Sheet()}
+			if get != nil {
+				items = append(items, opening(ctx, get))
+			}
+			return h.Div(append(items, tab.Body(ctx))...)
+		}
+	}
+	return func(ctx context.Context) h.Node { return Tabs(ctx, o) }
 }
 
 func pageHead(ctx context.Context, o PageOpts, title rx.Getter[string]) h.Node {

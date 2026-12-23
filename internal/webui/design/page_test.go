@@ -45,6 +45,33 @@ func TestAnswerIsAnnouncedWhenItChanges(t *testing.T) {
 	}
 }
 
+// Each tab answers its own question, so the answer stands in the panel that is open.
+func TestTheAnswerOfATab(t *testing.T) {
+	at := rx.New("food")
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		part := func(text string) func(context.Context) h.Node {
+			return func(context.Context) h.Node { return h.P(h.T(text)) }
+		}
+		return design.Page(ctx, design.PageOpts{
+			Title: kit.Msg("t.title"),
+			Opening: func(t *rx.Track) *design.Opening {
+				return &design.Opening{Answer: []design.Sentence{overspent(at.Get(t))}}
+			},
+			Tabs: &widgets.TabsOpts{Value: at, Tabs: []widgets.Tab{
+				{ID: "food", Label: kit.Lit("Food"), Body: part("What you ate")}, {ID: "rent", Label: kit.Lit("Rent"), Body: part("Where you live")},
+			}},
+		})
+	})
+	for id, text := range map[string]string{"food": "What you ate", "rent": "Where you live"} {
+		at.Set(id)
+		s.Flush()
+		answers, open := s.QueryAll("[data-answer]"), s.QueryAll(`[role="tabpanel"][data-active="true"]`)
+		if len(answers) != 1 || len(open) != 1 || !strings.Contains(open[0].Text(), id+" is over.") || !strings.Contains(open[0].Text(), text) {
+			t.Errorf("%s: %d answers, and %d panels are open: %s", id, len(answers), len(open), s.Text())
+		}
+	}
+}
+
 func TestTheKeysOfAPage(t *testing.T) {
 	added, searched := 0, 0
 	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
