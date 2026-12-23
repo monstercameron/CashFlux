@@ -5,6 +5,7 @@
 package server
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -342,7 +343,7 @@ func NewMux(cfg Config, stores ...*Store) http.Handler {
 		// exact and longer API/console/portal patterns above before this route.
 		mux.Handle("/", app)
 	}
-	return maxInFlightMiddleware(cfg.HTTPMaxInFlight, securityHeadersMiddleware(requestIDMiddleware(requestLogMiddlewareSampled(cfg.Logger, cfg.Metrics, cfg.LogHotPathSampleRate, userRateLimitMiddleware(cfg.HTTPUserRateLimitPerMinute, cfg, rateLimitMiddleware(cfg.HTTPRateLimitPerMinute, cfg, mux))))))
+	return maxInFlightMiddleware(cfg.HTTPMaxInFlight, securityHeadersMiddleware(requestIDMiddleware(clientAddressMiddleware(cfg, requestLogMiddlewareSampled(cfg.Logger, cfg.Metrics, cfg.LogHotPathSampleRate, userRateLimitMiddleware(cfg.HTTPUserRateLimitPerMinute, cfg, rateLimitMiddleware(cfg.HTTPRateLimitPerMinute, cfg, mux)))))))
 }
 
 func handleLegalDocument(doc LegalResponse) http.HandlerFunc {
@@ -567,18 +568,20 @@ func authRateLimitMiddleware(limit int, cfg Config) func(http.Handler) http.Hand
 	}
 }
 
-// clientIP returns a best-effort source address for informational audit logging. It
-// prefers forwarding headers when present. It is intentionally NOT used for any
-// security decision — see rateLimitClientIP for the trusted-proxy-aware resolver
-// that gates rate limiting. Audit rows also carry the authenticated actor id, which
-// (unlike this header-derived IP) cannot be spoofed.
+type clientAddressContextKey struct{}
+
+// clientAddressMiddleware works out once where a request comes from, by the rule of rateLimitClientIP,
+// for the handlers that write it down.
+func clientAddressMiddleware(cfg Config, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), clientAddressContextKey{}, rateLimitClientIP(r, cfg))))
+	})
+}
+
+// clientIP returns the address the audit log gives for a request: what clientAddressMiddleware found,
+// or else the other end of the connection.
 func clientIP(r *http.Request) string {
-	for _, part := range strings.Split(r.Header.Get("X-Forwarded-For"), ",") {
-		if ip := strings.TrimSpace(part); ip != "" {
-			return ip
-		}
-	}
-	if ip := strings.TrimSpace(r.Header.Get("X-Real-IP")); ip != "" {
+	if ip, ok := r.Context().Value(clientAddressContextKey{}).(string); ok && ip != "" {
 		return ip
 	}
 	return remoteHost(r.RemoteAddr)

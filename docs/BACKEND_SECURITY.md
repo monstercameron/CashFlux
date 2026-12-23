@@ -65,7 +65,9 @@ section 7.14:
   audit queries are scoped by authenticated user id, with cross-user tests covering workspace and blob access.
   The `/v1/audit` stream serves the *global* log only to operators (owner console session, static server token,
   or an explicit compatibility admin); regular
-  Cloud users get an actor-scoped read (`ListAuditEventsForActor`). `/metrics` requires operator authority. Both
+  Cloud users get an actor-scoped read (`ListAuditEventsForActor`). It answers with the latest events, the oldest
+  of them first; `afterId` pages on from an event, and `afterId=0` from the beginning. Events name the address of
+  the connection, or the one a trusted proxy gives. `/metrics` requires operator authority. Both
   are covered by isolation tests (global-vs-actor-scoped audit, tenant-403/admin-200 metrics).
 - Session tokens are signed with a dedicated `CASHFLUX_SERVER_SESSION_KEY` separate from the AES master key, so
   encryption-key rotation never invalidates sessions and neither secret's leak compromises the other;

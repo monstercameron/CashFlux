@@ -1068,14 +1068,15 @@ func (s *authServer) RefreshToken(ctx context.Context, req backendrpc.RefreshTok
 				return backendrpc.TokenPairResponse{}, status.Error(codes.Internal, "refresh token lookup failed")
 			}
 			if ok {
-				s.auditActor(ctx, session.UserID, "auth.token.refresh.grace", "session_family", session.FamilyID)
-				slog.InfoContext(ctx, "refresh token reuse grace granted", "transport", "grpc", "family_id", session.FamilyID)
 				if suspended, err := s.store.IsUserSuspended(session.UserID); err != nil {
 					return backendrpc.TokenPairResponse{}, status.Error(codes.Internal, "suspension check failed")
 				} else if suspended {
 					_ = s.store.RevokeRefreshSessionFamily(session.FamilyID, now)
+					s.auditActor(ctx, session.UserID, "auth.token.refresh.suspended", "user", session.UserID)
 					return backendrpc.TokenPairResponse{}, status.Error(codes.PermissionDenied, "account is suspended")
 				}
+				s.auditActor(ctx, session.UserID, "auth.token.refresh.grace", "session_family", session.FamilyID)
+				slog.InfoContext(ctx, "refresh token reuse grace granted", "transport", "grpc", "family_id", session.FamilyID)
 				return pair, nil
 			}
 		}
@@ -1253,7 +1254,7 @@ func (s *authServer) auditActor(ctx context.Context, actorID, action, targetType
 		return
 	}
 	requestID, _ := RequestIDFromContext(ctx)
-	_, _ = s.store.AppendAuditEvent(AuditEvent{
+	recordAudit(ctx, s.store, AuditEvent{
 		Timestamp:  time.Now().UTC(),
 		ActorID:    actorID,
 		Action:     action,

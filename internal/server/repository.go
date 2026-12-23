@@ -17,9 +17,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
 	"github.com/monstercameron/CashFlux/internal/syncstate"
@@ -615,18 +617,15 @@ ORDER BY MAX(expires_at) DESC`,
 // AppendAuditEvent stores a security-relevant event and links it to the previous
 // event hash. Payloads intentionally carry ids and metadata, never secrets.
 func (s *Store) AppendAuditEvent(event AuditEvent) (AuditEvent, error) {
-	if strings.TrimSpace(event.ActorID) == "" || strings.TrimSpace(event.Action) == "" || strings.TrimSpace(event.TargetType) == "" {
+	for _, field := range []*string{&event.ActorID, &event.Action, &event.TargetType, &event.TargetID, &event.IP, &event.RequestID} {
+		*field = auditText(*field)
+	}
+	if event.ActorID == "" || event.Action == "" || event.TargetType == "" {
 		return AuditEvent{}, fmt.Errorf("server store: audit actor, action, and target type are required")
 	}
 	if event.Timestamp.IsZero() {
 		event.Timestamp = time.Now().UTC()
 	}
-	event.ActorID = strings.TrimSpace(event.ActorID)
-	event.Action = strings.TrimSpace(event.Action)
-	event.TargetType = strings.TrimSpace(event.TargetType)
-	event.TargetID = strings.TrimSpace(event.TargetID)
-	event.IP = strings.TrimSpace(event.IP)
-	event.RequestID = strings.TrimSpace(event.RequestID)
 
 	defer s.observeDB("AppendAuditEvent", time.Now())
 	tx, err := s.db.Begin()
@@ -647,7 +646,7 @@ func (s *Store) AppendAuditEvent(event AuditEvent) (AuditEvent, error) {
 	res, err := tx.Exec(`
 INSERT INTO audit_events(timestamp, actor_id, action, target_type, target_id, ip, request_id, previous_hash, hash)
 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		formatTime(event.Timestamp), event.ActorID, event.Action, event.TargetType, event.TargetID, event.IP, event.RequestID, event.PreviousHash, event.Hash)
+		formatSortableTime(event.Timestamp), event.ActorID, event.Action, event.TargetType, event.TargetID, event.IP, event.RequestID, event.PreviousHash, event.Hash)
 	if err != nil {
 		return AuditEvent{}, fmt.Errorf("server store: append audit event: %w", err)
 	}
@@ -659,6 +658,71 @@ VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		return AuditEvent{}, fmt.Errorf("server store: commit audit event: %w", err)
 	}
 	return event, nil
+}
+
+// auditText is a field as the audit log keeps it: one line, without control characters. The hash of an
+// event puts such a character between its fields, so none may hold one.
+func auditText(s string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s))
+}
+
+// LatestAuditEvents returns the last events of the audit log, the oldest of them first. The limit is
+// that of ListAuditEvents.
+func (s *Store) LatestAuditEvents(limit int) ([]AuditEvent, error) {
+	defer s.observeDB("LatestAuditEvents", time.Now())
+	return s.latestAuditEvents("", limit)
+}
+
+// LatestAuditEventsForActor is LatestAuditEvents for the events of one actor, and none without one.
+func (s *Store) LatestAuditEventsForActor(actorID string, limit int) ([]AuditEvent, error) {
+	if strings.TrimSpace(actorID) == "" {
+		return nil, nil
+	}
+	defer s.observeDB("LatestAuditEventsForActor", time.Now())
+	return s.latestAuditEvents(actorID, limit)
+}
+
+// latestAuditEvents reads the last events, of one actor or, with "", of everybody.
+func (s *Store) latestAuditEvents(actorID string, limit int) ([]AuditEvent, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	query, args := `
+SELECT id, timestamp, actor_id, action, target_type, target_id, ip, request_id, previous_hash, hash
+FROM audit_events
+ORDER BY id DESC
+LIMIT ?`, []any{limit}
+	if actorID != "" {
+		query, args = `
+SELECT id, timestamp, actor_id, action, target_type, target_id, ip, request_id, previous_hash, hash
+FROM audit_events
+WHERE actor_id = ?
+ORDER BY id DESC
+LIMIT ?`, []any{actorID, limit}
+	}
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("server store: latest audit events: %w", err)
+	}
+	defer rows.Close()
+	var events []AuditEvent
+	for rows.Next() {
+		event, err := scanAuditEvent(rows)
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, event)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("server store: latest audit rows: %w", err)
+	}
+	slices.Reverse(events)
+	return events, nil
 }
 
 // ListAuditEvents returns audit events after the given id, capped by limit.
@@ -731,7 +795,7 @@ LIMIT ?`, actorID, afterID, limit)
 // PruneAuditEventsBefore removes audit events older than before and returns the rows deleted.
 func (s *Store) PruneAuditEventsBefore(ctx context.Context, before time.Time) (int64, error) {
 	defer s.observeDB("PruneAuditEventsBefore", time.Now())
-	res, err := s.db.ExecContext(ctx, `DELETE FROM audit_events WHERE timestamp < ?`, formatTime(before.UTC()))
+	res, err := s.db.ExecContext(ctx, `DELETE FROM audit_events WHERE timestamp < ?`, formatSortableTime(before))
 	if err != nil {
 		return 0, fmt.Errorf("server store: prune audit events: %w", err)
 	}

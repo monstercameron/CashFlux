@@ -35,7 +35,6 @@ func handleAccountDelete(cfg Config, store *Store) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		auditFromRequest(r, store, user, "account.delete", "user", user.ID)
 		deleted, err := store.deleteOwnAccount(user.ID)
 		if writeOwnerRefusal(w, err) {
 			return
@@ -48,6 +47,7 @@ func handleAccountDelete(cfg Config, store *Store) http.HandlerFunc {
 			writeErrorJSON(w, ErrorReasonNotFound, "account not found")
 			return
 		}
+		auditFromRequest(r, store, user, "account.delete", "user", user.ID)
 		if _, err := store.SweepUnreferencedBlobs(blobRoot(cfg)); err != nil {
 			writeErrorJSON(w, ErrorReasonInternal, "blob cleanup failed")
 			return

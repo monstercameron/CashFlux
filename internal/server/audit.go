@@ -7,11 +7,20 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 )
+
+// recordAudit writes an event to the audit log. What it records has happened already, so a failure
+// does not undo it, but it is said in the server's own log.
+func recordAudit(ctx context.Context, store *Store, event AuditEvent) {
+	if _, err := store.AppendAuditEvent(event); err != nil {
+		slog.ErrorContext(ctx, "audit event not written", "action", event.Action, "request_id", event.RequestID, "err", err)
+	}
+}
 
 func auditFromContext(ctx context.Context, store *Store, action, targetType, targetID string) {
 	if store == nil {
@@ -22,7 +31,7 @@ func auditFromContext(ctx context.Context, store *Store, action, targetType, tar
 		return
 	}
 	requestID, _ := RequestIDFromContext(ctx)
-	_, _ = store.AppendAuditEvent(AuditEvent{
+	recordAudit(ctx, store, AuditEvent{
 		Timestamp:  time.Now().UTC(),
 		ActorID:    user.ID,
 		Action:     action,
@@ -37,7 +46,7 @@ func auditFromRequest(r *http.Request, store *Store, user AuthUser, action, targ
 		return
 	}
 	requestID, _ := RequestIDFromContext(r.Context())
-	_, _ = store.AppendAuditEvent(AuditEvent{
+	recordAudit(r.Context(), store, AuditEvent{
 		Timestamp:  time.Now().UTC(),
 		ActorID:    user.ID,
 		Action:     action,
@@ -48,6 +57,8 @@ func auditFromRequest(r *http.Request, store *Store, user AuthUser, action, targ
 	})
 }
 
+// handleAuditEvents serves GET /v1/audit, one event a line, the oldest first. Without afterId it gives
+// the latest events; with afterId the ones that follow it, so a reader can page from the start with 0.
 func handleAuditEvents(cfg Config, store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !writeCORS(w, r, cfg) {
@@ -81,10 +92,16 @@ func handleAuditEvents(cfg Config, store *Store) http.HandlerFunc {
 			writeErrorJSON(w, ErrorReasonPermissionDenied, "owner access required")
 			return
 		}
-		if operator {
+		paging := r.URL.Query().Has("afterId")
+		switch {
+		case operator && paging:
 			events, err = store.ListAuditEvents(afterID, limit)
-		} else {
+		case operator:
+			events, err = store.LatestAuditEvents(limit)
+		case paging:
 			events, err = store.ListAuditEventsForActor(user.ID, afterID, limit)
+		default:
+			events, err = store.LatestAuditEventsForActor(user.ID, limit)
 		}
 		if err != nil {
 			writeErrorJSON(w, ErrorReasonInternal, "audit lookup failed")
