@@ -108,16 +108,3 @@ func (a *App) baseCurrency() string {
 	}
 	return "USD"
 }
-
-// convertMinor is retained for legacy appstate callers. New code should use
-// Rates.Convert directly and handle the conversion error.
-func convertMinor(minor int64, from, to string, rates currency.Rates) int64 {
-	if from == "" || from == to {
-		return minor
-	}
-	converted, err := currency.ConvertBetween(minor, from, to, rates)
-	if err != nil {
-		return minor
-	}
-	return converted
-}

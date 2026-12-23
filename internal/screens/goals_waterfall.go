@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
@@ -104,6 +105,10 @@ func goalsWaterfallCard() ui.Node {
 			Span(css.Class("wf-line-amt"), waterfallAmount(l.AmountMinor, base))))
 	}
 
+	var missingNode ui.Node = Fragment()
+	if len(proposal.IncomeMissing) > 0 {
+		missingNode = P(css.Class("t-caption", tw.TextDim), uistate.T("goalsFixes.incomeNoRate", strings.Join(proposal.IncomeMissing, ", ")))
+	}
 	var remainderNode ui.Node = Fragment()
 	if proposal.RemainderMinor > 0 {
 		remainderNode = P(css.Class("t-caption", tw.TextDim),
@@ -163,6 +168,7 @@ func goalsWaterfallCard() ui.Node {
 				),
 				Ul(css.Class("wf-lines", tw.Mt2, tw.FlexCol, tw.Gap1), Attr("data-testid", "goals-waterfall-lines"), lineNodes),
 				remainderNode,
+				missingNode,
 				// EC-12: what this order COSTS. The lines above show who was funded;
 				// a goal that got nothing does not appear there at all, so without
 				// this the preview shows only the winners.
@@ -205,6 +211,8 @@ func waterfallSkippedNotes(p appstate.WaterfallProposal) ui.Node {
 			text = uistate.T("goalsFixes.skipLiability", s.GoalName, s.AccountName)
 		case appstate.SkipNoFreeBalance:
 			text = uistate.T("goalsFixes.skipNoFree", s.GoalName, s.AccountName)
+		case appstate.SkipNoRate:
+			text = uistate.T("goalsFixes.skipNoRate", s.GoalName, s.Currency)
 		default:
 			text = uistate.T("goalsFixes.skipNoQuota", s.GoalName)
 		}

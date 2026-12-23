@@ -13,6 +13,10 @@ var goalsFixesKeys = Catalog{
 	"goalsFixes.skipLiability":         "%s — linked to %s (a loan or credit account). Link a checking or savings account to reserve payday money.",
 	"goalsFixes.skipNoFree":            "%s — %s has no free balance left to earmark.",
 	"goalsFixes.skipNoQuota":           "%s — no monthly contribution or target date set.",
+	// %s = the goal, then the code of a currency.
+	"goalsFixes.skipNoRate":            "%s — there is no exchange rate for %s. Add one in Settings.",
+	// %s = the codes of currencies.
+	"goalsFixes.incomeNoRate":          "Income in %s is not counted here, because it has no exchange rate. Add one in Settings.",
 	"goalsFixes.contribLedgerHint":     "Books a transfer from %s to %s and sets the money aside there. It does not count as spending.",
 	"goalsFixes.requiredPaceFmt":       "%s (needed for deadline — no plan set)",
 	"goalsFixes.allocTotalUnappliedHint": "You entered %s, while the accounts below total %s. Click Split evenly or Split proportionally to apply it.",
