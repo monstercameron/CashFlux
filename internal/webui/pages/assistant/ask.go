@@ -4,6 +4,7 @@ package assistant
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -130,6 +131,9 @@ func (p *page) send(sending assistant.Sending) {
 			_, err := p.area.Send(ctx, sending, func(soFar string) { p.coming.Set(coming{id: sending.MessageID, text: soFar}) })
 			if err != nil {
 				p.coming.Set(coming{})
+			}
+			if errors.Is(err, kernel.ErrNotFound) {
+				err = nil // the conversation was removed meanwhile, so nobody waits for the answer
 			}
 			return kernel.Receipt{}, err
 		},
