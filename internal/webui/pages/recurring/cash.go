@@ -185,12 +185,13 @@ func (s sheet) paidOn(due recurring.Due) time.Time {
 	return due.Day
 }
 
-// drops are the payments that make the line fall. The one that is tried hangs on its new day.
+// drops are the payments that make the line fall and the income that lifts it. The payment that is
+// tried hangs on its new day.
 func (p *page) drops(t *rx.Track, s sheet) []design.LineDrop {
 	var out []design.LineDrop
 	tried, moved, trying := p.trial.moved(t)
 	for _, due := range s.Forecast.Events {
-		if due.Value == nil || isIncome(due) {
+		if due.Value == nil {
 			continue
 		}
 		if amount, err := due.Value.AbsChecked(); err == nil {
@@ -198,7 +199,7 @@ func (p *page) drops(t *rx.Track, s sheet) []design.LineDrop {
 			if trying && nameOf(due) == nameOf(tried) {
 				day = moved.Day
 			}
-			out = append(out, design.LineDrop{Day: day, Name: due.Name, Amount: amount})
+			out = append(out, design.LineDrop{Day: day, Name: due.Name, Amount: amount, Comes: isIncome(due)})
 		}
 	}
 	return out

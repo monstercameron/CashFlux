@@ -160,8 +160,8 @@ func TestTwoBillsOnOneDay(t *testing.T) {
 func TestTheLineOfCash(t *testing.T) {
 	s := open(t, household(t, 2_380_00, bills()[1:]...), "/recurring")
 	s.WaitFor("its message", has(s, "Lowest point: $2,317.01 on Monday, after Netflix"))
-	if drops := len(s.QueryAll("[data-drop]")); drops != 4 {
-		t.Errorf("%d days with bills, not those of Phone, Netflix, Rent and Sapphire Card", drops)
+	if paid, came := len(s.QueryAll(`[data-comes="false"]`)), len(s.QueryAll(`[data-comes="true"]`)); paid != 4 || came != 2 {
+		t.Errorf("%d days with bills, not those of Phone, Netflix, Rent and Sapphire Card, and %d paydays, not Mar 27 and Apr 10", paid, came)
 	}
 	s.Press("button", "Open this day")
 	s.WaitFor("the day", has(s, "$2,317.01 is left at the end of the day."))

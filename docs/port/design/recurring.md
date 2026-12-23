@@ -209,7 +209,7 @@ The page in `internal/webui/pages/recurring` has sections 1 to 8, on the interfa
 - **"Record payment"** has a switch, "Add it to your transactions". Without it the date only counts as paid, for example because the bank's list brings the payment later.
 - From the first amount without an exchange rate on, no row shows what is left. The rows before it still do.
 
-- **The showpiece** stands above the list in every view: the cash of the coming weeks as one line, with every payment on it as a mark, larger for a larger amount. The arrow keys read it day by day. "Open this day" opens a drawer with what is due, what is left at the end of the day, and the buttons to record it (`?open=day&due=YYYY-MM-DD`). The line stops at the first amount without an exchange rate and says why. With a filter it still counts everything, and says so.
+- **The showpiece** stands above the list in every view: the cash of the coming weeks as one line, with every payment on it as a mark, larger for a larger amount. Income stands on it too, with a mark that points up. The arrow keys read it day by day. "Open this day" opens a drawer with what is due, what is left at the end of the day, and the buttons to record it (`?open=day&due=YYYY-MM-DD`). The line stops at the first amount without an exchange rate and says why. With a filter it still counts everything, and says so.
 - **Late payments** are three at first, then "Show 2 more late payments". The other groups show six rows and never cut a day in two, because the last row of a day says what is left after all of it.
 - **"Costs more than last time"** is a panel beside the list, with three prices and a link to the rest.
 - **A row and its day** on the line light each other up.
@@ -218,5 +218,4 @@ The page in `internal/webui/pages/recurring` has sections 1 to 8, on the interfa
 
 Not in it yet:
 
-- **Paydays on the line** as marks that rise. They wait for a shared part.
 - **The line of the amount to keep** as a line of its own in the picture. The answer says it in words.
