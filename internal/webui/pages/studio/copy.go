@@ -13,7 +13,7 @@ var Copy = i18n.Catalog{Messages: messages(), Plurals: plurals}
 
 func messages() map[string]string {
 	out := maps.Clone(pageCopy)
-	for _, part := range []map[string]string{tileCopy, makerCopy, stepCopy, countCopy, figureCopy, pagesCopy} {
+	for _, part := range []map[string]string{tileCopy, makerCopy, stepCopy, doubtCopy, countCopy, figureCopy, pagesCopy} {
 		maps.Copy(out, part)
 	}
 	return out

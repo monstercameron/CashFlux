@@ -3,9 +3,11 @@
 // Package studio is the page where a household makes what CashFlux does not have by itself: tiles,
 // figures and pages. page.go holds the page, look.go what its address asks for, answer.go what it
 // says first, samples.go the finished tiles to start from, tiles.go and wall.go the household's
-// own, maker.go, fields.go, recordfields.go and stepfields.go the form of a tile, counts.go what a tile counts and leaves out,
-// figures.go and figureform.go the figures, pagelist.go the pages, tile.go, evidence.go, chart.go and
-// values.go how a tile is drawn, here and on every board, and the copy files the wording.
+// own, doubts.go what a tile of an earlier version no longer shows, maker.go, fields.go,
+// recordfields.go, stepfields.go and stepparts.go the form of a tile, counts.go what a tile counts
+// and leaves out, figures.go and figureform.go the figures, pagelist.go the pages, tile.go,
+// evidence.go, chart.go and values.go how a tile is drawn, here and on every board, and the copy
+// files the wording.
 package studio
 
 import (

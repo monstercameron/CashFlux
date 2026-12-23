@@ -99,6 +99,8 @@ func (p *page) tileRows(ctx context.Context, all rx.Getter[studio.TileList]) h.N
 			for _, tile := range board.Tiles {
 				row := p.tileRow(ctx, tile, now.CanEdit)
 				switch {
+				case tile.Trouble == nil && len(tile.Doubts) > 0:
+					row.Note, row.NoteTone = i18n.T(ctx, "web.studio.doubt.short"), design.Watch
 				case tile.Trouble == nil:
 				case slices.ContainsFunc(above, func(trouble studio.Trouble) bool { return !trouble.Figure && trouble.ID == tile.ID }):
 					row.Actions = []widgets.Action{leadsToNeed(ctx, tile)}

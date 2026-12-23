@@ -164,7 +164,11 @@ func (p *page) settings(ctx context.Context, asked address, form sheet, draft *r
 		editor.RemoveLabel, editor.Removed = kit.Msg("web.studio.remove"), kit.Msg("web.studio.deleted")
 		editor.Remove = func(ctx context.Context) (kernel.Receipt, error) { return p.Made.RemoveTile(ctx, asked.edit) }
 	}
-	return widgets.Panel(ctx, widgets.PanelOpts{Title: editor.Title, HeadingLevel: 2, Body: func(ctx context.Context) h.Node { return design.Editor(ctx, editor) }})
+	return widgets.Panel(ctx, widgets.PanelOpts{Title: editor.Title, HeadingLevel: 2, Body: func(ctx context.Context) h.Node {
+		return stacked(ctx,
+			func(ctx context.Context) h.Node { return p.doubts(ctx, asked.edit) },
+			func(ctx context.Context) h.Node { return design.Editor(ctx, editor) })
+	}})
 }
 
 // replaces saves a tile over the one with this stamp.
