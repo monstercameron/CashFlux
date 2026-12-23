@@ -309,6 +309,23 @@ func TestCalendarSaysWhatADayCameTo(t *testing.T) {
 	s.WaitFor("its list with the sum", has(s, "Corner Market", "−$73.85"))
 }
 
+// What the app filed by itself says so, and its category comes off in one step.
+func TestFiledByItself(t *testing.T) {
+	f := examples()
+	f.record = func(d *transactions.Details) { d.ByItself = d.Category != "" }
+	s := open(t, f, "/transactions?open=foods")
+	s.WaitFor("the record", has(s, "Chosen by", "CashFlux, and nobody has checked it yet"))
+	// The menu of the record is the last to say More; those of the rows have names of their own.
+	more := slices.DeleteFunc(s.QueryAll("button"), func(el *testkit.TestEl) bool {
+		_, named := el.Attr("aria-label")
+		return named || !strings.HasPrefix(strings.TrimSpace(el.Text()), "More")
+	})
+	s.User.Click(more[len(more)-1])
+	s.WaitFor("the menu", has(s, "Looks right", "Take the category off"))
+	s.Press("menuitem", "Take the category off")
+	s.WaitFor("the change", has(s, "Category taken off"))
+}
+
 // A split with a part without a category leads to its parts, wherever it is seen.
 func TestPartWithoutACategory(t *testing.T) {
 	f := examples()

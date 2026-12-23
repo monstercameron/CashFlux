@@ -478,6 +478,8 @@ type Transaction struct {
 	// auto-review workflows (ActionFlagReview) skip tagging it "needs-review"
 	// (L43 — suppress the auto-tag on confident manual entry).
 	Reviewed bool `json:"reviewed,omitempty"`
+	// Filing says what became of the category that the app chose by itself, if it did.
+	Filing Filing `json:"filing,omitempty"`
 	// ExcludeFromReports, when true, keeps this transaction in account balances
 	// and net worth (it IS a real money movement) but drops it from budget spend,
 	// income/expense totals, category spend, and reports — for reimbursements,

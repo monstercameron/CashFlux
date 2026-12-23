@@ -148,6 +148,9 @@ func (b *books) addRule(tx *kernel.Tx, id string, t domain.Transaction, category
 // lookedAt marks a transaction as looked at.
 func lookedAt(t domain.Transaction) domain.Transaction {
 	t.Reviewed = true
+	if t.CategoryID != "" {
+		t.Filing = ""
+	}
 	t.Tags = slices.DeleteFunc(slices.Clone(t.Tags), func(tag string) bool { return tag == reviewqueue.ReviewTag })
 	if len(t.Tags) == 0 {
 		t.Tags = nil

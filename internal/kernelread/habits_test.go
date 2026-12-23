@@ -17,6 +17,8 @@ func TestHabits(t *testing.T) {
 	typed, app, seen := filed("fun", domain.TxnSourceManual, true), filed("fun", domain.TxnSourceImported, false), filed("fun", domain.TxnSourceImported, true)
 	food, back, filledIn := filed("food", domain.TxnSourceManual, true), filed("pay", domain.TxnSourceManual, true), filed("fun", domain.TxnSourceManual, false)
 	back.Amount = money.New(1, "USD")
+	refused := filed("", domain.TxnSourceImported, false)
+	refused.Filing = domain.FilingRefused
 	split, moved := typed, typed
 	split.Splits, moved.TransferAccountID = []domain.CategorySplit{{CategoryID: "food"}}, "savings"
 	for name, test := range map[string]struct {
@@ -28,6 +30,8 @@ func TestHabits(t *testing.T) {
 		"a person twice":       {[]domain.Transaction{typed, seen, app, app}, kernelread.Habit{CategoryID: "fun", Count: 4}},
 		"filled in by the app": {[]domain.Transaction{typed, typed, filledIn}, kernelread.Habit{CategoryID: "fun", Count: 3}},
 		"a second category":    {[]domain.Transaction{typed, typed, typed, typed, food}, kernelread.Habit{CategoryID: "fun", Count: 4}},
+		"taken out":            {[]domain.Transaction{typed, typed, typed, refused}, kernelread.Habit{CategoryID: "fun", Count: 3}},
+		"one more waits":       {[]domain.Transaction{typed, typed, typed, filed("", domain.TxnSourceManual, true)}, kernelread.Habit{CategoryID: "fun", Count: 3, Sure: true}},
 		"half and half":        {[]domain.Transaction{typed, food}, kernelread.Habit{}},
 		"other kinds":          {[]domain.Transaction{typed, back, split, moved, filed("gone", "", true)}, kernelread.Habit{CategoryID: "fun", Count: 1}},
 	} {

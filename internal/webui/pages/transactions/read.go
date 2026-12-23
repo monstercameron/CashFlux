@@ -154,8 +154,15 @@ func (p *ledger) rarely(ctx context.Context, d transactions.Details) []widgets.M
 	leave := func(id, href string) widgets.MenuEntry { return entry(id, func() { p.rc.Navigate(href) }) }
 	at := url.QueryEscape(d.ID)
 	var out []widgets.MenuEntry
-	if d.Waiting && !needsCategory(d.Row) && !partNeedsCategory(d.Row) {
+	if d.ByItself || d.Waiting && !needsCategory(d.Row) && !partNeedsCategory(d.Row) {
 		out = append(out, entry("right", func() { p.accept(ctx, d.Ref) }))
+	}
+	if d.ByItself {
+		out = append(out, entry("unfile", func() {
+			p.queue(i18n.T(ctx, "web.transactions.did.unfile"), func(ctx context.Context) (kernel.Receipt, error) {
+				return p.area.Unfile(ctx, []transactions.Ref{d.Ref})
+			})
+		}))
 	}
 	switch {
 	case d.CanTransfer:
@@ -202,6 +209,9 @@ func details(ctx context.Context, d transactions.Details) []widgets.Description 
 	}
 	if d.RuleID != "" {
 		link("d.rule", i18n.T(ctx, "web.transactions.d.rule.show"), "/rules?open="+url.QueryEscape(d.RuleID))
+	}
+	if d.ByItself {
+		add("d.itself", i18n.T(ctx, "web.transactions.d.itself.show"))
 	}
 	link("account", d.Account, "/accounts?open="+url.QueryEscape(d.AccountID))
 	add("member", listOf(d.Members))

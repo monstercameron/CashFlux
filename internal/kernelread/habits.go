@@ -13,7 +13,8 @@ type Habit struct {
 	CategoryID string
 	// Count is how many are there, whoever filed them.
 	Count int
-	// Sure is set when a person filed or confirmed at least SureAfter of them, and none is in a second category.
+	// Sure is set when a person filed or confirmed at least SureAfter of them, none is in a second category,
+	// and nobody took one out of it that has no category since.
 	// Only Transaction.Reviewed says that a person did. What the app or an AI service filed does not count, or
 	// their guesses would become the household's habit.
 	Sure bool
@@ -23,6 +24,8 @@ type Habit struct {
 type Habits struct {
 	payee func(domain.Transaction) string
 	past  map[payeeWay]map[string]filedThere
+	// doubts are the payees of which a person took the category off a payment that has none since.
+	doubts map[payeeWay]bool
 }
 
 // payeeWay is a payee together with the direction of the money, because money back is not filed like a
@@ -37,12 +40,15 @@ type filedThere struct{ all, byPerson int }
 // NewHabits learns from transactions. Only these categories exist, and payee returns the same text for every
 // transaction of a payee.
 func NewHabits(transactions []domain.Transaction, categories []domain.Category, payee func(domain.Transaction) string) *Habits {
-	h := &Habits{payee: payee, past: map[payeeWay]map[string]filedThere{}}
+	h := &Habits{payee: payee, past: map[payeeWay]map[string]filedThere{}, doubts: map[payeeWay]bool{}}
 	known := make(map[string]bool, len(categories))
 	for _, c := range categories {
 		known[c.ID] = true
 	}
 	for _, t := range transactions {
+		if t.CategoryID == "" && t.Filing == domain.FilingRefused && !t.IsTransfer() {
+			h.doubts[h.wayOf(t)] = true
+		}
 		if !known[t.CategoryID] || t.IsTransfer() || t.CorrectsBalance() || t.HasSplits() {
 			continue
 		}
@@ -81,6 +87,6 @@ func (h *Habits) Of(t domain.Transaction) (Habit, bool) {
 	if 2*most.Count <= total {
 		return Habit{}, false
 	}
-	most.Sure = most.Count == total && byPerson >= SureAfter
+	most.Sure = most.Count == total && byPerson >= SureAfter && !h.doubts[way]
 	return most, true
 }

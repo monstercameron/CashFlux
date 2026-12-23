@@ -255,6 +255,9 @@ type Row struct {
 	// NoCategory says that it is a payment that should have a category and has none, or that a part of a
 	// split one has none.
 	NoCategory bool
+	// ByItself says that the app filed it when it arrived in a file or a picture, and that nobody has
+	// confirmed or changed the category since.
+	ByItself bool
 	// Waiting says that Review has it. Suggested is the category it would get, or nil.
 	Waiting   bool
 	Suggested *Suggestion

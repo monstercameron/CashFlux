@@ -7,6 +7,17 @@ import (
 	"strings"
 )
 
+// Filing is what became of a category that the app chose by itself.
+type Filing string
+
+// Without one, a person chose the category, or nobody did, or an earlier version did not say.
+const (
+	// FiledByApp means that the app chose it. When Transaction.Reviewed is set, somebody agreed since.
+	FiledByApp Filing = "app"
+	// FilingRefused means that somebody took it off again.
+	FilingRefused Filing = "refused"
+)
+
 // NeedsCategory reports whether a transaction, or a part of it when it is split, has no category, or
 // one that is gone. exists says which are there. A transfer and a balance correction need none.
 func (t Transaction) NeedsCategory(exists func(categoryID string) bool) bool {

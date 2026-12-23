@@ -10,6 +10,7 @@ var doneCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.did.filed":        "Category saved",
 	"web.transactions.did.right":        "Marked as looked at",
 	"web.transactions.did.later":        "Back in a week",
+	"web.transactions.did.unfile":       "Category taken off",
 	"web.transactions.did.leave":        "Left out of reports",
 	"web.transactions.did.count":        "Counts in reports again",
 	"web.transactions.did.transfer":     "Made a transfer",

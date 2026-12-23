@@ -92,6 +92,10 @@ type API interface {
 	// payment that looked like a transfer and has no category goes on waiting for one; any other
 	// without a category is refused with ProblemCategory.
 	Accept(ctx context.Context, transactions []Ref) (kernel.Receipt, error)
+	// Unfile takes the category off payments that the app filed by itself, Row.ByItself. They wait for one
+	// again, and as long as such a payment has none, no other one of that payee is filed by habit. A rule
+	// goes on filing. For any other payment it is refused with ProblemCategory.
+	Unfile(ctx context.Context, transactions []Ref) (kernel.Receipt, error)
 	// Snooze takes transactions out of the review for seven days, counted from today.
 	Snooze(ctx context.Context, transactions []Ref) (kernel.Receipt, error)
 

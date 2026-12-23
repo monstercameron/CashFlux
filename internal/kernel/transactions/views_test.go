@@ -229,6 +229,9 @@ func TestEveryCommand(t *testing.T) {
 		{"accept", func(a transactions.API, at func(...string) []transactions.Ref) (kernel.Receipt, error) {
 			return a.Accept(t.Context(), at("card-out"))
 		}},
+		{"unfile", func(a transactions.API, at func(...string) []transactions.Ref) (kernel.Receipt, error) {
+			return a.Unfile(t.Context(), at("bank"))
+		}},
 		{"snooze", func(a transactions.API, at func(...string) []transactions.Ref) (kernel.Receipt, error) {
 			return a.Snooze(t.Context(), at("mystery"))
 		}},
@@ -267,6 +270,9 @@ func TestEveryCommand(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f, api := household(t)
 			at := func(ids ...string) []transactions.Ref { return refs(t, api, ids...) }
+			bank := spent("bank", "Kiosk", "fun", day(3), 5_00)
+			bank.Source, bank.Reviewed = domain.TxnSourceImported, false
+			kerneltest.Seed(t, f, kernel.Transactions, bank)
 			before := f.Store.Dump()
 			f.Identity.Become(domain.RoleViewer)
 			if _, err := c.run(api, at); !errors.Is(err, kernel.ErrForbidden) {

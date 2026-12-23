@@ -75,6 +75,12 @@ func (e *example) Accept(_ context.Context, refs []transactions.Ref) (kernel.Rec
 	return e.change(refs, func(r *transactions.Row) { r.Waiting = false })
 }
 
+func (e *example) Unfile(_ context.Context, refs []transactions.Ref) (kernel.Receipt, error) {
+	return e.change(refs, func(r *transactions.Row) {
+		r.CategoryID, r.Category, r.Waiting, r.NoCategory, r.ByItself = "", "", true, true, false
+	})
+}
+
 func (e *example) Snooze(ctx context.Context, refs []transactions.Ref) (kernel.Receipt, error) {
 	return e.Accept(ctx, refs)
 }
