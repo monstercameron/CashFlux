@@ -39,6 +39,15 @@ func (p *home) opening(ctx context.Context, s sheet, phone bool) *design.Opening
 		return nil
 	}
 	out := &design.Opening{Answer: answer(ctx, s)}
+	if s.Setup.AllArchived {
+		out.Answer = []design.Sentence{design.Say("web.dashboard.answer.archived")}
+		if s.CanEdit {
+			out.Links = []widgets.Action{
+				{ID: "back", Label: kit.Msg("web.dashboard.act.back"), Href: "/accounts?archived=1"},
+				{ID: "account", Label: kit.Msg("web.dashboard.setup.account"), Href: addAccount},
+			}
+		}
+	}
 	if len(s.Spendable.Old) > 0 && s.CanEdit {
 		out.Links = append(out.Links, widgets.Action{ID: "balances", Label: kit.Msg("web.dashboard.act.balances"), Href: s.address("/accounts?open=confirm", "")})
 	}

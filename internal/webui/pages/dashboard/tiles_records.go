@@ -227,7 +227,7 @@ func (p *home) accountsTile(ctx context.Context) design.Tile {
 		}),
 		Empty: p.empty(emptyTile{
 			when: func(s sheet) bool { return s.Tiles.Accounts != nil && s.Tiles.Accounts.Total == 0 }, text: always("web.dashboard.accounts.none"),
-			add: "web.dashboard.setup.account", href: "/accounts?open=new",
+			add: "web.dashboard.setup.account", href: addAccount,
 		}),
 		Body: func(ctx context.Context) h.Node { return p.rows(ctx, "web.dashboard.accounts.title", accountRows) },
 	}

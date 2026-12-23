@@ -105,6 +105,9 @@ type emptyTile struct {
 	add, href string
 }
 
+// addAccount opens the form for an account.
+const addAccount = "/accounts?open=new"
+
 func always(key string) func(sheet) kit.Text {
 	return func(sheet) kit.Text { return kit.Msg(key) }
 }
@@ -115,6 +118,10 @@ func (p *home) empty(o emptyTile) rx.Getter[*widgets.EmptyOpts] {
 			return nil
 		}
 		out := &widgets.EmptyOpts{Title: o.text(s)}
+		if o.href == addAccount && s.Setup.AllArchived {
+			// There are accounts, and the answer at the top has the ways to use one.
+			return &widgets.EmptyOpts{Title: kit.Msg("web.dashboard.answer.archived")}
+		}
 		if s.CanEdit && !s.starting() && o.add != "" {
 			out.Actions = []widgets.Action{{ID: "add", Label: kit.Msg(o.add), Href: o.href}}
 		}

@@ -97,7 +97,7 @@ func (p *home) worthTile(ctx context.Context) design.Tile {
 		Title: kit.Msg("web.dashboard.worth.title"), Link: p.leadsTo("web.dashboard.worth.why", "/networth"),
 		Empty: p.empty(emptyTile{
 			when: func(s sheet) bool { return !s.Setup.Account }, text: always("web.dashboard.accounts.none"),
-			add: "web.dashboard.setup.account", href: "/accounts?open=new",
+			add: "web.dashboard.setup.account", href: addAccount,
 		}),
 		Says: func(t *rx.Track) *design.Sentence { return sayWorth(worth(t)) },
 		Body: func(ctx context.Context) h.Node {
@@ -176,7 +176,7 @@ func (p *home) forecastTile(context.Context) design.Tile {
 		Title: kit.Msg("web.dashboard.forecast.title"), Link: p.leadsTo("web.dashboard.forecast.link", "/planning"),
 		Empty: p.empty(emptyTile{
 			when: func(s sheet) bool { return s.Tiles.Forecast != nil && s.Tiles.Forecast.Accounts == 0 }, text: always("web.dashboard.answer.unknown"),
-			add: "web.dashboard.setup.account", href: "/accounts?open=new",
+			add: "web.dashboard.setup.account", href: addAccount,
 		}),
 		Says: func(t *rx.Track) *design.Sentence {
 			says := design.Say("web.dashboard.forecast.says", design.Figure("amount", design.Whole(forecast(t).In30.Amount), design.Plain), design.Word("count", "30"))

@@ -140,6 +140,29 @@ func TestStart(t *testing.T) {
 	}
 }
 
+// An archived account is still an account: the household is not empty, and is not asked to begin anew
+// (#738).
+func TestEveryAccountIsArchived(t *testing.T) {
+	h := household(t)
+	old := checking(200000)
+	old.Archived = true
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, old)
+	s := h.open(t, "/")
+	s.WaitFor("the answer", has(s, "Every account is archived."))
+	leads(t, s, "Bring one back", "/accounts?archived=1")
+	leads(t, s, "Add an account", "/accounts?open=new")
+	if strings.Contains(s.Text(), "Add an account to see it here.") {
+		t.Errorf("a tile says that there is no account:\n%s", s.Text())
+	}
+
+	h.Identity.Become(domain.RoleViewer)
+	s = h.open(t, "/")
+	s.WaitFor("the answer", has(s, "Every account is archived."))
+	if strings.Contains(s.Text(), "Bring one back") {
+		t.Error("a viewer is asked to bring an account back")
+	}
+}
+
 func TestViewersOnlyLook(t *testing.T) {
 	h := household(t)
 	h.Identity.Become(domain.RoleViewer)

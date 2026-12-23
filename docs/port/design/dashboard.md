@@ -214,3 +214,4 @@ Where this section and the ones above disagree, this one holds.
 - **What needs somebody now** stands under the sum in a wide window, where there is room, and below the picture and the sum in a narrow one.
 - **"Worth a look"** shows ten things of money and ten of the house, then says how many more there are.
 - **An empty Home** leads to the setup page and not to the form for an account, because the setup page also asks for the currency. That is the only step there; the list of first steps follows with the first account.
+- **When every account is archived** the answer says so and offers both ways: bring one back or add one ([#738](https://github.com/monstercameron/CashFlux/issues/738)). Tiles about accounts say the same and have no button.
