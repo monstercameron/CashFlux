@@ -7,6 +7,11 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Setup says when the main currency is already fixed and leads straight to the place where it can be changed. What was typed stays.
+- Planning marks paydays on the line of cash and reads them out with their name.
+- Planning draws everyday spending day by day, puts equal payments of one item together, and rounds what nobody can know exactly.
+- Settings says that the AI key is forgotten when the app closes.
+- The pages of the example household begin with a sentence that says how they are doing.
 - Tiles can open as a whole and have a menu. Studio shows its finished tiles, sorted by the boards they stand on, and says of every figure what it leaves out.
 - Home stays short when there are very many records, and an empty one begins with Setup. It says how far over a budget is, and shows no history from before the first record.
 - Goals says what a goal takes each month without the growth it counts on, and when growth is a risk for a goal that is close.
@@ -85,6 +90,7 @@ and every commit updates this file under `Unreleased`.
 - Added #119 (`Explain overage` side panel on Budgets): added `budgetview.OverageContributor`, `OverageBreakdown`, and `BuildOverageBreakdown` (`internal/budgetview/overage_explain.go` + unit test `TestBuildOverageBreakdownReconcilesNetMonthlyOverage`) reconciling net monthly overage across over-plan categories, under-plan offsets, and unbudgeted/uncategorized expenses without AI, and wired the right-side `OverlaySheet` breakdown panel (`internal/screens/budgets_overage_explain.go`) with transaction drill-down links.
 
 ### Changed
+- Plan, Loans and Cards are tabs of one page and use the same names for the same things.
 - Exchange rates are kept exactly as somebody typed them. An amount that lies exactly on half a cent can come out one cent different from before.
 - Households are saved in a new version of the file (3). Files of earlier versions open as before. The app released before this change says that such a file is newer, instead of dropping what it does not know.
 - The old Rules page works through the kernel, like the new one.
@@ -120,6 +126,17 @@ and every commit updates this file under `Unreleased`.
 - Optimized Transactions search, filter, and sort hot paths (`internal/txnfilter/txnfilter.go`, `internal/txnfilter/count_and_fold_test.go`, `internal/screens/txn_countline.go`): added allocation-free `txnfilter.CountWithLabels` for `Search all dates (N)` counts (662 B/op vs 1.5 MB/op over 3,295 rows), zero-allocation ASCII case-insensitive substring/prefix/sort folding (`containsLower`, `hasPrefixLower`, `compareFoldASCII`) with full Unicode fallback, precomputed exclusive upper date bounds (`toExclusive`), and bounded initial result capacity for filtered queries (6.5× lower allocation on search/filter).
 
 ### Fixed
+- A card or loan payment that was made for its payment day counts on every page. Home, Planning, Bills and Budgets no longer take the minimum off a second time.
+- A payday is shared out in the currency of each account, and what has no exchange rate is left out and named.
+- A backup comes back even when one of its exchange rates cannot be read. The rate stays as written, and a message names the currency.
+- Setup keeps the currency and the first day of the week that were chosen in Settings, with every exchange rate.
+- Home, Net worth and Budgets say nothing about days before the first record.
+- A payment counts for a subscription only when its payee has that name, or has charged that price before.
+- An Excel or PDF file that would need far too much memory is reported as damaged instead of stopping the app.
+- Asking a question on the Assistant no longer leads to Home.
+- The advice about cards says that it is one card which a payment brings to 30%.
+- Labels and the keyboard reach every button of what needs somebody now on Home.
+- With large letters, long words are divided with a hyphen, and the choices of Financial health are no longer cut off.
 - A copy of the household is kept before it is replaced, and a backup is compared with the household it belongs to.
 - A file that ends too early is only added after a question.
 - PDF files whose fonts have names no longer stop the app, every page of them is read, and each line for itself.

@@ -9,39 +9,23 @@ those that fail on `port/gowebframewerks` now, who repairs each one, and with wh
 - "Red on main too" explains a test and does not excuse it. A wrong amount still gets a repair.
 - A run that was ended because it took too long says nothing about the tests after the one that hung.
 
-**State:** December 22, 2026, 22:15. All browser tests ran to their end in [run 51225595304][all], on
-`936fbb91c`. One is red in the app package and three in the screens. Three of the four are below. The fourth,
-`TestPrimaryTodoSuggestionsRefreshAtFreshnessDeadlineWithoutWrite`, is new: it still holds the rule from
-before #719, that a balance turns old at an hour and not when the day begins. It is not on the list, and
-Kernel A repairs it now. All others (`ui`, `uistate`, `store`, `localdb`, `atrest`, `browserstore`, `ai`,
-`accountpicker`, `styles`) are green. What `main` does was seen in [run 51183927222][screens] (`7eadd6e81`,
-v1.19.162).
+**State:** December 23, 2026, 00:12. **No browser test is red.** All 11 packages ran to their end in
+[run 51245058199][all], on `1104668cf`: `app`, `screens`, `ui`, `uistate`, `store`, `localdb`, `atrest`,
+`browserstore`, `ai`, `accountpicker` and `styles`. What `main` does was seen in
+[run 51183927222][screens] (`7eadd6e81`, v1.19.162).
 
-[all]: https://github.com/monstercameron/CashFlux/actions/runs/51225595304
+[all]: https://github.com/monstercameron/CashFlux/actions/runs/51245058199
 [screens]: https://github.com/monstercameron/CashFlux/actions/runs/51183927222
 
-## Saving, balances, undo and sync
-
-| Test, line | Expected | Is | Red on main | Cause | Issue | Owner | Repair |
-|---|---|---|---|---|---|---|---|
-| `TestActivityHostUndoStandsOnTheChangeItTakesBack` (screens, `activity_prepared_host_wasm_test.go:71`) | an account is saved | "scope is invalid" | no, new | Fault of the test: its account has no scope. What the lines after it say is not known yet | #594 | Kernel L | `534bcabf`, waits |
-| `TestActivityHostUndoesACommand` (screens, `:188`) | the history opens beside the page | "render fixture ownership contention" | no, new | Fault of the test: it opens a second page while the first is open. The undo itself passes before that line | #594 | Kernel L | `534bcabf`, waits |
-
-## The rest
-
-| Test, line | Expected | Is | Red on main | Cause | Issue | Owner | Repair |
-|---|---|---|---|---|---|---|---|
-| `TestSOLP2NotificationCheckTime3300` (app, `persist_solp2_wasm_test.go:646`) | the check takes at most 150 ms | 130 to 244 ms, as fast as the runner is | yes | Fault of the test: the limit measured the runner. It is now compared with reading the same rows in the same run | #746 | Page: Notifications | `88093a40` |
-
-`TestSOLP2` was under its limit in the last two full runs. It stays here until its repair has landed, because
-that depends on the runner.
-
-## Off the list today
+## Off the list
 
 These were red on December 22 and have passed on the branch after their repair.
 
 | Test | What it was | Repair |
 |---|---|---|
+| `TestActivityHostUndoStandsOnTheChangeItTakesBack`, `TestActivityHostUndoesACommand` | Fault of the tests: an account without a scope, and a second page opened while the first was open (#594) | `534bcabf` |
+| `TestSOLP2NotificationCheckTime3300` | Fault of the test: its limit of 150 ms measured the runner. It now compares with reading the same rows in the same run (#746). Red on main too | `88093a40` |
+| `TestPrimaryTodoSuggestionsRefreshAtFreshnessDeadlineWithoutWrite` | Old rule: a balance turns old when the day begins, not at an hour (#719) | `38119f8b` |
 | `TestAFailedReplacementLeavesTheHouseholdSaving` | Fault of the test: the failure it ordered hit another write, so the replacement succeeded (#651) | `c9be16fa3` |
 | `TestRuleFormNewCategoryAndKindFilteredPaths` | Old rule: the form offers income categories for money that comes in and spending ones for money that goes out, and the test looked at another list (#562) | `378fdb59d` |
 | `TestSmartImportReviewAndAccountPlacement`, `TestImportUXReviewAutoShownAndFooter` | **Fault in the code (#701).** When there was no key for the address, the dialog said that OpenAI could not read the file, though nothing had been sent. The tests also had no key for the address | `503b5273e`, `a01159a53` |

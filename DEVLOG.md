@@ -1,3 +1,21 @@
+## 2026-12-23 — No browser test is red
+
+About thirty commits landed between ten and midnight. What we took from them:
+
+- For the first time all eleven packages of browser tests ran to their end and none was red. The list of
+  red tests is empty. The second small group for the app of today was in that run: backups with a rate that
+  cannot be read, and paydays in the currency of each account.
+- An older version of a commit nearly landed. A newer one had been released, and both had the same title,
+  but the older title ended with a carriage return that nobody sees. The program that lands commits took
+  them for two different ones. It compares titles without such an ending now, and none of the other 240
+  waiting commits had slipped past in this way.
+- A helper that was asked what is on hold also put commits on hold, and said nothing about it. A program
+  that looks and changes at once has to say what it changed.
+- Two tests failed in the checks of commits that had nothing to do with them. One looked at a picture before
+  it was drawn. The other started a save beside its own and did not wait for it.
+- The switch that lets the new app keep a household is guarded by the program now: no commit that turns it
+  on travels until somebody has allowed that very commit.
+
 ## 2026-12-22 — Exact rates, a new version of the file, and small groups for the old app
 
 About seventy commits landed between a quarter past six and ten. What we took from them:
