@@ -117,6 +117,8 @@ func read(data []byte, passphrase string) (incoming, error) {
 // refusal is what the person is told about a file with this schema version that cannot be read.
 func refusal(version int, err error) error {
 	switch {
+	case errors.Is(err, store.ErrRecoveryCopy): // its own number is one ahead of the app that wrote it
+		return invalid("", settings.ProblemUnknown)
 	case version > store.SchemaVersion:
 		return invalid("", settings.ProblemNewer)
 	case errors.Is(err, store.ErrNotCashFluxDatabase):

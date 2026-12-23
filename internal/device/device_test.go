@@ -347,6 +347,8 @@ func TestWhatAFileIs(t *testing.T) {
 		"another JSON":                 {`{"hello":1}`, "", unknown},
 		"an empty JSON":                {`{}`, "", unknown},
 		"a newer household":            {`{"schemaVersion":99,"accounts":[],"transactions":[]}`, "", tooNew},
+		"a copy for recovery":          {`{"schemaVersion":3,"cashfluxRecordRecovery":"v1","checkpoint":""}`, "", unknown},
+		"a household as it is saved":   {`{"schemaVersion":4,"cashfluxRecordCheckpoint":1,"dataset":{}}`, "", unknown},
 		"a broken household":           {`{"schemaVersion":1,"accounts":7}`, "", damaged},
 		"a newer database":             {string(newer), "", tooNew},
 		"half a database":              {string(sqlite[:200]), "", damaged},

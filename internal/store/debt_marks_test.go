@@ -3,6 +3,7 @@
 package store
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -73,8 +74,8 @@ func TestImportRefusesRecoveryCopies(t *testing.T) {
 		`{"schemaVersion":3,"cashfluxRecordRecovery":"v1"}`,
 		`{"schemaVersion":3,"cashfluxRecoveryCopies":"v1"}`,
 	} {
-		if _, err := Import([]byte(raw)); err == nil {
-			t.Errorf("%s was opened", raw)
+		if _, err := Import([]byte(raw)); !errors.Is(err, ErrRecoveryCopy) {
+			t.Errorf("%s: %v", raw, err)
 		}
 	}
 	if _, err := Import([]byte(`{"schemaVersion":2}`)); err != nil {

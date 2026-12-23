@@ -8,6 +8,7 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
@@ -20,7 +21,14 @@ import (
 
 // SchemaVersion is the current on-disk dataset schema version. Bump it when the
 // shape changes and add a migration step in migrate.
-const SchemaVersion = 2
+//
+// Version 3 is what the new app saves, and testdata/format.txt says what is new in it. An app that reads
+// version 2 would open such a household without a word and drop what it does not know with the next
+// save. From 3 on it refuses the household and keeps a copy.
+const SchemaVersion = 3
+
+// ErrRecoveryCopy means that this is a household as it lay on the device, and not an export.
+var ErrRecoveryCopy = errors.New("store: a copy for recovery and not an export")
 
 // PayoffBaseline, Settings and MusicState are defined in package settings so that code above the
 // store can use them without depending on SQLite. These names remain for the store's callers.
@@ -102,13 +110,31 @@ func Export(ds Dataset) ([]byte, error) {
 func Import(data []byte) (Dataset, error) {
 	var ds Dataset
 	if err := json.Unmarshal(data, &ds); err != nil {
+		if newer(data) {
+			err = errors.Join(ErrNewer, err)
+		}
 		return Dataset{}, fmt.Errorf("store: import: %w", err)
+	}
+	if len(ds.Members)+len(ds.Accounts)+len(ds.Transactions) == 0 && recoveryCopy(data) {
+		return Dataset{}, fmt.Errorf("store: import: %w", ErrRecoveryCopy)
 	}
 	migrated, err := migrate(ds)
 	if err != nil {
 		return Dataset{}, err
 	}
 	return migrated, nil
+}
+
+// recoveryCopy reports whether data wraps a dataset as it is kept on a device. That would read as a
+// household with nothing in it. Its number does not tell them apart: it is one ahead of the app that
+// wrote it, and so the same as that of a dataset of the next one.
+func recoveryCopy(data []byte) bool {
+	var header struct {
+		Checkpoint int    `json:"cashfluxRecordCheckpoint"`
+		Recovery   string `json:"cashfluxRecordRecovery"`
+		Copies     string `json:"cashfluxRecoveryCopies"`
+	}
+	return json.Unmarshal(data, &header) == nil && (header.Checkpoint != 0 || header.Recovery != "" || header.Copies != "")
 }
 
 // PreparedDataset is a dataset that passed Import's complete validation and
@@ -145,7 +171,7 @@ func migrate(ds Dataset) (Dataset, error) {
 		ds.SchemaVersion = 1
 	}
 	if ds.SchemaVersion > SchemaVersion {
-		return Dataset{}, fmt.Errorf("store: dataset schema version %d is newer than supported version %d", ds.SchemaVersion, SchemaVersion)
+		return Dataset{}, fmt.Errorf("%w: dataset schema version %d is newer than supported version %d", ErrNewer, ds.SchemaVersion, SchemaVersion)
 	}
 	if ds.SchemaVersion < 2 {
 		ds = migrateLegacyRuleSemantics(ds)

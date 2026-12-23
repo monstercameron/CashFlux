@@ -4,6 +4,7 @@ package store
 
 import (
 	"bytes"
+	"errors"
 	"testing"
 	"time"
 
@@ -210,9 +211,9 @@ func TestExportImportRoundTrip(t *testing.T) {
 }
 
 func TestImportRejectsNewerSchema(t *testing.T) {
-	future := []byte(`{"schemaVersion": 9999}`)
-	if _, err := Import(future); err == nil {
-		t.Error("expected error importing a newer schema version")
+	future := []byte(`{"schemaVersion": 4}`)
+	if _, err := Import(future); !errors.Is(err, ErrNewer) {
+		t.Errorf("a household of the next version: %v", err)
 	}
 }
 
