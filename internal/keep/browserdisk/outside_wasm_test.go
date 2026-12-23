@@ -51,3 +51,52 @@ func TestOutside(t *testing.T) {
 		}
 	}
 }
+
+func TestNotify(t *testing.T) {
+	global := js.Global()
+	obj := global.Get("Object")
+	desc := obj.Call("getOwnPropertyDescriptor", global, "Notification")
+	t.Cleanup(func() {
+		if desc.Truthy() {
+			obj.Call("defineProperty", global, "Notification", desc)
+		} else {
+			global.Get("Reflect").Call("deleteProperty", global, "Notification")
+		}
+		global.Get("Reflect").Call("deleteProperty", global, "__notifyLog")
+	})
+
+	install := func(expr string) {
+		global.Set("__notifyLog", global.Get("Array").New())
+		obj.Call("defineProperty", global, "Notification", map[string]any{"configurable": true, "writable": true, "value": global.Call("eval", expr)})
+	}
+
+	for name, expr := range map[string]string{
+		"undefined": "undefined",
+		"object":    "({permission: 'granted'})",
+		"default":   "(function(){ function N(){ globalThis.__notifyLog.push('built'); } N.permission = 'default'; N.requestPermission = () => { throw Error('asked'); }; return N; })()",
+		"denied":    "(function(){ function N(){ globalThis.__notifyLog.push('built'); } N.permission = 'denied'; return N; })()",
+		"throws":    "(function(){ function N(){ throw new TypeError('Illegal constructor'); } N.permission = 'granted'; return N; })()",
+	} {
+		install(expr)
+		browserdisk.Notify("Rent due", "Due tomorrow", "bill:rent")
+		if got := global.Get("__notifyLog").Length(); got != 0 {
+			t.Errorf("%s: built %d notifications, want 0", name, got)
+		}
+	}
+
+	install("(function(){ function N(title, opts){ globalThis.__notifyLog.push({title, body: opts.body, hasTag: 'tag' in opts, tag: opts.tag || ''}); } N.permission = 'granted'; N.requestPermission = () => { throw Error('asked'); }; return N; })()")
+	browserdisk.Notify("Rent due", "Due tomorrow", "bill:rent")
+	browserdisk.Notify("Budget", "Over limit", "")
+	log := global.Get("__notifyLog")
+	if log.Length() != 2 {
+		t.Fatalf("got %d notifications, want 2", log.Length())
+	}
+	first := log.Index(0)
+	if first.Get("title").String() != "Rent due" || first.Get("body").String() != "Due tomorrow" || !first.Get("hasTag").Bool() || first.Get("tag").String() != "bill:rent" {
+		t.Errorf("first notification mismatch")
+	}
+	second := log.Index(1)
+	if second.Get("title").String() != "Budget" || second.Get("body").String() != "Over limit" || second.Get("hasTag").Bool() {
+		t.Errorf("second notification mismatch")
+	}
+}

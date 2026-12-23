@@ -54,3 +54,26 @@ func Outside(ctx context.Context, on bool) (settings.Permission, error) {
 		return settings.PermissionOff, nil
 	}
 }
+
+// Notify shows one browser notification when Notification is available and permission is already
+// granted. It never asks the browser for permission on its own.
+func Notify(title, body, tag string) {
+	n := js.Global().Get("Notification")
+	if !n.Truthy() || n.Type() != js.TypeFunction {
+		return
+	}
+	perm := n.Get("permission")
+	if perm.Type() != js.TypeString || perm.String() != "granted" {
+		return
+	}
+	opts := map[string]any{"body": body}
+	if tag != "" {
+		opts["tag"] = tag
+	}
+	newNotification(n, title, opts)
+}
+
+func newNotification(ctor js.Value, title string, opts map[string]any) {
+	defer func() { _ = recover() }()
+	ctor.New(title, opts)
+}

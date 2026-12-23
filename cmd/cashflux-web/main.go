@@ -25,6 +25,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/keep/browserdisk"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
+	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/lock"
 	"github.com/monstercameron/CashFlux/internal/lock/browserlock"
@@ -102,6 +103,7 @@ func run() error {
 			Errands: func(ctx context.Context) error { return errands(ctx) },
 			Alone:   func(ctx context.Context, do func()) error { return browserdisk.OneWindow(ctx, "cashflux:routines", do) },
 			Copies:  copies{&here}, // Unsynced comes with sync (#750)
+			Raised:  notifyOutside(&here, web.Translate),
 		})
 		observers, devices.Drawer = append(observers, keeper, own), place
 		web.Saving = &saving.Options{Saving: keeper, Status: status.Get, Reload: browserdisk.Reload, Lasting: askLasting(&here, offer)}
@@ -189,4 +191,14 @@ func (c copies) KeepCopy(ctx context.Context, why settings.CopyWhy) (settings.Co
 
 func (c copies) RemoveCopy(ctx context.Context, copyID string) error {
 	return (*c.of).RemoveCopy(ctx, copyID)
+}
+
+// notifyOutside forwards new alerts to the browser when quiet hours are off and alerts outside
+// CashFlux are switched on.
+func notifyOutside(here **device.Device, translate func(string, ...any) string) func(context.Context, notifications.Raised) {
+	return routines.NotifyOutside(
+		func(ctx context.Context) (settings.Permission, error) { return (*here).Outside(ctx) },
+		translate,
+		func(a routines.OutsideAlert) { browserdisk.Notify(a.Title, a.Body, a.ID) },
+	)
 }
