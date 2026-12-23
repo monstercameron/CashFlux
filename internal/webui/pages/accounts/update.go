@@ -128,14 +128,14 @@ func (r *round) ending(ctx context.Context) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, JustifyContent: widgets.JustifyEnd, Items: []func(context.Context) h.Node{
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return len(left(t)) > 1 }, func(ctx context.Context) h.Node {
-				return kit.Button(ctx, kit.ButtonOpts{
+				return design.Button(ctx, kit.ButtonOpts{
 					Common: kit.Common{ID: "all-right", Disabled: r.do.IsBusy}, Label: kit.Msg("web.accounts.check.allRight"), Variant: kit.Outline,
 					OnClick: func() { r.page.confirm(ctx, r.do, left(rx.Untracked()), r.done.Focus) },
 				})
 			})
 		},
 		func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{
+			return design.Button(ctx, kit.ButtonOpts{
 				Common: kit.Common{ID: "round-done", Attrs: []h.Item{h.Ref(&r.done)}}, Label: kit.Msg("web.accounts.check.done"), Variant: kit.Secondary, OnClick: r.page.close,
 			})
 		},
@@ -223,7 +223,7 @@ func (l *line) draw(context.Context) h.Node {
 				})
 			},
 			func(ctx context.Context) h.Node {
-				return kit.Button(ctx, kit.ButtonOpts{
+				return design.Button(ctx, kit.ButtonOpts{
 					Common: kit.Common{Size: kit.SizeSm, AriaLabel: kit.Msg("web.accounts.check.changeOf", i18n.Str("account", l.check(rx.Untracked()).Name))},
 					Label:  kit.Msg("web.accounts.check.change"), Variant: kit.Ghost, OnClick: func() { l.again.Set(true); l.field.ref.Focus() },
 				})
@@ -261,7 +261,7 @@ func (l *line) label(check accounts.Check) kit.Text {
 }
 
 func (l *line) way(ctx context.Context, name string) h.Node {
-	return kit.Segmented(ctx, kit.SegmentedOpts{
+	return design.Segmented(ctx, kit.SegmentedOpts{
 		Common: kit.Common{ID: "way-" + l.id, Size: kit.SizeSm}, Label: kit.Lit(name), Value: l.owed, Options: ways(),
 	})
 }
@@ -270,7 +270,7 @@ func ways() []kit.Option { return options("web.accounts.check.", owedWay, favorW
 
 func (l *line) button(ctx context.Context) h.Node {
 	name := i18n.Str("account", l.check(rx.Untracked()).Name)
-	return kit.Button(ctx, kit.ButtonOpts{
+	return design.Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{ID: "save-" + l.id, Size: kit.SizeSm, AriaLabel: kit.Fn(func(t *rx.Track) string {
 			if l.field.empty(t) {
 				return i18n.T(ctx, "web.accounts.check.rightOf", name)

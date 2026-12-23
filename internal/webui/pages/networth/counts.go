@@ -108,7 +108,7 @@ func converted(ctx context.Context, page rx.Getter[networth.Page]) h.Node {
 		says(func(t *rx.Track) []design.Sentence {
 			return []design.Sentence{design.Say("web.networth.counts.converted", design.Word("currencies", strings.Join(page(t).Converted, ", ")))}
 		}),
-		h.Div(kit.Button(ctx, kit.ButtonOpts{
+		h.Div(design.Button(ctx, kit.ButtonOpts{
 			Common: kit.Common{ID: "rates", Size: kit.SizeSm}, Label: kit.Msg("web.networth.counts.rates"), Variant: kit.Outline, Href: currencyRates,
 		})),
 	)

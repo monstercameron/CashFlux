@@ -203,14 +203,14 @@ func rowActions(ctx context.Context, item rx.Read[Row]) h.Node {
 		if o.IconOnly = item.Peek().compact && first.Leading != nil; o.IconOnly {
 			o.Attrs = append(o.Attrs, fingerTarget.Sheet())
 		}
-		buttons = append(buttons, kit.Button(ctx, o))
+		buttons = append(buttons, Button(ctx, o))
 	}
 	return h.Fragment(buttons...)
 }
 
 // actionButton draws a small button for an action. now returns the newest one in the same place.
 func actionButton(ctx context.Context, first widgets.Action, now rx.Getter[widgets.Action]) h.Node {
-	return kit.Button(ctx, actionOpts(ctx, first, now))
+	return Button(ctx, actionOpts(ctx, first, now))
 }
 
 func actionOpts(ctx context.Context, first widgets.Action, now rx.Getter[widgets.Action]) kit.ButtonOpts {
@@ -251,7 +251,7 @@ func rowMenu(ctx context.Context, item rx.Read[Row], onOpen func(open bool)) h.N
 func dots(ctx context.Context, o widgets.MenuOpts) h.Node {
 	o.Size, o.Attrs = kit.SizeSm, []h.Item{rowMenuButton.Sheet()}
 	o.IconOnly, o.Leading, o.Variant, o.Placement = true, IconDots.Draw, kit.Ghost, a11y.BottomEnd
-	return widgets.Menu(ctx, o)
+	return Menu(ctx, o)
 }
 
 // nameText is a message with the name of the record in it.

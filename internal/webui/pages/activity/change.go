@@ -179,7 +179,7 @@ func moment(ctx context.Context, change activity.Change, today time.Time) string
 	case !change.At.IsZero():
 		return design.Moment(ctx, change.At, today)
 	case !change.Day.IsZero():
-		return design.Day(ctx, change.Day, today)
+		return design.DayAlone(ctx, change.Day, today)
 	}
 	return ""
 }

@@ -20,5 +20,6 @@ func Notice(ctx context.Context, o widgets.AlertOpts) h.Node {
 		o.Motion.Preset = kit.MotionNone
 	}
 	o.Attrs = append([]h.Item{h.Data("notice", "")}, o.Attrs...)
+	o.Actions = WithSigns(ctx, o.Actions)
 	return widgets.Alert(ctx, o)
 }

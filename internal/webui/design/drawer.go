@@ -179,7 +179,7 @@ func firstField(body *h.ElRef) *h.ElRef {
 
 // Gone is shown in a drawer whose record no longer exists.
 func Gone(ctx context.Context, close func()) h.Node {
-	return widgets.EmptyState(ctx, widgets.EmptyOpts{
+	return EmptyState(ctx, widgets.EmptyOpts{
 		Compact: true, HeadingLevel: 3, Title: kit.Msg("web.gone.title"), Text: kit.Msg("web.gone.text"),
 		Actions: []widgets.Action{{ID: "close", Label: kit.Msg("web.gone.close"), Variant: kit.Secondary, OnClick: close}},
 	})

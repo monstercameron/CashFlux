@@ -25,7 +25,7 @@ func (f *filters) drawer(ctx context.Context, _ string, close func()) h.Node {
 	if f.Views != nil {
 		items = append(items, f.views(ctx))
 	}
-	return h.Div(append(items, kit.Button(ctx, kit.ButtonOpts{
+	return h.Div(append(items, Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{ID: "filters-done"}, Label: kit.Fn(f.Matches), Block: true, OnClick: close,
 	}))...)
 }
@@ -85,7 +85,7 @@ func (f *filters) views(ctx context.Context) h.Node {
 			})
 		}),
 		h.If(active, func(ctx context.Context) h.Node {
-			return h.Div(linksStyle.Sheet(), f.viewActions(), kit.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.filter.forget"), Variant: kit.Outline,
+			return h.Div(linksStyle.Sheet(), f.viewActions(), Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.filter.forget"), Variant: kit.Outline,
 				OnClick: func() { v.Forget(v.Active(rx.Untracked())) }}))
 		}),
 		h.If(unsaved, f.saveView),
@@ -111,7 +111,7 @@ func (f *filters) viewActions() h.Node {
 		for i, first := range actions(rx.Untracked()) {
 			o := actionOpts(ctx, first, func(t *rx.Track) widgets.Action { return at(actions(t), i) })
 			o.Size, o.Variant = kit.SizeMd, kit.Outline // as the button beside it
-			buttons = append(buttons, kit.Button(ctx, o))
+			buttons = append(buttons, Button(ctx, o))
 		}
 		return h.Fragment(buttons...)
 	})
@@ -122,7 +122,7 @@ func (f *filters) saveView(ctx context.Context) h.Node {
 	naming := rx.New(false)
 	return h.Key(naming.Get, func(ctx context.Context, asked bool) h.Node {
 		if !asked {
-			return h.Div(kit.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.filter.save"), Variant: kit.Outline, OnClick: func() { naming.Set(true) }}))
+			return h.Div(Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.filter.save"), Variant: kit.Outline, OnClick: func() { naming.Set(true) }}))
 		}
 		return f.nameView(ctx)
 	})
@@ -140,6 +140,6 @@ func (f *filters) nameView(ctx context.Context) h.Node {
 		kit.TextField(ctx, kit.TextFieldOpts{
 			Common: kit.Common{ID: "filter-name", Attrs: []h.Item{h.Ref(field)}}, Label: kit.Msg("web.filter.name"), Value: name, Autocomplete: "off",
 		}),
-		kit.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.filter.keep"), Type: kit.TypeSubmit, Variant: kit.Outline,
+		Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.filter.keep"), Type: kit.TypeSubmit, Variant: kit.Outline,
 			Common: kit.Common{Disabled: func(t *rx.Track) bool { return strings.TrimSpace(name.Get(t)) == "" }}}))
 }

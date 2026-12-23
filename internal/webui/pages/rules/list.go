@@ -82,7 +82,7 @@ func (p *page) list(s rx.Getter[sheet]) h.Node {
 			if s(rx.Untracked()).CanEdit {
 				o.Actions = []widgets.Action{{ID: "add", Label: kit.Msg("web.rules.add"), OnClick: func() { p.open(panel{verb: openVerb, id: design.OpenNew}) }}}
 			}
-			return widgets.EmptyState(ctx, o)
+			return design.EmptyState(ctx, o)
 		case noMatch:
 			return p.noMatch(ctx, p.filters(ctx))
 		}
@@ -99,7 +99,7 @@ func (p *page) list(s rx.Getter[sheet]) h.Node {
 }
 
 func (p *page) noMatch(ctx context.Context, filters []design.Filter) h.Node {
-	return widgets.EmptyState(ctx, widgets.EmptyOpts{HeadingLevel: 2, Title: kit.Msg("web.rules.none.title"), Actions: []widgets.Action{{
+	return design.EmptyState(ctx, widgets.EmptyOpts{HeadingLevel: 2, Title: kit.Msg("web.rules.none.title"), Actions: []widgets.Action{{
 		ID: "clear", Label: kit.Msg("web.filter.clear"), Variant: kit.Secondary, OnClick: func() { design.ClearFilters(p.rc, filters) },
 	}}})
 }

@@ -106,7 +106,7 @@ var (
 )
 
 // SlidingMark lets the mark at the current entry of a menu slide to the next one. It is an item of
-// the menu, whose entries say aria-current. where is the address.
+// the menu, whose entry says data-here. where is the address.
 func SlidingMark(ctx context.Context, where rx.Getter[string]) h.Item {
 	menu, mark := &h.ElRef{}, &h.ElRef{}
 	m, ok := rx.Use(ctx, motionsKey)
@@ -114,7 +114,7 @@ func SlidingMark(ctx context.Context, where rx.Getter[string]) h.Item {
 		return h.Group()
 	}
 	place := func() (frame graphics.Keyframe, found bool) {
-		entry := menu.Find(`[aria-current="page"]`)
+		entry := menu.Find(`[data-here="true"]`)
 		if entry == nil {
 			return nil, false
 		}

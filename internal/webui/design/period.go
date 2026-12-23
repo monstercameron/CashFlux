@@ -119,7 +119,7 @@ func Period(ctx context.Context, rc *router.Context, o PeriodOpts) h.Node {
 		}, h.SkipEditable())
 	}
 	arrow := func(id string, icon Icon, label string, by int) h.Node {
-		return kit.Button(ctx, kit.ButtonOpts{
+		return Button(ctx, kit.ButtonOpts{
 			Common: kit.Common{ID: id}, Label: kit.Msg(label), IconOnly: true, Leading: icon.Draw,
 			Variant: kit.Ghost, OnClick: func() { step(by) },
 		})

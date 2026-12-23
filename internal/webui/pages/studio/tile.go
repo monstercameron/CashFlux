@@ -80,10 +80,10 @@ func (s source) still(ctx context.Context, shown studio.Shown) look {
 
 // panel draws the tile by itself, with its title as a heading of this level.
 func (l look) panel(ctx context.Context, level int) h.Node {
-	return widgets.Panel(ctx, widgets.PanelOpts{Title: l.title, HeadingLevel: level, Body: func(ctx context.Context) h.Node {
+	return design.Panel(ctx, widgets.PanelOpts{Title: l.title, HeadingLevel: level, Body: func(ctx context.Context) h.Node {
 		return h.Key(func(t *rx.Track) string { return emptyShape(ctx, l.empty(t)) }, func(ctx context.Context, _ string) h.Node {
 			if nothing := l.empty(rx.Untracked()); nothing != nil {
-				return widgets.EmptyState(ctx, *nothing)
+				return design.EmptyState(ctx, *nothing)
 			}
 			return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{l.sentence, l.body}})
 		})

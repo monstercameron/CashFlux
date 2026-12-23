@@ -162,5 +162,5 @@ func (p *page) nowhere(ctx context.Context, now goals.Proposal, why []design.Sen
 		o.Title = kit.Msg("web.goals.month.noAccount")
 		o.Actions = []widgets.Action{{ID: "account", Label: kit.Msg("web.goals.month.addAccount"), Href: "/accounts?open=new"}}
 	}
-	return widgets.EmptyState(ctx, o)
+	return design.EmptyState(ctx, o)
 }

@@ -122,7 +122,7 @@ func (p *planner) nothingYet(ctx context.Context, key, href string) h.Node {
 		if can == edits {
 			o.Actions = []widgets.Action{{ID: "start", Label: kit.Msg("web.planning." + key + ".add"), Href: href}}
 		}
-		return widgets.EmptyState(ctx, o)
+		return design.EmptyState(ctx, o)
 	})
 }
 
@@ -141,6 +141,6 @@ func panel(id string, title string, body func(context.Context) h.Node, actions .
 		if title != "" {
 			o.Title, o.HeadingLevel = kit.Msg(title), 2
 		}
-		return widgets.Panel(ctx, o)
+		return design.Panel(ctx, o)
 	}
 }

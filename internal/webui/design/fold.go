@@ -82,7 +82,7 @@ const (
 )
 
 func foldHeading(ctx context.Context, label kit.Text, open *rx.Signal[bool], toggle func()) h.Node {
-	return h.Div(foldStyle.Sheet(), kit.Button(ctx, kit.ButtonOpts{
+	return h.Div(foldStyle.Sheet(), Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{Attrs: []h.Item{foldButtonStyle.Sheet(), h.BindAttr("aria-expanded", func(t *rx.Track) string { return strconv.FormatBool(open.Get(t)) })}},
 		Label:  label, Variant: kit.Ghost, OnClick: toggle,
 		Leading: func(context.Context) h.Node {

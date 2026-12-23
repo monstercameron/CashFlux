@@ -96,7 +96,7 @@ func debts(ctx context.Context, all rx.Getter[[]fixplan.Debt], canEdit bool) h.N
 			label := kit.Fn(func(t *rx.Track) string {
 				return i18n.Plural(ctx, "web.fixplan.debts.more", float64(rest(t)), i18n.Int("count", rest(t)))
 			})
-			return h.Div(kit.Button(ctx, kit.ButtonOpts{Label: label, Variant: kit.Ghost, OnClick: func() { open.Set(true) }}))
+			return h.Div(design.Button(ctx, kit.ButtonOpts{Label: label, Variant: kit.Ghost, OnClick: func() { open.Set(true) }}))
 		}),
 	)
 }

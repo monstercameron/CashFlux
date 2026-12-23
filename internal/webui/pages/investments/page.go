@@ -180,12 +180,12 @@ func nothingYet(ctx context.Context, canEdit bool) h.Node {
 	if canEdit {
 		o.Actions = []widgets.Action{{ID: "add", Label: kit.Msg("web.investments.empty.add"), Href: "/accounts?open=" + design.OpenNew + "&kind=investment"}}
 	}
-	return widgets.EmptyState(ctx, o)
+	return design.EmptyState(ctx, o)
 }
 
 // nothingThere is for a link to an account, group or person that is gone.
 func (p *page) nothingThere(ctx context.Context) h.Node {
-	return widgets.EmptyState(ctx, widgets.EmptyOpts{
+	return design.EmptyState(ctx, widgets.EmptyOpts{
 		Title: kit.Msg("web.gone.title"), Text: kit.Msg("web.gone.text"), HeadingLevel: 2,
 		Actions: []widgets.Action{{ID: "everything", Label: kit.Msg("web.investments.show.everything"), OnClick: func() { p.choose("") }}},
 	})

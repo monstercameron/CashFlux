@@ -29,7 +29,7 @@ func (p *ledger) empty(ctx context.Context) h.Node {
 			o.Title, o.Text = kit.Msg("web.transactions.empty.title"), kit.Msg("web.transactions.empty.text")
 			o.Actions = []widgets.Action{*p.adding(), {ID: "import", Label: kit.Msg("web.transactions.empty.import"), Variant: kit.Secondary, Href: "/documents?open=new"}}
 		}
-		return widgets.EmptyState(ctx, o)
+		return design.EmptyState(ctx, o)
 	})
 }
 
@@ -45,7 +45,7 @@ func accountFirst(begins bool) widgets.Action {
 
 // needsAccount stands in the drawer instead of a form that nobody could save.
 func (p *ledger) needsAccount(ctx context.Context) h.Node {
-	return widgets.EmptyState(ctx, widgets.EmptyOpts{
+	return design.EmptyState(ctx, widgets.EmptyOpts{
 		Title: kit.Msg("web.transactions.account.title"), Text: kit.Msg("web.transactions.account.text"), Compact: true, HeadingLevel: 3,
 		Actions: []widgets.Action{accountFirst(p.data.Peek().Empty)},
 	})
@@ -73,7 +73,7 @@ func (p *ledger) nothing(ctx context.Context, why found, s rx.Getter[sheet]) h.N
 	default:
 		return p.noMatch(ctx, s, all)
 	}
-	return widgets.EmptyState(ctx, o)
+	return design.EmptyState(ctx, o)
 }
 
 // noMatch says what nothing was found for. It offers all dates unless a search has looked there
@@ -115,6 +115,6 @@ func (p *ledger) noMatch(ctx context.Context, s rx.Getter[sheet], all widgets.Ac
 			o.Actions = append(o.Actions, all)
 		}
 		o.Actions = append(o.Actions, widgets.Action{ID: "clear", Label: label, Variant: kit.Secondary, OnClick: func() { p.show(without(filterKeys...)) }})
-		return widgets.EmptyState(ctx, o)
+		return design.EmptyState(ctx, o)
 	})
 }

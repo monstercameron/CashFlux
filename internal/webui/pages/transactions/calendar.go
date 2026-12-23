@@ -47,7 +47,7 @@ func (p *ledger) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		Monday: now.calendar.Monday, OnChange: func(day string) { p.put(dayKey, day) },
 		FormatDate: func(ctx context.Context, date a11y.CalendarDate) kit.Text {
 			day, _ := time.Parse(time.DateOnly, date.ISO())
-			return kit.Lit(day.Format("Monday, January 2"))
+			return kit.Lit(design.DateText(day, design.DayAndWeek))
 		},
 		// A cell has no room for an amount of any size: it shows how many there are, its name says what
 		// they came to, and so does the list of the day.
@@ -107,9 +107,9 @@ func (p *ledger) dayList(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	return h.Key(now, func(ctx context.Context, now shape) h.Node {
 		switch {
 		case now.day.IsZero():
-			return widgets.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.transactions.cal.pick"), Compact: true, HeadingLevel: 2})
+			return design.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.transactions.cal.pick"), Compact: true, HeadingLevel: 2})
 		case now.none:
-			return widgets.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.transactions.cal.none"), Compact: true, HeadingLevel: 2})
+			return design.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.transactions.cal.none"), Compact: true, HeadingLevel: 2})
 		}
 		title := i18n.T(ctx, "web.transactions.cal.day", i18n.Str("day", design.Day(ctx, now.day, s(rx.Untracked()).Today)))
 		return design.Rows(ctx, design.RowsOpts{

@@ -68,7 +68,7 @@ func (p *page) day(ctx context.Context) h.Node {
 		},
 		func(ctx context.Context) h.Node {
 			return h.IfElse(func(t *rx.Track) bool { return len(rows(t)) == 0 }, func(ctx context.Context) h.Node {
-				return widgets.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.recurring.day.none"), HeadingLevel: 3, Compact: true})
+				return design.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.recurring.day.none"), HeadingLevel: 3, Compact: true})
 			}, func(ctx context.Context) h.Node {
 				return design.Rows(ctx, design.RowsOpts{Plain: true, Label: kit.Msg("web.recurring.day.due"), Rows: rows})
 			})
@@ -82,5 +82,5 @@ func (p *page) dayTitle(ctx context.Context) string {
 	if err != nil {
 		return i18n.T(ctx, "web.recurring.title")
 	}
-	return day.Format("Monday, January 2")
+	return design.DateText(day, design.DayAndWeek)
 }

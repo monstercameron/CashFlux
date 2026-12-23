@@ -34,7 +34,7 @@ func reading(ctx context.Context, field plainField) h.Node {
 		return field.Render(context.WithValue(ctx, asText{}, true), widgets.FieldBinding{Value: field.Binding.Value, Label: field.Label})
 	case field.Kind == widgets.FieldDate:
 		if day, err := parseDay(value); err == nil {
-			return h.T(day.Format("Jan 2, 2006"))
+			return h.T(DateText(day, DayFull))
 		}
 	}
 	return h.T(labelOf(ctx, field.Options, value))

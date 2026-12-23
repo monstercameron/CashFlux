@@ -121,7 +121,7 @@ func cashFlowChart(ctx context.Context, flow rx.Getter[dashboard.CashFlow]) h.No
 		Labels: func(t *rx.Track) []kit.Text {
 			var out []kit.Text
 			for _, month := range flow(t).Months {
-				out = append(out, kit.Lit(month.Start.Format("Jan")))
+				out = append(out, kit.Lit(design.DateText(month.Start, design.MonthShort)))
 			}
 			return out
 		},

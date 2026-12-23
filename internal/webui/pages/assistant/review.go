@@ -134,7 +134,7 @@ func (r *reviewing) buttons(ctx context.Context) h.Node {
 		none := func(t *rx.Track) bool { return len(r.chosen(t)) == 0 }
 		return h.Div(ds.ColTight,
 			h.Div(ds.RowWrap,
-				kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "make", Disabled: none}, Busy: r.do.IsBusy, OnClick: func() { r.approve(ctx) },
+				design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "make", Disabled: none}, Busy: r.do.IsBusy, OnClick: func() { r.approve(ctx) },
 					Label: kit.Fn(func(t *rx.Track) string {
 						if none(t) {
 							return i18n.T(ctx, "web.assistant.plan.make.none")

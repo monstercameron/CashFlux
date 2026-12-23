@@ -58,7 +58,7 @@ func rowsView(ctx context.Context, _ *router.Context) h.Node {
 }
 
 func plainRowsView(ctx context.Context, _ *router.Context) h.Node {
-	return show(ctx, widgets.Panel(ctx, widgets.PanelOpts{Title: kit.Lit("A tile"), HeadingLevel: 2, Body: func(ctx context.Context) h.Node {
+	return show(ctx, design.Panel(ctx, widgets.PanelOpts{Title: kit.Lit("A tile"), HeadingLevel: 2, Body: func(ctx context.Context) h.Node {
 		return h.Fragment(
 			design.Rows(ctx, design.RowsOpts{Plain: true, Title: kit.Lit("Bills this week"), Label: kit.Lit("Bills"), Rows: rx.Const(accountRows()[:3])}),
 			design.Rows(ctx, design.RowsOpts{Plain: true, Title: kit.Lit("Budgets"), Label: kit.Lit("Budgets"), Rows: rx.Const(budgetRows()[:3])}))

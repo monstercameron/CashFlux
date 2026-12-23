@@ -43,7 +43,7 @@ func (p *page) nothingSplit(_ context.Context, now rx.Getter[household.Page]) h.
 		case can[1]:
 			start.Actions = []widgets.Action{p.addAction()}
 		}
-		return widgets.EmptyState(ctx, start)
+		return design.EmptyState(ctx, start)
 	})
 }
 
@@ -108,7 +108,7 @@ func (p *page) unclear(ctx context.Context, cost household.Entry, now household.
 func addsUp(_ context.Context, now rx.Getter[household.Page]) h.Node {
 	open := rx.New(false)
 	return h.If(func(t *rx.Track) bool { return len(now(t).Balances) > 0 }, func(ctx context.Context) h.Node {
-		return widgets.Panel(ctx, widgets.PanelOpts{
+		return design.Panel(ctx, widgets.PanelOpts{
 			Title: kit.Msg("web.household.adds"), HeadingLevel: 2, Collapsible: true, Open: open,
 			Body: func(ctx context.Context) h.Node {
 				return design.Rows(ctx, design.RowsOpts{Plain: true, Label: kit.Msg("web.household.adds"), Rows: func(t *rx.Track) []design.Row {
@@ -158,7 +158,7 @@ func (p *page) entries(ctx context.Context, now rx.Getter[household.Page]) h.Nod
 func entryRow(ctx context.Context, entry household.Entry, now household.Page) design.Row {
 	row := design.Row{ID: entry.ID, Href: "?open=" + url.QueryEscape(entry.ID), Title: what(ctx, entry), Detail: paidBy(ctx, entry, now), Total: &kernel.Total{Amount: entry.Amount}}
 	if entry.Kind == household.Payment {
-		row.Detail = design.Day(ctx, entry.Day, now.Today)
+		row.Detail = design.DayAlone(ctx, entry.Day, now.Today)
 	}
 	if entry.Amount.Currency == "" {
 		row.Total, row.Reading, row.Tone = nil, i18n.T(ctx, "web.household.unclear.short"), design.Watch

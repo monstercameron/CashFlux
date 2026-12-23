@@ -34,14 +34,18 @@ func (p *ledger) row(ctx context.Context, s sheet, row transactions.Row) design.
 	if row.Flow == transactions.In {
 		out.Tone = design.Good
 	}
-	if between(s, row) {
+	if between(s, row) && !s.look.table() {
 		// Money that only changed its place is not spent: it says from where to where, and no sign.
+		// A table has a column for each of the two.
 		out.Title = i18n.T(ctx, "web.transactions.between", i18n.Str("from", row.Account), i18n.Str("to", row.Other))
 		out.Total, out.Reading = nil, i18n.T(ctx, "web.transactions.moved", i18n.Str("amount", design.FullAmount(row.Amount.Abs())))
 	}
 	switch row.Mark {
 	case transactions.MarkTwice, transactions.MarkUnpaired, transactions.MarkHigh, transactions.MarkUneven:
 		out.NoteTone = design.Watch
+	}
+	if out.Note == "" && row.NoCategory {
+		out.Note, out.NoteTone = i18n.T(ctx, "web.transactions.note.category"), design.Watch
 	}
 	if s.CanEdit {
 		out.Actions, out.Menu = p.filingActions(ctx, row), p.menu(ctx, row)
@@ -94,9 +98,12 @@ func facts(ctx context.Context, s sheet, row transactions.Row) []design.Fact {
 		}
 		out = append(out, fact)
 	}
+	if s.look.table() {
+		return tableFacts(ctx, s, row)
+	}
 	by, transfer := s.look.view().By, row.Flow == transactions.Moved && row.Other != ""
-	if by != transactions.ByDay {
-		add(true, func() string { return capital(design.Day(ctx, row.Day, s.Today)) })
+	if by != transactions.ByDay || s.look.flat() {
+		add(true, func() string { return capital(design.DayAlone(ctx, row.Day, s.Today)) })
 	}
 	if by != transactions.ByCategory {
 		add(!transfer, func() string { return categoryOf(ctx, row) })
@@ -140,7 +147,7 @@ func note(ctx context.Context, s sheet, row transactions.Row) string {
 		return ""
 	case transactions.MarkLater:
 		// By day they stand under one heading, and nothing else says when.
-		if s.look.layout == listing && s.look.view().By == transactions.ByDay {
+		if s.look.layout == listing && s.look.view().By == transactions.ByDay && !s.look.flat() {
 			return i18n.T(ctx, key+".day", i18n.Str("day", capital(design.Day(ctx, row.Day, s.Today))))
 		}
 	case transactions.MarkPart:
@@ -188,9 +195,7 @@ func (p *ledger) evening(id string, loose, excess *money.Money) (widgets.Action,
 }
 
 // needsCategory reports that a payment has none and could have one.
-func needsCategory(row transactions.Row) bool {
-	return row.Waiting && row.Category == "" && row.Parts == 0 && payment(row)
-}
+func needsCategory(row transactions.Row) bool { return row.NoCategory && row.Parts == 0 }
 
 // filingActions file a payment without a category, with one press when there is a suggestion, or lead
 // to the parts that do not add up. It is one button, so that the names have the room in a long list:
@@ -198,6 +203,9 @@ func needsCategory(row transactions.Row) bool {
 func (p *ledger) filingActions(ctx context.Context, row transactions.Row) []widgets.Action {
 	if even, needed := p.evening(row.ID, row.Loose, row.Excess); needed {
 		return []widgets.Action{even}
+	}
+	if row.NoCategory && row.Parts > 0 {
+		return []widgets.Action{{ID: "choose", Label: kit.Msg("web.transactions.do.choose"), Variant: kit.Outline, OnClick: func() { p.open(panel{splitVerb, row.ID}) }}}
 	}
 	if !needsCategory(row) {
 		return nil

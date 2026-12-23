@@ -35,7 +35,7 @@ func (r *report) chart(ctx context.Context, page rx.Getter[reports.Page]) h.Node
 		}
 		return asSteps
 	}
-	return widgets.Panel(ctx, widgets.PanelOpts{
+	return design.Panel(ctx, widgets.PanelOpts{
 		Common: kit.Common{ID: "steps"}, HeadingLevel: 2, Title: kit.Fn(func(t *rx.Track) string { return takeaway(ctx, page(t)) }),
 		Subtitle: kit.Fn(func(t *rx.Track) string { return overall(ctx, page(t)) }),
 		Body: func(ctx context.Context) h.Node {
@@ -103,7 +103,7 @@ func (r *report) open(id string) { r.rc.SetQuery(design.OpenKey, id, router.With
 func switcher(ctx context.Context, key string, label kit.Text, shown rx.Getter[string], set func(key, value string), options rx.Getter[[]kit.Option]) h.Node {
 	chosen := rx.New("")
 	rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(shown(t)) })
-	return kit.Segmented(ctx, kit.SegmentedOpts{
+	return design.Segmented(ctx, kit.SegmentedOpts{
 		Common: kit.Common{ID: key, Size: kit.SizeSm}, Label: label, Value: chosen, OptionsFn: options,
 		OnChange: func(value string) {
 			if value == options(rx.Untracked())[0].Value {

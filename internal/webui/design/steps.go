@@ -85,7 +85,7 @@ func (s *steps) keys(e h.Event) {
 
 func (s *steps) buttons(ctx context.Context) h.Node {
 	button := func(id, label, keys string, by int) h.Node {
-		return kit.Button(ctx, kit.ButtonOpts{
+		return Button(ctx, kit.ButtonOpts{
 			Common: kit.Common{ID: id, Size: kit.SizeSm, Attrs: []h.Item{h.Aria("keyshortcuts", keys)}, Disabled: func(t *rx.Track) bool { return !s.canMove(t, by) }},
 			Label:  kit.Msg(label), Variant: kit.Ghost, OnClick: func() { s.move(by) },
 		})

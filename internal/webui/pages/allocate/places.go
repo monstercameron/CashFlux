@@ -226,18 +226,18 @@ func (p *page) placeActions(ctx context.Context, now rx.Getter[sheet], place rx.
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return now(t).drawn() }, func(ctx context.Context) h.Node {
-				return kit.Button(ctx, kit.ButtonOpts{
+				return design.Button(ctx, kit.ButtonOpts{
 					Common: kit.Common{ID: "place-try"}, Label: kit.Msg("web.allocate.place.try"), Variant: kit.Outline,
 					OnClick: func() { p.put(map[string]string{tryKey: shown.ID, design.OpenKey: ""}) },
 				})
 			})
 		},
 		func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "place-open"}, Label: kit.Msg(key), Variant: kit.Outline, Href: to + url.QueryEscape(shown.RecordID)})
+			return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "place-open"}, Label: kit.Msg(key), Variant: kit.Outline, Href: to + url.QueryEscape(shown.RecordID)})
 		},
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return now(t).CanEdit }, func(ctx context.Context) h.Node {
-				return kit.Button(ctx, kit.ButtonOpts{
+				return design.Button(ctx, kit.ButtonOpts{
 					Common: kit.Common{ID: "place-out", Disabled: p.do.IsBusy}, Label: kit.Msg("web.allocate.list.out"), Variant: kit.Outline,
 					OnClick: func() { p.leave(place(rx.Untracked()), p.close) },
 				})

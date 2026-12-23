@@ -116,7 +116,7 @@ func mark(groups *rx.Signal[map[string]bool], id string, is bool) {
 // all of it, under the answer.
 func (p *page) dearer(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	prices := func(t *rx.Track) []recurring.PriceRise { return s(t).Review.Prices }
-	return widgets.Panel(ctx, widgets.PanelOpts{Title: kit.Msg("web.recurring.dearer.title"), HeadingLevel: 2, Body: func(ctx context.Context) h.Node {
+	return design.Panel(ctx, widgets.PanelOpts{Title: kit.Msg("web.recurring.dearer.title"), HeadingLevel: 2, Body: func(ctx context.Context) h.Node {
 		return h.Fragment(
 			design.Rows(ctx, design.RowsOpts{Plain: true, Label: kit.Msg("web.recurring.dearer.title"), Rows: func(t *rx.Track) []design.Row {
 				var out []design.Row
@@ -135,7 +135,7 @@ func (p *page) dearer(ctx context.Context, s rx.Getter[sheet]) h.Node {
 
 // eachMonth is what comes in and goes out in an average month.
 func (p *page) eachMonth(ctx context.Context, s rx.Getter[sheet]) h.Node {
-	return widgets.Panel(ctx, widgets.PanelOpts{
+	return design.Panel(ctx, widgets.PanelOpts{
 		Title: kit.Msg("web.recurring.month.title"), HeadingLevel: 2,
 		HeaderActions: []widgets.Action{{ID: "all", Label: kit.Msg("web.recurring.view.all"), Variant: kit.Ghost, OnClick: func() {
 			p.show(map[string]string{viewKey: allView})

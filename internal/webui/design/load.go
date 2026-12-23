@@ -153,7 +153,7 @@ func (l loadView) draw(ctx context.Context) h.Node {
 		case failed:
 			return problem(ctx)
 		case empty:
-			return widgets.EmptyState(ctx, *l.none)
+			return EmptyState(ctx, *l.none)
 		case ready:
 			return h.Fragment(h.If(func(t *rx.Track) bool { return l.err(t) != nil }, problem), l.view(ctx))
 		}

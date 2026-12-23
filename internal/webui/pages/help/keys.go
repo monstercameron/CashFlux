@@ -56,7 +56,7 @@ func keys(level int) []func(context.Context) h.Node {
 
 func keyGroup(where string, level int, items []widgets.Description) func(context.Context) h.Node {
 	return func(ctx context.Context) h.Node {
-		return widgets.Panel(ctx, widgets.PanelOpts{Title: kit.Msg("web.help.keys." + where), HeadingLevel: level, Body: func(ctx context.Context) h.Node {
+		return design.Panel(ctx, widgets.PanelOpts{Title: kit.Msg("web.help.keys." + where), HeadingLevel: level, Body: func(ctx context.Context) h.Node {
 			return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: items})
 		}})
 	}

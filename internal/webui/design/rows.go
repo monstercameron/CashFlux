@@ -143,7 +143,7 @@ func Rows(ctx context.Context, o RowsOpts) h.Node {
 	if !o.Title.Zero() {
 		common.Attrs = []h.Item{h.Aria("labelledby", id+"-title")}
 	}
-	return widgets.Panel(ctx, widgets.PanelOpts{
+	return Panel(ctx, widgets.PanelOpts{
 		Common: common, Padding: widgets.PaddingNone,
 		Body: func(ctx context.Context) h.Node { return list(ctx, o, id) },
 	})

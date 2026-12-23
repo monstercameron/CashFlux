@@ -46,7 +46,7 @@ func (p *page) nameList(names rx.Getter[rules.Names]) h.Node {
 			if names(rx.Untracked()).CanEdit {
 				o.Actions = []widgets.Action{p.addName(kit.Primary)}
 			}
-			return widgets.EmptyState(ctx, o)
+			return design.EmptyState(ctx, o)
 		case noMatch:
 			return p.noMatch(ctx, nil)
 		}

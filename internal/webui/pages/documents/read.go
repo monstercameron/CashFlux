@@ -23,7 +23,7 @@ import (
 // questions asks what the file does not say about itself. Nothing can be added before that.
 func (r *review) questions(context.Context) h.Node {
 	return h.If(func(t *rx.Track) bool { return openQuestion(r.now(t)) }, func(ctx context.Context) h.Node {
-		return h.Div(h.Ref(r.reading), widgets.Panel(ctx, widgets.PanelOpts{
+		return h.Div(h.Ref(r.reading), design.Panel(ctx, widgets.PanelOpts{
 			Common: kit.Common{ID: "questions"}, Title: kit.Msg("web.documents.read.open"), HeadingLevel: 2,
 			Body: func(ctx context.Context) h.Node { return r.settings(ctx, true) },
 		}))
@@ -91,7 +91,7 @@ func (r *review) question(ctx context.Context, now documents.Review, question do
 		options[i] = kit.Option{Value: option.ID, Label: optionText(ctx, question.Kind, option, now.Today)}
 	}
 	return stack(ctx, widgets.GapXS, func(ctx context.Context) h.Node { return h.P(label.Node(ctx)) }, func(ctx context.Context) h.Node {
-		return kit.Segmented(ctx, kit.SegmentedOpts{Common: common, Label: label, Value: chosen, Options: options, Wrap: true, OnChange: answer})
+		return design.Segmented(ctx, kit.SegmentedOpts{Common: common, Label: label, Value: chosen, Options: options, Wrap: true, OnChange: answer})
 	})
 }
 
@@ -109,7 +109,7 @@ func (r *review) ending(ctx context.Context) h.Node {
 	says := kit.Fn(func(t *rx.Track) string { return endingText(ctx, asked(t), r.now(t).Today) })
 	return stack(ctx, widgets.GapSM, func(ctx context.Context) h.Node { return h.P(says.Node(ctx)) }, func(context.Context) h.Node {
 		return h.If(func(t *rx.Track) bool { return asked(t).Open && r.now(t).CanEdit }, func(ctx context.Context) h.Node {
-			return h.Div(kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "question-end"}, Label: kit.Msg("web.documents.read.end.do"), Variant: kit.Secondary, Busy: r.do.IsBusy, OnClick: func() {
+			return h.Div(design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "question-end"}, Label: kit.Msg("web.documents.read.end.do"), Variant: kit.Secondary, Busy: r.do.IsBusy, OnClick: func() {
 				r.run(ctx, kit.Msg("web.documents.did.answer"), func(ctx context.Context) (kernel.Receipt, error) {
 					return r.area.Answer(ctx, r.id, documents.QuestionEnd, documents.Accept)
 				}, nil)
@@ -134,7 +134,7 @@ func optionText(ctx context.Context, kind documents.QuestionKind, option documen
 	switch kind {
 	case documents.QuestionOrder:
 		if day, err := time.Parse(time.DateOnly, option.ID); err == nil {
-			return kit.Lit(design.Day(ctx, day, today))
+			return kit.Lit(design.DayAlone(ctx, day, today))
 		}
 	case documents.QuestionSign, documents.QuestionReceipt:
 		return kit.Msg("web.documents.read.is." + option.ID)
@@ -176,7 +176,7 @@ func (r *review) columns(ctx context.Context) h.Node {
 			return widgets.Grid(ctx, widgets.GridOpts{Columns: 3, Gap: widgets.GapSM, Items: items})
 		},
 		func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{
+			return design.Button(ctx, kit.ButtonOpts{
 				Common: kit.Common{ID: "columns", Disabled: rx.Const(!now.CanEdit)}, Label: kit.Msg("web.documents.read.columns.do"), Variant: kit.Secondary, Busy: r.do.IsBusy,
 				OnClick: func() { r.setColumns(ctx, chosen) },
 			})
@@ -203,7 +203,7 @@ func (r *review) sums(context.Context) h.Node {
 		return now.Kind == documents.Statement && now.Counts.Lines > 0
 	}
 	return h.If(shown, func(ctx context.Context) h.Node {
-		return widgets.Panel(ctx, widgets.PanelOpts{Common: kit.Common{ID: "sums"}, Title: kit.Msg("web.documents.sum"), HeadingLevel: 2, Body: func(ctx context.Context) h.Node {
+		return design.Panel(ctx, widgets.PanelOpts{Common: kit.Common{ID: "sums"}, Title: kit.Msg("web.documents.sum"), HeadingLevel: 2, Body: func(ctx context.Context) h.Node {
 			value := func(of func(documents.Review) string) kit.Text {
 				return kit.Fn(func(t *rx.Track) string { return of(r.now(t)) })
 			}
@@ -237,7 +237,7 @@ func (r *review) check(ctx context.Context) h.Node {
 			now := r.now(t)
 			return now.CanEdit && (now.Check == nil || now.Check.Off == nil)
 		}, func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "balances"}, Label: kit.Msg("web.documents.check.enter"), Variant: kit.Secondary, OnClick: func() { r.open(lineKey, balancesID) }})
+			return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "balances"}, Label: kit.Msg("web.documents.check.enter"), Variant: kit.Secondary, OnClick: func() { r.open(lineKey, balancesID) }})
 		}),
 	)
 }

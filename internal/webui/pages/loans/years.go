@@ -77,7 +77,7 @@ func months(ctx context.Context, year loans.Year, last bool) []design.Row {
 			left = i18n.T(ctx, "web.loans.month.last")
 		}
 		rows[i] = design.Row{
-			ID: month.Day.Format("2006-01"), Title: month.Day.Format("January"), Total: &kernel.Total{Amount: month.Interest},
+			ID: month.Day.Format("2006-01"), Title: design.DateText(month.Day, design.MonthName), Total: &kernel.Total{Amount: month.Interest},
 			Facts: []design.Fact{{Text: i18n.T(ctx, "web.loans.month.off", i18n.Str("amount", design.AmountText(month.Principal)))}, {Text: left}},
 		}
 	}

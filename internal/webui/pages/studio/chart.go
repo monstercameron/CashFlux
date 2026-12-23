@@ -66,7 +66,7 @@ func monthBars(ctx context.Context, shown studio.Shown, table, low bool) h.Node 
 	second := charts.Values{Key: "second", Name: kit.Msg("web.studio.chart.out"), Slot: 8}
 	paired := false
 	for _, point := range shown.Points {
-		labels = append(labels, kit.Lit(point.Day.Format("Jan")))
+		labels = append(labels, kit.Lit(design.DateText(point.Day, design.MonthShort)))
 		first.Values = append(first.Values, plot(point.Value))
 		second.Values = append(second.Values, plot(point.Second))
 		paired = paired || point.Second != nil

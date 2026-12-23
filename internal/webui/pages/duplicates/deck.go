@@ -283,8 +283,8 @@ func (d *deck) onCard(t *rx.Track) string {
 
 // settled is shown for an address whose group was decided elsewhere.
 func (d *deck) settled(ctx context.Context, common kit.Common) h.Node {
-	return widgets.Panel(ctx, widgets.PanelOpts{Common: common, Variant: widgets.PanelRaised, Body: func(ctx context.Context) h.Node {
-		return widgets.EmptyState(ctx, widgets.EmptyOpts{
+	return design.Panel(ctx, widgets.PanelOpts{Common: common, Variant: widgets.PanelRaised, Body: func(ctx context.Context) h.Node {
+		return design.EmptyState(ctx, widgets.EmptyOpts{
 			Compact: true, HeadingLevel: 2, Title: kit.Msg("web.duplicates.settled.title"), Text: kit.Msg("web.duplicates.settled.text"),
 			Actions: []widgets.Action{{ID: "go-on", Label: kit.Msg("web.duplicates.settled.do"), Variant: kit.Secondary, OnClick: func() { d.show("") }}},
 		})

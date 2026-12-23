@@ -179,7 +179,7 @@ func (g *guide) menu(context.Context) h.Node {
 		}
 		entries = append(entries, widgets.MenuEntry{ID: "end", Separator: true},
 			widgets.MenuEntry{ID: "leave", Label: kit.Msg("web.setup.leave"), OnSelect: func() { g.rc.Navigate(home) }})
-		return widgets.Menu(ctx, widgets.MenuOpts{Label: kit.Fn(label), Items: entries, Variant: kit.Ghost})
+		return design.Menu(ctx, widgets.MenuOpts{Label: kit.Fn(label), Items: entries, Variant: kit.Ghost})
 	})
 }
 

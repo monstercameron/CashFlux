@@ -80,7 +80,7 @@ func beside(ctx context.Context, items ...func(context.Context) h.Node) h.Node {
 
 func nothingYet(ctx context.Context, rc *router.Context, c contents) h.Node {
 	if c.member != "" {
-		return widgets.EmptyState(ctx, widgets.EmptyOpts{
+		return design.EmptyState(ctx, widgets.EmptyOpts{
 			Title: kit.Msg("web.credit.empty.member", i18n.Str("member", c.member)), HeadingLevel: 2,
 			Actions: []widgets.Action{{
 				ID: "everyone", Label: kit.Msg("web.credit.empty.everyone"), Variant: kit.Outline,
@@ -94,7 +94,7 @@ func nothingYet(ctx context.Context, rc *router.Context, c contents) h.Node {
 			ID: "add", Label: kit.Msg("web.credit.empty.add"), Variant: kit.Outline, Href: "/accounts?open=" + design.OpenNew,
 		}}
 	}
-	return widgets.EmptyState(ctx, o)
+	return design.EmptyState(ctx, o)
 }
 
 // about says in words what a score would only hide.

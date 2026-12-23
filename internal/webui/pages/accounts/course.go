@@ -30,7 +30,7 @@ func (p *page) course(ctx context.Context, now rx.Getter[accounts.Details]) h.No
 	})
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
-			return kit.Segmented(ctx, kit.SegmentedOpts{
+			return design.Segmented(ctx, kit.SegmentedOpts{
 				Common: kit.Common{ID: "days"}, Label: kit.Msg("web.accounts.days"), Value: chosen,
 				Options: options("web.accounts.days.", strconv.Itoa(quarter), strconv.Itoa(year), allDays), OnChange: func(days string) { p.put(daysKey, days) },
 			})

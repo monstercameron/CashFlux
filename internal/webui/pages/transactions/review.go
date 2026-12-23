@@ -47,7 +47,7 @@ func (p *ledger) leaveReview() { p.show(without(reviewKey, monthsKey)) }
 // waiting is the review: a row for each payee, in groups by how much the app can help.
 func (p *ledger) waiting(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	done := func(ctx context.Context) h.Node {
-		return widgets.EmptyState(ctx, widgets.EmptyOpts{
+		return design.EmptyState(ctx, widgets.EmptyOpts{
 			Title: kit.Msg("web.transactions.done.title"), Compact: true, HeadingLevel: 2,
 			Actions: []widgets.Action{{ID: "all", Label: kit.Msg("web.transactions.done.do"), Variant: kit.Secondary, OnClick: p.leaveReview}},
 		})
@@ -98,9 +98,9 @@ func (p *ledger) merchant(ctx context.Context, s sheet, tier transactions.TierKi
 	if n := len(m.Transactions); n > 1 {
 		several.Text = plural(ctx, "web.transactions.review.count", n)
 	}
-	days := capital(design.Day(ctx, m.To, s.Today))
+	days := capital(design.DayAlone(ctx, m.To, s.Today))
 	if !m.From.Equal(m.To) {
-		from, to := ends(ctx, m.From, m.To, s.Today)
+		from, to := ends(ctx, design.DayAlone, m.From, m.To, s.Today)
 		days = capital(i18n.T(ctx, "web.transactions.days", i18n.Str("from", from), i18n.Str("to", to)))
 	}
 	out.Facts = []design.Fact{{Text: days}, several}

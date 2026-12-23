@@ -1,0 +1,6 @@
+{
+  "app": { "serverPkg": "./tools/webdev", "clientPkg": "./cmd/cashflux-web", "publicDir": "./web", "outDir": "./dist-web" },
+  "dev": { "addr": "127.0.0.1:8091", "debounceMs": 400 },
+  "build": { "flags": ["-tags=preview"], "wasmOpt": "off", "compress": [] },
+  "features": { "ssrMode": "csr" }
+}

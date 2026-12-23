@@ -71,7 +71,7 @@ func (r *review) others(ctx context.Context, now documents.Review, line document
 		for i, other := range line.Others {
 			out[i] = design.Row{
 				ID: other.TransactionID, Title: other.Name, Total: &kernel.Total{Amount: other.Amount}, Signed: true,
-				Facts: plainFacts(design.Day(ctx, other.Day, now.Today), other.Account, other.Category, source(ctx, other)),
+				Facts: plainFacts(design.DayAlone(ctx, other.Day, now.Today), other.Account, other.Category, source(ctx, other)),
 			}
 			if len(line.Others) > 1 && now.CanEdit {
 				out[i].Actions = []widgets.Action{{ID: "this", Label: kit.Msg("web.documents.do.this"), Variant: kit.Secondary, OnClick: func() {

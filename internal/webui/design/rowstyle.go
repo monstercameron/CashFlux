@@ -232,8 +232,10 @@ var (
 				css.Container(wideList, css.Decls("height: auto")),
 				css.Container(abreastList, css.Decls("grid-column: var(--place); justify-self: start; "+besideFigure))))
 	}}
+	// The button reaches into the margin of the row, but not out of a list without one: a drawer would scroll
+	// sideways and cut off the first letters.
 	rowMenuStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: relative; z-index: 1; display: var(--resting-line, flex); visibility: var(--resting, visible); grid-column: 6; grid-row: 1; margin-inline: var(--fw-space-xs) calc(-1 * var(--fw-space-xs)); "+onFirstLine),
+		return css.Style(css.Decls("position: relative; z-index: 1; display: var(--resting-line, flex); visibility: var(--resting, visible); grid-column: 6; grid-row: 1; margin-inline: var(--fw-space-xs) calc(-1 * min(var(--fw-space-xs), var(--row-inset, 0px))); "+onFirstLine),
 			css.Container(slimList, css.Decls("grid-row: 2")), css.Container(wideList, css.Decls("display: flex; grid-column: var(--menu-column, 6); "+inTheMiddle)), css.Media(ds.Coarse, css.Decls(onFirstLineTouch)),
 			css.AttrSel(`[data-figure="true"]`, css.Container(wideList, css.Decls(besideFigure))))
 	}}

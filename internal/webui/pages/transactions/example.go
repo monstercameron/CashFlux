@@ -133,7 +133,7 @@ func (e *example) matching(view transactions.View) (rows []transactions.Row, els
 			elsewhere++
 			continue
 		}
-		rows = append(rows, r)
+		rows = append(rows, needing(r))
 	}
 	if view.Search == "" {
 		elsewhere = 0
@@ -154,12 +154,25 @@ func (e *example) Page(_ context.Context, view transactions.View) (transactions.
 	if view.Search == "" && view.Review == transactions.NotWaiting {
 		out.Concerns = []transactions.Concern{{Kind: transactions.ConcernWaiting, Count: 3, Tiers: []transactions.TierCount{{Kind: transactions.TierSure, Count: 1}, {Kind: transactions.TierOpen, Count: 1}, {Kind: transactions.TierBroken, Count: 1}}}, {Kind: transactions.ConcernTwice, Count: 1}, {Kind: transactions.ConcernNoRate, Count: 1, Missing: []string{"CHF"}}}
 	}
-	if view.By == transactions.ByAmount {
+	if view.Table {
+		tableOrder(rows, view.Sort, view.Down)
+	} else if view.By == transactions.ByAmount {
 		slices.SortStableFunc(rows, func(a, b transactions.Row) int { return cmp.Compare(b.Amount.Abs().Amount, a.Amount.Abs().Amount) })
 	}
-	for _, r := range rows {
+	paged := view.Table || view.By == transactions.ByDay || view.By == transactions.ByAmount
+	if paged && view.Skip < len(rows) {
+		out.Skipped = view.Skip
+	}
+	for i, r := range rows {
 		out.IDs = append(out.IDs, r.ID)
-		group := e.groupOf(view.By, r)
+		if paged && (i < out.Skipped || view.Limit > 0 && i >= out.Skipped+view.Limit) {
+			continue
+		}
+		by := view.By
+		if view.Table {
+			by = transactions.ByAmount // one group with everything
+		}
+		group := e.groupOf(by, r)
 		i := slices.IndexFunc(out.Groups, func(g transactions.Group) bool { return g.ID == group.ID })
 		if i < 0 {
 			i, out.Groups = len(out.Groups), append(out.Groups, group)

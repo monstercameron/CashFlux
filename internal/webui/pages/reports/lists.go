@@ -36,7 +36,7 @@ func (r *report) folding(ctx context.Context, page rx.Getter[reports.Page], pane
 		if o.Collapsible = phone; phone {
 			o.Open = rx.New(page(rx.Untracked()).Flow == nil || r.rc.PeekQuery(byKey) != "" || r.rc.PeekQuery(sortKey) != "")
 		}
-		return widgets.Panel(ctx, o)
+		return design.Panel(ctx, o)
 	})
 }
 
@@ -130,7 +130,7 @@ func lineRows(ctx context.Context, p reports.Page, list reports.List, by reports
 		switch {
 		case line.TransactionID != "":
 			rows[i].Href = transactionsPage + openAddress(line.TransactionID)
-			rows[i].Detail = pair(ctx, design.Day(ctx, line.Day, p.Today), line.Account)
+			rows[i].Detail = pair(ctx, design.DayAlone(ctx, line.Day, p.Today), line.Account)
 		case line.ID != "":
 			rows[i].Href = openAddress(line.ID)
 		}
@@ -157,7 +157,7 @@ func findings(p reports.Page) []reports.Finding {
 
 // worthKnowing is what one would not see in the figures at once.
 func worthKnowing(ctx context.Context, page rx.Getter[reports.Page]) h.Node {
-	return widgets.Panel(ctx, widgets.PanelOpts{
+	return design.Panel(ctx, widgets.PanelOpts{
 		Common: kit.Common{ID: "findings"}, Title: kit.Msg("web.reports.know"), HeadingLevel: 2,
 		Body: func(ctx context.Context) h.Node {
 			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.reports.know"), Plain: true, Rows: func(t *rx.Track) []design.Row {
@@ -188,9 +188,9 @@ func findingRow(ctx context.Context, p reports.Page, f reports.Finding) design.R
 		row.Detail = stepName(ctx, f.Step, p.StepKind, p.Today)
 	case reports.Biggest:
 		row.Title, row.Href = i18n.T(ctx, key), transactionsPage+openAddress(f.TransactionID)
-		row.Detail = pair(ctx, f.Name, design.Day(ctx, f.Day, p.Today))
+		row.Detail = pair(ctx, f.Name, design.DayAlone(ctx, f.Day, p.Today))
 	case reports.Event:
-		row.Title, row.Detail, row.Href = f.Name, design.Day(ctx, f.Day, p.Today), eventsPage+openAddress(f.EventID)
+		row.Title, row.Detail, row.Href = f.Name, design.DayAlone(ctx, f.Day, p.Today), eventsPage+openAddress(f.EventID)
 	case reports.Fees:
 		row.Title, row.Href = i18n.T(ctx, key), openAddress(reports.FeesID)
 	case reports.Deductible:

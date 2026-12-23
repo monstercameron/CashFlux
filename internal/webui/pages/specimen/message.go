@@ -31,7 +31,7 @@ func messagePart(ctx context.Context, _ *router.Context) h.Node {
 	}
 	button := func(id, label string, variant kit.Variant, does func()) func(context.Context) h.Node {
 		return func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: id}, Label: kit.Lit(label), Variant: variant, OnClick: does})
+			return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: id}, Label: kit.Lit(label), Variant: variant, OnClick: does})
 		}
 	}
 	record := func(ctx context.Context, _ string, close func()) h.Node {

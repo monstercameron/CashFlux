@@ -64,6 +64,8 @@ func Tabs(ctx context.Context, o widgets.TabsOpts) h.Node {
 	tabs, chosen := make([]widgets.Tab, len(o.Tabs)), o.OnChange
 	places, marks := make(map[string]*h.ElRef, len(o.Tabs)), make(map[string]*h.ElRef, len(o.Tabs))
 	slides := o.Variant == widgets.TabLine && !o.Vertical
+	o.Tabs = slices.Clone(o.Tabs)
+	tabSigns(ctx, o.Tabs)
 	for i, tab := range o.Tabs {
 		places[tab.ID] = &h.ElRef{}
 		tab.Attrs = append(slices.Clone(tab.Attrs), h.Ref(places[tab.ID]))

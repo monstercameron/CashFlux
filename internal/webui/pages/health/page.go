@@ -75,5 +75,5 @@ func nothingYet(ctx context.Context, canEdit bool) h.Node {
 	if canEdit {
 		o.Actions = []widgets.Action{{ID: "add", Label: kit.Msg("web.health.empty.add"), Href: "/accounts?open=" + design.OpenNew}}
 	}
-	return widgets.EmptyState(ctx, o)
+	return design.EmptyState(ctx, o)
 }

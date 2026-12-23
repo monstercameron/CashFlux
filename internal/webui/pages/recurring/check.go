@@ -49,7 +49,7 @@ func (p *page) check(ctx context.Context) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
 			return h.IfElse(func(t *rx.Track) bool { return len(groups(t)) == 0 }, func(ctx context.Context) h.Node {
-				return widgets.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.recurring.check.none"), HeadingLevel: 3, Compact: true})
+				return design.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.recurring.check.none"), HeadingLevel: 3, Compact: true})
 			}, func(ctx context.Context) h.Node {
 				return design.Rows(ctx, design.RowsOpts{Plain: true, Label: kit.Msg("web.recurring.check.title"), Groups: groups, OnFold: func(id string, folded bool) {
 					now := map[string]bool{id: folded}
@@ -202,7 +202,7 @@ func payments(ctx context.Context, s sheet, f recurring.Found) []design.Row {
 	for i, charge := range f.Charges {
 		out[i] = design.Row{
 			ID: charge.TransactionID, Title: charge.Payee, Href: transaction(charge.TransactionID),
-			Facts: []design.Fact{{Text: design.Day(ctx, charge.Day, s.Today)}}, Total: &kernel.Total{Amount: charge.Amount}, Signed: true,
+			Facts: []design.Fact{{Text: design.DayAlone(ctx, charge.Day, s.Today)}}, Total: &kernel.Total{Amount: charge.Amount}, Signed: true,
 		}
 	}
 	return out

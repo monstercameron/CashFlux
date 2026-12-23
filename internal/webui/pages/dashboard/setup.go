@@ -28,13 +28,13 @@ func (p *home) welcome(context.Context) h.Node {
 		if canEdit {
 			o.Actions = []widgets.Action{{ID: "first", Label: kit.Msg("web.dashboard.empty.start"), Href: "/setup"}}
 		}
-		return widgets.EmptyState(ctx, o)
+		return design.EmptyState(ctx, o)
 	})
 }
 
 // setup lists the first steps, the ones already taken included.
 func (p *home) setup(ctx context.Context) h.Node {
-	return widgets.Panel(ctx, widgets.PanelOpts{
+	return design.Panel(ctx, widgets.PanelOpts{
 		Title: kit.Msg("web.dashboard.setup.title"), HeadingLevel: 2,
 		HeaderActions: []widgets.Action{{ID: "hide", Label: kit.Msg("web.dashboard.setup.hide"), Variant: kit.Ghost, OnClick: func() {
 			p.change("web.dashboard.done.setup", p.area.DismissSetup)

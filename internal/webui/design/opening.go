@@ -59,7 +59,7 @@ var (
 		return css.Style(css.Decls("display: flex; flex-wrap: wrap; gap: var(--fw-space-2xs) var(--fw-space-md)"))
 	}}
 	linkStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: inline-flex; align-items: center; margin: 0; padding: 0; border: none; border-radius: var(--fw-radius-sm); background: none; font: inherit; font-size: var(--fw-text-base); text-align: start; color: var(--fw-fg-soft); text-decoration: underline; text-decoration-color: var(--fw-border-strong); text-underline-offset: var(--fw-size-underline-offset); cursor: pointer"),
+		return css.Style(css.Decls("display: inline-flex; align-items: center; min-block-size: var(--fw-space-lg); margin: 0; padding: 0; border: none; border-radius: var(--fw-radius-sm); background: none; font: inherit; font-size: var(--fw-text-base); text-align: start; color: var(--fw-fg-soft); text-decoration: underline; text-decoration-color: var(--fw-border-strong); text-underline-offset: var(--fw-size-underline-offset); cursor: pointer"),
 			css.Media("(hover: hover)", css.Hover(css.Decls("color: var(--fw-blue); text-decoration-color: currentColor"))), ds.FocusRing, ds.Touch())
 	}}
 	attentionStyle = ds.Lazy{Build: func() css.Sheet {
@@ -201,6 +201,9 @@ func attention(ctx context.Context, item rx.Read[Attention]) h.Node {
 	}
 	action := first.Action
 	action.Variant = kit.Secondary
+	if action.ID == first.ID {
+		action.ID += "-do" // the line has the name itself
+	}
 	action.Label = kit.Fn(func(t *rx.Track) string { return item.Get(t).Action.Label.Getter(ctx)(t) })
 	action = opens(ctx, action)
 	action.OnClick = func() {

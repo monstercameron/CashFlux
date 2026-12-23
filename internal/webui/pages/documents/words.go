@@ -20,7 +20,7 @@ func lineRow(ctx context.Context, line documents.Line, today time.Time) design.R
 		out.Title = line.Raw
 	}
 	if !line.Day.IsZero() {
-		out.Facts = plainFacts(design.Day(ctx, line.Day, today))
+		out.Facts = plainFacts(design.DayAlone(ctx, line.Day, today))
 	}
 	switch {
 	case line.State == documents.StateNeed:

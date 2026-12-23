@@ -137,7 +137,7 @@ func (p *page) decide(ctx context.Context, r *restoring, close func()) h.Node {
 func incomingSays(ctx context.Context, in settings.Incoming) []design.Sentence {
 	out := []design.Sentence{design.Say("web.settings.restore.kind." + string(in.Kind))}
 	if !in.Made.IsZero() {
-		out = append(out, design.Say("web.settings.restore.made", design.Word("day", in.Made.Format("Jan 2, 2006"))))
+		out = append(out, design.Say("web.settings.restore.made", design.Word("day", design.DaySaid(in.Made, design.DayFull))))
 	}
 	names := make([]string, len(in.Compare))
 	for i, compared := range in.Compare {
@@ -181,7 +181,7 @@ func comparisonRows(ctx context.Context, c settings.Comparison) []design.Row {
 	if c.Earlier {
 		day := func(name string, at string) i18n.Arg { return i18n.Str(name, at) }
 		rows[0].Facts = []design.Fact{{Tone: design.Bad, Text: i18n.T(ctx, "web.settings.restore.newest",
-			day("after", c.NewestAfter.Format("Jan 2, 2006")), day("now", c.NewestNow.Format("Jan 2, 2006")))}}
+			day("after", design.DaySaid(c.NewestAfter, design.DayFull)), day("now", design.DaySaid(c.NewestNow, design.DayFull)))}}
 	}
 	// Nothing to compare is nothing to read.
 	return slices.DeleteFunc(rows, func(r design.Row) bool {

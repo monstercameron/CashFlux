@@ -123,7 +123,7 @@ func (g *guide) regularList(ctx context.Context, step setup.Step) h.Node {
 		for _, item := range regulars(page, step) {
 			out = append(out, design.Row{
 				ID: item.ID, Title: item.Name, Href: "/recurring?open=" + url.QueryEscape(item.ID), Total: &kernel.Total{Amount: item.Amount},
-				Facts: []design.Fact{{Text: design.Day(ctx, item.Next, page.Today)}, {Text: i18n.T(ctx, "web.setup.every."+string(item.Every))}},
+				Facts: []design.Fact{{Text: design.DayAlone(ctx, item.Next, page.Today)}, {Text: i18n.T(ctx, "web.setup.every."+string(item.Every))}},
 			})
 		}
 		return out

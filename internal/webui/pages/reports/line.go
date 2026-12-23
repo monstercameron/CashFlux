@@ -160,13 +160,13 @@ func (r *report) payments(ctx context.Context, page rx.Getter[reports.Page], det
 			for i, payment := range all {
 				rows[i] = design.Row{
 					ID: payment.TransactionID, Title: payment.Name, Href: transactionsPage + openAddress(payment.TransactionID),
-					Detail: pair(ctx, design.Day(ctx, payment.Day, p.Today), payment.Account), Total: &kernel.Total{Amount: payment.Counted}, Note: note(ctx, payment),
+					Detail: pair(ctx, design.DayAlone(ctx, payment.Day, p.Today), payment.Account), Total: &kernel.Total{Amount: payment.Counted}, Note: note(ctx, payment),
 				}
 			}
 			return rows
 		}}),
 		h.If(func(t *rx.Track) bool { d := detail(t); return d.Count > len(d.Payments) }, func(ctx context.Context) h.Node {
-			return h.Div(kit.Button(ctx, kit.ButtonOpts{
+			return h.Div(design.Button(ctx, kit.ButtonOpts{
 				Common: kit.Common{ID: "more-payments", Size: kit.SizeSm}, Variant: kit.Ghost, Label: kit.Msg("web.reports.morePayments"),
 				OnClick: func() { r.shown.Set(r.shown.Peek() + somePayments) },
 			}))

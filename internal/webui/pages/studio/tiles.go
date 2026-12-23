@@ -78,7 +78,7 @@ func (p *page) tileTools(ctx context.Context, all rx.Getter[studio.TileList], wa
 			})
 		},
 		func(ctx context.Context) h.Node {
-			return kit.Segmented(ctx, kit.SegmentedOpts{
+			return design.Segmented(ctx, kit.SegmentedOpts{
 				Common: kit.Common{ID: "look"}, Label: kit.Msg("web.studio.tiles.look"), Value: way, OnChange: remember,
 				Options: options("web.studio.tiles.", asWall, asList),
 			})

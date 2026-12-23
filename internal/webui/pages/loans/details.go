@@ -32,7 +32,7 @@ func (v *view) details(ctx context.Context, page rx.Getter[loans.Page], loan rx.
 		if canEdit {
 			o.HeaderActions = []widgets.Action{{ID: "edit", Label: kit.Msg("web.loans.edit"), Variant: kit.Ghost, OnClick: func() { v.edit(loan) }}}
 		}
-		return widgets.Panel(ctx, o)
+		return design.Panel(ctx, o)
 	})
 }
 
@@ -55,7 +55,7 @@ func (v *view) sheet(ctx context.Context) h.Node {
 			items := []func(context.Context) h.Node{func(ctx context.Context) h.Node { return known(ctx, page, loan) }}
 			if page(rx.Untracked()).CanEdit {
 				items = append(items, func(ctx context.Context) h.Node {
-					return h.Div(kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "edit"}, Label: kit.Msg("web.loans.edit"), Variant: kit.Outline, OnClick: func() { v.edit(loan) }}))
+					return h.Div(design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "edit"}, Label: kit.Msg("web.loans.edit"), Variant: kit.Outline, OnClick: func() { v.edit(loan) }}))
 				})
 			}
 			return h.Div(h.Data("record", ""), widgets.Stack(ctx, widgets.StackOpts{Items: items}))
@@ -113,7 +113,7 @@ func facts(ctx context.Context, l loans.Loan, today time.Time) []fact {
 		if l.Checked.IsZero() {
 			return i18n.T(ctx, "web.loans.fact.never")
 		}
-		return design.Day(ctx, l.Checked, today)
+		return design.DayAlone(ctx, l.Checked, today)
 	})
 	add(f.Rate != nil, "rate", func() string { return design.RateText(*f.Rate) })
 	add(f.Payment != nil, "payment", func() string {

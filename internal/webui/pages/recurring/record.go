@@ -204,7 +204,7 @@ func details(ctx context.Context, s sheet, item recurring.Detail) []widgets.Desc
 		add("share", i18n.T(ctx, key, i18n.Int("percent", item.Percent)))
 	}
 	if !item.Since.IsZero() {
-		add("since", design.Day(ctx, item.Since, s.Today))
+		add("since", design.DayAlone(ctx, item.Since, s.Today))
 	}
 	if item.Lowest != nil && !income {
 		add("lowest", design.AmountText(*item.Lowest))

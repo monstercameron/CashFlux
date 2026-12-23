@@ -17,7 +17,7 @@ const foldSign = `content: ""; flex: none; box-sizing: border-box; inline-size: 
 // oneLook gives the parts of Widgets that do the same thing the same look on every page.
 func oneLook() []css.GlobalRule {
 	const (
-		strip  = `[role="group"][data-orientation="horizontal"]`
+		strip  = `[role="group"][data-orientation="horizontal"]:not([data-gallery])`
 		legend = `button[id*="-legend-"]`
 		panel  = `button[aria-expanded] > [data-up]`
 	)
@@ -88,7 +88,7 @@ func layout() []css.GlobalRule {
 		css.Global(css.LayerWhen, rail+" [data-menu-top] input", css.Decls("padding-inline-start: calc(var(--fw-space-xs) + var(--menu-sign) + var(--fw-space-sm) + var(--fw-border-width))")),
 		css.Global(css.LayerWhen, rail+" [data-menu-button]", css.Decls("inline-size: var(--menu-tall); block-size: var(--menu-tall)")),
 		// The mark of the app stands on the line of the signs below it, and not where the widest page begins.
-		css.Global(css.LayerWhen, `:root:has(`+rail+`[data-column="true"]) header[data-sticky="true"] > div`, css.Decls("max-width: none; padding-inline-start: calc(var(--fw-space-sm) + var(--fw-border-width-accent) + var(--fw-space-xs) + (1.25rem - var(--fw-size-bar-mark)) / 2)")),
+		css.Global(css.LayerWhen, `:root:has(`+rail+`[data-column="true"]) header[data-sticky="true"] > div`, css.Decls("max-width: none; padding-inline-start: calc(var(--fw-space-sm) + var(--fw-border-width-accent) + var(--fw-space-xs) + ("+menuSign+" - var(--fw-size-bar-mark)) / 2)")),
 		// The number on a button lets a press through to it (monstercameron/GoWebFrameWidgets#309).
 		css.Global(css.LayerWhen, "[data-badge-placement]:not(:has(button))", css.Decls("pointer-events: none; translate: 20% -10%")),
 		// A sign alone in its button stands in the middle of it, not on the line of words that are not there.
@@ -98,6 +98,9 @@ func layout() []css.GlobalRule {
 		// In a drawer it opens with the current page in sight, and at its top when the page is there anyway.
 		css.Global(css.LayerWhen, rail+`[data-column="false"] [aria-current="page"]`, css.RawDecl("scroll-margin-block-start", "40vh"), css.RawDecl("scroll-initial-target", "nearest")),
 
+		// What scrolls in a drawer cuts off the ring around a button at its edge
+		// until Widgets v0.21 (monstercameron/GoWebFrameWidgets#272). It gets room for it, and what is in it stays where it is.
+		css.Global(css.LayerWhen, `[role="dialog"] > div:last-child`, css.Decls("margin-inline: calc(-1 * var(--fw-space-xs)); padding-inline: var(--fw-space-xs); padding-block-end: var(--fw-space-xs)")),
 		// A field without a visible name keeps no room for one, so that it lines up with the buttons
 		// beside it (monstercameron/GoWebFrameWidgets#289).
 		css.Global(css.LayerWhen, "label:empty", css.Decls("display: none")),
@@ -125,7 +128,9 @@ func titleInBar() []css.GlobalRule {
 		// Without filters and buttons nothing is left of the head.
 		css.Global(css.LayerWhen, head+`:not(:has([data-scope], [data-actions] > *))`, css.Decls("min-block-size: 0; margin-block-end: calc(-1 * var(--fw-space-lg))")),
 		// It has no place of its own from the side, so it begins where the page does.
-		css.Global(css.LayerWhen, title, css.Decls("position: fixed; inset-block-start: 0; z-index: var(--fw-z-sticky); box-sizing: border-box; align-items: center; block-size: "+barHeight+"; max-inline-size: calc(100vw - var(--fw-size-nav-rail) - 24rem); padding-block: 0.25rem 0; border-block-end: 0.25rem double "+areaInk)),
+		css.Global(css.LayerWhen, title, css.Decls("position: fixed; inset-block-start: 0; z-index: var(--fw-z-sticky); box-sizing: border-box; align-items: center; block-size: "+barHeight+"; max-inline-size: calc(100vw - var(--fw-size-nav-rail) - var(--fw-size-table)); padding-block: var(--fw-size-bar-thin) 0; border-block-end: "+titleLine)),
+		// The ring of the focus stays in sight below the edge of the window.
+		css.Global(css.LayerWhen, title+":focus-visible", css.Decls("outline-offset: calc(-1 * var(--fw-border-width-accent))")),
 		css.Global(css.LayerWhen, title+` > span`, css.Decls("margin-block: 0; translate: none")),
 		// Above a narrow menu the mark stands alone, and the title takes the place of the name.
 		css.Global(css.LayerWhen, `:root:has([data-rail][data-slim="true"]) header[data-sticky="true"] a:first-child`, css.Decls("font-size: 0")),

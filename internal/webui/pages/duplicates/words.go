@@ -85,11 +85,11 @@ func nameOf(ctx context.Context, g duplicates.Group) string {
 }
 
 func days(ctx context.Context, g duplicates.Group, today time.Time) string {
-	first := design.Day(ctx, g.Day, today)
+	first := design.DayAlone(ctx, g.Day, today)
 	if g.LastDay.Equal(g.Day) {
 		return first
 	}
-	return i18n.T(ctx, "web.duplicates.days", i18n.Str("first", first), i18n.Str("last", design.Day(ctx, g.LastDay, today)))
+	return i18n.T(ctx, "web.duplicates.days", i18n.Str("first", first), i18n.Str("last", design.DayAlone(ctx, g.LastDay, today)))
 }
 
 func fileName(ctx context.Context, name string) string {
@@ -211,7 +211,7 @@ func valueText(ctx context.Context, v duplicates.Value, today time.Time) string 
 	case v.On != nil:
 		return yesNo(ctx, *v.On)
 	case !v.Day.IsZero():
-		return design.Day(ctx, v.Day, today)
+		return design.DayAlone(ctx, v.Day, today)
 	case v.Split:
 		return i18n.T(ctx, "web.duplicates.value.split", i18n.Str("names", names))
 	case names != "":

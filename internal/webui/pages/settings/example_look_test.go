@@ -23,6 +23,7 @@ var exampleColours = settings.OwnColours{
 func exampleLook() settings.Appearance {
 	return settings.Appearance{
 		CanEdit: true, Standard: true, Look: settings.Look{Scale: 100}, Colours: exampleColours,
+		Themes:  []settings.Theme{{Colours: exampleColours}, {ID: "vault", Colours: exampleColours}},
 		Accents: []string{"#2e8b57", "#1f8a94"}, Pages: examplePages(),
 	}
 }

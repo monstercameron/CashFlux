@@ -43,6 +43,9 @@ var areaInks = []struct {
 // areaInk is the ink of the area something stands in. Outside of all areas it is grey.
 const areaInk = "var(--c-area, var(--fw-border-strong))"
 
+// titleLine is the double line in the ink of the area below the title of a page.
+const titleLine = "var(--fw-size-bar-thin) double " + areaInk
+
 // areaRules give every area its ink.
 func areaRules() []css.GlobalRule {
 	out := make([]css.GlobalRule, len(areaInks))

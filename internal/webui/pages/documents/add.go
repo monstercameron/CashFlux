@@ -58,9 +58,9 @@ func (l *list) adding(ctx context.Context, fileID string) h.Node {
 	page := l.data.Peek()
 	switch {
 	case !page.CanEdit:
-		return widgets.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
+		return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
 	case len(page.Accounts) == 0:
-		return widgets.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: kit.Msg("web.documents.none.account"), Actions: []widgets.Action{
+		return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: kit.Msg("web.documents.none.account"), Actions: []widgets.Action{
 			{ID: "account", Label: kit.Msg("web.documents.none.account.do"), Href: "/accounts?open=new"},
 		}})
 	}
@@ -166,7 +166,7 @@ func (a *adding) paste(ctx context.Context) h.Node {
 		return stack(ctx, widgets.GapSM, func(ctx context.Context) h.Node {
 			return kit.TextField(ctx, kit.TextFieldOpts{Common: kit.Common{ID: "text"}, Label: kit.Msg("web.documents.paste.label"), Value: a.text, Multiline: true, Rows: 6, NoSpellcheck: true})
 		}, func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{
+			return design.Button(ctx, kit.ButtonOpts{
 				Common: kit.Common{ID: "read", Disabled: func(t *rx.Track) bool { return a.busy.Get(t) || strings.TrimSpace(a.text.Get(t)) == "" }},
 				Label:  kit.Msg("web.documents.paste.do"), Variant: kit.Secondary, OnClick: func() {
 					text := a.text.Peek()

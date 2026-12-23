@@ -58,7 +58,7 @@ func soldFor(ctx context.Context, sale investments.Sale) design.Sentence {
 // saleFacts says how the gain divides by how long the shares were held.
 func saleFacts(ctx context.Context, sale investments.Sale) h.Node {
 	items := []widgets.Description{
-		{Term: kit.Msg("web.investments.sale.day"), Value: kit.Lit(design.Day(ctx, sale.Day, sale.Today))},
+		{Term: kit.Msg("web.investments.sale.day"), Value: kit.Lit(design.DayAlone(ctx, sale.Day, sale.Today))},
 		{Term: kit.Msg("web.investments.fact.account"), Value: kit.Lit(sale.Account)},
 	}
 	part := func(key string, gain *money.Money) {

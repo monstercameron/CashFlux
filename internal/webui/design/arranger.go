@@ -144,11 +144,11 @@ func menuEntry(rc *router.Context, action widgets.Action) widgets.MenuEntry {
 func (a *arranger) end(ctx context.Context) h.Node {
 	parts := []h.Item{arrangerEnd.Sheet()}
 	if len(a.Sets) > 0 {
-		parts = append(parts, widgets.Menu(ctx, widgets.MenuOpts{
+		parts = append(parts, Menu(ctx, widgets.MenuOpts{
 			Common: kit.Common{Size: kit.SizeSm}, Label: kit.Msg("web.board.sets"), Items: a.Sets, OnSelect: a.OnSet, Variant: kit.Outline, Placement: a11y.TopStart,
 		}))
 	}
-	return h.Div(append(parts, kit.Button(ctx, kit.ButtonOpts{
+	return h.Div(append(parts, Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{Size: kit.SizeSm}, Label: kit.Msg("web.board.build"), Href: "/studio", Variant: kit.Ghost,
 	}))...)
 }

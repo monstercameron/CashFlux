@@ -106,7 +106,8 @@
           location.reload();
           return;
         }
-        document.getElementById("app").textContent = "CashFlux could not start. Check your connection, then load this page again.";
+        document.getElementById("opening").dataset.failed = "";
+        document.getElementById("opening-says").textContent = "CashFlux could not start. Check your connection, then load this page again.";
       }
     </script>
     <script src="/wasm_exec.js" onerror="missing = true"></script>
@@ -125,10 +126,69 @@
         notStarted(true);
       });
     </script>
+    <!-- opening styles: the development page shows them, too -->
+    <style>
+      /* The app takes a moment to start. Until then the dial of its mark looks for the right place. When the
+         app is there, the dial goes to where the mark stands in its bar. The colours are those of the ledger
+         theme in internal/webui/design/theme.go, which is not there yet. */
+      @font-face { font-family: "Besley"; src: url("/fonts/ledger/besley-latin.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
+      @font-face { font-family: "Libre Franklin"; src: url("/fonts/ledger/libre-franklin-latin.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+      #opening {
+        --paper: #e6ede4; --ink: #16261f; --soft: #4f6258; --line: #bfcdbd; --needle: #b3261e; --dial: 7rem;
+        position: fixed; inset: 0; z-index: 9999; display: grid; grid-template-rows: 1fr auto 1fr; justify-items: center; color: var(--ink);
+      }
+      @media (prefers-color-scheme: dark) { #opening { --paper: #18231e; --ink: #e6eee6; --soft: #a5b7ad; --line: #3b4d43; --needle: #ff8f82; } }
+      #opening::before { content: ""; position: absolute; inset: 0; background: var(--paper); }
+      #opening .dial { grid-row: 2; position: relative; inline-size: var(--dial); block-size: var(--dial); will-change: transform, opacity; }
+      #opening svg { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; overflow: visible; fill: none; stroke: currentColor; stroke-width: 2; }
+      #opening .scale { stroke: var(--soft); animation: opening-in 0.4s ease-out 0.15s backwards; }
+      /* Not a part of the drawing: only an element of its own keeps moving while the program is being read. */
+      #opening i {
+        position: absolute; inset-inline-start: calc(50% - var(--dial) * 0.039); inset-block-end: 50%; inline-size: calc(var(--dial) * 0.078); block-size: calc(var(--dial) * 0.375);
+        border-radius: 99px; background: var(--needle); transform-origin: 50% calc(100% - var(--dial) * 0.039); translate: 0 calc(var(--dial) * 0.039); rotate: 38deg;
+        will-change: transform; animation: opening-look 2.8s cubic-bezier(0.45, 0, 0.3, 1) infinite;
+      }
+      #opening b { position: absolute; inset: 42.2%; border-radius: 50%; background: currentColor; }
+      #opening .words { grid-row: 3; position: relative; padding: 1.75rem 1.5rem; text-align: center; }
+      #opening p { margin: 0; font: 600 1.75rem/1.2 "Besley", "Rockwell", "Georgia", serif; }
+      #opening p + p { margin-block-start: 0.5rem; font: 1rem/1.5 "Libre Franklin", "Segoe UI", system-ui, sans-serif; color: var(--soft); }
+      #opening p + p + p { animation: opening-in 0.4s ease-out 6s backwards; }
+      @keyframes opening-look { 0%, 100% { transform: rotate(-158deg); } 38% { transform: rotate(58deg); } 52% { transform: rotate(-22deg); } 64%, 74% { transform: rotate(0deg); } }
+      @keyframes opening-in { from { opacity: 0; } }
+      #app:not(:empty) ~ #opening { visibility: hidden; pointer-events: none; transition: visibility 0s 0.55s; }
+      #app:not(:empty) ~ #opening::before { opacity: 0; transition: opacity 0.35s ease-out 0.1s; }
+      #app:not(:empty) ~ #opening :is(.words, .scale) { opacity: 0; transition: opacity 0.15s; }
+      #app:not(:empty) ~ #opening .dial {
+        transform: translate(calc(1.8125rem - 50vw), calc(1.875rem - 50vh)) scale(0.232); opacity: 0;
+        transition: transform 0.5s cubic-bezier(0.5, 0, 0.1, 1), opacity 0.05s linear 0.5s;
+      }
+      #app:not(:empty) ~ #opening i { animation-play-state: paused; }
+      #opening[data-failed] i { animation: none; rotate: -120deg; }
+      #opening[data-failed] p + p + p { display: none; }
+      @media (prefers-reduced-motion: reduce) {
+        #opening i { animation: none; }
+        #app:not(:empty) ~ #opening .dial { transform: none; transition: opacity 0.15s; }
+      }
+      @media (forced-colors: active) { #opening :is(i, b) { forced-color-adjust: none; background: CanvasText; } }
+    </style>
+    <!-- /opening styles -->
   </head>
   <body>
     <div id="app"></div>
     <!-- Drawers, dialogs and messages are drawn here. It has to be there before the app starts. -->
     <div id="modal-root"></div>
+    <!-- opening picture -->
+    <div id="opening">
+      <div class="dial" aria-hidden="true">
+        <svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" /><circle class="scale" cx="16" cy="16" r="18.5" pathLength="360" stroke-dasharray="1.4 28.6" stroke-dashoffset="0.7" stroke-width="1.75" /></svg>
+        <i></i><b></b>
+      </div>
+      <div class="words" role="status">
+        <p>CashFlux</p>
+        <p id="opening-says">Opening your books</p>
+        <p>The first time takes a little longer.</p>
+      </div>
+    </div>
+    <!-- /opening picture -->
   </body>
 </html>

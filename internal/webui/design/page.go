@@ -79,11 +79,11 @@ var (
 	// at the end of the line. All of it is one control high. Two lines in the ink of the area close it, as
 	// at the head of a ledger page.
 	headStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-sm) var(--fw-space-md); box-sizing: content-box; min-block-size: var(--fw-control-icon); padding-block-end: var(--fw-space-sm); border-block-end: 0.25rem double " + areaInk))
+		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-sm) var(--fw-space-md); box-sizing: content-box; min-block-size: var(--fw-control-icon); padding-block-end: var(--fw-space-sm); border-block-end: " + titleLine))
 	}}
 	// Below the title the scope has a line of its own. Beside it, it breaks before the buttons do.
 	scopeStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-xs) var(--fw-space-sm); min-width: 0"), css.Media(roomyHead, css.Decls("flex-basis: 16rem")))
+		return css.Style(css.Decls("flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-xs) var(--fw-space-sm); min-width: 0"), css.Media(roomyHead, css.Decls("flex-basis: var(--fw-size-col-form)")))
 	}}
 	actionsStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("flex: none; max-width: 100%; display: flex; align-items: center; gap: var(--fw-space-xs); margin-inline-start: auto"))
@@ -237,7 +237,7 @@ func pageActions(ctx context.Context, o PageOpts) []h.Item {
 
 func mainButton(ctx context.Context, action widgets.Action) h.Node {
 	action = opens(ctx, action)
-	return kit.Button(ctx, kit.ButtonOpts{
+	return Button(ctx, kit.ButtonOpts{
 		Label: action.Label, Icon: action.Icon, Leading: action.Leading, Variant: action.Variant, Href: action.Href, Busy: action.Busy, OnClick: action.OnClick,
 		Common: kit.Common{ID: action.ID, Disabled: action.Disabled, Attrs: append([]h.Item{onScreen()}, action.Attrs...)},
 	})
@@ -250,7 +250,7 @@ func moreMenu(entries rx.Getter[[]widgets.MenuEntry], choose func(id string)) h.
 		if shape == "" {
 			return h.Fragment()
 		}
-		return widgets.Menu(ctx, widgets.MenuOpts{
+		return Menu(ctx, widgets.MenuOpts{
 			Common: kit.Common{Attrs: []h.Item{onScreen()}}, Label: kit.Msg("web.more"), Items: liveEntries(ctx, entries), OnSelect: choose,
 			IconOnly: true, Leading: IconDots.Draw, Variant: kit.Outline, Placement: a11y.BottomEnd,
 			OnOpenChange: menu.open.Set,

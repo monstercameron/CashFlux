@@ -95,20 +95,20 @@ func (s *sending) ask(ctx context.Context, o documents.Offer, again func()) h.No
 func (s *sending) buttons(ctx context.Context, o documents.Offer, again func()) h.Node {
 	button := func(id, label string, variant kit.Variant, press func()) func(context.Context) h.Node {
 		return func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: id}, Label: kit.Msg("web.documents.send." + label), Variant: variant, OnClick: press})
+			return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: id}, Label: kit.Msg("web.documents.send." + label), Variant: variant, OnClick: press})
 		}
 	}
 	var items []func(context.Context) h.Node
 	switch o.Blocked {
 	case "":
 		items = append(items, func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "send"}, Label: kit.Msg("web.documents.send.do." + s.kind(o)), Busy: s.busy.Get, OnClick: func() { s.send(o, again) }})
+			return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "send"}, Label: kit.Msg("web.documents.send.do." + s.kind(o)), Busy: s.busy.Get, OnClick: func() { s.send(o, again) }})
 		}, func(context.Context) h.Node {
 			return h.If(s.busy.Get, button("stop", "stop", kit.Secondary, func() { s.stop() }))
 		})
 	case documents.BlockedKey:
 		items = append(items, blocked(o), func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "key"}, Label: kit.Msg("web.documents.send.addKey"), Href: aiSettings})
+			return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "key"}, Label: kit.Msg("web.documents.send.addKey"), Href: aiSettings})
 		})
 	case documents.BlockedOffline:
 		items = append(items, blocked(o))

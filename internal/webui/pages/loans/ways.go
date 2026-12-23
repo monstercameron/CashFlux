@@ -85,7 +85,7 @@ func way(ctx context.Context, row loans.Row) design.Way {
 	default:
 		out.Says = i18n.T(ctx, "web.loans.ways.interest", i18n.Str("interest", design.Whole(row.Interest)))
 	}
-	out.EndText, out.Ends = row.Ends.Format("Jan 2006"), i18n.T(ctx, "web.loans.row.ends", i18n.Str("month", design.Month(row.Ends)))
+	out.EndText, out.Ends = design.DateText(row.Ends, design.MonthAndYear), i18n.T(ctx, "web.loans.row.ends", i18n.Str("month", design.Month(row.Ends)))
 	return out
 }
 

@@ -102,6 +102,8 @@ Design the phone layout first, at 360 px wide. Then say what a wide screen adds.
 
   **The menu** (`design.PageMenu`) starts with a search for pages; the key `g` leads to it, and Enter opens the first page it finds. Each group folds and has a sign of its own. A closed group still shows the current page, and its sign takes the ink of the group while it stands for its pages. The button beside the search narrows the menu to its signs, which say their names when one points at them. The browser remembers both. Light, dark and high contrast are chosen in Settings under Look, not in the frame of the app.
 
+  **The search over everything** opens with Ctrl+K, or Command+K on a Mac, and with the button in the top bar. It has the pages, the settings, what one can add and every record by name. The arrow keys, Enter and Esc work in it, and so does the mouse. Before somebody types it lists only the pages and what one can add. Hidden pages and their records are not in it, and whoever may only look is not offered to add anything. Its last entry looks for the same words in all transactions.
+
   **One grid**: every line of the menu is 2 rem high. The mark of the app, the lens in the search, the signs of the groups and the signs of the pages stand on one vertical line, the words on a second, and what is at the end of a line on a third.
 - Targets are at least 44 px under a coarse pointer (`ds.Touch()`). Nothing depends on hover. A swipe always has a visible button that does the same.
 - Filters fold into one "Filters" button that shows how many are on.
@@ -138,7 +140,7 @@ It shows this household's own figures from the kernel, answers the page's questi
 | Categories, Rules, Files, Duplicates, Imports | a small one in proportion: a share bar, a before and after |
 | Settings, Help, About, Plans, Admin, Setup | none; motion only |
 
-### Six moves
+### Seven moves
 
 Nothing else moves. Durations and curves are motion tokens and Widgets presets, never numbers in a page.
 
@@ -148,14 +150,21 @@ Nothing else moves. Durations and curves are motion tokens and Widgets presets, 
 | **Change** | a period, filter or amount changes | figures roll from the old value to the new one, bars and lines move to their new shape, rows glide to their new place |
 | **Connect** | going from one thing to another | a row grows into its drawer, a tile turns over, a chosen part of a chart becomes the heading of what it opens, the mark of the current page in the menu and the line under the open tab slide |
 | **Answer** | a person presses, drags, saves, undoes | a press gives way, a dragged thing lifts and its neighbours make room, a saved row is marked in pencil for a moment |
+| **Arrive** | the app starts, or a person goes to another page | while the app starts, the needle of its dial looks for the right place, and then the dial goes to where the mark stands in the bar. In the menu the mark goes to the new page at once; a ring turns over the old page if the new one needs longer than a moment, and the new page fades in. |
 | **Point** | a mouse points at an entry of the menu | its sign shows once what it stands for: the wallet opens, the needle of the compass swings, the coins hop. Each sign has a movement of its own, in `design/signs.go` or from Widgets |
 | **Celebrate** | a goal is reached, a debt is paid off, a month ends within its budgets | one stamp in ink, once for each event, at most 1.2 s, with a sentence that says what was achieved. The only show without a press. |
 
 1. The page can be used from the first frame. Motion never holds back a click, a key or a figure, and a new press overtakes a running one.
-2. Only place, size as a transform, turn and opacity move, so that it stays at 60 frames a second on a cheap phone. Nothing loops and nothing moves by itself afterwards.
+2. Only place, size as a transform, turn and opacity move, so that it stays at 60 frames a second on a cheap phone. Nothing loops and nothing moves by itself afterwards, except the needle and the ring of **Arrive** while somebody waits.
 3. A figure that counts is never read as true on the way: assistive technology gets the final value at once, copying gives the final value, and the last frame is the exact text of `design.Amount`. It does not count on Back, on a refresh, or for a changed cent.
 4. With reduced motion everything is at its end at once, and nothing is lost.
 5. The parts are shared: a page takes them from `internal/webui/design`, which builds them from Widgets and Werks `anim`. A page writes no animation of its own. What Widgets cannot do gets an issue there.
+
+## Languages
+
+Every text stands in the `copy.go` of its page, in English. The other languages are in `internal/webui/language/texts`, by the same keys, and a test there names each text that is missing or that puts in other values. Write no word in code outside `copy.go`, and do not put a sentence together from parts: another language has another order.
+
+A day in a sentence is `design.Day`, and a day alone in a column or a fact is `design.DayAlone`: Spanish says "vence el 3 abr", and "3 abr" in a column. For another layout use `design.DaySaid` and `design.DateText` in the same way, never `time.Format`. Leave a third more room than the English words need.
 
 ## Which component
 
@@ -186,6 +195,8 @@ Use what is in this table before looking for something else. The full list is in
 One of a few is a joined frame that wraps. What opens has one mark before its words, an angle: right is closed, down is open. It turns when that opens, and changes at once under reduced motion. A legend is a dot with a word. `internal/webui/design/onelook.go` gives every page these looks.
 
 One primary button on a page or drawer. The rest are secondary or ghost. Icon-only buttons have an accessible name and a tooltip.
+
+A button with words has a sign before them that says what it does, and one thing has one sign on every page: a plus adds, a pencil changes, a bin deletes. `design.Button` finds it by the first words of the label, so a page chooses none. The words stay; a sign alone is for the few buttons everybody knows.
 
 ## Behaviour
 
@@ -225,7 +236,7 @@ Opening adds to the history, so Back closes. One drawer is open at a time.
 
 **Keyboard.** Tab order follows the page. `/` goes to search, `n` starts the main action, `Esc` closes the top layer and returns focus. In a register, the arrow keys move, Enter opens, Space selects.
 
-**Motion** follows the six moves under "Showpieces and motion".
+**Motion** follows the seven moves under "Showpieces and motion".
 
 **Screen readers.** One `h1`, headings without gaps, landmarks from the shell. A chart has a sentence with its message and a table with its numbers. Changes are announced once.
 

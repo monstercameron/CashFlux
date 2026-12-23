@@ -42,14 +42,14 @@ func opened(p networth.Page) string { return date(p.Window.From, p.Today) }
 // date writes a day for a sentence that says "on" before it, where "yesterday" cannot stand.
 func date(day, today time.Time) string {
 	if day.Year() == today.Year() {
-		return day.Format("Jan 2")
+		return design.DaySaid(day, design.DayShort)
 	}
-	return day.Format("Jan 2, 2006")
+	return design.DaySaid(day, design.DayFull)
 }
 
 // alone writes a day that stands by itself, such as under a column: "Today", "Mar 3".
 func alone(ctx context.Context, day, today time.Time) string {
-	text := design.Day(ctx, day, today)
+	text := design.DayAlone(ctx, day, today)
 	_, first := utf8.DecodeRuneInString(text)
 	return strings.ToUpper(text[:first]) + text[first:]
 }

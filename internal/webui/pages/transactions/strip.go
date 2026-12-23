@@ -61,7 +61,7 @@ func (p *ledger) stripOf(ctx context.Context, s rx.Getter[sheet]) h.Node {
 					p.turnTo(day.Format(monthLayout))
 					return
 				}
-				words := without(append([]string{showKey}, timeKeys...)...)
+				words := without(append([]string{pageKey}, timeKeys...)...)
 				words[fromKey], words[toKey] = day.Format(time.DateOnly), day.Format(time.DateOnly)
 				p.show(words)
 			},

@@ -48,7 +48,7 @@ func (p *todo) views(ctx context.Context) h.Node {
 	const list = "list"
 	chosen := rx.New(list)
 	rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(string(p.look(t).layout)) })
-	return kit.Segmented(ctx, kit.SegmentedOpts{
+	return design.Segmented(ctx, kit.SegmentedOpts{
 		Common: kit.Common{ID: "view"}, Label: kit.Msg("web.todo.view"), Value: chosen,
 		Options: options("web.todo.view.", list, "board", "calendar"),
 		OnChange: func(layout string) {

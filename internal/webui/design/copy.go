@@ -33,7 +33,21 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 // Bundle returns the messages of the widgets, the shared parts and the given pages.
 func Bundle(pages ...i18n.Catalog) *i18n.Bundle {
 	bundle := i18n.NewBundle("en")
-	bundle.AddCatalog("en", i18n.Catalog{Messages: kit.Catalog("en"), Plurals: kit.Plurals("en")})
+	addWidgets(bundle, "en")
+	for _, texts := range append(Texts(), pages...) {
+		bundle.AddCatalog("en", texts)
+	}
+	return bundle
+}
+
+// AddLanguage adds the texts of the app in another language, and those that Widgets has in it.
+func AddLanguage(bundle *i18n.Bundle, tag string, texts i18n.Catalog) {
+	addWidgets(bundle, tag)
+	bundle.AddCatalog(tag, texts)
+}
+
+func addWidgets(bundle *i18n.Bundle, tag string) {
+	bundle.AddCatalog(tag, i18n.Catalog{Messages: kit.Catalog(tag), Plurals: kit.Plurals(tag)})
 	for _, messages := range []func(string) map[string]string{
 		widgets.Catalog, widgets.BoardCatalog, widgets.ConversationCatalog, widgets.DashboardGridCatalog,
 		widgets.EditablePanelCatalog, widgets.ExpressionEditorCatalog, widgets.FilterBarCatalog,
@@ -42,16 +56,11 @@ func Bundle(pages ...i18n.Catalog) *i18n.Bundle {
 		widgets.ReviewQueueCatalog, widgets.RuleBuilderCatalog, widgets.TokenFieldCatalog,
 		widgets.UploadQueueCatalog, charts.Catalog,
 	} {
-		bundle.AddMessages("en", messages("en"))
+		bundle.AddMessages(tag, messages(tag))
 	}
-	bundle.AddCatalog("en", copyLists)
-	bundle.AddCatalog("en", Copy)
-	bundle.AddCatalog("en", copyForms)
-	bundle.AddCatalog("en", copyWords)
-	bundle.AddCatalog("en", copyPictures)
-	bundle.AddCatalog("en", copyScore)
-	for _, page := range pages {
-		bundle.AddCatalog("en", page)
-	}
-	return bundle
+}
+
+// Texts are the messages of the shared parts, in the order in which one takes the place of another.
+func Texts() []i18n.Catalog {
+	return []i18n.Catalog{copyLists, Copy, copyForms, copyWords, copyPictures, copyScore}
 }

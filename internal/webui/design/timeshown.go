@@ -57,7 +57,7 @@ func TimeShown(ctx context.Context, rc *router.Context, o RangeOpts) h.Node {
 	name := func(t *rx.Track) string { return o.Shown(t).name(ctx, o.Today(t)) }
 	title := kit.Msg("web.time")
 	return h.Div(key("[", -1), key("]", 1),
-		kit.Button(ctx, kit.ButtonOpts{
+		Button(ctx, kit.ButtonOpts{
 			Common: kit.Common{ID: "time-open", AriaLabel: kit.Fn(func(t *rx.Track) string { return title.Getter(ctx)(t) + ": " + name(t) })},
 			Label:  kit.Fn(name), Trailing: iconOpen.Draw, Variant: kit.Outline,
 			OnClick: func() { rc.SetQuery(OpenKey, openTime, router.WithScroll(false)) },

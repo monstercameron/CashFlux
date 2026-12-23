@@ -41,7 +41,7 @@ func (p *page) payday(now rx.Getter[settings.Calendar]) control {
 		key: "payday",
 		reading: func(ctx context.Context, t *rx.Track) string {
 			if day := now(t).Payday; !day.IsZero() {
-				return design.Day(ctx, day, now(t).Today)
+				return design.DayAlone(ctx, day, now(t).Today)
 			}
 			return kit.Msg("web.settings.payday.none").Getter(ctx)(t)
 		},

@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: MIT
+
+package design
+
+import (
+	"testing"
+
+	"github.com/monstercameron/GoWebFrameWidgets/widgets/glyph"
+)
+
+// A button shows what its first words say, and the longest beginning counts.
+func TestAButtonHasTheSignOfItsWords(t *testing.T) {
+	for label, want := range map[string]sign{
+		"Add account":        {glyph: glyph.Plus},
+		"Not now":            {glyph: glyph.Clock},
+		"Not this one":       {glyph: glyph.Close},
+		"Save":               {glyph: glyph.Check},
+		"Save a backup":      {glyph: glyph.Download},
+		"Show payments":      {glyph: glyph.Eye},
+		"Show 3 more":        {picture: picMore},
+		"12 more":            {picture: picMore},
+		"Undo":               {picture: picUndo},
+		"Set a passcode":     {picture: picLock},
+		"Change categories":  {glyph: glyph.Edit},
+		"Open the account":   {glyph: glyph.ArrowRight},
+		"Allocate something": {},
+		"Addis Ababa":        {},
+		"":                   {},
+	} {
+		got := actSign(label)
+		if got == nil {
+			got = &sign{}
+		}
+		if got.glyph != want.glyph || got.picture != want.picture {
+			t.Errorf("%q has another sign", label)
+		}
+	}
+}
+
+// One beginning stands for one thing, so no words are in the table twice.
+func TestNoWordsHaveTwoSigns(t *testing.T) {
+	for _, table := range [][]labelSign{actSigns, choiceSigns} {
+		seen := map[string]bool{}
+		for _, act := range table {
+			for tag, list := range act.words {
+				for _, words := range list {
+					if seen[tag+words] {
+						t.Errorf("%s: %q has two signs", tag, words)
+					}
+					seen[tag+words] = true
+				}
+			}
+		}
+	}
+}
+
+// Another language has its own words. Its pronouns can be a part of them.
+func TestSignsOfButtonsInSpanish(t *testing.T) {
+	SetLanguage("es")
+	t.Cleanup(func() { SetLanguage("en") })
+	for label, want := range map[string]*picture{"Deshacer": picUndo, "Devolverlo": picUndo, "Mostrar 3 más": picMore, "Unirlas": picMerge, "Página": nil} {
+		got := actSign(label)
+		if got == nil {
+			got = &sign{}
+		}
+		if got.picture != want {
+			t.Errorf("%q has another sign", label)
+		}
+	}
+	for label, want := range map[string]*glyph.Symbol{"Añadir cuenta": glyph.Plus, "Abrirlo": glyph.ArrowRight, "Ahora no": glyph.Clock, "No": glyph.Close, "Posponer…": glyph.Clock} {
+		if got := actSign(label); got == nil || got.glyph != want {
+			t.Errorf("%q has another sign", label)
+		}
+	}
+}

@@ -126,7 +126,7 @@ func nobody(ctx context.Context, name string) h.Node {
 		o.Title, o.Text = kit.Lit(i18n.T(ctx, "web.notifications.empty.member", i18n.Str("name", name))), kit.Text{}
 		o.Actions = []widgets.Action{{ID: "everyone", Label: kit.Msg("web.notifications.empty.everyone"), Variant: kit.Secondary, Href: "/notifications"}}
 	}
-	return widgets.EmptyState(ctx, o)
+	return design.EmptyState(ctx, o)
 }
 
 func (p *page) groups(ctx context.Context, b board) []design.Group {

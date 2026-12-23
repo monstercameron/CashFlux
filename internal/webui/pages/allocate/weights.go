@@ -106,7 +106,7 @@ func (p *page) ownMix(_ context.Context, now rx.Getter[allocation.RulesForm]) h.
 			return h.Fragment()
 		}
 		name := i18n.Str("mix", chosen.Name)
-		return h.Div(kit.Button(ctx, kit.ButtonOpts{
+		return h.Div(design.Button(ctx, kit.ButtonOpts{
 			Common: kit.Common{ID: "mix-remove", Disabled: p.do.IsBusy}, Label: kit.Msg("web.allocate.own.remove", name), Variant: kit.Outline,
 			OnClick: func() {
 				p.run(kit.Msg("web.allocate.own.removed", name), p.close, func(ctx context.Context) (kernel.Receipt, error) {
@@ -136,7 +136,7 @@ func (p *page) nameMix(ctx context.Context, now rx.Getter[allocation.RulesForm])
 			})
 		},
 		func(ctx context.Context) h.Node {
-			return h.Div(kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "mix-save"}, Busy: p.do.IsBusy, Label: kit.Msg("web.allocate.own.save"), Variant: kit.Outline, OnClick: save}))
+			return h.Div(design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "mix-save"}, Busy: p.do.IsBusy, Label: kit.Msg("web.allocate.own.save"), Variant: kit.Outline, OnClick: save}))
 		},
 	}})
 }

@@ -134,7 +134,7 @@ func Showpiece(ctx context.Context, o ShowpieceOpts) h.Node {
 		// What is read out can take another line while a slider moves, and must not move the slider.
 		items = append(items, o.Control(ctx), reads)
 	}
-	items = append(items, h.IfElse(o.empty, func(ctx context.Context) h.Node { return widgets.EmptyState(ctx, *o.Empty) }, func(ctx context.Context) h.Node {
+	items = append(items, h.IfElse(o.empty, func(ctx context.Context) h.Node { return EmptyState(ctx, *o.Empty) }, func(ctx context.Context) h.Node {
 		return h.Fragment(o.drawing(ctx, s), o.under(ctx, s))
 	}))
 	sheet := pieceStyle.Sheet()

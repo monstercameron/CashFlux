@@ -175,7 +175,7 @@ func (p *page) members(context.Context) h.Node {
 func (p *page) views(ctx context.Context) h.Node {
 	chosen := rx.New("")
 	rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(p.rc.Query(t, viewKey)) })
-	return kit.Segmented(ctx, kit.SegmentedOpts{
+	return design.Segmented(ctx, kit.SegmentedOpts{
 		Common: kit.Common{ID: "view"}, Label: kit.Msg("web.notifications.view"), Value: chosen,
 		Options: []kit.Option{
 			{Value: "", Label: kit.Msg("web.notifications.view.now")},

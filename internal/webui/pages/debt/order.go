@@ -24,7 +24,7 @@ func (p *plan) order(ctx context.Context, page rx.Getter[debt.Page]) h.Node {
 		}
 		return nil, ""
 	}
-	return widgets.Panel(ctx, widgets.PanelOpts{
+	return design.Panel(ctx, widgets.PanelOpts{
 		Common: kit.Common{ID: "orders"}, Title: kit.Msg("web.debt.order"), HeadingLevel: 2,
 		Body: func(ctx context.Context) h.Node {
 			by := rx.New("")

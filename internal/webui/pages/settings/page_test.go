@@ -397,7 +397,7 @@ func TestLook(t *testing.T) {
 		}
 	})
 	s.WaitFor("what was saved before", func() bool { return has(s, "The one you chose before")() && has(s, "115%")() })
-	s.WaitFor("the colours to choose", func() bool { return has(s, "The one of CashFlux")() && has(s, "Teal")() })
+	s.WaitFor("the colours to choose", func() bool { return has(s, "As the theme")() && has(s, "Teal")() })
 	s.Press("switch", "Less room between lines")
 	s.WaitFor("the saved change", func() bool {
 		now, err := api.Appearance(t.Context())
@@ -407,10 +407,29 @@ func TestLook(t *testing.T) {
 	s.WaitFor("the look of CashFlux", func() bool { return gone(s, "Use it again")() && gone(s, "115%")() })
 }
 
+// A theme brings its own colours, and takes the place of those that were chosen for the one before.
+func TestThemes(t *testing.T) {
+	s, api := open(t, "/settings?view=appearance", func(f *fake) {
+		now, err := f.API.Appearance(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.API.SetLook(t.Context(), settings.Look{Accent: "#1f8a94", Scale: 100, Own: &now.Colours}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	s.WaitFor("the themes", func() bool { return has(s, "Ledger")() && has(s, "Vault")() })
+	s.Press("button", "Vault")
+	s.WaitFor("the theme", func() bool {
+		now, err := api.Appearance(t.Context())
+		return err == nil && now.Look == settings.Look{Theme: "vault", Scale: 100}
+	})
+}
+
 // Own colours are measured while they are chosen. A faint one names the nearest that can be read.
 func TestOwnColours(t *testing.T) {
 	s, _ := open(t, "/settings?view=appearance")
-	s.WaitFor("the colours of CashFlux", has(s, "The ones of CashFlux"))
+	s.WaitFor("the colours of CashFlux", has(s, "The ones of the theme"))
 	s, api := open(t, "/settings?view=appearance&open=colours")
 	s.WaitFor("both palettes", func() bool { return has(s, "When it is light")() && has(s, "When it is dark")() })
 	inputs := s.QueryAll(`input[type="color"]`)
@@ -427,7 +446,7 @@ func TestOwnColours(t *testing.T) {
 		t.Errorf("got %+v, %v", now.Look, err)
 	}
 	s.Press("button", "Use it again")
-	s.WaitFor("the first look", func() bool { return has(s, "The ones of CashFlux")() && gone(s, "Use it again")() })
+	s.WaitFor("the first look", func() bool { return has(s, "The ones of the theme")() && gone(s, "Use it again")() })
 }
 
 type viewer struct{ settings.API }

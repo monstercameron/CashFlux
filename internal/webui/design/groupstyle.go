@@ -43,7 +43,7 @@ var (
 	}}
 	// The chevron stands in the margin, so that the title lines up with the ones that do not fold.
 	foldButtonLook = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: inline-flex; align-items: center; margin: 0; padding: 0; border: none; border-radius: var(--fw-radius-sm); background: none; font: inherit; color: inherit; text-align: start; cursor: pointer; --turn: 0deg"),
+		return css.Style(css.Decls("display: inline-flex; align-items: center; min-block-size: var(--fw-space-lg); margin: calc(-1 * var(--fw-space-2xs)) 0; padding: 0; border: none; border-radius: var(--fw-radius-sm); background: none; font: inherit; color: inherit; text-align: start; cursor: pointer; --turn: 0deg"),
 			css.AttrSel(`[aria-expanded="true"]`, css.Decls("--turn: 90deg")), ds.FocusRing, ds.Touch())
 	}}
 	foldLabel = ds.Lazy{Build: func() css.Sheet {

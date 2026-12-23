@@ -6,6 +6,7 @@ package shell
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -73,6 +74,40 @@ func TestLinksCanBeReadInEveryAccent(t *testing.T) {
 						t.Errorf("accent %s: the link %s on %s has %.2f (%v)", accent, ink, ground, ratio, err)
 					}
 				}
+			}
+		}
+	}
+}
+
+// What a theme does not choose itself, such as the inks of charts and areas, can be seen on it all the same.
+func TestEverythingCanBeSeenInEveryTheme(t *testing.T) {
+	area := settings.NewWithHost(kerneltest.New(t).Kernel, device{})
+	standard := appearance(t, area)
+	for _, each := range standard.Themes {
+		a := standard
+		a.Look.Theme, a.Colours, a.Accent = each.ID, each.Colours, each.Accent
+		links, err := linkInks(t.Context(), area, a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		theme := chosen{Appearance: a, links: links}.theme()
+		for mode, p := range map[string]settings.Palette{"light": each.Colours.Light, "dark": each.Colours.Dark} {
+			if each.ID != "" && !strings.EqualFold(theme.ValueIn("--fw-bg", mode), p.Page) {
+				t.Errorf("%s, %s: the page is %s", each.ID, mode, theme.ValueIn("--fw-bg", mode))
+			}
+			needs := map[string]float64{"--fw-amber": 4.5}
+			for n := range 8 {
+				needs["--fw-chart-"+strconv.Itoa(n+1)] = 3
+			}
+			for name, least := range needs {
+				for _, ground := range []string{p.Page, p.Panel} {
+					if ratio, err := contrast.Ratio(theme.ValueIn(name, mode), ground); err != nil || ratio < least {
+						t.Errorf("%s, %s: %s has %.2f on %s (%v)", each.ID, mode, name, ratio, ground, err)
+					}
+				}
+			}
+			if ratio, err := contrast.Ratio(theme.ValueIn("--fw-cyan-ink", mode), theme.ValueIn("--fw-blue", mode)); err != nil || ratio < 4.5 {
+				t.Errorf("%s, %s: the words of a button have %.2f (%v)", each.ID, mode, ratio, err)
 			}
 		}
 	}

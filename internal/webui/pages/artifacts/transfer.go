@@ -30,7 +30,7 @@ func (f *files) addForm(ctx context.Context, close func()) h.Node {
 	return h.Div(ds.ColStack,
 		h.P(ds.Prose, h.T(i18n.T(ctx, "web.artifacts.new.text", i18n.Int("limit", artifacts.MaxBytes>>20)))),
 		design.PickFiles(ctx, f.adding("web.artifacts.new.drop")),
-		kit.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.artifacts.new.done"), Variant: kit.Secondary, OnClick: close}))
+		design.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.artifacts.new.done"), Variant: kit.Secondary, OnClick: close}))
 }
 
 // adding is how files are added, in the drawer and by dropping them anywhere on the page.

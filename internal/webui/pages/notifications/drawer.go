@@ -59,7 +59,7 @@ func (p *page) entry(t *rx.Track, id string) entry {
 }
 
 func gone(ctx context.Context) h.Node {
-	return widgets.EmptyState(ctx, widgets.EmptyOpts{
+	return design.EmptyState(ctx, widgets.EmptyOpts{
 		Compact: true, HeadingLevel: 3, Title: kit.Msg("web.notifications.gone.title"), Text: kit.Msg("web.notifications.gone.text"),
 		Actions: []widgets.Action{{ID: "history", Label: kit.Msg("web.notifications.gone.open"), Variant: kit.Secondary, Href: historyAddress}},
 	})
@@ -118,15 +118,15 @@ func (p *page) buttons(ctx context.Context, a notifications.Alert, close func())
 	var items []func(context.Context) h.Node
 	if settle, ok := p.button(a); ok {
 		items = append(items, func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{Label: settle.Label, Href: settle.Href})
+			return design.Button(ctx, kit.ButtonOpts{Label: settle.Label, Href: settle.Href})
 		})
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: append(items,
 		func(ctx context.Context) h.Node {
-			return widgets.Menu(ctx, widgets.MenuOpts{Label: kit.Msg("web.notifications.remind"), Variant: kit.Secondary, Items: p.remind(ids, close)})
+			return design.Menu(ctx, widgets.MenuOpts{Label: kit.Msg("web.notifications.remind"), Variant: kit.Secondary, Items: p.remind(ids, close)})
 		},
 		func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{Label: dismissText(ctx, 1), Variant: kit.Ghost, OnClick: func() { p.dismiss(ids, close) }})
+			return design.Button(ctx, kit.ButtonOpts{Label: dismissText(ctx, 1), Variant: kit.Ghost, OnClick: func() { p.dismiss(ids, close) }})
 		},
 	)})
 }

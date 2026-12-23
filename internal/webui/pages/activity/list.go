@@ -25,7 +25,7 @@ func (p *history) list(ctx context.Context, page rx.Getter[activity.Page]) h.Nod
 			return p.days(ctx, page(t))
 		}})
 	}, func(ctx context.Context) h.Node {
-		return widgets.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.activity.none"), HeadingLevel: 2, Actions: []widgets.Action{
+		return design.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.activity.none"), HeadingLevel: 2, Actions: []widgets.Action{
 			{ID: "clear", Label: kit.Msg("web.activity.none.clear"), Variant: kit.Secondary, OnClick: p.clear},
 		}})
 	})
@@ -56,7 +56,7 @@ func heading(ctx context.Context, day, today time.Time) string {
 	case day.Equal(today.AddDate(0, 0, -1)):
 		return i18n.T(ctx, "web.activity.day.yesterday")
 	}
-	return design.Day(ctx, day, today)
+	return design.DayAlone(ctx, day, today)
 }
 
 // row is a change with the button that takes it back.

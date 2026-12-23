@@ -208,7 +208,7 @@ func (e editor) below(ctx context.Context, command *Command, done func(kernel.Re
 		buttons = append(buttons, recordButton(ctx, action, cmp.Or(action.Variant, kit.Outline)))
 	}
 	if e.remove != nil {
-		buttons = append(buttons, kit.Button(ctx, kit.ButtonOpts{
+		buttons = append(buttons, Button(ctx, kit.ButtonOpts{
 			Common: kit.Common{Disabled: command.IsBusy}, Label: e.removeLabel, Variant: kit.Outline,
 			OnClick: func() { command.Run(RunOpts{Do: e.remove, Done: e.removed, Then: done, Final: e.final}) },
 		}))

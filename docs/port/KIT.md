@@ -80,6 +80,32 @@ func RowKeys(ctx context.Context, id string, keys map[string]func(id string)) h.
 - A list that shows only some of its records says so. Pass all rows and a `Limit`; the list cuts, counts and draws the button. It never hides a single row, and while people select it shows all of them.
 - Redrawing follows the rule of today's `Rows`: new texts change in place, and only parts that come or go redraw a row.
 
+**A table of the same records.** `RecordTable` is for a long list in a wide window that people look things up in and sort, such as payments. It takes the `Row` of `Rows` and says in which column its facts stand, so a page words a record once and shows it as a list below `ds.AtLG`. The rows come sorted: `OnSort` hands the press to the kernel, which sorts all matches and not only those on screen. It has the menus, buttons, notes, letters and arrow keys of `Rows`. With a `Selection` every row has a box from the start, so the page has no "Select" button beside it. The headings stay below the bar of the app while the rows go by.
+
+```go
+type RecordColumn struct { ID string; Title kit.Text; Part RecordPart; Fact int; Sorts, Buttons, Numeric bool } // Part: FactPart, NamePart or FigurePart
+type RecordTableOpts struct {
+	Label     kit.Text
+	Rows      rx.Getter[[]Row]
+	Columns   []RecordColumn // fixed; put the table in an h.Key when they change
+	Menus     bool
+	Selection *Selection
+	Keys      map[string]func(id string)
+	Pointed   *rx.Signal[string]
+	Sort      rx.Getter[widgets.TableSortState]
+	OnSort    func(column string, down bool) // an empty column asks for the usual order
+}
+func RecordTable(ctx context.Context, o RecordTableOpts) h.Node
+```
+
+**Pages.** `Pager` goes under a list or table that the kernel hands out in parts. It says "26 to 50 of 122", turns the pages and offers how many records a page has. It is not there while everything fits on the smallest page, and a new page starts at the top of the list.
+
+```go
+type PageShown struct { Skipped, Size, Count int }
+type PagerOpts struct { Shown rx.Getter[PageShown]; Sizes []int; OnPage, OnSize func(int); List *h.ElRef }
+func Pager(ctx context.Context, o PagerOpts) h.Node
+```
+
 **Selecting several.** `Select` starts it, the whole row then toggles, and a bar at the bottom says what can be done. "All" means every record that matches, shown or not. A command that succeeds ends it, one that fails keeps it, Escape leaves it.
 
 ```go
@@ -286,7 +312,7 @@ func NewSaved[T comparable](ctx context.Context, o SavedOpts[T]) *Saved[T]
 // ConfirmName is for what cannot be taken back: the button works once the name is typed.
 type ConfirmNameOpts struct { Open *rx.Signal[bool]; Title, Text, Button kit.Text; Name rx.Getter[string]; Other *widgets.Action; Do func() }
 func ConfirmName(ctx context.Context, o ConfirmNameOpts) h.Node
-// Shortcuts are the keys that mean the same on every page: KeySearch, KeyAdd, KeyClose.
+// Shortcuts are the keys that mean the same on every page: KeyFind, KeySearch, KeyAdd, KeyPages, KeyHelp, KeyClose.
 type Shortcut struct { Keys string; Does kit.Text }
 func Shortcuts() []Shortcut
 
@@ -388,6 +414,26 @@ type AmountRow struct { ID, Title, Detail, Note string; NoteTone Tone; Currency 
 type AmountRowsOpts struct { Label kit.Text; Field func(AmountRow) kit.Text; Rows rx.Getter[[]AmountRow]; OnChange func(id string, amount *money.Money) }
 func AmountRows(ctx context.Context, o AmountRowsOpts) h.Node
 ```
+
+## Buttons with a sign
+
+`design.Button`, `design.Panel` and `design.EmptyState` are those of Widgets with a sign before the words of each button. `design.WithSigns` does it for the actions of any other widget. The words of a new action join the table in `actsigns.go`, in every language.
+
+`design.Segmented`, `design.Tabs` and `design.Menu` do the same for choices, tabs and the commands of a menu. A row of choices has signs only when each choice has one of its own; 30, 60 and 90 days stay plain. On a phone they are left out when the words need the room. What a choice shows is in the table in `choicesigns.go`. A page never calls `kit.Segmented` or `widgets.Menu` itself.
+
+## The search over everything
+
+`shell/find.go` has pages, settings, what one can add, and the records by name from `internal/kernel/search`. A new page of the menu is in it by itself; give it other names in `web.find.words.<id>` and `alsoCalled`. A new kind of record needs a `search.Kind`, its page in `pagesOf` and `web.find.kind.<kind>`.
+
+## The way to another page
+
+A press on a link is answered before the next page is built. `design/turn.go` holds the change until the browser has painted: the mark of the menu is at the new page and the ring is there. Then the page is built and reads its records. A page does nothing for it. `design.Whereto` is the address a person is on or has just asked for. A change that tells the router more than an address, such as `WithReplace`, goes through `Runtime.AtOnce`. Back and Forward are never held.
+
+What shows before the app is there is in `cmd/cashflux-web/index.html`, between the comments with "opening". `fw dev` shows the same.
+
+## Another language
+
+A language is a file `<tag>.<group>.json` in `internal/webui/language/texts` with `messages`, `plurals` and `kernel`, its tag in `brought` in `internal/kernel/settings/calendar.go`, its days and months in `design/dates.go`, and the first words of its buttons and choices in `design/actsigns.go` and `design/choicesigns.go`. The tests say what is missing.
 
 ## Asked for, and not made
 

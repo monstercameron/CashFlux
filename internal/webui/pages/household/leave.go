@@ -78,7 +78,7 @@ func (p *page) leavingForm(ctx context.Context, l household.Leaving) h.Node {
 						return kit.RadioGroup(ctx, kit.RadioGroupOpts{Common: kit.Common{AriaLabel: kit.Msg("web.household.leave.who")}, Value: heir, Options: heirs})
 					},
 					func(ctx context.Context) h.Node {
-						return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: remove.ID, Disabled: p.do.IsBusy}, Label: remove.Label, OnClick: remove.OnClick})
+						return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: remove.ID, Disabled: p.do.IsBusy}, Label: remove.Label, OnClick: remove.OnClick})
 					},
 				}})
 			}},

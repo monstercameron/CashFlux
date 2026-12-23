@@ -144,7 +144,7 @@ func (p *page) amounts(ctx context.Context, id string) h.Node {
 func (p *page) trialActions(ctx context.Context, id string, goal rx.Getter[goals.Row]) h.Node {
 	button := func(id, key string, variant kit.Variant, do func()) func(context.Context) h.Node {
 		return func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "trial-" + id, Size: kit.SizeSm}, Label: kit.Msg("web.goals." + key), Variant: variant, OnClick: do})
+			return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "trial-" + id, Size: kit.SizeSm}, Label: kit.Msg("web.goals." + key), Variant: variant, OnClick: do})
 		}
 	}
 	canEdit := func(t *rx.Track) bool { s, _ := p.data.Get(t); return s.CanEdit }
@@ -179,7 +179,7 @@ func (p *page) trialActions(ctx context.Context, id string, goal rx.Getter[goals
 				if accountID == "" {
 					return h.Fragment()
 				}
-				return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "trial-pay", Size: kit.SizeSm}, Label: kit.Msg("web.goals.pay"), Variant: kit.Ghost, Href: payHref(accountID)})
+				return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "trial-pay", Size: kit.SizeSm}, Label: kit.Msg("web.goals.pay"), Variant: kit.Ghost, Href: payHref(accountID)})
 			})
 		},
 		button("open", "trial.open", kit.Ghost, func() { p.openGoal(id) }),

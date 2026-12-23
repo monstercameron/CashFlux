@@ -113,7 +113,7 @@ func (p *page) decided(ctx context.Context, now rx.Getter[rules.Details]) h.Node
 					rows[i] = design.Row{
 						ID: each.ID, Title: each.Payee, Href: "/transactions?open=" + url.QueryEscape(each.ID),
 						Total: &kernel.Total{Amount: each.Amount}, Signed: true,
-						Facts: []design.Fact{{Text: design.Day(ctx, each.Day, s.Today)}, {Text: categoryOf(ctx, each)}},
+						Facts: []design.Fact{{Text: design.DayAlone(ctx, each.Day, s.Today)}, {Text: categoryOf(ctx, each)}},
 					}
 				}
 				return rows
@@ -121,7 +121,7 @@ func (p *page) decided(ctx context.Context, now rx.Getter[rules.Details]) h.Node
 		},
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return len(now(t).Transactions) < now(t).Count }, func(ctx context.Context) h.Node {
-				return kit.Button(ctx, kit.ButtonOpts{
+				return design.Button(ctx, kit.ButtonOpts{
 					Label: kit.Msg("web.rules.one.more"), Variant: kit.Ghost, OnClick: func() { p.limit.Set(p.limit.Peek() + someTransactions) },
 				})
 			})

@@ -43,7 +43,7 @@ func (p *plan) empty(ctx context.Context) h.Node {
 	member := p.view(rx.Untracked()).MemberID
 	for _, choice := range p.data.Peek().Members {
 		if choice.ID == member {
-			return widgets.EmptyState(ctx, widgets.EmptyOpts{
+			return design.EmptyState(ctx, widgets.EmptyOpts{
 				HeadingLevel: 2, Title: kit.Msg("web.budgets.empty.member", i18n.Str("name", choice.Name)),
 				Actions: []widgets.Action{{ID: "everyone", Label: kit.Msg("web.budgets.everyone"), Variant: kit.Secondary, OnClick: func() { p.rc.SetQuery(design.MemberKey, "") }}},
 			})
@@ -53,7 +53,7 @@ func (p *plan) empty(ctx context.Context) h.Node {
 	if p.canEdit() {
 		o.Actions = []widgets.Action{{ID: "add-first", Label: kit.Msg("web.budgets.add"), Variant: kit.Primary, OnClick: func() { p.open(panel{verb: openVerb, id: design.OpenNew}) }}}
 	}
-	return widgets.EmptyState(ctx, o)
+	return design.EmptyState(ctx, o)
 }
 
 // picture draws the budgets to spend from, all on one scale. A press opens one.

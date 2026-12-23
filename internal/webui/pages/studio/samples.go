@@ -39,7 +39,7 @@ var shownSamples = []string{"daily", "flow", "largest", "kept"}
 // samples shows finished tiles one at a time, as they would look when they are kept as they are.
 func (p *page) samples(ctx context.Context) h.Node {
 	ready := design.Read(ctx, p.Made.Ready)
-	return widgets.Panel(ctx, widgets.PanelOpts{
+	return design.Panel(ctx, widgets.PanelOpts{
 		Title: kit.Msg("web.studio.samples"), HeadingLevel: 2,
 		Body: func(ctx context.Context) h.Node {
 			return design.Load(ctx, design.LoadOpts[[]studio.Ready]{Data: ready, Lines: 6, View: p.sampler})
@@ -66,7 +66,7 @@ func (p *page) sampler(ctx context.Context, all rx.Getter[[]studio.Ready]) h.Nod
 			return stacked(ctx,
 				func(ctx context.Context) h.Node { return h.P(ds.Prose, kit.Msg("web.studio.samples.text").Node(ctx)) },
 				func(ctx context.Context) h.Node {
-					return kit.Segmented(ctx, kit.SegmentedOpts{Label: kit.Msg("web.studio.samples.pick"), Value: chosen, Options: chips, Wrap: true})
+					return design.Segmented(ctx, kit.SegmentedOpts{Label: kit.Msg("web.studio.samples.pick"), Value: chosen, Options: chips, Wrap: true})
 				})
 		}},
 		{Body: func(ctx context.Context) h.Node {
@@ -86,13 +86,13 @@ func (p *page) finished(ctx context.Context, tile studio.Ready) h.Node {
 		func(ctx context.Context) h.Node {
 			return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 				func(ctx context.Context) h.Node {
-					return kit.Button(ctx, kit.ButtonOpts{
+					return design.Button(ctx, kit.ButtonOpts{
 						Common: kit.Common{ID: "keep", AriaLabel: kit.Msg("web.studio.samples.use.of", i18n.Str("name", shown.Title))},
 						Label:  kit.Msg("web.studio.samples.use"), Href: newTile(tile.ID).href(), Variant: kit.Secondary,
 					})
 				},
 				func(ctx context.Context) h.Node {
-					return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "more"}, Label: kit.Msg("web.studio.samples.more"), Variant: kit.Ghost, OnClick: p.add})
+					return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "more"}, Label: kit.Msg("web.studio.samples.more"), Variant: kit.Ghost, OnClick: p.add})
 				},
 			}})
 		})

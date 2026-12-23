@@ -79,7 +79,7 @@ func hiddenNote(ctx context.Context, look *design.Data[chosen], area settings.AP
 		return h.Aside(hiddenStyle.Sheet(), h.Aria("label", kit.Msg("web.hidden").Resolve(ctx)),
 			h.P(hiddenTextStyle.Sheet(), kit.Msg(text, i18n.Str("page", name)).Node(ctx)),
 			h.If(rx.Const(c.CanEdit), func(ctx context.Context) h.Node {
-				return kit.Button(ctx, kit.ButtonOpts{
+				return design.Button(ctx, kit.ButtonOpts{
 					Common: kit.Common{ID: "show-page", Size: kit.SizeSm}, Variant: kit.Secondary, Label: kit.Msg("web.hidden.show"), Busy: command.IsBusy,
 					OnClick: func() {
 						command.Run(design.RunOpts{

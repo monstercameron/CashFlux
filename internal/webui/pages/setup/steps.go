@@ -64,7 +64,7 @@ func (g *guide) body(ctx context.Context, _ rx.Getter[setup.Page]) h.Node {
 			case sample:
 				return g.sample(ctx, s.own)
 			case viewer:
-				return widgets.EmptyState(ctx, widgets.EmptyOpts{
+				return design.EmptyState(ctx, widgets.EmptyOpts{
 					Title: kit.Msg("web.setup.viewer.title"), Text: kit.Msg("web.setup.viewer.text"), HeadingLevel: 2,
 					Actions: []widgets.Action{{ID: "home", Label: kit.Msg("web.setup.home"), Href: home}},
 				})
@@ -137,7 +137,7 @@ func buttons(ctx context.Context, actions ...widgets.Action) h.Node {
 	var items []func(context.Context) h.Node
 	for _, a := range actions {
 		items = append(items, func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: a.ID, Disabled: a.Disabled}, Label: a.Label, Variant: a.Variant, Href: a.Href, OnClick: a.OnClick})
+			return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: a.ID, Disabled: a.Disabled}, Label: a.Label, Variant: a.Variant, Href: a.Href, OnClick: a.OnClick})
 		})
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, FillNarrow: true, Gap: widgets.GapSM, Items: items})

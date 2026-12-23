@@ -14,9 +14,11 @@ type Appearance struct {
 	Look    Look
 	// Standard means that Look is the zero Look with a Scale of 100.
 	Standard bool
-	// Accent is CashFlux's own, which stands where Look.Accent is empty.
+	// Themes are the ready-made sets of colours to choose from, CashFlux's own first.
+	Themes []Theme
+	// Accent is that of the theme, which stands where Look.Accent is empty.
 	Accent AccentColours
-	// Colours are those in use: Look.Own, or the ones of CashFlux.
+	// Colours are those in use: Look.Own, or the ones of the theme.
 	Colours OwnColours
 	// Accents are the colours to offer instead of Accent.
 	Accents []string
@@ -24,7 +26,7 @@ type Appearance struct {
 	Pages []MenuPage
 }
 
-// AccentColours are the standard accent for both modes.
+// AccentColours are an accent for both modes.
 type AccentColours struct{ Light, Dark string }
 
 // MenuPage is a page of the menu. ID is the one it has in internal/webui/pages.go.
@@ -36,7 +38,9 @@ type MenuPage struct {
 // Look is everything about the look that belongs to the household. Colours are written as "#" and six
 // hexadecimal digits.
 type Look struct {
-	// Accent is the colour of buttons and links in both modes, or empty for CashFlux's own. The green that
+	// Theme is the ID of the ready-made colours everything stands on, empty for CashFlux's own.
+	Theme string
+	// Accent is the colour of buttons and links in both modes, or empty for that of the theme. The green that
 	// an earlier version saved without anybody choosing it counts as empty.
 	Accent string
 	// Scale is the size of text in percent, 90 to 200.
@@ -47,7 +51,7 @@ type Look struct {
 	Typeface Typeface
 	// Still switches movement off. The system's own wish for less movement always counts.
 	Still bool
-	// Own are the household's own colours, or nil for those of CashFlux.
+	// Own are the household's own colours, or nil for those of the theme.
 	Own *OwnColours
 }
 

@@ -38,7 +38,7 @@ func (tr *trial) control(ctx context.Context) h.Node {
 						if i >= len(now.moves) {
 							return ""
 						}
-						return design.Day(ctx, now.moves[i].Day, tr.page.data.Peek().Today)
+						return design.DayAlone(ctx, now.moves[i].Day, tr.page.data.Peek().Today)
 					},
 					Says: func(t *rx.Track) []design.Sentence { return tr.says(ctx, t) },
 					Settled: func(int) {
@@ -90,7 +90,7 @@ func (tr *trial) choose(ctx context.Context) h.Node {
 				items = append(items, widgets.MenuEntry{ID: keyOf(due), OnSelect: func() { tr.page.try(due, router.WithScroll(false)) },
 					Label: kit.Msg("web.recurring.try.bill", i18n.Str("name", due.Name), i18n.Str("day", design.Day(ctx, due.Day, s.Today)))})
 			}
-			return widgets.Menu(ctx, widgets.MenuOpts{Common: kit.Common{ID: "try", Size: kit.SizeSm}, Label: kit.Msg("web.recurring.try"), Variant: kit.Outline, Items: items})
+			return design.Menu(ctx, widgets.MenuOpts{Common: kit.Common{ID: "try", Size: kit.SizeSm}, Label: kit.Msg("web.recurring.try"), Variant: kit.Outline, Items: items})
 		}))
 }
 
@@ -142,7 +142,7 @@ func (tr *trial) actions(ctx context.Context) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
 			return h.If(tr.mayMove, func(ctx context.Context) h.Node {
-				return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "try-move", Size: kit.SizeSm}, Label: kit.Msg("web.recurring.try.move"), Variant: kit.Secondary, Busy: tr.page.do.IsBusy, OnClick: func() {
+				return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "try-move", Size: kit.SizeSm}, Label: kit.Msg("web.recurring.try.move"), Variant: kit.Secondary, Busy: tr.page.do.IsBusy, OnClick: func() {
 					due, moved, _ := tr.moved(rx.Untracked())
 					tr.page.move(ctx, due, moved.Day, "web.recurring.did.moved", func(kernel.Receipt) { tr.leave() })
 				}})
@@ -151,7 +151,7 @@ func (tr *trial) actions(ctx context.Context) h.Node {
 		func(ctx context.Context) h.Node {
 			canEdit := func(t *rx.Track) bool { _, _, other := tr.moved(t); return other && tr.page.now(t).CanEdit }
 			return h.If(canEdit, func(ctx context.Context) h.Node {
-				return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "try-todo", Size: kit.SizeSm}, Label: kit.Msg("web.recurring.check.todo"), Variant: kit.Outline, OnClick: func() {
+				return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "try-todo", Size: kit.SizeSm}, Label: kit.Msg("web.recurring.check.todo"), Variant: kit.Outline, OnClick: func() {
 					due, moved, _ := tr.moved(rx.Untracked())
 					key := "web.recurring.todo.pay"
 					if due.PaidByBiller {
@@ -162,7 +162,7 @@ func (tr *trial) actions(ctx context.Context) h.Node {
 			})
 		},
 		func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "try-back", Size: kit.SizeSm}, Label: kit.Msg("web.recurring.try.back"), Variant: kit.Ghost, OnClick: tr.leave})
+			return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "try-back", Size: kit.SizeSm}, Label: kit.Msg("web.recurring.try.back"), Variant: kit.Ghost, OnClick: tr.leave})
 		},
 	}})
 }

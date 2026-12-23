@@ -67,7 +67,7 @@ func (p *page) known(ctx context.Context, d accounts.Details) []particular {
 	}
 	day := func(key string, day time.Time) {
 		if !day.IsZero() {
-			add(key, design.Day(ctx, day, p.today()))
+			add(key, design.DayAlone(ctx, day, p.today()))
 		}
 	}
 	monthly := func(key string, day int) {
@@ -138,7 +138,7 @@ func (p *page) ownValue(ctx context.Context, value any, kind string) string {
 		return strconv.FormatFloat(v, 'f', -1, 64)
 	case string:
 		if day, err := time.Parse(time.DateOnly, v); err == nil && kind == "date" {
-			return design.Day(ctx, day, p.today())
+			return design.DayAlone(ctx, day, p.today())
 		}
 		return v
 	}

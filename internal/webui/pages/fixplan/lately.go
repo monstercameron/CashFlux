@@ -61,7 +61,7 @@ func (p *plan) lately(ctx context.Context, page rx.Getter[fixplan.Page]) h.Node 
 		text := last.text(ctx)
 		return h.Div(ds.RowWrap, h.OnMount(func(ctx context.Context, _ *h.ElRef) {
 			rx.After(ctx, afterFocus, func() { a11y.Announce(ctx, text, a11y.Polite) })
-		}), h.P(ds.Muted, h.T(text)), kit.Button(ctx, kit.ButtonOpts{
+		}), h.P(ds.Muted, h.T(text)), design.Button(ctx, kit.ButtonOpts{
 			Common: kit.Common{ID: "undo"}, Label: kit.Msg("web.undo"), Variant: kit.Ghost, Busy: p.do.IsBusy,
 			OnClick: func() { p.undo(ctx, last, page(rx.Untracked())) },
 		}))

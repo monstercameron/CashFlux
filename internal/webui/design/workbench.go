@@ -75,9 +75,9 @@ func Workbench(ctx context.Context, o WorkbenchOpts) h.Node {
 	list := &h.ElRef{}
 	items := []h.Item{benchStyle.Sheet(), h.Data("parts", parts), returnToList(ctx, o.Open, list, func() { side.Set(benchSettings) }),
 		h.If(alone, func(ctx context.Context) h.Node {
-			head := []h.Item{benchHeadStyle.Sheet(), kit.Button(ctx, kit.ButtonOpts{Label: o.Back, Leading: IconBack.Draw, Variant: kit.Ghost, OnClick: o.Close})}
+			head := []h.Item{benchHeadStyle.Sheet(), Button(ctx, kit.ButtonOpts{Label: o.Back, Leading: IconBack.Draw, Variant: kit.Ghost, OnClick: o.Close})}
 			return h.Div(append(head, h.If(switched, func(ctx context.Context) h.Node {
-				return kit.Segmented(ctx, kit.SegmentedOpts{Label: o.CanvasLabel, Value: side, Options: []kit.Option{
+				return Segmented(ctx, kit.SegmentedOpts{Label: o.CanvasLabel, Value: side, Options: []kit.Option{
 					{Value: benchSettings, Label: o.InspectorLabel}, {Value: benchPreview, Label: o.CanvasLabel},
 				}})
 			}))...)

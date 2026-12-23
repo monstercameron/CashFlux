@@ -188,13 +188,13 @@ func (a *importing) check(ctx context.Context) h.Node {
 
 func (a *importing) buttons(ctx context.Context, seen rx.Getter[investments.ImportPreview]) h.Node {
 	return sideBySide(ctx, func(ctx context.Context) h.Node {
-		return kit.Button(ctx, kit.ButtonOpts{
+		return design.Button(ctx, kit.ButtonOpts{
 			Common: kit.Common{ID: "import-save", Disabled: func(t *rx.Track) bool { p := seen(t); return p.Unsure || p.Count == 0 }}, Busy: a.do.IsBusy,
 			Label:   kit.Fn(func(t *rx.Track) string { return plural(ctx, "web.investments.import.save", seen(t).Count) }),
 			OnClick: func() { a.save(ctx, seen(rx.Untracked())) },
 		})
 	}, func(ctx context.Context) h.Node {
-		return kit.Button(ctx, kit.ButtonOpts{
+		return design.Button(ctx, kit.ButtonOpts{
 			Common: kit.Common{ID: "import-back", Disabled: a.do.IsBusy}, Label: kit.Msg("web.investments.import.back"), Variant: kit.Ghost, OnClick: func() { a.step.Set(0) },
 		})
 	})

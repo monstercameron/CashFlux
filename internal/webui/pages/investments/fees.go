@@ -20,7 +20,7 @@ import (
 func (p *page) fees(ctx context.Context, data rx.Getter[sheet]) h.Node {
 	fees := func(t *rx.Track) investments.Fees { return data(t).Fees }
 	title := kit.Msg("web.investments.fees")
-	return widgets.Panel(ctx, widgets.PanelOpts{
+	return design.Panel(ctx, widgets.PanelOpts{
 		Common: kit.Common{ID: "fees"}, Title: title, HeadingLevel: 2,
 		Body: func(ctx context.Context) h.Node {
 			return h.Fragment(
@@ -41,7 +41,7 @@ func (p *page) fees(ctx context.Context, data rx.Getter[sheet]) h.Node {
 					if first.HoldingID == "" {
 						return h.Fragment()
 					}
-					return kit.Button(ctx, kit.ButtonOpts{
+					return design.Button(ctx, kit.ButtonOpts{
 						Common: kit.Common{ID: "enter-fee", Size: kit.SizeSm}, Label: kit.Msg("web.investments.fees.enter", i18n.Str("name", first.Name)), Variant: kit.Secondary,
 						OnClick: func() { p.open(panel{verb: editKey, id: first.HoldingID}) },
 					})

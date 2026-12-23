@@ -73,7 +73,7 @@ func (p *page) body(ctx context.Context, now rx.Getter[checked]) h.Node {
 			return p.parts(ctx, overview)
 		}
 		if why, known := closed[access]; known {
-			return widgets.EmptyState(ctx, why)
+			return design.EmptyState(ctx, why)
 		}
 		return h.Fragment()
 	})

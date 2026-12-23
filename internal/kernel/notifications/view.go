@@ -98,7 +98,6 @@ func (s service) Bell(ctx context.Context) (Bell, error) {
 		if err != nil {
 			return bell, err
 		}
-		now := s.k.Now()
 		// Those raised at one time stand in the order the page has them in.
 		latest := slices.Clone(notificationview.Visible(items, now.Unix()))
 		notificationview.SortForAttention(latest)

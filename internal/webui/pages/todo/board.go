@@ -55,7 +55,7 @@ func (p *todo) oneLane(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	lane := func(t *rx.Track) tasks.Section { return s(t).section(chosen.Get(t)) }
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
-			return kit.Segmented(ctx, kit.SegmentedOpts{
+			return design.Segmented(ctx, kit.SegmentedOpts{
 				Common: kit.Common{ID: "lane"}, Label: kit.Msg("web.todo.board.lane"), Value: chosen, EqualWidth: true,
 				OptionsFn: func(t *rx.Track) []kit.Option {
 					var out []kit.Option
@@ -72,7 +72,7 @@ func (p *todo) oneLane(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		func(context.Context) h.Node {
 			return h.IfElse(func(t *rx.Track) bool { return lane(t).Count == 0 },
 				func(ctx context.Context) h.Node {
-					return widgets.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.todo.board.empty"), HeadingLevel: 2, Compact: true})
+					return design.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.todo.board.empty"), HeadingLevel: 2, Compact: true})
 				},
 				func(ctx context.Context) h.Node {
 					return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.todo.title"), Limit: atFirst, Rows: func(t *rx.Track) []design.Row {

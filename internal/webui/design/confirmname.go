@@ -53,7 +53,7 @@ func ConfirmName(ctx context.Context, o ConfirmNameOpts) h.Node {
 		actions = append(actions[:1:1], opens(ctx, *o.Other), actions[1])
 	}
 	return widgets.Dialog(ctx, widgets.DialogOpts{Alert: true, SurfaceOpts: widgets.SurfaceOpts{
-		Open: o.Open, Title: o.Title, Text: o.Text, Dismissible: true, InitialFocus: field, Actions: actions,
+		Open: o.Open, Title: o.Title, Text: o.Text, Dismissible: true, InitialFocus: field, Actions: WithSigns(ctx, actions),
 		Body: func(ctx context.Context) h.Node {
 			return kit.TextField(ctx, kit.TextFieldOpts{
 				Common: kit.Common{Attrs: []h.Item{h.Ref(field)}}, Value: typed, Autocomplete: "off", NoSpellcheck: true,

@@ -61,7 +61,7 @@ func (p *page) matching(ctx context.Context, start accounts.Reconciliation) h.No
 
 // statementDay names a statement. It is always written in full, because "the statement of yesterday"
 // is not what anybody calls it.
-func statementDay(day time.Time) string { return day.Format("Jan 2, 2006") }
+func statementDay(day time.Time) string { return design.DaySaid(day, design.DayFull) }
 
 // statement asks for what the statement says, and shows the ones before it.
 func (m *match) statement(ctx context.Context) h.Node {
@@ -143,7 +143,7 @@ func (m *match) past(ctx context.Context) h.Node {
 				now := m.now(t)
 				var out []design.Row
 				for i, past := range now.History {
-					row := design.Row{ID: strconv.Itoa(i), Title: statementDay(past.Day), Total: &kernel.Total{Amount: past.Balance}}
+					row := design.Row{ID: strconv.Itoa(i), Title: design.DateText(past.Day, design.DayFull), Total: &kernel.Total{Amount: past.Balance}}
 					if past.Forced {
 						row.Facts = []design.Fact{{Text: i18n.T(ctx, "web.accounts.match.off", i18n.Str("amount", design.AmountText(past.Difference.Abs()))), Tone: design.Watch}}
 					}
@@ -195,7 +195,7 @@ func (m *match) matched(ctx context.Context, now accounts.Reconciliation) string
 // buttons stand at the end of a step.
 func (m *match) buttons(ctx context.Context, items ...func(context.Context) h.Node) h.Node {
 	back := func(ctx context.Context) h.Node {
-		return kit.Button(ctx, kit.ButtonOpts{
+		return design.Button(ctx, kit.ButtonOpts{
 			Common: kit.Common{ID: "back"}, Label: kit.Msg("web.accounts.match.back"), Variant: kit.Ghost, OnClick: func() { m.step.Update(func(step int) int { return step - 1 }) },
 		})
 	}

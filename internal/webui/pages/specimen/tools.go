@@ -121,7 +121,7 @@ func workbench(ctx context.Context, rc *router.Context) h.Node {
 				return panel(ctx, "Food by month", "The chart stands here, in its frame.")
 			},
 			Inspector: func(ctx context.Context) h.Node {
-				return widgets.Panel(ctx, widgets.PanelOpts{Title: kit.Lit("Settings"), Body: func(ctx context.Context) h.Node {
+				return design.Panel(ctx, widgets.PanelOpts{Title: kit.Lit("Settings"), Body: func(ctx context.Context) h.Node {
 					return kit.TextField(ctx, kit.TextFieldOpts{Label: kit.Lit("Title"), Value: rx.New("Food by month")})
 				}})
 			},

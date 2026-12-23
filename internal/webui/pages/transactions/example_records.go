@@ -16,7 +16,11 @@ import (
 func (e *example) needing() []transactions.Row {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return slices.DeleteFunc(slices.Clone(e.rows), func(r transactions.Row) bool { return !r.Waiting })
+	waiting := slices.DeleteFunc(slices.Clone(e.rows), func(r transactions.Row) bool { return !r.Waiting })
+	for i, r := range waiting {
+		waiting[i] = needing(r)
+	}
+	return waiting
 }
 
 func (e *example) Review(context.Context, transactions.View) (transactions.Review, error) {

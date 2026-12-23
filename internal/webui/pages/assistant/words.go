@@ -134,7 +134,7 @@ func quiet(text rx.Getter[string]) h.Node {
 }
 
 func button(ctx context.Context, id string, label kit.Text, variant kit.Variant, press func()) h.Node {
-	return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: id}, Label: label, Variant: variant, OnClick: press})
+	return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: id}, Label: label, Variant: variant, OnClick: press})
 }
 
 // lines are short texts under each other.

@@ -69,7 +69,7 @@ func linkInks(ctx context.Context, area settings.API, a settings.Appearance) (ds
 	inks, look, own := ds.Pair{Light: a.Accent.Light, Dark: a.Accent.Dark}, a.Look, a.Colours
 	if look.Accent != "" {
 		inks = ds.Pair{Light: look.Accent, Dark: look.Accent}
-	} else if look.Own == nil {
+	} else if look.Own == nil && look.Theme == "" {
 		return ds.Pair{}, nil
 	}
 	own.Light.Quiet, own.Dark.Quiet = inks.Light, inks.Dark
@@ -119,9 +119,13 @@ func (c chosen) theme() ds.Config {
 		out.Density = ds.DensityCompact
 		out.Tokens = append(out.Tokens, tight...)
 	}
-	if c.Look.Own != nil {
-		out.Tokens = repaint(out, *c.Look.Own)
-		out.Signal = ds.Pair{Light: c.Look.Own.Light.Wrong, Dark: c.Look.Own.Dark.Wrong}
+	if c.Look.Own != nil || c.Look.Theme != "" {
+		colours := c.Colours
+		if c.Look.Own != nil {
+			colours = *c.Look.Own
+		}
+		out.Tokens = repaint(out, colours)
+		out.Signal = ds.Pair{Light: colours.Light.Wrong, Dark: colours.Dark.Wrong}
 	}
 	if !c.links.IsZero() {
 		out.Accent = c.links
@@ -130,7 +134,7 @@ func (c chosen) theme() ds.Config {
 	return out
 }
 
-// repaint puts a household's own colours into the tokens of theme. A mode in which they are the ones
+// repaint puts the colours of another theme, or a household's own, into the tokens of theme. A mode in which they are the ones
 // of CashFlux keeps all of its tokens. High contrast has colours of its own and keeps them.
 func repaint(theme ds.Config, own settings.OwnColours) []ds.Token {
 	light, dark := inksOf(own.Light), inksOf(own.Dark)
@@ -193,7 +197,7 @@ func onDark(p settings.Palette) bool {
 // styles returns the CSS that turns the look of CashFlux into the household's, or nothing while they
 // are the same.
 func (c chosen) styles() string {
-	if c.Standard || len(c.Accents) == 0 {
+	if c.Standard || c.Colours == (settings.OwnColours{}) {
 		return ""
 	}
 	theirs, ours := c.theme(), design.Theme()

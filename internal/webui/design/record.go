@@ -64,7 +64,7 @@ func Record(ctx context.Context, o RecordOpts) h.Node {
 		items = append(items, recordSection(ctx, section))
 	}
 	if o.Close != nil {
-		items = append(items, h.Div(recordEndStyle.Sheet(), kit.Button(ctx, kit.ButtonOpts{
+		items = append(items, h.Div(recordEndStyle.Sheet(), Button(ctx, kit.ButtonOpts{
 			Common: kit.Common{ID: "record-close"}, Label: kit.Msg("web.gone.close"), Variant: kit.Ghost, OnClick: o.Close,
 		})))
 	}
@@ -121,7 +121,7 @@ func recordActions(ctx context.Context, o RecordOpts) h.Node {
 		buttons = append(buttons, recordButton(ctx, action, kit.Outline))
 	}
 	if len(o.More) > 0 {
-		buttons = append(buttons, widgets.Menu(ctx, widgets.MenuOpts{Label: kit.Msg("web.more"), Items: o.More, OnSelect: o.OnMore, Variant: kit.Ghost}))
+		buttons = append(buttons, Menu(ctx, widgets.MenuOpts{Label: kit.Msg("web.more"), Items: o.More, OnSelect: o.OnMore, Variant: kit.Ghost}))
 	}
 	if len(buttons) == 0 {
 		return h.Fragment()
@@ -132,7 +132,7 @@ func recordActions(ctx context.Context, o RecordOpts) h.Node {
 // recordButton is an action of a page as a button. Its href may stay on the page.
 func recordButton(ctx context.Context, action widgets.Action, variant kit.Variant) h.Node {
 	action = opens(ctx, action)
-	return kit.Button(ctx, kit.ButtonOpts{
+	return Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{ID: action.ID, Disabled: action.Disabled, Attrs: action.Attrs},
 		Label:  action.Label, Icon: action.Icon, Href: action.Href, Variant: variant, OnClick: action.OnClick,
 	})

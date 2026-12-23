@@ -29,7 +29,7 @@ const alertsAddress = "/notifications"
 
 // The list scrolls inside the panel, so that the way to all alerts stays in sight.
 var bellListStyle = ds.Lazy{Build: func() css.Sheet {
-	return css.Style(css.Decls("max-block-size: min(28rem, 60dvh); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin"))
+	return css.Style(css.Decls("max-block-size: min(var(--fw-size-panel), var(--fw-size-sheet)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin"))
 }}
 
 // bell is the button for the alerts in the top bar, with how many are new. It opens a panel with the
@@ -78,7 +78,7 @@ func (b *bell) button(ctx context.Context) h.Node {
 	common := kit.Common{ID: "notifications", AriaLabel: kit.Msg("web.nav.notifications")}
 	if b.area == nil {
 		common.Attrs = []h.Item{here}
-		return kit.Button(ctx, kit.ButtonOpts{Common: common, IconOnly: true, Variant: kit.Ghost, Leading: design.BellSign, Href: alertsAddress})
+		return design.Button(ctx, kit.ButtonOpts{Common: common, IconOnly: true, Variant: kit.Ghost, Leading: design.BellSign, Href: alertsAddress})
 	}
 	common.AriaLabel = b.name(ctx)
 	return widgets.Popover(ctx, widgets.PopoverOpts{
@@ -87,7 +87,7 @@ func (b *bell) button(ctx context.Context) h.Node {
 			return widgets.Badge(ctx, widgets.BadgeOpts{
 				Common: kit.Common{Size: kit.SizeSm}, Count: b.fresh, Max: 9, HideZero: true, Variant: widgets.BadgeSolid, Tone: widgets.ToneDanger,
 				Anchor: func(ctx context.Context) h.Node {
-					return kit.Button(ctx, kit.ButtonOpts{
+					return design.Button(ctx, kit.ButtonOpts{
 						Common: kit.Common{Attrs: append(attrs, here)}, IconOnly: true, Variant: kit.Ghost, Leading: design.BellSign,
 					})
 				},
@@ -134,7 +134,7 @@ func (b *bell) list(ctx context.Context) h.Node {
 				}})
 			},
 		})),
-		kit.Button(ctx, kit.ButtonOpts{
+		design.Button(ctx, kit.ButtonOpts{
 			Common: kit.Common{ID: "all-notifications"}, Label: kit.Msg("web.bell.all"), Variant: kit.Outline, Href: alertsAddress, OnClick: func() { b.open.Set(false) },
 		}),
 	)

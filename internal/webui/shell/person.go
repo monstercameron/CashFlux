@@ -93,7 +93,7 @@ func (p *person) button(ctx context.Context) h.Node {
 	})
 	return h.If(several, func(context.Context) h.Node {
 		return h.Key(rx.Getter[bool](phone), func(ctx context.Context, small bool) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{
+			return design.Button(ctx, kit.ButtonOpts{
 				Common: kit.Common{ID: "person", AriaLabel: says}, Label: name, IconOnly: small, Variant: kit.Ghost, Leading: iconPerson.Draw,
 				OnClick: func() { p.ask(choosing{open: true}) },
 			})

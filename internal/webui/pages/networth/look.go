@@ -93,7 +93,7 @@ func (w *worth) sidesOrNot(ctx context.Context) h.Node {
 		}
 		chosen.Set(view)
 	})
-	return h.Div(kit.Segmented(ctx, kit.SegmentedOpts{
+	return h.Div(design.Segmented(ctx, kit.SegmentedOpts{
 		Common: kit.Common{ID: "view", Size: kit.SizeSm}, Label: kit.Msg("web.networth.view"), Value: chosen, Wrap: true,
 		Options:  []kit.Option{{Value: "", Label: kit.Msg("web.networth.title")}, {Value: sidesView, Label: kit.Msg("web.networth.view.sides")}},
 		OnChange: func(view string) { w.show(viewKey, view) },

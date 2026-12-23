@@ -54,6 +54,9 @@ type shape struct {
 	found  found
 	layout layout
 	by     transactions.By
+	table  bool
+	// These are the columns of a table.
+	forSome, balances, edits, oneAccount bool
 }
 
 // evidence is the tools and below them the days of the month and the list, or why there is nothing in
@@ -62,7 +65,11 @@ type shape struct {
 func (p *ledger) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	now := func(t *rx.Track) shape {
 		s := s(t)
-		return shape{s.found(), s.look.layout, s.look.view().By}
+		out := shape{found: s.found(), layout: s.look.layout, by: s.look.view().By, table: s.look.table()}
+		if out.table {
+			out.by, out.forSome, out.balances, out.edits, out.oneAccount = "", s.forSome, s.Balances, s.CanEdit, s.aboutAccount()
+		}
+		return out
 	}
 	return h.IfElse(func(t *rx.Track) bool { return s(t).found() == nothingYet }, p.empty, func(ctx context.Context) h.Node {
 		return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
@@ -86,6 +93,9 @@ func (p *ledger) shown(ctx context.Context, now shape, s rx.Getter[sheet]) h.Nod
 	case now.layout == calendar:
 		return p.calendar(ctx, s)
 	}
+	if now.table {
+		return p.table(ctx, now, s)
+	}
 	o := design.RowsOpts{
 		Label: kit.Msg("web.transactions.title"), Abreast: true, Selection: p.chosen, Keys: p.keys(), Pointed: p.pointed,
 		Groups: func(t *rx.Track) []design.Group { return p.groups(ctx, s(t), p.unfolded.Get(t)) },
@@ -93,8 +103,15 @@ func (p *ledger) shown(ctx context.Context, now shape, s rx.Getter[sheet]) h.Nod
 	if grouped(now.by) {
 		o.OnFold = p.fold
 	}
+	top := &h.ElRef{}
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
-		func(ctx context.Context) h.Node { return design.Rows(ctx, o) },
+		func(ctx context.Context) h.Node { return h.Div(h.Ref(top), design.Rows(ctx, o)) },
+		func(ctx context.Context) h.Node {
+			if grouped(now.by) {
+				return h.Fragment()
+			}
+			return p.pager(ctx, s, top)
+		},
 		func(ctx context.Context) h.Node { return p.elsewhere(ctx, s) },
 		func(ctx context.Context) h.Node {
 			if p.chosen == nil {
@@ -123,11 +140,6 @@ func (p *ledger) groups(ctx context.Context, s sheet, unfolded []string) []desig
 			if group.Left > 0 {
 				shown.More = p.whole(by, group)
 			}
-		} else if i == len(s.Groups)-1 && s.Left > 0 {
-			shown.More = &widgets.Action{
-				ID: "more", Label: kit.Lit(plural(ctx, "web.transactions.more", min(s.Left, step))), Variant: kit.Ghost,
-				OnClick: func() { p.put(showKey, strconv.Itoa(max(s.look.view().Limit, step)+step)) },
-			}
 		}
 		out[i] = shown
 	}
@@ -137,11 +149,14 @@ func (p *ledger) groups(ctx context.Context, s sheet, unfolded []string) []desig
 func groupTitle(ctx context.Context, group transactions.Group, s sheet) string {
 	switch {
 	case !group.Day.IsZero():
-		return capital(design.Day(ctx, group.Day, s.Today))
+		return capital(design.DayAlone(ctx, group.Day, s.Today))
 	case group.Name != "":
 		return group.Name
 	case group.ID == transactions.GroupLater:
 		return i18n.T(ctx, "web.transactions.group.later")
+	case group.ID == transactions.GroupAll && s.look.flat():
+		view := s.look.view()
+		return i18n.T(ctx, "web.transactions.sorted."+sortWord(view.Sort, view.Down))
 	case group.ID == transactions.GroupAll:
 		return i18n.T(ctx, "web.transactions.by.amount")
 	case s.look.view().By == transactions.ByShop:
@@ -182,10 +197,42 @@ func (p *ledger) fold(id string, folded bool) {
 	p.unfolded.Set(ids)
 }
 
+// pager turns the pages of the list that starts at top.
+func (p *ledger) pager(ctx context.Context, s rx.Getter[sheet], top *h.ElRef) h.Node {
+	return design.Pager(ctx, design.PagerOpts{
+		Sizes: pageSizes, List: top,
+		Shown: func(t *rx.Track) design.PageShown {
+			s := s(t)
+			return design.PageShown{Skipped: s.Skipped, Size: s.look.view().Limit, Count: s.Count}
+		},
+		OnPage: func(page int) { p.put(pageKey, strconv.Itoa(page)) },
+		OnSize: func(size int) { p.show(map[string]string{showKey: strconv.Itoa(size), pageKey: ""}) },
+	})
+}
+
+// fromTheFirstPage goes back to it when the list is another one: the second page of what a new filter finds
+// is not what somebody asked for.
+func (p *ledger) fromTheFirstPage(ctx context.Context) {
+	list := func(t *rx.Track) (rest, page string) {
+		words := p.look(t).values()
+		page = words.Get(pageKey)
+		words.Del(pageKey)
+		return words.Encode(), page
+	}
+	before, at := list(rx.Untracked())
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		rest, page := list(t)
+		if rest != before && page == at && page != "" {
+			rx.AfterCommit(ctx, func() { p.put(pageKey, "") })
+		}
+		before, at = rest, page
+	})
+}
+
 // elsewhere offers what a search would find on other days.
 func (p *ledger) elsewhere(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	return h.If(func(t *rx.Track) bool { return s(t).Elsewhere > 0 }, func(ctx context.Context) h.Node {
-		return h.Div(kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "everywhere"}, Label: p.everywhere(ctx, s), Variant: kit.Outline, OnClick: p.allDates}))
+		return h.Div(design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "everywhere"}, Label: p.everywhere(ctx, s), Variant: kit.Outline, OnClick: p.allDates}))
 	})
 }
 
@@ -196,14 +243,14 @@ func (p *ledger) everywhere(ctx context.Context, s rx.Getter[sheet]) kit.Text {
 }
 
 func (p *ledger) allDates() {
-	words := without(append(timeKeys, dayKey, showKey)...)
+	words := without(append(timeKeys, dayKey, pageKey)...)
 	words[monthsKey] = allMonths
 	p.show(words)
 }
 
 // review shows what needs a look, for the same account and person.
 func (p *ledger) review() {
-	words := without(append(timeKeys, viewKey, byKey, dayKey, showKey)...)
+	words := without(append(timeKeys, viewKey, byKey, dayKey, pageKey)...)
 	words[reviewKey] = string(transactions.AllWaiting)
 	p.show(words)
 }

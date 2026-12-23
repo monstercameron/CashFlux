@@ -164,7 +164,7 @@ func (p *plan) plans(ctx context.Context, page fixplan.Page, close func()) h.Nod
 	}}
 	if page.CanEdit {
 		items = append(items, func(ctx context.Context) h.Node {
-			return h.Div(kit.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.fixplan.plans.use"), Busy: p.do.IsBusy, OnClick: func() {
+			return h.Div(design.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.fixplan.plans.use"), Busy: p.do.IsBusy, OnClick: func() {
 				p.do.Run(design.RunOpts{
 					Do: func(ctx context.Context) (kernel.Receipt, error) {
 						return p.area.Choose(ctx, fixplan.PlanKind(chosen.Peek()))

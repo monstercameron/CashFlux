@@ -8,6 +8,7 @@ package transactions
 
 import (
 	"context"
+	"net/url"
 	"sync/atomic"
 	"time"
 
@@ -37,6 +38,8 @@ type ledger struct {
 	pinned *design.Data[map[string]bool]
 	do     *design.Command
 	phone  rx.Getter[bool]
+	// wide says that the list has room for a table.
+	wide rx.Getter[bool]
 	// first is the household's day until the kernel has answered.
 	first time.Time
 	// currency is the household's, once the kernel has said it. The first read runs beside the building
@@ -76,12 +79,14 @@ func New(area transactions.API, files Receipts, home Home) router.PageFunc {
 		if made, ok := area.(*example); ok {
 			made.commits = design.Use(ctx).Commits
 		}
-		p := &ledger{area: area, files: files, home: home, rc: rc, look: lookAt(rc), do: design.NewCommand(ctx), first: design.Use(ctx).Kernel.Today(), unfolded: rx.NewEqual(nil, sameIDs), pointed: rx.New("")}
+		wide := observers.MatchMedia(ctx, ds.AtLG)
+		p := &ledger{area: area, files: files, home: home, rc: rc, wide: wide, look: lookAt(rc, wide), do: design.NewCommand(ctx), first: design.Use(ctx).Kernel.Today(), unfolded: rx.NewEqual(nil, sameIDs), pointed: rx.New("")}
 		p.data = design.ReadBy(ctx, p.look, p.read)
 		p.opened = design.ReadBy(ctx, p.asked, p.record)
 		p.pinned = p.pinnedViews(ctx)
 		p.phone = observers.MatchMedia(ctx, ds.BelowMD)
 		p.spellOut(ctx)
+		p.fromTheFirstPage(ctx)
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{
 				Keys: map[string]func(){design.KeyAdd: func() {
@@ -104,7 +109,7 @@ func New(area transactions.API, files Receipts, home Home) router.PageFunc {
 						if s.look.layout == listing && s.CanEdit && s.Count > 0 {
 							out = append(out, widgets.MenuEntry{ID: "select", Label: kit.Msg("web.select"), OnSelect: func() { p.chosen.Start() }})
 						}
-						out = append(append(out, widgets.MenuEntry{Separator: true}), p.arrangements()...)
+						out = append(append(out, widgets.MenuEntry{Separator: true}), p.arrangements(false)...)
 					}
 					return out
 				},
@@ -128,7 +133,7 @@ func (p *ledger) read(ctx context.Context, asked look) (sheet, error) {
 		if view, out.saved, err = p.savedView(ctx, words.Get(savedKey), several(words[design.MemberKey])); err != nil {
 			return out, err
 		}
-		asked = lookOf(out.saved)
+		asked = lookOf(out.saved, asked.wide)
 		out.look = asked
 	case words.Get(minKey)+words.Get(maxKey) != "":
 		// How much "100" is depends on the household's currency, which a link asks for before the page
@@ -176,6 +181,20 @@ func (p *ledger) adding() *widgets.Action {
 	return &widgets.Action{ID: "add", Label: kit.Msg("web.transactions.add"), OnClick: func() { p.open(panel{openVerb, design.OpenNew}) }}
 }
 
+// imports lead to the files transactions come from. Imports books nothing twice, shows every line before it
+// is added, and can take a whole file back.
+func (p *ledger) imports(s sheet) []widgets.MenuEntry {
+	file := "/documents?open=new"
+	if accounts := s.look.view().AccountIDs; len(accounts) == 1 {
+		file += "&account=" + url.QueryEscape(accounts[0])
+	}
+	return []widgets.MenuEntry{
+		{ID: "import", Label: kit.Msg("web.transactions.import"), OnSelect: func() { p.rc.Navigate(file) }},
+		{ID: "imports", Label: kit.Msg("web.transactions.imports"), OnSelect: func() { p.rc.Navigate("/documents") }},
+		{Separator: true},
+	}
+}
+
 // more are the rarer things to do, and the pages about transactions as a whole.
 func (p *ledger) more(ctx context.Context, s sheet) []widgets.MenuEntry {
 	open := func(id string) widgets.MenuEntry {
@@ -186,7 +205,7 @@ func (p *ledger) more(ctx context.Context, s sheet) []widgets.MenuEntry {
 	}
 	var out []widgets.MenuEntry
 	if s.CanEdit && !s.noAccount {
-		out = append(out, open(lineID), leave("lately", "/activity"), leave("move", "/accounts?open=transfer"), leave("import", "/documents?open=new"), open(templatesID), leave("duplicates", "/duplicates"))
+		out = append(p.imports(s), open(lineID), leave("lately", "/activity"), leave("move", "/accounts?open=transfer"), open(templatesID), leave("duplicates", "/duplicates"))
 	}
 	return append(out, leave("rules", "/rules"), leave("bills", "/recurring"),
 		widgets.MenuEntry{ID: "download", Label: kit.Msg("web.transactions.download"), OnSelect: p.download(ctx)})

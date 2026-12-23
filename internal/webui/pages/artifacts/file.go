@@ -212,7 +212,7 @@ func (f *files) details(ctx context.Context, file artifacts.File) h.Node {
 		add("size", design.Bytes(ctx, file.Bytes))
 	}
 	if !file.Added.IsZero() {
-		add("added", design.Day(ctx, file.Added, f.page.Peek().Today))
+		add("added", design.DayAlone(ctx, file.Added, f.page.Peek().Today))
 	}
 	add("file", file.FileName)
 	return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: items})

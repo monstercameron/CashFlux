@@ -153,7 +153,7 @@ func emptyBoard(ctx context.Context, o BoardOpts) h.Node {
 	if o.OnAdd != nil {
 		empty.Actions = []widgets.Action{{ID: "add", Label: kit.Msg("web.board.fill"), OnClick: o.OnAdd}}
 	}
-	return widgets.EmptyState(ctx, empty)
+	return EmptyState(ctx, empty)
 }
 
 // tileHeight measures a tile in rows of a pixel. The board then knows where the next one can start.
@@ -366,7 +366,7 @@ func tileFrame(ctx context.Context, titleID, grows string, parts ...h.Item) h.No
 	if titleID != "" {
 		attrs = append(attrs, h.Aria("labelledby", titleID))
 	}
-	return widgets.Panel(ctx, widgets.PanelOpts{Common: kit.Common{Attrs: attrs}, Body: func(context.Context) h.Node {
+	return Panel(ctx, widgets.PanelOpts{Common: kit.Common{Attrs: attrs}, Body: func(context.Context) h.Node {
 		return h.Div(append(parts, tileStyle.Sheet())...)
 	}})
 }
@@ -443,7 +443,7 @@ func tileFailed(ctx context.Context, err error, retry func()) h.Node {
 		parts = append(parts, h.P(tileText.Sheet(), factStyle.Sheet(), h.T(Use(ctx).Problem(err))))
 	}
 	if retry != nil {
-		parts = append(parts, h.Div(tileButtons.Sheet(), kit.Button(ctx, kit.ButtonOpts{
+		parts = append(parts, h.Div(tileButtons.Sheet(), Button(ctx, kit.ButtonOpts{
 			Common: kit.Common{Size: kit.SizeSm}, Label: kit.Msg("web.load.retry"), Variant: kit.Outline, OnClick: retry})))
 	}
 	return h.Div(parts...)

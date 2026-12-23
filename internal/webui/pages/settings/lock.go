@@ -229,7 +229,7 @@ func (p *page) signInForm(ctx context.Context, saved settings.SavedSignIn, close
 				},
 			})
 		}, func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.settings.signIn.remove"), Variant: kit.Ghost, OnClick: func() {
+			return design.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.settings.signIn.remove"), Variant: kit.Ghost, OnClick: func() {
 				p.act(kit.Msg("web.settings.signIn.removed"), func(ctx context.Context) error { return p.area.RemoveSignIn(ctx, saved.AccountID) }, close)
 			}})
 		})

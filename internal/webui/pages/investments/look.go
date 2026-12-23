@@ -168,7 +168,7 @@ func (p *page) months(ctx context.Context) h.Node {
 			Common: kit.Common{ID: "months", Size: kit.SizeSm, AriaLabel: kit.Msg("web.investments.months")}, Value: chosen, Options: options, OnChange: choose,
 		})
 	}, func(ctx context.Context) h.Node {
-		return kit.Segmented(ctx, kit.SegmentedOpts{
+		return design.Segmented(ctx, kit.SegmentedOpts{
 			Common: kit.Common{ID: "months", Size: kit.SizeSm}, Label: kit.Msg("web.investments.months"), Value: chosen, Options: options, OnChange: choose,
 		})
 	})
@@ -195,7 +195,7 @@ func (p *page) segmented(ctx context.Context, key, label string, ways ...way) h.
 	for i, w := range ways {
 		options[i] = kit.Option{Value: w.word, Label: w.label}
 	}
-	return kit.Segmented(ctx, kit.SegmentedOpts{
+	return design.Segmented(ctx, kit.SegmentedOpts{
 		Common: kit.Common{ID: key, Size: kit.SizeSm}, Label: kit.Msg(label), Value: chosen, Options: options,
 		OnChange: func(word string) { p.put(key, word) },
 	})

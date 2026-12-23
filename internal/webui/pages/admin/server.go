@@ -33,7 +33,7 @@ func server(ctx context.Context, overview rx.Getter[admin.Overview], columns int
 
 // figures is a panel with one figure per line.
 func figures(ctx context.Context, title string, lines func(context.Context, *rx.Track) []widgets.Description, after ...h.Item) h.Node {
-	return widgets.Panel(ctx, widgets.PanelOpts{Title: kit.Msg(title), HeadingLevel: 2, Body: func(ctx context.Context) h.Node {
+	return design.Panel(ctx, widgets.PanelOpts{Title: kit.Msg(title), HeadingLevel: 2, Body: func(ctx context.Context) h.Node {
 		return h.Fragment(append([]h.Item{h.Key(func(t *rx.Track) string {
 			shown := ""
 			for _, line := range lines(ctx, t) {

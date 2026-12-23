@@ -182,7 +182,7 @@ func (p *picture) draw(how glyph.Anim, when glyph.Trigger) h.Node {
 
 // rules let the parts move. Somebody who asked for less movement sees none.
 func (p *picture) rules() []css.GlobalRule {
-	const host = `:is(a, button):is(:hover, :focus-visible) `
+	const host = `:is(a, button, [data-glyph-host]):is(:hover, :focus-visible) `
 	var out []css.GlobalRule
 	for i, part := range p.parts {
 		if len(part.move.steps) == 0 {
@@ -203,10 +203,18 @@ func (p *picture) rules() []css.GlobalRule {
 	return out
 }
 
+// AskSign is the balloon for a question to the assistant that can be pressed.
+func AskSign(ctx context.Context) h.Node {
+	return sign{glyph: glyph.Chat}.draw(ctx, glyph.AnimSpecial, glyph.OnHover)
+}
+
 // BellSign is the bell for the alerts. It swings while somebody points at its button.
 func BellSign(ctx context.Context) h.Node {
 	return glyph.Glyph(ctx, glyph.Opts{Symbol: glyph.Bell, Decorative: true, Inline: true, Anim: glyph.AnimSpecial, Trigger: glyph.OnHover})
 }
+
+// SearchSign is the lens for the search over everything. It moves while somebody points at its button.
+func SearchSign(ctx context.Context) h.Node { return lens(ctx) }
 
 // signRules are the movements of every sign the app draws.
 func signRules() []css.GlobalRule {
@@ -215,7 +223,9 @@ func signRules() []css.GlobalRule {
 	add := func(s sign) {
 		switch {
 		case s.glyph != nil:
-			symbols = append(symbols, s.glyph)
+			if !slices.Contains(symbols, s.glyph) {
+				symbols = append(symbols, s.glyph)
+			}
 		case !seen[s.picture]:
 			seen[s.picture] = true
 			out = append(out, s.picture.rules()...)
@@ -223,6 +233,9 @@ func signRules() []css.GlobalRule {
 	}
 	for _, path := range slices.Sorted(maps.Keys(signs)) {
 		add(signs[path])
+	}
+	for _, act := range slices.Concat(actSigns, choiceSigns) {
+		add(act.sign)
 	}
 	for _, area := range slices.Sorted(maps.Keys(areaSigns)) {
 		add(areaSigns[area])

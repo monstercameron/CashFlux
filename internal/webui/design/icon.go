@@ -44,7 +44,7 @@ const (
 )
 
 var iconStyle = ds.Lazy{Build: func() css.Sheet {
-	return css.Style(css.Decls("width: 1.25em; height: 1.25em; flex: none; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round"))
+	return css.Style(css.Decls("display: inline-block; width: 1.25em; height: 1.25em; vertical-align: -0.2em; flex: none; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round"))
 }}
 
 // Draw returns the icon at the size of the text around it. The control it belongs to names it.

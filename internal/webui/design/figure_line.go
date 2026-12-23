@@ -185,11 +185,11 @@ func (l *linePicture) otherOn(t *rx.Track, day time.Time) *money.Money {
 func (l *linePicture) dayName(line []DayAmount, day time.Time) string {
 	switch {
 	case monthly(line) && day.Day() == 1:
-		return day.Format("January 2, 2006")
+		return DateText(day, DayLong)
 	case l.stepped():
-		return day.Format("Mon, Jan 2")
+		return DateText(day, DayWeekday)
 	}
-	return day.Format("Jan 2, 2006")
+	return DateText(day, DayFull)
 }
 
 // monthly reports that the points are about a month apart or more.

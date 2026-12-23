@@ -66,7 +66,7 @@ func (p *page) rules(_ context.Context, now rx.Getter[sheet]) h.Node {
 		if canEdit {
 			o.HeaderActions = []widgets.Action{{ID: "rules-change", Label: kit.Msg("web.allocate.rules.change"), Variant: kit.Outline, OnClick: func() { p.open(openRules) }}}
 		}
-		return widgets.Panel(ctx, o)
+		return design.Panel(ctx, o)
 	})
 }
 
@@ -197,10 +197,10 @@ func (p *page) around(ctx context.Context, form allocation.RulesForm) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node { return h.P(text.Node(ctx)) },
 		func(ctx context.Context) h.Node {
-			return h.Div(kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "keep-change"}, Label: kit.Msg("web.allocate.rules.keepChange"), Variant: kit.Outline, Href: keepHref}))
+			return h.Div(design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "keep-change"}, Label: kit.Msg("web.allocate.rules.keepChange"), Variant: kit.Outline, Href: keepHref}))
 		},
 		func(ctx context.Context) h.Node {
-			return h.Div(kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "points-change"}, Label: kit.Msg("web.allocate.points.change"), Variant: kit.Outline, OnClick: func() { p.open(openPoints) }}))
+			return h.Div(design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "points-change"}, Label: kit.Msg("web.allocate.points.change"), Variant: kit.Outline, OnClick: func() { p.open(openPoints) }}))
 		},
 	}})
 }

@@ -88,6 +88,8 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
 - **Plans and About:** the page never promises what the code does not do. Cloud says "Cloud is not available yet." until #636 to #640 are settled. Prices stay as they are and come from `internal/cloudoffer`. About uses the corrected sentences of section 9a of its design. Plans may use the settings area.
 - **Reports:** one "How this is computed" for the page. No new snapshots; old ones can still be read and removed.
 - **Settings:** eleven sections in three groups. No music, no quote, no lock screen greeting for now.
+- **Look:** six themes in place of the old sets, and Spanish as the first language besides English. The standard look and English stay what a new household gets.
+- **Search:** one window for everything, opened with Ctrl+K or the button in the top bar. "/" stays the search of the page, and "g" the search of the menu.
 - **Setup:** a first visit starts with an empty household and offers the sample. Every ISO 4217 currency can be chosen, with its own number of decimals (Kernel D).
 
 ## 6. Shared parts of `internal/webui/design`

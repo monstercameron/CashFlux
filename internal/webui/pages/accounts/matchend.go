@@ -35,7 +35,7 @@ func (m *match) ending(ctx context.Context) h.Node {
 		func(ctx context.Context) h.Node {
 			return m.buttons(ctx, func(context.Context) h.Node {
 				return h.If(func(t *rx.Track) bool { return m.now(t).Matches }, func(ctx context.Context) h.Node {
-					return kit.Button(ctx, kit.ButtonOpts{
+					return design.Button(ctx, kit.ButtonOpts{
 						Common: kit.Common{ID: "finish"}, Busy: m.do.IsBusy, Label: kit.Msg("web.accounts.match.finish"), OnClick: func() { m.finish(nil) },
 					})
 				})
@@ -55,7 +55,7 @@ func (m *match) waysOut(ctx context.Context) h.Node {
 		return func(ctx context.Context) h.Node {
 			return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapXS, Items: []func(context.Context) h.Node{
 				func(context.Context) h.Node { return quiet(text) },
-				func(ctx context.Context) h.Node { return h.Div(kit.Button(ctx, action)) },
+				func(ctx context.Context) h.Node { return h.Div(design.Button(ctx, action)) },
 			}})
 		}
 	}

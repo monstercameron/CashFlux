@@ -188,23 +188,25 @@ func (p *page) amountActions(ctx context.Context, id string) h.Node {
 	word := i18n.Str("place", name.Name)
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{
+			return design.Button(ctx, kit.ButtonOpts{
 				Common: kit.Common{ID: "part-less", AriaLabel: kit.Msg("web.allocate.part.less", word), Disabled: func(t *rx.Track) bool { stop, _ := at(t); return stop <= 0 }},
 				Icon:   "−", IconOnly: true, Variant: kit.Outline, OnClick: func() { p.step(-1) },
 			})
 		},
 		func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{
+			return design.Button(ctx, kit.ButtonOpts{
 				Common: kit.Common{ID: "part-more", AriaLabel: kit.Msg("web.allocate.part.more", word), Disabled: func(t *rx.Track) bool { stop, last := at(t); return stop >= last }},
 				Icon:   "+", IconOnly: true, Variant: kit.Outline, OnClick: func() { p.step(1) },
 			})
 		},
 		func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "part-why"}, Label: kit.Msg("web.allocate.part.why"), Variant: kit.Ghost, OnClick: func() { p.open(id) }})
+			return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "part-why"}, Label: kit.Msg("web.allocate.part.why"), Variant: kit.Ghost, OnClick: func() { p.open(id) }})
 		},
-		func(context.Context) h.Node {
-			return h.If(func(t *rx.Track) bool { return p.look(t).fixed != "" }, func(ctx context.Context) h.Node {
-				return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "part-back"}, Label: kit.Msg("web.allocate.part.back"), Variant: kit.Ghost, OnClick: p.startAgain})
+		// It is always there: if it came with the first change, it would push the picture down under the finger.
+		func(ctx context.Context) h.Node {
+			return design.Button(ctx, kit.ButtonOpts{
+				Common: kit.Common{ID: "part-back", Disabled: func(t *rx.Track) bool { return p.look(t).fixed == "" }},
+				Label:  kit.Msg("web.allocate.part.back"), Variant: kit.Ghost, OnClick: p.startAgain,
 			})
 		},
 	}})

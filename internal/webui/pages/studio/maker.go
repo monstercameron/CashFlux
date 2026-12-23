@@ -70,7 +70,7 @@ func (p *page) tileNames(ctx context.Context) h.Node {
 func (p *page) canvas(ctx context.Context, draft *rx.Signal[studio.Draft]) h.Node {
 	return h.Key(func(t *rx.Track) string { return draft.Get(t).ID }, func(ctx context.Context, id string) h.Node {
 		if id == "" {
-			return widgets.Panel(ctx, widgets.PanelOpts{Body: func(ctx context.Context) h.Node { return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 6}) }})
+			return design.Panel(ctx, widgets.PanelOpts{Body: func(ctx context.Context) h.Node { return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 6}) }})
 		}
 		rested := rx.NewEqual(draft.Peek(), func(a, b studio.Draft) bool { return reflect.DeepEqual(a, b) })
 		rest := rx.Debounce(ctx, restBeforeTrying, func() { rested.Set(draft.Peek()) })
@@ -167,7 +167,7 @@ func (p *page) settings(ctx context.Context, asked address, form sheet, draft *r
 		editor.RemoveLabel, editor.Removed = kit.Msg("web.studio.remove"), kit.Msg("web.studio.deleted")
 		editor.Remove = func(ctx context.Context) (kernel.Receipt, error) { return p.Made.RemoveTile(ctx, asked.edit) }
 	}
-	return widgets.Panel(ctx, widgets.PanelOpts{Title: editor.Title, HeadingLevel: 2, Body: func(ctx context.Context) h.Node {
+	return design.Panel(ctx, widgets.PanelOpts{Title: editor.Title, HeadingLevel: 2, Body: func(ctx context.Context) h.Node {
 		return stacked(ctx,
 			func(ctx context.Context) h.Node { return p.doubts(ctx, asked.edit) },
 			func(ctx context.Context) h.Node { return design.Editor(ctx, editor) })

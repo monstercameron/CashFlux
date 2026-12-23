@@ -46,7 +46,7 @@ var groups = []struct {
 var parents = map[string]string{"/duplicates": "transactions", "/plans": "settings", "/admin": "settings", "/setup": "settings"}
 
 // Copy is the wording of the shell.
-var Copy = i18n.Catalog{Messages: map[string]string{
+var Copy = withFind(i18n.Catalog{Messages: map[string]string{
 	"web.brand":            "CashFlux",
 	"web.nav":              "Pages",
 	"web.nav.open":         "All pages",
@@ -119,7 +119,7 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.soon.text":         "It is still in the current version of CashFlux.",
 }, Plurals: map[string]i18n.PluralForms{
 	"web.bell.new": {One: "Notifications, {count} new", Other: "Notifications, {count} new"},
-}}
+}})
 
 // withOwn puts the pages people made themselves before the ones that set up the app. Without any
 // there is no such group.

@@ -21,6 +21,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/pages"
+	"github.com/monstercameron/CashFlux/internal/kernel/search"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
@@ -57,14 +58,18 @@ type Areas struct {
 	Settings  settings.API  // the look of the app and which pages the menu has, or nil
 	// Notifications are what the bell lists. Without them it only leads to the page.
 	Notifications notifications.API
+	// Search are the names of the records. Without it the search has only pages and actions.
+	Search search.API
 }
 
 // Frame returns the layout that draws the shell around a page. It needs a design.Runtime in ctx.
 func Frame(areas Areas) router.LayoutFunc {
 	return func(ctx context.Context, rc *router.Context, outlet h.Node) h.Node {
 		i18n.SyncDocumentLang(ctx)
+		speak(ctx, areas.Settings)
 		who, own, look := newPerson(ctx, areas.Household), design.Read(ctx, areas.Pages.List), readLook(ctx, areas.Settings)
 		news, side := newBell(ctx, areas.Notifications), rx.New(false)
+		find := newFinder(ctx, areas.Search, own, look)
 		// Settings changes it, under the look of the app.
 		mode := widgets.NewModeToggle(ctx, widgets.ModeToggleOpts{})
 		wide := observers.MatchMedia(ctx, "(min-width: "+ds.Value("--fw-bp-split")+")")
@@ -73,14 +78,16 @@ func Frame(areas Areas) router.LayoutFunc {
 				return menuOf(ctx, own, look, column, func() { side.Set(false) })
 			}
 		}
-		return h.Fragment(lookNode(look), h.Div(rootStyle.Sheet(), h.BindHTMLAttr("data-theme", mode.Mode()),
+		return h.Fragment(lookNode(look), h.Div(rootStyle.Sheet(), h.BindHTMLAttr("data-theme", mode.Mode()), design.OnTheWay(ctx),
 			h.BindAttr("data-area", func(t *rx.Track) string { return string(design.AreaOf(rc.Location(t).Path)) }),
 			// Without room for the menu beside the page, the key opens the drawer it is in.
 			h.Shortcut(design.KeyPages, func(h.Event) { side.Set(!wide(rx.Untracked())) }, h.SkipEditable()),
 			h.Shortcut(design.KeyHelp, func(h.Event) { rc.Navigate("/help?view=keys") }, h.SkipEditable()),
+			// These two work while somebody types, too. A Mac has Command where the others have Ctrl.
+			h.Shortcut(design.KeyFind, func(h.Event) { find.toggle() }), h.Shortcut("Meta+K", func(h.Event) { find.toggle() }),
 			widgets.AppShell(ctx, widgets.AppShellOpts{
 				Fit: widgets.FitWide, MainPadding: new(widgets.PaddingLg),
-				Header: func(ctx context.Context) h.Node { return bar(ctx, who, news, side, wide) },
+				Header: func(ctx context.Context) h.Node { return bar(ctx, who, news, find, side, wide) },
 				Side:   func(ctx context.Context) h.Node { return h.If(wide, menu(true)) },
 				Main: func(ctx context.Context) h.Node {
 					return h.Fragment(hiddenNote(ctx, look, areas.Settings), outlet)
@@ -91,6 +98,7 @@ func Frame(areas Areas) router.LayoutFunc {
 				Common: kit.Common{ID: "pages"}, Open: side, Title: kit.Msg("web.nav"), Dismissible: true, Body: menu(false),
 			}}),
 			who.drawer(ctx),
+			find.window(ctx),
 			design.Messages(ctx),
 		))
 	}
@@ -98,9 +106,9 @@ func Frame(areas Areas) router.LayoutFunc {
 
 // menuOf is the list of pages, beside the page or in the drawer. A group without pages is left out.
 func menuOf(ctx context.Context, own *design.Data[pages.List], look *design.Data[chosen], column bool, onPick func()) h.Node {
-	rc := router.From(ctx)
+	here := design.Whereto(ctx)
 	return design.PageMenu(ctx, design.PageMenuOpts{
-		Label: kit.Msg("web.nav"), Column: column, Belongs: func(t *rx.Track) string { return parents[rc.Location(t).Path] },
+		Label: kit.Msg("web.nav"), Column: column, Belongs: func(t *rx.Track) string { return parents[here(t)] },
 		Groups: func(t *rx.Track) []widgets.NavGroup {
 			list, _ := own.Get(t)
 			c, _ := look.Get(t)
@@ -109,7 +117,7 @@ func menuOf(ctx context.Context, own *design.Data[pages.List], look *design.Data
 	})
 }
 
-func bar(ctx context.Context, who *person, news *bell, side *rx.Signal[bool], wide rx.Getter[bool]) h.Node {
+func bar(ctx context.Context, who *person, news *bell, find *finder, side *rx.Signal[bool], wide rx.Getter[bool]) h.Node {
 	phone := observers.MatchMedia(ctx, ds.BelowMD)
 	return widgets.NavBar(ctx, widgets.NavBarOpts{
 		Common: kit.Common{Attrs: []h.Item{design.BarHeight(ctx)}}, Brand: kit.Msg("web.brand"), Sticky: true, Fit: widgets.FitWide,
@@ -117,11 +125,12 @@ func bar(ctx context.Context, who *person, news *bell, side *rx.Signal[bool], wi
 			return h.Div(barEndStyle.Sheet(),
 				// On phones the bottom bar has this button.
 				h.If(func(t *rx.Track) bool { return !wide(t) && !phone(t) }, func(ctx context.Context) h.Node {
-					return kit.Button(ctx, kit.ButtonOpts{
+					return design.Button(ctx, kit.ButtonOpts{
 						Common: kit.Common{ID: "all-pages"}, Label: kit.Msg("web.nav.open"), Variant: kit.Ghost,
 						Leading: design.IconMore.Draw, OnClick: func() { side.Set(true) },
 					})
 				}),
+				find.button(ctx, wide),
 				who.button(ctx),
 				news.button(ctx),
 			)
@@ -184,7 +193,7 @@ func Lost(ctx context.Context, _ *router.Context) h.Node {
 func Soon(title kit.Text) router.PageFunc {
 	return func(ctx context.Context, _ *router.Context) h.Node {
 		return design.Page(ctx, design.PageOpts{Title: title, Body: func(ctx context.Context) h.Node {
-			return widgets.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.soon.title"), Text: kit.Msg("web.soon.text"), HeadingLevel: 2})
+			return design.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.soon.title"), Text: kit.Msg("web.soon.text"), HeadingLevel: 2})
 		}})
 	}
 }

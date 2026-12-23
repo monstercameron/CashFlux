@@ -54,5 +54,5 @@ func changed(ctx context.Context, p credit.Page) string {
 		return i18n.T(ctx, "web.credit.course")
 	}
 	return i18n.T(ctx, whose(p, "web.credit.course."+string(p.History.Way)), i18n.Str("member", p.Member),
-		i18n.Str("amount", design.AmountText(p.History.Change)), i18n.Str("day", p.History.Since.Format("Jan 2, 2006")))
+		i18n.Str("amount", design.AmountText(p.History.Change)), i18n.Str("day", design.DaySaid(p.History.Since, design.DayFull)))
 }

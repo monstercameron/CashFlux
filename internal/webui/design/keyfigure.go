@@ -82,7 +82,7 @@ func KeyFigure(ctx context.Context, o KeyFigureOpts) h.Node {
 		}
 		return o.Tone(t)
 	}
-	return widgets.Panel(ctx, widgets.PanelOpts{
+	return Panel(ctx, widgets.PanelOpts{
 		Common: kit.Common{Attrs: []h.Item{h.Aria("labelledby", id)}},
 		Body: func(ctx context.Context) h.Node {
 			items := []h.Item{keyFigureStyle.Sheet(), h.H2(keyTitle.Sheet(), h.ID(id), o.Title.Node(ctx))}

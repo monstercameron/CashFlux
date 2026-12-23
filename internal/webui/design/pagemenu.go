@@ -41,7 +41,9 @@ type menuKept struct {
 }
 
 type pageMenu struct {
-	o     PageMenuOpts
+	o PageMenuOpts
+	// here is the path of the current page, or of the one that was just asked for.
+	here  rx.Getter[string]
 	rc    *router.Context
 	kept  *storage.StoredSignal[menuKept]
 	name  func(*rx.Track, widgets.NavItem) string
@@ -55,7 +57,7 @@ type pageMenu struct {
 // still shows the current page. Stands in for monstercameron/GoWebFrameWidgets#303.
 func PageMenu(ctx context.Context, o PageMenuOpts) h.Node {
 	m := &pageMenu{
-		o: o, rc: router.From(ctx), kept: storage.LocalSignal(ctx, "cashflux.menu", menuKept{}),
+		o: o, here: Whereto(ctx), rc: router.From(ctx), kept: storage.LocalSignal(ctx, "cashflux.menu", menuKept{}),
 		name:  func(t *rx.Track, item widgets.NavItem) string { return item.Label.Getter(ctx)(t) },
 		typed: rx.New(""), opened: rx.New(false), frame: &h.ElRef{},
 	}
@@ -63,7 +65,7 @@ func PageMenu(ctx context.Context, o PageMenuOpts) h.Node {
 	return h.Nav(menuStyle.Sheet(), h.Data("rail", ""), h.Data("column", strconv.FormatBool(o.Column)), h.Ref(m.frame), o.Label.Attr(ctx, "aria-label"),
 		h.BindAttr("data-slim", func(t *rx.Track) string { return strconv.FormatBool(m.slim(t)) }),
 		h.BindAttr("data-instant", func(t *rx.Track) string { return strconv.FormatBool(still(t) || m.sought(t) != "") }),
-		SlidingMark(ctx, func(t *rx.Track) string { return m.rc.Location(t).Path }),
+		SlidingMark(ctx, m.here),
 		h.Shortcut(KeyPages, func(e h.Event) { e.PreventDefault(); m.search(ctx) }, h.SkipEditable()),
 		m.keepInSight(ctx),
 		m.top(ctx),
@@ -84,7 +86,7 @@ func (m *pageMenu) keepInSight(ctx context.Context) h.Item {
 		return h.Group()
 	}
 	rx.WatchSync(ctx, func(t *rx.Track) {
-		_, _ = m.rc.Path(t), m.slim(t)
+		_, _ = m.here(t), m.slim(t)
 		rx.AfterCommit(ctx, func() {
 			here, top := m.frame.Find(`[data-here="true"]`), m.frame.Find("[data-menu-top]")
 			if !here.IsConnected() || !top.IsConnected() {
@@ -116,7 +118,7 @@ func (m *pageMenu) folded(t *rx.Track, group string) bool {
 }
 
 func (m *pageMenu) current(t *rx.Track, item widgets.NavItem) bool {
-	return item.Href == m.rc.Path(t) || m.o.Belongs != nil && item.ID == m.o.Belongs(t)
+	return item.Href == m.here(t) || m.o.Belongs != nil && item.ID == m.o.Belongs(t)
 }
 
 func (m *pageMenu) matches(t *rx.Track, item widgets.NavItem) bool {
@@ -236,7 +238,7 @@ func (m *pageMenu) field(ctx context.Context) h.Node {
 // sign is a button without words, which says what it does when one points at it.
 func (m *pageMenu) sign(ctx context.Context, id string, icon func(context.Context) h.Node, does kit.Text, press func()) h.Node {
 	// A tooltip of Widgets would stay after the click, because the button keeps the focus.
-	return kit.Button(ctx, kit.ButtonOpts{
+	return Button(ctx, kit.ButtonOpts{
 		Common:   kit.Common{ID: id, Size: kit.SizeSm, AriaLabel: does, Attrs: []h.Item{h.Data("menu-button", ""), does.Attr(ctx, "title")}},
 		IconOnly: true, Variant: kit.Ghost, Leading: icon, OnClick: press,
 	})
@@ -295,14 +297,18 @@ func (m *pageMenu) entry(_ context.Context, item rx.Read[widgets.NavItem]) h.Nod
 	})
 }
 
+// The signs of the menu, beside their words and alone. There is no token for the size of a sign that does not
+// follow the text beside it.
+const menuSign, menuSignSlim = "1.25rem", "1.5rem"
+
 // Everything in the menu stands on one grid. Each line is as high as the search (--menu-tall), all signs
 // stand below each other and below the mark of the app, and so do the words, and what is at the end.
 var (
 	menuStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("--menu-side: 0px; --menu-sign: 1.25rem; --menu-tall: 2rem; --menu-entry: 0 var(--fw-space-xs); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--fw-space-sm); flex: none; min-width: 0; color: var(--fw-fg)"),
+		return css.Style(css.Decls("--menu-side: 0px; --menu-sign: "+menuSign+"; --menu-tall: var(--fw-control-icon-sm); --menu-entry: 0 var(--fw-space-xs); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--fw-space-sm); flex: none; min-width: 0; color: var(--fw-fg)"),
 			css.AttrSel(`[data-column="true"]`, css.Decls("--menu-side: var(--fw-space-sm); --menu-top: sticky; --menu-above: var(--fw-space-sm); --menu-ground: var(--fw-bg); --menu-edge: var(--fw-line-subtle); position: sticky; top: var(--fw-size-bar); align-self: flex-start; width: var(--fw-size-nav-rail); height: calc(var(--fw-size-viewport) - var(--fw-size-bar)); overflow-y: auto; padding: 0 var(--menu-side) var(--fw-space-md); border-inline-end: var(--fw-line-subtle)"),
 				css.Media(ds.Short, css.Decls("position: static; height: auto"))),
-			css.AttrSel(`[data-slim="true"]`, css.Decls("--menu-side: var(--fw-space-2xs); --menu-sign: 1.5rem; --menu-way: column; --menu-place: center; --menu-entry: 0 var(--fw-border-width-accent) 0 0; --menu-gap: 0px; --menu-tall: 2.25rem; scrollbar-width: none; --menu-words: none; width: var(--fw-size-nav-rail-slim); gap: var(--fw-space-xs)")),
+			css.AttrSel(`[data-slim="true"]`, css.Decls("--menu-side: var(--fw-space-2xs); --menu-sign: "+menuSignSlim+"; --menu-way: column; --menu-place: center; --menu-entry: 0 var(--fw-border-width-accent) 0 0; --menu-gap: 0px; --menu-tall: var(--fw-control-icon); scrollbar-width: none; --menu-words: none; width: var(--fw-size-nav-rail-slim); gap: var(--fw-space-xs)")),
 			css.AttrSel(`[data-instant="true"]`, css.Decls("--menu-time: 0s")))
 	}}
 	// The search stays in sight above a long list.

@@ -57,11 +57,11 @@ func (f *files) removeForm(ctx context.Context, close func()) h.Node {
 		}),
 		h.Div(ds.RowWrap,
 			h.If(may, func(ctx context.Context) h.Node {
-				return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "remove"}, Label: kit.Msg("web.artifacts.remove.do"), OnClick: func() {
+				return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "remove"}, Label: kit.Msg("web.artifacts.remove.do"), OnClick: func() {
 					f.change.Run(f.removalOf(ctx, now(rx.Untracked())))
 				}})
 			}),
-			kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "keep"}, Label: kit.Msg("web.artifacts.remove.keep"), Variant: kit.Outline, OnClick: close})))
+			design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "keep"}, Label: kit.Msg("web.artifacts.remove.keep"), Variant: kit.Outline, OnClick: close})))
 }
 
 func beforeRemoval(ctx context.Context, file artifacts.File) string {

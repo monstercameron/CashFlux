@@ -4,6 +4,7 @@ package design
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/css"
@@ -26,6 +27,8 @@ type Setting struct {
 	// Reading and Action are used instead of Control: "US dollar", "Change".
 	Reading rx.Getter[string]
 	Action  *widgets.Action
+	// Wide puts the control below the words, on a line of its own.
+	Wide bool
 	// When shows the setting only while it is true. Nil: always.
 	When rx.Getter[bool]
 }
@@ -36,7 +39,8 @@ var (
 	}}
 	settingStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-xs) var(--fw-space-md); padding-block: var(--fw-space-sm); border-block-start: var(--fw-line-subtle)"),
-			css.Container("(min-width: 32rem)", css.Decls("grid-template-columns: minmax(0, 1fr) minmax(0, max-content); align-items: center")))
+			css.Container("(min-width: 32rem)", css.Decls("grid-template-columns: minmax(0, 1fr) minmax(0, max-content); align-items: center")),
+			css.AttrSel(`[data-wide="true"]`, css.Decls("grid-template-columns: minmax(0, 1fr)")))
 	}}
 	settingTextStyle  = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("display: grid; gap: var(--fw-space-2xs); min-width: 0")) }}
 	settingLabelStyle = ds.Lazy{Build: func() css.Sheet {
@@ -53,7 +57,7 @@ var (
 
 // SettingList is a panel of settings. Without a title it has none.
 func SettingList(ctx context.Context, title kit.Text, settings ...Setting) h.Node {
-	return widgets.Panel(ctx, widgets.PanelOpts{Title: title, HeadingLevel: 3, Body: func(ctx context.Context) h.Node {
+	return Panel(ctx, widgets.PanelOpts{Title: title, HeadingLevel: 3, Body: func(ctx context.Context) h.Node {
 		list := []h.Item{settingsStyle.Sheet()}
 		if title.Zero() {
 			list = append(list, h.Data("untitled", ""))
@@ -88,11 +92,11 @@ func setting(ctx context.Context, s Setting) h.Node {
 		action.Attrs = append([]h.Item{h.Aria("describedby", label)}, action.Attrs...)
 		end = append(end, smallButton(ctx, action))
 	}
-	return h.Li(settingStyle.Sheet(), h.Data("setting", s.ID), h.Div(text...), h.Div(end...))
+	return h.Li(settingStyle.Sheet(), h.Data("setting", s.ID), h.Data("wide", strconv.FormatBool(s.Wide)), h.Div(text...), h.Div(end...))
 }
 
 func smallButton(ctx context.Context, action widgets.Action) h.Node {
-	return kit.Button(ctx, kit.ButtonOpts{
+	return Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{ID: action.ID, Size: kit.SizeSm, Disabled: action.Disabled, Attrs: action.Attrs},
 		Label:  action.Label, Icon: action.Icon, Leading: action.Leading, Variant: action.Variant, Href: action.Href, Busy: action.Busy, OnClick: action.OnClick,
 	})

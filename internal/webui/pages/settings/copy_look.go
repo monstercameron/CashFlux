@@ -6,9 +6,20 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 
 var lookCopy = i18n.Catalog{
 	Messages: map[string]string{
+		"web.settings.look.language":       "Language",
+		"web.settings.look.language.help":  "Your own names and notes stay as you wrote them.",
+		"web.settings.look.theme":          "Theme",
+		"web.settings.look.theme.help":     "Each has light and dark colours. Another theme takes the place of colours you chose yourself.",
+		"web.settings.look.theme.standard": "Ledger",
+		"web.settings.look.theme.passbook": "Passbook",
+		"web.settings.look.theme.receipt":  "Receipt",
+		"web.settings.look.theme.envelope": "Envelope",
+		"web.settings.look.theme.carbon":   "Carbon copy",
+		"web.settings.look.theme.vault":    "Vault",
+
 		"web.settings.look.accent":            "Colour of buttons and links",
 		"web.settings.look.accent.help":       "The colours of money coming in, warnings and errors stay.",
-		"web.settings.look.accent.standard":   "The one of CashFlux",
+		"web.settings.look.accent.standard":   "As the theme",
 		"web.settings.look.accent.green":      "Green",
 		"web.settings.look.accent.teal":       "Teal",
 		"web.settings.look.accent.blue":       "Blue",
@@ -45,9 +56,9 @@ var lookCopy = i18n.Catalog{
 		"web.settings.look.back.done":     "CashFlux looks as it did at first",
 
 		"web.settings.colours":                "Colours of pages and texts",
-		"web.settings.colours.ours":           "The ones of CashFlux",
+		"web.settings.colours.ours":           "The ones of the theme",
 		"web.settings.colours.own":            "Your own",
-		"web.settings.colours.back":           "Use the ones of CashFlux",
+		"web.settings.colours.back":           "Use the ones of the theme",
 		"web.settings.colours.save":           "Save colours",
 		"web.settings.colours.saved":          "Colours saved",
 		"web.settings.colours.light":          "When it is light",

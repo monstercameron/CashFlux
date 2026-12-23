@@ -41,6 +41,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/reports"
 	"github.com/monstercameron/CashFlux/internal/kernel/rules"
+	"github.com/monstercameron/CashFlux/internal/kernel/search"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/kernel/setup"
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
@@ -92,6 +93,7 @@ type Host struct {
 	Recurring     recurring.API
 	Reports       reports.API
 	Rules         rules.API
+	Search        search.API
 	Settings      settings.API
 	Setup         setup.API
 	Studio        studio.API
@@ -188,6 +190,7 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		Recurring:     recurring.New(k),
 		Reports:       reports.New(k),
 		Rules:         rules.New(k),
+		Search:        search.New(k),
 		Settings:      settings.NewWithHost(k, options.Settings),
 		Setup:         setup.New(k, sampleHousehold),
 		Studio:        studio.New(k, studioDeeds(k)),

@@ -249,7 +249,7 @@ func TestAddresses(t *testing.T) {
 		"/transactions?category=travel&account=savings&months=all":   {"No transaction fits these filters", "Clear filters"},
 		"/transactions?q=lakeside":                                   {"Search all dates (1)"},
 		"/transactions?by=category":                                  {"Eating out", "−$11.50"},
-		"/transactions?by=amount":                                    {"Largest first", "Sunday"},
+		"/transactions?by=amount":                                    {"Most spent first", "Sunday"},
 		"/transactions?view=calendar":                                {"Choose a day to see what is on it"},
 		"/transactions?view=calendar&day=2026-12-22":                 {"Corner Market"},
 		"/transactions?review=waiting":                               {"3 transactions of any date need a look.", "Suggestions we are sure of", "Groceries, because you filed it there 6 times", "One at a time"},

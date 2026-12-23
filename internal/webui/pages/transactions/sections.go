@@ -67,7 +67,7 @@ func (p *ledger) otherSide(ctx context.Context, d transactions.Details) h.Node {
 	other := *d.OtherSide
 	return plainRows(ctx, "sec.other", []design.Row{{
 		ID: other.ID, Title: other.Account, Href: p.addressWith(panel{openVerb, other.ID}), Signed: true,
-		Total: &kernel.Total{Amount: other.Amount}, Facts: []design.Fact{{Text: capital(design.Day(ctx, other.Day, d.Today))}},
+		Total: &kernel.Total{Amount: other.Amount}, Facts: []design.Fact{{Text: capital(design.DayAlone(ctx, other.Day, d.Today))}},
 	}})
 }
 

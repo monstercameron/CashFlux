@@ -59,7 +59,7 @@ func (p *page) accountBar(ctx context.Context, can buttons, now rx.Getter[accoun
 	var items []func(context.Context) h.Node
 	add := func(action widgets.Action, variant kit.Variant) {
 		items = append(items, func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: action.ID + "-account"}, Label: action.Label, Href: action.Href, OnClick: action.OnClick, Variant: variant})
+			return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: action.ID + "-account"}, Label: action.Label, Href: action.Href, OnClick: action.OnClick, Variant: variant})
 		})
 	}
 	if can.edit && can.checks {
@@ -70,7 +70,7 @@ func (p *page) accountBar(ctx context.Context, can buttons, now rx.Getter[accoun
 	}
 	if can.edit {
 		items = append(items, func(ctx context.Context) h.Node {
-			return widgets.Menu(ctx, widgets.MenuOpts{Label: kit.Msg("web.more"), Items: p.accountMenu(ctx, can, now), Variant: kit.Ghost})
+			return design.Menu(ctx, widgets.MenuOpts{Label: kit.Msg("web.more"), Items: p.accountMenu(ctx, can, now), Variant: kit.Ghost})
 		})
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: items})

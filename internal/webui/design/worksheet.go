@@ -138,7 +138,7 @@ func keeping[T any](ctx context.Context, o WorksheetOpts[T], model *validate.Typ
 	}
 	return h.If(differs, func(ctx context.Context) h.Node {
 		return h.Div(filterRowStyle.Sheet(),
-			kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "sheet-save"}, Label: o.SaveLabel, Busy: command.IsBusy, OnClick: save}),
-			kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "sheet-back", Disabled: command.IsBusy}, Label: kit.Msg("web.sheet.back"), Variant: kit.Ghost, OnClick: again}))
+			Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "sheet-save"}, Label: o.SaveLabel, Busy: command.IsBusy, OnClick: save}),
+			Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "sheet-back", Disabled: command.IsBusy}, Label: kit.Msg("web.sheet.back"), Variant: kit.Ghost, OnClick: again}))
 	})
 }

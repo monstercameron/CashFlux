@@ -43,6 +43,8 @@ type motions struct {
 	// visit is the stay on the page that is shown now. It is kept here and not in the context of the
 	// page, because content that is built later gets the context of the place it is put in.
 	visit guarded[*visit]
+	// turning is the page that is on its way.
+	turning turning
 	// saved is the record that was saved last, to be marked in pencil.
 	saved *rx.Signal[saving]
 
@@ -57,10 +59,11 @@ type motions struct {
 var motionsKey = rx.NewKey[*motions]()
 
 // withMotions prepares motion for everything below ctx.
-func withMotions(ctx context.Context) context.Context {
+func withMotions(ctx context.Context) (context.Context, *motions) {
 	m := &motions{still: anim.MotionPreference(ctx), frames: graphics.NewFrameScheduler(), saved: rx.New(saving{}), app: ctx, known: map[string]string{}, places: map[string]*keptPlace{}}
+	m.turning.to = rx.New("")
 	rx.OnCleanup(ctx, m.frames.Close)
-	return rx.Provide(ctx, motionsKey, m)
+	return rx.Provide(ctx, motionsKey, m), m
 }
 
 // visit is one stay on a page.
@@ -77,6 +80,7 @@ type visit struct {
 // arrive starts a visit. Page calls it before it draws anything.
 func arrive(ctx context.Context) {
 	if m, ok := rx.Use(ctx, motionsKey); ok {
+		m.watchTurns(ctx)
 		rc := router.From(ctx)
 		path, how, last := rc.Location(rx.Untracked()).Path, rc.Arrival(), m.visit.get()
 		opened := how == router.ArrivedFirst || how == router.ArrivedByLink

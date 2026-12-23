@@ -196,11 +196,11 @@ func outcome(ctx context.Context, stop debt.Stop) design.Sentence {
 func (p *plan) keep(page rx.Getter[debt.Page]) h.Node {
 	return h.If(func(t *rx.Track) bool { return page(t).Trying }, func(ctx context.Context) h.Node {
 		items := []func(context.Context) h.Node{func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "back"}, Label: kit.Msg("web.debt.back"), Variant: kit.Ghost, OnClick: p.goBack})
+			return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "back"}, Label: kit.Msg("web.debt.back"), Variant: kit.Ghost, OnClick: p.goBack})
 		}}
 		if page(rx.Untracked()).CanEdit {
 			items = append([]func(context.Context) h.Node{func(ctx context.Context) h.Node {
-				return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "keep"}, Label: kit.Msg("web.debt.keep"), Busy: p.do.IsBusy, OnClick: p.save})
+				return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "keep"}, Label: kit.Msg("web.debt.keep"), Busy: p.do.IsBusy, OnClick: p.save})
 			}}, items...)
 		}
 		return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Items: items})
