@@ -68,13 +68,17 @@ func lines(now facts) []line {
 	// Strong, so that it stands out from "Not included" at a glance.
 	included := words(true, kit.Msg("web.plans.included"))
 	both := func(id string) line { return line{id, kit.Msg("web.plans." + id), included, included} }
-	out := []line{
-		{"price", kit.Msg("web.plans.price"), words(true, price("web.plans.price.free", money.Zero(offer.Year.Currency))),
-			// Both prices look the same: the dearer way to pay is no small print.
-			words(true, price("web.plans.price.year", offer.Year), price("web.plans.price.month", offer.Month))},
-		{"available", kit.Msg("web.plans.available"), words(false, kit.Msg("web.plans.available.now")), words(false, kit.Msg("web.plans.cloud.closed"))},
-		both("budgets"), both("planning"),
+	cost := words(false, kit.Msg("web.plans.cloud.closed"))
+	if now.plan.CanSubscribe {
+		// Both prices look the same: the dearer way to pay is no small print.
+		cost = words(true, price("web.plans.price.year", offer.Year), price("web.plans.price.month", offer.Month))
 	}
+	var out []line
+	// Whoever has Cloud does not read that nobody can get it.
+	if now.plan.CanSubscribe || !now.onCloud() {
+		out = append(out, line{"price", kit.Msg("web.plans.price"), words(true, price("web.plans.price.free", money.Zero(offer.Year.Currency))), cost})
+	}
+	out = append(out, both("budgets"), both("planning"))
 	if now.ai {
 		out = append(out, both("ai"))
 	}

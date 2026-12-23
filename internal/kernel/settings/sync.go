@@ -99,6 +99,12 @@ type Plan struct {
 	// that failed, so that the rest may be out of date.
 	Checked   time.Time
 	Reachable bool
+	// CanSubscribe means that the server this device is connected to says that somebody can pay on it:
+	// its version answer has billingEnabled and names a payment provider. It is false in every other
+	// case: no server, billing off, not asked, or no answer to the last question. Only when it is true
+	// may a page name a price of Cloud, a trial or a way to subscribe. It says nothing about State:
+	// whoever has a subscription keeps it.
+	CanSubscribe bool
 }
 
 // PlanState is where a subscription stands.

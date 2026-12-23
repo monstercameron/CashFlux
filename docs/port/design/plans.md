@@ -14,10 +14,10 @@ One sentence with one figure, and what else has to be said below it. Who has whi
 
 | State | Sentence | Below it |
 |---|---|---|
-| None, or nobody knows about plans | CashFlux costs **$0** on this device, forever. | Cloud is not available yet. |
-| `PlanEnded` | the same | Your Cloud subscription has ended. Your data is still on this device. Cloud is not available yet. |
-| `PlanOwnServer` | the same | You sync with your own server, so there is nothing to pay. Cloud is not available yet. |
-| `PlanUnknown`, or the question failed | the same | Your own plan could not be checked. Cloud is not available yet. |
+| None, or nobody knows about plans | CashFlux costs **$0** on this device, forever. | CashFlux Cloud is not open for subscriptions yet. |
+| `PlanEnded` | the same | Your Cloud subscription has ended. Your data is still on this device. CashFlux Cloud is not open for subscriptions yet. |
+| `PlanOwnServer` | the same | You sync with your own server, so there is nothing to pay. CashFlux Cloud is not open for subscriptions yet. |
+| `PlanUnknown`, or the question failed | the same | Your own plan could not be checked. CashFlux Cloud is not open for subscriptions yet. |
 | `PlanTrial` | You are trying Cloud until **Mar 3**. | |
 | `PlanPaid` | You have Cloud, paid until **Mar 3**. | |
 | the same, cancelled | You have Cloud until **Mar 3**. | After that you are back on the free plan. |
@@ -25,7 +25,7 @@ One sentence with one figure, and what else has to be said below it. Who has whi
 
 Without a day the shorter "You are trying Cloud." and "You have Cloud." stand there. An old answer adds "Checked Dec 20. The server cannot be reached right now." Late has no button: there is no place in the app to update a payment (#639).
 
-**The line about Cloud** is one message, `web.plans.cloud.closed`, in the answer and in the comparison. Its final wording is the owner's decision, and one line to change.
+**The line about Cloud** is one message, `web.plans.cloud.closed`, in the answer and in the comparison. It stands there until `Plan.CanSubscribe`, which the kernel sets when the connected server says that checkout is possible. No server, billing off or no answer count as no. Then the prices come by themselves (the owner's decision of Dec 23, #638 to #640).
 
 ## 3. Layout
 
@@ -33,15 +33,15 @@ Without a day the shorter "You are trying Cloud." and "You have Cloud." stand th
 360                                      1280
 Plans                                    Plans
 CashFlux costs $0 on this                CashFlux costs $0 on this device, forever.
-device, forever.                         Cloud is not available yet.
-Cloud is not available yet.              ┌─────────────┬──────────────┬──────────────────────┐
-┌ Free ────────────────────┐             │ Compare     │ Free         │ Cloud add-on          │
-│ Price       $0, forever  │             │ Price       │ $0, forever  │ $34.99/year           │
-│ Available   Now          │             │             │              │ or $3.99/month, …     │
-│ …                        │             │ Available   │ Now          │ Cloud is not availa…  │
-└──────────────────────────┘             │ Full budge… │ Included     │ Included              │
-┌ Cloud add-on ────────────┐             │ …           │              │                       │
-│ Price       $34.99/year …│             └─────────────┴──────────────┴──────────────────────┘
+device, forever.                         CashFlux Cloud is not open for subscriptions yet.
+CashFlux Cloud is not open for           ┌─────────────┬──────────────┬──────────────────────┐
+subscriptions yet.                       │ Compare     │ Free         │ Cloud add-on         │
+┌ Free ────────────────────┐             │ Price       │ $0, forever  │ CashFlux Cloud is    │
+│ Price       $0, forever  │             │             │              │ not open for …       │
+│ …                        │             │ Full budge… │ Included     │ Included             │
+└──────────────────────────┘             │ …           │              │                      │
+┌ Cloud add-on ────────────┐             └─────────────┴──────────────┴──────────────────────┘
+│ Price       CashFlux …   │
 └──────────────────────────┘
 ```
 
@@ -60,8 +60,7 @@ A table from 48 rem, two cards below that. Both are drawn from the same lines, s
 
 | Line | Free | Cloud | Shown |
 |---|---|---|---|
-| Price | $0, forever | $34.99/year or $3.99/month, billed monthly | always |
-| Available | Now | Cloud is not available yet. | always |
+| Price | $0, forever | $34.99/year or $3.99/month, billed monthly, when `Plan.CanSubscribe`; otherwise CashFlux Cloud is not open for subscriptions yet. | always, but not for somebody who has Cloud while nobody can subscribe |
 | Full budgeting, goals, and reports | Included | Included | always |
 | Planning, debt payoff, and insights | Included | Included | always |
 | AI with your own OpenAI key | Included | Included | when `Service.CanReach` |
@@ -101,6 +100,5 @@ A table from 48 rem, two cards below that. Both are drawn from the same lines, s
 `web.plans.*` in [copy.go](../../../internal/webui/pages/plans/copy.go). A test fails when a message is not on the page in any state, and when the page promises a trial, a backup, bundled AI, cancelling anytime or end-to-end encryption.
 
 ## 9. Missing
-- **The owner's decision**: the final wording about Cloud, and whether its prices should stand here before it can be bought.
 - **Before Cloud is on sale**: #636, #637, #638, #639 and #640. The checkout and the server should read `internal/cloudoffer` too. Then the page gets a button for subscribing, and a late payment a way to settle it.
 - **AI and sync** in the new app. Their lines, and the way to one's own server, appear by themselves once the settings area can do them.

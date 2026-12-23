@@ -31,7 +31,7 @@ const step = async (name, options, does) => {
   page.on("pageerror", (e) => errors.push(e.message));
   try {
     await page.goto(url + "/plans", { timeout: 120000 });
-    await page.locator("main").getByText("$34.99/year").first().waitFor({ timeout: 120000 });
+    await page.locator("main").getByText("Full budgeting, goals, and reports").first().waitFor({ timeout: 120000 });
     await page.waitForTimeout(1200);
     await does(page);
     if (errors.length) throw new Error(`the console says ${errors[0]}`);
@@ -64,9 +64,11 @@ const twice = (page) => page.evaluate(() => { document.documentElement.style.fon
 
 // clear is what a visitor has to see before scrolling: what is free, and that Cloud cannot be bought.
 const clear = async (page) => {
+  const price = (await page.locator("main").innerText()).match(/\$(?:34|3)\.\d\d|trial|subscribe\b/i);
+  if (price) throw new Error(`the page offers "${price[0]}", and nobody can subscribe`);
   // On a desk the bar of a phone is there, but takes no room.
   const bar = await page.evaluate(() => { const bar = document.querySelector("[data-bottom-bar]")?.getBoundingClientRect(); return bar?.height ? bar.top : innerHeight; });
-  for (const text of ["$0, forever", "Cloud is not available yet."]) {
+  for (const text of ["$0, forever", "CashFlux Cloud is not open for subscriptions yet."]) {
     const box = await page.locator("main").getByText(text).first().boundingBox();
     if (!box || box.y + box.height > bar) throw new Error(`"${text}" is not to be seen without scrolling`);
   }

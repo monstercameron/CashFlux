@@ -5,8 +5,10 @@
 package plans_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -49,6 +51,9 @@ var (
 	notHere = &kernel.InvalidError{Problems: []kernel.Problem{{Code: settings.ProblemNotHere}}}
 )
 
+// closed stands where the prices of Cloud would be.
+const closed = "CashFlux Cloud is not open for subscriptions yet."
+
 // open shows the page once the comparison is there: as a table, or as cards on a phone.
 func open(t *testing.T, api settings.API, phone bool) *webuitest.Screen {
 	t.Helper()
@@ -58,7 +63,7 @@ func open(t *testing.T, api settings.API, phone bool) *webuitest.Screen {
 	s := webuitest.New(t).Open(t, "/plans", "/plans", func(ctx context.Context, rc *router.Context) h.Node {
 		return build(observers.WithMocks(ctx, window), rc)
 	}, plans.Copy)
-	s.WaitFor("the comparison", func() bool { return strings.Contains(s.Text(), "$34.99/year") })
+	s.WaitFor("the comparison", func() bool { return strings.Contains(s.Text(), "Full budgeting, goals, and reports") })
 	return s
 }
 
@@ -80,16 +85,16 @@ func silent(t *testing.T, s *webuitest.Screen, texts ...string) {
 	}
 }
 
-// Without the settings area the page still says what is free and what Cloud will cost, and nothing
-// that this version of the app cannot do.
+// Without the settings area the page still says what is free, and nothing that this version of the
+// app cannot do.
 func TestWithoutTheKernel(t *testing.T) {
 	for _, phone := range []bool{false, true} {
 		s := open(t, nil, phone)
 		if s.Title() != "Plans" {
 			t.Errorf("title %q", s.Title())
 		}
-		says(t, s, "CashFlux costs $0 on this device, forever.", "Cloud is not available yet.", "$0, forever", "$34.99/year", "or $3.99/month, billed monthly")
-		silent(t, s, "your plan", "OpenAI", "self-host", "a server of your own")
+		says(t, s, "CashFlux costs $0 on this device, forever.", closed, "$0, forever")
+		silent(t, s, "$34.99", "$3.99", "your plan", "OpenAI", "self-host", "a server of your own")
 		if links := s.QueryAll("main a, button"); len(links) > 0 {
 			t.Errorf("%d ways lead somewhere, but there is nothing to set up", len(links))
 		}
@@ -98,11 +103,11 @@ func TestWithoutTheKernel(t *testing.T) {
 
 func TestTableOrCards(t *testing.T) {
 	wide := open(t, area{}, false)
-	if tables, heads := len(wide.QueryAll("table")), len(wide.QueryAll("th[scope=row]")); tables != 1 || heads != 8 {
+	if tables, heads := len(wide.QueryAll("table")), len(wide.QueryAll("th[scope=row]")); tables != 1 || heads != 7 {
 		t.Errorf("%d tables with %d named lines", tables, heads)
 	}
 	phone := open(t, area{}, true)
-	if tables, terms := len(phone.QueryAll("table")), len(phone.QueryAll("dt")); tables != 0 || terms != 16 {
+	if tables, terms := len(phone.QueryAll("table")), len(phone.QueryAll("dt")); tables != 0 || terms != 14 {
 		t.Errorf("a phone has %d tables and %d lines on its cards", tables, terms)
 	}
 }
@@ -127,7 +132,7 @@ func TestOwnPlan(t *testing.T) {
 	ends.Ends = true
 	undated.Until = time.Time{}
 	old.Reachable, old.Checked = false, today
-	const free, cloud, closed = "Free, your plan", "Cloud, your plan", "Cloud is not available yet."
+	const free, cloud = "Free, your plan", "Cloud, your plan"
 	for name, c := range map[string]struct {
 		area  area
 		yours string
@@ -165,6 +170,38 @@ func TestOwnPlan(t *testing.T) {
 	}
 }
 
+// A price stands on the page only when the kernel says that somebody can subscribe, whatever plan the
+// person has. Whoever has Cloud reads about that and not that it is closed.
+func TestPricesOnlyWhenSomebodyCanSubscribe(t *testing.T) {
+	prices := []string{"$34.99/year", "or $3.99/month, billed monthly"}
+	for _, state := range []settings.PlanState{settings.PlanNone, settings.PlanTrial, settings.PlanPaid, settings.PlanLate, settings.PlanEnded, settings.PlanOwnServer, settings.PlanUnknown} {
+		for _, can := range []bool{false, true} {
+			for _, phone := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s, can subscribe %v, phone %v", cmp.Or(string(state), "none"), can, phone), func(t *testing.T) {
+					s := open(t, area{plan: settings.Plan{State: state, Today: today, Until: until, Reachable: true, CanSubscribe: can}}, phone)
+					has := state == settings.PlanTrial || state == settings.PlanPaid || state == settings.PlanLate
+					if can {
+						says(t, s, prices...)
+					} else {
+						silent(t, s, prices...)
+					}
+					if got := strings.Contains(s.Text(), closed); got != (!can && !has) {
+						t.Errorf("the page says that Cloud is closed: %v", got)
+					}
+					if got := strings.Contains(s.Text(), "Cloud, your plan"); got != has {
+						t.Errorf("the page names Cloud as the person's plan: %v", got)
+					}
+					for _, cell := range append(s.QueryAll("td"), s.QueryAll("dd")...) {
+						if strings.TrimSpace(cell.Text()) == "" {
+							t.Error("the comparison has an empty place")
+						}
+					}
+				})
+			}
+		}
+	}
+}
+
 // Until #636 to #640 are settled Cloud cannot be bought, has no trial and does less than the old
 // page said.
 func TestPromisesOnlyWhatIsThere(t *testing.T) {
@@ -192,6 +229,7 @@ func TestEveryMessageIsShown(t *testing.T) {
 		see(area{plan: settings.Plan{State: state, Today: today}})
 	}
 	see(area{plan: settings.Plan{State: settings.PlanPaid, Today: today, Until: until, Ends: true}})
+	see(area{plan: settings.Plan{Today: today, CanSubscribe: true}})
 	values := regexp.MustCompile(`\{[^}]*\}`)
 	for key, message := range plans.Copy.Messages {
 		for _, part := range values.Split(message, -1) {
