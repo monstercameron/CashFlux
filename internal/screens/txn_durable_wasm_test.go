@@ -47,6 +47,44 @@ func TestSOLP2EditAcknowledgesOnlyDurableCompletion(t *testing.T) {
 	}
 }
 
+func TestEditReportsSavingStateUntilDurableCompletion(t *testing.T) {
+	a := sol1EditApp(t)
+	old := appstate.Default
+	appstate.Default = a
+	t.Cleanup(func() { appstate.Default = old })
+	var complete func(appstate.DurableResult)
+	var revision uint64
+	a.SetDurableWriter(func(r uint64, done func(appstate.DurableResult)) { revision = r; complete = done })
+	saving := false
+	f := render.New(t)
+	defer f.Cleanup()
+	f.Render(ui.CreateElement(TransactionEditForm, TransactionEditFormProps{
+		App:            a,
+		TxnID:          "sol1-record",
+		OnSavingChange: func(v bool) { saving = v },
+	}))
+	if saving {
+		t.Fatal("fresh edit form reported saving before submit")
+	}
+	f.ByID("txn-edit-amount").Input("8.50")
+	f.ByID("txn-edit-form").Submit()
+	if !saving || complete == nil {
+		t.Fatal("submit did not report saving synchronously while durable commit is pending")
+	}
+	complete(appstate.DurableResult{Revision: revision, Err: errors.New("quota exhausted")})
+	if saving {
+		t.Fatal("failed save left saving state set")
+	}
+	f.ByID("txn-edit-form").Submit()
+	if !saving {
+		t.Fatal("retry submit did not report saving")
+	}
+	complete(appstate.DurableResult{Revision: revision})
+	if saving {
+		t.Fatal("completed save left saving state set")
+	}
+}
+
 func TestSOLP2UnmountedEditDoesNotCloseAnotherEditor(t *testing.T) {
 	a := sol1EditApp(t)
 	old := appstate.Default

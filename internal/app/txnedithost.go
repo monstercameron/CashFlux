@@ -63,15 +63,28 @@ func TxnEditHost() uic.Node {
 		return nil
 	}, openKey)
 	dirtyRef := uic.UseRef(false)
+	savingRef := uic.UseRef(false)
+	savingState := uic.UseState(false)
 	uic.UseEffect(func() func() {
 		dirtyRef.Set(false)
+		savingRef.Set(false)
+		savingState.Set(false)
 		return nil
 	}, id)
+	setSaving := func(v bool) {
+		savingRef.Set(v)
+		savingState.Set(v)
+	}
 	close := func() {
 		dirtyRef.Set(false)
+		savingRef.Set(false)
+		savingState.Set(false)
 		uistate.SetTxnEdit("")
 	}
 	guardedClose := func() {
+		if savingRef.Get() {
+			return
+		}
 		if !dirtyRef.Get() {
 			close()
 			return
@@ -82,16 +95,18 @@ func TxnEditHost() uic.Node {
 			}
 		})
 	}
+	saving := savingState.Get()
 	return uic.CreateElement(txnEditOverlay, txnEditOverlayProps{
 		Open:    id != "",
-		Body:    uic.CreateElement(screens.TransactionEditForm, screens.TransactionEditFormProps{TxnID: id, OnDone: close, OnDirtyChange: func(v bool) { dirtyRef.Set(v) }}),
-		Delete:  uic.CreateElement(screens.TxnEditDeleteFooter, screens.TransactionEditFormProps{TxnID: id, OnDone: close}),
+		Saving:  saving,
+		Body:    uic.CreateElement(screens.TransactionEditForm, screens.TransactionEditFormProps{TxnID: id, OnDone: close, OnDirtyChange: func(v bool) { dirtyRef.Set(v) }, OnSavingChange: setSaving, Saving: saving}),
+		Delete:  uic.CreateElement(screens.TxnEditDeleteFooter, screens.TransactionEditFormProps{TxnID: id, OnDone: close, OnSavingChange: setSaving, Saving: saving}),
 		OnClose: guardedClose,
 	})
 }
 
 type txnEditOverlayProps struct {
-	Open         bool
+	Open, Saving bool
 	Body, Delete uic.Node
 	OnClose      func()
 }
@@ -115,8 +130,8 @@ func txnEditOverlay(props txnEditOverlayProps) uic.Node {
 			Div(css.Class("modal-scroll"), props.Body),
 			Div(css.Class("modal-foot"), props.Delete,
 				Div(css.Class("txn-form-footer-actions"),
-					Button(css.Class("btn"), Type("button"), Attr("data-testid", "txn-edit-cancel"), OnClick(cancel), uistate.T("action.cancel")),
-					Button(css.Class("btn btn-primary"), Type("submit"), Attr("form", "txn-edit-form"),
+					Button(css.Class("btn"), Type("button"), Disabled(props.Saving), Attr("data-testid", "txn-edit-cancel"), OnClick(cancel), uistate.T("action.cancel")),
+					Button(css.Class("btn btn-primary"), Type("submit"), Disabled(props.Saving), Attr("form", "txn-edit-form"),
 						Attr("data-testid", "txn-edit-save"), uistate.T("action.save")))),
 		),
 	})
