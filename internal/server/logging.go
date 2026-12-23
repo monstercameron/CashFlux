@@ -79,11 +79,15 @@ func LoggerFromContext(ctx context.Context) *slog.Logger {
 	return slog.Default()
 }
 
+// ContextWithLogScope attaches a fresh LogScope to ctx, copying any fields
+// already set on an enclosing scope so concurrent calls sharing a parent
+// context cannot race on or overwrite each other's scope.
 func ContextWithLogScope(ctx context.Context) context.Context {
-	if _, ok := ctx.Value(logScopeContextKey{}).(*LogScope); ok {
-		return ctx
+	var copied LogScope
+	if existing, ok := ctx.Value(logScopeContextKey{}).(*LogScope); ok && existing != nil {
+		copied = *existing
 	}
-	return context.WithValue(ctx, logScopeContextKey{}, &LogScope{})
+	return context.WithValue(ctx, logScopeContextKey{}, &copied)
 }
 
 func SetLogScope(ctx context.Context, scope LogScope) {
