@@ -31,7 +31,16 @@ import (
 )
 
 func main() {
-	var r release
+	r := flags(flag.CommandLine)
+	flag.Parse()
+	if err := r.write(); err != nil {
+		slog.Error("webrelease failed", "error", err)
+		os.Exit(1)
+	}
+}
+
+func flags(flag *flag.FlagSet) *release {
+	r := &release{}
 	flag.StringVar(&r.wasm, "wasm", "", "the built program")
 	flag.StringVar(&r.loader, "loader", "", "wasm_exec.js of the Go version that built it")
 	flag.StringVar(&r.id, "id", "", "the build id that the program was built with")
@@ -39,12 +48,8 @@ func main() {
 	flag.StringVar(&r.app, "app", "cmd/cashflux-web", "the folder of index.html, sw.js and the manifest")
 	flag.StringVar(&r.web, "web", "web", "the folder of the fonts and icons")
 	flag.IntVar(&r.schema, "schema", store.SchemaVersion, "the version of the format that this build saves")
-	flag.BoolVar(&r.whenClosed, "when-closed", false, "let this version take over without a question when no window is open")
-	flag.Parse()
-	if err := r.write(); err != nil {
-		slog.Error("webrelease failed", "error", err)
-		os.Exit(1)
-	}
+	flag.BoolVar(&r.whenClosed, "when-closed", true, "let this version take over without a question when no window is open")
+	return r
 }
 
 type release struct {

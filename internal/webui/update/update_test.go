@@ -183,6 +183,23 @@ func TestWhenANewVersionIsReady(t *testing.T) {
 	}
 }
 
+func TestAWindowThatSavesNothingIsNeverLoadedAgain(t *testing.T) {
+	b := newBrowser(t, "2")
+	b.stores(t, "1", true)
+	b.stores(t, "2", false)
+	w := b.open("1")
+	w.Save = nil
+	w.Look(b.ctx)
+	if w.Status(rx.Untracked()).Ready {
+		t.Error("it offers the new version")
+	}
+	w.Update(b.ctx)
+	w.held(t, update.HeldUnsaved, 0)
+	if b.chosen(t) != "cashflux-web-1" {
+		t.Errorf("windows get %q", b.chosen(t))
+	}
+}
+
 func TestAVersionThatWentBackIsNotOffered(t *testing.T) {
 	for _, why := range []string{"/bad", "/asked"} {
 		b := newBrowser(t, "2")
