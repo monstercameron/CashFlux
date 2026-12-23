@@ -110,6 +110,16 @@ func TestANewHousehold(t *testing.T) {
 	}
 }
 
+// The ids are not in the order in which the people were added.
+func TestPeopleAreInTheOrderTheyWereAdded(t *testing.T) {
+	f, area := open(t)
+	kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "r10", Name: "Third", Order: 3}, domain.Member{ID: "r9", Name: "Second", Order: 2}, domain.Member{ID: "z", Name: "First"})
+	want := []setup.Person{{ID: "z", Name: "First"}, {ID: "r9", Name: "Second"}, {ID: "r10", Name: "Third"}}
+	if page := read(t, area); !slices.Equal(page.People, want) {
+		t.Errorf("people = %+v, want %+v", page.People, want)
+	}
+}
+
 func TestStepsAreDoneWhereverTheyWereAnswered(t *testing.T) {
 	f, area := open(t)
 	kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "maya", Name: "Maya"}, domain.Member{ID: "tom", Name: "Tom"})

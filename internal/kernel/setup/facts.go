@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/mainmoney"
+	"github.com/monstercameron/CashFlux/internal/memberrole"
 	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/settings"
@@ -90,9 +91,11 @@ func read(r kernel.Reader) (facts, error) {
 	if f.recurring, err = kernelread.Recurring(r); err != nil {
 		return f, err
 	}
-	if f.members, err = kernel.List(r, kernel.Members); err != nil {
+	members, err := kernel.List(r, kernel.Members)
+	if err != nil {
 		return f, err
 	}
+	f.members = memberrole.Ordered(members)
 	planned, err := amountsInValues(r, f.settings.BaseCurrency)
 	f.fixed = planned || f.amounts()
 	return f, err
