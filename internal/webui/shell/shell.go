@@ -173,16 +173,19 @@ func bottomBar(ctx context.Context, look *design.Data[chosen], side *rx.Signal[b
 		{ID: "budgets", Label: kit.Msg("web.nav.budgets"), Leading: design.IconBudgets.Draw, Href: "/budgets"},
 		{ID: "more", Label: kit.Msg("web.more"), Leading: design.IconMore.Draw, Open: side.Get, OnClick: func() { side.Set(!side.Peek()) }},
 	}
-	type without struct{ transactions, budgets bool }
+	type without struct{ transactions, budgets, home bool }
 	hidden := func(t *rx.Track) without {
 		c, _ := look.Get(t)
-		return without{c.hides("transactions"), c.hides("budgets")}
+		return without{c.hides("transactions"), c.hides("budgets"), rc.Path(t) == "/"}
 	}
-	return h.Key(hidden, func(ctx context.Context, _ without) h.Node {
+	return h.Key(hidden, func(ctx context.Context, state without) h.Node {
 		c, _ := look.Get(rx.Untracked())
+		items := slices.Clone(places)
+		// GoWebFrameWidgets#321: BottomBar trims "/" to "", which matches every page on Werks v1.22.0+.
+		items[0].Command = !state.home
 		return widgets.BottomBar(ctx, widgets.BottomBarOpts{
 			Common: kit.Common{Attrs: []h.Item{h.Data("fits", "")}}, Label: kit.Msg("web.nav"),
-			Items: slices.DeleteFunc(slices.Clone(places), func(item widgets.BottomBarItem) bool { return c.hides(item.ID) }),
+			Items: slices.DeleteFunc(items, func(item widgets.BottomBarItem) bool { return c.hides(item.ID) }),
 		})
 	})
 }

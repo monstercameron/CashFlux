@@ -10,9 +10,12 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/testkit"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 func TestCloseOnMoveClosesShellOverlays(t *testing.T) {
@@ -49,5 +52,46 @@ func TestCloseOnMoveClosesShellOverlays(t *testing.T) {
 	env.Flush()
 	if news.open.Peek() {
 		t.Fatal("query navigation did not close bell popover")
+	}
+}
+
+func TestBottomBarMarksHomeOnlyOnHome(t *testing.T) {
+	mux := router.New()
+	mux.Handle("/{rest...}", func(ctx context.Context, _ *router.Context) h.Node {
+		return bottomBar(ctx, design.Read(ctx, func(context.Context) (chosen, error) { return chosen{}, nil }), rx.New(false))
+	}, router.KeepAlive())
+
+	ui := app.New(mux,
+		app.WithI18n(i18n.Config{DefaultLocale: "en", Supported: []string{"en"}, Bundle: design.Bundle(Copy)}),
+		app.WithSetup(func(ctx context.Context) context.Context {
+			return design.Provide(ctx, &design.Runtime{Commits: rx.New(uint64(0))})
+		}),
+	)
+	env := testkit.New(t, testkit.WithApp(ui), testkit.InitialURL("/"))
+	dom := env.MountApp()
+
+	homeCurrent := func() string {
+		for _, a := range dom.QueryAll("a") {
+			if href, _ := a.Attr("href"); href == "/" {
+				v, _ := a.Attr("aria-current")
+				return v
+			}
+		}
+		return ""
+	}
+	if got := homeCurrent(); got != "page" {
+		t.Fatalf("on /: Home aria-current=%q, want page", got)
+	}
+
+	dom.Router().Navigate("/accounts")
+	env.Flush()
+	if got := homeCurrent(); got != "" {
+		t.Fatalf("on /accounts: Home aria-current=%q, want empty", got)
+	}
+
+	dom.Router().Navigate("/")
+	env.Flush()
+	if got := homeCurrent(); got != "page" {
+		t.Fatalf("back on /: Home aria-current=%q, want page", got)
 	}
 }
