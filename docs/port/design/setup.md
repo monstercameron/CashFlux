@@ -121,7 +121,7 @@ A wide window adds the rail and nothing else. The column stays as wide as a form
 | New: bills | Without them Home says that the rent can be spent |
 | Setting `wizardDone` | Dropped, nothing reads it. `currencyConfirmed` keeps its key and meaning |
 
-**The steps here are questions, not a score.** The four first steps that count (account, transaction, budget, goal) have one definition, on Home and Help (#615). This page lists the open ones at its end and never says "3 of 5 done": currency, pay, bills and people are choices, and somebody who lives alone is not behind.
+**The steps here are questions, not a score.** The four first steps that count (account, transaction, budget, goal) have one definition, on Home and Help (#615). An account counts while it is not archived, here and there (#738); when every account is archived, Home and Help say so and offer to bring one back or to add one. This page lists the open ones at its end and never says "3 of 5 done": currency, pay, bills and people are choices, and somebody who lives alone is not behind.
 
 ## 7. Addresses and keys
 
