@@ -131,6 +131,17 @@ func (l *Lock) Undo(raw string) (string, error) {
 	return "", keep.ErrPasscode
 }
 
+// Open implements keep.Key.
+func (l *Lock) Open(closed []byte) ([]byte, error) {
+	l.mu.Lock()
+	passcode, locked := l.passcode, l.locked
+	l.mu.Unlock()
+	if passcode == "" && locked {
+		return nil, keep.ErrPasscode
+	}
+	return l.o.Cipher.Open(closed, passcode)
+}
+
 // Unlock implements settings.Gate.
 func (l *Lock) Unlock(ctx context.Context, passcode string) error {
 	l.turn.Lock()

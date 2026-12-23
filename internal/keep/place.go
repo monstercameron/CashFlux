@@ -73,6 +73,8 @@ type Place struct {
 	base *saved.Base
 	// others are the values besides the household as this window has read or written them last.
 	others map[string]string
+	// lost says that the record of the AI key was damaged when it was last read. A new one replaces it.
+	lost bool
 	// pending says that a change of the passcode is not finished.
 	pending bool
 }
@@ -503,6 +505,9 @@ func (p *Place) Get(name string) (string, error) {
 		return string(seen.Dataset), err
 	}
 	now, err := p.disk.Read(ctx, []string{name}, nil)
+	if name == saved.AIKey {
+		return p.aiKey(now, err)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -530,6 +535,9 @@ func (p *Place) Set(values map[string]string) error {
 			continue
 		}
 		write[name] = value
+		if name == saved.AIKey && p.lost {
+			continue
+		}
 		if known, read := p.others[name]; read || value != "" {
 			expected[name] = known // who deletes a value without having read it wants it gone, whatever it is
 		}
@@ -555,6 +563,7 @@ func (p *Place) Set(values map[string]string) error {
 	for name, value := range values {
 		if name != saved.DatasetKey {
 			p.others[name] = value
+			p.lost = p.lost && name != saved.AIKey
 		}
 	}
 	return nil

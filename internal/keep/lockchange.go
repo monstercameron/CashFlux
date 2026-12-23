@@ -23,6 +23,9 @@ type Key interface {
 	// Ready gets the record of the lock and returns ErrPasscode when the passcode has to be asked for
 	// before the household opens, although the storage is open. That is so after early versions.
 	Ready(lock string) error
+	// Open opens what was closed with the passcode by itself, and returns ErrPasscode while the passcode
+	// still has to be asked for.
+	Open(closed []byte) ([]byte, error)
 }
 
 // ErrPending means that a change of the passcode has begun and is not finished. Until it is, either

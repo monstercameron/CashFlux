@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"strings"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/applock"
@@ -25,6 +26,17 @@ type key struct {
 }
 
 func (k *key) Ready(string) error { return k.asks }
+
+func (k *key) Open(closed []byte) ([]byte, error) {
+	if k.asks != nil {
+		return nil, k.asks
+	}
+	plain, fits := strings.CutPrefix(string(closed), k.passcode+":")
+	if !fits {
+		return nil, errDamaged
+	}
+	return []byte(plain), nil
+}
 
 func (k *key) Set(_ context.Context, passcode string) error {
 	if k.fails != nil {
