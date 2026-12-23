@@ -35,17 +35,20 @@ const (
 type conflict[T any] struct {
 	o       EditorOpts[T]
 	open    *rx.Signal[bool]
-	differs *rx.Signal[[]difference[T]]
+	differs *rx.Signal[[]difference]
 	answer  chan version
 }
 
-// difference is a field that is not the same in the two versions.
-type difference[T any] struct {
-	mine, theirs widgets.FormField[T]
+// difference is a field that is not the same in the two versions. It does not carry the type of the
+// record: a table of its own for every form made the program half as large again.
+type difference struct {
+	name         string
+	label        kit.Text
+	mine, theirs func(context.Context) h.Node
 }
 
 func newConflict[T any](o EditorOpts[T]) *conflict[T] {
-	return &conflict[T]{o: o, open: rx.New(false), differs: rx.NewEqual[[]difference[T]](nil, nil), answer: make(chan version, 1)}
+	return &conflict[T]{o: o, open: rx.New(false), differs: rx.NewEqual[[]difference](nil, nil), answer: make(chan version, 1)}
 }
 
 // save saves the record. When somebody changed it meanwhile and that shows in the form, it asks
@@ -77,7 +80,7 @@ func (c *conflict[T]) save(ctx context.Context, record T) (kernel.Receipt, error
 // compare puts what the person's form says on top of the newest record. It returns the fields that
 // differ, and whether the other person changed one of them. Values are compared as the form
 // writes them.
-func (c *conflict[T]) compare(before, mine, theirs T) (merged T, differs []difference[T], seen bool) {
+func (c *conflict[T]) compare(before, mine, theirs T) (merged T, differs []difference, seen bool) {
 	model := validate.NewTypedFormEqual(context.Background(), theirs, c.o.Equal)
 	result := c.o.Fields(model)
 	was, my, their := c.draft(before), c.draft(mine), c.draft(theirs)
@@ -89,7 +92,9 @@ func (c *conflict[T]) compare(before, mine, theirs T) (merged T, differs []diffe
 		if text == their[i].Binding.Value.Peek() {
 			continue
 		}
-		differs = append(differs, difference[T]{mine: field, theirs: their[i]})
+		differs = append(differs, difference{name: field.Name, label: field.Label,
+			mine:   func(ctx context.Context) h.Node { return reading(ctx, field) },
+			theirs: func(ctx context.Context) h.Node { return reading(ctx, their[i]) }})
 		seen = seen || was[i].Binding.Value.Peek() != their[i].Binding.Value.Peek()
 	}
 	// Twice, because an amount is read in the currency of the record, which may be a later field.
@@ -108,7 +113,7 @@ func (c *conflict[T]) draft(record T) []widgets.FormField[T] {
 	return c.o.Fields(validate.NewTypedFormEqual(context.Background(), record, c.o.Equal))
 }
 
-func (c *conflict[T]) ask(ctx context.Context, differs []difference[T]) version {
+func (c *conflict[T]) ask(ctx context.Context, differs []difference) version {
 	select {
 	case <-c.answer: // left over from closing the last question
 	default:
@@ -136,7 +141,7 @@ func (c *conflict[T]) dialog(ctx context.Context) h.Node {
 	return widgets.Dialog(ctx, widgets.DialogOpts{Alert: true, SurfaceOpts: widgets.SurfaceOpts{
 		Common: kit.Common{ID: "conflict"}, Open: c.open, Dismissible: true,
 		Title: kit.Msg("web.conflict.title"), Text: kit.Msg("web.conflict.text"),
-		Body: func(ctx context.Context) h.Node { return c.table(ctx) },
+		Body: func(ctx context.Context) h.Node { return conflictTable(ctx, c.differs) },
 		Actions: []widgets.Action{
 			{ID: "theirs", Label: kit.Msg("web.conflict.useTheirs"), Variant: kit.Outline, OnClick: func() { c.decide(useTheirs) }},
 			{ID: "mine", Label: kit.Msg("web.conflict.useMine"), OnClick: func() { c.decide(useMine) }},
@@ -149,17 +154,15 @@ func (c *conflict[T]) dialog(ctx context.Context) h.Node {
 	}})
 }
 
-func (c *conflict[T]) table(ctx context.Context) h.Node {
-	read := func(side func(difference[T]) widgets.FormField[T]) func(context.Context, difference[T]) h.Node {
-		return func(ctx context.Context, d difference[T]) h.Node { return reading(ctx, side(d)) }
-	}
-	return widgets.Table(ctx, widgets.TableOpts[difference[T]]{
-		Common: kit.Common{AriaLabel: kit.Msg("web.conflict.title")}, Rows: c.differs, Stack: true,
-		Key: func(d difference[T]) string { return d.mine.Name },
-		Columns: []widgets.Column[difference[T]]{
-			{ID: "field", Title: kit.Msg("web.conflict.field"), RowHeader: true, Value: func(d difference[T]) string { return d.mine.Label.Resolve(ctx) }},
-			{ID: "mine", Title: kit.Msg("web.conflict.mine"), Cell: read(func(d difference[T]) widgets.FormField[T] { return d.mine })},
-			{ID: "theirs", Title: kit.Msg("web.conflict.theirs"), Cell: read(func(d difference[T]) widgets.FormField[T] { return d.theirs })},
+// conflictTable shows the fields that differ, one version beside the other.
+func conflictTable(ctx context.Context, differs *rx.Signal[[]difference]) h.Node {
+	return widgets.Table(ctx, widgets.TableOpts[difference]{
+		Common: kit.Common{AriaLabel: kit.Msg("web.conflict.title")}, Rows: differs, Stack: true,
+		Key: func(d difference) string { return d.name },
+		Columns: []widgets.Column[difference]{
+			{ID: "field", Title: kit.Msg("web.conflict.field"), RowHeader: true, Value: func(d difference) string { return d.label.Resolve(ctx) }},
+			{ID: "mine", Title: kit.Msg("web.conflict.mine"), Cell: func(ctx context.Context, d difference) h.Node { return d.mine(ctx) }},
+			{ID: "theirs", Title: kit.Msg("web.conflict.theirs"), Cell: func(ctx context.Context, d difference) h.Node { return d.theirs(ctx) }},
 		},
 	})
 }
