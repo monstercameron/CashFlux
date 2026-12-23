@@ -1,3 +1,21 @@
+## 2026-12-23 — Three tests that nobody had asked, and a limit nobody had set
+
+Workflows, documents of accounts and the example's four weeks of changes landed between three and a quarter
+past eight. All eleven packages of browser tests ran on the branch and are green. What we took from it:
+
+- One of last night's repairs changed what a goal asks for each month, and three browser tests still held the
+  old amounts. The repair had landed on green checks that do not run those tests. What changes a figure
+  of the app of today now waits for a browser run first.
+- The program that lands commits asked for a browser run only when the name of a test file said that it was
+  for the browser. Many files say it only in a line at their top. It reads that line now. Of 316 waiting
+  commits one was affected, and its tests were green.
+- A program that lists what waits had left out sixteen commits since the evening, because it knew some
+  packages of calculations and not all of them.
+- A train stopped because the tests of one package took more than ten minutes, a limit that Go sets when
+  nobody else does. No test hung: with the race detector on a busy machine they take that long.
+- Two commits were green, each by itself. Together, a test imported its own package in a circle. The second
+  had been checked before the first landed. The check of a third one showed it, before a train did.
+
 ## 2026-12-23 — A money question that a test asked
 
 About fifty commits landed between midnight and three. Files and Assistant work on the kernel, the new app

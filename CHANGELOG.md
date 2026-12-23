@@ -7,6 +7,14 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Accounts keeps documents such as a contract with the account, and a to-do comes 30 days before one runs out.
+- Several files can be attached to one record at once, and one undo takes them all off again.
+- Workflows can be tried before they run, and a try says exactly what a run would do. When one step of a run cannot be done, none of it is.
+- Studio opens with the finished tiles as they look on their boards.
+- Net worth says how it ran over the time that is shown, and names the day on which it turned.
+- Assistant names the largest payment, the latest ones and the health score on the device.
+- The files that Reports writes have the earlier amounts beside each amount.
+- Activity of the example household shows four weeks of changes.
 - Assistant answers on the device first, from the same figures as the pages. What only the AI service can answer is sent after asking each time, with what goes along and the most it can cost. It can propose changes, and a person chooses which of them are made.
 - Reports shows where the money that was kept went: paid off debts, saved and invested, into property, or left in the accounts.
 - Files says how many files nothing uses and how much room they take, and names every place that uses a file before it is deleted. One undo brings the file and its places back.
@@ -131,6 +139,14 @@ and every commit updates this file under `Unreleased`.
 - Optimized Transactions search, filter, and sort hot paths (`internal/txnfilter/txnfilter.go`, `internal/txnfilter/count_and_fold_test.go`, `internal/screens/txn_countline.go`): added allocation-free `txnfilter.CountWithLabels` for `Search all dates (N)` counts (662 B/op vs 1.5 MB/op over 3,295 rows), zero-allocation ASCII case-insensitive substring/prefix/sort folding (`containsLower`, `hasPrefixLower`, `compareFoldASCII`) with full Unicode fallback, precomputed exclusive upper date bounds (`toExclusive`), and bounded initial result capacity for filtered queries (6.5× lower allocation on search/filter).
 
 ### Fixed
+- What can be spent leaves out planned transfers in tiles, formulas and conditions too, as on Home.
+- A pause of a goal or a budget ends with the chosen day, wherever somebody is.
+- A payment stops being marked as dearer a year after its price rose.
+- A workflow that somebody took back does not come again at the next start, and one that waits for a bill starts also when the bill books itself.
+- A payment that the assistant added says so, and names who agreed to it. Monthly transfers that the app makes are not shown as done by a person.
+- Exchange rates come back to the last digit after the main currency was changed and changed back. A rate keeps the day it is from, and a removed one can be brought back.
+- What was changed without a network reaches the other devices once the sign-in is confirmed.
+- Alerts are looked for also on a day that begins without a midnight.
 - What weekly budgets have saved stays when Setup changes the first day of the week.
 - A bill without a name in a loaded file is called "Payment without a name" and counts in every list and sum.
 - A refund on a card is not taken for a payment any more.

@@ -9,12 +9,12 @@ those that fail on `port/gowebframewerks` now, who repairs each one, and with wh
 - "Red on main too" explains a test and does not excuse it. A wrong amount still gets a repair.
 - A run that was ended because it took too long says nothing about the tests after the one that hung.
 
-**State:** December 23, 2026, 00:12. **No browser test is red.** All 11 packages ran to their end in
-[run 51245058199][all], on `1104668cf`: `app`, `screens`, `ui`, `uistate`, `store`, `localdb`, `atrest`,
+**State:** December 23, 2026, 08:26. **No browser test is red.** All 11 packages ran to their end in
+[run 51329496971][all], on `13df06c43`: `app`, `screens`, `ui`, `uistate`, `store`, `localdb`, `atrest`,
 `browserstore`, `ai`, `accountpicker` and `styles`. What `main` does was seen in
 [run 51183927222][screens] (`7eadd6e81`, v1.19.162).
 
-[all]: https://github.com/monstercameron/CashFlux/actions/runs/51245058199
+[all]: https://github.com/monstercameron/CashFlux/actions/runs/51329496971
 [screens]: https://github.com/monstercameron/CashFlux/actions/runs/51183927222
 
 ## Off the list
