@@ -70,6 +70,7 @@ func Frame(areas Areas) router.LayoutFunc {
 		who, own, look := newPerson(ctx, areas.Household), design.Read(ctx, areas.Pages.List), readLook(ctx, areas.Settings)
 		news, side := newBell(ctx, areas.Notifications), rx.New(false)
 		find := newFinder(ctx, areas.Search, own, look)
+		closeOnMove(ctx, rc, side, who, news, find)
 		// Settings changes it, under the look of the app.
 		mode := widgets.NewModeToggle(ctx, widgets.ModeToggleOpts{})
 		wide := observers.MatchMedia(ctx, "(min-width: "+ds.Value("--fw-bp-split")+")")
@@ -102,6 +103,30 @@ func Frame(areas Areas) router.LayoutFunc {
 			design.Messages(ctx),
 		))
 	}
+}
+
+// closeOnMove closes the shell's overlays whenever the address changes, as a full remount used to do.
+func closeOnMove(ctx context.Context, rc *router.Context, side *rx.Signal[bool], who *person, news *bell, find *finder) {
+	if rc == nil {
+		return
+	}
+	seen := false
+	var last router.Location
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		now := rc.Location(t)
+		if !seen {
+			seen, last = true, now
+			return
+		}
+		if now.Path == last.Path && now.RawQuery == last.RawQuery && now.Hash == last.Hash {
+			return
+		}
+		last = now
+		side.Set(false)
+		who.close()
+		news.open.Set(false)
+		find.open.Set(false)
+	})
 }
 
 // menuOf is the list of pages, beside the page or in the drawer. A group without pages is left out.
