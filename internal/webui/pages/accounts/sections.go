@@ -5,8 +5,10 @@ package accounts
 import (
 	"context"
 	"strconv"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -28,7 +30,7 @@ func (p *page) soon(ctx context.Context, now rx.Getter[accounts.Details]) h.Node
 				var out []design.Row
 				for i, coming := range now(t).Soon {
 					out = append(out, design.Row{ID: strconv.Itoa(i), Title: coming.Name, Total: &kernel.Total{Amount: coming.Amount}, Signed: true,
-						Facts: []design.Fact{{Text: design.Day(ctx, coming.Day, p.today())}}})
+						Facts: []design.Fact{p.dueFact(ctx, coming.Day)}})
 				}
 				return out
 			}})
@@ -37,6 +39,16 @@ func (p *page) soon(ctx context.Context, now rx.Getter[accounts.Details]) h.Node
 			return kit.Link(ctx, kit.LinkOpts{Label: kit.Msg("web.accounts.soon.all"), Href: pageOf("/recurring", accountKey, now(rx.Untracked()).AccountID)})
 		},
 	}})
+}
+
+// dueFact says when a payment is expected. The kernel keeps counting one that has not come, so a day
+// that is past is said to be late.
+func (p *page) dueFact(ctx context.Context, day time.Time) design.Fact {
+	text := design.Day(ctx, day, p.today())
+	if day.Before(p.today()) {
+		return design.Fact{Text: i18n.T(ctx, "web.accounts.soon.late", i18n.Str("day", text)), Tone: design.Bad}
+	}
+	return design.Fact{Text: text}
 }
 
 func (p *page) aside(ctx context.Context, now rx.Getter[accounts.Details]) h.Node {

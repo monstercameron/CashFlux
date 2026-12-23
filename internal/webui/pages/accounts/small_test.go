@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 )
@@ -79,6 +80,19 @@ func TestSpareMoney(t *testing.T) {
 	s.WaitFor("the suggestion to go", lacks(s, "Move $1,431.18"))
 	s.Press("button", "Remove rule")
 	s.WaitFor("the message", has(s, "Rule removed"))
+}
+
+func TestAPaymentThatHasNotComeIsLate(t *testing.T) {
+	app, api := household(t, checking())
+	kerneltest.Seed(t, app.Fixture, kernel.Recurring,
+		domain.Recurring{ID: "gym", Label: "Gym", Amount: usd(-50_00), Cadence: domain.CadenceMonthly, NextDue: day(3), AccountID: "checking"},
+		domain.Recurring{ID: "pay", Label: "Salary", Amount: usd(2_000_00), Cadence: domain.CadenceMonthly, NextDue: day(30), AccountID: "checking"})
+	s := open(t, app, api, "/accounts?open=checking")
+	s.WaitFor("the late payment", has(s, "Was due Mar 3"))
+	s.WaitFor("the next one", has(s, "Mar 30"))
+	if strings.Contains(s.Text(), "Was due Mar 30") {
+		t.Error("a payment that is still to come is said to be late")
+	}
 }
 
 func TestDetailsShowWhatIsFilledIn(t *testing.T) {
