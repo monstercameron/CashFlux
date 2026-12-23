@@ -128,3 +128,39 @@ func TestTheFirstReceiptBringsTheFilterForKinds(t *testing.T) {
 	s.Press("button", "Filters")
 	shows(s, "Kind of file")
 }
+
+func bankList(number, lines string) string {
+	return "<STMTTRNRS><STMTRS><CURDEF>USD<BANKACCTFROM><ACCTID>" + number + "</BANKACCTFROM><BANKTRANLIST>" + lines
+}
+
+const (
+	bankHead = "OFXHEADER:100\n\n<OFX><BANKMSGSRSV1>"
+	bankLine = "<STMTTRN><DTPOSTED>20260704<TRNAMT>-42.10<FITID>a<NAME>Corner Market</STMTTRN>"
+	bankEnd  = "</BANKTRANLIST></STMTRS></STMTTRNRS>"
+)
+
+func TestAFileThatEndsTooEarlyIsAskedAbout(t *testing.T) {
+	f := household(t)
+	area := documents.New(f.Kernel)
+	if _, err := area.Read(t.Context(), "cut", documents.File{Name: "July.ofx", Data: []byte(bankHead + bankList("1", bankLine)), AccountID: "checking"}); err != nil {
+		t.Fatal(err)
+	}
+	s := f.Open(t, "/documents", "/documents?review=cut", page.Page(area), page.Copy)
+	shows(s, "This file ends too early. It says nothing after Jul 4, so newer payments may be missing.", "Next question")
+	hides(s, "Add 1 transaction")
+	s.Press("button", "Go on with what is there")
+	shows(s, "Add 1 transaction")
+	s.Press("button", "Add 1 transaction")
+	shows(s, "1 transaction added")
+	if got := booked(t, f); got != 2 {
+		t.Errorf("%d transactions, not 2", got)
+	}
+}
+
+func TestAFileWithTwoAccountsSaysSo(t *testing.T) {
+	f := household(t)
+	s := f.Open(t, "/documents", "/documents?open=new", page.Page(documents.New(f.Kernel)), page.Copy)
+	s.Fill("Lines from your bank, a receipt or an order", bankHead+bankList("1", bankLine)+bankEnd+bankList("2", bankLine)+bankEnd+"</BANKMSGSRSV1></OFX>")
+	s.Press("button", "Read this text")
+	shows(s, "This file has 1 more account. It waits in the list of imports.")
+}

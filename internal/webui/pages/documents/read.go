@@ -4,6 +4,7 @@ package documents
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"time"
 
@@ -54,7 +55,8 @@ func (r *review) settings(ctx context.Context, open bool) h.Node {
 	if len(now.Columns) > 0 && (now.ColumnsOpen || !open) {
 		items = append(items, r.columns)
 	}
-	if !open && now.Account != "" {
+	remembered := func(q documents.Question) bool { return q.Kind != documents.QuestionEnd }
+	if !open && now.Account != "" && (len(now.Columns) > 0 || slices.ContainsFunc(now.Questions, remembered)) {
 		items = append(items, func(ctx context.Context) h.Node {
 			return h.P(kit.Msg("web.documents.read.kept", i18n.Str("account", now.Account)).Node(ctx))
 		})
@@ -63,6 +65,9 @@ func (r *review) settings(ctx context.Context, open bool) h.Node {
 }
 
 func (r *review) question(ctx context.Context, now documents.Review, question documents.Question) h.Node {
+	if question.Kind == documents.QuestionEnd {
+		return r.ending(ctx)
+	}
 	chosen := rx.New(question.Chosen)
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		for _, newest := range r.now(t).Questions {
@@ -88,6 +93,40 @@ func (r *review) question(ctx context.Context, now documents.Review, question do
 	return stack(ctx, widgets.GapXS, func(ctx context.Context) h.Node { return h.P(label.Node(ctx)) }, func(ctx context.Context) h.Node {
 		return kit.Segmented(ctx, kit.SegmentedOpts{Common: common, Label: label, Value: chosen, Options: options, Wrap: true, OnChange: answer})
 	})
+}
+
+// ending says that the file stops too early and what may be missing. Nothing is added before a person
+// has seen that.
+func (r *review) ending(ctx context.Context) h.Node {
+	asked := func(t *rx.Track) documents.Question {
+		now := r.now(t)
+		at := slices.IndexFunc(now.Questions, func(q documents.Question) bool { return q.Kind == documents.QuestionEnd })
+		if at < 0 {
+			return documents.Question{}
+		}
+		return now.Questions[at]
+	}
+	says := kit.Fn(func(t *rx.Track) string { return endingText(ctx, asked(t), r.now(t).Today) })
+	return stack(ctx, widgets.GapSM, func(ctx context.Context) h.Node { return h.P(says.Node(ctx)) }, func(context.Context) h.Node {
+		return h.If(func(t *rx.Track) bool { return asked(t).Open && r.now(t).CanEdit }, func(ctx context.Context) h.Node {
+			return h.Div(kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "question-end"}, Label: kit.Msg("web.documents.read.end.do"), Variant: kit.Secondary, Busy: r.do.IsBusy, OnClick: func() {
+				r.run(ctx, kit.Msg("web.documents.did.answer"), func(ctx context.Context) (kernel.Receipt, error) {
+					return r.area.Answer(ctx, r.id, documents.QuestionEnd, documents.Accept)
+				}, nil)
+			}}))
+		})
+	})
+}
+
+func endingText(ctx context.Context, question documents.Question, today time.Time) string {
+	day, err := time.Parse(time.DateOnly, question.Example)
+	switch {
+	case err != nil:
+		return i18n.T(ctx, "web.documents.read.end")
+	case question.Older:
+		return i18n.T(ctx, "web.documents.read.end.older", i18n.Str("day", design.Day(ctx, day, today)))
+	}
+	return i18n.T(ctx, "web.documents.read.end.newer", i18n.Str("day", design.Day(ctx, day, today)))
 }
 
 // optionText words a choice about the file.

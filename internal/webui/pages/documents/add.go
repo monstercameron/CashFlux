@@ -258,6 +258,10 @@ func (a *adding) lead(ctx context.Context, outcome documents.Outcome, files int)
 		day := design.Day(ctx, outcome.Known, a.page.Today)
 		design.Use(ctx).Toasts.Show(widgets.Toast{ID: "known", Text: kit.Lit(i18n.T(ctx, "web.documents.again", i18n.Str("day", day)))})
 	}
+	// Of a file that was read before, the others may be finished.
+	if files == 1 && outcome.Known.IsZero() && outcome.Others > 0 {
+		design.Use(ctx).Toasts.Show(widgets.Toast{ID: "others", Text: kit.Lit(i18n.Plural(ctx, "web.documents.others", float64(outcome.Others), i18n.Int("count", outcome.Others)))})
+	}
 	switch {
 	case files > 1:
 		if !a.onPage {

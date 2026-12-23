@@ -82,6 +82,7 @@ var addCopy = i18n.Catalog{
 		"web.documents.bad.from":     "Choose another account that paid.",
 	},
 	Plurals: map[string]i18n.PluralForms{
+		"web.documents.others":        {One: "This file has {count} more account. It waits in the list of imports.", Other: "This file has {count} more accounts. They wait in the list of imports."},
 		"web.documents.send.whyNames": {One: "{count} line has no category. An AI service can suggest one.", Other: "{count} lines have no category. An AI service can suggest them."},
 	},
 }
