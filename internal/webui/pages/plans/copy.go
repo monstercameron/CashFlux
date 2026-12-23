@@ -8,27 +8,58 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 // keeps it. Cloud has no way to subscribe, no trial and no line about backups or AI until #636 to
 // #640 are settled.
 var Copy = i18n.Catalog{Messages: map[string]string{
+	// What the page says about buying Cloud is this one line, wherever it stands.
+	"web.plans.cloud.closed": "Cloud is not available yet.",
+
 	"web.plans.title":  "Plans",
-	"web.plans.answer": "CashFlux costs {price} on this device, forever. Cloud, an optional add-on, is not available yet.",
+	"web.plans.answer": "CashFlux costs {price} on this device, forever.",
 
-	"web.plans.free":          "Free, always",
-	"web.plans.free.tagline":  "Everything on this device, forever.",
-	"web.plans.free.price":    "{price} forever",
-	"web.plans.free.includes": "What Free includes",
-	"web.plans.free.budgets":  "Full budgeting, goals, and reports",
-	"web.plans.free.planning": "Planning, debt payoff, and insights",
-	"web.plans.free.ai":       "AI with your own OpenAI key",
-	"web.plans.free.account":  "No account required, no expiry",
+	// Somebody who has or had a subscription, or a server of their own.
+	"web.plans.trial":       "You are trying Cloud.",
+	"web.plans.trial.until": "You are trying Cloud until {day}.",
+	"web.plans.has":         "You have Cloud.",
+	"web.plans.has.until":   "You have Cloud, paid until {day}.",
+	"web.plans.ends":        "You have Cloud until {day}.",
+	"web.plans.then":        "After that you are back on the free plan.",
+	"web.plans.late":        "The last payment did not go through. Your data stays on this device.",
+	"web.plans.ended":       "Your Cloud subscription has ended. Your data is still on this device.",
+	"web.plans.ownServer":   "You sync with your own server, so there is nothing to pay.",
+	"web.plans.unknown":     "Your own plan could not be checked.",
+	"web.plans.checked":     "Checked {day}. The server cannot be reached right now.",
 
-	"web.plans.cloud":            "Cloud, optional add-on",
-	"web.plans.cloud.closed":     "Cloud is not available yet.",
-	"web.plans.cloud.year":       "{price}/year",
-	"web.plans.cloud.month":      "or {price}/month, billed monthly",
-	"web.plans.cloud.includes":   "What Cloud includes",
-	"web.plans.cloud.everything": "Everything in Free",
-	"web.plans.cloud.sync":       "Multi-device sync (encrypted)",
+	"web.plans.compare":     "Free and Cloud compared",
+	"web.plans.what":        "What you get",
+	"web.plans.free":        "Free",
+	"web.plans.free.yours":  "Free, your plan",
+	"web.plans.cloud":       "Cloud add-on",
+	"web.plans.cloud.yours": "Cloud, your plan",
+	"web.plans.included":    "Included",
 
-	"web.plans.local":    "The app stays free and local.",
-	"web.plans.selfHost": "Prefer to self-host? Run your own CashFlux server: same app, your data, no lock-in.",
-	"web.plans.settings": "Cloud settings",
+	"web.plans.price":       "Price",
+	"web.plans.price.free":  "{price}, forever",
+	"web.plans.price.year":  "{price}/year",
+	"web.plans.price.month": "or {price}/month, billed monthly",
+
+	"web.plans.available":     "Available",
+	"web.plans.available.now": "Now",
+
+	"web.plans.budgets":  "Full budgeting, goals, and reports",
+	"web.plans.planning": "Planning, debt payoff, and insights",
+	"web.plans.ai":       "AI with your own OpenAI key",
+
+	"web.plans.data":       "Your data",
+	"web.plans.data.free":  "On this device",
+	"web.plans.data.cloud": "On your devices, and an encrypted copy on the server",
+
+	"web.plans.account":       "Account",
+	"web.plans.account.free":  "Not needed",
+	"web.plans.account.cloud": "Needed",
+
+	"web.plans.sync":     "Sync between devices",
+	"web.plans.sync.own": "With a server of your own",
+	"web.plans.sync.no":  "Not included",
+
+	"web.plans.selfHost":      "Sync without Cloud",
+	"web.plans.selfHost.text": "Run your own CashFlux server: same app, your data, no lock-in.",
+	"web.plans.selfHost.link": "Set up sync",
 }}

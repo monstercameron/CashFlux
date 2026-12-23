@@ -10,75 +10,151 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/cloudoffer"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// Page returns the page. It reads nothing, so it has nothing to wait for and works offline.
-func Page() router.PageFunc {
+// Page returns the page on the settings area, which knows whether somebody has a subscription and
+// what this version of the app can do. Without the area the page says what is true for everybody.
+func Page(area settings.API) router.PageFunc {
 	return func(ctx context.Context, _ *router.Context) h.Node {
+		phone := observers.MatchMedia(ctx, ds.BelowMD)
+		data := design.Read(ctx, func(ctx context.Context) (facts, error) { return ask(ctx, area) })
 		return design.Page(ctx, design.PageOpts{
 			Title: kit.Msg("web.plans.title"),
-			Opening: func(*rx.Track) *design.Opening {
-				return &design.Opening{Answer: []design.Sentence{
-					design.Say("web.plans.answer", design.Figure("price", nothing(), design.Plain)),
-				}}
+			Opening: func(t *rx.Track) *design.Opening {
+				now, ok := data.Get(t)
+				if !ok {
+					return nil
+				}
+				return &design.Opening{Answer: answer(ctx, now)}
 			},
-			Body: body,
+			Body: func(ctx context.Context) h.Node {
+				return design.Load(ctx, design.LoadOpts[facts]{Data: data, Lines: 8, View: func(ctx context.Context, now rx.Getter[facts]) h.Node {
+					return h.Key(now, func(ctx context.Context, now facts) h.Node { return body(ctx, phone, now) })
+				}})
+			},
 		})
 	}
 }
 
-// nothing is the price of the free app, in the currency Cloud is sold in.
-func nothing() string { return design.AmountText(money.Zero(cloudoffer.Current().Year.Currency)) }
-
-// body gives both plans the same shape, so that neither is pushed.
-func body(ctx context.Context) h.Node {
+// body is a table where there is room to compare, and one card for each plan on a phone.
+func body(ctx context.Context, phone rx.Getter[bool], now facts) h.Node {
 	return h.Fragment(
-		widgets.Stack(ctx, widgets.StackOpts{Grid: true, Responsive: widgets.ResponsiveColumns{Base: 1, MD: 2}, Items: []func(context.Context) h.Node{free, cloud}}),
-		h.P(ds.Prose, kit.Msg("web.plans.local").Node(ctx)),
-		h.P(ds.Prose, kit.Msg("web.plans.selfHost").Node(ctx)),
-		h.Div(kit.Link(ctx, kit.LinkOpts{Label: kit.Msg("web.plans.settings"), Href: "/settings?view=cloud"})),
-	)
+		h.IfElse(phone,
+			func(ctx context.Context) h.Node { return cards(ctx, now) },
+			func(ctx context.Context) h.Node { return table(ctx, now) }),
+		h.If(func(*rx.Track) bool { return now.sync }, ownServer))
 }
 
-func free(ctx context.Context) h.Node {
-	return plan(ctx, "web.plans.free", "web.plans.free.tagline",
-		[]kit.Text{kit.Msg("web.plans.free.price", i18n.Str("price", nothing()))},
-		"web.plans.free.budgets", "web.plans.free.planning", "web.plans.free.ai", "web.plans.free.account")
+// line is one thing the plans are compared by.
+type line struct {
+	id          string
+	name        kit.Text
+	free, cloud func(context.Context) h.Node
 }
 
-func cloud(ctx context.Context) h.Node {
+// lines has the prices first, and leaves out what this version of the app cannot do.
+func lines(now facts) []line {
 	offer := cloudoffer.Current()
-	return plan(ctx, "web.plans.cloud", "web.plans.cloud.closed",
-		[]kit.Text{
-			kit.Msg("web.plans.cloud.year", i18n.Str("price", design.AmountText(offer.Year))),
-			kit.Msg("web.plans.cloud.month", i18n.Str("price", design.AmountText(offer.Month))),
-		},
-		"web.plans.cloud.everything", "web.plans.cloud.sync")
+	// Strong, so that it stands out from "Not included" at a glance.
+	included := words(true, kit.Msg("web.plans.included"))
+	both := func(id string) line { return line{id, kit.Msg("web.plans." + id), included, included} }
+	out := []line{
+		{"price", kit.Msg("web.plans.price"), words(true, price("web.plans.price.free", money.Zero(offer.Year.Currency))),
+			// Both prices look the same: the dearer way to pay is no small print.
+			words(true, price("web.plans.price.year", offer.Year), price("web.plans.price.month", offer.Month))},
+		{"available", kit.Msg("web.plans.available"), words(false, kit.Msg("web.plans.available.now")), words(false, kit.Msg("web.plans.cloud.closed"))},
+		both("budgets"), both("planning"),
+	}
+	if now.ai {
+		out = append(out, both("ai"))
+	}
+	sync := "web.plans.sync.no"
+	if now.sync {
+		sync = "web.plans.sync.own"
+	}
+	return append(out,
+		line{"sync", kit.Msg("web.plans.sync"), words(false, kit.Msg(sync)), included},
+		line{"data", kit.Msg("web.plans.data"), words(false, kit.Msg("web.plans.data.free")), words(false, kit.Msg("web.plans.data.cloud"))},
+		line{"account", kit.Msg("web.plans.account"), words(false, kit.Msg("web.plans.account.free")), words(false, kit.Msg("web.plans.account.cloud"))})
 }
 
-// plan sets every price in the same size: the dearer way to pay is no small print.
-func plan(ctx context.Context, title, note string, prices []kit.Text, features ...string) h.Node {
-	return widgets.Panel(ctx, widgets.PanelOpts{
-		Title: kit.Msg(title), Subtitle: kit.Msg(note), HeadingLevel: 2,
+func price(key string, m money.Money) kit.Text {
+	return kit.Msg(key, i18n.Str("price", design.AmountText(m)))
+}
+
+// words are texts below each other.
+func words(strong bool, texts ...kit.Text) func(context.Context) h.Node {
+	return func(ctx context.Context) h.Node {
+		var out []h.Item
+		for _, text := range texts {
+			if strong {
+				out = append(out, h.Div(ds.Strong, text.Node(ctx)))
+			} else {
+				out = append(out, h.Div(text.Node(ctx)))
+			}
+		}
+		return h.Fragment(out...)
+	}
+}
+
+func table(ctx context.Context, now facts) h.Node {
+	free, cloud := kit.Msg("web.plans.free"), kit.Msg("web.plans.cloud")
+	switch {
+	case now.onFree():
+		free = kit.Msg("web.plans.free.yours")
+	case now.onCloud():
+		cloud = kit.Msg("web.plans.cloud.yours")
+	}
+	return widgets.Panel(ctx, widgets.PanelOpts{Body: func(ctx context.Context) h.Node {
+		return widgets.Table(ctx, widgets.TableOpts[line]{
+			Common: kit.Common{AriaLabel: kit.Msg("web.plans.compare")}, Rows: rx.NewEqual(lines(now), nil), Ruled: true,
+			Key: func(l line) string { return l.id },
+			Columns: []widgets.Column[line]{
+				{ID: "what", Title: kit.Msg("web.plans.what"), RowHeader: true, Value: func(l line) string { return l.name.Resolve(ctx) }},
+				{ID: "free", Title: free, Cell: func(ctx context.Context, l line) h.Node { return l.free(ctx) }},
+				{ID: "cloud", Title: cloud, Cell: func(ctx context.Context, l line) h.Node { return l.cloud(ctx) }},
+			},
+		})
+	}})
+}
+
+// cards gives both plans the same shape, so that neither is pushed.
+func cards(ctx context.Context, now facts) h.Node {
+	card := func(title string, yours bool, value func(line) func(context.Context) h.Node) h.Node {
+		if yours {
+			title += ".yours"
+		}
+		return widgets.Panel(ctx, widgets.PanelOpts{Title: kit.Msg(title), HeadingLevel: 2, Body: func(ctx context.Context) h.Node {
+			var items []widgets.Description
+			for _, l := range lines(now) {
+				items = append(items, widgets.Description{Term: l.name, Content: value(l)})
+			}
+			return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: items})
+		}})
+	}
+	return h.Fragment(
+		card("web.plans.free", now.onFree(), func(l line) func(context.Context) h.Node { return l.free }),
+		card("web.plans.cloud", now.onCloud(), func(l line) func(context.Context) h.Node { return l.cloud }))
+}
+
+// ownServer is what works today for somebody with more than one device.
+func ownServer(ctx context.Context) h.Node {
+	return widgets.SpecSection(ctx, widgets.SpecSectionOpts{
+		Title: kit.Msg("web.plans.selfHost"), HeadingWidth: widgets.HeadingWidthCompact, RuleStyle: widgets.RuleSubtle,
 		Body: func(ctx context.Context) h.Node {
-			var items []h.Item
-			for _, price := range prices {
-				items = append(items, h.P(ds.Prose, h.Strong(price.Node(ctx))))
-			}
-			var list []widgets.ListItem
-			for _, feature := range features {
-				list = append(list, widgets.ListItem{ID: feature, Label: kit.Msg(feature), Icon: string(widgets.IconCheck)})
-			}
-			items = append(items, widgets.List(ctx, widgets.ListOpts{Label: kit.Msg(title + ".includes"), Items: list}))
-			return h.Fragment(items...)
+			return h.Fragment(
+				h.P(ds.Prose, kit.Msg("web.plans.selfHost.text").Node(ctx)),
+				h.Div(kit.Link(ctx, kit.LinkOpts{Label: kit.Msg("web.plans.selfHost.link"), Href: "/settings?view=cloud"})))
 		},
 	})
 }
