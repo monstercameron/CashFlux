@@ -77,13 +77,16 @@ func (h head) live() bool { return h.finished() && h.Taken.IsZero() }
 
 // layout is how the lines of a file are read.
 type layout struct {
-	Bank        bool              `json:"bank,omitempty"` // OFX, which has no columns
-	Header      []string          `json:"header,omitempty"`
-	Separator   rune              `json:"separator,omitempty"`
-	Spreadsheet bool              `json:"spreadsheet,omitempty"`
-	Last        time.Time         `json:"last,omitzero"`
-	Currency    string            `json:"currency,omitempty"`
-	Columns     *statement.Layout `json:"columns,omitempty"` // chosen by a person
+	Bank        bool      `json:"bank,omitempty"` // OFX, which has no columns
+	Header      []string  `json:"header,omitempty"`
+	Separator   rune      `json:"separator,omitempty"`
+	Spreadsheet bool      `json:"spreadsheet,omitempty"`
+	Last        time.Time `json:"last,omitzero"`
+	// Cut: the file ends too early. CutLine is the number of the line that is not whole, if one is.
+	Cut      bool              `json:"cut,omitempty"`
+	CutLine  int               `json:"cutLine,omitempty"`
+	Currency string            `json:"currency,omitempty"`
+	Columns  *statement.Layout `json:"columns,omitempty"` // chosen by a person
 	// Answers are what a person said about the whole file.
 	Answers map[QuestionKind]string `json:"answers,omitempty"`
 	// Start and End are the balances of the statement, as the file or a person gives them.

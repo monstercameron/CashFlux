@@ -250,11 +250,19 @@ func byAccount(base head, source statement.Source) []*imported {
 	column := statement.LayoutOf(source.Header).Account
 	parts := map[string]*imported{}
 	var order []string
-	for _, l := range source.Lines {
-		part := ""
-		if column >= 0 && column < len(l.Cells) {
+	changes, last := 0, ""
+	for i, l := range source.Lines {
+		part, cut := "", source.CutOff && i == len(source.Lines)-1
+		switch {
+		case cut && i > 0 && column >= len(l.Cells)-1:
+			part = last // It ends before it says all of its account.
+		case column >= 0 && column < len(l.Cells):
 			part = l.Cells[column]
 		}
+		if i > 0 && part != last {
+			changes++
+		}
+		last = part
 		in := parts[part]
 		if in == nil {
 			in = &imported{head: base}
@@ -267,10 +275,15 @@ func byAccount(base head, source statement.Source) []*imported {
 			raw = strings.Replace(raw, part, called(part), 1)
 		}
 		in.lines = append(in.lines, line{ID: strconv.Itoa(l.Number), Number: l.Number, Raw: raw})
+		if cut {
+			in.CutLine = l.Number
+		}
 	}
 	out := make([]*imported, len(order))
 	for i, part := range order {
 		out[i] = parts[part]
+		// When one account follows the other, only the last one is not whole.
+		out[i].Cut = source.CutOff && (i == len(order)-1 || changes >= len(order))
 	}
 	return out
 }
@@ -317,8 +330,10 @@ func (in *imported) keepFormat(tx *kernel.Tx) error {
 			return err
 		}
 	}
-	if in.Columns == nil && len(in.Answers) == 0 {
+	answers := maps.Clone(in.Answers)
+	delete(answers, QuestionEnd) // The next file may end too early as well.
+	if in.Columns == nil && len(answers) == 0 {
 		return nil
 	}
-	return writeJSON(tx, in.formatName(), format{Columns: in.Columns, Answers: in.Answers})
+	return writeJSON(tx, in.formatName(), format{Columns: in.Columns, Answers: answers})
 }

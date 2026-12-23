@@ -67,6 +67,10 @@ func ParseDetailed(r io.Reader, decimals int) (Result, error) {
 	}
 	var result Result
 	for _, s := range statements {
+		if s.Cut {
+			// Who calls this has no way to ask whether that is all right.
+			return Result{}, ErrDamaged
+		}
 		if s.AccountID != "" {
 			result.Accounts = append(result.Accounts, s.AccountID)
 		}

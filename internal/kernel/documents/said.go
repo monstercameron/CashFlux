@@ -77,6 +77,10 @@ func (in *imported) say(account domain.Account, known bool, base string) said {
 	for _, l := range in.lines {
 		var read statement.Line
 		if l.Number > 0 && next < len(out.file) {
+			if l.Number == in.CutLine {
+				// Half a day or half an amount can look like another one.
+				out.file[next].Flaw = statement.TooShort
+			}
 			read = out.file[next]
 			next++
 			read.Raw = l.Raw
@@ -109,10 +113,14 @@ func contrary(account domain.Account, lines []statement.Line, code string) strin
 
 // table reads the lines of a file with columns, as the file and the answers say.
 func (in *imported) table(source statement.Source, decimals int, turned, card bool) (statement.Reading, statement.Doubts, []statement.Line) {
-	reading, doubts := source.Settle(decimals)
+	whole := source
+	if in.CutLine > 0 && len(source.Lines) > 1 { // Half a value says nothing about the others.
+		whole.Lines = slices.DeleteFunc(slices.Clone(source.Lines), func(l statement.SourceLine) bool { return l.Number == in.CutLine })
+	}
+	reading, doubts := whole.Settle(decimals)
 	if in.Columns != nil {
 		reading.Layout = *in.Columns
-		reading, doubts = source.Doubts(reading, decimals)
+		reading, doubts = whole.Doubts(reading, decimals)
 	}
 	reading.Turned, reading.Card = turned, card
 	// An answer stands as a choice between the two ways the example can be read.
@@ -183,10 +191,14 @@ func (in *imported) questions(s said, code string, accounts []Choice) []Question
 		receipt.Chosen = Yes
 	}
 	if in.Kind != Statement {
-		if in.Text != "" {
-			return []Question{receipt}
+		var out []Question
+		if in.Cut {
+			out = append(out, in.end(s))
 		}
-		return nil
+		if in.Text != "" {
+			out = append(out, receipt)
+		}
+		return out
 	}
 	account := Question{Kind: QuestionAccount, Example: in.Part, Options: accounts, Chosen: in.AccountID}
 	account.Open = !slices.ContainsFunc(accounts, func(c Choice) bool { return c.ID == in.AccountID })
@@ -228,7 +240,33 @@ func (in *imported) questions(s said, code string, accounts []Choice) []Question
 	if out = append(out, sign); in.Text != "" {
 		out = append(out, receipt)
 	}
+	if in.Cut {
+		out = append(out, in.end(s))
+	}
 	return out
+}
+
+// end asks whether a file that ends too early may be used as it is.
+func (in *imported) end(s said) Question {
+	q := Question{Kind: QuestionEnd, Options: []Choice{{ID: Accept}}, Chosen: in.Answers[QuestionEnd]}
+	q.Open = q.Chosen == ""
+	lines := s.file
+	if in.Kind != Statement {
+		lines = s.lines
+	}
+	var first, last time.Time
+	for _, l := range lines {
+		if l.Day.IsZero() || l.Flaw == statement.TooShort {
+			continue
+		}
+		if last = l.Day; first.IsZero() {
+			first = l.Day
+		}
+	}
+	if !s.doubts.Order.Open() { // Else the day is a guess.
+		q.Example, q.Older = day(last), last.Before(first)
+	}
+	return q
 }
 
 func day(t time.Time) string {

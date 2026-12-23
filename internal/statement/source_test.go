@@ -152,6 +152,31 @@ func TestFifteenDigits(t *testing.T) {
 	}
 }
 
+func TestFilesThatEndTooEarly(t *testing.T) {
+	head := "Date,Description,Amount,Category\n2026-06-15,Market,-45.10,Food\n"
+	for text, cut := range map[string]bool{
+		head:                                     false,
+		head + "2026-06-16,Taxi,-9.00,Travel":    false,
+		head + "2026-06-16,Taxi,-9":              true,
+		head + "2026-06-16,Ta":                   true,
+		head + "2026-0":                          true,
+		head + "2026-06-16,\"Taxi, late":         true,
+		head + "2026-06-16,Taxi,-9.00,\"Trav":    true,
+		head + "2026-06-16,Pipe 12\",-9.00,Home": false,
+		head + "2026-06-16,Taxi\n":               false, // The bank wrote it so.
+		head + "Total,-45.10":                    false,
+		head + "1 line":                          true,
+		"Date,Description,Amount\n2026-06-16,Ta": true,
+		"Date,Description,Amount,Note\n2026-06-15,Market,-45.10\n2026-06-16,Taxi,-9.00":    false,
+		"2026-06-15,Market,-45.10\n2026-06-16,Taxi,-9.00\n2026-06-17,Bus,-3\n2026-06-18,B": true,
+	} {
+		got, err := Open([]byte(text))
+		if err != nil || got.CutOff != cut {
+			t.Errorf("%q: cut is %v, %v", text, got.CutOff, err)
+		}
+	}
+}
+
 // Every line of a file comes back, and a line that was kept can be cut again.
 func FuzzOpen(f *testing.F) {
 	for _, seed := range []string{

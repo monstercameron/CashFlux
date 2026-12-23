@@ -200,6 +200,12 @@ const (
 	QuestionDecimal QuestionKind = "decimal" // options are the amounts Example could be
 	QuestionSign    QuestionKind = "sign"    // options are "minus" and "plus", the sign of a purchase
 	QuestionReceipt QuestionKind = "receipt" // options are "yes" and "no": is this text one receipt
+	// QuestionEnd is there for a file that ends too early, so that payments may be missing. The only
+	// option is "accept". Example is the last whole day before the end as "2006-01-02", empty while no
+	// day can be read. It is asked for every such file anew. Of a file with several accounts it is on the
+	// import of the last one, as further accounts may be missing as well, or on each import of a table
+	// that mixes their lines.
+	QuestionEnd QuestionKind = "end"
 )
 
 // The options that are words. The page has the text for them; Choice.Name is empty.
@@ -208,6 +214,7 @@ const (
 	SignPlus  = "plus"
 	Yes       = "yes"
 	No        = "no"
+	Accept    = "accept"
 )
 
 // Question is one thing about the file that a person can settle or change.
@@ -220,6 +227,9 @@ type Question struct {
 	Chosen string
 	// Open: neither the file nor a person has settled it. Add waits for it.
 	Open bool
+	// Older is for QuestionEnd: the file goes from new to old, so that what may be missing is older than
+	// Example and not newer.
+	Older bool
 }
 
 // Column is what a column of a file can be.

@@ -145,15 +145,20 @@ func (b *balances) check(account domain.Account) *Check {
 	return out
 }
 
-// period returns the days a file covers: those of the statement, else of its first and last line.
+// period returns the days a file covers: those of the statement, else of its first and last line. A
+// file that ends too early does not cover the days it was meant for.
 func (c compared) period(in *imported) (from, to time.Time) {
-	from, to = in.Begin, in.Until
+	begin, until := in.Begin, in.Until
+	if in.Cut {
+		begin, until = time.Time{}, time.Time{}
+	}
+	from, to = begin, until
 	for _, v := range c.verdicts {
 		if d := v.said.Day; !d.IsZero() && v.state != StateNeed {
-			if in.Begin.IsZero() && (from.IsZero() || d.Before(from)) {
+			if begin.IsZero() && (from.IsZero() || d.Before(from)) {
 				from = d
 			}
-			if in.Until.IsZero() && d.After(to) {
+			if until.IsZero() && d.After(to) {
 				to = d
 			}
 		}

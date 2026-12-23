@@ -64,17 +64,48 @@ func TestTwoAccountsOfAnOlderFileStayApart(t *testing.T) {
 	}
 }
 
-func TestFilesThatEndTooEarlyAreRefused(t *testing.T) {
-	whole := "OFXHEADER:100\n<OFX><STMTRS><BANKTRANLIST><STMTTRN><DTPOSTED>20260701<TRNAMT>-20.00<NAME>Coffee</STMTTRN><STMTTRN><DTPOSTED>20260702<TRNAMT>-1200"
-	if _, err := Read(whole); !errors.Is(err, ErrDamaged) {
-		t.Errorf("a file that ends inside a transaction gave %v", err)
+func TestFilesThatEndTooEarly(t *testing.T) {
+	first := "OFXHEADER:100\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKACCTFROM><ACCTID>CHK</BANKACCTFROM><BANKTRANLIST><DTEND>20260731<STMTTRN><DTPOSTED>20260701<TRNAMT>-20.00<NAME>Coffee"
+	second := "</STMTTRN><STMTTRN><DTPOSTED>20260702<TRNAMT>-1200.50<NAME>Rent</STMTTRN>"
+	end := "</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>"
+	for name, test := range map[string]struct {
+		text  string
+		lines int
+		cut   bool
+	}{
+		"whole": {first + second + end, 2, false},
+		// The older kind may leave out the end of a transaction.
+		"whole, without the end of a transaction": {first + "<STMTTRN><DTPOSTED>20260702<TRNAMT>-1200.50<NAME>Rent" + end, 2, false},
+		"whole, and the list is empty":            {"<OFX><STMTRS><BANKACCTFROM><ACCTID>CHK</BANKACCTFROM><BANKTRANLIST></BANKTRANLIST></STMTRS></OFX>", 0, false},
+		"after a transaction":                     {first + "</STMTTRN>", 1, true},
+		"inside the next tag":                     {first + "</STMTTRN><STMTT", 1, true},
+		"inside an amount":                        {first + "</STMTTRN><STMTTRN><DTPOSTED>20260702<TRNAMT>-1200", 1, true},
+		"after the list":                          {first + second + "</BANKTRANLIST>", 2, true},
+		"inside the last tag":                     {first + second + end[:len(end)-1], 2, true},
+	} {
+		got, err := Read(test.text)
+		if err != nil || len(got) != 1 || len(got[0].Transactions) != test.lines || got[0].Cut != test.cut {
+			t.Errorf("%s: %+v, %v", name, got, err)
+		}
+		// The old page cannot ask about it.
+		if _, err := ParseDetailed(strings.NewReader(test.text), 2); errors.Is(err, ErrDamaged) != test.cut {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := Read(first); !errors.Is(err, ErrDamaged) {
+		t.Errorf("a file without one whole transaction gave %v", err)
+	}
+	other := strings.ReplaceAll(first, "CHK", "SAV")
+	got, err := Read(first + second + "</BANKTRANLIST></STMTRS>" + other[strings.Index(other, "<STMTRS>"):] + "</STMTTRN>")
+	if err != nil || len(got) != 2 || got[0].Cut || !got[1].Cut {
+		t.Errorf("not only the last account ends too early: %+v, %v", got, err)
 	}
 	if _, err := Read("Date,Amount\n"); !errors.Is(err, ErrFormat) {
 		t.Errorf("a table gave %v", err)
 	}
 }
 
-// Whatever a file holds, every transaction in it comes out, and reading never crashes.
+// Whatever a file holds, every whole transaction in it comes out, and reading never crashes.
 func FuzzRead(f *testing.F) {
 	f.Add("OFXHEADER:100\n<OFX><STMTTRN><DTPOSTED>20260701<TRNAMT>-20.00<NAME>Coffee</STMTTRN></OFX>")
 	f.Add(`<?xml version="1.0"?><OFX><STMTRS><STMTTRN><NAME><![CDATA[A <b>]]></NAME></STMTTRN></STMTRS></OFX>`)
@@ -87,6 +118,9 @@ func FuzzRead(f *testing.F) {
 		got := 0
 		for _, s := range statements {
 			got += len(s.Transactions)
+			if s.Cut {
+				got++ // The last one may not be whole.
+			}
 		}
 		if want := strings.Count(text, "<STMTTRN>"); got < want && !strings.Contains(text, "<!") && !strings.Contains(text, "<?") {
 			t.Errorf("%d transactions of %d", got, want)

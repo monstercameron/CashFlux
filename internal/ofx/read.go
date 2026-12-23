@@ -11,7 +11,7 @@ import (
 // ErrFormat reports a text that is not OFX.
 var ErrFormat = errors.New("ofx: unrecognized format")
 
-// ErrDamaged reports an OFX text that ends in the middle of a transaction list or holds no statement.
+// ErrDamaged reports an OFX text that holds no statement, or ends before its first transaction does.
 var ErrDamaged = errors.New("ofx: the file is damaged")
 
 // Transaction is one transaction as it stands in the file, whether or not it can be read.
@@ -29,6 +29,9 @@ type Statement struct {
 	Balance, BalanceDay string
 	Card                bool
 	Transactions        []Transaction
+	// Cut says that the file ends before the end of this statement, its last one, or right after it:
+	// later transactions may be missing, and so may further accounts.
+	Cut bool
 }
 
 // IsOFX reports whether a text looks like OFX or QFX.
@@ -44,21 +47,27 @@ func IsOFX(text string) bool {
 // Read splits OFX into statements and transactions. It reads the older kind (1.x, where a value ends
 // at the next tag) and the newer one (2.x, XML) alike, however the tags are spread over lines, and
 // leaves out no transaction: what a value says is for the caller to judge. Transactions of accounts
-// that the file names more than once are put together.
+// that the file names more than once are put together. Of a file that breaks off, only whole
+// transactions are returned, because half an amount looks like another amount.
 func Read(text string) ([]Statement, error) {
 	if !IsOFX(text) {
 		return nil, ErrFormat
 	}
 	r := reader{text: text}
 	r.run()
-	if r.current != nil || len(r.statements) == 0 {
-		return nil, ErrDamaged
-	}
 	var out []Statement
+	whole := 0
 	for _, s := range r.statements {
+		whole += len(s.Transactions)
 		if len(s.Transactions) > 0 || s.AccountID != "" || s.Balance != "" {
 			out = append(out, *s)
 		}
+	}
+	switch {
+	case len(r.statements) == 0, !r.ended && whole == 0:
+		return nil, ErrDamaged
+	case !r.ended:
+		out[len(out)-1].Cut = true
 	}
 	return out, nil
 }
@@ -68,7 +77,8 @@ type reader struct {
 	statements []*Statement
 	within     []string // the open aggregates that matter: LEDGERBAL, AVAILBAL, BANKACCTTO, …
 	current    *Transaction
-	start      int // where current began
+	start      int  // where current began
+	ended      bool // the end of the OFX was there
 }
 
 // aggregates are the tags whose content belongs to them and not to what is around them.
@@ -207,7 +217,7 @@ func (r *reader) close(tag string, end int) {
 	if tag == "BANKTRANLIST" || tag == "STMTRS" || tag == "CCSTMTRS" || tag == "OFX" {
 		// The older kind may leave out the end of a transaction.
 		r.finish(end - len(tag) - 3)
-		r.within = nil
+		r.within, r.ended = nil, r.ended || tag == "OFX"
 		return
 	}
 	for i := len(r.within) - 1; i >= 0; i-- {

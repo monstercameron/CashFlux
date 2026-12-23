@@ -46,6 +46,9 @@ type Source struct {
 	Last time.Time
 	// Spreadsheet says that days may be written as the number of a day.
 	Spreadsheet bool
+	// CutOff says that the file ends too early, like a download that broke off. Of an OFX file it is the
+	// last account that ends there, of a table the last line, which is not whole.
+	CutOff bool
 }
 
 // SourceLine is one line of a table.
@@ -94,7 +97,7 @@ func OpenText(text string) (Source, error) {
 		if len(statements) == 0 {
 			return Source{}, ErrEmpty
 		}
-		return Source{Accounts: statements}, nil
+		return Source{Accounts: statements, CutOff: statements[len(statements)-1].Cut}, nil
 	case trimmed[0] == '{' || trimmed[0] == '[':
 		return Source{}, jsonKind(trimmed)
 	}
@@ -111,7 +114,50 @@ func OpenText(text string) (Source, error) {
 	}
 	s, err := table(records, header)
 	s.Separator = separator
+	s.CutOff = err == nil && isCut(text, separator, s)
 	return s, err
+}
+
+// isCut reports whether a table breaks off within its last line: no line break follows it, and it has
+// fewer cells than its neighbours or a quote that nothing closes. A file that stops between two lines
+// cannot be told from a whole one, and neither can one that stops within its last value.
+func isCut(text string, separator rune, s Source) bool {
+	if end := strings.TrimRight(text, " \t"); strings.HasSuffix(end, "\n") || strings.HasSuffix(end, "\r") {
+		return false
+	}
+	last := s.Lines[len(s.Lines)-1]
+	usual := len(s.Header)
+	if len(s.Lines) > 1 {
+		// Some banks leave out empty cells at the end of every line.
+		if before := len(s.Lines[len(s.Lines)-2].Cells); usual == 0 || before < usual {
+			usual = before
+		}
+	}
+	if open := strings.LastIndexByte(last.Raw, '"'); strings.Count(last.Raw, `"`)%2 == 1 {
+		before := strings.TrimRight(last.Raw[:open], " ")
+		if before == "" || strings.HasSuffix(before, string(separator)) {
+			return true
+		}
+	}
+	if len(last.Cells) >= usual {
+		return false
+	}
+	// A line of totals below the others is short as well. It does not begin as they do.
+	for i, cell := range last.Cells[:len(last.Cells)-1] {
+		if len(s.Lines) > 1 && isDay(s.Lines[len(s.Lines)-2].Cells[i]) && !isDay(cell) {
+			return false
+		}
+	}
+	if first := last.Cells[0]; len(last.Cells) == 1 && (len(s.Lines) == 1 || isDay(s.Lines[len(s.Lines)-2].Cells[0])) {
+		return first != "" && first[0] >= '0' && first[0] <= '9'
+	}
+	return true
+}
+
+func isDay(cell string) bool {
+	_, monthFirst := readDay(cell, MonthDay, dayOptions{})
+	_, dayFirst := readDay(cell, DayMonth, dayOptions{})
+	return monthFirst == nil || dayFirst == nil
 }
 
 func jsonKind(text string) error {
@@ -149,6 +195,7 @@ func openPDF(data []byte) (Source, error) {
 		// The text is there, but not in lines that say day, text and amount.
 		return Source{}, ErrPicture
 	}
+	s.CutOff = false // The text comes out of a file that is whole.
 	return s, nil
 }
 
@@ -218,9 +265,7 @@ func table(records []SourceLine, header int) (Source, error) {
 // anyValue reports whether a line holds a day or an amount, so that it is no list of names.
 func anyValue(cells []string) bool {
 	return slices.ContainsFunc(cells, func(cell string) bool {
-		_, monthFirst := readDay(cell, MonthDay, dayOptions{})
-		_, dayFirst := readDay(cell, DayMonth, dayOptions{})
-		return monthFirst == nil || dayFirst == nil || looksLikeAmount(cell)
+		return isDay(cell) || looksLikeAmount(cell)
 	})
 }
 

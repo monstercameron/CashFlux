@@ -37,6 +37,7 @@ func split(f File, code string) (parts []*imported, unread bool, err error) {
 		if len(orders.lines) > limits.Lines {
 			return nil, false, refuse("file", ProblemLines, f.Name, limits.Lines)
 		}
+		orders.Cut = source.CutOff
 		return []*imported{orders}, false, nil
 	}
 	receipt := receiptFrom(base, text, code)
@@ -64,7 +65,9 @@ func split(f File, code string) (parts []*imported, unread bool, err error) {
 		return nil, false, refuse("file", ProblemEmpty, f.Name)
 	}
 	if len(source.Accounts) > 0 {
-		return slices.DeleteFunc(parts, func(in *imported) bool { return len(in.lines) == 0 }), false, nil
+		parts = slices.DeleteFunc(parts, func(in *imported) bool { return len(in.lines) == 0 })
+		parts[len(parts)-1].Cut = source.CutOff
+		return parts, false, nil
 	}
 	parts = byAccount(base, source)
 	if receipt != nil && source.Separator == 0 && len(parts) == 1 {

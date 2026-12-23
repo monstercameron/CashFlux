@@ -1,5 +1,6 @@
 The exported API of internal/kernel/documents. Written by: go run ./tools/kernelgate -update
 
+const Accept
 const Again
 const AskCategories
 const AskRead
@@ -66,6 +67,7 @@ const ProblemSize
 const ProblemText
 const QuestionAccount
 const QuestionDecimal
+const QuestionEnd
 const QuestionOrder
 const QuestionReceipt
 const QuestionSign
@@ -337,6 +339,9 @@ Options[]Choice
 Chosenstring
 // Open: neither the file nor a person has settled it. Add waits for it.
 Openbool
+// Older is for QuestionEnd: the file goes from new to old, so that what may be missing is older than
+// Example and not newer.
+Olderbool
 }
 type QuestionKind string
 type Reach struct {
