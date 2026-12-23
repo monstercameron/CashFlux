@@ -92,8 +92,8 @@ type API interface {
 	// message that Needs the service, a conversation, or a helper. share is what the person looks
 	// at; Nothing means what is agreed already, and Totals when nothing is.
 	Preview(ctx context.Context, id string, share Share) (Preview, error)
-	// Allow sets what the service may see of a conversation or a helper, and sends nothing. Going
-	// back to Nothing switches a helper off. After going from Detail to Totals, earlier answers
+	// Allow sets what the service may see of a conversation or a helper, and sends nothing. It does
+	// not switch a helper on: only SetHelper does. Going back to Nothing switches one off. After going from Detail to Totals, earlier answers
 	// that were made from payments are not sent again.
 	Allow(ctx context.Context, id string, share Share) (kernel.Receipt, error)
 	// Send asks the service, and is the only thing that does. The answer takes the place of the

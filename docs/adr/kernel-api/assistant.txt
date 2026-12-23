@@ -197,8 +197,8 @@ Ask(ctx context.Context, question Question) (Asked, error)
 // message that Needs the service, a conversation, or a helper. share is what the person looks
 // at; Nothing means what is agreed already, and Totals when nothing is.
 Preview(ctx context.Context, id string, share Share) (Preview, error)
-// Allow sets what the service may see of a conversation or a helper, and sends nothing. Going
-// back to Nothing switches a helper off. After going from Detail to Totals, earlier answers
+// Allow sets what the service may see of a conversation or a helper, and sends nothing. It does
+// not switch a helper on: only SetHelper does. Going back to Nothing switches one off. After going from Detail to Totals, earlier answers
 // that were made from payments are not sent again.
 Allow(ctx context.Context, id string, share Share) (kernel.Receipt, error)
 // Send asks the service, and is the only thing that does. The answer takes the place of the
@@ -630,6 +630,9 @@ Spentkernel.Total
 // Compared is More or Less than usual, by Difference, which is never negative.
 ComparedComparison
 Differencemoney.Money
+// Usual is the average of the same days in the last three whole months, without those that were
+// judged OneTime, or of the months since the last one that was Expected.
+Usualmoney.Money
 // Purchases is the smallest number of payments that explains more than half of the difference.
 // 0 when more than three would be needed, or when less was spent.
 Purchasesint

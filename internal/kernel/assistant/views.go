@@ -88,6 +88,9 @@ type Shift struct {
 	// Compared is More or Less than usual, by Difference, which is never negative.
 	Compared   Comparison
 	Difference money.Money
+	// Usual is the average of the same days in the last three whole months, without those that were
+	// judged OneTime, or of the months since the last one that was Expected.
+	Usual money.Money
 	// Purchases is the smallest number of payments that explains more than half of the difference.
 	// 0 when more than three would be needed, or when less was spent.
 	Purchases int

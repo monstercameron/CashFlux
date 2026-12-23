@@ -48,6 +48,9 @@ func TestHelpersNeedConsent(t *testing.T) {
 		t.Errorf("%+v", p)
 	}
 	must(h.Allow(t.Context(), week, Totals))(t)
+	if got := h.helper(t, week); got.Often != Never || got.Share != Totals {
+		t.Errorf("a helper that may see totals is not on by that: %+v", got)
+	}
 	must(h.SetHelper(t.Context(), week, Weekly))(t)
 	must(h.SetHelper(t.Context(), week, Weekly))(t)
 	_, err = h.SetHelper(t.Context(), week, WithWorkflow)

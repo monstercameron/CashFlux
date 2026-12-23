@@ -30,7 +30,7 @@ func TestShifts(t *testing.T) {
 	h := household(t)
 	shifts := func() []Shift { return must(h.Insights(t.Context()))(t).Shifts }
 	got := shifts()
-	if len(got) != 1 || got[0].CategoryID != "food" || got[0].Compared != More || got[0].Difference != usd(20000) || got[0].Spent.Amount != usd(40000) ||
+	if len(got) != 1 || got[0].CategoryID != "food" || got[0].Compared != More || got[0].Difference != usd(20000) || got[0].Usual != usd(20000) || got[0].Spent.Amount != usd(40000) ||
 		got[0].Purchases != 1 || !got[0].From.Equal(day(3, 1)) || !got[0].To.Equal(day(3, 18)) {
 		t.Fatalf("%+v", got)
 	}
@@ -55,6 +55,10 @@ func TestShifts(t *testing.T) {
 	if got := shifts(); len(got) != 0 {
 		t.Errorf("400 is expected since March: %+v", got)
 	}
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions, pay("food-4c", day(4, 7), "Fishmonger", "food", -30000))
+	if got := shifts(); len(got) != 1 || got[0].Usual != usd(40000) || got[0].Spent.Amount != usd(70000) || got[0].Difference != usd(30000) {
+		t.Errorf("700 against the 400 of March: %+v", got)
+	}
 	h.Identity.Become(domain.RoleViewer)
 	_, err = h.Judge(t.Context(), "food|2026-04", OneTime)
 	isError(t, err, kernel.ErrForbidden)
@@ -66,7 +70,7 @@ func TestSpendingLess(t *testing.T) {
 	h.do(t, func(tx *kernel.Tx) error { _, err := kernel.Delete(tx, kernel.Transactions, "rent-2603"); return err })
 	got := must(h.Insights(t.Context()))(t).Shifts
 	at := slices.IndexFunc(got, func(s Shift) bool { return s.CategoryID == "rent" })
-	if at != 0 || got[at].Compared != Less || got[at].Difference != usd(100000) || got[at].Purchases != 0 {
+	if at != 0 || got[at].Compared != Less || got[at].Difference != usd(100000) || got[at].Usual != usd(100000) || got[at].Spent.Amount != usd(0) || got[at].Purchases != 0 {
 		t.Errorf("%+v", got)
 	}
 }

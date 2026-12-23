@@ -236,7 +236,7 @@ func (b *books) shift(category domain.Category, now, sum, n int64, days lookback
 		return Shift{}, false, err
 	}
 	out := Shift{ID: verdictKey(category.ID, days.From), CategoryID: category.ID, Name: category.Name, Compared: way, Difference: by,
-		Spent: kernel.Total{Amount: money.New(now, b.Rates.Base)}, From: days.From, To: days.To}
+		Usual: money.New(usual, b.Rates.Base), Spent: kernel.Total{Amount: money.New(now, b.Rates.Base)}, From: days.From, To: days.To}
 	if way == More {
 		out.Purchases, err = b.purchases(category.ID, by, days)
 	}
