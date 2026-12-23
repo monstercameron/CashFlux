@@ -40,6 +40,18 @@ func TestUnits(t *testing.T) {
 	sees(t, s, "2 contracts", "at $1,320.00", "Ends Jan 15", "$2,640.00", "1 contract", "Expired on Dec 18", "0.5 coins", "at $1,000.00", "1 share", "at $300.00")
 }
 
+// A sale keeps its unit, also when nothing is left of the holding.
+func TestTheUnitOfASale(t *testing.T) {
+	s, api := units(t, "/investments")
+	for id, shares := range map[string]investments.Decimal{"calls": one, "coin": one / 2} {
+		if _, err := api.Sell(t.Context(), investments.Order{ID: "sale-" + id, HoldingID: id, Day: day(2026, 12, 21), Shares: shares, Received: usd(90000), Pick: investments.OldestFirst, Stamp: stampOf(t, api, id)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	press(s, "#sold button", "Sold")
+	sees(t, s, "1 contract sold", "0.5 coins sold")
+}
+
 // An option that ended has no price any more. What came of it only a person can say.
 func TestAnExpiredOption(t *testing.T) {
 	s, _ := units(t, "/investments?open=ended")

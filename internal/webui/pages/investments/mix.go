@@ -168,68 +168,6 @@ func off(ctx context.Context, points int64, amount string) string {
 	return i18n.Plural(ctx, key, float64(points), i18n.Str("points", percent(points)), i18n.Str("amount", amount))
 }
 
-// fees says what the funds take each year without sending a bill.
-func (p *page) fees(ctx context.Context, data rx.Getter[sheet]) h.Node {
-	fees := func(t *rx.Track) investments.Fees { return data(t).Fees }
-	title := kit.Msg("web.investments.fees")
-	return widgets.Panel(ctx, widgets.PanelOpts{
-		Common: kit.Common{ID: "fees"}, Title: title, HeadingLevel: 2,
-		Body: func(ctx context.Context) h.Node {
-			return h.Fragment(
-				says(ctx, func(t *rx.Track) []design.Sentence { return costs(fees(t)) }),
-				h.If(func(t *rx.Track) bool { return len(fees(t).Rows) > 0 }, func(ctx context.Context) h.Node {
-					return design.Rows(ctx, design.RowsOpts{Label: title, Plain: true, Limit: atFirst, Rows: func(t *rx.Track) []design.Row {
-						rows := make([]design.Row, len(fees(t).Rows))
-						for i, fee := range fees(t).Rows {
-							rows[i] = design.Row{
-								ID: fee.HoldingID, Title: fee.Name, Href: openAddress(fee.HoldingID), Total: total(fee.Yearly),
-								Detail: i18n.T(ctx, "web.investments.fees.rate", i18n.Str("percent", decimal(fee.Percent, 0))),
-							}
-						}
-						return rows
-					}})
-				}),
-				h.Key(func(t *rx.Track) feeless { return noFees(data(t).Page) }, func(ctx context.Context, first feeless) h.Node {
-					if first.id == "" {
-						return h.Fragment()
-					}
-					return kit.Button(ctx, kit.ButtonOpts{
-						Common: kit.Common{ID: "enter-fee", Size: kit.SizeSm}, Label: kit.Msg("web.investments.fees.enter", i18n.Str("name", first.name)), Variant: kit.Secondary,
-						OnClick: func() { p.open(panel{verb: editKey, id: first.id}) },
-					})
-				}),
-				note(func(t *rx.Track) string {
-					if n := fees(t).Unknown; n > 0 && len(fees(t).Rows) > 0 {
-						return plural(ctx, "web.investments.fees.missing", n)
-					}
-					return ""
-				}),
-			)
-		},
-	})
-}
-
-// feeless is the holding to begin with while no fee is known: the first of the largest account.
-type feeless struct{ id, name string }
-
-func noFees(p investments.Page) feeless {
-	if !p.CanEdit || len(p.Fees.Rows) > 0 || len(p.Accounts) == 0 || len(p.Accounts[0].Rows) == 0 {
-		return feeless{}
-	}
-	first := p.Accounts[0].Rows[0]
-	return feeless{first.ID, first.Name}
-}
-
-func costs(fees investments.Fees) []design.Sentence {
-	switch {
-	case len(fees.Rows) == 0:
-		return []design.Sentence{design.Say("web.investments.fees.none")}
-	case len(fees.Yearly.Missing) > 0:
-		return []design.Sentence{design.Say("web.investments.fees.says", figure("amount", whole(fees.Yearly.Amount))), design.Say("web.investments.answer.partial", currencies(fees.Yearly.Missing))}
-	}
-	return []design.Sentence{design.Say("web.investments.fees.says", figure("amount", whole(fees.Yearly.Amount)))}
-}
-
 // sold lists the sales by year. Few people need them, so they start closed.
 func (p *page) sold(ctx context.Context, data rx.Getter[sheet]) h.Node {
 	title := kit.Msg("web.investments.sold")
@@ -261,7 +199,7 @@ func soldRows(ctx context.Context, today time.Time, sales []investments.Sold) []
 	for i, sale := range sales {
 		rows[i] = design.Row{
 			ID: sale.ID, Title: sale.Name, Href: openAddress(sale.ID), Signed: true,
-			Facts: []design.Fact{{Text: many(ctx, "web.investments.sale.count", sale.Shares, investments.NoUnit)}, {Text: design.Day(ctx, sale.Day, today)}},
+			Facts: []design.Fact{{Text: many(ctx, "web.investments.sale.count", sale.Shares, sale.Unit)}, {Text: design.Day(ctx, sale.Day, today)}},
 		}
 		if sale.Unclear {
 			rows[i].Note, rows[i].NoteTone = i18n.T(ctx, "web.investments.unclear.row"), design.Watch

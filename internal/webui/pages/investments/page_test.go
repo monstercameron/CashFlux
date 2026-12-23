@@ -418,6 +418,25 @@ func TestARefusedDividend(t *testing.T) {
 	}
 }
 
+// The holdings without a fee are named, the largest first, and each leads to its form.
+func TestHoldingsWithoutAFee(t *testing.T) {
+	s := at(t, "/investments")
+	sees(t, s, "holdings have no fee entered.")
+	s.QueryAll("#fees summary")[0].Click()
+	sees(t, s, "Only funds take one. For anything else, enter 0.")
+	var links []*testkit.TestEl
+	for _, link := range s.QueryAll("#fees a") {
+		if href, _ := link.Attr("href"); strings.Contains(href, "edit=") {
+			links = append(links, link)
+		}
+	}
+	if len(links) != 7 || links[0].Text() != "Nvidia" {
+		t.Fatalf("%d links to a form, or Nvidia is not the first", len(links))
+	}
+	s.User.Click(links[0])
+	s.Field("Yearly fee (%)")
+}
+
 func TestTargets(t *testing.T) {
 	s := at(t, "/investments?open=targets")
 	s.Fill("Stocks", "60")

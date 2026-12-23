@@ -168,13 +168,14 @@ var pageWords = map[string]string{
 	"web.investments.kind.cash":        "Cash",
 	"web.investments.kind.other":       "Other",
 
-	"web.investments.fees":         "What it costs",
-	"web.investments.fees.says":    "About {amount} a year in fund fees.",
-	"web.investments.fees.none":    "No fees entered. A fund takes its fee without sending a bill, so it is easy to miss.",
-	"web.investments.fees.enter":   "Enter the fee of {name}",
-	"web.investments.fees.rate":    "{percent}% a year",
-	"web.investments.sold":         "Sold",
-	"web.investments.sold.reports": "Reports",
+	"web.investments.fees":             "What it costs",
+	"web.investments.fees.says":        "About {amount} a year in fund fees.",
+	"web.investments.fees.none":        "No fees entered. A fund takes its fee without sending a bill, so it is easy to miss.",
+	"web.investments.fees.enter":       "Enter the fee of {name}",
+	"web.investments.fees.rate":        "{percent}% a year",
+	"web.investments.fees.missing.how": "Only funds take one. For anything else, enter 0.",
+	"web.investments.sold":             "Sold",
+	"web.investments.sold.reports":     "Reports",
 }
 
 var pagePlurals = map[string]i18n.PluralForms{

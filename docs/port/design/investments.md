@@ -195,13 +195,11 @@ The page runs on the kernel; the made-up records are gone. Its tests run on the 
 
 **Lists** show ten rows and say how many more there are.
 
-**Mix.** Each kind has its share of what is held, and a mark where the person wants it to be. The words count points and money ("6 points more than you want, about $2,100") and never say to buy or sell.
+**Mix.** Each kind has its share of what is held, and a mark where the person wants it to be. The words count points and money ("6 points more than you want, about $2,100") and never say to buy or sell. Options are a part of their own, because they behave differently from the stocks they are for; they have no target.
 
 **Words.**
 - Two gains stand on the page, so each starts with its time: "Since you bought it, …" in the answer, "Since Dec 22, 2025, …" on the picture.
 - When the time shown lost and the holdings gained since they were bought, or the other way round, a sentence below the picture says that the two count from different days. It does not say how much of a gain is older, because no answer of the kernel says that.
 - A price has its day behind it. That prices have no day is said once, in the link at the top that leads to them, and the rows stay quiet; only a missing price is marked. Who may not edit has no link and reads it above the list.
 - No text says "shares" where a holding may also be coins or contracts: "2 at $1,320.00", "How many", "Price of one". With a saved type the unit is named: "19.6 shares", "0.5 coins", "2 contracts" (#689). An option also has its last day; once that is over it says so, shows no price, and asks what came of it.
-- "What it costs" offers the fee of the first holding without one. The button moves on to the next when the kernel lists them.
-
-**Waiting for others.** The list of holdings without a fee; a unit for past sales.
+- "What it costs" offers the fee of the largest holding without one while no fee is known. After that "3 holdings have no fee entered" opens the list of them, and each leads to its form.
