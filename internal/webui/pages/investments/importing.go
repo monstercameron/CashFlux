@@ -13,7 +13,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
-	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 	"github.com/monstercameron/GoWebFrameWerks/web/device"
@@ -56,7 +55,7 @@ func (p *page) importHoldings(ctx context.Context, form investments.Form) h.Node
 		}
 		return p.area.PreviewImport(ctx, a.file.Peek())
 	})
-	router.GuardDirty(ctx, func(t *rx.Track) bool { return a.step.Get(t) > 0 && !a.saved.Get(t) })
+	design.GuardDirty(ctx, func(t *rx.Track) bool { return a.step.Get(t) > 0 && !a.saved.Get(t) })
 	return design.Stepper(ctx, widgets.StepperOpts{
 		Label: kit.Msg("web.investments.import"), Value: a.step, NoActions: true, Steps: []widgets.Step{
 			{Title: kit.Msg("web.investments.import.file"), Body: a.choose},
