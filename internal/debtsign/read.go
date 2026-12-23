@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
+	"github.com/monstercameron/CashFlux/internal/repay"
 )
 
 // day is how a mark writes a day, so that days sort as text.
@@ -81,7 +82,9 @@ func bookingOf(row domain.Transaction, maybePayment bool) (booking, domain.DebtC
 		return asStored, domain.DebtChecksBalance
 	case strings.HasPrefix(row.ID, reconcile.AdjustmentPrefix):
 		return asStored, domain.DebtChecksStatement
-	case row.TransferGroupID != "", strings.HasPrefix(row.ID, "transfer-"):
+	case row.TransferGroupID != "", strings.HasPrefix(row.ID, "transfer-") && !strings.HasSuffix(row.ID, "-transaction"):
+		return asStored, "" // the id of a bill that booked itself has the same form, but ends in -transaction
+	case strings.HasPrefix(row.ID, repay.InterestPrefix), strings.HasPrefix(row.ID, repay.IncludedPrefix):
 		return asStored, ""
 	case row.IsTransfer():
 		return unknown, "" // somebody marked it as a transfer later, and it kept the sign it had

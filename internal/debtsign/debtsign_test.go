@@ -89,6 +89,11 @@ func TestEveryKindOfEntry(t *testing.T) {
 			rows: []domain.Transaction{row("a", 5, -50_00, typed)}, want: []int64{-50_00}, before: -950_00, after: -1050_00},
 		"so had a bill": {
 			rows: []domain.Transaction{row("a", 5, -50_00, bill)}, want: []int64{-50_00}, before: -950_00, after: -1050_00},
+		"the app gives a bill that books itself an id like that of a transfer": {
+			rows: []domain.Transaction{row("transfer-1-transaction", 5, -50_00, bill)}, want: []int64{-50_00}, before: -950_00, after: -1050_00},
+		"estimated interest and taxes next to a payment followed the account": {
+			rows: []domain.Transaction{row("loan-interest-card-2026-01", 5, 10_00), row("loan-included-card-2026-01", 5, 5_00)},
+			want: []int64{-10_00, -5_00}, before: -1015_00, after: -1015_00},
 		"a payment and what was read from a statement followed the account": {
 			rows: []domain.Transaction{row("a", 5, -200_00, transfer), row("b", 6, 30_00, statement)},
 			want: []int64{200_00, -30_00}, before: -830_00, after: -830_00},
