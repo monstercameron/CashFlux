@@ -7,6 +7,7 @@ package app
 import (
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/backendauth"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -69,7 +70,11 @@ func serverAIKeySettings(props serverAIKeyProps) uic.Node {
 	)
 }
 
-type cloudBillingProps struct{ SignedIn bool }
+type cloudBillingProps struct {
+	View backendauth.BillingView
+	// Providers are the ways to pay that the server offers.
+	Providers []string
+}
 
 func cloudBillingView(p cloudBillingProps) uic.Node {
 	atom := uistate.UsePrefs()
@@ -77,9 +82,10 @@ func cloudBillingView(p cloudBillingProps) uic.Node {
 	interval := uic.UseState("annual")
 	provider := uic.UseState("stripe")
 	onError := func(msg string) { notice.Set(notice.Get().With(msg, true)) }
+	payWith := backendauth.PaymentProvider(provider.Get(), p.Providers)
 	checkout := func() {
 		pr := atom.Get()
-		startBillingCheckout(pr.ServerURL, effectiveServerToken(pr), interval.Get(), provider.Get(), onError)
+		startBillingCheckout(pr.ServerURL, effectiveServerToken(pr), interval.Get(), payWith, onError)
 	}
 	portal := func() { pr := atom.Get(); openBillingPortal(pr.ServerURL, effectiveServerToken(pr), onError) }
 	price := uistate.T("settings.cloudPriceAnnual")
@@ -88,16 +94,36 @@ func cloudBillingView(p cloudBillingProps) uic.Node {
 	}
 	return Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
 		H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("settings.cloudPlanTitle")),
-		If(p.SignedIn, uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("settings.manageSub"), TestID: "manage-subscription", OnClick: portal})),
-		If(!p.SignedIn, Fragment(
+		If(p.View.Manage, uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("settings.manageSub"), TestID: "manage-subscription", OnClick: portal})),
+		If(p.View.Closed, P(css.Class(tw.FontMD), Attr("data-testid", "cloud-not-open"), uistate.T("cloud.notOpen"))),
+		If(p.View.Offer && !p.View.Manage, Fragment(
 			P(css.Class(tw.FontMD), price), P(css.Class(tw.FontMD, tw.TextDim), uistate.T("settings.cloudTrialNote")),
 			uiw.Segmented(uiw.SegmentedProps{Label: uistate.T("settings.cloudPlanBilling"), Selected: interval.Get(), OnSelect: interval.Set,
 				Options: []uiw.SegOption{{Value: "annual", Label: uistate.T("settings.cloudPlanAnnual")}, {Value: "monthly", Label: uistate.T("settings.cloudPlanMonthly")}}}),
-			uiw.Segmented(uiw.SegmentedProps{Label: uistate.T("settings.cloudPayWith"), Selected: provider.Get(), OnSelect: provider.Set,
-				Options: []uiw.SegOption{{Value: "stripe", Label: uistate.T("settings.cloudPayStripe")}, {Value: "paypal", Label: uistate.T("settings.cloudPayPayPal")}}}),
+			If(len(p.Providers) > 1, WithKey(uic.CreateElement(cloudPayPicker, cloudPayPickerProps{Selected: payWith, Providers: p.Providers, OnSelect: provider.Set}),
+				"pay-with-"+strings.Join(p.Providers, "-"))),
 			uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("settings.cloudSubscribe"), TestID: "cloud-subscribe", OnClick: checkout}),
 		)),
 	)
+}
+
+type cloudPayPickerProps struct {
+	Selected  string
+	Providers []string
+	OnSelect  func(string)
+}
+
+func cloudPayPicker(p cloudPayPickerProps) uic.Node {
+	names := map[string]string{"stripe": uistate.T("settings.cloudPayStripe"), "paypal": uistate.T("settings.cloudPayPayPal")}
+	var options []uiw.SegOption
+	for _, name := range p.Providers {
+		label := names[name]
+		if label == "" {
+			label = name
+		}
+		options = append(options, uiw.SegOption{Value: name, Label: label})
+	}
+	return uiw.Segmented(uiw.SegmentedProps{Label: uistate.T("settings.cloudPayWith"), Selected: p.Selected, OnSelect: p.OnSelect, Options: options})
 }
 
 type cloudConflictEntryProps struct{ OnReview func() }

@@ -96,7 +96,7 @@ CASHFLUX_SERVER_DATA_DIR=data/local-dev \
 
 ## Development & contributing
 
-CashFlux is **MIT-licensed, free for local use, and free to self-host**. An optional paid hosted tier (multi-device sync, managed AI, out-of-app reminders) is planned for sustainability without ever paywalling local data.
+CashFlux is **MIT-licensed, free for local use, and free to self-host**. An optional paid hosted tier (multi-device sync, managed AI, out-of-app reminders) is planned for sustainability without ever paywalling local data. CashFlux Cloud is not open for subscriptions yet.
 
 The codebase is built and maintained with AI coding agents under human direction, held to a strict bottom-up engineering bar (data model → tested pure logic → persistence → state → UI). Issues and PRs from humans and agents alike are welcome:
 

@@ -50,7 +50,7 @@ func Items() []FAQItem {
 		},
 		{
 			Question: "What does Cloud Sync do, and does it cost anything?",
-			Answer:   "Cloud sync is optional and off by default. When turned on, it sends an encrypted copy of your household data over HTTPS to the CashFlux server you choose — either your own self-hosted server or hosted CashFlux Cloud. Your data stays on this device when sync is off.",
+			Answer:   "Cloud sync is optional and off by default. When it is on, CashFlux encrypts your records and attached files on this device before sending them over HTTPS to the server you chose. Copies synced from older versions without a passcode stay readable there until replaced or deleted. The server does see your sign-in account, the names of your households, your devices, and when you sync. With a server of your own there is no subscription to pay. CashFlux Cloud, the server that would be run for you, is an optional paid add-on; the Plans page says whether it is open for subscriptions.",
 			Keywords: []string{"cloud", "sync", "multi-device", "devices", "paid", "plan", "subscription", "cost", "price", "encrypted"},
 		},
 		{
@@ -65,7 +65,7 @@ func Items() []FAQItem {
 		},
 		{
 			Question: "How do I add another person to my household?",
-			Answer:   "Go to Settings → Household Members and click Add member. Enter their name and choose a role (Viewer, Editor, or Admin). Each member can have their own budgets, goals, and spending views. Note: multi-user access is local only — each person uses the app on this device (or syncs via Cloud Sync on the paid plan).",
+			Answer:   "Go to Settings → Household Members and click Add member. Enter their name and choose a role (Viewer, Editor, or Admin). Each member can have their own budgets, goals, and spending views. Note: multi-user access is local only — each person uses the app on this device (or syncs through a CashFlux server).",
 			Keywords: []string{"household", "member", "family", "partner", "spouse", "add user", "role", "viewer", "editor", "admin", "multi-user"},
 		},
 		{
