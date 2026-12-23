@@ -257,7 +257,7 @@ func adminSessionOriginAllowed(w http.ResponseWriter, r *http.Request, cfg Confi
 		writeErrorJSON(w, ErrorReasonPermissionDenied, "origin not allowed")
 		return false
 	}
-	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" && !sameRequestOrigin(origin, r) {
+	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" && !sameRequestOrigin(origin, r, cfg) {
 		writeErrorJSON(w, ErrorReasonPermissionDenied, "operator sessions require the console origin")
 		return false
 	}
