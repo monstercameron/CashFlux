@@ -10,6 +10,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
 	"github.com/monstercameron/CashFlux/internal/saved"
@@ -24,6 +25,32 @@ var ErrEarlier = errors.New("keep: the household is back in the form of an earli
 // older reports whether a household has the form of an earlier version, which cannot read what this one
 // writes.
 func older(version int) bool { return version > 0 && version < store.SchemaVersion }
+
+// Before returns when the oldest copy was made that the version before this one could go back to, or zero
+// without one. What was entered earlier is in all of them. The first save in the form of this version makes
+// them, so there is none while an app that was just updated has not saved.
+func (p *Place) Before(ctx context.Context) (time.Time, error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	now, err := p.disk.Read(ctx, nil, []string{saved.BeforeName(store.SchemaVersion-1, "")})
+	if err != nil {
+		return time.Time{}, err
+	}
+	for name, err := range now.Errors {
+		return time.Time{}, fmt.Errorf("keep: read %s: %w", name, err)
+	}
+	var first time.Time
+	for name, raw := range now.Values {
+		var copied saved.Before
+		if err := json.Unmarshal([]byte(raw), &copied); err != nil {
+			return time.Time{}, fmt.Errorf("keep: read %s: %w", name, err)
+		}
+		if first.IsZero() || copied.At.Before(first) {
+			first = copied.At
+		}
+	}
+	return first, nil
+}
 
 // plain undoes the passcode encryption of early versions if that is possible.
 func (p *Place) plain(raw string) string {
