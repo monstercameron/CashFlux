@@ -76,7 +76,7 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
 - **Categories:** no colours. Saved ones stay in the data. Budgets says when its income names a category that is gone.
 - **Credit:** no score. "This is not a credit score" stands under the answer.
 - **Custom pages and Home:** taking a tile off a board never deletes it. Home changes its design. `studio.Tile` may be exported beside `Page` and `Copy`; it is the only page package that may.
-- **Debt:** accounts left out of the household's totals are always outside the plan.
+- **Debt:** accounts left out of the household's totals are always outside the plan. Apart from rounding to whole cents, avalanche never costs more interest than snowball for the same payments (#334). Interest is rounded for each debt and month: with two debts of about $20 beside one of $9,704.75, avalanche costs $3.26 more over 175 months, and both figures are right.
 - **Duplicates:** the same payment on two days close together, and transfers entered twice, are found as well, always under "Might both be real".
 - **Files:** a member sees a file when they may see what it belongs to. Contents are deleted without being asked only when this version kept them and no record, no undo, no copy and no other household on the device names them. Older contents that belong to nothing are listed on the page, can be opened and saved, and go only when a person deletes them. When one of these places cannot be read, nothing is deleted.
 - **Fix my finances:** an order picked on Debt wins. Texts on tax, limits and credit reports are checked against official sources before they are shown.
@@ -87,6 +87,7 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
 - **Notifications:** no selection of several, no line about members who only look.
 - **Plans and About:** the page never promises what the code does not do. Cloud says "Cloud is not available yet." until #636 to #640 are settled. Prices stay as they are and come from `internal/cloudoffer`. About uses the corrected sentences of section 9a of its design. Plans may use the settings area.
 - **Reports:** one "How this is computed" for the page. No new snapshots; old ones can still be read and removed.
+- **Rules:** undo restores the earlier categories. If one of the transactions was changed or deleted since, it says so and changes nothing (#424). This is how undo works for every command. The old app looked only at the category, and skipped a deleted transaction and restored the rest.
 - **Settings:** eleven sections in three groups. No music, no quote, no lock screen greeting for now.
 - **Setup:** a first visit starts with an empty household and offers the sample. Every ISO 4217 currency can be chosen, with its own number of decimals (Kernel D).
 
