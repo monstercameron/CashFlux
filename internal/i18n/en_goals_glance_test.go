@@ -13,6 +13,8 @@ func TestGoalsGlanceKeysRegistered(t *testing.T) {
 		"goalsGlance.headAllOnTrack",
 		"goalsGlance.headNeedsPlan",
 		"goalsGlance.subBreakdown",
+		"goalsGlance.subBreakdownUnknown",
+		"goalsGlance.subWatchOnlyUnknown",
 		"goalsGlance.pulseAria",
 		"goalsGlance.kpiOnTrack",
 		"goalsGlance.kpiNeedsPlan",

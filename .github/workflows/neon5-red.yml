@@ -1,0 +1,50 @@
+name: Neon 5 Red Proof
+
+on:
+  push:
+    branches: ["test/neon5-red"]
+
+permissions:
+  contents: read
+
+jobs:
+  red-proof:
+    name: Expect new tests to fail on old code
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Run each new test against unpatched code and expect failure
+        run: |
+          set +e
+          unexpected_pass=0
+          check_red() {
+            local label="$1"
+            local pkg="$2"
+            local run_pat="$3"
+            echo "=========================================="
+            echo "CASE: $label ($pkg -run $run_pat)"
+            out=$(go test -count=1 -v -run "$run_pat" "$pkg" 2>&1)
+            rc=$?
+            echo "$out" | tail -n 30
+            if [ $rc -eq 0 ]; then
+              echo "RESULT: UNEXPECTED PASS (rc=0) -> $label"
+              unexpected_pass=1
+            else
+              echo "RESULT: FAILED AS EXPECTED (rc=$rc) -> $label"
+            fi
+          }
+          check_red "cc0fa8546 goalplan.Goal.Rest" "./internal/goalplan" "^TestWhatAGoalFindsItself$"
+          check_red "a24021b7d goalview.BuildHeroSummary" "./internal/goalview" "^TestBuildHeroSummaryNamesUnknownWhenAnotherNeedsPlan$"
+          check_red "a24021b7d i18n.goalsGlance" "./internal/i18n" "^TestGoalsGlanceKeysRegistered$"
+          check_red "83fc34f82 reportview.cardsOwed" "./internal/reportview" "^TestCardsOwedUsesTheCalendarDay$"
+          check_red "ff6e03e52 rules.FilePast" "./internal/kernel/rules" "^TestFilePastTakesTheWholeOfToday$"
+          check_red "fc620d536 freshness.DaysSinceUpdate" "./internal/freshness" "^(TestDaysBeginWhereThePersonIs|TestDaysAcrossClockChange)$"
+          check_red "0a3069873 goalplan.Sum" "./internal/goalplan" "^TestCurrencies$"
+          check_red "0a3069873 goalcoach.ReviewGoal" "./internal/goalcoach" "^TestWhatAGoalIsMissing$"
+          check_red "40394fab2 help.privacy" "./internal/webui/pages/help" "^TestPrivacyAnswersHoldInEveryState$"
+          exit $unexpected_pass

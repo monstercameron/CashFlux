@@ -86,13 +86,19 @@ func TestWhatAGoalIsMissing(t *testing.T) {
 	now := time.Date(2026, 7, 10, 0, 0, 0, 0, time.UTC)
 	yen := domain.Goal{ID: "g", Name: "Trip", TargetAmount: money.New(100_000, "USD"), CurrentAmount: money.New(1000, "JPY"),
 		MonthlyContribution: money.New(500, "CHF"), TargetDate: now.AddDate(1, 0, 0)}
+	trip := domain.Goal{ID: "t", Name: "Trip", TargetAmount: money.New(300_000, "JPY"), CurrentAmount: money.New(50_000, "USD"),
+		TargetDate: now.AddDate(1, 0, 0)}
 	huge := yen
 	huge.CurrentAmount, huge.MonthlyContribution = money.New(1, "USD"), money.Money{}
 	huge.Allocations = []domain.GoalAllocation{{Amount: money.New(math.MaxInt64, "USD")}}
 	for name, c := range map[string]struct {
 		goal domain.Goal
 		want []string
-	}{"rates": {yen, []string{"CHF", "JPY"}}, "amounts that do not add up": {huge, nil}} {
+	}{
+		"rates":                      {yen, []string{"CHF", "JPY"}},
+		"target without a rate":      {trip, []string{"JPY"}},
+		"amounts that do not add up": {huge, nil},
+	} {
 		if r := ReviewGoal(c.goal, goals.TaskSummary{}, currency.Rates{Base: "USD"}, now); r.Kind != KindUnavailable || !slices.Equal(r.Missing, c.want) {
 			t.Errorf("%s: %+v", name, r)
 		}

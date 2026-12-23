@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -477,17 +478,101 @@ func TestMove(t *testing.T) {
 	}
 }
 
-// A date with a time of day belongs to its day: the pass takes what is of today and leaves tomorrow.
+// A date with a time of day belongs to its day where the person is: the pass takes what is of today
+// (stored at 00:00 UTC or with a time of day, west or east of UTC, and across clock changes) and
+// leaves tomorrow (#761).
 func TestFilePastTakesTheWholeOfToday(t *testing.T) {
-	f, api := household(t)
-	kerneltest.Seed(t, f, kernel.Transactions,
-		spent("tonight", today.Add(23*time.Hour), "Uber", "", 1), spent("after-midnight", today.Add(24*time.Hour), "Uber", "", 1))
-	must[kernel.Receipt](t)(api.FilePast(t.Context(), rules.Past{How: rules.Fill}))
-	if got := stored(t, f, "tonight").CategoryID; got != "ride" {
-		t.Errorf("tonight is in %q", got)
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := stored(t, f, "after-midnight").CategoryID; got != "" {
-		t.Errorf("tomorrow is in %q already", got)
+	nz, err := time.LoadLocation("Pacific/Auckland")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Default fixture clock is late evening on March 18 in a zone west of UTC (New York).
+	f, api := household(t)
+	f.Clock.Set(time.Date(2026, time.March, 18, 22, 30, 0, 0, ny))
+	kerneltest.Seed(t, f, kernel.Transactions,
+		spent("stored-today", today, "Uber", "", 1),
+		spent("ny-evening", time.Date(2026, time.March, 18, 22, 0, 0, 0, ny), "Uber", "", 1),
+		spent("ny-evening-utc", time.Date(2026, time.March, 18, 22, 0, 0, 0, ny).UTC(), "Uber", "", 1),
+		spent("after-midnight", today.AddDate(0, 0, 1), "Uber", "", 1),
+		spent("ny-tomorrow-utc", time.Date(2026, time.March, 19, 0, 30, 0, 0, ny).UTC(), "Uber", "", 1))
+	must[kernel.Receipt](t)(api.FilePast(t.Context(), rules.Past{How: rules.Fill}))
+	for _, id := range []string{"stored-today", "ny-evening", "ny-evening-utc"} {
+		if got := stored(t, f, id).CategoryID; got != "ride" {
+			t.Errorf("west of UTC %s is in %q, want ride", id, got)
+		}
+	}
+	for _, id := range []string{"after-midnight", "ny-tomorrow-utc"} {
+		if got := stored(t, f, id).CategoryID; got != "" {
+			t.Errorf("west of UTC tomorrow %s is in %q already", id, got)
+		}
+	}
+
+	// East of UTC: 01:00 on March 18 in Auckland is March 17 in UTC; 01:00 on March 19 is March 18 in UTC.
+	fEast, apiEast := household(t)
+	fEast.Clock.Set(time.Date(2026, time.March, 18, 1, 30, 0, 0, nz))
+	kerneltest.Seed(t, fEast, kernel.Transactions,
+		spent("nz-stored-today", today, "Uber", "", 1),
+		spent("nz-morning", time.Date(2026, time.March, 18, 1, 0, 0, 0, nz), "Uber", "", 1),
+		spent("nz-morning-utc", time.Date(2026, time.March, 18, 1, 0, 0, 0, nz).UTC(), "Uber", "", 1),
+		spent("nz-tomorrow-utc", time.Date(2026, time.March, 19, 1, 0, 0, 0, nz).UTC(), "Uber", "", 1),
+		spent("nz-stored-tomorrow", today.AddDate(0, 0, 1), "Uber", "", 1))
+	must[kernel.Receipt](t)(apiEast.FilePast(t.Context(), rules.Past{How: rules.Fill}))
+	for _, id := range []string{"nz-stored-today", "nz-morning", "nz-morning-utc"} {
+		if got := stored(t, fEast, id).CategoryID; got != "ride" {
+			t.Errorf("east of UTC %s is in %q, want ride", id, got)
+		}
+	}
+	for _, id := range []string{"nz-tomorrow-utc", "nz-stored-tomorrow"} {
+		if got := stored(t, fEast, id).CategoryID; got != "" {
+			t.Errorf("east of UTC tomorrow %s is in %q already", id, got)
+		}
+	}
+
+	// Across clock changes in New York: spring forward (March 8) and fall back (Nov 1).
+	for name, tc := range map[string]struct {
+		now, todayMoment, tomorrowMoment time.Time
+		storedToday, storedTomorrow      time.Time
+	}{
+		"spring forward": {
+			now:            time.Date(2026, time.March, 8, 22, 30, 0, 0, ny),
+			todayMoment:    time.Date(2026, time.March, 8, 22, 0, 0, 0, ny).UTC(),
+			tomorrowMoment: time.Date(2026, time.March, 9, 0, 30, 0, 0, ny).UTC(),
+			storedToday:    day(2026, time.March, 8),
+			storedTomorrow: day(2026, time.March, 9),
+		},
+		"fall back": {
+			now:            time.Date(2026, time.November, 1, 22, 30, 0, 0, ny),
+			todayMoment:    time.Date(2026, time.November, 1, 22, 0, 0, 0, ny).UTC(),
+			tomorrowMoment: time.Date(2026, time.November, 2, 0, 30, 0, 0, ny).UTC(),
+			storedToday:    day(2026, time.November, 1),
+			storedTomorrow: day(2026, time.November, 2),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fDST, apiDST := household(t)
+			fDST.Clock.Set(tc.now)
+			kerneltest.Seed(t, fDST, kernel.Transactions,
+				spent("dst-stored-today", tc.storedToday, "Uber", "", 1),
+				spent("dst-today-utc", tc.todayMoment, "Uber", "", 1),
+				spent("dst-tomorrow-utc", tc.tomorrowMoment, "Uber", "", 1),
+				spent("dst-stored-tomorrow", tc.storedTomorrow, "Uber", "", 1))
+			must[kernel.Receipt](t)(apiDST.FilePast(t.Context(), rules.Past{How: rules.Fill}))
+			for _, id := range []string{"dst-stored-today", "dst-today-utc"} {
+				if got := stored(t, fDST, id).CategoryID; got != "ride" {
+					t.Errorf("%s %s is in %q, want ride", name, id, got)
+				}
+			}
+			for _, id := range []string{"dst-tomorrow-utc", "dst-stored-tomorrow"} {
+				if got := stored(t, fDST, id).CategoryID; got != "" {
+					t.Errorf("%s tomorrow %s is in %q already", name, id, got)
+				}
+			}
+		})
 	}
 }
 

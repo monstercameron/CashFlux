@@ -173,7 +173,7 @@ func TestAnswersAreSeenAfterATopic(t *testing.T) {
 		}
 	}
 	s := open(t, answers(t), "/help?open=where")
-	s.WaitFor("the answer", has(s, "on this device, and nowhere else"))
+	s.WaitFor("the answer", has(s, "In this browser, on this device. It leaves the device only if"))
 	atOnce(s, "with an address that names it")
 
 	s = open(t, answers(t), "/help?view=money")
@@ -302,4 +302,21 @@ func TestKeysAreNotFoundOnAPhone(t *testing.T) {
 	s.WaitFor("no answer", has(s, `Nothing here about "shortcut"`))
 	s = open(t, answers(t), "/help?q=shortcut")
 	s.WaitFor("the answer", has(s, "Which keys can I use?"))
+}
+
+// The privacy answers in Help must be true whether AI is on or off and whether sync is on or off (#614).
+func TestPrivacyAnswersHoldInEveryState(t *testing.T) {
+	s := open(t, answers(t), "/help?open=where")
+	s.WaitFor("where data lives", has(s, "In this browser, on this device. It leaves the device only if you turn on sync or use an AI feature."))
+	if has(s, "nowhere else")() {
+		t.Errorf("where answer still claims nowhere else: %s", s.Text())
+	}
+
+	s = open(t, answers(t), "/help?open=assistant")
+	s.WaitFor("what the assistant sees", has(s, "It answers what it can on this device, and nothing leaves until you turn on an AI service and agree. Before anything is sent, you see what would go, to whom, and the most it can cost. Helpers you turn on send without asking each time."))
+	for _, old := range []string{"nothing is sent to anybody", "cannot connect an AI service yet"} {
+		if has(s, old)() {
+			t.Errorf("assistant answer still claims %q: %s", old, s.Text())
+		}
+	}
 }

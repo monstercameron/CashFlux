@@ -228,20 +228,23 @@ func TestLooksLike(t *testing.T) {
 }
 
 // $1,000 are owed after this month's $100. A bill pays $200 a month and the goal finds $50, so there are four
-// months of that. A goal without bills finds all of it.
+// months of that. A goal without bills finds all of it, and one with no part of its own finds nothing.
 func TestWhatAGoalFindsItself(t *testing.T) {
 	m := func(n int64) money.Money { return money.New(n, "USD") }
 	part := m(25000)
 	for name, c := range map[string]struct {
-		bills, due int64
-		want       int64
+		part               *money.Money
+		bills, others, due int64
+		want               int64
 	}{
-		"no bills":                    {0, 0, 100000},
-		"a bill":                      {20000, 0, 20000},
-		"a bill still comes in March": {20000, 30000, 15000},
-		"the bill pays all of it":     {25000, 0, 0},
+		"no bills":                    {&part, 0, 0, 0, 100000},
+		"a bill":                      {&part, 20000, 0, 0, 20000},
+		"a bill still comes in March": {&part, 20000, 0, 30000, 15000},
+		"the bill pays all of it":     {&part, 25000, 0, 0, 0},
+		"only bills, no part":         {nil, 20000, 0, 0, 0},
+		"only others, no part":        {nil, 0, 20000, 0, 0},
 	} {
-		g := Goal{Part: &part, ToGo: m(110000), Needs: m(10000), Bills: m(c.bills), Due: m(c.due)}
+		g := Goal{Part: c.part, ToGo: m(110000), Needs: m(10000), Bills: m(c.bills), Others: m(c.others), Due: m(c.due)}
 		if rest, err := g.Rest(); err != nil || rest != m(c.want) {
 			t.Errorf("%s: %v, %v; want %d", name, rest, err, c.want)
 		}
