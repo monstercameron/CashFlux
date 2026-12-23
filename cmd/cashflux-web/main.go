@@ -107,6 +107,7 @@ func run() error {
 		Observers: observers,
 		Files:     artifactstore.NewMemoryFiles(state.ClockNow),
 		Settings:  here,
+		Device:    device.NewPeople(devices.Drawer),
 		Asker:     service,
 	})
 	if err != nil {
