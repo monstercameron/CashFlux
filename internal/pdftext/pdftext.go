@@ -123,10 +123,9 @@ func extractStreams(data []byte) [][]byte {
 	return out
 }
 
-// zlibDecode decompresses a FlateDecode stream (zlib format).
+// zlibDecode decompresses a FlateDecode stream (zlib format). A line break behind it does no harm. It must
+// not be cut off, because the last byte of a checksum can look like one.
 func zlibDecode(data []byte) ([]byte, error) {
-	// Trim any trailing whitespace that might have been included.
-	data = bytes.TrimRight(data, "\r\n \t")
 	r, err := zlib.NewReader(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
