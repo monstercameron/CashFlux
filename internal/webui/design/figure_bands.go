@@ -358,10 +358,21 @@ type berth struct {
 // first line above its point.
 type print struct{ width, height, letter, line, first float64 }
 
+// A drawing is small below midWidth and wide from 40rem. One beside other panels is mid, and grows as
+// high as they are, see tall.
 var (
 	widePrint  = print{width: 900, height: 300, letter: 7, line: 26, first: 34}
+	midPrint   = print{width: 512, height: 190, letter: 7, line: 26, first: 34}
 	smallPrint = print{width: 296, height: 190, letter: 7, line: 26, first: 34}
 )
+
+// tall is the same drawing where the panels beside it stretch it. On a phone nothing does.
+func (p print) tall() print {
+	if p.width > smallPrint.width {
+		p.height = 380
+	}
+	return p
+}
 
 // box is the room some words take, in pixels from the upper left corner.
 type box struct{ left, right, top, bottom float64 }

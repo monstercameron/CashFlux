@@ -56,7 +56,7 @@ func (l *linePicture) naming(t *rx.Track) namePlaces {
 // in a narrow window. Where there is none, a name goes before the amounts of the axis: they make room for
 // it, see figures.
 func (l *linePicture) nameThem(t *rx.Track, line, other string) namePlaces {
-	prints := []print{widePrint, smallPrint}
+	prints := []print{widePrint, midPrint, smallPrint}
 	lines, s := l.strokes(t), l.scaleOf(t)
 	taken, things := make([][]box, len(prints)), make([][]box, len(prints))
 	for i, p := range prints {

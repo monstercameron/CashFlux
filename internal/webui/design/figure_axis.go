@@ -39,6 +39,7 @@ func ruleAmounts(ctx context.Context, scaleOf rx.Getter[scale], words func(value
 	return atRules(scaleOf, func(value float64) h.Node {
 		return h.Span(ruleText.Sheet(),
 			h.BindAttr("data-wide", func(t *rx.Track) string { return sideOf(found.Get(t).wide, value) }),
+			h.BindAttr("data-mid", func(t *rx.Track) string { return sideOf(found.Get(t).mid, value) }),
 			h.BindAttr("data-small", func(t *rx.Track) string { return sideOf(found.Get(t).small, value) }),
 			// An amount at the very foot would hang into the days.
 			h.BindAttr("data-said", func(t *rx.Track) string { return boolText(!atFoot(scaleOf(t), value)) }),
@@ -126,11 +127,11 @@ type amountPlace struct {
 	own box
 }
 
-// axisPlaces are the places of the amounts of the axis in a wide and in a narrow window.
-type axisPlaces struct{ wide, small map[float64]amountPlace }
+// axisPlaces are the places of the amounts of the axis in drawings of three widths.
+type axisPlaces struct{ wide, mid, small map[float64]amountPlace }
 
 func (a axisPlaces) same(b axisPlaces) bool {
-	return maps.Equal(a.wide, b.wide) && maps.Equal(a.small, b.small)
+	return maps.Equal(a.wide, b.wide) && maps.Equal(a.mid, b.mid) && maps.Equal(a.small, b.small)
 }
 
 // sideOf is where the amount of a rule stands. One without a place is not written.
@@ -186,7 +187,7 @@ func (l *linePicture) figures(t *rx.Track) axisPlaces {
 		}
 		return p.amounts(s, func(value float64) string { return l.money(value, t) }, taken, lines)
 	}
-	return axisPlaces{in(widePrint), in(smallPrint)}
+	return axisPlaces{in(widePrint), in(midPrint), in(smallPrint)}
 }
 
 // strokes are the lines that are drawn.
@@ -209,6 +210,7 @@ const (
 	above      side = "above"
 	underRight side = "under-right"
 	underLeft  side = "under-left"
+	nowhere    side = "none"
 	aboveRight side = "above-right"
 	aboveLeft  side = "above-left"
 )
@@ -223,7 +225,7 @@ func sideRules(window string) []css.Rule {
 		return css.AttrSel(`[data-`+window+`="`+string(at)+`"]`, css.Decls(words))
 	}
 	const up, right, left = "inset-block: auto calc(100% + var(--fw-space-sm)); ", "translate: 0; margin-inline-start: 0.625rem", "translate: -100%; margin-inline-start: -0.625rem"
-	return []css.Rule{rule(above, up), rule(aboveRight, up+right), rule(aboveLeft, up+left), rule(underRight, right), rule(underLeft, left)}
+	return []css.Rule{rule(nowhere, "display: none"), rule(above, up), rule(aboveRight, up+right), rule(aboveLeft, up+left), rule(underRight, right), rule(underLeft, left)}
 }
 
 // beside is the box of some words on one side of a point.
@@ -244,7 +246,8 @@ func (p print) beside(text string, x, y float64, at side) box {
 }
 
 // beside finds the side of the marked point where its words lie neither on a line nor on anything
-// else, and their box there. Where nothing is free they at least keep off the lines.
+// else, and their box there. Where nothing is free they at least keep off the lines. They are left out
+// rather than hide a part of one: the line above the drawing says the same while nobody points.
 func (l *linePicture) beside(t *rx.Track, p print) (side, box) {
 	if l.Mark == nil || l.Mark(t) == nil {
 		return under, box{}
@@ -255,20 +258,25 @@ func (l *linePicture) beside(t *rx.Track, p print) (side, box) {
 		return under, box{}
 	}
 	lines, things := l.strokes(t), l.things(t, p)
+	crossed := func(at side) bool {
+		return slices.ContainsFunc([]print{p, p.tall()}, func(p print) bool {
+			own := p.beside(mark.Text, x, y, at)
+			return slices.ContainsFunc(lines, func(line []float64) bool { return p.crosses(line, own) })
+		})
+	}
 	for _, taken := range [][]box{things, nil} {
 		for _, at := range sides {
 			own := p.beside(mark.Text, x, y, at)
-			crossed := func(line []float64) bool { return p.crosses(line, own) }
-			if own.left >= 0 && own.right <= p.width && own.top >= 0 && own.bottom <= p.height && !slices.ContainsFunc(taken, own.meets) && !slices.ContainsFunc(lines, crossed) {
+			if own.left >= -overEdge && own.right <= p.width+overEdge && own.top >= 0 && own.bottom <= p.height && !slices.ContainsFunc(taken, own.meets) && !crossed(at) {
 				return at, own
 			}
 		}
 	}
-	if y > 0.8 {
-		return above, p.beside(mark.Text, x, y, above)
-	}
-	return under, p.beside(mark.Text, x, y, under)
+	return nowhere, box{}
 }
+
+// overEdge is how far words may reach past the drawing, in pixels: the paper around them does no harm there.
+const overEdge = 8
 
 // things are the boxes of the drops, and of the amount to keep with its rule.
 func (l *linePicture) things(t *rx.Track, p print) []box {
@@ -301,7 +309,8 @@ func (b *bandsPicture) figures(t *rx.Track) axisPlaces {
 	in := func(p print, pick func(flag) berth) map[float64]amountPlace {
 		return p.amounts(s, func(value float64) string { return b.money(value, t) }, append(p.taken(flags, pick), p.tagged(names)...), lines)
 	}
-	return axisPlaces{in(widePrint, wideBerth), in(smallPrint, smallBerth)}
+	small := in(smallPrint, smallBerth)
+	return axisPlaces{in(widePrint, wideBerth), small, small}
 }
 
 // strokes are the lines that are drawn: the outer edges of the bands, and the sum.

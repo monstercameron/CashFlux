@@ -17,6 +17,13 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 )
 
+// The widths a drawing places its words for, see widePrint.
+const (
+	smallPlot = "(max-width: 31.99rem)"
+	midPlot   = "(min-width: 32rem) and (max-width: 39.99rem)"
+	widePlot  = "(min-width: 40rem)"
+)
+
 // plotHeight is how high a drawing is when nothing makes it grow.
 const plotHeight = "var(--piece-height, clamp(12rem, 34cqi, 20rem))"
 
@@ -72,8 +79,7 @@ var (
 	}
 	ruleText = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: absolute; inset-inline-start: var(--figure-inset, var(--fw-space-2xs)); inset-block-start: var(--fw-space-2xs); padding: 0.1em 0.3em; border-radius: var(--fw-radius-sm); background: color-mix(in srgb, var(--fw-surface-elev) 82%, transparent); font-size: var(--fw-text-xs); font-variant-numeric: tabular-nums lining-nums; line-height: 1; color: var(--fw-fg-soft)"), css.AttrSel(`[data-said="false"]`, css.Decls("display: none")),
-			css.Container("(max-width: 39.99rem)", amountRules("small")...),
-			css.Container("(min-width: 40rem)", amountRules("wide")...))
+			css.Container(smallPlot, amountRules("small")...), css.Container(midPlot, amountRules("mid")...), css.Container(widePlot, amountRules("wide")...))
 	}}
 	keepStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("height: 100%; border-block-start: var(--fw-border-width-strong) dashed var(--fw-amber); background: color-mix(in srgb, var(--fw-amber) 14%, transparent)"))
@@ -97,7 +103,7 @@ var (
 	}}
 	markText = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(append(toneRules(), css.Decls("position: absolute; inset-block-start: var(--fw-space-sm); inset-inline-start: 0; translate: var(--back) 0; padding: 0.1em 0.35em; border-radius: var(--fw-radius-sm); background: color-mix(in srgb, var(--fw-surface-elev) 82%, transparent); font-size: var(--fw-text-sm); font-weight: var(--fw-weight-semibold); font-variant-numeric: tabular-nums lining-nums; line-height: 1.2; white-space: nowrap"),
-			css.Container("(max-width: 39.99rem)", sideRules("small")...), css.Container("(min-width: 40rem)", sideRules("wide")...),
+			css.Container(smallPlot, sideRules("small")...), css.Container(midPlot, sideRules("mid")...), css.Container(widePlot, sideRules("wide")...),
 			// With large text on a phone they are wider than the drawing. The line above it says the same.
 			css.Container(slimList, css.Decls("display: none")))...)
 	}}
@@ -257,6 +263,7 @@ func (l *linePicture) mark(context.Context, *stage) h.Node {
 		return h.Div(layerStyle.Sheet(), placedStyle.Sheet(), h.Aria("hidden", "true"), placed(x, y), appears(ctx, "mark"),
 			h.Div(markPoint.Sheet(), h.Div(dotStyle.Sheet(), tone),
 				h.Span(markText.Sheet(), tone, h.BindAttr("data-wide", func(t *rx.Track) string { side, _ := l.beside(t, widePrint); return string(side) }),
+					h.BindAttr("data-mid", func(t *rx.Track) string { side, _ := l.beside(t, midPrint); return string(side) }),
 					h.BindAttr("data-small", func(t *rx.Track) string { side, _ := l.beside(t, smallPrint); return string(side) }),
 					css.BindProp("--back", func(t *rx.Track) string { return "-" + percent(x(t)) }),
 					h.Text(func(t *rx.Track) string { return newest(l.Mark(t)).Text }))))

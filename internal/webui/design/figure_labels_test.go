@@ -231,8 +231,11 @@ func TestTheMarkedPointHasItsWordsBesideTheLine(t *testing.T) {
 			low = len(line) - 1
 		}
 		l.Line, l.Mark = rx.Const(line), rx.Const(&LineMark{Day: line[low].Day, Text: "Lowest: $45,641.38"})
-		for window, p := range map[string]print{"wide": widePrint, "small": smallPrint} {
+		for window, p := range map[string]print{"wide": widePrint, "mid": midPrint, "small": smallPrint} {
 			at, own := l.beside(rx.Untracked(), p)
+			if at == nowhere {
+				t.Errorf("%s, %s: the point has no words", name, window)
+			}
 			for _, stroke := range l.strokes(rx.Untracked()) {
 				if ink, there := p.stroke(stroke, own.left/p.width, own.right/p.width); there && ink.meets(own) {
 					t.Errorf("%s, %s: the line runs through the words %s the point", name, window, at)
@@ -243,6 +246,33 @@ func TestTheMarkedPointHasItsWordsBesideTheLine(t *testing.T) {
 				if p == widePrint && wide != leftOut && p.figure(l.money(value, rx.Untracked()), axisInset, l.scaleOf(rx.Untracked()).down(value), wide).meets(own) ||
 					p == smallPrint && small != leftOut && p.figure(l.money(value, rx.Untracked()), axisInset, l.scaleOf(rx.Untracked()).down(value), small).meets(own) {
 					t.Errorf("%s, %s: the amount %v lies under the words", name, window, value)
+				}
+			}
+		}
+	}
+}
+
+// On Home the days before today fall and dip on the left of the point, and the panels beside the drawing
+// make it higher. The words stand on the other side, and are left out where no side is clear.
+func TestTheWordsHideNoDip(t *testing.T) {
+	past := []int64{49900, 48400, 48100, 48050, 47650, 47200, 47200, 47150, 46950, 46900, 46850, 46850, 46850, 46800, 46250, 46200, 45650, 46650, 46500, 46250, 46250, 45911}
+	for name, c := range map[string]struct {
+		days int
+		want side
+	}{"nine days to come": {9, aboveRight}, "one day to come": {1, nowhere}} {
+		all := owedOver(append(slices.Clone(past), slices.Repeat([]int64{45861}, c.days)...)...)
+		line, text := all[len(past):], "Lowest: $45,861.38"
+		l := &linePicture{words: context.Background(), LineOpts: LineOpts{Start: rx.Const(all[len(past)-1].Amount), Past: rx.Const(all[:len(past)]), Line: rx.Const(line),
+			Mark: rx.Const(&LineMark{Day: line[0].Day, Text: text}), Drops: rx.Const([]LineDrop{{Day: line[0].Day, Name: "Gym", Amount: money.New(5000, "USD")}})}}
+		at, _ := l.beside(rx.Untracked(), midPrint)
+		if at != c.want {
+			t.Errorf("%s: the words stand %s the point, not %s", name, at, c.want)
+		}
+		x, y, _ := l.spot(rx.Untracked(), dayID(line[0].Day))
+		for _, p := range []print{midPrint, midPrint.tall()} {
+			for _, stroke := range l.strokes(rx.Untracked()) {
+				if at != nowhere && p.crosses(stroke, p.beside(text, x, y, at)) {
+					t.Errorf("%s: a line runs through the words when the drawing is %v high", name, p.height)
 				}
 			}
 		}
