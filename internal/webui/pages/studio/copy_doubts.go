@@ -20,4 +20,8 @@ var doubtCopy = map[string]string{
 	"web.studio.doubt.order.down":    "It was ordered by “{was}”, from the greatest. Lists no longer have that order, so it uses the nearest one.",
 	"web.studio.doubt.chart":         "It showed something charts no longer have. It shows net worth now.",
 	"web.studio.doubt.chart.was":     "It showed “{was}”, which charts no longer have. It shows net worth now.",
+	"web.studio.doubt.account":       "It was about one account only. It counts every account now.",
+	"web.studio.doubt.account.was":   "It was only about “{was}”. It counts every account now.",
+	"web.studio.doubt.setting":       "It had a setting that tiles do not have. It does without it now.",
+	"web.studio.doubt.setting.was":   "It had the setting “{was}”, which tiles do not have. It does without it now.",
 }
