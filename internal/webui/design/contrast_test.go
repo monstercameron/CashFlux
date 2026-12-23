@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package design_test
+
+import (
+	"context"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/monstercameron/GoWebFrameWerks/app"
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// With a contrast theme of the system the browser takes every background away. The rules that bring back
+// the bars and what is chosen hold on to what the widgets draw.
+func TestAContrastThemeKeepsBarsAndWhatIsChosen(t *testing.T) {
+	mux := router.New()
+	mux.Handle("/t", func(ctx context.Context, _ *router.Context) h.Node {
+		return h.Main(
+			kit.Segmented(ctx, kit.SegmentedOpts{Label: kit.Lit("Show"), Value: rx.New("month"),
+				Options: []kit.Option{{Value: "month", Label: kit.Lit("Month")}, {Value: "year", Label: kit.Lit("Year")}}}),
+			design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Budgets"), Rows: rx.Const([]design.Row{{ID: "food", Title: "Food", Meter: &design.Meter{Percent: 54}}})}))
+	})
+	page := testkit.RenderSSR(t, app.New(mux, app.WithGlobalCSS(design.GlobalCSS(design.Theme())...)), "/t")
+	for what, markup := range map[string]string{
+		"the chosen button": `role="group"[^>]*data-orientation="horizontal"[^>]*>(<!--[^>]*-->)*<button[^>]*aria-pressed="true"`,
+		"the bar":           `<div[^>]*role="meter"`,
+	} {
+		if !regexp.MustCompile(markup).MatchString(page.HTML) {
+			t.Errorf("%s is drawn in another way than the rule expects", what)
+		}
+	}
+	css := strings.ReplaceAll(page.CSS, " ", "")
+	for _, rule := range []string{
+		`:is(span,div):is(:empty,[role="meter"]){forced-color-adjust:none`,
+		`>button[aria-pressed="true"]{forced-color-adjust:none;background:Highlight;color:HighlightText`,
+	} {
+		if !strings.Contains(css, rule) {
+			t.Errorf("no rule %s", rule)
+		}
+	}
+}

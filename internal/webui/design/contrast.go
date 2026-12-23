@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: MIT
+
+package design
+
+import "github.com/monstercameron/GoWebFrameWerks/css"
+
+// forced is a system that chooses the colours, as Windows does with a contrast theme. The browser then
+// takes the backgrounds away and draws every line in the colour of the text, hidden lines as well.
+const forced = "(forced-colors: active)"
+
+// ownInk keeps an element in the colour it is drawn in, whoever chooses the colours.
+var ownInk = css.RawDecl("forced-color-adjust", "none")
+
+// contrast keeps the pictures and what is chosen in sight where the system chooses the colours.
+func contrast() []css.GlobalRule {
+	const chosen = `[role="group"][data-orientation="horizontal"] > button[aria-pressed="true"]`
+	return []css.GlobalRule{
+		// A bar, a mark and a point are elements without words.
+		css.GlobalMedia(css.LayerWhen, forced, `:is(main, [role="dialog"]) :is(span, div):is(:empty, [role="meter"])`, ownInk),
+		// One of a few is in the colour that the system has for what is chosen.
+		css.GlobalMedia(css.LayerWhen, forced, chosen, ownInk, css.Decls("background: Highlight; color: HighlightText")),
+		// Every entry of the menu and every tab has a line. Only that of the open one is to be seen.
+		css.GlobalMedia(css.LayerWhen, forced, `[data-rail] [data-nav-item]:not([aria-current="page"])`, css.Decls("border-inline-start-color: Canvas")),
+		css.GlobalMedia(css.LayerWhen, forced, `[role="tab"]:not([aria-selected="true"])`, css.Decls("border-color: Canvas")),
+	}
+}
