@@ -157,12 +157,12 @@ func (stripeProvider) VerifyWebhook(_ context.Context, cfg Config, header http.H
 	return WebhookEvent{ID: strings.TrimSpace(event.ID), Type: strings.TrimSpace(event.Type), Raw: body}, nil
 }
 
-func (stripeProvider) ApplyWebhook(_ context.Context, _ Config, store *Store, ev WebhookEvent, now time.Time, metrics *Metrics) error {
+func (stripeProvider) ApplyWebhook(ctx context.Context, cfg Config, store *Store, ev WebhookEvent, now time.Time, metrics *Metrics) error {
 	var event stripeEvent
 	if err := json.Unmarshal(ev.Raw, &event); err != nil {
 		return fmt.Errorf("stripe event is invalid")
 	}
-	return applyStripeEvent(store, event, now, metrics)
+	return applyStripeEventWithConfig(ctx, cfg, store, event, now, metrics)
 }
 
 // stripePriceForIntervalValue is the non-HTTP twin of stripePriceForInterval: it
