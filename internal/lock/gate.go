@@ -71,6 +71,34 @@ func (l *Lock) verify(_ context.Context, c applock.Config, passcode, field strin
 	})
 }
 
+// Unsaved reports whether locking left unsaved changes in this window.
+func (l *Lock) Unsaved() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.unsaved
+}
+
+func (l *Lock) setUnsaved(unsaved bool) {
+	l.mu.Lock()
+	before := l.unsaved
+	l.unsaved = unsaved
+	l.mu.Unlock()
+	if before != unsaved && l.o.TellUnsaved != nil {
+		l.o.TellUnsaved(unsaved)
+	}
+}
+
+func (l *Lock) reloadOnce() {
+	l.mu.Lock()
+	if l.o.Reload == nil || l.reloaded {
+		l.mu.Unlock()
+		return
+	}
+	l.reloaded = true
+	l.mu.Unlock()
+	l.o.Reload()
+}
+
 // Locked reports whether CashFlux asks for the passcode.
 func (l *Lock) Locked() bool {
 	l.mu.Lock()
@@ -140,6 +168,7 @@ func (l *Lock) Unlock(ctx context.Context, passcode string) error {
 		return invalid("passcode", settings.ProblemPasscode)
 	}
 	_ = l.o.Keeper.Elsewhere(ctx)
+	l.setUnsaved(false)
 	l.ask(false)
 	return nil
 }
@@ -183,18 +212,41 @@ func (l *Lock) fits(ctx context.Context, passcode string) (bool, error) {
 	return err == nil, err
 }
 
-// LockNow implements settings.Gate. What cannot be saved stays in the memory of this window.
+// LockNow implements settings.Gate. When everything is saved and nothing newer is waiting, it loads
+// the page again so CashFlux starts at the lock screen with nothing opened. Otherwise the page stays
+// covered behind the lock screen and reports that something is not saved yet.
 func (l *Lock) LockNow(ctx context.Context) error {
+	return l.lockNow(ctx, true)
+}
+
+// LockElsewhere locks this window when another window has locked, saving and reloading when clean or
+// keeping unsaved changes in memory behind the lock screen.
+func (l *Lock) LockElsewhere(ctx context.Context) error {
+	return l.lockNow(ctx, false)
+}
+
+func (l *Lock) lockNow(ctx context.Context, notify bool) error {
 	l.turn.Lock()
 	defer l.turn.Unlock()
 	if !l.o.Vault.On() || l.Locked() {
 		return nil
 	}
 	l.ask(true) // the household is out of sight at once
-	_ = l.o.Keeper.Save(ctx)
-	err := l.o.Vault.Lock(ctx)
+	saveErr := l.o.Keeper.SaveAll(ctx)
+	lockErr := l.o.Vault.Lock(ctx)
 	l.use("")
-	return err
+	if notify && l.o.NotifyLocked != nil {
+		l.o.NotifyLocked()
+	}
+	unsaved := saveErr != nil || l.o.Keeper.Unsaved()
+	if !unsaved && lockErr == nil && l.o.Reload != nil {
+		l.reloadOnce()
+		return nil
+	}
+	if unsaved {
+		l.setUnsaved(true)
+	}
+	return lockErr
 }
 
 // reopen follows another window that has changed the passcode or turned the lock off. A new passcode is
@@ -206,6 +258,11 @@ func (l *Lock) reopen(ctx context.Context) error {
 	l.use("")
 	if l.o.Vault.Locked() {
 		l.ask(true)
+		if !l.o.Keeper.Unsaved() && l.o.Reload != nil {
+			l.reloadOnce()
+		} else if l.o.Keeper.Unsaved() {
+			l.setUnsaved(true)
+		}
 		return nil
 	}
 	_ = l.o.Keeper.Try(ctx)

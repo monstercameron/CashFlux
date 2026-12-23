@@ -43,6 +43,8 @@ type Options struct {
 	Gate settings.Gate
 	// Locked is whether the passcode is asked for now.
 	Locked rx.Getter[bool]
+	// Unsaved is whether locking left unsaved changes in this window. Nil means none.
+	Unsaved rx.Getter[bool]
 	// Left is how long it takes until CashFlux locks when nobody does anything, and false when it does not
 	// lock by itself. Nil means that nobody is told before.
 	Left func() (time.Duration, bool)
@@ -61,7 +63,7 @@ func Frame(o Options, frame router.LayoutFunc) router.LayoutFunc {
 func Page(o Options, page router.PageFunc) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		return h.Fragment(
-			h.If(o.Locked, func(ctx context.Context) h.Node { return screen(ctx, o.Gate) }),
+			h.If(o.Locked, func(ctx context.Context) h.Node { return screen(ctx, o) }),
 			h.If(func(t *rx.Track) bool { return !o.Locked(t) }, func(ctx context.Context) h.Node {
 				tellBefore(ctx, o)
 				return page(ctx, rc)
@@ -72,7 +74,7 @@ func Page(o Options, page router.PageFunc) router.PageFunc {
 
 type entry struct{ Passcode string }
 
-func screen(ctx context.Context, gate settings.Gate) h.Node {
+func screen(ctx context.Context, o Options) h.Node {
 	i18n.SyncDocumentLang(ctx)
 	mode := widgets.NewModeToggle(ctx, widgets.ModeToggleOpts{Common: kit.Common{ID: "colour-mode", Size: kit.SizeSm}})
 	model, command, area := validate.NewTypedForm(ctx, entry{}), design.NewCommand(ctx), &h.ElRef{}
@@ -85,7 +87,7 @@ func screen(ctx context.Context, gate settings.Gate) h.Node {
 		OnSubmit: func(saving context.Context, e entry) error {
 			err := command.Submit(saving, design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) {
 				// The household opens to the end, also when this screen goes away before.
-				return kernel.Receipt{}, gate.Unlock(context.WithoutCancel(ctx), e.Passcode)
+				return kernel.Receipt{}, o.Gate.Unlock(context.WithoutCancel(ctx), e.Passcode)
 			}})
 			if err != nil {
 				lead()
@@ -100,10 +102,20 @@ func screen(ctx context.Context, gate settings.Gate) h.Node {
 			return nil
 		},
 	})
+	var notice h.Node
+	if o.Unsaved != nil {
+		notice = h.If(o.Unsaved, func(ctx context.Context) h.Node {
+			return design.Notice(ctx, widgets.AlertOpts{
+				Common: kit.Common{ID: "gate-unsaved"}, Tone: widgets.ToneWarning, Live: true,
+				Title: kit.Msg("web.gate.unsaved"), Text: kit.Msg("web.gate.unsaved.text"),
+			})
+		})
+	}
 	title := kit.Msg("web.gate.title")
 	return h.Div(screenStyle.Sheet(), h.BindHTMLAttr("data-theme", mode.Mode()), head.BindTitle(title.Getter(ctx)),
 		h.Main(columnStyle.Sheet(), h.Ref(area),
 			h.H1(titleStyle.Sheet(), title.Node(ctx)),
+			notice,
 			form,
 			widgets.Accordion(ctx, widgets.AccordionOpts{Flush: true, Sections: []widgets.Section{{
 				ID: "forgotten", Title: kit.Msg("web.gate.forgotten"),
@@ -125,6 +137,8 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.gate.title":          "CashFlux is locked",
 	"web.gate.passcode":       "Passcode",
 	"web.gate.open":           "Unlock",
+	"web.gate.unsaved":        "Some changes are not saved yet",
+	"web.gate.unsaved.text":   "Unlock to save them. Closing this window would lose them.",
 	"web.gate.soon":           "CashFlux is about to lock",
 	"web.gate.soon.text":      "What you typed here is not saved yet, and it will be gone then.",
 	"web.gate.stay":           "Stay open",

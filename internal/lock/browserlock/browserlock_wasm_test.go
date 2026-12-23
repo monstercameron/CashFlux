@@ -129,3 +129,18 @@ func TestSalts(t *testing.T) {
 		t.Errorf("%q and %q", one, two)
 	}
 }
+
+func TestNotifyLockedBroadcastsToOtherWindows(t *testing.T) {
+	old := js.Global().Get("BroadcastChannel")
+	defer js.Global().Set("BroadcastChannel", old)
+	js.Global().Call("eval", `globalThis.__lockSent = [];
+		globalThis.BroadcastChannel = class {
+			constructor(name) { this.name = name; }
+			postMessage(msg) { globalThis.__lockSent.push({ name: this.name, msg }); }
+		};`)
+	browserlock.NotifyLocked()
+	sent := js.Global().Get("__lockSent")
+	if sent.Length() != 1 || sent.Index(0).Get("name").String() != "cashflux:lock" || sent.Index(0).Get("msg").String() != "lock" {
+		t.Fatalf("broadcast sent = %d entries", sent.Length())
+	}
+}
