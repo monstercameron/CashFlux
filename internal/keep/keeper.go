@@ -477,10 +477,34 @@ func (k *Keeper) OpenSaved(ctx context.Context, sure bool) error {
 // Leave saves what is not saved before the window closes, and reports whether there is anything. The
 // device may be slower than the window, so the app warns when it is true.
 func (k *Keeper) Leave() bool {
-	status := k.Status()
-	if status.State == settings.SavingUnopened || status.Unsaved == 0 || status.State == settings.SavingStopped && status.Copied {
+	if !k.Unsaved() {
 		return false
 	}
 	go func() { _ = k.Save(context.Background()) }()
 	return true
+}
+
+// Unsaved reports whether changes that commands made would be lost if the window closed now. SaveAll also
+// finds what changed without a command.
+func (k *Keeper) Unsaved() bool {
+	status := k.Status()
+	return status.State != settings.SavingUnopened && status.Unsaved > 0 && (status.State != settings.SavingStopped || !status.Copied)
+}
+
+// SaveAll returns nil when nothing would be lost if the page were loaded again now. That can also be true
+// of a window that saves nothing: it could not open the household, or another one has stopped it, and
+// it has no changes that no copy has. Loading a newer version is often what helps there.
+func (k *Keeper) SaveAll(ctx context.Context) error {
+	for range 3 {
+		if state := k.Status().State; (state == settings.SavingUnopened || state == settings.SavingStopped) && !k.Unsaved() {
+			return nil
+		}
+		if err := k.Save(ctx); err != nil {
+			return err
+		}
+		if !k.Unsaved() {
+			return nil
+		}
+	}
+	return ErrUnsaved // somebody goes on changing something
 }
