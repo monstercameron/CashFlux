@@ -61,14 +61,20 @@ func (s service) plan(r kernel.Reader, now time.Time, changeID string, known *ke
 
 // fill adds what the reversal does to a plan.
 func (h *household) fill(out *Plan, e entry, reversal kernel.Reversal) error {
-	main := about(e)
+	main := h.about(e)
 	out.Effect, out.Records = opposite(out.Change.Action), len(reversal.Changes)
 	if out.PutsBack {
 		out.Effect = out.Change.Action
 	}
 	for _, change := range reversal.Changes {
-		if change.Table == main.Table && change.ID == main.ID {
+		if change.Table == main.table && change.ID == main.id {
 			out.Effect, out.Fields = h.returning(change)
+		}
+	}
+	if main.table == kernel.Transactions.Table() {
+		if event, ok := h.eventOf(main.id, relinks(reversal.Changes)); ok {
+			event.Now, event.Before = event.Before, event.Now // Now is what it is before the undo
+			out.Fields = append(out.Fields, event)
 		}
 	}
 	if err := h.goAlong(out, e, reversal); err != nil {

@@ -3,6 +3,7 @@
 package activity
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
@@ -11,7 +12,7 @@ import (
 
 // kinds are the kinds of records by table. A table that is missing is Other.
 var kinds = map[string]Kind{
-	kernel.Transactions.Table(): Transaction, kernel.Accounts.Table(): Account, kernel.Recurring.Table(): Bill,
+	kernel.Transactions.Table(): Transaction, kernel.TxnLinks.Table(): Transaction, kernel.Accounts.Table(): Account, kernel.Recurring.Table(): Bill,
 	kernel.Cancellations.Table(): Bill, kernel.Ignores.Table(): Bill, kernel.Budgets.Table(): Budget, kernel.Goals.Table(): Goal,
 	kernel.Tasks.Table(): ToDo, kernel.Events.Table(): Event, kernel.Categories.Table(): Category, kernel.Rules.Table(): Rule,
 	kernel.Workflows.Table(): Workflow, kernel.Documents.Table(): File, kernel.Artifacts.Table(): File,
@@ -73,39 +74,44 @@ func groupOf(kind Kind) Group {
 }
 
 // about returns the record a change was about: the first one written that a person knows by name. A
-// setting or a link that a command wrote on the way does not count when there is another. What a file
-// brought in is about the file.
-func about(e entry) auditlog.RecordChange {
+// setting that a command wrote on the way does not count when there is another, and neither does a
+// payment that it only linked. What a file brought in is about the file.
+func (h *household) about(e entry) subject {
+	all := h.subjects(e)
 	if source(e) == ByImport {
-		for _, change := range e.Changes {
-			if change.Table == kernel.Documents.Table() {
-				return change
+		for _, s := range all {
+			if s.table == kernel.Documents.Table() {
+				return s
 			}
 		}
 	}
-	for _, change := range e.Changes {
-		if kind := kindOf(change.Table, change.ID); kind != Setting && kind != Other {
-			return change
+	first := func(match func(subject) bool) int { return slices.IndexFunc(all, match) }
+	direct := first(func(s subject) bool { return !s.linked && s.kind != Setting && s.kind != Other })
+	if direct < 0 || isValue(all[direct].table) {
+		if linked := first(func(s subject) bool { return s.linked }); linked >= 0 {
+			return all[linked]
 		}
 	}
-	if len(e.Changes) == 0 {
-		return auditlog.RecordChange{}
+	switch {
+	case direct >= 0:
+		return all[direct]
+	case len(all) > 0:
+		return all[0]
 	}
-	return e.Changes[0]
+	return subject{}
 }
 
-func entryKind(e entry) Kind {
+func (h *household) kind(e entry) Kind {
 	if len(e.Changes) == 0 {
 		if kind, ok := kinds[earlierTables[strings.ToLower(e.EntityType)]]; ok {
 			return kind
 		}
 		return Other
 	}
-	change := about(e)
-	return kindOf(change.Table, change.ID)
+	return h.about(e).kind
 }
 
-func actionOf(e entry) Action {
+func (h *household) action(e entry) Action {
 	switch e.Action {
 	case auditlog.ActionUndone:
 		return Undid
@@ -113,7 +119,7 @@ func actionOf(e entry) Action {
 		return PutBack
 	}
 	if len(e.Changes) > 0 {
-		return recordAction(about(e))
+		return h.about(e).action()
 	}
 	switch strings.ToLower(e.Action) {
 	case "added", "create", "created":

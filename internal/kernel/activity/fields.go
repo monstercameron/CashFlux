@@ -5,7 +5,6 @@ package activity
 import (
 	"bytes"
 	"encoding/json"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -296,21 +295,16 @@ func partsOnly(earlier map[string]auditlog.FieldValues, dropped map[string]bool,
 	}
 }
 
-// fields returns the named details a change made in one record, and how many others there were.
-func (h *household) fields(e entry, change auditlog.RecordChange) (named []Field, others int, err error) {
-	after, err := h.leftBy(e, change)
-	if err != nil {
-		return nil, 0, err
+// sides returns the parts of a record before a change and after it. Before is nil when the change added
+// the record or nobody can say, and after when it removed it.
+func (h *household) sides(e entry, change auditlog.RecordChange) (before, after contents, err error) {
+	if change.Removed() && !change.Added() { // an entry of another device can lack both checks
+		before, _ = stored(change.Record)
+		return before, nil, nil
 	}
-	switch {
-	case change.Added():
-		return h.whole(change.Table, after, func(value any) Field { return Field{Now: value} }), 0, nil
-	case change.Removed():
-		before, ok := stored(change.Record)
-		if !ok {
-			return nil, 0, nil
-		}
-		return h.whole(change.Table, before, func(value any) Field { return Field{Before: value} }), 0, nil
+	left, err := h.leftBy(e, change)
+	if err != nil || change.Added() {
+		return nil, left, err
 	}
 	values := make(map[string]auditlog.FieldValues, len(change.Fields))
 	for _, field := range change.Fields {
@@ -321,11 +315,30 @@ func (h *household) fields(e entry, change auditlog.RecordChange) (named []Field
 			if field, ok := values[part]; ok {
 				return pick(field), !e.Dropped
 			}
-			return after(part)
+			return left(part)
 		}
 	}
-	named, others = h.differing(change.Table, slices.Collect(maps.Keys(values)),
-		side(func(f auditlog.FieldValues) json.RawMessage { return f.After }), side(func(f auditlog.FieldValues) json.RawMessage { return f.Before }))
+	return side(func(f auditlog.FieldValues) json.RawMessage { return f.Before }), side(func(f auditlog.FieldValues) json.RawMessage { return f.After }), nil
+}
+
+// fields returns the named details a change made in one record, and how many others there were.
+func (h *household) fields(e entry, change auditlog.RecordChange) (named []Field, others int, err error) {
+	before, after, err := h.sides(e, change)
+	switch {
+	case err != nil:
+		return nil, 0, err
+	case change.Added():
+		return h.whole(change.Table, after, func(value any) Field { return Field{Now: value} }), 0, nil
+	case before == nil:
+		return nil, 0, nil
+	case change.Removed():
+		return h.whole(change.Table, before, func(value any) Field { return Field{Before: value} }), 0, nil
+	}
+	parts := make([]string, len(change.Fields))
+	for i, field := range change.Fields {
+		parts[i] = field.Key
+	}
+	named, others = h.differing(change.Table, parts, after, before)
 	return named, others + len(change.Hidden), nil
 }
 

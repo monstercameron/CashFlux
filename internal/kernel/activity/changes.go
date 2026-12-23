@@ -23,16 +23,16 @@ func (h *household) change(e entry) (Change, error) {
 func (h *household) full(e entry) (Change, []Field, int, error) {
 	out := Change{
 		ID: e.ID, Command: e.Command, At: h.clock(e), Day: h.day(e), By: h.by(e), Source: source(e),
-		Action: actionOf(e), Kind: entryKind(h.origin(e)), Records: 1,
+		Action: h.action(e), Kind: h.kind(h.origin(e)), Records: 1,
 	}
 	if out.State, out.Undone = h.state(e); out.State == Fixed {
 		out.Final = e.Final
 	}
 	origin := h.origin(e)
-	records, main := 0, about(origin)
-	for _, change := range e.Changes {
+	records, main := 0, h.about(origin)
+	for _, s := range h.subjects(e) {
 		// What the app remembers about a record, such as the lines of an import, is no record of its own.
-		if kindOf(change.Table, change.ID) == out.Kind && isValue(change.Table) == isValue(main.Table) {
+		if s.kind == out.Kind && isValue(s.table) == isValue(main.table) && s.linked == main.linked {
 			records++
 		}
 	}
@@ -46,7 +46,7 @@ func (h *household) full(e entry) (Change, []Field, int, error) {
 		out.FieldCount = len(fields)
 		return out, fields, others, err
 	}
-	fields, others, err := h.fields(e, about(e))
+	fields, others, err := h.detailsOf(e, h.about(e))
 	out.FieldCount = len(fields)
 	return out, fields, others, err
 }
@@ -56,7 +56,11 @@ func (h *household) title(e entry) string {
 	if len(e.Changes) == 0 {
 		return strings.TrimSpace(auditlog.Redact(e.Summary))
 	}
-	change := about(e)
+	main := h.about(e)
+	if main.linked {
+		return h.nameOf(main.table, main.id)
+	}
+	change := main.change
 	if change.Table == settingsTable {
 		for _, field := range change.Fields {
 			if field.Key != "fxRates" {
@@ -84,21 +88,21 @@ func (h *household) details(e entry) (Details, error) {
 	if origin.ID != e.ID {
 		out.Reversed = origin.ID
 	}
-	main := about(origin)
+	main := h.about(origin)
 	if len(origin.Changes) == 0 {
 		return out, nil
 	}
-	if kind := kindOf(main.Table, main.ID); kind != Setting && kind != Other && !isValue(main.Table) {
-		raw, _, err := kernel.Recorded(h.r, main)
+	if main.kind != Setting && main.kind != Other && !isValue(main.table) && !isLink(main.table) {
+		raw, _, err := kernel.Recorded(h.r, auditlog.RecordChange{Table: main.table, ID: main.id})
 		if err != nil {
 			return Details{}, err
 		}
 		if raw != nil {
-			out.Open = Ref{Kind: kind, ID: main.ID}
+			out.Open = Ref{Kind: main.kind, ID: main.id}
 		}
 	}
-	for _, other := range e.Changes {
-		if other.Table == main.Table && other.ID == main.ID {
+	for _, other := range h.subjects(e) {
+		if other.record == main.record {
 			continue
 		}
 		if len(out.Records) == mostItems {
@@ -111,7 +115,7 @@ func (h *household) details(e entry) (Details, error) {
 		}
 		out.Records = append(out.Records, item)
 	}
-	for _, later := range h.on(record{main.Table, main.ID}) {
+	for _, later := range h.entriesOn(main.record) {
 		if !later.Later(e) || len(out.Later) == mostItems {
 			break
 		}
@@ -124,10 +128,10 @@ func (h *household) details(e entry) (Details, error) {
 	return out, nil
 }
 
-func (h *household) item(e entry, change auditlog.RecordChange) (Item, error) {
-	fields, _, err := h.fields(e, change)
+func (h *household) item(e entry, s subject) (Item, error) {
+	fields, _, err := h.detailsOf(e, s)
 	return Item{
-		ID: change.ID, Action: recordAction(change), Kind: kindOf(change.Table, change.ID),
-		Name: cmp.Or(change.Name, h.nameOf(change.Table, change.ID)), Fields: fields[:min(1, len(fields))],
+		ID: s.id, Action: s.action(), Kind: s.kind,
+		Name: cmp.Or(s.change.Name, h.nameOf(s.table, s.id)), Fields: fields[:min(1, len(fields))],
 	}, err
 }

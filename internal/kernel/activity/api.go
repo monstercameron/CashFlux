@@ -157,6 +157,10 @@ type Change struct {
 	// Kind and Name are those of the record the change was about: the one its command wrote first.
 	// Name is as it was afterwards, or before when the record was removed. It is empty when the
 	// record has none, such as a setting. For earlier versions it is the text they recorded.
+	//
+	// Putting a payment into an event, or taking it out, changes the payment, and so does linking it
+	// with a refund, an order or a due date. When a command did nothing else, Kind is Transaction,
+	// Action is Changed and Name is what the payment is called today.
 	Kind Kind
 	Name string
 	// Records is how many records of that kind it changed, at least 1.
@@ -341,6 +345,7 @@ const (
 	FieldMinimum     FieldKey = "minimum"
 	FieldArchived    FieldKey = "archived"
 	FieldCurrency    FieldKey = "currency"
+	FieldEvent       FieldKey = "event" // of a payment
 )
 
 // Details is everything about one change.

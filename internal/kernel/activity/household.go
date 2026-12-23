@@ -28,7 +28,8 @@ type household struct {
 	accounts   map[string]domain.Account
 	names      map[string]map[string]string // by table and id
 
-	touching map[record][]entry // the entries on each record, newest first
+	touching map[record][]entry    // the entries on each record, newest first
+	links    map[string][]relinked // by entry, one for each change to a link
 }
 
 type record struct{ table, id string }
@@ -76,7 +77,7 @@ func (s service) read(r kernel.Reader, now time.Time) (*household, error) {
 	for _, category := range categories {
 		h.names[kernel.Categories.Table()][category.ID] = category.Name
 	}
-	return h, nil
+	return h, h.readLinks()
 }
 
 func (h *household) require(id string) (entry, error) {
@@ -99,6 +100,21 @@ func (h *household) on(key record) []entry {
 		}
 	}
 	return h.touching[key]
+}
+
+// entriesOn returns the entries that changed a record, or that changed a payment by a link to it, newest
+// first.
+func (h *household) entriesOn(key record) []entry {
+	if key.table != kernel.Transactions.Table() {
+		return h.on(key)
+	}
+	var out []entry
+	for _, e := range h.entries {
+		if slices.ContainsFunc(h.subjects(e), func(s subject) bool { return s.record == key }) {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // nameOf returns what a record is called today, or was called when it was last changed.

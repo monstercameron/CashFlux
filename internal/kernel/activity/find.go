@@ -65,10 +65,10 @@ func (f *finder) concerns(e entry) bool {
 		return true
 	}
 	if len(e.Changes) == 0 {
-		return f.records[e.EntityID] && entryKind(e) == f.view.Record.Kind
+		return f.records[e.EntityID] && f.h.kind(e) == f.view.Record.Kind
 	}
-	for _, change := range e.Changes {
-		if f.records[change.ID] && kindOf(change.Table, change.ID) == f.view.Record.Kind {
+	for _, s := range f.h.subjects(e) {
+		if f.records[s.id] && s.kind == f.view.Record.Kind {
 			return true
 		}
 	}
@@ -105,15 +105,19 @@ func (f *finder) inGroup(e entry) bool {
 			return true
 		}
 	}
-	return len(e.Changes) == 0 && groupOf(entryKind(f.h.origin(e))) == f.view.Group
+	return len(e.Changes) == 0 && groupOf(f.h.kind(f.h.origin(e))) == f.view.Group
 }
 
 func (f *finder) hasWords(e entry) bool {
 	if f.words == "" {
 		return true
 	}
-	for _, change := range e.Changes {
-		if strings.Contains(plain(change.Name), f.words) {
+	for _, s := range f.h.subjects(e) {
+		name := s.change.Name
+		if s.linked {
+			name = f.h.nameOf(s.table, s.id)
+		}
+		if strings.Contains(plain(name), f.words) {
 			return true
 		}
 	}
