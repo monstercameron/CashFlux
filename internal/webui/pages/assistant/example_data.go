@@ -157,7 +157,7 @@ func exampleRuns() assistant.Automations {
 			{ID: "month", Kind: assistant.HelperMonth, Often: assistant.Monthly, Share: assistant.Totals, AtMost: cost,
 				Last: &assistant.Run{At: exampleDay(2026, 12, 1).Add(9 * time.Hour), ConversationID: "year", AnswerID: "year-2"}},
 			{ID: "week", Kind: assistant.HelperWeek, Often: assistant.Never, AtMost: cost},
-			{ID: "bills", Kind: assistant.HelperBills, Often: assistant.Never, AtMost: cost},
+			{ID: "bills", Kind: assistant.HelperBills, Often: assistant.Weekly, Share: assistant.Totals, AtMost: cost, Moved: true},
 			{ID: "workflow", Kind: assistant.HelperWorkflow, Name: "Ask what to cook from what is left", Often: assistant.Never, AtMost: assistant.Cost{}},
 		},
 		Checks: []assistant.CheckGroup{

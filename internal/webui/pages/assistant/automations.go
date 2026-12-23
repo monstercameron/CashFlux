@@ -49,13 +49,22 @@ func (p *page) helper(ctx context.Context, helper assistant.Helper, v assistant.
 	kind := "web.assistant.helper." + string(helper.Kind)
 	row := design.Row{ID: helper.ID, Title: i18n.T(ctx, kind, i18n.Str("name", helper.Name)), Detail: i18n.T(ctx, kind+".says")}
 	on := helper.Often != assistant.Never
-	if on {
+	// What was allowed for another service does not hold for this one, whatever the switch says.
+	waits := on && helper.Moved
+	switch {
+	case waits:
+		row.Note = i18n.T(ctx, "web.assistant.sends.moved", i18n.Str("service", v.Service.Name))
+	case on:
 		row.Note = i18n.T(ctx, "web.assistant.sends."+string(helper.Share), i18n.Str("service", v.Service.Name), i18n.Str("amount", costText(ctx, helper.AtMost)))
 		row.Reading = i18n.T(ctx, "web.assistant.often."+string(helper.Often))
 	}
 	row.Note, row.Actions = lastRun(ctx, row.Note, helper.Last, v.Today)
 	if !v.CanEdit {
 		return row
+	}
+	if waits {
+		row.Actions = append([]widgets.Action{{ID: "allow", Label: kit.Msg("web.assistant.sends.check"), Variant: kit.Outline,
+			OnClick: func() { p.goTo(sendKey, helper.ID) }}}, row.Actions...)
 	}
 	row.Switch = &design.Switch{On: on, Label: row.Title, Set: func(want bool) {
 		if want {
@@ -64,7 +73,7 @@ func (p *page) helper(ctx context.Context, helper assistant.Helper, v assistant.
 		}
 		p.setHelper(helper.ID, assistant.Never, "web.assistant.sends.off")
 	}}
-	if on {
+	if on && !waits {
 		row.Menu = helperMenu(helper)
 		row.OnMenu = func(chosen string) {
 			if chosen == sendKey {

@@ -125,14 +125,19 @@ func (e *example) Ask(_ context.Context, q assistant.Question) (assistant.Asked,
 func (e *example) Preview(_ context.Context, id string, share assistant.Share) (assistant.Preview, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	left := usd(458)
+	left, agreed := usd(458), assistant.Nothing
 	out := assistant.Preview{For: assistant.ForHelper, Share: share, Least: assistant.Totals, Service: exampleService, Left: &left, Stamp: "1"}
 	if c, err := e.talk(id); err == nil {
-		out.For, share = assistant.ForConversation, wider(share, c.Share)
+		out.For, agreed = assistant.ForConversation, c.Share
 	} else if c, m := e.answer(id); m != nil {
-		out.For, share, out.Least = assistant.ForMessage, wider(share, c.Share), m.Needs
-	} else if !slices.ContainsFunc(e.runs.Senders, func(h assistant.Helper) bool { return h.ID == id }) {
+		out.For, agreed, out.Least = assistant.ForMessage, c.Share, m.Needs
+	} else if i := slices.IndexFunc(e.runs.Senders, func(h assistant.Helper) bool { return h.ID == id }); i < 0 {
 		return out, kernel.ErrNotFound
+	} else {
+		agreed = e.runs.Senders[i].Share
+	}
+	if share == assistant.Nothing {
+		share = agreed // somebody who chose less gets less
 	}
 	out.Share = wider(share, out.Least)
 	out.Sends, out.Stays, out.AtMost = exampleItems(out.For, out.Share)
@@ -147,7 +152,7 @@ func (e *example) Allow(_ context.Context, id string, share assistant.Share) (ke
 		return did()
 	}
 	return e.helper(id, func(h *assistant.Helper) {
-		h.Share = share
+		h.Share, h.Moved = share, false
 		if share == assistant.Nothing {
 			h.Often = assistant.Never
 		}
@@ -160,7 +165,7 @@ func (e *example) helper(id string, change func(*assistant.Helper)) (kernel.Rece
 		if e.runs.Senders[i].ID == id {
 			change(&e.runs.Senders[i])
 		}
-		if e.runs.Senders[i].Often != assistant.Never {
+		if e.runs.Senders[i].Often != assistant.Never && !e.runs.Senders[i].Moved {
 			e.runs.On++
 		}
 	}
@@ -317,6 +322,9 @@ func (e *example) SetCheck(_ context.Context, kind assistant.FactKind, on bool) 
 func (e *example) SetHelper(_ context.Context, id string, often assistant.Often) (kernel.Receipt, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if often != assistant.Never && slices.ContainsFunc(e.runs.Senders, func(h assistant.Helper) bool { return h.ID == id && h.Moved }) {
+		return kernel.Receipt{}, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "often", Code: assistant.ProblemShare}}}
+	}
 	return e.helper(id, func(h *assistant.Helper) { h.Often = often })
 }
 

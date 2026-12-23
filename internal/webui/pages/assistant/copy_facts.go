@@ -28,6 +28,7 @@ var shareText = map[string]string{
 	"web.assistant.send.not":    "Not now",
 	"web.assistant.send.save":   "Save changes",
 	"web.assistant.send.saved":  "Changes saved",
+	"web.assistant.send.moved":  "The AI service was changed meanwhile. Check who would get this now.",
 	"web.assistant.send.rules":  "What the assistant sends, and what it never sends",
 	"web.assistant.send.keep":   "Keep everything here",
 
