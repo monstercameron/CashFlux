@@ -82,6 +82,17 @@ func TestEarlierStripeSubscriptionNeverOverwritesNewerInEveryOrder(t *testing.T)
 	// Mock Stripe API returning the present ground-truth state of each subscription.
 	stripeStates := map[string]map[string]any{}
 	stripeSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/subscriptions" {
+			cust := r.URL.Query().Get("customer")
+			var list []map[string]any
+			for _, state := range stripeStates {
+				if state["customer"] == cust {
+					list = append(list, state)
+				}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": list})
+			return
+		}
 		id := strings.TrimPrefix(r.URL.Path, "/subscriptions/")
 		state, ok := stripeStates[id]
 		if !ok {
@@ -284,9 +295,374 @@ func TestEarlierStripeSubscriptionNeverOverwritesNewerInEveryOrder(t *testing.T)
 		if rr := send(ev2); rr.Code != http.StatusNoContent {
 			t.Fatalf("retried webhook = %d body %q", rr.Code, rr.Body.String())
 		}
-		got, ok, err := store.GetSubscription("u1")
-		if err != nil || !ok || got.ProviderSubscription != "sub_2" || got.Status != "active" {
-			t.Fatalf("after retry = %+v/%v/%v, want sub_2 active", got, ok, err)
+	got, ok, err := store.GetSubscription("u1")
+	if err != nil || !ok || got.ProviderSubscription != "sub_2" || got.Status != "active" {
+		t.Fatalf("after retry = %+v/%v/%v, want sub_2 active", got, ok, err)
+	}
+	})
+}
+
+func TestStripeEarlierSubFollowUpFixes(t *testing.T) {
+	start := time.Date(2026, time.June, 19, 15, 0, 0, 0, time.UTC)
+	at := func(minutes int) int64 { return start.Add(time.Duration(minutes) * time.Minute).Unix() }
+	sub1End := start.AddDate(0, 1, 0)
+	sub2End := start.AddDate(0, 2, 0)
+
+	sendStripe := func(t *testing.T, h http.Handler, secret, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/v1/billing/stripe/webhook", bytes.NewReader([]byte(body)))
+		req.Header.Set(stripeSignatureHeader, testStripeSignature(t, []byte(body), secret, time.Now().UTC()))
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		return rr
+	}
+
+	// Finding 1: cancel_at_period_end must never convert a running subscription to
+	// "canceled"; it is only a tiebreaker between two running subscriptions.
+	t.Run("cancel_at_period_end keeps running subscription active and acts only as tiebreaker", func(t *testing.T) {
+		stripeStates := map[string]map[string]any{
+			"sub_a": {
+				"id": "sub_a", "customer": "cus_1", "status": "canceled",
+				"current_period_end": sub1End.Unix(),
+				"metadata":           map[string]string{"user_id": "u1", "plan": "personal_monthly"},
+			},
+			"sub_b": {
+				"id": "sub_b", "customer": "cus_1", "status": "active",
+				"cancel_at_period_end": true,
+				"current_period_end":   sub2End.Unix(),
+				"metadata":             map[string]string{"user_id": "u1", "plan": "personal_monthly"},
+			},
+			"sub_c": {
+				"id": "sub_c", "customer": "cus_1", "status": "active",
+				"cancel_at_period_end": false,
+				"current_period_end":   sub2End.Unix(),
+				"metadata":             map[string]string{"user_id": "u1", "plan": "personal_monthly"},
+			},
+		}
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/subscriptions" {
+				var list []map[string]any
+				for _, s := range stripeStates {
+					if s["customer"] == r.URL.Query().Get("customer") {
+						list = append(list, s)
+					}
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": list})
+				return
+			}
+			id := strings.TrimPrefix(r.URL.Path, "/subscriptions/")
+			state, ok := stripeStates[id]
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(state)
+		}))
+		defer srv.Close()
+
+		store := openTestStore(t)
+		if err := store.UpsertUser(User{ID: "u1", Provider: "github", Subject: "u1", CreatedAt: start}); err != nil {
+			t.Fatal(err)
+		}
+		cfg := Config{
+			AuthMode: "token", Billing: true,
+			StripeWebhookSecret: "whsec_test", StripeSecretKey: "sk_test", StripeAPIBaseURL: srv.URL,
+		}
+		h := NewMux(cfg, store)
+
+		// User schedules cancel at period end on sub_b -> must stay "active".
+		evB := fmt.Sprintf(`{"id":"evt_b_cap","type":"customer.subscription.updated","created":%d,"data":{"object":{"id":"sub_b","customer":"cus_1","status":"active","cancel_at_period_end":true,"current_period_end":%d,"metadata":{"user_id":"u1","plan":"personal_monthly"}}}}`, at(2), sub2End.Unix())
+		if rr := sendStripe(t, h, cfg.StripeWebhookSecret, evB); rr.Code != http.StatusNoContent {
+			t.Fatalf("evB = %d %q", rr.Code, rr.Body.String())
+		}
+		got, _, _ := store.GetSubscription("u1")
+		if got.ProviderSubscription != "sub_b" || got.Status != "active" || !got.CurrentPeriodEnd.Equal(sub2End) {
+			t.Fatalf("after cancel_at_period_end = %+v, want sub_b active until %v", got, sub2End)
+		}
+
+		// Late deleted event from ended sub_a arrives (with later timestamp) -> sub_b stays active.
+		evA := fmt.Sprintf(`{"id":"evt_a_del","type":"customer.subscription.deleted","created":%d,"data":{"object":{"id":"sub_a","customer":"cus_1","status":"canceled","current_period_end":%d,"metadata":{"user_id":"u1","plan":"personal_monthly"}}}}`, at(5), sub1End.Unix())
+		if rr := sendStripe(t, h, cfg.StripeWebhookSecret, evA); rr.Code != http.StatusNoContent {
+			t.Fatalf("evA = %d %q", rr.Code, rr.Body.String())
+		}
+		got, _, _ = store.GetSubscription("u1")
+		if got.ProviderSubscription != "sub_b" || got.Status != "active" || !got.CurrentPeriodEnd.Equal(sub2End) {
+			t.Fatalf("after late sub_a deleted = %+v, want sub_b active until %v", got, sub2End)
+		}
+
+		// A new non-canceling sub_c beats canceling sub_b as tiebreaker.
+		evC := fmt.Sprintf(`{"id":"evt_c_act","type":"customer.subscription.updated","created":%d,"data":{"object":{"id":"sub_c","customer":"cus_1","status":"active","cancel_at_period_end":false,"current_period_end":%d,"metadata":{"user_id":"u1","plan":"personal_monthly"}}}}`, at(6), sub2End.Unix())
+		if rr := sendStripe(t, h, cfg.StripeWebhookSecret, evC); rr.Code != http.StatusNoContent {
+			t.Fatalf("evC = %d %q", rr.Code, rr.Body.String())
+		}
+		got, _, _ = store.GetSubscription("u1")
+		if got.ProviderSubscription != "sub_c" || got.Status != "active" {
+			t.Fatalf("non-canceling sub_c did not beat canceling sub_b: %+v", got)
+		}
+	})
+
+	// Finding 2: running paid Stripe replaces manual comp rows and reconciles with PayPal rows
+	// even when Stripe API credentials are configured.
+	t.Run("running paid Stripe replaces manual comp row", func(t *testing.T) {
+		stripeSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/subscriptions/sub_paid" {
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"id": "sub_paid", "customer": "cus_paid", "status": "active",
+					"current_period_end": sub2End.Unix(),
+					"metadata":           map[string]string{"user_id": "u1", "plan": "personal_monthly"},
+				})
+				return
+			}
+			http.NotFound(w, r)
+		}))
+		defer stripeSrv.Close()
+
+		store := openTestStore(t)
+		if err := store.UpsertUser(User{ID: "u1", Provider: "github", Subject: "u1", CreatedAt: start}); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.PutSubscription(Subscription{
+			UserID: "u1", Provider: manualProvider,
+			ProviderCustomer: "manual:u1", ProviderSubscription: "manual:u1",
+			Status: "active", Plan: "comp", UpdatedAt: start,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		cfg := Config{
+			AuthMode: "token", Billing: true,
+			StripeWebhookSecret: "whsec_test", StripeSecretKey: "sk_test", StripeAPIBaseURL: stripeSrv.URL,
+		}
+		h := NewMux(cfg, store)
+
+		ev := fmt.Sprintf(`{"id":"evt_paid_over_manual","type":"checkout.session.completed","created":%d,"data":{"object":{"customer":"cus_paid","subscription":"sub_paid","client_reference_id":"u1","payment_status":"paid","metadata":{"plan":"personal_monthly"}}}}`, at(1))
+		if rr := sendStripe(t, h, cfg.StripeWebhookSecret, ev); rr.Code != http.StatusNoContent {
+			t.Fatalf("webhook = %d %q", rr.Code, rr.Body.String())
+		}
+		got, _, _ := store.GetSubscription("u1")
+		if got.Provider != "stripe" || got.ProviderCustomer != "cus_paid" || got.ProviderSubscription != "sub_paid" || got.Status != "active" {
+			t.Fatalf("manual row was not replaced by paid Stripe: %+v", got)
+		}
+	})
+
+	t.Run("running paid Stripe replaces ended or shorter PayPal row", func(t *testing.T) {
+		stripeSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/subscriptions/sub_s1" {
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"id": "sub_s1", "customer": "cus_s1", "status": "active",
+					"current_period_end": sub2End.Unix(),
+					"metadata":           map[string]string{"user_id": "u1", "plan": "personal_monthly"},
+				})
+				return
+			}
+			http.NotFound(w, r)
+		}))
+		defer stripeSrv.Close()
+
+		ppMux := http.NewServeMux()
+		ppStatus := "CANCELLED"
+		ppEnd := sub1End
+		ppMux.HandleFunc("/v1/oauth2/token", func(w http.ResponseWriter, _ *http.Request) {
+			_ = json.NewEncoder(w).Encode(map[string]string{"access_token": "tok"})
+		})
+		ppMux.HandleFunc("/v1/billing/subscriptions/I-PP1", func(w http.ResponseWriter, _ *http.Request) {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id": "I-PP1", "plan_id": "P-MONTHLY", "status": ppStatus, "custom_id": "u1",
+				"billing_info": map[string]any{"next_billing_time": ppEnd.Format(time.RFC3339)},
+			})
+		})
+		ppSrv := httptest.NewServer(ppMux)
+		defer ppSrv.Close()
+
+		store := openTestStore(t)
+		if err := store.UpsertUser(User{ID: "u1", Provider: "github", Subject: "u1", CreatedAt: start}); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.PutSubscription(Subscription{
+			UserID: "u1", Provider: "paypal",
+			ProviderCustomer: "u1", ProviderSubscription: "I-PP1",
+			Status: "active", Plan: "P-MONTHLY", CurrentPeriodEnd: sub1End,
+			UpdatedAt: start, LastEventAt: start,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		cfg := paypalTestConfig(ppSrv.URL)
+		cfg.AuthMode = "token"
+		cfg.Billing = true
+		cfg.StripeWebhookSecret = "whsec_test"
+		cfg.StripeSecretKey = "sk_test"
+		cfg.StripeAPIBaseURL = stripeSrv.URL
+		h := NewMux(cfg, store)
+
+		// PayPal reports CANCELLED -> incoming active Stripe replaces it.
+		ev := fmt.Sprintf(`{"id":"evt_stripe_over_pp","type":"customer.subscription.updated","created":%d,"data":{"object":{"id":"sub_s1","customer":"cus_s1","status":"active","current_period_end":%d,"metadata":{"user_id":"u1","plan":"personal_monthly"}}}}`, at(2), sub2End.Unix())
+		if rr := sendStripe(t, h, cfg.StripeWebhookSecret, ev); rr.Code != http.StatusNoContent {
+			t.Fatalf("webhook = %d %q", rr.Code, rr.Body.String())
+		}
+		got, _, _ := store.GetSubscription("u1")
+		if got.Provider != "stripe" || got.ProviderSubscription != "sub_s1" || got.Status != "active" {
+			t.Fatalf("ended PayPal row was not replaced by active Stripe: %+v", got)
+		}
+
+		// Both active: PayPal runs longer than incoming Stripe -> keep PayPal;
+		// Stripe runs longer than PayPal -> replace with Stripe.
+		ppStatus = "ACTIVE"
+		ppEnd = start.AddDate(1, 0, 0)
+		if err := store.PutSubscription(Subscription{
+			UserID: "u1", Provider: "paypal",
+			ProviderCustomer: "u1", ProviderSubscription: "I-PP1",
+			Status: "active", Plan: "P-ANNUAL", CurrentPeriodEnd: ppEnd,
+			UpdatedAt: start, LastEventAt: start,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		ev2 := fmt.Sprintf(`{"id":"evt_stripe_shorter_than_pp","type":"customer.subscription.updated","created":%d,"data":{"object":{"id":"sub_s1","customer":"cus_s1","status":"active","current_period_end":%d,"metadata":{"user_id":"u1","plan":"personal_monthly"}}}}`, at(3), sub2End.Unix())
+		if rr := sendStripe(t, h, cfg.StripeWebhookSecret, ev2); rr.Code != http.StatusNoContent {
+			t.Fatalf("webhook = %d %q", rr.Code, rr.Body.String())
+		}
+		got, _, _ = store.GetSubscription("u1")
+		if got.Provider != "paypal" || got.ProviderSubscription != "I-PP1" {
+			t.Fatalf("longer active PayPal should stay when Stripe is shorter: %+v", got)
+		}
+
+		ppEnd = sub1End
+		if err := store.PutSubscription(Subscription{
+			UserID: "u1", Provider: "paypal",
+			ProviderCustomer: "u1", ProviderSubscription: "I-PP1",
+			Status: "active", Plan: "P-MONTHLY", CurrentPeriodEnd: ppEnd,
+			UpdatedAt: start, LastEventAt: start,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		ev3 := fmt.Sprintf(`{"id":"evt_stripe_longer_than_pp","type":"customer.subscription.updated","created":%d,"data":{"object":{"id":"sub_s1","customer":"cus_s1","status":"active","current_period_end":%d,"metadata":{"user_id":"u1","plan":"personal_monthly"}}}}`, at(4), sub2End.Unix())
+		if rr := sendStripe(t, h, cfg.StripeWebhookSecret, ev3); rr.Code != http.StatusNoContent {
+			t.Fatalf("webhook = %d %q", rr.Code, rr.Body.String())
+		}
+		got, _, _ = store.GetSubscription("u1")
+		if got.Provider != "stripe" || got.ProviderSubscription != "sub_s1" {
+			t.Fatalf("longer active Stripe should replace shorter active PayPal: %+v", got)
+		}
+	})
+
+	// Finding 3: when the stored Stripe subscription ends and another Stripe
+	// subscription of the same customer is still running, promote the running one.
+	t.Run("ending stored Stripe subscription promotes another running subscription of same customer", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/subscriptions" && r.URL.Query().Get("customer") == "cus_1" {
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"data": []map[string]any{
+						{
+							"id": "sub_1", "customer": "cus_1", "status": "canceled",
+							"current_period_end": sub1End.Unix(),
+							"metadata":           map[string]string{"user_id": "u1", "plan": "personal_monthly"},
+						},
+						{
+							"id": "sub_2", "customer": "cus_1", "status": "active",
+							"current_period_end": sub2End.Unix(),
+							"metadata":           map[string]string{"user_id": "u1", "plan": "personal_annual"},
+						},
+					},
+				})
+				return
+			}
+			http.NotFound(w, r)
+		}))
+		defer srv.Close()
+
+		store := openTestStore(t)
+		if err := store.UpsertUser(User{ID: "u1", Provider: "github", Subject: "u1", CreatedAt: start}); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.PutSubscription(Subscription{
+			UserID: "u1", Provider: "stripe",
+			ProviderCustomer: "cus_1", ProviderSubscription: "sub_1",
+			Status: "active", Plan: "personal_monthly", CurrentPeriodEnd: sub1End,
+			UpdatedAt: start, LastEventAt: start,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		cfg := Config{
+			AuthMode: "token", Billing: true,
+			StripeWebhookSecret: "whsec_test", StripeSecretKey: "sk_test", StripeAPIBaseURL: srv.URL,
+		}
+		h := NewMux(cfg, store)
+
+		ev := fmt.Sprintf(`{"id":"evt_sub1_ended","type":"customer.subscription.deleted","created":%d,"data":{"object":{"id":"sub_1","customer":"cus_1","status":"canceled","current_period_end":%d,"metadata":{"user_id":"u1","plan":"personal_monthly"}}}}`, at(10), sub1End.Unix())
+		if rr := sendStripe(t, h, cfg.StripeWebhookSecret, ev); rr.Code != http.StatusNoContent {
+			t.Fatalf("webhook = %d %q", rr.Code, rr.Body.String())
+		}
+		got, _, _ := store.GetSubscription("u1")
+		if got.ProviderSubscription != "sub_2" || got.Status != "active" || !got.CurrentPeriodEnd.Equal(sub2End) {
+			t.Fatalf("got %+v, want promoted running sub_2 active until %v", got, sub2End)
+		}
+	})
+
+	// Finding 4: webhook mutex must be released while waiting on Stripe HTTP lookups
+	// so a slow lookup does not stall unrelated webhooks.
+	t.Run("webhook mutex is released during Stripe HTTP lookup", func(t *testing.T) {
+		lookupStarted := make(chan struct{})
+		releaseLookup := make(chan struct{})
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/subscriptions/sub_u1_new" {
+				close(lookupStarted)
+				<-releaseLookup
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"id": "sub_u1_new", "customer": "cus_u1", "status": "active",
+					"current_period_end": sub2End.Unix(),
+					"metadata":           map[string]string{"user_id": "u1", "plan": "personal_monthly"},
+				})
+				return
+			}
+			http.NotFound(w, r)
+		}))
+		defer srv.Close()
+
+		store := openTestStore(t)
+		for _, uid := range []string{"u1", "u2"} {
+			if err := store.UpsertUser(User{ID: uid, Provider: "github", Subject: uid, CreatedAt: start}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cfg := Config{
+			AuthMode: "token", Billing: true,
+			StripeWebhookSecret: "whsec_test", StripeSecretKey: "sk_test", StripeAPIBaseURL: srv.URL,
+		}
+		h := NewMux(cfg, store)
+
+		u1Done := make(chan int, 1)
+		go func() {
+			ev1 := fmt.Sprintf(`{"id":"evt_u1_slow","type":"checkout.session.completed","created":%d,"data":{"object":{"customer":"cus_u1","subscription":"sub_u1_new","client_reference_id":"u1","payment_status":"paid","metadata":{"plan":"personal_monthly"}}}}`, at(1))
+			rr := sendStripe(t, h, cfg.StripeWebhookSecret, ev1)
+			u1Done <- rr.Code
+		}()
+
+		select {
+		case <-lookupStarted:
+		case <-time.After(3 * time.Second):
+			t.Fatal("timed out waiting for u1 Stripe lookup to start")
+		}
+
+		// While u1 is blocked in HTTP lookup, u2's webhook must finish immediately.
+		u2Done := make(chan int, 1)
+		go func() {
+			ev2 := fmt.Sprintf(`{"id":"evt_u2_fast","type":"customer.subscription.updated","created":%d,"data":{"object":{"id":"sub_u2","customer":"cus_u2","status":"active","current_period_end":%d,"metadata":{"user_id":"u2","plan":"personal_monthly"}}}}`, at(1), sub2End.Unix())
+			rr := sendStripe(t, h, cfg.StripeWebhookSecret, ev2)
+			u2Done <- rr.Code
+		}()
+
+		select {
+		case code := <-u2Done:
+			if code != http.StatusNoContent {
+				close(releaseLookup)
+				t.Fatalf("u2 webhook status = %d, want 204", code)
+			}
+		case <-time.After(2 * time.Second):
+			close(releaseLookup)
+			t.Fatal("u2 webhook stalled while u1 was blocked in Stripe HTTP lookup (mutex held across HTTP)")
+		}
+
+		close(releaseLookup)
+		if code := <-u1Done; code != http.StatusNoContent {
+			t.Fatalf("u1 webhook status = %d, want 204", code)
 		}
 	})
 }
