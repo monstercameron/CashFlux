@@ -26,7 +26,7 @@ const factCopy = "web.assistant.fact."
 
 // counted are the facts whose words depend on a number.
 var counted = []assistant.FactKind{
-	assistant.FoundDuplicate, assistant.FoundUnsorted, assistant.SayBills, assistant.SaySubscriptions, assistant.SayFindings,
+	assistant.FoundDuplicate, assistant.FoundUnsorted, assistant.SayLate, assistant.SayBills, assistant.SaySubscriptions, assistant.SayFindings,
 	assistant.SayTasks, assistant.ChangeMerge, assistant.FigureBills, assistant.FigureLate, assistant.FigureSubscriptions,
 }
 

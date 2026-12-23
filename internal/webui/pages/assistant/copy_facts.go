@@ -180,6 +180,7 @@ var factCounts = map[string]i18n.PluralForms{
 	factCopy + "found.balance.several":   {One: "{count} balance needs confirming.", Other: "{count} balances need confirming."},
 	factCopy + "found.short.several":     {One: "{count} account is expected to run short.", Other: "{count} accounts are expected to run short."},
 
+	factCopy + "say.late":          {One: "{name}, {amount}, was due {day} and has not come out of any account.", Other: "{count} bills are late, {amount} together. The oldest is {name}, which was due {day}."},
 	factCopy + "say.bills":         {One: "{count} bill of {amount} is due until {until}.", Other: "{count} bills are due until {until}, {amount} together."},
 	factCopy + "say.subscriptions": {One: "Your {count} subscription costs {amount} a month.", Other: "Your {count} subscriptions cost {amount} a month."},
 	factCopy + "say.findings":      {One: "{count} thing looks unusual.", Other: "{count} things look unusual."},
