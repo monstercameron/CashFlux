@@ -45,5 +45,8 @@ func TestABudgetIsMeasuredFromTheDayItBegan(t *testing.T) {
 		if ok != c.ok || !at.Anchor.Equal(c.at) || !at.Now.Equal(view.Now) || at.WeekStart != view.WeekStart {
 			t.Errorf("a budget from %v is measured at %+v, %v", c.begins, at, ok)
 		}
+		if begun := !c.begins.After(view.Anchor); view.Begun(domain.Budget{EffectiveFrom: c.begins}) != begun {
+			t.Errorf("a budget from %v has begun: %v", c.begins, !begun)
+		}
 	}
 }

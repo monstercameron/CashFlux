@@ -161,10 +161,10 @@ func (e *engine) flagBudgets(effect *workflow.Effect, runID string) (step, error
 	}
 	var added []domain.Task
 	for _, budget := range budgets {
-		view := budgeting.EvaluateViewBudget(budget, in)
-		if !view.Valid || view.Status.State != budgeting.StateOver {
+		if !budgeting.IsOver(budget, in) {
 			continue
 		}
+		view := budgeting.EvaluateViewBudget(budget, in)
 		task := overBudgetTask(budget, view.Status.Percent)
 		if task.ID = idOf("task", runID, budget.ID); !flagged(tasks, task) {
 			added = append(added, task)

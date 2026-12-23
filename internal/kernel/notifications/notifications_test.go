@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -56,6 +57,26 @@ func checked(t *testing.T) (*kerneltest.Fixture, notifications.API) {
 	f, n := household(t)
 	check(t, n)
 	return f, n
+}
+
+// A budget that begins next month has no limit yet, so what was spent this month is not over it.
+func TestABudgetOfNextMonthRaisesNothing(t *testing.T) {
+	for begins, want := range map[time.Time]int{day(time.March, 1): 1, day(time.April, 1): 0} {
+		f, n := household(t)
+		kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "home", Name: "Home", Kind: domain.KindExpense})
+		kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "lamp", AccountID: "savings", CategoryID: "home", Date: day(time.March, 3), Amount: usd(-700)})
+		kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "home", Name: "Home", CategoryID: "home", Period: domain.PeriodMonthly, Limit: usd(500), EffectiveFrom: begins})
+		check(t, n)
+		found := 0
+		for _, id := range ids(page(t, n, notifications.Lens{})) {
+			if strings.Contains(id, "budget") {
+				found++
+			}
+		}
+		if found != want {
+			t.Errorf("a budget from %s raised %d alerts, want %d", begins.Format(time.DateOnly), found, want)
+		}
+	}
 }
 
 func check(t *testing.T, n notifications.API) notifications.Raised {

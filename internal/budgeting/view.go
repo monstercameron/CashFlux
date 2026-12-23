@@ -45,6 +45,12 @@ func (p ViewPeriod) For(b domain.Budget, end time.Time) (at ViewPeriod, ok bool)
 	return p, begins.Before(end)
 }
 
+// Begun reports whether a budget began by the day of the view. Until then it has no limit, so nothing can be
+// over it.
+func (p ViewPeriod) Begun(b domain.Budget) bool {
+	return b.EffectiveFrom.IsZero() || b.EffectiveFrom.Format(time.DateOnly) <= p.Anchor.Format(time.DateOnly)
+}
+
 // ViewInput contains the immutable ledger inputs for evaluating one budget.
 type ViewInput struct {
 	// Ledger is an explicit scope-local refund read model. When nil, the legacy

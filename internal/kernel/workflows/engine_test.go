@@ -131,6 +131,24 @@ func TestAnActionThatCannotBeDoneSaysWhy(t *testing.T) {
 	}
 }
 
+// A budget that begins next month has no limit yet, so what is spent this month is not over it.
+func TestABudgetOfNextMonthIsNotOver(t *testing.T) {
+	f, api := household(t, flow("over", workflow.TriggerBudgetExceeded, does(workflow.Action{Kind: workflow.ActionFlagBudgetOver})))
+	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "next", Name: "Next", CategoryID: "fun", Period: domain.PeriodMonthly, Limit: usd(10000),
+		EffectiveFrom: time.Date(2026, time.April, 1, 0, 0, 0, 0, time.UTC)})
+	game := purchase("game", "Shop", -500)
+	game.CategoryID = "fun"
+	put(t, f, kernel.Transactions, game)
+	if n := len(page(t, api).Runs); n != 0 {
+		t.Errorf("a budget of next month started %d workflows", n)
+	}
+	// Another budget that is over starts one, which does not make a to-do of this one.
+	put(t, f, kernel.Transactions, purchase("big", "Shop", -11000))
+	if tasks := kerneltest.All(t, f, kernel.Tasks); len(tasks) != 1 || tasks[0].RelatedID != "food" {
+		t.Errorf("to-dos: %+v", tasks)
+	}
+}
+
 func TestABudgetGoingOverItsLimitCountsOnce(t *testing.T) {
 	f, api := household(t, flow("over", workflow.TriggerBudgetExceeded, does(workflow.Action{Kind: workflow.ActionFlagBudgetOver})))
 	runs := func() int { return len(page(t, api).Runs) }

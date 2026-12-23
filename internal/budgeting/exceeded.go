@@ -4,8 +4,12 @@ package budgeting
 
 import "github.com/monstercameron/CashFlux/internal/domain"
 
-// IsOver reports whether a budget is over its limit. One that cannot be evaluated is not.
+// IsOver reports whether a budget is over its limit. One that cannot be evaluated or
+// has not begun is not.
 func IsOver(budget domain.Budget, in ViewInput) bool {
+	if !in.Period.Begun(budget) {
+		return false
+	}
 	view := EvaluateViewBudget(budget, in)
 	return view.Valid && view.Status.State == StateOver
 }
