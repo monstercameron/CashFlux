@@ -145,7 +145,7 @@ type AICompletion struct {
 func NewAIService(store *Store, cfg AIServiceConfig) *AIService {
 	client := cfg.Client
 	if client == nil {
-		client = newAIClient()
+		client = newOutboundClient(0) // whileHeard ends its requests
 	}
 	baseURL := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
 	if baseURL == "" {
@@ -501,17 +501,16 @@ func (s *AIService) completeStreaming(ctx context.Context, up aiUpstream, onDelt
 			s.recordAIUpstreamFailure(day)
 			return AICompletion{}, errAILate
 		}
+		if errors.Is(err, errRedirected) {
+			s.recordAIUpstreamSuccess()
+			return AICompletion{}, errAIMoved()
+		}
 		s.recordAIUpstreamFailure(day)
 		return AICompletion{}, status.Errorf(codes.Unavailable, "openai request failed: %v", err)
 	}
 	defer resp.Body.Close()
 	heard()
 	resp.Body = heardBody{resp.Body, heard}
-	if isRedirect(resp.StatusCode) {
-		release()
-		s.recordAIUpstreamSuccess()
-		return AICompletion{}, errAIMoved(resp.StatusCode)
-	}
 	if up.stream && resp.StatusCode < 400 {
 		s.recordAIUpstreamSuccess()
 		completion, streamErr := readAIStream(resp.Body, onDelta)
@@ -677,7 +676,7 @@ func (s *AIService) doUpstream(ctx context.Context, path string, body []byte, ke
 			_ = resp.Body.Close()
 		} else {
 			lastErr = err
-			if attempt == attempts-1 || ctx.Err() != nil {
+			if attempt == attempts-1 || ctx.Err() != nil || errors.Is(err, errRedirected) {
 				return nil, err
 			}
 		}

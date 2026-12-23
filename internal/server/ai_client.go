@@ -9,7 +9,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"net/http"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -26,17 +25,9 @@ const (
 	aiListTimeout = 45 * time.Second
 )
 
-// newAIClient returns what sends to the AI service. Requests go to the address of the configuration and
-// nowhere else, so a redirect is an answer like any other and is not followed.
-func newAIClient() *http.Client {
-	return &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-}
-
-func isRedirect(code int) bool { return code >= 300 && code < 400 }
-
 // errAIMoved tells the household why there is no answer, and who can do something about it.
-func errAIMoved(code int) error {
-	slog.Warn("The AI service answered with a redirect, which is not followed. Check CASHFLUX_SERVER_OPENAI_BASE_URL.", "status", code)
+func errAIMoved() error {
+	slog.Warn("The AI service answered with a redirect, which is not followed. Check CASHFLUX_SERVER_OPENAI_BASE_URL.")
 	return status.Error(codes.FailedPrecondition, "The AI service wants to be asked at another address, so nothing was sent there. Whoever looks after your server can check its address.")
 }
 

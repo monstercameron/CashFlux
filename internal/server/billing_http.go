@@ -66,7 +66,7 @@ func handleBillingCheckout(cfg Config, store *Store) http.HandlerFunc {
 			if isBillingConfigError(err) {
 				writeErrorJSON(w, ErrorReasonInvalidArgument, err.Error())
 			} else {
-				writeErrorJSON(w, ErrorReasonUpstreamUnavailable, "checkout session failed")
+				writeErrorJSON(w, ErrorReasonUpstreamUnavailable, whyNoAnswer(err, saysNotBought, "checkout session failed"))
 			}
 			return
 		}
@@ -199,7 +199,7 @@ func handleBillingPortal(cfg Config, store *Store) http.HandlerFunc {
 		}
 		sessionURL, err := provider.Portal(r.Context(), cfg, sub)
 		if err != nil {
-			writeErrorJSON(w, ErrorReasonUpstreamUnavailable, "portal session failed")
+			writeErrorJSON(w, ErrorReasonUpstreamUnavailable, whyNoAnswer(err, saysNotBought, "portal session failed"))
 			return
 		}
 		writeBillingSession(w, r, store, user.ID, requestHash, billingSessionResponse{URL: sessionURL})
@@ -343,9 +343,8 @@ func handleBillingStatus(cfg Config, store *Store) http.HandlerFunc {
 }
 
 // stripeHTTPClient bounds every Stripe API call with an explicit timeout so a
-// hung upstream can't pin a request goroutine (the shared http.DefaultClient has
-// no timeout — it relied solely on the request context).
-var stripeHTTPClient = &http.Client{Timeout: 20 * time.Second}
+// hung upstream can't pin a request goroutine.
+var stripeHTTPClient = newOutboundClient(20 * time.Second)
 
 func createStripeSession(ctx context.Context, cfg Config, path string, form url.Values) (string, error) {
 	baseURL := strings.TrimRight(strings.TrimSpace(cfg.StripeAPIBaseURL), "/")
@@ -364,7 +363,7 @@ func createStripeSession(ctx context.Context, cfg Config, path string, form url.
 	}
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode >= 400 {
+	if resp.StatusCode >= 300 {
 		// Surface Stripe's error message (truncated) so misconfig (bad price id, bad
 		// key) is diagnosable from logs instead of a bare status code.
 		return "", fmt.Errorf("stripe status %d: %s", resp.StatusCode, stripeErrorMessage(data))
