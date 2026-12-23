@@ -105,6 +105,35 @@ func TestFlowOfHardTimes(t *testing.T) {
 	}
 }
 
+// What was kept has an end for each place it went to. All of them lead to where the parts are listed.
+func TestFlowSaysWhereWhatWasKeptWent(t *testing.T) {
+	kept := func(kind reports.LineKind, cents int64) reports.Line {
+		return reports.Line{Kind: kind, Amount: usd(cents)}
+	}
+	p := december()
+	food := reports.Line{ID: "food", Name: "Groceries", Kind: reports.Named, Amount: usd(214000)}
+	p.Parts = &reports.Parts{Debts: usd(50000), Saved: usd(60000), Things: usd(1000), Left: usd(95000)}
+	p.Flow = &reports.Flow{Through: usd(420000), From: []reports.Line{{ID: "in:salary", Name: "Salary", Kind: reports.Named, Amount: usd(420000)}},
+		To: []reports.Line{food, kept(reports.ToDebts, 50000), kept(reports.ToSavings, 60000), kept(reports.ToThings, 1000), kept(reports.ToAccounts, 95000)}}
+	names := []string{"Paid off debts $500.00", "Saved and invested $600.00", "Into property and other things $10.00", "Left in your accounts $950.00"}
+	for _, name := range names {
+		s := open(t, fixed{page: p}, "/reports")
+		pressEnd(t, s, name)
+		sees(t, s, "How this is worked out", "Where what you kept is", "Paid off debts", "Saved and invested", "Into property and other things", "Left in your accounts")
+		lacks(t, s, "are in none of these", "is in none of these")
+	}
+
+	p.Parts = &reports.Parts{Debts: usd(-2000), Saved: usd(-3000), Things: usd(-1000), Left: usd(212000), Missing: []string{"CHF"}}
+	s := open(t, fixed{page: p}, "/reports?open=sum")
+	sees(t, s, "More owed on debts", "Taken from savings and investments", "Taken out of property and other things", "Left in your accounts", "Transfers in CHF are in none of these, because it has no exchange rate.")
+	p.Parts = &reports.Parts{Debts: usd(0), Saved: usd(0), Things: usd(0), Left: usd(206000)}
+	s = open(t, fixed{page: p}, "/reports?open=sum")
+	sees(t, s, "How it is counted")
+	lacks(t, s, "Where what you kept is")
+	p.Parts.Debts, p.Parts.Left = usd(256000), usd(-50000)
+	sees(t, open(t, fixed{page: p}, "/reports?open=sum"), "Less in your accounts")
+}
+
 // A phone has the five largest categories, and the lists below the picture closed to their headings.
 func TestFlowOnAPhone(t *testing.T) {
 	app, window := household(t), observers.NewMocks()

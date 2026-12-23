@@ -153,6 +153,10 @@ var copyLists = map[string]string{
 	"web.reports.line.yes":         "Yes",
 	"web.reports.line.no":          "No",
 	"web.reports.line.itself":      "{name}, not sorted further",
+	"web.reports.line.toDebts":     "Paid off debts",
+	"web.reports.line.toSavings":   "Saved and invested",
+	"web.reports.line.toThings":    "Into property and other things",
+	"web.reports.line.toAccounts":  "Left in your accounts",
 	"web.reports.line.kept":        "Kept",
 	"web.reports.line.savings":     "From your savings",
 
@@ -206,6 +210,12 @@ var copyDrawers = map[string]string{
 	"web.reports.parts.subcategories": "Subcategories",
 	"web.reports.parts.categories":    "Categories",
 
+	"web.reports.basis.parts":          "Where what you kept is",
+	"web.reports.basis.parts.debts":    "More owed on debts",
+	"web.reports.basis.parts.saved":    "Taken from savings and investments",
+	"web.reports.basis.parts.things":   "Taken out of property and other things",
+	"web.reports.basis.parts.accounts": "Less in your accounts",
+
 	"web.reports.basis.left":      "Not counted",
 	"web.reports.basis.how":       "How it is counted",
 	"web.reports.basis.from":      "The figures are from {days}.",
@@ -224,6 +234,7 @@ var copyPlurals = map[string]i18n.PluralForms{
 	"web.reports.chart.kept":      {One: "You kept money in {kept} of {count} finished month", Other: "You kept money in {kept} of {count} finished months"},
 	"web.reports.know.freeDays":   {One: "You spent nothing on {count} day", Other: "You spent nothing on {count} days"},
 	"web.reports.days.free":       {One: "On {count} day you spent nothing.", Other: "On {count} days you spent nothing."},
+	"web.reports.basis.unplaced":  {One: "Transfers in {currencies} are in none of these, because it has no exchange rate.", Other: "Transfers in {currencies} are in none of these, because they have no exchange rate."},
 	"web.reports.basis.counted":   {One: "One transaction counts {when}.", Other: "{count} transactions count {when}."},
 	"web.reports.basis.accounts":  {One: "It is from one account.", Other: "They are from {count} accounts."},
 	"web.reports.basis.transfers": {One: "{count} transfer between accounts", Other: "{count} transfers between accounts"},

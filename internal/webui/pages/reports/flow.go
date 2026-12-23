@@ -5,6 +5,7 @@ package reports
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -26,6 +27,10 @@ const (
 	// The drawers with everything that has no end of its own in the flow.
 	openAllOut = "all-out"
 	openAllIn  = "all-in"
+
+	// keptEnd begins the ids of the ends for what was kept. There can be four, and all lead to the
+	// drawer that says how the figures are worked out.
+	keptEnd = "kept-"
 )
 
 // askedInto is the line that the flow is about, in what the address asks for.
@@ -105,6 +110,10 @@ func (r *report) into(id string) {
 // follow goes on from an end of the flow: from everything into a category, and from there, or from
 // where money came from, to the payments.
 func (r *report) follow(id string, inside bool) {
+	if strings.HasPrefix(id, keptEnd) {
+		r.open(openBasis)
+		return
+	}
 	flow := r.data.Peek().Flow
 	if flow != nil && !inside {
 		for _, line := range flow.To {
@@ -159,8 +168,8 @@ func ends(ctx context.Context, lines []reports.Line, all string) []design.FlowEn
 		switch line.Kind {
 		case reports.Others:
 			end.ID, end.Kind, end.Opens = all, design.FlowRest, all != ""
-		case reports.KeptMoney:
-			end.ID, end.Kind, end.Opens = openBasis, design.FlowKept, true
+		case reports.KeptMoney, reports.ToDebts, reports.ToSavings, reports.ToThings, reports.ToAccounts:
+			end.ID, end.Kind, end.Opens = keptEnd+string(line.Kind), design.FlowKept, true
 		case reports.FromSavings:
 			end.ID, end.Kind, end.Opens = openBasis, design.FlowDrawn, true
 		}

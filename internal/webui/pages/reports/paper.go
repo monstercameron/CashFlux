@@ -130,7 +130,9 @@ func (r *report) paper(ctx context.Context, now rx.Getter[opus]) h.Node {
 			}
 		}
 		parts := []func(context.Context) h.Node{
-			panel("sum", kit.Msg("web.reports.inOut"), func(ctx context.Context) h.Node { return balance(ctx, page) }),
+			panel("sum", kit.Msg("web.reports.inOut"), func(ctx context.Context) h.Node {
+				return h.Fragment(balance(ctx, page), h.If(func(t *rx.Track) bool { return dividesKept(ctx, page(t)) }, func(ctx context.Context) h.Node { return whereKept(ctx, page) }))
+			}),
 			panel("table", kit.Msg("web.reports.paper.table"), func(ctx context.Context) h.Node {
 				return r.halves(ctx, func(t *rx.Track) reports.Table { return now(t).full.Table })
 			}),

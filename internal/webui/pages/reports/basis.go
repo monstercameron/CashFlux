@@ -12,7 +12,9 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/reports"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -23,6 +25,10 @@ func basis(ctx context.Context, page rx.Getter[reports.Page], close func()) h.No
 		Close:  close,
 		Sections: []design.Section{
 			{Title: kit.Msg("web.reports.inOut"), Body: func(ctx context.Context) h.Node { return balance(ctx, page) }},
+			{
+				Title: kit.Msg("web.reports.basis.parts"), When: func(t *rx.Track) bool { return dividesKept(ctx, page(t)) },
+				Body: func(ctx context.Context) h.Node { return whereKept(ctx, page) },
+			},
 			{
 				Title: kit.Msg("web.reports.basis.left"), When: func(t *rx.Track) bool { return len(notCounted(ctx, page(t))) > 0 },
 				Body: func(ctx context.Context) h.Node {
@@ -42,6 +48,50 @@ func counted(ctx context.Context, p reports.Page) []design.Sentence {
 		design.SayCount("web.reports.basis.counted", p.Basis.Transactions, design.Word("when", when(ctx, p))),
 		design.SayCount("web.reports.basis.accounts", p.Basis.Accounts),
 	}
+}
+
+// whereKept lists the parts of what was kept, which come to it to the cent, and says what is in none.
+func whereKept(ctx context.Context, page rx.Getter[reports.Page]) h.Node {
+	return h.Fragment(
+		h.If(func(t *rx.Track) bool { return len(keptParts(ctx, page(t))) > 0 }, func(ctx context.Context) h.Node {
+			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.reports.basis.parts"), Plain: true, Rows: func(t *rx.Track) []design.Row { return keptParts(ctx, page(t)) }})
+		}),
+		says(func(t *rx.Track) []design.Sentence {
+			if parts := page(t).Parts; parts != nil && len(parts.Missing) > 0 {
+				return []design.Sentence{design.SayCount("web.reports.basis.unplaced", len(parts.Missing), design.Word("currencies", currencies(parts.Missing)))}
+			}
+			return nil
+		}),
+	)
+}
+
+// dividesKept reports whether there is more to say about what was kept than its sum.
+func dividesKept(ctx context.Context, p reports.Page) bool {
+	return len(keptParts(ctx, p)) > 1 || p.Parts != nil && len(p.Parts.Missing) > 0
+}
+
+func keptParts(ctx context.Context, p reports.Page) []design.Row {
+	if p.Parts == nil {
+		return nil
+	}
+	var rows []design.Row
+	for _, part := range []struct {
+		kind   reports.LineKind
+		less   string // its name when it is below zero
+		amount money.Money
+	}{
+		{reports.ToDebts, "debts", p.Parts.Debts}, {reports.ToSavings, "saved", p.Parts.Saved},
+		{reports.ToThings, "things", p.Parts.Things}, {reports.ToAccounts, "accounts", p.Parts.Left},
+	} {
+		name := "web.reports.line." + string(part.kind)
+		if part.amount.IsNegative() {
+			name = "web.reports.basis.parts." + part.less
+		}
+		if !part.amount.IsZero() {
+			rows = append(rows, design.Row{ID: string(part.kind), Title: i18n.T(ctx, name), Total: &kernel.Total{Amount: part.amount}})
+		}
+	}
+	return rows
 }
 
 func notCounted(ctx context.Context, p reports.Page) []design.Row {
