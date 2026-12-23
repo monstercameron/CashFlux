@@ -88,7 +88,7 @@ func TestEvaluateGoalDeadlinePauseAndKinds(t *testing.T) {
 		t.Fatalf("fully reserved: %+v", e)
 	}
 	g.Allocations = nil
-	g.PausedUntil = now.Add(time.Hour)
+	g.PausedUntil = now.AddDate(0, 0, 1) // An hour was enough before: a pause ends with a day (#720).
 	if e := EvaluateGoal(g, TaskSummary{}, currency.Rates{}, now); e.State != StateCurrent || e.Pace != PacePaused {
 		t.Fatalf("pause: %+v", e)
 	}

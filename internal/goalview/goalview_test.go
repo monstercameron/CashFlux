@@ -175,22 +175,31 @@ func TestOverbookedOverflowStillFlagsEveryReservingGoal(t *testing.T) {
 
 func TestTimeKeyTracksExactDeadlineAndPauseTransitions(t *testing.T) {
 	day := time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
-	deadline, resume := day.Add(10*time.Hour), day.Add(15*time.Hour)
+	deadline := day.Add(10 * time.Hour)
 	g := goal("g", "USD", 0, 100)
-	g.TargetDate, g.PausedUntil = deadline, resume
+	g.TargetDate, g.PausedUntil = deadline, day.AddDate(0, 0, 2)
 	all := []domain.Goal{g}
 	before := TimeKey(all, deadline.Add(-time.Nanosecond))
 	atDeadline := TimeKey(all, deadline)
-	if before == atDeadline || atDeadline != TimeKey(all, resume.Add(-time.Nanosecond)) {
+	if before == atDeadline || atDeadline != TimeKey(all, deadline.Add(time.Hour)) {
 		t.Fatal("deadline key did not change at its exact transition")
 	}
-	if atDeadline == TimeKey(all, resume) || TimeKey(all, resume) == TimeKey(all, day.AddDate(0, 0, 1)) {
-		t.Fatal("pause or calendar-day transition did not invalidate")
+	if atDeadline == TimeKey(all, day.AddDate(0, 0, 1)) {
+		t.Fatal("calendar-day transition did not invalidate")
 	}
-	beforeView := Build(Input{Goals: all, Now: resume.Add(-time.Nanosecond)})
-	afterView := Build(Input{Goals: all, Now: resume})
-	if len(beforeView.Active) != 1 || len(afterView.Missed) != 1 {
-		t.Fatal("pause transition did not move the missed goal")
+	// The pause ends when October 22nd begins at the place of the person, and the key changes then (#720).
+	for _, place := range []*time.Location{time.UTC, time.FixedZone("New York", -4*60*60), time.FixedZone("Auckland", 13*60*60)} {
+		resume := time.Date(2026, 10, 22, 0, 0, 0, 0, place)
+		last := resume.Add(-time.Nanosecond)
+		if TimeKey(all, last) == TimeKey(all, resume) {
+			t.Errorf("%s: the end of the pause did not invalidate", place)
+		}
+		if v := Build(Input{Goals: all, Now: last}); len(v.Active) != 1 || len(v.Missed) != 0 {
+			t.Errorf("%s: the goal was missed before its pause ended", place)
+		}
+		if v := Build(Input{Goals: all, Now: resume}); len(v.Active) != 0 || len(v.Missed) != 1 {
+			t.Errorf("%s: pause transition did not move the missed goal", place)
+		}
 	}
 }
 

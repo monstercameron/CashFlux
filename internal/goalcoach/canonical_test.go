@@ -100,7 +100,7 @@ func TestReviewKeepsQuietPauseKindAndDeadlineBoundaries(t *testing.T) {
 		want Silence
 	}{
 		{"archived", func(v *domain.Goal) { v.Archived = true }, SilenceArchived},
-		{"paused", func(v *domain.Goal) { v.PausedUntil = now.Add(time.Nanosecond) }, SilencePaused},
+		{"paused", func(v *domain.Goal) { v.PausedUntil = now.AddDate(0, 0, 1) }, SilencePaused},
 		{"recent", func(v *domain.Goal) { v.LastReviewedAt = now.Add(-quietPeriod + time.Nanosecond) }, SilenceRecent},
 		{"no deadline", func(v *domain.Goal) { v.TargetDate = time.Time{} }, SilenceNoDeadline},
 		{"deadline reached", func(v *domain.Goal) { v.TargetDate = now }, SilenceDeadline},

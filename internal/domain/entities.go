@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dashlayout"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/widgetcfg"
 )
@@ -1094,9 +1095,14 @@ func (b Budget) IsSaving() bool { return b.Direction.IsSaving() }
 // avoid.
 func (b Budget) HasTarget() bool { return b.TargetKind != TargetNone && b.TargetKind != "" }
 
-// TargetSnoozed reports whether the target is paused as of now.
-func (b Budget) TargetSnoozed(now time.Time) bool {
-	return !b.TargetSnoozedUntil.IsZero() && now.Before(b.TargetSnoozedUntil)
+// TargetSnoozed reports whether the target is paused on the day of now, at the place of now. It asks for
+// money again on the day TargetSnoozedUntil.
+func (b Budget) TargetSnoozed(now time.Time) bool { return before(now, b.TargetSnoozedUntil) }
+
+// before reports whether the day of now, at the place of now, comes before a day that a record names.
+// Those are kept as midnight UTC, which is another moment than midnight at that place.
+func before(now, day time.Time) bool {
+	return !day.IsZero() && dateutil.CalendarDayUTC(now).Before(dateutil.CalendarDayUTC(day))
 }
 
 // TargetActive reports whether the budget is demanding funding right now — it
@@ -1450,12 +1456,10 @@ type Goal struct {
 	Notes string `json:"notes,omitempty"`
 }
 
-// IsPaused reports whether the goal is paused at reference time now — its
-// PausedUntil is set and still in the future. A paused goal's pace stops
-// scolding and its contributions aren't expected (GL7).
-func (g Goal) IsPaused(now time.Time) bool {
-	return !g.PausedUntil.IsZero() && g.PausedUntil.After(now)
-}
+// IsPaused reports whether the goal is paused on the day of now, at the place of
+// now. It goes on on the day PausedUntil. A paused goal's pace stops scolding and
+// its contributions aren't expected (GL7).
+func (g Goal) IsPaused(now time.Time) bool { return before(now, g.PausedUntil) }
 
 // PriorityRank returns the goal's sortable priority: its Priority when set
 // (1 = high sorts first), and a sentinel far past any real priority when unset
