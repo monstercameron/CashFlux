@@ -1,0 +1,26 @@
+name: Server tests of one commit
+on:
+  push:
+    branches: ["test/server-*"]
+permissions:
+  contents: read
+jobs:
+  part:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: server, run: "go test ./internal/server"}
+          - {name: server with race detector, run: "go test -race -timeout 25m ./internal/server"}
+          - {name: embed and deploy, run: "go test ./pkg/embed/... ./internal/deploy/..."}
+          - {name: vet and public API, run: "go vet ./internal/server ./pkg/embed ./internal/deploy && go build ./cmd/cashflux-server && go run ./cmd/api_compat_guard"}
+    steps:
+      - uses: actions/checkout@v7
+        with: {fetch-depth: 0}
+      - uses: actions/setup-go@v7
+        with: {go-version-file: go.mod}
+      - shell: bash
+        run: ${{ matrix.run }}
