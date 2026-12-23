@@ -465,10 +465,11 @@ func handleAdminUserSetPlan(cfg Config, store *Store) http.HandlerFunc {
 			return
 		}
 		if req.Status != "" && !validSubscriptionStatus(req.Status) {
-			writeErrorJSON(w, ErrorReasonInvalidArgument, "status must be one of: active, trialing, past_due, canceled, none")
+			writeErrorJSON(w, ErrorReasonInvalidArgument, "status must be one of: active, trialing, past_due, canceled, revoked, none")
 			return
 		}
-		sub, action, err := store.setUserPlanBy(callerOf(cfg, admin), target, req.Plan, req.Status, time.Now().UTC())
+		now := time.Now().UTC()
+		sub, action, err := store.setUserPlanBy(callerOf(cfg, admin), target, req.Plan, req.Status, now)
 		if writeOwnerRefusal(w, err) {
 			auditFromRequest(r, store, admin, "admin.user.setPlan.denied", "user", target)
 			return
@@ -477,8 +478,12 @@ func handleAdminUserSetPlan(cfg Config, store *Store) http.HandlerFunc {
 			writeErrorJSON(w, ErrorReasonInternal, "subscription update failed")
 			return
 		}
+		detail := sub.Plan + "/" + sub.Status
+		if strings.EqualFold(strings.TrimSpace(sub.Status), "canceled") && subscriptionCloudActive(sub, now) {
+			detail += " (access continues until " + sub.CurrentPeriodEnd.UTC().Format(time.RFC3339) + "; set revoked to end access immediately)"
+		}
 		auditFromRequest(r, store, admin, "admin.user."+action, "user", target)
-		writeJSON(w, AdminActionResponse{OK: true, Action: action, UserID: target, Detail: sub.Plan + "/" + sub.Status})
+		writeJSON(w, AdminActionResponse{OK: true, Action: action, UserID: target, Detail: detail})
 	}
 }
 

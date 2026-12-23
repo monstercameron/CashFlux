@@ -273,6 +273,11 @@ func (c Config) Validate() error {
 			return fmt.Errorf("server: %w", err)
 		}
 	}
+	if strings.TrimSpace(c.StripeAPIBaseURL) != "" {
+		if _, err := stripeAPIURL(c, "/subscriptions", nil); err != nil {
+			return fmt.Errorf("server: %w", err)
+		}
+	}
 	if c.AIRequestMaxBytes < 0 || c.AIRequestsPerDay < 0 || c.AITokensPerDay < 0 ||
 		c.AIAlertRequestsPerDay < 0 || c.AIAlertTokensPerDay < 0 || c.AIUpstreamRetries < 0 {
 		return fmt.Errorf("server: ai limits must be non-negative")

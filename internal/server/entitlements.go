@@ -57,7 +57,7 @@ func IsCloudActive(ctx context.Context, cfg Config, store *Store, user AuthUser)
 // write a free-text status that silently reads as inactive everywhere.
 func validSubscriptionStatus(s string) bool {
 	switch strings.ToLower(strings.TrimSpace(s)) {
-	case "active", "trialing", "past_due", "canceled", "none":
+	case "active", "trialing", "past_due", "canceled", "revoked", "none":
 		return true
 	default:
 		return false
@@ -74,8 +74,10 @@ func subscriptionCloudActive(sub Subscription, now time.Time) bool {
 			return now.Before(sub.TrialEnd)
 		}
 		return sub.CurrentPeriodEnd.IsZero() || now.Before(sub.CurrentPeriodEnd)
-	case "past_due":
+	case "past_due", "canceled":
 		return !sub.CurrentPeriodEnd.IsZero() && now.Before(sub.CurrentPeriodEnd)
+	case "revoked":
+		return false
 	default:
 		return false
 	}
