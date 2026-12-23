@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/docfile"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 )
 
 // MaxDocumentBytes is the size of the largest file that can be kept with an account.
@@ -159,7 +160,7 @@ func attach(tx *kernel.Tx, draft DocumentDraft, file domain.Artifact, reminder R
 	if err := kernel.Put(tx, kernel.Accounts, account); err != nil {
 		return err
 	}
-	return remindOfRenewals(tx, reminder)
+	return remindOfRenewals(tx, reminder, file.ID)
 }
 
 // refusedFile says why a file cannot be attached.
@@ -205,7 +206,7 @@ func (s service) RemoveDocument(ctx context.Context, accountID, fileID string, r
 			return err
 		}
 		unused = !kept
-		return remindOfRenewals(tx, reminder)
+		return remindOfRenewals(tx, reminder, "")
 	})
 	if err != nil {
 		return RemovedDocument{}, err
@@ -215,13 +216,14 @@ func (s service) RemoveDocument(ctx context.Context, accountID, fileID string, r
 
 func (s service) RemindOfRenewals(ctx context.Context, reminder RenewalTask) (kernel.Receipt, error) {
 	return s.k.Do(ctx, kernel.Command{Name: "accounts.remind-of-renewals", Needs: kernel.Automatic, Plan: func(tx *kernel.Tx) error {
-		return remindOfRenewals(tx, reminder)
+		return remindOfRenewals(tx, reminder, "")
 	}})
 }
 
 // remindOfRenewals adds a task for each document that runs out soon and completes the ones whose
-// document was renewed or removed.
-func remindOfRenewals(tx *kernel.Tx, reminder RenewalTask) error {
+// document was renewed or removed. A task that somebody undid or deleted does not come back, except for the
+// document that is attached now.
+func remindOfRenewals(tx *kernel.Tx, reminder RenewalTask, attached string) error {
 	accounts, err := kernel.List(tx, kernel.Accounts)
 	if err != nil {
 		return err
@@ -237,7 +239,18 @@ func remindOfRenewals(tx *kernel.Tx, reminder RenewalTask) error {
 			return err
 		}
 	}
+	keys := make([]string, len(missing))
+	for i, r := range missing {
+		keys[i] = r.Key // which is the id of its task
+	}
+	before, err := kernelread.WasAdded(tx, kernel.Tasks.Table(), keys...)
+	if err != nil {
+		return err
+	}
 	for _, r := range missing {
+		if before[r.Key] && r.ArtifactID != attached {
+			continue
+		}
 		file, _, err := kernel.Get(tx, kernel.Artifacts, r.ArtifactID)
 		if err != nil {
 			return err

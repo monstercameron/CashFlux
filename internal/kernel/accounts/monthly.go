@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/savings"
@@ -135,8 +136,13 @@ func (a automation) run(tx *kernel.Tx, month string) (move AutomaticMove, done b
 	}
 	// The id is the same on every device, so the month is moved once however many of them start.
 	id := a.id + "|" + month
-	if _, found, err := kernel.Get(tx, kernel.Transactions, transfer.RowID(id, "out")); err != nil || found {
+	row := transfer.RowID(id, "out")
+	if _, found, err := kernel.Get(tx, kernel.Transactions, row); err != nil || found {
 		return move, found, err
+	}
+	// Somebody took it back. Nothing is written about that, so that they can still put it back in Activity.
+	if before, err := kernelread.WasAdded(tx, kernel.Transactions.Table(), row); err != nil || before[row] {
+		return move, false, err
 	}
 	amount, done, err := a.amount(h, from, today)
 	if err != nil || amount == 0 {

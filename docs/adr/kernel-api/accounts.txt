@@ -158,10 +158,10 @@ ApproveSweep(ctx context.Context, suggestion SweepSuggestion, description string
 // DismissSweep makes a rule wait until its next turn without moving anything.
 DismissSweep(ctx context.Context, suggestion SweepSuggestion) (kernel.Receipt, error)
 // RunMonthlySweep moves what the account chosen in the preferences holds above the amount to
-// keep, once a month. The app calls it when it starts.
+// keep, once a month. The app calls it when it starts. When somebody took the transfer back, it
+// does nothing more in that month.
 RunMonthlySweep(ctx context.Context, description string) (AutomaticMove, error)
-// RunMonthlyRoundUp moves the spare change of last month's expenses, once a month. The app calls
-// it when it starts.
+// RunMonthlyRoundUp moves the spare change of last month's expenses in the same way.
 RunMonthlyRoundUp(ctx context.Context, description string) (AutomaticMove, error)
 
 // Documents returns the files kept with an account.
@@ -171,7 +171,8 @@ AttachDocument(ctx context.Context, draft DocumentDraft, reminder RenewalTask) (
 // RemoveDocument takes a file off an account, and deletes it when nothing else uses it.
 RemoveDocument(ctx context.Context, accountID, fileID string, reminder RenewalTask) (RemovedDocument, error)
 // RemindOfRenewals adds a task for each document that runs out within 30 days, and completes
-// the tasks whose document was renewed. The app calls it when the page opens.
+// the tasks whose document was renewed. The app calls it when it starts. A task that somebody
+// undid or deleted does not come back.
 RemindOfRenewals(ctx context.Context, reminder RenewalTask) (kernel.Receipt, error)
 
 // DebtRepairs returns the debts that stored what is owed as a positive number (#530): what was
