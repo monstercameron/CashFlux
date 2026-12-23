@@ -206,10 +206,15 @@ func (b *books) saySpendable(q asks) (answer, error) {
 	}
 	var out answer
 	fact := Fact{Kind: SaySpendable, Amount: spend.Left.Amount, Until: spend.Until}
-	if spend.Verdict != safespend.Free && spend.Verdict != safespend.Spent {
+	switch spend.Verdict {
+	case safespend.Free, safespend.Spent, safespend.KeepShort:
+	default:
 		fact.Kind, fact.Amount = SayShort, spend.Lacking
 	}
 	out.say(fact, spend.Left)
+	if spend.Verdict == safespend.KeepShort {
+		out.says = append(out.says, Fact{Kind: SayKeepShort, Amount: spend.Lacking})
+	}
 	until := lookback.Period{From: b.Today, To: spend.Until}
 	out.figure(FigureCash, "", spend.Cash, OfAccounts, "", lookback.Period{})
 	out.figure(FigureBills, "", spend.Bills, OfBills, "", until)
@@ -219,6 +224,7 @@ func (b *books) saySpendable(q asks) (answer, error) {
 	out.figure(FigureAside, "", spend.Aside, OfGoals, "", lookback.Period{})
 	out.figure(FigureGoals, "", spend.Goals, OfGoals, "", until)
 	out.figure(FigurePlanned, "", spend.Planned, OfPlanning, "", lookback.Period{})
+	out.figure(FigureKept, "", kernel.Total{Amount: spend.Keep}, OfPlanning, "", lookback.Period{})
 	out.figures = slices.DeleteFunc(out.figures, func(f Figure) bool {
 		return f.Says.Kind != FigureCash && f.Total.Amount.IsZero() && f.Total.Complete()
 	})

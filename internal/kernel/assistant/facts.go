@@ -74,6 +74,9 @@ const (
 	// Until.
 	SaySpendable FactKind = "say.spendable"
 	SayShort     FactKind = "say.short"
+	// SayKeepShort follows SaySpendable when bills and goals are covered, and Amount is missing of what
+	// the household wants to have at all times.
+	SayKeepShort FactKind = "say.keepShort"
 	// SayCash: Amount is in cash and savings at the end of today.
 	SayCash FactKind = "say.cash"
 	// SayWorth: the net worth is Amount, SayOwed that it is Amount below zero.
@@ -158,6 +161,7 @@ const (
 	FigureAside   FactKind = "figure.aside"   // what is set aside for goals
 	FigureGoals   FactKind = "figure.goals"   // what goals ask for this month
 	FigurePlanned FactKind = "figure.planned" // what was shared out and still has to be transferred
+	FigureKept    FactKind = "figure.kept"    // what the household wants to have at all times
 	FigureAfter   FactKind = "figure.after"   // what there is to spend after paying Amount
 	FigureWorth   FactKind = "figure.worth"   // net worth
 	FigureAccount FactKind = "figure.account" // the balance of the account Name

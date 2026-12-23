@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -74,6 +75,30 @@ func TestAnswersThatAreBelowZero(t *testing.T) {
 	kerneltest.Seed(t, h.Fixture, kernel.Recurring, domain.Recurring{ID: "roof", Label: "Roof", Amount: usd(-300000), Cadence: domain.CadenceYearly, NextDue: day(3, 28), AccountID: "sav"})
 	if got, _ := h.put(t, "c", "q", "what can we spend"); got.Says[0].Kind != SayShort || !got.Says[0].Amount.IsPositive() {
 		t.Errorf("%+v", got.Says)
+	}
+}
+
+// The figures behind "what can we spend" come to the answer, also with an amount that is kept back.
+func TestWhatCanBeSpentAddsUp(t *testing.T) {
+	for stored, short := range map[string]bool{"": false, `{"Amount":100000,"Currency":"USD"}`: false, `{"Amount":9000000,"Currency":"USD"}`: true} {
+		h := household(t)
+		if stored != "" {
+			h.value(t, kernel.Values, bills.KeepKey, stored)
+		}
+		got, _ := h.put(t, "c", "q", "what can we spend")
+		sum := int64(0)
+		kept := false
+		for _, f := range must(h.Explain(t.Context(), "q-a"))(t).Figures {
+			if f.Says.Kind == FigureCash {
+				sum += f.Total.Amount.Amount
+			} else {
+				sum -= f.Total.Amount.Amount
+			}
+			kept = kept || f.Says.Kind == FigureKept
+		}
+		if got.Says[0].Kind != SaySpendable || got.Says[0].Amount.Amount != sum || kept != (stored != "") || (len(got.Says) == 2 && got.Says[1].Kind == SayKeepShort) != short {
+			t.Errorf("%s: %+v, and the figures come to %d", stored, got.Says, sum)
+		}
 	}
 }
 

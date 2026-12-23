@@ -42,6 +42,7 @@ const FigureCash
 const FigureGoal
 const FigureGoals
 const FigureIncome
+const FigureKept
 const FigureLate
 const FigurePayment
 const FigurePlanned
@@ -138,6 +139,7 @@ const SayDebt
 const SayFindings
 const SayGoal
 const SayGoalBy
+const SayKeepShort
 const SayLess
 const SayMissing
 const SayMore

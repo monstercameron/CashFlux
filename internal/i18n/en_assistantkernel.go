@@ -73,6 +73,7 @@ var assistantKernelKeys = Catalog{
 
 	"assistant.fact.say.spendable":           "You can spend {amount} until {until}.",
 	"assistant.fact.say.short":               "You are {amount} short until {until}.",
+	"assistant.fact.say.keepShort":           "Bills and goals are covered, but {amount} is missing of what you want to keep.",
 	"assistant.fact.say.cash":                "You have {amount} in cash and savings.",
 	"assistant.fact.say.worth":               "Your net worth is {amount}.",
 	"assistant.fact.say.owed":                "You owe {amount} more than you own.",
@@ -133,6 +134,7 @@ var assistantKernelKeys = Catalog{
 	"assistant.fact.figure.aside":               "Set aside for goals",
 	"assistant.fact.figure.goals":               "For goals this month",
 	"assistant.fact.figure.planned":             "Shared out, still to be moved",
+	"assistant.fact.figure.kept":                "Kept back, as you asked",
 	"assistant.fact.figure.after":               "Left to spend after paying {amount}",
 	"assistant.fact.figure.worth":               "Net worth",
 	"assistant.fact.figure.account":             "Balance of {name}",
