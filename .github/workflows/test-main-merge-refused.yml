@@ -1,0 +1,58 @@
+name: Main sync merge check (test branch only)
+
+on:
+  push:
+    branches: [test/main-merge-refused]
+
+jobs:
+  merge-refused-proof:
+    name: Proof (internal/app wasm + real-browser conflict)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+
+      - name: Run internal/app wasm conflict-merge check
+        run: bash tools/wasm-test.sh -count=1 -v -run '^TestV2SaveConflictCompactsLocalJSONAndRefusesResolveMerge$' ./internal/app/
+
+      - name: Build wasm app and test server
+        run: node e2e/build.mjs
+
+      - name: Install e2e dependencies
+        working-directory: e2e
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        working-directory: e2e
+        run: npx playwright install --with-deps --only-shell chromium
+
+      - name: Run real-browser conflict merge check
+        working-directory: e2e
+        env:
+          E2E_SKIP_BUILD: "1"
+          E2E_WORKERS: "1"
+          E2E_RETRIES: "0"
+        run: npx playwright test --project=chromium regression/sync_conflict_merge_check.spec.mjs --reporter=list
+
+      - name: Dump Playwright error context on failure
+        if: failure()
+        run: |
+          for f in e2e/test-results/*/error-context.md; do
+            if [ -f "$f" ]; then
+              echo "===== $f ====="
+              tail -n 120 "$f"
+            fi
+          done
