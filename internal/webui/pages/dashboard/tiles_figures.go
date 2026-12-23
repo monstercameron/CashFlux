@@ -55,7 +55,7 @@ func sayMonth(m dashboard.Month) *design.Sentence {
 }
 
 func sayMover(ctx context.Context, m dashboard.Month) *design.Sentence {
-	if m.MoverChange.IsZero() {
+	if m.MoverChange.IsZero() || m.Compared == dashboard.NotCompared {
 		return nil
 	}
 	key := "web.dashboard.month.moverDown"
@@ -103,9 +103,7 @@ func (p *home) worthTile(ctx context.Context) design.Tile {
 		Body: func(ctx context.Context) h.Node {
 			return h.Fragment(
 				design.Trend(ctx, design.TrendOpts{
-					Title: kit.Fn(design.Field(p.data, func(s sheet) string {
-						return i18n.T(ctx, "web.dashboard.worth.chart", i18n.Int("count", s.board.Options(dashboard.TileWorth).Months))
-					})),
+					Title: kit.Fn(design.Field(p.data, func(s sheet) string { return worthTime(ctx, s) })),
 					Past: func(t *rx.Track) []design.DayAmount {
 						points := worth(t).Points
 						out := make([]design.DayAmount, len(points))
@@ -129,9 +127,22 @@ func (p *home) worthTile(ctx context.Context) design.Tile {
 	}
 }
 
+// worthTime names the time the line covers. The line of a household with fewer records than was asked
+// for begins with them.
+func worthTime(ctx context.Context, s sheet) string {
+	months := s.board.Options(dashboard.TileWorth).Months
+	if s.Tiles.Worth != nil && len(s.Tiles.Worth.Points) > 0 {
+		if first := s.Tiles.Worth.Points[0].Day; first.After(s.Today.AddDate(0, 1-months, 0)) {
+			return i18n.T(ctx, "web.dashboard.worth.since", i18n.Str("day", design.Day(ctx, first, s.Today)))
+		}
+	}
+	return i18n.T(ctx, "web.dashboard.worth.chart", i18n.Int("count", months))
+}
+
 func sayWorth(w dashboard.Worth) *design.Sentence {
 	key := map[dashboard.Comparison]string{
 		dashboard.Less: "web.dashboard.worth.down", dashboard.More: "web.dashboard.worth.up", dashboard.Same: "web.dashboard.worth.same",
+		dashboard.NotCompared: "web.dashboard.worth.only",
 	}[w.Compared]
 	if key == "" {
 		return nil

@@ -97,7 +97,8 @@ func (p *home) leadsToAll(ctx context.Context, label, href string, count func(da
 }
 
 // emptyTile is what a tile shows instead of figures while there are none: what will be here, and
-// for those who may, the button that adds the first one.
+// for those who may, the button that adds the first one. The first steps have such buttons too, so
+// tiles leave theirs out while those are on the page.
 type emptyTile struct {
 	when      func(sheet) bool
 	text      func(sheet) kit.Text
@@ -114,7 +115,7 @@ func (p *home) empty(o emptyTile) rx.Getter[*widgets.EmptyOpts] {
 			return nil
 		}
 		out := &widgets.EmptyOpts{Title: o.text(s)}
-		if s.CanEdit && o.add != "" {
+		if s.CanEdit && !s.starting() && o.add != "" {
 			out.Actions = []widgets.Action{{ID: "add", Label: kit.Msg(o.add), Href: o.href}}
 		}
 		return out

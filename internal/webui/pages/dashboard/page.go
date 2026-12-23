@@ -71,7 +71,7 @@ func New(area dashboard.API, others Commands) router.PageFunc {
 				MainWhen: func(t *rx.Track) bool { s, _ := p.data.Get(t); return s.CanEdit && !s.Empty && !phone(t) },
 				MoreFn:   design.Field(p.data, p.more),
 				ViewOnly: func(t *rx.Track) bool { s, ok := p.data.Get(t); return ok && !s.CanEdit },
-				Opening:  func(t *rx.Track) *design.Opening { s, _ := p.data.Get(t); return p.opening(ctx, s) },
+				Opening:  func(t *rx.Track) *design.Opening { s, _ := p.data.Get(t); return p.opening(ctx, s, phone(t)) },
 				Body:     p.body,
 			}),
 			p.drawer(ctx),

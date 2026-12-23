@@ -40,7 +40,7 @@ func TestTiles(t *testing.T) {
 	h := household(t)
 	s := h.open(t, "/")
 	for _, text := range []string{
-		"Groceries is $38 over.", "$438.00 of $400.00",
+		"Groceries is $38 over.", "$438.00 of $400.00", "$38.00 over",
 		"March so far", "You have spent $438.", "56% of what came in",
 		"Trader Joe’s", "−$438.00", "+$1,000.00", "Without a category",
 		"1 late, 2 open.", "was due Mar 16",

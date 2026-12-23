@@ -171,9 +171,13 @@ func budgetRows(ctx context.Context, s sheet) []design.Row {
 				i18n.Str("spent", design.FullAmount(budget.Spent)), i18n.Str("limit", design.FullAmount(budget.Limit))),
 			Meter: &design.Meter{Percent: budget.Percent, Limit: !budget.Saving, Marker: budget.Pace, MarkerText: i18n.T(ctx, "web.dashboard.budgets.pace"), Tone: tone},
 		}
+		// The bar has little room beyond the limit, so words say how far over it is.
+		if budget.Lacking.IsPositive() {
+			rows[i].Facts = append(rows[i].Facts, design.Fact{Text: i18n.T(ctx, "web.dashboard.budgets.by", i18n.Str("amount", design.FullAmount(budget.Lacking))), Tone: design.Bad})
+		}
 		// What a budget of one member counts can be far less than the household spent.
 		if budget.Owner != "" {
-			rows[i].Facts = []design.Fact{{Text: i18n.T(ctx, "web.dashboard.budgets.owner", i18n.Str("member", budget.Owner))}}
+			rows[i].Facts = append(rows[i].Facts, design.Fact{Text: i18n.T(ctx, "web.dashboard.budgets.owner", i18n.Str("member", budget.Owner))})
 		}
 	}
 	return rows

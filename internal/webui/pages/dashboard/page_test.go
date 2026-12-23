@@ -121,6 +121,11 @@ func TestStart(t *testing.T) {
 	s = h.open(t, "/")
 	s.WaitFor("the other steps", has(s, "Getting started"))
 	leads(t, s, "Set a budget", "/budgets?open=new")
+	for _, link := range s.QueryAll("a") {
+		if text := link.Text(); text == "Add budget" {
+			t.Errorf("%q stands beside the first steps, which ask for the same", text)
+		}
+	}
 	s.Press("button", "Hide")
 	s.WaitFor("the steps to go", lacks(s, "Getting started"))
 	s.Press("button", "Undo")

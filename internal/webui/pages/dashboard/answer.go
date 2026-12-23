@@ -32,8 +32,9 @@ var verdicts = map[dashboard.SpendState]verdict{
 	dashboard.Unknown:    {"web.dashboard.answer.unknown", "web.dashboard.answer.unknown", design.Plain},
 }
 
-// opening says what can be spent, and how many things wait below.
-func (p *home) opening(ctx context.Context, s sheet) *design.Opening {
+// opening says what can be spent, and how many things wait below. On a phone the list below says that
+// alone, unless it is not there.
+func (p *home) opening(ctx context.Context, s sheet, phone bool) *design.Opening {
 	if s.Empty || s.Spendable.State == "" {
 		return nil
 	}
@@ -41,7 +42,7 @@ func (p *home) opening(ctx context.Context, s sheet) *design.Opening {
 	if len(s.Spendable.Old) > 0 && s.CanEdit {
 		out.Links = append(out.Links, widgets.Action{ID: "balances", Label: kit.Msg("web.dashboard.act.balances"), Href: s.address("/accounts?open=confirm", "")})
 	}
-	if len(s.Needs) > 0 {
+	if _, rest := pressing(s.Needs); len(s.Needs) > 0 && !(phone && rest < len(s.Needs)) {
 		out.Links = append(out.Links, lookLink(ctx, "web.dashboard.look.only", len(s.Needs)))
 	}
 	return out

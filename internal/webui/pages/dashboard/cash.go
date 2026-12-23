@@ -31,25 +31,12 @@ func (p *home) cash(context.Context) h.Node {
 func (p *home) cashPicture(ctx context.Context) h.Node {
 	// The line follows the figures, but which day is today stands on the paper.
 	return h.Key(design.Field(p.data, func(s sheet) string { return s.Today.Format(isoDay) }), func(_ context.Context, _ string) h.Node {
-		line := design.Field(p.data, func(s sheet) dashboard.CashLine {
-			if s.Cash == nil {
-				return dashboard.CashLine{}
-			}
-			return *s.Cash
-		})
+		get := design.Field(p.data, func(s sheet) sheet { return s })
 		return design.Showpiece(ctx, design.ShowpieceOpts{
-			ID:    "cash",
-			Title: kit.Fn(design.Field(p.data, func(s sheet) string { return cashTitle(ctx, s) })),
-			Note:  design.Field(p.data, cashNotes),
-			Picture: design.LinePicture(design.LineOpts{
-				Past:  func(t *rx.Track) []design.DayAmount { return dayAmounts(line(t).Past) },
-				Line:  func(t *rx.Track) []design.DayAmount { return dayAmounts(line(t).Days) },
-				Start: func(t *rx.Track) money.Money { return line(t).Start.Amount },
-				Keep:  func(t *rx.Track) money.Money { return line(t).Keep },
-				Mark:  design.Field(p.data, func(s sheet) *design.LineMark { return cashMark(ctx, s) }),
-				Drops: func(t *rx.Track) []design.LineDrop { return cashDrops(ctx, line(t).Moves) },
-				Today: p.data.Peek().Today,
-			}),
+			ID:          "cash",
+			Title:       kit.Fn(design.Field(p.data, func(s sheet) string { return cashTitle(ctx, s) })),
+			Note:        design.Field(p.data, cashNotes),
+			Picture:     design.LinePicture(cashLine(ctx, get)),
 			ChooseLabel: kit.Msg("web.dashboard.cash.open"),
 			CanChoose:   func(id string) bool { return !p.data.Peek().paidOn(id).IsZero() },
 			Choose: func(id string) {
@@ -58,6 +45,25 @@ func (p *home) cashPicture(ctx context.Context) h.Node {
 			},
 		})
 	})
+}
+
+// cashLine is the picture of the cash. The first view of a new person draws the example with it.
+func cashLine(ctx context.Context, get rx.Getter[sheet]) design.LineOpts {
+	line := func(t *rx.Track) dashboard.CashLine {
+		if cash := get(t).Cash; cash != nil {
+			return *cash
+		}
+		return dashboard.CashLine{}
+	}
+	return design.LineOpts{
+		Past:  func(t *rx.Track) []design.DayAmount { return dayAmounts(line(t).Past) },
+		Line:  func(t *rx.Track) []design.DayAmount { return dayAmounts(line(t).Days) },
+		Start: func(t *rx.Track) money.Money { return line(t).Start.Amount },
+		Keep:  func(t *rx.Track) money.Money { return line(t).Keep },
+		Mark:  func(t *rx.Track) *design.LineMark { return cashMark(ctx, get(t)) },
+		Drops: func(t *rx.Track) []design.LineDrop { return cashDrops(ctx, line(t).Moves) },
+		Today: get(rx.Untracked()).Today,
+	}
 }
 
 func dayAmounts(days []dashboard.CashDay) []design.DayAmount {
