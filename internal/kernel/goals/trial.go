@@ -101,17 +101,11 @@ func stops(g goalplan.Goal) ([]int64, error) {
 	if need <= lacks/2 {
 		top = 2 * need
 	}
-	step := int64(1)
+	one := int64(1)
 	for range currency.Decimals(g.TargetAmount.Currency) {
-		step *= 10
+		one *= 10
 	}
-	for i := 0; top/step > mostSteps; i++ { // 1, 2, 5, 10, 20, 50 and so on
-		if i%3 == 1 {
-			step = step / 2 * 5
-		} else {
-			step *= 2
-		}
-	}
+	step := money.RoundStep(top, one, mostSteps)
 	for n := int64(1); n <= top/step; n++ {
 		amounts = append(amounts, n*step)
 	}

@@ -65,6 +65,9 @@ Sources(ctx context.Context, memberID string) ([]Source, error)
 // Plan ranks the places and, when Ask has an amount, splits it over them. It saves nothing.
 // It never refuses an amount because it is too large: Plan.Concern then says what is in the way.
 Plan(ctx context.Context, ask Ask) (Plan, error)
+// Trial returns a plan with everything the amount of one of its places could be. It saves nothing.
+// An amount for that place in Ask.Fixed does not count.
+Trial(ctx context.Context, ask Ask, placeID string) (Trial, error)
 // Rules returns how money is shared and what can be chosen instead.
 Rules(ctx context.Context) (RulesForm, error)
 
@@ -351,6 +354,21 @@ Kindstring
 // Ask says that nobody knows yet whether the step is done, because its question has no answer. No
 // place is InPlan then, and the page can offer to answer it.
 Askbool
+}
+type Stop struct {
+Amountmoney.Money
+// Plan is API.Plan for the same Ask with Amount among Ask.Fixed, so that its Stamp is good for
+// Share.
+PlanPlan
+}
+type Trial struct {
+PlaceIDstring
+// Now is the index of the stop with what the place gets when nobody chose an amount for it.
+Nowint
+// Stops go from nothing to the most the place can take beside the other amounts in Ask.Fixed, in
+// round steps. What it gets now is one of them. There are 53 at most, and none without an amount and
+// for a place that is unknown or can take nothing.
+Stops[]Stop
 }
 type Waiting struct {
 IDstring

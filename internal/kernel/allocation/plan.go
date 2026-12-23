@@ -32,10 +32,15 @@ func (s service) Plan(ctx context.Context, ask Ask) (Plan, error) {
 		if err != nil {
 			return Plan{}, err
 		}
-		d.plan.CanEdit = s.k.Allows(kernel.EditRecords)
-		d.plan.CanShare = d.plan.CanEdit && d.refusal() == nil
-		return d.plan, nil
+		return s.seen(d), nil
 	})
+}
+
+// seen is a plan as the person at hand sees it.
+func (s service) seen(d *draft) Plan {
+	d.plan.CanEdit = s.k.Allows(kernel.EditRecords)
+	d.plan.CanShare = d.plan.CanEdit && d.refusal() == nil
+	return d.plan
 }
 
 func query[T any](ctx context.Context, s service, answer func(*book) (T, error)) (T, error) {
@@ -77,6 +82,15 @@ func (d *draft) refusal() error {
 }
 
 func (b *book) draft(now time.Time, ask Ask) (*draft, error) {
+	d, err := b.ready(now, ask)
+	if err != nil {
+		return nil, err
+	}
+	return b.fill(*d, ask)
+}
+
+// ready is a plan before the amount is split. It is the same whatever Ask.Amount and Ask.Fixed are.
+func (b *book) ready(now time.Time, ask Ask) (*draft, error) {
 	base := b.Rates.Base
 	d := &draft{plan: Plan{Today: b.Today, Available: money.Zero(base), Spendable: money.New(max(b.spend.Left.Amount.Amount, 0), base), Short: b.short(),
 		Rest: money.Zero(base), Rules: b.stored.rulesOf(b)}}
@@ -127,18 +141,21 @@ func (b *book) draft(now time.Time, ask Ask) (*draft, error) {
 		return nil, err
 	}
 	p.Rest = money.Zero(code)
-	if err := b.available(p, code); err != nil {
-		return nil, err
-	}
-	d.gets = make([]int64, len(d.places))
+	return d, b.available(p, code)
+}
+
+// fill splits the amount of a plan that is ready. What it was given stays as it was.
+func (b *book) fill(d draft, ask Ask) (*draft, error) {
+	p, code := &d.plan, d.plan.Rest.Currency
+	d.places, d.gets = slices.Clone(d.places), make([]int64, len(d.places))
 	if p.Source != nil && ask.Amount != nil && ask.Amount.IsPositive() && ask.Amount.Currency == code {
 		amount := *ask.Amount
 		p.Amount = &amount
-		if err := b.split(d, ask.Fixed, code); err != nil {
+		if err := b.split(&d, ask.Fixed, code); err != nil {
 			return nil, err
 		}
 	}
-	if err := b.concern(d, ask.MemberID, code); err != nil {
+	if err := b.concern(&d, ask.MemberID, code); err != nil {
 		return nil, err
 	}
 	for _, c := range d.places {
@@ -146,7 +163,7 @@ func (b *book) draft(now time.Time, ask Ask) (*draft, error) {
 	}
 	p.Opening = d.opening()
 	p.Stamp = d.stamp()
-	return d, nil
+	return &d, nil
 }
 
 func byName(a, b Choice) int {

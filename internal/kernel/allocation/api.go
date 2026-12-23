@@ -27,6 +27,9 @@ type API interface {
 	// Plan ranks the places and, when Ask has an amount, splits it over them. It saves nothing.
 	// It never refuses an amount because it is too large: Plan.Concern then says what is in the way.
 	Plan(ctx context.Context, ask Ask) (Plan, error)
+	// Trial returns a plan with everything the amount of one of its places could be. It saves nothing.
+	// An amount for that place in Ask.Fixed does not count.
+	Trial(ctx context.Context, ask Ask, placeID string) (Trial, error)
 	// Rules returns how money is shared and what can be chosen instead.
 	Rules(ctx context.Context) (RulesForm, error)
 
@@ -146,6 +149,25 @@ type Plan struct {
 	// MixName is the name of a mix of the household's own; empty for a built-in one.
 	MixName string
 	Keep    *money.Money
+}
+
+// Trial is what amounts for one place would do to a plan.
+type Trial struct {
+	PlaceID string
+	// Now is the index of the stop with what the place gets when nobody chose an amount for it.
+	Now int
+	// Stops go from nothing to the most the place can take beside the other amounts in Ask.Fixed, in
+	// round steps. What it gets now is one of them. There are 53 at most, and none without an amount and
+	// for a place that is unknown or can take nothing.
+	Stops []Stop
+}
+
+// Stop is one amount for the place.
+type Stop struct {
+	Amount money.Money
+	// Plan is API.Plan for the same Ask with Amount among Ask.Fixed, so that its Stamp is good for
+	// Share.
+	Plan Plan
 }
 
 // Short is what is missing, exactly as Home says it.

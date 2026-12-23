@@ -7,6 +7,7 @@ package allocate
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"strconv"
 	"sync"
@@ -124,6 +125,38 @@ func (e *example) Plan(ctx context.Context, ask allocation.Ask) (allocation.Plan
 	defer e.mu.Unlock()
 	e.commits = design.Use(ctx).Commits
 	return e.plan(ask), nil
+}
+
+// Trial has a stop at every fifty dollars up to all of the amount.
+func (e *example) Trial(ctx context.Context, ask allocation.Ask, id string) (allocation.Trial, error) {
+	fixed := maps.Clone(ask.Fixed)
+	delete(fixed, id)
+	ask.Fixed = fixed
+	plan, err := e.Plan(ctx, ask)
+	at := slices.IndexFunc(plan.Places, func(p allocation.Place) bool { return p.ID == id })
+	if err != nil || at < 0 || plan.Amount == nil {
+		return allocation.Trial{}, err
+	}
+	stops := []int64{plan.Places[at].Gets.Amount}
+	for cents := int64(0); cents <= plan.Amount.Amount; cents += 50_00 {
+		stops = append(stops, cents)
+	}
+	slices.Sort(stops)
+	out := allocation.Trial{PlaceID: id, Now: slices.Index(stops, plan.Places[at].Gets.Amount)}
+	for i, cents := range slices.Compact(stops) {
+		stop := ask
+		stop.Fixed = map[string]money.Money{id: money.New(cents, plan.Amount.Currency)}
+		maps.Copy(stop.Fixed, fixed)
+		if i == out.Now {
+			delete(stop.Fixed, id)
+		}
+		there, err := e.Plan(ctx, stop)
+		if err != nil {
+			return allocation.Trial{}, err
+		}
+		out.Stops = append(out.Stops, allocation.Stop{Amount: money.New(cents, plan.Amount.Currency), Plan: there})
+	}
+	return out, nil
 }
 
 func (e *example) plan(ask allocation.Ask) allocation.Plan {
