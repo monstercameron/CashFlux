@@ -7,6 +7,11 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Goals asks whether a goal pays off a debt. If it does, it shows what is paid off and what is still owed, and leads to recording a payment.
+- Planning puts its four questions in tabs, each with its answer, and draws the cash with and without a purchase.
+- Assistant answers on the device what the old chat understood, and says how the budgets stood in a month and what took the most.
+- A saved view of Transactions can be pinned to Home, and Home names the tiles that a household made itself.
+- A receipt can be added to a payment where the payment is shown.
 - Accounts keeps documents such as a contract with the account, and a to-do comes 30 days before one runs out.
 - Several files can be attached to one record at once, and one undo takes them all off again.
 - Workflows can be tried before they run, and a try says exactly what a run would do. When one step of a run cannot be done, none of it is.
@@ -102,6 +107,9 @@ and every commit updates this file under `Unreleased`.
 - Added #119 (`Explain overage` side panel on Budgets): added `budgetview.OverageContributor`, `OverageBreakdown`, and `BuildOverageBreakdown` (`internal/budgetview/overage_explain.go` + unit test `TestBuildOverageBreakdownReconcilesNetMonthlyOverage`) reconciling net monthly overage across over-plan categories, under-plan offsets, and unbudgeted/uncategorized expenses without AI, and wired the right-side `OverlaySheet` breakdown panel (`internal/screens/budgets_overage_explain.go`) with transaction drill-down links.
 
 ### Changed
+- Cards and loans that were entered with what is owed as a positive number are corrected, so that a purchase raises the debt and a payment lowers it. Before that, the app keeps a full copy of the household, "Your data before debts were corrected". What cannot be told for sure is asked, and such a debt stays as it is until then.
+- All devices of a household need the new version. A device with an older version refuses the new changes of the others until it is updated.
+- Alerts stay until they are dealt with.
 - Another main currency converts plans, tax figures and the amounts in saved views too, and one undo takes all of it back.
 - Plan, Loans and Cards are tabs of one page and use the same names for the same things.
 - Exchange rates are kept exactly as somebody typed them. An amount that lies exactly on half a cent can come out one cent different from before.
@@ -139,6 +147,18 @@ and every commit updates this file under `Unreleased`.
 - Optimized Transactions search, filter, and sort hot paths (`internal/txnfilter/txnfilter.go`, `internal/txnfilter/count_and_fold_test.go`, `internal/screens/txn_countline.go`): added allocation-free `txnfilter.CountWithLabels` for `Search all dates (N)` counts (662 B/op vs 1.5 MB/op over 3,295 rows), zero-allocation ASCII case-insensitive substring/prefix/sort folding (`containsLower`, `hasPrefixLower`, `compareFoldASCII`) with full Unicode fallback, precomputed exclusive upper date bounds (`toExclusive`), and bounded initial result capacity for filtered queries (6.5× lower allocation on search/filter).
 
 ### Fixed
+- A change that two devices sent at the same moment no longer gets lost on one of them, and a bill that both marked as paid stays paid.
+- A loan and the goal to pay it off count as one place for money, so Allocate no longer gives both of them money for the same debt. What a bill already pays off is not asked for again.
+- Goals says when a goal asks for more after money was spent from it, and what debts take is apart from what to set aside.
+- A card or loan payment that was missed stays on the list after its day.
+- Importing tells two payments that look the same apart, and asks about a deleted payment only when a person deleted it. Taking a file back keeps a payment that another file brought too.
+- Files with the orders of a shop are read by the full names of their columns, with the day first where the file has it so, and a voucher is taken off the total.
+- Reports and Budgets name corrected balances by themselves, no longer among what somebody left out.
+- A sum that is exactly at a limit is neither over nor below it.
+- A budget counts for nothing in the days before it began, and says which currency is in its way.
+- The reminder of a backup comes on the last day of a month that is too short for its day.
+- When a household cannot be read, the app says so, and no longer that you may only look.
+- Setup lists people in the order in which they were added.
 - What can be spent leaves out planned transfers in tiles, formulas and conditions too, as on Home.
 - A pause of a goal or a budget ends with the chosen day, wherever somebody is.
 - A payment stops being marked as dearer a year after its price rose.

@@ -1,3 +1,14 @@
+## 2026-12-23 — Two changes that fit together and did not compile
+
+About seventy commits landed between a quarter past eight and ten, among them the correction of debts that
+were entered with the wrong sign. It went alone, after a check of everything. What we took from it:
+
+- Two tests looked at a page a moment too early. One had been green for days and stopped the train of the
+  debts, which has nothing to do with it. Changing to the list in Studio reads the tiles again, and until
+  their values come, the old rows stand there. A test now waits for the words it asks about, not for a row.
+- Two commits changed the same helper of a test. Git merged them without a conflict, and the result did not
+  compile. The check on GitHub showed it, because it builds each commit on the newest state of the branch.
+
 ## 2026-12-23 — Three tests that nobody had asked, and a limit nobody had set
 
 Workflows, documents of accounts and the example's four weeks of changes landed between three and a quarter
