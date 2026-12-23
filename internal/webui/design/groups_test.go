@@ -174,3 +174,25 @@ func TestFocusFollowsARowThatMoves(t *testing.T) {
 		t.Errorf("the focus is on %q", got)
 	}
 }
+
+// A row that changes while its menu is open, as after a sync, is drawn anew when the menu closes, and the
+// button that opened the menu is a new one then.
+func TestFocusStaysOnTheMenuOfARowThatChangedWhileItWasOpen(t *testing.T) {
+	row := design.Row{ID: "rent", Title: "Rent", Menu: []widgets.MenuEntry{{ID: "pay", Label: kit.Lit("Pay")}}}
+	s, rows, _ := drawRows(t, "/t", row)
+	s.Press("button", "More for Rent")
+	row.Note = "Paid"
+	rows.Set([]design.Row{row})
+	s.Flush()
+	if strings.Contains(s.Text(), "Paid") {
+		t.Fatal("the row was drawn anew under its open menu")
+	}
+	s.User.Press(s.Find("menuitem", "Pay"), "Escape")
+	s.Flush()
+	if !strings.Contains(s.Text(), "Paid") {
+		t.Fatalf("the row was not drawn anew: %q", s.Text())
+	}
+	if got := focused(s); got != "More for Rent" {
+		t.Errorf("the focus is on %q", got)
+	}
+}

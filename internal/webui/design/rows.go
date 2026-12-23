@@ -126,6 +126,9 @@ type RowsOpts struct {
 	Abreast bool
 	// Plain leaves out the panel around the list, for one inside a tile or a drawer.
 	Plain bool
+
+	// focus keeps the focus in the list, see newFocusKeeper. The list sets it.
+	focus *focusKeeper
 }
 
 // Rows is a list of records: the evidence of a register page. When a record changes only the
@@ -148,6 +151,7 @@ func Rows(ctx context.Context, o RowsOpts) h.Node {
 
 func list(ctx context.Context, o RowsOpts, id string) h.Node {
 	plain := h.Data("plain", strconv.FormatBool(o.Plain))
+	o.focus = newFocusKeeper(ctx, o.Selection, o.Keys)
 	limit := newRowLimit(o)
 	grid := []h.Item{gridStyle.Sheet(), h.Data("abreast", strconv.FormatBool(o.Abreast)), h.Ref(limit.list)}
 	if !o.Title.Zero() {
@@ -161,7 +165,7 @@ func list(ctx context.Context, o RowsOpts, id string) h.Node {
 			limit.button("", o.Rows))
 	}
 	menus := func(t *rx.Track) string { return strconv.FormatBool(hasMenus(o, t)) }
-	root := []h.Item{listStyle.Sheet(), layered(), plain, h.BindAttr("data-menus", menus), o.pointing(), keepFocus(ctx, places(limit), o.Selection, o.Keys), h.Div(grid...)}
+	root := []h.Item{listStyle.Sheet(), layered(), plain, h.BindAttr("data-menus", menus), o.pointing(), o.focus.keep(ctx, places(limit)), h.Div(grid...)}
 	if o.Selection != nil {
 		root = append(root, o.Selection.watchShift())
 	}
@@ -246,14 +250,14 @@ func totalKey(total *kernel.Total) string {
 func rowItems(o RowsOpts, rows rx.Getter[[]Row]) h.Node {
 	tree := func(t *rx.Track) bool { return branches(o, rows(t)) }
 	return h.ForSlice(rows, func(r Row) string { return r.ID }, sameRow,
-		func(ctx context.Context, item rx.Read[Row], index rx.Read[int]) h.Node {
+		func(rowCtx context.Context, item rx.Read[Row], index rx.Read[int]) h.Node {
 			first := func(t *rx.Track) string { return strconv.FormatBool(index.Get(t) == 0) }
 			menu := holdShape(func(t *rx.Track) string { return shapeOf(item.Get(t)) })
 			return h.Li(rowStyle.Sheet(), layered(), h.Data("row", item.Peek().ID), h.BindAttr("data-first", first), o.Selection.mark(item.Peek().ID), o.pointedAt(item),
 				// Parts that come or go redraw the row; new texts do not.
 				h.Key(menu.get, func(ctx context.Context, _ string) h.Node {
-					return drawRow(ctx, o, item, tree, menu.open.Set)
-				}), Pencilled(ctx, item.Peek().ID), rowsBelow(o, item))
+					return drawRow(ctx, o, item, tree, o.focus.opens(rowCtx, menu.open))
+				}), Pencilled(rowCtx, item.Peek().ID), rowsBelow(o, item))
 		})
 }
 

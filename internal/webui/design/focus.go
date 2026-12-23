@@ -42,13 +42,31 @@ type holding struct {
 	el *h.ElRef
 }
 
-// keepFocus returns what a list's element needs. rows are the places of its rows and headings from
-// top to bottom; a folded group has only its heading.
-func keepFocus(ctx context.Context, rows rx.Getter[[]place], selection *Selection, keys map[string]func(id string)) h.Item {
+// newFocusKeeper returns what keeps the focus in one list. It comes before the rows, which tell it of their
+// menus; keep then ties it to the element of the list.
+func newFocusKeeper(ctx context.Context, selection *Selection, keys map[string]func(id string)) *focusKeeper {
 	k := &focusKeeper{ctx: ctx, list: &h.ElRef{}, selection: selection, keys: keys}
 	if selection != nil {
 		selection.list.set(k.list)
 	}
+	return k
+}
+
+// opens returns what a row does when its menu opens or closes. A row that changed in the meantime is
+// drawn anew when the menu closes, see heldShape, and the button that had the focus is a new one then.
+func (k *focusKeeper) opens(ctx context.Context, open *rx.Signal[bool]) func(bool) {
+	return func(now bool) {
+		held := k.held.get() // before the old button leaves
+		open.Set(now)
+		if !now && held != nil {
+			rx.AfterCommit(ctx, func() { k.restore(held.el, []place{held.place}, false) })
+		}
+	}
+}
+
+// keep returns what a list's element needs. rows are the places of its rows and headings from top to
+// bottom; a folded group has only its heading.
+func (k *focusKeeper) keep(ctx context.Context, rows rx.Getter[[]place]) h.Item {
 	var shown guarded[[]place]
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		now := rows(t)
