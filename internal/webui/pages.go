@@ -58,7 +58,7 @@ type page struct {
 func pages(host *apphost.Host, examples bool) []page {
 	return []page{
 		{id: "dashboard", path: "/", page: dashboard.New(host.Dashboard, dashboard.Commands{Tasks: host.Tasks}), copy: dashboard.Copy},
-		{id: "transactions", path: "/transactions", page: on(host.Transactions, transactions.Example, transactions.Page, examples), copy: transactions.Copy},
+		{id: "transactions", path: "/transactions", page: on(host.Transactions, transactions.Example, transactionsPage(host), examples), copy: transactions.Copy},
 		{id: "accounts", path: "/accounts", page: accounts.Page(host.Accounts), copy: accounts.Copy},
 		{id: "recurring", path: "/recurring", page: recurring.Page(host.Recurring), copy: recurring.Copy},
 		{id: "todo", path: "/todo", page: todo.Page(host.Tasks), copy: todo.Copy},
