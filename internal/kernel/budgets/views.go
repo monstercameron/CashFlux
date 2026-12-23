@@ -162,6 +162,7 @@ type Line struct {
 	ProjectedOver money.Money
 	// Envelope is what the envelope holds; nil under other methods.
 	Envelope *money.Money
+	// Previous is nil when the records do not have the whole period before this one.
 	Previous *Previous
 
 	// JustStarted reports that it is too early in the period to judge, Covered that money was

@@ -435,7 +435,8 @@ type Leftover struct {
 RuleLeftoverRule
 // Month is the first day of the month that ended last.
 Monthtime.Time
-// Due reports that there is something to move and that it has not been moved or skipped.
+// Due reports that there is something to move and that it has not been moved or skipped. There is
+// nothing for a month that the records do not have from its first day on.
 Duebool
 // Found is what the budgets have left. Amount is the part that can be set aside; it is less
 // when the goal's account does not hold enough, and zero when the goal can take nothing.
@@ -500,6 +501,7 @@ PerDaymoney.Money
 ProjectedOvermoney.Money
 // Envelope is what the envelope holds; nil under other methods.
 Envelope*money.Money
+// Previous is nil when the records do not have the whole period before this one.
 Previous*Previous
 
 // JustStarted reports that it is too early in the period to judge, Covered that money was

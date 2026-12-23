@@ -145,7 +145,7 @@ func TestMissingRateIsSaidEverywhere(t *testing.T) {
 	want := []string{"JPY"}
 	for name, got := range map[string][]string{
 		"net worth": page.Worth.Net.Missing, "period": page.Period.Net.Missing, "spending": page.Period.Spending.Missing,
-		"breakdown": page.Tiles.Breakdown.Total.Missing, "cash flow": page.Tiles.CashFlow[3].Net.Missing,
+		"breakdown": page.Tiles.Breakdown.Total.Missing, "cash flow": last(page.Tiles.CashFlow, 0).Net.Missing,
 		"trend": page.Tiles.Trend.Missing, "forecast": page.Tiles.Forecast.In30.Missing, "recap": page.Tiles.Recap.Missing,
 	} {
 		if !slices.Equal(got, want) {
@@ -155,8 +155,8 @@ func TestMissingRateIsSaidEverywhere(t *testing.T) {
 	if page.Worth.Net.Amount != usd(188000) || page.Period.SavedKnown || !slices.Equal(page.Worth.NoRate, []string{"yen"}) {
 		t.Errorf("worth %+v, period %+v", page.Worth, page.Period)
 	}
-	if page.Tiles.CashFlow[2].Net.Amount != usd(50000) || !page.Tiles.CashFlow[2].Net.Complete() {
-		t.Errorf("February %+v", page.Tiles.CashFlow[2])
+	if last(page.Tiles.CashFlow, 1).Net.Amount != usd(50000) || !last(page.Tiles.CashFlow, 1).Net.Complete() {
+		t.Errorf("February %+v", last(page.Tiles.CashFlow, 1))
 	}
 }
 
@@ -474,7 +474,7 @@ func agree(t *testing.T, page dashboard.OldPage) {
 	if points := page.Tiles.Trend.Points; points[len(points)-1].Amount != page.Worth.Net.Amount {
 		t.Errorf("the trend ends at %v, net worth is %v", points[len(points)-1].Amount, page.Worth.Net.Amount)
 	}
-	if month := page.Tiles.CashFlow[3]; !reflect.DeepEqual(month, page.Period) {
+	if month := last(page.Tiles.CashFlow, 0); !reflect.DeepEqual(month, page.Period) {
 		t.Errorf("cash flow says %+v, the headline %+v", month, page.Period)
 	}
 	var sum int64
@@ -585,3 +585,7 @@ func TestUnreadablePlacementsAreAnError(t *testing.T) {
 		t.Error("the page hides it")
 	}
 }
+
+// last returns the month that was so many before the latest one. There are none from before the first
+// transaction.
+func last(months []dashboard.Flow, back int) dashboard.Flow { return months[len(months)-1-back] }

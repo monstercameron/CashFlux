@@ -26,7 +26,7 @@ func (f *facts) page() (Page, error) {
 		return out, nil
 	}
 	counted, missing := ledger.Convertible(f.accounts, f.rates)
-	first := f.first(counted)
+	first := ledger.Begins(counted, f.transactions, f.now)
 	out.Window = f.window(first)
 	bridge, listed, err := f.compare(out.Window.From, f.today)
 	if err != nil {
@@ -62,18 +62,6 @@ func (f *facts) page() (Page, error) {
 		return Page{}, err
 	}
 	return out, f.milestones(&out, first, counted)
-}
-
-// first is the day of the first record about these accounts, or today.
-func (f *facts) first(counted []domain.Account) time.Time {
-	dated := slices.Clone(counted)
-	for i := range dated {
-		dated[i].BalanceAsOf = dateutil.RecordedDay(dated[i].BalanceAsOf, f.now)
-	}
-	if first, ok := ledger.FirstDay(dated, f.transactions); ok && first.Before(f.today) {
-		return first
-	}
-	return f.today
 }
 
 // compare explains the change from the beginning of one day to the beginning of another, or to the
@@ -126,9 +114,7 @@ func (f *facts) balances(day time.Time) (map[string]money.Money, error) {
 func (f *facts) window(first time.Time) Window {
 	out := Window{Months: f.view.Months, From: first, To: f.today}
 	if f.view.Months != AllTime {
-		if from := dateutil.AddMonths(dateutil.MonthStart(f.today), 1-f.view.Months); from.After(first) {
-			out.From = from
-		}
+		out.From = balancesheet.Opens(first, f.today, f.view.Months)
 	}
 	return out
 }

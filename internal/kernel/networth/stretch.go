@@ -19,7 +19,7 @@ const mostMarks = 3
 func (f *facts) between(s Stretch) (Change, error) {
 	out := Change{From: dateutil.CalendarDayUTC(s.From), To: dateutil.CalendarDayUTC(s.To)}
 	counted, _ := ledger.Convertible(f.accounts, f.rates)
-	if out.From.Before(f.first(counted)) || !out.From.Before(out.To) || out.To.After(f.today) {
+	if out.From.Before(ledger.Begins(counted, f.transactions, f.now)) || !out.From.Before(out.To) || out.To.After(f.today) {
 		return Change{}, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "stretch", Code: ProblemStretch}}}
 	}
 	bridge, listed, err := f.compare(out.From, out.To)

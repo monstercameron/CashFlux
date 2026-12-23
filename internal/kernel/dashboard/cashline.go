@@ -5,8 +5,8 @@ package dashboard
 import (
 	"slices"
 
+	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/bills"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -57,19 +57,12 @@ func (f *facts) cashBefore() ([]CashDay, error) {
 		return nil, err
 	}
 	accounts := spend.Accounts
-	dated := slices.Clone(accounts)
-	for i := range dated {
-		dated[i].BalanceAsOf = dateutil.RecordedDay(dated[i].BalanceAsOf, f.now)
-	}
-	from := dateutil.MonthStart(f.today)
-	if first, ok := ledger.FirstDay(dated, f.all); !ok || first.After(from) {
-		from = first
-	}
+	from := balancesheet.Opens(ledger.Begins(accounts, f.all, f.now), f.today, 1)
 	theirs := slices.DeleteFunc(slices.Clone(f.all), func(t domain.Transaction) bool {
 		return !slices.ContainsFunc(accounts, func(a domain.Account) bool { return a.ID == t.AccountID })
 	})
 	var out []CashDay
-	for day := from; !day.IsZero() && day.Before(f.today); day = day.AddDate(0, 0, 1) {
+	for _, day := range balancesheet.Moments(from, f.today, 0) {
 		balances := make([]money.Money, len(accounts))
 		for i, account := range accounts {
 			if balances[i], err = ledger.BalanceThrough(account, theirs, day); err != nil {

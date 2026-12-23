@@ -8,7 +8,7 @@ simple, February (past), member ""
   saved      35000 USD []
   funds      0 USD []
   unassigned 145934 USD
-  car    01-01..12-31 on-track 12%: 120000 USD + 0 USD + 0 USD = 120000 USD; spent 15000 USD left 105000 USD; bills 0 USD free 105000 USD; a day 363 USD; over by 0 USD; before 0 USD of 120000 USD
+  car    01-01..12-31 on-track 12%: 120000 USD + 0 USD + 0 USD = 120000 USD; spent 15000 USD left 105000 USD; bills 0 USD free 105000 USD; a day 363 USD; over by 0 USD
   food   02-01..02-28 near 84%: 60000 USD + 9000 USD + 0 USD = 69000 USD; spent 58001 USD left 10999 USD; bills 0 USD free 10999 USD; a day 0 USD; over by 0 USD; before 51000 USD of 60000 USD
   hobby  02-01..02-07 on-track 0%: 4000 EUR + 0 EUR + 0 EUR = 4000 EUR; spent 0 EUR left 4000 EUR; bills 0 EUR free 4000 EUR; a day 0 EUR; over by 0 EUR; before 0 EUR of 4000 EUR
   home   02-01..02-28 near 80%: 150000 USD + 0 USD + 0 USD = 150000 USD; spent 120000 USD left 30000 USD; bills 0 USD free 30000 USD; a day 0 USD; over by 0 USD; before 120000 USD of 150000 USD
@@ -40,7 +40,7 @@ simple, March (current), member ""
   food   03-01..03-31 near 91%: 60000 USD + 10999 USD + 0 USD = 70999 USD; spent 65002 USD left 5997 USD; bills 0 USD free 5997 USD; a day 428 USD; over by 41339 USD; before 58001 USD of 69000 USD
   hobby  03-15..03-21 near 83%: 4000 EUR + 0 EUR + 0 EUR = 4000 EUR; spent 3333 EUR left 667 EUR; bills 0 EUR free 667 EUR; a day 166 EUR; over by 1925 EUR; before 0 EUR of 4000 EUR
   home   03-01..03-31 near 80%: 150000 USD + 0 USD + 0 USD = 150000 USD; spent 120000 USD left 30000 USD; bills 4500 USD free 25500 USD; a day 2142 USD; over by 0 USD; before 120000 USD of 150000 USD
-  car    01-01..12-31 on-track 12%: 120000 USD + 0 USD + 0 USD = 120000 USD; spent 15000 USD left 105000 USD; bills 0 USD free 105000 USD; a day 363 USD; over by 0 USD; before 0 USD of 120000 USD
+  car    01-01..12-31 on-track 12%: 120000 USD + 0 USD + 0 USD = 120000 USD; spent 15000 USD left 105000 USD; bills 0 USD free 105000 USD; a day 363 USD; over by 0 USD
   pot    03-01..03-31 over 0%: 10000 USD + 0 USD + 0 USD = 10000 USD; spent 0 USD left 10000 USD; bills 0 USD free 10000 USD; a day 714 USD; over by 0 USD; before 0 USD of 10000 USD
 simple, March (current), member "ana"
   planned    229066 USD []
@@ -66,7 +66,7 @@ simple, April (future), member ""
   saved      35000 USD []
   funds      0 USD []
   unassigned 140934 USD
-  car    01-01..12-31 on-track 12%: 120000 USD + 0 USD + 0 USD = 120000 USD; spent 15000 USD left 105000 USD; bills 0 USD free 105000 USD; a day 363 USD; over by 0 USD; before 0 USD of 120000 USD
+  car    01-01..12-31 on-track 12%: 120000 USD + 0 USD + 0 USD = 120000 USD; spent 15000 USD left 105000 USD; bills 0 USD free 105000 USD; a day 363 USD; over by 0 USD
   food   04-01..04-30 on-track 0%: 60000 USD + 5997 USD + 0 USD = 65997 USD; spent 0 USD left 65997 USD; bills 0 USD free 65997 USD; a day 2199 USD; over by 0 USD; before 65002 USD of 70999 USD
   hobby  03-29..04-04 on-track 0%: 4000 EUR + 0 EUR + 0 EUR = 4000 EUR; spent 0 EUR left 4000 EUR; bills 0 EUR free 4000 EUR; a day 571 EUR; over by 0 EUR; before 0 EUR of 4000 EUR
   home   04-01..04-30 on-track 0%: 150000 USD + 0 USD + 0 USD = 150000 USD; spent 0 USD left 150000 USD; bills 124500 USD free 25500 USD; a day 5000 USD; over by 0 USD; before 120000 USD of 150000 USD
@@ -97,7 +97,7 @@ zero-based, February (past), member ""
   saved      35000 USD []
   funds      0 USD []
   unassigned 145934 USD
-  car    01-01..12-31 on-track 12%: 120000 USD + 0 USD + 0 USD = 120000 USD; spent 15000 USD left 105000 USD; bills 0 USD free 105000 USD; a day 363 USD; over by 0 USD; before 0 USD of 120000 USD
+  car    01-01..12-31 on-track 12%: 120000 USD + 0 USD + 0 USD = 120000 USD; spent 15000 USD left 105000 USD; bills 0 USD free 105000 USD; a day 363 USD; over by 0 USD
   food   02-01..02-28 near 84%: 60000 USD + 9000 USD + 0 USD = 69000 USD; spent 58001 USD left 10999 USD; bills 0 USD free 10999 USD; a day 0 USD; over by 0 USD; before 51000 USD of 60000 USD
   hobby  02-01..02-07 on-track 0%: 4000 EUR + 0 EUR + 0 EUR = 4000 EUR; spent 0 EUR left 4000 EUR; bills 0 EUR free 4000 EUR; a day 0 EUR; over by 0 EUR; before 0 EUR of 4000 EUR
   home   02-01..02-28 near 80%: 150000 USD + 0 USD + 0 USD = 150000 USD; spent 120000 USD left 30000 USD; bills 0 USD free 30000 USD; a day 0 USD; over by 0 USD; before 120000 USD of 150000 USD
@@ -129,7 +129,7 @@ zero-based, March (current), member ""
   food   03-01..03-31 near 91%: 60000 USD + 10999 USD + 0 USD = 70999 USD; spent 65002 USD left 5997 USD; bills 0 USD free 5997 USD; a day 428 USD; over by 41339 USD; before 58001 USD of 69000 USD
   hobby  03-15..03-21 near 83%: 4000 EUR + 0 EUR + 0 EUR = 4000 EUR; spent 3333 EUR left 667 EUR; bills 0 EUR free 667 EUR; a day 166 EUR; over by 1925 EUR; before 0 EUR of 4000 EUR
   home   03-01..03-31 near 80%: 150000 USD + 0 USD + 0 USD = 150000 USD; spent 120000 USD left 30000 USD; bills 4500 USD free 25500 USD; a day 2142 USD; over by 0 USD; before 120000 USD of 150000 USD
-  car    01-01..12-31 on-track 12%: 120000 USD + 0 USD + 0 USD = 120000 USD; spent 15000 USD left 105000 USD; bills 0 USD free 105000 USD; a day 363 USD; over by 0 USD; before 0 USD of 120000 USD
+  car    01-01..12-31 on-track 12%: 120000 USD + 0 USD + 0 USD = 120000 USD; spent 15000 USD left 105000 USD; bills 0 USD free 105000 USD; a day 363 USD; over by 0 USD
   pot    03-01..03-31 over 0%: 10000 USD + 0 USD + 0 USD = 10000 USD; spent 0 USD left 10000 USD; bills 0 USD free 10000 USD; a day 714 USD; over by 0 USD; before 0 USD of 10000 USD
 zero-based, March (current), member "ana"
   planned    229066 USD []
@@ -155,7 +155,7 @@ zero-based, April (future), member ""
   saved      35000 USD []
   funds      0 USD []
   unassigned 140934 USD
-  car    01-01..12-31 on-track 12%: 120000 USD + 0 USD + 0 USD = 120000 USD; spent 15000 USD left 105000 USD; bills 0 USD free 105000 USD; a day 363 USD; over by 0 USD; before 0 USD of 120000 USD
+  car    01-01..12-31 on-track 12%: 120000 USD + 0 USD + 0 USD = 120000 USD; spent 15000 USD left 105000 USD; bills 0 USD free 105000 USD; a day 363 USD; over by 0 USD
   food   04-01..04-30 on-track 0%: 60000 USD + 5997 USD + 0 USD = 65997 USD; spent 0 USD left 65997 USD; bills 0 USD free 65997 USD; a day 2199 USD; over by 0 USD; before 65002 USD of 70999 USD
   hobby  03-29..04-04 on-track 0%: 4000 EUR + 0 EUR + 0 EUR = 4000 EUR; spent 0 EUR left 4000 EUR; bills 0 EUR free 4000 EUR; a day 571 EUR; over by 0 EUR; before 0 EUR of 4000 EUR
   home   04-01..04-30 on-track 0%: 150000 USD + 0 USD + 0 USD = 150000 USD; spent 0 USD left 150000 USD; bills 124500 USD free 25500 USD; a day 5000 USD; over by 0 USD; before 120000 USD of 150000 USD
@@ -186,7 +186,7 @@ envelope, February (past), member ""
   saved      35000 USD []
   funds      0 USD []
   unassigned 145934 USD
-  car    01-01..12-31 on-track 12%: 120000 USD + 0 USD + 0 USD = 120000 USD; spent 15000 USD left 105000 USD; bills 0 USD free 105000 USD; a day 363 USD; over by 0 USD; holds 105000 USD; before 0 USD of 120000 USD
+  car    01-01..12-31 on-track 12%: 120000 USD + 0 USD + 0 USD = 120000 USD; spent 15000 USD left 105000 USD; bills 0 USD free 105000 USD; a day 363 USD; over by 0 USD; holds 105000 USD
   food   02-01..02-28 near 84%: 60000 USD + 9000 USD + 0 USD = 69000 USD; spent 58001 USD left 10999 USD; bills 0 USD free 10999 USD; a day 0 USD; over by 0 USD; holds 10999 USD; before 51000 USD of 60000 USD
   hobby  02-01..02-07 on-track 0%: 4000 EUR + 0 EUR + 0 EUR = 4000 EUR; spent 0 EUR left 4000 EUR; bills 0 EUR free 4000 EUR; a day 0 EUR; over by 0 EUR; holds 12667 EUR; before 0 EUR of 4000 EUR
   home   02-01..02-28 near 80%: 150000 USD + 0 USD + 0 USD = 150000 USD; spent 120000 USD left 30000 USD; bills 0 USD free 30000 USD; a day 0 USD; over by 0 USD; holds 60000 USD; before 120000 USD of 150000 USD
@@ -218,7 +218,7 @@ envelope, March (current), member ""
   food   03-01..03-31 near 91%: 60000 USD + 10999 USD + 0 USD = 70999 USD; spent 65002 USD left 5997 USD; bills 0 USD free 5997 USD; a day 428 USD; over by 41339 USD; holds 5997 USD; before 58001 USD of 69000 USD
   hobby  03-15..03-21 near 83%: 4000 EUR + 0 EUR + 0 EUR = 4000 EUR; spent 3333 EUR left 667 EUR; bills 0 EUR free 667 EUR; a day 166 EUR; over by 1925 EUR; holds 30001 EUR; before 0 EUR of 4000 EUR
   home   03-01..03-31 near 80%: 150000 USD + 0 USD + 0 USD = 150000 USD; spent 120000 USD left 30000 USD; bills 4500 USD free 25500 USD; a day 2142 USD; over by 0 USD; holds 90000 USD; before 120000 USD of 150000 USD
-  car    01-01..12-31 on-track 12%: 120000 USD + 0 USD + 0 USD = 120000 USD; spent 15000 USD left 105000 USD; bills 0 USD free 105000 USD; a day 363 USD; over by 0 USD; holds 105000 USD; before 0 USD of 120000 USD
+  car    01-01..12-31 on-track 12%: 120000 USD + 0 USD + 0 USD = 120000 USD; spent 15000 USD left 105000 USD; bills 0 USD free 105000 USD; a day 363 USD; over by 0 USD; holds 105000 USD
   pot    03-01..03-31 over 0%: 10000 USD + 0 USD + 0 USD = 10000 USD; spent 0 USD left 10000 USD; bills 0 USD free 10000 USD; a day 714 USD; over by 0 USD; holds 10000 USD; before 0 USD of 10000 USD
 envelope, March (current), member "ana"
   planned    229066 USD []
@@ -244,7 +244,7 @@ envelope, April (future), member ""
   saved      35000 USD []
   funds      0 USD []
   unassigned 140934 USD
-  car    01-01..12-31 on-track 12%: 120000 USD + 0 USD + 0 USD = 120000 USD; spent 15000 USD left 105000 USD; bills 0 USD free 105000 USD; a day 363 USD; over by 0 USD; holds 105000 USD; before 0 USD of 120000 USD
+  car    01-01..12-31 on-track 12%: 120000 USD + 0 USD + 0 USD = 120000 USD; spent 15000 USD left 105000 USD; bills 0 USD free 105000 USD; a day 363 USD; over by 0 USD; holds 105000 USD
   food   04-01..04-30 on-track 0%: 60000 USD + 5997 USD + 0 USD = 65997 USD; spent 0 USD left 65997 USD; bills 0 USD free 65997 USD; a day 2199 USD; over by 0 USD; holds 65997 USD; before 65002 USD of 70999 USD
   hobby  03-29..04-04 on-track 0%: 4000 EUR + 0 EUR + 0 EUR = 4000 EUR; spent 0 EUR left 4000 EUR; bills 0 EUR free 4000 EUR; a day 571 EUR; over by 0 EUR; holds 38001 EUR; before 0 EUR of 4000 EUR
   home   04-01..04-30 on-track 0%: 150000 USD + 0 USD + 0 USD = 150000 USD; spent 0 USD left 150000 USD; bills 124500 USD free 25500 USD; a day 5000 USD; over by 0 USD; holds 240000 USD; before 120000 USD of 150000 USD
@@ -276,7 +276,7 @@ flex, February (past), member ""
   funds      0 USD []
   unassigned 145934 USD
   pool       90000 USD - 64667 USD = 25333 USD fixed [{home Home 124500 USD 120000 USD false}] irregular [{car Car 0 USD 5000 USD}]
-  car    01-01..12-31 on-track 12%: 120000 USD + 0 USD + 0 USD = 120000 USD; spent 15000 USD left 105000 USD; bills 0 USD free 105000 USD; a day 363 USD; over by 0 USD; before 0 USD of 120000 USD
+  car    01-01..12-31 on-track 12%: 120000 USD + 0 USD + 0 USD = 120000 USD; spent 15000 USD left 105000 USD; bills 0 USD free 105000 USD; a day 363 USD; over by 0 USD
   food   02-01..02-28 near 84%: 60000 USD + 9000 USD + 0 USD = 69000 USD; spent 58001 USD left 10999 USD; bills 0 USD free 10999 USD; a day 0 USD; over by 0 USD; before 51000 USD of 60000 USD
   hobby  02-01..02-07 on-track 0%: 4000 EUR + 0 EUR + 0 EUR = 4000 EUR; spent 0 EUR left 4000 EUR; bills 0 EUR free 4000 EUR; a day 0 EUR; over by 0 EUR; before 0 EUR of 4000 EUR
   home   02-01..02-28 near 80%: 150000 USD + 0 USD + 0 USD = 150000 USD; spent 120000 USD left 30000 USD; bills 0 USD free 30000 USD; a day 0 USD; over by 0 USD; before 120000 USD of 150000 USD
@@ -310,7 +310,7 @@ flex, March (current), member ""
   food   03-01..03-31 near 91%: 60000 USD + 10999 USD + 0 USD = 70999 USD; spent 65002 USD left 5997 USD; bills 0 USD free 5997 USD; a day 428 USD; over by 41339 USD; before 58001 USD of 69000 USD
   hobby  03-15..03-21 near 83%: 4000 EUR + 0 EUR + 0 EUR = 4000 EUR; spent 3333 EUR left 667 EUR; bills 0 EUR free 667 EUR; a day 166 EUR; over by 1925 EUR; before 0 EUR of 4000 EUR
   home   03-01..03-31 near 80%: 150000 USD + 0 USD + 0 USD = 150000 USD; spent 120000 USD left 30000 USD; bills 4500 USD free 25500 USD; a day 2142 USD; over by 0 USD; before 120000 USD of 150000 USD
-  car    01-01..12-31 on-track 12%: 120000 USD + 0 USD + 0 USD = 120000 USD; spent 15000 USD left 105000 USD; bills 0 USD free 105000 USD; a day 363 USD; over by 0 USD; before 0 USD of 120000 USD
+  car    01-01..12-31 on-track 12%: 120000 USD + 0 USD + 0 USD = 120000 USD; spent 15000 USD left 105000 USD; bills 0 USD free 105000 USD; a day 363 USD; over by 0 USD
   pot    03-01..03-31 over 0%: 10000 USD + 0 USD + 0 USD = 10000 USD; spent 0 USD left 10000 USD; bills 0 USD free 10000 USD; a day 714 USD; over by 0 USD; before 0 USD of 10000 USD
 flex, March (current), member "ana"
   planned    229066 USD []
@@ -338,7 +338,7 @@ flex, April (future), member ""
   funds      0 USD []
   unassigned 140934 USD
   pool       90000 USD - 0 USD = 90000 USD fixed [{home Home 124500 USD 0 USD false}] irregular [{car Car 0 USD 0 USD}]
-  car    01-01..12-31 on-track 12%: 120000 USD + 0 USD + 0 USD = 120000 USD; spent 15000 USD left 105000 USD; bills 0 USD free 105000 USD; a day 363 USD; over by 0 USD; before 0 USD of 120000 USD
+  car    01-01..12-31 on-track 12%: 120000 USD + 0 USD + 0 USD = 120000 USD; spent 15000 USD left 105000 USD; bills 0 USD free 105000 USD; a day 363 USD; over by 0 USD
   food   04-01..04-30 on-track 0%: 60000 USD + 5997 USD + 0 USD = 65997 USD; spent 0 USD left 65997 USD; bills 0 USD free 65997 USD; a day 2199 USD; over by 0 USD; before 65002 USD of 70999 USD
   hobby  03-29..04-04 on-track 0%: 4000 EUR + 0 EUR + 0 EUR = 4000 EUR; spent 0 EUR left 4000 EUR; bills 0 EUR free 4000 EUR; a day 571 EUR; over by 0 EUR; before 0 EUR of 4000 EUR
   home   04-01..04-30 on-track 0%: 150000 USD + 0 USD + 0 USD = 150000 USD; spent 0 USD left 150000 USD; bills 124500 USD free 25500 USD; a day 5000 USD; over by 0 USD; before 120000 USD of 150000 USD

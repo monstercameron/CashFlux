@@ -566,11 +566,11 @@ func TestTiles(t *testing.T) {
 	if r := tiles.Recent; len(r) != 5 || r[0].ID != "tonight" || r[0].Category != "Food" || r[0].Account != "checking" || r[0].Amount != usd(-1000) || r[3].Category != "Snacks" {
 		t.Errorf("recent %+v", r)
 	}
-	if c := tiles.CashFlow; len(c.Months) != 4 || c.Compared != dashboard.More || c.Difference != usd(48000) {
+	if c := tiles.CashFlow; len(c.Months) != 2 || c.Compared != dashboard.More || c.Difference != usd(48000) {
 		t.Errorf("months %+v", c)
 	}
 	if w := tiles.Worth; w.Own.Amount != usd(208000) || w.Owe.Amount != usd(20000) || w.Net.Amount != usd(188000) || !w.Since.Equal(on(3, 1)) ||
-		w.Compared != dashboard.More || w.Difference != usd(48000) || len(w.Points) != 7 || w.Household != nil {
+		w.Compared != dashboard.More || w.Difference != usd(48000) || len(w.Points) != 3 || w.Household != nil {
 		t.Errorf("worth %+v", w)
 	}
 	if a := tiles.Accounts; a.Total != 3 || tiles.Breakdown.Total.Amount != usd(52000) || tiles.Forecast.Today.Amount != usd(208000) {

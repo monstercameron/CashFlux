@@ -49,7 +49,8 @@ type Details struct {
 	// Low is the lowest day ahead, or nil when the balance never goes below that of today.
 	Low *LowPoint
 	// In and Out are the money that came in and went out this month, without transfers. For
-	// property and investments Change is what they gained since the end of last month.
+	// property and investments Change is what they gained since the end of last month, nil when their
+	// records began later.
 	In     money.Money
 	Out    money.Money
 	Change *money.Money
@@ -169,6 +170,8 @@ func (b *books) course(account domain.Account, days int, out *Details) error {
 		}
 	}
 	if !history.Overflowed() {
+		began := ledger.Begins([]domain.Account{account}, b.transactions, b.now)
+		days = min(days, dateutil.DaysBetween(began, b.today)+1)
 		for i, minor := range history.Series(b.today, days) {
 			out.Past = append(out.Past, DayBalance{Day: b.today.AddDate(0, 0, i+1-days), Amount: b.listed(account, minor)})
 		}
@@ -211,6 +214,9 @@ func (b *books) month(account domain.Account, out *Details) {
 	}
 	if !account.Type.IsValuation() && out.Kind != accountkind.Invested {
 		return
+	}
+	if ledger.Begins([]domain.Account{account}, b.transactions, b.now).After(first) {
+		return // nobody knows what it was worth when the month began
 	}
 	before, err := ledger.BalanceThrough(account, b.transactions, first.AddDate(0, 0, -1))
 	if err != nil || out.Row.Amount == nil {

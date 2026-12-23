@@ -366,7 +366,8 @@ Ahead[]DayBalance
 // Low is the lowest day ahead, or nil when the balance never goes below that of today.
 Low*LowPoint
 // In and Out are the money that came in and went out this month, without transfers. For
-// property and investments Change is what they gained since the end of last month.
+// property and investments Change is what they gained since the end of last month, nil when their
+// records began later.
 Inmoney.Money
 Outmoney.Money
 Change*money.Money

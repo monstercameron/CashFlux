@@ -7,23 +7,8 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
-
-// moments returns the days whose beginning the history shows: from, then every step months, or every
-// day when step is zero. Today is not one of them, because its point is the end of the day.
-func (f *facts) moments(from time.Time, step int) []time.Time {
-	var out []time.Time
-	next := func(day time.Time) time.Time { return day.AddDate(0, 0, 1) }
-	if step > 0 {
-		next = func(day time.Time) time.Time { return dateutil.AddMonths(dateutil.MonthStart(day), step) }
-	}
-	for day := from; day.Before(f.today); day = next(day) {
-		out = append(out, day)
-	}
-	return out
-}
 
 // series returns the balance sheet at those moments and at the end of today.
 func (f *facts) series(days []time.Time, accounts []domain.Account) ([]balancesheet.Point, error) {
@@ -37,7 +22,7 @@ func (f *facts) points(w Window, accounts []domain.Account) ([]Point, error) {
 		months := (w.To.Year()-w.From.Year())*12 + int(w.To.Month()) - int(w.From.Month()) + 1
 		step = (months + mostPoints - 1) / mostPoints
 	}
-	days := f.moments(w.From, step)
+	days := balancesheet.Moments(w.From, f.today, step) // the point of today is the end of the day
 	sheets, err := f.series(days, accounts)
 	if err != nil {
 		return nil, err
@@ -54,7 +39,7 @@ func (f *facts) points(w Window, accounts []domain.Account) ([]Point, error) {
 
 // milestones reads the whole history, a month at a time.
 func (f *facts) milestones(out *Page, first time.Time, accounts []domain.Account) error {
-	days := f.moments(first, 1)
+	days := balancesheet.Moments(first, f.today, 1)
 	sheets, err := f.series(days, accounts)
 	if err != nil {
 		return err

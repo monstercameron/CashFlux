@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -111,8 +112,13 @@ func (s service) picture(r kernel.Reader, view View) (picture, error) {
 		return picture{}, err
 	}
 	p.inPlan, _ = split(p.all, p.started)
+	began, booked := cashflow.FirstDay(p.figures.Transactions)
 	for _, b := range budgeting.ViewBudgets(p.inPlan, view.MemberID) {
-		p.views = append(p.views, budgeting.EvaluateViewBudget(b, p.figures))
+		v := budgeting.EvaluateViewBudget(b, p.figures)
+		if start, _ := budgeting.PreviousPeriodRangeAnchored(b.Period, p.day, p.weekStart, p.payday); !booked || start.Before(began) {
+			v.HasPrior = false // the records do not have that period, or only a part of it
+		}
+		p.views = append(p.views, v)
 	}
 	return p, nil
 }

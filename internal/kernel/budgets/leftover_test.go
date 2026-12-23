@@ -22,6 +22,7 @@ func withLeftover(t *testing.T, saved int64) (*kerneltest.Fixture, budgets.API) 
 	t.Helper()
 	f, api := household(t)
 	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "savings", Name: "Savings", Type: domain.TypeSavings, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(saved)})
+	kerneltest.Seed(t, f, kernel.Transactions, spend("t0", "dining", date(time.February, 1), 100))
 	kerneltest.Seed(t, f, kernel.Goals,
 		domain.Goal{ID: "trip", Name: "Trip", AccountID: "savings", TargetAmount: usd(500000), CurrentAmount: usd(0)},
 		domain.Goal{ID: "old", Name: "Old", Archived: true, TargetAmount: usd(1), CurrentAmount: usd(0)})

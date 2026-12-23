@@ -70,9 +70,16 @@ func union(a, b []string) []string {
 // is counted.
 func (f *facts) cashFlow(end time.Time) ([]Flow, error) {
 	last := dateutil.MonthStart(f.anchor())
+	began, ok := f.book.First()
+	if !ok {
+		began = f.today
+	}
 	out := make([]Flow, 0, cashFlowMonths)
 	for i := cashFlowMonths - 1; i >= 0; i-- {
 		start := dateutil.AddMonths(last, -i)
+		if i > 0 && !dateutil.AddMonths(start, 1).After(began) {
+			continue // nobody has written down anything about it
+		}
 		next := dateutil.AddMonths(start, 1)
 		if end.Before(next) {
 			next = end

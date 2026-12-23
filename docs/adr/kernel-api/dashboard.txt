@@ -623,11 +623,12 @@ Own, Owe, Netkernel.Total
 // NoRate names the accounts left out because their currency has no exchange rate.
 NoRate[]string
 // Since is the first day of this month. Compared says whether net worth is more or less than at
-// its start, and Difference how much.
+// its start, and Difference how much. There is no comparison when the records began later.
 Sincetime.Time
 ComparedComparison
 Differencemoney.Money
-// Points is net worth at the start of each month and now.
+// Points is net worth at the start of each month and now. The first one is the day the records began
+// when that is later, and there is only the current figure when that is today.
 Points[]Point
 // Household is the net worth of the whole household, set only when the view is limited.
 Household*kernel.Total

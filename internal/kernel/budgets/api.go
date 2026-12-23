@@ -369,7 +369,8 @@ type Leftover struct {
 	Rule LeftoverRule
 	// Month is the first day of the month that ended last.
 	Month time.Time
-	// Due reports that there is something to move and that it has not been moved or skipped.
+	// Due reports that there is something to move and that it has not been moved or skipped. There is
+	// nothing for a month that the records do not have from its first day on.
 	Due bool
 	// Found is what the budgets have left. Amount is the part that can be set aside; it is less
 	// when the goal's account does not hold enough, and zero when the goal can take nothing.

@@ -190,12 +190,13 @@ func TestPageMatchesRecordedResults(t *testing.T) {
 }
 
 // A budget for a quarter: 50.00 a month on the car since January, and fourteen days left with today.
+// The records do not have the quarter before.
 func TestABudgetForAQuarter(t *testing.T) {
 	f, api := lived(t)
 	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "quarter", Name: "quarter", CategoryID: "car", OwnerID: budgets.Shared, Period: domain.PeriodQuarterly, Limit: usd(30000)})
 	got := line(t, page(t, api, monthView(time.March, "")), "quarter")
 	if !got.From.Equal(date(time.January, 1)) || !got.To.Equal(date(time.March, 31)) || got.Limit != usd(30000) || got.Spent != usd(15000) ||
-		got.Left != usd(15000) || got.Percent != 50 || got.PerDay != usd(1071) || got.ProjectedOver != usd(0) || got.Previous == nil || got.Previous.Spent != usd(0) {
+		got.Left != usd(15000) || got.Percent != 50 || got.PerDay != usd(1071) || got.ProjectedOver != usd(0) || got.Previous != nil {
 		t.Errorf("in March %+v, before %+v", got, got.Previous)
 	}
 	got = line(t, page(t, api, monthView(time.April, "")), "quarter")

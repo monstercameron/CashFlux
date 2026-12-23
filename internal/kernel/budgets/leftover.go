@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goals"
@@ -135,6 +136,9 @@ func (s service) leftover(r kernel.Reader, memberID string) (Leftover, earmarkin
 	if err != nil || !rule.Enabled || in.pooled || handled == in.day.Format("2006-01") {
 		return out, earmarking{}, err
 	}
+	if known, err := recorded(r, in.day); err != nil || !known {
+		return out, earmarking{}, err
+	}
 	for _, id := range rule.BudgetIDs {
 		done, _, err := kernel.Value(r, kernel.Values, budgetMonthKey(in.day, id))
 		if err != nil {
@@ -168,6 +172,17 @@ func (s service) leftover(r kernel.Reader, memberID string) (Leftover, earmarkin
 		out.Amount = room
 	}
 	return out, to, nil
+}
+
+// recorded reports whether the records have a month from its first day on. What is left of a month they
+// have only a part of, or nothing, nobody can know.
+func recorded(r kernel.Reader, month time.Time) (bool, error) {
+	booked, err := kernel.List(r, kernel.Transactions)
+	if err != nil {
+		return false, err
+	}
+	first, ok := cashflow.FirstWholeMonth(booked)
+	return ok && !first.After(month), nil
 }
 
 // leftoverProblem explains why the leftover of a budget is not known.

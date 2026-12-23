@@ -89,13 +89,8 @@ func Typical(transactions []domain.Transaction, accounts []domain.Account, rates
 // FirstWholeMonth returns the first day of the first month with records from its first day on. It
 // may lie ahead, and there is none without a transaction.
 func FirstWholeMonth(transactions []domain.Transaction) (time.Time, bool) {
-	var first time.Time
-	for i := range transactions {
-		if day := transactions[i].Date; !day.IsZero() && (first.IsZero() || day.Before(first)) {
-			first = day
-		}
-	}
-	if first.IsZero() {
+	first, ok := FirstDay(transactions)
+	if !ok {
 		return first, false
 	}
 	month := dateutil.MonthStart(first)
@@ -103,6 +98,17 @@ func FirstWholeMonth(transactions []domain.Transaction) (time.Time, bool) {
 		month = dateutil.AddMonths(month, 1)
 	}
 	return month, true
+}
+
+// FirstDay returns the day of the oldest transaction, and false when there is none with a day.
+func FirstDay(transactions []domain.Transaction) (time.Time, bool) {
+	var first time.Time
+	for i := range transactions {
+		if day := transactions[i].Date; !day.IsZero() && (first.IsZero() || day.Before(first)) {
+			first = day
+		}
+	}
+	return dateutil.CalendarDayUTC(first), !first.IsZero()
 }
 
 // MonthsCovered returns for how many tenths of a month cash lasts when a month costs that much, cut

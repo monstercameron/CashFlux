@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -41,13 +40,17 @@ func (f *facts) position(accounts []domain.Account) (OldWorth, error) {
 	return out, nil
 }
 
-// history returns net worth at the start of months up to and including last, then now. Accounts
-// without an exchange rate are left out and their currencies listed.
+// history returns net worth at the start of months up to and including last, then now. It begins where
+// the page of net worth does: not before the first record, and with nothing but now for a household that
+// began today. Accounts without an exchange rate are left out and their currencies listed.
 func (f *facts) history(last time.Time, months int) ([]Point, []string, error) {
 	accounts, missing := ledger.Convertible(f.accounts, f.rates)
-	days := make([]time.Time, 0, months+1)
-	for i := months - 1; i >= 0; i-- {
-		days = append(days, dateutil.AddMonths(last, -i))
+	var days []time.Time
+	if first := ledger.Begins(accounts, f.all, f.now); first.Before(f.today) {
+		days = balancesheet.Moments(balancesheet.Opens(first, last, months), last.AddDate(0, 0, 1), 1)
+		if len(days) == 0 { // the records began after the first of the month
+			days = []time.Time{first}
+		}
 	}
 	days = append(days, f.tomorrow())
 	sheets, err := balancesheet.Series(accounts, f.all, days, f.rates)

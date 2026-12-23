@@ -183,13 +183,14 @@ func (f *facts) oldWorth() (OldWorth, error) {
 	if err != nil {
 		return OldWorth{}, err
 	}
-	month := nwchange.MonthToDate(f.today).Since
-	history, _, err := f.history(month, historyMonths)
+	history, _, err := f.history(nwchange.MonthToDate(f.today).Since, historyMonths)
 	if err != nil {
 		return OldWorth{}, err
 	}
 	out.History = history
-	start, end := history[len(history)-2].Amount, history[len(history)-1].Amount
+	// A household that began this month has moved since then, and one that began today not at all.
+	since := history[max(0, len(history)-2)]
+	month, start, end := since.Day, since.Amount, history[len(history)-1].Amount
 	change, err := end.Sub(start)
 	if err != nil {
 		return OldWorth{}, err
