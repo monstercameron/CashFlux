@@ -93,6 +93,11 @@ func TestEveryFileOfTheListIsThere(t *testing.T) {
 	if !strings.Contains(string(read(t, out, "index.html")), `const BUILD = "test-1";`) {
 		t.Error("the page does not know its version, so it cannot go back to the one before")
 	}
+	for _, eraseFile := range []string{"/erase-device.html", "/device-erase.js"} {
+		if !slices.Contains(paths, eraseFile) {
+			t.Errorf("%s is not in the list", eraseFile)
+		}
+	}
 	if info, err := buildinfo.ParseBuildJSON(read(t, out, "build.json")); err != nil || info.BuildID != "test-1" || info.Schema != 3 {
 		t.Errorf("build.json says %+v, %v", info, err)
 	}

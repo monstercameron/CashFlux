@@ -74,3 +74,22 @@ test("erase unregisters only this app's service worker", async () => {
   assert.equal(ownRemoved, true);
   assert.equal(unrelatedRemoved, false);
 });
+
+test("erase removes new-app localStorage keys and caches without touching other apps on the same origin", async () => {
+  const { env, savedCaches, values } = fixture();
+  savedCaches.add("cashflux-web-123");
+  savedCaches.add("cashflux-web-note");
+  values.set("cf.applockTries", "2");
+  values.set("cashflux.stamps", '["goal-1"]');
+  values.set("cashflux.studio.tiles", "list");
+  values.set("cashflux.mode", "dark");
+  values.set("gwfw.mode", "light");
+  values.set(erase.erasedFlag, "1");
+
+  await erase.erase(env);
+  assert.deepEqual(Array.from(savedCaches), ["unrelated-cache"]);
+  assert.deepEqual(
+    Array.from(values.keys()).sort(),
+    [erase.erasedFlag, erase.marker, "gwfw.mode", "unrelated:key"].sort(),
+  );
+});

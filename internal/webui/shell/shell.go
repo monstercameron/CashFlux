@@ -64,7 +64,7 @@ func Frame(areas Areas) router.LayoutFunc {
 		i18n.SyncDocumentLang(ctx)
 		who, own, look := newPerson(ctx, areas.Household, areas.Settings, areas.Gate), design.Read(ctx, areas.Pages.List), readLook(ctx, areas.Settings)
 		side := rx.New(false)
-		mode := widgets.NewModeToggle(ctx, widgets.ModeToggleOpts{Common: kit.Common{ID: "colour-mode", Size: kit.SizeSm}})
+		mode := widgets.NewModeToggle(ctx, widgets.ModeToggleOpts{Common: kit.Common{ID: "colour-mode", Size: kit.SizeSm}, StorageKey: "cashflux.mode"})
 		wide := observers.MatchMedia(ctx, "(min-width: "+ds.Value("--fw-bp-split")+")")
 		rail := func(ctx context.Context) h.Node { return railOf(ctx, mode, own, look, func() { side.Set(false) }) }
 		return h.Fragment(lookNode(look), h.Div(rootStyle.Sheet(), h.BindHTMLAttr("data-theme", mode.Mode()),

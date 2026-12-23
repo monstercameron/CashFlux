@@ -23,7 +23,9 @@
 
   function cashFluxLocalKey(name) {
     return (name.startsWith("cashflux:") && name !== marker) ||
-      name === "cf.artifactSalt";
+      name.startsWith("cashflux.") ||
+      name === "cf.artifactSalt" ||
+      name === "cf.applockTries";
   }
 
   function localKeys(storage) {

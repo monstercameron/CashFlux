@@ -116,11 +116,16 @@ func TestNoRawSensitiveStorageWrites(t *testing.T) {
 				if isAliased || isDirectWebStorage(sel.X) {
 					// Whole-device erasure coordinates tabs through a nonpersonal
 					// localStorage marker before deleting browserstore itself.
-					if filepath.Base(path) == "settings.go" && fn.Name.Name == "markDeviceErasePending" && len(call.Args) == 3 {
-						key, keyOK := call.Args[1].(*ast.BasicLit)
-						value, valueOK := call.Args[2].(*ast.Ident)
-						if keyOK && valueOK && key.Value == `"cashflux:erase-in-progress"` && value.Name == "ticket" {
-							return true
+					if len(call.Args) == 3 {
+						slash := filepath.ToSlash(path)
+						allowed := (filepath.Base(path) == "settings.go" && fn.Name.Name == "markDeviceErasePending") ||
+							(strings.HasSuffix(slash, "/keep/browserdisk/leave.go") && fn.Name.Name == "markErasePending")
+						if allowed {
+							key, keyOK := call.Args[1].(*ast.BasicLit)
+							value, valueOK := call.Args[2].(*ast.Ident)
+							if keyOK && valueOK && key.Value == `"cashflux:erase-in-progress"` && value.Name == "ticket" {
+								return true
+							}
 						}
 					}
 					// Cross-tab token refresh fallback lease holds only a random owner and expiry.

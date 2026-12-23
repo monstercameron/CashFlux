@@ -76,7 +76,7 @@ type entry struct{ Passcode string }
 
 func screen(ctx context.Context, o Options) h.Node {
 	i18n.SyncDocumentLang(ctx)
-	mode := widgets.NewModeToggle(ctx, widgets.ModeToggleOpts{Common: kit.Common{ID: "colour-mode", Size: kit.SizeSm}})
+	mode := widgets.NewModeToggle(ctx, widgets.ModeToggleOpts{Common: kit.Common{ID: "colour-mode", Size: kit.SizeSm}, StorageKey: "cashflux.mode"})
 	model, command, area := validate.NewTypedForm(ctx, entry{}), design.NewCommand(ctx), &h.ElRef{}
 	lead := func() { rx.After(ctx, untilUnlocked, func() { area.Find("input").Focus() }) }
 	lead()

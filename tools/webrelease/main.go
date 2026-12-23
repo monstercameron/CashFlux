@@ -74,7 +74,9 @@ var shared = []string{
 	"/icon-512.png",
 	"/icon-maskable-192.png",
 	"/icon-maskable-512.png",
-	"/signed-in.html", // where the window of Google or GitHub ends, internal/serverlink/window_js.go
+	"/signed-in.html",    // where the window of Google or GitHub ends, internal/serverlink/window_js.go
+	"/erase-device.html", // deletes origin-wide storage after the Wasm page leaves, internal/keep/browserdisk/leave.go
+	"/device-erase.js",
 }
 
 // links are the lines that only a release has: a preview has none of these files.

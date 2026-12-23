@@ -74,7 +74,7 @@ func run() error {
 	// The AI service sends nothing until the person switched AI on in Settings, and then only to the
 	// address there.
 	service := aiservice.New()
-	devices := device.Options{Version: version.Version, Texts: words.ExportJSON, AI: service}
+	devices := device.Options{Version: version.Version, Texts: words.ExportJSON, AI: service, Outside: browserdisk.Outside}
 	web := webui.Options{Specimen: true, Translate: func(key string, args ...any) string { return words.T(i18n.English, key, args...) }}
 	var keeper *keep.Keeper
 	var passcode *lock.Lock
@@ -106,6 +106,7 @@ func run() error {
 		observers, devices.Drawer = append(observers, keeper, own), place
 		web.Saving = &saving.Options{Saving: keeper, Status: status.Get, Reload: browserdisk.Reload, Lasting: askLasting(&here, offer)}
 		devices.Lasting = browserdisk.Lasting
+		devices.Leave = browserdisk.Leave
 		locked, unsaved := rx.New(false), rx.New(false)
 		passcode = newLock(state, place, keeper, commits, locked.Set, unsaved.Set)
 		locked.Set(passcode.Locked())

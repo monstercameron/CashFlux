@@ -121,7 +121,7 @@ func (s *saving) askLasting(ctx context.Context) {
 // alone is the whole window while the household cannot be opened.
 func (s *saving) alone(ctx context.Context) h.Node {
 	i18n.SyncDocumentLang(ctx)
-	mode := widgets.NewModeToggle(ctx, widgets.ModeToggleOpts{Common: kit.Common{ID: "colour-mode", Size: kit.SizeSm}})
+	mode := widgets.NewModeToggle(ctx, widgets.ModeToggleOpts{Common: kit.Common{ID: "colour-mode", Size: kit.SizeSm}, StorageKey: "cashflux.mode"})
 	title := kit.Msg("web.saving.alone")
 	return h.Div(aloneStyle.Sheet(), h.BindHTMLAttr("data-theme", mode.Mode()), head.BindTitle(title.Getter(ctx)),
 		h.Main(columnStyle.Sheet(),
