@@ -4,6 +4,7 @@ package admin
 
 import (
 	"context"
+	"sync/atomic"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -25,10 +26,11 @@ type usersKey struct {
 	round int
 }
 
-// found is an answer with the round it was asked for in.
+// found is an answer with the question it belongs to. trouble is why there is no newer one.
 type found struct {
 	admin.Users
-	round int
+	usersKey
+	trouble error
 }
 
 // view is what the list shows. Another search starts at the top of its own list.
@@ -45,13 +47,38 @@ func (p *page) showMore() {
 	p.longer.Set(admin.View{Search: now.Search, Count: now.Count})
 }
 
+// find returns the query for the users. The last answer to the same question stays while the server
+// gives none.
+func (p *page) find() func(context.Context, usersKey) (found, error) {
+	var last atomic.Pointer[found]
+	return func(ctx context.Context, key usersKey) (found, error) {
+		users, err := p.area.Users(ctx, key.View)
+		if err == nil {
+			now := found{Users: users, usersKey: key}
+			last.Store(&now)
+			return now, nil
+		}
+		if before := last.Load(); ctx.Err() == nil && before != nil && before.Access == admin.Granted && before.View == key.View {
+			kept := *before
+			kept.trouble = err
+			return kept, nil
+		}
+		return found{}, err
+	}
+}
+
+// troubled is why the list is old, unless the top of the page says already that the server is silent.
+func (p *page) troubled(t *rx.Track, now found) error {
+	if overview, _ := p.overview.Get(t); overview.trouble != nil {
+		return nil
+	}
+	return now.trouble
+}
+
 // users is the list of users with its search.
 func (p *page) users(ctx context.Context) h.Node {
 	key := func(t *rx.Track) usersKey { return usersKey{p.view(t), p.round.Get(t)} }
-	data := design.ReadBy(ctx, key, func(ctx context.Context, key usersKey) (found, error) {
-		users, err := p.area.Users(ctx, key.View)
-		return found{users, key.round}, err
-	})
+	data := design.ReadBy(ctx, key, p.find())
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		if now, loaded := data.Get(t); loaded && now.Access != admin.Granted {
 			p.lost.Set(loss{now.Access, now.round})
@@ -75,17 +102,29 @@ func (p *page) users(ctx context.Context) h.Node {
 }
 
 func (p *page) list(ctx context.Context, users rx.Getter[found]) h.Node {
-	return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.admin.users"), Groups: func(t *rx.Track) []design.Group {
-		now := users(t)
-		group := design.Group{ID: "users", Title: i18n.T(ctx, "web.admin.users")}
-		for _, user := range now.Rows {
-			group.Rows = append(group.Rows, row(ctx, user, now.Today))
-		}
-		if now.More {
-			group.More = &widgets.Action{ID: "more", Label: kit.Msg("web.admin.users.more", i18n.Int("count", usersAtOnce)), Variant: kit.Ghost, OnClick: p.showMore}
-		}
-		return []design.Group{group}
-	}})
+	return h.Fragment(
+		h.If(func(t *rx.Track) bool { return p.troubled(t, users(t)) != nil }, func(ctx context.Context) h.Node {
+			return design.Notice(ctx, widgets.AlertOpts{
+				Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.admin.users.old"), Text: kit.Fn(func(t *rx.Track) string {
+					if trouble := p.troubled(t, users(t)); trouble != nil {
+						return design.Use(ctx).Problem(trouble)
+					}
+					return ""
+				}),
+				Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.admin.trouble.retry"), Variant: kit.Secondary, OnClick: p.again}},
+			})
+		}),
+		design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.admin.users"), Groups: func(t *rx.Track) []design.Group {
+			now := users(t)
+			group := design.Group{ID: "users", Title: i18n.T(ctx, "web.admin.users")}
+			for _, user := range now.Rows {
+				group.Rows = append(group.Rows, row(ctx, user, now.Today))
+			}
+			if now.More {
+				group.More = &widgets.Action{ID: "more", Label: kit.Msg("web.admin.users.more"), Variant: kit.Ghost, OnClick: p.showMore}
+			}
+			return []design.Group{group}
+		}}))
 }
 
 func row(ctx context.Context, user admin.User, today time.Time) design.Row {

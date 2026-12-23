@@ -27,6 +27,11 @@ func waiting(ctx context.Context, overview rx.Getter[admin.Overview]) h.Node {
 		for _, request := range now.Requests {
 			group.Rows = append(group.Rows, asking(ctx, request))
 		}
+		// The kernel names the ones that end first. The console has the rest.
+		if to := console(overview(t)); len(now.Requests) < now.Count && len(to) > 0 {
+			group.More = &to[0]
+			group.More.Label, group.More.Variant = kit.Msg("web.admin.waiting.all"), kit.Ghost
+		}
 		return []design.Group{group}
 	}})
 }

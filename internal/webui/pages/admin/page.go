@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 
 // Package admin is the page for the people who run a CashFlux server. It only shows: page.go holds
-// the frame and what stands there for somebody who may not look, waiting.go, users.go and
-// server.go the parts, copy.go the wording.
+// the frame and what stands there for somebody who may not look, answer.go whether the server is all
+// right, waiting.go, users.go and server.go the parts, example_preview.go a made-up server for previews, copy.go the wording.
 //
 // The server decides who may look, with every answer. What the page hides protects nothing.
 package admin
@@ -35,12 +35,6 @@ type page struct {
 	longer *rx.Signal[admin.View]
 }
 
-// checked is an answer with the round it was asked for in.
-type checked struct {
-	admin.Overview
-	round int
-}
-
 // loss is why the server let the person look at its state but no longer at its users. It counts
 // until a later round lets them in, so that nothing they may not see comes back in between.
 type loss struct {
@@ -52,16 +46,12 @@ type loss struct {
 func Page(area admin.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		p := &page{area: area, rc: rc, round: rx.New(0), lost: rx.New(loss{}), longer: rx.New(admin.View{})}
-		p.overview = design.ReadBy(ctx, p.round.Get, func(ctx context.Context, round int) (checked, error) {
-			overview, err := area.Overview(ctx)
-			return checked{overview, round}, err
-		})
+		p.overview = design.ReadBy(ctx, p.round.Get, p.check())
 		return design.Page(ctx, design.PageOpts{
 			Title:   kit.Msg("web.admin.title"),
-			MoreFn:  p.more,
-			Opening: p.opening,
+			Opening: func(t *rx.Track) *design.Opening { return p.opening(ctx, t) },
 			Body: func(ctx context.Context) h.Node {
-				return design.Load(ctx, design.LoadOpts[checked]{Data: p.overview, Lines: 4, View: p.body})
+				return h.Fragment(exampleNote(ctx), design.Load(ctx, design.LoadOpts[checked]{Data: p.overview, Lines: 4, View: p.body}))
 			},
 		})
 	}
@@ -76,46 +66,6 @@ func (p *page) access(t *rx.Track) admin.Access {
 	return now.Access
 }
 
-func (p *page) more(t *rx.Track) []widgets.MenuEntry {
-	switch p.access(t) {
-	case "", admin.NoServer:
-		return nil
-	}
-	return []widgets.MenuEntry{{ID: "again", Label: kit.Msg("web.admin.again"), OnSelect: func() {
-		p.area.Forget()
-		p.round.Set(p.round.Peek() + 1)
-	}}}
-}
-
-func (p *page) opening(t *rx.Track) *design.Opening {
-	if p.access(t) != admin.Granted {
-		return nil
-	}
-	now, _ := p.overview.Get(t)
-	return &design.Opening{Answer: answer(now.Overview), Links: []widgets.Action{{
-		ID: "console", Label: kit.Msg("web.admin.console"), Href: now.ConsoleURL,
-		Attrs: []h.Item{h.Attr("target", "_blank"), h.Attr("rel", "noopener")},
-	}}}
-}
-
-func answer(now admin.Overview) []design.Sentence {
-	users := design.Say("web.admin.answer.noUsers")
-	if now.Users > 0 {
-		users = design.SayCount("web.admin.answer.users", now.Users, number(now.Users))
-	}
-	switch {
-	case now.Waiting == nil:
-		return []design.Sentence{users, design.Say("web.admin.answer.unchecked")}
-	case now.Waiting.Count == 0:
-		return []design.Sentence{design.Say("web.admin.answer.none"), users}
-	}
-	return []design.Sentence{design.SayCount("web.admin.answer.waiting", now.Waiting.Count, number(now.Waiting.Count)), users}
-}
-
-func number(n int) design.Part {
-	return design.Figure("number", design.Decimal(int64(n), 0), design.Plain)
-}
-
 func (p *page) body(ctx context.Context, now rx.Getter[checked]) h.Node {
 	overview := func(t *rx.Track) admin.Overview { return now(t).Overview }
 	return h.Key(p.access, func(ctx context.Context, access admin.Access) h.Node {
@@ -127,6 +77,12 @@ func (p *page) body(ctx context.Context, now rx.Getter[checked]) h.Node {
 		}
 		return h.Fragment()
 	})
+}
+
+// again asks the server for everything, past what is kept.
+func (p *page) again() {
+	p.area.Forget()
+	p.round.Set(p.round.Peek() + 1)
 }
 
 // parts are what an owner sees. Where there is room the figures stand beside the users, otherwise
@@ -153,9 +109,11 @@ func (p *page) parts(ctx context.Context, overview rx.Getter[admin.Overview]) h.
 var closed = map[admin.Access]widgets.EmptyOpts{
 	admin.NoServer:    nothing("noServer", widgets.Action{ID: "connect", Label: kit.Msg("web.admin.noServer.do"), Href: "/settings?view=cloud"}),
 	admin.SignedOut:   nothing("signedOut", widgets.Action{ID: "signIn", Label: kit.Msg("web.admin.signedOut.do"), Href: "/settings?view=cloud"}),
-	admin.Refused:     nothing("refused", widgets.Action{ID: "home", Label: kit.Msg("web.admin.refused.do"), Href: "/"}),
-	admin.Unsupported: nothing("unsupported"),
+	admin.Refused:     nothing("refused", home),
+	admin.Unsupported: nothing("unsupported", home),
 }
+
+var home = widgets.Action{ID: "home", Label: kit.Msg("web.admin.home"), Href: "/"}
 
 func nothing(why string, actions ...widgets.Action) widgets.EmptyOpts {
 	return widgets.EmptyOpts{

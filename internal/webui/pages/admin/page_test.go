@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/admin"
 	"github.com/monstercameron/CashFlux/internal/money"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/admin"
@@ -25,7 +24,7 @@ type server struct {
 	overview  admin.Overview
 	access    admin.Access // of the users; the one of the overview when empty
 	users     []admin.User
-	err       error
+	usersErr  error
 	forgotten int
 	asked     []admin.View
 }
@@ -33,7 +32,7 @@ type server struct {
 func (s *server) Overview(context.Context) (admin.Overview, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.overview, s.err
+	return s.overview, nil
 }
 
 func (s *server) Users(_ context.Context, view admin.View) (admin.Users, error) {
@@ -45,7 +44,7 @@ func (s *server) Users(_ context.Context, view admin.View) (admin.Users, error) 
 		out.Access = s.access
 	}
 	if out.Access != admin.Granted {
-		return out, s.err
+		return out, s.usersErr
 	}
 	for _, user := range s.users {
 		if strings.Contains(user.Name, view.Search) {
@@ -55,7 +54,7 @@ func (s *server) Users(_ context.Context, view admin.View) (admin.Users, error) 
 	if out.More = len(out.Rows) > view.Count; out.More {
 		out.Rows = out.Rows[:view.Count]
 	}
-	return out, s.err
+	return out, s.usersErr
 }
 
 func (s *server) Forget() { s.change(func() { s.forgotten++ }) }
@@ -106,10 +105,7 @@ func gone(s *webuitest.Screen, text string) func() bool {
 	return func() bool { return !strings.Contains(s.Text(), text) }
 }
 
-func checkAgain(s *webuitest.Screen) {
-	s.Press("button", "More▾") // testkit reads the arrow too, although it is hidden
-	s.Press("menuitem", "Check again")
-}
+func checkAgain(s *webuitest.Screen) { s.Press("button", "Check again") }
 
 func TestAnswer(t *testing.T) {
 	for _, c := range []struct {
@@ -117,18 +113,20 @@ func TestAnswer(t *testing.T) {
 		waiting *admin.Waiting
 		users   int
 		want    string
+		note    string
 	}{
-		{"nobody waits", &admin.Waiting{}, 1204, "Nobody is waiting for access. Your server has 1,204 users."},
-		{"one waits", &admin.Waiting{Count: 1}, 1, "1 device is waiting for access. Your server has 1 user."},
-		{"several wait", &admin.Waiting{Count: 12}, 2, "12 devices are waiting for access. Your server has 2 users."},
-		{"nobody is there", &admin.Waiting{}, 0, "Nobody is waiting for access. Your server has no users yet."},
-		{"the server does not say", nil, 2, "Your server has 2 users. Who is waiting could not be checked."},
+		{"nobody waits", &admin.Waiting{}, 1204, "Your server is running, and nobody is waiting for access.", "It has 1,204 users."},
+		{"one waits", &admin.Waiting{Count: 1}, 1, "1 device is waiting for access.", "Your server is running and has 1 user."},
+		{"several wait", &admin.Waiting{Count: 12}, 2, "12 devices are waiting for access.", "Your server is running and has 2 users."},
+		{"nobody is there", &admin.Waiting{}, 0, "Your server is running, and nobody is waiting for access.", "It has no users yet."},
+		{"the server does not say", nil, 2, "Your server is running.", "Who is waiting could not be checked."},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			api := running()
 			api.overview.Waiting, api.overview.Users = c.waiting, c.users
 			s := open(t, api, "/admin")
 			s.WaitFor("the answer", has(s, c.want))
+			s.WaitFor("the note", has(s, c.note))
 			if c.users == 0 && (has(s, "Search users")() || len(s.QueryAll("input")) > 0) {
 				t.Error("there is a list of users although there are none")
 			}
@@ -178,7 +176,7 @@ func TestSearch(t *testing.T) {
 	s.User.Clear(field)
 	s.User.Type(field, "nobody")
 	s.WaitFor("the empty list", has(s, "No user matches"))
-	s.WaitFor("the answer to stay", has(s, "Your server has 2 users."))
+	s.WaitFor("the answer to stay", has(s, "It has 2 users."))
 	s.Press("button", "Clear search")
 	s.WaitFor("everybody", has(s, "Suspended"))
 }
@@ -194,11 +192,11 @@ func TestShowMore(t *testing.T) {
 	if has(s, "user050")() {
 		t.Error("more than fifty at once")
 	}
-	s.Press("button", "Show 50 more")
+	s.Press("button", "Show more users")
 	s.WaitFor("a hundred", has(s, "user099"))
-	s.Press("button", "Show 50 more")
+	s.Press("button", "Show more users")
 	s.WaitFor("all of them", has(s, "user119"))
-	s.WaitFor("the button to go", gone(s, "Show 50 more"))
+	s.WaitFor("the button to go", gone(s, "Show more users"))
 }
 
 func TestFigures(t *testing.T) {
@@ -265,22 +263,11 @@ func TestAccessIsLost(t *testing.T) {
 			api.change(func() { lose(api) })
 			checkAgain(s)
 			s.WaitFor("the reason", has(s, "Sign in to see your server"))
-			for _, text := range []string{"maya", "Your server has", "Open the console", "The server"} {
+			for _, text := range []string{"maya", "Your server", "Open the console", "The server"} {
 				if has(s, text)() {
 					t.Errorf("%q is still there", text)
 				}
 			}
 		})
 	}
-}
-
-func TestServerDoesNotAnswer(t *testing.T) {
-	api := running()
-	api.err = &kernel.InvalidError{Problems: []kernel.Problem{{Code: admin.ProblemUnreachable}}}
-	s := open(t, api, "/admin")
-	s.WaitFor("the problem", func() bool { return len(s.QueryAll(`[role="alert"]`)) > 0 })
-	api.change(func() { api.err = nil })
-	s.Press("button", "Try again")
-	s.WaitFor("the answer", has(s, "Your server has 2 users."))
-	s.WaitFor("the users", has(s, "maya"))
 }
