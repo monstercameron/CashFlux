@@ -115,6 +115,8 @@ type Options struct {
 	Device household.Device
 	// Server reaches the server the app is connected to, for its owners. Nil is an app without one.
 	Server admin.Server
+	// Settings is what the settings page can do with the device. Without it there are no settings.
+	Settings settings.Host
 	// Observers are told about each commit after the App itself.
 	Observers []kernel.Observer
 	// Files keeps the contents of files. Without it none can be added or opened.
@@ -182,7 +184,7 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		Recurring:     recurring.New(k),
 		Reports:       reports.New(k),
 		Rules:         rules.New(k),
-		Settings:      settings.New(k),
+		Settings:      settings.NewWithHost(k, options.Settings),
 		Setup:         setup.New(k, sampleHousehold),
 		Studio:        studio.New(k, studioDeeds(k)),
 		Tasks:         tasks.New(k),

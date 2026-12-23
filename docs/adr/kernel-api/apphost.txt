@@ -62,6 +62,8 @@ FileReaderdocuments.Reader
 Devicehousehold.Device
 // Server reaches the server the app is connected to, for its owners. Nil is an app without one.
 Serveradmin.Server
+// Settings is what the settings page can do with the device. Without it there are no settings.
+Settingssettings.Host
 // Observers are told about each commit after the App itself.
 Observers[]kernel.Observer
 // Files keeps the contents of files. Without it none can be added or opened.
