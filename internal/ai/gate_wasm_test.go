@@ -105,12 +105,19 @@ func TestASecondAttempt(t *testing.T) {
 	}
 }
 
-// What is under way ends when AI is switched off, and what came in until then stays.
-func TestSwitchingOffEndsAStream(t *testing.T) {
-	every := lookEvery
-	lookEvery = 5 * time.Millisecond
-	t.Cleanup(func() { lookEvery = every })
-	asked := &js.Value{}
+// aRetry is longer than RetryDelayMS makes a function wait before its second attempt.
+const aRetry = 700 * time.Millisecond
+
+// begun is a talk whose first piece is there and whose answer goes on.
+type begun struct {
+	asked  []js.Value // the options of each request
+	said   chan string
+	cancel func()
+}
+
+func beginTalk(t *testing.T) *begun {
+	t.Helper()
+	talk := &begun{said: make(chan string, 4)}
 	real := js.Global().Get("fetch")
 	begin := js.FuncOf(func(_ js.Value, args []js.Value) any {
 		event := "data: {\"type\":\"response.output_text.delta\",\"delta\":\"You \"}\n\n"
@@ -118,26 +125,65 @@ func TestSwitchingOffEndsAStream(t *testing.T) {
 		return nil // the answer goes on, so the stream stays open
 	})
 	fake := js.FuncOf(func(_ js.Value, args []js.Value) any {
-		*asked = args[1]
+		talk.asked = append(talk.asked, args[1])
 		stream := js.Global().Get("ReadableStream").New(map[string]any{"start": begin})
 		return js.Global().Get("Promise").Call("resolve", js.Global().Get("Response").New(stream))
 	})
 	js.Global().Set("fetch", fake)
 	t.Cleanup(func() { js.Global().Set("fetch", real); fake.Release(); begin.Release() })
 	setRoute(t, ownRoute())
-	pieces, said := make(chan string, 4), make(chan string, 4)
-	SendAnswerStreaming("sk-own", "m", []Message{{Role: RoleUser, Content: "Hello"}}, 0, "", nil, 100,
-		func(piece string) { pieces <- piece }, func(Message, Usage) { said <- "an answer" }, func(why Failure) { said <- why.Message })
+	pieces := make(chan string, 4)
+	talk.cancel = SendAnswerStreaming("sk-own", "m", []Message{{Role: RoleUser, Content: "Hello"}}, 0, "", nil, 100,
+		func(piece string) { pieces <- piece }, func(Message, Usage) { talk.said <- "an answer" }, func(why Failure) { talk.said <- why.Message })
 	if piece := <-pieces; piece != "You " {
 		t.Fatalf("%q", piece)
 	}
+	return talk
+}
+
+// What is under way ends when AI is switched off, and what came in until then stays.
+func TestSwitchingOffEndsAStream(t *testing.T) {
+	every := lookEvery
+	lookEvery = 5 * time.Millisecond
+	t.Cleanup(func() { lookEvery = every })
+	talk := beginTalk(t)
 	SetRoute(func() Route { return Route{Off: true} })
-	if message := <-said; message != changed.Message || !asked.Get("signal").Get("aborted").Bool() {
+	if message := <-talk.said; message != changed.Message || !talk.asked[0].Get("signal").Get("aborted").Bool() {
 		t.Errorf("it said %q", message)
 	}
 	time.Sleep(20 * time.Millisecond)
-	if len(said) != 0 {
-		t.Errorf("then it said %q", <-said)
+	if len(talk.said) != 0 || len(talk.asked) != 1 {
+		t.Errorf("then it said %d things more, after %d requests", len(talk.said), len(talk.asked))
+	}
+}
+
+// Who stops an answer half way ends the request, and no other one follows.
+func TestStoppingEndsAStream(t *testing.T) {
+	talk := beginTalk(t)
+	talk.cancel()
+	if !talk.asked[0].Get("signal").Get("aborted").Bool() {
+		t.Error("the request goes on")
+	}
+	time.Sleep(aRetry)
+	if len(talk.said) != 0 || len(talk.asked) != 1 {
+		t.Errorf("it said %d things, after %d requests", len(talk.said), len(talk.asked))
+	}
+}
+
+// A talk that fails is not tried a second time by itself.
+func TestATalkIsNotRepeated(t *testing.T) {
+	for _, status := range []int{429, 503} {
+		asked := answering(t, status, "")
+		setRoute(t, ownRoute())
+		said := make(chan string, 2)
+		senders("sk-own", func(message string) { said <- message })["SendAnswerStreaming"]()
+		if message := <-said; message == "" {
+			t.Errorf("%d: no reason", status)
+		}
+		time.Sleep(aRetry)
+		if len(said) != 0 || len(*asked) != 1 {
+			t.Errorf("%d: %d requests", status, len(*asked))
+		}
 	}
 }
 
