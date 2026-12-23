@@ -59,9 +59,19 @@ func (b *books) known() known {
 	return known{today: b.Today, weekStart: b.weekStart, base: b.Rates.Base}
 }
 
-// answer answers a question. afforded is what Planning said, for a question about a price.
-func (b *books) answer(q asks, afforded *Afforded) (answer, error) {
+// heard is what other areas said about a question. What was not asked is nil.
+type heard struct {
+	afforded *Afforded
+	health   *Health
+}
+
+// answer answers a question.
+func (b *books) answer(q asks, from heard) (answer, error) {
 	switch q.topic {
+	case onLargest:
+		return b.sayLargest(q)
+	case onLatest, onBought:
+		return b.sayLatest(q, q.topic == onLatest)
 	case onSpent:
 		return b.sayWhatWasSpent(q)
 	case onSpendable:
@@ -75,14 +85,16 @@ func (b *books) answer(q asks, afforded *Afforded) (answer, error) {
 	case onAccounts:
 		return b.sayAccounts(q)
 	case onAfford:
-		if afforded != nil {
-			return sayAfford(q, *afforded), nil
+		if from.afforded != nil {
+			return sayAfford(q, *from.afforded), nil
 		}
 	}
 	if len(q.words) > 0 || q.timed {
 		return cannot(Totals), nil
 	}
 	switch q.topic {
+	case onHealth:
+		return sayHealth(from.health), nil
 	case onSubscriptions:
 		return b.saySubscriptions()
 	case onWorth:

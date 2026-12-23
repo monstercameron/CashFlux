@@ -5,12 +5,14 @@ package apphost
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
+	"github.com/monstercameron/CashFlux/internal/kernel/health"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/planning"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -64,6 +66,40 @@ func TestEveryAnswerOfPlanningIsPassedOn(t *testing.T) {
 	broken := errors.New("broken")
 	if _, err := afford(&plansThatSay{err: broken})(t.Context(), left, time.Time{}); !errors.Is(err, broken) {
 		t.Errorf("no answer: %v", err)
+	}
+}
+
+// healthThatSays has the same judgement for everybody.
+type healthThatSays struct {
+	page health.Page
+	err  error
+}
+
+func (h healthThatSays) Page(context.Context) (health.Page, error) { return h.page, h.err }
+
+// The assistant gives the score of Health, and the currencies that are not in it.
+func TestTheScoreIsTheOneOfHealth(t *testing.T) {
+	july := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+	got, err := healthy(healthThatSays{page: health.Page{Score: &health.Score{Points: 61, Band: health.Good},
+		Factors: []health.Factor{{Missing: []string{"XAU"}}, {Missing: []string{"GBP", "XAU"}}}, NotCounted: []health.NotCounted{{Missing: []string{"CHF"}}}}})(t.Context())
+	if err != nil || got.Points != 61 || got.Band != "good" || !slices.Equal(got.Missing, []string{"CHF", "GBP", "XAU"}) {
+		t.Errorf("%+v, %v", got, err)
+	}
+	if got, err = healthy(healthThatSays{page: health.Page{Ready: july}})(t.Context()); err != nil || got.Band != "" || !got.Ready.Equal(july) {
+		t.Errorf("%+v, %v", got, err)
+	}
+	broken := errors.New("broken")
+	if _, err = healthy(healthThatSays{err: broken})(t.Context()); !errors.Is(err, broken) {
+		t.Errorf("no answer: %v", err)
+	}
+	_, h := assistedHost(t, true, &aiService{state: assistant.NoService})
+	page, err := h.Health.Page(t.Context())
+	if err != nil || page.Score == nil {
+		t.Fatalf("%+v, %v", page.Score, err)
+	}
+	says, err := h.Assistant.Answer(t.Context(), "what is our health score")
+	if err != nil || says[0].Kind != assistant.SayHealth || says[0].Count != page.Score.Points || says[0].Other != string(page.Score.Band) {
+		t.Errorf("%+v, %v, and Health says %+v", says, err, *page.Score)
 	}
 }
 

@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
 	"github.com/monstercameron/CashFlux/internal/kernel/duplicates"
 	"github.com/monstercameron/CashFlux/internal/kernel/goals"
+	"github.com/monstercameron/CashFlux/internal/kernel/health"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/planning"
 	"github.com/monstercameron/CashFlux/internal/kernel/rules"
@@ -43,7 +44,31 @@ func assistantOutside(k *kernel.Kernel, asker assistant.Asker) assistant.Outside
 	if plans := planning.New(k); plans != nil {
 		out.Afford = afford(plans)
 	}
+	out.Health = healthy(health.New(k))
 	return out
+}
+
+// healthy asks Health for the score.
+func healthy(judge health.API) func(context.Context) (assistant.Health, error) {
+	return func(ctx context.Context) (assistant.Health, error) {
+		page, err := judge.Page(ctx)
+		if err != nil {
+			return assistant.Health{}, err
+		}
+		out := assistant.Health{Ready: page.Ready}
+		if page.Score != nil {
+			out.Points, out.Band = page.Score.Points, string(page.Score.Band)
+		}
+		for _, factor := range page.Factors {
+			out.Missing = append(out.Missing, factor.Missing...)
+		}
+		for _, factor := range page.NotCounted {
+			out.Missing = append(out.Missing, factor.Missing...)
+		}
+		slices.Sort(out.Missing)
+		out.Missing = slices.Compact(out.Missing)
+		return out, nil
+	}
 }
 
 // afford asks Planning whether a price can be paid.

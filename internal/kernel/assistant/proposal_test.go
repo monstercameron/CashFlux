@@ -173,7 +173,7 @@ func TestApproving(t *testing.T) {
 	}
 	_, err = h.Approve(t.Context(), Approval{ProposalID: got.ID, ChangeIDs: ids, Stamp: seen.Stamp})
 	refused(t, err, ProblemChanged)
-	if len(h.made) != 0 && len(kerneltest.All(t, h.Fixture, kernel.Tasks)) != 0 {
+	if len(h.made) != 0 || len(kerneltest.All(t, h.Fixture, kernel.Tasks)) != 0 {
 		t.Errorf("%+v", h.made)
 	}
 	h.Identity.Become(domain.RoleViewer)

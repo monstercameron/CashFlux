@@ -240,14 +240,21 @@ func (b *books) asked(q Question) asks {
 	return understand(q.Text, b.known())
 }
 
-// afforded asks Planning when a question is whether something can be paid, and returns nil for all others.
-func (s service) afforded(ctx context.Context, q Question) (*Afforded, error) {
+// listen asks the area a question belongs to: Planning whether something can be paid, and Health for
+// the score.
+func (s service) listen(ctx context.Context, q Question) (heard, error) {
 	asked, err := ask(ctx, s, func(b *books) (asks, error) { return b.asked(q), nil })
-	if err != nil || asked.topic != onAfford || s.outside.Afford == nil {
-		return nil, err
+	switch {
+	case err != nil:
+		return heard{}, err
+	case asked.topic == onAfford && s.outside.Afford != nil:
+		says, err := s.outside.Afford(ctx, asked.price, asked.month)
+		return heard{afforded: &says}, err
+	case asked.topic == onHealth && s.outside.Health != nil:
+		says, err := s.outside.Health(ctx)
+		return heard{health: &says}, err
 	}
-	says, err := s.outside.Afford(ctx, asked.price, asked.month)
-	return &says, err
+	return heard{}, nil
 }
 
 func (s service) Answer(ctx context.Context, text string) ([]Fact, error) {
@@ -255,12 +262,12 @@ func (s service) Answer(ctx context.Context, text string) ([]Fact, error) {
 	if q.Text == "" {
 		return nil, problem("text", ProblemQuestion)
 	}
-	afforded, err := s.afforded(ctx, q)
+	from, err := s.listen(ctx, q)
 	if err != nil {
 		return nil, err
 	}
 	return ask(ctx, s, func(b *books) ([]Fact, error) {
-		said, err := b.answer(b.asked(q), afforded)
+		said, err := b.answer(b.asked(q), from)
 		return said.says, err
 	})
 }
@@ -278,7 +285,7 @@ func (s service) Ask(ctx context.Context, q Question) (Asked, error) {
 	if err != nil {
 		return Asked{}, err
 	}
-	afforded, err := s.afforded(ctx, q)
+	from, err := s.listen(ctx, q)
 	if err != nil {
 		return Asked{}, err
 	}
@@ -294,7 +301,7 @@ func (s service) Ask(ctx context.Context, q Question) (Asked, error) {
 		}
 		at := place(conversation, q.ID)
 		if at < 0 {
-			said, err := b.answer(b.asked(q), afforded)
+			said, err := b.answer(b.asked(q), from)
 			if err != nil {
 				return err
 			}

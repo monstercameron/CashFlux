@@ -38,6 +38,8 @@ func TestAnswers(t *testing.T) {
 		"what is the balance of blue card":    {{Kind: SayDebt, Name: "Blue card", Amount: usd(30000)}},
 		"how much cash do we have":            {{Kind: SayCash, Amount: usd(1400000)}},
 		"what are my tasks":                   {{Kind: SayTasks, Count: 1}},
+		// The cash less the bill for power, as on Home (#537).
+		"what can we spend":                   {{Kind: SaySpendable, Amount: usd(1392000), Until: day(3, 31)}},
 		"is anything unusual":                 {{Kind: SayFindings, Count: 0}},
 		"what is the balance of pink card":    {{Kind: CannotSay}},
 		"what did we spend at the fishmonger": {{Kind: CannotSay}},

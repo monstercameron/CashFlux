@@ -139,14 +139,20 @@ const SayDebt
 const SayFindings
 const SayGoal
 const SayGoalBy
+const SayHealth
 const SayKeepShort
+const SayLargest
 const SayLess
 const SayMissing
 const SayMore
 const SayNoBills
+const SayNoHealth
 const SayNoPace
 const SayNotAfford
+const SayOutOf
 const SayOwed
+const SayPaid
+const SayReceived
 const SaySame
 const SayShort
 const SaySpendable
@@ -406,6 +412,15 @@ RecordIDstring
 Each[]Finding
 }
 type Fix string
+type Health struct {
+// Points are from 0 to 100, and Band the name Health has for them. It is empty while there is too
+// little to judge.
+Pointsint
+Bandstring
+// Ready is the first day with a score. It is zero when waiting alone does not bring one.
+Readytime.Time
+Missing[]string
+}
 type Helper struct {
 IDstring
 KindHelperKind
@@ -491,6 +506,8 @@ AskerAsker
 // Afford says whether a price can be paid now, or by the end of the month of a day after this one,
 // as Planning does. A zero day means now.
 Affordfunc(ctx context.Context, price money.Money, month time.Time) (Afforded, error)
+// Health says how healthy the finances are, as the page Health does.
+Healthfunc(ctx context.Context) (Health, error)
 // Make makes one approved change with the command of the area that owns the record. Every command
 // it runs starts with the context it gets.
 Makefunc(ctx context.Context, change Planned) error

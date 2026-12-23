@@ -36,6 +36,15 @@ func TestUnderstanding(t *testing.T) {
 		"how much cash do we have left":                   {onSpendable, []string{"cash"}, lookback.Period{}},
 		"is anything unusual?":                            {topic: onFindings},
 		"balance of the savings account":                  {onAccounts, []string{"savings"}, lookback.Period{}},
+		"What was our largest purchase last month?":       {onLargest, nil, days(day(2, 1), day(2, 28))},
+		"the most expensive purchase this year":           {onLargest, nil, days(day(1, 1), day(12, 31))},
+		"our biggest expense for groceries":               {onLargest, []string{"groceries"}, lookback.Period{}},
+		"show me the last few transactions":               {topic: onLatest},
+		"what have we bought lately":                      {topic: onBought},
+		"my latest payments and income":                   {onBought, []string{"and", "income"}, lookback.Period{}},
+		"how is our financial health":                     {topic: onHealth},
+		"how much did we spend on health":                 {onSpent, []string{"health"}, lookback.Period{}},
+		"how much did the biggest spending category get":  {onSpent, []string{"biggest", "category"}, lookback.Period{}},
 		// Nobody knows what these ask for.
 		"hello there": {}, "tell me a joke": {}, "": {},
 	} {

@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/allocation"
+	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/kernel/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -25,7 +26,8 @@ var missingFor = map[dashboard.SpendState]allocation.ShortKind{
 }
 
 // TestAllPagesHaveTheFreeMoneyOfHome makes households with every mixture of a bill, money set aside,
-// a goal that asks for more and an amount to keep, and compares Home, Goals and Allocate (#712, #728).
+// a goal that asks for more and an amount to keep, and compares Home, Goals, Allocate and the assistant
+// (#537, #712, #728).
 func TestAllPagesHaveTheFreeMoneyOfHome(t *testing.T) {
 	seen, compared := map[dashboard.SpendState]int{}, 0
 	for i := range 2 * 3 * 3 * 3 * 3 {
@@ -71,6 +73,14 @@ func TestAllPagesHaveTheFreeMoneyOfHome(t *testing.T) {
 			t.Fatal(about, err)
 		}
 		spend := home.Spendable
+		said, err := assistant.NewWith(f.Kernel, assistantOutside(f.Kernel, nil)).Answer(t.Context(), "what can we spend")
+		if err != nil {
+			t.Fatal(about, err)
+		}
+		if says := said[0]; says.Kind == assistant.SaySpendable && says.Amount != spend.Left.Amount || says.Kind == assistant.SayShort && says.Amount != spend.Lacking ||
+			(says.Kind == assistant.SaySpendable) != slices.Contains([]dashboard.SpendState{dashboard.Fine, dashboard.Spent, dashboard.KeepShort}, spend.State) {
+			t.Errorf("%s: Home is %s with %v left and %v lacking, the assistant says %+v", about, spend.State, spend.Left.Amount, spend.Lacking, says)
+		}
 		if o := list.Opening; o != nil && slices.Contains([]goals.Case{goals.Open, goals.Partly, goals.Lacking, goals.Done}, o.Case) {
 			compared++
 			if o.Spendable.Amount != max(spend.Left.Amount.Amount, 0) {

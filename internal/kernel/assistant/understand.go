@@ -33,6 +33,10 @@ const (
 	onWorth         topic = "worth"
 	onSpent         topic = "spent"
 	onAccounts      topic = "accounts"
+	onLargest       topic = "largest"
+	onLatest        topic = "latest"
+	onBought        topic = "bought"
+	onHealth        topic = "health"
 )
 
 // asks is a question the device understood. A question is only understood when every word of it is:
@@ -70,6 +74,10 @@ var telling = map[topic]map[string]bool{
 	onBills:     wordSet(`or from left over paid`),
 	onGoals:     wordSet(`or and`),
 	onBudgets:   wordSet(`or and`),
+	onLargest:   wordSet(`or and from left over`),
+	onLatest:    wordSet(`or and from left over`),
+	onBought:    wordSet(`or and from left over`),
+	onHealth:    wordSet(`or and`),
 }
 
 // topics are tried in this order. A question is about the first one that has all words of a line.
@@ -80,7 +88,13 @@ var topics = []struct {
 	more map[string]bool
 }{
 	{onSpendable, []string{"can spend", "safe spend", "free spend", "left spend", "available spend"}, wordSet("safely freely still more")},
+	{onLargest, pairs("largest biggest highest", "purchase payment expense"), wordSet("single")},
+	{onLargest, []string{"most expensive purchase"}, nil},
+	{onLatest, pairs("latest recent last", "transactions"), wordSet("most few")},
+	{onBought, pairs("latest recent", "purchases payments expenses spending"), wordSet("most few")},
+	{onBought, append(pairs("last", "purchases payments expenses"), "did buy", "have bought"), wordSet("few recently lately")},
 	{onSpent, []string{"spend", "spent", "spending"}, wordSet("did")},
+	{onHealth, []string{"health score", "financial health", "healthy finances", "doing financially"}, wordSet("financial finances")},
 	{onFindings, []string{"unusual", "strange", "odd", "weird", "suspicious"}, wordSet("seem seems payments things something")},
 	{onSubscriptions, []string{"subscriptions", "subscription", "subscribed"}, wordSet("cost costs pay paying month monthly per each every")},
 	{onTasks, []string{"todo", "todos", "tasks", "task"}, wordSet("open list still")},
@@ -142,6 +156,17 @@ func wordSet(text string) map[string]bool {
 	out := map[string]bool{}
 	for _, word := range strings.Fields(text) {
 		out[word] = true
+	}
+	return out
+}
+
+// pairs are lines of one of the first words with one of the others.
+func pairs(first, second string) []string {
+	var out []string
+	for _, a := range strings.Fields(first) {
+		for _, b := range strings.Fields(second) {
+			out = append(out, a+" "+b)
+		}
 	}
 	return out
 }

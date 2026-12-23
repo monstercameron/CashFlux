@@ -90,6 +90,7 @@ type home struct {
 	refuse  error
 	told    []string
 	afford  func(money.Money, time.Time) Afforded
+	health  Health
 }
 
 func household(t *testing.T, options ...func(*kernel.Config)) *home {
@@ -104,6 +105,7 @@ func household(t *testing.T, options ...func(*kernel.Config)) *home {
 		Afford: func(_ context.Context, price money.Money, month time.Time) (Afforded, error) {
 			return h.afford(price, month), nil
 		},
+		Health: func(context.Context) (Health, error) { return h.health, nil },
 		Make: func(ctx context.Context, c Planned) error {
 			if h.refuse != nil {
 				return h.refuse

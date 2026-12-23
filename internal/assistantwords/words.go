@@ -24,6 +24,9 @@ var counted = []assistant.FactKind{
 	assistant.SayTasks, assistant.ChangeMerge, assistant.FigureBills, assistant.FigureLate, assistant.FigureSubscriptions,
 }
 
+// bands are the names of a health score that have a sentence of their own.
+var bands = []string{"excellent", "good", "fair", "weak", "critical"}
+
 // Key returns the copy key of a fact.
 func Key(f assistant.Fact) string {
 	key, plural := "assistant.fact."+string(f.Kind), slices.Contains(counted, f.Kind)
@@ -39,6 +42,18 @@ func Key(f assistant.Fact) string {
 	case assistant.ChangeCategory:
 		if f.Was == "" {
 			key += ".first"
+		}
+	case assistant.SayLargest, assistant.SayPaid, assistant.SayReceived:
+		if f.Name == "" {
+			key += ".unnamed"
+		}
+	case assistant.SayHealth:
+		if slices.Contains(bands, f.Other) {
+			key += "." + f.Other
+		}
+	case assistant.SayNoHealth:
+		if f.Day.IsZero() {
+			key += ".open"
 		}
 	case assistant.ChangeTask:
 		if f.Day.IsZero() {

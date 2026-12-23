@@ -94,6 +94,18 @@ const (
 	SayMore FactKind = "say.more"
 	SayLess FactKind = "say.less"
 	SaySame FactKind = "say.same"
+	// SayLargest: the largest payment is Amount to Name on Day. SayOutOf follows it: it is out of Amount
+	// spent from Day to Until.
+	SayLargest FactKind = "say.largest"
+	SayOutOf   FactKind = "say.outOf"
+	// SayPaid: Amount was paid to Name on Day. SayReceived: Amount came from Name on Day.
+	// These and SayLargest are in the currency of the payment, and without a Name when it has none.
+	SayPaid     FactKind = "say.paid"
+	SayReceived FactKind = "say.received"
+	// SayHealth: the financial health score is Count of 100, and Other its band as Health names it.
+	// SayNoHealth: there is no score yet. There is one on Day, when that is not zero.
+	SayHealth   FactKind = "say.health"
+	SayNoHealth FactKind = "say.noHealth"
 	// SayBills: Count bills, Amount together, are due until Until. SayNoBills: none is. SayBill: the
 	// next one is Name, Amount, on Day.
 	SayBills   FactKind = "say.bills"

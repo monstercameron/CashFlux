@@ -19,6 +19,8 @@ type Outside struct {
 	// Afford says whether a price can be paid now, or by the end of the month of a day after this one,
 	// as Planning does. A zero day means now.
 	Afford func(ctx context.Context, price money.Money, month time.Time) (Afforded, error)
+	// Health says how healthy the finances are, as the page Health does.
+	Health func(ctx context.Context) (Health, error)
 	// Make makes one approved change with the command of the area that owns the record. Every command
 	// it runs starts with the context it gets.
 	Make func(ctx context.Context, change Planned) error
@@ -128,6 +130,17 @@ const (
 	AffordNoCash  AffordState = "noAccount" // there is no account to pay from
 	AffordTooFar  AffordState = "tooFar"    // Planning does not look that far ahead
 )
+
+// Health is the financial health score.
+type Health struct {
+	// Points are from 0 to 100, and Band the name Health has for them. It is empty while there is too
+	// little to judge.
+	Points int
+	Band   string
+	// Ready is the first day with a score. It is zero when waiting alone does not bring one.
+	Ready   time.Time
+	Missing []string
+}
 
 // Planned is one change of a proposal, with the records it is about.
 type Planned struct {
