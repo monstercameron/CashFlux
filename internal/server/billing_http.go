@@ -456,8 +456,26 @@ func subscriptionEventIsStale(previous Subscription, hadPrevious bool, eventTime
 // subscription is known from its checkout alone. The checkout is often dated a moment after the first
 // event of the subscription, which still has to fill in how it stands.
 func fillsInCheckout(known Subscription, sub stripeSubscriptionObject) bool {
-	opened := (known.Status == "active" || known.Status == "trialing") && known.CurrentPeriodEnd.IsZero() && known.TrialEnd.IsZero()
+	opened := (known.Status == "active" || known.Status == "trialing" || known.Status == "incomplete") && known.CurrentPeriodEnd.IsZero() && known.TrialEnd.IsZero()
 	return opened && (sub.CurrentPeriodEnd > 0 || sub.TrialEnd > 0)
+}
+
+// checkoutSessionSubscriptionStatus derives the initial subscription status from Stripe's
+// checkout.session.completed payment_status so an unpaid checkout does not grant access.
+func checkoutSessionSubscriptionStatus(session stripeCheckoutSessionObject) string {
+	switch strings.ToLower(strings.TrimSpace(session.PaymentStatus)) {
+	case "paid":
+		return "active"
+	case "no_payment_required":
+		return "trialing"
+	case "unpaid":
+		return "incomplete"
+	default:
+		if status := metadataValue(session.Metadata, "subscription_status", "status"); status != "" {
+			return status
+		}
+		return "incomplete"
+	}
 }
 
 type stripeSubscriptionObject struct {
@@ -482,6 +500,7 @@ type stripeCheckoutSessionObject struct {
 	Customer          string            `json:"customer"`
 	Subscription      string            `json:"subscription"`
 	ClientReferenceID string            `json:"client_reference_id"`
+	PaymentStatus     string            `json:"payment_status"`
 	Metadata          map[string]string `json:"metadata"`
 }
 
@@ -678,7 +697,7 @@ func applyStripeEvent(store *Store, event stripeEvent, now time.Time, metrics *M
 			UserID:               userID,
 			ProviderCustomer:     session.Customer,
 			ProviderSubscription: session.Subscription,
-			Status:               metadataValueDefault(session.Metadata, "trialing", "subscription_status", "status"),
+			Status:               checkoutSessionSubscriptionStatus(session),
 			Plan:                 metadataValueDefault(session.Metadata, "unknown", "plan", "price"),
 			UpdatedAt:            now,
 			LastEventAt:          eventTime,
