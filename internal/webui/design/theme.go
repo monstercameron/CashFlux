@@ -121,7 +121,7 @@ func GlobalCSS(theme ds.Config) []css.GlobalRule {
 		css.Global(css.LayerWhen, `dl > [data-inline="true"]`, css.Decls("flex-wrap: wrap; row-gap: 0")),
 		// With large text on a phone the title of a drawer breaks between words, not inside them.
 		css.Global(css.LayerWhen, `:is([role="dialog"], [role="alertdialog"]) h2:first-child`, css.Decls("font-size: min(var(--fw-text-xl), 7.5vw)")),
-		// Without a title there is nothing for the first setting to be kept apart from.
-		css.Global(css.LayerWhen, "ul[data-untitled] > li:first-child", css.Decls("border-block-start: 0; padding-block-start: 0")),
+		// A title has a line of its own, and without one there is nothing to keep the first setting apart from.
+		css.Global(css.LayerWhen, "[data-setting]:first-child", css.Decls("border-block-start: 0; padding-block-start: 0")),
 	}, slices.Concat(oneLook(), contrast(), areaRules(), signRules(), choiceRules(), menuSignRules(), turnRules(), formSigns(), recordTableRules(), galleryRules(), menuRules(), dockRules(), messageRules(), fillRules())...), theme.Globals()...), paperCSS(theme)...)
 }

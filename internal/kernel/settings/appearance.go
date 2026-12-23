@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/apppages"
 	"github.com/monstercameron/CashFlux/internal/contrast"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
@@ -45,11 +46,16 @@ var standardAccent = AccentColours{Light: "#4a3a94", Dark: "#bcaef7"}
 
 // menuPages are the pages that can be left out, in the order of the menu. The dashboard, settings and
 // help always stay.
-var menuPages = []string{
-	"transactions", "accounts", "recurring", "todo", "household", "budgets", "goals", "allocate", "debt", "planning", "events",
-	"reports", "networth", "investments", "health", "plan", "assistant", "categories", "rules", "documents", "artifacts", "studio",
-	"activity", "about",
-}
+var menuPages = func() (out []string) {
+	for _, group := range apppages.Groups() {
+		for _, page := range group.Pages {
+			if !slices.Contains([]string{"dashboard", "settings", "help"}, page.ID) {
+				out = append(out, page.ID)
+			}
+		}
+	}
+	return out
+}()
 
 // savedLook is what lookKey holds. The rest of a Look is in the preferences, where it always was.
 type savedLook struct {

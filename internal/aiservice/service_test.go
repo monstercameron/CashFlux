@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
@@ -106,21 +107,21 @@ func TestNothingLeavesWhileOff(t *testing.T) {
 	ok(t, w.SetKey(ctx, settings.KeyDraft{Key: rightKey, Address: ownPlace}))
 	f := kerneltest.New(t)
 	kerneltest.Seed(t, f, kernel.Workflows, workflow.Workflow{ID: "w", Name: "Friday", Actions: []workflow.Action{{Kind: workflow.ActionAgentRun, Prompt: "How are we?"}}})
-	area := aidesk.NewWith(f.Kernel, aidesk.Outside{Asker: w.Service})
+	area := assistant.NewWith(f.Kernel, assistant.Outside{Talker: w.Service})
 	refused := func(what string, err error) {
 		t.Helper()
 		if !errors.Is(err, kernel.ErrInvalid) {
 			t.Errorf("%s: %v", what, err)
 		}
 	}
-	_, err := area.Ask(ctx, aidesk.Question{ID: "q", AnswerID: "a", ConversationID: "c", Text: "why is the sky blue"})
+	_, err := area.Ask(ctx, assistant.Question{ID: "q", AnswerID: "a", ConversationID: "c", Text: "why is the sky blue"})
 	ok(t, err)
-	p, err := area.Preview(ctx, "a", aidesk.Totals)
+	p, err := area.Preview(ctx, "a", assistant.Totals)
 	ok(t, err)
-	_, err = area.Send(ctx, aidesk.Sending{MessageID: "a", Share: aidesk.Totals, Stamp: p.Stamp}, nil)
+	_, err = area.Send(ctx, assistant.Sending{MessageID: "a", Share: assistant.Totals, Stamp: p.Stamp}, nil)
 	refused("send", err)
-	for id, often := range map[string]aidesk.Often{string(aidesk.HelperWeek): aidesk.Weekly, "workflow:w": aidesk.WithWorkflow} {
-		_, err = area.Allow(ctx, id, aidesk.Totals)
+	for id, often := range map[string]assistant.Often{string(assistant.HelperWeek): assistant.Weekly, "workflow:w": assistant.WithWorkflow} {
+		_, err = area.Allow(ctx, id, assistant.Totals)
 		ok(t, err)
 		_, err = area.SetHelper(ctx, id, often)
 		ok(t, err)
@@ -129,7 +130,7 @@ func TestNothingLeavesWhileOff(t *testing.T) {
 	ok(t, area.RunDue(ctx))
 	_, err = area.AskWorkflow(ctx, "w", "And now?")
 	ok(t, err)
-	_, err = area.Page(ctx, aidesk.View{})
+	_, err = area.Page(ctx, assistant.View{})
 	ok(t, err)
 	_, err = area.Automations(ctx)
 	ok(t, err)

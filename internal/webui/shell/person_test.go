@@ -209,11 +209,11 @@ func TestShellReusesLookSpeakAndPersonReadsAcrossPageChanges(t *testing.T) {
 	}
 
 	// Opening the people drawer mounts its portal on demand.
-	portalsBefore := len(s.QueryAll(`#modal-root > div`))
+	before := len(s.QueryAll(`[role="dialog"]`))
 	s.Press("button", "Who is using CashFlux?")
 	s.WaitFor("people drawer", has(s, "This is me"))
-	if got := len(s.QueryAll(`#modal-root > div`)); got != portalsBefore+1 {
-		t.Errorf("modal-root children after opening people drawer = %d, want %d", got, portalsBefore+1)
+	if got := len(s.QueryAll(`[role="dialog"]`)); got != before+1 {
+		t.Errorf("drawers after opening the one with people = %d, want %d", got, before+1)
 	}
 
 	// A settings commit refreshes Appearance and Calendar, and switching person refreshes Using.

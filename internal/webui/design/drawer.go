@@ -170,7 +170,7 @@ func firstField(body *h.ElRef) *h.ElRef {
 	const radio = `input[type="radio"]`
 	first := body.Find("input, select, textarea")
 	if group := first.Closest(radio).Closest("fieldset"); group != nil {
-		if chosen := group.Find(radio + ":checked, " + radio + "[checked]"); chosen != nil {
+		if chosen := chosenIn(group); chosen != nil {
 			return chosen
 		}
 	}

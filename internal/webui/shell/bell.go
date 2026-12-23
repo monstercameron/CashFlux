@@ -144,7 +144,7 @@ func (b *bell) button(ctx context.Context) h.Node {
 				Common: kit.Common{Size: kit.SizeSm}, Count: b.fresh, Max: 9, HideZero: true, Variant: widgets.BadgeSolid, Tone: widgets.ToneDanger,
 				Anchor: func(ctx context.Context) h.Node {
 					return design.Button(ctx, kit.ButtonOpts{
-						Common: kit.Common{Attrs: append(attrs, here)}, IconOnly: true, Variant: kit.Ghost, Leading: design.BellSign,
+						Common: kit.Common{AriaLabel: b.name(ctx), Attrs: append(attrs, here)}, IconOnly: true, Variant: kit.Ghost, Leading: design.BellSign,
 					})
 				},
 			})

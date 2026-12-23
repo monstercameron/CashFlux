@@ -375,7 +375,10 @@ func TestChoosingAnotherPlaceInThePicture(t *testing.T) {
 	s.Press("button", "Give Trip to Portugal less")
 	s.WaitFor("the amount of the trip", has(s, "$50.00"))
 	s.Press("button", "Share it again")
-	s.WaitFor("no amount that was chosen", hasNot(s, "Share it again"))
+	s.WaitFor("the amount as it was", has(s, "$74.47"))
+	if _, off := s.Find("button", "Share it again").Attr("disabled"); !off {
+		t.Error("nothing is left to share again, and the button can be pressed")
+	}
 }
 
 func TestAmountsThatNoLongerFit(t *testing.T) {

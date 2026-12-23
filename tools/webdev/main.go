@@ -5,6 +5,9 @@
 // losing its place. Run it from the module root, where fw.json says how:
 //
 //	fw dev
+//
+// With CASHFLUX_DEV_OPENAI_KEY or CASHFLUX_DEV_JEV_KEY in its environment, the page opens with that AI
+// service switched on. The key stays in this server.
 package main
 
 import (
@@ -37,6 +40,7 @@ const shell = `<!doctype html>
     <base href="/" />
     <meta name="fw-build" content="%s" />
     <meta name="fw-wasm" content="/_fw/assets/%s" />
+    <meta name="cashflux-dev-ai" content="%s" data-key="%s" />
     <script src="/_fw/assets/%s" defer></script>
     <script src="/_fw/assets/%s" defer></script>
     %s
@@ -64,7 +68,7 @@ type manifest struct {
 
 func main() {
 	http.HandleFunc("/", page)
-	http.Handle(airelay.Path, airelay.New(nil))
+	http.Handle(airelay.Path, withKeys(known(), airelay.New(nil)))
 	if err := http.ListenAndServe(os.Getenv("ADDR"), nil); err != nil {
 		slog.Error("the development page cannot be served", "err", err)
 		os.Exit(1)
@@ -90,7 +94,7 @@ func page(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	// The rules of the web host. Without them fw dev sets stricter ones, which refuse the styles.
 	w.Header().Set("Content-Security-Policy", rules)
-	fmt.Fprintf(w, shell, html.EscapeString(m.BuildHash), html.EscapeString(m.Assets.Wasm), html.EscapeString(m.Assets.WasmExec), html.EscapeString(m.Assets.Loader),
+	fmt.Fprintf(w, shell, html.EscapeString(m.BuildHash), html.EscapeString(m.Assets.Wasm), connected(known()), standIn, html.EscapeString(m.Assets.WasmExec), html.EscapeString(m.Assets.Loader),
 		part(string(released), "opening styles"), part(string(released), "opening picture"))
 }
 

@@ -28,6 +28,7 @@ type fake struct {
 	send    func() error
 	sent    atomic.Int32
 	answers atomic.Int32
+	filed   atomic.Int32
 }
 
 func (f *fake) Page(ctx context.Context, view documents.View) (documents.Page, error) {
@@ -71,6 +72,11 @@ func (f *fake) ReadWithService(ctx context.Context, id string, agreed documents.
 		}
 	}
 	return f.API.ReadWithService(ctx, id, agreed)
+}
+
+func (f *fake) Categorize(ctx context.Context, id, categoryID string, lines ...string) (kernel.Receipt, error) {
+	f.filed.Add(1)
+	return f.API.Categorize(ctx, id, categoryID, lines...)
 }
 
 func (f *fake) Decide(ctx context.Context, id string, decision documents.Decision, lines ...string) (kernel.Receipt, error) {
@@ -337,7 +343,7 @@ func TestProposedCategoryShowsSuggestionAndAccept(t *testing.T) {
 	s := open(t, api, "/documents?review=june")
 	shows(s, "Suggested: "+wantName, "Accept")
 	s.Press("button", "Accept")
-	shows(s, "Saved")
+	s.WaitFor("the category to be saved", func() bool { return api.filed.Load() == 1 })
 
 	viewer := open(t, &fake{
 		review: func(r documents.Review) documents.Review {

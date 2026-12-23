@@ -112,6 +112,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	connectServices(here)
 	if keeper != nil {
 		ctx := context.Background()
 		if _, err := keeper.Open(ctx, here); err != nil {

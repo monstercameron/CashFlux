@@ -15,11 +15,11 @@ func TestAPageWithoutAnEntryBelongsToOne(t *testing.T) {
 	for path, parent := range parents {
 		found := false
 		for _, group := range groups {
-			for _, entry := range group.items {
-				if entry.path == path {
+			for _, entry := range group.Pages {
+				if entry.Path == path {
 					t.Errorf("%s has an entry of its own", path)
 				}
-				found = found || entry.id == parent
+				found = found || entry.ID == parent
 			}
 		}
 		if !found {
@@ -31,9 +31,9 @@ func TestAPageWithoutAnEntryBelongsToOne(t *testing.T) {
 // A page says by its sign and the ink of its area where in the menu it stands, so each entry has both.
 func TestEveryEntryHasASignInTheInkOfItsGroup(t *testing.T) {
 	for _, group := range groups {
-		for _, item := range group.items {
-			if got := design.AreaOf(item.path); string(got) != group.id {
-				t.Errorf("%s stands under %q and has the ink of %q", item.path, group.id, got)
+		for _, item := range group.Pages {
+			if got := design.AreaOf(item.Path); string(got) != group.ID {
+				t.Errorf("%s stands under %q and has the ink of %q", item.Path, group.ID, got)
 			}
 		}
 	}

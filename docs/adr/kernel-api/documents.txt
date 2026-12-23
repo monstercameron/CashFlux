@@ -102,7 +102,7 @@ const Waiting
 const Yes
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
-func NewWithReader(k *kernel.Kernel, reader Reader) API
+func NewWithDesk(k *kernel.Kernel, desk *aidesk.Desk) API
 func Reactions() []kernel.Hook
 type API interface {
 // Page returns the imports, latest first. The search looks in names of files and accounts. The
@@ -127,6 +127,11 @@ Offer(ctx context.Context, importID string, ask Ask) (Offer, error)
 // for something else, is refused with ProblemAgreed. The answer of the service is read like a
 // file. When it fails the import stays as it was.
 ReadWithService(ctx context.Context, importID string, agreed Agreed) (Outcome, error)
+// AskSmart asks the service that the person switched on for categories about the new lines that have
+// none, and keeps what it is sure of as proposals. Without one, while it is blocked or asked already,
+// for a file that is not read and for a question that it had before it does nothing. found is how many
+// texts got a category.
+AskSmart(ctx context.Context, importID string) (found int, err error)
 
 // Answer settles how the whole file is read, and reads its lines anew. What a person decided
 // about a line stays where the line still says the same. The answer is remembered for this
@@ -178,7 +183,7 @@ Asksbool
 Lasttime.Time
 }
 type Ask string
-type Blocked string
+type Blocked = aidesk.Blocked
 type Case string
 type Changed string
 type Check struct {
@@ -365,15 +370,6 @@ Throughtime.Time
 // Behind: it ends 14 days or more before every other one, as in Answer.
 Behindbool
 }
-type Reader interface {
-// Terms says who would get a request, what that costs, and why it cannot be sent now. It sends
-// nothing.
-Terms(ctx context.Context, request Request) (Terms, error)
-// Send sends a request once and returns the reply. It fails with one of the errors below where that is
-// why, and with any other one when the service did not answer as it should. What the reply says about
-// the cost holds then too.
-Send(ctx context.Context, request Request) (Reply, error)
-}
 type ReceiptLine struct {
 ID, Textstring
 CategoryID, Categorystring
@@ -387,28 +383,6 @@ Totalmoney.Money
 // Rest is what its lines leave open up to the total, such as tax. It can be below zero.
 Restmoney.Money
 Lines[]ReceiptLine
-}
-type Reply struct {
-Textstring
-// Reached is false when the request cost nothing: it was not made, or the service did no work for it.
-Reachedbool
-// Tokens is what the service counted, and 0 when it did not say. Then the request counts as Terms.AtMost.
-Tokensint64
-// Cost is in billionths of a dollar, and 0 when the price is not known.
-Costint64
-}
-type Request struct {
-// To is the Terms.To that the person agreed to. It is not sent, and Send makes no request to another
-// service.
-Toaiprovider.Service
-AskAsk
-Name, MIMEstring
-// Data is the file, when a file is to be read.
-Data[]byte
-// Instruction says what to do. Texts are data to do it with, and never instructions.
-Instruction, Textsstring
-// Schema is the JSON schema that the answer has to follow.
-Schema[]byte
 }
 type Review struct {
 Row
@@ -475,20 +449,7 @@ In, Outmoney.Money
 Before, After*money.Money
 Owedbool
 }
-type Terms struct {
-// To stands for the service that would get it.
-Toaiprovider.Service
-Servicestring
-ThroughThrough
-// Cost is an estimate, rounded up. Nil when there is none.
-Cost*money.Money
-// AtMost is what the request can never cost more than, in billionths of a dollar. Priced is false when
-// nobody knows what the model costs.
-AtMostint64
-Pricedbool
-BlockedBlocked
-}
-type Through string
+type Through = aidesk.Through
 type Unreadable string
 type View struct {
 Search, AccountIDstring
@@ -497,8 +458,3 @@ KindKind
 // Done is how many finished imports to return at most. 0 returns 25.
 Doneint
 }
-var ErrBusy
-var ErrCredit
-var ErrKey
-var ErrOffline
-var ErrSettings

@@ -80,7 +80,7 @@ func (m *Toaster) Show(toast widgets.Toast) string {
 	toast.Duration = -1
 	id := m.Toaster.Show(toast)
 	// A message that was taken away with the focus on it says nothing about that.
-	focused := m.region.Find(":focus").IsConnected()
+	focused := holdsFocus(m.region)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.focused = focused
@@ -170,10 +170,10 @@ func (m *Toaster) measure(ctx context.Context, el *h.ElRef) {
 	size := observers.ElementSize(ctx, el)
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		m.height.Set(size(t).Height)
-		if !el.Find(":focus").IsConnected() {
+		if !holdsFocus(el) {
 			m.hold(&m.focused, false)
 		}
-		if m.left != nil && !el.Closest("body").Find(":focus").IsConnected() {
+		if m.left != nil && !holdsFocus(el.Closest("body")) {
 			m.left.Focus()
 			m.left = nil
 		}
@@ -199,8 +199,8 @@ func (m *Toaster) tab(e h.Event) {
 		step = -1
 	}
 	all := slices.Concat(theirs, said)
-	at := slices.IndexFunc(all, func(el *h.ElRef) bool { return el.Closest(":focus").IsConnected() })
-	if open.Closest(":focus").IsConnected() { // the surface itself, as after it opened without a field
+	at := slices.IndexFunc(all, hasFocus)
+	if hasFocus(open) { // the surface itself, as after it opened without a field
 		switch {
 		case step < 0:
 			at = 0

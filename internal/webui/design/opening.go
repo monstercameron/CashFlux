@@ -10,6 +10,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -113,10 +114,10 @@ func opening(ctx context.Context, get rx.Getter[*Opening]) h.Node {
 // answer is read out when it changes. The first one is not: the person has just come to the page
 // and is reading it.
 func answer(ctx context.Context, sentences rx.Getter[[]Sentence]) h.Node {
-	live := rx.New("off")
+	live, language := rx.New("off"), i18n.Locale(ctx)
 	rx.AfterCommit(ctx, func() { live.Set("polite") })
 	return h.Div(answerStyle.Sheet(), h.ID(kit.Common{}.ElementID(ctx, "answer")), h.TabIndex(-1), h.Data("answer", ""), h.Aria("atomic", "true"), h.BindAttr("aria-live", live.Get),
-		h.Key(func(t *rx.Track) string { return fmt.Sprint(sentences(t)) }, func(ctx context.Context, _ string) h.Node {
+		h.Key(func(t *rx.Track) string { return language(t) + fmt.Sprint(sentences(t)) }, func(ctx context.Context, _ string) h.Node {
 			said := sentences(rx.Untracked())
 			if len(said) == 0 {
 				return h.Fragment()
@@ -190,10 +191,10 @@ func (s Sentence) linked(ctx context.Context) h.Item {
 
 // attention is one line: what is the matter, and at its end the button that settles it, if there is one.
 func attention(ctx context.Context, item rx.Read[Attention]) h.Node {
-	first := item.Peek()
+	first, language := item.Peek(), i18n.Locale(ctx)
 	line := []h.Item{attentionLineStyle.Sheet(), h.ID(first.ID), h.Attr("data-tone", string(first.Tone)),
 		h.Span(attentionMarkStyle.Sheet(), h.Attr("data-tone", string(first.Tone)), IconWarning.Draw(ctx)),
-		h.Span(attentionTextStyle.Sheet(), h.Key(func(t *rx.Track) string { return fmt.Sprint(item.Get(t).Text) }, func(ctx context.Context, _ string) h.Node {
+		h.Span(attentionTextStyle.Sheet(), h.Key(func(t *rx.Track) string { return language(t) + fmt.Sprint(item.Get(t).Text) }, func(ctx context.Context, _ string) h.Node {
 			return h.Span(item.Get(rx.Untracked()).Text.linked(ctx))
 		}))}
 	if first.Action.Label.Zero() {

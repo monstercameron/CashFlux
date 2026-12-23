@@ -129,6 +129,7 @@ var recordedValues = map[string]parts{
 	"cashflux:look":                  allKept, // colours, corners and letters
 	"cashflux:theme":                 allKept, // the same from an earlier version
 	"cashflux:hidden-modules":        allKept, // pages that are not in the menu
+	"cashflux:nav-menu:":             allKept, // how each member arranged the menu
 	"cashflux:active-lang":           allKept,
 	"cashflux:languages":             allKept,
 	"cashflux:chat-system-prompt":    allKept, // what every answer of the assistant should follow

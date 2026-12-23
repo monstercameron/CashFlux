@@ -52,7 +52,7 @@ func TestDocumentsEmptyHousehold(t *testing.T) {
 		t.Errorf("Decide: %v", err)
 	}
 	amt := usd(-5_00)
-	if _, err := api.EditLine(ctx, "missing", LineEdit{ID: "1", Day: on(time.June, 15), Text: "Coffee", Amount: &amt}); !errors.Is(err, kernel.ErrNotFound) {
+	if _, err := api.EditLine(ctx, "missing", LineEdit{ID: "1", Day: on(time.June, 15), Text: "Coffee", Amount: amt}); !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("EditLine: %v", err)
 	}
 	if _, err := api.Categorize(ctx, "missing", "", "1"); !errors.Is(err, kernel.ErrNotFound) {
@@ -117,7 +117,7 @@ func TestDocumentsViewerCannotMutate(t *testing.T) {
 		"SetStatement": func() error { _, err := h.s.SetStatement(ctx, "open", nil, nil); return err }(),
 		"Decide":       func() error { _, err := h.s.Decide(ctx, "open", Decision{Kind: Leave}, lineID); return err }(),
 		"EditLine": func() error {
-			_, err := h.s.EditLine(ctx, "open", LineEdit{ID: lineID, Day: on(time.June, 15), Text: "Coffee", Amount: &amt})
+			_, err := h.s.EditLine(ctx, "open", LineEdit{ID: lineID, Day: on(time.June, 15), Text: "Coffee", Amount: amt})
 			return err
 		}(),
 		"Categorize": func() error { _, err := h.s.Categorize(ctx, "open", "food", lineID); return err }(),
@@ -148,11 +148,11 @@ func TestDocumentsDraftHistoryAndDiscard(t *testing.T) {
 		t.Errorf("Categorize draft receipt: %+v, %v", rec, err)
 	}
 	amt := usd(-5_00)
-	rec, err = h.s.EditLine(ctx, "draft", LineEdit{ID: lineID, Day: on(time.June, 15), Text: "Coffee Shop", Amount: &amt, CategoryID: "food"})
+	rec, err = h.s.EditLine(ctx, "draft", LineEdit{ID: lineID, Day: on(time.June, 15), Text: "Coffee Shop", Amount: amt, CategoryID: "food"})
 	if err != nil || rec.EntryID != "" {
 		t.Errorf("EditLine draft receipt: %+v, %v", rec, err)
 	}
-	rec, err = h.s.SetStatement(ctx, "draft", nil, &amt)
+	rec, err = h.s.SetStatement(ctx, "draft", nil, amt)
 	if err != nil || rec.EntryID != "" {
 		t.Errorf("SetStatement draft receipt: %+v, %v", rec, err)
 	}

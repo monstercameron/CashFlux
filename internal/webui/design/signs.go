@@ -242,5 +242,8 @@ func signRules() []css.GlobalRule {
 	for _, area := range slices.Sorted(maps.Keys(areaSigns)) {
 		add(areaSigns[area])
 	}
+	for _, s := range []sign{heartSign, groupsSign, linkSign, {glyph: glyph.Eye}} {
+		add(s)
+	}
 	return append(glyph.Globals(symbols...), out...)
 }

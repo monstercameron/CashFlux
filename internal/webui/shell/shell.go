@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
+	"github.com/monstercameron/CashFlux/internal/kernel/menu"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/pages"
 	"github.com/monstercameron/CashFlux/internal/kernel/search"
@@ -29,6 +30,10 @@ import (
 var (
 	rootStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("min-height: 100dvh; background: var(--fw-bg); color: var(--fw-fg); font-family: var(--fw-font-body); line-height: var(--fw-leading-normal)"))
+	}}
+	// On the smallest phones the mark, the name and three buttons stand on one line.
+	barStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Media(ds.BelowMD, css.Decls("--fw-space-nav: var(--fw-space-xs)")))
 	}}
 	barEndStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; align-items: center; gap: var(--fw-space-xs)"))
@@ -56,6 +61,7 @@ type Areas struct {
 	Household household.API // who is using the app
 	Pages     pages.API     // the pages people made themselves
 	Settings  settings.API  // the look of the app and which pages the menu has, or nil
+	Menu      menu.API      // how the member arranged the menu, or nil
 	// Notifications are what the bell lists. Without them it only leads to the page.
 	Notifications notifications.API
 	// Search are the names of the records. Without it the search has only pages and actions.
@@ -70,13 +76,14 @@ func Frame(areas Areas) router.LayoutFunc {
 		who, own, look := newPerson(ctx, areas.Household), design.Read(ctx, areas.Pages.List), readLook(ctx, areas.Settings)
 		news, side := newBell(ctx, areas.Notifications), rx.New(false)
 		find := newFinder(ctx, areas.Search, own, look)
+		mine := newArranged(ctx, areas.Menu, look)
 		closeOnMove(ctx, rc, side, who, news, find)
 		// Settings changes it, under the look of the app.
 		mode := widgets.NewModeToggle(ctx, widgets.ModeToggleOpts{})
 		wide := observers.MatchMedia(ctx, "(min-width: "+ds.Value("--fw-bp-split")+")")
 		menu := func(column bool) func(context.Context) h.Node {
 			return func(ctx context.Context) h.Node {
-				return menuOf(ctx, own, look, column, func() { side.Set(false) })
+				return menuOf(ctx, mine, own, look, column, func() { side.Set(false) })
 			}
 		}
 		return h.Fragment(lookNode(look), h.Div(rootStyle.Sheet(), h.BindHTMLAttr("data-theme", mode.Mode()), design.OnTheWay(ctx),
@@ -99,6 +106,7 @@ func Frame(areas Areas) router.LayoutFunc {
 				Common: kit.Common{ID: "pages"}, Open: side, Title: kit.Msg("web.nav"), Dismissible: true, Body: menu(false),
 			}}),
 			who.drawer(ctx),
+			mine.drawer(ctx),
 			find.window(ctx),
 			design.Messages(ctx),
 		))
@@ -130,22 +138,32 @@ func closeOnMove(ctx context.Context, rc *router.Context, side *rx.Signal[bool],
 }
 
 // menuOf is the list of pages, beside the page or in the drawer. A group without pages is left out.
-func menuOf(ctx context.Context, own *design.Data[pages.List], look *design.Data[chosen], column bool, onPick func()) h.Node {
+func menuOf(ctx context.Context, mine *arranged, own *design.Data[pages.List], look *design.Data[chosen], column bool, onPick func()) h.Node {
 	here := design.Whereto(ctx)
-	return design.PageMenu(ctx, design.PageMenuOpts{
+	o := design.PageMenuOpts{
 		Label: kit.Msg("web.nav"), Column: column, Belongs: func(t *rx.Track) string { return parents[here(t)] },
-		Groups: func(t *rx.Track) []widgets.NavGroup {
+		Groups: func(t *rx.Track) []design.MenuGroup {
+			if groups := mine.groups(t, onPick); groups != nil {
+				return groups
+			}
 			list, _ := own.Get(t)
 			c, _ := look.Get(t)
-			return slices.DeleteFunc(withOwn(c.shown(navGroups(onPick)), list, onPick), func(g widgets.NavGroup) bool { return len(g.Items) == 0 })
+			return slices.DeleteFunc(withOwn(c.shown(navGroups(onPick)), list, onPick), func(g design.MenuGroup) bool { return len(g.Items) == 0 })
 		},
-	})
+	}
+	if mine != nil {
+		o.More, o.Arrange = mine.commands, func() {
+			onPick()
+			mine.show(listing)
+		}
+	}
+	return design.PageMenu(ctx, o)
 }
 
 func bar(ctx context.Context, who *person, news *bell, find *finder, side *rx.Signal[bool], wide rx.Getter[bool]) h.Node {
 	phone := observers.MatchMedia(ctx, ds.BelowMD)
 	return widgets.NavBar(ctx, widgets.NavBarOpts{
-		Common: kit.Common{Attrs: []h.Item{design.BarHeight(ctx)}}, Brand: kit.Msg("web.brand"), Sticky: true, Fit: widgets.FitWide,
+		Common: kit.Common{Attrs: []h.Item{design.BarHeight(ctx), barStyle.Sheet()}}, Brand: kit.Msg("web.brand"), Sticky: true, Fit: widgets.FitWide,
 		Trailing: func(ctx context.Context) h.Node {
 			return h.Div(barEndStyle.Sheet(),
 				// On phones the bottom bar has this button.

@@ -26,6 +26,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
 	"github.com/monstercameron/CashFlux/internal/kernel/investments"
 	"github.com/monstercameron/CashFlux/internal/kernel/loans"
+	"github.com/monstercameron/CashFlux/internal/kernel/menu"
 	"github.com/monstercameron/CashFlux/internal/kernel/networth"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/pages"
@@ -69,6 +70,7 @@ func reactions() []kernel.Hook {
 		tasks.Reactions(),
 		studio.Reactions(),
 		pages.Reactions(),
+		menu.Reactions(),
 		dashboard.Reactions(),
 		artifacts.Reactions(),
 		assistant.Reactions(),
@@ -108,6 +110,7 @@ func invariants() []kernel.Hook {
 		networth.Invariants(),
 		notifications.Invariants(),
 		pages.Invariants(),
+		menu.Invariants(),
 		planning.Invariants(),
 		recurring.Invariants(),
 		reports.Invariants(),

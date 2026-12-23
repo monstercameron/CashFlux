@@ -20,7 +20,7 @@ import (
 func TestAPageWritesItselfWhenItIsOpened(t *testing.T) {
 	ctx, owner := rx.NewRootContext(t.Context())
 	defer owner.Dispose()
-	ctx = withMotions(ctx)
+	ctx, _ = withMotions(ctx)
 	m, _ := rx.Use(ctx, motionsKey)
 	built := 0
 	draw := func(ctx context.Context, _ *router.Context) h.Node {

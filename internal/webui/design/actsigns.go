@@ -38,6 +38,10 @@ type labelSign struct {
 // actSigns say what a button does with a sign, by the first words of its label. The longest beginning counts,
 // so that "not now" is not a refusal. One thing has one sign on every page.
 var actSigns = []labelSign{
+	{heartSign, map[string][]string{
+		"en": {"add to favorites", "remove from favorites"},
+		"es": {"añadir a favoritos", "quitar de favoritos"},
+	}},
 	{sign{glyph: glyph.Plus}, map[string][]string{
 		"en": {"add", "new", "make", "build", "start new", "enter", "another", "from a receipt"},
 		"es": {"añadir", "nuevo", "nueva", "crear", "escribir", "anotar otro", "otra", "otro", "a partir de un recibo", "empezar una nueva", "empezar otra", "empezar de cero", "de un recibo", "convertir"},
@@ -159,8 +163,8 @@ var actSigns = []labelSign{
 		"es": {"pausar", "poner en pausa"},
 	}},
 	{sign{picture: picSettings}, map[string][]string{
-		"en": {"filters", "filter", "options", "page settings", "settings", "exchange rates"},
-		"es": {"filtros", "filtrar", "opciones", "ajustes", "ajustes de la página", "tipos de cambio"},
+		"en": {"customize", "filters", "filter", "options", "page settings", "settings", "exchange rates"},
+		"es": {"personalizar", "filtros", "filtrar", "opciones", "ajustes", "ajustes de la página", "tipos de cambio"},
 	}},
 	{sign{picture: picOwn}, map[string][]string{
 		"en": {"arrange", "tiles"},

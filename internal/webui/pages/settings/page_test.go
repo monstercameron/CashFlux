@@ -14,6 +14,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
 	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -513,7 +514,11 @@ func TestNotYet(t *testing.T) {
 		s, _ := open(t, "/settings?view="+view, first)
 		s.WaitFor(want, has(s, want))
 		// Light or dark is a choice of this browser, which is always there.
-		if len(s.QueryAll("main button, input, select:not(#mode)")) > 0 {
+		offers := slices.DeleteFunc(s.QueryAll("main button, input, select"), func(e *testkit.TestEl) bool {
+			id, _ := e.Attr("id")
+			return id == "mode"
+		})
+		if len(offers) > 0 {
 			t.Errorf("%s offers something:\n%s", view, s.Text())
 		}
 	}

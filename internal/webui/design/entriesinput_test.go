@@ -7,6 +7,7 @@ package design_test
 import (
 	"context"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -50,7 +51,10 @@ func purchaseFields(o design.EntriesOpts[part]) func(*validate.TypedForm[purchas
 
 // inputs returns the text fields on the screen, in order: name, amount, name, amount.
 func inputs(s *webuitest.Screen) []*testkit.TestEl {
-	return s.QueryAll(`input[type="text"], input:not([type])`)
+	return slices.DeleteFunc(s.QueryAll("input"), func(e *testkit.TestEl) bool {
+		kind, _ := e.Attr("type")
+		return kind != "" && kind != "text"
+	})
 }
 
 func TestEntriesInput(t *testing.T) {

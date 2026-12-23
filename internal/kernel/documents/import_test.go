@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/importtrail"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/settings"
 )
@@ -46,7 +47,7 @@ func newHome(t *testing.T) home {
 	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense},
 		domain.Category{ID: "home", Name: "Home", Kind: domain.KindExpense})
 	f.Store.Write(t, "settings", "app", settings.Settings{BaseCurrency: "USD"})
-	return home{t, f, newService(f.Kernel, nil)}
+	return home{t, f, newService(f.Kernel, aidesk.New(f.Kernel, nil))}
 }
 
 func (h home) ok(_ kernel.Receipt, err error) {

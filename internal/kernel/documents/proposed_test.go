@@ -27,7 +27,7 @@ func TestSuggestedCategoriesStayProposalsUntilAccepted(t *testing.T) {
 	// Accept line 1, edit line 2 to another category, leave line 3 unaccepted.
 	h.ok(h.s.Categorize(t.Context(), "june", r.Lines.New[0].ProposedCategoryID, r.Lines.New[0].ID))
 	amt := usd(-7_00)
-	h.ok(h.s.EditLine(t.Context(), "june", LineEdit{ID: r.Lines.New[1].ID, Day: on(time.June, 16), Text: "QUUX", Amount: &amt, CategoryID: "home"}))
+	h.ok(h.s.EditLine(t.Context(), "june", LineEdit{ID: r.Lines.New[1].ID, Day: on(time.June, 16), Text: "QUUX", Amount: amt, CategoryID: "home"}))
 	r = h.review("june")
 	if r.NoCategory != 1 || r.Lines.New[0].CategoryID != "food" || r.Lines.New[0].ProposedCategoryID != "" ||
 		r.Lines.New[1].CategoryID != "home" || r.Lines.New[1].ProposedCategoryID != "" ||
@@ -160,7 +160,7 @@ func TestReceiptServiceCategoriesStayProposals(t *testing.T) {
 	}
 	r3 := h.review("r3")
 	partAmt := usd(6_50)
-	h.ok(h.s.EditLine(t.Context(), "r3", LineEdit{ID: r3.Receipt.Lines[0].ID, Text: "Bread", Amount: &partAmt, CategoryID: "home"}))
+	h.ok(h.s.EditLine(t.Context(), "r3", LineEdit{ID: r3.Receipt.Lines[0].ID, Text: "Bread", Amount: partAmt, CategoryID: "home"}))
 	r3 = h.review("r3")
 	if r3.Receipt.Lines[0].CategoryID != "home" || r3.Receipt.Lines[0].ProposedCategoryID != "" {
 		t.Fatalf("after editing receipt part: %+v", r3.Receipt.Lines[0])

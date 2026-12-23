@@ -49,7 +49,7 @@ func (w *world) passesOn(t *testing.T) (asked *[]string, status *int) {
 			}
 			answers[id] = map[string]any{"choice": "Dining", "probabilities": map[string]float64{"Dining": sure}, "noul": sure}
 		}
-		_ = json.NewEncoder(out).Encode(map[string]any{"answers": answers, "usage": map[string]int{"input_tokens": 1000}})
+		_ = json.NewEncoder(out).Encode(map[string]any{"answers": answers, "usage": map[string]int{"input_tokens": 500}})
 	}))
 	t.Cleanup(server.Close)
 	w.Service.send.server = server.URL
@@ -77,12 +77,12 @@ func TestJevSortsTexts(t *testing.T) {
 		t.Errorf("the key was tested with %q", *asked)
 	}
 	terms := w.terms(t, r)
-	if terms.To != jevService || terms.Service != jevName || terms.Through != aidesk.Server || !terms.Standing || !terms.Priced || terms.AtMost <= 1000*42 || terms.Cost == nil || terms.Cost.Amount != 1 || terms.Blocked != "" {
+	if terms.To != jevService || terms.Service != jevName || terms.Through != aidesk.Server || !terms.Standing || !terms.Priced || terms.AtMost <= 500*42 || terms.Cost == nil || terms.Cost.Amount != 1 || terms.Blocked != "" {
 		t.Errorf("the terms are %+v", terms)
 	}
 	r.To = terms.To
 	got, err := w.Send(ctx, r)
-	if err != nil || !reflect.DeepEqual(got, aidesk.Reply{Picks: map[int]string{1: "Dining"}, Reached: true, Tokens: 1000, Cost: 42_000}) {
+	if err != nil || !reflect.DeepEqual(got, aidesk.Reply{Picks: map[int]string{1: "Dining"}, Reached: true, Tokens: 500, Cost: 21_000}) {
 		t.Errorf("got %+v, %v", got, err)
 	}
 	if len(w.sent) != 0 {

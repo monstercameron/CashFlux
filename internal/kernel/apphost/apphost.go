@@ -34,6 +34,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
 	"github.com/monstercameron/CashFlux/internal/kernel/investments"
 	"github.com/monstercameron/CashFlux/internal/kernel/loans"
+	"github.com/monstercameron/CashFlux/internal/kernel/menu"
 	"github.com/monstercameron/CashFlux/internal/kernel/networth"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/pages"
@@ -85,6 +86,7 @@ type Host struct {
 	Household   household.API
 	Investments investments.API
 	Loans       loans.API
+	Menu        menu.API
 	NetWorth    networth.API
 	// OldNetWorth serves the screen that the new page replaces, and goes away with it.
 	OldNetWorth   networth.OldAPI
@@ -182,6 +184,7 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		Household:     household.New(k, device, tell(options.Observers)),
 		Investments:   investments.New(k),
 		Loans:         loans.New(k),
+		Menu:          menu.New(k),
 		NetWorth:      networth.New(k),
 		OldNetWorth:   networth.NewOld(k),
 		Notifications: notifications.New(k),

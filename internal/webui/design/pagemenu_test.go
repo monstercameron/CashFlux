@@ -22,13 +22,13 @@ import (
 // pageMenu draws a menu of two groups. The page on the screen belongs to belongs.
 func pageMenu(t *testing.T, belongs string) *webuitest.Screen {
 	t.Helper()
-	entry := func(id, name string) widgets.NavItem {
-		return widgets.NavItem{ID: id, Label: kit.Lit(name), Href: "/" + id, Leading: design.IconHome.Draw}
+	entry := func(id, name string) design.MenuItem {
+		return design.MenuItem{NavItem: widgets.NavItem{ID: id, Label: kit.Lit(name), Href: "/" + id, Leading: design.IconHome.Draw}}
 	}
 	return draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
-		return design.PageMenu(ctx, design.PageMenuOpts{Label: kit.Lit("Pages"), Column: true, Belongs: rx.Const(belongs), Groups: rx.Const([]widgets.NavGroup{
-			{ID: "plan", Label: kit.Lit("Plan"), Items: []widgets.NavItem{entry("budgets", "Budgets"), entry("goals", "Goals")}},
-			{ID: "setup", Label: kit.Lit("Set up"), Items: []widgets.NavItem{entry("settings", "Settings"), entry("help", "Help")}},
+		return design.PageMenu(ctx, design.PageMenuOpts{Label: kit.Lit("Pages"), Column: true, Belongs: rx.Const(belongs), Groups: rx.Const([]design.MenuGroup{
+			{ID: "plan", Label: kit.Lit("Plan"), Items: []design.MenuItem{entry("budgets", "Budgets"), entry("goals", "Goals")}},
+			{ID: "setup", Label: kit.Lit("Set up"), Items: []design.MenuItem{entry("settings", "Settings"), entry("help", "Help")}},
 		})})
 	})
 }
@@ -114,19 +114,19 @@ func TestANarrowMenuHasEverySignWithItsName(t *testing.T) {
 
 func TestUnchangedGroupsDoNotRebuildMenuEntries(t *testing.T) {
 	draws := 0
-	makeGroups := func(customName, customHref string) []widgets.NavGroup {
+	makeGroups := func(customName, customHref string) []design.MenuGroup {
 		lead := func(ctx context.Context) h.Node {
 			draws++
 			return design.IconHome.Draw(ctx)
 		}
-		return []widgets.NavGroup{
-			{ID: "plan", Label: kit.Lit("Plan"), Items: []widgets.NavItem{
-				{ID: "budgets", Label: kit.Lit("Budgets"), Href: "/budgets", Leading: lead},
-				{ID: "own-1", Label: kit.Lit(customName), Href: customHref, Leading: lead},
+		return []design.MenuGroup{
+			{ID: "plan", Label: kit.Lit("Plan"), Items: []design.MenuItem{
+				{NavItem: widgets.NavItem{ID: "budgets", Label: kit.Lit("Budgets"), Href: "/budgets", Leading: lead}},
+				{NavItem: widgets.NavItem{ID: "own-1", Label: kit.Lit(customName), Href: customHref, Leading: lead}},
 			}},
 		}
 	}
-	groups := rx.NewEqual(makeGroups("Shop", "/p/shop"), func(_, _ []widgets.NavGroup) bool { return false })
+	groups := rx.NewEqual(makeGroups("Shop", "/p/shop"), func(_, _ []design.MenuGroup) bool { return false })
 	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
 		return design.PageMenu(ctx, design.PageMenuOpts{Label: kit.Lit("Pages"), Column: true, Groups: groups.Get})
 	})

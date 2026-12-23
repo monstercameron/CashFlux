@@ -69,7 +69,7 @@ const (
 func press(s *webuitest.Screen, where, name string) {
 	find := func() *testkit.TestEl {
 		for _, button := range s.QueryAll(where) {
-			if strings.Trim(button.Text(), "▾› ") == name {
+			if strings.Trim(button.Text(), "▾› \u00a0") == name {
 				return button
 			}
 		}

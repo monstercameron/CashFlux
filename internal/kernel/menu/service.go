@@ -300,7 +300,7 @@ func (d Draft) group(menu *stored, k known) (storedGroup, error) {
 			out.Entries = append(out.Entries, storedEntry{ID: entry.ID})
 			continue
 		}
-		next := storedEntry{ID: entry.ID, Name: strings.TrimSpace(entry.Name), Address: strings.TrimSpace(entry.Address)}
+		next := storedEntry{ID: entry.ID, Name: strings.TrimSpace(entry.Name), Address: whole(strings.TrimSpace(entry.Address))}
 		check(&problems, fmt.Sprintf("entries.%d.", i), next)
 		out.Entries = append(out.Entries, next)
 	}
@@ -326,6 +326,14 @@ func check(problems *kernel.Problems, field string, entry storedEntry) {
 	case entry.ID == "" || !leads(entry.Address):
 		problems.Add(field+"address", ProblemAddress)
 	}
+}
+
+// whole completes the name of a site as people type it, such as bank.com.
+func whole(address string) string {
+	if strings.HasPrefix(address, "/") || strings.ContainsAny(address, ": \\") || !strings.Contains(address, ".") {
+		return address
+	}
+	return "https://" + address
 }
 
 // leads reports whether an address is a path of the app or one of the web. Nothing else is let into a link: an

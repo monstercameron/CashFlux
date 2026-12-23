@@ -59,9 +59,6 @@ var (
 func SettingList(ctx context.Context, title kit.Text, settings ...Setting) h.Node {
 	return Panel(ctx, widgets.PanelOpts{Title: title, HeadingLevel: 3, Body: func(ctx context.Context) h.Node {
 		list := []h.Item{settingsStyle.Sheet()}
-		if title.Zero() {
-			list = append(list, h.Data("untitled", ""))
-		}
 		for _, s := range settings {
 			when := s.When
 			if when == nil {

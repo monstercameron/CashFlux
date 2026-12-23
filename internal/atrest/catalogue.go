@@ -123,6 +123,7 @@ var catalogue = []Entry{
 	{"nav-order", MayStayPlain, "Navigation order is presentation-only."},
 	{"nav-favorites", MayStayPlain, "Navigation favorites are low-sensitivity display state."},
 	{"nav-favorites-set", MayStayPlain, "Navigation favorites are low-sensitivity display state."},
+	{"nav-menu:", MustEncrypt, "Names and addresses somebody put into the menu can reveal banks and plans."},
 	{"hidden-modules", MayStayPlain, "Module visibility is presentation-only."},
 	{"hidden-widgets", MayStayPlain, "Widget visibility is presentation-only."},
 	{"budgets:density", MayStayPlain, "Budget density changes presentation without storing budget values."},

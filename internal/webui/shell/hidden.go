@@ -15,7 +15,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
-	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
@@ -36,9 +35,9 @@ func (c chosen) hides(id string) bool {
 }
 
 // shown leaves out the entries of hidden pages.
-func (c chosen) shown(groups []widgets.NavGroup) []widgets.NavGroup {
+func (c chosen) shown(groups []design.MenuGroup) []design.MenuGroup {
 	for i := range groups {
-		groups[i].Items = slices.DeleteFunc(groups[i].Items, func(item widgets.NavItem) bool { return c.hides(item.ID) })
+		groups[i].Items = slices.DeleteFunc(groups[i].Items, func(item design.MenuItem) bool { return c.hides(item.ID) })
 	}
 	return groups
 }
@@ -46,9 +45,9 @@ func (c chosen) shown(groups []widgets.NavGroup) []widgets.NavGroup {
 // pageAt returns the id of the page of the menu that an address belongs to, or nothing.
 func pageAt(path string) string {
 	for _, group := range groups {
-		for _, d := range group.items {
-			if path == d.path || d.path != "/" && strings.HasPrefix(path, d.path+"/") {
-				return d.id
+		for _, d := range group.Pages {
+			if path == d.Path || d.Path != "/" && strings.HasPrefix(path, d.Path+"/") {
+				return d.ID
 			}
 		}
 	}

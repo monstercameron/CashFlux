@@ -107,7 +107,8 @@ type Draft struct {
 	Entries []DraftEntry
 }
 
-// DraftEntry is a page by its ID alone, or a typed address with an ID from kernel.NewID.
+// DraftEntry is a page by its ID alone, or a typed address with an ID from kernel.NewID. An address
+// such as bank.com gets https:// before it.
 type DraftEntry struct{ ID, Name, Address string }
 
 // The reasons a menu cannot be so.

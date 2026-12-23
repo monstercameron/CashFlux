@@ -95,8 +95,6 @@ func layout() []css.GlobalRule {
 		css.Global(css.LayerWhen, `:is(a, button)[data-icon="true"] svg`, css.Decls("display: block")),
 		css.Global(css.LayerWhen, rail+" button [data-area]", css.Decls("color: var(--menu-quiet, "+areaInk+")")),
 		css.Global(css.LayerWhen, rail+" li > div > span", css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); inline-size: 100%")),
-		// In a drawer it opens with the current page in sight, and at its top when the page is there anyway.
-		css.Global(css.LayerWhen, rail+`[data-column="false"] [aria-current="page"]`, css.RawDecl("scroll-margin-block-start", "40vh"), css.RawDecl("scroll-initial-target", "nearest")),
 
 		// What scrolls in a drawer cuts off the ring around a button at its edge
 		// until Widgets v0.21 (monstercameron/GoWebFrameWidgets#272). It gets room for it, and what is in it stays where it is.
