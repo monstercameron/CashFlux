@@ -5,12 +5,19 @@
 package screens
 
 import (
+	"context"
+	"errors"
+	"slices"
 	"strings"
+	"time"
 
+	"github.com/monstercameron/CashFlux/internal/accountpicker"
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/id"
-	"github.com/monstercameron/CashFlux/internal/rules"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	rulekernel "github.com/monstercameron/CashFlux/internal/kernel/rules"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/textutil"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -20,563 +27,460 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
-// categorySelectOptions builds a kind-filtered category list with full paths.
-func categorySelectOptionsForRule(cats []domain.Category, selected string, conds []rules.RuleCondition) []uiw.SelectOption {
-	opts := []uiw.SelectOption{{Value: "", Label: uistate.T("rules.chooseCategory")}}
-	flow := ruleConditionFlow(conds)
-	switch flow {
-	case "inflow":
-		for _, c := range categoryOptions(cats, domain.KindIncome) {
-			opts = append(opts, uiw.SelectOption{Value: c.ID, Label: c.Path})
-		}
-		return opts
-	case "outflow":
-		for _, c := range categoryOptions(cats, domain.KindExpense) {
-			opts = append(opts, uiw.SelectOption{Value: c.ID, Label: c.Path})
-		}
-		return opts
-	}
-	// When no direction condition restricts the rule, expose both Expense and
-	// Income categories so users can always create income rules (#187).
-	for _, c := range categoryOptions(cats, domain.KindExpense) {
-		opts = append(opts, uiw.SelectOption{Value: c.ID, Label: c.Path})
-	}
-	for _, c := range categoryOptions(cats, domain.KindIncome) {
-		opts = append(opts, uiw.SelectOption{Value: c.ID, Label: "Income: " + c.Path})
-	}
-	return opts
-}
-
-func ruleConditionFlow(conds []rules.RuleCondition) string {
-	for _, c := range conds {
-		if c.Field == rules.ConditionFieldFlow && c.Op == rules.ConditionOpEquals {
-			v := strings.ToLower(strings.TrimSpace(c.Value))
-			if v == "inflow" || v == "outflow" {
-				return v
-			}
-		}
-	}
-	return ""
-}
-
-func categorySelectOptions(cats []domain.Category, selected string) []uiw.SelectOption {
-	return categorySelectOptionsForRule(cats, selected, nil)
-}
-
-func ruleCategoryKind(cats []domain.Category, selected string) domain.CategoryKind {
-	for _, c := range cats {
-		if c.ID == selected {
-			return c.Kind
-		}
-	}
-	return domain.KindExpense
-}
-
-func ruleCategoryKindForConds(cats []domain.Category, selected string, conds []rules.RuleCondition) domain.CategoryKind {
-	if selected != "" {
-		return ruleCategoryKind(cats, selected)
-	}
-	if ruleConditionFlow(conds) == "inflow" {
-		return domain.KindIncome
-	}
-	return domain.KindExpense
-}
-
-// RuleAddFormProps configures the RuleAddForm component.
+// RuleAddFormProps configures the form for a new rule.
 type RuleAddFormProps struct {
-	// OnDone is called after a successful add so the caller (e.g. AddHost) can
-	// close the modal. On a validation error the form stays open and OnDone is
-	// not called.
+	// OnDone is called after the rule was added. On a problem the form stays open.
 	OnDone func()
-	// MatchInputID, when set, lands as the match input's element id so a page
-	// affordance can focus the form (only ONE instance may set it — a static id
-	// on both the inline form and the AddHost modal produced duplicate ids, C107).
+	// MatchInputID is the element id of the match field, so that something on the page can focus
+	// it. Only one form at a time may have it (C107).
 	MatchInputID string
-	// InlineSubmit renders an in-form "Add rule" submit button and DROPS the
-	// shared form id. The inline /rules quick-add had neither a submit button
-	// nor Enter affordance users could find — the header "+ Add rule" only
-	// focuses the form — so a filled form went nowhere (QA M2). It also
-	// duplicated id="rule-add-form" with the AddHost modal instance, letting the
-	// modal's footer Save submit the wrong (empty, inline) form.
+	// InlineSubmit gives the form its own submit button and leaves out the shared form id, which
+	// belongs to the one in the modal (QA M2).
 	InlineSubmit bool
 }
 
-// condSlotOpts returns the field dropdown options for a structured condition slot.
-func condSlotFieldOpts() []uiw.SelectOption {
-	return []uiw.SelectOption{
-		{Value: "", Label: uistate.T("rulecond.fieldPlaceholder")},
-		{Value: string(rules.ConditionFieldPayee), Label: uistate.T("rulecond.field.payee")},
-		{Value: string(rules.ConditionFieldDescription), Label: uistate.T("rulecond.field.description")},
-		{Value: string(rules.ConditionFieldAmount), Label: uistate.T("rulecond.field.amount")},
-		{Value: string(rules.ConditionFieldLegacySignedAmount), Label: uistate.T("tc4n5.rule.signedAmount")},
-		{Value: string(rules.ConditionFieldFlow), Label: uistate.T("tc4n5.rule.flow")},
-		{Value: string(rules.ConditionFieldAccount), Label: uistate.T("rulecond.field.account")},
-		{Value: string(rules.ConditionFieldDate), Label: uistate.T("rulecond.field.date")},
-	}
-}
-
-// condSlotOpOpts returns operator options appropriate for the chosen field.
-func condSlotOpOpts(field string) []uiw.SelectOption {
-	switch rules.ConditionField(field) {
-	case rules.ConditionFieldPayee, rules.ConditionFieldDescription:
-		return []uiw.SelectOption{
-			{Value: string(rules.ConditionOpContains), Label: uistate.T("rulecond.op.contains")},
-			{Value: string(rules.ConditionOpEquals), Label: uistate.T("rulecond.op.equals")},
-		}
-	case rules.ConditionFieldAmount, rules.ConditionFieldLegacySignedAmount:
-		return []uiw.SelectOption{
-			{Value: string(rules.ConditionOpGt), Label: uistate.T("rulecond.op.gt")},
-			{Value: string(rules.ConditionOpGte), Label: uistate.T("rulecond.op.gte")},
-			{Value: string(rules.ConditionOpLt), Label: uistate.T("rulecond.op.lt")},
-			{Value: string(rules.ConditionOpLte), Label: uistate.T("rulecond.op.lte")},
-			{Value: string(rules.ConditionOpEq), Label: uistate.T("rulecond.op.eq")},
-			{Value: string(rules.ConditionOpNeq), Label: uistate.T("rulecond.op.neq")},
-		}
-	case rules.ConditionFieldFlow:
-		return []uiw.SelectOption{{Value: string(rules.ConditionOpEquals), Label: uistate.T("rulecond.op.equals")}}
-	case rules.ConditionFieldAccount:
-		return []uiw.SelectOption{
-			{Value: string(rules.ConditionOpIs), Label: uistate.T("rulecond.op.is")},
-			{Value: string(rules.ConditionOpIsNot), Label: uistate.T("rulecond.op.is-not")},
-		}
-	case rules.ConditionFieldDate:
-		return []uiw.SelectOption{
-			{Value: string(rules.ConditionOpInMonth), Label: uistate.T("rulecond.op.in-month")},
-			{Value: string(rules.ConditionOpOn), Label: uistate.T("rulecond.op.on")},
-			{Value: string(rules.ConditionOpBefore), Label: uistate.T("rulecond.op.before")},
-			{Value: string(rules.ConditionOpAfter), Label: uistate.T("rulecond.op.after")},
-		}
-	default:
-		return []uiw.SelectOption{{Value: "", Label: "—"}}
-	}
-}
-
-// condValueHint returns a short input placeholder for the chosen field.
-func condValueHint(field string) string {
-	switch rules.ConditionField(field) {
-	case rules.ConditionFieldAmount, rules.ConditionFieldLegacySignedAmount:
-		return uistate.T("rulecond.amountHint")
-	case rules.ConditionFieldFlow:
-		return uistate.T("tc4n5.rule.flowHint")
-	case rules.ConditionFieldDate:
-		return uistate.T("rulecond.dateHint")
-	case rules.ConditionFieldAccount:
-		return "Account ID"
-	default:
-		return "Value"
-	}
-}
-
-// RuleAddForm is the standalone add-a-rule form. It owns all its state and
-// handlers. On success it calls props.OnDone; on error it shows an inline
-// message and stays open. Extracted from Rules() for use in the AddHost modal.
+// RuleAddForm is the form for a new rule, on the Rules page and in the add modal.
 func RuleAddForm(props RuleAddFormProps) ui.Node {
 	return ui.CreateElement(ruleAddForm, props)
 }
 
 func ruleAddForm(props RuleAddFormProps) ui.Node {
-	app := appstate.Default
-	if app == nil {
-		return P(css.Class("empty"), uistate.T("common.notReady"))
-	}
-
-	// C622: SEED the prefill, don't assign it from a mount effect.
-	//
-	// "Create rule from this transaction" wrote a draft and navigated here, and the
-	// form still opened blank — turning a one-click correction back into manual
-	// re-entry. The draft was being consumed in a UseEffect whose state writes
-	// happen after the first paint, so the fields the user is looking at were
-	// rendered from the empty initial values. Reading the draft HERE, as UseState's
-	// initial value, means the very first render already carries the transaction's
-	// payee and category. The effect below still clears the draft, which is a
-	// bookkeeping write nobody has to see.
-	draft := uistate.UseRuleDraft()
-	seedMatch, seedCategory := "", ""
-	if d := draft.Get(); d != nil {
-		seedMatch, seedCategory = d.Match, d.CategoryID
-	}
-	match := ui.UseState(seedMatch)
-	categoryID := ui.UseState(seedCategory)
-	pickerOpen := ui.UseState(false)
-	tags := ui.UseState("")
-	billAcct := ui.UseState("")
-	// C373: the three actions the benchmark audit found missing. All three are
-	// apply-once — a rule fills a gap, it never reverses an explicit choice — so
-	// the form offers "assign to", "mark reviewed" and "exclude from reports"
-	// with no way to express the reverse, which would be a different feature.
-	memberID := ui.UseState("")
-	reviewedS := ui.UseState(false)
-	onReviewed := ui.UseEvent(func(e ui.Event) { reviewedS.Set(e.IsChecked()) })
-	excludeS := ui.UseState(false)
-	onExclude := ui.UseEvent(func(e ui.Event) { excludeS.Set(e.IsChecked()) })
-	errMsg := ui.UseState("")
-	// Retroactive choice at creation: saving alone applies to FUTURE activity
-	// only; ticking this also backfills the rule onto what it already matches
-	// (precedence-honouring ApplyOneRule).
-	applyExistingS := ui.UseState(false)
-	onApplyExisting := ui.UseEvent(func(e ui.Event) { applyExistingS.Set(e.IsChecked()) })
-
-	// C105: 3 bounded fixed condition slots — each gets stable hook positions.
-	// Slot 1.
-	cond1Enabled := ui.UseState(false)
-	cond1Field := ui.UseState("")
-	cond1Op := ui.UseState("")
-	cond1Value := ui.UseState("")
-	// Slot 2.
-	cond2Enabled := ui.UseState(false)
-	cond2Field := ui.UseState("")
-	cond2Op := ui.UseState("")
-	cond2Value := ui.UseState("")
-	// Slot 3.
-	cond3Enabled := ui.UseState(false)
-	cond3Field := ui.UseState("")
-	cond3Op := ui.UseState("")
-	cond3Value := ui.UseState("")
-
-	// Consume any pending "Always categorize like this" prefill once on mount:
-	// seed match/category from the draft set by the transaction row, then clear
-	// it so a later blank visit starts empty. The atom is captured by the dialog
-	// host (dialoghost.go); reading it here is a stable hook position.
-	// The seed above already rendered the draft into the fields; this only retires
-	// it, so a later blank visit to /rules starts empty.
+	// "Always categorize like this" on a transaction leaves its merchant and category here. They
+	// have to be in the fields on the first render (C622); after that a blank visit starts empty.
+	pending := uistate.UseRuleDraft()
 	ui.UseEffect(func() func() {
-		if draft.Get() != nil {
+		if pending.Get() != nil {
 			uistate.ClearRuleDraft()
 		}
 		return nil
 	}, "rule-draft-consume")
-
-	onMatch := ui.UseEvent(func(v string) { match.Set(v) })
-	// onCategory hook slot kept for stable hook ordering; SelectInput owns the event.
-	ui.UseEvent(func(e ui.Event) { categoryID.Set(e.GetValue()) })
-	onNewCategory := ui.UseEvent(func() { pickerOpen.Set(true) })
-	onTags := ui.UseEvent(func(v string) { tags.Set(v) })
-
-	// Slot 1 handlers — stable hook positions, not in a loop.
-	onCond1Enable := ui.UseEvent(func(e ui.Event) { cond1Enabled.Set(e.IsChecked()) })
-	onCond1Value := ui.UseEvent(func(v string) { cond1Value.Set(v) })
-	// Slot 2 handlers.
-	onCond2Enable := ui.UseEvent(func(e ui.Event) { cond2Enabled.Set(e.IsChecked()) })
-	onCond2Value := ui.UseEvent(func(v string) { cond2Value.Set(v) })
-	// Slot 3 handlers.
-	onCond3Enable := ui.UseEvent(func(e ui.Event) { cond3Enabled.Set(e.IsChecked()) })
-	onCond3Value := ui.UseEvent(func(v string) { cond3Value.Set(v) })
-
-	cats := app.Categories()
-
-	// Full transaction contexts (transfers excluded, mirroring the engine at
-	// entry/import) so the live authoring preview evaluates structured
-	// conditions exactly like FirstMatchFull will.
-	ctxs := ruleTxnCtxs(app)
-
-	// collectConditions gathers the enabled condition slots into a []RuleCondition.
-	collectConditions := func() []rules.RuleCondition {
-		var conds []rules.RuleCondition
-		slots := [3]struct {
-			enabled bool
-			field   string
-			op      string
-			value   string
-		}{
-			{cond1Enabled.Get(), cond1Field.Get(), cond1Op.Get(), cond1Value.Get()},
-			{cond2Enabled.Get(), cond2Field.Get(), cond2Op.Get(), cond2Value.Get()},
-			{cond3Enabled.Get(), cond3Field.Get(), cond3Op.Get(), cond3Value.Get()},
-		}
-		for _, s := range slots {
-			if !s.enabled || s.field == "" {
-				continue
-			}
-			op := s.op
-			if op == "" {
-				op = string(rules.DefaultOpForField(rules.ConditionField(s.field)))
-			}
-			if op == "" {
-				continue
-			}
-			conds = append(conds, rules.RuleCondition{
-				Field: rules.ConditionField(s.field),
-				Op:    rules.ConditionOp(op),
-				Value: strings.TrimSpace(s.value),
-			})
-		}
-		return rules.MergeMatchWithConditions(match.Get(), conds)
+	var seed rulekernel.Seed
+	if d := pending.Get(); d != nil {
+		seed.Text, seed.CategoryID = d.Match, d.CategoryID
 	}
+	return ruleFormFor(seed, ruleFormProps{
+		TestID: "rule-add", TextID: props.MatchInputID, InlineSubmit: props.InlineSubmit, OnDone: props.OnDone,
+	})
+}
 
-	add := ui.UseEvent(Prevent(func() {
-		conds := collectConditions()
-		hasAction := categoryID.Get() != "" || billAcct.Get() != "" || strings.TrimSpace(tags.Get()) != "" ||
-			memberID.Get() != "" || reviewedS.Get() || excludeS.Get()
-		if errKey := validateRuleInput(match.Get(), len(conds) > 0, hasAction); errKey != "" {
-			errMsg.Set(uistate.T(errKey))
+// RuleEditFormProps configures the form for a saved rule.
+type RuleEditFormProps struct {
+	RuleID string
+	OnDone func()
+}
+
+// RuleEditForm is the form for a saved rule.
+func RuleEditForm(props RuleEditFormProps) ui.Node {
+	textID := "rule-edit-" + props.RuleID
+	ui.UseEffect(func() func() {
+		focusByID(textID)
+		return nil
+	}, true)
+	return ruleFormFor(rulekernel.Seed{RuleID: props.RuleID}, ruleFormProps{TestID: "rule-edit", TextID: textID, OnDone: props.OnDone})
+}
+
+func ruleFormFor(seed rulekernel.Seed, props ruleFormProps) ui.Node {
+	_ = uistate.UseDataRevision().Get()
+	problem := withRules(func(ctx context.Context, api rulekernel.API) (err error) {
+		props.Form, err = api.Form(ctx, seed)
+		return err
+	})
+	if problem != "" {
+		return P(css.Class("empty"), problem)
+	}
+	return ui.CreateElement(ruleForm, props)
+}
+
+type ruleFormProps struct {
+	Form           rulekernel.Form
+	TestID, TextID string
+	InlineSubmit   bool
+	OnDone         func()
+}
+
+// ruleFields is the form as it stands, with what is typed kept as text.
+type ruleFields struct {
+	Draft             rulekernel.Draft
+	From, To, Tags    string
+	FirstDay, LastDay string
+}
+
+func newRuleFields(d rulekernel.Draft) ruleFields {
+	if d.ID == "" {
+		d.ID = kernel.NewID()
+	}
+	amount := func(m *money.Money) string {
+		if m == nil {
+			return ""
+		}
+		return money.FormatMinor(m.Amount, currency.Decimals(m.Currency))
+	}
+	day := func(t time.Time) string {
+		if t.IsZero() {
+			return ""
+		}
+		return t.Format(time.DateOnly)
+	}
+	return ruleFields{Draft: d, From: amount(d.From), To: amount(d.To), Tags: strings.Join(d.Tags, ", "),
+		FirstDay: day(d.FirstDay), LastDay: day(d.LastDay)}
+}
+
+// draft reads what is typed. What the kernel has to say about it, the kernel says.
+func (f ruleFields) draft() (rulekernel.Draft, error) {
+	d := f.Draft
+	d.Tags = textutil.CommaFields(f.Tags)
+	for _, amount := range []struct {
+		text string
+		into **money.Money
+	}{{f.From, &d.From}, {f.To, &d.To}} {
+		value, err := ruleAmount(amount.text, d.Currency, currency.Decimals(d.Currency))
+		if err != nil {
+			return d, errors.New(uistate.T("rules.amountUnreadable"))
+		}
+		*amount.into = value
+	}
+	for _, day := range []struct {
+		text string
+		into *time.Time
+	}{{f.FirstDay, &d.FirstDay}, {f.LastDay, &d.LastDay}} {
+		*day.into = time.Time{}
+		if day.text == "" {
+			continue
+		}
+		value, err := time.Parse(time.DateOnly, day.text)
+		if err != nil {
+			return d, errors.New(uistate.T("rules.dayUnreadable"))
+		}
+		*day.into = value
+	}
+	return d, nil
+}
+
+// ruleFormState is what the parts of the form share.
+type ruleFormState struct {
+	props  ruleFormProps
+	fields ui.State[ruleFields]
+}
+
+func (s ruleFormState) edit(change func(*ruleFields)) {
+	s.fields.Update(func(f ruleFields) ruleFields {
+		change(&f)
+		return f
+	})
+}
+
+// text returns the handler of one text field.
+func (s ruleFormState) text(field func(*ruleFields) *string) ui.Handler {
+	return ui.UseEvent(func(v string) { s.edit(func(f *ruleFields) { *field(f) = v }) })
+}
+
+// tick returns the handler of one checkbox.
+func (s ruleFormState) tick(set func(*ruleFields, bool)) ui.Handler {
+	return ui.UseEvent(func(e ui.Event) {
+		on := e.IsChecked()
+		s.edit(func(f *ruleFields) { set(f, on) })
+	})
+}
+
+func ruleForm(props ruleFormProps) ui.Node {
+	s := ruleFormState{props: props, fields: ui.UseState(newRuleFields(props.Form.Draft))}
+	problemS := ui.UseState("")
+	pickerOpen := ui.UseState(false)
+	onNewCategory := ui.UseEvent(func() { pickerOpen.Set(true) })
+	isNew := props.Form.Draft.ID == ""
+
+	submit := ui.UseEvent(Prevent(func() {
+		problem := saveRule(s.fields.Get(), isNew)
+		problemS.Set(problem)
+		if problem != "" {
 			return
 		}
-		r := rules.Rule{
-			ID:                    id.New(),
-			Match:                 strings.TrimSpace(match.Get()),
-			SetCategoryID:         categoryID.Get(),
-			SetTags:               textutil.CommaFields(tags.Get()),
-			SetBillAccountID:      billAcct.Get(),
-			SetMemberID:           memberID.Get(),
-			SetReviewed:           reviewedS.Get(),
-			SetExcludeFromReports: excludeS.Get(),
-			Conditions:            conds,
-			// New rules append to the END of the first-match-wins chain: with the
-			// zero Order they tie with existing rules and the store's ID tie-break
-			// silently jumped them to the TOP of precedence.
-			Order: app.NextRuleOrder(),
+		if isNew {
+			s.fields.Set(newRuleFields(rulekernel.Draft{Currency: props.Form.Draft.Currency}))
 		}
-		if err := app.PutRule(r); err != nil {
-			errMsg.Set(err.Error())
-			return
-		}
-		// The retroactive half of the choice: backfill this one rule now.
-		if applyExistingS.Get() {
-			if n, aerr := app.ApplyOneRule(r.ID); aerr != nil {
-				uistate.PostNotice(aerr.Error(), true)
-			} else if n > 0 {
-				uistate.BumpDataRevision()
-				uistate.PostUndoable(uistate.T("rules.retroApplied", plural(n, "transaction")))
-			}
-		}
-		applyExistingS.Set(false)
-		// Reset all fields.
-		match.Set("")
-		categoryID.Set("")
-		tags.Set("")
-		billAcct.Set("")
-		memberID.Set("")
-		reviewedS.Set(false)
-		excludeS.Set(false)
-		cond1Enabled.Set(false)
-		cond1Field.Set("")
-		cond1Op.Set("")
-		cond1Value.Set("")
-		cond2Enabled.Set(false)
-		cond2Field.Set("")
-		cond2Op.Set("")
-		cond2Value.Set("")
-		cond3Enabled.Set(false)
-		cond3Field.Set("")
-		cond3Op.Set("")
-		cond3Value.Set("")
-		errMsg.Set("")
 		if props.OnDone != nil {
 			props.OnDone()
 		}
 	}))
+	limits := s.limitFields()
+	actions := s.actionFields(TxnNewCategoryAction(props.TestID+"-new-category", pickerOpen.Get(), onNewCategory), problemS.Get())
+	onPast := s.tick(func(f *ruleFields, on bool) {
+		f.Draft.Past = rulekernel.Leave
+		if on {
+			f.Draft.Past = rulekernel.Change
+		}
+	})
 
-	activeConds := collectConditions()
-	catOpts := categorySelectOptionsForRule(cats, categoryID.Get(), activeConds)
-	kind := ruleCategoryKindForConds(cats, categoryID.Get(), activeConds)
-	pickerNode := Fragment()
+	picker := Fragment()
 	if pickerOpen.Get() {
-		pickerNode = ui.CreateElement(CategoryPicker, CategoryPickerProps{
-			Kind: kind, Selected: categoryID.Get(),
-			OnPick:  func(catID string) { categoryID.Set(catID); pickerOpen.Set(false) },
+		picker = ui.CreateElement(CategoryPicker, CategoryPickerProps{
+			Kind: ruleCategoryKind(s.fields.Get().Draft, props.Form.Categories), Selected: s.fields.Get().Draft.Category,
+			OnPick: func(id string) {
+				s.edit(func(f *ruleFields) { f.Draft.Category = id })
+				pickerOpen.Set(false)
+			},
 			OnClose: func() { pickerOpen.Set(false) },
 		})
 	}
-
-	// Only the AddHost modal instance carries the shared form id (its FlipPanel
-	// footer Save submits by id); the inline instance owns its submit button, so
-	// the id would be a duplicate (C107 / QA M2).
-	formArgs := []any{css.Class("form-grid"), Attr("data-testid", "rule-add-form"), OnSubmit(add)}
+	args := []any{css.Class("form-grid"), Attr("data-testid", props.TestID+"-form"), OnSubmit(submit)}
 	if !props.InlineSubmit {
-		formArgs = append(formArgs, Attr("id", "rule-add-form"))
+		args = append(args, Attr("id", props.TestID+"-form"))
 	}
-	formArgs = append(formArgs,
-		// No static id (C107): RuleAddForm renders both inline on /rules and inside the
-		// AddHost modal, so a hardcoded id="rule-add" produced a duplicate id when the
-		// modal opened over the screen. Nothing references the id (the aria-label is the
-		// accessible name, data-testid is the test hook), so it's dropped.
-		// C109: Match wrapped in FormField for a visible label (previously aria-label-only).
-		// Order is trigger-first (Match → Category → Tags): "when payee contains X, assign Y".
-		uiw.FormField(uistate.T("rules.matchFieldLabel"),
-			func() ui.Node {
-				args := []any{css.Class("field"), Type("text"), Placeholder(uistate.T("rules.matchPlaceholder")), OnInput(onMatch)}
-				if props.MatchInputID != "" {
-					args = append(args, Attr("id", props.MatchInputID))
-				}
-				args = append(args, errAttrs("rule-err", errMsg.Get())...)
-				return Input(append(args, uiw.FieldValue(match.Get()))...)
-			}(),
-		),
-		uiw.FormField(uistate.T("rules.categoryFieldLabel"),
-			Div(css.Class("txn-cat-row"),
-				uiw.SelectInput(uiw.SelectInputProps{
-					Options:   catOpts,
-					Selected:  categoryID.Get(),
-					OnChange:  func(v string) { categoryID.Set(v) },
-					AriaLabel: uistate.T("rules.categoryFieldLabel"),
-					TestID:    "rule-add-category-select",
-				}),
-				TxnNewCategoryAction("rule-add-new-category", pickerOpen.Get(), onNewCategory),
-			)),
-		uiw.FormField(uistate.T("rules.tagsFieldLabel"),
-			Input(css.Class("field"), Type("text"), Placeholder(uistate.T("rules.tagsPlaceholder")), OnInput(onTags), uiw.FieldValue(tags.Get())),
-		),
-		uiw.FormField(uistate.T("rules.billAccountFieldLabel"),
-			ruleBillAccountPicker(app, "rule-add-billacct", billAcct.Get(), "rule-add-billacct-select", func(id string) { billAcct.Set(id) })),
-		// C373: assign to a member, mark reviewed, exclude from reports. Each is
-		// apply-once — the form offers no way to express the reverse, because a
-		// standing instruction that un-assigns or un-reviews would be undoing a
-		// person's explicit choice on a schedule.
-		uiw.FormField(uistate.T("rules.memberFieldLabel"),
-			uiw.SelectInput(uiw.SelectInputProps{
-				Options:   ruleMemberOptions(app),
-				Selected:  memberID.Get(),
-				OnChange:  func(v string) { memberID.Set(v) },
-				AriaLabel: uistate.T("rules.memberFieldLabel"),
-				TestID:    "rule-add-member-select",
-			})),
-		Label(css.Class("cond-slot-header", "fg-span"),
-			Input(css.Class("cf-check"), Type("checkbox"), Attr("data-testid", "rule-add-reviewed"),
-				Checked(reviewedS.Get()), OnChange(onReviewed)),
-			Span(uistate.T("rules.reviewedFieldLabel"))),
-		Label(css.Class("cond-slot-header", "fg-span"),
-			Input(css.Class("cf-check"), Type("checkbox"), Attr("data-testid", "rule-add-exclude"),
-				Checked(excludeS.Get()), OnChange(onExclude)),
-			Span(uistate.T("rules.excludeFieldLabel"))),
-
-		// C105: Up to 3 bounded condition slots. Each slot's On* handlers are
-		// registered at stable hook positions above, not inside a loop.
-		// fg-span: block-level rows span the full form-grid width — without it the
-		// auto-fit grid squeezed the fieldset/label/submit into single ~150px
-		// columns beside the fields on the wide /rules quick-add (task #1).
-		Fieldset(css.Class("cond-slots", "fg-span"),
-			Legend(uistate.T("rulecond.sectionLabel")),
-			P(css.Class("muted"), uistate.T("rulecond.overridesHint")),
-			condSlotRow(
-				uistate.T("rulecond.slot1"),
-				cond1Enabled.Get(), onCond1Enable,
-				cond1Field.Get(), func(v string) { cond1Field.Set(v); cond1Op.Set(string(rules.DefaultOpForField(rules.ConditionField(v)))) },
-				cond1Op.Get(), func(v string) { cond1Op.Set(v) },
-				cond1Value.Get(), onCond1Value, func(v string) { cond1Value.Set(v) },
-			),
-			condSlotRow(
-				uistate.T("rulecond.slot2"),
-				cond2Enabled.Get(), onCond2Enable,
-				cond2Field.Get(), func(v string) { cond2Field.Set(v); cond2Op.Set(string(rules.DefaultOpForField(rules.ConditionField(v)))) },
-				cond2Op.Get(), func(v string) { cond2Op.Set(v) },
-				cond2Value.Get(), onCond2Value, func(v string) { cond2Value.Set(v) },
-			),
-			condSlotRow(
-				uistate.T("rulecond.slot3"),
-				cond3Enabled.Get(), onCond3Enable,
-				cond3Field.Get(), func(v string) { cond3Field.Set(v); cond3Op.Set(string(rules.DefaultOpForField(rules.ConditionField(v)))) },
-				cond3Op.Get(), func(v string) { cond3Op.Set(v) },
-				cond3Value.Get(), onCond3Value, func(v string) { cond3Value.Set(v) },
-			),
-		),
-
-		// Live preview: evaluate the draft exactly as the engine will (conditions
-		// override the phrase when set), so an amount rule can't read "Matches 0".
-		func() ui.Node {
-			liveMatch := strings.TrimSpace(match.Get())
-			liveConds := collectConditions()
-			if (liveMatch == "" && len(liveConds) == 0) || len(ctxs) == 0 {
-				return Fragment()
-			}
-			liveCount, liveSamples := rules.Rule{Match: liveMatch, Conditions: liveConds}.SampleMatchingMerchants(ctxs, 3)
-			previewText := uistate.T("rules.matchCountMeta", plural(liveCount, "transaction"))
-			if len(liveSamples) > 0 {
-				previewText += " (" + strings.Join(liveSamples, ", ") + ")"
-			}
-			return P(css.Class("muted", "fg-span"), Attr("role", "status"), previewText)
-		}(),
-		// Retroactive vs future-only: saving alone is future-only; this opt-in
-		// also backfills the new rule onto its existing matches.
+	args = append(args, actions, limits, ruleTrialNote(s.fields.Get()),
+		// Saving alone is for transactions to come; this also goes over the saved ones.
 		Label(css.Class("fg-span", tw.Flex, tw.ItemsCenter, tw.Gap2), Style(map[string]string{"cursor": "pointer"}),
-			Input(append([]any{css.Class("cf-check"), Type("checkbox"), Attr("data-testid", "rule-add-apply-existing"),
-				OnChange(onApplyExisting)}, checkedAttr(applyExistingS.Get())...)...),
+			Input(css.Class("cf-check"), Type("checkbox"), Attr("data-testid", props.TestID+"-apply-existing"),
+				OnChange(onPast), Checked(s.fields.Get().Draft.Past != rulekernel.Leave)),
 			Div(css.Class("row-main"),
 				Span(uistate.T("rules.applyExistingOpt")),
 				Span(css.Class("row-meta", tw.TextDim), uistate.T("rules.applyExistingOptHint")))),
-		Div(css.Class("fg-span"), errText("rule-err", errMsg.Get())),
-		// The inline quick-add's own primary action (QA M2) — the modal instance
-		// gets its submit from the FlipPanel footer instead.
-		If(props.InlineSubmit,
-			Div(css.Class("fg-span"), Button(css.Class("btn btn-primary"), Type("submit"), Attr("data-testid", "rule-add-submit"),
-				uistate.T("rules.addRule")))),
+		Div(css.Class("fg-span"), errText(props.TestID+"-err", problemS.Get())),
+		If(props.InlineSubmit, Div(css.Class("fg-span"), Button(css.Class("btn btn-primary"), Type("submit"),
+			Attr("data-testid", props.TestID+"-submit"), uistate.T("rules.addRule")))),
 	)
-	return Fragment(Form(formArgs...), pickerNode)
+	return Fragment(Form(args...), picker)
 }
 
-// ruleTxnCtxs projects the household's non-transfer transactions into the
-// rules engine's full-context form — shared by the authoring preview, the row
-// weight counts, and the coverage hero so they can never disagree with the
-// engine's own matching.
-func ruleTxnCtxs(app *appstate.App) []rules.TxnCtx {
-	txns := app.Transactions()
-	resolver := app.PayeeResolver()
-	ctxs := make([]rules.TxnCtx, 0, len(txns))
-	for _, t := range txns {
-		if t.IsTransfer() {
-			continue
-		}
-		ctxs = append(ctxs, rules.TxnCtx{
-			Payee:        t.Payee,
-			DisplayPayee: resolver.Resolve(t.Payee),
-			Desc:         t.Desc,
-			AmountMinor:  t.Amount.Amount,
-			AccountID:    t.AccountID,
-			Date:         rules.NewTxnDate(t.Date),
-		})
+// saveRule adds or changes a rule and says so, with a way back. It returns what is wrong, or "".
+func saveRule(fields ruleFields, isNew bool) string {
+	draft, err := fields.draft()
+	if err != nil {
+		return err.Error()
 	}
-	return ctxs
+	var receipt kernel.Receipt
+	changes := 0
+	problem := withRules(func(ctx context.Context, api rulekernel.API) (err error) {
+		if draft.Past != rulekernel.Leave {
+			trial, err := api.Try(ctx, draft)
+			if err != nil {
+				return err
+			}
+			changes = trial.Past.Changes
+		}
+		if isNew {
+			receipt, err = api.Add(ctx, draft)
+		} else {
+			receipt, err = api.Edit(ctx, draft)
+		}
+		return err
+	})
+	if problem != "" {
+		return problem
+	}
+	text := uistate.T("rules.saved")
+	switch {
+	case changes > 0:
+		text = uistate.T("rules.retroApplied", plural(changes, "transaction"))
+	case isNew:
+		text = uistate.T("rules.added")
+	}
+	uistate.PostKernelUndo(text, receipt)
+	return ""
 }
 
-// condSlotRow renders one bounded condition row (checkbox header + field/op/
-// value editors). Shared by the add form and the rule edit modal. All event
-// handlers must have been registered with UseEvent at stable hook positions by
-// the CALLER — this helper registers no hooks. onField/onOp are plain funcs
-// because SelectInput.OnChange accepts func(string) directly.
-func condSlotRow(
-	label string,
-	enabled bool, onEnable ui.Handler,
-	field string, onField func(string),
-	op string, onOp func(string),
-	value string, onValue ui.Handler,
-	onValueChange func(string),
-) ui.Node {
-	opOpts := condSlotOpOpts(field)
-	hint := condValueHint(field)
-	return Div(css.Class("cond-slot"),
-		Label(css.Class("cond-slot-header"),
-			// C357: the themed control, not the browser's default box. Every other
-			// checkbox in the app wears .cf-check; these three were the only native
-			// ones left, so the quick-add form looked like a different application.
-			Input(css.Class("cf-check"), Type("checkbox"), Checked(enabled), OnChange(onEnable)),
-			Span(label),
-		),
-		If(enabled,
-			Div(css.Class("cond-slot-body"),
-				uiw.SelectInput(uiw.SelectInputProps{
-					Options:   condSlotFieldOpts(),
-					Selected:  field,
-					OnChange:  onField,
-					AriaLabel: uistate.T("rulecond.fieldLabel"),
-				}),
-				uiw.SelectInput(uiw.SelectInputProps{
-					Options:   opOpts,
-					Selected:  op,
-					OnChange:  onOp,
-					AriaLabel: uistate.T("rulecond.opLabel"),
-				}),
-				IfElse(rules.ConditionField(field) == rules.ConditionFieldFlow,
-					uiw.SelectInput(uiw.SelectInputProps{
-						Options: []uiw.SelectOption{
-							{Value: "", Label: uistate.T("rulecond.valueLabel")},
-							{Value: "inflow", Label: uistate.T("tc4n5.rule.inflow")},
-							{Value: "outflow", Label: uistate.T("tc4n5.rule.outflow")},
-						},
-						Selected: value, OnChange: onValueChange,
-						AriaLabel: uistate.T("rulecond.valueLabel"),
-					}),
-					Input(css.Class("field"), Type("text"), Placeholder(hint),
-						Attr("aria-label", uistate.T("rulecond.valueLabel")),
-						OnInput(onValue), uiw.FieldValue(value))),
-			),
-		),
+// ruleTrialNote says what the rule would fit, counted by the same function that files with it.
+func ruleTrialNote(fields ruleFields) ui.Node {
+	draft, err := fields.draft()
+	if err != nil {
+		return Fragment()
+	}
+	var trial rulekernel.Trial
+	if withRules(func(ctx context.Context, api rulekernel.API) (err error) {
+		trial, err = api.Try(ctx, draft)
+		return err
+	}) != "" {
+		return Fragment() // it says nothing yet; saving names the problem
+	}
+	text := uistate.T("rules.matchCountMeta", plural(trial.Fits, "transaction"))
+	if len(trial.Names) > 0 {
+		text += " (" + strings.Join(trial.Names, ", ") + ")"
+	}
+	if trial.Above != "" {
+		text += " " + uistate.T("rules.goesAbove", trial.Above)
+	}
+	return P(css.Class("muted", "fg-span"), Attr("role", "status"), text)
+}
+
+// actionFields are the text and what the rule does with whatever has it: first the trigger, then
+// the actions.
+func (s ruleFormState) actionFields(newCategory ui.Node, problem string) ui.Node {
+	f, form, testID := s.fields.Get(), s.props.Form, s.props.TestID
+	text := []any{css.Class("field"), Type("text"), Placeholder(uistate.T("rules.matchPlaceholder")),
+		Attr("aria-label", uistate.T("rules.matchFieldLabel")), OnInput(s.text(func(f *ruleFields) *string { return &f.Draft.Text }))}
+	if s.props.TextID != "" {
+		text = append(text, Attr("id", s.props.TextID))
+	}
+	text = append(append(text, errAttrs(testID+"-err", problem)...), uiw.FieldValue(f.Draft.Text))
+	onTags := s.text(func(f *ruleFields) *string { return &f.Tags })
+	onRename := s.text(func(f *ruleFields) *string { return &f.Draft.Rename })
+	onReviewed := s.tick(func(f *ruleFields, on bool) { f.Draft.Reviewed = on })
+	onLeaveOut := s.tick(func(f *ruleFields, on bool) { f.Draft.LeaveOut = on })
+	return Fragment(
+		uiw.FormField(uistate.T("rules.matchFieldLabel"), Input(text...)),
+		uiw.FormField(uistate.T("rules.categoryFieldLabel"), Div(css.Class("txn-cat-row"),
+			uiw.SelectInput(uiw.SelectInputProps{
+				Options: ruleCategoryOptions(f.Draft, form.Categories), Selected: f.Draft.Category,
+				OnChange:  func(v string) { s.edit(func(f *ruleFields) { f.Draft.Category = v }) },
+				AriaLabel: uistate.T("rules.categoryFieldLabel"), TestID: testID + "-category-select",
+			}), newCategory)),
+		uiw.FormField(uistate.T("rules.tagsFieldLabel"), Input(css.Class("field"), Type("text"),
+			Attr("aria-label", uistate.T("rules.tagsFieldLabel")), Placeholder(uistate.T("rules.tagsPlaceholder")), OnInput(onTags), uiw.FieldValue(f.Tags))),
+		uiw.FormField(uistate.T("rules.renameDescFieldLabel"), Input(css.Class("field"), Type("text"),
+			Attr("aria-label", uistate.T("rules.renameDescFieldLabel")), Placeholder(uistate.T("rules.renameDescPlaceholder")), OnInput(onRename), uiw.FieldValue(f.Draft.Rename))),
+		uiw.FormField(uistate.T("rules.billAccountFieldLabel"), s.accountPicker("-billacct", "rules.billAccountFieldLabel", "rules.billNone",
+			f.Draft.PaysID, func(f *ruleFields, id string) { f.Draft.PaysID = id })),
+		uiw.FormField(uistate.T("rules.memberFieldLabel"), uiw.SelectInput(uiw.SelectInputProps{
+			Options: ruleChoiceOptions("rules.memberNone", form.Members), Selected: f.Draft.MemberID,
+			OnChange:  func(v string) { s.edit(func(f *ruleFields) { f.Draft.MemberID = v }) },
+			AriaLabel: uistate.T("rules.memberFieldLabel"), TestID: testID + "-member-select",
+		})),
+		ruleTick(testID+"-reviewed", "rules.reviewedFieldLabel", f.Draft.Reviewed, onReviewed),
+		ruleTick(testID+"-exclude", "rules.excludeFieldLabel", f.Draft.LeaveOut, onLeaveOut),
 	)
+}
+
+// limitFields narrow what the rule fits.
+func (s ruleFormState) limitFields() ui.Node {
+	f, form, testID := s.fields.Get(), s.props.Form, s.props.TestID
+	onExact := s.tick(func(f *ruleFields, on bool) { f.Draft.Exact = on })
+	input := func(name, label, kind, value string, field func(*ruleFields) *string) ui.Node {
+		args := []any{css.Class("field"), Type(kind), Attr("data-testid", testID+name), Attr("aria-label", uistate.T(label)),
+			OnInput(s.text(field)), uiw.FieldValue(value)}
+		if kind == "text" {
+			args = append(args, Attr("inputmode", "decimal"))
+		}
+		return uiw.FormField(uistate.T(label), Input(args...))
+	}
+	from := input("-from", "rules.fromLabel", "text", f.From, func(f *ruleFields) *string { return &f.From })
+	to := input("-to", "rules.toLabel", "text", f.To, func(f *ruleFields) *string { return &f.To })
+	firstDay := input("-first-day", "rules.firstDayLabel", "date", f.FirstDay, func(f *ruleFields) *string { return &f.FirstDay })
+	lastDay := input("-last-day", "rules.lastDayLabel", "date", f.LastDay, func(f *ruleFields) *string { return &f.LastDay })
+	currencies := make([]uiw.SelectOption, 0, len(form.Currencies))
+	for _, code := range form.Currencies {
+		currencies = append(currencies, uiw.SelectOption{Value: code, Label: code})
+	}
+	return Fieldset(css.Class("cond-slots", "fg-span"),
+		Legend(uistate.T("rules.limitsLabel")),
+		P(css.Class("muted"), uistate.T("rules.limitsHint")),
+		ruleTick(testID+"-exact", "rules.exactLabel", f.Draft.Exact, onExact),
+		Div(css.Class("form-grid"),
+			uiw.FormField(uistate.T("tc4n5.rule.flow"), uiw.SelectInput(uiw.SelectInputProps{
+				Options: []uiw.SelectOption{
+					{Value: string(rulekernel.EitherWay), Label: uistate.T("rules.eitherWay")},
+					{Value: string(rulekernel.GoingOut), Label: uistate.T("tc4n5.rule.outflow")},
+					{Value: string(rulekernel.ComingIn), Label: uistate.T("tc4n5.rule.inflow")},
+				},
+				Selected:  string(f.Draft.Flow),
+				OnChange:  func(v string) { s.edit(func(f *ruleFields) { f.Draft.Flow = rulekernel.Flow(v) }) },
+				AriaLabel: uistate.T("tc4n5.rule.flow"), TestID: testID + "-flow-select",
+			})),
+			from, to,
+			If(len(currencies) > 1, uiw.FormField(uistate.T("rules.currencyLabel"), uiw.SelectInput(uiw.SelectInputProps{
+				Options: currencies, Selected: f.Draft.Currency,
+				OnChange:  func(v string) { s.edit(func(f *ruleFields) { f.Draft.Currency = v }) },
+				AriaLabel: uistate.T("rules.currencyLabel"), TestID: testID + "-currency-select",
+			}))),
+			uiw.FormField(uistate.T("rules.accountLabel"), s.accountPicker("-account", "rules.accountLabel", "rules.anyAccount",
+				f.Draft.AccountID, func(f *ruleFields, id string) { f.Draft.AccountID = id })),
+			firstDay, lastDay),
+		MapKeyed(form.Kept, func(k rulekernel.Kept) any { return k.ID }, func(k rulekernel.Kept) ui.Node {
+			return ui.CreateElement(ruleKeptLimit, ruleKeptProps{Kept: k, On: slices.Contains(f.Draft.Kept, k.ID), State: s})
+		}),
+	)
+}
+
+func (s ruleFormState) accountPicker(name, label, none, selected string, set func(*ruleFields, string)) ui.Node {
+	var accounts []domain.Account
+	if app := appstate.Default; app != nil {
+		accounts = app.Accounts()
+	}
+	return accountpicker.Picker(accountpicker.Props{
+		ID: s.props.TestID + name + s.props.Form.Draft.ID, Label: uistate.T(label), Accounts: accounts, Selected: selected,
+		OnChange:   func(id string) { s.edit(func(f *ruleFields) { set(f, id) }) },
+		ClearLabel: uistate.T(none), TestID: s.props.TestID + name + "-select",
+	})
+}
+
+type ruleKeptProps struct {
+	Kept  rulekernel.Kept
+	On    bool
+	State ruleFormState
+}
+
+// ruleKeptLimit is a limit the form has no field for: it can only stay or go.
+func ruleKeptLimit(props ruleKeptProps) ui.Node {
+	onKeep := props.State.tick(func(f *ruleFields, on bool) {
+		f.Draft.Kept = slices.DeleteFunc(slices.Clone(f.Draft.Kept), func(id string) bool { return id == props.Kept.ID })
+		if on {
+			f.Draft.Kept = append(f.Draft.Kept, props.Kept.ID)
+		}
+	})
+	return Label(css.Class("cond-slot-header"),
+		Input(css.Class("cf-check"), Type("checkbox"), Checked(props.On), OnChange(onKeep)),
+		Span(ruleKeptText(props.Kept)))
+}
+
+func ruleTick(testID, label string, on bool, onChange ui.Handler) ui.Node {
+	return Label(css.Class("cond-slot-header", "fg-span"),
+		Input(css.Class("cf-check"), Type("checkbox"), Attr("data-testid", testID), Checked(on), OnChange(onChange)),
+		Span(uistate.T(label)))
+}
+
+func ruleChoiceOptions(none string, choices []rulekernel.Choice) []uiw.SelectOption {
+	out := []uiw.SelectOption{{Value: "", Label: uistate.T(none)}}
+	for _, c := range choices {
+		out = append(out, uiw.SelectOption{Value: c.ID, Label: c.Name})
+	}
+	return out
+}
+
+// ruleCategoryOptions offers the categories money in that direction can have, and both kinds when
+// the rule wants no direction (#187).
+func ruleCategoryOptions(d rulekernel.Draft, categories []rulekernel.CategoryChoice) []uiw.SelectOption {
+	out := []uiw.SelectOption{{Value: "", Label: uistate.T("rules.chooseCategory")}}
+	add := func(kind domain.CategoryKind, label func(path string) string) {
+		for _, c := range categories {
+			if c.Kind == kind {
+				out = append(out, uiw.SelectOption{Value: c.ID, Label: label(c.Path)})
+			}
+		}
+	}
+	plain := func(path string) string { return path }
+	switch d.Flow {
+	case rulekernel.ComingIn:
+		add(domain.KindIncome, plain)
+	case rulekernel.GoingOut:
+		add(domain.KindExpense, plain)
+	default:
+		add(domain.KindExpense, plain)
+		add(domain.KindIncome, func(path string) string { return uistate.T("rules.incomePath", path) })
+	}
+	return out
+}
+
+// ruleCategoryKind is the kind of the chosen category, else the one the rule's direction needs.
+func ruleCategoryKind(d rulekernel.Draft, categories []rulekernel.CategoryChoice) domain.CategoryKind {
+	for _, c := range categories {
+		if c.ID == d.Category {
+			return c.Kind
+		}
+	}
+	if d.Flow == rulekernel.ComingIn {
+		return domain.KindIncome
+	}
+	return domain.KindExpense
+}
+
+// ruleAmount reads an amount as typed. No text is no amount.
+func ruleAmount(text, currencyCode string, decimals int) (*money.Money, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil, nil
+	}
+	minor, err := money.ParseMinor(text, decimals)
+	if err != nil {
+		return nil, err
+	}
+	amount := money.New(minor, currencyCode)
+	return &amount, nil
 }

@@ -249,7 +249,7 @@ func TestStory10_ApplyRulesWorkflow(t *testing.T) {
 	if err := a.PutCategory(domain.Category{ID: "c1", Name: "Coffee", Kind: domain.KindExpense}); err != nil {
 		t.Fatalf("put category: %v", err)
 	}
-	if err := a.PutRule(rules.Rule{ID: "r1", Match: "starbucks", SetCategoryID: "c1"}); err != nil {
+	if err := a.Store().PutRule(rules.Rule{ID: "r1", Match: "starbucks", SetCategoryID: "c1"}); err != nil {
 		t.Fatalf("put rule: %v", err)
 	}
 	// An uncategorized transaction the rule should match.

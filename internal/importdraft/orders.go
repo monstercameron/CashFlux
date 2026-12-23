@@ -71,9 +71,7 @@ func OrderSplit(txn domain.Transaction, order orderimport.Order, categories []do
 		}
 		categoryID := expenseCategory(categories, item.Name)
 		if categoryID == "" {
-			if rule := rules.FirstMatch(userRules, item.Name); rule != nil {
-				categoryID = rule.SetCategoryID
-			}
+			categoryID = rules.Category(userRules, "", item.Name)
 		}
 		lineCategories[item.Name] = categoryID
 		_, amount, err := OrderItem(item)

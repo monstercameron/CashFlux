@@ -25,6 +25,9 @@ func assistantAuthoringApp(t *testing.T) *appstate.App {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = app.Store().Close() })
+	before := appstate.Default
+	appstate.Default = app // the household the kernel works on
+	t.Cleanup(func() { appstate.Default = before })
 	for _, category := range []domain.Category{
 		{ID: "food", Name: "Food", Kind: domain.KindExpense},
 		{ID: "food-other", Name: "Food delivery", Kind: domain.KindExpense},

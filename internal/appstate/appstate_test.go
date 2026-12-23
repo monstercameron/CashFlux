@@ -49,37 +49,6 @@ func TestNewEmpty(t *testing.T) {
 	}
 }
 
-func TestRuleValidationAndRoundTrip(t *testing.T) {
-	a := newApp(t, false)
-
-	// Validation: id, match phrase, and category are all required.
-	bad := []rules.Rule{
-		{Match: "x", SetCategoryID: "c1"}, // no id
-		{ID: "r", SetCategoryID: "c1"},    // no match
-		{ID: "r", Match: "   "},           // blank match
-		{ID: "r", Match: "x"},             // no category
-	}
-	for i, r := range bad {
-		if err := a.PutRule(r); err == nil {
-			t.Errorf("bad rule %d accepted: %+v", i, r)
-		}
-	}
-
-	if err := a.PutRule(rules.Rule{ID: "r1", Match: "coffee", SetCategoryID: "cafe"}); err != nil {
-		t.Fatalf("PutRule: %v", err)
-	}
-	got := a.Rules()
-	if len(got) != 1 || got[0].Match != "coffee" {
-		t.Fatalf("Rules() = %+v", got)
-	}
-	if err := a.DeleteRule("r1"); err != nil {
-		t.Fatalf("DeleteRule: %v", err)
-	}
-	if len(a.Rules()) != 0 {
-		t.Error("rule still present after delete")
-	}
-}
-
 func TestApplyRules(t *testing.T) {
 	a := newApp(t, false)
 	acc := domain.Account{
@@ -96,7 +65,8 @@ func TestApplyRules(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := a.PutRule(rules.Rule{ID: "r1", Match: "uber", SetCategoryID: "transport", SetTags: []string{"travel"}}); err != nil {
+	putCat(t, a, "transport", "Transport", domain.KindExpense)
+	if err := a.Store().PutRule(rules.Rule{ID: "r1", Match: "uber", SetCategoryID: "transport", SetTags: []string{"travel"}}); err != nil {
 		t.Fatalf("PutRule: %v", err)
 	}
 	mk := func(id, desc, cat string) domain.Transaction {
@@ -136,7 +106,7 @@ func TestApplyRules(t *testing.T) {
 	if got := byID["t1"]; got.CategoryID != "transport" || len(got.Tags) != 1 || got.Tags[0] != "travel" {
 		t.Errorf("t1 not categorized by rule: %+v", got)
 	}
-	// ApplyRules now overwrites already-categorized transactions so corrections propagate.
+	// ApplyRules overwrites already-categorized transactions so corrections propagate.
 	if byID["t2"].CategoryID != "transport" {
 		t.Errorf("t2 should be overwritten to transport by matching rule, got %q", byID["t2"].CategoryID)
 	}
@@ -152,75 +122,7 @@ func TestApplyRules(t *testing.T) {
 	}
 }
 
-// TestApplyRulesWithCounts verifies that ApplyRulesWithCounts returns accurate
-// per-rule transaction counts alongside the global total, using the same fixture as
-// TestApplyRules but with two distinct rules so per-rule breakdown is meaningful.
-func TestApplyRulesWithCounts(t *testing.T) {
-	a := newApp(t, false)
-	acc := domain.Account{
-		ID: "ac1", Name: "Checking", Currency: "USD", Type: domain.TypeChecking, Class: domain.ClassAsset,
-		OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
-	}
-	if err := a.PutAccount(acc); err != nil {
-		t.Fatalf("PutAccount: %v", err)
-	}
-	target := acc
-	target.ID = "other"
-	target.Name = "Savings"
-	if err := a.PutAccount(target); err != nil {
-		t.Fatal(err)
-	}
-
-	// Two rules so we can verify per-rule counts.
-	if err := a.PutRule(rules.Rule{ID: "r-uber", Match: "uber", SetCategoryID: "transport"}); err != nil {
-		t.Fatalf("PutRule uber: %v", err)
-	}
-	if err := a.PutRule(rules.Rule{ID: "r-coffee", Match: "starbucks", SetCategoryID: "coffee"}); err != nil {
-		t.Fatalf("PutRule coffee: %v", err)
-	}
-	mk := func(id, desc string) domain.Transaction {
-		return domain.Transaction{ID: id, AccountID: "ac1", Desc: desc, Date: time.Now(), Amount: money.New(-500, "USD")}
-	}
-	for _, tx := range []domain.Transaction{
-		mk("u1", "Uber ride home"),  // matches uber rule
-		mk("u2", "UberEats dinner"), // matches uber rule
-		mk("c1", "Starbucks latte"), // matches coffee rule
-		mk("no", "Grocery store"),   // no match
-		{ID: "tf", AccountID: "ac1", TransferAccountID: "other", Desc: "Uber transfer", Date: time.Now(), Amount: money.New(-500, "USD")},
-	} {
-		if err := a.PutTransaction(tx); err != nil {
-			t.Fatalf("PutTransaction %s: %v", tx.ID, err)
-		}
-	}
-
-	total, perRule, err := a.ApplyRulesWithCounts()
-	if err != nil {
-		t.Fatalf("ApplyRulesWithCounts: %v", err)
-	}
-	// u1, u2 (uber rule) + c1 (coffee rule) = 3 total; transfer + no-match skipped.
-	if total != 3 {
-		t.Errorf("total = %d, want 3", total)
-	}
-	if got := perRule["r-uber"]; got != 2 {
-		t.Errorf("uber rule count = %d, want 2", got)
-	}
-	if got := perRule["r-coffee"]; got != 1 {
-		t.Errorf("coffee rule count = %d, want 1", got)
-	}
-	if _, ok := perRule["r-missing"]; ok {
-		t.Error("perRule should not contain entries for rules that matched nothing")
-	}
-	// Second call is idempotent: no changes, totals all zero.
-	total2, perRule2, err2 := a.ApplyRulesWithCounts()
-	if err2 != nil {
-		t.Fatalf("ApplyRulesWithCounts (idempotent): %v", err2)
-	}
-	if total2 != 0 || len(perRule2) != 0 {
-		t.Errorf("idempotent call: total=%d perRule=%v, want 0/empty", total2, perRule2)
-	}
-}
-
-func TestRulesEntryImportApplyAndConflictFlow(t *testing.T) {
+func TestRulesFileImportsAndPastTransactions(t *testing.T) {
 	a := newApp(t, false)
 	if err := a.PutAccount(domain.Account{
 		ID: "a1", Name: "Checking", Currency: "USD", Type: domain.TypeChecking, Class: domain.ClassAsset,
@@ -241,21 +143,9 @@ func TestRulesEntryImportApplyAndConflictFlow(t *testing.T) {
 		{ID: "r1", Match: "starbucks", SetCategoryID: "coffee", SetTags: []string{"caffeine"}},
 		{ID: "r2", Match: "starbucks latte", SetCategoryID: "dining"},
 	} {
-		if err := a.PutRule(r); err != nil {
+		if err := a.Store().PutRule(r); err != nil {
 			t.Fatalf("PutRule %s: %v", r.ID, err)
 		}
-	}
-
-	cat, tags := a.SuggestTransactionFields("Morning Starbucks latte", "", nil)
-	if cat != "coffee" || len(tags) != 1 || tags[0] != "caffeine" {
-		t.Fatalf("entry suggestion = %q/%v, want coffee/[caffeine]", cat, tags)
-	}
-	cat, tags = a.SuggestTransactionFields("Morning Starbucks latte", "manual", []string{"keep"})
-	if cat != "manual" || len(tags) != 1 || tags[0] != "keep" {
-		t.Fatalf("manual entry suggestion overwritten = %q/%v", cat, tags)
-	}
-	if conflicts := rules.Conflicts(a.Rules()); len(conflicts) == 0 || conflicts[0].Index != 1 {
-		t.Fatalf("expected second rule to be shadowed, got %+v", conflicts)
 	}
 
 	csv := "date,account,payee,desc,amount\n2026-06-04,Checking,Starbucks,Latte,-6.25\n"

@@ -193,7 +193,7 @@ func (a *App) commitImportBatch(batch StagedImport, documentID, checkpointID str
 			Extracted: documentRowsFromExtract(extracted), RowCount: len(prepared),
 			SkippedCount: result.Duplicates + len(result.Failed), DuplicateCount: result.Duplicates, FailedCount: len(result.Failed)}
 	}
-	plan, err := a.planImportEffects(prepared, batch.ruleHits, yield)
+	plan, err := a.planImportEffects(prepared, yield)
 	if err != nil {
 		return CSVImportResult{}, err
 	}
@@ -265,7 +265,7 @@ func importChange(table, recordID string, before, after any) (store.RecordChange
 	return change, nil
 }
 
-func (a *App) planImportEffects(txns []domain.Transaction, ruleHits map[string]int, yield func()) (importEffects, error) {
+func (a *App) planImportEffects(txns []domain.Transaction, yield func()) (importEffects, error) {
 	plan := importEffects{}
 	originalTxns := slices.Clone(txns)
 	appendChange := func(table, recordID string, before, after any) error {
@@ -361,15 +361,6 @@ func (a *App) planImportEffects(txns []domain.Transaction, ruleHits map[string]i
 	for _, goal := range funds {
 		if err := appendChange("goals", goal.ID, before[goal.ID], goal); err != nil {
 			return plan, err
-		}
-	}
-	if len(ruleHits) > 0 {
-		for _, rule := range a.Rules() {
-			if count := ruleHits[rule.ID]; count > 0 {
-				if err := appendChange("rules", rule.ID, rule, rule.RecordHits(count, a.clock())); err != nil {
-					return plan, err
-				}
-			}
 		}
 	}
 	return plan, nil

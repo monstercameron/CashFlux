@@ -12,7 +12,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/extract"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/ruleapply"
 	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
@@ -121,10 +120,10 @@ func TestTCW1MerchantHistoryIsCurrencyScopedAndExcludesCurrentRow(t *testing.T) 
 	}
 }
 
-func TestTCW1RulesEntryBackfillAndUndo(t *testing.T) {
+func TestTCW1RulesEntryAndBackfillAgree(t *testing.T) {
 	a := tcw1App(t)
 	for _, r := range []rules.Rule{{ID: "bill", Order: 0, Match: "Coffee", SetBillAccountID: "bill-account"}, {ID: "tag", Order: 1, Match: "Coffee", SetTags: []string{"coffee"}}} {
-		if err := a.PutRule(r); err != nil {
+		if err := a.Store().PutRule(r); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -133,31 +132,24 @@ func TestTCW1RulesEntryBackfillAndUndo(t *testing.T) {
 	if err := a.store.PutTransaction(txn); err != nil {
 		t.Fatal(err)
 	}
-	if n, _ := a.PreviewApplyRules(); n != 1 {
-		t.Fatalf("preview=%d", n)
-	}
-	if n, _, err := a.ApplyRulesWithCounts(); err != nil || n != 1 {
+	if n, err := a.ApplyRules(); err != nil || n != 1 {
 		t.Fatalf("apply=%d %v", n, err)
 	}
 	got, _, _ := a.store.GetTransaction(txn.ID)
 	if !reflect.DeepEqual(entry.Tags, got.Tags) {
 		t.Fatalf("entry=%v backfill=%v", entry.Tags, got.Tags)
 	}
-	got.CategoryID = "later manual edit"
-	if err := a.store.PutTransaction(got); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.UndoRuleChanges([]ruleapply.Change{{TxnID: got.ID, FromCategoryID: "old", ToCategoryID: "rule"}}); err == nil {
-		t.Fatal("undo overwrote intervening category edit")
-	}
 	if auditview.SessionActor() != "" {
 		t.Fatal("rule actor leaked")
 	}
 }
 
-func TestTCW1DocumentRepeatsRenameStatusAndRuleCredits(t *testing.T) {
+func TestTCW1DocumentRepeatsRenameStatus(t *testing.T) {
 	a := tcw1App(t)
-	if err := a.PutRule(rules.Rule{ID: "member", Match: "RAW COFFEE", SetMemberID: "member", RenameDesc: "Coffee"}); err != nil {
+	if err := a.Store().PutMember(domain.Member{ID: "member", Name: "Sam"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Store().PutRule(rules.Rule{ID: "member", Match: "RAW COFFEE", SetMemberID: "member", RenameDesc: "Coffee"}); err != nil {
 		t.Fatal(err)
 	}
 	rows := []extract.Row{{Date: "2026-10-01", Description: "RAW COFFEE", Amount: "-1", Status: "posted"}, {Date: "2026-10-01", Description: "RAW COFFEE", Amount: "-1", Status: "posted"}}
@@ -168,9 +160,6 @@ func TestTCW1DocumentRepeatsRenameStatusAndRuleCredits(t *testing.T) {
 	second, err := a.ImportReviewedDocumentRows(domain.DocImage, "chk", rows)
 	if err != nil || second.Imported != 0 || second.Skipped != 2 {
 		t.Fatalf("second=%+v %v", second, err)
-	}
-	if a.Rules()[0].HitCount != 2 {
-		t.Fatalf("hits=%d", a.Rules()[0].HitCount)
 	}
 	for _, txn := range a.Transactions() {
 		if txn.Desc != "Coffee" || !reflect.DeepEqual(txn.Owners(), []string{"member"}) {
@@ -184,36 +173,6 @@ func TestTCW1WriteSeamRejectsMissingTransferTarget(t *testing.T) {
 	err := a.PutTransaction(domain.Transaction{ID: "t", AccountID: "chk", TransferAccountID: "missing", Date: tcw1Date(t, "2026-10-01"), Desc: "Transfer", Amount: money.New(-100, "USD")})
 	if err == nil || !strings.Contains(err.Error(), "transferAccountId") {
 		t.Fatalf("err=%v", err)
-	}
-}
-
-func TestTCW1RuleUndoPreservesLaterEditsAtomicallyAndResetsActor(t *testing.T) {
-	a := tcw1App(t)
-	for _, row := range []domain.Transaction{
-		{ID: "first", AccountID: "chk", Date: tcw1Date(t, "2026-10-01"), Desc: "One", CategoryID: "rule", Amount: money.New(-100, "USD")},
-		{ID: "second", AccountID: "chk", Date: tcw1Date(t, "2026-10-01"), Desc: "Two", CategoryID: "manual", Amount: money.New(-100, "USD")},
-	} {
-		if err := a.store.PutTransaction(row); err != nil {
-			t.Fatal(err)
-		}
-	}
-	err := a.UndoRuleChanges([]ruleapply.Change{{TxnID: "first", FromCategoryID: "old", ToCategoryID: "rule"}, {TxnID: "second", FromCategoryID: "old", ToCategoryID: "rule"}})
-	if err == nil {
-		t.Fatal("undo accepted an intervening edit")
-	}
-	first, _, _ := a.store.GetTransaction("first")
-	second, _, _ := a.store.GetTransaction("second")
-	if first.CategoryID != "rule" || second.CategoryID != "manual" {
-		t.Fatal("undo partially changed the ledger")
-	}
-	if auditview.SessionActor() != "" {
-		t.Fatal("rule actor leaked after failed undo")
-	}
-	if err := a.UndoRuleChanges([]ruleapply.Change{{TxnID: "first", FromCategoryID: "old", ToCategoryID: "rule"}}); err != nil {
-		t.Fatal(err)
-	}
-	if auditview.SessionActor() != "" {
-		t.Fatal("rule actor leaked after successful undo")
 	}
 }
 
@@ -286,8 +245,9 @@ func TestTCW1CommitDurableHoldsAutomationNotices(t *testing.T) {
 
 func TestTCW1AmountRuleCurrencyAtEveryCaller(t *testing.T) {
 	a := tcw1App(t)
+	putCat(t, a, "usd-only", "Dollars", domain.KindExpense)
 	r := rules.Rule{ID: "usd", Conditions: []rules.RuleCondition{{Field: "amount", Op: ">=", Value: "100", Currency: "USD"}}, SetCategoryID: "usd-only"}
-	if err := a.PutRule(r); err != nil {
+	if err := a.Store().PutRule(r); err != nil {
 		t.Fatal(err)
 	}
 	for i, code := range []string{"USD", "JPY"} {
@@ -301,55 +261,8 @@ func TestTCW1AmountRuleCurrencyAtEveryCaller(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if n, _ := a.PreviewApplyRules(); n != 1 {
-		t.Fatalf("preview=%d", n)
-	}
-	if n, _, err := a.ApplyRulesWithCounts(); err != nil || n != 1 {
+	if n, err := a.ApplyRules(); err != nil || n != 1 {
 		t.Fatalf("backfill=%d %v", n, err)
-	}
-}
-
-func TestTCW1OneRuleHonorsPrecedenceForTagsAndIndependentActions(t *testing.T) {
-	for _, tc := range []struct {
-		name                   string
-		first, second          rules.Rule
-		target                 string
-		wantTags               []string
-		wantCategory, wantBill string
-	}{
-		{"tags respect the earlier winner", rules.Rule{SetTags: []string{"first"}}, rules.Rule{SetTags: []string{"second"}}, "second", nil, "", ""},
-		{"category can follow tag-only rule", rules.Rule{SetTags: []string{"first"}}, rules.Rule{SetCategoryID: "category"}, "second", nil, "category", ""},
-		{"bill-only action is independent", rules.Rule{SetTags: []string{"first"}}, rules.Rule{SetBillAccountID: "bill"}, "second", nil, "", "bill"},
-		{"rename does not hide bill match", rules.Rule{RenameDesc: "Renamed", SetBillAccountID: "bill"}, rules.Rule{}, "first", nil, "", "bill"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			a := tcw1App(t)
-			tc.first.ID = "first"
-			tc.first.Order = 0
-			tc.first.Match = "Coffee"
-			tc.second.ID = "second"
-			tc.second.Order = 1
-			tc.second.Match = "Coffee"
-			for _, r := range []rules.Rule{tc.first, tc.second} {
-				if r.SetCategoryID == "" && len(r.SetTags) == 0 && r.RenameDesc == "" && r.SetBillAccountID == "" {
-					continue
-				}
-				if err := a.PutRule(r); err != nil {
-					t.Fatal(err)
-				}
-			}
-			txn := domain.Transaction{ID: "t", AccountID: "chk", Date: tcw1Date(t, "2026-10-01"), Desc: "Coffee", Amount: money.New(-100, "USD")}
-			if err := a.store.PutTransaction(txn); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := a.ApplyOneRule(tc.target); err != nil {
-				t.Fatal(err)
-			}
-			got, _, _ := a.store.GetTransaction("t")
-			if !reflect.DeepEqual(got.Tags, tc.wantTags) || got.CategoryID != tc.wantCategory || got.BillAccountID != tc.wantBill {
-				t.Fatalf("txn=%+v", got)
-			}
-		})
 	}
 }
 

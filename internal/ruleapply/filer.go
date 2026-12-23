@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 
+// Package ruleapply does with a household's transactions what its rules decide. Filer is the one
+// place for that, so that a preview, a count and the filing itself can never disagree.
 package ruleapply
 
 import (

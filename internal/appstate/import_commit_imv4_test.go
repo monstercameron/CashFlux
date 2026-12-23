@@ -30,7 +30,8 @@ func TestIMV4BatchMatchesOrderedLocalWorkflows(t *testing.T) {
 	a := newApp(t, false)
 	defer a.Store().Close()
 	seedAgreementAccount(t, a)
-	if err := a.PutRule(rules.Rule{ID: "coffee", Match: "coffee", SetCategoryID: "food"}); err != nil {
+	putCat(t, a, "food", "Food", domain.KindExpense)
+	if err := a.Store().PutRule(rules.Rule{ID: "coffee", Match: "coffee", SetCategoryID: "food"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, w := range []workflow.Workflow{
@@ -46,7 +47,6 @@ func TestIMV4BatchMatchesOrderedLocalWorkflows(t *testing.T) {
 		t.Fatal(err)
 	}
 	batch := imv4Batch(t, a)
-	batch.ruleHits = map[string]int{"coffee": 2}
 	_ = a.Transactions()
 	beforeRev := a.Rev()
 	notifications, notices := 0, 0
@@ -73,9 +73,6 @@ func TestIMV4BatchMatchesOrderedLocalWorkflows(t *testing.T) {
 	}
 	if len(a.Tasks()) != 1 || len(a.WorkflowRuns()) != 3 {
 		t.Fatalf("tasks=%d workflow runs=%d", len(a.Tasks()), len(a.WorkflowRuns()))
-	}
-	if hits := a.Rules()[0].HitCount; hits != 2 {
-		t.Fatalf("rule hits=%d", hits)
 	}
 	if doc := a.Documents()[0]; doc.CheckpointID != "checkpoint" || doc.RowCount != 2 {
 		t.Fatalf("history=%+v", doc)

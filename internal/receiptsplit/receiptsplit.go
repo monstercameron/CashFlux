@@ -42,7 +42,7 @@ type Target struct {
 
 // MatchFunc resolves a line-item name to an existing category id, or "" when no
 // category is confidently assigned. The caller wires this to the rules engine
-// (rules.FirstMatch / appstate categorization); keeping it a function parameter
+// (rules.Category); keeping it a function parameter
 // keeps this package pure and independently testable.
 type MatchFunc func(name string) string
 

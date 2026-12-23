@@ -24,10 +24,7 @@ func (a *App) mapReceiptCategory(cats []domain.Category, userRules []rules.Rule,
 	if cid := resolveCategoryName(cats, line.Category); cid != "" {
 		return cid
 	}
-	if r := rules.FirstMatch(userRules, strings.TrimSpace(line.Description+" "+merchant)); r != nil {
-		return r.SetCategoryID
-	}
-	return ""
+	return rules.Category(userRules, merchant, line.Description)
 }
 
 // resolveCategoryName maps a free-text category name to an existing expense

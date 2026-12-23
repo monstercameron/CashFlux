@@ -148,9 +148,6 @@ var vSweepKeys = Catalog{
 	// ── C372: a rule's durable record, beside its live match count ──────────
 	// The live count says what the rule would catch today; this says what it has
 	// actually done. %d = lifetime matches, %s = the date it last fired.
-	"rules.hitsEver":    "%d filed all-time",
-	"rules.hitsLastRun": "Last filed a transaction on %s",
-	"rules.hitsNoDate":  "Filed transactions before this app started recording when",
 
 	// ── C373: the three actions the benchmark audit found missing ───────────
 	// All three are apply-once: a rule fills a gap, it never reverses a person's
@@ -710,10 +707,10 @@ var vSweepKeys = Catalog{
 	// WF7 — applying a rule to history, scoped and reversible.
 	"rules.applyAllHistory": "Apply to all past transactions…",
 	"rules.applyThisYear":   "Apply to this year…",
-	"rules.scopedConfirm":   "This will recategorize %s.",
+	"rules.scopedConfirm":   "This will change %s.",
 	"rules.scopedOverwrite": "Of those, %s already have a category you chose, which this would replace.",
 	"rules.scopedBroad":     "They currently span %d different categories, which usually means the rule is catching more than you meant.",
-	"rules.undoOffer":       "Just recategorized %s.",
+	"rules.undoOffer":       "Just changed %s.",
 	"rules.undoApply":       "Undo that",
 	"rules.undone":          "Put %s back.",
 

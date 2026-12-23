@@ -50,7 +50,6 @@ type StagedImport struct {
 	owner     *App
 	context   [32]byte
 	seal      [32]byte
-	ruleHits  map[string]int
 }
 
 // ImportRowOutcome identifies the disposition of each source row after Commit.
@@ -83,7 +82,7 @@ func (a *App) StageCSV(data []byte, accountID string) (StagedImport, error) {
 	_, resolveCategory, resolveMember := a.importResolvers()
 	resolveAccount := idResolver(accountPairs(accounts))
 	inputs := make([]staging.Input, 0, len(txns)+len(failed))
-	ruleIDs := make(map[string]string, len(txns))
+	filer := a.RuleFiler()
 	for i, tx := range txns {
 		tx.TransferAccountID = resolveAccount(tx.TransferAccountID)
 		tx.CategoryID = resolveCategory(tx.CategoryID)
@@ -94,11 +93,8 @@ func (a *App) StageCSV(data []byte, accountID string) (StagedImport, error) {
 		tx.SetOwners(owners)
 		line := csvSourceLine(i, failed)
 		rowID := fmt.Sprintf("csv-row-%d", line)
-		if !tx.IsTransfer() {
-			ruleIDs[rowID] = a.autoRuleForTransaction(tx)
-		}
 		description, key := tx.Desc, dedupe.Key(tx)
-		tx = a.AutoCategorizeTransaction(tx)
+		tx, _ = filer.File(tx)
 		input := importInput(tx, rowID, line)
 		input.Key = key
 		input.Description = description
@@ -121,18 +117,7 @@ func (a *App) StageCSV(data []byte, accountID string) (StagedImport, error) {
 	}
 
 	sort.SliceStable(inputs, func(i, j int) bool { return inputs[i].Line < inputs[j].Line })
-	batch, err := a.stageImport(domain.DocCSV, accountID, inputs)
-	if err != nil {
-		return StagedImport{}, err
-	}
-	for _, row := range batch.Rows {
-		if row.Approved() {
-			if rid := ruleIDs[row.ID]; rid != "" {
-				batch.ruleHits[rid]++
-			}
-		}
-	}
-	return batch, nil
+	return a.stageImport(domain.DocCSV, accountID, inputs)
 }
 
 // Stage normalizes reviewed statement, PDF, receipt, or AI-extracted rows into
@@ -142,7 +127,6 @@ func (a *App) Stage(kind domain.DocumentKind, rows []extract.Row, accountID stri
 	accounts := a.Accounts()
 	resolve := idResolver(accountPairs(accounts))
 	inputs := make([]staging.Input, 0, len(rows))
-	ruleIDs := map[string]string{}
 	pick := func(stated string) (domain.Account, bool) {
 		if strings.TrimSpace(stated) == "" {
 			stated = accountID
@@ -170,7 +154,6 @@ func (a *App) Stage(kind domain.DocumentKind, rows []extract.Row, accountID stri
 			if err != nil {
 				input.Error = err.Error()
 			} else {
-				ruleIDs[rowID] = a.autoRuleForTransaction(domain.Transaction{Payee: "", Desc: strings.TrimSpace(row.Description), AccountID: tx.AccountID, Date: tx.Date, Amount: tx.Amount})
 				input = importInput(tx, rowID, i+1)
 				input.Key = lineKey(row, pick)
 				input.InflowSign = ac.InflowSign()
@@ -181,18 +164,7 @@ func (a *App) Stage(kind domain.DocumentKind, rows []extract.Row, accountID stri
 		}
 		inputs = append(inputs, input)
 	}
-	batch, err := a.stageImport(kind, accountID, inputs)
-	if err != nil {
-		return StagedImport{}, err
-	}
-	for _, row := range batch.Rows {
-		if row.Approved() {
-			if rid := ruleIDs[row.ID]; rid != "" {
-				batch.ruleHits[rid]++
-			}
-		}
-	}
-	return batch, nil
+	return a.stageImport(kind, accountID, inputs)
 }
 
 func accountPairs(accounts []domain.Account) [][2]string {
@@ -249,7 +221,7 @@ func (a *App) stageImport(kind domain.DocumentKind, accountID string, inputs []s
 	if err != nil {
 		return StagedImport{}, fmt.Errorf("stage import: %w", err)
 	}
-	batch := StagedImport{Batch: staging.Stage(inputs, existing, accountID, "", trails...), Kind: kind, AccountID: accountID, owner: a, ruleHits: map[string]int{}}
+	batch := StagedImport{Batch: staging.Stage(inputs, existing, accountID, "", trails...), Kind: kind, AccountID: accountID, owner: a}
 	ids := map[string]bool{}
 	for i := range batch.Rows {
 		row := &batch.Rows[i]
@@ -356,7 +328,7 @@ func (a *App) Commit(batch StagedImport, documentID, checkpointID string) (CSVIm
 			Extracted: documentRowsFromExtract(extracted), RowCount: len(prepared),
 			SkippedCount: result.Duplicates + len(result.Failed), DuplicateCount: result.Duplicates, FailedCount: len(result.Failed)}
 	}
-	plan, err := a.planImportAutomation(prepared, batch.ruleHits)
+	plan, err := a.planImportAutomation(prepared)
 	if err != nil {
 		return CSVImportResult{}, err
 	}
@@ -632,7 +604,7 @@ func (c importAutomationContext) event(txn domain.Transaction) workflow.Context 
 	return ctx
 }
 
-func (a *App) planImportAutomation(txns []domain.Transaction, ruleHits map[string]int) (importAutomationPlan, error) {
+func (a *App) planImportAutomation(txns []domain.Transaction) (importAutomationPlan, error) {
 	plan := importAutomationPlan{}
 	if len(txns) == 0 {
 		return plan, nil
@@ -779,15 +751,6 @@ func (a *App) planImportAutomation(txns []domain.Transaction, ruleHits map[strin
 	for _, goal := range funds {
 		if err := appendChange("goals", goal.ID, before[goal.ID], goal); err != nil {
 			return plan, err
-		}
-	}
-	if len(ruleHits) > 0 {
-		for _, rule := range a.Rules() {
-			if count := ruleHits[rule.ID]; count > 0 {
-				if err := appendChange("rules", rule.ID, rule, rule.RecordHits(count, a.clock())); err != nil {
-					return plan, err
-				}
-			}
 		}
 	}
 	return plan, nil

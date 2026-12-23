@@ -16,7 +16,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/pagination"
 	"github.com/monstercameron/CashFlux/internal/recurdiscover"
@@ -712,18 +711,14 @@ func rhyReviewCand(props rhyReviewCandProps) ui.Node {
 	// disagree about what a confident rule looks like.
 	ruleSug, hasRuleSug := rhyRuleSuggestionFor(c.Payee)
 	addRule := ui.UseEvent(Prevent(func() {
-		app := appstate.Default
-		if app == nil || !hasRuleSug {
+		if !hasRuleSug {
 			return
 		}
-		r := ruleSug.Rule
-		r.ID = id.New()
-		if err := app.PutRule(r); err != nil {
-			uistate.PostNotice(err.Error(), true)
+		if problem := addCategoryRule(ruleSug.Text, ruleSug.CategoryID); problem != "" {
+			uistate.PostNotice(problem, true)
 			return
 		}
-		uistate.PostNotice(uistate.T("rhythm.ruleAdded", r.Match, ruleSug.Support), false)
-		uistate.BumpDataRevision()
+		uistate.PostNotice(uistate.T("rhythm.ruleAdded", ruleSug.Text, ruleSug.Agree), false)
 	}))
 	return Div(css.Class("rhy-cand"), Attr("data-testid", "rhy-review-"+sig),
 		Div(css.Class("rhy-cand-top"),
@@ -738,7 +733,7 @@ func rhyReviewCand(props rhyReviewCandProps) ui.Node {
 			// ignore it.
 			If(hasRuleSug, Button(css.Class("btn btn-sm"), Type("button"),
 				Attr("data-testid", "rhy-review-rule-"+sig),
-				Attr("title", uistate.T("rhythm.ruleHint", ruleSug.Support, ruleSug.Total)),
+				Attr("title", uistate.T("rhythm.ruleHint", ruleSug.Agree, ruleSug.Seen)),
 				OnClick(addRule), uistate.T("rhythm.alsoFile"))),
 		),
 		P(css.Class("rhy-cand-ev"), rhyEvidenceSentence(c.Evidence, props.Base)),
@@ -866,10 +861,10 @@ func rhyOrdinal(n int) string {
 // and the suggestions on /rules apply one definition of "confident enough". A
 // merchant offered a rule on one screen and refused it on another is worse than
 // no offer at all.
-func rhyRuleSuggestionFor(payee string) (rulesuggest.Suggestion, bool) {
+func rhyRuleSuggestionFor(payee string) (rulesuggest.Idea, bool) {
 	app := appstate.Default
 	if app == nil {
-		return rulesuggest.Suggestion{}, false
+		return rulesuggest.Idea{}, false
 	}
-	return rulesuggest.ForPayee(app.Transactions(), app.Rules(), payee, 3)
+	return rulesuggest.For(app.RuleFiler(), app.Transactions(), payee)
 }

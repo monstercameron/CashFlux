@@ -139,9 +139,7 @@ func proposeFromRows(app *appstate.App, txn domain.Transaction, rows []extract.R
 		}
 		cid := resolveExpenseCategoryName(cats, r.Category)
 		if cid == "" {
-			if m := rules.FirstMatch(appRules, name); m != nil {
-				cid = m.SetCategoryID
-			}
+			cid = rules.Category(appRules, "", name)
 		}
 		items = append(items, receiptsplit.LineItem{Name: name, CategoryID: cid, Amount: money.New(minor, cur)})
 	}

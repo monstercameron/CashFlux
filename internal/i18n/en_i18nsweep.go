@@ -108,9 +108,6 @@ var i18nSweepKeys = Catalog{
 	"categories.noTransactions": "No transactions",
 
 	// /rules precedence card.
-	"rules.orderTitle":      "Rule order",
-	"rules.orderHint":       "First match wins, top to bottom.",
-	"rules.precedenceLabel": "Rule precedence chain",
 
 	// Budget card actions.
 	"budgets.coverBtn": "Cover…",

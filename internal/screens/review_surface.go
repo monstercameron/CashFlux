@@ -21,7 +21,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/catsuggest"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/reviewqueue"
 	"github.com/monstercameron/CashFlux/internal/reviewscope"
@@ -424,16 +423,14 @@ func (c *reviewController) makeRules() {
 	}
 	made := 0
 	for _, draft := range reviewview.RuleDrafts(c.idx.Rows, c.selected.Get(), c.manual.Get(), c.aiProposals.Get()) {
-		draft.ID, draft.Order = id.New(), 1000+made
-		if err := c.app.PutRule(draft); err != nil {
-			uistate.PostNotice(err.Error(), true)
+		if problem := addCategoryRule(draft.Match, draft.SetCategoryID); problem != "" {
+			uistate.PostNotice(problem, true)
 			continue
 		}
 		made++
 	}
 	if made > 0 {
 		c.notice.Set(uistate.T("review.rulesMade", made))
-		uistate.RequestPersist()
 	}
 	c.apply()
 }

@@ -22,7 +22,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/icon"
 	recurringkernel "github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/txnfilter"
 	"github.com/monstercameron/CashFlux/internal/txnlinks"
@@ -653,9 +652,6 @@ func useTxnTableLinks(c *txnTableController) {
 func useTxnTableRows(c *txnTableController, choose func(string)) func(int) ui.Node {
 	cache := ui.UseRef(&txnFrameRowPropsCache{rows: make(map[string]*txnFrameRowProps)})
 	rev := int(c.props.App.Rev())
-	rs := ui.UseMemo(func() []rules.Rule {
-		return c.props.App.Rules()
-	}, c.props.App, rev)
 	vis := txnColsForScope(c.columns, c.filter.Member, len(c.index.MemberNames))
 	sel := c.selection.Get()
 	onSuggest := ui.UseCallback(func(id string) { uistate.SetCatSuggest(id) })
@@ -666,7 +662,7 @@ func useTxnTableRows(c *txnTableController, choose func(string)) func(int) ui.No
 		in.SuggestionsReady = c.suggestionsReady
 		in.Selected = sel[in.ID]
 		in.Duplicate, in.Spike = c.smart.Duplicate[in.ID], c.smart.Spike[in.ID]
-		prov := txnProvenance(c.props.App, row, rs, rev)
+		prov := txnProvenance(c.props.App, row, rev)
 		in.Automatic = prov.IsAutomatic()
 		in.AutomaticRule = prov.RuleLabel()
 		fu := c.followUps[in.ID]

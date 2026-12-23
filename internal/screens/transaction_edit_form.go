@@ -409,11 +409,10 @@ func (s txnEditState) afterSave(t domain.Transaction, syncDirectionOut bool) {
 			if !ok {
 				return
 			}
-			if err := s.app.PutPayeeAlias(domain.PayeeAlias{RawPayee: origPayee, Display: newPayee}); err != nil {
+			if err := nameMerchant(origPayee, newPayee); err != nil {
 				uistate.PostNotice(txnEditSaveError(err), true)
 				return
 			}
-			uistate.BumpDataRevision()
 			uistate.PostNotice(uistate.T("payeealias.learned", origPayee, newPayee), false)
 		})
 	}

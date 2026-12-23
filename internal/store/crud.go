@@ -381,7 +381,7 @@ func (s *SQLiteStore) ListRules() ([]rules.Rule, error) {
 		return nil, err
 	}
 	// Precedence is the user-controlled Order (lower runs first); ties fall back to
-	// id for a stable order. First matching rule wins (internal/rules.FirstMatch).
+	// id for a stable order. They run in this order (internal/rules.Compare).
 	sort.SliceStable(rs, func(i, j int) bool {
 		if rs[i].Order != rs[j].Order {
 			return rs[i].Order < rs[j].Order

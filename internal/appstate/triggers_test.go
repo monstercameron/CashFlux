@@ -142,7 +142,7 @@ func TestMultiActionApplyAndNotify(t *testing.T) {
 	a := newApp(t, false)
 	seedAccount(t, a, 0)
 	_ = a.PutCategory(domain.Category{ID: "c1", Name: "Coffee", Kind: domain.KindExpense})
-	_ = a.PutRule(rules.Rule{ID: "r1", Match: "starbucks", SetCategoryID: "c1"})
+	_ = a.Store().PutRule(rules.Rule{ID: "r1", Match: "starbucks", SetCategoryID: "c1"})
 	_ = a.PutTransaction(domain.Transaction{ID: "t1", AccountID: "acc1", Date: thisMonth(), Payee: "Starbucks", Desc: "coffee", Amount: money.New(-500, "USD")})
 
 	wf := workflow.Workflow{

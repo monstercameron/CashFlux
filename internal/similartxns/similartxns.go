@@ -7,7 +7,7 @@
 // from the cleaned payee name (TX1: a learned alias or the normalizer rule pack
 // unifies "AMZN Mktp*..." and "Amazon" onto one key). When a transaction has no
 // usable payee/description, an optional rules-engine fallback groups it by the
-// first rule that matches, so rule-driven merchants still cluster.
+// rule that files it, so rule-driven merchants still cluster.
 //
 // It has no syscall/js dependency and unit-tests on native Go.
 package similartxns
@@ -33,10 +33,10 @@ type Candidate struct {
 
 // keysOf returns a transaction's similarity keys. payeeKey is "p:<clean-name>"
 // from the resolved payee/description (TX1 primary path); ruleKey is
-// "r:<ruleID>" from the first matching rule (secondary path). Either may be ""
+// "r:<ruleID>" from the rule that chooses the category (secondary path). Either may be ""
 // when that path yields nothing. Two transactions are similar when they share a
 // non-empty key on EITHER path.
-func keysOf(t domain.Transaction, resolver *payeealias.Resolver, rs []rules.Rule) (payeeKey, ruleKey string) {
+func keysOf(t domain.Transaction, resolver *payeealias.Resolver, rs rules.List) (payeeKey, ruleKey string) {
 	label := strings.TrimSpace(t.Payee)
 	if label == "" {
 		label = strings.TrimSpace(t.Desc)
@@ -46,10 +46,8 @@ func keysOf(t domain.Transaction, resolver *payeealias.Resolver, rs []rules.Rule
 			payeeKey = "p:" + strings.ToLower(clean)
 		}
 	}
-	if len(rs) > 0 {
-		if r := rules.FirstMatch(rs, label); r != nil {
-			ruleKey = "r:" + r.ID
-		}
+	if r := rs.Decide(rules.Facts{Payee: label}).By(rules.SetsCategory); r != nil {
+		ruleKey = "r:" + r.ID
 	}
 	return payeeKey, ruleKey
 }
@@ -62,7 +60,8 @@ func keysOf(t domain.Transaction, resolver *payeealias.Resolver, rs []rules.Rule
 // resolver may be nil (the rule pack still applies). rs may be nil (payee/alias
 // matching only). When target has no usable key the result is empty.
 func Find(target domain.Transaction, all []domain.Transaction, newCategoryID string, resolver *payeealias.Resolver, rs []rules.Rule) []Candidate {
-	tPayee, tRule := keysOf(target, resolver, rs)
+	list := rules.NewList(rs, "")
+	tPayee, tRule := keysOf(target, resolver, list)
 	if tPayee == "" && tRule == "" {
 		return nil
 	}
@@ -74,7 +73,7 @@ func Find(target domain.Transaction, all []domain.Transaction, newCategoryID str
 		if t.CategoryID == newCategoryID {
 			continue // already where we'd put it — nothing to offer
 		}
-		p, r := keysOf(t, resolver, rs)
+		p, r := keysOf(t, resolver, list)
 		similar := (tPayee != "" && p == tPayee) || (tRule != "" && r == tRule)
 		if !similar {
 			continue

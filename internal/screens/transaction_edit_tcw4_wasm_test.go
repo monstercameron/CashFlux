@@ -79,7 +79,7 @@ func TestTCW4EditTypingReusesPreviews(t *testing.T) {
 	if err := app.PutTransaction(row); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.PutRule(rules.Rule{ID: "tcw4-rule", Match: row.Payee, SetCategoryID: "cat-food"}); err != nil {
+	if err := app.Store().PutRule(rules.Rule{ID: "tcw4-rule", Match: row.Payee, SetCategoryID: "cat-food"}); err != nil {
 		t.Fatal(err)
 	}
 	counts := map[string]int{}

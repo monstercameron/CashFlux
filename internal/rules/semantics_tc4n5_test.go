@@ -1,6 +1,10 @@
 package rules
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/money"
+)
 
 func TestLegacyRuleMigrationPreservesAmountBehavior(t *testing.T) {
 	legacy := []Rule{
@@ -28,16 +32,10 @@ func TestLegacyRuleMigrationPreservesAmountBehavior(t *testing.T) {
 				candidate = r
 			}
 		}
-		got := MatchConditions(candidate.Conditions, "", "", tc.amount, "", TxnDate{})
+		got := candidate.Fits(Facts{Amount: money.New(tc.amount, "USD")}, "USD")
 		if got != tc.want {
 			t.Errorf("%s amount %d matched %v, want %v", tc.id, tc.amount, got, tc.want)
 		}
-	}
-	if got := FirstMatchFull(migrated[3:], "POS1234NETFLIX", "", 0, "", TxnDate{}); got != nil {
-		t.Fatalf("rule matched inside a word: %+v", got)
-	}
-	if got := FirstMatchFull(migrated[3:], "NETFLIX.COM", "", 0, "", TxnDate{}); got == nil || got.ID != "merchant" {
-		t.Fatalf("word-start match failed: %+v", got)
 	}
 	again, changed := MigrateLegacyRuleSemantics(migrated)
 	if changed {
@@ -67,8 +65,8 @@ func TestWordStartMatchingHandlesLeftBoundaryAndCJK(t *testing.T) {
 		{"Huber ride", "uber", false},
 		{"Kuberbank", "uber", false},
 	} {
-		if got := matchesRule(tc.text, tc.pattern); got != tc.want {
-			t.Errorf("matchesRule(%q, %q) = %v, want %v", tc.text, tc.pattern, got, tc.want)
+		if got := (Rule{Match: tc.pattern}).Fits(Facts{Payee: tc.text}, "USD"); got != tc.want {
+			t.Errorf("%q with %q: got %v, want %v", tc.text, tc.pattern, got, tc.want)
 		}
 	}
 }

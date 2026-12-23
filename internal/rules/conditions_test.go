@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 func TestConditionMatches(t *testing.T) {
@@ -44,8 +46,8 @@ func TestConditionMatches(t *testing.T) {
 
 // TestMatchConditions covers the C105 structured RuleCondition matching logic.
 func TestMatchConditions(t *testing.T) {
-	may15 := NewTxnDate(time.Date(2026, time.May, 15, 10, 0, 0, 0, time.UTC))
-	noDate := TxnDate{}
+	may15 := time.Date(2026, time.May, 15, 10, 0, 0, 0, time.UTC)
+	noDate := time.Time{}
 
 	tests := []struct {
 		name        string
@@ -54,21 +56,9 @@ func TestMatchConditions(t *testing.T) {
 		desc        string
 		amountMinor int64
 		accountID   string
-		txnDate     TxnDate
+		txnDate     time.Time
 		want        bool
 	}{
-		// 1. Empty conditions: matches everything (legacy fallback guard).
-		{
-			name: "empty conditions always match",
-			want: true,
-		},
-		// 2. Legacy substring rule (no conditions) — tested via FirstMatchFull below, but
-		//    validate MatchConditions(nil, ...) too.
-		{
-			name:       "nil conditions always match",
-			conditions: nil,
-			want:       true,
-		},
 		// 3. Payee contains.
 		{
 			name:       "payee contains match",
@@ -266,9 +256,9 @@ func TestMatchConditions(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := MatchConditions(tc.conditions, tc.payee, tc.desc, tc.amountMinor, tc.accountID, tc.txnDate)
+			got := Rule{Conditions: tc.conditions}.Fits(Facts{Payee: tc.payee, Desc: tc.desc, Amount: money.New(tc.amountMinor, "USD"), AccountID: tc.accountID, Day: tc.txnDate}, "USD")
 			if got != tc.want {
-				t.Errorf("MatchConditions = %v, want %v", got, tc.want)
+				t.Errorf("got %v, want %v", got, tc.want)
 			}
 		})
 	}
@@ -285,7 +275,7 @@ func TestAmountConditionsRespectSignAndCurrency(t *testing.T) {
 		{"positive income amount compares by magnitude", "USD", "USD", ConditionOpGt, 12_000, 10_000, true},
 		{"same minor units in another currency do not match", "JPY", "USD", ConditionOpGt, -12_000, 10_000, false},
 		{"currency comparison ignores case and surrounding spaces", "usd", " USD ", ConditionOpGt, -12_000, 10_000, true},
-		{"missing condition currency is currency agnostic", "JPY", "", ConditionOpGt, -12_000, 10_000, true},
+		{"a limit without a currency is one in the household's", "JPY", "", ConditionOpGt, -12_000, 10_000, false},
 		{"negative threshold compares by magnitude", "USD", "USD", ConditionOpGt, -12_000, -10_000, true},
 		{"minimum int amount does not overflow", "USD", "USD", ConditionOpGt, -1 << 63, 9_000_000_000_000_000_000, true},
 		{"minimum int threshold does not overflow", "USD", "USD", ConditionOpEq, 1<<63 - 1, -1 << 63, true},
@@ -294,7 +284,7 @@ func TestAmountConditionsRespectSignAndCurrency(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			condition := RuleCondition{Field: ConditionFieldAmount, Op: tc.op, Value: strconv.FormatInt(tc.threshold, 10), Currency: tc.conditionCurrency}
-			got := MatchConditionsWithCurrency([]RuleCondition{condition}, "", "", tc.amount, tc.txnCurrency, "", TxnDate{})
+			got := Rule{Conditions: []RuleCondition{condition}}.Fits(Facts{Amount: money.New(tc.amount, tc.txnCurrency)}, "USD")
 			if got != tc.want {
 				t.Fatalf("match = %v, want %v", got, tc.want)
 			}
@@ -321,64 +311,12 @@ func TestFlowConditionsDistinguishInflowsFromOutflows(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			condition := RuleCondition{Field: ConditionFieldFlow, Op: tc.op, Value: tc.value}
-			got := MatchConditions([]RuleCondition{condition}, "", "", tc.amount, "", TxnDate{})
+			got := Rule{Conditions: []RuleCondition{condition}}.Fits(Facts{Amount: money.New(tc.amount, "USD")}, "USD")
 			if got != tc.want {
 				t.Fatalf("match = %v, want %v", got, tc.want)
 			}
 		})
 	}
-}
-
-// TestFirstMatchFull verifies that FirstMatchFull selects condition-bearing rules
-// in preference to the legacy Match path and falls back correctly.
-func TestFirstMatchFull(t *testing.T) {
-	noDate := TxnDate{}
-
-	// Rule set: a condition-bearing rule and a legacy Match rule.
-	rs := []Rule{
-		{
-			ID: "cond-rule",
-			Conditions: []RuleCondition{
-				{Field: ConditionFieldPayee, Op: ConditionOpContains, Value: "amazon"},
-			},
-			SetCategoryID: "shopping",
-		},
-		{
-			ID:            "match-rule",
-			Match:         "grocery",
-			SetCategoryID: "food",
-		},
-	}
-
-	t.Run("condition-bearing rule fires when conditions match", func(t *testing.T) {
-		r := FirstMatchFull(rs, "Amazon Prime", "", 0, "", noDate)
-		if r == nil || r.ID != "cond-rule" {
-			t.Fatalf("expected cond-rule, got %v", r)
-		}
-	})
-
-	t.Run("legacy match rule fires when no condition rule matches", func(t *testing.T) {
-		r := FirstMatchFull(rs, "Local Grocery Store", "weekly shop", 0, "", noDate)
-		if r == nil || r.ID != "match-rule" {
-			t.Fatalf("expected match-rule, got %v", r)
-		}
-	})
-
-	t.Run("returns nil when no rule matches", func(t *testing.T) {
-		r := FirstMatchFull(rs, "Dentist visit", "check-up", 0, "", noDate)
-		if r != nil {
-			t.Fatalf("expected nil, got %v", r)
-		}
-	})
-
-	t.Run("legacy FirstMatch skips condition-bearing rules", func(t *testing.T) {
-		// "amazon" is a condition field, not a Match string.
-		// FirstMatch (old path) must not evaluate conditions.
-		r := FirstMatch(rs, "Amazon Prime")
-		if r != nil {
-			t.Fatalf("FirstMatch should skip condition-bearing rules, got %v", r)
-		}
-	})
 }
 
 // TestPayeeConditionMatchesCleanedForm locks the commercial-parity contract:
@@ -400,44 +338,32 @@ func TestPayeeConditionMatchesCleanedForm(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			conds := []RuleCondition{{Field: ConditionFieldPayee, Op: tc.op, Value: tc.value}}
-			got := MatchConditions(conds, raw, "", -1200, "acct1", TxnDate{})
+			got := Rule{Conditions: conds}.Fits(Facts{Payee: raw}, "USD")
 			if got != tc.want {
-				t.Fatalf("MatchConditions(%q vs %q %s) = %v, want %v", raw, tc.value, tc.op, got, tc.want)
+				t.Fatalf("%q with %q %s: got %v, want %v", raw, tc.value, tc.op, got, tc.want)
 			}
 		})
 	}
 }
 
-// TestLegacyMatchHitsCleanedPayee locks the same contract for the legacy
-// substring Match: a rule whose Match is the tidy merchant name catches the
-// raw descriptor.
-func TestLegacyMatchHitsCleanedPayee(t *testing.T) {
-	r := Rule{Match: "blue bottle coffee", SetCategoryID: "cat-coffee"}
-	got := FirstMatchFull([]Rule{r}, "SQ *BLUE BOTTLE COFFEE #47", "", -1200, "acct1", TxnDate{})
-	if got == nil {
-		t.Fatal("legacy Match against the cleaned merchant name did not match the raw descriptor")
+// A rule with the tidy name of a merchant fits what a card processor makes of it.
+func TestTextFitsCleanedPayee(t *testing.T) {
+	bought := Facts{Payee: "SQ *BLUE BOTTLE COFFEE #47"}
+	if !(Rule{Match: "blue bottle coffee"}).Fits(bought, "USD") {
+		t.Error("the tidy name does not fit")
 	}
-	if none := FirstMatchFull([]Rule{{Match: "chipotle"}}, "SQ *BLUE BOTTLE COFFEE #47", "", -1200, "acct1", TxnDate{}); none != nil {
-		t.Fatal("unrelated rule matched")
+	if (Rule{Match: "chipotle"}).Fits(bought, "USD") {
+		t.Error("another merchant fits")
 	}
 }
 
-// TestRuleMatchUsesWordStarts checks that rule text matches at a word start,
-// while allowing the pattern to continue through the rest of that word.
-func TestRuleMatchUsesWordStarts(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		text string
-		want bool
-	}{
-		{name: "does not match inside Current", text: "Current", want: false},
-		{name: "matches the start of Rental", text: "Rental", want: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got := FirstMatchFull([]Rule{{Match: "rent"}}, tc.text, "", 0, "", TxnDate{})
-			if (got != nil) != tc.want {
-				t.Fatalf("legacy Match(%q) matched = %v, want %v", tc.text, got != nil, tc.want)
-			}
-		})
+// A household that gave a merchant a name of its own can write rules with that name, and the
+// rules written with the bank's name keep working.
+func TestTextFitsTheNameTheHouseholdGave(t *testing.T) {
+	bought := Facts{Payee: "SQ *BBC 47", Shown: "Corner cafe"}
+	for text, want := range map[string]bool{"corner cafe": true, "cafe": true, "bbc": true, "orner": false} {
+		if got := (Rule{Match: text}).Fits(bought, "USD"); got != want {
+			t.Errorf("%q: got %v, want %v", text, got, want)
+		}
 	}
 }
