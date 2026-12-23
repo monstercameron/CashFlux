@@ -2977,15 +2977,6 @@ var english = Catalog{
 	"insights.exampleA3":      "Your net worth dropped $830 month-over-month. The main driver was a $950 car repair expense — without that one-off, you'd be slightly ahead. Your savings account grew by $120, which is positive. Do you want me to project how long before you recover that dip given your current income rate?",
 	"insights.examplesNotice": "Add your OpenAI key in Settings to ask your own questions.",
 
-	// Affordability answer card (L8 deterministic path)
-	"insights.affordYes":         "Yes, you can afford %s.",
-	"insights.affordNo":          "Not quite — you're short by %s.",
-	"insights.affordProjected":   "Projected available: %s",
-	"insights.affordSurplus":     "Surplus: %s",
-	"insights.affordShortfall":   "Shortfall: %s",
-	"insights.affordAssumptions": "Based on:",
-	"insights.affordNoData":      "No balance data yet — add an account to get a grounded answer.",
-
 	// Priority (shared)
 	"priority.label":  "Priority",
 	"priority.high":   "High",

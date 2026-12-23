@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -33,7 +34,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/insights"
-	"github.com/monstercameron/CashFlux/internal/insights/localqa"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/scope"
 	"github.com/monstercameron/CashFlux/internal/smart"
@@ -822,47 +822,17 @@ func Insights() ui.Node {
 		// prior "no key" message never persists into the next submission.
 		errMsg.Set("")
 
-		// Affordability fast-path: answer from real numbers, no AI key needed.
-		if q, ok := insights.ParseAffordQuery(text); ok {
-			answer := chatTurn{ID: id.New(), Role: "assistant", Text: uistate.T("insights.affordTotalsUnavailable")}
-			if totals.Known && !netWorth.Complete() {
-				answer.Text = uistate.T("insights.affordNetWorthUnavailable")
-			}
-			if totals.Known && netWorth.Complete() {
-				ar := insights.AffordAnswer(*q, netWorth.Net.Amount, totals.Net.Amount, 0)
-				answer.Role, answer.Text = "afford", affordCardText(ar, q, base)
-			}
+		// The device answers first, for everybody. What it can answer goes to no service.
+		if role, says, answered := deviceAnswer(text); answered {
 			hist := append(append([]chatTurn{}, turns.Get()...),
 				chatTurn{ID: id.New(), Role: "user", Text: text},
-				answer,
+				chatTurn{ID: id.New(), Role: role, Text: says},
 			)
 			turns.Set(hist)
 			setComposer("")
 			ctxAttach.Set(nil)
 			histIdx.Set(-1)
 			return
-		}
-
-		// C244 / QA CF-21: try the deterministic local answerer FIRST — for
-		// everyone, keyed or not. A simple aggregate ("how much did we spend on
-		// Auto loans last month?") used to ship ~8.6k tokens of context to the
-		// model for a figure the local data answers exactly, instantly, and free.
-		// Only unmatched questions fall through to the model (or the key hint).
-		if intent, matched := localqa.Match(text); matched {
-			src := newInsightsQASource(app, base, rates)
-			if answer, answered := localqa.Answer(intent, src, text, func(minor int64) string {
-				return insightsMoneyFmt(minor, src.base)
-			}); answered {
-				hist := append(append([]chatTurn{}, turns.Get()...),
-					chatTurn{ID: id.New(), Role: "user", Text: text},
-					chatTurn{ID: id.New(), Role: "assistant", Text: answer},
-				)
-				turns.Set(hist)
-				setComposer("")
-				ctxAttach.Set(nil)
-				histIdx.Set(-1)
-				return
-			}
 		}
 		if key == "" && !useBackendAI {
 			errMsg.Set(uistate.T("insights.needKey"))
@@ -1700,24 +1670,14 @@ func Insights() ui.Node {
 	// ignoring the conversation — an agent's follow-ups should come from the
 	// thread itself, and until they can, showing none is more honest.
 	// Tapping a chip SENDS the question (QA CF-26).
-	// QA CF-18: keyless, offer the FIXED questions the on-device answerer
-	// (localqa) actually handles — the copy promises "a fixed set of questions
-	// straight from your data", so every offered chip must work without a key
-	// instead of alerting "Add your OpenAI key first". The localqa.Match filter
-	// stays as a safety net so a rephrased chip can never regress into the alert.
+	// Without a service these are questions that the device answers itself.
 	shownStarters := starters
 	if noAI {
-		fixed := []string{
+		shownStarters = []string{
 			uistate.T("insights.keylessQ1"),
 			uistate.T("insights.keylessQ2"),
 			uistate.T("insights.keylessQ3"),
 			uistate.T("insights.keylessQ4"),
-		}
-		shownStarters = make([]string, 0, len(fixed))
-		for _, q := range fixed {
-			if _, ok := localqa.Match(q); ok {
-				shownStarters = append(shownStarters, q)
-			}
 		}
 	}
 	chips := Fragment()
@@ -4237,39 +4197,6 @@ func insightsMerchantRow(props insightsMerchantRowProps) ui.Node {
 	)
 }
 
-// affordCardText builds the inner HTML for a grounded affordability answer card.
-// The markup is later set via innerHTML; the outer element carries the
-// data-cf="afford-result" selector so e2e tests can assert on it.
-func affordCardText(ar insights.AffordResult, q *insights.AffordQuery, base string) string {
-	amtStr := fmtMoney(money.New(q.Amount, base))
-	projStr := fmtMoney(money.New(ar.Projected, base))
-	availStr := fmtMoney(money.New(ar.Available, base))
-
-	var headline, surplusLine string
-	if ar.CanAfford {
-		headline = uistate.T("insights.affordYes", amtStr)
-		surplusStr := fmtMoney(money.New(ar.Surplus, base))
-		surplusLine = uistate.T("insights.affordSurplus", surplusStr)
-	} else {
-		shortfall := ar.Surplus
-		if shortfall < 0 {
-			shortfall = -shortfall
-		}
-		shortfallStr := fmtMoney(money.New(shortfall, base))
-		headline = uistate.T("insights.affordNo", shortfallStr)
-		surplusLine = uistate.T("insights.affordShortfall", shortfallStr)
-	}
-	projLine := uistate.T("insights.affordProjected", availStr+" (balance "+projStr+")")
-	assumptLabel := uistate.T("insights.affordAssumptions")
-
-	var b strings.Builder
-	b.WriteString(headline + "\n" + projLine + "\n" + surplusLine + "\n\n" + assumptLabel + "\n")
-	for _, a := range ar.Assumptions {
-		b.WriteString("- " + a + "\n")
-	}
-	return b.String()
-}
-
 type affordResultBubbleProps struct {
 	ID       string
 	HTML     string // plain text (Markdown) content for the card
@@ -4295,4 +4222,10 @@ func AffordResultBubble(p affordResultBubbleProps) ui.Node {
 			Button(ClassStr(actBtn), Type("button"), Title(uistate.T("insights.deleteMsg")), Attr("aria-label", uistate.T("insights.deleteMsg")), OnClick(del), uiw.Icon(icon.Close, css.Class(tw.W4, tw.H4))),
 		),
 	)
+}
+
+func insightsMoneyFmt(minor int64, base string) string { return fmtMoney(money.New(minor, base)) }
+
+func txnDisplayPayee(t domain.Transaction) string {
+	return cmp.Or(strings.TrimSpace(t.Payee), strings.TrimSpace(t.Desc), "an unnamed transaction")
 }

@@ -223,19 +223,14 @@ func TestPrimaryAssistantNetWorthAvailabilityInSharedContext(t *testing.T) {
 	composer.Set("value", "Can I afford $500?")
 	byTestID(f, "button", "assistant-send").Click()
 	f.Stabilize()
-	renderedUnavailable := false
+	// What can be paid depends on the cash there is and not on net worth, so a debt without a rate is
+	// not in the way.
+	answered := false
 	for _, el := range markdown {
-		if strings.Contains(el.Get("innerHTML").String(), uistate.T("insights.affordNetWorthUnavailable")) {
-			renderedUnavailable = true
-		}
+		answered = answered || strings.Contains(el.Get("innerHTML").String(), "Not now. To pay $500.00,")
 	}
-	if !renderedUnavailable {
-		t.Fatalf("partial net worth did not explain why affordability is unavailable: %s", f.Text())
-	}
-	for _, node := range f.AllByTag("div") {
-		if node.Attr("data-cf") == "afford-result" {
-			t.Fatal("partial net worth produced an affordability recommendation")
-		}
+	if !answered {
+		t.Fatalf("a debt without a rate is in the way of what can be paid: %s", f.Text())
 	}
 	debt.OpeningBalance = money.New(-1000, "GBP")
 	if err := app.Store().PutAccount(debt); err != nil {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
 	"github.com/monstercameron/CashFlux/internal/kernel/health"
@@ -66,6 +67,17 @@ func TestEveryAnswerOfPlanningIsPassedOn(t *testing.T) {
 	broken := errors.New("broken")
 	if _, err := afford(&plansThatSay{err: broken})(t.Context(), left, time.Time{}); !errors.Is(err, broken) {
 		t.Errorf("no answer: %v", err)
+	}
+}
+
+// The chat of the current app suggests these questions when there is no AI service.
+func TestSuggestionsWithoutAServiceAreAnswered(t *testing.T) {
+	_, h := assistedHost(t, true, &aiService{state: assistant.NoService})
+	for _, key := range []string{"insights.keylessQ1", "insights.keylessQ2", "insights.keylessQ3", "insights.keylessQ4"} {
+		question := i18n.Source(key)
+		if says, err := h.Assistant.Answer(t.Context(), question); err != nil || says[0].Kind == assistant.CannotSay {
+			t.Errorf("%q: %+v, %v", question, says, err)
+		}
 	}
 }
 

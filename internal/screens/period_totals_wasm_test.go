@@ -24,7 +24,7 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
-func TestAssistantAffordabilityWaitsForKnownPeriodTotals(t *testing.T) {
+func TestAssistantAffordabilityNamesWhatItLeavesOut(t *testing.T) {
 	stubBudgetRowBrowser(t)
 	previousLog := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -98,24 +98,22 @@ func TestAssistantAffordabilityWaitsForKnownPeriodTotals(t *testing.T) {
 		button.Click()
 		f.Stabilize()
 	}
-	affordCount := func() int {
-		n := 0
+	answers := func() (all, partial int) {
 		for _, node := range f.AllByTag("div") {
 			if node.Attr("data-cf") == "afford-result" {
-				n++
+				all++
 			}
 		}
-		return n
+		for _, el := range markdown {
+			if strings.Contains(el.Get("innerHTML").String(), "leaves out amounts in EUR") {
+				partial++
+			}
+		}
+		return all, partial
 	}
 	send()
-	renderedUnavailable := false
-	for _, el := range markdown {
-		if strings.Contains(el.Get("innerHTML").String(), uistate.T("insights.affordTotalsUnavailable")) {
-			renderedUnavailable = true
-		}
-	}
-	if !renderedUnavailable || affordCount() != 0 {
-		t.Fatalf("unknown totals produced recommendation: %s", f.Text())
+	if all, partial := answers(); all != 1 || partial != 1 {
+		t.Fatalf("an answer without the euros does not say so: %s", f.Text())
 	}
 	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(settings); err != nil {
@@ -127,8 +125,8 @@ func TestAssistantAffordabilityWaitsForKnownPeriodTotals(t *testing.T) {
 		t.Fatal("Assistant retained missing FX disclosure")
 	}
 	send()
-	if affordCount() != 1 {
-		t.Fatalf("known totals did not recover deterministic affordability card: %s", f.Text())
+	if all, partial := answers(); all != 2 || partial != 1 {
+		t.Fatalf("with a rate the answer still leaves something out: %s", f.Text())
 	}
 }
 
