@@ -49,13 +49,21 @@ var (
 	}}
 )
 
-// dockRules keep what has the focus clear of the bottom bar and of the dock, and messages above both.
+// dockRules keep what has the focus clear of the header, the bottom bar and the dock, and messages above
+// the last two.
 func dockRules() []css.GlobalRule {
 	const (
 		pinned = `[data-dock][data-pinned="true"]`
+		header = "calc(var(--fw-size-bar) + var(--fw-space-sm))"
 		typing = `:is(textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="button"], [type="submit"])):focus`
 	)
 	return []css.GlobalRule{
+		css.Global(css.LayerBase, ":root", css.Decls("scroll-padding-top: "+header)),
+		// What is in the header is always in sight, so the page has no need to scroll for it.
+		css.Global(css.LayerWhen, `header[data-sticky="true"] :is(a, button)`, css.Decls("scroll-margin-top: calc(-1 * "+header+")")),
+		// Widgets keeps this room itself for what a link jumps to and for the fields of a form. In a page
+		// that would be twice the room. A drawer scrolls by itself, so its fields keep theirs.
+		css.Global(css.LayerWhen, `[data-page] :is(:target, [data-span]):not([role="dialog"] *)`, css.Decls("scroll-margin-top: 0")),
 		css.GlobalMedia(css.LayerBase, ds.BelowMD, ":root", css.Decls("scroll-padding-bottom: calc(var(--w-bottom-bar-space, 0rem) + var(--fw-space-sm))")),
 		css.Global(css.LayerWhen, `[data-page]:has(`+pinned+`) :is(a, button, input, select, textarea, summary, [tabindex])`, css.Decls("scroll-margin-bottom: calc(var(--dock, 0px) + 3 * var(--fw-space-sm) + var(--fw-space-xs))")),
 		css.Global(css.LayerWhen, `[data-page] > `+pinned+` :is(a, button)`, css.Decls("scroll-margin-bottom: 0")),

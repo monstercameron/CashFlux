@@ -158,7 +158,7 @@ func (s *swipe) word(ctx context.Context, side *SwipeSide, toward float64) h.Nod
 
 var (
 	swipeStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: relative; min-width: 0; scroll-margin-top: calc(var(--fw-size-bar) + var(--fw-space-sm))"),
+		return css.Style(css.Decls("position: relative; min-width: 0"),
 			// What slides out must not make the page wider.
 			css.AttrSel(`[data-away="true"]`, css.Decls("overflow-x: clip; overflow-clip-margin: var(--fw-space-md)")))
 	}}

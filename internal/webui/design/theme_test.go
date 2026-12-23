@@ -39,3 +39,25 @@ func TestButtonsOfAPanelGoBelowItsTitle(t *testing.T) {
 		t.Error("no rule keeps the words of the title whole")
 	}
 }
+
+// The browser scrolls to what gets the focus, and knows of the header only by this rule. Without it a
+// field above the window ends up under the header. tools/webpreview/pages/keyboard.mjs looks at the pages.
+func TestThePageKeepsRoomForItsHeader(t *testing.T) {
+	mux := router.New()
+	mux.Handle("/t", func(ctx context.Context, _ *router.Context) h.Node {
+		return widgets.NavBar(ctx, widgets.NavBarOpts{Brand: kit.Lit("CashFlux"), Sticky: true})
+	})
+	page := testkit.RenderSSR(t, app.New(mux, app.WithGlobalCSS(design.GlobalCSS(design.Theme())...)), "/t")
+	css := strings.ReplaceAll(page.CSS, " ", "")
+	for _, rule := range []string{
+		":root{scroll-padding-top:calc(var(--fw-size-bar)+var(--fw-space-sm))",
+		`header[data-sticky="true"]:is(a,button){scroll-margin-top:calc(-1*calc(var(--fw-size-bar)+var(--fw-space-sm)))`,
+	} {
+		if !strings.Contains(css, rule) {
+			t.Errorf("no rule %s", rule)
+		}
+	}
+	if !regexp.MustCompile(`<header[^>]* data-sticky="true"`).MatchString(page.HTML) {
+		t.Errorf("the header does not say that it stays in sight: %s", page.HTML)
+	}
+}
