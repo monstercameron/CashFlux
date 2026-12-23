@@ -135,10 +135,11 @@ func (d *dial) control(ctx context.Context) h.Node {
 	return design.Tries(ctx, func(ctx context.Context) h.Node {
 		return kit.Select(ctx, kit.SelectOpts{
 			Common: kit.Common{ID: "change"}, Label: kit.Msg("web.health.try"), Value: d.chosen,
+			// The names on the ring. The long ones are cut off in here when letters are large on a phone.
 			OptionsFn: func(t *rx.Track) []kit.Option {
 				var out []kit.Option
 				for _, f := range d.page(t).Factors {
-					out = append(out, kit.Option{Value: string(f.Kind), Label: kit.Msg(titleKey(f.Kind))})
+					out = append(out, kit.Option{Value: string(f.Kind), Label: kit.Msg(titleKey(f.Kind) + ".brief")})
 				}
 				return out
 			},
