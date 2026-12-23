@@ -237,7 +237,8 @@ func (c *court) anotherNumber(v *verdict, t domain.Transaction) bool {
 	return v.said.BankID != "" && len(numbers) > 0 && !slices.Contains(numbers, v.said.BankID)
 }
 
-// equal finds the lines that are there with the same day, amount and text.
+// equal finds the lines that are there with the same day, amount and text. Of lines that look the same,
+// one whose transaction a person deleted comes last: it is asked about, and a new one would not be.
 func (c *court) equal() {
 	there := map[string][]domain.Transaction{}
 	for _, t := range c.all {
@@ -248,11 +249,16 @@ func (c *court) equal() {
 			}
 		}
 	}
-	for v := range c.open {
-		for _, t := range there[day(v.said.Day)+"|"+words(v.said.Text)] {
-			if !c.claimed[t.ID] && c.fits(v, t) && !c.anotherNumber(v, t) && !v.beside(t) {
-				c.here(v, t.ID)
-				break
+	for _, deleted := range []bool{false, true} {
+		for v := range c.open {
+			if (v.doubt == DoubtDeleted) != deleted {
+				continue
+			}
+			for _, t := range there[day(v.said.Day)+"|"+words(v.said.Text)] {
+				if !c.claimed[t.ID] && c.fits(v, t) && !c.anotherNumber(v, t) && !v.beside(t) {
+					c.here(v, t.ID)
+					break
+				}
 			}
 		}
 	}
@@ -285,7 +291,8 @@ func (c *court) near() {
 		}
 	}
 	slices.SortFunc(pairs, func(a, b pair) int {
-		return cmp.Or(a.days-b.days, compareBool(b.named, a.named), cmp.Compare(a.at, b.at))
+		return cmp.Or(a.days-b.days, compareBool(b.named, a.named),
+			compareBool(a.v.doubt == DoubtDeleted, b.v.doubt == DoubtDeleted), cmp.Compare(a.at, b.at))
 	})
 	offered := map[string]bool{}
 	for _, p := range pairs {

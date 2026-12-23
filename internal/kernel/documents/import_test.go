@@ -421,6 +421,24 @@ func TestOneEntryIsNotTwoLines(t *testing.T) {
 	}
 }
 
+// Somebody typed in one of two coffees that look the same and deleted the other, which came from a file. A
+// file with both asks about the deleted one instead of booking it again.
+func TestADeletedPaymentDoesNotComeBackBesideATypedOne(t *testing.T) {
+	const coffee = "06/16/2026,SQ *COFFEE,-5.50\n"
+	for name, need := range map[string]int{"SQ *COFFEE": 1, "By hand": 2} {
+		h := newHome(t)
+		h.read("june", "checking", coffee)
+		h.add("june")
+		h.typed("typed", on(time.June, 16), name, -5_50)
+		h.change(h.details("june").Lines.New[0].TransactionID, nil)
+		r := h.read("both", "checking", coffee+coffee)
+		if r.Counts != (Counts{Lines: 2, Here: 2 - need, Need: need}) ||
+			!slices.ContainsFunc(r.Lines.Need, func(l Line) bool { return l.Doubt == DoubtDeleted }) {
+			t.Errorf("%s: got %+v, %+v", name, r.Counts, r.Lines.Need)
+		}
+	}
+}
+
 // The page says what was added, so only what it cannot know is a notice.
 func TestWhatTakingBackSays(t *testing.T) {
 	h := newHome(t)
