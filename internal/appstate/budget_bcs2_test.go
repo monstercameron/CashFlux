@@ -212,3 +212,27 @@ func TestBCS2CadenceCollisionAddsCheckedAmounts(t *testing.T) {
 		t.Fatal("collision sum overflow accepted")
 	}
 }
+
+// A budget that was added this week moves with its first day when weeks begin on another day. The first day
+// is state of a period like the others, so the settings are saved and the week keeps its limit.
+func TestOtherWeeksMoveTheFirstDayOfABudget(t *testing.T) {
+	a := newApp(t, false)
+	a.now = func() time.Time { return moneyDate("2026-03-18") }
+	monday := prefs.Default()
+	monday.WeekStart = prefs.WeekMonday
+	if err := a.SaveBudgetPeriodPreferences(monday); err != nil {
+		t.Fatal(err)
+	}
+	b := sharedBudget("b", "Coffee", "coffee", 10000)
+	b.Period, b.EffectiveFrom = domain.PeriodWeekly, moneyDate("2026-03-16")
+	if err := a.PutBudget(b); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SaveBudgetPeriodPreferences(prefs.Default()); err != nil {
+		t.Fatal(err)
+	}
+	got := bc4Budget(t, a, "b")
+	if limit, err := budgeting.BudgetBaseAt(got, moneyDate("2026-03-15")); err != nil || limit.Amount != 10000 || got.EffectiveFrom.Format(time.DateOnly) != "2026-03-15" {
+		t.Errorf("the week has %v and the budget begins on %v, %v", limit, got.EffectiveFrom, err)
+	}
+}

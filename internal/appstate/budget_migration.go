@@ -50,7 +50,7 @@ func (a *App) migrateBudgetPeriods(writes []domain.Budget, weekStart time.Weekda
 		// Only period state may move; a migration cannot bypass normal edits.
 		plan := b
 		plan.LimitHistory, plan.PeriodBoosts, plan.PeriodNotes, plan.RolloverStart = old.LimitHistory, old.PeriodBoosts, old.PeriodNotes, old.RolloverStart
-		plan.PeriodTopups = old.PeriodTopups
+		plan.PeriodTopups, plan.EffectiveFrom = old.PeriodTopups, old.EffectiveFrom
 		if plan.RecurringCover != nil && old.RecurringCover != nil {
 			rc := *plan.RecurringCover
 			rc.LastAppliedPeriod = old.RecurringCover.LastAppliedPeriod
@@ -103,8 +103,11 @@ func (a *App) migrateBudgetPeriods(writes []domain.Budget, weekStart time.Weekda
 				return err
 			}
 		}
-		if !b.RolloverStart.IsZero() {
-			if err := checkDate(b.RolloverStart.Format(time.DateOnly)); err != nil {
+		for _, first := range []time.Time{b.RolloverStart, b.EffectiveFrom} {
+			if first.IsZero() {
+				continue
+			}
+			if err := checkDate(first.Format(time.DateOnly)); err != nil {
 				return err
 			}
 		}
