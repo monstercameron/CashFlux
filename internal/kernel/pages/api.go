@@ -51,6 +51,10 @@ type API interface {
 	// ResizeTile changes how wide a tile is on this page only. A width that is not one of the
 	// tile's Widths is refused with ProblemWidth.
 	ResizeTile(ctx context.Context, pageID, tileID string, width Width) (kernel.Receipt, error)
+	// RemoveLeft takes the parts of Page.Left off a page for good. A copy of the page as it was is kept
+	// in the household's data, where no page shows it, and the command can be undone. A page without
+	// such parts stays as it is.
+	RemoveLeft(ctx context.Context, pageID string) (kernel.Receipt, error)
 }
 
 // Draft is a page as filled in on a form.
@@ -103,8 +107,22 @@ type Page struct {
 	Tiles []Tile
 	// Others are the household's tiles that are not on this page, by title.
 	Others []Tile
+	// Left are parts that an earlier version showed here and that no tile can show, in the order they
+	// had. They stay stored until RemoveLeft. A member who may only look gets them too.
+	Left []Left
 	// CanEdit is false for a member who may only look.
 	CanEdit bool
+}
+
+// Left is a part of a page that is no longer shown.
+type Left struct {
+	// Title is what the household called it, or empty.
+	Title string
+	// Part is the code of what it was. The parts of the old dashboard have the ids they had there:
+	// "anomaly-hub", "attention", "forecast", "freshness", "highlight", "monthly-recap" and
+	// "smart-digest". Any other one was damaged or made by hand, and its code is the kind of widget,
+	// such as "builder" or "list". It may be any word, so a page needs words for one it does not know.
+	Part string
 }
 
 // Tile is one of the household's tiles on a page, or one that could be.

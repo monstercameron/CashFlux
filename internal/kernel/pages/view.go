@@ -3,6 +3,7 @@
 package pages
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -33,11 +34,24 @@ func (s service) Page(ctx context.Context, slug string) (Page, error) {
 				out.Others = append(out.Others, tile(all, found.ID, all.Stand(one.ID)))
 			}
 		}
+		for _, w := range found.Others() {
+			if left := leftOf(w); left.Part != string(domain.KindSpacer) {
+				out.Left = append(out.Left, left)
+			}
+		}
 		out.Opening, err = opening(r, now, found.Opening)
 		return out, err
 	})
 	page.CanEdit = s.k.Allows(kernel.EditRecords)
 	return page, err
+}
+
+// leftOf names a widget that no tile can show. A newer one says in its Spec what it is.
+func leftOf(w domain.PageWidget) Left {
+	if w.Spec != nil {
+		return Left{Title: strings.TrimSpace(cmp.Or(w.Title, w.Spec.Title)), Part: cmp.Or(w.Spec.NativeID, string(w.Spec.Kind), w.Type)}
+	}
+	return Left{Title: strings.TrimSpace(w.Title), Part: cmp.Or(w.Binding.Source, w.Type)}
 }
 
 // at returns the page that has an address now, or else the one that had it before, the newest first.

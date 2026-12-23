@@ -153,6 +153,10 @@ func (s service) ResizeTile(ctx context.Context, pageID, tileID string, width Wi
 	})
 }
 
+func (s service) RemoveLeft(ctx context.Context, pageID string) (kernel.Receipt, error) {
+	return s.do(ctx, "pages.removeLeft", func(tx *kernel.Tx, all *made.Household) error { return all.RemoveOthers(tx, pageID) })
+}
+
 // arrange changes the tiles of a page. The tile has to stand on it, at the place change gets. A page
 // whose tiles stay as they were is not written.
 func (s service) arrange(ctx context.Context, name, pageID, tileID string, change func(*made.Household, *made.Page, int) error) (kernel.Receipt, error) {

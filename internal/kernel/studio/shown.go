@@ -76,6 +76,9 @@ type Shown struct {
 	Missing []string
 	// Trouble is why there is nothing else here. NoRate is never one: the rest is shown.
 	Trouble *Trouble
+	// Doubts are what a saved tile of an earlier version may show otherwise than before. They are for the
+	// household to look at: once somebody saves the tile, with or without a change, there are none.
+	Doubts []Doubt
 
 	Lines  []LineShown
 	Rows   []Row

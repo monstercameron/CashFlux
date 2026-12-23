@@ -27,7 +27,28 @@ type Tile struct {
 	Text  string `json:",omitempty"`
 	File  File   `json:",omitzero"`
 	Steps []Step `json:",omitempty"`
+	// Doubts are what an earlier version showed otherwise or said in a way that cannot be taken over
+	// for certain. They stay until somebody saves the tile.
+	Doubts []Doubt `json:",omitempty"`
 }
+
+// Doubt is one thing that a tile of an earlier version may show differently now. Was is how it was
+// stored, for example the condition.
+type Doubt struct{ About, Was string }
+
+// What there can be doubts about.
+const (
+	// DoubtRecords is a source that nobody knows. The tile lists transactions in its place.
+	DoubtRecords = "records"
+	// DoubtCondition is a condition that cannot be read. The tile shows everything without it.
+	DoubtCondition = "condition"
+	// DoubtOrder is an order that lists no longer have.
+	DoubtOrder = "order"
+	// DoubtChart is something a chart no longer shows. The chart is about net worth in its place.
+	DoubtChart = "chart"
+)
+
+func (t *Tile) doubt(about, was string) { t.Doubts = append(t.Doubts, Doubt{About: about, Was: was}) }
 
 // Kind is what a tile is.
 type Kind string

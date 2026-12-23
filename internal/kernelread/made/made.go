@@ -6,7 +6,9 @@
 // Tiles of earlier versions lie in four other places: with the board of Home, in the widgets of a page
 // and with the cards of the builder. Reading them turns them into tiles of today and changes nothing. A
 // tile is stored in the new form once it is changed; it then counts instead of the old one, which stays
-// where it was. A page takes its new form once its tiles are arranged, and a copy of it is kept.
+// where it was. A page takes its new form once its tiles are arranged, and a copy of it is kept. The
+// person is told. A widget that cannot be taken over for certain stays as it was stored, with
+// tiles.Tile.Doubts saying why, until somebody saves its tile or takes it off.
 package made
 
 import (
@@ -39,6 +41,15 @@ const (
 	beforeKey = "cashflux:studio:before"
 )
 
+// The notices of commands that take over what an earlier version stored.
+const (
+	// NoticePage says that the tiles of a page, whose name is the argument, are now in the form of
+	// today, and that a copy of the page was kept. Those with doubts are not among them.
+	NoticePage = "studio.notice.page"
+	// NoticeTile says the same of one tile, whose title is the argument.
+	NoticeTile = "studio.notice.tile"
+)
+
 // home is the surface of the board of Home.
 const home = "dashboard"
 
@@ -55,11 +66,12 @@ type Page struct {
 	Tiles []Stand
 	// old are its tiles that are still widgets, by the ids they have as tiles.
 	old map[string]bool
-	// other are the widgets that no tile can say. They stay stored and are not shown.
+	// other are the widgets that no tile can say, in the order of the page.
 	other []domain.PageWidget
 }
 
-// Others returns the widgets of the page that no tile can say. They stay stored and are not shown.
+// Others returns the widgets of the page that no tile can say, in the order of the page. They are not
+// shown, and stay stored until RemoveOthers.
 func (p Page) Others() []domain.PageWidget { return slices.Clone(p.other) }
 
 // Household is everything of that kind that a household has made.
@@ -141,6 +153,10 @@ func (h *Household) earlier(r kernel.Reader, custom []domain.CustomPage) (err er
 	if names.Artifacts, err = kernel.List(r, kernel.Artifacts); err != nil {
 		return err
 	}
+	// Damaged accounts take no page away. They count as owing, so that somebody looks at an order that
+	// depends on them.
+	accounts, damaged := kernel.List(r, kernel.Accounts)
+	names.Debts = damaged != nil || slices.ContainsFunc(accounts, domain.Account.IsLiability)
 	definitions, err := kernel.List(r, kernel.Molecules)
 	if err != nil {
 		return err
@@ -218,6 +234,14 @@ func (h *Household) page(custom domain.CustomPage) Page {
 			add(w.ID, 1)
 		}
 	}
+	place := func(w domain.PageWidget) int {
+		at := slices.IndexFunc(custom.Layout, func(item dashlayout.Item) bool { return item.ID == w.ID })
+		if at < 0 {
+			return len(custom.Layout)
+		}
+		return at
+	}
+	slices.SortStableFunc(out.other, func(a, b domain.PageWidget) int { return cmp.Compare(place(a), place(b)) })
 	return out
 }
 

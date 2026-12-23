@@ -7,6 +7,10 @@ package i18n
 // "studio.figure.<name>.about" the sentence that explains it. The title of a figure of one record holds
 // the name of the record.
 var studioKernelKeys = Catalog{
+	// %s = the name of the page or the title of the tile.
+	"studio.notice.page": "The tiles on “%s” are now tiles of Studio. Any that may show something else than before are marked. A copy of the page as it was is kept.",
+	"studio.notice.tile": "“%s” is now a tile of Studio. A copy of it as it was is kept.",
+
 	"studio.problem.title":     "Give it a title.",
 	"studio.problem.titleLong": "Use at most 60 characters.",
 	"studio.problem.formula":   "This formula can't be read. Check the brackets and signs.",

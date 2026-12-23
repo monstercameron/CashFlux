@@ -3,7 +3,9 @@
 package pages_test
 
 import (
+	"encoding/json"
 	"errors"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -126,7 +128,7 @@ func standing(p pages.Page) string {
 func TestThePage(t *testing.T) {
 	f, api := household(t)
 	p := page(t, api, " SHOP ")
-	if p.ID != "shop" || p.Name != "Shop" || p.Slug != "shop" || !p.CanEdit || p.Opening.State != pages.NoOpening {
+	if p.ID != "shop" || p.Name != "Shop" || p.Slug != "shop" || !p.CanEdit || p.Opening.State != pages.NoOpening || !slices.Equal(p.Left, []pages.Left{{Part: "attention"}}) {
 		t.Errorf("got %+v", p)
 	}
 	if got := standing(p); got != "Kept:1 Plan:4" {
@@ -339,6 +341,49 @@ func TestTiles(t *testing.T) {
 	}
 }
 
+// TestPartsNoTileCanShow fails when a part is not named, comes out of order, or goes without a copy.
+func TestPartsNoTileCanShow(t *testing.T) {
+	f, api := household(t)
+	ctx := t.Context()
+	component := func(id, title, source string) domain.PageWidget {
+		return domain.PageWidget{ID: id, Type: "component", Title: title, Binding: domain.WidgetBinding{Source: source}}
+	}
+	kerneltest.Seed(t, f, kernel.CustomPages, domain.CustomPage{ID: "old", Name: "Old", Slug: "old", Order: 3, Widgets: []domain.PageWidget{
+		component("loose", "", "forecast"), component("b", " Look here ", "smart-digest"), component("a", "", "attention"),
+		{ID: "gap", Type: "component", Spec: &domain.WidgetSpec{Kind: domain.KindSpacer}},
+		{ID: "native", Type: "component", Spec: &domain.WidgetSpec{Kind: domain.KindNative, NativeID: "freshness", Title: "Fresh"}},
+		{ID: "card", Type: "kpi", Spec: &domain.WidgetSpec{Kind: domain.KindBuilder, Graph: json.RawMessage("7")}},
+	}, Layout: []dashlayout.Item{{ID: "a"}, {ID: "gap"}, {ID: "native"}, {ID: "card"}, {ID: "b"}}})
+	want := []pages.Left{{Part: "attention"}, {Title: "Fresh", Part: "freshness"}, {Part: "builder"}, {Title: "Look here", Part: "smart-digest"}, {Part: "forecast"}}
+	if got := page(t, api, "old").Left; !slices.Equal(got, want) {
+		t.Errorf("left are %+v", got)
+	}
+	do := must(t)
+	do(api.PutTile(ctx, "old", "us:list"))
+	if got := page(t, api, "old").Left; !slices.Equal(got, want) {
+		t.Errorf("after a tile was added, left are %+v", got)
+	}
+	receipt := do(api.RemoveLeft(ctx, "old"))
+	if p := page(t, api, "old"); len(p.Left) != 0 || standing(p) != "Bills:4" {
+		t.Errorf("without them the page is %+v", p)
+	}
+	if kept := f.Store.Dump()["appkv"]["cashflux:studio:before"]; !strings.Contains(kept, "Look here") {
+		t.Errorf("the copy of the page is %s", kept)
+	}
+	do(f.Kernel.Undo(ctx, receipt))
+	if got := page(t, api, "old").Left; !slices.Equal(got, want) {
+		t.Errorf("after undoing it, left are %+v", got)
+	}
+	before := f.Store.Dump()["custompages"]
+	do(api.RemoveLeft(ctx, "trip"))
+	if !maps.Equal(before, f.Store.Dump()["custompages"]) {
+		t.Error("a page without such parts was written")
+	}
+	if _, err := api.RemoveLeft(ctx, "gone"); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("a page that is gone: %v", err)
+	}
+}
+
 func TestTilesThatAreNotThere(t *testing.T) {
 	_, api := household(t)
 	ctx := t.Context()
@@ -431,6 +476,7 @@ func TestOnlyWhoMayEditChangesPages(t *testing.T) {
 		"take":   func() (kernel.Receipt, error) { return api.TakeOff(ctx, "trip", "us:cost") },
 		"place":  func() (kernel.Receipt, error) { return api.PlaceTile(ctx, "trip", "us:cost", "us:cost") },
 		"resize": func() (kernel.Receipt, error) { return api.ResizeTile(ctx, "trip", "us:cost", pages.Full) },
+		"left":   func() (kernel.Receipt, error) { return api.RemoveLeft(ctx, "shop") },
 	} {
 		if _, err := call(); !errors.Is(err, kernel.ErrForbidden) {
 			t.Errorf("%s: %v", name, err)

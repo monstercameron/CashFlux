@@ -14,8 +14,14 @@ import (
 	"github.com/monstercameron/CashFlux/internal/tiles"
 )
 
-// Save stores a tile. It shows the change on every board it stands on.
+// Save stores a tile. It shows the change on every board it stands on. What an earlier version stored of
+// it on Home is copied first, because it goes when the tile is taken off.
 func (h *Household) Save(tx *kernel.Tx, t tiles.Tile) error {
+	if p, ok := h.placements[t.ID]; ok && !h.stored[t.ID] && !tiles.Kept(p) {
+		if err := KeepBefore(tx, "tile/"+t.ID, p); err != nil {
+			return err
+		}
+	}
 	record, err := t.Record()
 	if err != nil {
 		return err
@@ -96,6 +102,7 @@ func (h *Household) Keep(tx *kernel.Tx, tileID string) error {
 	if !ok || h.stored[tileID] {
 		return nil
 	}
+	tx.Notify(NoticeTile, t.Title)
 	return h.Save(tx, t)
 }
 
@@ -126,29 +133,48 @@ func (h *Household) Remove(tx *kernel.Tx, tileID string) error {
 }
 
 // SavePage stores a page with its tiles in their order. When some of them are still widgets of an
-// earlier version, they become tiles, and the page is kept as it was.
+// earlier version, they become tiles, and the page is kept as it was. One that there are doubts about
+// stays a widget as long as it stands on the page.
 func (h *Household) SavePage(tx *kernel.Tx, page Page) error {
+	unsure := map[string]domain.PageWidget{}
 	if len(page.old) > 0 {
-		before, _, err := kernel.Get(tx, kernel.CustomPages, page.ID)
+		before, err := h.keepPage(tx, page.ID)
 		if err != nil {
 			return err
 		}
-		if err := KeepBefore(tx, "page/"+page.ID, before); err != nil {
-			return err
-		}
+		var became bool
 		for _, w := range before.Widgets {
-			if err := h.Keep(tx, widgetID(page.ID, w.ID)); err != nil {
+			id := widgetID(page.ID, w.ID)
+			switch {
+			case !page.old[id]:
+				continue
+			case !h.stored[id] && len(h.byID[id].Doubts) > 0 && slices.ContainsFunc(page.Tiles, func(s Stand) bool { return s.TileID == id }):
+				unsure[id] = w
+				continue
+			}
+			if became = true; h.stored[id] {
+				continue
+			}
+			if err := h.Save(tx, h.byID[id]); err != nil {
 				return err
 			}
 		}
-		page.old = nil
+		if became {
+			tx.Notify(NoticePage, page.Name)
+		}
+		page.old = map[string]bool{}
 	}
 	others := slices.DeleteFunc(slices.Clone(page.Layout), func(item dashlayout.Item) bool {
 		return !slices.ContainsFunc(page.other, func(w domain.PageWidget) bool { return w.ID == item.ID })
 	})
-	page.Layout, page.Widgets = nil, page.other
+	page.Layout, page.Widgets = nil, slices.Clone(page.other)
 	for _, s := range page.Tiles {
-		page.Layout = append(page.Layout, dashlayout.Item{ID: s.TileID, ColSpan: s.Width, RowSpan: 1})
+		item := dashlayout.Item{ID: s.TileID, ColSpan: s.Width, RowSpan: 1}
+		if w, ok := unsure[s.TileID]; ok {
+			item.ID, page.old[s.TileID] = w.ID, true
+			page.Widgets = append(page.Widgets, w)
+		}
+		page.Layout = append(page.Layout, item)
 	}
 	page.Layout = append(page.Layout, others...)
 	at := slices.IndexFunc(h.Pages, func(p Page) bool { return p.ID == page.ID })
@@ -160,11 +186,32 @@ func (h *Household) SavePage(tx *kernel.Tx, page Page) error {
 	return kernel.Put(tx, kernel.CustomPages, page.CustomPage)
 }
 
-// RemovePage deletes a page. Its tiles stay.
+// RemoveOthers takes the widgets that no tile can say off a page for good. The page is kept as it was.
+func (h *Household) RemoveOthers(tx *kernel.Tx, pageID string) error {
+	page, ok := h.Page(pageID)
+	if !ok {
+		return fmt.Errorf("made: page %q: %w", pageID, kernel.ErrNotFound)
+	}
+	if len(page.other) == 0 {
+		return nil
+	}
+	if _, err := h.keepPage(tx, pageID); err != nil {
+		return err
+	}
+	page.other = nil
+	return h.SavePage(tx, page)
+}
+
+// RemovePage deletes a page. Its tiles stay, and a copy of it when it has widgets.
 func (h *Household) RemovePage(tx *kernel.Tx, pageID string) error {
 	page, ok := h.Page(pageID)
 	if !ok {
 		return fmt.Errorf("made: page %q: %w", pageID, kernel.ErrNotFound)
+	}
+	if len(page.Widgets) > 0 {
+		if _, err := h.keepPage(tx, pageID); err != nil {
+			return err
+		}
 	}
 	for _, s := range page.Tiles {
 		if err := h.Keep(tx, s.TileID); err != nil {
@@ -174,6 +221,15 @@ func (h *Household) RemovePage(tx *kernel.Tx, pageID string) error {
 	h.Pages = slices.DeleteFunc(h.Pages, func(p Page) bool { return p.ID == pageID })
 	_, err := kernel.Delete(tx, kernel.CustomPages, pageID)
 	return err
+}
+
+// keepPage keeps a page as it is stored, and returns it.
+func (h *Household) keepPage(tx *kernel.Tx, pageID string) (domain.CustomPage, error) {
+	before, _, err := kernel.Get(tx, kernel.CustomPages, pageID)
+	if err != nil {
+		return before, err
+	}
+	return before, KeepBefore(tx, "page/"+pageID, before)
 }
 
 // KeepBefore keeps something as an earlier version stored it. The first copy under a name stays.

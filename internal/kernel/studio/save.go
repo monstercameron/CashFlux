@@ -105,7 +105,7 @@ func (m *moment) save(tx *kernel.Tx, d Draft, tile, before tiles.Tile) error {
 		problems.Add("width", ProblemWidth)
 	}
 	was := before
-	was.Title, was.Time, was.Width = tile.Title, tile.Time, tile.Width
+	was.Title, was.Time, was.Width, was.Doubts = tile.Title, tile.Time, tile.Width, nil
 	same, err := alike(was, tile)
 	if err != nil {
 		return err

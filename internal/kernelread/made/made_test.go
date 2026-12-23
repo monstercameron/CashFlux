@@ -207,6 +207,119 @@ func TestAPageInItsNewForm(t *testing.T) {
 	}
 }
 
+// unsure is a list with an order that lists no longer have.
+func unsure() *domain.WidgetSpec {
+	return &domain.WidgetSpec{Kind: domain.KindList, Pipeline: &domain.Pipeline{Source: domain.Source{Kind: domain.SourceCollection, Collection: "budgets"},
+		Transform: []domain.Transform{{Kind: domain.TransformSort, Arg: "percent"}, {Kind: domain.TransformLimit, N: 8}}}}
+}
+
+// TestWhatIsNotCertainStays arranges a page with a widget that cannot be taken over for certain. It
+// fails when the widget becomes a tile before somebody looked at it, or when nobody is told.
+func TestWhatIsNotCertainStays(t *testing.T) {
+	f := earlier(t)
+	kerneltest.Seed(t, f, kernel.CustomPages, domain.CustomPage{ID: "q", Name: "Plans", Slug: "plans", Widgets: []domain.PageWidget{
+		{ID: "a", Type: "text", Title: "A", Config: map[string]string{"text": "Sure"}}, {ID: "b", Type: "list", Title: "B", Spec: unsure()}}})
+	stored := func() domain.CustomPage {
+		page, _ := read(t, f).Page("q")
+		return page.CustomPage
+	}
+	told := func(r kernel.Receipt) (out []string) {
+		for _, n := range r.Notices {
+			out = append(out, n.Code+" "+n.Args[0].(string))
+		}
+		return out
+	}
+	receipt := do(t, f, func(tx *kernel.Tx, h *made.Household) error { return h.PlaceOn(tx, "us:b", []string{"q"}) })
+	if got := told(receipt); !slices.Equal(got, []string{made.NoticePage + " Plans"}) {
+		t.Errorf("it says %q", got)
+	}
+	page, _ := read(t, f).Page("q")
+	if len(page.Widgets) != 1 || page.Widgets[0].ID != "b" || page.Widgets[0].Spec == nil || ids(page.Tiles) != "pw:q:a/2 pw:q:b/2 us:b/2" {
+		t.Errorf("on it stand %s, and stored are %+v", ids(page.Tiles), page.Widgets)
+	}
+	if tile, _ := read(t, f).Tile("pw:q:b"); len(tile.Doubts) != 1 || tile.Doubts[0].Was != "percent" || tile.List.Rows != 8 {
+		t.Errorf("got %+v", tile)
+	}
+	// Arranging it again changes nothing about that, and says nothing.
+	receipt = do(t, f, func(tx *kernel.Tx, h *made.Household) error { return h.TakeOff(tx, "us:b", "q") })
+	if got := told(receipt); len(got) != 0 || len(stored().Widgets) != 1 {
+		t.Errorf("it says %q", got)
+	}
+	// Somebody looks at it and saves it.
+	do(t, f, func(tx *kernel.Tx, h *made.Household) error {
+		tile, _ := h.Tile("pw:q:b")
+		tile.Doubts = nil
+		if err := h.Save(tx, tile); err != nil {
+			return err
+		}
+		page, _ := h.Page("q")
+		return h.SavePage(tx, page)
+	})
+	if page, _ := read(t, f).Page("q"); len(page.Widgets) != 0 || ids(page.Tiles) != "pw:q:a/2 pw:q:b/2" {
+		t.Errorf("on it stand %s, and stored are %+v", ids(page.Tiles), page.Widgets)
+	}
+}
+
+// TestDoubtsOutliveTheirPlace takes tiles off that nobody has looked at yet. What was stored is copied.
+func TestDoubtsOutliveTheirPlace(t *testing.T) {
+	f := earlier(t)
+	home := old("us:c", "Odd", "", 2)
+	home.Spec = *unsure()
+	kerneltest.Seed(t, f, kernel.Placements, home)
+	kerneltest.Seed(t, f, kernel.CustomPages, domain.CustomPage{ID: "q", Name: "Plans", Slug: "plans", Widgets: []domain.PageWidget{{ID: "b", Type: "list", Title: "B", Spec: unsure()}}})
+	receipt := do(t, f, func(tx *kernel.Tx, h *made.Household) error { return h.TakeOff(tx, "us:c", made.HomeID) })
+	if len(receipt.Notices) != 1 || receipt.Notices[0].Code != made.NoticeTile {
+		t.Errorf("it says %+v", receipt.Notices)
+	}
+	do(t, f, func(tx *kernel.Tx, h *made.Household) error { return h.RemovePage(tx, "q") })
+	h := read(t, f)
+	for _, id := range []string{"us:c", "pw:q:b"} {
+		if tile, ok := h.Tile(id); !ok || len(tile.Doubts) != 1 || len(h.Boards(id)) != 0 {
+			t.Errorf("%s is %+v", id, tile)
+		}
+	}
+	if kept := f.Store.Dump()["appkv"][beforeKey]; !strings.Contains(kept, "tile/us:c") || !strings.Contains(kept, "page/q") {
+		t.Errorf("the copies are %s", kept)
+	}
+}
+
+// TestOthersAreRemovedWithACopy fails when widgets that no tile can say lose their order, or go without
+// a copy of the page.
+func TestOthersAreRemovedWithACopy(t *testing.T) {
+	f := earlier(t)
+	other := func(id, part string) domain.PageWidget {
+		return domain.PageWidget{ID: id, Type: "component", Binding: domain.WidgetBinding{Source: part}}
+	}
+	kerneltest.Seed(t, f, kernel.CustomPages, domain.CustomPage{ID: "q", Name: "Plans", Slug: "plans",
+		Widgets: []domain.PageWidget{other("last", "forecast"), other("second", "highlight"), other("first", "freshness")},
+		Layout:  []dashlayout.Item{{ID: "first"}, {ID: "second"}}})
+	others := func() (out []string) {
+		page, _ := read(t, f).Page("q")
+		for _, w := range page.Others() {
+			out = append(out, w.ID)
+		}
+		return out
+	}
+	if got := others(); !slices.Equal(got, []string{"first", "second", "last"}) {
+		t.Errorf("in their order they are %q", got)
+	}
+	remove := func(id string) func(*kernel.Tx, *made.Household) error {
+		return func(tx *kernel.Tx, h *made.Household) error { return h.RemoveOthers(tx, id) }
+	}
+	for range 2 {
+		do(t, f, remove("q"))
+		if got := others(); len(got) != 0 {
+			t.Errorf("there are still %q", got)
+		}
+	}
+	if kept := f.Store.Dump()["appkv"][beforeKey]; !strings.Contains(kept, "page/q") || !strings.Contains(kept, "highlight") {
+		t.Errorf("the copies are %s", kept)
+	}
+	if _, err := try(t, f, remove("gone")); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("a page that is gone: %v", err)
+	}
+}
+
 // TestADeletedPageKeepsItsTiles fails when the tiles of an earlier version go with their page.
 func TestADeletedPageKeepsItsTiles(t *testing.T) {
 	f := earlier(t)

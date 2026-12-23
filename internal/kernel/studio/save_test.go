@@ -427,3 +427,30 @@ func TestOneBadTileStopsNothing(t *testing.T) {
 		t.Errorf("a figure of CashFlux is %+v", worth)
 	}
 }
+
+// TestAnUnsureTileIsSettledBySavingIt opens a list of an earlier version with an order that lists no
+// longer have. It fails when nothing says so, or when saving the tile as it is does not settle it.
+func TestAnUnsureTileIsSettledBySavingIt(t *testing.T) {
+	h := household(t)
+	spec := domain.WidgetSpec{Kind: domain.KindList, Pipeline: &domain.Pipeline{Source: domain.Source{Kind: domain.SourceCollection, Collection: "budgets"},
+		Transform: []domain.Transform{{Kind: domain.TransformSort, Arg: "percent"}, {Kind: domain.TransformLimit, N: 8}}}}
+	kerneltest.Seed(t, h.Fixture, kernel.CustomPages, domain.CustomPage{ID: "old", Name: "Old", Slug: "old", Order: 2, Widgets: []domain.PageWidget{{ID: "b", Type: "list", Title: "Budgets", Spec: &spec}}})
+	const id = "pw:old:b"
+	want := []studio.Doubt{{About: studio.DoubtOrder, Was: "percent"}}
+	if row := h.page(t).Tiles[0]; row.ID != id || !slices.Equal(row.Doubts, want) {
+		t.Errorf("the list has %+v", row)
+	}
+	if shown := h.saved(t, id); !slices.Equal(shown.Doubts, want) || len(shown.Rows) != 1 {
+		t.Errorf("it shows %+v", shown)
+	}
+	if err := h.edit(t, id, func(e *studio.Edit) {
+		if e.List.Rows != 8 {
+			t.Errorf("the form says %d rows", e.List.Rows)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if shown := h.saved(t, id); len(shown.Doubts) != 0 || len(h.page(t).Tiles[0].Doubts) != 0 || h.places(t, id) != "old" {
+		t.Errorf("after saving it there are still %+v", shown.Doubts)
+	}
+}

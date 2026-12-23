@@ -19,6 +19,9 @@ import (
 type Names struct {
 	Categories []domain.Category
 	Artifacts  []domain.Artifact
+	// Debts is true when the household has an account that owes. Accounts were ordered with the sign of
+	// what they hold, and are now ordered without it.
+	Debts bool
 }
 
 // category returns the id of a category given by its id or its name. Without one it is what was
@@ -175,7 +178,8 @@ func (t *Tile) fromBlocks(spec domain.WidgetSpec) {
 // fromPipeline takes over a list, a table or a chart.
 func (t *Tile) fromPipeline(p domain.Pipeline, names Names) {
 	if p.Source.Kind == domain.SourceSeries {
-		t.Kind, t.Chart = Charted, seriesChart(p.Source.Series, names)
+		t.Kind = Charted
+		t.seriesChart(p.Source.Series, names)
 		return
 	}
 	of, known := map[string]string{
@@ -184,6 +188,7 @@ func (t *Tile) fromPipeline(p domain.Pipeline, names Names) {
 	}[p.Source.Collection]
 	if !known {
 		of = Transactions
+		t.doubt(DoubtRecords, p.Source.Collection)
 	}
 	t.Kind, t.List = Records, List{Of: of, Rows: 5}
 	for _, transform := range p.Transform {
@@ -191,10 +196,15 @@ func (t *Tile) fromPipeline(p domain.Pipeline, names Names) {
 		case domain.TransformLimit:
 			t.List.Rows = rows(transform.N)
 		case domain.TransformSort:
-			t.List.Order = oldOrder(of, transform.Arg)
+			order, same := oldOrder(of, transform.Arg, names.Debts)
+			if t.List.Order = order; !same {
+				t.doubt(DoubtOrder, transform.Arg)
+			}
 		case domain.TransformFilter:
 			if step, ok := oldFilter(transform.Arg); ok {
 				t.Steps = append(t.Steps, step)
+			} else {
+				t.doubt(DoubtCondition, transform.Arg)
 			}
 		}
 	}
@@ -207,32 +217,40 @@ func (t *Tile) fromPipeline(p domain.Pipeline, names Names) {
 	t.Kind, t.List = Stepped, List{}
 }
 
+// rows is how many rows a list had. The form offers fewer choices than there were, but a list keeps its
+// own.
 func rows(n int) int {
-	switch {
-	case n <= 0:
-		return 5
-	case n <= 3:
-		return 3
-	case n <= 7:
+	if n <= 0 {
 		return 5
 	}
-	return 10
+	return n
 }
 
-func oldOrder(of, column string) string {
-	switch strings.TrimPrefix(column, "-") {
+// oldOrder returns today's order for a column, which came with a minus for the greatest first, and
+// whether it is the same one. debts is true when an account owes.
+func oldOrder(of, arg string, debts bool) (order string, same bool) {
+	column, down := strings.CutPrefix(arg, "-")
+	switch column {
+	case "":
+		return "", true
 	case "amount", "balance":
-		return "largest"
+		return "largest", down && of != Transactions && (of != Accounts || !debts)
+	case "percent":
+		// The most used first is how budgets and categories stand by themselves.
+		return "", down && (of == Budgets || of == Categories)
 	case "name", "desc", "payee":
 		if of != Transactions {
-			return "name"
+			return "name", !down
 		}
 	case "date":
-		if of == Transactions && !strings.HasPrefix(column, "-") {
-			return "oldest"
+		if of == Transactions && !down {
+			return "oldest", true
 		}
+		return "", of == Transactions
+	case "due":
+		return "", of == Bills && !down
 	}
-	return ""
+	return "", false
 }
 
 // oldFilter turns a condition like "category=Food" into a step. "atrisk" kept the budgets near or
@@ -277,11 +295,15 @@ func OldColumn(name string) string {
 	return name
 }
 
-func seriesChart(s domain.SeriesSpec, names Names) Chart {
-	if s.Months <= 0 && (s.Metric == "formula" || s.Metric == "flow") {
-		s.Months = 12
+// seriesChart takes over what a chart is about. A number of months it did not say is the one its kind had.
+func (t *Tile) seriesChart(s domain.SeriesSpec, names Names) {
+	c := Chart{Months: s.Months}
+	if c.Months <= 0 {
+		c.Months = map[string]int{"formula": 12, "flow": 12, "cashflow": 4}[s.Metric]
 	}
-	c := Chart{Months: months(s.Months)}
+	if c.Months <= 0 {
+		c.Months = 6
+	}
 	switch s.Metric {
 	case "cashflow":
 		c.Over = OverFlow
@@ -305,24 +327,20 @@ func seriesChart(s domain.SeriesSpec, names Names) Chart {
 				c.Over = OverIncome
 			}
 		case "cf":
-			key, value, _ := strings.Cut(arg, "=")
-			c.FieldKey, c.FieldValue = strings.TrimSpace(key), strings.TrimSpace(value)
+			key, value, found := strings.Cut(arg, "=")
+			if c.FieldKey, c.FieldValue = strings.TrimSpace(key), strings.TrimSpace(value); !found {
+				t.doubt(DoubtCondition, s.Filter)
+			}
+		default:
+			t.doubt(DoubtCondition, s.Filter)
 		}
+	case "", "networth":
+		c.Over = OverWorth
 	default:
 		c.Over = OverWorth
+		t.doubt(DoubtChart, s.Metric)
 	}
-	return c
-}
-
-// months returns the choice for a number of months: the next larger one.
-func months(n int) int {
-	switch {
-	case n <= 6:
-		return 6
-	case n <= 12:
-		return 12
-	}
-	return 24
+	t.Chart = c
 }
 
 // FromWidget turns a widget of a custom page into a tile.

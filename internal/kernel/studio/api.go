@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/tiles"
 )
 
 // API is everything a page can do with tiles and figures. They belong to the household and not to a
@@ -110,6 +111,29 @@ type TileRow struct {
 	Missing []string
 	// Trouble is nil for a tile that works.
 	Trouble *Trouble
+	// Doubts are like Shown.Doubts.
+	Doubts []Doubt
+}
+
+// DoubtKind says what about a tile of an earlier version is not certain.
+type DoubtKind string
+
+const (
+	// DoubtRecords is a source that CashFlux does not know. The tile lists transactions.
+	DoubtRecords DoubtKind = tiles.DoubtRecords
+	// DoubtCondition is a condition that cannot be read. The tile shows everything.
+	DoubtCondition DoubtKind = tiles.DoubtCondition
+	// DoubtOrder is an order that lists no longer have. The tile has the nearest one.
+	DoubtOrder DoubtKind = tiles.DoubtOrder
+	// DoubtChart is something charts no longer show. The tile shows net worth.
+	DoubtChart DoubtKind = tiles.DoubtChart
+)
+
+// Doubt is one thing that a tile of an earlier version may show otherwise than before. Was is how it was
+// stored, for example "-amount" for an order, and may be empty.
+type Doubt struct {
+	About DoubtKind
+	Was   string
 }
 
 // HomeID is the id of Home among the boards. The others have the ids of their pages.

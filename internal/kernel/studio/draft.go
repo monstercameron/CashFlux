@@ -113,7 +113,8 @@ type List struct {
 	// Only fits transactions.
 	Only  Side
 	Order Order
-	// Rows is how many to show at most: 3, 5 or 10.
+	// Rows is how many to show at most: 3, 5 or 10. A tile of an earlier version can have another number,
+	// which it keeps until somebody chooses one of these.
 	Rows int
 }
 
@@ -147,7 +148,8 @@ type ChartOf struct {
 	Formula              string
 	CategoryID, Tag      string
 	FieldKey, FieldValue string
-	// Months is 6, 12 or 24, the current one included. Shares ignores it.
+	// Months is 6, 12 or 24, the current one included, or another number like List.Rows. Shares ignores
+	// it.
 	Months int
 }
 

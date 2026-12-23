@@ -69,7 +69,7 @@ func (m *moment) listed(tile tiles.Tile) (Shown, error) {
 
 // rowOf returns a tile in a list, without anything that has to be worked out.
 func (m *moment) rowOf(tile tiles.Tile) TileRow {
-	row := TileRow{ID: tile.ID, Title: tile.Title, Kind: Kind(tile.Kind), Width: Width(tile.Width)}
+	row := TileRow{ID: tile.ID, Title: tile.Title, Kind: Kind(tile.Kind), Width: Width(tile.Width), Doubts: doubtsOf(tile)}
 	for _, board := range m.made.Boards(tile.ID) {
 		row.Places = append(row.Places, m.place(board))
 	}
@@ -99,7 +99,16 @@ func (m *moment) tile(t tiles.Tile, view View) (Shown, error) {
 		out.Waiting = false
 		out.Trouble = &Trouble{Kind: BadFormula, ID: t.ID, Title: t.Title, Problem: &kernel.Problem{Code: ProblemChoose}}
 	}
+	out.Doubts = doubtsOf(t)
 	return out, err
+}
+
+func doubtsOf(t tiles.Tile) []Doubt {
+	var out []Doubt
+	for _, doubt := range t.Doubts {
+		out = append(out, Doubt{About: DoubtKind(doubt.About), Was: doubt.Was})
+	}
+	return out
 }
 
 // first returns the first figure of a tile, or nil.
