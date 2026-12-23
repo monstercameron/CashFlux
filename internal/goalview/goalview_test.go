@@ -243,7 +243,7 @@ func TestSortMatchesProgressAndPreservesInput(t *testing.T) {
 func TestExplicitSortSpansFundingAndLifecycleSections(t *testing.T) {
 	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
 	missed, healthy, fund, archived := goal("Zed", "USD", 0, 100), goal("Baby", "USD", 0, 100), goal("Alpha fund", "USD", 0, 100), goal("Archived", "USD", 0, 100)
-	missed.TargetDate, fund.IsSinkingFund, archived.Archived = now.Add(-time.Hour), true, true
+	missed.TargetDate, fund.IsSinkingFund, archived.Archived = now.AddDate(0, 0, -1), true, true
 	v := Build(Input{Goals: []domain.Goal{missed, healthy, fund, archived}, Rates: currency.Rates{Base: "USD"}, Now: now})
 	got := OrderedOpen(v, "name", now)
 	if len(got) != 3 || got[0].ID != fund.ID || got[1].ID != healthy.ID || got[2].ID != missed.ID {

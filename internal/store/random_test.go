@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/quantity"
@@ -79,6 +80,10 @@ func (f *filler) fill(t *testing.T, v reflect.Value, depth int) {
 			t.Fatal(err)
 		}
 		v.Set(reflect.ValueOf(rate))
+		return
+	case currency.Units: // reading keeps only the currencies that can be one of them, sorted
+		once := currency.OnceTwoDecimals()
+		v.Set(reflect.ValueOf(currency.Units{}.With(once[f.IntN(len(once))], once[f.IntN(len(once))])))
 		return
 	}
 	switch v.Kind() {

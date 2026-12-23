@@ -11,7 +11,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/bills"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/txnscope"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -71,7 +70,7 @@ func txnUpcomingInline(struct{}) ui.Node {
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: settings.FXRates}
+	rates := settings.RatesIn(base)
 	resolver := app.PayeeResolver()
 	summaryRes := bills.PendingMonth(app.Accounts(), app.Recurring(), app.Transactions(), resolver.Resolve, now, rates)
 	pending := summaryRes.Bills

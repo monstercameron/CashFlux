@@ -394,7 +394,7 @@ func (in *imported) tableOf(w *world, document importai.Document) {
 		if row.Category != "" {
 			sign := int64(-1)
 			code := cmp.Or(row.Currency, in.Currency)
-			if minor, err := amountmath.Read(row.Amount, currency.Decimals(code), amountmath.Separators{Decimal: '.'}); err == nil && minor > 0 {
+			if minor, err := amountmath.Read(row.Amount, w.units.Decimals(code), amountmath.Separators{Decimal: '.'}); err == nil && minor > 0 {
 				sign = 1
 			}
 			l.ProposedID = w.categoryNamed(row.Category, sign)

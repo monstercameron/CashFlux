@@ -71,7 +71,7 @@ func TestTheDiffReportsWhatTheScenarioMoved(t *testing.T) {
 	}
 	if err := sb.App.PutTransaction(domain.Transaction{
 		ID: "rent", AccountID: "a1", Payee: "New flat", Desc: "Rent",
-		Amount: money.New(-180000, "USD"), Date: time.Date(2026, time.August, 20, 0, 0, 0, 0, time.UTC),
+		Amount: money.New(-180000, "USD"), Date: time.Date(2026, time.August, 15, 0, 0, 0, 0, time.UTC),
 	}); err != nil {
 		t.Fatalf("sandbox write: %v", err)
 	}

@@ -305,8 +305,14 @@ func TestPrintedStatementInCurrencyWithoutCents(t *testing.T) {
 		}
 
 		legacy := currency.Units{"KRW"}
-		if _, err := OpenTextIn(wholeText, "KRW", legacy); !errors.Is(err, ErrKind) {
-			t.Fatalf("KRW with TwoDecimals accepted whole-number statement: got %v, want ErrKind", err)
+		// 12,000 is twelve thousand here as well, kept with cents. It never becomes 12.00.
+		sWhole, err := OpenTextIn(wholeText, "KRW", legacy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rWhole, _ := sWhole.Settle(legacy.Decimals("KRW"))
+		if got := sWhole.Read(rWhole, legacy.Decimals("KRW")); len(got) != 3 || got[0].Amount != 1200000 || got[1].Amount != -140000 || got[2].Flaw != BadAmount {
+			t.Errorf("KRW with TwoDecimals read %+v", got)
 		}
 
 		centsText := strings.Join([]string{

@@ -670,7 +670,7 @@ func TestPastedStatementInYenKeepsUnreadableLines(t *testing.T) {
 	}
 }
 
-// Whether pasted statements accept whole-number amounts follows the household's currency units, not
+// How pasted statements read whole-number amounts follows the household's currency units, not
 // a fixed currency table: KRW without decimals reads 12,000 as 12000, while KRW kept in TwoDecimals
 // behaves like a currency with cents.
 func TestPastedStatementInKRWRespectsHouseholdUnits(t *testing.T) {
@@ -712,10 +712,18 @@ func TestPastedStatementInKRWRespectsHouseholdUnits(t *testing.T) {
 		won.Currency, won.OpeningBalance.Currency = "KRW", "KRW"
 		kerneltest.Seed(t, h.Fixture, kernel.Accounts, won)
 
-		if _, err := h.s.Read(t.Context(), "krw-whole-refused", File{Data: []byte(wholePasted), AccountID: "won"}); err == nil {
-			t.Fatal("expected KRW account with TwoDecimals to refuse whole-number statement")
-		} else {
-			refused(t, err, ProblemKind)
+		if _, err := h.s.Read(t.Context(), "krw-whole", File{Data: []byte(wholePasted), AccountID: "won"}); err != nil {
+			t.Fatal(err)
+		}
+		whole := h.review("krw-whole")
+		if whole.Counts != (Counts{Lines: 3, New: 2, Need: 1}) {
+			t.Fatalf("got counts %+v, new %+v, need %+v", whole.Counts, whole.Lines.New, whole.Lines.Need)
+		}
+		if got := whole.Lines.New[0].Amount; got == nil || *got != money.New(1200000, "KRW") {
+			t.Errorf("12,000 = %v, want KRW 1200000 (12,000.00)", got)
+		}
+		if got := whole.Lines.New[1].Amount; got == nil || *got != money.New(-140000, "KRW") {
+			t.Errorf("-1,400 = %v, want KRW -140000 (-1,400.00)", got)
 		}
 
 		centsPasted := strings.Join([]string{
