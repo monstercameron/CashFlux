@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/kernelcopy"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/gate"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/specimen"
 	"github.com/monstercameron/CashFlux/internal/webui/saving"
 	"github.com/monstercameron/CashFlux/internal/webui/shell"
@@ -31,6 +32,8 @@ type Options struct {
 	Specimen bool
 	// Saving shows when the household is not saved. Nil means that this window saves nothing.
 	Saving *saving.Options
+	// Gate asks for the passcode in place of every page. Nil means that there is no lock.
+	Gate *gate.Options
 }
 
 // New returns the app on a host. commits must be one of the host's observers.
@@ -40,11 +43,15 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 		pages = append(pages, page{id: "specimen", path: "/specimen", page: specimen.Page, copy: specimen.Copy})
 	}
 	mux := router.New(router.WithA11yFocus())
-	copy := []i18n.Catalog{shell.Copy, saving.Copy}
+	copy := []i18n.Catalog{shell.Copy, saving.Copy, gate.Copy}
 	areas := shell.Areas{Household: host.Household, Pages: host.Pages, Settings: host.Settings}
 	frame := shell.Frame(areas)
 	if o.Saving != nil {
 		frame = saving.Frame(*o.Saving, frame)
+	}
+	missing := shell.Missing(areas)
+	if o.Gate != nil {
+		frame, missing = gate.Frame(*o.Gate, frame), gate.Page(*o.Gate, missing)
 	}
 	mux.Layout(frame, func(mux *router.Mux) {
 		for _, p := range pages {
@@ -64,7 +71,7 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 		}
 	})
 	// It is not one of the pages, so the layout does not reach it.
-	mux.NotFound(shell.Missing(areas))
+	mux.NotFound(missing)
 	return app.New(mux,
 		app.WithGlobalCSS(design.GlobalCSS(design.Theme())...),
 		app.WithI18n(i18n.Config{DefaultLocale: "en", Supported: []string{"en"}, Bundle: design.Bundle(copy...)}),

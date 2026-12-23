@@ -246,6 +246,10 @@ type LockStatus struct {
 	Syncing bool
 	// SignIns are the accounts that have one saved, by name.
 	SignIns []SavedSignIn
+	// OtherSignIns are saved for accounts that this household does not have, such as those of another
+	// workspace. SignInsUnread means that nothing can be read of any.
+	OtherSignIns  int
+	SignInsUnread bool
 }
 
 // PasscodeDraft is a passcode as filled in on a form.

@@ -1,0 +1,360 @@
+// SPDX-License-Identifier: MIT
+
+// Package lock is the passcode of a device. It is the settings.Lock of the settings page and the
+// settings.Gate that asks for the passcode.
+//
+// The passcode opens the key of the device's storage, so without it nothing that is stored can be read.
+// It has no browser code: Options brings the storage and the encryption. How a change of the passcode
+// survives a crash is in saved.LockChange and in formal/saved/LockChange.tla.
+package lock
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/applock"
+	"github.com/monstercameron/CashFlux/internal/device"
+	"github.com/monstercameron/CashFlux/internal/keep"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/saved"
+)
+
+// Place is where the device's values lie. *keep.Place is one.
+type Place interface {
+	device.Drawer
+	ChangeLock(ctx context.Context, prepare func(now map[string]string, dataset, generation string) (*saved.LockChange, error)) error
+}
+
+// Keeper saves the household. *keep.Keeper is one.
+type Keeper interface {
+	// Try opens the household, or saves what is not saved.
+	Try(ctx context.Context) error
+	// Save saves what is not saved.
+	Save(ctx context.Context) error
+	// Elsewhere looks whether another window has saved something.
+	Elsewhere(ctx context.Context) error
+	// Alone runs do while nothing is saved.
+	Alone(ctx context.Context, do func() error) error
+}
+
+// ErrWrong is what a Vault returns for a passcode that does not open it.
+var ErrWrong = errors.New("lock: the passcode does not open the storage")
+
+// Vault is the key of the device's storage.
+type Vault interface {
+	// Set is that of keep.Key.
+	Set(ctx context.Context, passcode string) error
+	// On reports whether the key needs a passcode, and Locked whether it is asked for now.
+	On() bool
+	Locked() bool
+	// Unlock fails with ErrWrong when the passcode is not the one.
+	Unlock(ctx context.Context, passcode string) error
+	// Reopen looks at the key again after another window has changed it. Locked is true afterwards when
+	// that needs a passcode now.
+	Reopen(ctx context.Context) error
+	// Lock forgets the key. Nothing can be read or written until Unlock.
+	Lock(ctx context.Context) error
+}
+
+// Cipher encrypts with a passcode, in the format of internal/cryptobox.
+type Cipher interface {
+	Close(plain []byte, passcode string) ([]byte, error)
+	// Open fails when the passcode is not the one or somebody has changed the bytes.
+	Open(closed []byte, passcode string) ([]byte, error)
+}
+
+// Options are the parts of a Lock. Those without a comment are needed.
+type Options struct {
+	Place  Place
+	Keeper Keeper
+	Vault  Vault
+	Cipher Cipher
+	// Tries keeps the wrong tries. It is readable without the passcode.
+	Tries Tries
+	// Account returns the name of an account of the open household.
+	Account func(id string) (name string, ok bool)
+	// Copy puts a password into the clipboard and takes it out again after 30 seconds. Nil means that
+	// this device cannot.
+	Copy func(ctx context.Context, text string) error
+	// Syncing reports whether sync is on, and StopSync ends it, because it needs the passcode. Both or
+	// none may be nil.
+	Syncing  func() bool
+	StopSync func(ctx context.Context) error
+	// Observers are told after each command, so that pages read again.
+	Observers []kernel.Observer
+	// Tell hears when CashFlux asks for the passcode, and when it no longer does. It must not call the
+	// Lock.
+	Tell func(locked bool)
+	// Now is time.Now, and Salt a new random text.
+	Now  func() time.Time
+	Salt func() (string, error)
+}
+
+// Lock is the passcode of this device. Its methods may be used at the same time.
+type Lock struct {
+	o Options
+
+	// turn is held by one command at a time.
+	turn sync.Mutex
+
+	mu sync.Mutex
+	// passcode is the one that opened CashFlux, while it is open.
+	passcode string
+	// early is a household that an early version closed with the passcode, until it was opened.
+	early  string
+	locked bool
+	seen   time.Time // when somebody last did something
+}
+
+var (
+	_ settings.Lock = (*Lock)(nil)
+	_ settings.Gate = (*Lock)(nil)
+	_ keep.Key      = (*Lock)(nil)
+)
+
+// New returns the lock of the device. Give it to the Place as its Key, and Undo as what undoes the
+// encryption of early versions.
+func New(o Options) *Lock {
+	// The time on the wall also passes while the computer sleeps.
+	now := o.Now
+	o.Now = func() time.Time { return now().Round(0) }
+	l := &Lock{o: o, seen: o.Now()}
+	l.locked = o.Vault.Locked()
+	return l
+}
+
+// Set implements keep.Key.
+func (l *Lock) Set(ctx context.Context, passcode string) error {
+	if err := l.o.Vault.Set(ctx, passcode); err != nil {
+		return err
+	}
+	l.use(passcode)
+	return nil
+}
+
+// Ready implements keep.Key. Early versions asked for a passcode that did not open the storage, and they
+// may have left the household as it was.
+func (l *Lock) Ready(raw string) error {
+	c, err := parse(raw)
+	if err != nil {
+		return err
+	}
+	if !c.Active() || l.o.Vault.On() || l.used() != "" {
+		return nil
+	}
+	l.ask(true)
+	return keep.ErrPasscode
+}
+
+func (l *Lock) use(passcode string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.passcode = passcode
+}
+
+func (l *Lock) used() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.passcode
+}
+
+// config reads the settings of the lock.
+func (l *Lock) config() (applock.Config, error) {
+	raw, err := l.o.Place.Get(saved.LockKey)
+	if err != nil {
+		return applock.Config{}, err
+	}
+	return parse(raw)
+}
+
+func parse(raw string) (applock.Config, error) {
+	var c applock.Config
+	if raw == "" {
+		return c, nil
+	}
+	if err := json.Unmarshal([]byte(raw), &c); err != nil {
+		return applock.Config{}, fmt.Errorf("lock: read the settings: %w", err)
+	}
+	return c, nil
+}
+
+// LockStatus implements settings.Lock. It never returns the hint of an earlier version, which stays
+// where it is.
+func (l *Lock) LockStatus(context.Context) (settings.LockStatus, error) {
+	l.turn.Lock()
+	defer l.turn.Unlock()
+	c, err := l.config()
+	if err != nil {
+		return settings.LockStatus{}, err
+	}
+	out := settings.LockStatus{On: l.on(c), Minutes: c.AutoLockMinutes, Syncing: l.o.Syncing != nil && l.o.Syncing()}
+	if !out.On {
+		return out, nil
+	}
+	all, err := l.signIns()
+	if errors.Is(err, saved.ErrSignIns) {
+		out.SignInsUnread = true
+		return out, nil
+	}
+	if err != nil {
+		return settings.LockStatus{}, err
+	}
+	for id, s := range all {
+		if name, ok := l.o.Account(id); ok {
+			out.SignIns = append(out.SignIns, shown(id, name, s))
+		} else {
+			out.OtherSignIns++
+		}
+	}
+	slices.SortFunc(out.SignIns, byName)
+	return out, nil
+}
+
+func (l *Lock) on(c applock.Config) bool { return c.Enabled || l.o.Vault.On() }
+
+// SetPasscode implements settings.Lock.
+func (l *Lock) SetPasscode(ctx context.Context, draft settings.PasscodeDraft) error {
+	l.turn.Lock()
+	defer l.turn.Unlock()
+	c, err := l.config()
+	if err != nil {
+		return err
+	}
+	if l.on(c) {
+		if err := l.verify(ctx, c, draft.Old, "old"); err != nil {
+			return err
+		}
+	}
+	if applock.PasscodeStrength(draft.New) == applock.StrengthTooShort || applock.IsTrivial(draft.New) {
+		return invalid("new", settings.ProblemWeak)
+	}
+	salt, err := l.o.Salt()
+	if err != nil {
+		return fmt.Errorf("lock: prepare a passcode: %w", err)
+	}
+	// The settings and a hint that is there already stay.
+	if err := l.change(ctx, draft.New, c.WithPasscode(draft.New, salt, c.AutoLockMinutes, c.Hint), false); err != nil {
+		return err
+	}
+	l.told(ctx, "lock.set")
+	return nil
+}
+
+// RemoveLock implements settings.Lock.
+func (l *Lock) RemoveLock(ctx context.Context, passcode string) error {
+	l.turn.Lock()
+	defer l.turn.Unlock()
+	c, err := l.config()
+	if err != nil {
+		return err
+	}
+	if !l.on(c) {
+		return nil
+	}
+	if err := l.verify(ctx, c, passcode, "passcode"); err != nil {
+		return err
+	}
+	if l.o.StopSync != nil {
+		if err := l.o.StopSync(ctx); err != nil {
+			return fmt.Errorf("lock: stop sync: %w", err)
+		}
+	}
+	if err := l.change(ctx, "", applock.Config{}, true); err != nil {
+		return err
+	}
+	l.told(ctx, "lock.remove")
+	return nil
+}
+
+// change puts everything under another passcode. What is closed was closed with the one in use.
+func (l *Lock) change(ctx context.Context, passcode string, c applock.Config, drop bool) error {
+	old := l.used()
+	codes := saved.Passcodes{
+		Open:  func(raw []byte) ([]byte, error) { return l.o.Cipher.Open(raw, old) },
+		Close: func(plain []byte) ([]byte, error) { return l.o.Cipher.Close(plain, passcode) },
+	}
+	err := l.o.Keeper.Alone(ctx, func() error {
+		return l.o.Place.ChangeLock(ctx, func(now map[string]string, dataset, generation string) (*saved.LockChange, error) {
+			return saved.NewLockChange(passcode, c, now, dataset, generation, codes, drop)
+		})
+	})
+	switch {
+	case errors.Is(err, keep.ErrPending):
+		return invalid("", settings.ProblemUnfinished)
+	case errors.Is(err, keep.ErrUnsaved), errors.Is(err, keep.ErrChanged):
+		return invalid("", settings.ProblemUnsaved)
+	case errors.Is(err, saved.ErrSignIns):
+		return invalid("", settings.ProblemSignIns)
+	}
+	return named(err)
+}
+
+// SetHint implements settings.Lock. A hint would be readable without the passcode, or useless, so
+// nobody is asked for one.
+func (l *Lock) SetHint(context.Context, string) error { return invalid("", settings.ProblemNotHere) }
+
+// SetDeviceUnlock implements settings.Lock.
+func (l *Lock) SetDeviceUnlock(context.Context, bool) error {
+	return invalid("", settings.ProblemDeviceUnlock)
+}
+
+// SetLockMinutes implements settings.Lock.
+func (l *Lock) SetLockMinutes(ctx context.Context, minutes int) error {
+	l.turn.Lock()
+	defer l.turn.Unlock()
+	if !slices.Contains(settings.LockMinutes(), minutes) {
+		return fmt.Errorf("lock: %d minutes is not a choice", minutes)
+	}
+	c, err := l.config()
+	if err != nil {
+		return err
+	}
+	if !c.Enabled {
+		return invalid("", settings.ProblemNoLock)
+	}
+	c.AutoLockMinutes, c.Suspended = minutes, false
+	raw, err := json.Marshal(c)
+	if err != nil {
+		return fmt.Errorf("lock: save the settings: %w", err)
+	}
+	if err := l.o.Place.Set(map[string]string{saved.LockKey: string(raw)}); err != nil {
+		return named(err)
+	}
+	l.told(ctx, "lock.minutes")
+	return nil
+}
+
+func (l *Lock) told(ctx context.Context, command string) {
+	for _, observer := range l.o.Observers {
+		observer.Committed(ctx, kernel.Receipt{Command: command})
+	}
+}
+
+func invalid(field, code string, args ...any) error {
+	var problems kernel.Problems
+	problems.Add(field, code, args...)
+	return problems.Err()
+}
+
+// named returns why the device keeps nothing in words for a person.
+func named(err error) error {
+	for _, known := range []struct {
+		err  error
+		code string
+	}{
+		{device.ErrNoRoom, settings.ProblemNoRoom}, {keep.ErrFull, settings.ProblemNoRoom},
+		{device.ErrRefused, device.ProblemRefused}, {keep.ErrRefused, device.ProblemRefused},
+		{device.ErrElsewhere, device.ProblemElsewhere},
+	} {
+		if errors.Is(err, known.err) {
+			return invalid("", known.code)
+		}
+	}
+	return err
+}

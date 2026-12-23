@@ -98,6 +98,7 @@ var catalogue = []Entry{
 	// At-rest media and auxiliary stores.
 	{"cf.artifactSalt", MayStayPlain, "A random salt is not secret and contains no household data."},
 	{"artifact:", MustEncrypt, "Attachments and receipts can contain financial records and personal data."},
+	{"cf.applockTries", MayStayPlain, "Only counts wrong passcodes in a row and says when the last one was."},
 	{"cfv2:log:", MustEncrypt, "Change-log entries contain encrypted household operations."},
 	{"cfv2:snapshot:", MustEncrypt, "Snapshots contain household state and must remain ciphertext."},
 	{"cfv2:drafts:", MustEncrypt, "Drafts may contain unfinished financial edits."},

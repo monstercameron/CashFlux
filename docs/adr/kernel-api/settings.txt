@@ -113,13 +113,17 @@ const ProblemRate
 const ProblemSample
 const ProblemScale
 const ProblemSignIn
+const ProblemSignIns
 const ProblemTaken
 const ProblemTooLarge
 const ProblemTooLong
 const ProblemTooMany
+const ProblemUnfinished
 const ProblemUnknown
 const ProblemUnreachable
 const ProblemUnread
+const ProblemUnsaved
+const ProblemWait
 const ProblemWeak
 const ProblemWrongPassphrase
 const ResolveCombine
@@ -603,6 +607,15 @@ Countint
 Hrefstring
 }
 type FindingKind string
+type Gate interface {
+// Unlock opens CashFlux. It is refused with ProblemPasscode at "passcode", and with ProblemWait
+// there from the fifth wrong try in a row. The wait slows down somebody who tries passcodes on the
+// screen. It does not stop anybody who can change what the browser stores. What is wrong with the
+// household afterwards is not an error here: SavingStatus says it.
+Unlock(ctx context.Context, passcode string) error
+// LockNow saves and then asks for the passcode again. Without a passcode it does nothing.
+LockNow(ctx context.Context) error
+}
 type Host interface {
 Files
 Sync
@@ -672,6 +685,10 @@ DeviceUnlock, CanDeviceUnlockbool
 Syncingbool
 // SignIns are the accounts that have one saved, by name.
 SignIns[]SavedSignIn
+// OtherSignIns are saved for accounts that this household does not have, such as those of another
+// workspace. SignInsUnread means that nothing can be read of any.
+OtherSignInsint
+SignInsUnreadbool
 }
 type Look struct {
 // Accent is the colour of buttons and links in both modes, or empty for CashFlux's own. The green that
