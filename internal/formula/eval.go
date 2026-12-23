@@ -168,13 +168,13 @@ func evalBinary(b Binary, env Env) (Value, error) {
 		}
 		return math.Mod(l, r), nil
 	case "<":
-		return l < r, nil
+		return l < r && !nearlyEqual(l, r), nil
 	case "<=":
-		return l <= r, nil
+		return l < r || nearlyEqual(l, r), nil
 	case ">":
-		return l > r, nil
+		return l > r && !nearlyEqual(l, r), nil
 	case ">=":
-		return l >= r, nil
+		return l > r || nearlyEqual(l, r), nil
 	}
 	return nil, fmt.Errorf("formula: unknown operator %q", b.Op)
 }
@@ -418,18 +418,17 @@ func evalNumber(n Node, env Env) (float64, error) {
 	return asNumber(v)
 }
 
-// nearlyEqual is the == / != semantics for numbers: exact equality, or equal
-// within a small relative tolerance. Every variable here is a derived float —
-// two mathematically equal figures computed along different paths routinely
-// differ by binary rounding (0.1 + 0.2 vs 0.3), and a formula author writing
-// "savings_rate == 0.2" means the arithmetic value, not the bit pattern. The
-// tolerance (1e-9 relative) is far below money's 0.01 granularity.
+// nearlyEqual says when a comparison takes two numbers for the same: when they are, or when they are
+// so close that only binary rounding can be between them. Every variable here is a derived float, and
+// 1.10 + 2.20 comes out a little above 3.30. Somebody who writes "a + b > 3.30" means the amounts, so
+// a sum that is exactly at a limit is neither over nor below it. Two amounts that are a cent apart are
+// told apart up to ten billion.
 func nearlyEqual(a, b float64) bool {
 	if a == b {
 		return true
 	}
-	scale := math.Max(1, math.Max(math.Abs(a), math.Abs(b)))
-	return math.Abs(a-b) <= 1e-9*scale
+	apart := math.Abs(a - b)
+	return !math.IsInf(apart, 0) && apart <= math.Max(1e-9, 1e-12*math.Max(math.Abs(a), math.Abs(b)))
 }
 
 func asNumber(v Value) (float64, error) {
