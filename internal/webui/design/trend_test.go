@@ -88,3 +88,19 @@ func TestTrend(t *testing.T) {
 		})
 	}
 }
+
+// In a tile that leads to the numbers as a whole nothing else can be pressed, but the amount is still said.
+func TestSmallTrendHasNothingToPress(t *testing.T) {
+	s := open(t, "", func(ctx context.Context, _ *router.Context) h.Node {
+		return design.Trend(ctx, design.TrendOpts{Title: kit.Lit("Up since March"), Past: days(1, 100, 250), Small: true})
+	})
+	s.WaitFor("the picture", func() bool { return len(s.QueryAll("[data-showpiece]")) == 1 })
+	for _, pressed := range []string{"button", "summary", "a", "[tabindex]"} {
+		if n := len(s.QueryAll("[data-showpiece] " + pressed)); n != 0 {
+			t.Errorf("there are %d of %s", n, pressed)
+		}
+	}
+	if text := s.Text(); !strings.Contains(text, "Up since March") || !strings.Contains(text, "Mar 2") || !strings.Contains(text, "$2.50") {
+		t.Errorf("it says %q", text)
+	}
+}

@@ -84,6 +84,7 @@ func trendPart(ctx context.Context, _ *router.Context) h.Node {
 				Past: months(1, 210000, 198000, 240000, 225000, 231000), Other: months(1, 190000, 205000, 221000, 260000, 248000, 239000, 251000),
 			}),
 			design.Trend(ctx, design.TrendOpts{Title: kit.Lit("Since yesterday"), Past: months(1, 5000)}),
+			design.Trend(ctx, design.TrendOpts{Title: kit.Lit("In a tile that leads on"), Past: months(1, 5000, 6400, 6100, 7900), Small: true}),
 		)
 	}})
 }

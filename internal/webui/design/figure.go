@@ -31,6 +31,8 @@ type Picture struct {
 	draw func(context.Context, *stage) h.Node
 	// bare has no line under it that reads out, because the drawing says everything already.
 	bare bool
+	// still has nothing to point at or to press, for a place that leads to the numbers as a whole.
+	still bool
 	// list and columns are the words for the table behind a picture that is not about amounts: what
 	// opens it, and the titles of name, value and note.
 	list    kit.Text
@@ -128,6 +130,7 @@ type stage struct {
 	// linked says whether the link under the drawing opens a part. Nil: there is no such link.
 	linked  func(id string) bool
 	stretch *stretching // nil when no stretch can be chosen
+	still   bool        // see Picture
 	// finger is true when a finger touched the drawing last. A click does not say what it came from
 	// (monstercameron/GoWebFrameWerks#239).
 	finger bool
@@ -165,6 +168,9 @@ func (s *stage) reader() h.Node {
 // readerBy is reader for a drawing that is not read from left to right. find says which part lies
 // under the pointer, on a surface of this size.
 func (s *stage) readerBy(find func(h.Event, h.Rect) string) h.Node {
+	if s.still {
+		return h.Span(ds.SrOnly, h.Text(func(t *rx.Track) string { now, _ := s.active(t); return now.spoken() }))
+	}
 	surface := &h.ElRef{}
 	point := func(e h.Event) {
 		if r := surface.BoundingRect(); r.Width > 0 && len(s.parts(rx.Untracked())) > 0 {

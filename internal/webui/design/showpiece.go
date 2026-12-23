@@ -95,7 +95,7 @@ func Showpiece(ctx context.Context, o ShowpieceOpts) h.Node {
 	if o.Picture.begin != nil {
 		o.Picture.begin(ctx)
 	}
-	s := &stage{name: o.ID, parts: o.Picture.parts, rest: o.Picture.rest, pointed: o.Pointed, label: o.Title.Getter(ctx), choose: o.chooser()}
+	s := &stage{name: o.ID, parts: o.Picture.parts, rest: o.Picture.rest, pointed: o.Pointed, label: o.Title.Getter(ctx), choose: o.chooser(), still: o.Picture.still}
 	if s.pointed == nil {
 		s.pointed = rx.New("")
 	}
@@ -188,7 +188,7 @@ func (o ShowpieceOpts) under(ctx context.Context, s *stage) h.Node {
 	if o.Note != nil {
 		items = append(items, h.If(func(t *rx.Track) bool { return len(o.Note(t)) > 0 }, func(context.Context) h.Node { return says(noteStyle.Sheet(), o.Note) }))
 	}
-	if o.Picture.parts != nil {
+	if o.Picture.parts != nil && !o.Picture.still {
 		items = append(items, kit.Disclosure(ctx, kit.DisclosureOpts{
 			Common: kit.Common{ID: "numbers-" + o.ID, Size: kit.SizeSm}, Summary: firstOf(o.Picture.list, kit.Msg("web.picture.numbers")), Quiet: true, Mount: kit.DisclosureDisposeOnClose,
 			Body: func(ctx context.Context) h.Node { return s.table(ctx, o.Picture.columns) },

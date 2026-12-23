@@ -35,6 +35,9 @@ type TrendOpts struct {
 	Other rx.Getter[[]DayAmount]
 	// Ink is the colour of the line: OwedInk for the balance of a debt. Zero is the usual green.
 	Ink Ink
+	// Small is for a tile that leads to the numbers as a whole. Nothing in it can be pressed: it has no
+	// line that reads out and no table, and a screen reader hears the last day with its amount.
+	Small bool
 }
 
 // Trend draws an amount over time in a tile, a panel or a drawer. It is the LinePicture without a
@@ -54,7 +57,9 @@ func Trend(ctx context.Context, o TrendOpts) h.Node {
 		if o.Other != nil {
 			line.Other, line.OtherName, line.Name = o.Other, o.OtherName, firstOf(o.Name, kit.Msg("web.trend.past"))
 		}
-		return Showpiece(ctx, ShowpieceOpts{ID: id, Title: o.Title, Quiet: true, Picture: LinePicture(line)})
+		picture := LinePicture(line)
+		picture.still, picture.bare = o.Small, o.Small
+		return Showpiece(ctx, ShowpieceOpts{ID: id, Title: o.Title, Quiet: true, Picture: picture})
 	}, func(ctx context.Context) h.Node {
 		return h.P(noteStyle.Sheet(), kit.Msg("web.trend.tooFew").Node(ctx))
 	})
