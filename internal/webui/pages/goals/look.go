@@ -48,10 +48,11 @@ const (
 	takeVerb   = "take"
 	locateVerb = "locate"
 	pauseVerb  = "pause"
+	photoVerb  = "photo"
 )
 
 // verbs are in the order in which they win when an address has several.
-var verbs = []string{editVerb, asideVerb, takeVerb, locateVerb, pauseVerb, design.OpenKey}
+var verbs = []string{editVerb, asideVerb, takeVerb, locateVerb, pauseVerb, photoVerb, design.OpenKey}
 
 // The words of ?open= that are not the id of a goal.
 const (

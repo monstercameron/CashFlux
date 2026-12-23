@@ -21,7 +21,9 @@ import (
 
 // page is the page while it is open.
 type page struct {
-	area   goals.API
+	area goals.API
+	// read reads a photo from the files of the household. Without it no goal shows or takes one.
+	read   ReadPhoto
 	rc     *router.Context
 	look   rx.Getter[look]
 	data   *design.Data[sheet]
@@ -39,10 +41,15 @@ type sheet struct {
 	goals.Page
 }
 
-// Page returns the page on the goals area.
-func Page(area goals.API) router.PageFunc {
+// WithPhotos returns the page on the goals area, for a household that keeps photos in its files. A nil
+// photos leaves them out.
+func WithPhotos(photos ReadPhoto) func(goals.API) router.PageFunc {
+	return func(area goals.API) router.PageFunc { return build(area, photos) }
+}
+
+func build(area goals.API, photos ReadPhoto) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &page{area: area, rc: rc, look: lookAt(rc), do: design.NewCommand(ctx), folded: rx.NewEqual(map[string]bool{}, nil)}
+		p := &page{area: area, read: photos, rc: rc, look: lookAt(rc), do: design.NewCommand(ctx), folded: rx.NewEqual(map[string]bool{}, nil)}
 		p.data = design.ReadBy(ctx, p.look, func(ctx context.Context, asked look) (sheet, error) {
 			out, err := area.Page(ctx, asked.view)
 			return sheet{asked, out}, err

@@ -115,6 +115,10 @@ func (p *page) shown(ctx context.Context, open record) h.Node {
 		return p.locating(ctx, open)
 	case at.verb == pauseVerb:
 		return p.pausing(ctx, open)
+	case at.verb == photoVerb && p.read != nil:
+		return p.photographing(ctx, open)
+	case at.verb == photoVerb:
+		return p.goal(ctx)
 	case at.id == design.OpenNew:
 		return p.adding(ctx, open)
 	case at.id == asideID:
@@ -132,7 +136,7 @@ func (p *page) title(ctx context.Context, at panel) kit.Text {
 	case at.verb == editVerb:
 		return kit.Msg("web.goals.form.edit")
 	}
-	key := map[string]string{asideVerb: "aside.title", takeVerb: "take.title", locateVerb: "locate.title", pauseVerb: "pause.title"}[at.verb]
+	key := map[string]string{asideVerb: "aside.title", takeVerb: "take.title", locateVerb: "locate.title", pauseVerb: "pause.title", photoVerb: "photo.title"}[at.verb]
 	return kit.Fn(func(t *rx.Track) string {
 		loaded, _ := p.opened.Get(t)
 		switch {

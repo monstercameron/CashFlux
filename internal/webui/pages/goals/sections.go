@@ -141,6 +141,7 @@ func (p *page) sections(ctx context.Context, now rx.Getter[goals.Goal]) []design
 	}
 	id := now(rx.Untracked()).ID
 	return []design.Section{
+		section("photo", func(g goals.Goal) bool { return g.PhotoID != "" && p.read != nil }, func(ctx context.Context) h.Node { return p.photo(ctx, now) }),
 		section("asks.title", func(g goals.Goal) bool { return g.CanEdit && g.Asks != nil }, func(ctx context.Context) h.Node { return p.question(ctx, now) }),
 		titled(wording(ctx, now, "web.goals.past"), func(g goals.Goal) bool { return len(g.Past) > 1 }, func(ctx context.Context) h.Node { return trend(ctx, now) }),
 		section("debt", func(g goals.Goal) bool { return g.Pays != nil }, func(ctx context.Context) h.Node { return owed(ctx, now) }),

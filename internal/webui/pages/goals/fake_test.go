@@ -38,6 +38,7 @@ type fake struct {
 	outcome  func(*goals.Outcome)  // changes what Outcome returns
 	choose   func(*goals.Choices)  // changes what Choices returns
 	asked    []goals.ProposalAsk   // what Proposal was asked
+	photos   page.ReadPhoto        // the files of the household, or nil without them
 }
 
 func (f *fake) Page(ctx context.Context, view goals.View) (goals.Page, error) {
@@ -203,6 +204,18 @@ func (f *fake) SetRoundUps(ctx context.Context, rule goals.RoundUpRule) (kernel.
 	return f.command(ctx, "roundups", rule, func() error { return done(f.API.SetRoundUps(ctx, rule)) })
 }
 
+func (f *fake) AddPhoto(ctx context.Context, id string, photo goals.Photo) (kernel.Receipt, error) {
+	return f.command(ctx, "photo "+id, photo, func() error { return done(f.API.AddPhoto(ctx, id, photo)) })
+}
+
+func (f *fake) SetPhoto(ctx context.Context, id, fileID string) (kernel.Receipt, error) {
+	return f.command(ctx, "show "+id, fileID, func() error { return done(f.API.SetPhoto(ctx, id, fileID)) })
+}
+
+func (f *fake) SetPhotoText(ctx context.Context, id, text string) (kernel.Receipt, error) {
+	return f.command(ctx, "words "+id, text, func() error { return done(f.API.SetPhotoText(ctx, id, text)) })
+}
+
 func (f *fake) refuseNext(err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -242,7 +255,7 @@ func open(t *testing.T, address string, change ...func(*fake)) screen {
 	for _, f := range change {
 		f(api)
 	}
-	return screen{app.Open(t, "/goals", address, page.Page(api), page.Copy), api}
+	return screen{app.Open(t, "/goals", address, page.WithPhotos(api.photos)(api), page.Copy), api}
 }
 
 func (s screen) sees(texts ...string) {

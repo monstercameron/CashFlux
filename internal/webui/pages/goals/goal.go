@@ -26,12 +26,13 @@ type buttons struct {
 	measure         goals.Measure
 	standing        goals.Standing
 	edit, bill, has bool
+	photo           bool
 	// debt is the account of the debt it pays off. Nothing is set aside for such a goal.
 	debt string
 }
 
 func buttonsOf(g goals.Goal) buttons {
-	out := buttons{measure: g.Measure, standing: g.Standing, edit: g.CanEdit, bill: g.Bill != nil, has: len(g.Places) > 0}
+	out := buttons{measure: g.Measure, standing: g.Standing, edit: g.CanEdit, bill: g.Bill != nil, has: len(g.Places) > 0, photo: g.PhotoID != ""}
 	if g.Pays != nil {
 		out.debt, out.has = g.Pays.AccountID, false
 	}
@@ -116,6 +117,12 @@ func (p *page) rare(ctx context.Context, now rx.Getter[goals.Goal], can buttons)
 		out = append(out, widgets.MenuEntry{Separator: true})
 		add(can.measure != goals.Steps, "todo", func() { p.rc.Navigate(linkTo("/todo", "goal", g.ID) + "&open=new") })
 		add(true, "ask", func() { p.rc.Navigate(linkTo("/assistant", "about", "goal:"+g.ID)) })
+	}
+	if p.read != nil {
+		out = append(out, widgets.MenuEntry{Separator: true})
+		add(!can.photo, "photo.add", func() { p.show(panel{verb: photoVerb, id: g.ID}) })
+		add(can.photo, "photo.change", func() { p.show(panel{verb: photoVerb, id: g.ID}) })
+		add(can.photo, "photo.remove", func() { p.dropPhoto(g) })
 	}
 	if !can.bill {
 		out = append(out, widgets.MenuEntry{Separator: true})

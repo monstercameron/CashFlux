@@ -63,7 +63,7 @@ func pages(host *apphost.Host, examples bool) []page {
 		{id: "recurring", path: "/recurring", page: recurring.Page(host.Recurring), copy: recurring.Copy},
 		{id: "todo", path: "/todo", page: todo.Page(host.Tasks), copy: todo.Copy},
 		{id: "budgets", path: "/budgets", page: budgets.Page(host.Budgets), copy: budgets.Copy},
-		{id: "goals", path: "/goals", page: on(host.Goals, goals.Example, goals.Page, examples), copy: goals.Copy},
+		{id: "goals", path: "/goals", page: on(host.Goals, goals.Example, goals.WithPhotos(goals.ReadPhoto(pictures(host))), examples), copy: goals.Copy},
 		{id: "allocate", path: "/allocate", page: allocate.Page(host.Allocation), copy: allocate.Copy},
 		{id: "debt", path: "/debt", page: on(host.Debt, debt.Example, debtPage(host), examples), copy: debtCopy()},
 		{id: "planning", path: "/planning", page: planning.Page(host.Planning), copy: planning.Copy},
