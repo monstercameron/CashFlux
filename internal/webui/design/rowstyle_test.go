@@ -156,3 +156,19 @@ func TestTheTextOfASlimListGivesWay(t *testing.T) {
 		}
 	}
 }
+
+// Beside a bar and buttons with long words the name keeps room for a few words: the bar gives way.
+func TestTheNameKeepsItsRoomBesideABar(t *testing.T) {
+	row := design.Row{ID: "wedding", Title: "Wedding", Detail: "The hall is booked", Meter: &design.Meter{Percent: 54},
+		Actions: []widgets.Action{action("choose", "30 payments on its days: choose", nil)}}
+	rules := rulesOf(t, func(ctx context.Context) h.Node {
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Events"), Rows: rx.Const([]design.Row{row})})
+	})
+	const wide = "@container (min-width: 40rem)"
+	if got := rules(`<div[^>]*><ul`, wide); !strings.Contains(got, "minmax(min(12rem,26cqi),1fr)") {
+		t.Errorf("the columns of a wide list are %q, without a least width for the name", got)
+	}
+	if got := rules(`<div[^>]*>(?:<!--[^>]*-->)*<div[^>]*role="meter"`, wide); !strings.Contains(got, "min-width:8rem") {
+		t.Errorf("the bar has %q, and does not give way", got)
+	}
+}

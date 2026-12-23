@@ -34,6 +34,8 @@ const (
 	slimTitle  = "font-size: min(%s, 8cqi)"
 	slimFact   = "font-size: min(var(--fw-text-md), 9cqi)"
 	rowColumns = "grid-template-columns: auto minmax(0, 1fr) auto fit-content(60%) auto auto"
+	// In a wide list the name keeps room for a few words, whatever stands beside it.
+	wideColumns = "grid-template-columns: auto minmax(min(12rem, 26cqi), 1fr) auto fit-content(60%) auto auto"
 	// onFirstLine centres something taller than a line of text on the row's first line. It reaches
 	// into the space around it instead of pushing the rows apart.
 	onFirstLine      = "align-self: start; margin-block: calc((1lh - var(--fw-control-icon-sm)) / 2)"
@@ -85,7 +87,7 @@ var (
 			css.AttrSel(`[data-menus="true"]`, css.Decls("--words-edge: 0px")))
 	}}
 	gridStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Container(wideList, css.Decls("display: grid; "+rowColumns)),
+		return css.Style(css.Container(wideList, css.Decls("display: grid; "+wideColumns)),
 			// Below the title of the list a group is one step quieter.
 			css.AttrSel(`[data-titled="true"]`, css.Decls("--group-size: var(--fw-text-base)")),
 			css.AttrSel(`[data-abreast="true"]`,
@@ -109,7 +111,7 @@ var (
 			css.AttrSel(`[data-chosen="true"]`, css.Decls("background: var(--fw-accent-tint)")),
 			css.Container(wideList, css.Decls("grid-column: 1 / -1; grid-template-columns: subgrid"),
 				// No list is around a card whose columns it could share.
-				css.AttrSel(`[data-card="true"]`, css.Decls(rowColumns))))
+				css.AttrSel(`[data-card="true"]`, css.Decls(wideColumns))))
 	}}
 	listHeadStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; "+rowColumns+"; align-items: baseline; padding: var(--fw-space-sm) var(--row-inset); border-block-end: var(--fw-line-subtle)"),
@@ -135,9 +137,10 @@ var (
 		return css.Style(css.Decls("grid-column: 2 / -1; grid-row: calc(2 + var(--moved, 0)); flex: 1 1 auto; display: grid; justify-items: start; gap: var(--fw-space-2xs); min-width: 0; overflow-wrap: anywhere"),
 			// The course of the row stands beside them, below the amount.
 			css.AttrSel(`[data-beside="true"]`, css.Decls("grid-column: 2 / 4"), css.Container(slimList, css.Decls("grid-column: 2 / -1"))),
-			css.Container(wideList, css.Decls("grid-column: 2; grid-row: 2"), css.AttrSel(`[data-beside="true"]`, css.Decls("grid-column: 2"))),
+			// The bar is only on the first line, so they run on below it.
+			css.Container(wideList, css.Decls("grid-column: 2 / 4; grid-row: 2"), css.AttrSel(`[data-beside="true"]`, css.Decls("grid-column: 2"))),
 			// They run on below the facts.
-			css.Container(abreastList, css.Decls("grid-column: 2 / var(--figure-column, 3)")))
+			css.Container(abreastList, css.Decls("grid-column: 2 / var(--figure-column, 4)")))
 	}}
 	// In a narrow list the details of a short row share their line with its buttons, which go below them
 	// when the words do not fit beside each other.
@@ -206,7 +209,9 @@ var (
 	}}
 	rowMeterStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("grid-column: 2 / -1; grid-row: calc(3 + var(--moved, 0)); padding-block: var(--fw-space-2xs)"),
-			css.Container(wideList, css.Decls("grid-column: 3; grid-row: 1; align-self: start; padding-block: 0; margin-block-start: calc((1lh - var(--fw-space-xs)) / 2); width: clamp(8rem, 36cqi, 24rem); margin-inline-start: var(--fw-space-lg)")))
+			css.Container(wideList, css.Decls("grid-column: 3; grid-row: 1; align-self: start; padding-block: 0; margin-block-start: calc((1lh - var(--fw-space-xs)) / 2); min-width: 8rem; margin-inline-start: var(--fw-space-lg)"),
+				// The bar asks for this much and gives way to long buttons. A width of its own could not.
+				css.After(css.Decls(`content: ""; display: block; width: clamp(8rem, 36cqi, 24rem)`))))
 	}}
 	rowEndStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("grid-column: 4; grid-row: 1; margin-inline-start: var(--fw-space-md); text-align: end; font-weight: var(--fw-weight-medium); font-variant-numeric: tabular-nums lining-nums"),

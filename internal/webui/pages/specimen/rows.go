@@ -52,6 +52,7 @@ func rowsView(ctx context.Context, _ *router.Context) h.Node {
 	return show(ctx,
 		design.Rows(ctx, design.RowsOpts{Title: kit.Lit("Accounts"), Label: kit.Lit("Accounts"), Total: rx.Const(usd(1123448000, "CHF")), Rows: rx.Const(accountRows())}),
 		design.Rows(ctx, design.RowsOpts{Title: kit.Lit("Budgets"), Label: kit.Lit("Budgets"), Rows: rx.Const(budgetRows())}),
+		design.Rows(ctx, design.RowsOpts{Title: kit.Lit("Events"), Label: kit.Lit("Events"), Rows: rx.Const(eventRows())}),
 		todoList(ctx),
 	)
 }
@@ -76,6 +77,16 @@ func accountRows() []design.Row {
 		{ID: "abroad", Title: "Swiss fund", Href: "?open=abroad", Detail: "Two holdings in francs, one in yen", Total: usd(120050, "CHF", "JPY")},
 		{ID: "card", Title: "Sapphire Card", Href: "?open=card", Facts: []design.Fact{{Text: "Due Friday"}, {Text: "Over its limit", Tone: design.Bad}}, Total: usd(-184820), Tone: design.Bad},
 		{ID: "refund", Title: "Refund from the shoe shop", Total: usd(8620), Signed: true, Tone: design.Good},
+	}
+}
+
+// eventRows have a bar, long details and two buttons at once, one of them with many words.
+func eventRows() []design.Row {
+	choose := widgets.Action{ID: "choose", Label: kit.Lit("30 payments on its days: choose"), Variant: kit.Ghost}
+	return []design.Row{
+		{ID: "wedding", Title: "Wedding", Href: "?open=wedding", Facts: []design.Fact{{Text: "Mar 23, 2027 to Mar 24, 2027"}, {Text: "$2,150 of $4,000 paid"}}, Detail: "The hall is booked, the music is not", Total: usd(215000),
+			Meter: &design.Meter{Percent: 54}, Actions: []widgets.Action{choose, ghost("edit", "Edit")}},
+		{ID: "kitchen", Title: "New kitchen", Href: "?open=kitchen", Facts: []design.Fact{{Text: "Since Dec 3, no end set"}}, Detail: "Cabinets first, then the floor", Total: usd(0), Actions: []widgets.Action{ghost("edit", "Edit")}},
 	}
 }
 
