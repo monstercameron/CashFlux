@@ -13,10 +13,16 @@ defaults:
     shell: "bash {0}" # without -e: every line runs, and the summary tells what failed
 env:
   NAMED: >-
-    TestAHouseholdIsSentWithoutWhatBelongsToTheDevice TestOfDevice TestARestoreKeepsTheConnections TestSupersededTabRefusesV2Sync
+    TestQuarantineBannerNotesExactRecoveryDownload TestARestoreKeepsTheConnections TestSupersededTabRefusesV2Sync
     TestAFontIsOnlyTheDataInItsValue TestTheNameOfAFontIsOnlyAName TestABannerLoadsNothingFromElsewhere TestTheColorsOfAThemeAreOnlyColors
     TestChosenFontsAndBannersStillWork TestFontNamesInAThemeStayAsTheyAre TestCheckSavedKeepsWhatCanBeUsed TestCheckSavedTakesTheRestOut
     TestImportsTakeOverOnlyALookThatCanBeUsed TestAWorkspaceFromAFileBringsOnlyALookThatCanBeUsed TestASavedLookIsCheckedWhenItIsRead
+    TestOnlyOpenAIIsToldNotToKeepARequest TestRequestsAreNotKept
+    TestNothingIsSentBeforeTheRouteIsKnown TestNothingIsSentWhileAIIsOff TestSwitchingAIOffStopsWhatRuns TestARequestEndsOnce
+    TestRequestsGoToTheAddressInSettings TestARequestStaysAtItsAddress TestEveryRequestFollowsSettings TestNothingIsSentAgainAfterAIIsOff
+    TestTheAIRouteIsTheOneInSettings
+    TestRequestsStayAtTheServer TestNoRequestToTheServerMayBeSentOn TestSessionRequestsStayAtTheServer
+    TestTheInstallerKeepsTheKeysToRoot TestCloudInitKeepsSetupLogPrivateAndPointsToTokenFile TestTheInstallerLeavesAnEnvFileAsItIs
 jobs:
   native:
     name: native ${{ matrix.ref }}
@@ -26,7 +32,12 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        ref: [fix/main-device-values, fix/main-appearance-values]
+        ref:
+          - fix/main-appearance-values
+          - fix/main-ai-not-kept
+          - fix/main-ai-switch
+          - fix/main-session-requests
+          - fix/main-selfhost-secrets
     steps:
       - uses: actions/checkout@v7
         with: { path: tools }
@@ -58,10 +69,12 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        ref: [fix/main-device-values, fix/main-appearance-values]
-        package: [app, uistate]
         include:
-          - { ref: fix/main-appearance-values, package: screens }
+          - { ref: fix/main-device-values, package: app }
+          - { ref: fix/main-appearance-values, package: app }
+          - { ref: fix/main-ai-switch, package: ai }
+          - { ref: fix/main-ai-switch, package: uistate }
+          - { ref: fix/main-session-requests, package: app }
     steps:
       - uses: actions/checkout@v7
         with: { path: tools }
@@ -91,21 +104,30 @@ jobs:
         with: { go-version-file: src/go.mod, cache-dependency-path: src/go.sum }
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
-      - name: Device values
+      - name: Quarantine note (#812)
         working-directory: src
         run: |
           git checkout -q --detach origin/fix/main-device-values
-          sed -i 's/if e.cfg.HouseholdForOthers == nil {/if e != nil {/' internal/syncengine/engine.go
-          sed -i 's/return a.ExportJSON()$/return a.ExportJSONRedacted()/' internal/app/sync_v2_adapter.go
-          sed -i 's/prefs.WithConnectionOf(env.Appearance.Prefs, lsGet(prefsKey))/prefs.WithoutConnection(env.Appearance.Prefs)/' internal/app/backupall.go
-          git diff
-          go test -json -run TestAHouseholdIsSent ./internal/syncengine 2>&1 | python3 ../tools/tools/compare/summary.py
-          bash ../tools/tools/compare/wasm.sh -run 'TestARestoreKeepsTheConnections|TestSupersededTabRefusesV2Sync' ./internal/app/ 2>&1 | python3 ../tools/tools/compare/summary.py
-      - name: Appearance
+          git checkout origin/main -- internal/app/quarantine.go internal/i18n/en_quarantine.go
+          bash ../tools/tools/compare/wasm.sh -run TestQuarantineBannerNotesExactRecoveryDownload ./internal/app/ 2>&1 | python3 ../tools/tools/compare/summary.py
+      - name: AI not kept (#847)
         if: always()
         working-directory: src
         run: |
-          git reset -q --hard; git checkout -q --detach origin/fix/main-appearance-values
-          git checkout origin/main -- internal/theme/font.go internal/theme/image.go internal/theme/theme.go internal/uistate/fonts.go internal/uistate/banner.go internal/uistate/theme.go internal/appstate/artifact_ops.go internal/app/prefsredact.go internal/app/backupall.go
-          go test -json -run 'Font|Banner|Look|Theme|Saved' ./internal/theme ./internal/appstate ./internal/app 2>&1 | python3 ../tools/tools/compare/summary.py
-          bash ../tools/tools/compare/wasm.sh -run TestASavedLook ./internal/uistate/ 2>&1 | python3 ../tools/tools/compare/summary.py
+          git reset -q --hard; git checkout -q --detach origin/fix/main-ai-not-kept
+          git checkout origin/main -- internal/server/ai.go
+          go test -json -run TestRequestsAreNotKept ./internal/server 2>&1 | python3 ../tools/tools/compare/summary.py
+      - name: Session requests (SR-24)
+        if: always()
+        working-directory: src
+        run: |
+          git reset -q --hard; git checkout -q --detach origin/fix/main-session-requests
+          git checkout origin/main -- internal/app/authtoken.go internal/app/backend.go internal/app/cloud_auth.go internal/app/deviceslist.go internal/app/subscriptionbanner.go internal/app/sync_identity.go
+          go test -json -run TestNoRequestToTheServerMayBeSentOn ./internal/app 2>&1 | python3 ../tools/tools/compare/summary.py
+      - name: Selfhost secrets (SR-28)
+        if: always()
+        working-directory: src
+        run: |
+          git reset -q --hard; git checkout -q --detach origin/fix/main-selfhost-secrets
+          git checkout origin/main -- deploy/install.sh deploy/cloud-init.yml deploy/cashflux-server.env.example
+          go test -json -run 'TestTheInstaller|TestCloudInit' ./internal/deploy 2>&1 | python3 ../tools/tools/compare/summary.py
