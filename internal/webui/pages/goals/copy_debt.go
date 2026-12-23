@@ -20,6 +20,16 @@ var debtCopy = i18n.Catalog{Messages: map[string]string{
 	"web.goals.asks.no.done":        "{goal} has nothing to do with {debt}",
 	"web.goals.asks.no.done.freed":  "{goal} has nothing to do with {debt}. {amount} is free again.",
 
+	"web.goals.answer.debts":            "Paying off debts takes another {debts}.",
+	"web.goals.answer.debts.counted":    "This counts {debts} for paying off debts.",
+	"web.goals.answer.doneDebts":        "You have set aside {amount}, and that is enough this month.",
+	"web.goals.answer.doneDebts.member": "{amount} is set aside for {member}'s goals, and that is enough this month.",
+	"web.goals.answer.onlyDebts":        "Your goals ask for {debts} this month, to pay off debts.",
+	"web.goals.answer.onlyDebts.member": "{member}'s goals ask for {debts} this month, to pay off debts.",
+
+	"web.goals.month.nothing.debts": "There is nothing more to set aside this month. You can still add more.",
+	"web.goals.month.debts":         "Paying off debts takes {debts} this month.",
+
 	"web.goals.open.paid":       "{amount} of {target} is paid off.",
 	"web.goals.pay":             "Record a payment",
 	"web.goals.debt":            "The debt",

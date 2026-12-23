@@ -30,20 +30,39 @@ func answer(o goals.Opening) []design.Sentence {
 	if o.Member != "" && o.Case != goals.NoRate && o.Case != goals.OtherKinds {
 		key += ".member"
 	}
+	owes := !o.Debts.Amount.IsZero()
+	if o.Case == goals.Done && owes {
+		key = strings.Replace(key, ".done", ".doneDebts", 1)
+		if o.Amount.Amount.IsZero() {
+			key = strings.Replace(key, ".doneDebts", ".onlyDebts", 1)
+		}
+	}
 	missing := design.Word("currencies", strings.Join(o.Amount.Missing, ", "))
 	parts := []design.Part{
 		design.Figure("amount", design.AmountText(o.Amount.Amount), tones[o.Case]), design.Word("target", design.AmountText(o.Target.Amount)),
 		design.Word("free", design.AmountText(o.Free)), design.Word("balance", design.AmountText(o.Balance)),
-		design.Word("spendable", design.AmountText(o.Spendable)), design.Word("member", o.Member), design.Word("account", o.Account), missing,
+		design.Word("spendable", design.AmountText(o.Spendable)), design.Word("member", o.Member), design.Word("account", o.Account), missing, design.Figure("debts", design.AmountText(o.Debts.Amount), design.Plain),
 	}
 	if o.Case == goals.OtherKinds {
 		return []design.Sentence{{Key: key, Count: o.Count, Plural: true, Parts: []design.Part{count("done", o.Done)}}}
 	}
 	out := []design.Sentence{design.Say(key, parts...)}
+	if owes && !strings.Contains(key, ".onlyDebts") {
+		out = append(out, debtsBeside(o))
+	}
 	if len(o.Amount.Missing) > 0 && o.Case != goals.NoRate {
 		out = append(out, design.Say("web.goals.answer.partial", missing))
 	}
 	return out
+}
+
+// debtsBeside says what goes to debts, which nobody sets aside. What the goals lack counts it already.
+func debtsBeside(o goals.Opening) design.Sentence {
+	key := "web.goals.answer.debts"
+	if o.Case == goals.Lacking {
+		key += ".counted"
+	}
+	return design.Say(key, design.Word("debts", design.AmountText(o.Debts.Amount)))
 }
 
 func (p *page) attention(ctx context.Context, s sheet) []design.Attention {

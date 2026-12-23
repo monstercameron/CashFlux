@@ -49,7 +49,11 @@ type worked struct {
 // is then the person's: none of them moves because another one changed.
 func (p *page) month(ctx context.Context, first goals.Proposal) h.Node {
 	why := kept(first.Rows)
-	if len(first.Rows) == 0 || len(first.Rows) == len(why) && first.RoundUp == nil || first.Case == goals.ProposalNoAccount {
+	about := len(why)
+	if !first.Debts.Amount.IsZero() {
+		why = append(why, design.Say("web.goals.month.debts", design.Word("debts", design.AmountText(first.Debts.Amount))))
+	}
+	if len(first.Rows) == 0 || len(first.Rows) == about && first.RoundUp == nil || first.Case == goals.ProposalNoAccount {
 		return p.nowhere(ctx, first, why)
 	}
 	start := monthDraft{Amounts: map[string]*money.Money{}, RoundUps: first.RoundUp != nil && first.RoundUp.Included}
@@ -74,7 +78,7 @@ func (p *page) month(ctx context.Context, first goals.Proposal) h.Node {
 		return design.AmountText(first.Total.Amount)
 	}
 	words := []i18n.Arg{with("amount", design.AmountText(first.Free.Amount)), with("lacking", design.AmountText(first.Lacking.Amount))}
-	return stacked(ctx, said(ctx, kit.Msg("web.goals.month."+string(first.Case), words...)), func(ctx context.Context) h.Node {
+	return stacked(ctx, said(ctx, kit.Msg(monthKey(first), words...)), func(ctx context.Context) h.Node {
 		return design.Editor(ctx, design.EditorOpts[monthDraft]{
 			Initial: start, Close: p.close,
 			SaveLabel: kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, "web.goals.month.save", with("amount", total(t))) }),
@@ -99,6 +103,15 @@ func (p *page) month(ctx context.Context, first goals.Proposal) h.Node {
 			Says: because(why),
 		})
 	})
+}
+
+// monthKey picks the first sentence. Goals whose debts still ask for something do not have what they need.
+func monthKey(p goals.Proposal) string {
+	key := "web.goals.month." + string(p.Case)
+	if p.Case == goals.ProposalNothing && !p.Debts.Amount.IsZero() {
+		key += ".debts"
+	}
+	return key
 }
 
 func monthFields(ctx context.Context, m *validate.TypedForm[monthDraft], first goals.Proposal) []widgets.FormField[monthDraft] {

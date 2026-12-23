@@ -155,6 +155,16 @@ func TestDebtsInTheMonth(t *testing.T) {
 	}
 }
 
+func TestTheMonthSaysWhatDebtsTake(t *testing.T) {
+	s := open(t, "/goals?open=aside", func(f *fake) {
+		f.propose = func(p *goals.Proposal) { p.Case, p.Debts = goals.ProposalNothing, total(708_65) }
+	})
+	s.drawerSays("There is nothing more to set aside this month.", "Paying off debts takes $708.65 this month.")
+	if strings.Contains(s.drawer(), "have what they need") {
+		t.Error("goals with an open debt are said to have what they need")
+	}
+}
+
 func TestADebtInTheForm(t *testing.T) {
 	s := open(t, "/goals?edit=japan", func(f *fake) {
 		f.choose = func(c *goals.Choices) { c.Debts = []goals.Choice{{ID: "car", Name: "Car Loan"}} }

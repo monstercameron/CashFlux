@@ -15,6 +15,7 @@ Baseline: [pages/goals.md](../pages/goals.md). Issues: #329 (page), #330 (phone)
 | `Open` | Set aside **$650** this month to keep to your plan. |
 | `Partly` | Set aside **$350** more this month to keep to your plan. |
 | `Done` | Your goals have what they need this month. You have set aside **$650**. |
+| `Opening.Debts` above zero, added / `Done` with nothing set aside | Paying off debts takes another $708.65. / Your goals ask for **$708.65** this month, to pay off debts. |
 | `Lacking`, amber | Your goals need **$186** more this month than the $240 that is left after bills. |
 | `NoPlan`: no goal has a day or an amount a month | You have set aside **$4,200** of the $13,000 your goals need. |
 | `Paused` / `Reached` / `OtherKinds` (no goal is about money) | All your goals are paused. / All your goals are reached. / 2 of 3 goals are done. |
