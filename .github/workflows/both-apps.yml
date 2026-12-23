@@ -1,0 +1,81 @@
+name: Both apps
+
+# Opens one household with the app of main and with the new one, there and back, in a real browser. The new
+# app is built with the saving switched on, which it is not on the branch. Somebody asks for it by pushing
+# the commit to port/both; nothing waits for it and nothing lands from there. When the new app writes a
+# newer form of the household than main knows, main has to refuse it, and that is tested instead.
+on:
+  push:
+    branches: ["port/both"]
+
+concurrency:
+  group: port-both
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  both:
+    name: There and back
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          path: current
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: look-go-${{ hashFiles('go.sum') }}
+          restore-keys: look-go-
+      - name: Build the new app with the saving on
+        env: { GOOS: js, GOARCH: wasm }
+        run: |
+          grep -q '^const keepsHousehold = false$' cmd/cashflux-web/main.go
+          sed -i 's/^const keepsHousehold = false$/const keepsHousehold = true/' cmd/cashflux-web/main.go
+          mkdir -p next
+          go build -buildvcs=false -ldflags="-s -w" -o next/app.wasm ./cmd/cashflux-web
+          cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" cmd/cashflux-web/index.html next/
+          cp -r web/fonts next/
+      - name: Build the app of main
+        working-directory: current
+        env: { GOOS: js, GOARCH: wasm }
+        run: |
+          mkdir -p web/bin
+          go build -buildvcs=false -ldflags="-s -w" -o web/bin/main.wasm .
+          rm -f web/wasm_exec.js && cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" web/
+      # The way back runs in the older app, so it is built with the form of that one.
+      - name: Build the way back
+        env: { GOOS: js, GOARCH: wasm }
+        run: |
+          mkdir -p goback
+          cp internal/store/dataset.go /tmp/dataset.go
+          form=$(sed -n 's/^const SchemaVersion = \([0-9]*\)$/\1/p' current/internal/store/dataset.go)
+          sed -i "s/^const SchemaVersion = [0-9]*$/const SchemaVersion = $form/" internal/store/dataset.go
+          go build -buildvcs=false -ldflags="-s -w" -o goback/app.wasm ./tools/webpreview/goback
+          mv /tmp/dataset.go internal/store/dataset.go
+          cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" goback/
+          echo '<!doctype html><title></title><script src="/wasm_exec.js"></script><script>const go = new Go(); WebAssembly.instantiateStreaming(fetch("/app.wasm"), go.importObject).then((r) => go.run(r.instance));</script>' > goback/index.html
+      - name: Fetch the browser
+        run: cd e2e && npm ci --no-audit --no-fund && npx playwright install --only-shell chromium
+      - name: There and back
+        run: |
+          form() { sed -n 's/^const SchemaVersion = \([0-9]*\)$/\1/p' "$1/internal/store/dataset.go"; }
+          echo "main writes form $(form current), the new app form $(form .)"
+          [ "$(form .)" -gt "$(form current)" ] && export REFUSES=yes
+          node tools/webpreview/both-apps.mjs current/web next pictures goback
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: pictures
+          retention-days: 3
