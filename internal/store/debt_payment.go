@@ -37,6 +37,8 @@ var debtPaymentWithCaptureSQL = sync.OnceValue(func() string {
 })
 
 func (s *SQLiteStore) ensureDebtPaymentSchema() error {
+	s.setupMu.Lock()
+	defer s.setupMu.Unlock()
 	if s.debtSchemaReady && (!s.captureReady || s.debtCaptureReady) {
 		return nil
 	}

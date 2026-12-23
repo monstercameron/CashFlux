@@ -30,7 +30,7 @@ type SQLiteStore struct {
 	debtSchemaReady      bool
 	debtCaptureReady     bool
 	transferCleanupReady bool
-	freshEmpty           bool
+	setupMu              sync.Mutex // guards the three Ready fields after NewMemory
 
 	commitsMu sync.Mutex
 	commits   []commitRange // of CommitAt, oldest first, until PruneChanges
@@ -127,7 +127,6 @@ func NewMemory() (*SQLiteStore, error) {
 		db:                   db,
 		captureReady:         true,
 		transferCleanupReady: true,
-		freshEmpty:           true,
 	}, nil
 }
 
@@ -232,12 +231,18 @@ func (s *SQLiteStore) loadPreparedRows(ds Dataset) error {
 	if err := s.ensureDebtPaymentSchema(); err != nil {
 		return err
 	}
-	fresh := s.freshEmpty
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	// The triggers journal every write to every table, so a journal that never moved proves that
+	// there is nothing to clear.
+	cursor, err := changeCursor(tx)
+	if err != nil {
+		return err
+	}
+	fresh := cursor == 0
 
 	if err := replaceRows(tx, "members", ds.Members, func(m domain.Member) string { return m.ID }, fresh); err != nil {
 		return err

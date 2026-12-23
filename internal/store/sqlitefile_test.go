@@ -423,3 +423,33 @@ func itoa(i int) string {
 	}
 	return string(digits)
 }
+
+// A load replaces everything, however the earlier rows got there: the short way for a store that
+// never held anything must not leave rows of another household behind.
+func TestLoadClearsRowsWrittenOutsideTheStoreMethods(t *testing.T) {
+	s, err := NewMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	for _, statement := range []string{
+		`INSERT INTO accounts(id, data) VALUES('other', '{"id":"other","name":"Not ours"}')`,
+		`INSERT INTO appkv(k, v) VALUES('other', '1')`,
+	} {
+		if _, err := s.db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := s.Load(seedDataset()); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.Snapshot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Accounts) != 2 || len(got.Transactions) != 2 || got.KV["other"] != "" {
+			t.Fatalf("accounts = %+v, transactions = %d, kv = %v", got.Accounts, len(got.Transactions), got.KV)
+		}
+	}
+}

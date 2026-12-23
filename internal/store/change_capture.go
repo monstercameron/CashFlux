@@ -92,31 +92,6 @@ func qualified(expression, prefix string) string {
 	}
 }
 
-func (s *SQLiteStore) installChangeCapture() error {
-	if _, err := s.db.Exec(`CREATE TEMP TABLE store_change_journal (
- seq INTEGER PRIMARY KEY AUTOINCREMENT, table_name TEXT NOT NULL,
- record_id TEXT NOT NULL, before_value TEXT, after_value TEXT)`); err != nil {
-		return fmt.Errorf("store: create change capture: %w", err)
-	}
-	tables, err := tableNames(s.db)
-	if err != nil {
-		return err
-	}
-	if _, err := s.db.Exec("CREATE TEMP TABLE store_capture_meta (pruned INTEGER NOT NULL); INSERT INTO store_capture_meta VALUES(0)"); err != nil {
-		return fmt.Errorf("store: create capture watermark: %w", err)
-	}
-	for _, table := range recordTables() {
-		if !tables[table.name] {
-			continue
-		}
-		if err := s.installTableCapture(table); err != nil {
-			return err
-		}
-	}
-	s.captureReady = true
-	return nil
-}
-
 var allRecordTables = sync.OnceValue(recordTables)
 
 var recordTableByName = sync.OnceValue(func() map[string]recordTable {
