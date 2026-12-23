@@ -236,3 +236,28 @@ func TestOtherWeeksMoveTheFirstDayOfABudget(t *testing.T) {
 		t.Errorf("the week has %v and the budget begins on %v, %v", limit, got.EffectiveFrom, err)
 	}
 }
+
+// Changing the amount of a budget in its first month records that it had nothing the month before. That is an
+// amount like any other: it refused every other first day of the week and every other payday.
+func TestOtherWeeksAfterANewAmountInTheFirstMonth(t *testing.T) {
+	a := newApp(t, false)
+	a.now = func() time.Time { return moneyDate("2026-03-18") }
+	b := sharedBudget("b", "Coffee", "coffee", 10000)
+	b.Period, b.EffectiveFrom = domain.PeriodMonthly, moneyDate("2026-03-01")
+	if err := a.PutBudget(b); err != nil {
+		t.Fatal(err)
+	}
+	b = bc4Budget(t, a, "b")
+	b.Limit.Amount = 12000
+	if err := a.PutBudget(b); err != nil {
+		t.Fatal(err)
+	}
+	monday := prefs.Default()
+	monday.WeekStart = prefs.WeekMonday
+	if err := a.SaveBudgetPeriodPreferences(monday); err != nil {
+		t.Fatal(err)
+	}
+	if limit, err := budgeting.BudgetBaseAt(bc4Budget(t, a, "b"), moneyDate("2026-03-01")); err != nil || limit.Amount != 12000 {
+		t.Errorf("March has %v, %v", limit, err)
+	}
+}
