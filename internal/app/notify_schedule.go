@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 )
@@ -75,9 +76,10 @@ func stopNotifyTimer() {
 // checkAlerts runs the check, tells the person what is new and comes back after midnight, when
 // what is due tomorrow is due today.
 func checkAlerts(app *appstate.App) {
+	failed := func(err error) { app.Log().Warn("the alerts could not be checked", "err", err) }
 	host, err := uistate.Kernel()
 	if err != nil {
-		app.Log().Warn("the alerts could not be checked", "err", err)
+		failed(err)
 		return
 	}
 	now := time.Now()
@@ -86,14 +88,19 @@ func checkAlerts(app *appstate.App) {
 		notifyCheckObserve(time.Since(now))
 	}
 	if err != nil {
-		app.Log().Warn("the alerts could not be checked", "err", err)
+		failed(err)
 		uistate.PostNotice(uistate.T("notify.catchUpError"), true)
 		return
 	}
 	notifySchedule.app, notifySchedule.revision, notifySchedule.day = app, app.Rev(), now.YearDay()
-	midnight := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 5, 0, now.Location())
-	notifySchedule.timer = time.AfterFunc(midnight.Sub(now), runNotifyCatchUp)
+	notifySchedule.timer = time.AfterFunc(untilNextDay(now), runNotifyCatchUp)
 	announceAlerts(raised)
+}
+
+// untilNextDay is how long to wait until the next day has begun, which in some places is at one in the
+// night the clocks go forward. The seconds make sure that it is not still the day before.
+func untilNextDay(now time.Time) time.Duration {
+	return dateutil.DayBegins(now, 1).Add(5 * time.Second).Sub(now)
 }
 
 // announceAlerts shows one toast for the new alerts and, outside quiet hours, the browser's own
