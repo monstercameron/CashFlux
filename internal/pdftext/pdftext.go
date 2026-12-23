@@ -77,7 +77,7 @@ func ExtractText(data []byte) (string, error) {
 // returned as-is (they may not contain text operators but won't cause errors).
 func extractStreams(data []byte) [][]byte {
 	var out [][]byte
-	pos := 0
+	pos, room := 0, int64(maxDecompressedBytes)
 	for {
 		// Find next "stream" keyword.
 		idx := bytes.Index(data[pos:], []byte("stream"))
@@ -110,8 +110,9 @@ func extractStreams(data []byte) [][]byte {
 			bytes.Contains(dictRegion, []byte("/Fl>"))
 
 		if isFlate {
-			if decoded, err := zlibDecode(raw); err == nil {
+			if decoded, err := zlibDecode(raw, room); err == nil {
 				out = append(out, decoded)
+				room -= int64(len(decoded))
 			}
 			// If decoding fails (e.g. corrupted stream), skip it.
 		} else {
@@ -123,8 +124,13 @@ func extractStreams(data []byte) [][]byte {
 	return out
 }
 
-// zlibDecode decompresses a FlateDecode stream (zlib format).
-func zlibDecode(data []byte) ([]byte, error) {
+// maxDecompressedBytes caps all streams of a file together (50 MB), as in the xlsx and docx readers.
+const maxDecompressedBytes = 50 << 20
+
+var errTooLarge = errors.New("pdftext: the streams are too large")
+
+// zlibDecode decompresses a FlateDecode stream (zlib format) of at most room bytes.
+func zlibDecode(data []byte, room int64) ([]byte, error) {
 	// Trim any trailing whitespace that might have been included.
 	data = bytes.TrimRight(data, "\r\n \t")
 	r, err := zlib.NewReader(bytes.NewReader(data))
@@ -132,7 +138,11 @@ func zlibDecode(data []byte) ([]byte, error) {
 		return nil, err
 	}
 	defer r.Close()
-	return io.ReadAll(r)
+	out, err := io.ReadAll(io.LimitReader(r, room+1))
+	if err == nil && int64(len(out)) > room {
+		return nil, errTooLarge
+	}
+	return out, err
 }
 
 // extractTextFromStream extracts the text from a single decoded content stream
