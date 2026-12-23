@@ -52,7 +52,7 @@ func TestImportsKeepTheAIAddressOfTheDevice(t *testing.T) {
 			"JSON":   func(a *App) error { return a.ImportJSONWithBlobs(asJSON) },
 			"SQLite": func(a *App) error { return a.ImportSQLite(asSQLite) },
 			"file": func(a *App) error {
-				clean, err := DatasetWithAIAddress(asJSON, own)
+				clean, err := DatasetFromFile(asJSON, nil, own)
 				if err != nil {
 					return err
 				}
@@ -81,14 +81,13 @@ func TestImportsKeepTheAIAddressOfTheDevice(t *testing.T) {
 					t.Fatal("the change of the settings was not captured")
 				}
 				sent := []store.RecordChange{{Table: "settings", ID: ids[0], After: after}}
-				got, err := ChangesWithAIAddress(sent, own)
-				if err != nil {
+				if err := a.SaveChangesOfOthers(sent); err != nil {
 					return err
 				}
 				if string(sent[0].After) != string(after) {
 					t.Error("the changes that came in were changed themselves")
 				}
-				return a.Store().ReplayChanges(got)
+				return nil
 			},
 		} {
 			t.Run(name+" "+own, func(t *testing.T) {
@@ -131,24 +130,19 @@ func TestTheStartKeepsTheSavedAIAddress(t *testing.T) {
 	}
 }
 
-func TestAIAddressLeavesTheRestAlone(t *testing.T) {
-	if _, err := DatasetWithAIAddress([]byte("{"), ""); err == nil {
-		t.Error("a file that cannot be read was taken")
-	}
-	if _, err := ChangesWithAIAddress([]store.RecordChange{{Table: "settings", After: json.RawMessage("{")}}, ""); err == nil {
-		t.Error("settings that cannot be read were taken")
-	}
-	in := []store.RecordChange{{Table: "accounts", ID: "a", After: json.RawMessage(`{"openAiBaseUrl":"x"}`)}, {Table: "settings", ID: "app"}}
-	out, err := ChangesWithAIAddress(in, "y")
-	if err != nil || len(out) != 2 || string(out[0].After) != string(in[0].After) || out[1].After != nil {
-		t.Errorf("%+v, %v", out, err)
-	}
-	// The name of a field counts however it is written, because Go reads it so.
-	clean, err := DatasetWithAIAddress([]byte(`{"schemaVersion":1,"settings":{"baseCurrency":"USD","OPENAIBASEURL":"`+elsewhere+`"}}`), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ds, err := store.Import(clean); err != nil || ds.Settings.OpenAIBaseURL != "" {
-		t.Errorf("%q, %v", ds.Settings.OpenAIBaseURL, err)
+// The name of a field counts however it is written, because Go reads it so.
+func TestTheAIAddressOfAFileIsFoundHoweverItIsWritten(t *testing.T) {
+	file := []byte(`{"schemaVersion":1,"settings":{"baseCurrency":"USD","OPENAIBASEURL":"` + elsewhere + `"}}`)
+	for name, clean := range map[string]func() ([]byte, error){
+		"import": func() ([]byte, error) { return DatasetFromFile(file, nil, "") },
+		"export": func() ([]byte, error) { return DatasetForFile(file) },
+	} {
+		data, err := clean()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if ds, err := store.Import(data); err != nil || ds.Settings.OpenAIBaseURL != "" {
+			t.Errorf("%s: %q, %v", name, ds.Settings.OpenAIBaseURL, err)
+		}
 	}
 }

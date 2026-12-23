@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/backup"
 	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/restorepreview"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -141,13 +142,27 @@ func restoreFromBackup() {
 }
 
 // applyBackup writes every restored key durably before reloading. The dataset
-// generation is adopted only after the active dataset has committed.
+// generation is adopted only after the active dataset has committed. What belongs
+// to this device stays as it is here, in each workspace for itself.
 func applyBackup(env backup.Envelope) {
 	if datasetQuarantined {
 		paletteNotify("This data is quarantined. Download or recover it before restoring a backup.", true)
 		return
 	}
-	datasets, err := datasetsFromFile(env.Datasets, deviceAIAddress())
+	r := loadRegistry()
+	open := r.ActiveID
+	if env.WorkspaceRegistry != "" {
+		var restored workspace.Registry
+		if json.Unmarshal([]byte(env.WorkspaceRegistry), &restored) == nil {
+			r = restored
+		}
+	}
+	datasets, err := datasetsFromFile(env.Datasets, func(i int) []byte {
+		if i >= len(r.Workspaces) || r.Workspaces[i].ID == open {
+			return openDataset()
+		}
+		return []byte(loadBlob(r.Workspaces[i].ID)[datasetStoreKey])
+	}, deviceAIAddress())
 	if err != nil {
 		paletteNotify(uistate.T("backup.restoreErr"), true)
 		return
@@ -160,16 +175,9 @@ func applyBackup(env backup.Envelope) {
 	}
 	for _, pair := range []struct{ key, value string }{
 		{themeKey, env.Appearance.Theme}, {fontsKey, env.Appearance.Fonts},
-		{bannerKey, env.Appearance.Banner}, {prefsKey, stripConnectionPrefsJSON(env.Appearance.Prefs)},
+		{bannerKey, env.Appearance.Banner}, {prefsKey, prefs.WithConnectionOf(env.Appearance.Prefs, lsGet(prefsKey))},
 	} {
 		writes = append(writes, workspaceKeyValue{pair.key, pair.value})
-	}
-	r := loadRegistry()
-	if env.WorkspaceRegistry != "" {
-		var restored workspace.Registry
-		if json.Unmarshal([]byte(env.WorkspaceRegistry), &restored) == nil {
-			r = restored
-		}
 	}
 	activeDataset := ""
 	if len(r.Workspaces) == 0 {
@@ -202,6 +210,20 @@ func applyBackup(env backup.Envelope) {
 	}, reloadPage)
 }
 
+// openDataset is the open household as this device saves it for itself, or nothing when it cannot be
+// read. That is a reason to restore a backup and must not be in the way.
+func openDataset() []byte {
+	app := appstate.Default
+	if app == nil {
+		return nil
+	}
+	data, err := app.ExportJSONRedacted()
+	if err != nil {
+		return nil
+	}
+	return data
+}
+
 // deviceAIAddress is the address of the AI service that somebody set on this device, or empty.
 func deviceAIAddress() string {
 	if app := appstate.Default; app != nil {
@@ -224,6 +246,9 @@ func strippedPrefsForBackup() string {
 // message somebody decides on, and a wrong count here is a wrong decision.
 func restoreConfirmMessage(env backup.Envelope) string {
 	base := uistate.T("backup.restoreConfirm")
+	if uistate.LoadPrefs().ServerURL == "" {
+		base += " " + uistate.T("backup.restoreConnect")
+	}
 	nowSide, ok1 := currentSide()
 	backupSide, ok2 := envelopeSide(env)
 	if !ok1 || !ok2 {

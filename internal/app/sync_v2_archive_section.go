@@ -7,6 +7,7 @@ package app
 import (
 	"encoding/json"
 
+	"github.com/monstercameron/CashFlux/internal/appstate"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -67,6 +68,12 @@ func syncArchiveRow(p syncArchiveRowProps) uic.Node {
 			name, content = "cashflux-server-preview.json", archived.ServerPreview
 		}
 		if len(content) == 0 || !json.Valid(content) {
+			uistate.PostNotice(uistate.T("sync.archiveUnreadable"), true)
+			return
+		}
+		// Earlier versions kept more in the copies than a file may have.
+		content, err := appstate.DatasetForFile(content)
+		if err != nil {
 			uistate.PostNotice(uistate.T("sync.archiveUnreadable"), true)
 			return
 		}
