@@ -64,8 +64,8 @@ func TestAPausedLockThatNeverClosedTheStorage(t *testing.T) {
 	if got := w.status(); !got.On || got.Paused || !got.NeedsOld || got.Minutes != 5 || s.passcode != second {
 		t.Errorf("%+v, %q opens the storage", got, s.passcode)
 	}
-	if !strings.Contains(s.values[saved.LockKey], "a bird") {
-		t.Error("the hint is gone")
+	if strings.Contains(s.values[saved.LockKey], "a bird") {
+		t.Error("the old hint stayed")
 	}
 	next := start(t, s)
 	next.shows()

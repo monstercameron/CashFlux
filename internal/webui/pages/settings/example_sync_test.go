@@ -141,21 +141,14 @@ func (e *whole) SetPasscode(_ context.Context, draft settings.PasscodeDraft) err
 			return refused("old", settings.ProblemPasscode)
 		case len(draft.New) < 4:
 			return refused("new", settings.ProblemWeak)
-		case strings.Contains(draft.Hint, draft.New):
-			return refused("hint", settings.ProblemHint)
 		}
 		if e.lock.Paused && draft.Forgot && e.lock.ClosedSignIns {
 			e.signIns = nil
 		}
 		e.lock.On, e.lock.Paused, e.lock.NeedsOld = true, false, true
 		e.lock.ClosedSignIns, e.lock.ClosedAIKey = false, false
-		e.lock.Hint = draft.Hint
 		return nil
 	})
-}
-
-func (e *whole) SetHint(_ context.Context, hint string) error {
-	return e.change(func() error { e.lock.Hint = hint; return nil })
 }
 
 func (e *whole) SetLockMinutes(_ context.Context, minutes int, passcode string) error {

@@ -689,12 +689,20 @@ func TestTheHouseholdOfAnEarlyVersion(t *testing.T) {
 	if s.passcode != first {
 		t.Error("the storage opens without the passcode")
 	}
-	if got := next.status(); !got.On || got.Hint != "" {
+	if got := next.status(); !got.On {
 		t.Errorf("%+v", got)
 	}
 	ok(t, next.set(first, second))
-	if s.passcode != second || !strings.Contains(s.values[saved.LockKey], "a bird") {
-		t.Errorf("the storage stays open, or the hint is gone: %s", s.values[saved.LockKey])
+	if s.passcode != second || strings.Contains(s.values[saved.LockKey], "a bird") {
+		t.Errorf("the storage stays open, or the old hint stayed: %s", s.values[saved.LockKey])
+	}
+	// Changing lock minutes also removes a hint saved by today's app.
+	withHint, err := json.Marshal(applock.Config{Enabled: true, Salt: "s", Hash: applock.HashPasscode(second, "s"), AutoLockMinutes: 5, Hint: "a bird"})
+	ok(t, err)
+	s.values[saved.LockKey] = string(withHint)
+	ok(t, next.SetLockMinutes(t.Context(), 1, ""))
+	if strings.Contains(s.values[saved.LockKey], "a bird") {
+		t.Errorf("SetLockMinutes kept the old hint: %s", s.values[saved.LockKey])
 	}
 	again := start(t, s)
 	ok(t, again.Unlock(t.Context(), second))
@@ -745,6 +753,5 @@ func TestSettingsThatAreLost(t *testing.T) {
 			t.Errorf("%s: damaged settings are not told", what)
 		}
 	}
-	refused(t, w.SetHint(t.Context(), "x"), "", settings.ProblemNotHere)
 	refused(t, w.SetDeviceUnlock(t.Context(), true), "", settings.ProblemDeviceUnlock)
 }
