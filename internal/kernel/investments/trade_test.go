@@ -377,6 +377,28 @@ func (d *dice) Int64N(n int64) int64 {
 
 func (d *dice) IntN(n int) int { return int(d.Int64N(int64(n))) }
 
+// addsUp checks that the holdings of each account and the cash beside them are its balance. There is no
+// cash when the holdings are worth more.
+func addsUp(t *testing.T, api investments.API) {
+	t.Helper()
+	page, err := api.Page(t.Context(), investments.View{Months: 12})
+	if err != nil || len(page.Accounts) != 2 {
+		t.Fatalf("%d accounts, %v", len(page.Accounts), err)
+	}
+	for _, a := range page.Accounts {
+		left := a.Balance
+		for _, row := range a.Rows {
+			if row.Value == nil || row.Value.Currency != left.Currency {
+				t.Fatalf("%s in %s has the value %v", row.ID, left.Currency, row.Value)
+			}
+			left.Amount -= row.Value.Amount
+		}
+		if a.Cash == nil && left.Amount >= 0 || a.Cash != nil && *a.Cash != left {
+			t.Fatalf("%s: %v is left of the balance, and the cash is %v", a.ID, left, a.Cash)
+		}
+	}
+}
+
 // Whatever a person does in whatever order: no cent of the cost gets lost, Undo leaves exactly what
 // was there, and no command changes a balance unless it books money (#364).
 func FuzzTrades(f *testing.F) {
@@ -457,6 +479,7 @@ func FuzzTrades(f *testing.F) {
 				undo(t, fixture, receipt, before)
 				spent -= change
 			}
+			addsUp(t, api)
 		}
 	})
 }
