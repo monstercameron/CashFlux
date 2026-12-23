@@ -218,3 +218,106 @@ func TestNetWorthLeavesOutWhatCannotBeConverted(t *testing.T) {
 		t.Fatalf("findings: %v", got)
 	}
 }
+
+func TestBookedTransferAfterEndTransfer(t *testing.T) {
+	due := d("2026-07-21")
+	nextDue := d("2026-08-21")
+	booking := bills.BookingID("car", due)
+	outID := transfer.RowID(booking, "out")
+	inID := transfer.RowID(booking, "in")
+	groupID := transfer.RowID(booking, "group")
+
+	splitHousehold := func() Input {
+		in := household()
+		in.Recurring = append(in.Recurring, domain.Recurring{ID: "car", Label: "Car loan"})
+		in.Transactions = append(in.Transactions,
+			domain.Transaction{ID: outID, AccountID: "chk", Date: due, Desc: "Car loan", Amount: usd(-400)},
+			domain.Transaction{ID: inID, AccountID: "loan", Date: due, Desc: "Car loan", Amount: usd(-400)},
+		)
+		in.Paid[domain.OccurrenceKey(bills.RecurringBill("car"), due)] = 1
+		return in
+	}
+
+	t.Run("intact booked transfer has no findings", func(t *testing.T) {
+		in := splitHousehold()
+		row(&in, outID).TransferAccountID, row(&in, outID).TransferGroupID = "loan", groupID
+		row(&in, inID).TransferAccountID, row(&in, inID).TransferGroupID = "chk", groupID
+		if got := Run(in); len(got) != 0 {
+			t.Fatalf("findings: %v", got)
+		}
+	})
+
+	t.Run("split after EndTransfer counts as one payment", func(t *testing.T) {
+		in := splitHousehold()
+		if got := Run(in); len(got) != 0 {
+			t.Fatalf("findings: %v", got)
+		}
+	})
+
+	for _, side := range []struct {
+		name, id string
+	}{
+		{"TxnLink naming -out after EndTransfer", outID},
+		{"TxnLink naming -in after EndTransfer", inID},
+	} {
+		t.Run(side.name, func(t *testing.T) {
+			in := splitHousehold()
+			in.Links = append(in.Links, domain.TxnLink{
+				ID: "match-same", Kind: domain.TxnLinkBillMatch, TxnIDs: []string{side.id},
+				RecurringID: "car", OccurrenceDate: due,
+			})
+			if got := Run(in); len(got) != 0 {
+				t.Fatalf("findings: %v", got)
+			}
+		})
+	}
+
+	t.Run("split side joined with another transaction into a new transfer group", func(t *testing.T) {
+		in := splitHousehold()
+		row(&in, outID).TransferAccountID, row(&in, outID).TransferGroupID = "card", "repaired-group"
+		in.Transactions = append(in.Transactions, domain.Transaction{
+			ID: "repaired-peer", AccountID: "card", TransferAccountID: "chk", TransferGroupID: "repaired-group",
+			Date: due, Desc: "Car loan", Amount: usd(400),
+		})
+		if got := Run(in); len(got) != 0 {
+			t.Fatalf("findings: %v", got)
+		}
+	})
+
+	t.Run("different transaction linked to booked date after EndTransfer still flags paid-twice", func(t *testing.T) {
+		in := splitHousehold()
+		in.Links = append(in.Links, domain.TxnLink{
+			ID: "match-other", Kind: domain.TxnLinkBillMatch, TxnIDs: []string{"t1"},
+			RecurringID: "car", OccurrenceDate: due,
+		})
+		got := Run(in)
+		if len(got) != 1 || got[0].Check != CheckPaidTwice || got[0].AmountMinor != 2 || got[0].OtherMinor != 1 {
+			t.Fatalf("findings: %v", got)
+		}
+		if want := []string{"car|2026-07-21", "t1", outID}; !slices.Equal(got[0].Records, want) {
+			t.Fatalf("records = %v, want %v", got[0].Records, want)
+		}
+	})
+
+	for _, side := range []struct {
+		name, id string
+	}{
+		{"-out linked to a second due date after EndTransfer flags pays-two-dates", outID},
+		{"-in linked to a second due date after EndTransfer flags pays-two-dates", inID},
+	} {
+		t.Run(side.name, func(t *testing.T) {
+			in := splitHousehold()
+			in.Links = append(in.Links, domain.TxnLink{
+				ID: "match-next", Kind: domain.TxnLinkBillMatch, TxnIDs: []string{side.id},
+				RecurringID: "car", OccurrenceDate: nextDue,
+			})
+			got := Run(in)
+			if len(got) != 1 || got[0].Check != CheckPaysTwoDates || got[0].AmountMinor != 2 || got[0].OtherMinor != 1 {
+				t.Fatalf("findings: %v", got)
+			}
+			if wantDates := []string{"car|2026-07-21", "car|2026-08-21"}; !slices.Equal(got[0].Records[1:], wantDates) {
+				t.Fatalf("dates = %v, want %v", got[0].Records[1:], wantDates)
+			}
+		})
+	}
+}
