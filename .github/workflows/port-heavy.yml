@@ -1,0 +1,223 @@
+name: Heavy tests (parity, random kernel, external fuzzing)
+
+# Long-running tests run nightly on the tip of port/gowebframewerks (pushed to port/heavy by
+# Integration's conductor around 02:30 EST) and on demand. The schedule trigger takes effect once
+# this workflow reaches the default branch; until then the conductor drives the nightly push.
+# One workflow with one job per heavy test lane:
+#   - parity-old-vs-kernel (Part 3A, Neon 2)
+#   - random-kernel        (Part 3B, Neon 6)
+#   - fuzz-external        (Part 3C, Neon 3)
+#   - large-household      (Part 3F, Kernel C)
+on:
+  push:
+    branches: ["port/heavy"]
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: "Optional seed override for replay (empty = UTC date/epoch seed)"
+        required: false
+        default: ""
+      fuzz_iters:
+        description: "Deterministic external fuzz iterations per surface"
+        required: false
+        default: "2000"
+      fuzz_time:
+        description: "Duration per native Go fuzz target (e.g. 15s)"
+        required: false
+        default: "15s"
+  schedule:
+    - cron: "30 7 * * *" # 02:30 EST / 07:30 UTC
+
+concurrency:
+  group: port-heavy-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  parity-old-vs-kernel:
+    name: Old app vs kernel parity (Part 3A)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-heavy-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-heavy-
+
+      - name: Run old app vs kernel parity
+        env:
+          CASHFLUX_HEAVY: "1"
+          CASHFLUX_HEAVY_SEEDS: "200"
+          CASHFLUX_PARITY_SEED: ${{ inputs.seed }}
+        run: |
+          if [ ! -f internal/kernel/apphost/parity_test.go ]; then
+            echo "internal/kernel/apphost/parity_test.go not landed yet; skipping"
+            exit 0
+          fi
+          go test -v -count=1 -timeout 20m -run '^TestOldAppVsKernelParity$' ./internal/kernel/apphost
+
+  random-kernel:
+    name: Whole-kernel random use (Part 3B)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-heavy-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-heavy-
+
+      - name: Run whole-kernel random use
+        env:
+          BASE_SEED: ${{ inputs.seed }}
+          CASHFLUX_RANDOM_SEEDS: "6"
+          CASHFLUX_RANDOM_STEPS: "1000"
+          CASHFLUX_RANDOM_PAGES_EVERY: "50"
+          CASHFLUX_RANDOM_ROUNDTRIP_EVERY: "200"
+          CASHFLUX_RANDOM_SHRINK_SECONDS: "30"
+        run: |
+          if ! ls internal/kernel/apphost/random_*_test.go >/dev/null 2>&1; then
+            echo "internal/kernel/apphost/random_*_test.go not landed yet; skipping"
+            exit 0
+          fi
+          base="${BASE_SEED:-$(( $(date -u +%Y%m%d) * 100 ))}"
+          echo "CASHFLUX_RANDOM_BASE_SEED=$base"
+          CASHFLUX_RANDOM_BASE_SEED="$base" go test -v -count=1 -timeout 40m -run '^TestWholeKernelRandom$' ./internal/kernel/apphost
+
+  fuzz-external:
+    name: External input fuzzing (Part 3C)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-heavy-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-heavy-
+
+      - name: Choose and print fuzz seed
+        id: seed
+        run: |
+          SEED="${{ inputs.seed }}"
+          if [ -z "$SEED" ]; then
+            SEED="$(date -u +%s)"
+          fi
+          ITERS="${{ inputs.fuzz_iters }}"
+          if [ -z "$ITERS" ]; then
+            ITERS="2000"
+          fi
+          FUZZTIME="${{ inputs.fuzz_time }}"
+          if [ -z "$FUZZTIME" ]; then
+            FUZZTIME="15s"
+          fi
+          echo "seed=$SEED" | tee -a "$GITHUB_OUTPUT"
+          echo "iters=$ITERS" | tee -a "$GITHUB_OUTPUT"
+          echo "fuzztime=$FUZZTIME" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Run long seeded external input fuzzing
+        env:
+          CASHFLUX_FUZZ_SEED: ${{ steps.seed.outputs.seed }}
+          CASHFLUX_FUZZ_ITERS: ${{ steps.seed.outputs.iters }}
+        run: |
+          if [ ! -d internal/fuzzexternal ]; then
+            echo "internal/fuzzexternal not landed yet; skipping"
+            exit 0
+          fi
+          echo "Reproduce with: CASHFLUX_FUZZ_SEED=$CASHFLUX_FUZZ_SEED CASHFLUX_FUZZ_ITERS=$CASHFLUX_FUZZ_ITERS go test -v -count=1 ./internal/fuzzexternal"
+          go test -v -count=1 -timeout 20m ./internal/fuzzexternal
+
+      - name: Run native Go fuzzers across all 13 external input surfaces
+        env:
+          FUZZTIME: ${{ steps.seed.outputs.fuzztime }}
+        run: |
+          set -euo pipefail
+          if [ ! -d internal/fuzzexternal ]; then
+            echo "internal/fuzzexternal not landed yet; skipping"
+            exit 0
+          fi
+          for target in \
+            FuzzCSV \
+            FuzzOFXAndQFX \
+            FuzzExcelXLSX \
+            FuzzWordDOCX \
+            FuzzPDF \
+            FuzzJSONBackup \
+            FuzzSQLiteBackup \
+            FuzzTheme \
+            FuzzFormula \
+            FuzzRules \
+            FuzzAIAnswers \
+            FuzzSyncEntries
+          do
+            echo "=== Fuzzing ./internal/fuzzexternal :: $target ($FUZZTIME) ==="
+            go test -run=^$ -fuzz="^${target}$" -fuzztime="$FUZZTIME" ./internal/fuzzexternal
+          done
+
+  large-household:
+    name: Large 50,000-payment household (Part 3F)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-heavy-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-heavy-
+
+      - name: Run 50,000-payment large-household test
+        env:
+          CASHFLUX_LARGE_HOUSEHOLD: "1"
+          CASHFLUX_LARGE_SEED: ${{ inputs.seed }}
+        run: |
+          if [ ! -f internal/kernel/apphost/large_test.go ]; then
+            echo "internal/kernel/apphost/large_test.go not landed yet; skipping"
+            exit 0
+          fi
+          if [ -z "$CASHFLUX_LARGE_SEED" ]; then
+            CASHFLUX_LARGE_SEED="$(date -u +%s)"
+          fi
+          echo "Reproduce with: CASHFLUX_LARGE_HOUSEHOLD=1 CASHFLUX_LARGE_SEED=$CASHFLUX_LARGE_SEED go test -v -count=1 -run '^TestLargeHousehold$' ./internal/kernel/apphost"
+          CASHFLUX_LARGE_SEED="$CASHFLUX_LARGE_SEED" go test -v -count=1 -timeout 25m -run '^TestLargeHousehold$' ./internal/kernel/apphost
