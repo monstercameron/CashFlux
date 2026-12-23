@@ -110,13 +110,22 @@ type parser struct {
 	low      []string
 	consumed []bool
 	now      time.Time
+	// past takes a day without a year or week as one that has been.
+	past bool
 }
 
 // Parse reads s against now (its date and location are the reference point) and
 // returns the draft. A sentence with no recognizable date and no repeat comes
 // back with the title equal to the trimmed input, which is exactly what a caller
 // should put in the title field.
-func Parse(s string, now time.Time) Draft {
+func Parse(s string, now time.Time) Draft { return parse(s, now, false) }
+
+// ParsePast reads s as Parse does, but as something that has happened: "friday" is the last one,
+// today included, "dec 5" and "the 3rd" are the last days of that name, and nothing repeats. Only
+// "tomorrow", "next friday", "in 3 days" and a date with its year can lie ahead.
+func ParsePast(s string, now time.Time) Draft { return parse(s, now, true) }
+
+func parse(s string, now time.Time, past bool) Draft {
 	fields := strings.Fields(s)
 	if len(fields) == 0 {
 		return Draft{}
@@ -126,12 +135,16 @@ func Parse(s string, now time.Time) Draft {
 		low:      make([]string, len(fields)),
 		consumed: make([]bool, len(fields)),
 		now:      dayOf(now),
+		past:     past,
 	}
 	for i, f := range fields {
 		p.low[i] = strings.ToLower(strings.TrimFunc(f, isTrailingPunct))
 	}
 
-	cadence := p.takeCadence()
+	var cadence domain.RecurringCadence
+	if !past {
+		cadence = p.takeCadence()
+	}
 	due, ok := p.takeDate()
 	// A repeat with no start date starts at its first occurrence from today, so
 	// "every month" lands on a real date rather than an empty due field.
@@ -334,14 +347,25 @@ func (p *parser) date(year int, m time.Month, day int) (time.Time, bool) {
 }
 
 // monthDay finds the next time a month has a day, today included: "jan 5" said in December
-// means the January coming, and "feb 29" the next leap year.
+// means the January coming, and "feb 29" the next leap year. In the past it is the last time.
 func (p *parser) monthDay(m time.Month, day int) (time.Time, bool) {
-	for year := p.now.Year(); year <= p.now.Year()+8; year++ {
-		if t, ok := p.date(year, m, day); ok && !t.Before(p.now) {
+	for years := range 9 {
+		if p.past {
+			years = -years
+		}
+		if t, ok := p.date(p.now.Year()+years, m, day); ok && p.fits(t) {
 			return t, true
 		}
 	}
 	return time.Time{}, false
+}
+
+// fits reports whether a day lies in the direction that is asked for. Today always does.
+func (p *parser) fits(t time.Time) bool {
+	if p.past {
+		return !t.After(p.now)
+	}
+	return !t.Before(p.now)
 }
 
 // tryRelativeWord reads today / tonight / tomorrow / yesterday.
@@ -451,6 +475,8 @@ func (p *parser) tryWeekday() (time.Time, bool) {
 				delta = 7
 			}
 			delta += 7
+		} else if p.past && delta > 0 {
+			delta -= 7
 		}
 		p.take(from, i+1)
 		return p.now.AddDate(0, 0, delta), true
@@ -479,10 +505,16 @@ func (p *parser) tryOrdinal() (time.Time, bool) {
 				from = k
 			}
 		}
-		// The next month that has the day: "the 31st" said in April is 31 May.
-		t, ok := p.date(p.now.Year(), p.now.Month(), d)
-		for month := p.now.Month() + 1; !ok || t.Before(p.now); month++ {
-			t, ok = p.date(p.now.Year(), month, d)
+		// The next month that has the day: "the 31st" said in April is 31 May. In the past the last one.
+		step := 1
+		if p.past {
+			step = -1
+		}
+		first := time.Date(p.now.Year(), p.now.Month(), 1, 0, 0, 0, 0, p.now.Location())
+		t, ok := p.date(first.Year(), first.Month(), d)
+		for !ok || !p.fits(t) {
+			first = first.AddDate(0, step, 0)
+			t, ok = p.date(first.Year(), first.Month(), d)
 		}
 		p.take(from, i+1)
 		return t, true
