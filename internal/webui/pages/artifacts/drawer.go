@@ -5,10 +5,12 @@ package artifacts
 import (
 	"context"
 	"errors"
+	"net/url"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -28,7 +30,7 @@ type opened struct {
 
 // drawerWords are the words that open a drawer, topmost first: closing a form that was opened from
 // a file leads back to it.
-var drawerWords = []string{attachKey, editKey, restoreKey, design.OpenKey}
+var drawerWords = []string{removeKey, attachKey, editKey, restoreKey, design.OpenKey}
 
 // asked returns the word of the topmost drawer and what stands behind it.
 func (f *files) asked(t *rx.Track) (word, value string) {
@@ -76,6 +78,16 @@ func (f *files) close() {
 	f.goTo(word, "")()
 }
 
+// leave closes everything that is about a file which is gone.
+func (f *files) leave() {
+	at := f.rc.Location(rx.Untracked())
+	query, _ := url.ParseQuery(at.RawQuery)
+	for _, word := range drawerWords {
+		query.Del(word)
+	}
+	f.rc.Navigate(strings.TrimSuffix(at.Path+"?"+query.Encode(), "?"), router.WithScroll(false))
+}
+
 func (f *files) drawer(ctx context.Context) h.Node {
 	return design.Drawer(ctx, design.DrawerOpts{
 		Key: f.drawerKey, Ready: f.ready, Close: f.close,
@@ -87,16 +99,20 @@ func (f *files) drawer(ctx context.Context) h.Node {
 			case openLeftovers:
 				return f.leftovers(ctx)
 			}
-			word, _, _ := strings.Cut(key, " ")
+			word, _, isForm := strings.Cut(key, " ")
 			lost := func(t *rx.Track) error { at, _ := f.open.Get(t); return at.err }
 			return h.Key(func(t *rx.Track) bool { return lost(t) != nil }, func(ctx context.Context, failed bool) h.Node {
 				switch {
 				case failed:
 					return f.unreadable(ctx, lost(rx.Untracked()), close)
+				case isForm && !f.page.Peek().CanEdit: // an address somebody shared
+					return widgets.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: kit.Msg("web.viewOnly")})
 				case word == attachKey:
 					return f.attachForm(ctx, close)
 				case word == editKey:
 					return f.renameForm(ctx, close)
+				case word == removeKey:
+					return f.removeForm(ctx, close)
 				case word == restoreKey:
 					return f.restoreForm(ctx, close)
 				}

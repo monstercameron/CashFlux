@@ -117,12 +117,18 @@ func (e *example) Page(ctx context.Context, view artifacts.View) (artifacts.Page
 		if f.State != artifacts.Here {
 			page.Opening.Broken++
 		}
+		if len(f.Uses) == 0 {
+			page.Opening.Unused++
+			page.Opening.UnusedBytes += f.Bytes
+		}
 		kinds[f.Kind] = artifacts.KindSpace{Kind: f.Kind, Files: kinds[f.Kind].Files + 1, Bytes: kinds[f.Kind].Bytes + f.Bytes}
 		if matches(f, view) {
 			found = append(found, e.row(f))
 		}
 	}
-	for _, kind := range []artifacts.Kind{artifacts.Picture, artifacts.PDF, artifacts.Sheet, artifacts.Other} {
+	order := []artifacts.Kind{artifacts.Picture, artifacts.PDF, artifacts.Sheet, artifacts.Other}
+	slices.SortStableFunc(order, func(a, b artifacts.Kind) int { return cmp.Compare(kinds[b].Bytes, kinds[a].Bytes) })
+	for _, kind := range order {
 		if kinds[kind].Files > 0 {
 			page.Space.Kinds = append(page.Space.Kinds, kinds[kind])
 		}
@@ -168,7 +174,7 @@ func matches(f artifacts.File, view artifacts.View) bool {
 		shown = shown || string(use.Kind) == string(view.Show)
 	}
 	shown = shown || view.Show == artifacts.ShowUnused && len(f.Uses) == 0 || view.Show == artifacts.ShowBroken && f.State != artifacts.Here
-	return shown && strings.Contains(strings.ToLower(text), strings.ToLower(view.Search))
+	return shown && (view.Kind == "" || view.Kind == f.Kind) && strings.Contains(strings.ToLower(text), strings.ToLower(view.Search))
 }
 
 // at returns the place of a file. Callers hold the lock.
@@ -189,6 +195,9 @@ func (e *example) File(_ context.Context, fileID string) (artifacts.File, error)
 	}
 	out := e.files[i]
 	out.Row, out.Uses = e.row(out), slices.Clone(out.Uses)
+	out.CanRemoveUsed = len(out.Uses) > 0 && !slices.ContainsFunc(out.Uses, func(use artifacts.Use) bool {
+		return use.Kind != artifacts.ForTransaction && use.Kind != artifacts.ForAccount && use.Kind != artifacts.ForGoal
+	})
 	return out, nil
 }
 
@@ -289,10 +298,17 @@ func (e *example) Remove(_ context.Context, fileIDs []string) (kernel.Receipt, e
 	return kernel.Receipt{}, nil
 }
 
-func (e *example) RemoveUsed(_ context.Context, fileID string, _ []artifacts.Target) (kernel.Receipt, error) {
+func (e *example) RemoveUsed(_ context.Context, fileID string, known []artifacts.Target) (kernel.Receipt, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.files = slices.DeleteFunc(e.files, func(f artifacts.File) bool { return f.ID == fileID })
+	i, err := e.at(fileID)
+	if err != nil {
+		return kernel.Receipt{}, err
+	}
+	if len(known) != len(e.files[i].Uses) {
+		return kernel.Receipt{}, kernel.ErrConflict
+	}
+	e.files = slices.Delete(e.files, i, i+1)
 	e.refresh()
 	return kernel.Receipt{}, nil
 }

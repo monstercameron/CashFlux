@@ -15,7 +15,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
-	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/artifacts"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
@@ -35,6 +34,7 @@ func filters() []design.Filter {
 	return []design.Filter{
 		{ID: showKey, Label: kit.Msg("web.artifacts.show"), Options: choices("web.artifacts.show.", "all", artifacts.ShowTransactions, artifacts.ShowAccounts,
 			artifacts.ShowGoals, artifacts.ShowPages, artifacts.ShowImports, artifacts.ShowUnused, artifacts.ShowBroken)},
+		{ID: kindKey, Label: kit.Msg("web.artifacts.kind"), Options: choices("web.artifacts.kinds.", "all", artifacts.Picture, artifacts.PDF, artifacts.Sheet, artifacts.Other)},
 		{ID: sortKey, Label: kit.Msg("web.artifacts.sort"), Options: choices("web.artifacts.sort.", "newest", artifacts.SortName, artifacts.SortSize)},
 	}
 }
@@ -45,6 +45,7 @@ func (f *files) body(ctx context.Context, page rx.Getter[artifacts.Page]) h.Node
 	canEdit := func(t *rx.Track) bool { return page(t).CanEdit }
 	none := func(t *rx.Track) bool { return page(t).Found == 0 }
 	return h.Fragment(
+		f.picture(page),
 		h.Div(ds.RowBetween,
 			design.Filters(ctx, f.rc, design.FiltersOpts{
 				Search: kit.Msg("web.artifacts.search"), Filters: filters(),
@@ -56,11 +57,11 @@ func (f *files) body(ctx context.Context, page rx.Getter[artifacts.Page]) h.Node
 			h.If(canEdit, selection.Button)),
 		h.IfElse(none, f.noMatch, func(ctx context.Context) h.Node {
 			return h.Fragment(
-				design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.artifacts.title"), Selection: selection, Groups: func(t *rx.Track) []design.Group { return f.groups(ctx, page(t), f.view(t).Sort) }}),
+				design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.artifacts.title"), Selection: selection, Pointed: f.pointed, Groups: func(t *rx.Track) []design.Group { return f.groups(ctx, page(t), f.view(t).Sort) }}),
 				design.SelectionBar(ctx, selection, []design.BulkAction{
 					{ID: "download", Label: kit.Msg("web.artifacts.download"), Run: func(ids []string) error { return f.download(ctx, ids...) }},
 					{ID: "delete", Label: kit.Msg("web.artifacts.delete"), Run: func(ids []string) error {
-						return f.change.Submit(ctx, f.removal(ctx, ids, nil))
+						return f.change.Submit(ctx, f.removal(ctx, ids))
 					}},
 				}))
 		}),
@@ -103,7 +104,7 @@ func groupTitle(ctx context.Context, month time.Time, sort artifacts.Sort) strin
 }
 
 func (f *files) row(ctx context.Context, file artifacts.Row, page artifacts.Page) design.Row {
-	out := design.Row{ID: file.ID, Title: nameOf(ctx, file.Name), Href: openHref(file.ID), Facts: facts(ctx, file, page.Today)}
+	out := design.Row{ID: file.ID, Part: string(file.Kind), Title: nameOf(ctx, file.Name), Href: openHref(file.ID), Facts: facts(ctx, file, page.Today)}
 	if !file.Added.IsZero() {
 		out.Reading = design.Day(ctx, file.Added, page.Today)
 	}
@@ -125,9 +126,7 @@ func (f *files) row(ctx context.Context, file artifacts.Row, page artifacts.Page
 	}
 	entry("rename", f.goTo(editKey, file.ID))
 	entry("attach", f.goTo(attachKey, file.ID))
-	if file.CanRemove {
-		entry("delete", func() { f.change.Run(f.removal(ctx, []string{file.ID}, nil)) })
-	}
+	entry("delete", f.remove(ctx, file.ID, file.CanRemove))
 	return out
 }
 
@@ -169,12 +168,4 @@ func usedFor(ctx context.Context, use *artifacts.Use) string {
 		args = append(args, i18n.Str("amount", design.AmountText(*use.Amount)))
 	}
 	return i18n.T(ctx, "web.artifacts.for."+string(use.Kind), args...)
-}
-
-// removal deletes files that nothing uses. It asks nothing, because Undo brings them back.
-func (f *files) removal(ctx context.Context, ids []string, then func(kernel.Receipt)) design.RunOpts {
-	return design.RunOpts{
-		Do:   func(ctx context.Context) (kernel.Receipt, error) { return f.area.Remove(ctx, ids) },
-		Done: kit.Lit(i18n.Plural(ctx, "web.artifacts.did.deleted", float64(len(ids)), i18n.Int("count", len(ids)))), Then: then,
-	}
 }

@@ -68,8 +68,9 @@ func TestAnswers(t *testing.T) {
 		opening artifacts.Opening
 		want    string
 	}{
-		"all open":  {artifacts.Opening{Files: 23, Bytes: 41_000_000}, "Your 23 files take up 41 MB. All of them can be opened."},
-		"one":       {artifacts.Opening{Files: 1, Bytes: 2_100_000}, "Your one file takes up 2.1 MB and can be opened."},
+		"all open":  {artifacts.Opening{Files: 23, Bytes: 41_000_000, Unused: 4, UnusedBytes: 12_000_000}, "Your 23 files take up 41 MB. Nothing uses 4 of the files. They take up 12 MB."},
+		"one":       {artifacts.Opening{Files: 1, Bytes: 2_100_000}, "Your one file takes up 2.1 MB. It is used."},
+		"no use":    {artifacts.Opening{Files: 3, Bytes: 2_100_000, Unused: 3}, "Your 3 files take up 2.1 MB. Nothing uses any of them yet."},
 		"some lost": {artifacts.Opening{Files: 23, Broken: 2}, "2 of your 23 files cannot be opened on this device."},
 		"all lost":  {artifacts.Opening{Files: 23, Broken: 23}, "None of your 23 files can be opened on this device."},
 		"one lost":  {artifacts.Opening{Files: 1, Broken: 1}, "Your one file cannot be opened on this device."},
@@ -150,13 +151,44 @@ func TestTable(t *testing.T) {
 
 func TestTakeOffThenDelete(t *testing.T) {
 	s := open(t, examples(), "/artifacts?open=market")
-	s.WaitFor("why it cannot be deleted", has(s, "Take it off everything to be able to delete it."))
 	s.Press("button", "Take off")
 	s.WaitFor("no use left", has(s, "This is not used for anything yet."))
 	s.Press("button", "More▾") // testkit reads the arrow too, although it is hidden
 	s.Press("menuitem", "Delete")
 	s.WaitFor("the drawer to close", func() bool { return drawers(s) == 0 })
 	s.WaitFor("the file to go", hasNot(s, "greenfield-receipt"))
+}
+
+func TestDeleteWithItsPlaces(t *testing.T) {
+	s := open(t, examples(), "/artifacts?open=deed")
+	s.Press("button", "More▾")
+	s.Press("menuitem", "Delete")
+	s.WaitFor("the places", has(s, "It is used in 3 places, which stay without the file."))
+	for _, place := range []string{"/transactions?open=notary", "/accounts?open=mortgage", "/transactions?open=market"} {
+		if len(s.QueryAll(`[role="dialog"] a[href="`+place+`"]`)) != 1 {
+			t.Errorf("no link to %s", place)
+		}
+	}
+	s.Press("button", "Delete the file")
+	s.WaitFor("both drawers to close", func() bool { return drawers(s) == 0 })
+	s.WaitFor("the file to go", hasNot(s, "Purchase contract"))
+}
+
+func TestDeleteWhatAPageNeeds(t *testing.T) {
+	s := open(t, examples(), "/artifacts?remove=hours")
+	s.WaitFor("why not", has(s, "A page, a tile or an import still needs it"))
+	if has(s, "Delete the file")() {
+		t.Error("offers to delete it")
+	}
+	s.Press("button", "Keep it")
+	s.WaitFor("the drawer to close", func() bool { return drawers(s) == 0 })
+}
+
+func TestKinds(t *testing.T) {
+	s := open(t, examples(), "/artifacts")
+	s.WaitFor("the picture", has(s, "PDFs take up the most space"))
+	s.Press("button", "Show only these")
+	s.WaitFor("only PDFs", func() bool { return hasNot(s, "Coast")() && has(s, "Home insurance")() })
 }
 
 func TestRename(t *testing.T) {

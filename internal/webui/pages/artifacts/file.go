@@ -49,7 +49,7 @@ func (f *files) record(ctx context.Context, close func()) h.Node {
 			Answer: func(t *rx.Track) []design.Sentence { page, _ := f.page.Get(t); return isFor(ctx, now(t), page) },
 			Close:  close,
 		}
-		f.actions(ctx, file, l, &o, close)
+		f.actions(ctx, file, l, &o)
 		if file.State == artifacts.Here {
 			o.Sections = append(o.Sections, design.Section{Title: kit.Msg("web.artifacts.contents"), Body: func(ctx context.Context) h.Node { return f.inside(ctx, file) }})
 		}
@@ -63,7 +63,7 @@ func (f *files) record(ctx context.Context, close func()) h.Node {
 
 // actions fills in what can be done with a file. One that cannot be opened says so and offers to
 // choose it again.
-func (f *files) actions(ctx context.Context, file artifacts.File, l look, o *design.RecordOpts, close func()) {
+func (f *files) actions(ctx context.Context, file artifacts.File, l look, o *design.RecordOpts) {
 	action := func(id string, do func()) widgets.Action {
 		return widgets.Action{ID: id, Label: kit.Msg("web.artifacts." + id), OnClick: do}
 	}
@@ -84,12 +84,7 @@ func (f *files) actions(ctx context.Context, file artifacts.File, l look, o *des
 		o.More = append(o.More, widgets.MenuEntry{ID: "import", Label: kit.Msg("web.artifacts.import"),
 			OnSelect: func() { f.rc.Navigate("/documents?file=" + url.QueryEscape(file.ID)) }})
 	}
-	if l.canRemove {
-		o.More = append(o.More, widgets.MenuEntry{ID: "delete", Label: kit.Msg("web.artifacts.delete"),
-			OnSelect: func() {
-				f.change.Run(f.removal(ctx, []string{file.ID}, func(kernel.Receipt) { close() }))
-			}})
-	}
+	o.More = append(o.More, widgets.MenuEntry{ID: "delete", Label: kit.Msg("web.artifacts.delete"), OnSelect: f.remove(ctx, file.ID, l.canRemove)})
 }
 
 // isFor says what a file is for, by its first use.
@@ -150,19 +145,22 @@ func (f *files) inside(ctx context.Context, file artifacts.File) h.Node {
 func (f *files) uses(ctx context.Context, now rx.Getter[artifacts.File]) h.Node {
 	return h.Fragment(
 		design.Rows(ctx, design.RowsOpts{Plain: true, Label: kit.Msg("web.artifacts.uses"), Rows: func(t *rx.Track) []design.Row {
-			file, page := now(t), f.page.Peek()
-			rows := make([]design.Row, len(file.Uses))
-			for i, use := range file.Uses {
-				rows[i] = f.use(ctx, file.ID, use, page)
-			}
-			return rows
+			return f.useRows(ctx, now(t), true)
 		}}),
 		h.If(func(t *rx.Track) bool { return now(t).HiddenUses > 0 }, func(ctx context.Context) h.Node {
 			return h.P(ds.Muted, kit.Msg("web.artifacts.uses.hidden").Node(ctx))
-		}),
-		h.If(func(t *rx.Track) bool { p, _ := f.page.Get(t); return p.CanEdit && now(t).HiddenUses == 0 }, func(ctx context.Context) h.Node {
-			return h.P(ds.Muted, kit.Msg("web.artifacts.uses.note").Node(ctx))
 		}))
+}
+
+// useRows are the places that use a file, each a link to it. With canChange a file is taken off there.
+func (f *files) useRows(ctx context.Context, file artifacts.File, canChange bool) []design.Row {
+	page := f.page.Peek()
+	rows := make([]design.Row, len(file.Uses))
+	for i, use := range file.Uses {
+		use.CanDetach = use.CanDetach && canChange
+		rows[i] = f.use(ctx, file.ID, use, page)
+	}
+	return rows
 }
 
 func (f *files) use(ctx context.Context, fileID string, use artifacts.Use, page artifacts.Page) design.Row {

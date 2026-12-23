@@ -26,6 +26,8 @@ const (
 	attachKey  = "attach"
 	editKey    = "edit"
 	restoreKey = "restore"
+	removeKey  = "remove"
+	kindKey    = "kind"
 )
 
 // more is how many files the page shows at first, and how many "Show more" adds.
@@ -39,12 +41,14 @@ type files struct {
 	open   *design.Data[opened]
 	limit  *rx.Signal[int]
 	change *design.Command
+	// pointed is the kind of file that is pointed at, in the picture or in the list.
+	pointed *rx.Signal[string]
 }
 
 // Page returns the page on the area.
 func Page(area artifacts.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		f := &files{area: area, rc: rc, limit: rx.New(more), change: design.NewCommand(ctx)}
+		f := &files{area: area, rc: rc, limit: rx.New(more), change: design.NewCommand(ctx), pointed: rx.New("")}
 		f.page = design.ReadBy(ctx, f.view, area.Page)
 		f.open = design.ReadBy(ctx, f.fileID, f.readFile)
 		add := widgets.Action{ID: "add", Label: kit.Msg("web.artifacts.add"), OnClick: f.goTo(design.OpenKey, design.OpenNew)}
@@ -89,7 +93,7 @@ func canAdd(p artifacts.Page) bool { return p.CanEdit && !p.Opening.Closed }
 func (f *files) view(t *rx.Track) artifacts.View {
 	return artifacts.View{
 		Search: f.rc.Query(t, design.SearchKey), Show: artifacts.Show(f.rc.Query(t, showKey)),
-		Sort: artifacts.Sort(f.rc.Query(t, sortKey)), Limit: f.limit.Get(t),
+		Kind: artifacts.Kind(f.rc.Query(t, kindKey)), Sort: artifacts.Sort(f.rc.Query(t, sortKey)), Limit: f.limit.Get(t),
 	}
 }
 
@@ -98,7 +102,7 @@ func (f *files) goTo(key, value string) func() {
 	return func() { f.rc.SetQuery(key, value, router.WithScroll(false)) }
 }
 
-// opening says how many files there are and whether they can be opened.
+// opening says how many files there are, whether they can be opened, and how many could go.
 func opening(ctx context.Context, p artifacts.Page) *design.Opening {
 	o := p.Opening
 	if o.Files == 0 {
@@ -106,7 +110,7 @@ func opening(ctx context.Context, p artifacts.Page) *design.Opening {
 	}
 	size := design.Figure("size", design.Bytes(ctx, o.Bytes), design.Plain)
 	count := func(tone design.Tone) design.Part {
-		return design.Figure("files", i18n.Plural(ctx, "web.artifacts.answer.files", float64(o.Files), i18n.Int("count", o.Files)), tone)
+		return design.Figure("files", countOf(ctx, o.Files), tone)
 	}
 	answer := design.SayCount("web.artifacts.answer", o.Files, count(design.Plain), size)
 	switch {
@@ -118,11 +122,25 @@ func opening(ctx context.Context, p artifacts.Page) *design.Opening {
 		some := i18n.T(ctx, "web.artifacts.answer.broken", i18n.Int("broken", o.Broken), i18n.Int("files", o.Files))
 		answer = design.Say("web.artifacts.answer.some", design.Figure("broken", some, design.Bad))
 	}
-	out := &design.Opening{Answer: []design.Sentence{answer}}
+	out := &design.Opening{Answer: []design.Sentence{answer, unused(ctx, o)}}
+	if o.Unused > 0 && o.Unused < o.Files {
+		out.Links = []widgets.Action{{ID: "unused", Label: kit.Msg("web.artifacts.unused.show"), Href: "?" + showKey + "=" + string(artifacts.ShowUnused)}}
+	}
 	for _, alert := range p.Alerts {
 		out.Attention = append(out.Attention, attention(ctx, alert))
 	}
 	return out
+}
+
+// unused says what may go.
+func unused(ctx context.Context, o artifacts.Opening) design.Sentence {
+	switch o.Unused {
+	case 0:
+		return design.SayCount("web.artifacts.unused.none", o.Files)
+	case o.Files:
+		return design.SayCount("web.artifacts.unused.all", o.Files)
+	}
+	return design.SayCount("web.artifacts.unused", o.Unused, design.Word("size", design.Bytes(ctx, o.UnusedBytes)))
 }
 
 func attention(ctx context.Context, alert artifacts.Alert) design.Attention {
