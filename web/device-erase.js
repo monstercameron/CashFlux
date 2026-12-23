@@ -11,7 +11,7 @@
   const erasedFlag = "cf-device-erased-v1"; // Nonpersonal; prevents demo data on the next boot.
 
   function cashFluxDatabase(name) {
-    return name === "cashflux" || name === "cashflux-kv" ||
+    return name === "cashflux" || name === "cashflux-kv" || name === "cashflux-sign-in" ||
       name.startsWith("cashflux-kv-v2:") ||
       name.startsWith("cashflux-atrest-keys-v1:") ||
       name.startsWith("cashflux-refresh-v1:") || name.startsWith("cfv2:");
