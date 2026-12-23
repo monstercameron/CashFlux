@@ -28,7 +28,9 @@ var (
 	ErrWorkspaceDeleted       = errors.New("syncengine: remote workspace has been deleted")
 	ErrOffline                = errors.New("syncengine: device is offline")
 	ErrNoActiveConflict       = errors.New("syncengine: no active conflict to resolve")
-	ErrConflictCopyOutdated   = errors.New("client data changed since the conflict was saved; merge is paused to protect your changes")
+	// ErrChangesOutOfOrder means the server repeated changes, left some out, or went back.
+	ErrChangesOutOfOrder    = errors.New("the server did not send the next changes in order, so nothing was changed on this device; CashFlux tries again later")
+	ErrConflictCopyOutdated = errors.New("client data changed since the conflict was saved; merge is paused to protect your changes")
 )
 
 // StatusSnapshot is the observable sync status published to the UI after every
@@ -808,92 +810,98 @@ func (e *Engine) applyRemoteSnapshotLocked(cursor *WorkspaceCursor, serverJSON [
 	return e.state.SaveCursor(*cursor)
 }
 
-func (e *Engine) fetchAndDecryptChangesLocked(ctx context.Context, since, knownHead int64, cursor *WorkspaceCursor) ([]ChangeBatch, int64, error) {
-	head := knownHead
-	var all []ChangeBatch
-	pos := since
+// readChangesLocked gives every change after since to each, in order, up to the head of the log, which
+// it returns. The numbers of a log have no gaps, so a page has to go on exactly where the one before
+// it ended. A page that repeats, skips or lacks changes, and a head that goes back, end it with
+// ErrChangesOutOfOrder: a part of the changes must never pass for all of them. page is the first page
+// when the caller has it already, and known the head the caller knows of.
+func (e *Engine) readChangesLocked(ctx context.Context, since, known int64, page *backendrpc.ListChangesResponse, each func(backendrpc.BlobChange) error) (int64, error) {
+	pos, head := since, known
 	for {
-		page, err := e.transport.ListChanges(ctx, backendrpc.ListChangesRequest{
-			Workspace: e.cfg.Scope.WorkspaceID,
-			Since:     pos,
-			Limit:     e.cfg.PageLimit,
-		})
-		if err != nil {
-			return nil, head, fmt.Errorf("list v2 tail changes: %w", err)
+		if err := ctx.Err(); err != nil {
+			return head, fmt.Errorf("list v2 changes: %w", err)
 		}
-		if page.Head > head {
-			head = page.Head
+		if page == nil {
+			next, err := e.transport.ListChanges(ctx, backendrpc.ListChangesRequest{
+				Workspace: e.cfg.Scope.WorkspaceID,
+				Since:     pos,
+				Limit:     e.cfg.PageLimit,
+			})
+			if err != nil {
+				return head, fmt.Errorf("list v2 changes: %w", err)
+			}
+			page = &next
 		}
-		if len(page.Changes) == 0 {
-			break
+		if page.Head < head || len(page.Changes) == 0 && pos < page.Head {
+			return head, ErrChangesOutOfOrder
 		}
+		head = page.Head
 		for _, ch := range page.Changes {
+			if ch.Seq != pos+1 {
+				return head, ErrChangesOutOfOrder
+			}
 			pos = ch.Seq
-			if cursor.HasAcked(ch.ChangeID) {
-				continue
+			if err := each(ch); err != nil {
+				return head, err
 			}
-			plain, err := e.cipher.Decrypt(ctx, ch.Blob)
-			if err != nil {
-				return nil, head, fmt.Errorf("decrypt v2 change seq %d: %w", ch.Seq, err)
-			}
-			batch, err := DecodeChangeBatch(plain)
-			if err != nil {
-				return nil, head, fmt.Errorf("decode v2 change seq %d: %w", ch.Seq, err)
-			}
-			all = append(all, batch)
 		}
 		if pos >= head {
-			break
+			// A change can join the log between the server's two looks at it, and is then past the head.
+			return pos, nil
 		}
+		page = nil
+	}
+}
+
+func (e *Engine) openChangeLocked(ctx context.Context, ch backendrpc.BlobChange) (ChangeBatch, error) {
+	plain, err := e.cipher.Decrypt(ctx, ch.Blob)
+	if err != nil {
+		return ChangeBatch{}, fmt.Errorf("decrypt v2 change seq %d: %w", ch.Seq, err)
+	}
+	batch, err := DecodeChangeBatch(plain)
+	if err != nil {
+		return ChangeBatch{}, fmt.Errorf("decode v2 change seq %d: %w", ch.Seq, err)
+	}
+	return batch, nil
+}
+
+func (e *Engine) fetchAndDecryptChangesLocked(ctx context.Context, since, knownHead int64, cursor *WorkspaceCursor) ([]ChangeBatch, int64, error) {
+	var all []ChangeBatch
+	head, err := e.readChangesLocked(ctx, since, knownHead, nil, func(ch backendrpc.BlobChange) error {
+		if cursor.HasAcked(ch.ChangeID) {
+			return nil
+		}
+		batch, err := e.openChangeLocked(ctx, ch)
+		all = append(all, batch)
+		return err
+	})
+	if err != nil {
+		return nil, head, err
 	}
 	return all, head, nil
 }
 
 func (e *Engine) decryptAndPageChangesLocked(ctx context.Context, firstPage backendrpc.ListChangesResponse, cursor *WorkspaceCursor, pendingIDs map[string]bool) ([]ChangeBatch, map[string]bool, int64, error) {
-	head := firstPage.Head
 	var all []ChangeBatch
 	var ackedFromPull map[string]bool
-	pos := cursor.AppliedSeq
-	page := firstPage
-	for {
-		for _, ch := range page.Changes {
-			pos = ch.Seq
-			if cursor.HasAcked(ch.ChangeID) {
-				continue
-			}
-			if pendingIDs[ch.ChangeID] {
-				cursor.RecordAck(ch.ChangeID, ch.Seq)
-				if ackedFromPull == nil {
-					ackedFromPull = make(map[string]bool)
-				}
-				ackedFromPull[ch.ChangeID] = true
-				continue
-			}
-			plain, err := e.cipher.Decrypt(ctx, ch.Blob)
-			if err != nil {
-				return nil, ackedFromPull, head, fmt.Errorf("decrypt v2 change seq %d: %w", ch.Seq, err)
-			}
-			batch, err := DecodeChangeBatch(plain)
-			if err != nil {
-				return nil, ackedFromPull, head, fmt.Errorf("decode v2 change seq %d: %w", ch.Seq, err)
-			}
-			all = append(all, batch)
+	head, err := e.readChangesLocked(ctx, cursor.AppliedSeq, firstPage.Head, &firstPage, func(ch backendrpc.BlobChange) error {
+		if cursor.HasAcked(ch.ChangeID) {
+			return nil
 		}
-		if pos >= head || len(page.Changes) == 0 {
-			break
+		if pendingIDs[ch.ChangeID] {
+			cursor.RecordAck(ch.ChangeID, ch.Seq)
+			if ackedFromPull == nil {
+				ackedFromPull = make(map[string]bool)
+			}
+			ackedFromPull[ch.ChangeID] = true
+			return nil
 		}
-		var err error
-		page, err = e.transport.ListChanges(ctx, backendrpc.ListChangesRequest{
-			Workspace: e.cfg.Scope.WorkspaceID,
-			Since:     pos,
-			Limit:     e.cfg.PageLimit,
-		})
-		if err != nil {
-			return nil, ackedFromPull, head, fmt.Errorf("list next v2 change page: %w", err)
-		}
-		if page.Head > head {
-			head = page.Head
-		}
+		batch, err := e.openChangeLocked(ctx, ch)
+		all = append(all, batch)
+		return err
+	})
+	if err != nil {
+		return nil, nil, head, err
 	}
 	return all, ackedFromPull, head, nil
 }
@@ -905,11 +913,13 @@ func (e *Engine) buildServerPreviewLocked(ctx context.Context, cursor *Workspace
 	if err == nil && snap.Found {
 		plainSnap, decErr := e.cipher.Decrypt(ctx, snap.Blob)
 		if decErr == nil {
-			tail, _, tailErr := e.fetchAndDecryptChangesLocked(ctx, snap.CoversSeq, cursor.AppliedSeq, &WorkspaceCursor{})
-			if tailErr == nil {
-				if preview, matErr := materializeSnapshotWithBatches(plainSnap, tail); matErr == nil {
-					return preview, nil
-				}
+			tail, _, err := e.fetchAndDecryptChangesLocked(ctx, snap.CoversSeq, cursor.AppliedSeq, &WorkspaceCursor{})
+			if err != nil {
+				// This device's own data must not pass for the server's copy.
+				return nil, err
+			}
+			if preview, matErr := materializeSnapshotWithBatches(plainSnap, tail); matErr == nil {
+				return preview, nil
 			}
 		}
 	}
