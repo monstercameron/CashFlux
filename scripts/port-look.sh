@@ -172,9 +172,11 @@ put "$request" look.json
 commit=$(printf 'look: %s (never lands)\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>\n' "$agent" | git commit-tree "$(git write-tree)" -p "$base") || exit 2
 
 # Who comes first goes first. A file here holds the process and the time of one that waits or runs, and
-# a newer run of yours takes over the time of your older one.
-since=$(date +%s)
-if read -r pid old < "$slots/$agent" && kill -0 "$pid"; then since=${old:-0}; fi 2>/dev/null
+# a newer run of yours takes over the time of your older one, also of one that you stopped in the last three
+# hours before it went. went holds the process that went last.
+since=$(date +%s) went="$store/port-look-went"
+mkdir -p "$went"
+if read -r pid old < "$slots/$agent" && { kill -0 "$pid" || { [ "$(cat "$went/$agent")" != "$pid" ] && [ $((since - old)) -lt 10800 ]; }; }; then since=${old:-0}; fi 2>/dev/null
 echo "$$ $since" > "$slots/$agent"
 # before counts those who came earlier and are still there.
 before() {
@@ -190,12 +192,15 @@ before() {
 trains() {
   gh api "repos/{owner}/{repo}/actions/runs?status=queued&per_page=100" --jq '[.workflow_runs[] | select(.head_branch == "port/check/all" or (.head_branch == "port/check/one" and (.created_at | fromdateiso8601) < now - 300))] | length'
 }
+# Trains and checks can wait for a runner without a gap for hours. So the two that came first go anyway once
+# they have waited for half an hour: then pictures take two runners at most from what goes first.
 told=""
 while :; do
   others=$(before)
   if [ "$others" -lt 4 ]; then
     waits=$(trains)
     [ "$waits" != 0 ] || break
+    [ -z "$waits" ] || [ "$others" -gt 1 ] || [ $(($(date +%s) - since)) -lt 1800 ] || { say "waited for half an hour, so it goes now"; break; }
     why="a train waits for a runner and goes first"
     [ -n "$waits" ] || why="GitHub does not answer"
   else
@@ -207,6 +212,7 @@ while :; do
   [ "$(cut -d' ' -f1 "$slots/$agent" 2>/dev/null)" = $$ ] || { say "a newer run of yours took its place"; exit 3; }
 done
 
+echo $$ > "$went/$agent"
 start=$SECONDS
 # Two pushes in the same second get in each other's way.
 for try in 1 2 3 4 5; do
