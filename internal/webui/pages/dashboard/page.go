@@ -48,7 +48,10 @@ type home struct {
 	data    *design.Data[sheet]
 	changes *design.Data[dashboard.Changes]
 	views   *design.Data[pinned]
-	do      *design.Command
+	// visit records this visit. unvisited says that it could not be recorded.
+	visit     func()
+	unvisited *rx.Signal[bool]
+	do        *design.Command
 }
 
 // sheet is the page and its tiles as they were read together, so that a tile that has just been
@@ -103,8 +106,19 @@ func (p *home) read(ctx context.Context, member string) (sheet, error) {
 // readChanges reads what changed once this visit is recorded: only then is it known which visit was
 // the one before.
 func (p *home) readChanges(ctx context.Context) *design.Data[dashboard.Changes] {
-	arrived := rx.New(false)
-	design.NewCommand(ctx).Run(design.RunOpts{Do: p.area.Visit, Then: func(kernel.Receipt) { arrived.Set(true) }})
+	arrived, command := rx.New(false), design.NewCommand(ctx)
+	p.unvisited = rx.New(false)
+	p.visit = func() {
+		command.Run(design.RunOpts{
+			Do: func(ctx context.Context) (kernel.Receipt, error) {
+				receipt, err := p.area.Visit(ctx)
+				p.unvisited.Set(err != nil)
+				return receipt, err
+			},
+			Then: func(kernel.Receipt) { arrived.Set(true) },
+		})
+	}
+	p.visit()
 	return design.ReadBy(ctx, arrived.Get, func(ctx context.Context, arrived bool) (dashboard.Changes, error) {
 		if !arrived {
 			return dashboard.Changes{}, nil

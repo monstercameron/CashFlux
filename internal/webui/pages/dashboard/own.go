@@ -5,6 +5,7 @@ package dashboard
 import (
 	"cmp"
 	"context"
+	"errors"
 	"net/url"
 	"slices"
 	"strings"
@@ -80,7 +81,11 @@ func (p *home) title(ctx context.Context, t *rx.Track, id string) string {
 
 // madeTile is a tile from Studio, about the member whose figures the page shows.
 func (p *home) madeTile(ctx context.Context, id string) design.Tile {
-	tile := p.others.CustomTile(ctx, p.data.Peek().member, id)
+	s := p.data.Peek()
+	if s.Own[id].Unsaved {
+		return p.unsavedTile(ctx, id)
+	}
+	tile := p.others.CustomTile(ctx, s.member, id)
 	tile.Title = kit.Fn(func(t *rx.Track) string { return p.title(ctx, t, id) })
 	tile.Failed = design.Field(p.data, func(s sheet) error {
 		if _, known := s.Own[id]; known {
@@ -91,6 +96,32 @@ func (p *home) madeTile(ctx context.Context, id string) design.Tile {
 	tile.Retry = p.data.Reload
 	return tile
 }
+
+// unsavedTile waits for the visit that stores a figure of the old dashboard as a tile. Studio does not
+// know it before, so it is asked only then.
+func (p *home) unsavedTile(ctx context.Context, id string) design.Tile {
+	unsaved := design.Field(p.data, func(s sheet) bool { return s.Own[id].Unsaved })
+	return design.Tile{
+		Title: kit.Fn(func(t *rx.Track) string { return p.title(ctx, t, id) }),
+		Failed: func(t *rx.Track) error {
+			if unsaved(t) && p.unvisited.Get(t) {
+				return errUnsaved
+			}
+			return nil
+		},
+		Retry: func() { p.visit() },
+		Body: func(ctx context.Context) h.Node {
+			return h.IfElse(unsaved,
+				func(ctx context.Context) h.Node { return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 3}) },
+				func(ctx context.Context) h.Node {
+					made := p.others.CustomTile(ctx, p.data.Peek().member, id)
+					return filled(ctx, tile{Says: made.Says, Empty: made.Empty, Body: made.Body})
+				})
+		},
+	}
+}
+
+var errUnsaved = errors.New("dashboard: the tile could not be stored")
 
 // pinned are the answers of the saved views on the board, and which views were asked for: one that
 // was asked for and has no answer has been deleted.
