@@ -108,6 +108,12 @@ func New(app *appstate.App, options Options) *Device {
 	return d
 }
 
+// forgets reports whether everything the device keeps is gone when the app closes.
+func (d *Device) forgets() bool {
+	_, gone := d.options.Drawer.(*memory)
+	return gone
+}
+
 // memory is a Drawer that forgets.
 type memory struct {
 	mu     sync.Mutex

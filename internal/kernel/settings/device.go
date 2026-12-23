@@ -289,6 +289,9 @@ type Service struct {
 	KeyEnd string
 	// Untested: there is a key that no service was asked about yet.
 	Untested bool
+	// Forgets: the key and the other answers of this section are gone when the app closes, because this
+	// version has no safe place to keep them.
+	Forgets bool
 	// Address is that of an own service, or empty for OpenAI.
 	Address string
 	Model   string

@@ -850,6 +850,9 @@ ServerReadybool
 KeyEndstring
 // Untested: there is a key that no service was asked about yet.
 Untestedbool
+// Forgets: the key and the other answers of this section are gone when the app closes, because this
+// version has no safe place to keep them.
+Forgetsbool
 // Address is that of an own service, or empty for OpenAI.
 Addressstring
 Modelstring
