@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //
 // Uses Studio like somebody who has never built anything: finds a finished tile, changes it, sees the
-// real result before it is saved, saves it, takes it back. Then figures and pages, on a phone, a
+// real result before it is saved, saves it, takes it back. Then figures, workflows and pages, on a phone, a
 // tablet and a computer, light and dark, by finger and by keyboard, with letters of twice the size.
 //
 //	scripts/port-look.sh tip --script studio.mjs                          on GitHub
@@ -191,6 +191,9 @@ const views = [
   { name: "tiles", address: "/studio", says: ["Start from a finished tile", "Change and keep it", "A tile is one thing to look at"] },
   { name: "figures", address: "/studio?view=figures", says: ["Look up any figure", "what it leaves out"] },
   { name: "pages", address: "/studio?view=pages", says: ["Put the tiles for one subject"] },
+  { name: "workflows", address: "/studio?view=workflows", says: ["Start from a finished workflow", "What it would do now", "Change and keep it"] },
+  { name: "workflows-to-start-with", address: "/studio?view=workflows&open=new", says: ["Ready to use", "Start empty"] },
+  { name: "new-workflow", address: "/studio?view=workflows&open=new&from=big-charge-review", says: ["Save workflow", "Only if", "Tried on"] },
   { name: "all-to-start-with", address: "/studio?open=new", says: ["Ready to use", "Start with"] },
   { name: "one-figure", address: "/studio?view=figures&open=safe_to_spend", says: ["What it counts", "Add a tile with it"] },
   { name: "own-figure", address: "/studio?view=figures&open=new&figure=income", says: ["Now it is", "What it counts"] },
@@ -312,6 +315,67 @@ for (const [name, width, height] of [["touch", 360, 740], ["mouse", 1280, 900]])
     await undo(page);
     await go(page, "/studio?view=pages");
     if ((await main(page)).includes("Garden plans")) return "the page is still there after Undo";
+  });
+  await page.close();
+});
+
+// A workflow from its form to its history, by finger, with large letters and by mouse. A reload forgets
+// what was made, so it stays on one page.
+for (const [name, width, height, size] of [["touch", 360, 740, "100%"], ["letters of 200 %", 360, 740, "200%"], ["mouse", 1280, 900, "100%"]]) parts.push(async () => {
+  const page = await open(width, height, { address: "/workflows" }), shot = `${width}-${size.replace("%", "")}`;
+  const larger = () => page.evaluate((s) => { document.documentElement.style.fontSize = s; }, size);
+  const looks = async (what) => {
+    await settled(page);
+    await tall(page, `flow-${what}-${shot}`);
+    return (await misfits(page)) || (await rules(page)) || undefined;
+  };
+  const flow = page.getByRole("switch", { name: "Water the plants is on" }), off = page.getByRole("link", { name: "Look and turn on: Water the plants" });
+  const says = (text) => dialog(page).getByText(text).first().waitFor({ timeout: 15000 });
+  await step(page, `${name}: the old address of the workflows`, async () => {
+    const { pathname, search } = new URL(page.url());
+    if (pathname + search !== "/studio?view=workflows") return `it leads to ${pathname}${search}`;
+    const text = await main(page);
+    if (!text.includes("Start from a finished workflow")) return "the workflows are not there";
+    if (text.includes("Give the workflow a name")) return "a finished workflow does not say what it would do";
+  });
+  await step(page, `${name}: make a workflow, and see before what it would do`, async () => {
+    await go(page, "/studio?view=workflows&open=new&from=empty");
+    await larger();
+    await dialog(page).getByLabel("Name").fill("Water the plants");
+    await dialog(page).getByLabel(/^To-do/).fill("Water them");
+    await says(/it would do this now: .*Water them/);
+    const wrong = await looks("form");
+    await press(page, dialog(page).getByRole("button", { name: "Save workflow" }));
+    await dialog(page).waitFor({ state: "hidden" });
+    await flow.waitFor();
+    return wrong;
+  });
+  await step(page, `${name}: turn it off, and read what it does before it is on again`, async () => {
+    await press(page, flow);
+    await off.waitFor();
+    const list = await looks("list");
+    await press(page, off);
+    await says(/Once it is on, it does what stands below/);
+    await says(/Water them/);
+    const wrong = await looks("off");
+    await press(page, dialog(page).getByRole("button", { name: "Turn on", exact: true }));
+    await says("Water the plants is on.");
+    return list || wrong;
+  });
+  await step(page, `${name}: run it, and see that it did`, async () => {
+    await press(page, dialog(page).getByRole("button", { name: "Run now" }));
+    await says("What it did last");
+    return looks("ran");
+  });
+  await step(page, `${name}: delete it, and take that back`, async () => {
+    await press(page, dialog(page).getByRole("button", { name: "More" }));
+    await press(page, page.getByRole("menuitem", { name: "Delete" }));
+    await dialog(page).waitFor({ state: "hidden" });
+    await until("how many there are after deleting it", () => flow.count(), 0);
+    await undo(page);
+    await flow.waitFor();
+    if (!(await main(page)).includes("What they did")) return "the history is not there";
+    return looks("history");
   });
   await page.close();
 });
