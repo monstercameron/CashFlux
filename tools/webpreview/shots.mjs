@@ -83,16 +83,19 @@ const unseen = (page) => page.evaluate(() => {
 });
 
 // broken are the words that run over more than one line, such as a title that gets a column as narrow
-// as one letter. Words with a hyphen, addresses, codes and scripts without spaces may break.
+// as one letter. Words with a hyphen, addresses, codes and scripts without spaces may break, and so may
+// a word of letters once where the style asks for hyphens: "in-surance" is easy to read. A text for
+// screen readers has a box of one pixel that hides it. A column of no width at all does not hide its text.
 const broken = (page) => page.evaluate(() => {
   const found = new Map();
   const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   const range = document.createRange();
+  const heard = (e) => { for (let at = e; at && at !== document.body; at = at.parentElement) { const { width, height } = at.getBoundingClientRect(); if ((width <= 1 || height <= 1) && getComputedStyle(at).overflowX !== "visible") return true; } return false; };
   const lines = () => new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size;
   for (let text = texts.nextNode(); text; text = texts.nextNode()) {
     const e = text.parentElement;
     if (!text.data.trim() || found.has(e) || e.closest("svg, script, style, pre, code") || !e.checkVisibility({ visibilityProperty: true })) continue;
-    if (e.getBoundingClientRect().width <= 1 || getComputedStyle(e).writingMode !== "horizontal-tb") continue;
+    if (heard(e) || getComputedStyle(e).writingMode !== "horizontal-tb") continue;
     range.selectNodeContents(text);
     if (lines() < 2) continue;
     for (const { 0: word, index } of text.data.matchAll(/[^\s\u00a0]+/g)) {
@@ -101,7 +104,8 @@ const broken = (page) => page.evaluate(() => {
       const at = index + word.indexOf(bare);
       range.setStart(text, at);
       range.setEnd(text, at + bare.length);
-      if (lines() > 1) { found.set(e, `"${bare}" runs over ${lines()} lines in "${e.textContent.trim().replace(/\s+/g, " ").slice(0, 80)}"`); break; }
+      const once = getComputedStyle(e).hyphens === "auto" && /^\p{L}+$/u.test(bare) ? 2 : 1;
+      if (lines() > once) { found.set(e, `"${bare}" runs over ${lines()} lines in "${e.textContent.trim().replace(/\s+/g, " ").slice(0, 80)}"`); break; }
     }
   }
   return [...new Set(found.values())];
@@ -147,6 +151,8 @@ for (const path of paths) {
   const there = await page.goto(url + path, { timeout: 120000 }).then(() => true, (e) => fail(name, `the page did not open: ${e.message.split("\n")[0]}`));
   if (!there) { await page.close(); console.log(`${path}: ${amount(failures - before)}`); continue; }
   await page.waitForSelector("h1", { timeout: 120000 }).catch(() => fail(name, "no heading appeared"));
+  // A page of the menu that is not built yet has nothing to find. "No problems" alone would hide that.
+  if (await page.getByRole("heading", { name: "This page is being rebuilt" }).count()) console.log(`${path}: it only says that it is being rebuilt`);
   await page.evaluate(axe);
   for (const { width, colorScheme, viewport } of looks) {
     name = `${address}-${width}-${colorScheme}`;

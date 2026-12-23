@@ -69,10 +69,12 @@ console.log(verdict);
 writeFileSync(join(results, "output.txt"), ended.map((e) => e.text).join("\n") + verdict + "\n");
 if (menu) {
   // shots.mjs ends what it says about an address with "/events: 2 problems".
-  const found = new Map();
+  const found = new Map(), soon = new Set();
   for (const { text } of ended) {
     let said = [];
     for (const line of text.split("\n").slice(1)) {
+      const [, later] = /^(\/\S*): it only says that it is being rebuilt$/.exec(line) ?? [];
+      if (later) { soon.add(later); continue; }
       const [, path, count] = /^(\/\S*): (no|\d+) problems?$/.exec(line) ?? [];
       if (path) found.set(path, count === "no" ? [] : said);
       said = path ? [] : [...said, line];
@@ -80,10 +82,11 @@ if (menu) {
   }
   const red = paths.filter((path) => found.get(path)?.length !== 0);
   const list = [
-    `# ${red.length ? `${red.length} of ${paths.length} pages have a problem` : `All ${paths.length} pages are sound`}`, "",
+    `# ${red.length ? `${red.length} of ${paths.length} pages have a problem` : `None of ${paths.length} pages has a problem`}`, "",
     `Commit ${(process.env.GITHUB_SHA ?? "here").slice(0, 8)}, ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC, at 360 pixels light and 1280 dark.`, "",
     ...red.flatMap((path) => [`- **${path}**`, ...(found.get(path) ?? ["it did not come to an end, see output.txt"]).map((line) => `  - ${line.slice(0, 300).replaceAll("<", "&lt;")}`)]), "",
-    `Sound: ${paths.filter((path) => !red.includes(path)).join(", ") || "none"}`, "",
+    `Sound: ${paths.filter((path) => !red.includes(path) && !soon.has(path)).join(", ") || "none"}`, "",
+    ...(soon.size ? [`Not built yet, so nothing was checked: ${[...soon].join(", ")}`, ""] : []),
   ].join("\n");
   writeFileSync(join(results, "pages.md"), list);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, list);
