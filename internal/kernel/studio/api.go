@@ -7,8 +7,8 @@
 // made, notes, formulas and the conditions of workflows all use them, so that what is tried is what
 // is shown later.
 //
-// api.go holds the interface, draft.go what is filled in for a tile, shown.go what a tile shows and
-// figures.go the types of figures.
+// api.go holds the interface, wall.go the tiles by their boards, draft.go what is filled in for a tile,
+// shown.go what a tile shows and figures.go the types of figures.
 package studio
 
 import (
@@ -25,6 +25,8 @@ type API interface {
 	// Page returns the tiles, how many are used, and what no longer works. Values are of today, for
 	// the whole household, each over the time its tile says.
 	Page(ctx context.Context) (Page, error)
+	// Tiles returns the household's tiles by the boards they stand on.
+	Tiles(ctx context.Context, q TilesQuery) (TileList, error)
 	// Ready returns the tiles that can be added as they are, in a fixed order, each with its value
 	// of today. One that has nothing to show yet, such as a share of no income, has no value.
 	Ready(ctx context.Context) ([]Ready, error)
@@ -99,6 +101,7 @@ type Page struct {
 type TileRow struct {
 	ID, Title string
 	Kind      Kind
+	Width     Width
 	// Places are the boards it stands on, Home first and then in the order of the pages.
 	Places []Place
 	// Value is its first figure, nil for a tile without figures or one that cannot be worked out.
@@ -107,7 +110,8 @@ type TileRow struct {
 	Missing []string
 	// Trouble is nil for a tile that works.
 	Trouble *Trouble
-	// Shown is everything it shows, without its steps, so that a list can draw it as a board does.
+	// Shown is everything it shows, without its steps, so that a list can draw it as a board does. Only
+	// Page fills it in.
 	Shown Shown
 }
 

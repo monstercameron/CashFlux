@@ -21,28 +21,18 @@ func (s service) Page(ctx context.Context) (Page, error) {
 func (m *moment) page() (Page, error) {
 	out := Page{OwnFigures: len(m.own)}
 	for _, tile := range m.made.Tiles {
-		shown, err := m.tile(tile, View{})
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		shown, err := m.listed(tile)
+		if err != nil {
 			return Page{}, err
 		}
-		if err != nil {
-			// Whoever has one tile that cannot be read still has to get at the others, and at that one.
-			shown = Shown{ID: tile.ID, Title: tile.Title, Kind: Kind(tile.Kind), Width: Width(tile.Width), Today: m.today,
-				Trouble: &Trouble{Kind: BadFormula, ID: tile.ID, Title: tile.Title, Problem: &kernel.Problem{Code: ProblemFailed}}}
-		}
 		shown.Steps = nil
-		row := TileRow{ID: tile.ID, Title: tile.Title, Kind: Kind(tile.Kind), Trouble: shown.wrong(), Shown: shown}
-		if line := shown.first(); line != nil {
-			row.Value, row.Missing = &line.Value, line.Missing
-		}
-		for _, board := range m.made.Boards(tile.ID) {
-			row.Places = append(row.Places, m.place(board))
-		}
+		row := m.rowOf(tile)
+		row.works(shown)
+		row.Shown = shown
 		if len(row.Places) > 0 {
 			out.Used++
 		}
 		if row.Trouble != nil {
-			row.Trouble.ID, row.Trouble.Title = tile.ID, tile.Title
 			out.Troubles = append(out.Troubles, *row.Trouble)
 		}
 		out.Tiles = append(out.Tiles, row)
@@ -63,6 +53,39 @@ func (m *moment) page() (Page, error) {
 		out.Troubles = append(out.Troubles, *trouble)
 	}
 	return out, nil
+}
+
+// listed returns what a tile shows in a list of all. Whoever has one that cannot be read still has to
+// get at the others, and at that one, so its error is a trouble. Only a question that was given up fails.
+func (m *moment) listed(tile tiles.Tile) (Shown, error) {
+	shown, err := m.tile(tile, View{})
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return Shown{}, err
+	}
+	if err != nil {
+		shown = Shown{ID: tile.ID, Title: tile.Title, Kind: Kind(tile.Kind), Width: Width(tile.Width), Today: m.today,
+			Trouble: &Trouble{Kind: BadFormula, ID: tile.ID, Title: tile.Title, Problem: &kernel.Problem{Code: ProblemFailed}}}
+	}
+	return shown, nil
+}
+
+// rowOf returns a tile in a list, without anything that has to be worked out.
+func (m *moment) rowOf(tile tiles.Tile) TileRow {
+	row := TileRow{ID: tile.ID, Title: tile.Title, Kind: Kind(tile.Kind), Width: Width(tile.Width)}
+	for _, board := range m.made.Boards(tile.ID) {
+		row.Places = append(row.Places, m.place(board))
+	}
+	return row
+}
+
+// works fills in the first figure of a tile and what is wrong with it.
+func (row *TileRow) works(shown Shown) {
+	if line := shown.first(); line != nil {
+		row.Value, row.Missing = &line.Value, line.Missing
+	}
+	if row.Trouble = shown.wrong(); row.Trouble != nil {
+		row.Trouble.ID, row.Trouble.Title = row.ID, row.Title
+	}
 }
 
 // place returns a board by its id.

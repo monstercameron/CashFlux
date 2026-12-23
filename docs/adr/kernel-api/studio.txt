@@ -126,6 +126,8 @@ type API interface {
 // Page returns the tiles, how many are used, and what no longer works. Values are of today, for
 // the whole household, each over the time its tile says.
 Page(ctx context.Context) (Page, error)
+// Tiles returns the household's tiles by the boards they stand on.
+Tiles(ctx context.Context, q TilesQuery) (TileList, error)
 // Ready returns the tiles that can be added as they are, in a fixed order, each with its value
 // of today. One that has nothing to show yet, such as a share of no income, has no value.
 Ready(ctx context.Context) ([]Ready, error)
@@ -178,6 +180,10 @@ KindBlockKind
 Words[]Words
 }
 type BlockKind string
+type BoardTiles struct {
+PlacePlace
+Tiles[]TileRow
+}
 type ButtonShown struct {
 StepIDstring
 PressPressed
@@ -559,9 +565,21 @@ Problem*kernel.Problem
 type Subject string
 type Sum string
 type Test string
+type TileList struct {
+// CanEdit is false for a member who may only look.
+CanEditbool
+// Boards are Home, the pages in their order, and last the tiles that stand nowhere. One without a
+// tile that was asked for is left out.
+Boards[]BoardTiles
+// Count is how many tiles were found and Total how many there are.
+Count, Totalint
+// Kinds are those of all the household's tiles, in the order the form has.
+Kinds[]Kind
+}
 type TileRow struct {
 ID, Titlestring
 KindKind
+WidthWidth
 // Places are the boards it stands on, Home first and then in the order of the pages.
 Places[]Place
 // Value is its first figure, nil for a tile without figures or one that cannot be worked out.
@@ -570,8 +588,18 @@ Value*Value
 Missing[]string
 // Trouble is nil for a tile that works.
 Trouble*Trouble
-// Shown is everything it shows, without its steps, so that a list can draw it as a board does.
+// Shown is everything it shows, without its steps, so that a list can draw it as a board does. Only
+// Page fills it in.
 ShownShown
+}
+type TilesQuery struct {
+// Search finds tiles whose title holds each of its words, without regard to capitals and accents.
+Searchstring
+// Kind limits the list to one kind.
+KindKind
+// Values fills in TileRow.Value, Missing and Trouble, for which every tile is worked out. A page
+// that shows each tile whole asks Tile instead, and gets them from there.
+Valuesbool
 }
 type Time string
 type Trouble struct {
