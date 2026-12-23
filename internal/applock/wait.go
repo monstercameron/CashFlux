@@ -4,6 +4,7 @@ package applock
 
 import (
 	"encoding/json"
+	"sync"
 	"time"
 )
 
@@ -60,3 +61,78 @@ func (t Tries) Wait(now time.Time) time.Duration { return Wait(t.Wrong, t.Last, 
 
 // After returns the tries with one more at now.
 func (t Tries) After(now time.Time) Tries { return Tries{Wrong: t.Wrong + 1, Last: now} }
+
+// TryStore keeps wrong passcode tries across reloads.
+type TryStore interface {
+	Tries() string
+	KeepTries(string) error
+}
+
+// TryGuard counts wrong passcode tries and enforces the wait between them. Tries are kept in store
+// when it can be written to, and in memory whenever a write fails so an unwritable store cannot be
+// used to bypass the wait.
+type TryGuard struct {
+	mu        sync.Mutex
+	Now       func() time.Time
+	kept      Tries
+	unwritten bool
+}
+
+// Try checks whether a passcode try has to wait, records a non-empty try before calling verify, and
+// clears the count when verify succeeds. If the clock moves backwards while waiting, the wait starts
+// from now so setting the clock back neither ends the wait early nor locks a person out until a
+// future time.
+func (g *TryGuard) Try(store TryStore, entered string, verify func(string) bool) (ok bool, wait time.Duration) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	now := time.Now()
+	if g.Now != nil {
+		now = g.Now()
+	}
+
+	tries := g.load(store)
+	if tries.Wrong >= freeTries && now.Before(tries.Last) {
+		tries.Last = now
+		g.save(store, tries)
+		return false, tries.Wait(now)
+	}
+	if wait := tries.Wait(now); wait > 0 {
+		return false, wait
+	}
+	if entered != "" {
+		tries = tries.After(now)
+		g.save(store, tries)
+	}
+	if !verify(entered) {
+		return false, tries.Wait(now)
+	}
+	g.clear(store)
+	return true, 0
+}
+
+func (g *TryGuard) load(store TryStore) Tries {
+	var stored Tries
+	if store != nil {
+		stored = ReadTries(store.Tries())
+	}
+	if !g.unwritten || stored.Wrong > g.kept.Wrong {
+		return stored
+	}
+	return g.kept
+}
+
+func (g *TryGuard) save(store TryStore, tries Tries) {
+	if store != nil && store.KeepTries(tries.String()) == nil {
+		g.kept, g.unwritten = Tries{}, false
+		return
+	}
+	g.kept, g.unwritten = tries, true
+}
+
+func (g *TryGuard) clear(store TryStore) {
+	g.kept, g.unwritten = Tries{}, false
+	if store != nil {
+		_ = store.KeepTries("")
+	}
+}
