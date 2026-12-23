@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 3,
+  "members": [
+    {
+      "id": "m-1",
+      "name": "Owner",
+      "role": "owner",
+      "prefs": {}
+    }
+  ],
+  "accounts": [
+    {
+      "id": "acc-usd",
+      "name": "USD Checking",
+      "ownerId": "",
+      "scope": "",
+      "class": "asset",
+      "type": "checking",
+      "currency": "USD",
+      "openingBalance": {
+        "Amount": 125000,
+        "Currency": "USD"
+      },
+      "balanceAsOf": "0001-01-01T00:00:00Z",
+      "creditLimit": {
+        "Amount": 0,
+        "Currency": ""
+      },
+      "minPayment": {
+        "Amount": 0,
+        "Currency": ""
+      },
+      "originationDate": "0001-01-01T00:00:00Z",
+      "lockUntil": "0001-01-01T00:00:00Z",
+      "monthlySavings": {
+        "Amount": 0,
+        "Currency": ""
+      },
+      "freshnessSnoozeUntil": "0001-01-01T00:00:00Z"
+    }
+  ],
+  "categories": [
+    {
+      "id": "cat-food",
+      "name": "Groceries",
+      "kind": ""
+    }
+  ],
+  "transactions": [
+    {
+      "id": "tx-usd-1",
+      "accountId": "acc-usd",
+      "date": "2026-12-23T12:00:00Z",
+      "payee": "Market",
+      "desc": "Weekly groceries",
+      "categoryId": "cat-food",
+      "amount": {
+        "Amount": -4250,
+        "Currency": "USD"
+      },
+      "clearedAt": "0001-01-01T00:00:00Z",
+      "balanceCheckpointAt": "0001-01-01T00:00:00Z"
+    }
+  ],
+  "budgets": [
+    {
+      "id": "bud-food",
+      "name": "Groceries",
+      "scope": "shared",
+      "ownerId": "",
+      "categoryId": "cat-food",
+      "period": "monthly",
+      "limit": {
+        "Amount": 200000,
+        "Currency": "USD"
+      },
+      "rolloverStart": "0001-01-01T00:00:00Z",
+      "effectiveFrom": "0001-01-01T00:00:00Z",
+      "coveredAt": "0001-01-01T00:00:00Z",
+      "targetAmount": {
+        "Amount": 0,
+        "Currency": ""
+      },
+      "targetDate": "0001-01-01T00:00:00Z",
+      "targetSnoozedUntil": "0001-01-01T00:00:00Z"
+    }
+  ],
+  "goals": null,
+  "tasks": null,
+  "settings": {
+    "baseCurrency": "USD"
+  }
+}

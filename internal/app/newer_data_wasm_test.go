@@ -67,8 +67,19 @@ func TestNewerDataStartWithSavedCopy(t *testing.T) {
 				global := js.Global()
 				oldDoc := global.Get("document")
 				doc := newQuarantineTestDocument()
+				qs := js.FuncOf(func(js.Value, []js.Value) any { return js.Null() })
+				doc.Set("querySelector", qs)
 				global.Set("document", doc)
-				t.Cleanup(func() { global.Set("document", oldDoc) })
+				t.Cleanup(func() { global.Set("document", oldDoc); qs.Release() })
+
+				r := render.New(t)
+				var noticeAtom state.Atom[uistate.Notice]
+				r.Render(ui.CreateElement(func() ui.Node {
+					noticeAtom = uistate.UseNotice()
+					return nil
+				}))
+				r.Stabilize()
+				t.Cleanup(r.Cleanup)
 
 				oldHidden := quarantineBannerHidden
 				oldResave := resaveDataset
@@ -183,6 +194,7 @@ func TestNewerDataStartWithSavedCopy(t *testing.T) {
 				// Test clicking "Start fresh" to see what happens to usability & stored copies.
 				startFreshConfirmed()
 				browserstore.Barrier()
+				afterFreshNotice := noticeAtom.Get().Text
 				afterFreshDataset, _, _ := browserstore.GetSecure(datasetStoreKey)
 				afterFreshQuarantineStillPresent := false
 				if quarantineKey != "" {
@@ -199,11 +211,11 @@ func TestNewerDataStartWithSavedCopy(t *testing.T) {
 				t.Logf("[START SAVED COPY | %s | %s] refused=%v hydrationSucceeded=%v datasetQuarantined=%v autosaveBlocked=%v "+
 					"accountsLoaded=%d originalDatasetUnchanged=%v originalBackupUnchanged=%v unchangedAfterAutosave=%v "+
 					"addedKeys=%v quarantineReason=%q downloadHasOriginal=%v bannerShown=%v bannerText=%q "+
-					"afterStartFresh: autosaveBlocked=%v datasetOverwrittenWithV2=%v quarantineCopyKept=%v editOK=%v",
+					"afterStartFresh: autosaveBlocked=%v datasetOverwrittenWithV2=%v quarantineCopyKept=%v editOK=%v notice=%q",
 					layout, hh, !preFreshHydrated, preFreshHydrated, preFreshQuarantined, preFreshAutosaveBlocked,
 					preFreshAccounts, datasetUnchanged, backupUnchanged, datasetUnchangedAfterAutosave,
 					addedKeys, quarantineReason, downloadContainsOriginal, banner.Truthy(), strings.Join(bannerTexts, " | "),
-					afterFreshAutosaveBlocked, afterFreshDataset != expectedDataset, afterFreshQuarantineStillPresent, afterFreshEditErr == nil)
+					afterFreshAutosaveBlocked, afterFreshDataset != expectedDataset, afterFreshQuarantineStillPresent, afterFreshEditErr == nil, afterFreshNotice)
 			})
 		}
 	}

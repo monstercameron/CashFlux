@@ -203,12 +203,17 @@ func TestNewerDataSyncSchema3ServerSnapshot(t *testing.T) {
 				outbox, _ := st.LoadOutbox()
 				status := eng.Status()
 
-				var useServerErr, mergeErr error
+				var useServerErr, mergeErr, keepLocalErr error
+				keepLocalPushed := false
 				if conflict != nil {
 					useServerErr = eng.ResolveUseServer(ctx)
-					// Reload conflict if still present and try merge.
 					if still, _ := st.LoadConflict(scope); still != nil {
 						_, mergeErr = eng.ResolveMerge(ctx, PreferServer)
+					}
+					if still, _ := st.LoadConflict(scope); still != nil {
+						headBefore := srv.head[scope.WorkspaceID]
+						keepLocalErr = eng.ResolveKeepLocal(ctx)
+						keepLocalPushed = srv.head[scope.WorkspaceID] > headBefore
 					}
 				}
 				afterResolveJSON, _ := local.ExportRedactedJSON()
@@ -218,11 +223,11 @@ func TestNewerDataSyncSchema3ServerSnapshot(t *testing.T) {
 					Date: time.Now().UTC(), Amount: money.New(-250, "USD"), Payee: "Cafe", Desc: "Coffee",
 				})
 
-				t.Logf("[SYNC SCHEMA-3 SNAPSHOT | %s | %s] syncErr=%q phase=%q msg=%q localUnchanged=%v afterResolveUnchanged=%v cursorAfter=%d conflictSaved=%v outboxLen=%d serverHead=%d useServerErr=%q mergeErr=%q localEditOK=%v",
+				t.Logf("[SYNC SCHEMA-3 SNAPSHOT | %s | %s] syncErr=%q phase=%q msg=%q localUnchanged=%v afterResolveUnchanged=%v cursorAfter=%d conflictSaved=%v outboxLen=%d serverHead=%d useServerErr=%q mergeErr=%q keepLocalErr=%q keepLocalPushed=%v localEditOK=%v",
 					mode, hh, syncErr, status.Phase, status.Message,
 					bytes.Equal(beforeJSON, afterJSON), bytes.Equal(beforeJSON, afterResolveJSON),
 					afterCursor.AppliedSeq, conflict != nil, len(outbox), srv.head[scope.WorkspaceID],
-					useServerErr, mergeErr, editErr == nil)
+					useServerErr, mergeErr, keepLocalErr, keepLocalPushed, editErr == nil)
 			})
 		}
 	}
