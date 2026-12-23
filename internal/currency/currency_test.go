@@ -93,13 +93,21 @@ func TestLookupAndDefaults(t *testing.T) {
 
 func TestConvertSameCurrency(t *testing.T) {
 	r := Rates{Base: "USD", Rates: Quotes(map[string]float64{})}
-	in := money.New(12345, "USD")
-	got, err := r.Convert(in, "USD")
-	if err != nil {
-		t.Fatalf("Convert error: %v", err)
-	}
-	if !got.Equal(in) {
-		t.Errorf("Convert same = %v, want %v", got, in)
+	for _, tc := range []struct {
+		in money.Money
+		to string
+	}{
+		{money.New(12345, "USD"), "USD"},
+		{money.New(12345, "USD"), " usd "},
+		{money.New(12345, "EUR"), " eur "}, // no EUR rate; must normalize toCurrency before rate lookup
+	} {
+		got, err := r.Convert(tc.in, tc.to)
+		if err != nil {
+			t.Fatalf("Convert(%v, %q) error: %v", tc.in, tc.to, err)
+		}
+		if !got.Equal(tc.in) {
+			t.Errorf("Convert(%v, %q) = %v, want %v", tc.in, tc.to, got, tc.in)
+		}
 	}
 }
 
