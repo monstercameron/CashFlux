@@ -26,6 +26,8 @@ var documentsKernelKeys = Catalog{
 	"documents.problem.offline": "There is no connection to the AI service. The file waits here.%.0[1]s",
 	"documents.problem.key":     "The AI service refused your key.%.0[1]s",
 	"documents.problem.limit":   "This month's limit for the AI service is reached.%.0[1]s",
+	"documents.problem.cost":    "This can cost more than is left of this month's limit for AI. Nothing was sent.%.0[1]s",
+	"documents.problem.price":   "Nothing was sent. There is a monthly limit for AI, and what this model costs is not known.%.0[1]s",
 	"documents.problem.answer":  "The AI service could not read this file. A sharper picture may help.%.0[1]s",
 	"documents.problem.credit":  "Your account with the AI service has no credit left. The file waits here.%.0[1]s",
 	"documents.problem.busy":    "The AI service is busy or has trouble. Try again in a few minutes. The file waits here.%.0[1]s",

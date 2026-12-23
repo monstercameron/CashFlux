@@ -5,9 +5,13 @@ const Again
 const AskCategories
 const AskRead
 const Behind
+const BlockedCost
 const BlockedKey
 const BlockedLimit
+const BlockedOff
 const BlockedOffline
+const BlockedPrice
+const BlockedRefused
 const ChangedAsk
 const ChangedKeep
 const ChangedRemove
@@ -45,6 +49,7 @@ const ProblemCategory
 const ProblemChanged
 const ProblemChoice
 const ProblemColumns
+const ProblemCost
 const ProblemCredit
 const ProblemCurrency
 const ProblemDamaged
@@ -62,6 +67,7 @@ const ProblemLocked
 const ProblemOffline
 const ProblemOld
 const ProblemOpen
+const ProblemPrice
 const ProblemService
 const ProblemSettings
 const ProblemSize
@@ -363,9 +369,10 @@ type Reader interface {
 // Terms says who would get a request, what that costs, and why it cannot be sent now. It sends
 // nothing.
 Terms(ctx context.Context, request Request) (Terms, error)
-// Send sends a request once and returns the text of the answer. It fails with one of the errors below
-// where that is why, and with any other one when the service did not answer as it should.
-Send(ctx context.Context, request Request) (string, error)
+// Send sends a request once and returns the reply. It fails with one of the errors below where that is
+// why, and with any other one when the service did not answer as it should. What the reply says about
+// the cost holds then too.
+Send(ctx context.Context, request Request) (Reply, error)
 }
 type ReceiptLine struct {
 ID, Textstring
@@ -380,6 +387,15 @@ Totalmoney.Money
 // Rest is what its lines leave open up to the total, such as tax. It can be below zero.
 Restmoney.Money
 Lines[]ReceiptLine
+}
+type Reply struct {
+Textstring
+// Reached is false when the request cost nothing: it was not made, or the service did no work for it.
+Reachedbool
+// Tokens is what the service counted, and 0 when it did not say. Then the request counts as Terms.AtMost.
+Tokensint64
+// Cost is in billionths of a dollar, and 0 when the price is not known.
+Costint64
 }
 type Request struct {
 // To is the Terms.To that the person agreed to. It is not sent, and Send makes no request to another
@@ -464,7 +480,12 @@ type Terms struct {
 Toaiprovider.Service
 Servicestring
 ThroughThrough
+// Cost is an estimate, rounded up. Nil when there is none.
 Cost*money.Money
+// AtMost is what the request can never cost more than, in billionths of a dollar. Priced is false when
+// nobody knows what the model costs.
+AtMostint64
+Pricedbool
 BlockedBlocked
 }
 type Through string
@@ -479,6 +500,5 @@ Doneint
 var ErrBusy
 var ErrCredit
 var ErrKey
-var ErrLimit
 var ErrOffline
 var ErrSettings

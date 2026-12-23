@@ -6,13 +6,13 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"github.com/monstercameron/CashFlux/internal/amountmath"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/importai"
@@ -21,14 +21,27 @@ import (
 	"github.com/monstercameron/CashFlux/internal/statement"
 )
 
-// Reader is how the host reaches an AI service. It keeps the key and the limit for the month.
+// Reader is how the host reaches an AI service. It keeps the key. This area looks after the limit for the
+// month, and books what was spent.
 type Reader interface {
 	// Terms says who would get a request, what that costs, and why it cannot be sent now. It sends
 	// nothing.
 	Terms(ctx context.Context, request Request) (Terms, error)
-	// Send sends a request once and returns the text of the answer. It fails with one of the errors below
-	// where that is why, and with any other one when the service did not answer as it should.
-	Send(ctx context.Context, request Request) (string, error)
+	// Send sends a request once and returns the reply. It fails with one of the errors below where that is
+	// why, and with any other one when the service did not answer as it should. What the reply says about
+	// the cost holds then too.
+	Send(ctx context.Context, request Request) (Reply, error)
+}
+
+// Reply is what came back from the AI service.
+type Reply struct {
+	Text string
+	// Reached is false when the request cost nothing: it was not made, or the service did no work for it.
+	Reached bool
+	// Tokens is what the service counted, and 0 when it did not say. Then the request counts as Terms.AtMost.
+	Tokens int64
+	// Cost is in billionths of a dollar, and 0 when the price is not known.
+	Cost int64
 }
 
 // Request is everything a service gets.
@@ -52,7 +65,12 @@ type Terms struct {
 	To      aiprovider.Service
 	Service string
 	Through Through
-	Cost    *money.Money
+	// Cost is an estimate, rounded up. Nil when there is none.
+	Cost *money.Money
+	// AtMost is what the request can never cost more than, in billionths of a dollar. Priced is false when
+	// nobody knows what the model costs.
+	AtMost  int64
+	Priced  bool
 	Blocked Blocked
 }
 
@@ -60,7 +78,6 @@ type Terms struct {
 var (
 	ErrOffline  = errors.New("documents: there is no connection")
 	ErrKey      = errors.New("documents: the service refused the key")
-	ErrLimit    = errors.New("documents: the limit for this month is reached")
 	ErrCredit   = errors.New("documents: the account at the service has no credit left")
 	ErrBusy     = errors.New("documents: the service is busy or in trouble")
 	ErrSettings = errors.New("documents: the settings do not allow the request, or name a model that cannot be used")
@@ -189,7 +206,10 @@ func (s service) Offer(ctx context.Context, importID string, ask Ask) (Offer, er
 	if err != nil {
 		return Offer{}, err
 	}
-	out.Service, out.Through, out.Cost, out.Blocked = terms.Service, terms.Through, terms.Cost, terms.Blocked
+	out.Service, out.Through, out.Cost = terms.Service, terms.Through, terms.Cost
+	if out.Blocked, err = s.blocked(ctx, terms); err != nil {
+		return Offer{}, err
+	}
 	if out.Blocked == "" {
 		out.Agreed = s.agreed.offer(a.what(terms), s.k.Now())
 	}
@@ -205,27 +225,27 @@ func (s service) ReadWithService(ctx context.Context, importID string, agreed Ag
 		return Outcome{}, refuse("", ProblemAgreed)
 	}
 	var a asked
-	var blocked Blocked
+	var terms Terms
 	for _, ask := range []Ask{AskRead, AskCategories} {
 		found, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (asked, error) { return s.asking(r, importID, ask) })
 		if err != nil {
 			continue
 		}
 		// The service can have been changed in Settings since.
-		if terms, err := s.reader.Terms(ctx, found.Request); err == nil && found.what(terms) == what {
-			a, blocked = found, terms.Blocked
-			a.Request.To = terms.To
+		if now, err := s.reader.Terms(ctx, found.Request); err == nil && found.what(now) == what {
+			a, terms = found, now
+			a.Request.To = now.To
 		}
 	}
 	if a.in == nil {
 		return Outcome{}, refuse("", ProblemAgreed)
 	}
-	if blocked != "" { // since it was offered
-		return Outcome{}, refuse("file", blocked.problem(), a.Name)
+	if terms.Blocked != "" { // since it was offered
+		return Outcome{}, refuse("file", terms.Blocked.problem(), a.Name)
 	}
-	answer, err := s.reader.Send(ctx, a.Request)
+	answer, err := s.send(ctx, a, terms)
 	if err != nil {
-		return Outcome{}, notRead(ctx, err, a.Name)
+		return Outcome{}, err
 	}
 	out := Outcome{ImportID: importID}
 	out.Receipt, err = s.change(ctx, "documents.read-with-service", importID, func(tx *kernel.Tx, in *imported) error {
@@ -249,7 +269,7 @@ func notRead(ctx context.Context, err error, file string) error {
 		return ctx.Err()
 	}
 	for kind, code := range map[error]string{
-		ErrOffline: ProblemOffline, ErrKey: ProblemKey, ErrLimit: ProblemLimit, ErrCredit: ProblemCredit, ErrBusy: ProblemBusy, ErrSettings: ProblemSettings,
+		ErrOffline: ProblemOffline, ErrKey: ProblemKey, ErrCredit: ProblemCredit, ErrBusy: ProblemBusy, ErrSettings: ProblemSettings,
 	} {
 		if errors.Is(err, kind) {
 			return refuse("file", code, file)
@@ -263,8 +283,14 @@ func (b Blocked) problem() string {
 	switch b {
 	case BlockedLimit:
 		return ProblemLimit
+	case BlockedCost:
+		return ProblemCost
+	case BlockedPrice:
+		return ProblemPrice
 	case BlockedOffline:
 		return ProblemOffline
+	case BlockedRefused:
+		return ProblemKey
 	}
 	return ProblemSettings // there is no key, or AI is off
 }
