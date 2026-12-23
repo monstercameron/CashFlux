@@ -26,11 +26,16 @@ type IDBStore struct {
 // OpenIDB opens (or upgrades) the CashFlux IndexedDB and returns a ready Store.
 // The call blocks until the open request settles. Returns ErrUnavailable if
 // IndexedDB is not present in the global scope.
-func OpenIDB() (*IDBStore, error) {
+func OpenIDB() (opened *IDBStore, openErr error) {
 	idb := js.Global().Get("indexedDB")
 	if idb.IsUndefined() || idb.IsNull() {
 		return nil, ErrUnavailable
 	}
+	defer func() {
+		if cause := recover(); cause != nil {
+			opened, openErr = nil, fmt.Errorf("artifactstore: idb open: %v", cause)
+		}
+	}()
 
 	type result struct {
 		db  js.Value
@@ -43,7 +48,6 @@ func OpenIDB() (*IDBStore, error) {
 	var onUpgrade, onSuccess, onError js.Func
 
 	onUpgrade = js.FuncOf(func(_ js.Value, args []js.Value) any {
-		defer onUpgrade.Release()
 		event := args[0]
 		target := event.Get("target")
 		upgradeDB := target.Get("result")
@@ -54,23 +58,26 @@ func OpenIDB() (*IDBStore, error) {
 		}
 		return nil
 	})
+	defer onUpgrade.Release()
 
 	onSuccess = js.FuncOf(func(_ js.Value, args []js.Value) any {
-		defer onSuccess.Release()
-		defer onError.Release()
 		event := args[0]
 		ch <- result{db: event.Get("target").Get("result")}
 		return nil
 	})
+	defer onSuccess.Release()
 
 	onError = js.FuncOf(func(_ js.Value, args []js.Value) any {
-		defer onSuccess.Release()
-		defer onError.Release()
-		event := args[0]
-		msg := event.Get("target").Get("error").Get("message").String()
-		ch <- result{err: fmt.Errorf("artifactstore: idb open: %s", msg)}
+		var cause js.Value
+		if len(args) > 0 && args[0].Truthy() {
+			if target := args[0].Get("target"); target.Truthy() {
+				cause = target.Get("error")
+			}
+		}
+		ch <- result{err: fmt.Errorf("artifactstore: idb open: %s", reason(cause))}
 		return nil
 	})
+	defer onError.Release()
 
 	req.Set("onupgradeneeded", onUpgrade)
 	req.Set("onsuccess", onSuccess)

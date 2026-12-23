@@ -38,8 +38,8 @@ import (
 // keepsHousehold makes the app open and save the household of this browser, which is that of the current
 // app. Without it the app shows the sample household and forgets everything when the window closes.
 //
-// Before it is set, the contents of files have to be kept on the device as well, and what this version writes
-// must be refused by versions that would drop a part of it (store.SchemaVersion).
+// Before it is set, what this version writes must be refused by versions that would drop a part of it
+// (store.SchemaVersion) and the remaining saving-switch checks must be green.
 const keepsHousehold = false
 
 func main() {
@@ -78,13 +78,22 @@ func run() error {
 	var here *device.Device
 	var own *routines.Routines
 	var errands func(context.Context) error
+	var files kernel.Files = artifactstore.NewMemoryFiles(state.ClockNow)
+	var save func(context.Context) error
 	if keepsHousehold {
 		browserstore.Init()
+		files = nil
+		if kept, err := browserdisk.OpenFiles(state.ClockNow); err != nil {
+			state.Log().Warn("file storage is unavailable; files cannot be kept on this device", "err", err)
+		} else {
+			files = kept
+		}
 		offer := rx.New(false)
 		place, status := keep.NewPlace(browserdisk.Disk{}, func(raw string) (string, error) { return passcode.Undo(raw) }), rx.New(settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleUnread})
 		keeper = keep.New(place, keep.Options{Tell: status.Set, Log: state.Log(), Again: func(context.Context) { own.Look() }, Saved: func() {
 			go offer.Set(here.LastingDue(context.Background()))
 		}})
+		save = keeper.Save
 		own = routines.New(routines.Options{
 			Saving: keeper, Locked: func() bool { return passcode.Locked() }, Translate: web.Translate, Log: state.Log(),
 			Errands: func(ctx context.Context) error { return errands(ctx) },
@@ -105,7 +114,8 @@ func run() error {
 	service.Follow(here) // before anything else is made, so that nothing can ask while no answer says "off"
 	host, err := apphost.New(state, apphost.Options{
 		Observers: observers,
-		Files:     artifactstore.NewMemoryFiles(state.ClockNow),
+		Files:     files,
+		Save:      save,
 		Settings:  here,
 		Asker:     service,
 	})
