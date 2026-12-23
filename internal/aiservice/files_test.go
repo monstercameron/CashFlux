@@ -8,6 +8,7 @@ import (
 	"errors"
 	"image"
 	"image/png"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -15,9 +16,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/ai"
 	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"github.com/monstercameron/CashFlux/internal/device"
-	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
-	"github.com/monstercameron/CashFlux/internal/kernel/documents"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 )
 
 // files gives the world a service that reads files. asked is what it got.
@@ -26,7 +26,7 @@ func (w *world) files(t *testing.T, answer string, used ai.Usage) (asked *[]Aske
 	asked = &[]Asked{}
 	w.Service.send.file = func(a Asked, done func(string, ai.Usage), failed func(ai.Failure)) func() {
 		now := w.route()
-		if now.Off || a.Agreed == "" || a.Agreed != aiprovider.ServiceAt(now.Address, false) || !now.KeyFits(a.Key, now.Address) {
+		if now.Off || a.Agreed == "" || a.Agreed != aiprovider.ServiceAt(now.Address, now.Relay != "") || !now.KeyFits(a.Key, now.Address) {
 			failed(ai.Failure{Cause: ai.CauseNotSent, Message: "not agreed"})
 			return func() {}
 		}
@@ -50,9 +50,9 @@ func smallPicture(t *testing.T) []byte {
 	return out.Bytes()
 }
 
-func readRequest(t *testing.T, mime string, data []byte) documents.Request {
+func readRequest(t *testing.T, mime string, data []byte) aidesk.Job {
 	t.Helper()
-	return documents.Request{Ask: documents.AskRead, Name: "a.file", MIME: mime, Data: data, Instruction: "Read it.", Schema: []byte(`{"type":"object"}`)}
+	return aidesk.Job{Kind: aidesk.KindFile, Name: "a.file", MIME: mime, Data: data, Instruction: "Read it.", Schema: []byte(`{"type":"object"}`)}
 }
 
 // on switches AI on with the model that costs 2 dollars for a million tokens in and 10 out.
@@ -63,7 +63,7 @@ func (w *world) on(t *testing.T) {
 	ok(t, w.SetModel(t.Context(), "gpt-6.2-sol"))
 }
 
-func (w *world) terms(t *testing.T, r documents.Request) documents.Terms {
+func (w *world) terms(t *testing.T, r aidesk.Job) aidesk.Terms {
 	t.Helper()
 	got, err := w.Terms(t.Context(), r)
 	ok(t, err)
@@ -73,31 +73,31 @@ func (w *world) terms(t *testing.T, r documents.Request) documents.Terms {
 // Without a service, with AI off, with a refused key and without a connection it says what is in the way.
 func TestWhatIsInTheWayOfAFile(t *testing.T) {
 	r := readRequest(t, "image/png", smallPicture(t))
-	if got, err := (&Service{}).Terms(t.Context(), r); err != nil || got.Blocked != documents.BlockedKey {
+	if got, err := (&Service{}).Terms(t.Context(), r); err != nil || got.Blocked != aidesk.BlockedKey {
 		t.Errorf("without settings: %+v, %v", got, err)
 	}
 	w := newWorld(t)
 	asked := w.files(t, "{}", ai.Usage{})
-	if got := w.terms(t, r); got.Blocked != documents.BlockedOff || got.To != "" {
+	if got := w.terms(t, r); got.Blocked != aidesk.BlockedOff || got.To != "" {
 		t.Errorf("off: %+v", got)
 	}
 	w.on(t)
-	if got := w.terms(t, r); got.Blocked != "" || got.To != aiprovider.ServiceAt(ownPlace, false) || got.Through != documents.OwnKey || !strings.HasSuffix(got.Service, " gpt-6.2-sol") {
+	if got := w.terms(t, r); got.Blocked != "" || got.To != aiprovider.ServiceAt(ownPlace, false) || got.Through != aidesk.OwnKey || !strings.HasSuffix(got.Service, " gpt-6.2-sol") {
 		t.Errorf("on: %+v", got)
 	}
 	w.offline = true
-	if got := w.terms(t, r); got.Blocked != documents.BlockedOffline {
+	if got := w.terms(t, r); got.Blocked != aidesk.BlockedOffline {
 		t.Errorf("offline: %+v", got)
 	}
 	w.offline, w.fails = false, &ai.Failure{Cause: ai.CauseKey, Message: "no"}
 	r.To = aiprovider.ServiceAt(ownPlace, false)
-	if got, err := w.Send(t.Context(), r); !errors.Is(err, documents.ErrKey) || got.Reached {
+	if got, err := w.Send(t.Context(), r); !errors.Is(err, aidesk.ErrKey) || got.Reached {
 		t.Errorf("a key that is not accepted: %+v, %v", got, err)
 	}
-	if got := w.terms(t, r); got.Blocked != documents.BlockedRefused || len(*asked) != 1 {
+	if got := w.terms(t, r); got.Blocked != aidesk.BlockedRefused || len(*asked) != 1 {
 		t.Errorf("after that: %+v", got)
 	}
-	if got, err := w.Connection(t.Context()); err != nil || got.State != assistant.KeyRefused {
+	if got, err := w.Connection(t.Context()); err != nil || got.State != aidesk.KeyRefused {
 		t.Errorf("the assistant: %+v, %v", got, err)
 	}
 }
@@ -121,7 +121,7 @@ func TestWhatAFileCosts(t *testing.T) {
 		t.Errorf("without a price: %+v, %v", got, err)
 	}
 	// Texts have no file, whatever the import came from.
-	texts := documents.Request{Ask: documents.AskCategories, Name: "a.pdf", MIME: "application/pdf", Texts: "zorp"}
+	texts := aidesk.Job{Kind: aidesk.KindCategories, Name: "a.pdf", MIME: "application/pdf", Texts: "zorp"}
 	if got, err = CostOf(texts, "gpt-6.2-sol"); err != nil || got.About == nil || got.AtMost != 1004*2000+16_000*10_000 {
 		t.Errorf("texts: %+v, %v", got, err)
 	}
@@ -132,13 +132,13 @@ func TestWhatIsSentForAFile(t *testing.T) {
 	w.on(t)
 	asked := w.files(t, `{"kind":"receipt"}`, ai.Usage{PromptTokens: 1500, CompletionTokens: 200, TotalTokens: 1700})
 	place := aiprovider.ServiceAt(ownPlace, false)
-	for name, r := range map[string]documents.Request{
+	for name, r := range map[string]aidesk.Job{
 		"a picture": readRequest(t, "image/png", []byte("abc")), "a file": readRequest(t, "application/pdf", []byte("abc")),
-		"texts": {Ask: documents.AskCategories, Name: "june.csv", MIME: "text/csv", Instruction: "Sort them.", Texts: "zorp", Schema: []byte("{}")},
+		"texts": {Kind: aidesk.KindCategories, Name: "june.csv", MIME: "text/csv", Instruction: "Sort them.", Texts: "zorp", Schema: []byte("{}")},
 	} {
 		*asked, r.To = nil, place
 		answer, err := w.Send(t.Context(), r)
-		if err != nil || answer != (documents.Reply{Text: `{"kind":"receipt"}`, Reached: true, Tokens: 1700, Cost: 1500*2000 + 200*10_000}) || len(*asked) != 1 {
+		if err != nil || !reflect.DeepEqual(answer, aidesk.Reply{Text: `{"kind":"receipt"}`, Reached: true, Tokens: 1700, Cost: 1500*2000 + 200*10_000}) || len(*asked) != 1 {
 			t.Fatalf("%s: %+v, %v, %d requests", name, answer, err, len(*asked))
 		}
 		got := (*asked)[0]
@@ -169,9 +169,9 @@ func TestAFileGoesNowhereElse(t *testing.T) {
 	asked := w.files(t, "{}", ai.Usage{})
 	r := readRequest(t, "image/png", smallPicture(t))
 	r.To = aiprovider.ServiceAt(ownPlace, false)
-	refused := func(when string, r documents.Request) {
+	refused := func(when string, r aidesk.Job) {
 		t.Helper()
-		if got, err := w.Send(t.Context(), r); !errors.Is(err, documents.ErrSettings) || got.Reached || len(*asked) != 0 {
+		if got, err := w.Send(t.Context(), r); !errors.Is(err, aidesk.ErrNotSent) || got.Reached || len(*asked) != 0 {
 			t.Errorf("%s: %+v, %v, %d requests", when, got, err, len(*asked))
 		}
 	}
@@ -184,7 +184,7 @@ func TestAFileGoesNowhereElse(t *testing.T) {
 	refused("nobody agreed", other)
 	ok(t, w.SetAIMode(t.Context(), settings.AIOff))
 	refused("AI was switched off", r)
-	if _, err := (&Service{}).Send(t.Context(), r); !errors.Is(err, documents.ErrSettings) {
+	if _, err := (&Service{}).Send(t.Context(), r); !errors.Is(err, aidesk.ErrNotSent) {
 		t.Errorf("without settings: %v", err)
 	}
 	broken := &Service{access: func(context.Context) (device.Access, error) { return device.Access{}, errors.New("no settings") }}
@@ -207,15 +207,15 @@ func TestWhyAFileWasNotRead(t *testing.T) {
 		err     error
 		reached bool
 	}{
-		ai.CauseKey: {documents.ErrKey, false}, ai.CauseNotReached: {documents.ErrOffline, false}, ai.CauseBusy: {documents.ErrBusy, false},
-		ai.CauseGaveUp: {documents.ErrBusy, true}, ai.CauseNoCredit: {documents.ErrCredit, false}, ai.CauseModel: {documents.ErrSettings, false},
-		ai.CauseOff: {documents.ErrSettings, false}, ai.CauseNotSent: {documents.ErrSettings, false}, ai.CauseStopped: {documents.ErrSettings, true},
-		ai.CauseRejected: {nil, false}, ai.CauseOther: {nil, true},
+		ai.CauseKey: {aidesk.ErrKey, false}, ai.CauseNotReached: {aidesk.ErrOffline, false}, ai.CauseBusy: {aidesk.ErrBusy, false},
+		ai.CauseGaveUp: {aidesk.ErrBusy, true}, ai.CauseNoCredit: {aidesk.ErrCredit, false}, ai.CauseModel: {aidesk.ErrModel, false},
+		ai.CauseOff: {aidesk.ErrNotSent, false}, ai.CauseNotSent: {aidesk.ErrNotSent, false}, ai.CauseStopped: {aidesk.ErrStopped, true},
+		ai.CauseRejected: {aidesk.ErrService, false}, ai.CauseOther: {aidesk.ErrService, true},
 	} {
 		// The service writes part of some messages, so the words decide nothing.
 		w.fails = &ai.Failure{Cause: cause, Message: "your key may not have access, quota, rate-limiting"}
 		got, err := w.Send(t.Context(), r)
-		if err == nil || want.err != nil && !errors.Is(err, want.err) || want.err == nil && err.Error() != w.fails.Message || got != (documents.Reply{Reached: want.reached}) {
+		if !errors.Is(err, want.err) || got.Reached != want.reached || aidesk.Free(err) == want.reached {
 			t.Errorf("cause %d: %+v, %v", cause, got, err)
 		}
 	}
@@ -225,7 +225,7 @@ func TestNobodyWaitsForeverForAFile(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		stops := 0
 		never := func(func(string, ai.Usage), func(ai.Failure)) func() { return func() { stops++ } }
-		if got, err := WaitFor(t.Context(), "m", never); !errors.Is(err, documents.ErrBusy) || !got.Reached || stops != 1 {
+		if got, err := WaitFor(t.Context(), "m", never); !errors.Is(err, aidesk.ErrBusy) || !got.Reached || stops != 1 {
 			t.Errorf("too late: %+v, %v, stopped %d times", got, err, stops)
 		}
 		ctx, stop := context.WithCancel(t.Context())
@@ -239,7 +239,7 @@ func TestNobodyWaitsForeverForAFile(t *testing.T) {
 	asked := w.files(t, "{}", ai.Usage{})
 	ctx, stop := context.WithCancel(t.Context())
 	stop()
-	if got, err := w.Send(ctx, documents.Request{}); !errors.Is(err, context.Canceled) || got.Reached || len(*asked) != 0 {
+	if got, err := w.Send(ctx, aidesk.Job{}); !errors.Is(err, context.Canceled) || got.Reached || len(*asked) != 0 {
 		t.Errorf("stopped before it was sent: %+v, %v", got, err)
 	}
 }
@@ -248,13 +248,13 @@ func TestAnAnswerWithoutCounts(t *testing.T) {
 	for _, c := range []struct {
 		used  ai.Usage
 		model string
-		want  documents.Reply
+		want  aidesk.Reply
 	}{
-		{ai.Usage{}, "gpt-6.2-sol", documents.Reply{Text: "x", Reached: true}},
-		{ai.Usage{PromptTokens: 10, CompletionTokens: 5}, "a-model-at-home", documents.Reply{Text: "x", Reached: true, Tokens: 15}},
-		{ai.Usage{PromptTokens: -10, CompletionTokens: 5}, "gpt-6.2-sol", documents.Reply{Text: "x", Reached: true, Tokens: 5, Cost: 50_000}},
+		{ai.Usage{}, "gpt-6.2-sol", aidesk.Reply{Text: "x", Reached: true}},
+		{ai.Usage{PromptTokens: 10, CompletionTokens: 5}, "a-model-at-home", aidesk.Reply{Text: "x", Reached: true, Tokens: 15}},
+		{ai.Usage{PromptTokens: -10, CompletionTokens: 5}, "gpt-6.2-sol", aidesk.Reply{Text: "x", Reached: true, Tokens: 5, Cost: 50_000}},
 	} {
-		if got, err := AnswerOf("x", c.used, c.model); err != nil || got != c.want {
+		if got, err := AnswerOf("x", c.used, c.model); err != nil || !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%+v: got %+v, %v", c.used, got, err)
 		}
 	}

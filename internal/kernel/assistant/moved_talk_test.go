@@ -8,6 +8,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/smart"
 )
 
@@ -20,9 +21,9 @@ func (h *home) talk(t *testing.T) Conversation {
 // What was agreed in a conversation holds for the service it was agreed for. Another one gets nothing until
 // somebody has seen that it is another one, and the first may be used again when it is back.
 func TestAConversationKeepsToItsService(t *testing.T) {
-	for name, move := range map[string]func(c *Connection){
-		"another address":        func(c *Connection) { c.Address = elsewhere },
-		"the household's server": func(c *Connection) { c.ByServer = true },
+	for name, move := range map[string]func(c *aidesk.Connection){
+		"another address":        func(c *aidesk.Connection) { c.Address = elsewhere },
+		"the household's server": func(c *aidesk.Connection) { c.ByServer = true },
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := household(t)
@@ -75,7 +76,7 @@ func TestAConversationStaysWithItsService(t *testing.T) {
 	if _, asked := h.put(t, "c", "q2", unknownQuestion); !asked.Agreed || h.talk(t).Moved {
 		t.Errorf("%+v", asked)
 	}
-	h.service.connection = Connection{State: Off}
+	h.service.connection = aidesk.Connection{State: Off}
 	if h.talk(t).Moved {
 		t.Error("nobody else is asked while AI is off")
 	}
@@ -135,7 +136,7 @@ func TestAllowingAConversation(t *testing.T) {
 // On another device somebody allows a conversation or a helper for another service, while a request to the first
 // one is on its way. Its answer has no effect any more.
 func TestAllowedForAnotherServiceDuringTheAnswer(t *testing.T) {
-	other := Connection{State: Ready, Address: elsewhere}.identity()
+	other := string(aidesk.Connection{State: Ready, Address: elsewhere}.To())
 	t.Run("a conversation", func(t *testing.T) {
 		h := household(t)
 		h.put(t, "c", "q", unknownQuestion)
@@ -178,7 +179,7 @@ func TestAConversationDoesNotKeepTheAddress(t *testing.T) {
 	h.put(t, "c", "q", unknownQuestion)
 	h.send(t, "q-a", Totals)
 	kept := kerneltest.All(t, h.Fixture, kernel.Conversations)
-	if want := h.service.connection.identity(); len(kept) != 1 || kept[0].Service != want {
+	if want := string(h.service.connection.To()); len(kept) != 1 || kept[0].Service != want {
 		t.Errorf("%+v instead of %q", kept, want)
 	}
 	var none domain.Conversation

@@ -16,6 +16,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/monstercameron/CashFlux/internal/airelay"
 )
 
 // builds is where fw dev puts what it builds.
@@ -62,6 +64,7 @@ type manifest struct {
 
 func main() {
 	http.HandleFunc("/", page)
+	http.Handle(airelay.Path, airelay.New(nil))
 	if err := http.ListenAndServe(os.Getenv("ADDR"), nil); err != nil {
 		slog.Error("the development page cannot be served", "err", err)
 		os.Exit(1)

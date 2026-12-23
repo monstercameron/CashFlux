@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	autorules "github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/settings"
 )
@@ -28,7 +29,7 @@ func itemsOf(items []Item) map[ItemKind]int {
 	return out
 }
 
-func sentText(r Request) string {
+func sentText(r aidesk.Talk) string {
 	text := r.Rules + r.Data
 	for _, turn := range r.Turns {
 		text += "\n" + turn.Text
@@ -60,7 +61,7 @@ func TestTotalsHoldNoPayment(t *testing.T) {
 	}
 	// The answer keeps the name of its service, also when there is none any more.
 	asked := h.service.connection.Name
-	h.service.connection = Connection{State: Off}
+	h.service.connection = aidesk.Connection{State: Off}
 	if m := must(h.Conversation(t.Context(), "c"))(t).Messages; asked == "" || m[0].Service != "" || m[1].Service != asked {
 		t.Errorf("%q answered, and the messages say %+v", asked, m)
 	}
@@ -211,7 +212,7 @@ func TestTheLastOfTheLimitIsUsedOnce(t *testing.T) {
 	if first.Problem != nil || second.Problem != nil {
 		t.Fatalf("%+v, %+v", first.Problem, second.Problem)
 	}
-	h.service.answer = func(ctx context.Context, r Request, words func(string)) (Reply, error) {
+	h.service.answer = func(ctx context.Context, r aidesk.Talk, words func(string)) (aidesk.Answer, error) {
 		_, err := h.Send(ctx, Sending{MessageID: "q2-a", Share: Totals, Stamp: second.Stamp}, nil)
 		refused(t, err, ProblemCost)
 		_, err = h.Send(ctx, Sending{MessageID: "q1-a", Share: Totals, Stamp: first.Stamp}, nil)
@@ -233,25 +234,26 @@ func TestRequestsThatEndOtherwise(t *testing.T) {
 	broken := errors.New("broken")
 	atMost := func(h *home) int64 { return h.spending(t).Booked }
 	for name, c := range map[string]struct {
-		reply  Reply
+		reply  aidesk.Answer
 		err    error
 		state  MessageState
 		code   string
 		booked bool
 	}{
-		"offline":      {err: ErrOffline, state: Failed, code: ProblemOffline},
-		"key":          {err: ErrKey, state: Failed, code: ProblemKey},
-		"not sent":     {err: ErrNotSent, state: Failed, code: ProblemSetup},
-		"declined":     {err: fmt.Errorf("no credit: %w", ErrDeclined), state: Failed, code: ProblemAnswer},
-		"broken":       {reply: Reply{Text: "You"}, err: broken, state: Failed, code: ProblemAnswer, booked: true},
-		"empty":        {reply: Reply{Text: " "}, state: Failed, code: ProblemAnswer, booked: true},
-		"nonsense":     {reply: Reply{Calls: []Call{call("add_task", `{`), call("rm", `{}`)}}, state: Failed, code: ProblemAnswer, booked: true},
-		"not counted":  {reply: Reply{Text: "You"}, state: Done, booked: true},
-		"switched off": {reply: Reply{Text: "You"}, err: fmt.Errorf("sending: %w", ErrStopped), state: Stopped, booked: true},
+		"offline":      {err: aidesk.ErrOffline, state: Failed, code: ProblemOffline},
+		"key":          {err: aidesk.ErrKey, state: Failed, code: ProblemKey},
+		"not sent":     {err: aidesk.ErrNotSent, state: Failed, code: ProblemSetup},
+		"no credit":    {err: fmt.Errorf("%w: %w", aidesk.ErrDeclined, aidesk.ErrCredit), state: Failed, code: ProblemCredit},
+		"declined":     {err: fmt.Errorf("busy: %w", aidesk.ErrDeclined), state: Failed, code: ProblemAnswer},
+		"broken":       {reply: aidesk.Answer{Text: "You"}, err: broken, state: Failed, code: ProblemAnswer, booked: true},
+		"empty":        {reply: aidesk.Answer{Text: " "}, state: Failed, code: ProblemAnswer, booked: true},
+		"nonsense":     {reply: aidesk.Answer{Calls: []aidesk.Call{call("add_task", `{`), call("rm", `{}`)}}, state: Failed, code: ProblemAnswer, booked: true},
+		"not counted":  {reply: aidesk.Answer{Text: "You"}, state: Done, booked: true},
+		"switched off": {reply: aidesk.Answer{Text: "You"}, err: fmt.Errorf("sending: %w", aidesk.ErrStopped), state: Stopped, booked: true},
 	} {
 		h := household(t)
 		h.put(t, "c", "q", unknownQuestion)
-		h.service.answer = func(context.Context, Request, func(string)) (Reply, error) { return c.reply, c.err }
+		h.service.answer = func(context.Context, aidesk.Talk, func(string)) (aidesk.Answer, error) { return c.reply, c.err }
 		got := h.send(t, "q-a", Totals)
 		if got.State != c.state || (got.Problem != nil) != (c.code != "") || got.Problem != nil && got.Problem.Code != c.code || got.Text != c.reply.Text {
 			t.Errorf("%s: %+v", name, got)
@@ -280,10 +282,10 @@ func TestStopping(t *testing.T) {
 	h := household(t)
 	h.put(t, "c", "q", unknownQuestion)
 	ctx, stop := context.WithCancel(t.Context())
-	h.service.answer = func(ctx context.Context, _ Request, words func(string)) (Reply, error) {
+	h.service.answer = func(ctx context.Context, _ aidesk.Talk, words func(string)) (aidesk.Answer, error) {
 		words("Beca")
 		stop()
-		return Reply{Text: "Beca"}, ctx.Err()
+		return aidesk.Answer{Text: "Beca"}, ctx.Err()
 	}
 	var heard []string
 	p := must(h.Preview(t.Context(), "q-a", Totals))(t)
@@ -307,7 +309,7 @@ func TestAnswersThatComeTooLate(t *testing.T) {
 		h.put(t, "c", "q", unknownQuestion)
 		h.put(t, "d", "other", unknownQuestion)
 		p := must(h.Preview(t.Context(), "q-a", Totals))(t)
-		h.service.answer = func(ctx context.Context, r Request, words func(string)) (Reply, error) {
+		h.service.answer = func(ctx context.Context, r aidesk.Talk, words func(string)) (aidesk.Answer, error) {
 			during(h)
 			return says("First.")(ctx, r, words)
 		}
@@ -367,7 +369,7 @@ func TestTheServiceAsksToSeeMore(t *testing.T) {
 	if got := h.send(t, "q-a", Detail); got.Needs != Nothing || got.Share != Detail || got.Text != "At the Fishmonger." {
 		t.Errorf("%+v", got)
 	}
-	if tools := mapped(h.service.asked[1].Tools, func(t Tool) string { return t.Name }); slices.Contains(tools, needsPayments) || !slices.Contains(tools, "set_category") {
+	if tools := mapped(h.service.asked[1].Tools, func(t aidesk.Tool) string { return t.Name }); slices.Contains(tools, needsPayments) || !slices.Contains(tools, "set_category") {
 		t.Errorf("%v", tools)
 	}
 }

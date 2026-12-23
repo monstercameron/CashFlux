@@ -49,6 +49,7 @@ type books struct {
 	history map[filed]map[string]int
 	paid    map[habit][]domain.Transaction
 	asides  reviewqueue.Resolutions
+	answers *smartAnswers
 	// copies are the groups of twice, and double has the ids of everything in them.
 	copies []dedupe.Copies
 	double map[string]bool

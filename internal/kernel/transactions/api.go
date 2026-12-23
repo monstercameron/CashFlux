@@ -85,6 +85,12 @@ type API interface {
 	Categorize(ctx context.Context, choice Categorized) (kernel.Receipt, error)
 	// CategorizeAll does several Categorize at once, all of them or none.
 	CategorizeAll(ctx context.Context, choices []Categorized) (kernel.Receipt, error)
+	// AskSmart asks the service for categories about all payments that wait for one and that neither a rule
+	// nor the past knows, and keeps what it is sure of as suggestions with WhySmart. It sends the texts of
+	// the payments and the names of the categories, and no text twice. It does nothing while there is no
+	// service or it is off, while it is asked already, and for a minute after it failed. It fails when the
+	// limit for the month does not allow the request. found is how many texts got a category.
+	AskSmart(ctx context.Context) (found int, err error)
 	// Accept marks transactions as looked at, with nothing else changed. They leave the review,
 	// also without a category or as a payment that looked like a transfer.
 	Accept(ctx context.Context, transactions []Ref) (kernel.Receipt, error)

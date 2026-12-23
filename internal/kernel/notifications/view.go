@@ -102,7 +102,7 @@ func (s service) Bell(ctx context.Context) (Bell, error) {
 		latest := slices.Clone(notificationview.Visible(items, now.Unix()))
 		notificationview.SortForAttention(latest)
 		slices.SortStableFunc(latest, func(a, b notifyfeed.Item) int { return cmp.Compare(b.At, a.At) })
-		if bell.Latest, err = alerts(r, now, latest[:min(len(latest), latestAlerts)]); err != nil {
+		if bell.Latest, err = alerts(r, now, seen, latest[:min(len(latest), latestAlerts)]); err != nil {
 			return bell, err
 		}
 		items = notificationview.Select(items, now.Unix(), notificationview.Filter{View: notificationview.ViewNeeds})

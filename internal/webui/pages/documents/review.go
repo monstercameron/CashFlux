@@ -36,6 +36,8 @@ func (r *review) draw(ctx context.Context) h.Node {
 	r.places = map[string]*h.ElRef{"need": {}, "new": {}, "rest": {}}
 	r.data = design.ReadBy(ctx, rx.Const(r.id), look(r.area.Review))
 	r.refresh = r.data.Reload
+	// The lines are complete without it, so it is no reason to say anything when that does not work.
+	design.ReadBy(ctx, rx.Const(r.id), r.area.AskSmart)
 	main := widgets.Action{ID: "main", Label: kit.Fn(func(t *rx.Track) string { return r.mainLabel(ctx, r.now(t)) }), OnClick: func() { r.main(ctx) }, Busy: r.do.IsBusy}
 	return h.Fragment(
 		design.Page(ctx, design.PageOpts{

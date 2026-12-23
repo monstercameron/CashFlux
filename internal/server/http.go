@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/airelay"
 )
 
 // VersionResponse is returned by /v1/version for client compatibility checks.
@@ -339,12 +341,25 @@ func NewMux(cfg Config, stores ...*Store) http.Handler {
 	mux.Handle("GET /portal/", portalHandler(cfg))
 	mux.HandleFunc("OPTIONS /v1/me", handleCORSPreflight(cfg))
 	mux.HandleFunc("GET /v1/me", handleMe(cfg, store))
+	mux.Handle(airelay.Path, relayHandler(cfg))
 	if app != nil {
 		// The primary SPA is the final GET catch-all. Go's ServeMux chooses all
 		// exact and longer API/console/portal patterns above before this route.
 		mux.Handle("/", app)
 	}
 	return maxInFlightMiddleware(cfg.HTTPMaxInFlight, securityHeadersMiddleware(requestIDMiddleware(requestLogMiddlewareSampled(cfg.Logger, cfg.Metrics, cfg.LogHotPathSampleRate, userRateLimitMiddleware(cfg.HTTPUserRateLimitPerMinute, cfg, rateLimitMiddleware(cfg.HTTPRateLimitPerMinute, cfg, mux))))))
+}
+
+// relayPerMinute is how many requests of one address are passed on to an AI service in a minute.
+const relayPerMinute = 60
+
+// relayHandler passes on what the app asks an AI service with the person's own key. It is off together
+// with the AI of the server.
+func relayHandler(cfg Config) http.Handler {
+	if cfg.AIProxyDisabled {
+		return http.NotFoundHandler()
+	}
+	return authRateLimitMiddleware(relayPerMinute, cfg)(airelay.New(nil))
 }
 
 func handleLegalDocument(doc LegalResponse) http.HandlerFunc {

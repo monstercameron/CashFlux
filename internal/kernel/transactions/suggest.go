@@ -45,8 +45,8 @@ func (b *books) rulesOf() (*ruleapply.Filer, error) {
 }
 
 // suggest returns the category a transaction without one would get: what a rule says, where this
-// payee was filed before, a category that the payee is named like, or what the app knows of the shop.
-// Everything is found on the device.
+// payee was filed before, what the service for categories was sure of when it was last asked, a category
+// that the payee is named like, or what the app knows of the shop. Nothing is sent for it.
 func (b *books) suggest(t domain.Transaction) (*Suggestion, error) {
 	if !b.unfiled(t) {
 		return nil, nil
@@ -62,6 +62,11 @@ func (b *books) suggest(t domain.Transaction) (*Suggestion, error) {
 	}
 	if category, count, only := b.before(t); category != "" {
 		return b.suggestion(category, WhyBefore, count, "", only && count >= sureAfter), nil
+	}
+	if category, err := b.smart(t); err != nil {
+		return nil, err
+	} else if category != "" {
+		return b.suggestion(category, WhySmart, 0, "", false), nil
 	}
 	if rule != nil && b.category[rule.SetCategoryID].Kind == kindFor(t) {
 		return b.suggestion(rule.SetCategoryID, WhyKnown, 0, "", false), nil

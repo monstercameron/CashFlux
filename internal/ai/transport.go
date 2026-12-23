@@ -31,18 +31,18 @@ func FetchModels(agreed aiprovider.Service, apiKey string, onResult func([]strin
 // TryKey asks the service at an address for its models, to see whether it takes a key. It is how AI is
 // switched on: the page names the address before the person does that, and AI stays off when the key is
 // refused. So it is the one request that is made while AI is off, and nothing else may use it. agreed is the
-// service at the address that the page named.
-func TryKey(agreed aiprovider.Service, address, apiKey string, onResult func([]string), onError func(Failure)) func() {
+// service at the address that the page named, and relay is that of Route.
+func TryKey(agreed aiprovider.Service, address, relay, apiKey string, onResult func([]string), onError func(Failure)) func() {
 	address, err := aiprovider.Address(address)
 	if err != nil {
 		onError(notSent(refusedAddress))
 		return noopCancel
 	}
-	if agreed == "" || agreed != aiprovider.ServiceAt(address, false) {
+	if agreed == "" || agreed != aiprovider.ServiceAt(address, relay != "") {
 		onError(notSent(refusedService))
 		return noopCancel
 	}
-	return pass{address: address, holds: func() bool { return true }}.models(apiKey, onResult, onError)
+	return pass{address: address, relay: relay, holds: func() bool { return true }}.models(apiKey, onResult, onError)
 }
 
 func (p pass) models(apiKey string, onResult func([]string), onError func(Failure)) func() {
@@ -473,7 +473,7 @@ func postResponsesStream(agreed aiprovider.Service, apiKey string, body []byte, 
 		return nil
 	}))
 
-	js.Global().Call("fetch", p.address+"/responses", opts).
+	js.Global().Call("fetch", p.to()+"/responses", opts).
 		Call("then", onResp).
 		Call("catch", onCatch)
 	leave = p.watch(func() {

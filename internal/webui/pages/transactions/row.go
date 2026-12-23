@@ -213,10 +213,20 @@ func (p *ledger) filingActions(ctx context.Context, row transactions.Row) []widg
 	if row.Suggested == nil {
 		return []widgets.Action{{ID: "choose", Label: kit.Msg("web.transactions.do.choose"), Variant: kit.Outline, OnClick: func() { p.open(panel{fileVerb, row.ID}) }}}
 	}
-	return []widgets.Action{{
-		ID: "use", Label: kit.Msg("web.transactions.do.use", i18n.Str("category", row.Suggested.Category)), Variant: kit.Outline,
-		OnClick: func() { p.file(ctx, *row.Suggested, row.Ref) },
-	}}
+	return []widgets.Action{p.using(ctx, *row.Suggested, row.Ref)}
+}
+
+// using is the button that files payments in a suggested category. One that a service suggested has a plus
+// on its border.
+func (p *ledger) using(ctx context.Context, use transactions.Suggestion, refs ...transactions.Ref) widgets.Action {
+	out := widgets.Action{
+		ID: "use", Label: kit.Msg("web.transactions.do.use", i18n.Str("category", use.Category)), Variant: kit.Outline,
+		OnClick: func() { p.file(ctx, use, refs...) },
+	}
+	if use.Why == transactions.WhySmart {
+		return design.Smart(ctx, out)
+	}
+	return out
 }
 
 // menu is what people do with a row without opening it.

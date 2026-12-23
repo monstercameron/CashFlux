@@ -102,14 +102,13 @@ const calm = async (page) => {
   await page.waitForTimeout(400);
 };
 
-const own = (page) => page.getByRole("radio", { name: /^A service, with our own key/ });
-const off = (page) => page.getByRole("radio", { name: "Off", exact: true });
+const own = (page) => page.getByRole("switch", { name: "Answer questions and read files" });
 const openAI = async (page) => {
   await go(page, "/settings");
   await page.locator('a[href*="view=ai"]').first().click();
 };
 const switchOn = async (page) => {
-  await page.getByRole("button", { name: "Add key" }).click();
+  await page.getByRole("button", { name: "Add key" }).first().click();
   await page.getByRole("textbox", { name: "Key for the AI service" }).fill(key);
   await page.getByRole("textbox", { name: "Address of another service" }).fill(service);
   await page.getByRole("button", { name: "Save key" }).click();
@@ -166,7 +165,7 @@ await walk("a picture through Imports, then AI off", "/settings?view=ai", async 
   }
 
   await openAI(page);
-  await off(page).check();
+  await own(page).uncheck();
   await left(page, "AI is switched off", 2);
 
   await go(page, "/documents");

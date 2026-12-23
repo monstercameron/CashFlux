@@ -63,26 +63,34 @@ func (c *counter) Committed(_ context.Context, r kernel.Receipt) { c.receipts = 
 type service struct {
 	address, question string
 	fails             error
+	relayed           bool
 	requests          int
 	during            func() // runs before a test of a key ends
 }
 
 const rightKey = "sk-right-key-1234"
 
-func (s *service) Models(_ context.Context, address, key string) ([]string, error) {
-	s.address, s.requests = address, s.requests+1
+func (s *service) Models(_ context.Context, to device.Access) ([]string, error) {
+	s.address, s.relayed, s.requests = to.Address, to.Relayed, s.requests+1
 	if s.during != nil {
 		s.during()
 	}
-	if key != rightKey {
+	if to.Key != rightKey {
 		return nil, device.ErrKeyRefused
 	}
 	return []string{"small", "large"}, s.fails
 }
 
-func (s *service) Search(_ context.Context, address, _, model, question string) (string, error) {
-	s.address, s.question, s.requests = address, question, s.requests+1
-	return "answer of " + model, s.fails
+func (s *service) TryJev(_ context.Context, key string) error {
+	if s.requests++; key != rightKey {
+		return device.ErrKeyRefused
+	}
+	return s.fails
+}
+
+func (s *service) Search(_ context.Context, to device.Access, question string) (string, error) {
+	s.address, s.relayed, s.question, s.requests = to.Address, to.Relayed, question, s.requests+1
+	return "answer of " + to.Model, s.fails
 }
 
 type fixture struct {

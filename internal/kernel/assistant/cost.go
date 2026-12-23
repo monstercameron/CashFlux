@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -25,7 +26,7 @@ var uses = map[string]UseKind{
 }
 
 // tokensCost is what a request costs in billionths of a dollar.
-func tokensCost(price Price, in, out int64) (int64, error) {
+func tokensCost(price aidesk.Price, in, out int64) (int64, error) {
 	return aicost.Tokens(price.In, price.Out, in, out)
 }
 

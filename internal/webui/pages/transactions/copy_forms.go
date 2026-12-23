@@ -118,6 +118,7 @@ var filingCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.file.later":   "Not now",
 	"web.transactions.file.nothing": "Nothing to do",
 	"web.transactions.why.rule":     "Your rule for “{text}” says so.",
+	"web.transactions.why.smart":    "Smart+ suggests this.",
 	"web.transactions.why.known":    "CashFlux knows this shop.",
 
 	"web.transactions.other.out":     "Where did it go?",

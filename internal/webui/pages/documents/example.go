@@ -148,6 +148,9 @@ func (e *example) Offer(_ context.Context, id string, ask documents.Ask) (docume
 	return documents.Offer{Agreed: "yes", Ask: ask, File: s.File, Service: "OpenAI", Through: documents.OwnKey, Picture: true, Size: 1_240_000, Lines: s.NoCategory, Cost: &cost}, err
 }
 
+// AskSmart asks nobody: the example has its proposals already.
+func (e *example) AskSmart(context.Context, string) (int, error) { return 0, nil }
+
 func (e *example) ReadWithService(_ context.Context, id string, _ documents.Agreed) (documents.Outcome, error) {
 	receipt, err := e.change(id, func(s *sample) error {
 		if !s.Unread {

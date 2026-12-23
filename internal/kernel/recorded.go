@@ -143,6 +143,7 @@ var recordedValues = map[string]parts{
 
 	"cashflux:accounts-grouping":    allView,
 	"cashflux:ai-open:":             allView, // what a request to an AI service on its way can cost
+	"cashflux:smart-categories":     allView, // what a service answered about payments without a category
 	"cashflux:tx-filter":            allView,
 	"cashflux:reports":              allView, // what each member chose and saved for themselves
 	"cashflux:report-range":         allView,

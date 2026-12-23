@@ -28,13 +28,13 @@ func (blind) Enter(context.Context, []byte) error { return errDamaged }
 
 type service struct{}
 
-func (service) Models(context.Context, string, string) ([]string, error) {
+func (service) Models(context.Context, device.Access) ([]string, error) {
 	return []string{"small", "large"}, nil
 }
 
-func (service) Search(context.Context, string, string, string, string) (string, error) {
-	return "", nil
-}
+func (service) Search(context.Context, device.Access, string) (string, error) { return "", nil }
+
+func (service) TryJev(context.Context, string) error { return nil }
 
 // things are what a device holds that commands are about.
 type things struct{ copy, book, file string }
@@ -93,8 +93,14 @@ var commands = map[string]func(context.Context, *device.Device, things) error{
 	"SetKey": func(ctx context.Context, d *device.Device, _ things) error {
 		return d.SetKey(ctx, settings.KeyDraft{Key: "sk-right-key-1234"})
 	},
-	"RemoveKey":       func(ctx context.Context, d *device.Device, _ things) error { return d.RemoveKey(ctx) },
-	"SetModel":        func(ctx context.Context, d *device.Device, _ things) error { return d.SetModel(ctx, "large") },
+	"RemoveKey": func(ctx context.Context, d *device.Device, _ things) error { return d.RemoveKey(ctx) },
+	"SetModel":  func(ctx context.Context, d *device.Device, _ things) error { return d.SetModel(ctx, "large") },
+	"SetRelay":  func(ctx context.Context, d *device.Device, _ things) error { return d.SetRelay(ctx, true) },
+	"SetJev":    func(ctx context.Context, d *device.Device, _ things) error { return d.SetJev(ctx, true) },
+	"SetJevKey": func(ctx context.Context, d *device.Device, _ things) error {
+		return d.SetJevKey(ctx, "sk-right-key-1234")
+	},
+	"RemoveJevKey":    func(ctx context.Context, d *device.Device, _ things) error { return d.RemoveJevKey(ctx) },
 	"RemoveOldWebKey": func(ctx context.Context, d *device.Device, _ things) error { return d.RemoveOldWebKey(ctx) },
 	"OpenBook":        func(ctx context.Context, d *device.Device, on things) error { return d.OpenBook(ctx, on.book) },
 	"AddBook":         func(ctx context.Context, d *device.Device, _ things) error { return d.AddBook(ctx, "car", "Car") },
@@ -158,6 +164,9 @@ func TestCommands(t *testing.T) {
 		}
 		if name == "SetModel" {
 			ok(t, commands["SetAIMode"](t.Context(), w.home, on))
+		}
+		if name == "RemoveJevKey" || name == "SetJev" {
+			ok(t, commands["SetJevKey"](t.Context(), w.home, on))
 		}
 		if name == "RemoveOldWebKey" {
 			ok(t, w.app.SetKV("cashflux:websearch-key", "old"))

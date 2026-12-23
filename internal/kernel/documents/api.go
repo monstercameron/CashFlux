@@ -11,8 +11,9 @@
 //     to the lines of the file. Add is refused while one line or question is without an answer.
 //   - One step back. Add and TakeBack are one commit each, with everything they cause: links,
 //     splits, set-aside money, tasks and what the rules did.
-//   - Asked each time. Only ReadWithService sends anything to an AI service, and only what an Offer
-//     named that a person has just agreed to.
+//   - Agreed to. ReadWithService sends to an AI service only what an Offer named that a person has just
+//     agreed to. AskSmart sends the texts of lines and the names of categories, and only to the service
+//     that the person switched on for that in Settings.
 //
 // An import that is not finished belongs to the household: it is there on every device. Its lines
 // are kept, and its file only while it waits to be read, or when a copy in Files was asked for.
@@ -32,6 +33,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -59,6 +61,11 @@ type API interface {
 	// for something else, is refused with ProblemAgreed. The answer of the service is read like a
 	// file. When it fails the import stays as it was.
 	ReadWithService(ctx context.Context, importID string, agreed Agreed) (Outcome, error)
+	// AskSmart asks the service that the person switched on for categories about the new lines that have
+	// none, and keeps what it is sure of as proposals. Without one, while it is blocked or asked already,
+	// for a file that is not read and for a question that it had before it does nothing. found is how many
+	// texts got a category.
+	AskSmart(ctx context.Context, importID string) (found int, err error)
 
 	// Answer settles how the whole file is read, and reads its lines anew. What a person decided
 	// about a line stays where the line still says the same. The answer is remembered for this
@@ -158,27 +165,24 @@ const (
 // good for that once, for an hour.
 type Agreed string
 
-// Through says how a service is reached.
-type Through string
-
-// The ways to a service.
-const (
-	OwnKey Through = "key"    // with the person's own key
-	Server Through = "server" // through the household's server
+// Through says how a service is reached, and Blocked why nothing can be sent now.
+type (
+	Through = aidesk.Through
+	Blocked = aidesk.Blocked
 )
 
-// Blocked says why nothing can be sent now.
-type Blocked string
-
-// The reasons, the first that applies.
+// What an Offer says about the service. Package aidesk explains each.
 const (
-	BlockedOff     Blocked = "off"     // AI is switched off
-	BlockedKey     Blocked = "key"     // there is no key
-	BlockedRefused Blocked = "refused" // the service did not accept the key
-	BlockedOffline Blocked = "offline" // there is no connection
-	BlockedLimit   Blocked = "limit"   // the limit for this month is reached
-	BlockedPrice   Blocked = "price"   // there is a limit, and nobody knows what the model costs
-	BlockedCost    Blocked = "cost"    // it can cost more than is left of the limit
+	OwnKey = aidesk.OwnKey
+	Server = aidesk.Server
+
+	BlockedOff     = aidesk.BlockedOff
+	BlockedKey     = aidesk.BlockedKey
+	BlockedRefused = aidesk.BlockedRefused
+	BlockedOffline = aidesk.BlockedOffline
+	BlockedLimit   = aidesk.BlockedLimit
+	BlockedPrice   = aidesk.BlockedPrice
+	BlockedCost    = aidesk.BlockedCost
 )
 
 // Offer is what a service would get.

@@ -13,29 +13,30 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // helper is a service that answers as it is told, and keeps what it got.
 type helper struct {
-	terms  Terms
+	terms  aidesk.Terms
 	answer string
 	err    error
-	got    []Request
+	got    []aidesk.Job
 	before func()
 	// What Answer says about the cost.
 	reached      bool
 	tokens, cost int64
 }
 
-func (s *helper) Terms(context.Context, Request) (Terms, error) { return s.terms, nil }
+func (s *helper) Terms(context.Context, aidesk.Job) (aidesk.Terms, error) { return s.terms, nil }
 
-func (s *helper) Send(_ context.Context, r Request) (Reply, error) {
+func (s *helper) Send(_ context.Context, r aidesk.Job) (aidesk.Reply, error) {
 	s.got = append(s.got, r)
 	if s.before != nil {
 		s.before()
 	}
-	return Reply{Text: s.answer, Reached: s.reached, Tokens: s.tokens, Cost: s.cost}, s.err
+	return aidesk.Reply{Text: s.answer, Reached: s.reached, Tokens: s.tokens, Cost: s.cost}, s.err
 }
 
 var picture = []byte("\x89PNG and the rest")
@@ -45,8 +46,8 @@ const photo = `{"kind":"receipt","shop":"Corner Market","day":"2026-06-14","tota
 
 func (h home) withService() (home, *helper) {
 	cost := money.New(1, "USD")
-	s := &helper{terms: Terms{To: "one", Service: "OpenAI", Through: OwnKey, Cost: &cost}, answer: photo}
-	h.s = newService(h.Kernel, s)
+	s := &helper{terms: aidesk.Terms{To: "one", Service: "OpenAI", Through: OwnKey, Cost: &cost}, answer: photo}
+	h.s = newService(h.Kernel, aidesk.New(h.Kernel, s))
 	return h, s
 }
 
@@ -119,7 +120,7 @@ func TestAnAgreementHoldsForOneService(t *testing.T) {
 	if _, err := h.s.Read(t.Context(), "photo", File{Name: "receipt.png", MIME: "image/png", Data: picture}); err != nil {
 		t.Fatal(err)
 	}
-	for _, other := range []Terms{
+	for _, other := range []aidesk.Terms{
 		{To: "one", Service: "https://elsewhere.example", Through: OwnKey}, {To: "one", Service: "OpenAI", Through: Server}, {To: "another", Service: "OpenAI", Through: OwnKey},
 	} {
 		before := s.terms
@@ -164,7 +165,7 @@ func TestAFailedServiceLeavesTheImport(t *testing.T) {
 		t.Fatal(err)
 	}
 	for code, err := range map[string]error{
-		ProblemOffline: ErrOffline, ProblemKey: ErrKey, ProblemCredit: ErrCredit, ProblemBusy: ErrBusy, ProblemSettings: ErrSettings,
+		ProblemOffline: aidesk.ErrOffline, ProblemKey: aidesk.ErrKey, ProblemCredit: aidesk.ErrCredit, ProblemBusy: aidesk.ErrBusy, ProblemSettings: aidesk.ErrModel,
 		ProblemService: errors.New("broken"),
 	} {
 		s.err = err
@@ -298,6 +299,46 @@ func TestAFinishedStatementSaysWhatWasNotCompared(t *testing.T) {
 	h.add("scan")
 	if d := h.details("scan"); d.Check != nil || d.NotCompared == nil || d.NotCompared.Code != NoticeNotCompared {
 		t.Errorf("got %+v, %+v", d.Check, d.NotCompared)
+	}
+}
+
+// A service that was switched on for categories is asked by itself, once for each question. Any other one
+// waits until somebody agrees.
+func TestAskSmart(t *testing.T) {
+	h, s := newHome(t).withService()
+	h.read("june", "checking", "06/15/2026,ZORP,-912.34\n06/17/2026,QUUX,-7.00\n")
+	s.answer = `{"items":[{"i":0,"category":"Food"}]}`
+	ask := func(want, sent int) {
+		t.Helper()
+		if found, err := h.s.AskSmart(t.Context(), "june"); err != nil || found != want || len(s.got) != sent {
+			t.Errorf("got %d, %v after %d requests, want %d after %d", found, err, len(s.got), want, sent)
+		}
+	}
+	ask(0, 0)
+	s.terms.Standing, s.terms.Blocked = true, BlockedOffline
+	ask(0, 0)
+	s.terms.Blocked = ""
+	h.Identity.Become(domain.RoleViewer)
+	ask(0, 0)
+	h.Identity.Become(domain.RoleOwner)
+	ask(1, 1)
+	if r := h.review("june"); r.Lines.New[0].ProposedCategory != "Food" || r.Lines.New[0].Category != "" || r.Lines.New[1].ProposedCategory != "" {
+		t.Errorf("got %+v", r.Lines.New)
+	}
+	if sent := s.got[0]; len(sent.Lines) != 2 || strings.Contains(sent.Texts, "912") {
+		t.Errorf("sent %+v", sent)
+	}
+	s.answer = `{"items":[]}`
+	ask(0, 2) // about the other line alone
+	ask(0, 2)
+	if _, err := h.s.Read(t.Context(), "photo", File{Name: "receipt.png", MIME: "image/png", Data: picture}); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := h.s.AskSmart(t.Context(), "photo"); found != 0 || err != nil || len(s.got) != 2 {
+		t.Errorf("a file that is not read: %d, %v", found, err)
+	}
+	if _, err := h.s.AskSmart(t.Context(), "none"); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("no such import: %v", err)
 	}
 }
 

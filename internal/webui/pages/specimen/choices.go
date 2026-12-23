@@ -15,6 +15,8 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/charts"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // choicesPart has what looks the same on every page: choices with one, two and three lines on a phone,

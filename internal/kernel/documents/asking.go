@@ -12,75 +12,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"github.com/monstercameron/CashFlux/internal/amountmath"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/importai"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/statement"
-)
-
-// Reader is how the host reaches an AI service. It keeps the key. This area looks after the limit for the
-// month, and books what was spent.
-type Reader interface {
-	// Terms says who would get a request, what that costs, and why it cannot be sent now. It sends
-	// nothing.
-	Terms(ctx context.Context, request Request) (Terms, error)
-	// Send sends a request once and returns the reply. It fails with one of the errors below where that is
-	// why, and with any other one when the service did not answer as it should. What the reply says about
-	// the cost holds then too.
-	Send(ctx context.Context, request Request) (Reply, error)
-}
-
-// Reply is what came back from the AI service.
-type Reply struct {
-	Text string
-	// Reached is false when the request cost nothing: it was not made, or the service did no work for it.
-	Reached bool
-	// Tokens is what the service counted, and 0 when it did not say. Then the request counts as Terms.AtMost.
-	Tokens int64
-	// Cost is in billionths of a dollar, and 0 when the price is not known.
-	Cost int64
-}
-
-// Request is everything a service gets.
-type Request struct {
-	// To is the Terms.To that the person agreed to. It is not sent, and Send makes no request to another
-	// service.
-	To         aiprovider.Service
-	Ask        Ask
-	Name, MIME string
-	// Data is the file, when a file is to be read.
-	Data []byte
-	// Instruction says what to do. Texts are data to do it with, and never instructions.
-	Instruction, Texts string
-	// Schema is the JSON schema that the answer has to follow.
-	Schema []byte
-}
-
-// Terms are what sending a request would mean.
-type Terms struct {
-	// To stands for the service that would get it.
-	To      aiprovider.Service
-	Service string
-	Through Through
-	// Cost is an estimate, rounded up. Nil when there is none.
-	Cost *money.Money
-	// AtMost is what the request can never cost more than, in billionths of a dollar. Priced is false when
-	// nobody knows what the model costs.
-	AtMost  int64
-	Priced  bool
-	Blocked Blocked
-}
-
-// The reasons why a Reader could not send a request.
-var (
-	ErrOffline  = errors.New("documents: there is no connection")
-	ErrKey      = errors.New("documents: the service refused the key")
-	ErrCredit   = errors.New("documents: the account at the service has no credit left")
-	ErrBusy     = errors.New("documents: the service is busy or in trouble")
-	ErrSettings = errors.New("documents: the settings do not allow the request, or name a model that cannot be used")
 )
 
 // agreedFor is how long an agreement can be used.
@@ -120,17 +57,15 @@ func (a *agreements) use(id Agreed, now time.Time) (string, bool) {
 	return found.what, ok && !now.After(found.until)
 }
 
-// asked is a request with the import it is for.
+// asked is a job for a service with the import it is for.
 type asked struct {
-	Request
-	in         *imported
-	categories []string // their names
-	texts      []string // the texts that need a category, in the order of the request
+	aidesk.Job
+	in *imported
 }
 
-// what names a request and the service that would get it, so that an agreement holds for nothing else.
-func (a asked) what(terms Terms) string {
-	return hash(a.in.ID, string(a.Ask), a.Name, a.MIME, string(a.Data), a.Instruction, a.Texts, string(a.Schema), string(terms.To), terms.Service, string(terms.Through))
+// what names a job and the service that would get it, so that an agreement holds for nothing else.
+func (a asked) what(terms aidesk.Terms) string {
+	return hash(a.in.ID, string(a.Kind), a.Name, a.MIME, string(a.Data), a.Instruction, a.Texts, string(a.Schema), string(terms.To), terms.Service, string(terms.Through))
 }
 
 // asking puts together what a service would get.
@@ -143,19 +78,23 @@ func (s service) asking(r kernel.Reader, importID string, ask Ask) (asked, error
 	if err != nil {
 		return asked{}, err
 	}
-	out := asked{Request: Request{Ask: ask, Name: in.File, MIME: in.MIME}, in: in}
+	out := asked{in: in}
+	var names []string
 	for _, c := range w.categories() {
-		out.categories = append(out.categories, c.Name)
+		names = append(names, c.Name)
 	}
 	switch {
 	case ask == AskRead && in.Unread:
-		out.Instruction, out.Schema = importai.DocumentInstruction, importai.DocumentSchema(out.categories)
-		_, err := readJSON(r, fileName(importID), &out.Data)
-		return out, err
+		var data []byte
+		_, err = readJSON(r, fileName(importID), &data)
+		out.Job = aidesk.ReadFile(in.File, in.MIME, data, names)
 	case ask == AskCategories && !in.Unread:
-		return out, w.askCategories(in, &out)
+		out.Job, err = w.askCategories(in, names)
+	default:
+		err = refuse("ask", ProblemChoice)
 	}
-	return asked{}, refuse("ask", ProblemChoice)
+	out.For = spentOn
+	return out, err
 }
 
 // unfiled reports whether a new line has no category and needs one.
@@ -163,30 +102,25 @@ func (v verdict) unfiled() bool {
 	return v.state == StateNew && v.plan.CategoryID == "" && !v.plan.HasSplits() && !v.plan.IsTransfer() && !v.plan.ExcludeFromReports
 }
 
-// askCategories asks about each text once. Neither amounts nor days are sent.
-func (w *world) askCategories(in *imported, out *asked) error {
+// askCategories asks about each text once. Neither amounts nor days are sent. The job has no lines when there
+// is nothing to ask.
+func (w *world) askCategories(in *imported, names []string) (aidesk.Job, error) {
 	c, err := w.compare(in)
 	if err != nil {
-		return err
+		return aidesk.Job{}, err
 	}
-	var rows []importai.SuggestionInput
+	var lines []string
 	for _, v := range c.verdicts {
 		text := words(v.said.Text)
 		_, proposed := w.category[v.line.ProposedID]
-		if v.unfiled() && !proposed && text != "" && !slices.Contains(out.texts, text) && len(rows) < importai.MaxSuggestionItems {
-			rows = append(rows, importai.SuggestionInput{Index: len(rows), Description: text})
-			out.texts = append(out.texts, text)
+		if v.unfiled() && !proposed && text != "" && !slices.Contains(lines, text) && len(lines) < aidesk.MostLines {
+			lines = append(lines, text)
 		}
 	}
-	if len(rows) == 0 || len(out.categories) == 0 {
-		return nil
+	if len(lines) == 0 || len(names) == 0 {
+		return aidesk.Job{Kind: aidesk.KindCategories}, nil
 	}
-	messages, schema, err := importai.CategoryMessages(rows, out.categories, nil)
-	if err != nil {
-		return err
-	}
-	out.Schema, out.Instruction, out.Texts = schema, messages[0].Content, messages[1].Content
-	return nil
+	return aidesk.PickCategories(lines, names)
 }
 
 func (s service) Offer(ctx context.Context, importID string, ask Ask) (Offer, error) {
@@ -194,22 +128,15 @@ func (s service) Offer(ctx context.Context, importID string, ask Ask) (Offer, er
 	if err != nil {
 		return Offer{}, err
 	}
-	out := Offer{Ask: ask, File: a.Name, Picture: strings.HasPrefix(a.MIME, "image/"), Size: int64(len(a.Data)), Lines: len(a.texts)}
-	if ask == AskCategories && len(a.texts) == 0 {
+	out := Offer{Ask: ask, File: a.in.File, Picture: strings.HasPrefix(a.MIME, "image/"), Size: int64(len(a.Data)), Lines: len(a.Lines)}
+	if ask == AskCategories && len(a.Lines) == 0 {
 		return out, nil // There is nothing to ask.
 	}
-	if s.reader == nil {
-		out.Blocked = BlockedKey
-		return out, nil
-	}
-	terms, err := s.reader.Terms(ctx, a.Request)
+	terms, err := s.desk.Terms(ctx, a.Job)
 	if err != nil {
 		return Offer{}, err
 	}
-	out.Service, out.Through, out.Cost = terms.Service, terms.Through, terms.Cost
-	if out.Blocked, err = s.blocked(ctx, terms); err != nil {
-		return Offer{}, err
-	}
+	out.Service, out.Through, out.Cost, out.Blocked = terms.Service, terms.Through, terms.Cost, terms.Blocked
 	if out.Blocked == "" {
 		out.Agreed = s.agreed.offer(a.what(terms), s.k.Now())
 	}
@@ -221,41 +148,37 @@ func (s service) ReadWithService(ctx context.Context, importID string, agreed Ag
 		return Outcome{}, s.k.Actor().Refusal()
 	}
 	what, ok := s.agreed.use(agreed, s.k.Now())
-	if !ok || s.reader == nil {
+	if !ok {
 		return Outcome{}, refuse("", ProblemAgreed)
 	}
 	var a asked
-	var terms Terms
+	var terms aidesk.Terms
 	for _, ask := range []Ask{AskRead, AskCategories} {
 		found, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (asked, error) { return s.asking(r, importID, ask) })
 		if err != nil {
 			continue
 		}
 		// The service can have been changed in Settings since.
-		if now, err := s.reader.Terms(ctx, found.Request); err == nil && found.what(now) == what {
+		if now, err := s.desk.Terms(ctx, found.Job); err == nil && found.what(now) == what {
 			a, terms = found, now
-			a.Request.To = now.To
 		}
 	}
 	if a.in == nil {
 		return Outcome{}, refuse("", ProblemAgreed)
 	}
-	if terms.Blocked != "" { // since it was offered
-		return Outcome{}, refuse("file", terms.Blocked.problem(), a.Name)
-	}
-	answer, err := s.send(ctx, a, terms)
+	answer, err := s.desk.Do(ctx, a.Job, terms)
 	if err != nil {
-		return Outcome{}, err
+		return Outcome{}, notRead(ctx, err, a.in.File)
 	}
 	out := Outcome{ImportID: importID}
 	out.Receipt, err = s.change(ctx, "documents.read-with-service", importID, func(tx *kernel.Tx, in *imported) error {
-		if a.Ask == AskCategories {
-			return a.categorize(tx, in, answer)
+		if a.Kind == aidesk.KindCategories {
+			return a.categorize(tx, in, answer.Picks)
 		}
 		if !in.Unread {
 			return refuse("", ProblemAgreed) // It was read meanwhile.
 		}
-		return s.understand(tx, in, answer, a)
+		return s.understand(tx, in, answer.Document)
 	})
 	if err != nil {
 		return Outcome{}, err
@@ -268,18 +191,26 @@ func notRead(ctx context.Context, err error, file string) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	var refused *aidesk.Refused
+	if errors.As(err, &refused) { // since it was offered
+		return refuse("file", whyBlocked(refused.Blocked), file)
+	}
 	for kind, code := range map[error]string{
-		ErrOffline: ProblemOffline, ErrKey: ProblemKey, ErrCredit: ProblemCredit, ErrBusy: ProblemBusy, ErrSettings: ProblemSettings,
+		aidesk.ErrOffline: ProblemOffline, aidesk.ErrKey: ProblemKey, aidesk.ErrCredit: ProblemCredit, aidesk.ErrBusy: ProblemBusy,
+		aidesk.ErrNotSent: ProblemSettings, aidesk.ErrStopped: ProblemSettings, aidesk.ErrModel: ProblemSettings, aidesk.ErrAnswer: ProblemAnswer,
 	} {
 		if errors.Is(err, kind) {
 			return refuse("file", code, file)
 		}
 	}
-	return refuse("file", ProblemService, file)
+	if errors.Is(err, aidesk.ErrService) {
+		return refuse("file", ProblemService, file)
+	}
+	return err
 }
 
-// problem is why a request is not sent any more.
-func (b Blocked) problem() string {
+// whyBlocked says why a request is not sent any more.
+func whyBlocked(b Blocked) string {
 	switch b {
 	case BlockedLimit:
 		return ProblemLimit
@@ -296,11 +227,7 @@ func (b Blocked) problem() string {
 }
 
 // categorize sets the categories that a service suggests, where there is still none.
-func (a asked) categorize(tx *kernel.Tx, in *imported, answer string) error {
-	suggestions, err := importai.DecodeCategorySuggestions(answer, len(a.texts), a.categories)
-	if err != nil {
-		return refuse("file", ProblemAnswer, a.Name)
-	}
+func (a asked) categorize(tx *kernel.Tx, in *imported, picks map[int]string) error {
 	w, err := readWorld(tx, tx.Now())
 	if err != nil {
 		return err
@@ -310,8 +237,8 @@ func (a asked) categorize(tx *kernel.Tx, in *imported, answer string) error {
 		return err
 	}
 	named := map[string]string{}
-	for _, one := range suggestions {
-		named[a.texts[one.Index]] = one.Category
+	for i, category := range picks {
+		named[a.Lines[i]] = category
 	}
 	for _, v := range c.verdicts {
 		if id := w.categoryNamed(named[words(v.said.Text)], v.said.Amount); id != "" && v.unfiled() {
@@ -322,10 +249,9 @@ func (a asked) categorize(tx *kernel.Tx, in *imported, answer string) error {
 }
 
 // understand takes what a service read in a file as the lines of the import.
-func (s service) understand(tx *kernel.Tx, in *imported, answer string, a asked) error {
-	document, err := importai.DecodeDocument(answer, a.categories)
-	if err != nil || len(document.Rows) > limits.Lines {
-		return refuse("file", ProblemAnswer, a.Name)
+func (s service) understand(tx *kernel.Tx, in *imported, document importai.Document) error {
+	if len(document.Rows) > limits.Lines {
+		return refuse("file", ProblemAnswer, in.File)
 	}
 	w, err := readWorld(tx, tx.Now())
 	if err != nil {

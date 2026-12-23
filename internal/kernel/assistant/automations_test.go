@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
@@ -263,9 +264,9 @@ func TestOneHelperThatFailsDoesNotStopTheOthers(t *testing.T) {
 	}
 	h.Clock.Set(h.Clock.Now().AddDate(0, 0, 1))
 	n := 0
-	h.service.answer = func(ctx context.Context, r Request, words func(string)) (Reply, error) {
+	h.service.answer = func(ctx context.Context, r aidesk.Talk, words func(string)) (aidesk.Answer, error) {
 		if n++; n == 1 {
-			return Reply{}, errors.New("broken")
+			return aidesk.Answer{}, errors.New("broken")
 		}
 		return says("Fine.")(ctx, r, words)
 	}

@@ -284,6 +284,8 @@ const (
 	ProblemNoServer        = "settings.problem.noServer"
 	ProblemAddress         = "settings.problem.address"
 	ProblemUnreachable     = "settings.problem.unreachable"
+	ProblemNoRelay         = "settings.problem.noRelay"
+	ProblemOwnAddress      = "settings.problem.ownAddress"
 	ProblemNotServer       = "settings.problem.notServer"
 	ProblemSignIn          = "settings.problem.signIn"
 	ProblemTaken           = "settings.problem.taken"

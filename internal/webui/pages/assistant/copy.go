@@ -90,6 +90,7 @@ var pageText = map[string]string{
 	"web.assistant.offline":        "You are offline. I can still answer questions about balances, spending, bills, budgets and goals.",
 	"web.assistant.reason.setup":   "AI is off, or no AI service is set up. Nothing was sent.",
 	"web.assistant.reason.offline": "You are offline.",
+	"web.assistant.reason.credit":  "Your account with {service} has no credit left. Add some there. Your question is kept.",
 	"web.assistant.reason.answer":  "{service} did not answer. Your question is kept.",
 	"web.assistant.reason.cost":    "This could cost {amount}, more than the {left} left this month.",
 	"web.assistant.reason.price":   "Nobody knows what this model costs, so your monthly limit cannot hold. Choose another model or remove the limit.",

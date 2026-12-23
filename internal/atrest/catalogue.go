@@ -177,6 +177,7 @@ var catalogue = []Entry{
 	{"rhythm-*", MustEncrypt, "Routine settings reveal household behavioral patterns."},
 	{"learn-*", MustEncrypt, "Learning data records merchant and category behavior."},
 	{"freshness-dismissals", MustEncrypt, "Dismissals reveal account freshness and behavior."},
+	{"smart-categories", MustEncrypt, "Suggested categories reveal merchants and spending."},
 	{"review-resolutions", MustEncrypt, "Review decisions can reveal financial data and actions."},
 	{"flag-verdicts", MustEncrypt, "Verdicts may include private transaction decisions."},
 	{"agent-memory", MustEncrypt, "Agent memory can retain private household context."},

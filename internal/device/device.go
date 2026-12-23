@@ -149,6 +149,7 @@ type state struct {
 	Encrypted bool                `json:"encrypted,omitempty"`
 	Outside   settings.Permission `json:"outside,omitempty"`
 	AI        aiState             `json:"ai,omitzero"`
+	Jev       jevState            `json:"jev,omitzero"`
 	// Asked: the browser was asked to keep the data, or the person did not want that.
 	Asked bool `json:"lastingAsked,omitempty"`
 }

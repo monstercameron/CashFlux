@@ -138,7 +138,7 @@ func (p *ledger) settle(ctx context.Context, tier transactions.TierKind, m trans
 	switch {
 	case m.Suggested != nil:
 		return []widgets.Action{
-			action("use", "do.use", kit.Outline, func() { p.file(ctx, *m.Suggested, m.Transactions...) }, i18n.Str("category", m.Suggested.Category)),
+			p.using(ctx, *m.Suggested, m.Transactions...),
 			action("other", "do.other", kit.Ghost, choose),
 		}
 	case tier == transactions.TierTransfer:

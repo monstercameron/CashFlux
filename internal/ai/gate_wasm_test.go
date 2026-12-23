@@ -315,7 +315,7 @@ func TestEveryRequestKeepsToItsAddress(t *testing.T) {
 	setRoute(t, ownRoute())
 	send := senders(direct(ownService), "sk-own", func(string) {})
 	send["TryKey"] = func() func() {
-		return TryKey(direct(ownService), ownService, "sk-new", func([]string) {}, func(Failure) {})
+		return TryKey(direct(ownService), ownService, "", "sk-new", func([]string) {}, func(Failure) {})
 	}
 	for sender, begin := range send {
 		*asked = nil
@@ -395,12 +395,12 @@ func TestEveryRequestGoesThroughTheGate(t *testing.T) {
 	// Switching AI on asks with the new key first, at the address that is on the page and at no other.
 	setRoute(t, Route{Off: true, Address: "https://other.example", KeyFits: fits})
 	asked = nil
-	TryKey(direct(own), own+"/", "sk-new", func([]string) {}, func(why Failure) { t.Errorf("switching AI on: %+v", why) })
+	TryKey(direct(own), own+"/", "", "sk-new", func([]string) {}, func(why Failure) { t.Errorf("switching AI on: %+v", why) })
 	if len(asked) != 1 || asked[0] != own+"/models" {
 		t.Errorf("trying a key asked %v", asked)
 	}
 	refused := ""
-	TryKey(direct("my-server"), "my-server", "sk-new", func([]string) {}, told(func(s string) { refused = s }))
+	TryKey(direct("my-server"), "my-server", "", "sk-new", func([]string) {}, told(func(s string) { refused = s }))
 	if len(asked) != 1 || refused != refusedAddress {
 		t.Errorf("an address that is not one asked %v and said %q", asked, refused)
 	}
@@ -421,7 +421,7 @@ func TestOnlyTheAgreedServiceIsAsked(t *testing.T) {
 		all := senders(agreed, "sk-own", func(why string) { said = why })
 		maps.Copy(all, serverSenders(agreed, home, func(why string) { said = why }))
 		all["TryKey"] = func() func() {
-			return TryKey(agreed, ownService, "sk-own", func([]string) {}, told(func(why string) { said = why }))
+			return TryKey(agreed, ownService, "", "sk-own", func([]string) {}, told(func(why string) { said = why }))
 		}
 		all["RealProvider.Chat"] = func() func() {
 			return RealProvider{agreed}.Chat("sk-own", "m", nil, 0, func(string, Usage) {}, func(why string) { said = why })

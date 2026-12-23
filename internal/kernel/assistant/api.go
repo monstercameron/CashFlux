@@ -35,6 +35,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -50,6 +51,8 @@ const (
 	ProblemOffline = "assistant.problem.offline"
 	// ProblemKey: the service did not accept the key.
 	ProblemKey = "assistant.problem.key"
+	// ProblemCredit: the account at the service has no credit left.
+	ProblemCredit = "assistant.problem.credit"
 	// ProblemAnswer: the service did not answer, or not in a way that can be read.
 	ProblemAnswer = "assistant.problem.answer"
 	// ProblemShare: the service may not see what this needs.
@@ -221,16 +224,16 @@ type Service struct {
 
 // ServiceState says whether the service can be asked. When several hold, the first of the list
 // counts.
-type ServiceState string
+type ServiceState = aidesk.State
 
-// The states of the service.
+// The states of the service. Package aidesk explains each.
 const (
-	NoService    ServiceState = "none"    // no key and no server
-	Off          ServiceState = "off"     // the person switched AI off
-	Offline      ServiceState = "offline" // no connection
-	LimitReached ServiceState = "limit"   // the cost of this month is at the limit or above
-	KeyRefused   ServiceState = "key"     // it did not accept the key at the last attempt
-	Ready        ServiceState = "ready"
+	NoService    = aidesk.NoService
+	Off          = aidesk.Off
+	Offline      = aidesk.Offline
+	LimitReached = aidesk.LimitReached
+	KeyRefused   = aidesk.KeyRefused
+	Ready        = aidesk.Ready
 )
 
 // Share is what the service may see.
@@ -296,13 +299,13 @@ type Message struct {
 }
 
 // Author says who wrote a message.
-type Author string
+type Author = aidesk.Author
 
 // The authors.
 const (
-	ByPerson  Author = "person"
-	ByDevice  Author = "device"
-	ByService Author = "service"
+	ByPerson  = aidesk.ByPerson
+	ByDevice  = aidesk.ByDevice
+	ByService = aidesk.ByService
 )
 
 // MessageState says how an answer ended.

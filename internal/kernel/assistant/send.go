@@ -5,12 +5,12 @@ package assistant
 import (
 	"context"
 	"errors"
-	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -44,7 +44,7 @@ func stuck(tx *kernel.Tx) func(domain.AIRequest) bool {
 }
 
 // prepare makes the request for a message, a conversation or a helper.
-func (s service) prepare(b *books, c Connection, id string, share Share) (prepared, error) {
+func (s service) prepare(b *books, c aidesk.Connection, id string, share Share) (prepared, error) {
 	out := prepared{at: -1}
 	of, err := s.subject(b, id, &out)
 	if err != nil {
@@ -53,7 +53,7 @@ func (s service) prepare(b *books, c Connection, id string, share Share) (prepar
 	if out.share = share; share == Nothing {
 		out.share = more(out.agreed, Totals)
 	}
-	out.moved = out.kind != ForHelper && allowed(out.conversation, c.identity()) != out.agreed
+	out.moved = out.kind != ForHelper && allowed(out.conversation, string(c.To())) != out.agreed
 	of.kind, of.share = out.kind, out.share
 	return out, s.finish(b, c, of, &out)
 }
@@ -94,7 +94,7 @@ func (s service) subject(b *books, id string, out *prepared) (subject, error) {
 }
 
 // finish composes the request and works out what it can cost and whether it may be made.
-func (s service) finish(b *books, c Connection, of subject, out *prepared) error {
+func (s service) finish(b *books, c aidesk.Connection, of subject, out *prepared) error {
 	var err error
 	if out.draft, err = b.compose(of, c.Model); err != nil {
 		return err
@@ -150,7 +150,7 @@ func (s service) Preview(ctx context.Context, id string, share Share) (Preview, 
 			return Preview{}, err
 		}
 		if p.kind != ForMessage {
-			s.running.show(id, c.identity())
+			s.running.show(id, string(c.To()))
 		}
 		return Preview{For: p.kind, Share: p.share, Least: p.least, Service: p.service, Sends: p.sends, Stays: p.stays,
 			AtMost: costOf(p.atMost, p.priced), Left: p.spending.Left(), Problem: p.problem, Stamp: p.stamp}, nil
@@ -211,7 +211,7 @@ func (s service) Send(ctx context.Context, sending Sending, words func(soFar str
 
 // reserve notes that a request is on its way, and keeps what it can cost free of the limit. Two requests
 // cannot both have the last of it, because the second one reads what the first one wrote.
-func (s service) reserve(tx *kernel.Tx, c Connection, p prepared) error {
+func (s service) reserve(tx *kernel.Tx, c aidesk.Connection, p prepared) error {
 	all, err := kernel.List(tx, kernel.Conversations)
 	if err != nil {
 		return err
@@ -236,7 +236,7 @@ func (s service) reserve(tx *kernel.Tx, c Connection, p prepared) error {
 	if err := settle(tx, conversation, conversation.Messages, stuck(tx)); err != nil {
 		return err
 	}
-	conversation.Share, conversation.Service = string(p.share), c.identity()
+	conversation.Share, conversation.Service = string(p.share), string(c.To())
 	conversation.Messages[p.at].Request = &domain.AIRequest{Service: c.Name, Model: c.Model, At: tx.Now(), Items: storedItems(p.sends),
 		Open: true, AtMost: p.atMost, Priced: p.priced}
 	return kernel.Put(tx, kernel.Conversations, conversation)
@@ -255,17 +255,17 @@ func openRequests(c domain.Conversation) int {
 // request asks the service once and keeps what it answers. What was asked is booked also when ctx has
 // ended. An answer that arrives after somebody stopped it, took the consent back or switched AI off is
 // kept as text, and nothing it proposes is.
-func (s service) request(ctx context.Context, c Connection, p prepared, messageID string, words func(string)) (Message, error) {
+func (s service) request(ctx context.Context, c aidesk.Connection, p prepared, messageID string, words func(string)) (Message, error) {
 	if words == nil {
 		words = func(string) {}
 	}
-	var reply Reply
-	failed := ErrNotSent
-	p.request.To = aiprovider.Service(c.identity())
+	var reply aidesk.Answer
+	failed := aidesk.ErrNotSent
+	p.request.To = c.To()
 	if ctx.Err() == nil {
-		reply, failed = s.outside.Asker.Ask(ctx, p.request, words)
+		reply, failed = s.outside.Talker.Ask(ctx, p.request, words)
 	}
-	over := ctx.Err() != nil || errors.Is(failed, ErrStopped) || failed == nil && s.switchedOff(context.WithoutCancel(ctx), c)
+	over := ctx.Err() != nil || errors.Is(failed, aidesk.ErrStopped) || failed == nil && s.switchedOff(context.WithoutCancel(ctx), c)
 	var out Message
 	_, err := s.do(context.WithoutCancel(ctx), "receive", kernel.EditOwn, func(tx *kernel.Tx) error {
 		conversation, at, err := find(tx, messageID)
@@ -292,7 +292,7 @@ func (s service) request(ctx context.Context, c Connection, p prepared, messageI
 		if err != nil {
 			return err
 		}
-		back, err := withdrawn(b, p, conversation, c.identity())
+		back, err := withdrawn(b, p, conversation, string(c.To()))
 		if err != nil {
 			return err
 		}
@@ -314,15 +314,12 @@ func (s service) request(ctx context.Context, c Connection, p prepared, messageI
 	return out, err
 }
 
-// unreached are the reasons for which a service did no work on a request, and takes nothing for it.
-var unreached = []error{ErrOffline, ErrKey, ErrNotSent, ErrDeclined}
-
 // costs says what a request cost. When the service did not count, it is the most it can have been, and
 // nothing when it did no work on it.
-func (s service) costs(c Connection, p prepared, reply Reply, failed error) (aibudget.Outcome, error) {
+func (s service) costs(c aidesk.Connection, p prepared, reply aidesk.Answer, failed error) (aibudget.Outcome, error) {
 	out := aibudget.Outcome{Reached: true, Cost: p.atMost}
 	if !reply.Counted {
-		if slices.ContainsFunc(unreached, func(why error) bool { return errors.Is(failed, why) }) {
+		if aidesk.Free(failed) {
 			out = aibudget.Outcome{}
 		}
 		return out, nil
@@ -337,19 +334,22 @@ func (s service) costs(c Connection, p prepared, reply Reply, failed error) (aib
 }
 
 // receive fills a message with what came back.
-func (s service) receive(tx *kernel.Tx, b *books, p prepared, conversationID string, m *domain.ChatMessage, reply Reply, failed error, stopped bool) error {
+func (s service) receive(tx *kernel.Tx, b *books, p prepared, conversationID string, m *domain.ChatMessage, reply aidesk.Answer, failed error, stopped bool) error {
 	fail := func(code string) { m.State, m.Problem = string(Failed), code }
 	switch {
 	case stopped:
 		m.State = string(Stopped)
 		return nil
-	case errors.Is(failed, ErrOffline):
+	case errors.Is(failed, aidesk.ErrOffline):
 		fail(ProblemOffline)
 		return nil
-	case errors.Is(failed, ErrKey):
+	case errors.Is(failed, aidesk.ErrKey):
 		fail(ProblemKey)
 		return nil
-	case errors.Is(failed, ErrNotSent):
+	case errors.Is(failed, aidesk.ErrCredit):
+		fail(ProblemCredit)
+		return nil
+	case errors.Is(failed, aidesk.ErrNotSent):
 		fail(ProblemSetup)
 		return nil
 	case failed != nil:

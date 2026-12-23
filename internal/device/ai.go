@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/ai"
 	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
@@ -19,15 +20,19 @@ var (
 	ErrUnreachable = errors.New("device: the AI service cannot be reached")
 	// ErrOff is of a request that was stopped because AI is off.
 	ErrOff = errors.New("device: AI is off")
+	// ErrNoRelay is of an app without a server that passes requests on.
+	ErrNoRelay = errors.New("device: no server passes requests on")
 )
 
 // AIService sends to the AI service. Its errors wrap ErrKeyRefused, ErrUnreachable or ErrOff where that is
 // why.
 type AIService interface {
 	// Models returns the models the service offers for a key. It sends nothing else.
-	Models(ctx context.Context, address, key string) ([]string, error)
+	Models(ctx context.Context, to Access) ([]string, error)
 	// Search asks one question and lets the service search the web.
-	Search(ctx context.Context, address, key, model, question string) (string, error)
+	Search(ctx context.Context, to Access, question string) (string, error)
+	// TryJev asks Jev whether it takes a key. It sends nothing else.
+	TryJev(ctx context.Context, key string) error
 }
 
 // aiState is what the device keeps about the service. The key belongs to its address and is never
@@ -40,6 +45,19 @@ type aiState struct {
 	Models  []string        `json:"models,omitempty"`
 	// Untested is a key that was saved while AI was off, so it was sent nowhere yet.
 	Untested bool `json:"untested,omitempty"`
+	// Relay is the wish. It holds only while the address is that of OpenAI.
+	Relay bool `json:"relay,omitempty"`
+}
+
+// relayed reports whether the app's own server is in between.
+func (s aiState) relayed() bool { return s.Relay && s.Address == "" }
+
+// models are those that can be chosen from.
+func (s aiState) models() []string {
+	if len(s.Models) == 0 && s.Address == "" {
+		return slices.Clone(ai.DefaultModelIDs)
+	}
+	return slices.Clone(s.Models)
 }
 
 // end returns the last characters of a key. A short key shows none, because they would be most of it.
@@ -67,7 +85,8 @@ func (d *Device) Service(ctx context.Context) (settings.Service, error) {
 	}
 	out := settings.Service{
 		Mode: possible(now.AI.Mode, sync), CanReach: d.options.AI != nil, ServerReady: ready(sync.State), KeyEnd: end(now.AI.Key), Untested: now.AI.Untested, Forgets: d.forgets(), Address: now.AI.Address,
-		Model: now.AI.Model, Models: slices.Clone(now.AI.Models), OldWebKey: old,
+		Model: now.AI.Model, Models: now.AI.models(), OldWebKey: old,
+		Relay: now.AI.relayed(), Jev: settings.Jev{On: now.Jev.On, KeyEnd: end(now.Jev.Key), Untested: now.Jev.Untested},
 	}
 	return out, nil
 }
@@ -86,6 +105,10 @@ type Access struct {
 	Mode settings.AIMode
 	// Address, Key and Model are empty unless Mode is AIKey. The key goes to this address only.
 	Address, Key, Model string
+	// Relayed means that the app's own server passes requests on to Address.
+	Relayed bool
+	// JevKey is empty unless Jev may be asked. It does not depend on Mode.
+	JevKey string
 }
 
 // Access returns how the AI service is reached now.
@@ -96,13 +119,13 @@ func (d *Device) Access(ctx context.Context) (Access, error) {
 	}
 	if now.AI.Mode != settings.AIKey {
 		sync, err := d.syncStatus(ctx)
-		return Access{Mode: possible(now.AI.Mode, sync)}, err
+		return Access{Mode: possible(now.AI.Mode, sync), JevKey: now.Jev.inUse()}, err
 	}
 	address, err := aiprovider.Address(now.AI.Address)
 	if err != nil {
 		return Access{}, invalid("", settings.ProblemUnreachable)
 	}
-	return Access{Mode: settings.AIKey, Address: address, Key: now.AI.Key, Model: now.AI.Model}, nil
+	return Access{Mode: settings.AIKey, Address: address, Key: now.AI.Key, Model: now.AI.Model, Relayed: now.AI.relayed(), JevKey: now.Jev.inUse()}, nil
 }
 
 // ready reports whether a server can be asked.
@@ -120,16 +143,16 @@ func (d *Device) SetAIMode(ctx context.Context, mode settings.AIMode) error {
 	if err != nil {
 		return err
 	}
-	ai := now.AI
+	next := now.AI
 	switch {
-	case mode == settings.AIKey && ai.Key == "":
+	case mode == settings.AIKey && next.Key == "":
 		return invalid("mode", settings.ProblemNoKey)
 	case mode == settings.AIServer && !ready(sync.State):
 		return invalid("mode", settings.ProblemNoServer)
 	case mode != settings.AIOff && mode != settings.AIKey && mode != settings.AIServer:
 		return invalid("mode", settings.ProblemChoice)
-	case mode == settings.AIKey && (possible(ai.Mode, sync) == settings.AIOff || ai.Untested):
-		if ai, err = d.tested(ctx, ai); err != nil {
+	case mode == settings.AIKey && (possible(next.Mode, sync) == settings.AIOff || next.Untested):
+		if next, err = d.tested(ctx, next); err != nil {
 			return err
 		}
 	}
@@ -137,7 +160,7 @@ func (d *Device) SetAIMode(ctx context.Context, mode settings.AIMode) error {
 		if mode != settings.AIKey {
 			return d.setState(func(s *state) { s.AI.Mode = mode })
 		}
-		return d.changeAI(now.AI, func(s *aiState) { *s = ai; s.Mode = mode })
+		return d.changeAI(now.AI, func(s *aiState) { *s = next; s.Mode = mode })
 	})
 }
 
@@ -162,18 +185,18 @@ func (d *Device) SetKey(ctx context.Context, draft settings.KeyDraft) error {
 	if err != nil {
 		return err
 	}
-	ai := aiState{Mode: possible(now.AI.Mode, sync), Address: strings.TrimSpace(draft.Address), Key: key, Untested: true}
+	next := aiState{Mode: possible(now.AI.Mode, sync), Address: strings.TrimSpace(draft.Address), Key: key, Untested: true, Relay: now.AI.Relay}
 	if aiprovider.SameService(address, serviceOf(now.AI)) {
-		ai.Model = now.AI.Model
+		next.Model = now.AI.Model
 	}
-	if ai.Mode != settings.AIOff {
-		ai.Mode = settings.AIKey
-		if ai, err = d.tested(ctx, ai); err != nil {
+	if next.Mode != settings.AIOff {
+		next.Mode = settings.AIKey
+		if next, err = d.tested(ctx, next); err != nil {
 			return err
 		}
 	}
 	return d.do(ctx, "setKey", func() error {
-		return d.changeAI(now.AI, func(s *aiState) { *s = ai })
+		return d.changeAI(now.AI, func(s *aiState) { *s = next })
 	})
 }
 
@@ -191,27 +214,27 @@ func (d *Device) changeAI(before aiState, change func(*aiState)) error {
 }
 
 // tested asks the service about its key and returns it with the models there are.
-func (d *Device) tested(ctx context.Context, ai aiState) (aiState, error) {
-	address, err := aiprovider.Address(ai.Address)
+func (d *Device) tested(ctx context.Context, next aiState) (aiState, error) {
+	address, err := aiprovider.Address(next.Address)
 	if err != nil {
-		return ai, invalid("address", settings.ProblemAddress)
+		return next, invalid("address", settings.ProblemAddress)
 	}
 	if d.options.AI == nil {
-		return ai, invalid("", settings.ProblemNotHere)
+		return next, invalid("", settings.ProblemNotHere)
 	}
-	models, err := d.options.AI.Models(ctx, address, ai.Key)
+	models, err := d.options.AI.Models(ctx, Access{Address: address, Key: next.Key, Relayed: next.relayed()})
 	if err != nil {
-		return ai, reason("key", err)
+		return next, reason("key", err)
 	}
-	ai.Models, ai.Untested = models, false
-	if own := ai.Address != ""; ai.Model == "" || !own && !slices.Contains(models, ai.Model) {
-		ai.Model = standard(models)
+	next.Models, next.Untested = models, false
+	if own := next.Address != ""; next.Model == "" || !own && !slices.Contains(models, next.Model) {
+		next.Model = standard(models)
 	}
-	return ai, nil
+	return next, nil
 }
 
-func serviceOf(ai aiState) string {
-	address, err := aiprovider.Address(ai.Address)
+func serviceOf(now aiState) string {
+	address, err := aiprovider.Address(now.Address)
 	if err != nil {
 		return ""
 	}
@@ -221,8 +244,8 @@ func serviceOf(ai aiState) string {
 // standard returns the model to begin with: the app's own choice when the service has it, and none when
 // the service names none.
 func standard(models []string) string {
-	if _, model := aiprovider.Default(); slices.Contains(models, model.ID) {
-		return model.ID
+	if slices.Contains(models, ai.DefaultModelID) {
+		return ai.DefaultModelID
 	}
 	if len(models) == 0 {
 		return ""
@@ -236,6 +259,8 @@ func reason(field string, err error) error {
 		return invalid(field, settings.ProblemKeyRefused)
 	case errors.Is(err, ErrOff):
 		return invalid("", settings.ProblemOff)
+	case errors.Is(err, ErrNoRelay):
+		return invalid("", settings.ProblemNoRelay)
 	case errors.Is(err, ErrUnreachable):
 		return invalid("", settings.ProblemUnreachable)
 	}
@@ -263,7 +288,7 @@ func (d *Device) SetModel(ctx context.Context, model string) error {
 		}
 		model = strings.TrimSpace(model)
 		own := now.AI.Address != ""
-		if model == "" || !own && !slices.Contains(now.AI.Models, model) {
+		if model == "" || !own && !slices.Contains(now.AI.models(), model) {
 			return invalid("model", settings.ProblemChoice)
 		}
 		return d.setState(func(s *state) { s.AI.Model = model })
@@ -281,7 +306,7 @@ func (d *Device) Ask(ctx context.Context, question string) (string, error) {
 	case to.Mode != settings.AIKey || d.options.AI == nil:
 		return "", invalid("", settings.ProblemNotHere)
 	}
-	answer, err := d.options.AI.Search(ctx, to.Address, to.Key, to.Model, question)
+	answer, err := d.options.AI.Search(ctx, to, question)
 	if err != nil {
 		return "", reason("", err)
 	}

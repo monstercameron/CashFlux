@@ -16,6 +16,9 @@ type Route struct {
 	Server string
 	// Address is the one in Settings, and empty for OpenAI.
 	Address string
+	// Relay is the address on the app's own server that passes requests on to Address, and empty while they go
+	// straight there. The key and the answers are the same, and whoever agreed to one way did not to the other.
+	Relay string
 	// KeyFits reports whether a key was entered or confirmed for an address. An empty key fits all.
 	KeyFits func(key, address string) bool
 	// Full means that nothing is left of the monthly limit. No request that costs money is begun then,
@@ -69,7 +72,7 @@ func Pressed(byServer bool) aiprovider.Service {
 	if err != nil {
 		return ""
 	}
-	return aiprovider.ServiceAt(address, false)
+	return aiprovider.ServiceAt(address, r.Relay != "")
 }
 
 // admit returns the address a request with this key goes to, or why it is not made. Callers cannot
@@ -87,7 +90,7 @@ func admit(key string, agreed aiprovider.Service) (address string, why Failure) 
 	if key != "" && (r.KeyFits == nil || !r.KeyFits(key, address)) {
 		return "", notSent(refusedKey)
 	}
-	if agreed == "" || agreed != aiprovider.ServiceAt(address, false) {
+	if agreed == "" || agreed != aiprovider.ServiceAt(address, r.Relay != "") {
 		return "", notSent(refusedService)
 	}
 	return address, Failure{}
@@ -112,18 +115,29 @@ var lookEvery = 500 * time.Millisecond
 // the settings that allowed it.
 type pass struct {
 	address string
+	// relay is the address that it goes to instead, when the app's own server passes it on.
+	relay string
 	// holds reports whether the settings still allow the request.
 	holds func() bool
+}
+
+// to is where the request goes: its service, or the server that passes it on.
+func (p pass) to() string {
+	if p.relay != "" {
+		return p.relay
+	}
+	return p.address
 }
 
 // enter returns the leave for a request with this key to the service somebody agreed to, or why it is not made.
 // It ends too when the household's server is asked instead from now on.
 func enter(key string, agreed aiprovider.Service) (p pass, why Failure) {
-	server := route().Server
+	begun := route()
 	address, why := admit(key, agreed)
-	return pass{address: address, holds: func() bool {
+	return pass{address: address, relay: begun.Relay, holds: func() bool {
 		now, why := admit(key, agreed)
-		return !why.refused() && now == address && route().Server == server
+		current := route()
+		return !why.refused() && now == address && current.Server == begun.Server && current.Relay == begun.Relay
 	}}, why
 }
 

@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/settings"
 )
@@ -55,31 +56,33 @@ func feastAgain() domain.Transaction {
 
 // fakeService is the AI service of a test.
 type fakeService struct {
-	connection Connection
+	connection aidesk.Connection
 	// unknown is why nobody can say how it stands.
 	unknown error
-	asked   []Request
+	asked   []aidesk.Talk
 	// answer is what it says, once for each request; the last one stays.
-	answer func(ctx context.Context, request Request, words func(string)) (Reply, error)
+	answer func(ctx context.Context, request aidesk.Talk, words func(string)) (aidesk.Answer, error)
 }
 
-func (s *fakeService) Connection(context.Context) (Connection, error) {
+func (s *fakeService) Connection(context.Context) (aidesk.Connection, error) {
 	return s.connection, s.unknown
 }
 
-func (s *fakeService) Ask(ctx context.Context, request Request, words func(string)) (Reply, error) {
+func (s *fakeService) Ask(ctx context.Context, request aidesk.Talk, words func(string)) (aidesk.Answer, error) {
 	s.asked = append(s.asked, request)
 	return s.answer(ctx, request, words)
 }
 
-func says(text string, calls ...Call) func(context.Context, Request, func(string)) (Reply, error) {
-	return func(_ context.Context, _ Request, words func(string)) (Reply, error) {
+func says(text string, calls ...aidesk.Call) func(context.Context, aidesk.Talk, func(string)) (aidesk.Answer, error) {
+	return func(_ context.Context, _ aidesk.Talk, words func(string)) (aidesk.Answer, error) {
 		words(text)
-		return Reply{Text: text, Calls: calls, Counted: true, In: 1000, Out: 100}, nil
+		return aidesk.Answer{Text: text, Calls: calls, Counted: true, In: 1000, Out: 100}, nil
 	}
 }
 
-func call(tool, input string) Call { return Call{Tool: tool, Input: json.RawMessage(input)} }
+func call(tool, input string) aidesk.Call {
+	return aidesk.Call{Tool: tool, Input: json.RawMessage(input)}
+}
 
 // home is a household with four months behind it.
 type home struct {
@@ -96,12 +99,12 @@ type home struct {
 func household(t *testing.T, options ...func(*kernel.Config)) *home {
 	t.Helper()
 	h := &home{Fixture: kerneltest.New(t, options...), service: &fakeService{answer: says("You spent $400.")}}
-	h.service.connection = Connection{State: Ready, Name: "OpenAI", Address: "https://api.openai.com/v1", Model: "small", Price: &Price{In: 100, Out: 1000}}
+	h.service.connection = aidesk.Connection{State: Ready, Name: "OpenAI", Address: "https://api.openai.com/v1", Model: "small", Price: &aidesk.Price{In: 100, Out: 1000}}
 	h.afford = func(price money.Money, _ time.Time) Afforded {
 		return Afforded{State: AffordFits, Left: usd(100000 - price.Amount), Until: day(3, 31)}
 	}
 	h.API = NewWith(h.Kernel, Outside{
-		Asker: h.service,
+		Talker: h.service,
 		Afford: func(_ context.Context, price money.Money, month time.Time) (Afforded, error) {
 			return h.afford(price, month), nil
 		},

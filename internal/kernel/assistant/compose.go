@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/lookback"
@@ -120,7 +121,7 @@ type sheetLine struct {
 
 // draft is a request before it is made, with what a person is told about it.
 type draft struct {
-	request Request
+	request aidesk.Talk
 	sends   []Item
 	stays   []Item
 	// refs are the ids behind the refs of the sheet.
@@ -134,9 +135,9 @@ func (d draft) size() (int64, error) {
 }
 
 // stamp changes with everything that is sent and with where it goes.
-func (d draft) stamp(c Connection, share Share) (kernel.Stamp, error) {
+func (d draft) stamp(c aidesk.Connection, share Share) (kernel.Stamp, error) {
 	raw, err := json.Marshal(struct {
-		Request     Request
+		Request     aidesk.Talk
 		Address, By string
 		Server      bool
 		Share       Share
@@ -206,7 +207,7 @@ func (w *writer) held(kind ItemKind, n int) {
 func (b *books) compose(s subject, model string) (draft, error) {
 	w := &writer{books: b, draft: draft{refs: map[string]string{}},
 		sheet: sheet{Today: b.Today.Format(time.DateOnly), Currency: b.Rates.Base}}
-	w.request = Request{Model: model, Rules: rules, Longest: longestAnswer}
+	w.request = aidesk.Talk{Model: model, Rules: rules, Longest: longestAnswer}
 	if s.question != nil {
 		w.sends = append(w.sends, Item{Kind: ItemQuestion})
 	}
@@ -243,16 +244,16 @@ func (w *writer) turns(s subject) {
 	n := 0
 	for _, m := range s.talk[max(0, len(s.talk)-sentTurns):] {
 		if text, ok := spoken(m, s.share); ok {
-			w.request.Turns = append(w.request.Turns, Turn{By: authorOf(m), Text: text})
+			w.request.Turns = append(w.request.Turns, aidesk.Turn{By: authorOf(m), Text: text})
 			n++
 		}
 	}
 	w.sent(ItemTalk, n)
 	switch {
 	case s.question != nil:
-		w.request.Turns = append(w.request.Turns, Turn{By: ByPerson, Text: s.question.Text})
+		w.request.Turns = append(w.request.Turns, aidesk.Turn{By: ByPerson, Text: s.question.Text})
 	case s.task != "":
-		w.request.Turns = append(w.request.Turns, Turn{By: ByPerson, Text: s.task})
+		w.request.Turns = append(w.request.Turns, aidesk.Turn{By: ByPerson, Text: s.task})
 	}
 }
 

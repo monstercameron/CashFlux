@@ -273,9 +273,11 @@ const (
 	WhyRule Why = "rule"
 	// WhyKnown means that the payee is on the app's own list of shops.
 	WhyKnown Why = "known"
+	// WhySmart means that the service for categories is sure of it, see AskSmart.
+	WhySmart Why = "smart"
 )
 
-// Suggestion is a category for a transaction, found on the device.
+// Suggestion is a category for a transaction.
 type Suggestion struct {
 	CategoryID, Category string
 	Why                  Why

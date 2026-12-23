@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -66,17 +67,17 @@ var fieldSays = map[string]string{
 }
 
 // tools lists what the service may ask for, which is never more than what it is allowed to see.
-func tools(s subject) []Tool {
+func tools(s subject) []aidesk.Tool {
 	if s.kind == ForHelper {
 		return nil
 	}
-	var out []Tool
+	var out []aidesk.Tool
 	if s.share == Totals {
-		out = append(out, Tool{Name: needsPayments, Says: "Say that the question needs single payments, bills or accounts.", Input: schema(nil, "")})
+		out = append(out, aidesk.Tool{Name: needsPayments, Says: "Say that the question needs single payments, bills or accounts.", Input: schema(nil, "")})
 	}
 	for _, t := range offered {
 		if s.proposes && covers(s.share, t.needs) {
-			out = append(out, Tool{Name: t.name, Says: t.says, Input: schema(t.fields, t.optional)})
+			out = append(out, aidesk.Tool{Name: t.name, Says: t.says, Input: schema(t.fields, t.optional)})
 		}
 	}
 	return out
@@ -108,11 +109,11 @@ func schema(fields []string, optional string) json.RawMessage {
 
 // propose turns what the service asked for into a proposal. What makes no sense, what was not offered
 // and what is there twice is left out. needsMore says that it asked to see single payments.
-func (b *books) propose(d draft, conversationID string, calls []Call) (out domain.AIProposal, needsMore bool, err error) {
+func (b *books) propose(d draft, conversationID string, calls []aidesk.Call) (out domain.AIProposal, needsMore bool, err error) {
 	out = domain.AIProposal{ID: kernel.NewID(), ConversationID: conversationID}
 	seen := map[string]bool{}
 	for _, call := range calls {
-		if !slices.ContainsFunc(d.request.Tools, func(t Tool) bool { return t.Name == call.Tool }) {
+		if !slices.ContainsFunc(d.request.Tools, func(t aidesk.Tool) bool { return t.Name == call.Tool }) {
 			continue
 		}
 		if call.Tool == needsPayments {

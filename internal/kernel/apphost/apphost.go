@@ -48,6 +48,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/kernel/workflows"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/memberrole"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
@@ -112,10 +113,8 @@ type Host struct {
 
 // Options are the parts of the host that depend on the platform.
 type Options struct {
-	// FileReader reaches the AI service that reads pictures and scanned files. Nil is none.
-	FileReader documents.Reader
-	// Asker reaches the AI service of the settings for the assistant. Nil is none.
-	Asker assistant.Asker
+	// AI reaches the AI services for every area that asks one. Nil is none.
+	AI aidesk.Service
 	// Device is where PINs and the person using the app are kept. Without one they are forgotten when
 	// the app ends.
 	Device household.Device
@@ -156,6 +155,7 @@ func New(app *appstate.App, options Options) (*Host, error) {
 	if err != nil {
 		return nil, err
 	}
+	desk := aidesk.New(k, options.AI)
 	*host = Host{
 		Kernel:        k,
 		Accounts:      accounts.New(k),
@@ -164,14 +164,14 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		Allocation:    allocation.New(k),
 		OldAllocation: allocation.NewOld(k),
 		Artifacts:     artifacts.New(k),
-		Assistant:     assistant.NewWith(k, assistantOutside(k, options.Asker)),
+		Assistant:     assistant.NewWith(k, assistantOutside(k, options.AI)),
 		Budgets:       budgets.New(k),
 		Categories:    categories.New(k),
 		Credit:        credit.New(k),
 		Dashboard:     dashboard.New(k),
 		OldDashboard:  dashboard.NewOld(k),
 		Debt:          debt.New(k),
-		Documents:     documents.NewWithReader(k, options.FileReader),
+		Documents:     documents.NewWithDesk(k, desk),
 		Duplicates:    duplicates.New(k),
 		Events:        events.New(k),
 		FixPlan:       fixplan.New(k),
@@ -195,7 +195,7 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		Setup:         setup.New(k, sampleHousehold),
 		Studio:        studio.New(k, studioDeeds(k)),
 		Tasks:         tasks.New(k),
-		Transactions:  transactions.New(k),
+		Transactions:  transactions.NewWithDesk(k, desk),
 		Workflows:     workflows.New(k),
 		OldWorkflows:  workflows.NewOld(k),
 

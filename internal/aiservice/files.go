@@ -13,12 +13,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/aicost"
 	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"github.com/monstercameron/CashFlux/internal/importai"
-	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
-	"github.com/monstercameron/CashFlux/internal/kernel/documents"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
-
-var _ documents.Reader = (*Service)(nil)
 
 // Asked is what package ai needs to know of a request about a file.
 type Asked struct {
@@ -33,29 +30,29 @@ type Asked struct {
 	Schema              []byte
 }
 
-// AskedFor turns a request of the documents area into one of package ai. The answer is held to what the
+// AskedFor turns a job into one of package ai. The answer is held to what the
 // cost was worked out with, and the request is sent once.
-func AskedFor(request documents.Request, key, model string) (Asked, error) {
-	c, err := CostOf(request, model)
+func AskedFor(job aidesk.Job, key, model string) (Asked, error) {
+	c, err := CostOf(job, model)
 	if err != nil {
 		return Asked{}, err
 	}
 	out := Asked{
-		Agreed: request.To, Key: key, Model: model, Instruction: request.Instruction, Text: "Return the JSON object.",
-		Options: importai.RequestOptions(model), SchemaName: "document", Schema: request.Schema,
+		Agreed: job.To, Key: key, Model: model, Instruction: job.Instruction, Text: "Return the JSON object.",
+		Options: importai.RequestOptions(model), SchemaName: "document", Schema: job.Schema,
 	}
 	out.Options.Within = 2 * AnswerWithin // whoever asks waits for AnswerWithin, and stops it then
 	if c.Priced {
 		out.Options.MaxCompletionTokens = int(c.longest) // a model that nobody knows can allow less
 	}
-	data := "data:" + request.MIME + ";base64," + base64.StdEncoding.EncodeToString(request.Data)
+	data := "data:" + job.MIME + ";base64," + base64.StdEncoding.EncodeToString(job.Data)
 	switch {
-	case request.Ask == documents.AskCategories:
-		out.Text, out.SchemaName = request.Texts, "categories"
-	case strings.HasPrefix(request.MIME, "image/"):
+	case job.Kind == aidesk.KindCategories:
+		out.Text, out.SchemaName = job.Texts, "categories"
+	case strings.HasPrefix(job.MIME, "image/"):
 		out.Picture = data
 	default:
-		out.Name, out.File = request.Name, data
+		out.Name, out.File = job.Name, data
 	}
 	return out, nil
 }
@@ -71,12 +68,12 @@ type FileCost struct {
 }
 
 // CostOf works out what a request costs a model.
-func CostOf(request documents.Request, model string) (FileCost, error) {
+func CostOf(job aidesk.Job, model string) (FileCost, error) {
 	mime := ""
-	if request.Ask == documents.AskRead {
-		mime = request.MIME
+	if job.Kind == aidesk.KindFile {
+		mime = job.MIME
 	}
-	size := importai.SizeOf(model, mime, request.Data, len(request.Instruction)+len(request.Texts)+len(request.Schema))
+	size := importai.SizeOf(model, mime, job.Data, len(job.Instruction)+len(job.Texts)+len(job.Schema))
 	price, err := PriceOf(model)
 	if err != nil || price == nil {
 		return FileCost{}, err
@@ -92,8 +89,8 @@ func CostOf(request documents.Request, model string) (FileCost, error) {
 }
 
 // AnswerOf is a reply with what it cost.
-func AnswerOf(text string, used ai.Usage, model string) (documents.Reply, error) {
-	out := documents.Reply{Text: text, Reached: true}
+func AnswerOf(text string, used ai.Usage, model string) (aidesk.Reply, error) {
+	out := aidesk.Reply{Text: text, Reached: true}
 	in, answer := int64(max(used.PromptTokens, 0)), int64(max(used.CompletionTokens, 0))
 	price, err := PriceOf(model)
 	if err != nil {
@@ -108,27 +105,10 @@ func AnswerOf(text string, used ai.Usage, model string) (documents.Reply, error)
 	return out, err
 }
 
-// WhyNotRead sorts the failures of a request about a file by what a person can do about them.
-func WhyNotRead(why ai.Failure) error {
-	switch why.Cause {
-	case ai.CauseKey:
-		return documents.ErrKey
-	case ai.CauseNotReached:
-		return documents.ErrOffline
-	case ai.CauseBusy, ai.CauseGaveUp:
-		return documents.ErrBusy
-	case ai.CauseNoCredit:
-		return documents.ErrCredit
-	case ai.CauseOff, ai.CauseNotSent, ai.CauseStopped, ai.CauseModel:
-		return documents.ErrSettings
-	}
-	return errors.New(why.Message)
-}
-
 // WaitFor makes a request about a file and waits for its answer, but no longer than AnswerWithin.
-func WaitFor(ctx context.Context, model string, start func(done func(string, ai.Usage), failed func(ai.Failure)) (cancel func())) (documents.Reply, error) {
+func WaitFor(ctx context.Context, model string, start func(done func(string, ai.Usage), failed func(ai.Failure)) (cancel func())) (aidesk.Reply, error) {
 	type ending struct {
-		answer documents.Reply
+		answer aidesk.Reply
 		err    error
 	}
 	ends := make(chan ending, 1)
@@ -136,7 +116,7 @@ func WaitFor(ctx context.Context, model string, start func(done func(string, ai.
 		answer, err := AnswerOf(text, used, model)
 		ends <- ending{answer, err}
 	}, func(why ai.Failure) {
-		ends <- ending{documents.Reply{Reached: !why.Free()}, WhyNotRead(why)}
+		ends <- ending{aidesk.Reply{Reached: !why.Free()}, WhyFailed(why)}
 	})
 	late := time.NewTimer(AnswerWithin)
 	defer late.Stop()
@@ -145,59 +125,70 @@ func WaitFor(ctx context.Context, model string, start func(done func(string, ai.
 		return end.answer, end.err
 	case <-ctx.Done():
 		cancel()
-		return documents.Reply{Reached: true}, ctx.Err()
+		return aidesk.Reply{Reached: true}, ctx.Err()
 	case <-late.C:
 		cancel()
-		return documents.Reply{Reached: true}, documents.ErrBusy
+		return aidesk.Reply{Reached: true}, aidesk.ErrBusy
 	}
 }
 
-// Terms is that of documents.Reader.
-func (s *Service) Terms(ctx context.Context, request documents.Request) (documents.Terms, error) {
+// Terms is that of aidesk.Worker.
+func (s *Service) Terms(ctx context.Context, job aidesk.Job) (aidesk.Terms, error) {
+	if jevs, err := s.jevDoes(ctx, job); err != nil {
+		return aidesk.Terms{}, err
+	} else if jevs {
+		return s.jevTerms(job)
+	}
 	c, err := s.Connection(ctx)
 	if err != nil {
-		return documents.Terms{}, err
+		return aidesk.Terms{}, err
 	}
-	out := documents.Terms{Through: documents.OwnKey}
+	out := aidesk.Terms{Through: aidesk.OwnKey}
+	if c.ByServer {
+		out.Through = aidesk.Server
+	}
 	switch c.State {
-	case assistant.Off:
-		out.Blocked = documents.BlockedOff
+	case aidesk.Off:
+		out.Blocked = aidesk.BlockedOff
 		return out, nil
-	case assistant.NoService:
-		out.Blocked = documents.BlockedKey
+	case aidesk.NoService:
+		out.Blocked = aidesk.BlockedKey
 		return out, nil
-	case assistant.KeyRefused:
-		out.Blocked = documents.BlockedRefused
-	case assistant.Offline:
-		out.Blocked = documents.BlockedOffline
+	case aidesk.KeyRefused:
+		out.Blocked = aidesk.BlockedRefused
+	case aidesk.Offline:
+		out.Blocked = aidesk.BlockedOffline
 	}
 	out.To, out.Service = aiprovider.ServiceAt(c.Address, c.ByServer), strings.TrimSpace(c.Name+" "+c.Model)
-	cost, err := CostOf(request, c.Model)
+	cost, err := CostOf(job, c.Model)
 	out.Cost, out.AtMost, out.Priced = cost.About, cost.AtMost, cost.Priced
 	return out, err
 }
 
-// Send is that of documents.Reader. The address and the key are read now, and nothing is sent when the
+// Send is that of aidesk.Worker. The address and the key are read now, and nothing is sent when the
 // address is not that of the service that was agreed to.
-func (s *Service) Send(ctx context.Context, request documents.Request) (documents.Reply, error) {
+func (s *Service) Send(ctx context.Context, job aidesk.Job) (aidesk.Reply, error) {
 	if err := ctx.Err(); err != nil {
-		return documents.Reply{}, err
+		return aidesk.Reply{}, err
 	}
 	if s.access == nil {
-		return documents.Reply{}, documents.ErrSettings
+		return aidesk.Reply{}, aidesk.ErrNotSent
 	}
 	now, err := s.access(ctx)
 	if err != nil {
-		return documents.Reply{}, err
+		return aidesk.Reply{}, err
 	}
-	asked, err := AskedFor(request, now.Key, now.Model)
+	if job.To == jevService {
+		return s.askJev(ctx, job, now.JevKey)
+	}
+	asked, err := AskedFor(job, now.Key, now.Model)
 	if err != nil {
-		return documents.Reply{}, err
+		return aidesk.Reply{}, err
 	}
 	answer, err := WaitFor(ctx, now.Model, func(done func(string, ai.Usage), failed func(ai.Failure)) func() {
 		return s.send.file(asked, done, failed)
 	})
-	if err == nil || errors.Is(err, documents.ErrKey) {
+	if err == nil || errors.Is(err, aidesk.ErrKey) {
 		s.heard(now.Address, now.Key, err == nil)
 	}
 	return answer, err

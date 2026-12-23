@@ -63,6 +63,7 @@ var reviewCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.review.start":    "One at a time",
 	"web.transactions.review.rule":     "{category}, because of a rule",
 	"web.transactions.review.known":    "{category}, because CashFlux knows this shop",
+	"web.transactions.review.smart":    "{category}, suggested by Smart+",
 	"web.transactions.review.sure":     "Suggestions we are sure of",
 	"web.transactions.review.unsure":   "Suggestions to check",
 	"web.transactions.review.open":     "No suggestion",

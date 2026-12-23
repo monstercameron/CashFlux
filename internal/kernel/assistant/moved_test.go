@@ -5,9 +5,11 @@ package assistant
 import (
 	"context"
 	"errors"
-	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"strings"
 	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/aiprovider"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -31,9 +33,9 @@ func (h *home) weekLater(t *testing.T) int {
 // What was agreed for a helper holds for the service it was agreed for. Another one gets nothing until
 // somebody agreed to that one too, whoever changed the settings.
 func TestAHelperKeepsToItsService(t *testing.T) {
-	for name, move := range map[string]func(c *Connection){
-		"another address":        func(c *Connection) { c.Address = elsewhere },
-		"the household's server": func(c *Connection) { c.ByServer = true },
+	for name, move := range map[string]func(c *aidesk.Connection){
+		"another address":        func(c *aidesk.Connection) { c.Address = elsewhere },
+		"the household's server": func(c *aidesk.Connection) { c.ByServer = true },
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := household(t)
@@ -84,7 +86,7 @@ func TestAHelperStaysWithItsService(t *testing.T) {
 	if n := h.weekLater(t); n != 1 || h.helper(t, week).Moved {
 		t.Errorf("asked %d times", n)
 	}
-	for _, away := range []Connection{{State: Off}, {State: NoService}, {State: Ready, Address: elsewhere, Price: first.Price}} {
+	for _, away := range []aidesk.Connection{{State: Off}, {State: NoService}, {State: Ready, Address: elsewhere, Price: first.Price}} {
 		h.service.connection = away
 		if n := h.weekLater(t); n != 1 {
 			t.Errorf("%+v: asked %d times", away, n)
@@ -125,7 +127,7 @@ func TestConsentWithoutAService(t *testing.T) {
 	bills := string(HelperBills)
 	must(h.Allow(t.Context(), bills, Detail))(t)
 	here := h.service.connection
-	h.service.connection = Connection{State: Off}
+	h.service.connection = aidesk.Connection{State: Off}
 	must(h.Allow(t.Context(), bills, Totals))(t)
 	h.service.connection = here
 	if h.helper(t, bills).Moved {

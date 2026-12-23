@@ -85,6 +85,9 @@ func New(area transactions.API, files Receipts, home Home) router.PageFunc {
 		p.opened = design.ReadBy(ctx, p.asked, p.record)
 		p.pinned = p.pinnedViews(ctx)
 		p.phone = observers.MatchMedia(ctx, ds.BelowMD)
+		// Once here and after every change: what came in without a category gets a suggestion beside the
+		// list. It is no reason to say anything when that does not work, because the list is complete.
+		design.Read(ctx, p.area.AskSmart)
 		p.spellOut(ctx)
 		p.fromTheFirstPage(ctx)
 		return h.Fragment(

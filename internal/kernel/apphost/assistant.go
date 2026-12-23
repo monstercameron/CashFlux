@@ -22,15 +22,16 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/rules"
 	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // assistantOutside is what the assistant asks of the areas that own the figures and the records.
-func assistantOutside(k *kernel.Kernel, asker assistant.Asker) assistant.Outside {
+func assistantOutside(k *kernel.Kernel, talker aidesk.Talker) assistant.Outside {
 	feed := notifications.New(k)
 	out := assistant.Outside{
-		Asker: asker,
-		Make:  change(k),
+		Talker: talker,
+		Make:   change(k),
 		Tell: func(ctx context.Context, id string, count int, _ assistant.Fact) error {
 			title := copytext.Of("notifications.findings", "%d new things look unusual", count)
 			if count == 1 {
