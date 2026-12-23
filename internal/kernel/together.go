@@ -30,7 +30,7 @@ type series struct {
 //
 // Each command still needs its own Access, and undoing needs the strictest of them all. When one
 // fails, Together fails with its error, whatever do makes of it. Reactions and invariants run once,
-// after do. Commands that cannot be undone, undoing, and Together itself are refused
+// after do. Commands that cannot be undone or that are Whole, undoing, and Together itself are refused
 // inside do.
 //
 // cmd has no Plan. Like a plan, do may run more than once and has to start from nothing each time. A
@@ -109,7 +109,7 @@ func (s *series) begin(cmd Command) error {
 		s.failed = fmt.Errorf("%w: %s was started inside another command", ErrInternal, cmd.Name)
 	case cmd.Name == "" || cmd.Plan == nil:
 		s.failed = fmt.Errorf("%w: command %q needs a name and a plan", ErrInternal, cmd.Name)
-	case cmd.Final != "" || len(cmd.undoes) > 0:
+	case cmd.Final != "" || cmd.Whole || len(cmd.undoes) > 0:
 		s.failed = fmt.Errorf("%w: %s cannot be part of a series", ErrInternal, cmd.Name)
 	case !s.tx.actor.may(cmd.Needs):
 		s.failed = fmt.Errorf("%w (%s)", s.tx.actor.Refusal(), cmd.Name)
