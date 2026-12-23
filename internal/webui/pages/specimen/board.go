@@ -5,6 +5,7 @@ package specimen
 import (
 	"context"
 	"errors"
+	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -20,6 +21,7 @@ func boardParts() []part {
 	return []part{
 		{"board", "A board of tiles", boardView},
 		{"arranger", "Arranging tiles, with &edit=tiles", arrangerView},
+		{"board-wall", "Several boards of tiles that open and have a menu", wallView},
 		{"board-empty", "A board without tiles", emptyBoardView},
 	}
 }
@@ -31,6 +33,35 @@ func boardView(ctx context.Context, _ *router.Context) h.Node {
 		{ID: "todo", Size: design.TileFull},
 		{ID: "broken", Size: design.TileHalf}, {ID: "faulty", Size: design.TileSmall},
 	})}))
+}
+
+// wallView shows many tiles below their titles, as Studio does. A tile opens wherever it is pressed.
+func wallView(ctx context.Context, _ *router.Context) h.Node {
+	wall := func(title string, sizes ...design.TileSize) h.Node {
+		placed := make([]design.Placed, len(sizes))
+		for i, size := range sizes {
+			placed[i] = design.Placed{ID: strconv.Itoa(i), Size: size, Lines: 14}
+		}
+		return design.Board(ctx, design.BoardOpts{
+			Title: kit.Lit(title), Count: rx.Const(len(sizes)), Near: true, Short: true, Tiles: rx.Const(placed),
+			Tile: func(_ context.Context, id string) design.Tile {
+				return design.Tile{
+					Title: kit.Lit("Where the money for the house went, " + id), Open: "?view=board-wall&open=" + id, Body: rowsBody(plainRows(8)),
+					Menu: []widgets.MenuEntry{{ID: "copy", Label: kit.Lit("Copy")}, {ID: "remove", Label: kit.Lit("Remove"), Tone: widgets.ToneDanger}},
+				}
+			},
+		})
+	}
+	return show(ctx, wall("On Side hustle", design.TileSmall, design.TileSmall, design.TileHalf, design.TileHalf, design.TileHalf),
+		wall("Not on a page", design.TileHalf, design.TileHalf, design.TileFull))
+}
+
+func plainRows(count int) []design.Row {
+	rows := make([]design.Row, count)
+	for i := range rows {
+		rows[i] = design.Row{ID: strconv.Itoa(i), Title: "Payment " + strconv.Itoa(i+1), Facts: []design.Fact{{Text: "Dec " + strconv.Itoa(i+1)}}, Total: usd(12000)}
+	}
+	return rows
 }
 
 func emptyBoardView(ctx context.Context, _ *router.Context) h.Node {

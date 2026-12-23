@@ -12,11 +12,15 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 )
 
 // TileSize is how much of a wide board a tile takes. On a phone every tile takes all of it.
@@ -33,6 +37,9 @@ const (
 type Placed struct {
 	ID   string
 	Size TileSize
+	// Lines is about how many lines of text its body is high. On a board with Near that much room is
+	// kept until the body is built.
+	Lines int
 }
 
 // Tile is one view on a board: a title, one sentence that says what it means, and the evidence.
@@ -40,6 +47,11 @@ type Tile struct {
 	Title kit.Text
 	// Link leads to the page behind the tile, or is one command.
 	Link *widgets.Action
+	// Open is an address the whole tile leads to, such as "?open=<id>". The links and buttons in the
+	// tile stay their own.
+	Open string
+	// Menu is what can be done with the tile, behind three dots at the end of its head.
+	Menu []widgets.MenuEntry
 	// Says returns nil when the evidence speaks for itself.
 	Says rx.Getter[*Sentence]
 	Body func(context.Context) h.Node
@@ -56,7 +68,17 @@ type Tile struct {
 
 // BoardOpts parameterises Board.
 type BoardOpts struct {
+	// Label names the board for screen readers when it has no Title.
 	Label kit.Text
+	// Title stands above the board when a page has several, with the Count behind it unless that is nil
+	// or 0. The titles of the tiles are then one level below it.
+	Title kit.Text
+	Count rx.Getter[int]
+	// Near builds the body of a tile when it comes near the window. From then on it stays.
+	Near bool
+	// Short cuts the body of a tile off on a phone, below a whole row. What is cut off cannot be seen
+	// there, so it must not hold anything to press, and the tile should lead to all of it.
+	Short bool
 	Tiles rx.Getter[[]Placed]
 	// Tile describes a tile. It is asked once for each id, so a tile keeps its state when it
 	// moves or changes its size.
@@ -70,15 +92,37 @@ type BoardOpts struct {
 // tall its neighbours are. What is still free below a tile then belongs to it, so that a board has no
 // holes.
 func Board(ctx context.Context, o BoardOpts) h.Node {
+	if o.Title.Zero() {
+		return boardTiles(ctx, o, o.Label.Attr(ctx, "aria-label"))
+	}
+	id := a11y.UseID(ctx, "board")
+	title := []h.Item{groupTitle.Sheet(), h.ID(id), o.Title.Node(ctx)}
+	if o.Count != nil {
+		title = append(title, h.If(func(t *rx.Track) bool { return o.Count(t) != 0 }, func(context.Context) h.Node {
+			return h.Fragment(h.T(" "), h.Span(groupCountStyle.Sheet(), h.Text(func(t *rx.Track) string { return strconv.Itoa(o.Count(t)) })))
+		}))
+	}
+	return h.Div(titledBoard.Sheet(), h.H2(title...), boardTiles(ctx, o, h.Aria("labelledby", id)))
+}
+
+// titleLevel is the level of the titles of the tiles.
+func (o BoardOpts) titleLevel() int {
+	if o.Title.Zero() {
+		return 2
+	}
+	return 3
+}
+
+func boardTiles(ctx context.Context, o BoardOpts, name h.Item) h.Node {
 	return h.IfElse(func(t *rx.Track) bool { return len(o.Tiles(t)) == 0 },
-		func(ctx context.Context) h.Node { return emptyBoard(ctx, o.OnAdd) },
+		func(ctx context.Context) h.Node { return emptyBoard(ctx, o) },
 		func(ctx context.Context) h.Node {
 			heights := rx.NewEqual(map[string]int{}, maps.Equal[map[string]int])
 			free := func(columns int) rx.Getter[[]int] {
 				return rx.NewMemoEqual(ctx, slices.Equal[[]int], func(t *rx.Track) []int { return freeBelow(o.Tiles(t), heights.Get(t), columns) }).Get
 			}
 			free2, free4 := free(2), free(4)
-			return h.Div(boardStyle.Sheet(), h.Ul(boardGrid.Sheet(), o.Label.Attr(ctx, "aria-label"), keepTileFocus(ctx, o.Tiles),
+			return h.Div(boardStyle.Sheet(), h.Ul(boardGrid.Sheet(), name, keepTileFocus(ctx, o.Tiles),
 				h.ForSlice(o.Tiles, func(p Placed) string { return p.ID }, func(a, b Placed) bool { return a == b },
 					func(ctx context.Context, item rx.Read[Placed], index rx.Read[int]) h.Node {
 						columns := func(of int) rx.Getter[string] {
@@ -96,18 +140,18 @@ func Board(ctx context.Context, o BoardOpts) h.Node {
 							css.BindProp("--of-2", columns(2)), css.BindProp("--of-4", columns(4)), css.BindProp("--height", height),
 							css.BindProp("--free-2", filler(free2)), css.BindProp("--free-4", filler(free4)),
 							h.Div(tileSpace.Sheet(), measured, safely(func(ctx context.Context) h.Node {
-								return bothSides(ctx, o.Tile(ctx, item.Peek().ID), func(t *rx.Track) TileSize { return item.Get(t).Size })
+								return bothSides(ctx, o, o.Tile(ctx, item.Peek().ID), item)
 							})))
 					})))
 		})
 }
 
-func emptyBoard(ctx context.Context, add func()) h.Node {
-	o := widgets.EmptyOpts{Title: kit.Msg("web.board.empty"), HeadingLevel: 2}
-	if add != nil {
-		o.Actions = []widgets.Action{{ID: "add", Label: kit.Msg("web.board.fill"), OnClick: add}}
+func emptyBoard(ctx context.Context, o BoardOpts) h.Node {
+	empty := widgets.EmptyOpts{Title: kit.Msg("web.board.empty"), HeadingLevel: o.titleLevel()}
+	if o.OnAdd != nil {
+		empty.Actions = []widgets.Action{{ID: "add", Label: kit.Msg("web.board.fill"), OnClick: o.OnAdd}}
 	}
-	return widgets.EmptyState(ctx, o)
+	return widgets.EmptyState(ctx, empty)
 }
 
 // tileHeight measures a tile in rows of a pixel. The board then knows where the next one can start.
@@ -235,17 +279,25 @@ const (
 )
 
 // bothSides draws a tile, and what is on its back when it has been turned over.
-func bothSides(ctx context.Context, o Tile, size rx.Getter[TileSize]) h.Node {
+func bothSides(ctx context.Context, board BoardOpts, o Tile, place rx.Read[Placed]) h.Node {
+	front := func(ctx context.Context) h.Node { return tile(ctx, board, o, place) }
 	if o.Back == nil || o.Turned == nil {
-		return tile(ctx, o, size)
+		return front(ctx)
 	}
-	return Turning(ctx, o.Turned, func(ctx context.Context) h.Node { return tile(ctx, o, size) }, func(ctx context.Context) h.Node {
+	return Turning(ctx, o.Turned, front, func(ctx context.Context) h.Node {
 		id := a11y.UseID(ctx, "tile")
-		return tileFrame(ctx, id, h.Div(tileHead.Sheet(), h.H2(tileTitle.Sheet(), h.ID(id), o.Title.Node(ctx))), o.Back(ctx))
+		return tileFrame(ctx, id, h.Div(tileHead.Sheet(), board.tileTitle(tileTitle.Sheet(), h.ID(id), o.Title.Node(ctx))), o.Back(ctx))
 	})
 }
 
-func tile(ctx context.Context, o Tile, size rx.Getter[TileSize]) h.Node {
+func (o BoardOpts) tileTitle(parts ...h.Item) h.Node {
+	if o.titleLevel() == 3 {
+		return h.H3(parts...)
+	}
+	return h.H2(parts...)
+}
+
+func tile(ctx context.Context, board BoardOpts, o Tile, place rx.Read[Placed]) h.Node {
 	id := a11y.UseID(ctx, "tile")
 	state := func(t *rx.Track) tileState {
 		switch {
@@ -256,11 +308,23 @@ func tile(ctx context.Context, o Tile, size rx.Getter[TileSize]) h.Node {
 		}
 		return tileReady
 	}
-	head := []h.Item{tileHead.Sheet(), h.H2(tileTitle.Sheet(), h.ID(id), o.Title.Node(ctx))}
+	title := o.Title.Node(ctx)
+	if o.Open != "" {
+		title = link(ctx, rx.Const(o.Open), tileCover.Sheet(), title)
+	}
+	head := []h.Item{tileHead.Sheet(), board.tileTitle(tileTitle.Sheet(), h.ID(id), title)}
 	if o.Link != nil {
 		head = append(head, h.Div(tileLink.Sheet(), textLink(ctx, func(*rx.Track) widgets.Action { return *o.Link })))
 	}
-	parts := []h.Item{h.BindAttr("data-size", func(t *rx.Track) string { return string(size(t)) }), h.Div(head...)}
+	parts := []h.Item{h.BindAttr("data-size", func(t *rx.Track) string { return string(place.Get(t).Size) }), h.Data("opens", strconv.FormatBool(o.Open != "")),
+		h.Data("menu", strconv.FormatBool(len(o.Menu) > 0)), h.Div(head...)}
+	if o.Open != "" {
+		parts = append(parts, opensTile(ctx, o.Open))
+	}
+	if len(o.Menu) > 0 {
+		more := kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, "web.row.more", i18n.Str("name", o.Title.Getter(ctx)(t))) })
+		parts = append(parts, h.Div(tileMenu.Sheet(), dots(ctx, widgets.MenuOpts{Common: kit.Common{AriaLabel: more}, Items: o.Menu})))
+	}
 	return tileFrame(ctx, id, append(parts, h.Key(state, func(ctx context.Context, now tileState) h.Node {
 		switch now {
 		case tileBroken:
@@ -270,8 +334,20 @@ func tile(ctx context.Context, o Tile, size rx.Getter[TileSize]) h.Node {
 				return emptyTile(ctx, newest(o.Empty(rx.Untracked())))
 			})
 		}
-		return tileContent(ctx, o)
+		return tileContent(ctx, board, o, place.Peek().Lines)
 	}))...)
+}
+
+// opensTile follows href when a press on the tile meets nothing that does something itself. A figure in
+// the tile can still be pointed at.
+func opensTile(ctx context.Context, href string) h.Item {
+	const own = `a, button, input, select, textarea, label, summary, [tabindex], [role="menu"], `
+	rc := router.From(ctx)
+	return h.Delegate("click", own+"[data-opens]", func(e h.Event) {
+		if pressed := e.MatchedEl(); pressed != nil && pressed.Data("opens") != "" && plainPress(e) {
+			goTo(rc, href)
+		}
+	})
 }
 
 // tileFrame is the panel of a tile. Its heading is drawn here, because the sentence of a small tile
@@ -286,7 +362,7 @@ func tileFrame(ctx context.Context, titleID string, parts ...h.Item) h.Node {
 	}})
 }
 
-func tileContent(ctx context.Context, o Tile) h.Node {
+func tileContent(ctx context.Context, board BoardOpts, o Tile, lines int) h.Node {
 	var parts []h.Item
 	if o.Says != nil {
 		parts = append(parts, h.Key(func(t *rx.Track) string { return fmt.Sprint(newest(o.Says(t))) }, func(ctx context.Context, _ string) h.Node {
@@ -297,9 +373,29 @@ func tileContent(ctx context.Context, o Tile) h.Node {
 		}))
 	}
 	if o.Body != nil {
-		parts = append(parts, h.Div(tileBody.Sheet(), o.Body(ctx)))
+		body := o.Body
+		if board.Near {
+			body = func(ctx context.Context) h.Node { return whenNear(ctx, lines, o.Body) }
+		}
+		parts = append(parts, h.Div(tileBody.Sheet(), h.Data("short", strconv.FormatBool(board.Short)), body(ctx)))
 	}
 	return h.Fragment(parts...)
+}
+
+// whenNear keeps the room of some lines until it comes near the window, and builds then what belongs there.
+func whenNear(ctx context.Context, lines int, build func(context.Context) h.Node) h.Node {
+	near := rx.New(false)
+	return h.IfElse(near.Get, build, func(ctx context.Context) h.Node {
+		room := strconv.Itoa(max(lines, 1)) + "lh"
+		return h.Div(tileRoom.Sheet(), css.BindProp("--room", rx.Const(room)), h.Aria("hidden", "true"), h.OnMount(func(ctx context.Context, el *h.ElRef) {
+			seen := stopgap.NearWindow(ctx, el, nearWindow)
+			rx.WatchSync(ctx, func(t *rx.Track) {
+				if seen(t) {
+					near.Set(true)
+				}
+			})
+		}))
+	})
 }
 
 // emptyShape changes when an empty view has to be drawn again.

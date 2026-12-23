@@ -78,7 +78,7 @@ var (
 			css.Container(wideList, css.Decls("display: grid; grid-column: 1 / -1; grid-template-columns: subgrid")))
 	}}
 	rowStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: relative; display: grid; "+rowColumns+"; align-items: baseline; row-gap: var(--fw-space-2xs); padding: var(--row-pad, var(--fw-space-sm)) var(--row-inset); border-block-start: var(--fw-line-subtle); font-size: var(--fw-text-base); line-height: var(--fw-leading-normal); color: var(--fw-fg)"),
+		return css.Style(css.Decls("position: relative; display: grid; break-inside: avoid; "+rowColumns+"; align-items: baseline; row-gap: var(--fw-space-2xs); padding: var(--row-pad, var(--fw-space-sm)) var(--row-inset); border-block-start: var(--fw-line-subtle); font-size: var(--fw-text-base); line-height: var(--fw-leading-normal); color: var(--fw-fg)"),
 			css.Container(slimList, css.Decls("--moved: 1")),
 			// The line above a row does not open it, so it does not count.
 			css.Media(ds.Coarse, css.Decls("min-height: calc(var(--fw-touch-target) + var(--fw-border-width)); align-content: center")),
