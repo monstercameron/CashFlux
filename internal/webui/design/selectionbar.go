@@ -55,7 +55,7 @@ func SelectionBar(ctx context.Context, s *Selection, actions []BulkAction) h.Nod
 }
 
 func (b *selectionBar) draw(ctx context.Context, actions []BulkAction) h.Node {
-	count := func(t *rx.Track) string { return i18n.T(ctx, "web.select.count", i18n.Int("count", len(b.ids.Get(t)))) }
+	count := func(t *rx.Track) string { return i18n.Plural(ctx, "web.select.count", float64(len(b.ids.Get(t)))) }
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		text := count(t)
 		rx.AfterCommit(ctx, func() { a11y.Announce(ctx, text, a11y.Polite) })

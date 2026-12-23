@@ -50,7 +50,9 @@ var (
 				// With large text there is no room for two parts beside each other.
 				css.Container(slimList, css.Decls("--head: flex; "+tileLines)))),
 			// The dots have the end of the first line, so that everything else goes below it.
-			css.AttrSel(`[data-menu="true"]`, css.Decls("--head: flex; --head-end: calc(var(--fw-control-icon-sm) + var(--fw-space-xs)); "+tileLines)),
+			css.AttrSel(`[data-menu="true"]`, css.Decls("--head: flex; --head-end: calc(var(--fw-control-icon-sm) + var(--fw-space-xs)); "+tileLines),
+				// Only the dots themselves are kept free there, so that the title has room for a word.
+				css.Container(slimList, css.Decls("--head-end: calc(var(--fw-control-icon-sm) - var(--fw-space-xs))"))),
 			css.AttrSel(`[data-opens="true"]`, css.Decls("--body-cursor: pointer")))
 	}}
 	// The link goes below the title when that would not have room for its longest word. In a small tile
@@ -69,7 +71,7 @@ var (
 			ds.FocusRing, css.After(css.Decls(`content: ""; position: absolute; inset: 0`)))
 	}}
 	tileTitle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("grid-area: title; flex: 1 1 min-content; margin: 0; min-width: 0; overflow-wrap: break-word; font-family: var(--fw-font-display); font-size: var(--fw-text-lg); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft)"))
+		return css.Style(css.Decls("grid-area: title; flex: 1 1 min-content; margin: 0; min-width: 0; overflow-wrap: break-word; font-family: var(--fw-font-display); font-size: var(--fw-text-lg); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft)"), dividedHeading())
 	}}
 	tileLink = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: relative; z-index: 1; grid-area: link; justify-self: end; min-width: 0; overflow-wrap: break-word"))

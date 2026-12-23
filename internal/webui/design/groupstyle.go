@@ -11,6 +11,12 @@ import (
 // A group takes part in the grid of its list, so that sums stand above the figures they add up.
 const inListGrid = "display: grid; grid-column: 1 / -1; grid-template-columns: subgrid"
 
+// dividedHeading divides long words of a heading with a hyphen where there is little room. The type is
+// larger than that of a row, so shorter words are too long for a line there.
+func dividedHeading() css.Rule {
+	return css.Container(slimList, css.Decls("hyphens: auto"), css.RawDecl("hyphenate-limit-chars", "8 3 3"))
+}
+
 var (
 	groupStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("border-block-start: var(--fw-line-subtle)"),
@@ -27,6 +33,7 @@ var (
 	// The type of the answer and the page title, so that a heading is not taken for a record.
 	groupTitle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("grid-column: var(--title-column, 1) / 4; margin: 0; min-width: 0; overflow-wrap: anywhere; font-family: var(--fw-font-display); font-size: var(--fw-text-lg); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft); outline: none"),
+			dividedHeading(),
 			css.FocusVisible(css.Decls("outline: var(--fw-line-focus)")))
 	}}
 	groupCountStyle = ds.Lazy{Build: func() css.Sheet {
@@ -55,7 +62,7 @@ var (
 	groupActionStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("grid-column: 1 / -1; grid-row: calc(3 + var(--moved, 0)); justify-self: end; flex: none; "+onFirstLine), wordsAtEdge,
 			css.AttrSel(`[data-beside="true"]`, css.Decls("grid-column: 4 / -1; grid-row: 1"),
-				css.Container(slimList, css.Decls("grid-column: 1 / -1; grid-row: 4"))),
+				css.Container(slimList, css.Decls("grid-column: 1 / -1; grid-row: 4; margin-block: var(--fw-space-2xs) 0"))),
 			// Below the sum of a narrow list it needs room of its own.
 			css.AttrSel(`[data-beside="false"]`, css.Decls("margin-block: var(--fw-space-2xs) 0"),
 				css.Container(wideList, css.Decls("margin-inline-end: 0; "+onFirstLine))))
@@ -66,6 +73,10 @@ var (
 	}}
 	// The words of the button start where the titles start. It is a line of the list like a row.
 	rowsMoreStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("grid-column: 1 / -1; padding: var(--fw-space-2xs) calc(var(--row-inset) - var(--fw-space-sm)); border-block-start: var(--fw-line-subtle)"))
+		return css.Style(css.Decls("grid-column: 1 / -1; padding: var(--fw-space-2xs) var(--row-inset); border-block-start: var(--fw-line-subtle)"))
+	}}
+	// The space around the words hangs out, also where the list has no space at its edge.
+	moreButtonStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("margin-inline-start: calc(-1 * var(--fw-space-sm))"))
 	}}
 )

@@ -80,9 +80,10 @@ var (
 		return css.Style(css.Decls("display: inline-flex; align-items: center; max-width: 100%; margin-inline-start: calc(-1 * var(--fw-space-sm))"))
 	}}
 	// periodNameStyle is as wide as the longest month, so that the buttons stay under the pointer. With
-	// large text on a phone it gives way, and the year goes below the month.
+	// large text on a phone it gives way, and the year goes below the month. A long month then reaches
+	// into the space around both arrows alike, which stay buttons there.
 	periodNameStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("width: 9.5em; min-width: 0; text-align: center; font-weight: var(--fw-weight-semibold)"))
+		return css.Style(css.Decls("width: 9.5em; min-width: 0; margin-inline: calc(-1 * var(--fw-space-xs)); pointer-events: none; text-align: center; font-weight: var(--fw-weight-semibold)"))
 	}}
 	yearNameStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("width: 4em; min-width: 0; text-align: center; font-weight: var(--fw-weight-semibold)"))

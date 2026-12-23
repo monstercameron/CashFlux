@@ -52,7 +52,7 @@ func (l *rowLimit) button(group string, rows rx.Getter[[]Row]) h.Node {
 		return l.left(rows(t)) > 0 && (l.Selection == nil || !l.Selection.active(t))
 	}, func(ctx context.Context) h.Node {
 		return h.Div(rowsMoreStyle.Sheet(), kit.Button(ctx, kit.ButtonOpts{
-			Common:  kit.Common{Size: kit.SizeSm, Attrs: []h.Item{h.Data(controlKey, "more")}},
+			Common:  kit.Common{Size: kit.SizeSm, Attrs: []h.Item{moreButtonStyle.Sheet(), h.Data(controlKey, "more")}},
 			Variant: kit.Ghost, Label: kit.Fn(func(t *rx.Track) string { return l.label(ctx, t, group, rows(t)) }),
 			OnClick: func() { l.turn(ctx, group, rows(rx.Untracked())) },
 		}))

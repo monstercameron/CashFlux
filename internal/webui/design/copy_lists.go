@@ -13,7 +13,6 @@ var copyLists = i18n.Catalog{
 
 		"web.select":       "Select",
 		"web.select.bar":   "Selection",
-		"web.select.count": "{count} selected",
 		"web.select.all":   "Select all",
 		"web.select.group": "Select all in {group}",
 		"web.select.row":   "Select {name}",
@@ -49,7 +48,8 @@ var copyLists = i18n.Catalog{
 		"web.board.saved":    "Options saved",
 	},
 	Plurals: map[string]i18n.PluralForms{
-		"web.rows.more":   {One: "{count} more", Other: "{count} more"},
-		"web.row.missing": {One: "Without {currencies}, which has no exchange rate", Other: "Without {currencies}, which have no exchange rate"},
+		"web.select.count": {One: "{count} selected", Other: "{count} selected"},
+		"web.rows.more":    {One: "{count} more", Other: "{count} more"},
+		"web.row.missing":  {One: "Without {currencies}, which has no exchange rate", Other: "Without {currencies}, which have no exchange rate"},
 	},
 }
