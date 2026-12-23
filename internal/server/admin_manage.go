@@ -455,7 +455,7 @@ func handleAdminUserSetPlan(cfg Config, store *Store) http.HandlerFunc {
 			return
 		}
 		if req.Status != "" && !validSubscriptionStatus(req.Status) {
-			writeErrorJSON(w, ErrorReasonInvalidArgument, "status must be one of: active, trialing, past_due, canceled, none")
+			writeErrorJSON(w, ErrorReasonInvalidArgument, "status must be one of: active, trialing, past_due, canceled, revoked, none")
 			return
 		}
 		sub, found, err := store.GetSubscription(target)
