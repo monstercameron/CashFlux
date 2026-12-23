@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"reflect"
 	"slices"
 	"strings"
@@ -19,14 +20,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/settings"
 )
-
-// dice is a small repeatable source of numbers: a failing seed fails again.
-type dice struct{ state uint64 }
-
-func (d *dice) roll(n int64) int64 {
-	d.state = d.state*6364136223846793005 + 1442695040888963407
-	return int64((d.state >> 33) % uint64(n))
-}
 
 func withRates(t *testing.T, f *kerneltest.Fixture, rates map[string]float64) {
 	t.Helper()
@@ -71,7 +64,7 @@ func booksSay(t *testing.T, f *kerneltest.Fixture) map[string]int64 {
 func TestAnyUseKeepsTheBalancesRight(t *testing.T) {
 	did := map[string]int{}
 	for seed := range uint64(40) {
-		d := &dice{seed + 1}
+		d := rand.New(rand.NewPCG(seed, 0)) // A failing seed fails again.
 		f, api := household(t)
 		withRates(t, f, map[string]float64{"EUR": 1.25})
 		euro, yen := asset("euro", "Euro", domain.TypeSavings), asset("yen", "Yen", domain.TypeSavings)
@@ -85,10 +78,10 @@ func TestAnyUseKeepsTheBalancesRight(t *testing.T) {
 		}
 		for step := range 25 {
 			f.Clock.Set(kerneltest.Now.Add(time.Duration(step) * time.Minute)) // What was matched before stays apart from what is ticked later.
-			use := randomUse{t: t, f: f, api: api, d: d, id: ids[d.roll(int64(len(ids)))], step: fmt.Sprintf("%d-%d", seed, step), balances: booksSay(t, f)}
+			use := randomUse{t: t, f: f, api: api, d: d, id: ids[d.IntN(len(ids))], step: fmt.Sprintf("%d-%d", seed, step), balances: booksSay(t, f)}
 			use.account = record(t, f, kernel.Accounts, use.id)
-			name := []string{"set", "book", "move", "match", "remove"}[d.roll(5)]
-			if done := map[string]func() bool{"set": use.set, "book": use.book, "move": func() bool { return use.move(ids[d.roll(int64(len(ids)))]) }, "match": use.match, "remove": use.remove}[name](); done {
+			name := []string{"set", "book", "move", "match", "remove"}[d.Int64N(5)]
+			if done := map[string]func() bool{"set": use.set, "book": use.book, "move": func() bool { return use.move(ids[d.IntN(len(ids))]) }, "match": use.match, "remove": use.remove}[name](); done {
 				did[name]++
 			} else {
 				did["no "+name]++
@@ -116,7 +109,7 @@ type randomUse struct {
 	t        *testing.T
 	f        *kerneltest.Fixture
 	api      accounts.API
-	d        *dice
+	d        *rand.Rand
 	id, step string
 	account  domain.Account
 	balances map[string]int64
@@ -136,7 +129,7 @@ func (u randomUse) refused(err error, before map[string]map[string]string) bool 
 }
 
 func (u randomUse) set() bool {
-	target := money.New(u.d.roll(40_000)-20_000, u.account.Currency)
+	target := money.New(u.d.Int64N(40_000)-20_000, u.account.Currency)
 	if _, err := u.api.SetBalance(u.t.Context(), u.id, accounts.BalanceUpdate{EntryID: "set-" + u.step, Target: target, Description: "Correction"}); err != nil {
 		u.t.Fatal(err)
 	}
@@ -147,14 +140,14 @@ func (u randomUse) set() bool {
 }
 
 func (u randomUse) book() bool {
-	at := day(1 + int(u.d.roll(28))) // Some are still to come and do not count yet.
-	kerneltest.Seed(u.t, u.f, kernel.Transactions, domain.Transaction{ID: "book-" + u.step, AccountID: u.id, Date: at, Desc: "Shop", Amount: money.New(1+u.d.roll(9_000)-4_500, u.account.Currency)})
+	at := day(1 + u.d.IntN(28)) // Some are still to come and do not count yet.
+	kerneltest.Seed(u.t, u.f, kernel.Transactions, domain.Transaction{ID: "book-" + u.step, AccountID: u.id, Date: at, Desc: "Shop", Amount: money.New(1+u.d.Int64N(9_000)-4_500, u.account.Currency)})
 	return true
 }
 
 func (u randomUse) move(to string) bool {
 	before := u.f.Store.Dump()
-	_, err := u.api.Transfer(u.t.Context(), accounts.Transfer{ID: "move-" + u.step, FromAccountID: u.id, ToAccountID: to, Amount: money.New(100+u.d.roll(5_000), u.account.Currency), Description: "Move"})
+	_, err := u.api.Transfer(u.t.Context(), accounts.Transfer{ID: "move-" + u.step, FromAccountID: u.id, ToAccountID: to, Amount: money.New(100+u.d.Int64N(5_000), u.account.Currency), Description: "Move"})
 	if u.refused(err, before) {
 		if to != u.id && u.id != "yen" && to != "yen" {
 			u.t.Errorf("moving to %s: %v", to, err)
@@ -229,22 +222,22 @@ func TestAMissingRateIsNamedInAnyMix(t *testing.T) {
 	worth := map[string][2]int64{"USD": {1, 1}, "EUR": {2, 1}, "GBP": {1, 2}, "CHF": {1, 4}}
 	incomplete := 0
 	for seed := range uint64(80) {
-		d := &dice{seed + 1}
+		d := rand.New(rand.NewPCG(seed, 0)) // A failing seed fails again.
 		f := kerneltest.New(t)
 		rates := map[string]float64{}
 		for code, rate := range map[string]float64{"EUR": 2, "GBP": .5, "CHF": .25} {
-			if d.roll(2) == 0 {
+			if d.Int64N(2) == 0 {
 				rates[code] = rate
 			}
 		}
 		withRates(t, f, rates)
 		sums, missing := map[accounts.SideKind]int64{}, map[accounts.SideKind][]string{}
-		for i := range 1 + d.roll(9) {
-			code := []string{"USD", "EUR", "GBP", "CHF"}[d.roll(4)]
+		for i := range 1 + d.Int64N(9) {
+			code := []string{"USD", "EUR", "GBP", "CHF"}[d.Int64N(4)]
 			account := asset(fmt.Sprint("a", i), fmt.Sprint("Account ", i), domain.TypeSavings)
-			account.Currency, account.OpeningBalance = code, money.New(4*(1+d.roll(5_000)), code)
+			account.Currency, account.OpeningBalance = code, money.New(4*(1+d.Int64N(5_000)), code)
 			side := accounts.YouOwn
-			if d.roll(3) == 0 {
+			if d.Int64N(3) == 0 {
 				account.Type, account.Class, account.LiabilitySign, side = domain.TypeLoan, domain.ClassLiability, domain.LiabilityPositiveOwed, accounts.YouOwe
 			}
 			kerneltest.Seed(t, f, kernel.Accounts, account)

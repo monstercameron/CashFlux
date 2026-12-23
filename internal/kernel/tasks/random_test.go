@@ -4,6 +4,7 @@ package tasks_test
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"reflect"
 	"slices"
 	"testing"
@@ -15,19 +16,19 @@ import (
 
 // anyTasks makes up to thirty tasks with days around today, written at any hour, and some of them
 // steps of an earlier one.
-func anyTasks(random *numbers) []domain.Task {
+func anyTasks(random *rand.Rand) []domain.Task {
 	var out []domain.Task
-	for i := range 5 + random.roll(25) {
-		one := task(fmt.Sprintf("t%02d", i), placed(random.roll(6)))
-		one.Priority = []tasks.Priority{tasks.Low, tasks.Medium, tasks.High}[random.roll(3)]
-		if random.roll(4) > 0 {
-			one.Due = time.Date(2026, time.March, random.roll(70)-10, random.roll(24), random.roll(60), 0, 0, time.UTC)
+	for i := range 5 + random.IntN(25) {
+		one := task(fmt.Sprintf("t%02d", i), placed(random.IntN(6)))
+		one.Priority = []tasks.Priority{tasks.Low, tasks.Medium, tasks.High}[random.IntN(3)]
+		if random.IntN(4) > 0 {
+			one.Due = time.Date(2026, time.March, random.IntN(70)-10, random.IntN(24), random.IntN(60), 0, 0, time.UTC)
 		}
-		if random.roll(4) == 0 {
+		if random.IntN(4) == 0 {
 			done(&one)
 		}
-		if i > 0 && random.roll(3) == 0 {
-			one.ParentID = out[random.roll(i)].ID
+		if i > 0 && random.IntN(3) == 0 {
+			one.ParentID = out[random.IntN(i)].ID
 		}
 		out = append(out, one)
 	}
@@ -51,14 +52,14 @@ func TestAnyMoveKeepsEveryTaskOnce(t *testing.T) {
 		slices.Sort(all)
 		for range 25 {
 			before := byHand(t, api)
-			from := before[random.roll(len(before))]
+			from := before[random.IntN(len(before))]
 			var level []string // the tasks beside it
 			for _, row := range before {
 				if parentOf(row) == parentOf(from) {
 					level = append(level, row.ID)
 				}
 			}
-			target := level[random.roll(len(level))]
+			target := level[random.IntN(len(level))]
 			if _, err := api.Move(t.Context(), from.ID, target); err != nil {
 				t.Fatalf("seed %d: %s onto %s: %v", seed, from.ID, target, err)
 			}

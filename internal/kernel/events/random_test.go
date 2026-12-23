@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"math/rand/v2"
 	"reflect"
 	"slices"
 	"testing"
@@ -30,11 +31,7 @@ func TestAnyEventAddsUp(t *testing.T) {
 	zones := []*time.Location{time.UTC, time.FixedZone("UTC-11", -11*60*60), time.FixedZone("UTC+14", 14*60*60)}
 	edges, asked := 0, 0
 	for seed := range uint64(60) {
-		state := seed + 1
-		roll := func(n int) int {
-			state = state*6364136223846793005 + 1442695040888963407
-			return int((state >> 33) % uint64(n))
-		}
+		roll := rand.New(rand.NewPCG(seed, 0)).IntN // A failing seed fails again.
 		f := kerneltest.New(t)
 		f.Clock.Set(time.Date(2026, time.March, 18, roll(24), roll(60), 0, 0, zones[roll(3)]))
 		if _, err := f.Do(t.Context(), kernel.Command{Name: "test.rates", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
@@ -134,13 +131,12 @@ func takeAll(t *testing.T, api events.API, id string) error {
 func TestAnyOverflowIsSaid(t *testing.T) {
 	fits, over := 0, 0
 	for seed := range uint64(80) {
-		state := seed + 1
+		random := rand.New(rand.NewPCG(seed, 0))
 		sum, sign := new(big.Int), int64(1-2*(seed%2))
 		f := kerneltest.New(t)
 		kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "USD", Name: "USD", Currency: "USD"})
 		for i := range 5 {
-			state = state*6364136223846793005 + 1442695040888963407
-			amount := sign * int64((state>>1)/uint64(1+seed%5))
+			amount := sign * (random.Int64() / int64(1+seed%5))
 			sum.Sub(sum, big.NewInt(amount)) // spend takes what was paid
 			kerneltest.Seed(t, f, kernel.Transactions, spend(fmt.Sprint("t", i), 6, amount, "USD"))
 		}

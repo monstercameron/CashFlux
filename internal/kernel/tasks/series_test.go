@@ -3,6 +3,7 @@
 package tasks_test
 
 import (
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -176,10 +177,10 @@ func TestRandomUseKeepsTheListSound(t *testing.T) {
 			if len(all) == 0 {
 				break
 			}
-			id, other := all[random.roll(len(all))], all[random.roll(len(all))]
+			id, other := all[random.IntN(len(all))], all[random.IntN(len(all))]
 			var out tasks.Outcome
 			var err error
-			switch random.roll(8) {
+			switch random.IntN(8) {
 			case 0, 1, 2:
 				out, err = api.Complete(t.Context(), id, other)
 			case 3:
@@ -208,15 +209,8 @@ func TestRandomUseKeepsTheListSound(t *testing.T) {
 	}
 }
 
-// dice is a small repeatable source of numbers: a failing seed fails again.
-type numbers struct{ state uint64 }
-
-func dice(seed uint64) *numbers { return &numbers{seed*2654435761 + 1} }
-
-func (n *numbers) roll(sides int) int {
-	n.state = n.state*6364136223846793005 + 1442695040888963407
-	return int((n.state >> 33) % uint64(sides))
-}
+// dice is a repeatable source of numbers: a failing seed fails again.
+func dice(seed uint64) *rand.Rand { return rand.New(rand.NewPCG(seed, 0)) }
 
 func checkSound(t *testing.T, f *kerneltest.Fixture, seed uint64, reopened bool) {
 	t.Helper()
