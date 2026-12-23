@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/theme"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
@@ -73,6 +74,7 @@ func stripConnectionPrefs(bundle map[string]string) map[string]string {
 // it gets the AI address of this device in place of its own.
 func workspaceFromFile(bundle map[string]string, aiAddress string) (map[string]string, error) {
 	out := stripConnectionPrefs(bundle)
+	theme.CheckSaved(out)
 	saved := out[datasetStoreKey]
 	if strings.TrimSpace(saved) == "" {
 		return out, nil

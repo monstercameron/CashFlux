@@ -158,9 +158,11 @@ func applyBackup(env backup.Envelope) {
 	if env.WorkspaceRegistry != "" {
 		writes = append(writes, workspaceKeyValue{workspacesKey, env.WorkspaceRegistry})
 	}
+	look := map[string]string{themeKey: env.Appearance.Theme, fontsKey: env.Appearance.Fonts, bannerKey: env.Appearance.Banner}
+	theme.CheckSaved(look)
 	for _, pair := range []struct{ key, value string }{
-		{themeKey, env.Appearance.Theme}, {fontsKey, env.Appearance.Fonts},
-		{bannerKey, env.Appearance.Banner}, {prefsKey, stripConnectionPrefsJSON(env.Appearance.Prefs)},
+		{themeKey, look[themeKey]}, {fontsKey, look[fontsKey]},
+		{bannerKey, look[bannerKey]}, {prefsKey, stripConnectionPrefsJSON(env.Appearance.Prefs)},
 	} {
 		writes = append(writes, workspaceKeyValue{pair.key, pair.value})
 	}

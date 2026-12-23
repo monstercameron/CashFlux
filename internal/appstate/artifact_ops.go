@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/artifactstore"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/theme"
 )
 
 // SetBlobStore wires in an IndexedDB-backed binary blob store so that artifact
@@ -245,6 +246,8 @@ func (a *App) ImportJSONWithBlobs(data []byte) error {
 	// dataset values, even when the device has none, so imports cannot plant one.
 	here := a.Settings()
 	ds.Settings.OpenAIKey, ds.Settings.OpenAIBaseURL = here.OpenAIKey, here.OpenAIBaseURL
+	theme.CheckSaved(ds.KV)
+	theme.CheckSaved(ds.SettingsKV)
 	// Move image bytes to the blob store before loading, so SQLite stores only
 	// the lightweight record.
 	a.stashArtifactBytes(ds.Artifacts)
@@ -439,6 +442,8 @@ func (a *App) ImportSQLite(data []byte) error {
 	// unconditionally.
 	here := a.Settings()
 	ds.Settings.OpenAIKey, ds.Settings.OpenAIBaseURL = here.OpenAIKey, here.OpenAIBaseURL
+	theme.CheckSaved(ds.KV)
+	theme.CheckSaved(ds.SettingsKV)
 	a.stashArtifactBytes(ds.Artifacts)
 	if err := a.store.Load(ds); err != nil {
 		return err

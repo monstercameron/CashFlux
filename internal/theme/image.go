@@ -91,21 +91,15 @@ func (b Banner) None() bool {
 
 // CSS returns the value for the band's `background-image` property — the gradient
 // expression as-is, or `url(<dataURL>)` for an image — or "" when there is no
-// banner.
+// banner or it is not Usable.
 func (b Banner) CSS() string {
-	switch b.Kind {
-	case BannerGradient:
-		if strings.TrimSpace(b.Value) == "" {
-			return ""
-		}
-		return b.Value
-	case BannerImage:
-		if strings.TrimSpace(b.Value) == "" {
-			return ""
-		}
+	switch {
+	case !b.Usable():
+		return ""
+	case b.Kind == BannerImage:
 		return fmt.Sprintf("url(%s)", b.Value)
 	default:
-		return ""
+		return b.Value
 	}
 }
 

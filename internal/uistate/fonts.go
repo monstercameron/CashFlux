@@ -13,13 +13,13 @@ import (
 )
 
 const (
-	fontsStoreID = "cashflux:fonts"
+	fontsStoreID = theme.FontsKey
 	fontStyleID  = "cashflux-fonts"
 )
 
 // LoadFonts returns the user's uploaded custom fonts from localStorage (kept in
 // their own slot, separate from the theme, so theme writes stay small). An empty
-// or unreadable slot yields no fonts.
+// or unreadable slot yields no fonts, and a font that cannot be used is left out.
 func LoadFonts() []theme.FontAsset {
 	raw := SettingKVGet(fontsStoreID)
 	if raw == "" {
@@ -29,7 +29,7 @@ func LoadFonts() []theme.FontAsset {
 	if err := json.Unmarshal([]byte(raw), &fonts); err != nil {
 		return nil
 	}
-	return fonts
+	return theme.UsableFonts(fonts)
 }
 
 // PersistFonts saves the custom fonts to localStorage.

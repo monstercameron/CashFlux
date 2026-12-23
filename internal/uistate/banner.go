@@ -11,18 +11,18 @@ import (
 	"github.com/monstercameron/CashFlux/internal/theme"
 )
 
-const bannerStoreID = "cashflux:banner"
+const bannerStoreID = theme.BannerKey
 
 // LoadBanner returns the saved dashboard banner (kept in its own localStorage
 // slot, separate from the theme, since an uploaded image can be large). An empty
-// or unreadable slot yields no banner.
+// or unreadable slot, or one with a banner that cannot be shown, yields none.
 func LoadBanner() theme.Banner {
 	raw := SettingKVGet(bannerStoreID)
 	if raw == "" {
 		return theme.Banner{}
 	}
 	var b theme.Banner
-	if err := json.Unmarshal([]byte(raw), &b); err != nil {
+	if err := json.Unmarshal([]byte(raw), &b); err != nil || !b.Usable() {
 		return theme.Banner{}
 	}
 	return b
@@ -47,10 +47,12 @@ func ApplyBanner(b theme.Banner) {
 	if root.IsNull() || root.IsUndefined() {
 		return
 	}
-	if b.None() {
+	css := b.CSS()
+	if css == "" {
+		root.Get("style").Call("removeProperty", "--banner-bg")
 		root.Call("setAttribute", "data-banner", "off")
 		return
 	}
-	root.Get("style").Call("setProperty", "--banner-bg", b.CSS())
+	root.Get("style").Call("setProperty", "--banner-bg", css)
 	root.Call("setAttribute", "data-banner", "on")
 }

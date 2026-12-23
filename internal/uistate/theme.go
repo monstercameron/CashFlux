@@ -12,7 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/theme"
 )
 
-const themeStoreID = "cashflux:theme"
+const themeStoreID = theme.ThemeKey
 
 // CurrentAccent returns the active theme's accent from the --accent custom property
 // written on the document root — the single source of truth for the accent, whichever
@@ -127,10 +127,11 @@ func ApplyTheme(t theme.Theme) {
 		return
 	}
 	style := root.Get("style")
-	for k, v := range t.CSSVars() {
+	vars := t.CSSVars()
+	for k, v := range vars {
 		style.Call("setProperty", k, v)
 	}
-	style.Call("setProperty", "--bg", t.BgBase)
+	style.Call("setProperty", "--bg", vars["--bg-base"])
 	// The theme owns density: the stylesheet keys compact spacing off the
 	// data-density attribute, and --ui-scale (set above via CSSVars) drives the
 	// zoom. This makes the theme the single source of truth for both (the legacy
