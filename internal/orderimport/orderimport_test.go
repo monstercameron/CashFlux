@@ -115,6 +115,33 @@ func TestTheColumnsOfAnExport(t *testing.T) {
 	}
 }
 
+// One date that only fits one way tells how all of them are written.
+func TestTheDayBeforeTheMonth(t *testing.T) {
+	for name, tt := range map[string]struct {
+		dates string
+		want  []time.Time
+	}{
+		"the day first":    {"03/07/2026 25/07/2026", []time.Time{d(2026, 7, 3), d(2026, 7, 25)}},
+		"the month first":  {"07/03/2026 07/25/2026", []time.Time{d(2026, 7, 3), d(2026, 7, 25)}},
+		"nothing tells":    {"07/03/2026 07/04/2026", []time.Time{d(2026, 7, 3), d(2026, 7, 4)}},
+		"both in one file": {"25/07/2026 07/25/2026", []time.Time{{}, d(2026, 7, 25)}},
+	} {
+		data := "Order ID,Order Date,Product Name,Total Owed\n"
+		for i, date := range strings.Fields(tt.dates) {
+			data += []string{"A1", "A2"}[i] + "," + date + ",Lamp,20.00\n"
+		}
+		orders, unread, err := ParseRetailCSV(data, "USD")
+		if err != nil || len(unread) != 0 || len(orders) != 2 {
+			t.Fatalf("%s: got %+v, unread %+v, %v", name, orders, unread, err)
+		}
+		for i, o := range orders {
+			if !o.Date.Equal(tt.want[i]) {
+				t.Errorf("%s: order %s is of %v, want %v", name, o.ID, o.Date, tt.want[i])
+			}
+		}
+	}
+}
+
 // Every row is part of an order or is returned as unread.
 func TestNoRowOfAnExportDisappears(t *testing.T) {
 	orders, unread, err := ParseRetailCSV("Order ID,Product Name,Total Owed\n"+

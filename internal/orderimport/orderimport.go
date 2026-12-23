@@ -108,22 +108,39 @@ func parseInt(s string) int {
 	return n
 }
 
-// parseDate reads the date formats the two inputs use, most-specific first. It
-// returns the zero time when none match (the order still imports; it just won't
-// match on date).
-func parseDate(s string) time.Time {
+// parseDate reads the date formats the two inputs use. 3/7/2026 is a day in March, or in July when
+// dayFirst is true. It returns the zero time when it reads none (the order still imports; it just
+// won't match on date).
+func parseDate(s string, dayFirst bool) time.Time {
 	s = strings.TrimSpace(s)
-	formats := []string{
-		"2006-01-02T15:04:05Z", "2006-01-02T15:04:05", "2006-01-02 15:04:05",
-		"2006-01-02", "01/02/2006", "1/2/2006",
-		"January 2, 2006", "Jan 2, 2006", "2 January 2006",
+	numbers := "1/2/2006"
+	if dayFirst {
+		numbers = "2/1/2006"
 	}
-	for _, f := range formats {
+	for _, f := range []string{
+		"2006-01-02T15:04:05Z", "2006-01-02T15:04:05", "2006-01-02 15:04:05", "2006-01-02", numbers,
+		"January 2, 2006", "Jan 2, 2006", "2 January 2006",
+	} {
 		if t, err := time.Parse(f, s); err == nil {
 			return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
 		}
 	}
 	return time.Time{}
+}
+
+// dayFirst reports whether an export writes the day before the month: some of its dates can only be
+// read that way, and none only the other way.
+func dayFirst(rows [][]string, column int) bool {
+	found := false
+	for _, row := range rows {
+		s := cell(row, column)
+		day, month := !parseDate(s, true).IsZero(), !parseDate(s, false).IsZero()
+		if month && !day {
+			return false
+		}
+		found = found || day && !month
+	}
+	return found
 }
 
 // field is how the column of a value is found by its heading: one of names, or else the first heading
@@ -229,6 +246,7 @@ func group(c columns, rows [][]string, defaultCurrency string) ([]Order, []Unrea
 	var orders []Order
 	var unread []Unread
 	lines, bad := map[string][]line{}, map[string]bool{}
+	dayFirst := dayFirst(rows, c.day)
 	for i, row := range rows {
 		id, code := cell(row, c.id), strings.ToUpper(cell(row, c.currency))
 		if code == "" {
@@ -241,7 +259,7 @@ func group(c columns, rows [][]string, defaultCurrency string) ([]Order, []Unrea
 			continue
 		}
 		if len(lines[id]) == 0 {
-			orders = append(orders, Order{ID: id, Date: parseDate(cell(row, c.day)), Currency: code})
+			orders = append(orders, Order{ID: id, Date: parseDate(cell(row, c.day), dayFirst), Currency: code})
 		}
 		lines[id] = append(lines[id], l)
 		bad[id] = bad[id] || !ok

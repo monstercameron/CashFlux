@@ -44,7 +44,7 @@ func ParseOrdersPaste(text string, defaultCurrency string) ([]Order, []Unread) {
 			flush()
 			from = Unread{Line: i + 1, Raw: line, Why: BadAmount}
 			o := Order{Currency: defaultCurrency}
-			if d := parseDate(afterLabel(line, "order placed")); !d.IsZero() {
+			if d := parseDate(afterLabel(line, "order placed"), false); !d.IsZero() {
 				o.Date = d
 			}
 			cur = &o
