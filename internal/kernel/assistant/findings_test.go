@@ -137,3 +137,22 @@ func TestFindingsAreRankedByValue(t *testing.T) {
 		t.Errorf("%+v", all)
 	}
 }
+
+// Two findings with the same title have distinct IDs and can each be attached to a question (#580).
+func TestFindingsWithTheSameNameHaveDistinctIDs(t *testing.T) {
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring,
+		domain.Recurring{ID: "ins-home", Label: "Insurance", Amount: usd(-12000), Cadence: domain.CadenceMonthly, NextDue: day(3, 5), AccountID: "chk"},
+		domain.Recurring{ID: "ins-car", Label: "Insurance", Amount: usd(-9000), Cadence: domain.CadenceMonthly, NextDue: day(3, 10), AccountID: "chk"},
+	)
+	all := h.found(t)
+	if len(all) != 2 || all[0].ID == all[1].ID {
+		t.Fatalf("expected two findings with distinct IDs, got %+v", all)
+	}
+	for _, f := range all {
+		starter := must(h.Starter(t.Context(), AboutFinding, f.ID))(t)
+		if starter.Kind != StartFinding || starter.Name != "Insurance" {
+			t.Errorf("%s: %+v", f.ID, starter)
+		}
+	}
+}

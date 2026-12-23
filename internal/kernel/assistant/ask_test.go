@@ -117,6 +117,65 @@ func TestReplacing(t *testing.T) {
 	isError(t, err, kernel.ErrNotFound)
 }
 
+// Removing a conversation and replacing a question both return a receipt with Undo, so the
+// conversation and its open proposals come back (#580). When a request to the AI service is under
+// way, removing settles its cost and stays final.
+func TestRemoveAndReplaceCanBeUndone(t *testing.T) {
+	t.Run("remove and undo", func(t *testing.T) {
+		h := household(t)
+		got := h.propose(t, "q", Totals, call("add_task", `{"title":"Look up"}`))
+		before := must(h.Conversation(t.Context(), "c-q"))(t)
+		receipt := must(h.Remove(t.Context(), "c-q"))(t)
+		if receipt.Final != "" {
+			t.Fatalf("final %q, want undoable receipt", receipt.Final)
+		}
+		_, err := h.Conversation(t.Context(), "c-q")
+		isError(t, err, kernel.ErrNotFound)
+		_, err = h.Proposal(t.Context(), got.ID)
+		isError(t, err, kernel.ErrNotFound)
+		must(h.Undo(t.Context(), receipt))(t)
+		if after := must(h.Conversation(t.Context(), "c-q"))(t); !reflect.DeepEqual(after, before) {
+			t.Errorf("restored %+v, not %+v", after, before)
+		}
+		if restored := must(h.Proposal(t.Context(), got.ID))(t); restored.ID != got.ID || restored.Count != 1 {
+			t.Errorf("proposal %+v", restored)
+		}
+	})
+	t.Run("remove while sending stays final", func(t *testing.T) {
+		h := household(t)
+		h.put(t, "c", "q", unknownQuestion)
+		p := must(h.Preview(t.Context(), "q-a", Totals))(t)
+		var receipt kernel.Receipt
+		h.service.answer = func(ctx context.Context, r Request, words func(string)) (Reply, error) {
+			receipt = must(h.Remove(t.Context(), "c"))(t)
+			return says("Late.")(ctx, r, words)
+		}
+		_, _ = h.Send(t.Context(), Sending{MessageID: "q-a", Share: Totals, Stamp: p.Stamp}, nil)
+		if receipt.Final != FinalRemoved {
+			t.Fatalf("final %q, want %q", receipt.Final, FinalRemoved)
+		}
+		_, err := h.Undo(t.Context(), receipt)
+		refused(t, err, FinalRemoved)
+	})
+	t.Run("replace and undo", func(t *testing.T) {
+		h := household(t)
+		h.put(t, "c", "q1", "why is the sky blue")
+		h.service.answer = says("Add it.", call("add_task", `{"title":"Look up"}`))
+		h.send(t, "q1-a", Totals)
+		h.put(t, "c", "q2", "what did we spend")
+		before := must(h.Conversation(t.Context(), "c"))(t)
+		proposal := h.message(t, "c", "q1-a").Proposal.ID
+		asked := must(h.Ask(t.Context(), Question{ID: "q3", AnswerID: "a3", ConversationID: "c", Text: "what is our net worth", Replaces: "q1"}))(t)
+		must(h.Undo(t.Context(), asked.Receipt))(t)
+		if after := must(h.Conversation(t.Context(), "c"))(t); !reflect.DeepEqual(after, before) {
+			t.Errorf("restored %+v, not %+v", after, before)
+		}
+		if restored := must(h.Proposal(t.Context(), proposal))(t); restored.ID != proposal {
+			t.Errorf("proposal %+v", restored)
+		}
+	})
+}
+
 func TestWhoMayChangeAConversation(t *testing.T) {
 	h := household(t)
 	kerneltest.Seed(t, h.Fixture, kernel.Members, domain.Member{ID: "ann", Name: "Ann"}, domain.Member{ID: "ben", Name: "Ben"})

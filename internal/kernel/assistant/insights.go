@@ -148,8 +148,9 @@ func (b *books) verdicts() (flagverdict.Memory, error) {
 func (b *books) judged(memory flagverdict.Memory, category domain.Category) (from time.Time, skip map[time.Time]bool) {
 	skip = map[time.Time]bool{}
 	for _, record := range memory.Records {
-		// Earlier versions wrote down the name.
-		if record.Subject != category.ID && record.Subject != category.Name {
+		// Earlier versions wrote down the name; only match by name when Subject is not a known category ID.
+		_, knownID := b.names[record.Subject]
+		if record.Subject != category.ID && (knownID || record.Subject != category.Name) {
 			continue
 		}
 		month := dateutil.MonthStart(dateutil.RecordedDay(record.At, b.now))

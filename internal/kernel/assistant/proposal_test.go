@@ -277,11 +277,13 @@ func TestDecline(t *testing.T) {
 	isError(t, err, kernel.ErrNotFound)
 }
 
-// A proposal holds data of the household. It goes with its conversation and with everything else.
+// A proposal holds data of the household. It goes with its conversation and with everything else,
+// and comes back when the removal is undone (#580).
 func TestProposalsGoAway(t *testing.T) {
 	h := household(t)
 	got := h.propose(t, "q", Totals, call("add_task", `{"title":"Look"}`))
-	if receipt := must(h.Remove(t.Context(), "c-q"))(t); receipt.Final != FinalRemoved {
+	receipt := must(h.Remove(t.Context(), "c-q"))(t)
+	if receipt.Final != "" {
 		t.Errorf("%+v", receipt)
 	}
 	for table, records := range h.Store.Dump() {
@@ -290,5 +292,9 @@ func TestProposalsGoAway(t *testing.T) {
 				t.Errorf("%s of %s is left in %s", id, got.ID, table)
 			}
 		}
+	}
+	must(h.Undo(t.Context(), receipt))(t)
+	if back := must(h.Proposal(t.Context(), got.ID))(t); back.ID != got.ID {
+		t.Errorf("proposal did not come back: %+v", back)
 	}
 }
