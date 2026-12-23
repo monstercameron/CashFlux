@@ -63,29 +63,35 @@ func resolveAIConn(app *appstate.App, backendActive bool, serverURL, serverToken
 // (EC-15). It happens here rather than at each of the dozen SMART surfaces because
 // one place that always records is worth more than a dozen that mostly do, and a
 // meter that misses calls is worse than no meter — it understates with authority.
-func sendSmartAIOn(c smartAIConn, model string, req smartai.Request, onResult func(string), onError func(string)) {
+func sendSmartAIOn(agreed aiprovider.Service, c smartAIConn, model string, req smartai.Request, onResult func(string), onError func(string)) {
 	msgs := []ai.Message{{Role: "system", Content: req.System}, {Role: "user", Content: req.User}}
 	onR := func(text string, u ai.Usage) {
 		uistate.BookAI("smart", model, u)
 		onResult(text)
 	}
 	if c.Backend {
-		ai.SendProxyChat(c.ServerURL, c.ServerToken, model, msgs, 0, onR, onError)
+		ai.SendProxyChat(agreed, c.ServerURL, c.ServerToken, model, msgs, 0, onR, onError)
 		return
 	}
-	ai.SendChat(c.Key, model, msgs, 0, onR, onError)
+	ai.SendChat(agreed, c.Key, model, msgs, 0, onR, onError)
 }
 
 // runSmartAI runs a request under the product routing policy: gpt-5.4-mini first,
-// escalating ONCE to gpt-5.5 when the mini answer isn't good enough.
+// escalating ONCE to gpt-5.5 when the mini answer isn't good enough. It is for what a person has just
+// pressed.
 func runSmartAI(c smartAIConn, req smartai.Request, onResult func(string), onError func(string)) {
+	runSmartAIFor(uistate.PressedAI(c.Backend), c, req, onResult, onError)
+}
+
+// runSmartAIFor is runSmartAI for a service that somebody agreed to.
+func runSmartAIFor(agreed aiprovider.Service, c smartAIConn, req smartai.Request, onResult func(string), onError func(string)) {
 	req = inActiveLanguage(req)
-	sendSmartAIOn(c, aiprovider.SmartModelID, req, func(text string) {
+	sendSmartAIOn(agreed, c, aiprovider.SmartModelID, req, func(text string) {
 		if smartai.Acceptable(text) {
 			onResult(text)
 			return
 		}
-		sendSmartAIOn(c, aiprovider.SmartEscalationModelID, req, onResult, onError)
+		sendSmartAIOn(agreed, c, aiprovider.SmartEscalationModelID, req, onResult, onError)
 	}, onError)
 }
 
@@ -468,6 +474,7 @@ func smartReceiptCard(props smartReceiptProps) ui.Node {
 			errMsg.Set(uistate.T("smart.receiptNeedsKey"))
 			return
 		}
+		agreed := uistate.PressedAI(false)
 		pickImageDataURL(
 			func(dataURL string) {
 				req := smartai.ReceiptOCR()
@@ -478,7 +485,7 @@ func smartReceiptCard(props smartReceiptProps) ui.Node {
 				loading.Set(true)
 				errMsg.Set("")
 				answer.Set("")
-				ai.SendVisionChat(props.Conn.Key, model, req.System, req.User, dataURL, 0,
+				ai.SendVisionChat(agreed, props.Conn.Key, model, req.System, req.User, dataURL, 0,
 					func(text string, used ai.Usage) {
 						uistate.BookAI("receipt", model, used)
 						t := strings.TrimSpace(text)

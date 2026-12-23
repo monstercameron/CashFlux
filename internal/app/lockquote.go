@@ -103,9 +103,9 @@ func refreshDailyLockQuote() {
 	}
 	onErr := func(string) { lockQuoteInFlight = false }
 	if useBackend {
-		ai.SendProxyChat(prefs.ServerURL, effectiveServerToken(prefs), model, messages, 0.85, onOK, onErr)
+		ai.SendProxyChat(uistate.PressedAI(true), prefs.ServerURL, effectiveServerToken(prefs), model, messages, 0.85, onOK, onErr)
 	} else {
-		ai.SendChat(aiKey, model, messages, 0.85, onOK, onErr)
+		ai.SendChat(uistate.PressedAI(false), aiKey, model, messages, 0.85, onOK, onErr)
 	}
 }
 

@@ -375,6 +375,9 @@ Restmoney.Money
 Lines[]ReceiptLine
 }
 type Request struct {
+// To is the Terms.To that the person agreed to. It is not sent, and Send makes no request to another
+// service.
+Toaiprovider.Service
 AskAsk
 Name, MIMEstring
 // Data is the file, when a file is to be read.
@@ -448,6 +451,8 @@ Before, After*money.Money
 Owedbool
 }
 type Terms struct {
+// To stands for the service that would get it.
+Toaiprovider.Service
 Servicestring
 ThroughThrough
 Cost*money.Money

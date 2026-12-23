@@ -4,10 +4,8 @@ package assistant
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
-	"fmt"
+	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"sync"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -91,8 +89,7 @@ func (c Connection) identity() string {
 	if c.Address == "" || c.State == Off || c.State == NoService {
 		return ""
 	}
-	sum := sha256.Sum256(fmt.Appendf(nil, "%t %s", c.ByServer, c.Address))
-	return hex.EncodeToString(sum[:16])
+	return string(aiprovider.ServiceAt(c.Address, c.ByServer))
 }
 
 // allowed is what a service may see of a conversation. What was agreed for another one, or without naming one,

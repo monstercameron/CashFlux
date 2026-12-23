@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/ai"
+	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -39,7 +40,7 @@ func TestSmartImportServerStatementReachesReview(t *testing.T) {
 	t.Cleanup(func() { importProxyStatementChat = previous })
 	var reply func(string, ai.Usage)
 	sends := 0
-	importProxyStatementChat = func(endpoint, token, model string, messages []ai.Message, temperature float64, result func(string, ai.Usage), fail func(string)) func() {
+	importProxyStatementChat = func(_ aiprovider.Service, endpoint, token, model string, messages []ai.Message, temperature float64, result func(string, ai.Usage), fail func(string)) func() {
 		sends++
 		if endpoint != "https://example.invalid" || token != "fake-token" || len(messages) != 2 || !strings.Contains(messages[0].Content, `"transactions"`) {
 			t.Fatalf("incorrect proxy request: endpoint=%q token=%q messages=%+v", endpoint, token, messages)
@@ -81,7 +82,7 @@ func TestSmartImportStaleConsentCannotChangeCurrentJob(t *testing.T) {
 			c.chooseSource("stmt")
 			sends := 0
 			var reply func(string, ai.Usage)
-			send := func(result func(string, ai.Usage), _ func(string)) func() {
+			send := func(_ aiprovider.Service, result func(string, ai.Usage), _ func(string)) func() {
 				sends++
 				reply = result
 				return func() {}
@@ -92,7 +93,7 @@ func TestSmartImportStaleConsentCannotChangeCurrentJob(t *testing.T) {
 			c.startAI(send, c.acceptExtraction)
 			next := dialog()
 			old.OnResult(oldChoice, "")
-			if !c.aiLoading.Get() || c.job.consented || sends != 0 {
+			if !c.aiLoading.Get() || c.job.consented != "" || sends != 0 {
 				t.Fatal("stale consent changed or authorized the current job")
 			}
 			next.OnResult(true, "")

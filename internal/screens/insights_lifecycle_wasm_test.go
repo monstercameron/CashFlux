@@ -13,6 +13,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/ai"
 	"github.com/monstercameron/CashFlux/internal/aicontext"
+	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/auditview"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -87,14 +88,14 @@ func setupInsightsLifecycle(t *testing.T, conversations ...domain.Conversation) 
 	t.Cleanup(func() { assistantChatTransport = transport })
 	titleTransport := assistantTitleTransport
 	assistantTitleTransport = func(
-		_ bool, _, _, _, _ string, _ []ai.Message, _ func(string, ai.Usage), _ func(string),
+		_ aiprovider.Service, _ bool, _, _, _, _ string, _ []ai.Message, _ func(string, ai.Usage), _ func(string),
 	) func() {
 		return func() {}
 	}
 	t.Cleanup(func() { assistantTitleTransport = titleTransport })
 	callbacks := []insightsLifecycleCallbacks{}
 	assistantChatTransport = func(
-		_ bool, _, _, _, model string, messages []ai.Message, _ float64, _ string, tools []ai.Tool,
+		_ aiprovider.Service, _ bool, _, _, _, model string, messages []ai.Message, _ float64, _ string, tools []ai.Tool,
 		delta func(string), result func(ai.Message, ai.Usage), onErr func(string),
 	) func() {
 		callbacks = append(callbacks, insightsLifecycleCallbacks{
@@ -167,7 +168,7 @@ func installInsightsTitleTransport(t *testing.T) *[]insightsTitleCallback {
 	old := assistantTitleTransport
 	calls := []insightsTitleCallback{}
 	assistantTitleTransport = func(
-		_ bool, _, _, _, _ string, messages []ai.Message, result func(string, ai.Usage), onErr func(string),
+		_ aiprovider.Service, _ bool, _, _, _, _ string, messages []ai.Message, result func(string, ai.Usage), onErr func(string),
 	) func() {
 		calls = append(calls, insightsTitleCallback{messages: append([]ai.Message(nil), messages...), result: result, err: onErr})
 		idx := len(calls) - 1

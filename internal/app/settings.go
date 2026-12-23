@@ -1156,7 +1156,7 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 		done := func(ids []string) { modelsLoading.Set(false); modelList.Set(ids); modelsLoaded.Set(true) }
 		fail := func(msg string) { modelsLoading.Set(false); modelsErr.Set(msg) }
 		if uistate.BackendAIActive(aiPrefs) {
-			return ai.FetchProxyModels(aiPrefs.ServerURL, uistate.EffectiveServerToken(aiPrefs.ServerToken), done, fail)
+			return ai.FetchProxyModels(uistate.PressedAI(true), aiPrefs.ServerURL, uistate.EffectiveServerToken(aiPrefs.ServerToken), done, fail)
 		}
 		k := strings.TrimSpace(a.Settings().OpenAIKey)
 		baseURL := strings.TrimSpace(a.Settings().OpenAIBaseURL)
@@ -1164,7 +1164,7 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 			modelsLoading.Set(false)
 			return nil
 		}
-		return ai.FetchModels(k, done, fail)
+		return ai.FetchModels(uistate.PressedAI(false), k, done, fail)
 	}
 	startModels := func() {
 		if cancel := activeModelLookup.Get(); cancel != nil {
@@ -1773,6 +1773,7 @@ func fxAIFetch(props fxAIFetchProps) uic.Node {
 		prompt := currency.BuildFXPrompt(props.Base, props.Codes)
 		model := "gpt-5.5"
 		cancel := ai.SendResponsesWebSearch(
+			uistate.PressedAI(false),
 			props.APIKey,
 			model,
 			prompt,

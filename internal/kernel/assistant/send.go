@@ -5,6 +5,7 @@ package assistant
 import (
 	"context"
 	"errors"
+	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -259,7 +260,7 @@ func (s service) request(ctx context.Context, c Connection, p prepared, messageI
 	}
 	var reply Reply
 	failed := ErrNotSent
-	p.request.To = c.Address
+	p.request.To = aiprovider.Service(c.identity())
 	if ctx.Err() == nil {
 		reply, failed = s.outside.Asker.Ask(ctx, p.request, words)
 	}

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/rpcprotocol"
 	"github.com/monstercameron/CashFlux/internal/rpcworker"
@@ -19,8 +20,8 @@ import (
 
 // FetchProxyModels lists the models allowed by the authenticated server. The
 // browser never contacts the provider or reads a provider key on this route.
-func FetchProxyModels(endpoint, token string, onResult func([]string), onError func(string)) func() {
-	allowed, why := enterServer()
+func FetchProxyModels(agreed aiprovider.Service, endpoint, token string, onResult func([]string), onError func(string)) func() {
+	allowed, why := enterServer(endpoint, agreed)
 	if why.refused() {
 		onError(why.Message)
 		return noopCancel
@@ -54,6 +55,11 @@ func FetchProxyModels(endpoint, token string, onResult func([]string), onError f
 				return
 			}
 		}
+		if client.Ready(ctx) == nil && !cancelled && !allowed.holds() {
+			cancelled = true
+			onError(changed.Message)
+			return
+		}
 		var response backendrpc.ListModelsResponse
 		err := client.Invoke(ctx, endpoint, token, backendrpc.MethodAIListModels, backendrpc.ListModelsRequest{}, &response)
 		if cancelled {
@@ -73,13 +79,13 @@ func FetchProxyModels(endpoint, token string, onResult func([]string), onError f
 
 // SendProxyChat asks the backend proxy for a plain answer — no tools. Callers that
 // want the model to be able to call tools use SendProxyChatTools.
-func SendProxyChat(endpoint, token, model string, messages []Message, temperature float64, onResult func(string, Usage), onError func(string)) func() {
-	return AskProxy(endpoint, token, model, messages, temperature, onResult, told(onError))
+func SendProxyChat(agreed aiprovider.Service, endpoint, token, model string, messages []Message, temperature float64, onResult func(string, Usage), onError func(string)) func() {
+	return AskProxy(agreed, endpoint, token, model, messages, temperature, onResult, told(onError))
 }
 
 // AskProxy is SendProxyChat that says why it failed.
-func AskProxy(endpoint, token, model string, messages []Message, temperature float64, onResult func(string, Usage), onError func(Failure)) func() {
-	return SendProxyAnswerStreaming(endpoint, token, model, messages, temperature, "", nil, nil,
+func AskProxy(agreed aiprovider.Service, endpoint, token, model string, messages []Message, temperature float64, onResult func(string, Usage), onError func(Failure)) func() {
+	return SendProxyAnswerStreaming(agreed, endpoint, token, model, messages, temperature, "", nil, nil,
 		func(msg Message, u Usage) { onResult(msg.Content, u) }, onError)
 }
 
@@ -88,20 +94,20 @@ func AskProxy(endpoint, token, model string, messages []Message, temperature flo
 // This is the parity fix for the server path: a household on the shared server key
 // gets the same tool-using assistant as one on a direct key, instead of a quietly
 // weaker one that could only answer from whatever context was injected.
-func SendProxyChatTools(endpoint, token, model string, messages []Message, temperature float64, reasoningEffort string, tools []Tool, onResult func(Message, Usage), onError func(string)) func() {
-	return SendProxyChatToolsStreaming(endpoint, token, model, messages, temperature, reasoningEffort, tools, nil, onResult, onError)
+func SendProxyChatTools(agreed aiprovider.Service, endpoint, token, model string, messages []Message, temperature float64, reasoningEffort string, tools []Tool, onResult func(Message, Usage), onError func(string)) func() {
+	return SendProxyChatToolsStreaming(agreed, endpoint, token, model, messages, temperature, reasoningEffort, tools, nil, onResult, onError)
 }
 
 // SendProxyChatToolsStreaming is SendProxyChatTools with the answer surfaced as it
 // arrives: onDelta receives each fragment the server forwards. onDelta may be nil
 // for a caller that only wants the finished answer.
-func SendProxyChatToolsStreaming(endpoint, token, model string, messages []Message, temperature float64, reasoningEffort string, tools []Tool, onDelta func(string), onResult func(Message, Usage), onError func(string)) func() {
-	return SendProxyAnswerStreaming(endpoint, token, model, messages, temperature, reasoningEffort, tools, onDelta, onResult, told(onError))
+func SendProxyChatToolsStreaming(agreed aiprovider.Service, endpoint, token, model string, messages []Message, temperature float64, reasoningEffort string, tools []Tool, onDelta func(string), onResult func(Message, Usage), onError func(string)) func() {
+	return SendProxyAnswerStreaming(agreed, endpoint, token, model, messages, temperature, reasoningEffort, tools, onDelta, onResult, told(onError))
 }
 
 // SendProxyAnswerStreaming is SendProxyChatToolsStreaming that says why it failed.
-func SendProxyAnswerStreaming(endpoint, token, model string, messages []Message, temperature float64, reasoningEffort string, tools []Tool, onDelta func(string), onResult func(Message, Usage), onError func(Failure)) func() {
-	return invokeProxyCompletionStreamDelta(endpoint, token, backendrpc.MethodAIChatStream, backendrpc.ChatRequest{
+func SendProxyAnswerStreaming(agreed aiprovider.Service, endpoint, token, model string, messages []Message, temperature float64, reasoningEffort string, tools []Tool, onDelta func(string), onResult func(Message, Usage), onError func(Failure)) func() {
+	return invokeProxyCompletionStreamDelta(agreed, endpoint, token, backendrpc.MethodAIChatStream, backendrpc.ChatRequest{
 		Model:           model,
 		Messages:        rpcMessages(messages),
 		Temperature:     temperature,
@@ -110,17 +116,17 @@ func SendProxyAnswerStreaming(endpoint, token, model string, messages []Message,
 	}, onDelta, onResult, onError)
 }
 
-func SendProxyStructuredVisionChat(endpoint, token, model, systemPrompt, userText, imageURL string, temperature float64, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
-	return AskProxyAboutPicture(endpoint, token, model, systemPrompt, userText, imageURL, temperature, schemaName, schema, onResult, told(onError))
+func SendProxyStructuredVisionChat(agreed aiprovider.Service, endpoint, token, model, systemPrompt, userText, imageURL string, temperature float64, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
+	return AskProxyAboutPicture(agreed, endpoint, token, model, systemPrompt, userText, imageURL, temperature, schemaName, schema, onResult, told(onError))
 }
 
 // AskProxyAboutPicture is SendProxyStructuredVisionChat that says why it failed.
-func AskProxyAboutPicture(endpoint, token, model, systemPrompt, userText, imageURL string, temperature float64, schemaName string, schema []byte, onResult func(string, Usage), onError func(Failure)) func() {
+func AskProxyAboutPicture(agreed aiprovider.Service, endpoint, token, model, systemPrompt, userText, imageURL string, temperature float64, schemaName string, schema []byte, onResult func(string, Usage), onError func(Failure)) func() {
 	if ReasoningModel(model) {
 		temperature = 0
 	}
 	toText := func(msg Message, u Usage) { onResult(msg.Content, u) }
-	return invokeProxyCompletionStream(endpoint, token, backendrpc.MethodAIVisionStream, backendrpc.VisionRequest{
+	return invokeProxyCompletionStream(agreed, endpoint, token, backendrpc.MethodAIVisionStream, backendrpc.VisionRequest{
 		Model:        strings.TrimSpace(model),
 		SystemPrompt: systemPrompt,
 		UserText:     userText,
@@ -204,12 +210,12 @@ func rpcUsage(usage backendrpc.Usage) Usage {
 	}
 }
 
-func invokeProxyCompletionStream(endpoint, token, method string, req any, onResult func(Message, Usage), onError func(Failure)) func() {
-	return invokeProxyCompletionStreamDelta(endpoint, token, method, req, nil, onResult, onError)
+func invokeProxyCompletionStream(agreed aiprovider.Service, endpoint, token, method string, req any, onResult func(Message, Usage), onError func(Failure)) func() {
+	return invokeProxyCompletionStreamDelta(agreed, endpoint, token, method, req, nil, onResult, onError)
 }
 
-func invokeProxyCompletionStreamDelta(endpoint, token, method string, req any, onDelta func(string), onResult func(Message, Usage), onError func(Failure)) func() {
-	allowed, why := paid(enterServer())
+func invokeProxyCompletionStreamDelta(agreed aiprovider.Service, endpoint, token, method string, req any, onDelta func(string), onResult func(Message, Usage), onError func(Failure)) func() {
+	allowed, why := paid(enterServer(endpoint, agreed))
 	if why.refused() {
 		onError(why)
 		return noopCancel
@@ -248,6 +254,11 @@ func invokeProxyCompletionStreamDelta(endpoint, token, method string, req any, o
 				}
 				return
 			}
+		}
+		if client.Ready(ctx) == nil && !cancelled && !allowed.holds() {
+			cancel()
+			onError(changed)
+			return
 		}
 		stream, err := client.OpenServerStream(ctx, endpoint, token, method, req)
 		if err != nil {

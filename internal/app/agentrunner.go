@@ -56,7 +56,7 @@ func runScheduledAgentPrompt(prompt string, deliver func(string)) {
 		{Role: ai.RoleSystem, Content: scheduledAgentSystemPrompt},
 		{Role: ai.RoleUser, Content: prompt},
 	}
-	ai.SendResponsesChatTools(key, model, msgs, 0, settings.OpenAIReasoningEffort, nil,
+	ai.SendResponsesChatTools(uistate.PressedAI(false), key, model, msgs, 0, settings.OpenAIReasoningEffort, nil,
 		func(msg ai.Message, usage ai.Usage) {
 			// The run is booked against the spend meter under its own name, so a
 			// schedule that quietly costs money every week is visible as one.

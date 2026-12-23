@@ -48,6 +48,7 @@ func (f fileReader) Terms(_ context.Context, request documents.Request) (documen
 		address = pr.ServerURL
 		out.Service, out.Through = address, documents.Server
 	}
+	out.To = aiprovider.ServiceAt(address, out.Through == documents.Server)
 	mime := ""
 	if request.Ask == documents.AskRead {
 		mime = request.MIME
@@ -113,13 +114,13 @@ func (f fileReader) send(request documents.Request, model string, done func(stri
 	case request.Ask == documents.AskCategories:
 		messages := []ai.Message{{Role: "system", Content: request.Instruction}, {Role: "user", Content: request.Texts}}
 		if server {
-			return ai.AskProxy(pr.ServerURL, token, model, messages, options.Temperature, done, failed)
+			return ai.AskProxy(request.To, pr.ServerURL, token, model, messages, options.Temperature, done, failed)
 		}
-		return ai.AskStructured(key, model, messages, options, "categories", request.Schema, done, failed)
+		return ai.AskStructured(request.To, key, model, messages, options, "categories", request.Schema, done, failed)
 	case picture(request) && server:
-		return ai.AskProxyAboutPicture(pr.ServerURL, token, model, request.Instruction, answer, data, options.Temperature, "document", request.Schema, done, failed)
+		return ai.AskProxyAboutPicture(request.To, pr.ServerURL, token, model, request.Instruction, answer, data, options.Temperature, "document", request.Schema, done, failed)
 	case picture(request):
-		return ai.AskAboutPicture(key, model, request.Instruction, answer, data, options, "document", request.Schema, done, failed)
+		return ai.AskAboutPicture(request.To, key, model, request.Instruction, answer, data, options, "document", request.Schema, done, failed)
 	}
-	return ai.AskAboutFile(key, model, request.Instruction, answer, request.Name, data, options, "document", request.Schema, done, failed)
+	return ai.AskAboutFile(request.To, key, model, request.Instruction, answer, request.Name, data, options, "document", request.Schema, done, failed)
 }

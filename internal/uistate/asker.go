@@ -55,9 +55,6 @@ func (a *asker) Connection(context.Context) (assistant.Connection, error) {
 }
 
 func (a *asker) Ask(ctx context.Context, request assistant.Request, words func(soFar string)) (assistant.Reply, error) {
-	if now, err := a.Connection(ctx); err != nil || now.Address != request.To {
-		return assistant.Reply{}, cmp.Or(err, assistant.ErrNotSent)
-	}
 	key := a.app.Settings().OpenAIKey
 	reply, err := aiservice.Talk(ctx, request, a.sender(request, key), words)
 	switch {
@@ -75,8 +72,8 @@ func (a *asker) sender(request assistant.Request, key string) aiservice.Sender {
 	return func(messages []ai.Message, tools []ai.Tool, piece func(string), done func(ai.Message, ai.Usage), failed func(ai.Failure)) func() {
 		pr, effort := CurrentPrefs().Normalize(), a.app.Settings().OpenAIReasoningEffort
 		if BackendAIActive(pr) {
-			return ai.SendProxyAnswerStreaming(pr.ServerURL, EffectiveServerToken(pr.ServerToken), request.Model, messages, 0, effort, tools, piece, done, failed)
+			return ai.SendProxyAnswerStreaming(request.To, pr.ServerURL, EffectiveServerToken(pr.ServerToken), request.Model, messages, 0, effort, tools, piece, done, failed)
 		}
-		return ai.SendAnswerStreaming(key, request.Model, messages, 0, effort, tools, request.Longest, piece, done, failed)
+		return ai.SendAnswerStreaming(request.To, key, request.Model, messages, 0, effort, tools, request.Longest, piece, done, failed)
 	}
 }

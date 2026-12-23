@@ -5,6 +5,7 @@ package documents
 import (
 	"context"
 	"errors"
+	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,6 +32,9 @@ type Reader interface {
 
 // Request is everything a service gets.
 type Request struct {
+	// To is the Terms.To that the person agreed to. It is not sent, and Send makes no request to another
+	// service.
+	To         aiprovider.Service
 	Ask        Ask
 	Name, MIME string
 	// Data is the file, when a file is to be read.
@@ -43,6 +47,8 @@ type Request struct {
 
 // Terms are what sending a request would mean.
 type Terms struct {
+	// To stands for the service that would get it.
+	To      aiprovider.Service
 	Service string
 	Through Through
 	Cost    *money.Money
@@ -106,7 +112,7 @@ type asked struct {
 
 // what names a request and the service that would get it, so that an agreement holds for nothing else.
 func (a asked) what(terms Terms) string {
-	return hash(a.in.ID, string(a.Ask), a.Name, a.MIME, string(a.Data), a.Instruction, a.Texts, string(a.Schema), terms.Service, string(terms.Through))
+	return hash(a.in.ID, string(a.Ask), a.Name, a.MIME, string(a.Data), a.Instruction, a.Texts, string(a.Schema), string(terms.To), terms.Service, string(terms.Through))
 }
 
 // asking puts together what a service would get.
@@ -206,6 +212,7 @@ func (s service) ReadWithService(ctx context.Context, importID string, agreed Ag
 		// The service can have been changed in Settings since.
 		if terms, err := s.reader.Terms(ctx, found.Request); err == nil && found.what(terms) == what {
 			a, blocked = found, terms.Blocked
+			a.Request.To = terms.To
 		}
 	}
 	if a.in == nil {

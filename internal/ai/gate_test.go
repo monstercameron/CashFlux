@@ -6,7 +6,15 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/aiprovider"
 )
+
+const home = "https://home.example"
+
+func direct(address string) aiprovider.Service { return aiprovider.ServiceAt(address, false) }
+
+func byServer(address string) aiprovider.Service { return aiprovider.ServiceAt(address, true) }
 
 func setRoute(t *testing.T, r Route) {
 	t.Helper()
@@ -16,16 +24,16 @@ func setRoute(t *testing.T, r Route) {
 }
 
 func TestNothingIsSentBeforeTheRouteIsKnown(t *testing.T) {
-	if address, why := admit("sk-1"); address != "" || why != notSent(refusedOff) {
+	if address, why := admit("sk-1", direct("https://api.openai.com/v1")); address != "" || why != notSent(refusedOff) {
 		t.Fatalf("got %q, %+v", address, why)
 	}
-	if admitServer() != notSent(refusedOff) {
+	if admitServer(home, byServer(home)) != notSent(refusedOff) {
 		t.Fatal("the server would be asked")
 	}
 }
 
 func TestRefused(t *testing.T) {
-	for message, want := range map[string]bool{refusedOff: true, refusedAddress: true, refusedKey: true, refusedLimit: true, changed.Message: true, "": false, "HTTP 500: AI is switched off": false} {
+	for message, want := range map[string]bool{refusedOff: true, refusedAddress: true, refusedKey: true, refusedLimit: true, refusedService: true, changed.Message: true, "": false, "HTTP 500: AI is switched off": false} {
 		if Refused(message) != want {
 			t.Errorf("%q: got %v", message, !want)
 		}
@@ -49,11 +57,12 @@ func TestAdmit(t *testing.T) {
 		"nobody knows about the key":                      {Route{Address: own}, "sk-own", "", refusedKey},
 	} {
 		t.Run(name, func(t *testing.T) {
+			c.route.Server = home
 			setRoute(t, c.route)
-			if address, says := admit(c.key); address != c.address || says.Message != c.says || says.refused() != (c.says != "") {
+			if address, says := admit(c.key, Pressed(false)); address != c.address || says.Message != c.says || says.refused() != (c.says != "") {
 				t.Fatalf("got %q, %+v, want %q, %q", address, says, c.address, c.says)
 			}
-			if off := admitServer().refused(); off != c.route.Off {
+			if off := admitServer(home, Pressed(true)).refused(); off != c.route.Off {
 				t.Fatalf("the server is refused: %v", off)
 			}
 		})
@@ -63,10 +72,11 @@ func TestAdmit(t *testing.T) {
 // With nothing left of the monthly limit no request that costs money begins (#577). What is under way
 // goes on, because it is paid for already, and the list of models costs nothing.
 func TestTheMonthlyLimit(t *testing.T) {
-	r := Route{Address: "http://localhost:11434/v1", KeyFits: func(string, string) bool { return true }}
+	r := Route{Server: home, Address: "http://localhost:11434/v1", KeyFits: func(string, string) bool { return true }}
 	setRoute(t, r)
-	p, why := paid(enter("sk-own"))
-	server, whyServer := paid(enterServer())
+	agreed := direct(r.Address)
+	p, why := paid(enter("sk-own", agreed))
+	server, whyServer := paid(enterServer(home, byServer(home)))
 	if why.refused() || whyServer.refused() {
 		t.Fatalf("%+v, %+v", why, whyServer)
 	}
@@ -75,16 +85,16 @@ func TestTheMonthlyLimit(t *testing.T) {
 	if !p.holds() || !server.holds() {
 		t.Error("a request that is under way is ended")
 	}
-	if _, why := enter("sk-own"); why.refused() {
+	if _, why := enter("sk-own", agreed); why.refused() {
 		t.Errorf("the models cannot be listed: %+v", why)
 	}
-	_, why = paid(enter("sk-own"))
-	_, whyServer = paid(enterServer())
+	_, why = paid(enter("sk-own", agreed))
+	_, whyServer = paid(enterServer(home, byServer(home)))
 	if why != notSent(refusedLimit) || whyServer != notSent(refusedLimit) {
 		t.Errorf("%+v, %+v", why, whyServer)
 	}
 	r.Off = true
-	if _, why := paid(enter("sk-own")); why != notSent(refusedOff) {
+	if _, why := paid(enter("sk-own", agreed)); why != notSent(refusedOff) {
 		t.Errorf("%+v", why)
 	}
 }
@@ -95,18 +105,21 @@ func TestARequestEndsWithItsSettings(t *testing.T) {
 	every := lookEvery
 	lookEvery = time.Millisecond
 	t.Cleanup(func() { lookEvery = every })
-	allowed := Route{Address: own, KeyFits: func(key, _ string) bool { return key == "sk-own" }}
+	agreed := direct(own)
+	allowed := Route{Server: home, Address: own, KeyFits: func(key, _ string) bool { return key == "sk-own" }}
 	for name, changed := range map[string]Route{
-		"AI off":          {Off: true, Address: own, KeyFits: allowed.KeyFits},
-		"another address": {Address: "https://other.example/v1", KeyFits: allowed.KeyFits},
-		"no key any more": {Address: own, KeyFits: func(string, string) bool { return false }},
+		"AI off":             {Off: true, Server: home, Address: own, KeyFits: allowed.KeyFits},
+		"another address":    {Server: home, Address: "https://other.example/v1", KeyFits: func(string, string) bool { return true }},
+		"no key any more":    {Server: home, Address: own, KeyFits: func(string, string) bool { return false }},
+		"no server any more": {Address: own, KeyFits: allowed.KeyFits},
+		"another server":     {Server: "https://other.example", Address: own, KeyFits: allowed.KeyFits},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var mu sync.Mutex
 			now := allowed
 			SetRoute(func() Route { mu.Lock(); defer mu.Unlock(); return now })
 			t.Cleanup(func() { SetRoute(func() Route { return Route{Off: true} }) })
-			p, why := enter("sk-own")
+			p, why := enter("sk-own", agreed)
 			if why.refused() || p.address != own || !p.holds() {
 				t.Fatalf("%+v, %+v", p, why)
 			}
@@ -115,7 +128,7 @@ func TestARequestEndsWithItsSettings(t *testing.T) {
 			defer leave()
 			left := p.watch(func() { t.Error("a request that is over was ended") })
 			left()
-			server, why := enterServer()
+			server, why := enterServer(home, byServer(home))
 			if why.refused() {
 				t.Fatal(why)
 			}
@@ -127,9 +140,38 @@ func TestARequestEndsWithItsSettings(t *testing.T) {
 			case <-time.After(5 * time.Second):
 				t.Fatal("it was not ended")
 			}
-			if p.holds() || server.holds() == changed.Off {
+			if p.holds() || server.holds() != (!changed.Off && changed.Server == home) {
 				t.Errorf("may go on: %v, %v", p.holds(), server.holds())
 			}
 		})
+	}
+}
+
+// What somebody agreed to holds for one service, and when nobody agreed to any, nothing is sent.
+func TestAnAgreementHoldsForOneService(t *testing.T) {
+	const own = "http://localhost:11434/v1"
+	setRoute(t, Route{Server: home, Address: own + "/", KeyFits: func(string, string) bool { return true }})
+	for name, agreed := range map[string]aiprovider.Service{
+		"none": "", "another address": direct("https://other.example/v1"), "a server there": byServer(own), "the address of the server": direct(home), "something else": own,
+	} {
+		if address, why := admit("sk-own", agreed); address != "" || why != notSent(refusedService) {
+			t.Errorf("%s: %q, %+v", name, address, why)
+		}
+		if why := admitServer(home, agreed); why != notSent(refusedService) {
+			t.Errorf("%s, by the server: %+v", name, why)
+		}
+	}
+	if why := admitServer("https://other.example", byServer("https://other.example")); why != notSent(refusedService) {
+		t.Errorf("a server that is not the one of the settings: %+v", why)
+	}
+	if Pressed(false) != direct(own) || Pressed(true) != byServer(home) {
+		t.Errorf("a press agrees to %q and %q", Pressed(false), Pressed(true))
+	}
+	setRoute(t, Route{Address: "my-server"})
+	if Pressed(false) != "" || Pressed(true) != "" {
+		t.Error("a press agrees to a service that there is not")
+	}
+	if why := admitServer("", ""); why != notSent(refusedService) {
+		t.Errorf("no server at all: %+v", why)
 	}
 }

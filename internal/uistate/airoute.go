@@ -23,9 +23,17 @@ func aiRoute() ai.Route {
 	if appstate.Default == nil {
 		return ai.Route{Off: true}
 	}
-	return ai.Route{Off: AIDisabled(CurrentPrefs().Normalize()), Address: aiAddress(), KeyFits: aiKeys.Fits,
-		Full: appstate.Default.AISpendLimitReached()}
+	pr := CurrentPrefs().Normalize()
+	out := ai.Route{Off: AIDisabled(pr), Address: aiAddress(), KeyFits: aiKeys.Fits, Full: appstate.Default.AISpendLimitReached()}
+	if BackendAIActive(pr) {
+		out.Server = pr.ServerURL
+	}
+	return out
 }
+
+// PressedAI is the service that the settings name at this moment, for a request that a person has just asked for
+// with a press. byServer is whether it goes through the household's server. See ai.Pressed.
+func PressedAI(byServer bool) aiprovider.Service { return ai.Pressed(byServer) }
 
 // BookAI adds what an answer of an AI service used to this month. feature says what it was for, as in
 // appstate.RecordAISpend.

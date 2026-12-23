@@ -5,6 +5,7 @@ package assistant
 import (
 	"context"
 	"errors"
+	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"strings"
 	"testing"
 
@@ -181,7 +182,7 @@ func TestTheAddressIsNotKept(t *testing.T) {
 	week := string(HelperWeek)
 	must(h.Allow(t.Context(), week, Totals))(t)
 	must(h.SetHelper(t.Context(), week, Weekly))(t)
-	if n := h.weekLater(t); n != 1 || h.service.asked[0].To != elsewhere {
+	if n := h.weekLater(t); n != 1 || h.service.asked[0].To != aiprovider.ServiceAt(elsewhere, false) {
 		t.Fatalf("asked %d times", n)
 	}
 	if strings.Contains(sentText(h.service.asked[0]), "other.example") {

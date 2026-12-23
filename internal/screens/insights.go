@@ -19,6 +19,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/ai"
 	"github.com/monstercameron/CashFlux/internal/aicontext"
+	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"github.com/monstercameron/CashFlux/internal/anomalyattrib"
 	"github.com/monstercameron/CashFlux/internal/anomalyprobe"
 	"github.com/monstercameron/CashFlux/internal/appstate"
@@ -51,13 +52,13 @@ import (
 var assistantStepTimeout = 90 * time.Second
 
 type assistantChatTransportFunc func(
-	useBackend bool, serverURL, serverToken, key, model string,
+	agreed aiprovider.Service, useBackend bool, serverURL, serverToken, key, model string,
 	messages []ai.Message, temperature float64, effort string, tools []ai.Tool,
 	onDelta func(string), onResult func(ai.Message, ai.Usage), onError func(string),
 ) func()
 
 type assistantTitleTransportFunc func(
-	useBackend bool, serverURL, serverToken, key, model string,
+	agreed aiprovider.Service, useBackend bool, serverURL, serverToken, key, model string,
 	messages []ai.Message, onResult func(string, ai.Usage), onError func(string),
 ) func()
 
@@ -69,24 +70,24 @@ const (
 // assistantChatTransport is replaceable by same-package host tests so lifecycle
 // behavior can be exercised without credentials or external provider requests.
 var assistantChatTransport assistantChatTransportFunc = func(
-	useBackend bool, serverURL, serverToken, key, model string,
+	agreed aiprovider.Service, useBackend bool, serverURL, serverToken, key, model string,
 	messages []ai.Message, temperature float64, effort string, tools []ai.Tool,
 	onDelta func(string), onResult func(ai.Message, ai.Usage), onError func(string),
 ) func() {
 	if useBackend {
-		return ai.SendProxyChatToolsStreaming(serverURL, serverToken, model, messages, temperature, effort, tools, onDelta, onResult, onError)
+		return ai.SendProxyChatToolsStreaming(agreed, serverURL, serverToken, model, messages, temperature, effort, tools, onDelta, onResult, onError)
 	}
-	return ai.SendResponsesChatToolsStreaming(key, model, messages, temperature, effort, tools, onDelta, onResult, onError)
+	return ai.SendResponsesChatToolsStreaming(agreed, key, model, messages, temperature, effort, tools, onDelta, onResult, onError)
 }
 
 var assistantTitleTransport assistantTitleTransportFunc = func(
-	useBackend bool, serverURL, serverToken, key, model string,
+	agreed aiprovider.Service, useBackend bool, serverURL, serverToken, key, model string,
 	messages []ai.Message, onResult func(string, ai.Usage), onError func(string),
 ) func() {
 	if useBackend {
-		return ai.SendProxyChat(serverURL, serverToken, model, messages, 0, onResult, onError)
+		return ai.SendProxyChat(agreed, serverURL, serverToken, model, messages, 0, onResult, onError)
 	}
-	return ai.SendChat(key, model, messages, 0, onResult, onError)
+	return ai.SendChat(agreed, key, model, messages, 0, onResult, onError)
 }
 
 // Insights is AI analysis (OpenAI, client-side, bring-your-own-key): an
@@ -127,11 +128,11 @@ func Insights() ui.Node {
 	ui.UseEffect(func() func() {
 		modelList.Set(nil)
 		if useBackendAI {
-			return ai.FetchProxyModels(pr.ServerURL, uistate.EffectiveServerToken(pr.ServerToken),
+			return ai.FetchProxyModels(uistate.PressedAI(true), pr.ServerURL, uistate.EffectiveServerToken(pr.ServerToken),
 				func(ids []string) { modelList.Set(ids) }, func(string) {})
 		}
 		if k := strings.TrimSpace(settings.OpenAIKey); k != "" {
-			return ai.FetchModels(k, func(ids []string) { modelList.Set(ids) }, func(string) {})
+			return ai.FetchModels(uistate.PressedAI(false), k, func(ids []string) { modelList.Set(ids) }, func(string) {})
 		}
 		return nil
 	}, useBackendAI, pr.ServerURL, pr.ServerToken, settings.OpenAIKey, aiAddress)
@@ -443,10 +444,12 @@ func Insights() ui.Node {
 	// sendTools dispatches one model turn. Both paths advertise the same tools: the
 	// direct key goes straight to OpenAI, the shared server key goes through the
 	// backend proxy, and neither is the weaker assistant (C551).
-	sendTools := func(requestModel string, messages []ai.Message, tools []ai.Tool, onDelta func(string), onResult func(ai.Message, ai.Usage), onErr func(string)) func() {
+	// answeredBy is the service of the last question. The name of a talk comes from the same one.
+	answeredBy := ui.UseRef(aiprovider.Service(""))
+	sendTools := func(agreed aiprovider.Service, requestModel string, messages []ai.Message, tools []ai.Tool, onDelta func(string), onResult func(ai.Message, ai.Usage), onErr func(string)) func() {
 		// The real direct path uses Responses because it accepts reasoning effort
 		// together with function tools; both paths keep streaming enabled.
-		return assistantChatTransport(useBackendAI, pr.ServerURL, uistate.EffectiveServerToken(pr.ServerToken), key, requestModel,
+		return assistantChatTransport(agreed, useBackendAI, pr.ServerURL, uistate.EffectiveServerToken(pr.ServerToken), key, requestModel,
 			messages, chatTemp, chatEffort, tools, onDelta, onResult, onErr)
 	}
 
@@ -458,6 +461,8 @@ func Insights() ui.Node {
 	// assistantloop session lets cancellation unblock the loop and rejects late callbacks.
 	run := func(hist []chatTurn) {
 		cancelCurrentSession()
+		agreed := uistate.PressedAI(useBackendAI) // for all turns of this answer
+		answeredBy.Set(agreed)
 		requestModel := modelSel.Get()
 		if requestModel == "" {
 			requestModel = model
@@ -632,7 +637,7 @@ func Insights() ui.Node {
 				// any moment, never a draft sitting beside its finished self.
 				streaming.Set("")
 				var usageOnce sync.Once
-				fc := sendTools(requestModel, requestMessages, specs,
+				fc := sendTools(agreed, requestModel, requestMessages, specs,
 					func(delta string) {
 						if isCurrentSession() {
 							streaming.Set(streaming.Get() + delta)
@@ -1338,7 +1343,7 @@ func Insights() ui.Node {
 	ui.UseEffect(func() func() {
 		ts := turns.Get()
 		cid := convID.Get()
-		if cid == "" || len(ts) < 4 || tier != aicontext.TierFull || (key == "" && !useBackendAI) || namingDone.Get() == cid ||
+		if cid == "" || len(ts) < 4 || tier != aicontext.TierFull || (key == "" && !useBackendAI) || namingDone.Get() == cid || answeredBy.Get() == "" ||
 			uistate.AgentBudgetExhausted(cid) || (app.AISpendCap() > 0 && app.AISpendThisMonth().CostUSD >= app.AISpendCap()) {
 			return nil
 		}
@@ -1408,7 +1413,7 @@ func Insights() ui.Node {
 			}
 		}
 		noErr := func(string) {}
-		cancel := assistantTitleTransport(useBackendAI, pr.ServerURL, uistate.EffectiveServerToken(pr.ServerToken), key, model, messages, onName, noErr)
+		cancel := assistantTitleTransport(answeredBy.Get(), useBackendAI, pr.ServerURL, uistate.EffectiveServerToken(pr.ServerToken), key, model, messages, onName, noErr)
 		return func() {
 			active = false
 			if cancel != nil {

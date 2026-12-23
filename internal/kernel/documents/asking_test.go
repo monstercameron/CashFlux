@@ -41,7 +41,7 @@ const photo = `{"kind":"receipt","shop":"Corner Market","day":"2026-06-14","tota
 
 func (h home) withService() (home, *helper) {
 	cost := money.New(1, "USD")
-	s := &helper{terms: Terms{Service: "OpenAI", Through: OwnKey, Cost: &cost}, answer: photo}
+	s := &helper{terms: Terms{To: "one", Service: "OpenAI", Through: OwnKey, Cost: &cost}, answer: photo}
 	h.s = newService(h.Kernel, s)
 	return h, s
 }
@@ -115,7 +115,9 @@ func TestAnAgreementHoldsForOneService(t *testing.T) {
 	if _, err := h.s.Read(t.Context(), "photo", File{Name: "receipt.png", MIME: "image/png", Data: picture}); err != nil {
 		t.Fatal(err)
 	}
-	for _, other := range []Terms{{Service: "https://elsewhere.example", Through: OwnKey}, {Service: "OpenAI", Through: Server}} {
+	for _, other := range []Terms{
+		{To: "one", Service: "https://elsewhere.example", Through: OwnKey}, {To: "one", Service: "OpenAI", Through: Server}, {To: "another", Service: "OpenAI", Through: OwnKey},
+	} {
 		before := s.terms
 		agreed := h.offer("photo", AskRead).Agreed
 		s.terms = other // somebody changes the settings
@@ -125,6 +127,9 @@ func TestAnAgreementHoldsForOneService(t *testing.T) {
 	}
 	if len(s.got) != 0 {
 		t.Errorf("%d requests went to a service nobody agreed to", len(s.got))
+	}
+	if _, err := h.s.ReadWithService(t.Context(), "photo", h.offer("photo", AskRead).Agreed); err != nil || len(s.got) != 1 || s.got[0].To != "one" {
+		t.Errorf("%v, %+v", err, s.got)
 	}
 }
 

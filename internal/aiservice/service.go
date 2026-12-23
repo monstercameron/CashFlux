@@ -19,10 +19,10 @@ import (
 // sending is what package ai does in the browser.
 type sending struct {
 	// models goes to the address it is given, because it is asked before AI is on. The others go where
-	// the route of package ai says.
-	models func(address, key string, done func([]string), failed func(ai.Failure)) (cancel func())
-	search func(key, model, question string, done func(string, ai.Usage), failed func(ai.Failure)) (cancel func())
-	answer func(key, model string, longest int) Sender
+	// the route of package ai says, if that is the service that was agreed to.
+	models func(agreed aiprovider.Service, address, key string, done func([]string), failed func(ai.Failure)) (cancel func())
+	search func(agreed aiprovider.Service, key, model, question string, done func(string, ai.Usage), failed func(ai.Failure)) (cancel func())
+	answer func(agreed aiprovider.Service, key, model string, longest int) Sender
 	// online reports whether this device has internet.
 	online func() bool
 }
@@ -61,7 +61,7 @@ func (s *Service) route() ai.Route {
 // Models is that of device.AIService.
 func (s *Service) Models(ctx context.Context, address, key string) ([]string, error) {
 	models, err := wait(ctx, func(done func([]string), failed func(ai.Failure)) func() {
-		return s.send.models(address, key, done, failed)
+		return s.send.models(aiprovider.ServiceAt(address, false), address, key, done, failed)
 	})
 	if err == nil {
 		s.heard(address, key, true)
@@ -69,11 +69,11 @@ func (s *Service) Models(ctx context.Context, address, key string) ([]string, er
 	return models, err
 }
 
-// Search is that of device.AIService. The address is the one of the device's settings, which the route
-// reads again, so that a request never goes to one that was changed in the meantime.
-func (s *Service) Search(ctx context.Context, _, key, model, question string) (string, error) {
+// Search is that of device.AIService. The route reads the address again, and nothing is sent when it was
+// changed in the meantime.
+func (s *Service) Search(ctx context.Context, address, key, model, question string) (string, error) {
 	return wait(ctx, func(done func(string), failed func(ai.Failure)) func() {
-		return s.send.search(key, model, question, func(text string, _ ai.Usage) { done(text) }, failed)
+		return s.send.search(aiprovider.ServiceAt(address, false), key, model, question, func(text string, _ ai.Usage) { done(text) }, failed)
 	})
 }
 
@@ -171,10 +171,7 @@ func (s *Service) Ask(ctx context.Context, request assistant.Request, words func
 	if err != nil {
 		return assistant.Reply{}, err
 	}
-	if now.Address != request.To {
-		return assistant.Reply{}, assistant.ErrNotSent
-	}
-	reply, err := Talk(ctx, request, s.send.answer(now.Key, request.Model, request.Longest), words)
+	reply, err := Talk(ctx, request, s.send.answer(request.To, now.Key, request.Model, request.Longest), words)
 	if err == nil || errors.Is(err, assistant.ErrKey) {
 		s.heard(now.Address, now.Key, err == nil)
 	}

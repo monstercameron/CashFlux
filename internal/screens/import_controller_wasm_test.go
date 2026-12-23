@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/ai"
+	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/extract"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
@@ -111,16 +112,16 @@ func TestImportStaleCategoryReplyAndCancelIMB(t *testing.T) {
 	f, current, _ := mountImportController(t)
 	c := current()
 	c.settings.OpenAIKey = "fake-key"
-	c.job.consented = true
+	c.job.consented = uistate.PressedAI(false)
 	c.appendRows([]extract.Row{{ID: "a", Date: "2026-03-01", Description: "Shop", Amount: "-2.00"}})
 	f.Stabilize()
 	c = current()
 	c.settings.OpenAIKey = "fake-key"
-	c.job.consented = true
+	c.job.consented = uistate.PressedAI(false)
 	var reply func(string, ai.Usage)
 	cancelled := false
 	applied := false
-	c.startAI(func(result func(string, ai.Usage), _ func(string)) func() {
+	c.startAI(func(_ aiprovider.Service, result func(string, ai.Usage), _ func(string)) func() {
 		reply = result
 		return func() { cancelled = true }
 	}, func(string) { applied = true })
@@ -143,7 +144,7 @@ func TestImportSmartPlusRequiresConsentBeforeFakeSendIMB(t *testing.T) {
 	c := current()
 	c.settings.OpenAIKey = "fake-key"
 	sends := 0
-	send := func(result func(string, ai.Usage), _ func(string)) func() {
+	send := func(_ aiprovider.Service, result func(string, ai.Usage), _ func(string)) func() {
 		sends++
 		result("ok", ai.Usage{})
 		return func() {}
@@ -316,9 +317,12 @@ func TestImportAccountChangeInvalidatesCSVPreviewIMB(t *testing.T) {
 func TestImportTimeoutAndSingleFlightUseFakeTransportIMB(t *testing.T) {
 	_, current, _ := mountImportController(t)
 	c := current()
-	c.job.consented = true
+	c.job.consented = uistate.PressedAI(false)
 	sends, cancels := 0, 0
-	send := func(func(string, ai.Usage), func(string)) func() { sends++; return func() { cancels++ } }
+	send := func(aiprovider.Service, func(string, ai.Usage), func(string)) func() {
+		sends++
+		return func() { cancels++ }
+	}
 	c.startAI(send, func(string) {})
 	c.startAI(send, func(string) {})
 	if sends != 1 {

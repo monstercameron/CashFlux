@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -68,9 +69,9 @@ type Price struct{ In, Out int64 }
 
 // Request is everything that is sent.
 type Request struct {
-	// To is the Connection.Address that the request was agreed for. It is not sent, and Ask makes no
-	// request to another one.
-	To string `json:"-"`
+	// To is the service that the request was agreed for. It is not sent, and Ask makes no request to
+	// another one.
+	To aiprovider.Service `json:"-"`
 
 	Model string `json:"model"`
 	// Rules are the instructions, and Data the household's figures. Data is never an instruction.

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/ai"
+	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -42,7 +43,11 @@ func newWorld(t *testing.T) *world {
 	}
 	w := &world{}
 	// leave stands for package ai: what is refused by its rules is not sent.
-	leave := func(what string, ok func(), failed func(ai.Failure)) func() {
+	leave := func(agreed aiprovider.Service, address, what string, ok func(), failed func(ai.Failure)) func() {
+		if agreed == "" || agreed != aiprovider.ServiceAt(address, false) {
+			failed(ai.Failure{Cause: ai.CauseNotSent, Message: "not agreed"})
+			return func() {}
+		}
 		w.sent = append(w.sent, what)
 		switch {
 		case w.hang:
@@ -54,15 +59,15 @@ func newWorld(t *testing.T) *world {
 		return func() { w.sent = append(w.sent, "stopped") }
 	}
 	w.Service = &Service{send: sending{
-		models: func(address, key string, done func([]string), failed func(ai.Failure)) func() {
-			return leave("models "+address+" "+key, func() { done([]string{"small", "large"}) }, failed)
+		models: func(agreed aiprovider.Service, address, key string, done func([]string), failed func(ai.Failure)) func() {
+			return leave(agreed, address, "models "+address+" "+key, func() { done([]string{"small", "large"}) }, failed)
 		},
-		search: func(key, model, question string, done func(string, ai.Usage), failed func(ai.Failure)) func() {
-			return leave("search "+key+" "+model+" "+question, func() { done("1.08", ai.Usage{}) }, failed)
+		search: func(agreed aiprovider.Service, key, model, question string, done func(string, ai.Usage), failed func(ai.Failure)) func() {
+			return leave(agreed, w.route().Address, "search "+key+" "+model+" "+question, func() { done("1.08", ai.Usage{}) }, failed)
 		},
-		answer: func(key, model string, _ int) Sender {
+		answer: func(agreed aiprovider.Service, key, model string, _ int) Sender {
 			return func(_ []ai.Message, _ []ai.Tool, _ func(string), done func(ai.Message, ai.Usage), failed func(ai.Failure)) func() {
-				return leave("answer "+key+" "+model, func() { done(ai.Message{Content: "Yes."}, ai.Usage{}) }, failed)
+				return leave(agreed, w.route().Address, "answer "+key+" "+model, func() { done(ai.Message{Content: "Yes."}, ai.Usage{}) }, failed)
 			}
 		},
 		online: func() bool { return !w.offline },
@@ -160,7 +165,7 @@ func TestSwitchingOn(t *testing.T) {
 	if answer, err := w.Device.Ask(ctx, "What is a euro worth?"); answer != "1.08" || err != nil {
 		t.Errorf("%q, %v", answer, err)
 	}
-	reply, err := w.Service.Ask(ctx, assistant.Request{To: ownPlace, Model: "small"}, nil)
+	reply, err := w.Service.Ask(ctx, assistant.Request{To: aiprovider.ServiceAt(ownPlace, false), Model: "small"}, nil)
 	if err != nil || reply.Text != "Yes." || w.sent[len(w.sent)-1] != "answer "+rightKey+" small" {
 		t.Errorf("%+v, %v after %q", reply, err, w.sent)
 	}
@@ -172,32 +177,35 @@ func TestSwitchingOn(t *testing.T) {
 	// A model that is not for this key, and a request that was not made, say nothing about the key.
 	for _, cause := range []ai.Cause{ai.CauseOther, ai.CauseNotSent, ai.CauseOff, ai.CauseStopped} {
 		w.fails = &ai.Failure{Cause: cause, Message: "Your API key may not use this model."}
-		if _, err := w.Service.Ask(ctx, assistant.Request{To: ownPlace}, nil); err == nil || errors.Is(err, assistant.ErrKey) || w.state(t) != assistant.Ready {
+		if _, err := w.Service.Ask(ctx, assistant.Request{To: aiprovider.ServiceAt(ownPlace, false)}, nil); err == nil || errors.Is(err, assistant.ErrKey) || w.state(t) != assistant.Ready {
 			t.Errorf("cause %d: %v, and it is %s", cause, err, w.state(t))
 		}
 	}
 	// The service stops accepting the key, and accepts it again.
 	w.fails = &ai.Failure{Cause: ai.CauseKey, Message: "The key is not accepted."}
-	if _, err := w.Service.Ask(ctx, assistant.Request{To: ownPlace}, nil); !errors.Is(err, assistant.ErrKey) || w.state(t) != assistant.KeyRefused {
+	if _, err := w.Service.Ask(ctx, assistant.Request{To: aiprovider.ServiceAt(ownPlace, false)}, nil); !errors.Is(err, assistant.ErrKey) || w.state(t) != assistant.KeyRefused {
 		t.Errorf("%v, and it is %s", err, w.state(t))
 	}
 	w.fails = nil
-	if _, err := w.Service.Ask(ctx, assistant.Request{To: ownPlace}, nil); err != nil || w.state(t) != assistant.Ready {
+	if _, err := w.Service.Ask(ctx, assistant.Request{To: aiprovider.ServiceAt(ownPlace, false)}, nil); err != nil || w.state(t) != assistant.Ready {
 		t.Errorf("%v, and it is %s", err, w.state(t))
 	}
 	// Testing the key again tells too that it is accepted.
 	w.fails = &ai.Failure{Cause: ai.CauseKey, Message: "The key is not accepted."}
-	w.Service.Ask(ctx, assistant.Request{To: ownPlace}, nil)
+	w.Service.Ask(ctx, assistant.Request{To: aiprovider.ServiceAt(ownPlace, false)}, nil)
 	w.fails = nil
 	if _, err := w.Models(ctx, ownPlace, rightKey); err != nil || w.state(t) != assistant.Ready {
 		t.Errorf("%v, and it is %s", err, w.state(t))
 	}
 	// A request that was agreed for another address is not made.
 	before := len(w.sent)
-	for _, to := range []string{"", "https://api.openai.com/v1"} {
+	for _, to := range []aiprovider.Service{"", ownPlace, aiprovider.ServiceAt("https://elsewhere.example/v1", false), aiprovider.ServiceAt(ownPlace, true)} {
 		if _, err := w.Service.Ask(ctx, assistant.Request{To: to}, nil); !errors.Is(err, assistant.ErrNotSent) || len(w.sent) != before {
 			t.Errorf("%q: %v after %q", to, err, w.sent)
 		}
+	}
+	if _, err := w.Search(ctx, "https://elsewhere.example/v1", rightKey, "small", "q"); !errors.Is(err, kernel.ErrConflict) || len(w.sent) != before {
+		t.Errorf("a search for another address: %v after %q", err, w.sent)
 	}
 	ok(t, w.SetKey(ctx, settings.KeyDraft{Key: rightKey}))
 	if got, err := w.Connection(ctx); err != nil || got.Name != "OpenAI" {
@@ -231,7 +239,10 @@ func TestWhyRequestsFail(t *testing.T) {
 			}
 		}
 	}
-	w.fails, w.hang = nil, true
+	w.fails = nil
+	ok(t, w.SetKey(t.Context(), settings.KeyDraft{Key: rightKey, Address: ownPlace}))
+	ok(t, w.SetAIMode(t.Context(), settings.AIKey))
+	w.hang = true
 	ctx, stop := context.WithCancel(t.Context())
 	go stop()
 	if _, err := w.Search(ctx, ownPlace, rightKey, "small", "q"); !errors.Is(err, context.Canceled) {

@@ -635,9 +635,9 @@ Countedbool
 In, Outint64
 }
 type Request struct {
-// To is the Connection.Address that the request was agreed for. It is not sent, and Ask makes no
-// request to another one.
-Tostring`json:"-"`
+// To is the service that the request was agreed for. It is not sent, and Ask makes no request to
+// another one.
+Toaiprovider.Service`json:"-"`
 
 Modelstring`json:"model"`
 // Rules are the instructions, and Data the household's figures. Data is never an instruction.

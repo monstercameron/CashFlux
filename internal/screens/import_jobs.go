@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/ai"
+	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"github.com/monstercameron/CashFlux/internal/importai"
 	"github.com/monstercameron/CashFlux/internal/importdraft"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -17,12 +18,14 @@ import (
 )
 
 type importPanelJob struct {
-	model             *importdraft.Model
-	cancel            func()
-	timer             *time.Timer
-	consented, closed bool
-	pending           func()
-	receiptWarning    string
+	model  *importdraft.Model
+	cancel func()
+	timer  *time.Timer
+	closed bool
+	// consented is the service that the person agreed to for this import, and empty before that.
+	consented      aiprovider.Service
+	pending        func()
+	receiptWarning string
 }
 
 var activeImportPanel *importPanelJob
@@ -67,7 +70,7 @@ func (c *documentsController) cancelAI() {
 
 // startAI gates the first send on an explicit disclosure. A request generation
 // covers both the consent dialog and the transport; neither may outlive a draft.
-func (c *documentsController) startAI(send func(func(string, ai.Usage), func(string)) func(), apply func(string)) {
+func (c *documentsController) startAI(send func(aiprovider.Service, func(string, ai.Usage), func(string)) func(), apply func(string)) {
 	if c.busy() || c.aiLoading.Get() || c.job.closed {
 		return
 	}
@@ -83,13 +86,15 @@ func (c *documentsController) startAI(send func(func(string, ai.Usage), func(str
 	c.needsKey.Set(false)
 	c.aiLoading.Set(true)
 	request := c.model.Begin()
+	// It is the one that the disclosure names, whatever is set by the time of the answer to it.
+	service := uistate.PressedAI(c.byServer())
 	start := func() {
 		if !c.model.Accept(request) {
 			return
 		}
 		// Grant consent only after verifying the disclosure still belongs to
 		// this request. A superseded dialog must not authorize a later source.
-		c.job.consented = true
+		c.job.consented = service
 		request = c.model.Begin()
 		onError := func(message string) {
 			if !c.model.Accept(request) {
@@ -103,7 +108,7 @@ func (c *documentsController) startAI(send func(func(string, ai.Usage), func(str
 		}
 		c.job.timer = time.AfterFunc(90*time.Second, func() { c.timeoutAI(request) })
 
-		c.job.cancel = send(func(content string, usage ai.Usage) {
+		c.job.cancel = send(service, func(content string, usage ai.Usage) {
 			c.app.RecordAISpend("import", c.aiModel, usage)
 			if !c.model.Accept(request) {
 				return
@@ -116,7 +121,7 @@ func (c *documentsController) startAI(send func(func(string, ai.Usage), func(str
 			apply(content)
 		}, onError)
 	}
-	if c.job.consented {
+	if service != "" && c.job.consented == service {
 		start()
 		return
 	}
@@ -138,10 +143,15 @@ func (c *documentsController) disclosure() string {
 	if c.aiSource() == "categories" {
 		return uistate.T("imb.disclosureCategories", c.aiModel)
 	}
-	if importdraft.Transport(c.aiSource(), c.settings.OpenAIKey, c.useBackendAI) == "proxy" {
+	if c.byServer() {
 		return uistate.T("imb.disclosureProxy", c.pr.ServerURL, c.aiModel)
 	}
 	return uistate.T("imb.disclosureDirect", c.aiModel)
+}
+
+// byServer reports whether the household's server is asked. The dialog and the request go by it.
+func (c *documentsController) byServer() bool {
+	return importdraft.Transport(c.aiSource(), c.settings.OpenAIKey, c.useBackendAI) == "proxy"
 }
 
 func (c *documentsController) aiSource() string {
@@ -184,7 +194,7 @@ func (c *documentsController) requestExtraction(source string) {
 		c.stmtBalances.Set(importai.StatementBalances{})
 	}
 	catNames := c.categoryNames()
-	c.startAI(func(result func(string, ai.Usage), fail func(string)) func() {
+	c.startAI(func(service aiprovider.Service, result func(string, ai.Usage), fail func(string)) func() {
 		opts := importai.RequestOptions(c.aiModel)
 		schema := importai.ExtractionSchemaForCategories(catNames)
 		system := statementSystemPrompt(catNames)
@@ -194,14 +204,14 @@ func (c *documentsController) requestExtraction(source string) {
 		switch source {
 		case "receipt":
 			if c.useBackendAI {
-				return ai.SendProxyStructuredVisionChat(c.pr.ServerURL, uistate.EffectiveServerToken(c.pr.ServerToken), c.aiModel, system, "Extract the receipt lines.", data, 0, "transactions", schema, result, fail)
+				return ai.SendProxyStructuredVisionChat(service, c.pr.ServerURL, uistate.EffectiveServerToken(c.pr.ServerToken), c.aiModel, system, "Extract the receipt lines.", data, 0, "transactions", schema, result, fail)
 			}
-			return ai.SendStructuredVisionChatWithOptions(apiKey, c.aiModel, system, "Extract the receipt lines.", data, opts, "transactions", schema, result, fail)
+			return ai.SendStructuredVisionChatWithOptions(service, apiKey, c.aiModel, system, "Extract the receipt lines.", data, opts, "transactions", schema, result, fail)
 		case "pdf":
 			opts = importai.PDFRequestOptions(c.aiModel)
 			pdfSchema := importai.PDFExtractionSchemaForCategories(catNames)
 			pdfPrompt := "Extract every posted transaction from all pages of this PDF statement, including dated interest charges and fees. Also return opening_balance, closing_balance, and interest_charged (interest charged this billing period only, not year-to-date; empty string if not printed)."
-			return ai.SendStructuredFileChatWithOptions(apiKey, c.aiModel, system, pdfPrompt, firstNonEmpty(c.pdfName.Get(), "statement.pdf"), data, opts, "transactions", pdfSchema, result, fail)
+			return ai.SendStructuredFileChatWithOptions(service, apiKey, c.aiModel, system, pdfPrompt, firstNonEmpty(c.pdfName.Get(), "statement.pdf"), data, opts, "transactions", pdfSchema, result, fail)
 		default:
 			messages, err := importai.ExtractionMessages(data)
 			if err != nil {
@@ -209,9 +219,9 @@ func (c *documentsController) requestExtraction(source string) {
 				return func() {}
 			}
 			if c.useBackendAI {
-				return importProxyStatementChat(c.pr.ServerURL, uistate.EffectiveServerToken(c.pr.ServerToken), c.aiModel, messages, opts.Temperature, result, fail)
+				return importProxyStatementChat(service, c.pr.ServerURL, uistate.EffectiveServerToken(c.pr.ServerToken), c.aiModel, messages, opts.Temperature, result, fail)
 			}
-			return ai.SendStructuredChat(apiKey, c.aiModel, messages, opts, "transactions", schema, result, fail)
+			return ai.SendStructuredChat(service, apiKey, c.aiModel, messages, opts, "transactions", schema, result, fail)
 		}
 	}, c.acceptExtraction)
 }
@@ -276,8 +286,8 @@ func (c *documentsController) useCategorizeAI() {
 			c.aiErr.Set(uistate.T("imb.suggestionLimit", importai.MaxSuggestionItems))
 			return
 		}
-		c.startAI(func(result func(string, ai.Usage), fail func(string)) func() {
-			return ai.SendStructuredChat(apiKey, c.aiModel, messages, importai.RequestOptions(c.aiModel), "categories", schema, result, fail)
+		c.startAI(func(service aiprovider.Service, result func(string, ai.Usage), fail func(string)) func() {
+			return ai.SendStructuredChat(service, apiKey, c.aiModel, messages, importai.RequestOptions(c.aiModel), "categories", schema, result, fail)
 		}, func(content string) {
 			suggestions, err := importai.DecodeCategorySuggestions(content, len(ids), names)
 			if err != nil {
