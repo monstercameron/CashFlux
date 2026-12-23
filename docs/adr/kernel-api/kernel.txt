@@ -49,6 +49,7 @@ func (tx *Tx) Now() time.Time
 func (tx *Tx) Today() time.Time
 func AccessOf(entry auditlog.Entry, who Actor) Access
 func ByID[T any](r Reader, c Collection[T]) (map[string]T, error)
+func CauseOf(ctx context.Context) (Cause, bool)
 func ClearValue(tx *Tx, space Keyspace, name string) error
 func Create[T any](tx *Tx, c Collection[T], value T, ignoring ...func(*T)) error
 func Delete[T any](tx *Tx, c Collection[T], id string) (bool, error)

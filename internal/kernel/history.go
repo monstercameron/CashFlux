@@ -59,6 +59,12 @@ func Through(ctx context.Context, cause Cause) context.Context {
 	return context.WithValue(ctx, causeKey{}, cause)
 }
 
+// CauseOf returns what started the command of a context, and false when a person did.
+func CauseOf(ctx context.Context) (Cause, bool) {
+	cause, ok := ctx.Value(causeKey{}).(Cause)
+	return cause, ok
+}
+
 // accessNames are the names access is stored under. They never change.
 var accessNames = map[Access]string{EditRecords: "records", ManageMembers: "members", EditOwn: "own", Automatic: "app"}
 
@@ -97,7 +103,7 @@ func (k *Kernel) entry(tx *Tx, cmd Command, draft entryDraft, changes []Change) 
 		EntityType: earlierName(described[0].Table), EntityID: described[0].ID, Summary: described[0].Name,
 		Command: cmd.Name, Needs: accessNames[cmd.Needs], MemberID: tx.actor.MemberID, Changes: described, Final: cmd.Final,
 	}
-	if cause, ok := tx.Context().Value(causeKey{}).(Cause); ok {
+	if cause, ok := CauseOf(tx.Context()); ok {
 		e.Cause, e.CauseID = string(cause.Kind), cause.ID
 	}
 	if e.Action == "" {

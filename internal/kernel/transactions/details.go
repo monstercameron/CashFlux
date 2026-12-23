@@ -85,6 +85,10 @@ func (b *books) details(id string, canEdit bool) (Details, error) {
 
 // origin says which import a transaction came with and which rule gives it its category.
 func (b *books) origin(out *Details, t domain.Transaction) error {
+	var err error
+	if out.AgreedBy, err = b.agreedBy(t); err != nil {
+		return err
+	}
 	if t.SourceDocID != "" {
 		document, ok, err := kernel.Get(b.r, kernel.Documents, t.SourceDocID)
 		if err != nil {

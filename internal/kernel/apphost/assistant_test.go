@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
+	"github.com/monstercameron/CashFlux/internal/kernel/duplicates"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
@@ -262,5 +263,45 @@ func TestAffordingIsAskedOfPlanning(t *testing.T) {
 		if err != nil || asked.Needs != want {
 			t.Errorf("%q: %+v, %v", text, asked, err)
 		}
+	}
+}
+
+// What the assistant adds says so, whatever the account is: a charge raises what is owed on a card, and
+// an entry of the same payment from a file is found.
+func TestWhatTheAssistantAddsSaysSo(t *testing.T) {
+	service := &aiService{state: assistant.Ready}
+	app, h := assistedHost(t, false, service)
+	today := h.Kernel.Today()
+	owed := money.New(-10000, "USD")
+	if _, err := h.Kernel.Do(t.Context(), kernel.Command{Name: "test.seed", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		card := domain.Account{ID: "card", Name: "Visa", Type: domain.TypeCreditCard, Class: domain.ClassLiability, LiabilitySign: domain.LiabilityNegativeOwed,
+			Currency: "USD", OwnerID: domain.GroupOwnerID, OpeningBalance: owed, BalanceAsOf: today, DebtRepair: &domain.DebtRepair{At: today, Copy: "c"}}
+		return kernel.Put(tx, kernel.Accounts, card)
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	service.calls = []assistant.Call{toolCall("add_payment", `{"name":"Baker","amount":"12.50","day":"`+today.Format(time.DateOnly)+`","account":"a1"}`)}
+	proposal := proposed(t, h, "q")
+	if _, err := h.Assistant.Approve(t.Context(), assistant.Approval{ProposalID: proposal.ID, ChangeIDs: []string{proposal.Changes[0].ID}, Stamp: proposal.Stamp}); err != nil {
+		t.Fatal(err)
+	}
+	added := app.Transactions()
+	if len(added) != 1 || added[0].Source != domain.TxnSourceAssistant || added[0].Amount != money.New(-1250, "USD") || added[0].DebtMark == nil || added[0].DebtMark.Read != domain.DebtNew {
+		t.Fatalf("%+v", added)
+	}
+	owing, err := h.Accounts.Balance(t.Context(), "card")
+	if err != nil || owing.Now != money.New(-11250, "USD") {
+		t.Errorf("%+v, %v", owing, err)
+	}
+	copied := added[0]
+	copied.ID, copied.Source, copied.SourceDocID, copied.DebtMark = "file", domain.TxnSourceImported, "march", nil
+	if _, err := h.Kernel.Do(t.Context(), kernel.Command{Name: "test.import", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.Put(tx, kernel.Transactions, copied)
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	found, err := h.Duplicates.Page(t.Context(), duplicates.View{})
+	if err != nil || len(found.Likely) != 1 || found.Likely[0].Why != duplicates.WhyAssistant {
+		t.Errorf("%+v, %v", found.Likely, err)
 	}
 }

@@ -48,6 +48,7 @@ func (b *books) add(tx *kernel.Tx, draft Draft) error {
 	if err != nil {
 		return err
 	}
+	t.Source = sourceOf(tx.Context())
 	t = t.MarkCleared(draft.Cleared, tx.Now())
 	if err := kernel.Create(tx, kernel.Transactions, t, func(t *domain.Transaction) { t.ClearedAt = time.Time{} }); err != nil {
 		return err
@@ -61,7 +62,7 @@ func (b *books) filled(d Draft) (domain.Transaction, error) {
 	name := strings.TrimSpace(d.Payee)
 	t := domain.Transaction{ID: d.ID, AccountID: d.AccountID, Date: dateutil.CalendarDayUTC(d.Day), Payee: name,
 		Desc: cmp.Or(name, b.category[d.CategoryID].Name), CategoryID: d.CategoryID, Amount: d.signed(), Note: strings.TrimSpace(d.Note),
-		Tags: cleanTags(d.Tags), Custom: maps.Clone(d.Custom), Source: domain.TxnSourceManual, Reviewed: d.CategoryID != "",
+		Tags: cleanTags(d.Tags), Custom: maps.Clone(d.Custom), Reviewed: d.CategoryID != "",
 		ExcludeFromReports: d.LeftOut}
 	t.SetOwners(d.MemberIDs)
 	filer, err := b.rulesOf()
