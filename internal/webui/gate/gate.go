@@ -50,6 +50,11 @@ type Options struct {
 	Left func() (time.Duration, bool)
 	// Stay notes that somebody is there.
 	Stay func(context.Context) error
+	// CanDeviceUnlock reports whether the device's own lock (such as a fingerprint or face) can open
+	// CashFlux now. Nil means it cannot.
+	CanDeviceUnlock func(context.Context) bool
+	// DeviceUnlock opens CashFlux with the device's own lock. Nil means it cannot.
+	DeviceUnlock func(context.Context) error
 }
 
 // Frame returns frame, and the screen in its place while CashFlux is locked.
@@ -112,6 +117,7 @@ func screen(ctx context.Context, o Options) h.Node {
 			h.H1(titleStyle.Sheet(), title.Node(ctx)),
 			notice,
 			form,
+			deviceUnlock(ctx, o, lead),
 			widgets.Accordion(ctx, widgets.AccordionOpts{Flush: true, Sections: []widgets.Section{{
 				ID: "forgotten", Title: kit.Msg("web.gate.forgotten"),
 				Body: func(ctx context.Context) h.Node { return h.P(ds.Prose, kit.Msg("web.gate.forgotten.text").Node(ctx)) },
@@ -128,6 +134,7 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.gate.title":          "CashFlux is locked",
 	"web.gate.passcode":       "Passcode",
 	"web.gate.open":           "Unlock",
+	"web.gate.device":         "Unlock with this device",
 	"web.gate.unsaved":        "Some changes are not saved yet",
 	"web.gate.unsaved.text":   "Unlock to save them. Closing this window would lose them.",
 	"web.gate.soon":           "CashFlux is about to lock",

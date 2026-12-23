@@ -107,6 +107,9 @@ type Options struct {
 	Reload func()
 	// NotifyLocked tells other open windows that this window locked, so they lock as well. Nil means none.
 	NotifyLocked func()
+	// DeviceUnlock is the device's own lock, such as a fingerprint or face (WebAuthn PRF). Nil means
+	// this device does not offer it.
+	DeviceUnlock DeviceUnlock
 	// Now is time.Now, and Salt a new random text.
 	Now  func() time.Time
 	Salt func() (string, error)
@@ -204,7 +207,7 @@ func parse(raw string) (applock.Config, error) {
 
 // LockStatus implements settings.Lock. It never returns the hint of an earlier version, which stays
 // where it is.
-func (l *Lock) LockStatus(context.Context) (settings.LockStatus, error) {
+func (l *Lock) LockStatus(ctx context.Context) (settings.LockStatus, error) {
 	l.turn.Lock()
 	defer l.turn.Unlock()
 	c, err := l.config()
@@ -219,6 +222,12 @@ func (l *Lock) LockStatus(context.Context) (settings.LockStatus, error) {
 	}
 	if out.NeedsOld = out.On; !out.On {
 		return out, nil
+	}
+	if l.o.DeviceUnlock != nil {
+		out.CanDeviceUnlock = l.o.DeviceUnlock.Available(ctx)
+		if out.DeviceUnlock, err = l.deviceUnlockOn(); err != nil {
+			return settings.LockStatus{}, err
+		}
 	}
 	all, err := l.signIns()
 	if errors.Is(err, saved.ErrSignIns) {
@@ -383,11 +392,6 @@ func (l *Lock) change(ctx context.Context, passcode string, c applock.Config, dr
 // SetHint implements settings.Lock. A hint would be readable without the passcode, or useless, so
 // nobody is asked for one.
 func (l *Lock) SetHint(context.Context, string) error { return invalid("", settings.ProblemNotHere) }
-
-// SetDeviceUnlock implements settings.Lock.
-func (l *Lock) SetDeviceUnlock(context.Context, bool) error {
-	return invalid("", settings.ProblemDeviceUnlock)
-}
 
 // SetLockMinutes implements settings.Lock.
 func (l *Lock) SetLockMinutes(ctx context.Context, minutes int, passcode string) error {

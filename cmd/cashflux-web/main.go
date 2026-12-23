@@ -110,7 +110,10 @@ func run() error {
 		passcode = newLock(state, place, keeper, commits, locked.Set, unsaved.Set)
 		locked.Set(passcode.Locked())
 		place.WithKey(passcode)
-		devices.Lock, web.Gate = passcode, &gate.Options{Gate: passcode, Locked: locked.Get, Unsaved: unsaved.Get, Left: passcode.Left, Stay: passcode.Back}
+		devices.Lock, web.Gate = passcode, &gate.Options{
+			Gate: passcode, Locked: locked.Get, Unsaved: unsaved.Get, Left: passcode.Left, Stay: passcode.Back,
+			CanDeviceUnlock: passcode.CanDeviceUnlock, DeviceUnlock: passcode.UnlockWithDevice,
+		}
 	}
 	devices.Observers = observers
 	here = device.New(state, devices)
@@ -169,7 +172,8 @@ func newLock(state *appstate.App, place *keep.Place, keeper *keep.Keeper, commit
 			return "", false
 		},
 		Copy: browserlock.Copy, Observers: []kernel.Observer{commits}, Tell: tell, TellUnsaved: tellUnsaved,
-		Reload: browserdisk.Reload, NotifyLocked: browserlock.NotifyLocked, Now: time.Now, Salt: browserlock.Salt,
+		Reload: browserdisk.Reload, NotifyLocked: browserlock.NotifyLocked, DeviceUnlock: browserlock.DeviceUnlock{},
+		Now: time.Now, Salt: browserlock.Salt,
 	})
 }
 
