@@ -39,6 +39,10 @@ type Keeper interface {
 	Try(ctx context.Context) error
 	// Save saves what is not saved.
 	Save(ctx context.Context) error
+	// SaveAll returns nil when everything is saved and nothing newer is waiting.
+	SaveAll(ctx context.Context) error
+	// Unsaved reports whether changes in memory have not been saved yet.
+	Unsaved() bool
 	// Elsewhere looks whether another window has saved something.
 	Elsewhere(ctx context.Context) error
 	// Alone runs do while nothing is saved.
@@ -96,6 +100,13 @@ type Options struct {
 	// Tell hears when CashFlux asks for the passcode, and when it no longer does. It must not call the
 	// Lock.
 	Tell func(locked bool)
+	// TellUnsaved hears whether locking left unsaved changes in this window. Nil means nobody listens.
+	TellUnsaved func(unsaved bool)
+	// Reload loads the page again once everything is saved and the storage is locked. Nil stays in this
+	// window.
+	Reload func()
+	// NotifyLocked tells other open windows that this window locked, so they lock as well. Nil means none.
+	NotifyLocked func()
 	// Now is time.Now, and Salt a new random text.
 	Now  func() time.Time
 	Salt func() (string, error)
@@ -112,9 +123,11 @@ type Lock struct {
 	// passcode is the one that opened CashFlux, while it is open.
 	passcode string
 	// early is a household that an early version closed with the passcode, until it was opened.
-	early  string
-	locked bool
-	seen   time.Time // when somebody last did something
+	early    string
+	locked   bool
+	unsaved  bool
+	reloaded bool
+	seen     time.Time // when somebody last did something
 }
 
 var (

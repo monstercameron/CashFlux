@@ -117,3 +117,24 @@ func TestItLocksWhileAPageIsOpen(t *testing.T) {
 		t.Error("the page is still there")
 	}
 }
+
+func TestLockedScreenSaysWhenSomethingIsUnsaved(t *testing.T) {
+	l := &lock{locked: rx.New(true)}
+	unsaved := rx.New(true)
+	frame := gate.Frame(gate.Options{Gate: l, Locked: l.locked.Get, Unsaved: unsaved.Get}, func(_ context.Context, _ *router.Context, outlet h.Node) h.Node {
+		return h.Div(h.P(h.T("Kim's menu")), outlet)
+	})
+	s := webuitest.New(t).Open(t, "/t", "/t", func(ctx context.Context, rc *router.Context) h.Node {
+		return frame(ctx, rc, h.P(h.T("Balance 1,234.56")))
+	}, gate.Copy)
+	says(t, s, "CashFlux is locked")
+	says(t, s, "Some changes are not saved yet")
+	if strings.Contains(s.Text(), "Balance") || strings.Contains(s.Text(), "Kim") {
+		t.Errorf("page leaked behind lock: %q", s.Text())
+	}
+	unsaved.Set(false)
+	s.WaitFor("notice clears", func() bool { return !strings.Contains(s.Text(), "Some changes are not saved yet") })
+	s.Fill("Passcode", "blue kite")
+	s.Press("button", "Unlock")
+	says(t, s, "Balance 1,234.56")
+}

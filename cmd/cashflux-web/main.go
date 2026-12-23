@@ -94,11 +94,11 @@ func run() error {
 		observers, devices.Drawer = append(observers, keeper, own), place
 		web.Saving = &saving.Options{Saving: keeper, Status: status.Get, Reload: browserdisk.Reload, Lasting: askLasting(&here, offer)}
 		devices.Lasting = browserdisk.Lasting
-		locked := rx.New(false)
-		passcode = newLock(state, place, keeper, commits, locked.Set)
+		locked, unsaved := rx.New(false), rx.New(false)
+		passcode = newLock(state, place, keeper, commits, locked.Set, unsaved.Set)
 		locked.Set(passcode.Locked())
 		place.WithKey(passcode)
-		devices.Lock, web.Gate = passcode, &gate.Options{Gate: passcode, Locked: locked.Get, Left: passcode.Left, Stay: passcode.Back}
+		devices.Lock, web.Gate = passcode, &gate.Options{Gate: passcode, Locked: locked.Get, Unsaved: unsaved.Get, Left: passcode.Left, Stay: passcode.Back}
 	}
 	devices.Observers = observers
 	here = device.New(state, devices)
@@ -140,8 +140,9 @@ func askLasting(here **device.Device, offer *rx.Signal[bool]) *saving.Lasting {
 	}
 }
 
-// newLock is the passcode of this browser. tell hears when it is asked for.
-func newLock(state *appstate.App, place *keep.Place, keeper *keep.Keeper, commits kernel.Observer, tell func(bool)) *lock.Lock {
+// newLock is the passcode of this browser. tell hears when it is asked for, and tellUnsaved when
+// locking kept unsaved changes in this window.
+func newLock(state *appstate.App, place *keep.Place, keeper *keep.Keeper, commits kernel.Observer, tell, tellUnsaved func(bool)) *lock.Lock {
 	box := &webbox.Box{}
 	return lock.New(lock.Options{
 		Place: place, Keeper: keeper, Vault: browserlock.Vault{Box: box}, Cipher: box, Tries: browserlock.Tries{},
@@ -153,7 +154,8 @@ func newLock(state *appstate.App, place *keep.Place, keeper *keep.Keeper, commit
 			}
 			return "", false
 		},
-		Copy: browserlock.Copy, Observers: []kernel.Observer{commits}, Tell: tell, Now: time.Now, Salt: browserlock.Salt,
+		Copy: browserlock.Copy, Observers: []kernel.Observer{commits}, Tell: tell, TellUnsaved: tellUnsaved,
+		Reload: browserdisk.Reload, NotifyLocked: browserlock.NotifyLocked, Now: time.Now, Salt: browserlock.Salt,
 	})
 }
 

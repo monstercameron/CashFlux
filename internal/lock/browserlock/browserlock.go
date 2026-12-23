@@ -11,6 +11,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"sync"
 	"syscall/js"
 	"time"
 
@@ -184,10 +185,53 @@ func await(promise js.Value) (js.Value, error) {
 // look is how often the app looks whether somebody is still there.
 const look = 15 * time.Second
 
+// lockChannelName carries a bare "lock" notice between windows of the app so that locking one window
+// locks every other open window as well. No passcode or household data ever travels on it.
+const lockChannelName = "cashflux:lock"
+
+var (
+	channelMu   sync.Mutex
+	lockChannel js.Value
+)
+
+func openLockChannel() js.Value {
+	channelMu.Lock()
+	defer channelMu.Unlock()
+	if lockChannel.Truthy() {
+		return lockChannel
+	}
+	ctor := js.Global().Get("BroadcastChannel")
+	if !ctor.Truthy() {
+		return js.Undefined()
+	}
+	defer func() { _ = recover() }()
+	lockChannel = ctor.New(lockChannelName)
+	return lockChannel
+}
+
+// NotifyLocked tells other open windows of the app that this window locked. Best-effort: a browser
+// without BroadcastChannel leaves other windows to lock on their own timer.
+func NotifyLocked() {
+	ch := openLockChannel()
+	if !ch.Truthy() {
+		return
+	}
+	defer func() { _ = recover() }()
+	ch.Call("postMessage", "lock")
+}
+
 // Attach tells l when somebody does something, and lets it look at the time and at other windows. It is
 // for as long as the page is there.
 func Attach(ctx context.Context, l *lock.Lock) {
 	see := func() { go func() { _ = l.Look(ctx) }() }
+	if ch := openLockChannel(); ch.Truthy() {
+		ch.Set("onmessage", js.FuncOf(func(_ js.Value, args []js.Value) any {
+			if len(args) > 0 && args[0].Get("data").Type() == js.TypeString && args[0].Get("data").String() == "lock" {
+				go func() { _ = l.LockElsewhere(ctx) }()
+			}
+			return nil
+		}))
+	}
 	document := js.Global().Get("document")
 	listen := func(event string, do func()) {
 		document.Call("addEventListener", event, js.FuncOf(func(js.Value, []js.Value) any { do(); return nil }), map[string]any{"passive": true, "capture": true})
