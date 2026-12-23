@@ -5,6 +5,7 @@ package debt
 import (
 	"context"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -35,6 +36,7 @@ func (p *plan) road(ctx context.Context, page rx.Getter[debt.Page]) h.Node {
 	return design.Showpiece(ctx, design.ShowpieceOpts{
 		ID:      "road",
 		Title:   kit.Fn(func(t *rx.Track) string { return firstGone(ctx, shown(t)) }),
+		Longest: func(t *rx.Track) string { return longestTitle(ctx, now(t)) },
 		Control: func(ctx context.Context) h.Node { return p.trying(ctx, page, now, place, shown) },
 		Picture: p.bands(ctx, now, shown),
 		Note: func(t *rx.Track) []design.Sentence {
@@ -82,6 +84,18 @@ func firstGone(ctx context.Context, stop debt.Stop) string {
 		return i18n.Plural(ctx, "web.debt.road.many", float64(together), args...)
 	}
 	return i18n.T(ctx, "web.debt.road.first", args...)
+}
+
+// longestTitle is the longest message that the slider can lead to. The title keeps the room for it, so
+// that the slider stays where it is under the finger.
+func longestTitle(ctx context.Context, plan debt.Plan) string {
+	longest := firstGone(ctx, plan.Chosen)
+	for _, stop := range plan.Stops {
+		if text := firstGone(ctx, stop); utf8.RuneCountInString(text) > utf8.RuneCountInString(longest) {
+			longest = text
+		}
+	}
+	return longest
 }
 
 // trying is the slider with what it does, a field for any other amount, and what to do with the
