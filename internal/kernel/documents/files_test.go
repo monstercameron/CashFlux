@@ -25,6 +25,28 @@ func pdfOf(lines ...string) []byte {
 	return out.Bytes()
 }
 
+// A real page shows all its lines in one stream, and says where each piece stands.
+func TestTheLinesOfAPageKeepTheirAmounts(t *testing.T) { // #759
+	h := newHome(t)
+	page := "BT /F1 9 Tf 72 712 Td (Statement 06/01/2026 to 06/30/2026) Tj 0 -12 Td (06/15) Tj 50 0 Td (RENT MARKET ST) Tj 300 0 Td (-900.00) Tj -350 -12 Td (06/16) Tj 50 0 Td (COFFEE) Tj 300 0 Td (-5.50) Tj " +
+		"-350 -12 Td (06/17) Tj 50 0 Td (HOTEL) Tj 300 0 Td (-1) Tj 7.7 0 Td (234.50) Tj ET"
+	file := fmt.Sprintf("%%PDF-1.4\n1 0 obj\n<<\n/Length %d\n>>\nstream\n%s\nendstream\nendobj\n%%%%EOF\n", len(page), page)
+	if _, err := h.s.Read(t.Context(), "page", File{Name: "page.pdf", Data: []byte(file), AccountID: "checking"}); err != nil {
+		t.Fatal(err)
+	}
+	r := h.review("page")
+	if r.Counts != (Counts{Lines: 3, New: 2, Need: 1}) || r.Lines.New[0].Amount.Amount != -900_00 || r.Lines.New[1].Amount.Amount != -5_50 {
+		t.Fatalf("got %+v", r.Lines)
+	}
+	if r.Lines.New[0].Text != "RENT MARKET ST" || r.Lines.New[1].Text != "COFFEE" {
+		t.Errorf("got %+v", r.Lines.New)
+	}
+	// It could be 234.50 as well, so a person looks at it.
+	if l := r.Lines.Need[0]; l.Doubt != DoubtUnreadable {
+		t.Errorf("got %+v", l)
+	}
+}
+
 // workbookOf is an Excel file with one sheet. A cell that starts with "=" is a number.
 func workbookOf(t *testing.T, rows ...[]string) []byte {
 	t.Helper()
