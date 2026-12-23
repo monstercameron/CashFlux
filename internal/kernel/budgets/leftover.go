@@ -329,9 +329,25 @@ func (s service) MoveLeftover(ctx context.Context, move MoveLeftover) (kernel.Re
 			problems.Add("goal", ProblemNoRoom)
 			return problems.Err()
 		}
-		goal, err := goals.Earmark(to.goal, to.account, now.Amount, to.rates)
+		added, err := to.rates.Convert(now.Amount, earmarkCurrency(to.goal, to.account))
 		if err != nil {
 			return err
+		}
+		goal, err := goals.Earmark(to.goal, to.account, added, to.rates)
+		if err != nil {
+			return err
+		}
+		if added.IsPositive() {
+			entry := domain.GoalContribution{
+				ID:        leftoverContributionID(now.Month, move.MemberID),
+				AccountID: to.account.ID,
+				At:        tx.Today(),
+				Amount:    added,
+			}
+			if goal, err = goal.RecordContributionChecked(entry); err != nil {
+				return err
+			}
+			goal.LastReviewedAt = tx.Now()
 		}
 		if err := kernel.Put(tx, kernel.Goals, goal); err != nil {
 			return err
@@ -345,6 +361,23 @@ func (s service) MoveLeftover(ctx context.Context, move MoveLeftover) (kernel.Re
 		}
 		return setHandledMonth(tx, move.MemberID, now.Month)
 	})
+}
+
+func earmarkCurrency(goal domain.Goal, account domain.Account) string {
+	for _, a := range goal.Allocations {
+		if a.AccountID == account.ID && a.Amount.Currency != "" {
+			return a.Amount.Currency
+		}
+	}
+	return account.Currency
+}
+
+func leftoverContributionID(month time.Time, memberID string) string {
+	id := "budgets:leftover:" + month.Format("2006-01")
+	if memberID != "" {
+		return id + ":" + memberID
+	}
+	return id
 }
 
 func (s service) SkipLeftover(ctx context.Context, memberID string, month time.Time) (kernel.Receipt, error) {
