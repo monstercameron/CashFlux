@@ -432,6 +432,8 @@ func paypalSubscriptionStatus(eventType, resourceStatus string) (string, bool) {
 		return "active", true
 	case "BILLING.SUBSCRIPTION.CANCELLED", "BILLING.SUBSCRIPTION.EXPIRED":
 		return "canceled", true
+	case "PAYMENT.SALE.REFUNDED", "PAYMENT.SALE.REVERSED":
+		return "revoked", true
 	case "BILLING.SUBSCRIPTION.SUSPENDED", "PAYMENT.SALE.DENIED":
 		return "past_due", true
 	case "BILLING.SUBSCRIPTION.CREATED", "BILLING.SUBSCRIPTION.UPDATED":

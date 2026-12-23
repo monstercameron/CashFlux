@@ -156,6 +156,8 @@ func TestPayPalStatusMapping(t *testing.T) {
 		{"BILLING.SUBSCRIPTION.ACTIVATED", "", "active", true},
 		{"BILLING.SUBSCRIPTION.CANCELLED", "", "canceled", true},
 		{"BILLING.SUBSCRIPTION.SUSPENDED", "", "past_due", true},
+		{"PAYMENT.SALE.REFUNDED", "", "revoked", true},
+		{"PAYMENT.SALE.REVERSED", "", "revoked", true},
 		{"BILLING.SUBSCRIPTION.UPDATED", "ACTIVE", "active", true},
 		{"BILLING.SUBSCRIPTION.UPDATED", "CANCELLED", "canceled", true},
 		{"BILLING.SUBSCRIPTION.UPDATED", "PENDING", "", false},
@@ -474,5 +476,155 @@ func TestPayPalSaleWebhookDuplicateOutOfOrderStaleAndRetry(t *testing.T) {
 	sub, _, _ = store.GetSubscription("u1")
 	if sub.Status != "past_due" {
 		t.Fatalf("stale sale overwrote status to %q, want past_due", sub.Status)
+	}
+}
+
+func TestPayPalCancelKeepsPaidTimeAndRefundEndsImmediately(t *testing.T) {
+	srv := mockPayPal(t, "SUCCESS")
+	defer srv.Close()
+
+	store := openTestStore(t)
+	user := authUserFromToken("dev-token")
+	now := time.Now().UTC()
+	if err := store.UpsertUser(User{ID: user.ID, Provider: "token", Subject: "x", CreatedAt: now}); err != nil {
+		t.Fatalf("UpsertUser: %v", err)
+	}
+	if err := store.UpsertUser(User{ID: "u-chargeback", Provider: "paypal", Subject: "u-chargeback", CreatedAt: now}); err != nil {
+		t.Fatalf("UpsertUser u-chargeback: %v", err)
+	}
+	cfg := paypalTestConfig(srv.URL)
+	cfg.AuthMode = "token"
+	cfg.Token = "dev-token"
+	cfg.Billing = true
+	h := NewMux(cfg, store)
+
+	post := func(payload string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/v1/billing/paypal/webhook", strings.NewReader(payload))
+		for _, k := range []string{"PAYPAL-AUTH-ALGO", "PAYPAL-CERT-URL", "PAYPAL-TRANSMISSION-ID", "PAYPAL-TRANSMISSION-SIG", "PAYPAL-TRANSMISSION-TIME"} {
+			req.Header.Set(k, "x")
+		}
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		return rr
+	}
+
+	// Paid for a year; period ends 10 months from now.
+	periodEnd := now.AddDate(0, 10, 0).Truncate(time.Second)
+	actTime := now.AddDate(0, -2, 0).Truncate(time.Second)
+	cancelTime := now.Add(-time.Hour).Truncate(time.Second)
+	refundTime := now.Truncate(time.Second)
+
+	if rr := post(`{
+		"id":"WH-ACT-YEAR",
+		"create_time":"` + actTime.Format(time.RFC3339) + `",
+		"event_type":"BILLING.SUBSCRIPTION.ACTIVATED",
+		"resource":{
+			"id":"I-YEAR-1",
+			"custom_id":"` + user.ID + `",
+			"status":"ACTIVE",
+			"plan_id":"P-ANNUAL",
+			"billing_info":{"next_billing_time":"` + periodEnd.Format(time.RFC3339) + `"}
+		}
+	}`); rr.Code != http.StatusNoContent {
+		t.Fatalf("activate status = %d body %q", rr.Code, rr.Body.String())
+	}
+
+	// Cancel after two months: PayPal sends CANCELLED without a next_billing_time.
+	if rr := post(`{
+		"id":"WH-CANCEL-YEAR",
+		"create_time":"` + cancelTime.Format(time.RFC3339) + `",
+		"event_type":"BILLING.SUBSCRIPTION.CANCELLED",
+		"resource":{
+			"id":"I-YEAR-1",
+			"status":"CANCELLED",
+			"plan_id":"P-ANNUAL"
+		}
+	}`); rr.Code != http.StatusNoContent {
+		t.Fatalf("cancel status = %d body %q", rr.Code, rr.Body.String())
+	}
+
+	sub, ok, err := store.GetSubscription(user.ID)
+	if err != nil || !ok {
+		t.Fatalf("GetSubscription = %v/%v", ok, err)
+	}
+	if sub.Status != "canceled" || !sub.CurrentPeriodEnd.Equal(periodEnd) {
+		t.Fatalf("canceled sub = %+v, want status=canceled and CurrentPeriodEnd=%v", sub, periodEnd)
+	}
+	if !subscriptionCloudActive(sub, now) {
+		t.Fatalf("canceled subscription with 10 months left should stay active: %+v", sub)
+	}
+	if subscriptionCloudActive(sub, periodEnd.Add(time.Second)) {
+		t.Fatalf("canceled subscription should stop after period end: %+v", sub)
+	}
+
+	// GET /v1/billing/status must tell the app BOTH canceled and paid-until, and active=true.
+	statusReq := httptest.NewRequest(http.MethodGet, "/v1/billing/status", nil)
+	statusReq.Header.Set("Authorization", "Bearer dev-token")
+	statusRR := httptest.NewRecorder()
+	h.ServeHTTP(statusRR, statusReq)
+	if statusRR.Code != http.StatusOK {
+		t.Fatalf("billing status code = %d body %q", statusRR.Code, statusRR.Body.String())
+	}
+	var bs struct {
+		Status           string `json:"status"`
+		CurrentPeriodEnd string `json:"currentPeriodEnd"`
+		Active           bool   `json:"active"`
+	}
+	if err := json.Unmarshal(statusRR.Body.Bytes(), &bs); err != nil {
+		t.Fatalf("decode billing status: %v", err)
+	}
+	if bs.Status != "canceled" || bs.CurrentPeriodEnd != periodEnd.Format(time.RFC3339) || !bs.Active {
+		t.Fatalf("billing status = %+v, want canceled, %s, active=true", bs, periodEnd.Format(time.RFC3339))
+	}
+
+	// Refund ends Cloud immediately even with paid time remaining.
+	if rr := post(`{
+		"id":"WH-REFUND-1",
+		"create_time":"` + refundTime.Format(time.RFC3339) + `",
+		"event_type":"PAYMENT.SALE.REFUNDED",
+		"resource":{
+			"id":"REFUND-1",
+			"billing_agreement_id":"I-YEAR-1"
+		}
+	}`); rr.Code != http.StatusNoContent {
+		t.Fatalf("refund webhook status = %d body %q", rr.Code, rr.Body.String())
+	}
+	sub, _, _ = store.GetSubscription(user.ID)
+	if sub.Status != "revoked" {
+		t.Fatalf("after refund status = %q, want revoked", sub.Status)
+	}
+	if subscriptionCloudActive(sub, now) {
+		t.Fatalf("refunded subscription must end immediately: %+v", sub)
+	}
+
+	// Chargeback/reversal also ends Cloud immediately.
+	if err := store.PutSubscription(Subscription{
+		UserID:               "u-chargeback",
+		Provider:             "paypal",
+		ProviderCustomer:     "u-chargeback",
+		ProviderSubscription: "I-CB-1",
+		Status:               "active",
+		Plan:                 "P-ANNUAL",
+		CurrentPeriodEnd:     periodEnd,
+		UpdatedAt:            actTime,
+		LastEventAt:          actTime,
+	}); err != nil {
+		t.Fatalf("PutSubscription chargeback user: %v", err)
+	}
+	if rr := post(`{
+		"id":"WH-REVERSED-1",
+		"create_time":"` + refundTime.Format(time.RFC3339) + `",
+		"event_type":"PAYMENT.SALE.REVERSED",
+		"resource":{
+			"id":"REV-1",
+			"billing_agreement_id":"I-CB-1"
+		}
+	}`); rr.Code != http.StatusNoContent {
+		t.Fatalf("reversed webhook status = %d body %q", rr.Code, rr.Body.String())
+	}
+	cbSub, _, _ := store.GetSubscription("u-chargeback")
+	if cbSub.Status != "revoked" || subscriptionCloudActive(cbSub, now) {
+		t.Fatalf("chargeback subscription = %+v, want revoked and inactive", cbSub)
 	}
 }
