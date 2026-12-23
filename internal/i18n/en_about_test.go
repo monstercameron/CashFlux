@@ -8,6 +8,7 @@
 package i18n
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -60,5 +61,80 @@ func TestAboutI18NKeys(t *testing.T) {
 				t.Errorf("i18n key %q (%s): got %q — missing or falls back to raw key", tc.key, tc.desc, got)
 			}
 		})
+	}
+}
+
+func TestPrivacyCopyStatesDefaultAndExceptions(t *testing.T) {
+	b := DefaultBundle()
+	checkedKeys := []string{
+		"trust.localFooter",
+		"help.aboutTagline",
+		"help.aboutPrivacy",
+		"help.privacyBody1",
+		"help.whatsNewPrivacy",
+		"about.tagline",
+		"about.privacyLocalFirst",
+		"about.privacyExport",
+		"about.privacyNoTracking",
+		"about.cloudSyncOff",
+		"about.cloudSyncOn",
+		"about.aiKeyOwnKey",
+		"about.aiKeyStorage",
+		"about.aiKeyUsage",
+		"assistant.keyPrivacy",
+		"health.privacy",
+		"settings.aiKeyTrust",
+		"settings.aiNoKey",
+		"settings.cloudDataDisclosure",
+		"settings.cloudPlanNote",
+		"statementimport.saveDocHint",
+		"statementimport.privacy",
+		"accounts.firstRunHint",
+		"sync.intro",
+		"sync.offHint",
+		"sync.encOff",
+	}
+	forbidden := []string{
+		"never uploaded or shared",
+		"all without sending anything to a server",
+		"stored on this device only",
+		"no server that sees your transactions",
+		"no financial data ever leaves your device",
+		"runs no shared sync server",
+		"not raw transactions",
+		"does not provide or proxy an API key",
+		"never sent to a CashFlux server",
+		"Your transactions stay on this device",
+		"stored on the server as readable JSON",
+	}
+	for _, key := range checkedKeys {
+		got := b.T(English, key)
+		if got == "" || got == key {
+			t.Fatalf("key %q missing", key)
+		}
+		lower := strings.ToLower(got)
+		for _, bad := range forbidden {
+			if strings.Contains(lower, strings.ToLower(bad)) {
+				t.Errorf("key %q still contains outdated claim %q: %q", key, bad, got)
+			}
+		}
+	}
+	for _, key := range []string{"help.aboutPrivacy", "help.privacyBody1", "about.privacyLocalFirst"} {
+		got := b.T(English, key)
+		if !strings.Contains(got, "on this device") || !strings.Contains(got, "Cloud sync") || !strings.Contains(got, "AI feature") {
+			t.Errorf("key %q should state on-device default and Cloud sync / AI exceptions: %q", key, got)
+		}
+	}
+	if got := b.T(English, "trust.localFooter"); !strings.Contains(got, "by default") {
+		t.Errorf("trust.localFooter should qualify on-device storage with default: %q", got)
+	}
+	if got := b.T(English, "health.privacy"); !strings.Contains(got, "Calculated on your device") {
+		t.Errorf("health.privacy should keep on-device calculation note: %q", got)
+	}
+	for _, key := range []string{"sync.encOff", "about.cloudSyncOn"} {
+		got := b.T(English, key)
+		if !strings.Contains(got, "readable") || !strings.Contains(got, "replace") {
+			t.Errorf("%s should note that older pre-passcode server copies stay readable until replaced or deleted: %q", key, got)
+		}
 	}
 }
