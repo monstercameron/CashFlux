@@ -221,7 +221,7 @@ func invokeProxyCompletionStreamDelta(endpoint, token, method string, req any, o
 		return noopCancel
 	}
 	cancelled := false
-	ctx, cancelContext := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, heard, cancelContext := whileHeard(context.Background(), serverSilence)
 	cancel := func() {
 		if cancelled {
 			return
@@ -252,7 +252,7 @@ func invokeProxyCompletionStreamDelta(endpoint, token, method string, req any, o
 		stream, err := client.OpenServerStream(ctx, endpoint, token, method, req)
 		if err != nil {
 			if !cancelled {
-				if errors.Is(err, context.DeadlineExceeded) {
+				if tookTooLong(ctx) {
 					onError(Failure{Message: "The AI request took too long. Please try again."})
 				} else {
 					onError(Failure{CauseNotReached, "Couldn't reach the backend server."})
@@ -283,12 +283,13 @@ func invokeProxyCompletionStreamDelta(endpoint, token, method string, req any, o
 			if cancelled {
 				return
 			}
+			heard()
 			if err == io.EOF {
 				finished()
 				return
 			}
 			if err != nil {
-				if errors.Is(err, context.DeadlineExceeded) {
+				if tookTooLong(ctx) {
 					onError(Failure{Message: "The AI request took too long. Please try again."})
 				} else {
 					reportProxyError(err, onError)
