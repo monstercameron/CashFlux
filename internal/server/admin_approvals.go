@@ -186,7 +186,7 @@ func approvePendingDeviceAsNewUser(store *Store, deviceID string, now time.Time)
 // The legitimate case is preserved: callerID may always attach a device to their
 // OWN account, whatever its role — an owner pairing their second browser is
 // exactly what this feature is for.
-func attachPendingDeviceToUser(store *Store, deviceID, userID, callerID string, now time.Time) (bool, string, error) {
+func attachPendingDeviceToUser(store *Store, deviceID, userID string, caller accountCaller, now time.Time) (bool, string, error) {
 	if store == nil {
 		return false, "", fmt.Errorf("server approval: store is not configured")
 	}
@@ -194,20 +194,8 @@ func attachPendingDeviceToUser(store *Store, deviceID, userID, callerID string, 
 	if userID == "" {
 		return false, "", fmt.Errorf("server approval: target account is required")
 	}
-	target, found, err := store.GetUserByID(userID)
-	if err != nil {
-		return false, "", fmt.Errorf("server approval: target lookup: %w", err)
-	}
-	if !found {
-		return false, "", errNoSuchAccount
-	}
-	if target.Role == RoleOwner && strings.TrimSpace(callerID) != userID {
-		return false, "", errAccountPrivileged
-	}
-	if suspended, err := store.IsUserSuspended(userID); err != nil {
-		return false, "", fmt.Errorf("server approval: suspension check: %w", err)
-	} else if suspended {
-		return false, "", errAccountSuspended
+	if err := mayPairWith(store, userID, caller); err != nil {
+		return false, "", err
 	}
 	code, _, err := store.MintPairingCode(userID, now)
 	if err != nil {
@@ -226,6 +214,45 @@ func attachPendingDeviceToUser(store *Store, deviceID, userID, callerID string, 
 		return true, code, nil
 	}
 	return true, code, nil
+}
+
+// mayPairWith returns why a caller may not get a pairing code for an account, or nil. Every way to a
+// code asks it: attaching a device to the account, and issuing its code again. The account of an owner
+// is for that owner and for the server's own token.
+func mayPairWith(store *Store, accountID string, caller accountCaller) error {
+	target, found, err := store.GetUserByID(accountID)
+	if err != nil {
+		return fmt.Errorf("server approval: target lookup: %w", err)
+	}
+	if !found {
+		return errNoSuchAccount
+	}
+	if target.Role == RoleOwner && !caller.ServerToken && strings.TrimSpace(caller.ID) != target.ID {
+		return errAccountPrivileged
+	}
+	suspended, err := store.IsUserSuspended(target.ID)
+	if err != nil {
+		return fmt.Errorf("server approval: suspension check: %w", err)
+	}
+	if suspended {
+		return errAccountSuspended
+	}
+	return nil
+}
+
+// writePairingRefusal answers with the reason mayPairWith gave, and reports whether it was one.
+func writePairingRefusal(w http.ResponseWriter, err error) bool {
+	switch {
+	case errors.Is(err, errNoSuchAccount):
+		writeErrorJSON(w, ErrorReasonNotFound, "no such account")
+	case errors.Is(err, errAccountPrivileged):
+		writeErrorJSON(w, ErrorReasonPermissionDenied, "only the owner can pair a new device to the owner account")
+	case errors.Is(err, errAccountSuspended):
+		writeErrorJSON(w, ErrorReasonFailedPrecondition, "account is suspended")
+	default:
+		return false
+	}
+	return true
 }
 
 // errNoSuchAccount and errAccountSuspended let the handler answer with a precise
