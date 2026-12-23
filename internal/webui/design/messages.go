@@ -4,6 +4,7 @@ package design
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strconv"
 	"sync"
@@ -31,6 +32,9 @@ type Toaster struct {
 
 	mu     sync.Mutex
 	clocks map[string]*messageClock
+	// up is the id in the document of each message that has a name, while it is up.
+	up    map[string]string
+	shown int
 	// focused and pointed say why the time stands still.
 	focused, pointed bool
 	// left is where the focus was before it went to a message.
@@ -44,8 +48,8 @@ type messageClock struct {
 }
 
 func newToaster(ctx context.Context) *Toaster {
-	m := &Toaster{app: ctx, region: &h.ElRef{}, height: rx.New(0.0), clocks: map[string]*messageClock{}}
-	m.Toaster = widgets.NewToaster(ctx, widgets.ToasterOpts{Common: kit.Common{Attrs: []h.Item{
+	m := &Toaster{app: ctx, region: &h.ElRef{}, height: rx.New(0.0), clocks: map[string]*messageClock{}, up: map[string]string{}}
+	m.Toaster = widgets.NewToaster(ctx, widgets.ToasterOpts{OnDismiss: m.gone, Common: kit.Common{Attrs: []h.Item{
 		h.OnMount(m.measure), h.Ref(m.region),
 		h.OnDocument("keydown", m.tab, h.Capture()),
 		h.OnFocusIn(func(h.Event) { m.hold(&m.focused, true) }), h.OnFocusOut(func(h.Event) { m.hold(&m.focused, false) }),
@@ -54,9 +58,21 @@ func newToaster(ctx context.Context) *Toaster {
 	return m
 }
 
-// Show raises a message and returns its ID. It keeps the time itself, because the widget cannot stop it:
+// Show raises a message and returns its id in the document. A message takes the place of the one with the
+// same ID that is up. Show keeps the time itself, because the widget cannot stop it:
 // monstercameron/GoWebFrameWidgets#288.
 func (m *Toaster) Show(toast widgets.Toast) string {
+	if toast.ID != "" {
+		toast.ID = m.place(toast.ID)
+		if act := toast.OnAction; !toast.KeepOnAction {
+			toast.OnAction = func() {
+				m.gone(toast.ID) // the widget takes it away after this
+				if act != nil {
+					act()
+				}
+			}
+		}
+	}
 	stays := toast.Duration
 	if stays == 0 {
 		stays = ds.Duration("--fw-delay-toast")
@@ -77,6 +93,36 @@ func (m *Toaster) Show(toast widgets.Toast) string {
 		m.start(id)
 	}
 	return id
+}
+
+// Dismiss takes a message away by the id that Show returned.
+func (m *Toaster) Dismiss(id string) {
+	m.gone(id)
+	m.Toaster.Dismiss(id)
+}
+
+// place is the id in the document for a message with this name: that of the one it replaces, or a new one.
+// One that is leaving still has its id until it is out of sight, and the widget would draw the next one
+// with that id beside it: monstercameron/GoWebFrameWidgets#297.
+func (m *Toaster) place(name string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.up[name] == "" {
+		m.shown++
+		m.up[name] = name + "-" + strconv.Itoa(m.shown)
+	}
+	return m.up[name]
+}
+
+// gone forgets a message that leaves.
+func (m *Toaster) gone(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	maps.DeleteFunc(m.up, func(_, up string) bool { return up == id })
+	if clock := m.clocks[id]; clock != nil {
+		clock.halt()
+		delete(m.clocks, id)
+	}
 }
 
 // start lets the time of a message run, from its beginning. The lock is held.
