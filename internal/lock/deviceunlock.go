@@ -93,12 +93,12 @@ func (l *Lock) SetDeviceUnlock(ctx context.Context, on bool) error {
 		if !l.on(c) {
 			return invalid("", settings.ProblemNoLock)
 		}
+		if err := l.o.DeviceUnlock.Remove(ctx); err != nil {
+			return named(err)
+		}
 		if err := l.o.Place.Set(map[string]string{
 			saved.DeviceUnlockKey: "", saved.DeviceUnlockSaltKey: "", saved.DeviceUnlockVaultKey: "",
 		}); err != nil {
-			return named(err)
-		}
-		if err := l.o.DeviceUnlock.Remove(ctx); err != nil {
 			return named(err)
 		}
 		l.told(ctx, "lock.deviceUnlock")

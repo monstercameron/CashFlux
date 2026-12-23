@@ -29,6 +29,7 @@ type fakeDeviceUnlock struct {
 	regErr     error
 	authErr    error
 	storeErr   error
+	removeErr  error
 	nextCredID []byte
 	nextSalt   []byte
 	nextPRF    []byte
@@ -133,6 +134,12 @@ func (f *fakeDeviceUnlock) Store(_ context.Context, credID, prfSalt, prf32 []byt
 }
 
 func (f *fakeDeviceUnlock) Remove(context.Context) error {
+	f.mu.Lock()
+	err := f.removeErr
+	f.mu.Unlock()
+	if err != nil {
+		return err
+	}
 	f.clearWrap()
 	return nil
 }
@@ -554,4 +561,43 @@ func TestLegacyAppPasskeyShowsOffAndCanBeReenabled(t *testing.T) {
 	}
 	ok(t, reopened.UnlockWithDevice(t.Context()))
 	reopened.shows("legacy-event")
+}
+
+func TestDisableDeviceUnlockRemovesKeyringWrapFirst(t *testing.T) {
+	s := empty()
+	dev := newFakeDeviceUnlock(s)
+	w := startWithDevice(t, s, dev)
+	ok(t, w.set("", first))
+	ok(t, w.SetDeviceUnlock(t.Context(), true))
+
+	// If Remove fails, the Place records stay intact so nothing is half-deleted.
+	dev.removeErr = errDevice
+	if err := w.SetDeviceUnlock(t.Context(), false); !errors.Is(err, errDevice) {
+		t.Fatalf("Remove failure: got %v, want %v", err, errDevice)
+	}
+	if st := w.status(); !st.DeviceUnlock {
+		t.Fatalf("after failed Remove: %+v", st)
+	}
+	if s.values[saved.DeviceUnlockVaultKey] == "" {
+		t.Fatal("failed Remove cleared Place records")
+	}
+	dev.removeErr = nil
+
+	// If Remove succeeds and Place.Set fails, both CanDeviceUnlock and LockStatus.DeviceUnlock fail closed (false).
+	s.fails = errDevice
+	if err := w.SetDeviceUnlock(t.Context(), false); !errors.Is(err, errDevice) {
+		t.Fatalf("Place.Set failure: got %v, want %v", err, errDevice)
+	}
+	s.fails = nil
+	if st := w.status(); st.DeviceUnlock {
+		t.Fatalf("after Remove succeeded and Place.Set failed: %+v", st)
+	}
+	if w.CanDeviceUnlock(t.Context()) {
+		t.Fatal("CanDeviceUnlock true after Remove succeeded")
+	}
+	// Re-enabling overwrites the stale Place records cleanly.
+	ok(t, w.SetDeviceUnlock(t.Context(), true))
+	if st := w.status(); !st.DeviceUnlock {
+		t.Fatalf("after re-enable: %+v", st)
+	}
 }
