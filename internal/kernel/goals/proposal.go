@@ -54,6 +54,9 @@ func (in look) proposal(asked ProposalAsk, k today) (Proposal, error) {
 	}
 	places := make([]*saving.Account, len(rows))
 	for i, g := range rows {
+		if _, pays := in.Debt(g.Goal); pays {
+			continue
+		}
 		if places[i], err = in.placeFor(g); err != nil {
 			return p.out, err
 		}
@@ -69,6 +72,12 @@ func (in look) proposal(asked ProposalAsk, k today) (Proposal, error) {
 	var needs []money.Money
 	for i, g := range rows {
 		needs = append(needs, g.Needs)
+		if row, aside, err := p.debt(g, asked); err != nil {
+			return p.out, err
+		} else if aside {
+			p.out.Rows = append(p.out.Rows, row)
+			continue
+		}
 		if places[i] == nil {
 			continue
 		}
@@ -83,6 +92,20 @@ func (in look) proposal(asked ProposalAsk, k today) (Proposal, error) {
 		return p.out, err
 	}
 	return p.finish(needs, short, len(accounts))
+}
+
+// debt returns the row of a goal that nothing is proposed for, because it pays off a debt or may do so. A
+// person can still type an amount for one that only looks like it. What it needs this month is kept back,
+// so the goals after it do not get what the debt has to have.
+func (p *sharing) debt(g goalplan.Goal, asked ProposalAsk) (Proposed, bool, error) {
+	pays, asks, err := p.in.debts(g.Goal)
+	if err != nil || pays == nil && (asks == nil || asked.Amounts[g.ID] != nil) {
+		return Proposed{}, false, err
+	}
+	if _, err := p.within(g.Needs); err != nil {
+		return Proposed{}, false, err
+	}
+	return Proposed{GoalID: g.ID, Goal: g.Name, Currency: g.TargetAmount.Currency, ToGo: ptr(g.ToGo), Pays: pays, Asks: asks}, true, nil
 }
 
 // placeFor picks the account for a goal, or nil when there is none.

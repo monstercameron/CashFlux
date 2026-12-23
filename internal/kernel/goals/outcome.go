@@ -33,7 +33,7 @@ func (s service) Outcome(ctx context.Context, asked OutcomeAsk) (Outcome, error)
 			}
 			return Outcome{}, nil
 		}
-		tried := goal.Goal
+		tried, _ := in.saved(goal.ID)
 		switch {
 		case !asked.PausedUntil.IsZero():
 			until := dateutil.CalendarDayUTC(asked.PausedUntil)
@@ -62,9 +62,16 @@ func (in look) draftOutcome(d Draft) (Outcome, error) {
 	if d.Target != nil && d.Target.IsPositive() && d.Target.Currency == d.Currency && d.Currency != "" {
 		// A new goal comes last. Its id stands in for one that is not there yet.
 		goal := domain.Goal{ID: d.ID, FundingOrder: len(in.All) + 1, CurrentAmount: money.Zero(d.Currency)}
+		goal.CreatedAt = in.Today
 		if before, ok := in.Goal(d.ID); ok {
-			goal = before.Goal
+			goal, _ = in.saved(d.ID)
+			_, did := in.Debt(goal)
+			goal.AccountID = d.AccountID
+			if _, does := in.Debt(goal); did && !does {
+				goal = parted(goal, before.CurrentAmount)
+			}
 		}
+		goal.AccountID = d.AccountID
 		if goalCurrency(goal) == d.Currency {
 			var ignored kernel.Problems
 			amounts(&ignored, &goal, d)

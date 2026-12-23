@@ -393,15 +393,11 @@ func (b *book) spoken(d *draft, code string, use func(int64) *money.Money) (bool
 	}
 	over := func(amount int64, gets []int64) (int64, error) {
 		for i, c := range d.places {
-			g, ok := b.Goal(c.RecordID)
-			if c.Kind != Goal || !ok || gets[i] <= 0 {
-				continue
-			}
-			needs, err := b.Rates.Convert(g.Needs, code)
+			needs, err := b.needs(c, code)
 			if err != nil {
 				return 0, err
 			}
-			amount -= min(gets[i], needs.Amount)
+			amount -= min(max(gets[i], 0), needs)
 		}
 		return amount - spare, nil
 	}
@@ -415,6 +411,29 @@ func (b *book) spoken(d *draft, code string, use func(int64) *money.Money) (bool
 	})
 	d.plan.Concern = &Concern{Kind: ConcernSpoken, Amount: money.New(much, code), Until: safespend.Until(b.Today), Use: use(most)}
 	return true, err
+}
+
+// needs is what the goals of a place still ask for this month, those that pay off a debt at its place.
+func (b *book) needs(c candidate, code string) (int64, error) {
+	of := c.Goals
+	if c.Kind == Goal {
+		of = []Choice{{ID: c.RecordID}}
+	}
+	var sum int64
+	for _, goal := range of {
+		g, ok := b.Goal(goal.ID)
+		if !ok || g.Needs.IsZero() {
+			continue
+		}
+		needs, err := b.Rates.Convert(g.Needs, code)
+		if err == nil {
+			sum, err = money.Add(sum, needs.Amount)
+		}
+		if err != nil {
+			return 0, err
+		}
+	}
+	return sum, nil
 }
 
 // most returns the largest amount below the one of the plan that fits when it is split by the rules. When
@@ -520,6 +539,10 @@ func (d *draft) stamp() kernel.Stamp {
 	places := slices.Clone(p.Places)
 	for i := range places {
 		places[i].Name = ""
+		places[i].Goals = slices.Clone(places[i].Goals)
+		for j := range places[i].Goals {
+			places[i].Goals[j].Name = ""
+		}
 	}
 	from := ""
 	if p.Source != nil {

@@ -273,8 +273,12 @@ func (p *Prepared) safeSpend(snapshot Snapshot, in Inputs, rates currency.Rates,
 		}
 	}
 	if p.GoalContributions.Err == nil {
-		asked, err := household.Asked()
+		var asked safespend.Part
 		value := int64(0)
+		owed, err := household.Owed()
+		if err == nil {
+			asked, err = household.Asked(owed)
+		}
 		if err == nil {
 			value, err = household.Total("goals", asked)
 		}

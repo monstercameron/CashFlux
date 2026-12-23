@@ -450,6 +450,7 @@
 3 goals[].moves[].payee string
 3 goals[].moves[].txnId string
 2 goals[].name string
+3 goals[].notDebts[] string
 2 goals[].notes string
 2 goals[].ownerId string
 2 goals[].pausedUntil time.Time

@@ -110,6 +110,9 @@ func (in look) row(goal domain.Goal) (Row, error) {
 		return Row{}, err
 	}
 	row := Row{ID: goal.ID, Name: goal.Name, Measure: measureOf(goal), Standing: standing}
+	if row.Pays, row.Asks, err = in.debts(goal); err != nil {
+		return row, err
+	}
 	if !goal.TargetDate.IsZero() {
 		row.Day = dateutil.CalendarDayUTC(goal.TargetDate)
 	}

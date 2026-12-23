@@ -14,6 +14,8 @@ const EntryAside
 const EntryBack
 const EntryBefore
 const EntryOut
+const EntryOwed
+const EntryPaid
 const EntryRoundUp
 const EntrySpent
 const EveryTwoWeeks
@@ -58,8 +60,10 @@ const ProblemCategory
 const ProblemCount
 const ProblemCurrency
 const ProblemCustom
+const ProblemDebtTaken
 const ProblemEmpty
 const ProblemFinished
+const ProblemFreeFirst
 const ProblemFuture
 const ProblemGrowth
 const ProblemHasLess
@@ -67,9 +71,11 @@ const ProblemKind
 const ProblemMeasure
 const ProblemMonthly
 const ProblemName
+const ProblemNoDebt
 const ProblemOwner
 const ProblemPast
 const ProblemPause
+const ProblemPaysDebt
 const ProblemRate
 const ProblemRhythm
 const ProblemRoundUpGoal
@@ -152,6 +158,13 @@ Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
 // name it. The goal of a bill is refused with ProblemBill.
 Remove(ctx context.Context, goalID string) (Freed, error)
 
+// AnswerDebt answers Row.Asks: whether a goal is there to pay off a debt. With yes the goal has from
+// then on what is paid off, and what was set aside for it is free again, because the debt is paid from
+// it and not the goal. That is one step to undo. No is remembered, and the pair is not asked about
+// again. It is refused with ProblemNoDebt for an account that is no debt, and with ProblemDebtTaken
+// when another goal pays it off.
+AnswerDebt(ctx context.Context, goalID, accountID string, yes bool) (Freed, error)
+
 // SetPlan sets what a goal gets each month, in its currency. Nil goes back to what its day asks
 // for. Refused for the goal of a bill, and for one that is not about money.
 SetPlan(ctx context.Context, goalID string, monthly *money.Money) (kernel.Receipt, error)
@@ -208,6 +221,8 @@ Currencies[]string
 // Members, Accounts and Categories are by name. Accounts are those that can hold money for
 // goals; Categories are for spending, a subcategory named with its parent.
 Members, Accounts, Categories[]Choice
+// Debts are the debts that a goal about money can pay off, by name. No other goal does.
+Debts[]Choice
 Fields[]customfields.Def
 // Ideas fill in a new goal.
 Ideas[]Idea
@@ -233,6 +248,11 @@ type DayAmount struct {
 Daytime.Time
 Amountmoney.Money
 }
+type Debt struct {
+AccountID, Namestring
+// Owed is what is owed now, in the currency of the debt.
+Owedmoney.Money
+}
 type Draft struct {
 // ID comes from kernel.NewID when the form opens.
 IDstring
@@ -247,7 +267,7 @@ Count*int
 RhythmRhythm
 // Day is the last day it can be reached in time. Zero is a goal without one.
 Daytime.Time
-// AccountID is where its money usually goes, or empty.
+// AccountID is where its money usually goes, or a debt it pays off, or empty.
 AccountIDstring
 // OwnerID is a member's id or Shared.
 OwnerIDstring
@@ -525,6 +545,10 @@ ToGo*money.Money
 // Less reports that it gets less than it needs this month, because nothing more is free there.
 // Never for an amount that was typed.
 Lessbool
+// Pays is the debt it pays off. Nothing is set aside for it: it grows when the debt is paid. Asks is
+// the debt it looks like. Nothing is proposed before somebody has said whether it is that one. Both
+// have a row without an account, and are nil for other goals.
+Pays, Asks*Debt
 }
 type Reading struct {
 KindReadingKind
@@ -590,6 +614,11 @@ Expectedint
 Done, Countint
 // Missing are the currencies without a rate, sorted.
 Missing[]string
+// Pays is the debt it pays off. Have is then what was paid off since it began, worked out from the
+// debt, and it never lacks more than what is owed. Asks is the debt it looks like, while nobody has
+// said whether it pays that one off; API.AnswerDebt answers it. Until then Allocate gives the money to
+// the debt. One of them is nil, both for most goals.
+Pays, Asks*Debt
 }
 type Saved struct {
 Aside

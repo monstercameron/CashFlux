@@ -1077,8 +1077,8 @@ func SampleDatasetAt(now time.Time) Dataset {
 			{ID: "goal-emergency", Name: "Emergency fund", CreatedAt: date(2023, time.June, 20), Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, TargetAmount: usd(1500000), CurrentAmount: usd(480000), TargetDate: date(2027, time.June, 1), AccountID: hysa,
 				Notes:       "The layoff in " + layoffLabel + " took our savings down to $7,700. 3 months of what has to be paid = ~$15k. Bump the auto-transfer to $400/mo once the car loan's gone.",
 				Allocations: []domain.GoalAllocation{{AccountID: hysa, Amount: usd(250000)}}},
-			{ID: "goal-studentloan", Name: "Pay off Priya's student loan", CreatedAt: date(2021, time.July, 1), Scope: domain.ScopeIndividual, OwnerID: priya, TargetAmount: usd(3800000), CurrentAmount: paidInto(sloan), TargetDate: date(2029, time.December, 1)},
-			{ID: "goal-car", Name: "Pay off Marcus's car loan", CreatedAt: date(2025, time.January, 10), Scope: domain.ScopeIndividual, OwnerID: marcus, TargetAmount: usd(3800000), CurrentAmount: paidInto(carM), TargetDate: date(2030, time.January, 1)},
+			{ID: "goal-studentloan", Name: "Pay off Priya's student loan", CreatedAt: date(2021, time.July, 1), Scope: domain.ScopeIndividual, OwnerID: priya, TargetAmount: usd(3800000), CurrentAmount: paidInto(sloan), AccountID: sloan, TargetDate: date(2029, time.December, 1)},
+			{ID: "goal-car", Name: "Pay off Marcus's car loan", CreatedAt: date(2025, time.January, 10), Scope: domain.ScopeIndividual, OwnerID: marcus, TargetAmount: usd(3800000), CurrentAmount: paidInto(carM), AccountID: carM, TargetDate: date(2030, time.January, 1)},
 			// A wish that waits until the baby is here, so the Goals page has a paused one to show.
 			{ID: "goal-bikes", Name: "Bikes for the whole family", CreatedAt: date(2026, time.May, 2), Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, TargetAmount: usd(180000), CurrentAmount: usd(0), PausedUntil: babyDue.AddDate(0, 6, 0),
 				Notes: "Not now. We start saving again half a year after the baby is born."},

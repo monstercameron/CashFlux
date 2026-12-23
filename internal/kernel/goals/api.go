@@ -14,6 +14,12 @@
 // today's rates and rounded once at the end. When a place has no rate, Have is unknown and the
 // goal's Standing is Unknown. Missing amounts are never counted at face value or as zero.
 //
+// Pays off a debt. A goal whose account is a debt has what was paid off since the day it was added, worked
+// out from the entries of that account, so that a payment counts once and Goals, Home and Debt payoff
+// agree. Nothing is set aside for it, and it never lacks more than is owed. What the bills and the
+// transfers decided on Allocate pay to the debt this month, it does not ask for again. A goal that looks
+// like a debt and names none asks: see Row.Asks (#734).
+//
 // Active. A goal that is about money and is not finished, reached or paused. Reached means that Have
 // is at least the target. Paused means that the day it starts again on is later than today.
 //
@@ -33,10 +39,10 @@
 // the goal names a growth. This month counts, and every later month whose first day comes before the
 // goal's day. A day in this month or before it leaves one month. Never more than what was missing. The
 // month in which a goal is reached is worked out from the same months and the same growth, so a goal
-// that gets its part every month is reached before its day. A goal with neither has no part. What is still to be set aside this month is the part, less what was set
-// aside since the first of the month, plus what was taken out since, and never below zero. Money
-// that a purchase spent does not change it before next month. Home and Budgets read it from the same
-// function.
+// that gets its part every month is reached before its day. A goal with neither has no part.
+// What is still to be set aside this month is the part, less what was set aside since the first of the
+// month, plus what was taken out since, and never below zero. Money that a purchase spent does not change
+// it before next month. Home and Budgets read it from the same function.
 //
 // Left in a month. What the household keeps in its usual month, the one figure Planning, Home and
 // Net worth use. It is given out to the active goals in their order, each up to its part. Without a
@@ -103,6 +109,13 @@ type API interface {
 	// Remove deletes a goal and frees its money. Transactions, to-dos and budgets stay and no longer
 	// name it. The goal of a bill is refused with ProblemBill.
 	Remove(ctx context.Context, goalID string) (Freed, error)
+
+	// AnswerDebt answers Row.Asks: whether a goal is there to pay off a debt. With yes the goal has from
+	// then on what is paid off, and what was set aside for it is free again, because the debt is paid from
+	// it and not the goal. That is one step to undo. No is remembered, and the pair is not asked about
+	// again. It is refused with ProblemNoDebt for an account that is no debt, and with ProblemDebtTaken
+	// when another goal pays it off.
+	AnswerDebt(ctx context.Context, goalID, accountID string, yes bool) (Freed, error)
 
 	// SetPlan sets what a goal gets each month, in its currency. Nil goes back to what its day asks
 	// for. Refused for the goal of a bill, and for one that is not about money.
@@ -207,14 +220,10 @@ type Proposed struct {
 	// Less reports that it gets less than it needs this month, because nothing more is free there.
 	// Never for an amount that was typed.
 	Less bool
-}
-
-// RoundUp is what rounding up brought together for a goal.
-type RoundUp struct {
-	GoalID, Goal string
-	Amount       money.Money
-	// Included reports that it is in the plan.
-	Included bool
+	// Pays is the debt it pays off. Nothing is set aside for it: it grows when the debt is paid. Asks is
+	// the debt it looks like. Nothing is proposed before somebody has said whether it is that one. Both
+	// have a row without an account, and are nil for other goals.
+	Pays, Asks *Debt
 }
 
 // Plan is what SetAsideAll does. A page hands it back as it is.
@@ -315,7 +324,7 @@ type Draft struct {
 	Rhythm Rhythm
 	// Day is the last day it can be reached in time. Zero is a goal without one.
 	Day time.Time
-	// AccountID is where its money usually goes, or empty.
+	// AccountID is where its money usually goes, or a debt it pays off, or empty.
 	AccountID string
 	// OwnerID is a member's id or Shared.
 	OwnerID string
@@ -352,7 +361,9 @@ type Choices struct {
 	// Members, Accounts and Categories are by name. Accounts are those that can hold money for
 	// goals; Categories are for spending, a subcategory named with its parent.
 	Members, Accounts, Categories []Choice
-	Fields                        []customfields.Def
+	// Debts are the debts that a goal about money can pay off, by name. No other goal does.
+	Debts  []Choice
+	Fields []customfields.Def
 	// Ideas fill in a new goal.
 	Ideas []Idea
 }
@@ -485,28 +496,6 @@ type Ordered struct {
 	Was     time.Time
 }
 
-// RoundUpRule says what is rounded up, and for which goal.
-type RoundUpRule struct {
-	On     bool
-	GoalID string
-	// AccountIDs are the accounts whose purchases count; none means all.
-	AccountIDs []string
-}
-
-// RoundUps is the rule and what it brought together.
-//
-// Each purchase counts once, up to the next whole unit of its currency; one that is already whole
-// adds nothing. Transfers, refunds and purchases that were fully refunded do not count, and nothing
-// dated after today does.
-type RoundUps struct {
-	Rule RoundUpRule
-	// Amount is what is waiting, from the day Since on, both it and today included.
-	Amount kernel.Total
-	Since  time.Time
-	// Goals are the active ones in their order, Accounts those that are in use, by name.
-	Goals, Accounts []Choice
-}
-
 // The problems commands report.
 const (
 	// ProblemName means that the name is empty.
@@ -543,6 +532,17 @@ const (
 	ProblemEmpty = "goals.problem.empty"
 	// ProblemAccount means that the account cannot hold money for goals. The argument is its name.
 	ProblemAccount = "goals.problem.account"
+	// ProblemNoDebt means that the account is no debt. The argument is its name.
+	ProblemNoDebt = "goals.problem.noDebt"
+	// ProblemDebtTaken means that another goal pays the debt off. The arguments are the names of the debt
+	// and of that goal.
+	ProblemDebtTaken = "goals.problem.debtTaken"
+	// ProblemPaysDebt means that the goal pays off a debt, so nothing is set aside for it. The arguments
+	// are the names of the goal and of the debt.
+	ProblemPaysDebt = "goals.problem.paysDebt"
+	// ProblemFreeFirst means that money is set aside for the goal, which has to be taken out before it can
+	// pay off a debt. The argument is the name of the goal.
+	ProblemFreeFirst = "goals.problem.freeFirst"
 	// ProblemSame means that the money would come from the account it goes to.
 	ProblemSame = "goals.problem.same"
 	// ProblemTooMuch means that an account does not hold that much beyond what is set aside there.

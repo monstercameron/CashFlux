@@ -224,7 +224,7 @@ func TestMissingRates(t *testing.T) {
 	abroad := aim("abroad", 0, march(30))
 	abroad.TargetAmount, abroad.CurrentAmount = in("CHF", 5000), in("CHF", 0)
 	h.Goals = []domain.Goal{abroad}
-	if part, err := h.Asked(); err != nil || !reflect.DeepEqual(part, Part{Unrated: []string{"CHF"}}) {
+	if part, err := h.Asked(Owed{}); err != nil || !reflect.DeepEqual(part, Part{Unrated: []string{"CHF"}}) {
 		t.Errorf("%+v, %v", part, err)
 	}
 }

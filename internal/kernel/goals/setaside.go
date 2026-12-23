@@ -71,6 +71,9 @@ func (s service) Locate(ctx context.Context, where Locate) (kernel.Receipt, erro
 		if err != nil || moved(goal, where.ID) {
 			return err
 		}
+		if err := saves(tx, goal); err != nil {
+			return err
+		}
 		if err := usable(where.ID, goal, where.Amount, inPlace(goal, "").Currency); err != nil {
 			return err
 		}
@@ -120,6 +123,9 @@ func setAside(tx *kernel.Tx, aside SetAside, roundUp bool) (before, after domain
 	}
 	if aside.ID != "" && slices.ContainsFunc(goal.Contributions, func(c domain.GoalContribution) bool { return c.ID == aside.ID }) {
 		return goal, goal, rates, nil
+	}
+	if err := saves(tx, goal); err != nil {
+		return before, after, rates, err
 	}
 	after, err = addAside(tx, goal, aside, roundUp, rates)
 	if err != nil {

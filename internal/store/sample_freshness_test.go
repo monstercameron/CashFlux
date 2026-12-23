@@ -187,9 +187,14 @@ func TestGoalsDoNotClaimMoreThanTheirAccountHolds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("balances: %v", err)
 	}
+	debts := map[string]bool{}
+	for _, a := range ds.Accounts {
+		debts[a.ID] = a.Class == domain.ClassLiability
+	}
 	claimed := map[string]int64{}
 	for _, g := range ds.Goals {
-		if g.AccountID == "" {
+		// What was paid off a debt is no money that is anywhere.
+		if g.AccountID == "" || debts[g.AccountID] {
 			continue
 		}
 		claimed[g.AccountID] += g.CurrentAmount.Amount

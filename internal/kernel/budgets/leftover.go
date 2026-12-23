@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -127,10 +128,8 @@ func (s service) leftover(r kernel.Reader, memberID string) (Leftover, earmarkin
 	for _, b := range budgets {
 		out.Budgets = append(out.Budgets, LeftoverBudget{ID: b.ID, Name: b.Name, Excluded: excluded(b, method)})
 	}
-	for _, goal := range allGoals {
-		if goals.AcceptsMoney(goal) {
-			out.Goals = append(out.Goals, Choice{ID: goal.ID, Name: goal.Name})
-		}
+	if out.Goals, err = goalChoices(r, allGoals); err != nil {
+		return fail(err)
 	}
 	handled, err := handledMonth(r, memberID)
 	if err != nil || !rule.Enabled || in.pooled || handled == in.day.Format("2006-01") {
@@ -195,6 +194,31 @@ func leftoverProblem(err error) error {
 	return err
 }
 
+// takesMoney returns which goals money can be set aside for. One that pays off a debt is none of them: it
+// grows when the debt is paid.
+func takesMoney(r kernel.Reader) (func(domain.Goal) bool, error) {
+	accounts, err := kernel.List(r, kernel.Accounts)
+	return func(goal domain.Goal) bool {
+		_, pays := goalplan.DebtOf(goal, accounts)
+		return goals.AcceptsMoney(goal) && !pays
+	}, err
+}
+
+// goalChoices are the goals that what is left can be set aside for.
+func goalChoices(r kernel.Reader, all []domain.Goal) ([]Choice, error) {
+	takes, err := takesMoney(r)
+	if err != nil {
+		return nil, err
+	}
+	var out []Choice
+	for _, goal := range all {
+		if takes(goal) {
+			out = append(out, Choice{ID: goal.ID, Name: goal.Name})
+		}
+	}
+	return out, nil
+}
+
 // leftoverRoom returns how much can still be set aside for a goal, in the base currency. It is
 // nothing when the goal cannot take money.
 func leftoverRoom(r kernel.Reader, in calendar, goalID string, all []domain.Goal) (earmarking, money.Money, error) {
@@ -206,6 +230,9 @@ func leftoverRoom(r kernel.Reader, in calendar, goalID string, all []domain.Goal
 	accounts, err := kernel.List(r, kernel.Accounts)
 	if err != nil {
 		return earmarking{}, none, err
+	}
+	if _, pays := goalplan.DebtOf(all[i], accounts); pays {
+		return earmarking{}, none, nil
 	}
 	account, err := goals.EarmarkAccount(all[i], accounts)
 	if errors.Is(err, goals.ErrNoAccount) {
@@ -255,7 +282,11 @@ func (s service) SetLeftoverRule(ctx context.Context, rule LeftoverRule) (kernel
 			if err != nil {
 				return err
 			}
-			if !found || !goals.AcceptsMoney(goal) {
+			takes, err := takesMoney(tx)
+			if err != nil {
+				return err
+			}
+			if !found || !takes(goal) {
 				problems.Add("goal", ProblemGoal)
 			}
 		}

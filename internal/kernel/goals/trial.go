@@ -58,7 +58,7 @@ func (in look) stop(g goalplan.Goal, amount int64) (Stop, error) {
 		out.Ends, err = in.finishes(slices.DeleteFunc(slices.Clone(in.Goals), func(o goalplan.Goal) bool { return o.ID == g.ID }))
 		return out, err
 	}
-	goal := g.Goal
+	goal, _ := in.saved(g.ID)
 	goal.MonthlyContribution = out.Monthly
 	after, err := in.with(goal)
 	if err != nil {

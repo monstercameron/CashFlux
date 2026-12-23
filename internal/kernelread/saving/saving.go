@@ -21,6 +21,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/safespend"
 	"github.com/monstercameron/CashFlux/internal/waiting"
 )
 
@@ -35,7 +36,8 @@ type Book struct {
 	All []domain.Goal
 	// decided are transfers that somebody decided on and still has to make.
 	decided []domain.Earmark
-	// Goals are the ones about money, worked out, in the same order.
+	// Goals are the ones about money, worked out, in the same order. One that pays off a debt has what was
+	// paid off, and nothing set aside; see safespend.Household.Saving. All has it as it is saved.
 	Goals []goalplan.Goal
 	// Month is the usual month, and Left what is left in it. Left is nil without a usual month, and
 	// can be below zero.
@@ -46,6 +48,9 @@ type Book struct {
 	// balances are those of today, and leaving is what goes out of each account by the end of the month.
 	balances, leaving map[string]money.Money
 	free              map[string]Account
+	// owed are the bills until the end of the month, and asks are the debts that goals look like.
+	owed safespend.Owed
+	asks map[string]domain.Account
 }
 
 // Account is an account that can hold money for goals.
@@ -102,14 +107,27 @@ func (b *Book) work(links []domain.TxnLink) error {
 	if b.balances, err = ledger.BalancesThrough(b.Accounts, b.Transactions, b.Today); err != nil {
 		return err
 	}
+	bills := safespend.Household{Accounts: b.Accounts, Recurring: b.Items, Settled: b.Settled, Rest: b.Rest, Today: b.Today}
+	if b.owed, err = bills.Owed(); err != nil {
+		return err
+	}
 	return b.goals()
+}
+
+// saves works out goals about money in this household.
+func (b Book) saves(goals []domain.Goal) ([]goalplan.Goal, error) {
+	return safespend.Household{Accounts: b.Accounts, Transactions: b.Transactions, Goals: goals, Earmarks: b.decided,
+		Rates: b.Rates, Today: b.Today, Balances: b.balances}.Saving(b.owed)
 }
 
 // goals works out what depends on the goals.
 func (b *Book) goals() error {
 	b.All = goalplan.Ordered(b.All)
 	var err error
-	if b.Goals, err = goalplan.All(b.All, b.Rates, b.Today); err != nil {
+	if b.Goals, err = b.saves(b.All); err != nil {
+		return err
+	}
+	if err := b.questions(); err != nil {
 		return err
 	}
 	b.free = map[string]Account{}

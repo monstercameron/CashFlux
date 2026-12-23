@@ -1,5 +1,5 @@
 to spend until 2026-03-31: fine
-  cash 4664736 USD, late 5000 USD (1), bills 0 USD (0), aside 750000 USD, goals 443687 USD, planned 0 USD, left 3466049 USD, loose 1550000 USD
+  cash 4664736 USD, late 5000 USD (1), bills 0 USD (0), aside 750000 USD, goals 351943 USD, planned 0 USD, left 3557793 USD, loose 1550000 USD
 needs
   billLate, level 0: "Gym membership" 5000 USD 2026-03-03, 0 days, 0
   over, level 0: "Entertainment" 7700 USD -, 3 days, 0

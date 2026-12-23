@@ -3,6 +3,7 @@
 package safespend
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"time"
@@ -150,15 +151,21 @@ func (h Household) Aside(cash []Holding) Part {
 func aside(balance, reserved int64) int64 { return min(max(balance, 0), max(reserved, 0)) }
 
 // Asked returns what goals still ask for this month, after what was set aside for them since it began.
-func (h Household) Asked() (Part, error) {
+// owed is that of all accounts.
+func (h Household) Asked(owed Owed) (Part, error) {
+	plans, err := h.Saving(owed)
+	if err != nil {
+		return Part{}, err
+	}
+	return h.Ask(plans), nil
+}
+
+// Ask is Asked for goals that Saving has worked out.
+func (h Household) Ask(plans []goalplan.Goal) Part {
 	var out Part
-	for _, goal := range h.Goals {
-		if !goal.IsFinancial() || !goal.TargetAmount.IsPositive() || h.Asks != nil && !h.Asks(goal) {
+	for _, plan := range plans {
+		if !plan.TargetAmount.IsPositive() || h.Asks != nil && !h.Asks(plan.Goal) {
 			continue
-		}
-		plan, err := goalplan.Of(goal, h.Rates, h.Today)
-		if err != nil {
-			return Part{}, fmt.Errorf("safespend: what goal %s asks for: %w", goal.ID, err)
 		}
 		switch {
 		case plan.Needs.IsPositive():
@@ -168,7 +175,7 @@ func (h Household) Asked() (Part, error) {
 		}
 	}
 	out.Unrated = sorted(out.Unrated)
-	return out, nil
+	return out
 }
 
 func sorted(codes []string) []string { return slices.Compact(slices.Sorted(slices.Values(codes))) }
@@ -212,14 +219,7 @@ func paidInto(place string, shared []domain.Earmark, owed Owed) (money.Money, er
 		}
 	}
 	for _, bill := range owed.All() {
-		pays := bill.TransferAccountID
-		if pays == "" {
-			pays = bill.AnchorAccountID
-		}
-		if pays == "" {
-			pays = bill.AccountID
-		}
-		if pays != place || bill.Amount.Currency != total.Currency {
+		if pays(bill) != place || bill.Amount.Currency != total.Currency {
 			continue
 		}
 		var err error
@@ -228,6 +228,11 @@ func paidInto(place string, shared []domain.Earmark, owed Owed) (money.Money, er
 		}
 	}
 	return total, nil
+}
+
+// pays is the account of the debt that a bill pays off, or that of the bill.
+func pays(bill bills.Bill) string {
+	return cmp.Or(bill.TransferAccountID, bill.AnchorAccountID, bill.AccountID)
 }
 
 // Answer says what is left to spend, and why.
@@ -250,7 +255,7 @@ func (h Household) Answer() (out Answer, err error) {
 	if err != nil {
 		return Answer{}, err
 	}
-	asked, err := h.Asked()
+	asked, err := h.Asked(owed)
 	if err != nil {
 		return Answer{}, err
 	}

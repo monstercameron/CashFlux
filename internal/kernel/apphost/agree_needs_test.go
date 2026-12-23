@@ -3,8 +3,11 @@
 package apphost
 
 import (
+	"slices"
 	"testing"
+	"time"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel/allocation"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/kernel/goals"
@@ -23,8 +26,21 @@ func TestAllPagesAskTheSameForTheGoals(t *testing.T) {
 		"goal-baby":        76000,  // 3,800.00 in 5 months
 		"goal-emergency":   70000,  // 7,700.00 in 11 months
 		"goal-house":       190184, // 7,500.00 now and this much in each of 35 months make 80,000.04, a cent less 79,999.68
-		"goal-studentloan": 45074,  // 18,480.00 in 41 months, rounded up
-		"goal-car":         62429,  // 26,220.00 in 42 months, rounded up
+		"goal-studentloan": 45854,  // the 18,800.00 owed when March began, in 41 months, rounded up
+		"goal-car":         63905,  // 26,840.00 in 42 months, rounded up
+	}
+	// What was owed when March began, and what was paid since, from the entries of the loans.
+	paid, march := int64(0), time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC)
+	for id, owed := range map[string]int64{"acct-studentloan": 1880000, "acct-carloan-marcus": 2684000} {
+		i := slices.IndexFunc(e.Accounts, func(a domain.Account) bool { return a.ID == id })
+		began, now := -e.balance(e.Accounts[i], march, nil), -e.balance(e.Accounts[i], e.tomorrow, nil)
+		if began != owed {
+			t.Errorf("%s: %d was owed when March began, want %d", id, began, owed)
+		}
+		paid += began - now
+	}
+	if paid != 32000+62000 {
+		t.Errorf("%d was paid on the loans in March, want 320.00 and 620.00", paid)
 	}
 	page, err := goals.New(e.Kernel).Page(t.Context(), goals.View{})
 	if err != nil {
@@ -72,16 +88,16 @@ func TestAllPagesAskTheSameForTheGoals(t *testing.T) {
 		t.Errorf("Planning: the usual month is %+v, and the goals ask for %d", purchase.Pace, sum)
 	}
 
-	// Nothing was set aside in March yet, so Home still takes off all of it.
+	// Nothing was set aside in March yet, so Home still takes off all of it but what was paid on the loans.
 	home, err := dashboard.New(e.Kernel).Page(t.Context(), dashboard.View{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if home.Spendable.Goals.Amount.Amount != sum {
-		t.Errorf("Home takes off %v for goals, and they ask for %d", home.Spendable.Goals, sum)
+	if home.Spendable.Goals.Amount.Amount != sum-paid {
+		t.Errorf("Home takes off %v for goals, and they still ask for %d", home.Spendable.Goals, sum-paid)
 	}
 	// The house would ask for 2,071.43 without growth, the others for the same.
-	if flat := home.Spendable.GoalsFlat; flat == nil || flat.Amount != sum-190184+207143 {
+	if flat := home.Spendable.GoalsFlat; flat == nil || flat.Amount != sum-paid-190184+207143 {
 		t.Errorf("Home says %v without growth", flat)
 	}
 }

@@ -272,7 +272,8 @@ const (
 //
 // A debt is one when something is owed on it and its interest rate is known and above zero. An
 // account is one when it holds cash, savings or investments, is in use and not locked. A goal is
-// one when it is about money, not paused, finished or reached.
+// one when it is about money, not paused, finished or reached. A goal that pays off a debt is no place of
+// its own: the debt is, with or without an interest rate, and names the goal in Goals.
 type Place struct {
 	// ID is "account:" or "goal:" and RecordID, the id of the account or goal.
 	ID, RecordID, Name string
@@ -286,8 +287,10 @@ type Place struct {
 	// Lacks is what a debt still owes or a goal still needs, in the currency of the place. It counts
 	// what is set aside and what waits to be transferred. Nil for accounts.
 	Lacks *money.Money
+	// Goals are the active goals that pay off this debt, in the order of the household's goals.
+	Goals []Choice
 	// Monthly is a goal's part of a month, as Goals has it, and Day the last day it has. Nil and
-	// zero without a day.
+	// zero without a day. A debt has those of the first of Goals.
 	Monthly *money.Money
 	Day     time.Time
 	// InPlan says that the place serves the step that Fix my finances stands on, and that this is why
@@ -365,7 +368,8 @@ const (
 	ByAccess Criterion = "access"
 	// ByDebt gives a debt 100 points and everything else none.
 	ByDebt Criterion = "debt"
-	// ByGoal gives a goal the percentage it has reached, rounded down, and everything else none.
+	// ByGoal gives a goal the percentage it has reached, rounded down, a debt that of the first of its
+	// Goals, and everything else none.
 	ByGoal Criterion = "goal"
 )
 
@@ -385,6 +389,8 @@ type LeftOut struct {
 	// Until is the last day it is locked, Currency what has no exchange rate.
 	Until    time.Time
 	Currency string
+	// DebtID and Debt are the account and the name of the debt, for MaybeDebt.
+	DebtID, Debt string
 }
 
 // Why is the reason a place is left out. The first that applies is given.
@@ -397,6 +403,10 @@ const (
 	Locked       Why = "locked"
 	NoInterest   Why = "noInterest" // a debt whose interest rate nobody entered
 	InterestFree Why = "interestFree"
+	// MaybeDebt is a goal that looks like a debt, while nobody has said whether it is there to pay that
+	// off. The debt can have the money, and the goal cannot, so it never goes to both. The page asks, and
+	// goals.API.AnswerDebt keeps the answer.
+	MaybeDebt Why = "maybeDebt"
 )
 
 // Waiting is a transfer somebody still has to make.

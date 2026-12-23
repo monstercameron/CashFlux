@@ -35,7 +35,15 @@ var goalsKernelKeys = Catalog{
 	// %s = name of the household's own field.
 	"goals.problem.custom": "“%s” is not filled in correctly.",
 	// %s = name of the goal.
-	"goals.problem.bill":         "“%s” saves for a bill. Change it on the bill.",
+	"goals.problem.bill": "“%s” saves for a bill. Change it on the bill.",
+	// %s = name of the account.
+	"goals.problem.noDebt": "“%s” is not a debt. Choose a loan, a card or another debt.",
+	// %[1]s = name of the debt, %[2]s = name of the goal that pays it off.
+	"goals.problem.debtTaken": "The goal “%[2]s” pays off “%[1]s” already.",
+	// %[1]s = name of the goal, %[2]s = name of the debt.
+	"goals.problem.paysDebt": "“%[1]s” grows when you pay “%[2]s”, so nothing is set aside for it.",
+	// %s = name of the goal.
+	"goals.problem.freeFirst":    "Money is set aside for “%s”. Take it out first, then the goal can pay off a debt.",
 	"goals.problem.roundUpGoal":  "Choose a goal that you are saving for now.",
 	"goals.problem.roundUpTwice": "Settings already moves round-ups every month. Turn that off first.",
 

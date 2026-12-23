@@ -19,7 +19,6 @@ var divides = map[string]string{
 	"budgetview.SavingsAccounts": "how many months an amount a month takes",
 	"goalview.healthFromRows":    "what is left in a month, in equal shares",
 	"smartengine.g18Feasibility": "what is left in a month, in equal shares",
-	"kernel/allocation.goal":     "how much of the target is there, in percent",
 	"kernel/goals.expected":      "how much of the time has passed, in percent",
 	"screens.goalTrajectoryNode": "where a mark stands in a picture",
 	"screens.reportController":   "how long a bar is",

@@ -222,7 +222,7 @@ func TestToSpendDoesNotFit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.All[0].TargetDate, b.All[1].TargetDate = day(3, 31), day(3, 31)
+	b.Goals[0].Needs, b.Goals[1].Needs = usd(math.MaxInt64), usd(math.MaxInt64)
 	if _, err := b.ToSpend(saving.View{}); err == nil {
 		t.Error("a sum that does not fit is told as if it did")
 	}

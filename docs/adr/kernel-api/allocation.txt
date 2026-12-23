@@ -25,6 +25,7 @@ const Goal
 const InterestFree
 const Investment
 const Locked
+const MaybeDebt
 const MixBalanced
 const MixDebt
 const MixGoals
@@ -145,6 +146,8 @@ WhyWhy
 // Until is the last day it is locked, Currency what has no exchange rate.
 Untiltime.Time
 Currencystring
+// DebtID and Debt are the account and the name of the debt, for MaybeDebt.
+DebtID, Debtstring
 }
 type Line struct {
 ByCriterion
@@ -216,8 +219,10 @@ Highestbool
 // Lacks is what a debt still owes or a goal still needs, in the currency of the place. It counts
 // what is set aside and what waits to be transferred. Nil for accounts.
 Lacks*money.Money
+// Goals are the active goals that pay off this debt, in the order of the household's goals.
+Goals[]Choice
 // Monthly is a goal's part of a month, as Goals has it, and Day the last day it has. Nil and
-// zero without a day.
+// zero without a day. A debt has those of the first of Goals.
 Monthly*money.Money
 Daytime.Time
 // InPlan says that the place serves the step that Fix my finances stands on, and that this is why

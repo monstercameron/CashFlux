@@ -198,9 +198,21 @@ func links(tx *kernel.Tx, problems *kernel.Problems, goal *domain.Goal, before d
 		if err != nil {
 			return err
 		}
-		if !goalplan.Holds(account) {
+		switch {
+		case account.IsLiability() && goal.IsFinancial():
+			if err := collect(problems, "account", untaken(tx, account, goal.ID)); err != nil {
+				return err
+			}
+			if holdsAside(before) {
+				problems.Add("account", ProblemFreeFirst, goal.Name)
+			}
+		case !goalplan.Holds(account):
 			problems.Add("account", ProblemAccount, account.Name)
 		}
+	}
+	var err error
+	if *goal, err = leaves(tx, *goal, before); err != nil {
+		return err
 	}
 	goal.OwnerID, goal.Scope = d.OwnerID, domain.ScopeIndividual
 	if d.OwnerID == "" || d.OwnerID == Shared {

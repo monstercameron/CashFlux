@@ -306,9 +306,12 @@ func TestWhatIsLeftOutAndWhy(t *testing.T) {
 	p := h.plan(t, Ask{})
 	same(t, "places", order(p), []string{"account:checking"})
 	want := []LeftOut{
-		{"account:cd", "cd", "The cd", Cash, Locked, on(8, 31), ""}, {"account:free", "free", "The free", Debt, InterestFree, time.Time{}, ""},
-		{"goal:mixed", "mixed", "The mixed", Goal, NoRate, time.Time{}, "JPY"}, {"account:never", "never", "The never", Debt, NoInterest, time.Time{}, ""},
-		{"account:tokyo", "tokyo", "The tokyo", Cash, NoRate, time.Time{}, "JPY"}, {"goal:yen", "yen", "The yen", Goal, NoRate, time.Time{}, "JPY"}}
+		{ID: "account:cd", RecordID: "cd", Name: "The cd", Kind: Cash, Why: Locked, Until: on(8, 31)},
+		{ID: "account:free", RecordID: "free", Name: "The free", Kind: Debt, Why: InterestFree},
+		{ID: "goal:mixed", RecordID: "mixed", Name: "The mixed", Kind: Goal, Why: NoRate, Currency: "JPY"},
+		{ID: "account:never", RecordID: "never", Name: "The never", Kind: Debt, Why: NoInterest},
+		{ID: "account:tokyo", RecordID: "tokyo", Name: "The tokyo", Kind: Cash, Why: NoRate, Currency: "JPY"},
+		{ID: "goal:yen", RecordID: "yen", Name: "The yen", Kind: Goal, Why: NoRate, Currency: "JPY"}}
 	same(t, "left out", p.LeftOut, want)
 	same(t, "currencies", p.Opening.Missing, []string{"JPY"})
 

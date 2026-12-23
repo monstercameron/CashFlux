@@ -5,6 +5,7 @@ package goals
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
@@ -13,6 +14,36 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/roundups"
 )
+
+// RoundUp is what rounding up brought together for a goal.
+type RoundUp struct {
+	GoalID, Goal string
+	Amount       money.Money
+	// Included reports that it is in the plan.
+	Included bool
+}
+
+// RoundUpRule says what is rounded up, and for which goal.
+type RoundUpRule struct {
+	On     bool
+	GoalID string
+	// AccountIDs are the accounts whose purchases count; none means all.
+	AccountIDs []string
+}
+
+// RoundUps is the rule and what it brought together.
+//
+// Each purchase counts once, up to the next whole unit of its currency; one that is already whole
+// adds nothing. Transfers, refunds and purchases that were fully refunded do not count, and nothing
+// dated after today does.
+type RoundUps struct {
+	Rule RoundUpRule
+	// Amount is what is waiting, from the day Since on, both it and today included.
+	Amount kernel.Total
+	Since  time.Time
+	// Goals are the active ones in their order, Accounts those that are in use, by name.
+	Goals, Accounts []Choice
+}
 
 type storedRule struct{ roundups.Rule }
 
@@ -74,7 +105,7 @@ func (s service) RoundUps(ctx context.Context) (RoundUps, error) {
 			return out, err
 		}
 		for _, g := range in.Goals {
-			if g.Active() {
+			if _, pays := in.Debt(g.Goal); g.Active() && !pays {
 				out.Goals = append(out.Goals, Choice{ID: g.ID, Name: g.Name})
 			}
 		}
@@ -127,7 +158,11 @@ func collects(tx *kernel.Tx, rule RoundUpRule) error {
 		if err != nil {
 			return err
 		}
-		active = g.Active()
+		_, pays, err := debtOf(tx, goal)
+		if err != nil {
+			return err
+		}
+		active = g.Active() && !pays
 	}
 	if !active {
 		problems.Add("goal", ProblemRoundUpGoal)
@@ -159,7 +194,8 @@ func (in look) roundUpFor(k today) (rule storedRule, amount *money.Money, ofToda
 	if rule, err = readRule(in.r); err != nil || !rule.Enabled {
 		return rule, nil, nil, err
 	}
-	if g, ok := in.Goal(rule.TargetGoalID); !ok || !g.Active() {
+	g, ok := in.Goal(rule.TargetGoalID)
+	if _, pays := in.Debt(g.Goal); !ok || !g.Active() || pays {
 		return rule, nil, nil, nil
 	}
 	total, ofToday, err := rule.waiting(in.r, k)

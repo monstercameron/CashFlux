@@ -99,7 +99,12 @@ func TestChangingHowAGoalIsMeasured(t *testing.T) {
 	edit = form("trip")
 	edit.Currency, edit.AccountID, edit.Custom = "EUR", "card", map[string]any{"rank": "high"}
 	_, err = area.Edit(t.Context(), edit)
-	refused(t, err, "currency "+ProblemCurrency, "target "+ProblemTarget, "account "+ProblemAccount, "custom.rank "+ProblemCustom)
+	refused(t, err, "currency "+ProblemCurrency, "target "+ProblemTarget, "account "+ProblemFreeFirst, "custom.rank "+ProblemCustom)
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "cabin", Name: "Cabin", Class: domain.ClassAsset, Type: domain.TypeProperty, Currency: "USD", OpeningBalance: usd(5)})
+	edit = form("trip")
+	edit.AccountID = "cabin"
+	_, err = area.Edit(t.Context(), edit)
+	refused(t, err, "account "+ProblemAccount)
 	edit = form("empty")
 	edit.Measure, edit.Count, edit.Rhythm = Checks, ptr(12), Monthly
 	_, err = area.Edit(t.Context(), edit)

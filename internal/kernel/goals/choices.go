@@ -37,6 +37,7 @@ func (s service) Choices(ctx context.Context) (Choices, error) {
 		for _, a := range in.Holders() {
 			out.Accounts = append(out.Accounts, Choice{ID: a.ID, Name: a.Name})
 		}
+		out.Debts = in.payable()
 		categories, err := kernel.List(in.r, kernel.Categories)
 		if err != nil {
 			return out, err

@@ -270,6 +270,11 @@ type Row struct {
 	Done, Count int
 	// Missing are the currencies without a rate, sorted.
 	Missing []string
+	// Pays is the debt it pays off. Have is then what was paid off since it began, worked out from the
+	// debt, and it never lacks more than what is owed. Asks is the debt it looks like, while nobody has
+	// said whether it pays that one off; API.AnswerDebt answers it. Until then Allocate gives the money to
+	// the debt. One of them is nil, both for most goals.
+	Pays, Asks *Debt
 }
 
 // Goal is one goal with everything its drawer shows.
@@ -384,8 +389,13 @@ const (
 	// deleted or changed.
 	EntrySpent EntryKind = "spent"
 	EntryBack  EntryKind = "back"
-	// EntryBefore is what older versions wrote down as saved.
+	// EntryBefore is what older versions wrote down as saved, and for a goal that pays off a debt what was
+	// paid before it began.
 	EntryBefore EntryKind = "before"
+	// EntryPaid is a payment to the debt that the goal pays off, and EntryOwed what was added to that debt,
+	// as interest is.
+	EntryPaid EntryKind = "paid"
+	EntryOwed EntryKind = "owed"
 )
 
 // Entry is an amount that was set aside or left a goal.

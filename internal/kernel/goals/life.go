@@ -108,14 +108,12 @@ func (s service) Finish(ctx context.Context, goalID string) (Freed, error) {
 		if out.Amount, err = freed(tx, goal); err != nil {
 			return goal, err
 		}
-		for _, a := range goal.Allocations {
-			if a.Amount.IsPositive() {
-				goal = goal.RecordMove(domain.GoalMove{Kind: domain.GoalMoveOut, Day: tx.Today(), AccountID: a.AccountID, Amount: a.Amount})
-			}
-		}
-		goal.Allocations = nil
+		goal = release(goal, tx)
 		if goal.Archived {
 			return goal, nil // older versions put goals away and kept their money (#592)
+		}
+		if goal, err = keepsPaid(tx, goal); err != nil {
+			return goal, err
 		}
 		goal = goal.StopWaiting(tx.Today())
 		goal.Archived, goal.FinishedOn = true, tx.Today()

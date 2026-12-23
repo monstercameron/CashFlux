@@ -62,10 +62,14 @@ func (in look) detail(goal domain.Goal) (Goal, error) {
 		return out, err
 	}
 	in.where(goal, &out)
-	out.Entries = in.entries(goal)
 	g, _ := in.Goal(goal.ID)
-	if out.Holders, err = in.holders(g); err != nil {
-		return out, err
+	if out.Pays == nil {
+		out.Entries = in.entries(goal)
+		if out.Holders, err = in.holders(g); err != nil {
+			return out, err
+		}
+	} else {
+		out.Entries = in.payments(g.Goal)
 	}
 	if !g.Known() {
 		return out, nil
@@ -121,6 +125,9 @@ func (in look) steps(goal domain.Goal, out *Goal) {
 
 // where lists the places the money of a goal is in.
 func (in look) where(goal domain.Goal, out *Goal) {
+	if g, _ := in.Goal(goal.ID); out.Pays != nil {
+		goal.CurrentAmount = g.Goal.CurrentAmount
+	}
 	for _, a := range goal.Allocations {
 		if a.Amount.IsPositive() {
 			out.Places = append(out.Places, Held{AccountID: a.AccountID, Account: in.accountName(a.AccountID), Amount: a.Amount})

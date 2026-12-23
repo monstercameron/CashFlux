@@ -83,10 +83,7 @@ func (b Book) ToSpend(view View) (ToSpend, error) {
 	if out.Owed, err = h.Owed(); err != nil {
 		return out, err
 	}
-	asked, err := h.Asked()
-	if err != nil {
-		return out, err
-	}
+	asked := h.Ask(b.Goals)
 	planned, err := h.Planned(out.Owed)
 	if err != nil {
 		return out, err
@@ -115,15 +112,15 @@ func (b Book) ToSpend(view View) (ToSpend, error) {
 // flat is what the goals would ask for if none of them counted on growth, or nil when that is no more
 // than they ask for.
 func (b Book) flat(h safespend.Household, asked money.Money) (*money.Money, error) {
-	h.Goals = slices.Clone(h.Goals)
-	for i := range h.Goals {
-		h.Goals[i].ExpectedReturnBips = 0
+	still := slices.Clone(b.All)
+	for i := range still {
+		still[i].ExpectedReturnBips = 0
 	}
-	part, err := h.Asked()
+	plans, err := b.saves(still)
 	if err != nil {
 		return nil, err
 	}
-	total, err := b.sum(part)
+	total, err := b.sum(h.Ask(plans))
 	if err != nil || total.Amount.Amount <= asked.Amount {
 		return nil, err
 	}

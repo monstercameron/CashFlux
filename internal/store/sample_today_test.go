@@ -182,7 +182,9 @@ func TestTheGoalsOfTheSampleAgreeWithTheLedger(t *testing.T) {
 			if loan := loans[g.ID]; loan != "" && g.TargetAmount.Amount-g.CurrentAmount.Amount != -balances[loan].Amount {
 				t.Errorf("on %s: %s has %d to go, the loan is at %d", now.Format(time.DateOnly), g.Name, g.TargetAmount.Amount-g.CurrentAmount.Amount, balances[loan].Amount)
 			}
-			if g.AccountID != "" {
+			if loan := loans[g.ID]; loan != "" && g.AccountID != loan {
+				t.Errorf("%s does not name its loan, so the same payment could count twice (#734)", g.Name)
+			} else if g.AccountID != "" && loan == "" {
 				claimed[g.AccountID] += g.CurrentAmount.Amount
 			}
 		}

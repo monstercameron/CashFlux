@@ -70,6 +70,9 @@ func (b *book) places(from *Source, code, memberID string) ([]candidate, []LeftO
 		if !g.Active() || !sees(memberID, g.OwnerID) {
 			continue
 		}
+		if _, pays := b.Debt(g.Goal); pays {
+			continue // The debt is the place, and names the goal.
+		}
 		if err := add(b.goal(g, code)); err != nil {
 			return nil, nil, err
 		}
@@ -102,6 +105,10 @@ func (b *book) account(a domain.Account, code string) (c candidate, why LeftOut,
 		default:
 			c.Rate = &rate
 		}
+		b.goalsOf(a, &c)
+		if len(c.Goals) > 0 && (why.Why == NoInterest || why.Why == InterestFree) {
+			why = LeftOut{} // Somebody wants to pay it off, whatever it costs.
+		}
 		return c, why, true, nil
 	}
 	switch accountkind.OfType(a.Type) {
@@ -124,6 +131,23 @@ func (b *book) account(a domain.Account, code string) (c candidate, why LeftOut,
 	return c, why, true, nil
 }
 
+// goalsOf puts the active goals that pay off a debt with it: the one for which it is needed first says
+// what a month needs, and by what day.
+func (b *book) goalsOf(debt domain.Account, c *candidate) {
+	for _, g := range b.Goals {
+		if to, pays := b.Debt(g.Goal); !pays || to.ID != debt.ID || !g.Active() || !g.Known() {
+			continue
+		}
+		if len(c.Goals) == 0 {
+			c.percent = percentOf(g)
+			if !g.TargetDate.IsZero() {
+				c.Day, c.Monthly = dateutil.CalendarDayUTC(g.TargetDate), g.Part
+			}
+		}
+		c.Goals = append(c.Goals, Choice{ID: g.ID, Name: g.Name})
+	}
+}
+
 func (b *book) goal(g goalplan.Goal, code string) (candidate, LeftOut) {
 	c := candidate{code: g.TargetAmount.Currency, Place: Place{ID: "goal:" + g.ID, RecordID: g.ID, Name: g.Name, Kind: Goal, Does: SetAside}}
 	if !g.Known() {
@@ -134,10 +158,19 @@ func (b *book) goal(g goalplan.Goal, code string) (candidate, LeftOut) {
 	if !g.TargetDate.IsZero() {
 		c.Day, c.Monthly = dateutil.CalendarDayUTC(g.TargetDate), g.Part
 	}
-	if percent, err := money.MulDiv(max(g.Have.Amount, 0), 100, g.TargetAmount.Amount, money.RoundTowardZero); err == nil {
-		c.percent = int(min(percent, 100))
+	c.percent = percentOf(g)
+	if debt, looks := b.AsksFor(g.Goal); looks {
+		return c, LeftOut{Why: MaybeDebt, DebtID: debt.ID, Debt: debt.Name}
 	}
 	return c, b.rated(c.code, code)
+}
+
+func percentOf(g goalplan.Goal) int {
+	percent, err := money.MulDiv(max(g.Have.Amount, 0), 100, g.TargetAmount.Amount, money.RoundTowardZero)
+	if err != nil {
+		return 0
+	}
+	return int(min(percent, 100))
 }
 
 // rated says when an amount in a currency cannot be given in another one.
@@ -152,12 +185,9 @@ func (b *book) rated(place, code string) LeftOut {
 
 // owed returns what is still owed on a debt when all waiting transfers to it are made.
 func (b *book) owed(a domain.Account) (money.Money, error) {
-	left, err := b.balances[a.ID].Mul(-a.InflowSign())
+	left, err := b.Owed(a)
 	if err != nil {
 		return left, err
-	}
-	if left.Currency == "" {
-		left.Currency = a.Currency
 	}
 	for _, e := range b.waiting {
 		if e.DestinationID != a.ID {

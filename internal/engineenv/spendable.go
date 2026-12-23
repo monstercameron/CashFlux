@@ -36,7 +36,7 @@ func spendableOf(household safespend.Household, balancesErr error) spendable {
 	if out.billsErr = err; err == nil {
 		out.bills, out.billsErr = household.Total("bills", safespend.AmountsOf(owed.All()))
 	}
-	asked, err := household.Asked()
+	asked, err := household.Asked(owed)
 	if out.goalsErr = err; err == nil {
 		out.goals, out.goalsErr = household.Total("goals", asked)
 	}
