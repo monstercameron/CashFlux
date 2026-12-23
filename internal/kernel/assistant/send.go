@@ -20,8 +20,10 @@ type prepared struct {
 	// at is the place of the message that waits for the answer, -1 without one.
 	at int
 	// helper is the id of the helper that asks, and empty when a person does.
-	helper       string
-	agreed       Share
+	helper string
+	agreed Share
+	// moved says that agreed was for another service.
+	moved        bool
 	share, least Share
 	service      Service
 	spending     spending
@@ -49,6 +51,7 @@ func (s service) prepare(b *books, c Connection, id string, share Share) (prepar
 	if out.share = share; share == Nothing {
 		out.share = more(out.agreed, Totals)
 	}
+	out.moved = out.kind != ForHelper && allowed(out.conversation, c.identity()) != out.agreed
 	of.kind, of.share = out.kind, out.share
 	return out, s.finish(b, c, of, &out)
 }
@@ -144,7 +147,7 @@ func (s service) Preview(ctx context.Context, id string, share Share) (Preview, 
 		if err != nil {
 			return Preview{}, err
 		}
-		if p.kind == ForHelper {
+		if p.kind != ForMessage {
 			s.running.show(id, c.identity())
 		}
 		return Preview{For: p.kind, Share: p.share, Least: p.least, Service: p.service, Sends: p.sends, Stays: p.stays,
@@ -188,7 +191,7 @@ func (s service) Send(ctx context.Context, sending Sending, words func(soFar str
 		if p.problem != nil {
 			return &kernel.InvalidError{Problems: []kernel.Problem{*p.problem}}
 		}
-		agreed := sending.Stamp == "" && sending.Share == p.agreed
+		agreed := sending.Stamp == "" && sending.Share == p.agreed && !p.moved
 		if !agreed && sending.Stamp != p.stamp {
 			return kernel.ErrConflict
 		}
@@ -231,7 +234,7 @@ func (s service) reserve(tx *kernel.Tx, c Connection, p prepared) error {
 	if err := settle(tx, conversation, conversation.Messages, stuck(tx)); err != nil {
 		return err
 	}
-	conversation.Share = string(p.share)
+	conversation.Share, conversation.Service = string(p.share), c.identity()
 	conversation.Messages[p.at].Request = &domain.AIRequest{Service: c.Name, Model: c.Model, At: tx.Now(), Items: storedItems(p.sends),
 		Open: true, AtMost: p.atMost, Priced: p.priced}
 	return kernel.Put(tx, kernel.Conversations, conversation)
@@ -286,7 +289,7 @@ func (s service) request(ctx context.Context, c Connection, p prepared, messageI
 		if err != nil {
 			return err
 		}
-		back, err := withdrawn(b, p, Share(conversation.Share))
+		back, err := withdrawn(b, p, conversation, c.identity())
 		if err != nil {
 			return err
 		}

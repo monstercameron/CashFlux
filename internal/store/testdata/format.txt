@@ -261,6 +261,7 @@
 2 conversations[].messages[].tokens int
 2 conversations[].model string
 2 conversations[].named bool
+3 conversations[].service string
 3 conversations[].share string
 3 conversations[].startedBy string
 2 conversations[].title string

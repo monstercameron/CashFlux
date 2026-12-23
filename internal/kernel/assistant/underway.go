@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
@@ -94,6 +95,36 @@ func (c Connection) identity() string {
 	return hex.EncodeToString(sum[:16])
 }
 
+// allowed is what a service may see of a conversation. What was agreed for another one, or without naming one,
+// does not count.
+func allowed(c domain.Conversation, service string) Share {
+	if service == "" || c.Service != service {
+		return Nothing
+	}
+	return Share(c.Share)
+}
+
+// moved reports whether a conversation was allowed for another service than the one of the settings.
+func moved(c domain.Conversation, service string) bool {
+	return service != "" && Share(c.Share) != Nothing && c.Service != service
+}
+
+// consent returns the service that may see share from now on. had is what was agreed for the service was.
+// The person agrees to the service that the last preview named, so nothing is added when the settings changed
+// since, and seen is false. Less is always allowed.
+func consent(seen bool, had, share Share, was, service string) (string, error) {
+	more := !covers(had, share)
+	switch {
+	case !seen && share != Nothing && (more || share == had):
+		return was, kernel.ErrConflict
+	case service == "" && more:
+		return "", nil // nobody could say who would get it
+	case service != "" && seen:
+		return service, nil
+	}
+	return was, nil
+}
+
 // switchedOff reports whether the service that was asked is not the one of the settings any more, or
 // whether nobody can tell.
 func (s service) switchedOff(ctx context.Context, asked Connection) bool {
@@ -101,15 +132,15 @@ func (s service) switchedOff(ctx context.Context, asked Connection) bool {
 	return err != nil || now.State == Off || now.State == NoService || now.Address != asked.Address
 }
 
-// withdrawn reports whether somebody took back what a request was allowed to send. It may have been on
-// another device, where the request was not stopped. share is what the conversation allows now.
-func withdrawn(b *books, p prepared, share Share) (bool, error) {
-	if p.helper == "" || !covers(share, p.share) {
-		return !covers(share, p.share), nil
+// withdrawn reports whether somebody took back what a request was allowed to send to a service. It may have
+// been on another device, where the request was not stopped. c is the conversation as it is now.
+func withdrawn(b *books, p prepared, c domain.Conversation, service string) (bool, error) {
+	if left := covers(allowed(c, service), p.share); p.helper == "" || !left {
+		return !left, nil
 	}
 	h, err := b.helper(p.helper)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return true, nil
 	}
-	return !h.on() || !covers(h.share, p.share), err
+	return !h.on() || !covers(h.share, p.share) || h.service != service, err
 }

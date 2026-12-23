@@ -255,8 +255,7 @@ func setHelper(tx *kernel.Tx, id string, change func(*smart.Helper)) error {
 	})
 }
 
-// allowHelper keeps what a helper may see, and for which service. The person agrees to the service that
-// the preview named, so nothing is added when the settings changed since. Less is always allowed.
+// allowHelper keeps what a helper may see, and for which service.
 func (s service) allowHelper(tx *kernel.Tx, id string, share Share, service string) error {
 	b, err := readBooks(tx, tx.Now())
 	if err != nil {
@@ -266,20 +265,17 @@ func (s service) allowHelper(tx *kernel.Tx, id string, share Share, service stri
 	if err != nil {
 		return err
 	}
-	more, seen := !covers(h.share, share), s.running.showed(id, service)
-	if !seen && (more || share == h.share) && share != Nothing {
-		return kernel.ErrConflict
+	if service, err = consent(s.running.showed(id, service), h.share, share, h.service, service); err != nil {
+		return err
 	}
 	return setHelper(tx, id, func(agreed *smart.Helper) {
 		if agreed.Share = string(share); !covers(share, h.least) {
 			agreed.Often = string(Never)
 		}
-		switch {
-		case service == "" && more:
-			agreed.Service = "" // nobody could say who would get it
-		case service != "" && seen && agreed.Service != service:
-			agreed.Service, agreed.Since = service, tx.Now().Unix()
+		if service != "" && agreed.Service != service {
+			agreed.Since = tx.Now().Unix()
 		}
+		agreed.Service = service
 	})
 }
 

@@ -13,6 +13,8 @@ import (
 type ConversationDetails struct {
 	// Share is what the AI service may see: "totals", "detail", or empty for nothing.
 	Share string `json:"share,omitempty"`
+	// Service stands for the AI service that may see it. The address cannot be read from it.
+	Service string `json:"service,omitempty"`
 	// StartedBy is the member who asked first.
 	StartedBy string `json:"startedBy,omitempty"`
 	// Helper is the kind of the helper that asked by itself, and empty when a person did.

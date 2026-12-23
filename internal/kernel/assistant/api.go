@@ -98,9 +98,10 @@ type API interface {
 	// Allow sets what the service may see of a conversation or a helper, and sends nothing. It does
 	// not switch a helper on: only SetHelper does. Going back to Nothing switches one off. After going
 	// from Detail to Totals, earlier answers that were made from payments are not sent again. A request
-	// that is under way with more than share ends, as when the person stops it. A helper is allowed
-	// for the service of the settings only: with another one it sends nothing until it is allowed
-	// again (Helper.Moved). ErrConflict says that the last Preview named another service.
+	// that is under way with more than share ends, as when the person stops it. Both are allowed
+	// for the service of the settings only: with another one nothing is sent until it is allowed
+	// again (Conversation.Moved, Helper.Moved). ErrConflict says that the last Preview named another
+	// service.
 	Allow(ctx context.Context, id string, share Share) (kernel.Receipt, error)
 	// Send asks the service, and is the only thing that does. The answer takes the place of the
 	// message it is for. words receives the answer so far, as it comes in. When ctx ends the
@@ -255,6 +256,9 @@ type Conversation struct {
 	Messages []Message
 	Share    Share
 	Service  Service
+	// Moved says that the settings name another service than the one that may see Share. It gets
+	// nothing until somebody agrees to it.
+	Moved bool
 	// CanEdit says that this member may rename and remove it.
 	CanEdit bool
 	Stamp   kernel.Stamp
@@ -343,8 +347,8 @@ type Asked struct {
 	kernel.Receipt
 	// Needs is what the service would have to see for an answer, Nothing when the device had one.
 	Needs Share
-	// Agreed is set when the conversation already allows that much and the service is Ready, so
-	// that Send can follow without asking the person again.
+	// Agreed is set when the conversation already allows that much for the service of the settings,
+	// and that is Ready, so that Send can follow without asking the person again.
 	Agreed bool
 }
 
@@ -417,7 +421,7 @@ type Sending struct {
 	// MessageID is the message that Needs the service. Sending again for one that has its answer
 	// returns that answer and asks nobody.
 	MessageID string
-	// Share is kept for the conversation, until it is changed.
+	// Share is kept for the conversation and this service, until it is changed.
 	Share Share
 	// Stamp is the one of the Preview. For a conversation that has Agreed it may be empty.
 	Stamp kernel.Stamp

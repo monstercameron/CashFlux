@@ -174,7 +174,7 @@ func (s service) Conversation(ctx context.Context, id string) (Conversation, err
 			return Conversation{}, err
 		}
 		out := Conversation{ID: stored.ID, Title: stored.Title, Helper: HelperKind(stored.Helper), Today: b.Today, Share: Share(stored.Share),
-			CanEdit: s.owns(stored), Stamp: titleStamp(stored)}
+			Moved: moved(stored, c.identity()), CanEdit: s.owns(stored), Stamp: titleStamp(stored)}
 		if out.Service, err = b.service(c); err != nil {
 			return out, err
 		}
@@ -330,7 +330,7 @@ func (s service) Ask(ctx context.Context, q Question) (Asked, error) {
 		if at+1 < len(conversation.Messages) {
 			out.Needs = Share(conversation.Messages[at+1].Needs)
 		}
-		out.Agreed = out.Needs != Nothing && covers(Share(conversation.Share), out.Needs) && service.State == Ready
+		out.Agreed = out.Needs != Nothing && covers(allowed(conversation, c.identity()), out.Needs) && service.State == Ready
 		return err
 	})
 	out.Receipt = receipt
@@ -491,6 +491,9 @@ func (s service) Allow(ctx context.Context, id string, share Share) (kernel.Rece
 			return err
 		}
 		if found {
+			if c.Service, err = consent(s.running.showed(id, service), Share(c.Share), share, c.Service, service); err != nil {
+				return err
+			}
 			c.Share = string(share)
 			return kernel.Put(tx, kernel.Conversations, c)
 		}
