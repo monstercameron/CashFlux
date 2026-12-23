@@ -669,6 +669,16 @@ func TestResetCredentialsClearsPasswordAndSessions(t *testing.T) {
 	if _, hash, ok, err := a.store.GetLocalUserByUsername("dana"); err == nil && ok && hash != "" {
 		t.Fatalf("ResetCredentials: password should be gone, got %q", hash)
 	}
+	if _, hash, ok, err := a.store.GetLocalRecoveryByUsername("dana"); err == nil && ok && hash != "" {
+		t.Fatalf("ResetCredentials: recovery code should be gone, got %q", hash)
+	}
+	code, _, err := a.MintActivationCodeForUser(id)
+	if err != nil {
+		t.Fatalf("MintActivationCodeForUser after ResetCredentials: %v", err)
+	}
+	if got, ok, err := a.store.ConsumePairingCode(code, time.Now().UTC()); err != nil || !ok || got != id {
+		t.Fatalf("ConsumePairingCode after ResetCredentials: got=%q ok=%v err=%v", got, ok, err)
+	}
 }
 
 // TestMintActivationCodeForUserBindsToThatAccount proves an invited person signs in
