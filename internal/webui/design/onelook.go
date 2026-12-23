@@ -5,8 +5,8 @@ package design
 import "github.com/monstercameron/GoWebFrameWerks/css"
 
 // foldSign is the one sign for something that opens: an angle that points right while it is closed and
-// down once it is open. closed is where it points from the start.
-const foldSign = `content: ""; flex: none; box-sizing: border-box; inline-size: 0.4375rem; block-size: 0.4375rem; margin-inline: var(--fw-space-2xs); border: solid var(--fw-muted); border-width: 0 var(--fw-border-width-strong) var(--fw-border-width-strong) 0; transform: rotate(-45deg)`
+// down once it is open. It stands before the words, as large as IconChevron beside a heading of 1rem.
+const foldSign = `content: ""; flex: none; box-sizing: border-box; inline-size: 0.5rem; block-size: 0.5rem; margin-inline: var(--fw-space-2xs); border: solid var(--fw-muted); border-width: 0 calc(1.5 * var(--fw-border-width)) calc(1.5 * var(--fw-border-width)) 0; transform: rotate(-45deg)`
 
 // oneLook gives the parts of Widgets that do the same thing the same look on every page.
 func oneLook() []css.GlobalRule {
@@ -17,7 +17,7 @@ func oneLook() []css.GlobalRule {
 	)
 	down := css.Decls("transform: rotate(45deg)")
 	turns := css.Media("(prefers-reduced-motion: no-preference)", css.Transition("transform var(--fw-duration-fast) var(--fw-ease)"))
-	return []css.GlobalRule{
+	return append(within(), []css.GlobalRule{
 		// One of a few: buttons joined in one frame. With little room they go on in the next line and
 		// fill it. The widget either lets them scroll out of sight or takes them apart
 		// (monstercameron/GoWebFrameWidgets#282).
@@ -29,7 +29,7 @@ func oneLook() []css.GlobalRule {
 		css.Global(css.LayerWhen, "details > summary", css.Decls("display: flex; align-items: center; gap: var(--fw-space-2xs)")),
 		css.Global(css.LayerWhen, "details > summary::before", css.Decls(foldSign), turns),
 		css.Global(css.LayerWhen, "details[open] > summary::before", down),
-		css.Global(css.LayerWhen, panel, css.Decls("display: grid; place-items: center; font-size: 0; transform: none")),
+		css.Global(css.LayerWhen, panel, css.Decls("display: grid; order: -1; place-items: center; font-size: 0; transform: none")),
 		css.Global(css.LayerWhen, panel+"::before", css.Decls(foldSign), turns),
 		css.Global(css.LayerWhen, `button[aria-expanded="true"] > [data-up]::before`, down),
 
@@ -44,5 +44,22 @@ func oneLook() []css.GlobalRule {
 		// at the start behind it. The widget centres it and lets it leave the card
 		// (monstercameron/GoWebFrameWidgets#279).
 		css.Global(css.LayerWhen, `span[style*="--c-mark:"]`, css.Decls("transform: translateX(calc(-1 * var(--c-mark)))")),
+		// Beside large text two of them do not fit on one line of a phone.
+		css.Global(css.LayerWhen, `span[style*="--c-mark:"] ~ span[style*="--c-mark:"]`, css.Container("(max-width: 15rem)", css.Decls("grid-row: 2"))),
+	}...)
+}
+
+// MenuParents are the entries of the menu that other pages belong to.
+var MenuParents = []string{"transactions", "settings"}
+
+// within marks an entry of the menu while one of the pages without an entry is shown that belong to it. The
+// menu says which in data-within: Widgets marks an entry only at its own address
+// (monstercameron/GoWebFrameWidgets#291). The page of notifications belongs to the bell.
+func within() []css.GlobalRule {
+	here := css.Decls("color: var(--fw-fg); font-weight: var(--fw-weight-semibold); border-inline-start-color: var(--fw-bar-accent); background: var(--fw-surface)")
+	out := []css.GlobalRule{css.Global(css.LayerWhen, `#notifications[aria-current="page"]`, css.Decls("background: var(--fw-surface); box-shadow: inset 0 calc(-1 * var(--fw-border-width-accent)) 0 var(--fw-bar-accent)"))}
+	for _, id := range MenuParents {
+		out = append(out, css.Global(css.LayerWhen, `[data-within="`+id+`"] [data-nav-item="`+id+`"]`, here))
 	}
+	return out
 }

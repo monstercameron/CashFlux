@@ -41,6 +41,9 @@ var groups = []struct {
 	}},
 }
 
+// parents says for the pages without an entry of their own which entry they belong to.
+var parents = map[string]string{"/duplicates": "transactions", "/plans": "settings", "/admin": "settings", "/setup": "settings"}
+
 // Copy is the wording of the shell.
 var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.brand":            "CashFlux",

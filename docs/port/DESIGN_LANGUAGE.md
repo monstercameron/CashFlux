@@ -167,11 +167,12 @@ Use what is in this table before looking for something else. The full list is in
 | Shares of a whole | `charts.ShareBar`; a pie only for two or three parts |
 | Change over time | `charts.Line` or `charts.Area`; `charts.Bar` for separate periods |
 | Facts about one thing | `widgets.Descriptions` |
-| Two to four views of the same data | `kit.Segmented`; `widgets.Tabs` when each has its own content |
+| Two to four views of the same data | `kit.Segmented`: the tasks as a list, a board or a calendar |
+| Two to four parts of a page, each with its own content | `design.Tabs`: the rules, and beside them the names of merchants |
 | On or off, at once | `kit.Switch`; `kit.Checkbox` inside a form |
 | An amount to enter | `design.AmountInput`; `kit.CurrencyField` outside a form |
 
-One of a few is a joined frame that wraps. What opens has an angle: right is closed, down is open. A legend is a dot with a word. `internal/webui/design/onelook.go` gives every page these looks.
+One of a few is a joined frame that wraps. What opens has one mark before its words, an angle: right is closed, down is open. It turns when that opens, and changes at once under reduced motion. A legend is a dot with a word. `internal/webui/design/onelook.go` gives every page these looks.
 
 One primary button on a page or drawer. The rest are secondary or ghost. Icon-only buttons have an accessible name and a tooltip.
 

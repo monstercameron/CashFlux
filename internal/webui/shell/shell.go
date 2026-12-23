@@ -90,7 +90,7 @@ func Frame(areas Areas) router.LayoutFunc {
 func railOf(ctx context.Context, mode *widgets.ModeToggle, own *design.Data[pages.List], look *design.Data[chosen], onPick func()) h.Node {
 	rc := router.From(ctx)
 	return widgets.NavRail(ctx, widgets.NavRailOpts{
-		Common: kit.Common{Attrs: []h.Item{design.SlidingMark(ctx, func(t *rx.Track) string { return rc.Location(t).Path })}},
+		Common: kit.Common{Attrs: []h.Item{h.BindAttr("data-within", func(t *rx.Track) string { return parents[rc.Location(t).Path] }), design.SlidingMark(ctx, func(t *rx.Track) string { return rc.Location(t).Path })}},
 		Label:  kit.Msg("web.nav"), GroupsFn: func(t *rx.Track) []widgets.NavGroup {
 			list, _ := own.Get(t)
 			c, _ := look.Get(t)
