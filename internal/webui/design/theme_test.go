@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/testkit"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -28,15 +29,20 @@ func TestButtonsOfAPanelGoBelowItsTitle(t *testing.T) {
 	mux.Handle("/t", func(ctx context.Context, _ *router.Context) h.Node {
 		return widgets.Panel(ctx, widgets.PanelOpts{
 			Title: kit.Lit("Each month"), HeadingLevel: 2, HeaderActions: []widgets.Action{{ID: "all", Label: kit.Lit("All bills")}},
-			Body: func(context.Context) h.Node { return h.Fragment() },
+			Body: func(ctx context.Context) h.Node {
+				return widgets.Panel(ctx, widgets.PanelOpts{Title: kit.Lit("Milestones"), HeadingLevel: 3, Collapsible: true, Open: rx.New(false)})
+			},
 		})
 	})
 	page := testkit.RenderSSR(t, app.New(mux, app.WithGlobalCSS(design.GlobalCSS(design.Theme())...)), "/t")
+	if !regexp.MustCompile(`<div[^>]* data-open="false"[^>]*><h3[^>]*>.*?<button.*? id="[^"]*-title"[^>]*>(<!--[^>]*-->)?Milestones<`).MatchString(page.HTML) {
+		t.Errorf("the title of a panel that folds is not in the button of its head: %s", page.HTML)
+	}
 	if !regexp.MustCompile(`<div[^>]* data-open="true"[^>]*><h2.*? id="[^"]*-title"[^>]*>(<!--[^>]*-->)?Each month<`).MatchString(page.HTML) {
 		t.Errorf("the title is not the first thing in the head of the panel: %s", page.HTML)
 	}
 	css := strings.ReplaceAll(page.CSS, " ", "")
-	for _, rule := range []string{"{flex-basis:min-content", `[id$="-title"]{font-size:min(var(--fw-text-xl),9vw)`} {
+	for _, rule := range []string{"{flex-basis:min-content", `[id$="-title"]{font-size:min(var(--fw-text-xl),9vw)`, `button[id$="-title"]{font-size:min(var(--fw-text-xl),7.5vw)`} {
 		if !strings.Contains(css, "[data-open]>:is(h2,h3,h4,h5,h6):first-child"+rule) {
 			t.Errorf("no rule %s keeps the words of the title whole", rule)
 		}
