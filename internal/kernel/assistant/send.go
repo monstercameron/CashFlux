@@ -143,11 +143,17 @@ func (s service) Preview(ctx context.Context, id string, share Share) (Preview, 
 	if !isShare(share) {
 		return Preview{}, kernel.ErrInvalid
 	}
+	if err := s.refuseKept(ctx, id); err != nil {
+		return Preview{}, err
+	}
 	c, err := s.connection(ctx)
 	if err != nil {
 		return Preview{}, err
 	}
 	return ask(ctx, s, func(b *books) (Preview, error) {
+		if err := refuseKept(b.r, id); err != nil {
+			return Preview{}, err
+		}
 		p, err := s.prepare(b, c, id, share)
 		if err != nil {
 			return Preview{}, err
@@ -161,6 +167,9 @@ func (s service) Preview(ctx context.Context, id string, share Share) (Preview, 
 }
 
 func (s service) Send(ctx context.Context, sending Sending, words func(soFar string)) (Message, error) {
+	if err := s.refuseKept(ctx, sending.MessageID); err != nil {
+		return Message{}, err
+	}
 	if !isShare(sending.Share) || sending.Share == Nothing {
 		return Message{}, problem("share", ProblemShare)
 	}
@@ -174,6 +183,9 @@ func (s service) Send(ctx context.Context, sending Sending, words func(soFar str
 	defer end()
 	_, err = s.do(ctx, "send", kernel.EditOwn, func(tx *kernel.Tx) error {
 		there = nil
+		if err := refuseKept(tx, sending.MessageID); err != nil {
+			return err
+		}
 		b, err := readBooks(tx, tx.Now())
 		if err != nil {
 			return err

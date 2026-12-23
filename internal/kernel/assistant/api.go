@@ -205,6 +205,8 @@ type Line struct {
 	// Helper is set when a helper asked by itself. The title is empty then, until somebody gives it
 	// one, except for a workflow, whose name it is.
 	Helper HelperKind
+	// Kept is set for the read-only conversation of pinned answers kept from earlier versions.
+	Kept bool
 	// At is when its last message was written.
 	At time.Time
 }
@@ -252,7 +254,9 @@ const (
 type Conversation struct {
 	ID, Title string
 	// Helper is as in Line.
-	Helper   HelperKind
+	Helper HelperKind
+	// Kept is as in Line.
+	Kept     bool
 	Today    time.Time
 	Messages []Message
 	Share    Share
@@ -304,6 +308,7 @@ const (
 	ByPerson  Author = "person"
 	ByDevice  Author = "device"
 	ByService Author = "service"
+	ByKept    Author = "kept"
 )
 
 // MessageState says how an answer ended.

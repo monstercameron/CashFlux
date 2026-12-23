@@ -103,7 +103,19 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if err != nil {
 			return out, err
 		}
-		out.Total, out.Conversations = len(all), linesOf(all, view.Words, s.k.Now().Location())
+		zone := s.k.Now().Location()
+		lines := linesOf(all, view.Words, zone)
+		out.Total = len(all)
+		if kept, hasPins, matched, err := keptLine(b.r, all, view.Words, zone); err != nil {
+			return out, err
+		} else if hasPins {
+			out.Total++
+			if matched {
+				lines = append(lines, kept)
+				sortLines(lines)
+			}
+		}
+		out.Conversations = lines
 		members, err := kernel.List(b.r, kernel.Members)
 		out.Shared = len(members) > 1
 		return out, err
@@ -117,7 +129,7 @@ func linesOf(all []domain.Conversation, words string, zone *time.Location) []Lin
 		if len(c.Messages) > 0 {
 			line.At = c.Messages[len(c.Messages)-1].CreatedAt
 		}
-		line.At = line.At.In(zone) // moment: of the last message
+		line.At = atIn(line.At, zone)
 		if filled(words) && !matches(c.Title, words) {
 			if line.Found = foundIn(c.Messages, words); line.Found == "" {
 				continue
@@ -125,8 +137,12 @@ func linesOf(all []domain.Conversation, words string, zone *time.Location) []Lin
 		}
 		out = append(out, line)
 	}
-	slices.SortStableFunc(out, func(a, b Line) int { return cmp.Or(b.At.Compare(a.At), cmp.Compare(a.ID, b.ID)) })
+	sortLines(out)
 	return out
+}
+
+func sortLines(lines []Line) {
+	slices.SortStableFunc(lines, func(a, b Line) int { return cmp.Or(b.At.Compare(a.At), cmp.Compare(a.ID, b.ID)) })
 }
 
 func foundIn(messages []domain.ChatMessage, words string) string {
@@ -171,9 +187,17 @@ func (s service) Conversation(ctx context.Context, id string) (Conversation, err
 		return Conversation{}, err
 	}
 	return ask(ctx, s, func(b *books) (Conversation, error) {
-		stored, err := kernel.Require(b.r, kernel.Conversations, id)
+		stored, found, err := kernel.Get(b.r, kernel.Conversations, id)
 		if err != nil {
 			return Conversation{}, err
+		}
+		if !found {
+			if kid, err := keptIDFor(b.r); err != nil {
+				return Conversation{}, err
+			} else if id == kid {
+				return s.keptConversation(b, c, kid)
+			}
+			return Conversation{}, notFound(kernel.Conversations, id)
 		}
 		out := Conversation{ID: stored.ID, Title: stored.Title, Helper: HelperKind(stored.Helper), Today: b.Today, Share: Share(stored.Share),
 			Moved: moved(stored, c.identity()), CanEdit: s.owns(stored), Stamp: titleStamp(stored)}
@@ -293,6 +317,9 @@ func (s service) Ask(ctx context.Context, q Question) (Asked, error) {
 	case !ok, q.ID == "", q.AnswerID == "", q.ConversationID == "", q.ID == q.AnswerID:
 		return Asked{}, kernel.ErrInvalid
 	}
+	if err := s.refuseKept(ctx, q.ConversationID, q.ID, q.AnswerID, q.Replaces); err != nil {
+		return Asked{}, err
+	}
 	c, err := s.connection(ctx)
 	if err != nil {
 		return Asked{}, err
@@ -341,6 +368,9 @@ func (s service) Ask(ctx context.Context, q Question) (Asked, error) {
 
 // place returns the conversation a question goes into, without what it replaces.
 func (s service) place(tx *kernel.Tx, q Question) (domain.Conversation, error) {
+	if err := refuseKept(tx, q.ConversationID, q.ID, q.AnswerID, q.Replaces); err != nil {
+		return domain.Conversation{}, err
+	}
 	c, found, err := kernel.Get(tx, kernel.Conversations, q.ConversationID)
 	if err != nil {
 		return c, err
@@ -452,11 +482,17 @@ func (s service) onOwn(id string, do func(*kernel.Tx, domain.Conversation) error
 }
 
 func (s service) Rename(ctx context.Context, title Title) (kernel.Receipt, error) {
+	if err := s.refuseKept(ctx, title.ConversationID); err != nil {
+		return kernel.Receipt{}, err
+	}
 	text := strings.Join(strings.Fields(title.Title), " ")
 	if text == "" {
 		return kernel.Receipt{}, problem("title", ProblemTitle)
 	}
 	return s.k.Do(ctx, kernel.Command{Name: "assistant.rename", Needs: kernel.EditOwn, Plan: s.onOwn(title.ConversationID, func(tx *kernel.Tx, c domain.Conversation) error {
+		if err := refuseKept(tx, title.ConversationID); err != nil {
+			return err
+		}
 		if c.Title == text {
 			return nil
 		}
@@ -477,6 +513,11 @@ func hasOpenRequest(messages []domain.ChatMessage) bool {
 }
 
 func (s service) Remove(ctx context.Context, id string) (kernel.Receipt, error) {
+	if kept, err := s.isKeptTarget(ctx, id); err != nil {
+		return kernel.Receipt{}, err
+	} else if kept {
+		return s.removeKept(ctx, id)
+	}
 	plan := func(allowOpen bool) func(*kernel.Tx, domain.Conversation) error {
 		return func(tx *kernel.Tx, c domain.Conversation) error {
 			if !allowOpen && hasOpenRequest(c.Messages) {
@@ -503,8 +544,14 @@ func (s service) Allow(ctx context.Context, id string, share Share) (kernel.Rece
 	if !isShare(share) {
 		return kernel.Receipt{}, kernel.ErrInvalid
 	}
+	if err := s.refuseKept(ctx, id); err != nil {
+		return kernel.Receipt{}, err
+	}
 	service := s.identity(ctx)
 	receipt, err := s.do(ctx, "allow", kernel.EditOwn, func(tx *kernel.Tx) error {
+		if err := refuseKept(tx, id); err != nil {
+			return err
+		}
 		c, found, err := kernel.Get(tx, kernel.Conversations, id)
 		if err != nil {
 			return err

@@ -15,6 +15,7 @@ const AffordUnclear
 const Approved
 const AtOnce
 const ByDevice
+const ByKept
 const ByPerson
 const ByService
 const CannotSay
@@ -379,6 +380,8 @@ type Conversation struct {
 ID, Titlestring
 // Helper is as in Line.
 HelperHelperKind
+// Kept is as in Line.
+Keptbool
 Todaytime.Time
 Messages[]Message
 ShareShare
@@ -487,6 +490,8 @@ ID, Title, Foundstring
 // Helper is set when a helper asked by itself. The title is empty then, until somebody gives it
 // one, except for a workflow, whose name it is.
 HelperHelperKind
+// Kept is set for the read-only conversation of pinned answers kept from earlier versions.
+Keptbool
 // At is when its last message was written.
 Attime.Time
 }
