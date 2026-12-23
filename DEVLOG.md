@@ -1,3 +1,23 @@
+## 2026-12-23 — A money question that a test asked
+
+About fifty commits landed between midnight and three. Files and Assistant work on the kernel, the new app
+uses GoWebFrameWerks v1.21.0, and another main currency converts what it used to leave alone. What we took
+from them:
+
+- A test that came with the main currency reads the code for every number that is saved and could be an
+  amount, and fails until somebody has said what happens to it. On its first night it stopped the new
+  Workflows page: what a round-up rounds up to was saved without a currency. The answer, it counts in the
+  currency of the account that pays, also showed that Settings converted the same number by mistake.
+- Four groups of waiting commits ran together in the browser, on one tree, before the first of them
+  landed. That run took the place of four, and the trains still test everything again.
+- A commit that is checked alone runs the tests of what depends on it. A few tests read the source of
+  other packages without depending on them, so two commits were green alone and would have turned a train red.
+  Reading the results of another run stopped one of the two. The other cost a train.
+- A commit was checked together with an older version of what it builds on, and went red for a mistake that
+  was already repaired. The program that lands commits now repeats such a check and refuses nothing.
+- A screen test expected $2,140 and the page said $2,100. The page was right: estimates of the years after
+  work are rounded to whole hundreds. The test now uses an amount that rounding does not touch.
+
 ## 2026-12-23 — No browser test is red
 
 About thirty commits landed between ten and midnight. What we took from them:

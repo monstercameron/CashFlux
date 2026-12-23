@@ -7,6 +7,10 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Assistant answers on the device first, from the same figures as the pages. What only the AI service can answer is sent after asking each time, with what goes along and the most it can cost. It can propose changes, and a person chooses which of them are made.
+- Reports shows where the money that was kept went: paid off debts, saved and invested, into property, or left in the accounts.
+- Files says how many files nothing uses and how much room they take, and names every place that uses a file before it is deleted. One undo brings the file and its places back.
+- Charts in Studio can show what came in or what was left, over any time, and name the first and the last month they compare.
 - Setup says when the main currency is already fixed and leads straight to the place where it can be changed. What was typed stays.
 - Planning marks paydays on the line of cash and reads them out with their name.
 - Planning draws everyday spending day by day, puts equal payments of one item together, and rounds what nobody can know exactly.
@@ -90,6 +94,7 @@ and every commit updates this file under `Unreleased`.
 - Added #119 (`Explain overage` side panel on Budgets): added `budgetview.OverageContributor`, `OverageBreakdown`, and `BuildOverageBreakdown` (`internal/budgetview/overage_explain.go` + unit test `TestBuildOverageBreakdownReconcilesNetMonthlyOverage`) reconciling net monthly overage across over-plan categories, under-plan offsets, and unbudgeted/uncategorized expenses without AI, and wired the right-side `OverlaySheet` breakdown panel (`internal/screens/budgets_overage_explain.go`) with transaction drill-down links.
 
 ### Changed
+- Another main currency converts plans, tax figures and the amounts in saved views too, and one undo takes all of it back.
 - Plan, Loans and Cards are tabs of one page and use the same names for the same things.
 - Exchange rates are kept exactly as somebody typed them. An amount that lies exactly on half a cent can come out one cent different from before.
 - Households are saved in a new version of the file (3). Files of earlier versions open as before. The app released before this change says that such a file is newer, instead of dropping what it does not know.
@@ -126,6 +131,15 @@ and every commit updates this file under `Unreleased`.
 - Optimized Transactions search, filter, and sort hot paths (`internal/txnfilter/txnfilter.go`, `internal/txnfilter/count_and_fold_test.go`, `internal/screens/txn_countline.go`): added allocation-free `txnfilter.CountWithLabels` for `Search all dates (N)` counts (662 B/op vs 1.5 MB/op over 3,295 rows), zero-allocation ASCII case-insensitive substring/prefix/sort folding (`containsLower`, `hasPrefixLower`, `compareFoldASCII`) with full Unicode fallback, precomputed exclusive upper date bounds (`toExclusive`), and bounded initial result capacity for filtered queries (6.5× lower allocation on search/filter).
 
 ### Fixed
+- What weekly budgets have saved stays when Setup changes the first day of the week.
+- A bill without a name in a loaded file is called "Payment without a name" and counts in every list and sum.
+- A refund on a card is not taken for a payment any more.
+- Goals name the same amount a month on every page.
+- The charts of tiles begin with the first record.
+- Options are counted by themselves in what the household is invested in.
+- A payment of today that has a time of day is filed by the rules like any other.
+- The sync ends when a server sends the same changes again or leaves some out, and tries again after a pause.
+- An undo says that a record was changed since when another device wrote the same value to it.
 - A card or loan payment that was made for its payment day counts on every page. Home, Planning, Bills and Budgets no longer take the minimum off a second time.
 - A payday is shared out in the currency of each account, and what has no exchange rate is left out and named.
 - A backup comes back even when one of its exchange rates cannot be read. The rate stays as written, and a message names the currency.
