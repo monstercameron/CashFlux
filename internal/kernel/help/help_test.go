@@ -30,7 +30,7 @@ func pageOf(t *testing.T, f *kerneltest.Fixture) help.Page {
 func take(t *testing.T, f *kerneltest.Fixture, mask int) {
 	t.Helper()
 	if mask&1 != 0 {
-		kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "a", Name: "Old account", Currency: "USD", Type: domain.TypeCash, Class: domain.ClassAsset, Archived: true})
+		kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "a", Name: "Wallet", Currency: "USD", Type: domain.TypeCash, Class: domain.ClassAsset})
 	}
 	if mask&2 != 0 {
 		kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "t", AccountID: "a", Date: f.Today(), Amount: money.New(-100, "USD")})
@@ -76,6 +76,30 @@ func TestStepsAreDoneWithTheirRecord(t *testing.T) {
 				t.Errorf("page = %+v, want %d taken and %q next", page, taken, next)
 			}
 		})
+	}
+}
+
+// With nothing but archived accounts there is no money to plan with. The step is open again, and the
+// page knows that bringing one back is a way too (#738).
+func TestEveryAccountIsArchived(t *testing.T) {
+	f := kerneltest.New(t)
+	take(t, f, 14)
+	old := domain.Account{ID: "a", Name: "Old wallet", Currency: "USD", Type: domain.TypeCash, Class: domain.ClassAsset, Archived: true}
+	kerneltest.Seed(t, f, kernel.Accounts, old)
+	page := pageOf(t, f)
+	if !page.AllArchived || page.Next != help.StepAccount || page.Taken != 3 || len(page.Steps) != 4 || page.Steps[0].Done {
+		t.Errorf("page = %+v", page)
+	}
+	f.Identity.Become(domain.RoleViewer)
+	if page := pageOf(t, f); page.AllArchived || len(page.Steps) != 0 {
+		t.Errorf("a viewer: %+v", page)
+	}
+	f = kerneltest.New(t)
+	old.ID = "b"
+	kerneltest.Seed(t, f, kernel.Accounts, old)
+	take(t, f, 1)
+	if page := pageOf(t, f); page.AllArchived || !page.Steps[0].Done {
+		t.Errorf("one in use: %+v", page)
 	}
 }
 

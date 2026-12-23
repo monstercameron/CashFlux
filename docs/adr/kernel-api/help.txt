@@ -56,6 +56,9 @@ Takenint
 NextStepID
 // Hidden is true once somebody has put the steps away on Home. The steps are here all the same.
 Hiddenbool
+// AllArchived is true when the household has accounts and every one is archived. StepAccount is Next
+// then, and the page offers to bring one back as well as to add one. Without Steps it is false.
+AllArchivedbool
 }
 type Step struct {
 IDStepID

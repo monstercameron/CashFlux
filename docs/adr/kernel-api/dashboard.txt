@@ -511,8 +511,12 @@ IDstring
 Titlestring
 }
 type Setup struct {
+// Account is done with an account that is not archived.
 Account, Transaction, Budget, Goalbool
 Dismissedbool
+// AllArchived is true when the household has accounts and every one is archived. Account is open
+// then, and the page offers to bring one back as well as to add one, even when Dismissed.
+AllArchivedbool
 }
 type Slice struct {
 // Name is empty for spending without a category and for the rest.

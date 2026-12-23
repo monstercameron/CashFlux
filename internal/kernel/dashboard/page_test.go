@@ -691,6 +691,26 @@ func TestOneMember(t *testing.T) {
 	}
 }
 
+// Archived accounts hold nothing to spend: the first step is open again, and Home knows that bringing
+// one back is a way too (#738). A Home that is not set up yet has no account to bring back.
+func TestEveryAccountIsArchived(t *testing.T) {
+	f := kerneltest.New(t)
+	api := dashboard.New(f.Kernel)
+	if page := home(t, api, ""); !page.Empty || page.Setup.Account || page.Setup.AllArchived {
+		t.Errorf("no account: %+v", page.Setup)
+	}
+	old := account("old", "USD", 5000)
+	old.Archived = true
+	kerneltest.Seed(t, f, kernel.Accounts, old)
+	if page := home(t, api, ""); page.Empty || page.Setup.Account || !page.Setup.AllArchived {
+		t.Errorf("one archived: %+v", page.Setup)
+	}
+	kerneltest.Seed(t, f, kernel.Accounts, account("used", "USD", 5000))
+	if page := home(t, api, ""); !page.Setup.Account || page.Setup.AllArchived {
+		t.Errorf("one in use: %+v", page.Setup)
+	}
+}
+
 func TestWhatChangedInPlainKinds(t *testing.T) {
 	f, api := sample(t)
 	f.Store.Write(t, "appkv", "cashflux:visit:baseline", strconv.FormatInt(kerneltest.Now.AddDate(0, 0, -10).Unix(), 10))

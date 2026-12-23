@@ -281,8 +281,12 @@ type Need struct {
 
 // Setup is the progress through the getting-started steps.
 type Setup struct {
+	// Account is done with an account that is not archived.
 	Account, Transaction, Budget, Goal bool
 	Dismissed                          bool
+	// AllArchived is true when the household has accounts and every one is archived. Account is open
+	// then, and the page offers to bring one back as well as to add one, even when Dismissed.
+	AllArchived bool
 }
 
 // Done reports whether every step has been taken.

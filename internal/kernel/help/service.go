@@ -35,10 +35,11 @@ func (s service) Page(ctx context.Context) (Page, error) {
 		if err != nil || sample == set || !s.k.Allows(kernel.EditRecords) {
 			return page, err
 		}
-		steps, err := firstSteps(r)
+		steps, archived, err := firstSteps(r)
 		if err != nil {
 			return Page{}, err
 		}
+		page.AllArchived = archived
 		for _, step := range steps {
 			page.Steps = append(page.Steps, Step{ID: StepID(step.ID), Done: step.Done})
 			if step.Done {
@@ -54,19 +55,20 @@ func (s service) Page(ctx context.Context) (Page, error) {
 	})
 }
 
-func firstSteps(r kernel.Reader) ([]setup.FirstState, error) {
+// firstSteps returns the first steps, and whether every account is archived.
+func firstSteps(r kernel.Reader) ([]setup.FirstState, bool, error) {
 	accounts, err := kernel.List(r, kernel.Accounts)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	transactions, err := kernel.List(r, kernel.Transactions)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	budgets, err := kernel.List(r, kernel.Budgets)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	goals, err := kernel.List(r, kernel.Goals)
-	return setup.FirstSteps(len(accounts), len(transactions), len(budgets), len(goals)), err
+	return setup.FirstSteps(accounts, len(transactions), len(budgets), len(goals)), setup.AllArchived(accounts), err
 }

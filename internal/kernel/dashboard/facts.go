@@ -174,12 +174,12 @@ func (f *facts) categoryName(id string) string {
 func (f *facts) setupSteps() (Setup, error) {
 	dismissed, _, err := kernel.Value(f.r, kernel.SettingValues, keySetupDismissed)
 	done := make(map[setup.First]bool)
-	for _, step := range setup.FirstSteps(len(f.household), len(f.all), len(f.budgets), len(f.goals)) {
+	for _, step := range setup.FirstSteps(f.household, len(f.all), len(f.budgets), len(f.goals)) {
 		done[step.ID] = step.Done
 	}
 	return Setup{
 		Account: done[setup.FirstAccount], Transaction: done[setup.FirstTransaction],
 		Budget: done[setup.FirstBudget], Goal: done[setup.FirstGoal],
-		Dismissed: dismissed == "1",
+		Dismissed: dismissed == "1", AllArchived: setup.AllArchived(f.household),
 	}, err
 }

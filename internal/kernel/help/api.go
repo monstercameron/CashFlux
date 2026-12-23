@@ -64,6 +64,9 @@ type Page struct {
 	Next StepID
 	// Hidden is true once somebody has put the steps away on Home. The steps are here all the same.
 	Hidden bool
+	// AllArchived is true when the household has accounts and every one is archived. StepAccount is Next
+	// then, and the page offers to bring one back as well as to add one. Without Steps it is false.
+	AllArchived bool
 }
 
 // Step is one of the first steps.
@@ -77,7 +80,7 @@ type StepID string
 
 // The first steps. A record counts whoever it belongs to. Deleting the last one opens the step again.
 const (
-	// StepAccount is done when the household has an account.
+	// StepAccount is done when the household has an account that is not archived.
 	StepAccount StepID = "account"
 	// StepTransaction is done when there is a transaction, on whatever day and of whatever kind.
 	StepTransaction StepID = "transaction"

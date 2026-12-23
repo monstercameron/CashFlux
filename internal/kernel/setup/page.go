@@ -49,7 +49,7 @@ func page(r kernel.Reader, view View, today time.Time, canEdit, canManage bool) 
 	if canEdit {
 		out.Steps, out.Next = f.steps(canManage, out)
 	}
-	for _, step := range firststeps.FirstSteps(len(f.accounts), f.records[kernel.Transactions.Table()], f.records[kernel.Budgets.Table()], f.records[kernel.Goals.Table()]) {
+	for _, step := range firststeps.FirstSteps(f.accounts, f.records[kernel.Transactions.Table()], f.records[kernel.Budgets.Table()], f.records[kernel.Goals.Table()]) {
 		if !step.Done && step.ID != firststeps.FirstAccount {
 			out.Ahead = append(out.Ahead, FirstStep(step.ID))
 		}
@@ -79,12 +79,7 @@ func offered(present string) []string {
 }
 
 func (f facts) steps(canManage bool, p Page) (list []StepState, next Step) {
-	inUse := 0
-	for _, a := range f.accounts {
-		if !a.Archived {
-			inUse++
-		}
-	}
+	inUse := firststeps.InUse(f.accounts)
 	list = []StepState{
 		{Step: Currency, Done: f.confirmed || f.fixed},
 		{Step: Accounts, Done: inUse > 0, Count: inUse},
