@@ -52,7 +52,7 @@ func (p *page) evidence(_ context.Context, s rx.Getter[sheet]) h.Node {
 	})
 }
 
-// register is the picture, then the goals that are not in it, then where the money is.
+// register is the picture, then what is asked about goals, then the goals that are not in it, then where the money is.
 func (p *page) register(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	rest := func(t *rx.Track) []design.Group { return p.groups(ctx, s(t), p.folded.Get(t)) }
 	part := func(when rx.Getter[bool], view func(context.Context) h.Node) func(context.Context) h.Node {
@@ -60,6 +60,7 @@ func (p *page) register(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
 		part(func(t *rx.Track) bool { return len(s(t).drawn()) > 0 }, func(ctx context.Context) h.Node { return p.picture(ctx, s) }),
+		part(func(t *rx.Track) bool { return len(s(t).asking()) > 0 }, func(ctx context.Context) h.Node { return p.questions(ctx, s) }),
 		part(func(t *rx.Track) bool { return len(rest(t)) > 0 }, func(ctx context.Context) h.Node {
 			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.goals.title"), OnFold: p.fold, Groups: rest})
 		}),

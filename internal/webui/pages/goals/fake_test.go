@@ -36,6 +36,7 @@ type fake struct {
 	editGoal func(*goals.Goal)     // changes what Goal returns
 	propose  func(*goals.Proposal) // changes what Proposal returns
 	outcome  func(*goals.Outcome)  // changes what Outcome returns
+	choose   func(*goals.Choices)  // changes what Choices returns
 	asked    []goals.ProposalAsk   // what Proposal was asked
 }
 
@@ -55,6 +56,16 @@ func (f *fake) Goal(ctx context.Context, id string) (goals.Goal, error) {
 	defer f.mu.Unlock()
 	if f.editGoal != nil && err == nil {
 		f.editGoal(&out)
+	}
+	return out, err
+}
+
+func (f *fake) Choices(ctx context.Context) (goals.Choices, error) {
+	out, err := f.API.Choices(ctx)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.choose != nil {
+		f.choose(&out)
 	}
 	return out, err
 }
@@ -134,6 +145,17 @@ func (f *fake) Remove(ctx context.Context, id string) (goals.Freed, error) {
 
 func (f *fake) Finish(ctx context.Context, id string) (goals.Freed, error) {
 	return f.freed(ctx, "finish "+id, func() (goals.Freed, error) { return f.API.Finish(ctx, id) })
+}
+
+func (f *fake) AnswerDebt(ctx context.Context, goalID, accountID string, yes bool) (goals.Freed, error) {
+	out, err := f.freed(ctx, "debt "+goalID, func() (goals.Freed, error) { return f.API.AnswerDebt(ctx, goalID, accountID, yes) })
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.last = []any{accountID, yes}
+	if yes && err == nil {
+		out.Amount = pointer(total(20_00))
+	}
+	return out, err
 }
 
 func (f *fake) freed(ctx context.Context, call string, do func() (goals.Freed, error)) (out goals.Freed, err error) {

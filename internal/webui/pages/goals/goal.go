@@ -7,7 +7,6 @@ import (
 	"net/url"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -27,10 +26,16 @@ type buttons struct {
 	measure         goals.Measure
 	standing        goals.Standing
 	edit, bill, has bool
+	// debt is the account of the debt it pays off. Nothing is set aside for such a goal.
+	debt string
 }
 
 func buttonsOf(g goals.Goal) buttons {
-	return buttons{measure: g.Measure, standing: g.Standing, edit: g.CanEdit, bill: g.Bill != nil, has: len(g.Places) > 0}
+	out := buttons{measure: g.Measure, standing: g.Standing, edit: g.CanEdit, bill: g.Bill != nil, has: len(g.Places) > 0}
+	if g.Pays != nil {
+		out.debt, out.has = g.Pays.AccountID, false
+	}
+	return out
 }
 
 // goal is one goal to read: how far it is, what can be done with it, and what is known about it.
@@ -69,6 +74,8 @@ func (p *page) mainOf(ctx context.Context, g goals.Goal, can buttons) (main *wid
 		}), nil
 	case can.standing == goals.Reached:
 		main = button("finish", "finish", func() { p.finish(ctx, g) })
+	case can.debt != "":
+		main = &widgets.Action{ID: "pay-goal", Label: kit.Msg("web.goals.pay"), Href: payHref(can.debt)}
 	case can.measure == goals.Money:
 		main = button("aside", "aside", func() { p.show(panel{verb: asideVerb, id: g.ID}) })
 	case can.measure == goals.Once:
@@ -94,7 +101,7 @@ func (p *page) rare(ctx context.Context, now rx.Getter[goals.Goal], can buttons)
 		}
 	}
 	finished, saves := can.standing == goals.Finished, can.measure == goals.Money
-	add(saves && !finished && can.standing == goals.Reached, "aside", func() { p.show(panel{verb: asideVerb, id: g.ID}) })
+	add(saves && can.debt == "" && !finished && can.standing == goals.Reached, "aside", func() { p.show(panel{verb: asideVerb, id: g.ID}) })
 	add(saves && !finished && can.has, "take", func() { p.show(panel{verb: takeVerb, id: g.ID}) })
 	add(can.standing == goals.Paused, "resume", func() {
 		p.run(func(ctx context.Context) (kernel.Receipt, error) { return p.area.Resume(ctx, g.ID) }, kit.Msg("web.goals.resumed", with("goal", g.Name)))
@@ -121,19 +128,5 @@ func (p *page) finish(ctx context.Context, g goals.Goal) {
 
 // putAway finishes or removes a goal, says what is free again and closes its drawer.
 func (p *page) putAway(ctx context.Context, g goals.Goal, do func(context.Context, string) (goals.Freed, error), said string) {
-	freed := rx.NewEqual[*kernel.Total](nil, nil)
-	p.do.Run(design.RunOpts{
-		Do: func(ctx context.Context) (kernel.Receipt, error) {
-			out, err := do(ctx, g.ID)
-			freed.Set(out.Amount)
-			return out.Receipt, err
-		},
-		Done: kit.Fn(func(t *rx.Track) string {
-			if total := freed.Get(t); total != nil {
-				return i18n.T(ctx, said+".freed", with("goal", g.Name), with("amount", design.AmountText(total.Amount)))
-			}
-			return i18n.T(ctx, said, with("goal", g.Name))
-		}),
-		Then: func(kernel.Receipt) { p.close() },
-	})
+	p.freeing(ctx, func(ctx context.Context) (goals.Freed, error) { return do(ctx, g.ID) }, said, func(kernel.Receipt) { p.close() }, with("goal", g.Name))
 }

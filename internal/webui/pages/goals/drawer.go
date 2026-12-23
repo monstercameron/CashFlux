@@ -103,7 +103,7 @@ func (p *page) shown(ctx context.Context, open record) h.Node {
 		return p.onlyLooks(ctx)
 	}
 	switch {
-	case at.verb == editVerb && open.goal.Bill != nil:
+	case at.verb == editVerb && open.goal.Bill != nil, at.goal() && open.goal.Pays != nil && (at.verb == asideVerb || at.verb == takeVerb || at.verb == locateVerb):
 		return p.goal(ctx)
 	case at.verb == editVerb:
 		return p.editing(ctx, open)

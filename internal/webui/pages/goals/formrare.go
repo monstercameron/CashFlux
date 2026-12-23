@@ -23,10 +23,10 @@ func (f goalForm) rare(m *validate.TypedForm[goals.Draft]) []widgets.FormField[g
 		design.AmountInput(m, widgets.Field{Name: "monthly", Label: kit.Msg("web.goals.form.gets"), Help: kit.Msg("web.goals.form.getsHelp"), Hidden: saves},
 			func(d goals.Draft) *money.Money { return d.Monthly }, func(d *goals.Draft, v *money.Money) { d.Monthly = v }, currencyOf),
 	}
-	if len(f.Accounts) > 0 {
+	if places := f.places(); len(places) > 1 {
 		out = append(out, design.ChoiceInput(m, widgets.Field{Name: "account", Label: kit.Msg("web.goals.form.account"), Hidden: saves},
 			func(d goals.Draft) string { return d.AccountID }, func(d *goals.Draft, v string) { d.AccountID = v },
-			choiceOptions(f.Accounts, kit.Option{Label: kit.Msg("web.goals.form.anyAccount")})))
+			places))
 	}
 	out = append(out, f.measured(m)...)
 	if len(f.Members) > 1 {

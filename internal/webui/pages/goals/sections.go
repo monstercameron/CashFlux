@@ -5,6 +5,7 @@ package goals
 import (
 	"context"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,6 +34,8 @@ func (p *page) stands(ctx context.Context, g goals.Goal) []design.Sentence {
 	switch {
 	case g.Standing == goals.Unknown:
 		return []design.Sentence{design.Say("web.goals.row.rate", design.Word("currencies", strings.Join(g.Missing, ", ")))}
+	case g.Pays != nil:
+		out = append(out, say("paid"))
 	case g.Measure == goals.Money:
 		out = append(out, say("has"))
 	case g.Measure == goals.Once:
@@ -42,7 +45,7 @@ func (p *page) stands(ctx context.Context, g goals.Goal) []design.Sentence {
 	if key := next(g); key != "" {
 		out = append(out, say(key))
 	}
-	if g.Form.Growth != nil && !g.Finish.IsZero() {
+	if g.Form.Growth != nil && g.Pays == nil && !g.Finish.IsZero() {
 		out = append(out, design.Say("web.goals.open.growth", design.Word("percent", design.Percent(*g.Form.Growth))))
 		out = append(out, flat(g.Flat)...)
 	}
@@ -71,6 +74,8 @@ func next(g goals.Goal) string {
 		return "finished"
 	case goals.Reached:
 		switch {
+		case g.Pays != nil:
+			return ""
 		case g.Over != nil:
 			return "over"
 		case g.Measure != goals.Money:
@@ -110,18 +115,23 @@ func monthOf(day time.Time) string {
 }
 
 func (p *page) sections(ctx context.Context, now rx.Getter[goals.Goal]) []design.Section {
+	titled := func(title kit.Text, when func(goals.Goal) bool, body func(context.Context) h.Node) design.Section {
+		return design.Section{Title: title, When: func(t *rx.Track) bool { return when(now(t)) }, Body: body}
+	}
 	section := func(key string, when func(goals.Goal) bool, body func(context.Context) h.Node) design.Section {
-		return design.Section{Title: kit.Msg("web.goals." + key), When: func(t *rx.Track) bool { return when(now(t)) }, Body: body}
+		return titled(kit.Msg("web.goals."+key), when, body)
 	}
 	id := now(rx.Untracked()).ID
 	return []design.Section{
-		section("past", func(g goals.Goal) bool { return len(g.Past) > 1 }, func(ctx context.Context) h.Node { return trend(ctx, now) }),
-		section("where", func(g goals.Goal) bool { return len(g.Places) > 0 }, func(ctx context.Context) h.Node { return p.where(ctx, now) }),
+		section("asks.title", func(g goals.Goal) bool { return g.CanEdit && g.Asks != nil }, func(ctx context.Context) h.Node { return p.question(ctx, now) }),
+		titled(wording(ctx, now, "web.goals.past"), func(g goals.Goal) bool { return len(g.Past) > 1 }, func(ctx context.Context) h.Node { return trend(ctx, now) }),
+		section("debt", func(g goals.Goal) bool { return g.Pays != nil }, func(ctx context.Context) h.Node { return owed(ctx, now) }),
+		section("where", func(g goals.Goal) bool { return len(g.Places) > 0 && g.Pays == nil }, func(ctx context.Context) h.Node { return p.where(ctx, now) }),
 		section("try", func(g goals.Goal) bool {
 			return g.CanEdit && g.Bill == nil && g.Left != nil && g.Standing != goals.Paused && g.Standing != goals.Finished
 		}, func(ctx context.Context) h.Node { return p.trying(ctx, now) }),
 		section("steps", func(g goals.Goal) bool { return len(g.Steps) > 0 || g.OpenSteps > 0 }, func(ctx context.Context) h.Node { return steps(ctx, now, id) }),
-		section("log", func(g goals.Goal) bool { return len(g.Entries) > 0 }, func(ctx context.Context) h.Node { return p.log(ctx, now) }),
+		titled(wording(ctx, now, "web.goals.log"), func(g goals.Goal) bool { return len(g.Entries) > 0 }, func(ctx context.Context) h.Node { return p.log(ctx, now) }),
 		section("details", func(g goals.Goal) bool { return len(detailsOf(ctx, g)) > 0 }, func(ctx context.Context) h.Node { return details(now) }),
 	}
 }
@@ -146,7 +156,7 @@ func trend(ctx context.Context, now rx.Getter[goals.Goal]) h.Node {
 			}
 			return i18n.T(ctx, "web.goals.past.finish", with("month", monthOf(g.Finish)))
 		}),
-		Name: kit.Msg("web.goals.past.name"), OtherName: kit.Msg("web.goals.past.plan"),
+		Name: wording(ctx, now, "web.goals.past.name"), OtherName: kit.Msg("web.goals.past.plan"),
 		Past:     points(func(g goals.Goal) []goals.DayAmount { return g.Past }),
 		Expected: points(func(g goals.Goal) []goals.DayAmount { return g.Ahead }),
 		Other:    points(func(g goals.Goal) []goals.DayAmount { return g.Needed }),
@@ -202,10 +212,10 @@ func steps(ctx context.Context, now rx.Getter[goals.Goal], id string) h.Node {
 	}})
 }
 
-// log is what was set aside and what left the goal, latest first.
+// log is what was set aside or paid and what left the goal, latest first.
 func (p *page) log(ctx context.Context, now rx.Getter[goals.Goal]) h.Node {
 	return kit.Disclosure(ctx, kit.DisclosureOpts{Summary: kit.Msg("web.goals.log.show"), Quiet: true, Body: func(ctx context.Context) h.Node {
-		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.goals.log"), Plain: true, Rows: func(t *rx.Track) []design.Row {
+		return design.Rows(ctx, design.RowsOpts{Label: wording(ctx, now, "web.goals.log"), Plain: true, Rows: func(t *rx.Track) []design.Row {
 			g := now(t)
 			out := make([]design.Row, len(g.Entries))
 			for i, entry := range g.Entries {
@@ -224,6 +234,13 @@ func (p *page) entry(ctx context.Context, g goals.Goal, entry goals.Entry) desig
 	out := design.Row{
 		ID: entry.ID, Title: i18n.T(ctx, "web.goals.log."+string(entry.Kind), with("payee", entry.Payee)), Total: &kernel.Total{Amount: entry.Amount}, Signed: true,
 		Detail: i18n.T(ctx, "web.goals.log.entry", with("day", design.Day(ctx, entry.Day, g.Today)), with("account", account)),
+	}
+	if g.Pays != nil {
+		// The account is the debt in every entry, so the row says who was paid instead.
+		out.Detail = strings.Join(slices.DeleteFunc([]string{design.Day(ctx, entry.Day, g.Today), entry.Payee}, func(s string) bool { return s == "" }), ", ")
+		if entry.Kind == goals.EntryBefore {
+			out.Title = i18n.T(ctx, "web.goals.log.began")
+		}
 	}
 	if entry.CanTakeBack && g.CanEdit && g.Standing != goals.Finished {
 		out.Actions = []widgets.Action{{ID: "back", Label: kit.Msg("web.goals.log.takeBack"), Variant: kit.Ghost, OnClick: func() {
@@ -250,9 +267,11 @@ func detailsOf(ctx context.Context, g goals.Goal) []widgets.Description {
 	}
 	add("owner", g.Owner)
 	add("gets", textOf(g.Form.Monthly))
-	add("account", g.Account)
+	if g.Pays == nil { // the debt has a part of its own
+		add("account", g.Account)
+	}
 	add("category", g.Category)
-	if g.Form.Growth != nil {
+	if g.Form.Growth != nil && g.Pays == nil {
 		add("growth", design.Percent(*g.Form.Growth))
 	}
 	names := make([]string, len(g.Budgets))

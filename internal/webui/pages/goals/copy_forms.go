@@ -60,7 +60,7 @@ var formCopy = i18n.Catalog{Messages: map[string]string{
 	"web.goals.form.more":       "More choices",
 	"web.goals.form.gets":       "What it gets each month",
 	"web.goals.form.getsHelp":   "Leave it empty to set aside what the day asks for.",
-	"web.goals.form.account":    "Usual account",
+	"web.goals.form.account":    "Where the money goes",
 	"web.goals.form.anyAccount": "No usual account",
 	"web.goals.form.measure":    "How is it measured?",
 	"web.goals.form.count":      "How many check-ins?",

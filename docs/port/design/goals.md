@@ -100,6 +100,12 @@ One `design.Drawer`; its `Key` is the parameter with its value. No drawer on top
 8. `kit.Disclosure` "What was set aside": the last 12 entries with day, account and amount, also round-ups and what was spent from it; `Menu` "Take back" (`TakeBack`). Above it "4 of the last 6 months had what they needed."
 9. `kit.Disclosure` "Details": `widgets.Descriptions`, `Inline`, only what is filled in: whose, amount a month, usual account, category, growth, budgets that save for it (`/budgets?open=<id>`), own fields, note.
 
+**A goal that pays off a debt** (#734). The kernel works out what is paid off from the entries of the debt, and nothing is set aside for the goal.
+- `Row.Asks`, for editors only: a quiet list under the picture, and "One question" first in the drawer: "Is this goal there to pay off Car Loan?" with "Yes" and "No" (`AnswerDebt`, with Undo). The drawer says that money set aside for it is free again. The message names the amount.
+- `Row.Pays`: "$3,200 of $5,000 is paid off." `Main` is "Record a payment", the transfer form of Accounts with the debt filled in. "The debt" links to it and says what is owed. "Paid off so far" and "What was paid" take the place of the two parts about setting aside; "Where it is", "Take out" and growth are left out. `?aside=`, `?take=` and `?locate=` show the goal.
+- `?open=aside`: such goals have no amount to fill in. A sentence under the form says why.
+- The form offers the debts of `Choices.Debts` beside the accounts, as "Pay off Car Loan".
+
 ## 5. States
 - **Loading**: `design.Load`, `Lines` 7. Drawers wait for `Ready`.
 - **Empty**: "What are you saving for?" with "Add goal", and three quiet links that fill in the form: Emergency fund, Trip, Yearly bill. No main button. With a member: "Maya has no goals", "Show everyone". With an account: "No goal has money in Rainy Day", "Show all goals".
