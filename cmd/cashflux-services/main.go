@@ -30,7 +30,6 @@ type serviceWorker struct {
 	epoch   uint64
 }
 
-const blobStreamChunkBytes = 64 << 10
 const aiChunkFlushBytes = 4 << 10
 const aiChunkFlushInterval = 16 * time.Millisecond
 const defaultWorkerUnaryTimeout = 60 * time.Second
@@ -190,22 +189,9 @@ func (w *serviceWorker) handleBlobUpload(ctx context.Context, req rpcprotocol.Re
 	}
 	callCtx := syncbridge.WithBearerToken(ctx, req.Token)
 	stream, err := conn.NewStream(callCtx, &grpc.StreamDesc{ClientStreams: true}, req.Method, grpccodec.CallOptions()...)
-	if err == nil {
-		err = stream.SendMsg(&backendrpc.UploadBlobChunk{Header: &header})
-	}
-	for offset := 0; err == nil && offset < len(req.Binary); offset += blobStreamChunkBytes {
-		end := offset + blobStreamChunkBytes
-		if end > len(req.Binary) {
-			end = len(req.Binary)
-		}
-		err = stream.SendMsg(&backendrpc.UploadBlobChunk{Data: req.Binary[offset:end]})
-	}
-	if err == nil {
-		err = stream.CloseSend()
-	}
 	var response backendrpc.UploadBlobResponse
 	if err == nil {
-		err = stream.RecvMsg(&response)
+		response, err = sendBlob(stream, header, req.Binary)
 	}
 	if err != nil {
 		if !connReusable(conn.GetState()) {
@@ -236,10 +222,7 @@ func (w *serviceWorker) handleBlobDownload(ctx context.Context, req rpcprotocol.
 	callCtx := syncbridge.WithBearerToken(ctx, req.Token)
 	stream, err := conn.NewStream(callCtx, &grpc.StreamDesc{ServerStreams: true}, req.Method, grpccodec.CallOptions()...)
 	if err == nil {
-		err = stream.SendMsg(&request)
-	}
-	if err == nil {
-		err = stream.CloseSend()
+		err = ask(stream, &request)
 	}
 	var body []byte
 	for err == nil {
@@ -389,10 +372,7 @@ func (w *serviceWorker) handleServerStream(ctx context.Context, req rpcprotocol.
 	callCtx := syncbridge.WithBearerToken(ctx, req.Token)
 	stream, err := conn.NewStream(callCtx, &grpc.StreamDesc{ServerStreams: true}, req.Method, grpccodec.CallOptions()...)
 	if err == nil {
-		err = stream.SendMsg(json.RawMessage(req.Payload))
-	}
-	if err == nil {
-		err = stream.CloseSend()
+		err = ask(stream, json.RawMessage(req.Payload))
 	}
 	if err != nil {
 		if !connReusable(conn.GetState()) {
