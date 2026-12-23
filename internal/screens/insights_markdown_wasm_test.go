@@ -98,11 +98,30 @@ func TestRenderMarkdownFallsBackToPlainTextWithoutSanitizer(t *testing.T) {
 	}
 }
 
-func TestRenderMarkdownSanitizerForbidsMediaAndKeepsAppLinks(t *testing.T) {
+func TestRenderMarkdownSanitizerAllowlistAndLinks(t *testing.T) {
 	saveGlobal(t, "marked")
 	saveGlobal(t, "DOMPurify")
 
 	el := installMockMarkdownElement(t, "cf-md-sanitized")
+	mockLink := js.Global().Get("Object").New()
+	linkAttrs := map[string]string{}
+	setAttr := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		if len(args) >= 2 {
+			linkAttrs[args[0].String()] = args[1].String()
+		}
+		return nil
+	})
+	t.Cleanup(setAttr.Release)
+	mockLink.Set("setAttribute", setAttr)
+	qsa := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		arr := js.Global().Get("Array").New()
+		if len(args) > 0 && args[0].String() == "a" {
+			arr.Call("push", mockLink)
+		}
+		return arr
+	})
+	t.Cleanup(qsa.Release)
+	el.Set("querySelectorAll", qsa)
 
 	marked := js.Global().Get("Object").New()
 	parse := js.FuncOf(func(_ js.Value, args []js.Value) any {
@@ -120,7 +139,6 @@ func TestRenderMarkdownSanitizerForbidsMediaAndKeepsAppLinks(t *testing.T) {
 			return ""
 		}
 		gotOpts = args[1]
-		// Simulate DOMPurify stripping forbidden <img> and javascript: href according to opts.
 		out := args[0].String()
 		out = strings.ReplaceAll(out, `<img src="https://evil.example/p.png" alt="pic">`, "")
 		out = strings.ReplaceAll(out, ` href="javascript:alert(1)"`, "")
@@ -135,26 +153,59 @@ func TestRenderMarkdownSanitizerForbidsMediaAndKeepsAppLinks(t *testing.T) {
 		t.Fatal("DOMPurify.sanitize was not called with options")
 	}
 
-	// Verify forbidden tags include img and all active/external media tags.
-	forbidTagsVal := gotOpts.Get("FORBID_TAGS")
-	var forbidTags []string
-	for i := 0; i < forbidTagsVal.Length(); i++ {
-		forbidTags = append(forbidTags, forbidTagsVal.Index(i).String())
+	// Verify ALLOWED_TAGS matches only what Markdown needs.
+	wantTags := []string{
+		"p", "br", "strong", "em", "del", "code", "pre", "blockquote",
+		"ul", "ol", "li", "h1", "h2", "h3", "h4", "h5", "h6", "hr",
+		"table", "thead", "tbody", "tr", "th", "td", "a",
 	}
-	for _, want := range []string{"img", "svg", "math", "style", "iframe", "object", "embed", "picture", "source", "video", "audio"} {
-		if !slices.Contains(forbidTags, want) {
-			t.Errorf("FORBID_TAGS missing %q (got %v)", want, forbidTags)
+	allowedTagsVal := gotOpts.Get("ALLOWED_TAGS")
+	var gotTags []string
+	for i := 0; i < allowedTagsVal.Length(); i++ {
+		gotTags = append(gotTags, allowedTagsVal.Index(i).String())
+	}
+	if !slices.Equal(gotTags, wantTags) {
+		t.Errorf("ALLOWED_TAGS = %v, want %v", gotTags, wantTags)
+	}
+	for _, banned := range []string{"img", "input", "form", "button", "video", "audio", "svg", "style", "picture", "source", "iframe", "object", "embed"} {
+		if slices.Contains(gotTags, banned) {
+			t.Errorf("ALLOWED_TAGS must not contain %q", banned)
 		}
 	}
 
-	// Verify inline style attributes are forbidden too.
-	forbidAttrVal := gotOpts.Get("FORBID_ATTR")
-	var forbidAttr []string
-	for i := 0; i < forbidAttrVal.Length(); i++ {
-		forbidAttr = append(forbidAttr, forbidAttrVal.Index(i).String())
+	// Verify ALLOWED_ATTR matches only safe Markdown attributes.
+	wantAttr := []string{"href", "title", "align", "colspan", "rowspan", "start"}
+	allowedAttrVal := gotOpts.Get("ALLOWED_ATTR")
+	var gotAttr []string
+	for i := 0; i < allowedAttrVal.Length(); i++ {
+		gotAttr = append(gotAttr, allowedAttrVal.Index(i).String())
 	}
-	if !slices.Contains(forbidAttr, "style") {
-		t.Errorf("FORBID_ATTR missing style (got %v)", forbidAttr)
+	if !slices.Equal(gotAttr, wantAttr) {
+		t.Errorf("ALLOWED_ATTR = %v, want %v", gotAttr, wantAttr)
+	}
+	for _, banned := range []string{"background", "src", "srcset", "poster", "style", "action"} {
+		if slices.Contains(gotAttr, banned) {
+			t.Errorf("ALLOWED_ATTR must not contain %q", banned)
+		}
+	}
+
+	// Verify non-URI Markdown attributes are marked URI-safe so ALLOWED_URI_REGEXP
+	// does not strip align="right", start="3", colspan, or rowspan.
+	wantURISafe := []string{"align", "colspan", "rowspan", "start"}
+	uriSafeVal := gotOpts.Get("ADD_URI_SAFE_ATTR")
+	var gotURISafe []string
+	for i := 0; i < uriSafeVal.Length(); i++ {
+		gotURISafe = append(gotURISafe, uriSafeVal.Index(i).String())
+	}
+	if !slices.Equal(gotURISafe, wantURISafe) {
+		t.Errorf("ADD_URI_SAFE_ATTR = %v, want %v", gotURISafe, wantURISafe)
+	}
+
+	if gotOpts.Get("ALLOW_DATA_ATTR").Type() != js.TypeBoolean || gotOpts.Get("ALLOW_DATA_ATTR").Bool() {
+		t.Errorf("ALLOW_DATA_ATTR = %v, want false", gotOpts.Get("ALLOW_DATA_ATTR"))
+	}
+	if gotOpts.Get("ALLOW_ARIA_ATTR").Type() != js.TypeBoolean || gotOpts.Get("ALLOW_ARIA_ATTR").Bool() {
+		t.Errorf("ALLOW_ARIA_ATTR = %v, want false", gotOpts.Get("ALLOW_ARIA_ATTR"))
 	}
 
 	// Verify ALLOWED_URI_REGEXP permits in-app links and safe schemes, and refuses unsafe/protocol-relative URIs.
@@ -198,5 +249,8 @@ func TestRenderMarkdownSanitizerForbidsMediaAndKeepsAppLinks(t *testing.T) {
 	}
 	if !strings.Contains(rendered, `href="/todo#id"`) {
 		t.Errorf("rendered HTML dropped in-app link: %s", rendered)
+	}
+	if got := linkAttrs["rel"]; got != "noopener noreferrer" {
+		t.Errorf("rendered link rel = %q, want %q", got, "noopener noreferrer")
 	}
 }
