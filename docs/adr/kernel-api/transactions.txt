@@ -99,6 +99,13 @@ const ProblemTemplateTransfer
 const ProblemTransferCategory
 const ProblemViewName
 const SoFar
+const SortAccount
+const SortAmount
+const SortCategory
+const SortDay
+const SortMember
+const SortPayee
+const SortUsual
 const SourceAssistant
 const SourceImported
 const SourceManual
@@ -479,7 +486,7 @@ HasTemplatesbool
 }
 type Group struct {
 // ID is the day as 2026-12-22, or the id of the category or account, the name of the shop, or
-// None. GroupLater holds what is dated after today and comes first; ByAmount has GroupAll.
+// None. GroupLater holds what is dated after today and comes first; ByAmount and a table have GroupAll.
 IDstring
 // Name is empty for a day, for None, GroupLater and GroupAll.
 Namestring
@@ -558,8 +565,9 @@ About*About
 Groups[]Group
 // IDs are all matches in the order of the list, also those that were not returned.
 IDs[]string
-// Count is how many match, a transfer once. Left is how many of them were not returned.
-Count, Leftint
+// Count is how many match, a transfer once. Skipped is how many of them come before those that were
+// returned, and Left how many were not returned after them.
+Count, Skipped, Leftint
 // Elsewhere is how many match a search on other days than those of the view; 0 without a search.
 Elsewhereint
 // Balances says that each row has the balance after it: one account, no other filter, by day.
@@ -640,6 +648,9 @@ Timesint
 Matchedstring
 Clearedbool
 LeftOutbool
+// NoCategory says that it is a payment that should have a category and has none, or that a part of a
+// split one has none.
+NoCategorybool
 // Waiting says that Review has it. Suggested is the category it would get, or nil.
 Waitingbool
 Suggested*Suggestion
@@ -667,6 +678,7 @@ Linestring
 Amount*money.Money
 Daytime.Time
 }
+type Sort string
 type Source = domain.TxnSource
 type Span string
 type Split struct {
@@ -772,11 +784,19 @@ Min, Max*money.Money
 ReviewWaiting
 
 ByBy
+// Table asks for one list instead of groups, GroupAll, in the order of Sort. Down turns that order
+// round, and does nothing to SortUsual. What cannot be compared stays last. By is then ignored.
+Tablebool
+SortSort
+Downbool
 // Day is the day whose transactions Calendar returns.
 Daytime.Time
 // Limit is how many transactions to return; 0 is 50. In groups other than days it is ignored,
 // and each group has at most ten.
 Limitint
+// Skip is how many to leave out before those, for the next page of a list by day, by amount or of a
+// table. When fewer match, the last page is returned.
+Skipint
 }
 type Waiting string
 type Why string

@@ -40,7 +40,11 @@ func (b *books) chosen(view View, ids []string) ([]domain.Transaction, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, bunch := range f.groups(hits) {
+	groups, err := f.groups(hits)
+	if err != nil {
+		return nil, err
+	}
+	for _, bunch := range groups {
 		for _, h := range bunch.hits {
 			rows = append(rows, h.Transaction)
 		}
