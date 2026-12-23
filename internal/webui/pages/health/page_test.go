@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
+
 	"github.com/monstercameron/CashFlux/internal/kernel/health"
 	"github.com/monstercameron/CashFlux/internal/money"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/health"
@@ -67,6 +69,7 @@ func TestTheJudgementAndWhatItIsMadeOf(t *testing.T) {
 	s := open(t, page.Example(), "/health")
 	sees(t, s, "Your money health is 66 out of 100, and that is good.", "The biggest gap: your cash and savings would last 2.3 months.",
 		"What counts", "Would last 2.3 months", "Good from 3 months", "12 of 25", "2 went over", "3 points better than a month ago.",
+		"12% of what came in, Sep to Nov", "14% of average income, Sep to Nov",
 		"20% less income", "Your cash would last 25 months", "A bill of $2,000", "$6,096 of your cash would be left",
 		"Card rates up 5 points", "$9.10 more interest a month, $109.25 a year")
 	if s.Title() != "Health" {
@@ -88,10 +91,10 @@ func TestEveryAnswer(t *testing.T) {
 		change func(*health.Page)
 		want   string
 	}{
-		"excellent": {score(86, health.Excellent, health.KeptFactor), "86 out of 100, and that is excellent. The biggest gap: you keep 12% of what comes in."},
+		"excellent": {score(86, health.Excellent, health.KeptFactor), "86 out of 100, and that is excellent. The biggest gap: you kept 12% of what came in, Sep to Nov."},
 		"fair":      {score(48, health.Fair, health.CardsFactor), "48 out of 100, and that is fair. The biggest gap: you use 42% of your card limits."},
 		"weak":      {score(30, health.Weak, health.BudgetsFactor), "30 out of 100, and that is low. The biggest gap: 2 of your 10 budgets went over."},
-		"critical":  {score(18, health.Critical, health.PaymentsFactor), "18 out of 100, and that is very low. The biggest gap: debt payments take 14% of what comes in."},
+		"critical":  {score(18, health.Critical, health.PaymentsFactor), "18 out of 100, and that is very low. The biggest gap: debt payments take 14% of average income, Sep to Nov."},
 		"full":      {score(100, health.Excellent, ""), "100 out of 100, and that is excellent. Nothing holds it back."},
 		"net worth": {score(66, health.Good, health.WorthFactor), "The biggest gap: your net worth grew 3.1% in 6 months."},
 		"net worth fell": {func(p *health.Page) {
@@ -204,9 +207,9 @@ func TestFailed(t *testing.T) {
 func TestDrawers(t *testing.T) {
 	for word, want := range map[string][]string{
 		"score":    {"Six things together make 100 points.", "80 to 100", "It is not a credit score."},
-		"kept":     {"You keep $480 a month, 12% of what comes in.", "November 2026", "$640 a month lately, usually $480", "Bills and subscriptions take $1,480", "last 3 whole months"},
+		"kept":     {"You kept $480 a month, 12% of what came in, Sep to Nov.", "November 2026", "$640 a month lately, usually $480", "Bills and subscriptions take $1,480", "last 3 whole months"},
 		"reserve":  {"Your cash and savings would last 2.3 months without income.", "To reach 3 months", "$2,464", "Rainy day savings", "Loan payments are included."},
-		"payments": {"$560 a month goes to debts, 14% of what comes in.", "No payment entered", "20 of 20"},
+		"payments": {"$560 a month goes to debts, 14% of average income, Sep to Nov.", "No payment entered", "20 of 20"},
 		"budgets":  {"You kept 8 of 10 budgets.", "$38 over", "In the time that runs now."},
 		"cards":    {"You owe $2,100 on cards, 42% of your limits.", "$1,780 of $3,000", "No limit entered, so it is not counted"},
 		"worth":    {"Your net worth is $187,642, 3.1% more than on Jul 1.", "$182,000"},
@@ -252,6 +255,49 @@ func TestClosingADrawer(t *testing.T) {
 	s.WaitFor("the closed drawer", func() bool { return !has(s, "How points are given") })
 }
 
+// With one whole month there is nothing to go from and to.
+func TestSharesOfASingleMonth(t *testing.T) {
+	s := open(t, changed(t, func(p *health.Page) { p.Months = p.Months[len(p.Months)-1:] }), "/health")
+	sees(t, s, "12% of what came in, Nov", "14% of average income, Nov")
+}
+
+// A household whose records are young has no line from before them, and no month to compare with.
+func TestTheFirstScore(t *testing.T) {
+	s := open(t, changed(t, func(p *health.Page) { p.History, p.Change = nil, health.Change{} }), "/health")
+	sees(t, s, "Next month you can compare.")
+	if len(s.QueryAll("[data-months]")) != 0 || has(s, "than a month ago") {
+		t.Error("tells of months that are not known")
+	}
+}
+
+// Every part of the dial has a short name, and a row in the list below lights up its part.
+func TestARowAndItsPart(t *testing.T) {
+	s := open(t, page.Example(), "/health")
+	for _, name := range []string{"Kept", "Cash", "Debts", "Budgets", "Cards", "Net worth"} {
+		if !strings.Contains(s.QueryAll("[data-dial]")[0].Text(), name) {
+			t.Errorf("no part of the dial is called %q", name)
+		}
+	}
+	lit := func() string {
+		var out []string
+		for _, part := range s.QueryAll(`[data-segment][data-on="true"]`) {
+			name, _ := part.Attr("data-segment")
+			out = append(out, name)
+		}
+		return strings.Join(out, " ")
+	}
+	s.QueryAll(`[data-row="cards"]`)[0].DispatchEventData("pointerover", testkit.EventData{})
+	s.Flush()
+	if got := lit(); got != "cards" {
+		t.Errorf("the row of the cards lights up %q", got)
+	}
+	s.Find("slider", "Most to gain: Cash to fall back on").KeyDown("Home")
+	s.Flush()
+	if got, _ := s.QueryAll(`[data-row="reserve"]`)[0].Attr("data-pointed"); lit() != "reserve" || got != "true" {
+		t.Errorf("the first part of the dial lights up %q, its row says %q", lit(), got)
+	}
+}
+
 // Trying a change draws the score it would give, with what it takes, and saves nothing.
 func TestTryingAChange(t *testing.T) {
 	s := open(t, page.Example(), "/health")
@@ -279,7 +325,7 @@ func TestTryingAChange(t *testing.T) {
 // Loan payments that are transfers are not in what goes out, so the drawer names them.
 func TestLoanPaymentsAreNamed(t *testing.T) {
 	s := open(t, changed(t, func(p *health.Page) { loans := usd(2_900_00); p.Kept.Loans = &loans }), "/health?open=kept")
-	sees(t, s, "You keep $480 a month, 12% of what comes in, before $2,900 of loan payments.", "Loan payments, not in this", "does not count as going out")
+	sees(t, s, "You kept $480 a month, 12% of what came in, Sep to Nov. That is before $2,900 of loan payments.", "Loan payments, not in this", "does not count as going out")
 }
 
 // Money without an exchange rate is not in what a shock starts from, and both places say so.

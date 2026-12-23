@@ -82,3 +82,21 @@ func TestTheScaleOfTheMonths(t *testing.T) {
 		}
 	}
 }
+
+// Words stand outside of the ring on every side, however wide and high they are.
+func TestWordsStandOutsideOfTheRing(t *testing.T) {
+	for _, size := range [][2]float64{{34, 14}, {62, 30}, {36, 46}} {
+		for points := 0.0; points <= 100; points += 2.5 {
+			x, y := around(points, sayRing)
+			x, y = x-dialMiddle, y-dialMiddle
+			left, top := x+pushed(x, y)*size[0], y+pushed(y, x)*size[1]
+			near := math.Hypot(max(left, 0, -left-size[0]), max(top, 0, -top-size[1]))
+			if edge := partRing + 16.0; near < edge {
+				t.Errorf("at %v a word of %v comes to %.1f, and the ring ends at %v", points, size, near, edge)
+			}
+		}
+	}
+	if got := pushed(0, 0); got != -0.5 {
+		t.Errorf("in the middle a word is centred, not at %v", got)
+	}
+}

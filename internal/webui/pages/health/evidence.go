@@ -29,10 +29,11 @@ func keptSays(p health.Page) string {
 	return keptKey("web.health.kept.says.")(p)
 }
 
-func keptWords(_ context.Context, p health.Page) []design.Part {
+func keptWords(ctx context.Context, p health.Page) []design.Part {
 	k := have(p.Kept)
 	out := []design.Part{
 		design.Figure("amount", whole(k.Left), design.Plain), design.Figure("percent", design.Percent(k.Percent), design.Plain), design.Figure("out", whole(k.Out), design.Plain),
+		design.Word("period", period(ctx, p)),
 	}
 	if k.Loans != nil {
 		out = append(out, design.Figure("loans", whole(*k.Loans), design.Plain))
@@ -106,9 +107,9 @@ func paymentsKey(prefix string) keyed {
 	return func(p health.Page) string { return prefix + string(have(p.Payments).Case) }
 }
 
-func paymentsWords(_ context.Context, p health.Page) []design.Part {
+func paymentsWords(ctx context.Context, p health.Page) []design.Part {
 	d := have(p.Payments)
-	return []design.Part{design.Figure("amount", whole(d.Month), design.Plain), design.Figure("percent", design.Percent(d.Percent), design.Plain)}
+	return []design.Part{design.Figure("amount", whole(d.Month), design.Plain), design.Figure("percent", design.Percent(d.Percent), design.Plain), design.Word("period", period(ctx, p))}
 }
 
 func debtRows(ctx context.Context, p health.Page) []design.Row {
@@ -197,6 +198,19 @@ func itemRows(items []health.Item, address func(id string) string) []design.Row 
 
 func amountLine(ctx context.Context, key string, amount money.Money) line {
 	return line{i18n.T(ctx, key), design.AmountText(amount)}
+}
+
+// period is the whole months that income and what is kept are the average of: "Sep to Nov". Home says the
+// same of the month that runs, so both name their time.
+func period(ctx context.Context, p health.Page) string {
+	n := len(p.Months)
+	switch n {
+	case 0:
+		return ""
+	case 1:
+		return design.ShortMonth(p.Months[0].From)
+	}
+	return i18n.T(ctx, "web.health.time.span", i18n.Str("from", design.ShortMonth(p.Months[0].From)), i18n.Str("to", design.ShortMonth(p.Months[n-1].From)))
 }
 
 // average names the months an average is from.

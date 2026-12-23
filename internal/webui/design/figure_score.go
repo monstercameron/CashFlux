@@ -21,7 +21,9 @@ import (
 // months".
 type ScorePart struct {
 	ID, Name, Value, Note string
-	Tone                  Tone
+	// Short is a name of one or two words, such as "Cash", which stands beside the ring.
+	Short string
+	Tone  Tone
 	// Points are the ones it has out of Of. Today are its points now, while a change is tried out,
 	// and otherwise the same.
 	Points, Of, Today int
@@ -201,7 +203,7 @@ var (
 	}}
 	// The reading of a part stands under the opening of the dial, that of a month over the months.
 	dialPlace = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: var(--fw-space-xs); min-width: 0"))
+		return css.Style(css.Decls("--read-side: center; --read-text: center; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: var(--fw-space-xs); min-width: 0"))
 	}}
 	monthsHead = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("--read-width: auto; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 var(--fw-space-md)"))
@@ -230,12 +232,20 @@ var (
 	ringStyle    = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("stroke-width: 8")) }}
 	notchStyle   = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("stroke: var(--fw-surface-elev); stroke-width: 3")) }}
 
-	// The points of a part begin outside of the ring, however wide they are. Where letters are large
-	// and the dial is small they give way: the reading below it has them, and so has the list.
+	// The name and the points of a part begin outside of the ring, however wide they are. Where letters
+	// are large and the dial is small they give way: the reading below it has them, and so has the list.
 	dialSays = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: absolute; inset-inline-start: var(--x); inset-block-start: var(--y); translate: var(--back-x) var(--back-y); font-size: var(--fw-text-sm); font-variant-numeric: tabular-nums lining-nums; line-height: 1; white-space: nowrap; color: var(--fw-muted); pointer-events: none"),
+		return css.Style(css.Decls("position: absolute; inset-inline-start: var(--x); inset-block-start: var(--y); translate: var(--back-x) var(--back-y); font-size: var(--fw-text-sm); font-variant-numeric: tabular-nums lining-nums; line-height: 1.1; text-align: center; white-space: nowrap; color: var(--fw-muted); pointer-events: none"),
+			css.AttrSel(`[data-now="true"]`, css.Decls("color: var(--fw-fg)")),
 			css.AttrSel(`[data-tried="true"]`, css.Decls("font-weight: var(--fw-weight-semibold); color: var(--fw-blue)")),
 			css.Container(largeLetters, css.Decls("display: none")))
+	}}
+	// On a phone there is room for one name, that of the part that is read out. A name of two words then
+	// takes two lines.
+	dialName = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: block"),
+			css.Container("(max-width: 52rem)", css.Decls("inline-size: min-content; margin-inline: auto; white-space: normal")),
+			css.Container("(max-width: 30rem)", css.AttrSel(`[data-now="false"]`, css.Decls("display: none"))))
 	}}
 	dialCentre = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: absolute; inset-inline: 25%; inset-block-start: 58.8%; translate: 0 -50%; display: grid; justify-items: center; gap: var(--fw-space-2xs); line-height: 1; text-align: center; pointer-events: none"))
@@ -304,7 +314,7 @@ func (o ScoreOpts) dial(ctx context.Context, s *stage) h.Node {
 			sum(inkStroke.Sheet(), none, func(n []float64) float64 { return min(at(n, 0), at(n, 2)) }),
 			h.Fragment(o.notches()...)),
 		h.ForSlice(o.Parts, id, same, func(_ context.Context, item rx.Read[ScorePart], index rx.Read[int]) h.Node {
-			return o.says(item, index)
+			return o.says(s, item, index)
 		}),
 		h.Div(dialCentre.Sheet(),
 			h.Span(dialScore.Sheet(), Counting(ctx, s.name+" score", func(t *rx.Track) string { return strconv.Itoa(o.Score(t)) })),
@@ -349,10 +359,11 @@ func (o ScoreOpts) notches() []h.Item {
 	return out
 }
 
-// says writes the points of a part beside it.
-func (o ScoreOpts) says(item rx.Read[ScorePart], index rx.Read[int]) h.Node {
-	// The word is pushed away from the middle of the dial by half of its size: at the right it starts
-	// at its place, at the left it ends there.
+// says writes the name and the points of a part beside it.
+func (o ScoreOpts) says(s *stage, item rx.Read[ScorePart], index rx.Read[int]) h.Node {
+	now := func() h.Item {
+		return h.BindAttr("data-now", func(t *rx.Track) string { part, _ := s.active(t); return boolText(part.ID == item.Get(t).ID) })
+	}
 	place := func(name string, pick func(x, y float64) float64) h.Item {
 		return css.BindProp(name, func(t *rx.Track) string {
 			all, i := o.Parts(t), index.Get(t)
@@ -364,9 +375,25 @@ func (o ScoreOpts) says(item rx.Read[ScorePart], index rx.Read[int]) h.Node {
 		})
 	}
 	return h.Span(dialSays.Sheet(), h.Aria("hidden", "true"), place("--x", func(x, _ float64) float64 { return x / dialWide }), place("--y", func(_, y float64) float64 { return y / dialHigh }),
-		place("--back-x", func(x, _ float64) float64 { return (x-dialMiddle)/sayRing/2 - 0.5 }), place("--back-y", func(_, y float64) float64 { return (y-dialMiddle)/sayRing/2 - 0.5 }),
+		place("--back-x", func(x, y float64) float64 { return pushed(x-dialMiddle, y-dialMiddle) }), place("--back-y", func(x, y float64) float64 { return pushed(y-dialMiddle, x-dialMiddle) }),
+		now(),
 		h.BindAttr("data-tried", func(t *rx.Track) string { p := item.Get(t); return boolText(p.Points != p.Today) }),
-		h.Text(func(t *rx.Track) string { p := item.Get(t); return strconv.Itoa(p.Points) + "/" + strconv.Itoa(p.Of) }))
+		h.If(func(t *rx.Track) bool { return item.Get(t).Short != "" }, func(context.Context) h.Node {
+			return h.Span(dialName.Sheet(), now(), h.Text(func(t *rx.Track) string { return item.Get(t).Short }))
+		}),
+		h.Span(h.Text(func(t *rx.Track) string { p := item.Get(t); return strconv.Itoa(p.Points) + "/" + strconv.Itoa(p.Of) })))
+}
+
+// pushed is how much of its own size a word goes back along one direction, so that it stands outside of
+// the ring: at the right it starts at its place, at the left it ends there, and so it does above and
+// below. along is how far its place is from the middle of the dial in that direction, and across in the
+// other one.
+func pushed(along, across float64) float64 {
+	far := max(math.Abs(along), math.Abs(across))
+	if far == 0 {
+		return -0.5
+	}
+	return (along/far - 1) / 2
 }
 
 // scoreScale is the part of 0 to 100 that the months are drawn on: tens, at least twenty points.

@@ -27,7 +27,7 @@ func score(tried *rx.Signal[bool]) design.Picture {
 		Score: func(t *rx.Track) int { return saved(t) + 35 }, Today: rx.Const(55), Chosen: rx.Const("saved"), Marks: []int{60},
 		Parts: func(t *rx.Track) []design.ScorePart {
 			return []design.ScorePart{
-				{ID: "saved", Name: "Money you keep", Value: map[int]string{20: "20 of 50", 35: "35 of 50"}[saved(t)], Note: "8% of what comes in", Points: saved(t), Of: 50, Today: 20},
+				{ID: "saved", Name: "Money you keep", Short: "Kept", Value: map[int]string{20: "20 of 50", 35: "35 of 50"}[saved(t)], Note: "8% of what comes in", Points: saved(t), Of: 50, Today: 20},
 				{ID: "debts", Name: "Debt payments", Value: "30 of 30", Points: 30, Of: 30, Today: 30},
 				{ID: "cards", Name: "Card limits in use", Value: "10 of 20", Points: 10, Of: 20, Today: 10},
 			}
@@ -64,6 +64,27 @@ func TestScoreReadsOutItsPartsAndItsMonths(t *testing.T) {
 	press(months, "Home")
 	if got := says(months); got != "Oct: 48" {
 		t.Errorf("the first month says %q", got)
+	}
+}
+
+// Beside the ring the part that is read out is marked, because on a phone only that has its name there.
+func TestScoreNamesItsParts(t *testing.T) {
+	s := showpiece(t, design.ShowpieceOpts{Picture: score(rx.New(false))})
+	marked := func() string {
+		var out []string
+		for _, word := range s.QueryAll(`[data-dial] [data-now="true"]`) {
+			out = append(out, word.Text())
+		}
+		return strings.Join(out, ", ")
+	}
+	if got := marked(); got != "Kept20/50, Kept" {
+		t.Fatalf("marks %q, want the chosen part and its name", got)
+	}
+	// The next part has no short name, so only its points are marked.
+	s.Find("slider", "Rent takes most of it").KeyDown("ArrowRight")
+	s.Flush()
+	if got := marked(); got != "30/30" {
+		t.Errorf("marks %q when the next part is read out", got)
 	}
 }
 

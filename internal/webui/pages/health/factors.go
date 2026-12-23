@@ -18,13 +18,14 @@ import (
 
 var ratingTones = map[health.Rating]design.Tone{health.OnTarget: design.Good, health.Short: design.Watch, health.NoPoints: design.Bad}
 
-// factors lists what the score is made of, most costly first, and what is not in it.
-func factors(ctx context.Context, page rx.Getter[health.Page]) h.Node {
+// factors lists what the score is made of, most costly first, and what is not in it. A row and its part
+// of the dial light each other up through pointed.
+func factors(ctx context.Context, page rx.Getter[health.Page], pointed *rx.Signal[string]) h.Node {
 	list := func(title string, rows func(context.Context, health.Page) []design.Row) func(context.Context) h.Node {
 		get := func(t *rx.Track) []design.Row { return rows(ctx, page(t)) }
 		return func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return len(get(t)) > 0 }, func(ctx context.Context) h.Node {
-				return design.Rows(ctx, design.RowsOpts{Label: kit.Msg(title), Title: kit.Msg(title), Rows: get})
+				return design.Rows(ctx, design.RowsOpts{Label: kit.Msg(title), Title: kit.Msg(title), Rows: get, Pointed: pointed})
 			})
 		}
 	}
@@ -36,7 +37,7 @@ func counted(ctx context.Context, p health.Page) []design.Row {
 	var rows []design.Row
 	for _, f := range p.Factors {
 		part := parts[f.Kind]
-		row := design.Row{ID: string(f.Kind), Title: i18n.T(ctx, titleKey(f.Kind)), Href: openAddress(string(f.Kind)), Facts: []design.Fact{{Text: part.is(ctx, p)}}}
+		row := design.Row{ID: string(f.Kind), Part: string(f.Kind), Title: i18n.T(ctx, titleKey(f.Kind)), Href: openAddress(string(f.Kind)), Facts: []design.Fact{{Text: part.is(ctx, p)}}}
 		if p.Score != nil {
 			row.Meter = &design.Meter{Percent: f.Level, Tone: ratingTones[f.Rating]}
 			if !noDebts(p, f.Kind) {
@@ -49,7 +50,7 @@ func counted(ctx context.Context, p health.Page) []design.Row {
 	}
 	if p.Score != nil && p.Score.Deducted > 0 {
 		rows = append(rows, design.Row{
-			ID: "over", Title: i18n.T(ctx, "web.health.over"), Detail: i18n.T(ctx, "web.health.over.says"),
+			ID: "over", Part: "over", Title: i18n.T(ctx, "web.health.over"), Detail: i18n.T(ctx, "web.health.over.says"),
 			Reading: i18n.T(ctx, "web.health.over.points", i18n.Int("points", p.Score.Deducted)), Tone: design.Bad,
 		})
 	}

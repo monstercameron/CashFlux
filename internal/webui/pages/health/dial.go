@@ -12,7 +12,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
-	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/health"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -24,6 +23,8 @@ type dial struct {
 	page rx.Getter[health.Page]
 	// chosen is the kind of the part to look at and to change.
 	chosen *rx.Signal[string]
+	// pointed is the part under the pointer or the focus, on the dial or in the list below it.
+	pointed *rx.Signal[string]
 	// at is the stop to look at.
 	at *rx.Signal[place]
 }
@@ -34,8 +35,8 @@ type place struct {
 	stop int
 }
 
-func newDial(page rx.Getter[health.Page]) *dial {
-	d := &dial{page: page, chosen: rx.New(""), at: rx.New(place{})}
+func newDial(page rx.Getter[health.Page], pointed *rx.Signal[string]) *dial {
+	d := &dial{page: page, chosen: rx.New(""), pointed: pointed, at: rx.New(place{})}
 	if all := page(rx.Untracked()).Factors; len(all) > 0 {
 		d.chosen.Set(string(all[0].Kind))
 	}
@@ -67,7 +68,7 @@ func (d *dial) draw(ctx context.Context) h.Node {
 		ID: "score", Title: kit.Fn(func(t *rx.Track) string { return title(ctx, score(t)) }),
 		Note:   func(t *rx.Track) []design.Sentence { return dialNotes(d.page(t)) },
 		Choose: d.chosen.Set, CanChoose: func(id string) bool { _, ok := factorOf(d.page(rx.Untracked()), health.FactorKind(id)); return ok },
-		Control: d.control,
+		Pointed: d.pointed, Control: d.control,
 		Picture: design.ScorePicture(design.ScoreOpts{
 			Score: func(t *rx.Track) int {
 				if stop, ok := d.tried(t); ok {
@@ -105,7 +106,7 @@ func (d *dial) parts(ctx context.Context, t *rx.Track) []design.ScorePart {
 	stop, trying := d.tried(t)
 	out := make([]design.ScorePart, len(p.Factors))
 	for i, f := range p.Factors {
-		part := design.ScorePart{ID: string(f.Kind), Name: i18n.T(ctx, titleKey(f.Kind)), Note: parts[f.Kind].is(ctx, p), Tone: ratingTones[f.Rating], Points: f.Points, Of: f.Of, Today: f.Points}
+		part := design.ScorePart{ID: string(f.Kind), Name: i18n.T(ctx, titleKey(f.Kind)), Short: i18n.T(ctx, titleKey(f.Kind)+".brief"), Note: parts[f.Kind].is(ctx, p), Tone: ratingTones[f.Rating], Points: f.Points, Of: f.Of, Today: f.Points}
 		if trying && i < len(stop.Parts) {
 			part.Points, part.Of = stop.Parts[i].Points, stop.Parts[i].Of
 			if string(f.Kind) == d.chosen.Get(t) {
@@ -131,29 +132,26 @@ func (d *dial) value(ctx context.Context, p health.Page, kind health.FactorKind,
 
 // control is the choice of what to change, and the slider that changes it.
 func (d *dial) control(ctx context.Context) h.Node {
-	return widgets.Grid(ctx, widgets.GridOpts{Columns: 3, Items: []widgets.GridItem{
-		{Body: func(ctx context.Context) h.Node {
-			return kit.Select(ctx, kit.SelectOpts{
-				Common: kit.Common{ID: "change"}, Label: kit.Msg("web.health.try"), Value: d.chosen,
-				OptionsFn: func(t *rx.Track) []kit.Option {
-					var out []kit.Option
-					for _, f := range d.page(t).Factors {
-						out = append(out, kit.Option{Value: string(f.Kind), Label: kit.Msg(titleKey(f.Kind))})
-					}
-					return out
-				},
-			})
-		}},
-		{Span: 2, Body: func(context.Context) h.Node {
-			return h.Key(func(t *rx.Track) string { trial := d.trial(t); return fmt.Sprint(trial.Kind, len(trial.Stops)) }, func(ctx context.Context, _ string) h.Node {
-				trial := d.trial(rx.Untracked())
-				if len(trial.Stops) == 0 {
-					return notes(func(t *rx.Track) []string { return []string{d.nothingToTry(ctx, t)} })
+	return design.Tries(ctx, func(ctx context.Context) h.Node {
+		return kit.Select(ctx, kit.SelectOpts{
+			Common: kit.Common{ID: "change"}, Label: kit.Msg("web.health.try"), Value: d.chosen,
+			OptionsFn: func(t *rx.Track) []kit.Option {
+				var out []kit.Option
+				for _, f := range d.page(t).Factors {
+					out = append(out, kit.Option{Value: string(f.Kind), Label: kit.Msg(titleKey(f.Kind))})
 				}
-				return d.slider(ctx, trial)
-			})
-		}},
-	}})
+				return out
+			},
+		})
+	}, func(context.Context) h.Node {
+		return h.Key(func(t *rx.Track) string { trial := d.trial(t); return fmt.Sprint(trial.Kind, len(trial.Stops)) }, func(ctx context.Context, _ string) h.Node {
+			trial := d.trial(rx.Untracked())
+			if len(trial.Stops) == 0 {
+				return notes(func(t *rx.Track) []string { return []string{d.nothingToTry(ctx, t)} })
+			}
+			return d.slider(ctx, trial)
+		})
+	})
 }
 
 // slider goes along the stops of a trial, with less on the left and more on the right. Today is at

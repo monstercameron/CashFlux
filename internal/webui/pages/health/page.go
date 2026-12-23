@@ -52,15 +52,16 @@ func body(ctx context.Context, page rx.Getter[health.Page]) h.Node {
 		if c.empty {
 			return nothingYet(ctx, c.canEdit)
 		}
+		pointed := rx.New("")
 		var items []func(context.Context) h.Node
 		if c.scored {
-			items = append(items, newDial(page).draw)
+			items = append(items, newDial(page, pointed).draw)
 		}
-		lists := func(ctx context.Context) h.Node { return factors(ctx, page) }
+		lists := func(ctx context.Context) h.Node { return factors(ctx, page, pointed) }
 		if c.shocks {
 			lists = func(ctx context.Context) h.Node {
 				return widgets.Stack(ctx, widgets.StackOpts{Grid: true, Responsive: widgets.ResponsiveColumns{Base: 1, MD: 1, LG: 2}, Items: []func(context.Context) h.Node{
-					func(ctx context.Context) h.Node { return factors(ctx, page) },
+					func(ctx context.Context) h.Node { return factors(ctx, page, pointed) },
 					func(ctx context.Context) h.Node { return shocks(ctx, page) },
 				}})
 			}
