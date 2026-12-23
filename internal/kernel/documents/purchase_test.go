@@ -361,4 +361,18 @@ func TestReceiptDiscountsCurrenciesAndForeignOrders(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("orders without an order number stay in review as unreadable (#620)", func(t *testing.T) {
+		h := newHome(t)
+		csv := "Order ID,Order Date,Product Name,Unit Price,Quantity,Total Owed\n" +
+			"A-1,2026-06-10,Lamp,20.00,1,20.00\n" +
+			",2026-06-11,Mystery Gift,15.00,1,15.00\n"
+		r := h.receipt("noorder", csv, File{Name: "orders.csv"})
+		if r.Counts != (Counts{Lines: 2, Need: 2}) {
+			t.Fatalf("got %+v", r.Counts)
+		}
+		if r.Lines.Need[0].Doubt != DoubtUnreadable || r.Lines.Need[0].Problem != UnreadableText || r.Lines.Need[1].Doubt != DoubtPayment {
+			t.Errorf("got need %+v", r.Lines.Need)
+		}
+	})
 }

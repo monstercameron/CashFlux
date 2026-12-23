@@ -239,8 +239,14 @@ func fromBank(base head, account ofx.Statement) *imported {
 	in := &imported{head: base}
 	in.Bank, in.Part, in.Currency = true, account.AccountID, account.Currency
 	in.Begin, in.Until = dayOrZero(account.Start), dayOrZero(account.End)
-	if end, err := ofx.ParseAmount(account.Balance, currency.Decimals(account.Currency)); err == nil && account.Balance != "" {
-		in.End = &end
+	if account.Balance != "" {
+		if account.Currency != "" {
+			if end, err := ofx.ParseAmount(account.Balance, currency.Decimals(account.Currency)); err == nil {
+				in.End = &end
+			}
+		} else {
+			in.EndRaw = account.Balance
+		}
 	}
 	for i, t := range account.Transactions {
 		raw := t.Raw

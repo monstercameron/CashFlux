@@ -545,3 +545,27 @@ func TestALineThatCannotBeReadIsAnswered(t *testing.T) {
 		t.Errorf("got %+v", r.Counts)
 	}
 }
+
+// Unreadable lines in a pasted plain-text statement never disappear: counts add up, Add waits, and
+// left-out lines stay in history (#620).
+func TestPastedStatementKeepsUnreadableLines(t *testing.T) {
+	h := newHome(t)
+	pasted := "06/15/2026 RENT -1,200.00\n06/16/2026 COFFEE -5.50\n06/17/2026 GROCERIES -42.00\n06/18/2026 TAXI about 9\n06/32/2026 GYM -30.00\n"
+	if _, err := h.s.Read(t.Context(), "pasted", File{Data: []byte(pasted), AccountID: "checking"}); err != nil {
+		t.Fatal(err)
+	}
+	r := h.review("pasted")
+	if r.Counts != (Counts{Lines: 5, New: 3, Need: 2}) {
+		t.Fatalf("got counts %+v, need %+v", r.Counts, r.Lines.Need)
+	}
+	if r.Lines.Need[0].Problem != UnreadableAmount || r.Lines.Need[1].Problem != UnreadableDay {
+		t.Errorf("got need %+v", r.Lines.Need)
+	}
+	_, err := h.s.Add(t.Context(), "pasted", r.Stamp)
+	refused(t, err, ProblemOpen)
+	h.decide("pasted", Decision{Kind: Leave}, r.Lines.Need[0].ID, r.Lines.Need[1].ID)
+	h.add("pasted")
+	if d := h.details("pasted"); d.Counts != (Counts{Lines: 5, New: 3, Left: 2}) || len(d.Lines.Left) != 2 {
+		t.Errorf("left-out lines not kept in details: %+v, %+v", d.Counts, d.Lines.Left)
+	}
+}

@@ -222,6 +222,63 @@ func TestABankFileWithTwoAccounts(t *testing.T) {
 	}
 }
 
+// An OFX file without CURDEF reads its closing balance in the account's currency (not always 2
+// decimals), and one bad TRNAMT only marks that line unreadable instead of refusing the file (#620).
+func TestOFXClosingBalanceCurrencyAndBadAmount(t *testing.T) {
+	t.Run("closing balance without CURDEF uses account decimals", func(t *testing.T) {
+		h := newHome(t)
+		jpy := account("yen", "Yen", domain.TypeChecking, 0)
+		jpy.Currency, jpy.OpeningBalance.Currency = "JPY", "JPY"
+		kerneltest.Seed(t, h.Fixture, kernel.Accounts, jpy)
+
+		jpyOFX := ofxHead + "<STMTTRNRS><STMTRS><BANKACCTFROM><BANKID>1<ACCTID>7777<ACCTTYPE>CHECKING</BANKACCTFROM>" +
+			"<BANKTRANLIST><DTSTART>20260601<DTEND>20260630" +
+			ofxLine("j1", "20260613", "-5000", "RAMEN") +
+			"</BANKTRANLIST><LEDGERBAL><BALAMT>45000<DTASOF>20260630</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>"
+		if _, err := h.s.Read(t.Context(), "jpyofx", File{Name: "yen.ofx", Data: []byte(jpyOFX)}); err != nil {
+			t.Fatal(err)
+		}
+		h.ok(h.s.Answer(t.Context(), "jpyofx", QuestionAccount, "yen"))
+		r := h.review("jpyofx")
+		if r.Check == nil || r.Check.End == nil || r.Check.End.Amount != 45000 || r.Check.End.Currency != "JPY" {
+			t.Fatalf("JPY closing balance got %+v, want JPY 45000", r.Check)
+		}
+		if r.Lines.New[0].Amount == nil || r.Lines.New[0].Amount.Amount != -5000 {
+			t.Errorf("JPY line got %+v", r.Lines.New)
+		}
+		// Replacing the closing balance explicitly overrides EndRaw.
+		manual := money.New(40000, "JPY")
+		h.ok(h.s.SetStatement(t.Context(), "jpyofx", nil, &manual))
+		if r = h.review("jpyofx"); r.Check == nil || r.Check.End == nil || r.Check.End.Amount != 40000 {
+			t.Errorf("after SetStatement got %+v", r.Check)
+		}
+	})
+
+	t.Run("one bad amount in OFX keeps the rest and flags only the bad line", func(t *testing.T) {
+		h := newHome(t)
+		file := bankFile(ofxAccount("999", "0.00",
+			ofxLine("ok1", "20260613", "-5.00", "COFFEE"),
+			ofxLine("bad", "20260614", "about 9", "TAXI"),
+			ofxLine("ok2", "20260615", "-12.00", "LUNCH"),
+		))
+		if _, err := h.s.Read(t.Context(), "ofxbad", File{Name: "bad.ofx", Data: []byte(file), AccountID: "checking"}); err != nil {
+			t.Fatal(err)
+		}
+		r := h.review("ofxbad")
+		if r.Counts != (Counts{Lines: 3, New: 2, Need: 1}) || r.Lines.Need[0].Doubt != DoubtUnreadable || r.Lines.Need[0].Problem != UnreadableAmount || !strings.Contains(r.Lines.Need[0].Raw, "about 9") {
+			t.Fatalf("got counts %+v, need %+v", r.Counts, r.Lines.Need)
+		}
+		_, err := h.s.Add(t.Context(), "ofxbad", r.Stamp)
+		refused(t, err, ProblemOpen)
+		h.decide("ofxbad", Decision{Kind: Leave}, r.Lines.Need[0].ID)
+		h.add("ofxbad")
+		h.want("checking 06-13 COFFEE -5.00", "checking 06-15 LUNCH -12.00")
+		if d := h.details("ofxbad"); len(d.Lines.Left) != 1 {
+			t.Errorf("left-out line missing from history: %+v", d.Lines)
+		}
+	})
+}
+
 // What is kept goes into exports, so of a number of an account only the last four digits are.
 func TestTheNumberOfAnAccountIsNotKept(t *testing.T) {
 	h := newHome(t)

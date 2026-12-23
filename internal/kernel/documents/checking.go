@@ -7,9 +7,11 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/ofx"
 	"github.com/monstercameron/CashFlux/internal/statement"
 )
 
@@ -86,7 +88,14 @@ func (c compared) balances(in *imported) *balances {
 	if in.Kind != Statement {
 		return nil
 	}
-	out := balances{Start: in.stated(in.Start, c.account), End: in.stated(in.End, c.account)}
+	end := in.End
+	if end == nil && in.EndRaw != "" {
+		code := cmp.Or(in.Currency, c.account.Currency, c.world.base)
+		if parsed, err := ofx.ParseAmount(in.EndRaw, currency.Decimals(code)); err == nil {
+			end = &parsed
+		}
+	}
+	out := balances{Start: in.stated(in.Start, c.account), End: in.stated(end, c.account)}
 	steps, line := running(c.verdicts, c.account.IsLiability())
 	out.Line = line
 	if len(steps) > 0 {

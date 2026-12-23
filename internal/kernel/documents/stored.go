@@ -89,11 +89,13 @@ type layout struct {
 	Columns  *statement.Layout `json:"columns,omitempty"` // chosen by a person
 	// Answers are what a person said about the whole file.
 	Answers map[QuestionKind]string `json:"answers,omitempty"`
-	// Start and End are the balances of the statement, as the file or a person gives them.
-	Start *int64    `json:"start,omitempty"`
-	End   *int64    `json:"end,omitempty"`
-	Begin time.Time `json:"begin,omitzero"`
-	Until time.Time `json:"until,omitzero"`
+	// Start and End are the balances of the statement, as the file or a person gives them. EndRaw keeps
+	// an OFX closing balance when the file gave no currency, so it is read in the account's decimals.
+	Start  *int64    `json:"start,omitempty"`
+	End    *int64    `json:"end,omitempty"`
+	EndRaw string    `json:"endRaw,omitempty"`
+	Begin  time.Time `json:"begin,omitzero"`
+	Until  time.Time `json:"until,omitzero"`
 	// Printed: Start and End are as a statement prints them, which is what is owed for a debt.
 	Printed bool `json:"printed,omitempty"`
 }
