@@ -210,7 +210,11 @@ func handleAdminUserCreate(cfg Config, store *Store) http.HandlerFunc {
 			writeErrorJSON(w, ErrorReasonInternal, "recovery code hashing failed")
 			return
 		}
-		user, err := store.CreateLocalUserWithRole(req.Username, string(passwordHash), string(recoveryHash), req.Role, time.Now().UTC())
+		user, err := store.createLocalUserBy(callerOf(cfg, admin), req.Username, string(passwordHash), string(recoveryHash), req.Role, time.Now().UTC())
+		if writeOwnerRefusal(w, err) {
+			auditFromRequest(r, store, admin, "admin.user.create.denied", "user", req.Username)
+			return
+		}
 		if errors.Is(err, ErrUsernameTaken) {
 			writeErrorJSON(w, ErrorReasonInvalidArgument, "username is already registered")
 			return
@@ -256,8 +260,11 @@ func handleAdminUserUpdate(cfg Config, store *Store) http.HandlerFunc {
 			writeErrorJSON(w, ErrorReasonFailedPrecondition, "an admin cannot demote their own account")
 			return
 		}
-		err := store.UpdateUserIdentity(target, req.Username, req.Role)
+		err := store.updateUserIdentityBy(callerOf(cfg, admin), target, req.Username, req.Role)
 		switch {
+		case writeOwnerRefusal(w, err):
+			auditFromRequest(r, store, admin, "admin.user.update.denied", "user", target)
+			return
 		case errors.Is(err, ErrUsernameTaken):
 			writeErrorJSON(w, ErrorReasonInvalidArgument, "username is already registered")
 			return
@@ -541,7 +548,10 @@ func handleAdminUserSuspend(cfg Config, store *Store) http.HandlerFunc {
 			return
 		}
 		now := time.Now().UTC()
-		if err := store.SetUserSuspended(target, req.Suspended, now); err != nil {
+		if err := store.setUserSuspendedBy(callerOf(cfg, admin), target, req.Suspended, now); writeOwnerRefusal(w, err) {
+			auditFromRequest(r, store, admin, "admin.user.suspend.denied", "user", target)
+			return
+		} else if err != nil {
 			writeErrorJSON(w, ErrorReasonInternal, "suspend update failed")
 			return
 		}
@@ -572,7 +582,11 @@ func handleAdminUserDelete(cfg Config, store *Store) http.HandlerFunc {
 			writeErrorJSON(w, ErrorReasonFailedPrecondition, "an admin cannot delete their own account here")
 			return
 		}
-		existed, err := store.DeleteAccount(target)
+		existed, err := store.deleteAccountBy(callerOf(cfg, admin), target)
+		if writeOwnerRefusal(w, err) {
+			auditFromRequest(r, store, admin, "admin.user.delete.denied", "user", target)
+			return
+		}
 		if err != nil {
 			writeErrorJSON(w, ErrorReasonInternal, "delete failed")
 			return
