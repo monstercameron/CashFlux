@@ -177,6 +177,38 @@ func TestWhatStepsSay(t *testing.T) {
 }
 
 // TestMadeOfSteps checks that a tile shows the same when it is made of steps.
+// TestWhatStepsWaitFor fails when a form cannot tell a step that needs a choice from one that waits for
+// another, or from one that has nothing to say.
+func TestWhatStepsWaitFor(t *testing.T) {
+	h := household(t)
+	flow := studio.Step{Kind: studio.Take, Chart: studio.ChartOf{Over: studio.Flow, Months: 6}}
+	named := take("")
+	named.Name = "mine"
+	for _, c := range []struct {
+		name  string
+		draft studio.Draft
+		want  []studio.StepWait
+	}{
+		{"nothing to choose", steps(transactions, draw), []studio.StepWait{"", ""}},
+		{"a chart in and out", steps(flow, draw), []studio.StepWait{"", ""}},
+		{"no column yet", steps(transactions, studio.Step{Kind: studio.Keep}, draw), []studio.StepWait{"", studio.WaitsForChoice, studio.WaitsForStep}},
+		{"no figure yet", steps(take(""), draw), []studio.StepWait{studio.WaitsForChoice, studio.WaitsForStep}},
+		{"nothing before it", steps(draw), []studio.StepWait{studio.WaitsForChoice}},
+		{"a formula that names one", steps(named, studio.Step{Kind: studio.Work, Formula: "mine * 2"}), []studio.StepWait{studio.WaitsForChoice, studio.WaitsForStep}},
+		{"a problem is no waiting", steps(take("1 / 0"), draw), []studio.StepWait{"", ""}},
+	} {
+		var got []studio.StepWait
+		for _, step := range h.show(t, c.draft).Steps {
+			if got = append(got, step.Waits); step.Waits != "" && step.Problem != nil {
+				t.Errorf("%s: %s waits and has a problem", c.name, step.ID)
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
 func TestMadeOfSteps(t *testing.T) {
 	h := household(t)
 	one := figure("expense")

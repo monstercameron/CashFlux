@@ -124,6 +124,8 @@ const Tasks
 const ThisMonth
 const ThisYear
 const Transactions
+const WaitsForChoice
+const WaitsForStep
 const Work
 const YesNo
 const Yours
@@ -582,7 +584,11 @@ Value*Value
 // Columns are what a step after it can keep, add up and sort.
 Columns[]Column
 Problem*kernel.Problem
+// Waits says why nothing came out of a step without a Problem. It is empty for a step that is
+// complete, also when it has no rows and no value to say, such as one that draws.
+WaitsStepWait
 }
+type StepWait string
 type Subject string
 type Sum string
 type Test string

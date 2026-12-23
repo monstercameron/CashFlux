@@ -239,7 +239,20 @@ type StepShown struct {
 	// Columns are what a step after it can keep, add up and sort.
 	Columns []Column
 	Problem *kernel.Problem
+	// Waits says why nothing came out of a step without a Problem. It is empty for a step that is
+	// complete, also when it has no rows and no value to say, such as one that draws.
+	Waits StepWait
 }
+
+// StepWait says what a step waits for.
+type StepWait string
+
+const (
+	// WaitsForChoice is a step in which something still has to be chosen.
+	WaitsForChoice StepWait = "choice"
+	// WaitsForStep is a step that takes from one that waits, or names one in its formula.
+	WaitsForStep StepWait = "step"
+)
 
 // Column is a column of the rows between steps.
 type Column struct {

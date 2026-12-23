@@ -472,7 +472,9 @@ func (r *run) says() ([]StepShown, error) {
 		if err == nil && res.table {
 			one.Rows, one.Grouped, one.Columns = len(res.rows), res.grouped, res.columns
 		}
-		if err != nil && !errors.Is(err, errWaiting) {
+		if errors.Is(err, errWaiting) {
+			one.Waits = r.waits(i)
+		} else if err != nil {
 			trouble, err := troubleOf(err)
 			if err != nil {
 				return nil, err
@@ -484,6 +486,24 @@ func (r *run) says() ([]StepShown, error) {
 		out[i] = one
 	}
 	return out, nil
+}
+
+// waits says whether a step that waits does so for itself or for one that it needs.
+func (r *run) waits(i int) StepWait {
+	needs := r.from(i)
+	book := stepBook{run: r, self: i}
+	for _, name := range namesIn(r.steps[i]) {
+		needs = append(needs, book.find(name))
+	}
+	for _, need := range needs {
+		if need < 0 {
+			continue
+		}
+		if _, err := r.at(need); errors.Is(err, errWaiting) {
+			return WaitsForStep
+		}
+	}
+	return WaitsForChoice
 }
 
 // stepBook is the household's figures with the named steps of a tile. The name of a step wins, but in
