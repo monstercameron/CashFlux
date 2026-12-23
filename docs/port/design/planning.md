@@ -20,9 +20,9 @@ The first sentence is large and has one figure. The rest is text under it.
 
 | View, `State` | Large | Under it |
 |---|---|---|
-| Cash, `Lasts` | Your cash lasts the next 60 days, and never falls below about **$1,240**. | With your usual $1,150 a month, about $900 would be left on Feb 20. / … you would be about $300 short on Feb 20. Without a usual month: That counts bills and income you entered, not everyday spending. |
-| `BelowKeep` (amber) | You would be down to **$340** on Jan 2, less than you want to keep. | the same |
-| `RunsOut` (red) | You would be **$300** short on Jan 2. | the same |
+| Cash, `Lasts` | Before everyday spending, your cash stays above about **$1,240** until Feb 20. | With your usual $1,150 a month, about $900 would be left on Feb 20. / … you would be about $300 short on Feb 20. |
+| `BelowKeep` (amber) | You would be down to **$340** on Jan 2, less than you want to keep. | That counts bills and income you entered, not everyday spending. With your usual … as above. |
+| `RunsOut` (red) | You would be **$300** short on Jan 2. | the same as `BelowKeep` |
 | any of the three, `Daily`, only when it is `Tight` or not `DailyFree` | | Besides what is due, you can spend about $149 a day until your next income, Jan 5. / Nothing extra is left to spend before your next income, Jan 5: $740 is for your goals. / Nothing extra is left to spend before your next income, Jan 5. |
 | `NothingDue`, `NoAccount` | the empty view | |
 | Purchase, no price | You can spend **$1,412** until Dec 31. | You usually keep about $900 a month, and about $400 of debt payments go out of that. The second half only with such payments. |
@@ -33,16 +33,16 @@ The first sentence is large and has one figure. The rest is text under it.
 | Year ahead, `Up`, `Down` | Your net worth would be about **$193,200** in December 2027. | That is $10,800 more than today, at your usual pace. |
 | with an amount to try | the same sentence with the new figure | That is $2,400 more than at your usual pace, by spending $200 less a month. |
 | `BelowZero` (amber) | At your usual pace you would owe more than you own from **May 2027**. | |
-| Retirement, `Short`, `Lasts` | Your savings would last about **26** years after you stop working in 2056. | You would have about $1,016,396 then, in today's money, and spend $60,000 a year. |
-| `NoSpending`, `NoYear` | If you stop working in 2056, you would have about **$1,016,396** in today's money. / You have **$200,000** saved for retirement. Say when you want to stop working to see what it becomes. | Say under More what you would spend each year to see how long it lasts. |
+| Retirement, `Short`, `Lasts` | Your savings would last about **18** to **26** years after you stop working in 2056. / … from about **22** to more than **40** years … One number when both growths come to the same. | You would have about $640,000 to $1,016,000 then, in today's money, and spend $60,000 a year. |
+| `NoSpending`, `NoYear` | If you stop working in 2056, you would have about **$640,000** to **$1,016,000** in today's money. The lower end is with 4% growth, the higher with the one that is assumed. / You have **$200,000** saved for retirement. Say when you want to stop working to see what it becomes. | Say under More what you would spend each year to see how long it lasts. |
 | any, when a rate is missing | | That leaves out amounts in CHF, which have no exchange rate. |
 
-Links under the answer: **How this is estimated** (`?open=basis`); with a missing rate **Add rate for CHF** (`/settings?view=currencies`); in Purchase, when it does not fit, **Save up for it** (`/goals?open=new&amount=6000`); in Retirement, while nothing is added, **Add $6,200 a year, what you kept in the last 12 months**, which fills the field and saves nothing.
+Links under the answer: **How this is estimated** (`?open=basis`); with a missing rate **Add rate for CHF** (`/settings?view=currencies`); in Purchase, when it does not fit, **Save up for it** (`/goals?open=new&amount=6000`); in Retirement, while nothing is added, **Add $6,200 a year**, which fills the field and saves nothing. The answer says what it is made of: "In the last 12 months you kept about $6,200 after debt payments. The years ahead may differ."
 
 In Cash also **See what is due** (`/recurring`) for `RunsOut` and `BelowKeep`, and **Change what you keep** or **Set an amount to keep** (`/recurring?open=keep`): the form is the one of Bills. There is no advice on moving money: all cash accounts are in the figure already (#598). A single account that runs thin is shown by Bills.
 
 ## 3. Wireframes
-360 px: Cash, Purchase, Retirement. The figures are examples. **Changed since:** the picture of a view stands first, over the full width, with its message as the heading; the sum of Cash is a part of its own; the field of Year ahead stands in its picture; Purchase has a picture above its sum; Retirement asks only for the year at first, with the rest under "More", and its picture stands beside the fields as an empty frame until there is a year.
+360 px: Cash, Purchase, Retirement. The figures are examples. **Changed since:** the four views are tabs in a line below the title; the picture of a view stands first, over the full width, with its message as the heading; the sum of Cash is a part of its own; Purchase and Retirement have their fields in their picture as well, which is an empty frame with one sentence until there is something to draw; Retirement asks only for the year at first, with the rest under "More".
 
 ```
 ┌────────────────────────────────┐ ┌────────────────────────────────┐ ┌────────────────────────────────┐
@@ -70,7 +70,7 @@ In Cash also **See what is due** (`/recurring`) for `RunsOut` and `BelowKeep`, a
 └────────────────────────────────┘ └────────────────────────────────┘ └────────────────────────────────┘
 ```
 
-From 56.25 rem, here the year ahead: the chart takes the full width, below it two columns. In Purchase and Retirement the fields stand at the left of the result. Drawers slide in from the right.
+From 56.25 rem, here the year ahead: the chart takes the full width, below it two columns. Purchase and Retirement have the picture with its fields over the full width too, and how it adds up below. Drawers slide in from the right.
 
 ```
 │ Planning            (Cash | Purchase | Year ahead | Retirement)                     [Add plan] │
@@ -94,13 +94,13 @@ From 56.25 rem, here the year ahead: the chart takes the full width, below it tw
 | Part | Component and options | Data | Action |
 |---|---|---|---|
 | Frame | `design.Page`, `ViewOnly`; `Main` "Add plan" with `MainWhen`: Year ahead, may edit | `CanEdit` | `?open=new` |
-| Views | `kit.Segmented` with `Wrap` in `Scope`, name "What to plan" | | `?view=`, replaces |
+| Views | `PageOpts.Tabs`, name "What to plan", in a line below the title; `Opening` stands in the open one | | `?view=`, replaces |
 | Answer, links, attention | `design.Opening` | `State` and the figures | section 2 |
-| Cash: picture | `design.Showpiece` with `design.LinePicture`, a line of steps. `Start` is what there is now, `Line` the ends of the days, the first of them tonight. `Keep` shades what is below the amount to keep. `Mark` is the day of the answer: `Trouble`, or `Low` when the cash lasts. `Drops` are all payments, what is overdue today, and `Says` names what comes in. A day with one opens it in Bills. Above it 30, 60 (standard) and 90 days | `Cash.Start`, `Days`, `Keep`, `Trouble`, `Low`, `Moves` | `?days=`, replaces; `/recurring?view=calendar&day=` |
-| Cash: what moves it most | `widgets.Panel`, link "All bills" (`/recurring`); `design.Rows` `Plain`, `Signed`: the five largest, title → `/recurring?open=<id>`; an overdue one "Overdue since Dec 19" in red | `Cash.Largest` | |
-| Cash: how it adds up | `design.KeyFigure`, `Said`: in your accounts now (and what is left tonight), comes in, goes out, and what is left on the last day | `Start`, `Tonight`, `In`, `Out`, `End` | |
+| Cash: picture | `design.Showpiece` with `design.LinePicture`, a line of steps. `Start` is what there is now, `Line` the ends of the days, the first of them tonight. `Keep` shades what is below the amount to keep. `Mark` is the day of the answer: `Trouble`, or `Low` when the cash lasts. `Drops` are all that comes in and goes out, what is overdue today. `Other` is what is left with everyday spending. A day with one opens it in Bills. Above it 30, 60 (standard) and 90 days | `Cash.Start`, `Days`, `Keep`, `Trouble`, `Low`, `Moves`, `DaysWithEveryday` | `?days=`, replaces; `/recurring?view=calendar&day=` |
+| Cash: what moves it most | `widgets.Panel`, link "All bills" (`/recurring`); `design.Rows` `Plain`, `Signed`: the five largest, one row for all payments of an item with the same amount, with their days; title → `/recurring?open=<id>`; an overdue one "Overdue since Dec 19" in red. Then what is not in the list, coming in and going out each on its own: "And 9 smaller payments" with their sum | `Cash.Grouped`, `Others` | |
+| Cash: how it adds up | `design.KeyFigure`, `Said`: in your accounts now (and what is left tonight), comes in, goes out, and what is left on the last day, before everyday spending, in the same words as the picture | `Start`, `Tonight`, `In`, `Out`, `End` | |
 | Purchase: fields | `design.Worksheet` without `Save`: `AmountInput` price; `ChoiceInput` when: "Now" and the next 24 months | `Purchase.Months` | `?amount=`, `?month=`, replaces |
-| Purchase: picture | `design.Showpiece` with `design.LinePicture`, for "Now" with a price: the cash of the next 60 days with the purchase, lighter without it, `Mark` on the lowest day with it. The note says that everyday spending does not count | `Purchase.Ahead` | |
+| Purchase: picture | `design.Showpiece` with `design.LinePicture`, for "Now" with a price: the cash of the next 60 days with the purchase, lighter without it, `Mark` on the lowest day with it, `Drops` the purchase and all that comes in and goes out. The note says that everyday spending does not count | `Purchase.Ahead` | |
 | Purchase: how it adds up | `design.KeyFigure`, `Said`, in the order of the kernel, without the subtotal | `Purchase.Lines` | |
 | Year: picture | `design.Showpiece` with `design.LinePicture`: `Line` is the past, `Expected` the year ahead or what is tried, then with the usual pace as `Other`. `Mark` is the end. The message is what a usual month keeps. Below it the end in today's money, not at 0% | `Year.Past`, `Usual`, `Tried`, `Pace`, `Real` | |
 | Year: try | in the picture, so that the line moves beside the field: `design.Worksheet` with `AmountInput` "Spend less each month"; link "Save as a plan" | | `?amount=`; `?open=new&amount=200` |
@@ -108,7 +108,7 @@ From 56.25 rem, here the year ahead: the chart takes the full width, below it tw
 | Plan drawer | `design.Record`. Answer (`plan.*`); `Trend`, with the usual pace as `Other` for a plan that changes the household; section "What happens" with `Rows` of its amounts; section "What this assumes". Actions "Edit", More: "Delete plan" | `Plan(id)` | `?edit=<id>`, `RemovePlan` |
 | Plan form | `design.Editor`: name; "Starts with" `PickInput`: What we have today, a cash account by name and balance, Another amount; that amount; first and last month as `DayInput`; "Each month" `ChoiceInput` Keep more, Spend more, with `AmountInput`; "Once" `design.EntriesInput` with name, comes in or goes out, amount, day; `Fold` "Growth": yearly change of the monthly amount, yearly return, both `PercentInput` | `PlanForm(id)`, `Starts` | `AddPlan`, `EditPlan` |
 | Retirement: fields | `design.Worksheet` with `Save`: `NumberInput` the year; `FoldOpen` "More", closed at first, with two `AmountInput` and two `PercentInput`. The growth says that it is an assumption and no promise, the prices that Year ahead uses them too. An added amount of zero is an empty field | `Retirement.Saved` | `SetRetirement` |
-| Retirement: picture | `design.Showpiece` with `design.LinePicture`: every year until the money ends or 30 years of retirement have passed, in today's money. `Mark` is the end of work. The message says whether the savings become what it takes. `Other` is the same with 4% growth, and the note says what that comes to. `Empty` without a year | `Retirement.Years`, `WorkEnds`, `Needed`, `Reach`, `Lower` | |
+| Retirement: picture | `design.Showpiece` with `design.LinePicture`: every year until the money ends or 30 years of retirement have passed, in today's money. `Mark` is the end of work. The message sets what it takes beside what there is when work ends, the amount that is marked. The year the savings reach it is below, because it may lie outside the drawing. `Other` is the same with 4% growth. Everything estimated is in thousands (`Step`, less for small savings), and the parts add up as shown. `Empty` without a year | `Retirement.Years`, `WorkEnds`, `Needed`, `Reach`, `Lower` | |
 | Retirement: what it takes, and in the money of that year | two `design.KeyFigure`, `Said`: what you need, when you get there, simulated futures; the savings of now, what is added and the growth, which add up | `Needed`, `Futures`, `Then` | |
 | How this is estimated | `design.Drawer`, `design.Record`, one per view (`?open=basis`). Cash: what counts and what does not. Purchase, year: `Rows` of the months behind the pace with what was kept in each; goals; debt payments, which go out of the usual month in Purchase and change nothing in Year ahead. Retirement: growth, prices, that the yearly amount does not grow, the 4% rule and its source, how the futures were simulated | `Basis` | |
 
