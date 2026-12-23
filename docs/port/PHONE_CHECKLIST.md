@@ -31,3 +31,14 @@ Steps 1 to 6 in Chrome, on a phone with 4 GB or less.
 | Phone and system | Day | 2 | 3 | 4 | 5 | 6 |
 | --- | --- | --- | --- | --- | --- | --- |
 | not tried yet | | | | | | |
+
+## 3. Each page with a finger and a screen reader
+
+The issue of a page is closed without this, because nobody can do it on a computer. Use VoiceOver on an iPhone or
+TalkBack on Android. Everywhere: the title is read first, every button says what it does, and a sheet that
+closes leads back to where it was opened.
+
+| Page | What to try | Phone, system and day |
+| --- | --- | --- |
+| Help (#449) | Search for "passcode": the number of answers is said. Open an answer: it is said to be open, and its text comes next. Open a topic and go back. | not tried yet |
+| About (#453) | Open `/privacy`: the headings come in order, privacy first. Open the license and close it. Follow the link to the backup and come back. | not tried yet |
