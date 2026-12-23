@@ -37,6 +37,8 @@ func (g *guide) opening(t *rx.Track) *design.Opening {
 	answer := []design.Sentence{design.Say("web.help.answer.ask")}
 	switch {
 	case len(page.Steps) == 0 || page.Hidden:
+	case page.AllArchived:
+		answer = []design.Sentence{design.Say("web.help.answer.archived")}
 	case page.Taken == 0:
 		answer = []design.Sentence{design.Say("web.help.answer.none")}
 	default:
@@ -56,13 +58,19 @@ func (g *guide) steps(ctx context.Context) h.Node {
 			return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 				func(ctx context.Context) h.Node { return stepRows(ctx, page) },
 				func(context.Context) h.Node {
-					return h.If(func(t *rx.Track) bool { return page(t).Next == help.StepAccount }, func(ctx context.Context) h.Node {
-						return h.Div(kit.Link(ctx, kit.LinkOpts{Label: kit.Msg("web.help.to.setup"), Href: "/setup"}))
+					return h.If(func(t *rx.Track) bool { return page(t).Next == help.StepAccount }, func(context.Context) h.Node {
+						return h.Div(h.IfElse(func(t *rx.Track) bool { return page(t).AllArchived }, lead("web.help.restore", "/accounts?archived=1"), lead("web.help.to.setup", "/setup")))
 					})
 				},
 			}})
 		})
 	}})
+}
+
+func lead(label, href string) func(context.Context) h.Node {
+	return func(ctx context.Context) h.Node {
+		return kit.Link(ctx, kit.LinkOpts{Label: kit.Msg(label), Href: href})
+	}
 }
 
 func stepRows(ctx context.Context, page rx.Getter[help.Page]) h.Node {

@@ -195,6 +195,22 @@ func TestStepsStandInGettingStarted(t *testing.T) {
 	}
 }
 
+// Whoever has archived every account can bring one back or add one.
+func TestEveryAccountIsArchived(t *testing.T) {
+	archived := steps(help.StepTransaction)
+	archived.AllArchived = true
+	s := open(t, area{API: answers(t), page: archived}, "/help?view=start")
+	s.WaitFor("the sentence", has(s, "Every account is archived."))
+	for name, address := range map[string]string{"Bring one back": "/accounts?archived=1", "Add an account": "/accounts?open=new"} {
+		if got, _ := s.Find("link", name).Attr("href"); got != address {
+			t.Errorf("%q leads to %q", name, got)
+		}
+	}
+	if has(s, "Set up CashFlux")() {
+		t.Error("a household with accounts is sent to Setup")
+	}
+}
+
 func TestAQuestionHasAnAddress(t *testing.T) {
 	s := open(t, answers(t), "/help?open=currency")
 	s.WaitFor("the answer", has(s, "needs an exchange rate"))

@@ -38,11 +38,13 @@ var copyPage = map[string]string{
 
 	"web.help.answer.ask":              "What do you need help with?",
 	"web.help.answer.none":             "Add an account to see what you can spend.",
+	"web.help.answer.archived":         "Every account is archived.",
 	"web.help.answer.next.account":     "Next, add an account.",
 	"web.help.answer.next.transaction": "Next, add a transaction.",
 	"web.help.answer.next.budget":      "Next, set a budget.",
 	"web.help.answer.next.goal":        "Next, set a goal.",
 	"web.help.steps":                   "First steps",
+	"web.help.restore":                 "Bring one back",
 	"web.help.step.account":            "Add an account",
 	"web.help.step.transaction":        "Add a transaction",
 	"web.help.step.budget":             "Set a budget",

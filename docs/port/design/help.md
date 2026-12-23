@@ -16,6 +16,7 @@ Help knows one thing about the household: whether its first steps are done. The 
 |---|---|
 | Nothing done | Add an account to see what you can spend. |
 | Some steps open | 2 of 4 steps are done. Next, set a budget. |
+| Accounts, but every one archived (#738) | Every account is archived. The step "Add an account" is open, and below the steps is "Bring one back" → `/accounts?archived=1` instead of "Set up CashFlux" |
 | All done; hidden on Home; view-only; sample data | What do you need help with? |
 | Not known yet, or not readable | No sentence. The page starts with the search field. |
 
