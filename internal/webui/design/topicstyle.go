@@ -28,7 +28,7 @@ var (
 	// The bar at the top of the window stays, so the index stops below it.
 	indexStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-md); min-width: 0"),
-			css.Media(ds.AtMD+" and (min-height: "+ds.Value("--fw-bp-short")+")", css.Decls("position: sticky; top: calc(var(--fw-size-bar) + var(--fw-space-md)); max-height: calc(var(--fw-size-viewport) - var(--fw-size-bar) - 2 * var(--fw-space-md)); overflow-y: auto; padding: var(--fw-space-2xs)")))
+			css.Media(ds.AtMD+" and (min-height: "+ds.Value("--fw-bp-short")+")", css.Decls("position: sticky; top: calc("+barHeight+" + var(--fw-space-md)); max-height: calc(var(--fw-size-viewport) - "+barHeight+" - 2 * var(--fw-space-md)); overflow-y: auto; padding: var(--fw-space-2xs)")))
 	}}
 	indexTitleStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("margin: 0 0 var(--fw-space-2xs); font-size: var(--fw-text-sm); font-weight: var(--fw-weight-semibold); color: var(--fw-muted)"),

@@ -53,8 +53,8 @@ func TestThePageKeepsRoomForItsHeader(t *testing.T) {
 	page := testkit.RenderSSR(t, app.New(mux, app.WithGlobalCSS(design.GlobalCSS(design.Theme())...)), "/t")
 	css := strings.ReplaceAll(page.CSS, " ", "")
 	for _, rule := range []string{
-		":root{scroll-padding-top:calc(var(--fw-size-bar)+var(--fw-space-sm))",
-		`header[data-sticky="true"]:is(a,button){scroll-margin-top:calc(-1*calc(var(--fw-size-bar)+var(--fw-space-sm)))`,
+		":root{scroll-padding-top:calc(var(--bar-height,var(--fw-size-bar))+var(--fw-space-sm))",
+		`header[data-sticky="true"]:is(a,button){scroll-margin-top:calc(-1*calc(var(--bar-height,var(--fw-size-bar))+var(--fw-space-sm)))`,
 	} {
 		if !strings.Contains(css, rule) {
 			t.Errorf("no rule %s", rule)

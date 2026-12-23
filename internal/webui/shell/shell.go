@@ -102,7 +102,7 @@ func railOf(ctx context.Context, mode *widgets.ModeToggle, own *design.Data[page
 func bar(ctx context.Context, who *person, side *rx.Signal[bool], wide rx.Getter[bool]) h.Node {
 	phone := observers.MatchMedia(ctx, ds.BelowMD)
 	return widgets.NavBar(ctx, widgets.NavBarOpts{
-		Brand: kit.Msg("web.brand"), Sticky: true, Fit: widgets.FitWide,
+		Common: kit.Common{Attrs: []h.Item{design.BarHeight(ctx)}}, Brand: kit.Msg("web.brand"), Sticky: true, Fit: widgets.FitWide,
 		Trailing: func(ctx context.Context) h.Node {
 			return h.Div(barEndStyle.Sheet(),
 				// On phones the bottom bar has this button.

@@ -251,13 +251,13 @@ func stops(in *h.ElRef) []*h.ElRef {
 func Messages(ctx context.Context) h.Node {
 	r := Use(ctx)
 	return h.Fragment(
-		h.Style(h.Text(func(t *rx.Track) string { return messageRoom(r.Toasts.height.Get(t), r.dock.Get(t)) })),
+		h.Style(h.Text(func(t *rx.Track) string { return messageRoom(r.Toasts.height.Get(t), r.dock.Get(t), r.bar.Get(t)) })),
 		r.Toasts.Node(ctx))
 }
 
-// messageRoom tells the document how high the messages and the inside of the dock are. The messages lie in
+// messageRoom tells the document how high the messages, the inside of the dock and the header are. The messages lie in
 // another branch of the document than what makes room for them, so only its root can hold these numbers.
-func messageRoom(message, dock float64) string {
+func messageRoom(message, dock, bar float64) string {
 	var rules []css.GlobalRule
 	say := func(name string, height float64, around string) {
 		if height > 0 {
@@ -267,6 +267,7 @@ func messageRoom(message, dock float64) string {
 	}
 	say("--message-room", message, "max(var(--fw-space-md), env(safe-area-inset-bottom)) + var(--fw-space-sm)")
 	say("--dock-room", dock, "2 * var(--fw-space-sm) + var(--fw-space-xs)")
+	say("--bar-height", bar, "var(--fw-border-width)")
 	return css.RenderGlobalCSS(rules)
 }
 
