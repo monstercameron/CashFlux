@@ -3,12 +3,14 @@
 //go:build js && wasm
 
 // Plans is the canonical pricing/comparison surface (R31-plans). It shows the
-// Free (local, always) vs Cloud (optional, paid) tiers with REAL prices, plain
-// language, no dark patterns, and an easy path back to free. It replaces the
-// one-shot UpgradeSheet as the durable discover-pricing destination.
+// Free (local, always) vs Cloud (optional, paid) tiers in plain language, no dark
+// patterns, and an easy path back to free. It replaces the one-shot UpgradeSheet as
+// the durable discover-pricing destination. Cloud has a price, a trial and a way to
+// subscribe only when the connected server says that checkout is possible.
 package screens
 
 import (
+	"github.com/monstercameron/CashFlux/internal/backendauth"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
@@ -16,19 +18,33 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
+// CloudBilling says what may be shown about Cloud. It uses hooks, so call it once,
+// first. The app package sets it at boot, because it holds the connection to the
+// server; without it there is no server.
+var CloudBilling = func() backendauth.BillingView { return backendauth.BillingFor(false, false, "") }
+
 // Plans renders a Free vs Cloud comparison surface with honest pricing.
 // It is the permanent, re-discoverable entry point for the upgrade decision
 // (R31-reengage). No dark patterns: both prices shown, easy navigation away.
 func Plans() ui.Node {
-	priceAnnual := uistate.T("settings.cloudPriceAnnual")
-	priceMonthly := uistate.T("settings.cloudPriceMonthly")
+	billing := CloudBilling()
+	current := uistate.T("plans.currentPlan")
+	// Neither a price nor a promise about one, until somebody can subscribe.
+	price := P(css.Class(tw.FontMD, tw.FontSemibold, tw.My2), Attr("data-testid", "cloud-not-open"), uistate.T("cloud.notOpen"))
+	switch {
+	case billing.Subscribed:
+		current = uistate.T("plans.currentCloud")
+		price = Fragment()
+	case billing.Offer:
+		price = planPrice(uistate.T("settings.cloudPriceAnnual"), uistate.T("plans.orMonthly", uistate.T("settings.cloudPriceMonthly")))
+	}
 	return Div(css.Class("plans-page", tw.Flex, tw.FlexCol, tw.Gap4, tw.MxAuto, tw.Py2),
 		Attr("aria-label", uistate.T("plans.pageTitle")),
 
 		// Current-plan chip (R31-chip): surfaces free/local status prominently.
 		Div(css.Class("plan-chip", tw.InlineFlex, tw.ItemsCenter, tw.Gap1, tw.Px3, tw.Py1, tw.RoundedFull, tw.FontSM, tw.FontMedium),
 			Span(css.Class("plan-chip-dot")),
-			uistate.T("plans.currentPlan"),
+			current,
 		),
 
 		// Two-column (or stacked) comparison cards.
@@ -38,8 +54,7 @@ func Plans() ui.Node {
 			planCard(
 				uistate.T("plans.freeTitle"),
 				uistate.T("plans.freeTagline"),
-				uistate.T("plans.freePrice"),
-				"",
+				planPrice(uistate.T("plans.freePrice"), ""),
 				[]string{
 					uistate.T("plans.freeFeature1"),
 					uistate.T("plans.freeFeature2"),
@@ -54,34 +69,22 @@ func Plans() ui.Node {
 			planCard(
 				uistate.T("plans.cloudTitle"),
 				uistate.T("plans.cloudTagline"),
-				priceAnnual,
-				uistate.T("plans.orMonthly", priceMonthly),
+				price,
 				[]string{
 					uistate.T("plans.cloudFeature1"),
 					uistate.T("plans.cloudFeature2"),
 					uistate.T("plans.cloudFeature3"),
 					uistate.T("plans.cloudFeature4"),
 				},
-				// CTA: opens Settings (the Cloud tab holds Stripe Checkout, same as
-				// UpgradeSheet). Settings is a modal, not a route — a /settings href
-				// silently landed on the dashboard.
-				Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap2),
-					Button(
-						Type("button"),
-						css.Class("btn btn-primary", tw.WFull, tw.TextCenter),
-						OnClick(Prevent(func() { uistate.OpenGlobalSettingsAt("cloud") })),
-						uistate.T("plans.startTrial"),
-					),
-					P(css.Class(tw.FontXS, tw.TextDim, tw.TextCenter), uistate.T("plans.cloudTrial")),
-				),
+				ui.CreateElement(cloudPlanAction, billing),
 				true,
 			),
 		),
 
-		// Trust / cancellation note — shown below both cards, not gated.
-		P(css.Class("plans-trust", tw.FontXS, tw.TextFaint, tw.TextCenter, tw.Mx3),
+		// Trust / cancellation note — a promise about a subscription, so it comes with one.
+		If(billing.Offer, P(css.Class("plans-trust", tw.FontXS, tw.TextFaint, tw.TextCenter, tw.Mx3),
 			uistate.T("plans.cloudTrust"),
-		),
+		)),
 
 		// Self-host note.
 		P(css.Class("plans-selfhost", tw.FontXS, tw.TextFaint, tw.TextCenter, tw.Mx3),
@@ -90,8 +93,31 @@ func Plans() ui.Node {
 	)
 }
 
+// cloudPlanAction is the way to a subscription, or to the one somebody has. It opens
+// Settings: the Cloud tab holds Stripe Checkout, same as UpgradeSheet. Settings is a
+// modal, not a route — a /settings href silently landed on the dashboard.
+func cloudPlanAction(billing backendauth.BillingView) ui.Node {
+	openCloud := ui.UseEvent(func() { uistate.OpenGlobalSettingsAt("cloud") })
+	button := func(id, label string) ui.Node {
+		return Button(Type("button"), css.Class("btn btn-primary", tw.WFull, tw.TextCenter), Attr("data-testid", id), OnClick(openCloud), label)
+	}
+	return Fragment(
+		If(billing.Subscribed, button("plans-manage", uistate.T("plans.manageSub"))),
+		If(billing.Offer, Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap2),
+			button("plans-start-trial", uistate.T("plans.startTrial")),
+			P(css.Class(tw.FontXS, tw.TextDim, tw.TextCenter), uistate.T("plans.cloudTrial")),
+		)),
+	)
+}
+
+// planPrice is the price of a tier, with the other way to pay below it.
+func planPrice(primary, secondary string) ui.Node {
+	return Div(css.Class("plan-price", tw.FontSemibold, tw.FontXL), primary,
+		If(secondary != "", Span(css.Class(tw.FontXS, tw.TextDim, tw.Block), secondary)))
+}
+
 // planCard renders one pricing tier card.
-func planCard(title, tagline, primaryPrice, secondaryPrice string, features []string, cta ui.Node, highlighted bool) ui.Node {
+func planCard(title, tagline string, price ui.Node, features []string, cta ui.Node, highlighted bool) ui.Node {
 	cardClass := "plan-card"
 	if highlighted {
 		cardClass = "plan-card plan-card--cloud"
@@ -105,16 +131,12 @@ func planCard(title, tagline, primaryPrice, secondaryPrice string, features []st
 			),
 		)
 	}
-	priceEl := []any{css.Class("plan-price", tw.FontSemibold, tw.FontXL), primaryPrice}
-	if secondaryPrice != "" {
-		priceEl = append(priceEl, Span(css.Class(tw.FontXS, tw.TextDim, tw.Block), secondaryPrice))
-	}
 	return Div(css.Class(cardClass),
 		Attr("role", "region"),
 		Attr("aria-label", title),
 		P(css.Class("plan-title", tw.FontSemibold, tw.TextLg), title),
 		P(css.Class("plan-tagline", tw.FontSM, tw.TextDim, tw.Mt1), tagline),
-		Div(append([]any{}, priceEl...)...),
+		price,
 		Div(featureNodes...),
 		cta,
 	)

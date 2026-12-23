@@ -1,3 +1,11 @@
+## 2026-12-23 — Cloud prices only when somebody can subscribe
+
+Plans, Settings and the upgrade sheet named $34.99, $3.99 and a 14-day trial to everybody, although no server takes a payment yet (#638, #639, #640). The answer was there already: `/v1/version` says whether billing is on and which payment providers are ready, and the app read both without using them. `backendauth.BillingFor` is now the one rule for all three places. The texts stay in the catalog, so the offer comes back by itself when a server can sell.
+
+A provider counted as ready with its key alone, so a server with a Stripe key and no price would have shown prices and then failed at the checkout. It is named only when it has a price.
+
+Not changed: an ended subscription still cannot be started again while a trial is on record (#639), and the trial is still not part of the checkout (#638). Both have to be settled before billing is switched on.
+
 ## 2026-12-14 — Prepare v1.19.162
 
 Integrated #279–#282 and #284–#287 with the contributor history intact. Verified the merge contents against the combined review checkout. The server, store, account and transaction package checks, focused screen tests and browser storage tests passed. Two picker scenarios timed out under parallel load and each passed twice in isolation. The local production suite timed out in the device erase scenario. Check both CI production shards before publishing the tag.
