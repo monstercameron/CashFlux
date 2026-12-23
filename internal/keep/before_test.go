@@ -289,8 +289,16 @@ func TestTheCopyNeedsNoPasscode(t *testing.T) {
 			w := closedOn(t, place)
 			ok(t, w.open(t))
 			act(t, w)
-			if b, _ := d.before(t, saved.DefaultWorkspace); b.Values[saved.DatasetKey] != string(dataset) {
-				t.Errorf("the copy is %.40q", b.Values[saved.DatasetKey])
+			if name != "a save" { // the household is still in the earlier form, and the first save copies it
+				if _, there := d.before(t, saved.DefaultWorkspace); there || saved.Version(d.values[saved.DatasetKey]) != earlier {
+					t.Errorf("a copy: %v, and the household is in version %d", there, saved.Version(d.values[saved.DatasetKey]))
+				}
+				w.change(t, "two")
+				ok(t, w.Save(t.Context()))
+			}
+			b, _ := d.before(t, saved.DefaultWorkspace)
+			if kept, _, err := saved.Dataset([]byte(b.Values[saved.DatasetKey])); err != nil || string(kept) != string(dataset) {
+				t.Errorf("the copy is %.40q, %v", kept, err)
 			}
 			d.restored(t, saved.DefaultWorkspace).holds(t, "one")
 		})

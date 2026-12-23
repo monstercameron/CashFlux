@@ -55,6 +55,8 @@ type Seen struct {
 	// known are the values of household, and journal the names of the records that go with them.
 	known   map[string]string
 	journal []string
+	// broken is what has to be repaired before anything else is written, or nil.
+	broken *broken
 }
 
 // Place is where the open household and the device's other values lie. It is the device.Drawer of the
@@ -65,6 +67,8 @@ type Place struct {
 	unlock func(raw string) (string, error)
 	key    Key
 	now    func() time.Time
+	// begin is Options.Ready, or nil.
+	begin func(ctx context.Context) error
 
 	mu   sync.Mutex
 	open bool
@@ -95,8 +99,10 @@ func (p *Place) WithKey(key Key) *Place {
 }
 
 // Open reads the household. This window may write nothing until it shows the household and calls Take.
-// What is damaged is repaired as far as possible, and a copy of the original is kept. A change of the
-// passcode that has begun is finished first, with ErrPending if that does not work.
+// What is damaged is repaired as far as possible, and a copy of the original is kept. With Options.Ready
+// that waits for the first write. A change of the passcode that has begun is finished first, with ErrPending
+// if that does not work. That does not wait, since the household cannot be read before, and leaves the
+// household in the form of the version that began it.
 func (p *Place) Open(ctx context.Context) (Seen, error) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -115,12 +121,12 @@ func (p *Place) Open(ctx context.Context) (Seen, error) {
 		return Seen{}, err
 	}
 	for range 3 {
-		seen, found, err := p.look(ctx)
+		seen, _, err := p.look(ctx)
 		if err != nil {
 			return Seen{}, err
 		}
-		if found.repair {
-			seen, err = p.repair(ctx, seen, found, seen.Dataset)
+		if seen.broken != nil && p.begin == nil {
+			seen, err = p.repair(ctx, seen, seen.broken.at, seen.Dataset)
 			if errors.Is(err, ErrChanged) {
 				continue
 			}
@@ -156,6 +162,9 @@ func (p *Place) ready(ctx context.Context) error {
 func (p *Place) StartOver(ctx context.Context, dataset []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
+	if err := p.await(ctx); err != nil {
+		return err
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	workspace, contents, err := p.read(ctx, true)
@@ -237,7 +246,7 @@ func (p *Place) Look(ctx context.Context) (Seen, bool, error) {
 	if err != nil {
 		return Seen{}, false, err
 	}
-	if len(now.Errors) == 0 && !slices.ContainsFunc(names, func(name string) bool { return p.seen.known[name] != now.Values[name] }) {
+	if p.unchanged(names, now) {
 		return Seen{}, false, nil
 	}
 	seen, err := p.again(ctx)
@@ -348,6 +357,9 @@ func (p *Place) look(ctx context.Context) (Seen, found, error) {
 			return Seen{}, found{}, err
 		}
 		seen.Dataset, at.repair = []byte(dataset), repair || at.lost
+		if at.repair {
+			seen.broken = &broken{at: at, dataset: seen.Dataset}
+		}
 		return seen, at, nil
 	}
 	return Seen{}, found{}, ErrDamaged // not reached: the second round returns
@@ -524,10 +536,12 @@ func (p *Place) Get(name string) (string, error) {
 func (p *Place) Set(values map[string]string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	p.mu.Lock()
+	if err := p.lock(ctx); err != nil {
+		return err
+	}
 	defer p.mu.Unlock()
-	if !p.open {
-		return ErrClosed
+	if err := p.mend(ctx); err != nil {
+		return refusal(err)
 	}
 	write, expected, next := make(map[string]string, len(values)+4), make(map[string]string), p.seen
 	for name, value := range values {
