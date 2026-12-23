@@ -162,9 +162,9 @@ var copyLists = map[string]string{
 
 	"web.reports.know":                "Worth knowing",
 	"web.reports.know.fees":           "Fees and interest",
-	"web.reports.know.dearest.days":   "The dearest day",
-	"web.reports.know.dearest.months": "The dearest month",
-	"web.reports.know.dearest.years":  "The dearest year",
+	"web.reports.know.dearest.days":   "The day you spent most",
+	"web.reports.know.dearest.months": "The month you spent most",
+	"web.reports.know.dearest.years":  "The year you spent most",
 	"web.reports.know.biggest":        "The biggest payment",
 	"web.reports.know.bills":          "Bills take {percent}% of what you spent",
 	"web.reports.know.deductible":     "You can deduct this in {year}",
