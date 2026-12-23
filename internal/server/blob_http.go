@@ -30,6 +30,13 @@ func handlePutBlob(cfg Config, store *Store) http.HandlerFunc {
 		if !ok {
 			return
 		}
+		if role, err := store.UserRole(user.ID); err != nil {
+			writeErrorJSON(w, ErrorReasonInternal, "account role check failed")
+			return
+		} else if role == RoleViewer {
+			writeErrorJSON(w, ErrorReasonPermissionDenied, "viewer role is read-only")
+			return
+		}
 		hash := r.PathValue("hash")
 		if !validBlobHash(hash) {
 			writeErrorJSON(w, ErrorReasonInvalidArgument, "invalid blob hash")
@@ -207,11 +214,17 @@ func authorizedBlobWorkspace(w http.ResponseWriter, r *http.Request, store *Stor
 		return "", false
 	}
 	SetLogScope(r.Context(), LogScope{WorkspaceID: workspaceID})
-	if _, ok, err := store.GetWorkspace(user.ID, workspaceID); err != nil {
+	ws, ok, err := store.GetWorkspace(user.ID, workspaceID)
+	if err != nil {
 		writeErrorJSON(w, ErrorReasonInternal, "workspace lookup failed")
 		return "", false
 	} else if !ok {
 		writeErrorJSON(w, ErrorReasonNotFound, "workspace not found")
+		return "", false
+	}
+	// A request without a link is an upload, which a deleted workspace takes no more.
+	if !requireLink && ws.Deleted {
+		writeErrorJSON(w, ErrorReasonFailedPrecondition, "workspace has been deleted")
 		return "", false
 	}
 	if requireLink {
