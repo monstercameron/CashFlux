@@ -233,10 +233,13 @@ func TestSeveralChangesMakeOneSave(t *testing.T) {
 	if d.writes != before {
 		t.Fatal("it saves inside the command")
 	}
+	writing := make(chan struct{})
+	d.during = func() { close(writing) }
 	if !w.Leave() {
-		t.Error("the window may close without a warning")
+		t.Fatal("the window may close without a warning")
 	}
-	ok(t, w.Save(t.Context())) // waits for the one that Leave started
+	<-writing                  // the save that Leave started has its turn
+	ok(t, w.Save(t.Context())) // and this one waits until that is through
 	if d.writes != before+1 {
 		t.Errorf("%d saves, want one", d.writes-before)
 	}
