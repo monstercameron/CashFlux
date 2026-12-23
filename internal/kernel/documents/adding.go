@@ -13,6 +13,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 )
 
+// NoticeNotCompared says that the balances of a statement were not compared, because it is in another
+// currency than its account. Its arguments are the codes of both.
+const NoticeNotCompared = "documents.notice.notCompared"
+
 // The notices of TakeBack. What Add did is in the counts of the import.
 const (
 	// NoticeTakenBack says how many were removed.

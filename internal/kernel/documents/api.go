@@ -272,7 +272,9 @@ type Review struct {
 	Sums       Sums
 	// Check is nil when no balance is known.
 	Check *Check
-	Lines Lines
+	// NotCompared is NoticeNotCompared when the statement gives balances and they were not compared.
+	NotCompared *kernel.Notice
+	Lines       Lines
 	// SameIDs are the lines that can all be answered with Same, each with its first Other.
 	SameIDs []string
 	// Receipt is there for a receipt.
@@ -444,7 +446,9 @@ type Details struct {
 	// FileID is the copy in Files, if there is one.
 	FileID string
 	Check  *Check
-	Lines  Lines
+	// NotCompared is as in Review.
+	NotCompared *kernel.Notice
+	Lines       Lines
 	// NoLines: it is from an earlier version, which kept only how many there were.
 	NoLines bool
 	// Changed is how many of its transactions were changed or deleted since, Ticked how many of them

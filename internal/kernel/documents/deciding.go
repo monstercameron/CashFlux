@@ -136,7 +136,7 @@ func (s service) SetStatement(ctx context.Context, importID string, start, end *
 			return err
 		}
 		in.End, err = read("end", end)
-		in.EndRaw = ""
+		in.StartRaw, in.EndRaw = "", ""
 		in.Printed = false
 		return err
 	})

@@ -8,6 +8,8 @@ var documentsKernelKeys = Catalog{
 	// %d = transactions.
 	"documents.notice.takenBack": "Transactions removed: %d.",
 	"documents.notice.passed":    "Transactions that stay, because another import has them too: %d.",
+	// The codes of the currency of the statement and of the account.
+	"documents.notice.notCompared": "The balances were not compared: the statement is in %s and the account in %s.",
 
 	// %.0[1]s = the name of the file. It is left out, because pasted text has none.
 	"documents.problem.kind":     "This is neither a statement nor a receipt that can be read.%.0[1]s",
