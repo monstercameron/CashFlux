@@ -342,6 +342,9 @@ type PersonDetails struct {
 	Person
 	// LastMonth is the whole calendar month before this one.
 	LastMonth Flow
+	// LastFrom is the day of the household's first transaction when that was after the first of that
+	// month, so that LastMonth is only about a part of it. It is zero otherwise.
+	LastFrom time.Time
 	// Debts are those of Page.Payments with this person, in the same order. Standing is about all of
 	// them, and Open is their sum when it is Owes or Owed.
 	Debts    []Debt

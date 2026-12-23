@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -112,7 +113,7 @@ func (p *page) readPayment(ctx context.Context, now rx.Getter[household.Entry]) 
 
 func (p *page) readPerson(ctx context.Context, now rx.Getter[household.PersonDetails]) h.Node {
 	first, page := now(rx.Untracked()), p.data.Peek()
-	money := func(t *rx.Track) [2]household.Flow { return [2]household.Flow{now(t).Month, now(t).LastMonth} }
+	money := func(t *rx.Track) []widgets.Description { return moneyRows(ctx, now(t), page.Today) }
 	fields := func(t *rx.Track) []widgets.Description { return ownFields(ctx, now(t)) }
 	o := design.RecordOpts{
 		Answer: func(t *rx.Track) []design.Sentence { return personSays(now(t)) }, Close: p.close,
@@ -122,9 +123,11 @@ func (p *page) readPerson(ctx context.Context, now rx.Getter[household.PersonDet
 			{Title: kit.Msg("web.household.tab.split"), When: func(t *rx.Track) bool { return len(now(t).Debts) > 0 }, Body: func(ctx context.Context) h.Node {
 				return p.debtRows(ctx, func(t *rx.Track) []household.Debt { return now(t).Debts }, page.CanEdit)
 			}},
-			{Title: kit.Msg("web.household.money"), When: func(t *rx.Track) bool { return len(moneyRows(money(t))) > 0 }, Body: func(ctx context.Context) h.Node {
-				return h.Key(func(t *rx.Track) string { return month(ctx, money(t)[0]) + month(ctx, money(t)[1]) }, func(ctx context.Context, _ string) h.Node {
-					return pairs(ctx, moneyRows(money(rx.Untracked())))
+			{Title: kit.Msg("web.household.money"), When: func(t *rx.Track) bool { return len(money(t)) > 0 }, Body: func(ctx context.Context) h.Node {
+				return h.Key(func(t *rx.Track) string {
+					return month(ctx, now(t).Month) + month(ctx, now(t).LastMonth) + now(t).LastFrom.String()
+				}, func(ctx context.Context, _ string) h.Node {
+					return pairs(ctx, money(rx.Untracked()))
 				})
 			}},
 			{Title: kit.Msg("web.household.theirs"), When: func(t *rx.Track) bool { return len(theirs(ctx, now(t))) > 0 }, Body: func(ctx context.Context) h.Node {
@@ -201,14 +204,19 @@ func (p *page) personMenu(person household.PersonDetails, page household.Page) [
 }
 
 // moneyRows are the figures of this month and the last. One without a transaction is left out.
-func moneyRows(flows [2]household.Flow) []widgets.Description {
+func moneyRows(ctx context.Context, d household.PersonDetails, today time.Time) []widgets.Description {
+	spentLast, incomeLast := "spentLast", "incomeLast"
+	var from i18n.Arg
+	if !d.LastFrom.IsZero() {
+		spentLast, incomeLast, from = "spentPart", "incomePart", i18n.Str("day", design.Day(ctx, d.LastFrom, today))
+	}
 	var out []widgets.Description
 	for _, line := range []struct {
 		key   string
 		total *kernel.Total
-	}{{"spent", flows[0].Spent}, {"spentLast", flows[1].Spent}, {"income", flows[0].Income}, {"incomeLast", flows[1].Income}} {
+	}{{"spent", d.Month.Spent}, {spentLast, d.LastMonth.Spent}, {"income", d.Month.Income}, {incomeLast, d.LastMonth.Income}} {
 		if line.total != nil {
-			out = append(out, widgets.Description{Term: kit.Msg("web.household.money." + line.key), Content: func(ctx context.Context) h.Node {
+			out = append(out, widgets.Description{Term: kit.Lit(i18n.T(ctx, "web.household.money."+line.key, from)), Content: func(ctx context.Context) h.Node {
 				return design.Total(ctx, *line.total, design.AmountOpts{})
 			}})
 		}

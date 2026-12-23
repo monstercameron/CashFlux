@@ -135,6 +135,22 @@ func TestPeople(t *testing.T) {
 	s.WaitFor("the person", has(s, "Priya has $61,200 and is owed", "Spent last month", "3 accounts", "A PIN is set. "))
 }
 
+// partly is a household whose records began in the middle of last month.
+type partly struct{ household.API }
+
+func (p partly) Open(ctx context.Context, id string) (household.Details, error) {
+	out, err := p.API.Open(ctx, id)
+	if out.Person != nil {
+		out.Person.LastFrom = time.Date(2026, 5, 20, 0, 0, 0, 0, time.UTC)
+	}
+	return out, err
+}
+
+func TestLastMonthInPart(t *testing.T) {
+	s := open(t, partly{page.Example()}, "/household?open=priya")
+	s.WaitFor("from when", has(s, "Spent last month, from May 20", "Came in last month, from May 20"))
+}
+
 func TestSplitACost(t *testing.T) {
 	area := page.Example()
 	s := open(t, area, "/household")

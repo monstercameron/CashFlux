@@ -117,6 +117,8 @@ var Copy = i18n.Catalog{
 		"web.household.money.spentLast":  "Spent last month",
 		"web.household.money.income":     "Came in this month",
 		"web.household.money.incomeLast": "Came in last month",
+		"web.household.money.spentPart":  "Spent last month, from {day}",
+		"web.household.money.incomePart": "Came in last month, from {day}",
 		"web.household.theirs":           "Theirs",
 		"web.household.fields":           "Details",
 		"web.household.transactions":     "Transactions",

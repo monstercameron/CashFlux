@@ -96,6 +96,14 @@ func TestMonth(t *testing.T) {
 		t.Fatal(err)
 	}
 	same(t, "ben last month", ben.Person.LastMonth.Spent, total(40))
+	same(t, "the records began in it", ben.Person.LastFrom, day(time.February, 10))
+	for _, c := range []struct{ first, want time.Time }{{first: day(time.February, 1)}, {first: day(time.January, 20)}} {
+		kerneltest.Seed(t, h.Fixture, kernel.Transactions, spend("first", c.first, 1, "ana"))
+		if ben, err = h.Open(t.Context(), "ben"); err != nil {
+			t.Fatal(err)
+		}
+		same(t, "with records from "+c.first.Format(time.DateOnly), ben.Person.LastFrom, c.want)
+	}
 }
 
 // The course of the month ends with the figures of the month, and the parts leave what is kept on

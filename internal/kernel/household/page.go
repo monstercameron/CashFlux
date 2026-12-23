@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -109,11 +110,19 @@ func (f *facts) details(m domain.Member) (PersonDetails, error) {
 		return PersonDetails{}, err
 	}
 	now := lookback.Month(f.today).Until(f.today)
-	flows, err := f.flows(now, lookback.Month(now.From.AddDate(0, 0, -1)))
+	last := lookback.Month(now.From.AddDate(0, 0, -1))
+	flows, err := f.flows(now, last)
+	if err != nil {
+		return PersonDetails{}, err
+	}
+	transactions, err := kernel.List(f.r, kernel.Transactions)
 	if err != nil {
 		return PersonDetails{}, err
 	}
 	out := PersonDetails{Person: f.person(m, w, flows[0]), LastMonth: flows[1].of[m.ID].Flow, Custom: m.Custom}
+	if first, ok := cashflow.FirstDay(transactions); ok && first.After(last.From) && first.Before(now.From) {
+		out.LastFrom = first
+	}
 	s, err := f.settle()
 	if err != nil {
 		return PersonDetails{}, err
