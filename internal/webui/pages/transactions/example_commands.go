@@ -81,6 +81,10 @@ func (e *example) Unfile(_ context.Context, refs []transactions.Ref) (kernel.Rec
 	})
 }
 
+func (e *example) FileOld(context.Context) (transactions.OldFiled, error) {
+	return transactions.OldFiled{}, nil
+}
+
 func (e *example) Snooze(ctx context.Context, refs []transactions.Ref) (kernel.Receipt, error) {
 	return e.Accept(ctx, refs)
 }

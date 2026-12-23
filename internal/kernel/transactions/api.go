@@ -96,6 +96,11 @@ type API interface {
 	// again, and as long as such a payment has none, no other one of that payee is filed by habit. A rule
 	// goes on filing. For any other payment it is refused with ProblemCategory.
 	Unfile(ctx context.Context, transactions []Ref) (kernel.Receipt, error)
+	// FileOld gives the payments that were there before each needed a category the one that is sure, and leaves
+	// the others to the review. It is one step that can be undone, and each says so with Row.ByItself. It does
+	// this once for a household, so what is undone stays undone. It is for the app itself, and not while other
+	// devices may have sent something that is not here yet.
+	FileOld(ctx context.Context) (OldFiled, error)
 	// Snooze takes transactions out of the review for seven days, counted from today.
 	Snooze(ctx context.Context, transactions []Ref) (kernel.Receipt, error)
 

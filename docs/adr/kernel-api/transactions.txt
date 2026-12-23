@@ -195,6 +195,11 @@ Accept(ctx context.Context, transactions []Ref) (kernel.Receipt, error)
 // again, and as long as such a payment has none, no other one of that payee is filed by habit. A rule
 // goes on filing. For any other payment it is refused with ProblemCategory.
 Unfile(ctx context.Context, transactions []Ref) (kernel.Receipt, error)
+// FileOld gives the payments that were there before each needed a category the one that is sure, and leaves
+// the others to the review. It is one step that can be undone, and each says so with Row.ByItself. It does
+// this once for a household, so what is undone stays undone. It is for the app itself, and not while other
+// devices may have sent something that is not here yet.
+FileOld(ctx context.Context) (OldFiled, error)
 // Snooze takes transactions out of the review for seven days, counted from today.
 Snooze(ctx context.Context, transactions []Ref) (kernel.Receipt, error)
 
@@ -557,6 +562,10 @@ Unfiledbool
 // Loose and Excess are those of Row, for an unbalanced one.
 Loose, Excess*money.Money
 }
+type OldFiled struct {
+Receiptkernel.Receipt
+Filed, Leftint
+}
 type Page struct {
 // Today is the household's day, From and To the first and last day of the view; zero when open.
 Todaytime.Time
@@ -661,8 +670,8 @@ LeftOutbool
 // NoCategory says that it is a payment that should have a category and has none, or that a part of a
 // split one has none.
 NoCategorybool
-// ByItself says that the app filed it when it arrived in a file or a picture, and that nobody has
-// confirmed or changed the category since.
+// ByItself says that the app filed it, when it arrived in a file or a picture or with FileOld, and that
+// nobody has confirmed or changed the category since.
 ByItselfbool
 // Waiting says that Review has it. Suggested is the category it would get, or nil.
 Waitingbool

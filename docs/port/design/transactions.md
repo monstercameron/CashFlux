@@ -102,7 +102,7 @@ All are `design.Drawer`; from the bottom on a phone, with Save above the keypad.
 5. Link "History" → `/activity?transaction=<id>`.
 ### Review, `?review=waiting`
 The same page with another list. The period is All dates; filters stay. Answer: "**7** transactions need a look. **5** of them have a suggestion." Main button "One at a time" → `?categorize=<first id>`, which keeps `review`. `design.Rows`, a row for each shop: name, "8 payments", days, sum, `Detail` "Groceries, because you filed it there 12 times". The title opens the first one's drawer. Groups:
-- `Sure` "Suggestions we are sure of" and `Unsure` "Suggestions to check": Use Groceries, Other category. The group `Sure` has "Use all 5".
+- `Sure` "Suggestions we are sure of" and `Unsure` "Suggestions to check": Use Groceries, Other category. The group `Sure` has "Use all 5". Payments from before each needed a category wait here too; `FileOld` files the sure ones once, when the app opens the household.
 - `Open` "No suggestion": Choose category. `Transfer` "Might be between your own accounts": Make it a transfer, It is a payment.
 - `Broken` "Something does not fit": parts that do not add up, Split; a part without a category, Choose category; a missing other side, Find it.
 ### Calendar, `?view=calendar`

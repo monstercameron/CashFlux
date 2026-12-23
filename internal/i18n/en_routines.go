@@ -26,8 +26,11 @@ var routinesKeys = Catalog{
 	"routines.debt.lowered":        "It shows %s now instead of %s, because payments had raised it. Settings has a copy of your data from before.",
 	"routines.debt.lowered.months": "It shows %s now instead of %s, because payments had raised it. The spending or income of some months counts differently as well. Settings has a copy of your data from before.",
 	"routines.debt.months":         "Its balance stays the same, but the spending or income of some months counts differently now. Settings has a copy of your data from before.",
-	"routines.failed":              "Some of today’s work was not done",
-	"routines.failed.text":         "CashFlux could not do everything that is due today. It tries again when you open it the next time. Until then, check on Bills & recurring what is still due.",
+	"routines.old":                 "Old payments got a category",
+	// %d = how many got one, %d = how many still have none.
+	"routines.old.text":    "Filed by CashFlux: %d. Your rules or your earlier choices made that certain. You can undo it in one step in Activity. Still without a category: %d.",
+	"routines.failed":      "Some of today’s work was not done",
+	"routines.failed.text": "CashFlux could not do everything that is due today. It tries again when you open it the next time. Until then, check on Bills & recurring what is still due.",
 }
 
 func init() {
