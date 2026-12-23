@@ -152,8 +152,14 @@ func (e *whole) SetHint(_ context.Context, hint string) error {
 	return e.change(func() error { e.lock.Hint = hint; return nil })
 }
 
-func (e *whole) SetLockMinutes(_ context.Context, minutes int) error {
-	return e.change(func() error { e.lock.Minutes = minutes; return nil })
+func (e *whole) SetLockMinutes(_ context.Context, minutes int, passcode string) error {
+	return e.change(func() error {
+		if settings.LocksLater(e.lock.Minutes, minutes) && passcode == "" {
+			return refused("passcode", settings.ProblemPasscode)
+		}
+		e.lock.Minutes = minutes
+		return nil
+	})
 }
 
 func (e *whole) SetDeviceUnlock(_ context.Context, on bool) error {

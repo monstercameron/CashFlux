@@ -5,7 +5,6 @@ package lock
 import (
 	"context"
 	"crypto/subtle"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -22,32 +21,17 @@ type Tries interface {
 	KeepTries(raw string) error
 }
 
-// tries are the wrong tries in a row.
-type tries struct {
-	Wrong int       `json:"wrong"`
-	Last  time.Time `json:"last"`
-}
-
-// tried reads them. What cannot be read counts as none: a person must not be shut out by it.
-func (l *Lock) tried() tries {
-	var t tries
-	if json.Unmarshal([]byte(l.o.Tries.Tries()), &t) != nil || t.Wrong < 0 {
-		return tries{}
-	}
-	return t
-}
-
 // attempt runs check for a passcode that somebody typed at field. The try is kept as wrong before
 // check runs, so that closing the window in between does not make it free. right counts from zero again.
 func (l *Lock) attempt(field, passcode string, check func() (right bool, err error)) error {
 	if passcode == "" {
 		return invalid(field, settings.ProblemPasscode) // the form was sent before anything was typed
 	}
-	before, now := l.tried(), l.o.Now()
-	if wait := applock.Wait(before.Wrong, before.Last, now); wait > 0 {
+	before, now := applock.ReadTries(l.o.Tries.Tries()), l.o.Now()
+	if wait := before.Wait(now); wait > 0 {
 		return waits(field, wait)
 	}
-	after := tries{Wrong: before.Wrong + 1, Last: now}
+	after := before.After(now)
 	l.keep(after)
 	right, err := check()
 	switch {
@@ -55,12 +39,12 @@ func (l *Lock) attempt(field, passcode string, check func() (right bool, err err
 		l.keep(before) // nobody knows whether it was wrong
 		return err
 	case !right:
-		if wait := applock.Wait(after.Wrong, after.Last, now); wait > 0 {
+		if wait := after.Wait(now); wait > 0 {
 			return waits(field, wait)
 		}
 		return invalid(field, settings.ProblemPasscode)
 	}
-	l.keep(tries{})
+	l.keep(applock.Tries{})
 	return nil
 }
 
@@ -69,15 +53,7 @@ func waits(field string, wait time.Duration) error {
 }
 
 // keep keeps the tries. When the device refuses, a person can still get in.
-func (l *Lock) keep(t tries) {
-	raw := ""
-	if t.Wrong > 0 {
-		if text, err := json.Marshal(t); err == nil {
-			raw = string(text)
-		}
-	}
-	_ = l.o.Tries.KeepTries(raw)
-}
+func (l *Lock) keep(t applock.Tries) { _ = l.o.Tries.KeepTries(t.String()) }
 
 // verify checks a passcode while CashFlux is open.
 func (l *Lock) verify(_ context.Context, c applock.Config, passcode, field string) error {
@@ -279,6 +255,7 @@ func (l *Lock) Look(ctx context.Context) error {
 	l.mu.Lock()
 	idle := l.o.Now().Sub(l.seen)
 	l.mu.Unlock()
+	c.Suspended = false // earlier versions could pause the lock; this one asks for the passcode anyway
 	if !c.ShouldAutoLock(int(idle / time.Minute)) {
 		return nil
 	}

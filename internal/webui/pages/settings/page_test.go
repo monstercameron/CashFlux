@@ -329,6 +329,29 @@ func TestLock(t *testing.T) {
 	s.WaitFor("no lock", has(s, "CashFlux opens without a passcode."))
 }
 
+// Locking sooner is saved at once. Locking later asks for the passcode, and without it nothing changes.
+func TestLockingLaterAsksForThePasscode(t *testing.T) {
+	s, _ := open(t, "/settings?view=vault")
+	after := func(want string) func() bool {
+		return func() bool { return s.Find("combobox", "Lock after").Value() == want }
+	}
+	s.WaitFor("how it is", after("5"))
+	s.Find("combobox", "Lock after").Change("1")
+	s.WaitFor("one minute", after("1"))
+	s.Find("combobox", "Lock after").Change("60")
+	s.WaitFor("the question", has(s, "CashFlux then stays open for longer when nobody uses it"))
+	s.Press("button", "Save")
+	s.WaitFor("the refusal", refused(s))
+	s.Fill("Present passcode", "7294")
+	s.Press("button", "Save")
+	s.WaitFor("the end of the question", gone(s, "CashFlux then stays open for longer when nobody uses it"))
+	s.WaitFor("an hour", after("60"))
+	s.Find("combobox", "Lock after").Change("0")
+	s.WaitFor("the question again", has(s, "CashFlux then stays open for longer when nobody uses it"))
+	s.Press("button", "Close")
+	s.WaitFor("an hour still", after("60"))
+}
+
 func TestSignInKeepsItsPassword(t *testing.T) {
 	s, _ := open(t, "/settings?account=everyday")
 	s.WaitFor("the note", has(s, "One is saved. Type to replace it."))

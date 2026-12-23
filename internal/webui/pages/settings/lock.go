@@ -4,7 +4,6 @@ package settings
 
 import (
 	"context"
-	"strconv"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -58,6 +57,9 @@ func (p *page) vault(ctx context.Context) h.Node {
 				if strings.HasPrefix(id, accountPrefix) {
 					return kit.Msg("web.settings.signIn")
 				}
+				if strings.HasPrefix(id, afterPrefix) {
+					return kit.Msg("web.settings.lock.after.title")
+				}
 				return kit.Msg("web.settings.lock." + id + ".title")
 			},
 			Body: func(ctx context.Context, id string, close func()) h.Node {
@@ -69,6 +71,7 @@ func (p *page) vault(ctx context.Context) h.Node {
 
 func (p *page) lockDrawers(ctx context.Context, now settings.LockStatus, id string, close func()) h.Node {
 	account, signIn := strings.CutPrefix(id, accountPrefix)
+	minutes, later := strings.CutPrefix(id, afterPrefix)
 	switch {
 	case signIn:
 		return p.signIn(ctx, now, account, close)
@@ -76,6 +79,8 @@ func (p *page) lockDrawers(ctx context.Context, now settings.LockStatus, id stri
 		return p.passcodeForm(ctx, now.On, now.Hint, close, false)
 	case id == hintDrawer && now.On:
 		return p.hintForm(ctx, now.Hint, close)
+	case later && now.On:
+		return p.lockLater(ctx, minutes, close)
 	case id == unlockDrawer && now.On:
 		return p.removeLock(ctx, now, close)
 	}
@@ -107,29 +112,6 @@ func (p *page) lockParts(ctx context.Context, now rx.Getter[settings.LockStatus]
 			}})
 		}),
 	)
-}
-
-func (p *page) lockControls(ctx context.Context, now rx.Getter[settings.LockStatus]) h.Node {
-	minutes := p.pick("lock.after", func(t *rx.Track) string { return strconv.Itoa(now(t).Minutes) }, func(ctx context.Context, _ *rx.Track) []kit.Option {
-		var out []kit.Option
-		for _, minutes := range settings.LockMinutes() {
-			label := kit.Lit(message(ctx, "lock.minutes", minutes))
-			if minutes == 0 {
-				label = kit.Msg("web.settings.lock.closing")
-			}
-			out = append(out, kit.Option{Value: strconv.Itoa(minutes), Label: label})
-		}
-		return out
-	}, ofDevice(func(ctx context.Context, want string) error {
-		minutes, err := strconv.Atoi(want)
-		if err != nil {
-			return err
-		}
-		return p.area.SetLockMinutes(ctx, minutes)
-	}))
-	unlock := p.flag("lock.device", func(t *rx.Track) bool { return now(t).DeviceUnlock }, ofDevice(p.area.SetDeviceUnlock)).
-		helped().while(func(t *rx.Track) bool { return now(t).CanDeviceUnlock })
-	return controls(ctx, kit.Text{}, minutes, unlock)
 }
 
 // passcode is one as typed, twice.

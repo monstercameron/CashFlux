@@ -305,7 +305,7 @@ func (l *Lock) SetDeviceUnlock(context.Context, bool) error {
 }
 
 // SetLockMinutes implements settings.Lock.
-func (l *Lock) SetLockMinutes(ctx context.Context, minutes int) error {
+func (l *Lock) SetLockMinutes(ctx context.Context, minutes int, passcode string) error {
 	l.turn.Lock()
 	defer l.turn.Unlock()
 	if !slices.Contains(settings.LockMinutes(), minutes) {
@@ -317,6 +317,11 @@ func (l *Lock) SetLockMinutes(ctx context.Context, minutes int) error {
 	}
 	if !c.Enabled {
 		return invalid("", settings.ProblemNoLock)
+	}
+	if settings.LocksLater(c.AutoLockMinutes, minutes) {
+		if err := l.verify(ctx, c, passcode, "passcode"); err != nil {
+			return err
+		}
 	}
 	c.AutoLockMinutes, c.Suspended = minutes, false
 	raw, err := json.Marshal(c)

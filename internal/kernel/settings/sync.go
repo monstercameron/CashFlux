@@ -211,8 +211,9 @@ type Lock interface {
 	SetPasscode(ctx context.Context, draft PasscodeDraft) error
 	// SetHint changes the hint alone. It is refused as in SetPasscode.
 	SetHint(ctx context.Context, hint string) error
-	// SetLockMinutes takes one of LockMinutes. With 0 CashFlux locks only when it is closed.
-	SetLockMinutes(ctx context.Context, minutes int) error
+	// SetLockMinutes takes one of LockMinutes. With 0 CashFlux locks only when it is closed. When it then
+	// LocksLater than now, the passcode is needed as for RemoveLock.
+	SetLockMinutes(ctx context.Context, minutes int, passcode string) error
 	// SetDeviceUnlock lets the device's own lock, such as a fingerprint, open CashFlux. It is refused
 	// with ProblemDeviceUnlock when the device cannot or the person stopped it.
 	SetDeviceUnlock(ctx context.Context, on bool) error
@@ -234,6 +235,9 @@ type Lock interface {
 
 // LockMinutes are the choices for SetLockMinutes.
 func LockMinutes() []int { return []int{0, 1, 5, 15, 30, 60} }
+
+// LocksLater reports whether CashFlux stays open for longer with the minutes to than with those from.
+func LocksLater(from, to int) bool { return from != 0 && (to == 0 || to > from) }
 
 // LockStatus is the section about the lock.
 type LockStatus struct {

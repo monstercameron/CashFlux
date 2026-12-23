@@ -24,3 +24,25 @@ func TestWait(t *testing.T) {
 		}
 	}
 }
+
+func TestTriesAreKeptAsText(t *testing.T) {
+	now := time.Date(2026, 3, 18, 9, 0, 0, 0, time.UTC)
+	var tries Tries
+	if tries.String() != "" {
+		t.Errorf("no tries are %q", tries)
+	}
+	for range 5 {
+		if wait := tries.Wait(now); wait != 0 {
+			t.Errorf("%d wrong: %v", tries.Wrong, wait)
+		}
+		tries = ReadTries(tries.After(now).String())
+	}
+	if tries.Wrong != 5 || !tries.Last.Equal(now) || tries.Wait(now) != time.Minute {
+		t.Errorf("%+v, %v", tries, tries.Wait(now))
+	}
+	for _, raw := range []string{"", "damaged", `{"wrong":-3}`} {
+		if got := ReadTries(raw); got != (Tries{}) {
+			t.Errorf("%q: %+v", raw, got)
+		}
+	}
+}

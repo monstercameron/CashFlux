@@ -67,7 +67,7 @@ func (n noLock) SignInOf(_ context.Context, accountID string) (settings.SavedSig
 
 func (noLock) SetPasscode(context.Context, settings.PasscodeDraft) error { return notHere() }
 func (noLock) SetHint(context.Context, string) error                     { return notHere() }
-func (noLock) SetLockMinutes(context.Context, int) error                 { return notHere() }
+func (noLock) SetLockMinutes(context.Context, int, string) error         { return notHere() }
 func (noLock) SetDeviceUnlock(context.Context, bool) error               { return notHere() }
 func (noLock) RemoveLock(context.Context, string) error                  { return notHere() }
 func (noLock) SaveSignIn(context.Context, settings.SignInOfDraft) error {
