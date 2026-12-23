@@ -3,6 +3,7 @@
 package planning
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -50,6 +51,9 @@ func TestAhead(t *testing.T) {
 				t.Fatalf("%s, %+v", got.State, a)
 			}
 			cash := must(api.Cash(t.Context(), 60))(t)
+			if !slices.Equal(a.Moves, cash.Moves) || len(a.Moves) != 1 {
+				t.Errorf("moves %+v", a.Moves)
+			}
 			if a.Start != cash.Start.Amount || len(a.Days) != 61 || len(a.After) != 61 {
 				t.Errorf("starts with %v, %d and %d days", a.Start, len(a.Days), len(a.After))
 			}
@@ -80,17 +84,28 @@ func TestWhatWasKeptInAYear(t *testing.T) {
 		months  int
 		in, out int64
 		foreign bool
+		loan    int64
 		want    int64
 	}{
 		"a year":       {months: 12, in: 300000, out: 200000, want: 1200000},
 		"eleven":       {months: 11, in: 300000, out: 200000},
 		"nothing kept": {months: 12, in: 200000, out: 200000},
 		"without rate": {months: 12, in: 300000, out: 200000, foreign: true},
+		// That money is gone, though it is no spending. $3,600 are left, and $600 are less than a step.
+		"after a loan":      {months: 12, in: 300000, out: 200000, loan: 70000, want: 300000},
+		"almost all":        {months: 12, in: 300000, out: 200000, loan: 95000},
+		"all to a loan":     {months: 12, in: 300000, out: 200000, loan: 100000},
+		"more to the loans": {months: 12, in: 300000, out: 200000, loan: 120000},
 	} {
-		f, api := setup(t, pension(10000000), account("chk", domain.TypeChecking, usd(0)), account("gbp", domain.TypeChecking, money.New(9000, "GBP")))
+		f, api := setup(t, pension(10000000), account("chk", domain.TypeChecking, usd(0)), account("gbp", domain.TypeChecking, money.New(9000, "GBP")), account("car", domain.TypeLoan, usd(-9000000)))
 		for i := range c.months {
 			first := time.Date(2026, time.February-time.Month(i), 1, 0, 0, 0, 0, time.UTC)
 			kerneltest.Seed(t, f, kernel.Transactions, row("in-"+first.String(), first, c.in), row("out-"+first.String(), first, -c.out))
+			if c.loan > 0 {
+				from, to := row("from-"+first.String(), first, -c.loan), row("to-"+first.String(), first, c.loan)
+				from.TransferAccountID, to.AccountID, to.TransferAccountID = "car", "car", from.AccountID
+				kerneltest.Seed(t, f, kernel.Transactions, from, to)
+			}
 		}
 		if c.foreign {
 			abroad := row("abroad", day(2, 5), -100)
@@ -105,13 +120,13 @@ func TestWhatWasKeptInAYear(t *testing.T) {
 }
 
 // At 4% a year $100,000 and $10,000 are $114,000 after a year and $128,560 after two, while prices rise
-// by 4.04%.
+// by 4.04%. In today's money that is $123,567.86.
 func TestALowerReturn(t *testing.T) {
 	_, api := setup(t, pension(10000000))
 	try := Assumptions{Year: some(2028), Added: some(usd(1000000)), Spent: some(usd(1200000)), Return: some(700), Inflation: some(200)}
 	got := must(api.Retirement(t.Context(), &try))(t)
 	low := got.Lower
-	if low == nil || low.Return != 400 || low.End != usd(12356786) || low.Years[2].Amount != low.End || low.LastsYears >= got.LastsYears || low.LastsYears == 0 || low.Years[0] != got.Years[0] {
+	if low == nil || low.Return != 400 || low.End != usd(12400000) || low.Years[2].Amount != low.End || low.LastsYears >= got.LastsYears || low.LastsYears == 0 || low.Years[0] != got.Years[0] {
 		t.Fatalf("%+v of %d years", low, got.LastsYears)
 	}
 	// The same assumptions with 4% give the same answer, and nothing lower.

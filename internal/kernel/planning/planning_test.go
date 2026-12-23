@@ -207,6 +207,21 @@ func TestCashHasEverythingThatIsKnown(t *testing.T) {
 	if got.Span != 60 || got.WithEveryday == nil || *got.WithEveryday != usd(got.End.Amount-394521) || got.Daily.Tight {
 		t.Errorf("%d days, with everyday spending %v of %v", got.Span, got.WithEveryday, got.End)
 	}
+	for i, end := range got.DaysWithEveryday {
+		if spent := (int64(i)*24*200000 + 365) / 730; end != (DayAmount{got.Days[i].Day, usd(got.Days[i].Amount.Amount - spent)}) {
+			t.Errorf("day %d with everyday spending: %v", i, end)
+		}
+	}
+	if len(got.DaysWithEveryday) != 61 || got.DaysWithEveryday[60].Amount != *got.WithEveryday {
+		t.Errorf("%d days with everyday spending", len(got.DaysWithEveryday))
+	}
+	// Two paychecks, three rents with the first one late, and the gift.
+	want := []CashGroup{{ItemID: "pay", Name: "The pay", Amount: usd(9000), Days: []time.Time{day(3, 25), day(4, 25)}},
+		{ItemID: "rent", Name: "The rent", Amount: usd(-5000), Days: []time.Time{day(3, 10), day(4, 10), day(5, 10)}, Overdue: true},
+		{TransactionID: "gift", Name: "gift", Amount: usd(700), Days: []time.Time{day(3, 21)}}}
+	if !reflect.DeepEqual(got.Grouped, want) {
+		t.Errorf("grouped %+v", got.Grouped)
+	}
 	got = must(api.Cash(t.Context(), 30))(t)
 	if len(got.Largest) != 4 || got.Largest[3].TransactionID != "gift" || got.Largest[3].ItemID != "" {
 		t.Errorf("largest %+v", got.Largest)

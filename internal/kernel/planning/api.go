@@ -124,6 +124,9 @@ type Cash struct {
 	// then day by day. Largest are the up to five largest of them, largest first whatever their direction.
 	Moves   []CashMove
 	Largest []CashMove
+	// Grouped are the up to five largest again, with all payments of one item that have the same amount as
+	// one of the five, so that a paycheck that comes four times leaves room for the others.
+	Grouped []CashGroup
 	// Payday is the next day that income is expected on, and what there is at the end of the day before.
 	// Nil without one in reach. Daily is there exactly when Payday is.
 	Payday *DayAmount
@@ -137,6 +140,9 @@ type Cash struct {
 	// days alike. Twelve usual months are 365 days for that, so 30 days are a little less than a month. It
 	// may be below zero, and is nil without Everyday or Days.
 	WithEveryday *money.Money
+	// DaysWithEveryday are Days with Everyday spent as well, from the day after today on. The last of them
+	// is WithEveryday, and they are nil without it.
+	DaysWithEveryday []DayAmount
 	// Missing are all currencies left out, sorted and without repeats.
 	Missing []string
 }
@@ -165,6 +171,17 @@ type CashMove struct {
 	Day     time.Time
 	Overdue bool
 	Amount  money.Money
+}
+
+// CashGroup is the money of one item that comes in or goes out with the same amount each time.
+type CashGroup struct {
+	// ItemID, TransactionID and Name are as in CashMove. A transaction entered for a later day stands alone.
+	ItemID, TransactionID, Name string
+	// Amount is that of one payment, and Days are all days it is due on, in order.
+	Amount money.Money
+	Days   []time.Time
+	// Overdue means that the first of Days is before today.
+	Overdue bool
 }
 
 // PurchaseTry is what somebody thinks of buying.

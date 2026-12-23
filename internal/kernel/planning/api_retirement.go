@@ -47,12 +47,20 @@ const (
 // Until work ends the savings grow by Return each year, and then Added is put in. Afterwards a year's
 // spending, at the prices of that year, is taken out first and the rest grows. Each year is rounded once.
 // Today's money is an amount divided by what prices have risen until then.
+//
+// Nobody knows the last dollar of an estimate, so End, Needed, Then, KeptYear, the amounts of Years after
+// today and the same in Lower are whole numbers of Step. State, LastsYears, Reach and Futures rest on the
+// exact amounts.
 type Retirement struct {
 	Today   time.Time
 	CanEdit bool
 	State   RetirementState
-	// Now is what the retirement accounts in use hold today.
+	// Now is what the retirement accounts in use hold today, to the cent.
 	Now kernel.Total
+	// Step is what the estimates are rounded to: 1,000 of the currency's main unit when End is 100,000 or
+	// more, and 100 below. From 10 million on it is ten times as much with every further zero, and below
+	// 1,000 a single unit. Without a year it goes by Now.
+	Step money.Money
 	// Used are the assumptions of this answer, with the ones nobody has given filled in: Added nothing,
 	// Return 7% and Inflation 3%. Year and Spent stay nil. Saved are the saved ones, filled in alike,
 	// and Differs says that Used are others.
@@ -81,9 +89,10 @@ type Retirement struct {
 	Simulated int
 	// Then is End in the money of the year work ends.
 	Then *Then
-	// KeptYear is what the household kept of its income in the last twelve whole months. What moved to a
-	// retirement account is part of it. Nil with fewer months of records, when it is not above zero, and
-	// when part of it has no exchange rate.
+	// KeptYear is what the household kept of its income in the last twelve whole months after spending and
+	// payments to debts, as in the Pace of a purchase. What moved to a retirement account is part of it.
+	// It is rounded down. Nil with fewer months of records, when nothing is left, and when part of it has
+	// no exchange rate.
 	KeptYear *money.Money
 	// Lower is the same with savings that grow less. Nil without a year, and when Used.Return is not
 	// above Lower.Return.
@@ -110,5 +119,5 @@ const (
 )
 
 // Then is what the savings are made of when work ends. Now, Added and Growth add up to Total. Growth is
-// below zero when the savings lose.
+// below zero when the savings lose. All are rounded, Now too.
 type Then struct{ Total, Now, Added, Growth money.Money }

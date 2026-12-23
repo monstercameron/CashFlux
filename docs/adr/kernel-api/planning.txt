@@ -107,6 +107,9 @@ type Ahead struct {
 Startmoney.Money
 // Days are the ends of the days without the purchase, and After those with it.
 Days, After[]DayAmount
+// Moves are what is due in those days, in the order in which it counts, as in Cash.Moves. The purchase
+// is not one of them.
+Moves[]CashMove
 // Low is the first of the days of After with the lowest amount.
 LowDayAmount
 // Touches is what the purchase takes the money from, nil when no day falls short of anything. In
@@ -150,6 +153,9 @@ TroubleDayAmount
 // then day by day. Largest are the up to five largest of them, largest first whatever their direction.
 Moves[]CashMove
 Largest[]CashMove
+// Grouped are the up to five largest again, with all payments of one item that have the same amount as
+// one of the five, so that a paycheck that comes four times leaves room for the others.
+Grouped[]CashGroup
 // Payday is the next day that income is expected on, and what there is at the end of the day before.
 // Nil without one in reach. Daily is there exactly when Payday is.
 Payday*DayAmount
@@ -163,8 +169,20 @@ Everyday*money.Money
 // days alike. Twelve usual months are 365 days for that, so 30 days are a little less than a month. It
 // may be below zero, and is nil without Everyday or Days.
 WithEveryday*money.Money
+// DaysWithEveryday are Days with Everyday spent as well, from the day after today on. The last of them
+// is WithEveryday, and they are nil without it.
+DaysWithEveryday[]DayAmount
 // Missing are all currencies left out, sorted and without repeats.
 Missing[]string
+}
+type CashGroup struct {
+// ItemID, TransactionID and Name are as in CashMove. A transaction entered for a later day stands alone.
+ItemID, TransactionID, Namestring
+// Amount is that of one payment, and Days are all days it is due on, in order.
+Amountmoney.Money
+Days[]time.Time
+// Overdue means that the first of Days is before today.
+Overduebool
 }
 type CashMove struct {
 // ItemID is what recurring.API.Item takes: an item, or the debt whose minimum payment it is. It is
@@ -343,8 +361,12 @@ type Retirement struct {
 Todaytime.Time
 CanEditbool
 StateRetirementState
-// Now is what the retirement accounts in use hold today.
+// Now is what the retirement accounts in use hold today, to the cent.
 Nowkernel.Total
+// Step is what the estimates are rounded to: 1,000 of the currency's main unit when End is 100,000 or
+// more, and 100 below. From 10 million on it is ten times as much with every further zero, and below
+// 1,000 a single unit. Without a year it goes by Now.
+Stepmoney.Money
 // Used are the assumptions of this answer, with the ones nobody has given filled in: Added nothing,
 // Return 7% and Inflation 3%. Year and Spent stay nil. Saved are the saved ones, filled in alike,
 // and Differs says that Used are others.
@@ -373,9 +395,10 @@ Futures*int
 Simulatedint
 // Then is End in the money of the year work ends.
 Then*Then
-// KeptYear is what the household kept of its income in the last twelve whole months. What moved to a
-// retirement account is part of it. Nil with fewer months of records, when it is not above zero, and
-// when part of it has no exchange rate.
+// KeptYear is what the household kept of its income in the last twelve whole months after spending and
+// payments to debts, as in the Pace of a purchase. What moved to a retirement account is part of it.
+// It is rounded down. Nil with fewer months of records, when nothing is left, and when part of it has
+// no exchange rate.
 KeptYear*money.Money
 // Lower is the same with savings that grow less. Nil without a year, and when Used.Return is not
 // above Lower.Return.

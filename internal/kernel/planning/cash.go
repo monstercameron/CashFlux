@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -62,18 +63,14 @@ func cash(b saving.Book, days int, canEdit bool) (Cash, error) {
 		return out, err
 	}
 	if out.Everyday != nil {
-		spent, err := planning.Share(out.Everyday.Amount, days)
-		if err != nil {
+		if out.DaysWithEveryday, err = withEveryday(out.Days, *out.Everyday); err != nil {
 			return out, err
 		}
-		left, err := out.End.Sub(money.New(spent, out.End.Currency))
-		if err != nil {
-			return out, err
-		}
+		left := out.DaysWithEveryday[days].Amount
 		out.WithEveryday = &left
 	}
 	out.Moves = moves(f.Events, b)
-	out.Largest = largest(out.Moves)
+	out.Largest, out.Grouped = largest(out.Moves)
 	if err := out.trouble(b.Trouble(f)); err != nil {
 		return out, err
 	}
@@ -94,6 +91,24 @@ func (c *Cash) trouble(at int) (err error) {
 	return err
 }
 
+// withEveryday takes the usual month's everyday spending off the days after the first of them. Each day is
+// rounded on its own, so that no difference grows from day to day.
+func withEveryday(days []DayAmount, month money.Money) ([]DayAmount, error) {
+	out := make([]DayAmount, len(days))
+	for i, day := range days {
+		spent, err := planning.Share(month.Amount, i)
+		if err != nil {
+			return nil, err
+		}
+		left, err := day.Amount.Sub(money.New(spent, month.Currency))
+		if err != nil {
+			return nil, err
+		}
+		out[i] = DayAmount{Day: day.Day, Amount: left}
+	}
+	return out, nil
+}
+
 // moves are the events that change the amount, in the order in which they count.
 func moves(events []dues.Due, b saving.Book) []CashMove {
 	var out []CashMove
@@ -110,7 +125,8 @@ func moves(events []dues.Due, b saving.Book) []CashMove {
 	return out
 }
 
-func largest(all []CashMove) []CashMove {
+// largest returns the largest amounts, one by one and with the same amounts of an item together.
+func largest(all []CashMove) ([]CashMove, []CashGroup) {
 	size := func(m CashMove) uint64 {
 		if m.Amount.IsNegative() {
 			return uint64(-(m.Amount.Amount + 1)) + 1 // #nosec G115 -- works for the lowest amount as well
@@ -119,7 +135,19 @@ func largest(all []CashMove) []CashMove {
 	}
 	out := slices.Clone(all)
 	slices.SortStableFunc(out, func(x, y CashMove) int { return cmp.Compare(size(y), size(x)) })
-	return out[:min(len(out), mostMoves)]
+	var groups []CashGroup
+	for _, m := range out {
+		at := slices.IndexFunc(groups, func(g CashGroup) bool {
+			return m.ItemID != "" && g.ItemID == m.ItemID && g.Amount == m.Amount
+		})
+		if at >= 0 {
+			groups[at].Days = append(groups[at].Days, m.Day)
+		} else if len(groups) < mostMoves {
+			groups = append(groups, CashGroup{ItemID: m.ItemID, TransactionID: m.TransactionID, Name: m.Name, Amount: m.Amount,
+				Days: []time.Time{m.Day}, Overdue: m.Overdue})
+		}
+	}
+	return out[:min(len(out), mostMoves)], groups
 }
 
 // payday says what there is on the evening before the next income, and what can be spent until then.

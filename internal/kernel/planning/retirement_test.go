@@ -38,7 +38,7 @@ func TestRetirement(t *testing.T) {
 		// $200,000 pay for $20,000 a year for ten years.
 		"short":       {try: nest(some(2036), some(usd(2000000))), state: RetirementShort, end: 20000000, lasts: 10, years: 21, needs: 50000000, reach: ReachLater, in: 2066},
 		"lasts":       {try: nest(some(2036), some(usd(500000))), state: RetirementLasts, end: 20000000, lasts: 40, years: 51, needs: 12500000, reach: ReachLater, in: 2029},
-		"today":       {try: nest(some(2026), some(usd(250000))), state: RetirementLasts, end: 10000000, lasts: 40, years: 41, needs: 6250000, reach: ReachNow},
+		"today":       {try: nest(some(2026), some(usd(250000))), state: RetirementLasts, end: 10000000, lasts: 40, years: 41, needs: 6300000, reach: ReachNow},
 		"for nothing": {try: nest(some(2026), some(usd(0))), state: RetirementLasts, end: 10000000, lasts: 40, years: 41, reach: ReachNow},
 		"never":       {try: Assumptions{Year: some(2027), Spent: some(usd(2000000)), Return: some(0), Inflation: some(0)}, state: RetirementShort, end: 10000000, lasts: 5, years: 7, needs: 50000000, reach: ReachNever},
 	} {
@@ -56,7 +56,7 @@ func TestRetirement(t *testing.T) {
 			if len(got.Years) != c.years {
 				t.Errorf("%d years", len(got.Years))
 			}
-			if then := got.Then; then.Now.Amount+then.Added.Amount+then.Growth.Amount != then.Total.Amount || then.Total != got.End {
+			if then := got.Then; then.Now.Amount+then.Added.Amount+then.Growth.Amount != then.Total.Amount || then.Total != got.End || got.Step != usd(100000) {
 				t.Errorf("%+v", then)
 			}
 			if c.try.Spent == nil {
@@ -70,11 +70,12 @@ func TestRetirement(t *testing.T) {
 }
 
 // End, Years and Needed are in today's money, and Then is in that of the year. $100,000 at 5% and $10,000
-// are $115,000 after a year and $130,750 after two, while prices rise by 2% and by 4.04%.
+// are $115,000 after a year and $130,750 after two, while prices rise by 2% and by 4.04%. In today's money
+// that is $112,745.10 and $125,672.82. The parts of Then are rounded, and still add up.
 func TestRetirementIsInTodaysMoney(t *testing.T) {
 	_, api := setup(t, pension(10000000))
 	got := must(api.Retirement(t.Context(), &Assumptions{Year: some(2028), Added: some(usd(1000000)), Spent: some(usd(456000)), Return: some(500), Inflation: some(200)}))(t)
-	if got.End != usd(12567282) || got.Years[1].Amount != usd(11274510) || got.Years[2].Amount != got.End || got.Then.Total != usd(13075000) || got.Then.Growth != usd(1075000) {
+	if got.End != usd(12600000) || got.Years[1].Amount != usd(11300000) || got.Years[2].Amount != got.End || *got.Then != (Then{Total: usd(13100000), Now: usd(10000000), Added: usd(2000000), Growth: usd(1100000)}) {
 		t.Errorf("%v, %v, %+v", got.End, got.Years[:3], got.Then)
 	}
 	// $4,560 a year take $114,000. After one year there are more dollars than that, but they buy less.

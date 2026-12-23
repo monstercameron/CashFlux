@@ -18,6 +18,9 @@ type Ahead struct {
 	Start money.Money
 	// Days are the ends of the days without the purchase, and After those with it.
 	Days, After []DayAmount
+	// Moves are what is due in those days, in the order in which it counts, as in Cash.Moves. The purchase
+	// is not one of them.
+	Moves []CashMove
 	// Low is the first of the days of After with the lowest amount.
 	Low DayAmount
 	// Touches is what the purchase takes the money from, nil when no day falls short of anything. In
@@ -60,7 +63,7 @@ func (p *Purchase) ahead(b saving.Book, free saving.ToSpend) error {
 	if err != nil {
 		return err
 	}
-	out := Ahead{}
+	out := Ahead{Moves: moves(f.Events, b)}
 	if out.Start, err = f.Start.Amount.Sub(f.Overdrawn.Amount); err != nil {
 		return err
 	}

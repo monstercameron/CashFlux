@@ -94,10 +94,19 @@ func (s service) Retirement(ctx context.Context, try *Assumptions) (Retirement, 
 		if out.KeptYear, err = keptYear(r, transactions, accounts, out.Today); err != nil {
 			return out, err
 		}
-		if err := out.work(with, base); err != nil || out.Then == nil || *out.Used.Return <= lowerReturn {
+		if err := out.work(with, base); err != nil {
 			return out, tooLarge("spent", err)
 		}
-		return out, tooLarge("spent", out.lower(with, base))
+		out.Step = stepFor(out.Now.Amount)
+		if out.Then != nil {
+			out.Step = stepFor(out.End)
+			if *out.Used.Return > lowerReturn {
+				if err := out.lower(with, base); err != nil {
+					return out, tooLarge("spent", err)
+				}
+			}
+		}
+		return out, tooLarge("spent", out.round())
 	})
 }
 
@@ -129,7 +138,7 @@ func keptYear(r kernel.Reader, transactions []domain.Transaction, accounts []dom
 		if kept, err = kept.Add(month.Income); err != nil {
 			return nil, err
 		}
-		if kept, err = kept.Sub(month.Spending); err != nil {
+		if kept, err = kept.Sub(month.Cost); err != nil { // spending, and what went to loans
 			return nil, err
 		}
 	}
