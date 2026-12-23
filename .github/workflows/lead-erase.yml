@@ -1,0 +1,22 @@
+name: Train D check (test branch only)
+on:
+  push:
+    branches: [test/lead-d]
+jobs:
+  test:
+    name: ${{ matrix.pkg }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 32
+    strategy:
+      fail-fast: false
+      matrix:
+        pkg: [internal/keep, internal/device, internal/kernel/apphost]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go test -race -c -o t.test ./${{ matrix.pkg }}
+      - run: cd ${{ matrix.pkg }} && $GITHUB_WORKSPACE/t.test -test.timeout=28m -test.v 2>&1 | grep -vE '^(=== |\[INFO\]|\s+--- PASS)' | tail -n 400
+        shell: bash
