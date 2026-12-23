@@ -105,7 +105,7 @@ const small = (page) => page.evaluate(() => {
 });
 
 // cut finds what does not fit: the page or the drawer moves sideways, words are cut off, or a word
-// breaks in its middle.
+// breaks in its middle. A word that takes more than half of the window may, where hyphens are asked for.
 const cut = (page) => page.evaluate(() => {
   const wide = document.documentElement.clientWidth, wrong = [];
   const over = document.documentElement.scrollWidth - wide;
@@ -125,7 +125,9 @@ const cut = (page) => page.evaluate(() => {
       for (const word of text.data.matchAll(/[\p{L}\p{N}$.,%]+/gu)) {
         range.setStart(text, word.index);
         range.setEnd(text, word.index + word[0].length);
-        if (new Set([...range.getClientRects()].filter((q) => q.width > 0).map((q) => Math.round(q.top))).size > 1) broken.add(word[0]);
+        const pieces = [...range.getClientRects()].filter((q) => q.width > 0);
+        const long = c.hyphens === "auto" && pieces.reduce((sum, q) => sum + q.width, 0) > wide / 2;
+        if (!long && new Set(pieces.map((q) => Math.round(q.top))).size > 1) broken.add(word[0]);
       }
     }
   }
