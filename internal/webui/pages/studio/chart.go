@@ -85,7 +85,7 @@ func monthBars(ctx context.Context, shown studio.Shown, table, low bool) h.Node 
 			legend = charts.LegendTop
 		}
 	}
-	return design.Bars(ctx, charts.BarOpts{
+	return charts.Bar(ctx, charts.BarOpts{
 		Common: kit.Common{AriaLabel: kit.Lit(shown.Title), Size: size}, Legend: legend, DataToggle: table, Labels: rx.Const(labels), Series: rx.Const(series),
 		FormatValue: func(value float64) string { return plottedText(ctx, shown.Points, value) },
 	})

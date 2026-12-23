@@ -15,8 +15,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/charts"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
-
-	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // choicesPart has what looks the same on every page: choices with one, two and three lines on a phone,
@@ -42,7 +40,7 @@ func choicesPart(ctx context.Context, _ *router.Context) h.Node {
 					months = append(months, kit.Lit(time.Month(month + 1).String()[:3]))
 					in.Values, out.Values = append(in.Values, float64(4200+month%5*50)), append(out.Values, float64(3100+month%4*500))
 				}
-				return design.Bars(ctx, charts.BarOpts{Common: kit.Common{ID: "flow"}, Title: kit.Lit("Money in and out"), Labels: rx.Const(months), Series: rx.Const([]charts.Values{in, out}),
+				return charts.Bar(ctx, charts.BarOpts{Common: kit.Common{ID: "flow"}, Title: kit.Lit("Money in and out"), Labels: rx.Const(months), Series: rx.Const([]charts.Values{in, out}),
 					FormatValue: func(value float64) string { return "$" + strconv.Itoa(int(value)) }})
 			},
 		}})

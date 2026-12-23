@@ -38,13 +38,9 @@ func oneLook() []css.GlobalRule {
 		css.Global(css.LayerWhen, legend, css.Decls("padding-inline: var(--fw-space-xs); border-color: transparent; background: none; box-shadow: none; font-weight: var(--fw-weight-regular); color: var(--fw-fg-soft)")),
 		css.GlobalMedia(css.LayerWhen, "(hover: hover)", legend+":hover", css.Decls("background: var(--fw-subtle-hover)")),
 		css.Global(css.LayerWhen, legend+`[aria-pressed="false"]`, css.Decls("text-decoration: line-through; color: var(--fw-muted)")),
-		css.Global(css.LayerWhen, legend+" > svg:has(rect)", css.Decls("inline-size: 0.75rem; block-size: 0.75rem; clip-path: circle(43%)")),
+		css.Global(css.LayerWhen, legend+" > svg:has(rect)", css.Decls("clip-path: circle(32%)")),
 
-		// The word at a stop of a slider stays between its two ends: at the end it stands before the stop,
-		// at the start behind it. The widget centres it and lets it leave the card
-		// (monstercameron/GoWebFrameWidgets#279).
-		css.Global(css.LayerWhen, `span[style*="--c-mark:"]`, css.Decls("transform: translateX(calc(-1 * var(--c-mark)))")),
-		// Beside large text two of them do not fit on one line of a phone.
+		// Beside large text two words at the stops of a slider do not fit on one line of a phone.
 		css.Global(css.LayerWhen, `span[style*="--c-mark:"] ~ span[style*="--c-mark:"]`, css.Container("(max-width: 15rem)", css.Decls("grid-row: 2"))),
 	}...)
 }

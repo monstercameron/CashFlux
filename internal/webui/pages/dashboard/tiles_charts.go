@@ -116,7 +116,7 @@ func sayCashFlow(flow dashboard.CashFlow) *design.Sentence {
 }
 
 func cashFlowChart(ctx context.Context, flow rx.Getter[dashboard.CashFlow]) h.Node {
-	return design.Bars(ctx, charts.BarOpts{
+	return charts.Bar(ctx, charts.BarOpts{
 		Title: kit.Msg("web.dashboard.cashflow.chart"), DataToggle: true,
 		Labels: func(t *rx.Track) []kit.Text {
 			var out []kit.Text
