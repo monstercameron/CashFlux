@@ -3,12 +3,14 @@
 package assistant
 
 import (
+	"math"
 	"slices"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -41,6 +43,8 @@ func TestAnswers(t *testing.T) {
 		// The cash less the bill for power, as on Home (#537).
 		"what can we spend":                   {{Kind: SaySpendable, Amount: usd(1392000), Until: day(3, 31)}},
 		"is anything unusual":                 {{Kind: SayFindings, Count: 0}},
+		"What's in my account today?":         {{Kind: SayCash, Amount: usd(1400000)}},
+		"How are my budgets for March 2026?":  {{Kind: SayBudget, Name: "Food", Amount: usd(10000), Until: day(3, 31)}},
 		"what is the balance of pink card":    {{Kind: CannotSay}},
 		"what did we spend at the fishmonger": {{Kind: CannotSay}},
 		"what did we spend next month":        {{Kind: CannotSay}},
@@ -129,6 +133,59 @@ func TestAnswersWithoutARate(t *testing.T) {
 	h.set(t, func(s *settings.Settings) { s.FXRates["GBP"] = currency.Quotes(map[string]float64{"GBP": 1.5})["GBP"] })
 	if got, _ := h.put(t, "rated", "rated-q", "what did we spend on fun this month"); !sameFacts(got.Says, []Fact{{Kind: SaySpent, Name: "Fun", Amount: usd(1050), Day: day(3, 1), Until: day(3, 18)}}) {
 		t.Errorf("%+v", got.Says)
+	}
+}
+
+// A budget is measured now. A question about another month is never answered with the figures of this
+// one (#179), and what is left within the budgets is another figure than what is left to spend.
+func TestQuestionsThatGetNoFigure(t *testing.T) {
+	h := household(t)
+	for _, text := range []string{"How are my budgets for November 2026?", "How are my budgets for January 2040?", "What's my budget status for February 2026?", "Am I over budget in 2027-03?",
+		"How much can I spend without going over budget?", "How much have I spent on groceries this quarter?", "Check my balance, how much did I spend on rent?"} {
+		if got := must(h.Answer(t.Context(), text))(t); !sameFacts(got, []Fact{{Kind: CannotSay}}) {
+			t.Errorf("%q: %+v", text, got)
+		}
+	}
+}
+
+// Money that came back is taken off, a payment for two things counts for each with its own part, and
+// what is kept out of reports is kept out here.
+func TestWhatWasSpentIsCountedAsInReports(t *testing.T) {
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Categories, domain.Category{ID: "pets", Name: "Cats & Dogs", Kind: domain.KindExpense}, domain.Category{ID: "home", Name: "Household", Kind: domain.KindExpense})
+	both, hidden := pay("both", day(3, 13), "Store", "", -6000), pay("hidden", day(3, 14), "Vet", "pets", -9000)
+	both.Splits = []domain.CategorySplit{{CategoryID: "pets", Amount: usd(-4000)}, {CategoryID: "home", Amount: usd(-2000)}}
+	hidden.ExcludeFromReports = true
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions, pay("bought", day(3, 10), "Vet", "pets", -10000), pay("back", day(3, 12), "Vet", "pets", 3000), both, hidden)
+	kerneltest.Seed(t, h.Fixture, kernel.TxnLinks, domain.TxnLink{ID: "pair", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"bought", "back"}, Amount: usd(3000)})
+	h.answers(t, map[string][]Fact{
+		"How much did I spend on cats and dogs this month?": {{Kind: SaySpent, Name: "Cats & Dogs", Amount: usd(11000), Day: day(3, 1), Until: day(3, 18)}},
+		"How much did I spend on household this month?":     {{Kind: SaySpent, Name: "Household", Amount: usd(2000), Day: day(3, 1), Until: day(3, 18)}},
+	})
+}
+
+// A sum that is too large for the app is an error and never a figure.
+func TestASumThatIsTooLargeIsNoAnswer(t *testing.T) {
+	h := household(t)
+	h.Broken("a balance beyond counting", integrity.CheckBalance)
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions, pay("huge", day(3, 17), "Work", "pay", math.MaxInt64))
+	for _, text := range []string{"What is my balance?", "what is the balance of everyday", "what is our net worth", "what can we spend"} {
+		if got, err := h.Answer(t.Context(), text); err == nil {
+			t.Errorf("%q: %+v", text, got)
+		}
+	}
+}
+
+// The next answer is in the currency the household has chosen meanwhile, with its rates.
+func TestAnswersFollowTheSettings(t *testing.T) {
+	h := household(t)
+	h.set(t, func(s *settings.Settings) {
+		s.BaseCurrency, s.FXRates = "EUR", currency.Quotes(map[string]float64{"USD": 0.5})
+	})
+	for text, want := range map[string]int64{"What is my balance?": 700000, "what is our net worth": 685000} {
+		if got := must(h.Answer(t.Context(), text))(t); len(got) != 1 || got[0].Amount != money.New(want, "EUR") {
+			t.Errorf("%q: %+v", text, got)
+		}
 	}
 }
 

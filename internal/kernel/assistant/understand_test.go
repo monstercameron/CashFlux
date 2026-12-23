@@ -45,6 +45,37 @@ func TestUnderstanding(t *testing.T) {
 		"how is our financial health":                     {topic: onHealth},
 		"how much did we spend on health":                 {onSpent, []string{"health"}, lookback.Period{}},
 		"how much did the biggest spending category get":  {onSpent, []string{"biggest", "category"}, lookback.Period{}},
+		// Questions the chat of the first app understood.
+		"What is my balance?":                             {topic: onAccounts},
+		"WHAT IS MY BALANCE":                              {topic: onAccounts},
+		"how much do I have right now":                    {topic: onAccounts},
+		"What's in my account today?":                     {onAccounts, nil, days(day(3, 18), day(3, 18))},
+		"Show me my checking balance":                     {onAccounts, []string{"checking"}, lookback.Period{}},
+		"NET WORTH please":                                {topic: onWorth},
+		"What am I free to spend?":                        {topic: onSpendable},
+		"Is it safe to spend money this week?":            {onSpendable, nil, days(day(3, 16), day(3, 22))},
+		"Show me upcoming bills":                          {topic: onBills},
+		"What bills are due soon?":                        {topic: onBills},
+		"What's due this week?":                           {onBills, nil, days(day(3, 16), day(3, 22))},
+		"What payments are due this month?":               {onBills, nil, days(day(3, 1), day(3, 31))},
+		"Show me my goal progress":                        {topic: onGoals},
+		"Give me a goal status update":                    {topic: onGoals},
+		"How close am I to my vacation target?":           {onGoals, []string{"vacation"}, lookback.Period{}},
+		"Am I over budget?":                               {topic: onBudgets},
+		"How are my budgets doing?":                       {topic: onBudgets},
+		"How are my budgets for November 2026?":           {onBudgets, nil, days(day(11, 1), day(11, 30))},
+		"How are my budgets for March?":                   {onBudgets, nil, days(day(3, 1), day(3, 31))},
+		"What subscriptions am I paying for?":             {topic: onSubscriptions},
+		"How am I doing financially this year?":           {onHealth, nil, days(day(1, 1), day(12, 31))},
+		"What was my biggest expense?":                    {topic: onLargest},
+		"What did I buy recently?":                        {topic: onBought},
+		"How much did I spend on groceries?":              {onSpent, []string{"groceries"}, lookback.Period{}},
+		"How much did I spend on dining yesterday?":       {onSpent, []string{"dining"}, days(day(3, 17), day(3, 17))},
+		"My spending on entertainment this month":         {onSpent, []string{"entertainment"}, days(day(3, 1), day(3, 31))},
+		"spent on coffee and snacks":                      {onSpent, []string{"coffee", "and", "snacks"}, lookback.Period{}},
+		"How much have I spent on fuel this quarter?":     {onSpent, []string{"fuel", "quarter"}, lookback.Period{}},
+		"How much can I spend without going over budget?": {onSpendable, []string{"without", "going", "budget"}, lookback.Period{}},
+		"What is the weather like today?":                 {}, "tell me something interesting": {}, "1234 5678": {}, "Where did my money go last month?": {},
 		// Nobody knows what these ask for.
 		"hello there": {}, "tell me a joke": {}, "": {},
 	} {
@@ -71,6 +102,15 @@ func TestUnderstandingAPrice(t *testing.T) {
 		"can we afford 300 dollars next month":   {30000, day(4, 1)},
 		"can we afford a $300 bike in January":   {30000, time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)},
 		"could we afford a new sofa for $900":    {90000, time.Time{}},
+		"Can I afford $1,200":                    {120000, time.Time{}},
+		"Can we afford $3,500 in 6 months":       {350000, day(9, 1)},
+		"Can I afford $100 in 1 month":           {10000, day(4, 1)},
+		"Can I afford $800 by Dec":               {80000, day(12, 1)},
+		"Can I afford $1,500 by Dec 2027":        {150000, time.Date(2027, 12, 1, 0, 0, 0, 0, time.UTC)},
+		"CAN I AFFORD $200 IN 2 MONTHS":          {20000, day(5, 1)},
+		"Can I spend $200 today?":                {20000, time.Time{}},
+		"Can I spend more than $200 on food?":    {},
+		"Did I spend $200 today?":                {},
 		"can we afford it":                       {},
 		"can we afford $300 a month":             {},
 		"can we afford $300 and $400":            {},
@@ -83,6 +123,15 @@ func TestUnderstandingAPrice(t *testing.T) {
 		got := understand(text, wednesday)
 		if (got.topic == onAfford) != (want.price > 0) || got.price.Amount != want.price || !got.month.Equal(want.month) {
 			t.Errorf("%q: %+v", text, got)
+		}
+	}
+}
+
+func TestNamesWithAnAnd(t *testing.T) {
+	name := named("Coffee & Snacks")
+	for text, want := range map[string]bool{"coffee and snacks": true, "coffee snacks": true, "coffee or snacks": false, "coffee and tea": false, "coffee": false} {
+		if sameWords(name, split(text)) != want {
+			t.Errorf("%q", text)
 		}
 	}
 }

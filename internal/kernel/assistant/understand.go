@@ -60,7 +60,7 @@ type known struct {
 
 // words that say nothing about what is asked.
 var fillers = wordSet(`a about account all already am an and any anything are at been can could current currently did do does
-	doing for from get got had has have having hello hey hi how i in is it its just left let look looks many me money much my now
+	doing for from get got had has have having hello hey hi how i in is it its just left let give look looks many me money much my now
 	of on or our out over please right see show so tell that the their there these this to total totally up us was we were what
 	whats when which with you your far right`)
 
@@ -99,18 +99,18 @@ var topics = []struct {
 	{onSubscriptions, []string{"subscriptions", "subscription", "subscribed"}, wordSet("cost costs pay paying month monthly per each every")},
 	{onTasks, []string{"todo", "todos", "tasks", "task"}, wordSet("open list still")},
 	{onWorth, []string{"net worth", "networth"}, wordSet("household")},
-	{onBudgets, []string{"budget", "budgets"}, wordSet("going still go")},
-	{onGoals, []string{"goal", "goals", "close"}, wordSet("progress saved savings reach reaching going go")},
-	{onBills, []string{"bills", "bill", "due"}, wordSet("next coming upcoming pay still due")},
+	{onBudgets, []string{"budget", "budgets"}, wordSet("going still go status update")},
+	{onGoals, []string{"goal", "goals", "close"}, wordSet("progress saved savings reach reaching going go target status update")},
+	{onBills, []string{"bills", "bill", "due"}, wordSet("next coming upcoming pay payment payments still due soon")},
 	// What is left for a category, or of everything.
 	{onSpendable, []string{"left"}, wordSet("still more")},
-	{onAccounts, []string{"balance", "balances", "cash", "have", "owe"}, wordSet("bank household")},
+	{onAccounts, []string{"balance", "balances", "cash", "have", "owe", "account"}, wordSet("bank household")},
 }
 
 // understand reads a question. Without a topic the device cannot answer it.
 func understand(text string, k known) asks {
 	words := split(text)
-	if slices.Contains(words, "afford") {
+	if slices.Contains(words, "afford") || spendsPrice(words, k) {
 		return afford(words, k)
 	}
 	out := asks{}
@@ -133,6 +133,18 @@ func understand(text string, k known) asks {
 		return out
 	}
 	return asks{}
+}
+
+// spendsPrice says whether a question asks "can I spend $200", which is about that price and not about
+// how much there is to spend.
+func spendsPrice(words []string, k known) bool {
+	if len(words) < 4 || words[0] != "can" && words[0] != "could" || words[1] != "i" && words[1] != "we" || words[2] != "spend" {
+		return false
+	}
+	return slices.ContainsFunc(words[3:], func(word string) bool {
+		_, _, is := priceAt([]string{word}, k.base)
+		return is
+	})
 }
 
 // split breaks a text into words in small letters. A price stays one word with its sign.
@@ -245,7 +257,7 @@ func daysAt(words []string, k known) (lookback.Period, int) {
 		}
 	case "last", "previous", "past", "next":
 		return nearDays(at(0), at(1), at(2), week, k.today)
-	case "in", "during":
+	case "in", "during", "for":
 		month, is := monthOf(at(1))
 		if !is {
 			return lookback.Period{}, 0
@@ -421,8 +433,10 @@ func named(name string) []string {
 	return out
 }
 
-// sameWords compares names without regard to fillers and to one and many.
+// sameWords compares a name with the words of a question, without regard to fillers and to one and
+// many. "Coffee & Snacks" is also asked for as "coffee and snacks".
 func sameWords(a, b []string) bool {
+	b = slices.DeleteFunc(slices.Clone(b), func(word string) bool { return word == "and" })
 	return slices.EqualFunc(a, b, func(x, y string) bool { return stem(x) == stem(y) })
 }
 
