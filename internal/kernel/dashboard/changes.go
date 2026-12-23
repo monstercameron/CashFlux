@@ -136,7 +136,8 @@ func (s service) OldWhatChanged(ctx context.Context, view ChangesView) (OldChang
 		if err != nil || since.IsZero() {
 			return OldChanges{}, err
 		}
-		return changes(r, view, since.In(s.k.Now().Location()), today)
+		since = since.In(s.k.Now().Location()) // moment: of the last visit
+		return changes(r, view, since, today)
 	})
 }
 

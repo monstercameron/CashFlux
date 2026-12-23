@@ -144,7 +144,7 @@ func lastVisit(r kernel.Reader, now time.Time) (time.Time, error) {
 
 // moment is a stored time as the household's clock shows it, so that a day named from it is the right
 // one. The computer may be set to another zone.
-func moment(seconds int64, now time.Time) time.Time { return time.Unix(seconds, 0).In(now.Location()) }
+func moment(seconds int64, now time.Time) time.Time { return time.Unix(seconds, 0).In(now.Location()) } // moment: when an alert was seen or put off
 
 func loadSeenWins(r kernel.Reader) ([]string, error) {
 	raw, _, err := kernel.Value(r, kernel.Values, winsKey)

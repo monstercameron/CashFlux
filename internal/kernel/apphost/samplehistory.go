@@ -86,7 +86,7 @@ func (s *sampleStory) Actor() kernel.Actor {
 // on is a time of day some days ago.
 func (s *sampleStory) on(daysAgo, hour, minute int) time.Time {
 	y, m, d := s.real.Date()
-	return time.Date(y, m, d-daysAgo, hour, minute, 0, 0, s.real.Location())
+	return time.Date(y, m, d-daysAgo, hour, minute, 0, 0, s.real.Location()) // moment: when somebody did something
 }
 
 // found returns a record of the sample. Without it the household is not the sample.

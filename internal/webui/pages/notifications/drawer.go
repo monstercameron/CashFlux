@@ -109,7 +109,7 @@ func because(ctx context.Context, a notifications.Alert) h.Node {
 // dayOf writes the day of a moment, on the clock of the household. Days are midnights in UTC.
 func dayOf(ctx context.Context, at time.Time) string {
 	k := design.Use(ctx).Kernel
-	year, month, day := at.In(k.Now().Location()).Date()
+	year, month, day := at.In(k.Now().Location()).Date() // moment: when the app noticed it
 	return design.Day(ctx, time.Date(year, month, day, 0, 0, 0, 0, time.UTC), k.Today())
 }
 

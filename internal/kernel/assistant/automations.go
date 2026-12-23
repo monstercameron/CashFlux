@@ -338,7 +338,7 @@ func setDigest(tx *kernel.Tx, change func(*smart.Digest)) error {
 
 // moment is a stored moment on the clock of the household. The clock of the machine may be in another
 // zone, where it was another day.
-func (b *books) moment(seconds int64) time.Time { return time.Unix(seconds, 0).In(b.now.Location()) }
+func (b *books) moment(seconds int64) time.Time { return time.Unix(seconds, 0).In(b.now.Location()) } // moment: when it last ran, on the clock of the household
 
 // runs says whether a helper should ask the service now. Its first time is counted from when it was
 // switched on.

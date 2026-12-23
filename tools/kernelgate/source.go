@@ -28,6 +28,8 @@ const (
 	maxFunction = 80
 	// exactMarker on a line, with a reason, permits floating point there.
 	exactMarker = "// float:"
+	// momentMarker on a line, with a reason, permits moving a time into another zone there.
+	momentMarker = "// moment:"
 )
 
 // supportDirs are the packages under internal/kernel that are not areas.
@@ -269,9 +271,10 @@ func sourceProblems(f source) []string {
 	if len(lines) > maxFile {
 		problems = append(problems, fmt.Sprintf("%s: %d lines, the limit is %d", f.path, len(lines), maxFile))
 	}
-	marked := func(pos token.Pos) bool {
-		return bytes.Contains(lines[f.set.Position(pos).Line-1], []byte(exactMarker))
+	has := func(pos token.Pos, marker string) bool {
+		return bytes.Contains(lines[f.set.Position(pos).Line-1], []byte(marker))
 	}
+	marked := func(pos token.Pos) bool { return has(pos, exactMarker) }
 	kernelFile := strings.HasPrefix(f.path, kernelDir)
 	ast.Inspect(f.file, func(node ast.Node) bool {
 		switch n := node.(type) {
@@ -291,6 +294,12 @@ func sourceProblems(f source) []string {
 			if fix, banned := bannedCalls[name]; banned && !marked(n.Pos()) {
 				problems = append(problems, fmt.Sprintf("%s: %s: %s", f.at(n.Pos()), name, fix))
 			}
+			if movesZone(n) && !has(n.Pos(), momentMarker) {
+				problems = append(problems, fmt.Sprintf("%s: a stored day is midnight in UTC and becomes the day before in a zone west of it: use dateutil.RecordedDay; for a moment, end the line with %q and why", f.at(n.Pos()), momentMarker))
+			}
+			if movesDay(n) && !has(n.Pos(), momentMarker) {
+				problems = append(problems, fmt.Sprintf("%s: a day can have 23 or 25 hours, or start after midnight: use AddDate on a stored day, or dateutil.DayBegins for the moment a day starts; for a span of time, end the line with %q and why", f.at(n.Pos()), momentMarker))
+			}
 			if name == "panic" {
 				problems = append(problems, f.at(n.Pos())+": return an error instead of panicking")
 			}
@@ -306,6 +315,83 @@ func sourceProblems(f source) []string {
 		return true
 	})
 	return problems
+}
+
+// ownIn names what has a method In of our own that takes one value and moves no time. The gate reads a file
+// without its types, so it goes by the name of the variable or field: any other In counts as time.Time.In.
+var ownIn = map[string]string{
+	"plan":   "budgeting.FlexPlan.In, the amount for a month",
+	"source": "figures.Source.In, the figures of a window",
+}
+
+// movesZone reports a call of time.Time.In. Functions called In take another number of values, or are
+// those of a package.
+func movesZone(call *ast.CallExpr) bool {
+	method, ok := call.Fun.(*ast.SelectorExpr)
+	return ok && method.Sel.Name == "In" && len(call.Args) == 1 && (ownIn[lastName(method.X)] == "" || isZone(call.Args[0]))
+}
+
+// isZone reports a zone that can be told by how it is written.
+func isZone(expr ast.Expr) bool {
+	if call, ok := expr.(*ast.CallExpr); ok {
+		method, ok := call.Fun.(*ast.SelectorExpr)
+		return ok && (method.Sel.Name == "Location" || method.Sel.Name == "FixedZone")
+	}
+	return named(expr) == "time.UTC" || named(expr) == "time.Local"
+}
+
+// lastName returns the name of a variable, or of the field that is read last.
+func lastName(expr ast.Expr) string {
+	switch n := expr.(type) {
+	case *ast.Ident:
+		return n.Name
+	case *ast.SelectorExpr:
+		return n.Sel.Name
+	}
+	return ""
+}
+
+// movesDay reports a call that goes to another day by adding hours, or by counting on the day of
+// time.Date in a zone where that midnight may not exist.
+func movesDay(call *ast.CallExpr) bool {
+	if callName(call) == "time.Date" && len(call.Args) == 8 {
+		sum, ok := call.Args[2].(*ast.BinaryExpr)
+		return ok && (sum.Op == token.ADD || sum.Op == token.SUB) && named(call.Args[7]) != "time.UTC"
+	}
+	method, ok := call.Fun.(*ast.SelectorExpr)
+	return ok && method.Sel.Name == "Add" && len(call.Args) == 1 && hasDays(call.Args[0])
+}
+
+// hasDays reports 24 together with time.Hour. The parts of a sum are looked at one by one, because
+// 14 hours and 24 minutes are not a day.
+func hasDays(expr ast.Expr) bool {
+	if inner, ok := expr.(*ast.ParenExpr); ok {
+		return hasDays(inner.X)
+	}
+	if sum, ok := expr.(*ast.BinaryExpr); ok && (sum.Op == token.ADD || sum.Op == token.SUB) {
+		return hasDays(sum.X) || hasDays(sum.Y)
+	}
+	hours, day := false, false
+	ast.Inspect(expr, func(node ast.Node) bool {
+		switch n := node.(type) {
+		case *ast.SelectorExpr:
+			hours = hours || named(n) == "time.Hour"
+		case *ast.BasicLit:
+			day = day || n.Value == "24"
+		}
+		return true
+	})
+	return hours && day
+}
+
+// named returns a selector such as time.UTC as it is written, and nothing for anything else.
+func named(expr ast.Expr) string {
+	if selector, ok := expr.(*ast.SelectorExpr); ok {
+		if of, ok := selector.X.(*ast.Ident); ok {
+			return of.Name + "." + selector.Sel.Name
+		}
+	}
+	return ""
 }
 
 // codeProblems checks that the constants Problem… and Notice… of an area are copy keys of that area,
