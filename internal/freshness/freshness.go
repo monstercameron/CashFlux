@@ -112,7 +112,7 @@ func DaysSinceUpdate(account domain.Account, now time.Time) int {
 	if account.BalanceAsOf.IsZero() {
 		return -1
 	}
-	return dateutil.DaysBetween(account.BalanceAsOf, now)
+	return dateutil.DaysBetween(dateutil.RecordedDay(account.BalanceAsOf, now), now)
 }
 
 // StaleAccounts returns the accounts whose balances are stale, in input order.
