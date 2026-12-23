@@ -83,7 +83,9 @@ func TestMonth(t *testing.T) {
 		return &kernel.Total{Amount: usd(minor), Missing: missing}
 	}
 	same(t, "income", page.People[0].Month.Income, total(5000))
-	same(t, "ana and ben", page.People[0].Month.Spent.Amount.Amount+page.People[1].Month.Spent.Amount.Amount, 401)
+	// Each has their own line of the split and half of the 101 they share, whose odd cent goes to one of them.
+	same(t, "ana", page.People[0].Month.Spent, total(100+51))
+	same(t, "ben", page.People[1].Month.Spent, total(200+50))
 	same(t, "ben has no income", page.People[1].Month.Income, nil)
 	same(t, "cleo", page.People[2].Month.Spent, total(0, "CHF"))
 	if u := page.Unassigned; u == nil || u.Count != 2 || !reflect.DeepEqual(u.Flow.Spent, total(77)) || !u.From.Equal(day(time.March, 1)) || !u.To.Equal(day(time.March, 18)) {
