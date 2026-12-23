@@ -8,6 +8,8 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -153,9 +155,19 @@ func WhyViewOnly(ctx context.Context) kit.Text {
 	return kit.Msg("web.viewOnly")
 }
 
+// titleRoom is how many letters two lines of a title hold. A single word asks for one line of its own,
+// because "To-do" would break at its hyphen.
+func titleRoom(title string) int {
+	letters := utf8.RuneCountInString(title)
+	if !strings.Contains(title, " ") {
+		return 2 * letters
+	}
+	return letters
+}
+
 func pageHead(ctx context.Context, o PageOpts, title rx.Getter[string]) h.Node {
 	items := []h.Item{headStyle.Sheet(), h.H1(titleStyle.Sheet(), h.ID(kit.Common{}.ElementID(ctx, "title")), h.TabIndex(-1),
-		css.BindProp("--letters", func(t *rx.Track) string { return strconv.Itoa(len([]rune(title(t)))) }), h.Text(title))}
+		css.BindProp("--letters", func(t *rx.Track) string { return strconv.Itoa(titleRoom(title(t))) }), h.Text(title))}
 	// On a phone the title shares its line with the buttons, and the scope comes below them.
 	below := rx.Getter[bool](rx.Const(false))
 	if o.Scope != nil {

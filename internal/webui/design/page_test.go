@@ -184,3 +184,15 @@ func TestAnOpenMenuStaysAsItIs(t *testing.T) {
 		t.Errorf("did %q", got)
 	}
 }
+
+// On a phone the buttons go below "To-do" instead of breaking it at its hyphen.
+func TestATitleOfOneWordAsksForItsWholeLine(t *testing.T) {
+	for title, letters := range map[string]string{"To-do": "10", "Net worth": "9"} {
+		s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+			return design.Page(ctx, design.PageOpts{Title: kit.Lit(title), Body: func(context.Context) h.Node { return h.Fragment() }})
+		})
+		if got, _ := s.QueryAll("h1")[0].CSSVar("--letters"); got != letters {
+			t.Errorf("%s asks for %s letters, want %s", title, got, letters)
+		}
+	}
+}
