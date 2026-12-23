@@ -3,6 +3,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -39,6 +41,29 @@ func TestWhatCanBreakOthers(t *testing.T) {
 	} {
 		if altered.MatchString(diff) != want {
 			t.Errorf("%q: want %v", diff, want)
+		}
+	}
+}
+
+// go test says nothing about a name that no test has.
+func TestTheTestsThatReadSourceAreThere(t *testing.T) {
+	for dir, names := range sourceTests {
+		files, err := filepath.Glob(filepath.Join("..", "..", dir, "*_test.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var source strings.Builder
+		for _, file := range files {
+			raw, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			source.Write(raw)
+		}
+		for name := range strings.SplitSeq(names, "|") {
+			if !strings.Contains(source.String(), "\nfunc "+name+"(t *testing.T)") {
+				t.Errorf("%s has no %s", dir, name)
+			}
 		}
 	}
 }

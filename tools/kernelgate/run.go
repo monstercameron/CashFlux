@@ -212,6 +212,18 @@ func changedPackages(packages []string) ([]string, error) {
 // app" of CI skips them too.
 const oldScreenTests = "^(TestHooksKeepStableOrder|TestScreensUseCanonicalFontTokens|TestNoNewHardcodedEnglish|TestScreensUseCanonicalLayoutTokens)$"
 
+// sourceTests read the source of packages that their own package does not import, so that affected
+// cannot see what breaks them. With -since they run for every commit.
+var sourceTests = map[string]string{
+	"./internal/ai":                "TestNobodyElseKnowsTheAddress",
+	"./internal/atrest":            "TestNoRawSensitiveStorageWrites",
+	"./internal/i18n":              "TestEveryReasonAgainstAnUndoHasWording|TestKernelCodesHaveWording|TestCodesOfPlanningAreasHaveWording|TestScreensKeyCoverage",
+	"./internal/kernel/apphost":    "TestOnlyWholeHouseholdsKeepReactionsOut",
+	"./internal/kernelread/dues":   "TestOnlyTheListReadsStoredItems",
+	"./internal/mainmoney":         "TestEveryAmountIsConvertedOrLeftOnPurpose",
+	"./internal/webui/pages/admin": "TestNoExampleServerForUsers",
+}
+
 // affected returns what a commit since -since can break: the packages it changed and those that import
 // one of them, themselves or in their tests. The core of the kernel is always there, because its tests
 // hold lists of what every area stores. gated are the packages of goPackages, others those of the
@@ -259,6 +271,11 @@ func checkTests(bool) (string, []string) {
 			if out, err := build(nil, append([]string{"test", "-skip", oldScreenTests}, others...)...); err != nil {
 				return "", failure(out)
 			}
+		}
+		names := slices.Sorted(maps.Values(sourceTests))
+		run := []string{"test", "-run", "^(" + strings.Join(names, "|") + ")$"}
+		if out, err := build(nil, append(run, slices.Sorted(maps.Keys(sourceTests))...)...); err != nil {
+			return "", failure(out)
 		}
 	}
 	kernelPackages := slices.DeleteFunc(slices.Clone(packages), func(p string) bool { return !strings.HasPrefix(p, "./"+kernelDir) })
