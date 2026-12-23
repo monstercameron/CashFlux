@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -45,12 +46,26 @@ func TestUntrackedBC4INTMixedApplyFailureKeepsEveryBudgetAndDraft(t *testing.T) 
 	}
 }
 
+// recordSince puts in a first record from three months ago: what was left of a month is only known when the
+// records have the whole month.
+func recordSince(t *testing.T, a *appstate.App) {
+	t.Helper()
+	if err := a.PutAccount(netWorthFixtureAccount("old", "USD", 0, false)); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.PutTransaction(domain.Transaction{ID: "first", Desc: "First income", AccountID: "old",
+		Date: time.Now().AddDate(0, -3, 0), Amount: money.New(100, "USD")}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSweepBC4INTHoldRespectsEligibilityAndMemberLens(t *testing.T) {
 	a := guardTestApp(t)
 	if err := a.PutBudgetAt(domain.Budget{ID: "unpriced", Name: "Unpriced", CategoryID: "c-transport", Period: domain.PeriodMonthly,
 		Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, Limit: money.New(10000, "EUR")}, time.Now().AddDate(0, -2, 0)); err != nil {
 		t.Fatal(err)
 	}
+	recordSince(t, a)
 	uistate.KVSet("cashflux:budgets:sweepconfig", `{"enabled":true,"budgetIds":["unpriced"]}`)
 	skip := func(member string) {
 		t.Helper()
@@ -106,6 +121,7 @@ func TestSweepBC4INTDismissalDoesNotHideOtherMember(t *testing.T) {
 		Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, Limit: money.New(10000, "USD")}, time.Now().AddDate(0, -2, 0)); err != nil {
 		t.Fatal(err)
 	}
+	recordSince(t, a)
 	uistate.KVSet("cashflux:budgets:sweepconfig", `{"enabled":true,"budgetIds":["leftover"]}`)
 	f := render.New(t)
 	defer f.Cleanup()
