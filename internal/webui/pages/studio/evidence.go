@@ -63,7 +63,7 @@ func (s source) evidence(ctx context.Context, shown studio.Shown) h.Node {
 	add(len(shown.Missing) > 0, quiet(missingText(ctx, shown)))
 	key, href := linkOf(shown.Link)
 	add(href != "" && !s.short, func(ctx context.Context) h.Node {
-		return h.Div(kit.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.studio.link." + key), Href: href, Variant: kit.Ghost}))
+		return h.Div(design.TextLink(ctx, widgets.Action{ID: "leads", Label: kit.Msg("web.studio.link." + key), Href: href}))
 	})
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: parts})
 }

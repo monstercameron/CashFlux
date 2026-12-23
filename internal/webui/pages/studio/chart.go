@@ -77,7 +77,7 @@ func monthBars(ctx context.Context, shown studio.Shown, table bool) h.Node {
 		first.Name, first.Slot = kit.Msg("web.studio.chart.in"), 1
 		series = []charts.Values{first, second}
 	}
-	return charts.Bar(ctx, charts.BarOpts{
+	return design.Bars(ctx, charts.BarOpts{
 		Common: kit.Common{AriaLabel: kit.Lit(shown.Title)}, DataToggle: table, Labels: rx.Const(labels), Series: rx.Const(series),
 		FormatValue: func(value float64) string { return plottedText(ctx, shown.Points, value) },
 	})
