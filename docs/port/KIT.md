@@ -34,6 +34,7 @@ type Row struct {
 	Switch  *Switch // instead of Actions, for a record that is on or off
 	Rows      []Row // records below this one, such as subcategories
 	Folded    bool  // hides them, when RowsOpts.OnFold is there
+	Brief     bool  // one line for a journal: Detail follows the title, Facts stand at the edge instead of Total, Reading and Course
 	FoldLabel string // names the arrow, such as "Subcategories of Food"
 	Part      string // the part of the page's picture it belongs to; several rows may have the same
 }
@@ -68,6 +69,7 @@ type RowsOpts struct {
 	Limit     int // rows shown at first, in the list or in each group; then "3 more" opens the rest
 	MoreText  func(group string, count int) string // instead of "3 more": "3 more late payments"
 	Pointed   *rx.Signal[string] // the part that is pointed at, shared with the picture; "" for none
+	Abreast   bool // for long lists: from 52rem the facts, the same in each row, have columns beside the title and the amounts end at the edge
 }
 func Rows(ctx context.Context, o RowsOpts) h.Node
 func RowBody(ctx context.Context, row Row) h.Node // the row's contents for a card on a board
@@ -131,6 +133,9 @@ func Arranger(ctx context.Context, o ArrangerOpts) h.Node
 - `Opening.Links []widgets.Action`: quiet links under the answer.
 - `PageOpts.MoreFn rx.Getter[[]widgets.MenuEntry]`: instead of `More` when the menu depends on data.
 - `widgets.Action.Href` works for the main action.
+- `Notice(ctx, widgets.AlertOpts)` is every warning and hint on a page, instead of `widgets.Alert`. The widget fades in, and stays invisible when it is built while a part of the page is swapped (GoWebFrameWerks#238). `Tabs`, `Stepper`, `Accordion`, `Banner` and `EditablePanel` take the place of the widgets of the same name for the same reason, with the same options.
+- `PageOpts.Keys map[string]func()`: the keys of a page, such as `design.KeyAdd` ("n") for adding. A listener in a fragment (`h.Shortcut` beside other nodes) is dropped by the browser (GoWebFrameWerks#241), and a test refuses it.
+- `Link(name, text, href)` is a part of a sentence that leads somewhere, beside `Word` and `Figure`.
 
 ```go
 // MemberFilter shows nothing until there are two members. The address holds ?member=<id>.
@@ -172,22 +177,27 @@ func Trend(ctx context.Context, o TrendOpts) h.Node
 
 // The showpiece of a page, and motion. COMPONENT_MAP.md has an example for each.
 func Showpiece(ctx context.Context, o ShowpieceOpts) h.Node // the frame: message, readout, arrow keys, table, empty state
-func LinePicture(o LineOpts) Picture     // one amount over time, with a second line, the space between, bills, an amount to keep
-func BandsPicture(o BandsOpts) Picture   // a whole and its parts over time
+func LinePicture(o LineOpts) Picture     // one amount over time, with a second line, the space between, bills, money that comes in (LineDrop.Comes), an amount to keep; Whole leaves out the cents, for an estimate
+func BandsPicture(o BandsOpts) Picture   // a whole and its parts over time, on phones with a list of them (TimeBand.Note is beside the name); Other is the way to compare with while a slider moves
 func SidesPicture(o SidesOpts) Picture   // what is owned above zero, what is owed below, and what that leaves
 func ReasonsPicture(o ReasonsOpts) Picture // from one amount to another, a step for each reason
 func PacePicture(bars rx.Getter[[]PaceBar]) Picture // bars with their limit, and today across them
 func PathPicture(stops rx.Getter[[]PathStop], here rx.Getter[string]) Picture // the steps of a plan
 func ChartPicture(chart func(context.Context) h.Node) Picture // a chart of Widgets in the same frame
-func WhatIf(ctx context.Context, o WhatIfOpts) h.Node      // a slider, for ShowpieceOpts.Control
+func WhatIf(ctx context.Context, o WhatIfOpts) h.Node      // a slider, for ShowpieceOpts.Control; Marks name some of its stops
+func ScorePicture(o ScoreOpts) Picture // a score taken apart into its parts, and its months
 func Tries(ctx context.Context, choice, try func(context.Context) h.Node) h.Node // a choice of what to try before its WhatIf: beside the sentence, over a slider of the full width
-func KeyFigure(ctx context.Context, o KeyFigureOpts) h.Node // the main figure of a page and how it adds up
+func StripPicture(o StripOpts) Picture // a day beside the other with its amount or its count as ink: a Month, or From and To, up to five weeks
+func KeyFigure(ctx context.Context, o KeyFigureOpts) h.Node // the main figure of a page and how it adds up; Whole leaves out the cents
+func DayPart(day time.Time) string // the id of a day in a picture, for ShowpieceOpts.Pointed and Row.Part
 type Stretch struct { From, To rx.Getter[time.Time]; Choose func(from, to time.Time) } // a stretch of time to choose in a picture
 func Counting(ctx context.Context, name string, text rx.Getter[string]) h.Node // a figure that rolls to its value
 func Stamp(ctx context.Context, event string, text kit.Text) h.Node // an ink stamp, once for each event
 func Turning(ctx context.Context, turned rx.Getter[bool], front, back func(context.Context) h.Node) h.Node // a tile with its settings on the back
+func Grown(ctx context.Context, key string) h.Item // on a tile and on what it opens into, with one key: the one grows out of the other
 func MarkSaved(ctx context.Context, ids ...string) // a pencil line under saved records; Command does it by itself
 func HeldPicture(o HeldOpts) Picture // two bars of one scale, each made of its parts: what is owned and what is owed (Accounts)
+func SharesPicture(parts rx.Getter[[]SharePart]) Picture // one bar of counted things and what it is made of (Rules)
 
 // Record is a record to read, inside a Drawer: its answer, what needs attention, its buttons, then sections.
 type Section struct { Title kit.Text; When rx.Getter[bool]; Body func(context.Context) h.Node } // When nil: always there
@@ -228,8 +238,13 @@ All of them write exact numbers and never go through a float.
 func OpeningPart(ctx context.Context, get rx.Getter[*Opening]) h.Node
 // Beside is two columns, 3 to 2, where the list of pages is always there, and one below the other elsewhere.
 func Beside(ctx context.Context, main, aside func(context.Context) h.Node) h.Node
-// PageOpts.Step names the step of a page of several steps. When it changes, the focus goes to the answer.
+// PageOpts.Dock keeps a few words and the one main button in sight on a phone; it takes the place of Main. On a wide screen it stands at the
+// end of the page, or with Inside where the page draws it. It rests while a finger types.
+func DockPart(ctx context.Context, o DockOpts) h.Node
 
+// PageOpts.Step names the step of a page of several steps. "" while it is not known; when it changes after that, the focus goes to the answer.
+
+// PageOpts.Tabs takes the place of Body when each tab answers its own question: Opening then stands in the panel of the open tab. A page with one answer for all tabs puts design.Tabs into its body.
 // PageOpts.Topics takes the place of Body: an index beside the topic in ?view=<id>. On phones the two are
 // two screens, with a way back. Choosing puts the focus on the topic's title. At is the topic when the address
 // has no view, for example that of ?open=. Above stands over both, such as a search. While Instead is true,
@@ -263,7 +278,11 @@ func Shortcuts() []Shortcut
 type PickedFile struct { Name, MIME string; Data []byte }
 type PickFilesOpts struct { Label kit.Text; Accept string; Multiple bool; Add func(ctx context.Context, id string, file PickedFile) (kernel.Receipt, error); Done kit.Text; Line func(id string) *widgets.Action }
 func PickFiles(ctx context.Context, o PickFilesOpts) h.Node
-// FileView shows a picture the app keeps itself, or says why it cannot.
+// PageOpts.Drop takes files dropped anywhere on the page, with the same options. Only those that wait or were refused have a line. PickFiles is needed as well: a finger and the keyboard cannot drop.
+type DropOpts struct { PickFilesOpts; When rx.Getter[bool] }
+// Swipe is content that one swipe decides, on touch only; every side also needs a button and a key.
+func Swipe(ctx context.Context, o SwipeOpts) h.Node
+// FileView shows a picture the app keeps itself, and on the whole screen when it is pressed, or says why it cannot.
 type FileViewOpts struct { ID string; Name kit.Text; Load func(ctx context.Context, id string) (PickedFile, error) }
 func FileView(ctx context.Context, o FileViewOpts) h.Node
 // Photo shows the photo of a record in a place of fixed size, small or Wide. One that cannot be read or drawn gives the place back, or shows Else. Its small form stands on a way through Way.PhotoID and WaysOpts.Photo.
@@ -309,7 +328,7 @@ Like `TextInput` and `DayInput`: `(model *validate.TypedForm[T], field widgets.F
 | `ListInput` | `[]string` | several of the options |
 | `CustomInputs` | `map[string]any` | the household's own fields, as `[]CustomField{Key, Label, Kind, Options, Required}`; returns several fields, named `custom.<key>` |
 
-- `Fold(label, fields...)` puts fields behind a heading that opens by itself when one of them has a value or an error.
+- `Fold(label, fields...)` puts fields behind a heading that opens by itself when one of them has a value or an error. `FoldOpen(label, open, fields...)` is for fields the kernel fills in: the page says whether it starts open.
 - `EditorOpts.Equal func(a, b T) bool`: for drafts with slices or maps. Without it the editor compares with `reflect.DeepEqual`; it must never panic.
 - A conflict offers "Use mine" and "Use theirs", as the design language says. `EditorOpts.Reload func(context.Context) (T, func(context.Context, T) (kernel.Receipt, error), error)` reads the newest draft and how to save on top of it. The editor asks only when the other person changed something that the form shows. What they changed elsewhere always stays, and "Use theirs" saves nothing.
 - `EditorOpts.Says func(context.Context, T) ([]Sentence, error)` is what saving would do, in words under the fields, asked again when the draft has rested. With `SaysFirst` nobody can save before it has answered.
