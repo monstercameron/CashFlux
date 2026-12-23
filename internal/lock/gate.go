@@ -237,6 +237,22 @@ func (l *Lock) Back(ctx context.Context) error {
 	return nil
 }
 
+// Left is how long it takes until CashFlux locks when nobody does anything. ok is false when it does not
+// lock by itself, or is locked already. It reads the settings from the device, so it may take a moment.
+func (l *Lock) Left() (left time.Duration, ok bool) {
+	if l.Locked() || !l.o.Vault.On() {
+		return 0, false
+	}
+	c, err := l.config()
+	if err != nil || !c.Enabled || c.AutoLockMinutes <= 0 {
+		return 0, false
+	}
+	l.mu.Lock()
+	idle := l.o.Now().Sub(l.seen)
+	l.mu.Unlock()
+	return max(0, time.Duration(c.AutoLockMinutes)*time.Minute-idle), true
+}
+
 // Look locks CashFlux when nobody has used it for as long as the settings say. The app calls it from
 // time to time, when the window comes back into view, and when another window has changed something.
 func (l *Lock) Look(ctx context.Context) error {

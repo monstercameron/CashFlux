@@ -98,7 +98,7 @@ func run() error {
 		passcode = newLock(state, place, keeper, commits, locked.Set)
 		locked.Set(passcode.Locked())
 		place.WithKey(passcode)
-		devices.Lock, web.Gate = passcode, &gate.Options{Gate: passcode, Locked: locked.Get}
+		devices.Lock, web.Gate = passcode, &gate.Options{Gate: passcode, Locked: locked.Get, Left: passcode.Left, Stay: passcode.Back}
 	}
 	devices.Observers = observers
 	here = device.New(state, devices)
