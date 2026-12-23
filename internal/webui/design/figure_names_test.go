@@ -8,6 +8,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
@@ -45,6 +46,44 @@ func TestTheNamesOfTwoLinesStandClear(t *testing.T) {
 					}
 				}
 			}
+		}
+	}
+}
+
+// Ninety days of cash with its bills leave little room on a phone. The amounts of the axis make way for
+// the names then.
+func TestTheAmountsMakeWayForTheNames(t *testing.T) {
+	var line, usual []DayAmount
+	cash := int64(4586138)
+	for i := range 90 {
+		day := time.Date(2026, time.December, 23+i, 0, 0, 0, 0, time.UTC)
+		cash += map[int]int64{1: 322000, 6: -46000, 15: -62000, 17: -48000, 22: -150000}[day.Day()]
+		line = append(line, DayAmount{Day: day, Amount: money.New(cash, "USD")})
+		usual = append(usual, DayAmount{Day: day, Amount: money.New(cash-int64(i)*10200, "USD")})
+	}
+	l := &linePicture{LineOpts: LineOpts{
+		Line: rx.Const(line), Other: rx.Const(usual), Name: kit.Lit("Before it"), OtherName: kit.Lit("With everyday spending"), Start: rx.Const(line[0].Amount), Whole: true,
+		Mark: rx.Const(&LineMark{Day: line[0].Day, Text: "Lowest: $45,861 today"}),
+	}, words: context.Background()}
+	places, amounts := l.naming(rx.Untracked()), l.figures(rx.Untracked())
+	for window, c := range map[string]struct {
+		print
+		amounts map[float64]amountPlace
+	}{"wide": {widePrint, amounts.wide}, "small": {smallPrint, amounts.small}} {
+		said := 0
+		for value, amount := range c.amounts {
+			if amount.at == leftOut {
+				continue
+			}
+			said++
+			for text, at := range map[string]namePlace{"Before it": places.line, "With everyday spending": places.other} {
+				if amount.own.meets(c.named(text, at)) {
+					t.Errorf("%s: %.0f lies on %q", window, value, text)
+				}
+			}
+		}
+		if said == 0 {
+			t.Errorf("%s: the axis says no amount", window)
 		}
 	}
 }

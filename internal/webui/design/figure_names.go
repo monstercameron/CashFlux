@@ -25,16 +25,10 @@ func (l *linePicture) names(ctx context.Context) h.Node {
 	if l.Other == nil {
 		return h.Fragment()
 	}
-	line, plan := l.Name.Getter(ctx), l.OtherName.Getter(ctx)
-	other := func(t *rx.Track) string {
-		if len(l.Other(t)) == 0 {
-			return "" // a line that is not there has no name
-		}
-		return plan(t)
-	}
-	places := rx.NewMemo(ctx, func(t *rx.Track) namePlaces { return l.nameThem(t, line(t), other(t)) })
+	line := func(t *rx.Track) string { line, _ := l.called(t); return line }
+	other := func(t *rx.Track) string { _, other := l.called(t); return other }
 	name := func(text rx.Getter[string], quiet bool, place func(namePlaces) namePlace) h.Node {
-		at := func(t *rx.Track) namePlace { return place(places.Get(t)) }
+		at := func(t *rx.Track) namePlace { return place(l.named(t)) }
 		return h.Div(layerStyle.Sheet(), placedStyle.Sheet(), h.Aria("hidden", "true"),
 			placed(func(t *rx.Track) float64 { return at(t).x }, func(t *rx.Track) float64 { return at(t).y }),
 			h.Div(markPoint.Sheet(), h.Span(endText.Sheet(), h.Data("other", boolText(quiet)), h.BindAttr("data-side", func(t *rx.Track) string { return string(at(t).at) }), h.Text(text))))
@@ -42,45 +36,70 @@ func (l *linePicture) names(ctx context.Context) h.Node {
 	return h.Fragment(name(other, true, func(p namePlaces) namePlace { return p.other }), name(line, false, func(p namePlaces) namePlace { return p.line }))
 }
 
+// called are the names of the two lines. A line that is not there has none.
+func (l *linePicture) called(t *rx.Track) (line, other string) {
+	if len(l.Other(t)) > 0 {
+		other = l.OtherName.Getter(l.words)(t)
+	}
+	return l.Name.Getter(l.words)(t), other
+}
+
+func (l *linePicture) naming(t *rx.Track) namePlaces {
+	if l.Other == nil {
+		return namePlaces{}
+	}
+	line, other := l.called(t)
+	return l.nameThem(t, line, other)
+}
+
 // nameThem finds a place for each name that is clear of the lines and of all other words, in a wide and
-// in a narrow window.
+// in a narrow window. Where there is none, a name goes before the amounts of the axis: they make room for
+// it, see figures.
 func (l *linePicture) nameThem(t *rx.Track, line, other string) namePlaces {
 	prints := []print{widePrint, smallPrint}
 	lines, s := l.strokes(t), l.scaleOf(t)
-	taken := make([][]box, len(prints))
+	taken, things := make([][]box, len(prints)), make([][]box, len(prints))
 	for i, p := range prints {
-		taken[i] = l.things(t, p)
+		things[i] = l.things(t, p)
 		if _, words := l.beside(t, p); words != (box{}) {
-			taken[i] = append(taken[i], words)
+			things[i] = append(things[i], words)
 		}
-		taken[i] = p.withAmounts(taken[i], p.amounts(s, func(value float64) string { return l.money(value, t) }, taken[i], lines))
+		taken[i] = p.withAmounts(slices.Clone(things[i]), p.amounts(s, func(value float64) string { return l.money(value, t) }, things[i], lines))
+	}
+	place := func(points []DayAmount, text string, share float64, over bool) namePlace {
+		at, free := l.nameAt(t, points, text, share, over, prints, taken, lines)
+		if !free {
+			at, _ = l.nameAt(t, points, text, share, over, prints, things, lines)
+		}
+		return at
 	}
 	above := l.above(t)
 	var out namePlaces
-	out.other = l.nameAt(t, l.Other(t), other, 0.6, above, prints, taken, lines)
+	out.other = place(l.Other(t), other, 0.6, above)
 	for i, p := range prints {
-		taken[i] = append(taken[i], p.named(other, out.other))
+		own := p.named(other, out.other)
+		taken[i], things[i] = append(taken[i], own), append(things[i], own)
 	}
-	out.line = l.nameAt(t, l.known(t), line, 0.4, !above, prints, taken, lines)
+	out.line = place(l.known(t), line, 0.4, !above)
 	return out
 }
 
 // nameAt looks for the place of a name along its line, first near share and on the outer side: above a
 // line that falls there is room to the right, and above one that climbs to the left. Where nothing is
-// free it takes that first place.
-func (l *linePicture) nameAt(t *rx.Track, points []DayAmount, text string, share float64, over bool, prints []print, taken [][]box, lines [][]float64) namePlace {
+// free it takes that first place, and says so.
+func (l *linePicture) nameAt(t *rx.Track, points []DayAmount, text string, share float64, over bool, prints []print, taken [][]box, lines [][]float64) (at namePlace, free bool) {
 	if len(points) == 0 || text == "" {
-		return namePlace{at: aboveRight}
+		return namePlace{at: aboveRight}, true
 	}
 	climbs := points[0].Amount.Amount < points[len(points)-1].Amount.Amount
-	at := []side{aboveRight, underLeft, aboveLeft, underRight}
+	sides := []side{aboveRight, underLeft, aboveLeft, underRight}
 	switch {
 	case over && climbs:
-		at = []side{aboveLeft, underRight, aboveRight, underLeft}
+		sides = []side{aboveLeft, underRight, aboveRight, underLeft}
 	case !over && climbs:
-		at = []side{underRight, aboveLeft, underLeft, aboveRight}
+		sides = []side{underRight, aboveLeft, underLeft, aboveRight}
 	case !over:
-		at = []side{underLeft, aboveRight, underRight, aboveLeft}
+		sides = []side{underLeft, aboveRight, underRight, aboveLeft}
 	}
 	along, down := l.across(t), l.scaleOf(t)
 	spot := func(share float64, at side) namePlace {
@@ -98,14 +117,14 @@ func (l *linePicture) nameAt(t *rx.Track, points []DayAmount, text string, share
 	}
 	for _, away := range []float64{0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6} {
 		for _, now := range []float64{share + away, share - away} {
-			for _, at := range at {
-				if place := spot(math.Min(math.Max(now, 0), 1), at); clear(place) {
-					return place
+			for _, side := range sides {
+				if place := spot(math.Min(math.Max(now, 0), 1), side); clear(place) {
+					return place, true
 				}
 			}
 		}
 	}
-	return spot(share, at[0])
+	return spot(share, sides[0]), false
 }
 
 // named is the box of the name of a line.

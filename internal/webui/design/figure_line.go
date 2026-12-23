@@ -82,7 +82,8 @@ func LinePicture(o LineOpts) Picture {
 
 type linePicture struct {
 	LineOpts
-	words context.Context // the language of the frame
+	words context.Context       // the language of the frame
+	named rx.Getter[namePlaces] // where the names stand, worked out once while it is drawn
 }
 
 // dayIDLayout is how the id of a day is written.
@@ -410,6 +411,7 @@ func (l *linePicture) draw(ctx context.Context, s *stage) h.Node {
 		match = resampled(1) // it is compared while a slider moves
 	}
 	line := v.travel(ctx, moves, outline, match)
+	l.named = rx.NewMemo(ctx, l.naming).Get
 	parts := []h.Item{plotStyle.Sheet(), h.Data("plot", ""), inked(l.Ink), h.Ref(plot), paper(l.scaleOf), l.belowKeep(ctx), l.todayRule()}
 	ink := []h.Item{h.Group()}
 	if l.Between && l.Other != nil {

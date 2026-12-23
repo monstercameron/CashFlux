@@ -168,13 +168,21 @@ func (p print) stroke(line []float64, from, to float64) (box, bool) {
 	return out, there
 }
 
-// figures keeps the amounts of the axis clear of the lines.
+// figures keeps the amounts of the axis clear of the lines and of their names.
 func (l *linePicture) figures(t *rx.Track) axisPlaces {
-	lines, s := l.strokes(t), l.scaleOf(t)
+	lines, s, names := l.strokes(t), l.scaleOf(t), l.named
+	if names == nil {
+		names = l.naming
+	}
+	places := names(t)
 	in := func(p print) map[float64]amountPlace {
 		taken := l.things(t, p)
 		if _, words := l.beside(t, p); words != (box{}) {
 			taken = append(taken, words)
+		}
+		if l.Other != nil {
+			line, other := l.called(t)
+			taken = append(taken, p.named(line, places.line), p.named(other, places.other))
 		}
 		return p.amounts(s, func(value float64) string { return l.money(value, t) }, taken, lines)
 	}
