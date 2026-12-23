@@ -57,7 +57,7 @@ func (p *page) importHoldings(ctx context.Context, form investments.Form) h.Node
 		return p.area.PreviewImport(ctx, a.file.Peek())
 	})
 	router.GuardDirty(ctx, func(t *rx.Track) bool { return a.step.Get(t) > 0 && !a.saved.Get(t) })
-	return widgets.Stepper(ctx, widgets.StepperOpts{
+	return design.Stepper(ctx, widgets.StepperOpts{
 		Label: kit.Msg("web.investments.import"), Value: a.step, NoActions: true, Steps: []widgets.Step{
 			{Title: kit.Msg("web.investments.import.file"), Body: a.choose},
 			{Title: kit.Msg("web.investments.import.check"), Body: a.check, Valid: func() bool { return a.asked.Peek() > 0 }},
