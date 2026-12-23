@@ -543,3 +543,84 @@ func TestWhatCannotBeReadIsAnError(t *testing.T) {
 		}
 	}
 }
+
+// Issue #616: paid-off cards/loans are done, a mortgage is not done, checking savings do not settle
+// retirement steps, overdrawn checking is debt, and unpriced minimum payments or spending do not hide
+// known debts.
+func TestIssue616Scenarios(t *testing.T) {
+	t.Run("paid-off card and loan are done", func(t *testing.T) {
+		h := household(t, "USD", []domain.Account{
+			holds("checking", domain.TypeChecking, usd(2000000)),
+			owes("visa", domain.TypeCreditCard, usd(0), 22.9),
+			owes("loan", domain.TypeLoan, usd(0), 8.5),
+		}, months()...)
+		if got := h.step(t, fixplan.ExpensiveDebt); got.State != fixplan.Done || len(got.Debts) != 0 {
+			t.Errorf("ExpensiveDebt with $0 balances: %+v", got)
+		}
+		h.choose(t, fixplan.BabySteps)
+		if got := h.step(t, fixplan.AllDebts); got.State != fixplan.Done || len(got.Debts) != 0 {
+			t.Errorf("AllDebts with $0 balances: %+v", got)
+		}
+	})
+
+	t.Run("mortgage of $212,000 is not done", func(t *testing.T) {
+		h := household(t, "USD", []domain.Account{
+			holds("checking", domain.TypeChecking, usd(2000000)),
+			owes("home", domain.TypeMortgage, usd(-21200000), 3.5),
+		}, months()...)
+		if got := h.step(t, fixplan.ExpensiveDebt); got.State != fixplan.Done {
+			t.Errorf("mortgage should not block ExpensiveDebt: %+v", got)
+		}
+		if got := h.step(t, fixplan.CheapDebt); got.State != fixplan.ToDo || ids(got.Debts) != "home" {
+			t.Errorf("CheapDebt with mortgage: %+v", got)
+		}
+		h.choose(t, fixplan.BabySteps)
+		if got := h.step(t, fixplan.Home); got.State != fixplan.ToDo || ids(got.Debts) != "home" {
+			t.Errorf("Baby Steps Home with mortgage: %+v", got)
+		}
+	})
+
+	t.Run("26 percent kept in checking does not settle retirement steps", func(t *testing.T) {
+		txns := []domain.Transaction{
+			paid("dec-in", on(0, 1), usd(500000)), paid("dec-out", on(0, 2), usd(-370000)),
+			paid("jan-in", on(1, 5), usd(500000)), paid("jan-out", on(1, 6), usd(-370000)),
+			paid("feb-in", on(2, 5), usd(500000)), paid("feb-out", on(2, 6), usd(-370000)),
+		}
+		h := household(t, "USD", []domain.Account{holds("checking", domain.TypeChecking, usd(1000000))}, txns...)
+		for _, kind := range []fixplan.StepKind{fixplan.RothAndHealth, fixplan.Limits, fixplan.Quarter} {
+			if got := h.step(t, kind); got.State != fixplan.Ask {
+				t.Errorf("%s settled from savings rate alone: %+v", kind, got)
+			}
+		}
+		h.choose(t, fixplan.BabySteps)
+		if got := h.step(t, fixplan.Fifteen); got.State != fixplan.Ask {
+			t.Errorf("Fifteen settled from savings rate alone: %+v", got)
+		}
+	})
+
+	t.Run("overdrawn checking alone is a debt", func(t *testing.T) {
+		h := household(t, "USD", []domain.Account{holds("checking", domain.TypeChecking, usd(-30000))})
+		if got := h.step(t, fixplan.ExpensiveDebt); got.State != fixplan.ToDo || ids(got.Debts) != "checking" {
+			t.Errorf("ExpensiveDebt with overdrawn checking: %+v", got)
+		}
+		h.choose(t, fixplan.BabySteps)
+		if got := h.step(t, fixplan.AllDebts); got.State != fixplan.ToDo || ids(got.Debts) != "checking" {
+			t.Errorf("AllDebts with overdrawn checking: %+v", got)
+		}
+	})
+
+	t.Run("unpriced minimum payment and spending do not hide known debts", func(t *testing.T) {
+		yenCard := owes("yencard", domain.TypeCreditCard, money.New(-50000, "JPY"), 18)
+		yenCard.MinPayment = money.New(5000, "JPY")
+		yenSpend := paid("yenspend", on(2, 10), money.New(-3000, "JPY"))
+		yenSpend.AccountID = "yencard"
+		h := household(t, "USD", []domain.Account{
+			holds("checking", domain.TypeChecking, usd(500000)),
+			owes("visa", domain.TypeCreditCard, usd(-100000), 22.9),
+			yenCard,
+		}, append(months(), yenSpend)...)
+		if got := h.step(t, fixplan.ExpensiveDebt); got.State != fixplan.ToDo || ids(got.Debts) != "visa yencard" {
+			t.Errorf("unpriced minimum payment hid debts: %+v", got)
+		}
+	})
+}
