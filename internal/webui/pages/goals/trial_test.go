@@ -93,13 +93,13 @@ func TestGrowthIsAHope(t *testing.T) {
 	s := open(t, "/goals", sharing, func(f *fake) {
 		f.edit = func(p *goals.Page) { p.Groups[0].Rows[0].Growth, p.Groups[0].Rows[0].Flat = 500, &flat }
 	})
-	const without = "This counts 5% growth a year. Without growth it takes $120 a month."
+	const without = "This counts 5% growth in a whole year. Without growth it takes $120 a month."
 	s.sees("Boat is reached in August 2027. " + without)
 	s.Find("slider", "Amount a month").Input("2") // an amount of one's own counts on nothing
 	s.lacks(without)
 
 	s = open(t, "/goals?open=emergency", func(f *fake) { f.editGoal = func(g *goals.Goal) { g.Flat = &flat } })
-	s.drawerSays("This counts 4.25% growth a year.")
+	s.drawerSays("This counts 4.25% growth in a whole year.")
 	s.drawerSays("Without growth it takes $120 a month.")
 	s = open(t, "/goals?open=new", func(f *fake) {
 		f.outcome = func(o *goals.Outcome) { *o = goals.Outcome{Monthly: pointer(usd(100_00)), Flat: &flat} }

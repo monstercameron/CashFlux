@@ -178,7 +178,7 @@ func TestAddresses(t *testing.T) {
 		"/goals?open=weekends":         {"has 7 of 12 check-ins.", "Check in"},
 		"/goals?open=ski":              {"Needs an exchange rate for CHF"},
 		"/goals?open=kitchen":          {"a usual month leaves $410 for it.", "Change goal"},
-		"/goals?open=emergency":        {"This counts 4.25% growth a year."},
+		"/goals?open=emergency":        {"This counts 4.25% growth in a whole year."},
 		"/goals?open=gone":             {"Close"},
 		"/goals?edit=japan":            {"Edit goal", "How much do you need?"},
 		"/goals?edit=insurance":        {"See the bill"},
