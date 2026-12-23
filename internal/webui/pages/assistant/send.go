@@ -51,13 +51,16 @@ type sharing struct {
 	// refused is set when the settings named another service by the time somebody pressed. waits lasts from
 	// then until the drawer shows what holds now.
 	refused, waits *rx.Signal[bool]
-	again          func()
+	// unsent says that the drawer opened because a request was refused.
+	unsent bool
+	again  func()
 }
 
 // preview shows who would get what, and what it can cost. Nothing is sent before its button is
 // pressed.
 func (p *page) preview(ctx context.Context, id string) h.Node {
-	s := &sharing{page: p, id: id, chosen: rx.New(""), refused: rx.New(false), waits: rx.New(false)}
+	s := &sharing{page: p, id: id, chosen: rx.New(""), refused: rx.New(false), waits: rx.New(false), unsent: p.unsent.Peek() == id}
+	p.unsent.Set("")
 	data := design.ReadBy(ctx, s.chosen.Get, func(ctx context.Context, share string) (found[offer], error) {
 		return orGone(p.offer(ctx, id, assistant.Share(share)))
 	})
@@ -84,13 +87,18 @@ func (p *page) preview(ctx context.Context, id string) h.Node {
 // says is who would get it. The settings can change while the drawer is open, and then it names the new
 // service and says that it did.
 func (s *sharing) says(ctx context.Context) h.Node {
+	warn := func(text string) func(context.Context) h.Node {
+		return func(ctx context.Context) h.Node {
+			return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Text: kit.Msg(text)})
+		}
+	}
+	moved := func(t *rx.Track) bool {
+		now := s.now(t).Service
+		return s.refused.Get(t) || now.Name != s.first.Name || now.ByServer != s.first.ByServer
+	}
 	return h.Div(ds.ColTight, h.Aria("live", "polite"),
-		h.If(func(t *rx.Track) bool {
-			now := s.now(t).Service
-			return s.refused.Get(t) || now.Name != s.first.Name || now.ByServer != s.first.ByServer
-		}, func(ctx context.Context) h.Node {
-			return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Text: kit.Msg("web.assistant.send.moved")})
-		}),
+		h.If(moved, warn("web.assistant.send.moved")),
+		h.If(func(t *rx.Track) bool { return s.unsent && !moved(t) }, warn("web.assistant.send.unsent")),
 		h.P(ds.Prose, h.Text(func(t *rx.Track) string {
 			v := s.now(t).Preview
 			return i18n.T(ctx, previewSays(v), i18n.Str("service", v.Service.Name))
@@ -218,6 +226,12 @@ func (s *sharing) buttons(ctx context.Context) h.Node {
 		}
 	default:
 		main.Disabled = nil // a choice for later can always be saved
+		main.Label = kit.Fn(func(t *rx.Track) string {
+			if talk, _ := s.talk.Get(t); talk.ID == s.id && talk.Moved {
+				return i18n.T(ctx, "web.assistant.sends.again", i18n.Str("service", s.now(t).Service.Name))
+			}
+			return i18n.T(ctx, "web.assistant.send.save")
+		})
 		other, leave = kit.Msg("web.assistant.send.keep"), func() { s.allow(assistant.Nothing) }
 	}
 	return h.Div(ds.RowWrap, kit.Button(ctx, main), button(ctx, "send-not", other, kit.Ghost, leave))

@@ -3,6 +3,7 @@
 package assistant
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -49,13 +50,13 @@ func (p *page) messages(ctx context.Context) rx.Getter[[]widgets.ConversationMes
 			case m.State == assistant.Stopped:
 				entry.Status = widgets.ConversationCancelled
 			case m.State == assistant.Failed && m.Problem != nil:
-				entry.Status, entry.Error = widgets.ConversationFailed, kit.Lit(reason(ctx, *m.Problem, now.Service.Name))
+				entry.Status, entry.Error = widgets.ConversationFailed, kit.Lit(reason(ctx, *m.Problem, cmp.Or(m.Service, now.Service.Name)))
 			}
 			entry.Render = func(ctx context.Context) h.Node { return p.draw(ctx, m.ID) }
 			if m.By == assistant.ByPerson {
 				entry.Menu, entry.Actions = p.questionMenu(ctx, m.ID), p.questionActions(t, m.ID)
 			} else if m.State != arriving {
-				entry.Note = kit.Lit(author(ctx, m, now.Service.Name))
+				entry.Note = kit.Lit(author(ctx, m, now.Conversation))
 				entry.Actions = p.answerActions(ctx, m)
 				if i == len(now.Messages)-1 && now.Share != assistant.Nothing && p.canShare(t) {
 					entry.Actions = append(entry.Actions, widgets.Action{ID: "share", Label: kit.Msg("web.assistant.share.change"), OnClick: p.changeShare})

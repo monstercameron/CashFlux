@@ -3,6 +3,7 @@
 package assistant
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -78,11 +79,12 @@ func exampleTalks() []*assistant.Conversation {
 			assistant.Message{ID: "car-2", By: assistant.ByDevice, Says: []assistant.Fact{{Kind: assistant.CannotSay}}, State: assistant.Done, Needs: assistant.Totals, At: exampleDay(2026, 12, 14)}),
 		talk("year", "What stood out this year, and what should we do differently in the next one?", assistant.Totals,
 			person("year-1", "What stood out this year, and what should we do differently in the next one?", exampleDay(2026, 12, 2)),
-			assistant.Message{ID: "year-2", By: assistant.ByService, Text: "The largest change was", State: assistant.Stopped, Share: assistant.Totals, At: exampleDay(2026, 12, 2)}),
+			assistant.Message{ID: "year-2", By: assistant.ByService, Text: "The largest change was", State: assistant.Stopped, Service: "Example AI", Share: assistant.Totals, At: exampleDay(2026, 12, 2)}),
 		talk("failed", "Is our insurance too expensive?", assistant.Totals,
 			person("failed-1", "Is our insurance too expensive?", exampleDay(2026, 11, 28)),
 			assistant.Message{ID: "failed-2", By: assistant.ByService, State: assistant.Failed, Share: assistant.Totals, Problem: &kernel.Problem{Code: assistant.ProblemAnswer}, At: exampleDay(2026, 11, 28)}),
 	}
+	out[slices.IndexFunc(out, func(c *assistant.Conversation) bool { return c.ID == "year" })].Moved = true // allowed for Example AI
 	for i, title := range []string{"Kept answers", "Summer holidays", "The rent went up", "Which card for groceries?", "A new washing machine", "School fees"} {
 		at := exampleDay(2026, 11, 20-2*i)
 		id := "old-" + strconv.Itoa(i)
