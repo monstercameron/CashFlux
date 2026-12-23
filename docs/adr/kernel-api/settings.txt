@@ -55,6 +55,7 @@ const FindingNoAccount
 const FindingNoCategory
 const FindingNoFile
 const FindingNoMember
+const FindingPaidTwice
 const FindingUnnamed
 const IncomingBackup
 const IncomingHousehold

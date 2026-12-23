@@ -232,6 +232,7 @@ const (
 	FindingNoMember    FindingKind = "noMember"    // a member who is gone
 	FindingUnnamed     FindingKind = "unnamed"     // a record without a name
 	FindingEmptyBudget FindingKind = "emptyBudget" // a budget without a category
+	FindingPaidTwice   FindingKind = "paidTwice"   // a recurring due date with more than one payment
 )
 
 // Update is what came of looking for a newer version.

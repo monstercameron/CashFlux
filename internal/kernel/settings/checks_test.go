@@ -7,13 +7,16 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 var missingFile = settings.Finding{ID: "file:lease", Kind: settings.FindingNoFile, Name: "Lease", Count: 1, Href: "/artifacts"}
@@ -110,6 +113,60 @@ func TestChecksNameWhatIsWrong(t *testing.T) {
 	}
 	if len(got) > 0 {
 		t.Errorf("found too much: %+v", got)
+	}
+}
+
+// When one device books a recurring due date and another matches the bank's payment to it before
+// syncing, Checks reports it without changing or deleting any transaction.
+func TestChecksFindDueDatesPaidTwice(t *testing.T) {
+	f, api, _ := household(t)
+	f.Broken("two devices both paid the same due dates before syncing", integrity.CheckPaidTwice)
+	usd := func(minor int64) money.Money { return money.New(minor, "USD") }
+	bookedID := func(itemID string, due time.Time) string {
+		return transfer.RowID(bills.BookingID(itemID, due), "transaction")
+	}
+	mar1, mar8, apr1 := day(time.March, 1), day(time.March, 8), day(time.April, 1)
+	kerneltest.Seed(t, f, kernel.Recurring,
+		domain.Recurring{ID: "gym", Label: "Gym", AccountID: "dollars", CategoryID: "food", Amount: usd(-3010), Cadence: domain.CadenceWeekly, Autopost: true},
+		domain.Recurring{ID: "rent", Label: "Rent", AccountID: "dollars", CategoryID: "food", Amount: usd(-100000), Cadence: domain.CadenceMonthly, Autopost: true},
+		domain.Recurring{ID: "water", Label: "Water", AccountID: "dollars", CategoryID: "food", Amount: usd(-4500), Cadence: domain.CadenceMonthly},
+	)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: bookedID("gym", mar1), AccountID: "dollars", Date: mar1, Desc: "Gym", CategoryID: "food", Amount: usd(-3010), Source: domain.TxnSourceRecurring},
+		domain.Transaction{ID: "bank-gym-1", AccountID: "dollars", Date: day(time.March, 2), Payee: "GYM", CategoryID: "food", Amount: usd(-3010), Source: domain.TxnSourceImported},
+		domain.Transaction{ID: bookedID("gym", mar8), AccountID: "dollars", Date: mar8, Desc: "Gym", CategoryID: "food", Amount: usd(-3010), Source: domain.TxnSourceRecurring},
+		domain.Transaction{ID: "bank-gym-2", AccountID: "dollars", Date: day(time.March, 9), Payee: "GYM", CategoryID: "food", Amount: usd(-3010), Source: domain.TxnSourceImported},
+		domain.Transaction{ID: bookedID("rent", mar1), AccountID: "dollars", Date: mar1, Desc: "Rent", CategoryID: "food", Amount: usd(-100000), Source: domain.TxnSourceRecurring},
+		domain.Transaction{ID: "bank-rent-1", AccountID: "dollars", Date: day(time.March, 2), Payee: "RENT", CategoryID: "food", Amount: usd(-100000), Source: domain.TxnSourceImported},
+		domain.Transaction{ID: bookedID("rent", apr1), AccountID: "dollars", Date: apr1, Desc: "Rent", CategoryID: "food", Amount: usd(-100000), Source: domain.TxnSourceRecurring},
+		domain.Transaction{ID: "bank-water-1", AccountID: "dollars", Date: day(time.March, 2), Payee: "WATER", CategoryID: "food", Amount: usd(-4500), Source: domain.TxnSourceImported},
+	)
+	kerneltest.Seed(t, f, kernel.TxnLinks,
+		domain.TxnLink{ID: "m-gym-1", Kind: domain.TxnLinkBillMatch, TxnIDs: []string{"bank-gym-1"}, RecurringID: "gym", OccurrenceDate: mar1},
+		domain.TxnLink{ID: "m-gym-2", Kind: domain.TxnLinkBillMatch, TxnIDs: []string{"bank-gym-2"}, RecurringID: "gym", OccurrenceDate: mar8},
+		domain.TxnLink{ID: "m-rent-1", Kind: domain.TxnLinkBillMatch, TxnIDs: []string{"bank-rent-1"}, RecurringID: "rent", OccurrenceDate: mar1},
+		domain.TxnLink{ID: "m-water-1", Kind: domain.TxnLinkBillMatch, TxnIDs: []string{"bank-water-1"}, RecurringID: "water", OccurrenceDate: mar1},
+	)
+	f.Store.Write(t, "appkv", bills.PaidKey, `{"recurring:gym|2026-03-01":1772323200,"recurring:gym|2026-03-08":1772928000,"recurring:rent|2026-03-01":1772323200,"recurring:rent|2026-04-01":1775001600}`)
+
+	before := records(f)
+	got := make(map[string]settings.Finding)
+	for _, finding := range must(t, api.Checks) {
+		got[finding.ID] = finding
+	}
+	delete(got, missingFile.ID)
+	want := map[string]settings.Finding{
+		"paidTwice:gym":  {ID: "paidTwice:gym", Kind: settings.FindingPaidTwice, Name: "Gym", Count: 2, Href: "/recurring"},
+		"paidTwice:rent": {ID: "paidTwice:rent", Kind: settings.FindingPaidTwice, Name: "Rent", Count: 1, Href: "/recurring"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("checks: %+v, want %+v", got, want)
+	}
+	if safety := must(t, api.Safety); safety.Findings != 3 {
+		t.Errorf("safety findings: %d, want 3", safety.Findings)
+	}
+	if !reflect.DeepEqual(before, records(f)) {
+		t.Error("Checks changed or deleted records")
 	}
 }
 
