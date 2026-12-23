@@ -31,11 +31,7 @@ type change struct{ category, member, tags, cleared, reports string }
 func (c change) of(refs []transactions.Ref) transactions.Change {
 	out := transactions.Change{Transactions: refs, AddTags: tagsIn(c.tags)}
 	if c.category != keep {
-		category := c.category
-		if category == transactions.None {
-			category = ""
-		}
-		out.CategoryID = &category
+		out.CategoryID = &c.category
 	}
 	switch c.member {
 	case keep:
@@ -118,14 +114,12 @@ func changeFields(m *validate.TypedForm[change], offered transactions.ChangePrev
 		return design.ChoiceInput(m, widgets.Field{Name: name, Label: kit.Msg("web.transactions." + label)},
 			func(c change) string { return *get(&c) }, func(c *change, v string) { *get(c) = v }, options)
 	}
-	named := func(none string, choices []transactions.Choice) []kit.Option {
-		return append([]kit.Option{kept, {Value: transactions.None, Label: kit.Msg(none)}}, optionsOf(choices)...)
-	}
 	out := []widgets.FormField[change]{
-		choice("categoryId", "form.category", func(c *change) *string { return &c.category }, named("web.transactions.category.none", offered.Categories)),
+		choice("category", "form.category", func(c *change) *string { return &c.category }, append([]kit.Option{kept}, optionsOf(offered.Categories)...)),
 	}
 	if len(offered.Members) > 1 {
-		out = append(out, choice("memberIds", "form.for", func(c *change) *string { return &c.member }, named("web.transactions.member.none", offered.Members)))
+		nobody := kit.Option{Value: transactions.None, Label: kit.Msg("web.transactions.member.none")}
+		out = append(out, choice("memberIds", "form.for", func(c *change) *string { return &c.member }, append([]kit.Option{kept, nobody}, optionsOf(offered.Members)...)))
 	}
 	return append(out,
 		design.TextInput(m, widgets.Field{Name: "addTags", Label: kit.Msg("web.transactions.change.tags"), Help: kit.Msg("web.transactions.form.tags.help")},

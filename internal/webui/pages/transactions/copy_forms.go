@@ -43,6 +43,7 @@ var formCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.form.where":        "Where",
 	"web.transactions.form.whom":         "From whom",
 	"web.transactions.form.category":     "Category",
+	"web.transactions.form.newCategory":  "New category",
 	"web.transactions.form.account":      "Account",
 	"web.transactions.form.day":          "Day",
 	"web.transactions.form.more":         "More choices",
@@ -82,8 +83,8 @@ var formCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.line.example":  "42 Whole Foods yesterday",
 	"web.transactions.line.reads":    "Adds {amount} at {payee}, {day}, {category}, from {account}.",
 	"web.transactions.line.reads.in": "Adds {amount} from {payee}, {day}, {category}, to {account}.",
-	"web.transactions.line.bare":     "Adds {amount} at {payee}, {day}, from {account}.",
-	"web.transactions.line.bare.in":  "Adds {amount} from {payee}, {day}, to {account}.",
+	"web.transactions.line.bare":     "{amount} at {payee}, {day}, from {account}. Choose a category under More details.",
+	"web.transactions.line.bare.in":  "{amount} from {payee}, {day}, to {account}. Choose a category under More details.",
 	"web.transactions.line.amount":   "Type an amount as well.",
 	"web.transactions.line.added":    "Added just now",
 

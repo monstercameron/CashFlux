@@ -228,7 +228,7 @@ func (p *ledger) menu(ctx context.Context, row transactions.Row) []widgets.MenuE
 		out = append(out, entry(word, func() { p.open(panel{fileVerb, row.ID}) }))
 	}
 	out = append(out, entry("edit", func() { p.open(panel{editVerb, row.ID}) }))
-	if row.Waiting {
+	if row.Waiting && !needsCategory(row) {
 		out = append(out, entry("right", func() { p.accept(ctx, row.Ref) }))
 	}
 	return append(out, widgets.MenuEntry{Separator: true}, entry("delete", func() { p.remove(ctx, row.Ref) }))

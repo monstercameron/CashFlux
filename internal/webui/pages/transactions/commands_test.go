@@ -159,7 +159,7 @@ func TestSelectAllReachesWhatIsNotShown(t *testing.T) {
 func TestAddLine(t *testing.T) {
 	s := open(t, page.Example(), "/transactions?open=line")
 	s.User.Type(s.Find("textbox", "What did you pay?"), "42 Tea House yesterday")
-	s.WaitFor("how it is read", has(s, "Adds $42 at Tea House, yesterday"))
+	s.WaitFor("how it is read", has(s, "$42 at Tea House, yesterday", "Choose a category under More details"))
 	press(t, s, "Add")
 	s.WaitFor("the new one", has(s, "Added just now"))
 }

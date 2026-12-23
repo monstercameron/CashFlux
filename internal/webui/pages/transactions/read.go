@@ -151,7 +151,7 @@ func (p *ledger) rarely(ctx context.Context, d transactions.Details) []widgets.M
 	leave := func(id, href string) widgets.MenuEntry { return entry(id, func() { p.rc.Navigate(href) }) }
 	at := url.QueryEscape(d.ID)
 	var out []widgets.MenuEntry
-	if d.Waiting {
+	if d.Waiting && !needsCategory(d.Row) {
 		out = append(out, entry("right", func() { p.accept(ctx, d.Ref) }))
 	}
 	switch {

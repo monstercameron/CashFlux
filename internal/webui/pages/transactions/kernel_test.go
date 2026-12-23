@@ -116,6 +116,9 @@ func TestWithOneAccount(t *testing.T) {
 	if !strings.Contains(s.Text(), "Add what you paid last") || strings.Contains(s.Text(), "Moved between your own accounts?") {
 		t.Errorf("the page says %s", s.Text())
 	}
+	if len(s.QueryAll(`a[href="/categories?open=new"]`)) != 1 {
+		t.Error("a payment needs a category, there is none, and nothing leads to a new one")
+	}
 }
 
 func TestTheKeyThatAdds(t *testing.T) {
@@ -131,6 +134,12 @@ func TestAddOnRealRecords(t *testing.T) {
 	s.WaitFor("the form", func() bool { return len(s.QueryAll("[role=dialog] input")) > 1 })
 	s.Fill("Amount", "12.34")
 	s.Fill("Where", "Tea House")
+	press(t, s, "Add transaction")
+	s.WaitFor("the question for a category", func() bool { return len(s.QueryAll("[aria-invalid=true]")) == 1 })
+	if n := len(kerneltest.All(t, app.Fixture, kernel.Transactions)); n != 3 {
+		t.Fatalf("%d transactions, one was saved without a category", n)
+	}
+	choose(s, "Category", "Groceries")
 	press(t, s, "Add transaction")
 	s.WaitFor("the message", has(s, "Transaction added"))
 	all := kerneltest.All(t, app.Fixture, kernel.Transactions)
