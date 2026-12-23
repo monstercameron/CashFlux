@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 
@@ -32,19 +33,32 @@ type Currency struct {
 	Name     string // human-readable name
 }
 
-// registry holds the currencies CashFlux knows about out of the box. Users can
-// transact in any code; unknown codes fall back to defaults via Decimals/Symbol.
-var registry = map[string]Currency{
-	"USD": {"USD", "$", 2, "US Dollar"},
-	"EUR": {"EUR", "€", 2, "Euro"},
-	"GBP": {"GBP", "£", 2, "British Pound"},
-	"JPY": {"JPY", "¥", 0, "Japanese Yen"},
-	"CAD": {"CAD", "CA$", 2, "Canadian Dollar"},
-	"AUD": {"AUD", "A$", 2, "Australian Dollar"},
-	"CHF": {"CHF", "CHF", 2, "Swiss Franc"},
-	"CNY": {"CNY", "CN¥", 2, "Chinese Yuan"}, // C85: distinct from JPY "¥"
-	"INR": {"INR", "₹", 2, "Indian Rupee"},
-	"MXN": {"MXN", "MX$", 2, "Mexican Peso"},
+// common are the currencies that are offered first, in every list that cannot show them all.
+var common = []Currency{
+	{"USD", "$", 2, "US Dollar"},
+	{"EUR", "€", 2, "Euro"},
+	{"GBP", "£", 2, "British Pound"},
+	{"JPY", "¥", 0, "Japanese Yen"},
+	{"CAD", "CA$", 2, "Canadian Dollar"},
+	{"AUD", "A$", 2, "Australian Dollar"},
+	{"CHF", "CHF", 2, "Swiss Franc"},
+	{"CNY", "CN¥", 2, "Chinese Yuan"}, // C85: distinct from JPY "¥"
+	{"INR", "₹", 2, "Indian Rupee"},
+	{"MXN", "MX$", 2, "Mexican Peso"},
+}
+
+// registry holds every currency an account can be in. A code from old data that is not here still
+// works: it has two decimals and is its own symbol.
+var registry = register(common, others)
+
+func register(lists ...[]Currency) map[string]Currency {
+	out := make(map[string]Currency)
+	for _, list := range lists {
+		for _, c := range list {
+			out[c.Code] = c
+		}
+	}
+	return out
 }
 
 const defaultDecimals = 2
@@ -58,6 +72,29 @@ func Codes() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// Common returns the codes of the few currencies that are offered first, sorted.
+func Common() []string {
+	out := make([]string, 0, len(common))
+	for _, c := range common {
+		out = append(out, c.Code)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Offered returns the common codes together with the given ones, each once, sorted: what a list shows
+// that has a line for each currency.
+func Offered(codes ...string) []string {
+	out := Common()
+	for _, code := range codes {
+		if code = normalize(code); code != "" {
+			out = append(out, code)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // Lookup returns the registered currency for a code and whether it was found.
