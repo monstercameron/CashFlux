@@ -37,7 +37,7 @@ func (s service) CoverOffer(ctx context.Context, ask CoverAsk) (CoverOffer, erro
 		if err != nil {
 			return CoverOffer{}, err
 		}
-		all, _ = split(budgeting.ViewBudgets(all, ask.MemberID), p.figures.Period.Begun)
+		all, _ = split(budgeting.ViewBudgets(all, ask.MemberID), func(b domain.Budget) bool { return p.figures.Period.Own(b).Begun(b) })
 		needs, err := p.needs(r, all, ask)
 		if err != nil {
 			return CoverOffer{}, err
@@ -53,6 +53,13 @@ func (s service) CoverOffer(ctx context.Context, ask CoverAsk) (CoverOffer, erro
 		}
 		return out, p.addUp(r, needs, &out)
 	})
+}
+
+// own returns the figures to measure a budget with.
+func (p picture) own(b domain.Budget) budgeting.ViewInput {
+	in := p.figures
+	in.Period = in.Period.Own(b)
+	return in
 }
 
 // needs lists the budgets that ask for money, by name.
@@ -73,7 +80,7 @@ func (p picture) needs(r kernel.Reader, all []domain.Budget, ask CoverAsk) ([]ne
 			continue
 		}
 		b = b.WithBaseCurrency(p.base)
-		line := p.figuresOf(budgeting.EvaluateViewBudget(b, p.figures))
+		line := p.figuresOf(budgeting.EvaluateViewBudget(b, p.own(b)))
 		p.stand(&line)
 		if asked.Currency == "" && line.Standing != Unknown {
 			asked = money.Zero(b.Limit.Currency)
@@ -114,7 +121,7 @@ func (p picture) fromNext(needs []need, out *CoverOffer) error {
 			return problems.Err()
 		}
 		next := p.figures
-		_, next.Period.Anchor = budgeting.PeriodRangeAnchored(n.budget.Period, p.day, p.weekStart, p.payday)
+		_, next.Period.Anchor = budgeting.PeriodRangeAnchored(n.budget.Period, p.of(n.budget).day, p.weekStart, p.payday)
 		funds, err := budgeting.CoverSourceFunds(n.budget, next)
 		if err != nil {
 			return err
@@ -137,7 +144,7 @@ func (p picture) fromOthers(all []domain.Budget, needs []need, fromIDs []string,
 		if b.IsSaving() || byCode[b.Limit.Currency] == nil || slices.ContainsFunc(needs, func(n need) bool { return n.budget.ID == b.ID }) {
 			continue
 		}
-		v := budgeting.EvaluateViewBudget(b, p.figures)
+		v := budgeting.EvaluateViewBudget(b, p.own(b))
 		funds, err := budgeting.CoverSourceFunds(b, p.figures)
 		if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
 			continue // It is on the page as a budget without figures.

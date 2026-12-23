@@ -31,6 +31,7 @@ func CoverSourceFunds(b domain.Budget, in ViewInput) (SourceFunds, error) {
 	if b.IsSaving() {
 		return SourceFunds{}, fmt.Errorf("%w: savings target %q cannot fund a cover", ErrInsufficientSource, b.ID)
 	}
+	in.Period = in.Period.Own(b)
 	v := EvaluateViewBudget(b, in)
 	if !v.Valid {
 		return SourceFunds{}, fmt.Errorf("evaluate cover source %q: %w", b.ID, v.Error)
@@ -61,7 +62,9 @@ func PlanCover(budgets []domain.Budget, requests []CoverRequest, in ViewInput) (
 		if !ok || to.IsSaving() {
 			return nil, fmt.Errorf("spending cover destination %q not found", request.DestinationID)
 		}
-		start, end := PeriodRangeAnchored(to.Period, in.Period.Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
+		own := in
+		own.Period = in.Period.Own(to)
+		start, end := PeriodRangeAnchored(to.Period, own.Period.Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
 		total := money.Zero(to.Limit.Currency)
 		ids := make([]string, 0, len(request.Shares))
 		for id := range request.Shares {
@@ -90,7 +93,7 @@ func PlanCover(budgets []domain.Budget, requests []CoverRequest, in ViewInput) (
 			if amount.Amount > funds.Free.Amount {
 				return nil, fmt.Errorf("%w: %s", ErrInsufficientSource, from.Name)
 			}
-			fromStart, _ := PeriodRangeAnchored(from.Period, in.Period.Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
+			fromStart, _ := PeriodRangeAnchored(from.Period, in.Period.Own(from).Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
 			from, err = coverAdjustment(from, fromStart, -amount.Amount, request.Permanent)
 			if err != nil {
 				return nil, err
@@ -130,10 +133,10 @@ func PlanCover(budgets []domain.Budget, requests []CoverRequest, in ViewInput) (
 			if err != nil {
 				return nil, err
 			}
-			if evaluated := EvaluateViewBudget(to, in); !evaluated.Valid {
+			if evaluated := EvaluateViewBudget(to, own); !evaluated.Valid {
 				return nil, fmt.Errorf("evaluate covered destination %q: %w", to.ID, evaluated.Error)
 			}
-			to.CoveredAt = in.Period.Anchor
+			to.CoveredAt = own.Period.Anchor
 			current[to.ID], changed[to.ID] = to, true
 		}
 	}

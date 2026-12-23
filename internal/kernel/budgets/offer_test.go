@@ -47,6 +47,38 @@ func TestNothingCoversABudgetThatHasNotBegun(t *testing.T) {
 	}
 }
 
+// A budget for half a month that began on March 16th is over its limit in March, and March is looked at in
+// May from its first day. The offer and the cover measure it as the page does.
+func TestCoverInTheMonthABudgetBegan(t *testing.T) {
+	food := limit("food", 10000)
+	food.Period, food.EffectiveFrom = domain.PeriodSemimonthly, date(time.March, 16)
+	f, api := small(t, food, limit("fun", 20000))
+	kerneltest.Seed(t, f, kernel.Transactions, spend("1", "food", date(3, 25), 15000), spend("2", "fun", date(3, 26), 1000))
+	f.Clock.Set(date(time.May, 10))
+	march := date(time.March, 1)
+	if l := line(t, page(t, api, budgets.View{From: march, To: date(time.March, 31)}), "food"); l.Standing != budgets.OverLimit || l.By.Amount != 5000 {
+		t.Errorf("the page says %s by %v", l.Standing, l.By)
+	}
+	for name, ask := range map[string]budgets.CoverAsk{"every budget": {Day: march}, "this budget": {Day: march, To: map[string]money.Money{"food": {}}}} {
+		got := offer(t, api, ask)
+		if len(got.Moves) != 1 || got.Moves[0].ToID != "food" || got.Total.Amount.Amount != 5000 || !got.Short.Amount.IsZero() {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	move := budgets.Move{ToID: "food", Stamp: form(t, api, "food", march).Stamp, From: map[string]money.Money{"fun": usd(5000)}}
+	if _, err := api.Cover(t.Context(), budgets.Cover{Day: march, Moves: []budgets.Move{move}}); err != nil {
+		t.Fatal(err)
+	}
+	after := page(t, api, budgets.View{From: march, To: date(time.March, 31)})
+	if food, fun := line(t, after, "food"), line(t, after, "fun"); food.Limit.Amount != 15000 || food.Standing == budgets.OverLimit || fun.Limit.Amount != 15000 {
+		t.Errorf("after the cover: %+v, %+v", food, fun)
+	}
+	now := page(t, api, budgets.View{})
+	if food, fun := line(t, now, "food"), line(t, now, "fun"); food.Limit.Amount != 10000 || fun.Limit.Amount != 20000 {
+		t.Errorf("the cover of March changed May: %+v, %+v", food, fun)
+	}
+}
+
 func TestCoverOffer(t *testing.T) {
 	anas := limit("anas", 90000)
 	anas.OwnerID = "ana"

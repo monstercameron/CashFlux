@@ -89,7 +89,7 @@ func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 		if err != nil {
 			return err
 		}
-		b, err = in.withAmount(b, before, domain.Period(edit.Period), edit.Amount)
+		b, err = in.of(before).withAmount(b, before, domain.Period(edit.Period), edit.Amount)
 		if err != nil {
 			return err
 		}
@@ -206,7 +206,7 @@ func (s service) PauseTarget(ctx context.Context, id string, paused bool) (kerne
 func (s service) StartCarryOver(ctx context.Context, id string, day time.Time) (kernel.Receipt, error) {
 	return s.change(ctx, "budgets.startCarryOver", id, func(tx *kernel.Tx, b domain.Budget) (domain.Budget, error) {
 		in, err := s.view(tx, day)
-		b.RolloverStart = in.start(b.Period)
+		b.RolloverStart = in.of(b).start(b.Period)
 		return b, err
 	})
 }

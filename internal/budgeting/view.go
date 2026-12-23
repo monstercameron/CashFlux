@@ -51,6 +51,17 @@ func (p ViewPeriod) Begun(b domain.Budget) bool {
 	return b.EffectiveFrom.IsZero() || b.EffectiveFrom.Format(time.DateOnly) <= p.Anchor.Format(time.DateOnly)
 }
 
+// Own returns the view for a budget that began within its month but after its day, and by now: that is its
+// first day. A month that is over is looked at from its first day, and until a budget began it has no limit.
+// For every other budget it is the view itself.
+func (p ViewPeriod) Own(b domain.Budget) ViewPeriod {
+	at, within := p.For(b, dateutil.AddMonths(dateutil.MonthStart(p.Anchor), 1))
+	if !within || at.Anchor.After(p.Now) {
+		return p
+	}
+	return at
+}
+
 // ViewInput contains the immutable ledger inputs for evaluating one budget.
 type ViewInput struct {
 	// Ledger is an explicit scope-local refund read model. When nil, the legacy
