@@ -89,7 +89,9 @@ type AdjustOverlays map[string]int64
 // evaluated has one only when nothing is carried into it.
 func AdjustOverlaysAt(budgets []domain.Budget, in ViewInput) AdjustOverlays {
 	out := make(AdjustOverlays, len(budgets))
+	view := in.Period
 	for _, b := range budgets {
+		in.Period = view.Own(b)
 		if v := EvaluateViewBudget(b, in); v.Valid {
 			if overlay, err := money.Sub(v.Status.Limit.Amount, b.Limit.Amount); err == nil {
 				out[b.ID] = overlay

@@ -55,12 +55,13 @@ func (in saved) changeAmount(tx *kernel.Tx, change Change) error {
 	if err := problems.Err(); err != nil {
 		return err
 	}
-	current, err := budgeting.BudgetBaseAt(b, in.start(b.Period))
+	own := in.of(b)
+	current, err := budgeting.BudgetBaseAt(b, own.start(b.Period))
 	if err != nil {
 		return err
 	}
 	if change.Amount != current {
-		if b, err = budgeting.LimitFrom(b, change.Amount.Amount, in.day, in.weekStart, in.payday); err != nil {
+		if b, err = budgeting.LimitFrom(b, change.Amount.Amount, own.day, in.weekStart, in.payday); err != nil {
 			return err
 		}
 	}
@@ -82,9 +83,9 @@ func (s service) AdjustAll(ctx context.Context, adjustment Adjustment) (Adjusted
 			}
 			b = b.WithBaseCurrency(in.base)
 			if adjustment.ForGood {
-				b, err = budgeting.LimitFrom(b, line.After, in.day, in.weekStart, in.payday)
+				b, err = budgeting.LimitFrom(b, line.After, in.of(b).day, in.weekStart, in.payday)
 			} else {
-				b, err = b.WithPeriodBoostChecked(in.start(b.Period), line.Delta())
+				b, err = b.WithPeriodBoostChecked(in.of(b).start(b.Period), line.Delta())
 			}
 			if err != nil {
 				return err
@@ -126,7 +127,7 @@ func (s service) adjusted(r kernel.Reader, adjustment Adjustment) (budgeting.Adj
 	for i := range budgets {
 		budgets[i] = budgets[i].WithBaseCurrency(in.base)
 	}
-	budgets, err = budgeting.AdjustBasesAt(budgets, func(b domain.Budget) time.Time { return in.start(b.Period) })
+	budgets, err = budgeting.AdjustBasesAt(budgets, func(b domain.Budget) time.Time { return in.of(b).start(b.Period) })
 	if err != nil {
 		return fail(err)
 	}
@@ -189,7 +190,7 @@ func (s service) open(tx *kernel.Tx, id string, stamp kernel.Stamp, day time.Tim
 		return b, calendar{}, err
 	}
 	in, err := s.view(tx, day)
-	return b.WithBaseCurrency(in.base), in, err
+	return b.WithBaseCurrency(in.base), in.of(b), err
 }
 
 func (s service) Release(ctx context.Context, id string, stamp kernel.Stamp, day time.Time) (kernel.Receipt, error) {

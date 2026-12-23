@@ -47,6 +47,16 @@ func (s service) view(r kernel.Reader, day time.Time) (calendar, error) {
 	}, nil
 }
 
+// of returns the calendar for a budget that began later in the month that is looked at: its first day.
+func (c calendar) of(b domain.Budget) calendar {
+	c.day = dateutil.DayStart(c.period().Own(b).Anchor)
+	return c
+}
+
+func (c calendar) period() budgeting.ViewPeriod {
+	return budgeting.ViewPeriod{Anchor: c.day, Now: c.now, WeekStart: c.weekStart, PayCycleAnchor: c.payday}
+}
+
 // start returns the first day of the period that is looked at.
 func (c calendar) start(p domain.Period) time.Time {
 	start, _ := budgeting.PeriodRangeAnchored(p, c.day, c.weekStart, c.payday)
@@ -75,6 +85,6 @@ func (c calendar) figures(r kernel.Reader) (budgeting.ViewInput, error) {
 	return budgeting.ViewInput{
 		Ledger: &ledger, Transactions: transactions, Categories: categories, Recurring: recurring,
 		Rates: c.rates, Base: c.base, PoolRollover: c.pooled,
-		Period: budgeting.ViewPeriod{Anchor: c.day, Now: c.now, WeekStart: c.weekStart, PayCycleAnchor: c.payday},
+		Period: c.period(),
 	}, nil
 }

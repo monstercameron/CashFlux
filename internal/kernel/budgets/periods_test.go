@@ -49,6 +49,68 @@ func TestABudgetKeepsItsLimitWhenItsPeriodChanges(t *testing.T) {
 	}
 }
 
+// A budget for half a month began on March 16th, and March is looked at in May from its first day. What is
+// changed there went to the half before the budget began, so nobody saw it again.
+func TestChangesInTheMonthABudgetBegan(t *testing.T) {
+	march := date(time.March, 1)
+	edit := func(change func(*budgets.Form)) func(*testing.T, budgets.API, kernel.Stamp) error {
+		return func(t *testing.T, api budgets.API, _ kernel.Stamp) error {
+			f := form(t, api, "food", march)
+			if f.Amount.Amount != 10000 {
+				t.Errorf("the form has %v", f.Amount)
+			}
+			change(&f)
+			_, err := api.Edit(t.Context(), budgets.Edit{Draft: f.Draft, Stamp: f.Stamp})
+			return err
+		}
+	}
+	for name, tt := range map[string]struct {
+		do         func(*testing.T, budgets.API, kernel.Stamp) error
+		march, may int64
+	}{
+		"raise": {func(t *testing.T, api budgets.API, stamp kernel.Stamp) error {
+			_, err := api.Raise(t.Context(), budgets.Raise{ID: "food", Stamp: stamp, Day: march, Amount: usd(3000)})
+			return err
+		}, 13000, 10000},
+		"raise for good": {func(t *testing.T, api budgets.API, stamp kernel.Stamp) error {
+			_, err := api.Raise(t.Context(), budgets.Raise{ID: "food", Stamp: stamp, Day: march, Amount: usd(3000), ForGood: true})
+			return err
+		}, 13000, 13000},
+		"release": {func(t *testing.T, api budgets.API, stamp kernel.Stamp) error {
+			_, err := api.Release(t.Context(), "food", stamp, march)
+			return err
+		}, 4000, 10000},
+		"adjust all": {func(t *testing.T, api budgets.API, stamp kernel.Stamp) error {
+			_, err := api.AdjustAll(t.Context(), budgets.Adjustment{Day: march, Hundredths: 1000, Stamps: map[string]kernel.Stamp{"food": stamp}})
+			return err
+		}, 11000, 10000},
+		"plan": {func(t *testing.T, api budgets.API, stamp kernel.Stamp) error {
+			_, err := api.SavePlan(t.Context(), budgets.Plan{Day: march, Changes: []budgets.Change{{ID: "food", Stamp: stamp, Amount: usd(12000)}}})
+			return err
+		}, 12000, 12000},
+		"edit":   {edit(func(f *budgets.Form) { f.Amount = usd(12000) }), 12000, 12000},
+		"rename": {edit(func(f *budgets.Form) { f.Name = "Groceries" }), 10000, 10000},
+		"period": {edit(func(f *budgets.Form) { f.Period = budgets.Monthly }), 10000, 10000},
+	} {
+		t.Run(name, func(t *testing.T) {
+			food := limit("food", 10000)
+			food.Period, food.EffectiveFrom = domain.PeriodSemimonthly, date(time.March, 16)
+			f, api := small(t, food)
+			kerneltest.Seed(t, f, kernel.Transactions, spend("1", "food", date(3, 25), 4000))
+			f.Clock.Set(date(time.May, 10))
+			if err := tt.do(t, api, form(t, api, "food", march).Stamp); err != nil {
+				t.Fatal(err)
+			}
+			if l := line(t, page(t, api, budgets.View{From: march, To: date(time.March, 31)}), "food"); l.Limit.Amount != tt.march {
+				t.Errorf("March has %v, want %d", l.Limit, tt.march)
+			}
+			if l := line(t, page(t, api, budgets.View{}), "food"); l.Limit.Amount != tt.may {
+				t.Errorf("May has %v, want %d", l.Limit, tt.may)
+			}
+		})
+	}
+}
+
 func TestCoverUsesEachBudgetsOwnPeriod(t *testing.T) {
 	f, api := household(t)
 	savePrefs(t, f, `{"weekStart":"monday"}`)

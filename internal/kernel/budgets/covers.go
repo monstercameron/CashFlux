@@ -44,7 +44,7 @@ func (s service) Cover(ctx context.Context, cover Cover) (kernel.Receipt, error)
 			b, before := planned[id], stored[id].WithBaseCurrency(in.base)
 			if cover.ForGood && b.Limit != before.Limit {
 				covered := b.CoveredAt
-				if b, err = budgeting.LimitFrom(before, b.Limit.Amount, in.day, in.weekStart, in.payday); err != nil {
+				if b, err = budgeting.LimitFrom(before, b.Limit.Amount, in.of(before).day, in.weekStart, in.payday); err != nil {
 					return err
 				}
 				b.CoveredAt = covered
