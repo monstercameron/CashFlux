@@ -442,6 +442,7 @@ func Run() {
 	// it calls restartBackendSync itself when it lands, so ordering is safe either
 	// way — this call just gives it the earliest possible start.
 	TryActivationHandoff()
+	ShowPendingSignOutNotice()
 	// Sync starts AFTER the app has settled, not inline with boot.
 	//
 	// Everything above this line — the wasm instantiating, IndexedDB opening, the

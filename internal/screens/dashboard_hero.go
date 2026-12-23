@@ -626,7 +626,7 @@ func heroQuote(_ struct{}) ui.Node {
 			temp = 0
 		}
 		if useBackend {
-			ai.SendProxyChat(agreed, prefs.ServerURL, uistate.EffectiveServerToken(prefs.ServerToken), model, messages, temp, onOK, onErr)
+			ai.SendProxyChat(agreed, prefs.ServerURL, uistate.EffectiveServerToken(prefs.ServerURL, prefs.ServerToken), model, messages, temp, onOK, onErr)
 		} else {
 			ai.SendChat(agreed, aiKey, model, messages, temp, onOK, onErr)
 		}

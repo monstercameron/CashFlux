@@ -53,10 +53,10 @@ type SessionState struct {
 // Present reports whether a credential exists at all.
 func (s SessionState) Present() bool { return s.Source != CredentialNone }
 
-// Session resolves the credential this device would authenticate with, given the
-// static token from preferences.
-func Session(staticToken string) SessionState {
-	if t := strings.TrimSpace(browserstore.GetString(AuthAccessTokenKey)); t != "" {
+// Session resolves the credential this device would authenticate with for
+// endpoint, given the static token from preferences.
+func Session(endpoint, staticToken string) SessionState {
+	if t := rotatingTokenFor(endpoint); t != "" {
 		return SessionState{Source: CredentialRotating, Token: t}
 	}
 	if t := strings.TrimSpace(staticToken); t != "" {
@@ -70,7 +70,7 @@ func Session(staticToken string) SessionState {
 // incorrectly hide backend features after scoped-session restoration.
 func BackendConnectionActive(pr prefs.Prefs) bool {
 	pr = pr.Normalize()
-	return !pr.BackendDisabled && strings.TrimSpace(pr.ServerURL) != "" && Session(pr.ServerToken).Present()
+	return !pr.BackendDisabled && strings.TrimSpace(pr.ServerURL) != "" && Session(pr.ServerURL, pr.ServerToken).Present()
 }
 
 // BackendAIActive reports whether AI should use the authenticated server.

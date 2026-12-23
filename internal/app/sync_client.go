@@ -226,7 +226,7 @@ func effectiveServerToken(pr prefs.Prefs) string {
 		// but it must never inherit this page's rotating bearer.
 		return strings.TrimSpace(pr.ServerToken)
 	}
-	return uistate.EffectiveServerToken(pr.ServerToken)
+	return uistate.EffectiveServerToken(pr.ServerURL, pr.ServerToken)
 }
 
 // hasRotatableSession reports whether encrypted-record mode has a token on
@@ -324,6 +324,13 @@ func refreshAccessToken(ctx context.Context, pr prefs.Prefs) bool {
 			}
 			var pair backendrpc.TokenPairResponse
 			err = invokeWorkerRPC(ctx, scope.Endpoint, "refresh", backendrpc.MethodAuthRefreshToken, backendrpc.RefreshTokenRequest{RefreshToken: cred.Token}, &pair)
+			if err != nil && isAuthError(err) {
+				// Re-read stored credential in case another tab rotated it.
+				if latest, latestRaw, stillHave, loadErr := s.load(); loadErr == nil && stillHave && latest.Token != "" && latest.Token != cred.Token {
+					cred, raw = latest, latestRaw
+					err = invokeWorkerRPC(ctx, scope.Endpoint, "refresh", backendrpc.MethodAuthRefreshToken, backendrpc.RefreshTokenRequest{RefreshToken: cred.Token}, &pair)
+				}
+			}
 			if err != nil {
 				refreshErr = err
 				return
@@ -339,7 +346,7 @@ func refreshAccessToken(ctx context.Context, pr prefs.Prefs) bool {
 				return
 			}
 			browserstore.SetMemory(authRefreshTokenKey, pair.RefreshToken)
-			browserstore.SetMemory(authAccessTokenKey, pair.AccessToken)
+			uistate.SetAuthAccessToken(scope.Endpoint, pair.AccessToken)
 			browserstore.SetMemory(authExpiresInKey, strconv.FormatInt(pair.ExpiresInSeconds, 10))
 			browserstore.SetMemory(authRefreshModeKey, scope.Mode)
 			uistate.BumpAuthRevision()
@@ -396,9 +403,9 @@ func (s scopedRefreshSession) refreshCookieAccessToken(ctx context.Context, pr p
 	return ok
 }
 
-func storeAuthTokenPair(pair backendrpc.TokenPairResponse) {
+func storeAuthTokenPair(endpoint string, pair backendrpc.TokenPairResponse) {
 	if strings.TrimSpace(pair.AccessToken) != "" {
-		browserstore.SetMemory(authAccessTokenKey, pair.AccessToken)
+		uistate.SetAuthAccessToken(endpoint, pair.AccessToken)
 	}
 	if strings.TrimSpace(pair.RefreshToken) != "" {
 		browserstore.SetMemory(authRefreshTokenKey, pair.RefreshToken)
@@ -476,6 +483,7 @@ func stopProactiveRefreshTimer() {
 // anything that can read this origin's storage.
 func clearAuthSession() {
 	lsRemove(authAccessTokenKey)
+	lsRemove(uistate.AuthAccessTokenOriginKey)
 	lsRemove(authRefreshTokenKey)
 	lsRemove(authExpiresInKey)
 	// Forget WHO the session belonged to as well. Leaving it behind meant the
@@ -493,7 +501,7 @@ func clearAuthSession() {
 
 func degradeToLocalOnly() {
 	pr := uistate.LoadPrefs()
-	endPageSessionThen(pr, func(err error) {
+	endPageSessionReporting(pr, false, func(err error) {
 		if err != nil {
 			logSyncError("remove rejected sign-in failed", err)
 			return

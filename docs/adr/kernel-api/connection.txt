@@ -36,14 +36,21 @@ func (Secret) Format(f fmt.State, _ rune)
 func (Secret) MarshalText() ([]byte, error)
 func (Secret) String() string
 func (d PasswordDraft) GoString() string
+func (l Lease) Available(owner string, now time.Time) bool
+func (l Lease) Encode() (string, error)
+func (l Lease) HeldBy(owner string) bool
 func (s Secret) Empty() bool
 func (s Secret) Open() string
 func (w Way) GoString() string
 func (w Way) String() string
 func (w Way) Window() Opened
 func New(ports Ports) API
+func NewLease(owner string, now time.Time, ttl time.Duration) Lease
 func NewSecret(value string) Secret
 func NewTab(ports Ports) Tab
+func NormalizeOrigin(raw string) string
+func ParseLease(raw string) (Lease, bool)
+func SameOrigin(a, b string) bool
 type API interface {
 // Now says where the sign-in stands. It never waits for the network.
 Now() State
@@ -155,6 +162,10 @@ Read(ctx context.Context) (Record, error)
 Replace(ctx context.Context, n uint64, next Record) (Record, error)
 }
 type Kind string
+type Lease struct {
+Ownerstring
+ExpiresAttime.Time
+}
 type Opened interface {
 // Back is where the server has to send the window in the end.
 Back() string
