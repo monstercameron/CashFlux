@@ -236,11 +236,12 @@ func (s service) EditField(ctx context.Context, edit FieldEdit) (kernel.Receipt,
 		if _, err := kernel.RequireStamp(tx, kernel.CustomFields, edit.ID, edit.Stamp); err != nil {
 			return err
 		}
-		if err := checkMove(tx, before, after); err != nil {
+		shared := sharesKey(others, before.Key)
+		if err := checkMove(tx, before, after, shared); err != nil {
 			return err
 		}
 		if after.Key != before.Key {
-			if err := holders[before.EntityType].change(tx, renamed(before.Key, after.Key)); err != nil {
+			if err := holders[before.EntityType].change(tx, renamed(before.Key, after.Key, shared)); err != nil {
 				return err
 			}
 		}
@@ -248,10 +249,16 @@ func (s service) EditField(ctx context.Context, edit FieldEdit) (kernel.Receipt,
 	})
 }
 
+// sharesKey reports whether another field has the same name for formulas, as an earlier version allowed
+// (#635). The values under it are then those of both, and formulas still find the other one.
+func sharesKey(others []customfields.Def, key string) bool {
+	return slices.ContainsFunc(others, func(o customfields.Def) bool { return o.Key == key })
+}
+
 // checkMove refuses a change that something else in the household would not survive.
-func checkMove(r kernel.Reader, before, after customfields.Def) error {
+func checkMove(r kernel.Reader, before, after customfields.Def, shared bool) error {
 	var problems kernel.Problems
-	if after.Key != before.Key {
+	if after.Key != before.Key && !shared {
 		used, err := usedNames(r)
 		if err != nil {
 			return err
@@ -275,15 +282,18 @@ func checkMove(r kernel.Reader, before, after customfields.Def) error {
 	return problems.Err()
 }
 
-// renamed moves the value of a field to another key, and removed takes it out.
-func renamed(from, to string) func(map[string]any) (map[string]any, bool) {
+// renamed moves the value of a field to another key, or copies it when another field keeps it as well,
+// and removed takes it out.
+func renamed(from, to string, shared bool) func(map[string]any) (map[string]any, bool) {
 	return func(values map[string]any) (map[string]any, bool) {
 		value, has := values[from]
 		if !has {
 			return nil, false
 		}
 		values = maps.Clone(values)
-		delete(values, from)
+		if !shared {
+			delete(values, from)
+		}
 		values[to] = value
 		return values, true
 	}
@@ -309,21 +319,34 @@ func (s service) RemoveField(ctx context.Context, id string) (kernel.Receipt, er
 		if err != nil || !ok {
 			return err
 		}
-		used, err := usedNames(tx)
+		others, err := othersOf(tx, def.EntityType, id)
 		if err != nil {
 			return err
 		}
-		if used.has(def) {
-			return invalid("key", ProblemKeyUsed)
-		}
-		if holder := holders[def.EntityType]; holder != nil {
-			if err := holder.change(tx, removed(def.Key)); err != nil {
+		if !sharesKey(others, def.Key) {
+			if err := takeValues(tx, def); err != nil {
 				return err
 			}
 		}
 		_, err = kernel.Delete(tx, kernel.CustomFields, id)
 		return err
 	})
+}
+
+// takeValues removes the values of a field from the records, unless a formula needs them.
+func takeValues(tx *kernel.Tx, def customfields.Def) error {
+	used, err := usedNames(tx)
+	if err != nil {
+		return err
+	}
+	if used.has(def) {
+		return invalid("key", ProblemKeyUsed)
+	}
+	holder := holders[def.EntityType]
+	if holder == nil {
+		return nil
+	}
+	return holder.change(tx, removed(def.Key))
 }
 
 // names are the names that formulas, conditions and charts of the household use.
