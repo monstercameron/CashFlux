@@ -41,6 +41,9 @@ func contentsOf(ds store.Dataset) contents {
 	return out
 }
 
+// IsBare reports whether ds has no records besides the person and the history that every household has.
+func IsBare(ds store.Dataset) bool { return bare(ds) }
+
 // bare reports whether ds has no records besides the person and the history that every household has. It
 // looks at all kinds, also at those that are added later: a household can begin with its bills or a trip.
 func bare(ds store.Dataset) bool {
@@ -262,6 +265,14 @@ func (d *Device) enter(ds store.Dataset, values map[string]string) error {
 		}
 	}
 	values[datasetKey] = string(raw)
+	if d.options.KeepUnsent != nil {
+		if _, switching := values[booksKey]; !switching {
+			if books, bErr := d.books(); bErr == nil {
+				release := d.options.KeepUnsent(books.ActiveID, nil, true, values)
+				defer release()
+			}
+		}
+	}
 	if err := d.save(values); err != nil {
 		return err
 	}

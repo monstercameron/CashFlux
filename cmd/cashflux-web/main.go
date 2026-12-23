@@ -9,6 +9,8 @@ package main
 import (
 	"context"
 	"os"
+	"strings"
+	"syscall/js"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -24,11 +26,15 @@ import (
 	"github.com/monstercameron/CashFlux/internal/keep/browserdisk"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
+	"github.com/monstercameron/CashFlux/internal/kernel/connection"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/lock"
 	"github.com/monstercameron/CashFlux/internal/lock/browserlock"
 	"github.com/monstercameron/CashFlux/internal/routines"
+	"github.com/monstercameron/CashFlux/internal/serverlink"
+	"github.com/monstercameron/CashFlux/internal/signinstore"
 	"github.com/monstercameron/CashFlux/internal/version"
+	"github.com/monstercameron/CashFlux/internal/websync"
 	"github.com/monstercameron/CashFlux/internal/webui"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 	"github.com/monstercameron/CashFlux/internal/webui/gate"
@@ -76,10 +82,13 @@ func run() error {
 	var keeper *keep.Keeper
 	var passcode *lock.Lock
 	var here *device.Device
+	var host *apphost.Host
 	var own *routines.Routines
 	var errands func(context.Context) error
 	var files kernel.Files = artifactstore.NewMemoryFiles(state.ClockNow)
 	var save func(context.Context) error
+	var signIn connection.Tab = connection.NewTab(connection.Ports{})
+	var syncer *websync.Sync
 	if keepsHousehold {
 		browserstore.Init()
 		files = nil
@@ -94,25 +103,92 @@ func run() error {
 			go offer.Set(here.LastingDue(context.Background()))
 		}})
 		save = keeper.Save
-		own = routines.New(routines.Options{
-			Saving: keeper, Locked: func() bool { return passcode.Locked() }, Translate: web.Translate, Log: state.Log(),
-			Errands: func(ctx context.Context) error { return errands(ctx) },
-			Alone:   func(ctx context.Context, do func()) error { return browserdisk.OneWindow(ctx, "cashflux:routines", do) },
-			Copies:  copies{&here}, // Unsynced comes with sync (#750)
-		})
-		observers, devices.Drawer = append(observers, keeper, own), place
-		web.Saving = &saving.Options{Saving: keeper, Status: status.Get, Reload: browserdisk.Reload, Lasting: askLasting(&here, offer)}
-		devices.Lasting = browserdisk.Lasting
 		locked, unsaved := rx.New(false), rx.New(false)
-		passcode = newLock(state, place, keeper, commits, locked.Set, unsaved.Set)
+		tellLocked := func(isLocked bool) {
+			locked.Set(isLocked)
+			if syncer != nil {
+				if isLocked {
+					syncer.ForgetPasscode()
+				} else {
+					syncer.NotifyUnlocked()
+				}
+			}
+		}
+		passcode = newLock(
+			state, place, keeper, []kernel.Observer{commits, lateSyncObserver{&syncer}},
+			tellLocked, unsaved.Set,
+			func() bool { return syncer != nil && syncer.Syncing() },
+			func(ctx context.Context) error {
+				if syncer == nil {
+					return nil
+				}
+				return syncer.StopSync(ctx)
+			},
+		)
 		locked.Set(passcode.Locked())
 		place.WithKey(passcode)
+
+		origin := pageOrigin()
+		var tell func()
+		signIn = connection.NewTab(connection.Ports{
+			Keeper: signinstore.NewKeeper(),
+			Turn:   signinstore.Turn{},
+			Backend: serverlink.New(serverlink.Options{
+				Caller: serverlink.Worker(),
+				Page:   origin,
+				Cookie: browserCookie,
+				Device: "This browser",
+			}),
+			Window: serverlink.Windows{Landing: origin + "/signed-in.html"},
+			Tell: func() {
+				if tell != nil {
+					tell()
+				}
+			},
+			Clock: time.Now,
+			NewID: kernel.NewID,
+		})
+		tell, _ = signinstore.Tabs(func() {
+			if err := signIn.Heard(context.Background()); err != nil {
+				state.Log().Warn("could not read updated sign-in", "err", err)
+			}
+		})
+
+		syncer = newWebSync(syncConfig{
+			App:         state,
+			Tab:         signIn,
+			Drawer:      place,
+			Lock:        passcode,
+			Cipher:      &webbox.Box{},
+			Copies:      copies{&here},
+			Household:   lateHousehold{&here},
+			Save:        keeper.Save,
+			Alone:       keeper.Alone,
+			CanEdit:     func() bool { return canEditHost(host) },
+			AllowUpload: keepsHousehold,
+			SameSite:    origin,
+			Observers:   []kernel.Observer{commits},
+			OnSynced:    func() { own.Look() },
+		})
+
+		own = routines.New(routines.Options{
+			Saving: keeper, Locked: func() bool { return passcode.Locked() }, Translate: web.Translate, Log: state.Log(),
+			Errands:  func(ctx context.Context) error { return errands(ctx) },
+			Alone:    func(ctx context.Context, do func()) error { return browserdisk.OneWindow(ctx, "cashflux:routines", do) },
+			Copies:   copies{&here},
+			Unsynced: func() (bool, time.Duration) { return syncer.Unsynced() },
+		})
+		observers, devices.Drawer = append(observers, keeper, own, syncer), place
+		devices.Sync = syncer
+		devices.KeepUnsent = syncer.KeepUnsent
+		web.Saving = &saving.Options{Saving: keeper, Status: status.Get, Reload: browserdisk.Reload, Lasting: askLasting(&here, offer)}
+		devices.Lasting = browserdisk.Lasting
 		devices.Lock, web.Gate = passcode, &gate.Options{Gate: passcode, Locked: locked.Get, Unsaved: unsaved.Get, Left: passcode.Left, Stay: passcode.Back}
 	}
 	devices.Observers = observers
 	here = device.New(state, devices)
 	service.Follow(here) // before anything else is made, so that nothing can ask while no answer says "off"
-	host, err := apphost.New(state, apphost.Options{
+	host, err = apphost.New(state, apphost.Options{
 		Observers: observers,
 		Files:     files,
 		Save:      save,
@@ -127,6 +203,14 @@ func run() error {
 		ctx := context.Background()
 		if _, err := keeper.Open(ctx, here); err != nil {
 			state.Log().WarnContext(ctx, "the window saves nothing until the person decides", "err", err)
+		}
+		if syncer != nil {
+			if err := syncer.Start(ctx); err != nil {
+				state.Log().WarnContext(ctx, "could not start sync", "err", err)
+			}
+			attachSyncListeners(syncer)
+		} else if err := signIn.Start(ctx); err != nil {
+			state.Log().WarnContext(ctx, "could not read saved sign-in", "err", err)
 		}
 		errands = apphost.Automations(state, host).DoErrands
 		own.Start(host)
@@ -153,7 +237,7 @@ func askLasting(here **device.Device, offer *rx.Signal[bool]) *saving.Lasting {
 
 // newLock is the passcode of this browser. tell hears when it is asked for, and tellUnsaved when
 // locking kept unsaved changes in this window.
-func newLock(state *appstate.App, place *keep.Place, keeper *keep.Keeper, commits kernel.Observer, tell, tellUnsaved func(bool)) *lock.Lock {
+func newLock(state *appstate.App, place *keep.Place, keeper *keep.Keeper, observers []kernel.Observer, tell, tellUnsaved func(bool), syncing func() bool, stopSync func(context.Context) error) *lock.Lock {
 	box := &webbox.Box{}
 	return lock.New(lock.Options{
 		Place: place, Keeper: keeper, Vault: browserlock.Vault{Box: box}, Cipher: box, Tries: browserlock.Tries{},
@@ -165,7 +249,8 @@ func newLock(state *appstate.App, place *keep.Place, keeper *keep.Keeper, commit
 			}
 			return "", false
 		},
-		Copy: browserlock.Copy, Observers: []kernel.Observer{commits}, Tell: tell, TellUnsaved: tellUnsaved,
+		Copy: browserlock.Copy, Syncing: syncing, StopSync: stopSync, Observers: observers,
+		Tell: tell, TellUnsaved: tellUnsaved,
 		Reload: browserdisk.Reload, NotifyLocked: browserlock.NotifyLocked, Now: time.Now, Salt: browserlock.Salt,
 	})
 }
@@ -185,4 +270,92 @@ func (c copies) KeepCopy(ctx context.Context, why settings.CopyWhy) (settings.Co
 
 func (c copies) RemoveCopy(ctx context.Context, copyID string) error {
 	return (*c.of).RemoveCopy(ctx, copyID)
+}
+
+func (c copies) KeepSyncCopies(ctx context.Context, localJSON, serverJSON []byte) error {
+	return (*c.of).KeepSyncCopies(ctx, localJSON, serverJSON)
+}
+
+// lateHousehold forwards ExportForSync and ApplySync to a device created later.
+type lateHousehold struct{ of **device.Device }
+
+func (h lateHousehold) ExportForSync(expectedBookID string) ([]byte, error) {
+	return (*h.of).ExportForSync(expectedBookID)
+}
+
+func (h lateHousehold) ApplySync(ctx context.Context, expectedBookID string, checkWaiting func() bool, apply func() error) error {
+	return (*h.of).ApplySync(ctx, expectedBookID, checkWaiting, apply)
+}
+
+// lateSyncObserver forwards lock observer receipts to a Sync coordinator created later.
+type lateSyncObserver struct{ of **websync.Sync }
+
+func (o lateSyncObserver) Committed(ctx context.Context, r kernel.Receipt) {
+	if *o.of != nil {
+		(*o.of).Committed(ctx, r)
+	}
+}
+
+func attachSyncListeners(syncer *websync.Sync) {
+	win := js.Global()
+	if !win.Truthy() {
+		return
+	}
+	onOnline := js.FuncOf(func(js.Value, []js.Value) any {
+		syncer.NotifyOnline()
+		return nil
+	})
+	onOffline := js.FuncOf(func(js.Value, []js.Value) any {
+		syncer.NotifyOffline()
+		return nil
+	})
+	win.Call("addEventListener", "online", onOnline)
+	win.Call("addEventListener", "offline", onOffline)
+	if nav := win.Get("navigator"); nav.Truthy() {
+		if online := nav.Get("onLine"); online.Type() == js.TypeBoolean && !online.Bool() {
+			syncer.NotifyOffline()
+		}
+	}
+	if doc := win.Get("document"); doc.Truthy() {
+		onVisible := js.FuncOf(func(js.Value, []js.Value) any {
+			if vis := doc.Get("visibilityState"); vis.Type() == js.TypeString && vis.String() == "visible" {
+				syncer.NotifyVisible()
+			}
+			return nil
+		})
+		doc.Call("addEventListener", "visibilitychange", onVisible)
+	}
+}
+
+func pageOrigin() string {
+	loc := js.Global().Get("location")
+	if !loc.Truthy() {
+		return ""
+	}
+	origin := loc.Get("origin")
+	if origin.Type() != js.TypeString {
+		return ""
+	}
+	return origin.String()
+}
+
+func browserCookie(name string) string {
+	if name == "" {
+		return ""
+	}
+	doc := js.Global().Get("document")
+	if !doc.Truthy() {
+		return ""
+	}
+	raw := doc.Get("cookie")
+	if raw.Type() != js.TypeString {
+		return ""
+	}
+	for part := range strings.SplitSeq(raw.String(), ";") {
+		k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
+		if ok && k == name {
+			return v
+		}
+	}
+	return ""
 }

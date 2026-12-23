@@ -40,6 +40,9 @@ const (
 // ErrNoRoom is what a Drawer returns when the device has no room for a value.
 var ErrNoRoom = errors.New("device: there is no room")
 
+// ErrBookChanged means the open household changed before a sync operation finished.
+var ErrBookChanged = errors.New("device: another household is open now")
+
 // Drawer keeps values on the device. A real one encrypts them, because they hold whole households and
 // the key of the AI service.
 type Drawer interface {
@@ -72,6 +75,9 @@ type Options struct {
 	// Leave deletes what the app keeps outside the Drawer, such as files, and returns the address where
 	// it goes on. Nil leads to the start.
 	Leave func(ctx context.Context) (string, error)
+	// KeepUnsent adds unsent sync changes into values so they are written in one atomic step with the
+	// household. The returned release function is called after the write completes or fails.
+	KeepUnsent func(bookID string, changes []store.RecordChange, whole bool, values map[string]string) (release func())
 }
 
 // Device is the Host. Its methods may be used at the same time.

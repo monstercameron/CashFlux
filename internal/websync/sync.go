@@ -1,0 +1,1995 @@
+// SPDX-License-Identifier: MIT
+
+// Package websync connects settings.Sync, internal/kernel/connection, internal/serverlink,
+// internal/syncengine, and internal/routines for the new web app.
+//
+// It has no browser code: Options supplies the connection tab, drawer, lock, cipher, and
+// upload gate. Until AllowUpload is true (keepsHousehold), nothing is ever uploaded to or
+// deleted from a server.
+package websync
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/url"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/backendrpc"
+	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/device"
+	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/connection"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/rpcprotocol"
+	"github.com/monstercameron/CashFlux/internal/serverlink"
+	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/syncengine"
+	"github.com/monstercameron/CashFlux/internal/syncstate"
+	"github.com/monstercameron/CashFlux/internal/workspace"
+)
+
+const (
+	statePrefix           = "cashflux:websync-state:"
+	cursorPrefix          = "cashflux:websync-cursor:"
+	outboxKey             = "cashflux:websync-outbox"
+	conflictPrefix        = "cashflux:websync-conflict:"
+	unsentPrefix          = "cashflux:websync-unsent:"
+	booksKey              = "cashflux:workspaces"
+	sampleKey             = "cashflux:sampleActive"
+	defaultBookID         = "default"
+	unsyncedWait          = 5 * time.Second
+	syncSettleDelay       = time.Second
+	defaultPollInterval   = 60 * time.Second
+	statusRefreshInterval = 30 * time.Second
+	maxLocalWaitingRetry  = 16
+)
+
+// Lock is the device passcode lock (*lock.Lock).
+type Lock interface {
+	LockStatus(ctx context.Context) (settings.LockStatus, error)
+	Locked() bool
+	Unlock(ctx context.Context, passcode string) error
+	Verify(ctx context.Context, passcode string) error
+	Open(closed []byte) ([]byte, error)
+}
+
+// LockCloser is implemented by *lock.Lock so sync can encrypt with the passcode
+// that unlocked CashFlux without asking the person to enter it a second time.
+type LockCloser interface {
+	Close(plain []byte) ([]byte, error)
+	HasPasscode() bool
+}
+
+// Cipher encrypts and decrypts sync payloads with a passcode (*webbox.Box in the browser).
+type Cipher interface {
+	Close(plain []byte, passcode string) ([]byte, error)
+	Open(closed []byte, passcode string) ([]byte, error)
+}
+
+// Copies keeps safety copies of both sides of a sync conflict before resolution (*device.Device).
+type Copies interface {
+	KeepSyncCopies(ctx context.Context, localJSON, serverJSON []byte) error
+}
+
+// SyncHousehold binds export and remote apply atomically to the active local household (*device.Device).
+type SyncHousehold interface {
+	ExportForSync(expectedBookID string) ([]byte, error)
+	ApplySync(ctx context.Context, expectedBookID string, checkWaiting func() bool, apply func() error) error
+}
+
+// Options configures a Sync coordinator.
+type Options struct {
+	App          *appstate.App
+	Tab          connection.Tab
+	Drawer       device.Drawer
+	Lock         Lock
+	Cipher       Cipher
+	Copies       Copies
+	Household    SyncHousehold
+	Save         func(ctx context.Context) error
+	Alone        func(ctx context.Context, do func() error) error
+	CanEdit      func() bool
+	AllowUpload  bool
+	SameSite     string
+	DeviceID     string
+	DeviceLabel  string
+	Observers    []kernel.Observer
+	OnSynced     func()
+	After        func(wait time.Duration, f func())
+	PollInterval time.Duration
+	Now          func() time.Time
+	NewID        func() string
+	Log          *slog.Logger
+}
+
+type persistedState struct {
+	LocalBookID  string            `json:"localBookId,omitempty"`
+	Server       connection.Server `json:"server,omitempty"`
+	WorkspaceID  string            `json:"workspaceId,omitempty"`
+	AccountID    string            `json:"accountId,omitempty"`
+	DeviceID     string            `json:"deviceId,omitempty"`
+	Enabled      bool              `json:"enabled,omitempty"`
+	LastSyncedAt time.Time         `json:"lastSyncedAt,omitempty"`
+}
+
+type pendingCreate struct {
+	serverID    string
+	accountID   string
+	localBookID string
+	workspaceID string
+}
+
+// Sync implements settings.Sync and kernel.Observer.
+type Sync struct {
+	o Options
+
+	// turn serializes sync operations and engine runs. Lock order is strictly
+	// Lock.turn -> Sync.turn -> Engine.opMu -> Keeper.turn -> Device.mu -> Place.mu.
+	// Never call any Lock.* method while holding turn.
+	turn sync.Mutex
+
+	unsent *syncengine.UnsentBook
+
+	mu            sync.Mutex
+	activeBook    string
+	stateKnown    bool
+	persisted     persistedState
+	pendingNew    pendingCreate
+	passcode      string // only used when overriding with a separate server passcode or when Lock lacks Close
+	wrongPasscode bool
+	caughtUp      bool
+	offline       bool
+	scheduled     bool
+	scheduledAt   time.Time
+	schedGen      uint64
+	stopTimer     func()
+	polling       bool
+	stopPoll      func()
+	closed        bool
+	fallbackCur   uint64 // used only in unit tests without Keeper/KeepUnsent
+	lastStatus    syncengine.StatusSnapshot
+	lastReason    string
+	devices       []settings.SyncDevice
+	devicesAt     time.Time
+	households    []settings.ServerHousehold
+	householdsAt  time.Time
+	engine        *syncengine.Engine
+	engineScope   conflictcheckpoint.Scope
+	engineBook    string
+}
+
+var (
+	_ settings.Sync   = (*Sync)(nil)
+	_ kernel.Observer = (*Sync)(nil)
+)
+
+func isNilInterface(v any) bool {
+	if v == nil {
+		return true
+	}
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Ptr, reflect.Interface, reflect.Slice, reflect.Map, reflect.Func, reflect.Chan:
+		return rv.IsNil()
+	}
+	return false
+}
+
+// New creates a Sync coordinator. It performs no network I/O and uploads nothing.
+func New(o Options) *Sync {
+	if isNilInterface(o.Drawer) {
+		o.Drawer = &memDrawer{values: map[string]string{}}
+	}
+	if isNilInterface(o.Tab) {
+		o.Tab = connection.NewTab(connection.Ports{})
+	}
+	if isNilInterface(o.Lock) {
+		o.Lock = nil
+	}
+	if isNilInterface(o.Cipher) {
+		o.Cipher = nil
+	}
+	if isNilInterface(o.Copies) {
+		o.Copies = nil
+	}
+	if isNilInterface(o.Household) {
+		o.Household = nil
+	}
+	if o.Now == nil {
+		if o.App != nil {
+			o.Now = o.App.ClockNow
+		} else {
+			o.Now = time.Now
+		}
+	}
+	if o.NewID == nil {
+		o.NewID = id.New
+	}
+	if o.PollInterval == 0 {
+		o.PollInterval = defaultPollInterval
+	}
+	if o.Log == nil {
+		o.Log = slog.New(slog.DiscardHandler)
+	}
+	if o.DeviceLabel == "" {
+		o.DeviceLabel = "This browser"
+	}
+	s := &Sync{o: o}
+	s.unsent = &syncengine.UnsentBook{
+		Read: func(scope conflictcheckpoint.Scope) (string, error) {
+			return s.o.Drawer.Get(unsentPrefix + scopeHash(scope))
+		},
+		Replace: func(scope conflictcheckpoint.Scope, _, next string) error {
+			return s.o.Drawer.Set(map[string]string{unsentPrefix + scopeHash(scope): next})
+		},
+		Household: func(scope conflictcheckpoint.Scope) ([]byte, error) {
+			return s.exportForScope(scope)
+		},
+	}
+	// Best-effort initial read; if the drawer is locked (e.g. before keeper.Open / Unlock),
+	// stateKnown stays false and will be loaded once unlocked.
+	_ = s.syncBook()
+	if o.App != nil {
+		if cur, err := o.App.Store().ChangeCursor(); err == nil {
+			s.fallbackCur = cur
+		}
+	}
+	return s
+}
+
+// Close stops future scheduled background sync and poll runs.
+func (s *Sync) Close() {
+	s.mu.Lock()
+	s.closed = true
+	stop := s.stopTimer
+	s.stopTimer = nil
+	stopP := s.stopPoll
+	s.stopPoll = nil
+	s.scheduled = false
+	s.polling = false
+	s.mu.Unlock()
+	if stop != nil {
+		stop()
+	}
+	if stopP != nil {
+		stopP()
+	}
+}
+
+// KeepUnsent implements device.Options.KeepUnsent. It records outbound changes for bookID
+// into values so the household and its unsent sync batch are written in one atomic Drawer.Set.
+// Never takes Sync.turn or Engine.opMu.
+func (s *Sync) KeepUnsent(bookID string, changes []store.RecordChange, whole bool, values map[string]string) func() {
+	if !s.o.AllowUpload || s.isSample() || !s.canEdit() {
+		return func() {}
+	}
+	if !whole && len(changes) == 0 {
+		return func() {}
+	}
+	st, ok := s.loadBookState(bookID)
+	if !ok || !st.Enabled || st.WorkspaceID == "" {
+		return func() {}
+	}
+	if s.identityMismatch(st, s.o.Tab.Now()) {
+		return func() {}
+	}
+	scope := conflictcheckpoint.Scope{
+		ServerID:    st.Server.ID,
+		AccountID:   st.AccountID,
+		WorkspaceID: st.WorkspaceID,
+	}
+	if scope.Validate() != nil {
+		return func() {}
+	}
+	key := unsentPrefix + scopeHash(scope)
+	return s.unsent.Add(scope, changes, whole, func(text string) {
+		values[key] = text
+	})
+}
+
+// ForgetPasscode clears any cached override sync passcode from memory.
+func (s *Sync) ForgetPasscode() {
+	s.mu.Lock()
+	s.passcode = ""
+	s.mu.Unlock()
+}
+
+// NotifyUnlocked is called when the device lock screen unlocks CashFlux. It re-reads
+// sync state that could not be read while locked and schedules an immediate sync if active.
+func (s *Sync) NotifyUnlocked() {
+	_ = s.syncBook()
+	if s.canAutoSync() {
+		s.scheduleSync(0)
+		s.ensurePolling()
+	}
+}
+
+// NotifyVisible is called when the app window returns to view, triggering a sync check.
+func (s *Sync) NotifyVisible() {
+	_ = s.syncBook()
+	if s.canAutoSync() {
+		s.scheduleSync(0)
+	}
+}
+
+// NotifyOffline marks the device offline so automatic sync pauses until online again.
+func (s *Sync) NotifyOffline() {
+	s.mu.Lock()
+	s.offline = true
+	eng := s.engine
+	s.mu.Unlock()
+	if eng != nil {
+		eng.NotifyOffline()
+	}
+}
+
+// NotifyOnline marks the device online and schedules an immediate sync run when sync is active.
+func (s *Sync) NotifyOnline() {
+	s.mu.Lock()
+	s.offline = false
+	eng := s.engine
+	s.mu.Unlock()
+	if eng != nil {
+		eng.NotifyOnline()
+	}
+	if s.canAutoSync() {
+		s.scheduleSync(0)
+	}
+}
+
+// Start loads saved sign-in and sync state and schedules an opening sync when active.
+// It never uploads anything when AllowUpload is false.
+func (s *Sync) Start(ctx context.Context) error {
+	s.turn.Lock()
+	defer s.turn.Unlock()
+	if !s.o.AllowUpload {
+		return nil
+	}
+	if err := s.o.Tab.Start(ctx); err != nil {
+		return err
+	}
+	_ = s.syncBook()
+	if s.canAutoSync() {
+		s.scheduleSync(0)
+		s.ensurePolling()
+	}
+	return nil
+}
+
+// Syncing reports whether sync is turned on for the currently open household.
+func (s *Sync) Syncing() bool {
+	_ = s.syncBook()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.o.AllowUpload && s.stateKnown && s.persisted.Enabled && s.persisted.WorkspaceID != ""
+}
+
+// Unsynced implements routines.Options.Unsynced: it reports whether remote changes may still
+// be arriving or an unresolved conflict is waiting before local routines should run.
+func (s *Sync) Unsynced() (bool, time.Duration) {
+	if err := s.syncBook(); err != nil {
+		return false, 0
+	}
+	s.mu.Lock()
+	known := s.stateKnown
+	st := s.persisted
+	caughtUp := s.caughtUp
+	phase := s.lastStatus.Phase
+	pending := s.lastStatus.Pending
+	s.mu.Unlock()
+	active := s.o.AllowUpload && known && st.Enabled && st.WorkspaceID != ""
+	if !active || s.isSample() || s.lockLocked() {
+		return false, 0
+	}
+	tabState := s.o.Tab.Now()
+	if tabState.Kind != connection.SignedIn {
+		return false, 0
+	}
+	if s.identityMismatch(st, tabState) {
+		return false, 0
+	}
+	if phase == syncstate.PhaseConflict {
+		return true, unsyncedWait
+	}
+	if scope, err := s.matchingScope(); err == nil {
+		if c, err := (drawerStore{drawer: s.o.Drawer}).LoadConflict(scope); err == nil && c != nil {
+			return true, unsyncedWait
+		}
+		if s.unsent.Waits(scope) {
+			return true, unsyncedWait
+		}
+	}
+	if !caughtUp || phase == syncstate.PhaseSyncing || pending > 0 {
+		return true, unsyncedWait
+	}
+	return false, 0
+}
+
+// Committed implements kernel.Observer. It never acquires Sync.turn or Engine.opMu and never
+// performs network I/O: outbound changes are written atomically with the household in device.Save
+// via KeepUnsent, and Committed only schedules a debounced background sync run.
+func (s *Sync) Committed(_ context.Context, receipt kernel.Receipt) {
+	if receipt.Command == "lock.set" || receipt.Command == "lock.remove" || receipt.Command == "lock.lock" {
+		s.ForgetPasscode()
+		return
+	}
+	if receipt.Command == device.CommandEnter || receipt.Command == device.CommandFollow {
+		// Opened from disk or followed another window / received sync: not a new local edit.
+		if s.o.Save == nil && s.o.App != nil {
+			if cur, err := s.o.App.Store().ChangeCursor(); err == nil {
+				s.mu.Lock()
+				s.fallbackCur = cur
+				s.mu.Unlock()
+			}
+		}
+		return
+	}
+	if !s.o.AllowUpload || s.o.App == nil || s.isSample() || !s.canEdit() {
+		return
+	}
+	if s.canAutoSync() {
+		s.scheduleSync(syncSettleDelay)
+	}
+}
+
+func (s *Sync) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
+	syncErr := s.syncBook()
+	now := s.o.Now()
+	tabState := s.o.Tab.Now()
+
+	s.mu.Lock()
+	known := s.stateKnown
+	st := s.persisted
+	wrongCode := s.wrongPasscode
+	caughtUp := s.caughtUp
+	lastSnap := s.lastStatus
+	lastReason := s.lastReason
+	devices := append([]settings.SyncDevice(nil), s.devices...)
+	devicesAt := s.devicesAt
+	households := append([]settings.ServerHousehold(nil), s.households...)
+	householdsAt := s.householdsAt
+	s.mu.Unlock()
+
+	server := st.Server
+	if tabState.Server.Address != "" {
+		server = tabState.Server
+	}
+
+	signedIn := tabState.Kind == connection.SignedIn || tabState.Kind == connection.Unreachable
+	if signedIn && (devicesAt.IsZero() || now.Sub(devicesAt) >= statusRefreshInterval) {
+		if list, err := s.o.Tab.Devices(ctx); err == nil {
+			devices = make([]settings.SyncDevice, 0, len(list))
+			for _, d := range list {
+				devices = append(devices, settings.SyncDevice{ID: d.ID, Name: d.Name, This: d.This, Last: d.Last})
+			}
+			s.mu.Lock()
+			s.devices = devices
+			s.devicesAt = now
+			s.mu.Unlock()
+		}
+	}
+
+	out := settings.SyncStatus{
+		Today:     dateutil.DayStart(now),
+		Server:    displayServer(server.Address),
+		Own:       server.Own,
+		SameSite:  strings.TrimSpace(s.o.SameSite),
+		Account:   tabState.Account.Name,
+		Devices:   devices,
+		Household: s.activeHouseholdName(),
+		Here:      s.openAmounts(),
+	}
+
+	// If the device is locked or the drawer could not be read yet, never report SyncOff or SyncDone.
+	if s.lockLocked() {
+		out.State = settings.SyncLocked
+		return out, nil
+	}
+	if !known || syncErr != nil {
+		out.State = settings.SyncFailed
+		return out, nil
+	}
+
+	lockOn := s.lockOn(ctx)
+	sample := s.isSample()
+
+	active := st.Enabled && st.WorkspaceID != ""
+	if !active {
+		steps := []settings.SyncStep{settings.StepServer, settings.StepSignIn}
+		if !lockOn {
+			steps = append(steps, settings.StepLock)
+		}
+		steps = append(steps, settings.StepStart)
+		out.Steps = steps
+
+		switch {
+		case server.Address == "":
+			out.Step = settings.StepServer
+			out.State = settings.SyncOff
+		case tabState.Kind == connection.Expired:
+			out.Step = settings.StepSignIn
+			out.State = settings.SyncSignedOut
+		case !signedIn:
+			out.Step = settings.StepSignIn
+			out.State = settings.SyncSetup
+		case !lockOn:
+			out.Step = settings.StepLock
+			out.State = settings.SyncSetup
+		default:
+			out.Step = settings.StepStart
+			out.State = settings.SyncSetup
+			if householdsAt.IsZero() || now.Sub(householdsAt) >= statusRefreshInterval {
+				if list, err := s.listServerHouseholds(ctx); err == nil {
+					households = list
+					s.mu.Lock()
+					s.households = households
+					s.householdsAt = now
+					s.mu.Unlock()
+				}
+			}
+			out.Households = households
+		}
+		return out, nil
+	}
+
+	// Sync is active for this local household.
+	out.Last = lastSnap.LastSyncedAt
+	if out.Last.IsZero() {
+		out.Last = st.LastSyncedAt
+	}
+	out.Waiting = lastSnap.Pending
+	hasConflict := false
+	mismatch := s.identityMismatch(st, tabState)
+	if !mismatch {
+		if scope, err := s.matchingScope(); err == nil {
+			if entries, err := (drawerStore{drawer: s.o.Drawer}).LoadOutbox(); err == nil {
+				out.Waiting = len(syncengine.OutboxForScope(entries, scope))
+			}
+			if rawUnsent, err := s.o.Drawer.Get(unsentPrefix + scopeHash(scope)); err == nil && rawUnsent != "" {
+				out.Waiting += len(syncengine.ReadUnsent(rawUnsent).Batches)
+			}
+			if c, err := (drawerStore{drawer: s.o.Drawer}).LoadConflict(scope); err == nil && c != nil {
+				hasConflict = true
+			}
+		}
+	}
+
+	switch {
+	case sample:
+		out.State = settings.SyncSample
+	case tabState.Kind == connection.Expired || tabState.Kind == connection.SignedOut || tabState.Kind == connection.NoServer:
+		out.State = settings.SyncSignedOut
+	case mismatch:
+		out.State = settings.SyncOther
+		if householdsAt.IsZero() || now.Sub(householdsAt) >= statusRefreshInterval {
+			if list, err := s.listServerHouseholds(ctx); err == nil {
+				households = list
+				s.mu.Lock()
+				s.households = households
+				s.householdsAt = now
+				s.mu.Unlock()
+			}
+		}
+		out.Households = households
+	case wrongCode:
+		out.State = settings.SyncOtherCode
+	case hasConflict:
+		out.State = settings.SyncConflict
+	case !s.o.AllowUpload:
+		out.State = settings.SyncOff
+	case !s.hasUsablePasscode():
+		out.State = settings.SyncLocked
+	default:
+		if lastSnap.Phase == "" && !caughtUp {
+			// Never synced since this session started: do not report SyncDone yet.
+			out.State = settings.SyncRunning
+		} else {
+			out.State = mapPhase(lastSnap.Phase)
+			if out.State == settings.SyncFailed {
+				out.Reason = lastReason
+			}
+		}
+	}
+	return out, nil
+}
+
+func (s *Sync) Plan(_ context.Context) (settings.Plan, error) {
+	now := s.o.Now()
+	st := s.o.Tab.Now()
+	out := settings.Plan{Today: dateutil.DayStart(now)}
+	if st.Kind == connection.NoServer || st.Kind == connection.SignedOut || st.Kind == "" {
+		return out, nil
+	}
+	if !st.Checked.IsZero() {
+		out.Checked = dateutil.DayStart(st.Checked)
+	}
+	out.Reachable = st.Kind != connection.Unreachable
+	if st.Server.Own {
+		out.State = settings.PlanOwnServer
+		return out, nil
+	}
+	sub := st.Subscription
+	if !sub.Until.IsZero() {
+		out.Until = dateutil.DayStart(sub.Until)
+	}
+	out.Yearly = strings.Contains(strings.ToLower(sub.Plan), "year") || strings.Contains(strings.ToLower(sub.Plan), "annual")
+	switch strings.ToLower(strings.TrimSpace(sub.Status)) {
+	case "trialing", "trial":
+		out.State = settings.PlanTrial
+	case "active", "paid":
+		out.State = settings.PlanPaid
+	case "canceled", "cancelled", "canceling":
+		if sub.Active {
+			out.State = settings.PlanPaid
+			out.Ends = true
+		} else {
+			out.State = settings.PlanEnded
+		}
+	case "past_due", "unpaid", "late":
+		out.State = settings.PlanLate
+	case "ended", "expired", "inactive", "revoked":
+		out.State = settings.PlanEnded
+	default:
+		if sub.Active {
+			out.State = settings.PlanPaid
+		} else {
+			out.State = settings.PlanUnknown
+		}
+	}
+	return out, nil
+}
+
+func (s *Sync) FindServer(ctx context.Context, address string) error {
+	if err := s.requireEdit(); err != nil {
+		return err
+	}
+	s.turn.Lock()
+	defer s.turn.Unlock()
+	if err := s.syncBook(); err != nil {
+		return err
+	}
+
+	address = strings.TrimSpace(address)
+	if !validServerAddress(address) {
+		return invalid("address", settings.ProblemAddress)
+	}
+	srv, err := s.o.Tab.Find(ctx, address, false)
+	if err != nil {
+		return mapConnectionError(err, "address")
+	}
+	s.mu.Lock()
+	next := s.persisted
+	changedServer := next.Server.Address != "" && !sameServer(next.Server, srv)
+	next.Server = srv
+	if changedServer {
+		next.Enabled = false
+		next.WorkspaceID = ""
+		next.AccountID = ""
+		next.LastSyncedAt = time.Time{}
+	}
+	s.devices = nil
+	s.devicesAt = time.Time{}
+	s.households = nil
+	s.householdsAt = time.Time{}
+	s.mu.Unlock()
+	if err := s.savePersisted(next); err != nil {
+		return err
+	}
+	if changedServer {
+		s.mu.Lock()
+		s.engine = nil
+		s.caughtUp = false
+		s.wrongPasscode = false
+		s.lastReason = ""
+		s.lastStatus = syncengine.StatusSnapshot{}
+		s.pendingNew = pendingCreate{}
+		s.passcode = ""
+		s.mu.Unlock()
+	}
+	s.notify(ctx, "sync.findServer")
+	return nil
+}
+
+func (s *Sync) SignIn(ctx context.Context, draft settings.SignInDraft) error {
+	if err := s.requireEdit(); err != nil {
+		return err
+	}
+	s.turn.Lock()
+	defer s.turn.Unlock()
+	if err := s.syncBook(); err != nil {
+		return err
+	}
+
+	s.mu.Lock()
+	srv := s.persisted.Server
+	s.mu.Unlock()
+	if srv.Address == "" {
+		srv = s.o.Tab.Now().Server
+	}
+	if srv.Address == "" {
+		return invalid("", settings.ProblemNoServer)
+	}
+
+	name := strings.TrimSpace(draft.Name)
+	if name == "" {
+		return invalid("name", settings.ProblemSignIn)
+	}
+	if draft.New && len(draft.Password) < 12 {
+		return invalid("password", settings.ProblemPassword)
+	}
+	if draft.Password == "" {
+		return invalid("password", settings.ProblemSignIn)
+	}
+
+	wayKind := connection.WithPassword
+	if draft.New {
+		wayKind = connection.WithNewAccount
+	}
+	entry, err := s.o.Tab.SignIn(ctx, srv, connection.Way{
+		Kind:     wayKind,
+		Name:     name,
+		Password: draft.Password,
+	})
+	if err != nil {
+		return mapConnectionError(err, "password")
+	}
+
+	s.mu.Lock()
+	next := s.persisted
+	changedServer := next.Server.Address != "" && !sameServer(next.Server, entry.State.Server)
+	next.Server = entry.State.Server
+	if changedServer {
+		next.Enabled = false
+		next.WorkspaceID = ""
+		next.AccountID = ""
+		next.LastSyncedAt = time.Time{}
+	}
+	s.devices = nil
+	s.devicesAt = time.Time{}
+	s.households = nil
+	s.householdsAt = time.Time{}
+	s.mu.Unlock()
+	if err := s.savePersisted(next); err != nil {
+		return err
+	}
+	if changedServer {
+		s.mu.Lock()
+		s.engine = nil
+		s.caughtUp = false
+		s.wrongPasscode = false
+		s.lastReason = ""
+		s.lastStatus = syncengine.StatusSnapshot{}
+		s.pendingNew = pendingCreate{}
+		s.passcode = ""
+		s.mu.Unlock()
+	}
+	s.notify(ctx, "sync.signIn")
+	return nil
+}
+
+func (s *Sync) StartSync(ctx context.Context, householdID string) error {
+	if err := s.requireEdit(); err != nil {
+		return err
+	}
+	// Check Lock BEFORE acquiring Sync.turn (strict Lock.turn -> Sync.turn order, C4).
+	if !s.lockOn(ctx) {
+		return invalid("", settings.ProblemNoLock)
+	}
+
+	s.turn.Lock()
+	defer s.turn.Unlock()
+	if err := s.syncBook(); err != nil {
+		return err
+	}
+
+	if s.isSample() {
+		return invalid("", settings.ProblemSample)
+	}
+	if !s.o.AllowUpload {
+		return invalid("", settings.ProblemNotHere)
+	}
+	who := s.o.Tab.Who()
+	tabState := s.o.Tab.Now()
+	if who == (connection.Who{}) || tabState.Kind != connection.SignedIn {
+		return invalid("", settings.ProblemNoServer)
+	}
+
+	wsID := strings.TrimSpace(householdID)
+	creating := wsID == ""
+	if !creating {
+		list, err := s.listServerHouseholds(ctx)
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(list, func(h settings.ServerHousehold) bool { return h.ID == wsID }) {
+			return kernel.ErrNotFound
+		}
+	} else {
+		s.mu.Lock()
+		bookID := s.activeBook
+		p := s.pendingNew
+		s.mu.Unlock()
+		if p.workspaceID != "" && p.serverID == tabState.Server.ID && p.accountID == tabState.Account.ID && p.localBookID == bookID {
+			wsID = p.workspaceID
+		} else {
+			wsID = s.o.NewID()
+			devID := s.deviceID()
+			calls := serverlink.Calls{Door: s.o.Tab}
+			var out backendrpc.PutWorkspaceResponse
+			err := calls.SendFile(ctx, who, backendrpc.MethodSyncPutWorkspace, backendrpc.PutWorkspaceRequest{
+				Workspace: backendrpc.Workspace{
+					ID:       wsID,
+					Name:     s.activeHouseholdName(),
+					DeviceID: devID,
+				},
+				BaseVersion:    0,
+				BaseVersionSet: true,
+			}, nil, &out)
+			if err != nil && !rpcprotocol.IsCode(err, "Unimplemented") {
+				return err
+			}
+			s.mu.Lock()
+			s.pendingNew = pendingCreate{
+				serverID:    tabState.Server.ID,
+				accountID:   tabState.Account.ID,
+				localBookID: bookID,
+				workspaceID: wsID,
+			}
+			s.mu.Unlock()
+		}
+	}
+
+	devID := s.deviceID()
+	s.mu.Lock()
+	prev := s.persisted
+	next := prev
+	next.LocalBookID = s.activeBook
+	next.Server = tabState.Server
+	next.AccountID = tabState.Account.ID
+	next.WorkspaceID = wsID
+	next.DeviceID = devID
+	next.Enabled = true
+	s.persisted = next
+	s.engine = nil
+	s.wrongPasscode = false
+	s.caughtUp = false
+	s.householdsAt = time.Time{}
+	s.mu.Unlock()
+
+	eng, scope, err := s.ensureEngine()
+	if err != nil {
+		s.restorePersisted(prev)
+		return err
+	}
+
+	// A8 & A9: When joining an existing server workspace from a household that holds any data
+	// (using device.IsBare across all tables), ALWAYS stage the current local household in the
+	// outbox regardless of any stale cursor left from before StopSync/SignOut. If the server
+	// did not change while sync was off, our changes are uploaded; if the server also changed,
+	// syncengine asks the person with both copies.
+	if !creating && !s.isBareHousehold() {
+		raw, expErr := s.exportForBook(next.LocalBookID)
+		if expErr != nil {
+			s.restorePersisted(prev)
+			return expErr
+		}
+		if len(raw) > 0 {
+			if enqErr := eng.EnqueueSnapshot(s.o.NewID(), raw); enqErr != nil {
+				s.restorePersisted(prev)
+				return enqErr
+			}
+		}
+	}
+
+	if err := s.runSyncOnceLocked(ctx, eng, scope); err != nil {
+		s.restorePersisted(prev)
+		return s.classifySyncError(err)
+	}
+	if snap := eng.Status(); snap.Phase == syncstate.PhaseSynced && !snap.LastSyncedAt.IsZero() {
+		next.LastSyncedAt = snap.LastSyncedAt
+	}
+	if err := s.savePersisted(next); err != nil {
+		s.restorePersisted(prev)
+		return err
+	}
+	s.mu.Lock()
+	if creating {
+		s.pendingNew = pendingCreate{}
+	}
+	s.mu.Unlock()
+	s.afterSyncRun(eng)
+	s.ensurePolling()
+	s.notify(ctx, "sync.start")
+	return nil
+}
+
+// SyncNow sends and fetches at once. Viewers may receive changes but never upload.
+func (s *Sync) SyncNow(ctx context.Context) error {
+	if s.lockLocked() {
+		return invalid("passcode", settings.ProblemPasscode)
+	}
+	s.turn.Lock()
+	defer s.turn.Unlock()
+	if err := s.syncBook(); err != nil {
+		return err
+	}
+
+	if s.isSample() {
+		return invalid("", settings.ProblemSample)
+	}
+	if !s.o.AllowUpload {
+		return invalid("", settings.ProblemNotHere)
+	}
+	s.mu.Lock()
+	active := s.persisted.Enabled && s.persisted.WorkspaceID != ""
+	s.mu.Unlock()
+	if !active {
+		return invalid("", settings.ProblemOff)
+	}
+	if s.o.Tab.Who() == (connection.Who{}) {
+		return invalid("", settings.ProblemNoServer)
+	}
+	if _, err := s.matchingScope(); err != nil {
+		return err
+	}
+
+	eng, scope, err := s.ensureEngine()
+	if err != nil {
+		return err
+	}
+	if err := s.runSyncOnceLocked(ctx, eng, scope); err != nil {
+		s.scheduleRetryIfNeeded(eng)
+		return s.classifySyncError(err)
+	}
+	s.afterSyncRun(eng)
+	s.notify(ctx, "sync.now")
+	return nil
+}
+
+// Unlock verifies and stores the passcode protecting synced data. Viewers may unlock
+// to open the device and receive updates.
+func (s *Sync) Unlock(ctx context.Context, passcode string) error {
+	if passcode == "" {
+		return invalid("passcode", settings.ProblemPasscode)
+	}
+
+	// Check mismatch and Lock BEFORE acquiring Sync.turn (strict Lock.turn -> Sync.turn order, C4).
+	_ = s.syncBook()
+	s.mu.Lock()
+	st0 := s.persisted
+	wasWrong := s.wrongPasscode
+	s.mu.Unlock()
+	if st0.Enabled && st0.WorkspaceID != "" && s.identityMismatch(st0, s.o.Tab.Now()) {
+		return kernel.ErrConflict
+	}
+
+	verifiedByLock := false
+	if s.o.Lock != nil {
+		if s.o.Lock.Locked() {
+			if err := s.o.Lock.Unlock(ctx, passcode); err != nil {
+				return invalid("passcode", settings.ProblemPasscode)
+			}
+			verifiedByLock = true
+		} else if !wasWrong {
+			if err := s.o.Lock.Verify(ctx, passcode); err != nil {
+				var inv *kernel.InvalidError
+				if errors.As(err, &inv) {
+					return err
+				}
+				return invalid("passcode", settings.ProblemPasscode)
+			}
+			verifiedByLock = true
+		}
+	}
+
+	s.turn.Lock()
+	defer s.turn.Unlock()
+	if err := s.syncBook(); err != nil {
+		return err
+	}
+
+	s.mu.Lock()
+	st := s.persisted
+	prevCode := s.passcode
+	wasWrong = s.wrongPasscode
+	active := st.Enabled && st.WorkspaceID != ""
+	s.mu.Unlock()
+
+	if active && s.identityMismatch(st, s.o.Tab.Now()) {
+		return kernel.ErrConflict
+	}
+
+	// If Lock supports Close/HasPasscode and just verified the device passcode (not SyncOtherCode),
+	// rely on Lock's own passcode directly (A3, C3) so a network error never discards it.
+	// Otherwise store the passcode in s.passcode (and restore prevCode on failure).
+	_, lockCloses := s.o.Lock.(LockCloser)
+	useOverride := !verifiedByLock || !lockCloses || wasWrong
+	if useOverride {
+		s.mu.Lock()
+		s.passcode = passcode
+		s.mu.Unlock()
+	} else {
+		s.mu.Lock()
+		s.passcode = ""
+		s.mu.Unlock()
+	}
+
+	if active && s.o.AllowUpload && (wasWrong || s.o.Tab.Who() != (connection.Who{})) {
+		eng, scope, err := s.ensureEngine()
+		if err != nil {
+			if useOverride && (!verifiedByLock || wasWrong) {
+				s.mu.Lock()
+				s.passcode = prevCode
+				s.mu.Unlock()
+			}
+			return err
+		}
+		if err := s.runSyncOnceLocked(ctx, eng, scope); err != nil {
+			if errors.Is(err, syncengine.ErrWrongPasscode) {
+				if useOverride {
+					s.mu.Lock()
+					s.passcode = prevCode
+					s.mu.Unlock()
+				}
+				s.mu.Lock()
+				s.wrongPasscode = true
+				s.mu.Unlock()
+				return invalid("passcode", settings.ProblemPasscode)
+			}
+			if useOverride && (!verifiedByLock || wasWrong) {
+				s.mu.Lock()
+				s.passcode = prevCode
+				s.mu.Unlock()
+			}
+			return s.classifySyncError(err)
+		}
+		s.afterSyncRun(eng)
+		s.ensurePolling()
+	}
+	s.notify(ctx, "sync.unlock")
+	return nil
+}
+
+// SignOut leaves the server account. Viewers may also sign out.
+func (s *Sync) SignOut(ctx context.Context) error {
+	s.turn.Lock()
+	defer s.turn.Unlock()
+	_ = s.syncBook()
+
+	s.mu.Lock()
+	next := s.persisted
+	next.Enabled = false
+	next.WorkspaceID = ""
+	next.AccountID = ""
+	next.LastSyncedAt = time.Time{}
+	s.mu.Unlock()
+	if err := s.savePersisted(next); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.engine = nil
+	s.devices = nil
+	s.devicesAt = time.Time{}
+	s.households = nil
+	s.householdsAt = time.Time{}
+	s.caughtUp = false
+	s.wrongPasscode = false
+	s.passcode = ""
+	s.pendingNew = pendingCreate{}
+	s.lastReason = ""
+	s.lastStatus = syncengine.StatusSnapshot{}
+	s.mu.Unlock()
+
+	_, err := s.o.Tab.SignOut(ctx)
+	s.notify(ctx, "sync.signOut")
+	return err
+}
+
+func (s *Sync) SignOutDevice(ctx context.Context, deviceID string) error {
+	if err := s.requireEdit(); err != nil {
+		return err
+	}
+	s.turn.Lock()
+	defer s.turn.Unlock()
+
+	deviceID = strings.TrimSpace(deviceID)
+	if deviceID == "" {
+		return kernel.ErrNotFound
+	}
+	if err := s.o.Tab.SignOutDevice(ctx, deviceID); err != nil {
+		return mapConnectionError(err, "")
+	}
+	s.mu.Lock()
+	filtered := s.devices[:0]
+	for _, d := range s.devices {
+		if d.ID != deviceID {
+			filtered = append(filtered, d)
+		}
+	}
+	s.devices = filtered
+	s.devicesAt = time.Time{}
+	s.mu.Unlock()
+	s.notify(ctx, "sync.signOutDevice")
+	return nil
+}
+
+func (s *Sync) SetPassword(ctx context.Context, draft settings.PasswordDraft) error {
+	if err := s.requireEdit(); err != nil {
+		return err
+	}
+	s.turn.Lock()
+	defer s.turn.Unlock()
+
+	if len(draft.New) < 12 {
+		return invalid("new", settings.ProblemPassword)
+	}
+	if _, err := s.o.Tab.SetPassword(ctx, connection.PasswordDraft{
+		Old: draft.Old,
+		New: draft.New,
+	}); err != nil {
+		return mapPasswordError(err)
+	}
+	s.notify(ctx, "sync.setPassword")
+	return nil
+}
+
+func (s *Sync) StopSync(ctx context.Context) error {
+	if err := s.requireEdit(); err != nil {
+		return err
+	}
+	s.turn.Lock()
+	defer s.turn.Unlock()
+	_ = s.syncBook()
+
+	s.mu.Lock()
+	next := s.persisted
+	next.Enabled = false
+	next.WorkspaceID = ""
+	next.AccountID = ""
+	next.LastSyncedAt = time.Time{}
+	s.mu.Unlock()
+	if err := s.savePersisted(next); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.engine = nil
+	s.caughtUp = false
+	s.wrongPasscode = false
+	s.passcode = ""
+	s.pendingNew = pendingCreate{}
+	s.lastReason = ""
+	s.lastStatus = syncengine.StatusSnapshot{}
+	s.mu.Unlock()
+	s.notify(ctx, "sync.stop")
+	return nil
+}
+
+func (s *Sync) DeleteServerCopy(ctx context.Context, name string) error {
+	if err := s.requireEdit(); err != nil {
+		return err
+	}
+	s.turn.Lock()
+	defer s.turn.Unlock()
+	if err := s.syncBook(); err != nil {
+		return err
+	}
+
+	if !s.o.AllowUpload {
+		return invalid("", settings.ProblemNotHere)
+	}
+	s.mu.Lock()
+	prev := s.persisted
+	wsID := prev.WorkspaceID
+	active := prev.Enabled && wsID != ""
+	s.mu.Unlock()
+	if !active {
+		return invalid("", settings.ProblemOff)
+	}
+	who := s.o.Tab.Who()
+	if who == (connection.Who{}) {
+		return invalid("", settings.ProblemNoServer)
+	}
+	if _, err := s.matchingScope(); err != nil {
+		return err
+	}
+	activeName, err := s.activeHouseholdNameStrict()
+	if err != nil {
+		return err
+	}
+	if !sameName(activeName, name) {
+		return invalid("name", settings.ProblemOtherName)
+	}
+
+	// Switch sync off locally FIRST so a later local save failure can never leave sync
+	// enabled to re-upload the deleted household. Roll back if the server refuses.
+	off := prev
+	off.Enabled = false
+	off.WorkspaceID = ""
+	off.AccountID = ""
+	off.LastSyncedAt = time.Time{}
+	if err := s.savePersisted(off); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.engine = nil
+	s.caughtUp = false
+	s.wrongPasscode = false
+	s.passcode = ""
+	s.pendingNew = pendingCreate{}
+	s.householdsAt = time.Time{}
+	s.lastReason = ""
+	s.lastStatus = syncengine.StatusSnapshot{}
+	s.mu.Unlock()
+
+	calls := serverlink.Calls{Door: s.o.Tab}
+	var v2Out backendrpc.BlobSyncDeleteWorkspaceResponse
+	if err := calls.Invoke(ctx, who, backendrpc.MethodBlobSyncDelete, backendrpc.BlobSyncDeleteWorkspaceRequest{Workspace: wsID}, &v2Out); err != nil {
+		_ = s.savePersisted(prev)
+		return err
+	}
+	var v1Out backendrpc.DeleteWorkspaceResponse
+	if err := calls.Invoke(ctx, who, backendrpc.MethodSyncDeleteWorkspace, backendrpc.DeleteWorkspaceRequest{ID: wsID, DeviceID: prev.DeviceID}, &v1Out); err != nil {
+		if !rpcprotocol.IsCode(err, "Unimplemented") && !rpcprotocol.IsCode(err, "NotFound") {
+			s.notify(ctx, "sync.deleteServerCopy")
+			return fmt.Errorf("delete server household listing: %w", err)
+		}
+	}
+	s.notify(ctx, "sync.deleteServerCopy")
+	return nil
+}
+
+// flushUnsent saves any unsaved household changes and moves UnsentBook entries into eng's outbox.
+func (s *Sync) flushUnsent(ctx context.Context, eng *syncengine.Engine, scope conflictcheckpoint.Scope) error {
+	if !s.canEdit() {
+		return nil
+	}
+	if s.o.Save != nil {
+		if err := s.o.Save(ctx); err != nil {
+			return err
+		}
+	} else if err := s.captureFallbackIntoUnsent(scope); err != nil {
+		return err
+	}
+	return s.unsent.Move(eng, scope)
+}
+
+// runSyncOnceLocked flushes any unsaved local changes into UnsentBook (via Save or fallback),
+// moves UnsentBook into eng's outbox OUTSIDE opMu, and runs eng.SyncOnce. If a local edit
+// arrived concurrently during receive (ErrLocalWaiting), it retries cleanly.
+func (s *Sync) runSyncOnceLocked(ctx context.Context, eng *syncengine.Engine, scope conflictcheckpoint.Scope) error {
+	for range maxLocalWaitingRetry {
+		if err := s.flushUnsent(ctx, eng, scope); err != nil {
+			return err
+		}
+		err := eng.SyncOnce(ctx)
+		if errors.Is(err, syncengine.ErrLocalWaiting) {
+			continue
+		}
+		return err
+	}
+	return syncengine.ErrLocalWaiting
+}
+
+// captureFallbackIntoUnsent is used only when no Keeper/KeepUnsent is wired (e.g., standalone unit tests).
+// It runs at the start of a sync run, OUTSIDE Engine.opMu and NEVER inside Committed.
+func (s *Sync) captureFallbackIntoUnsent(scope conflictcheckpoint.Scope) error {
+	if s.o.App == nil || s.isSample() {
+		return nil
+	}
+	s.mu.Lock()
+	cur := s.fallbackCur
+	s.mu.Unlock()
+
+	nextCur, changes, err := s.o.App.Store().ChangesSince(cur)
+	whole := false
+	if errors.Is(err, store.ErrCaptureExpired) {
+		var cErr error
+		nextCur, cErr = s.o.App.Store().ChangeCursor()
+		if cErr != nil {
+			return cErr
+		}
+		whole = true
+	} else if err != nil {
+		return err
+	}
+	outbound := appstate.ChangesForOthers(changes)
+	if !whole && len(outbound) == 0 {
+		s.mu.Lock()
+		s.fallbackCur = nextCur
+		s.mu.Unlock()
+		return nil
+	}
+	values := map[string]string{}
+	key := unsentPrefix + scopeHash(scope)
+	release := s.unsent.Add(scope, outbound, whole, func(text string) {
+		values[key] = text
+	})
+	defer release()
+	if err := s.o.Drawer.Set(values); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.fallbackCur = nextCur
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *Sync) canEdit() bool {
+	return s.o.CanEdit == nil || s.o.CanEdit()
+}
+
+func (s *Sync) requireEdit() error {
+	if !s.canEdit() {
+		return kernel.ErrForbidden
+	}
+	return nil
+}
+
+func (s *Sync) stateKeyFor(bookID string) string {
+	return statePrefix + cmp.Or(strings.TrimSpace(bookID), defaultBookID)
+}
+
+func (s *Sync) activeBookIDStrict() (string, error) {
+	raw, err := s.o.Drawer.Get(booksKey)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(raw) == "" {
+		return defaultBookID, nil
+	}
+	var reg workspace.Registry
+	if err := json.Unmarshal([]byte(raw), &reg); err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(reg.ActiveID) == "" {
+		return defaultBookID, nil
+	}
+	return reg.ActiveID, nil
+}
+
+func (s *Sync) loadBookState(bookID string) (persistedState, bool) {
+	bookID = cmp.Or(strings.TrimSpace(bookID), defaultBookID)
+	raw, err := s.o.Drawer.Get(s.stateKeyFor(bookID))
+	if err != nil || strings.TrimSpace(raw) == "" {
+		return persistedState{}, false
+	}
+	var st persistedState
+	if json.Unmarshal([]byte(raw), &st) != nil {
+		return persistedState{}, false
+	}
+	if st.LocalBookID != "" && st.LocalBookID != bookID {
+		return persistedState{}, false
+	}
+	st.LocalBookID = bookID
+	return st, true
+}
+
+// syncBook ensures in-memory sync state matches the currently open local household.
+// A2: if reading the drawer fails (for example while locked), stateKnown stays false and
+// the error is returned so the state is never cached as "off" or "default".
+func (s *Sync) syncBook() error {
+	bookID, err := s.activeBookIDStrict()
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	if s.stateKnown && s.activeBook == bookID {
+		s.mu.Unlock()
+		return nil
+	}
+	s.mu.Unlock()
+
+	raw, err := s.o.Drawer.Get(s.stateKeyFor(bookID))
+	if err != nil {
+		return err
+	}
+	st := persistedState{LocalBookID: bookID}
+	if strings.TrimSpace(raw) != "" {
+		var parsed persistedState
+		if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
+			return fmt.Errorf("websync: read sync state: %w", err)
+		}
+		if parsed.LocalBookID == "" || parsed.LocalBookID == bookID {
+			parsed.LocalBookID = bookID
+			st = parsed
+		}
+	}
+
+	s.mu.Lock()
+	switched := s.activeBook != bookID || !s.stateKnown
+	s.activeBook = bookID
+	s.stateKnown = true
+	s.persisted = st
+	if switched {
+		s.engine = nil
+		s.engineBook = ""
+		s.caughtUp = false
+		s.wrongPasscode = false
+		s.lastReason = ""
+		s.lastStatus = syncengine.StatusSnapshot{}
+	}
+	s.mu.Unlock()
+
+	if switched && s.o.Save == nil && s.o.App != nil {
+		if cur, cErr := s.o.App.Store().ChangeCursor(); cErr == nil {
+			s.mu.Lock()
+			s.fallbackCur = cur
+			s.mu.Unlock()
+		}
+	}
+	return nil
+}
+
+func (s *Sync) savePersisted(next persistedState) error {
+	s.mu.Lock()
+	bookID := s.activeBook
+	s.mu.Unlock()
+	if bookID == "" {
+		var err error
+		bookID, err = s.activeBookIDStrict()
+		if err != nil {
+			return err
+		}
+	}
+	next.LocalBookID = bookID
+	raw, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	if err := s.o.Drawer.Set(map[string]string{s.stateKeyFor(bookID): string(raw)}); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.activeBook = bookID
+	s.stateKnown = true
+	s.persisted = next
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *Sync) restorePersisted(prev persistedState) {
+	s.mu.Lock()
+	s.persisted = prev
+	s.engine = nil
+	s.engineBook = ""
+	s.mu.Unlock()
+}
+
+func (s *Sync) deviceID() string {
+	if strings.TrimSpace(s.o.DeviceID) != "" {
+		return s.o.DeviceID
+	}
+	s.mu.Lock()
+	if s.persisted.DeviceID == "" {
+		s.persisted.DeviceID = s.o.NewID()
+	}
+	got := s.persisted.DeviceID
+	s.mu.Unlock()
+	return got
+}
+
+// identityMismatch reports whether the currently signed-in server or account differs from
+// the server and account saved for the active synced household.
+func (s *Sync) identityMismatch(st persistedState, tabState connection.State) bool {
+	if !st.Enabled || st.WorkspaceID == "" {
+		return false
+	}
+	if tabState.Kind == connection.NoServer || tabState.Kind == connection.SignedOut || tabState.Kind == "" {
+		return false
+	}
+	if st.AccountID != "" && tabState.Account.ID != "" && st.AccountID != tabState.Account.ID {
+		return true
+	}
+	if st.Server.ID != "" && tabState.Server.ID != "" && st.Server.ID != tabState.Server.ID {
+		return true
+	}
+	if st.Server.Address != "" && tabState.Server.Address != "" && !sameServer(st.Server, tabState.Server) {
+		return true
+	}
+	return false
+}
+
+// matchingScope returns the sync scope for the open household, refusing if the signed-in
+// server or account does not match the saved sync target.
+func (s *Sync) matchingScope() (conflictcheckpoint.Scope, error) {
+	s.mu.Lock()
+	known := s.stateKnown
+	st := s.persisted
+	s.mu.Unlock()
+	if !known {
+		return conflictcheckpoint.Scope{}, invalid("", settings.ProblemNoServer)
+	}
+	tabState := s.o.Tab.Now()
+	if s.identityMismatch(st, tabState) {
+		return conflictcheckpoint.Scope{}, kernel.ErrConflict
+	}
+	scope := conflictcheckpoint.Scope{
+		ServerID:    st.Server.ID,
+		AccountID:   st.AccountID,
+		WorkspaceID: st.WorkspaceID,
+	}
+	if scope.Validate() != nil {
+		return conflictcheckpoint.Scope{}, invalid("", settings.ProblemNoServer)
+	}
+	return scope, nil
+}
+
+func (s *Sync) hasUsablePasscode() bool {
+	if s.lockLocked() {
+		return false
+	}
+	s.mu.Lock()
+	code := s.passcode
+	s.mu.Unlock()
+	if code != "" {
+		return true
+	}
+	if lc, ok := s.o.Lock.(LockCloser); ok && lc.HasPasscode() {
+		return true
+	}
+	return false
+}
+
+func (s *Sync) afterSyncRun(eng *syncengine.Engine) {
+	snap := eng.Status()
+	synced := snap.Phase == syncstate.PhaseSynced
+	s.mu.Lock()
+	s.lastStatus = snap
+	if synced {
+		s.caughtUp = true
+		s.wrongPasscode = false
+		s.lastReason = ""
+		if !snap.LastSyncedAt.IsZero() {
+			s.persisted.LastSyncedAt = snap.LastSyncedAt
+		}
+	} else {
+		s.caughtUp = false
+	}
+	s.mu.Unlock()
+	if synced && s.o.OnSynced != nil {
+		s.o.OnSynced()
+	}
+}
+
+func (s *Sync) canAutoSync() bool {
+	if err := s.syncBook(); err != nil {
+		return false
+	}
+	s.mu.Lock()
+	known := s.stateKnown
+	st := s.persisted
+	offline := s.offline
+	closed := s.closed
+	s.mu.Unlock()
+	if closed || offline || !known || !s.o.AllowUpload || !st.Enabled || st.WorkspaceID == "" {
+		return false
+	}
+	if s.isSample() || !s.hasUsablePasscode() {
+		return false
+	}
+	tabState := s.o.Tab.Now()
+	if tabState.Kind != connection.SignedIn || s.identityMismatch(st, tabState) {
+		return false
+	}
+	return true
+}
+
+// scheduleSync schedules a background sync run after delay.
+// C2: a sooner request supersedes a later pending run (e.g., online or a new edit after backoff).
+func (s *Sync) scheduleSync(delay time.Duration) {
+	now := s.o.Now()
+	target := now.Add(delay)
+
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
+	if s.scheduled && !target.Before(s.scheduledAt) {
+		s.mu.Unlock()
+		return
+	}
+	oldStop := s.stopTimer
+	s.schedGen++
+	gen := s.schedGen
+	s.scheduled = true
+	s.scheduledAt = target
+	s.stopTimer = nil
+	s.mu.Unlock()
+
+	if oldStop != nil {
+		oldStop()
+	}
+
+	fire := func() {
+		s.mu.Lock()
+		if s.closed || s.schedGen != gen {
+			s.mu.Unlock()
+			return
+		}
+		s.scheduled = false
+		s.stopTimer = nil
+		s.mu.Unlock()
+		s.backgroundSync(context.Background())
+	}
+
+	if s.o.After != nil {
+		s.o.After(delay, fire)
+		return
+	}
+	timer := time.AfterFunc(delay, fire)
+	s.mu.Lock()
+	if s.schedGen == gen && !s.closed {
+		s.stopTimer = func() { timer.Stop() }
+	} else {
+		timer.Stop()
+	}
+	s.mu.Unlock()
+}
+
+// ensurePolling keeps a periodic background sync check running while the app stays open (C1).
+func (s *Sync) ensurePolling() {
+	if s.o.PollInterval <= 0 {
+		return
+	}
+	s.mu.Lock()
+	if s.closed || s.polling {
+		s.mu.Unlock()
+		return
+	}
+	s.polling = true
+	s.mu.Unlock()
+	s.planPoll()
+}
+
+func (s *Sync) planPoll() {
+	s.mu.Lock()
+	if s.closed || !s.polling {
+		s.mu.Unlock()
+		return
+	}
+	interval := s.o.PollInterval
+	s.mu.Unlock()
+
+	tick := func() {
+		s.mu.Lock()
+		closed := s.closed || !s.polling
+		s.stopPoll = nil
+		s.mu.Unlock()
+		if closed {
+			return
+		}
+		if s.canAutoSync() {
+			s.backgroundSync(context.Background())
+		}
+		s.planPoll()
+	}
+
+	if s.o.After != nil {
+		// Do not flood custom test schedulers unless polling is explicitly enabled with a real timer.
+		return
+	}
+	timer := time.AfterFunc(interval, tick)
+	s.mu.Lock()
+	if !s.closed && s.polling {
+		s.stopPoll = func() { timer.Stop() }
+	} else {
+		timer.Stop()
+	}
+	s.mu.Unlock()
+}
+
+func (s *Sync) scheduleRetryIfNeeded(eng *syncengine.Engine) {
+	if eng == nil {
+		return
+	}
+	snap := eng.Status()
+	if snap.Phase != syncstate.PhaseError && snap.Phase != syncstate.PhaseOffline && snap.Phase != syncstate.PhaseSyncing {
+		return
+	}
+	if delay := eng.NextRetryDelay(); delay > 0 {
+		s.scheduleSync(delay)
+	}
+}
+
+func (s *Sync) backgroundSync(ctx context.Context) {
+	s.turn.Lock()
+	defer s.turn.Unlock()
+	if !s.canAutoSync() {
+		return
+	}
+	scope, err := s.matchingScope()
+	if err != nil {
+		return
+	}
+	if c, err := (drawerStore{drawer: s.o.Drawer}).LoadConflict(scope); err == nil && c != nil {
+		return
+	}
+	eng, scope, err := s.ensureEngine()
+	if err != nil {
+		return
+	}
+	if err := s.runSyncOnceLocked(ctx, eng, scope); err != nil {
+		_ = s.classifySyncError(err)
+		s.scheduleRetryIfNeeded(eng)
+		return
+	}
+	s.afterSyncRun(eng)
+	s.notify(ctx, "sync.auto")
+}
+
+func (s *Sync) lockOn(ctx context.Context) bool {
+	if s.o.Lock == nil {
+		return false
+	}
+	st, err := s.o.Lock.LockStatus(ctx)
+	return err == nil && st.On
+}
+
+func (s *Sync) lockLocked() bool {
+	return s.o.Lock != nil && s.o.Lock.Locked()
+}
+
+func (s *Sync) isSample() bool {
+	if s.o.App == nil {
+		return false
+	}
+	val, ok := s.o.App.GetKV(sampleKey)
+	return ok && val == "1"
+}
+
+// isBareHousehold uses device.IsBare across all dataset tables (A9).
+func (s *Sync) isBareHousehold() bool {
+	if s.o.App == nil {
+		return true
+	}
+	ds, err := s.o.App.Store().Snapshot()
+	if err != nil {
+		return false
+	}
+	return device.IsBare(ds)
+}
+
+func (s *Sync) activeHouseholdName() string {
+	name, err := s.activeHouseholdNameStrict()
+	if err != nil {
+		return "Household"
+	}
+	return name
+}
+
+func (s *Sync) activeHouseholdNameStrict() (string, error) {
+	raw, err := s.o.Drawer.Get(booksKey)
+	if err != nil {
+		return "", fmt.Errorf("read household list: %w", err)
+	}
+	if strings.TrimSpace(raw) == "" {
+		// Single-household devices have not written cashflux:workspaces yet; device.Device defaults to "Household".
+		return "Household", nil
+	}
+	var reg workspace.Registry
+	if err := json.Unmarshal([]byte(raw), &reg); err != nil {
+		return "", fmt.Errorf("parse household list: %w", err)
+	}
+	active, ok := reg.Active()
+	if !ok || strings.TrimSpace(active.Name) == "" {
+		return "", errors.New("websync: active household name is unavailable")
+	}
+	return active.Name, nil
+}
+
+func (s *Sync) openAmounts() settings.Amounts {
+	if s.o.App == nil {
+		return settings.Amounts{}
+	}
+	ds, err := s.o.App.Store().Snapshot()
+	if err != nil {
+		return settings.Amounts{}
+	}
+	return settings.Amounts{
+		Accounts:     len(ds.Accounts),
+		Transactions: len(ds.Transactions),
+		Budgets:      len(ds.Budgets),
+		Goals:        len(ds.Goals),
+		Files:        len(ds.Artifacts),
+	}
+}
+
+func (s *Sync) listServerHouseholds(ctx context.Context) ([]settings.ServerHousehold, error) {
+	who := s.o.Tab.Who()
+	if who == (connection.Who{}) {
+		return nil, invalid("", settings.ProblemNoServer)
+	}
+	var resp backendrpc.ListWorkspacesResponse
+	calls := serverlink.Calls{Door: s.o.Tab}
+	if err := calls.Invoke(ctx, who, backendrpc.MethodSyncListWorkspaces, backendrpc.ListWorkspacesRequest{}, &resp); err != nil {
+		return nil, err
+	}
+	out := make([]settings.ServerHousehold, 0, len(resp.Workspaces))
+	for _, ws := range resp.Workspaces {
+		if ws.Deleted {
+			continue
+		}
+		out = append(out, settings.ServerHousehold{ID: ws.ID, Name: cmp.Or(strings.TrimSpace(ws.Name), ws.ID)})
+	}
+	return out, nil
+}
+
+func (s *Sync) notify(ctx context.Context, command string) {
+	receipt := kernel.Receipt{Command: command}
+	for _, obs := range s.o.Observers {
+		if obs != nil {
+			obs.Committed(ctx, receipt)
+		}
+	}
+}
+
+func (s *Sync) classifySyncError(err error) error {
+	if err == nil {
+		return nil
+	}
+	switch {
+	case errors.Is(err, syncengine.ErrWrongPasscode):
+		s.mu.Lock()
+		s.wrongPasscode = true
+		s.mu.Unlock()
+		return invalid("passcode", settings.ProblemPasscode)
+	case errors.Is(err, syncengine.ErrDatasetLocked):
+		return invalid("passcode", settings.ProblemPasscode)
+	case errors.Is(err, syncengine.ErrDataProtectionRequired):
+		return invalid("", settings.ProblemNoLock)
+	case errors.Is(err, syncengine.ErrConflictCopyOutdated), errors.Is(err, syncengine.ErrNoActiveConflict):
+		return kernel.ErrConflict
+	default:
+		s.mu.Lock()
+		if errors.Is(err, syncengine.ErrNewerApp) {
+			s.lastReason = settings.ProblemNewer
+		}
+		s.mu.Unlock()
+		return err
+	}
+}
+
+func mapPhase(phase syncstate.SyncPhase) settings.SyncState {
+	switch phase {
+	case syncstate.PhaseLocal, syncstate.PhaseSynced:
+		return settings.SyncDone
+	case "", syncstate.PhaseSyncing:
+		return settings.SyncRunning
+	case syncstate.PhaseOffline:
+		return settings.SyncOffline
+	case syncstate.PhaseConflict:
+		return settings.SyncConflict
+	case syncstate.PhaseLocked, syncstate.PhaseNeedsDataProtection:
+		return settings.SyncLocked
+	case syncstate.PhaseLockedDifferentPasscode:
+		return settings.SyncOtherCode
+	case syncstate.PhaseRebind:
+		return settings.SyncOther
+	case syncstate.PhaseIdentityUnknown:
+		return settings.SyncSignedOut
+	case syncstate.PhaseSampleData:
+		return settings.SyncSample
+	default:
+		return settings.SyncFailed
+	}
+}
+
+func sameServer(a, b connection.Server) bool {
+	if a.ID != "" && b.ID != "" {
+		return a.ID == b.ID
+	}
+	return strings.EqualFold(strings.TrimRight(strings.TrimSpace(a.Address), "/"), strings.TrimRight(strings.TrimSpace(b.Address), "/"))
+}
+
+func validServerAddress(address string) bool {
+	u, err := url.Parse(address)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	if u.Scheme == "https" {
+		return true
+	}
+	if u.Scheme == "http" {
+		host := strings.ToLower(u.Hostname())
+		return host == "localhost" || host == "127.0.0.1" || host == "::1"
+	}
+	return false
+}
+
+func displayServer(address string) string {
+	address = strings.TrimRight(strings.TrimSpace(address), "/")
+	address = strings.TrimPrefix(address, "https://")
+	return address
+}
+
+func sameName(a, b string) bool {
+	a, b = strings.Join(strings.Fields(a), " "), strings.Join(strings.Fields(b), " ")
+	return a != "" && strings.EqualFold(a, b)
+}
+
+func invalid(field, code string, args ...any) error {
+	var problems kernel.Problems
+	problems.Add(field, code, args...)
+	return problems.Err()
+}
+
+func mapConnectionError(err error, defaultField string) error {
+	var inv *kernel.InvalidError
+	if !errors.As(err, &inv) || len(inv.Problems) == 0 {
+		return err
+	}
+	p := inv.Problems[0]
+	field := cmp.Or(p.Field, defaultField)
+	switch p.Code {
+	case connection.ProblemAddress, connection.ProblemPlain:
+		return invalid("address", settings.ProblemAddress)
+	case connection.ProblemUnreachable:
+		return invalid(field, settings.ProblemUnreachable)
+	case connection.ProblemNotServer, connection.ProblemOtherServer:
+		return invalid(field, settings.ProblemNotServer)
+	case connection.ProblemRefused:
+		return invalid("password", settings.ProblemSignIn)
+	case connection.ProblemTaken:
+		return invalid("name", settings.ProblemTaken)
+	case connection.ProblemPassword:
+		return invalid("password", settings.ProblemPassword)
+	case connection.ProblemName:
+		return invalid("name", settings.ProblemSignIn)
+	default:
+		return err
+	}
+}
+
+func mapPasswordError(err error) error {
+	var inv *kernel.InvalidError
+	if !errors.As(err, &inv) || len(inv.Problems) == 0 {
+		return err
+	}
+	switch inv.Problems[0].Code {
+	case connection.ProblemRefused:
+		return invalid("old", settings.ProblemSignIn)
+	case connection.ProblemPassword:
+		return invalid("new", settings.ProblemPassword)
+	case connection.ProblemTaken:
+		return invalid("name", settings.ProblemTaken)
+	default:
+		return err
+	}
+}
+
+// memDrawer is a fallback in-memory Drawer when Options.Drawer is nil.
+type memDrawer struct {
+	mu     sync.Mutex
+	values map[string]string
+}
+
+func (m *memDrawer) Get(name string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.values[name], nil
+}
+
+func (m *memDrawer) Set(values map[string]string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k, v := range values {
+		if v == "" {
+			delete(m.values, k)
+		} else {
+			m.values[k] = v
+		}
+	}
+	return nil
+}

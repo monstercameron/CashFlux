@@ -99,6 +99,27 @@ func (l *Lock) reloadOnce() {
 	l.o.Reload()
 }
 
+// Verify checks passcode against the device lock while the app is open.
+func (l *Lock) Verify(ctx context.Context, passcode string) error {
+	l.turn.Lock()
+	defer l.turn.Unlock()
+	c, err := l.config()
+	if err != nil {
+		return err
+	}
+	if !l.on(c) && !l.paused(c) {
+		return invalid("passcode", settings.ProblemNoLock)
+	}
+	return l.verify(ctx, c, passcode, "passcode")
+}
+
+// HasPasscode reports whether this unlocked session currently holds the passcode in memory.
+func (l *Lock) HasPasscode() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return !l.locked && l.passcode != ""
+}
+
 // Locked reports whether CashFlux asks for the passcode.
 func (l *Lock) Locked() bool {
 	l.mu.Lock()
@@ -144,6 +165,17 @@ func (l *Lock) Open(closed []byte) ([]byte, error) {
 		return nil, keep.ErrPasscode
 	}
 	return l.o.Cipher.Open(closed, passcode)
+}
+
+// Close encrypts plain with the passcode that opened CashFlux.
+func (l *Lock) Close(plain []byte) ([]byte, error) {
+	l.mu.Lock()
+	passcode, locked := l.passcode, l.locked
+	l.mu.Unlock()
+	if locked || passcode == "" {
+		return nil, keep.ErrPasscode
+	}
+	return l.o.Cipher.Close(plain, passcode)
 }
 
 // Unlock implements settings.Gate.
