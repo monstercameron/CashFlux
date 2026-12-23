@@ -109,24 +109,8 @@ func CanEdit() bool { return appstate.Default != nil && appstate.Default.CanEdit
 
 // MayReplace returns why the person using the app may not put the household after in the place of
 // before, if so. It goes by what they may do in that household, which need not be the open one.
-// When either cannot be read, that is not a reason.
 func MayReplace(before, after []byte) error {
-	here, err := store.Import(before)
-	if err != nil {
-		return nil
-	}
-	next, err := store.Import(after)
-	if err != nil {
-		return nil
-	}
-	role := RoleIn(here.Members)
-	switch {
-	case !memberrole.CanEditEntities(role):
-		return appstate.ErrReadOnly
-	case !memberrole.MayReplace(role, here.Members, next.Members):
-		return appstate.ErrMembersChange
-	}
-	return nil
+	return appstate.MayReplace(before, after, RoleIn)
 }
 
 // MayReplay returns why the person using the app may not undo or redo these changes, if so.
