@@ -131,7 +131,7 @@ func testBackendConnection(endpoint string, onDone func(backendauth.Discovery), 
 		}
 		// Discovery is public. Never attach an account token to a user-entered
 		// address, and do not let an unresponsive host hold setup indefinitely.
-		resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+		resp, err := serverClient(10 * time.Second).Do(req)
 		if err != nil {
 			onError("Couldn't reach a backend at " + endpoint + ". Check the server is running and the URL is its base address (e.g. http://127.0.0.1:8095) with no extra path." + originMismatchHint(endpoint))
 			return
@@ -283,6 +283,7 @@ func signOutBackendOAuth(endpoint, token, csrf string, onDone func(error)) {
 	headers.Call("set", "X-CashFlux-CSRF", csrf)
 	opts := js.Global().Get("Object").New()
 	opts.Set("method", "POST")
+	opts.Set("redirect", "error")
 	opts.Set("credentials", "include")
 	opts.Set("headers", headers)
 	go func() {
@@ -384,7 +385,7 @@ func createBillingSession(endpoint, token, path string, body map[string]string, 
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Content-Type", "application/json")
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := serverClient(0).Do(req)
 		if err != nil {
 			onError("Couldn't reach the backend server.")
 			return
