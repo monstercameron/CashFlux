@@ -34,7 +34,7 @@ func answer(o goals.Opening) []design.Sentence {
 	parts := []design.Part{
 		design.Figure("amount", design.AmountText(o.Amount.Amount), tones[o.Case]), design.Word("target", design.AmountText(o.Target.Amount)),
 		design.Word("free", design.AmountText(o.Free)), design.Word("balance", design.AmountText(o.Balance)),
-		design.Word("member", o.Member), design.Word("account", o.Account), missing,
+		design.Word("spendable", design.AmountText(o.Spendable)), design.Word("member", o.Member), design.Word("account", o.Account), missing,
 	}
 	if o.Case == goals.OtherKinds {
 		return []design.Sentence{{Key: key, Count: o.Count, Plural: true, Parts: []design.Part{count("done", o.Done)}}}

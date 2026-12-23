@@ -59,14 +59,14 @@ var pageCopy = i18n.Catalog{Messages: map[string]string{
 
 var answerCopy = i18n.Catalog{
 	Messages: map[string]string{
-		"web.goals.answer.open":           "Set aside {amount} this month. Your accounts have {free} free for it.",
-		"web.goals.answer.open.member":    "Set aside {amount} this month for {member}'s goals. Your accounts have {free} free.",
-		"web.goals.answer.partly":         "Set aside {amount} more this month. Your accounts have {free} free for it.",
-		"web.goals.answer.partly.member":  "Set aside {amount} more this month for {member}'s goals. Your accounts have {free} free.",
+		"web.goals.answer.open":           "Set aside {amount} this month. After all goals, you can spend {spendable}.",
+		"web.goals.answer.open.member":    "Set aside {amount} this month for {member}'s goals. After all goals, you can spend {spendable}.",
+		"web.goals.answer.partly":         "Set aside {amount} more this month. After all goals, you can spend {spendable}.",
+		"web.goals.answer.partly.member":  "Set aside {amount} more this month for {member}'s goals. After all goals, you can spend {spendable}.",
 		"web.goals.answer.done":           "Your goals have what they need this month. You have set aside {amount}.",
 		"web.goals.answer.done.member":    "{member}'s goals have what they need this month, with {amount} set aside.",
-		"web.goals.answer.lacking":        "Your goals need {amount} more this month than the {free} your accounts have free.",
-		"web.goals.answer.lacking.member": "{member}'s goals need {amount} more this month than the {free} your accounts have free.",
+		"web.goals.answer.lacking":        "Your goals need {amount} more this month than the {free} that is left after bills.",
+		"web.goals.answer.lacking.member": "{member}'s goals need {amount} more this month than the {free} that is left after bills.",
 		"web.goals.answer.noPlan":         "You have set aside {amount} of the {target} your goals need.",
 		"web.goals.answer.noPlan.member":  "{member} has set aside {amount} of {target}.",
 		"web.goals.answer.paused":         "All your goals are paused.",

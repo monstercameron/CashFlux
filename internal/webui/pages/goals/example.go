@@ -262,6 +262,7 @@ func (e *example) opening(shown []*exampleGoal, view goals.View) *goals.Opening 
 		out.Free.Amount += inBase
 	}
 	out.Free.Currency = "USD"
+	out.Spendable = *usd(max(0, out.Free.Amount-e.asked()))
 	var since int64
 	for _, g := range shown {
 		_, open := e.part(g)
@@ -282,6 +283,19 @@ func (e *example) opening(shown []*exampleGoal, view goals.View) *goals.Opening 
 		out.Case = goals.Partly
 	}
 	return out
+}
+
+// asked is what the goals of everybody still ask for this month.
+func (e *example) asked() int64 {
+	var sum int64
+	for _, g := range e.goals {
+		if standing := e.standing(g); standing != goals.Paused && standing != goals.Finished {
+			_, open := e.part(g)
+			inBase, _ := convert(open, g.Currency, "USD")
+			sum += inBase
+		}
+	}
+	return sum
 }
 
 func (e *example) concerns(shown []*exampleGoal) []goals.Concern {

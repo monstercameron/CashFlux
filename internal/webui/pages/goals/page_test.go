@@ -21,14 +21,14 @@ func TestAnswer(t *testing.T) {
 		opening goals.Opening
 		want    string
 	}{
-		"open":            {goals.Opening{Case: goals.Open, Amount: total(650_00), Free: usd(900_00)}, "Set aside $650 this month. Your accounts have $900 free for it."},
-		"open, member":    {goals.Opening{Case: goals.Open, Amount: total(650_00), Free: usd(900_00), Member: "Maya"}, "Set aside $650 this month for Maya's goals. Your accounts have $900 free."},
-		"partly":          {goals.Opening{Case: goals.Partly, Amount: total(150_00), Free: usd(900_00)}, "Set aside $150 more this month. Your accounts have $900 free for it."},
-		"partly, member":  {goals.Opening{Case: goals.Partly, Amount: total(150_00), Free: usd(900_00), Member: "Maya"}, "Set aside $150 more this month for Maya's goals. Your accounts have $900 free."},
+		"open":            {goals.Opening{Case: goals.Open, Amount: total(650_00), Free: usd(900_00), Spendable: usd(250_00)}, "Set aside $650 this month. After all goals, you can spend $250."},
+		"open, member":    {goals.Opening{Case: goals.Open, Amount: total(650_00), Free: usd(900_00), Spendable: usd(250_00), Member: "Maya"}, "Set aside $650 this month for Maya's goals. After all goals, you can spend $250."},
+		"partly":          {goals.Opening{Case: goals.Partly, Amount: total(150_00), Free: usd(900_00), Spendable: usd(250_00)}, "Set aside $150 more this month. After all goals, you can spend $250."},
+		"partly, member":  {goals.Opening{Case: goals.Partly, Amount: total(150_00), Free: usd(900_00), Spendable: usd(250_00), Member: "Maya"}, "Set aside $150 more this month for Maya's goals. After all goals, you can spend $250."},
 		"done":            {goals.Opening{Case: goals.Done, Amount: total(650_00)}, "Your goals have what they need this month. You have set aside $650."},
 		"done, member":    {goals.Opening{Case: goals.Done, Amount: total(650_00), Member: "Maya"}, "Maya's goals have what they need this month, with $650 set aside."},
-		"lacking":         {goals.Opening{Case: goals.Lacking, Amount: total(80_00), Free: usd(20_00)}, "Your goals need $80 more this month than the $20 your accounts have free."},
-		"lacking, member": {goals.Opening{Case: goals.Lacking, Amount: total(80_00), Free: usd(20_00), Member: "Sam"}, "Sam's goals need $80 more this month than the $20 your accounts have free."},
+		"lacking":         {goals.Opening{Case: goals.Lacking, Amount: total(80_00), Free: usd(20_00)}, "Your goals need $80 more this month than the $20 that is left after bills."},
+		"lacking, member": {goals.Opening{Case: goals.Lacking, Amount: total(80_00), Free: usd(20_00), Member: "Sam"}, "Sam's goals need $80 more this month than the $20 that is left after bills."},
 		"no plan":         {goals.Opening{Case: goals.NoPlan, Amount: total(80_00), Target: total(900_00)}, "You have set aside $80 of the $900 your goals need."},
 		"no plan, member": {goals.Opening{Case: goals.NoPlan, Amount: total(80_00), Target: total(900_00), Member: "Sam"}, "Sam has set aside $80 of $900."},
 		"paused":          {goals.Opening{Case: goals.AllPaused}, "All your goals are paused."},
