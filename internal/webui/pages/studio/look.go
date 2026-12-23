@@ -20,6 +20,7 @@ const (
 	figureKey = "figure"
 	placeKey  = "on"
 	kindKey   = "kind"
+	asKey     = "as"
 )
 
 // The views. The first one is not in the address.
@@ -40,6 +41,8 @@ type address struct {
 	// search and kind are what the tiles or the figures were looked through for, so that it is still
 	// there when a drawer closes.
 	search, kind string
+	// as is "steps" to change a figure, a list or a chart step by step.
+	as string
 }
 
 func at(rc *router.Context) rx.Getter[address] {
@@ -47,7 +50,7 @@ func at(rc *router.Context) rx.Getter[address] {
 }
 
 func read(word func(string) string) address {
-	out := address{view: word(viewKey), open: word(design.OpenKey), edit: word(editKey), from: word(fromKey), figure: word(figureKey), place: word(placeKey), search: word(design.SearchKey), kind: word(kindKey)}
+	out := address{view: word(viewKey), open: word(design.OpenKey), edit: word(editKey), from: word(fromKey), figure: word(figureKey), place: word(placeKey), search: word(design.SearchKey), kind: word(kindKey), as: word(asKey)}
 	if out.view == "" {
 		out.view = tilesView
 	}
@@ -69,7 +72,7 @@ func (a address) drawer() string {
 func (a address) words() url.Values {
 	out := url.Values{}
 	for word, value := range map[string]string{
-		viewKey: a.view, design.OpenKey: a.open, editKey: a.edit, fromKey: a.from, figureKey: a.figure, placeKey: a.place, design.SearchKey: a.search, kindKey: a.kind,
+		viewKey: a.view, design.OpenKey: a.open, editKey: a.edit, fromKey: a.from, figureKey: a.figure, placeKey: a.place, design.SearchKey: a.search, kindKey: a.kind, asKey: a.as,
 	} {
 		if value != "" && (word != viewKey || value != tilesView) {
 			out.Set(word, value)

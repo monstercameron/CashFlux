@@ -187,8 +187,8 @@ func troubleShort(ctx context.Context, trouble studio.Trouble) string {
 	return problemText(ctx, trouble.Problem)
 }
 
-// kinds are what a tile can start as. Steps are made from a tile that is there.
-var kinds = []studio.Kind{studio.Figure, studio.Records, studio.Chart, studio.Note, studio.Picture, studio.Table}
+// kinds are what a tile can start as.
+var kinds = []studio.Kind{studio.Figure, studio.Records, studio.Chart, studio.Note, studio.Picture, studio.Table, studio.Steps}
 
 // starts is what a new tile can begin with: something ready, or a kind.
 func (p *page) starts(ctx context.Context, asked address) h.Node {

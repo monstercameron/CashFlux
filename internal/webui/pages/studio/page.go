@@ -3,7 +3,7 @@
 // Package studio is the page where a household makes what CashFlux does not have by itself: tiles,
 // figures and pages. page.go holds the page, look.go what its address asks for, answer.go what it
 // says first, samples.go the finished tiles to start from, tiles.go and wall.go the household's
-// own, maker.go and fields.go the form of a tile, counts.go what a tile counts and leaves out,
+// own, maker.go, fields.go, recordfields.go and stepfields.go the form of a tile, counts.go what a tile counts and leaves out,
 // figures.go and figureform.go the figures, pagelist.go the pages, tile.go, evidence.go, chart.go and
 // values.go how a tile is drawn, here and on every board, and the copy files the wording.
 package studio
@@ -50,12 +50,14 @@ type page struct {
 	phone rx.Getter[bool]
 	// looked is what the tiles were looked through for last. Whoever closes a tile is back there.
 	looked *rx.Signal[address]
+	// worked is what came out of each step of the tile that is being made.
+	worked *rx.Signal[[]studio.StepShown]
 }
 
 // Page returns the page on the areas.
 func Page(areas Areas) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &page{Areas: areas, rc: rc, at: at(rc), do: design.NewCommand(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD), looked: rx.New(address{view: tilesView})}
+		p := &page{Areas: areas, rc: rc, at: at(rc), do: design.NewCommand(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD), looked: rx.New(address{view: tilesView}), worked: rx.NewEqual([]studio.StepShown(nil), nil)}
 		p.tiles = design.Read(ctx, areas.Made.Page)
 		p.figures = design.ReadBy(ctx, rx.At(rc.Query, design.SearchKey), areas.Made.Figures)
 		if areas.Pages != nil {

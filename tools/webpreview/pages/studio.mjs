@@ -197,6 +197,7 @@ const views = [
   { name: "new-page", address: "/studio?view=pages&open=new", says: ["Sentence at the top"] },
   { name: "on-a-page", address: "/p/side-hustle", says: ["Side hustle", "Savings rate", "Open reports"] },
   { name: "maker", address: "/studio?edit=new&from=daily", says: ["Save tile", "Show it on"] },
+  { name: "steps", address: "/studio?edit=new&from=largest&as=steps", says: ["Step 1", "Step 2", "They run from top to bottom", "Add step"] },
 ];
 for (const [width, height] of [[360, 740], [768, 1024], [1280, 900]]) {
   for (const scheme of ["light", "dark"]) parts.push(async () => {
@@ -270,6 +271,17 @@ for (const [name, width, height] of [["touch", 360, 740], ["mouse", 1280, 900]])
     if (!(await main(page)).includes("Money for each day")) return "the new tile is not in the list";
     await undo(page);
     await until("the number of tiles after Undo", () => tiles(page), before);
+  });
+  await step(page, `${name}: each step of a tile says what comes out of it`, async () => {
+    await go(page, "/studio?edit=new&from=steps");
+    await page.getByText(/^Gives [\d,]+ rows?\.$/).first().waitFor();
+    await press(page, page.getByRole("button", { name: "Add step" }));
+    await page.getByText("Step 3", { exact: true }).first().waitFor();
+    await settled(page);
+    if (!(await main(page)).includes("Choose one from the list.")) return "the new step does not say what it still needs";
+    await tall(page, `more-steps-${width}`);
+    await press(page, page.getByRole("button", { name: "Undo", exact: true }).first());
+    await until("how many steps there are", () => page.getByText("Step 3", { exact: true }).count(), 0);
   });
   await step(page, `${name}: typing in the search of figures`, async () => {
     await go(page, "/studio?view=figures");

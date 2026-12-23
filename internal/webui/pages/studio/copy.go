@@ -13,7 +13,7 @@ var Copy = i18n.Catalog{Messages: messages(), Plurals: plurals}
 
 func messages() map[string]string {
 	out := maps.Clone(pageCopy)
-	for _, part := range []map[string]string{tileCopy, makerCopy, countCopy, figureCopy, pagesCopy} {
+	for _, part := range []map[string]string{tileCopy, makerCopy, stepCopy, countCopy, figureCopy, pagesCopy} {
 		maps.Copy(out, part)
 	}
 	return out
@@ -33,6 +33,8 @@ var plurals = map[string]i18n.PluralForms{
 	"web.studio.tile.more":      {One: "{count} more is not shown.", Other: "{count} more are not shown."},
 	"web.studio.tile.missing":   {One: "Without {currencies}, which has no exchange rate.", Other: "Without {currencies}, which have no exchange rate."},
 	"web.studio.tile.rate":      {One: "{currencies} has no exchange rate.", Other: "{currencies} have no exchange rate."},
+	"web.studio.step.rows":      {One: "Gives {count} row.", Other: "Gives {count} rows."},
+	"web.studio.step.groups":    {One: "Gives {count} group.", Other: "Gives {count} groups."},
 	"web.studio.figure.uses":    {One: "Used in {count} place", Other: "Used in {count} places"},
 }
 
@@ -128,6 +130,7 @@ var tileCopy = map[string]string{
 	"web.studio.kind.note.text":    "Your own words, with figures in them",
 	"web.studio.kind.picture.text": "An image from your files",
 	"web.studio.kind.table.text":   "The first rows of a file",
+	"web.studio.kind.steps.text":   "Take records, keep some, add them up and show the result",
 
 	"web.studio.percent": "{number}%",
 	"web.studio.yes":     "Yes",
@@ -202,6 +205,7 @@ var makerCopy = map[string]string{
 	"web.studio.field.category":    "Category",
 	"web.studio.field.tag":         "Tag",
 	"web.studio.field.member":      "Person",
+	"web.studio.field.order":       "What comes first",
 	"web.studio.field.rows":        "How many",
 	"web.studio.field.over":        "What to show",
 	"web.studio.field.months":      "Time shown",
@@ -222,7 +226,9 @@ var makerCopy = map[string]string{
 	"web.studio.width.half":  "Half",
 	"web.studio.width.full":  "Full",
 	"web.studio.rows":        "{count} rows",
+	"web.studio.rows.one":    "1 row",
 	"web.studio.months":      "{count} months",
+	"web.studio.months.one":  "1 month",
 
 	"web.studio.side.both":   "Money in and out",
 	"web.studio.side.spent":  "Payments",

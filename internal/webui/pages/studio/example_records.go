@@ -120,6 +120,8 @@ func (e *example) show(d studio.Draft) studio.Shown {
 		showRecords(&out, d.List)
 	case studio.Chart:
 		showChart(&out, d.Chart)
+	case studio.Steps:
+		e.showSteps(&out, d)
 	case studio.Note:
 		out.Waiting = d.Text == ""
 		for _, part := range strings.Split(strings.ReplaceAll(d.Text, "\n- ", "\n\n- "), "\n\n") {

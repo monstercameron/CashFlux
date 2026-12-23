@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
@@ -24,7 +23,7 @@ type (
 )
 
 // tileFields are the settings of a tile: its title, those of its kind, then when and where.
-func tileFields(ctx context.Context, model tileModel, form studio.Form) []tileField {
+func (p *page) tileFields(ctx context.Context, model tileModel, form studio.Form) []tileField {
 	fields := []tileField{
 		design.TextInput(model, widgets.Field{Name: "title", Label: kit.Msg("web.studio.field.title"), Required: true, MaxLength: 60},
 			func(d studio.Draft) string { return d.Title }, func(d *studio.Draft, v string) { d.Title = v }),
@@ -44,6 +43,8 @@ func tileFields(ctx context.Context, model tileModel, form studio.Form) []tileFi
 			func(d studio.Draft) string { return d.Text }, func(d *studio.Draft, v string) { d.Text = v }))
 	case studio.Picture, studio.Table:
 		fields = append(fields, fileFields(model, form)...)
+	case studio.Steps:
+		fields = append(fields, p.stepsInput(ctx, model, form))
 	}
 	if draft.Kind != studio.Note && draft.Kind != studio.Picture && draft.Kind != studio.Table {
 		rare = append(rare, design.ChoiceInput(model, widgets.Field{Name: "time", Label: kit.Msg("web.studio.field.time"), Hidden: unless(model, hasTime)},
@@ -185,54 +186,16 @@ func unless(model tileModel, useful func(studio.Draft) bool) func(*rx.Track, fun
 }
 
 func listFields(model tileModel, form studio.Form) []tileField {
-	of := func(kinds ...studio.Listed) func(*rx.Track, func(string) string) bool {
-		return unless(model, func(d studio.Draft) bool { return slices.Contains(kinds, d.List.Of) })
-	}
-	return []tileField{
-		design.ChoiceInput(model, widgets.Field{Name: "list.of", Label: kit.Msg("web.studio.field.records")},
-			func(d studio.Draft) string { return string(d.List.Of) }, func(d *studio.Draft, v string) { d.List.Of = studio.Listed(v) },
-			options("web.studio.records.", studio.Transactions, studio.Accounts, studio.Budgets, studio.Goals, studio.Bills, studio.Tasks, studio.Categories)),
-		design.ChoiceInput(model, widgets.Field{Name: "list.only", Label: kit.Msg("web.studio.field.side"), Hidden: of(studio.Transactions)},
-			func(d studio.Draft) string { return string(d.List.Only) }, func(d *studio.Draft, v string) { d.List.Only = studio.Side(v) },
-			append([]kit.Option{{Value: string(studio.Both), Label: kit.Msg("web.studio.side.both")}}, options("web.studio.side.", studio.Spent, studio.Earned)...)),
-		design.ChoiceInput(model, widgets.Field{Name: "list.accountId", Label: kit.Msg("web.studio.field.account"), Hidden: of(studio.Transactions, studio.Bills), Kind: widgets.FieldSelect},
-			func(d studio.Draft) string { return d.List.AccountID }, func(d *studio.Draft, v string) { d.List.AccountID = v }, choices("web.studio.any.account", model.Peek().List.AccountID, form.Accounts)),
-		design.ChoiceInput(model, widgets.Field{Name: "list.categoryId", Label: kit.Msg("web.studio.field.category"), Hidden: of(studio.Transactions, studio.Budgets)},
-			func(d studio.Draft) string { return d.List.CategoryID }, func(d *studio.Draft, v string) { d.List.CategoryID = v }, choices("web.studio.any.category", model.Peek().List.CategoryID, form.Categories)),
-		design.ChoiceInput(model, widgets.Field{Name: "list.tag", Label: kit.Msg("web.studio.field.tag"), Hidden: of(studio.Transactions)},
-			func(d studio.Draft) string { return d.List.Tag }, func(d *studio.Draft, v string) { d.List.Tag = v }, words("web.studio.any.tag", form.Tags)),
-		design.ChoiceInput(model, widgets.Field{Name: "list.memberId", Label: kit.Msg("web.studio.field.member")},
-			func(d studio.Draft) string { return d.List.MemberID }, func(d *studio.Draft, v string) { d.List.MemberID = v }, choices("web.studio.any.member", model.Peek().List.MemberID, form.Members)),
-		design.ChoiceInput(model, widgets.Field{Name: "list.rows", Label: kit.Msg("web.studio.field.rows")},
-			func(d studio.Draft) string { return strconv.Itoa(d.List.Rows) }, func(d *studio.Draft, v string) { d.List.Rows, _ = strconv.Atoi(v) }, numbers("web.studio.rows", 3, 5, 10)),
-	}
-}
-
-func numbers(label string, counts ...int) []kit.Option {
-	out := make([]kit.Option, len(counts))
-	for i, count := range counts {
-		out[i] = kit.Option{Value: strconv.Itoa(count), Label: kit.Msg(label, i18n.Int("count", count))}
-	}
-	return out
+	list := func(d *studio.Draft) *studio.List { return &d.List }
+	fields := []tileField{design.ChoiceInput(model, widgets.Field{Name: "list.of", Label: kit.Msg("web.studio.field.records")},
+		func(d studio.Draft) string { return string(d.List.Of) }, func(d *studio.Draft, v string) { d.List.Of = studio.Listed(v) },
+		options("web.studio.records.", everyRecord...))}
+	fields = append(fields, narrowing(model, "list.", form, func(d studio.Draft) studio.Listed { return d.List.Of }, list)...)
+	return append(fields, sorting(model, "list.", nil, list)...)
 }
 
 func chartFields(model tileModel, form studio.Form) []tileField {
-	over := func(kinds ...studio.ChartKind) func(*rx.Track, func(string) string) bool {
-		return unless(model, func(d studio.Draft) bool { return slices.Contains(kinds, d.Chart.Over) })
-	}
-	return []tileField{
-		design.ChoiceInput(model, widgets.Field{Name: "chart.over", Label: kit.Msg("web.studio.field.over")},
-			func(d studio.Draft) string { return string(d.Chart.Over) }, func(d *studio.Draft, v string) { d.Chart.Over = studio.ChartKind(v) },
-			options("web.studio.over.", studio.NetWorth, studio.Flow, studio.Spending, studio.Income, studio.Left, studio.Shares, studio.OfFigure)),
-		figureInput(model, widgets.Field{Name: "chart.formula", Label: kit.Msg("web.studio.field.figure"), Hidden: over(studio.OfFigure)}, form,
-			func(d studio.Draft) string { return d.Chart.Formula }, func(d *studio.Draft, v string) { d.Chart.Formula = v }),
-		design.ChoiceInput(model, widgets.Field{Name: "chart.categoryId", Label: kit.Msg("web.studio.field.category"), Hidden: over(studio.Spending, studio.Income, studio.Left)},
-			func(d studio.Draft) string { return d.Chart.CategoryID }, func(d *studio.Draft, v string) { d.Chart.CategoryID = v }, choices("web.studio.any.category", model.Peek().Chart.CategoryID, form.Categories)),
-		design.ChoiceInput(model, widgets.Field{Name: "chart.tag", Label: kit.Msg("web.studio.field.tag"), Hidden: over(studio.Spending, studio.Income, studio.Left)},
-			func(d studio.Draft) string { return d.Chart.Tag }, func(d *studio.Draft, v string) { d.Chart.Tag = v }, words("web.studio.any.tag", form.Tags)),
-		design.ChoiceInput(model, widgets.Field{Name: "chart.months", Label: kit.Msg("web.studio.field.months"), Hidden: over(studio.NetWorth, studio.Flow, studio.Spending, studio.Income, studio.Left, studio.OfFigure)},
-			func(d studio.Draft) string { return strconv.Itoa(d.Chart.Months) }, func(d *studio.Draft, v string) { d.Chart.Months, _ = strconv.Atoi(v) }, numbers("web.studio.months", 6, 12, 24)),
-	}
+	return charting(model, "chart.", form, func(studio.Draft) bool { return true }, func(d *studio.Draft) *studio.ChartOf { return &d.Chart })
 }
 
 func fileFields(model tileModel, form studio.Form) []tileField {

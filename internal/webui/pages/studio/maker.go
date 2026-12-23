@@ -73,7 +73,7 @@ func (p *page) canvas(ctx context.Context, draft *rx.Signal[studio.Draft]) h.Nod
 		rest := rx.Debounce(ctx, restBeforeTrying, func() { rested.Set(draft.Peek()) })
 		rx.WatchSync(ctx, func(t *rx.Track) { draft.Get(t); rest() })
 		shown := design.ReadBy(ctx, func(t *rx.Track) string { return shape(rested.Get(t)) }, func(ctx context.Context, _ string) (studio.Shown, error) {
-			return p.Made.Preview(ctx, rested.Peek(), studio.View{})
+			return p.tried(ctx, rested.Peek())
 		})
 		return stacked(ctx,
 			func(ctx context.Context) h.Node { return p.source().drawn(ctx, shown, false).panel(ctx, 2) },
@@ -110,7 +110,7 @@ func (p *page) sheet(ctx context.Context, asked address) (sheet, error) {
 	if asked.edit != design.OpenNew {
 		seed = studio.Seed{TileID: asked.edit}
 	}
-	form, err := p.Made.Form(ctx, seed)
+	form, err := p.form(ctx, seed, asked)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return sheet{missing: true}, nil
 	}
@@ -126,6 +126,15 @@ func (p *page) sheet(ctx context.Context, asked address) (sheet, error) {
 	return sheet{Form: form}, nil
 }
 
+// form is the tile to change or to start with, made of steps when the address asks for that.
+func (p *page) form(ctx context.Context, seed studio.Seed, asked address) (studio.Form, error) {
+	form, err := p.Made.Form(ctx, seed)
+	if err == nil && asked.as == string(studio.Steps) && canBeSteps(form.Draft.Kind) {
+		form.Draft, err = p.Made.ToSteps(ctx, form.Draft)
+	}
+	return form, err
+}
+
 // settings is the form of a tile. The fields are those of its kind.
 func (p *page) settings(ctx context.Context, asked address, form sheet, draft *rx.Signal[studio.Draft]) h.Node {
 	followed := false
@@ -137,14 +146,19 @@ func (p *page) settings(ctx context.Context, asked address, form sheet, draft *r
 				followed = true
 				rx.WatchSync(ctx, func(t *rx.Track) { draft.Set(model.Value(t)) })
 			}
-			return tileFields(ctx, model, form.Form)
+			return p.tileFields(ctx, model, form.Form)
 		},
+	}
+	if canBeSteps(form.Draft.Kind) {
+		steps := asked
+		steps.as = string(studio.Steps)
+		editor.Links = []widgets.Action{{ID: "steps", Label: kit.Msg("web.studio.steps.turn"), Href: steps.href()}}
 	}
 	if asked.edit != design.OpenNew {
 		editor.Title = kit.Msg("web.studio.tile.change")
 		editor.Save = p.replaces(form.Stamp)
 		editor.Reload = func(ctx context.Context) (studio.Draft, func(context.Context, studio.Draft) (kernel.Receipt, error), error) {
-			newest, err := p.Made.Form(ctx, studio.Seed{TileID: asked.edit})
+			newest, err := p.form(ctx, studio.Seed{TileID: asked.edit}, asked)
 			return newest.Draft, p.replaces(newest.Stamp), err
 		}
 		editor.RemoveLabel, editor.Removed = kit.Msg("web.studio.remove"), kit.Msg("web.studio.deleted")
@@ -166,7 +180,7 @@ func (p *page) inWords(ctx context.Context, draft studio.Draft) ([]design.Senten
 	if !p.phone(rx.Untracked()) {
 		return nil, nil
 	}
-	shown, err := p.Made.Preview(ctx, draft, studio.View{})
+	shown, err := p.tried(ctx, draft)
 	if err != nil || shown.Waiting || shown.Empty || shown.Trouble != nil {
 		return nil, err
 	}

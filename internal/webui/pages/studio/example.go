@@ -177,10 +177,6 @@ func (e *example) Preview(_ context.Context, draft studio.Draft, _ studio.View) 
 	return e.show(draft), nil
 }
 
-func (e *example) ToSteps(context.Context, studio.Draft) (studio.Draft, error) {
-	return studio.Draft{}, refused("", studio.ProblemSteps)
-}
-
 func (e *example) AddTile(_ context.Context, draft studio.Draft) (kernel.Receipt, error) {
 	return e.change(func() error {
 		if strings.TrimSpace(draft.Title) == "" {

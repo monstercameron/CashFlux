@@ -25,6 +25,8 @@ type counted struct{ id, title, about string }
 // countedIn explains everything a tile shows. Words, pictures and files explain themselves.
 func (p *page) countedIn(ctx context.Context, draft studio.Draft) ([]counted, error) {
 	switch draft.Kind {
+	case studio.Steps:
+		return p.countedInSteps(ctx, draft.Steps)
 	case studio.Records:
 		title, about := "web.studio.records."+string(draft.List.Of), "web.studio.counts."+string(draft.List.Of)
 		if draft.List.Of == studio.Transactions && draft.List.Only != studio.Both {
@@ -109,6 +111,9 @@ func countedKey(draft studio.Draft) string {
 	parts := []string{string(draft.Kind), string(draft.List.Of), string(draft.List.Only), string(draft.Chart.Over), draft.Chart.Formula}
 	for _, line := range draft.Lines {
 		parts = append(parts, line.Formula, line.Target)
+	}
+	for _, step := range draft.Steps {
+		parts = append(parts, string(step.Kind), string(step.Of), string(step.List.Only), string(step.Chart.Over), step.Chart.Formula, step.Formula)
 	}
 	return strings.Join(parts, "\n")
 }
