@@ -606,7 +606,7 @@ func TestRemoveUsedTakesItsUsesAlong(t *testing.T) {
 	household(t, f)
 	add(t, api, "a", "a.pdf", "", pdfText)
 	add(t, api, "other", "b.pdf", "", pdfText)
-	kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "g", Name: "Trip", GoalImageArtifactID: "a", TargetAmount: money.New(100, "USD"), CurrentAmount: money.New(0, "USD")})
+	kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "g", Name: "Trip", GoalImageArtifactID: "a", GoalImageText: "Beach cabin", TargetAmount: money.New(100, "USD"), CurrentAmount: money.New(0, "USD")})
 	ctx := t.Context()
 	for _, to := range []artifacts.Target{{Kind: artifacts.ForTransaction, RecordID: "pay-mine"}, {Kind: artifacts.ForAccount, RecordID: "ours"}} {
 		for _, id := range []string{"a", "other"} {
@@ -639,11 +639,17 @@ func TestRemoveUsedTakesItsUsesAlong(t *testing.T) {
 	if left := file(t, api, "other"); len(left.Uses) != 2 {
 		t.Errorf("another file lost its uses: %+v", left.Uses)
 	}
+	if goals := kerneltest.All(t, f, kernel.Goals); len(goals) != 1 || goals[0].GoalImageArtifactID != "" || goals[0].GoalImageText != "" {
+		t.Errorf("after remove, goal photo fields = %+v", goals)
+	}
 	if _, err := f.Undo(ctx, receipt); err != nil {
 		t.Fatal(err)
 	}
 	if back := file(t, api, "a"); back.State != artifacts.Here || !reflect.DeepEqual(back.Uses, before.Uses) {
 		t.Errorf("after undo: %+v", back)
+	}
+	if goals := kerneltest.All(t, f, kernel.Goals); len(goals) != 1 || goals[0].GoalImageArtifactID != "a" || goals[0].GoalImageText != "Beach cabin" {
+		t.Errorf("after undo, goal photo fields = %+v", goals)
 	}
 }
 

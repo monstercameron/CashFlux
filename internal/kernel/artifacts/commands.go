@@ -277,6 +277,7 @@ func removePhoto(tx *kernel.Tx, goalID string) error {
 		return err
 	}
 	goal.GoalImageArtifactID = ""
+	goal.GoalImageText = ""
 	return kernel.Put(tx, kernel.Goals, goal)
 }
 
