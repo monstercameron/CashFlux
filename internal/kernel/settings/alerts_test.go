@@ -62,6 +62,16 @@ func TestLimitsInACurrencyWithoutCents(t *testing.T) {
 	if rule := alertOf(t, api, settings.AlertLarge); rule.Doubt != nil || rule.Limit.Amount != 5000000 {
 		t.Errorf("got %+v", rule)
 	}
+	// Typing 3000 in yen saves ¥3,000 (not ¥300,000) with no doubt (#649).
+	edit := editOf(alertOf(t, api, settings.AlertLarge))
+	yen := money.New(3000, "JPY")
+	edit.Limit = &yen
+	if _, err := api.SetAlert(t.Context(), edit); err != nil {
+		t.Fatal(err)
+	}
+	if got := alertOf(t, api, settings.AlertLarge); got.Doubt != nil || *got.Limit != yen {
+		t.Errorf("saved yen limit: got %v (doubt %v), want %v", got.Limit, got.Doubt, yen)
+	}
 }
 
 func TestAlertProblems(t *testing.T) {
