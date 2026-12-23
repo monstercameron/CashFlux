@@ -262,6 +262,40 @@ func TestTwoNames(t *testing.T) {
 	s.WaitFor("it among the kept ones", has(s, "Kept as separate 2"))
 }
 
+// TestTheSameTwoNames has three of nine groups with the same two names. Keeping one of them settles all.
+func TestTheSameTwoNames(t *testing.T) {
+	groups := made()
+	var waits []*sample
+	for _, g := range groups {
+		if !g.Kept {
+			waits = append(waits, g)
+		}
+	}
+	for _, g := range waits[:3] {
+		g.Name, g.OtherName, g.Remembers = "Fiberline", "Shell", true
+	}
+	first, fourth := waits[0].Entries[0].TransactionID, waits[3].Name
+	s := open(t, &area{API: &madeUp{groups: groups}}, "/duplicates?open="+first)
+	s.WaitFor("the card", has(s, "1 of 9"))
+	decide(s, "keep")
+	s.WaitFor("the fourth one", has(s, "1 of 6"))
+	card(s, fourth)
+}
+
+// TestOnlyTheSameTwoNames has nothing left after that. No card of a settled one may stay.
+func TestOnlyTheSameTwoNames(t *testing.T) {
+	groups := made()[:3]
+	for _, g := range groups {
+		g.Kept, g.Name, g.OtherName, g.Remembers = false, "Fiberline", "Shell", true
+	}
+	s := open(t, &area{API: &madeUp{groups: groups}}, "/duplicates?open="+groups[1].Entries[0].TransactionID)
+	s.WaitFor("the card", has(s, "of 3"))
+	decide(s, "keep")
+	s.WaitFor("the end", has(s, "Nothing looks entered twice."))
+	s.WaitFor("the card to go", func() bool { return len(s.QueryAll("#pair")) == 0 })
+	s.WaitFor("all of them among the kept ones", has(s, "Kept as separate 3"))
+}
+
 // TestOnAPhone has the name of a detail above its values, to be seen once and heard with each.
 func TestOnAPhone(t *testing.T) {
 	window := observers.NewMocks()

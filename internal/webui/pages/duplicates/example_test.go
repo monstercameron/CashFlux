@@ -214,7 +214,13 @@ func (e *madeUp) Merge(_ context.Context, m duplicates.Merge) (kernel.Receipt, e
 }
 
 func (e *madeUp) KeepApart(_ context.Context, group []duplicates.Entry) (kernel.Receipt, error) {
-	return e.change(group[0].TransactionID, func(s *sample) { s.Kept = true })
+	return e.change(group[0].TransactionID, func(kept *sample) {
+		for _, s := range e.groups {
+			if s == kept || kept.Remembers && s.Remembers && s.Name == kept.Name && s.OtherName == kept.OtherName {
+				s.Kept = true
+			}
+		}
+	})
 }
 
 func (e *madeUp) AskAgain(_ context.Context, id string) (kernel.Receipt, error) {

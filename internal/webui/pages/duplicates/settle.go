@@ -196,7 +196,7 @@ func (d *deck) buttons(now rx.Getter[duplicates.Comparison], c *choice) h.Node {
 	}
 	return h.Key(shape, func(ctx context.Context, _ string) h.Node {
 		g := now(rx.Untracked())
-		more := func(t *rx.Track) bool { next := d.after(t, g.Group.ID); return next != "" && !g.Kept }
+		more := func(t *rx.Track) bool { return len(d.after(t, g.Group.ID)) > 0 && !g.Kept }
 		skip := h.If(more, func(ctx context.Context) h.Node {
 			do := func() { d.skip(g.Group.ID) }
 			return kit.Button(ctx, kit.ButtonOpts{

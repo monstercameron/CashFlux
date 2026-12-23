@@ -39,6 +39,9 @@ type deck struct {
 	leaving *rx.Signal[string]
 	// decided is the group that was decided last. When it waits again, somebody took that back.
 	decided *rx.Signal[string]
+	// along are the groups that went with it, joined by line breaks: keeping two names apart settles every
+	// group with both. They are still in the list until that is read again.
+	along *rx.Signal[string]
 	// back says that the card comes from where the last one went.
 	back *rx.Signal[bool]
 	// finished counts how often the last group was decided.
@@ -66,7 +69,7 @@ type found struct {
 }
 
 func newDeck(ctx context.Context, s *screen, rc *router.Context) *deck {
-	d := &deck{screen: s, rc: rc, phone: observers.MatchMedia(ctx, ds.BelowMD), shown: rx.New(found{}), ticked: rx.New(ticks{}), leaving: rx.New(""), decided: rx.New(""), back: rx.New(false), finished: rx.New(0)}
+	d := &deck{screen: s, rc: rc, phone: observers.MatchMedia(ctx, ds.BelowMD), shown: rx.New(found{}), ticked: rx.New(ticks{}), leaving: rx.New(""), decided: rx.New(""), along: rx.New(""), back: rx.New(false), finished: rx.New(0)}
 	question := func(t *rx.Track) asked {
 		q := asked{id: d.current(t)}
 		if chosen := d.ticked.Get(t); chosen.group == q.id {
@@ -111,6 +114,7 @@ func (d *deck) watchUndo(ctx context.Context) {
 		case id == "":
 		case !waits:
 			gone = true
+			d.along.Set("")
 		case gone:
 			d.decided.Set("")
 			d.back.Set(true)
@@ -130,23 +134,28 @@ func (d *deck) current(t *rx.Track) string {
 		return open
 	}
 	page, _ := d.screen.data.Get(t)
+	settled := append(strings.Fields(d.along.Get(t)), d.decided.Get(t)) // the list has them until it is read again
 	for _, g := range waiting(page) {
-		if g.ID != d.decided.Get(t) { // it is still in the list until that is read again
+		if !slices.Contains(settled, g.ID) {
 			return g.ID
 		}
 	}
 	return ""
 }
 
-// after is the group that follows, from the top again at the end. It is empty when no other waits.
-func (d *deck) after(t *rx.Track, id string) string {
+// after are the other groups that wait, first the one that follows, and from the top again at the end.
+func (d *deck) after(t *rx.Track, id string) []string {
 	page, _ := d.screen.data.Get(t)
 	all := waiting(page)
 	at := slices.IndexFunc(all, func(g duplicates.Group) bool { return isOf(g, id) })
-	if at < 0 || len(all) < 2 {
-		return ""
+	if at < 0 {
+		return nil
 	}
-	return all[(at+1)%len(all)].ID
+	var ids []string
+	for _, g := range slices.Concat(all[at+1:], all[:at]) {
+		ids = append(ids, g.ID)
+	}
+	return ids
 }
 
 // step changes once nothing is left to decide. The focus then goes to the answer.
@@ -158,9 +167,9 @@ func (d *deck) show(id string) {
 
 // skip leaves a group for later.
 func (d *deck) skip(id string) {
-	if next := d.after(rx.Untracked(), id); next != "" {
+	if next := d.after(rx.Untracked(), id); len(next) > 0 {
 		d.back.Set(false)
-		d.show(next)
+		d.show(next[0])
 	}
 }
 
@@ -168,25 +177,42 @@ func (d *deck) skip(id string) {
 // that no press meant for one group decides another.
 func (d *deck) busy(t *rx.Track) bool { return d.run.IsBusy(t) || d.shown.Get(t).id != d.current(t) }
 
-// decide runs a decision about the group with this id and goes on to the next one.
+// decide runs a decision about the group with this id and goes on to the next one that still waits.
 func (d *deck) decide(id string, o design.RunOpts) {
 	if d.busy(rx.Untracked()) {
 		return
 	}
-	next, do := d.after(rx.Untracked(), id), o.Do
+	next, along, do := d.after(rx.Untracked(), id), []string(nil), o.Do
 	last := !slices.ContainsFunc(waiting(d.screen.data.Peek()), func(g duplicates.Group) bool { return g.ID != id })
+	view := duplicates.View{DocumentID: d.document(rx.Untracked())}
 	d.leaving.Set(d.current(rx.Untracked()))
 	o.Do = func(ctx context.Context) (kernel.Receipt, error) {
 		receipt, err := do(ctx)
 		if err != nil {
 			d.leaving.Set("")
+			return receipt, err
 		}
-		return receipt, err
+		// The decision may have settled others as well. When this can't be read, the page has them for a moment.
+		if page, err := d.area.Page(ctx, view); err == nil {
+			left := waiting(page)
+			waits := func(id string) bool {
+				return slices.ContainsFunc(left, func(g duplicates.Group) bool { return isOf(g, id) })
+			}
+			for _, other := range next {
+				if !waits(other) {
+					along = append(along, other)
+				}
+			}
+			next = slices.DeleteFunc(next, func(other string) bool { return !waits(other) })
+			last = len(left) == 0
+		}
+		return receipt, nil
 	}
 	o.Then = func(receipt kernel.Receipt) {
 		d.back.Set(false)
+		d.along.Set(strings.Join(along, "\n"))
 		d.decided.Set(id)
-		d.show(next)
+		d.show(strings.Join(next[:min(len(next), 1)], ""))
 		d.leaving.Set("")
 		if last {
 			d.finished.Set(d.finished.Peek() + 1)
