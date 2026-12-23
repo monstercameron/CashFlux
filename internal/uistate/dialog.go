@@ -56,6 +56,9 @@ func CaptureDialog(a state.Atom[*DialogRequest]) {
 	dialogAtom, dialogReady = a, true
 }
 
+// DialogReady reports whether a question can be shown already.
+func DialogReady() bool { return dialogReady }
+
 // ConfirmModal opens an in-app yes/no dialog. onResult gets true when the person confirms
 // and false when they cancel.
 func ConfirmModal(message string, destructive bool, onResult func(bool)) {

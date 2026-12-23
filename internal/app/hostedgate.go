@@ -250,6 +250,7 @@ func hostedAuthGateActive(props HostedAuthGateProps) uic.Node {
 			content,
 		),
 		uic.CreateElement(Toast),
+		uic.CreateElement(DialogHost), // the question about a sign-in link
 	)
 }
 
@@ -400,5 +401,6 @@ func hostedDataHydrationGate(props HostedAuthGateProps) uic.Node {
 			body,
 		),
 		uic.CreateElement(Toast),
+		uic.CreateElement(DialogHost), // the questions before a backup is opened
 	)
 }

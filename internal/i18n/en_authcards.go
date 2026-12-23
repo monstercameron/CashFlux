@@ -72,6 +72,15 @@ var authCardsKeys = Catalog{
 	"authCards.activate":      "Activate",
 	"authCards.activated":     "This device is activated — your data will start syncing.",
 
+	// The question that a sign-in link asks before anything is sent.
+	"authCards.linkQuestion":  "Sign in to %s on this device?",
+	"authCards.linkAsks":      "The link you opened asks for this. Go on only if you asked for the link yourself and know this server.",
+	"authCards.linkSyncs":     "After you sign in, this device keeps its household in step with that server.",
+	"authCards.linkHousehold": "There is already a household on this device. It is sent to that server.",
+	"authCards.linkBefore":    "Until now this device used the server %s.",
+	"authCards.linkYes":       "Sign in",
+	"authCards.linkUsed":      "The sign-in link did not work. A link works once and only for a few minutes, so ask for a new one.",
+
 	// Offered only to a device that is ALREADY signed in: an upgrade to an existing
 	// session, never a way to create an account. Register stays blocked server-side,
 	// so the only route to a credential still runs through an admin-minted code.
