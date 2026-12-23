@@ -110,10 +110,11 @@ type API interface {
 
 	// DebtRepairs returns the debts that stored what is owed as a positive number (#530): what was
 	// changed on each, and which ones need an answer first.
-	DebtRepairs(ctx context.Context) (DebtRepairs, error)
+	DebtRepairs(ctx context.Context, query DebtQuery) (DebtRepairs, error)
 	// RepairDebt gives such a debt the sign every other account has, with all its entries at once. The
 	// app calls it when it starts and after records came in from elsewhere, and a page when a person
-	// has chosen how to read the entries in question.
+	// has chosen how to read the entries in question. A balance that was checked and an agreement with
+	// a statement stay as they are, or nothing is changed. It cannot be undone, only restored.
 	RepairDebt(ctx context.Context, accountID string, repair DebtRepair) (kernel.Receipt, error)
 
 	// GroupForm returns what the form for a group shows. An empty id is a new group.
@@ -258,11 +259,23 @@ const (
 	ProblemAutomaticRate    = "accounts.problem.automaticRate"
 
 	// ProblemDebtUnclear means that a person has to choose a reading first, ProblemDebtChecked that
-	// the reading they chose would change a balance that was checked.
-	ProblemDebtUnclear = "accounts.problem.debtUnclear"
-	ProblemDebtChecked = "accounts.problem.debtChecked"
-	ProblemDebtRange   = "accounts.problem.debtRange"
-	ProblemNoCopy      = "accounts.problem.noCopy"
+	// the reading they chose would change a balance that was checked. ProblemDebtCurrency says that an
+	// entry is not in the currency of the debt. ProblemDebtStatement has the name of the debt and the
+	// day of a statement: no reading keeps the match with it, so that match has to be undone first,
+	// and with it any later one. ProblemDebtUnsynced is why a debt waits for other devices.
+	ProblemDebtUnclear   = "accounts.problem.debtUnclear"
+	ProblemDebtUnsynced  = "accounts.problem.debtUnsynced"
+	ProblemDebtChecked   = "accounts.problem.debtChecked"
+	ProblemDebtRange     = "accounts.problem.debtRange"
+	ProblemDebtCurrency  = "accounts.problem.debtCurrency"
+	ProblemDebtStatement = "accounts.problem.debtStatement"
+	ProblemNoCopy        = "accounts.problem.noCopy"
+	// ProblemDebtMove refuses to take an entry off a debt that still waits for its conversion. Its
+	// argument is the name of the debt. ProblemDebtFinal is why a conversion cannot be undone.
+	// ProblemDebtRestore refuses to undo what was done before the conversion of the debt it names.
+	ProblemDebtMove    = "accounts.problem.debtMove"
+	ProblemDebtFinal   = "accounts.problem.debtFinal"
+	ProblemDebtRestore = "accounts.problem.debtRestore"
 
 	// ProblemFileTooLarge has the largest size in megabytes as its argument.
 	ProblemFileEmpty    = "accounts.problem.fileEmpty"

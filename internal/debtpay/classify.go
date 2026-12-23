@@ -131,7 +131,7 @@ func matchingPayeeRule(txn Transaction, account Account, rules []PayeeRule) bool
 		return false
 	}
 	for _, rule := range rules {
-		if rule.ScopeID == txn.ScopeID && rule.DebtAccountID == account.ID && normalize(rule.Payee) == payee {
+		if rule.ScopeID == txn.ScopeID && rule.DebtAccountID == account.ID && SamePayee(rule.Payee, payee) {
 			return true
 		}
 	}
@@ -160,6 +160,13 @@ func recurringMatches(txn Transaction, account Account, recurrings []RecurringPa
 		return true
 	}
 	return false
+}
+
+// SamePayee reports whether two payees are the same but for capitals and spaces. No payee is not the
+// same as any.
+func SamePayee(a, b string) bool {
+	a = normalize(a)
+	return a != "" && a == normalize(b)
 }
 
 func normalize(value string) string {

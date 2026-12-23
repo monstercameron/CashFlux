@@ -13,4 +13,8 @@ func Reactions() []kernel.Hook {
 }
 
 // Invariants returns the rules every command must leave intact.
-func Invariants() []kernel.Hook { return nil }
+func Invariants() []kernel.Hook {
+	return []kernel.Hook{
+		{Name: "accounts.keepSign", Tables: []string{kernel.Transactions.Table(), kernel.BalanceSnapshots.Table()}, Run: keepSign},
+	}
+}

@@ -28,6 +28,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/taskrecur"
 	"github.com/monstercameron/CashFlux/internal/taskresolve"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 	"github.com/monstercameron/CashFlux/internal/txncontext"
 	"github.com/monstercameron/CashFlux/internal/validate"
 	"github.com/monstercameron/CashFlux/internal/workflow"
@@ -428,32 +429,7 @@ func (a *App) transactionFromDocumentRow(acc domain.Account, row extract.Row) (d
 }
 
 func isLikelyCardRepaymentRow(acc domain.Account, description string, statedMinor int64) bool {
-	if !acc.IsLiability() || statedMinor <= 0 {
-		return false
-	}
-	lower := strings.ToLower(strings.TrimSpace(description))
-	if lower == "" {
-		return false
-	}
-	for _, exclude := range []string{
-		"refund", "return", "rebate", "cashback", "cash back",
-		"reward", "reversal", "dispute", "merchant credit", "statement credit",
-		"credit adjustment", "price adjustment",
-	} {
-		if strings.Contains(lower, exclude) {
-			return false
-		}
-	}
-	for _, cue := range []string{
-		"payment", "principal", "autopay", "auto pay", "auto-pay",
-		"online pmt", "card pmt", "ach pmt", "bill pay", "billpay",
-		"epay", "e-pay", "thank you", "payoff", "pay off",
-	} {
-		if strings.Contains(lower, cue) {
-			return true
-		}
-	}
-	return false
+	return acc.IsLiability() && statedMinor > 0 && txnclassify.ReadsLikeDebtPayment(description)
 }
 
 // CommitDurable commits a reviewed batch and calls done only after the page's

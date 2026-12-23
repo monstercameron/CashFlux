@@ -37,7 +37,7 @@ func oldDebts(t *testing.T) (*kerneltest.Fixture, accounts.API) {
 
 func repairs(t *testing.T, api accounts.API) map[string]accounts.DebtRepairRow {
 	t.Helper()
-	got, err := api.DebtRepairs(t.Context())
+	got, err := api.DebtRepairs(t.Context(), accounts.DebtQuery{Scope: accounts.AllDebts})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestDebtsWithQuestions(t *testing.T) {
 	f, api := oldDebts(t)
 	kerneltest.Seed(t, f, kernel.Transactions,
 		domain.Transaction{ID: "huge", AccountID: "card", Date: day(4), Desc: "Huge", Amount: usd(math.MinInt64), Source: domain.TxnSourceScanned})
-	got, err := api.DebtRepairs(t.Context())
+	got, err := api.DebtRepairs(t.Context(), accounts.DebtQuery{Scope: accounts.AllDebts})
 	if err != nil || !got.CanEdit || len(got.Rows) != 2 || got.Rows[0].Account != "A loan" || got.Rows[1].Question != accounts.ProblemDebtRange || got.Rows[1].Shown != nil {
 		t.Fatalf("%+v, %v", got, err)
 	}
@@ -194,7 +194,7 @@ func TestUnreadableDebts(t *testing.T) {
 	for _, table := range []string{"accounts", "transactions", "balance_snapshots"} {
 		f, api := oldDebts(t)
 		f.Store.Write(t, table, "broken", "{")
-		if _, err := api.DebtRepairs(t.Context()); err == nil {
+		if _, err := api.DebtRepairs(t.Context(), accounts.DebtQuery{Scope: accounts.AllDebts}); err == nil {
 			t.Errorf("%s: an unreadable record was hidden", table)
 		}
 		if _, err := api.RepairDebt(t.Context(), "card", accounts.DebtRepair{Copy: "c"}); err == nil && table != "accounts" {
@@ -229,7 +229,12 @@ func TestRepairDebtKeepsThePromises(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.Kernel.Undo(t.Context(), receipt); err != nil || !reflect.DeepEqual(f.Store.Dump(), before) {
-		t.Errorf("undo: %v, or the debt is not what it was", err)
+	// The app would convert again at the next change, so the way back is the copy.
+	after := f.Store.Dump()
+	if _, err := f.Kernel.Undo(t.Context(), receipt); !slices.Equal(problemCodes(t, err), []string{"=" + accounts.ProblemDebtFinal}) || !reflect.DeepEqual(f.Store.Dump(), after) {
+		t.Errorf("undo: %v, or it changed something", err)
+	}
+	if _, err := f.Kernel.Reverse(t.Context(), receipt.EntryID, func(*kernel.Tx, kernel.Reversal) error { return nil }); !slices.Equal(problemCodes(t, err), []string{"=" + accounts.ProblemDebtFinal}) || !reflect.DeepEqual(f.Store.Dump(), after) {
+		t.Errorf("undo from the history: %v, or it changed something", err)
 	}
 }

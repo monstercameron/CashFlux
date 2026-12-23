@@ -198,6 +198,82 @@ func TestACheckedBalanceThatWouldNotStayIsAskedAbout(t *testing.T) {
 	}
 }
 
+// Until other devices were heard, an expense on its own is not taken for a purchase. What a checked
+// balance settles, and what shows by itself how it was booked, does not have to wait.
+func TestAnExpenseWaitsForOtherDevices(t *testing.T) {
+	settled := []domain.Transaction{row("a", 5, -50_00, typed), row("fix", 9, 100_00, correction), row("b", 12, 30_00, statement), row("c", 13, -200_00, transfer)}
+	in := debtsign.Records{Account: card(), Rows: settled, Unsynced: true}
+	if out := converted(t, in, debtsign.Undecided); out.Alone != nil {
+		t.Errorf("waits for %v", out.Alone)
+	}
+	in.Rows = append(slices.Clone(settled), row("shop", 14, -20_00, typed), row("bill", 15, -10_00, bill), row("pay", 16, -200_00, typed))
+	in.Payments = map[string]bool{"pay": true}
+	out := debtsign.Convert(in, debtsign.Undecided)
+	if out.Outcome != debtsign.Ask || out.Reason != debtsign.UnknownEntries || !slices.Equal(out.Alone, []string{"shop", "bill"}) || !slices.Equal(out.Open, []string{"pay"}) {
+		t.Fatalf("%+v", out)
+	}
+	// Both answers are about the payment. The others are purchases then, and a person said so.
+	for reading, want := range map[debtsign.Reading]int64{debtsign.AsShown: 200_00, debtsign.AsTyped: -200_00} {
+		out := converted(t, in, reading)
+		if got := amounts(out.Rows)[4:]; !slices.Equal(got, []int64{-20_00, -10_00, want}) {
+			t.Errorf("%s: %v", reading, got)
+		}
+		for _, r := range out.Rows {
+			if chosen := r.ID == "shop" || r.ID == "bill" || r.ID == "pay"; r.DebtMark.Chosen != chosen {
+				t.Errorf("%s: %s was chosen: %v", reading, r.ID, r.DebtMark.Chosen)
+			}
+		}
+	}
+	in.Rows = append(slices.Clone(settled), row("shop", 14, -20_00, typed))
+	if out := debtsign.Convert(in, debtsign.Undecided); out.Outcome != debtsign.Ask || out.Reason != debtsign.Unsynced || !reflect.DeepEqual(out.Records, in) {
+		t.Errorf("not left alone: %+v", out)
+	}
+	in.Unsynced = false
+	if out := converted(t, in, debtsign.Undecided); out.Rows[4].Amount != usd(-20_00) || out.Rows[4].DebtMark.Chosen {
+		t.Errorf("after the sync: %+v", out.Rows[4])
+	}
+}
+
+// The app read an expense as a purchase, and then the other side of a payment comes in. That is a
+// question again, once.
+func TestAPurchaseThatTurnsOutToBeAPayment(t *testing.T) {
+	in := debtsign.Records{Account: card(), Rows: []domain.Transaction{row("pay", 5, -200_00, typed)}}
+	out := converted(t, in, debtsign.Undecided)
+	late := out.Records
+	late.Payments = map[string]bool{"pay": true}
+	asked := debtsign.Convert(late, debtsign.Undecided)
+	if asked.Outcome != debtsign.Ask || asked.Reason != debtsign.UnknownEntries || !slices.Equal(asked.Open, []string{"pay"}) || !reflect.DeepEqual(asked.Records, late) {
+		t.Fatalf("not asked: %+v", asked)
+	}
+	for reading, want := range map[debtsign.Reading]int64{debtsign.AsShown: 200_00, debtsign.AsTyped: -200_00} {
+		answered := debtsign.Convert(late, reading)
+		if got := answered.Rows[0]; answered.Outcome != debtsign.Converted || got.Amount != usd(want) || !got.DebtMark.Chosen || answered.After != usd(-1000_00+want) {
+			t.Errorf("%s: %+v", reading, answered)
+		}
+		if again := debtsign.Convert(answered.Records, debtsign.Undecided); again.Outcome != debtsign.Unchanged {
+			t.Errorf("%s: asked twice: %+v", reading, again)
+		}
+	}
+	for name, settle := range map[string]func(*debtsign.Records){
+		"a person decided":       func(in *debtsign.Records) { in.Rows[0].DebtMark.Chosen = true },
+		"a person corrected it":  func(in *debtsign.Records) { in.Rows[0].Amount = usd(-150_00) },
+		"a correction covers it": func(in *debtsign.Records) { in.Rows[0].DebtMark.CoveredBy = "gone" },
+		"a statement agreed with it": func(in *debtsign.Records) {
+			in.Rows[0].Cleared = true
+			in.Account.Reconciliations = []domain.Reconciliation{{StatementDate: on(10), StatementBalance: usd(-1200_00), At: on(28)}}
+		},
+	} {
+		in := late
+		mark := *late.Rows[0].DebtMark
+		in.Rows = slices.Clone(late.Rows)
+		in.Rows[0].DebtMark = &mark
+		settle(&in)
+		if out := debtsign.Convert(in, debtsign.Undecided); out.Outcome != debtsign.Unchanged {
+			t.Errorf("%s: %+v", name, out)
+		}
+	}
+}
+
 func TestWhatIsNotConverted(t *testing.T) {
 	asset, fine := card(), card()
 	asset.Class, asset.Type, asset.LiabilitySign = domain.ClassAsset, domain.TypeChecking, ""

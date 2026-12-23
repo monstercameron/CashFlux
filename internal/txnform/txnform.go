@@ -159,11 +159,7 @@ func Build(original domain.Transaction, d Draft, accounts []domain.Account, txns
 	if d.AccountID != "" && d.AccountID != t.AccountID {
 		move := txnmove.PlanMove(t, d.AccountID, accounts, txns)
 		if move.Err != nil {
-			args := []any{move.ToName}
-			if move.Reason == txnmove.ReasonCurrency {
-				args = []any{t.Amount.Currency, move.ToName}
-			}
-			return Plan{Failure: Message{Key: MoveErrorKey(move.Reason), Args: args}, Err: move.Err}
+			return Plan{Failure: moveRefusal(t, move), Err: move.Err}
 		}
 		t.AccountID = d.AccountID
 	}
@@ -199,11 +195,25 @@ func IsDirty(initial, current Draft) bool {
 	return false
 }
 
+// moveRefusal says in words why a row cannot be moved.
+func moveRefusal(t domain.Transaction, move txnmove.Plan) Message {
+	args := []any{move.ToName}
+	switch move.Reason {
+	case txnmove.ReasonCurrency:
+		args = []any{t.Amount.Currency, move.ToName}
+	case txnmove.ReasonDebtWaits:
+		args = []any{move.FromName}
+	}
+	return Message{Key: MoveErrorKey(move.Reason), Args: args}
+}
+
 // MoveErrorKey selects the existing translation for an account move refusal.
 func MoveErrorKey(reason txnmove.Reason) string {
 	switch reason {
 	case txnmove.ReasonCurrency:
 		return "transactions.accountMoveCurrency"
+	case txnmove.ReasonDebtWaits:
+		return "accounts.problem.debtMove"
 	case txnmove.ReasonSelfTransfer:
 		return "transactions.accountMoveSelf"
 	default:

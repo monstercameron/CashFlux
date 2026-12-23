@@ -126,6 +126,7 @@
 2 balanceSnapshots[].balanceMinor int64
 2 balanceSnapshots[].currency string
 3 balanceSnapshots[].debtMark.checks string
+3 balanceSnapshots[].debtMark.chosen bool
 3 balanceSnapshots[].debtMark.coveredBy string
 3 balanceSnapshots[].debtMark.covers{} int64
 3 balanceSnapshots[].debtMark.day string
@@ -773,6 +774,7 @@
 2 transactions[].custom{} interface
 2 transactions[].date time.Time
 3 transactions[].debtMark.checks string
+3 transactions[].debtMark.chosen bool
 3 transactions[].debtMark.coveredBy string
 3 transactions[].debtMark.covers{} int64
 3 transactions[].debtMark.day string
@@ -816,6 +818,7 @@
 2 transferOperations[].transactions[].custom{} interface
 2 transferOperations[].transactions[].date time.Time
 3 transferOperations[].transactions[].debtMark.checks string
+3 transferOperations[].transactions[].debtMark.chosen bool
 3 transferOperations[].transactions[].debtMark.coveredBy string
 3 transferOperations[].transactions[].debtMark.covers{} int64
 3 transferOperations[].transactions[].debtMark.day string

@@ -12,6 +12,8 @@ type DebtMark struct {
 	// says nothing about the copy.
 	ID   string   `json:"id"`
 	Read DebtRead `json:"read"`
+	// Chosen is set when a person decided how to read the record. Otherwise the record showed it.
+	Chosen bool `json:"chosen,omitempty"`
 	// Was is the amount before. Day, Stated and Checks are what the entry was then: its day, the
 	// first day whose statement can have it if it was cleared, and for a correction which balance it
 	// makes right.

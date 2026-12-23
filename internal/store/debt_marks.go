@@ -11,7 +11,8 @@ import (
 
 // markEntries notes on transactions that are about to be saved on a converted debt that they have its
 // one sign (#530). The kernel does this in a reaction; this is for the code that still saves by
-// itself. What a sync or a saved file brings in is not marked, since it may be from before.
+// itself. An entry that leaves a converted debt is marked anew too. What a sync or a saved file brings
+// in is not marked, since it may be from before.
 func (s *SQLiteStore) markEntries(txns ...domain.Transaction) ([]domain.Transaction, error) {
 	converted, err := s.convertedDebts()
 	if err != nil || len(converted) == 0 {
@@ -21,7 +22,7 @@ func (s *SQLiteStore) markEntries(txns ...domain.Transaction) ([]domain.Transact
 	for i, t := range txns {
 		out[i] = t
 		account, ok := converted[t.AccountID]
-		if !ok || t.DebtMark.Of(t.ID) {
+		if !ok && !t.DebtMark.Of(t.ID) {
 			continue
 		}
 		var saved *domain.Transaction

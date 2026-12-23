@@ -11,6 +11,7 @@
 //
 // Balances that somebody checked stay to the cent. A correction makes up for the kept entries before
 // it, and entries on a statement that matched were right for the balance, so they change sign.
+// A conversion after which an account would no longer agree with a statement does not happen.
 //
 // Nothing here guesses. Where an entry does not show how it was booked and no checked balance settles
 // it, the account is left alone until a person says which of the two balances is right.
@@ -20,6 +21,10 @@
 package debtsign
 
 import (
+	"slices"
+	"strings"
+	"time"
+
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -50,6 +55,12 @@ const (
 	CheckedDiffers Reason = "checked-differs"
 	// OutOfRange means that an amount cannot be turned around or added up.
 	OutOfRange Reason = "out-of-range"
+	// OtherCurrency means that an entry is not in the currency of the account, so there is no
+	// balance to compare. No reading helps: the entry has to be put right first.
+	OtherCurrency Reason = "other-currency"
+	// Unsynced means that expenses would be read as purchases only because nothing here speaks for a
+	// payment, and what does may still be on another device.
+	Unsynced Reason = "unsynced"
 )
 
 // Reading is how a person wants the entries in question to be read.
@@ -58,9 +69,12 @@ type Reading string
 // The readings.
 const (
 	Undecided Reading = ""
-	// AsShown keeps the balance the account shows: the entries were booked the way it stores them.
+	// AsShown takes the entries in question the way the account stores them, so that each goes on
+	// counting in the balance as it did. The balance is only the one the account shows when these are
+	// all there is to correct: what is certainly a charge and had lowered the debt still raises it.
 	AsShown Reading = "shown"
-	// AsTyped takes the entries for what they say: money in or money out.
+	// AsTyped takes the entries in question for what they say: money in or money out. Expenses that
+	// only had to wait for other devices are purchases with either reading.
 	AsTyped Reading = "typed"
 )
 
@@ -71,6 +85,10 @@ type Records struct {
 	Rows []domain.Transaction
 	// Snapshots are the recorded starting balances of the account.
 	Snapshots []domain.BalanceSnapshot
+	// Payments has the ids of expenses that may have been payments, see Household.Payments.
+	Payments map[string]bool
+	// Unsynced is set while records of other devices may not have come in yet.
+	Unsynced bool
 }
 
 // Result is what a conversion leads to. Records are the ones given where nothing changed.
@@ -85,6 +103,12 @@ type Result struct {
 	After  money.Money
 	// Open are the ids of the entries that do not show how they were booked.
 	Open []string
+	// Alone are the ids of expenses that are purchases unless another device has what speaks for a
+	// payment. There are none when Records.Unsynced is not set.
+	Alone []string
+	// Statement is the day of the oldest match with a statement that would no longer hold, when that is
+	// why the Reason is CheckedDiffers. Without that match and the ones after it, no match is in the way.
+	Statement time.Time
 }
 
 // Waiting reports whether an account still stores what is owed as a positive number.
@@ -100,6 +124,15 @@ func Convert(in Records, reading Reading) Result {
 	if !first && in.Account.DebtRepair == nil {
 		return out
 	}
+	late := first || unread(in)
+	if !late && madeUp(in.Rows) {
+		return out
+	}
+	foreign := otherCurrency(in)
+	if foreign && late {
+		out.Outcome, out.Reason = Ask, OtherCurrency
+		return out
+	}
 	was, ok := shown(in)
 	if !ok {
 		out.Outcome, out.Reason = Ask, OutOfRange
@@ -112,21 +145,30 @@ func Convert(in Records, reading Reading) Result {
 		if r.open {
 			out.Open = append(out.Open, in.Rows[i].ID)
 		}
+		if r.alone {
+			out.Alone = append(out.Alone, in.Rows[i].ID)
+		}
 	}
-	undecided := len(out.Open) > 0 && reading == Undecided
+	undecided := len(out.Open)+len(out.Alone) > 0 && reading == Undecided
 	if undecided {
 		out.Outcome, out.Reason = Ask, UnknownEntries
+		if len(out.Open) == 0 {
+			out.Reason = Unsynced
+		}
 		if first {
 			return out
 		}
 	}
 	next, changed, ok := rewrite(in, reads)
-	if ok && first && !keepsChecked(in, next) {
-		if reading != AsShown {
-			out.Outcome, out.Reason = Ask, CheckedDiffers
+	if ok && changed && !keepsChecked(in, next, first) {
+		if reading == AsShown && first {
+			next, changed, ok = rewrite(in, turnAll(in))
+		}
+		match, breaks := brokenMatch(in, next)
+		if reading != AsShown || !first || ok && breaks {
+			out.Outcome, out.Reason, out.Statement = Ask, CheckedDiffers, match.Through()
 			return out
 		}
-		next, changed, ok = rewrite(in, turnAll(in))
 	}
 	after, fits := total(next.Account.OpeningBalance.Amount, next.Rows)
 	if !ok || !fits {
@@ -198,7 +240,7 @@ func rewrite(in Records, reads []entry) (next Records, changed, ok bool) {
 			continue
 		}
 		changed = true
-		row.DebtMark = &domain.DebtMark{ID: row.ID, Read: r.read, Was: row.Amount.Amount, Day: dayOf(*row), Stated: r.stated, Checks: r.checks}
+		row.DebtMark = &domain.DebtMark{ID: row.ID, Read: r.read, Chosen: r.chosen, Was: row.Amount.Amount, Day: dayOf(*row), Stated: r.stated, Checks: r.checks}
 		if r.read != domain.DebtTurned {
 			continue
 		}
@@ -212,9 +254,27 @@ func rewrite(in Records, reads []entry) (next Records, changed, ok bool) {
 	return next, changed || made, ok && fits
 }
 
+// brokenMatch returns the first match with a statement that held and would no longer do so. Matches
+// where somebody accepted a difference count too.
+func brokenMatch(in, next Records) (domain.Reconciliation, bool) {
+	for _, match := range in.Account.Reconciliations {
+		if reconcile.Holds(in.Account, in.Rows, match) && !reconcile.Holds(next.Account, next.Rows, match) {
+			return match, true
+		}
+	}
+	return domain.Reconciliation{}, false
+}
+
 // keepsChecked reports whether every balance that was matched with a statement, or set to what
-// somebody said it was, still is what it was.
-func keepsChecked(in, next Records) bool {
+// somebody said it was, still is what it was. The balances themselves can only be compared the first
+// time, while the debt is stored as positive.
+func keepsChecked(in, next Records, first bool) bool {
+	if _, breaks := brokenMatch(in, next); breaks {
+		return false
+	}
+	if !first {
+		return true
+	}
 	same := func(covers func(domain.Transaction) bool) bool {
 		late := map[string]bool{}
 		sum, ok := next.Account.OpeningBalance.Amount, true
@@ -242,6 +302,20 @@ func keepsChecked(in, next Records) bool {
 		}
 	}
 	return true
+}
+
+// otherCurrency reports whether an entry cannot be added to the balance of its account.
+func otherCurrency(in Records) bool {
+	return slices.ContainsFunc(in.Rows, func(row domain.Transaction) bool {
+		return !strings.EqualFold(row.Amount.Currency, in.Account.Currency)
+	})
+}
+
+// unread reports whether a record has not been converted yet, or has to be looked at again.
+func unread(in Records) bool {
+	matches := matchesOf(in.Account)
+	return slices.ContainsFunc(in.Rows, func(row domain.Transaction) bool { return !row.DebtMark.Of(row.ID) || in.reopens(row, matches) }) ||
+		slices.ContainsFunc(in.Snapshots, func(s domain.BalanceSnapshot) bool { return !s.DebtMark.Of(s.ID) })
 }
 
 func dayOf(row domain.Transaction) string {

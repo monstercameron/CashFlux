@@ -18,8 +18,11 @@ import (
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
-// BatchFormatVersion is the wire schema version of a decrypted v2 ChangeBatch.
-const BatchFormatVersion = 1
+// BatchFormatVersion is the wire schema version of a decrypted v2 ChangeBatch. Version 2 carries
+// debts that were converted to one sign (#530). An app that only knows version 1 refuses it, as it
+// has to: it would drop the marks on those records and book by the old sign again. Version 1 is read
+// as before.
+const BatchFormatVersion = 2
 
 // BatchKind distinguishes incremental record-change batches from full dataset
 // snapshot replacements inside the v2 append-only change log.
@@ -56,7 +59,7 @@ type ChangeBatch struct {
 
 // Validate enforces structural invariants before encoding or applying a batch.
 func (b ChangeBatch) Validate() error {
-	if b.Version != BatchFormatVersion {
+	if b.Version < 1 || b.Version > BatchFormatVersion {
 		return fmt.Errorf("syncengine: unsupported batch version %d", b.Version)
 	}
 	if strings.TrimSpace(b.ChangeID) == "" {

@@ -1,5 +1,6 @@
 The exported API of internal/kernel/accounts. Written by: go run ./tools/kernelgate -update
 
+const AllDebts
 const ByBank
 const ByGroup
 const ByKind
@@ -11,6 +12,7 @@ const DebtAsks
 const DebtDone
 const DebtReady
 const DebtUndecided
+const DebtWaits
 const Everything
 const MaxDocumentBytes
 const NoAccounts
@@ -20,6 +22,7 @@ const NoticeReopened
 const OneOverdrawn
 const OnlyOwed
 const OnlyOwned
+const OpenDebts
 const OverLimit
 const Overbooked
 const Overdrawn
@@ -31,8 +34,14 @@ const ProblemBalanceUnknown
 const ProblemCurrencyFixed
 const ProblemCustom
 const ProblemDebtChecked
+const ProblemDebtCurrency
+const ProblemDebtFinal
+const ProblemDebtMove
 const ProblemDebtRange
+const ProblemDebtRestore
+const ProblemDebtStatement
 const ProblemDebtUnclear
+const ProblemDebtUnsynced
 const ProblemDefaultArchived
 const ProblemDifference
 const ProblemFileEmpty
@@ -167,10 +176,11 @@ RemindOfRenewals(ctx context.Context, reminder RenewalTask) (kernel.Receipt, err
 
 // DebtRepairs returns the debts that stored what is owed as a positive number (#530): what was
 // changed on each, and which ones need an answer first.
-DebtRepairs(ctx context.Context) (DebtRepairs, error)
+DebtRepairs(ctx context.Context, query DebtQuery) (DebtRepairs, error)
 // RepairDebt gives such a debt the sign every other account has, with all its entries at once. The
 // app calls it when it starts and after records came in from elsewhere, and a page when a person
-// has chosen how to read the entries in question.
+// has chosen how to read the entries in question. A balance that was checked and an agreement with
+// a statement stay as they are, or nothing is changed. It cannot be undone, only restored.
 RepairDebt(ctx context.Context, accountID string, repair DebtRepair) (kernel.Receipt, error)
 
 // GroupForm returns what the form for a group shows. An empty id is a new group.
@@ -297,6 +307,13 @@ type DayBalance struct {
 Daytime.Time
 Amountmoney.Money
 }
+type DebtQuery struct {
+ScopeDebtScope
+// Unsynced is set while sync is on and has not brought what other devices sent since the app was
+// opened. A debt with an expense that would be read as a purchase then waits: the money may have
+// left an account on another device, which would make it a payment.
+Unsyncedbool
+}
 type DebtReading = debtsign.Reading
 type DebtRepair struct {
 // Copy names the full copy of the household that was stored before. There is no conversion
@@ -306,6 +323,8 @@ ReadingDebtReading
 // Expected is the balance the person was shown for their choice. The command is refused when the
 // account would have another one by now. Nil skips the check.
 Expected*money.Money
+// Unsynced is DebtQuery.Unsynced as it was for the row that is converted.
+Unsyncedbool
 }
 type DebtRepairMonth struct {
 Monthtime.Time
@@ -319,28 +338,39 @@ AccountIDstring
 Accountstring
 StateDebtState
 // Before is the balance of all entries as it was, After the one they lead to. While the debt asks,
-// both are the balance it shows now.
+// both are the balance it shows now. On a debt that is done and gets an entry from a device that
+// had not converted yet, they are about that entry until it is converted too.
 Beforemoney.Money
 Aftermoney.Money
 // Question says why a person has to choose. Open are the entries that do not show how they were
-// booked, and Shown and Typed the balance each reading leads to. Typed is nil when it would change
-// a balance that was checked.
+// booked, and Shown and Typed the balance each reading leads to. One of them is nil when it would
+// change a balance that was checked. Both are nil when no reading helps and the question says what
+// has to be put right first. Statement is the day in ProblemDebtStatement.
 Questionstring
+Statementtime.Time
 Open[]StatementRow
+// Alone are expenses that count as purchases with either answer, but would not if another device
+// has the other side of a payment. There are none unless DebtQuery.Unsynced is set.
+Alone[]StatementRow
 Shown*money.Money
 Typed*money.Money
 // On is when it was converted, and Copy the copy of the household from before.
 Ontime.Time
 Copystring
-// Entries is how many transactions changed. Months are the months whose spending or income did.
+// Entries is how many transactions changed, or will. Months are the months whose spending or
+// income does.
 Entriesint
 Months[]DebtRepairMonth
+// Chosen is how many entries were read the way a person chose. The others showed how they were
+// booked.
+Chosenint
 }
 type DebtRepairs struct {
 // Rows are in the order of names, those with a question first.
 Rows[]DebtRepairRow
 CanEditbool
 }
+type DebtScope string
 type DebtState string
 type Details struct {
 Row

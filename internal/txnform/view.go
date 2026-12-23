@@ -43,10 +43,7 @@ func AccountPreview(t domain.Transaction, selected string, accounts []domain.Acc
 	}
 	p := txnmove.PlanMove(t, selected, ordered, txns)
 	if p.Err != nil {
-		v.Refusal = Message{Key: MoveErrorKey(p.Reason), Args: []any{p.ToName}}
-		if p.Reason == txnmove.ReasonCurrency {
-			v.Refusal.Args = []any{t.Amount.Currency, p.ToName}
-		}
+		v.Refusal = moveRefusal(t, p)
 		return v
 	}
 	v.Lines = []Message{{Key: "transactions.accountMoveEffect", Args: []any{p.FromName, p.ToName}}}

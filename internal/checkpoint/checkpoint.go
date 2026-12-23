@@ -25,6 +25,10 @@ type Checkpoint struct {
 	At    time.Time `json:"at"`
 	Label string    `json:"label"`
 	Size  int       `json:"size"`
+	// Repair names the repair of saved data that this is the original for (rule 11 of
+	// docs/adr/0002-money.md). Such a checkpoint stays until a person deletes it or a newer original
+	// of the same takes its place, and does not count towards the cap.
+	Repair string `json:"repair,omitempty"`
 }
 
 // MaxEntries caps the ring: five checkpoints cover a realistic string of risky
@@ -32,22 +36,33 @@ type Checkpoint struct {
 const MaxEntries = 5
 
 // Push appends cp to the index (oldest-first order) and enforces the cap,
-// dropping the oldest entries beyond max. It returns the kept index and the
-// dropped entries so the caller can delete their stored blobs. The input slice
-// is never mutated; max values below 1 are treated as 1.
+// dropping the oldest entries beyond max. Originals of a repair are neither dropped nor
+// counted. It returns the kept index and the dropped entries so the caller can
+// delete their stored blobs. The input slice is never mutated; max values below 1
+// are treated as 1.
 func Push(index []Checkpoint, cp Checkpoint, max int) (kept, dropped []Checkpoint) {
 	if max < 1 {
 		max = 1
 	}
-	all := make([]Checkpoint, 0, len(index)+1)
-	all = append(all, index...)
-	all = append(all, cp)
-	if over := len(all) - max; over > 0 {
-		dropped = all[:over:over]
-		kept = all[over:]
-		return kept, dropped
+	kept = make([]Checkpoint, 0, len(index)+1)
+	kept = append(append(kept, index...), cp)
+	over := -max
+	for _, c := range kept {
+		if c.Repair == "" {
+			over++
+		}
 	}
-	return all, nil
+	all := kept
+	kept = kept[:0:0]
+	for _, c := range all {
+		if over > 0 && c.Repair == "" {
+			dropped = append(dropped, c)
+			over--
+			continue
+		}
+		kept = append(kept, c)
+	}
+	return kept, dropped
 }
 
 // Remove deletes the checkpoint with the given ID from the index, returning

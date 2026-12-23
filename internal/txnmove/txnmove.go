@@ -35,6 +35,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/debtsign"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
@@ -58,6 +59,9 @@ const (
 	// ReasonCurrency means the row's currency is not the target account's, which
 	// would leave a row outside the destination account's currency.
 	ReasonCurrency Reason = "currency"
+	// ReasonDebtWaits means that the row is on a debt that still waits for its conversion (#530).
+	// Until then nobody can say whether its amount means a charge or a payment.
+	ReasonDebtWaits Reason = "debt-waits"
 )
 
 // Plan is what moving a transaction would do, computed before anything is
@@ -103,6 +107,10 @@ func PlanMove(t domain.Transaction, toAccountID string, accounts []domain.Accoun
 	p.ToName = to.Name
 	if toAccountID == t.AccountID {
 		p.NoOp = true
+		return p
+	}
+	if hasFrom && debtsign.Unsettled(t, from) {
+		p.Err, p.Reason = fmt.Errorf("txnmove: %s has not been converted yet", from.Name), ReasonDebtWaits
 		return p
 	}
 	// A transfer cannot have itself on both sides. Moving a leg onto its own

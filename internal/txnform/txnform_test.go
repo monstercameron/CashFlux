@@ -261,7 +261,7 @@ func TestDecisions(t *testing.T) {
 	for _, tc := range []struct {
 		reason txnmove.Reason
 		key    string
-	}{{txnmove.ReasonCurrency, "transactions.accountMoveCurrency"}, {txnmove.ReasonSelfTransfer, "transactions.accountMoveSelf"}, {txnmove.ReasonUnknownAccount, "transactions.accountMoveRefused"}} {
+	}{{txnmove.ReasonCurrency, "transactions.accountMoveCurrency"}, {txnmove.ReasonSelfTransfer, "transactions.accountMoveSelf"}, {txnmove.ReasonDebtWaits, "accounts.problem.debtMove"}, {txnmove.ReasonUnknownAccount, "transactions.accountMoveRefused"}} {
 		if MoveErrorKey(tc.reason) != tc.key {
 			t.Fatal(tc)
 		}
@@ -410,4 +410,15 @@ func FuzzDraftRoundTrip(f *testing.F) {
 			t.Fatalf("round trip %d: %+v", n, p)
 		}
 	})
+}
+
+// A row stays on a debt that waits for its conversion, and the refusal names that debt.
+func TestMovingOffADebtThatWaits(t *testing.T) {
+	accounts := []domain.Account{{ID: "old", Name: "Old card", Class: domain.ClassLiability, Currency: "USD", LiabilitySign: domain.LiabilityPositiveOwed},
+		{ID: "bank", Name: "Bank", Class: domain.ClassAsset, Currency: "USD"}}
+	row := domain.Transaction{ID: "shop", AccountID: "old", Amount: money.New(-5000, "USD")}
+	want := Message{Key: "accounts.problem.debtMove", Args: []any{"Old card"}}
+	if got := AccountPreview(row, "bank", accounts, nil); !reflect.DeepEqual(got.Refusal, want) || len(got.Lines) != 0 {
+		t.Errorf("preview = %+v", got)
+	}
 }

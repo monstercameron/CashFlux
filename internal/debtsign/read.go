@@ -35,19 +35,34 @@ type entry struct {
 	stated string
 	// open is set when the row does not show how it was booked and no checked balance settles it.
 	open bool
+	// alone is set when the row is a purchase only as long as no other device has a sign of a payment.
+	alone bool
+	// chosen is set when a person decided about the row.
+	chosen bool
 }
 
 // Mark returns a row for an account as it has to be saved: one that is new on a converted debt, or a
 // copy of another row, says that it is in the one convention. saved is the row as it is stored now, or
 // nil. A row that came in without a mark keeps its old sign until it is converted, whatever else
-// about it is edited.
+// about it is edited. A row from another account starts anew: what a correction there made up for
+// has no meaning here.
 func Mark(row domain.Transaction, saved *domain.Transaction, account domain.Account) domain.Transaction {
-	if account.DebtRepair == nil || row.DebtMark.Of(row.ID) ||
-		saved != nil && saved.AccountID == row.AccountID && saved.Amount == row.Amount && !saved.DebtMark.Of(saved.ID) {
+	marked, moved := row.DebtMark.Of(row.ID), saved != nil && saved.AccountID != row.AccountID
+	switch {
+	case marked && moved:
+	case marked, account.DebtRepair == nil:
+		return row
+	case saved != nil && !moved && saved.Amount == row.Amount && !saved.DebtMark.Of(saved.ID):
 		return row
 	}
 	row.DebtMark = &domain.DebtMark{ID: row.ID, Read: domain.DebtNew}
 	return row
+}
+
+// Unsettled reports whether a row cannot leave its account yet: the account waits for its conversion,
+// and until then nobody can say whether the amount means a charge or a payment.
+func Unsettled(row domain.Transaction, account domain.Account) bool {
+	return Waiting(account) && !row.DebtMark.Of(row.ID)
 }
 
 // MarkSnapshot is Mark for a recorded starting balance.
@@ -58,8 +73,9 @@ func MarkSnapshot(snapshot domain.BalanceSnapshot, account domain.Account) domai
 	return snapshot
 }
 
-// bookingOf reads off a row how it was booked, and whether it is a correction.
-func bookingOf(row domain.Transaction) (booking, domain.DebtChecks) {
+// bookingOf reads off a row how it was booked, and whether it is a correction. maybePayment says that
+// something speaks for the row being a payment.
+func bookingOf(row domain.Transaction, maybePayment bool) (booking, domain.DebtChecks) {
 	switch {
 	case row.IsBalanceCheckpoint():
 		return asStored, domain.DebtChecksBalance
@@ -74,6 +90,9 @@ func bookingOf(row domain.Transaction) (booking, domain.DebtChecks) {
 		// balance right.
 		return unknown, ""
 	case row.Source == domain.TxnSourceManual, row.Source == domain.TxnSourceRecurring:
+		if maybePayment {
+			return unknown, ""
+		}
 		return asFlow, ""
 	case row.Source == domain.TxnSourceScanned && len(row.Splits) == 0 && len(row.Attachments) == 0:
 		return asStored, ""
@@ -89,7 +108,7 @@ func read(in Records, reading Reading) []entry {
 	matches := matchesOf(in.Account)
 	var balances, statements []string
 	for _, row := range in.Rows {
-		_, checks := bookingOf(row)
+		_, checks := bookingOf(row, false)
 		if row.DebtMark.Of(row.ID) {
 			checks = row.DebtMark.Checks
 		}
@@ -105,16 +124,20 @@ func read(in Records, reading Reading) []entry {
 	entries := make([]entry, len(in.Rows))
 	for i, row := range in.Rows {
 		if row.DebtMark.Of(row.ID) {
+			if in.reopens(row, matches) {
+				entries[i] = choose(reading, domain.DebtTurned, domain.DebtKept)
+				entries[i].stated = row.DebtMark.Stated
+			}
 			continue
 		}
-		entries[i] = decide(row, matches, balances, statements, reading)
+		entries[i] = decide(row, in, matches, balances, statements, reading)
 		entries[i].stated = statedFrom(row, matches)
 	}
 	return entries
 }
 
-func decide(row domain.Transaction, matches []match, balances, statements []string, reading Reading) entry {
-	booked, checks := bookingOf(row)
+func decide(row domain.Transaction, in Records, matches []match, balances, statements []string, reading Reading) entry {
+	booked, checks := bookingOf(row, in.Payments[row.ID])
 	if booked == asStored {
 		return entry{read: domain.DebtTurned, checks: checks}
 	}
@@ -128,30 +151,52 @@ func decide(row domain.Transaction, matches []match, balances, statements []stri
 			return entry{read: domain.DebtTurned}
 		}
 	}
-	return unchecked(booked, dayOf(row), balances, reading)
+	return unchecked(booked, dayOf(row), balances, reading, in.Unsynced)
 }
 
 // unchecked decides about a row that is on no statement.
-func unchecked(booked booking, on string, balances []string, reading Reading) entry {
+func unchecked(booked booking, on string, balances []string, reading Reading, unsynced bool) entry {
 	switch {
 	case len(balances) > 0 && balances[len(balances)-1] > on:
 		return entry{read: domain.DebtKept}
 	case len(balances) > 0 && balances[len(balances)-1] == on:
 		// Made on the day somebody set the balance, and it does not say whether before or after.
 		return choose(reading, domain.DebtKept, domain.DebtKeptAfter)
-	case booked == asFlow:
+	case booked == asFlow && !unsynced:
 		return entry{read: domain.DebtKept}
+	case booked == asFlow && reading == Undecided:
+		return entry{alone: true}
+	case booked == asFlow:
+		return entry{read: domain.DebtKept, alone: true, chosen: true}
 	default:
 		return choose(reading, domain.DebtTurned, domain.DebtKept)
 	}
 }
 
+// doubtful reports whether a converted row was read as a purchase only because nothing spoke for a
+// payment, and still is as it was then.
+func doubtful(row domain.Transaction) bool {
+	mark := row.DebtMark
+	return mark.Of(row.ID) && mark.Read == domain.DebtKept && !mark.Chosen && mark.CoveredBy == "" &&
+		row.Amount.Amount == mark.Was && row.Amount.IsNegative()
+}
+
+// reopens reports whether something speaks for a payment by now, for example because the other side
+// came in from another device. A statement that agreed with the row settles it.
+func (in Records) reopens(row domain.Transaction, matches []match) bool {
+	if !in.Payments[row.ID] || !doubtful(row) {
+		return false
+	}
+	stated := statedFrom(row, matches)
+	return stated == "" || !slices.ContainsFunc(matches, func(m match) bool { return m.day >= stated })
+}
+
 func choose(reading Reading, shown, typed domain.DebtRead) entry {
 	switch reading {
 	case AsShown:
-		return entry{read: shown, open: true}
+		return entry{read: shown, open: true, chosen: true}
 	case AsTyped:
-		return entry{read: typed, open: true}
+		return entry{read: typed, open: true, chosen: true}
 	default:
 		return entry{open: true}
 	}
@@ -162,8 +207,8 @@ func turnAll(in Records) []entry {
 	entries := make([]entry, len(in.Rows))
 	for i, row := range in.Rows {
 		if !row.DebtMark.Of(row.ID) {
-			_, checks := bookingOf(row)
-			entries[i] = entry{read: domain.DebtTurned, checks: checks}
+			booked, checks := bookingOf(row, false)
+			entries[i] = entry{read: domain.DebtTurned, checks: checks, chosen: booked != asStored}
 		}
 	}
 	return entries
@@ -279,6 +324,47 @@ func makeUp(rows []domain.Transaction) (changed, ok bool) {
 		changed, ok = true, ok && fits
 	}
 	return changed, ok
+}
+
+// madeUp reports whether makeUp has nothing to do, without copying a row. Records of two devices that
+// have both converted can come together with a correction that lacks an entry.
+func madeUp(rows []domain.Transaction) bool {
+	checks := corrections(rows)
+	present := make(map[string]*domain.DebtMark, len(checks))
+	for _, c := range checks {
+		present[c.ID] = c.DebtMark
+	}
+	for i := range rows {
+		mark := rows[i].DebtMark
+		if !mark.Of(rows[i].ID) || mark.Read != domain.DebtKept && mark.Read != domain.DebtKeptAfter {
+			continue
+		}
+		by := present[mark.CoveredBy]
+		if by == nil && mark.CoveredBy != "" {
+			continue // its correction was deleted
+		}
+		if coveredBy(mark, checks) != mark.CoveredBy {
+			return false
+		}
+		if by != nil {
+			if was, listed := by.Covers[mark.ID]; !listed || was != mark.Was {
+				return false
+			}
+		}
+	}
+	// An entry that is covered by one correction must not be on the list of another.
+	for i := range rows {
+		mark := rows[i].DebtMark
+		if !mark.Of(rows[i].ID) || mark.Read != domain.DebtKept && mark.Read != domain.DebtKeptAfter {
+			continue
+		}
+		for _, c := range checks {
+			if _, listed := c.DebtMark.Covers[mark.ID]; listed && c.ID != mark.CoveredBy {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // coveredBy is the first correction that made the balance right with this entry in it.

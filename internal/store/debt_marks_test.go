@@ -60,6 +60,16 @@ func TestEntriesOfAConvertedDebtAreMarked(t *testing.T) {
 		t.Errorf("snapshots = %+v", snapshots)
 	}
 
+	// What a conversion noted on an entry is about the debt it was on.
+	moved := entry("moved", "card")
+	moved.DebtMark = &domain.DebtMark{ID: "moved", Read: domain.DebtKept, Was: -1, CoveredBy: "fix"}
+	must(s.PutTransaction(moved))
+	moved.AccountID = "checking"
+	must(s.PutTransaction(moved))
+	if got, _, err := s.GetTransaction("moved"); err != nil || got.DebtMark.Read != domain.DebtNew || got.DebtMark.CoveredBy != "" {
+		t.Errorf("an entry on another account: %+v, %v", got.DebtMark, err)
+	}
+
 	card.DebtRepair, card.Name = nil, "Renamed by code that does not know about conversions"
 	must(s.PutAccount(card))
 	if got, _, err := s.GetAccount("card"); err != nil || got.DebtRepair == nil {

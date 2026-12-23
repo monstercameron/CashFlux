@@ -55,11 +55,21 @@ func runNotifyCatchUp() {
 			notifySliceObserve()
 		}
 		// Nobody is told about a change before it is saved.
-		app.RequestDurable(func(result appstate.DurableResult) {
-			if result.Err == nil && current() {
+		whenSaved(app, func() {
+			if current() {
+				repairDebts()
 				checkAlerts(app)
 			}
 		})
+	})
+}
+
+// whenSaved runs then once everything up to now is saved, if the same household is still open.
+func whenSaved(app *appstate.App, then func()) {
+	app.RequestDurable(func(result appstate.DurableResult) {
+		if result.Err == nil && appstate.Default == app {
+			then()
+		}
 	})
 }
 
