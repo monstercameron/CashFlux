@@ -513,6 +513,13 @@ func handleAdminUserRevokeSessions(cfg Config, store *Store) http.HandlerFunc {
 		if !ok {
 			return
 		}
+		if _, found, err := store.GetUserByID(target); err != nil {
+			writeErrorJSON(w, ErrorReasonInternal, "user lookup failed")
+			return
+		} else if !found {
+			writeErrorJSON(w, ErrorReasonNotFound, "user not found")
+			return
+		}
 		if err := store.RevokeRefreshSessionsForUser(target, time.Now().UTC()); err != nil {
 			writeErrorJSON(w, ErrorReasonInternal, "revoke failed")
 			return
@@ -558,13 +565,15 @@ func handleAdminUserSuspend(cfg Config, store *Store) http.HandlerFunc {
 		action := "reinstate"
 		if req.Suspended {
 			action = "suspend"
+		}
+		auditFromRequest(r, store, admin, "admin.user."+action, "user", target)
+		if req.Suspended {
 			// Log the account out everywhere the moment it is blocked.
 			if err := store.RevokeRefreshSessionsForUser(target, now); err != nil {
 				writeErrorJSON(w, ErrorReasonInternal, "session revoke failed")
 				return
 			}
 		}
-		auditFromRequest(r, store, admin, "admin.user."+action, "user", target)
 		writeJSON(w, AdminActionResponse{OK: true, Action: action, UserID: target})
 	}
 }
