@@ -47,3 +47,58 @@ func TestOwedIsInTheBaseCurrency(t *testing.T) {
 		t.Errorf("missing = %q, want %q", missing, want)
 	}
 }
+
+func TestOwedSkipsOverpaidAndExcludedDebts(t *testing.T) {
+	overpaidCard := domain.Account{
+		ID: "overpaid", Name: "Overpaid Card", Type: domain.TypeCreditCard, Class: domain.ClassLiability,
+		LiabilitySign: domain.LiabilityNegativeOwed, Currency: "USD",
+		OpeningBalance: money.New(200_00, "USD"), MinPayment: money.New(25_00, "USD"),
+	}.WithRateAPR(24)
+	overpaidAfterPayment := domain.Account{
+		ID: "overpaid-tx", Name: "Overpaid After Payment", Type: domain.TypeCreditCard, Class: domain.ClassLiability,
+		LiabilitySign: domain.LiabilityNegativeOwed, Currency: "USD",
+		OpeningBalance: money.New(-100_00, "USD"), MinPayment: money.New(25_00, "USD"),
+	}.WithRateAPR(24)
+	legacyOwed := domain.Account{
+		ID: "legacy-owed", Name: "Legacy Card", Type: domain.TypeCreditCard, Class: domain.ClassLiability,
+		LiabilitySign: domain.LiabilityPositiveOwed, Currency: "USD",
+		OpeningBalance: money.New(500_00, "USD"), MinPayment: money.New(20_00, "USD"),
+	}.WithRateAPR(19)
+	legacyOverpaid := domain.Account{
+		ID: "legacy-overpaid", Name: "Legacy Overpaid", Type: domain.TypeCreditCard, Class: domain.ClassLiability,
+		LiabilitySign: domain.LiabilityPositiveOwed, Currency: "USD",
+		OpeningBalance: money.New(100_00, "USD"), MinPayment: money.New(20_00, "USD"),
+	}.WithRateAPR(19)
+	excluded := domain.Account{
+		ID: "excluded", Name: "Excluded Loan", Type: domain.TypeLoan, Class: domain.ClassLiability,
+		LiabilitySign: domain.LiabilityNegativeOwed, Currency: "USD", ExcludeFromNetWorth: true,
+		OpeningBalance: money.New(-300_00, "USD"), MinPayment: money.New(50_00, "USD"),
+	}.WithRateAPR(8)
+	overpaidForeign := domain.Account{
+		ID: "overpaid-gbp", Name: "Overpaid GBP Card", Type: domain.TypeCreditCard, Class: domain.ClassLiability,
+		LiabilitySign: domain.LiabilityNegativeOwed, Currency: "GBP",
+		OpeningBalance: money.New(50_00, "GBP"), MinPayment: money.New(10_00, "GBP"),
+	}.WithRateAPR(24)
+
+	txns := []domain.Transaction{
+		{ID: "p1", AccountID: "overpaid-tx", Amount: money.New(300_00, "USD")},
+		{ID: "p2", AccountID: "legacy-overpaid", Amount: money.New(-300_00, "USD")},
+	}
+	debts, from, missing := Owed(
+		[]domain.Account{overpaidCard, overpaidAfterPayment, legacyOwed, legacyOverpaid, excluded, overpaidForeign},
+		txns,
+		currency.Rates{Base: "USD"},
+	)
+	if len(missing) != 0 {
+		t.Fatalf("missing = %q, want empty", missing)
+	}
+	want := []Debt{
+		{ID: "legacy-owed", Name: "Legacy Card", BalanceMinor: 500_00, APRPct: 19, MinPaymentMinor: 20_00},
+	}
+	if !reflect.DeepEqual(debts, want) {
+		t.Errorf("debts = %+v, want %+v", debts, want)
+	}
+	if len(from) != 1 || from[0].ID != "legacy-owed" {
+		t.Errorf("from = %+v, want only legacy-owed", from)
+	}
+}

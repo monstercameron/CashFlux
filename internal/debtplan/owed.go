@@ -14,7 +14,7 @@ import (
 // out in that currency: they belong in no comparison, and the reader has to know it.
 func Owed(accounts []domain.Account, txns []domain.Transaction, rates currency.Rates) (debts []Debt, from []domain.Account, missing []string) {
 	for _, a := range accounts {
-		if a.Archived || !a.Type.IsLiability() {
+		if !a.CountsInNetWorth() || (!a.IsLiability() && !a.Type.IsLiability()) {
 			continue
 		}
 		debt, err := owed(a, txns, rates)
@@ -34,8 +34,12 @@ func owed(a domain.Account, txns []domain.Transaction, rates currency.Rates) (De
 	if err != nil || balance.Amount == 0 {
 		return Debt{}, err
 	}
-	if balance, err = balance.AbsChecked(); err != nil {
+	a.Class = domain.ClassLiability
+	if balance, err = balance.Mul(-a.InflowSign()); err != nil {
 		return Debt{}, err
+	}
+	if balance.Amount <= 0 {
+		return Debt{}, nil
 	}
 	if balance, err = rates.Convert(balance, rates.Base); err != nil {
 		return Debt{}, err
