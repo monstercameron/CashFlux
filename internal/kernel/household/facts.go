@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/memberrole"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/settle"
@@ -34,6 +35,8 @@ type facts struct {
 	left map[string]string
 	// deals are the costs and payments, newest first.
 	deals []deal
+	// book is that of counting. It goes through every transaction, so it is made once.
+	book *lookback.Book
 }
 
 // deal is a cost or a payment as it is saved.
