@@ -407,7 +407,7 @@ func TestEditAPlan(t *testing.T) {
 func TestDeleteAPlan(t *testing.T) {
 	s := household(t).open(t, "/planning?view=year&open=car")
 	says(t, s, "recover to about")
-	s.Press("button", "More▾") // testkit reads the arrow too, although it is hidden
+	s.Press("button", "More")
 	s.Press("menuitem", "Delete plan")
 	says(t, s, "Plan deleted")
 	s.WaitFor("the plan to go", func() bool { return !strings.Contains(s.Text(), "Replace the car") })

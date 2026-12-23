@@ -339,12 +339,12 @@ func TestDecline(t *testing.T) {
 func TestRenameAndDelete(t *testing.T) {
 	s := open(t, page.Example(), "/assistant?open=food")
 	s.WaitFor("the title", func() bool { return s.Title() == "How to save on food" })
-	s.Press("button", "More▾") // testkit reads the arrow too, although it is hidden
+	s.Press("button", "More")
 	s.Press("menuitem", "Rename")
 	s.Fill("Name", "Food")
 	s.Press("button", "Rename")
 	s.WaitFor("the new title", func() bool { return s.Title() == "Food" })
-	s.Press("button", "More▾")
+	s.Press("button", "More")
 	s.Press("menuitem", "Delete")
 	s.WaitFor("the list", has(s, "What can we spend?"))
 	s.WaitFor("it to be gone", lacks(s, "How to save on food"))

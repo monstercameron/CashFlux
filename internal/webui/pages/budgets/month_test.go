@@ -16,7 +16,7 @@ func TestPlanAMonth(t *testing.T) {
 	app, api := household(t)
 	april := budgets.View{From: date(4, 1), To: date(4, 30)}
 	s := open(t, app, api, "/budgets")
-	s.Press("button", "More▾")
+	s.Press("button", "More")
 	s.Press("menuitem", "Plan April 2026")
 	s.WaitFor("the plan", has(s, "This gives out", "$638 spent in February 2026, now $600", "Also give a budget to"))
 	s.Find("textbox", "Amount for Food").Input("650")

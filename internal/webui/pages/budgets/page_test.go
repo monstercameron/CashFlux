@@ -111,7 +111,7 @@ func TestPlanComparesWithIncome(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/budgets")
 	s.WaitFor("the plan", has(s, "$2,150 of your income is not planned yet.", "Decide what gets it", "Your plan"))
-	s.Press("button", "▾Your plan")
+	s.Press("button", "Your plan")
 	s.WaitFor("its parts", has(s, "$1,800.00", "$250.00", "$4,200.00"))
 	s.WaitFor("what no budget counts", has(s, "No budget counts this", "$107.34", "Haircuts", "Car", "Without a category"))
 	if href, _ := s.Find("link", "Sort them").Attr("href"); href != "/transactions?category=none" {
@@ -125,7 +125,7 @@ func TestAPlanOverTheIncomeSaysSo(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := open(t, app, api, "/budgets")
-	s.Press("button", "▾The plan is $600 more than your income")
+	s.Press("button", "The plan is $600 more than your income")
 	s.WaitFor("the excess", has(s, "Over your income", "$600.00"))
 	if strings.Contains(s.Text(), "Decide what gets it") {
 		t.Error("there is nothing to give out")
@@ -258,7 +258,7 @@ func TestViewersOnlyLook(t *testing.T) {
 	app.Identity.Become(domain.RoleViewer)
 	s := open(t, app, api, "/budgets?open=saving")
 	s.WaitFor("the note", has(s, "You can look at this page, but not change it."))
-	s.Press("button", "▾Your plan")
+	s.Press("button", "Your plan")
 	s.WaitFor("the plan", has(s, "Income you count on"))
 	if !closed(s)() {
 		t.Error("a form opened")
@@ -278,7 +278,7 @@ func TestMissingRateIsNamed(t *testing.T) {
 		domain.Budget{ID: "ski", Name: "Skiing", CategoryID: "car", OwnerID: budgets.Shared, Period: domain.PeriodMonthly, Limit: money.New(5000, "CHF")})
 	s := open(t, app, api, "/budgets")
 	s.WaitFor("the budget without figures", has(s, "No figures", "Skiing", "Needs an exchange rate for CHF"))
-	s.Press("button", "▾Your plan")
+	s.Press("button", "Your plan")
 	s.WaitFor("the currency", has(s, "$250.00", "without CHF, which has no exchange rate"))
 	for _, claim := range []string{"Not planned", "Over your income"} {
 		if strings.Contains(s.Text(), claim) {

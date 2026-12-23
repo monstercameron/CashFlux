@@ -180,7 +180,7 @@ func TestTakeOffThenDelete(t *testing.T) {
 	s := open(t, examples(), "/artifacts?open=market")
 	s.Press("button", "Take off")
 	s.WaitFor("no use left", has(s, "This is not used for anything yet."))
-	s.Press("button", "More▾") // testkit reads the arrow too, although it is hidden
+	s.Press("button", "More")
 	s.Press("menuitem", "Delete")
 	s.WaitFor("the drawer to close", func() bool { return drawers(s) == 0 })
 	s.WaitFor("the file to go", hasNot(s, "greenfield-receipt"))
@@ -188,7 +188,7 @@ func TestTakeOffThenDelete(t *testing.T) {
 
 func TestDeleteWithItsPlaces(t *testing.T) {
 	s := open(t, examples(), "/artifacts?open=deed")
-	s.Press("button", "More▾")
+	s.Press("button", "More")
 	s.Press("menuitem", "Delete")
 	s.WaitFor("the places", has(s, "It is used in 3 places, which stay without the file."))
 	for _, place := range []string{"/transactions?open=notary", "/accounts?open=mortgage", "/transactions?open=market"} {
