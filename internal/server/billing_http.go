@@ -31,10 +31,35 @@ const maxIdempotencyKeyLength = 128
 // payment provider.
 const manualProvider = "manual"
 
+// stripeAPIVersion pins outbound Stripe API requests to a known schema so
+// item-level period fields remain consistent across account defaults.
+const stripeAPIVersion = "2025-03-31.basil"
+
 // errBillingUpstream marks a transient failure talking to a payment provider
 // during webhook handling so the route answers 503 and leaves the event
 // unrecorded for retry instead of rejecting it as a 400 client error.
-var errBillingUpstream = errors.New("billing upstream unavailable")
+var (
+	errBillingUpstream = errors.New("billing upstream unavailable")
+	errBillingNotFound = errors.New("billing resource not found")
+	errBillingConfig   = errors.New("billing provider credentials rejected")
+)
+
+func classifyProviderHTTPError(provider, op string, status int, detail string) error {
+	switch status {
+	case http.StatusNotFound:
+		return fmt.Errorf("%w: %s status 404: %s", errBillingNotFound, provider, detail)
+	case http.StatusUnauthorized, http.StatusForbidden:
+		slog.Error("billing provider credentials rejected", "provider", provider, "op", op, "status", status)
+		return fmt.Errorf("%w: %s status %d: %s", errBillingConfig, provider, status, detail)
+	case http.StatusRequestTimeout, http.StatusTooManyRequests:
+		return fmt.Errorf("%w: %s status %d: %s", errBillingUpstream, provider, status, detail)
+	default:
+		if status >= 500 {
+			return fmt.Errorf("%w: %s status %d: %s", errBillingUpstream, provider, status, detail)
+		}
+		return fmt.Errorf("%s status %d: %s", provider, status, detail)
+	}
+}
 
 type billingSessionResponse struct {
 	URL string `json:"url"`
@@ -385,17 +410,64 @@ func handleBillingStatus(cfg Config, store *Store) http.HandlerFunc {
 // hung upstream can't pin a request goroutine.
 var stripeHTTPClient = newOutboundClient(20 * time.Second)
 
-func createStripeSession(ctx context.Context, cfg Config, path string, form url.Values) (string, error) {
-	baseURL := strings.TrimRight(strings.TrimSpace(cfg.StripeAPIBaseURL), "/")
-	if baseURL == "" {
-		baseURL = "https://api.stripe.com/v1"
+func stripeAllowedAPIPath(relPath string) bool {
+	switch relPath {
+	case "/checkout/sessions", "/billing_portal/sessions", "/subscriptions":
+		return true
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+path, strings.NewReader(form.Encode()))
+	if id, ok := strings.CutPrefix(relPath, "/subscriptions/"); ok {
+		return validBillingResourceID(id)
+	}
+	return false
+}
+
+// stripeAPIURL builds an outbound Stripe REST URL restricted to https://api.stripe.com
+// (or loopback HTTP in explicit dev mode) and an allowlisted API path.
+func stripeAPIURL(cfg Config, relPath string, query url.Values) (string, error) {
+	if !stripeAllowedAPIPath(relPath) {
+		return "", fmt.Errorf("stripe api path is not allowed")
+	}
+	rawBase := strings.TrimRight(strings.TrimSpace(cfg.StripeAPIBaseURL), "/")
+	if rawBase == "" {
+		rawBase = "https://api.stripe.com/v1"
+	}
+	base, err := url.ParseRequestURI(rawBase)
+	if err != nil || base.Host == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" ||
+		(base.Path != "" && base.Path != "/" && base.Path != "/v1") {
+		return "", fmt.Errorf("stripe api base url is invalid")
+	}
+	host := strings.ToLower(base.Hostname())
+	approvedStripe := base.Scheme == "https" && base.Port() == "" && host == "api.stripe.com"
+	approvedDevelopment := cfg.DevMode && base.Scheme == "http" &&
+		(host == "127.0.0.1" || host == "::1" || host == "localhost")
+	if !approvedStripe && !approvedDevelopment {
+		return "", fmt.Errorf("stripe api base url is not an approved endpoint")
+	}
+	prefix := strings.TrimRight(base.Path, "/")
+	if approvedStripe && prefix == "" {
+		prefix = "/v1"
+	}
+	base.Path = prefix + relPath
+	if len(query) > 0 {
+		base.RawQuery = query.Encode()
+	}
+	return base.String(), nil
+}
+
+func createStripeSession(ctx context.Context, cfg Config, path string, form url.Values) (string, error) {
+	endpoint, err := stripeAPIURL(cfg, path, nil)
+	if err != nil {
+		return "", err
+	}
+	// #nosec G704 -- stripeAPIURL restricts both the destination host and the API path.
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(cfg.StripeSecretKey))
+	req.Header.Set("Stripe-Version", stripeAPIVersion)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	// #nosec G704 -- req.URL was produced by the strict stripeAPIURL allowlist.
 	resp, err := stripeHTTPClient.Do(req)
 	if err != nil {
 		return "", err
@@ -499,7 +571,7 @@ func isProvisionalCheckoutSubscription(sub Subscription) bool {
 // subscription is known from its checkout alone. The checkout is often dated a moment after the first
 // event of the subscription, which still has to fill in how it stands.
 func fillsInCheckout(known Subscription, sub stripeSubscriptionObject) bool {
-	return isProvisionalCheckoutSubscription(known) && (sub.CurrentPeriodEnd > 0 || sub.TrialEnd > 0)
+	return isProvisionalCheckoutSubscription(known) && (stripeSubscriptionPeriodEnd(sub) > 0 || sub.TrialEnd > 0)
 }
 
 // checkoutSessionSubscriptionStatus derives the initial subscription status from
@@ -555,22 +627,47 @@ func ensureActiveSubscriptionEndDate(sub *Subscription, anchor time.Time) {
 }
 
 type stripeSubscriptionObject struct {
-	ID                string            `json:"id"`
-	Customer          string            `json:"customer"`
-	Status            string            `json:"status"`
-	CancelAtPeriodEnd bool              `json:"cancel_at_period_end"`
-	CurrentPeriodEnd  int64             `json:"current_period_end"`
-	TrialEnd          int64             `json:"trial_end"`
-	Metadata          map[string]string `json:"metadata"`
-	Items             struct {
+	ID                  string            `json:"id"`
+	Customer            string            `json:"customer"`
+	Status              string            `json:"status"`
+	CancelAtPeriodEnd   bool              `json:"cancel_at_period_end"`
+	CancelAt            int64             `json:"cancel_at"`
+	CurrentPeriodEnd    int64             `json:"current_period_end"`
+	TrialEnd            int64             `json:"trial_end"`
+	EndedAt             int64             `json:"ended_at"`
+	CancellationDetails struct {
+		Reason string `json:"reason"`
+	} `json:"cancellation_details"`
+	Metadata map[string]string `json:"metadata"`
+	Items    struct {
 		Data []struct {
-			Price struct {
+			CurrentPeriodEnd int64 `json:"current_period_end"`
+			Price            struct {
 				ID        string `json:"id"`
 				LookupKey string `json:"lookup_key"`
 				Nickname  string `json:"nickname"`
 			} `json:"price"`
 		} `json:"data"`
 	} `json:"items"`
+}
+
+// stripeSubscriptionPeriodEnd returns the latest period end across both the
+// legacy top-level current_period_end and Stripe 2025-03-31+ item-level
+// items.data[].current_period_end fields.
+func stripeSubscriptionPeriodEnd(sub stripeSubscriptionObject) int64 {
+	best := sub.CurrentPeriodEnd
+	for _, item := range sub.Items.Data {
+		if item.CurrentPeriodEnd > best {
+			best = item.CurrentPeriodEnd
+		}
+	}
+	return best
+}
+
+// stripeSubscriptionScheduledCancel reports whether Stripe has scheduled the
+// subscription to end via cancel_at_period_end or an explicit cancel_at timestamp.
+func stripeSubscriptionScheduledCancel(sub stripeSubscriptionObject) bool {
+	return sub.CancelAtPeriodEnd || sub.CancelAt > 0
 }
 
 type stripeCheckoutSessionObject struct {
@@ -649,6 +746,10 @@ func handleStripeWebhook(cfg Config, store *Store, mu *sync.Mutex) http.HandlerF
 			if err != nil {
 				if errors.Is(err, errBillingUpstream) {
 					writeErrorJSON(w, ErrorReasonUpstreamUnavailable, whyNoAnswer(err, saysNotBought, "webhook lookup failed"))
+					return
+				}
+				if errors.Is(err, errBillingConfig) {
+					writeErrorJSON(w, ErrorReasonInternal, "billing provider credentials were rejected")
 					return
 				}
 				writeErrorJSON(w, ErrorReasonInvalidArgument, err.Error())
@@ -732,6 +833,10 @@ func handleProviderWebhook(cfg Config, store *Store, providerName string, mu *sy
 					writeErrorJSON(w, ErrorReasonUpstreamUnavailable, whyNoAnswer(err, saysNotBought, "webhook lookup failed"))
 					return
 				}
+				if errors.Is(err, errBillingConfig) {
+					writeErrorJSON(w, ErrorReasonInternal, "billing provider credentials were rejected")
+					return
+				}
 				writeErrorJSON(w, ErrorReasonInvalidArgument, err.Error())
 				return
 			}
@@ -800,20 +905,29 @@ func subscriptionEffectiveEnd(sub Subscription) time.Time {
 	return maxTime(sub.CurrentPeriodEnd, sub.TrialEnd)
 }
 
+func runWithUnlockedMutex(mu *sync.Mutex, fn func() error) error {
+	if mu != nil {
+		mu.Unlock()
+		defer mu.Lock()
+	}
+	return fn()
+}
+
 // callWithWebhookUnlock runs an outbound provider HTTP lookup without holding mu,
-// using a bounded timeout, then re-acquires mu and verifies that neither the
-// webhook event nor the user's stored subscription changed while unlocked.
+// using a bounded timeout, then re-acquires mu (including on panic) and verifies
+// that neither the webhook event nor the user's stored subscription changed while
+// unlocked.
 func callWithWebhookUnlock(ctx context.Context, mu *sync.Mutex, store *Store, providerName, eventID, userID string, hadBefore bool, before Subscription, fn func(context.Context) error) error {
 	if mu == nil {
 		lookupCtx, cancel := context.WithTimeout(ctx, webhookLookupTimeout)
 		defer cancel()
 		return fn(lookupCtx)
 	}
-	mu.Unlock()
-	lookupCtx, cancel := context.WithTimeout(ctx, webhookLookupTimeout)
-	lookupErr := fn(lookupCtx)
-	cancel()
-	mu.Lock()
+	lookupErr := runWithUnlockedMutex(mu, func() error {
+		lookupCtx, cancel := context.WithTimeout(ctx, webhookLookupTimeout)
+		defer cancel()
+		return fn(lookupCtx)
+	})
 	if lookupErr != nil {
 		return lookupErr
 	}
@@ -864,18 +978,21 @@ func maxTime(a, b time.Time) time.Time {
 }
 
 func stripeGetSubscription(ctx context.Context, cfg Config, subID string) (stripeSubscriptionObject, error) {
-	if !validPayPalResourceID(subID) {
+	if !validBillingResourceID(subID) {
 		return stripeSubscriptionObject{}, fmt.Errorf("stripe subscription id %q is invalid", subID)
 	}
-	baseURL := strings.TrimRight(strings.TrimSpace(cfg.StripeAPIBaseURL), "/")
-	if baseURL == "" {
-		baseURL = "https://api.stripe.com/v1"
+	endpoint, err := stripeAPIURL(cfg, "/subscriptions/"+subID, nil)
+	if err != nil {
+		return stripeSubscriptionObject{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/subscriptions/"+subID, nil)
+	// #nosec G704 -- stripeAPIURL restricts both the destination host and the validated subscription path.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return stripeSubscriptionObject{}, err
 	}
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(cfg.StripeSecretKey))
+	req.Header.Set("Stripe-Version", stripeAPIVersion)
+	// #nosec G704 -- req.URL was produced by the strict stripeAPIURL allowlist.
 	resp, err := stripeHTTPClient.Do(req)
 	if err != nil {
 		return stripeSubscriptionObject{}, fmt.Errorf("%w: %w", errBillingUpstream, err)
@@ -883,7 +1000,7 @@ func stripeGetSubscription(ctx context.Context, cfg Config, subID string) (strip
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode >= 300 {
-		return stripeSubscriptionObject{}, fmt.Errorf("%w: stripe status %d: %s", errBillingUpstream, resp.StatusCode, stripeErrorMessage(data))
+		return stripeSubscriptionObject{}, classifyProviderHTTPError("stripe", "get_subscription", resp.StatusCode, stripeErrorMessage(data))
 	}
 	var out stripeSubscriptionObject
 	if err := json.Unmarshal(data, &out); err != nil {
@@ -894,35 +1011,67 @@ func stripeGetSubscription(ctx context.Context, cfg Config, subID string) (strip
 
 func stripeListCustomerSubscriptions(ctx context.Context, cfg Config, customerID string) ([]stripeSubscriptionObject, error) {
 	customerID = strings.TrimSpace(customerID)
-	if !validPayPalResourceID(customerID) {
+	if !validBillingResourceID(customerID) {
 		return nil, fmt.Errorf("stripe customer id %q is invalid", customerID)
 	}
-	baseURL := strings.TrimRight(strings.TrimSpace(cfg.StripeAPIBaseURL), "/")
-	if baseURL == "" {
-		baseURL = "https://api.stripe.com/v1"
+	// Query running statuses only and paginate with starting_after so ended
+	// subscriptions cannot hide an active one behind a small page limit.
+	const maxPagesPerStatus = 10
+	var all []stripeSubscriptionObject
+	for _, status := range []string{"active", "trialing", "past_due"} {
+		startingAfter := ""
+		for page := 0; page < maxPagesPerStatus; page++ {
+			query := url.Values{
+				"customer": {customerID},
+				"status":   {status},
+				"limit":    {"100"},
+			}
+			if startingAfter != "" {
+				query.Set("starting_after", startingAfter)
+			}
+			endpoint, err := stripeAPIURL(cfg, "/subscriptions", query)
+			if err != nil {
+				return nil, err
+			}
+			// #nosec G704 -- stripeAPIURL restricts both the destination host and the subscriptions path.
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+			if err != nil {
+				return nil, err
+			}
+			req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(cfg.StripeSecretKey))
+			req.Header.Set("Stripe-Version", stripeAPIVersion)
+			// #nosec G704 -- req.URL was produced by the strict stripeAPIURL allowlist.
+			resp, err := stripeHTTPClient.Do(req)
+			if err != nil {
+				return nil, fmt.Errorf("%w: %w", errBillingUpstream, err)
+			}
+			data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusNotFound {
+				return nil, nil
+			}
+			if resp.StatusCode >= 300 {
+				return nil, classifyProviderHTTPError("stripe", "list_subscriptions", resp.StatusCode, stripeErrorMessage(data))
+			}
+			var out struct {
+				Data    []stripeSubscriptionObject `json:"data"`
+				HasMore bool                       `json:"has_more"`
+			}
+			if err := json.Unmarshal(data, &out); err != nil {
+				return nil, fmt.Errorf("%w: %w", errBillingUpstream, err)
+			}
+			all = append(all, out.Data...)
+			if !out.HasMore || len(out.Data) == 0 {
+				break
+			}
+			lastID := strings.TrimSpace(out.Data[len(out.Data)-1].ID)
+			if lastID == "" || lastID == startingAfter {
+				break
+			}
+			startingAfter = lastID
+		}
 	}
-	endpoint := baseURL + "/subscriptions?customer=" + url.QueryEscape(customerID) + "&status=all&limit=10"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(cfg.StripeSecretKey))
-	resp, err := stripeHTTPClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errBillingUpstream, err)
-	}
-	defer resp.Body.Close()
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("%w: stripe status %d: %s", errBillingUpstream, resp.StatusCode, stripeErrorMessage(data))
-	}
-	var out struct {
-		Data []stripeSubscriptionObject `json:"data"`
-	}
-	if err := json.Unmarshal(data, &out); err != nil {
-		return nil, fmt.Errorf("%w: %w", errBillingUpstream, err)
-	}
-	return out.Data, nil
+	return all, nil
 }
 
 // pickBestRunningStripeSubscription chooses the best remaining in-use Stripe
@@ -943,13 +1092,15 @@ func pickBestRunningStripeSubscription(subs []stripeSubscriptionObject, excludeI
 			found = true
 			continue
 		}
-		if best.CancelAtPeriodEnd && !s.CancelAtPeriodEnd {
+		bestCanceling := stripeSubscriptionScheduledCancel(best)
+		candCanceling := stripeSubscriptionScheduledCancel(s)
+		if bestCanceling && !candCanceling {
 			best = s
 			continue
 		}
-		if best.CancelAtPeriodEnd == s.CancelAtPeriodEnd {
-			bestEnd := maxTime(unixTime(best.CurrentPeriodEnd), unixTime(best.TrialEnd))
-			candEnd := maxTime(unixTime(s.CurrentPeriodEnd), unixTime(s.TrialEnd))
+		if bestCanceling == candCanceling {
+			bestEnd := maxTime(unixTime(stripeSubscriptionPeriodEnd(best)), unixTime(best.TrialEnd))
+			candEnd := maxTime(unixTime(stripeSubscriptionPeriodEnd(s)), unixTime(s.TrialEnd))
 			if candEnd.After(bestEnd) {
 				best = s
 			}
@@ -975,6 +1126,14 @@ func stripeSubscriptionFromObject(sub stripeSubscriptionObject, fallback Subscri
 	if plan == "unknown" && strings.TrimSpace(fallback.Plan) != "" {
 		plan = fallback.Plan
 	}
+	periodEnd := unixTime(stripeSubscriptionPeriodEnd(sub))
+	if periodEnd.IsZero() && fallback.Provider == "stripe" && fallback.ProviderSubscription == subID {
+		periodEnd = fallback.CurrentPeriodEnd
+	}
+	trialEnd := unixTime(sub.TrialEnd)
+	if trialEnd.IsZero() && fallback.Provider == "stripe" && fallback.ProviderSubscription == subID {
+		trialEnd = fallback.TrialEnd
+	}
 	return Subscription{
 		UserID:               fallback.UserID,
 		Provider:             "stripe",
@@ -982,8 +1141,8 @@ func stripeSubscriptionFromObject(sub stripeSubscriptionObject, fallback Subscri
 		ProviderSubscription: subID,
 		Status:               status,
 		Plan:                 plan,
-		CurrentPeriodEnd:     unixTime(sub.CurrentPeriodEnd),
-		TrialEnd:             unixTime(sub.TrialEnd),
+		CurrentPeriodEnd:     periodEnd,
+		TrialEnd:             trialEnd,
 		UpdatedAt:            now,
 		LastEventAt:          eventTime,
 	}
@@ -1033,10 +1192,11 @@ func resolveDifferentStripeSubscriptionLocked(ctx context.Context, cfg Config, s
 		}
 		paypalConfigured := (paypalProvider{}).Configured(cfg) && strings.TrimSpace(stored.ProviderSubscription) != ""
 		var (
-			stripeObj    stripeSubscriptionObject
-			haveStripe   bool
-			paypalDetail paypalSubscriptionDetails
-			havePayPal   bool
+			stripeObj       stripeSubscriptionObject
+			haveStripe      bool
+			paypalDetail    paypalSubscriptionDetails
+			havePayPal      bool
+			paypalNotFound  bool
 		)
 		if stripeConfigured || paypalConfigured {
 			if err := callWithWebhookUnlock(ctx, mu, store, "stripe", eventID, stored.UserID, true, stored, func(lctx context.Context) error {
@@ -1052,6 +1212,10 @@ func resolveDifferentStripeSubscriptionLocked(ctx context.Context, cfg Config, s
 					var err error
 					paypalDetail, err = paypalGetSubscription(lctx, cfg, stored.ProviderSubscription)
 					if err != nil {
+						if errors.Is(err, errBillingNotFound) {
+							paypalNotFound = true
+							return nil
+						}
 						return err
 					}
 					havePayPal = true
@@ -1068,7 +1232,7 @@ func resolveDifferentStripeSubscriptionLocked(ctx context.Context, cfg Config, s
 		if !subscriptionInUse(resolvedIncoming.Status) {
 			return Subscription{}, false, nil
 		}
-		ppStillActive := storedInUse
+		ppStillActive := storedInUse && !paypalNotFound
 		storedEnd := subscriptionEffectiveEnd(stored)
 		if havePayPal {
 			ppStillActive = strings.EqualFold(strings.TrimSpace(paypalDetail.Status), "ACTIVE")
@@ -1103,6 +1267,7 @@ func resolveDifferentStripeSubscriptionLocked(ctx context.Context, cfg Config, s
 		var (
 			storedObj       stripeSubscriptionObject
 			haveStoredObj   bool
+			storedNotFound  bool
 			incomingObj     stripeSubscriptionObject
 			haveIncomingObj bool
 		)
@@ -1112,12 +1277,21 @@ func resolveDifferentStripeSubscriptionLocked(ctx context.Context, cfg Config, s
 			if storedInUse && stored.Provider == "stripe" && strings.TrimSpace(stored.ProviderSubscription) != "" {
 				obj, err := stripeGetSubscription(lctx, cfg, stored.ProviderSubscription)
 				if err != nil {
-					return err
+					if errors.Is(err, errBillingNotFound) {
+						// A stored subscription that Stripe returns 404 for no longer exists
+						// (deleted customer or rotated test/live mode) and must not block a
+						// new paid subscription from activating.
+						storedNotFound = true
+						storedActuallyInUse = false
+					} else {
+						return err
+					}
+				} else {
+					storedObj = obj
+					haveStoredObj = true
+					storedActuallyInUse = subscriptionInUse(obj.Status)
+					storedCanceling = stripeSubscriptionScheduledCancel(obj)
 				}
-				storedObj = obj
-				haveStoredObj = true
-				storedActuallyInUse = subscriptionInUse(obj.Status)
-				storedCanceling = obj.CancelAtPeriodEnd
 			}
 			// Keep stored without querying incoming when stored is running and not
 			// scheduled to cancel at period end.
@@ -1126,6 +1300,9 @@ func resolveDifferentStripeSubscriptionLocked(ctx context.Context, cfg Config, s
 			}
 			obj, err := stripeGetSubscription(lctx, cfg, incoming.ProviderSubscription)
 			if err != nil {
+				if errors.Is(err, errBillingNotFound) {
+					return nil
+				}
 				return err
 			}
 			incomingObj = obj
@@ -1135,7 +1312,7 @@ func resolveDifferentStripeSubscriptionLocked(ctx context.Context, cfg Config, s
 			return Subscription{}, false, err
 		}
 
-		storedActuallyInUse := storedInUse
+		storedActuallyInUse := storedInUse && !storedNotFound
 		var freshStored Subscription
 		if haveStoredObj {
 			freshStored = stripeSubscriptionFromObject(storedObj, stored, now, maxTime(stored.LastEventAt, eventTime))
@@ -1143,8 +1320,8 @@ func resolveDifferentStripeSubscriptionLocked(ctx context.Context, cfg Config, s
 		}
 		if storedActuallyInUse {
 			// Tiebreaker between two running Stripe subscriptions: non-canceling beats canceling.
-			if haveStoredObj && storedObj.CancelAtPeriodEnd && haveIncomingObj &&
-				subscriptionInUse(incomingObj.Status) && !incomingObj.CancelAtPeriodEnd {
+			if haveStoredObj && stripeSubscriptionScheduledCancel(storedObj) && haveIncomingObj &&
+				subscriptionInUse(incomingObj.Status) && !stripeSubscriptionScheduledCancel(incomingObj) {
 				return stripeSubscriptionFromObject(incomingObj, incoming, now, maxTime(stored.LastEventAt, eventTime)), true, nil
 			}
 			return Subscription{}, false, nil
@@ -1283,9 +1460,16 @@ func applyStripeEventLocked(ctx context.Context, cfg Config, store *Store, mu *s
 		if err != nil {
 			return err
 		}
+		sameSub := hadPrevious && previous.Provider == "stripe" && previous.ProviderSubscription == next.ProviderSubscription
 		if hadPrevious {
-			if previous.Provider == "stripe" && previous.ProviderSubscription == next.ProviderSubscription {
+			if sameSub {
 				if subscriptionEventIsStale(previous, true, eventTime) && !fillsInCheckout(previous, sub) {
+					return nil
+				}
+				// Once a subscription is revoked (refund/chargeback/operator), a later
+				// cancellation or expiry for the same subscription must not re-grant
+				// paid-period access.
+				if strings.EqualFold(strings.TrimSpace(previous.Status), "revoked") && !subscriptionInUse(next.Status) {
 					return nil
 				}
 			} else {
@@ -1297,6 +1481,47 @@ func applyStripeEventLocked(ctx context.Context, cfg Config, store *Store, mu *s
 					return nil
 				}
 				next = chosen
+				sameSub = previous.Provider == next.Provider && previous.ProviderSubscription == next.ProviderSubscription
+			}
+		}
+		// On a subscription deletion caused by payment failure (or ended before the
+		// unpaid renewal period end), do not grant unpaid time for free.
+		if eventType == "customer.subscription.deleted" || strings.EqualFold(strings.TrimSpace(next.Status), "canceled") {
+			applyStripeCancellationBounds(&next, sub, previous, sameSub, eventType, now)
+		}
+		// If an active/trialing subscription event carries no period end (for example
+		// an endpoint without item periods), ask Stripe when credentials are set
+		// instead of shrinking a paying customer to a 24-hour window.
+		if next.Provider == "stripe" && ((next.Status == "active" && next.CurrentPeriodEnd.IsZero()) ||
+			(next.Status == "trialing" && next.TrialEnd.IsZero() && next.CurrentPeriodEnd.IsZero())) {
+			if sameSub && !previous.CurrentPeriodEnd.IsZero() && next.CurrentPeriodEnd.IsZero() {
+				next.CurrentPeriodEnd = previous.CurrentPeriodEnd
+			}
+			if sameSub && !previous.TrialEnd.IsZero() && next.TrialEnd.IsZero() {
+				next.TrialEnd = previous.TrialEnd
+			}
+			stillMissingEnd := (next.Status == "active" && next.CurrentPeriodEnd.IsZero()) ||
+				(next.Status == "trialing" && next.TrialEnd.IsZero() && next.CurrentPeriodEnd.IsZero())
+			if stillMissingEnd && (stripeProvider{}).Configured(cfg) {
+				var obj stripeSubscriptionObject
+				var fetched bool
+				if err := callWithWebhookUnlock(ctx, mu, store, "stripe", event.ID, next.UserID, hadPrevious, previous, func(lctx context.Context) error {
+					var err error
+					obj, err = stripeGetSubscription(lctx, cfg, next.ProviderSubscription)
+					if err != nil {
+						if errors.Is(err, errBillingNotFound) {
+							return nil
+						}
+						return err
+					}
+					fetched = true
+					return nil
+				}); err != nil {
+					return err
+				}
+				if fetched {
+					next = stripeSubscriptionFromObject(obj, next, now, eventTime)
+				}
 			}
 		}
 		// If the stored Stripe subscription is ending and Stripe API credentials are
@@ -1315,7 +1540,6 @@ func applyStripeEventLocked(ctx context.Context, cfg Config, store *Store, mu *s
 				next = stripeSubscriptionFromObject(best, next, now, maxTime(previous.LastEventAt, eventTime))
 			}
 		}
-		ensureActiveSubscriptionEndDate(&next, eventTime)
 		if err := store.PutSubscription(next); err != nil {
 			return err
 		}
@@ -1374,10 +1598,43 @@ func stripeSubscriptionRecord(store *Store, sub stripeSubscriptionObject, now ti
 		ProviderSubscription: sub.ID,
 		Status:               status,
 		Plan:                 stripeSubscriptionPlan(sub),
-		CurrentPeriodEnd:     unixTime(sub.CurrentPeriodEnd),
+		CurrentPeriodEnd:     unixTime(stripeSubscriptionPeriodEnd(sub)),
 		TrialEnd:             unixTime(sub.TrialEnd),
 		UpdatedAt:            now,
 	}, nil
+}
+
+// applyStripeCancellationBounds prevents a canceled/deleted subscription from
+// granting unpaid renewal time after payment retries fail.
+func applyStripeCancellationBounds(next *Subscription, sub stripeSubscriptionObject, previous Subscription, sameSub bool, eventType string, now time.Time) {
+	if next.Provider != "stripe" || strings.TrimSpace(next.ProviderSubscription) != strings.TrimSpace(sub.ID) {
+		return
+	}
+	reason := strings.ToLower(strings.TrimSpace(sub.CancellationDetails.Reason))
+	endedAt := unixTime(sub.EndedAt)
+	if reason == "payment_failed" {
+		next.TrialEnd = time.Time{}
+		if !endedAt.IsZero() && !endedAt.After(now) {
+			next.CurrentPeriodEnd = endedAt
+		} else {
+			next.CurrentPeriodEnd = time.Time{}
+		}
+		return
+	}
+	if eventType == "customer.subscription.deleted" {
+		if !endedAt.IsZero() && (next.CurrentPeriodEnd.IsZero() || endedAt.Before(next.CurrentPeriodEnd)) &&
+			(reason != "cancellation_requested" || (sameSub && strings.EqualFold(strings.TrimSpace(previous.Status), "past_due"))) {
+			next.CurrentPeriodEnd = endedAt
+			return
+		}
+		if sameSub && strings.EqualFold(strings.TrimSpace(previous.Status), "past_due") && reason != "cancellation_requested" {
+			if previous.CurrentPeriodEnd.IsZero() || !previous.CurrentPeriodEnd.After(now) {
+				next.CurrentPeriodEnd = previous.CurrentPeriodEnd
+			} else if next.CurrentPeriodEnd.After(previous.CurrentPeriodEnd) {
+				next.CurrentPeriodEnd = previous.CurrentPeriodEnd
+			}
+		}
+	}
 }
 
 func stripeSubscriptionPlan(sub stripeSubscriptionObject) string {

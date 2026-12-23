@@ -27,6 +27,7 @@ func TestBillingServiceCreateCheckoutSessionHappyPath(t *testing.T) {
 
 	store := openTestStore(t)
 	cfg := Config{
+		DevMode:            true,
 		Billing:            true,
 		StripeAPIBaseURL:   stripeServer.URL,
 		StripeSecretKey:    "sk_test_123",

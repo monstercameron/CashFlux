@@ -9,8 +9,11 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
+	"math/big"
 	"net/http"
 	"net/url"
 	"strings"
@@ -46,7 +49,9 @@ func paypalAPIBase(cfg Config) string {
 	return "https://api-m.sandbox.paypal.com"
 }
 
-func validPayPalResourceID(id string) bool {
+// validBillingResourceID checks that a provider resource id (Stripe or PayPal
+// subscription, customer, or sale id) contains only safe path characters.
+func validBillingResourceID(id string) bool {
 	if id == "" || len(id) > 64 {
 		return false
 	}
@@ -68,7 +73,10 @@ func paypalAllowedAPIPath(path string) bool {
 		return true
 	}
 	if id, ok := strings.CutPrefix(path, "/v1/billing/subscriptions/"); ok {
-		return validPayPalResourceID(id)
+		return validBillingResourceID(id)
+	}
+	if id, ok := strings.CutPrefix(path, "/v1/payments/sale/"); ok {
+		return validBillingResourceID(id)
 	}
 	return false
 }
@@ -140,12 +148,16 @@ func paypalAccessToken(ctx context.Context, cfg Config) (string, error) {
 	// #nosec G704 -- req.URL was produced by the strict paypalAPIURL allowlist.
 	resp, err := paypalHTTPClient.Do(req)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("%w: %w", errBillingUpstream, err)
 	}
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode >= 300 {
-		return "", fmt.Errorf("paypal oauth status %d", resp.StatusCode)
+		snippet := strings.TrimSpace(string(data))
+		if len(snippet) > 200 {
+			snippet = snippet[:200]
+		}
+		return "", classifyProviderHTTPError("paypal", "oauth_token", resp.StatusCode, snippet)
 	}
 	var out struct {
 		AccessToken string `json:"access_token"`
@@ -263,8 +275,15 @@ type paypalWebhookEvent struct {
 		BillingInfo struct {
 			NextBillingTime string `json:"next_billing_time"`
 		} `json:"billing_info"`
-		// PAYMENT.SALE.* events nest the subscription id under billing_agreement_id.
+		// PAYMENT.SALE.* events nest the subscription id under billing_agreement_id,
+		// and refund resources carry sale_id, parent_payment, and amount.
 		BillingAgreementID string `json:"billing_agreement_id"`
+		SaleID             string `json:"sale_id"`
+		ParentPayment      string `json:"parent_payment"`
+		Amount             struct {
+			Total    string `json:"total"`
+			Currency string `json:"currency"`
+		} `json:"amount"`
 	} `json:"resource"`
 }
 
@@ -317,18 +336,71 @@ type paypalSubscriptionDetails struct {
 }
 
 func paypalGetSubscription(ctx context.Context, cfg Config, subscriptionID string) (paypalSubscriptionDetails, error) {
-	if !validPayPalResourceID(subscriptionID) {
+	if !validBillingResourceID(subscriptionID) {
 		return paypalSubscriptionDetails{}, fmt.Errorf("paypal subscription id is invalid")
 	}
 	token, err := paypalAccessToken(ctx, cfg)
 	if err != nil {
-		return paypalSubscriptionDetails{}, fmt.Errorf("%w: %w", errBillingUpstream, err)
+		return paypalSubscriptionDetails{}, err
 	}
 	var out paypalSubscriptionDetails
-	if _, err := paypalDoWithConfig(ctx, cfg, token, http.MethodGet, "/v1/billing/subscriptions/"+subscriptionID, nil, &out); err != nil {
+	statusCode, err := paypalDoWithConfig(ctx, cfg, token, http.MethodGet, "/v1/billing/subscriptions/"+subscriptionID, nil, &out)
+	if err != nil {
+		if statusCode >= 300 {
+			return paypalSubscriptionDetails{}, classifyProviderHTTPError("paypal", "get_subscription", statusCode, err.Error())
+		}
 		return paypalSubscriptionDetails{}, fmt.Errorf("%w: %w", errBillingUpstream, err)
 	}
 	return out, nil
+}
+
+// paypalSaleDetails is the subset of GET /v1/payments/sale/{sale_id} used to
+// resolve a refund's billing_agreement_id and distinguish partial vs full refunds.
+type paypalSaleDetails struct {
+	ID                 string `json:"id"`
+	State              string `json:"state"`
+	BillingAgreementID string `json:"billing_agreement_id"`
+	Amount             struct {
+		Total    string `json:"total"`
+		Currency string `json:"currency"`
+	} `json:"amount"`
+}
+
+func paypalGetSale(ctx context.Context, cfg Config, saleID string) (paypalSaleDetails, error) {
+	if !validBillingResourceID(saleID) {
+		return paypalSaleDetails{}, fmt.Errorf("paypal sale id is invalid")
+	}
+	token, err := paypalAccessToken(ctx, cfg)
+	if err != nil {
+		return paypalSaleDetails{}, err
+	}
+	var out paypalSaleDetails
+	statusCode, err := paypalDoWithConfig(ctx, cfg, token, http.MethodGet, "/v1/payments/sale/"+saleID, nil, &out)
+	if err != nil {
+		if statusCode >= 300 {
+			return paypalSaleDetails{}, classifyProviderHTTPError("paypal", "get_sale", statusCode, err.Error())
+		}
+		return paypalSaleDetails{}, fmt.Errorf("%w: %w", errBillingUpstream, err)
+	}
+	return out, nil
+}
+
+// decimalLessThan reports whether decimal string a is strictly less than b
+// using exact rational parsing. Returns false if either input is empty or invalid.
+func decimalLessThan(a, b string) bool {
+	a, b = strings.TrimSpace(a), strings.TrimSpace(b)
+	if a == "" || b == "" {
+		return false
+	}
+	ra, ok := new(big.Rat).SetString(a)
+	if !ok {
+		return false
+	}
+	rb, ok := new(big.Rat).SetString(b)
+	if !ok {
+		return false
+	}
+	return ra.Cmp(rb) < 0
 }
 
 func isPayPalSaleEvent(eventType string) bool {
@@ -355,60 +427,148 @@ func applyPayPalWebhookLocked(ctx context.Context, cfg Config, store *Store, mu 
 	if err := json.Unmarshal(ev.Raw, &event); err != nil {
 		return fmt.Errorf("paypal event is invalid")
 	}
+	eventTypeUpper := strings.ToUpper(strings.TrimSpace(event.EventType))
 	status, ok := paypalSubscriptionStatus(event.EventType, event.Resource.Status)
 	if !ok {
 		return nil // an event we don't map (e.g. payment metadata) — accept, no-op
 	}
-	subscriptionID := paypalSubscriptionID(event)
-	if subscriptionID == "" {
-		return fmt.Errorf("paypal event is missing a subscription id")
-	}
-	previous, hadPrevious, err := store.GetSubscriptionByProviderID("paypal", subscriptionID)
-	if err != nil {
-		return err
-	}
-	eventTime := paypalTime(event.CreateTime, time.Time{})
-	if subscriptionEventIsStale(previous, hadPrevious, eventTime) {
-		return nil
-	}
-	userID := strings.TrimSpace(event.Resource.CustomID)
-	planID := strings.TrimSpace(event.Resource.PlanID)
-	periodEnd := paypalTime(event.Resource.BillingInfo.NextBillingTime, previous.CurrentPeriodEnd)
-
-	// A PayPal sale object carries neither next_billing_time nor custom_id.
-	// Fetch the subscription from PayPal without holding mu so renewals advance
-	// CurrentPeriodEnd and an out-of-order first sale can still find its user and plan.
-	isSaleCompleted := strings.EqualFold(strings.TrimSpace(event.EventType), "PAYMENT.SALE.COMPLETED")
+	isSaleCompleted := eventTypeUpper == "PAYMENT.SALE.COMPLETED"
+	isSaleRefunded := eventTypeUpper == "PAYMENT.SALE.REFUNDED"
 	if isSaleCompleted {
 		if saleState := strings.ToLower(strings.TrimSpace(event.Resource.State)); saleState != "" && saleState != "completed" {
 			return nil
 		}
 	}
-	if isSaleCompleted || (status == "active" && periodEnd.IsZero() && (paypalProvider{}).Configured(cfg)) {
-		snapUserID := userID
-		if snapUserID == "" && hadPrevious {
-			snapUserID = previous.UserID
+	if isSaleRefunded {
+		if refundState := strings.ToLower(strings.TrimSpace(event.Resource.State)); refundState != "" {
+			if refundState == "partially_refunded" {
+				return nil
+			}
+			if refundState != "completed" && refundState != "refunded" {
+				return nil
+			}
 		}
-		var details paypalSubscriptionDetails
-		if err := callWithWebhookUnlock(ctx, mu, store, "paypal", ev.ID, snapUserID, hadPrevious, previous, func(lctx context.Context) error {
-			var err error
-			details, err = paypalGetSubscription(lctx, cfg, subscriptionID)
+	}
+
+	subscriptionID := paypalSubscriptionID(event)
+	userID := strings.TrimSpace(event.Resource.CustomID)
+	var (
+		stored    Subscription
+		hasStored bool
+		err       error
+	)
+	loadStored := func() error {
+		if userID == "" && subscriptionID != "" {
+			bySub, hadBySub, lerr := store.GetSubscriptionByProviderID("paypal", subscriptionID)
+			if lerr != nil {
+				return lerr
+			}
+			if hadBySub {
+				userID = bySub.UserID
+			}
+		}
+		if userID != "" {
+			stored, hasStored, err = store.GetSubscription(userID)
 			return err
+		}
+		stored = Subscription{}
+		hasStored = false
+		return nil
+	}
+	if err := loadStored(); err != nil {
+		return err
+	}
+
+	// PAYMENT.SALE.REFUNDED may omit billing_agreement_id (carrying sale_id
+	// instead) and may represent a partial refund. Fetch the sale from PayPal
+	// when configured to resolve billing_agreement_id and skip partial refunds.
+	if isSaleRefunded && (paypalProvider{}).Configured(cfg) {
+		saleID := strings.TrimSpace(event.Resource.SaleID)
+		if saleID == "" && subscriptionID == "" && strings.EqualFold(strings.TrimSpace(event.ResourceType), "sale") {
+			saleID = strings.TrimSpace(event.Resource.ID)
+		}
+		if saleID != "" {
+			var sale paypalSaleDetails
+			if err := callWithWebhookUnlock(ctx, mu, store, "paypal", ev.ID, userID, hasStored, stored, func(lctx context.Context) error {
+				var serr error
+				sale, serr = paypalGetSale(lctx, cfg, saleID)
+				return serr
+			}); err != nil {
+				return err
+			}
+			saleState := strings.ToLower(strings.TrimSpace(sale.State))
+			if saleState == "partially_refunded" {
+				return nil
+			}
+			if saleState != "refunded" && decimalLessThan(event.Resource.Amount.Total, sale.Amount.Total) {
+				return nil
+			}
+			if subscriptionID == "" && strings.TrimSpace(sale.BillingAgreementID) != "" {
+				subscriptionID = strings.TrimSpace(sale.BillingAgreementID)
+				if err := loadStored(); err != nil {
+					return err
+				}
+			}
+		}
+	}
+
+	if subscriptionID == "" {
+		return fmt.Errorf("paypal event is missing a subscription id")
+	}
+
+	eventTime := paypalTime(event.CreateTime, time.Time{})
+	sameSub := hasStored && stored.Provider == "paypal" && stored.ProviderSubscription == subscriptionID
+	if sameSub {
+		// Refunds and chargebacks override a prior cancellation even if delivered
+		// with an earlier or equal CreateTime; all other events obey staleness.
+		if status != "revoked" && subscriptionEventIsStale(stored, true, eventTime) {
+			return nil
+		}
+		// Once revoked, a later CANCELLED or EXPIRED event for the same
+		// subscription must not downgrade back to canceled and restore access.
+		if strings.EqualFold(strings.TrimSpace(stored.Status), "revoked") && !isSaleCompleted {
+			return nil
+		}
+	}
+
+	planID := strings.TrimSpace(event.Resource.PlanID)
+	periodEnd := paypalTime(event.Resource.BillingInfo.NextBillingTime, time.Time{})
+	if sameSub && periodEnd.IsZero() {
+		periodEnd = stored.CurrentPeriodEnd
+	}
+
+	// A PayPal sale object carries neither next_billing_time nor custom_id.
+	// Fetch the subscription from PayPal without holding mu so renewals advance
+	// CurrentPeriodEnd and an out-of-order first sale or refund can resolve its
+	// user and plan.
+	needSubFetch := isSaleCompleted ||
+		(status == "active" && periodEnd.IsZero() && (paypalProvider{}).Configured(cfg)) ||
+		(userID == "" && (paypalProvider{}).Configured(cfg))
+	if needSubFetch {
+		var details paypalSubscriptionDetails
+		if err := callWithWebhookUnlock(ctx, mu, store, "paypal", ev.ID, userID, hasStored, stored, func(lctx context.Context) error {
+			var derr error
+			details, derr = paypalGetSubscription(lctx, cfg, subscriptionID)
+			return derr
 		}); err != nil {
 			return err
 		}
 		if userID == "" {
 			userID = strings.TrimSpace(details.CustomID)
-		}
-		if snapUserID == "" && mu != nil && userID != "" {
-			if current, hasCurrent, err := store.GetSubscriptionByProviderID("paypal", subscriptionID); err != nil {
+			if err := loadStored(); err != nil {
 				return err
-			} else if hasCurrent {
-				if subscriptionEventIsStale(current, true, eventTime) {
+			}
+			sameSub = hasStored && stored.Provider == "paypal" && stored.ProviderSubscription == subscriptionID
+			if sameSub {
+				if status != "revoked" && subscriptionEventIsStale(stored, true, eventTime) {
 					return nil
 				}
-				previous = current
-				hadPrevious = true
+				if strings.EqualFold(strings.TrimSpace(stored.Status), "revoked") && !isSaleCompleted {
+					return nil
+				}
+				if periodEnd.IsZero() {
+					periodEnd = stored.CurrentPeriodEnd
+				}
 			}
 		}
 		if planID == "" {
@@ -417,25 +577,30 @@ func applyPayPalWebhookLocked(ctx context.Context, cfg Config, store *Store, mu 
 		if fetchedEnd := paypalTime(details.BillingInfo.NextBillingTime, time.Time{}); !fetchedEnd.IsZero() && (periodEnd.IsZero() || fetchedEnd.After(periodEnd)) {
 			periodEnd = fetchedEnd
 		}
-		if fetchedStatus := strings.ToUpper(strings.TrimSpace(details.Status)); fetchedStatus != "" && fetchedStatus != "ACTIVE" {
-			mapped, known := paypalSubscriptionStatus("BILLING.SUBSCRIPTION.UPDATED", fetchedStatus)
-			if !known {
-				return nil
+		if status != "revoked" {
+			if fetchedStatus := strings.ToUpper(strings.TrimSpace(details.Status)); fetchedStatus != "" && fetchedStatus != "ACTIVE" {
+				mapped, known := paypalSubscriptionStatus("BILLING.SUBSCRIPTION.UPDATED", fetchedStatus)
+				if !known {
+					return nil
+				}
+				status = mapped
 			}
-			status = mapped
 		}
 	}
 
-	if userID == "" && hadPrevious {
-		userID = previous.UserID
-	}
 	if userID == "" {
 		return fmt.Errorf("paypal event is missing a user id")
 	}
 	if eventTime.IsZero() {
 		eventTime = now
 	}
-	plan := paypalPlanName(planID, previous.Plan)
+	fallbackPlan := ""
+	fallbackTrialEnd := time.Time{}
+	if sameSub {
+		fallbackPlan = stored.Plan
+		fallbackTrialEnd = stored.TrialEnd
+	}
+	plan := paypalPlanName(planID, fallbackPlan)
 	next := Subscription{
 		UserID:               userID,
 		Provider:             "paypal",
@@ -444,16 +609,153 @@ func applyPayPalWebhookLocked(ctx context.Context, cfg Config, store *Store, mu 
 		Status:               status,
 		Plan:                 plan,
 		CurrentPeriodEnd:     periodEnd,
-		TrialEnd:             previous.TrialEnd,
+		TrialEnd:             fallbackTrialEnd,
 		UpdatedAt:            now,
 		LastEventAt:          eventTime,
+	}
+	if sameSub && status == "revoked" && stored.LastEventAt.After(next.LastEventAt) {
+		next.LastEventAt = stored.LastEventAt
+	}
+	if hasStored && !sameSub {
+		chosen, write, err := resolveDifferentPayPalSubscriptionLocked(ctx, cfg, store, mu, ev.ID, stored, next, eventTime, now)
+		if err != nil {
+			return err
+		}
+		if !write {
+			return nil
+		}
+		next = chosen
 	}
 	ensureActiveSubscriptionEndDate(&next, eventTime)
 	if err := store.PutSubscription(next); err != nil {
 		return err
 	}
-	observeBillingTransition(metrics, event.EventType, previous, next)
+	observeBillingTransition(metrics, event.EventType, stored, next)
 	return nil
+}
+
+// resolveDifferentPayPalSubscriptionLocked mirrors resolveDifferentStripeSubscriptionLocked
+// for incoming PayPal webhooks targeting a user whose stored row belongs to a
+// manual comp, a Stripe subscription, or a different PayPal subscription.
+func resolveDifferentPayPalSubscriptionLocked(ctx context.Context, cfg Config, store *Store, mu *sync.Mutex, eventID string, stored, incoming Subscription, eventTime, now time.Time) (Subscription, bool, error) {
+	storedInUse := subscriptionInUse(stored.Status)
+	incomingInUse := subscriptionInUse(incoming.Status)
+	paypalConfigured := (paypalProvider{}).Configured(cfg)
+
+	// A running paid PayPal subscription replaces a manual comp row; an ended
+	// PayPal event leaves a manual comp row untouched.
+	if strings.EqualFold(strings.TrimSpace(stored.Provider), manualProvider) {
+		if !incomingInUse {
+			return Subscription{}, false, nil
+		}
+		return incoming, true, nil
+	}
+
+	// Cross-provider reconciliation: stored Stripe row vs incoming PayPal webhook.
+	if strings.EqualFold(strings.TrimSpace(stored.Provider), "stripe") {
+		if !incomingInUse {
+			if storedInUse || subscriptionEventIsStale(stored, true, eventTime) {
+				return Subscription{}, false, nil
+			}
+			return incoming, true, nil
+		}
+		stripeConfigured := (stripeProvider{}).Configured(cfg) && strings.TrimSpace(stored.ProviderSubscription) != ""
+		var (
+			stripeObj      stripeSubscriptionObject
+			haveStripe     bool
+			stripeNotFound bool
+		)
+		if stripeConfigured {
+			if err := callWithWebhookUnlock(ctx, mu, store, "paypal", eventID, stored.UserID, true, stored, func(lctx context.Context) error {
+				var err error
+				stripeObj, err = stripeGetSubscription(lctx, cfg, stored.ProviderSubscription)
+				if err != nil {
+					if errors.Is(err, errBillingNotFound) {
+						stripeNotFound = true
+						return nil
+					}
+					return err
+				}
+				haveStripe = true
+				return nil
+			}); err != nil {
+				return Subscription{}, false, err
+			}
+		}
+		stripeStillActive := storedInUse && !stripeNotFound
+		storedEnd := subscriptionEffectiveEnd(stored)
+		if haveStripe {
+			stripeStillActive = subscriptionInUse(stripeObj.Status)
+			if fetchedEnd := maxTime(unixTime(stripeSubscriptionPeriodEnd(stripeObj)), unixTime(stripeObj.TrialEnd)); !fetchedEnd.IsZero() {
+				storedEnd = fetchedEnd
+			}
+		}
+		if !stripeStillActive {
+			incoming.LastEventAt = maxTime(stored.LastEventAt, eventTime)
+			return incoming, true, nil
+		}
+		slog.Warn("multiple active subscriptions across providers",
+			"user_id", stored.UserID,
+			"stored_provider", stored.Provider,
+			"stored_subscription", stored.ProviderSubscription,
+			"incoming_provider", incoming.Provider,
+			"incoming_subscription", incoming.ProviderSubscription,
+		)
+		incomingEnd := subscriptionEffectiveEnd(incoming)
+		if !storedEnd.IsZero() && (incomingEnd.IsZero() || storedEnd.After(incomingEnd)) {
+			return Subscription{}, false, nil
+		}
+		incoming.LastEventAt = maxTime(stored.LastEventAt, eventTime)
+		return incoming, true, nil
+	}
+
+	// Stored different PayPal subscription: an ended event of another PayPal
+	// subscription never overwrites one in use.
+	if storedInUse && !incomingInUse {
+		return Subscription{}, false, nil
+	}
+	if storedInUse && incomingInUse && paypalConfigured && strings.TrimSpace(stored.ProviderSubscription) != "" {
+		var (
+			storedDetail   paypalSubscriptionDetails
+			haveStored     bool
+			storedNotFound bool
+		)
+		if err := callWithWebhookUnlock(ctx, mu, store, "paypal", eventID, stored.UserID, true, stored, func(lctx context.Context) error {
+			var err error
+			storedDetail, err = paypalGetSubscription(lctx, cfg, stored.ProviderSubscription)
+			if err != nil {
+				if errors.Is(err, errBillingNotFound) {
+					storedNotFound = true
+					return nil
+				}
+				return err
+			}
+			haveStored = true
+			return nil
+		}); err != nil {
+			return Subscription{}, false, err
+		}
+		storedStillActive := !storedNotFound
+		storedEnd := subscriptionEffectiveEnd(stored)
+		if haveStored {
+			storedStillActive = strings.EqualFold(strings.TrimSpace(storedDetail.Status), "ACTIVE")
+			if fetchedEnd := paypalTime(storedDetail.BillingInfo.NextBillingTime, time.Time{}); !fetchedEnd.IsZero() {
+				storedEnd = fetchedEnd
+			}
+		}
+		if storedStillActive {
+			incomingEnd := subscriptionEffectiveEnd(incoming)
+			if !storedEnd.IsZero() && (incomingEnd.IsZero() || storedEnd.After(incomingEnd)) {
+				return Subscription{}, false, nil
+			}
+		}
+		incoming.LastEventAt = maxTime(stored.LastEventAt, eventTime)
+		return incoming, true, nil
+	}
+	if subscriptionEventIsStale(stored, true, eventTime) {
+		return Subscription{}, false, nil
+	}
+	return incoming, true, nil
 }
 
 // paypalSubscriptionStatus maps a PayPal subscription webhook to our status. ok is

@@ -1058,12 +1058,12 @@ func manageView(p manageProps) ui.Node {
 	// understands (matches the server's validSubscriptionStatus) — never free text.
 	hasSub := d != nil && strings.TrimSpace(d.SubscriptionStatus) != ""
 	planBtnLabel := "Save plan"
-	planCardDesc := "Change the user's plan or subscription status."
+	planCardDesc := "Change the user's plan or subscription status. Canceled keeps access until the paid period ends; revoked ends access immediately."
 	if !hasSub {
 		planBtnLabel = "Create subscription"
 		planCardDesc = "This user has no subscription — set a plan and status to comp or create one."
 	}
-	statusOptions := []string{"active", "trialing", "past_due", "canceled", "none"}
+	statusOptions := []string{"active", "trialing", "past_due", "canceled", "revoked", "none"}
 
 	// Suspend/reinstate affordance reflects the account's current state.
 	isSuspended := d != nil && d.Suspended
