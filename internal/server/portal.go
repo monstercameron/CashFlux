@@ -21,7 +21,9 @@ func portalHandler(cfg Config) http.Handler {
 // user's own subscription and today's usage. It is scoped to the caller (no admin),
 // carries no other users' data, and no secrets.
 type MeResponse struct {
-	UserID       string          `json:"userId"`
+	UserID string `json:"userId"`
+	// Suspended says that the operator has blocked the account. Nothing else about it is active then.
+	Suspended    bool            `json:"suspended,omitempty"`
 	Subscription MeSubscription  `json:"subscription"`
 	Usage        MeUsageToday    `json:"usage"`
 	Billing      MeBillingConfig `json:"billing"`
@@ -71,8 +73,16 @@ func handleMe(cfg Config, store *Store) http.HandlerFunc {
 			},
 		}
 		now := time.Now().UTC()
+		if store != nil {
+			suspended, err := store.IsUserSuspended(user.ID)
+			if err != nil {
+				writeErrorJSON(w, ErrorReasonInternal, "suspension check failed")
+				return
+			}
+			resp.Suspended = suspended
+		}
 		if !cfg.Billing || store == nil {
-			resp.Subscription = MeSubscription{Status: "disabled", Active: true}
+			resp.Subscription = MeSubscription{Status: "disabled", Active: !resp.Suspended}
 		} else {
 			sub, found, err := store.GetSubscription(user.ID)
 			if err != nil {
@@ -88,7 +98,7 @@ func handleMe(cfg Config, store *Store) http.HandlerFunc {
 					Provider:         sub.Provider,
 					CurrentPeriodEnd: formatOptionalTime(sub.CurrentPeriodEnd),
 					TrialEnd:         formatOptionalTime(sub.TrialEnd),
-					Active:           subscriptionCloudActive(sub, now),
+					Active:           !resp.Suspended && subscriptionCloudActive(sub, now),
 				}
 			}
 		}

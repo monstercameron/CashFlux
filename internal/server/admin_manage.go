@@ -116,7 +116,7 @@ func adminAuthorize(cfg Config, store *Store, w http.ResponseWriter, r *http.Req
 		return AuthUser{}, false
 	}
 	if source == adminAuthCookie && r.Method != http.MethodGet && r.Method != http.MethodHead {
-		if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" && !sameRequestOrigin(origin, r) {
+		if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" && !sameRequestOrigin(origin, r, cfg) {
 			writeErrorJSON(w, ErrorReasonPermissionDenied, "operator mutations require the console origin")
 			return AuthUser{}, false
 		}

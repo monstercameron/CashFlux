@@ -45,6 +45,9 @@ func handleBillingCheckout(cfg Config, store *Store) http.HandlerFunc {
 		if !ok {
 			return
 		}
+		if !accountInUse(w, store, user.ID) {
+			return
+		}
 		var req checkoutRequest
 		if !decodeOptionalJSONBody(w, r, &req, 64<<10) {
 			return
@@ -182,12 +185,24 @@ func handleBillingPortal(cfg Config, store *Store) http.HandlerFunc {
 		if !ok {
 			return
 		}
+		suspended, err := store.IsUserSuspended(user.ID)
+		if err != nil {
+			writeErrorJSON(w, ErrorReasonInternal, "suspension check failed")
+			return
+		}
 		sub, ok, err := store.GetSubscription(user.ID)
 		if err != nil {
 			writeErrorJSON(w, ErrorReasonInternal, "subscription lookup failed")
 			return
 		}
-		if !ok || strings.TrimSpace(sub.ProviderCustomer) == "" {
+		if suspended {
+			// A suspended account may still open the billing portal to cancel a
+			// running paid subscription, and is refused otherwise.
+			if !ok || strings.TrimSpace(sub.ProviderCustomer) == "" || !subscriptionIsRunning(sub) {
+				writeErrorJSON(w, ErrorReasonPermissionDenied, "account is suspended")
+				return
+			}
+		} else if !ok || strings.TrimSpace(sub.ProviderCustomer) == "" {
 			writeErrorJSON(w, ErrorReasonFailedPrecondition, "no active subscription to manage")
 			return
 		}
@@ -294,6 +309,15 @@ func authorizedBillingRequest(w http.ResponseWriter, r *http.Request, cfg Config
 	}
 	SetLogScope(r.Context(), LogScope{UserID: user.ID})
 	return user, true
+}
+
+func subscriptionIsRunning(sub Subscription) bool {
+	switch strings.ToLower(strings.TrimSpace(sub.Status)) {
+	case "active", "trialing", "past_due":
+		return true
+	default:
+		return false
+	}
 }
 
 // billingStatusResponse is the client-facing subscription snapshot returned by
