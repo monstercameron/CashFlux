@@ -275,6 +275,10 @@ func (a v2LocalDatasetAdapter) ApplyRemoteChanges(changes []store.RecordChange) 
 	syncApplyPaused = true
 	defer func() { syncApplyPaused = false }()
 
+	changes, err := appstate.ChangesWithAIAddress(changes, app.Settings().OpenAIBaseURL)
+	if err != nil {
+		return err
+	}
 	if err := app.Store().ReplayChanges(changes); err != nil {
 		return err
 	}

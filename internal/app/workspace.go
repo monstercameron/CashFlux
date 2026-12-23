@@ -364,6 +364,11 @@ func importWorkspace(data []byte) bool {
 	if name == "" {
 		name = uistate.T("ws.importedDefault")
 	}
+	// The file is made ready before anything of this device is touched.
+	imported, err := workspaceFromFile(env.Bundle, deviceAIAddress())
+	if err != nil {
+		return false
+	}
 	r := loadRegistry()
 	suspendAutosave = true
 	current := bundleCurrent()
@@ -375,13 +380,6 @@ func importWorkspace(data []byte) bool {
 	if color == "" {
 		color = paletteColor(len(r.Workspaces))
 	}
-	// An imported file is untrusted input: it may be a colleague's export, or a
-	// file handed over by somebody who wants this browser talking to their
-	// server. Stripping the connection fields on the way IN — not just on the way
-	// out — means an older export written before the export-side strip existed,
-	// or one hand-edited to add them back, still cannot inject an endpoint or a
-	// bearer token into this device's prefs.
-	imported := stripConnectionPrefs(env.Bundle)
 	next := r.Add(newID, name).SetActive(newID).SetColor(newID, color)
 	saveBlobThen(r.ActiveID, current, func() {
 		saveBlobThen(newID, imported, func() {

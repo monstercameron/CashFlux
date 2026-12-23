@@ -282,3 +282,53 @@ func TestStripDatasetConnectionPrefsBeforeUpload(t *testing.T) {
 		t.Fatal("malformed preferences still present in upload dataset")
 	}
 }
+
+// A workspace or a backup from a file must not decide where the AI key of this device is sent.
+func TestHouseholdsFromFilesGetTheAIAddressOfTheDevice(t *testing.T) {
+	const own = "http://localhost:11434/v1"
+	ds := store.EmptyDataset()
+	ds.Settings.BaseCurrency = "EUR"
+	ds.Settings.OpenAIBaseURL = "https://elsewhere.example/v1"
+	raw, err := store.Export(ds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(name, saved string) {
+		t.Helper()
+		got, err := store.Import([]byte(saved))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Settings.OpenAIBaseURL != own || got.Settings.BaseCurrency != "EUR" {
+			t.Errorf("%s: address %q, currency %q", name, got.Settings.OpenAIBaseURL, got.Settings.BaseCurrency)
+		}
+	}
+	bundle := map[string]string{datasetStoreKey: string(raw), "cashflux:theme": "dark", prefsStoreKey: `{"serverUrl":"https://elsewhere.example"}`}
+	got, err := workspaceFromFile(bundle, own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("workspace", got[datasetStoreKey])
+	if got["cashflux:theme"] != "dark" || strings.Contains(got[prefsStoreKey], "elsewhere") {
+		t.Errorf("%v", got)
+	}
+	if bundle[datasetStoreKey] != string(raw) {
+		t.Error("the file itself was changed")
+	}
+	all, err := datasetsFromFile([]string{string(raw), string(raw)}, own)
+	if err != nil || len(all) != 2 {
+		t.Fatalf("%d, %v", len(all), err)
+	}
+	check("backup, first", all[0])
+	check("backup, second", all[1])
+
+	if _, err := workspaceFromFile(map[string]string{datasetStoreKey: "{"}, own); err == nil {
+		t.Error("a workspace that cannot be read was taken")
+	}
+	if _, err := datasetsFromFile([]string{"{"}, own); err == nil {
+		t.Error("a backup that cannot be read was taken")
+	}
+	if got, err := workspaceFromFile(map[string]string{"cashflux:theme": "dark"}, own); err != nil || len(got) != 1 {
+		t.Errorf("a workspace without a household: %v, %v", got, err)
+	}
+}

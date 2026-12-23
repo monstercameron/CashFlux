@@ -147,6 +147,12 @@ func applyBackup(env backup.Envelope) {
 		paletteNotify("This data is quarantined. Download or recover it before restoring a backup.", true)
 		return
 	}
+	datasets, err := datasetsFromFile(env.Datasets, deviceAIAddress())
+	if err != nil {
+		paletteNotify(uistate.T("backup.restoreErr"), true)
+		return
+	}
+	env.Datasets = datasets
 	suspendAutosave = true
 	var writes []workspaceKeyValue
 	if env.WorkspaceRegistry != "" {
@@ -194,6 +200,14 @@ func applyBackup(env backup.Envelope) {
 			datasetMyGen = generation
 		}
 	}, reloadPage)
+}
+
+// deviceAIAddress is the address of the AI service that somebody set on this device, or empty.
+func deviceAIAddress() string {
+	if app := appstate.Default; app != nil {
+		return app.Settings().OpenAIBaseURL
+	}
+	return ""
 }
 
 // strippedPrefsForBackup reads this device's prefs with the connection fields

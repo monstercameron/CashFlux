@@ -241,9 +241,10 @@ func (a *App) ImportJSONWithBlobs(data []byte) error {
 	if err != nil {
 		return err
 	}
-	// Credentials are device-scoped. Always overwrite the dataset value, even
-	// when the device has no key, so imports cannot plant one.
-	ds.Settings.OpenAIKey = a.Settings().OpenAIKey
+	// The key and the address it is sent to are device-scoped. Always overwrite the
+	// dataset values, even when the device has none, so imports cannot plant one.
+	here := a.Settings()
+	ds.Settings.OpenAIKey, ds.Settings.OpenAIBaseURL = here.OpenAIKey, here.OpenAIBaseURL
 	// Move image bytes to the blob store before loading, so SQLite stores only
 	// the lightweight record.
 	a.stashArtifactBytes(ds.Artifacts)
@@ -434,8 +435,10 @@ func (a *App) ImportSQLite(data []byte) error {
 		return err
 	}
 	// SQLite backups can carry legacy dataset-scoped credentials too. Keep the
-	// current device credential and discard the imported value unconditionally.
-	ds.Settings.OpenAIKey = a.Settings().OpenAIKey
+	// current device credential and its address, and discard the imported values
+	// unconditionally.
+	here := a.Settings()
+	ds.Settings.OpenAIKey, ds.Settings.OpenAIBaseURL = here.OpenAIKey, here.OpenAIBaseURL
 	a.stashArtifactBytes(ds.Artifacts)
 	if err := a.store.Load(ds); err != nil {
 		return err
