@@ -62,7 +62,9 @@ func TestWorksheetFollowsTheFields(t *testing.T) {
 func TestWorksheetCanBeKept(t *testing.T) {
 	store, now := &saver{}, rx.New(0)
 	versions := []record{savings(), {Name: "Holiday", Currency: "USD"}, {Name: "Trip", Currency: "USD"}}
+	var app *design.Runtime
 	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		app = design.Use(ctx)
 		return design.Worksheet(ctx, design.WorksheetOpts[record]{
 			Fields: recordFields, Result: over, SaveLabel: kit.Lit("Use this"), Done: kit.Lit("Changed"),
 			Saved: func(t *rx.Track) record { return versions[now.Get(t)] },
@@ -73,9 +75,18 @@ func TestWorksheetCanBeKept(t *testing.T) {
 	if strings.Contains(s.Text(), "Use this") {
 		t.Error("there is nothing to save yet")
 	}
+	if app.Unsaved() {
+		t.Error("an untouched sheet counts as unsaved")
+	}
 	s.Fill("Name", "Holiday")
+	if !app.Unsaved() {
+		t.Error("a sheet that could be saved does not count as unsaved")
+	}
 	s.Press("button", "Back to saved")
 	s.WaitFor("what was saved", func() bool { return s.Field("Name").Value() == "Savings" && !strings.Contains(s.Text(), "Use this") })
+	if app.Unsaved() {
+		t.Error("a sheet that went back to what is saved counts as unsaved")
+	}
 
 	s.Fill("Name", "Holiday")
 	s.Press("button", "Use this")

@@ -119,6 +119,9 @@ func keeping[T any](ctx context.Context, o WorksheetOpts[T], model *validate.Typ
 	differs := func(t *rx.Track) bool {
 		return !reflect.DeepEqual(model.Value(t), o.Saved(t)) && (o.CanSave == nil || o.CanSave(t))
 	}
+	// Trying something out and going on is what a sheet is for, so nobody is asked on the way out. But
+	// the app does not open anew by itself under it.
+	countDraft(ctx, differs)
 	save := func() {
 		if !model.Validate() {
 			return // the field with what cannot be read says so

@@ -13,6 +13,11 @@ import (
 // Editor does it by itself. A part that keeps a draft of its own has to call it.
 func GuardDirty(ctx context.Context, dirty rx.Getter[bool]) {
 	router.GuardDirty(ctx, dirty)
+	countDraft(ctx, dirty)
+}
+
+// countDraft lets Unsaved know of a draft without asking anybody who leaves the page.
+func countDraft(ctx context.Context, dirty rx.Getter[bool]) {
 	drafts := &Use(ctx).drafts
 	drafts.Store(&dirty, dirty)
 	rx.OnCleanup(ctx, func() { drafts.Delete(&dirty) })
