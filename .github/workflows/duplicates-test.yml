@@ -1,0 +1,80 @@
+name: Update and savedupdate tests (test/duplicates)
+
+on:
+  push:
+    branches: ["test/duplicates"]
+
+concurrency:
+  group: test-duplicates
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  update-tests:
+    name: Go tests with race (update + webrelease)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-gates-${{ hashFiles('go.sum') }}
+          restore-keys: go-gates-
+      - run: go test -race -v ./internal/webui/update ./tools/webrelease
+
+  wasm-vet:
+    name: Vet for js/wasm (cashflux-web + webui)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: look-go-${{ hashFiles('go.sum') }}
+          restore-keys: look-go-
+      - env:
+          GOOS: js
+          GOARCH: wasm
+        run: go vet ./cmd/cashflux-web ./internal/webui/...
+
+  savedupdate:
+    name: Browser test (savedupdate.mjs)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: look-go-${{ hashFiles('go.sum') }}
+          restore-keys: look-go-
+      - name: Fetch the browser
+        working-directory: e2e
+        run: npm ci --no-audit --no-fund && npx playwright install --only-shell chromium
+      - name: Run savedupdate.mjs
+        run: node tools/webpreview/pages/savedupdate.mjs
