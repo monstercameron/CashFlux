@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/cancelwatch"
 	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -712,13 +713,11 @@ func rhySmartPayButton() ui.Node {
 // action, not a permanent nag banner).
 func rhyCsvExport(rv rhythmView) func() {
 	return func() {
-		var b strings.Builder
-		b.WriteString("date,name,amount\n")
-		for _, occ := range rv.Agenda {
-			fmt.Fprintf(&b, "%s,%q,%s\n", occ.Date.Format("2006-01-02"), occ.R.Label,
-				money.FormatMinor(occ.R.Amount.Amount, rv.Dec))
+		dues := make([]bills.Due, len(rv.Agenda))
+		for i, occ := range rv.Agenda {
+			dues[i] = bills.Due{Day: occ.Date, Name: occ.R.Label, Amount: occ.R.Amount}
 		}
-		downloadBytes("recurring.csv", "text/csv", []byte(b.String()))
+		downloadBytes("recurring.csv", "text/csv", bills.DueCSV(dues, rv.Dec))
 	}
 }
 

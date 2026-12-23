@@ -35,6 +35,20 @@ func TestGuardAndRestore(t *testing.T) {
 	}
 }
 
+// A cell of a table is guarded like text, unless it is nothing but a number.
+func TestCell(t *testing.T) {
+	for _, number := range []string{"-4.50", "+4", "-1,300.25", "-$1,300", "+12%", "-1 300,25 €", "4.50", "Coffee Shop", ""} {
+		if got := Cell(number); got != number {
+			t.Errorf("Cell(%q) = %q, want it unchanged", number, got)
+		}
+	}
+	for _, text := range []string{"=1+1", "=4", "+1+1", "-1-1", "-2*3", "-A1", "-1E5", "-", "+$", "-(1)", "@4", "\t4", "\r-4", "-4\t=1+1", "'4", `+cmd|' /C calc'!A0`} {
+		if got := Cell(text); got != "'"+text {
+			t.Errorf("Cell(%q) = %q, want it guarded", text, got)
+		}
+	}
+}
+
 func TestRestoreLeavesUnguardedTextAlone(t *testing.T) {
 	for _, value := range []string{"' text", "plain text", ""} {
 		if got := Restore(value); got != value {

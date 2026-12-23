@@ -34,3 +34,21 @@ func TestCSV(t *testing.T) {
 		t.Errorf("loan row = %q", lines[2])
 	}
 }
+
+// A name that begins like a formula is text in both files.
+func TestNamesAreNoFormulas(t *testing.T) {
+	for name, want := range map[string]string{
+		"=1+1": "'=1+1", "+1+1": "'+1+1", "-1+1": "'-1+1", "@SUM(A1)": "'@SUM(A1)", "\t=1": "'\t=1", "\r=1": "\"'\r=1\"",
+		`=HYPERLINK("x","y")`: `"'=HYPERLINK(""x"",""y"")"`, `Rent "flat"`: `"Rent ""flat"""`,
+	} {
+		day := d(2026, time.June, 15)
+		bill := string(CSV([]Bill{{Name: name, Amount: money.New(5, "USD"), DueDate: day}}, func(money.Money) string { return "-0.05" }))
+		if bill != "Name,Due date,Days until,Amount\n"+want+",2026-06-15,0,-0.05\n" {
+			t.Errorf("a bill named %q: %q", name, bill)
+		}
+		due := string(DueCSV([]Due{{Day: day, Name: name, Amount: money.New(-5, "USD")}}, 2))
+		if due != "date,name,amount\n2026-06-15,"+want+",-0.05\n" {
+			t.Errorf("a payment named %q: %q", name, due)
+		}
+	}
+}
