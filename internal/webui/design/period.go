@@ -75,9 +75,10 @@ func (o PeriodOpts) step(first time.Time, by int) time.Time {
 }
 
 var (
-	// periodStyle hangs the padding of the first arrow out, so that it lines up with the title.
+	// periodStyle frames the name and its arrows like the choices beside them. The frame is an outline, so
+	// that it adds nothing to the height of the arrows.
 	periodStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: inline-flex; align-items: center; max-width: 100%; margin-inline-start: calc(-1 * var(--fw-space-sm))"))
+		return css.Style(css.Decls("box-sizing: border-box; display: inline-flex; align-items: center; justify-content: space-between; min-block-size: var(--fw-control-icon); max-width: 100%; outline: var(--fw-line-default); outline-offset: calc(-1 * var(--fw-border-width)); border-radius: var(--fw-radius-sm)"))
 	}}
 	// periodNameStyle is as wide as the longest month, so that the buttons stay under the pointer. With
 	// large text on a phone it gives way, and the year goes below the month. A long month then reaches

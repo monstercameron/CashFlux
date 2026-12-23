@@ -6,6 +6,7 @@ package design_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/testkit"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -136,12 +138,12 @@ func TestPageMenuFollowsTheData(t *testing.T) {
 	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
 		return design.Page(ctx, design.PageOpts{Title: kit.Msg("t.title"), MoreFn: entries.Get, OnMore: func(id string) { chosen = id }})
 	})
-	if strings.Contains(s.Text(), "More") {
+	if len(s.QueryAll("[data-menu]")) != 0 {
 		t.Error("there is an empty menu")
 	}
 	entries.Set([]widgets.MenuEntry{{ID: "all", Label: kit.Lit("Show all")}})
 	s.Flush()
-	s.User.Click(s.QueryAll("[data-menu]")[0])
+	s.Press("button", "More")
 	s.Press("menuitem", "Show all")
 	if chosen != "all" {
 		t.Errorf("chose %q", chosen)
@@ -194,5 +196,45 @@ func TestATitleOfOneWordAsksForItsWholeLine(t *testing.T) {
 		if got, _ := s.QueryAll("h1")[0].CSSVar("--letters"); got != letters {
 			t.Errorf("%s asks for %s letters, want %s", title, got, letters)
 		}
+	}
+}
+
+// The filters follow the title and the buttons end the line. With little room the filters come last, for
+// the eye and for the Tab key.
+func TestHeadKeepsFiltersAndButtonsApart(t *testing.T) {
+	for _, c := range []struct {
+		roomy bool
+		want  []string
+	}{{true, []string{"h1", "scope", "actions"}}, {false, []string{"h1", "actions", "scope"}}} {
+		window := observers.NewMocks()
+		window.SetMediaQuery("(min-width: 73rem)", c.roomy)
+		s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+			return design.Page(observers.WithMocks(ctx, window), design.PageOpts{
+				Title: kit.Msg("t.title"), Main: &widgets.Action{Label: kit.Lit("Add"), Href: "?open=new"},
+				Scope: func(context.Context) h.Node { return h.Span(h.T("filters")) },
+			})
+		})
+		var got []string
+		for _, part := range s.QueryAll("header > h1, header > [data-scope], header > [data-actions]") {
+			name := "h1"
+			for _, side := range []string{"scope", "actions"} {
+				if _, there := part.Attr("data-" + side); there {
+					name = side
+				}
+			}
+			got = append(got, name)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("roomy %v: the head is %v, not %v", c.roomy, got, c.want)
+		}
+	}
+}
+
+func TestHeadWithoutButtonsHasNoPlaceForThem(t *testing.T) {
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Page(ctx, design.PageOpts{Title: kit.Msg("t.title")})
+	})
+	if len(s.QueryAll("[data-actions], [data-scope]")) != 0 {
+		t.Error("the head has an empty part")
 	}
 }

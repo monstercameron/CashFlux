@@ -48,7 +48,7 @@ Figures in columns use tabular numerals and line up at the decimal point; `desig
 
 ```
 ┌ rail ───────┬───────────────────────────────────────────────────────────────┐
-│ Home        │ Budgets                           ‹ March 2026 ›   [Add budget]│  title, period, one main action
+│ Home        │ Budgets  [‹ March 2026 ›]                [⋯] [Add budget]│  title and filters; menu, main action
 │ Transactions│                                                               │
 │ Accounts    │ Groceries is $38 over. The other 11 budgets are on track.     │  the answer
 │ …           │                                                               │
@@ -62,7 +62,7 @@ Figures in columns use tabular numerals and line up at the decimal point; `desig
 
 Top to bottom, and in this order in the markup:
 
-1. **Head.** Title, at most one filter that rules the whole page (usually the period), one main action. Everything else goes in a "More" menu.
+1. **Head.** Two sides. On the left the title, followed by what the page is looking at: the few filters that rule all of it, usually the period and the member (`PageOpts.Scope`). On the right what can be done: the ⋯ menu with everything rare, and last the one main action. Every control is one control high (`--fw-control-icon`) and has the same frame. Below 73 rem the title and the buttons keep the first line, and the filters get a line of their own under it; the main action never drops below the title unless the text is enlarged. `design.Page` does all of this: a page never arranges its own head, and never puts an action among the filters.
 2. **Answer.** One or two sentences, from the kernel's view model. It states the result, never a tip or a greeting. When it cannot be known, it says what is missing: "Add an account to see what you can spend."
    The answer is **one large sentence with one figure**, at most three lines on a phone. Everything else is a note under it, set as text.
 3. **Attention.** Up to three things that need a decision, worst first, each with the action that fixes it. Absent when there are none. No "all good" box. When a notice offers the main action of the page, the main button is left out or quiet; it comes back when the notice is dismissed.

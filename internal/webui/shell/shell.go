@@ -69,7 +69,7 @@ func Frame(areas Areas) router.LayoutFunc {
 		return h.Fragment(lookNode(look), h.Div(rootStyle.Sheet(), h.BindHTMLAttr("data-theme", mode.Mode()),
 			h.Shortcut(design.KeyHelp, func(h.Event) { rc.Navigate("/help?view=keys") }, h.SkipEditable()),
 			widgets.AppShell(ctx, widgets.AppShellOpts{
-				Fit:    widgets.FitWide,
+				Fit: widgets.FitWide, MainPadding: new(widgets.PaddingLg),
 				Header: func(ctx context.Context) h.Node { return bar(ctx, who, side, wide) },
 				Side:   func(ctx context.Context) h.Node { return h.If(wide, rail) },
 				Main: func(ctx context.Context) h.Node {
@@ -90,7 +90,7 @@ func Frame(areas Areas) router.LayoutFunc {
 func railOf(ctx context.Context, mode *widgets.ModeToggle, own *design.Data[pages.List], look *design.Data[chosen], onPick func()) h.Node {
 	rc := router.From(ctx)
 	return widgets.NavRail(ctx, widgets.NavRailOpts{
-		Common: kit.Common{Attrs: []h.Item{h.BindAttr("data-within", func(t *rx.Track) string { return parents[rc.Location(t).Path] }), design.SlidingMark(ctx, func(t *rx.Track) string { return rc.Location(t).Path })}},
+		Common: kit.Common{Attrs: []h.Item{h.Data("rail", ""), h.BindAttr("data-within", func(t *rx.Track) string { return parents[rc.Location(t).Path] }), design.SlidingMark(ctx, func(t *rx.Track) string { return rc.Location(t).Path })}},
 		Label:  kit.Msg("web.nav"), GroupsFn: func(t *rx.Track) []widgets.NavGroup {
 			list, _ := own.Get(t)
 			c, _ := look.Get(t)

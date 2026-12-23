@@ -54,7 +54,7 @@ func (s *Selection) Signal() *rx.Signal[[]string] { return s.ids }
 func (s *Selection) Button(context.Context) h.Node {
 	return h.If(func(t *rx.Track) bool { return len(s.all(t)) > 0 }, func(ctx context.Context) h.Node {
 		return kit.Button(ctx, kit.ButtonOpts{
-			Common: kit.Common{ID: a11y.UseID(ctx, "select"), Attrs: []h.Item{h.Ref(s.button)}}, Label: kit.Msg("web.select"), Variant: kit.Ghost, Pressed: s.active,
+			Common: kit.Common{ID: a11y.UseID(ctx, "select"), Attrs: []h.Item{h.Ref(s.button)}}, Label: kit.Msg("web.select"), Variant: kit.Outline, Pressed: s.active,
 			OnClick: func() {
 				if s.active(rx.Untracked()) {
 					s.End()

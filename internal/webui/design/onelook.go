@@ -2,7 +2,11 @@
 
 package design
 
-import "github.com/monstercameron/GoWebFrameWerks/css"
+import (
+	"github.com/monstercameron/GoWebFrameWerks/css"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+)
 
 // foldSign is the one sign for something that opens: an angle that points right while it is closed and
 // down once it is open. It stands before the words, as large as IconChevron beside a heading of 1rem.
@@ -17,12 +21,13 @@ func oneLook() []css.GlobalRule {
 	)
 	down := css.Decls("transform: rotate(45deg)")
 	turns := css.Media("(prefers-reduced-motion: no-preference)", css.Transition("transform var(--fw-duration-fast) var(--fw-ease)"))
-	return append(within(), []css.GlobalRule{
+	return append(append(within(), layout()...), []css.GlobalRule{
 		// One of a few: buttons joined in one frame. With little room they go on in the next line and
 		// fill it. The widget either lets them scroll out of sight or takes them apart
-		// (monstercameron/GoWebFrameWidgets#282).
-		css.Global(css.LayerWhen, strip, css.Decls("inline-size: fit-content; max-inline-size: 100%; flex-wrap: wrap; gap: var(--fw-border-width); overflow: clip; border: var(--fw-line-default); border-radius: var(--fw-radius-sm); background: var(--fw-border)")),
-		css.Global(css.LayerWhen, strip+" > button", css.Decls("flex: 1 1 auto; max-inline-size: 100%; border: 0; border-radius: 0; white-space: normal; overflow-wrap: anywhere; outline-offset: calc(-1 * var(--fw-focus-width))")),
+		// (monstercameron/GoWebFrameWidgets#282). The frame is an outline: a border would make it higher than
+		// the fields and buttons beside it.
+		css.Global(css.LayerWhen, strip, css.Decls("min-block-size: var(--c-icon); inline-size: fit-content; max-inline-size: 100%; flex-wrap: wrap; gap: var(--fw-border-width); overflow: clip; border: 0; outline: var(--fw-line-default); outline-offset: calc(-1 * var(--fw-border-width)); border-radius: var(--fw-radius-sm); background: var(--fw-border)")),
+		css.Global(css.LayerWhen, strip+" > button", css.Decls("flex: 1 1 auto; padding-block: var(--fw-space-2xs); max-inline-size: 100%; border: 0; border-radius: 0; white-space: normal; overflow-wrap: anywhere; outline-offset: calc(-1 * var(--fw-focus-width))")),
 
 		// Something that opens. The browser draws a triangle for one widget, and another one has a
 		// triangle that points down while it is closed (monstercameron/GoWebFrameWidgets#281).
@@ -43,6 +48,36 @@ func oneLook() []css.GlobalRule {
 		// Beside large text two words at the stops of a slider do not fit on one line of a phone.
 		css.Global(css.LayerWhen, `span[style*="--c-mark:"] ~ span[style*="--c-mark:"]`, css.Container("(max-width: 15rem)", css.Decls("grid-row: 2"))),
 	}...)
+}
+
+// layout keeps the menu in sight and the controls of a page head at one height.
+func layout() []css.GlobalRule {
+	const (
+		rail  = "[data-rail]"
+		scope = "[data-scope]"
+	)
+	return []css.GlobalRule{
+		// The menu stays in place while the page scrolls. It is sticky, but the widget makes the column
+		// around it no longer than the menu itself, so there is nothing to stick in
+		// (monstercameron/GoWebFrameWidgets#302).
+		css.Global(css.LayerWhen, "div:has(> "+rail+"):has(+ main)", css.Decls("align-self: stretch")),
+		// At the end of the menu the page behind it does not start to scroll.
+		css.Global(css.LayerWhen, rail, css.Decls("overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--fw-border) transparent")),
+		// It opens with the current page in sight, and at its top when the page is there anyway.
+		css.Global(css.LayerWhen, rail+` [aria-current="page"]`, css.RawDecl("scroll-margin-block-start", "40vh"), css.RawDecl("scroll-initial-target", "nearest")),
+		// With a mouse the entries stand closer, so that more of them are in sight.
+		css.GlobalMedia(css.LayerWhen, "(pointer: fine)", rail+" ul", css.Decls("gap: 0")),
+		css.GlobalMedia(css.LayerWhen, "(pointer: fine)", rail+" [data-nav-item]", css.Decls("padding-block: var(--fw-space-2xs)")),
+
+		// A field without a visible name keeps no room for one, so that it lines up with the buttons
+		// beside it (monstercameron/GoWebFrameWidgets#289).
+		css.Global(css.LayerWhen, "label:empty", css.Decls("display: none")),
+		css.Global(css.LayerWhen, scope+` [role="group"][data-orientation="horizontal"]`, css.Decls("min-block-size: var(--fw-control-icon)")),
+		css.Global(css.LayerWhen, `:is([data-scope], [data-actions]):empty`, css.Decls("display: none")),
+		// On a phone the choices fill their lines, so that both edges of the page stay straight.
+		css.GlobalMedia(css.LayerWhen, ds.BelowMD, scope+" > *, "+scope+` > [data-row="true"] > *`, css.Decls("flex: 1 1 auto")),
+		css.GlobalMedia(css.LayerWhen, ds.BelowMD, scope+" select", css.Decls("inline-size: 100%")),
+	}
 }
 
 // MenuParents are the entries of the menu that other pages belong to.

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/head"
@@ -27,7 +28,8 @@ import (
 // PageOpts parameterises Page.
 type PageOpts struct {
 	Title kit.Text
-	// Scope is the one filter that rules the whole page, usually the period.
+	// Scope is what the page is looking at: the filters that rule all of it, usually the period and the
+	// member. They stand beside the title, away from the buttons that do something.
 	Scope func(context.Context) h.Node
 	// Main is the page's one primary action. Leave it out when the member may not use it.
 	Main *widgets.Action
@@ -63,18 +65,30 @@ type PageOpts struct {
 	Topics *TopicsOpts
 }
 
+// roomyHead is a window with room for the title, the scope and the buttons on one line, beside the menu.
+const roomyHead = "(min-width: 73rem)"
+
 var (
 	// A column and not a grid: in a grid nothing could stay in sight longer than its own line.
 	pageStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; flex-direction: column; gap: var(--fw-space-lg); padding-block-end: var(--fw-space-lg)"))
 	}}
+	// The head has two sides. What the page is looking at follows the title, and what can be done stands
+	// at the end of the line. All of it is one control high.
 	headStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-sm) var(--fw-space-md)"))
+		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-sm) var(--fw-space-md); min-block-size: var(--fw-control-icon)"))
+	}}
+	// Below the title the scope has a line of its own. Beside it, it breaks before the buttons do.
+	scopeStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-xs) var(--fw-space-sm); min-width: 0"), css.Media(roomyHead, css.Decls("flex-basis: 16rem")))
+	}}
+	actionsStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("flex: none; max-width: 100%; display: flex; align-items: center; gap: var(--fw-space-xs); margin-inline-start: auto"))
 	}}
 	// A title asks for as much room as two lines of it take. On a phone the buttons go below it when they
 	// would leave it less.
 	titleStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("flex: 1 1 min(100%, calc(var(--letters, 0) * 0.3em)); min-width: min-content; margin: 0; font-family: var(--fw-font-display); font-size: var(--fw-text-xl); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft)"), ds.FocusRing)
+		return css.Style(css.Decls("flex: 1 1 min(100%, calc(var(--letters, 0) * 0.3em)); min-width: min-content; margin: 0; font-family: var(--fw-font-display); font-size: var(--fw-text-xl); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft)"), css.Media(roomyHead, css.Decls("flex: 0 1 auto")), ds.FocusRing)
 	}}
 	noteStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("margin: 0; max-width: 70ch; color: var(--fw-muted)"))
@@ -168,12 +182,25 @@ func titleRoom(title string) int {
 func pageHead(ctx context.Context, o PageOpts, title rx.Getter[string]) h.Node {
 	items := []h.Item{headStyle.Sheet(), h.H1(titleStyle.Sheet(), h.ID(kit.Common{}.ElementID(ctx, "title")), h.TabIndex(-1),
 		css.BindProp("--letters", func(t *rx.Track) string { return strconv.Itoa(titleRoom(title(t))) }), h.Text(title))}
-	// On a phone the title shares its line with the buttons, and the scope comes below them.
-	below := rx.Getter[bool](rx.Const(false))
+	// With little room the title shares its line with the buttons, and the scope comes below them.
+	scope := func(ctx context.Context) h.Node { return h.Div(scopeStyle.Sheet(), h.Data("scope", ""), o.Scope(ctx)) }
+	beside := rx.Getter[bool](rx.Const(false))
 	if o.Scope != nil {
-		below = observers.MatchMedia(ctx, ds.BelowMD)
-		items = append(items, h.If(func(t *rx.Track) bool { return !below(t) }, o.Scope))
+		beside = observers.MatchMedia(ctx, roomyHead)
+		items = append(items, h.If(beside, scope))
 	}
+	if actions := pageActions(ctx, o); len(actions) > 0 {
+		items = append(items, h.Div(append(actions, actionsStyle.Sheet(), h.Data("actions", ""))...))
+	}
+	if o.Scope != nil {
+		items = append(items, h.If(func(t *rx.Track) bool { return !beside(t) }, scope))
+	}
+	return h.Header(items...)
+}
+
+// pageActions are the menu of the page and its main action, which comes last.
+func pageActions(ctx context.Context, o PageOpts) []h.Item {
+	var items []h.Item
 	if o.MoreFn != nil {
 		items = append(items, moreMenu(o.MoreFn, o.OnMore))
 	} else if len(o.More) > 0 {
@@ -187,10 +214,7 @@ func pageHead(ctx context.Context, o PageOpts, title rx.Getter[string]) h.Node {
 			items = append(items, button(ctx))
 		}
 	}
-	if o.Scope != nil {
-		items = append(items, h.If(below, o.Scope))
-	}
-	return h.Header(items...)
+	return items
 }
 
 func mainButton(ctx context.Context, action widgets.Action) h.Node {
@@ -209,7 +233,8 @@ func moreMenu(entries rx.Getter[[]widgets.MenuEntry], choose func(id string)) h.
 			return h.Fragment()
 		}
 		return widgets.Menu(ctx, widgets.MenuOpts{
-			Common: kit.Common{Attrs: []h.Item{onScreen()}}, Label: kit.Msg("web.more"), Items: liveEntries(ctx, entries), OnSelect: choose, Variant: kit.Ghost,
+			Common: kit.Common{Attrs: []h.Item{onScreen()}}, Label: kit.Msg("web.more"), Items: liveEntries(ctx, entries), OnSelect: choose,
+			IconOnly: true, Leading: IconDots.Draw, Variant: kit.Outline, Placement: a11y.BottomEnd,
 			OnOpenChange: menu.open.Set,
 		})
 	})
