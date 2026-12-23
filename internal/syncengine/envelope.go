@@ -122,6 +122,9 @@ func (b ChangeBatch) Validate() error {
 		if len(b.SnapshotJSON) == 0 || !json.Valid(b.SnapshotJSON) {
 			return errors.New("syncengine: snapshot batch requires valid JSON")
 		}
+		if store.Newer(b.SnapshotJSON) {
+			return ErrNewerApp
+		}
 	default:
 		return fmt.Errorf("syncengine: unknown batch kind %q", b.Kind)
 	}

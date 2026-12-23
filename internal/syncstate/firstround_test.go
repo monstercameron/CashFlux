@@ -15,19 +15,20 @@ func TestFirstRound(t *testing.T) {
 		after  time.Duration // since the first question
 		want   time.Duration
 	}{
-		"just opened":                 {status: PhaseLocal, want: 30 * time.Second},
-		"under way":                   {noted: PhaseSyncing, status: PhaseSyncing, after: 10 * time.Second, want: 20 * time.Second},
-		"everything came in":          {noted: PhaseSynced, status: PhaseSynced},
-		"no connection":               {noted: PhaseOffline, status: PhaseOffline},
-		"an error is tried again":     {noted: PhaseError, status: PhaseError, after: 29 * time.Second, want: time.Second},
-		"no answer":                   {noted: PhaseError, status: PhaseError, after: 30 * time.Second},
-		"long ago":                    {status: PhaseSyncing, after: time.Hour},
-		"two copies in conflict":      {noted: PhaseConflict, status: PhaseConflict, after: time.Hour, want: 30 * time.Second},
-		"locked":                      {status: PhaseLocked, after: time.Hour, want: 30 * time.Second},
-		"another passcode":            {status: PhaseLockedDifferentPasscode, after: time.Hour, want: 30 * time.Second},
-		"no passcode yet":             {status: PhaseNeedsDataProtection, after: time.Hour, want: 30 * time.Second},
-		"in, with a decision to make": {noted: PhaseSynced, status: PhaseRebind},
-		"nobody knows whose it is":    {status: PhaseIdentityUnknown, after: time.Minute},
+		"just opened":                     {status: PhaseLocal, want: 30 * time.Second},
+		"under way":                       {noted: PhaseSyncing, status: PhaseSyncing, after: 10 * time.Second, want: 20 * time.Second},
+		"everything came in":              {noted: PhaseSynced, status: PhaseSynced},
+		"no connection":                   {noted: PhaseOffline, status: PhaseOffline},
+		"an error is tried again":         {noted: PhaseError, status: PhaseError, after: 29 * time.Second, want: time.Second},
+		"no answer":                       {noted: PhaseError, status: PhaseError, after: 30 * time.Second},
+		"long ago":                        {status: PhaseSyncing, after: time.Hour},
+		"two copies in conflict":          {noted: PhaseConflict, status: PhaseConflict, after: time.Hour, want: 30 * time.Second},
+		"locked":                          {status: PhaseLocked, after: time.Hour, want: 30 * time.Second},
+		"another passcode":                {status: PhaseLockedDifferentPasscode, after: time.Hour, want: 30 * time.Second},
+		"no passcode yet":                 {status: PhaseNeedsDataProtection, after: time.Hour, want: 30 * time.Second},
+		"newer version on another device": {status: PhaseNewerApp, after: time.Hour, want: 30 * time.Second},
+		"in, with a decision to make":     {noted: PhaseSynced, status: PhaseRebind},
+		"nobody knows whose it is":        {status: PhaseIdentityUnknown, after: time.Minute},
 	} {
 		now := start
 		round := FirstRound{Patience: 30 * time.Second, Now: func() time.Time { return now }}

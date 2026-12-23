@@ -31,8 +31,8 @@ var (
 	ErrOffline                = errors.New("syncengine: device is offline")
 	ErrLocalWaiting           = errors.New("syncengine: changes on this device come first")
 	ErrNoActiveConflict       = errors.New("syncengine: no active conflict to resolve")
-	// ErrNewerApp means a device sent changes that this version cannot keep in full.
-	ErrNewerApp = errors.New("another device of this household has a newer version of CashFlux; update CashFlux on this device to sync again, and until then your changes stay here")
+	// ErrNewerApp means a device sent changes or a household that this version cannot keep in full.
+	ErrNewerApp = errors.New("Another device uses a newer version of CashFlux. Update this one to sync. Your changes here are kept on this device.")
 	// ErrChangesOutOfOrder means the server repeated changes, left some out, or went back.
 	ErrChangesOutOfOrder    = errors.New("the server did not send the next changes in order, so nothing was changed on this device; CashFlux tries again later")
 	ErrConflictCopyOutdated = errors.New("client data changed since the conflict was saved; merge is paused to protect your changes")
@@ -411,6 +411,9 @@ func (e *Engine) syncOnceLocked(ctx context.Context) error {
 		return e.recordStateReadFailure(err)
 	}
 	if existingConflict != nil && existingConflict.Checkpoint.State == conflictcheckpoint.StateKept {
+		if store.Newer(existingConflict.ServerJSON) {
+			return e.recordNewerAppLocked(cursor)
+		}
 		if e.cfg.PreserveConflict != nil && !e.resolvingClient && !existingConflict.RequiresReview && !isOffline && e.cipher.Ready() == nil {
 			return e.resolveClientConflictLocked(ctx, *existingConflict)
 		}
@@ -511,6 +514,10 @@ func (e *Engine) syncOnceLocked(ctx context.Context) error {
 // preservation callback succeeds. A recursive sync may discover a newer remote
 // conflict; resolvingClient leaves that conflict intact for the next cycle.
 func (e *Engine) resolveClientConflictLocked(ctx context.Context, conflict StoredConflict) error {
+	if store.Newer(conflict.ServerJSON) {
+		cursor, _ := e.state.LoadCursor(e.cfg.Scope)
+		return e.recordNewerAppLocked(cursor)
+	}
 	var localRevision uint64
 	if e.cfg.LocalRevision != nil {
 		localRevision = e.cfg.LocalRevision()
@@ -571,6 +578,18 @@ func (e *Engine) recordStateReadFailure(err error) error {
 	return err
 }
 
+func (e *Engine) recordNewerAppLocked(cursor WorkspaceCursor) error {
+	outbox, _ := e.state.LoadOutbox()
+	pending := len(OutboxForScope(outbox, e.cfg.Scope))
+	e.setStatus(StatusSnapshot{
+		Phase:      syncstate.PhaseNewerApp,
+		Pending:    pending,
+		AppliedSeq: cursor.AppliedSeq,
+		Message:    ErrNewerApp.Error(),
+	}, true)
+	return ErrNewerApp
+}
+
 func (e *Engine) recordFailureLocked(cursor WorkspaceCursor, err error) error {
 	outbox, _ := e.state.LoadOutbox()
 	pending := len(OutboxForScope(outbox, e.cfg.Scope))
@@ -590,11 +609,16 @@ func (e *Engine) recordFailureLocked(cursor WorkspaceCursor, err error) error {
 		e.runMu.Unlock()
 		nextRetry = e.cfg.Now().Add(delay)
 	}
+	message := err.Error()
+	if phase == syncstate.PhaseNewerApp {
+		message = ErrNewerApp.Error()
+		err = ErrNewerApp
+	}
 	e.setStatus(StatusSnapshot{
 		Phase:       phase,
 		Pending:     pending,
 		AppliedSeq:  cursor.AppliedSeq,
-		Message:     err.Error(),
+		Message:     message,
 		NextRetryAt: nextRetry,
 	}, true)
 	return err
@@ -627,6 +651,8 @@ func classifySyncError(err error) syncstate.SyncPhase {
 		return syncstate.PhaseOffline
 	case errors.Is(err, ErrLocalWaiting):
 		return syncstate.PhaseSyncing
+	case errors.Is(err, ErrNewerApp), errors.Is(err, store.ErrNewer):
+		return syncstate.PhaseNewerApp
 	default:
 		return syncstate.PhaseError
 	}
@@ -686,6 +712,9 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 			plainSnap, err := e.cipher.Decrypt(ctx, snap.Blob)
 			if err != nil {
 				return fmt.Errorf("decrypt v2 snapshot: %w", err)
+			}
+			if store.Newer(plainSnap) {
+				return ErrNewerApp
 			}
 			tailBatches, head, err := e.fetchAndDecryptChangesLocked(ctx, snap.CoversSeq, firstPage.Head)
 			if err != nil {
@@ -881,6 +910,9 @@ func (e *Engine) compareCurrentClient(ctx context.Context, server []byte) ([]byt
 }
 
 func (e *Engine) applyRemoteSnapshotLocked(cursor *WorkspaceCursor, serverJSON []byte, head, snapshotSeq int64) error {
+	if store.Newer(serverJSON) {
+		return ErrNewerApp
+	}
 	prevJSON, _ := e.local.ExportRedactedJSON()
 	if cursor.AppliedSeq > 0 {
 		if err := CheckDestructiveGuard(prevJSON, serverJSON, false); err != nil {
@@ -888,6 +920,9 @@ func (e *Engine) applyRemoteSnapshotLocked(cursor *WorkspaceCursor, serverJSON [
 		}
 	}
 	if err := e.local.ApplyRemoteSnapshot(serverJSON); err != nil {
+		if errors.Is(err, store.ErrNewer) {
+			return ErrNewerApp
+		}
 		return fmt.Errorf("apply remote v2 snapshot: %w", err)
 	}
 	cursor.reached(head)
@@ -1032,6 +1067,9 @@ func (e *Engine) buildServerPreviewLocked(ctx context.Context, head int64, log [
 	if err != nil {
 		return nil, 0, fmt.Errorf("decrypt v2 snapshot: %w", err)
 	}
+	if store.Newer(plain) {
+		return nil, 0, ErrNewerApp
+	}
 	tail, upTo, err := e.fetchAndDecryptChangesLocked(ctx, snap.CoversSeq, head)
 	if err != nil {
 		return nil, 0, err
@@ -1041,6 +1079,9 @@ func (e *Engine) buildServerPreviewLocked(ctx context.Context, head int64, log [
 }
 
 func (e *Engine) enterConflictLocked(cursor WorkspaceCursor, serverJSON []byte, serverHead int64, colliding []RecordKey, localPending []store.RecordChange) error {
+	if store.Newer(serverJSON) {
+		return ErrNewerApp
+	}
 	localJSON, err := e.local.ExportRedactedJSON()
 	if err != nil {
 		return fmt.Errorf("export local dataset for conflict checkpoint: %w", err)
@@ -1254,6 +1295,10 @@ func (e *Engine) ResolveKeepLocal(ctx context.Context) error {
 	if conflict == nil {
 		return ErrNoActiveConflict
 	}
+	if store.Newer(conflict.ServerJSON) {
+		cursor, _ := e.state.LoadCursor(e.cfg.Scope)
+		return e.recordNewerAppLocked(cursor)
+	}
 	if err := e.cipher.Ready(); err != nil {
 		return err
 	}
@@ -1276,6 +1321,10 @@ func (e *Engine) ResolveUseServer(ctx context.Context) error {
 	}
 	if conflict == nil {
 		return ErrNoActiveConflict
+	}
+	if store.Newer(conflict.ServerJSON) {
+		cursor, _ := e.state.LoadCursor(e.cfg.Scope)
+		return e.recordNewerAppLocked(cursor)
 	}
 	if err := e.local.ApplyRemoteSnapshot(conflict.ServerJSON); err != nil {
 		return fmt.Errorf("apply server conflict copy: %w", err)
@@ -1324,6 +1373,10 @@ func (e *Engine) ResolveMerge(ctx context.Context, prefer MergePreference) (Merg
 	}
 	if conflict == nil {
 		return MergeSummary{}, ErrNoActiveConflict
+	}
+	if store.Newer(conflict.ServerJSON) {
+		cursor, _ := e.state.LoadCursor(e.cfg.Scope)
+		return MergeSummary{}, e.recordNewerAppLocked(cursor)
 	}
 	if err := e.cipher.Ready(); err != nil {
 		return MergeSummary{}, err
@@ -1407,6 +1460,9 @@ func (e *Engine) nextID() string {
 }
 
 func materializeSnapshotWithBatches(baseSnapshotJSON []byte, batches []ChangeBatch) ([]byte, error) {
+	if store.Newer(baseSnapshotJSON) {
+		return nil, ErrNewerApp
+	}
 	if len(batches) == 0 {
 		return baseSnapshotJSON, nil
 	}
@@ -1416,6 +1472,9 @@ func materializeSnapshotWithBatches(baseSnapshotJSON []byte, batches []ChangeBat
 			break
 		}
 	}
+	if store.Newer(baseSnapshotJSON) {
+		return nil, ErrNewerApp
+	}
 	db, err := store.NewMemory()
 	if err != nil {
 		return nil, fmt.Errorf("syncengine: open preview store: %w", err)
@@ -1423,6 +1482,9 @@ func materializeSnapshotWithBatches(baseSnapshotJSON []byte, batches []ChangeBat
 	defer db.Close()
 	if len(baseSnapshotJSON) > 0 {
 		if err := loadJSONIntoStore(db, baseSnapshotJSON); err != nil {
+			if errors.Is(err, store.ErrNewer) {
+				return nil, ErrNewerApp
+			}
 			return nil, fmt.Errorf("syncengine: import preview snapshot: %w", err)
 		}
 	}

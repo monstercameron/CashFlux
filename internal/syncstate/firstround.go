@@ -47,7 +47,7 @@ func (r *FirstRound) Wait(status string) time.Duration {
 		r.since = now()
 	}
 	switch NormalizePhase(status) {
-	case PhaseConflict, PhaseLocked, PhaseLockedDifferentPasscode, PhaseNeedsDataProtection:
+	case PhaseConflict, PhaseLocked, PhaseLockedDifferentPasscode, PhaseNeedsDataProtection, PhaseNewerApp:
 		return r.Patience
 	}
 	return max(0, r.Patience-now().Sub(r.since))
