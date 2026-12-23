@@ -68,7 +68,7 @@ func TestAnswers(t *testing.T) {
 			"2 cards have no limit yet, so they are not counted."},
 		{"several cards above the target", "", func(p *credit.Page) { p.Answer.Missing, p.Answer.NoLimit = nil, 0 },
 			"Paying $6,980 in all brings every card to 30%."},
-		{"one card above the target", "robin", everybody, "Your cards use 49% of their limits. Paying $3,360 on Everyday Card brings it to 30%."},
+		{"one card above the target", "robin", everybody, "Your cards use 49% of their limits. Paying $3,360 on Everyday Card brings that card to 30%."},
 		{"the same for a member", "robin", func(*credit.Page) {}, "The cards of Robin use 49% of their limits."},
 		{"all within the target", "kim", everybody, "Your cards use 2% of their limits. That is within the 30% many lenders like to see."},
 		{"nothing owed", "kim", func(p *credit.Page) { p.Answer = credit.Answer{Case: credit.Nothing} }, "Kim owes nothing on their cards."},

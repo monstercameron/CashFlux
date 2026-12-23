@@ -10,7 +10,7 @@ var Copy = i18n.Catalog{
 		"web.credit.answer.use":              "Your cards use {percent} of their limits.",
 		"web.credit.answer.use.member":       "The cards of {member} use {percent} of their limits.",
 		"web.credit.answer.low":              "That is within the 30% many lenders like to see.",
-		"web.credit.answer.payOne":           "Paying {amount} on {card} brings it to 30%.",
+		"web.credit.answer.payOne":           "Paying {amount} on {card} brings that card to 30%.",
 		"web.credit.answer.payAll":           "Paying {amount} in all brings every card to 30%.",
 		"web.credit.answer.nothing":          "You owe nothing on your cards.",
 		"web.credit.answer.nothing.member":   "{member} owes nothing on their cards.",

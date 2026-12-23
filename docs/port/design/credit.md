@@ -13,7 +13,7 @@ From `Page.Answer`. Two sentences at most. When something is not counted, that t
 | `Case` | Sentences |
 | --- | --- |
 | `Low`: no card above 30% | Your cards use **18%** of their limits. That is within the 30% many lenders like to see. |
-| `High`, one card above 30% | Your cards use **39%** of their limits. Paying **$1,400** on Sapphire Card brings it to 30%. |
+| `High`, one card above 30% | Your cards use **39%** of their limits. Paying **$1,400** on Sapphire Card brings that card to 30%. |
 | `High`, several | Your cards use **47%** of their limits. Paying **$2,100** in all brings every card to 30%. |
 | `Nothing`: nothing owed | You owe nothing on your cards. |
 | `NoLimits`: no card has a limit | You owe **$2,410** on your cards. Add their limits to see how much of them you use. |
@@ -72,7 +72,7 @@ From 56.25 rem the cards take the left column, payments and the chart the right 
 ```
 │ Debt                                          Whose [Everyone ˅]  More ˅    [Add debt] │
 │ ( Plan | Loans | Cards )                                                               │
-│ Your cards use 39% of their limits. Paying $1,400 on Sapphire Card brings it to 30%.   │
+│ Your cards use 39% of their limits. Paying $1,400 on Sapphire Card brings that card to 30%.│
 │ This is not a credit score. Lenders and credit bureaus look at more than CashFlux …    │
 │ ┌ How much you use ───────────────────────────┐ ┌ 23 of 24 payments on time ─────────┐ │
 │ │ Sapphire Card                      58% used │ │ Sapphire Card             11 of 12 │ │
@@ -153,7 +153,7 @@ A bar is read as "Sapphire Card, 58%", with "30% of the limit" as its descriptio
 
 | About | Key and text |
 | --- | --- |
-| answer | `answer.use` Your cards use {percent}% of their limits.<br>`answer.low` That is within the 30% many lenders like to see.<br>`answer.payOne` Paying {amount} on {card} brings it to 30%.<br>`answer.payAll` Paying {amount} in all brings every card to 30%.<br>`answer.nothing` You owe nothing on your cards.<br>`answer.noLimits` You owe {amount} on your cards.<br>`answer.addLimits` Add their limits to see how much of them you use.<br>`answer.skippedOne` {card} has no limit yet, so it is not counted.<br>`answer.skipped` {count} card has no limit yet, so it is not counted. / {count} cards have no limit yet, so they are not counted.<br>`answer.partial` That leaves out cards in {currencies}, which have no exchange rate.<br>`answer.noRate` Add an exchange rate for {currencies} to see how much of your limits you use.<br>`answer.unknown` The balance of {card} cannot be worked out. |
+| answer | `answer.use` Your cards use {percent}% of their limits.<br>`answer.low` That is within the 30% many lenders like to see.<br>`answer.payOne` Paying {amount} on {card} brings that card to 30%.<br>`answer.payAll` Paying {amount} in all brings every card to 30%.<br>`answer.nothing` You owe nothing on your cards.<br>`answer.noLimits` You owe {amount} on your cards.<br>`answer.addLimits` Add their limits to see how much of them you use.<br>`answer.skippedOne` {card} has no limit yet, so it is not counted.<br>`answer.skipped` {count} card has no limit yet, so it is not counted. / {count} cards have no limit yet, so they are not counted.<br>`answer.partial` That leaves out cards in {currencies}, which have no exchange rate.<br>`answer.noRate` Add an exchange rate for {currencies} to see how much of your limits you use.<br>`answer.unknown` The balance of {card} cannot be worked out. |
 | one member | `answer.use.member` The cards of {member} use {percent}% of their limits.<br>`answer.nothing.member` {member} owes nothing on their cards.<br>`answer.noLimits.member` {member} owes {amount} on their cards. |
 | note, link | `note` This is not a credit score. Lenders and credit bureaus look at more than CashFlux knows, and each in its own way.<br>`ask` Ask the assistant |
 | attention | `need.over` {card} is {amount} over its limit of {limit}.<br>`need.unpaid` No payment for {card} was found for {day}. |
