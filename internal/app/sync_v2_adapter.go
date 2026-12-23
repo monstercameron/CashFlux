@@ -567,6 +567,9 @@ func publishV2SyncStatus(snap syncengine.StatusSnapshot) {
 		Pending: snap.Pending,
 		Message: snap.Message,
 	}
+	if snap.Phase == syncstate.PhaseNewerApp {
+		next.Message = uistate.T("cloud1.newerAppHint")
+	}
 	if !snap.LastSyncedAt.IsZero() {
 		next.LastSyncedAt = snap.LastSyncedAt.UTC().Format(time.RFC3339Nano)
 	} else {

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -28,8 +29,17 @@ var (
 	ErrWorkspaceDeleted       = errors.New("syncengine: remote workspace has been deleted")
 	ErrOffline                = errors.New("syncengine: device is offline")
 	ErrNoActiveConflict       = errors.New("syncengine: no active conflict to resolve")
-	ErrNewerApp               = errors.New("Another device uses a newer version of CashFlux. Update this one to sync. Your changes here are kept on this device.")
+	ErrNewerApp               = errors.New("syncengine: another device uses a newer version")
+	ErrHeadMismatch           = errors.New("syncengine: remote head changed before push")
 	ErrConflictCopyOutdated   = errors.New("client data changed since the conflict was saved; merge is paused to protect your changes")
+)
+
+// supportedSchemaVersion and supportedBatchVersion default to this build's
+// schema and batch format versions; tests override them to simulate updating
+// an older device to a newer CashFlux release.
+var (
+	supportedSchemaVersion = store.SchemaVersion
+	supportedBatchVersion  = BatchFormatVersion
 )
 
 // StatusSnapshot is the observable sync status published to the UI after every
@@ -555,11 +565,27 @@ func (e *Engine) recordStateReadFailure(err error) error {
 	return err
 }
 
+// SnapshotNewer reports whether raw JSON declares a dataset schemaVersion
+// newer than this build supports.
+func SnapshotNewer(raw []byte) bool {
+	return snapshotNewer(raw)
+}
+
 func snapshotNewer(raw []byte) bool {
 	var header struct {
 		SchemaVersion int `json:"schemaVersion"`
 	}
-	return json.Unmarshal(raw, &header) == nil && header.SchemaVersion > store.SchemaVersion
+	return json.Unmarshal(raw, &header) == nil && header.SchemaVersion > supportedSchemaVersion
+}
+
+func isHeadMismatchError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, ErrHeadMismatch) {
+		return true
+	}
+	return strings.Contains(strings.ToLower(err.Error()), "workspace head has advanced")
 }
 
 func (e *Engine) recordNewerAppLocked(cursor WorkspaceCursor) error {
@@ -569,7 +595,6 @@ func (e *Engine) recordNewerAppLocked(cursor WorkspaceCursor) error {
 		Phase:      syncstate.PhaseNewerApp,
 		Pending:    pending,
 		AppliedSeq: cursor.AppliedSeq,
-		Message:    ErrNewerApp.Error(),
 	}, true)
 	return ErrNewerApp
 }
@@ -595,7 +620,7 @@ func (e *Engine) recordFailureLocked(cursor WorkspaceCursor, err error) error {
 	}
 	message := err.Error()
 	if phase == syncstate.PhaseNewerApp {
-		message = ErrNewerApp.Error()
+		message = ""
 		err = ErrNewerApp
 	}
 	e.setStatus(StatusSnapshot{
@@ -1104,9 +1129,11 @@ func (e *Engine) pushOutboxLocked(ctx context.Context, cursor *WorkspaceCursor) 
 			attemptedIDs[entry.ChangeID] = true
 		}
 
+		expectedHead := cursor.AppliedSeq
 		resp, err := e.transport.AppendChanges(ctx, backendrpc.AppendChangesRequest{
-			Workspace: e.cfg.Scope.WorkspaceID,
-			Changes:   wireBatch,
+			Workspace:    e.cfg.Scope.WorkspaceID,
+			Changes:      wireBatch,
+			ExpectedHead: &expectedHead,
 		})
 		if err != nil {
 			// Reload outbox before marking attempts so concurrent new edits are
@@ -1115,14 +1142,22 @@ func (e *Engine) pushOutboxLocked(ctx context.Context, cursor *WorkspaceCursor) 
 			if loadErr == nil {
 				_ = e.state.SaveOutbox(MarkOutboxAttempt(latest, attemptedIDs, err.Error()))
 			}
+			if isHeadMismatchError(err) {
+				return fmt.Errorf("%w: %v", ErrHeadMismatch, err)
+			}
 			return fmt.Errorf("append v2 changes: %w", err)
 		}
 		if len(resp.Seqs) != len(mine) {
 			return fmt.Errorf("append v2 changes: server returned %d seqs for %d changes", len(resp.Seqs), len(mine))
 		}
 
+		gap := false
 		for i, entry := range mine {
-			cursor.RecordAck(entry.ChangeID, resp.Seqs[i])
+			seq := resp.Seqs[i]
+			if seq > cursor.AppliedSeq+1 {
+				gap = true
+			}
+			cursor.RecordAck(entry.ChangeID, seq)
 		}
 		latest, err := e.state.LoadOutbox()
 		if err != nil {
@@ -1133,6 +1168,13 @@ func (e *Engine) pushOutboxLocked(ctx context.Context, cursor *WorkspaceCursor) 
 		}
 		if err := e.state.SaveCursor(*cursor); err != nil {
 			return err
+		}
+		if gap {
+			// An older server ignored ExpectedHead and assigned a sequence after
+			// unseen remote changes. Stop before maybeUploadSnapshotLocked so no
+			// snapshot can cover or replace the unseen entries; the next cycle
+			// pulls them from cursor.AppliedSeq.
+			return ErrHeadMismatch
 		}
 	}
 }

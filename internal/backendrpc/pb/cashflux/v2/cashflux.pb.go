@@ -93,6 +93,7 @@ type AppendChangesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Workspace     string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
 	Changes       []*Change              `protobuf:"bytes,2,rep,name=changes,proto3" json:"changes,omitempty"`
+	ExpectedHead  *int64                 `protobuf:"varint,3,opt,name=expected_head,json=expectedHead,proto3,oneof" json:"expected_head,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -139,6 +140,13 @@ func (x *AppendChangesRequest) GetChanges() []*Change {
 		return x.Changes
 	}
 	return nil
+}
+
+func (x *AppendChangesRequest) GetExpectedHead() int64 {
+	if x != nil && x.ExpectedHead != nil {
+		return *x.ExpectedHead
+	}
+	return 0
 }
 
 type AppendChangesResponse struct {
@@ -1130,10 +1138,12 @@ const file_cashflux_v2_cashflux_proto_rawDesc = "" +
 	"\tchange_id\x18\x01 \x01(\tR\bchangeId\x12\x1b\n" +
 	"\tdevice_id\x18\x02 \x01(\tR\bdeviceId\x12\x12\n" +
 	"\x04blob\x18\x03 \x01(\fR\x04blob\x12\x10\n" +
-	"\x03seq\x18\x04 \x01(\x03R\x03seq\"c\n" +
+	"\x03seq\x18\x04 \x01(\x03R\x03seq\"\x9f\x01\n" +
 	"\x14AppendChangesRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12-\n" +
-	"\achanges\x18\x02 \x03(\v2\x13.cashflux.v2.ChangeR\achanges\"+\n" +
+	"\achanges\x18\x02 \x03(\v2\x13.cashflux.v2.ChangeR\achanges\x12(\n" +
+	"\rexpected_head\x18\x03 \x01(\x03H\x00R\fexpectedHead\x88\x01\x01B\x10\n" +
+	"\x0e_expected_head\"+\n" +
 	"\x15AppendChangesResponse\x12\x12\n" +
 	"\x04seqs\x18\x01 \x03(\x03R\x04seqs\"^\n" +
 	"\x12ListChangesRequest\x12\x1c\n" +
@@ -1280,6 +1290,7 @@ func file_cashflux_v2_cashflux_proto_init() {
 	if File_cashflux_v2_cashflux_proto != nil {
 		return
 	}
+	file_cashflux_v2_cashflux_proto_msgTypes[1].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

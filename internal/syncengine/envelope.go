@@ -56,7 +56,7 @@ type ChangeBatch struct {
 
 // Validate enforces structural invariants before encoding or applying a batch.
 func (b ChangeBatch) Validate() error {
-	if b.Version > BatchFormatVersion {
+	if b.Version > supportedBatchVersion {
 		return ErrNewerApp
 	}
 	if b.Version < 1 {

@@ -246,7 +246,10 @@ func (s *BlobSyncService) AppendChanges(ctx context.Context, req backendrpc.Appe
 		}
 		batch[i] = storedChange{ChangeID: c.ChangeID, DeviceID: c.DeviceID, Blob: c.Blob}
 	}
-	seqs, err := s.store.appendBlobChanges(ctx, u.ID, ws, batch, time.Now().UTC())
+	if req.ExpectedHead != nil && *req.ExpectedHead < 0 {
+		return backendrpc.AppendChangesResponse{}, status.Error(codes.InvalidArgument, "expected head must be non-negative")
+	}
+	seqs, err := s.store.appendBlobChanges(ctx, u.ID, ws, batch, req.ExpectedHead, time.Now().UTC())
 	if err != nil {
 		return backendrpc.AppendChangesResponse{}, mapBlobSyncError(err)
 	}
@@ -511,6 +514,9 @@ func (s *BlobSyncService) ClaimPairing(ctx context.Context, req backendrpc.Claim
 func mapBlobSyncError(err error) error {
 	if err == errWorkspaceDeleted {
 		return status.Error(codes.FailedPrecondition, "workspace has been deleted")
+	}
+	if err == errHeadMismatch {
+		return status.Error(codes.FailedPrecondition, "workspace head has advanced")
 	}
 	return status.Error(codes.Internal, fmt.Sprintf("blob sync: %v", err))
 }
