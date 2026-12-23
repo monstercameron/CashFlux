@@ -57,10 +57,6 @@ func (d *Device) Save(ctx context.Context) (bool, error) {
 	if err := d.save(map[string]string{datasetKey: string(raw)}); err != nil {
 		return false, err
 	}
-	d.savedThrough = through
-	if err := d.app.Store().PruneChanges(through); err != nil {
-		// It is saved. The journal stays longer than it has to, until the next time.
-		d.app.Log().WarnContext(ctx, "release the saved changes", "err", err)
-	}
+	d.release(ctx, through)
 	return true, nil
 }

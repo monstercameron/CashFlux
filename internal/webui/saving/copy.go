@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: MIT
+
+package saving
+
+import "github.com/monstercameron/GoWebFrameWerks/i18n"
+
+// Copy is the wording of the messages about saving.
+var Copy = i18n.Catalog{
+	Messages: map[string]string{
+		"web.saving.try":  "Try again",
+		"web.saving.copy": "Download a copy",
+
+		"web.saving.failing":          "Your latest changes are not saved",
+		"web.saving.failing.room":     "This device has no room left. Free some space and try again. Until then your changes are only in this window, so keep it open or download a copy.",
+		"web.saving.failing.refused":  "The browser does not let CashFlux save anything. Your changes are only in this window. Download a copy before you close it, and check whether your browser blocks storage for this site.",
+		"web.saving.failing.locked":   "CashFlux was locked before it could save. Your changes are only in this window until you unlock it.",
+		"web.saving.failing.unread":   "Another window has saved something that this one cannot read right now. CashFlux keeps trying and does not write over it.",
+		"web.saving.failing.unsaved":  "Something went wrong while saving. CashFlux keeps trying. Until it works, your changes are only in this window, so keep it open or download a copy.",
+		"web.saving.stopped":          "CashFlux is also open in another window, and that one has saved",
+		"web.saving.stopped.copied":   "You have a copy of this window. You can open what the other window saved now.",
+		"web.saving.stopped.copy":     "Download a copy of this window",
+		"web.saving.stopped.open":     "Open what is saved",
+		"web.saving.give":             "Give up the changes in this window?",
+		"web.saving.give.keep":        "Keep them",
+		"web.saving.give.up":          "Give them up",
+		"web.saving.copied":           "Copy downloaded. You can bring it back under Settings, Your data.",
+		"web.saving.copied.left":      "Copy downloaded, but without these files: {files}",
+		"web.saving.copy.failed":      "The copy could not be made. Keep this window open and try again.",
+		"web.saving.try.failed":       "That did not work yet.",
+		"web.saving.open.failed":      "That did not work. Nothing was changed.",
+		"web.saving.unopened":         "Your household could not be opened",
+		"web.saving.unopened.kept":    "Nothing was deleted or changed, and CashFlux saves nothing until you decide what to do.",
+		"web.saving.unopened.damaged": "What is saved on this device is damaged, and so is its backup.",
+		"web.saving.unopened.locked":  "It is locked with a passcode.",
+		"web.saving.unopened.unread":  "This device did not hand it out. That often passes. Close other CashFlux windows, or restart the browser.",
+		"web.saving.unopened.file":    "Download the damaged data",
+		"web.saving.unopened.new":     "Start a new household",
+		"web.saving.new":              "Start a new household?",
+		"web.saving.new.text":         "CashFlux starts empty. The damaged data stays on this device as it is, so that it can still be repaired. If you have a backup, you can open it afterwards under Settings, Your data.",
+		"web.saving.new.do":           "Start new",
+	},
+	Plurals: map[string]i18n.PluralForms{
+		"web.saving.stopped.text": {
+			One:   "{count} change in this window is not saved, because it would replace what the other window saved. Download a copy of this window first, then open what is saved.",
+			Other: "{count} changes in this window are not saved, because they would replace what the other window saved. Download a copy of this window first, then open what is saved.",
+		},
+		"web.saving.give.text": {
+			One:   "{count} change is only in this window and in no copy. It will be gone.",
+			Other: "{count} changes are only in this window and in no copy. They will be gone.",
+		},
+	},
+}

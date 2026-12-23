@@ -247,8 +247,7 @@ func (d *Device) enter(ds store.Dataset, values map[string]string) error {
 		}
 		return fmt.Errorf("open the household: %w", err)
 	}
-	clear(d.sizes)
-	return nil
+	return d.turn()
 }
 
 // sameName compares names as a person reads them.

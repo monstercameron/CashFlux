@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: MIT
+
+//go:build js && wasm
+
+// Package browserdisk is the keep.Disk of the browser: the encrypted storage that the current app uses,
+// under the same names.
+package browserdisk
+
+import (
+	"context"
+	"errors"
+	"syscall/js"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/atrest"
+	"github.com/monstercameron/CashFlux/internal/browserstore"
+	"github.com/monstercameron/CashFlux/internal/keep"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/saved"
+)
+
+// Disk is the browser's storage. Call browserstore.Init before it is used.
+type Disk struct{}
+
+var _ keep.Disk = Disk{}
+
+// named returns err in the words of keep.Disk.
+func named(err error) error {
+	switch {
+	case errors.Is(err, atrest.ErrRecordChanged):
+		return errors.Join(keep.ErrChanged, err)
+	case errors.Is(err, atrest.ErrLocked):
+		return errors.Join(keep.ErrLocked, err)
+	}
+	return keep.Named(err)
+}
+
+// Read is that of keep.Disk.
+func (Disk) Read(ctx context.Context, names, prefixes []string) (keep.Contents, error) {
+	if browserstore.InitError() == nil && browserstore.Locked() {
+		return keep.Contents{}, keep.ErrLocked
+	}
+	if err := browserstore.InitError(); err != nil {
+		return keep.Contents{}, named(err)
+	}
+	snapshot, err := browserstore.ReadSecureSnapshotContext(ctx, names, prefixes)
+	if err != nil {
+		return keep.Contents{}, named(err)
+	}
+	return keep.Contents{Values: snapshot.Values, Errors: snapshot.Errors, Stored: snapshot.EncodedRecord, Source: snapshot}, nil
+}
+
+// Write is that of keep.Disk. The storage reports success only after its transaction has completed, and
+// after a transaction that never ended it refuses everything until the page is loaded again. It has a limit
+// of its own: if ctx ended the wait, a write could still happen that nobody knows of.
+func (Disk) Write(_ context.Context, values, expected map[string]string) error {
+	done := make(chan error, 1)
+	browserstore.SetSecureBatch(values, expected, func(err error) { done <- err })
+	return named(<-done)
+}
+
+// Repair is that of keep.Disk.
+func (Disk) Repair(ctx context.Context, values map[string]string, read keep.Contents, same []string) error {
+	snapshot, ok := read.Source.(browserstore.SecureSnapshot)
+	if !ok {
+		return keep.ErrChanged
+	}
+	done := make(chan error, 1)
+	browserstore.SetSecureSnapshotBatchContext(ctx, values, snapshot, same, func(err error) { done <- err })
+	return named(<-done)
+}
+
+// look is how often the app looks for changes that no command has made.
+const look = 10 * time.Second
+
+// Attach connects a Keeper with the window: it looks at the other windows, saves when this one goes out
+// of view, and warns when it closes with something unsaved.
+func Attach(ctx context.Context, keeper *keep.Keeper) {
+	for _, name := range []string{saved.GenerationKey, saved.DatasetKey} {
+		browserstore.Watch(name, func(string, bool) { go func() { _ = keeper.Elsewhere(ctx) }() })
+	}
+	window, document := js.Global(), js.Global().Get("document")
+	listen(document, "visibilitychange", func(js.Value) {
+		if document.Get("visibilityState").String() == "hidden" {
+			go func() { _ = keeper.Save(ctx) }()
+			return
+		}
+		go func() { _ = keeper.Elsewhere(ctx) }()
+	})
+	listen(window, "pagehide", func(js.Value) { go func() { _ = keeper.Save(ctx) }() })
+	listen(window, "beforeunload", func(event js.Value) {
+		if keeper.Leave() {
+			event.Call("preventDefault")
+			event.Set("returnValue", true)
+		}
+	})
+	go func() {
+		for range time.Tick(look) {
+			if ctx.Err() != nil {
+				return
+			}
+			if keeper.Status().State == settings.SavingQuiet {
+				_ = keeper.Save(ctx)
+			}
+		}
+	}()
+}
+
+// listen is for as long as the page is there.
+func listen(on js.Value, event string, do func(event js.Value)) {
+	on.Call("addEventListener", event, js.FuncOf(func(_ js.Value, args []js.Value) any {
+		if len(args) > 0 {
+			do(args[0])
+		}
+		return nil
+	}))
+}

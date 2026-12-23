@@ -86,6 +86,8 @@ type Device struct {
 	webKeyLeft *bool
 	// savedThrough is the place among the changes that Save has reached.
 	savedThrough uint64
+	// turned says that the running command has put another household in place of the open one.
+	turned bool
 }
 
 var _ settings.Host = (*Device)(nil)
@@ -207,15 +209,14 @@ func (d *Device) books() (workspace.Registry, error) {
 // do runs a command alone and then tells the observers.
 func (d *Device) do(ctx context.Context, name string, command func() error) error {
 	d.mu.Lock()
+	d.turned = false
 	err := command()
+	whole := d.turned
 	d.mu.Unlock()
 	if err != nil {
 		return err
 	}
-	receipt := kernel.Receipt{Command: "device." + name, At: d.app.ClockNow()}
-	for _, observer := range d.options.Observers {
-		observer.Committed(ctx, receipt)
-	}
+	d.tell(ctx, kernel.Receipt{Command: "device." + name, At: d.app.ClockNow(), Whole: whole})
 	return nil
 }
 

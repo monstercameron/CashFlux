@@ -58,11 +58,9 @@ func (d *Device) erase() error {
 	if err := d.save(gone); err != nil {
 		return err
 	}
-	d.reads = nil
-	clear(d.sizes)
 	clear(d.handed)
 	if err := d.app.Store().Load(store.EmptyDataset()); err != nil {
 		return fmt.Errorf("empty the household: %w", err)
 	}
-	return nil
+	return d.turn()
 }

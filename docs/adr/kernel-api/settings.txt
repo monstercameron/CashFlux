@@ -133,6 +133,10 @@ const ProblemWrongPassphrase
 const ResolveCombine
 const ResolveHere
 const ResolveServer
+const SavingFails
+const SavingQuiet
+const SavingStopped
+const SavingUnopened
 const StepLock
 const StepServer
 const StepSignIn
@@ -149,6 +153,13 @@ const SyncRunning
 const SyncSample
 const SyncSetup
 const SyncSignedOut
+const TroubleDamaged
+const TroubleLocked
+const TroubleNoRoom
+const TroubleOther
+const TroublePasscode
+const TroubleRefused
+const TroubleUnread
 const TypefaceCashFlux
 const TypefaceDevice
 const TypefaceSerif
@@ -794,6 +805,32 @@ AccountID, Accountstring
 User, Address, Notestring
 HasPasswordbool
 }
+type Saving interface {
+// Try does now what did not work: it opens the household or saves it.
+Try(ctx context.Context) error
+// Copy returns a file with the household as this window holds it, also when the device answers
+// nothing. Call Copied with the number once the person has the file.
+Copy(ctx context.Context) (File, int, error)
+Copied(through int)
+// OpenSaved shows what another window saved in place of what this one holds. Changes that no copy
+// has are given up only when the person is sure; otherwise it fails and nothing happens.
+OpenSaved(ctx context.Context, sure bool) error
+// Rescue returns everything the device holds of a household that cannot be opened. The file is for
+// repairing, not for opening.
+Rescue(ctx context.Context) (File, error)
+// StartOver saves what this window shows from now on. What could not be opened stays on the device.
+StartOver(ctx context.Context) error
+}
+type SavingState int
+type SavingStatus struct {
+StateSavingState
+// Trouble is "" when Quiet or Stopped.
+TroubleTrouble
+// Unsaved is the number of changes that are not on the device. It is not shown while Quiet.
+Unsavedint
+// Copied means that a copy of this window has all of them.
+Copiedbool
+}
 type ServerHousehold struct{ ID, Name string }
 type Service struct {
 CanEditbool
@@ -915,6 +952,7 @@ Householdstring
 HereAmounts
 }
 type SyncStep string
+type Trouble string
 type Typeface string
 type Update struct {
 // Version is the one in use, and Newer the one that is ready, or empty.

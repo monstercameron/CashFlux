@@ -1,0 +1,242 @@
+// SPDX-License-Identifier: MIT
+
+// Package saving says when a household is not saved or cannot be opened, on every page, and what the
+// person can do. While all is well it shows nothing. What happens is up to settings.Saving.
+package saving
+
+import (
+	"context"
+	"strings"
+
+	"github.com/monstercameron/GoWebFrameWerks/app"
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// Options are what Frame needs.
+type Options struct {
+	Saving settings.Saving
+	// Status is how it is going at the moment.
+	Status rx.Getter[settings.SavingStatus]
+}
+
+// Frame returns frame with the message above every page. While the household cannot be opened, the
+// message is there in place of the pages, because they would show an empty one.
+func Frame(o Options, frame router.LayoutFunc) router.LayoutFunc {
+	return func(ctx context.Context, rc *router.Context, outlet h.Node) h.Node {
+		s := &saving{Options: o, ctx: ctx, busy: rx.New(""), asking: rx.New(false)}
+		unopened := func(t *rx.Track) bool { return o.Status(t).State == settings.SavingUnopened }
+		return frame(ctx, rc, h.Fragment(
+			h.Key(func(t *rx.Track) shown { return show(o.Status(t)) }, func(ctx context.Context, now shown) h.Node {
+				switch now.state {
+				case settings.SavingFails:
+					return s.failing(ctx)
+				case settings.SavingStopped:
+					return s.stopped(ctx)
+				case settings.SavingUnopened:
+					return s.unopened(ctx, now.trouble)
+				}
+				return h.Fragment()
+			}),
+			h.If(func(t *rx.Track) bool { return !unopened(t) }, func(context.Context) h.Node { return outlet }),
+		))
+	}
+}
+
+// shown is what a message is about. While it stays the same, only its text changes.
+type shown struct {
+	state   settings.SavingState
+	trouble settings.Trouble // when nothing could be opened, because it decides what can be done
+}
+
+func show(status settings.SavingStatus) shown {
+	if status.State == settings.SavingUnopened {
+		return shown{status.State, status.Trouble}
+	}
+	return shown{state: status.State}
+}
+
+type saving struct {
+	Options
+	ctx    context.Context    // of the frame
+	busy   *rx.Signal[string] // the action that runs
+	asking *rx.Signal[bool]   // whether the dialog is open
+}
+
+func (s *saving) failing(ctx context.Context) h.Node {
+	text := kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, failure(s.Status(t).Trouble)) })
+	return design.Notice(ctx, widgets.AlertOpts{
+		Common: kit.Common{ID: "saving"}, Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.saving.failing"), Text: text,
+		Actions: []widgets.Action{
+			s.action("try", "web.saving.try", kit.Primary, s.try),
+			s.action("copy", "web.saving.copy", kit.Secondary, s.copy),
+		},
+	})
+}
+
+func failure(trouble settings.Trouble) string {
+	switch trouble {
+	case settings.TroubleNoRoom:
+		return "web.saving.failing.room"
+	case settings.TroubleRefused:
+		return "web.saving.failing.refused"
+	case settings.TroubleLocked:
+		return "web.saving.failing.locked"
+	case settings.TroubleUnread:
+		return "web.saving.failing.unread"
+	}
+	return "web.saving.failing.unsaved"
+}
+
+func (s *saving) stopped(ctx context.Context) h.Node {
+	copied := func(t *rx.Track) bool { return s.Status(t).Copied }
+	open := s.action("open", "web.saving.stopped.open", kit.Secondary, s.openSaved(false))
+	ready := open.OnClick
+	open.OnClick = func() {
+		if copied(rx.Untracked()) {
+			ready()
+			return
+		}
+		s.asking.Set(true)
+	}
+	return h.Fragment(
+		design.Notice(ctx, widgets.AlertOpts{
+			Common: kit.Common{ID: "saving"}, Tone: widgets.ToneWarning, Live: true, Title: kit.Msg("web.saving.stopped"),
+			Text: kit.Fn(func(t *rx.Track) string {
+				if copied(t) {
+					return i18n.T(ctx, "web.saving.stopped.copied")
+				}
+				return s.changes(ctx, t, "web.saving.stopped.text")
+			}),
+			Actions: []widgets.Action{s.action("copy", "web.saving.stopped.copy", kit.Primary, s.copy), open},
+		}),
+		widgets.Dialog(ctx, widgets.DialogOpts{Alert: true, SurfaceOpts: widgets.SurfaceOpts{
+			Open: s.asking, Title: kit.Msg("web.saving.give"), InitialFocusActionID: "keep",
+			Text: kit.Fn(func(t *rx.Track) string { return s.changes(ctx, t, "web.saving.give.text") }),
+			Actions: []widgets.Action{
+				{ID: "keep", Label: kit.Msg("web.saving.give.keep"), Variant: kit.Ghost},
+				{ID: "give-up", Label: kit.Msg("web.saving.give.up"), Variant: kit.Danger, OnClick: func() { s.do("open", s.openSaved(true)) }},
+			},
+		}}),
+	)
+}
+
+func (s *saving) changes(ctx context.Context, t *rx.Track, key string) string {
+	n := s.Status(t).Unsaved
+	return i18n.Plural(ctx, key, float64(n), i18n.Int("count", n))
+}
+
+func (s *saving) unopened(ctx context.Context, trouble settings.Trouble) h.Node {
+	why, actions := "web.saving.unopened.unread", []widgets.Action{s.action("try", "web.saving.try", kit.Primary, s.try)}
+	switch trouble {
+	case settings.TroubleDamaged:
+		why = "web.saving.unopened.damaged"
+		again := s.action("new", "web.saving.unopened.new", kit.Secondary, s.startOver)
+		again.OnClick = func() { s.asking.Set(true) }
+		actions = append(actions, s.action("file", "web.saving.unopened.file", kit.Secondary, s.rescue), again)
+	case settings.TroubleLocked, settings.TroublePasscode:
+		why = "web.saving.unopened.locked"
+	}
+	return h.Fragment(
+		design.Notice(ctx, widgets.AlertOpts{
+			Common: kit.Common{ID: "saving"}, Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.saving.unopened"),
+			Text:    kit.Lit(i18n.T(ctx, why) + " " + i18n.T(ctx, "web.saving.unopened.kept")),
+			Actions: actions,
+		}),
+		widgets.Dialog(ctx, widgets.DialogOpts{Alert: true, SurfaceOpts: widgets.SurfaceOpts{
+			Open: s.asking, Title: kit.Msg("web.saving.new"), Text: kit.Msg("web.saving.new.text"), InitialFocusActionID: "cancel",
+			Actions: []widgets.Action{
+				{ID: "cancel", Label: kit.Msg("web.cancel"), Variant: kit.Ghost},
+				{ID: "start", Label: kit.Msg("web.saving.new.do"), Variant: kit.Danger, OnClick: func() { s.do("new", s.startOver) }},
+			},
+		}}),
+	)
+}
+
+// action is a button that shows that it works, and keeps the others from being pressed meanwhile.
+func (s *saving) action(id, label string, variant kit.Variant, do func(context.Context)) widgets.Action {
+	return widgets.Action{
+		ID: id, Label: kit.Msg(label), Variant: variant, OnClick: func() { s.do(id, do) },
+		Busy:     func(t *rx.Track) bool { return s.busy.Get(t) == id },
+		Disabled: func(t *rx.Track) bool { now := s.busy.Get(t); return now != "" && now != id },
+	}
+}
+
+// do runs something for as long as it takes, also when the message it belongs to goes away.
+func (s *saving) do(id string, run func(context.Context)) {
+	if s.busy.Peek() != "" {
+		return
+	}
+	s.busy.Set(id)
+	app.Go(s.ctx, func(ctx context.Context) {
+		defer s.busy.Set("")
+		run(ctx)
+	})
+}
+
+func (s *saving) try(ctx context.Context) {
+	if err := s.Saving.Try(ctx); err != nil {
+		say(ctx, widgets.ToneDanger, kit.Msg("web.saving.try.failed"))
+	}
+}
+
+func (s *saving) copy(ctx context.Context) {
+	file, through, err := s.Saving.Copy(ctx)
+	if err == nil {
+		err = download(ctx, file)
+	}
+	if err != nil {
+		say(ctx, widgets.ToneDanger, kit.Msg("web.saving.copy.failed"))
+		return
+	}
+	s.Saving.Copied(through)
+	if len(file.Left) > 0 {
+		say(ctx, widgets.ToneWarning, kit.Msg("web.saving.copied.left", i18n.Str("files", strings.Join(file.Left, ", "))))
+		return
+	}
+	say(ctx, widgets.ToneSuccess, kit.Msg("web.saving.copied"))
+}
+
+func (s *saving) rescue(ctx context.Context) {
+	file, err := s.Saving.Rescue(ctx)
+	if err == nil {
+		err = download(ctx, file)
+	}
+	if err != nil {
+		say(ctx, widgets.ToneDanger, kit.Msg("web.saving.copy.failed"))
+	}
+}
+
+func (s *saving) openSaved(sure bool) func(context.Context) {
+	return func(ctx context.Context) {
+		if err := s.Saving.OpenSaved(ctx, sure); err != nil {
+			say(ctx, widgets.ToneDanger, kit.Msg("web.saving.open.failed"))
+		}
+	}
+}
+
+func (s *saving) startOver(ctx context.Context) {
+	if err := s.Saving.StartOver(ctx); err != nil {
+		say(ctx, widgets.ToneDanger, kit.Msg("web.saving.open.failed"))
+	}
+}
+
+func download(ctx context.Context, file settings.File) error {
+	return design.DownloadFile(ctx, design.PickedFile{Name: file.Name, MIME: file.Type, Data: file.Data})
+}
+
+func say(ctx context.Context, tone widgets.Tone, text kit.Text) {
+	toast := widgets.Toast{ID: "saving", Tone: tone, Text: text}
+	if tone != widgets.ToneSuccess {
+		toast.Duration = -1
+	}
+	design.Use(ctx).Toasts.Show(toast)
+}

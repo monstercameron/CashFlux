@@ -1,0 +1,396 @@
+// SPDX-License-Identifier: MIT
+
+package keep
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/device"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+)
+
+// Household is the open household in the memory of this window. *device.Device is one.
+type Household interface {
+	// Save writes it to the Place, and returns false when nothing has changed.
+	Save(ctx context.Context) (bool, error)
+	// Enter shows another state in its place and counts it as saved. Nil is an empty household.
+	Enter(ctx context.Context, dataset []byte) error
+	// Follow does the same, unless something is not saved: then it returns device.ErrUnsaved.
+	Follow(ctx context.Context, dataset []byte) error
+	// Window returns a copy of it as a file.
+	Window(ctx context.Context) (settings.File, error)
+}
+
+// ErrUnsaved is what OpenSaved returns when changes would be lost that no copy has.
+var ErrUnsaved = errors.New("keep: there are changes that no copy has")
+
+// Waits. A save starts when nothing has changed for a moment, and in any case after longest.
+const (
+	pause    = 300 * time.Millisecond
+	longest  = 2 * time.Second
+	firstTry = 2 * time.Second
+	lastTry  = time.Minute
+)
+
+// Options are the parts of a Keeper that depend on where it runs.
+type Options struct {
+	// After runs f later, and never inside the call. Nil means time.AfterFunc.
+	After func(wait time.Duration, f func()) (stop func())
+	// Now is the time by which the waits are measured. Nil means time.Now.
+	Now func() time.Time
+	// Tell hears every new Status, one after the other. It must not call the Keeper.
+	Tell func(settings.SavingStatus)
+	Log  *slog.Logger
+}
+
+// Keeper saves the household after each change, one save at a time, and lets a window follow what
+// another one has saved. It is an observer of the kernel and of the device.
+type Keeper struct {
+	place *Place
+	o     Options
+
+	// turn is held by whoever saves, reads or replaces the household, so that these never overlap.
+	turn sync.Mutex
+	home Household // under turn, nil before the first Open
+
+	mu      sync.Mutex
+	status  settings.SavingStatus
+	changes int // of this window since it opened
+	saved   int // how many of them are on the device
+	copied  int // how many of them the last copy has
+	first   time.Time
+	stop    func() // the save that waits, or nil
+	tries   int    // failed saves in a row
+	telling sync.Mutex
+}
+
+var (
+	_ kernel.Observer = (*Keeper)(nil)
+	_ settings.Saving = (*Keeper)(nil)
+)
+
+// New returns a Keeper for the household on place. It saves nothing before Open.
+func New(place *Place, o Options) *Keeper {
+	if o.After == nil {
+		o.After = func(wait time.Duration, f func()) func() {
+			timer := time.AfterFunc(wait, f)
+			return func() { timer.Stop() }
+		}
+	}
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	if o.Log == nil {
+		o.Log = slog.New(slog.DiscardHandler)
+	}
+	return &Keeper{place: place, o: o, status: settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleUnread}}
+}
+
+// Open shows in home the household that lies on the device, and saves home from now on. It returns false when there is
+// none: then the window keeps what it shows and saves that. When the household cannot be
+// opened, saving stays off, and Status says why.
+func (k *Keeper) Open(ctx context.Context, home Household) (bool, error) {
+	k.turn.Lock()
+	defer k.turn.Unlock()
+	k.home = home
+	seen, err := k.place.Open(ctx)
+	if err == nil && seen.Dataset != nil {
+		err = k.home.Enter(ctx, seen.Dataset)
+	}
+	if err != nil {
+		k.o.Log.ErrorContext(ctx, "the saved household was not opened", "err", err)
+		k.set(func() { k.status = settings.SavingStatus{State: settings.SavingUnopened, Trouble: unopened(err)} })
+		return false, err
+	}
+	k.set(k.clean)
+	return seen.Dataset != nil, nil
+}
+
+func unopened(err error) settings.Trouble {
+	for _, known := range []struct {
+		err     error
+		trouble settings.Trouble
+	}{{ErrLocked, settings.TroubleLocked}, {ErrPasscode, settings.TroublePasscode}, {ErrDamaged, settings.TroubleDamaged}} {
+		if errors.Is(err, known.err) {
+			return known.trouble
+		}
+	}
+	return settings.TroubleUnread
+}
+
+// clean is used in set: this window holds what is on the device.
+func (k *Keeper) clean() {
+	if k.stop != nil {
+		k.stop()
+		k.stop = nil
+	}
+	k.status, k.saved, k.copied, k.tries = settings.SavingStatus{}, k.changes, k.changes, 0
+}
+
+// StartOver saves what this window shows from now on, although the household on the device cannot be
+// read. A copy of that stays on the device. Only a person may decide this.
+func (k *Keeper) StartOver(ctx context.Context) error {
+	k.turn.Lock()
+	defer k.turn.Unlock()
+	if k.Status().State != settings.SavingUnopened {
+		return nil
+	}
+	if err := k.place.StartOver(ctx); err != nil {
+		return err
+	}
+	k.set(func() {
+		k.clean()
+		k.saved = k.changes - 1 // what the window shows is not on the device
+		k.plan(0)
+	})
+	return nil
+}
+
+// Status says how saving is going.
+func (k *Keeper) Status() settings.SavingStatus {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.now()
+}
+
+// now completes the status. The caller holds mu.
+func (k *Keeper) now() settings.SavingStatus {
+	out := k.status
+	out.Unsaved, out.Copied = k.changes-k.saved, k.copied >= k.changes
+	if out.State == settings.SavingStopped {
+		out.Unsaved = max(1, out.Unsaved) // the app's own work changes the household as well
+	}
+	return out
+}
+
+// set changes the state under mu and tells what is new.
+func (k *Keeper) set(change func()) {
+	k.telling.Lock()
+	defer k.telling.Unlock()
+	k.mu.Lock()
+	before := k.now()
+	change()
+	after := k.now()
+	k.mu.Unlock()
+	if before != after && k.o.Tell != nil && (before.State != settings.SavingQuiet || after.State != settings.SavingQuiet) {
+		k.o.Tell(after)
+	}
+}
+
+// Committed implements kernel.Observer.
+func (k *Keeper) Committed(_ context.Context, receipt kernel.Receipt) {
+	if receipt.Command == device.CommandEnter || receipt.Command == device.CommandFollow {
+		return // it came from the device
+	}
+	k.set(func() {
+		k.changes++
+		if k.status.State != settings.SavingQuiet {
+			return // a retry is waiting, or the person has to decide
+		}
+		now := k.o.Now()
+		if k.stop == nil {
+			k.first = now
+		} else {
+			k.stop()
+		}
+		k.plan(max(0, min(pause, longest-now.Sub(k.first))))
+	})
+}
+
+// plan lets a save start later. The caller holds mu.
+func (k *Keeper) plan(wait time.Duration) {
+	if k.stop != nil {
+		k.stop()
+	}
+	k.stop = k.o.After(wait, func() { _ = k.Save(context.Background()) })
+}
+
+// Save saves now what is not saved. While another save runs it waits, and then saves what came after.
+// The app also calls it from time to time, for changes that no command has made.
+func (k *Keeper) Save(ctx context.Context) error {
+	k.turn.Lock()
+	defer k.turn.Unlock()
+	k.mu.Lock()
+	state, through := k.status.State, k.changes
+	if k.stop != nil {
+		k.stop()
+		k.stop = nil
+	}
+	k.mu.Unlock()
+	if state == settings.SavingStopped || state == settings.SavingUnopened {
+		return ErrUnsaved
+	}
+	_, err := k.home.Save(ctx)
+	if err != nil && problem(err) == device.ProblemElsewhere {
+		if other, err := k.follow(ctx); other || err != nil {
+			return err
+		}
+		// Nothing else is there after all. The next save shows whether that is so.
+	}
+	k.set(func() {
+		if err != nil {
+			k.failed(trouble(err))
+			return
+		}
+		// What came while it was saving is not saved: its command has planned the next save.
+		k.saved, k.tries, k.status = max(k.saved, through), 0, settings.SavingStatus{}
+		if k.changes > k.saved && k.stop == nil {
+			k.plan(pause)
+		}
+	})
+	if err != nil {
+		k.o.Log.ErrorContext(ctx, "the household is not saved", "err", err)
+	}
+	return err
+}
+
+// failed is used in set.
+func (k *Keeper) failed(why settings.Trouble) {
+	k.status = settings.SavingStatus{State: settings.SavingFails, Trouble: why}
+	wait := min(lastTry, firstTry<<min(k.tries, 5))
+	k.tries++
+	k.plan(wait)
+}
+
+func trouble(err error) settings.Trouble {
+	switch problem(err) {
+	case settings.ProblemNoRoom:
+		return settings.TroubleNoRoom
+	case device.ProblemRefused:
+		return settings.TroubleRefused
+	}
+	if errors.Is(err, ErrLocked) {
+		return settings.TroubleLocked
+	}
+	return settings.TroubleOther
+}
+
+// problem returns the code of the problem that the household gives when it is not saved, or "".
+func problem(err error) string {
+	var invalid *kernel.InvalidError
+	if errors.As(err, &invalid) && len(invalid.Problems) > 0 {
+		return invalid.Problems[0].Code
+	}
+	return ""
+}
+
+// Try does now what did not work: it opens the household or saves it.
+func (k *Keeper) Try(ctx context.Context) error {
+	if k.Status().State != settings.SavingUnopened {
+		return k.Save(ctx)
+	}
+	k.turn.Lock()
+	home := k.home
+	k.turn.Unlock()
+	if home == nil {
+		return ErrClosed
+	}
+	_, err := k.Open(ctx, home)
+	return err
+}
+
+// Rescue returns a file with everything that the device holds of the household, also of what cannot be
+// read. It is not made for opening, but nothing in it is lost.
+func (k *Keeper) Rescue(ctx context.Context) (settings.File, error) {
+	raw, err := k.place.Rescue(ctx)
+	return settings.File{Name: "cashflux-damaged-" + k.o.Now().Format(time.DateOnly) + ".json", Type: "application/json", Data: raw}, err
+}
+
+// Elsewhere looks whether another window has saved something. The app calls it when the storage says so
+// and when the window comes back into view. Without changes of its own the window follows. Otherwise it
+// stops saving, and the person decides.
+func (k *Keeper) Elsewhere(ctx context.Context) error {
+	k.turn.Lock()
+	defer k.turn.Unlock()
+	if state := k.Status().State; state == settings.SavingStopped || state == settings.SavingUnopened {
+		return nil
+	}
+	_, err := k.follow(ctx)
+	return err
+}
+
+// follow reports whether another window has saved something. It is called with turn held.
+func (k *Keeper) follow(ctx context.Context) (bool, error) {
+	seen, other, err := k.place.Look(ctx)
+	if err == nil && !other {
+		return false, nil
+	}
+	if err == nil {
+		err = k.home.Follow(ctx, seen.Dataset)
+	}
+	switch {
+	case errors.Is(err, device.ErrUnsaved):
+		k.set(func() {
+			if k.stop != nil {
+				k.stop()
+				k.stop = nil
+			}
+			k.status = settings.SavingStatus{State: settings.SavingStopped}
+		})
+		return true, ErrUnsaved
+	case err != nil:
+		k.o.Log.ErrorContext(ctx, "what the other window saved was not read", "err", err)
+		k.set(func() { k.failed(settings.TroubleUnread) })
+		return other, err
+	}
+	k.place.Take(seen)
+	k.set(func() {
+		// A command may have come since: its save is planned, and it is not counted as saved.
+		if k.stop == nil {
+			k.clean()
+		}
+		k.status = settings.SavingStatus{}
+	})
+	return true, nil
+}
+
+// Copy returns a file with the household as this window holds it. Call Copied when the person has it.
+func (k *Keeper) Copy(ctx context.Context) (settings.File, int, error) {
+	through := func() int { k.mu.Lock(); defer k.mu.Unlock(); return k.changes }()
+	file, err := k.home.Window(ctx)
+	return file, through, err
+}
+
+// Copied notes that the person has the file that Copy returned together with through.
+func (k *Keeper) Copied(through int) {
+	k.set(func() { k.copied = max(k.copied, through) })
+}
+
+// OpenSaved shows what is on the device in place of this window's household, and saves again. Changes
+// that no copy has are only given up when the person is sure; without that it returns ErrUnsaved.
+func (k *Keeper) OpenSaved(ctx context.Context, sure bool) error {
+	k.turn.Lock()
+	defer k.turn.Unlock()
+	status := k.Status()
+	if status.State != settings.SavingStopped {
+		return nil
+	}
+	if !status.Copied && !sure {
+		return ErrUnsaved
+	}
+	seen, err := k.place.Read(ctx)
+	if err != nil {
+		return err
+	}
+	if err := k.home.Enter(ctx, seen.Dataset); err != nil {
+		return err
+	}
+	k.place.Take(seen)
+	k.set(k.clean)
+	return nil
+}
+
+// Leave saves what is not saved before the window closes, and reports whether there is anything. The
+// device may be slower than the window, so the app warns when it is true.
+func (k *Keeper) Leave() bool {
+	if status := k.Status(); status.State == settings.SavingUnopened || status.Unsaved == 0 {
+		return false
+	}
+	go func() { _ = k.Save(context.Background()) }()
+	return true
+}

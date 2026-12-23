@@ -18,6 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelcopy"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/specimen"
+	"github.com/monstercameron/CashFlux/internal/webui/saving"
 	"github.com/monstercameron/CashFlux/internal/webui/shell"
 )
 
@@ -28,6 +29,8 @@ type Options struct {
 	// Specimen adds /specimen, a page for looking at the shared parts, and shows pages whose area is
 	// not in the kernel yet on made-up records. For development only.
 	Specimen bool
+	// Saving shows when the household is not saved. Nil means that this window saves nothing.
+	Saving *saving.Options
 }
 
 // New returns the app on a host. commits must be one of the host's observers.
@@ -37,9 +40,13 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 		pages = append(pages, page{id: "specimen", path: "/specimen", page: specimen.Page, copy: specimen.Copy})
 	}
 	mux := router.New(router.WithA11yFocus())
-	copy := []i18n.Catalog{shell.Copy}
+	copy := []i18n.Catalog{shell.Copy, saving.Copy}
 	areas := shell.Areas{Household: host.Household, Pages: host.Pages, Settings: host.Settings}
-	mux.Layout(shell.Frame(areas), func(mux *router.Mux) {
+	frame := shell.Frame(areas)
+	if o.Saving != nil {
+		frame = saving.Frame(*o.Saving, frame)
+	}
+	mux.Layout(frame, func(mux *router.Mux) {
 		for _, p := range pages {
 			page := p.page
 			if page == nil {
