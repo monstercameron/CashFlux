@@ -4,7 +4,9 @@ package settings_test
 
 import (
 	"encoding/json"
+	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -100,6 +102,46 @@ func TestPlansAndViewsFollowTheMainCurrency(t *testing.T) {
 		if after := f.Store.Dump()[table]; !reflect.DeepEqual(after, before[table]) {
 			t.Errorf("%s after undoing: %v, want %v", table, after, before[table])
 		}
+	}
+}
+
+// All saved views are one value. So a view that was saved after a change of the main currency goes with
+// it when that is undone from the history, and the person is told so first: it is one of the entries.
+func TestAViewSavedLaterGoesWithTheChangeAndIsNamed(t *testing.T) {
+	f, api, _ := household(t)
+	f.Store.Write(t, "settingskv", "cashflux:saved-txn-views", `{"a":"{\"id\":\"a\",\"name\":\"Food\",\"threshold\":40000}"}`)
+	draft := settings.BaseDraft{Code: "EUR"}
+	change, err := api.PreviewBase(t.Context(), draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := api.SetBase(t.Context(), draft, change.Stamp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	later, err := f.Do(t.Context(), kernel.Command{Name: "test.saveView", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.SetValue(tx, kernel.SettingValues, "cashflux:saved-txn-views", `{"b":"{\"id\":\"b\",\"name\":\"Trips\"}"}`)
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Undo(t.Context(), receipt); !errors.Is(err, kernel.ErrConflict) {
+		t.Errorf("the message undoes only its own change: %v", err)
+	}
+	var named []string
+	if _, err := f.Reverse(t.Context(), receipt.EntryID, func(_ *kernel.Tx, r kernel.Reversal) error {
+		for _, entry := range r.Entries {
+			named = append(named, entry.ID)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{later.EntryID, receipt.EntryID}; !slices.Equal(named, want) {
+		t.Errorf("named %v, want %v", named, want)
+	}
+	if views := valueOf(t, f, "settingskv", "cashflux:saved-txn-views"); !strings.Contains(views, "40000") || strings.Contains(views, "Trips") {
+		t.Errorf("the views are %s", views)
 	}
 }
 
