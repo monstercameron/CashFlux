@@ -3,7 +3,7 @@
 # Hetzner, EC2, any cloud-init host). Installs Docker + git, fetches the repo,
 # generates token material, and brings up the self-host compose stack on first
 # boot. Host-agnostic; no vendor lock-in. Edit CASHFLUX_DOMAIN/TLS email after
-# boot in /opt/cashflux/deploy/cashflux-server.env, then `docker compose ... up -d`.
+# boot in /opt/cashflux/deploy/caddy.env, then `docker compose ... up -d`.
 #
 # Usage (DigitalOcean): paste this into the droplet's "User data" field at create
 # time. Or: `doctl compute droplet create cashflux --user-data-file deploy/cloud-init.yml ...`

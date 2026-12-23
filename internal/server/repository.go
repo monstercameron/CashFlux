@@ -17,9 +17,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
 	"github.com/monstercameron/CashFlux/internal/syncstate"
@@ -228,6 +230,11 @@ func (s *Store) ExportAccount(userID string, exportedAt time.Time) (AccountExpor
 // content-addressed blob rows are shared across users and reclaimed by the unreferenced
 // -blob GC sweep the caller runs afterward.
 func (s *Store) DeleteAccount(userID string) (bool, error) {
+	return s.deleteAccount(userID, nil)
+}
+
+// deleteAccount is DeleteAccount. A check, if there is one, can refuse in the transaction.
+func (s *Store) deleteAccount(userID string, check func(*sql.Tx) error) (bool, error) {
 	if strings.TrimSpace(userID) == "" {
 		return false, fmt.Errorf("server store: user id is required")
 	}
@@ -237,6 +244,11 @@ func (s *Store) DeleteAccount(userID string) (bool, error) {
 		return false, fmt.Errorf("server store: begin delete account: %w", err)
 	}
 	defer tx.Rollback()
+	if check != nil {
+		if err := check(tx); err != nil {
+			return false, err
+		}
+	}
 	// Children of the user's workspaces first, then the workspaces, then the remaining
 	// user-owned rows, then the user itself.
 	childDeletes := []string{
@@ -605,18 +617,15 @@ ORDER BY MAX(expires_at) DESC`,
 // AppendAuditEvent stores a security-relevant event and links it to the previous
 // event hash. Payloads intentionally carry ids and metadata, never secrets.
 func (s *Store) AppendAuditEvent(event AuditEvent) (AuditEvent, error) {
-	if strings.TrimSpace(event.ActorID) == "" || strings.TrimSpace(event.Action) == "" || strings.TrimSpace(event.TargetType) == "" {
+	for _, field := range []*string{&event.ActorID, &event.Action, &event.TargetType, &event.TargetID, &event.IP, &event.RequestID} {
+		*field = auditText(*field)
+	}
+	if event.ActorID == "" || event.Action == "" || event.TargetType == "" {
 		return AuditEvent{}, fmt.Errorf("server store: audit actor, action, and target type are required")
 	}
 	if event.Timestamp.IsZero() {
 		event.Timestamp = time.Now().UTC()
 	}
-	event.ActorID = strings.TrimSpace(event.ActorID)
-	event.Action = strings.TrimSpace(event.Action)
-	event.TargetType = strings.TrimSpace(event.TargetType)
-	event.TargetID = strings.TrimSpace(event.TargetID)
-	event.IP = strings.TrimSpace(event.IP)
-	event.RequestID = strings.TrimSpace(event.RequestID)
 
 	defer s.observeDB("AppendAuditEvent", time.Now())
 	tx, err := s.db.Begin()
@@ -637,7 +646,7 @@ func (s *Store) AppendAuditEvent(event AuditEvent) (AuditEvent, error) {
 	res, err := tx.Exec(`
 INSERT INTO audit_events(timestamp, actor_id, action, target_type, target_id, ip, request_id, previous_hash, hash)
 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		formatTime(event.Timestamp), event.ActorID, event.Action, event.TargetType, event.TargetID, event.IP, event.RequestID, event.PreviousHash, event.Hash)
+		formatSortableTime(event.Timestamp), event.ActorID, event.Action, event.TargetType, event.TargetID, event.IP, event.RequestID, event.PreviousHash, event.Hash)
 	if err != nil {
 		return AuditEvent{}, fmt.Errorf("server store: append audit event: %w", err)
 	}
@@ -649,6 +658,71 @@ VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		return AuditEvent{}, fmt.Errorf("server store: commit audit event: %w", err)
 	}
 	return event, nil
+}
+
+// auditText is a field as the audit log keeps it: one line, without control characters. The hash of an
+// event puts such a character between its fields, so none may hold one.
+func auditText(s string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s))
+}
+
+// LatestAuditEvents returns the last events of the audit log, the oldest of them first. The limit is
+// that of ListAuditEvents.
+func (s *Store) LatestAuditEvents(limit int) ([]AuditEvent, error) {
+	defer s.observeDB("LatestAuditEvents", time.Now())
+	return s.latestAuditEvents("", limit)
+}
+
+// LatestAuditEventsForActor is LatestAuditEvents for the events of one actor, and none without one.
+func (s *Store) LatestAuditEventsForActor(actorID string, limit int) ([]AuditEvent, error) {
+	if strings.TrimSpace(actorID) == "" {
+		return nil, nil
+	}
+	defer s.observeDB("LatestAuditEventsForActor", time.Now())
+	return s.latestAuditEvents(actorID, limit)
+}
+
+// latestAuditEvents reads the last events, of one actor or, with "", of everybody.
+func (s *Store) latestAuditEvents(actorID string, limit int) ([]AuditEvent, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	query, args := `
+SELECT id, timestamp, actor_id, action, target_type, target_id, ip, request_id, previous_hash, hash
+FROM audit_events
+ORDER BY id DESC
+LIMIT ?`, []any{limit}
+	if actorID != "" {
+		query, args = `
+SELECT id, timestamp, actor_id, action, target_type, target_id, ip, request_id, previous_hash, hash
+FROM audit_events
+WHERE actor_id = ?
+ORDER BY id DESC
+LIMIT ?`, []any{actorID, limit}
+	}
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("server store: latest audit events: %w", err)
+	}
+	defer rows.Close()
+	var events []AuditEvent
+	for rows.Next() {
+		event, err := scanAuditEvent(rows)
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, event)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("server store: latest audit rows: %w", err)
+	}
+	slices.Reverse(events)
+	return events, nil
 }
 
 // ListAuditEvents returns audit events after the given id, capped by limit.
@@ -721,7 +795,7 @@ LIMIT ?`, actorID, afterID, limit)
 // PruneAuditEventsBefore removes audit events older than before and returns the rows deleted.
 func (s *Store) PruneAuditEventsBefore(ctx context.Context, before time.Time) (int64, error) {
 	defer s.observeDB("PruneAuditEventsBefore", time.Now())
-	res, err := s.db.ExecContext(ctx, `DELETE FROM audit_events WHERE timestamp < ?`, formatTime(before.UTC()))
+	res, err := s.db.ExecContext(ctx, `DELETE FROM audit_events WHERE timestamp < ?`, formatSortableTime(before))
 	if err != nil {
 		return 0, fmt.Errorf("server store: prune audit events: %w", err)
 	}
@@ -2596,10 +2670,11 @@ func (s *Store) UserRole(userID string) (string, error) {
 	return role, nil
 }
 
-// ClearLocalPassword removes an account's password (and only the password -- the
-// username stays, so the person keeps their identity and can be given a new
-// credential). Pair it with RevokeAllUserSessions: on its own it stops future
-// sign-ins while leaving current ones running.
+// ClearLocalPassword removes an account's password and recovery code (the
+// username stays, so the person keeps their identity and can set a new
+// credential after pairing again). Pair it with RevokeRefreshSessionsForUser:
+// on its own it stops future sign-ins and recovery while leaving current
+// sessions running.
 func (s *Store) ClearLocalPassword(userID string) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("server store: not configured")
@@ -2609,7 +2684,7 @@ func (s *Store) ClearLocalPassword(userID string) error {
 		return fmt.Errorf("server store: user id is required")
 	}
 	defer s.observeDB("ClearLocalPassword", time.Now())
-	if _, err := s.db.Exec(`UPDATE users SET password_hash = '' WHERE id = ?`, userID); err != nil {
+	if _, err := s.db.Exec(`UPDATE users SET password_hash = '', recovery_code_hash = '' WHERE id = ?`, userID); err != nil {
 		return fmt.Errorf("server store: clear local password: %w", err)
 	}
 	return nil
@@ -2636,20 +2711,43 @@ func (s *Store) SetUsername(userID, username string) error {
 }
 
 // SetUserRole assigns a role. Rejects unknown roles outright so a typo cannot
-// quietly create an account with no effective permissions.
+// quietly create an account with no effective permissions. Promoting an account
+// to owner ends its open pairing codes and sessions in the same transaction.
 func (s *Store) SetUserRole(userID, role string) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("server store: not configured")
 	}
-	if strings.TrimSpace(userID) == "" {
+	userID = strings.TrimSpace(userID)
+	if userID == "" {
 		return fmt.Errorf("server store: user id is required")
 	}
 	if !ValidRole(role) {
 		return fmt.Errorf("server store: unknown role %q", role)
 	}
 	defer s.observeDB("SetUserRole", time.Now())
-	if _, err := s.db.Exec(`UPDATE users SET role = ? WHERE id = ?`, role, userID); err != nil {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("server store: begin set user role: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var currentRole string
+	if err := tx.QueryRow(`SELECT COALESCE(role, '') FROM users WHERE id = ?`, userID).Scan(&currentRole); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("server store: read user role: %w", err)
+	}
+	if _, err := tx.Exec(`UPDATE users SET role = ? WHERE id = ?`, role, userID); err != nil {
 		return fmt.Errorf("server store: set user role: %w", err)
+	}
+	if role == RoleOwner && currentRole != RoleOwner {
+		now := formatTime(time.Now().UTC())
+		if _, err := tx.Exec(`UPDATE pairing_codes SET consumed_at = ? WHERE user_id = ? AND consumed_at = ''`, now, userID); err != nil {
+			return fmt.Errorf("server store: end open pairing codes: %w", err)
+		}
+		if _, err := tx.Exec(`UPDATE refresh_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at = ''`, now, userID); err != nil {
+			return fmt.Errorf("server store: end pre-promotion sessions: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("server store: commit set user role: %w", err)
 	}
 	return nil
 }
@@ -2760,6 +2858,11 @@ LIMIT ? OFFSET ?`, pattern, pattern, pattern, pattern, pattern, pattern, pattern
 // is a soft, reversible marker: it blocks new OAuth sessions and denies the cloud
 // entitlement, but deletes no data. Returns an error if the user does not exist.
 func (s *Store) SetUserSuspended(userID string, suspended bool, now time.Time) error {
+	return s.setUserSuspended(userID, suspended, now, nil)
+}
+
+// setUserSuspended is SetUserSuspended. A check, if there is one, can refuse in the transaction.
+func (s *Store) setUserSuspended(userID string, suspended bool, now time.Time, check func(*sql.Tx) error) error {
 	if strings.TrimSpace(userID) == "" {
 		return fmt.Errorf("server store: suspend requires a user id")
 	}
@@ -2768,7 +2871,17 @@ func (s *Store) SetUserSuspended(userID string, suspended bool, now time.Time) e
 	if suspended {
 		val = formatTime(now)
 	}
-	res, err := s.db.Exec(`UPDATE users SET suspended_at = ? WHERE id = ?`, val, strings.TrimSpace(userID))
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("server store: begin set user suspended: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if check != nil {
+		if err := check(tx); err != nil {
+			return err
+		}
+	}
+	res, err := tx.Exec(`UPDATE users SET suspended_at = ? WHERE id = ?`, val, strings.TrimSpace(userID))
 	if err != nil {
 		return fmt.Errorf("server store: set user suspended: %w", err)
 	}
@@ -2778,6 +2891,9 @@ func (s *Store) SetUserSuspended(userID string, suspended bool, now time.Time) e
 	}
 	if n == 0 {
 		return fmt.Errorf("server store: user %q not found", userID)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("server store: commit set user suspended: %w", err)
 	}
 	return nil
 }

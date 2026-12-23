@@ -68,6 +68,30 @@ func deviceResponse(d DeviceLifecycle, now time.Time) AdminDeviceResponse {
 	}
 }
 
+// deviceResponses is deviceResponse for a list. A code can be issued again only where the caller would
+// get one.
+func deviceResponses(store *Store, devices []DeviceLifecycle, caller accountCaller, now time.Time) ([]AdminDeviceResponse, error) {
+	out := make([]AdminDeviceResponse, 0, len(devices))
+	refused := make(map[string]bool)
+	for _, d := range devices {
+		row := deviceResponse(d, now)
+		if row.Reissuable {
+			no, known := refused[d.UserID]
+			if !known {
+				err := mayPairWith(store, strings.TrimSpace(d.UserID), caller)
+				no = errors.Is(err, errNoSuchAccount) || errors.Is(err, errAccountPrivileged) || errors.Is(err, errAccountSuspended)
+				if err != nil && !no {
+					return nil, err
+				}
+				refused[d.UserID] = no
+			}
+			row.Reissuable = !no
+		}
+		out = append(out, row)
+	}
+	return out, nil
+}
+
 // AdminWorkspaceResponse is one workspace as the console sees it — the mapping
 // that was entirely absent before, and without which a `workspace not found`
 // report cannot be checked against anything.
@@ -106,7 +130,8 @@ type AdminAccessView struct {
 // its lifecycle, newest first, optionally filtered to one account.
 func handleAdminDevices(cfg Config, store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := adminAuthorize(cfg, store, w, r, "admin.device.list", "devices"); !ok {
+		admin, ok := adminAuthorize(cfg, store, w, r, "admin.device.list", "devices")
+		if !ok {
 			return
 		}
 		now := time.Now().UTC()
@@ -124,9 +149,10 @@ func handleAdminDevices(cfg Config, store *Store) http.HandlerFunc {
 			writeErrorJSON(w, ErrorReasonInternal, "device lookup failed")
 			return
 		}
-		out := make([]AdminDeviceResponse, 0, len(devices))
-		for _, d := range devices {
-			out = append(out, deviceResponse(d, now))
+		out, err := deviceResponses(store, devices, callerOf(cfg, admin), now)
+		if err != nil {
+			writeErrorJSON(w, ErrorReasonInternal, "device lookup failed")
+			return
 		}
 		writeJSON(w, out)
 	}
@@ -136,7 +162,8 @@ func handleAdminDevices(cfg Config, store *Store) http.HandlerFunc {
 // view of everything one account can reach.
 func handleAdminUserAccess(cfg Config, store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := adminAuthorize(cfg, store, w, r, "admin.user.access", "user"); !ok {
+		admin, ok := adminAuthorize(cfg, store, w, r, "admin.user.access", "user")
+		if !ok {
 			return
 		}
 		userID := strings.TrimSpace(r.PathValue("id"))
@@ -144,7 +171,7 @@ func handleAdminUserAccess(cfg Config, store *Store) http.HandlerFunc {
 			writeErrorJSON(w, ErrorReasonInvalidArgument, "user id is required")
 			return
 		}
-		view, found, err := buildAccessView(store, userID, time.Now().UTC())
+		view, found, err := buildAccessView(store, userID, callerOf(cfg, admin), time.Now().UTC())
 		if err != nil {
 			writeErrorJSON(w, ErrorReasonInternal, "access lookup failed")
 			return
@@ -157,8 +184,8 @@ func handleAdminUserAccess(cfg Config, store *Store) http.HandlerFunc {
 	}
 }
 
-// buildAccessView assembles one account's reachable surface.
-func buildAccessView(store *Store, userID string, now time.Time) (AdminAccessView, bool, error) {
+// buildAccessView assembles one account's reachable surface, as the caller sees it.
+func buildAccessView(store *Store, userID string, caller accountCaller, now time.Time) (AdminAccessView, bool, error) {
 	user, found, err := store.GetUserByID(userID)
 	if err != nil || !found {
 		return AdminAccessView{}, found, err
@@ -201,17 +228,14 @@ func buildAccessView(store *Store, userID string, now time.Time) (AdminAccessVie
 			lastSync = ws.UpdatedAt
 		}
 	}
-	for _, d := range devices {
-		view.Devices = append(view.Devices, deviceResponse(d, now))
+	if view.Devices, err = deviceResponses(store, devices, caller, now); err != nil {
+		return AdminAccessView{}, true, err
 	}
 	if !lastSync.IsZero() {
 		view.LastSyncAt = formatTime(lastSync)
 	}
 	if view.Workspaces == nil {
 		view.Workspaces = []AdminWorkspaceResponse{}
-	}
-	if view.Devices == nil {
-		view.Devices = []AdminDeviceResponse{}
 	}
 	return view, true, nil
 }
@@ -240,22 +264,9 @@ func handleAdminPendingDeviceAttach(cfg Config, store *Store) http.HandlerFunc {
 			writeErrorJSON(w, ErrorReasonInvalidArgument, "invalid request body")
 			return
 		}
-		attached, code, err := attachPendingDeviceToUser(store, deviceID, req.UserID, admin.ID, time.Now().UTC())
+		attached, code, err := attachPendingDeviceToUser(store, deviceID, req.UserID, callerOf(cfg, admin), time.Now().UTC())
 		switch {
-		case errors.Is(err, errNoSuchAccount):
-			writeErrorJSON(w, ErrorReasonNotFound, "no such account")
-			return
-		case errors.Is(err, errAccountPrivileged):
-			// Adversarial review, 2026-08-17: attaching mints a redeemable code,
-			// and redemption is unauthenticated, so allowing this would turn
-			// admin-tier trust into durable owner credentials.
-			writeErrorJSON(w, ErrorReasonPermissionDenied,
-				"only the owner can pair a new device to the owner account")
-			return
-		case errors.Is(err, errAccountSuspended):
-			// Refused rather than silently allowed: pairing a new device onto a
-			// suspended account would be a way around the suspension.
-			writeErrorJSON(w, ErrorReasonFailedPrecondition, "account is suspended")
+		case writePairingRefusal(w, err):
 			return
 		case err != nil:
 			writeErrorJSON(w, ErrorReasonInternal, "attach failed")
@@ -288,6 +299,19 @@ func handleAdminPendingDeviceReissue(cfg Config, store *Store) http.HandlerFunc 
 		if deviceID == "" {
 			writeErrorJSON(w, ErrorReasonInvalidArgument, "device id is required")
 			return
+		}
+		life, _, err := store.GetDeviceLifecycle(deviceID)
+		if err != nil {
+			writeErrorJSON(w, ErrorReasonInternal, "reissue failed")
+			return
+		}
+		if account := strings.TrimSpace(life.UserID); account != "" {
+			if err := mayPairWith(store, account, callerOf(cfg, admin)); writePairingRefusal(w, err) {
+				return
+			} else if err != nil {
+				writeErrorJSON(w, ErrorReasonInternal, "reissue failed")
+				return
+			}
 		}
 		code, ok, err := store.ReissuePairingCode(deviceID, time.Now().UTC())
 		if err != nil {
@@ -374,7 +398,9 @@ func handleAdminUserDeleteProvisional(cfg Config, store *Store) http.HandlerFunc
 				"this account owns live workspace data — migrate or transfer it before removing the account")
 			return
 		}
-		if _, err := store.DeleteAccount(userID); err != nil {
+		if _, err := store.deleteAccountBy(callerOf(cfg, admin), userID); writeOwnerRefusal(w, err) {
+			return
+		} else if err != nil {
 			writeErrorJSON(w, ErrorReasonInternal, "account removal failed")
 			return
 		}

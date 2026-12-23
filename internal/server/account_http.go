@@ -35,8 +35,10 @@ func handleAccountDelete(cfg Config, store *Store) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		auditFromRequest(r, store, user, "account.delete", "user", user.ID)
-		deleted, err := store.DeleteAccount(user.ID)
+		deleted, err := store.deleteOwnAccount(user.ID)
+		if writeOwnerRefusal(w, err) {
+			return
+		}
 		if err != nil {
 			writeErrorJSON(w, ErrorReasonInternal, "account delete failed")
 			return
@@ -45,6 +47,7 @@ func handleAccountDelete(cfg Config, store *Store) http.HandlerFunc {
 			writeErrorJSON(w, ErrorReasonNotFound, "account not found")
 			return
 		}
+		auditFromRequest(r, store, user, "account.delete", "user", user.ID)
 		if _, err := store.SweepUnreferencedBlobs(blobRoot(cfg)); err != nil {
 			writeErrorJSON(w, ErrorReasonInternal, "blob cleanup failed")
 			return
@@ -69,6 +72,21 @@ func authorizedAccountRequest(w http.ResponseWriter, r *http.Request, cfg Config
 	}
 	SetLogScope(r.Context(), LogScope{UserID: user.ID})
 	return user, true
+}
+
+// accountInUse reports whether an account may do more than look at itself. It has answered the request
+// when the account is suspended.
+func accountInUse(w http.ResponseWriter, store *Store, userID string) bool {
+	suspended, err := store.IsUserSuspended(userID)
+	if err != nil {
+		writeErrorJSON(w, ErrorReasonInternal, "suspension check failed")
+		return false
+	}
+	if suspended {
+		writeErrorJSON(w, ErrorReasonPermissionDenied, "account is suspended")
+		return false
+	}
+	return true
 }
 
 func timeNowUTC() time.Time {

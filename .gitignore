@@ -48,6 +48,7 @@
 .env.*
 /deploy/cashflux-server.env
 /deploy/cashflux-initial-token.txt
+/deploy/caddy.env
 *.log
 .DS_Store
 .vscode/

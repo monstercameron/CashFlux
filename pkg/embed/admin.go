@@ -396,14 +396,16 @@ func (a *Admin) SetSuspended(userID string, suspended bool) error {
 	return nil
 }
 
-// ResetCredentials clears an account's password and logs it out everywhere,
-// leaving the account and all of its data intact. The person gets back in with a
-// fresh activation code and sets a new password.
+// ResetCredentials clears an account's password and recovery code and logs it
+// out everywhere, leaving the account and all of its data intact. The person
+// gets back in with a fresh activation code and sets a new password.
 //
-// Both halves are required and neither is sufficient: clearing the password alone
-// stops only the NEXT sign-in, while a device already holding a refresh token
-// would keep rotating itself access indefinitely; revoking sessions alone leaves
-// the old password working.
+// All parts are required and none is sufficient on its own: clearing the
+// password and recovery code stops future sign-ins and recovery, while revoking
+// sessions ends existing refresh tokens.
+//
+// As an in-process embedding API, ResetCredentials relies on the host program
+// for authorization and applies to whichever account the host specifies.
 func (a *Admin) ResetCredentials(userID string) error {
 	if a == nil || a.store == nil {
 		return fmt.Errorf("pkg/embed: admin is not configured")
@@ -440,7 +442,8 @@ func (a *Admin) ResetCredentials(userID string) error {
 // The actor is recorded as "embed:admin" rather than a user id: pkg/embed.Admin is
 // called directly from the embedding host's own Go code and there is no CashFlux
 // session behind it — the real authorization happened at the host's admin login,
-// which CashFlux cannot see.
+// which CashFlux cannot see. DeleteUser relies on the host program for
+// authorization and applies to whichever account the host specifies.
 func (a *Admin) DeleteUser(userID string) (deleted bool, err error) {
 	if a == nil || a.store == nil {
 		return false, fmt.Errorf("pkg/embed: admin is not configured")

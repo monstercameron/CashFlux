@@ -40,6 +40,9 @@ func handleBillingCheckout(cfg Config, store *Store) http.HandlerFunc {
 		if !ok {
 			return
 		}
+		if !accountInUse(w, store, user.ID) {
+			return
+		}
 		var req checkoutRequest
 		if !decodeOptionalJSONBody(w, r, &req, 64<<10) {
 			return
@@ -177,12 +180,24 @@ func handleBillingPortal(cfg Config, store *Store) http.HandlerFunc {
 		if !ok {
 			return
 		}
+		suspended, err := store.IsUserSuspended(user.ID)
+		if err != nil {
+			writeErrorJSON(w, ErrorReasonInternal, "suspension check failed")
+			return
+		}
 		sub, ok, err := store.GetSubscription(user.ID)
 		if err != nil {
 			writeErrorJSON(w, ErrorReasonInternal, "subscription lookup failed")
 			return
 		}
-		if !ok || strings.TrimSpace(sub.ProviderCustomer) == "" {
+		if suspended {
+			// A suspended account may still open the billing portal to cancel a
+			// running paid subscription, and is refused otherwise.
+			if !ok || strings.TrimSpace(sub.ProviderCustomer) == "" || !subscriptionIsRunning(sub) {
+				writeErrorJSON(w, ErrorReasonPermissionDenied, "account is suspended")
+				return
+			}
+		} else if !ok || strings.TrimSpace(sub.ProviderCustomer) == "" {
 			writeErrorJSON(w, ErrorReasonFailedPrecondition, "no active subscription to manage")
 			return
 		}
@@ -289,6 +304,15 @@ func authorizedBillingRequest(w http.ResponseWriter, r *http.Request, cfg Config
 	}
 	SetLogScope(r.Context(), LogScope{UserID: user.ID})
 	return user, true
+}
+
+func subscriptionIsRunning(sub Subscription) bool {
+	switch strings.ToLower(strings.TrimSpace(sub.Status)) {
+	case "active", "trialing", "past_due":
+		return true
+	default:
+		return false
+	}
 }
 
 // billingStatusResponse is the client-facing subscription snapshot returned by
@@ -428,6 +452,32 @@ func subscriptionEventIsStale(previous Subscription, hadPrevious bool, eventTime
 	return hadPrevious && !eventTime.IsZero() && !previous.LastEventAt.IsZero() && !eventTime.After(previous.LastEventAt)
 }
 
+// fillsInCheckout reports whether an event of a subscription says until when it runs, while the
+// subscription is known from its checkout alone. The checkout is often dated a moment after the first
+// event of the subscription, which still has to fill in how it stands.
+func fillsInCheckout(known Subscription, sub stripeSubscriptionObject) bool {
+	opened := (known.Status == "active" || known.Status == "trialing" || known.Status == "incomplete") && known.CurrentPeriodEnd.IsZero() && known.TrialEnd.IsZero()
+	return opened && (sub.CurrentPeriodEnd > 0 || sub.TrialEnd > 0)
+}
+
+// checkoutSessionSubscriptionStatus derives the initial subscription status from Stripe's
+// checkout.session.completed payment_status so an unpaid checkout does not grant access.
+func checkoutSessionSubscriptionStatus(session stripeCheckoutSessionObject) string {
+	switch strings.ToLower(strings.TrimSpace(session.PaymentStatus)) {
+	case "paid":
+		return "active"
+	case "no_payment_required":
+		return "trialing"
+	case "unpaid":
+		return "incomplete"
+	default:
+		if status := metadataValue(session.Metadata, "subscription_status", "status"); status != "" {
+			return status
+		}
+		return "incomplete"
+	}
+}
+
 type stripeSubscriptionObject struct {
 	ID               string            `json:"id"`
 	Customer         string            `json:"customer"`
@@ -450,6 +500,7 @@ type stripeCheckoutSessionObject struct {
 	Customer          string            `json:"customer"`
 	Subscription      string            `json:"subscription"`
 	ClientReferenceID string            `json:"client_reference_id"`
+	PaymentStatus     string            `json:"payment_status"`
 	Metadata          map[string]string `json:"metadata"`
 }
 
@@ -628,14 +679,28 @@ func applyStripeEvent(store *Store, event stripeEvent, now time.Time, metrics *M
 		if userID == "" || strings.TrimSpace(session.Customer) == "" || strings.TrimSpace(session.Subscription) == "" {
 			return fmt.Errorf("stripe checkout session is missing subscription identity")
 		}
+		eventTime := unixTime(event.Created)
+		previous, hadPrevious, err := store.GetSubscription(userID)
+		if err != nil {
+			return err
+		}
+		if hadPrevious && previous.Provider == "stripe" && previous.ProviderSubscription == strings.TrimSpace(session.Subscription) {
+			// The session says who subscribed. How the subscription stands is in its own events, which can
+			// come first, and one of them is here already.
+			observeBillingTransition(metrics, event.Type, Subscription{}, previous)
+			return nil
+		}
+		if subscriptionEventIsStale(previous, hadPrevious, eventTime) {
+			return nil
+		}
 		next := Subscription{
 			UserID:               userID,
 			ProviderCustomer:     session.Customer,
 			ProviderSubscription: session.Subscription,
-			Status:               metadataValueDefault(session.Metadata, "trialing", "subscription_status", "status"),
+			Status:               checkoutSessionSubscriptionStatus(session),
 			Plan:                 metadataValueDefault(session.Metadata, "unknown", "plan", "price"),
 			UpdatedAt:            now,
-			LastEventAt:          unixTime(event.Created),
+			LastEventAt:          eventTime,
 		}
 		if err := store.PutSubscription(next); err != nil {
 			return err
@@ -655,7 +720,7 @@ func applyStripeEvent(store *Store, event stripeEvent, now time.Time, metrics *M
 			return err
 		}
 		eventTime := unixTime(event.Created)
-		if subscriptionEventIsStale(previous, hadPrevious, eventTime) {
+		if subscriptionEventIsStale(previous, hadPrevious, eventTime) && !fillsInCheckout(previous, sub) {
 			return nil
 		}
 		next, err := stripeSubscriptionRecord(store, sub, now)

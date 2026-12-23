@@ -257,7 +257,7 @@ func adminSessionOriginAllowed(w http.ResponseWriter, r *http.Request, cfg Confi
 		writeErrorJSON(w, ErrorReasonPermissionDenied, "origin not allowed")
 		return false
 	}
-	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" && !sameRequestOrigin(origin, r) {
+	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" && !sameRequestOrigin(origin, r, cfg) {
 		writeErrorJSON(w, ErrorReasonPermissionDenied, "operator sessions require the console origin")
 		return false
 	}
@@ -350,9 +350,16 @@ func adminRequestUser(r *http.Request, cfg Config, store *Store) (AuthUser, admi
 	return AuthUser{}, adminAuthNone, false
 }
 
+// adminOperatorAuthorized reports whether an authenticated request may operate the server, and with
+// which role. The account is looked up on every request: a session token stays valid for some minutes
+// after an account was suspended or changed, and what it may do must not.
 func adminOperatorAuthorized(user AuthUser, cfg Config, store *Store) (bool, string, error) {
 	if cfg.matchesStaticToken(user.Token) {
 		return true, RoleOwner, nil
+	}
+	suspended, err := store.IsUserSuspended(user.ID)
+	if err != nil || suspended {
+		return false, "", err
 	}
 	if cfg.IsAdmin(user.ID) {
 		role, err := store.UserRole(user.ID)
