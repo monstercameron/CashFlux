@@ -67,10 +67,10 @@ func activityHostRows(f *render.Fixture) []string {
 func TestActivityHostUndoStandsOnTheChangeItTakesBack(t *testing.T) {
 	app := activityHostApp(t)
 	day := time.Date(2026, time.October, 21, 0, 0, 0, 0, time.UTC)
-	if err := app.PutAccount(domain.Account{ID: "cash", Name: "Cash", Class: domain.ClassAsset, Type: domain.TypeCash, Currency: "USD", OwnerID: domain.GroupOwnerID}); err != nil {
+	if err := app.PutAccount(domain.Account{ID: "cash", Name: "Cash", Class: domain.ClassAsset, Type: domain.TypeCash, Currency: "USD", Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID}); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.PutTransaction(domain.Transaction{ID: "new", AccountID: "cash", Date: day, Payee: "Shop", Amount: money.New(-6000, "USD")}); err != nil {
+	if err := app.PutTransaction(domain.Transaction{ID: "new", AccountID: "cash", Date: day, Payee: "Shop", Desc: "Shop", Amount: money.New(-6000, "USD")}); err != nil {
 		t.Fatal(err)
 	}
 	setActivityHostHistory(t, app, []auditlog.Entry{
@@ -144,7 +144,7 @@ func TestActivityHostUndoesACommand(t *testing.T) {
 	}
 	purchase := domain.Transaction{ID: "buy", AccountID: "cash", Date: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), Payee: "Shop", Amount: money.New(-1250, "USD")}
 	do("test.account", func(tx *kernel.Tx) error {
-		return kernel.Create(tx, kernel.Accounts, domain.Account{ID: "cash", Name: "Cash", Class: domain.ClassAsset, Type: domain.TypeCash, Currency: "USD", OwnerID: domain.GroupOwnerID})
+		return kernel.Create(tx, kernel.Accounts, domain.Account{ID: "cash", Name: "Cash", Class: domain.ClassAsset, Type: domain.TypeCash, Currency: "USD", Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID})
 	})
 	added := do("test.buy", func(tx *kernel.Tx) error { return kernel.Create(tx, kernel.Transactions, purchase) })
 	edited := do("test.edit", func(tx *kernel.Tx) error {
@@ -185,6 +185,7 @@ func TestActivityHostUndoesACommand(t *testing.T) {
 		t.Error("only the newest change can be undone")
 	}
 
+	f.Cleanup() // only one page can be open at a time
 	history := render.New(t)
 	defer history.Cleanup()
 	history.Render(TxnHistoryPanel(TxnHistoryPanelProps{TxnID: "buy"}))
