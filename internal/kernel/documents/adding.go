@@ -253,6 +253,9 @@ func (in *imported) takeBack(tx *kernel.Tx, since since, keepChanged bool) error
 	if err := waitAgain(tx, in.ID, gone); err != nil {
 		return err
 	}
+	if err := forgetGone(tx, in.ID, gone); err != nil {
+		return err
+	}
 	if err := in.inherit(tx, heirs); err != nil {
 		return err
 	}
@@ -264,6 +267,39 @@ func (in *imported) takeBack(tx *kernel.Tx, since since, keepChanged bool) error
 		tx.Notify(NoticeTakenBack, len(gone))
 	}
 	return in.save(tx)
+}
+
+// forgetGone lets imports that were taken back before forget the transactions that go with this one.
+// Otherwise their lines would look like ones that a person deleted, and the next file would ask why.
+func forgetGone(tx *kernel.Tx, except string, gone map[string]bool) error {
+	if len(gone) == 0 {
+		return nil
+	}
+	all, _, err := heads(tx)
+	if err != nil {
+		return err
+	}
+	for _, h := range all {
+		if h.ID == except || h.Kind != Statement || !h.finished() || h.live() {
+			continue
+		}
+		in, err := open(tx, h.ID)
+		if err != nil {
+			return err
+		}
+		found := false
+		for _, l := range in.lines {
+			if done := l.Done; done != nil && done.State == StateHere && gone[done.TransactionID] {
+				done.TransactionID, found = "", true
+			}
+		}
+		if found {
+			if err := in.save(tx); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // unjoin gives a transaction back what it was before it became one side of a transfer. What a person

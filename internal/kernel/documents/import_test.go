@@ -310,6 +310,40 @@ func TestTakingBackTouchesNothingElse(t *testing.T) {
 	}
 }
 
+// Two files overlap and both are taken back, the later one first. Nobody deleted anything, so the next
+// file is new, without a question. What a person did delete is still asked about.
+func TestNothingIsLeftOfTwoImportsTakenBack(t *testing.T) {
+	h := newHome(t)
+	h.read("june", "checking", june)
+	h.add("june")
+	h.read("later", "checking", june+"07/01/2026,GYM,-30.00\n")
+	h.add("later")
+	h.ok(h.s.TakeBack(t.Context(), "later", ChangedAsk))
+	back, err := h.s.TakeBack(t.Context(), "june", ChangedAsk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.want()
+	if r := h.read("anew", "checking", june); r.Counts != (Counts{Lines: 4, New: 4}) {
+		t.Errorf("asked about what nobody deleted: %+v, %+v", r.Counts, r.Lines.Need)
+	}
+
+	// With the last step undone everything is there and known again.
+	if _, err := h.Kernel.Undo(t.Context(), back); err != nil {
+		t.Fatal(err)
+	}
+	if r := h.review("anew"); r.Counts != (Counts{Lines: 4, Here: 4}) {
+		t.Errorf("after undoing: %+v", r.Counts)
+	}
+	rent := h.details("june").Lines.New[0].TransactionID
+	h.change(rent, nil)
+	h.ok(h.s.TakeBack(t.Context(), "june", ChangedAsk))
+	r := h.review("anew")
+	if r.Counts != (Counts{Lines: 4, New: 3, Need: 1}) || r.Lines.Need[0].Doubt != DoubtDeleted {
+		t.Errorf("one was deleted by a person: %+v, %+v", r.Counts, r.Lines.Need)
+	}
+}
+
 // The page says what was added, so only what it cannot know is a notice.
 func TestWhatTakingBackSays(t *testing.T) {
 	h := newHome(t)
