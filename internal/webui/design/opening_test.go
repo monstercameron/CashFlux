@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package design_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+// A link in what needs a decision leads to what it is about. The button at the end settles it.
+func TestAttentionHasItsLinks(t *testing.T) {
+	opening := func(spent string) *design.Opening {
+		text := design.Written(design.Link("", "Eating in", "/transactions?category=food"), design.Word("", " is at "), design.Figure("", spent, design.Bad), design.Word("", "."))
+		return &design.Opening{Attention: []design.Attention{{ID: "food", Tone: design.Bad, Text: text, Action: widgets.Action{Label: kit.Msg("t.move")}}}}
+	}
+	now := rx.New(opening("$40"))
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node { return design.OpeningPart(ctx, now.Get) })
+	links := s.QueryAll("#food a")
+	if len(links) != 1 || links[0].Text() != "Eating in" {
+		t.Fatalf("%d links in %q", len(links), s.Text())
+	}
+	href, _ := links[0].Attr("href")
+	expect(t, href, "/transactions?category=food")
+	expect(t, len(s.QueryAll("#food strong")), 0)
+	now.Set(opening("$45"))
+	s.WaitFor("the new amount", func() bool { return strings.Contains(s.Text(), "Eating in is at $45.") })
+	expect(t, len(s.QueryAll("#food a")), 1)
+}
