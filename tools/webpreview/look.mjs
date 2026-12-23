@@ -22,6 +22,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 mkdirSync(results, { recursive: true });
 if (menu) {
   const all = [...readFileSync("internal/webui/pages.go", "utf8").matchAll(/path: "([^"]+)", page:/g)].map(([, path]) => path.replace("{slug}", "side-hustle"));
+  // Pages of their own to a person, although they share the address of Debt payoff.
+  all.push("/debt?view=loans", "/debt?view=credit");
   paths.push(...all.filter((path) => !paths.includes(path)));
 }
 
