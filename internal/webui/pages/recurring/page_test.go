@@ -199,14 +199,14 @@ func TestAPaymentOnAnotherDay(t *testing.T) {
 	})
 	s.User.Click(menu)
 	s.Press("menuitem", "Move to another day")
-	s.WaitFor("how it is planned", has(s, "This is how it is planned."))
+	s.WaitFor("how it is planned", has(s, "Nothing changes until you say so."))
 	slider := s.Find("slider", "When to pay Netflix")
 	slider.Input("10")
 	slider.Change("10")
-	s.WaitFor("what the other day does", has(s, "your lowest point is $17.99 higher: $2,335 tomorrow."))
+	s.WaitFor("what the other day does", has(s, "Your lowest point is $17.99 higher: $2,335 tomorrow."))
 	s.WaitFor("that it is a trial", has(s, "Nothing is changed yet."))
 	s.WaitFor("that it is late", has(s, "It is due Monday, so paying then is late."))
-	s.WaitFor("the message of the picture", has(s, "Lowest point: $2,335 tomorrow"))
+	s.WaitFor("the message of the picture", has(s, "Netflix on another day"))
 	if moved := saved(t, app, "netflix"); !moved.NextDue.Equal(day(3, 23)) {
 		t.Errorf("trying moved it to %s", moved.NextDue)
 	}

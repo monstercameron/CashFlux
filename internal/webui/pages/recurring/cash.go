@@ -75,13 +75,14 @@ func amounts(days []recurring.Balance) []design.DayAmount {
 	return out
 }
 
-// cashTitle says what to see in the picture.
+// cashTitle says what to see in the picture. While a payment is tried it names that and stays, as the
+// sentence at the slider says what the day does: a title that wraps now and then would push the slider
+// away from the finger.
 func (p *page) cashTitle(ctx context.Context, t *rx.Track, s sheet) string {
-	o := s.Opening
-	_, moved, tried := p.trial.moved(t)
-	if tried {
-		o.Low, o.LowAfter = moved.Low, ""
+	if due, _, trying := p.trial.loaded(t); trying {
+		return i18n.T(ctx, "web.recurring.try.title", i18n.Str("name", due.Name))
 	}
+	o := s.Opening
 	say := func(key string, day time.Time, bill string) string {
 		if bill != "" {
 			key += ".after"
@@ -89,10 +90,9 @@ func (p *page) cashTitle(ctx context.Context, t *rx.Track, s sheet) string {
 		return i18n.T(ctx, key, i18n.Str("on", onDay(ctx, day, s.Today)), i18n.Str("bill", bill), i18n.Str("amount", design.AmountText(o.Low.Amount)), i18n.Str("until", design.Day(ctx, o.Until, s.Today)))
 	}
 	switch {
-	case tried && !o.Low.Day.Equal(s.Today):
 	case o.Case == recurring.CaseNothingDue:
 		return say("web.recurring.cash.still", o.Until, "")
-	case o.Case == recurring.CaseRunsOut && !tried:
+	case o.Case == recurring.CaseRunsOut:
 		return say("web.recurring.cash.below", o.Short.Day, o.ShortAfter)
 	case o.Low.Day.Equal(s.Today):
 		if income := s.income(); income != nil {

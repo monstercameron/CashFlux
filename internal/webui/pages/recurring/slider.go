@@ -50,6 +50,9 @@ func (tr *trial) control(ctx context.Context) h.Node {
 					},
 				})
 			},
+			func(ctx context.Context) h.Node {
+				return h.Div(h.Aria("live", "polite"), says(ctx, func(t *rx.Track) []design.Sentence { return tr.notes(ctx, t) }))
+			},
 			tr.actions,
 		}})
 	})
@@ -91,7 +94,8 @@ func (tr *trial) choose(ctx context.Context) h.Node {
 		}))
 }
 
-// says is what the day under the thumb does to the lowest point.
+// says is what the day under the thumb does to the lowest point. It stands above the slider on a phone,
+// so it is never longer than two lines there: otherwise the slider would move under the finger.
 func (tr *trial) says(ctx context.Context, t *rx.Track) []design.Sentence {
 	due, moved, other := tr.moved(t)
 	if !other {
@@ -105,8 +109,19 @@ func (tr *trial) says(ctx context.Context, t *rx.Track) []design.Sentence {
 	case moved.Gain.IsNegative():
 		key, tone = "web.recurring.try.lower", design.Bad
 	}
-	out := []design.Sentence{design.Say(key, design.Word("on", onDay(ctx, moved.Day, s.Today)), design.Figure("gain", size(moved.Gain), tone),
+	return []design.Sentence{design.Say(key, design.Figure("gain", size(moved.Gain), tone),
 		design.Word("low", design.AmountText(moved.Low.Amount)), design.Word("when", onDay(ctx, moved.Low.Day, s.Today)))}
+}
+
+// notes stand under the slider: whether the money lasts, whether the day is late, and that nothing has
+// changed so far.
+func (tr *trial) notes(ctx context.Context, t *rx.Track) []design.Sentence {
+	due, moved, other := tr.moved(t)
+	if !other {
+		return []design.Sentence{design.Say("web.recurring.try.until")}
+	}
+	s := tr.page.now(t)
+	var out []design.Sentence
 	switch before, after := s.Opening.Case == recurring.CaseRunsOut, moved.Case == recurring.CaseRunsOut; {
 	case before && !after:
 		out = append(out, design.Say("web.recurring.try.enough"))
