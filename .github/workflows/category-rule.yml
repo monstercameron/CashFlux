@@ -1,0 +1,33 @@
+name: Category rule
+on:
+  push:
+    branches: ["test/transactions-category"]
+permissions:
+  contents: read
+concurrency:
+  group: category-rule
+  cancel-in-progress: true
+jobs:
+  part:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: transactions with race detector, run: "go vet ./internal/kernel/transactions && go test -race ./internal/kernel/transactions"}
+          - {name: documents and shared reads, run: "go vet ./internal/kernel/documents ./internal/kernelread && go test ./internal/kernel/documents/... ./internal/kernelread/..."}
+          - {name: other kernel areas, run: "go test $(go list ./internal/kernel/... ./internal/routines/... | grep -v /kernel/documents)"}
+          - {name: pages of the change, run: "go test ./internal/webui/pages/transactions ./internal/webui/pages/documents"}
+          - {name: stored format and texts, run: "go vet ./internal/routines ./internal/domain && go test ./internal/store ./internal/i18n ./internal/fingerprint ./internal/keep ./internal/atrest"}
+          - {name: browser build, run: "GOOS=js GOARCH=wasm go build -o /dev/null ./cmd/cashflux-web"}
+          - {name: gates, run: "go run ./tools/kernelgate -quick -since db47101be4d9739af35176b2a0c1859fcc024edb"}
+          - {name: imports after the commits of Imports, run: "git checkout -q 574746b0b5a9f76e307b12855930d21cb8b6473f && go vet ./internal/kernel/documents && go test ./internal/kernel/documents/... ./internal/webui/pages/documents"}
+    steps:
+      - uses: actions/checkout@v7
+        with: {fetch-depth: 0}
+      - uses: actions/setup-go@v7
+        with: {go-version-file: go.mod}
+      - shell: bash
+        run: ${{ matrix.run }}
