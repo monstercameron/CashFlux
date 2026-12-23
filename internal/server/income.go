@@ -8,17 +8,15 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/cloudoffer"
 )
 
-// The plans the checkout sells, by the names it stores, and what they cost. The Plans page of the app
-// says the same prices.
+// The plans the checkout sells, by the names it stores. Prices come from
+// internal/cloudoffer so metrics, checkout, and pages always agree.
 const (
 	planMonthly = "personal_monthly"
 	planAnnual  = "personal_annual"
-
-	monthlyPriceCents = 399  // a month
-	annualPriceCents  = 3499 // a year
-	priceCurrency     = "USD"
 )
 
 // manualProvider marks a subscription that an operator made. Nobody pays for it.
@@ -38,7 +36,8 @@ type SubscriptionIncome struct {
 // subscriptionIncome works out the income from the stored subscriptions. Trials, late payments and
 // subscriptions that an operator gave away bring in nothing.
 func subscriptionIncome(cfg Config, subs []Subscription) SubscriptionIncome {
-	income := SubscriptionIncome{Currency: priceCurrency}
+	offer := cloudoffer.Current()
+	income := SubscriptionIncome{Currency: offer.Year.Currency}
 	twelfths := int64(0)
 	for _, sub := range subs {
 		if !strings.EqualFold(strings.TrimSpace(sub.Status), "active") || strings.EqualFold(strings.TrimSpace(sub.Provider), manualProvider) {
@@ -46,9 +45,9 @@ func subscriptionIncome(cfg Config, subs []Subscription) SubscriptionIncome {
 		}
 		switch soldPlan(cfg, sub.Plan) {
 		case planMonthly:
-			twelfths += 12 * monthlyPriceCents
+			twelfths += 12 * offer.Month.Amount
 		case planAnnual:
-			twelfths += annualPriceCents
+			twelfths += offer.Year.Amount
 		default:
 			income.Unpriced++
 		}

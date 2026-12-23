@@ -68,6 +68,11 @@ type Config struct {
 	PayPalPlanMonthly     string
 	PayPalReturnURL       string
 	PayPalCancelURL       string
+	// BillingOfferErrors maps payment provider names ("stripe", "paypal") to any
+	// mismatch found when startup verification compares the provider's price or
+	// plan objects against cloudoffer.Current(). Providers listed here are refused
+	// at checkout and omitted from ConfiguredPaymentProviders.
+	BillingOfferErrors map[string]string
 	// AppDir contains the primary CashFlux browser application. When non-empty,
 	// the full server serves it at / while retaining every API, gRPC, console,
 	// portal, health, and legal route on the same origin. An empty value keeps

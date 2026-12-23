@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -28,9 +29,10 @@ type PaymentProvider interface {
 	// so an unconfigured provider is offered to nobody.
 	Configured(cfg Config) bool
 	// Checkout starts a subscription purchase for the given plan interval
-	// ("annual"|"monthly", empty = annual) and returns a redirect URL plus the
-	// resolved plan id recorded on the pending subscription.
-	Checkout(ctx context.Context, cfg Config, userID, interval string) (redirectURL, plan string, err error)
+	// ("annual"|"monthly", empty = annual) and trial length in days (0 = no trial),
+	// returning a redirect URL plus the resolved plan id recorded on the pending
+	// subscription.
+	Checkout(ctx context.Context, cfg Config, userID, interval string, trialDays int) (redirectURL, plan string, err error)
 	// Portal returns a manage/cancel URL for an existing subscriber.
 	Portal(ctx context.Context, cfg Config, sub Subscription) (redirectURL string, err error)
 	// VerifyWebhook authenticates a raw webhook against the provider's signature
@@ -71,7 +73,7 @@ func (c Config) ConfiguredPaymentProviders() []string {
 	}
 	var names []string
 	for name, p := range paymentProviders() {
-		if p.Configured(c) {
+		if p.Configured(c) && strings.TrimSpace(c.BillingOfferErrors[name]) == "" {
 			names = append(names, name)
 		}
 	}
@@ -100,7 +102,7 @@ func (stripeProvider) Configured(cfg Config) bool {
 	return strings.TrimSpace(cfg.StripeSecretKey) != ""
 }
 
-func (stripeProvider) Checkout(ctx context.Context, cfg Config, userID, interval string) (string, string, error) {
+func (stripeProvider) Checkout(ctx context.Context, cfg Config, userID, interval string, trialDays int) (string, string, error) {
 	price, plan, err := stripePriceForIntervalValue(cfg, interval)
 	if err != nil {
 		return "", "", err
@@ -116,6 +118,12 @@ func (stripeProvider) Checkout(ctx context.Context, cfg Config, userID, interval
 	form.Set("metadata[plan]", plan)
 	form.Set("subscription_data[metadata][user_id]", userID)
 	form.Set("subscription_data[metadata][plan]", plan)
+	if trialDays > 0 {
+		form.Set("subscription_data[trial_period_days]", strconv.Itoa(trialDays))
+		form.Set("metadata[subscription_status]", "trialing")
+	} else {
+		form.Set("metadata[subscription_status]", "active")
+	}
 	form.Set("allow_promotion_codes", "true")
 	sessionURL, err := createStripeSession(ctx, cfg, "/checkout/sessions", form)
 	if err != nil {

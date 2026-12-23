@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/cloudoffer"
 )
 
 const stripeSignatureHeader = "Stripe-Signature"
@@ -62,11 +64,16 @@ func handleBillingCheckout(cfg Config, store *Store) http.HandlerFunc {
 		if !allowBillingCheckout(w, store, user.ID) {
 			return
 		}
+		trialDays, err := checkoutTrialDays(store, user.ID, cloudoffer.Current())
+		if err != nil {
+			writeErrorJSON(w, ErrorReasonInternal, "subscription lookup failed")
+			return
+		}
 		requestHash := billingRequestHash("checkout", user.ID, provider.Name(), req.Interval)
 		if replayBillingIdempotency(w, r, store, user.ID, requestHash) {
 			return
 		}
-		sessionURL, _, err := provider.Checkout(r.Context(), cfg, user.ID, req.Interval)
+		sessionURL, _, err := provider.Checkout(r.Context(), cfg, user.ID, req.Interval, trialDays)
 		if err != nil {
 			if isBillingConfigError(err) {
 				writeErrorJSON(w, ErrorReasonInvalidArgument, err.Error())
@@ -89,6 +96,10 @@ func billingProviderFromRequest(w http.ResponseWriter, cfg Config, r *http.Reque
 	}
 	if !provider.Configured(cfg) {
 		writeErrorJSON(w, ErrorReasonFailedPrecondition, "payment provider is not configured")
+		return nil, false
+	}
+	if reason := strings.TrimSpace(cfg.BillingOfferErrors[provider.Name()]); reason != "" {
+		writeErrorJSON(w, ErrorReasonFailedPrecondition, "billing offer does not match configured payment provider: "+reason)
 		return nil, false
 	}
 	return provider, true
@@ -140,6 +151,25 @@ func checkoutAllowed(store *Store, userID string) (ok bool, reason string, err e
 	default:
 		return true, "", nil
 	}
+}
+
+// checkoutTrialDays returns offer.TrialDays only for an account that has not
+// already had a trial; accounts with a prior trial get 0 days.
+func checkoutTrialDays(store *Store, userID string, offer cloudoffer.Offer) (int, error) {
+	if offer.TrialDays <= 0 {
+		return 0, nil
+	}
+	sub, found, err := store.GetSubscription(userID)
+	if err != nil {
+		return 0, err
+	}
+	if !found {
+		return offer.TrialDays, nil
+	}
+	if !sub.TrialEnd.IsZero() || strings.EqualFold(strings.TrimSpace(sub.Status), "trialing") {
+		return 0, nil
+	}
+	return offer.TrialDays, nil
 }
 
 func decodeOptionalJSONBody(w http.ResponseWriter, r *http.Request, dst any, maxBytes int64) bool {
@@ -461,6 +491,7 @@ type stripeCheckoutSessionObject struct {
 	Customer          string            `json:"customer"`
 	Subscription      string            `json:"subscription"`
 	ClientReferenceID string            `json:"client_reference_id"`
+	PaymentStatus     string            `json:"payment_status"`
 	Metadata          map[string]string `json:"metadata"`
 }
 
@@ -643,11 +674,19 @@ func applyStripeEvent(store *Store, event stripeEvent, now time.Time, metrics *M
 		if userID == "" || strings.TrimSpace(session.Customer) == "" || strings.TrimSpace(session.Subscription) == "" {
 			return fmt.Errorf("stripe checkout session is missing subscription identity")
 		}
+		status := metadataValue(session.Metadata, "subscription_status", "status")
+		if status == "" {
+			if strings.EqualFold(strings.TrimSpace(session.PaymentStatus), "no_payment_required") {
+				status = "trialing"
+			} else {
+				status = "active"
+			}
+		}
 		next := Subscription{
 			UserID:               userID,
 			ProviderCustomer:     session.Customer,
 			ProviderSubscription: session.Subscription,
-			Status:               metadataValueDefault(session.Metadata, "trialing", "subscription_status", "status"),
+			Status:               status,
 			Plan:                 metadataValueDefault(session.Metadata, "unknown", "plan", "price"),
 			UpdatedAt:            now,
 			LastEventAt:          unixTime(event.Created),

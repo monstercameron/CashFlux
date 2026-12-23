@@ -69,6 +69,9 @@ func paypalAllowedAPIPath(path string) bool {
 	if id, ok := strings.CutPrefix(path, "/v1/billing/subscriptions/"); ok {
 		return validPayPalResourceID(id)
 	}
+	if id, ok := strings.CutPrefix(path, "/v1/billing/plans/"); ok {
+		return validPayPalResourceID(id)
+	}
 	return false
 }
 
@@ -203,7 +206,7 @@ func paypalDoWithConfig(ctx context.Context, cfg Config, token, method, path str
 	return resp.StatusCode, nil
 }
 
-func (paypalProvider) Checkout(ctx context.Context, cfg Config, userID, interval string) (string, string, error) {
+func (paypalProvider) Checkout(ctx context.Context, cfg Config, userID, interval string, _ int) (string, string, error) {
 	planID, plan, err := paypalPlanForInterval(cfg, interval)
 	if err != nil {
 		return "", "", err
