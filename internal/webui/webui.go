@@ -69,8 +69,10 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 			}
 			copy = append(copy, p.copy)
 		}
-		for old, target := range moved {
-			mux.Handle(old, shell.Lost, forward(target))
+		for _, others := range []map[string]string{moved, spoken} {
+			for other, target := range others {
+				mux.Handle(other, shell.Lost, forward(target))
+			}
 		}
 	})
 	// It is not one of the pages, so the layout does not reach it.

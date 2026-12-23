@@ -21,6 +21,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/shell"
 )
 
 func sample(t *testing.T, o Options) *app.App {
@@ -51,13 +52,32 @@ func TestEveryAddressRenders(t *testing.T) {
 		title, _, _ := strings.Cut(after, "</h1>")
 		return title
 	}
-	for old, target := range moved {
-		if got, want := title(old), title(target); got != want {
-			t.Errorf("%s leads to %q, want %q", old, got, want)
+	for _, others := range []map[string]string{moved, spoken} {
+		for other, target := range others {
+			if got, want := title(other), title(target); got != want {
+				t.Errorf("%s leads to %q, want %q", other, got, want)
+			}
 		}
 	}
 	if res := testkit.RenderSSR(t, a, "/nowhere"); !strings.Contains(res.HTML, "There is no page here") {
 		t.Error("an unknown address has no page of its own")
+	}
+}
+
+// Somebody who reads "Files" in the menu types /files.
+func TestNamesInTheMenuAreAddresses(t *testing.T) {
+	words := strings.NewReplacer(" & ", "-", " ", "-")
+	for _, p := range pages(&apphost.Host{}, false) {
+		if strings.Contains(p.path, "{") {
+			continue // a page that people made has the address they gave it
+		}
+		name := shell.Copy.Messages["web.nav."+p.id]
+		if name == "" {
+			continue // it is not in the menu and has no name there
+		}
+		if address := "/" + words.Replace(strings.ToLower(name)); address != p.path && spoken[address] != p.path {
+			t.Errorf("%q is %s in the menu, and %s does not lead there", name, p.path, address)
+		}
 	}
 }
 

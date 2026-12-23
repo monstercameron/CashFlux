@@ -145,6 +145,22 @@ var moved = map[string]string{
 	"/todo/list":     "/todo",
 }
 
+// spoken maps the names that people read in the menu, or say, to pages whose address is another word.
+// TestNamesInTheMenuAreAddresses asks for the ones from the menu.
+var spoken = map[string]string{
+	"/bills-recurring": "/recurring",
+	"/cards":           "/debt?view=credit",
+	"/files":           "/artifacts",
+	"/fix-my-finances": "/plan",
+	"/home":            "/",
+	"/imports":         "/documents",
+	"/net-worth":       "/networth",
+	"/payoff":          "/debt",
+	"/server-admin":    "/admin",
+	"/set-up":          "/setup",
+	"/to-do":           "/todo",
+}
+
 // forward is a page that sends people on to target.
 func forward(target string) router.RouteOption {
 	return router.WithGuard(func(context.Context, *router.Context) router.GuardResult {
