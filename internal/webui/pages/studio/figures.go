@@ -23,6 +23,8 @@ import (
 // figureList is every figure by subject, the household's own first. There are hundreds, so all but the
 // first subject are folded until somebody searches or looks.
 func (p *page) figureList(ctx context.Context) h.Node {
+	// Read here and not with the page: every figure of the household is worked out for it.
+	all := design.ReadBy(ctx, rx.At(p.rc.Query, design.SearchKey), p.Made.Figures)
 	open := rx.NewEqual(map[string]bool{}, func(a, b map[string]bool) bool { return false })
 	folded := func(t *rx.Track, subject studio.Subject, searching bool) bool {
 		if choice, chosen := open.Get(t)[string(subject)]; chosen {
@@ -41,7 +43,7 @@ func (p *page) figureList(ctx context.Context) h.Node {
 		},
 		func(ctx context.Context) h.Node {
 			return design.Load(ctx, design.LoadOpts[studio.Figures]{
-				Data: p.figures, Lines: 8,
+				Data: all, Lines: 8,
 				Empty:     func(found studio.Figures) bool { return len(found.Groups) == 0 },
 				EmptyView: &widgets.EmptyOpts{Title: kit.Msg("web.studio.figures.none"), HeadingLevel: 2, Compact: true},
 				View: func(ctx context.Context, found rx.Getter[studio.Figures]) h.Node {

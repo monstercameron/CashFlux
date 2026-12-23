@@ -41,10 +41,9 @@ type Picture func(ctx context.Context, fileID string) (design.PickedFile, error)
 // page is the page while it is open.
 type page struct {
 	Areas
-	rc      *router.Context
-	at      rx.Getter[address]
-	tiles   *design.Data[studio.Page]
-	figures *design.Data[studio.Figures]
+	rc    *router.Context
+	at    rx.Getter[address]
+	tiles *design.Data[studio.Page]
 	// own are the pages of the household, or nil without that view.
 	own *design.Data[pages.List]
 	do  *design.Command
@@ -61,7 +60,6 @@ func Page(areas Areas) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		p := &page{Areas: areas, rc: rc, at: at(rc), do: design.NewCommand(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD), looked: rx.New(address{view: tilesView}), worked: rx.NewEqual([]studio.StepShown(nil), nil)}
 		p.tiles = design.Read(ctx, areas.Made.Page)
-		p.figures = design.ReadBy(ctx, rx.At(rc.Query, design.SearchKey), areas.Made.Figures)
 		if areas.Pages != nil {
 			p.own = design.Read(ctx, areas.Pages.List)
 		}
