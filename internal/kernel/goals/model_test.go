@@ -5,6 +5,7 @@ package goals
 import (
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"reflect"
 	"testing"
 	"time"
@@ -18,18 +19,10 @@ import (
 // commands. TLC checks what holds in every order of a few steps; here the Go code has to give the same
 // state after each of many steps (#328).
 
-// chance is a row of numbers that is the same in every run.
-type chance uint64
-
-func (c *chance) under(most int64) int64 {
-	*c = *c*6364136223846793005 + 1442695040888963407
-	return int64(*c>>33) % most
-}
-
 // The actions of formal/goals/Moving.tla: Move, also twice with the same id, Spend and TakeBack.
 func TestMovingFollowsTheSpecification(t *testing.T) {
 	const start, held = int64(200000), int64(500000)
-	random := chance(586)
+	random := rand.New(rand.NewPCG(586, 1))
 	seen := map[string]int{}
 	for range 40 {
 		fund := repairs(0)
@@ -44,13 +37,13 @@ func TestMovingFollowsTheSpecification(t *testing.T) {
 		var log []entry
 		wanted := map[string]int64{}
 		for step := range 25 {
-			switch random.under(4) {
+			switch random.Int64N(4) {
 			case 0, 1: // Move
-				id := fmt.Sprint("r", random.under(4))
+				id := fmt.Sprint("r", random.Int64N(4))
 				amount := wanted[id]
 				again := amount > 0
 				if !again {
-					amount = 1 + random.under(90000)
+					amount = 1 + random.Int64N(90000)
 				}
 				if from < amount {
 					continue
@@ -70,7 +63,7 @@ func TestMovingFollowsTheSpecification(t *testing.T) {
 				if aside == 0 {
 					continue
 				}
-				amount := 1 + random.under(aside)
+				amount := 1 + random.Int64N(aside)
 				buy := purchase(f, fmt.Sprint("buy", step), amount)
 				buy.AccountID = "savings"
 				put(t, f, buy)
@@ -127,7 +120,7 @@ func TestMovingFollowsTheSpecification(t *testing.T) {
 // leaves out.
 func TestApprovalsFollowTheSpecification(t *testing.T) {
 	const need = int64(30000)
-	random := chance(570)
+	random := rand.New(rand.NewPCG(570, 1))
 	seen := map[string]int{}
 	for range 60 {
 		names := []string{"one", "two"}
@@ -139,7 +132,7 @@ func TestApprovalsFollowTheSpecification(t *testing.T) {
 		}
 		f := fixture(t, all...)
 		area := service{f.Kernel}
-		room := 40000 + 100*random.under(400)
+		room := 40000 + 100*random.Int64N(400)
 		put(t, f, domain.Transaction{ID: "roof", AccountID: "savings", Date: on(2026, 2, 1), Amount: usd(room - 500000)})
 		_, err := area.SetRoundUps(t.Context(), RoundUpRule{On: true, GoalID: "one"})
 		ok(t, err)
@@ -184,8 +177,8 @@ func TestApprovalsFollowTheSpecification(t *testing.T) {
 			return out
 		}
 		for step := range 30 {
-			device := random.under(2)
-			switch random.under(6) {
+			device := random.Int64N(2)
+			switch random.Int64N(6) {
 			case 0, 1: // Propose
 				plans++
 				next := &shown{approval: approval{id: fmt.Sprint("p", plans), parts: map[string]int64{}}, marks: map[string]string{}}

@@ -4,6 +4,7 @@ package allocation
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"testing"
 	"time"
@@ -72,42 +73,33 @@ func TestAGoalThatLooksLikeADebtWaitsForTheAnswer(t *testing.T) {
 	}
 }
 
-// numbers is a small source of random numbers, so that a failure comes back.
-type numbers uint64
-
-// under returns a number from zero up to one below most.
-func (n *numbers) under(most int64) int64 {
-	*n = *n*6364136223846793005 + 1442695040888963407
-	return int64(uint64(*n>>1)>>16) % most
-}
-
 // Whatever a household owes and saves for, a debt and the goals for it never get more than the debt
 // together.
 func TestADebtAndItsGoalsNeverGetMoreThanTheDebt(t *testing.T) {
-	random := numbers(26220)
+	random := rand.New(rand.NewPCG(26220, 734))
 	full, waits := 0, 0
 	for range 250 {
-		accounts := []domain.Account{holds("checking", domain.TypeChecking, usd(random.under(4_000_000)))}
+		accounts := []domain.Account{holds("checking", domain.TypeChecking, usd(random.Int64N(4_000_000)))}
 		var goals []domain.Goal
 		owed := map[string]int64{}
-		for i := range 1 + int(random.under(3)) {
+		for i := range 1 + int(random.Int64N(3)) {
 			id := []string{"loan", "visa", "mortgage"}[i]
-			owed[id] = 1 + random.under(1_500_000)
-			accounts = append(accounts, owes(id, usd(-owed[id]), float64(random.under(30))))
-			if random.under(4) > 0 {
-				goal := carLoan(id, random.under(2) == 0, usd(1+random.under(2_000_000)))
+			owed[id] = 1 + random.Int64N(1_500_000)
+			accounts = append(accounts, owes(id, usd(-owed[id]), float64(random.Int64N(30))))
+			if random.Int64N(4) > 0 {
+				goal := carLoan(id, random.Int64N(2) == 0, usd(1+random.Int64N(2_000_000)))
 				goal.ID = "for-" + id
-				if random.under(2) == 0 {
-					goal.TargetDate = on(time.Month(4+int(random.under(8))), 1)
+				if random.Int64N(2) == 0 {
+					goal.TargetDate = on(time.Month(4+int(random.Int64N(8))), 1)
 				}
 				goals = append(goals, goal)
 			}
 		}
-		goals = append(goals, wish("trip", usd(1+random.under(500_000))))
+		goals = append(goals, wish("trip", usd(1+random.Int64N(500_000))))
 		h := household(t, accounts, goals...)
-		mix := []string{MixPlan, MixBalanced}[int(random.under(2))]
-		h.rule(t, func(r *Rules) { r.MixID, r.Split = mix, []Split{Each, Order}[int(random.under(2))] })
-		p := h.plan(t, Ask{Amount: some(1 + random.under(6_000_000))})
+		mix := []string{MixPlan, MixBalanced}[int(random.Int64N(2))]
+		h.rule(t, func(r *Rules) { r.MixID, r.Split = mix, []Split{Each, Order}[int(random.Int64N(2))] })
+		p := h.plan(t, Ask{Amount: some(1 + random.Int64N(6_000_000))})
 		gets := parts(p)
 		for id, owes := range owed {
 			together := gets["account:"+id] + gets["goal:for-"+id]

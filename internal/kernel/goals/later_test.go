@@ -4,6 +4,7 @@ package goals
 
 import (
 	"context"
+	"math/rand/v2"
 	"testing"
 	"time"
 
@@ -68,11 +69,7 @@ func TestAPurchaseInTheLastMonth(t *testing.T) {
 // For random households a goal is on track exactly when it is reached by its day, also after purchases,
 // and trying the amount of today changes nothing (#753).
 func TestOnTrackAndTheMonthItIsReachedAgree(t *testing.T) {
-	n := uint64(753)
-	under := func(most int64) int64 {
-		n = n*6364136223846793005 + 1442695040888963407
-		return int64(n>>33) % most
-	}
+	under := rand.New(rand.NewPCG(753, 1)).Int64N
 	behind, onTrack := 0, 0
 	for range 150 {
 		var all []domain.Goal
