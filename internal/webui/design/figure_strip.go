@@ -7,6 +7,7 @@ import (
 	"context"
 	"math"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
@@ -54,7 +55,7 @@ type StripOpts struct {
 // StripPicture draws the days of a month or of some weeks side by side, each with as much ink as was
 // spent on it or happened on it. A press on a day calls ShowpieceOpts.Choose with its id, which DayOfPart reads back.
 func StripPicture(o StripOpts) Picture {
-	s := &stripPicture{StripOpts: o, cells: map[string]*h.ElRef{}}
+	s := &stripPicture{StripOpts: o}
 	return Picture{parts: s.parts, rest: s.resting, draw: s.draw}
 }
 
@@ -69,8 +70,9 @@ func DayOfPart(id string) time.Time {
 
 type stripPicture struct {
 	StripOpts
-	// cells are the days on the screen. Where they lie depends on the width.
-	cells map[string]*h.ElRef
+	// cells are the days on the screen, an *h.ElRef by its id. Where they lie depends on the width. A
+	// native build draws and drops days in goroutines of their own.
+	cells sync.Map
 }
 
 // stripRow is how many days a line has on a phone.
@@ -216,12 +218,8 @@ func (s *stripPicture) draw(ctx context.Context, on *stage) h.Node {
 
 func (s *stripPicture) cell(ctx context.Context, on *stage, item rx.Read[StripDay], at rx.Read[int]) h.Node {
 	id, el := dayID(item.Peek().Day), &h.ElRef{}
-	s.cells[id] = el
-	rx.OnCleanup(ctx, func() {
-		if s.cells[id] == el {
-			delete(s.cells, id)
-		}
-	})
+	s.cells.Store(id, el)
+	rx.OnCleanup(ctx, func() { s.cells.CompareAndDelete(id, el) })
 	pointed := func(t *rx.Track) bool { now, there := on.active(t); return there && now.ID == id }
 	return h.Div(stripCell.Sheet(), h.Ref(el), h.Data("day", id),
 		h.BindAttr("data-on", func(t *rx.Track) string { return boolText(pointed(t)) }),
@@ -248,7 +246,8 @@ func (s *stripPicture) find(e h.Event, surface h.Rect) string {
 	best, least := "", math.Inf(1)
 	for _, d := range s.days(rx.Untracked()) {
 		id := dayID(d.Day)
-		cell, there := s.cells[id]
+		held, _ := s.cells.Load(id)
+		cell, there := held.(*h.ElRef)
 		if !there {
 			continue
 		}
