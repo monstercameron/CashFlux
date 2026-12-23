@@ -48,6 +48,8 @@ type page struct {
 	around *h.ElRef
 	// coming is the answer that is on its way.
 	coming *rx.Signal[coming]
+	// unsent is the answer whose request was refused, because something changed after it was agreed to.
+	unsent *rx.Signal[string]
 	// folds are the groups and rows somebody opened or closed.
 	folds *rx.Signal[map[string]bool]
 
@@ -68,7 +70,7 @@ func Page(area assistant.API) router.PageFunc {
 		p := &page{
 			area: area, rc: rc, do: design.NewCommand(ctx), asking: design.NewCommand(ctx),
 			draft: rx.New(""), means: rx.New[*assistant.Fact](nil), replaces: rx.New(""), around: &h.ElRef{},
-			coming: rx.New(coming{}), folds: rx.NewEqual(map[string]bool{}, maps.Equal),
+			coming: rx.New(coming{}), unsent: rx.New(""), folds: rx.NewEqual(map[string]bool{}, maps.Equal),
 		}
 		p.load(ctx)
 		rx.OnCleanup(ctx, p.halt) // leaving the page stops the answer
