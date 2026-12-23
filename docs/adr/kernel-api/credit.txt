@@ -26,6 +26,10 @@ type API interface {
 // in the household may read it. A MemberID that no member has is kernel.ErrNotFound.
 Page(ctx context.Context, view View) (Page, error)
 }
+type After struct {
+Due, Bookedtime.Time
+Daysint
+}
 type Answer struct {
 CaseCase
 // Percent is what the counted cards owe of their limits together, by the rule of Card.Percent. A
@@ -74,6 +78,9 @@ Closestime.Time
 Duetime.Time
 DuePaidbool
 PaidOntime.Time
+// DueUnsure is money that came in for Due and that nothing explains: it may be the payment, and
+// it may be a refund. Empty when DuePaid.
+DueUnsure[]Credit
 // DueLeast is the smallest payment that is saved for the card, less what came in for Due while that is
 // not enough, or Owed when that is less. It is nil without a Due or when nobody said.
 DueLeast*money.Money
@@ -87,6 +94,12 @@ HasDaybool
 Paid, Judgedint
 // Missed are the due dates without a payment, the latest first.
 Missed[]Missed
+// After are the due dates in Paid whose payment was booked in the five days after them, the latest
+// first. Whether it was made in time is not known, so a page says when it was booked, and calls it
+// neither late nor on time.
+After[]After
+// Unsure are the due dates that cannot be told, the latest first.
+Unsure[]Unsure
 }
 type Case string
 type Concern struct {
@@ -96,6 +109,12 @@ Amount, Limit, Paymoney.Money
 Daytime.Time
 }
 type ConcernKind string
+type Credit struct {
+// TransactionID is its entry, and Name who it is from or what somebody wrote about it, or "".
+TransactionID, Namestring
+Daytime.Time
+Amountmoney.Money
+}
 type History struct {
 // Points are the ends of the last twelve months and today, oldest first. They start with the first
 // month in which one of the cards has a balance. Empty when nothing was owed in all that time.
@@ -134,6 +153,8 @@ Monthsint
 // Paid of Judged due dates have a payment, over all cards. Judged is zero when there is no due
 // date to judge.
 Paid, Judgedint
+// Unsure is for how many due dates it cannot be told. They are neither in Paid nor in Judged.
+Unsureint
 // Cards are in the order of Page.Cards.
 Cards[]CardPayments
 }
@@ -142,6 +163,10 @@ Daytime.Time
 Owed, Targetmoney.Money
 }
 type State string
+type Unsure struct {
+Due, From, Totime.Time
+Credits[]Credit
+}
 type View struct {
 // MemberID is a member, whose own cards count together with the shared ones. Empty is the whole
 // household.

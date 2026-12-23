@@ -197,7 +197,7 @@ func TestPayments(t *testing.T) {
 	pay(t, f, "paid apr", "paid", on(2026, 4, 10), 20_00)
 	pay(t, f, "paid may", "paid", on(2026, 5, 15), 20_00)
 	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "paid jun", AccountID: "checking", BillAccountID: "paid", Date: on(2026, 6, 14), Amount: usd(-20_00), Desc: "Card bill"},
-		domain.Transaction{ID: "refund", AccountID: "late", Date: on(2026, 6, 9), Amount: usd(5_00), Desc: "Refund"})
+		domain.Transaction{ID: "refund", AccountID: "late", Date: on(2026, 6, 9), Amount: usd(5_00), Desc: "Lunch"})
 	got := page(t, api, "")
 	var lines []string
 	for _, c := range got.Payments.Cards {
@@ -217,6 +217,54 @@ func TestPayments(t *testing.T) {
 	}
 	if want := []credit.Concern{{Kind: credit.Unpaid, AccountID: "late", Name: "The late", Amount: usd(445_00), Day: on(2026, 6, 10)}}; !reflect.DeepEqual(got.Concerns, want) {
 		t.Errorf("concerns %+v", got.Concerns)
+	}
+}
+
+func TestPaymentsThatNeedAWord(t *testing.T) {
+	due := func(id string, day int) domain.Account {
+		return with(card(id, 500_00, 5000_00), func(a *domain.Account) { a.DueDayOfMonth = day })
+	}
+	f, api := household(t, due("a", 10), due("open", 18), due("next", 25))
+	for _, id := range []string{"a", "open", "next"} {
+		kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "buy " + id, AccountID: id, Date: on(2026, 3, 1), Amount: usd(-40_00), Payee: "Shoe Shop"})
+	}
+	pay(t, f, "apr", "a", on(2026, 4, 13), 20_00)
+	pay(t, f, "may", "open", on(2026, 5, 18), 20_00)
+	in := func(id, account string, day time.Time, minor int64) domain.Transaction {
+		return domain.Transaction{ID: id, AccountID: account, Date: day, Amount: usd(minor), Payee: "Somebody"}
+	}
+	kerneltest.Seed(t, f, kernel.Transactions, in("jun", "a", on(2026, 6, 9), 5_00), in("may in", "a", on(2026, 5, 9), 7_00), in("soon", "next", on(2026, 6, 19), 9_00))
+	kerneltest.Seed(t, f, kernel.TxnLinks, domain.RefundLink("buy a", "may in", on(2026, 5, 9)))
+	got := page(t, api, "")
+	lines := map[string]credit.CardPayments{}
+	for _, c := range got.Payments.Cards {
+		lines[c.AccountID] = c
+	}
+	// June cannot be told, May was missed because the money is a refund, and April was booked later.
+	june := credit.Credit{TransactionID: "jun", Name: "Somebody", Day: on(2026, 6, 9), Amount: usd(5_00)}
+	want := credit.CardPayments{AccountID: "a", Name: "The a", HasDay: true, Paid: 1, Judged: 2,
+		Missed: []credit.Missed{{Due: on(2026, 5, 10), From: on(2026, 4, 16), To: on(2026, 5, 15)}},
+		After:  []credit.After{{Due: on(2026, 4, 10), Booked: on(2026, 4, 13), Days: 3}},
+		Unsure: []credit.Unsure{{Due: on(2026, 6, 10), From: on(2026, 5, 16), To: on(2026, 6, 15), Credits: []credit.Credit{june}}}}
+	if !reflect.DeepEqual(lines["a"], want) {
+		t.Errorf("got  %+v\nwant %+v", lines["a"], want)
+	}
+	// A payment for June 18 may still be booked, so it is not counted, but it is worth a look.
+	if open := lines["open"]; open.Paid != 1 || open.Judged != 2 || len(open.Missed) != 1 {
+		t.Errorf("%+v", open)
+	}
+	if want := []credit.Concern{{Kind: credit.Unpaid, AccountID: "open", Name: "The open", Amount: usd(520_00), Day: on(2026, 6, 18)},
+		{Kind: credit.Unpaid, AccountID: "next", Name: "The next", Amount: usd(531_00), Day: on(2026, 5, 25)}}; !reflect.DeepEqual(got.Concerns, want) {
+		t.Errorf("%+v", got.Concerns)
+	}
+	if got.Payments.Unsure != 1 {
+		t.Errorf("%d cannot be told", got.Payments.Unsure)
+	}
+	for _, c := range got.Cards {
+		soon := []credit.Credit{{TransactionID: "soon", Name: "Somebody", Day: on(2026, 6, 19), Amount: usd(9_00)}}
+		if c.AccountID == "next" && (c.DuePaid || !reflect.DeepEqual(c.DueUnsure, soon)) || c.AccountID != "next" && c.DueUnsure != nil {
+			t.Errorf("%s: %v %+v", c.AccountID, c.DuePaid, c.DueUnsure)
+		}
 	}
 }
 

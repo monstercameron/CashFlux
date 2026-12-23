@@ -24,7 +24,9 @@ type Household struct {
 	// Stated returns the balance of an account at the end of today as a person reads it, and false
 	// when it cannot be worked out.
 	Stated func(account domain.Account) (int64, bool)
-	Today  time.Time
+	// Refunds are the ids of the entries that somebody linked to a purchase as its refund.
+	Refunds map[string]bool
+	Today   time.Time
 	// Dealt says whether somebody marked a due date, a transaction was matched to it, or the app has
 	// booked it. It knows nothing about the payments that are found here.
 	Dealt bills.Settled
@@ -34,7 +36,7 @@ type Household struct {
 // of the debt itself and for the item that stands for it.
 func (h Household) Payments(account domain.Account) (*Payments, error) {
 	stated, known := h.Stated(account)
-	return NewPayments(account, h.Rows(account.ID), stated, known, h.Today, func(due time.Time) (bool, error) {
+	return NewPayments(account, h.Rows(account.ID), h.Refunds, stated, known, h.Today, func(due time.Time) (bool, error) {
 		return h.dealt(account, due)
 	})
 }

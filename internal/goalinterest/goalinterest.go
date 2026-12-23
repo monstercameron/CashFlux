@@ -53,7 +53,7 @@ func Yield(apy float64) (money.Rate, error) {
 }
 
 // Return returns the interest of one month for an expected yearly return in hundredths of a percent:
-// 600 is 6%, and a balance is 6% larger after a year (docs/adr/0002-money.md has an example). A lender's
+// 600 is 6%, and a balance is 6% larger after a year (docs/adr/0002-money.md, rule 13). A lender's
 // rate is not one of these: it is a twelfth for each month.
 func Return(bips int) (money.Rate, error) {
 	part, err := money.NewRate(int64(bips), 10_000)

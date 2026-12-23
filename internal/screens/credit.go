@@ -251,8 +251,19 @@ func creditPaid(p credit.Payments) ui.Node {
 		}
 		rows = append(rows, Div(css.Class(tw.Flex, tw.ItemsCenter, tw.JustifyBetween), Attr("data-testid", "credit-paid-"+c.AccountID),
 			Span(css.Class("t-body"), c.Name), Span(css.Class("t-caption", tw.TextDim), text)))
+		prefs := uistate.LoadPrefs()
 		for _, m := range c.Missed {
-			rows = append(rows, P(css.Class("t-caption", tw.TextWarn), Attr("data-testid", "credit-missed-"+c.AccountID), uistate.T("credit.missed", uistate.LoadPrefs().FormatDate(m.Due))))
+			rows = append(rows, P(css.Class("t-caption", tw.TextWarn), Attr("data-testid", "credit-missed-"+c.AccountID), uistate.T("credit.missed", prefs.FormatDate(m.Due))))
+		}
+		for _, a := range c.After {
+			rows = append(rows, P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "credit-after-"+c.AccountID),
+				uistate.TN("credit.paidAfterOne", "credit.paidAfter", a.Days, prefs.FormatDate(a.Due))))
+		}
+		for _, u := range c.Unsure {
+			for _, in := range u.Credits {
+				rows = append(rows, P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "credit-unsure-"+c.AccountID),
+					uistate.T("credit.unsure", prefs.FormatDate(u.Due), fmtMoney(in.Amount), prefs.FormatDate(in.Day))))
+			}
 		}
 	}
 	rows = append(rows, P(css.Class("t-caption", tw.TextFaint), uistate.T("credit.paidWhy")))
@@ -371,7 +382,10 @@ func creditContextString() string {
 		}
 	}
 	if p := page.Payments; p.Judged > 0 {
-		fmt.Fprintf(&b, "Payments found on time in the last %d months: %d of %d.\n", p.Months, p.Paid, p.Judged)
+		fmt.Fprintf(&b, "Due dates with a payment, up to five days after them, in the last %d months: %d of %d.\n", p.Months, p.Paid, p.Judged)
+	}
+	if n := page.Payments.Unsure; n > 0 {
+		fmt.Fprintf(&b, "Due dates where money came in that may be a payment or a refund, so nobody can tell: %d.\n", n)
 	}
 	return b.String()
 }

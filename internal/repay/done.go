@@ -21,7 +21,7 @@ func (p *Payments) Done(due time.Time) (bool, error) {
 			return marked, err
 		}
 	}
-	if p.known && p.owed == 0 && !due.Before(p.today) {
+	if p.known && p.owed <= 0 && !due.Before(p.today) {
 		return true, nil
 	}
 	found, err := p.On(due)

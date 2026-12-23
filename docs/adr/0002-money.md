@@ -19,6 +19,19 @@ CashFlux keeps books for a household. It is not audited accounting software and 
 11. **Repairs of saved data** keep a copy of the original first, tell the person what changed, ask where it is not certain, and do the same thing once however often they run.
 12. **An estimate says so.** Forecasts, payoff plans, growth and tax figures name their assumptions, and are never added to what is known.
 
+## Decisions about figures
+
+Four choices between readings that both make sense. The coordinator made them on 2026-12-22 by the standard above, and the owner can still change them. The numbers go on from the rules, because the code names them.
+
+13. **A yearly growth is what a whole year brings.** An expected return, a rise in prices and a yield (APY) are all read that way: a month grows by `(1+r)^(1/12) - 1`, never by a twelfth of `r`. The root is cut after 30 decimals (`money.Rate.Root`), and only the amounts it is used for are rounded, by rule 3. Twelve months give the yearly rate to the cent, and a test shows it on a large amount. The interest on a debt is not a growth: it is the yearly rate divided by 12, or counted by the day, as the lender does it. A page says which one it uses.
+    Example: $10,000.00 at an expected 6% a year is $10,600.00 after twelve months. A twelfth of 6% each month would make it $10,616.79. A loan of $10,000.00 at 6% is charged $50.00 for its first month.
+14. **A payment booked up to five days after the due date counts, and says so.** Banks post a payment later than it is made, so the records cannot show that it was late, and not that it was on time either. It reads "Paid, booked 3 days after the due date". A due date is missed only when the five days are over.
+    Example: a card is due on May 15. A payment booked on May 14 reads "Paid", one booked on May 18 "Paid, booked 3 days after the due date". Without any, the due date is open until May 20 and missed from May 21.
+15. **A refund is not a payment, and what cannot be told is not judged.** A transfer from an own account is a payment, and so is an expense linked to the bill. A credit that is linked to a purchase, or that comes from somebody the card had bought from for at least as much, is a refund. For any other credit the app says "we can't tell", and the due date counts neither as paid nor as missed.
+    Example: three due dates, one with $50.00 from Checking, one with $50.00 back from a shop where the card had paid $80.00, and one with $50.00 from a name the card never paid. That is 1 of 2 due dates with a payment, and one we can't tell. It is not 3 of 3, and not 1 of 3.
+16. **What is left out of an answer is named in it, with what it needs.** This is rule 6 for sentences: "all on track" about the goals that could be worked out sounds like all of them.
+    Example: one goal in dollars is on track and one in yen has no exchange rate. The review says "1 of 1 goals on track. Not counted: Trip to Kyoto, which needs an exchange rate for JPY."
+
 ## Evidence
 
 | Claim | How it is shown |

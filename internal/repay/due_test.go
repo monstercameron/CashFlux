@@ -5,6 +5,7 @@ package repay
 import (
 	"errors"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -24,9 +25,16 @@ func paid(id string, on time.Time, amount int64) domain.Transaction {
 	return row
 }
 
+// from is an entry with somebody.
+func from(id, payee string, on time.Time, amount int64) domain.Transaction {
+	row := entry(id, on, amount)
+	row.Payee = payee
+	return row
+}
+
 func payments(t *testing.T, account domain.Account, stated int64, rows ...domain.Transaction) *Payments {
 	t.Helper()
-	p, err := NewPayments(account, rows, stated, true, day(2026, 6, 20), nil)
+	p, err := NewPayments(account, rows, nil, stated, true, day(2026, 6, 20), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +78,16 @@ func TestVerdicts(t *testing.T) {
 		"after the grace":    {-95000, []domain.Transaction{start, paid("a", day(2026, 5, 21), 5000)}, due, Missed, 0},
 		"in two parts":       {-95000, []domain.Transaction{start, paid("a", day(2026, 5, 2), 2000), paid("b", day(2026, 5, 12), 3000)}, due, Paid, 5000},
 		"linked bill":        {-100000, []domain.Transaction{start, linked}, due, Paid, 5000},
-		"a refund":           {-95000, []domain.Transaction{start, entry("back", day(2026, 5, 12), 5000)}, due, Missed, 0},
+		"a refund":           {-95000, []domain.Transaction{start, from("shoes", "SHOE SHOP #12", day(2026, 4, 2), -5000), from("back", "Shoe Shop", day(2026, 5, 12), 5000)}, due, Missed, 0},
+		"part of a refund":   {-95000, []domain.Transaction{start, from("shoes", "Shoe Shop", day(2026, 5, 12), -5000), from("back", "Shoe Shop", day(2026, 5, 12), 1)}, due, Missed, 0},
+		"a payment and more": {-95000, []domain.Transaction{start, entry("in", day(2026, 5, 11), 9), paid("a", day(2026, 5, 12), 5000)}, due, Paid, 5000},
+		"not explained":      {-95000, []domain.Transaction{start, entry("in", day(2026, 5, 12), 5000)}, due, Unsure, 0},
+		"more than bought":   {-95000, []domain.Transaction{start, from("interest", "The Bank", day(2026, 5, 1), -1900), from("in", "The Bank", day(2026, 5, 12), 5000)}, due, Unsure, 0},
+		"bought only later":  {-95000, []domain.Transaction{start, from("in", "Shoe Shop", day(2026, 5, 12), 5000), from("shoes", "Shoe Shop", day(2026, 5, 13), -5000)}, due, Unsure, 0},
+		"in for nothing":     {5000, []domain.Transaction{entry("start", day(2026, 1, 1), 0), entry("in", day(2026, 5, 12), 5000)}, due, Unjudged, 0},
+		"in for the next":    {-95000, []domain.Transaction{start, entry("in", day(2026, 5, 21), 5000)}, due, Missed, 0},
+		"days left":          {-100000, []domain.Transaction{start}, day(2026, 6, 15), Waiting, 0},
+		"days left, unsure":  {-95000, []domain.Transaction{start, entry("in", day(2026, 6, 18), 5000)}, day(2026, 6, 15), Unsure, 0},
 		"a correction":       {-95000, []domain.Transaction{start, checkpoint}, due, Missed, 0},
 		"missed":             {-100000, []domain.Transaction{start}, due, Missed, 0},
 		"nothing was owed":   {0, []domain.Transaction{entry("start", day(2026, 1, 1), 0)}, due, Unjudged, 0},
@@ -88,6 +105,59 @@ func TestVerdicts(t *testing.T) {
 	}
 }
 
+func TestTheDaysAreOverOnTheSixth(t *testing.T) {
+	for today, want := range map[int]Verdict{15: Unjudged, 16: Waiting, 20: Waiting, 21: Missed} {
+		p, err := NewPayments(loan(20, 5000), []domain.Transaction{entry("start", day(2026, 1, 1), -100000)}, nil, -100000, true, day(2026, 6, today), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := p.On(day(2026, 6, 15)); err != nil || got.Verdict != want {
+			t.Errorf("on the %dth: %s, want %s, %v", today, got.Verdict, want, err)
+		}
+	}
+}
+
+func TestWhenAPaymentWasBooked(t *testing.T) {
+	due := day(2026, 5, 15)
+	start := entry("start", day(2026, 1, 1), -100000)
+	for name, c := range map[string]struct {
+		rows   []domain.Transaction
+		booked time.Time
+		after  int
+	}{
+		"early":        {[]domain.Transaction{start, paid("a", day(2026, 5, 2), 5000)}, day(2026, 5, 2), 0},
+		"on the day":   {[]domain.Transaction{start, paid("a", due, 5000)}, due, 0},
+		"three later":  {[]domain.Transaction{start, paid("a", day(2026, 5, 18), 5000)}, day(2026, 5, 18), 3},
+		"in two parts": {[]domain.Transaction{start, paid("b", day(2026, 5, 18), 2000), paid("a", day(2026, 5, 14), 3000)}, day(2026, 5, 14), 0},
+		"none":         {[]domain.Transaction{start}, time.Time{}, 0},
+	} {
+		got, err := payments(t, loan(20, 5000), -95000, c.rows...).On(due)
+		if err != nil || !got.Booked.Equal(c.booked) || got.DaysAfter() != c.after {
+			t.Errorf("%s: booked %v, %d days after, %v", name, got.Booked, got.DaysAfter(), err)
+		}
+	}
+}
+
+func TestMoneyThatNothingExplainsIsNamed(t *testing.T) {
+	named := from("x", " Someone ", day(2026, 5, 12), 5000)
+	noted := entry("y", day(2026, 5, 13), 700)
+	noted.Desc = "came back"
+	rows := []domain.Transaction{entry("start", day(2026, 1, 1), -100000), named, noted}
+	got, err := payments(t, loan(20, 5000), -94300, rows...).On(day(2026, 5, 15))
+	want := []Credit{{ID: "x", Day: day(2026, 5, 12), Amount: 5000, Name: "Someone"}, {ID: "y", Day: day(2026, 5, 13), Amount: 700, Name: "came back"}}
+	if err != nil || got.Verdict != Unsure || !slices.Equal(got.Unsure, want) {
+		t.Errorf("%+v, %v", got, err)
+	}
+	// Somebody linked both to what they give back.
+	p, err := NewPayments(loan(20, 5000), rows, map[string]bool{"x": true, "y": true}, -94300, true, day(2026, 6, 20), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := p.On(day(2026, 5, 15)); err != nil || got.Verdict != Missed || got.Unsure != nil {
+		t.Errorf("%+v, %v", got, err)
+	}
+}
+
 func TestADebtStoredAsAPositiveNumber(t *testing.T) {
 	account := loan(20, 5000)
 	account.OpeningBalance = money.New(100000, "USD")
@@ -102,7 +172,7 @@ func TestADebtStoredAsAPositiveNumber(t *testing.T) {
 
 func TestADueDateSomebodyMarkedAsPaid(t *testing.T) {
 	due := day(2026, 5, 15)
-	p, err := NewPayments(loan(20, 5000), []domain.Transaction{entry("start", day(2026, 1, 1), -100000)}, -100000, true, day(2026, 6, 20),
+	p, err := NewPayments(loan(20, 5000), []domain.Transaction{entry("start", day(2026, 1, 1), -100000)}, nil, -100000, true, day(2026, 6, 20),
 		func(d time.Time) (bool, error) { return d.Equal(due), nil })
 	if err != nil {
 		t.Fatal(err)
@@ -138,11 +208,11 @@ func TestPast(t *testing.T) {
 }
 
 func TestPaymentsThatCannotBeRead(t *testing.T) {
-	if _, err := NewPayments(loan(20, 1), nil, math.MinInt64, true, day(2026, 6, 20), nil); err == nil {
+	if _, err := NewPayments(loan(20, 1), nil, nil, math.MinInt64, true, day(2026, 6, 20), nil); err == nil {
 		t.Error("a balance that has no opposite was taken")
 	}
 	broken := errors.New("broken")
-	p, err := NewPayments(loan(20, 1), nil, -5, true, day(2026, 6, 20), func(time.Time) (bool, error) { return false, broken })
+	p, err := NewPayments(loan(20, 1), nil, nil, -5, true, day(2026, 6, 20), func(time.Time) (bool, error) { return false, broken })
 	if err != nil {
 		t.Fatal(err)
 	}

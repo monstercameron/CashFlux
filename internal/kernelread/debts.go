@@ -71,11 +71,26 @@ func ReadDebts(r kernel.Reader, now time.Time) (*Debts, error) {
 	// The error is about the first account that could not be worked out; all of those are missing.
 	d.stored, _ = ledger.BalancesThrough(d.InUse, all, d.Today)
 	d.bills = repay.Household{Accounts: d.InUse, Rows: d.Rows, Stated: d.Stated, Today: d.Today}
+	if d.bills.Refunds, err = refunds(r); err != nil {
+		return nil, err
+	}
 	if d.bills.Items, err = Recurring(r); err != nil {
 		return nil, err
 	}
 	d.bills.Dealt, err = Settled(r)
 	return d, err
+}
+
+// refunds are the ids of the entries that somebody linked to a purchase as its refund.
+func refunds(r kernel.Reader) (map[string]bool, error) {
+	links, err := kernel.List(r, kernel.TxnLinks)
+	out := map[string]bool{}
+	for _, link := range links {
+		if link.Kind == domain.TxnLinkRefundPair && len(link.TxnIDs) == 2 {
+			out[link.TxnIDs[1]] = true
+		}
+	}
+	return out, err
 }
 
 // Stated returns what an account holds at the end of today as a person reads it, so money owed is

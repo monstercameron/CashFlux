@@ -182,14 +182,21 @@ func (c *card) due(debts *kernelread.Debts) error {
 	if done && c.State != Unbalanced && !c.Owed.IsPositive() {
 		return nil
 	}
-	if c.Due, c.DuePaid = next, done; done {
-		payments, err := debts.Payments(c.account)
-		if err != nil {
-			return err
-		}
+	c.Due, c.DuePaid = next, done
+	payments, err := debts.Payments(c.account)
+	if err != nil {
+		return err
+	}
+	if done {
 		if c.PaidOn, err = payments.PaidOn(c.Due); err != nil {
 			return err
 		}
+	} else {
+		found, err := payments.On(c.Due)
+		if err != nil {
+			return err
+		}
+		c.DueUnsure = credits(c.account, found.Unsure)
 	}
 	if !c.account.MinPayment.IsPositive() {
 		return nil
@@ -315,28 +322,53 @@ func payments(debts *kernelread.Debts, cards []card, page *Page) error {
 			return err
 		}
 		line := CardPayments{AccountID: c.AccountID, Name: c.Name, HasDay: c.account.DueDayOfMonth > 0}
+		latest := repay.Unjudged
 		for i, due := range past {
-			if due.Verdict == repay.Unjudged {
-				continue
+			if latest == repay.Unjudged {
+				latest = due.Verdict
+				if (latest == repay.Missed || latest == repay.Waiting) && c.Owed.IsPositive() {
+					page.Concerns = append(page.Concerns, Concern{Kind: Unpaid, AccountID: c.AccountID, Name: c.Name, Amount: c.Owed, Day: due.Day})
+				}
 			}
-			if line.Judged == 0 && due.Verdict == repay.Missed && c.Owed.IsPositive() {
-				page.Concerns = append(page.Concerns, Concern{Kind: Unpaid, AccountID: c.AccountID, Name: c.Name, Amount: c.Owed, Day: due.Day})
-			}
-			line.Judged++
-			out.Months = max(out.Months, i+1)
-			if due.Verdict == repay.Paid {
-				line.Paid++
-			} else {
-				line.Missed = append(line.Missed, Missed{Due: due.Day, From: due.From, To: due.To})
+			if line.add(c.account, due) {
+				out.Months = max(out.Months, i+1)
 			}
 		}
-		out.Paid, out.Judged = out.Paid+line.Paid, out.Judged+line.Judged
+		out.Paid, out.Judged, out.Unsure = out.Paid+line.Paid, out.Judged+line.Judged, out.Unsure+len(line.Unsure)
 		out.Cards = append(out.Cards, line)
 	}
 	slices.SortStableFunc(page.Concerns, func(x, y Concern) int {
 		return cmp.Or(y.Day.Compare(x.Day), cmp.Compare(x.Name, y.Name))
 	})
 	return nil
+}
+
+// add takes in what the records say about a due date, and reports whether it was judged.
+func (p *CardPayments) add(account domain.Account, due repay.Due) bool {
+	switch due.Verdict {
+	case repay.Paid:
+		p.Paid++
+		if days := due.DaysAfter(); days > 0 {
+			p.After = append(p.After, After{Due: due.Day, Booked: due.Booked, Days: days})
+		}
+	case repay.Missed:
+		p.Missed = append(p.Missed, Missed{Due: due.Day, From: due.From, To: due.To})
+	case repay.Unsure:
+		p.Unsure = append(p.Unsure, Unsure{Due: due.Day, From: due.From, To: due.To, Credits: credits(account, due.Unsure)})
+		return false
+	default:
+		return false
+	}
+	p.Judged++
+	return true
+}
+
+func credits(account domain.Account, found []repay.Credit) []Credit {
+	var out []Credit
+	for _, c := range found {
+		out = append(out, Credit{TransactionID: c.ID, Name: c.Name, Day: c.Day, Amount: money.New(c.Amount, account.Currency)})
+	}
+	return out
 }
 
 func history(debts *kernelread.Debts, cards []card) (History, error) {

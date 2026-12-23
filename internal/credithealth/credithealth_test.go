@@ -40,13 +40,19 @@ func makeCard(id, name string, limitCents, balanceAsOfMonthsAgo int, dueDayOfMon
 }
 
 // makeTxn is a test helper to build a transaction.
+// makeTxn is a purchase on a card, or a payment from the checking account when the amount is above zero.
 func makeTxn(accountID string, date time.Time, amountCents int64) domain.Transaction {
+	from := ""
+	if amountCents > 0 {
+		from = "checking"
+	}
 	return domain.Transaction{
-		ID:        accountID + date.String(),
-		AccountID: accountID,
-		Date:      date,
-		Amount:    money.New(amountCents, "USD"),
-		Desc:      "payment",
+		TransferAccountID: from,
+		ID:                accountID + date.String(),
+		AccountID:         accountID,
+		Date:              date,
+		Amount:            money.New(amountCents, "USD"),
+		Desc:              "payment",
 	}
 }
 

@@ -105,7 +105,7 @@ const (
 	// Pay what brings it down to the target.
 	OverLimit ConcernKind = "overLimit"
 	// Unpaid is a card whose latest judged due date, Day, has no payment, and which still owes
-	// something, which is Amount.
+	// something, which is Amount. The payment may still be booked when Day is five days ago or less.
 	Unpaid ConcernKind = "unpaid"
 )
 
@@ -165,6 +165,9 @@ type Card struct {
 	Due     time.Time
 	DuePaid bool
 	PaidOn  time.Time
+	// DueUnsure is money that came in for Due and that nothing explains: it may be the payment, and
+	// it may be a refund. Empty when DuePaid.
+	DueUnsure []Credit
 	// DueLeast is the smallest payment that is saved for the card, less what came in for Due while that is
 	// not enough, or Owed when that is less. It is nil without a Due or when nobody said.
 	DueLeast *money.Money
@@ -174,16 +177,20 @@ type Card struct {
 
 // Payments is how many payments were on time. Every due date of every card in the last twelve months
 // is judged, today's not yet. One is left out, neither paid nor missed, when the records cannot tell:
-// nothing was owed, or the entries of the card start later.
+// nothing was owed, the entries of the card start later, or a payment may still be booked, for which
+// there are five days. One with money that nothing explains is left out too, and counted in Unsure.
 //
 // A payment is money that came in on the card from another account of the household, or that Bills
-// has as the payment of that due date. A purchase never is, and a refund neither.
+// has as the payment of that due date. A purchase never is, and a refund neither. A refund is linked
+// to its purchase, or comes from somebody the card had bought from for at least as much.
 type Payments struct {
 	// Months is how many months the judged due dates cover, twelve at most.
 	Months int
 	// Paid of Judged due dates have a payment, over all cards. Judged is zero when there is no due
 	// date to judge.
 	Paid, Judged int
+	// Unsure is for how many due dates it cannot be told. They are neither in Paid nor in Judged.
+	Unsure int
 	// Cards are in the order of Page.Cards.
 	Cards []CardPayments
 }
@@ -196,6 +203,34 @@ type CardPayments struct {
 	Paid, Judged int
 	// Missed are the due dates without a payment, the latest first.
 	Missed []Missed
+	// After are the due dates in Paid whose payment was booked in the five days after them, the latest
+	// first. Whether it was made in time is not known, so a page says when it was booked, and calls it
+	// neither late nor on time.
+	After []After
+	// Unsure are the due dates that cannot be told, the latest first.
+	Unsure []Unsure
+}
+
+// After is a due date whose first payment was booked some Days after it.
+type After struct {
+	Due, Booked time.Time
+	Days        int
+}
+
+// Unsure is a due date without a payment, but with money that may be one. From and To are the days
+// in which it was looked for, both included.
+type Unsure struct {
+	Due, From, To time.Time
+	Credits       []Credit
+}
+
+// Credit is money that came in on a card and that nothing explains. Making it a transfer says that it
+// is a payment, linking it to a purchase that it is a refund. Amount is in the currency of the card.
+type Credit struct {
+	// TransactionID is its entry, and Name who it is from or what somebody wrote about it, or "".
+	TransactionID, Name string
+	Day                 time.Time
+	Amount              money.Money
 }
 
 // Missed is a due date for which no payment was found. From and To are the days in which one was

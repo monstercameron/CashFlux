@@ -3,6 +3,7 @@
 package credithealth_test
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -52,7 +53,9 @@ func TestPaymentsJudgeEachDueDate(t *testing.T) {
 				balance := int64(0)
 				for _, r := range c.rows {
 					amount := r.amount * card.InflowSign()
-					rows = append(rows, makeTxn("card", r.at, amount))
+					made := makeTxn("card", r.at, amount)
+					made.TransferAccountID = map[bool]string{true: "checking"}[r.amount > 0]
+					rows = append(rows, made)
 					balance += amount
 				}
 				got := credithealth.Payments([]domain.Account{card}, rows, map[string]int64{"card": balance}, now)
@@ -83,6 +86,7 @@ func TestCorrectionsAreNotPayments(t *testing.T) {
 	checkpoint := makeTxn("card", on(time.May, 14), 5000)
 	checkpoint.BalanceCheckpointAt = checkpoint.Date
 	matched := makeTxn("card", on(time.June, 14), 5000)
+	checkpoint.TransferAccountID, matched.TransferAccountID = "", ""
 	matched.ID = "reconcile-adjust-1"
 	// A payment that is only recorded on the checking account still counts.
 	linked := domain.Transaction{ID: "l", AccountID: "checking", BillAccountID: "card", Date: on(time.April, 14), Amount: money.New(-5000, "USD")}
@@ -90,6 +94,45 @@ func TestCorrectionsAreNotPayments(t *testing.T) {
 	got := credithealth.Payments([]domain.Account{card}, rows, map[string]int64{"card": -40000}, now)
 	if got.Paid != 1 || got.Judged != 3 {
 		t.Errorf("got %+v, want 1 of 3", got)
+	}
+}
+
+// A refund is no payment, and money that nothing explains decides nothing.
+func TestMoneyThatIsNoPayment(t *testing.T) {
+	now := on(time.July, 10)
+	card := makeCard("card", "Card", 100000, 12, 15, 0)
+	buy, refund, unsure := makeTxn("card", on(time.January, 5), -50000), makeTxn("card", on(time.May, 14), 5000), makeTxn("card", on(time.June, 14), 5000)
+	refund.TransferAccountID, unsure.TransferAccountID = "", ""
+	buy.Payee, refund.Payee, unsure.Payee = "Shoe Shop", "Shoe Shop", "Somebody else"
+	later := makeTxn("card", on(time.July, 11), 45000)
+	rows := []domain.Transaction{buy, makeTxn("card", on(time.April, 14), 5000), refund, unsure, later}
+	got := credithealth.Payments([]domain.Account{card}, rows, map[string]int64{"card": 10000}, now)
+	if got.Paid != 1 || got.Judged != 2 {
+		t.Errorf("got %+v, want 1 of 2", got)
+	}
+}
+
+// Five days after the end of June are not over yet on July 3.
+func TestADueDateThatMayStillBePaid(t *testing.T) {
+	card := makeCard("card", "Card", 100000, 12, 30, 0)
+	rows := []domain.Transaction{makeTxn("card", on(time.January, 5), -50000)}
+	for day, want := range map[int]int{3: 2, 6: 3} {
+		if got := credithealth.Payments([]domain.Account{card}, rows, map[string]int64{"card": -50000}, on(time.July, day)); got.Judged != want {
+			t.Errorf("July %d: %+v, want %d judged", day, got, want)
+		}
+	}
+}
+
+func TestACardThatCannotBeAddedUpIsNotJudged(t *testing.T) {
+	card := makeCard("card", "Card", 100000, 12, 15, 0)
+	for name, rows := range map[string][]domain.Transaction{
+		"balance": nil,
+		"later":   {makeTxn("card", on(time.July, 11), 5)},
+		"rows":    {makeTxn("card", on(time.May, 11), math.MaxInt64), makeTxn("card", on(time.May, 12), math.MaxInt64)},
+	} {
+		if got := credithealth.Payments([]domain.Account{card}, rows, map[string]int64{"card": math.MinInt64}, on(time.July, 10)); got.Judged != 0 {
+			t.Errorf("%s: %+v", name, got)
+		}
 	}
 }
 

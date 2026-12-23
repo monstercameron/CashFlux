@@ -3,22 +3,18 @@
 package credithealth
 
 import (
-	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
+	"github.com/monstercameron/CashFlux/internal/repay"
 )
 
-const (
-	// dueMonths is how many past calendar months of due dates are judged.
-	dueMonths = 3
-	// graceDays is how long after a due date a payment still counts as on time. A payment is often
-	// recorded some days after it was made, on the day the bank posted it.
-	graceDays = 5
-	// correctionPrefix starts the ID of the row that makes a balance match a statement.
-	correctionPrefix = "reconcile-adjust-"
-)
+// dueMonths is how many past calendar months of due dates are judged.
+const dueMonths = 3
 
 // PaymentRecord counts the due dates of the last three full months.
 type PaymentRecord struct {
@@ -36,15 +32,11 @@ func (r PaymentRecord) Score() int {
 	return r.Paid * 100 / r.Judged
 }
 
-// Payments judges each due date of each card in the three full months before now.
-//
-// A payment is money that enters the card, whatever sign the account stores a debt with. It counts for
-// a bill when it comes after the statement was closed and at most graceDays after the due date, so
-// paying three weeks early is on time. Without a statement day the bill starts where the one before
-// it ends. A refund cannot be told from a payment and counts as one.
-//
-// A due date without a payment is missed only when the records can show that: they reach back to the
-// start of the bill, and something was owed then. A card that was new, or paid off, missed nothing.
+// Payments judges each due date of each card in the three full months before now, by the rules of
+// repay.Payments, which the Credit page uses too. A due date that those rules cannot judge is not
+// counted: the card is newer, nothing was owed, a payment may still be booked, or money came in that
+// may be a payment and may be a refund. What somebody linked as a refund or marked as paid in Bills is
+// not known here.
 func Payments(cards []domain.Account, rows []domain.Transaction, balances map[string]int64, now time.Time) PaymentRecord {
 	var out PaymentRecord
 	for _, card := range cards {
@@ -52,85 +44,47 @@ func Payments(cards []domain.Account, rows []domain.Transaction, balances map[st
 			continue
 		}
 		balance, known := balances[card.ID]
-		record := payments(card, rows, balance, known, now)
-		out.Judged += record.Judged
-		out.Paid += record.Paid
+		// A card whose amounts are too large to add up cannot be judged.
+		if record, err := payments(card, rows, balance, known, dateutil.CalendarDayUTC(now)); err == nil {
+			out.Judged += record.Judged
+			out.Paid += record.Paid
+		}
 	}
 	return out
 }
 
-func payments(card domain.Account, rows []domain.Transaction, balance int64, known bool, now time.Time) PaymentRecord {
-	type move struct {
-		day     time.Time
-		inflow  int64
-		payment bool
-	}
-	sign := card.InflowSign()
-	var moves []move
-	var first time.Time
+func payments(card domain.Account, rows []domain.Transaction, balance int64, known bool, today time.Time) (PaymentRecord, error) {
+	convention := reconcile.ConventionFor(card)
+	stated := reconcile.Stated(balance, convention)
 	for _, row := range rows {
-		linked := row.BillAccountID == card.ID && row.AccountID != card.ID
-		if row.AccountID != card.ID && !linked {
-			continue
-		}
-		at := move{day: dateutil.DayStart(row.Date)}
-		if linked {
-			at.payment = row.Amount.Amount != 0
-		} else {
-			at.inflow = row.Amount.Amount * sign
-			correction := row.IsBalanceCheckpoint() || strings.HasPrefix(row.ID, correctionPrefix)
-			at.payment = at.inflow > 0 && !correction
-		}
-		moves = append(moves, at)
-		if first.IsZero() || at.day.Before(first) {
-			first = at.day
+		// The balance may include what is entered for later.
+		if row.AccountID == card.ID && dateutil.CalendarDayUTC(row.Date).After(today) {
+			var err error
+			if stated, err = money.Sub(stated, reconcile.Stated(row.Amount.Amount, convention)); err != nil {
+				return PaymentRecord{}, err
+			}
 		}
 	}
-
+	of, err := repay.NewPayments(card, rows, nil, stated, known, today, nil)
+	if err != nil {
+		return PaymentRecord{}, err
+	}
 	var out PaymentRecord
-	month := dateutil.MonthStart(now)
+	month := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
 	for back := 1; back <= dueMonths; back++ {
-		// A payment is for this due date when it falls in (from, until].
-		due := dueDate(month, -back, card.DueDayOfMonth)
-		until := due.AddDate(0, 0, graceDays)
-		from := dueDate(month, -back-1, card.DueDayOfMonth).AddDate(0, 0, graceDays)
-		if card.StatementDay > 0 {
-			closed := dueDate(month, -back, card.StatementDay)
-			if !closed.Before(due) {
-				closed = dueDate(month, -back-1, card.StatementDay)
-			}
-			if closed.After(from) {
-				from = closed
-			}
+		due, err := of.On(bills.NextDue(card.DueDayOfMonth, month.AddDate(0, -back, 0)))
+		if err != nil {
+			return PaymentRecord{}, err
 		}
-		paid, later := false, int64(0)
-		for _, at := range moves {
-			if !at.day.After(from) {
-				continue
-			}
-			later += at.inflow
-			if at.payment && !at.day.After(until) {
-				paid = true
-			}
-		}
-		switch {
-		case paid:
-			out.Judged++
+		switch due.Verdict {
+		case repay.Paid:
 			out.Paid++
-		case first.IsZero() || first.After(from):
-			// The card's records start later than this bill, so they cannot show a missed payment.
-		case !known || balance*sign-later < 0:
+			out.Judged++
+		case repay.Missed:
 			out.Judged++
 		}
 	}
-	return out
-}
-
-// dueDate is the due date in the month that many months from month, a first of the month. A due day
-// that the month does not have is its last day.
-func dueDate(month time.Time, months, day int) time.Time {
-	last := month.AddDate(0, months+1, -1).Day()
-	return month.AddDate(0, months, min(day, last)-1)
+	return out, nil
 }
 
 // onTimeScore is the on-time factor of the estimate.

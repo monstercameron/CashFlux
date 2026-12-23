@@ -13,17 +13,25 @@ import (
 )
 
 // GraceDays is how long after a due date a payment still counts for it. A payment is often recorded
-// some days after it was made, on the day the bank posted it.
+// some days after it was made, on the day the bank posted it. Whoever shows such a payment says on
+// which day it was booked: the records cannot tell whether it was made in time (ADR 0002, rule 14).
 const GraceDays = 5
 
 // Verdict says what the records tell about one due date.
 type Verdict string
 
-// The verdicts. The records cannot judge a due date when they start later than its bill, when nothing
-// was owed, or when there is still time to pay.
+// The verdicts.
 const (
-	Paid     Verdict = "paid"
-	Missed   Verdict = "missed"
+	// Paid is a due date with a payment, or one that somebody marked as paid.
+	Paid Verdict = "paid"
+	// Missed has none, something was owed, and its days are over.
+	Missed Verdict = "missed"
+	// Waiting has none yet. The due date has passed, but a payment made in time may still be booked.
+	Waiting Verdict = "waiting"
+	// Unsure has no payment, but money came in that may be one.
+	Unsure Verdict = "unsure"
+	// Unjudged is a due date whose records start later than its bill, for which nothing was owed, or
+	// that has not passed.
 	Unjudged Verdict = "unjudged"
 )
 
@@ -32,9 +40,22 @@ type Due struct {
 	Day time.Time
 	// From and To are the days in which a payment counts for it, both included.
 	From, To time.Time
-	// Amount is what was paid in them, in minor units.
-	Amount  int64
+	// Amount is what was paid in them, in minor units. Nothing Unsure is in it.
+	Amount int64
+	// Booked is the day of the first payment, or zero without one.
+	Booked time.Time
+	// Unsure is the money that came in and may be a payment, in the order of the entries.
+	Unsure  []Credit
 	Verdict Verdict
+}
+
+// DaysAfter is how many days after the due date the first payment was booked. It is zero for one that
+// was booked by then, and without a payment.
+func (d Due) DaysAfter() int {
+	if !d.Booked.After(d.Day) {
+		return 0
+	}
+	return dateutil.DaysBetween(d.Day, d.Booked)
 }
 
 // Payments are the entries of one debt that say when it was paid.
@@ -43,7 +64,7 @@ type Payments struct {
 	today   time.Time
 	moves   []move
 	first   time.Time
-	owed    int64
+	owed    int64 // below zero when more was paid than was owed
 	known   bool
 	settled func(due time.Time) (bool, error)
 }
@@ -52,6 +73,8 @@ type move struct {
 	day time.Time
 	in  int64 // what it does to the balance as a person reads it
 	pay int64 // the part of it that is a payment
+	// unsure is set when it may be a payment.
+	unsure *Credit
 }
 
 // NewPayments reads the payments of a debt up to today. stated is its balance at the end of today as
@@ -59,16 +82,18 @@ type move struct {
 // marked a due date as paid; nil means that nobody can.
 //
 // A payment is money that came in from another account, whatever sign the account stores a debt with,
-// and an expense that was linked to its bill. A refund is none, nor is a correction of the balance.
-func NewPayments(account domain.Account, rows []domain.Transaction, stated int64, known bool, today time.Time, settled func(due time.Time) (bool, error)) (*Payments, error) {
+// and an expense that was linked to its bill. A correction of the balance is none. Nor is a refund:
+// money that refunds names by the id of its entry, or that comes from somebody the debt had bought
+// from. Any other money that came in is Unsure.
+func NewPayments(account domain.Account, rows []domain.Transaction, refunds map[string]bool, stated int64, known bool, today time.Time, settled func(due time.Time) (bool, error)) (*Payments, error) {
 	p := &Payments{account: account, today: dateutil.CalendarDayUTC(today), known: known, settled: settled}
-	if known && stated < 0 {
+	if known {
 		var err error
 		if p.owed, err = money.Neg(stated); err != nil {
 			return nil, err
 		}
 	}
-	convention := reconcile.ConventionFor(account)
+	convention, buys := reconcile.ConventionFor(account), bought(account, rows)
 	for _, row := range rows {
 		m := move{day: dateutil.CalendarDayUTC(row.Date)}
 		if m.day.After(p.today) {
@@ -77,8 +102,12 @@ func NewPayments(account domain.Account, rows []domain.Transaction, stated int64
 		switch {
 		case row.AccountID == account.ID:
 			m.in = reconcile.Stated(row.Amount.Amount, convention)
-			if row.IsTransfer() {
-				m.pay = max(0, m.in)
+			switch {
+			case m.in <= 0 || corrects(row):
+			case row.IsTransfer():
+				m.pay = m.in
+			case !refunds[row.ID] && !buys.refunds(row, m):
+				m.unsure = &Credit{ID: row.ID, Day: m.day, Amount: m.in, Name: name(row)}
 			}
 		case row.BillAccountID == account.ID:
 			m.pay = row.Amount.Abs().Amount
@@ -105,10 +134,20 @@ func (p *Payments) On(due time.Time) (Due, error) {
 		if later, err = money.Add(later, m.in); err != nil {
 			return Due{}, err
 		}
-		if m.pay > 0 && !m.day.After(out.To) {
-			if out.Amount, err = money.Add(out.Amount, m.pay); err != nil {
-				return Due{}, err
-			}
+		if m.day.After(out.To) {
+			continue
+		}
+		if m.unsure != nil {
+			out.Unsure = append(out.Unsure, *m.unsure)
+		}
+		if m.pay <= 0 {
+			continue
+		}
+		if out.Amount, err = money.Add(out.Amount, m.pay); err != nil {
+			return Due{}, err
+		}
+		if out.Booked.IsZero() || m.day.Before(out.Booked) {
+			out.Booked = m.day
 		}
 	}
 	marked := false
@@ -125,9 +164,13 @@ func (p *Payments) On(due time.Time) (Due, error) {
 	switch {
 	case marked || out.Amount > 0:
 		out.Verdict = Paid
-	case p.first.IsZero() || !p.first.Before(out.From), !due.Before(p.today):
-		// The records start later than this bill, or there is still time.
-	case !p.known || owedThen > 0:
+	case p.first.IsZero() || !p.first.Before(out.From), !due.Before(p.today), p.known && owedThen <= 0:
+		// The records start later than this bill, there is still time, or nothing was owed.
+	case len(out.Unsure) > 0:
+		out.Verdict = Unsure
+	case !out.To.Before(p.today):
+		out.Verdict = Waiting
+	default:
 		out.Verdict = Missed
 	}
 	return out, nil
