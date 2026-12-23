@@ -10,6 +10,7 @@
 // Ends with 1 when something does not do what it should. Needs the packages of e2e, like shots.mjs.
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { join, resolve } from "node:path";
 
 const require = createRequire(resolve(process.env.CASHFLUX_E2E ?? "e2e", "package.json"));
@@ -32,14 +33,19 @@ const settle = (page) => page.waitForTimeout(700);
 const search = (page) => new URL(page.url()).search;
 const cash = (page) => page.locator('[data-showpiece="cash"] [role=slider]');
 
-// step opens the page anew, so that no step depends on another. does returns what is wrong, if anything.
-const step = async (name, look, does, address = "/", ready = '[data-showpiece="cash"]') => {
+// step puts a step in line. Each opens the page anew, so that none depends on another and several can
+// run at once. Those about motion look every few milliseconds and run by themselves.
+const steps = [];
+const step = (...what) => { steps.push(what); };
+
+// run does a step. does returns what is wrong, if anything.
+const run = async (name, look, does, address = "/", ready = '[data-showpiece="cash"]') => {
   const context = await browser.newContext(look);
   const page = await context.newPage();
   page.setDefaultTimeout(20000);
   const wrong = [];
   page.on("pageerror", (e) => wrong.push("error: " + e.message.slice(0, 200)));
-  page.on("console", (m) => { if (m.type() === "error") wrong.push("console: " + m.text().slice(0, 200)); });
+  page.on("console", (m) => { if (m.type() === "error" || m.text().includes("duplicate id")) wrong.push("console: " + m.text().slice(0, 200)); });
   try {
     await page.goto(url + address, { timeout: 120000 });
     await page.waitForSelector(ready, { timeout: 120000 });
@@ -61,7 +67,7 @@ const layout = (page) => page.evaluate(() => {
   const root = document.querySelector("[role=dialog]") ?? document.querySelector("main");
   const wide = document.documentElement.scrollWidth - document.documentElement.clientWidth;
   if (wide > 0) wrong.push(`the page is ${wide} px wider than the screen`);
-  const shown = (e) => { const r = e.getBoundingClientRect(); return r.width > 1 && r.height > 1 && getComputedStyle(e).visibility !== "hidden"; };
+  const shown = (e) => { const r = e.getBoundingClientRect(); return e.checkVisibility() && r.width > 1 && r.height > 1 && getComputedStyle(e).visibility !== "hidden"; };
   const name = (e) => `"${(e.getAttribute("aria-label") || e.textContent || e.id).trim().slice(0, 40)}"`;
   for (const e of root.querySelectorAll("*")) {
     if (!shown(e) || ![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
@@ -77,18 +83,22 @@ const layout = (page) => page.evaluate(() => {
     for (const e of root.querySelectorAll("a, button, select, input, summary, [role=slider], [role=radio]")) {
       if (!shown(e)) continue;
       e.scrollIntoView({ block: "center" });
-      const box = e.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;
+      // A link among words breaks like them, so its longest line counts. It would cover the lines around
+      // it if it were as tall as a button (WCAG 2.5.5 and 2.5.8 leave such links out).
+      const among = e.matches("a") && getComputedStyle(e).display === "inline" && [...e.parentElement.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+      const box = among ? [...e.getClientRects()].sort((a, b) => b.width - a.width)[0] : e.getBoundingClientRect();
+      const x = box.left + box.width / 2, y = box.top + box.height / 2;
       // What a finger hits counts, which can be more than what is drawn: a whole row opens its link.
       const reach = (dx, dy) => {
         let n = 0;
         for (; n < 30; n++) {
           const at = document.elementFromPoint(x + dx * (n + 1), y + dy * (n + 1));
-          if (!at || !(at === e || e.contains(at) || at.closest("label")?.contains(e))) break;
+          if (!at || !(at === e || e.contains(at) || [...(e.labels ?? [])].some((l) => l.contains(at)))) break;
         }
         return n;
       };
       const across = reach(-1, 0) + reach(1, 0) + 1, down = reach(0, -1) + reach(0, 1) + 1;
-      if (across < 44 || down < 44) wrong.push(`too small for a finger: ${name(e)}, ${across} by ${down} px`);
+      if (across < 44 || down < (among ? 24 : 44)) wrong.push(`too small for a finger: ${name(e)}, ${across} by ${down} px`);
     }
     scrollTo(0, 0);
   }
@@ -138,7 +148,7 @@ await step("the first step", phone, async (page) => {
 
 for (const [way, look] of [["finger", phone], ["finger on a tablet", tablet], ["keys", phone]]) {
   await step(`worth a look by ${way}`, look, async (page) => {
-    const opener = page.getByRole("link", { name: /^\d+ things? to look at$/ }).first(), sheet = page.locator("[role=dialog]").first();
+    const opener = page.getByRole("link", { name: /^\d+ (more )?things? to look at$/ }).first(), sheet = page.locator("[role=dialog]").first();
     if (way === "keys") {
       await opener.focus();
       await page.keyboard.press("Enter");
@@ -148,6 +158,9 @@ for (const [way, look] of [["finger", phone], ["finger on a tablet", tablet], ["
     const wrong = await layout(page);
     if (!(await page.evaluate(() => !!document.activeElement.closest("[role=dialog]")))) wrong.push("the focus is not in the sheet");
     if (dir) await page.screenshot({ path: join(dir, `dashboard-sheet-${way}.png`.replaceAll(" ", "-")) });
+    await sheet.getByText("What shows up here").click();
+    await settle(page);
+    wrong.push(...await layout(page));
     if (way === "keys") await page.keyboard.press("Escape");
     else await page.getByRole("button", { name: "Close" }).first().tap();
     await sheet.waitFor({ state: "hidden" });
@@ -208,6 +221,11 @@ await step("reduced motion", { ...phone, reducedMotion: "reduce" }, async (page)
   if (seen.length) return `something still moves, for ${Math.max(...seen)} ms`;
 });
 
+const alone = steps.filter(([name]) => name.includes("motion")), together = steps.filter((what) => !alone.includes(what));
+await Promise.all(Array.from({ length: Math.min(4, availableParallelism()) }, async () => {
+  while (together.length) await run(...together.shift());
+}));
+for (const what of alone) await run(...what);
 await browser.close();
 console.log(failed ? `${failed} steps went wrong` : "all steps are good");
 process.exit(failed ? 1 : 0);

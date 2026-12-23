@@ -52,7 +52,9 @@ func (p *home) attention(ctx context.Context, s sheet, need dashboard.Need) desi
 	if need.Level == dashboard.Wrong {
 		tone = design.Bad
 	}
-	return design.Attention{ID: needID(need), Tone: tone, Text: wordNeed(ctx, s, need), Action: p.settle(s, need)}
+	action := p.settle(s, need)
+	action.ID += "-" + needID(need) // It is the id of the button in the page.
+	return design.Attention{ID: needID(need), Tone: tone, Text: wordNeed(ctx, s, need), Action: action}
 }
 
 // needRow is a need in the drawer that lists them all. With so many of them the buttons are quiet.
