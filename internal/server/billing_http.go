@@ -462,29 +462,90 @@ func subscriptionEventIsStale(previous Subscription, hadPrevious bool, eventTime
 	return hadPrevious && !eventTime.IsZero() && !previous.LastEventAt.IsZero() && !eventTime.After(previous.LastEventAt)
 }
 
+const provisionalCheckoutGrace = 24 * time.Hour
+
+// isProvisionalCheckoutSubscription reports whether sub holds an unconfirmed
+// checkout row or a bounded provisional checkout window that a subscription
+// event with Stripe's authoritative period end should still fill in.
+func isProvisionalCheckoutSubscription(sub Subscription) bool {
+	switch strings.ToLower(strings.TrimSpace(sub.Status)) {
+	case "incomplete", "incomplete_expired":
+		return sub.CurrentPeriodEnd.IsZero() && sub.TrialEnd.IsZero()
+	case "active":
+		if !sub.TrialEnd.IsZero() {
+			return false
+		}
+		return sub.CurrentPeriodEnd.IsZero() ||
+			(!sub.LastEventAt.IsZero() && sub.CurrentPeriodEnd.Equal(sub.LastEventAt.Add(provisionalCheckoutGrace))) ||
+			(!sub.UpdatedAt.IsZero() && sub.CurrentPeriodEnd.Equal(sub.UpdatedAt.Add(provisionalCheckoutGrace)))
+	case "trialing":
+		if !sub.CurrentPeriodEnd.IsZero() {
+			return false
+		}
+		return sub.TrialEnd.IsZero() ||
+			(!sub.LastEventAt.IsZero() && sub.TrialEnd.Equal(sub.LastEventAt.Add(provisionalCheckoutGrace))) ||
+			(!sub.UpdatedAt.IsZero() && sub.TrialEnd.Equal(sub.UpdatedAt.Add(provisionalCheckoutGrace)))
+	default:
+		return false
+	}
+}
+
 // fillsInCheckout reports whether an event of a subscription says until when it runs, while the
 // subscription is known from its checkout alone. The checkout is often dated a moment after the first
 // event of the subscription, which still has to fill in how it stands.
 func fillsInCheckout(known Subscription, sub stripeSubscriptionObject) bool {
-	opened := (known.Status == "active" || known.Status == "trialing" || known.Status == "incomplete") && known.CurrentPeriodEnd.IsZero() && known.TrialEnd.IsZero()
-	return opened && (sub.CurrentPeriodEnd > 0 || sub.TrialEnd > 0)
+	return isProvisionalCheckoutSubscription(known) && (sub.CurrentPeriodEnd > 0 || sub.TrialEnd > 0)
 }
 
-// checkoutSessionSubscriptionStatus derives the initial subscription status from Stripe's
-// checkout.session.completed payment_status so an unpaid checkout does not grant access.
-func checkoutSessionSubscriptionStatus(session stripeCheckoutSessionObject) string {
-	switch strings.ToLower(strings.TrimSpace(session.PaymentStatus)) {
-	case "paid":
-		return "active"
-	case "no_payment_required":
-		return "trialing"
-	case "unpaid":
-		return "incomplete"
-	default:
-		if status := metadataValue(session.Metadata, "subscription_status", "status"); status != "" {
-			return status
+// checkoutSessionSubscriptionStatus derives the initial subscription status from
+// Stripe's checkout session event type and payment_status. Metadata never raises
+// an unpaid or unspecified payment_status to active or trialing.
+func checkoutSessionSubscriptionStatus(eventType string, session stripeCheckoutSessionObject) string {
+	switch strings.TrimSpace(eventType) {
+	case "checkout.session.async_payment_failed":
+		return "incomplete_expired"
+	case "checkout.session.async_payment_succeeded":
+		switch strings.ToLower(strings.TrimSpace(session.PaymentStatus)) {
+		case "paid", "":
+			return "active"
+		case "no_payment_required":
+			return "trialing"
+		default:
+			return "incomplete"
 		}
-		return "incomplete"
+	default:
+		switch strings.ToLower(strings.TrimSpace(session.PaymentStatus)) {
+		case "paid":
+			return "active"
+		case "no_payment_required":
+			return "trialing"
+		default:
+			return "incomplete"
+		}
+	}
+}
+
+// ensureActiveSubscriptionEndDate guarantees that webhook-driven active and
+// trialing subscriptions always carry a bounded end date.
+func ensureActiveSubscriptionEndDate(sub *Subscription, anchor time.Time) {
+	if anchor.IsZero() {
+		anchor = sub.UpdatedAt
+	}
+	if anchor.IsZero() {
+		anchor = time.Now().UTC()
+	}
+	switch strings.ToLower(strings.TrimSpace(sub.Status)) {
+	case "active":
+		if sub.CurrentPeriodEnd.IsZero() {
+			sub.CurrentPeriodEnd = anchor.Add(provisionalCheckoutGrace)
+		}
+	case "trialing":
+		if sub.TrialEnd.IsZero() && !sub.CurrentPeriodEnd.IsZero() {
+			sub.TrialEnd = sub.CurrentPeriodEnd
+		}
+		if sub.TrialEnd.IsZero() {
+			sub.TrialEnd = anchor.Add(provisionalCheckoutGrace)
+		}
 	}
 }
 
@@ -832,8 +893,9 @@ func resolveDifferentStripeSubscription(ctx context.Context, cfg Config, stored,
 }
 
 func applyStripeEventWithConfig(ctx context.Context, cfg Config, store *Store, event stripeEvent, now time.Time, metrics *Metrics) error {
-	switch strings.TrimSpace(event.Type) {
-	case "checkout.session.completed":
+	eventType := strings.TrimSpace(event.Type)
+	switch eventType {
+	case "checkout.session.completed", "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed":
 		var session stripeCheckoutSessionObject
 		if err := json.Unmarshal(event.Data.Object, &session); err != nil {
 			return fmt.Errorf("stripe checkout session is invalid")
@@ -846,12 +908,13 @@ func applyStripeEventWithConfig(ctx context.Context, cfg Config, store *Store, e
 			return fmt.Errorf("stripe checkout session is missing subscription identity")
 		}
 		eventTime := unixTime(event.Created)
+		status := checkoutSessionSubscriptionStatus(eventType, session)
 		next := Subscription{
 			UserID:               userID,
 			Provider:             "stripe",
 			ProviderCustomer:     strings.TrimSpace(session.Customer),
 			ProviderSubscription: strings.TrimSpace(session.Subscription),
-			Status:               checkoutSessionSubscriptionStatus(session),
+			Status:               status,
 			Plan:                 metadataValueDefault(session.Metadata, "unknown", "plan", "price"),
 			UpdatedAt:            now,
 			LastEventAt:          eventTime,
@@ -862,31 +925,57 @@ func applyStripeEventWithConfig(ctx context.Context, cfg Config, store *Store, e
 		}
 		if hadPrevious {
 			if previous.Provider == "stripe" && previous.ProviderSubscription == next.ProviderSubscription {
-				// The session says who subscribed. How the subscription stands is in its own events, which can
-				// come first, and one of them is here already.
-				observeBillingTransition(metrics, event.Type, Subscription{}, previous)
-				return nil
+				switch eventType {
+				case "checkout.session.completed":
+					// The session says who subscribed. How the subscription stands is in its own events, which can
+					// come first, and one of them is here already.
+					observeBillingTransition(metrics, event.Type, Subscription{}, previous)
+					return nil
+				case "checkout.session.async_payment_succeeded":
+					if subscriptionEventIsStale(previous, true, eventTime) || previous.Status != "incomplete" {
+						return nil
+					}
+				case "checkout.session.async_payment_failed":
+					if subscriptionEventIsStale(previous, true, eventTime) || (previous.Status != "incomplete" && !isProvisionalCheckoutSubscription(previous)) {
+						return nil
+					}
+				}
+				if (next.Status == "active" || next.Status == "trialing") && (stripeProvider{}).Configured(cfg) {
+					obj, err := stripeGetSubscription(ctx, cfg, next.ProviderSubscription)
+					if err != nil {
+						return err
+					}
+					next = stripeSubscriptionFromObject(obj, next, now, eventTime)
+				}
+			} else {
+				chosen, write, err := resolveDifferentStripeSubscription(ctx, cfg, previous, next, eventTime, now)
+				if err != nil {
+					return err
+				}
+				if !write {
+					return nil
+				}
+				next = chosen
 			}
-			chosen, write, err := resolveDifferentStripeSubscription(ctx, cfg, previous, next, eventTime, now)
+		} else if (next.Status == "active" || next.Status == "trialing") && (stripeProvider{}).Configured(cfg) {
+			obj, err := stripeGetSubscription(ctx, cfg, next.ProviderSubscription)
 			if err != nil {
 				return err
 			}
-			if !write {
-				return nil
-			}
-			next = chosen
+			next = stripeSubscriptionFromObject(obj, next, now, eventTime)
 		}
+		ensureActiveSubscriptionEndDate(&next, eventTime)
 		if err := store.PutSubscription(next); err != nil {
 			return err
 		}
-		observeBillingTransition(metrics, event.Type, Subscription{}, next)
+		observeBillingTransition(metrics, event.Type, previous, next)
 		return nil
 	case "customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted":
 		var sub stripeSubscriptionObject
 		if err := json.Unmarshal(event.Data.Object, &sub); err != nil {
 			return fmt.Errorf("stripe subscription is invalid")
 		}
-		if event.Type == "customer.subscription.deleted" {
+		if eventType == "customer.subscription.deleted" {
 			sub.Status = "canceled"
 		}
 		eventTime := unixTime(event.Created)
@@ -916,6 +1005,7 @@ func applyStripeEventWithConfig(ctx context.Context, cfg Config, store *Store, e
 				next = chosen
 			}
 		}
+		ensureActiveSubscriptionEndDate(&next, eventTime)
 		if err := store.PutSubscription(next); err != nil {
 			return err
 		}
@@ -1014,6 +1104,12 @@ func observeBillingTransition(metrics *Metrics, eventType string, previous, next
 		if status == "trialing" {
 			metrics.ObserveBillingEvent("trial_start", plan, status)
 		}
+	case "checkout.session.async_payment_succeeded":
+		if !billableSubscriptionStatus(previous.Status) && billableSubscriptionStatus(next.Status) {
+			metrics.ObserveBillingEvent("conversion", plan, status)
+		}
+	case "checkout.session.async_payment_failed":
+		metrics.ObserveBillingEvent("payment_failed", plan, status)
 	case "customer.subscription.updated":
 		if !billableSubscriptionStatus(previous.Status) && billableSubscriptionStatus(next.Status) {
 			metrics.ObserveBillingEvent("conversion", plan, status)

@@ -628,3 +628,128 @@ func TestPayPalCancelKeepsPaidTimeAndRefundEndsImmediately(t *testing.T) {
 		t.Fatalf("chargeback subscription = %+v, want revoked and inactive", cbSub)
 	}
 }
+
+func TestPayPalUnpaidPendingAndBoundedEndDate(t *testing.T) {
+	now := time.Date(2026, time.July, 1, 12, 0, 0, 0, time.UTC)
+	fetchedEnd := now.AddDate(0, 1, 0)
+
+	t.Run("unpaid pending and approved events grant no access", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, eventType, raw string
+		}{
+			{
+				name:      "created approved before activation",
+				eventType: "BILLING.SUBSCRIPTION.CREATED",
+				raw:       `{"id":"WH-APP-1","create_time":"2026-07-01T12:00:00Z","event_type":"BILLING.SUBSCRIPTION.CREATED","resource":{"id":"I-P1","custom_id":"u1","status":"APPROVED","plan_id":"P-MONTHLY"}}`,
+			},
+			{
+				name:      "activated with approval_pending status",
+				eventType: "BILLING.SUBSCRIPTION.ACTIVATED",
+				raw:       `{"id":"WH-ACT-PEND","create_time":"2026-07-01T12:00:00Z","event_type":"BILLING.SUBSCRIPTION.ACTIVATED","resource":{"id":"I-P2","custom_id":"u1","status":"APPROVAL_PENDING","plan_id":"P-MONTHLY"}}`,
+			},
+			{
+				name:      "pending sale webhook",
+				eventType: "PAYMENT.SALE.PENDING",
+				raw:       `{"id":"WH-SALE-PEND","create_time":"2026-07-01T12:00:00Z","event_type":"PAYMENT.SALE.PENDING","resource":{"id":"SALE-1","billing_agreement_id":"I-P3","state":"pending"}}`,
+			},
+			{
+				name:      "sale completed webhook with pending state",
+				eventType: "PAYMENT.SALE.COMPLETED",
+				raw:       `{"id":"WH-SALE-NOTDONE","create_time":"2026-07-01T12:00:00Z","event_type":"PAYMENT.SALE.COMPLETED","resource":{"id":"SALE-2","billing_agreement_id":"I-P4","state":"pending"}}`,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				store := openTestStore(t)
+				if err := store.UpsertUser(User{ID: "u1", Provider: "paypal", Subject: "u1", CreatedAt: now}); err != nil {
+					t.Fatal(err)
+				}
+				if err := (paypalProvider{}).ApplyWebhook(context.Background(), Config{}, store, WebhookEvent{ID: "id", Type: tc.eventType, Raw: []byte(tc.raw)}, now, nil); err != nil {
+					t.Fatalf("ApplyWebhook: %v", err)
+				}
+				if sub, ok, err := store.GetSubscription("u1"); err != nil {
+					t.Fatal(err)
+				} else if ok && subscriptionCloudActive(sub, now) {
+					t.Fatalf("expected no cloud access for %s, got %+v", tc.name, sub)
+				}
+			})
+		}
+	})
+
+	t.Run("subscription payment failed marks past_due without granting access", func(t *testing.T) {
+		store := openTestStore(t)
+		if err := store.UpsertUser(User{ID: "u1", Provider: "paypal", Subject: "u1", CreatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+		raw := []byte(`{"id":"WH-PAY-FAIL","create_time":"2026-07-01T12:00:00Z","event_type":"BILLING.SUBSCRIPTION.PAYMENT.FAILED","resource":{"id":"I-FAIL-1","custom_id":"u1","status":"ACTIVE","plan_id":"P-MONTHLY"}}`)
+		if err := (paypalProvider{}).ApplyWebhook(context.Background(), Config{}, store, WebhookEvent{ID: "WH-PAY-FAIL", Type: "BILLING.SUBSCRIPTION.PAYMENT.FAILED", Raw: raw}, now, nil); err != nil {
+			t.Fatalf("ApplyWebhook: %v", err)
+		}
+		sub, ok, err := store.GetSubscription("u1")
+		if err != nil || !ok {
+			t.Fatalf("GetSubscription = %v/%v", ok, err)
+		}
+		if sub.Status != "past_due" || subscriptionCloudActive(sub, now) {
+			t.Fatalf("after BILLING.SUBSCRIPTION.PAYMENT.FAILED = %+v, want past_due and inactive", sub)
+		}
+	})
+
+	t.Run("activated without next_billing_time gets bounded end date when API unconfigured", func(t *testing.T) {
+		store := openTestStore(t)
+		if err := store.UpsertUser(User{ID: "u1", Provider: "paypal", Subject: "u1", CreatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+		raw := []byte(`{"id":"WH-ACT-NOEND","create_time":"2026-07-01T12:00:00Z","event_type":"BILLING.SUBSCRIPTION.ACTIVATED","resource":{"id":"I-NOEND","custom_id":"u1","status":"ACTIVE","plan_id":"P-MONTHLY"}}`)
+		if err := (paypalProvider{}).ApplyWebhook(context.Background(), Config{}, store, WebhookEvent{ID: "WH-ACT-NOEND", Type: "BILLING.SUBSCRIPTION.ACTIVATED", Raw: raw}, now, nil); err != nil {
+			t.Fatalf("ApplyWebhook: %v", err)
+		}
+		sub, ok, err := store.GetSubscription("u1")
+		if err != nil || !ok {
+			t.Fatalf("GetSubscription = %v/%v", ok, err)
+		}
+		if sub.Status != "active" || sub.CurrentPeriodEnd.IsZero() {
+			t.Fatalf("expected active subscription with non-zero CurrentPeriodEnd, got %+v", sub)
+		}
+		if !subscriptionCloudActive(sub, now) {
+			t.Fatalf("expected active right after activation: %+v", sub)
+		}
+		if subscriptionCloudActive(sub, sub.CurrentPeriodEnd.Add(time.Second)) {
+			t.Fatalf("expected inactive after CurrentPeriodEnd %v: %+v", sub.CurrentPeriodEnd, sub)
+		}
+	})
+
+	t.Run("activated without next_billing_time fetches next_billing_time from PayPal when API configured", func(t *testing.T) {
+		mux := http.NewServeMux()
+		mux.HandleFunc("/v1/oauth2/token", func(w http.ResponseWriter, _ *http.Request) {
+			_ = json.NewEncoder(w).Encode(map[string]string{"access_token": "A21AAtok"})
+		})
+		mux.HandleFunc("/v1/billing/subscriptions/I-API-END", func(w http.ResponseWriter, _ *http.Request) {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id":        "I-API-END",
+				"plan_id":   "P-MONTHLY",
+				"status":    "ACTIVE",
+				"custom_id": "u1",
+				"billing_info": map[string]any{
+					"next_billing_time": fetchedEnd.Format(time.RFC3339),
+				},
+			})
+		})
+		srv := httptest.NewServer(mux)
+		defer srv.Close()
+
+		store := openTestStore(t)
+		if err := store.UpsertUser(User{ID: "u1", Provider: "paypal", Subject: "u1", CreatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+		raw := []byte(`{"id":"WH-ACT-API","create_time":"2026-07-01T12:00:00Z","event_type":"BILLING.SUBSCRIPTION.ACTIVATED","resource":{"id":"I-API-END","custom_id":"u1","status":"ACTIVE","plan_id":"P-MONTHLY"}}`)
+		if err := (paypalProvider{}).ApplyWebhook(context.Background(), paypalTestConfig(srv.URL), store, WebhookEvent{ID: "WH-ACT-API", Type: "BILLING.SUBSCRIPTION.ACTIVATED", Raw: raw}, now, nil); err != nil {
+			t.Fatalf("ApplyWebhook: %v", err)
+		}
+		sub, ok, err := store.GetSubscription("u1")
+		if err != nil || !ok {
+			t.Fatalf("GetSubscription = %v/%v", ok, err)
+		}
+		if sub.Status != "active" || !sub.CurrentPeriodEnd.Equal(fetchedEnd) {
+			t.Fatalf("got %+v, want active until %v", sub, fetchedEnd)
+		}
+	})
+}

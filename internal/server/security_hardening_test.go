@@ -245,7 +245,7 @@ func TestStripeWebhookConcurrentDuplicatesApplyExactlyOnce(t *testing.T) {
 	metrics := NewMetrics()
 	cfg := Config{AuthMode: "token", Billing: true, StripeWebhookSecret: "whsec_test", Metrics: metrics}
 	h := NewMux(cfg, store)
-	payload := []byte(`{"id":"evt_cc","type":"checkout.session.completed","data":{"object":{"customer":"cus_1","subscription":"sub_1","client_reference_id":"u1","metadata":{"plan":"personal_annual","status":"trialing"}}}}`)
+	payload := []byte(`{"id":"evt_cc","type":"checkout.session.completed","data":{"object":{"customer":"cus_1","subscription":"sub_1","client_reference_id":"u1","payment_status":"no_payment_required","metadata":{"plan":"personal_annual","status":"trialing"}}}}`)
 	sig := testStripeSignature(t, payload, cfg.StripeWebhookSecret, time.Now().UTC())
 
 	const n = 24
