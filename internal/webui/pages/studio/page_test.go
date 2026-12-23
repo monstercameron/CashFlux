@@ -65,9 +65,7 @@ func TestAnswerAndTiles(t *testing.T) {
 	s.WaitFor("the answer", has(s, "You have made 13 tiles."))
 	s.WaitFor("a tile and its places", has(s, "On Home"))
 	for _, want := range []string{"needs an exchange rate for CHF", "is about something that was deleted", "uses a figure that is gone", "Not shown", "$41.20"} {
-		if !strings.Contains(s.Text(), want) {
-			t.Errorf("the page does not say %q", want)
-		}
+		s.WaitFor("the words "+want, has(s, want)) // the tiles come first, their values a moment later
 	}
 	if s.Title() != "Studio" {
 		t.Errorf("title %q", s.Title())
