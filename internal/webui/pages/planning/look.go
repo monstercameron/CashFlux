@@ -94,8 +94,7 @@ func (p *planner) try(view string, words map[string]string) {
 	}
 }
 
-// segmented switches between ways to look. The usual one leaves its word out of the address. What was
-// tried in one view means nothing in another.
+// segmented switches between ways to look. The usual one leaves its word out of the address.
 func (p *planner) segmented(ctx context.Context, key, label, usual string, words ...string) h.Node {
 	chosen := rx.New(usual)
 	rx.WatchSync(ctx, func(t *rx.Track) {
@@ -115,11 +114,7 @@ func (p *planner) segmented(ctx context.Context, key, label, usual string, words
 			if word == usual {
 				word = ""
 			}
-			change := map[string]string{key: word}
-			if key == viewKey {
-				change[daysKey], change[amountKey], change[monthKey] = "", "", ""
-			}
-			p.show(change)
+			p.show(map[string]string{key: word})
 		},
 	})
 }

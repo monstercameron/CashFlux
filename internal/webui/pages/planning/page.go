@@ -47,31 +47,39 @@ func Page(area planning.API) router.PageFunc {
 		view := viewOf(rc)
 		return design.Page(ctx, design.PageOpts{
 			Title:    kit.Msg("web.planning.title"),
-			Scope:    p.views,
 			Main:     &widgets.Action{ID: "add", Label: kit.Msg("web.planning.form.add"), Href: openHref(design.OpenNew)},
 			MainWhen: func(t *rx.Track) bool { return p.access.Get(t) == edits && view(t) == viewYear },
 			ViewOnly: func(t *rx.Track) bool { return p.access.Get(t) == looks },
 			Opening:  p.opening.Get,
-			Body:     func(ctx context.Context) h.Node { return h.Key(view, p.view) },
+			Tabs:     p.tabs(ctx, view),
 		})
 	}
 }
 
-func (p *planner) view(ctx context.Context, name string) h.Node {
-	switch name {
-	case viewPurchase:
-		return p.purchase(ctx)
-	case viewYear:
-		return p.year(ctx)
-	case viewRetirement:
-		return p.retirement(ctx)
+// tabs are the four questions. What was tried in one means nothing in another, and neither does its
+// answer.
+func (p *planner) tabs(ctx context.Context, view rx.Getter[string]) *widgets.TabsOpts {
+	chosen := rx.New(viewCash)
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		name := view(t)
+		if name != chosen.Get(rx.Untracked()) {
+			p.opening.Set(nil)
+		}
+		chosen.Set(name)
+	})
+	tab := func(name string, body func(context.Context) h.Node) widgets.Tab {
+		return widgets.Tab{ID: name, Label: kit.Msg("web.planning.view." + name), Body: body}
 	}
-	return p.cash(ctx)
-}
-
-// views chooses the question.
-func (p *planner) views(ctx context.Context) h.Node {
-	return p.segmented(ctx, viewKey, "web.planning.view", viewCash, viewCash, viewPurchase, viewYear, viewRetirement)
+	return &widgets.TabsOpts{
+		Common: kit.Common{ID: viewKey}, Label: kit.Msg("web.planning.view"), Value: chosen, PanelInset: widgets.TabPanelInsetNone,
+		OnChange: func(name string) {
+			if name == viewCash {
+				name = ""
+			}
+			p.show(map[string]string{viewKey: name, daysKey: "", amountKey: "", monthKey: ""})
+		},
+		Tabs: []widgets.Tab{tab(viewCash, p.cash), tab(viewPurchase, p.purchase), tab(viewYear, p.year), tab(viewRetirement, p.retirement)},
+	}
 }
 
 // scene is one view: what it reads, what it says first and what it shows.
