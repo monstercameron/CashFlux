@@ -22,6 +22,8 @@ func contrast() []css.GlobalRule {
 		// Every entry of the menu, of the bar of a phone and every tab has a line. Only that of the open one is to be seen.
 		css.GlobalMedia(css.LayerWhen, forced, `[data-rail] [data-nav-item]:not([aria-current="page"])`, css.Decls("border-inline-start-color: Canvas")),
 		css.GlobalMedia(css.LayerWhen, forced, `[data-has-bottom-bar="true"] > nav :is(a, button):not([aria-current="page"])`, css.Decls("border-block-start-color: Canvas")),
+		// The arrow that opens a row stands close to its name, as that of a group does, and has no frame either.
+		css.GlobalMedia(css.LayerWhen, forced, `button[data-control="fold"]`, css.Decls("border-color: Canvas")),
 		css.GlobalMedia(css.LayerWhen, forced, `[role="tab"]:not([aria-selected="true"])`, css.Decls("border-color: Canvas")),
 	}
 }
