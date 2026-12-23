@@ -97,7 +97,7 @@ func entriesPart(ctx context.Context, rc *router.Context) h.Node {
 				Fields: func(m *validate.TypedForm[purchase]) []widgets.FormField[purchase] {
 					return []widgets.FormField[purchase]{design.EntriesInput(m, label("shares", "Parts"),
 						func(p purchase) []share { return p.Shares }, func(p *purchase, shares []share) { p.Shares = shares }, func() share { return share{} },
-						shareFields, design.EntriesOpts[share]{Add: kit.Lit("Add a part"), Min: 1, Status: func(_ context.Context, shares []share) string {
+						shareFields, design.EntriesOpts[share]{Add: kit.Lit("Add a part"), Min: 1, Move: true, Status: func(_ context.Context, shares []share) string {
 							return fmt.Sprintf("%d parts, $8.20 left to split", len(shares))
 						}})}
 				},

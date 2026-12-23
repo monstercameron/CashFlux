@@ -101,3 +101,50 @@ func TestEntriesInputRemovesTheRightLine(t *testing.T) {
 		t.Errorf("saved %+v", got)
 	}
 }
+
+// button returns the button of a line by its name, or nil.
+func button(s *webuitest.Screen, name string) *testkit.TestEl {
+	if all := s.QueryAll(`button[aria-label="` + name + `"]`); len(all) == 1 {
+		return all[0]
+	}
+	return nil
+}
+
+func TestEntriesInputMovesLines(t *testing.T) {
+	saved := make(chan purchase, 1)
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Editor(ctx, design.EditorOpts[purchase]{
+			Initial: purchase{Parts: []part{{Name: "One"}, {Name: "Two"}, {Name: "Three"}}}, SaveLabel: kit.Lit("Save"),
+			Fields: purchaseFields(design.EntriesOpts[part]{
+				Add: kit.Lit("Add a part"), Move: true, Place: func(lines []part) int { return len(lines) - 1 },
+			}),
+			Save: func(_ context.Context, p purchase) (kernel.Receipt, error) { saved <- p; return kernel.Receipt{}, nil },
+		})
+	})
+	s.WaitFor("three lines", func() bool { return len(inputs(s)) == 6 })
+	for name, off := range map[string]bool{"Move line 1 up": true, "Move line 1 down": false, "Move line 3 up": false, "Move line 3 down": true} {
+		if _, disabled := button(s, name).Attr("disabled"); disabled != off {
+			t.Errorf("%s: disabled is %v", name, disabled)
+		}
+	}
+	s.User.Clear(inputs(s)[4])
+	s.User.Type(inputs(s)[4], "Third")
+	button(s, "Move line 3 up").Click()
+	s.WaitFor("the third line second", func() bool { return inputs(s)[2].Value() == "Third" })
+	s.WaitFor("the focus on the same button", func() bool { return focused(s) == "Move line 2 up" })
+	button(s, "Move line 2 up").Click()
+	s.WaitFor("the third line first", func() bool { return inputs(s)[0].Value() == "Third" })
+	s.WaitFor("the focus on the button that still leads somewhere", func() bool { return focused(s) == "Move line 1 down" })
+	s.Press("button", "Add a part")
+	s.WaitFor("a line before the last", func() bool { return len(inputs(s)) == 8 && inputs(s)[4].Value() == "" })
+	s.User.Type(inputs(s)[4], "New")
+	s.Press("button", "Save")
+	got := <-saved
+	var names []string
+	for _, part := range got.Parts {
+		names = append(names, part.Name)
+	}
+	if want := []string{"Third", "One", "New", "Two"}; !reflect.DeepEqual(names, want) {
+		t.Errorf("saved %v, want %v", names, want)
+	}
+}

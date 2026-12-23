@@ -11,6 +11,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
@@ -27,6 +28,10 @@ type EntriesOpts[E any] struct {
 	Status func(context.Context, []E) string
 	// Min and Max bound the number of lines. Max 0 is no bound.
 	Min, Max int
+	// Move gives each line two buttons that move it up and down, for lines whose order counts.
+	Move bool
+	// Place says where a new line goes among lines, from 0 for the first. Unset it is the end.
+	Place func(lines []E) int
 }
 
 // EntriesInput returns a form field for a list of small records, such as the parts of a split
@@ -110,7 +115,9 @@ type entryList[E any] struct {
 	checked *rx.Signal[bool]
 	keys    int
 	added   int
-	area    h.ElRef
+	// moved is the line that a button moves, until the focus is back on that button.
+	moved int
+	area  h.ElRef
 }
 
 func (l *entryList[E]) row(value E) *entry[E] {
@@ -156,7 +163,12 @@ var (
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-sm); min-width: 0"))
 	}}
 	entryLineStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--fw-space-xs); padding-block-end: var(--fw-space-sm); border-block-end: var(--fw-line-subtle)"))
+		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--fw-space-xs); padding-block-end: var(--fw-space-sm); border-block-end: var(--fw-line-subtle)"),
+			// Three buttons beside the fields would leave them no room on a phone.
+			css.Media(ds.BelowMD, css.AttrSel(`[data-moves="true"]`, css.Decls("grid-template-columns: minmax(0, 1fr)"))))
+	}}
+	entryButtonsStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: flex; flex-wrap: wrap; justify-content: flex-end"))
 	}}
 	entryFormStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr)); gap: var(--fw-space-sm); min-width: 0"))
@@ -212,19 +224,65 @@ func (l *entryList[E]) line(ctx context.Context, b widgets.FieldBinding, row *en
 	if row.key == l.added {
 		controls = append(controls, startInFirstField(ctx))
 	}
-	return h.Div(entryLineStyle.Sheet(), h.Role("group"), h.BindAttr("aria-label", func(t *rx.Track) string {
+	line := []h.Item{entryLineStyle.Sheet(), h.Role("group"), h.BindAttr("aria-label", func(t *rx.Track) string {
 		return b.Label.Getter(ctx)(t) + " " + strconv.Itoa(at.Get(t)+1)
-	}), h.Div(controls...), kit.Button(ctx, kit.ButtonOpts{
+	}), h.Div(controls...)}
+	remove := kit.Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{Disabled: eitherOf(b.Disabled, func(t *rx.Track) bool { return l.rows.Len(t) <= l.Min })},
 		Label:  kit.Msg("web.entries.remove"), IconOnly: true, Leading: iconRemove.Draw, Variant: kit.Ghost,
 		OnClick: func() { l.remove(ctx, row.key) },
-	}))
+	})
+	if !l.Move {
+		return h.Div(append(line, remove)...)
+	}
+	return h.Div(append(line, h.Attr("data-moves", "true"), h.Div(entryButtonsStyle.Sheet(), l.arrows(ctx, b, row.key, at), remove))...)
+}
+
+// arrows are the two buttons that move a line. The browser drops the focus when the line changes its
+// position, so the button gets it back, or the other one where the line can go no further.
+func (l *entryList[E]) arrows(ctx context.Context, b widgets.FieldBinding, key int, at rx.Read[int]) h.Node {
+	var up, down h.ElRef
+	pressed := &up
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		place := at.Get(t)
+		if l.moved != key {
+			return
+		}
+		l.moved = 0
+		button := pressed
+		switch {
+		case place == 0:
+			button = &down
+		case place == l.rows.PeekLen()-1:
+			button = &up
+		}
+		rx.AfterCommit(ctx, button.Focus)
+	})
+	arrow := func(el *h.ElRef, id, name string, icon Icon, by int, last func(*rx.Track) int) h.Node {
+		return kit.Button(ctx, kit.ButtonOpts{
+			Common:   kit.Common{ID: b.ID + "-" + strconv.Itoa(key) + "-" + id, Attrs: []h.Item{h.Ref(el)}, Disabled: eitherOf(b.Disabled, func(t *rx.Track) bool { return at.Get(t) == last(t) })},
+			Label:    kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, name, i18n.Int("place", at.Get(t)+1)) }),
+			IconOnly: true, Leading: icon.Draw, Variant: kit.Ghost,
+			OnClick: func() {
+				pressed, l.moved = el, key
+				l.rows.MoveKey(key, at.Peek()+by)
+				l.set(l.typed())
+			},
+		})
+	}
+	return h.Fragment(
+		arrow(&up, "up", "web.entries.up", IconUp, -1, func(*rx.Track) int { return 0 }),
+		arrow(&down, "down", "web.entries.down", IconDown, 1, func(t *rx.Track) int { return l.rows.Len(t) - 1 }))
 }
 
 func (l *entryList[E]) add() {
 	row := l.row(l.one())
 	l.added = row.key
-	l.rows.Append(row)
+	at := l.rows.PeekLen()
+	if l.Place != nil {
+		at = min(max(l.Place(l.typed()), 0), at)
+	}
+	l.rows.InsertAt(at, row)
 	l.set(l.typed())
 }
 

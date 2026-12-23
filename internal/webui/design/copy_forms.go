@@ -50,6 +50,8 @@ var copyForms = i18n.Catalog{
 
 		"web.entries.add":    "Add a line",
 		"web.entries.remove": "Remove line",
+		"web.entries.up":     "Move line {place} up",
+		"web.entries.down":   "Move line {place} down",
 		"web.entries.wrong":  "One of the lines needs a look",
 
 		"web.kind.checking":       "Checking",
