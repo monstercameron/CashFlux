@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/docx"
 	"github.com/monstercameron/CashFlux/internal/ofx"
 	"github.com/monstercameron/CashFlux/internal/pdftext"
@@ -46,6 +47,9 @@ type Source struct {
 	Last time.Time
 	// Spreadsheet says that days may be written as the number of a day.
 	Spreadsheet bool
+	// Whole says that the statement is in a currency without cents for this household, so
+	// printed lines without columns may end in whole-number amounts.
+	Whole bool
 	// CutOff says that the file ends too early, like a download that broke off. Of an OFX file it is the
 	// last account that ends there, of a table the last line, which is not whole.
 	CutOff bool
@@ -61,14 +65,20 @@ type SourceLine struct {
 
 // Open splits a file into lines. It recognizes OFX and QFX, tables of text with commas, semicolons,
 // tabs or bars, Excel and Word tables, and PDFs that contain text.
-func Open(data []byte) (Source, error) {
+func Open(data []byte) (Source, error) { return OpenIn(data, "", nil) }
+
+// OpenIn is Open when the currency of the statement and the household's currency units are known.
+// A known currency without decimals in units allows printed statements without columns to end in
+// whole-number amounts. When currencyCode is empty or unknown, whole numbers are never guessed as
+// amounts.
+func OpenIn(data []byte, currencyCode string, units currency.Units) (Source, error) {
 	switch {
 	case len(bytes.TrimSpace(data)) == 0:
 		return Source{}, ErrEmpty
 	case isPicture(data):
 		return Source{}, ErrPicture
 	case bytes.HasPrefix(data, []byte("%PDF")):
-		return openPDF(data)
+		return openPDF(data, currencyCode, units)
 	case bytes.HasPrefix(data, []byte("PK\x03\x04")):
 		return openArchive(data)
 	case bytes.HasPrefix(data, []byte{0xD0, 0xCF, 0x11, 0xE0}):
@@ -79,11 +89,14 @@ func Open(data []byte) (Source, error) {
 	if err != nil || strings.ContainsRune(text, 0) || !utf8.ValidString(text) {
 		return Source{}, ErrKind
 	}
-	return OpenText(text)
+	return OpenTextIn(text, currencyCode, units)
 }
 
 // OpenText is Open for a text that was pasted.
-func OpenText(text string) (Source, error) {
+func OpenText(text string) (Source, error) { return OpenTextIn(text, "", nil) }
+
+// OpenTextIn is OpenIn for a text that was pasted.
+func OpenTextIn(text, currencyCode string, units currency.Units) (Source, error) {
 	text = strings.TrimPrefix(text, "\ufeff")
 	trimmed := strings.TrimSpace(text)
 	switch {
@@ -104,7 +117,7 @@ func OpenText(text string) (Source, error) {
 	lines := splitLines(text)
 	separator, header := findHeader(lines)
 	if separator == 0 {
-		return listing(lines)
+		return listing(lines, isWholeCurrency(currencyCode, units))
 	}
 	records := splitRecords(lines, separator)
 	if header >= 0 {
@@ -116,6 +129,10 @@ func OpenText(text string) (Source, error) {
 	s.Separator = separator
 	s.CutOff = err == nil && isCut(text, separator, s)
 	return s, err
+}
+
+func isWholeCurrency(code string, units currency.Units) bool {
+	return currency.Valid(code) && units.Decimals(code) == 0
 }
 
 // isCut reports whether a table breaks off within its last line: no line break follows it, and it has
@@ -180,7 +197,7 @@ func isPicture(data []byte) bool {
 	return len(data) > 12 && (string(data[8:12]) == "WEBP" || string(data[4:8]) == "ftyp")
 }
 
-func openPDF(data []byte) (Source, error) {
+func openPDF(data []byte, currencyCode string, units currency.Units) (Source, error) {
 	text, err := pdftext.ExtractText(data)
 	switch {
 	case errors.Is(err, pdftext.ErrEncrypted):
@@ -190,7 +207,7 @@ func openPDF(data []byte) (Source, error) {
 	case err != nil:
 		return Source{}, ErrDamaged
 	}
-	s, err := OpenText(text)
+	s, err := OpenTextIn(text, currencyCode, units)
 	if err != nil {
 		// The text is there, but not in lines that say day, text and amount.
 		return Source{}, ErrPicture
@@ -315,7 +332,12 @@ func findHeader(lines []textLine) (separator rune, header int) {
 	for _, candidate := range separators {
 		counts := map[int]int{}
 		for _, line := range lines {
-			counts[len(splitCells(line.text, candidate))]++
+			cells := splitCells(line.text, candidate)
+			// Thousands commas inside a space-separated statement line must not be taken for CSV columns.
+			if candidate == ',' && startsWithDay.MatchString(line.text) && !slices.ContainsFunc(cells, isDay) {
+				continue
+			}
+			counts[len(cells)]++
 		}
 		for parts, n := range counts {
 			if parts >= 3 && n*4 >= len(lines)*3 && n > most {
@@ -371,7 +393,7 @@ func (s Source) Cut(raw string) []string {
 	case s.Spreadsheet:
 		return strings.Split(raw, "\t")
 	case s.Separator == 0:
-		return listed(raw)
+		return listed(raw, s.Whole)
 	}
 	return splitCells(raw, s.Separator)
 }

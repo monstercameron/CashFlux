@@ -35,8 +35,8 @@ type said struct {
 }
 
 // source returns the lines of the file as they were split.
-func (in *imported) source() statement.Source {
-	s := statement.Source{Header: in.Header, Separator: in.Separator, Spreadsheet: in.Spreadsheet, Last: in.Last}
+func (in *imported) source(whole bool) statement.Source {
+	s := statement.Source{Header: in.Header, Separator: in.Separator, Spreadsheet: in.Spreadsheet, Last: in.Last, Whole: whole}
 	for _, l := range in.lines {
 		if l.Number > 0 {
 			s.Lines = append(s.Lines, statement.SourceLine{Number: l.Number, Raw: l.Raw, Cells: s.Cut(l.Raw)})
@@ -68,7 +68,7 @@ func (in *imported) say(account domain.Account, known bool, base string, units c
 		out.reading.Turned = turned
 		out.file = statement.ReadAccount(statementOf, turned, decimals)
 	} else {
-		out.source = in.source()
+		out.source = in.source(currency.Valid(code) && decimals == 0)
 		out.reading, out.doubts, out.file = in.table(out.source, decimals, turned, known && account.Type == domain.TypeCreditCard)
 	}
 	if known && in.Answers[QuestionSign] == "" && out.doubts.Sign.Example == "" {

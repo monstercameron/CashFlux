@@ -3,6 +3,7 @@
 package documents
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math"
@@ -46,7 +47,7 @@ func (s service) Answer(ctx context.Context, importID string, question QuestionK
 			in.AccountID = choice
 			return in.useFormat(tx)
 		case QuestionReceipt:
-			return in.readAs(tx, choice == Yes, c.world.base, c.world.units)
+			return in.readAs(tx, choice == Yes, cmp.Or(c.account.Currency, in.Currency, c.world.base), c.world.units)
 		}
 		if in.Answers == nil {
 			in.Answers = map[QuestionKind]string{}

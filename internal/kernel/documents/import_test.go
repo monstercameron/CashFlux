@@ -607,6 +607,142 @@ func TestPastedStatementKeepsUnreadableLines(t *testing.T) {
 	}
 }
 
+// A pasted plain-text statement in a currency without cents reads whole amounts when the account's
+// currency is known, keeps unreadable lines visible, and never guesses for a currency with cents.
+func TestPastedStatementInYenKeepsUnreadableLines(t *testing.T) {
+	h := newHome(t)
+	yen := domain.Account{
+		ID: "yen", Name: "Tokyo Bank", Type: domain.TypeChecking, Class: domain.ClassAsset,
+		OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Currency: "JPY",
+		OpeningBalance: money.New(100000, "JPY"),
+	}
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, yen)
+
+	pasted := strings.Join([]string{
+		"Statement 06/01/2026 to 06/30/2026",
+		"06/15 RAMEN -1,200 98,800",
+		"06/16 COFFEE -450 98,350",
+		"06/17 TAX 2026 -5000",
+		"06/18 TRANSFER REF 987654 -¥3,500",
+		"06/19 TAXI approx",
+		"06/20 CARD ENDING 4821",
+	}, "\n") + "\n"
+
+	// For a USD account (or unknown currency), whole-number yen lines are refused rather than guessed.
+	noCents := "Statement 06/01/2026 to 06/30/2026\n06/15 RAMEN -1200\n06/16 COFFEE -450\n06/17 TAX 2026 -5000\n"
+	if _, err := h.s.Read(t.Context(), "wrong-cur", File{Data: []byte(noCents), AccountID: "checking"}); err == nil {
+		t.Fatal("expected USD account to refuse whole-number yen lines")
+	} else {
+		refused(t, err, ProblemKind)
+	}
+
+	if _, err := h.s.Read(t.Context(), "yen-pasted", File{Data: []byte(pasted), AccountID: "yen"}); err != nil {
+		t.Fatal(err)
+	}
+	r := h.review("yen-pasted")
+	if r.Counts != (Counts{Lines: 6, New: 4, Need: 2}) {
+		t.Fatalf("got counts %+v, new %+v, need %+v", r.Counts, r.Lines.New, r.Lines.Need)
+	}
+	if r.Lines.Need[0].Problem != UnreadableAmount || r.Lines.Need[1].Problem != UnreadableAmount {
+		t.Errorf("got need %+v", r.Lines.Need)
+	}
+	wantNew := []struct {
+		text   string
+		amount int64
+	}{
+		{"RAMEN", -1200},
+		{"COFFEE", -450},
+		{"TAX 2026", -5000},
+		{"TRANSFER REF 987654", -3500},
+	}
+	for i, w := range wantNew {
+		got := r.Lines.New[i]
+		if got.Text != w.text || got.Amount == nil || *got.Amount != money.New(w.amount, "JPY") {
+			t.Errorf("new[%d] = (%q, %v), want (%q, JPY %d)", i, got.Text, got.Amount, w.text, w.amount)
+		}
+	}
+	_, err := h.s.Add(t.Context(), "yen-pasted", r.Stamp)
+	refused(t, err, ProblemOpen)
+	h.decide("yen-pasted", Decision{Kind: Leave}, r.Lines.Need[0].ID, r.Lines.Need[1].ID)
+	h.add("yen-pasted")
+	if d := h.details("yen-pasted"); d.Counts != (Counts{Lines: 6, New: 4, Left: 2}) {
+		t.Errorf("details counts = %+v", d.Counts)
+	}
+}
+
+// Whether pasted statements accept whole-number amounts follows the household's currency units, not
+// a fixed currency table: KRW without decimals reads 12,000 as 12000, while KRW kept in TwoDecimals
+// behaves like a currency with cents.
+func TestPastedStatementInKRWRespectsHouseholdUnits(t *testing.T) {
+	wholePasted := strings.Join([]string{
+		"Statement 06/01/2026 to 06/30/2026",
+		"06/15 CAFE 12,000",
+		"06/16 METRO -1,400",
+		"06/17 CARD ENDING 4821",
+	}, "\n") + "\n"
+
+	t.Run("KRW without decimals reads 12,000 as 12000", func(t *testing.T) {
+		h := newHome(t)
+		won := account("won", "Seoul Bank", domain.TypeChecking, 0)
+		won.Currency, won.OpeningBalance.Currency = "KRW", "KRW"
+		kerneltest.Seed(t, h.Fixture, kernel.Accounts, won)
+
+		if _, err := h.s.Read(t.Context(), "krw-whole", File{Data: []byte(wholePasted), AccountID: "won"}); err != nil {
+			t.Fatal(err)
+		}
+		r := h.review("krw-whole")
+		if r.Counts != (Counts{Lines: 3, New: 2, Need: 1}) {
+			t.Fatalf("got counts %+v, new %+v, need %+v", r.Counts, r.Lines.New, r.Lines.Need)
+		}
+		if r.Lines.New[0].Amount == nil || *r.Lines.New[0].Amount != money.New(12000, "KRW") {
+			t.Errorf("line 1 amount = %v, want KRW 12000", r.Lines.New[0].Amount)
+		}
+		if r.Lines.New[1].Amount == nil || *r.Lines.New[1].Amount != money.New(-1400, "KRW") {
+			t.Errorf("line 2 amount = %v, want KRW -1400", r.Lines.New[1].Amount)
+		}
+		if r.Lines.Need[0].Problem != UnreadableAmount {
+			t.Errorf("line 3 problem = %q, want %q", r.Lines.Need[0].Problem, UnreadableAmount)
+		}
+	})
+
+	t.Run("KRW with TwoDecimals behaves like a currency with cents", func(t *testing.T) {
+		h := newHome(t)
+		h.Store.Write(t, "settings", "app", settings.Settings{BaseCurrency: "USD", TwoDecimals: []string{"KRW"}})
+		won := account("won", "Seoul Bank", domain.TypeChecking, 0)
+		won.Currency, won.OpeningBalance.Currency = "KRW", "KRW"
+		kerneltest.Seed(t, h.Fixture, kernel.Accounts, won)
+
+		if _, err := h.s.Read(t.Context(), "krw-whole-refused", File{Data: []byte(wholePasted), AccountID: "won"}); err == nil {
+			t.Fatal("expected KRW account with TwoDecimals to refuse whole-number statement")
+		} else {
+			refused(t, err, ProblemKind)
+		}
+
+		centsPasted := strings.Join([]string{
+			"Statement 06/01/2026 to 06/30/2026",
+			"06/15 CAFE 12,000.00",
+			"06/16 METRO -1,400.50",
+			"06/17 ANNUAL FEE 2026",
+		}, "\n") + "\n"
+		if _, err := h.s.Read(t.Context(), "krw-cents", File{Data: []byte(centsPasted), AccountID: "won"}); err != nil {
+			t.Fatal(err)
+		}
+		r := h.review("krw-cents")
+		if r.Counts != (Counts{Lines: 3, New: 2, Need: 1}) {
+			t.Fatalf("got counts %+v, new %+v, need %+v", r.Counts, r.Lines.New, r.Lines.Need)
+		}
+		if r.Lines.New[0].Amount == nil || *r.Lines.New[0].Amount != money.New(1200000, "KRW") {
+			t.Errorf("line 1 amount = %v, want KRW 1200000 (12,000.00)", r.Lines.New[0].Amount)
+		}
+		if r.Lines.New[1].Amount == nil || *r.Lines.New[1].Amount != money.New(-140050, "KRW") {
+			t.Errorf("line 2 amount = %v, want KRW -140050 (-1,400.50)", r.Lines.New[1].Amount)
+		}
+		if r.Lines.Need[0].Problem != UnreadableAmount {
+			t.Errorf("line 3 problem = %q, want %q", r.Lines.Need[0].Problem, UnreadableAmount)
+		}
+	})
+}
+
 // Taking back still works after more than five later imports, an unfinished review survives a
 // reload, and two categories with the same name are kept apart by id (#621).
 func TestTakeBackAfterSixImportsReloadAndDuplicateCategoryNames(t *testing.T) {

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/currency"
 )
 
 type said struct {
@@ -175,6 +177,222 @@ func TestFilesThatEndTooEarly(t *testing.T) {
 			t.Errorf("%q: cut is %v, %v", text, got.CutOff, err)
 		}
 	}
+}
+
+func TestPrintedStatementInCurrencyWithoutCents(t *testing.T) {
+	t.Run("JPY with thousands separators, running balances, and unreadable lines", func(t *testing.T) {
+		text := strings.Join([]string{
+			"Statement 06/01/2026 to 06/30/2026",
+			"Opening balance 100,000",
+			"06/15 06/16 MARKET 12 -1,200 98,800",
+			"06/16 PAY 50,000 148,800",
+			"06/17 TAX 2026 -5,000 143,800",
+			"06/18 TRANSFER REF 987654 -¥3,500",
+			"06/19 TAXI approx",
+			"06/20 TRANSFER REF 987654",
+			"06/21 CARD ENDING 4821",
+		}, "\n") + "\n"
+		s, err := OpenTextIn(text, "JPY", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, _ := s.Settle(0)
+		got := s.Read(r, 0)
+		want := []said{
+			{"2026-06-15", "MARKET 12", -1200, ""},
+			{"2026-06-16", "PAY", 50000, ""},
+			{"2026-06-17", "TAX 2026", -5000, ""},
+			{"2026-06-18", "TRANSFER REF 987654", -3500, ""},
+			{"2026-06-19", "TAXI approx", 0, BadAmount},
+			{"2026-06-20", "TRANSFER REF 987654", 0, BadAmount},
+			{"2026-06-21", "CARD ENDING 4821", 0, BadAmount},
+		}
+		if len(got) != len(want) {
+			t.Fatalf("got %d lines, want %d: %+v", len(got), len(want), got)
+		}
+		for i, w := range want {
+			day := ""
+			if !got[i].Day.IsZero() {
+				day = got[i].Day.Format(time.DateOnly)
+			}
+			actual := said{day, got[i].Text, got[i].Amount, got[i].Flaw}
+			if actual != w {
+				t.Errorf("line %d: got %+v, want %+v", i+1, actual, w)
+			}
+			if !slices.Equal(s.Cut(got[i].Raw), s.Lines[i].Cells) {
+				t.Errorf("line %d: Cut(%q) = %q, want %q", i+1, got[i].Raw, s.Cut(got[i].Raw), s.Lines[i].Cells)
+			}
+		}
+		if !got[0].HasBalance || got[0].Balance != 98800 || !got[1].HasBalance || got[1].Balance != 148800 || !got[2].HasBalance || got[2].Balance != 143800 {
+			t.Errorf("balances not preserved: %+v, %+v, %+v", got[0], got[1], got[2])
+		}
+	})
+
+	t.Run("JPY without thousands separators, with years and reference numbers", func(t *testing.T) {
+		text := strings.Join([]string{
+			"Statement 06/01/2026 to 06/30/2026",
+			"06/15 RAMEN -1200 98800",
+			"06/16 COFFEE 450",
+			"06/17 BOOK 1980",
+			"06/18 TAX 2026 -5000",
+			"06/19 TRANSFER REF 987654 1200",
+			"06/20 CARD 4821 ¥4599",
+			"06/21 BUS 004821",
+		}, "\n") + "\n"
+		s, err := OpenTextIn(text, "JPY", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, _ := s.Settle(0)
+		got := s.Read(r, 0)
+		want := []said{
+			{"2026-06-15", "RAMEN", -1200, ""},
+			{"2026-06-16", "COFFEE", 450, ""},
+			{"2026-06-17", "BOOK", 1980, ""},
+			{"2026-06-18", "TAX 2026", -5000, ""},
+			{"2026-06-19", "TRANSFER REF 987654", 1200, ""},
+			{"2026-06-20", "CARD 4821", 4599, ""},
+			{"2026-06-21", "BUS 004821", 0, BadAmount},
+		}
+		if len(got) != len(want) {
+			t.Fatalf("got %d lines, want %d: %+v", len(got), len(want), got)
+		}
+		for i, w := range want {
+			day := ""
+			if !got[i].Day.IsZero() {
+				day = got[i].Day.Format(time.DateOnly)
+			}
+			actual := said{day, got[i].Text, got[i].Amount, got[i].Flaw}
+			if actual != w {
+				t.Errorf("line %d: got %+v, want %+v", i+1, actual, w)
+			}
+		}
+		if !got[0].HasBalance || got[0].Balance != 98800 {
+			t.Errorf("line 1 balance = (%d, %v), want (98800, true)", got[0].Balance, got[0].HasBalance)
+		}
+	})
+
+	t.Run("KRW without decimals reads 12,000 as 12000; KRW with TwoDecimals behaves like cents", func(t *testing.T) {
+		wholeText := strings.Join([]string{
+			"Statement 06/01/2026 to 06/30/2026",
+			"06/15 CAFE 12,000",
+			"06/16 METRO -1,400",
+			"06/17 CARD ENDING 4821",
+		}, "\n") + "\n"
+		s, err := OpenTextIn(wholeText, "KRW", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, _ := s.Settle(0)
+		got := s.Read(r, 0)
+		wantWhole := []said{
+			{"2026-06-15", "CAFE", 12000, ""},
+			{"2026-06-16", "METRO", -1400, ""},
+			{"2026-06-17", "CARD ENDING 4821", 0, BadAmount},
+		}
+		if len(got) != len(wantWhole) {
+			t.Fatalf("KRW without decimals got %d lines, want %d: %+v", len(got), len(wantWhole), got)
+		}
+		for i, w := range wantWhole {
+			day := ""
+			if !got[i].Day.IsZero() {
+				day = got[i].Day.Format(time.DateOnly)
+			}
+			actual := said{day, got[i].Text, got[i].Amount, got[i].Flaw}
+			if actual != w {
+				t.Errorf("KRW whole line %d: got %+v, want %+v", i+1, actual, w)
+			}
+		}
+
+		legacy := currency.Units{"KRW"}
+		if _, err := OpenTextIn(wholeText, "KRW", legacy); !errors.Is(err, ErrKind) {
+			t.Fatalf("KRW with TwoDecimals accepted whole-number statement: got %v, want ErrKind", err)
+		}
+
+		centsText := strings.Join([]string{
+			"Statement 06/01/2026 to 06/30/2026",
+			"06/15 CAFE 12,000.00",
+			"06/16 METRO -1,400.50",
+			"06/17 ANNUAL FEE 2026",
+		}, "\n") + "\n"
+		sLegacy, err := OpenTextIn(centsText, "KRW", legacy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rLegacy, _ := sLegacy.Settle(legacy.Decimals("KRW"))
+		gotLegacy := sLegacy.Read(rLegacy, legacy.Decimals("KRW"))
+		wantLegacy := []said{
+			{"2026-06-15", "CAFE", 1200000, ""},
+			{"2026-06-16", "METRO", -140050, ""},
+			{"2026-06-17", "ANNUAL FEE 2026", 0, BadAmount},
+		}
+		if len(gotLegacy) != len(wantLegacy) {
+			t.Fatalf("KRW with TwoDecimals got %d lines, want %d: %+v", len(gotLegacy), len(wantLegacy), gotLegacy)
+		}
+		for i, w := range wantLegacy {
+			day := ""
+			if !gotLegacy[i].Day.IsZero() {
+				day = gotLegacy[i].Day.Format(time.DateOnly)
+			}
+			actual := said{day, gotLegacy[i].Text, gotLegacy[i].Amount, gotLegacy[i].Flaw}
+			if actual != w {
+				t.Errorf("KRW TwoDecimals line %d: got %+v, want %+v", i+1, actual, w)
+			}
+		}
+	})
+
+	t.Run("unknown currency never guesses whole numbers, years, card endings or refs", func(t *testing.T) {
+		for name, text := range map[string]string{
+			"yen without currency": "Statement 06/01/2026 to 06/30/2026\n06/15 RAMEN -1,200\n06/16 COFFEE -450\n",
+			"years and refs":       "06/15 ANNUAL REPORT 2026\n06/16 CARD ENDING 4821\n06/17 TRANSFER REF 987654\n",
+		} {
+			for _, code := range []string{"", "ZZZ", "USD"} {
+				if _, err := OpenTextIn(text, code, nil); !errors.Is(err, ErrKind) {
+					t.Errorf("%s (%q): got %v, want ErrKind", name, code, err)
+				}
+			}
+		}
+	})
+
+	t.Run("USD printed lines read exactly as before and keep unreadable year or ref lines", func(t *testing.T) {
+		text := strings.Join([]string{
+			"Statement 06/01/2026 to 06/30/2026",
+			"Opening balance 1,000.00",
+			"06/15 06/16 MARKET 12 -45.10 954.90",
+			"06/16 PAY 9.00 963.90",
+			"06/17 RENT -1,200.00 10,800.00",
+			"06/18 ANNUAL FEE 2026",
+			"06/19 TRANSFER REF 987654",
+			"12/30 LATE -1.00",
+		}, "\n") + "\n"
+		s, err := OpenTextIn(text, "USD", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, _ := s.Settle(2)
+		got := s.Read(r, 2)
+		want := []said{
+			{"2026-06-15", "MARKET 12", -4510, ""},
+			{"2026-06-16", "PAY", 900, ""},
+			{"2026-06-17", "RENT", -120000, ""},
+			{"2026-06-18", "ANNUAL FEE 2026", 0, BadAmount},
+			{"2026-06-19", "TRANSFER REF 987654", 0, BadAmount},
+			{"2025-12-30", "LATE", -100, ""},
+		}
+		if len(got) != len(want) {
+			t.Fatalf("got %d lines, want %d: %+v", len(got), len(want), got)
+		}
+		for i, w := range want {
+			day := ""
+			if !got[i].Day.IsZero() {
+				day = got[i].Day.Format(time.DateOnly)
+			}
+			actual := said{day, got[i].Text, got[i].Amount, got[i].Flaw}
+			if actual != w {
+				t.Errorf("line %d: got %+v, want %+v", i+1, actual, w)
+			}
+		}
+	})
 }
 
 // Every line of a file comes back, and a line that was kept can be cut again.
