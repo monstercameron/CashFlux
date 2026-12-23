@@ -174,13 +174,14 @@ func TestAChangeThatCannotBePrepared(t *testing.T) {
 	for name, test := range map[string]struct {
 		spoil   func(now map[string]string)
 		signIns bool
+		wantErr error
 	}{
-		"sign-ins that are no text":      {func(now map[string]string) { now[saved.SignInsKey] = "%" }, true},
-		"sign-ins of another passcode":   {func(now map[string]string) { now[saved.SignInsKey] = encode(closedText("other", oneSignIn)) }, true},
-		"sign-ins that are none":         {func(now map[string]string) { now[saved.SignInsKey] = encode(closedText(oldCode, "[]")) }, true},
-		"an AI key that is none":         {func(now map[string]string) { now[saved.AIKey] = "{" }, false},
-		"an AI key of another passcode":  {func(now map[string]string) { now[saved.AIKey] = aiKey(t, "", closedText("other", "sk-1")) }, false},
-		"nothing in the AI key's record": {func(now map[string]string) { now[saved.AIKey] = aiKey(t, "", closedText(oldCode, "")) }, false},
+		"sign-ins that are no text":      {func(now map[string]string) { now[saved.SignInsKey] = "%" }, true, saved.ErrSignIns},
+		"sign-ins of another passcode":   {func(now map[string]string) { now[saved.SignInsKey] = encode(closedText("other", oneSignIn)) }, true, saved.ErrSignIns},
+		"sign-ins that are none":         {func(now map[string]string) { now[saved.SignInsKey] = encode(closedText(oldCode, "[]")) }, true, saved.ErrSignIns},
+		"an AI key that is none":         {func(now map[string]string) { now[saved.AIKey] = "{" }, false, saved.ErrAIKey},
+		"an AI key of another passcode":  {func(now map[string]string) { now[saved.AIKey] = aiKey(t, "", closedText("other", "sk-1")) }, false, saved.ErrAIKey},
+		"nothing in the AI key's record": {func(now map[string]string) { now[saved.AIKey] = aiKey(t, "", closedText(oldCode, "")) }, false, saved.ErrAIKey},
 	} {
 		t.Run(name, func(t *testing.T) {
 			now := locked(t)
@@ -190,8 +191,8 @@ func TestAChangeThatCannotBePrepared(t *testing.T) {
 				code = "" // then an empty key shows, which could still be closed
 			}
 			_, err := saved.NewLockChange(code, lockOf(code), now, "household", "second", newCodes(), !test.signIns)
-			if err == nil || errors.Is(err, saved.ErrSignIns) != test.signIns {
-				t.Errorf("%v", err)
+			if !errors.Is(err, test.wantErr) {
+				t.Errorf("got %v, want %v", err, test.wantErr)
 			}
 		})
 	}
@@ -354,5 +355,78 @@ func TestNewer(t *testing.T) {
 		if got := saved.Newer(raw); got != want {
 			t.Errorf("Newer(%s) = %v", raw, got)
 		}
+	}
+}
+
+func TestParkedWorkspacesGoWithThePasscode(t *testing.T) {
+	encodeBundle := func(ds string) string {
+		raw, err := json.Marshal(map[string]string{saved.DatasetKey: ds, "cashflux:prefs": `{"theme":"dark"}`})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	const boatKey = saved.ParkedPrefix + "boat"
+	const carKey = saved.ParkedPrefix + "car"
+
+	now := locked(t)
+	now[boatKey] = encodeBundle(closedText(oldCode, `{"boat":1}`))
+	now[carKey] = encodeBundle(`{"car":2}`)
+
+	// Changing the passcode re-closes early-version parked bundles and leaves plain ones untouched.
+	c := change(t, newCode, now, false)
+	if _, touched := c.Values[carKey]; touched {
+		t.Error("plain parked workspace was rewritten needlessly")
+	}
+	if _, compared := c.Expected[carKey]; compared {
+		t.Error("plain parked workspace was added to Expected")
+	}
+	var gotBoat map[string]string
+	if err := json.Unmarshal([]byte(c.Values[boatKey]), &gotBoat); err != nil {
+		t.Fatal(err)
+	}
+	if gotBoat[saved.DatasetKey] != closedText(newCode, `{"boat":1}`) || gotBoat["cashflux:prefs"] != `{"theme":"dark"}` {
+		t.Errorf("re-closed parked bundle = %+v", gotBoat)
+	}
+	if c.Expected[boatKey] != now[boatKey] {
+		t.Error("parked bundle Expected did not match original")
+	}
+	raw := stored(t, c)
+	if read, old, err := saved.ReadLockChange(raw); err != nil || old || read.Values[boatKey] != c.Values[boatKey] {
+		t.Fatalf("ReadLockChange with parked workspace = %v, %v, %v", read, old, err)
+	}
+	around, compared, ok := c.FinishAround(raw)
+	if !ok || around[boatKey] != c.Values[boatKey] || compared[boatKey] != now[boatKey] {
+		t.Errorf("FinishAround dropped parked workspace: ok=%v vals=%v", ok, around)
+	}
+
+	// Removing the lock opens the early-version parked bundle.
+	opened := change(t, "", now, true)
+	var openBoat map[string]string
+	if err := json.Unmarshal([]byte(opened.Values[boatKey]), &openBoat); err != nil {
+		t.Fatal(err)
+	}
+	if openBoat[saved.DatasetKey] != `{"boat":1}` {
+		t.Errorf("opened parked dataset = %q", openBoat[saved.DatasetKey])
+	}
+
+	// An unopenable parked envelope refuses the change with ErrParked.
+	bad := locked(t)
+	bad[boatKey] = encodeBundle(closedText("other", `{"boat":1}`))
+	if _, err := saved.NewLockChange(newCode, lockOf(newCode), bad, "household", "second", newCodes(), false); !errors.Is(err, saved.ErrParked) {
+		t.Errorf("unopenable parked bundle err = %v, want ErrParked", err)
+	}
+
+	// ReadLockChange rejects malformed or unmatched parked keys.
+	broken := change(t, newCode, now, false)
+	delete(broken.Expected, boatKey)
+	if _, _, err := saved.ReadLockChange(stored(t, broken)); err == nil {
+		t.Error("ReadLockChange accepted parked key missing from Expected")
+	}
+	emptyID := change(t, newCode, locked(t), false)
+	emptyID.Values[saved.ParkedPrefix] = "{}"
+	emptyID.Expected[saved.ParkedPrefix] = "{}"
+	if _, _, err := saved.ReadLockChange(stored(t, emptyID)); err == nil {
+		t.Error("ReadLockChange accepted empty parked workspace ID")
 	}
 }

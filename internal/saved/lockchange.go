@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/aicred"
 	"github.com/monstercameron/CashFlux/internal/applock"
@@ -36,6 +38,12 @@ var lockHousehold = []string{HeadKey, GenerationKey, OwnerKey, WorkspacesKey}
 
 // ErrSignIns means that the saved sign-ins cannot be read.
 var ErrSignIns = errors.New("credential vault: unreadable data")
+
+// ErrAIKey means that the saved AI key cannot be read.
+var ErrAIKey = errors.New("ai key: unreadable data")
+
+// ErrParked means that another workspace's saved bundle cannot be opened.
+var ErrParked = errors.New("parked workspace: unreadable data")
 
 // SignIn is how to sign in at the bank of an account. Every field may be empty.
 type SignIn struct {
@@ -69,14 +77,22 @@ type LockChange struct {
 }
 
 // NewLockChange prepares the change to passcode, or to none. now has what lies on the device under
-// LockNames, the DatasetKey and the four other names of the household, and dataset is the whole
-// household. ErrSignIns means that the sign-ins cannot be read; dropSignIns gives them up.
+// LockNames, the DatasetKey, the four other names of the household, and any parked workspaces under
+// ParkedPrefix, and dataset is the whole household. ErrSignIns means that the sign-ins cannot be read
+// (dropSignIns gives them up); ErrAIKey means that the saved AI key cannot be read; ErrParked means
+// that a parked workspace closed by an earlier version cannot be opened.
 func NewLockChange(passcode string, lock applock.Config, now map[string]string, dataset, generation string, codes Passcodes, dropSignIns bool) (*LockChange, error) {
 	raw, err := json.Marshal(lock)
 	if err != nil {
 		return nil, fmt.Errorf("prepare App Lock settings: %w", err)
 	}
-	c := &LockChange{Passcode: passcode, Expected: now, Values: map[string]string{
+	expected := make(map[string]string, 11)
+	for _, name := range append(append(LockNames(), DatasetKey), lockHousehold...) {
+		if v, ok := now[name]; ok {
+			expected[name] = v
+		}
+	}
+	c := &LockChange{Passcode: passcode, Expected: expected, Values: map[string]string{
 		LockKey: string(raw), DatasetKey: dataset, HeadKey: "", GenerationKey: generation, SignInsKey: "",
 		OwnerKey: now[OwnerKey], WorkspacesKey: now[WorkspacesKey],
 		// What the device's own lock opens is the passcode until now.
@@ -97,7 +113,64 @@ func NewLockChange(passcode string, lock applock.Config, now map[string]string, 
 	if c.Values[AIKey], err = recloseAIKey(now[AIKey], passcode != "", codes); err != nil {
 		return nil, err
 	}
+	if err := recloseParkedAll(now, passcode, codes, c); err != nil {
+		return nil, err
+	}
 	return c, nil
+}
+
+// recloseParkedAll re-closes (or opens when removing the lock) any parked workspace whose stored
+// dataset is an early-version passcode envelope.
+func recloseParkedAll(now map[string]string, passcode string, codes Passcodes, c *LockChange) error {
+	var parked []string
+	for name, val := range now {
+		if id, ok := strings.CutPrefix(name, ParkedPrefix); ok && id != "" && val != "" {
+			parked = append(parked, name)
+		}
+	}
+	slices.Sort(parked)
+	for _, name := range parked {
+		updated, changed, err := recloseParked(name, now[name], passcode, codes)
+		if err != nil {
+			return err
+		}
+		if changed {
+			c.Values[name], c.Expected[name] = updated, now[name]
+		}
+	}
+	return nil
+}
+
+func recloseParked(name, raw, passcode string, codes Passcodes) (string, bool, error) {
+	var bundle map[string]string
+	if err := json.Unmarshal([]byte(raw), &bundle); err != nil {
+		if cryptobox.IsEnvelope([]byte(raw)) || strings.Contains(raw, cryptobox.EnvelopeMarker) {
+			return "", false, fmt.Errorf("%w (%s): invalid bundle", ErrParked, name)
+		}
+		return "", false, nil
+	}
+	ds := bundle[DatasetKey]
+	if !cryptobox.IsEnvelope([]byte(ds)) {
+		return "", false, nil
+	}
+	plain, err := codes.Open([]byte(ds))
+	if err != nil {
+		return "", false, fmt.Errorf("%w (%s): %v", ErrParked, name, err)
+	}
+	if passcode != "" {
+		closed, err := codes.Close(plain)
+		if err != nil {
+			return "", false, err
+		}
+		bundle[DatasetKey] = string(closed)
+	} else {
+		bundle[DatasetKey] = string(plain)
+	}
+	encoded, err := json.Marshal(bundle)
+	if err != nil {
+		return "", false, fmt.Errorf("prepare workspace %s: %w", name, err)
+	}
+	return string(encoded), true, nil
 }
 
 // reclose returns the sign-ins under the new passcode.
@@ -129,13 +202,13 @@ func recloseAIKey(raw string, closes bool, codes Passcodes) (string, error) {
 	}
 	record, err := aicred.Parse([]byte(raw))
 	if err != nil {
-		return "", fmt.Errorf("prepare AI credential: %w", err)
+		return "", fmt.Errorf("%w: %v", ErrAIKey, err)
 	}
 	key, envelope := record.Key, ""
 	if record.Envelope != "" {
 		plain, err := codes.Open([]byte(record.Envelope))
 		if err != nil {
-			return "", fmt.Errorf("prepare AI credential: %w", err)
+			return "", fmt.Errorf("%w: %v", ErrAIKey, err)
 		}
 		key = string(plain)
 	}
@@ -148,7 +221,7 @@ func recloseAIKey(raw string, closes bool, codes Passcodes) (string, error) {
 	}
 	next, err := aicred.New(key, envelope, record.Remember)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("%w: %v", ErrAIKey, err)
 	}
 	next.Address = record.Address
 	encoded, err := aicred.Marshal(next)
@@ -193,8 +266,24 @@ func ReadLockChange(raw string) (c *LockChange, old bool, err error) {
 			return nil, false, errors.New("pending App Lock checkpoint preconditions are incomplete")
 		}
 	}
-	if len(c.Values) != 11 || len(c.Expected) != 11 || c.Values[HeadKey] != "" || c.Values[GenerationKey] == "" {
+	if len(c.Values) != len(c.Expected) || c.Values[HeadKey] != "" || c.Values[GenerationKey] == "" {
 		return nil, false, errors.New("pending App Lock data has unexpected records")
+	}
+	base := make(map[string]bool, 11)
+	for _, name := range append(append(LockNames(), DatasetKey), lockHousehold...) {
+		base[name] = true
+	}
+	for name := range c.Values {
+		if base[name] {
+			continue
+		}
+		id, ok := strings.CutPrefix(name, ParkedPrefix)
+		if !ok || id == "" {
+			return nil, false, errors.New("pending App Lock data has unexpected records")
+		}
+		if _, ok := c.Expected[name]; !ok {
+			return nil, false, errors.New("pending App Lock preconditions are incomplete")
+		}
 	}
 	return c, false, nil
 }
@@ -228,6 +317,11 @@ func (c *LockChange) FinishAround(raw string) (values, expected map[string]strin
 	values, expected = map[string]string{LockChangeKey: ""}, map[string]string{LockChangeKey: raw}
 	for _, name := range LockNames() {
 		values[name], expected[name] = c.Values[name], c.Expected[name]
+	}
+	for name, val := range c.Values {
+		if strings.HasPrefix(name, ParkedPrefix) {
+			values[name], expected[name] = val, c.Expected[name]
+		}
 	}
 	return values, expected, true
 }
