@@ -280,8 +280,12 @@ type AIDevice interface {
 	// AI is on it is tested first, at the address in the draft and nowhere else, and is then in use. It
 	// is refused with ProblemAddress at "address" unless that starts with https or is this device, with
 	// ProblemNoKey at "key" without one, with ProblemKeyRefused at "key", and with ProblemUnreachable;
-	// the key before it then stays.
+	// the key before it then stays. Without KeyDraft.Remember the key is gone when the app closes, and the
+	// one before it is deleted from this device.
 	SetKey(ctx context.Context, draft KeyDraft) error
+	// RememberKey keeps the key on this device for the next time, or deletes it from there at once and
+	// goes on with it until the app closes. It is refused with ProblemNoKey at "key" without one.
+	RememberKey(ctx context.Context, on bool) error
 	// RemoveKey forgets the key and turns AI off when it was in use.
 	RemoveKey(ctx context.Context) error
 	// SetModel takes one of Service.Models or the name of another, for an own service.
@@ -303,6 +307,9 @@ type Service struct {
 	ServerReady bool
 	// KeyEnd is the last four characters of the key, or empty without one.
 	KeyEnd string
+	// Remembered: the key is kept on this device, because the person asked for that. Otherwise it is gone
+	// when the app closes, and AI is off the next time.
+	Remembered bool
 	// Untested: there is a key that no service was asked about yet.
 	Untested bool
 	// Forgets: the key and the other answers of this section are gone when the app closes, because this
@@ -323,7 +330,11 @@ type Service struct {
 }
 
 // KeyDraft is a key as filled in on a form. An empty Address is OpenAI.
-type KeyDraft struct{ Address, Key string }
+type KeyDraft struct {
+	Address, Key string
+	// Remember keeps the key on this device after the app closes.
+	Remember bool
+}
 
 // AIText is what the household wants the assistant to know.
 type AIText struct {

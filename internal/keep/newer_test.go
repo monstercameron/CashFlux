@@ -91,8 +91,9 @@ var commands = map[string]func(context.Context, *device.Device, things) error{
 	"StartSample": func(ctx context.Context, d *device.Device, _ things) error { _, err := d.StartSample(ctx); return err },
 	"SetAIMode":   func(ctx context.Context, d *device.Device, _ things) error { return d.SetAIMode(ctx, settings.AIKey) },
 	"SetKey": func(ctx context.Context, d *device.Device, _ things) error {
-		return d.SetKey(ctx, settings.KeyDraft{Key: "sk-right-key-1234"})
+		return d.SetKey(ctx, settings.KeyDraft{Key: "sk-right-key-1234", Remember: true})
 	},
+	"RememberKey":     func(ctx context.Context, d *device.Device, _ things) error { return d.RememberKey(ctx, false) },
 	"RemoveKey":       func(ctx context.Context, d *device.Device, _ things) error { return d.RemoveKey(ctx) },
 	"SetModel":        func(ctx context.Context, d *device.Device, _ things) error { return d.SetModel(ctx, "large") },
 	"RemoveOldWebKey": func(ctx context.Context, d *device.Device, _ things) error { return d.RemoveOldWebKey(ctx) },
@@ -163,7 +164,7 @@ func TestCommands(t *testing.T) {
 		if name == "Save" {
 			w.quietly(t, "two")
 		}
-		if name == "RemoveKey" || name == "SetModel" || name == "SetAIMode" {
+		if name == "RemoveKey" || name == "RememberKey" || name == "SetModel" || name == "SetAIMode" {
 			ok(t, commands["SetKey"](t.Context(), w.home, on))
 		}
 		if name == "SetModel" {

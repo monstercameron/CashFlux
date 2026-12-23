@@ -214,8 +214,13 @@ func (e *whole) SetKey(_ context.Context, draft settings.KeyDraft) error {
 			return refused("key", settings.ProblemKeyRefused)
 		}
 		e.service.KeyEnd, e.service.Address, e.service.Untested = draft.Key[max(0, len(draft.Key)-4):], draft.Address, !on
+		e.service.Remembered = draft.Remember
 		return nil
 	})
+}
+
+func (e *whole) RememberKey(_ context.Context, on bool) error {
+	return e.change(func() error { e.service.Remembered = on; return nil })
 }
 
 func (e *whole) RemoveOldWebKey(context.Context) error {
@@ -224,7 +229,7 @@ func (e *whole) RemoveOldWebKey(context.Context) error {
 
 func (e *whole) RemoveKey(context.Context) error {
 	return e.change(func() error {
-		e.service.KeyEnd, e.service.Mode, e.service.Untested = "", settings.AIOff, false
+		e.service.KeyEnd, e.service.Mode, e.service.Untested, e.service.Remembered = "", settings.AIOff, false, false
 		return nil
 	})
 }

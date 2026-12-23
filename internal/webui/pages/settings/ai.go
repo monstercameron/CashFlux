@@ -132,7 +132,7 @@ func (p *page) serviceChoices(ctx context.Context, now rx.Getter[settings.Servic
 				func(_ context.Context, t *rx.Track) []kit.Option { return modelOptions(now(t)) }, ofDevice(p.area.SetModel)))
 		}),
 		design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.ai.keys"), Title: kit.Msg("web.settings.ai.keys"), Rows: func(t *rx.Track) []design.Row {
-			return []design.Row{p.keyRow(ctx, now(t))}
+			return p.keyRows(ctx, now(t))
 		}}),
 		design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.ai.shared"), Title: kit.Msg("web.settings.ai.shared"), Rows: func(t *rx.Track) []design.Row {
 			return sharedRows(ctx, now(t))
@@ -197,6 +197,36 @@ func modelOptions(now settings.Service) []kit.Option {
 	return out
 }
 
+// keyRows lists the key and, when this device can keep it, the choice to remember it across sessions.
+func (p *page) keyRows(ctx context.Context, now settings.Service) []design.Row {
+	rows := []design.Row{p.keyRow(ctx, now)}
+	if !hasKey(now) || now.Forgets {
+		return rows
+	}
+	detail := i18n.T(ctx, "web.settings.ai.key.remember.off")
+	if now.Remembered {
+		detail = i18n.T(ctx, "web.settings.ai.key.remember.on")
+	}
+	label := i18n.T(ctx, "web.settings.ai.key.remember")
+	rows = append(rows, design.Row{
+		ID:     "key-remember",
+		Title:  label,
+		Detail: detail,
+		Switch: &design.Switch{
+			On:    now.Remembered,
+			Label: label,
+			Set: func(on bool) {
+				done := kit.Msg("web.settings.ai.key.remember.forgotten")
+				if on {
+					done = kit.Msg("web.settings.ai.key.remember.kept")
+				}
+				p.act(done, func(ctx context.Context) error { return p.area.RememberKey(ctx, on) }, nil)
+			},
+		},
+	})
+	return rows
+}
+
 // keyRow never shows a key, only how it ends.
 func (p *page) keyRow(ctx context.Context, now settings.Service) design.Row {
 	row := design.Row{ID: keyDrawer, Title: i18n.T(ctx, "web.settings.ai.key"), Detail: i18n.T(ctx, "web.settings.ai.key.none")}
@@ -243,20 +273,27 @@ func (p *page) keyForm(ctx context.Context, now settings.Service, close func()) 
 			return []design.Sentence{design.Say("web.settings.ai.key.sends", design.Word("address", placeOf(ctx, draft.Address)))}, nil
 		}
 	}
-	before := []kit.Text{kit.Msg(text)}
+	gone := "web.settings.ai.key.gone"
 	if now.Forgets {
-		before = append(before, kit.Msg("web.settings.ai.key.forgets"))
+		gone = "web.settings.ai.key.forgets"
 	}
+	before := []kit.Text{kit.Msg(text), kit.Msg(gone)}
 	return ask(ctx, p, question[settings.KeyDraft]{
 		text: before, initial: settings.KeyDraft{Address: now.Address},
 		save: kit.Msg(save), done: kit.Msg(done), do: p.area.SetKey, says: says, close: close,
 		fields: func(model *validate.TypedForm[settings.KeyDraft]) []widgets.FormField[settings.KeyDraft] {
-			return []widgets.FormField[settings.KeyDraft]{
+			fields := []widgets.FormField[settings.KeyDraft]{
 				secretInput(model, "key", "web.settings.ai.key", "", "off",
 					func(d settings.KeyDraft) string { return d.Key }, func(d *settings.KeyDraft, v string) { d.Key = v }),
 				design.TextInput(model, widgets.Field{Name: "address", Label: kit.Msg("web.settings.ai.address"), Help: kit.Msg("web.settings.ai.address.help")},
 					func(d settings.KeyDraft) string { return d.Address }, func(d *settings.KeyDraft, v string) { d.Address = v }),
 			}
+			if !now.Forgets {
+				fields = append(fields, design.SwitchInput(model, widgets.Field{
+					Name: "remember", Label: kit.Msg("web.settings.ai.key.remember"), Help: kit.Msg("web.settings.ai.key.remember.help"),
+				}, func(d settings.KeyDraft) bool { return d.Remember }, func(d *settings.KeyDraft, v bool) { d.Remember = v }))
+			}
+			return fields
 		},
 	})
 }

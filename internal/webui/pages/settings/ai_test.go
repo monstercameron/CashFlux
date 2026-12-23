@@ -87,14 +87,65 @@ func (f forgetful) Service(ctx context.Context) (settings.Service, error) {
 	return now, err
 }
 
-// Whoever enters a key is told when it will be gone, and not told so when it is kept.
+// Whoever enters a key is told that it will be gone, and whether the rest goes with it.
 func TestKeyThatIsForgotten(t *testing.T) {
-	const says = "CashFlux forgets the key"
+	const all, key = "CashFlux forgets the key, the model and the limit", "CashFlux forgets the key when you close it"
 	s, _ := open(t, "/settings?view=ai&open=key", func(f *fake) { f.API = forgetful{f.API} })
-	s.WaitFor("when the key goes", has(s, says))
+	s.WaitFor("that all goes", has(s, all))
 	s, _ = open(t, "/settings?view=ai&open=key")
-	s.WaitFor("the form", has(s, "Address of another service"))
-	if has(s, says)() {
-		t.Error("the key is kept")
+	s.WaitFor("that the key goes", has(s, key))
+	if has(s, all)() {
+		t.Error("the model and the limit are kept")
+	}
+}
+
+// Remembering the key is off by default; turning it on remembers the key and
+// switching it off removes the saved key at once while keeping it for this session.
+func TestRememberKeyChoice(t *testing.T) {
+	const label = "Remember my key on this device"
+	off := func(f *fake) {
+		if err := f.API.RemoveKey(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Default (off): saving without flipping the switch leaves Remembered false.
+	s, api := open(t, "/settings?view=ai&open=key", off)
+	s.WaitFor("remember choice", has(s, label))
+	s.Fill("Key for the AI service", "sk-session-only-4321")
+	s.Press("button", "Save key")
+	s.WaitFor("session-only detail", has(s, "Only for this session. Nothing is saved on this device."))
+	if now, err := api.Service(t.Context()); err != nil || now.Remembered || now.KeyEnd != "4321" {
+		t.Fatalf("after default save: %+v, %v", now, err)
+	}
+
+	// Turning the switch on remembers the key; turning it off removes the saved key at once.
+	s.Press("switch", label)
+	s.WaitFor("remembered detail", has(s, "Kept on this device until you turn this off or remove the key."))
+	if now, err := api.Service(t.Context()); err != nil || !now.Remembered {
+		t.Fatalf("after switching on: %+v, %v", now, err)
+	}
+	s.Press("switch", label)
+	s.WaitFor("forgotten again", has(s, "Only for this session. Nothing is saved on this device."))
+	if now, err := api.Service(t.Context()); err != nil || now.Remembered || now.KeyEnd != "4321" {
+		t.Fatalf("after switching off: %+v, %v", now, err)
+	}
+
+	// Opting in directly inside the Add key form passes Remember=true.
+	s, api = open(t, "/settings?view=ai&open=key", off)
+	s.WaitFor("remember choice in form", has(s, label))
+	s.Fill("Key for the AI service", "sk-remembered-8765")
+	s.Press("switch", label)
+	s.Press("button", "Save key")
+	s.WaitFor("kept after form opt-in", has(s, "Kept on this device until you turn this off or remove the key."))
+	if now, err := api.Service(t.Context()); err != nil || !now.Remembered || now.KeyEnd != "8765" {
+		t.Fatalf("after form opt-in: %+v, %v", now, err)
+	}
+
+	// On a device that cannot keep keys, the choice is not offered.
+	s, _ = open(t, "/settings?view=ai&open=key", func(f *fake) { f.API = forgetful{f.API} })
+	s.WaitFor("forgets text", has(s, "CashFlux forgets the key, the model and the limit"))
+	if has(s, label)() {
+		t.Error("offered to remember the key on a device that forgets everything")
 	}
 }

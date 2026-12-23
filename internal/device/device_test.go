@@ -28,6 +28,8 @@ type drawer struct {
 	failsAt int
 	unread  error
 	during  func() // runs once, while something is written
+	// keyFails is why the kept key of the AI service cannot be handed out, until another one is written.
+	keyFails error
 }
 
 func (d *drawer) Get(name string) (string, error) {
@@ -35,6 +37,9 @@ func (d *drawer) Get(name string) (string, error) {
 		if d.failsAt--; d.failsAt == 0 {
 			return "", d.unread
 		}
+	}
+	if d.keyFails != nil && name == keyRecord {
+		return "", d.keyFails
 	}
 	return d.values[name], nil
 }
@@ -46,6 +51,9 @@ func (d *drawer) Set(values map[string]string) error {
 	if during := d.during; during != nil {
 		d.during = nil
 		during()
+	}
+	if _, there := values[keyRecord]; there {
+		d.keyFails = nil
 	}
 	for name, value := range values {
 		if d.values[name] = value; value == "" {
@@ -192,7 +200,7 @@ func (f *fixture) keepsSecrets(t *testing.T) {
 func TestNoFileHoldsASecret(t *testing.T) {
 	f := home(t)
 	ctx := t.Context()
-	ok(t, f.SetKey(ctx, settings.KeyDraft{Key: rightKey}))
+	ok(t, f.SetKey(ctx, settings.KeyDraft{Key: rightKey, Remember: true}))
 	ok(t, f.SetAIMode(ctx, settings.AIKey))
 	ok(t, f.AddBook(ctx, "boat", "Boat"))
 	if kept := must(t, f.StartSample); kept != nil {

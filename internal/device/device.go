@@ -43,8 +43,8 @@ var ErrNoRoom = errors.New("device: there is no room")
 // ErrBookChanged means the open household changed before a sync operation finished.
 var ErrBookChanged = errors.New("device: another household is open now")
 
-// Drawer keeps values on the device. A real one encrypts them, because they hold whole households and
-// the key of the AI service.
+// Drawer keeps values on the device. A real one encrypts them, because they hold whole households and,
+// when the person asked for that, the key of the AI service.
 type Drawer interface {
 	// Get returns "" for what is not there.
 	Get(name string) (string, error)
@@ -91,6 +91,11 @@ type Device struct {
 	reads  *incoming           // the last file that was read
 	handed map[string]bool     // backups that were made, and whether they are encrypted
 	sizes  map[string]contents // of the workspaces that are not open
+	// typed is what is known about the AI service while its key is only in this window. Nil means that the
+	// Drawer has everything there is.
+	typed *aiState
+	// typedSince is state.Since when typed was set.
+	typedSince time.Time
 	// webKeyLeft says whether something else than the open household holds webKey. Nil means that nobody
 	// has looked since a workspace or a copy was saved.
 	webKeyLeft *bool
@@ -179,6 +184,9 @@ type state struct {
 	AI        aiState             `json:"ai,omitzero"`
 	// Asked: the browser was asked to keep the data, or the person did not want that.
 	Asked bool `json:"lastingAsked,omitempty"`
+	// Since is when the first key was entered that stays in its window. Erase deletes it with everything
+	// else, so that such a key is gone from the other windows too.
+	Since time.Time `json:"since,omitzero"`
 }
 
 // load reads a value of the drawer into to. It leaves to alone without one.

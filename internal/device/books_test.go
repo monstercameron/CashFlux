@@ -109,7 +109,7 @@ func TestNothingHappensWhenSavingFails(t *testing.T) {
 	ok(t, f.OpenBook(t.Context(), "default"))
 	kept := must(t, f.StartSample)
 	must(t, with(f.GoBack, kept.ID))
-	ok(t, f.SetKey(t.Context(), settings.KeyDraft{Key: rightKey}))
+	ok(t, f.SetKey(t.Context(), settings.KeyDraft{Key: rightKey, Remember: true}))
 	file := must(t, with(f.Backup, ""))
 	in := f.read(t, file.Data, "")
 	before, told := fmt.Sprint(f.drawer.values), len(f.told.receipts)
@@ -125,6 +125,8 @@ func TestNothingHappensWhenSavingFails(t *testing.T) {
 		"erase":  func(ctx context.Context) error { return failed(f.Erase(ctx, "household")) },
 		"key":    func(ctx context.Context) error { return f.SetKey(ctx, settings.KeyDraft{Key: rightKey}) },
 		"on":     func(ctx context.Context) error { return f.SetAIMode(ctx, settings.AIKey) },
+		"forget": func(ctx context.Context) error { return f.RememberKey(ctx, false) },
+		"no key": func(ctx context.Context) error { return f.RemoveKey(ctx) },
 	}
 	broken := errors.New("broken")
 	for name, command := range commands {
@@ -167,6 +169,7 @@ func TestNothingIsTakenForEmpty(t *testing.T) {
 		"remove":      func(ctx context.Context, f *fixture, _, _, _ string) error { return failed(f.RemoveBook(ctx, "boat")) },
 		"remove copy": func(ctx context.Context, f *fixture, id, _, _ string) error { return f.RemoveCopy(ctx, id) },
 		"remove key":  func(ctx context.Context, f *fixture, _, _, _ string) error { return f.RemoveKey(ctx) },
+		"remember":    func(ctx context.Context, f *fixture, _, _, _ string) error { return f.RememberKey(ctx, false) },
 		"rename":      func(ctx context.Context, f *fixture, _, _, _ string) error { return f.RenameBook(ctx, "boat", "New") },
 		"safety":      func(ctx context.Context, f *fixture, _, _, _ string) error { return failed(f.Safety(ctx)) },
 		"sample":      func(ctx context.Context, f *fixture, _, _, _ string) error { return failed(f.StartSample(ctx)) },
@@ -175,7 +178,7 @@ func TestNothingIsTakenForEmpty(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, ctx := home(t), t.Context()
-			ok(t, f.SetKey(ctx, settings.KeyDraft{Key: rightKey}))
+			ok(t, f.SetKey(ctx, settings.KeyDraft{Key: rightKey, Remember: true}))
 			ok(t, f.SetAIMode(ctx, settings.AIKey))
 			ok(t, f.AddBook(ctx, "boat", "Boat"))
 			fill(t, f.app, "boat-loan")

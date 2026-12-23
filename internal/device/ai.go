@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/aiprovider"
-	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 )
 
@@ -30,16 +29,22 @@ type AIService interface {
 	Search(ctx context.Context, address, key, model, question string) (string, error)
 }
 
-// aiState is what the device keeps about the service. The key belongs to its address and is never
-// sent to another one.
+// aiState is what is known about the service. The key belongs to its address and is never sent to another
+// one. It is not saved with the rest: see keyRecord.
 type aiState struct {
 	Mode    settings.AIMode `json:"mode,omitempty"`
 	Address string          `json:"address,omitempty"`
-	Key     string          `json:"key,omitempty"`
-	Model   string          `json:"model,omitempty"`
-	Models  []string        `json:"models,omitempty"`
-	// Untested is a key that was saved while AI was off, so it was sent nowhere yet.
-	Untested bool `json:"untested,omitempty"`
+	Key     string          `json:"-"`
+	// Remember says that Key is kept on the device, and is not only in this window.
+	Remember bool `json:"-"`
+	// Unreadable says that a key is kept that does not open. Then Key is empty.
+	Unreadable bool     `json:"-"`
+	Model      string   `json:"model,omitempty"`
+	Models     []string `json:"models,omitempty"`
+	// Untested is a key that was saved while AI was off, so it was sent nowhere yet. What is saved is that
+	// the kept key was Tested, so that a key from somewhere else never counts as tested.
+	Untested bool `json:"-"`
+	Tested   bool `json:"tested,omitempty"`
 }
 
 // end returns the last characters of a key. A short key shows none, because they would be most of it.
@@ -57,7 +62,7 @@ func (d *Device) Service(ctx context.Context) (settings.Service, error) {
 	if err != nil {
 		return settings.Service{}, err
 	}
-	now, err := ask(d, d.state)
+	now, err := ask(d, d.ai)
 	if err != nil {
 		return settings.Service{}, err
 	}
@@ -66,8 +71,8 @@ func (d *Device) Service(ctx context.Context) (settings.Service, error) {
 		return settings.Service{}, err
 	}
 	out := settings.Service{
-		Mode: possible(now.AI.Mode, sync), CanReach: d.options.AI != nil, ServerReady: ready(sync.State), KeyEnd: end(now.AI.Key), Untested: now.AI.Untested, Forgets: d.forgets(), Address: now.AI.Address,
-		Model: now.AI.Model, Models: slices.Clone(now.AI.Models), OldWebKey: old,
+		Mode: possible(now.Mode, sync), CanReach: d.options.AI != nil, ServerReady: ready(sync.State), KeyEnd: end(now.Key), Remembered: now.Remember, Untested: now.Untested, Forgets: d.forgets(), Address: now.Address,
+		Model: now.Model, Models: slices.Clone(now.Models), OldWebKey: old,
 	}
 	return out, nil
 }
@@ -90,19 +95,19 @@ type Access struct {
 
 // Access returns how the AI service is reached now.
 func (d *Device) Access(ctx context.Context) (Access, error) {
-	now, err := ask(d, d.state)
+	now, err := ask(d, d.ai)
 	if err != nil {
 		return Access{}, err
 	}
-	if now.AI.Mode != settings.AIKey {
+	if now.Mode != settings.AIKey {
 		sync, err := d.syncStatus(ctx)
-		return Access{Mode: possible(now.AI.Mode, sync)}, err
+		return Access{Mode: possible(now.Mode, sync)}, err
 	}
-	address, err := aiprovider.Address(now.AI.Address)
+	address, err := aiprovider.Address(now.Address)
 	if err != nil {
 		return Access{}, invalid("", settings.ProblemUnreachable)
 	}
-	return Access{Mode: settings.AIKey, Address: address, Key: now.AI.Key, Model: now.AI.Model}, nil
+	return Access{Mode: settings.AIKey, Address: address, Key: now.Key, Model: now.Model}, nil
 }
 
 // ready reports whether a server can be asked.
@@ -116,11 +121,11 @@ func (d *Device) SetAIMode(ctx context.Context, mode settings.AIMode) error {
 	if err != nil {
 		return err
 	}
-	now, err := ask(d, d.state)
+	now, err := ask(d, d.ai)
 	if err != nil {
 		return err
 	}
-	ai := now.AI
+	ai := now
 	switch {
 	case mode == settings.AIKey && ai.Key == "":
 		return invalid("mode", settings.ProblemNoKey)
@@ -135,9 +140,9 @@ func (d *Device) SetAIMode(ctx context.Context, mode settings.AIMode) error {
 	}
 	return d.do(ctx, "setAIMode", func() error {
 		if mode != settings.AIKey {
-			return d.setState(func(s *state) { s.AI.Mode = mode })
+			return d.setAI(func(s *aiState) { s.Mode = mode })
 		}
-		return d.changeAI(now.AI, func(s *aiState) { *s = ai; s.Mode = mode })
+		return d.changeAI(now, func(s *aiState) { *s = ai; s.Mode = mode })
 	})
 }
 
@@ -158,13 +163,13 @@ func (d *Device) SetKey(ctx context.Context, draft settings.KeyDraft) error {
 	if err != nil {
 		return err
 	}
-	now, err := ask(d, d.state)
+	now, err := ask(d, d.ai)
 	if err != nil {
 		return err
 	}
-	ai := aiState{Mode: possible(now.AI.Mode, sync), Address: strings.TrimSpace(draft.Address), Key: key, Untested: true}
-	if aiprovider.SameService(address, serviceOf(now.AI)) {
-		ai.Model = now.AI.Model
+	ai := aiState{Mode: possible(now.Mode, sync), Address: strings.TrimSpace(draft.Address), Key: key, Remember: draft.Remember, Untested: true}
+	if aiprovider.SameService(address, serviceOf(now)) {
+		ai.Model = now.Model
 	}
 	if ai.Mode != settings.AIOff {
 		ai.Mode = settings.AIKey
@@ -173,21 +178,8 @@ func (d *Device) SetKey(ctx context.Context, draft settings.KeyDraft) error {
 		}
 	}
 	return d.do(ctx, "setKey", func() error {
-		return d.changeAI(now.AI, func(s *aiState) { *s = ai })
+		return d.changeAI(now, func(s *aiState) { *s = ai })
 	})
-}
-
-// changeAI saves a change to what was read before a request. When somebody changed it in the meantime,
-// such as turned AI off, that stays and it fails with kernel.ErrConflict.
-func (d *Device) changeAI(before aiState, change func(*aiState)) error {
-	now, err := d.state()
-	if err != nil {
-		return err
-	}
-	if encode(now.AI) != encode(before) {
-		return kernel.ErrConflict
-	}
-	return d.setState(func(s *state) { change(&s.AI) })
 }
 
 // tested asks the service about its key and returns it with the models there are.
@@ -245,28 +237,32 @@ func reason(field string, err error) error {
 // RemoveKey is that of settings.AIDevice.
 func (d *Device) RemoveKey(ctx context.Context) error {
 	return d.do(ctx, "removeKey", func() error {
-		return d.setState(func(s *state) {
-			s.AI.Key, s.AI.Models, s.AI.Untested = "", nil, false
-			if s.AI.Mode == settings.AIKey {
-				s.AI.Mode = settings.AIOff
-			}
-		})
+		now, err := d.state()
+		if err != nil {
+			return err
+		}
+		ai := now.AI
+		if typed := d.inWindow(now); typed != nil {
+			ai = *typed
+		}
+		return d.keepAI(ai.withoutKey())
 	})
 }
 
 // SetModel is that of settings.AIDevice.
 func (d *Device) SetModel(ctx context.Context, model string) error {
 	return d.do(ctx, "setModel", func() error {
-		now, err := d.state()
+		now, err := d.ai()
 		if err != nil {
 			return err
 		}
 		model = strings.TrimSpace(model)
-		own := now.AI.Address != ""
-		if model == "" || !own && !slices.Contains(now.AI.Models, model) {
+		own := now.Address != ""
+		if model == "" || !own && !slices.Contains(now.Models, model) {
 			return invalid("model", settings.ProblemChoice)
 		}
-		return d.setState(func(s *state) { s.AI.Model = model })
+		now.Model = model
+		return d.keepAI(now)
 	})
 }
 

@@ -50,7 +50,7 @@ func (d *Device) erase() error {
 	}
 	gone := map[string]string{
 		booksKey: "", copiesKey: "", stateKey: "", datasetKey: "",
-		activeIdentityKey: "", memberPINsKey: "",
+		activeIdentityKey: "", memberPINsKey: "", keyRecord: "",
 	}
 	for _, book := range books.Workspaces {
 		gone[bookPrefix+book.ID] = ""
@@ -62,6 +62,7 @@ func (d *Device) erase() error {
 		return err
 	}
 	clear(d.handed)
+	d.typed = nil
 	if err := d.app.Store().Load(store.EmptyDataset()); err != nil {
 		return fmt.Errorf("empty the household: %w", err)
 	}
