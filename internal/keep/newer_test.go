@@ -83,6 +83,10 @@ var commands = map[string]func(context.Context, *device.Device, things) error{
 		_, err := d.GoBack(ctx, on.copy)
 		return err
 	},
+	"KeepCopy": func(ctx context.Context, d *device.Device, _ things) error {
+		_, err := d.KeepCopy(ctx, settings.CopyDebts)
+		return err
+	},
 	"RemoveCopy":  func(ctx context.Context, d *device.Device, on things) error { return d.RemoveCopy(ctx, on.copy) },
 	"StartSample": func(ctx context.Context, d *device.Device, _ things) error { _, err := d.StartSample(ctx); return err },
 	"SetAIMode":   func(ctx context.Context, d *device.Device, _ things) error { return d.SetAIMode(ctx, settings.AIKey) },

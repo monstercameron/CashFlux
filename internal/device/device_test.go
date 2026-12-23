@@ -27,6 +27,7 @@ type drawer struct {
 	// failsAt is the read that fails with unread, counted down to zero. Below zero none does.
 	failsAt int
 	unread  error
+	during  func() // runs once, while something is written
 }
 
 func (d *drawer) Get(name string) (string, error) {
@@ -41,6 +42,10 @@ func (d *drawer) Get(name string) (string, error) {
 func (d *drawer) Set(values map[string]string) error {
 	if d.fails != nil {
 		return d.fails
+	}
+	if during := d.during; during != nil {
+		d.during = nil
+		during()
 	}
 	for name, value := range values {
 		if d.values[name] = value; value == "" {

@@ -79,7 +79,12 @@ var fileCopy = i18n.Catalog{
 		"web.settings.copy.back":     {One: "Before going back to an older copy", Other: "Before going back to an older copy"},
 		"web.settings.copy.removed":  {One: "A workspace that was removed", Other: "A workspace that was removed"},
 		"web.settings.copy.conflict": {One: "This device, before a sync conflict was settled", Other: "This device, before a sync conflict was settled"},
-		"web.settings.copy.server":   {One: "The server, before a sync conflict was settled", Other: "The server, before a sync conflict was settled"},
+		"web.settings.copy.debts":    {One: "Before debts were corrected", Other: "Before debts were corrected"},
+		"web.settings.copy.late-debt-entries": {
+			One:   "Before entries from another device were corrected",
+			Other: "Before entries from another device were corrected",
+		},
+		"web.settings.copy.server": {One: "The server, before a sync conflict was settled", Other: "The server, before a sync conflict was settled"},
 
 		"web.settings.check.count":       {One: "{count} thing to look at", Other: "{count} things to look at"},
 		"web.settings.check.noAccount":   {One: "{count} transaction of an account that is gone", Other: "{count} transactions of an account that is gone"},

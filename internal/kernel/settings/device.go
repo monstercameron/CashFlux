@@ -132,6 +132,10 @@ const (
 	CopyRemoved  CopyWhy = "removed"  // the workspace was removed
 	CopyConflict CopyWhy = "conflict" // this device's side of a sync conflict
 	CopyServer   CopyWhy = "server"   // the server's side
+	// CopyDebts was made before debts got the sign every other account has, and CopyLateDebts before
+	// entries that came later from another device got it.
+	CopyDebts     CopyWhy = "debts"
+	CopyLateDebts CopyWhy = "late-debt-entries"
 )
 
 // File is one to hand to the browser.

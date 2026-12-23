@@ -50,7 +50,13 @@ func (e entry) shown(books workspace.Registry) settings.Copy {
 	if book, ok := books.Get(cmp.Or(e.BookID, books.ActiveID)); ok {
 		name = book.Name
 	}
-	return settings.Copy{ID: e.ID, Workspace: name, At: e.At, Why: cmp.Or(e.Why, settings.CopyBulk), Count: e.Count}
+	why := e.Why
+	if repair := settings.CopyWhy(e.Repair); why == "" { // an earlier version made it
+		if _, ok := originals[repair]; ok {
+			why = repair
+		}
+	}
+	return settings.Copy{ID: e.ID, Workspace: name, At: e.At, Why: cmp.Or(why, settings.CopyBulk), Count: e.Count}
 }
 
 // keeping collects the copies of one command.
@@ -60,6 +66,8 @@ type keeping struct {
 	all  []entry
 	raw  map[string]string
 	main string // the copy of the open workspace
+	// replaces says which earlier copies the new ones take the place of. Nil means none.
+	replaces func(entry) (bool, error)
 }
 
 // add keeps a workspace. One with nothing in it is left out.
@@ -93,6 +101,21 @@ func (k *keeping) into(values map[string]string) error {
 	all, err := k.d.copies()
 	if err != nil {
 		return err
+	}
+	if k.replaces != nil {
+		var stay []entry
+		for _, old := range all {
+			gone, err := k.replaces(old)
+			if err != nil {
+				return err
+			}
+			if gone {
+				values[copyPrefix+old.ID] = ""
+			} else {
+				stay = append(stay, old)
+			}
+		}
+		all = stay
 	}
 	index := make([]checkpoint.Checkpoint, len(all))
 	for i, each := range all {
