@@ -97,6 +97,24 @@ an emergency/bootstrap credential, not the normal browser login. Existing
 `CASHFLUX_SERVER_ADMIN_USER_IDS` entries remain compatible, but role-based `owner` accounts are the
 preferred configuration.
 
+If a server has no active `owner` (for example, its only owner account was suspended before an
+upgrade, and the server runs with `CASHFLUX_SERVER_ADMIN_USER_IDS` and no static token), recover
+access with a temporary break-glass token:
+
+1. Generate a one-time token and its hash:
+
+   ```sh
+   docker compose -f docker-compose.selfhost.yml run --rm cashflux-server rotate-token
+   ```
+
+2. Add the printed `CASHFLUX_SERVER_TOKEN_SHA256` to `deploy/cashflux-server.env` and restart the
+   server (`docker compose -f docker-compose.selfhost.yml up -d`).
+3. Open `https://<domain>/console/`, choose **Use a break-glass token**, paste the printed
+   `CASHFLUX_SERVER_TOKEN`, and reinstate the suspended owner (or promote an active account to
+   `owner`).
+4. Sign out of the break-glass session, remove `CASHFLUX_SERVER_TOKEN_SHA256` from
+   `deploy/cashflux-server.env` if the server does not keep a static token, and restart the server.
+
 ## Hosted Client Login
 
 Open `https://<domain>/` directly. The full server marks the HTML as a hosted CashFlux application;
