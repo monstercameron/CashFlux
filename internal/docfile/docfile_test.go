@@ -126,3 +126,35 @@ func TestCheckRefusesFilesThatCannotBeStored(t *testing.T) {
 		}
 	}
 }
+
+func TestDownloadMIMERefusesActiveTypes(t *testing.T) {
+	png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+	for _, tc := range []struct {
+		name string
+		mime string
+		data []byte
+		want string
+	}{
+		{"svg", "image/svg+xml", []byte("<svg/>"), "application/octet-stream"},
+		{"html", "text/html", []byte("<html></html>"), "application/octet-stream"},
+		{"html-params", "TEXT/HTML; charset=utf-8", []byte("<!doctype html>"), "application/octet-stream"},
+		{"xhtml", "application/xhtml+xml", []byte("<html/>"), "application/octet-stream"},
+		{"xml", "text/xml", []byte("<?xml version=\"1.0\"?><a/>"), "application/octet-stream"},
+		{"app-xml", "application/xml", []byte("<a/>"), "application/octet-stream"},
+		{"js", "text/javascript", []byte("alert(1)"), "application/octet-stream"},
+		{"disguised-png", "image/png", []byte("<html>not png</html>"), "application/octet-stream"},
+		{"disguised-txt", "text/plain", []byte("<script>alert(1)</script>"), "application/octet-stream"},
+		{"empty", "", []byte("plain"), "application/octet-stream"},
+		{"valid-png", "image/png", png, "image/png"},
+		{"valid-pdf", "application/pdf", []byte("%PDF-1.7\n"), "application/pdf"},
+		{"valid-csv", "text/csv", []byte("date,amount\n2026-01-01,10\n"), "text/csv"},
+		{"valid-json", "application/json", []byte(`{"ok":true}`), "application/json"},
+		{"valid-md", "text/markdown;charset=utf-8", []byte("# Summary\nAll good."), "text/markdown"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := docfile.DownloadMIME(tc.mime, tc.data); got != tc.want {
+				t.Errorf("DownloadMIME(%q) = %q, want %q", tc.mime, got, tc.want)
+			}
+		})
+	}
+}

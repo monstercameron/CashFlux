@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/docfile"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -174,7 +175,7 @@ func openAccountDocument(artifactID string) {
 // showDocumentBytes hands a stored document to the browser: a new tab for an
 // allowlisted type, otherwise a download under the original name. Where no new tab opens it is a download too.
 func showDocumentBytes(art domain.Artifact, data []byte) {
-	mime := strings.ToLower(strings.TrimSpace(art.MIME))
+	mime := docfile.DownloadMIME(art.MIME, data)
 	inline := inlineMIME[mime]
 	if !inline {
 		mime = "application/octet-stream"

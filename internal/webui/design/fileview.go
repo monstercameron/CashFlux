@@ -4,7 +4,6 @@ package design
 
 import (
 	"context"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/css"
@@ -16,6 +15,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/docfile"
 	"github.com/monstercameron/CashFlux/internal/stopgap"
 )
 
@@ -95,14 +95,10 @@ func FileView(ctx context.Context, o FileViewOpts) h.Node {
 	})
 }
 
-// DownloadFile hands a file to the browser, which puts it where downloads go. A drawing goes without its
-// type, so that a browser which opens files instead of saving them does not run what is in it.
+// DownloadFile hands a file to the browser, which puts it where downloads go. Active or unknown types
+// go as application/octet-stream so a browser that opens files instead of saving them cannot run scripts.
 func DownloadFile(ctx context.Context, file PickedFile) error {
-	mime := file.MIME
-	if strings.HasPrefix(mime, "image/svg") {
-		mime = "application/octet-stream"
-	}
-	return device.DownloadBlob(ctx, file.Name, mime, file.Data)
+	return device.DownloadBlob(ctx, file.Name, docfile.DownloadMIME(file.MIME, file.Data), file.Data)
 }
 
 // Print opens the browser's print window, once everything that changed is on the page, and returns

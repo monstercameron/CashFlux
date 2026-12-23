@@ -128,6 +128,47 @@ var refusedExtensions = map[string]bool{
 	".xml": true, ".xsl": true, ".xslt": true, ".js": true, ".mjs": true, ".hta": true,
 }
 
+// safeDownloadTypes are the non-executable media types that a browser download may keep.
+// Everything else (including SVG, HTML, XHTML, XML, JavaScript, and bytes that look like markup)
+// becomes application/octet-stream so opening a blob URL never runs scripts in the app origin.
+var safeDownloadTypes = map[string]bool{
+	"application/json":         true,
+	"application/octet-stream": true,
+	"application/pdf":          true,
+	"application/vnd.sqlite3":  true,
+	"image/avif":               true,
+	"image/bmp":                true,
+	"image/gif":                true,
+	"image/heic":               true,
+	"image/heif":               true,
+	"image/jpeg":               true,
+	"image/png":                true,
+	"image/tiff":               true,
+	"image/webp":               true,
+	"text/csv":                 true,
+	"text/markdown":            true,
+	"text/plain":               true,
+}
+
+// DownloadMIME returns a safe Content-Type for a browser download or inline preview blob.
+// Any non-allowlisted or script-capable media type, markup content, or image that fails
+// raster magic-byte inspection is forced to application/octet-stream.
+func DownloadMIME(declared string, data []byte) string {
+	mediaType, _, err := mime.ParseMediaType(strings.TrimSpace(declared))
+	if err != nil {
+		return "application/octet-stream"
+	}
+	mediaType = strings.ToLower(mediaType)
+	top, sub, _ := strings.Cut(mediaType, "/")
+	if scriptCapableSubtype(sub) || !safeDownloadTypes[mediaType] || markup(data) {
+		return "application/octet-stream"
+	}
+	if top == "image" && !looksLikeRaster(data) {
+		return "application/octet-stream"
+	}
+	return mediaType
+}
+
 // imageSubtypes are the raster image subtypes filed as images.
 var imageSubtypes = map[string]bool{
 	"png": true, "jpeg": true, "jpg": true, "gif": true, "webp": true, "heic": true,

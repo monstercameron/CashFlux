@@ -2127,7 +2127,7 @@ func exportEmergencyPack(notify func(string, bool)) {
 	}
 	build := func(vaultHasEntries bool) {
 		pack := app.BuildEmergencyPack(ownerName, "", nil, vaultHasEntries, time.Now())
-		downloadBytes("cashflux-emergency-pack.html", "text/html", []byte(emergencypack.RenderHTML(pack)))
+		downloadGeneratedHTML("cashflux-emergency-pack.html", []byte(emergencypack.RenderHTML(pack)))
 		notify(uistate.T("settings.emergencyPackDone"), false)
 	}
 	if !credVaultAvailable() {
