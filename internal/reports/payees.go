@@ -37,10 +37,11 @@ type PayeeSummary struct {
 // blank; payees are not case-folded (each distinct spelling is a separate
 // entry). Transactions with no resolvable name are skipped. Transfers and
 // income are excluded; amounts are converted to the Rates base currency.
+// What is entered for a day after asOf has not been spent and does not count.
 // limit <= 0 returns every payee; otherwise at most the top limit.
 // Unrepresentable converted magnitudes or group totals return an error and no rows.
 func TopPayeesTrailing(txns []domain.Transaction, days int, asOf time.Time, rates currency.Rates, limit int) ([]PayeeSummary, error) {
-	cutoff := asOf.AddDate(0, 0, -days)
+	cutoff, tomorrow := asOf.AddDate(0, 0, -days), dateutil.CalendarDayUTC(asOf).AddDate(0, 0, 1)
 	type agg struct {
 		name  string
 		amt   int64
@@ -48,7 +49,7 @@ func TopPayeesTrailing(txns []domain.Transaction, days int, asOf time.Time, rate
 	}
 	groups := map[string]*agg{}
 	for _, t := range txns {
-		if !t.IsExpense() || !t.CountsInReports() || t.Date.Before(cutoff) {
+		if !t.IsExpense() || !t.CountsInReports() || t.Date.Before(cutoff) || !t.Date.Before(tomorrow) {
 			continue
 		}
 		name := strings.TrimSpace(t.Payee)

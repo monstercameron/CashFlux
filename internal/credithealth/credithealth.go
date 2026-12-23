@@ -23,6 +23,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 )
@@ -593,8 +594,11 @@ func computeAge(cards []domain.Account, rows []domain.Transaction, now time.Time
 			oldest[id] = at
 		}
 	}
+	today := dateutil.CalendarDayUTC(now)
 	for _, row := range rows {
-		note(row.AccountID, row.Date)
+		if !dateutil.CalendarDayUTC(row.Date).After(today) { // what is entered for later makes no card older
+			note(row.AccountID, row.Date)
+		}
 	}
 	totalMonths, count := 0, 0
 	for _, a := range cards {

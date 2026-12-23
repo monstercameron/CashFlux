@@ -15,7 +15,6 @@ package engineenv
 import (
 	"github.com/monstercameron/CashFlux/internal/credithealth"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -35,7 +34,7 @@ func init() { Names = append(Names, CreditVarNames...) }
 // the pure port of the /credit screen's assembly: per-card running balances
 // plus the transaction history for the on-time proxy.
 func CreditInputs(d Data) credithealth.Inputs {
-	bals, _ := ledger.Balances(d.Accounts, d.Transactions)
+	bals, _ := d.balances()
 	return creditInputs(d, bals)
 }
 

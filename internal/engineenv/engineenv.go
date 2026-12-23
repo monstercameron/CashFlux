@@ -132,6 +132,31 @@ func (d Data) budgetLedger() budgeting.NettedLedger {
 	return budgeting.NewNettedLedger(d.Transactions)
 }
 
+// balances returns what each account holds at the end of today.
+func (d Data) balances() (map[string]money.Money, error) {
+	if d.Now.IsZero() {
+		return ledger.Balances(d.Accounts, d.Transactions)
+	}
+	return ledger.BalancesThrough(d.Accounts, d.Transactions, d.Now)
+}
+
+// countedTo returns where a period from start to end stops counting: at its end, and never after today.
+// What is entered for a later day is listed and has not happened yet.
+func (d Data) countedTo(start, end time.Time) time.Time {
+	if d.Now.IsZero() {
+		return end
+	}
+	tomorrow := dateutil.CalendarDayUTC(d.Now).AddDate(0, 0, 1)
+	switch {
+	case !end.After(tomorrow):
+		return end
+	case tomorrow.Before(start):
+		return start
+	default:
+		return tomorrow
+	}
+}
+
 // BillsSmartData is the smart-schedule input the wasm layer feeds in. Empty
 // Paydays means "pay cycle not configured" — the variables still exist but the
 // smart figures equal the raw ones.
@@ -468,13 +493,7 @@ func recordAtoms(d Data) map[string]float64 {
 	// transactions — the shared input for the net-worth, liquid, revolving,
 	// per-account, per-debt, pool, health, and credit variables below, each of
 	// which used to re-scan the full ledger per account.
-	var bals map[string]money.Money
-	var balancesErr error
-	if !d.Now.IsZero() {
-		bals, balancesErr = ledger.BalancesThrough(d.Accounts, d.Transactions, d.Now)
-	} else {
-		bals, balancesErr = ledger.Balances(d.Accounts, d.Transactions)
-	}
+	bals, balancesErr := d.balances()
 	if balancesErr != nil {
 		slog.Warn("engineenv: one or more account balances are unavailable", "err", balancesErr)
 	}
@@ -497,7 +516,8 @@ func recordAtoms(d Data) map[string]float64 {
 	if start.IsZero() || end.IsZero() {
 		start, end = dateutil.MonthRange(d.Now)
 	}
-	income, expense, periodTotalsErr := ledger.PeriodTotals(d.Transactions, start, end, d.Rates)
+	counted := d.countedTo(start, end)
+	income, expense, periodTotalsErr := ledger.PeriodTotals(d.Transactions, start, counted, d.Rates)
 	if periodTotalsErr != nil {
 		slog.Warn("engineenv: period income and expense are unavailable", "err", periodTotalsErr)
 	}
@@ -505,7 +525,7 @@ func recordAtoms(d Data) map[string]float64 {
 	// Period transaction counts (by sign), for "N deposits / N transactions" labels.
 	incCount, expCount := 0, 0
 	for _, t := range d.Transactions {
-		if !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
+		if !t.CountsInReports() || !dateutil.InRange(t.Date, start, counted) {
 			continue
 		}
 		switch {
@@ -700,12 +720,12 @@ func recordAtoms(d Data) map[string]float64 {
 	if minPaymentsErr != nil {
 		delete(out, "min_payments_total")
 	}
-	addCustomFieldVars(out, d, start, end)
+	addCustomFieldVars(out, d, start, counted)
 	// Today is a day where the person is, and a period ends at midnight UTC: count days on the
 	// calendar and not hours, or an evening west of Greenwich loses one.
 	out["days_left"] = float64(max(dateutil.DaysBetween(d.Now, end), 0))
 	addAccountVars(out, d, major, checkedRates, bals, clearedBals)
-	addAccountFlowVars(out, d, major, checkedRates, start, end)
+	addAccountFlowVars(out, d, major, checkedRates, start, counted)
 	addGoalVars(out, d, major, checkedRates)
 	addDebtVars(out, d, major, checkedRates, bals)
 	addPoolVars(out, d, major, checkedRates, bals)

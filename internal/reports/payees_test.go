@@ -87,6 +87,17 @@ func TestTopPayeesTrailing(t *testing.T) {
 			},
 		},
 		{
+			name: "what is entered for later does not count",
+			txns: []domain.Transaction{
+				payeeWithFields("Shop", "", 20, dt(2026, time.July, 1)),
+				payeeWithFields("Shop", "", 700, dt(2026, time.July, 2)),
+				payeeWithFields("Holiday", "", 900, dt(2026, time.August, 20)),
+			},
+			days:  90,
+			limit: 10,
+			want:  []PayeeSummary{{Name: "Shop", Amount: 2000, Count: 1}},
+		},
+		{
 			name: "limit respected",
 			txns: []domain.Transaction{
 				payeeWithFields("A", "", 30, dt(2026, time.June, 2)),

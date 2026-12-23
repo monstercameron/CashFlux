@@ -56,6 +56,7 @@ func addReportsVars(out map[string]float64, d Data, major func(int64) float64, l
 		start, end = dateutil.MonthRange(d.Now)
 	}
 	ps, pe := start.Add(-end.Sub(start)), start
+	end = d.countedTo(start, end)
 
 	paid := d.budgetLedger() // each refund counts where its purchase was made
 	cur, curErr := reports.IncomeVsExpense(paid, start, end, d.Rates)
