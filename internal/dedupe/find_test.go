@@ -212,6 +212,10 @@ func TestFindABillThatTheBankBookedLater(t *testing.T) {
 		return domain.Recurring{ID: id, Cadence: cadence, NextDue: next}
 	}
 	monthly := item("net", domain.CadenceMonthly, day(2028, time.January, 9))
+	moved := func(r domain.Recurring, from, to time.Time) []domain.Recurring {
+		r.Moves = []domain.DueMove{{From: from, To: to}}
+		return []domain.Recurring{r}
+	}
 	pays := func(id string, due time.Time) domain.TxnLink { return domain.BillLink("net", due, id, due) }
 	for _, tt := range []struct {
 		name  string
@@ -233,6 +237,10 @@ func TestFindABillThatTheBankBookedLater(t *testing.T) {
 		{"every week, nearer to the next", "Fiberline", 13, []domain.Recurring{item("net", domain.CadenceWeekly, june(16))}, []domain.TxnLink{pays("b", june(9))}, "billDays b f"},
 		{"every day", "Fiberline", 10, []domain.Recurring{item("net", domain.CadenceDaily, june(16))}, []domain.TxnLink{pays("b", june(9))}, "billDays b f"},
 		{"another rhythm then", "Fiberline", 10, []domain.Recurring{monthly}, []domain.TxnLink{pays("b", june(9)), pays("elsewhere", june(12))}, "billDays b f"},
+		{"the next one was moved away", "Fiberline", 13, moved(item("net", domain.CadenceWeekly, june(16)), june(16), june(25)), []domain.TxnLink{pays("b", june(9))}, "likely billDays b f"},
+		{"the next one was moved here", "Fiberline", 10, moved(monthly, day(2026, time.July, 9), june(12)), []domain.TxnLink{pays("b", june(9))}, "billDays b f"},
+		{"its own day was moved", "Fiberline", 10, moved(monthly, june(9), june(10)), []domain.TxnLink{pays("b", june(9))}, "likely billDays b f"},
+		{"another one was paid and had been moved away", "Fiberline", 10, moved(monthly, june(12), june(28)), []domain.TxnLink{pays("b", june(9)), pays("elsewhere", june(12))}, "likely billDays b f"},
 	} {
 		rows := []domain.Transaction{entry("b", "Fiberline", 9, recurring, ""), entry("f", tt.payee, tt.day, imported, "june")}
 		if got := told(find(t, Books{Transactions: rows, Links: tt.links, Recurring: tt.items})); !slices.Equal(got, []string{tt.want}) {

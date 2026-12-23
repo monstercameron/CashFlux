@@ -101,15 +101,16 @@ func came(entries []Entry) (Reason, bool) {
 	return Unknown, false
 }
 
-// paid is the due date of a bill that a transaction paid.
+// paid is the due date of a bill that a transaction paid. A payment that somebody moved to another day
+// keeps the due date it had before.
 type paid struct {
 	item string
 	due  time.Time
 }
 
 // ofOneBill reports whether an entry that a bill added and one of a file on another day are probably one
-// payment: the first paid a due date, the second has the same name and paid none, and no other due date
-// of that bill is within Near days of it.
+// payment: the first paid a due date, the second has the same name and paid none, and no other payment
+// of that bill is due within Near days of it.
 func (f *finder) ofOneBill(pair []int) bool {
 	bill, file := pair[0], pair[1]
 	if !byBill(f.entries[bill].From) {
@@ -122,14 +123,15 @@ func (f *finder) ofOneBill(pair []int) bool {
 	}
 	day := dayOf(f.entries[file].From)
 	first, last := day.AddDate(0, 0, -Near), day.AddDate(0, 0, Near)
-	for _, other := range item.DueDates(first, last.AddDate(0, 0, 1).Add(-time.Nanosecond)) {
-		if !dateutil.CalendarDayUTC(other).Equal(due.due) {
+	for _, other := range item.Payments(first, last.AddDate(0, 0, 1).Add(-time.Nanosecond)) {
+		if !dateutil.CalendarDayUTC(other.Scheduled).Equal(due.due) {
 			return false
 		}
 	}
 	// The rhythm may have been another one then, but what was paid is known.
 	for _, other := range f.bills {
-		if other.item == due.item && !other.due.Equal(due.due) && !other.due.Before(first) && !other.due.After(last) {
+		on := item.DayOf(other.due)
+		if other.item == due.item && !other.due.Equal(due.due) && !on.Before(first) && !on.After(last) {
 			return false
 		}
 	}
