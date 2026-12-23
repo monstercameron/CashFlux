@@ -59,6 +59,29 @@ func TestWhatIsSetAsideInTheSum(t *testing.T) {
 	s.WaitFor("the bills need it", has(s, "Your bills until Mar 31 need $38 of the money you set aside for goals."))
 }
 
+// Growth is an estimate, so the sum says when goals count on it, and what they would ask for without.
+func TestGoalsThatCountOnGrowth(t *testing.T) {
+	h := household(t)
+	s := h.open(t, "/")
+	s.WaitFor("the sum", has(s, "How this adds up"))
+	if strings.Contains(s.Text(), "counts on growth") {
+		t.Errorf("nothing grows, and the page speaks of it:\n%s", s.Text())
+	}
+	house := trip(8000000)
+	house.ID, house.CurrentAmount, house.TargetDate, house.ExpectedReturnBips = "house", usd(750000), on(3, 1).AddDate(3, 0, 0), 500
+	kerneltest.Seed(t, h.Fixture, kernel.Goals, house)
+	answer, err := h.api.Page(t.Context(), dashboard.View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	flat := answer.Spendable.GoalsFlat
+	if flat == nil {
+		t.Fatal("the kernel names no amount without growth")
+	}
+	s = h.open(t, "/")
+	s.WaitFor("the estimate", has(s, "Some of it counts on growth. Without growth it would be "+design.FullAmount(*flat)+"."))
+}
+
 // Whatever the kernel takes off is on the page, also what it learns to take off later. Otherwise the
 // sum would not add up.
 func TestEveryPartOfTheSumIsShown(t *testing.T) {

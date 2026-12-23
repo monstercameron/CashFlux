@@ -215,7 +215,11 @@ func sumRows(ctx context.Context, s sheet) []design.Row {
 		kernel.Total
 	}{{"aside", "/goals", m.Aside}, {"goals", "/goals", m.Goals}, {"moves", "/allocate", m.Planned}, {"keep", "/recurring?open=keep", kernel.Total{Amount: m.Keep}}} {
 		if !part.Amount.IsZero() || len(part.Missing) > 0 {
-			rows = append(rows, design.Row{ID: part.id, Title: i18n.T(ctx, "web.dashboard.sum."+part.id), Total: less(part.Total), Href: s.address(part.href, "")})
+			row := design.Row{ID: part.id, Title: i18n.T(ctx, "web.dashboard.sum."+part.id), Total: less(part.Total), Href: s.address(part.href, "")}
+			if part.id == "goals" && m.GoalsFlat != nil {
+				row.Detail = i18n.T(ctx, "web.dashboard.sum.growth", i18n.Str("amount", design.FullAmount(*m.GoalsFlat)))
+			}
+			rows = append(rows, row)
 		}
 	}
 	return rows

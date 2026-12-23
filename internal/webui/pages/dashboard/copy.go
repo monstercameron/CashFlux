@@ -68,6 +68,7 @@ var pageMessages = map[string]string{
 	"web.dashboard.sum.cash":   "In your accounts",
 	"web.dashboard.sum.aside":  "Set aside for goals",
 	"web.dashboard.sum.goals":  "Still to set aside this month",
+	"web.dashboard.sum.growth": "Some of it counts on growth. Without growth it would be {amount}.",
 	"web.dashboard.sum.moves":  "Still to transfer",
 	"web.dashboard.sum.loose":  "{amount} for goals has no account yet, so it isn’t taken off.",
 	"web.dashboard.sum.link":   "{amount} for goals has no account yet, so it isn’t taken off. {choose}.",
