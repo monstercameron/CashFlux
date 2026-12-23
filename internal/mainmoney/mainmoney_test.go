@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/mainmoney"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -210,7 +211,7 @@ func TestExamples(t *testing.T) {
 				return g, found, err
 			})
 		}
-		if got := text(read(e.dollars, "USD")); !reflect.DeepEqual(got, e.amounts) {
+		if got := text(read(e.dollars, "USD", nil)); !reflect.DeepEqual(got, e.amounts) {
 			t.Errorf("%s holds %q, want %q", e.key, got, e.amounts)
 		}
 		for to, want := range map[string]string{"EUR": e.euro, "JPY": e.yen} {
@@ -218,7 +219,7 @@ func TestExamples(t *testing.T) {
 			if to == "JPY" {
 				change = times(150, 100, to)
 			}
-			got, err := convert(e.dollars, "USD", to, change)
+			got, err := convert(e.dollars, "USD", to, nil, change)
 			if err != nil || !sameJSON(t, got, want) {
 				t.Errorf("%s in %s:\n%s, %v, want\n%s", e.key, to, got, err, want)
 			}
@@ -233,7 +234,7 @@ func TestExamples(t *testing.T) {
 
 // record makes the two functions of a place from the one of a record.
 func record[T any](of func(T, func(money.Money) (money.Money, error)) (T, []mainmoney.Amount, error)) (
-	func(string, string) []mainmoney.Amount, func(string, string, string, func(money.Money) (money.Money, error)) (string, error),
+	func(string, string, currency.Units) []mainmoney.Amount, func(string, string, string, currency.Units, func(money.Money) (money.Money, error)) (string, error),
 ) {
 	open := func(raw string) (value T) {
 		if err := json.Unmarshal([]byte(raw), &value); err != nil {
@@ -241,13 +242,13 @@ func record[T any](of func(T, func(money.Money) (money.Money, error)) (T, []main
 		}
 		return value
 	}
-	return func(raw, _ string) []mainmoney.Amount {
+	return func(raw, _ string, _ currency.Units) []mainmoney.Amount {
 			_, found, err := of(open(raw), nil)
 			if err != nil {
 				panic(err)
 			}
 			return found
-		}, func(raw, _, _ string, change func(money.Money) (money.Money, error)) (string, error) {
+		}, func(raw, _, _ string, _ currency.Units, change func(money.Money) (money.Money, error)) (string, error) {
 			value, _, err := of(open(raw), change)
 			if err != nil {
 				return "", err
@@ -292,8 +293,8 @@ func sameJSON(t *testing.T, a, b string) bool {
 func TestTheRestStaysToTheLetter(t *testing.T) {
 	for _, place := range mainmoney.Places() {
 		for _, raw := range []string{"", "{", "null", "[]", "3", ` { "contribution" : 0 , "x": 1e2 } `, `{"contribution":-5,"minKeepMinor":"9","amountMinor":1.5}`, `{} {}`} {
-			got, err := place.Convert(raw, "USD", "EUR", times(9, 10, "EUR"))
-			if got != raw || err != nil || len(place.Read(raw, "USD")) != 0 {
+			got, err := place.Convert(raw, "USD", "EUR", nil, times(9, 10, "EUR"))
+			if got != raw || err != nil || len(place.Read(raw, "USD", nil)) != 0 {
 				t.Errorf("%s: %q became %q, %v", place.Key, raw, got, err)
 			}
 		}
@@ -305,7 +306,7 @@ func TestTheRestStaysToTheLetter(t *testing.T) {
 			if place.Key != e.key || e.amounts == nil {
 				continue
 			}
-			got, err := place.Convert(e.dollars, "USD", "EUR", func(money.Money) (money.Money, error) { return money.Money{}, refuse })
+			got, err := place.Convert(e.dollars, "USD", "EUR", nil, func(money.Money) (money.Money, error) { return money.Money{}, refuse })
 			if got != e.dollars || !errors.Is(err, refuse) {
 				t.Errorf("%s: %q, %v", e.key, got, err)
 			}

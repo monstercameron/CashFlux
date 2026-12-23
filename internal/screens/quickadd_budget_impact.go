@@ -10,7 +10,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/budgetview"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -62,7 +61,7 @@ func QuickAddBudgetImpactWithContext(app *appstate.App, categoryID string, amoun
 	if parsed, err := dateutil.ParseDate(dateStr); err == nil && !parsed.IsZero() {
 		entryDate = parsed
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	weekStart := uistate.LoadPrefs().WeekStartWeekday()
 
 	impact := budgetview.PreviewEntryBudgetImpact(budgetview.EntryBudgetImpactInput{

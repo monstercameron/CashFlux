@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -195,7 +194,7 @@ func planTransfer(r kernel.Reader, t Transfer, today time.Time) (transferPlan, e
 	if t.Fee != nil {
 		details.Fee = t.Fee.Amount
 	}
-	rows, err := transfer.Build(from, to, details, currency.Rates{Base: settings.BaseCurrency, Rates: settings.FXRates})
+	rows, err := transfer.Build(from, to, details, settings.RatesIn(settings.BaseCurrency))
 	if errors.Is(err, transfer.ErrNoRate) {
 		var problems kernel.Problems
 		problems.Add("received", ProblemNoRate, from.Currency, to.Currency)

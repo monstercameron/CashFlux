@@ -77,7 +77,7 @@ func (c *documentsController) renderImpact() ui.Node {
 		if c.receiptMode.Get() || c.summary.Overflow {
 			return Fragment()
 		}
-		preview := importdraft.BatchPreview(c.batch.Batch, c.accounts, c.app.Transactions(), c.importAcct.Get())
+		preview := importdraft.BatchPreview(c.batch.Batch, c.accounts, c.app.Transactions(), c.importAcct.Get(), uistate.Units())
 		if !preview.HasBalance {
 			return Fragment()
 		}

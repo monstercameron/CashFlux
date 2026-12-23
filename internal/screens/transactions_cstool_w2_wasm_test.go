@@ -71,7 +71,7 @@ func TestCSTOOLW2FactsHaveOneVisibleSource(t *testing.T) {
 	shown := txnV5RowTransfers(rows, false, currency.Rates{Base: "USD"})
 	f := render.New(t)
 	defer f.Cleanup()
-	f.Render(Fragment(ui.CreateElement(txnToolbarWidget, txnToolbarProps{App: app, Base: "USD", Rates: currency.Rates{Base: "USD"}, Shown: shown}), txnTableScopedCountFacts(app, uistate.CurrentTxFilter(), rows, "USD", nil)))
+	f.Render(Fragment(ui.CreateElement(txnToolbarWidget, txnToolbarProps{App: app, Base: "USD", Rates: currency.Rates{Base: "USD"}, Shown: shown}), txnTableScopedCountFacts(app, uistate.CurrentTxFilter(), rows, currency.Rates{Base: "USD"})))
 	if byTestID(f, "div", "txn-table-count-facts") == nil {
 		t.Fatal("table facts missing")
 	}

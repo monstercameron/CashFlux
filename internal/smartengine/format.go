@@ -68,17 +68,17 @@ func fmtPct(p float64) string {
 // itoa64 formats an int64 in base 10.
 func itoa64(n int64) string { return strconv.FormatInt(n, 10) }
 
-// hmoneyc renders a money amount as product-ready copy: the currency symbol, a
+// money renders a money amount as product-ready copy: the currency symbol, a
 // thousands separator, and whole-dollar rounding for sizable amounts (≥ 100
 // units, e.g. "$519", "$5,434") while keeping cents for small ones (e.g.
 // "$0.99", "$22.50"). This is the human-facing alternative to the raw
 // decimal-only Money.Format used internally.
-func hmoneyc(minor int64, cur string) string {
+func (in Input) money(minor int64, cur string) string {
 	if cur == "" {
 		cur = "USD"
 	}
 	sym := currency.Symbol(cur)
-	dec := currency.Decimals(cur)
+	dec := in.Rates.TwoDecimals.Decimals(cur)
 	neg := minor < 0
 	if neg {
 		minor = -minor
@@ -105,12 +105,12 @@ func hmoneyc(minor int64, cur string) string {
 }
 
 // hmoney renders a base-currency minor amount as product-ready copy.
-func (in Input) hmoney(minor int64) string { return hmoneyc(minor, in.Base) }
+func (in Input) hmoney(minor int64) string { return in.money(minor, in.Base) }
 
-// hm renders a money.Money value as product-ready copy (symbol, grouping, and
+// amount renders a money.Money value as product-ready copy (symbol, grouping, and
 // whole-unit rounding for large amounts) — the humanized alternative to
 // Money.Format used inside user-facing insight text.
-func hm(m money.Money) string { return hmoneyc(m.Amount, m.Currency) }
+func (in Input) amount(m money.Money) string { return in.money(m.Amount, m.Currency) }
 
 // group inserts thousands separators into a non-negative integer's digits.
 func group(n int64) string {

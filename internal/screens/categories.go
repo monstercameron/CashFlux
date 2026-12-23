@@ -13,7 +13,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/categoryview"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/kernel/categories"
@@ -275,7 +274,7 @@ func Categories() ui.Node {
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	periodStart, periodEnd := uistate.UsePeriod().Get().Range()
 	pr := uistate.UsePrefs().Get()
 	if categoriesErr != nil || transactionsErr != nil || budgetsErr != nil {

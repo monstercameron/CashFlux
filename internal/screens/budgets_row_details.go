@@ -329,7 +329,7 @@ func budgetRowGoalFunding(lastMonthMode bool, s budgeting.Status, props budgetRo
 		goalFunding := memoGoalFunded(app, dataRevision, s.Budget.ID, pStart, pEnd, func() (goalfunded.Split, error) {
 			transactions := budgetLedgerForApp(app)
 			summary, err := budgetGoalFundedSummary(s.Budget, transactions, app.Categories(), pStart, pEnd,
-				currency.Rates{Base: base, Rates: app.Settings().FXRates})
+				app.Settings().RatesIn(base))
 			if err != nil {
 				slog.Error("calculate goal-funded budget contributions", "budget_id", s.Budget.ID, "error", err)
 				return goalfunded.Split{}, err
@@ -341,7 +341,7 @@ func budgetRowGoalFunding(lastMonthMode bool, s budgeting.Status, props budgetRo
 				Attr("data-testid", "budget-goalfunded-unavailable-"+s.Budget.ID), uistate.T("budgets.fundingUnavailable"))
 		} else if goalFunding.split.HasFunded() {
 			split := goalFunding.split
-			rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+			rates := app.Settings().RatesIn(base)
 			ordinaryOver, err := budgetGoalFundedOverBy(split, s.Limit, rates)
 			if err != nil {
 				slog.Error("convert goal-funded budget limit", "budget_id", s.Budget.ID, "error", err)

@@ -526,7 +526,7 @@ func bl2CanCover(in Input) []smart.Insight {
 	if up := bills.UpcomingAll(in.Accounts, in.Recurring, in.Now); len(up) > 0 {
 		soon := up[0]
 		detailKey, detailFmt = "smart.bl2.detailSoon", detailFmt+" %s (%s) is due %s."
-		detailArgs = append(detailArgs, soon.Name, hm(soon.Amount), soon.DueDate.Format("Jan 2"))
+		detailArgs = append(detailArgs, soon.Name, in.amount(soon.Amount), soon.DueDate.Format("Jan 2"))
 	}
 	ins := smart.Insight{
 		Feature:  "SMART-BL2",
@@ -569,7 +569,7 @@ func bl3MissedBill(in Input) []smart.Insight {
 		m := in.matchBillPayment(a, expected, prevDue, in.Now)
 		shown := in.hmoney(expected)
 		if !known { // no payment can look like it, and it is shown in its own currency
-			m.Candidate, shown = nil, hm(a.MinPayment.Abs())
+			m.Candidate, shown = nil, in.amount(a.MinPayment.Abs())
 		}
 		if m.Linked {
 			continue // a payment posted to the account — nothing was missed

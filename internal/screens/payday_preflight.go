@@ -60,7 +60,7 @@ func paydayPreflightCard() ui.Node {
 		base = "USD"
 	}
 	cl := memoByRev(paydayPreflightCache, revKey(app)+"|"+now.Format("2006-01-02")+"|"+cycleKey+"|"+base, func() preflight.Checklist {
-		rates := currency.Rates{Base: base, Rates: settings.FXRates}
+		rates := settings.RatesIn(base)
 		allAccts := app.Accounts()
 		allRecur := app.Recurring()
 

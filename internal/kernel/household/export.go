@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/csvsafe"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -27,6 +27,10 @@ func (f *facts) export() (File, error) {
 	if err != nil {
 		return File{}, err
 	}
+	units, err := kernelread.Units(f.r)
+	if err != nil {
+		return File{}, err
+	}
 	var out bytes.Buffer
 	w := csv.NewWriter(&out)
 	rows := [][]string{{"Day", "Kind", "What for", "Paid by", "For", "Amount", "Currency"}}
@@ -37,7 +41,7 @@ func (f *facts) export() (File, error) {
 				day = d.Day.Format(time.DateOnly)
 			}
 			rows = append(rows, []string{day, string(d.Kind), csvsafe.Guard(d.What), csvsafe.Guard(f.called(d.From.ID)), csvsafe.Guard(f.called(to)),
-				money.FormatMinor(amount.Amount, currency.Decimals(amount.Currency)), csvsafe.Guard(amount.Currency)})
+				units.Plain(amount), csvsafe.Guard(amount.Currency)})
 		}
 		if d.Kind == Payment {
 			line(d.To.ID, payments[d.ID].Amount)

@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/settings"
 )
 
 // helper is a service that answers as it is told, and keeps what it got.
@@ -292,6 +293,45 @@ func TestAFinishedStatementSaysWhatWasNotCompared(t *testing.T) {
 	h.add("scan")
 	if d := h.details("scan"); d.Check != nil || d.NotCompared == nil || d.NotCompared.Code != NoticeNotCompared {
 		t.Errorf("got %+v, %+v", d.Check, d.NotCompared)
+	}
+}
+
+// A photographed statement for a KWD account reads balances in 3 decimals for a new household and
+// 2 decimals when the household carries KWD in twoDecimals.
+func TestBalancesOfAStatementInKWDRespectHouseholdUnits(t *testing.T) {
+	for name, tc := range map[string]struct {
+		twoDecimals        []string
+		start, end, amount string
+		wantStart, wantEnd int64
+	}{
+		"new household uses three decimals": {nil, "500.000", "450.250", "-49.750", 500_000, 450_250},
+		"legacy twoDecimals keeps two":      {[]string{"KWD"}, "500.00", "450.25", "-49.75", 500_00, 450_25},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, s := newHome(t).withService()
+			if len(tc.twoDecimals) > 0 {
+				h.Store.Write(t, "settings", "app", settings.Settings{BaseCurrency: "USD", TwoDecimals: tc.twoDecimals})
+			}
+			dinar := account("dinar", "Dinar", domain.TypeChecking, 0)
+			dinar.Currency, dinar.OpeningBalance.Currency = "KWD", "KWD"
+			kerneltest.Seed(t, h.Fixture, kernel.Accounts, dinar)
+			s.answer = `{"kind":"statement","shop":"","day":"","total":"","currency":"KWD","balance_at_start":"` + tc.start + `","balance_at_end":"` + tc.end + `",
+				"rows":[{"day":"2026-06-03","text":"GROCERY","amount":"` + tc.amount + `","category":"","currency":""}]}`
+			if _, err := h.s.Read(t.Context(), "scan", File{Name: "page.png", MIME: "image/png", Data: picture}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.s.ReadWithService(t.Context(), "scan", h.offer("scan", AskRead).Agreed); err != nil {
+				t.Fatal(err)
+			}
+			h.ok(h.s.Answer(t.Context(), "scan", QuestionAccount, "dinar"))
+			r := h.review("scan")
+			if r.Check == nil || r.Check.Start == nil || r.Check.End == nil ||
+				r.Check.Start.Amount != tc.wantStart || r.Check.End.Amount != tc.wantEnd ||
+				r.Check.Start.Currency != "KWD" || r.Check.End.Currency != "KWD" ||
+				r.Check.Off == nil || !r.Check.Off.IsZero() {
+				t.Fatalf("got %+v, want start=%d end=%d KWD off=0", r.Check, tc.wantStart, tc.wantEnd)
+			}
+		})
 	}
 }
 

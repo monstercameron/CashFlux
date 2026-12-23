@@ -18,7 +18,7 @@ func TestTheStepOfAnEstimate(t *testing.T) {
 		{usd(999999999), 100000}, {usd(1000000000), 1000000}, {usd(math.MinInt64), 1e15},
 		{money.New(99999, "JPY"), 100}, {money.New(100000, "JPY"), 1000}, {money.New(150000000, "JPY"), 100000},
 	} {
-		if got := stepFor(c.amount); got != money.New(c.want, c.amount.Currency) {
+		if got := stepFor(c.amount, nil); got != money.New(c.want, c.amount.Currency) {
 			t.Errorf("%v: %v", c.amount, got)
 		}
 	}

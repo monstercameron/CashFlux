@@ -85,7 +85,7 @@ func assistantFinanceForCall(app *appstate.App, fallbackBase string, currentScop
 	anchor, _ := dateutil.ParseDate(pr.PayCycleAnchor)
 	return assistantdata.BuildFinance(assistantdata.FinanceInput{Accounts: accounts, Transactions: transactions, Categories: categories,
 		Budgets: budgets, Recurring: recurring, TxnLinks: links, Now: assistantFinanceNow(), Scope: sc, Base: base,
-		Rates: currency.Rates{Base: base, Rates: settings.FXRates}, WeekStart: pr.WeekStartWeekday(), PayCycleAnchor: anchor, PoolRollover: pr.BudgetRolloverLeftover}), nil
+		Rates: settings.RatesIn(base), WeekStart: pr.WeekStartWeekday(), PayCycleAnchor: anchor, PoolRollover: pr.BudgetRolloverLeftover}), nil
 }
 
 type assistantFinanceWindowArgs struct {

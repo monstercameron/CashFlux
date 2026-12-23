@@ -313,7 +313,7 @@ func amountStep(ccy string) string {
 // source account's minor units. Both transfer forms use it to decide whether submit is
 // enabled, so a blank amount never enables the button.
 func acctTransferAmountOK(app *appstate.App, fromID, amountStr string) bool {
-	return accountselect.AmountOK(app.Accounts(), fromID, amountStr)
+	return accountselect.AmountOK(app.Accounts(), fromID, amountStr, uistate.Units())
 }
 
 // sendTransfer moves the money a transfer form describes and reports whether it did, so the form can
@@ -1019,7 +1019,8 @@ func AccountPageTransferForm(props AccountPageTransferProps) ui.Node {
 			received = recvS.Get()
 		}
 		return accountselect.TransferInput{
-			FromID: fromS.Get(), ToID: toS.Get(), Amount: amtS.Get(), Received: received, Fee: feeS.Get(),
+			TwoDecimals: uistate.Units(),
+			FromID:      fromS.Get(), ToID: toS.Get(), Amount: amtS.Get(), Received: received, Fee: feeS.Get(),
 			Date: dateS.Get(), Desc: descS.Get(),
 		}
 	}
@@ -1045,9 +1046,9 @@ func AccountPageTransferForm(props AccountPageTransferProps) ui.Node {
 	sameAcct := pfrom != "" && pto != "" && pfrom == pto
 	fromCcy, toCcy := accountselect.CurrencyOf(all, pfrom), accountselect.CurrencyOf(all, pto)
 	crossCcy := accountselect.IsCrossCurrency(all, pfrom, pto)
-	_, recvOK := accountselect.ParseOptionalMinor(recvS.Get(), toCcy)
+	_, recvOK := accountselect.ParseOptionalMinor(recvS.Get(), toCcy, uistate.Units())
 	recvOK = recvOK || !crossCcy
-	_, feeOK := accountselect.ParseOptionalMinor(feeS.Get(), fromCcy)
+	_, feeOK := accountselect.ParseOptionalMinor(feeS.Get(), fromCcy, uistate.Units())
 	// The button stays disabled until the form would actually post.
 	submitDisabled := !accountselect.CanPostTransfer(all, formInput())
 	shown.Set(previewTransfer(app, formInput()))

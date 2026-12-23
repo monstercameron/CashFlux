@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/extract"
 	"github.com/monstercameron/CashFlux/internal/importdraft"
@@ -126,7 +125,7 @@ func (w *world) suggest(verdicts []*verdict, account domain.Account) {
 	if len(verdicts) == 0 {
 		return
 	}
-	decimals := currency.Decimals(account.Currency)
+	decimals := w.units.Decimals(account.Currency)
 	rows := make([]extract.Row, len(verdicts))
 	for i, v := range verdicts {
 		rows[i] = extract.Row{ID: strconv.Itoa(i), Description: v.said.Text, Amount: money.FormatMinor(v.said.Amount, decimals)}

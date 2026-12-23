@@ -188,7 +188,7 @@ func (a *App) incomeSinceStamp(stamp, now time.Time, base string, rates currency
 // free balance (XC7), and runs the pure waterfall. `now` anchors the pace math.
 func (a *App) WaterfallPlan(now time.Time) WaterfallProposal {
 	base := a.baseCurrency()
-	rates := currency.Rates{Base: base, Rates: a.Settings().FXRates}
+	rates := a.Settings().RatesIn(base)
 	// Clamp the detection floor to the recent past so a never-handled waterfall (fresh
 	// install / sample data) proposes funding from the LAST paycheck, not the sum of
 	// all historical income. Once the user handles one, the stamp advances past this
@@ -212,7 +212,7 @@ func (a *App) WaterfallPlan(now time.Time) WaterfallProposal {
 // written; the caller supplies the expected paycheck in base minor units.
 func (a *App) WaterfallPreview(now time.Time, incomeMinor int64) WaterfallProposal {
 	base := a.baseCurrency()
-	rates := currency.Rates{Base: base, Rates: a.Settings().FXRates}
+	rates := a.Settings().RatesIn(base)
 	return a.waterfallProposalFor(now, incomeMinor, base, rates)
 }
 
@@ -222,7 +222,7 @@ func (a *App) WaterfallPreview(now time.Time, incomeMinor int64) WaterfallPropos
 // as an estimate.
 func (a *App) EstimatedNextPaycheckMinor(now time.Time) int64 {
 	base := a.baseCurrency()
-	rates := currency.Rates{Base: base, Rates: a.Settings().FXRates}
+	rates := a.Settings().RatesIn(base)
 	floor := now.AddDate(0, 0, -45)
 	var best int64
 	for _, t := range a.Transactions() {
@@ -410,7 +410,7 @@ func (a *App) ApplyWaterfall(proposal WaterfallProposal, handledUpTo time.Time) 
 	if len(proposal.Lines) == 0 {
 		return fmt.Errorf("appstate: waterfall: nothing to fund")
 	}
-	rates := currency.Rates{Base: a.baseCurrency(), Rates: a.Settings().FXRates}
+	rates := a.Settings().RatesIn(a.baseCurrency())
 	all, accounts := slices.Clone(a.Goals()), a.Accounts()
 	var changed []int
 	for _, line := range proposal.Lines {

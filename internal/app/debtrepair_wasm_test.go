@@ -546,7 +546,7 @@ func TestAConversionIsSentToTheOtherDevices(t *testing.T) {
 		t.Fatal(err)
 	}
 	theirs := []store.RecordChange{{Table: "accounts", ID: positiveCard.ID, After: raw}}
-	if err := (v2LocalDatasetAdapter{scope: scope}).ApplyRemoteChanges(theirs); err != nil {
+	if err := (v2LocalDatasetAdapter{scope: scope}).ApplyRemoteChanges(theirs, nil); err != nil {
 		t.Fatal(err)
 	}
 	debtRepair.round.Note(syncstate.PhaseSynced)

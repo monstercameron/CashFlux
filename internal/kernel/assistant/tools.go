@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -162,8 +161,8 @@ func (b *books) dayOf(text string) (time.Time, bool) {
 }
 
 // priceOf reads an amount above zero in a currency.
-func priceOf(text, code string) (money.Money, bool) {
-	minor, err := money.ParseMinor(text, currency.Decimals(code))
+func (b *books) priceOf(text, code string) (money.Money, bool) {
+	minor, err := money.ParseMinor(text, b.Rates.TwoDecimals.Decimals(code))
 	return money.New(minor, code), err == nil && minor > 0
 }
 
@@ -227,7 +226,7 @@ func (b *books) planEntry(kind FactKind, d draft, w wish) (domain.AIChange, bool
 	if !ok {
 		return domain.AIChange{}, false, nil
 	}
-	amount, priced := priceOf(w.Amount, account.Currency)
+	amount, priced := b.priceOf(w.Amount, account.Currency)
 	day, near := b.dayOf(w.Day)
 	name := line(w.Name)
 	return domain.AIChange{Says: storedFact(Fact{Kind: kind, Name: name, Other: account.Name, Amount: amount, Day: day}), AccountID: account.ID},
@@ -298,7 +297,7 @@ func (b *books) planTransfer(d draft, w wish) (domain.AIChange, bool, error) {
 	if err != nil {
 		return domain.AIChange{}, false, err
 	}
-	amount, priced := priceOf(w.Amount, from.Currency)
+	amount, priced := b.priceOf(w.Amount, from.Currency)
 	day, near := b.dayOf(w.Day)
 	return domain.AIChange{AccountID: from.ID, ToAccountID: to.ID, Says: storedFact(Fact{Kind: ChangeTransfer, Name: from.Name, Other: to.Name, Amount: amount, Day: day})},
 		may && priced && near, nil
@@ -307,7 +306,7 @@ func (b *books) planTransfer(d draft, w wish) (domain.AIChange, bool, error) {
 // planBalance reads a balance as it is written in the data, where what is owed is below zero.
 func (b *books) planBalance(d draft, w wish) (domain.AIChange, bool, error) {
 	account, ok := b.accountOf(d, w.Account)
-	minor, err := money.ParseMinor(w.Amount, currency.Decimals(account.Currency))
+	minor, err := money.ParseMinor(w.Amount, b.Rates.TwoDecimals.Decimals(account.Currency))
 	if !ok || err != nil {
 		return domain.AIChange{}, false, nil
 	}
@@ -340,7 +339,7 @@ func (b *books) planAside(d draft, w wish) (domain.AIChange, bool, error) {
 		return domain.AIChange{}, false, nil
 	}
 	_, holds := b.Holder(account.ID)
-	amount, priced := priceOf(w.Amount, account.Currency)
+	amount, priced := b.priceOf(w.Amount, account.Currency)
 	return domain.AIChange{AccountID: account.ID, GoalID: goal.ID, Says: storedFact(Fact{Kind: ChangeGoal, Name: goal.Name, Other: account.Name, Amount: amount})},
 		holds && priced, nil
 }

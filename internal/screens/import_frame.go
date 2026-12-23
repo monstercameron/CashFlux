@@ -39,7 +39,7 @@ func importModalFooter(c *documentsController) ui.Node {
 	disabled := importdraft.StatementDisabled(c.summary, len(c.model.Errors), c.busy() || c.aiLoading.Get())
 	if c.receiptMode.Get() {
 		count = 1
-		disabled = importdraft.ReconcileReceipt(c.rows, c.receiptTotal.Get(), c.recBaseCur, len(c.model.Errors), c.busy() || c.aiLoading.Get()).Disabled
+		disabled = importdraft.ReconcileReceipt(c.rows, c.receiptTotal.Get(), c.recBaseCur, len(c.model.Errors), c.busy() || c.aiLoading.Get(), uistate.Units()).Disabled
 	}
 	key := "importux.importMany"
 	if count == 1 {

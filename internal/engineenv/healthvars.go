@@ -14,7 +14,6 @@ package engineenv
 
 import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/healthscore"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
@@ -103,7 +102,7 @@ func addHealthVars(out map[string]float64, d Data) healthscore.Measures {
 	for name, amount := range map[string]money.Money{
 		"typical_income": measured.Typical.Income, "typical_spending": measured.Typical.Spending, "typical_cost": measured.Typical.Cost,
 	} {
-		if out[name] = currency.MajorFromMinor(amount.Amount, d.Rates.Base); len(measured.Typical.Missing) > 0 {
+		if out[name] = d.Rates.TwoDecimals.Major(amount.Amount, d.Rates.Base); len(measured.Typical.Missing) > 0 {
 			delete(out, name)
 		}
 	}

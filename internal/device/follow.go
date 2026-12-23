@@ -113,7 +113,7 @@ func (d *Device) follow(ctx context.Context, dataset []byte) ([]store.RecordChan
 		return nil, false, ErrUnsaved
 	}
 	// The store looks again in the same transaction.
-	through, err = here.CommitAt(ctx, through, changes)
+	through, err = here.TurnAt(ctx, through, changes)
 	switch {
 	case errors.Is(err, store.ErrStaleCommit):
 		return nil, false, ErrUnsaved

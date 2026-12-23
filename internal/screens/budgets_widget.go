@@ -9,7 +9,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -56,7 +55,7 @@ func budgetsReady(_ struct{}) ui.Node {
 	if base == "" {
 		base = budgetBaseCurrency(base)
 	}
-	rates := currency.Rates{Base: base, Rates: settings.FXRates}
+	rates := settings.RatesIn(base)
 	rctx := widgetrender.RenderCtx{
 		App:   app,
 		Rates: rates, Base: base,

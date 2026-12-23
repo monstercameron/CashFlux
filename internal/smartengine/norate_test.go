@@ -81,7 +81,7 @@ func TestInsightsSayNothingAboutAmountsWithoutARate(t *testing.T) {
 
 	t.Run("a new shop is shown with the price that was paid", func(t *testing.T) {
 		got, ok := findInsight(Run(newShop, enable("SMART-T19")), "SMART-T19")
-		if !ok || got.Amount != eur(1_250) || !strings.Contains(got.Detail, hm(eur(1_250))) {
+		if !ok || got.Amount != eur(1_250) || !strings.Contains(got.Detail, newShop.amount(eur(1_250))) {
 			t.Errorf("got %+v, want the €12.50 that were paid", got)
 		}
 	})
@@ -147,7 +147,7 @@ func TestInsightsSayNothingAboutAmountsWithoutARate(t *testing.T) {
 		in.Accounts = []domain.Account{loan}
 		in.Transactions = []domain.Transaction{charge("x", "Autokredit sticker", day(6, 6), usd(-50))}
 		got, ok := findInsight(Run(in, enable("SMART-BL3")), "SMART-BL3")
-		if !ok || got.Severity != smart.SeverityAlert || !strings.Contains(got.Detail, hm(eur(25_000))) {
+		if !ok || got.Severity != smart.SeverityAlert || !strings.Contains(got.Detail, in.amount(eur(25_000))) {
 			t.Errorf("got %+v, want an alert about €250.00", got)
 		}
 	})

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/holdings"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -46,7 +47,7 @@ func (b *books) readImport(file Import) (imported, error) {
 	if err := c.Err(); err != nil {
 		return imported{}, err
 	}
-	list, err := holdings.ReadList(file.Table, account.Currency, columns, file.LeaveOut)
+	list, err := holdings.ReadList(file.Table, account.Currency, b.rates.TwoDecimals, columns, file.LeaveOut)
 	if errors.Is(err, holdings.ErrEmpty) || errors.Is(err, holdings.ErrTooLong) {
 		return imported{}, problem("table", ProblemTable)
 	}
@@ -99,12 +100,12 @@ func (b *books) planImport(out *imported, file Import, account domain.Account, l
 		return tooLarge(err)
 	}
 	for i, step := range steps {
-		if err := out.take(i, step, file, account); err != nil {
+		if err := out.take(i, step, file, account, b.rates.TwoDecimals); err != nil {
 			return err
 		}
 	}
 	for _, h := range missing {
-		before, err := amountsOf(h, account)
+		before, err := amountsOf(h, account, b.rates.TwoDecimals)
 		if err != nil {
 			return err
 		}
@@ -130,14 +131,14 @@ func (b *books) planImport(out *imported, file Import, account domain.Account, l
 }
 
 // take adds what one step does to the preview, and to what is written.
-func (out *imported) take(i int, step holdings.Step, file Import, account domain.Account) error {
+func (out *imported) take(i int, step holdings.Step, file Import, account domain.Account, units currency.Units) error {
 	after := step.After
 	if step.Before == nil {
 		after.ID, after.AccountID = file.ID+"-"+strconv.Itoa(i+1), account.ID
 	}
 	row := ImportRow{Line: step.Row.Lines[0], Lines: step.Row.Lines, Name: after.Name, Ticker: after.Ticker}
 	var err error
-	if row.After, err = amountsOf(after, account); err != nil {
+	if row.After, err = amountsOf(after, account, units); err != nil {
 		return tooLarge(err)
 	}
 	if step.Before == nil {
@@ -145,7 +146,7 @@ func (out *imported) take(i int, step holdings.Step, file Import, account domain
 		return nil
 	}
 	row.HoldingID = step.Before.ID
-	if row.Before, err = amountsOf(*step.Before, account); err != nil {
+	if row.Before, err = amountsOf(*step.Before, account, units); err != nil {
 		return err
 	}
 	if step.Same {
@@ -157,8 +158,8 @@ func (out *imported) take(i int, step holdings.Step, file Import, account domain
 	return nil
 }
 
-func amountsOf(h domain.Holding, account domain.Account) (*Amounts, error) {
-	read, err := newHeld(h, account)
+func amountsOf(h domain.Holding, account domain.Account, units currency.Units) (*Amounts, error) {
+	read, err := newHeld(h, account, units)
 	if err != nil {
 		return nil, err
 	}

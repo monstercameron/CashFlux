@@ -19,10 +19,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/id"
-	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/staging"
 )
 
 // Row is one extracted transaction candidate, before it is mapped to a real
@@ -129,14 +126,6 @@ func statusString(m map[string]any) string {
 	return ""
 }
 
-// Signature keys a reviewed row by date, normalized amount, merchant, account,
-// and currency. Status is omitted because imported transaction status may differ
-// from the status stored in the ledger for the same transaction.
-func (r Row) Signature() string {
-	merchant := strings.ToLower(strings.Join(strings.Fields(strings.TrimSpace(r.Description)), " "))
-	return strings.TrimSpace(r.Date) + "|" + normalizeAmountForCurrency(r.Amount, r.Currency) + "|" + merchant + "|" + strings.TrimSpace(r.AccountID) + "|" + strings.ToUpper(strings.TrimSpace(r.Currency))
-}
-
 func normalizedStatus(s string) string {
 	s = strings.ToLower(strings.TrimSpace(s))
 	switch s {
@@ -147,16 +136,6 @@ func normalizedStatus(s string) string {
 	default:
 		return s
 	}
-}
-
-// normalizeAmountForCurrency compares amounts without converting money to floats.
-func normalizeAmountForCurrency(s, code string) string {
-	s = strings.ReplaceAll(strings.TrimSpace(s), "\u2212", "-")
-	decimals := currency.Decimals(code)
-	if minor, err := staging.ParseAmount(s, decimals); err == nil {
-		return money.FormatMinor(minor, decimals)
-	}
-	return s
 }
 
 func decodeNumbers(data []byte, target any) error {

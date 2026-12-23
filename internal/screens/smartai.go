@@ -119,7 +119,7 @@ func ratesOf(app *appstate.App) currency.Rates {
 	if base == "" {
 		base = "USD"
 	}
-	return currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	return app.Settings().RatesIn(base)
 }
 
 // --- context builders (all hook-free; safe to call at click time) ---------

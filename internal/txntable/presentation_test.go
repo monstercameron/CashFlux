@@ -110,7 +110,7 @@ func TestCountFacts(t *testing.T) {
 		cached []txnview.View
 		want   int
 	}{{nil, 1}, {[]txnview.View{{Transferred: 100, UnpairedRows: 2, Unconverted: 3, Excluded: 4}}, 5}, {[]txnview.View{{}, {}}, 1}} {
-		got := CountFacts(nil, "USD", nil, tt.cached, labels(), count)
+		got := CountFacts(nil, currency.Rates{Base: "USD"}, tt.cached, labels(), count)
 		if len(got) != tt.want || got[0].Text != "0" || got[0].TestID != "txn-count-transaction-total" {
 			t.Fatal(got)
 		}
@@ -121,7 +121,7 @@ func TestCountFacts(t *testing.T) {
 		}
 	}
 	rows := []domain.Transaction{{ID: "fx", Amount: money.New(-100, "EUR")}, {ID: "excluded", Amount: money.New(-50, "USD"), ExcludeFromReports: true}}
-	got := CountFacts(rows, "USD", nil, nil, labels(), count)
+	got := CountFacts(rows, currency.Rates{Base: "USD"}, nil, labels(), count)
 	if got[0].Text != "2" || len(got) != 3 {
 		t.Fatal(got)
 	}

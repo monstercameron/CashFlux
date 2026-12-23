@@ -170,7 +170,7 @@ func su7UsageVsCost(in Input) []smart.Insight {
 			Severity: smart.SeverityInfo,
 		}.
 			WithTitle("smart.su7.title", "You may be paying for %s without using it", s.Name).
-			WithDetail("smart.su7.detail", "%s is the only activity in %s — %s a month with nothing else in that category. Worth a look.", s.Name, catName, hmoneyc(s.Amount, s.Currency)).
+			WithDetail("smart.su7.detail", "%s is the only activity in %s — %s a month with nothing else in that category. Worth a look.", s.Name, catName, in.money(s.Amount, s.Currency)).
 			// Cancelling it saves this every month (WF-SM3).
 			WithMonthlyAmount(mny(s.Amount, s.Currency)).
 			WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/subscriptions"}.
@@ -202,7 +202,7 @@ func su12Attribution(in Input) []smart.Insight {
 			Severity: smart.SeverityInfo,
 		}.
 			WithTitle("smart.su12.title", "%s isn't assigned to anyone", s.Name).
-			WithDetail("smart.su12.detail", "%s (%s) isn't attributed to a household member. Assign it so everyone's share is clear.", s.Name, hmoneyc(s.Amount, s.Currency)).
+			WithDetail("smart.su12.detail", "%s (%s) isn't attributed to a household member. Assign it so everyone's share is clear.", s.Name, in.money(s.Amount, s.Currency)).
 			WithAmount(mny(s.Amount, s.Currency)).
 			WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/subscriptions"}.
 				WithLabel("smart.su12.action", "Review subscriptions")))
@@ -279,10 +279,10 @@ func su9RenewalReminders(in Input) []smart.Insight {
 			Severity: smart.SeverityInfo,
 		}.
 			WithTitle("smart.su9.title", "%s renews %s", s.Name, s.NextRenewal.Format("Jan 2")).
-			WithDetail("smart.su9.detail", "%s (%s) renews on %s. Decide whether to keep it before it charges again.", s.Name, hmoneyc(s.Amount, s.Currency), s.NextRenewal.Format("Jan 2")).
+			WithDetail("smart.su9.detail", "%s (%s) renews on %s. Decide whether to keep it before it charges again.", s.Name, in.money(s.Amount, s.Currency), s.NextRenewal.Format("Jan 2")).
 			WithAmount(mny(s.Amount, s.Currency)).
 			WithAction(smart.Action{Kind: smart.ActionCreateTask, TaskTitle: "Keep " + s.Name + "? Renews " + s.NextRenewal.Format("Jan 2"),
-				TaskNotes: s.Name + " renews " + s.NextRenewal.Format("Jan 2") + " for " + hmoneyc(s.Amount, s.Currency) + "."}.
+				TaskNotes: s.Name + " renews " + s.NextRenewal.Format("Jan 2") + " for " + in.money(s.Amount, s.Currency) + "."}.
 				WithLabel("smart.su9.action", "Add a to-do")))
 	}
 	return out
@@ -307,7 +307,7 @@ func su6CostCreep(in Input) []smart.Insight {
 			Severity: smart.SeverityInfo,
 		}.
 			WithTitle("smart.su6.title", "%s costs %s%% more than before", c.Name, itoa64(int64(c.PercentChange))).
-			WithDetail("smart.su6.detail", "%s has crept from %s to %s — a silent price walk-up worth noticing.", c.Name, hmoneyc(c.OldAmount, in.Base), hmoneyc(c.NewAmount, in.Base)).
+			WithDetail("smart.su6.detail", "%s has crept from %s to %s — a silent price walk-up worth noticing.", c.Name, in.money(c.OldAmount, in.Base), in.money(c.NewAmount, in.Base)).
 			// The walk-up is what reversing it is worth, every month (WF-SM3).
 			WithMonthlyAmount(mny(c.Delta, in.Base)).
 			WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/subscriptions"}.
@@ -367,7 +367,7 @@ func su11Zombie(in Input) []smart.Insight {
 			Severity: smart.SeverityInfo,
 		}.
 			WithTitle("smart.su11.title", "%s has quietly charged for %s", s.Name, plural(int64(s.Count), "period")).
-			WithDetail("smart.su11.detail", "A small recurring charge (%s) that's been running a long time — easy to forget. Worth a check that you still use it.", hmoneyc(s.Amount, s.Currency)).
+			WithDetail("smart.su11.detail", "A small recurring charge (%s) that's been running a long time — easy to forget. Worth a check that you still use it.", in.money(s.Amount, s.Currency)).
 			WithAmount(mny(s.Amount, s.Currency)).
 			WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/subscriptions"}.
 				WithLabel("smart.su11.action", "Review subscriptions")))
@@ -437,7 +437,7 @@ func su3TrialConversion(in Input) []smart.Insight {
 				Severity: smart.SeverityWarn,
 			}.
 				WithTitle("smart.su3.title", "%s just converted to a paid charge", label).
-				WithDetail("smart.su3.detail", "After a free or intro period, %s posted its first real charge of %s on %s — cancel now if you're not using it.", label, hmoneyc(c.amount, in.Base), c.date.Format("Jan 2")).
+				WithDetail("smart.su3.detail", "After a free or intro period, %s posted its first real charge of %s on %s — cancel now if you're not using it.", label, in.money(c.amount, in.Base), c.date.Format("Jan 2")).
 				WithAmount(mny(c.amount, in.Base)).
 				WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/subscriptions"}.
 					WithLabel("smart.su3.action", "Review subscriptions")))
@@ -498,7 +498,7 @@ func su1CancelCandidates(in Input) []smart.Insight {
 			Key:      "SMART-SU1:" + strings.ToLower(s.Name),
 			Severity: smart.SeverityNudge,
 		}.
-			WithTitle("smart.su1.title", "Consider cutting %s — save %s/yr", s.Name, hmoneyc(annual, s.Currency)).
+			WithTitle("smart.su1.title", "Consider cutting %s — save %s/yr", s.Name, in.money(annual, s.Currency)).
 			WithDetail("smart.su1.detail", "%s stands out because %s.", s.Name, joinReasons(reasons)).
 			WithAmount(mny(annual, s.Currency)).
 			WithAction(smart.Action{
@@ -533,8 +533,8 @@ func su4AnnualSavings(in Input) []smart.Insight {
 			Key:      "SMART-SU4:" + strings.ToLower(s.Name),
 			Severity: smart.SeverityNudge,
 		}.
-			WithTitle("smart.su4.title", "Pay %s annually to save %s/yr", s.Name, hmoneyc(saving, s.Currency)).
-			WithDetail("smart.su4.detail", "%s costs about %s/yr monthly; many services are roughly two months cheaper on an annual plan.", s.Name, hmoneyc(annual, s.Currency)).
+			WithTitle("smart.su4.title", "Pay %s annually to save %s/yr", s.Name, in.money(saving, s.Currency)).
+			WithDetail("smart.su4.detail", "%s costs about %s/yr monthly; many services are roughly two months cheaper on an annual plan.", s.Name, in.money(annual, s.Currency)).
 			WithAmount(mny(saving, s.Currency)).
 			WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/subscriptions"}.
 				WithLabel("smart.su4.action", "Review subscriptions")))

@@ -217,7 +217,7 @@ func TestCurrency(t *testing.T) {
 			t.Errorf("%+v: %s, %v", c, got, known)
 		}
 	}
-	p, err := Read(domain.Holding{Shares: 1, CurrentPriceMinorPerShare: 100, HoldingDetails: domain.HoldingDetails{Currency: "JPY"}}, "EUR")
+	p, err := Read(domain.Holding{Shares: 1, CurrentPriceMinorPerShare: 100, HoldingDetails: domain.HoldingDetails{Currency: "JPY"}}, "EUR", nil)
 	if err != nil || p.Currency != "JPY" || *p.Price != 100*quantity.One {
 		t.Errorf("%+v, %v", p, err)
 	}

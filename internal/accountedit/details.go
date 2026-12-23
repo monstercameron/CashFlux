@@ -106,7 +106,7 @@ func (f Fields) read() (Details, []Issue) {
 	bad := func(field Field, reason Reason) { issues = append(issues, Issue{Field: field, Reason: reason}) }
 	cur := strings.ToUpper(strings.TrimSpace(f.Currency))
 	amount := func(field Field, raw string) money.Money {
-		value, ok := parseMoney(raw, cur)
+		value, ok := parseMoney(raw, cur, f.TwoDecimals)
 		if !ok {
 			bad(field, Invalid)
 		}

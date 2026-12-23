@@ -9,15 +9,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/holdings"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/quantity"
 )
-
-func decimals(code string) int { return currency.Decimals(code) }
 
 func sharesOf(stored float64) (Decimal, error) { // float: how the dataset stores a number of shares
 	shares, err := quantity.FromFloat(stored)
@@ -129,7 +126,7 @@ func (d Details) fill(h *held) {
 func (h held) written() (domain.Holding, error) {
 	stored, err := h.Write(h.Holding)
 	if err == nil {
-		_, err = newHeld(stored, h.account)
+		_, err = newHeld(stored, h.account, h.Units)
 	}
 	return stored, tooLarge(err)
 }

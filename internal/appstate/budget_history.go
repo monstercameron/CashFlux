@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 )
@@ -53,7 +52,7 @@ func (a *App) budgetViewInput(ref time.Time, p prefs.Prefs, anchor time.Time) bu
 	return budgeting.ViewInput{Ledger: &ledger,
 		Period:       budgeting.ViewPeriod{Anchor: ref, Now: a.clock(), WeekStart: p.WeekStartWeekday(), PayCycleAnchor: anchor},
 		Transactions: transactions, Categories: a.Categories(), Recurring: a.Recurring(),
-		Rates: currency.Rates{Base: base, Rates: settings.FXRates}, Base: base, PoolRollover: p.BudgetRolloverLeftover,
+		Rates: settings.RatesIn(base), Base: base, PoolRollover: p.BudgetRolloverLeftover,
 	}
 }
 

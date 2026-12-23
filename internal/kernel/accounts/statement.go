@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
@@ -257,9 +257,13 @@ func unfinished(r kernel.Reader, account domain.Account) (match, bool, error) {
 	if err != nil || !ok || raw == "" {
 		return match{}, false, err
 	}
+	units, err := kernelread.Units(r)
+	if err != nil {
+		return match{}, false, err
+	}
 	parts := append(strings.SplitN(raw, "|", 3), "", "")
 	var out match
-	if minor, err := money.ParseMinor(strings.TrimSpace(parts[0]), currency.Decimals(account.Currency)); err == nil {
+	if minor, err := money.ParseMinor(strings.TrimSpace(parts[0]), units.Decimals(account.Currency)); err == nil {
 		amount := money.New(minor, account.Currency)
 		out.Statement.Balance = &amount
 	}
@@ -278,7 +282,11 @@ func unfinished(r kernel.Reader, account domain.Account) (match, bool, error) {
 func keepUnfinished(tx *kernel.Tx, account domain.Account, m match) error {
 	balance, day := "", ""
 	if m.Statement.Balance != nil {
-		balance = money.FormatMinor(m.Statement.Balance.Amount, currency.Decimals(account.Currency))
+		units, err := kernelread.Units(tx)
+		if err != nil {
+			return err
+		}
+		balance = money.FormatMinor(m.Statement.Balance.Amount, units.Decimals(account.Currency))
 	}
 	if !m.Statement.Day.IsZero() {
 		day = dateutil.FormatDate(m.Statement.Day)

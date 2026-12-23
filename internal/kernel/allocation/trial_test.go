@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -118,7 +119,7 @@ func TestStopsInOtherCurrencies(t *testing.T) {
 	if last := tr.Stops[len(tr.Stops)-1]; last.Amount != usd(2000) || *find(t, last.Plan, "account:carte").Arrives != money.New(1000, "EUR") {
 		t.Errorf("the most is %v", last.Amount)
 	}
-	same(t, "steps of one yen", stops(7, 60, unit("JPY"))[:6], []int64{0, 2, 4, 6, 7, 8})
+	same(t, "steps of one yen", stops(7, 60, currency.Units(nil).Whole("JPY"))[:6], []int64{0, 2, 4, 6, 7, 8})
 }
 
 func TestSomebodyWhoMayOnlyLookCanTry(t *testing.T) {

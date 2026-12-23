@@ -14,12 +14,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
+	"github.com/monstercameron/CashFlux/internal/sweep"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
-
-// roundUpSteps are the amounts an expense can be rounded up to, in minor units.
-var roundUpSteps = []int64{100, 500, 1000}
 
 func readSavings(r kernel.Reader, h household, flows []workflow.Workflow) (Savings, error) {
 	p, err := kernelread.Preferences(r)
@@ -30,11 +28,11 @@ func readSavings(r kernel.Reader, h household, flows []workflow.Workflow) (Savin
 		Sweep: Sweep{Enabled: p.SweepEnabled, FromAccountID: p.SweepFromAccountID, ToAccountID: p.SweepToAccountID,
 			Keep: money.New(max(0, p.SweepBufferMinor), h.base)},
 		RoundUp: RoundUp{Enabled: p.RoundUpEnabled, FromAccountID: p.RoundUpFromAccountID, ToAccountID: p.RoundUpToAccountID,
-			Step: p.RoundUpGranularityMinor},
-		Steps: slices.Clone(roundUpSteps),
+			Step: sizeOf(p.RoundUpGranularityMinor, h.accounts[p.RoundUpFromAccountID].Currency, h.rates.TwoDecimals)},
+		Steps: slices.Clone(roundUpSizes),
 	}
-	if !slices.Contains(roundUpSteps, out.RoundUp.Step) {
-		out.RoundUp.Step = roundUpSteps[0]
+	if out.RoundUp.Step == 0 {
+		out.RoundUp.Step = roundUpSizes[0]
 	}
 	for _, w := range flows {
 		if !workflow.IsPayYourselfFirst(w) {
@@ -157,23 +155,23 @@ func checkSaving(r kernel.Reader, w workflow.Workflow, problems *kernel.Problems
 	return nil
 }
 
-func (s service) SetSweep(ctx context.Context, sweep Sweep) (kernel.Receipt, error) {
-	return s.setMonthly(ctx, "set-sweep", sweep.Enabled, sweep.FromAccountID, sweep.ToAccountID, func(h household, problems *kernel.Problems) map[string]any {
-		if sweep.Keep.IsNegative() || sweep.Keep.Currency != h.base {
+func (s service) SetSweep(ctx context.Context, rule Sweep) (kernel.Receipt, error) {
+	return s.setMonthly(ctx, "set-sweep", rule.Enabled, rule.FromAccountID, rule.ToAccountID, func(h household, problems *kernel.Problems) map[string]any {
+		if rule.Keep.IsNegative() || rule.Keep.Currency != h.base {
 			problems.Add("keep", ProblemKeep)
 		}
-		return map[string]any{"sweepEnabled": sweep.Enabled, "sweepFromAccountId": sweep.FromAccountID,
-			"sweepToAccountId": sweep.ToAccountID, "sweepBufferMinor": sweep.Keep.Amount}
+		return map[string]any{"sweepEnabled": rule.Enabled, "sweepFromAccountId": rule.FromAccountID,
+			"sweepToAccountId": rule.ToAccountID, "sweepBufferMinor": rule.Keep.Amount}
 	})
 }
 
 func (s service) SetRoundUp(ctx context.Context, roundUp RoundUp) (kernel.Receipt, error) {
-	return s.setMonthly(ctx, "set-round-up", roundUp.Enabled, roundUp.FromAccountID, roundUp.ToAccountID, func(_ household, problems *kernel.Problems) map[string]any {
-		if !slices.Contains(roundUpSteps, roundUp.Step) {
+	return s.setMonthly(ctx, "set-round-up", roundUp.Enabled, roundUp.FromAccountID, roundUp.ToAccountID, func(h household, problems *kernel.Problems) map[string]any {
+		if !slices.Contains(roundUpSizes, roundUp.Step) {
 			problems.Add("step", ProblemStep)
 		}
 		return map[string]any{"roundUpEnabled": roundUp.Enabled, "roundUpFromAccountId": roundUp.FromAccountID,
-			"roundUpToAccountId": roundUp.ToAccountID, "roundUpGranularityMinor": roundUp.Step}
+			"roundUpToAccountId": roundUp.ToAccountID, "roundUpGranularityMinor": int64(roundUp.Step) * sweep.Unit(h.accounts[roundUp.FromAccountID].Currency, h.rates.TwoDecimals)}
 	})
 }
 

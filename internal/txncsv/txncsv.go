@@ -16,7 +16,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // Marker stands in every row of a file that Write made. MarkerV1 is that of files from before splits
@@ -54,8 +53,9 @@ type Names struct {
 	CategoryPaths map[string]string
 }
 
-// Write returns the file. The columns for names are there when any are given.
-func Write(txns []domain.Transaction, names Names) ([]byte, error) {
+// Write returns the file. The columns for names are there when any are given. units are the
+// decimals that the household counts each currency in.
+func Write(txns []domain.Transaction, names Names, units currency.Units) ([]byte, error) {
 	header := columns
 	named := len(names.Accounts)+len(names.Categories)+len(names.CategoryPaths) > 0
 	if named {
@@ -67,7 +67,7 @@ func Write(txns []domain.Transaction, names Names) ([]byte, error) {
 		return nil, err
 	}
 	for _, t := range txns {
-		row, err := rowOf(t)
+		row, err := rowOf(t, units)
 		if err != nil {
 			return nil, err
 		}
@@ -89,7 +89,7 @@ func Write(txns []domain.Transaction, names Names) ([]byte, error) {
 }
 
 // rowOf returns what stands in the columns for a transaction.
-func rowOf(t domain.Transaction) ([]string, error) {
+func rowOf(t domain.Transaction, units currency.Units) ([]string, error) {
 	lists := map[string]any{"splits": t.Splits, "owners": t.MemberIDs, "tags": t.Tags, "attachments": t.Attachments, "custom": t.Custom}
 	written := make(map[string]string, len(lists))
 	for name, value := range lists {
@@ -105,7 +105,7 @@ func rowOf(t domain.Transaction) ([]string, error) {
 	}
 	return []string{
 		t.ID, dateutil.FormatDate(t.Date), t.AccountID, t.Payee, t.Desc, t.CategoryID,
-		money.FormatMinor(t.Amount.Amount, currency.Decimals(t.Amount.Currency)), t.Amount.Currency,
+		units.Plain(t.Amount), t.Amount.Currency,
 		t.TransferAccountID, strconv.FormatBool(t.Cleared), written["tags"], owner, string(t.Source),
 		t.TransferGroupID, Marker, written["owners"],
 		written["splits"], moment(t.ClearedAt), t.MemberID, t.SourceDocID, written["attachments"], written["custom"],

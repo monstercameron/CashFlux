@@ -7,7 +7,6 @@ import (
 	"context"
 	"strings"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -74,7 +73,7 @@ func (b *books) understand(line string, asTyped bool, memberID string) (Draft, e
 		}
 	}
 	code := cmp.Or(b.account[draft.AccountID].Currency, b.rates.Base)
-	if minor, err := money.ParseMinor(strings.TrimPrefix(number, "-"), currency.Decimals(code)); err == nil {
+	if minor, err := money.ParseMinor(strings.TrimPrefix(number, "-"), b.rates.TwoDecimals.Decimals(code)); err == nil {
 		draft.Amount = sized(minor, code)
 	}
 	return draft, nil

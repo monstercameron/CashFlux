@@ -187,3 +187,18 @@ func TestReserved(t *testing.T) {
 		}
 	}
 }
+
+func TestUnitIsAWholeUnitOrAHundred(t *testing.T) {
+	for _, tt := range []struct {
+		code  string
+		units currency.Units
+		want  int64
+	}{
+		{"USD", nil, 100}, {"KWD", nil, 1000}, {"KRW", nil, 100}, {"JPY", nil, 100},
+		{"KWD", currency.Units{"KWD"}, 100}, {"KRW", currency.Units{"KRW"}, 100},
+	} {
+		if got := Unit(tt.code, tt.units); got != tt.want {
+			t.Errorf("Unit(%s, %v) = %d, want %d", tt.code, tt.units, got, tt.want)
+		}
+	}
+}

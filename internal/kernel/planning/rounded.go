@@ -10,11 +10,8 @@ import (
 // stepFor returns the step that an estimate which leads to an amount is rounded to: hundreds of the
 // currency's main unit, thousands from 100,000 on, and ten times as much from 10 million on and with
 // every further zero. Below 1,000 it is a single unit, so that small savings do not become nothing.
-func stepFor(amount money.Money) money.Money {
-	unit := int64(1)
-	for range currency.Decimals(amount.Currency) {
-		unit *= 10
-	}
+func stepFor(amount money.Money, in currency.Units) money.Money {
+	unit := in.Whole(amount.Currency)
 	size, step := max(amount.Amount/unit, -(amount.Amount/unit)), int64(1)
 	switch {
 	case size >= 100_000:

@@ -97,9 +97,9 @@ func (s service) Retirement(ctx context.Context, try *Assumptions) (Retirement, 
 		if err := out.work(with, base); err != nil {
 			return out, tooLarge("spent", err)
 		}
-		out.Step = stepFor(out.Now.Amount)
+		out.Step = stepFor(out.Now.Amount, household.TwoDecimals)
 		if out.Then != nil {
-			out.Step = stepFor(out.End)
+			out.Step = stepFor(out.End, household.TwoDecimals)
 			if *out.Used.Return > lowerReturn {
 				if err := out.lower(with, base); err != nil {
 					return out, tooLarge("spent", err)

@@ -54,7 +54,7 @@ func TestEveryCurrencyIsListedOnceWithItsOwnDecimals(t *testing.T) {
 }
 
 func TestConvertBetweenThreeAndNoDecimals(t *testing.T) {
-	rates := Rates{Base: "USD", Rates: map[string]float64{"KWD": 3.25, "KRW": 0.0007}}
+	rates := Rates{Base: "USD", Rates: Quotes(map[string]float64{"KWD": 3.25, "KRW": 0.0007})}
 	// 1.500 dinars are 4.875 dollars, which are 6964.28… won.
 	got, err := rates.Convert(money.New(1500, "KWD"), "KRW")
 	if err != nil || got != money.New(6964, "KRW") {

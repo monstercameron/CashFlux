@@ -49,13 +49,6 @@ type Data struct {
 	Now          time.Time // reference time for SourceBills due-date calculation
 }
 
-// fmtMoney renders money the same way the rest of the app does (accounting style:
-// grouped, symbol, parentheses for negatives). Kept here so list rows format
-// identically to every other figure without depending on the wasm UI layer.
-func fmtMoney(m money.Money) string {
-	return money.FormatAccounting(m.Amount, currency.Decimals(m.Currency), currency.Symbol(m.Currency))
-}
-
 // ListRows returns up to n rows for the given source. ok is false for an unknown
 // source (the widget should prompt the user to pick one). n <= 0 falls back to the
 // default. Transactions are returned newest-first; the input slices are not
@@ -76,7 +69,7 @@ func ListRows(source string, d Data, n int) (rows []Row, ok bool) {
 			if !t.Date.IsZero() {
 				sub = t.Date.Format("Jan 2, 2006")
 			}
-			rows = append(rows, Row{Label: firstNonEmpty(t.Desc, t.Payee), Value: fmtMoney(t.Amount), Sub: sub})
+			rows = append(rows, Row{Label: firstNonEmpty(t.Desc, t.Payee), Value: d.Rates.TwoDecimals.Format(t.Amount), Sub: sub})
 		}
 	case widgetspec.SourceAccounts:
 		for i, a := range d.Accounts {
@@ -84,14 +77,14 @@ func ListRows(source string, d Data, n int) (rows []Row, ok bool) {
 				break
 			}
 			bal, _ := ledger.Balance(a, d.Transactions)
-			rows = append(rows, Row{Label: a.Name, Value: fmtMoney(bal)})
+			rows = append(rows, Row{Label: a.Name, Value: d.Rates.TwoDecimals.Format(bal)})
 		}
 	case widgetspec.SourceBudgets:
 		for i, b := range d.Budgets {
 			if i >= n {
 				break
 			}
-			rows = append(rows, Row{Label: b.Name, Value: fmtMoney(b.Limit)})
+			rows = append(rows, Row{Label: b.Name, Value: d.Rates.TwoDecimals.Format(b.Limit)})
 		}
 	case widgetspec.SourceGoals:
 		for i, g := range d.Goals {
@@ -140,13 +133,12 @@ func ListRows(source string, d Data, n int) (rows []Row, ok bool) {
 // KPIText formats a KPI's numeric value for display per its format: currency
 // renders in the base currency (rounded to the nearest minor unit — a bare
 // truncation could drop a cent), otherwise number/percent via widgetspec.Format.
-func KPIText(value float64, format, base string) string {
+func KPIText(value float64, format, base string, units currency.Units) string {
 	// "money" is accepted as an alias: ScalarBind's docs used the word before
 	// the canonical token ("currency") was pinned, and specs written from the
 	// docs silently rendered bare numbers.
 	if format == widgetspec.FormatCurrency || format == "money" {
-		div := minorPerMajor(base)
-		return fmtMoney(money.New(int64(math.Round(value*div)), base))
+		return units.Format(money.New(int64(math.Round(value*float64(units.Whole(base)))), base))
 	}
 	return widgetspec.Format(value, format)
 }
@@ -163,14 +155,6 @@ func ChartWindow(now time.Time, months int) []time.Time {
 		cutoffs = append(cutoffs, dateutil.AddMonths(start, i-(months-2)))
 	}
 	return cutoffs
-}
-
-func minorPerMajor(cur string) float64 {
-	div := 1.0
-	for i := 0; i < currency.Decimals(cur); i++ {
-		div *= 10
-	}
-	return div
 }
 
 func firstNonEmpty(a, b string) string {

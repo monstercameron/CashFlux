@@ -94,7 +94,7 @@ func (b *book) old(now time.Time, ask OldAsk) (Old, *draft, error) {
 		if strings.TrimSpace(field.typed) == "" {
 			continue
 		}
-		minor, err := money.ParseMinor(field.typed, currency.Decimals(base))
+		minor, err := money.ParseMinor(field.typed, b.Rates.TwoDecimals.Decimals(base))
 		if err != nil || minor < 0 {
 			out.Unreadable = true
 			continue
@@ -151,11 +151,11 @@ func (b *book) old(now time.Time, ask OldAsk) (Old, *draft, error) {
 		}
 		out.Refused = problems.Err()
 	}
-	return out, d, out.figures(d, base)
+	return out, d, out.figures(d, base, b.Rates.TwoDecimals)
 }
 
 // figures adds up what the old screen says about the split.
-func (o *Old) figures(d *draft, base string) error {
+func (o *Old) figures(d *draft, base string, in currency.Units) error {
 	o.Kept, o.ToGoals, o.ToMove = o.Amount, money.Zero(base), money.Zero(base)
 	takes := map[string]*money.Money{}
 	for i, c := range d.places {
@@ -182,7 +182,7 @@ func (o *Old) figures(d *draft, base string) error {
 		if err != nil {
 			return err
 		}
-		o.Apart, o.Near = &apart, apart.Amount <= closeUnits*unit(base)
+		o.Apart, o.Near = &apart, apart.Amount <= closeUnits*in.Whole(base)
 	}
 	if o.Amount > 0 {
 		for _, l := range o.LeftOut {

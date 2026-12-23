@@ -258,10 +258,10 @@ func (f *finder) budgets() {
 		c := notify.Candidate{
 			RuleID: notify.RuleBudget, Severity: notify.SeverityWarning, MemberID: owner(b.Budget.OwnerID), Amount: &left,
 			Occurrence: b.Budget.ID + ":" + string(status.State) + "@" + period, Subject: b.Budget.ID,
-			Title: say("notify.budgetNearTitle", b.Budget.Name), Body: say("notify.spentOf", amount(status.Spent), amount(status.Limit)),
+			Title: say("notify.budgetNearTitle", b.Budget.Name), Body: say("notify.spentOf", f.amount(status.Spent), f.amount(status.Limit)),
 			Reason: notify.Reason{
-				Trigger: say("why.budget"), Threshold: say("why.budgetLimit", amount(status.Limit)),
-				Observed:    say("why.budgetSpent", amount(status.Spent), status.Percent),
+				Trigger: say("why.budget"), Threshold: say("why.budgetLimit", f.amount(status.Limit)),
+				Observed:    say("why.budgetSpent", f.amount(status.Spent), status.Percent),
 				EntityLabel: copytext.Plain(b.Budget.Name), EntityHref: "/budgets",
 			},
 		}
@@ -314,7 +314,7 @@ func (f *finder) backupDue() {
 
 // threshold returns the level a rule watches: the household's own, or the rule's default.
 func (f *finder) threshold(ruleID string) int64 {
-	if standard := notify.StandardLimit(ruleID, f.Rates.Base); standard > 0 {
+	if standard := notify.StandardLimit(ruleID, f.Rates.Base, f.Rates.TwoDecimals); standard > 0 {
 		return notify.EffectiveThreshold(ruleID, f.Config, standard)
 	}
 	for _, r := range notify.DefaultRules() {
@@ -358,8 +358,8 @@ func say(key string, args ...any) copytext.Text {
 }
 
 // amount writes an amount for a sentence, with a minus when it is below zero.
-func amount(m money.Money) string {
-	digits := money.Group(money.FormatMinor(m.Amount, currency.Decimals(m.Currency)))
+func (f *finder) amount(m money.Money) string {
+	digits := money.Group(f.Rates.TwoDecimals.Plain(m))
 	if plain, below := strings.CutPrefix(digits, "-"); below {
 		return "-" + currency.Symbol(m.Currency) + plain
 	}

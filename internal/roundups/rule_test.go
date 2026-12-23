@@ -19,7 +19,7 @@ func bought(id string, day int, minor int64, code string) domain.Transaction {
 }
 
 func waits(r Rule, all []domain.Transaction, today int) (sum int64, ofToday []string) {
-	change, ofToday := r.Waiting(all, func(id string) bool { return id == "returned" }, on(today))
+	change, ofToday := r.Waiting(all, func(id string) bool { return id == "returned" }, on(today), nil)
 	for _, m := range change {
 		sum += m.Amount
 	}
@@ -58,7 +58,7 @@ func TestWhatDoesNotWait(t *testing.T) {
 	if sum, _ := waits(rule, []domain.Transaction{bought("a", 12, -450, "USD")}, 18); sum != 0 {
 		t.Error("a rule that is off collects")
 	}
-	if got := upToWhole(money.New(math.MinInt64, "USD")); got.Amount != 92 {
+	if got := upToWhole(money.New(math.MinInt64, "USD"), nil); got.Amount != 92 {
 		t.Errorf("the largest purchase lacks %v", got)
 	}
 }

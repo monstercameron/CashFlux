@@ -25,6 +25,7 @@ const RetirementDrawdownYears = 40
 type RetirementInputs struct {
 	Base                    string
 	FXRates                 map[string]money.Rate
+	TwoDecimals             currency.Units
 	SettingsErr             error
 	YearsToRetirement       int
 	AnnualContributionMinor int64
@@ -97,7 +98,7 @@ func PrepareRetirement(snapshot Snapshot, in RetirementInputs) RetirementFacts {
 			result.StartingPot = unavailable[money.Money](result.StartingPot.Source, "a retirement account balance could not be calculated", err)
 			return result
 		}
-		rates := currency.Rates{Base: base, Rates: in.FXRates}
+		rates := currency.Rates{Base: base, Rates: in.FXRates, TwoDecimals: in.TwoDecimals}
 		for _, account := range eligible {
 			balance, ok := balances[account.ID]
 			if !ok {

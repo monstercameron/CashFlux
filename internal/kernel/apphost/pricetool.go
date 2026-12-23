@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/planning"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -40,10 +41,14 @@ func PriceTool(ctx context.Context, h *Host, input json.RawMessage) (string, err
 	case says.State != planning.PurchaseNoAccount && says.Month.IsZero() != try.Month.IsZero():
 		return "", fmt.Errorf("%w: months has to be between 0 and %d", kernel.ErrInvalid, len(says.Months))
 	}
-	return purchaseWords(says)
+	units, err := kernel.Query(ctx, h.Kernel, kernelread.Units)
+	if err != nil {
+		return "", err
+	}
+	return purchaseWords(says, units)
 }
 
-func purchaseWords(p planning.Purchase) (string, error) {
+func purchaseWords(p planning.Purchase, units currency.Units) (string, error) {
 	when := "now"
 	if !p.Month.IsZero() {
 		when = "in " + monthWords(p.Month)
@@ -51,13 +56,13 @@ func purchaseWords(p planning.Purchase) (string, error) {
 	var says string
 	switch p.State {
 	case planning.PurchaseFits:
-		says = fmt.Sprintf("it fits, and %s is left to spend.", amountWords(p.Left))
+		says = fmt.Sprintf("it fits, and %s is left to spend.", amountWords(p.Left, units))
 	case planning.PurchaseLater:
-		says = fmt.Sprintf("it does not fit then, %s is missing. At the usual pace it fits from %s.", amountWords(p.Short), monthWords(p.By))
+		says = fmt.Sprintf("it does not fit then, %s is missing. At the usual pace it fits from %s.", amountWords(p.Short, units), monthWords(p.By))
 	case planning.PurchaseNever:
-		says = fmt.Sprintf("it does not fit then, %s is missing, and the usual pace does not get there.", amountWords(p.Short))
+		says = fmt.Sprintf("it does not fit then, %s is missing, and the usual pace does not get there.", amountWords(p.Short, units))
 	case planning.PurchaseNotNow:
-		says = fmt.Sprintf("it does not fit, %s is missing. From when it does is not known before %s, because there is no usual month yet.", amountWords(p.Short), p.Ready.Format(dateutil.Layout))
+		says = fmt.Sprintf("it does not fit, %s is missing. From when it does is not known before %s, because there is no usual month yet.", amountWords(p.Short, units), p.Ready.Format(dateutil.Layout))
 	case planning.PurchaseNoPace:
 		says = fmt.Sprintf("that is not known before %s, because there is no usual month yet.", p.Ready.Format(dateutil.Layout))
 	case planning.PurchaseNoAccount:
@@ -66,7 +71,7 @@ func purchaseWords(p planning.Purchase) (string, error) {
 		return "", fmt.Errorf("%w: planning says %q about a price", kernel.ErrInternal, p.State)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Planning, about paying %s %s, for the whole household: %s", amountWords(*p.Price), when, says)
+	fmt.Fprintf(&b, "Planning, about paying %s %s, for the whole household: %s", amountWords(*p.Price, units), when, says)
 	for _, line := range p.Lines {
 		name, ok := lineWords[line.Kind]
 		if !ok {
@@ -75,7 +80,7 @@ func purchaseWords(p planning.Purchase) (string, error) {
 		if line.Months > 0 {
 			name += fmt.Sprintf(", months: %d", line.Months)
 		}
-		fmt.Fprintf(&b, "\n- %s: %s", name, amountWords(line.Amount))
+		fmt.Fprintf(&b, "\n- %s: %s", name, amountWords(line.Amount, units))
 	}
 	if len(p.Missing) > 0 {
 		b.WriteString("\nIncomplete: amounts in " + strings.Join(p.Missing, ", ") + " are left out, because there is no exchange rate.")
@@ -96,8 +101,8 @@ var lineWords = map[planning.LineKind]string{
 	planning.LineMissing: "missing",
 }
 
-func amountWords(m money.Money) string {
-	return money.FormatAccounting(m.Amount, currency.Decimals(m.Currency), currency.Symbol(m.Currency))
+func amountWords(m money.Money, units currency.Units) string {
+	return money.FormatAccounting(m.Amount, units.Decimals(m.Currency), currency.Symbol(m.Currency))
 }
 
 func monthWords(month time.Time) string { return month.Format("January 2006") }

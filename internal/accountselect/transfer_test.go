@@ -87,9 +87,9 @@ func TestParseOptionalMinor(t *testing.T) {
 		{"-1", 0, false}, {"abc", 0, false},
 	}
 	for _, tc := range cases {
-		got, ok := ParseOptionalMinor(tc.in, "USD")
+		got, ok := ParseOptionalMinor(tc.in, "USD", nil)
 		if got != tc.want || ok != tc.wantOK {
-			t.Errorf("ParseOptionalMinor(%q) = %d, %v; want %d, %v", tc.in, got, ok, tc.want, tc.wantOK)
+			t.Errorf("ParseOptionalMinor(%q, nil) = %d, %v; want %d, %v", tc.in, got, ok, tc.want, tc.wantOK)
 		}
 	}
 }
@@ -104,8 +104,8 @@ func TestAmountOK(t *testing.T) {
 		{"chk", "-5", false}, {"chk", "x", false}, {"", "10", true},
 	}
 	for _, tc := range cases {
-		if got := AmountOK(accounts, tc.from, tc.amount); got != tc.want {
-			t.Errorf("AmountOK(%q, %q) = %v, want %v", tc.from, tc.amount, got, tc.want)
+		if got := AmountOK(accounts, tc.from, tc.amount, nil); got != tc.want {
+			t.Errorf("AmountOK(%q, %q, nil) = %v, want %v", tc.from, tc.amount, got, tc.want)
 		}
 	}
 }

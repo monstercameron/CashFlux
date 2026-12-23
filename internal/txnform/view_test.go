@@ -203,7 +203,7 @@ func TestMerchantContext(t *testing.T) {
 		{"missing FX", "USD", nil, 2, false}, {"mixed", "USD", map[string]float64{"EUR": 2}, 3, true}, {"default base", "", map[string]float64{"EUR": 2}, 3, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			v := MerchantContext(row, history, nil, tc.base, currency.Quotes(tc.rates), now, time.Monday)
+			v := MerchantContext(row, history, nil, currency.Rates{Base: tc.base, Rates: currency.Quotes(tc.rates)}, now, time.Monday)
 			if v.Stats.Count != tc.count || v.Show != tc.show || !v.HasThis || v.ThisMagnitude != 100 || v.Base != "USD" {
 				t.Fatal(v)
 			}
@@ -223,7 +223,7 @@ func TestMerchantContext(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := row
 			tc.edit(&r)
-			v := MerchantContext(r, history, nil, "USD", nil, now, time.Sunday)
+			v := MerchantContext(r, history, nil, currency.Rates{Base: "USD"}, now, time.Sunday)
 			if v.Stats.Count != tc.wantCount || v.HasThis != tc.has {
 				t.Fatal(v)
 			}
@@ -231,7 +231,7 @@ func TestMerchantContext(t *testing.T) {
 	}
 	minimum := row
 	minimum.Amount = money.New(math.MinInt64, "USD")
-	boundary := MerchantContext(minimum, []domain.Transaction{minimum}, nil, "USD", nil, now, time.Monday)
+	boundary := MerchantContext(minimum, []domain.Transaction{minimum}, nil, currency.Rates{Base: "USD"}, now, time.Monday)
 	if !boundary.HasThis || boundary.ThisMagnitude != math.MinInt64 || boundary.Stats.Count != 1 {
 		t.Fatal(boundary)
 	}
@@ -240,7 +240,7 @@ func TestMerchantContext(t *testing.T) {
 	row.Payee = ""
 	row.Desc = "raw"
 	r := row
-	v := MerchantContext(row, []domain.Transaction{r, r, r}, payeealias.NewResolver([]domain.PayeeAlias{{RawPayee: "raw", Display: "Shop"}}), "USD", nil, now, time.Monday)
+	v := MerchantContext(row, []domain.Transaction{r, r, r}, payeealias.NewResolver([]domain.PayeeAlias{{RawPayee: "raw", Display: "Shop"}}), currency.Rates{Base: "USD"}, now, time.Monday)
 	if !v.Show || v.Merchant != "Shop" {
 		t.Fatal(v)
 	}

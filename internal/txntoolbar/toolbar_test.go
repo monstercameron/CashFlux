@@ -237,7 +237,7 @@ func TestPresentationDecisions(t *testing.T) {
 			t.Fatal(got, tt.want)
 		}
 	}
-	for _, tt := range []struct{ bound, value, base, want string }{{"min", "1.25", "USD", "USD:125"}, {"max", "-1", "USD", "USD:-100"}, {"min", "0.125", "KWD", "0.125"}, {"min", "bad", "USD", "bad"}, {"other", "raw", "USD", "raw"}} {
+	for _, tt := range []struct{ bound, value, base, want string }{{"min", "1.25", "USD", "USD:125"}, {"max", "-1", "USD", "USD:-100"}, {"min", "0.125", "KWD", "KWD:125"}, {"min", "bad", "USD", "bad"}, {"other", "raw", "USD", "raw"}} {
 		if got := presentation.AmountChipLabel(tt.bound, tt.value, tt.base); !strings.Contains(got, tt.want) {
 			t.Fatal(got, tt.want)
 		}

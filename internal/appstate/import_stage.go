@@ -75,7 +75,7 @@ func (a *App) StageCSV(data []byte, accountID string) (StagedImport, error) {
 	if base == "" {
 		base = "USD"
 	}
-	txns, failed, err := store.TransactionsFromCSVResilientForAccountList(data, base, accountID, list)
+	txns, failed, err := store.TransactionsFromCSVResilientForAccountList(data, base, accountID, list, a.Settings().TwoDecimals)
 	if err != nil {
 		return StagedImport{}, err
 	}
@@ -95,7 +95,7 @@ func (a *App) StageCSV(data []byte, accountID string) (StagedImport, error) {
 		rowID := fmt.Sprintf("csv-row-%d", line)
 		description, key := tx.Desc, dedupe.Key(tx)
 		tx, _ = filer.File(tx)
-		input := importInput(tx, rowID, line)
+		input := importInput(tx, rowID, line, a.Settings().TwoDecimals)
 		input.Key = key
 		input.Description = description
 		input.Error = a.importRowError(tx, accounts)
@@ -154,8 +154,8 @@ func (a *App) Stage(kind domain.DocumentKind, rows []extract.Row, accountID stri
 			if err != nil {
 				input.Error = err.Error()
 			} else {
-				input = importInput(tx, rowID, i+1)
-				input.Key = lineKey(row, pick)
+				input = importInput(tx, rowID, i+1, a.Settings().TwoDecimals)
+				input.Key = lineKey(row, pick, a.Settings().TwoDecimals)
 				input.InflowSign = ac.InflowSign()
 				input.Description = row.Description
 				input.RawDate, input.RawAmount, input.RawCurrency, input.RawAccount = row.Date, row.Amount, row.Currency, row.AccountID
@@ -175,10 +175,10 @@ func accountPairs(accounts []domain.Account) [][2]string {
 	return pairs
 }
 
-func importInput(tx domain.Transaction, rowID string, line int) staging.Input {
+func importInput(tx domain.Transaction, rowID string, line int, units currency.Units) staging.Input {
 	return staging.Input{ID: rowID, Line: line, Transaction: &tx, Date: tx.Date,
 		Description: tx.Desc, AccountID: tx.AccountID, AmountMinor: tx.Amount.Amount, HasAmount: true, Currency: tx.Amount.Currency,
-		RawDate: dateutil.FormatDate(tx.Date), RawAmount: money.FormatMinor(tx.Amount.Amount, currency.Decimals(tx.Amount.Currency)), RawCurrency: tx.Amount.Currency, RawAccount: tx.AccountID}
+		RawDate: dateutil.FormatDate(tx.Date), RawAmount: units.Plain(tx.Amount), RawCurrency: tx.Amount.Currency, RawAccount: tx.AccountID}
 }
 
 func (a *App) importRowError(tx domain.Transaction, accounts []domain.Account) string {
@@ -376,7 +376,7 @@ func (a *App) extractStagedRow(row staging.Row) extract.Row {
 		status = "cleared"
 	}
 	return extract.Row{ID: row.ID, Date: dateutil.FormatDate(tx.Date), Description: tx.Desc,
-		Amount:   money.FormatMinor(tx.Amount.Amount, currency.Decimals(tx.Amount.Currency)),
+		Amount:   a.Settings().TwoDecimals.Plain(tx.Amount),
 		Category: a.categoryNameByID(tx.CategoryID), AccountID: tx.AccountID, Currency: tx.Amount.Currency, Status: status}
 }
 
@@ -385,7 +385,7 @@ func (a *App) transactionFromDocumentRow(acc domain.Account, row extract.Row) (d
 	if code != "" && code != acc.Currency {
 		return domain.Transaction{}, fmt.Errorf("currency %s does not match account currency %s", code, acc.Currency)
 	}
-	minor, err := staging.ParseAmount(row.Amount, currency.Decimals(acc.Currency))
+	minor, err := staging.ParseAmount(row.Amount, a.Settings().TwoDecimals.Decimals(acc.Currency))
 	if err != nil {
 		return domain.Transaction{}, fmt.Errorf("invalid amount: %w", err)
 	}
@@ -487,6 +487,7 @@ type importAutomationContext struct {
 	accounts, categories map[string]string
 	merchants            map[string][]int64
 	positions            map[string]int
+	units                currency.Units
 }
 
 func (a *App) newImportAutomationContext(txns []domain.Transaction) importAutomationContext {
@@ -496,14 +497,14 @@ func (a *App) newImportAutomationContext(txns []domain.Transaction) importAutoma
 	if base == "" {
 		base = "USD"
 	}
-	c := importAutomationContext{defs: a.CustomFieldDefsFor("transaction"), accounts: map[string]string{}, categories: map[string]string{}, merchants: map[string][]int64{}, positions: map[string]int{}}
+	c := importAutomationContext{defs: a.CustomFieldDefsFor("transaction"), accounts: map[string]string{}, categories: map[string]string{}, merchants: map[string][]int64{}, positions: map[string]int{}, units: a.Settings().TwoDecimals}
 	// The engine sees the complete imported ledger once, before automation. Row
 	// fields override this frozen aggregate surface in event().
 	c.vars = engineenv.Vars(engineenv.Data{
 		Ledger: budgeting.NewNettedLedger(all, a.TxnLinks()), Accounts: accounts,
 		Transactions: all, Members: a.Members(), Budgets: a.Budgets(), Goals: a.Goals(), Tasks: a.Tasks(),
 		Recurring: a.Recurring(), Earmarks: a.Earmarks(), Settled: a.BillSettled(), Keep: a.AmountToKeep(), Categories: categories, CustomDefs: a.CustomFieldDefs(), Molecules: a.Molecules(),
-		Rates: currency.Rates{Base: base, Rates: a.Settings().FXRates}, Now: a.clock(),
+		Rates: a.Settings().RatesIn(base), Now: a.clock(),
 	})
 	for _, account := range accounts {
 		c.accounts[account.ID] = account.Name
@@ -537,7 +538,7 @@ func importMerchantKey(txn domain.Transaction) string {
 }
 
 func (c importAutomationContext) event(txn domain.Transaction) workflow.Context {
-	ctx := workflow.Context{Vars: txncontext.Vars(c.vars, txn, nil, c.defs), Strs: map[string]string{}, TxnID: txn.ID}
+	ctx := workflow.Context{Vars: txncontext.Vars(c.vars, txn, nil, c.defs, c.units), Strs: map[string]string{}, TxnID: txn.ID}
 	ctx.Strs["txn_payee"], ctx.Strs["txn_desc"] = txn.Payee, txn.Desc
 	ctx.Strs["txn_tags"] = strings.Join(txn.Tags, ",")
 	ctx.Strs["txn_account"], ctx.Strs["txn_category"] = c.accounts[txn.AccountID], c.categories[txn.CategoryID]
@@ -565,8 +566,7 @@ func (c importAutomationContext) event(txn domain.Transaction) workflow.Context 
 			median = low + (median-low)/2
 		}
 		if median > 0 {
-			div := math.Pow10(currency.Decimals(txn.Amount.Currency))
-			ctx.Vars["txn_payee_typical"] = float64(median) / div
+			ctx.Vars["txn_payee_typical"] = c.units.Major(median, txn.Amount.Currency)
 			ctx.Vars["txn_vs_typical"] = math.Abs(float64(txn.Amount.Amount)) / float64(median)
 		}
 	}

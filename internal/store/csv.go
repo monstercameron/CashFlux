@@ -47,15 +47,16 @@ func parseCSVOwners(encoded, legacy string) ([]string, error) {
 type CSVExportNames = txncsv.Names
 
 // TransactionsToCSV serializes transactions to CSV with a header row. Amounts
-// are written as plain decimals in the transaction's currency.
-func TransactionsToCSV(txns []domain.Transaction) ([]byte, error) {
-	return txncsv.Write(txns, CSVExportNames{})
+// are written as plain decimals in the transaction's currency. units are the decimals that the household counts
+// each currency in, as in all that follows.
+func TransactionsToCSV(txns []domain.Transaction, units currency.Units) ([]byte, error) {
+	return txncsv.Write(txns, CSVExportNames{}, units)
 }
 
 // TransactionsToCSVWithNames is TransactionsToCSV with columns for the names of
 // accounts and categories at the end (#208).
-func TransactionsToCSVWithNames(txns []domain.Transaction, names CSVExportNames) ([]byte, error) {
-	return txncsv.Write(txns, names)
+func TransactionsToCSVWithNames(txns []domain.Transaction, names CSVExportNames, units currency.Units) ([]byte, error) {
+	return txncsv.Write(txns, names, units)
 }
 
 // csvReader accepts UTF-8 CSV exported by CashFlux and common bank downloads.
@@ -188,8 +189,8 @@ type CSVSourceRow struct {
 // are collected in skipped so the caller can report them without losing the
 // valid rows. The semantics of column matching, id generation, and currency
 // defaulting are identical to TransactionsFromCSV.
-func TransactionsFromCSVResilient(data []byte, defaultCurrency string) (txns []domain.Transaction, skipped []CSVRowError, err error) {
-	return TransactionsFromCSVResilientForAccounts(data, defaultCurrency, "", nil)
+func TransactionsFromCSVResilient(data []byte, defaultCurrency string, units currency.Units) (txns []domain.Transaction, skipped []CSVRowError, err error) {
+	return TransactionsFromCSVResilientForAccounts(data, defaultCurrency, "", nil, units)
 }
 
 // CSVAccount supplies the identity and currency needed to parse rows for an account.
@@ -201,7 +202,7 @@ type CSVAccount struct {
 
 // TransactionsFromCSVResilientForAccounts parses amounts using the currency of
 // the resolved account. It preserves row failures for the import preflight.
-func TransactionsFromCSVResilientForAccounts(data []byte, defaultCurrency, fallbackAccountID string, accountCurrencies map[string]string) (txns []domain.Transaction, skipped []CSVRowError, err error) {
+func TransactionsFromCSVResilientForAccounts(data []byte, defaultCurrency, fallbackAccountID string, accountCurrencies map[string]string, units currency.Units) (txns []domain.Transaction, skipped []CSVRowError, err error) {
 	var accounts []CSVAccount
 	if accountCurrencies != nil {
 		accounts = make([]CSVAccount, 0, len(accountCurrencies))
@@ -209,18 +210,18 @@ func TransactionsFromCSVResilientForAccounts(data []byte, defaultCurrency, fallb
 	for accountID, curr := range accountCurrencies {
 		accounts = append(accounts, CSVAccount{ID: accountID, Currency: curr})
 	}
-	return parseCSVForAccountList(data, defaultCurrency, fallbackAccountID, accounts)
+	return parseCSVForAccountList(data, defaultCurrency, fallbackAccountID, accounts, units)
 }
 
 // TransactionsFromCSVResilientForAccountList parses CSV amounts using each row's
 // explicit currency or its resolved account currency before converting to minor units.
 // Account names are resolved case-insensitively; blank account cells use fallbackAccountID.
 // Unknown explicit accounts and currency mismatches are row errors.
-func TransactionsFromCSVResilientForAccountList(data []byte, defaultCurrency, fallbackAccountID string, accounts []CSVAccount) (txns []domain.Transaction, skipped []CSVRowError, err error) {
-	return parseCSVForAccountList(data, defaultCurrency, fallbackAccountID, accounts)
+func TransactionsFromCSVResilientForAccountList(data []byte, defaultCurrency, fallbackAccountID string, accounts []CSVAccount, units currency.Units) (txns []domain.Transaction, skipped []CSVRowError, err error) {
+	return parseCSVForAccountList(data, defaultCurrency, fallbackAccountID, accounts, units)
 }
 
-func parseCSVForAccountList(data []byte, defaultCurrency, fallbackAccountID string, accounts []CSVAccount) (txns []domain.Transaction, skipped []CSVRowError, err error) {
+func parseCSVForAccountList(data []byte, defaultCurrency, fallbackAccountID string, accounts []CSVAccount, units currency.Units) (txns []domain.Transaction, skipped []CSVRowError, err error) {
 	accountByName := make(map[string]CSVAccount, len(accounts)*2)
 	accountByID := make(map[string]CSVAccount, len(accounts))
 	for _, account := range accounts {
@@ -362,7 +363,7 @@ func parseCSVForAccountList(data []byte, defaultCurrency, fallbackAccountID stri
 			skipped = append(skipped, CSVRowError{Line: line, Reason: fmt.Sprintf("currency %s does not match account currency %s", curr, accountForCurrency.Currency)})
 			continue
 		}
-		dec := currency.Decimals(curr)
+		dec := units.Decimals(curr)
 
 		var amt int64
 		amtStr := colAny(row, amountAliases...)
@@ -542,8 +543,8 @@ func csvSource(raw string, columnPresent bool) domain.TxnSource {
 // `category`/`member` names; values given as names are resolved to ids by the
 // caller (appstate), which has the entity lists.
 // TransactionsFromCSV is the fail-fast compatibility wrapper around the resilient parser.
-func TransactionsFromCSV(data []byte, defaultCurrency string) ([]domain.Transaction, error) {
-	txns, skipped, err := TransactionsFromCSVResilient(data, defaultCurrency)
+func TransactionsFromCSV(data []byte, defaultCurrency string, units currency.Units) ([]domain.Transaction, error) {
+	txns, skipped, err := TransactionsFromCSVResilient(data, defaultCurrency, units)
 	if err != nil {
 		return nil, err
 	}

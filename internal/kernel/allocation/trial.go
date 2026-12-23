@@ -42,7 +42,7 @@ func (s service) Trial(ctx context.Context, ask Ask, placeID string) (Trial, err
 		if ask.Fixed == nil {
 			ask.Fixed = map[string]money.Money{}
 		}
-		for i, amount := range stops(now.gets[at], min(top, now.places[at].most), unit(code)) {
+		for i, amount := range stops(now.gets[at], min(top, now.places[at].most), b.Rates.TwoDecimals.Whole(code)) {
 			ask.Fixed[placeID] = money.New(amount, code)
 			d, err := plan()
 			if err != nil {

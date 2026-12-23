@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/bootready"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/pages"
 	"github.com/monstercameron/CashFlux/internal/rpcworker"
@@ -139,6 +140,8 @@ func Run() {
 	if stateInitErr != nil {
 		panic(stateInitErr)
 	}
+	// Amounts are shown and typed in the decimals of the household that is open.
+	appstate.Default.Store().FollowUnits(func(units currency.Units) { currency.Show(units) })
 	if rpcWorkerStartErr != nil && appstate.Default != nil {
 		appstate.Default.Log().Warn("services worker could not start", "error", rpcWorkerStartErr)
 	}

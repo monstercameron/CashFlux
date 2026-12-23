@@ -164,7 +164,7 @@ func Insights() ui.Node {
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: settings.FXRates}
+	rates := settings.RatesIn(base)
 
 	accounts := app.Accounts()
 	txns := app.Transactions()
@@ -537,7 +537,7 @@ func Insights() ui.Node {
 			if toolBase == "" {
 				toolBase = "USD"
 			}
-			toolRates := currency.Rates{Base: toolBase, Rates: freshSettings.FXRates}
+			toolRates := freshSettings.RatesIn(toolBase)
 			allTools := buildChatTools(app, toolBase, toolRates, forTier, insightsScopeAtom.Get)
 			specs := make([]ai.Tool, 0, len(allTools))
 			byName := make(map[string]chatTool, len(allTools))

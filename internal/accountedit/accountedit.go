@@ -95,10 +95,12 @@ type Issue struct {
 
 // Fields is everything the account forms collect, as plain text, before it is checked.
 type Fields struct {
-	Name            string
-	Type            string
-	Owner           string
-	Currency        string
+	Name     string
+	Type     string
+	Owner    string
+	Currency string
+	// TwoDecimals are the decimals that the household counts each currency in.
+	TwoDecimals     currency.Units
 	Opening         string
 	AsLiability     bool
 	CreditLimit     string
@@ -167,12 +169,12 @@ func parseRate(raw string) (float64, rateState) {
 }
 
 // parseMoney reads an amount in the currency's minor units. A blank box is zero.
-func parseMoney(raw, cur string) (money.Money, bool) {
+func parseMoney(raw, cur string, units currency.Units) (money.Money, bool) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
 		return money.New(0, cur), true
 	}
-	minor, err := money.ParseMinor(s, currency.Decimals(cur))
+	minor, err := money.ParseMinor(s, units.Decimals(cur))
 	if err != nil {
 		return money.Money{Currency: cur}, false
 	}
@@ -329,7 +331,7 @@ func BaseCurrencyOrDefault(base string) string {
 
 // MoneyStep is the step of a money box in the currency: "0.01" for two decimals, "0.001" for three
 // and "1" for none, so a box accepts exactly the figures the currency can hold.
-func MoneyStep(cur string) string { return stepOfDecimals(currency.Decimals(cur)) }
+func MoneyStep(cur string, units currency.Units) string { return stepOfDecimals(units.Decimals(cur)) }
 
 // stepOfDecimals is the smallest step of a box that holds the given number of decimal places.
 func stepOfDecimals(decimals int) string {

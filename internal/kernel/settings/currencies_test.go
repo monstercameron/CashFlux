@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -52,7 +54,8 @@ func TestCurrencies(t *testing.T) {
 	if page.Base != "USD" || !page.CanEdit || !page.CanLookUp || !page.Today.Equal(today) {
 		t.Errorf("got %+v", page)
 	}
-	if want := []string{"JPY", "EUR", "GBP", "AUD", "CAD", "CHF", "CNY", "INR", "MXN"}; !reflect.DeepEqual(page.Choices, want) {
+	// Those in use come first, and then every other one there is.
+	if first := page.Choices[:3]; !reflect.DeepEqual(first, []string{"JPY", "EUR", "GBP"}) || len(page.Choices) != len(currency.Codes())-1 || slices.Contains(page.Choices, "USD") {
 		t.Errorf("choices %q", page.Choices)
 	}
 	h.mode = settings.AIOff

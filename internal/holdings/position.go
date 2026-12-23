@@ -51,7 +51,9 @@ func (p Purchase) Dated() bool { return !p.Day.IsZero() }
 // Position is a holding with exact numbers.
 type Position struct {
 	Currency string
-	Shares   quantity.Decimal
+	// Units are what the household counts its amounts in.
+	Units  currency.Units
+	Shares quantity.Decimal
 	// Cost is what the shares cost in all, nil when nobody has said for all of them.
 	Cost *int64
 	// Price is the price of one share, nil when there is none.
@@ -69,6 +71,9 @@ type Position struct {
 	Differ bool
 }
 
+// Decimals is how many decimals the household counts the currency in.
+func (p Position) Decimals() int { return p.Units.Decimals(p.Currency) }
+
 // Currency returns the currency of a stored holding or sale, and false when nobody can know it.
 // Before #625 the forms showed the household's currency whatever the account used, and stored none. In
 // an account of the household's currency that is the same. In any other somebody has to say what was
@@ -81,14 +86,14 @@ func Currency(stored, account, household string) (string, bool) {
 }
 
 // Read returns a stored holding in its own currency, or in that of its account when it has none.
-func Read(h domain.Holding, code string) (Position, error) {
+func Read(h domain.Holding, code string, units currency.Units) (Position, error) {
 	code = cmp.Or(h.Currency, code)
-	p := Position{Currency: code}
+	p := Position{Currency: code, Units: units}
 	var err error
 	if p.Shares, err = quantity.FromFloat(h.Shares); err != nil {
 		return p, fmt.Errorf("holding %s: %w", h.ID, err)
 	}
-	if p.Price, err = priceOf(h, code); err != nil {
+	if p.Price, err = priceOf(h, p.Decimals()); err != nil {
 		return p, fmt.Errorf("holding %s: %w", h.ID, err)
 	}
 	if p.Fee, err = feeOf(h); err != nil {
@@ -173,14 +178,14 @@ func beside(number *quantity.Decimal, rounded int64, decimals int) *quantity.Dec
 
 // priceOf prefers the exact price. A stored price of zero cents alone says nothing, for that is also
 // what a price below a cent used to become.
-func priceOf(h domain.Holding, code string) (*quantity.Decimal, error) {
-	if price := beside(h.Price, h.CurrentPriceMinorPerShare, currency.Decimals(code)); price != nil {
+func priceOf(h domain.Holding, decimals int) (*quantity.Decimal, error) {
+	if price := beside(h.Price, h.CurrentPriceMinorPerShare, decimals); price != nil {
 		return price, nil
 	}
 	if h.CurrentPriceMinorPerShare == 0 {
 		return nil, nil
 	}
-	price, err := quantity.FromMinor(h.CurrentPriceMinorPerShare, currency.Decimals(code))
+	price, err := quantity.FromMinor(h.CurrentPriceMinorPerShare, decimals)
 	return &price, err
 }
 
@@ -200,7 +205,7 @@ func (p Position) Value() (money.Money, bool, error) {
 	if p.Price == nil {
 		return money.Money{}, false, nil
 	}
-	value, err := quantity.Value(p.Shares, *p.Price, currency.Decimals(p.Currency))
+	value, err := quantity.Value(p.Shares, *p.Price, p.Decimals())
 	return money.New(value, p.Currency), err == nil, err
 }
 
@@ -243,7 +248,7 @@ func (p Position) Write(h domain.Holding) (domain.Holding, error) {
 	}
 	h.Price, h.CurrentPriceMinorPerShare = p.Price, 0
 	if p.Price != nil {
-		if h.CurrentPriceMinorPerShare, err = p.Price.Minor(currency.Decimals(p.Currency)); err != nil {
+		if h.CurrentPriceMinorPerShare, err = p.Price.Minor(p.Decimals()); err != nil {
 			return h, err
 		}
 	}

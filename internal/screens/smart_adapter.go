@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/smartengine"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -75,7 +74,7 @@ func buildSmartInputRawAt(app *appstate.App, weekStart time.Weekday, now time.Ti
 		Ledger:        budgetLedgerForApp(app),
 		Now:           now,
 		Base:          base,
-		Rates:         currency.Rates{Base: base, Rates: s.FXRates},
+		Rates:         s.RatesIn(base),
 		WeekStart:     weekStart,
 		Accounts:      app.Accounts(),
 		Transactions:  app.Transactions(),

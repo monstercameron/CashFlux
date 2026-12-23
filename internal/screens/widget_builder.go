@@ -766,7 +766,7 @@ func vbPreparedData(app *appstate.App, now time.Time) (widgetbuilderdata.Prepare
 			return widgetbuilderdata.Prepared{}, errors.New("builder data changed while it was being read")
 		}
 		prepared, err := widgetbuilderdata.Prepare(widgetbuilderdata.Snapshot{
-			At: day, BaseCurrency: base, FXRates: settings.FXRates,
+			At: day, BaseCurrency: base, FXRates: settings.FXRates, TwoDecimals: settings.TwoDecimals,
 			Categories: categories, Transactions: transactions, Accounts: accounts,
 			Budgets: budgets, Goals: goals, Tasks: tasks,
 		})

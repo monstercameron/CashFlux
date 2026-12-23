@@ -197,7 +197,7 @@ func readDebts(r kernel.Reader, unsynced bool) ([]debtsign.Records, error) {
 	if err != nil {
 		return nil, err
 	}
-	home.Rates = currency.Rates{Base: settings.BaseCurrency, Rates: settings.FXRates}
+	home.Rates = settings.RatesIn(settings.BaseCurrency)
 	payments := home.Payments()
 	for i := range out {
 		out[i].Payments = payments

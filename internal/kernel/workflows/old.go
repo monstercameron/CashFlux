@@ -237,8 +237,8 @@ type Savings struct {
 	Transfers []Saving
 	Sweep     Sweep
 	RoundUp   RoundUp
-	// Steps are the amounts a round-up can round to.
-	Steps []int64
+	// Steps are the sizes a round-up can round to, as in Action.Step.
+	Steps []int
 }
 
 // Saving is a workflow made with AddSaving.
@@ -281,7 +281,7 @@ type RoundUp struct {
 	FromAccountID string
 	ToAccountID   string
 	// Step is what each expense is rounded up to, one of Savings.Steps.
-	Step int64
+	Step int
 }
 
 // Preset is a ready-made workflow.

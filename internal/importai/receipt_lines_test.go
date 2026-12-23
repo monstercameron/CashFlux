@@ -14,7 +14,7 @@ func TestReceiptLinesKeepDiscountsAndDecimalCommas(t *testing.T) {
 		"18.00": "18.00", "-5.00": "-5.00", "(5.00)": "-5.00", "\u20135.00": "-5.00", "12,50": "12.50",
 		"$1,234.50": "1234.50", "40.00 USD": "40.00", "40.00 EUR": "", "0.00": "", "1,2,3": "", "free": "",
 	} {
-		got := ValidateReceiptRows([]extract.Row{{Description: "line", Amount: amount}}, "USD")[0]
+		got := ValidateReceiptRows([]extract.Row{{Description: "line", Amount: amount}}, "USD", nil)[0]
 		if got.Valid != (want != "") || got.Valid && got.Row.Amount != want {
 			t.Errorf("%q = %q, valid %v, want %q", amount, got.Row.Amount, got.Valid, want)
 		}

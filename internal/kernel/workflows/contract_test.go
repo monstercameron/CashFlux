@@ -111,7 +111,7 @@ func TestEmptyHouseholdOldAPI(t *testing.T) {
 	if _, err := f.Undo(ctx, sweep); err != nil || !reflect.DeepEqual(f.Store.Dump(), before) {
 		t.Fatalf("undo OldAPI.SetSweep on empty household: %v", err)
 	}
-	roundUp := must[kernel.Receipt](t)(old.SetRoundUp(ctx, workflows.RoundUp{Enabled: false, Step: 100}))
+	roundUp := must[kernel.Receipt](t)(old.SetRoundUp(ctx, workflows.RoundUp{Enabled: false, Step: 1}))
 	if _, err := f.Undo(ctx, roundUp); err != nil || !reflect.DeepEqual(f.Store.Dump(), before) {
 		t.Fatalf("undo OldAPI.SetRoundUp on empty household: %v", err)
 	}
@@ -203,7 +203,7 @@ func TestMissingUndosSettingsAndToggles(t *testing.T) {
 		t.Fatalf("undo OldAPI.SetSweep: %v", err)
 	}
 
-	rec = must[kernel.Receipt](t)(old.SetRoundUp(ctx, workflows.RoundUp{Enabled: true, FromAccountID: "checking", ToAccountID: "savings", Step: 500}))
+	rec = must[kernel.Receipt](t)(old.SetRoundUp(ctx, workflows.RoundUp{Enabled: true, FromAccountID: "checking", ToAccountID: "savings", Step: 5}))
 	if _, err := f.Undo(ctx, rec); err != nil || !reflect.DeepEqual(f.Store.Dump(), before) {
 		t.Fatalf("undo OldAPI.SetRoundUp: %v", err)
 	}

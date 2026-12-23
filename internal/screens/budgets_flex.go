@@ -90,7 +90,7 @@ func budgetFlexWidget(props budgetSummaryProps) ui.Node {
 	if app != nil {
 		settings := app.Settings()
 		appRevision = app.Rev()
-		rates = currency.Rates{Base: base, Rates: settings.FXRates}
+		rates = settings.RatesIn(base)
 	}
 	evaluation := ui.UseMemo(func() flexEvaluationMemo {
 		if app == nil {

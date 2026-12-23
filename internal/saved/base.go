@@ -20,8 +20,9 @@ type Base struct {
 	Head       string
 	// Journal has every key that the changes since the checkpoint occupy.
 	Journal []string
-	// Wrapped says that the household is a checkpoint and not a plain export, so that a journal can
-	// follow it.
+	// Wrapped says that the household is a checkpoint of this version, so that a journal can follow it.
+	// Behind one of an earlier version, that version would open the records of this one without a word,
+	// and nothing would say how they were written.
 	Wrapped bool
 
 	hash string
@@ -45,8 +46,8 @@ func BaseOf(workspace string, values map[string]string, read func(string) (strin
 	if b.head.Generation != b.Generation || b.head.BaseHash != b.hash || b.head.Workspace != workspace {
 		b.head = Head{}
 	}
-	_, b.Wrapped, _ = Dataset([]byte(b.Checkpoint))
-	var err error
+	dataset, wrapped, err := Dataset([]byte(b.Checkpoint))
+	b.Wrapped = wrapped && err == nil && !store.WrittenBefore(dataset)
 	b.Journal, err = JournalKeys(b.head, workspace, read)
 	return b, err
 }

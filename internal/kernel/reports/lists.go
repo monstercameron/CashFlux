@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/counted"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -306,19 +305,10 @@ func (r *report) change(before, now money.Money, isNew bool) (*Change, error) {
 	switch {
 	case isNew:
 		out.Way = Fresh
-	case out.By.Amount < unit(now.Currency):
+	case out.By.Amount < r.rates.TwoDecimals.Whole(now.Currency):
 		out.Way = Same
 	}
 	return out, nil
-}
-
-// unit returns one whole unit of a currency in its smallest ones.
-func unit(code string) int64 {
-	out := int64(1)
-	for range currency.Decimals(code) {
-		out *= 10
-	}
-	return out
 }
 
 // largest keeps the first most lines, and joins the others into one. Those without an exchange rate

@@ -96,7 +96,7 @@ func read(r kernel.Reader) (facts, error) {
 		return f, err
 	}
 	f.members = memberrole.Ordered(members)
-	planned, err := amountsInValues(r, f.settings.BaseCurrency)
+	planned, err := amountsInValues(r, f.settings)
 	f.fixed = planned || f.amounts()
 	return f, err
 }
@@ -110,7 +110,7 @@ var withAmounts = []string{
 }
 
 // amountsInValues reports whether a plan, a page or a saved view holds an amount.
-func amountsInValues(r kernel.Reader, base string) (bool, error) {
+func amountsInValues(r kernel.Reader, household settings.Settings) (bool, error) {
 	value := func(name string, preserved bool) (string, error) {
 		space := kernel.Values
 		if preserved {
@@ -124,7 +124,7 @@ func amountsInValues(r kernel.Reader, base string) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		if len(place.Read(raw, base)) > 0 {
+		if len(place.Read(raw, household.BaseCurrency, household.TwoDecimals)) > 0 {
 			return true, nil
 		}
 	}

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
@@ -415,6 +416,9 @@ type replayOptions struct {
 	expected bool   // every record must still equal its Before value
 	atCursor bool   // the change cursor must still equal base
 	base     uint64 // the cursor the changes were planned against
+	whole    bool   // they turn this household into another, whose units count
+	foreign  bool   // they come from elsewhere and were written with units
+	units    currency.Units
 }
 
 // commitChanges writes changes in one transaction and returns the change cursor after the write.
@@ -441,6 +445,12 @@ func (s *SQLiteStore) commitChanges(ctx context.Context, changes []RecordChange,
 		}
 		if current != options.base {
 			return 0, ErrStaleCommit
+		}
+	}
+	var first currency.Units
+	if options.foreign {
+		if first, err = meet(ctx, tx, changes, options.units); err != nil {
+			return 0, err
 		}
 	}
 	for _, c := range changes {
@@ -479,24 +489,25 @@ func (s *SQLiteStore) commitChanges(ctx context.Context, changes []RecordChange,
 				return 0, fmt.Errorf("store: %s/%s changed since this undo point; it was not overwritten", c.Table, c.ID)
 			}
 		}
-		if c.Table == "settings" && c.After != nil {
-			var next Settings
-			if err := json.Unmarshal(c.After, &next); err != nil {
+		if c.Table == "settings" {
+			prior, err := savedSettings(tx)
+			if err != nil {
 				return 0, err
 			}
-			var current string
-			if err := tx.QueryRow("SELECT data FROM settings WHERE id=?", c.ID).Scan(&current); err == nil {
-				var prior Settings
-				if err := json.Unmarshal([]byte(current), &prior); err != nil {
+			var next Settings
+			if c.After != nil {
+				if err := json.Unmarshal(c.After, &next); err != nil {
 					return 0, err
 				}
 				next.OpenAIKey = prior.OpenAIKey
-			} else if err != sql.ErrNoRows {
-				return 0, err
 			}
-			c.After, err = json.Marshal(next)
-			if err != nil {
-				return 0, err
+			if !options.whole {
+				next.TwoDecimals = prior.TwoDecimals.With(next.TwoDecimals...)
+			}
+			if c.After != nil || len(next.TwoDecimals) > 0 {
+				if c.After, err = json.Marshal(next); err != nil {
+					return 0, err
+				}
 			}
 		}
 
@@ -545,12 +556,18 @@ func (s *SQLiteStore) commitChanges(ctx context.Context, changes []RecordChange,
 			}
 		}
 	}
+	if err := keepTwo(tx, first); err != nil {
+		return 0, err
+	}
 	cursor, err := changeCursor(tx)
 	if err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("store: commit replay: %w", err)
+	}
+	if len(first) > 0 || slices.ContainsFunc(changes, func(c RecordChange) bool { return c.Table == "settings" }) {
+		s.tellUnits()
 	}
 	s.markMutation()
 	return cursor, nil

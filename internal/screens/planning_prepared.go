@@ -97,7 +97,7 @@ func preparePlanning(app *appstate.App, now time.Time, trimText, compareID, amou
 		Recurring: records.Recurring, RecurringErr: recurringErr, Goals: goals, GoalsErr: goalsErr,
 		Earmarks: records.Earmarks, Settled: records.Settled, Keep: records.Keep,
 	}, planningmodel.Inputs{
-		Now: now, Base: base, FXRates: settings.FXRates, SettingsErr: settingsErr,
+		Now: now, Base: base, FXRates: settings.FXRates, TwoDecimals: settings.TwoDecimals, SettingsErr: settingsErr,
 		TrimMinor: trim, TrimErr: trimErr, ComparePlan: comparePlan, ComparePlanErr: comparePlanErr,
 		Affordability: affordability, AffordabilityInputErr: affordabilityErr, RunwayBufferMinor: buffer, RunwayBufferErr: bufferErr,
 	})

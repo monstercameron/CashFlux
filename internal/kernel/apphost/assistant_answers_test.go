@@ -34,6 +34,7 @@ func (p *plansThatSay) Purchase(_ context.Context, try planning.PurchaseTry) (pl
 
 // The assistant passes on every answer of Planning, and none that it does not know.
 func TestEveryAnswerOfPlanningIsPassedOn(t *testing.T) {
+	_, host := assistedHost(t, false, &aiService{state: assistant.NoService})
 	july := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
 	left := money.New(1200, "USD")
 	for _, c := range []struct {
@@ -53,7 +54,7 @@ func TestEveryAnswerOfPlanningIsPassedOn(t *testing.T) {
 		{planning.PurchaseNoPace, july, july, assistant.AffordUnclear},
 	} {
 		plans := &plansThatSay{says: planning.Purchase{State: c.state, Month: c.heard, Left: left, By: july, Missing: []string{"XAU"}}}
-		got, err := afford(plans)(t.Context(), money.New(1250, "USD"), c.month)
+		got, err := afford(host.Kernel, plans)(t.Context(), money.New(1250, "USD"), c.month)
 		if err != nil || got.State != c.want || got.Left != left || !got.By.Equal(july) || len(got.Missing) != 1 {
 			t.Errorf("%q in %v: %+v, %v", c.state, c.month, got, err)
 		}
@@ -61,11 +62,11 @@ func TestEveryAnswerOfPlanningIsPassedOn(t *testing.T) {
 			t.Errorf("asked %+v", plans.asked)
 		}
 	}
-	if _, err := afford(&plansThatSay{says: planning.Purchase{State: "perhaps"}})(t.Context(), left, time.Time{}); !errors.Is(err, kernel.ErrInternal) {
+	if _, err := afford(host.Kernel, &plansThatSay{says: planning.Purchase{State: "perhaps"}})(t.Context(), left, time.Time{}); !errors.Is(err, kernel.ErrInternal) {
 		t.Errorf("an unknown answer: %v", err)
 	}
 	broken := errors.New("broken")
-	if _, err := afford(&plansThatSay{err: broken})(t.Context(), left, time.Time{}); !errors.Is(err, broken) {
+	if _, err := afford(host.Kernel, &plansThatSay{err: broken})(t.Context(), left, time.Time{}); !errors.Is(err, broken) {
 		t.Errorf("no answer: %v", err)
 	}
 }

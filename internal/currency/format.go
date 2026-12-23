@@ -15,7 +15,7 @@ func (r Rates) FormatAccounting(m money.Money, toCurrency string) (string, error
 	if err != nil {
 		return "", err
 	}
-	return money.FormatAccounting(conv.Amount, Decimals(toCurrency), Symbol(toCurrency)), nil
+	return r.TwoDecimals.Format(conv), nil
 }
 
 // FormatInBase converts m into the rate table's base currency and renders it

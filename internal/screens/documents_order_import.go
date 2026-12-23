@@ -70,7 +70,7 @@ func OrderImportCard(_ orderImportCardProps) ui.Node {
 			msg.Set(uistate.T("orderimport.emptyPaste"))
 			return
 		}
-		runMatch(orderimport.ParseOrdersPaste(pasteText.Get(), base))
+		runMatch(orderimport.ParseOrdersPaste(pasteText.Get(), base, uistate.Units()))
 	}
 	onPasteInput := func(v string) { pasteText.Set(v) }
 	onChooseFile := func() {
@@ -81,7 +81,7 @@ func OrderImportCard(_ orderImportCardProps) ui.Node {
 				msg.Set(uistate.T("impc.tooManyRows", maxImportRows))
 				return
 			}
-			orders, unread, err := orderimport.ParseRetailCSV(string(data), base)
+			orders, unread, err := orderimport.ParseRetailCSV(string(data), base, uistate.Units())
 			if err != nil {
 				msg.Set(err.Error())
 				return
@@ -193,7 +193,7 @@ func orderImportRow(props orderImportRowProps) ui.Node {
 	items := make([]ui.Node, 0, len(m.Order.Items))
 	for _, item := range m.Order.Items {
 		items = append(items, Div(css.Class("muted", tw.FontXS),
-			Span(importdraft.OrderItemLabel(item, cur, uistate.T)),
+			Span(importdraft.OrderItemLabel(item, cur, uistate.T, uistate.Units())),
 		))
 	}
 	return Div(css.Class("doc-order-row", tw.Flex, tw.ItemsCenter, tw.Gap2, tw.Mt1),

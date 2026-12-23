@@ -37,7 +37,7 @@ func TestBatchPreviewChecksAccountCurrencyAndArithmetic(t *testing.T) {
 			for _, tx := range tc.incoming {
 				batch.Rows = append(batch.Rows, staging.Row{Verdict: staging.New, Transaction: tx})
 			}
-			p := BatchPreview(batch, []domain.Account{tc.account}, tc.txns, "a")
+			p := BatchPreview(batch, []domain.Account{tc.account}, tc.txns, "a", nil)
 			if p.HasBalance != tc.valid || p.Net != tc.net || p.After != tc.after || len(p.Failures) != 1 || p.Failures[0].Line != 7 || p.Failures[0].Reason != "bad" {
 				t.Fatalf("%+v", p)
 			}
@@ -46,7 +46,7 @@ func TestBatchPreviewChecksAccountCurrencyAndArithmetic(t *testing.T) {
 			}
 		})
 	}
-	if BatchPreview(staging.Batch{}, nil, nil, "a").HasBalance || ApprovedTransactions(staging.Batch{}) != nil {
+	if BatchPreview(staging.Batch{}, nil, nil, "a", nil).HasBalance || ApprovedTransactions(staging.Batch{}) != nil {
 		t.Fatal("nil")
 	}
 }
@@ -80,7 +80,7 @@ func TestBatchPreviewLiabilityOwedBothSignConventions(t *testing.T) {
 				{ID: "r1", Verdict: staging.New, AmountMinor: tt.charge, InflowSign: inflow, Transaction: domain.Transaction{AccountID: "card", Amount: money.New(tt.charge, "USD")}},
 				{ID: "r2", Verdict: staging.New, AmountMinor: tt.payment, InflowSign: inflow, Transaction: domain.Transaction{AccountID: "card", Amount: money.New(tt.payment, "USD")}},
 			}}
-			p := BatchPreview(batch, []domain.Account{card}, nil, "card")
+			p := BatchPreview(batch, []domain.Account{card}, nil, "card", nil)
 			if !p.HasBalance || !p.IsLiability {
 				t.Fatalf("expected valid liability preview, got %+v", p)
 			}
@@ -111,14 +111,14 @@ func TestRawPreviewSkipsInvalidAndChecksSums(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			account := domain.Account{ID: "a", Currency: "USD", OpeningBalance: money.New(tc.opening, "USD")}
-			p := RawPreview([]domain.Account{account}, nil, "a", tc.rows)
+			p := RawPreview([]domain.Account{account}, nil, "a", tc.rows, nil)
 			if p.HasBalance != tc.valid || p.Net != tc.net || p.After != tc.after {
 				t.Fatal(p)
 			}
 		})
 	}
 	account := domain.Account{ID: "a", Currency: "USD"}
-	if RawPreview(nil, nil, "a", nil).HasBalance || RawPreview([]domain.Account{account}, []domain.Transaction{{AccountID: "a", Amount: money.New(1, "EUR")}}, "a", nil).HasBalance {
+	if RawPreview(nil, nil, "a", nil, nil).HasBalance || RawPreview([]domain.Account{account}, []domain.Transaction{{AccountID: "a", Amount: money.New(1, "EUR")}}, "a", nil, nil).HasBalance {
 		t.Fatal("invalid balance exposed")
 	}
 }
@@ -127,14 +127,14 @@ func TestReceiptCandidates(t *testing.T) {
 	date := time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC)
 	txns := []domain.Transaction{{ID: "a", Date: date, Desc: "Shop", Amount: money.New(-100, "USD")}}
 	for _, total := range []string{"bad", "0", "-1"} {
-		if got := ReceiptCandidates(nil, "Shop", total, "USD", txns, date); got != nil {
+		if got := ReceiptCandidates(nil, "Shop", total, "USD", txns, date, nil); got != nil {
 			t.Fatal(got)
 		}
 	}
-	if got := ReceiptCandidates([]extract.Row{{Date: "2026-01-31"}}, "Shop", "1.00", "USD", txns, time.Time{}); len(got) != 1 || got[0].Txn.ID != "a" {
+	if got := ReceiptCandidates([]extract.Row{{Date: "2026-01-31"}}, "Shop", "1.00", "USD", txns, time.Time{}, nil); len(got) != 1 || got[0].Txn.ID != "a" {
 		t.Fatal(got)
 	}
-	if got := ReceiptCandidates(nil, "Shop", "1.00", "USD", nil, date); len(got) != 0 {
+	if got := ReceiptCandidates(nil, "Shop", "1.00", "USD", nil, date, nil); len(got) != 0 {
 		t.Fatal(got)
 	}
 }
@@ -148,10 +148,10 @@ func TestReceiptMatchDateChangesFallbackCandidatesByCalendarDay(t *testing.T) {
 		t.Fatalf("effective fallback dates = %s and %s", jan31, feb6)
 	}
 	txn := []domain.Transaction{{ID: "candidate", Date: jan31, Desc: "Shop", Amount: money.New(-100, "USD")}}
-	if got := ReceiptCandidates(rows, "Shop", "1.00", "USD", txn, jan31); len(got) != 1 {
+	if got := ReceiptCandidates(rows, "Shop", "1.00", "USD", txn, jan31, nil); len(got) != 1 {
 		t.Fatalf("same-day fallback candidates = %v", got)
 	}
-	if got := ReceiptCandidates(rows, "Shop", "1.00", "USD", txn, feb6); len(got) != 0 {
+	if got := ReceiptCandidates(rows, "Shop", "1.00", "USD", txn, feb6, nil); len(got) != 0 {
 		t.Fatalf("six-day-old transaction remained a candidate after fallback-date change: %v", got)
 	}
 	parsedRows := []extract.Row{{Date: "2026-01-31"}}
@@ -172,7 +172,7 @@ func FuzzRawPreviewReconciles(f *testing.F) {
 			return
 		}
 		account := domain.Account{ID: "a", Currency: "USD", OpeningBalance: money.New(opening, "USD")}
-		p := RawPreview([]domain.Account{account}, nil, "a", []extract.Row{{Amount: money.FormatMinor(a, 2)}, {Amount: money.FormatMinor(b, 2)}})
+		p := RawPreview([]domain.Account{account}, nil, "a", []extract.Row{{Amount: money.FormatMinor(a, 2)}, {Amount: money.FormatMinor(b, 2)}}, nil)
 		if !p.HasBalance || p.Net != net || p.After != after {
 			t.Fatalf("%d + (%d + %d): %+v", opening, a, b, p)
 		}

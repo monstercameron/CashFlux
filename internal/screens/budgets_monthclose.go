@@ -15,7 +15,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
@@ -54,7 +53,7 @@ func buildMonthCloseSummary(app *appstate.App, v budgetView, bs, be time.Time) m
 	if err := errors.Join(transactionsErr, settingsErr); err != nil {
 		return monthclose.Summary{Error: fmt.Errorf("read month-close income: %w", err)}
 	}
-	rates := currency.Rates{Base: v.Base, Rates: settings.FXRates}
+	rates := settings.RatesIn(v.Base)
 	actual := int64(0)
 	if lines, err := reports.IncomeByCategoryChecked(transactions, bs, be, rates); err == nil {
 		for _, ln := range lines {

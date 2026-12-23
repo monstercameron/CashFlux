@@ -42,9 +42,9 @@ type Draft struct {
 }
 
 // Amount returns the amount in the smallest unit of a currency, or an error when it has more decimals
-// than that currency.
-func (d Draft) Amount(code string) (int64, error) {
-	return money.ParseMinor(d.MajorString, currency.Decimals(code))
+// than the household counts that currency in.
+func (d Draft) Amount(code string, units currency.Units) (int64, error) {
+	return money.ParseMinor(d.MajorString, units.Decimals(code))
 }
 
 // Parse splits s into clauses and parses each into a Draft. Clauses with no usable

@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -221,7 +220,7 @@ func onGoals(e *engine, flows []workflow.Workflow) error {
 	if err != nil {
 		return err
 	}
-	rates := currency.Rates{Base: settings.BaseCurrency, Rates: settings.FXRates}
+	rates := settings.RatesIn(settings.BaseCurrency)
 	todos, err := kernel.List(e.tx, kernel.Tasks)
 	if err != nil {
 		return err

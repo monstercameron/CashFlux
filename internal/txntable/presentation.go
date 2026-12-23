@@ -99,16 +99,16 @@ type Fact struct{ Class, TestID, Text string }
 
 // CountFacts derives existing count, transfer, conversion and exclusion labels.
 // The transaction count formatter is supplied by the toolbar's presentation edge.
-func CountFacts(rows []domain.Transaction, base string, rates map[string]money.Rate, cached []txnview.View, labels Labels, countLabel func(int) string) []Fact {
+func CountFacts(rows []domain.Transaction, rates currency.Rates, cached []txnview.View, labels Labels, countLabel func(int) string) []Fact {
 	facts := []Fact{{Class: "txn-count-fact", TestID: "txn-count-transaction-total", Text: countLabel(len(rows))}}
 	var view txnview.View
 	if len(cached) == 1 {
 		view = cached[0]
 	} else {
-		view, _ = txnview.Summarize(rows, currency.Rates{Base: base, Rates: rates}, base)
+		view, _ = txnview.Summarize(rows, rates, rates.Base)
 	}
 	if view.Transferred > 0 {
-		facts = append(facts, Fact{Class: "txn-count-fact", TestID: "txn-count-moved", Text: labels.T("transactions.scopeMoved", labels.Money(money.New(view.Transferred, base)))})
+		facts = append(facts, Fact{Class: "txn-count-fact", TestID: "txn-count-moved", Text: labels.T("transactions.scopeMoved", labels.Money(money.New(view.Transferred, rates.Base)))})
 	}
 	if view.UnpairedRows == 1 {
 		facts = append(facts, Fact{Class: "txn-count-fact txn-count-unpaired", Text: labels.T("transactions.scopeUnpairedOne")})

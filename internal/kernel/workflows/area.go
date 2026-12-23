@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/sweep"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 	"github.com/monstercameron/CashFlux/internal/txncontext"
 	"github.com/monstercameron/CashFlux/internal/wfpreset"
@@ -294,7 +295,7 @@ func (a area) Try(ctx context.Context, draft Draft) (Run, error) {
 		}
 		if draft.ID == RoundUpID {
 			action := draft.Actions[0].record()
-			action.Step = int64(draft.Actions[0].Step) * stepUnit(v.home.accounts[action.TransferFromAccountID].Currency)
+			action.Step = int64(draft.Actions[0].Step) * sweep.Unit(v.home.accounts[action.TransferFromAccountID].Currency, v.home.rates.TwoDecimals)
 			w = monthlyWorkflow(RoundUpID, draft.Name, true, v.today, action)
 		}
 		run, err := v.try(w, d.known)

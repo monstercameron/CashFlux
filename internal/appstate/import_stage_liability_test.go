@@ -44,7 +44,7 @@ func TestStageLiabilityCardTranslatesCashflowSignToOwedBalance(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			preview := importdraft.BatchPreview(staged.Batch, app.Accounts(), app.Transactions(), "card")
+			preview := importdraft.BatchPreview(staged.Batch, app.Accounts(), app.Transactions(), "card", nil)
 			if !preview.HasBalance || !preview.IsLiability {
 				t.Fatalf("expected liability balance preview, got %+v", preview)
 			}

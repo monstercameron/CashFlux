@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -85,7 +86,7 @@ func TestV5RowTableCountFactsRenderBesideTable(t *testing.T) {
 	}
 	f := render.New(t)
 	defer f.Cleanup()
-	f.Render(txnTableCountFacts(txnV5RowTransfers(rows, false), "USD", nil))
+	f.Render(txnTableCountFacts(txnV5RowTransfers(rows, false), currency.Rates{Base: "USD"}))
 	if byTestID(f, "div", "txn-table-count-facts") == nil {
 		t.Fatal("table count facts did not render beside the table")
 	}

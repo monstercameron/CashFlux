@@ -26,21 +26,21 @@ import (
 const receiptLines = 100
 
 // split reads a file into imports, one for each account it is about. code is the currency of a
-// receipt that names none. unread says that only a service can read the file.
-func split(f File, code string) (parts []*imported, unread bool, err error) {
+// receipt that names none, and units what the household counts amounts in. unread says that only a service can read the file.
+func split(f File, code string, units currency.Units) (parts []*imported, unread bool, err error) {
 	sum := sha256.Sum256(f.Data)
 	base := head{Kind: Statement, Sum: hex.EncodeToString(sum[:]), PaymentID: f.TransactionID}
 	pdf := bytes.HasPrefix(f.Data, []byte("%PDF"))
 	text := plainText(f.Data, pdf)
 	source, err := statement.Open(f.Data)
-	if orders := ordersFrom(base, text, code); orders != nil && !pdf && f.TransactionID == "" {
+	if orders := ordersFrom(base, text, code, units); orders != nil && !pdf && f.TransactionID == "" {
 		if len(orders.lines) > limits.Lines {
 			return nil, false, refuse("file", ProblemLines, f.Name, limits.Lines)
 		}
 		orders.Cut = source.CutOff
 		return []*imported{orders}, false, nil
 	}
-	receipt := receiptFrom(base, text, code)
+	receipt := receiptFrom(base, text, code, units)
 	unclear := errors.Is(err, statement.ErrPicture) || errors.Is(err, statement.ErrKind)
 	switch {
 	case receipt != nil && (f.TransactionID != "" || unclear):
@@ -93,11 +93,11 @@ func plainText(data []byte, pdf bool) string {
 }
 
 // receiptFrom reads a text as one receipt, or returns nil when it is none.
-func receiptFrom(base head, text, code string) *imported {
+func receiptFrom(base head, text, code string, units currency.Units) *imported {
 	if strings.Count(text, "\n") > receiptLines {
 		return nil
 	}
-	r, ok := receipttext.Read(text, currency.Decimals(code))
+	r, ok := receipttext.Read(text, units.Decimals(code))
 	if !ok {
 		return nil
 	}
@@ -112,11 +112,11 @@ func receiptFrom(base head, text, code string) *imported {
 
 // ordersFrom reads the list of orders of a shop, or returns nil when a text is none. A line that
 // cannot be read is kept as one, so that it is asked about.
-func ordersFrom(base head, text, code string) *imported {
-	orders, unread, err := orderimport.ParseRetailCSV(text, code)
+func ordersFrom(base head, text, code string, units currency.Units) *imported {
+	orders, unread, err := orderimport.ParseRetailCSV(text, code, units)
 	named := func(o orderimport.Order) bool { return len(o.Items) > 0 }
 	if err != nil || !slices.ContainsFunc(orders, named) {
-		if orders, unread = orderimport.ParseOrdersPaste(text, code); len(orders) == 0 {
+		if orders, unread = orderimport.ParseOrdersPaste(text, code, units); len(orders) == 0 {
 			return nil
 		}
 	}
@@ -153,13 +153,13 @@ func ordersFrom(base head, text, code string) *imported {
 }
 
 // readAs reads the text of an import anew, as one receipt or as a list.
-func (in *imported) readAs(r kernel.Reader, receipt bool, base string) error {
+func (in *imported) readAs(r kernel.Reader, receipt bool, base string, units currency.Units) error {
 	if receipt == (in.Kind == Receipt) {
 		return nil
 	}
 	var read *imported
 	if receipt {
-		read = receiptFrom(head{}, in.Text, base)
+		read = receiptFrom(head{}, in.Text, base, units)
 	} else if source, err := statement.OpenText(in.Text); err == nil {
 		read = byAccount(head{Kind: Statement}, source)[0]
 	}

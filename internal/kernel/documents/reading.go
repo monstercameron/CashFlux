@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/docfile"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -37,11 +38,17 @@ func (s service) Read(ctx context.Context, importID string, file File) (Outcome,
 	if int64(len(file.Data)) > limits.Bytes {
 		return Outcome{}, refuse("file", ProblemSize, file.Name, limits.Bytes)
 	}
-	code, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (string, error) { return currencyFor(r, file) })
+	var units currency.Units
+	code, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (code string, err error) {
+		if units, err = kernelread.Units(r); err != nil {
+			return "", err
+		}
+		return currencyFor(r, file)
+	})
 	if err != nil {
 		return Outcome{}, err
 	}
-	parts, unread, err := split(file, code)
+	parts, unread, err := split(file, code, units)
 	if err != nil {
 		return Outcome{}, err
 	}

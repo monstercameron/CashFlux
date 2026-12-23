@@ -162,7 +162,7 @@ func SubscriptionsPanel(p SubscriptionsPanelProps) ui.Node {
 	if settingsErr != nil {
 		settingsErr = fmt.Errorf("read subscription settings: %w", settingsErr)
 	}
-	rates := currency.Rates{Base: base, Rates: settings.FXRates}
+	rates := settings.RatesIn(base)
 
 	// C166: load detection preferences and filter transactions before detection so
 	// charges from ignored categories or account types are never considered. This

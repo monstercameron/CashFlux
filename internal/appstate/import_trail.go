@@ -81,7 +81,7 @@ func importTrailChange(batch StagedImport, documentID string) ([]store.RecordCha
 // lineKey is the dedupe.Key of a row as the file has it: with the account and the currency it was
 // read for, and the amount with the sign of the file. A line that the person had to correct before it
 // could be read at all is known by what they made of it.
-func lineKey(row extract.Row, account func(string) (domain.Account, bool)) string {
+func lineKey(row extract.Row, account func(string) (domain.Account, bool), units currency.Units) string {
 	for _, line := range []extract.Line{row.File, row.Line()} {
 		ac, found := account(line.AccountID)
 		if !found {
@@ -91,7 +91,7 @@ func lineKey(row extract.Row, account func(string) (domain.Account, bool)) strin
 		if err != nil {
 			continue
 		}
-		minor, err := staging.ParseAmount(line.Amount, currency.Decimals(ac.Currency))
+		minor, err := staging.ParseAmount(line.Amount, units.Decimals(ac.Currency))
 		if err != nil {
 			continue
 		}

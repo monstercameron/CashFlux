@@ -30,7 +30,7 @@ func (f *finder) base(m money.Money) (money.Money, bool) {
 
 func (f *finder) largeCharges() {
 	limit := f.threshold(notify.RuleLarge)
-	body := say("notify.paymentBody", amount(money.New(limit, f.Rates.Base)))
+	body := say("notify.paymentBody", f.amount(money.New(limit, f.Rates.Base)))
 	for _, txn := range f.Transactions {
 		if limit <= 0 || !txn.IsExpense() || !f.recent(txn, recentDays) {
 			continue
@@ -63,8 +63,8 @@ func (f *finder) unusualCharges() {
 	}
 	for _, finding := range job.Findings() {
 		txn := finding.Transaction
-		charge := amount(money.New(finding.AmountMinor, f.Rates.Base))
-		typical := amount(money.New(finding.TypicalMinor, f.Rates.Base))
+		charge := f.amount(money.New(finding.AmountMinor, f.Rates.Base))
+		typical := f.amount(money.New(finding.TypicalMinor, f.Rates.Base))
 		label, paid := described(txn.Payee, txn.Desc), txn.Amount.Abs()
 		f.add(notify.Candidate{
 			RuleID: notify.RuleUnusual, Severity: notify.SeverityWarning, Occurrence: "unusual:" + txn.ID, At: txn.Date, Amount: &paid,
@@ -122,7 +122,7 @@ func (f *finder) lowBalances() {
 		if !balance.IsNegative() && (!ok || inBase.Amount >= floor) {
 			continue
 		}
-		limit := amount(money.New(floor, f.Rates.Base))
+		limit := f.amount(money.New(floor, f.Rates.Base))
 		severity, title, body := notify.SeverityWarning, "notify.lowTitle", say("notify.lowBody", limit)
 		if balance.IsNegative() {
 			severity, title, body = notify.SeverityCritical, "notify.overdrawnTitle", say("notify.overdrawnBody")
@@ -134,7 +134,7 @@ func (f *finder) lowBalances() {
 			Reason: notify.Reason{
 				Trigger:     say("why.lowBalance"),
 				Threshold:   say("why.lowFloorAmount", limit),
-				Observed:    say("why.lowNowAmount", amount(balance)),
+				Observed:    say("why.lowNowAmount", f.amount(balance)),
 				EntityLabel: copytext.Plain(a.Name), EntityHref: "/accounts",
 			},
 		})
@@ -163,7 +163,7 @@ func (f *finder) digest() {
 	if !monthly {
 		key = notify.WeekKey(start.AddDate(0, 0, 1))
 	}
-	in, out := amount(money.New(flow.Income, f.Rates.Base)), amount(money.New(flow.Expense, f.Rates.Base))
+	in, out := f.amount(money.New(flow.Income, f.Rates.Base)), f.amount(money.New(flow.Expense, f.Rates.Base))
 	f.add(notify.Candidate{
 		RuleID: notify.RuleDigest, Severity: notify.SeverityInfo, Occurrence: "digest@" + key, Subject: "digest",
 		From: dateutil.CalendarDayUTC(from), To: dateutil.CalendarDayUTC(to.AddDate(0, 0, -1)),

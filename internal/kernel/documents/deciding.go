@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -47,7 +46,7 @@ func (s service) Answer(ctx context.Context, importID string, question QuestionK
 			in.AccountID = choice
 			return in.useFormat(tx)
 		case QuestionReceipt:
-			return in.readAs(tx, choice == Yes, c.world.base)
+			return in.readAs(tx, choice == Yes, c.world.base, c.world.units)
 		}
 		if in.Answers == nil {
 			in.Answers = map[QuestionKind]string{}
@@ -68,7 +67,7 @@ func (c compared) reads(question QuestionKind, choice string) string {
 		}
 	case QuestionDecimal:
 		for _, mark := range []rune{'.', ','} {
-			if minor, ok := c.said.source.Amount(c.said.doubts.Decimal.Example, mark, currency.Decimals(c.said.code)); ok && plain(minor, c.said.code) == choice {
+			if minor, ok := c.said.source.Amount(c.said.doubts.Decimal.Example, mark, c.said.units.Decimals(c.said.code)); ok && c.said.plain(minor, c.said.code) == choice {
 				return string(mark)
 			}
 		}

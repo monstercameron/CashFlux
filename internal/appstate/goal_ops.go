@@ -45,7 +45,7 @@ func (a *App) goalEvaluationRates() currency.Rates {
 	if base == "" {
 		base = "USD"
 	}
-	return currency.Rates{Base: base, Rates: settings.FXRates}
+	return settings.RatesIn(base)
 }
 
 // goalCompletionForWrite keeps the existing nonfinancial write-trigger contract.

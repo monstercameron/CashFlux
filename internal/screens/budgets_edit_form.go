@@ -13,7 +13,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/coverformula"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
@@ -300,7 +299,7 @@ func budgetRecommendationLine(app *appstate.App, b domain.Budget, status budgeti
 	if base == "" {
 		base = budgetBaseCurrency(base)
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	projected, err := budgeting.PeriodEquivalent(status.Projection.Projected, b.Period, domain.PeriodMonthly)
 	if err != nil {
 		return P(css.Class("t-caption", tw.TextWarn), Attr("data-testid", "budget-limit-recommendation-incomplete"), uistate.T("budgets.recommendationIncomplete"))
@@ -522,7 +521,7 @@ func buildCoverContext(app *appstate.App, weekStart time.Weekday, payCycleAnchor
 	if base == "" {
 		base = budgetBaseCurrency(base)
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	ms, me := dateutil.MonthRange(now)
 	data := app.EngineRecords()
 	data.Ledger, data.Rates, data.Now = budgetLedgerForApp(app), rates, now

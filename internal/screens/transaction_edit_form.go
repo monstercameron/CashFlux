@@ -34,7 +34,7 @@ import (
 // converted to the household base currency via the FX table so a multi-currency
 // history reads as one figure.
 func merchantContextPanel(app *appstate.App, txn domain.Transaction) ui.Node {
-	view := txnform.MerchantContext(txn, app.Transactions(), app.PayeeResolver(), app.Settings().BaseCurrency, app.Settings().FXRates, time.Now(), uistate.LoadPrefs().WeekStartWeekday())
+	view := txnform.MerchantContext(txn, app.Transactions(), app.PayeeResolver(), app.Settings().RatesIn(app.Settings().BaseCurrency), time.Now(), uistate.LoadPrefs().WeekStartWeekday())
 	if !view.Show {
 		return Fragment()
 	}

@@ -19,6 +19,7 @@ type before struct {
 	domain.Document
 	account domain.Account
 	base    string // the currency of the household
+	units   currency.Units
 	booked  []domain.Transaction
 }
 
@@ -40,7 +41,7 @@ func readBefore(r kernel.Reader, importID string) (before, error) {
 	if err != nil {
 		return before{}, err
 	}
-	return before{d, account, household.BaseCurrency, bookedBy(all)[importID]}, nil
+	return before{d, account, household.BaseCurrency, household.TwoDecimals, bookedBy(all)[importID]}, nil
 }
 
 // bookedBy sorts transactions by the import they came with.
@@ -111,7 +112,7 @@ func (b before) only() *purchase {
 		return nil
 	}
 	out := purchase{Shop: b.Extracted[0].Description, Currency: cmp.Or(b.account.Currency, b.base)}
-	if amount, err := statement.ParseAmount(b.Extracted[0].Amount, currency.Decimals(out.Currency)); err == nil {
+	if amount, err := statement.ParseAmount(b.Extracted[0].Amount, b.units.Decimals(out.Currency)); err == nil {
 		out.Total = -amount
 	}
 	return &out

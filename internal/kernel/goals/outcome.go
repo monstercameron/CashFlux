@@ -205,7 +205,7 @@ func (in look) basics(code string) (*Basics, error) {
 		if err != nil {
 			return nil, err
 		}
-		if *to, err = wholeUnit(there); err != nil {
+		if *to, err = wholeUnit(there, in.Rates.TwoDecimals); err != nil {
 			return nil, err
 		}
 	}
@@ -213,11 +213,8 @@ func (in look) basics(code string) (*Basics, error) {
 }
 
 // wholeUnit rounds an amount up to a whole unit of its currency.
-func wholeUnit(amount money.Money) (money.Money, error) {
-	unit := int64(1)
-	for range currency.Decimals(amount.Currency) {
-		unit *= 10
-	}
+func wholeUnit(amount money.Money, in currency.Units) (money.Money, error) {
+	unit := in.Whole(amount.Currency)
 	units, err := money.CeilDiv(amount.Amount, unit)
 	if err == nil {
 		units, err = money.Mul(units, unit)

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/backup"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
@@ -91,6 +92,7 @@ type alarm struct {
 	rules    notify.RuleConfig
 	reminder backup.Cadence
 	base     string
+	units    currency.Units
 	members  []domain.Member
 }
 
@@ -100,7 +102,7 @@ func openAlarm(r kernel.Reader) (alarm, error) {
 	if err != nil {
 		return a, err
 	}
-	a.base = normalCode(stored.BaseCurrency)
+	a.base, a.units = normalCode(stored.BaseCurrency), stored.TwoDecimals
 	if a.rules, err = ruleConfig(r); err != nil {
 		return a, err
 	}
@@ -133,13 +135,13 @@ func (a alarm) rule(kind AlertKind, asks Asks) AlertRule {
 	switch asks {
 	case AsksAmount:
 		saved := a.rules.Thresholds[id]
-		limit := money.New(notify.StandardLimit(id, a.base), a.base)
+		limit := money.New(notify.StandardLimit(id, a.base, a.units), a.base)
 		if saved > 0 {
 			limit.Amount = saved
 		}
 		out.Limit = &limit
 		if saved > 0 && a.rules.LimitIn[id] != a.base {
-			out.Doubt = doubt(limit)
+			out.Doubt = doubt(limit, a.units)
 		}
 	case AsksDays:
 		out.Days = int(notify.EffectiveThreshold(id, a.rules, standardDays(id)))
@@ -167,8 +169,8 @@ func (a alarm) stamp(rule AlertRule) kernel.Stamp {
 
 // doubt returns what an amount was meant to be that was saved as if the currency had cents, or nil for
 // one that has. An amount too large for that was not meant that way.
-func doubt(limit money.Money) *money.Money {
-	units := unit(limit.Currency)
+func doubt(limit money.Money, in currency.Units) *money.Money {
+	units := in.Whole(limit.Currency)
 	if units == 100 || limit.Amount > math.MaxInt64/units {
 		return nil
 	}

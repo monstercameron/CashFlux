@@ -259,7 +259,7 @@ func readHoldings(r kernel.Reader, today time.Time) (holdings, error) {
 	if err != nil {
 		return h, err
 	}
-	h.rates = currency.Rates{Base: settings.BaseCurrency, Rates: settings.FXRates}
+	h.rates = settings.RatesIn(settings.BaseCurrency)
 	list, err := kernel.List(r, kernel.Accounts)
 	if err != nil {
 		return h, err

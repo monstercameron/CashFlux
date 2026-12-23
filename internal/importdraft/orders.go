@@ -44,12 +44,12 @@ func OrderItem(item orderimport.Item) (quantity int, total int64, err error) {
 }
 
 // OrderItemLabel formats a checked line using the existing item and error copy.
-func OrderItemLabel(item orderimport.Item, cur string, translate Translate) string {
+func OrderItemLabel(item orderimport.Item, cur string, translate Translate, units currency.Units) string {
 	qty, total, err := OrderItem(item)
 	if err != nil {
 		return translate("documents.linesUnreadable")
 	}
-	return translate("orderimport.itemLine", qty, item.Name, money.FormatAccounting(total, currency.Decimals(cur), currency.Symbol(cur)))
+	return translate("orderimport.itemLine", qty, item.Name, money.FormatAccounting(total, units.Decimals(cur), currency.Symbol(cur)))
 }
 
 // OrderSplit maps order items to expense categories before proposing a balanced split.

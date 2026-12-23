@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/agentmemory"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -167,7 +166,7 @@ type writer struct {
 }
 
 func (w *writer) amount(m money.Money) string {
-	return money.FormatMinor(m.Amount, currency.Decimals(m.Currency))
+	return w.Rates.TwoDecimals.Plain(m)
 }
 
 func (w *writer) total(name string, t kernel.Total) sheetTotal {

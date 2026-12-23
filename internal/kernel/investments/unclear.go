@@ -44,7 +44,7 @@ func (p plan) setCurrency(accountID, code string) error {
 	}
 	// The older forms saved what was typed in cents of the household's currency. 100.00 is 10000 of
 	// them, which would be read as 10,000 yen.
-	if decimals(code) != decimals(p.rates.Base) {
+	if p.rates.TwoDecimals.Decimals(code) != p.rates.TwoDecimals.Decimals(p.rates.Base) {
 		return problem("currency", ProblemDecimals, p.rates.Base)
 	}
 	code = strings.ToUpper(strings.TrimSpace(code))

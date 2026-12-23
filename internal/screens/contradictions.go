@@ -103,6 +103,7 @@ func contradictionStrip(props contradictionStripProps) ui.Node {
 	var scoped []contradict.Finding
 	if app != nil {
 		all := contradict.Check(contradict.Data{
+			TwoDecimals:  uistate.Units(),
 			Accounts:     app.Accounts(),
 			Transactions: app.Transactions(),
 			Holdings:     app.Holdings(),

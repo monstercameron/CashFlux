@@ -628,7 +628,7 @@ func budgetBasisBodyReady(_ struct{}) ui.Node {
 	// averaging window), so the running total and per-source amounts preview unsaved edits
 	// and use the same window. Source rows truncate individually; the canonical
 	// combined preview may retain a minor-unit rounding remainder.
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	// C531: anchor the preview on the month the PAGE is showing, not on today, so
 	// the figure approved here is the figure the page will use. Paging back to a
 	// closed month previews that month.
@@ -1409,7 +1409,7 @@ func budgetAnnualGridWidget(props budgetListProps) ui.Node {
 	annualGrid := ui.CreateElement(BudgetAnnualGrid, budgetAnnualGridProps{
 		Budgets: budgetsForGrid,
 		App:     app, Scope: uistate.ActiveMemberFromScope(),
-		Rates:     currency.Rates{Base: v.Base, Rates: app.Settings().FXRates},
+		Rates:     app.Settings().RatesIn(v.Base),
 		WeekStart: pr.WeekStartWeekday(),
 		Now:       budgetNow(),
 		OnCell:    drillMonth,

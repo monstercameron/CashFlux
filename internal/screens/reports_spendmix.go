@@ -10,7 +10,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/spendmix"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
@@ -48,7 +47,7 @@ func spendMixSection(props spendMixProps) ui.Node {
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: settings.FXRates}
+	rates := settings.RatesIn(base)
 	fmtM := func(v int64) string { return fmtMoney(money.New(v, base)) }
 
 	mixKey := fmt.Sprintf("%s|%d|%d|%s|%s", revKey(app), props.From.Unix(), props.To.Unix(), base, uistate.ActiveLanguage())

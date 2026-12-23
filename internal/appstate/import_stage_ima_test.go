@@ -35,7 +35,7 @@ func TestIMAUIParserStageAndCommitAgree(t *testing.T) {
 			a := newApp(t, false)
 			seedAgreementAccount(t, a)
 			raw := []byte("date,account,desc,amount\n2026-06-01," + tc.account + ",Coffee,-4.50\n")
-			parsed, failed, err := store.TransactionsFromCSVResilientForAccountList(raw, "USD", "chk", []store.CSVAccount{{ID: "chk", Name: "Checking", Currency: "USD"}})
+			parsed, failed, err := store.TransactionsFromCSVResilientForAccountList(raw, "USD", "chk", []store.CSVAccount{{ID: "chk", Name: "Checking", Currency: "USD"}}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

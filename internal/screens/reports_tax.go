@@ -107,7 +107,7 @@ func taxDepthContent(p taxDepthContentProps) ui.Node {
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: settings.FXRates}
+	rates := settings.RatesIn(base)
 	fmtM := func(v int64) string { return fmtMoney(money.New(v, base)) }
 
 	taxKey := fmt.Sprintf("%s|%d|%d|%s", revKey(app), props.From.Unix(), props.To.Unix(), base)
@@ -485,7 +485,7 @@ func taxNetIncomeForWindow(app *appstate.App, window taxSectionProps) taxIncomeP
 		return unavailable(fmt.Errorf("read tax refund links: %w", err))
 	}
 	reportModelBuilt("tax-net-income")
-	value, err := taxgather.NetIncomeWithLinks(taxgather.NetIncomeInput{Transactions: transactions, Categories: categories, Links: links, Year: window.Year, From: window.From, To: window.To, Rates: currency.Rates{Base: base, Rates: settings.FXRates}})
+	value, err := taxgather.NetIncomeWithLinks(taxgather.NetIncomeInput{Transactions: transactions, Categories: categories, Links: links, Year: window.Year, From: window.From, To: window.To, Rates: settings.RatesIn(base)})
 	if err != nil {
 		return unavailable(err)
 	}

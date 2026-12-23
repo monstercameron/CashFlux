@@ -49,7 +49,7 @@ func budgetSummaryPlan(v budgetView, app *appstate.App, vw period.Window) budget
 	// is monthly, so every budget contributes its monthly equivalent before the
 	// plan is compared with income. Fall back to the existing view total only if a
 	// currency or cadence cannot be converted; the disclosure below says so.
-	rates := currency.Rates{Base: v.Base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(v.Base)
 	planTotal, planExcluded, planIssues := budgetSummaryWindowPlan(v.Statuses, vw, v.LastMonthMode, rates)
 	issues := append([]budgeting.ViewIssue(nil), planIssues...)
 	excluded := 0
@@ -315,7 +315,7 @@ func budgetFundingIncomeLines(app *appstate.App, wStart, wEnd time.Time, base st
 	var lines []reports.CategorySpend
 	if incomeErr == nil {
 		lines, incomeErr = reports.IncomeByCategoryChecked(transactions, wStart, wEnd,
-			currency.Rates{Base: base, Rates: settings.FXRates})
+			settings.RatesIn(base))
 	}
 	if incomeErr == nil {
 		budgetFundingIncomeCache.Set(key, budgetFundingIncomeMemo{lines: lines})

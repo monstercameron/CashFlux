@@ -336,7 +336,7 @@ func importStatementCheckBanner(c *documentsController) ui.Node {
 		// opening/closing interest is printed on a statement before account selection.
 		isLiability = strings.TrimSpace(c.stmtBalances.Get().InterestCharged) != ""
 	}
-	check := importdraft.ReconcileStatementBalances(c.rows, c.stmtBalances.Get(), isLiability, c.reviewCur)
+	check := importdraft.ReconcileStatementBalances(c.rows, c.stmtBalances.Get(), isLiability, c.reviewCur, uistate.Units())
 	addMissing := ui.UseEvent(Prevent(func() {
 		if c.busy() || c.aiLoading.Get() {
 			return

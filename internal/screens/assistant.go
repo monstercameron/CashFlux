@@ -25,7 +25,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/assistantview"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/flagverdict"
 	"github.com/monstercameron/CashFlux/internal/insights"
@@ -326,7 +325,7 @@ func assistantInsightsDataPanel() ui.Node {
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: settings.FXRates}
+	rates := settings.RatesIn(base)
 
 	accounts := app.Accounts()
 	sc := scopeAtom.Get()
@@ -743,7 +742,7 @@ func useAssistantBriefing(app *appstate.App, sc scope.ReportScope, selected insi
 		}
 		value := assistantview.DeriveBriefing(assistantview.BriefingInput{
 			Accounts: app.Accounts(), Transactions: budgetLedgerForApp(app), Categories: app.Categories(),
-			Scope: sc, Period: selected, Rates: currency.Rates{Base: base, Rates: settings.FXRates},
+			Scope: sc, Period: selected, Rates: settings.RatesIn(base),
 			Now: now, Uncategorized: uncategorized,
 		})
 		return &value
