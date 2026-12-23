@@ -4,6 +4,7 @@ package recurring
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -92,17 +93,17 @@ func TestOpeningPicksTheSentence(t *testing.T) {
 // Whatever a household has: what the page says about the days ahead comes from the one forecast.
 func TestWhatIsAheadAddsUp(t *testing.T) {
 	cadences := domain.Cadences()
-	for seed := range 60 {
-		r := random(seed)
+	for seed := range uint64(60) {
+		r := rand.New(rand.NewPCG(seed, 0))
 		var items []domain.Recurring
-		for i := range r.n(9) {
-			one := called(fmt.Sprint("r", i), fmt.Sprint("Item ", i), money.New(int64(r.n(200000)-150001), []string{"USD", "USD", "USD", "EUR"}[r.n(4)]), day(3, 18).AddDate(0, 0, r.n(80)-40))
-			one.Cadence, one.Autopay, one.Paused, one.AccountID = cadences[r.n(len(cadences))], r.n(4) == 0, r.n(6) == 0, []string{"chk", "eur", "car", ""}[r.n(4)]
+		for i := range r.IntN(9) {
+			one := called(fmt.Sprint("r", i), fmt.Sprint("Item ", i), money.New(int64(r.IntN(200000)-150001), []string{"USD", "USD", "USD", "EUR"}[r.IntN(4)]), day(3, 18).AddDate(0, 0, r.IntN(80)-40))
+			one.Cadence, one.Autopay, one.Paused, one.AccountID = cadences[r.IntN(len(cadences))], r.IntN(4) == 0, r.IntN(6) == 0, []string{"chk", "eur", "car", ""}[r.IntN(4)]
 			items = append(items, one)
 		}
 		f, api := setup(t, items...)
-		for i := range r.n(5) {
-			kerneltest.Seed(t, f, kernel.Transactions, spend(fmt.Sprint("t", i), "Something", day(3, 18).AddDate(0, 0, r.n(40)-20), usd(int64(r.n(400000)-100001))))
+		for i := range r.IntN(5) {
+			kerneltest.Seed(t, f, kernel.Transactions, spend(fmt.Sprint("t", i), "Something", day(3, 18).AddDate(0, 0, r.IntN(40)-20), usd(int64(r.IntN(400000)-100001))))
 		}
 		page := pageOf(t, api, View{From: day(3, 1), To: day(4, 30)})
 		paying, count, rows := int64(0), 0, 0

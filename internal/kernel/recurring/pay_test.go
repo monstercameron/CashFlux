@@ -5,6 +5,7 @@ package recurring
 import (
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -302,13 +303,9 @@ func TestDamagedListsStopPayments(t *testing.T) {
 // commands: whatever the app, a person and the bank do, no due date is paid for twice, none that
 // is open is passed over, and a match that somebody took apart stays apart.
 func TestOccurrencesFollowTheModel(t *testing.T) {
-	random := uint64(1)
-	pick := func(n int) int {
-		random = random*6364136223846793005 + 1442695040888963407
-		return int(random >> 33 % uint64(n))
-	}
 	seen := map[string]int{}
-	for run := range 60 {
+	for run := range uint64(60) {
+		pick := rand.New(rand.NewPCG(run, 0)).IntN
 		start := bill("gym", day(3, 1))
 		start.Cadence, start.Autopost = domain.CadenceWeekly, run%2 == 0
 		f, api := setup(t, start)

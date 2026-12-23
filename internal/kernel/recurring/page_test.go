@@ -6,6 +6,7 @@ import (
 	"bytes"
 	_ "embed"
 	"fmt"
+	"math/rand/v2"
 	"reflect"
 	"slices"
 	"strings"
@@ -189,43 +190,35 @@ func adds(t *testing.T, f Forecast, today time.Time) {
 	}
 }
 
-// random is a small generator, so that a failure comes back.
-type random uint64
-
-func (r *random) n(below int) int {
-	*r = *r*6364136223846793005 + 1442695040888963407
-	return int(uint64(*r>>33) % uint64(below))
-}
-
 func TestForecastsAndAgendasAgree(t *testing.T) {
 	cadences := []domain.RecurringCadence{domain.CadenceDaily, domain.CadenceWeekly, domain.CadenceBiweekly, domain.CadenceSemimonthly, domain.CadenceMonthly, domain.CadenceQuarterly, domain.CadenceYearly}
 	codes := []string{"USD", "USD", "EUR", "JPY"}
-	for seed := range 60 {
-		r := random(seed)
+	for seed := range uint64(60) {
+		r := rand.New(rand.NewPCG(seed, 0))
 		var items []domain.Recurring
-		for i := range 1 + r.n(8) {
-			item := domain.Recurring{ID: fmt.Sprint("r", i), Label: fmt.Sprint("Item ", i), Cadence: cadences[r.n(len(cadences))],
-				Amount: money.New(int64(r.n(200000)-150000), codes[r.n(4)]), NextDue: day(3, 18).AddDate(0, 0, r.n(90)-45),
-				Autopay: r.n(4) == 0, Autopost: r.n(3) == 0, Paused: r.n(6) == 0, AccountID: "chk"}
+		for i := range 1 + r.IntN(8) {
+			item := domain.Recurring{ID: fmt.Sprint("r", i), Label: fmt.Sprint("Item ", i), Cadence: cadences[r.IntN(len(cadences))],
+				Amount: money.New(int64(r.IntN(200000)-150000), codes[r.IntN(4)]), NextDue: day(3, 18).AddDate(0, 0, r.IntN(90)-45),
+				Autopay: r.IntN(4) == 0, Autopost: r.IntN(3) == 0, Paused: r.IntN(6) == 0, AccountID: "chk"}
 			if item.Amount.IsZero() {
 				item.Amount.Amount = -1
 			}
 			items = append(items, item)
 		}
 		f, api := setup(t, items...)
-		kerneltest.Seed(t, f, kernel.Transactions, spend("start", "Start", day(1, 1), usd(int64(r.n(500000)-100000))))
+		kerneltest.Seed(t, f, kernel.Transactions, spend("start", "Start", day(1, 1), usd(int64(r.IntN(500000)-100000))))
 		// Some due dates are paid, in one of the three ways.
 		paid := map[string]bool{}
 		for _, item := range items {
 			for i, due := range item.DueDates(day(3, 1), day(4, 20)) {
-				switch r.n(5) {
+				switch r.IntN(5) {
 				case 0:
 					if _, err := api.MarkPaid(t.Context(), bills.RecurringBill(item.ID), due); err != nil {
 						t.Fatal(err)
 					}
 				case 1:
 					id := fmt.Sprint("t", item.ID, i)
-					kerneltest.Seed(t, f, kernel.Transactions, spend(id, "Whatever", due, usd(-int64(1+r.n(500)))))
+					kerneltest.Seed(t, f, kernel.Transactions, spend(id, "Whatever", due, usd(-int64(1+r.IntN(500)))))
 					kerneltest.Seed(t, f, kernel.TxnLinks, matched(item.ID, due, id, due))
 				default:
 					continue

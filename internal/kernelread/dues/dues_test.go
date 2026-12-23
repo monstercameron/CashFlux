@@ -4,6 +4,7 @@ package dues_test
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"testing"
 	"time"
@@ -211,43 +212,35 @@ func TestTheAmountToKeep(t *testing.T) {
 	}
 }
 
-// random is a small generator, so that a failure comes back.
-type random uint64
-
-func (r *random) n(below int) int {
-	*r = *r*6364136223846793005 + 1442695040888963407
-	return int(uint64(*r>>33) % uint64(below))
-}
-
 // Whatever a household has entered and whatever is due: the end is what the accounts will hold when
 // everything entered has happened, and everything due that moves cash. The accounts add up to the
 // household on every day, apart from what names no account (#581).
 func TestAccountsAddUpToTheHousehold(t *testing.T) {
 	cash, places := []string{"chk", "sav"}, []string{"chk", "chk", "sav", "card", "own", ""}
-	for seed := range 80 {
-		r := random(seed)
+	for seed := range uint64(80) {
+		r := rand.New(rand.NewPCG(seed, 0))
 		f := home(t)
-		to := day(3, 18).AddDate(0, 0, 1+r.n(60))
+		to := day(3, 18).AddDate(0, 0, 1+r.IntN(60))
 		var items []domain.Recurring
 		cadences := domain.Cadences()
-		for i := range r.n(9) {
-			one := item(fmt.Sprint("i", i), usd(int64(r.n(90000)-60001)), cadences[r.n(len(cadences))], day(3, 18).AddDate(0, 0, r.n(60)-30), places[r.n(len(places))])
-			one.Autopay, one.Paused = r.n(4) == 0, r.n(6) == 0
+		for i := range r.IntN(9) {
+			one := item(fmt.Sprint("i", i), usd(int64(r.IntN(90000)-60001)), cadences[r.IntN(len(cadences))], day(3, 18).AddDate(0, 0, r.IntN(60)-30), places[r.IntN(len(places))])
+			one.Autopay, one.Paused = r.IntN(4) == 0, r.IntN(6) == 0
 			items = append(items, one)
-			if r.n(5) == 0 {
-				kerneltest.Seed(t, f, kernel.Cancellations, domain.SubscriptionCancellation{ID: one.ID, SubName: one.Label, CancelledOn: day(3, 18).AddDate(0, 0, r.n(40)-30)})
+			if r.IntN(5) == 0 {
+				kerneltest.Seed(t, f, kernel.Cancellations, domain.SubscriptionCancellation{ID: one.ID, SubName: one.Label, CancelledOn: day(3, 18).AddDate(0, 0, r.IntN(40)-30)})
 			}
 		}
 		kerneltest.Seed(t, f, kernel.Recurring, items...)
 		later := map[string]int64{"chk": 200000, "sav": 50000}
-		for i := range r.n(12) {
-			id, on, when, amount := fmt.Sprint("t", i), places[r.n(5)], day(3, 18).AddDate(0, 0, r.n(90)-30), int64(r.n(80000)-60000)
+		for i := range r.IntN(12) {
+			id, on, when, amount := fmt.Sprint("t", i), places[r.IntN(5)], day(3, 18).AddDate(0, 0, r.IntN(90)-30), int64(r.IntN(80000)-60000)
 			if amount == 0 {
 				continue
 			}
 			rows := []domain.Transaction{spend(id, on, when, usd(amount))}
-			if to := places[r.n(5)]; r.n(3) == 0 && to != on {
-				back := spend(id+"back", to, when.AddDate(0, 0, r.n(2)*r.n(5)), usd(-amount))
+			if to := places[r.IntN(5)]; r.IntN(3) == 0 && to != on {
+				back := spend(id+"back", to, when.AddDate(0, 0, r.IntN(2)*r.IntN(5)), usd(-amount))
 				back.TransferAccountID, back.TransferGroupID, rows[0].TransferAccountID, rows[0].TransferGroupID = on, id, to, id
 				rows = append(rows, back)
 			}
