@@ -56,7 +56,7 @@ func startReceiptSplitFlow(app *appstate.App, txn domain.Transaction) {
 	if useBackendAI {
 		uistate.PostNotice(uistate.T("imc.smartPlusServerDisclosure"), false)
 	} else {
-		uistate.PostNotice(uistate.T("imc.smartPlusOpenAIDisclosure"), false)
+		uistate.PostNotice(uistate.T("imc.smartPlusOpenAIDisclosure", uistate.AIServiceOf(false)), false)
 	}
 
 	// Name the step BEFORE handing off to the OS picker. A native file dialog is not

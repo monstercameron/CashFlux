@@ -19,7 +19,7 @@ func TestImportCopyExplainsSmartAndSmartPlus(t *testing.T) {
 		"impc.suggestDisclosure":        {"Transaction descriptions", "category names", "OpenAI", "your key", "after you choose", "charges"},
 		"imb.suggestLocal":              {"categories with rules", "on your device"},
 		"imb.suggestAI":                 {"categories with AI", "Smart+"},
-		"imb.disclosureDirect":          {"selected file", "transaction descriptions", "OpenAI", "Model:", "charges", "AI spend"},
+		"imb.disclosureDirect":          {"selected file", "transaction descriptions", "to %s", "Model:", "charges", "AI spend"},
 		"imb.disclosureProxy":           {"selected file", "transaction descriptions", "OpenAI through your server", "Model:", "AI spend"},
 		"imb.consent":                   {"Allow Smart+ to send", "Nothing is imported until you review and confirm"},
 	} {

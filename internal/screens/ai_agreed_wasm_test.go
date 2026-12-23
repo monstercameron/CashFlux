@@ -69,8 +69,8 @@ func TestTheImportAsksForEachService(t *testing.T) {
 	first := set("http://localhost:11434/v1")
 	c.startAI(send, func(string) {})
 	question := dialog()
-	if question == nil || len(sent) != 0 {
-		t.Fatalf("%d requests before the answer", len(sent))
+	if question == nil || !strings.Contains(question.Message, "http://localhost:11434/v1") || len(sent) != 0 {
+		t.Fatalf("%d requests before the answer to %+v", len(sent), question)
 	}
 	second := set("https://other.example/v1") // while the question is open
 	question.OnResult(true, "")
