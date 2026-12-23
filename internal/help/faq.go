@@ -50,7 +50,7 @@ func Items() []FAQItem {
 		},
 		{
 			Question: "What does Cloud Sync do, and does it cost anything?",
-			Answer:   "Cloud Sync keeps your CashFlux data in sync across multiple devices through Anthropic's hosted relay. It is part of the paid plan. Your free plan keeps data local only. When enabled, data is encrypted before leaving your device.",
+			Answer:   "Cloud Sync keeps your CashFlux data in sync across your devices through a CashFlux server. Data is encrypted before it leaves your device. With a server of your own there is nothing to pay. CashFlux Cloud, the server that would be run for you, is an optional paid add-on; the Plans page says whether it is open for subscriptions. Without sync, everything stays on this device and is free.",
 			Keywords: []string{"cloud", "sync", "multi-device", "devices", "paid", "plan", "subscription", "cost", "price", "encrypted"},
 		},
 		{
@@ -65,7 +65,7 @@ func Items() []FAQItem {
 		},
 		{
 			Question: "How do I add another person to my household?",
-			Answer:   "Go to Settings → Household Members and click Add member. Enter their name and choose a role (Viewer, Editor, or Admin). Each member can have their own budgets, goals, and spending views. Note: multi-user access is local only — each person uses the app on this device (or syncs via Cloud Sync on the paid plan).",
+			Answer:   "Go to Settings → Household Members and click Add member. Enter their name and choose a role (Viewer, Editor, or Admin). Each member can have their own budgets, goals, and spending views. Note: multi-user access is local only — each person uses the app on this device (or syncs through a CashFlux server).",
 			Keywords: []string{"household", "member", "family", "partner", "spouse", "add user", "role", "viewer", "editor", "admin", "multi-user"},
 		},
 		{

@@ -16,6 +16,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"syscall/js"
 
@@ -373,7 +374,15 @@ func App() ui.Node {
 	})
 	onSubscribe := ui.UseEvent(func() {
 		path := "/v1/billing/checkout"
-		if p := provider.Get(); p != "" && p != "stripe" {
+		var offered []string
+		if m := me.Get(); m != nil {
+			offered = m.Billing.PaymentProviders
+		}
+		p := provider.Get()
+		if len(offered) > 0 && !slices.Contains(offered, p) {
+			p = offered[0]
+		}
+		if p != "" && p != "stripe" {
 			path += "?provider=" + url.QueryEscape(p)
 		}
 		redirectBilling(path, token.Get(), map[string]string{"interval": interval.Get()}, func(m string) { msg.Set(m) })
@@ -444,6 +453,8 @@ func dashboardView(me *meResponse, sessions []sessionRow, interval, provider ui.
 	}
 	sub := me.Subscription
 	hasSub := sub.Status != "none" && sub.Status != "disabled"
+	// The same rule as backendauth.Discovery.CanCheckout in the app.
+	canCheckout := me.Billing.Enabled && len(me.Billing.PaymentProviders) > 0
 	statusLabel := map[string]string{
 		"active": "Active", "trialing": "Free trial", "past_due": "Payment past due",
 		"canceled": "Canceled", "none": "No subscription", "disabled": "Local (no billing)",
@@ -467,7 +478,8 @@ func dashboardView(me *meResponse, sessions []sessionRow, interval, provider ui.
 				If(sub.Plan != "", P(css.Class("muted"), "Plan: "+sub.Plan)),
 				If(sub.CurrentPeriodEnd != "", P(css.Class("muted"), "Renews: "+sub.CurrentPeriodEnd)),
 				If(hasSub && sub.Active, Button(css.Class("portal-btn"), Attr("data-testid", "manage-billing"), OnClick(onManage), "Manage billing")),
-				If(!hasSub && me.Billing.Enabled, subscribeControls(me.Billing, interval, provider, onSubscribe)),
+				If(!hasSub && canCheckout, subscribeControls(me.Billing, interval, provider, onSubscribe)),
+				If(!hasSub && me.Billing.Enabled && !canCheckout, P(css.Class("muted"), Attr("data-testid", "not-open"), "CashFlux Cloud is not open for subscriptions yet.")),
 			),
 
 			// Usage card.

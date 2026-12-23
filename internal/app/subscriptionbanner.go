@@ -73,8 +73,9 @@ func daysUntil(rfc3339 string) (int, bool) {
 }
 
 // subBannerFace maps a subscription status to its banner copy + class. Returns
-// ok=false for states that need no banner (active, disabled, none, "").
-func subBannerFace(bs billingStatus) (text, cls string, ok bool) {
+// ok=false for states that need no banner (active, disabled, none, ""). Coming back
+// is offered only when the server can take the payment.
+func subBannerFace(bs billingStatus, canCheckout bool) (text, cls string, ok bool) {
 	switch bs.Status {
 	case "trialing":
 		if d, has := daysUntil(bs.TrialEnd); has {
@@ -84,6 +85,9 @@ func subBannerFace(bs billingStatus) (text, cls string, ok bool) {
 	case "past_due":
 		return uistate.T("cloud.bannerPastDue"), "sub-banner sub-pastdue", true
 	case "canceled":
+		if !canCheckout {
+			return uistate.T("cloud.bannerEnded"), "sub-banner sub-canceled", true
+		}
 		return uistate.T("cloud.bannerCanceled"), "sub-banner sub-canceled", true
 	default:
 		return "", "", false
@@ -97,19 +101,11 @@ func subBannerFace(bs billingStatus) (text, cls string, ok bool) {
 // is inherent to the local-first architecture). Clicking opens Cloud settings.
 func SubscriptionBanner() uic.Node {
 	prefsAtom := uistate.UsePrefs()
-	status := uic.UseState(billingStatus{})
-
 	pr := prefsAtom.Get().Normalize()
-	endpoint, token := pr.ServerURL, pr.ServerToken
+	status := useBillingStatus(pr.ServerURL, pr.ServerToken, true)
+	offered := useCheckout(pr.ServerURL, status.Status == "canceled" && !pr.BackendDisabled)
 
-	uic.UseEffect(func() func() {
-		if strings.TrimSpace(endpoint) != "" && strings.TrimSpace(token) != "" {
-			fetchBillingStatus(endpoint, token, func(bs billingStatus) { status.Set(bs) })
-		}
-		return nil
-	}, endpoint+"\x00"+token)
-
-	text, cls, ok := subBannerFace(status.Get())
+	text, cls, ok := subBannerFace(status, offered.CanCheckout())
 	if !ok {
 		return Fragment()
 	}

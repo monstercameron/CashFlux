@@ -26,8 +26,12 @@ var plansKeys = Catalog{
 	"plans.manageSub":     "Manage subscription",
 	"plans.learnCloud":    "Set up Cloud sync",
 	"plans.currentPlan":   "Free · on this device",
+	"plans.currentCloud":  "Cloud · your plan",
 	"plans.backToPlans":   "View plans →",
-	"plans.orSelfHost":    "Prefer to self-host? Run your own CashFlux server — same app, your data, no lock-in. See Settings → Cloud.",
+	// Stands where the price would be, until the server says that checkout is possible.
+	"cloud.notOpen":     "CashFlux Cloud is not open for subscriptions yet.",
+	"cloud.bannerEnded": "Cloud subscription ended — back to free local mode. Your data is safe.",
+	"plans.orSelfHost":  "Prefer to self-host? Run your own CashFlux server — same app, your data, no lock-in. See Settings → Cloud.",
 }
 
 func init() {

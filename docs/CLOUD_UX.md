@@ -82,6 +82,13 @@
   real button with an accessible name reflecting state.
 - Plain, friendly English everywhere; money and dates honor the user's existing format preferences.
 
+## Before Cloud is open
+A price, the trial and any way to subscribe are shown only when the server the app is connected to says
+that checkout is possible: `GET /v1/version` has `billingEnabled` and names at least one of
+`paymentProviders`. In every other case (no server, billing off, no answer) the app says "CashFlux Cloud
+is not open for subscriptions yet." Whoever has a subscription always sees it and can manage it. The rule
+is `backendauth.BillingFor`; switching billing on brings the offer back without a change in the app.
+
 ## Open UX questions
 - Exact placement of the sync chip (rail vs top bar) at each breakpoint.
 - Trial length copy + whether trial requires a card up front (recommend: no card → higher trial start
