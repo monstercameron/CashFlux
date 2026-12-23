@@ -197,10 +197,9 @@ func loadPrefs() prefs.Prefs {
 
 	p := readPrefs()
 
-	if appstate.Default == app {
-		curRev := app.Rev()
+	if appstate.Default == app && app.Rev() == rev {
 		prefsCacheMu.Lock()
-		prefsCacheVal, prefsCacheAt, prefsCacheApp, prefsCacheRev, prefsCacheValid = p, time.Now(), app, curRev, true
+		prefsCacheVal, prefsCacheAt, prefsCacheApp, prefsCacheRev, prefsCacheValid = p, time.Now(), app, rev, true
 		prefsCacheMu.Unlock()
 	}
 	return p

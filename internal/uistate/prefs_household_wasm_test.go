@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/browserstore"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 )
 
@@ -69,5 +70,38 @@ func TestPreferencesBeforeAppInitAreNotCachedAcrossUnlock(t *testing.T) {
 	}
 	if got := LoadPrefs(); got.BudgetIncomeMode != "fixed" || got.MonthlyIncomeMinor != 6000_00 {
 		t.Fatalf("post-init LoadPrefs = %q, %d", got.BudgetIncomeMode, got.MonthlyIncomeMinor)
+	}
+}
+
+func TestPreferencesCacheNeverStoresPostReadRevision(t *testing.T) {
+	loaded := txFilterInitialApp(t)
+	revBefore := loaded.Rev()
+
+	legacy := prefs.Default()
+	legacy.BudgetIncomeMode, legacy.MonthlyIncomeMinor = "fixed", 4200_00
+	text, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// SettingKVGet migrates a legacy browserstore entry into appstate.Default
+	// during readPrefs(), advancing loaded.Rev() mid-read without any test hook.
+	browserstore.Set(prefsStoreID, string(text))
+	t.Cleanup(func() { browserstore.Remove(prefsStoreID) })
+
+	invalidatePrefsCache()
+	got := LoadPrefs()
+	if got.BudgetIncomeMode != "fixed" || got.MonthlyIncomeMinor != 4200_00 {
+		t.Fatalf("migrated LoadPrefs = %q, %d", got.BudgetIncomeMode, got.MonthlyIncomeMinor)
+	}
+	revAfter := loaded.Rev()
+	if revAfter == revBefore {
+		t.Fatalf("expected legacy migration during readPrefs to advance Rev (still %d)", revAfter)
+	}
+
+	prefsCacheMu.Lock()
+	valid, cachedRev := prefsCacheValid, prefsCacheRev
+	prefsCacheMu.Unlock()
+	if valid && cachedRev == revAfter {
+		t.Fatalf("prefsCache stored post-read revision %d (started at %d); must only cache pre-read revision", cachedRev, revBefore)
 	}
 }
