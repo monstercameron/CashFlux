@@ -148,7 +148,7 @@ func TestGroupAndEvent(t *testing.T) {
 		done(t)(api.Unlink(t.Context(), transactions.Link{Transaction: refs(t, api, id)[0], Kind: kind, RecordID: record}))
 	}
 	unlink("coat", transactions.LinkEvent, "trip")
-	same(t, "no event", exists(t, f, kernel.TxnLinks, "event-trip-coat"), false)
+	same(t, "no event", []bool{exists(t, f, kernel.TxnLinks, "event-trip-coat"), exists(t, f, kernel.TxnLinks, "notevent-trip-coat")}, []bool{false, true})
 	unlink("coat", transactions.LinkOrder, "group")
 	same(t, "two are left", record(t, f, kernel.TxnLinks, "group").TxnIDs, []string{"mystery", "gym-paid"})
 	unlink("mystery", transactions.LinkOrder, "group")

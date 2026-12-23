@@ -344,9 +344,18 @@ func (b *books) setEvent(tx *kernel.Tx, id, eventID string) error {
 		if _, err := kernel.Delete(tx, kernel.TxnLinks, before.ID); err != nil {
 			return err
 		}
+		if err := leaveOut(tx, before.EventID, id); err != nil {
+			return err
+		}
 	}
 	if eventID == "" {
 		return nil
 	}
 	return kernel.Put(tx, kernel.TxnLinks, domain.EventLink(eventID, id, tx.Now()))
+}
+
+// leaveOut remembers that somebody took a transaction out of an event, so that the event does not
+// propose it again. Being part of the event counts more, so putting it back needs nothing else.
+func leaveOut(tx *kernel.Tx, eventID, id string) error {
+	return kernel.Put(tx, kernel.TxnLinks, domain.NotInEventLink(eventID, id, tx.Now()))
 }

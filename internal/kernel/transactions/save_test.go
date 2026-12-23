@@ -110,6 +110,7 @@ func TestEdit(t *testing.T) {
 	edit.EventID = ""
 	done(t)(api.Edit(t.Context(), edit.Edit))
 	same(t, "no event", exists(t, f, kernel.TxnLinks, "event-home-whole-1"), false)
+	same(t, "taken out of both", []bool{exists(t, f, kernel.TxnLinks, "notevent-trip-whole-1"), exists(t, f, kernel.TxnLinks, "notevent-home-whole-1")}, []bool{true, true})
 
 	split := form(t, api, "split")
 	same(t, "a split", split.Split, true)

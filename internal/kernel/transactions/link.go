@@ -134,6 +134,11 @@ func (s service) Unlink(ctx context.Context, link Link) (kernel.Receipt, error) 
 			if err := leave(tx, known, func(id string) bool { return id == t.ID }); err != nil {
 				return err
 			}
+			if link.Kind == LinkEvent {
+				if err := leaveOut(tx, known.EventID, t.ID); err != nil {
+					return err
+				}
+			}
 		}
 		return nil
 	})
