@@ -2839,7 +2839,7 @@ func (s *Store) AdminOverview(today time.Time) (AdminOverviewStats, error) {
 			stats.SubsTrialing++
 		case "past_due":
 			stats.SubsPastDue++
-		case "canceled":
+		case "canceled", "revoked":
 			stats.SubsCanceled++
 		}
 	}

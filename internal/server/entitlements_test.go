@@ -61,7 +61,10 @@ func TestSubscriptionCloudActiveStates(t *testing.T) {
 		{name: "trialing trial", sub: Subscription{Status: "trialing", TrialEnd: now.Add(time.Hour)}, want: true},
 		{name: "trialing expired", sub: Subscription{Status: "trialing", TrialEnd: now.Add(-time.Hour)}, want: false},
 		{name: "past due grace", sub: Subscription{Status: "past_due", CurrentPeriodEnd: now.Add(time.Hour)}, want: true},
-		{name: "canceled", sub: Subscription{Status: "canceled", CurrentPeriodEnd: now.Add(time.Hour)}, want: false},
+		{name: "canceled with paid time left", sub: Subscription{Status: "canceled", CurrentPeriodEnd: now.Add(time.Hour)}, want: true},
+		{name: "canceled after paid time", sub: Subscription{Status: "canceled", CurrentPeriodEnd: now.Add(-time.Hour)}, want: false},
+		{name: "canceled without a date", sub: Subscription{Status: "canceled"}, want: false},
+		{name: "revoked ends immediately despite paid time", sub: Subscription{Status: "revoked", CurrentPeriodEnd: now.Add(time.Hour)}, want: false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

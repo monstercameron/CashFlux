@@ -300,12 +300,13 @@ func authorizedBillingRequest(w http.ResponseWriter, r *http.Request, cfg Config
 // GET /v1/billing/status so the app can render trial/past-due/canceled banners and
 // the graceful downgrade-to-local state (§7.11). Status is one of:
 // disabled (self-host, billing off → always-on) | none | trialing | active |
-// past_due | canceled.
+// past_due | canceled | revoked.
 type billingStatusResponse struct {
 	Status           string `json:"status"`
 	Plan             string `json:"plan,omitempty"`
 	CurrentPeriodEnd string `json:"currentPeriodEnd,omitempty"`
 	TrialEnd         string `json:"trialEnd,omitempty"`
+	Active           bool   `json:"active"`
 }
 
 // handleBillingStatus reports the authenticated user's subscription state. Unlike
@@ -324,7 +325,7 @@ func handleBillingStatus(cfg Config, store *Store) http.HandlerFunc {
 			return
 		}
 		if !cfg.Billing || store == nil {
-			writeJSON(w, billingStatusResponse{Status: "disabled"})
+			writeJSON(w, billingStatusResponse{Status: "disabled", Active: true})
 			return
 		}
 		sub, found, err := store.GetSubscription(user.ID)
@@ -336,7 +337,11 @@ func handleBillingStatus(cfg Config, store *Store) http.HandlerFunc {
 			writeJSON(w, billingStatusResponse{Status: "none"})
 			return
 		}
-		resp := billingStatusResponse{Status: sub.Status, Plan: sub.Plan}
+		resp := billingStatusResponse{
+			Status: sub.Status,
+			Plan:   sub.Plan,
+			Active: subscriptionCloudActive(sub, time.Now().UTC()),
+		}
 		if !sub.CurrentPeriodEnd.IsZero() {
 			resp.CurrentPeriodEnd = sub.CurrentPeriodEnd.UTC().Format(time.RFC3339)
 		}
@@ -434,13 +439,14 @@ func subscriptionEventIsStale(previous Subscription, hadPrevious bool, eventTime
 }
 
 type stripeSubscriptionObject struct {
-	ID               string            `json:"id"`
-	Customer         string            `json:"customer"`
-	Status           string            `json:"status"`
-	CurrentPeriodEnd int64             `json:"current_period_end"`
-	TrialEnd         int64             `json:"trial_end"`
-	Metadata         map[string]string `json:"metadata"`
-	Items            struct {
+	ID                string            `json:"id"`
+	Customer          string            `json:"customer"`
+	Status            string            `json:"status"`
+	CancelAtPeriodEnd bool              `json:"cancel_at_period_end"`
+	CurrentPeriodEnd  int64             `json:"current_period_end"`
+	TrialEnd          int64             `json:"trial_end"`
+	Metadata          map[string]string `json:"metadata"`
+	Items             struct {
 		Data []struct {
 			Price struct {
 				ID        string `json:"id"`
@@ -723,11 +729,15 @@ func stripeSubscriptionRecord(store *Store, sub stripeSubscriptionObject, now ti
 		strings.TrimSpace(sub.Status) == "" {
 		return Subscription{}, fmt.Errorf("stripe subscription is missing required fields")
 	}
+	status := strings.TrimSpace(sub.Status)
+	if sub.CancelAtPeriodEnd && (status == "active" || status == "trialing") {
+		status = "canceled"
+	}
 	return Subscription{
 		UserID:               userID,
 		ProviderCustomer:     sub.Customer,
 		ProviderSubscription: sub.ID,
-		Status:               sub.Status,
+		Status:               status,
 		Plan:                 stripeSubscriptionPlan(sub),
 		CurrentPeriodEnd:     unixTime(sub.CurrentPeriodEnd),
 		TrialEnd:             unixTime(sub.TrialEnd),
