@@ -167,13 +167,13 @@ func TestScoresSayWhatComesFirst(t *testing.T) {
 	h.rule(t, func(*Rules) {})
 	p := h.plan(t, Ask{})
 	// Balanced: interest, safe, access, debt and goal count once each.
-	want := map[string]int{"account:visa": 60, "account:loan": 55, "account:saver": 44, "account:checking": 40, "account:fund": 29, "goal:trip": 33}
+	want := map[string]int{"account:visa": 60, "account:loan": 55, "account:saver": 44, "account:fund": 29, "goal:trip": 33}
 	for _, place := range p.Places {
 		if place.Score != want[place.ID] {
 			t.Errorf("%s has %d points, want %d: %+v", place.ID, place.Score, want[place.ID], place.Lines)
 		}
 	}
-	same(t, "order", order(p), []string{"account:visa", "account:loan", "account:saver", "account:checking", "goal:trip", "account:fund"})
+	same(t, "order", order(p), []string{"account:visa", "account:loan", "account:saver", "goal:trip", "account:fund"})
 	visa, goal := find(t, p, "account:visa"), find(t, p, "goal:trip")
 	if !visa.Highest || visa.Kind != Debt || visa.Does != Transfer || *visa.Lacks != usd(30000) || visa.Rate.Cmp(*rate(t, 22)) != 0 || visa.Gets != nil {
 		t.Errorf("visa is %+v", visa)
@@ -182,9 +182,6 @@ func TestScoresSayWhatComesFirst(t *testing.T) {
 		t.Errorf("trip is %+v", goal)
 	}
 	same(t, "goal's lines", goal.Lines, []Line{{ByInterest, 0, 10}, {BySafe, 80, 10}, {ByAccess, 60, 10}, {ByDebt, 0, 10}, {ByGoal, 25, 10}})
-	if find(t, p, "account:checking").Does != Stay {
-		t.Error("money in checking is there already")
-	}
 	if o := p.Opening; o.Case != CaseNext || o.First.ID != "account:visa" || o.Second.ID != "account:loan" || o.More != 0 {
 		t.Errorf("opening %+v", o)
 	}
@@ -198,14 +195,14 @@ func TestAHigherRateAlwaysComesFirst(t *testing.T) {
 	h := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(500000)), owes("a", usd(-30000), 29.9), owes("b", usd(-30000), 30),
 		holds("c", domain.TypeSavings, usd(0), func(a *domain.Account) { a.ExpectedReturnAPR = 5 }), holds("d", domain.TypeSavings, usd(0), earns(5.01), func(a *domain.Account) { a.ExpectedReturnAPR = 1 })})
 	h.rule(t, func(*Rules) {})
-	same(t, "order", order(h.plan(t, Ask{})), []string{"account:b", "account:a", "account:d", "account:c", "account:checking"})
+	same(t, "order", order(h.plan(t, Ask{})), []string{"account:b", "account:a", "account:d", "account:c"})
 }
 
 // A place never gets more than it needs, and the cents and what a full place leaves go to the others
 // (#568).
 func TestNothingIsLeftWhileSomebodyCanTakeIt(t *testing.T) {
 	trip := wish("trip", usd(5000))
-	h := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(500000)), owes("visa", usd(-2000), 20), owes("paid", usd(0), 25)}, trip)
+	h := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(500000)), holds("jar", domain.TypeChecking, usd(0)), owes("visa", usd(-2000), 20), owes("paid", usd(0), 25)}, trip)
 	h.rule(t, func(*Rules) {})
 	p := h.plan(t, Ask{Amount: some(10001)})
 	visa, goal := find(t, p, "account:visa"), find(t, p, "goal:trip")
@@ -219,15 +216,13 @@ func TestNothingIsLeftWhileSomebodyCanTakeIt(t *testing.T) {
 		t.Errorf("a debt that is paid off is mentioned: %+v", p.LeftOut)
 	}
 
-	for _, id := range []string{"account:checking"} {
-		_, err := h.LeaveOut(t.Context(), id, true)
-		ok(t, err)
-	}
+	_, err := h.LeaveOut(t.Context(), "account:jar", true)
+	ok(t, err)
 	p = h.plan(t, Ask{Amount: some(10001)})
 	if p.Rest.Amount != 3001 || find(t, p, "goal:trip").Full != Reaches || p.Opening.Case != CaseTwo {
 		t.Errorf("both are full: %v, rest %v", parts(p), p.Rest)
 	}
-	same(t, "left out", p.LeftOut, []LeftOut{{ID: "account:checking", RecordID: "checking", Name: "The checking", Kind: Cash, Why: Chosen}})
+	same(t, "left out", p.LeftOut, []LeftOut{{ID: "account:jar", RecordID: "jar", Name: "The jar", Kind: Cash, Why: Chosen}})
 
 	h.rule(t, func(r *Rules) { r.Most, r.Split = some(1500), Order })
 	p = h.plan(t, Ask{Amount: some(2000)})
@@ -241,12 +236,12 @@ func TestAPersonsAmountsComeFirst(t *testing.T) {
 	h := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(500000)), owes("visa", usd(-2000), 20)}, wish("trip", usd(5000)))
 	h.rule(t, func(*Rules) {})
 	p := h.plan(t, Ask{Amount: some(4000), Fixed: map[string]money.Money{"goal:trip": usd(3000), "account:visa": usd(0)}})
-	same(t, "parts", parts(p), map[string]int64{"goal:trip": 3000, "account:visa": 0, "account:checking": 1000})
-	if !find(t, p, "goal:trip").Fixed || find(t, p, "account:checking").Fixed || !p.CanShare {
+	same(t, "parts", parts(p), map[string]int64{"goal:trip": 3000, "account:visa": 0})
+	if !find(t, p, "goal:trip").Fixed || !p.CanShare || p.Rest != usd(1000) {
 		t.Errorf("got %+v", p.Places)
 	}
 	p = h.plan(t, Ask{Amount: some(4000), Fixed: map[string]money.Money{"goal:trip": usd(3000), "account:visa": usd(1500)}})
-	if p.Over == nil || *p.Over != usd(500) || p.CanShare || parts(p)["account:checking"] != 0 || !p.Rest.IsZero() {
+	if p.Over == nil || *p.Over != usd(500) || p.CanShare || !p.Rest.IsZero() {
 		t.Errorf("over %v, %v", p.Over, parts(p))
 	}
 	for name, fixed := range map[string]map[string]money.Money{
@@ -262,14 +257,14 @@ func TestInterestOverAYear(t *testing.T) {
 		holds("other", domain.TypeSavings, usd(0), earns(3.5))})
 	h.rule(t, func(r *Rules) { r.Split = Order })
 	p := h.plan(t, Ask{Amount: some(50000)})
-	same(t, "parts", parts(p), map[string]int64{"account:visa": 10000, "account:saver": 40000, "account:other": 0, "account:checking": 0})
+	same(t, "parts", parts(p), map[string]int64{"account:visa": 10000, "account:saver": 40000, "account:other": 0})
 	same(t, "what visa saves", *find(t, p, "account:visa").Yearly, usd(2200))
 	same(t, "what the saver earns", *find(t, p, "account:saver").Yearly, usd(1600))
-	if find(t, p, "account:other").Yearly != nil || find(t, p, "account:checking").Yearly != nil {
+	if find(t, p, "account:other").Yearly != nil {
 		t.Error("nothing earns nothing")
 	}
 	same(t, "compare", p.Compare, []Yearly{{"account:visa", "The visa", some(2200)}, {"account:saver", "The saver", some(2000)},
-		{"account:other", "The other", some(1800)}, {"account:checking", "The checking", nil}})
+		{"account:other", "The other", some(1800)}})
 	// 22.00 and 20.00 are 2.00 apart.
 	if p.Close == nil || *p.Close != usd(200) {
 		t.Errorf("close %v", p.Close)
@@ -300,11 +295,11 @@ func TestWhatIsLeftOutAndWhy(t *testing.T) {
 	power.Type = domain.TypeUtilities
 	h := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(500000)), never, owes("free", usd(-500), 0),
 		holds("cd", domain.TypeSavings, usd(100), func(a *domain.Account) { a.LockUntil = on(9, 1) }), holds("tokyo", domain.TypeChecking, money.New(100, "JPY")),
-		holds("house", domain.TypeProperty, usd(100)), old, power}, yen, done, paused, mixed)
+		holds("house", domain.TypeProperty, usd(100)), holds("jar", domain.TypeChecking, usd(0)), old, power}, yen, done, paused, mixed)
 	h.Fixture.Unreadable("the household has records in yen without a rate")
 	h.rule(t, func(*Rules) {})
 	p := h.plan(t, Ask{})
-	same(t, "places", order(p), []string{"account:checking"})
+	same(t, "places", order(p), []string{"account:jar"})
 	want := []LeftOut{
 		{ID: "account:cd", RecordID: "cd", Name: "The cd", Kind: Cash, Why: Locked, Until: on(8, 31)},
 		{ID: "account:free", RecordID: "free", Name: "The free", Kind: Debt, Why: InterestFree},
@@ -315,14 +310,14 @@ func TestWhatIsLeftOutAndWhy(t *testing.T) {
 	same(t, "left out", p.LeftOut, want)
 	same(t, "currencies", p.Opening.Missing, []string{"JPY"})
 
-	_, err := h.LeaveOut(t.Context(), "account:checking", true)
+	_, err := h.LeaveOut(t.Context(), "account:jar", true)
 	ok(t, err)
 	if o := h.plan(t, Ask{}).Opening; o.Case != CaseLeftOut || o.First != nil {
 		t.Errorf("all are left out: %+v", o)
 	}
-	_, err = h.LeaveOut(t.Context(), "account:checking", false)
+	_, err = h.LeaveOut(t.Context(), "account:jar", false)
 	ok(t, err)
-	same(t, "it is back", order(h.plan(t, Ask{})), []string{"account:checking"})
+	same(t, "it is back", order(h.plan(t, Ask{})), []string{"account:jar"})
 
 	empty := household(t, nil)
 	if p := empty.plan(t, Ask{Amount: some(100)}); p.Opening.Case != CaseEmpty || p.Source != nil || p.Amount != nil {
@@ -330,8 +325,9 @@ func TestWhatIsLeftOutAndWhy(t *testing.T) {
 	}
 	full := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(500000))})
 	full.rule(t, func(*Rules) {})
-	_, err = full.LeaveOut(t.Context(), "account:checking", true)
-	ok(t, err)
+	if p := full.plan(t, Ask{Amount: some(100)}); p.Opening.Case != CaseEmpty || p.Rest != usd(100) || p.CanShare || p.Concern != nil {
+		t.Errorf("there is only the source: %+v", p)
+	}
 	kerneltest.Seed(t, full.Fixture, kernel.Accounts, owes("visa", usd(-100), 5))
 	p = full.plan(t, Ask{Amount: some(200), Fixed: map[string]money.Money{"account:visa": usd(0)}})
 	if p.Opening.Case != CaseNone || p.CanShare {
@@ -359,7 +355,7 @@ func TestOnlyWhatAMemberSees(t *testing.T) {
 	same(t, "all", names(""), []string{"bens", "anns", "ours"})
 	same(t, "ann's", names("ann"), []string{"anns", "ours"})
 	p := h.plan(t, Ask{MemberID: "ann", FromAccountID: "bens"})
-	if p.Source.AccountID != "anns" || len(p.Places) != 2 {
+	if p.Source.AccountID != "anns" || len(p.Places) != 1 {
 		t.Errorf("ann sees %v from %v", order(p), p.Source)
 	}
 	same(t, "members", p.Members, []Choice{{"ann", "Ann"}, {"ben", "Ben"}})
@@ -372,8 +368,6 @@ func TestOnlyWhatAMemberSees(t *testing.T) {
 func TestPlacesInOtherCurrencies(t *testing.T) {
 	h := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(500000)), owes("karte", money.New(-333, "EUR"), 20)}, wish("reise", money.New(1000, "EUR")))
 	h.rule(t, func(*Rules) {})
-	_, err := h.LeaveOut(t.Context(), "account:checking", true)
-	ok(t, err)
 	p := h.plan(t, Ask{Amount: some(2000)})
 	card, goal := find(t, p, "account:karte"), find(t, p, "goal:reise")
 	if *card.Gets != usd(666) || *card.Arrives != money.New(333, "EUR") || card.Full != PaysOff || *goal.Gets != usd(1334) || *goal.Arrives != money.New(667, "EUR") {
@@ -457,11 +451,39 @@ func TestSavingForAReserveStaysInCash(t *testing.T) {
 	})
 	p := h.plan(t, Ask{Amount: some(10000)})
 	same(t, "step", p.Step, &Step{Kind: string(fixstep.Starter)})
-	same(t, "order", order(p), []string{"account:saver", "account:checking", "goal:trip"})
-	same(t, "all of it", parts(p), map[string]int64{"account:saver": 10000, "account:checking": 0, "goal:trip": 0})
+	same(t, "order", order(p), []string{"account:saver", "goal:trip"})
+	same(t, "all of it", parts(p), map[string]int64{"account:saver": 10000, "goal:trip": 0})
 	fund := wish("fund", usd(4000))
 	fund.EssentialBasisMinor = 100
 	kerneltest.Seed(t, h.Fixture, kernel.Goals, fund)
 	p = h.plan(t, Ask{Amount: some(10000)})
-	same(t, "the emergency fund first", parts(p), map[string]int64{"goal:fund": 4000, "account:saver": 6000, "account:checking": 0, "goal:trip": 0})
+	same(t, "the emergency fund first", parts(p), map[string]int64{"goal:fund": 4000, "account:saver": 6000, "goal:trip": 0})
+}
+
+// Money that stays in the account it is in went nowhere, so the source is a place only when it earns
+// something there, or when the step of Fix my finances is a reserve and nothing else can hold it.
+func TestTheSourceIsAPlaceOnlyWhenStayingDoesSomething(t *testing.T) {
+	trip := wish("trip", usd(5000))
+	idle, earning := holds("checking", domain.TypeChecking, usd(30000)), holds("checking", domain.TypeChecking, usd(30000), earns(4))
+	h := household(t, []domain.Account{idle}, trip)
+	h.rule(t, func(*Rules) {})
+	p := h.plan(t, Ask{Amount: some(8000), Fixed: map[string]money.Money{"account:checking": usd(3000)}})
+	same(t, "all goes to the goal, and an amount for the source counts for nothing", parts(p), map[string]int64{"goal:trip": 5000})
+	if p.Rest != usd(3000) || !p.CanShare || len(p.LeftOut) != 0 {
+		t.Errorf("rest %v, can share %v, left out %+v", p.Rest, p.CanShare, p.LeftOut)
+	}
+
+	h = household(t, []domain.Account{earning}, trip)
+	h.rule(t, func(*Rules) {})
+	if p = h.plan(t, Ask{Amount: some(8000)}); find(t, p, "account:checking").Does != Stay || parts(p)["account:checking"] < 3000 || !p.Rest.IsZero() {
+		t.Errorf("it earns interest: %v, rest %v", parts(p), p.Rest)
+	}
+
+	h = household(t, []domain.Account{idle}, trip)
+	do(t, h.Fixture, func(tx *kernel.Tx) error {
+		return kernel.SetValue(tx, kernel.Values, fixstep.PlanKey, string(fixstep.BabySteps))
+	})
+	p = h.plan(t, Ask{Amount: some(10000)})
+	same(t, "step", p.Step, &Step{Kind: string(fixstep.Starter)})
+	same(t, "the reserve stays where it is", parts(p), map[string]int64{"account:checking": 10000, "goal:trip": 0})
 }

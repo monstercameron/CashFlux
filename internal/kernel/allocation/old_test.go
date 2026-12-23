@@ -32,12 +32,11 @@ func TestTheOldScreenSharesOutAsItShows(t *testing.T) {
 		t.Fatalf("it can be shared out: %+v", seen)
 	}
 	same(t, "in minor units", []int64{seen.Amount, seen.Reserve, seen.Most, seen.Shared, seen.Kept}, []int64{60000, 10000, 0, 50000, 10000})
-	same(t, "the debt first, then what is easy to reach", order(seen.Plan), []string{"account:visa", "account:checking", "goal:trip"})
-	same(t, "parts", parts(seen.Plan), map[string]int64{"account:visa": 20000, "account:checking": 30000, "goal:trip": 0})
-	same(t, "counted", []any{seen.Goals, seen.Transfers, seen.ToGoals, seen.ToMove}, []any{0, 1, usd(0), usd(20000)})
+	same(t, "the debt first", order(seen.Plan), []string{"account:visa", "goal:trip"})
+	same(t, "parts", parts(seen.Plan), map[string]int64{"account:visa": 20000, "goal:trip": 30000})
+	same(t, "counted", []any{seen.Goals, seen.Transfers, seen.ToGoals, seen.ToMove}, []any{1, 1, usd(30000), usd(20000)})
 	same(t, "over a year", seen.Yearly, []OldYearly{
 		{Yearly: Yearly{PlaceID: "account:visa", Name: "The visa", Amount: some(4000)}, Takes: some(20000)},
-		{Yearly: Yearly{PlaceID: "account:checking", Name: "The checking"}},
 		{Yearly: Yearly{PlaceID: "goal:trip", Name: "The trip"}, Takes: some(30000)},
 		{Yearly: Yearly{PlaceID: "account:store", Name: "The store"}},
 	})
@@ -61,8 +60,8 @@ func TestTheOldScreenSharesOutAsItShows(t *testing.T) {
 func TestTheOldScreenCountsGoals(t *testing.T) {
 	h := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(500000))}, wish("trip", usd(30000)), wish("car", usd(90000)))
 	seen := h.look(t, OldAsk{Amount: "200", Most: "50", Weights: domain.AllocationProfile{Stability: 1}})
-	same(t, "parts", parts(seen.Plan), map[string]int64{"account:checking": 5000, "goal:car": 5000, "goal:trip": 5000})
-	same(t, "counted", []any{seen.Goals, seen.Transfers, seen.ToGoals, seen.ToMove, seen.Kept}, []any{2, 0, usd(10000), usd(0), int64(5000)})
+	same(t, "parts", parts(seen.Plan), map[string]int64{"goal:car": 5000, "goal:trip": 5000})
+	same(t, "counted", []any{seen.Goals, seen.Transfers, seen.ToGoals, seen.ToMove, seen.Kept}, []any{2, 0, usd(10000), usd(0), int64(10000)})
 }
 
 func TestTheFirstTwoOverAYear(t *testing.T) {
@@ -103,7 +102,7 @@ func TestWhatTheOldScreenRefuses(t *testing.T) {
 	h = household(t, []domain.Account{holds("konto", domain.TypeChecking, money.New(500000, "EUR")), owes("visa", usd(-20000), 20)})
 	seen := h.look(t, OldAsk{Amount: "5", Weights: even})
 	refused(t, seen.Refused, "from", ProblemFrom)
-	if len(seen.Places) != 2 || seen.Places[0].Gets != nil || seen.Available != usd(0) {
+	if len(seen.Places) != 1 || seen.Places[0].Gets != nil || seen.Available != usd(0) {
 		t.Errorf("the places are shown without parts: %+v", seen.Plan)
 	}
 }

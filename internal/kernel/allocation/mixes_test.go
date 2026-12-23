@@ -16,10 +16,10 @@ func TestEveryMixHasItsOwnOrder(t *testing.T) {
 		Score int
 	}
 	for mix, want := range map[string][]points{
-		MixReturns: {{"account:visa", 83}, {"account:loan", 70}, {"account:saver", 42}, {"account:fund", 36}, {"account:checking", 33}, {"goal:trip", 23}},
-		MixSafety:  {{"account:saver", 74}, {"account:visa", 71}, {"account:checking", 71}, {"account:loan", 68}, {"goal:trip", 51}, {"account:fund", 42}},
-		MixDebt:    {{"account:visa", 86}, {"account:loan", 82}, {"account:saver", 31}, {"account:checking", 29}, {"account:fund", 21}, {"goal:trip", 20}},
-		MixGoals:   {{"account:visa", 38}, {"account:loan", 34}, {"goal:trip", 30}, {"account:saver", 27}, {"account:checking", 25}, {"account:fund", 18}},
+		MixReturns: {{"account:visa", 83}, {"account:loan", 70}, {"account:saver", 42}, {"account:fund", 36}, {"goal:trip", 23}},
+		MixSafety:  {{"account:saver", 74}, {"account:visa", 71}, {"account:loan", 68}, {"goal:trip", 51}, {"account:fund", 42}},
+		MixDebt:    {{"account:visa", 86}, {"account:loan", 82}, {"account:saver", 31}, {"account:fund", 21}, {"goal:trip", 20}},
+		MixGoals:   {{"account:visa", 38}, {"account:loan", 34}, {"goal:trip", 30}, {"account:saver", 27}, {"account:fund", 18}},
 	} {
 		t.Run(mix, func(t *testing.T) {
 			trip := wish("trip", usd(100000))

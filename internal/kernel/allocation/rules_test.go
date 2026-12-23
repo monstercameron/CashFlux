@@ -251,7 +251,7 @@ func TestTheMixThatFits(t *testing.T) {
 }
 
 func TestLeavingOut(t *testing.T) {
-	h := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(0))}, wish("trip", usd(5)))
+	h := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(100)), holds("jar", domain.TypeChecking, usd(0))}, wish("trip", usd(5)))
 	for _, id := range []string{"account:gone", "goal:gone", "checking", ""} {
 		if _, err := h.LeaveOut(t.Context(), id, true); !errors.Is(err, kernel.ErrNotFound) {
 			t.Errorf("%q: %v", id, err)
@@ -261,12 +261,12 @@ func TestLeavingOut(t *testing.T) {
 		_, err := h.LeaveOut(t.Context(), "goal:trip", out)
 		ok(t, err)
 	}
-	receipt, err := h.LeaveOut(t.Context(), "account:checking", true)
+	receipt, err := h.LeaveOut(t.Context(), "account:jar", true)
 	ok(t, err)
 	if p := h.plan(t, Ask{}); len(p.LeftOut) != 2 {
 		t.Errorf("left out %+v", p.LeftOut)
 	}
 	_, err = h.Undo(t.Context(), receipt)
 	ok(t, err)
-	same(t, "undone", order(h.plan(t, Ask{})), []string{"account:checking"})
+	same(t, "undone", order(h.plan(t, Ask{})), []string{"account:jar"})
 }

@@ -45,7 +45,7 @@ func TestAGoalForADebtIsNoPlaceOfItsOwn(t *testing.T) {
 // A loan without interest is no place, unless a goal is there to pay it off.
 func TestAGoalMakesAnInterestFreeDebtAPlace(t *testing.T) {
 	accounts := []domain.Account{holds("checking", domain.TypeChecking, usd(500000)), owes("loan", usd(-80000), 0)}
-	for linked, places := range map[bool][]string{false: {"account:checking"}, true: {"account:checking", "account:loan"}} {
+	for linked, places := range map[bool][]string{false: nil, true: {"account:loan"}} {
 		h := household(t, accounts, carLoan("loan", linked, usd(80000)))
 		h.rule(t, func(*Rules) {})
 		same(t, fmt.Sprint("linked ", linked), slices.Sorted(slices.Values(order(h.plan(t, Ask{})))), places)

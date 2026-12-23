@@ -84,7 +84,8 @@ type Ask struct {
 	// whole household.
 	MemberID string
 	// Fixed are amounts the person chose, by place, in the currency of Amount. They count before
-	// everything else. The other places share the rest.
+	// everything else. The other places share the rest. One for the source does not count when the
+	// source is no place.
 	Fixed map[string]money.Money
 }
 
@@ -220,7 +221,8 @@ type Case string
 
 // The answers.
 const (
-	// CaseEmpty means that there is no place at all, not even one that is left out.
+	// CaseEmpty means that there is no place at all, not even one that is left out. The source alone is
+	// none.
 	CaseEmpty Case = "empty"
 	// CaseLeftOut means that every place is left out.
 	CaseLeftOut Case = "leftOut"
@@ -271,7 +273,9 @@ const (
 // Place is somewhere money can go.
 //
 // A debt is one when something is owed on it and its interest rate is known and above zero. An
-// account is one when it holds cash, savings or investments, is in use and not locked. A goal is
+// account is one when it holds cash, savings or investments, is in use and not locked. The source is
+// one only when it earns interest, or when Fix my finances wants savings and there is no other place for
+// them; otherwise it is not in LeftOut either, and what no place takes is Rest. A goal is
 // one when it is about money, not paused, finished or reached. A goal that pays off a debt is no place of
 // its own: the debt is, with or without an interest rate, and names the goal in Goals.
 type Place struct {
@@ -335,7 +339,7 @@ const (
 	SetAside Does = "setAside"
 	// Transfer leaves a Waiting transfer.
 	Transfer Does = "transfer"
-	// Stay means that the place is the source.
+	// Stay means that the place is the source, where the money earns interest or is the reserve.
 	Stay Does = "stay"
 )
 

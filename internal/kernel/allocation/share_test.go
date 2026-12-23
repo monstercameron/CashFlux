@@ -23,12 +23,12 @@ func refused(t *testing.T, err error, field, code string) *kernel.InvalidError {
 	return invalid
 }
 
-// start is a household in which 100.00 are split over a debt, a goal and the account they are in.
+// start is a household in which 50.00 are split over a debt of 20.00 and a goal that lacks 50.00.
 func start(t *testing.T) (home, Ask) {
 	t.Helper()
 	h := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(50000)), owes("visa", usd(-2000), 20)}, wish("trip", usd(5000)))
 	h.rule(t, func(*Rules) {})
-	return h, Ask{Amount: some(10000)}
+	return h, Ask{Amount: some(5000)}
 }
 
 func (h home) share(t *testing.T, id string, ask Ask) kernel.Receipt {
@@ -50,8 +50,8 @@ func TestSharedMoneyIsNotOfferedAgain(t *testing.T) {
 	receipt := h.share(t, "s", ask)
 
 	goal := kerneltest.All(t, h.Fixture, kernel.Goals)[0]
-	same(t, "set aside", goal.Allocations, []domain.GoalAllocation{{AccountID: "checking", Amount: usd(3294)}})
-	same(t, "said when", goal.Contributions, []domain.GoalContribution{{ID: "s/trip", AccountID: "checking", At: on(3, 18), Amount: usd(3294)}})
+	same(t, "set aside", goal.Allocations, []domain.GoalAllocation{{AccountID: "checking", Amount: usd(3000)}})
+	same(t, "said when", goal.Contributions, []domain.GoalContribution{{ID: "s/trip", AccountID: "checking", At: on(3, 18), Amount: usd(3000)}})
 	if goal.LastReviewedAt.IsZero() || !goal.CurrentAmount.IsZero() || len(kerneltest.All(t, h.Fixture, kernel.Transactions)) != 0 {
 		t.Errorf("the goal is %+v", goal)
 	}
@@ -64,10 +64,10 @@ func TestSharedMoneyIsNotOfferedAgain(t *testing.T) {
 		DestinationKind: domain.EarmarkKindDebt, Amount: usd(2000), Currency: "USD", Arrives: some(2000), CreatedAt: on(3, 18)}})
 
 	after := h.plan(t, Ask{Amount: some(100)})
-	same(t, "free", after.Source.Free, usd(50000-3294-2000))
-	same(t, "the debt is as good as paid", order(after), []string{"goal:trip", "account:checking"})
-	same(t, "the goal needs less", *find(t, after, "goal:trip").Lacks, usd(5000-3294))
-	if len(after.Waiting) != 1 || after.Available != usd(50000-3294-2000) {
+	same(t, "free", after.Source.Free, usd(50000-3000-2000))
+	same(t, "the debt is as good as paid", order(after), []string{"goal:trip"})
+	same(t, "the goal needs less", *find(t, after, "goal:trip").Lacks, usd(5000-3000))
+	if len(after.Waiting) != 1 || after.Available != usd(50000-3000-2000) {
 		t.Fatalf("got %+v", after)
 	}
 	w := after.Waiting[0]
@@ -119,9 +119,7 @@ func TestWhatShareRefuses(t *testing.T) {
 	if p := h.plan(t, Ask{Amount: some(50001)}); p.CanShare || p.Concern.Kind != ConcernShort || p.Concern.Amount != usd(1) || *p.Concern.Use != usd(50000) {
 		t.Errorf("too much: %+v", p.Concern)
 	}
-	_, err := h.LeaveOut(t.Context(), "account:checking", true)
-	ok(t, err)
-	_, err = h.LeaveOut(t.Context(), "goal:trip", true)
+	_, err := h.LeaveOut(t.Context(), "goal:trip", true)
 	ok(t, err)
 	refused(t, try("s", Ask{Amount: some(500), Fixed: map[string]money.Money{"account:visa": usd(0)}}), "amount", ProblemNothing)
 	if len(kerneltest.All(t, h.Fixture, kernel.Earmarks)) != 0 {
@@ -146,7 +144,7 @@ func TestAChangedPlanIsNotCarriedOut(t *testing.T) {
 		"a debt was paid in part": func(t *testing.T, h home) {
 			kerneltest.Seed(t, h.Fixture, kernel.Transactions, domain.Transaction{ID: "p", AccountID: "visa", Amount: usd(500), Date: on(3, 18)})
 		},
-		"other rules": func(t *testing.T, h home) { h.rule(t, func(r *Rules) { r.Split = Order }) },
+		"other rules": func(t *testing.T, h home) { h.rule(t, func(r *Rules) { r.Most = some(1500) }) },
 		"a place left out": func(t *testing.T, h home) {
 			_, err := h.LeaveOut(t.Context(), "goal:trip", true)
 			ok(t, err)
@@ -172,7 +170,7 @@ func TestAChangedPlanIsNotCarriedOut(t *testing.T) {
 }
 
 func TestWhatStaysChangesNothing(t *testing.T) {
-	h := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(50000))})
+	h := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(50000), earns(1))})
 	p := h.plan(t, Ask{Amount: some(100)})
 	if !p.CanShare || p.Opening.Case != CaseOne || p.Opening.First.Does != Stay {
 		t.Errorf("got %+v", p.Opening)
@@ -348,10 +346,12 @@ func TestWhereMoneyMayBeTakenFrom(t *testing.T) {
 func TestAnAmountThatCannotBeCountedIsAnError(t *testing.T) {
 	h, _ := start(t)
 	most := usd(1<<63 - 1)
-	if _, err := h.Plan(t.Context(), Ask{Amount: &most, Fixed: map[string]money.Money{"account:visa": most, "goal:trip": most, "account:checking": most}}); !errors.Is(err, money.ErrOverflow) {
+	other, _ := start(t)
+	kerneltest.Seed(t, other.Fixture, kernel.Goals, wish("car", usd(5000)))
+	if _, err := other.Plan(t.Context(), Ask{Amount: &most, Fixed: map[string]money.Money{"account:visa": most, "goal:trip": most, "goal:car": most}}); !errors.Is(err, money.ErrOverflow) {
 		t.Errorf("got %v", err)
 	}
-	if p := h.plan(t, Ask{Amount: &most}); p.Rest.Amount != 0 || p.CanShare {
+	if p := h.plan(t, Ask{Amount: &most}); p.Rest.Amount != most.Amount-7000 || p.CanShare {
 		t.Errorf("the most there can be: %v", p.Rest)
 	}
 }
@@ -437,8 +437,8 @@ func TestALimitInACurrencyThatIsGone(t *testing.T) {
 	if len(p.Places) != 0 || p.Source != nil || len(p.Opening.Missing) != 1 {
 		t.Errorf("nothing can be compared: %+v", p)
 	}
-	kerneltest.Seed(t, h.Fixture, kernel.Accounts, holds("konto", domain.TypeChecking, money.New(900, "EUR")))
-	if p := h.plan(t, Ask{}); find(t, p, "account:konto").Most != nil {
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, holds("konto", domain.TypeChecking, money.New(900, "EUR")), holds("glas", domain.TypeChecking, money.New(0, "EUR")))
+	if p := h.plan(t, Ask{}); find(t, p, "account:glas").Most != nil {
 		t.Errorf("the limit is not known: %+v", p.Places)
 	}
 }

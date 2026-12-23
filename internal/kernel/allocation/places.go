@@ -28,6 +28,9 @@ type candidate struct {
 	first    int64
 	percent  int // of a goal
 	interest money.Rate
+	// idle is the source when it earns nothing: money that stays there went nowhere. It is a place only
+	// when a step of Fix my finances wants savings and nothing else can hold them.
+	idle bool
 }
 
 // places returns where money can go, without an order, and what is left out.
@@ -39,6 +42,9 @@ func (b *book) places(from *Source, code, memberID string) ([]candidate, []LeftO
 			return err
 		} else if kept {
 			why = LeftOut{Why: Chosen}
+		}
+		if why.Why != "" && c.idle {
+			return nil
 		}
 		if why.Why != "" {
 			why.ID, why.RecordID, why.Name, why.Kind = c.ID, c.RecordID, c.Name, c.Kind
@@ -58,7 +64,7 @@ func (b *book) places(from *Source, code, memberID string) ([]candidate, []LeftO
 		c, why, ok, err := b.account(a, code)
 		if err == nil && ok {
 			if from != nil && from.AccountID == a.ID {
-				c.Does = Stay
+				c.Does, c.idle = Stay, c.Rate == nil
 			}
 			err = add(c, why)
 		}
@@ -298,9 +304,12 @@ func (b *book) serve(places []candidate, step fixstep.Step, code string) error {
 			take("goal:"+step.Savings.GoalID, allocate.NoLimit)
 		}
 		for _, c := range places {
-			if c.Kind == Cash {
+			if c.Kind == Cash && !c.idle {
 				take(c.ID, allocate.NoLimit)
 			}
+		}
+		if i := slices.IndexFunc(places, func(c candidate) bool { return c.Kind == Cash && c.idle }); i >= 0 && len(at) == 0 {
+			take(places[i].ID, allocate.NoLimit)
 		}
 	default:
 		for _, debt := range step.Debts {

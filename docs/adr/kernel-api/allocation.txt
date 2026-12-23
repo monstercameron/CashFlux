@@ -112,7 +112,8 @@ FromAccountIDstring
 // whole household.
 MemberIDstring
 // Fixed are amounts the person chose, by place, in the currency of Amount. They count before
-// everything else. The other places share the rest.
+// everything else. The other places share the rest. One for the source does not count when the
+// source is no place.
 Fixedmap[string]money.Money
 }
 type Case string

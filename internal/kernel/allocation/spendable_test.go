@@ -36,9 +36,18 @@ func TestNothingIsOfferedThatHomeKeepsBack(t *testing.T) {
 			t.Errorf("%s: concern %+v", place, c)
 		}
 	}
-	// What stays in the account is kept.
-	if p = h.plan(t, Ask{Amount: some(280001), Fixed: map[string]money.Money{"account:checking": usd(280001)}}); p.Concern != nil {
-		t.Errorf("staying: concern %+v", p.Concern)
+	// What stays in the account is kept: what no place takes, and what earns interest there.
+	h = household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(500000)), owes("visa", usd(-280000), 20)})
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring, rentOf(120000))
+	h.set(t, bills.KeepKey, usd(100000))
+	if p = h.plan(t, Ask{Amount: some(370000)}); p.Concern != nil || p.Rest != usd(90000) {
+		t.Errorf("nobody takes the rest %v: concern %+v", p.Rest, p.Concern)
+	}
+	h = household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(500000), earns(1))})
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring, rentOf(120000))
+	h.set(t, bills.KeepKey, usd(100000))
+	if p = h.plan(t, Ask{Amount: some(280001)}); p.Concern != nil || parts(p)["account:checking"] != 280001 {
+		t.Errorf("staying: %v, concern %+v", parts(p), p.Concern)
 	}
 }
 

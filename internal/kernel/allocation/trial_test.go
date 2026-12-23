@@ -31,7 +31,7 @@ func TestATrialIsThePlanOfEveryAmount(t *testing.T) {
 	h, ask := start(t)
 	ask.Fixed = map[string]money.Money{"goal:trip": usd(1000), "account:visa": usd(1)}
 	before := h.Store.Dump()
-	for _, place := range []string{"account:visa", "goal:trip", "account:checking"} {
+	for _, place := range []string{"account:visa", "goal:trip"} {
 		tr := h.trial(t, ask, place)
 		others := map[string]money.Money{}
 		for id, amount := range ask.Fixed {
@@ -64,7 +64,7 @@ func TestATrialIsThePlanOfEveryAmount(t *testing.T) {
 }
 
 func TestWhereTheStopsAre(t *testing.T) {
-	h, ask := start(t) // 100.00 over a debt of 20.00, a goal that lacks 50.00 and the account itself
+	h, ask := start(t)
 	upTo := func(top, step int64) (out []int64) {
 		for n := int64(0); n <= top; n += step {
 			out = append(out, n)
@@ -75,17 +75,17 @@ func TestWhereTheStopsAre(t *testing.T) {
 	debt := h.trial(t, ask, "account:visa")
 	same(t, "the debt", amounts(debt), upTo(2000, 100))
 	same(t, "now", debt.Now, 20)
-	// 90.00 are chosen for the others, so 10.00 are left.
-	ask.Fixed = map[string]money.Money{"goal:trip": usd(5000), "account:checking": usd(4000)}
+	// 40.00 are chosen for the other one, so 10.00 are left.
+	ask.Fixed = map[string]money.Money{"goal:trip": usd(4000)}
 	same(t, "what others leave", amounts(h.trial(t, ask, "account:visa")), upTo(1000, 100))
-	// The goal gets 32.94 now, between two round amounts.
-	ask.Fixed = nil
-	trip := h.trial(t, ask, "goal:trip")
-	if trip.Stops[trip.Now].Amount != usd(3294) || trip.Now != 33 || trip.Stops[34].Amount != usd(3300) || len(trip.Stops) != 52 {
+	// The goal gets 29.94 of 49.94 now, between two round amounts.
+	trip := h.trial(t, Ask{Amount: some(4994)}, "goal:trip")
+	if trip.Stops[trip.Now].Amount != usd(2994) || trip.Now != 30 || trip.Stops[31].Amount != usd(3000) || len(trip.Stops) != 52 {
 		t.Errorf("the goal: now %d of %v", trip.Now, amounts(trip))
 	}
 	// 123.45 in steps of 5.00, and exactly all of it.
-	last := amounts(h.trial(t, Ask{Amount: some(12345)}, "account:checking"))
+	h = household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(50000)), holds("saver", domain.TypeSavings, usd(0), earns(4))})
+	last := amounts(h.trial(t, Ask{Amount: some(12345)}, "account:saver"))
 	if last[1] != 500 || last[len(last)-1] != 12345 || last[len(last)-2] != 12000 {
 		t.Errorf("an amount that is not round: %v", last)
 	}
