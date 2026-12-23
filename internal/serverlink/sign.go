@@ -1,0 +1,260 @@
+// SPDX-License-Identifier: MIT
+
+package serverlink
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/backendrpc"
+	"github.com/monstercameron/CashFlux/internal/kernel/connection"
+)
+
+const (
+	// lasts is how long a server keeps a sign-in that is not renewed.
+	lasts = 30 * 24 * time.Hour
+	// endFor is how long a sign-in that failed half way may take to end again.
+	endFor = 10 * time.Second
+
+	markCookie = "cashflux_csrf"
+	markHeader = "X-CashFlux-CSRF"
+	jsonKind   = "application/json"
+)
+
+// lastSeen is when a device last renewed its sign-in, which then lasts for 30 days.
+func lastSeen(ends string) time.Time {
+	t, err := time.Parse(time.RFC3339, ends)
+	if err != nil {
+		return time.Time{}
+	}
+	return t.Add(-lasts)
+}
+
+// SignIn signs in. When something fails after the server has made a sign-in, that one is ended again.
+func (l *Link) SignIn(ctx context.Context, server connection.Server, way connection.Way) (connection.Grant, error) {
+	name, code := strings.TrimSpace(way.Name), strings.TrimSpace(way.Code)
+	var pair backendrpc.TokenPairResponse
+	var err error
+	call := func(method string, in any) { err = l.call(ctx, server, connection.Secret{}, method, in, &pair) }
+	switch way.Kind {
+	case connection.WithAccessCode:
+		return l.typed(ctx, server, connection.NewSecret(code))
+	case connection.WithPassword:
+		call(backendrpc.MethodAuthLogin, backendrpc.LoginRequest{Username: name, Password: way.Password, DeviceLabel: l.Device})
+	case connection.WithNewAccount:
+		call(backendrpc.MethodAuthRegister, backendrpc.RegisterRequest{Username: name, Password: way.Password, DeviceLabel: l.Device})
+	case connection.WithRecovery:
+		call(backendrpc.MethodAuthResetPassword, backendrpc.ResetPasswordRequest{Username: name, RecoveryCode: code, NewPassword: way.Password, DeviceLabel: l.Device})
+	case connection.WithDeviceCode:
+		name = ""
+		call(backendrpc.MethodAuthRedeemPairingCode, backendrpc.RedeemPairingCodeRequest{PairingCode: code, DeviceLabel: l.Device})
+	default:
+		return connection.Grant{}, ErrAnswer
+	}
+	if err != nil {
+		return connection.Grant{}, err
+	}
+	failed := connection.Grant{RecoveryCode: pair.RecoveryCode}
+	grant, err := l.keep(ctx, server, pair)
+	if err != nil {
+		return failed, err
+	}
+	grant.Account, grant.Subscription, err = l.me(ctx, server, grant.Short)
+	if err != nil {
+		l.end(ctx, connection.Record{Server: server, Credential: grant.Credential, Secret: grant.Secret}, grant.Short)
+		return failed, err
+	}
+	grant.Account.Name = name
+	return grant, nil
+}
+
+// typed signs in with the code of an own server, which goes with each request as it is.
+func (l *Link) typed(ctx context.Context, server connection.Server, code connection.Secret) (connection.Grant, error) {
+	if code.Empty() || strings.ContainsFunc(code.Open(), func(r rune) bool { return r <= ' ' || r > '~' }) {
+		return connection.Grant{}, connection.ErrRefused
+	}
+	account, subscription, err := l.me(ctx, server, code)
+	if err != nil {
+		return connection.Grant{}, err
+	}
+	return connection.Grant{Account: account, Subscription: subscription, Credential: connection.Typed, Secret: code, Short: code}, nil
+}
+
+// keep makes a Grant of what the server gave. At the address of the page the browser keeps the long
+// credential, where no script can read it.
+func (l *Link) keep(ctx context.Context, server connection.Server, pair backendrpc.TokenPairResponse) (connection.Grant, error) {
+	if pair.AccessToken == "" || pair.RefreshToken == "" {
+		return connection.Grant{}, ErrAnswer
+	}
+	grant := connection.Grant{
+		Credential: connection.Saved, Secret: connection.NewSecret(pair.RefreshToken),
+		Short: connection.NewSecret(pair.AccessToken), Ends: l.after(pair.ExpiresInSeconds),
+		Device: pair.DeviceID, RecoveryCode: pair.RecoveryCode,
+	}
+	if !l.here(server) {
+		return grant, nil
+	}
+	mark, err := l.newMark(ctx, server, grant.Short)
+	if err != nil {
+		return grant, nil // a server that is built into another site has no cookies to give
+	}
+	var says session
+	body, _ := json.Marshal(map[string]string{"refreshToken": pair.RefreshToken})
+	_, err = l.fetch(ctx, server, question{method: http.MethodPost, path: "/v1/auth/session/cookie", kind: jsonKind, body: body, header: map[string]string{markHeader: mark}, short: grant.Short, cookies: true}, &says)
+	if err == nil && says.AccessToken == "" {
+		err = ErrAnswer
+	}
+	if err != nil {
+		l.end(ctx, connection.Record{Server: server, Credential: connection.Saved, Secret: grant.Secret}, grant.Short)
+		return connection.Grant{}, noRefusal(err)
+	}
+	grant.Credential, grant.Secret = connection.Cookie, connection.Secret{}
+	grant.Short, grant.Ends = connection.NewSecret(says.AccessToken), l.after(says.ExpiresIn)
+	return grant, nil
+}
+
+// session is what the server answers when the long credential is in a cookie.
+type session struct {
+	AccessToken string `json:"accessToken"`
+	ExpiresIn   int64  `json:"expiresIn"`
+	UserID      string `json:"userId"`
+}
+
+// here reports whether the app itself comes from this server.
+func (l *Link) here(server connection.Server) bool {
+	return l.Page == server.Address && strings.HasPrefix(l.Page, "https://")
+}
+
+func (l *Link) after(seconds int64) time.Time {
+	return l.Clock().Add(time.Duration(seconds) * time.Second)
+}
+
+// newMark asks for the mark that the server wants with each request that uses its cookie.
+func (l *Link) newMark(ctx context.Context, server connection.Server, short connection.Secret) (string, error) {
+	header, err := l.fetch(ctx, server, question{method: http.MethodPost, path: "/v1/auth/session/csrf", short: short, cookies: true}, nil)
+	if err != nil {
+		return "", err
+	}
+	if header.Get(markHeader) == "" {
+		return "", ErrAnswer
+	}
+	return header.Get(markHeader), nil
+}
+
+// noRefusal: a credential that the server has just given is not refused, whatever it answers.
+func noRefusal(err error) error {
+	if errors.Is(err, connection.ErrRefused) {
+		return ErrAnswer
+	}
+	return err
+}
+
+// end ends a sign-in that nobody will have, also when nobody waits any more.
+func (l *Link) end(ctx context.Context, record connection.Record, short connection.Secret) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), endFor)
+	defer cancel()
+	_ = l.End(ctx, record, short)
+}
+
+// Renew exchanges a credential for a new Grant.
+func (l *Link) Renew(ctx context.Context, record connection.Record) (connection.Grant, error) {
+	server := record.Server
+	grant := connection.Grant{Credential: record.Credential, Account: record.Account, Device: record.Device}
+	switch record.Credential {
+	case connection.Typed:
+		return l.typed(ctx, server, record.Secret)
+	case connection.Cookie:
+		mark := l.Cookie(markCookie)
+		if !l.here(server) || mark == "" {
+			return connection.Grant{}, connection.ErrRefused // the browser has deleted its cookies
+		}
+		var says session
+		_, err := l.fetch(ctx, server, question{method: http.MethodPost, path: "/v1/auth/refresh", header: map[string]string{markHeader: mark}, cookies: true}, &says)
+		if err != nil {
+			return connection.Grant{}, err
+		}
+		if says.AccessToken == "" || says.UserID == "" {
+			return connection.Grant{}, ErrAnswer
+		}
+		grant.Short, grant.Ends = connection.NewSecret(says.AccessToken), l.after(says.ExpiresIn)
+		grant.Account = connection.Account{ID: says.UserID}
+	default:
+		if record.Secret.Empty() {
+			return connection.Grant{}, connection.ErrRefused
+		}
+		var pair backendrpc.TokenPairResponse
+		err := l.call(ctx, server, connection.Secret{}, backendrpc.MethodAuthRefreshToken, backendrpc.RefreshTokenRequest{RefreshToken: record.Secret.Open()}, &pair)
+		if err != nil {
+			return connection.Grant{}, err
+		}
+		if pair.AccessToken == "" || pair.RefreshToken == "" {
+			return connection.Grant{}, ErrAnswer
+		}
+		grant.Secret, grant.Short, grant.Ends = connection.NewSecret(pair.RefreshToken), connection.NewSecret(pair.AccessToken), l.after(pair.ExpiresInSeconds)
+	}
+	// The server has replaced the credential by now, so the new one counts even without this answer.
+	if account, subscription, err := l.me(context.WithoutCancel(ctx), server, grant.Short); err == nil {
+		grant.Account, grant.Subscription = account, subscription
+	}
+	return grant, nil
+}
+
+// errNoMark: without its mark the server does not take its cookie, not even to end the sign-in.
+var errNoMark = errors.New("serverlink: the browser has deleted the mark of the sign-in")
+
+// End tells the server that a sign-in is over.
+func (l *Link) End(ctx context.Context, record connection.Record, short connection.Secret) error {
+	switch record.Credential {
+	case connection.Typed:
+		return nil // the server knows only its code
+	case connection.Cookie:
+		mark := l.Cookie(markCookie)
+		if mark == "" && !short.Empty() {
+			mark, _ = l.newMark(ctx, record.Server, short)
+		}
+		if !l.here(record.Server) || mark == "" {
+			return errNoMark
+		}
+		_, err := l.fetch(ctx, record.Server, question{method: http.MethodPost, path: "/v1/auth/refresh/logout", header: map[string]string{markHeader: mark}, cookies: true}, nil)
+		return err
+	}
+	if record.Secret.Empty() {
+		return connection.ErrRefused
+	}
+	var says backendrpc.LogoutResponse
+	return l.call(ctx, record.Server, connection.Secret{}, backendrpc.MethodAuthLogout, backendrpc.LogoutRequest{RefreshToken: record.Secret.Open()}, &says)
+}
+
+// SetPassword gives the account a password, or another one.
+func (l *Link) SetPassword(ctx context.Context, record connection.Record, short connection.Secret, draft connection.PasswordDraft) (connection.Grant, error) {
+	var says backendrpc.SetPasswordResponse
+	err := l.call(ctx, record.Server, short, backendrpc.MethodAuthSetPassword, backendrpc.SetPasswordRequest{Username: draft.Name, Password: draft.New, CurrentPassword: draft.Old}, &says)
+	switch {
+	case errors.Is(err, connection.ErrRefused):
+		// The server says the same for a wrong old password and for a credential that ran out.
+		if _, _, err := l.me(ctx, record.Server, short); err != nil {
+			return connection.Grant{}, err
+		}
+		return connection.Grant{}, connection.ErrOld
+	case err == codeError("InvalidArgument") && draft.Old == "":
+		return connection.Grant{}, connection.ErrOld // the account has a password already
+	case err != nil:
+		return connection.Grant{}, err
+	}
+	// The password is changed, so there is no error from here on, and nobody has to wait for the rest.
+	ctx = context.WithoutCancel(ctx)
+	changed := connection.Grant{RecoveryCode: says.RecoveryCode}
+	grant, err := l.keep(ctx, record.Server, backendrpc.TokenPairResponse{AccessToken: says.AccessToken, RefreshToken: says.RefreshToken, ExpiresInSeconds: says.ExpiresInSeconds, DeviceID: says.DeviceID, RecoveryCode: says.RecoveryCode})
+	if err != nil {
+		return changed, nil
+	}
+	grant.Account = record.Account
+	if _, subscription, err := l.me(ctx, record.Server, grant.Short); err == nil {
+		grant.Subscription = subscription
+	}
+	return grant, nil
+}

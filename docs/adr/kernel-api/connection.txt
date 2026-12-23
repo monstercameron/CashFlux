@@ -4,6 +4,7 @@ const Cookie
 const Expired
 const NoServer
 const ProblemAddress
+const ProblemBusy
 const ProblemName
 const ProblemNotSaved
 const ProblemNotServer
@@ -12,6 +13,7 @@ const ProblemPassword
 const ProblemPlain
 const ProblemRefused
 const ProblemSignedIn
+const ProblemSuspended
 const ProblemTaken
 const ProblemUnreachable
 const ProblemWay
@@ -49,7 +51,9 @@ Check(ctx context.Context) (State, error)
 Find(ctx context.Context, address string, plain bool) (Server, error)
 // SignIn is refused with ProblemSignedIn while somebody is signed in; one that Expired gives way.
 // server is what Find returned. ProblemOtherServer refuses it when another one answers at the
-// address now, and ProblemRefused at "password" or "code" when the server does not know them.
+// address now, ProblemName one without a name or with more than 128 bytes, ProblemRefused at
+// "password" or "code" one that the server does not know, and ProblemBusy and ProblemSuspended are
+// what the server says.
 SignIn(ctx context.Context, server Server, way Way) (Entry, error)
 // SignOut deletes the sign-in here and then tells the server.
 SignOut(ctx context.Context) (Exit, error)
@@ -61,7 +65,7 @@ SignOutDevice(ctx context.Context, id string) error
 // it counts no more; its State is Expired when the server gave no new sign-in.
 //
 // It is refused with ProblemRefused at "old", ProblemPassword at "new" for fewer than 12 characters,
-// ProblemName or ProblemTaken at "name", and ProblemWay for a Typed sign-in, which has no password.
+// ProblemName or ProblemTaken at "name", ProblemBusy or ProblemSuspended, and ProblemWay for a Typed sign-in, which has no password.
 // After any other error nobody knows whether the password was changed.
 SetPassword(ctx context.Context, draft PasswordDraft) (Entry, error)
 }
@@ -232,6 +236,7 @@ Name, Password, Codestring
 }
 type WayKind string
 type Who struct{ Server, Account, SignIn string }
+var ErrBusy
 var ErrChanged
 var ErrExpired
 var ErrMoved
@@ -239,4 +244,5 @@ var ErrNotServer
 var ErrOld
 var ErrPath
 var ErrRefused
+var ErrSuspended
 var ErrTaken

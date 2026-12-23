@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
@@ -208,9 +209,12 @@ func (s *service) use(ctx context.Context, who Who, f func(ctx context.Context, 
 	}
 }
 
+// answers are the errors that a server has to be there for.
+var answers = []error{ErrOld, ErrTaken, ErrBusy, ErrSuspended, kernel.ErrNotFound}
+
 // heardFrom notes whether the server answered at all.
 func (s *service) heardFrom(ctx context.Context, who Who, err error) error {
-	if err != nil && !errors.Is(err, ErrOld) && !errors.Is(err, ErrTaken) && !errors.Is(err, kernel.ErrNotFound) {
+	if err != nil && !slices.ContainsFunc(answers, func(a error) bool { return errors.Is(err, a) }) {
 		return s.silent(ctx, who, err)
 	}
 	s.change(func() {

@@ -22,6 +22,8 @@ const (
 	tellFor = 15 * time.Second
 	// leastPassword is the least number of characters of a password.
 	leastPassword = 12
+	// longestName is the most bytes of a name that a server takes.
+	longestName = 128
 )
 
 // Tab is the area as the app itself holds it, once in each tab. Pages get only its API, and other areas

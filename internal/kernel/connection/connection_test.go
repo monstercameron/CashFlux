@@ -298,7 +298,11 @@ func TestAddresses(t *testing.T) {
 
 func TestPaths(t *testing.T) {
 	for path, want := range map[string]bool{
-		"/v1/files": true, "/v1/files?after=3&name=a%20b": true, "/": true, "/a%20b": true,
+		"/v1/files": true, "/v1/files?after=3&name=a%20b": true, "/v1/authors": true, "/cashflux.v2.BlobSync/ListChanges": true,
+		// The answers to these have credentials.
+		"/v1/auth/refresh": false, "/v1/auth": false, "/v1/%61uth/session/code": false, "/v1/%2561uth/refresh": false, "/V1/Auth/refresh": false, "/v1/auth/refresh?a=b": false, "/v1/admin/session/login": false,
+		"/cashflux.v1.AuthService/SetPassword": false, "/cashflux.v1.%41uthService/RefreshToken": false,
+		"/": true, "/a%20b": true,
 		"": false, "v1": false, "//one.example/v1": false, "https://one.example/v1": false, "/v1//x": false, "/v1/../x": false, "/v1/./x": false, "/v1/..": false,
 		"/v1\\x": false, "/v1/%2e%2e/x": false, "/v1/%2E%2e%2fx": false, "/%2fone.example": false, "/v1%5cx": false, "/v1/%252e%252e/x": false, "/%25252f": false,
 		"/v1\nx": false, "/v1%0d%0ax": false, "/v1?x\r\ny": false, "/v1#x": false, "/v1 x": false, "/v1%zz": false,
@@ -498,5 +502,39 @@ func TestTabsInAnyOrder(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The server is there in each of these, so nobody is told that it cannot be reached.
+func TestWhatTheServerSaysIsNotUnreachable(t *testing.T) {
+	for says, code := range map[error]string{ErrBusy: ProblemBusy, ErrSuspended: ProblemSuspended} {
+		w := newWorld(t, 1)
+		s := w.tabs[0]
+		at := "signing in"
+		w.between = func(what string) error {
+			if what == at {
+				return says
+			}
+			return nil
+		}
+		if err := w.signIn(s, "one.example", ana); !problem(err, "", code) {
+			t.Errorf("signing in: %v, want %s", err, code)
+		}
+		at = "asking"
+		w.signedIn(s, "one.example", ana)
+		if _, err := s.SetPassword(t.Context(), newPassword); !problem(err, "", code) || s.Now().Kind != SignedIn {
+			t.Errorf("a new password: %v, want %s; %s", err, code, s.Now().Kind)
+		}
+	}
+}
+
+func TestANameIsNeeded(t *testing.T) {
+	for _, kind := range []WayKind{WithPassword, WithNewAccount, WithRecovery} {
+		for _, name := range []string{"", "  ", strings.Repeat("a", 129)} {
+			w := newWorld(t, 1)
+			if err := w.signIn(w.tabs[0], "one.example", Way{Kind: kind, Name: name, Password: "long enough for it", Code: "x"}); !problem(err, "name", ProblemName) {
+				t.Errorf("%s with %d characters: %v", kind, len(name), err)
+			}
+		}
 	}
 }

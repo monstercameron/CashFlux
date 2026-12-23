@@ -134,6 +134,7 @@ var left = map[string]string{
 	"screens.assistantRetirementAssumptions.contribution":           assisted,
 	"screens.assistantRetirementAssumptions.spend":                  assisted,
 	"screens.transactionWriteArgs.amount":                           assisted,
+	"serverlink.session.expiresIn":                                  moment,
 	"settings.PayoffBaseline.totalOwed":                             named,
 	"smart.Digest.lastRun":                                          moment,
 	"smart.Helper.lastRun":                                          moment,

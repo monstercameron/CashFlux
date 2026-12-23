@@ -54,6 +54,10 @@ var (
 	// no answer, a broken one and an error of the server are other errors.
 	ErrRefused = errors.New("connection: the server refused")
 	ErrTaken   = errors.New("connection: the name is taken")
+	// ErrBusy: the server wants to be left alone for a minute, after too many tries.
+	ErrBusy = errors.New("connection: too many tries")
+	// ErrSuspended: whoever runs the server has closed the account for now.
+	ErrSuspended = errors.New("connection: the account is suspended")
 	// ErrNotServer: what answers at the address is no CashFlux server.
 	ErrNotServer = errors.New("connection: not a CashFlux server")
 )

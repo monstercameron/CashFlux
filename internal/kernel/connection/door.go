@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -30,7 +31,9 @@ type Door interface {
 var (
 	ErrChanged = errors.New("connection: somebody else is signed in now, or nobody")
 	ErrExpired = errors.New("connection: the server does not accept the sign-in any more")
-	ErrPath    = errors.New("connection: not a path on the server")
+	// ErrPath: the path is none on the server, or one that signs in or out. Those are for API alone,
+	// because their answers have credentials.
+	ErrPath = errors.New("connection: not a path to ask for")
 )
 
 // Who is a server, an account and one sign-in.
@@ -71,7 +74,11 @@ func (r Request) check() error {
 	return nil
 }
 
-// pathOK reports whether a path stays on the server it is appended to, however often it is decoded.
+// ownPaths are what the server signs in and out with.
+var ownPaths = []string{"/v1/auth", "/v1/admin/session", "/cashflux.v1.authservice"}
+
+// pathOK reports whether a path stays on the server it is appended to and is none of ownPaths, however
+// often it is decoded.
 func pathOK(path string) bool {
 	if !strings.HasPrefix(path, "/") || strings.Contains(path, "#") {
 		return false
@@ -96,7 +103,8 @@ func pathOK(path string) bool {
 			return false
 		}
 		if decoded == path {
-			return true
+			path = strings.ToLower(path)
+			return !slices.ContainsFunc(ownPaths, func(own string) bool { return path == own || strings.HasPrefix(path, own+"/") })
 		}
 		path = decoded
 	}

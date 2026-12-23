@@ -21,7 +21,7 @@ func (s *service) SetPassword(ctx context.Context, draft PasswordDraft) (Entry, 
 		return Entry{}, ErrChanged
 	case typed:
 		return Entry{}, refuse("", ProblemWay)
-	case draft.Name == "":
+	case !nameOK(draft.Name):
 		return Entry{}, refuse("name", ProblemName)
 	case len([]rune(draft.New)) < leastPassword:
 		return Entry{}, refuse("new", ProblemPassword)
@@ -39,6 +39,10 @@ func (s *service) SetPassword(ctx context.Context, draft PasswordDraft) (Entry, 
 		return Entry{}, refuse("old", ProblemRefused)
 	case errors.Is(err, ErrTaken):
 		return Entry{}, refuse("name", ProblemTaken)
+	case errors.Is(err, ErrBusy):
+		return Entry{}, refuse("", ProblemBusy)
+	case errors.Is(err, ErrSuspended):
+		return Entry{}, refuse("", ProblemSuspended)
 	}
 	return Entry{}, err
 }

@@ -27,7 +27,9 @@ type API interface {
 	Find(ctx context.Context, address string, plain bool) (Server, error)
 	// SignIn is refused with ProblemSignedIn while somebody is signed in; one that Expired gives way.
 	// server is what Find returned. ProblemOtherServer refuses it when another one answers at the
-	// address now, and ProblemRefused at "password" or "code" when the server does not know them.
+	// address now, ProblemName one without a name or with more than 128 bytes, ProblemRefused at
+	// "password" or "code" one that the server does not know, and ProblemBusy and ProblemSuspended are
+	// what the server says.
 	SignIn(ctx context.Context, server Server, way Way) (Entry, error)
 	// SignOut deletes the sign-in here and then tells the server.
 	SignOut(ctx context.Context) (Exit, error)
@@ -39,7 +41,7 @@ type API interface {
 	// it counts no more; its State is Expired when the server gave no new sign-in.
 	//
 	// It is refused with ProblemRefused at "old", ProblemPassword at "new" for fewer than 12 characters,
-	// ProblemName or ProblemTaken at "name", and ProblemWay for a Typed sign-in, which has no password.
+	// ProblemName or ProblemTaken at "name", ProblemBusy or ProblemSuspended, and ProblemWay for a Typed sign-in, which has no password.
 	// After any other error nobody knows whether the password was changed.
 	SetPassword(ctx context.Context, draft PasswordDraft) (Entry, error)
 }
@@ -60,6 +62,10 @@ const (
 	ProblemName        = "connection.problem.name"
 	// ProblemWay: the server does not offer this way to sign in.
 	ProblemWay = "connection.problem.way"
+	// ProblemBusy: there were too many tries, and the server takes the next one in a minute.
+	ProblemBusy = "connection.problem.busy"
+	// ProblemSuspended: whoever runs the server has closed the account for now.
+	ProblemSuspended = "connection.problem.suspended"
 	// ProblemNotSaved: this device could not save the sign-in, so it was ended again.
 	ProblemNotSaved = "connection.problem.notSaved"
 )

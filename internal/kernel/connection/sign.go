@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 )
 
 // SignIn signs in to a server that Find has found.
@@ -24,6 +25,8 @@ func (s *service) SignIn(ctx context.Context, server Server, way Way) (Entry, er
 		return Entry{}, refuse("address", ProblemAddress)
 	case plain && !server.Plain:
 		return Entry{}, refuse("address", ProblemPlain)
+	case way.Kind.named() && !nameOK(way.Name):
+		return Entry{}, refuse("name", ProblemName)
 	case (way.Kind == WithNewAccount || way.Kind == WithRecovery) && len([]rune(way.Password)) < leastPassword:
 		return Entry{}, refuse("password", ProblemPassword)
 	}
@@ -52,15 +55,8 @@ func (s *service) SignIn(ctx context.Context, server Server, way Way) (Entry, er
 	found.Plain = plain
 	grant, err := s.ports.Backend.SignIn(ctx, found, way)
 	failed := Entry{RecoveryCode: grant.RecoveryCode} // the server may have made the account all the same
-	switch {
-	case errors.Is(err, ErrRefused):
-		return Entry{}, refuse(field, ProblemRefused)
-	case errors.Is(err, ErrTaken):
-		return Entry{}, refuse("name", ProblemTaken)
-	case ctx.Err() != nil:
-		return failed, ctx.Err()
-	case err != nil:
-		return failed, refuse("address", ProblemUnreachable)
+	if err != nil {
+		return failed, whyNot(ctx, err, field)
 	}
 
 	// The server knows this sign-in now, so it is saved, or ended again, even when nobody waits.
@@ -86,6 +82,33 @@ func (s *service) SignIn(ctx context.Context, server Server, way Way) (Entry, er
 	s.change(func() { s.enter(saved, grant) })
 	s.ports.Tell()
 	return Entry{State: s.Now(), RecoveryCode: grant.RecoveryCode}, nil
+}
+
+// whyNot says what became of a sign-in that failed. field is what a server refuses.
+func whyNot(ctx context.Context, err error, field string) error {
+	switch {
+	case errors.Is(err, ErrRefused):
+		return refuse(field, ProblemRefused)
+	case errors.Is(err, ErrTaken):
+		return refuse("name", ProblemTaken)
+	case errors.Is(err, ErrBusy):
+		return refuse("", ProblemBusy)
+	case errors.Is(err, ErrSuspended):
+		return refuse("", ProblemSuspended)
+	case ctx.Err() != nil:
+		return ctx.Err()
+	}
+	return refuse("address", ProblemUnreachable)
+}
+
+// named reports whether somebody signs in with a name.
+func (k WayKind) named() bool {
+	return k == WithPassword || k == WithNewAccount || k == WithRecovery
+}
+
+func nameOK(name string) bool {
+	name = strings.TrimSpace(name)
+	return name != "" && len(name) <= longestName
 }
 
 // undo ends a sign-in that was never saved. Its cookie is there all the same.
