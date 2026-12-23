@@ -174,16 +174,16 @@ type DayAmount struct { Day time.Time; Amount money.Money }
 // The scale follows the data, with a line at zero when the amounts cross it. Other is a second line, told
 // apart by a dash and not only by its colour; Name and OtherName name the two. "Show data" opens a table
 // with the same numbers.
-type TrendOpts struct { Title, Name, OtherName kit.Text; Past, Expected, Other rx.Getter[[]DayAmount]; Ink Ink } // Ink: OwedInk for the balance of a debt
+type TrendOpts struct { Title, Name, OtherName kit.Text; Past, Expected, Other rx.Getter[[]DayAmount]; Ink Ink; Small bool } // Ink: OwedInk for the balance of a debt; Small: a plain line for a tile, with nothing in it to press
 func Trend(ctx context.Context, o TrendOpts) h.Node
 
 // The showpiece of a page, and motion. COMPONENT_MAP.md has an example for each.
-func Showpiece(ctx context.Context, o ShowpieceOpts) h.Node // the frame: message, readout, arrow keys, table, empty state
+func Showpiece(ctx context.Context, o ShowpieceOpts) h.Node // the frame: message, readout, arrow keys, table, empty state; Longest keeps the room of a title that changes with a slider
 func LinePicture(o LineOpts) Picture     // one amount over time, with a second line, the space between, bills, money that comes in (LineDrop.Comes), an amount to keep; Whole leaves out the cents, for an estimate
 func BandsPicture(o BandsOpts) Picture   // a whole and its parts over time, on phones with a list of them (TimeBand.Note is beside the name); Other is the way to compare with while a slider moves
 func SidesPicture(o SidesOpts) Picture   // what is owned above zero, what is owed below, and what that leaves
 func ReasonsPicture(o ReasonsOpts) Picture // from one amount to another, a step for each reason
-func PacePicture(bars rx.Getter[[]PaceBar]) Picture // bars with their limit, and today across them
+func PacePicture(bars rx.Getter[[]PaceBar]) Picture // bars with their limit, and today across them; PaceBar.Compare takes the limit as the usual amount, which is not wrong to pass, so nothing is red
 func PathPicture(stops rx.Getter[[]PathStop], here rx.Getter[string]) Picture // the steps of a plan
 func ChartPicture(chart func(context.Context) h.Node) Picture // a chart of Widgets in the same frame
 func WhatIf(ctx context.Context, o WhatIfOpts) h.Node      // a slider, for ShowpieceOpts.Control; Marks name some of its stops. What the picture reads out stands below it, so that it stays under the finger
@@ -324,7 +324,7 @@ Like `TextInput` and `DayInput`: `(model *validate.TypedForm[T], field widgets.F
 | `PercentInput` | `*int`, hundredths of a percent | "4.25" is 425 |
 | `RateInput` | `*money.Rate` | a yearly rate with up to four decimals of a percent: 6.875% |
 | `DecimalInput` | `*int64`, the smallest steps | takes the number of decimals: with 8, "0.00012" is 12,000. For shares |
-| `EntriesInput` | `[]E` | a list of small records, each with fields of its own, such as the parts of a split. Takes `one func() E` and `fields func(*validate.TypedForm[E]) []widgets.FormField[E]`, and as a last argument `EntriesOpts{Add, Status, Min, Max}` |
+| `EntriesInput` | `[]E` | a list of small records, each with fields of its own, such as the parts of a split. Takes `one func() E` and `fields func(*validate.TypedForm[E]) []widgets.FormField[E]`, and as a last argument `EntriesOpts{Add, Status, Min, Max, Move, Place}`: `Move` gives each line buttons up and down, `Place` says where a new line goes |
 | `FormulaInput` | `string` | a formula with a search for figures; takes `figures` and `check func(context.Context, T) (FormulaCheck, error)` |
 | `SwitchInput` | `bool` | |
 | `ChoiceInput` | `string` | takes `[]kit.Option`; radio up to four, else a list |
@@ -336,7 +336,7 @@ Like `TextInput` and `DayInput`: `(model *validate.TypedForm[T], field widgets.F
 - `EditorOpts.Equal func(a, b T) bool`: for drafts with slices or maps. Without it the editor compares with `reflect.DeepEqual`; it must never panic.
 - A conflict offers "Use mine" and "Use theirs", as the design language says. `EditorOpts.Reload func(context.Context) (T, func(context.Context, T) (kernel.Receipt, error), error)` reads the newest draft and how to save on top of it. The editor asks only when the other person changed something that the form shows. What they changed elsewhere always stays, and "Use theirs" saves nothing.
 - `EditorOpts.Says func(context.Context, T) ([]Sentence, error)` is what saving would do, in words under the fields, asked again when the draft has rested. With `SaysFirst` nobody can save before it has answered.
-- `EditorOpts` also has `Links`, quiet links above the fields; `Actions`, more buttons under the form; `History`, Undo and Redo for each field that was left; `Final`, for a change without Undo; `GiveUp` and `GiveUpLabel` instead of "Cancel". A form that is the page itself leaves `Close` out. There is no `InPage`: `widgets.Form` cannot keep its buttons at the lower edge yet.
+- `EditorOpts` also has `Links`, quiet links above the fields; `Actions`, more buttons under the form; `History`, Undo and Redo for each field that was left, with Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y as well; `Final`, for a change without Undo; `GiveUp` and `GiveUpLabel` instead of "Cancel". A form that is the page itself leaves `Close` out. There is no `InPage`: `widgets.Form` cannot keep its buttons at the lower edge yet.
 - `EvaluateAmount(currency)` reads sums for a `kit.CurrencyField` outside a form. `KindOptions(ctx, types)` names kinds of account in the one order.
 - `Command.Queue` runs a change after the ones before it, for ticking quickly down a list. `Command.Run` ignores a press while it is busy.
 
