@@ -108,6 +108,9 @@ jobs:
       - name: Browser storage privacy tests
         run: node --test e2e/unit/sw-cache.test.mjs e2e/unit/device-erase.test.mjs
 
+      - name: Desktop window tests
+        run: node --test desktop/links.test.js
+
   e2e:
     name: E2E deploy gate (@prod) ${{ matrix.shard }}/2
     needs: e2e-build

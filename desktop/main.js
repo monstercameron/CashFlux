@@ -12,6 +12,7 @@ const { app, BrowserWindow, Menu, net, protocol, shell } = require("electron");
 const fs = require("fs");
 const path = require("path");
 const { pathToFileURL } = require("url");
+const { hold } = require("./links.js");
 
 const SCHEME = "app";
 const HOST = "cashflux";
@@ -56,9 +57,15 @@ function webDir() {
 function serveWeb() {
   const root = path.resolve(webDir());
   protocol.handle(SCHEME, async (request) => {
-    const url = new URL(request.url);
+    let url, pathname;
+    try {
+      url = new URL(request.url);
+      pathname = decodeURIComponent(url.pathname);
+    } catch {
+      return new Response("Bad Request", { status: 400 });
+    }
     if (url.host !== HOST) return new Response("Not found", { status: 404 });
-    let file = path.resolve(root, "." + decodeURIComponent(url.pathname));
+    let file = path.resolve(root, "." + pathname);
     if (file !== root && !file.startsWith(root + path.sep)) {
       return new Response("Forbidden", { status: 403 });
     }
@@ -99,16 +106,11 @@ function createWindow() {
     },
   });
 
-  win.loadURL(APP_URL);
-
-  // Open external links in the user's browser, not a new app window.
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith("http")) {
-      shell.openExternal(url);
-      return { action: "deny" };
-    }
-    return { action: "allow" };
+  // Before anything is loaded: the window stays at the bundled app origin, and web links go to the user's browser.
+  hold(win.webContents, APP_URL, (url) => {
+    shell.openExternal(url).catch((err) => console.error("could not open a link", err));
   });
+  win.loadURL(APP_URL);
 
   return win;
 }
@@ -129,9 +131,11 @@ function buildMenu() {
         {
           label: "CashFlux Changelog",
           click: () =>
-            shell.openExternal(
-              "https://github.com/monstercameron/CashFlux/blob/main/CHANGELOG.md"
-            ),
+            shell
+              .openExternal(
+                "https://github.com/monstercameron/CashFlux/blob/main/CHANGELOG.md"
+              )
+              .catch((err) => console.error("could not open a link", err)),
         },
       ],
     },
