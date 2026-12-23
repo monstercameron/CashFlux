@@ -495,6 +495,9 @@ Pinned*PinnedView
 // any more. It keeps its place and has no Widths. Title says which one it is, "—" when it has none.
 // RemoveTile takes it off the dashboard; a tile that was saved in Studio stays there as it is.
 Brokenbool
+// Unsaved is set for a figure of the old dashboard with a formula of its own, until the first Visit or
+// change stores it as a tile. Until then Studio does not know it and cannot draw it. All else is right.
+Unsavedbool
 }
 type Page struct {
 Todaytime.Time

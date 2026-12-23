@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/made"
+	"github.com/monstercameron/CashFlux/internal/tiles"
 )
 
 // OwnTile is a tile that the household put on the dashboard itself: one from Studio, or a saved view of
@@ -28,6 +29,9 @@ type OwnTile struct {
 	// any more. It keeps its place and has no Widths. Title says which one it is, "—" when it has none.
 	// RemoveTile takes it off the dashboard; a tile that was saved in Studio stays there as it is.
 	Broken bool
+	// Unsaved is set for a figure of the old dashboard with a formula of its own, until the first Visit or
+	// change stores it as a tile. Until then Studio does not know it and cannot draw it. All else is right.
+	Unsaved bool
 }
 
 // PinnedView is a saved view of transactions on the dashboard. What it comes to is for the area of
@@ -49,6 +53,18 @@ func pinned(spec domain.WidgetSpec) *PinnedView {
 		return nil
 	}
 	return &PinnedView{ViewID: spec.Settings[pinnedAt]}
+}
+
+// unsaved returns a tile of the board that is not stored yet, and false for any other. Its content is only
+// in the arrangement, where translate put it.
+func unsaved(r kernel.Reader, spec domain.WidgetSpec, columns int) (tiles.Tile, bool, error) {
+	_, stored, err := kernel.Get(r, kernel.Placements, surface+"/"+spec.ID)
+	if err != nil || stored || spec.ID == "" {
+		return tiles.Tile{}, false, err
+	}
+	// A figure needs no names of categories or files.
+	tile, ok := tiles.FromSpec(spec.ID, spec.Title, spec, columns, tiles.Names{})
+	return tile, ok, nil
 }
 
 // own returns the household's own tiles on the board, hidden ones included, by tile. One that cannot be
@@ -80,6 +96,14 @@ func (f *facts) own(b Arrangement) (map[string]OwnTile, error) {
 			out[item.ID] = OwnTile{Title: tile.Title, Widths: slices.Clone(tile.Widths()), Width: tile.Nearest(item.ColSpan)}
 			continue
 		}
+		tile, ok, err := unsaved(f.r, b.Specs[item.ID], item.ColSpan)
+		if err != nil {
+			return out, err
+		}
+		if ok {
+			out[item.ID] = OwnTile{Title: tile.Title, Widths: slices.Clone(tile.Widths()), Width: tile.Nearest(item.ColSpan), Unsaved: true}
+			continue
+		}
 		title := strings.TrimSpace(b.Specs[item.ID].Title)
 		if damaged, ok := household.UnreadTile(item.ID); ok {
 			title = damaged.Title
@@ -96,7 +120,8 @@ func widths(r kernel.Reader, tileID string, own []domain.Placement) ([]int, erro
 	if !dashlayout.IsCustomID(tileID) {
 		return list, nil
 	}
-	if slices.ContainsFunc(own, func(p domain.Placement) bool { return p.ID == tileID && pinned(p.Spec) != nil }) {
+	at := slices.IndexFunc(own, func(p domain.Placement) bool { return p.ID == tileID })
+	if at >= 0 && pinned(own[at].Spec) != nil {
 		return anyWidth, nil
 	}
 	household, err := made.Read(r)
@@ -108,6 +133,11 @@ func widths(r kernel.Reader, tileID string, own []domain.Placement) ([]int, erro
 	}
 	if _, damaged := household.UnreadTile(tileID); damaged {
 		return nil, nil
+	}
+	if at >= 0 {
+		if tile, ok, err := unsaved(r, own[at].Spec, own[at].Layout.ColSpan); err != nil || ok {
+			return tile.Widths(), err
+		}
 	}
 	return list, nil
 }

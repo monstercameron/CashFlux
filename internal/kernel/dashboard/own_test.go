@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/tiles"
+	"github.com/monstercameron/CashFlux/internal/widgetcfg"
 )
 
 func own(t *testing.T, api dashboard.API, member string) dashboard.Page {
@@ -97,6 +98,41 @@ func TestAViewPinnedOnTheOldDashboard(t *testing.T) {
 	got := own(t, api, "").Own
 	if tile := got["us:old"]; len(got) != 1 || tile.Title != "Trips" || tile.Pinned == nil || tile.Pinned.ViewID != "v7" {
 		t.Errorf("%+v", got)
+	}
+}
+
+// A figure of the old dashboard with a formula of its own is a tile before anything has stored it. It
+// was called broken until then, and could not be made small again.
+func TestAnOldFigureThatIsNotStoredYet(t *testing.T) {
+	for name, first := range map[string]func(*testing.T, *kerneltest.Fixture, dashboard.API){
+		"a visit": func(t *testing.T, _ *kerneltest.Fixture, api dashboard.API) { done(t)(api.Visit(t.Context())) },
+		"a visit of a member who may only look": func(t *testing.T, f *kerneltest.Fixture, api dashboard.API) {
+			f.Identity.Become(domain.RoleViewer)
+			done(t)(api.Visit(t.Context()))
+		},
+		"a change": func(t *testing.T, _ *kerneltest.Fixture, api dashboard.API) {
+			done(t)(api.Resize(t.Context(), "us:kpi-assets", dashboard.Small, 1))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, api := fresh(t)
+			old := dashboard.NewOld(f.Kernel)
+			done(t)(old.Configure(t.Context(), "kpi-assets", widgetcfg.Config{"formula": "assets - 500"}))
+			tile := dashboard.OwnTile{Title: "assets - 500", Widths: []int{dashboard.Small, dashboard.Half, dashboard.Full}, Width: dashboard.Small, Unsaved: true}
+			for _, unsaved := range []bool{true, false} {
+				tile.Unsaved = unsaved
+				page := own(t, api, "")
+				if want := map[string]dashboard.OwnTile{"us:kpi-assets": tile}; !reflect.DeepEqual(page.Own, want) || page.OwnFailed != nil {
+					t.Fatalf("got %+v, %v, want %+v", page.Own, page.OwnFailed, want)
+				}
+				if stored := len(kerneltest.All(t, f, kernel.Placements)); stored != map[bool]int{true: 0, false: 1}[unsaved] {
+					t.Fatalf("%d tiles are stored", stored)
+				}
+				if unsaved {
+					first(t, f, api)
+				}
+			}
+		})
 	}
 }
 
