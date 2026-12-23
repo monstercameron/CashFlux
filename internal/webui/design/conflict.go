@@ -30,10 +30,15 @@ const (
 	useTheirs
 )
 
-// conflict is the question an Editor asks when somebody else changed the record meanwhile. The
-// save waits for the answer, so the form stays busy and keeps what was typed.
+// conflict saves a record that somebody else may have changed meanwhile.
 type conflict[T any] struct {
-	o       EditorOpts[T]
+	EditorOpts[T]
+	*question
+}
+
+// question is what an Editor asks then. The save waits for the answer, so the form stays busy and
+// keeps what was typed.
+type question struct {
 	open    *rx.Signal[bool]
 	differs *rx.Signal[[]difference]
 	answer  chan version
@@ -48,17 +53,17 @@ type difference struct {
 }
 
 func newConflict[T any](o EditorOpts[T]) *conflict[T] {
-	return &conflict[T]{o: o, open: rx.New(false), differs: rx.NewEqual[[]difference](nil, nil), answer: make(chan version, 1)}
+	return &conflict[T]{o, &question{open: rx.New(false), differs: rx.NewEqual[[]difference](nil, nil), answer: make(chan version, 1)}}
 }
 
 // save saves the record. When somebody changed it meanwhile and that shows in the form, it asks
 // which version to keep. What they changed outside the form always stays. "Use theirs" saves
 // nothing and returns errTheirs.
 func (c *conflict[T]) save(ctx context.Context, record T) (kernel.Receipt, error) {
-	receipt, err := c.o.Save(ctx, record)
-	before := c.o.Initial
-	for errors.Is(err, kernel.ErrConflict) && c.o.Reload != nil {
-		newest, save, failed := c.o.Reload(ctx)
+	receipt, err := c.Save(ctx, record)
+	before := c.Initial
+	for errors.Is(err, kernel.ErrConflict) && c.Reload != nil {
+		newest, save, failed := c.Reload(ctx)
 		if failed != nil {
 			return kernel.Receipt{}, failed
 		}
@@ -81,8 +86,8 @@ func (c *conflict[T]) save(ctx context.Context, record T) (kernel.Receipt, error
 // differ, and whether the other person changed one of them. Values are compared as the form
 // writes them.
 func (c *conflict[T]) compare(before, mine, theirs T) (merged T, differs []difference, seen bool) {
-	model := validate.NewTypedFormEqual(context.Background(), theirs, c.o.Equal)
-	result := c.o.Fields(model)
+	model := validate.NewTypedFormEqual(context.Background(), theirs, c.Equal)
+	result := c.Fields(model)
 	was, my, their := c.draft(before), c.draft(mine), c.draft(theirs)
 	for i, field := range my {
 		if field.Binding.Value == nil {
@@ -93,8 +98,8 @@ func (c *conflict[T]) compare(before, mine, theirs T) (merged T, differs []diffe
 			continue
 		}
 		differs = append(differs, difference{name: field.Name, label: field.Label,
-			mine:   func(ctx context.Context) h.Node { return reading(ctx, field) },
-			theirs: func(ctx context.Context) h.Node { return reading(ctx, their[i]) }})
+			mine:   func(ctx context.Context) h.Node { return reading(ctx, plainOf(field)) },
+			theirs: func(ctx context.Context) h.Node { return reading(ctx, plainOf(their[i])) }})
 		seen = seen || was[i].Binding.Value.Peek() != their[i].Binding.Value.Peek()
 	}
 	// Twice, because an amount is read in the currency of the record, which may be a later field.
@@ -110,19 +115,19 @@ func (c *conflict[T]) compare(before, mine, theirs T) (merged T, differs []diffe
 
 // draft returns the fields of a form nobody sees, for reading a record the way the form does.
 func (c *conflict[T]) draft(record T) []widgets.FormField[T] {
-	return c.o.Fields(validate.NewTypedFormEqual(context.Background(), record, c.o.Equal))
+	return c.Fields(validate.NewTypedFormEqual(context.Background(), record, c.Equal))
 }
 
-func (c *conflict[T]) ask(ctx context.Context, differs []difference) version {
+func (q *question) ask(ctx context.Context, differs []difference) version {
 	select {
-	case <-c.answer: // left over from closing the last question
+	case <-q.answer: // left over from closing the last question
 	default:
 	}
-	c.differs.Set(differs)
-	c.open.Set(true)
-	defer c.open.Set(false)
+	q.differs.Set(differs)
+	q.open.Set(true)
+	defer q.open.Set(false)
 	select {
-	case chosen := <-c.answer:
+	case chosen := <-q.answer:
 		return chosen
 	case <-ctx.Done():
 		return undecided
@@ -130,25 +135,25 @@ func (c *conflict[T]) ask(ctx context.Context, differs []difference) version {
 }
 
 // decide passes the first answer on. Closing the question after a button is not a second one.
-func (c *conflict[T]) decide(chosen version) {
+func (q *question) decide(chosen version) {
 	select {
-	case c.answer <- chosen:
+	case q.answer <- chosen:
 	default:
 	}
 }
 
-func (c *conflict[T]) dialog(ctx context.Context) h.Node {
+func (q *question) dialog(ctx context.Context) h.Node {
 	return widgets.Dialog(ctx, widgets.DialogOpts{Alert: true, SurfaceOpts: widgets.SurfaceOpts{
-		Common: kit.Common{ID: "conflict"}, Open: c.open, Dismissible: true,
+		Common: kit.Common{ID: "conflict"}, Open: q.open, Dismissible: true,
 		Title: kit.Msg("web.conflict.title"), Text: kit.Msg("web.conflict.text"),
-		Body: func(ctx context.Context) h.Node { return conflictTable(ctx, c.differs) },
+		Body: func(ctx context.Context) h.Node { return conflictTable(ctx, q.differs) },
 		Actions: []widgets.Action{
-			{ID: "theirs", Label: kit.Msg("web.conflict.useTheirs"), Variant: kit.Outline, OnClick: func() { c.decide(useTheirs) }},
-			{ID: "mine", Label: kit.Msg("web.conflict.useMine"), OnClick: func() { c.decide(useMine) }},
+			{ID: "theirs", Label: kit.Msg("web.conflict.useTheirs"), Variant: kit.Outline, OnClick: func() { q.decide(useTheirs) }},
+			{ID: "mine", Label: kit.Msg("web.conflict.useMine"), OnClick: func() { q.decide(useMine) }},
 		},
 		OnOpenChange: func(open bool) {
 			if !open {
-				c.decide(undecided)
+				q.decide(undecided)
 			}
 		},
 	}})

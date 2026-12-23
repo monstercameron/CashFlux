@@ -65,8 +65,10 @@ func Worksheet[T any](ctx context.Context, o WorksheetOpts[T]) h.Node {
 func worksheet[T any](ctx context.Context, o WorksheetOpts[T], start T, again func()) h.Node {
 	same := func(a, b T) bool { return reflect.DeepEqual(a, b) }
 	model := validate.NewTypedFormEqual(ctx, start, same)
-	forgetRefusals(ctx, model)
-	answer := askAbout(ctx, model, func(ctx context.Context, draft T) (tried, error) {
+	form := draftFor(model, same)
+	forgetRefusals(ctx, form)
+	answer := askAbout(ctx, form.changed, func(ctx context.Context) (tried, error) {
+		draft := model.Peek()
 		if o.Tried != nil {
 			o.Tried(draft)
 		}
@@ -95,7 +97,7 @@ func worksheet[T any](ctx context.Context, o WorksheetOpts[T], start T, again fu
 
 	command := NewCommand(ctx)
 	for _, field := range o.Fields(model) {
-		items = append(items, fieldView(ctx, "try-"+field.Name, field, command.IsBusy))
+		items = append(items, fieldView(ctx, "try-"+field.Name, plainOf(field), command.IsBusy))
 	}
 	if o.Link != nil {
 		items = append(items, h.Div(linksStyle.Sheet(), textLinks(rx.Const([]widgets.Action{*o.Link}))))

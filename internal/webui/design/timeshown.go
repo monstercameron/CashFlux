@@ -92,16 +92,16 @@ func (o RangeOpts) form(ctx context.Context, show func(Range)) h.Node {
 	today, now := o.Today(rx.Untracked()), o.Shown(rx.Untracked())
 	model := validate.NewTypedFormEqual(ctx, draftOf(now, today), func(a, b timeDraft) bool { return reflect.DeepEqual(a, b) })
 	chosen := func(d timeDraft) Range { return d.shown(now, today) }
-	fields := append(o.fields(ctx, model, now, today), saysField[timeDraft](func(t *rx.Track) []Sentence {
+	fields := append(plainFields(o.fields(ctx, model, now, today)), saysField(func(t *rx.Track) []Sentence {
 		from, to, ok := chosen(model.Value(t)).days(today)
 		if !ok || to.Before(from) {
 			return nil
 		}
 		return []Sentence{Say("web.time.shows", Word("days", daysText(ctx, from, to)))}
 	}))
-	return widgets.Form(ctx, widgets.FormOpts[timeDraft]{
-		Model: model, Fields: fields, SubmitLabel: kit.Msg("web.time.show"),
-		OnSubmit: func(_ context.Context, d timeDraft) error { show(chosen(d)); return nil },
+	return plainForm(ctx, func(t *rx.Track) { model.Value(t) }, widgets.FormOpts[turn]{
+		Fields: fields, SubmitLabel: kit.Msg("web.time.show"),
+		OnSubmit: func(context.Context, turn) error { show(chosen(model.Peek())); return nil },
 	})
 }
 

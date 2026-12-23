@@ -207,7 +207,7 @@ func (l *entryList[E]) line(ctx context.Context, b widgets.FieldBinding, row *en
 			}
 			return problemOf(t, field, row.fields)
 		}
-		controls = append(controls, checkedField(ctx, b.ID+"-"+strconv.Itoa(row.key)+"-"+field.Name, field, b.Disabled, wrong))
+		controls = append(controls, checkedField(ctx, b.ID+"-"+strconv.Itoa(row.key)+"-"+field.Name, plainOf(field), b.Disabled, wrong))
 	}
 	if row.key == l.added {
 		controls = append(controls, startInFirstField(ctx))
@@ -244,7 +244,7 @@ func (l *entryList[E]) read(ctx context.Context) h.Node {
 		if i > 0 {
 			parts = append(parts, h.T(", "))
 		}
-		parts = append(parts, reading(ctx, row.fields[0]))
+		parts = append(parts, reading(ctx, plainOf(row.fields[0])))
 	}
 	return h.Fragment(parts...)
 }

@@ -38,7 +38,7 @@ func FormulaInput[T any](model *validate.TypedForm[T], field widgets.Field, get 
 		if isReading(ctx) {
 			return h.T(b.Value.Peek())
 		}
-		answer := askAbout(ctx, model, check)
+		answer := askAbout(ctx, func(t *rx.Track) { model.Value(t) }, func(ctx context.Context) (FormulaCheck, error) { return check(ctx, model.Peek()) })
 		caret := kit.NewTextSelection()
 		return h.Div(entriesStyle.Sheet(),
 			kit.TextField(ctx, kit.TextFieldOpts{

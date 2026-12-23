@@ -91,7 +91,7 @@ func amountRow(ctx context.Context, o AmountRowsOpts, row rx.Read[AmountRow]) h.
 		h.Div(h.Strong(h.Text(func(t *rx.Track) string { return row.Get(t).Title })),
 			line(noteStyle.Sheet(), func(r AmountRow) string { return r.Detail }),
 			h.Div(h.Aria("live", "polite"), line(amountRowNoteStyle.Sheet(), func(r AmountRow) string { return r.Note }))),
-		fieldView(ctx, "amount-"+row.Peek().ID, field, nil))
+		fieldView(ctx, "amount-"+row.Peek().ID, plainOf(field), nil))
 }
 
 func sameAmount(a, b *money.Money) bool { return a == b || a != nil && b != nil && *a == *b }

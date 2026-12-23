@@ -96,42 +96,73 @@ func numberInput[T any, V comparable](model *validate.TypedForm[T], field widget
 		}
 		return value, nil
 	}, write))
-	also := field.Validate
+	drawn := numberField{Field: field, keypad: n.keypad, unit: n.unit, suffix: n.suffix, unseen: n.unseen, tidy: func(text string) (string, kit.Text) {
+		value, wrong := read(text)
+		if !wrong.Zero() {
+			return "", wrong
+		}
+		return write(value), kit.Text{}
+	}}
+	return widgets.FormField[T]{Field: drawn.complete(), Binding: binding}
+}
+
+// numberField is how a number is drawn, whatever its kind and its record are.
+type numberField struct {
+	widgets.Field
+	// tidy writes a number that was typed the way the app does, or says what is wrong with it.
+	tidy   func(text string) (string, kit.Text)
+	keypad string
+	unit   rx.Getter[string]
+	suffix kit.Text
+	unseen bool
+}
+
+func (n numberField) complete() widgets.Field {
+	field, reread := n.Field, func(context.Context, widgets.FieldBinding) {}
+	if n.unit != nil {
+		reread = rereadWith(n.unit) // from now on, not only while the field is on screen
+	}
 	field.Validate = func(text string, values func(string) string) kit.Text {
-		if _, wrong := read(text); !wrong.Zero() || also == nil {
+		if _, wrong := n.tidy(text); !wrong.Zero() || n.Validate == nil {
 			return wrong
 		}
-		return also(text, values)
-	}
-	prefix, reread := kit.Text{}, func(context.Context, widgets.FieldBinding) {}
-	if n.unit != nil {
-		prefix, reread = kit.Fn(n.unit), rereadWith(n.unit)
+		return n.Validate(text, values)
 	}
 	field.Render = func(ctx context.Context, b widgets.FieldBinding) h.Node {
-		if isReading(ctx) {
-			return h.T(withUnit(ctx, prefix.Resolve(ctx), b.Value.Peek(), n.suffix))
+		if !isReading(ctx) {
+			reread(ctx, b)
 		}
-		reread(ctx, b)
-		wrong := rx.NewEqual(kit.Text{}, nil)
-		common, label := controlOf(b), b.Label
-		if n.unseen {
-			common.AriaLabel, label = label, kit.Text{}
-		}
-		return kit.TextField(ctx, kit.TextFieldOpts{
-			Common: common, Label: label, Placeholder: field.Placeholder, Required: field.Required,
-			Value: mirror(ctx, b.Value), Prefix: prefix, Suffix: n.suffix, InputMode: n.keypad, Autocomplete: "off", NoSpellcheck: true,
-			Invalid: func(t *rx.Track) bool { return !b.Error(t).Zero() || !wrong.Get(t).Zero() },
-			Error:   kit.Fn(func(t *rx.Track) string { return firstOf(b.Error(t), wrong.Get(t)).Getter(ctx)(t) }),
-			OnInput: func(text string) { wrong.Set(kit.Text{}); b.Set(text) },
-			OnChange: func(text string) {
-				value, why := read(text)
-				if wrong.Set(why); why.Zero() {
-					b.Set(write(value))
-				}
-			},
-		})
+		return n.draw(ctx, b)
 	}
-	return widgets.FormField[T]{Field: field, Binding: binding}
+	return field
+}
+
+func (n numberField) draw(ctx context.Context, b widgets.FieldBinding) h.Node {
+	prefix := kit.Text{}
+	if n.unit != nil {
+		prefix = kit.Fn(n.unit)
+	}
+	if isReading(ctx) {
+		return h.T(withUnit(ctx, prefix.Resolve(ctx), b.Value.Peek(), n.suffix))
+	}
+	wrong := rx.NewEqual(kit.Text{}, nil)
+	common, label := controlOf(b), b.Label
+	if n.unseen {
+		common.AriaLabel, label = label, kit.Text{}
+	}
+	return kit.TextField(ctx, kit.TextFieldOpts{
+		Common: common, Label: label, Placeholder: n.Placeholder, Required: n.Required,
+		Value: mirror(ctx, b.Value), Prefix: prefix, Suffix: n.suffix, InputMode: n.keypad, Autocomplete: "off", NoSpellcheck: true,
+		Invalid: func(t *rx.Track) bool { return !b.Error(t).Zero() || !wrong.Get(t).Zero() },
+		Error:   kit.Fn(func(t *rx.Track) string { return firstOf(b.Error(t), wrong.Get(t)).Getter(ctx)(t) }),
+		OnInput: func(text string) { wrong.Set(kit.Text{}); b.Set(text) },
+		OnChange: func(text string) {
+			tidied, why := n.tidy(text)
+			if wrong.Set(why); why.Zero() {
+				b.Set(tidied)
+			}
+		},
+	})
 }
 
 // rereadWith reads a field again when its unit changes, because "12.50" is an amount in dollars but

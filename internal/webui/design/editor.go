@@ -72,30 +72,62 @@ type EditorOpts[T any] struct {
 // Editor is the form for adding or changing a record, in a drawer or on a page. It keeps what was
 // typed when saving fails, and warns before unsaved changes are lost.
 func Editor[T any](ctx context.Context, o EditorOpts[T]) h.Node {
-	closes := o.Close != nil
-	o = o.complete()
-	model := validate.NewTypedFormEqual(ctx, o.Initial, o.Equal)
-	saved := rx.New(false)
-	GuardDirty(ctx, func(t *rx.Track) bool { return model.IsDirty(t) && !saved.Get(t) })
-	forgetRefusals(ctx, model)
-	if !closes { // a form that stays has something to lose again
-		rx.WatchSync(ctx, func(t *rx.Track) { model.Value(t); saved.Set(false) })
+	if o.Equal == nil {
+		o.Equal = func(a, b T) bool { return reflect.DeepEqual(a, b) }
 	}
-	command, versions := NewCommand(ctx), newConflict(o)
-	done := func(kernel.Receipt) { saved.Set(true); o.Close() }
-	leaving := func(t *rx.Track) bool { return closes && saved.Get(t) }
-	label := func() string { return o.SaveLabel.Getter(ctx)(rx.Untracked()) }
+	model := validate.NewTypedFormEqual(ctx, o.Initial, o.Equal)
+	versions := newConflict(o)
+	e := editor{
+		draft: draftFor(model, o.Equal), fields: func() []plainField { return plainFields(o.Fields(model)) },
+		save:     func(ctx context.Context) (kernel.Receipt, error) { return versions.save(ctx, model.Peek()) },
+		question: versions.question, saveLabel: o.SaveLabel, saved: o.Saved,
+		remove: o.Remove, removeLabel: o.RemoveLabel, removed: o.Removed, final: o.Final,
+		links: o.Links, saysFirst: o.SaysFirst, history: o.History, actions: o.Actions,
+		closes: o.Close != nil, close: o.Close, giveUp: o.GiveUp, giveUpLabel: o.GiveUpLabel,
+	}
+	if o.Says != nil {
+		e.says = func(ctx context.Context) ([]Sentence, error) { return o.Says(ctx, model.Peek()) }
+	}
+	return e.complete().draw(ctx)
+}
+
+// editor is an Editor without the type of its record, so that it is compiled once. Its parts are
+// those of EditorOpts.
+type editor struct {
+	draft
+	fields                              func() []plainField
+	save, remove                        func(context.Context) (kernel.Receipt, error)
+	says                                func(context.Context) ([]Sentence, error)
+	question                            *question
+	saveLabel, removeLabel, giveUpLabel kit.Text
+	saved, removed                      kit.Text
+	links, actions                      []widgets.Action
+	saysFirst, history, final, closes   bool
+	close, giveUp                       func()
+}
+
+func (e editor) draw(ctx context.Context) h.Node {
+	saved := rx.New(false)
+	GuardDirty(ctx, func(t *rx.Track) bool { return e.dirty(t) && !saved.Get(t) })
+	forgetRefusals(ctx, e.draft)
+	if !e.closes { // a form that stays has something to lose again
+		rx.WatchSync(ctx, func(t *rx.Track) { e.changed(t); saved.Set(false) })
+	}
+	command := NewCommand(ctx)
+	done := func(kernel.Receipt) { saved.Set(true); e.close() }
+	leaving := func(t *rx.Track) bool { return e.closes && saved.Get(t) }
+	label := func() string { return e.saveLabel.Getter(ctx)(rx.Untracked()) }
 	undecidedText := kit.Msg("web.conflict.undecided").Getter(ctx)
-	area, fields := &h.ElRef{}, o.Fields(model)
-	opts := widgets.FormOpts[T]{
-		Model: model, ErrorSummary: true, SubmitLabel: o.SaveLabel, CancelLabel: o.GiveUpLabel, OnCancel: o.GiveUp,
+	area, fields := &h.ElRef{}, e.fields()
+	opts := widgets.FormOpts[turn]{
+		Fields: fields, ErrorSummary: true, SubmitLabel: e.saveLabel, CancelLabel: e.giveUpLabel, OnCancel: e.giveUp,
 		Busy: leaving, // or a second press would save twice
-		OnSubmit: func(saving context.Context, record T) error {
-			receipt, refused := versions.save(saving, record)
+		OnSubmit: func(saving context.Context, _ turn) error {
+			receipt, refused := e.save(saving)
 			switch {
 			case errors.Is(refused, errTheirs):
 				done(receipt)
-				o.awaitRemoval(saving, closes, label)
+				awaitRemoval(saving, e.closes, label)
 				return nil
 			case errors.Is(refused, errUndecided):
 				leadToProblem(ctx, area, fields, refused)
@@ -103,56 +135,52 @@ func Editor[T any](ctx context.Context, o EditorOpts[T]) h.Node {
 			}
 			err := command.Submit(saving, RunOpts{
 				Do:   func(context.Context) (kernel.Receipt, error) { return receipt, refused },
-				Done: o.Saved, Then: done, Final: o.Final,
+				Done: e.saved, Then: done, Final: e.final,
 			})
 			if err == nil {
-				o.awaitRemoval(saving, closes, label)
+				awaitRemoval(saving, e.closes, label)
 				return nil
 			}
-			model.ApplyRPCError(err) // opens a Fold with a refused field, or the form overlooks it
+			e.refuse(err) // opens a Fold with a refused field, or the form overlooks it
 			leadToProblem(ctx, area, fields, err)
 			return err
 		},
 	}
-	opts.Fields = fields
-	if o.Says != nil {
-		answer := askAbout(ctx, model, o.Says)
-		opts.Fields = append(slices.Clone(fields), saysField[T](answer.said.Get))
-		if o.SaysFirst {
+	if e.says != nil {
+		answer := askAbout(ctx, e.changed, e.says)
+		opts.Fields = append(slices.Clone(fields), saysField(answer.said.Get))
+		if e.saysFirst {
 			opts.Busy = func(t *rx.Track) bool { return leaving(t) || !answer.settled.Get(t) }
 		}
 	}
-	items := append([]h.Item{openingStyle.Sheet(), h.Ref(area)}, o.above(ctx, model)...)
+	items := append([]h.Item{openingStyle.Sheet(), h.Ref(area)}, e.above(ctx)...)
 	// The question is put up only when it is asked, or it would open under the drawer.
-	items = append(items, widgets.Form(ctx, opts), h.If(versions.open.Get, versions.dialog))
-	return h.Div(append(items, o.below(ctx, command, done)...)...)
+	items = append(items, plainForm(ctx, e.changed, opts), h.If(e.question.open.Get, e.question.dialog))
+	return h.Div(append(items, e.below(ctx, command, done)...)...)
 }
 
 // complete fills in what a page left out.
-func (o EditorOpts[T]) complete() EditorOpts[T] {
-	if o.Equal == nil {
-		o.Equal = func(a, b T) bool { return reflect.DeepEqual(a, b) }
+func (e editor) complete() editor {
+	if e.giveUp == nil {
+		e.giveUp = e.close
 	}
-	if o.GiveUp == nil {
-		o.GiveUp = o.Close
+	if e.giveUp != nil {
+		e.giveUpLabel = firstOf(e.giveUpLabel, kit.Msg("web.cancel"))
 	}
-	if o.GiveUp != nil {
-		o.GiveUpLabel = firstOf(o.GiveUpLabel, kit.Msg("web.cancel"))
+	if e.close == nil {
+		e.close = func() {}
 	}
-	if o.Close == nil {
-		o.Close = func() {}
-	}
-	return o
+	return e
 }
 
 // above draws what stands before the fields.
-func (o EditorOpts[T]) above(ctx context.Context, model *validate.TypedForm[T]) []h.Item {
+func (e editor) above(ctx context.Context) []h.Item {
 	var items []h.Item
-	if len(o.Links) > 0 {
-		items = append(items, h.Div(linksStyle.Sheet(), textLinks(rx.Const(o.Links))))
+	if len(e.links) > 0 {
+		items = append(items, h.Div(linksStyle.Sheet(), textLinks(rx.Const(e.links))))
 	}
-	if o.History {
-		steps := newSteps(model, o.Equal)
+	if e.history {
+		steps := newSteps(e.draft)
 		items = append(items, h.OnFocusOut(func(h.Event) { steps.keep() }), steps.buttons(ctx))
 	}
 	return items
@@ -163,16 +191,16 @@ var buttonsStyle = ds.Lazy{Build: func() css.Sheet {
 }}
 
 // below draws the buttons that are not about saving.
-func (o EditorOpts[T]) below(ctx context.Context, command *Command, done func(kernel.Receipt)) []h.Item {
+func (e editor) below(ctx context.Context, command *Command, done func(kernel.Receipt)) []h.Item {
 	buttons := []h.Item{buttonsStyle.Sheet()}
-	for _, action := range o.Actions {
+	for _, action := range e.actions {
 		action.Disabled = eitherOf(command.IsBusy, action.Disabled)
 		buttons = append(buttons, recordButton(ctx, action, cmp.Or(action.Variant, kit.Outline)))
 	}
-	if o.Remove != nil {
+	if e.remove != nil {
 		buttons = append(buttons, kit.Button(ctx, kit.ButtonOpts{
-			Common: kit.Common{Disabled: command.IsBusy}, Label: o.RemoveLabel, Variant: kit.Outline,
-			OnClick: func() { command.Run(RunOpts{Do: o.Remove, Done: o.Removed, Then: done, Final: o.Final}) },
+			Common: kit.Common{Disabled: command.IsBusy}, Label: e.removeLabel, Variant: kit.Outline,
+			OnClick: func() { command.Run(RunOpts{Do: e.remove, Done: e.removed, Then: done, Final: e.final}) },
 		}))
 	}
 	if len(buttons) == 1 {
@@ -182,8 +210,8 @@ func (o EditorOpts[T]) below(ctx context.Context, command *Command, done func(ke
 }
 
 // saysField puts sentences between the fields and the buttons of a form, which has no other place.
-func saysField[T any](sentences rx.Getter[[]Sentence]) widgets.FormField[T] {
-	return widgets.FormField[T]{Field: widgets.Field{Name: "editor.says", Label: kit.Msg("web.editor.says"), Span: -1, Render: func(context.Context, widgets.FieldBinding) h.Node {
+func saysField(sentences rx.Getter[[]Sentence]) plainField {
+	return plainField{Field: widgets.Field{Name: "editor.says", Label: kit.Msg("web.editor.says"), Span: -1, Render: func(context.Context, widgets.FieldBinding) h.Node {
 		return says(saysStyle.Sheet(), sentences)
 	}}}
 }
@@ -192,7 +220,7 @@ func saysField[T any](sentences rx.Getter[[]Sentence]) widgets.FormField[T] {
 // task ends it stops the whole page: GoWebFrameWidgets#236. Nobody waits for it, because a form that
 // closes stays locked until it is gone. One without Close is there to stay, but the page may draw it
 // anew when it reads the record again.
-func (o EditorOpts[T]) awaitRemoval(saving context.Context, closes bool, label func() string) {
+func awaitRemoval(saving context.Context, closes bool, label func() string) {
 	limit := untilUnlocked
 	if closes {
 		limit = untilGone
@@ -212,7 +240,7 @@ const untilGone = 2 * time.Second
 // leadToProblem puts the caret in the first refused field. Without one it brings the message into
 // view and leaves the caret on the button, for trying again. The form is locked while it saves,
 // which loses the caret, so this waits until the form is open again.
-func leadToProblem[T any](ctx context.Context, area *h.ElRef, fields []widgets.FormField[T], err error) {
+func leadToProblem(ctx context.Context, area *h.ElRef, fields []plainField, err error) {
 	refused := map[string]string{}
 	var provider interface{ FieldErrors() map[string]string }
 	if errors.As(err, &provider) {
@@ -240,9 +268,9 @@ const untilUnlocked = 50 * time.Millisecond
 
 // forgetRefusals drops what the kernel refused as soon as the record changes. A day can be refused
 // because of another day; correcting that other one has to be enough to save again.
-func forgetRefusals[T any](ctx context.Context, model *validate.TypedForm[T]) {
+func forgetRefusals(ctx context.Context, d draft) {
 	rx.WatchSync(ctx, func(t *rx.Track) {
-		model.Value(t)
-		model.Validate()
+		d.changed(t)
+		d.validate()
 	})
 }

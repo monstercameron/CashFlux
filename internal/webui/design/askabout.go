@@ -10,7 +10,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
-	"github.com/monstercameron/GoWebFrameWerks/validate"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 )
@@ -25,7 +24,8 @@ type followed[R any] struct {
 }
 
 // askAbout asks about a draft at once and again whenever it has rested, and after every commit.
-func askAbout[T, R any](ctx context.Context, model *validate.TypedForm[T], ask func(context.Context, T) (R, error)) followed[R] {
+// changed follows the draft, and ask reads it.
+func askAbout[R any](ctx context.Context, changed func(*rx.Track), ask func(context.Context) (R, error)) followed[R] {
 	type about struct {
 		change uint64
 		answer R
@@ -36,7 +36,7 @@ func askAbout[T, R any](ctx context.Context, model *validate.TypedForm[T], ask f
 	rest := rx.Debounce(ctx, restBeforeOptions, func() { turn.Set(turn.Peek() + 1) })
 	first := true
 	rx.WatchSync(ctx, func(t *rx.Track) {
-		model.Value(t)
+		changed(t)
 		if first {
 			first = false
 			return
@@ -48,7 +48,7 @@ func askAbout[T, R any](ctx context.Context, model *validate.TypedForm[T], ask f
 	source := func(t *rx.Track) loadKey[int] { return loadKey[int]{commits.Get(t), turn.Get(t)} }
 	answers := rx.NewResourceSource(ctx, source, func(ctx context.Context, _ loadKey[int]) (about, error) {
 		now := change.Load() // before the draft is read: an answer may be too old, never too new
-		answer, err := ask(ctx, model.Peek())
+		answer, err := ask(ctx)
 		if ctx.Err() != nil {
 			return about{}, ctx.Err()
 		}

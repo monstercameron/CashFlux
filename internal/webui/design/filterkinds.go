@@ -160,7 +160,7 @@ func (f *filters) amounts(ctx context.Context, filter Filter) h.Node {
 	})
 	code := func(amountPair) string { return limits.Currency(rx.Untracked()) }
 	field := func(word, label string, get func(amountPair) *money.Money, set func(*amountPair, *money.Money)) h.Node {
-		return fieldView(ctx, "filter-"+word, AmountInput(model, widgets.Field{Name: word, Label: kit.Msg(label)}, get, set, code), nil)
+		return fieldView(ctx, "filter-"+word, plainOf(AmountInput(model, widgets.Field{Name: word, Label: kit.Msg(label)}, get, set, code)), nil)
 	}
 	return h.Div(amountsStyle.Sheet(), h.Role("group"), filter.Label.Attr(ctx, "aria-label"),
 		h.Span(sectionTitleStyle.Sheet(), h.Aria("hidden", "true"), filter.Label.Node(ctx)),

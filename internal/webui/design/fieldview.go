@@ -14,12 +14,12 @@ import (
 
 // fieldView draws one field without the form around it: in a line of a list inside a form, where
 // a second form cannot be, and in a Worksheet, which has nothing to submit.
-func fieldView[T any](ctx context.Context, id string, field widgets.FormField[T], locked rx.Getter[bool]) h.Node {
+func fieldView(ctx context.Context, id string, field plainField, locked rx.Getter[bool]) h.Node {
 	return checkedField(ctx, id, field, locked, func(*rx.Track) kit.Text { return kit.Text{} })
 }
 
 // checkedField is a fieldView that also shows what wrong returns.
-func checkedField[T any](ctx context.Context, id string, field widgets.FormField[T], locked rx.Getter[bool], wrong rx.Getter[kit.Text]) h.Node {
+func checkedField(ctx context.Context, id string, field plainField, locked rx.Getter[bool], wrong rx.Getter[kit.Text]) h.Node {
 	draw := func(ctx context.Context) h.Node {
 		b := widgets.FieldBinding{
 			ID: id, Label: field.Label, Help: field.Help, Value: rx.New(""), Disabled: eitherOf(locked, field.Disabled), Ref: &h.ElRef{},

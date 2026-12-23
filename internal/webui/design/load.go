@@ -102,37 +102,62 @@ const (
 	ready
 )
 
-// Load shows data, or why there is none. When loading again fails it keeps what it has and says so. Every part of a page that reads from the kernel goes
-// through it, so one part can fail while the others keep working.
+// Load shows data, or why there is none. When loading again fails it keeps what it has and says so.
+// Every part of a page that reads from the kernel goes through it, so one part can fail while the
+// others keep working.
 func Load[T any](ctx context.Context, o LoadOpts[T]) h.Node {
-	state := func(t *rx.Track) loadState {
-		value, ok := o.Data.Get(t)
-		switch {
-		case ok && o.Empty != nil && o.EmptyView != nil && o.Empty(value):
-			return empty
-		case ok:
-			return ready
-		case o.Data.resource.Err(t) != nil:
-			return failed
-		}
-		return loading
-	}
-	return h.Key(state, func(ctx context.Context, s loadState) h.Node {
-		switch s {
-		case failed:
-			return loadFailed(ctx, o.Data.resource.Err(rx.Untracked()), o.Data.Reload)
-		case empty:
-			return widgets.EmptyState(ctx, *o.EmptyView)
-		case ready:
-			stale := func(t *rx.Track) bool { return o.Data.resource.Err(t) != nil }
-			return h.Fragment(h.If(stale, func(ctx context.Context) h.Node {
-				return loadFailed(ctx, o.Data.resource.Err(rx.Untracked()), o.Data.Reload)
-			}), o.View(ctx, func(t *rx.Track) T {
+	l := loadView{
+		ready: o.Data.Ready, err: o.Data.resource.Err, again: o.Data.Reload, lines: o.Lines, none: o.EmptyView,
+		view: func(ctx context.Context) h.Node {
+			return o.View(ctx, func(t *rx.Track) T {
 				value, _ := o.Data.Get(t)
 				return value
-			}))
+			})
+		},
+	}
+	if o.Empty != nil && o.EmptyView != nil {
+		l.empty = func(t *rx.Track) bool {
+			value, ok := o.Data.Get(t)
+			return ok && o.Empty(value)
 		}
-		return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: max(o.Lines, 1)})
+	}
+	return l.draw(ctx)
+}
+
+// loadView is a Load without the type of its data, so that it is compiled once.
+type loadView struct {
+	ready, empty rx.Getter[bool] // empty may be nil
+	err          rx.Getter[error]
+	again        func()
+	lines        int
+	none         *widgets.EmptyOpts
+	view         func(context.Context) h.Node
+}
+
+func (l loadView) state(t *rx.Track) loadState {
+	switch {
+	case l.empty != nil && l.empty(t):
+		return empty
+	case l.ready(t):
+		return ready
+	case l.err(t) != nil:
+		return failed
+	}
+	return loading
+}
+
+func (l loadView) draw(ctx context.Context) h.Node {
+	problem := func(ctx context.Context) h.Node { return loadFailed(ctx, l.err(rx.Untracked()), l.again) }
+	return h.Key(l.state, func(ctx context.Context, s loadState) h.Node {
+		switch s {
+		case failed:
+			return problem(ctx)
+		case empty:
+			return widgets.EmptyState(ctx, *l.none)
+		case ready:
+			return h.Fragment(h.If(func(t *rx.Track) bool { return l.err(t) != nil }, problem), l.view(ctx))
+		}
+		return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: max(l.lines, 1)})
 	})
 }
 

@@ -21,7 +21,7 @@ type asText struct{}
 func isReading(ctx context.Context) bool { return ctx.Value(asText{}) != nil }
 
 // reading writes the value of a field for a person to read.
-func reading[T any](ctx context.Context, field widgets.FormField[T]) h.Node {
+func reading(ctx context.Context, field plainField) h.Node {
 	value := field.Binding.Value.Peek()
 	switch {
 	case field.Kind == widgets.FieldSwitch && value == switchedOn:
