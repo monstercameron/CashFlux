@@ -34,7 +34,7 @@ message=""
 shift
 store=$(git rev-parse --absolute-git-dir) || exit 2
 [ "$(git branch --show-current)" = "$branch" ] || { echo "not on $branch: somebody switched branches"; exit 2; }
-[ -z "$message" ] || grep -q '^Co-Authored-By: Claude Code <noreply@anthropic.com>$' "$message" || { echo "the message lacks the Co-Authored-By line"; exit 2; }
+[ -z "$message" ] || grep -qE '^Co-Authored-By: Claude [A-Za-z0-9. ]+ <noreply@anthropic\.com>$' "$message" || { echo "the message lacks the Co-Authored-By line"; exit 2; }
 
 queue="$store/port-trains"
 mkdir -p "$queue/done"
