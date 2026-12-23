@@ -149,3 +149,39 @@ func TestEvaluatedPlanUsesCoverageWithoutChangingGoal(t *testing.T) {
 		t.Fatalf("overflowed range: %v %v", lo, hi)
 	}
 }
+
+// A goal is not missed or overdue on its own target day, including later in that day (#854).
+func TestGoalIsNotMissedOnTargetDay(t *testing.T) {
+	day := time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC)
+	fin := mkGoalWithAlloc("g", 1000, 500)
+	fin.TargetDate = day
+	mile := domain.Goal{ID: "m", Name: "m", Kind: domain.GoalKindMilestone, TargetDate: day}
+
+	for _, tc := range []struct {
+		name      string
+		at        time.Time
+		wantState GoalState
+		wantPace  Pace
+	}{
+		{"day before", time.Date(2026, 6, 29, 0, 0, 0, 0, time.UTC), StateCurrent, PaceDueSoon},
+		{"target day midnight", time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC), StateCurrent, PaceDueSoon},
+		{"target day afternoon", time.Date(2026, 6, 30, 15, 30, 0, 0, time.UTC), StateCurrent, PaceDueSoon},
+		{"day after", time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC), StateMissed, PaceOverdue},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := EvaluateGoal(fin, TaskSummary{}, currency.Rates{Base: "USD"}, tc.at)
+			if e.State != tc.wantState || e.Pace != tc.wantPace {
+				t.Errorf("EvaluateGoal(fin): state=%s pace=%s, want %s %s", e.State, e.Pace, tc.wantState, tc.wantPace)
+			}
+			if got := Classify(fin, nil, tc.at); got != tc.wantState {
+				t.Errorf("Classify(fin) = %s, want %s", got, tc.wantState)
+			}
+			if got := ClassifyPace(fin, tc.at); got != tc.wantPace {
+				t.Errorf("ClassifyPace(fin) = %s, want %s", got, tc.wantPace)
+			}
+			if got := Classify(mile, nil, tc.at); got != tc.wantState {
+				t.Errorf("Classify(mile) = %s, want %s", got, tc.wantState)
+			}
+		})
+	}
+}

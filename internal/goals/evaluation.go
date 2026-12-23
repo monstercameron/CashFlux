@@ -149,7 +149,7 @@ func EvaluateGoal(g domain.Goal, tasks TaskSummary, rates currency.Rates, now ti
 	}
 	if e.Complete {
 		e.State = StateCompleted
-	} else if !g.TargetDate.IsZero() && !g.TargetDate.After(now) && !g.IsPaused(now) {
+	} else if deadlinePassed(g.TargetDate, now) && !g.IsPaused(now) {
 		e.State = StateMissed
 	}
 	return e
@@ -165,7 +165,7 @@ func coveragePace(g domain.Goal, c CoverageEvaluation, now time.Time) Pace {
 	if g.IsPaused(now) {
 		return PacePaused
 	}
-	if !g.TargetDate.IsZero() && !g.TargetDate.After(now) {
+	if deadlinePassed(g.TargetDate, now) {
 		return PaceOverdue
 	}
 	if c.CoveragePercent >= finalStretchPct {

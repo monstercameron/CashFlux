@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
@@ -54,10 +55,16 @@ func Classify(g domain.Goal, tasks []domain.Task, now time.Time) GoalState {
 	} else if Reached(g, tasks, now) {
 		return StateCompleted
 	}
-	if !g.TargetDate.IsZero() && !g.TargetDate.After(now) && !g.IsPaused(now) {
+	if deadlinePassed(g.TargetDate, now) && !g.IsPaused(now) {
 		return StateMissed
 	}
 	return StateCurrent
+}
+
+// deadlinePassed reports whether a goal's target calendar day is strictly before today.
+// A goal is not missed or overdue on its target day itself (#854).
+func deadlinePassed(target, now time.Time) bool {
+	return !target.IsZero() && dateutil.CalendarDayUTC(target).Before(dateutil.CalendarDayUTC(now))
 }
 
 // StateCounts is a tally of goals by lifecycle state — the dashboard widget's data.
