@@ -196,7 +196,8 @@ type Item struct {
 	Month, Year *money.Money
 	// Percent is the item's share of In or Out.
 	Percent int
-	// Risen is by how many percent the last price change raised it, 0 when it did not.
+	// Risen is by how many percent the last price change raised it. It is 0 when it did not, and from
+	// twelve months after the first charge at that price on.
 	Risen int
 
 	AccountID, Account   string

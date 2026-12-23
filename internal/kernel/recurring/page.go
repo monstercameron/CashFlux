@@ -227,8 +227,11 @@ func (b records) addUp(page *Page) error {
 	return nil
 }
 
-// risen returns by how many percent the last price change raised a charge, by name. What was entered
-// for a later day has not been charged yet.
+// dearerMonths is how long a price counts as higher than before, from its first charge on (#766).
+const dearerMonths = 12
+
+// risen returns by how many percent the last price change raised a charge, by name, while that is less
+// than dearerMonths ago. What was entered for a later day has not been charged yet.
 func (b records) risen() (map[string]int, error) {
 	var rated []domain.Transaction
 	for _, t := range b.Transactions {
@@ -246,7 +249,7 @@ func (b records) risen() (map[string]int, error) {
 	}
 	out := map[string]int{}
 	for _, change := range changes {
-		if change.PercentChange > 0 {
+		if change.PercentChange > 0 && b.Today.Before(dateutil.AddMonthsClamped(dateutil.CalendarDayUTC(change.ChangedAt), dearerMonths)) {
 			out[subscriptions.ConfirmKey(change.Name)] = change.PercentChange
 		}
 	}

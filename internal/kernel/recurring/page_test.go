@@ -543,6 +543,28 @@ func TestAPriceIsWhatWasCharged(t *testing.T) {
 	}
 }
 
+// A price that was raised on March 1, 2025 is marked up to the last day of February 2026.
+func TestAPriceIsNotNewForGood(t *testing.T) {
+	for today, want := range map[time.Time]int{day(2, 28): 10, day(3, 1): 0} {
+		f, api := setup(t, bill("gym", day(4, 15)))
+		f.Clock.Set(today)
+		for i := range 14 {
+			minor := int64(-3300)
+			if i < 2 {
+				minor = -3000
+			}
+			kerneltest.Seed(t, f, kernel.Transactions, spend(fmt.Sprint("g", i), "Gym", time.Date(2025, time.Month(1+i), 1, 0, 0, 0, 0, time.UTC), usd(minor)))
+		}
+		page, err := api.Page(t.Context(), View{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if at := slices.IndexFunc(page.Items, func(i Item) bool { return i.ID == "gym" }); at < 0 || page.Items[at].Risen != want {
+			t.Errorf("on %s: %+v, want %d%%", today.Format(time.DateOnly), page.Items, want)
+		}
+	}
+}
+
 func TestReviewWatchesWhatEnded(t *testing.T) {
 	gone := bill("gone", day(3, 15))
 	gone.Label = "Storage unit"
