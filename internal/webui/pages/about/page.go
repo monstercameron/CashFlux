@@ -31,7 +31,7 @@ func Page() router.PageFunc {
 			Opening: func(t *rx.Track) *design.Opening {
 				place := kit.Msg("web.about.answer.place").Getter(ctx)(t)
 				return &design.Opening{Answer: []design.Sentence{
-					design.Say("web.about.answer", design.Figure("place", place, design.Plain)),
+					design.Say("web.about.answer", design.Figure("place", place, design.Plain)), design.Say("web.about.answer.sync"),
 				}}
 			},
 			Body: body,
@@ -78,14 +78,14 @@ func text(ctx context.Context, keys ...string) h.Node {
 
 // settings is the way to the section of Settings that a text is about.
 func settings(ctx context.Context, label, view string) h.Node {
-	return h.Div(kit.Link(ctx, kit.LinkOpts{Label: kit.Msg(label), Href: "/settings?view=" + view}))
+	return h.Div(kit.Link(ctx, kit.LinkOpts{Label: kit.Msg(label), Href: "/settings?view=" + view, Standalone: true}))
 }
 
 // app says what CashFlux is, which version this is, and under which license it is published.
 func app(ctx context.Context) h.Node {
 	outside := func(label, address string) func(context.Context) h.Node {
 		return func(ctx context.Context) h.Node {
-			return kit.Link(ctx, kit.LinkOpts{Label: kit.Msg(label), Href: address, External: true})
+			return kit.Link(ctx, kit.LinkOpts{Label: kit.Msg(label), Href: address, External: true, Standalone: true})
 		}
 	}
 	return h.Fragment(

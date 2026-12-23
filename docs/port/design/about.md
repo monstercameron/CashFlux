@@ -8,9 +8,12 @@ Baseline: [pages/about.md](../pages/about.md). Issues #453, #454. No kernel area
 
 ## 2. The answer
 
-One state, for everybody:
+One state, for everybody. The first sentence is the answer, the second a note under it:
 
-> CashFlux is a budgeting app that keeps your data on **this device**. Cloud sync is off by default.
+> CashFlux is a budgeting app that keeps your data on **this device**.
+> Cloud sync is off by default.
+
+The sections below do not say it again: they begin with what follows from it.
 
 It joins the old tagline and two of the three old chips. It does not claim whether sync is on right now, because the page reads no settings. Attention: never. No main action, no "More".
 
@@ -125,17 +128,17 @@ Keys start with `web.about.`. No plural forms. The last column says what differs
 | Key | Text | Changed |
 | --- | --- | --- |
 | `title` | About | |
-| `answer` | CashFlux is a budgeting app that keeps your data on {place}. Cloud sync is off by default. | new sentence, old facts |
+| `answer`, `answer.sync` | CashFlux is a budgeting app that keeps your data on {place}.<br>Cloud sync is off by default. | new sentence, old facts |
 | `answer.place` | this device | |
 | `privacy` | Privacy and your data | "&" |
-| `privacy.local` | CashFlux is local-first. Your financial data is stored on this device. You need no account, and nothing is uploaded by default. Some servers that offer CashFlux ask you to sign in first. | corrected |
+| `privacy.local` | Your financial data is stored on this device. You need no account, and nothing is uploaded by default. Some servers that offer CashFlux ask you to sign in first. | corrected |
 | `privacy.export` | You can export a full backup of your data at any time from Settings, under Data. The app works offline. It asks its own site for new versions. Nothing about you or your money is sent unless you turn on a feature that does. | corrected |
 | `privacy.tracking` | CashFlux collects no analytics and no crash reports, and has no ads. | corrected |
 | `privacy.link` | Back up your data | new |
 | `sync` | Cloud sync | |
-| `sync.off` | Cloud sync is off by default. While it is off, only AI features can send financial data. | corrected |
+| `sync.off` | While cloud sync is off, only AI features can send financial data. | corrected |
 | `sync.on` | When cloud sync is on (Settings, under Cloud), CashFlux sends an encrypted copy of your budget over HTTPS to the server you chose. The server cannot read your records. It does see the names of your households, your devices and when you sync. | corrected |
-| `sync.control` | You can turn sync off at any time and delete data from your backend independently of the app. | |
+| `sync.control` | You can turn sync off at any time and delete the copy on your server without the app. | no "backend" |
 | `sync.link` | Set up or turn off sync | new |
 | `ai` | AI features | |
 | `ai.key` | AI features use the provider you choose, such as OpenAI, with your own API key. | corrected |
@@ -144,7 +147,7 @@ Keys start with `web.about.`. No plural forms. The last column says what differs
 | `ai.limits` | In the assistant, “Totals only” keeps single payments and shops on this device. Helpers you let run by themselves send without asking each time. | new, in the words of the assistant's own design |
 | `ai.link` | Add or remove your key | shorter |
 | `app` | This app | was "Version & changelog" |
-| `app.tagline` | A local-first, household-aware budgeting app. Track spending, set budgets and goals, and see where your money goes, entirely on your device. | dash |
+| `app.tagline` | Track spending, set budgets and goals, and see where your money goes, by yourself or as a household. | what the answer says already is left out |
 | `app.version` | Version | |
 | `app.changes`, `app.changelog` | Changes<br>See the full changelog | |
 | `app.source`, `app.github` | Source code<br>Source on GitHub | |

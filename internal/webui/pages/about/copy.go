@@ -8,19 +8,20 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 // only together with the code that keeps it. Other pages link here instead of wording it again.
 var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.about.title":        "About",
-	"web.about.answer":       "CashFlux is a budgeting app that keeps your data on {place}. Cloud sync is off by default.",
+	"web.about.answer":       "CashFlux is a budgeting app that keeps your data on {place}.",
+	"web.about.answer.sync":  "Cloud sync is off by default.",
 	"web.about.answer.place": "this device",
 
 	"web.about.privacy":          "Privacy and your data",
-	"web.about.privacy.local":    "CashFlux is local-first. Your financial data is stored on this device. You need no account, and nothing is uploaded by default. Some servers that offer CashFlux ask you to sign in first.",
+	"web.about.privacy.local":    "Your financial data is stored on this device. You need no account, and nothing is uploaded by default. Some servers that offer CashFlux ask you to sign in first.",
 	"web.about.privacy.export":   "You can export a full backup of your data at any time from Settings, under Data. The app works offline. It asks its own site for new versions. Nothing about you or your money is sent unless you turn on a feature that does.",
 	"web.about.privacy.tracking": "CashFlux collects no analytics and no crash reports, and has no ads.",
 	"web.about.privacy.link":     "Back up your data",
 
 	"web.about.sync":         "Cloud sync",
-	"web.about.sync.off":     "Cloud sync is off by default. While it is off, only AI features can send financial data.",
+	"web.about.sync.off":     "While cloud sync is off, only AI features can send financial data.",
 	"web.about.sync.on":      "When cloud sync is on (Settings, under Cloud), CashFlux sends an encrypted copy of your budget over HTTPS to the server you chose. The server cannot read your records. It does see the names of your households, your devices and when you sync.",
-	"web.about.sync.control": "You can turn sync off at any time and delete data from your backend independently of the app.",
+	"web.about.sync.control": "You can turn sync off at any time and delete the copy on your server without the app.",
 	"web.about.sync.link":    "Set up or turn off sync",
 
 	"web.about.ai":         "AI features",
@@ -31,7 +32,7 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.about.ai.link":    "Add or remove your key",
 
 	"web.about.app":           "This app",
-	"web.about.app.tagline":   "A local-first, household-aware budgeting app. Track spending, set budgets and goals, and see where your money goes, entirely on your device.",
+	"web.about.app.tagline":   "Track spending, set budgets and goals, and see where your money goes, by yourself or as a household.",
 	"web.about.app.version":   "Version",
 	"web.about.app.changes":   "Changes",
 	"web.about.app.changelog": "See the full changelog",
