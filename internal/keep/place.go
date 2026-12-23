@@ -57,6 +57,8 @@ type Seen struct {
 	journal []string
 	// broken is what has to be repaired before anything else is written, or nil.
 	broken *broken
+	// lacks means that it was damaged and something may be missing in it.
+	lacks bool
 }
 
 // Place is where the open household and the device's other values lie. It is the device.Drawer of the
@@ -345,20 +347,21 @@ func (p *Place) look(ctx context.Context) (Seen, found, error) {
 		if err := p.closed(contents.Values[saved.DatasetKey]); err != nil {
 			return Seen{}, found{}, err
 		}
-		dataset, _, repair, err := at.snapshot.Recover()
+		read, err := at.snapshot.Recovered()
 		switch {
 		case errors.Is(err, store.ErrNewer):
 			return Seen{}, found{}, fmt.Errorf("%w: %w", ErrNewer, err)
-		case (err != nil || repair) && !backup:
+		case (err != nil || read.Repair) && !backup:
 			continue
 		case errors.Is(err, saved.ErrNoCheckpoint):
 			return Seen{}, found{}, fmt.Errorf("%w: %w", ErrDamaged, err)
 		case err != nil:
 			return Seen{}, found{}, err
 		}
-		seen.Dataset, at.repair = []byte(dataset), repair || at.lost
+		seen.Dataset, at.repair = []byte(read.Dataset), read.Repair || at.lost
 		if at.repair {
 			seen.broken = &broken{at: at, dataset: seen.Dataset}
+			seen.lacks = read.Lacks || at.lost // the names of the workspaces
 		}
 		return seen, at, nil
 	}
@@ -474,7 +477,7 @@ func (p *Place) repair(ctx context.Context, seen Seen, at found, dataset []byte)
 	if err := p.disk.Repair(ctx, values, at.contents, compared); err != nil {
 		return Seen{}, err
 	}
-	out := Seen{Dataset: dataset, Workspace: seen.Workspace, known: pick(values)}
+	out := Seen{Dataset: dataset, Workspace: seen.Workspace, known: pick(values), lacks: seen.lacks}
 	out.known[saved.OwnerKey] = owner
 	return out, nil
 }

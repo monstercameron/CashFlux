@@ -124,56 +124,79 @@ func TestRecover(t *testing.T) {
 		spoil  func(*testing.T, *device, *saved.Snapshot)
 		want   string
 		repair bool
+		lacks  bool
 	}{
-		"nothing is wrong": {func(*testing.T, *device, *saved.Snapshot) {}, everything, false},
+		"nothing is wrong": {func(*testing.T, *device, *saved.Snapshot) {}, everything, false, false},
 		"only a checkpoint": {func(_ *testing.T, d *device, _ *saved.Snapshot) {
 			checkpoint := d.values[saved.DatasetKey]
 			clear(d.values)
 			d.values[saved.DatasetKey], d.values[saved.GenerationKey] = checkpoint, "g0"
-		}, "base", false},
+		}, "base", false, false},
 		"deleted keys of an old journal": {func(_ *testing.T, d *device, _ *saved.Snapshot) {
 			d.values[saved.WorkspacePrefix(place)+"old:0"] = ""
-		}, everything, false},
+		}, everything, false, false},
 		"a record that nobody names": {func(_ *testing.T, d *device, _ *saved.Snapshot) {
 			d.values[saved.WorkspacePrefix(place)+"old:0"] = "{}"
-		}, everything, true},
-		"the head is gone": {func(_ *testing.T, d *device, _ *saved.Snapshot) { d.values[saved.HeadKey] = "" }, everything, true},
+		}, everything, true, true},
+		"the head is gone": {func(_ *testing.T, d *device, _ *saved.Snapshot) { d.values[saved.HeadKey] = "" }, everything, true, false},
 		"the head is no text of ours": {func(_ *testing.T, d *device, _ *saved.Snapshot) {
 			d.values[saved.HeadKey] = "{"
-		}, everything, true},
+		}, everything, true, false},
 		"the head cannot be read": {func(_ *testing.T, _ *device, s *saved.Snapshot) {
 			s.Errors[saved.HeadKey] = errDamaged
-		}, everything, true},
+		}, everything, true, false},
 		"the checkpoint cannot be read": {func(_ *testing.T, d *device, s *saved.Snapshot) {
 			s.Errors[saved.DatasetKey] = errDamaged
-		}, everything, true},
+		}, everything, true, false},
 		"the checkpoint is cut off": {func(_ *testing.T, d *device, _ *saved.Snapshot) {
 			d.values[saved.DatasetKey] = d.values[saved.DatasetKey][:40]
-		}, everything, true},
+		}, everything, true, false},
 		"the generation is another": {func(_ *testing.T, d *device, _ *saved.Snapshot) {
 			d.values[saved.GenerationKey] = "g9"
-		}, everything, true},
+		}, everything, true, true},
 		"the last save cannot be read": {func(_ *testing.T, d *device, s *saved.Snapshot) {
 			s.Errors[d.tails[2]] = errDamaged
 			delete(d.values, d.tails[2])
-		}, "base one two", true},
+		}, "base one two", true, true},
 		"a record of the last save is missing": {func(_ *testing.T, d *device, _ *saved.Snapshot) {
 			delete(d.values, saved.WorkspacePrefix(place)+"g3:0")
-		}, "base one two", true},
+		}, "base one two", true, true},
 		"a save in the middle is missing": {func(_ *testing.T, d *device, _ *saved.Snapshot) {
 			delete(d.values, d.tails[1])
-		}, "base one", true},
+		}, "base one", true, true},
 		"two saves follow the same one": {func(t *testing.T, d *device, _ *saved.Snapshot) {
 			d.values[saved.HeadKey] = ""
 			d.values[saved.WorkspacePrefix(place)+"fork:batch"] = strings.ReplaceAll(d.values[d.tails[2]], `"generation":"g3"`, `"generation":"fork"`)
-		}, "base one two", true},
+		}, "base one two", true, true},
 		"the journal belongs to an older checkpoint": {func(t *testing.T, d *device, _ *saved.Snapshot) {
 			d.head.BaseHash = "older"
 			d.values[saved.HeadKey] = text(t, d.head)
 			for _, tail := range d.tails {
 				d.values[tail] = ""
 			}
-		}, "base", true},
+		}, "base", true, true},
+		"the generation cannot be read": {func(_ *testing.T, _ *device, s *saved.Snapshot) {
+			s.Errors[saved.GenerationKey] = errDamaged
+		}, everything, true, false},
+		"neither the generation nor the head can be read": {func(_ *testing.T, _ *device, s *saved.Snapshot) {
+			s.Errors[saved.GenerationKey], s.Errors[saved.HeadKey] = errDamaged, errDamaged
+		}, everything, true, true}, // there may have been more
+		"the generation and the last save cannot be read": {func(_ *testing.T, d *device, s *saved.Snapshot) {
+			s.Errors[saved.GenerationKey], s.Errors[d.tails[2]] = errDamaged, errDamaged
+			delete(d.values, d.tails[2])
+		}, "base one two", true, true},
+		"the backup has the last save": {func(_ *testing.T, d *device, s *saved.Snapshot) {
+			backup := d.values[saved.BackupKey]
+			clear(d.values)
+			d.values[saved.BackupKey], d.values[saved.GenerationKey] = backup, "g0"
+			s.Errors[saved.DatasetKey] = errDamaged
+		}, "base", true, false},
+		"the backup is older": {func(_ *testing.T, d *device, s *saved.Snapshot) {
+			backup := d.values[saved.BackupKey]
+			clear(d.values)
+			d.values[saved.BackupKey], d.values[saved.GenerationKey] = backup, "g8"
+			s.Errors[saved.DatasetKey] = errDamaged
+		}, "base", true, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := onDevice(t)
@@ -182,6 +205,9 @@ func TestRecover(t *testing.T) {
 			portable, parsed, repair, err := s.Recover()
 			if err != nil {
 				t.Fatal(err)
+			}
+			if got, err := s.Recovered(); err != nil || got.Dataset != portable || got.Repair != repair || got.Lacks != test.lacks {
+				t.Errorf("Recovered: repair %v, lacks %v, %v; want %v, %v", got.Repair, got.Lacks, err, test.repair, test.lacks)
 			}
 			if got := events(t, portable); got != test.want || repair != test.repair {
 				t.Errorf("Recover = %q, repair %v; want %q, %v", got, repair, test.want, test.repair)

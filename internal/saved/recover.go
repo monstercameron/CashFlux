@@ -68,64 +68,96 @@ func (s Snapshot) checkpoint(raw string) ([]byte, *appstate.ParsedDataset, error
 // The parsed form is only there for an unchanged checkpoint. Any replay clears it, so that nobody
 // loads the journal's base by accident.
 func (s Snapshot) Recover() (string, *appstate.ParsedDataset, bool, error) {
+	out, err := s.Recovered()
+	return out.Dataset, out.Parsed, out.Repair, err
+}
+
+// Recovered is what can be read of a household.
+type Recovered struct {
+	Dataset string
+	// Parsed is only there for an unchanged checkpoint.
+	Parsed *appstate.ParsedDataset
+	Repair bool
+	// Lacks means that something may be missing which was saved and cannot be read any more. Only a Repair
+	// can lack anything, and many lack nothing. It is also true when nobody can tell.
+	Lacks bool
+}
+
+// lacks reports whether something may be missing in a household that was read up to the generation reached.
+// The record of the generation is written with every save. Without it, anchored says that the checkpoint
+// and its journal name each other. claimed are the records of the journal that are accounted for.
+func (s Snapshot) lacks(reached string, anchored bool, claimed map[string]bool) bool {
+	if s.HasUnclaimed(claimed) {
+		return true
+	}
+	if last := s.Values[GenerationKey]; s.Errors[GenerationKey] == nil && last != "" {
+		return reached != last
+	}
+	return !anchored
+}
+
+// Recovered is Recover, which also says whether something may be missing.
+func (s Snapshot) Recovered() (Recovered, error) {
 	checkpoint := s.Values[DatasetKey]
 	data, parsed, err := s.checkpoint(checkpoint)
-	repair := s.Errors[DatasetKey] != nil || s.Errors[GenerationKey] != nil
+	repair, live := s.Errors[DatasetKey] != nil || s.Errors[GenerationKey] != nil, true
 	for _, unread := range s.Errors {
 		if errors.Is(unread, atrest.ErrNewer) {
 			err = fmt.Errorf("%w: %w", store.ErrNewer, unread)
 		}
 	}
 	if errors.Is(err, store.ErrNewer) {
-		return "", nil, false, fmt.Errorf("%w: %w", ErrNoCheckpoint, err)
+		return Recovered{}, fmt.Errorf("%w: %w", ErrNoCheckpoint, err)
 	}
 	if err != nil || s.Errors[DatasetKey] != nil {
 		var backup Backup
 		if s.Errors[BackupKey] != nil || json.Unmarshal([]byte(s.Values[BackupKey]), &backup) != nil || backup.Workspace != s.Workspace || backup.Owner != s.Values[OwnerKey] {
-			return "", nil, false, fmt.Errorf("%w: %v", ErrNoCheckpoint, errors.Join(err, s.Errors[DatasetKey]))
+			return Recovered{}, fmt.Errorf("%w: %v", ErrNoCheckpoint, errors.Join(err, s.Errors[DatasetKey]))
 		}
 		checkpoint = backup.Checkpoint
 		data, parsed, err = s.checkpoint(checkpoint)
 		if err != nil {
-			return "", nil, false, fmt.Errorf("%w: %w", ErrNoCheckpoint, err)
+			return Recovered{}, fmt.Errorf("%w: %w", ErrNoCheckpoint, err)
 		}
-		repair = true
+		repair, live = true, false
 	}
 	var head Head
 	baseDataset := string(data)
 	headRaw := s.Values[HeadKey]
+	named := true // the head is the one that was saved last, or there was none
 	if newerHead(headRaw) {
-		return "", nil, false, fmt.Errorf("%w: read the journal: %w", ErrNoCheckpoint, store.ErrNewer)
+		return Recovered{}, fmt.Errorf("%w: read the journal: %w", ErrNoCheckpoint, store.ErrNewer)
 	}
 	if s.Errors[HeadKey] != nil || (headRaw != "" && json.Unmarshal([]byte(headRaw), &head) != nil) {
 		headRaw, head = "", Head{}
-		repair = true
+		repair, named = true, false
 	}
 	if headRaw == "" || head.Version != 1 || head.Workspace != s.Workspace || head.BaseHash != Hash(checkpoint) {
 		if recovered, ok := s.findHead(checkpoint); ok {
 			head = recovered
 			raw, _ := json.Marshal(head)
 			headRaw = string(raw)
-			repair = true
+			repair, named = true, false
 		}
 	}
 	if headRaw == "" {
 		if generation := Generation(checkpoint); generation != "" && generation != s.Values[GenerationKey] {
 			repair = true
 		}
-		return string(data), parsed, repair || s.HasUnclaimed(nil), nil
+		repair = repair || s.HasUnclaimed(nil)
+		return Recovered{string(data), parsed, repair, repair && s.lacks(Generation(checkpoint), live && named, nil)}, nil
 	}
 	if head.Version == 1 && head.Workspace != s.Workspace && head.BaseHash == Hash(checkpoint) {
 		// A matching authenticated head binds this checkpoint to the other
 		// workspace. Without an independently anchored local chain, do not
 		// relabel its household as the newly active workspace.
-		return "", nil, false, fmt.Errorf("the saved checkpoint belongs to another workspace: %w", appstate.ErrStaleDataset)
+		return Recovered{}, fmt.Errorf("the saved checkpoint belongs to another workspace: %w", appstate.ErrStaleDataset)
 	}
 	if head.Generation != s.Values[GenerationKey] {
 		repair = true
 	}
 	if head.Version != 1 || head.Workspace != s.Workspace || head.BaseHash != Hash(checkpoint) {
-		return string(data), parsed, true, nil
+		return Recovered{string(data), parsed, true, s.lacks(Generation(checkpoint), false, nil)}, nil
 	}
 	if records, err := Records(checkpoint, headRaw, head.Generation, s.Workspace, s.Read); err == nil {
 		portable, err := Portable(baseDataset, records)
@@ -135,16 +167,16 @@ func (s Snapshot) Recover() (string, *appstate.ParsedDataset, bool, error) {
 			for _, key := range keys {
 				claimed[key] = true
 			}
-			return portable, nil, repair || keyErr != nil || s.HasUnclaimed(claimed), nil
+			repair = repair || keyErr != nil || s.HasUnclaimed(claimed)
+			return Recovered{portable, nil, repair, repair && s.lacks(head.Generation, named, claimed)}, nil
 		}
 	}
-	repair = true
 	// Walk backwards first, then validate/replay oldest to newest. If the tail
 	// is damaged, independently authenticated earlier nodes can still be used.
 	nodes, seen, complete := s.nodes(head)
 	if !complete {
 		if recovered, ok := s.findHead(checkpoint); ok && recovered.Tail != head.Tail {
-			head = recovered
+			head, named = recovered, false
 			nodes, seen, _ = s.nodes(head)
 		}
 	}
@@ -156,7 +188,6 @@ func (s Snapshot) Recover() (string, *appstate.ParsedDataset, bool, error) {
 		node := nodes[i]
 		if node.Generation != "" {
 			if node.Workspace != s.Workspace || node.BaseHash != Hash(checkpoint) || node.From != cursor || node.Through != node.From+1 || (priorGeneration != "" && node.ParentGeneration != priorGeneration) {
-				repair = true
 				break
 			}
 		}
@@ -177,7 +208,6 @@ func (s Snapshot) Recover() (string, *appstate.ParsedDataset, bool, error) {
 			batch = append(batch, record)
 		}
 		if !valid {
-			repair = true
 			break
 		}
 		// SQLite validates the complete batch atomically, including tables and
@@ -185,19 +215,16 @@ func (s Snapshot) Recover() (string, *appstate.ParsedDataset, bool, error) {
 		candidate := append(append([]store.RecordChange(nil), changes...), batch...)
 		portable, err := Portable(baseDataset, candidate)
 		if err != nil {
-			repair = true
 			break
 		}
 		data, changes, parsed = []byte(portable), candidate, nil
 		priorGeneration, cursor = node.Generation, node.Through
 	}
-	if priorGeneration != "" && (priorGeneration != head.Generation || cursor != head.Cursor) {
-		repair = true
-	}
 	for key := range seen {
 		claimed[key] = true
 	}
-	return string(data), parsed, repair || s.HasUnclaimed(claimed), nil
+	whole := priorGeneration == head.Generation && cursor == head.Cursor
+	return Recovered{string(data), parsed, true, s.lacks(priorGeneration, named && whole, claimed)}, nil
 }
 
 // newerHead reports whether a newer version wrote the head of the journal. That one may have changed the
