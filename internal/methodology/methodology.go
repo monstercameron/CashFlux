@@ -107,7 +107,7 @@ func All() []Note {
 		},
 		{
 			SectionID:   "rpta-08",
-			FormulaKeys: []string{"method.f.creditUtil", "method.f.creditScore"},
+			FormulaKeys: []string{"method.f.creditUtil"},
 			Benchmarks: []Benchmark{
 				{LabelKey: "method.b.util", ValueKey: "method.b.utilValue", SourceKey: "method.b.utilSource"},
 				{LabelKey: "method.b.emergency", ValueKey: "method.b.emergencyValue", SourceKey: "method.b.emergencySource"},

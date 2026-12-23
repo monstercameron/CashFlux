@@ -121,7 +121,7 @@ func rptaVitalsSection(vt vitals.Result, monthsAvgd int, fixedMinor, essSpendMin
 		if vt.HasUtilization {
 			debtRows = append(debtRows,
 				rptaVital("util", uistate.T("rpta.standUtilK"), pctStr(vt.UtilizationPct), vt.UtilizationTone,
-					uistate.T("rpta.standUtilR", fmtMinor(vt.CardBalanceMinor), fmtMinor(vt.CardLimitMinor), fmtMinor(vt.CardAvailableMinor)),
+					uistate.T("rpta.standUtilR", fmtMinor(vt.CardBalanceMinor), fmtMinor(vt.CardLimitMinor), fmtMinor(vt.CardAvailableMinor))+rptaLeftOut("rpta.standUtilLeft", vt.CardsNoLimit),
 					rptaVitalMeter(vt.UtilizationPct, 100, vitals.UtilizationTargetPct, vt.UtilizationTone,
 						uistate.T("rpta.standMeterTitle", pctStr(vt.UtilizationPct), pctStr(vitals.UtilizationTargetPct)))))
 		} else {

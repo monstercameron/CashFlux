@@ -9,10 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/credithealth"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reports"
 	"github.com/monstercameron/CashFlux/internal/scope"
@@ -101,38 +99,5 @@ func TestBuildPositionUsesBaseInterestAndHouseholdFlows(t *testing.T) {
 	}
 	if got.Debts[0].Name != "Dollar card" || got.Debts[1].Balance.Currency != "EUR" || got.Debts[1].AnnualInterestMinor != 24000 {
 		t.Fatalf("native/base debt rows = %+v", got.Debts)
-	}
-}
-
-func TestCreditSeriesMatchesStandaloneCutoffs(t *testing.T) {
-	cards := []domain.Account{
-		{ID: "card", Currency: "USD", Type: domain.TypeCreditCard, OpeningBalance: money.New(-40000, "USD"), CreditLimit: money.New(100000, "USD"), BalanceAsOf: day(time.January, 1), DueDayOfMonth: 10},
-		{ID: "closed", Archived: true, Currency: "USD", Type: domain.TypeCreditCard, OpeningBalance: money.New(-99999, "USD")},
-	}
-	txns := []domain.Transaction{
-		{AccountID: "card", Date: day(time.July, 1), Amount: money.New(-30000, "USD")},
-		{AccountID: "card", Date: day(time.June, 10), Amount: money.New(10000, "USD")},
-		{AccountID: "other", Date: day(time.June, 4), Amount: money.New(-50000, "EUR")},
-	}
-	bounds := []time.Time{day(time.June, 1), day(time.July, 1), day(time.August, 1)}
-	got := CreditSeries(cards, txns, bounds)
-	for i, cutoff := range bounds[1:] {
-		var upto []domain.Transaction
-		for _, txn := range txns {
-			if txn.Date.Before(cutoff) {
-				upto = append(upto, txn)
-			}
-		}
-		bal, err := ledger.Balance(cards[0], upto)
-		if err != nil {
-			t.Fatal(err)
-		}
-		want := credithealth.Evaluate(credithealth.Inputs{Accounts: cards, Transactions: upto, Balances: map[string]int64{"card": bal.Amount}, Now: cutoff})
-		if got[i] != want.ProxyScore {
-			t.Fatalf("cutoff %s score = %d, want %d", cutoff, got[i], want.ProxyScore)
-		}
-	}
-	if got := CreditSeries(cards[1:], txns, bounds); got != nil {
-		t.Fatalf("archived-only credit series = %v", got)
 	}
 }

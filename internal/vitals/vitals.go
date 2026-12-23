@@ -19,6 +19,7 @@
 package vitals
 
 import (
+	"github.com/monstercameron/CashFlux/internal/carduse"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payoff"
 )
@@ -55,8 +56,10 @@ type Cards struct {
 	// HasCards is true when at least one active credit card exists — utilization
 	// is inapplicable (not zero) without one.
 	HasCards     bool
-	BalanceMinor int64 // total revolving balance (positive)
+	BalanceMinor int64 // total owed on the cards that have a limit (positive)
 	LimitMinor   int64 // total credit limit
+	// NoLimit names the cards that are in neither total, because they have no limit.
+	NoLimit []string
 }
 
 // Inputs are the pre-derived signals the metrics are computed from.
@@ -156,9 +159,11 @@ type Result struct {
 	CardBalanceMinor   int64
 	CardLimitMinor     int64
 	CardAvailableMinor int64 // limit − balance, floored at 0
-	UtilizationPct     int   // balance as % of limit, clamped 0–100; 0 when no limit
+	UtilizationPct     int   // balance as % of limit, as carduse gives it; 0 when no limit
 	HasUtilization     bool  // a positive limit exists to measure against
 	UtilizationTone    Tone
+	// CardsNoLimit names the cards that the figures above do not count.
+	CardsNoLimit []string
 }
 
 // Judgment thresholds. Each is the published target its metric's meter ticks at.
@@ -363,13 +368,15 @@ func EvaluateChecked(in Inputs) (Result, error) {
 	if in.Cards.HasCards {
 		r.CardBalanceMinor = in.Cards.BalanceMinor
 		r.CardLimitMinor = in.Cards.LimitMinor
+		r.CardsNoLimit = in.Cards.NoLimit
 		if avail := calc.sub("available credit", in.Cards.LimitMinor, in.Cards.BalanceMinor); avail > 0 {
 			r.CardAvailableMinor = avail
 		}
 		if in.Cards.LimitMinor > 0 {
 			r.HasUtilization = true
-			utilization := calc.ratio("credit utilization", in.Cards.BalanceMinor, 100, in.Cards.LimitMinor, money.RoundTowardZero)
-			r.UtilizationPct = int(min(max(utilization, 0), 100))
+			percent, _, err := carduse.Percent(in.Cards.BalanceMinor, in.Cards.LimitMinor)
+			calc.take("credit utilization", 0, err)
+			r.UtilizationPct = percent
 			switch {
 			case r.UtilizationPct <= UtilizationTargetPct:
 				r.UtilizationTone = ToneUp

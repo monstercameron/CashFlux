@@ -66,6 +66,7 @@ var reportsVitalsKeys = Catalog{
 	"rpta.standPayoffBadR":  "The minimums don't outpace the interest — only extra payments clear this.",
 	"rpta.standUtilK":       "Card utilization",
 	"rpta.standUtilR":       "Using %s of the %s limit — %s still open.",
+	"rpta.standUtilLeft":    " Not counted, because the limit is missing: %s.",
 	"rpta.standUtilNoLim":   "No card limits recorded, so utilization can't be measured. Add limits on the accounts page.",
 	"rpta.standNoDebt":      "Nothing owed — no debts are tracked.",
 

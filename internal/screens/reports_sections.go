@@ -209,7 +209,7 @@ func reportMotionSection(p reportMotionProps) ui.Node {
 	base, bounds := p.Context.Base, p.Bounds
 	months := len(bounds) - 1
 	flow, monthFlows, srInts := p.Series.Flow, p.Series.MonthFlows, p.Series.SavingsRates
-	nwSeries, nwChange, creditSeries := p.Activity.NetWorthSeries, p.Activity.NetWorthChange, p.Series.Credit
+	nwSeries, nwChange, cardsOwed := p.Activity.NetWorthSeries, p.Activity.NetWorthChange, p.Series.CardsOwed
 	spendStats, weekday := p.Activity.SpendStats, p.Activity.Weekday
 	hiIdx, loIdx, seasonalOK := p.Activity.HighMonth, p.Activity.LowMonth, p.Activity.HasSeasonality
 	monthsRed := p.Activity.MonthsNegative
@@ -292,19 +292,12 @@ func reportMotionSection(p reportMotionProps) ui.Node {
 		}
 		return out
 	}
-	creditFloat := make([]float64, 0, len(creditSeries))
-	for _, v := range creditSeries {
-		creditFloat = append(creditFloat, float64(v))
+	cardsFloat := make([]float64, 0, len(cardsOwed)) // only for the chart
+	for _, v := range cardsOwed {
+		cardsFloat = append(cardsFloat, float64(v))
 	}
 	axisMoney := func(v float64) string { return rptaShortMoney(int64(v), sankeyFactor, currency.Symbol(base)) }
 	axisPct := func(v float64) string { return fmt.Sprintf("%d%%", int(v)) }
-	pctlessVL := func(vals []float64) []string {
-		out := make([]string, len(vals))
-		for i, v := range vals {
-			out[i] = fmt.Sprintf("%d / 100", int(v))
-		}
-		return out
-	}
 	// Each trend chart takes the color of its verdict: green when the year's
 	// story is good, amber when it's borderline, red when it works against you.
 	cashStroke := rptaToneUp
@@ -320,15 +313,6 @@ func reportMotionSection(p reportMotionProps) ui.Node {
 	nwStroke := rptaToneUp
 	if nwChange < 0 {
 		nwStroke = rptaToneDown
-	}
-	creditStroke := rptaToneDown
-	if n := len(creditSeries); n > 0 {
-		switch last := creditSeries[n-1]; {
-		case last >= 70:
-			creditStroke = rptaToneUp
-		case last >= 40:
-			creditStroke = rptaToneWarn
-		}
 	}
 	seasonLine := ""
 	if seasonalOK {
@@ -429,22 +413,19 @@ func reportMotionSection(p reportMotionProps) ui.Node {
 			nwTone = "down"
 		}
 	}
-	creditHeadline := ""
-	creditTone := "down"
-	if n := len(creditSeries); n > 0 {
-		last := creditSeries[n-1]
-		creditHeadline = fmt.Sprintf("%d / 100", last)
-		if last >= 70 {
-			creditTone = "up"
-		} else if last >= 40 {
-			creditTone = "warn"
+	// Green when the cards owe no more at the end than at the start, red when they owe more.
+	cardsHeadline, cardsTone, cardsStroke := "", "up", rptaToneUp
+	if n := len(cardsOwed); n > 0 {
+		cardsHeadline = fmtMinor(cardsOwed[n-1])
+		if cardsOwed[n-1] > cardsOwed[0] {
+			cardsTone, cardsStroke = "down", rptaToneDown
 		}
 	}
 	_ = accent
 
 	askMotion := seasonLine + " " + statsLine
-	if len(creditSeries) > 0 {
-		askMotion += fmt.Sprintf(" Credit proxy score ended at %d/100.", creditSeries[len(creditSeries)-1])
+	if len(cardsOwed) > 0 {
+		askMotion += fmt.Sprintf(" The credit cards owed %s together at the end.", cardsHeadline)
 	}
 	if monthsRed > 0 {
 		askMotion += fmt.Sprintf(" %d months were in the red.", monthsRed)
@@ -476,12 +457,12 @@ func reportMotionSection(p reportMotionProps) ui.Node {
 				rptaSrcLink("nav.netWorth", "/networth"),
 				axisMoney(seriesMax(nwFloat)), axisMoney(seriesMid(nwFloat)), axisMoney(seriesMin(nwFloat)),
 				uiw.AreaChart(uiw.AreaChartProps{Values: nwFloat, Width: 460, Height: 148, Stroke: nwStroke, GradientID: "rpta-nw", Label: uistate.T("dashboard.netWorth"), Labels: monthLabels, ValueLabels: moneyVL(nwFloat)}))),
-			If(len(creditSeries) >= 2, rptaTrendChart(
-				uistate.T("reportsRedesign.creditChartTitle"), creditHeadline, creditTone, uistate.T("reportsRedesign.creditChartNote"),
-				creditStroke, uistate.T("rpta.legendCredit"),
+			If(len(cardsOwed) >= 2, rptaTrendChart(
+				uistate.T("reportsRedesign.cardsChartTitle"), cardsHeadline, cardsTone, uistate.T("reportsRedesign.cardsChartNote")+rptaLeftOut("reportsRedesign.cardsChartLeft", p.Series.CardsLeftOut),
+				cardsStroke, uistate.T("rpta.legendCards"),
 				rptaSrcLink("nav.credit", "/credit"),
-				fmt.Sprintf("%d", int(seriesMax(creditFloat))), fmt.Sprintf("%d", int(seriesMid(creditFloat))), fmt.Sprintf("%d", int(seriesMin(creditFloat))),
-				uiw.AreaChart(uiw.AreaChartProps{Values: creditFloat, Width: 460, Height: 148, Stroke: creditStroke, GradientID: "rpta-credit", Label: uistate.T("detail6.creditScoreLabel"), Labels: monthLabels, ValueLabels: pctlessVL(creditFloat)}),
+				axisMoney(seriesMax(cardsFloat)), axisMoney(seriesMid(cardsFloat)), axisMoney(seriesMin(cardsFloat)),
+				uiw.AreaChart(uiw.AreaChartProps{Values: cardsFloat, Width: 460, Height: 148, Stroke: cardsStroke, GradientID: "rpta-credit", Label: uistate.T("reportsRedesign.cardsChartTitle"), Labels: monthLabels, ValueLabels: moneyVL(cardsFloat)}),
 				Attr("data-testid", "rpta-credit-chart"))),
 		),
 	))

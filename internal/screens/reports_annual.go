@@ -1321,7 +1321,7 @@ func reportController(p reportControllerProps) ui.Node {
 		// them against a finished month.
 		provisionalNotice(app, as, ae),
 		leakNotice,
-		If(activity.Error != nil || categoryReview.Error != nil || review.FlowError != nil,
+		If(activity.Error != nil || categoryReview.Error != nil || review.FlowError != nil || review.CardsError != nil,
 			P(css.Class("rpta-muted"), Attr("data-testid", "rpta-activity-incomplete"), uistate.T("rpta.activityIncomplete"))),
 		If(position.Error != nil, P(css.Class("rpta-muted"), Attr("data-testid", "rpta-position-incomplete"), uistate.T("rpta.positionUnavailable"))),
 		If(goalFacts.Unavailable > 0, P(css.Class("rpta-muted"), Attr("role", "status"), Attr("data-testid", "rpta-goals-unavailable"), uistate.T("dashboard.goalStatesUnavailable", goalFacts.Unavailable))),
@@ -1907,7 +1907,7 @@ func rptaCatRow(props rptaCatRowProps) ui.Node {
 // the chart normalizes to its own data range, so these ARE the axis. An empty
 // series anchors at 0: chart axes are built as eager If(...) arguments, so
 // these run even when the guard hides the chart (a card-less report scope
-// empties creditSeries — QA CF-01).
+// empties the card series — QA CF-01).
 func seriesMax(vs []float64) float64 {
 	if len(vs) == 0 {
 		return 0

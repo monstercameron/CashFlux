@@ -2423,7 +2423,7 @@ var english = Catalog{
 	"rpta.budKeyOver":              "Over limit",
 	"rpta.openBudgets":             "Open Budgets",
 	"rpta.creditHead":              "Credit score (estimated)",
-	"rpta.legendCredit":            "CashFlux's credit proxy score at month end, 0–100 — not a bureau score",
+	"rpta.legendCards":             "What the credit cards owed at month end",
 	"rpta.probCosts":               "Money that bought nothing: %s in fees (%d charges) + %s in interest charges (%d)",
 	"rpta.probFeesOnly":            "Money that bought nothing: %s in fees across %d charges",
 	"rpta.probFeesOnlyOne":         "Money that bought nothing: %s in fees from a single charge",

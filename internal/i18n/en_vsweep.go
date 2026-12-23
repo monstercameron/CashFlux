@@ -84,9 +84,8 @@ var vSweepKeys = Catalog{
 	// ── C354: two 0–100 scores must not share a name ────────────────────────
 	// /health showed 73 "Good" with a green ring and /credit showed 55 "Good"
 	// with a green ring, both labelled "…health". The Credit screen gives no score
-	// any more. Reports and formulas still have the estimate, under this name.
-	"nav.credit":               "Credit habits",
-	"detail6.creditScoreLabel": "Credit-habits score (CashFlux estimate — not a bureau score)",
+	// any more. Formulas still have the estimate.
+	"nav.credit": "Credit habits",
 
 	// ── C348: name the overlap between the page's three lists ───────────────
 	// The same subscriptions appear here, in "Renewing soon" and in "Recent
@@ -798,8 +797,7 @@ var vSweepKeys = Catalog{
 	"method.f.goalProjection": "The projected date accrues the goal's monthly plan from today until it reaches the target.",
 	"method.f.budgetUsed":     "Used = spending filed to the budget's categories within the budget's own period.",
 	"method.f.budgetPace":     "Pace compares how much of the budget is spent against how much of the period has elapsed.",
-	"method.f.creditUtil":     "Utilization = balance owed divided by credit limit, per card and across all cards.",
-	"method.f.creditScore":    "The credit-habits score weights utilization, on-time payments, account age and how many cards are near their limit.",
+	"method.f.creditUtil":     "Utilization = balance owed divided by credit limit, per card and across all cards. A card without a limit is not counted.",
 	"method.f.unusual":        "A charge is unusual when it exceeds the median of that merchant's other charges by a wide margin.",
 	"method.f.subsDrift":      "A subscription's price change compares its latest charge against the median of its earlier ones.",
 	"method.f.planTrim":       "A suggested trim takes the recent average for a category and projects a year of the difference.",

@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/reports"
 	"github.com/monstercameron/CashFlux/internal/vitals"
 )
@@ -78,36 +79,24 @@ func BuildPosition(accounts []domain.Account, txns []domain.Transaction, flows [
 		if !ok {
 			continue
 		}
-		converted, err := toBase(bal, a.Currency)
+		// A debt that was paid too much owes nothing: the lender owes the household.
+		native := owedMinor(a, bal.Amount)
+		owed, err := toBase(money.New(native, bal.Currency), a.Currency)
 		if err != nil {
 			return fail("debt conversion", err)
-		}
-		mag, err := money.Abs(converted)
-		if err != nil {
-			return fail("debt magnitude", err)
 		}
 		minimum, err := toBase(a.MinPayment, a.Currency)
 		if err != nil {
 			return fail("minimum payment conversion", err)
 		}
 		if a.Type == domain.TypeCreditCard {
-			cards.HasCards = true
-			cards.BalanceMinor, err = money.Add(cards.BalanceMinor, mag)
-			if err != nil {
-				return fail("card balances", err)
-			}
-			limit, err := toBase(a.CreditLimit, a.Currency)
-			if err != nil {
-				return fail("credit limit conversion", err)
-			}
-			cards.LimitMinor, err = money.Add(cards.LimitMinor, limit)
-			if err != nil {
-				return fail("credit limits", err)
+			if err := addCard(&cards, a, owed, toBase); err != nil {
+				return fail("cards", err)
 			}
 		}
-		if mag != 0 || a.MinPayment.Amount != 0 {
+		if owed != 0 || a.MinPayment.Amount != 0 {
 			apr, known := a.RateAPR()
-			debts = append(debts, vitals.Debt{Name: a.Name, BalanceMinor: mag, AprPercent: apr, RateUnknown: !known,
+			debts = append(debts, vitals.Debt{Name: a.Name, BalanceMinor: owed, AprPercent: apr, RateUnknown: !known,
 				MinPaymentMinor: minimum,
 				IsMortgage:      a.Type == domain.TypeMortgage, InPayoff: a.IncludedInPayoff()})
 		}
@@ -115,21 +104,16 @@ func BuildPosition(accounts []domain.Account, txns []domain.Transaction, flows [
 		if math.IsNaN(rate) || math.IsInf(rate, 0) {
 			return fail("interest rate", money.ErrOverflow)
 		}
-		if !known || rate <= 0 || bal.Amount == 0 {
+		if !known || rate <= 0 || native == 0 {
 			continue
 		}
 		// Round interest in the account's currency before converting, just as
 		// the row's native balance is represented in integer minor units.
-		nativeMagnitude, err := money.Abs(bal.Amount)
+		yearly, err := repay.Interest(native, rate, 12)
 		if err != nil {
-			return fail("native debt magnitude", err)
+			return fail("annual interest", err)
 		}
-		estimate := float64(nativeMagnitude) * rate / 100
-		if math.IsNaN(estimate) || math.IsInf(estimate, 0) || estimate >= float64(math.MaxInt64) {
-			return fail("annual interest", money.ErrOverflow)
-		}
-		est := money.New(int64(estimate), bal.Currency)
-		baseEst, err := rates.Convert(est, rates.Base)
+		baseEst, err := rates.Convert(money.New(yearly, bal.Currency), rates.Base)
 		if err != nil {
 			return fail("annual interest conversion", err)
 		}
@@ -152,4 +136,23 @@ func BuildPosition(accounts []domain.Account, txns []domain.Transaction, flows [
 		return fail("vitals", err)
 	}
 	return out
+}
+
+// addCard counts a card in the share of credit used. A card without a limit has no share, so it is
+// named instead: its balance beside the limits of the others would make the share too high.
+func addCard(cards *vitals.Cards, a domain.Account, owed int64, toBase func(money.Money, string) (int64, error)) error {
+	cards.HasCards = true
+	if !a.CreditLimit.IsPositive() {
+		cards.NoLimit = append(cards.NoLimit, a.Name)
+		return nil
+	}
+	limit, err := toBase(a.CreditLimit, a.Currency)
+	if err != nil {
+		return err
+	}
+	if cards.LimitMinor, err = money.Add(cards.LimitMinor, limit); err != nil {
+		return err
+	}
+	cards.BalanceMinor, err = money.Add(cards.BalanceMinor, owed)
+	return err
 }
