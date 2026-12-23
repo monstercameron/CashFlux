@@ -23,6 +23,9 @@ func TestSyncPhaseRoutineTransitions(t *testing.T) {
 		{"rebind resists offline", PhaseRebind, PhaseOffline, false},
 		{"needs data protection resists synced", PhaseNeedsDataProtection, PhaseSynced, false},
 		{"identity unknown resists offline", PhaseIdentityUnknown, PhaseOffline, false},
+		{"newer app resists offline", PhaseNewerApp, PhaseOffline, false},
+		{"newer app resists synced", PhaseNewerApp, PhaseSynced, false},
+		{"newer app resists local", PhaseNewerApp, PhaseLocal, false},
 		{"error allows syncing", PhaseError, PhaseSyncing, true},
 		{"error allows offline", PhaseError, PhaseOffline, true},
 	}
@@ -45,6 +48,9 @@ func TestNormalizePhase(t *testing.T) {
 	if got := NormalizePhase("locked"); got != PhaseLocked {
 		t.Fatalf("NormalizePhase(locked) = %q, want %q", got, PhaseLocked)
 	}
+	if got := NormalizePhase("newer-app"); got != PhaseNewerApp {
+		t.Fatalf("NormalizePhase(newer-app) = %q, want %q", got, PhaseNewerApp)
+	}
 	if got := NormalizePhase("unknown-garbage"); got != PhaseLocal {
 		t.Fatalf("NormalizePhase(unknown) = %q, want %q", got, PhaseLocal)
 	}
@@ -65,6 +71,7 @@ func TestSettleSampleSync(t *testing.T) {
 		{"locked is kept", PhaseLocked, PhaseLocked, false},
 		{"conflict is kept", PhaseConflict, PhaseConflict, false},
 		{"unknown account is kept", PhaseIdentityUnknown, PhaseIdentityUnknown, false},
+		{"newer app is kept", PhaseNewerApp, PhaseNewerApp, false},
 		{"offline is kept", PhaseOffline, PhaseOffline, false},
 		{"error is kept", PhaseError, PhaseError, false},
 	}
