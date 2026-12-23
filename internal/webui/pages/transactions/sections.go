@@ -104,21 +104,6 @@ func (p *ledger) belongs(ctx context.Context, d transactions.Details) h.Node {
 	return plainRows(ctx, "sec.belongs", rows)
 }
 
-func (p *ledger) receipts(ctx context.Context, d transactions.Details) h.Node {
-	rows := make([]design.Row, len(d.Receipts))
-	for i, receipt := range d.Receipts {
-		rows[i] = design.Row{ID: receipt.FileID, Title: receipt.Name, Href: "/artifacts?open=" + url.QueryEscape(receipt.FileID)}
-		if d.CanEdit {
-			rows[i].Actions = []widgets.Action{{ID: "off", Label: kit.Msg("web.transactions.receipt.off"), Variant: kit.Ghost, OnClick: func() {
-				p.run(ctx, "web.transactions.did.off", func(ctx context.Context) (kernel.Receipt, error) {
-					return p.area.TakeOffReceipt(ctx, d.ID, receipt.FileID)
-				})
-			}}}
-		}
-	}
-	return plainRows(ctx, "sec.receipts", rows)
-}
-
 // usual says what this shop costs, so that a payment out of the ordinary stands out.
 func (p *ledger) usual(ctx context.Context, d transactions.Details) h.Node {
 	words := without(append(slices.Clone(lookKeys), verbs...)...)

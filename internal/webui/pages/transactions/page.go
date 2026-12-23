@@ -27,6 +27,7 @@ import (
 // ledger is the page while it is open.
 type ledger struct {
 	area   transactions.API
+	files  Receipts
 	rc     *router.Context
 	look   rx.Getter[look]
 	data   *design.Data[sheet]
@@ -60,13 +61,16 @@ type sheet struct {
 	forSome bool
 }
 
-// Page returns the page on the transactions area.
-func Page(area transactions.API) router.PageFunc {
+// Page returns the page on the transactions area, without new receipts.
+func Page(area transactions.API) router.PageFunc { return New(area, Receipts{}) }
+
+// New returns the page on the transactions area, with the files that receipts are kept in.
+func New(area transactions.API, files Receipts) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		if made, ok := area.(*example); ok {
 			made.commits = design.Use(ctx).Commits
 		}
-		p := &ledger{area: area, rc: rc, look: lookAt(rc), do: design.NewCommand(ctx), first: design.Use(ctx).Kernel.Today(), unfolded: rx.NewEqual(nil, sameIDs), pointed: rx.New("")}
+		p := &ledger{area: area, files: files, rc: rc, look: lookAt(rc), do: design.NewCommand(ctx), first: design.Use(ctx).Kernel.Today(), unfolded: rx.NewEqual(nil, sameIDs), pointed: rx.New("")}
 		p.data = design.ReadBy(ctx, p.look, p.read)
 		p.opened = design.ReadBy(ctx, p.asked, p.record)
 		p.phone = observers.MatchMedia(ctx, ds.BelowMD)

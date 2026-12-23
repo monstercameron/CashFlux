@@ -46,6 +46,7 @@ var recordCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.belongs.holding": "Investment",
 	"web.transactions.belongs.due":     "Due {day}",
 
+	"web.transactions.receipt.add": "Add receipt",
 	"web.transactions.receipt.off": "Take off",
 	"web.transactions.shop.usual":  "You usually pay {low} to {high} here.",
 	"web.transactions.shop.all":    "Show them",

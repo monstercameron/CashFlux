@@ -62,7 +62,7 @@ func (p *ledger) reading(ctx context.Context, now rx.Getter[transactions.Details
 			section("parts", len(d.Lines) > 0, func(ctx context.Context) h.Node { return parts(ctx, d) }),
 			section("other", d.OtherSide != nil, func(ctx context.Context) h.Node { return p.otherSide(ctx, d) }),
 			section("belongs", len(d.Belongs) > 0, func(ctx context.Context) h.Node { return p.belongs(ctx, d) }),
-			section("receipts", len(d.Receipts) > 0, func(ctx context.Context) h.Node { return p.receipts(ctx, d) }),
+			section("receipts", len(d.Receipts) > 0 || p.takesReceipts(d), func(ctx context.Context) h.Node { return p.receipts(ctx, d) }),
 			section("shop", d.Usual != nil, func(ctx context.Context) h.Node { return p.usual(ctx, d) }),
 		},
 	}
