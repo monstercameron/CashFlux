@@ -100,6 +100,46 @@ func TestRules(t *testing.T) {
 	}
 }
 
+// TestRemoveIncome fails when a typed income cannot be taken out again, or leaves anything behind (#739).
+func TestRemoveIncome(t *testing.T) {
+	for name, tt := range map[string]struct {
+		saved, left string
+		kind        budgets.IncomeKind
+		months      int
+	}{
+		"the plan counts on it":                    {`{"budgetIncomeMode":"fixed","monthlyIncomeMinor":123456,"later":[1]}`, `{"later":[1]}`, budgets.AllIncome, 1},
+		"typed in the setup of an earlier version": {`{"monthlyIncomeMinor":123456}`, `{}`, budgets.AllIncome, 1},
+		"only kept": {`{"budgetIncomeAvgMonths":3,"budgetIncomeMode":"paychecks","monthlyIncomeMinor":123456}`,
+			`{"budgetIncomeAvgMonths":3,"budgetIncomeMode":"paychecks"}`, budgets.Paychecks, 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, api := small(t)
+			savePrefs(t, f, tt.saved)
+			before := f.Store.Dump()
+			receipt, err := api.RemoveIncome(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := rules(t, api).Income; got.Kind != tt.kind || got.Months != tt.months || !got.Fixed.IsZero() {
+				t.Errorf("income is %+v", got)
+			}
+			raw, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (string, error) {
+				raw, _, err := kernel.Value(r, kernel.SettingValues, prefs.StorageKey)
+				return raw, err
+			})
+			if err != nil || raw != tt.left {
+				t.Errorf("left %s, %v, want %s", raw, err, tt.left)
+			}
+			if again, err := api.RemoveIncome(t.Context()); err != nil || again.Changed() {
+				t.Errorf("again: %+v, %v", again, err)
+			}
+			if _, err := f.Undo(t.Context(), receipt); err != nil || !reflect.DeepEqual(f.Store.Dump(), before) {
+				t.Errorf("undo: %v, left %v", err, f.Store.Dump())
+			}
+		})
+	}
+}
+
 func TestClasses(t *testing.T) {
 	f, api := small(t, limit("rent", 10000), limit("food", 10000))
 	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "bread", Name: "Bread", ParentID: "food", Kind: domain.KindExpense, CategoryClass: "strange"})

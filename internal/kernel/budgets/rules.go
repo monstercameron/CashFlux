@@ -138,6 +138,20 @@ func (s service) SetIncome(ctx context.Context, income Income) (kernel.Receipt, 
 	})
 }
 
+func (s service) RemoveIncome(ctx context.Context) (kernel.Receipt, error) {
+	return s.do(ctx, "budgets.removeIncome", func(tx *kernel.Tx) error {
+		p, err := preferences(tx)
+		if err != nil || p.MonthlyIncomeMinor == 0 {
+			return err
+		}
+		changes := map[string]any{"monthlyIncomeMinor": nil}
+		if kind, _ := incomeBasis(p); kind == FixedIncome {
+			changes["budgetIncomeMode"], changes["budgetIncomeAvgMonths"] = nil, nil
+		}
+		return setPreferences(tx, changes)
+	})
+}
+
 func (s service) SetPoolLeftover(ctx context.Context, on bool) (kernel.Receipt, error) {
 	return s.do(ctx, "budgets.setPoolLeftover", func(tx *kernel.Tx) error {
 		return setPreferences(tx, map[string]any{"budgetRolloverLeftover": on})
@@ -181,7 +195,7 @@ func preferences(r kernel.Reader) (prefs.Prefs, error) {
 }
 
 // setPreferences changes single preferences and leaves all others as they are, those that this
-// version does not know included.
+// version does not know included. One that becomes nil is taken out.
 func setPreferences(tx *kernel.Tx, changes map[string]any) error {
 	raw, _, err := kernel.Value(tx, kernel.SettingValues, prefs.StorageKey)
 	if err != nil {
@@ -194,6 +208,10 @@ func setPreferences(tx *kernel.Tx, changes map[string]any) error {
 		}
 	}
 	for name, value := range changes {
+		if value == nil {
+			delete(fields, name)
+			continue
+		}
 		if fields[name], err = json.Marshal(value); err != nil {
 			return err
 		}

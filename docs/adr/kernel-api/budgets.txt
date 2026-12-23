@@ -201,6 +201,10 @@ SkipLeftover(ctx context.Context, memberID string, month time.Time) (kernel.Rece
 Rules(ctx context.Context) (Rules, error)
 // SetIncome changes what income a plan counts on.
 SetIncome(ctx context.Context, income Income) (kernel.Receipt, error)
+// RemoveIncome takes out the monthly amount that was typed for FixedIncome, also when the plan
+// counts on something else and only keeps it. A plan that counted on it counts on all income of the
+// last month from then on. Without such an amount nothing changes.
+RemoveIncome(ctx context.Context) (kernel.Receipt, error)
 // SetPoolLeftover says whether what a month left is added to the income of the next one.
 SetPoolLeftover(ctx context.Context, on bool) (kernel.Receipt, error)
 // SetMethod changes the household's budgeting method.
