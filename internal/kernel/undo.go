@@ -151,7 +151,7 @@ func (k *Kernel) Reverse(ctx context.Context, entryID string, agree func(tx *Tx,
 		cmd.undoes = append(cmd.undoes, e.ID)
 		needs := AccessOf(e, k.Actor())
 		if !k.Allows(needs) {
-			return Receipt{}, fmt.Errorf("%w (%s)", ErrForbidden, e.Command)
+			return Receipt{}, fmt.Errorf("%w (%s)", k.Actor().Refusal(), e.Command)
 		}
 		// The undo needs what the strictest of them needed, also when it is itself undone.
 		if cmd.Needs == EditOwn || needs == ManageMembers {

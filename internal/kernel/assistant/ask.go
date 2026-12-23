@@ -345,7 +345,7 @@ func (s service) place(tx *kernel.Tx, q Question) (domain.Conversation, error) {
 		return c, notFound(kernel.Conversations, q.Replaces)
 	}
 	if !s.owns(c) {
-		return c, kernel.ErrForbidden
+		return c, s.k.Actor().Refusal()
 	}
 	if err := drop(tx, c, c.Messages[at:]); err != nil {
 		return c, err
@@ -433,7 +433,7 @@ func (s service) onOwn(id string, do func(*kernel.Tx, domain.Conversation) error
 			return err
 		}
 		if !s.owns(c) {
-			return kernel.ErrForbidden
+			return s.k.Actor().Refusal()
 		}
 		return do(tx, c)
 	}
@@ -480,7 +480,7 @@ func (s service) Allow(ctx context.Context, id string, share Share) (kernel.Rece
 			return kernel.Put(tx, kernel.Conversations, c)
 		}
 		if !s.k.Allows(kernel.EditRecords) {
-			return kernel.ErrForbidden
+			return s.k.Actor().Refusal()
 		}
 		return s.allowHelper(tx, id, share)
 	})

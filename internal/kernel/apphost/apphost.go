@@ -222,9 +222,9 @@ func (i identity) Actor() kernel.Actor {
 }
 
 // Acting returns who is using app on a device and what they may do. When that cannot be read, nothing
-// can be changed.
+// can be changed, and the Actor says that this is the reason.
 func Acting(app *appstate.App, device household.Device) kernel.Actor {
-	nobody := kernel.Actor{Role: domain.RoleViewer}
+	nobody := kernel.Actor{Role: domain.RoleViewer, Unread: true}
 	if app == nil || app.Store() == nil {
 		return nobody
 	}

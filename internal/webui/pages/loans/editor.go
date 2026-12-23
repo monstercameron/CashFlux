@@ -58,7 +58,7 @@ func (v *view) editor(ctx context.Context) h.Node {
 		Body: func(ctx context.Context, _ string, close func()) h.Node {
 			now := loaded.Peek()
 			if now.err == nil && !now.form.CanEdit {
-				now.err = kernel.ErrForbidden
+				now.err = design.Use(ctx).Kernel.Actor().Refusal()
 			}
 			switch {
 			case errors.Is(now.err, kernel.ErrNotFound):

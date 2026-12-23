@@ -199,6 +199,13 @@ func (i *Identity) Become(role domain.MemberRole) {
 	i.actor = kernel.Actor{MemberID: "member-" + string(role), Role: role}
 }
 
+// BecomeUnread makes it impossible to say who is using the app, with whatever role came before.
+func (i *Identity) BecomeUnread() {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.actor.Unread = true
+}
+
 // Fixture is a Kernel over an in-memory dataset with the parts a test needs to control.
 type Fixture struct {
 	*kernel.Kernel

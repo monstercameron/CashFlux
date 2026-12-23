@@ -161,7 +161,7 @@ func (k *Kernel) Actor() Actor { return k.identity.Actor() }
 
 // Allows reports whether the active member may run commands with the given needs, so a page can
 // leave out actions that would be refused.
-func (k *Kernel) Allows(needs Access) bool { return needs.permits(k.identity.Actor().Role) }
+func (k *Kernel) Allows(needs Access) bool { return k.identity.Actor().may(needs) }
 
 // insideKey marks the context of a running plan.
 type insideKey struct{}
@@ -180,9 +180,9 @@ func (k *Kernel) Do(ctx context.Context, cmd Command) (Receipt, error) {
 		return Receipt{}, fmt.Errorf("%w: %s was started inside another command", ErrInternal, cmd.Name)
 	}
 	actor := k.identity.Actor()
-	if !cmd.Needs.permits(actor.Role) {
-		k.log.WarnContext(ctx, "command refused", "command", cmd.Name, "role", actor.Role)
-		return Receipt{}, fmt.Errorf("%w (%s)", ErrForbidden, cmd.Name)
+	if !actor.may(cmd.Needs) {
+		k.log.WarnContext(ctx, "command refused", "command", cmd.Name, "role", actor.Role, "unread", actor.Unread)
+		return Receipt{}, fmt.Errorf("%w (%s)", actor.Refusal(), cmd.Name)
 	}
 	receipt, err := k.run(ctx, cmd, actor)
 	if err != nil {

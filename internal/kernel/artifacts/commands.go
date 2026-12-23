@@ -60,7 +60,7 @@ func (s *service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) 
 
 func (s *service) Restore(ctx context.Context, fileID string, upload Upload) (kernel.Receipt, error) {
 	if !s.k.Allows(kernel.EditRecords) {
-		return kernel.Receipt{}, fmt.Errorf("%w (artifacts.restore)", kernel.ErrForbidden)
+		return kernel.Receipt{}, fmt.Errorf("%w (artifacts.restore)", s.k.Actor().Refusal())
 	}
 	_, before, err := s.one(ctx, fileID)
 	if err != nil {

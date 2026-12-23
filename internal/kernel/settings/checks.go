@@ -41,21 +41,21 @@ func (s service) Checks(ctx context.Context) ([]Finding, error) {
 // Accept, GoBack and StartSample replace the household, which takes the right to change it.
 func (s service) Accept(ctx context.Context, incomingID string) (*Copy, error) {
 	if !s.canEdit() {
-		return nil, kernel.ErrForbidden
+		return nil, s.k.Actor().Refusal()
 	}
 	return s.Host.Accept(ctx, incomingID)
 }
 
 func (s service) GoBack(ctx context.Context, copyID string) (Copy, error) {
 	if !s.canEdit() {
-		return Copy{}, kernel.ErrForbidden
+		return Copy{}, s.k.Actor().Refusal()
 	}
 	return s.Host.GoBack(ctx, copyID)
 }
 
 func (s service) StartSample(ctx context.Context) (*Copy, error) {
 	if !s.canEdit() {
-		return nil, kernel.ErrForbidden
+		return nil, s.k.Actor().Refusal()
 	}
 	return s.Host.StartSample(ctx)
 }

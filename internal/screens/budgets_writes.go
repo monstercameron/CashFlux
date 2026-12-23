@@ -47,7 +47,7 @@ func budgetErrorText(err error) string {
 		return issues.Error()
 	}
 	if errors.Is(err, appstate.ErrReadOnly) {
-		return uistate.T("budgets.writeReadOnly")
+		return readOnlyText("budgets.writeReadOnly")
 	}
 	return uistate.T("budgets.writeFailed")
 }

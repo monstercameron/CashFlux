@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/events"
@@ -247,12 +248,65 @@ func TestWhoIsUsingTheApp(t *testing.T) {
 		t.Errorf("observers were told %v, want %v", seen.commands, want)
 	}
 	for _, device := range []household.Device{&brokenDevice{pins: errors.New("locked")}, &brokenDevice{chosen: errors.New("locked")}} {
-		if got := Acting(app, device); got != (kernel.Actor{Role: domain.RoleViewer}) {
+		if got := Acting(app, device); got != (kernel.Actor{Role: domain.RoleViewer, Unread: true}) {
 			t.Errorf("a device that cannot be read: %+v", got)
 		}
 	}
-	if got := Acting(nil, device); got.Role != domain.RoleViewer {
+	if got := Acting(nil, device); got != (kernel.Actor{Role: domain.RoleViewer, Unread: true}) {
 		t.Errorf("no app: %+v", got)
+	}
+}
+
+// While nobody can say who is using the app, every way to change the household is refused with that
+// reason, also for the owner, and the same household can be changed again once it can be read.
+func TestNothingCanBeChangedWhileWhoIsUsingTheAppIsUnread(t *testing.T) {
+	broken := new(brokenDevice)
+	app, err := appstate.New(io.Discard, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := New(app, Options{Device: broken, Settings: device.New(app, device.Options{})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.PutMember(domain.Member{ID: "ana", Name: "Ana", Role: domain.RoleOwner}); err != nil {
+		t.Fatal(err)
+	}
+	draft := events.Draft{ID: "trip", Name: "Trip", FirstDay: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)}
+	tries := map[string]func(ctx context.Context) error{
+		"a record": func(ctx context.Context) error { _, err := h.Events.Add(ctx, draft); return err },
+		"a member": func(ctx context.Context) error {
+			_, err := h.Household.AddPerson(ctx, household.PersonDraft{ID: "ben", Name: "Ben"})
+			return err
+		},
+		"a backup":    func(ctx context.Context) error { _, err := h.Settings.GoBack(ctx, "copy"); return err },
+		"the sample":  func(ctx context.Context) error { _, err := h.Settings.StartSample(ctx); return err },
+		"another one": func(ctx context.Context) error { _, err := h.Settings.Accept(ctx, "incoming"); return err },
+	}
+	before, err := app.Store().ChangeCursor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for part, reading := range map[string]*error{"PINs": &broken.pins, "who was chosen": &broken.chosen} {
+		*reading = errors.New("locked")
+		for what, try := range tries {
+			if err := try(t.Context()); !errors.Is(err, kernel.ErrUnread) {
+				t.Errorf("%s unread, %s: got %v, want ErrUnread", part, what, err)
+			}
+		}
+		*reading = nil
+	}
+	if after, err := app.Store().ChangeCursor(); err != nil || after != before {
+		t.Errorf("something was written: %v to %v, %v", before, after, err)
+	}
+	if err := tries["a record"](t.Context()); err != nil {
+		t.Errorf("it can be read again: %v", err)
+	}
+	if err := app.Store().Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := tries["a record"](t.Context()); !errors.Is(err, kernel.ErrUnread) {
+		t.Errorf("a household that cannot be read: got %v, want ErrUnread", err)
 	}
 }
 

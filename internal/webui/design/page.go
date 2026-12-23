@@ -4,6 +4,7 @@ package design
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"strconv"
@@ -17,6 +18,8 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
 // PageOpts parameterises Page.
@@ -104,7 +107,7 @@ func Page(ctx context.Context, o PageOpts) h.Node {
 	}
 	if o.ViewOnly != nil {
 		items = append(items, h.If(o.ViewOnly, func(ctx context.Context) h.Node {
-			return h.P(noteStyle.Sheet(), kit.Msg("web.viewOnly").Node(ctx))
+			return h.P(noteStyle.Sheet(), WhyViewOnly(ctx).Node(ctx))
 		}))
 	}
 	if o.Tabs != nil {
@@ -138,6 +141,16 @@ func tabbed(o widgets.TabsOpts, get rx.Getter[*Opening]) func(context.Context) h
 		}
 	}
 	return func(ctx context.Context) h.Node { return Tabs(ctx, o) }
+}
+
+// WhyViewOnly says why somebody can look at a page and not change it: it is their role, or nobody
+// knows who they are because that could not be read.
+func WhyViewOnly(ctx context.Context) kit.Text {
+	runtime := Use(ctx)
+	if why := runtime.Kernel.Actor().Refusal(); errors.Is(why, kernel.ErrUnread) {
+		return kit.Lit(runtime.Problem(why))
+	}
+	return kit.Msg("web.viewOnly")
 }
 
 func pageHead(ctx context.Context, o PageOpts, title rx.Getter[string]) h.Node {

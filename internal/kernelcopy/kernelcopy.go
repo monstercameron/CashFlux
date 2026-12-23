@@ -29,6 +29,7 @@ func Problem(err error, translate func(key string, args ...any) string) string {
 	}{
 		{kernel.ErrConflict, "kernel.conflict"},
 		{kernel.ErrNotFound, "kernel.notFound"},
+		{kernel.ErrUnread, "kernel.unread"}, // before ErrForbidden, which it is as well
 		{kernel.ErrForbidden, "kernel.forbidden"},
 		{kernel.ErrBusy, "kernel.busy"},
 		{kernel.ErrNoFiles, "kernel.noFiles"},

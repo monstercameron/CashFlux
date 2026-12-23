@@ -50,6 +50,20 @@ type Clock interface {
 type Actor struct {
 	MemberID string
 	Role     domain.MemberRole
+	// Unread means that who is using the app could not be read. Nothing may be changed then, whatever
+	// the Role.
+	Unread bool
+}
+
+// may reports whether the member may run commands with the given needs.
+func (a Actor) may(needs Access) bool { return !a.Unread && needs.permits(a.Role) }
+
+// Refusal is why the member may not change something: ErrUnread or ErrForbidden.
+func (a Actor) Refusal() error {
+	if a.Unread {
+		return ErrUnread
+	}
+	return ErrForbidden
 }
 
 // Identity says who is using the app right now.

@@ -5,6 +5,7 @@ package kernel_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"sync"
 	"testing"
@@ -91,6 +92,50 @@ func TestAccessByRole(t *testing.T) {
 		if f.Allows(0) || f.Allows(99) {
 			t.Errorf("role %q was allowed an access that does not exist", role)
 		}
+	}
+}
+
+// Somebody who could not be read may do nothing, whatever role is there, and is told that and not that
+// they may only look.
+func TestAnUnreadMemberMayDoNothing(t *testing.T) {
+	for _, role := range []domain.MemberRole{domain.RoleOwner, domain.RoleAdmin, domain.RoleViewer, ""} {
+		f := kerneltest.New(t)
+		kept, err := f.Do(t.Context(), put("test.put", category("a", "A")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Identity.Become(role)
+		f.Identity.BecomeUnread()
+		before := f.Store.Dump()
+		tries := map[string]func() error{
+			"undo": func() error { _, err := f.Undo(t.Context(), kept); return err },
+		}
+		for _, needs := range []kernel.Access{kernel.EditRecords, kernel.ManageMembers, kernel.EditOwn, kernel.Automatic} {
+			cmd := put("test.put", category("b", "B"))
+			cmd.Needs = needs
+			tries[fmt.Sprint("access ", needs)] = func() error { _, err := f.Do(t.Context(), cmd); return err }
+			tries[fmt.Sprint("series ", needs)] = func() error {
+				_, err := f.Together(t.Context(), kernel.Command{Name: "test.series", Needs: needs}, func(ctx context.Context, _ *kernel.Tx) error {
+					_, err := f.Do(ctx, cmd)
+					return err
+				})
+				return err
+			}
+			if f.Allows(needs) {
+				t.Errorf("role %q: access %d is allowed", role, needs)
+			}
+		}
+		for name, try := range tries {
+			if err := try(); !errors.Is(err, kernel.ErrUnread) || !errors.Is(err, kernel.ErrForbidden) {
+				t.Errorf("role %q, %s: got %v, want ErrUnread", role, name, err)
+			}
+		}
+		if after := f.Store.Dump(); !reflect.DeepEqual(after, before) {
+			t.Errorf("role %q: something was written", role)
+		}
+	}
+	if viewer := (kernel.Actor{Role: domain.RoleViewer}); errors.Is(viewer.Refusal(), kernel.ErrUnread) {
+		t.Error("a member who may only look is told that they could not be read")
 	}
 }
 

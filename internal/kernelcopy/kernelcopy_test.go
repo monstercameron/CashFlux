@@ -26,6 +26,7 @@ func TestProblem(t *testing.T) {
 		{fmt.Errorf("saving: %w", kernel.ErrConflict), "kernel.conflict"},
 		{kernel.ErrNotFound, "kernel.notFound"},
 		{kernel.ErrForbidden, "kernel.forbidden"},
+		{fmt.Errorf("%w (budgets.add)", kernel.ErrUnread), "kernel.unread"},
 		{kernel.ErrBusy, "kernel.busy"},
 		{kernel.ErrNoFiles, "kernel.noFiles"},
 		{kernel.ErrOpenElsewhere, "kernel.openElsewhere"},

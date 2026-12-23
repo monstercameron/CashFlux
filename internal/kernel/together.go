@@ -111,8 +111,8 @@ func (s *series) begin(cmd Command) error {
 		s.failed = fmt.Errorf("%w: command %q needs a name and a plan", ErrInternal, cmd.Name)
 	case cmd.Final != "" || len(cmd.undoes) > 0:
 		s.failed = fmt.Errorf("%w: %s cannot be part of a series", ErrInternal, cmd.Name)
-	case !cmd.Needs.permits(s.tx.actor.Role):
-		s.failed = fmt.Errorf("%w (%s)", ErrForbidden, cmd.Name)
+	case !s.tx.actor.may(cmd.Needs):
+		s.failed = fmt.Errorf("%w (%s)", s.tx.actor.Refusal(), cmd.Name)
 	default:
 		s.busy = true
 	}

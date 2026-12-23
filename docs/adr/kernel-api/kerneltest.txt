@@ -21,6 +21,7 @@ func (f *Fixture) Broken(why string, checks ...integrity.Check)
 func (f *Fixture) Unreadable(why string)
 func (i *Identity) Actor() kernel.Actor
 func (i *Identity) Become(role domain.MemberRole)
+func (i *Identity) BecomeUnread()
 func (s *Store) BeforeCommit(fn func())
 func (s *Store) Commit(_ context.Context, base kernel.Version, changes []kernel.Change) (kernel.Version, error)
 func (s *Store) Dump() map[string]map[string]string

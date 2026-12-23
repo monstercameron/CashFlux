@@ -14,7 +14,7 @@ import (
 
 func (s service) Press(ctx context.Context, tileID, stepID, pressID string) (kernel.Receipt, error) {
 	if !s.k.Allows(kernel.EditRecords) {
-		return kernel.Receipt{}, fmt.Errorf("studio: press a button: %w", kernel.ErrForbidden)
+		return kernel.Receipt{}, fmt.Errorf("studio: press a button: %w", s.k.Actor().Refusal())
 	}
 	if blank(pressID) {
 		return kernel.Receipt{}, fmt.Errorf("studio: a press without an id: %w", kernel.ErrInvalid)

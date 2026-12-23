@@ -348,7 +348,7 @@ func (s service) RemoveRate(ctx context.Context, code string, stamp kernel.Stamp
 
 func (s service) LookUp(ctx context.Context) ([]Proposal, error) {
 	if !s.canEdit() {
-		return nil, kernel.ErrForbidden
+		return nil, s.k.Actor().Refusal()
 	}
 	ai, err := s.Host.Service(ctx)
 	if err != nil {

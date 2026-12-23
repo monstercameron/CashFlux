@@ -15,6 +15,7 @@ const NoObstacle
 const NoValues
 const ProblemUndo
 const TooOld
+func (a Actor) Refusal() error
 func (c Collection[T]) ID(value T) string
 func (c Collection[T]) Table() string
 func (e *InvalidError) Error() string
@@ -79,6 +80,9 @@ type Access uint8
 type Actor struct {
 MemberIDstring
 Roledomain.MemberRole
+// Unread means that who is using the app could not be read. Nothing may be changed then, whatever
+// the Role.
+Unreadbool
 }
 type Cause struct {
 KindCauseKind
@@ -361,6 +365,7 @@ var ErrNotFound
 var ErrNotSaved
 var ErrOpenElsewhere
 var ErrStale
+var ErrUnread
 var Events
 var Formulas
 var Goals

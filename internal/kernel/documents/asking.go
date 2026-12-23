@@ -190,7 +190,7 @@ func (s service) Offer(ctx context.Context, importID string, ask Ask) (Offer, er
 
 func (s service) ReadWithService(ctx context.Context, importID string, agreed Agreed) (Outcome, error) {
 	if !s.k.Allows(kernel.EditRecords) {
-		return Outcome{}, kernel.ErrForbidden
+		return Outcome{}, s.k.Actor().Refusal()
 	}
 	what, ok := s.agreed.use(agreed, s.k.Now())
 	if !ok || s.reader == nil {

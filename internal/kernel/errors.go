@@ -20,6 +20,9 @@ var (
 	ErrConflict = errors.New("kernel: the record changed since it was read")
 	// ErrForbidden means the active member's role does not permit the command.
 	ErrForbidden = errors.New("kernel: the active member may not do this")
+	// ErrUnread means that who is using the app could not be read, so nobody may change anything. It is
+	// an ErrForbidden with a reason of its own: no role was given that forbids it.
+	ErrUnread = fmt.Errorf("%w: who is using the app could not be read", ErrForbidden)
 	// ErrBusy means other writes kept arriving and the command gave up. Nothing was written.
 	ErrBusy = errors.New("kernel: the data kept changing, try again")
 	// ErrInternal means a defect in the kernel or an area package. Nothing was written.

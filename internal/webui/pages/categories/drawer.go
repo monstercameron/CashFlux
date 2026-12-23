@@ -90,7 +90,7 @@ func (p *page) drawer(ctx context.Context) h.Node {
 			case loaded.err != nil:
 				return p.failed(ctx, loaded.err, p.opened.Reload)
 			case at.changes() && !p.canEdit(rx.Untracked()):
-				return p.failed(ctx, kernel.ErrForbidden, nil)
+				return p.failed(ctx, design.Use(ctx).Kernel.Actor().Refusal(), nil)
 			}
 			return p.shown(ctx, loaded)
 		},

@@ -17,6 +17,8 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
+	copytext "github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -107,6 +109,24 @@ func TestOpeningLinks(t *testing.T) {
 	s.Press("link", "Go to reasons")
 	if got := at.Location(rx.Untracked()).RawQuery; got != "month=2026-03&open=why" || pressed != "reasons" {
 		t.Errorf("went to %q after %q", got, pressed)
+	}
+}
+
+// The line about looking only says why: a role, or that who is using the app could not be read.
+func TestViewOnlySaysWhy(t *testing.T) {
+	for _, unread := range []bool{false, true} {
+		app, want := webuitest.New(t), "You can look at this page, but not change it."
+		app.Identity.Become(domain.RoleViewer)
+		if unread {
+			app.Identity.BecomeUnread()
+			want = copytext.DefaultBundle().T(copytext.English, "kernel.unread")
+		}
+		s := draw(t, app, func(ctx context.Context) h.Node {
+			return design.Page(ctx, design.PageOpts{Title: kit.Msg("t.title"), ViewOnly: rx.Const(true)})
+		})
+		if want == "" || !strings.Contains(s.Text(), want) {
+			t.Errorf("unread %v: %q lacks %q", unread, s.Text(), want)
+		}
 	}
 }
 

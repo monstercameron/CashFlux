@@ -41,7 +41,7 @@ func unsure(ctx context.Context, err error) error {
 // strays returns the contents that belong to nothing.
 func (s *service) strays(ctx context.Context) ([]kernel.HeldFile, error) {
 	if !s.k.Allows(kernel.EditRecords) {
-		return nil, fmt.Errorf("%w (artifacts.stray)", kernel.ErrForbidden)
+		return nil, fmt.Errorf("%w (artifacts.stray)", s.k.Actor().Refusal())
 	}
 	stray, err := s.k.StrayFiles(ctx, s.named)
 	return stray, unsure(ctx, err)

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/CashFlux/internal/validate"
@@ -25,7 +26,7 @@ func acctWriteErrorText(err error) string {
 	case errors.As(err, &issues) && !issues.OK():
 		return acctIssueText(issues)
 	case errors.Is(err, appstate.ErrReadOnly):
-		return uistate.T("accounts.writeReadOnly")
+		return readOnlyText("accounts.writeReadOnly")
 	case errors.Is(err, appstate.ErrAccountCurrencyLocked):
 		return uistate.T("accounts.currencyLocked")
 	case errors.Is(err, appstate.ErrStaleDataset):
@@ -35,6 +36,15 @@ func acctWriteErrorText(err error) string {
 	default:
 		return uistate.T("accounts.writeFailed")
 	}
+}
+
+// readOnlyText is the sentence of key for somebody who may only look. When it could not be read who is
+// using the app, nobody has that role, and the sentence says what happened.
+func readOnlyText(key string) string {
+	if uistate.Actor().Unread {
+		return uistate.KernelProblem(kernel.ErrUnread)
+	}
+	return uistate.T(key)
 }
 
 // acctIssueKeys maps the field a validate issue names to the sentence that tells the person what

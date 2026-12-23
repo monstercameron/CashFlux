@@ -184,7 +184,7 @@ func (s service) Undo(ctx context.Context, changeID string, stamp kernel.Stamp) 
 	case err != nil:
 		return kernel.Receipt{}, err
 	case plan.Change.State == NotAllowed:
-		return kernel.Receipt{}, fmt.Errorf("%w (%s)", kernel.ErrForbidden, plan.Change.Command)
+		return kernel.Receipt{}, fmt.Errorf("%w (%s)", s.k.Actor().Refusal(), plan.Change.Command)
 	case plan.Stamp != stamp:
 		return kernel.Receipt{}, changed(changeID)
 	case plan.Blocked != NotBlocked:

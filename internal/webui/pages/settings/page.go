@@ -136,7 +136,7 @@ type section struct {
 func (s section) draw(ctx context.Context, body h.Node) h.Node {
 	var parts []h.Item
 	if s.viewOnly != nil {
-		parts = append(parts, h.If(s.viewOnly, func(ctx context.Context) h.Node { return h.P(ds.Prose, kit.Msg("web.viewOnly").Node(ctx)) }))
+		parts = append(parts, h.If(s.viewOnly, func(ctx context.Context) h.Node { return h.P(ds.Prose, design.WhyViewOnly(ctx).Node(ctx)) }))
 	}
 	if s.opening != nil {
 		parts = append(parts, design.OpeningPart(ctx, s.opening))
