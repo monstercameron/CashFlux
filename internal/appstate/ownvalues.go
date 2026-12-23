@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/atrest"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/theme"
 )
 
 // ownNames are saved values that belong to this device, besides those that should not be saved at all.
@@ -65,6 +66,8 @@ func keepOwnOf(ds *store.Dataset, here store.Dataset) {
 	own := cmp.Or(here.SettingsKV[prefs.StorageKey], here.KV[prefs.StorageKey])
 	ds.KV = withPreferences(ds.KV, prefs.WithoutConnection(ds.KV[prefs.StorageKey]))
 	ds.SettingsKV = withPreferences(ds.SettingsKV, prefs.WithConnectionOf(ds.SettingsKV[prefs.StorageKey], own))
+	theme.CheckSaved(ds.KV)
+	theme.CheckSaved(ds.SettingsKV)
 }
 
 // withOwn returns values with those of the device as they are in here, in place of what values has.
@@ -160,6 +163,25 @@ func ValuesForFile(values map[string]string, dataset string) map[string]string {
 		}
 	}
 	return out
+}
+
+// BackupAppearance validates the appearance fields of a full backup and preserves this device's server
+// connection in prefs. Every appearance key is present in the returned map (empty when absent or left
+// out), so restoring clears any prior value. leftOut reports whether any unsafe value was removed or
+// replaced.
+func BackupAppearance(themeJSON, fontsJSON, bannerJSON, prefsJSON, currentPrefs string) (values map[string]string, leftOut bool) {
+	look := map[string]string{
+		theme.ThemeKey:  themeJSON,
+		theme.FontsKey:  fontsJSON,
+		theme.BannerKey: bannerJSON,
+	}
+	leftOut = theme.CheckSaved(look)
+	return map[string]string{
+		theme.ThemeKey:   look[theme.ThemeKey],
+		theme.FontsKey:   look[theme.FontsKey],
+		theme.BannerKey:  look[theme.BannerKey],
+		prefs.StorageKey: prefs.WithConnectionOf(prefsJSON, currentPrefs),
+	}, leftOut
 }
 
 // DatasetFromFile returns a household from a file as this device may save it, with what belongs to the

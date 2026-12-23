@@ -240,8 +240,10 @@ func (t Theme) Valid() bool { return len(t.Validate()) == 0 }
 
 // CSSVars returns the theme as a map of CSS custom-property names to values, for
 // the UI to set on :root. Color vars are the hex strings; radius/scale carry
-// their units.
+// their units. Any color that is not PlainColor or density that is not Valid is
+// replaced by the default.
 func (t Theme) CSSVars() map[string]string {
+	t = t.withSafeValues()
 	primaryInk := "#ffffff"
 	if blackRatio, err := contrast.Ratio("#000000", t.Accent); err == nil {
 		if whiteRatio, whiteErr := contrast.Ratio("#ffffff", t.Accent); whiteErr == nil && blackRatio > whiteRatio {
@@ -259,8 +261,8 @@ func (t Theme) CSSVars() map[string]string {
 		"--up":                 t.Up,
 		"--down":               t.Down,
 		"--radius":             fmt.Sprintf("%dpx", t.Radius),
-		"--font-ui":            t.FontUI,
-		"--font-display":       t.FontDisplay,
+		"--font-ui":            plainFamily(t.FontUI),
+		"--font-display":       plainFamily(t.FontDisplay),
 		"--ui-scale":           fmt.Sprintf("%g", t.Scale),
 		"--density":            string(t.Density),
 		"--icon-stroke":        fmt.Sprintf("%g", t.IconStroke),
@@ -325,11 +327,13 @@ func (t Theme) ToJSON() ([]byte, error) {
 }
 
 // FromJSON parses an exported theme. Missing fields are filled from Default()
-// so an older or partial theme file still yields a complete, usable theme.
+// so an older or partial theme file still yields a complete, usable theme, and
+// any color that is not PlainColor or density that is not Valid is replaced by
+// the default.
 func FromJSON(data []byte) (Theme, error) {
 	t := Default()
 	if err := json.Unmarshal(data, &t); err != nil {
 		return Theme{}, fmt.Errorf("theme: unmarshal: %w", err)
 	}
-	return t, nil
+	return t.withSafeValues(), nil
 }

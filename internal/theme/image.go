@@ -84,29 +84,19 @@ type Banner struct {
 	Name  string `json:"name"`
 }
 
-// None reports whether the banner is empty (no band shown).
-func (b Banner) None() bool {
-	return b.Kind == "" || b.Kind == BannerNone || strings.TrimSpace(b.Value) == ""
-}
+// None reports whether no band is shown: there is no banner, or it is not Safe.
+func (b Banner) None() bool { return !b.Safe() }
 
-// CSS returns the value for the band's `background-image` property — the gradient
-// expression as-is, or `url(<dataURL>)` for an image — or "" when there is no
-// banner.
+// CSS returns the value for the band's `background-image` property: the gradient expression as it is,
+// or `url(<dataURL>)` for an image. It is "" when there is no banner or it is not Safe.
 func (b Banner) CSS() string {
-	switch b.Kind {
-	case BannerGradient:
-		if strings.TrimSpace(b.Value) == "" {
-			return ""
-		}
-		return b.Value
-	case BannerImage:
-		if strings.TrimSpace(b.Value) == "" {
-			return ""
-		}
-		return fmt.Sprintf("url(%s)", b.Value)
-	default:
+	switch {
+	case !b.Safe():
 		return ""
+	case b.Kind == BannerImage:
+		return fmt.Sprintf("url(%s)", b.Value)
 	}
+	return b.Value
 }
 
 // bannerPresets are the built-in gradient banners, dark-friendly diagonal washes
