@@ -654,6 +654,9 @@ Madetime.Time
 // place. Added are the names of those that will be new.
 Compare[]Comparison
 Added[]string
+// NeedsOwner says that accepting the file would change who may do what in a household, so it takes an
+// owner.
+NeedsOwnerbool
 }
 type IncomingKind string
 type KeyDraft struct{ Address, Key string }

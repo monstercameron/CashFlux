@@ -134,7 +134,7 @@ func (e *whole) Read(_ context.Context, name string, _ []byte, passphrase string
 	case passphrase != "example passphrase":
 		return settings.Incoming{}, refused("passphrase", settings.ProblemWrongPassphrase)
 	}
-	return settings.Incoming{ID: name, Kind: settings.IncomingBackup, Made: exampleDay(time.December, 14), Added: []string{"Boat"}, Compare: []settings.Comparison{{
+	return settings.Incoming{ID: name, Kind: settings.IncomingBackup, Made: exampleDay(time.December, 14), Added: []string{"Boat"}, NeedsOwner: strings.Contains(name, "owner"), Compare: []settings.Comparison{{
 		Workspace: "Home", Now: settings.Amounts{Accounts: 7, Transactions: 3980, Budgets: 14, Goals: 5}, After: settings.Amounts{Accounts: 7, Transactions: 3848, Budgets: 14, Goals: 4},
 		NewestNow: exampleToday, NewestAfter: exampleDay(time.December, 13), Earlier: true, Fewer: 132,
 	}}}, nil

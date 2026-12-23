@@ -63,9 +63,28 @@ func (d *Device) Read(_ context.Context, _ string, data []byte, passphrase strin
 			known, ok := books.Get(book.ID)
 			if !ok || in.Kind == settings.IncomingWorkspace {
 				in.Added = append(in.Added, book.Name)
+				if d.guard != nil && !ok && in.Kind != settings.IncomingWorkspace {
+					need, err := d.fileNeedsOwner(d.comesBack(book.ID, book.ds, settings.ProblemFileMembers))
+					if err != nil {
+						return settings.Incoming{}, err
+					}
+					in.NeedsOwner = in.NeedsOwner || need
+				}
 				continue
 			}
-			size, err := d.size(book.ID, book.ID == books.ActiveID)
+			open := book.ID == books.ActiveID
+			if d.guard != nil {
+				before, err := d.dataset(book.ID, open)
+				if err != nil {
+					return settings.Incoming{}, err
+				}
+				need, err := d.fileNeedsOwner(d.guarded(open, before, book.ds, settings.ProblemFileMembers))
+				if err != nil {
+					return settings.Incoming{}, err
+				}
+				in.NeedsOwner = in.NeedsOwner || need
+			}
+			size, err := d.size(book.ID, open)
 			if err != nil {
 				return settings.Incoming{}, err
 			}
@@ -445,4 +464,19 @@ func (in *incoming) find(bookID string) (incomingBook, bool) {
 		return incomingBook{}, false
 	}
 	return in.books[at], true
+}
+
+// fileNeedsOwner interprets a guard check during Read. Member-role refusals set NeedsOwner; viewer
+// refusals are enforced by Accept rather than blocking the preview.
+func (*Device) fileNeedsOwner(err error) (bool, error) {
+	if err == nil || errors.Is(err, kernel.ErrForbidden) {
+		return false, nil
+	}
+	var refused *kernel.InvalidError
+	if errors.As(err, &refused) && slices.ContainsFunc(refused.Problems, func(p kernel.Problem) bool {
+		return p.Code == settings.ProblemFileMembers
+	}) {
+		return true, nil
+	}
+	return false, err
 }

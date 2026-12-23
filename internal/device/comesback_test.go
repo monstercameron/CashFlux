@@ -47,7 +47,11 @@ func TestARemovedWorkspaceComesBackAsItWas(t *testing.T) {
 				f.drawer.values["cashflux:checkpoint-data:copy"] = ""
 			}
 			before := fmt.Sprint(f.drawer.values)
-			err := failed(area.Accept(ctx, f.read(t, file.Data, "").ID))
+			in := f.read(t, file.Data, "")
+			if in.NeedsOwner != !c.want {
+				t.Errorf("Read NeedsOwner=%v, want %v", in.NeedsOwner, !c.want)
+			}
+			err := failed(area.Accept(ctx, in.ID))
 			if c.want {
 				ok(t, err)
 				if got := f.names(t); got != "Boat, Household" {

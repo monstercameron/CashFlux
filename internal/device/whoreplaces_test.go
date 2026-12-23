@@ -76,6 +76,9 @@ func TestWhoMayReplaceAHousehold(t *testing.T) {
 			settings.ProblemFileMembers: func(t *testing.T, f *fixture, area settings.API) error {
 				in, err := area.Read(t.Context(), "file", []byte(f.drawer.values["cashflux:checkpoint-data:copy"]), "")
 				ok(t, err)
+				if in.NeedsOwner != c.refused {
+					t.Errorf("Read NeedsOwner=%v, want %v", in.NeedsOwner, c.refused)
+				}
 				return failed(area.Accept(t.Context(), in.ID))
 			},
 			settings.ProblemCopyMembers: func(t *testing.T, _ *fixture, area settings.API) error {
@@ -149,6 +152,9 @@ func TestAClosedWorkspaceIsJudgedByItsMembers(t *testing.T) {
 			ok(t, area.OpenBook(ctx, "boat")) // changing between workspaces is open to everybody
 			before := fmt.Sprint(f.drawer.values)
 			in := must(t, func(ctx context.Context) (settings.Incoming, error) { return area.Read(ctx, "file", file.Data, "") })
+			if wantNeed := want == settings.ProblemFileMembers; in.NeedsOwner != wantNeed {
+				t.Errorf("Read NeedsOwner=%v, want %v", in.NeedsOwner, wantNeed)
+			}
 			err := failed(area.Accept(ctx, in.ID))
 			switch want {
 			case "accepted":

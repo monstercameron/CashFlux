@@ -174,6 +174,9 @@ type Incoming struct {
 	// place. Added are the names of those that will be new.
 	Compare []Comparison
 	Added   []string
+	// NeedsOwner says that accepting the file would change who may do what in a household, so it takes an
+	// owner.
+	NeedsOwner bool
 }
 
 // IncomingKind says what Accept will do.
