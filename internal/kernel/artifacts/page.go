@@ -55,17 +55,21 @@ func (s *service) Page(ctx context.Context, view View) (Page, error) {
 		kind := kinds[e.row.Kind]
 		kinds[e.row.Kind] = KindSpace{Kind: e.row.Kind, Files: kind.Files + 1, Bytes: kind.Bytes + e.row.Bytes}
 		out.Opening.Files, out.Opening.Bytes = out.Opening.Files+1, out.Opening.Bytes+e.row.Bytes
-		if view.Show.takes(e) && e.says(words) {
+		if ShowUnused.takes(e) {
+			out.Opening.Unused, out.Opening.UnusedBytes = out.Opening.Unused+1, out.Opening.UnusedBytes+e.row.Bytes
+		}
+		if view.Show.takes(e) && view.takesKind(e.row.Kind) && e.says(words) {
 			matches = append(matches, e)
 		}
 	}
 	out.Opening.Broken = len(broken)
 	out.Space = s.space(ctx)
-	for _, kind := range []Kind{Picture, PDF, Sheet, Other} {
+	for _, kind := range allKinds {
 		if kinds[kind].Files > 0 {
 			out.Space.Kinds = append(out.Space.Kinds, kinds[kind])
 		}
 	}
+	slices.SortStableFunc(out.Space.Kinds, func(a, b KindSpace) int { return cmp.Compare(b.Bytes, a.Bytes) })
 	out.Alerts = alerts(broken, out.Space.Nearly)
 	slices.SortFunc(matches, view.Sort.compare)
 	out.list(matches, view)
@@ -117,6 +121,11 @@ func (s Show) takes(e entry) bool {
 	}
 	return true
 }
+
+// allKinds are the kinds of files in their order.
+var allKinds = []Kind{Picture, PDF, Sheet, Other}
+
+func (v View) takesKind(kind Kind) bool { return kind == v.Kind || !slices.Contains(allKinds, v.Kind) }
 
 func (s Sort) compare(a, b entry) int {
 	name := cmp.Or(strings.Compare(catname.Plain(a.row.Name), catname.Plain(b.row.Name)), strings.Compare(a.row.ID, b.row.ID))
@@ -216,6 +225,7 @@ func (s *service) File(ctx context.Context, fileID string) (File, error) {
 	for _, use := range file.uses {
 		out.Uses = append(out.Uses, b.use(use))
 	}
+	out.CanRemoveUsed = b.canEdit && len(file.uses) > 0 && file.hidden == 0 && !slices.ContainsFunc(file.uses, holds)
 	if out.Kind == Sheet && readErr == nil {
 		out.Table = table(file.Artifact, found.Data)
 	}

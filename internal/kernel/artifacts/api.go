@@ -75,6 +75,12 @@ type API interface {
 	// ProblemInUse or ProblemInUseHidden. Undo brings the files back with their contents: those stay
 	// on the device until Undo is no longer possible.
 	Remove(ctx context.Context, fileIDs []string) (kernel.Receipt, error)
+	// RemoveUsed takes a file off every transaction, account and goal that uses it and deletes it, in
+	// one commit. known are the uses the person was shown; when the file has another one by now, it
+	// fails with kernel.ErrConflict. When something else uses the file too, or something the member may
+	// not see, it is refused with a problem of Remove. Undo brings back the file, its contents and all
+	// its uses.
+	RemoveUsed(ctx context.Context, fileID string, known []Target) (kernel.Receipt, error)
 
 	// The three below are about contents on this device that belong to nothing: no file of the
 	// household, no record that uses one, no change that can still be undone, and nothing else that
@@ -99,7 +105,9 @@ type View struct {
 	// the member may see. Every word has to be found somewhere. Capitals and accents do not matter.
 	Search string
 	Show   Show
-	Sort   Sort
+	// Kind leaves only files of that kind. Empty, or a kind that does not exist, is all of them.
+	Kind Kind
+	Sort Sort
 	// Limit is how many files to return at most, over all groups. Zero means 20.
 	Limit int
 }
@@ -162,6 +170,9 @@ type Opening struct {
 	Broken int
 	// Bytes is the size of the files alone, not of the rest of CashFlux.
 	Bytes int64
+	// Unused is how many files nothing uses, the same ones as ShowUnused, and UnusedBytes their size.
+	Unused      int
+	UnusedBytes int64
 	// Closed means that the browser gives no access to contents, so nobody knows which files can be
 	// opened. Every State is then Unknown, all sizes are those in the records, and files can be
 	// neither added nor read.
@@ -298,6 +309,10 @@ type File struct {
 	// HiddenUses is how many more there are that the member may not see. Such a file cannot be
 	// deleted.
 	HiddenUses int
+	// CanRemoveUsed means that the member may edit and that RemoveUsed can take the file off everything
+	// that uses it: only transactions, accounts and goals do, and the member sees all of them. It is
+	// false for a file that nothing uses.
+	CanRemoveUsed bool
 	// FileName is the name for downloading, always with an ending.
 	FileName string
 	// Table is set for a table whose contents can be read.
@@ -378,8 +393,8 @@ type Space struct {
 	Nearly bool
 	// MayVanish means that the browser did not promise to keep the files when the device gets full.
 	MayVanish bool
-	// Kinds are the kinds that have files, in the order of the constants. Their bytes add up to
-	// Opening.Bytes and their files to Opening.Files.
+	// Kinds are the kinds that have files, the largest first and those of the same size in the order of
+	// the constants. Their bytes add up to Opening.Bytes and their files to Opening.Files.
 	Kinds []KindSpace
 }
 

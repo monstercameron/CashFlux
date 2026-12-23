@@ -289,6 +289,14 @@ func (e *example) Remove(_ context.Context, fileIDs []string) (kernel.Receipt, e
 	return kernel.Receipt{}, nil
 }
 
+func (e *example) RemoveUsed(_ context.Context, fileID string, _ []artifacts.Target) (kernel.Receipt, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.files = slices.DeleteFunc(e.files, func(f artifacts.File) bool { return f.ID == fileID })
+	e.refresh()
+	return kernel.Receipt{}, nil
+}
+
 // Stray, StrayContents and DropStray are for tests that bring their own: see leftovers.
 func (e *example) Stray(context.Context) ([]artifacts.Stray, error) { return nil, nil }
 

@@ -125,11 +125,7 @@ func (s *service) Attach(ctx context.Context, fileID string, to Target) (kernel.
 
 func (s *service) Detach(ctx context.Context, fileID string, from Target) (kernel.Receipt, error) {
 	return s.change(ctx, "detach", fileID, func(tx *kernel.Tx, b *book, _ domain.Artifact) error {
-		return b.onTarget(tx, from, func(t *domain.Transaction) {
-			t.Attachments = without(t.Attachments, func(a domain.AttachmentRef) bool { return a.ArtifactID == fileID })
-		}, func(a *domain.Account) {
-			a.DocRefs = without(a.DocRefs, func(ref domain.AccountDocRef) bool { return ref.ArtifactID == fileID })
-		})
+		return b.takeOff(tx, fileID, from)
 	})
 }
 
@@ -188,8 +184,8 @@ func (s *service) Remove(ctx context.Context, fileIDs []string) (kernel.Receipt,
 			if err != nil {
 				return err
 			}
-			if err := b.unused(file); err != nil {
-				return err
+			if shown, hidden := b.seen(id); len(shown)+hidden > 0 {
+				return inUse(file, shown)
 			}
 			if _, err := kernel.Delete(tx, kernel.Artifacts, id); err != nil {
 				return err
@@ -199,20 +195,70 @@ func (s *service) Remove(ctx context.Context, fileIDs []string) (kernel.Receipt,
 	}})
 }
 
-// unused refuses a file that something uses, and names the first use.
-func (b *book) unused(file domain.Artifact) error {
-	shown, hidden := b.seen(file.ID)
+func (s *service) RemoveUsed(ctx context.Context, fileID string, known []Target) (kernel.Receipt, error) {
+	return s.change(ctx, "removeUsed", fileID, func(tx *kernel.Tx, b *book, file domain.Artifact) error {
+		shown, hidden := b.seen(fileID)
+		if at := slices.IndexFunc(shown, holds); at >= 0 {
+			return inUse(file, shown[at:])
+		}
+		if hidden > 0 {
+			return inUse(file, nil)
+		}
+		for _, use := range shown {
+			target := b.use(use).Target
+			if !slices.Contains(known, target) {
+				return fmt.Errorf("%w: file %q is used by %s %q as well", kernel.ErrConflict, fileID, target.Kind, target.RecordID)
+			}
+			var err error
+			if target.Kind == ForGoal {
+				err = removePhoto(tx, target.RecordID)
+			} else {
+				err = b.takeOff(tx, fileID, target)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		_, err := kernel.Delete(tx, kernel.Artifacts, fileID)
+		return err
+	})
+}
+
+// holds reports whether a use keeps its file from being deleted. A page or a tile would show a hole, and
+// an import could no longer say what it was read from.
+func holds(use fileuse.Use) bool {
+	return use.Kind != fileuse.Transaction && use.Kind != fileuse.Account && use.Kind != fileuse.Goal
+}
+
+func removePhoto(tx *kernel.Tx, goalID string) error {
+	goal, err := kernel.Require(tx, kernel.Goals, goalID)
+	if err != nil {
+		return err
+	}
+	goal.GoalImageArtifactID = ""
+	return kernel.Put(tx, kernel.Goals, goal)
+}
+
+// takeOff takes a file off a transaction or an account.
+func (b *book) takeOff(tx *kernel.Tx, fileID string, from Target) error {
+	return b.onTarget(tx, from, func(t *domain.Transaction) {
+		t.Attachments = without(t.Attachments, func(a domain.AttachmentRef) bool { return a.ArtifactID == fileID })
+	}, func(a *domain.Account) {
+		a.DocRefs = without(a.DocRefs, func(ref domain.AccountDocRef) bool { return ref.ArtifactID == fileID })
+	})
+}
+
+// inUse is the refusal of a file that something uses. It names the first use that the member may see.
+func inUse(file domain.Artifact, shown []fileuse.Use) error {
 	name := file.Name
 	if strings.TrimSpace(name) == "" {
 		name = fileName(file)
 	}
 	switch {
-	case len(shown) > 0 && strings.TrimSpace(shown[0].Name) == "": // an import has no name
-		return refuse("", ProblemInUseUnnamed, name)
-	case len(shown) > 0:
-		return refuse("", ProblemInUse, name, shown[0].Name)
-	case hidden > 0:
+	case len(shown) == 0:
 		return refuse("", ProblemInUseHidden, name)
+	case strings.TrimSpace(shown[0].Name) == "": // an import has no name
+		return refuse("", ProblemInUseUnnamed, name)
 	}
-	return nil
+	return refuse("", ProblemInUse, name, shown[0].Name)
 }

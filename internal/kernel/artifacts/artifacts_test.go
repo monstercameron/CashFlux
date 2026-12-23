@@ -79,6 +79,16 @@ func household(t testing.TB, f *kerneltest.Fixture) {
 	}
 }
 
+// useElsewhere attaches files to Bob's payment, which the member who is signed in may not see.
+func useElsewhere(t testing.TB, f *kerneltest.Fixture, fileIDs ...string) {
+	t.Helper()
+	payment := domain.Transaction{ID: "pay-his", AccountID: "his", Date: day(time.March, 5), Payee: "Shop his", Amount: money.New(-1250, "USD")}
+	for _, id := range fileIDs {
+		payment.Attachments = append(payment.Attachments, domain.AttachmentRef{ArtifactID: id})
+	}
+	kerneltest.Seed(t, f, kernel.Transactions, payment)
+}
+
 func TestAddKeepsTheFileAsItIs(t *testing.T) {
 	f, files, api := start(t)
 	receipt := add(t, api, "a", "  March rent.PDF ", "application/pdf", pdfText)
@@ -445,6 +455,115 @@ func TestRemoveIsAllOrNothing(t *testing.T) {
 	}
 }
 
+func TestRemoveUsedTakesItsUsesAlong(t *testing.T) {
+	f, _, api := start(t)
+	household(t, f)
+	add(t, api, "a", "a.pdf", "", pdfText)
+	add(t, api, "other", "b.pdf", "", pdfText)
+	kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "g", Name: "Trip", GoalImageArtifactID: "a", TargetAmount: money.New(100, "USD"), CurrentAmount: money.New(0, "USD")})
+	ctx := t.Context()
+	for _, to := range []artifacts.Target{{Kind: artifacts.ForTransaction, RecordID: "pay-mine"}, {Kind: artifacts.ForAccount, RecordID: "ours"}} {
+		for _, id := range []string{"a", "other"} {
+			if _, err := api.Attach(ctx, id, to); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	before := file(t, api, "a")
+	if !before.CanRemoveUsed || before.CanRemove || len(before.Uses) != 3 {
+		t.Fatalf("got %+v", before)
+	}
+	var known []artifacts.Target
+	for _, use := range before.Uses {
+		known = append(known, use.Target)
+	}
+	if _, err := api.RemoveUsed(ctx, "a", known[1:]); !errors.Is(err, kernel.ErrConflict) {
+		t.Errorf("a use that nobody was shown: %v", err)
+	}
+	if !reflect.DeepEqual(file(t, api, "a"), before) {
+		t.Error("a refusal changed something")
+	}
+	receipt, err := api.RemoveUsed(ctx, "a", known)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.File(ctx, "a"); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("the file is still there: %v", err)
+	}
+	if left := file(t, api, "other"); len(left.Uses) != 2 {
+		t.Errorf("another file lost its uses: %+v", left.Uses)
+	}
+	if _, err := f.Undo(ctx, receipt); err != nil {
+		t.Fatal(err)
+	}
+	if back := file(t, api, "a"); back.State != artifacts.Here || !reflect.DeepEqual(back.Uses, before.Uses) {
+		t.Errorf("after undo: %+v", back)
+	}
+}
+
+func TestRemoveUsedIsRefused(t *testing.T) {
+	f, _, api := start(t)
+	household(t, f)
+	for _, id := range []string{"import", "hidden", "free"} {
+		add(t, api, id, id+".pdf", "", pdfText)
+	}
+	ctx := t.Context()
+	ours := artifacts.Target{Kind: artifacts.ForAccount, RecordID: "ours"}
+	for _, id := range []string{"import", "hidden"} {
+		if _, err := api.Attach(ctx, id, ours); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.Store.Write(t, "appkv", "cashflux:import:may", `{"id":"may","fileId":"import"}`)
+	useElsewhere(t, f, "hidden")
+	before := f.Store.Dump()
+	for id, code := range map[string]string{"import": artifacts.ProblemInUseUnnamed, "hidden": artifacts.ProblemInUseHidden} {
+		if file(t, api, id).CanRemoveUsed {
+			t.Errorf("%s: the page would offer it", id)
+		}
+		_, err := api.RemoveUsed(ctx, id, []artifacts.Target{ours})
+		wantProblem(t, err, code, id)
+	}
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Error("a refusal changed something")
+	}
+	if file(t, api, "free").CanRemoveUsed {
+		t.Error("a file without uses has nothing to be taken off")
+	}
+	if _, err := api.RemoveUsed(ctx, "free", nil); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestKindsAndUnused(t *testing.T) {
+	f, _, api := start(t)
+	household(t, f)
+	add(t, api, "p", "p.pdf", "", pdfText)
+	add(t, api, "q", "q.pdf", "", pdfText)
+	add(t, api, "i", "i.png", "image/png", pngText)
+	if _, err := api.Attach(t.Context(), "p", artifacts.Target{Kind: artifacts.ForAccount, RecordID: "ours"}); err != nil {
+		t.Fatal(err)
+	}
+	for kind, want := range map[artifacts.Kind][]string{artifacts.PDF: {"p", "q"}, artifacts.Picture: {"i"}, artifacts.Sheet: nil, "": {"i", "p", "q"}, "nonsense": {"i", "p", "q"}} {
+		got := page(t, api, artifacts.View{Kind: kind})
+		if ids := slices.Sorted(slices.Values(got.IDs)); !slices.Equal(ids, want) || got.Found != len(want) || got.Opening.Files != 3 {
+			t.Errorf("%q: got %v of %d", kind, ids, got.Opening.Files)
+		}
+	}
+	largest := []artifacts.KindSpace{{Kind: artifacts.PDF, Files: 2, Bytes: int64(2 * len(pdfText))}, {Kind: artifacts.Picture, Files: 1, Bytes: int64(len(pngText))}}
+	if got := page(t, api, artifacts.View{}).Space.Kinds; !slices.Equal(got, largest) {
+		t.Errorf("the largest kind first: got %+v", got)
+	}
+	unused := page(t, api, artifacts.View{Show: artifacts.ShowUnused})
+	if unused.Found != 2 || unused.Opening.Unused != 2 || unused.Opening.UnusedBytes != int64(len(pdfText)+len(pngText)) {
+		t.Errorf("got %+v", unused.Opening)
+	}
+	useElsewhere(t, f, "p", "i")
+	if got := page(t, api, artifacts.View{}); got.Opening.Unused != 1 {
+		t.Errorf("a use that is hidden does not count: %+v", got.Opening)
+	}
+}
+
 func TestRename(t *testing.T) {
 	f, _, api := start(t)
 	add(t, api, "a", "a.pdf", "", pdfText)
@@ -488,10 +607,11 @@ func TestViewersOnlyRead(t *testing.T) {
 			_, err := api.Restore(t.Context(), "a", artifacts.Upload{Name: "b.pdf", Data: []byte(pdfText)})
 			return err
 		},
-		"Rename": func() error { _, err := api.Rename(t.Context(), "a", "b", file(t, api, "a").Stamp); return err },
-		"Attach": func() error { _, err := api.Attach(t.Context(), "a", ours); return err },
-		"Detach": func() error { _, err := api.Detach(t.Context(), "a", ours); return err },
-		"Remove": func() error { _, err := api.Remove(t.Context(), []string{"a"}); return err },
+		"Rename":     func() error { _, err := api.Rename(t.Context(), "a", "b", file(t, api, "a").Stamp); return err },
+		"Attach":     func() error { _, err := api.Attach(t.Context(), "a", ours); return err },
+		"Detach":     func() error { _, err := api.Detach(t.Context(), "a", ours); return err },
+		"Remove":     func() error { _, err := api.Remove(t.Context(), []string{"a"}); return err },
+		"RemoveUsed": func() error { _, err := api.RemoveUsed(t.Context(), "a", nil); return err },
 	} {
 		if err := call(); !errors.Is(err, kernel.ErrForbidden) {
 			t.Errorf("%s: got %v", name, err)
