@@ -281,8 +281,8 @@ type Suggestion struct {
 	Why                  Why
 	Count                int
 	Text                 string
-	// Sure is set for a rule, and for three or more transactions of the payee that are all filed
-	// there.
+	// Sure is set for a rule of the household, and when somebody filed three or more transactions of
+	// the payee there and none is anywhere else.
 	Sure bool
 }
 

@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 	"github.com/monstercameron/CashFlux/internal/txnlinks"
+	"github.com/monstercameron/CashFlux/internal/txnprov"
 )
 
 // change runs a command on the books as they are now.
@@ -48,7 +49,13 @@ func (b *books) add(tx *kernel.Tx, draft Draft) error {
 	if err != nil {
 		return err
 	}
+	if err := b.required(tx.Context(), t); err != nil {
+		return err
+	}
 	t.Source = sourceOf(tx.Context())
+	if draft.CategoryID != "" && !byPerson(tx.Context()) {
+		t.Reviewed = false
+	}
 	t = t.MarkCleared(draft.Cleared, tx.Now())
 	if err := kernel.Create(tx, kernel.Transactions, t, func(t *domain.Transaction) { t.ClearedAt = time.Time{} }); err != nil {
 		return err
@@ -146,6 +153,8 @@ func (b *books) checkRest(problems *kernel.Problems, d Draft, prior domain.Trans
 		}
 		if code := b.wrongCategory(d.CategoryID, d.ComesIn, prior); code != "" {
 			problems.Add("category", code)
+		} else if prior.ID != "" && !prior.HasSplits() && !corrects(prior) && b.categoryInUse(d.CategoryID) == "" {
+			problems.Add("category", ProblemCategory)
 		}
 	}
 	if d.EventID != "" {
@@ -230,6 +239,7 @@ func (b *books) edited(tx *kernel.Tx, prior domain.Transaction, d Draft) domain.
 		next.Splits = txnlinks.ScaleSplits(prior.Splits, prior.Amount.Amount, next.Amount.Amount)
 	} else {
 		next.CategoryID = d.CategoryID
+		next.Reviewed = prior.Reviewed || byPerson(tx.Context()) && txnprov.ConfirmsCategory(prior, next)
 	}
 	return b.renamed(next, d.Payee)
 }

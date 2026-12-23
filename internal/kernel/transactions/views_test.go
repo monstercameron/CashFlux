@@ -212,13 +212,13 @@ func TestEveryCommand(t *testing.T) {
 	fun, yes := "fun", true
 	commands := []command{
 		{"add", func(a transactions.API, _ func(...string) []transactions.Ref) (kernel.Receipt, error) {
-			return a.Add(t.Context(), transactions.Draft{ID: "new", Amount: size(1), Payee: "x", AccountID: "checking", Day: day(1)})
+			return a.Add(t.Context(), transactions.Draft{ID: "new", Amount: size(1), Payee: "x", CategoryID: "fun", AccountID: "checking", Day: day(1)})
 		}},
 		{"line", func(a transactions.API, _ func(...string) []transactions.Ref) (kernel.Receipt, error) {
-			return a.AddLine(t.Context(), "new", "3 x", false)
+			return a.AddLine(t.Context(), "new", "3 whole foods", false)
 		}},
 		{"edit", func(a transactions.API, at func(...string) []transactions.Ref) (kernel.Receipt, error) {
-			return a.Edit(t.Context(), transactions.Edit{Draft: transactions.Draft{ID: "mystery", Amount: size(1), Payee: "x", AccountID: "checking", Day: day(1)}, Stamp: at("mystery")[0].Stamp})
+			return a.Edit(t.Context(), transactions.Edit{Draft: transactions.Draft{ID: "mystery", Amount: size(1), Payee: "x", CategoryID: "fun", AccountID: "checking", Day: day(1)}, Stamp: at("mystery")[0].Stamp})
 		}},
 		{"remove", func(a transactions.API, at func(...string) []transactions.Ref) (kernel.Receipt, error) {
 			return a.Remove(t.Context(), at("shoes", "out"))
@@ -227,7 +227,7 @@ func TestEveryCommand(t *testing.T) {
 			return a.Categorize(t.Context(), transactions.Categorized{Transactions: at("mystery", "split"), CategoryID: "fun", RuleID: "r"})
 		}},
 		{"accept", func(a transactions.API, at func(...string) []transactions.Ref) (kernel.Receipt, error) {
-			return a.Accept(t.Context(), at("mystery"))
+			return a.Accept(t.Context(), at("card-out"))
 		}},
 		{"snooze", func(a transactions.API, at func(...string) []transactions.Ref) (kernel.Receipt, error) {
 			return a.Snooze(t.Context(), at("mystery"))

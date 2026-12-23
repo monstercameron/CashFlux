@@ -13,17 +13,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/rules"
 )
 
-// sureAfter is how many transactions of a payee that are all filed in one category make it a sure
-// suggestion.
-const sureAfter = 3
-
-// filed is a payee together with the direction of the money, because money back is not filed like a
-// purchase.
-type filed struct {
-	shop string
-	flow Flow
-}
-
 // readFiler returns what applies the household's rules to a transaction.
 func readFiler(r kernel.Reader) (*ruleapply.Filer, error) {
 	household, err := kernelread.Rules(r)
@@ -60,8 +49,11 @@ func (b *books) suggest(t domain.Transaction) (*Suggestion, error) {
 	if rule != nil && rule.ID != "" {
 		return b.suggestion(rule.SetCategoryID, WhyRule, 0, ruleText(*rule), true), nil
 	}
-	if category, count, only := b.before(t); category != "" {
-		return b.suggestion(category, WhyBefore, count, "", only && count >= sureAfter), nil
+	if b.habits == nil {
+		b.habits = kernelread.NewHabits(b.all, b.categories, b.shop)
+	}
+	if habit, ok := b.habits.Of(t); ok {
+		return b.suggestion(habit.CategoryID, WhyBefore, habit.Count, "", habit.Sure), nil
 	}
 	if rule != nil && b.category[rule.SetCategoryID].Kind == kindFor(t) {
 		return b.suggestion(rule.SetCategoryID, WhyKnown, 0, "", false), nil
@@ -88,39 +80,6 @@ func ruleText(r rules.Rule) string {
 		}
 	}
 	return ""
-}
-
-// before returns the category in which most transactions of the payee are filed, how many, and
-// whether they are the only ones. A payee that goes to several categories evenly suggests none.
-func (b *books) before(t domain.Transaction) (categoryID string, count int, only bool) {
-	if b.history == nil {
-		b.history = make(map[filed]map[string]int)
-		for _, past := range b.all {
-			if _, known := b.category[past.CategoryID]; !known || past.IsTransfer() || past.HasSplits() {
-				continue
-			}
-			key := filed{b.shop(past), flowOf(past)}
-			if b.history[key] == nil {
-				b.history[key] = make(map[string]int)
-			}
-			b.history[key][past.CategoryID]++
-		}
-	}
-	key := filed{b.shop(t), flowOf(t)}
-	if key.shop == "" {
-		return "", 0, false
-	}
-	total := 0
-	for id, n := range b.history[key] {
-		total += n
-		if n > count {
-			categoryID, count = id, n
-		}
-	}
-	if 2*count <= total {
-		return "", 0, false
-	}
-	return categoryID, count, count == total
 }
 
 func kindFor(t domain.Transaction) domain.CategoryKind {
