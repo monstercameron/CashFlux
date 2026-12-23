@@ -35,6 +35,13 @@ func Address(set string) (string, error) {
 	return strings.TrimRight(u.String(), "/"), nil
 }
 
+// Near reports whether an address is on this device or in the household's own network, where it can be
+// reached without the internet.
+func Near(address string) bool {
+	u, err := url.Parse(address)
+	return err == nil && u.Hostname() != "" && isNear(u.Hostname())
+}
+
 // isNear reports whether a host is on this device or in the household's own network: a local name, a
 // name without a domain, or a private address.
 func isNear(host string) bool {

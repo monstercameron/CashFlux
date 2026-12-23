@@ -41,6 +41,11 @@ type Asker interface {
 var (
 	ErrOffline = errors.New("assistant: there is no connection")
 	ErrKey     = errors.New("assistant: the service did not accept the key")
+	// ErrNotSent is of a request that was not made, because AI was switched off or set up differently
+	// just before.
+	ErrNotSent = errors.New("assistant: AI is off or set up differently")
+	// ErrStopped is of a request that ended because AI was switched off or set up differently.
+	ErrStopped = errors.New("assistant: the request was stopped")
 )
 
 // Connection is the AI service as this device reaches it.

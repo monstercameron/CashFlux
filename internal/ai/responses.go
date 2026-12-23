@@ -22,6 +22,8 @@ type responsesRequest struct {
 	Model string                   `json:"model"`
 	Tools []responsesWebSearchTool `json:"tools"`
 	Input string                   `json:"input"`
+	// Store is false, so that the service does not keep the exchange. It would by default.
+	Store bool `json:"store"`
 }
 
 // BuildResponsesWebSearchRequest marshals a Responses API request that asks the

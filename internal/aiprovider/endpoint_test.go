@@ -35,6 +35,17 @@ func TestAddress(t *testing.T) {
 	}
 }
 
+func TestNear(t *testing.T) {
+	for address, want := range map[string]bool{
+		"http://localhost:11434/v1": true, "https://192.168.1.20/v1": true, "http://nas:11434": true, "https://mymac.local/v1": true, "http://[::1]:8080": true,
+		"https://api.openai.com/v1": false, "https://proxy.example/v1": false, "https://localhost.example/v1": false, "": false, "%zz": false,
+	} {
+		if Near(address) != want {
+			t.Errorf("Near(%q) = %v", address, !want)
+		}
+	}
+}
+
 func TestSameService(t *testing.T) {
 	for _, c := range []struct {
 		a, b string

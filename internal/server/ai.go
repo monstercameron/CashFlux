@@ -534,7 +534,7 @@ func (s *AIService) completeStreaming(ctx context.Context, up aiUpstream, onDelt
 		} else {
 			s.recordAIUpstreamSuccess()
 		}
-		return AICompletion{}, status.Error(openAICode(resp.StatusCode), ai.ErrorMessage(resp.StatusCode, data))
+		return AICompletion{}, status.Error(openAICode(resp.StatusCode), ai.ErrorMessage(s.baseURL, resp.StatusCode, data))
 	}
 	s.recordAIUpstreamSuccess()
 	// A reply that parsed to nothing was still billed upstream, so its tokens are

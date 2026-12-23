@@ -2,7 +2,11 @@
 
 package ai
 
-import "testing"
+import (
+	"sync"
+	"testing"
+	"time"
+)
 
 func setRoute(t *testing.T, r Route) {
 	t.Helper()
@@ -12,10 +16,10 @@ func setRoute(t *testing.T, r Route) {
 }
 
 func TestNothingIsSentBeforeTheRouteIsKnown(t *testing.T) {
-	if address, refusal := admit("sk-1", false); address != "" || refusal != refusedOff {
-		t.Fatalf("got %q, %q", address, refusal)
+	if address, why := admit("sk-1"); address != "" || why != notSent(refusedOff) {
+		t.Fatalf("got %q, %+v", address, why)
 	}
-	if admitServer() != refusedOff {
+	if admitServer() != notSent(refusedOff) {
 		t.Fatal("the server would be asked")
 	}
 }
@@ -34,26 +38,68 @@ func TestAdmit(t *testing.T) {
 	for name, c := range map[string]struct {
 		route         Route
 		key           string
-		pressed       bool
 		address, says string
 	}{
-		"own address":             {Route{Address: own, KeyFits: fits}, "sk-own", false, own, ""},
-		"without a key":           {Route{Address: own, KeyFits: fits}, "", false, own, ""},
-		"OpenAI when none is set": {Route{KeyFits: func(string, string) bool { return true }}, "sk-1", false, "https://api.openai.com/v1", ""},
-		"off":                     {Route{Off: true, Address: own, KeyFits: fits}, "sk-own", false, "", refusedOff},
-		"off, a person tests":     {Route{Off: true, Address: own, KeyFits: fits}, "sk-own", true, own, ""},
-		"an address that is not one never becomes OpenAI": {Route{Address: "my-server", KeyFits: fits}, "sk-own", false, "", refusedAddress},
-		"the key of another address":                      {Route{Address: "https://other.example/v1", KeyFits: fits}, "sk-own", false, "", refusedKey},
-		"the key of another address, a person tests":      {Route{Address: "https://other.example/v1", KeyFits: fits}, "sk-own", true, "", refusedKey},
-		"nobody knows about the key":                      {Route{Address: own}, "sk-own", false, "", refusedKey},
+		"own address":             {Route{Address: own, KeyFits: fits}, "sk-own", own, ""},
+		"without a key":           {Route{Address: own, KeyFits: fits}, "", own, ""},
+		"OpenAI when none is set": {Route{KeyFits: func(string, string) bool { return true }}, "sk-1", "https://api.openai.com/v1", ""},
+		"off":                     {Route{Off: true, Address: own, KeyFits: fits}, "sk-own", "", refusedOff},
+		"an address that is not one never becomes OpenAI": {Route{Address: "my-server", KeyFits: fits}, "sk-own", "", refusedAddress},
+		"the key of another address":                      {Route{Address: "https://other.example/v1", KeyFits: fits}, "sk-own", "", refusedKey},
+		"nobody knows about the key":                      {Route{Address: own}, "sk-own", "", refusedKey},
 	} {
 		t.Run(name, func(t *testing.T) {
 			setRoute(t, c.route)
-			if address, says := admit(c.key, c.pressed); address != c.address || says != c.says {
-				t.Fatalf("got %q, %q, want %q, %q", address, says, c.address, c.says)
+			if address, says := admit(c.key); address != c.address || says.Message != c.says || says.refused() != (c.says != "") {
+				t.Fatalf("got %q, %+v, want %q, %q", address, says, c.address, c.says)
 			}
-			if off := admitServer() != ""; off != c.route.Off {
+			if off := admitServer().refused(); off != c.route.Off {
 				t.Fatalf("the server is refused: %v", off)
+			}
+		})
+	}
+}
+
+// A request ends with the settings that allowed it, whatever was changed.
+func TestARequestEndsWithItsSettings(t *testing.T) {
+	const own = "http://localhost:11434/v1"
+	every := lookEvery
+	lookEvery = time.Millisecond
+	t.Cleanup(func() { lookEvery = every })
+	allowed := Route{Address: own, KeyFits: func(key, _ string) bool { return key == "sk-own" }}
+	for name, changed := range map[string]Route{
+		"AI off":          {Off: true, Address: own, KeyFits: allowed.KeyFits},
+		"another address": {Address: "https://other.example/v1", KeyFits: allowed.KeyFits},
+		"no key any more": {Address: own, KeyFits: func(string, string) bool { return false }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var mu sync.Mutex
+			now := allowed
+			SetRoute(func() Route { mu.Lock(); defer mu.Unlock(); return now })
+			t.Cleanup(func() { SetRoute(func() Route { return Route{Off: true} }) })
+			p, why := enter("sk-own")
+			if why.refused() || p.address != own || !p.holds() {
+				t.Fatalf("%+v, %+v", p, why)
+			}
+			ended := make(chan struct{}, 2)
+			leave := p.watch(func() { ended <- struct{}{} })
+			defer leave()
+			left := p.watch(func() { t.Error("a request that is over was ended") })
+			left()
+			server, why := enterServer()
+			if why.refused() {
+				t.Fatal(why)
+			}
+			mu.Lock()
+			now = changed
+			mu.Unlock()
+			select {
+			case <-ended:
+			case <-time.After(5 * time.Second):
+				t.Fatal("it was not ended")
+			}
+			if p.holds() || server.holds() == changed.Off {
+				t.Errorf("may go on: %v, %v", p.holds(), server.holds())
 			}
 		})
 	}

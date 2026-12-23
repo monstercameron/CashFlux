@@ -245,7 +245,7 @@ func (s service) request(ctx context.Context, c Connection, p prepared, messageI
 		words = func(string) {}
 	}
 	reply, failed := s.outside.Asker.Ask(ctx, p.request, words)
-	stopped := failed != nil && ctx.Err() != nil
+	stopped := failed != nil && (ctx.Err() != nil || errors.Is(failed, ErrStopped))
 	var out Message
 	_, err := s.do(context.WithoutCancel(ctx), "receive", kernel.EditOwn, func(tx *kernel.Tx) error {
 		conversation, at, err := find(tx, messageID)
@@ -298,7 +298,7 @@ func (s service) costs(c Connection, p prepared, reply Reply, failed error, requ
 		}
 		request.Cost, err = tokensCost(*c.Price, reply.In, reply.Out)
 		return tokens, err
-	case errors.Is(failed, ErrOffline) || errors.Is(failed, ErrKey):
+	case errors.Is(failed, ErrOffline) || errors.Is(failed, ErrKey) || errors.Is(failed, ErrNotSent):
 		return 0, nil
 	}
 	request.Cost = p.atMost
@@ -317,6 +317,9 @@ func (s service) receive(tx *kernel.Tx, b *books, p prepared, conversationID str
 		return nil
 	case errors.Is(failed, ErrKey):
 		fail(ProblemKey)
+		return nil
+	case errors.Is(failed, ErrNotSent):
+		fail(ProblemSetup)
 		return nil
 	case failed != nil:
 		fail(ProblemAnswer)

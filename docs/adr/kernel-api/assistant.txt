@@ -663,4 +663,6 @@ type UseKind string
 type Verdict string
 type View struct{ Words string }
 var ErrKey
+var ErrNotSent
 var ErrOffline
+var ErrStopped

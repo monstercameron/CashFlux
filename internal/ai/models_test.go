@@ -65,7 +65,7 @@ func TestChatModelIDsBadBody(t *testing.T) {
 }
 
 func TestErrorMessageExplainsNonChatModelRejection(t *testing.T) {
-	got := ErrorMessage(400, []byte(`{"error":{"message":"This model is not supported in the chat completions endpoint"}}`))
+	got := ErrorMessage("", 400, []byte(`{"error":{"message":"This model is not supported in the chat completions endpoint"}}`))
 	want := "This model can't be used for chat. Choose a chat-capable model in Settings."
 	if got != want {
 		t.Fatalf("ErrorMessage = %q, want %q", got, want)

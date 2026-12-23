@@ -913,7 +913,7 @@ func (c *documentsController) usePdfCard() {
 		keyChecking.Set(true)
 		keyErr.Set("")
 		uistate.AIKeyEntered(trimmed)
-		ai.TestKey(trimmed, func(_ []string) {
+		ai.FetchModels(trimmed, func(_ []string) {
 			keyChecking.Set(false)
 			if keyRemember.Get() && c.app != nil {
 				s := c.app.Settings()

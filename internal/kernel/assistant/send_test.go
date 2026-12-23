@@ -5,6 +5,7 @@ package assistant
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -231,12 +232,14 @@ func TestRequestsThatEndOtherwise(t *testing.T) {
 		code   string
 		booked bool
 	}{
-		"offline":     {err: ErrOffline, state: Failed, code: ProblemOffline},
-		"key":         {err: ErrKey, state: Failed, code: ProblemKey},
-		"broken":      {reply: Reply{Text: "You"}, err: broken, state: Failed, code: ProblemAnswer, booked: true},
-		"empty":       {reply: Reply{Text: " "}, state: Failed, code: ProblemAnswer, booked: true},
-		"nonsense":    {reply: Reply{Calls: []Call{call("add_task", `{`), call("rm", `{}`)}}, state: Failed, code: ProblemAnswer, booked: true},
-		"not counted": {reply: Reply{Text: "You"}, state: Done, booked: true},
+		"offline":      {err: ErrOffline, state: Failed, code: ProblemOffline},
+		"key":          {err: ErrKey, state: Failed, code: ProblemKey},
+		"not sent":     {err: ErrNotSent, state: Failed, code: ProblemSetup},
+		"broken":       {reply: Reply{Text: "You"}, err: broken, state: Failed, code: ProblemAnswer, booked: true},
+		"empty":        {reply: Reply{Text: " "}, state: Failed, code: ProblemAnswer, booked: true},
+		"nonsense":     {reply: Reply{Calls: []Call{call("add_task", `{`), call("rm", `{}`)}}, state: Failed, code: ProblemAnswer, booked: true},
+		"not counted":  {reply: Reply{Text: "You"}, state: Done, booked: true},
+		"switched off": {reply: Reply{Text: "You"}, err: fmt.Errorf("sending: %w", ErrStopped), state: Stopped, booked: true},
 	} {
 		h := household(t)
 		h.put(t, "c", "q", unknownQuestion)

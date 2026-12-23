@@ -20,8 +20,9 @@ import (
 // FetchProxyModels lists the models allowed by the authenticated server. The
 // browser never contacts the provider or reads a provider key on this route.
 func FetchProxyModels(endpoint, token string, onResult func([]string), onError func(string)) func() {
-	if refusal := admitServer(); refusal != "" {
-		onError(refusal)
+	allowed, why := enterServer()
+	if why.refused() {
+		onError(why.Message)
 		return noopCancel
 	}
 	endpoint = strings.TrimRight(strings.TrimSpace(endpoint), "/")
@@ -32,7 +33,15 @@ func FetchProxyModels(endpoint, token string, onResult func([]string), onError f
 	}
 	ctx, cancelContext := context.WithTimeout(context.Background(), 10*time.Second)
 	cancelled := false
+	leave := allowed.watch(func() {
+		if !cancelled {
+			cancelled = true
+			cancelContext()
+			onError(changed.Message)
+		}
+	})
 	go func() {
+		defer leave()
 		defer cancelContext()
 		client := rpcworker.Default()
 		if client == nil {
@@ -82,6 +91,11 @@ func SendProxyChatTools(endpoint, token, model string, messages []Message, tempe
 // arrives: onDelta receives each fragment the server forwards. onDelta may be nil
 // for a caller that only wants the finished answer.
 func SendProxyChatToolsStreaming(endpoint, token, model string, messages []Message, temperature float64, reasoningEffort string, tools []Tool, onDelta func(string), onResult func(Message, Usage), onError func(string)) func() {
+	return SendProxyAnswerStreaming(endpoint, token, model, messages, temperature, reasoningEffort, tools, onDelta, onResult, told(onError))
+}
+
+// SendProxyAnswerStreaming is SendProxyChatToolsStreaming that says why it failed.
+func SendProxyAnswerStreaming(endpoint, token, model string, messages []Message, temperature float64, reasoningEffort string, tools []Tool, onDelta func(string), onResult func(Message, Usage), onError func(Failure)) func() {
 	return invokeProxyCompletionStreamDelta(endpoint, token, backendrpc.MethodAIChatStream, backendrpc.ChatRequest{
 		Model:           model,
 		Messages:        rpcMessages(messages),
@@ -104,7 +118,7 @@ func SendProxyStructuredVisionChat(endpoint, token, model, systemPrompt, userTex
 		Temperature:  temperature,
 		SchemaName:   strings.TrimSpace(schemaName),
 		Schema:       schema,
-	}, toText, onError)
+	}, toText, told(onError))
 }
 
 func rpcMessages(messages []Message) []backendrpc.Message {
@@ -180,19 +194,20 @@ func rpcUsage(usage backendrpc.Usage) Usage {
 	}
 }
 
-func invokeProxyCompletionStream(endpoint, token, method string, req any, onResult func(Message, Usage), onError func(string)) func() {
+func invokeProxyCompletionStream(endpoint, token, method string, req any, onResult func(Message, Usage), onError func(Failure)) func() {
 	return invokeProxyCompletionStreamDelta(endpoint, token, method, req, nil, onResult, onError)
 }
 
-func invokeProxyCompletionStreamDelta(endpoint, token, method string, req any, onDelta func(string), onResult func(Message, Usage), onError func(string)) func() {
-	if refusal := admitServer(); refusal != "" {
-		onError(refusal)
+func invokeProxyCompletionStreamDelta(endpoint, token, method string, req any, onDelta func(string), onResult func(Message, Usage), onError func(Failure)) func() {
+	allowed, why := enterServer()
+	if why.refused() {
+		onError(why)
 		return noopCancel
 	}
 	endpoint = strings.TrimRight(strings.TrimSpace(endpoint), "/")
 	token = strings.TrimSpace(token)
 	if endpoint == "" || token == "" {
-		onError("Backend URL and token are required.")
+		onError(notSent("Backend URL and token are required."))
 		return noopCancel
 	}
 	cancelled := false
@@ -204,7 +219,14 @@ func invokeProxyCompletionStreamDelta(endpoint, token, method string, req any, o
 		cancelled = true
 		cancelContext()
 	}
+	leave := allowed.watch(func() {
+		if !cancelled {
+			cancel()
+			onError(changed)
+		}
+	})
 	go func() {
+		defer leave()
 		defer cancelContext()
 		client := rpcworker.Default()
 		if client == nil {
@@ -212,7 +234,7 @@ func invokeProxyCompletionStreamDelta(endpoint, token, method string, req any, o
 			client, err = rpcworker.StartDefault()
 			if err != nil {
 				if !cancelled {
-					onError("Couldn't start the backend service worker.")
+					onError(Failure{CauseNotReached, "Couldn't start the backend service worker."})
 				}
 				return
 			}
@@ -221,9 +243,9 @@ func invokeProxyCompletionStreamDelta(endpoint, token, method string, req any, o
 		if err != nil {
 			if !cancelled {
 				if errors.Is(err, context.DeadlineExceeded) {
-					onError("The AI request took too long. Please try again.")
+					onError(Failure{Message: "The AI request took too long. Please try again."})
 				} else {
-					onError("Couldn't reach the backend server.")
+					onError(Failure{CauseNotReached, "Couldn't reach the backend server."})
 				}
 			}
 			return
@@ -257,7 +279,7 @@ func invokeProxyCompletionStreamDelta(endpoint, token, method string, req any, o
 			}
 			if err != nil {
 				if errors.Is(err, context.DeadlineExceeded) {
-					onError("The AI request took too long. Please try again.")
+					onError(Failure{Message: "The AI request took too long. Please try again."})
 				} else {
 					reportProxyError(err, onError)
 				}
@@ -287,7 +309,7 @@ func invokeProxyCompletionStreamDelta(endpoint, token, method string, req any, o
 					// The server refuses empty completions, so reaching here means a
 					// stream ended without ever carrying an answer. Say why rather than
 					// handing the screen a blank bubble.
-					onError(EmptyReplyMessage(finish))
+					onError(Failure{Message: EmptyReplyMessage(finish)})
 					return
 				}
 				finished()
@@ -298,11 +320,11 @@ func invokeProxyCompletionStreamDelta(endpoint, token, method string, req any, o
 	return cancel
 }
 
-func reportProxyError(err error, onError func(string)) {
+func reportProxyError(err error, onError func(Failure)) {
 	var rpcErr *rpcprotocol.Error
 	if errors.As(err, &rpcErr) && strings.TrimSpace(rpcErr.Message) != "" {
-		onError(rpcErr.Message)
+		onError(Failure{Message: rpcErr.Message})
 		return
 	}
-	onError(err.Error())
+	onError(unread(err))
 }
