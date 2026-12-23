@@ -312,7 +312,7 @@ func (o WaysOpts) head(ctx context.Context) h.Node {
 // slimYears are the labels with room for letters twice as large. Each stands in the middle of its place,
 // so one at the edge has to go as well.
 func slimYears(all []dayLabel) []dayLabel {
-	const letter = 0.025 // half of a large one, as a share of the drawing on a phone
+	const letter = 0.04 // half of a large one, as a share of the drawing on a phone of 360 pixels
 	return thinnedFor(slices.DeleteFunc(slices.Clone(all), func(d dayLabel) bool {
 		half := letter * float64(len(d.text))
 		return d.at < half || d.at > 1-half
@@ -323,7 +323,7 @@ func slimYears(all []dayLabel) []dayLabel {
 func (o WaysOpts) years() h.Node {
 	labels := func(t *rx.Track) []dayLabel {
 		line := o.line(t)
-		return slices.DeleteFunc(thinned(calendar(line.first, line.last, line.place)), func(d dayLabel) bool { return d.at < 0.04 || d.at > 0.96 })
+		return slices.DeleteFunc(thinned(calendar(line.first, line.last, line.place)), func(d dayLabel) bool { return d.at < 0.06 || d.at > 0.94 })
 	}
 	return h.Div(wayHead.Sheet(), wayYearRow.Sheet(), h.Aria("hidden", "true"), h.Div(wayYears.Sheet(), h.ForSlice(labels, func(d dayLabel) string { return d.text + percent(d.at) }, func(a, b dayLabel) bool { return a == b },
 		func(_ context.Context, item rx.Read[dayLabel], _ rx.Read[int]) h.Node {
