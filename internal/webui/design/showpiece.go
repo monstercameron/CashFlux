@@ -99,6 +99,9 @@ func Showpiece(ctx context.Context, o ShowpieceOpts) h.Node {
 	if s.pointed == nil {
 		s.pointed = rx.New("")
 	}
+	if o.Choose != nil && !o.Picture.bare {
+		s.linked = o.leads
+	}
 	if s.parts == nil {
 		s.parts = rx.Const([]PicturePart(nil))
 	}
@@ -145,10 +148,15 @@ func (o ShowpieceOpts) chooser() func(id string) {
 		return nil
 	}
 	return func(id string) {
-		if id != "" && (o.CanChoose == nil || o.CanChoose(id)) {
+		if o.leads(id) {
 			o.Choose(id)
 		}
 	}
+}
+
+// leads says whether a part can be opened.
+func (o ShowpieceOpts) leads(id string) bool {
+	return id != "" && (o.CanChoose == nil || o.CanChoose(id))
 }
 
 func (o ShowpieceOpts) drawing(ctx context.Context, s *stage) h.Node {
@@ -169,7 +177,7 @@ func (o ShowpieceOpts) under(ctx context.Context, s *stage) h.Node {
 	if o.Choose != nil && !o.Picture.bare {
 		items = append(items, h.If(func(t *rx.Track) bool {
 			now, _ := s.active(t)
-			return now.ID != "" && (o.CanChoose == nil || o.CanChoose(now.ID))
+			return o.leads(now.ID)
 		}, func(ctx context.Context) h.Node {
 			return h.Div(textLinks(rx.Const([]widgets.Action{{ID: "open-" + o.ID, Label: o.ChooseLabel, OnClick: func() {
 				now, _ := s.active(rx.Untracked())

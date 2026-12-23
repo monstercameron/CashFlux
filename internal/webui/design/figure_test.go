@@ -6,6 +6,7 @@ package design_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -82,6 +83,34 @@ func TestAFingerOnlyPoints(t *testing.T) {
 		s.Flush()
 		if opened != i {
 			t.Errorf("after a click with %s it opened %d records", kind, opened)
+		}
+	}
+}
+
+// The way to the link under a picture takes the focus from the picture, by a tap and with Tab. The link
+// opens what was pointed at, also where the part at rest cannot be opened or is another one.
+func TestTheLinkOpensWhatWasPointedAt(t *testing.T) {
+	const first, second, rest = "20261222", "20261223", "20261225"
+	for name, leads := range map[string][]string{"the part at rest leads nowhere": {first}, "the part at rest leads somewhere": {first, rest}} {
+		var opened []string
+		s := showpiece(t, design.ShowpieceOpts{
+			Picture: cash(design.LineOpts{}), Choose: func(id string) { opened = append(opened, id) }, ChooseLabel: kit.Lit("Open the day"),
+			CanChoose: func(id string) bool { return slices.Contains(leads, id) },
+		})
+		slider := s.Find("slider", "Rent takes most of it")
+		slider.KeyDown("Home")
+		slider.DispatchEventData("blur", testkit.EventData{})
+		s.Flush()
+		s.Press("button", "Open the day")
+		if !slices.Equal(opened, []string{first}) {
+			t.Errorf("%s: opened %v", name, opened)
+		}
+		// Nothing holds on to a part that cannot be opened.
+		slider.KeyDown("ArrowRight")
+		slider.DispatchEventData("blur", testkit.EventData{})
+		s.Flush()
+		if text, _ := slider.Attr("aria-valuetext"); !strings.HasPrefix(text, "Fri, Dec 25") {
+			t.Errorf("%s: after %s it says %q", name, second, text)
 		}
 	}
 }

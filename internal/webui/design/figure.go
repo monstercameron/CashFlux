@@ -125,7 +125,9 @@ type stage struct {
 	pointed *rx.Signal[string]
 	label   rx.Getter[string]
 	choose  func(id string) // nil when the parts lead nowhere
-	stretch *stretching     // nil when no stretch can be chosen
+	// linked says whether the link under the drawing opens a part. Nil: there is no such link.
+	linked  func(id string) bool
+	stretch *stretching // nil when no stretch can be chosen
 	// finger is true when a finger touched the drawing last. A click does not say what it came from
 	// (monstercameron/GoWebFrameWerks#239).
 	finger bool
@@ -163,19 +165,6 @@ func (s *stage) reader() h.Node {
 // readerBy is reader for a drawing that is not read from left to right. find says which part lies
 // under the pointer, on a surface of this size.
 func (s *stage) readerBy(find func(h.Event, h.Rect) string) h.Node {
-	step := func(by int) {
-		parts := s.parts(rx.Untracked())
-		if len(parts) == 0 {
-			return
-		}
-		now, _ := s.active(rx.Untracked())
-		i := slices.IndexFunc(parts, func(p PicturePart) bool { return p.ID == now.ID })
-		if i < 0 {
-			i = len(parts) - 1
-		}
-		s.pointed.Set(parts[min(max(i+by, 0), len(parts)-1)].ID)
-	}
-	keys := map[string]int{"ArrowRight": 1, "ArrowUp": 1, "ArrowLeft": -1, "ArrowDown": -1, "PageUp": 7, "PageDown": -7, "Home": -math.MaxInt32, "End": math.MaxInt32}
 	surface := &h.ElRef{}
 	point := func(e h.Event) {
 		if r := surface.BoundingRect(); r.Width > 0 && len(s.parts(rx.Untracked())) > 0 {
@@ -214,31 +203,50 @@ func (s *stage) readerBy(find func(h.Event, h.Rect) string) h.Node {
 				s.pointed.Set("")
 			}
 		}),
-		h.OnBlur(func(h.Event) { s.pointed.Set("") }),
-		h.OnKeyDown(func(e h.Event) {
-			if e.Key() == "Escape" && s.stretch != nil && s.stretch.clear() {
-				e.PreventDefault()
-				return
-			}
-			if e.Key() == "Escape" && s.pointed.Peek() != "" {
+		h.OnBlur(func(h.Event) {
+			// The focus may be on its way to the link that opens the part, by a tap or with Tab.
+			if s.linked == nil || !s.linked(s.pointed.Peek()) {
 				s.pointed.Set("")
-				e.PreventDefault()
-				return
 			}
-			if now, _ := s.active(rx.Untracked()); s.choose != nil && e.Key() == "Enter" {
-				s.choose(now.ID)
-				e.PreventDefault()
-				return
-			}
-			if by, known := keys[e.Key()]; known && !e.CtrlKey() && !e.MetaKey() && !e.AltKey() {
-				if s.stretch != nil {
-					s.stretch.walk(e.ShiftKey(), func() { step(by) })
-				} else {
-					step(by)
-				}
-				e.PreventDefault()
-			}
-		}))
+		}),
+		h.OnKeyDown(s.steer))
+}
+
+// strides are the keys that go through a picture, and by how many parts.
+var strides = map[string]int{"ArrowRight": 1, "ArrowUp": 1, "ArrowLeft": -1, "ArrowDown": -1, "PageUp": 7, "PageDown": -7, "Home": -math.MaxInt32, "End": math.MaxInt32}
+
+// steer is what the keys do in a picture.
+func (s *stage) steer(e h.Event) {
+	by, known := strides[e.Key()]
+	switch {
+	case e.Key() == "Escape" && s.stretch != nil && s.stretch.clear():
+	case e.Key() == "Escape" && s.pointed.Peek() != "":
+		s.pointed.Set("")
+	case e.Key() == "Enter" && s.choose != nil:
+		now, _ := s.active(rx.Untracked())
+		s.choose(now.ID)
+	case !known || e.CtrlKey() || e.MetaKey() || e.AltKey():
+		return
+	case s.stretch != nil:
+		s.stretch.walk(e.ShiftKey(), func() { s.step(by) })
+	default:
+		s.step(by)
+	}
+	e.PreventDefault()
+}
+
+// step points at the part that is so many parts away from the one read out.
+func (s *stage) step(by int) {
+	parts := s.parts(rx.Untracked())
+	if len(parts) == 0 {
+		return
+	}
+	now, _ := s.active(rx.Untracked())
+	i := slices.IndexFunc(parts, func(p PicturePart) bool { return p.ID == now.ID })
+	if i < 0 {
+		i = len(parts) - 1
+	}
+	s.pointed.Set(parts[min(max(i+by, 0), len(parts)-1)].ID)
 }
 
 func nearestPart(parts []PicturePart, at float64) string {
