@@ -70,7 +70,11 @@ func cash(b saving.Book, days int, canEdit bool) (Cash, error) {
 		out.WithEveryday = &left
 	}
 	out.Moves = moves(f.Events, b)
-	out.Largest, out.Grouped = largest(out.Moves)
+	var rest []CashMove
+	out.Largest, out.Grouped, rest = largest(out.Moves)
+	if out.Others, err = others(rest); err != nil {
+		return out, err
+	}
 	if err := out.trouble(b.Trouble(f)); err != nil {
 		return out, err
 	}
@@ -125,8 +129,9 @@ func moves(events []dues.Due, b saving.Book) []CashMove {
 	return out
 }
 
-// largest returns the largest amounts, one by one and with the same amounts of an item together.
-func largest(all []CashMove) ([]CashMove, []CashGroup) {
+// largest returns the largest amounts, one by one and with the same amounts of an item together, and what
+// is in none of these groups.
+func largest(all []CashMove) (top []CashMove, groups []CashGroup, rest []CashMove) {
 	size := func(m CashMove) uint64 {
 		if m.Amount.IsNegative() {
 			return uint64(-(m.Amount.Amount + 1)) + 1 // #nosec G115 -- works for the lowest amount as well
@@ -135,7 +140,6 @@ func largest(all []CashMove) ([]CashMove, []CashGroup) {
 	}
 	out := slices.Clone(all)
 	slices.SortStableFunc(out, func(x, y CashMove) int { return cmp.Compare(size(y), size(x)) })
-	var groups []CashGroup
 	for _, m := range out {
 		at := slices.IndexFunc(groups, func(g CashGroup) bool {
 			return m.ItemID != "" && g.ItemID == m.ItemID && g.Amount == m.Amount
@@ -145,9 +149,29 @@ func largest(all []CashMove) ([]CashMove, []CashGroup) {
 		} else if len(groups) < mostMoves {
 			groups = append(groups, CashGroup{ItemID: m.ItemID, TransactionID: m.TransactionID, Name: m.Name, Amount: m.Amount,
 				Days: []time.Time{m.Day}, Overdue: m.Overdue})
+		} else {
+			rest = append(rest, m)
 		}
 	}
-	return out[:min(len(out), mostMoves)], groups
+	return out[:min(len(out), mostMoves)], groups, rest
+}
+
+// others adds up what comes in and what goes out, each on its own.
+func others(rest []CashMove) (out CashOthers, err error) {
+	for _, m := range rest {
+		sum := &out.Out
+		if m.Amount.IsPositive() {
+			sum = &out.In
+		}
+		if *sum == nil {
+			*sum = &CashSum{Amount: money.Zero(m.Amount.Currency)}
+		}
+		(*sum).Count++
+		if (*sum).Amount, err = (*sum).Amount.Add(m.Amount); err != nil {
+			return CashOthers{}, err
+		}
+	}
+	return out, nil
 }
 
 // payday says what there is on the evening before the next income, and what can be spent until then.

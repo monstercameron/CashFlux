@@ -156,6 +156,8 @@ Largest[]CashMove
 // Grouped are the up to five largest again, with all payments of one item that have the same amount as
 // one of the five, so that a paycheck that comes four times leaves room for the others.
 Grouped[]CashGroup
+// Others are the Moves that are not in Grouped. Grouped and Others add up to In and Out.
+OthersCashOthers
 // Payday is the next day that income is expected on, and what there is at the end of the day before.
 // Nil without one in reach. Daily is there exactly when Payday is.
 Payday*DayAmount
@@ -193,7 +195,15 @@ Daytime.Time
 Overduebool
 Amountmoney.Money
 }
+type CashOthers struct {
+// In and Out are nil when no payment of that kind is left over.
+In, Out *CashSum
+}
 type CashState string
+type CashSum struct {
+Countint
+Amountmoney.Money
+}
 type Compared struct {
 WayWay
 Bymoney.Money

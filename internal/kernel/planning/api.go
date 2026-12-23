@@ -127,6 +127,8 @@ type Cash struct {
 	// Grouped are the up to five largest again, with all payments of one item that have the same amount as
 	// one of the five, so that a paycheck that comes four times leaves room for the others.
 	Grouped []CashGroup
+	// Others are the Moves that are not in Grouped. Grouped and Others add up to In and Out.
+	Others CashOthers
 	// Payday is the next day that income is expected on, and what there is at the end of the day before.
 	// Nil without one in reach. Daily is there exactly when Payday is.
 	Payday *DayAmount
@@ -182,6 +184,18 @@ type CashGroup struct {
 	Days   []time.Time
 	// Overdue means that the first of Days is before today.
 	Overdue bool
+}
+
+// CashOthers are the payments besides the largest. What comes in and what goes out are never taken together.
+type CashOthers struct {
+	// In and Out are nil when no payment of that kind is left over.
+	In, Out *CashSum
+}
+
+// CashSum is how many payments there are and what they add up to, with the sign of CashMove.Amount.
+type CashSum struct {
+	Count  int
+	Amount money.Money
 }
 
 // PurchaseTry is what somebody thinks of buying.
