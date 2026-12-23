@@ -10,14 +10,14 @@ Every week: tick, add, move to another day. A few times a year: checklists, save
 
 ## 2. The answer
 
-From `Page.Standing`, `Page.Counts` and `Page.Next` (section 9). The member in the head rules it, the filters do not. Counts are `design.Figure`: tone `Bad` when late, otherwise `Plain`. Titles are `design.Word`, because a figure never breaks onto a second line and a title often has to. "Late" is the word Home uses.
+From `Page.Standing`, `Page.Counts` and `Page.Next` (section 9). The member in the head rules it, the filters do not. Counts are `design.Figure`: tone `Bad` when late, otherwise `Plain`. The first sentence of each state is the answer, the others are a note under it. Titles stand in the note, because one can be longer than an answer may be. "Late" is the word Home uses.
 
 | State | Sentence |
 | --- | --- |
-| `Behind`, several / one | **2** to-dos are late. / **Cancel the gym trial** is late. It was due Dec 18. |
+| `Behind`, several / one | **2** to-dos are late. The oldest is Cancel the gym trial, due Dec 18. / **1** to-do is late. Cancel the gym trial was due Dec 18. |
 | … and some due today | … **1** more is due today. |
-| `Busy`, several / one | **3** to-dos are due today. Nothing is late. / **Pay the water bill** is due today. Nothing is late. |
-| `OnTrack`, `Next` has a day | Nothing is due today. Next is **Pay the water bill**, due Friday. |
+| `Busy`, several / one | **3** to-dos are due today. Nothing is late. / **1** to-do is due today. Nothing is late. |
+| `OnTrack`, `Next` has a day | Nothing is due today. Next is Pay the water bill, due Friday. |
 | `OnTrack`, no days at all | **7** to-dos are open. None of them has a day. |
 | `AllDone` | Everything on the list is done. |
 | `Empty` | No answer; the empty view speaks. |
@@ -68,7 +68,7 @@ WIDE, from 56.25 rem
 └─────────┴──────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**48 to 56.25 rem**: one column, with the search field on the page and drawers from the right. **From 56.25 rem**: suggestions stand open beside the list (tracks 2:1; one column when there are none), the board shows three lanes, the calendar has the chosen day beside it.
+**48 to 56.25 rem**: one column, with the search field on the page and drawers from the right. **From 56.25 rem**: suggestions stand open beside the list (`design.Beside`; one column when there are none), the board shows three lanes, the calendar has the list of its month beside it.
 
 ## 4. Parts
 
@@ -78,18 +78,18 @@ WIDE, from 56.25 rem
 | Add | `design.QuickAdd`, above `design.Load`, with `CanEdit` | `Read` | `Add` |
 | View | `kit.Segmented`: List, Board, Calendar | | `?view` |
 | Search, filter | `design.Filters`: Arrange by (Day, Priority, My order; list only), Priority, About (Accounts, Budgets, Goals, Payments, Nothing); saved views | `View`, `Matching`, `SavedViews`, `ActiveView`, `About` | `SaveView`, `RemoveView` |
-| List | `design.Rows` with `Groups` and `Selection`; an empty group is left out. Any group folds (`OnFold`) until the page is left | `Sections` | below |
+| List | `design.Rows` with `Groups` and `Selection`; an empty group is left out. A group shows ten rows, and a button says how many more there are. Any group folds (`OnFold`) until the page is left | `Sections` | below |
 | Tick | `Row.Tick` "Mark {title} as done", in Done "Reopen {title}". Through `Command.Queue`, so that quick ticks all count | `Row.Done` | `Complete`, `Reopen` |
 | Title | `Row.Href` `?open=<id>` | `Row.Wording` | |
-| Facts, in this order | `Row.Facts`: day, Important (`Watch`), step of, about, for, repeats, steps, closes by itself, with a note. "Was due" is `Bad`. No day in the group Today; "Due today" in other arrangements | `Due`, `DueStatus`, `Priority`, `Parent`, `Link`, `Assignee`, `Repeat`, `Steps`, `StepsDone`, `ClosesItself`, `Notes` | |
+| Facts, in this order | `Row.Facts`: day, Important (`Watch`), step of, about, for, repeats, steps, closes by itself, with a note. "Was due" is `Bad`. No day in the group Today; "Due today" in other arrangements. Under a heading with the day, a late one only says Late | `Due`, `DueStatus`, `Priority`, `Parent`, `Link`, `Assignee`, `Repeat`, `Steps`, `StepsDone`, `ClosesItself`, `Notes` | |
 | Row menu ⋯ | `Row.Menu`: heading Move to: Today, Tomorrow, In a week, In a month, No day. Then Edit, Go to {name} (when linked and not `Missing`), Delete. Arranged by priority and on the board, heading Priority with Important, Normal, Low (`Radio`) replaces Move to; in my order and among steps, Move to top, Move up, Move down do. A done row: Edit, Delete | | `Reschedule`, `Prioritize`, `Move(id, id of the first, previous or next row)`, `Remove` |
 | Late heading | `Group.Action` "Move all to today", from two rows on | ids of the group | `Reschedule(Today, …)` |
-| Done | starts `Folded`; opening sets `?done=1`; `Group.More` "Show 20 more" raises it | `Section.Count`, `Rows` | |
+| Done | starts `Folded`; opening sets `?done=1`. It is shortened like the other groups | `Section.Count`, `Rows` | |
 | Selection bar | `design.SelectionBar`, list view only. Mark as done; Move to: as in the row, and One week later; More: heading For with Nobody in particular and the members, heading Priority, Delete | | `Complete`, `Reschedule`, `Assign`, `Prioritize`, `Remove` |
 | Suggestions | `design.Rows` with one group, `Folded` below 56.25 rem; list view only; absent when there are none. Add and Not now are `Row.Actions` | `Suggestions` | Add → `AcceptSuggestion(key, kernel.NewID(), title shown)`; Not now → `DismissSuggestion` |
-| Board, wide | `widgets.Board`: `LanesFn` from the three sections, `Card: design.RowBody`, `Active`, `HandleLabel`, `MoveLabel` "Priority", `Announce`; `AllowMove` only to another lane, the kernel orders within one | `Sections`, `Group: ByLevel` | `Prioritize` |
-| Board, below 56.25 rem, and at every width until `design.RowBody` is there | `kit.Segmented` with counts, then `design.Rows` with the one section | same | row menu |
-| Calendar | `widgets.Calendar`: `Month`, `Today`, `Value`, `OnChange`; it brings the month and its two buttons. `DayContent` draws the number of to-dos at every width: a day is too small for titles. It stands on a line of its own, because beside the day 1 and 1 read as 11, and the calendar's label "To-dos by day" explains it. Below or beside: `QuickAdd` for the chosen day and `design.Rows` with that day as the heading. Today is chosen to begin with. In a month without the chosen day the list has every day with something due | `Month`, `Days` | `Add` with `Due` |
+| Board, from 56.25 rem | three `design.Rows` side by side in a `widgets.Grid`, one for each priority. `widgets.Board` with cards to drag takes their place once a row fits on its card, [GoWebFrameWidgets#273](https://github.com/monstercameron/GoWebFrameWidgets/issues/273) | `Sections`, `Group: ByLevel` | `Prioritize`, from the row menu |
+| Board, below 56.25 rem | `kit.Segmented` with counts, then `design.Rows` with the one section | same | row menu |
+| Calendar | `widgets.Calendar`: `Month`, `Today`, `Value`, `OnChange`; it brings the month and its two buttons. `DayContent` draws the number of to-dos at every width: a day is too small for titles. It stands on a line of its own, because beside the day 1 and 1 read as 11, and the calendar's label "To-dos by day" explains it. `DayMetaFn` says the number as part of the day's name. Below or beside: `QuickAdd` and `design.Rows` with a heading for each day of the month that has something due, so that nobody opens the calendar on an empty day. Pressing a day shows only that day, with "Show the whole month" in its heading and where nothing is due. A new to-do goes to the chosen day, or to today | `Month`, `Days` | `Add` with `Due` |
 | A to-do | `design.Drawer` with `design.Record`: `Answer` day and steps; `Main` Mark as done, or Reopen; `Actions` Edit; `More` Move to; `Sections`: `widgets.Descriptions` with what is set (About is a `kit.Link`), Note, Steps as `design.Rows` (`Plain`) with `design.QuickAdd`. A step says "Step of {title}", a link | `Open` | as in the list; `Add` with `ParentID` |
 | Form | `design.Drawer`, `design.Editor`. What needs doing (text, required), Day (`DayInput`), Repeats and Remind me (`ChoiceInput`, both hidden without a day), For (`ChoiceInput`, from two members), Priority and About (`ChoiceInput`), Which one (`PickInput`, hidden for Nothing), Note (`TextInput`, textarea) | `Open`, `Targets` | `Add`, `Edit`, `Remove` |
 | Checklists | drawer `?open=checklist`: `kit.RadioGroup` (`RadioCards`, the only layout that shows a description) of five, each with "5 steps, done by Jan 31" as `Description`; the steps of the chosen one with their days; button "Add checklist" | `Checklists` | `AddChecklist` |
@@ -117,11 +117,11 @@ WIDE, from 56.25 rem
 | Sort: smart, due day, priority, A to Z, custom | Arrange by day, priority, my order. Smart and due day were the same to a person. A to Z is dropped: search finds a name faster. Such views open by day |
 | Hide done | Done is always the last heading, folded |
 | Board by status | Dropped: its columns were "open" and "done", which the tick does. The board is the place to set priorities; views saved by status open by priority |
-| Pages of 10 to 100 | Dropped: open to-dos are all shown, done ones 20 at a time |
+| Pages of 10 to 100 | Dropped: each group shows ten and counts the others, which one press opens |
 | Steps in the list as a tree that folds | A step with its own day stands under that day and names its parent; one without is in the parent's drawer. No indents at 360 px |
 | Notes and reminder in the row; priority as the colour of the circle | "With a note"; both in the drawer. "Important" in words. Search still reads notes |
 | Edit dialog with done, reopen, delete | Drawer to read and tick, form to change. Delete no longer asks: Undo |
-| Dragging in custom order | Move to top, up, down in ⋯. Dragging returns with Widgets#201. On the wide board cards are dragged |
+| Dragging in custom order | Move to top, up, down in ⋯. Dragging returns with Widgets#201. On the wide board cards are dragged once Widgets#273 is there |
 | Shift-click; one press takes several back | Kept: shift-click and Shift+arrows; Undo in the message |
 | Reading a day out of the title (missing in the baseline) | The add field, on the device. The version that asked an AI service is dropped: the assistant adds to-dos |
 | Plus on each calendar day; buttons today, in a week, none beside the date | The add field for the chosen day; "Move to" in ⋯ and in the drawer |
@@ -130,7 +130,7 @@ New: the member filter, as on Home. The link to Workflows is left out until that
 
 ## 7. Addresses and keys
 
-`/todo` with `member=<id>`, `view=board|calendar`, `by=priority|mine`, `q`, `priority=high|medium|low`, `about=account|budget|goal|payment|nothing`, `done=<n>`, `month=2026-12`, `day=2026-12-24` (the chosen day), and for one record `account`, `budget`, `goal` or `transaction` with its id. One record shows as a chip, "About {name}", which takes the way back to all. Drawers: `open=<id>`, `open=new`, `open=checklist`, `edit=<id>`, `step=<id>` (add a step to it). One is open at a time; saving closes it. Defaults are left out.
+`/todo` with `member=<id>`, `view=board|calendar`, `by=priority|mine`, `q`, `priority=high|medium|low`, `about=account|budget|goal|payment|nothing`, `done=1`, `month=2026-12`, `day=2026-12-24` (the chosen day), and for one record `account`, `budget`, `goal` or `transaction` with its id. One record shows as a chip, "About {name}", which takes the way back to all. Drawers: `open=<id>`, `open=new`, `open=checklist`, `edit=<id>`, `step=<id>` (add a step to it). One is open at a time; saving closes it. Defaults are left out.
 
 - **A new to-do starts with what the page shows**: `member`, `priority`, `day` and the record fill in the add field's draft and the form. So other pages open the form with `/todo?open=new&budget=<id>`, and may add `title` and `note`. "More details" in the add field passes on what was typed as `line`, which the form reads again.
 - `/todo/list`, `/todo/board`, `/todo/calendar` lead to the new addresses, and `#<id>` becomes `open=<id>`.
@@ -144,9 +144,9 @@ Keys start with `web.todo.`. Plural forms are written one / other.
 | About | Key and text |
 | --- | --- |
 | page | `title` To-do<br>`view` View<br>`view.list` List<br>`view.board` Board<br>`view.calendar` Calendar<br>`view.saved` View saved<br>`view.forgotten` View forgotten<br>`search` Search to-dos<br>`more.details` Add with details |
-| answer | `answer.late` {todo} is late. It was due {day}. / {count} to-dos are late.<br>`answer.alsoToday` {count} more is due today. / {count} more are due today.<br>`answer.today` {todo} is due today. Nothing is late. / {count} to-dos are due today. Nothing is late.<br>`answer.next` Nothing is due today. Next is {todo}, due {day}.<br>`answer.noDays` {count} to-do is open. It has no day. / {count} to-dos are open. None of them has a day.<br>`answer.done` Everything on the list is done. |
+| answer | `answer.late` {count} to-do is late. / {count} to-dos are late.<br>`answer.oldest` {todo} was due {day}. / The oldest is {todo}, due {day}.<br>`answer.alsoToday` {count} more is due today. / {count} more are due today.<br>`answer.today` {count} to-do is due today. / {count} to-dos are due today.<br>`answer.noneLate` Nothing is late.<br>`answer.noneToday` Nothing is due today.<br>`answer.next` Next is {todo}, due {day}.<br>`answer.open` {count} to-do is open. / {count} to-dos are open.<br>`answer.noDays` It has no day. / None of them has a day.<br>`answer.done` Everything on the list is done. |
 | adding | `add` Add a to-do<br>`add.example` Call the insurer Friday<br>`add.day` Add for {day}<br>`add.step` Add a step<br>`add.reads` Adds “{title}”, due {day}.<br>`add.repeats.weekly` Adds “{title}”, due {day}, every week. (and `.daily` every day, `.biweekly` every two weeks, `.semimonthly` twice a month, `.monthly` every month, `.quarterly` every quarter, `.yearly` every year) |
-| groups | `group.overdue` Late<br>`group.today` Today<br>`group.soon` Next 7 days<br>`group.later` Later<br>`group.someday` No day<br>`group.high` Important<br>`group.med` Normal<br>`group.low` Low<br>`group.open` Open<br>`group.done` Done<br>`group.allToday` Move all to today<br>`group.more` Show 20 more |
+| groups | `group.overdue` Late<br>`group.today` Today<br>`group.soon` Next 7 days<br>`group.later` Later<br>`group.someday` No day<br>`group.high` Important<br>`group.med` Normal<br>`group.low` Low<br>`group.open` Open<br>`group.done` Done<br>`group.allToday` Move all to today |
 | filters | `by` Arrange by<br>`by.day` Day<br>`by.priority` Priority<br>`by.mine` My order<br>`about` About<br>`about.any` Any<br>`about.account` Accounts<br>`about.budget` Budgets<br>`about.goal` Goals<br>`about.payment` Payments<br>`about.nothing` Nothing<br>`level.any` Any<br>`level.high`, `level.medium`, `level.low` Important, Normal, Low<br>`matches` Show {count} to-do / Show {count} to-dos |
 | facts | `fact.late` Was due {day}<br>`fact.due` Due {day}<br>`fact.important` Important<br>`fact.stepOf` Step of {title}<br>`fact.about` About {name}<br>`fact.review` About payments waiting for review<br>`fact.aboutGone` About something that was removed<br>`fact.for` For {name}<br>`fact.forGone` For someone who left<br>`fact.steps` {done} of {count} step is done / {done} of {count} steps done<br>`fact.closes` Closes by itself<br>`fact.note` With a note |
 | repeats | `repeat.never` Does not repeat<br>`repeat.daily` Every day<br>`repeat.weekly` Every week<br>`repeat.biweekly` Every two weeks<br>`repeat.semimonthly` Twice a month<br>`repeat.monthly` Every month<br>`repeat.quarterly` Every quarter<br>`repeat.yearly` Every year |
@@ -154,7 +154,7 @@ Keys start with `web.todo.`. Plural forms are written one / other.
 | messages | `did.done` To-do done / {count} to-dos done<br>`did.doneNext` To-do done. The next one is due {day}.<br>`did.reopened` To-do reopened<br>`did.moved` To-do moved / {count} to-dos moved<br>`did.ordered` Order changed<br>`did.assigned` To-do handed over / {count} to-dos handed over<br>`did.priority` Priority changed / Priority of {count} to-dos changed<br>`did.deleted` To-do deleted / {count} to-dos deleted, steps included<br>`did.added` To-do added<br>`did.step` Step added<br>`did.saved` To-do saved<br>`did.checklist` Checklist added with {count} step / Checklist added with {count} steps |
 | form, drawer | `form.add` Add to-do<br>`form.edit` Edit to-do<br>`form.step` Add step<br>`form.save` Save to-do<br>`form.title` What needs doing<br>`form.day` Day<br>`form.dayHelp` Give it a day to repeat it or to be reminded.<br>`form.repeat` Repeats<br>`form.remind` Remind me<br>`form.for` For<br>`form.nobody` Nobody in particular<br>`form.left` Someone who left<br>`form.which` Which one<br>`form.payment` {name}, {day}, {amount}<br>`form.note` Note<br>`kind.account` An account<br>`kind.budget` A budget<br>`kind.goal` A goal<br>`kind.payment` A payment<br>`kind.review` Payments waiting for review<br>`remind.day` On the day<br>`remind.before` {count} day before / {count} days before<br>`reminder` Reminder<br>`steps` Steps |
 | reading a to-do | `details` Details<br>`stepOf` Step of<br>`removed` Something that was removed<br>`closes` Closes<br>`closes.how` By itself, once it is done<br>`record.done` This is done.<br>`record.late` It was due {day}.<br>`record.due` It is due {day}.<br>`record.noDay` It has no day.<br>`record.steps` {done} of {count} step is done. / {done} of {count} steps are done. |
-| board, calendar | `board.lane` Priority shown<br>`board.handle` Move {title}<br>`board.moved` {title} is now {priority}<br>`board.empty` Nothing here<br>`board.count` {priority} {count}<br>`calendar.label` To-dos by day<br>`calendar.empty` Nothing is due on this day<br>`calendar.emptyMonth` Nothing is due in this month |
+| board, calendar | `board.lane` Priority shown<br>`board.handle` Move {title}<br>`board.moved` {title} is now {priority}<br>`board.empty` Nothing here<br>`board.count` {priority} {count}<br>`calendar.label` To-dos by day<br>`calendar.empty` Nothing is due on this day<br>`calendar.emptyMonth` Nothing is due in this month<br>`calendar.month` Show the whole month<br>`calendar.count` {count} to-do / {count} to-dos |
 | suggestions | `suggest` Suggested for you<br>`suggest.stale` Update the balance of {name}<br>`suggest.review` Review {count} waiting payment / Review {count} waiting payments<br>`suggest.over` Bring {name} back under its limit<br>`suggest.add` Add<br>`suggest.later` Not now<br>`suggest.hidden` Hidden for 30 days |
 | checklists | `list.title` Add a checklist (also the entry in More)<br>`list.sum` {count} step, done by {day} / {count} steps, done by {day}<br>`list.add` Add checklist |
 | nothing there | `empty.title` Keep your money chores in one place<br>`empty.text` Type the first one above, such as “Call the insurer Friday”, or start with a ready-made checklist.<br>`empty.look` Nothing is on the list yet<br>`none.title` No to-do matches<br>`none.clear` Clear filters<br>`none.add` Add “{text}” as a to-do |

@@ -49,7 +49,7 @@ func TestAddForTheChosenDay(t *testing.T) {
 	s := open(t, app, api, "/todo?view=calendar&day=2026-03-27")
 	line(s, "Add for Mar 27", "Renew the pass")
 	s.Press("button", "Add")
-	s.WaitFor("the to-do", has(s, "Due Mar 27 1Renew the pass"))
+	s.WaitFor("the to-do", has(s, "Due Mar 27 1Show the whole monthRenew the pass"))
 }
 
 func TestSelecting(t *testing.T) {

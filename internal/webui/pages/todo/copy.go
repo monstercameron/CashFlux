@@ -68,6 +68,7 @@ var Copy = i18n.Catalog{
 		"web.todo.calendar.label":      "To-dos by day",
 		"web.todo.calendar.empty":      "Nothing is due on this day",
 		"web.todo.calendar.emptyMonth": "Nothing is due in this month",
+		"web.todo.calendar.month":      "Show the whole month",
 
 		"web.todo.suggest":        "Suggested for you",
 		"web.todo.suggest.stale":  "Update the balance of {name}",
@@ -76,8 +77,10 @@ var Copy = i18n.Catalog{
 		"web.todo.suggest.later":  "Not now",
 		"web.todo.suggest.hidden": "Hidden for 30 days",
 
-		"web.todo.answer.next": "Nothing is due today. Next is {todo}, due {day}.",
-		"web.todo.answer.done": "Everything on the list is done.",
+		"web.todo.answer.noneLate":  "Nothing is late.",
+		"web.todo.answer.noneToday": "Nothing is due today.",
+		"web.todo.answer.next":      "Next is {todo}, due {day}.",
+		"web.todo.answer.done":      "Everything on the list is done.",
 
 		"web.todo.group.overdue":  "Late",
 		"web.todo.group.today":    "Today",
@@ -90,7 +93,6 @@ var Copy = i18n.Catalog{
 		"web.todo.group.open":     "Open",
 		"web.todo.group.done":     "Done",
 		"web.todo.group.allToday": "Move all to today",
-		"web.todo.group.more":     "Show 20 more",
 
 		"web.todo.fact.late":      "Was due {day}",
 		"web.todo.fact.due":       "Due {day}",
@@ -184,17 +186,20 @@ var Copy = i18n.Catalog{
 		"web.todo.matches":        {One: "Show {count} to-do", Other: "Show {count} to-dos"},
 		"web.todo.suggest.review": {One: "Review {count} waiting payment", Other: "Review {count} waiting payments"},
 
-		"web.todo.answer.late":      {One: "{todo} is late. It was due {day}.", Other: "{count} to-dos are late."},
+		"web.todo.answer.late":      {One: "{count} to-do is late.", Other: "{count} to-dos are late."},
+		"web.todo.answer.oldest":    {One: "{todo} was due {day}.", Other: "The oldest is {todo}, due {day}."},
 		"web.todo.answer.alsoToday": {One: "{count} more is due today.", Other: "{count} more are due today."},
-		"web.todo.answer.today":     {One: "{todo} is due today. Nothing is late.", Other: "{count} to-dos are due today. Nothing is late."},
-		"web.todo.answer.noDays":    {One: "{count} to-do is open. It has no day.", Other: "{count} to-dos are open. None of them has a day."},
+		"web.todo.answer.today":     {One: "{count} to-do is due today.", Other: "{count} to-dos are due today."},
+		"web.todo.answer.open":      {One: "{count} to-do is open.", Other: "{count} to-dos are open."},
+		"web.todo.answer.noDays":    {One: "It has no day.", Other: "None of them has a day."},
 
 		"web.todo.fact.steps":    {One: "{done} of {count} step is done", Other: "{done} of {count} steps done"},
 		"web.todo.remind.before": {One: "{count} day before", Other: "{count} days before"},
 
-		"web.todo.did.done":     {One: "To-do done", Other: "{count} to-dos done"},
-		"web.todo.did.moved":    {One: "To-do moved", Other: "{count} to-dos moved"},
-		"web.todo.did.priority": {One: "Priority changed", Other: "Priority of {count} to-dos changed"},
-		"web.todo.did.deleted":  {One: "To-do deleted", Other: "{count} to-dos deleted, steps included"},
+		"web.todo.calendar.count": {One: "{count} to-do", Other: "{count} to-dos"},
+		"web.todo.did.done":       {One: "To-do done", Other: "{count} to-dos done"},
+		"web.todo.did.moved":      {One: "To-do moved", Other: "{count} to-dos moved"},
+		"web.todo.did.priority":   {One: "Priority changed", Other: "Priority of {count} to-dos changed"},
+		"web.todo.did.deleted":    {One: "To-do deleted", Other: "{count} to-dos deleted, steps included"},
 	},
 }

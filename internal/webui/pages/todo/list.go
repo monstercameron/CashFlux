@@ -5,7 +5,6 @@ package todo
 import (
 	"context"
 	"slices"
-	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -40,6 +39,10 @@ func (s sheet) found() found {
 		return noMatch
 	}
 }
+
+// atFirst is how many to-dos a group shows until the person asks for the others. Sixty late ones
+// must not hide what is due today.
+const atFirst = 10
 
 // shape is what decides which view stands on the page. While it stays the same, the view is
 // only updated.
@@ -91,7 +94,7 @@ func (p *todo) shown(ctx context.Context, now shape, s rx.Getter[sheet]) h.Node 
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
 			return design.Rows(ctx, design.RowsOpts{
-				Label: kit.Msg("web.todo.title"), OnFold: p.fold, Selection: p.chosen,
+				Label: kit.Msg("web.todo.title"), OnFold: p.fold, Selection: p.chosen, Limit: atFirst,
 				Groups: func(t *rx.Track) []design.Group { return p.groups(ctx, s(t), p.folded.Get(t)) },
 			})
 		},
@@ -138,10 +141,7 @@ func (p *todo) groups(ctx context.Context, s sheet, folded []string) []design.Gr
 		case section.Key == tasks.SectionLate && len(ids) > 1 && s.CanEdit:
 			group.Action = &widgets.Action{ID: "today", Label: kit.Msg("web.todo.group.allToday"), Variant: kit.Ghost, OnClick: func() { p.reschedule(ctx, tasks.Today, ids...) }}
 		case section.Key == tasks.SectionDone:
-			group.Folded = s.look.done == 0
-			if !group.Folded && len(ids) < section.Count {
-				group.More = &widgets.Action{ID: "more", Label: kit.Msg("web.todo.group.more"), Variant: kit.Ghost, OnClick: func() { p.put(doneKey, strconv.Itoa(s.look.done+1)) }}
-			}
+			group.Folded = !s.look.done
 		}
 		out = append(out, group)
 	}
@@ -149,7 +149,7 @@ func (p *todo) groups(ctx context.Context, s sheet, folded []string) []design.Gr
 }
 
 // fold closes or opens a group. What is done has its own word in the address, because opening it
-// makes the kernel return more.
+// makes the kernel return them.
 func (p *todo) fold(id string, folded bool) {
 	if id == tasks.SectionDone {
 		word := "1"

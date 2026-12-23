@@ -51,7 +51,7 @@ func TestEditAndConflict(t *testing.T) {
 	s.Fill("What needs doing", "Pay the water bill")
 	s.Press("button", "Save to-do")
 	s.WaitFor("the message", has(s, "To-do saved"))
-	s.WaitFor("the new title", has(s, "Pay the water bill is due today."))
+	s.WaitFor("the new title", has(s, "Today 1Pay the water bill"))
 	s.WaitFor("the drawer to close", closed(s))
 
 	choose(s, "Pay the water bill", "Edit")
@@ -66,7 +66,7 @@ func TestEditAndConflict(t *testing.T) {
 	}
 	s.Press("button", "Save to-do")
 	s.Press("button", "Use mine")
-	s.WaitFor("my version", has(s, "Pay for water is due today."))
+	s.WaitFor("my version", has(s, "Today 1Pay for water"))
 }
 
 func TestDeleteInTheForm(t *testing.T) {

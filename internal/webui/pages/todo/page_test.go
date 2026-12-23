@@ -5,6 +5,7 @@
 package todo_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -80,10 +81,10 @@ func TestAnswer(t *testing.T) {
 		list []domain.Task
 		want string
 	}{
-		{"several late, one today", []domain.Task{task("Cancel the gym trial", due(-3)), task("Chase the refund", due(-2)), task("Pay the bill", due(0))}, "2 to-dos are late. 1 more is due today."},
-		{"one late", []domain.Task{task("Cancel the gym trial", due(-5)), task("Pay the bill", due(1))}, "Cancel the gym trial is late. It was due Mar 13."},
+		{"several late, one today", []domain.Task{task("Cancel the gym trial", due(-3)), task("Chase the refund", due(-2)), task("Pay the bill", due(0))}, "2 to-dos are late. The oldest is Cancel the gym trial, due Mar 15. 1 more is due today."},
+		{"one late", []domain.Task{task("Cancel the gym trial", due(-5)), task("Pay the bill", due(1))}, "1 to-do is late. Cancel the gym trial was due Mar 13."},
 		{"several today", []domain.Task{task("Pay the bill", due(0)), task("Call the bank", due(0))}, "2 to-dos are due today. Nothing is late."},
-		{"one today", []domain.Task{task("Pay the bill", due(0))}, "Pay the bill is due today. Nothing is late."},
+		{"one today", []domain.Task{task("Pay the bill", due(0))}, "1 to-do is due today. Nothing is late."},
 		{"one later", []domain.Task{task("Pay the bill", due(2)), task("Sort receipts")}, "Nothing is due today. Next is Pay the bill, due Friday."},
 		{"no days", []domain.Task{task("Sort receipts"), task("Buy filters")}, "2 to-dos are open. None of them has a day."},
 		{"one without a day", []domain.Task{task("Sort receipts")}, "1 to-do is open. It has no day."},
@@ -123,6 +124,25 @@ func TestGroupsAndFacts(t *testing.T) {
 	s.WaitFor("the group to fold", lacks(s, "For Ana"))
 }
 
+func TestALongPileIsShortened(t *testing.T) {
+	list := []domain.Task{task("Water the plants", due(0))}
+	for i := range 60 {
+		list = append(list, task(fmt.Sprintf("Chore%02d of a long winter", i), due(-60+i)))
+	}
+	app, api := household(t, list...)
+	s := open(t, app, api, "/todo")
+	s.WaitFor("the first ones and what is due today", func() bool { return has(s, "Chore09")() && has(s, "Water the plants")() })
+	if strings.Contains(s.Text(), "Chore10") {
+		t.Error("the list shows all late ones at once")
+	}
+	s.Press("button", "50 more")
+	s.WaitFor("the others", has(s, "Chore59"))
+	s.Press("button", "Move all to today")
+	s.WaitFor("all of them to move", has(s, "61 to-dos are due today. Nothing is late."))
+	s.Press("button", "Undo")
+	s.WaitFor("all of them to return", has(s, "60 to-dos are late."))
+}
+
 func TestTickAndUndo(t *testing.T) {
 	app, api := household(t, task("Pay the bill", due(0), every(tasks.Weekly)), task("Buy filters"))
 	s := open(t, app, api, "/todo?done=1")
@@ -134,7 +154,7 @@ func TestTickAndUndo(t *testing.T) {
 	s.WaitFor("the next one", has(s, "To-do done. The next one is due Mar 25."))
 	s.WaitFor("the answer to follow", has(s, "Next is Pay the bill, due Mar 25."))
 	s.Press("button", "Undo")
-	s.WaitFor("the to-do to return", has(s, "Pay the bill is due today."))
+	s.WaitFor("the to-do to return", has(s, "1 to-do is due today."))
 }
 
 func TestMoveToAnotherDay(t *testing.T) {
@@ -142,7 +162,7 @@ func TestMoveToAnotherDay(t *testing.T) {
 	s := open(t, app, api, "/todo")
 	choose(s, "Cancel the trial", "Tomorrow")
 	s.WaitFor("the message", has(s, "To-do moved"))
-	s.WaitFor("the answer", has(s, "Chase the refund is late."))
+	s.WaitFor("the answer", has(s, "1 to-do is late. Chase the refund"))
 	s.Press("button", "Undo")
 	s.WaitFor("both to be late", has(s, "2 to-dos are late."))
 	s.WaitFor("the message", has(s, "Undone")) // or it could take the place of the next one

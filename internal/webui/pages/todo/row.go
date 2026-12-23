@@ -64,13 +64,13 @@ func facts(ctx context.Context, in spot) []design.Fact {
 		out = append(out, design.Fact{Text: i18n.T(ctx, key, args...), Tone: tone})
 	}
 	day := i18n.Str("day", design.Day(ctx, task.Due, in.Today))
-	switch task.DueStatus {
-	case tasks.DueLate:
+	switch late := task.DueStatus == tasks.DueLate; {
+	case late && in.dated:
+		add(design.Bad, "web.todo.group.overdue")
+	case late:
 		add(design.Bad, "web.todo.fact.late", day)
-	case tasks.DueNow, tasks.DueLater:
-		if !in.dated {
-			add(design.Plain, "web.todo.fact.due", day)
-		}
+	case !in.dated && (task.DueStatus == tasks.DueNow || task.DueStatus == tasks.DueLater):
+		add(design.Plain, "web.todo.fact.due", day)
 	}
 	if task.Priority == tasks.High && in.group != string(tasks.High) {
 		add(design.Watch, "web.todo.fact.important")

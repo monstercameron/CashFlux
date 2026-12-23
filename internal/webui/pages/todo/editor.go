@@ -97,7 +97,7 @@ func (p *todo) start(parentID string) tasks.Fields {
 		out.LinkKind, out.LinkID = asked.link, asked.linkID
 	}
 	if asked.layout == tasks.Calendar {
-		out.Due = p.chosenDay(rx.Untracked(), p.data.Peek())
+		out.Due = p.addsFor(rx.Untracked(), p.data.Peek())
 	}
 	return out
 }

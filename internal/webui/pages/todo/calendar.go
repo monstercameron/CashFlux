@@ -17,7 +17,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// calendar shows how many to-dos each day has, and the ones of the chosen day beside it.
+// calendar shows how many to-dos each day has, and beside it what is due in the month, or on the day
+// a person chose.
 func (p *todo) calendar(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	return widgets.Grid(ctx, widgets.GridOpts{Columns: 3, Gap: widgets.GapLG, Items: []widgets.GridItem{
 		{Body: func(ctx context.Context) h.Node { return p.month(ctx, s) }},
@@ -25,12 +26,24 @@ func (p *todo) calendar(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	}})
 }
 
-// chosenDay is the day in the address, or today.
-func (p *todo) chosenDay(t *rx.Track, s sheet) time.Time {
-	if day, err := time.Parse(time.DateOnly, p.rc.Query(t, dayKey)); err == nil {
+// chosenDay is the day in the address, or zero for the whole month.
+func (p *todo) chosenDay(t *rx.Track) time.Time {
+	day, _ := time.Parse(time.DateOnly, p.rc.Query(t, dayKey))
+	return day
+}
+
+// addsFor is the day a new to-do in the calendar gets: the chosen one, or today.
+func (p *todo) addsFor(t *rx.Track, s sheet) time.Time {
+	if day := p.chosenDay(t); !day.IsZero() {
 		return day
 	}
 	return s.Today
+}
+
+// oneDay says that the list is the one of the chosen day. When the calendar has moved on to another
+// month, the list goes along and is that whole month.
+func (p *todo) oneDay(t *rx.Track, s sheet) bool {
+	return p.chosenDay(t).Format(monthLayout) == s.Month.Format(monthLayout)
 }
 
 // month is the calendar. The address says which month and day it shows, and follows its buttons.
@@ -42,7 +55,7 @@ func (p *todo) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
 			month = s(t).Today.AddDate(0, 0, 1-s(t).Today.Day())
 		}
 		shown.Set(month.Format(time.DateOnly))
-		chosen.Set(p.chosenDay(t, s(t)).Format(time.DateOnly))
+		chosen.Set(p.rc.Query(t, dayKey))
 	})
 	rx.Effect(ctx, func(_ context.Context, t *rx.Track) {
 		month := shown.Get(t)[:len(monthLayout)]
@@ -55,6 +68,14 @@ func (p *todo) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	})
 	now := s(rx.Untracked())
 	today, _ := a11y.ParseISO(now.Today.Format(time.DateOnly))
+	count := func(t *rx.Track, date a11y.CalendarDate) int {
+		for _, day := range s(t).Days {
+			if day.Date.Format(time.DateOnly) == date.ISO() {
+				return len(day.Rows)
+			}
+		}
+		return 0
+	}
 	return widgets.Calendar(ctx, widgets.CalendarOpts{
 		Common: kit.Common{ID: "month", AriaLabel: kit.Msg("web.todo.calendar.label")}, Value: chosen, Month: shown, Today: &today,
 		Monday: now.WeekStart == time.Monday, OnChange: func(day string) { p.put(dayKey, day) },
@@ -62,62 +83,63 @@ func (p *todo) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
 			day, _ := time.Parse(time.DateOnly, date.ISO())
 			return kit.Lit(design.Day(ctx, day, now.Today))
 		},
-		// DayMeta would put the number into the name of the day as well, but it is read only once:
-		// monstercameron/GoWebFrameWidgets#214.
-		DayContent: func(ctx context.Context, date a11y.CalendarDate) h.Node {
-			count := func(t *rx.Track) int {
-				for _, day := range s(t).Days {
-					if day.Date.Format(time.DateOnly) == date.ISO() {
-						return len(day.Rows)
-					}
-				}
-				return 0
+		// Only the words: with a Count, the calendar would speak of events.
+		DayMetaFn: func(t *rx.Track, date a11y.CalendarDate) widgets.CalendarDayMeta {
+			if n := count(t, date); n > 0 {
+				return widgets.CalendarDayMeta{Label: kit.Lit(plural(ctx, "web.todo.calendar.count", n))}
 			}
-			return h.If(func(t *rx.Track) bool { return count(t) > 0 }, func(ctx context.Context) h.Node {
+			return widgets.CalendarDayMeta{}
+		},
+		DayContent: func(ctx context.Context, date a11y.CalendarDate) h.Node {
+			due := func(t *rx.Track) int { return count(t, date) }
+			return h.If(func(t *rx.Track) bool { return due(t) > 0 }, func(ctx context.Context) h.Node {
 				// On a line of its own: beside the day, 1 and 1 would read as 11.
-				return h.Div(widgets.Badge(ctx, widgets.BadgeOpts{Count: count}))
+				return h.Div(widgets.Badge(ctx, widgets.BadgeOpts{Count: due}))
 			})
 		},
 	})
 }
 
-// agenda is the list of the chosen day. When the calendar shows another month than that day's, it
-// is everything due in the month.
+// agenda is what is due in the month, day by day, or on the chosen day with the way back to the month.
 func (p *todo) agenda(ctx context.Context, s rx.Getter[sheet]) h.Node {
+	month := widgets.Action{ID: "month", Label: kit.Msg("web.todo.calendar.month"), Variant: kit.Ghost, OnClick: func() { p.put(dayKey, "") }}
 	groups := func(t *rx.Track) []design.Group {
 		shown := s(t)
-		chosen := p.chosenDay(t, shown)
-		oneDay := chosen.Format(monthLayout) == shown.Month.Format(monthLayout)
+		oneDay := p.oneDay(t, shown)
 		var out []design.Group
 		for _, day := range shown.Days {
-			if oneDay && !day.Date.Equal(chosen) {
+			if oneDay && !day.Date.Equal(p.chosenDay(t)) {
 				continue
 			}
-			out = append(out, design.Group{
+			group := design.Group{
 				ID: day.Date.Format(time.DateOnly), Title: i18n.T(ctx, "web.todo.fact.due", i18n.Str("day", design.Day(ctx, day.Date, shown.Today))),
 				Count: len(day.Rows), Rows: p.rows(ctx, spot{sheet: shown, dated: true, rows: day.Rows}),
-			})
+			}
+			if oneDay {
+				group.Action = &month
+			}
+			out = append(out, group)
 		}
 		return out
 	}
 	list := h.IfElse(func(t *rx.Track) bool { return len(groups(t)) == 0 },
 		func(ctx context.Context) h.Node {
-			oneDay := func(t *rx.Track) string {
-				if p.chosenDay(t, s(t)).Format(monthLayout) == s(t).Month.Format(monthLayout) {
-					return i18n.T(ctx, "web.todo.calendar.empty")
+			return h.Key(func(t *rx.Track) bool { return p.oneDay(t, s(t)) }, func(ctx context.Context, oneDay bool) h.Node {
+				o := widgets.EmptyOpts{Title: kit.Msg("web.todo.calendar.emptyMonth"), HeadingLevel: 2, Compact: true}
+				if oneDay {
+					o.Title, o.Actions = kit.Msg("web.todo.calendar.empty"), []widgets.Action{month}
 				}
-				return i18n.T(ctx, "web.todo.calendar.emptyMonth")
-			}
-			return widgets.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Fn(oneDay), HeadingLevel: 2, Compact: true})
+				return widgets.EmptyState(ctx, o)
+			})
 		},
 		func(ctx context.Context) h.Node {
-			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.todo.title"), Groups: groups})
+			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.todo.title"), Limit: atFirst, Groups: groups})
 		})
 	if !s(rx.Untracked()).CanEdit {
 		return list
 	}
 	label := kit.Fn(func(t *rx.Track) string {
-		return i18n.T(ctx, "web.todo.add.day", i18n.Str("day", design.Day(ctx, p.chosenDay(t, s(t)), s(t).Today)))
+		return i18n.T(ctx, "web.todo.add.day", i18n.Str("day", design.Day(ctx, p.addsFor(t, s(t)), s(t).Today)))
 	})
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node { return p.adder(ctx, label, label, "") },

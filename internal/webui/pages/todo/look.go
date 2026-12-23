@@ -3,7 +3,7 @@
 package todo
 
 import (
-	"strconv"
+	"math"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -26,9 +26,6 @@ const (
 
 // monthLayout is how the address writes a month.
 const monthLayout = "2006-01"
-
-// donePage is how many finished to-dos ?done=1 shows, and how many each number after it adds.
-const donePage = 20
 
 var (
 	layouts      = map[string]tasks.Layout{"board": tasks.Board, "calendar": tasks.Calendar}
@@ -55,7 +52,7 @@ type look struct {
 	priority tasks.Priority
 	link     tasks.LinkKind
 	linkID   string
-	done     int
+	done     bool
 	month    string
 }
 
@@ -64,7 +61,7 @@ func lookAt(rc *router.Context) rx.Getter[look] {
 		out := look{
 			layout: tasks.List, by: tasks.ByDay, member: rc.Query(t, design.MemberKey), search: rc.Query(t, design.SearchKey),
 			link: abouts[rc.Query(t, aboutKey)], month: rc.Query(t, monthKey),
-			priority: levels[rc.Query(t, priorityKey)],
+			priority: levels[rc.Query(t, priorityKey)], done: rc.Query(t, doneKey) != "",
 		}
 		if layout, ok := layouts[rc.Query(t, viewKey)]; ok {
 			out.layout = layout
@@ -80,9 +77,6 @@ func lookAt(rc *router.Context) rx.Getter[look] {
 				out.link, out.linkID = record.kind, id
 			}
 		}
-		if n, err := strconv.Atoi(rc.Query(t, doneKey)); err == nil && n > 0 {
-			out.done = n
-		}
 		return out
 	}
 }
@@ -90,10 +84,14 @@ func lookAt(rc *router.Context) rx.Getter[look] {
 // view asks the kernel for it.
 func (l look) view() tasks.View {
 	month, _ := time.Parse(monthLayout, l.month) // zero is the current one
-	return tasks.View{
+	out := tasks.View{
 		Layout: l.layout, Group: l.by, MemberID: l.member, Search: l.search, Priority: l.priority,
-		Link: l.link, LinkID: l.linkID, Done: l.done * donePage, Month: month,
+		Link: l.link, LinkID: l.linkID, Month: month,
 	}
+	if l.done {
+		out.Done = math.MaxInt
+	}
+	return out
 }
 
 // words puts a saved view into the words of the address, the ones it leaves out included.

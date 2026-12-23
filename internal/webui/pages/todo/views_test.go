@@ -32,14 +32,18 @@ func TestBoard(t *testing.T) {
 }
 
 func TestCalendar(t *testing.T) {
-	app, api := household(t, task("Pay the bill", due(0)), task("Call the bank", due(0)), task("Renew the pass", due(9)), task("Book the dentist", due(20)))
+	app, api := household(t, task("Pay the bill", due(0)), task("Call the bank", due(0)), task("Sort receipts", due(-2)), task("Renew the pass", due(9)), task("Book the dentist", due(20)))
 	s := open(t, app, api, "/todo?view=calendar")
+	s.WaitFor("the whole month", has(s, "Due Mar 27 1Renew the pass"))
 	s.WaitFor("today", has(s, "Due today 2"))
-	if strings.Contains(s.Text(), "Renew the pass") {
+	s.WaitFor("a late one, whose heading has said the day", has(s, "Due Mar 16 1Sort receiptsLate"))
+	s = open(t, app, api, "/todo?view=calendar&day=2026-03-27")
+	s.WaitFor("the chosen day", has(s, "Due Mar 27 1"))
+	if strings.Contains(s.Text(), "Call the bank") {
 		t.Error("another day is on the list")
 	}
-	s = open(t, app, api, "/todo?view=calendar&day=2026-03-27")
-	s.WaitFor("the chosen day", has(s, "Due Mar 27 1Renew the pass"))
+	s.Press("button", "Show the whole month")
+	s.WaitFor("the other days", has(s, "Call the bank"))
 	s = open(t, app, api, "/todo?view=calendar&day=2026-03-28")
 	s.WaitFor("a free day", has(s, "Nothing is due on this day"))
 	s.Press("button", "Next month")

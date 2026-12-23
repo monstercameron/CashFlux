@@ -36,7 +36,7 @@ func (p *todo) tools(ctx context.Context, s rx.Getter[sheet]) h.Node {
 					return found
 				}
 				p.chosen = design.NewSelection(ctx, p.listed)
-				return widgets.Stack(ctx, widgets.StackOpts{Row: true, Between: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+				return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Between: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 					func(context.Context) h.Node { return found }, p.chosen.Button,
 				}})
 			})
