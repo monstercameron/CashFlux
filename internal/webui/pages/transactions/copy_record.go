@@ -34,6 +34,7 @@ var recordCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.d.bank":      "What the bank wrote",
 	"web.transactions.d.text":      "Description",
 	"web.transactions.d.file":      "From {file}",
+	"web.transactions.d.agreed":    "Added by the assistant after {name} agreed",
 	"web.transactions.d.statement": "Statement",
 	"web.transactions.d.matched":   "Matched with the {day} statement",
 

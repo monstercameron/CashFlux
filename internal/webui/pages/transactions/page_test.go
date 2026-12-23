@@ -365,6 +365,21 @@ func TestTheBankWroteOnlyWhatCameFromAFile(t *testing.T) {
 	}
 }
 
+// A payment the assistant proposed says who agreed to it, when that is known.
+func TestWhoAgreedToThePaymentOfTheAssistant(t *testing.T) {
+	for name, says := range map[string]string{"Maya": "Added by the assistant after Maya agreed", "": "Added by the assistant"} {
+		f := examples()
+		f.record = func(d *transactions.Details) {
+			d.Source, d.ImportID, d.AgreedBy = transactions.SourceAssistant, "", name
+		}
+		s := open(t, f, "/transactions?open=foods")
+		s.WaitFor("where it came from", has(s, says))
+		if name == "" && strings.Contains(s.Text(), "agreed") {
+			t.Error("somebody is said to have agreed whom the kernel does not know")
+		}
+	}
+}
+
 func TestViewer(t *testing.T) {
 	f := examples()
 	f.page = func(p *transactions.Page) { p.CanEdit = false }

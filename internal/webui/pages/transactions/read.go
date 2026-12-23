@@ -211,6 +211,9 @@ func details(ctx context.Context, d transactions.Details) []widgets.Description 
 	}
 	if d.ImportID != "" {
 		link("source", i18n.T(ctx, "web.transactions.d.file", i18n.Str("file", d.ImportName)), "/documents?open="+url.QueryEscape(d.ImportID))
+	} else if d.AgreedBy != "" {
+		// The assistant only proposes. Who said yes is what people want to know later.
+		add("source", i18n.T(ctx, "web.transactions.d.agreed", i18n.Str("name", d.AgreedBy)))
 	} else if d.Source != "" {
 		add("source", i18n.T(ctx, "web.transactions.source."+string(d.Source)))
 	}
