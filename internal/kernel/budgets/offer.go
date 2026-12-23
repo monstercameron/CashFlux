@@ -37,7 +37,7 @@ func (s service) CoverOffer(ctx context.Context, ask CoverAsk) (CoverOffer, erro
 		if err != nil {
 			return CoverOffer{}, err
 		}
-		all = budgeting.ViewBudgets(all, ask.MemberID)
+		all, _ = split(budgeting.ViewBudgets(all, ask.MemberID), p.figures.Period.Begun)
 		needs, err := p.needs(r, all, ask)
 		if err != nil {
 			return CoverOffer{}, err

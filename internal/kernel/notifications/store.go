@@ -176,6 +176,9 @@ func findInput(r kernel.Reader, now time.Time) (notifyfeed.Input, error) {
 		return in, err
 	}
 	for _, b := range budgets {
+		if !view.Period.Begun(b) {
+			continue
+		}
 		in.Budgets = append(in.Budgets, budgeting.EvaluateViewBudget(b, view))
 	}
 	household, err := kernel.Settings(r)

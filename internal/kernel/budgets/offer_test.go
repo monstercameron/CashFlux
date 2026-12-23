@@ -36,6 +36,17 @@ func brief(o budgets.CoverOffer) (sources, moves []string) {
 	return sources, moves
 }
 
+// A budget that begins next month has no limit yet, so what was spent this month is not over it.
+func TestNothingCoversABudgetThatHasNotBegun(t *testing.T) {
+	next := limit("next", 9000)
+	next.EffectiveFrom = date(time.April, 1)
+	f, api := small(t, limit("food", 10000), next)
+	kerneltest.Seed(t, f, kernel.Transactions, spend("1", "next", date(3, 2), 5000))
+	if got := offer(t, api, budgets.CoverAsk{}); len(got.Moves) != 0 || !got.Total.Amount.IsZero() {
+		t.Errorf("an offer for a budget of next month: %+v", got)
+	}
+}
+
 func TestCoverOffer(t *testing.T) {
 	anas := limit("anas", 90000)
 	anas.OwnerID = "ana"
