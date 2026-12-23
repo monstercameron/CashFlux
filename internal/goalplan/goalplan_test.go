@@ -210,6 +210,12 @@ func TestCurrencies(t *testing.T) {
 	if !reflect.DeepEqual(g.Missing, []string{"CHF", "JPY"}) || g.Known() || g.Reached() || !g.Have.IsZero() || g.Part != nil {
 		t.Errorf("without a rate nothing is known: %+v", g)
 	}
+	// A target in a currency without a rate blames only that currency, not the base currency or one with a rate (#740).
+	trip := domain.Goal{TargetAmount: money.New(300000, "JPY"), CurrentAmount: usd(50000),
+		Allocations: []domain.GoalAllocation{{AccountID: "b", Amount: eur(1000)}}}
+	if g := of(t, trip, today); !reflect.DeepEqual(g.Missing, []string{"JPY"}) || g.Known() {
+		t.Errorf("target without a rate blamed %v", g.Missing)
+	}
 	goal = domain.Goal{TargetAmount: eur(100), MonthlyContribution: usd(5)}
 	if _, err := Of(goal, rates, today); err == nil {
 		t.Error("an amount a month in another currency was taken")

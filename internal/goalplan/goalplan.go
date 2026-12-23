@@ -423,7 +423,12 @@ func Sum(amounts []money.Money, code string, rates currency.Rates) (total money.
 	for _, c := range codes {
 		converted, err := rates.Convert(money.New(byCode[c], c), code)
 		if noRate(err) {
-			missing = append(missing, c)
+			if _, err := rates.Convert(money.New(1, c), rates.Base); noRate(err) {
+				missing = append(missing, c)
+			}
+			if _, err := rates.Convert(money.New(1, code), rates.Base); noRate(err) {
+				missing = append(missing, code)
+			}
 			continue
 		}
 		if err == nil {
@@ -433,6 +438,8 @@ func Sum(amounts []money.Money, code string, rates currency.Rates) (total money.
 			return total, nil, err
 		}
 	}
+	slices.Sort(missing)
+	missing = slices.Compact(missing)
 	return total, missing, nil
 }
 
