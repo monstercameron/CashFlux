@@ -110,8 +110,12 @@ func (s *sending) buttons(ctx context.Context, o documents.Offer, again func()) 
 		items = append(items, blocked(o), func(ctx context.Context) h.Node {
 			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "key"}, Label: kit.Msg("web.documents.send.addKey"), Href: aiSettings})
 		})
-	default:
+	case documents.BlockedOffline:
 		items = append(items, blocked(o))
+	default: // what is in the way is in the settings
+		items = append(items, blocked(o), func(ctx context.Context) h.Node {
+			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "setup"}, Label: kit.Msg("web.documents.send.settings"), Href: aiSettings})
+		})
 	}
 	if !s.names {
 		items = append(items, button("type", "type", kit.Ghost, func() { s.rc.Navigate("/transactions?open=new") }))
@@ -139,7 +143,7 @@ func (s *sending) refusal(context.Context) h.Node {
 func needsSettings(err error) bool {
 	var invalid *kernel.InvalidError
 	return errors.As(err, &invalid) && slices.ContainsFunc(invalid.Problems, func(p kernel.Problem) bool {
-		return p.Code == documents.ProblemSettings || p.Code == documents.ProblemKey
+		return slices.Contains([]string{documents.ProblemSettings, documents.ProblemKey, documents.ProblemLimit, documents.ProblemCost, documents.ProblemPrice}, p.Code)
 	})
 }
 

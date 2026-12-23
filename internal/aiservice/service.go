@@ -23,6 +23,7 @@ type sending struct {
 	models func(agreed aiprovider.Service, address, key string, done func([]string), failed func(ai.Failure)) (cancel func())
 	search func(agreed aiprovider.Service, key, model, question string, done func(string, ai.Usage), failed func(ai.Failure)) (cancel func())
 	answer func(agreed aiprovider.Service, key, model string, longest int) Sender
+	file   func(asked Asked, done func(string, ai.Usage), failed func(ai.Failure)) (cancel func())
 	// online reports whether this device has internet.
 	online func() bool
 }

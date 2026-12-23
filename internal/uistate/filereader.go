@@ -6,23 +6,16 @@ package uistate
 
 import (
 	"context"
-	"encoding/base64"
 	"strings"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/ai"
 	"github.com/monstercameron/CashFlux/internal/aiprovider"
+	"github.com/monstercameron/CashFlux/internal/aiservice"
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/importai"
 	"github.com/monstercameron/CashFlux/internal/kernel/documents"
-	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-const (
-	defaultFileModel = "gpt-5.4-mini"
-	// answerWithin is how long the service has. A long scanned statement takes a while.
-	answerWithin = 3 * time.Minute
-)
+const defaultFileModel = "gpt-5.4-mini"
 
 // fileReader sends a file to the AI service that is set up on this device. The kernel calls it only with
 // what a person agreed to for that file. The key stays here.
@@ -49,22 +42,17 @@ func (f fileReader) Terms(_ context.Context, request documents.Request) (documen
 		out.Service, out.Through = address, documents.Server
 	}
 	out.To = aiprovider.ServiceAt(address, out.Through == documents.Server)
-	mime := ""
-	if request.Ask == documents.AskRead {
-		mime = request.MIME
+	cost, err := aiservice.CostOf(request, f.model())
+	if err != nil {
+		return out, err
 	}
-	if cents, known := importai.EstimateCents(f.model(), mime, len(request.Instruction)+len(request.Texts)+len(request.Schema)); known {
-		cost := money.New(cents, "USD")
-		out.Cost = &cost
-	}
-	limit := f.app.AISpendCap()
+	out.Cost, out.AtMost, out.Priced = cost.About, cost.AtMost, cost.Priced
 	switch {
-	case AIDisabled(pr),
-		out.Through == documents.OwnKey && !f.keyWorks(),
+	case AIDisabled(pr):
+		out.Blocked = documents.BlockedOff
+	case out.Through == documents.OwnKey && !f.keyWorks(),
 		out.Through == documents.Server && request.Ask == documents.AskRead && !picture(request): // the server takes no files with pages
 		out.Blocked = documents.BlockedKey
-	case limit > 0 && f.app.AISpendThisMonth().CostUSD >= limit:
-		out.Blocked = documents.BlockedLimit
 	case !reachable(!onlineReady || onlineAtom.Get(), address):
 		out.Blocked = documents.BlockedOffline
 	}
@@ -78,49 +66,21 @@ func (f fileReader) keyWorks() bool {
 	return err == nil && settings.OpenAIKey != "" && !AIKeyWaits(settings.OpenAIKey)
 }
 
-func (f fileReader) Send(ctx context.Context, request documents.Request) (string, error) {
-	type answer struct {
-		text string
-		err  error
+func (f fileReader) Send(ctx context.Context, request documents.Request) (documents.Reply, error) {
+	pr, model := CurrentPrefs(), f.model()
+	asked, err := aiservice.AskedFor(request, f.app.Settings().OpenAIKey, model)
+	if err != nil {
+		return documents.Reply{}, err
 	}
-	answers := make(chan answer, 1)
-	model := f.model()
-	done := func(text string, usage ai.Usage) {
-		f.app.RecordAISpend("import", model, usage)
-		answers <- answer{text: text}
-	}
-	failed := func(why ai.Failure) { answers <- answer{err: sendingError(why)} }
-	cancel := f.send(request, model, done, failed)
-	late := time.NewTimer(answerWithin)
-	defer late.Stop()
-	select {
-	case got := <-answers:
-		return got.text, got.err
-	case <-ctx.Done():
-		cancel()
-		return "", ctx.Err()
-	case <-late.C:
-		cancel()
-		return "", documents.ErrBusy
-	}
-}
-
-func (f fileReader) send(request documents.Request, model string, done func(string, ai.Usage), failed func(ai.Failure)) func() {
-	const answer = "Return the JSON object."
-	pr, key, options := CurrentPrefs(), f.app.Settings().OpenAIKey, importai.RequestOptions(model)
-	server, token := BackendAIActive(pr), EffectiveServerToken(pr.ServerToken)
-	data := "data:" + request.MIME + ";base64," + base64.StdEncoding.EncodeToString(request.Data)
-	switch {
-	case request.Ask == documents.AskCategories:
-		messages := []ai.Message{{Role: "system", Content: request.Instruction}, {Role: "user", Content: request.Texts}}
-		if server {
-			return ai.AskProxy(request.To, pr.ServerURL, token, model, messages, options.Temperature, done, failed)
+	return aiservice.WaitFor(ctx, model, func(done func(string, ai.Usage), failed func(ai.Failure)) func() {
+		if !BackendAIActive(pr) {
+			return aiservice.AskFile(asked, done, failed)
 		}
-		return ai.AskStructured(request.To, key, model, messages, options, "categories", request.Schema, done, failed)
-	case picture(request) && server:
-		return ai.AskProxyAboutPicture(request.To, pr.ServerURL, token, model, request.Instruction, answer, data, options.Temperature, "document", request.Schema, done, failed)
-	case picture(request):
-		return ai.AskAboutPicture(request.To, key, model, request.Instruction, answer, data, options, "document", request.Schema, done, failed)
-	}
-	return ai.AskAboutFile(request.To, key, model, request.Instruction, answer, request.Name, data, options, "document", request.Schema, done, failed)
+		token, warm := EffectiveServerToken(pr.ServerToken), asked.Options.Temperature
+		if asked.Picture != "" {
+			return ai.AskProxyAboutPicture(request.To, pr.ServerURL, token, model, asked.Instruction, asked.Text, asked.Picture, warm, asked.SchemaName, asked.Schema, done, failed)
+		}
+		messages := []ai.Message{{Role: ai.RoleSystem, Content: asked.Instruction}, {Role: ai.RoleUser, Content: asked.Text}}
+		return ai.AskProxy(request.To, pr.ServerURL, token, model, messages, warm, done, failed)
+	})
 }

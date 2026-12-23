@@ -104,10 +104,11 @@ func run() error {
 	here = device.New(state, devices)
 	service.Follow(here) // before anything else is made, so that nothing can ask while no answer says "off"
 	host, err := apphost.New(state, apphost.Options{
-		Observers: observers,
-		Files:     artifactstore.NewMemoryFiles(state.ClockNow),
-		Settings:  here,
-		Asker:     service,
+		Observers:  observers,
+		Files:      artifactstore.NewMemoryFiles(state.ClockNow),
+		Settings:   here,
+		Asker:      service,
+		FileReader: service,
 	})
 	if err != nil {
 		return err

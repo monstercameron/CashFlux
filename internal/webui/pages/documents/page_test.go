@@ -255,6 +255,9 @@ func TestARefusalOfTheServiceSaysWhy(t *testing.T) {
 		{documents.ProblemService, "The AI service did not answer as it should.", false},
 		{documents.ProblemSettings, "The AI service cannot be used the way it is set up.", true},
 		{documents.ProblemKey, "The AI service refused your key.", true},
+		{documents.ProblemLimit, "This month's limit for the AI service is reached.", true},
+		{documents.ProblemCost, "This can cost more than is left of this month's limit. Nothing was sent.", true},
+		{documents.ProblemPrice, "There is a monthly limit, and what this model costs is not known. Nothing was sent.", true},
 	} {
 		t.Run(c.code, func(t *testing.T) {
 			s := open(t, &fake{send: func() error {
@@ -274,6 +277,26 @@ func TestWithoutAKeyNothingCanBeSent(t *testing.T) {
 	s := open(t, &fake{offer: func(o documents.Offer) documents.Offer { o.Blocked = documents.BlockedKey; return o }}, "/documents?send=photo")
 	shows(s, "This needs a key for an AI service. The file waits here.", "Add a key")
 	hides(s, "Send this picture")
+}
+
+// Each reason says what is in the way. Only a lost connection has no way to the settings.
+func TestWhatIsInTheWay(t *testing.T) {
+	for blocked, says := range map[documents.Blocked]string{
+		documents.BlockedOff:     "AI is switched off in Settings. The file waits here.",
+		documents.BlockedRefused: "The AI service did not accept your key. The file waits here.",
+		documents.BlockedLimit:   "This month's limit for the AI service is reached. The file waits here.",
+		documents.BlockedCost:    "This can cost more than is left of this month's limit. The file waits here.",
+		documents.BlockedPrice:   "There is a monthly limit, and what this model costs is not known. The file waits here.",
+		documents.BlockedOffline: "There is no connection. The file waits here.",
+	} {
+		s := open(t, &fake{offer: func(o documents.Offer) documents.Offer { o.Blocked = blocked; return o }}, "/documents?send=photo")
+		shows(s, says)
+		hides(s, "Send this picture")
+		hides(s, "Add a key")
+		if got := strings.Contains(s.Text(), "Look at the settings"); got != (blocked != documents.BlockedOffline) {
+			t.Errorf("%s: a way to the settings: %v", blocked, got)
+		}
+	}
 }
 
 func TestAMemberWhoMayOnlyLookGetsNoButtons(t *testing.T) {

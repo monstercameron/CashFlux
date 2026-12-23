@@ -172,9 +172,13 @@ type Blocked string
 
 // The reasons, the first that applies.
 const (
+	BlockedOff     Blocked = "off"     // AI is switched off
 	BlockedKey     Blocked = "key"     // there is no key
-	BlockedLimit   Blocked = "limit"   // the limit for this month is reached
+	BlockedRefused Blocked = "refused" // the service did not accept the key
 	BlockedOffline Blocked = "offline" // there is no connection
+	BlockedLimit   Blocked = "limit"   // the limit for this month is reached
+	BlockedPrice   Blocked = "price"   // there is a limit, and nobody knows what the model costs
+	BlockedCost    Blocked = "cost"    // it can cost more than is left of the limit
 )
 
 // Offer is what a service would get.
@@ -488,7 +492,9 @@ const (
 	ProblemAgreed  = "documents.problem.agreed"
 	ProblemOffline = "documents.problem.offline"
 	ProblemKey     = "documents.problem.key"    // the service refused the key
-	ProblemLimit   = "documents.problem.limit"  // for this month
+	ProblemLimit   = "documents.problem.limit"  // for this month, and it is reached
+	ProblemCost    = "documents.problem.cost"   // it can be more than is left of the limit
+	ProblemPrice   = "documents.problem.price"  // there is a limit, and nobody knows what the model costs
 	ProblemAnswer  = "documents.problem.answer" // it answered nothing that can be used
 	ProblemCredit  = "documents.problem.credit" // the account at the service has none left
 	ProblemBusy    = "documents.problem.busy"   // for a while
