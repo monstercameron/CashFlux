@@ -108,6 +108,15 @@ func TestGrowthIsAHope(t *testing.T) {
 	s.drawerSays("Without growth it takes $120 a month.")
 }
 
+func TestGrowthIsARiskForACloseGoal(t *testing.T) {
+	const help, risk = "Leave it empty for money that earns nothing.", "Growth is a risk over so short a time: it can also be a loss."
+	s := open(t, "/goals?edit=emergency")
+	s.drawerSays(help)
+	s = open(t, "/goals?edit=emergency", func(f *fake) { f.outcome = func(o *goals.Outcome) { o.GrowthRisky = true } })
+	s.drawerSays(risk)
+	s.lacks(help)
+}
+
 func TestKeepingAnAmount(t *testing.T) {
 	s := open(t, "/goals?try=boat&with=20000", sharing)
 	s.sees("With $200 a month, Boat is reached in April 2027")

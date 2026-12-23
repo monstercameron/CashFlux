@@ -27,12 +27,14 @@ import (
 type goalForm struct {
 	goals.Choices
 	adds bool
+	// risky says that the growth of the draft is a hope for too short a time.
+	risky *rx.Signal[bool]
 }
 
 // adding is the form for a new goal. Afterwards the goal opens, for setting aside what is there
 // already.
 func (p *page) adding(ctx context.Context, open record) h.Node {
-	f := goalForm{open.choices, true}
+	f := goalForm{open.choices, true, rx.New(false)}
 	start := goals.Draft{ID: kernel.NewID(), Measure: goals.Money, Currency: f.Currency, OwnerID: goals.Shared, Rhythm: goals.Weekly}
 	if slices.ContainsFunc(f.Members, func(m goals.Choice) bool { return m.ID == open.panel.member }) {
 		start.OwnerID = open.panel.member
@@ -52,7 +54,7 @@ func (p *page) adding(ctx context.Context, open record) h.Node {
 
 // editing is the form for a goal that exists. It leads back to the goal.
 func (p *page) editing(ctx context.Context, open record) h.Node {
-	f := goalForm{Choices: open.choices}
+	f := goalForm{Choices: open.choices, risky: rx.New(false)}
 	saveOn := func(stamp kernel.Stamp) func(context.Context, goals.Draft) (kernel.Receipt, error) {
 		return func(ctx context.Context, d goals.Draft) (kernel.Receipt, error) {
 			return p.area.Edit(ctx, goals.Edit{Draft: filledIn(d), Stamp: stamp})
@@ -86,6 +88,7 @@ func (p *page) costs(f goalForm) func(context.Context, goals.Draft) ([]design.Se
 		if err != nil {
 			return nil, err
 		}
+		f.risky.Set(o.GrowthRisky)
 		var out []design.Sentence
 		if o.Basics != nil {
 			out = append(out, design.Say("web.goals.form.basics", amountPart("amount", &o.Basics.Month), amountPart("three", &o.Basics.Three), amountPart("six", &o.Basics.Six)))
@@ -112,7 +115,7 @@ func (f goalForm) fields(ctx context.Context) func(*validate.TypedForm[goals.Dra
 				func(d goals.Draft) *money.Money { return d.Target }, func(d *goals.Draft, v *money.Money) { d.Target = v }, currencyOf),
 			design.DayInput(m, widgets.Field{Name: "day", Label: kit.Msg("web.goals.form.day"), Help: kit.Msg("web.goals.form.dayHelp")},
 				func(d goals.Draft) time.Time { return d.Day }, func(d *goals.Draft, v time.Time) { d.Day = v }),
-		}, design.Fold(kit.Msg("web.goals.form.more"), f.rare(m)...)...)
+		}, design.Fold(kit.Msg("web.goals.form.more"), f.rare(ctx, m)...)...)
 	}
 }
 

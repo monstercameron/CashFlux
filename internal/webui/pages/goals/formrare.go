@@ -5,6 +5,7 @@ package goals
 import (
 	"context"
 
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
@@ -17,7 +18,7 @@ import (
 )
 
 // rare are the fields few people need.
-func (f goalForm) rare(m *validate.TypedForm[goals.Draft]) []widgets.FormField[goals.Draft] {
+func (f goalForm) rare(ctx context.Context, m *validate.TypedForm[goals.Draft]) []widgets.FormField[goals.Draft] {
 	saves := unless(m, goals.Money)
 	out := []widgets.FormField[goals.Draft]{
 		design.AmountInput(m, widgets.Field{Name: "monthly", Label: kit.Msg("web.goals.form.gets"), Help: kit.Msg("web.goals.form.getsHelp"), Hidden: saves},
@@ -34,7 +35,7 @@ func (f goalForm) rare(m *validate.TypedForm[goals.Draft]) []widgets.FormField[g
 			func(d goals.Draft) string { return d.OwnerID }, func(d *goals.Draft, v string) { d.OwnerID = v },
 			choiceOptions(f.Members, kit.Option{Value: goals.Shared, Label: kit.Msg("web.goals.form.shared")})))
 	}
-	out = append(out, design.PercentInput(m, widgets.Field{Name: "growth", Label: kit.Msg("web.goals.form.growth"), Hidden: saves},
+	out = append(out, design.PercentInput(m, widgets.Field{Name: "growth", Label: kit.Msg("web.goals.form.growth"), Help: f.growthHelp(ctx), Hidden: saves},
 		func(d goals.Draft) *int { return d.Growth }, func(d *goals.Draft, v *int) { d.Growth = v }))
 	if f.adds && len(f.Currencies) > 1 {
 		out = append(out, f.currency(m, saves))
@@ -48,6 +49,16 @@ func (f goalForm) rare(m *validate.TypedForm[goals.Draft]) []widgets.FormField[g
 		design.TextInput(m, widgets.Field{Name: "note", Label: kit.Msg("web.goals.form.note"), Kind: widgets.FieldTextarea},
 			func(d goals.Draft) string { return d.Note }, func(d *goals.Draft, v string) { d.Note = v }))
 	return append(out, f.own(m)...)
+}
+
+// growthHelp stands beside the growth, and warns there when the day is close.
+func (f goalForm) growthHelp(ctx context.Context) kit.Text {
+	return kit.Fn(func(t *rx.Track) string {
+		if f.risky.Get(t) {
+			return i18n.T(ctx, "web.goals.form.growthRisk")
+		}
+		return i18n.T(ctx, "web.goals.form.growthHelp")
+	})
 }
 
 func (f goalForm) currency(m *validate.TypedForm[goals.Draft], hidden func(*rx.Track, func(string) string) bool) widgets.FormField[goals.Draft] {
