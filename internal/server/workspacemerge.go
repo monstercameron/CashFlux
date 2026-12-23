@@ -73,27 +73,18 @@ func (s *Store) PreviewMerge(sourceUserID, sourceWorkspaceID, targetUserID, targ
 // sees it, and the attachment links come across so the merged dataset's
 // references stay readable.
 func (s *Store) MergeWorkspaceSnapshot(sourceUserID, sourceWorkspaceID, targetUserID, targetWorkspaceID string, policy datasetmerge.Policy, now time.Time, requireLocked bool) (MigrationResult, datasetmerge.Report, error) {
+	return s.mergeWorkspaceSnapshot(sourceUserID, sourceWorkspaceID, targetUserID, targetWorkspaceID, policy, now, requireLocked, nil)
+}
+
+func (s *Store) mergeWorkspaceSnapshot(sourceUserID, sourceWorkspaceID, targetUserID, targetWorkspaceID string, policy datasetmerge.Policy, now time.Time, requireLocked bool, check func(*sql.Tx) error) (MigrationResult, datasetmerge.Report, error) {
 	var report datasetmerge.Report
 	if s == nil || s.db == nil {
 		return MigrationResult{}, report, fmt.Errorf("server store: not configured")
 	}
-	if requireLocked {
-		if err := s.requireBothSuspended(sourceUserID, targetUserID); err != nil {
-			return MigrationResult{}, report, err
-		}
-	}
-	source, ok, err := s.GetSnapshotForUser(sourceUserID, sourceWorkspaceID)
-	if err != nil {
-		return MigrationResult{}, report, err
-	}
-	if !ok || len(source.Dataset) == 0 {
-		return MigrationResult{}, report, fmt.Errorf("server migrate: the source workspace has no snapshot to merge in")
-	}
-	if _, found, err := s.GetWorkspace(targetUserID, targetWorkspaceID); err != nil {
-		return MigrationResult{}, report, err
-	} else if !found {
-		return MigrationResult{}, report, fmt.Errorf("server migrate: target does not own that workspace")
-	}
+	sourceUserID = strings.TrimSpace(sourceUserID)
+	sourceWorkspaceID = strings.TrimSpace(sourceWorkspaceID)
+	targetUserID = strings.TrimSpace(targetUserID)
+	targetWorkspaceID = strings.TrimSpace(targetWorkspaceID)
 
 	defer s.observeDB("MergeWorkspaceSnapshot", time.Now())
 	tx, err := s.db.Begin()
@@ -101,6 +92,34 @@ func (s *Store) MergeWorkspaceSnapshot(sourceUserID, sourceWorkspaceID, targetUs
 		return MigrationResult{}, report, fmt.Errorf("server migrate: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	if check != nil {
+		if err := check(tx); err != nil {
+			return MigrationResult{}, report, err
+		}
+	}
+	if requireLocked {
+		if err := requireBothSuspendedTx(tx, sourceUserID, targetUserID); err != nil {
+			return MigrationResult{}, report, err
+		}
+	}
+	var sourceDataset []byte
+	err = tx.QueryRow(`SELECT dataset_json FROM snapshots WHERE user_id = ? AND workspace_id = ?`,
+		sourceUserID, sourceWorkspaceID).Scan(&sourceDataset)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && len(sourceDataset) == 0) {
+		return MigrationResult{}, report, fmt.Errorf("server migrate: the source workspace has no snapshot to merge in")
+	}
+	if err != nil {
+		return MigrationResult{}, report, fmt.Errorf("server migrate: read source snapshot: %w", err)
+	}
+	var targetOwned int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM workspaces WHERE user_id = ? AND id = ?`,
+		targetUserID, targetWorkspaceID).Scan(&targetOwned); err != nil {
+		return MigrationResult{}, report, fmt.Errorf("server migrate: check target workspace: %w", err)
+	}
+	if targetOwned == 0 {
+		return MigrationResult{}, report, fmt.Errorf("server migrate: target does not own that workspace")
+	}
 
 	var (
 		priorDataset []byte
@@ -121,7 +140,7 @@ func (s *Store) MergeWorkspaceSnapshot(sourceUserID, sourceWorkspaceID, targetUs
 		}
 	}
 
-	merged, report, err := datasetmerge.Merge(priorDataset, source.Dataset, policy)
+	merged, report, err := datasetmerge.Merge(priorDataset, sourceDataset, policy)
 	if err != nil {
 		return MigrationResult{}, report, fmt.Errorf("server migrate: merge: %w", err)
 	}
