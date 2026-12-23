@@ -6,11 +6,28 @@
 package artifactview
 
 import (
+	"cmp"
 	"fmt"
 	"math"
+	"slices"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
+
+// Order returns a copy of artifacts sorted newest-first by CreatedAt,
+// tie-breaking by ID ascending so newly uploaded files appear at the top of
+// page 1 regardless of their generated identifier.
+func Order(artifacts []domain.Artifact) []domain.Artifact {
+	ordered := slices.Clone(artifacts)
+	slices.SortFunc(ordered, func(a, b domain.Artifact) int {
+		if c := b.CreatedAt.Compare(a.CreatedAt); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+	return ordered
+}
 
 // Summary contains the counts and storage figures rendered by the artifact
 // vault. Reference maps include dangling IDs so callers can explain references

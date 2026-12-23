@@ -6,6 +6,7 @@ package app
 
 import (
 	"syscall/js"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/screens"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
@@ -14,6 +15,10 @@ import (
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	uic "github.com/monstercameron/GoWebComponents/v8/ui"
 )
+
+// saveSlowTimeout is how long a durable save may stay in flight before the edit
+// and Quick Add modals show a slow-save notice and re-enable Cancel/Escape.
+var saveSlowTimeout = 10 * time.Second
 
 // TxnEditHost mounts the transaction editor at the shell root. Overlay owns
 // modal focus, Escape, scroll locking and return to the description or pencil.
@@ -33,7 +38,11 @@ func TxnEditHost() uic.Node {
 		openKey = "open"
 	}
 	uic.UseEffect(func() func() {
-		sc := js.Global().Get("document").Call("querySelector", "main.cf-scroll")
+		doc := js.Global().Get("document")
+		if !doc.Truthy() {
+			return nil
+		}
+		sc := doc.Call("querySelector", "main.cf-scroll")
 		if !sc.Truthy() {
 			return nil
 		}
@@ -49,8 +58,10 @@ func TxnEditHost() uic.Node {
 			// delayed re-assert wins without fighting user scrolling.
 			var cb js.Func
 			cb = js.FuncOf(func(js.Value, []js.Value) any {
-				if s2 := js.Global().Get("document").Call("querySelector", "main.cf-scroll"); s2.Truthy() {
-					s2.Set("scrollTop", top)
+				if d2 := js.Global().Get("document"); d2.Truthy() {
+					if s2 := d2.Call("querySelector", "main.cf-scroll"); s2.Truthy() {
+						s2.Set("scrollTop", top)
+					}
 				}
 				return nil
 			})
@@ -63,16 +74,61 @@ func TxnEditHost() uic.Node {
 		return nil
 	}, openKey)
 	dirtyRef := uic.UseRef(false)
+	savingRef := uic.UseRef(false)
+	savingState := uic.UseState(false)
+	slowRef := uic.UseRef(false)
+	slowState := uic.UseState(false)
+	prevIDRef := uic.UseRef("")
+	sessionRef := uic.UseRef(uint64(0))
+	if prevIDRef.Get() != id {
+		prevIDRef.Set(id)
+		sessionRef.Set(sessionRef.Get() + 1)
+	}
 	uic.UseEffect(func() func() {
 		dirtyRef.Set(false)
+		savingRef.Set(false)
+		savingState.Set(false)
+		slowRef.Set(false)
+		slowState.Set(false)
 		return nil
 	}, id)
+	saving := savingState.Get()
+	uic.UseEffect(func() func() {
+		if id == "" || !saving {
+			slowRef.Set(false)
+			slowState.Set(false)
+			return nil
+		}
+		timer := time.AfterFunc(saveSlowTimeout, func() {
+			if savingRef.Get() {
+				slowRef.Set(true)
+				slowState.Set(true)
+			}
+		})
+		return func() { timer.Stop() }
+	}, id, saving)
+	setSaving := func(v bool) {
+		savingRef.Set(v)
+		savingState.Set(v)
+		if !v {
+			slowRef.Set(false)
+			slowState.Set(false)
+		}
+	}
 	close := func() {
+		sessionRef.Set(sessionRef.Get() + 1)
 		dirtyRef.Set(false)
+		savingRef.Set(false)
+		savingState.Set(false)
+		slowRef.Set(false)
+		slowState.Set(false)
 		uistate.SetTxnEdit("")
 	}
 	guardedClose := func() {
-		if !dirtyRef.Get() {
+		if savingRef.Get() && !slowRef.Get() {
+			return
+		}
+		if !dirtyRef.Get() && !slowRef.Get() {
 			close()
 			return
 		}
@@ -82,18 +138,37 @@ func TxnEditHost() uic.Node {
 			}
 		})
 	}
+	session := sessionRef.Get()
+	isSessionCurrent := func() bool { return sessionRef.Get() == session }
+	onDone := func() {
+		if isSessionCurrent() {
+			close()
+		}
+	}
+	onDirty := func(v bool) {
+		if isSessionCurrent() {
+			dirtyRef.Set(v)
+		}
+	}
+	onSaving := func(v bool) {
+		if isSessionCurrent() {
+			setSaving(v)
+		}
+	}
 	return uic.CreateElement(txnEditOverlay, txnEditOverlayProps{
 		Open:    id != "",
-		Body:    uic.CreateElement(screens.TransactionEditForm, screens.TransactionEditFormProps{TxnID: id, OnDone: close, OnDirtyChange: func(v bool) { dirtyRef.Set(v) }}),
-		Delete:  uic.CreateElement(screens.TxnEditDeleteFooter, screens.TransactionEditFormProps{TxnID: id, OnDone: close}),
+		Saving:  saving,
+		Slow:    slowState.Get(),
+		Body:    uic.CreateElement(screens.TransactionEditForm, screens.TransactionEditFormProps{TxnID: id, OnDone: onDone, OnDirtyChange: onDirty, OnSavingChange: onSaving, SessionActive: isSessionCurrent, Saving: saving}),
+		Delete:  uic.CreateElement(screens.TxnEditDeleteFooter, screens.TransactionEditFormProps{TxnID: id, OnDone: onDone, OnSavingChange: onSaving, SessionActive: isSessionCurrent, Saving: saving}),
 		OnClose: guardedClose,
 	})
 }
 
 type txnEditOverlayProps struct {
-	Open         bool
-	Body, Delete uic.Node
-	OnClose      func()
+	Open, Saving, Slow bool
+	Body, Delete       uic.Node
+	OnClose            func()
 }
 
 // txnEditOverlay is the Edit transaction panel. It is the standard flip panel at the medium size,
@@ -112,11 +187,12 @@ func txnEditOverlay(props txnEditOverlayProps) uic.Node {
 		Title: uistate.T("transactions.editTitle"), Width: uiw.FlipMediumW, Height: uiw.FlipMediumH,
 		NoFooter: true, FlushBody: true, OnClose: props.OnClose,
 		Back: Div(css.Class("txn-edit-panel"), Attr("data-testid", "txn-edit-dialog"),
-			Div(css.Class("modal-scroll"), props.Body),
+			Div(css.Class("modal-scroll"), props.Body,
+				If(props.Slow, P(css.Class("txn-form-help"), Attr("role", "status"), Attr("data-testid", "txn-edit-saving-slow"), uistate.T("txint.savingSlow")))),
 			Div(css.Class("modal-foot"), props.Delete,
 				Div(css.Class("txn-form-footer-actions"),
-					Button(css.Class("btn"), Type("button"), Attr("data-testid", "txn-edit-cancel"), OnClick(cancel), uistate.T("action.cancel")),
-					Button(css.Class("btn btn-primary"), Type("submit"), Attr("form", "txn-edit-form"),
+					Button(css.Class("btn"), Type("button"), Disabled(props.Saving && !props.Slow), Attr("data-testid", "txn-edit-cancel"), OnClick(cancel), uistate.T("action.cancel")),
+					Button(css.Class("btn btn-primary"), Type("submit"), Disabled(props.Saving), Attr("form", "txn-edit-form"),
 						Attr("data-testid", "txn-edit-save"), uistate.T("action.save")))),
 		),
 	})

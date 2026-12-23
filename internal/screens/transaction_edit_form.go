@@ -112,6 +112,14 @@ type TransactionEditFormProps struct {
 	OnDone func()
 	// OnDirtyChange reports whether any editable field differs from its seeded value (#74).
 	OnDirtyChange func(bool)
+	// OnSavingChange reports synchronously when a durable save starts or finishes,
+	// so the host modal can ignore close attempts while a write is in flight.
+	OnSavingChange func(bool)
+	// SessionActive reports whether the hosting modal is still open for this edit
+	// session, so late durable callbacks never affect a newly opened modal.
+	SessionActive func() bool
+	// Saving disables footer controls outside the form while a write is in flight.
+	Saving bool
 }
 
 // TransactionEditForm is the standalone edit-a-transaction form used by the
@@ -163,7 +171,7 @@ func useTxnEditState(props TransactionEditFormProps) txnEditState {
 	txn, found := app.TransactionByID(props.TxnID)
 	s := txnEditState{app: app, props: props, txn: txn, found: found, categories: app.Categories(), members: app.Members()}
 	s.merchantPanel = ui.UseMemo(func() ui.Node { return merchantContextPanel(app, txn) }, app, app.ContentRev(), txn.ID)
-	seeded := txnform.Seed(txn, found)
+	seeded := ui.UseMemo(func() txnform.Draft { return txnform.Seed(txn, found) }, props.TxnID, found)
 	s.form = ui.UseForm(seeded)
 	dirty := txnform.IsDirty(seeded, s.form.Get())
 	ui.UseEffect(func() func() {
@@ -178,10 +186,25 @@ func useTxnEditState(props TransactionEditFormProps) txnEditState {
 	s.categoryPickerOpen = ui.UseState(false)
 	s.splitOpen = ui.UseState(false)
 	s.saveLease = useTxnFormLease(props.TxnID)
-	ui.UseEffect(func() func() { s.saving.Set(false); return nil }, props.TxnID)
+	ui.UseEffect(func() func() { s.setSaving(false); return nil }, props.TxnID)
 	s.simState = ui.UseState[[]similartxns.Candidate](nil)
 	s.simTarget = ui.UseState(domain.Transaction{})
 	return s
+}
+
+func (s txnEditState) setSaving(v bool) {
+	s.saving.Set(v)
+	if s.props.OnSavingChange != nil {
+		s.props.OnSavingChange(v)
+	}
+}
+
+func (s txnEditState) isCurrentSave() func() bool {
+	leaseCurrent := s.saveLease.check()
+	sessionActive := s.props.SessionActive
+	return func() bool {
+		return leaseCurrent() && (sessionActive == nil || sessionActive())
+	}
 }
 
 // edit applies one change to the draft as a single update, so two fields changed together (the
@@ -305,14 +328,14 @@ func (s txnEditState) saveSplits(updated domain.Transaction) {
 		return
 	}
 	live, labelKey := txnform.SplitUpdate(live, updated)
-	isCurrent := s.saveLease.check()
-	s.saving.Set(true)
+	isCurrent := s.isCurrentSave()
+	s.setSaving(true)
 	label := uistate.T(labelKey)
 	_ = CommitUndoable(s.app, label, []string{live.ID}, func() error { return s.app.PutTransactionsAtomic([]domain.Transaction{live}) }, func(err error) {
 		if !isCurrent() {
 			return
 		}
-		s.saving.Set(false)
+		s.setSaving(false)
 		if err != nil {
 			s.showProblem(txnEditSaveError(err))
 		}
@@ -357,8 +380,8 @@ func (s txnEditState) save() {
 }
 
 func (s txnEditState) performSave(t domain.Transaction, syncDirectionOut, removePartner bool) {
-	isCurrent := s.saveLease.check()
-	s.saving.Set(true)
+	isCurrent := s.isCurrentSave()
+	s.setSaving(true)
 	ids := s.app.ExpandTransferPairs([]string{t.ID})
 	_ = CommitUndoable(s.app, uistate.T("toast.txnUpdated"), ids, func() error {
 		var err error
@@ -382,7 +405,7 @@ func (s txnEditState) performSave(t domain.Transaction, syncDirectionOut, remove
 			}
 			return
 		}
-		s.saving.Set(false)
+		s.setSaving(false)
 		if err != nil {
 			s.showProblem(txnEditSaveError(err))
 			return
@@ -443,12 +466,12 @@ func (s txnEditState) applySimilar() {
 		return
 	}
 	isCurrent := s.saveLease.check()
-	s.saving.Set(true)
+	s.setSaving(true)
 	_ = CommitUndoable(s.app, uistate.T("similartxns.applied", len(writes)), ids, func() error { return s.app.PutTransactionsAtomic(writes) }, func(err error) {
 		if !isCurrent() {
 			return
 		}
-		s.saving.Set(false)
+		s.setSaving(false)
 		if err != nil {
 			s.showProblem(txnEditSaveError(err))
 			return
@@ -461,13 +484,13 @@ func (s txnEditState) applySimilar() {
 }
 
 func (s txnEditState) attach() {
-	isCurrent := s.saveLease.check()
+	isCurrent := s.isCurrentSave()
 	pickFile("image/*", func(name, mime string, data []byte) {
 		if !isCurrent() {
 			return
 		}
 		art := txnform.ReceiptArtifact(id.New(), name, mime, data, time.Now())
-		s.saving.Set(true)
+		s.setSaving(true)
 		// Attachment storage waits for IndexedDB, so release FileReader's JS
 		// callback before the atomic receipt and transaction write begins.
 		go func() {
@@ -477,7 +500,7 @@ func (s txnEditState) attach() {
 			stored, err := s.app.StoreBlobForArtifact(art)
 			if err != nil {
 				if isCurrent() {
-					s.saving.Set(false)
+					s.setSaving(false)
 					s.showProblem(txnEditSaveError(err))
 				}
 				return
@@ -492,7 +515,7 @@ func (s txnEditState) attach() {
 				if !isCurrent() {
 					return
 				}
-				s.saving.Set(false)
+				s.setSaving(false)
 				if err != nil {
 					s.errMsg.Set(txnEditSaveError(err))
 				}
@@ -925,15 +948,28 @@ func txnEditDeleteFooter(props TransactionEditFormProps) ui.Node {
 		txn, found = app.TransactionByID(props.TxnID)
 	}
 	remove := ui.UseEvent(Prevent(func() {
-		if !found {
+		if !found || props.Saving {
 			return
 		}
 		uistate.ConfirmModal(txnDeletePrompt(app, txn), true, func(confirmed bool) {
 			if !confirmed {
 				return
 			}
+			if props.OnSavingChange != nil {
+				props.OnSavingChange(true)
+			}
 			ids := app.ExpandTransferPairs([]string{props.TxnID})
+			sessionActive := props.SessionActive
 			_ = CommitUndoable(app, uistate.T("toast.txnDeleted"), ids, func() error { _, err := app.DeleteTransactionsBulkExpanded(ids); return err }, func(err error) {
+				if sessionActive != nil && !sessionActive() {
+					if err != nil {
+						uistate.PostNotice(uistate.T("sol1.deleteFailed"), true)
+					}
+					return
+				}
+				if props.OnSavingChange != nil {
+					props.OnSavingChange(false)
+				}
 				if err != nil {
 					uistate.PostNotice(uistate.T("sol1.deleteFailed"), true)
 					return
@@ -944,19 +980,20 @@ func txnEditDeleteFooter(props TransactionEditFormProps) ui.Node {
 			})
 		})
 	}))
-	return ui.CreateElement(txnEditDeleteButton, txnEditDeleteButtonProps{Found: found, Remove: remove})
+	return ui.CreateElement(txnEditDeleteButton, txnEditDeleteButtonProps{Found: found, Disabled: props.Saving, Remove: remove})
 }
 
 type txnEditDeleteButtonProps struct {
-	Found  bool
-	Remove ui.Handler
+	Found    bool
+	Disabled bool
+	Remove   ui.Handler
 }
 
 func txnEditDeleteButton(props txnEditDeleteButtonProps) ui.Node {
 	if !props.Found {
 		return Fragment()
 	}
-	return Button(css.Class("btn btn-ghost txn-edit-delete"), Type("button"), Attr("data-testid", "txn-edit-delete"), OnClick(props.Remove), uistate.T("r9f.deleteTransaction"))
+	return Button(css.Class("btn btn-ghost txn-edit-delete"), Type("button"), Disabled(props.Disabled), Attr("data-testid", "txn-edit-delete"), OnClick(props.Remove), uistate.T("r9f.deleteTransaction"))
 }
 
 // Transaction direction values for the edit form's sign control. They are the

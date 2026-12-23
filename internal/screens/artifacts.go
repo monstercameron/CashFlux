@@ -56,7 +56,7 @@ func artifactVaultSnapshot(app *appstate.App) (artifactVaultFacts, error) {
 	if err != nil {
 		return artifactVaultFacts{}, err
 	}
-	prepared := artifactVaultFacts{Artifacts: dataset.Artifacts, Summary: summary}
+	prepared := artifactVaultFacts{Artifacts: artifactview.Order(dataset.Artifacts), Summary: summary}
 	artifactsSummaryCache.Set(key, prepared)
 	return prepared, nil
 }
@@ -114,6 +114,7 @@ func Artifacts() ui.Node {
 					return
 				}
 				app.RefreshBlobUsage()
+				pageS.Set(1)
 				refresh()
 				uistate.RequestPersist()
 			}()
@@ -135,6 +136,7 @@ func Artifacts() ui.Node {
 				notify(err.Error())
 				return
 			}
+			pageS.Set(1)
 			refresh()
 		})
 	}

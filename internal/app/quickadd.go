@@ -57,6 +57,9 @@ func quickAddForm(props quickAddFormProps) uic.Node {
 	focus := uic.UseState("")
 	categoryOpen := uic.UseState(false)
 	draftID := uic.UseRef("")
+	savingRef := uic.UseRef(false)
+	slowRef := uic.UseRef(false)
+	slowState := uic.UseState(false)
 	memberLens := uistate.UseMemberLens()
 	txFilter := uistate.UseTxFilter().Get()
 	var source txnform.QuickSource
@@ -88,7 +91,10 @@ func quickAddForm(props quickAddFormProps) uic.Node {
 		transferOpen.Set(true)
 	}
 	guardedClosePanel := func() {
-		if !txnform.IsQuickDirty(draft.Get()) {
+		if savingRef.Get() && !slowRef.Get() {
+			return
+		}
+		if !txnform.IsQuickDirty(draft.Get()) && !slowRef.Get() {
 			closePanel()
 			return
 		}
@@ -119,18 +125,41 @@ func quickAddForm(props quickAddFormProps) uic.Node {
 		return nil
 	}, "quickadd-seed:"+strconv.FormatBool(open.Get())+":"+seedKind.Get())
 	save, saving := useQuickAddSave(quickAddSaveProps{App: props.App, Open: props.Open, Draft: draft.Get, Source: source,
-		AccountID: view.AccountID, Date: view.Date, DraftID: draftID, Invalid: func(field string) { attempted.Set(true); focus.Set(field) }})
+		AccountID: view.AccountID, Date: view.Date, DraftID: draftID, Invalid: func(field string) { attempted.Set(true); focus.Set(field) },
+		OnSavingChange: func(v bool) {
+			savingRef.Set(v)
+			if !v {
+				slowRef.Set(false)
+				slowState.Set(false)
+			}
+		}})
+	uic.UseEffect(func() func() {
+		if !props.Open || !saving {
+			slowRef.Set(false)
+			slowState.Set(false)
+			return nil
+		}
+		timer := time.AfterFunc(saveSlowTimeout, func() {
+			if savingRef.Get() {
+				slowRef.Set(true)
+				slowState.Set(true)
+			}
+		})
+		return func() { timer.Stop() }
+	}, props.Open, saving)
 	if !props.Open {
 		return Fragment()
 	}
+	slow := slowState.Get()
 	fields := quickAddFieldsProps{Draft: draft.Get(), View: view, Source: source, Change: draft.Update, Focus: focus.Set,
 		Close: closePanel, Transfer: func() { transferOpen.Set(true) }, OpenTransferSeed: openTransferWithSeed, CategoryOpen: categoryOpen.Get(), SetCategoryOpen: categoryOpen.Set, App: props.App}
-	footer := uic.CreateElement(quickAddFooter, quickAddFooterProps{Saving: saving, Close: guardedClosePanel,
+	footer := uic.CreateElement(quickAddFooter, quickAddFooterProps{Saving: saving, Slow: slow, Close: guardedClosePanel,
 		Save: func() { save(closePanel) }, Another: func() { save(reset) }})
 	return ui.FlipPanel(ui.FlipPanelProps{Title: uistate.T("quickAdd.title"), Width: ui.FlipMediumW, Height: ui.FlipMediumH,
 		NoFooter: true, FlushBody: true, OnClose: guardedClosePanel,
 		Back: Div(css.Class("txn-add-panel"), Attr("data-testid", "txn-add-dialog"),
-			Div(css.Class("modal-scroll"), uic.CreateElement(quickAddBody, fields)),
+			Div(css.Class("modal-scroll"), uic.CreateElement(quickAddBody, fields),
+				If(slow, P(css.Class("txn-form-help"), Attr("role", "status"), Attr("data-testid", "txn-add-saving-slow"), uistate.T("txint.savingSlow")))),
 			footer),
 	})
 }
@@ -143,15 +172,22 @@ type quickAddSaveProps struct {
 	AccountID, Date string
 	DraftID         uic.Ref[string]
 	Invalid         func(string)
+	OnSavingChange  func(bool)
 }
 
 // useQuickAddSave owns browser persistence and lifecycle hooks, never draft decisions.
 func useQuickAddSave(p quickAddSaveProps) (func(func()), bool) {
 	saving := uic.UseState(false)
+	setSaving := func(v bool) {
+		saving.Set(v)
+		if p.OnSavingChange != nil {
+			p.OnSavingChange(v)
+		}
+	}
 	generation := uic.UseRef(uint64(0))
 	uic.UseEffect(func() func() {
 		generation.Set(generation.Get() + 1)
-		saving.Set(false)
+		setSaving(false)
 		return func() { generation.Set(generation.Get() + 1) }
 	}, p.Open)
 	return func(after func()) {
@@ -173,7 +209,7 @@ func useQuickAddSave(p quickAddSaveProps) (func(func()), bool) {
 		}
 		t = p.App.AutoCategorizeTransaction(t)
 		current := generation.Get()
-		saving.Set(true)
+		setSaving(true)
 		confirmMsg := uistate.T("quickAdd.added")
 		if p.Source.DefaultAccount != "" && p.AccountID != "" && p.AccountID != p.Source.DefaultAccount {
 			for _, acct := range p.Source.Accounts {
@@ -197,14 +233,14 @@ func useQuickAddSave(p quickAddSaveProps) (func(func()), bool) {
 			if err != nil {
 				uistate.PostNotice(uistate.T("txint.transactionNotSaved"), true)
 				if generation.Get() == current {
-					saving.Set(false)
+					setSaving(false)
 				}
 				return
 			}
 			if generation.Get() != current {
 				return
 			}
-			saving.Set(false)
+			setSaving(false)
 			if after != nil {
 				after()
 			}
@@ -493,13 +529,13 @@ func quickAddTemplates(p quickAddFieldsProps) uic.Node {
 }
 
 type quickAddFooterProps struct {
-	Saving               bool
+	Saving, Slow         bool
 	Close, Another, Save func()
 }
 
 func quickAddFooter(p quickAddFooterProps) uic.Node {
 	return Div(css.Class("modal-foot"),
-		Button(css.Class("btn"), Type("button"), Attr("data-testid", "txn-add-cancel"), OnClick(p.Close), uistate.T("action.cancel")),
+		Button(css.Class("btn"), Type("button"), Disabled(p.Saving && !p.Slow), Attr("data-testid", "txn-add-cancel"), OnClick(p.Close), uistate.T("action.cancel")),
 		Button(css.Class("btn"), Type("button"), Disabled(p.Saving), Attr("data-testid", "txn-add-another"), OnClick(p.Another), uistate.T("quickAdd.saveAndAnother")),
 		Button(css.Class("btn btn-primary"), Type("button"), Disabled(p.Saving), Attr("aria-busy", strconv.FormatBool(p.Saving)), Attr("id", "txn-add-save"), Attr("data-testid", "flip-save"), OnClick(p.Save), uistate.T("action.save")))
 }
