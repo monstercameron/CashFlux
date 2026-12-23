@@ -1,0 +1,125 @@
+# Runs main and the open repairs side by side. This branch never lands.
+name: Compare with main
+on:
+  push:
+    branches: [test/main-security-compare]
+permissions:
+  contents: read
+concurrency:
+  group: compare-security
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  NAMED: >-
+    TestAStartKeepsEveryValueOfTheDevice TestChangesForOthersHaveNothingOfTheDevice TestAWorkspaceFromAFileGetsTheAIAddressOfTheDevice
+    TestABackupKeepsWhatEachWorkspaceHasOfTheDevice TestARestoreKeepsTheConnections TestChangesOfOthersKeepTheValuesOfTheDevice
+    TestSignInStaysAtItsAddress TestBuyingStaysAtItsAddress TestOneWayOut
+jobs:
+  native:
+    name: native ${{ matrix.ref }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        ref: [main, fix/main-device-values, fix/main-server-redirects, fix/main-file-limits]
+    steps:
+      - uses: actions/checkout@v7
+        with: { path: tools }
+      - uses: actions/checkout@v7
+        with: { path: src, ref: "${{ matrix.ref }}" }
+      - uses: actions/setup-go@v7
+        with: { go-version-file: src/go.mod, cache-dependency-path: src/go.sum }
+      - name: Tests
+        working-directory: src
+        run: |
+          git log -1 --format='%H %s'
+          go test -json ./... 2>&1 | python3 ../tools/tools/compare/summary.py
+      - name: Scans and builds
+        if: always()
+        working-directory: src
+        run: |
+          go run github.com/zricethezav/gitleaks/v8@latest detect --no-git --source . --config .gitleaks.toml --redact --verbose; echo "SECRETS SCAN exit $?"
+          go run ./cmd/api_compat_guard; echo "API GUARD exit $?"
+          go build -o /dev/null ./cmd/cashflux-server; echo "SERVER BUILD exit $?"
+          for p in . ./cmd/cashflux-admin ./cmd/cashflux-portal; do GOOS=js GOARCH=wasm go build -o /dev/null $p; echo "WASM BUILD $p exit $?"; done
+          go run github.com/securego/gosec/v2/cmd/gosec@17ad2dd7533fd4c773d916e2bc81446917d593b5 -quiet -severity high -confidence medium -exclude-dir=e2e -exclude-dir=internal/i18n ./... > gosec.txt 2>&1; echo "GOSEC exit $?"
+          grep -E '^\[|G[0-9]{3}' gosec.txt | head -40
+
+  components:
+    name: components ${{ matrix.package }} ${{ matrix.ref }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        ref: [main, fix/main-device-values]
+        package: [app, screens, uistate]
+    steps:
+      - uses: actions/checkout@v7
+        with: { path: tools }
+      - uses: actions/checkout@v7
+        with: { path: src, ref: "${{ matrix.ref }}" }
+      - uses: actions/setup-go@v7
+        with: { go-version-file: src/go.mod, cache-dependency-path: src/go.sum }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - name: Tests
+        working-directory: src
+        run: |
+          git log -1 --format='%H %s'
+          bash ../tools/tools/compare/wasm.sh ./internal/${{ matrix.package }}/ 2>&1 | python3 ../tools/tools/compare/summary.py
+
+  before:
+    # The new tests with the code of main. They have to fail here.
+    name: new tests, code of main
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with: { path: tools }
+      - uses: actions/checkout@v7
+        with: { path: src, fetch-depth: 0 }
+      - uses: actions/setup-go@v7
+        with: { go-version-file: src/go.mod, cache-dependency-path: src/go.sum }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - name: Server
+        working-directory: src
+        run: |
+          git checkout -q --detach origin/main
+          git checkout -q origin/fix/main-server-redirects -- internal/server/outbound_test.go
+          go test -json -timeout 5m ./internal/server -run 'TestSignInStaysAtItsAddress|TestBuyingStaysAtItsAddress|TestOneWayOut' 2>&1 | python3 ../tools/tools/compare/summary.py
+      - name: Files
+        if: always()
+        working-directory: src
+        run: |
+          git reset -q --hard origin/main
+          git checkout -q origin/fix/main-file-limits -- internal/pdftext/endless_test.go internal/pdftext/pdftext_test.go internal/xlsx/xlsx_test.go internal/docx/docx_test.go
+          for p in pdftext xlsx docx; do echo "== $p"; go test -json -timeout 60s ./internal/$p 2>&1 | python3 ../tools/tools/compare/summary.py; done
+      - name: Numbers
+        if: always()
+        working-directory: src
+        run: |
+          git reset -q --hard origin/main
+          git checkout -q origin/fix/main-number-limits -- internal/txnclassify/limits_test.go internal/budgetview/entry_impact_period_test.go
+          go test -json -timeout 5m ./internal/txnclassify ./internal/budgetview 2>&1 | python3 ../tools/tools/compare/summary.py
+      - name: Device values, native
+        if: always()
+        working-directory: src
+        run: |
+          git reset -q --hard origin/main && git checkout -q --detach origin/fix/main-device-values
+          git checkout -q origin/main -- internal/appstate/appstate.go internal/appstate/artifact_ops.go
+          sed -i 's/if cfg.ForOthers != nil {/if false {/; s/if e.cfg.ForOthers != nil {/if false {/' internal/syncengine/engine.go
+          git diff --stat HEAD
+          go test -json -timeout 10m ./internal/appstate ./internal/syncengine 2>&1 | python3 ../tools/tools/compare/summary.py
+      - name: Device values, app
+        if: always()
+        working-directory: src
+        run: |
+          git checkout -q origin/main -- internal/app/backupall.go internal/app/sync_v2_adapter.go
+          bash ../tools/tools/compare/wasm.sh -run 'TestARestoreKeepsTheConnections|TestChangesOfOthersKeepTheValuesOfTheDevice' ./internal/app/ 2>&1 | python3 ../tools/tools/compare/summary.py
