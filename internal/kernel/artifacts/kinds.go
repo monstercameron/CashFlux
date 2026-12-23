@@ -22,7 +22,7 @@ const plainData = "application/octet-stream"
 // endings are the endings of the types that files are kept with.
 var endings = map[string]string{
 	"image/png": ".png", "image/jpeg": ".jpg", "image/jpg": ".jpg", "image/gif": ".gif", "image/webp": ".webp", "image/heic": ".heic",
-	"image/heif": ".heif", "image/avif": ".avif", "image/bmp": ".bmp", "image/tiff": ".tiff", "application/pdf": ".pdf",
+	"image/heif": ".heif", "image/avif": ".avif", "image/bmp": ".bmp", "image/tiff": ".tiff", docfile.SVG: ".svg", "application/pdf": ".pdf",
 	"text/csv": ".csv", "text/tab-separated-values": ".tsv", "text/plain": ".txt", "application/json": ".json",
 }
 

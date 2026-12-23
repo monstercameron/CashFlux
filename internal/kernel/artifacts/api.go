@@ -335,6 +335,10 @@ type Table struct {
 // Contents is what is in a file.
 type Contents struct {
 	// Name is File.FileName.
+	//
+	// MIME is application/octet-stream for a type that is not taken any more. Only a picture that is an
+	// SVG drawing keeps image/svg+xml: earlier versions took those. It may be shown with design.FileView
+	// and downloaded, and never be opened as a page.
 	Name, MIME string
 	Data       []byte
 }

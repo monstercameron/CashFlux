@@ -46,6 +46,13 @@ func TestDownloadAndPrint(t *testing.T) {
 	if len(browser.Downloads) != 1 || browser.Downloads[0].Filename != "a.csv" || string(browser.Downloads[0].Data) != "1" {
 		t.Errorf("downloaded %+v", browser.Downloads)
 	}
+	browser = &device.Mock{}
+	if err := design.DownloadFile(device.WithMock(t.Context(), browser), design.PickedFile{Name: "logo.svg", MIME: "image/svg+xml", Data: []byte("<svg/>")}); err != nil {
+		t.Fatal(err)
+	}
+	if len(browser.Downloads) != 1 || browser.Downloads[0].Filename != "logo.svg" || browser.Downloads[0].MimeType != "application/octet-stream" {
+		t.Errorf("a drawing: downloaded %+v", browser.Downloads)
+	}
 	if err := design.Print(t.Context()); !errors.Is(err, device.ErrUnavailable) {
 		t.Errorf("printing off the browser said %v", err)
 	}

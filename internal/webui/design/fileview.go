@@ -4,6 +4,7 @@ package design
 
 import (
 	"context"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/css"
@@ -94,9 +95,14 @@ func FileView(ctx context.Context, o FileViewOpts) h.Node {
 	})
 }
 
-// DownloadFile hands a file to the browser, which puts it where downloads go.
+// DownloadFile hands a file to the browser, which puts it where downloads go. A drawing goes without its
+// type, so that a browser which opens files instead of saving them does not run what is in it.
 func DownloadFile(ctx context.Context, file PickedFile) error {
-	return device.DownloadBlob(ctx, file.Name, file.MIME, file.Data)
+	mime := file.MIME
+	if strings.HasPrefix(mime, "image/svg") {
+		mime = "application/octet-stream"
+	}
+	return device.DownloadBlob(ctx, file.Name, mime, file.Data)
 }
 
 // Print opens the browser's print window, once everything that changed is on the page, and returns

@@ -77,3 +77,20 @@ func TestSafeLink(t *testing.T) {
 		}
 	}
 }
+
+// A drawing never gets an address of its own, only the frame that shows it (#742).
+func TestADrawingIsShownInAFrame(t *testing.T) {
+	const drawing = `<svg xmlns="http://www.w3.org/2000/svg" width="4" height="3" onload="alert(1)"><script>alert(2)</script></svg>`
+	got := picture("image/svg+xml; charset=utf-8", []byte(drawing))
+	if text := string(got.data); got.kind != "image/svg+xml" || !strings.Contains(text, "<image ") || strings.Contains(text, "script") || strings.Contains(text, "onload") {
+		t.Errorf("a drawing: %s %s", got.kind, got.data)
+	}
+	if got := picture("image/png", []byte("png")); got.kind != "image/png" || string(got.data) != "png" {
+		t.Errorf("a photo: %s %s", got.kind, got.data)
+	}
+	for kind, data := range map[string]string{"text/html": drawing, "image/svg+xml": "<html>" + drawing + "</html>", "application/octet-stream": drawing, "": drawing} {
+		if got := picture(kind, []byte(data)); len(got.data) != 0 {
+			t.Errorf("%q: %s", kind, got.data)
+		}
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/artifacts"
+	"github.com/monstercameron/CashFlux/internal/docfile"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
@@ -183,5 +184,9 @@ func (s *service) Contents(ctx context.Context, fileID string) (Contents, error)
 	if err != nil {
 		return Contents{}, err
 	}
-	return handedOut(file.Artifact, found), nil
+	out := handedOut(file.Artifact, found)
+	if kindOf(file.Artifact) == Picture && docfile.IsSVG(out.Data) {
+		out.MIME = docfile.SVG // a drawing that an earlier version took; design.FileView knows how to show it
+	}
+	return out, nil
 }

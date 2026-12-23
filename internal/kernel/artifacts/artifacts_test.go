@@ -190,6 +190,31 @@ func TestTablesComeBackAsTheyWere(t *testing.T) {
 	}
 }
 
+// Earlier versions took SVG drawings, scripts and links in them included. They are shown again (#742),
+// and nothing else that a browser runs is, whatever its record says.
+func TestADrawingOfAnEarlierVersion(t *testing.T) {
+	const drawing = `<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(2)</script><image href="https://elsewhere.example/a.png"/></svg>`
+	const page = `<html xmlns="http://www.w3.org/1999/xhtml">` + drawing + `</html>`
+	f, _, api := start(t)
+	for id, c := range map[string]struct{ kind, name, mime, data, wantName, want string }{
+		"logo":       {"image", "Logo", "image/svg+xml", drawing, "Logo.svg", "image/svg+xml"},
+		"paper":      {"", "plan.svg", "image/svg+xml", drawing, "plan.svg", "image/svg+xml"},
+		"named":      {"image", "plan.svg", "", drawing, "plan.svg", "image/svg+xml"},
+		"page":       {"image", "page.svg", "image/svg+xml", page, "page.svg", "application/octet-stream"},
+		"html":       {"image", "page.html", "text/html", page, "page.html", "application/octet-stream"},
+		"xml":        {"image", "a.xml", "text/xml", "<?xml version=\"1.0\"?><note/>", "a.xml", "application/octet-stream"},
+		"no picture": {"document", "plan.txt", "text/plain", drawing, "plan.txt", "application/octet-stream"},
+	} {
+		kerneltest.Seed(t, f, kernel.Artifacts, domain.Artifact{ID: id, Name: c.name, Kind: c.kind, MIME: c.mime, Bytes: []byte(c.data), Size: len(c.data)})
+		got, err := api.Contents(t.Context(), id)
+		if err != nil || got.MIME != c.want || got.Name != c.wantName || string(got.Data) != c.data {
+			t.Errorf("%s: got %q %q %q, %v", id, got.Name, got.MIME, got.Data, err)
+		}
+	}
+	_, err := api.Add(t.Context(), artifacts.Draft{FileID: "new", Upload: artifacts.Upload{Name: "Logo", MIME: "image/svg+xml", Data: []byte(drawing)}})
+	wantProblem(t, err, artifacts.ProblemType)
+}
+
 // FuzzBytesInAreBytesOut keeps the rule of #430: what is downloaded is what was uploaded.
 func FuzzBytesInAreBytesOut(f *testing.F) {
 	f.Add("a.csv", "text/csv", []byte("a,b\n1,2,3\n"))
