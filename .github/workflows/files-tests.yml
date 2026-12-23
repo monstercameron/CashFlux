@@ -1,0 +1,49 @@
+name: Tests of lasting file storage
+
+on:
+  push:
+    branches: [port/kernel-a4]
+
+jobs:
+  native-race:
+    name: native artifactstore & artifacts (-race)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: gofmt -l internal/artifactstore internal/keep/browserdisk cmd/cashflux-web | tee /dev/stderr | (! grep .)
+      - run: go vet ./internal/artifactstore ./internal/kernel/artifacts ./internal/kernel/apphost
+      - run: go test -race -cover ./internal/artifactstore ./internal/kernel/artifacts
+
+  wasm-tests:
+    name: wasm tests (artifactstore, browserdisk, localdb)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: bash tools/wasm-test.sh ./internal/artifactstore/ ./internal/keep/browserdisk/ ./internal/localdb/
+
+  browser-vet:
+    name: compiles for the browser
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - env:
+          GOOS: js
+          GOARCH: wasm
+        run: |
+          go vet ./internal/artifactstore/... ./internal/keep/browserdisk/... ./cmd/cashflux-web
+          go build -o /dev/null ./cmd/cashflux-web
