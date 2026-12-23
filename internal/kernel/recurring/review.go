@@ -13,7 +13,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/cancelwatch"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
@@ -211,42 +210,21 @@ func (b records) prices(r kernel.Reader, categories []domain.Category) ([]PriceR
 	if err != nil {
 		return nil, err
 	}
-	byCurrency := map[string][]domain.Recurring{}
-	for _, item := range b.Items {
-		if item.Active() {
-			byCurrency[item.Amount.Currency] = append(byCurrency[item.Amount.Currency], item)
-		}
-	}
 	var out []PriceRise
-	for _, code := range slices.Sorted(maps.Keys(byCurrency)) {
-		for _, c := range smartengine.DetectCreep(smartengine.Input{Now: b.now, Base: code, Rates: b.Rates,
-			Transactions: b.convertible(code), Recurring: byCurrency[code]}) {
-			item, _ := b.Item(c.RecurringID)
-			rise := PriceRise{ItemID: item.ID, Name: item.Label, Old: money.New(c.ExpectedMinor, code), New: money.New(c.NewMinor, code), Times: c.Cycles}
-			if budget, ok := pricecreep.BudgetFor(item, b.Accounts, categories, budgets); ok {
-				start, _ := budgeting.PeriodRangeAnchored(budget.Period, b.Today, preferences.WeekStartWeekday(), preferences.PayAnchor())
-				if now, after, err := raised(budget.WithBaseCurrency(b.base()), item, rise.New, start, b.Rates); err == nil {
-					rise.BudgetID, rise.Budget, rise.Now, rise.After = budget.ID, budget.Name, now, after
-				}
+	active := slices.DeleteFunc(slices.Clone(b.Items), func(item domain.Recurring) bool { return !item.Active() })
+	for _, c := range smartengine.CreepInOwnCurrency(smartengine.Input{Now: b.now, Rates: b.Rates, Transactions: b.Transactions, Recurring: active}) {
+		item, _ := b.Item(c.RecurringID)
+		rise := PriceRise{ItemID: item.ID, Name: item.Label, Old: money.New(c.ExpectedMinor, c.Currency), New: money.New(c.NewMinor, c.Currency), Times: c.Cycles}
+		if budget, ok := pricecreep.BudgetFor(item, b.Accounts, categories, budgets); ok {
+			start, _ := budgeting.PeriodRangeAnchored(budget.Period, b.Today, preferences.WeekStartWeekday(), preferences.PayAnchor())
+			if now, after, err := raised(budget.WithBaseCurrency(b.base()), item, rise.New, start, b.Rates); err == nil {
+				rise.BudgetID, rise.Budget, rise.Now, rise.After = budget.ID, budget.Name, now, after
 			}
-			out = append(out, rise)
 		}
+		out = append(out, rise)
 	}
 	slices.SortStableFunc(out, func(a, b PriceRise) int { return cmp.Compare(a.Name, b.Name) })
 	return out, nil
-}
-
-// convertible returns the transactions with an amount that can be compared in a currency.
-func (b records) convertible(code string) []domain.Transaction {
-	var out []domain.Transaction
-	for _, t := range b.Transactions {
-		if t.Amount.Currency == code {
-			out = append(out, t)
-		} else if _, err := currency.ConvertBetween(t.Amount.Amount, t.Amount.Currency, code, b.Rates); err == nil {
-			out = append(out, t)
-		}
-	}
-	return out
 }
 
 func decisions(r kernel.Reader) (recurringreview.Decisions, error) {

@@ -330,6 +330,11 @@ func (e *example) SetDigest(_ context.Context, often assistant.Often) (kernel.Re
 	return did()
 }
 
+// RunDue and AskWorkflow do nothing: no example runs by itself.
+func (e *example) RunDue(context.Context) error { return nil }
+
+func (e *example) AskWorkflow(context.Context, string, string) (bool, error) { return false, nil }
+
 // wider is the one of two that shows more.
 func wider(a, b assistant.Share) assistant.Share {
 	if a == assistant.Detail || b == assistant.Nothing {

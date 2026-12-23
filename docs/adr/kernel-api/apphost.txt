@@ -57,6 +57,8 @@ OldInvestmentsinvestments.OldAPI
 type Options struct {
 // FileReader reaches the AI service that reads pictures and scanned files. Nil is none.
 FileReaderdocuments.Reader
+// Asker reaches the AI service of the settings for the assistant. Nil is none.
+Askerassistant.Asker
 // Device is where PINs and the person using the app are kept. Without one they are forgotten when
 // the app ends.
 Devicehousehold.Device

@@ -309,6 +309,9 @@ func pricingFor(model string) (ModelPricing, bool) {
 	return ModelPricing{}, false
 }
 
+// PriceOf returns what a model costs, with ok=false when that isn't known.
+func PriceOf(model string) (price ModelPricing, ok bool) { return pricingFor(model) }
+
 // EstimateCostUSD returns the approximate USD cost of a completion from its token
 // usage and model, with ok=false when the model's pricing isn't known.
 func EstimateCostUSD(model string, u Usage) (float64, bool) {

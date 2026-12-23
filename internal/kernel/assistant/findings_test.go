@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: MIT
+
+package assistant
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+func (h *home) found(t *testing.T) []Finding {
+	t.Helper()
+	return must(h.Insights(t.Context()))(t).Findings
+}
+
+func TestNothingUnusual(t *testing.T) {
+	if got := household(t).found(t); len(got) != 0 {
+		t.Errorf("%+v", got)
+	}
+}
+
+func TestFindings(t *testing.T) {
+	bill := func(id, name string, minor int64, due int) domain.Recurring {
+		return domain.Recurring{ID: id, Label: name, Amount: usd(minor), Cadence: domain.CadenceMonthly, NextDue: day(3, due), AccountID: "chk"}
+	}
+	for kind, c := range map[FactKind]struct {
+		seed   func(t *testing.T, f *kerneltest.Fixture)
+		says   Fact
+		fix    Fix
+		record string
+	}{
+		FoundDuplicate: {func(t *testing.T, f *kerneltest.Fixture) {
+			kerneltest.Seed(t, f, kernel.Transactions, feastAgain())
+		}, Fact{Name: "Fishmonger", Amount: usd(20000), Count: 2, Day: day(3, 14)}, FixCompare, "feast"},
+		FoundUnsorted: {func(t *testing.T, f *kerneltest.Fixture) {
+			kerneltest.Seed(t, f, kernel.Transactions, pay("odd", day(3, 15), "Kiosk", "", -300), pay("odder", day(1, 15), "Stall", "gone", -200))
+		}, Fact{Amount: usd(500), Count: 2}, FixSort, ""},
+		FoundUnpaid: {func(t *testing.T, f *kerneltest.Fixture) {
+			kerneltest.Seed(t, f, kernel.Recurring, bill("water", "Water", -4000, 12))
+		}, Fact{Name: "Water", Amount: usd(4000), Day: day(3, 12)}, FixPay, "water"},
+		FoundNew: {func(t *testing.T, f *kerneltest.Fixture) {
+			kerneltest.Seed(t, f, kernel.Transactions, pay("tv-1", day(2, 10), "Stream TV", "fun", -900), pay("tv-2", day(3, 10), "Stream TV", "fun", -950))
+		}, Fact{Name: "Stream TV", Amount: usd(950), Day: day(2, 10)}, FixPayment, "tv-2"},
+		FoundLarge: {func(t *testing.T, f *kerneltest.Fixture) {
+			kerneltest.Seed(t, f, kernel.Transactions, pay("sofa", day(3, 15), "Sofa house", "fun", -150000))
+		}, Fact{Name: "Sofa house", Amount: usd(150000), Day: day(3, 15)}, FixPayment, "sofa"},
+		FoundDearer: {func(t *testing.T, f *kerneltest.Fixture) {
+			kerneltest.Seed(t, f, kernel.Recurring, bill("net", "Internet", -5000, 28))
+			for i := -1; i <= 2; i++ {
+				on := day(2, 28).AddDate(0, -i, 0)
+				kerneltest.Seed(t, f, kernel.Transactions, pay("net-"+on.Format("0601"), on, "Internet", "rent", -6000))
+			}
+		}, Fact{Name: "Internet", Amount: usd(6000), Than: usd(5000)}, FixBill, "net"},
+		FoundShort: {func(t *testing.T, f *kerneltest.Fixture) {
+			kerneltest.Seed(t, f, kernel.Accounts, account("small", "Small", domain.TypeChecking, usd(1000)))
+			gas := bill("gas", "Gas", -2500, 27)
+			gas.AccountID = "small"
+			kerneltest.Seed(t, f, kernel.Recurring, gas)
+		}, Fact{Name: "Small", Amount: usd(1500), Day: day(3, 27)}, FixNothing, "small"},
+		FoundFee: {func(t *testing.T, f *kerneltest.Fixture) {
+			kerneltest.Seed(t, f, kernel.Transactions, pay("od", day(3, 3), "Overdraft fee", "fun", -3500), pay("od-2", day(3, 9), "Wire fee", "fun", -1000), pay("od-0", day(2, 27), "Overdraft fee", "fun", -3500))
+		}, Fact{Name: "Everyday", Amount: usd(4500), Day: day(3, 1)}, FixNothing, "chk"},
+		FoundMoved: {func(t *testing.T, f *kerneltest.Fixture) {
+			move := func(id string, on int, minor int64) domain.Transaction {
+				in := pay(id, day(3, on).AddDate(0, -4, 0), "Gift", "pay", minor)
+				in.AccountID = "sav"
+				return in
+			}
+			later := pay("big", day(3, 11), "Inheritance", "pay", 90000)
+			later.AccountID = "sav"
+			kerneltest.Seed(t, f, kernel.Transactions, move("first", 1, 1000), move("second", 40, 5000), later)
+		}, Fact{Name: "Rainy day 12345678", Amount: usd(90000), Day: day(3, 1)}, FixNothing, "sav"},
+		FoundOldBalance: {func(t *testing.T, f *kerneltest.Fixture) {
+			old := account("old", "Old card", domain.TypeCreditCard, usd(100))
+			old.BalanceAsOf = day(2, 1)
+			kerneltest.Seed(t, f, kernel.Accounts, old)
+		}, Fact{Name: "Old card", Day: day(2, 1)}, FixConfirm, "old"},
+	} {
+		t.Run(string(kind), func(t *testing.T) {
+			h := household(t)
+			c.seed(t, h.Fixture)
+			c.says.Kind = kind
+			all := h.found(t)
+			at := slices.IndexFunc(all, func(f Finding) bool { return f.Says.Kind == kind })
+			if at < 0 || !sameFacts([]Fact{all[at].Says}, []Fact{c.says}) || all[at].Fix != c.fix || all[at].RecordID != c.record {
+				t.Fatalf("%+v, not %+v", all, c.says)
+			}
+			must(h.Dismiss(t.Context(), all[at].ID))(t)
+			must(h.Dismiss(t.Context(), all[at].ID))(t)
+			if left := h.found(t); len(left) != len(all)-1 || slices.ContainsFunc(left, func(f Finding) bool { return f.ID == all[at].ID }) {
+				t.Errorf("%+v is still there", left)
+			}
+		})
+	}
+}
+
+// Three of a kind are one entry, and each of them is counted.
+func TestFindingsAreGrouped(t *testing.T) {
+	h := household(t)
+	for _, name := range []string{"A", "B", "C"} {
+		kerneltest.Seed(t, h.Fixture, kernel.Recurring, domain.Recurring{ID: name, Label: name, Amount: usd(-1000), Cadence: domain.CadenceMonthly, NextDue: day(3, 12), AccountID: "chk"})
+	}
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions, feastAgain())
+	page := must(h.Page(t.Context(), View{}))(t)
+	if page.Findings != 4 || page.First == nil || page.First.Says.Kind != FoundDuplicate {
+		t.Errorf("%+v", page)
+	}
+	all := h.found(t)
+	if len(all) != 2 || len(all[1].Each) != 3 || all[1].Says.Count != 3 || all[1].Says.Name != "" {
+		t.Fatalf("%+v", all)
+	}
+	must(h.Dismiss(t.Context(), all[1].Each[0].ID))(t)
+	if left := h.found(t); len(left) != 3 {
+		t.Errorf("%+v", left)
+	}
+	h.Identity.Become(domain.RoleViewer)
+	_, err := h.Dismiss(t.Context(), all[0].ID)
+	isError(t, err, kernel.ErrForbidden)
+}
+
+// Amounts in several currencies are compared by their value, and the ones without a rate come last.
+func TestFindingsAreRankedByValue(t *testing.T) {
+	h := household(t)
+	in := func(id, code string, minor int64) domain.Recurring {
+		return domain.Recurring{ID: id, Label: id, Amount: money.New(-minor, code), Cadence: domain.CadenceMonthly, NextDue: day(3, 12), AccountID: "chk"}
+	}
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring, in("dollars", "USD", 1000), in("euros", "EUR", 900))
+	if all := h.found(t); len(all) != 2 || all[0].Says.Name != "euros" {
+		t.Errorf("%+v", all)
+	}
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring, in("yen", "JPY", 90000))
+	if all := h.found(t); len(all) != 1 || len(all[0].Each) != 3 || all[0].Each[2].Says.Name != "yen" {
+		t.Errorf("%+v", all)
+	}
+}

@@ -781,6 +781,7 @@ type ChatMessage struct {
 	// the conversation — it marks which answers were worth keeping, and is not
 	// sent anywhere.
 	Feedback string `json:"feedback,omitempty"`
+	MessageDetails
 }
 
 // ChatSource is one tool run behind an assistant answer: what was consulted, over
@@ -813,6 +814,7 @@ type Conversation struct {
 	// TokenBudget caps what this conversation may spend in total, in tokens. 0 is
 	// no cap.
 	TokenBudget int `json:"tokenBudget,omitempty"`
+	ConversationDetails
 }
 
 // DocumentKind is the source type of an imported document.

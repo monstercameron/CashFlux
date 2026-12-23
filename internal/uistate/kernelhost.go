@@ -47,6 +47,7 @@ func Kernel() (*apphost.Host, error) {
 		Device:     memberDevice{},
 		FileReader: fileReader{app},
 		Server:     adminclient.New(http.DefaultClient, func() (string, string) { return ServerCredential() }),
+		Asker:      &asker{app: app},
 		Observers:  []kernel.Observer{redraw{}},
 	})
 	if err != nil {

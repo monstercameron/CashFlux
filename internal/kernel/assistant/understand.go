@@ -1,0 +1,415 @@
+// SPDX-License-Identifier: MIT
+
+package assistant
+
+import (
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/lookback"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/safespend"
+)
+
+// topic is what a question is about.
+type topic string
+
+const (
+	noTopic         topic = ""
+	onFindings      topic = "findings"
+	onTasks         topic = "tasks"
+	onSubscriptions topic = "subscriptions"
+	onAfford        topic = "afford"
+	onSpendable     topic = "spendable"
+	onBills         topic = "bills"
+	onBudgets       topic = "budgets"
+	onGoals         topic = "goals"
+	onWorth         topic = "worth"
+	onSpent         topic = "spent"
+	onAccounts      topic = "accounts"
+)
+
+// asks is a question the device understood. A question is only understood when every word of it is:
+// a word that nobody knows may change what is asked, and then a figure would answer another question.
+type asks struct {
+	topic topic
+	// words are the ones that must name a category, a budget, a goal or an account.
+	words []string
+	days  lookback.Period
+	timed bool // the question says when
+	price money.Money
+	month time.Time // zero for now
+}
+
+// known says what the reader of a question has to know about the household.
+type known struct {
+	today     time.Time
+	weekStart time.Weekday
+	base      string
+}
+
+// words that say nothing about what is asked.
+var fillers = wordSet(`a about account all already am an and any anything are at been can could current currently did do does
+	doing for from get got had has have having hello hey hi how i in is it its just left let look looks many me money much my now
+	of on or our out over please right see show so tell that the their there these this to total totally up us was we were what
+	whats when which with you your far right`)
+
+// some of them change what is asked in one topic and are not left out there.
+var telling = map[topic]map[string]bool{
+	onSpent:     wordSet(`or and from left over`),
+	onWorth:     wordSet(`left over or`),
+	onAccounts:  wordSet(`or and left over`),
+	onAfford:    wordSet(`or and from left over`),
+	onSpendable: wordSet(`or from`),
+	onBills:     wordSet(`or from left over paid`),
+	onGoals:     wordSet(`or and`),
+	onBudgets:   wordSet(`or and`),
+}
+
+// topics are tried in this order. A question is about the first one that has all words of a line.
+var topics = []struct {
+	topic topic
+	lines []string
+	// more are words that belong to the topic and may be there as well.
+	more map[string]bool
+}{
+	{onSpendable, []string{"can spend", "safe spend", "free spend", "left spend", "available spend"}, wordSet("safely freely still more")},
+	{onSpent, []string{"spend", "spent", "spending"}, wordSet("did")},
+	{onFindings, []string{"unusual", "strange", "odd", "weird", "suspicious"}, wordSet("seem seems payments things something")},
+	{onSubscriptions, []string{"subscriptions", "subscription", "subscribed"}, wordSet("cost costs pay paying month monthly per each every")},
+	{onTasks, []string{"todo", "todos", "tasks", "task"}, wordSet("open list still")},
+	{onWorth, []string{"net worth", "networth"}, wordSet("household")},
+	{onBudgets, []string{"budget", "budgets"}, wordSet("going still go")},
+	{onGoals, []string{"goal", "goals", "close"}, wordSet("progress saved savings reach reaching going go")},
+	{onBills, []string{"bills", "bill", "due"}, wordSet("next coming upcoming pay still due")},
+	// What is left for a category, or of everything.
+	{onSpendable, []string{"left"}, wordSet("still more")},
+	{onAccounts, []string{"balance", "balances", "cash", "have", "owe"}, wordSet("bank household")},
+}
+
+// understand reads a question. Without a topic the device cannot answer it.
+func understand(text string, k known) asks {
+	words := split(text)
+	if slices.Contains(words, "afford") {
+		return afford(words, k)
+	}
+	out := asks{}
+	days, words, timed, ok := takeDays(words, k)
+	if !ok {
+		return asks{}
+	}
+	out.days, out.timed = days, timed
+	for _, t := range topics {
+		rest, found := takeTopic(words, t.lines)
+		if !found {
+			continue
+		}
+		out.topic = t.topic
+		for _, word := range rest {
+			if !t.more[word] && (!fillers[word] || telling[t.topic][word]) {
+				out.words = append(out.words, word)
+			}
+		}
+		return out
+	}
+	return asks{}
+}
+
+// split breaks a text into words in small letters. A price stays one word with its sign.
+func split(text string) []string {
+	text = strings.ToLower(text)
+	for from, to := range map[string]string{"'": "", "’": "", "to-do": "todo", "to do list": "todo", "to dos": "todos"} {
+		text = strings.ReplaceAll(text, from, to)
+	}
+	var out []string
+	for _, word := range strings.FieldsFunc(text, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.Is(unicode.Sc, r) && r != '.' && r != ',' && r != '%'
+	}) {
+		if word = strings.Trim(word, ".,"); word != "" {
+			out = append(out, word)
+		}
+	}
+	return out
+}
+
+func wordSet(text string) map[string]bool {
+	out := map[string]bool{}
+	for _, word := range strings.Fields(text) {
+		out[word] = true
+	}
+	return out
+}
+
+// takeTopic takes the words of the first line that is in the question out of it.
+func takeTopic(words []string, lines []string) ([]string, bool) {
+	for _, line := range lines {
+		rest, found := slices.Clone(words), true
+		for _, word := range strings.Fields(line) {
+			at := slices.Index(rest, word)
+			if found = at >= 0; !found {
+				break
+			}
+			rest = slices.Delete(rest, at, at+1)
+		}
+		if found {
+			return rest, true
+		}
+	}
+	return words, false
+}
+
+var months = []string{"january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"}
+
+func monthOf(word string) (time.Month, bool) {
+	for i, name := range months {
+		if word == name || len(word) >= 3 && word != "may" && (word == name[:3] || word == "sept" && i == 8) {
+			return time.Month(i + 1), true
+		}
+	}
+	return 0, false
+}
+
+// takeDays takes the words that say when out of a question. ok is false when it names two times or
+// one that this does not know.
+func takeDays(words []string, k known) (days lookback.Period, rest []string, timed, ok bool) {
+	for i := 0; i < len(words); i++ {
+		found, count := daysAt(words[i:], k)
+		if count == 0 {
+			rest = append(rest, words[i])
+			continue
+		}
+		if timed {
+			return days, nil, false, false
+		}
+		days, timed = found, true
+		i += count - 1
+	}
+	return days, rest, timed, true
+}
+
+// daysAt reads a time at the start of words, and says how many of them it took.
+func daysAt(words []string, k known) (lookback.Period, int) {
+	at := func(i int) string {
+		if i < len(words) {
+			return words[i]
+		}
+		return ""
+	}
+	one := func(day time.Time) lookback.Period { return lookback.Period{From: day, To: day} }
+	week := lookback.Period{From: dateutil.WeekStart(k.today, k.weekStart)}
+	week.To = week.From.AddDate(0, 0, 6)
+	switch at(0) {
+	case "today":
+		return one(k.today), 1
+	case "yesterday":
+		return one(k.today.AddDate(0, 0, -1)), 1
+	case "this":
+		switch at(1) {
+		case "week":
+			return week, 2
+		case "month":
+			return lookback.Month(k.today), 2
+		case "year":
+			return lookback.Year(k.today.Year()), 2
+		}
+	case "last", "previous", "past", "next":
+		return nearDays(at(0), at(1), at(2), week, k.today)
+	case "in", "during":
+		month, is := monthOf(at(1))
+		if !is {
+			return lookback.Period{}, 0
+		}
+		year, count := k.today.Year(), 2
+		if n, err := strconv.Atoi(at(2)); err == nil && n >= 1900 && n <= 2200 {
+			year, count = n, 3
+		} else if month > k.today.Month() {
+			year--
+		}
+		return lookback.Month(time.Date(year, month, 1, 0, 0, 0, 0, time.UTC)), count
+	}
+	return lookback.Period{}, 0
+}
+
+// nearDays reads "last month", "past 30 days" and "next 7 days".
+func nearDays(way, count, unit string, week lookback.Period, today time.Time) (lookback.Period, int) {
+	if n, err := strconv.Atoi(count); err == nil && n > 0 && n <= 3660 {
+		if unit != "days" && unit != "day" {
+			return lookback.Period{}, 0
+		}
+		if way == "next" {
+			return lookback.Period{From: today, To: today.AddDate(0, 0, n)}, 3
+		}
+		return lookback.Period{From: today.AddDate(0, 0, 1-n), To: today}, 3
+	}
+	if way == "past" {
+		return lookback.Period{}, 0
+	}
+	step := -1
+	if way == "next" {
+		step = 1
+	}
+	switch count {
+	case "week":
+		return lookback.Period{From: week.From.AddDate(0, 0, 7*step), To: week.To.AddDate(0, 0, 7*step)}, 2
+	case "month":
+		return lookback.Month(dateutil.AddMonths(dateutil.MonthStart(today), step)), 2
+	case "year":
+		return lookback.Year(today.Year() + step), 2
+	}
+	return lookback.Period{}, 0
+}
+
+// Words after a price that make it another question: a price every month, a loan, two things.
+var otherPrice = wordSet(`month months monthly week weekly year years yearly annual annually day daily per each every and or more if unless
+	loan loans instalments installments payment payments rent mortgage without after before instead extra another by next last`)
+
+// afford reads "can we afford a $300 bike by December". What is bought may be named with up to three
+// words that say nothing about the price.
+func afford(words []string, k known) asks {
+	out := asks{topic: onAfford}
+	things := 0
+	for i := 0; i < len(words); i++ {
+		word := words[i]
+		if month, taken := payMonth(words[i:], k.today); taken > 0 {
+			if out.timed {
+				return asks{}
+			}
+			out.month, out.timed, i = month, true, i+taken-1
+			continue
+		}
+		if word == "afford" || word == "buy" || word == "spend" || fillers[word] && !telling[onAfford][word] {
+			continue
+		}
+		if price, taken, is := priceAt(words[i:], k.base); is && out.price.Currency == "" {
+			out.price, i = price, i+taken-1
+			continue
+		}
+		if things++; things > 3 || otherPrice[word] || strings.ContainsFunc(word, func(r rune) bool { return !unicode.IsLetter(r) }) {
+			return asks{}
+		}
+	}
+	if !out.price.IsPositive() {
+		return asks{}
+	}
+	return out
+}
+
+// payMonth reads in which month somebody wants to pay, and says how many words that took. The month is
+// zero for this one.
+func payMonth(words []string, today time.Time) (time.Time, int) {
+	this := dateutil.MonthStart(today)
+	at := func(i int) string {
+		if i < len(words) {
+			return words[i]
+		}
+		return ""
+	}
+	switch {
+	case at(0) == "today" || at(0) == "now":
+		return time.Time{}, 1
+	case at(0) == "this" && at(1) == "month":
+		return time.Time{}, 2
+	case at(0) == "next" && at(1) == "month":
+		return dateutil.AddMonths(this, 1), 2
+	case at(0) != "in" && at(0) != "by":
+		return time.Time{}, 0
+	}
+	if n, err := strconv.Atoi(at(1)); err == nil && n > 0 && n <= 24 && (at(2) == "month" || at(2) == "months") {
+		return dateutil.AddMonths(this, n), 3
+	}
+	month, is := monthOf(at(1))
+	if !is {
+		return time.Time{}, 0
+	}
+	taken, first := 2, time.Date(today.Year(), month, 1, 0, 0, 0, 0, time.UTC)
+	if year, err := strconv.Atoi(at(2)); err == nil && year >= today.Year() && year <= 2200 {
+		taken, first = 3, time.Date(year, month, 1, 0, 0, 0, 0, time.UTC)
+	} else if first.Before(this) {
+		first = dateutil.AddMonths(first, 12)
+	}
+	if !first.After(this) {
+		return time.Time{}, taken
+	}
+	return first, taken
+}
+
+var thousands = regexp.MustCompile(`^[0-9]{1,3}(,[0-9]{3})+(\.[0-9]+)?$`)
+
+// priceAt reads an amount in the household's currency: "$1,200", "1200" or "1200 dollars". Another
+// currency is not one, and neither is "1.5k".
+func priceAt(words []string, base string) (money.Money, int, bool) {
+	word, taken := words[0], 1
+	symbol := strings.ToLower(currency.Symbol(base))
+	switch {
+	case strings.HasPrefix(word, symbol):
+		word = strings.TrimPrefix(word, symbol)
+	case strings.HasSuffix(word, symbol):
+		word = strings.TrimSuffix(word, symbol)
+	case len(words) > 1 && (words[1] == strings.ToLower(base) || base == "USD" && (words[1] == "dollars" || words[1] == "bucks") || base == "EUR" && words[1] == "euros"):
+		taken = 2
+	}
+	if thousands.MatchString(word) {
+		word = strings.ReplaceAll(word, ",", "")
+	}
+	minor, err := money.ParseMinor(word, currency.Decimals(base))
+	if err != nil {
+		return money.Money{}, 0, false
+	}
+	return money.New(minor, base), taken, true
+}
+
+// means reads a suggestion that nobody changed.
+func means(f Fact, k known) asks {
+	switch f.Kind {
+	case StartSpendable:
+		return asks{topic: onSpendable}
+	case StartBills:
+		return asks{topic: onBills}
+	case StartSubscriptions:
+		return asks{topic: onSubscriptions}
+	case StartCategory:
+		return asks{topic: onSpent, words: named(f.Name), days: lookback.Month(dateutil.AddMonths(dateutil.MonthStart(k.today), -1)), timed: true}
+	case StartAfford:
+		out := asks{topic: onAfford, price: f.Amount}
+		if month := dateutil.MonthStart(f.Day); !f.Day.IsZero() && month.After(k.today) {
+			out.month = month
+		}
+		return out
+	}
+	return asks{}
+}
+
+// named are the words of a name as understand leaves them.
+func named(name string) []string {
+	var out []string
+	for _, word := range split(name) {
+		if !fillers[word] {
+			out = append(out, word)
+		}
+	}
+	return out
+}
+
+// sameWords compares names without regard to fillers and to one and many.
+func sameWords(a, b []string) bool {
+	return slices.EqualFunc(a, b, func(x, y string) bool { return stem(x) == stem(y) })
+}
+
+func stem(word string) string {
+	switch {
+	case len(word) > 4 && strings.HasSuffix(word, "ies"):
+		return word[:len(word)-3] + "y"
+	case len(word) > 3 && strings.HasSuffix(word, "s") && !strings.HasSuffix(word, "ss"):
+		return word[:len(word)-1]
+	}
+	return word
+}
+
+// monthEnd is until when figures without a time of their own are about.
+func monthEnd(today time.Time) time.Time { return safespend.Until(today) }

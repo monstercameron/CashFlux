@@ -1,0 +1,345 @@
+// SPDX-License-Identifier: MIT
+
+package assistant
+
+import (
+	"context"
+	"errors"
+	"slices"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// prepared is a request that could be made, and whether it may be.
+type prepared struct {
+	draft
+	kind         Subject
+	conversation domain.Conversation
+	// at is the place of the message that waits for the answer, -1 without one.
+	at           int
+	agreed       Share
+	share, least Share
+	service      Service
+	spending     spending
+	atMost       int64
+	priced       bool
+	stamp        kernel.Stamp
+	problem      *kernel.Problem
+}
+
+// waits says whether a message can still get an answer of the service.
+func waits(m domain.ChatMessage) bool { return m.Needs != string(Nothing) && authorOf(m) != ByPerson }
+
+// stuck says whether a request is over whose answer never came.
+func stuck(tx *kernel.Tx) func(domain.AIRequest) bool {
+	return func(r domain.AIRequest) bool { return tx.Now().Sub(r.At) > openFor }
+}
+
+// prepare makes the request for a message, a conversation or a helper.
+func (s service) prepare(b *books, c Connection, id string, share Share) (prepared, error) {
+	out := prepared{at: -1}
+	of, err := s.subject(b, id, &out)
+	if err != nil {
+		return out, err
+	}
+	if out.share = share; share == Nothing {
+		out.share = more(out.agreed, Totals)
+	}
+	of.kind, of.share = out.kind, out.share
+	return out, s.finish(b, c, of, &out)
+}
+
+// subject finds what an id belongs to.
+func (s service) subject(b *books, id string, out *prepared) (subject, error) {
+	proposes := s.outside.Make != nil && s.k.Allows(kernel.EditRecords)
+	conversation, found, err := kernel.Get(b.r, kernel.Conversations, id)
+	if err != nil {
+		return subject{}, err
+	}
+	if found {
+		out.kind, out.conversation, out.agreed, out.least = ForConversation, conversation, Share(conversation.Share), Totals
+		return subject{talk: conversation.Messages, proposes: proposes}, nil
+	}
+	helpers, err := b.helpers()
+	if err != nil {
+		return subject{}, err
+	}
+	for _, h := range helpers {
+		if h.id == id {
+			out.kind, out.agreed, out.least = ForHelper, h.share, h.least
+			return subject{task: h.task}, nil
+		}
+	}
+	conversation, at, err := find(b.r, id)
+	if err != nil {
+		return subject{}, err
+	}
+	m := conversation.Messages[at]
+	if at == 0 || !waits(m) || authorOf(conversation.Messages[at-1]) != ByPerson {
+		return subject{}, kernel.ErrConflict
+	}
+	out.kind, out.conversation, out.at, out.agreed, out.least = ForMessage, conversation, at, Share(conversation.Share), Share(m.Needs)
+	// An unattended question of a helper stays one, also when somebody sends it again.
+	proposes = proposes && conversation.Helper == ""
+	return subject{talk: conversation.Messages[:at-1], question: &conversation.Messages[at-1], proposes: proposes}, nil
+}
+
+// finish composes the request and works out what it can cost and whether it may be made.
+func (s service) finish(b *books, c Connection, of subject, out *prepared) error {
+	var err error
+	if out.draft, err = b.compose(of, c.Model); err != nil {
+		return err
+	}
+	size, err := out.size()
+	if err != nil {
+		return err
+	}
+	if of.question == nil && of.task == "" {
+		if size, err = money.Add(size, aQuestion); err != nil {
+			return err
+		}
+	}
+	if out.priced = c.Price != nil; out.priced {
+		if out.atMost, err = tokensCost(*c.Price, size, longestAnswer); err != nil {
+			return err
+		}
+	}
+	if out.stamp, err = out.draft.stamp(c, out.share); err != nil {
+		return err
+	}
+	if out.spending, err = readSpending(b.r, b.now); err != nil {
+		return err
+	}
+	out.service = serviceOf(c, out.spending)
+	out.problem = out.obstacle()
+	return nil
+}
+
+func (p prepared) obstacle() *kernel.Problem {
+	switch {
+	case p.service.State == NoService || p.service.State == Off:
+		return problemOf(ProblemSetup)
+	case p.service.State == Offline:
+		return problemOf(ProblemOffline)
+	case !covers(p.share, p.least):
+		return problemOf(ProblemShare)
+	}
+	return p.spending.allows(p.atMost, p.priced)
+}
+
+func (s service) Preview(ctx context.Context, id string, share Share) (Preview, error) {
+	if !isShare(share) {
+		return Preview{}, kernel.ErrInvalid
+	}
+	c, err := s.connection(ctx)
+	if err != nil {
+		return Preview{}, err
+	}
+	return ask(ctx, s, func(b *books) (Preview, error) {
+		p, err := s.prepare(b, c, id, share)
+		if err != nil {
+			return Preview{}, err
+		}
+		return Preview{For: p.kind, Share: p.share, Least: p.least, Service: p.service, Sends: p.sends, Stays: p.stays,
+			AtMost: costOf(p.atMost, p.priced), Left: p.spending.left(), Problem: p.problem, Stamp: p.stamp}, nil
+	})
+}
+
+func (s service) Send(ctx context.Context, sending Sending, words func(soFar string)) (Message, error) {
+	if !isShare(sending.Share) || sending.Share == Nothing {
+		return Message{}, problem("share", ProblemShare)
+	}
+	c, err := s.connection(ctx)
+	if err != nil {
+		return Message{}, err
+	}
+	var there *Message
+	var p prepared
+	_, err = s.do(ctx, "send", kernel.EditOwn, func(tx *kernel.Tx) error {
+		there = nil
+		b, err := readBooks(tx, tx.Now())
+		if err != nil {
+			return err
+		}
+		conversation, at, err := find(tx, sending.MessageID)
+		if err != nil {
+			return err
+		}
+		if m := conversation.Messages[at]; authorOf(m) == ByService && !waits(m) {
+			message, err := b.readMessage(m)
+			there = &message
+			return err
+		}
+		if p, err = s.prepare(b, c, sending.MessageID, sending.Share); err != nil {
+			return err
+		}
+		if request := conversation.Messages[at].Request; request != nil && request.Open && !stuck(tx)(*request) {
+			return kernel.ErrConflict // it is on its way already
+		}
+		if p.problem != nil {
+			return &kernel.InvalidError{Problems: []kernel.Problem{*p.problem}}
+		}
+		agreed := sending.Stamp == "" && sending.Share == p.agreed
+		if !agreed && sending.Stamp != p.stamp {
+			return kernel.ErrConflict
+		}
+		return s.reserve(tx, c, p)
+	})
+	if err != nil {
+		return Message{}, err
+	}
+	if there != nil {
+		return *there, nil
+	}
+	return s.request(ctx, c, p, sending.MessageID, words)
+}
+
+// reserve notes that a request is on its way, and keeps what it can cost free of the limit. Two requests
+// cannot both have the last of it, because the second one reads what the first one wrote.
+func (s service) reserve(tx *kernel.Tx, c Connection, p prepared) error {
+	all, err := kernel.List(tx, kernel.Conversations)
+	if err != nil {
+		return err
+	}
+	for _, old := range all {
+		if old.ID == p.conversation.ID {
+			continue
+		}
+		before := openRequests(old)
+		old.Messages = slices.Clone(old.Messages)
+		if err := settle(tx, old, old.Messages, stuck(tx)); err != nil {
+			return err
+		}
+		if openRequests(old) != before {
+			if err := kernel.Put(tx, kernel.Conversations, old); err != nil {
+				return err
+			}
+		}
+	}
+	conversation := p.conversation
+	conversation.Messages = slices.Clone(conversation.Messages)
+	if err := settle(tx, conversation, conversation.Messages, stuck(tx)); err != nil {
+		return err
+	}
+	conversation.Share = string(p.share)
+	conversation.Messages[p.at].Request = &domain.AIRequest{Service: c.Name, Model: c.Model, At: tx.Now(), Items: storedItems(p.sends),
+		Open: true, AtMost: p.atMost, Priced: p.priced}
+	return kernel.Put(tx, kernel.Conversations, conversation)
+}
+
+func openRequests(c domain.Conversation) int {
+	n := 0
+	for _, m := range c.Messages {
+		if m.Request != nil && m.Request.Open {
+			n++
+		}
+	}
+	return n
+}
+
+// request asks the service and keeps what it answers. What was asked is booked also when ctx has ended.
+func (s service) request(ctx context.Context, c Connection, p prepared, messageID string, words func(string)) (Message, error) {
+	if words == nil {
+		words = func(string) {}
+	}
+	reply, failed := s.outside.Asker.Ask(ctx, p.request, words)
+	stopped := failed != nil && ctx.Err() != nil
+	var out Message
+	_, err := s.do(context.WithoutCancel(ctx), "receive", kernel.EditOwn, func(tx *kernel.Tx) error {
+		conversation, at, err := find(tx, messageID)
+		if err != nil {
+			return err // it was removed, and what it can have cost was booked then
+		}
+		conversation.Messages = slices.Clone(conversation.Messages)
+		m := &conversation.Messages[at]
+		if m.Request == nil || !m.Request.Open {
+			return kernel.ErrConflict // it was given up on, and booked then
+		}
+		request := *m.Request
+		request.Open = false
+		tokens, err := s.costs(c, p, reply, failed, &request)
+		if err != nil {
+			return err
+		}
+		m.Request = &request
+		m.By, m.Role, m.Saw, m.CreatedAt = string(ByService), roleAssistant, string(p.share), tx.Now()
+		m.Text, m.Says, m.Figures, m.State, m.Problem, m.Args = reply.Text, nil, nil, "", "", nil
+		m.Tokens, m.PromptTokens, m.CompletionTokens = int(tokens), int(reply.In), int(reply.Out)
+		b, err := readBooks(tx, tx.Now())
+		if err != nil {
+			return err
+		}
+		if err := s.receive(tx, b, p, conversation.ID, m, reply, failed, stopped); err != nil {
+			return err
+		}
+		conversation.UpdatedAt = tx.Now()
+		if err := kernel.Put(tx, kernel.Conversations, conversation); err != nil {
+			return err
+		}
+		if err := book(tx, featureOf(conversation), tokens, request); err != nil {
+			return err
+		}
+		out, err = b.readMessage(*m)
+		return err
+	})
+	return out, err
+}
+
+// costs says what a request cost. When the service did not count, it is the most it can have been, and
+// nothing when it was never reached.
+func (s service) costs(c Connection, p prepared, reply Reply, failed error, request *domain.AIRequest) (int64, error) {
+	switch {
+	case reply.Counted:
+		tokens, err := money.Add(reply.In, reply.Out)
+		if err != nil || c.Price == nil {
+			return tokens, err
+		}
+		request.Cost, err = tokensCost(*c.Price, reply.In, reply.Out)
+		return tokens, err
+	case errors.Is(failed, ErrOffline) || errors.Is(failed, ErrKey):
+		return 0, nil
+	}
+	request.Cost = p.atMost
+	return 0, nil
+}
+
+// receive fills a message with what came back.
+func (s service) receive(tx *kernel.Tx, b *books, p prepared, conversationID string, m *domain.ChatMessage, reply Reply, failed error, stopped bool) error {
+	fail := func(code string) { m.State, m.Problem = string(Failed), code }
+	switch {
+	case stopped:
+		m.State = string(Stopped)
+		return nil
+	case errors.Is(failed, ErrOffline):
+		fail(ProblemOffline)
+		return nil
+	case errors.Is(failed, ErrKey):
+		fail(ProblemKey)
+		return nil
+	case failed != nil:
+		fail(ProblemAnswer)
+		return nil
+	}
+	proposal, needsMore, err := b.propose(p.draft, conversationID, reply.Calls)
+	if err != nil {
+		return err
+	}
+	switch {
+	case len(proposal.Changes) > 0:
+		m.ProposalID = proposal.ID
+		if err := keep(tx, kernel.Values, keyProposal+proposal.ID, proposal); err != nil {
+			return err
+		}
+	case needsMore && !filled(reply.Text):
+		m.Says = []domain.AssistantFact{{Kind: string(CannotSay)}}
+	case !filled(reply.Text):
+		fail(ProblemAnswer)
+		return nil
+	}
+	if m.Needs = string(Nothing); needsMore {
+		m.Needs = string(Detail)
+	}
+	return nil
+}

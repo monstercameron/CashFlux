@@ -3,9 +3,12 @@
 package smartengine
 
 import (
+	"maps"
+	"slices"
 	"sort"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/payeebase"
 	"github.com/monstercameron/CashFlux/internal/smart"
@@ -43,8 +46,9 @@ const (
 
 // Creep is one detected price-creep finding: a recurring whose matched actual
 // charges have run above its expected amount for priceCreepCycles cycles. All
-// amounts are base-currency minor units, magnitudes (positive).
+// amounts are minor units of Currency, magnitudes (positive).
 type Creep struct {
+	Currency      string
 	RecurringID   string
 	Label         string
 	ExpectedMinor int64
@@ -94,12 +98,35 @@ func DetectCreep(in Input) []Creep {
 		}
 		if consecutive >= priceCreepCycles {
 			out = append(out, Creep{
-				RecurringID: r.ID, Label: r.Label, ExpectedMinor: expected,
+				Currency: in.Base, RecurringID: r.ID, Label: r.Label, ExpectedMinor: expected,
 				NewMinor: newest, Cycles: consecutive, CategoryID: r.CategoryID,
 			})
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].RecurringID < out[j].RecurringID })
+	return out
+}
+
+// CreepInOwnCurrency is DetectCreep with every recurring compared in its own currency, because a
+// change of the exchange rate is not a change of the price. Findings are sorted by currency, then id.
+func CreepInOwnCurrency(in Input) []Creep {
+	byCurrency := map[string][]domain.Recurring{}
+	for _, r := range in.Recurring {
+		byCurrency[r.Amount.Currency] = append(byCurrency[r.Amount.Currency], r)
+	}
+	var out []Creep
+	for _, code := range slices.Sorted(maps.Keys(byCurrency)) {
+		own := in
+		own.Base, own.Recurring, own.Transactions = code, byCurrency[code], nil
+		for _, t := range in.Transactions {
+			if t.Amount.Currency == code {
+				own.Transactions = append(own.Transactions, t)
+			} else if _, err := currency.ConvertBetween(t.Amount.Amount, t.Amount.Currency, code, in.Rates); err == nil {
+				own.Transactions = append(own.Transactions, t)
+			}
+		}
+		out = append(out, DetectCreep(own)...)
+	}
 	return out
 }
 

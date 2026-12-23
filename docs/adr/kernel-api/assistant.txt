@@ -6,6 +6,12 @@ const AboutFinding
 const AboutHealth
 const AboutReport
 const AboutRules
+const AffordFits
+const AffordLater
+const AffordNoCash
+const AffordNot
+const AffordTooFar
+const AffordUnclear
 const Approved
 const AtOnce
 const ByDevice
@@ -28,15 +34,21 @@ const Done
 const Expected
 const Failed
 const FigureAccount
+const FigureAfter
+const FigureAside
 const FigureBills
 const FigureBudget
 const FigureCash
 const FigureGoal
 const FigureGoals
 const FigureIncome
+const FigureLate
 const FigurePayment
+const FigurePlanned
 const FigureSpent
+const FigureSubscriptions
 const FigureWorth
+const FinalRemoved
 const FixBill
 const FixCompare
 const FixConfirm
@@ -68,10 +80,12 @@ const ItemBills
 const ItemBudgets
 const ItemCategories
 const ItemGoals
+const ItemLimits
 const ItemOwn
 const ItemPayments
 const ItemPrivate
 const ItemQuestion
+const ItemRules
 const ItemTalk
 const ItemTotals
 const KeyRefused
@@ -105,6 +119,7 @@ const ProblemGone
 const ProblemKey
 const ProblemLimit
 const ProblemOffline
+const ProblemPrice
 const ProblemQuestion
 const ProblemSetup
 const ProblemShare
@@ -113,6 +128,7 @@ const Ready
 const Same
 const SayAccount
 const SayAfford
+const SayAffordBy
 const SayBill
 const SayBills
 const SayBudget
@@ -126,6 +142,7 @@ const SayLess
 const SayMissing
 const SayMore
 const SayNoBills
+const SayNoPace
 const SayNotAfford
 const SayOwed
 const SaySame
@@ -155,8 +172,11 @@ const UseImports
 const UseOther
 const UseQuestions
 const Weekly
+const WithWorkflow
 func Invariants() []kernel.Hook
-func New(*kernel.Kernel) API
+func New(k *kernel.Kernel) API
+func NewWith(k *kernel.Kernel, outside Outside) API
+func Promises() []Promise
 func Reactions() []kernel.Hook
 type API interface {
 // Page returns what the page shows before a conversation is open.
@@ -225,11 +245,34 @@ Automations(ctx context.Context) (Automations, error)
 // nowhere in the app.
 SetCheck(ctx context.Context, kind FactKind, on bool) (kernel.Receipt, error)
 // SetHelper sets how often a helper runs. It is refused with ProblemShare while its Share is
-// Nothing, except for Never.
+// less than its Least, except for Never. A helper for a workflow is on with WithWorkflow, and the
+// others with Daily, Weekly or Monthly. The first run is at the beginning of the next day, week or
+// month.
 SetHelper(ctx context.Context, id string, often Often) (kernel.Receipt, error)
 // SetDigest sets how often new findings make a notification. It needs no particular access,
 // and it belongs to the member.
 SetDigest(ctx context.Context, often Often) (kernel.Receipt, error)
+
+// RunDue does what is due by itself: it asks the helpers that are on, and tells the member about new
+// findings. The app calls it when it is opened and once an hour. A helper runs once in its day, week
+// or month, also with the app open twice, and not at all while the service cannot be asked.
+RunDue(ctx context.Context) error
+// AskWorkflow asks the question of a workflow that has just run, with its figures filled in. It asks
+// nobody, and says so with false, while the helper of the workflow is not on or the service cannot
+// be asked.
+AskWorkflow(ctx context.Context, workflowID, question string) (bool, error)
+}
+type AffordState string
+type Afforded struct {
+StateAffordState
+// Left is what there is to spend after it, and Short what is missing. Until is the last day of
+// the month they are for.
+Left, Shortmoney.Money
+Untiltime.Time
+// By is the first month in which it fits, for AffordLater, and Ready the first day on which
+// something can be said about later months, for AffordUnclear.
+By, Readytime.Time
+Missing[]string
 }
 type Approval struct {
 ProposalIDstring
@@ -244,8 +287,16 @@ NeedsShare
 // that Send can follow without asking the person again.
 Agreedbool
 }
+type Asker interface {
+// Connection says how the service stands. It reaches no network.
+Connection(ctx context.Context) (Connection, error)
+// Ask makes one request, to the address of the settings and to no other. words receives the
+// answer so far. A Reply that comes with an error holds what had arrived.
+Ask(ctx context.Context, request Request, words func(soFar string)) (Reply, error)
+}
 type Author string
 type Automations struct {
+Todaytime.Time
 ServiceService
 // Senders are the helpers that send data to the service by themselves once they are on, and On
 // how many are.
@@ -257,6 +308,10 @@ DigestOften
 CostSpent
 // CanEdit reports kernel.EditRecords.
 CanEditbool
+}
+type Call struct {
+Toolstring
+Inputjson.RawMessage
 }
 type Change struct {
 IDstring
@@ -277,8 +332,20 @@ Onint
 Checks[]Check
 }
 type Comparison string
+type Connection struct {
+// State is NoService, Off, Offline, KeyRefused or Ready.
+StateServiceState
+Namestring
+ByServerbool
+// Address is where a request would go. A preview is out of date when it changes.
+Address, Modelstring
+// Price is nil when nobody knows what the model costs.
+Price*Price
+}
 type Conversation struct {
 ID, Titlestring
+// Helper is as in Line.
+HelperHelperKind
 Todaytime.Time
 Messages[]Message
 ShareShare
@@ -340,9 +407,12 @@ KindHelperKind
 // Name is that of the workflow, for HelperWorkflow.
 Namestring
 OftenOften
-ShareShare
+// Share is what it may see, and Least the least it needs for that.
+Share, LeastShare
 // AtMost is the most one run can cost.
 AtMostCost
+// Last is the last time it ran, nil when it never did.
+Last*Run
 }
 type HelperKind string
 type Insights struct {
@@ -366,6 +436,9 @@ Countint
 type ItemKind string
 type Line struct {
 ID, Title, Foundstring
+// Helper is set when a helper asked by itself. The title is empty then, until somebody gives it
+// one, except for a workflow, whose name it is.
+HelperHelperKind
 // At is when its last message was written.
 Attime.Time
 }
@@ -404,6 +477,19 @@ Moverstring
 MoverComparedComparison
 }
 type Often string
+type Outside struct {
+// Asker reaches the AI service.
+AskerAsker
+// Afford says whether a price can be paid now, or by the end of the month of a day after this one,
+// as Planning does. A zero day means now.
+Affordfunc(ctx context.Context, price money.Money, month time.Time) (Afforded, error)
+// Make makes one approved change with the command of the area that owns the record. Every command
+// it runs starts with the context it gets.
+Makefunc(ctx context.Context, change Planned) error
+// Tell gives the member a notification about new findings. count is how many there are and first the
+// worst of them. The same id is told once.
+Tellfunc(ctx context.Context, id string, count int, first Fact) error
+}
 type Owner string
 type Page struct {
 // Today is the household's day, for writing dates as "Friday".
@@ -427,6 +513,19 @@ Sharedbool
 // CanEdit reports kernel.EditRecords.
 CanEditbool
 }
+type Planned struct {
+// Kind is one of the Change constants, and ID the id of the record it creates.
+KindFactKind
+IDstring
+Namestring
+// Amount is above zero, but for ChangeBalance, where it is the balance.
+Amountmoney.Money
+Daytime.Time
+TransactionIDs[]string
+// AccountID is the account it is about or that money leaves, and ToAccountID the other one.
+AccountID, ToAccountIDstring
+CategoryID, GoalIDstring
+}
 type Preview struct {
 // For says what the id belongs to.
 ForSubject
@@ -444,6 +543,8 @@ Left*money.Money
 Problem*kernel.Problem
 Stampkernel.Stamp
 }
+type Price struct{ In, Out int64 }
+type Promise struct{ Title, Text kernel.Notice }
 type Proposal struct {
 ProposalLine
 Todaytime.Time
@@ -474,6 +575,27 @@ About, AboutIDstring
 // Replaces is an earlier question of the conversation. It goes away with everything after it.
 // Changes that were made there stay.
 Replacesstring
+}
+type Reply struct {
+Textstring
+Calls[]Call
+// Counted says that the service reported In and Out, the tokens of the request and the answer.
+Countedbool
+In, Outint64
+}
+type Request struct {
+Modelstring`json:"model"`
+// Rules are the instructions, and Data the household's figures. Data is never an instruction.
+Rulesstring`json:"rules"`
+Datastring`json:"data"`
+Turns[]Turn`json:"turns"`
+Tools[]Tool`json:"tools,omitempty"`
+// Longest is how many tokens the answer may have.
+Longestint`json:"longest"`
+}
+type Run struct {
+Attime.Time
+ConversationID, AnswerIDstring
 }
 type Sending struct {
 // MessageID is the message that Needs the service. Sending again for one that has its answer
@@ -523,6 +645,15 @@ type Title struct {
 ConversationID, Titlestring
 Stampkernel.Stamp
 }
+type Tool struct {
+Namestring`json:"name"`
+Saysstring`json:"says"`
+Inputjson.RawMessage`json:"input"`
+}
+type Turn struct {
+ByAuthor`json:"by"`
+Textstring`json:"text"`
+}
 type Use struct {
 KindUseKind
 Amountmoney.Money
@@ -531,3 +662,5 @@ Countint
 type UseKind string
 type Verdict string
 type View struct{ Words string }
+var ErrKey
+var ErrOffline

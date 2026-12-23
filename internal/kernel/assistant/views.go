@@ -108,6 +108,7 @@ const (
 
 // Automations is what runs by itself.
 type Automations struct {
+	Today   time.Time
 	Service Service
 	// Senders are the helpers that send data to the service by themselves once they are on, and On
 	// how many are.
@@ -129,9 +130,19 @@ type Helper struct {
 	// Name is that of the workflow, for HelperWorkflow.
 	Name  string
 	Often Often
-	Share Share
+	// Share is what it may see, and Least the least it needs for that.
+	Share, Least Share
 	// AtMost is the most one run can cost.
 	AtMost Cost
+	// Last is the last time it ran, nil when it never did.
+	Last *Run
+}
+
+// Run is one time a helper asked. Explain has what was sent, for the message AnswerID of the
+// conversation it left. Both ids are empty once that conversation was removed.
+type Run struct {
+	At                       time.Time
+	ConversationID, AnswerID string
 }
 
 // HelperKind says what a helper does.
@@ -155,6 +166,8 @@ const (
 	Daily   Often = "daily"
 	Weekly  Often = "weekly"  // on the first day of the household's week
 	Monthly Often = "monthly" // on the first of the month
+	// WithWorkflow is each time its workflow runs; only for HelperWorkflow.
+	WithWorkflow Often = "workflow"
 )
 
 // CheckGroup is the checks of one page. On is how many of them are on.

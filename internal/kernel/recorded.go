@@ -95,6 +95,8 @@ var recordedValues = map[string]parts{
 	"cashflux:tax-plan":              allKept,
 	"cashflux:report-snapshots":      allKept,
 	"cashflux:bills:smartconfig":     allKept,
+	"cashflux:proposal:":             allKept, // changes the assistant proposed
+	"cashflux:flag-verdicts":         allKept,
 	"cashflux:planning:config":       allKept,
 	"cashflux:retirement-plan":       allKept,
 	"cashflux:inflation-pct":         allKept, // how fast prices rise, for every estimate

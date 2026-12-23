@@ -524,7 +524,13 @@ func postCompletions(apiKey string, body []byte, onSuccess func([]byte), onError
 // visible text may look finished while the tool calls, token counts and finish
 // reason never arrived, and acting on that half-state is worse than retrying.
 func SendResponsesChatToolsStreaming(apiKey, model string, messages []Message, temperature float64, reasoningEffort string, tools []Tool, onDelta func(string), onResult func(Message, Usage), onError func(string)) func() {
-	body, err := BuildStreamingResponsesToolRequest(model, messages, temperature, reasoningEffort, tools, 0)
+	return SendAnswerStreaming(apiKey, model, messages, temperature, reasoningEffort, tools, 0, onDelta, onResult, onError)
+}
+
+// SendAnswerStreaming is SendResponsesChatToolsStreaming for an answer of at most longest tokens, with
+// what the model thinks before it. 0 leaves that to the model.
+func SendAnswerStreaming(apiKey, model string, messages []Message, temperature float64, reasoningEffort string, tools []Tool, longest int, onDelta func(string), onResult func(Message, Usage), onError func(string)) func() {
+	body, err := BuildStreamingResponsesToolRequest(model, messages, temperature, reasoningEffort, tools, longest)
 	if err != nil {
 		onError(err.Error())
 		return noopCancel

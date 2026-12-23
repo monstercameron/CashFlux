@@ -99,15 +99,21 @@ const (
 	// SayBudget: Amount is left of the budget Name until Until. SayBudgetOver: it is over by Amount.
 	SayBudget     FactKind = "say.budget"
 	SayBudgetOver FactKind = "say.budgetOver"
-	// SayGoal: the goal Name has Amount of Than. SayGoalBy: at this pace it is reached on Day.
+	// SayGoal: the goal Name has Amount of Than. SayGoalBy: with its part every month it is reached in the
+	// month of Day.
 	SayGoal   FactKind = "say.goal"
 	SayGoalBy FactKind = "say.goalBy"
 	// SaySubscriptions: Count subscriptions cost Amount a month.
 	SaySubscriptions FactKind = "say.subscriptions"
-	// SayAfford: after spending Amount in the month of Day, Than is still there on the lowest day of
-	// the forecast. SayNotAfford: Than is missing on that day, which is Until.
+	// SayAfford: Amount can be paid in the month of Day, now when that is zero, and Than is still there
+	// to spend after it, as on Planning. SayNotAfford: Than is missing. Until is the last day of this
+	// month, for which the figures on what there is now hold. SayAffordBy: Amount fits in the month of
+	// Day for the first time. SayNoPace: nothing can be said about later months before Day, because there
+	// is no usual month yet.
 	SayAfford    FactKind = "say.afford"
 	SayNotAfford FactKind = "say.notAfford"
+	SayAffordBy  FactKind = "say.affordBy"
+	SayNoPace    FactKind = "say.noPace"
 	// SayFindings: Count things look unusual. SayTasks: Count to-dos are open.
 	SayFindings FactKind = "say.findings"
 	SayTasks    FactKind = "say.tasks"
@@ -148,12 +154,18 @@ const (
 	FigureIncome  FactKind = "figure.income"  // income
 	FigureCash    FactKind = "figure.cash"    // cash and savings
 	FigureBills   FactKind = "figure.bills"   // Count bills
+	FigureLate    FactKind = "figure.late"    // Count bills that are late
+	FigureAside   FactKind = "figure.aside"   // what is set aside for goals
 	FigureGoals   FactKind = "figure.goals"   // what goals ask for this month
+	FigurePlanned FactKind = "figure.planned" // what was shared out and still has to be transferred
+	FigureAfter   FactKind = "figure.after"   // what there is to spend after paying Amount
 	FigureWorth   FactKind = "figure.worth"   // net worth
 	FigureAccount FactKind = "figure.account" // the balance of the account Name
 	FigureBudget  FactKind = "figure.budget"  // what is left of the budget Name
 	FigureGoal    FactKind = "figure.goal"    // what the goal Name has
 	FigurePayment FactKind = "figure.payment" // the payment to Name on Day
+	// FigureSubscriptions: what Count subscriptions cost a month.
+	FigureSubscriptions FactKind = "figure.subscriptions"
 )
 
 // Habits. A habit is said when it held in each of the last three whole months.

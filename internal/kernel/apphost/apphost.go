@@ -110,6 +110,8 @@ type Host struct {
 type Options struct {
 	// FileReader reaches the AI service that reads pictures and scanned files. Nil is none.
 	FileReader documents.Reader
+	// Asker reaches the AI service of the settings for the assistant. Nil is none.
+	Asker assistant.Asker
 	// Device is where PINs and the person using the app are kept. Without one they are forgotten when
 	// the app ends.
 	Device household.Device
@@ -158,7 +160,7 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		Allocation:    allocation.New(k),
 		OldAllocation: allocation.NewOld(k),
 		Artifacts:     artifacts.New(k),
-		Assistant:     assistant.New(k),
+		Assistant:     assistant.NewWith(k, assistantOutside(k, options.Asker)),
 		Budgets:       budgets.New(k),
 		Categories:    categories.New(k),
 		Credit:        credit.New(k),

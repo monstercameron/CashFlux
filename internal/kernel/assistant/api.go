@@ -59,6 +59,8 @@ const (
 	// ProblemCost: this could cost more than is left of the monthly limit. Its arguments are the
 	// most it can cost and what is left, both money.Money.
 	ProblemCost = "assistant.problem.cost"
+	// ProblemPrice: there is a monthly limit, and nobody knows what the model costs.
+	ProblemPrice = "assistant.problem.price"
 	// ProblemChoice: no change of the proposal was chosen.
 	ProblemChoice = "assistant.problem.choice"
 	// ProblemGone: the record a change is about was deleted.
@@ -68,6 +70,9 @@ const (
 	// ProblemDone: what the change would do is already so.
 	ProblemDone = "assistant.problem.done"
 )
+
+// FinalRemoved says that a removed conversation does not come back.
+const FinalRemoved = "assistant.final.removed"
 
 // API is everything the page can read and do.
 type API interface {
@@ -137,11 +142,22 @@ type API interface {
 	// nowhere in the app.
 	SetCheck(ctx context.Context, kind FactKind, on bool) (kernel.Receipt, error)
 	// SetHelper sets how often a helper runs. It is refused with ProblemShare while its Share is
-	// Nothing, except for Never.
+	// less than its Least, except for Never. A helper for a workflow is on with WithWorkflow, and the
+	// others with Daily, Weekly or Monthly. The first run is at the beginning of the next day, week or
+	// month.
 	SetHelper(ctx context.Context, id string, often Often) (kernel.Receipt, error)
 	// SetDigest sets how often new findings make a notification. It needs no particular access,
 	// and it belongs to the member.
 	SetDigest(ctx context.Context, often Often) (kernel.Receipt, error)
+
+	// RunDue does what is due by itself: it asks the helpers that are on, and tells the member about new
+	// findings. The app calls it when it is opened and once an hour. A helper runs once in its day, week
+	// or month, also with the app open twice, and not at all while the service cannot be asked.
+	RunDue(ctx context.Context) error
+	// AskWorkflow asks the question of a workflow that has just run, with its figures filled in. It asks
+	// nobody, and says so with false, while the helper of the workflow is not on or the service cannot
+	// be asked.
+	AskWorkflow(ctx context.Context, workflowID, question string) (bool, error)
 }
 
 // View is what the page is asked to show. Words searches the titles and messages of conversations,
@@ -176,6 +192,9 @@ type Page struct {
 // searched for, empty without a search or when they are in the title.
 type Line struct {
 	ID, Title, Found string
+	// Helper is set when a helper asked by itself. The title is empty then, until somebody gives it
+	// one, except for a workflow, whose name it is.
+	Helper HelperKind
 	// At is when its last message was written.
 	At time.Time
 }
@@ -222,10 +241,12 @@ const (
 // Conversation is a conversation with its messages, oldest first.
 type Conversation struct {
 	ID, Title string
-	Today     time.Time
-	Messages  []Message
-	Share     Share
-	Service   Service
+	// Helper is as in Line.
+	Helper   HelperKind
+	Today    time.Time
+	Messages []Message
+	Share    Share
+	Service  Service
 	// CanEdit says that this member may rename and remove it.
 	CanEdit bool
 	Stamp   kernel.Stamp
@@ -365,6 +386,8 @@ const (
 	ItemAccounts   ItemKind = "accounts" // accounts with name and balance
 	ItemPayments   ItemKind = "payments" // the most payments that can go along
 	ItemBills      ItemKind = "bills"
+	ItemLimits     ItemKind = "limits"  // credit limits, for a question about credit
+	ItemRules      ItemKind = "rules"   // rules, for a question about them
 	ItemOwn        ItemKind = "own"     // the person's instructions and what they asked to remember; no count
 	ItemPrivate    ItemKind = "private" // notes, files and account numbers; always stays, no count
 )
