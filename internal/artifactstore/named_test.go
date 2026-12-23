@@ -8,6 +8,7 @@ import (
 	"maps"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -27,6 +28,11 @@ func TestNamedIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The file is removed there, and undoing that names it again.
+	removed, err := store.Export(store.Dataset{AuditEntries: []auditlog.Entry{{ID: "e1", Command: "artifacts.remove", Changes: auditlog.Changes{{Table: "artifacts", ID: "9f3a11"}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	// A workspace that is closed is a text in a text, and a copy of it a text in that.
 	closed := asText(t, map[string]string{"cashflux:dataset": string(household)})
 	ids := []string{"9f3a11", "77bb00", `odd"id`, "abc"}
@@ -39,6 +45,7 @@ func TestNamedIn(t *testing.T) {
 	}{
 		"nothing is kept":      {nil, odd},
 		"another household":    {map[string]string{"cashflux:dataset": string(household)}, named},
+		"a saved removal":      {map[string]string{"cashflux:dataset": string(removed)}, named},
 		"a closed workspace":   {map[string]string{"cashflux:ws-data:b": closed}, named},
 		"a copy of a copy":     {map[string]string{"cashflux:unheard-of": asText(t, map[string]string{"copy": closed})}, named},
 		"a change to send":     {map[string]string{"cashflux:v2:outbox": asText(t, []store.RecordChange{{Table: "artifacts", ID: "9f3a11"}})}, named},
