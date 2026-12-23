@@ -96,6 +96,16 @@ func TestARowIsHighEnoughForAFinger(t *testing.T) {
 	}
 }
 
+// A long word in any text of a row is divided with a hyphen, and a short one is not divided.
+func TestLongWordsAreDividedInASlimList(t *testing.T) {
+	got := rowRules(t)(`<li[^>]*data-row="food"[^>]*>`, "@container (max-width: 17rem)")
+	for _, want := range []string{"hyphens:auto", "hyphenate-limit-chars:1254"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("a row has %q in a slim list, want %q", got, want)
+		}
+	}
+}
+
 // With large text on a phone the title has the first line for itself, so that it breaks between words.
 func TestATitleHasItsOwnLineInASlimList(t *testing.T) {
 	rules, slim := rowRules(t), "@container (max-width: 17rem)"
