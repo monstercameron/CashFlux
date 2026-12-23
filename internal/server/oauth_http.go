@@ -184,7 +184,6 @@ func handleOAuthCallback(cfg Config, store *Store) http.HandlerFunc {
 			return
 		}
 		now := time.Now().UTC()
-		auditFromRequest(r, store, AuthUser{ID: user.ID}, "auth.login", "user", user.ID)
 		w.Header().Set("Cache-Control", "no-store")
 		if stateData.ReturnTo != "" && !sameSessionOrigin(stateData.ReturnTo, r) {
 			if !validOAuthCodeReturnTo(stateData.ReturnTo, cfg) || !validPKCEChallenge(stateData.ClientChallenge) {
@@ -196,6 +195,7 @@ func handleOAuthCallback(cfg Config, store *Store) http.HandlerFunc {
 				writeErrorJSON(w, ErrorReasonInternal, "authorization code issue failed")
 				return
 			}
+			auditFromRequest(r, store, AuthUser{ID: user.ID}, "auth.login", "user", user.ID)
 			clearOAuthStateCookie(w, providerName, sessionCookieSecure(cfg, r))
 			writeOAuthCodeHTML(w, stateData.ReturnTo, code)
 			return
@@ -209,6 +209,7 @@ func handleOAuthCallback(cfg Config, store *Store) http.HandlerFunc {
 			writeErrorJSON(w, ErrorReasonInternal, "session issue failed")
 			return
 		}
+		auditFromRequest(r, store, AuthUser{ID: user.ID}, "auth.login", "user", user.ID)
 		clearOAuthStateCookie(w, providerName, sessionCookieSecure(cfg, r))
 		setRefreshCookie(w, refresh, sessionCookieSecure(cfg, r), now.Add(sessionRefreshTTL))
 		csrf, err := setCSRFCookie(w, sessionCookieSecure(cfg, r), now.Add(sessionRefreshTTL))
@@ -288,8 +289,6 @@ func handleOAuthRefresh(cfg Config, store *Store) http.HandlerFunc {
 					return
 				}
 				if ok {
-					auditFromRequest(r, store, AuthUser{ID: session.UserID}, "auth.token.refresh.grace", "session_family", session.FamilyID)
-					logRefreshGrace(cfg, session.FamilyID)
 					if suspended, err := store.IsUserSuspended(session.UserID); err != nil {
 						writeErrorJSON(w, ErrorReasonInternal, "suspension check failed")
 						return
@@ -299,6 +298,8 @@ func handleOAuthRefresh(cfg Config, store *Store) http.HandlerFunc {
 						writeErrorJSON(w, ErrorReasonPermissionDenied, "account is suspended")
 						return
 					}
+					auditFromRequest(r, store, AuthUser{ID: session.UserID}, "auth.token.refresh.grace", "session_family", session.FamilyID)
+					logRefreshGrace(cfg, session.FamilyID)
 					access, refresh = pair.AccessToken, pair.RefreshToken
 				}
 			}
@@ -465,12 +466,15 @@ func handleOAuthLogout(cfg Config, store *Store) http.HandlerFunc {
 					return
 				}
 				if strings.TrimSpace(claims.Family) != "" {
-					if err := store.RevokeRefreshSessionFamily(claims.Family, now); err != nil {
+					revoked, err := store.RevokeRefreshSessionFamilyForUser(claims.Sub, claims.Family, now)
+					if err != nil {
 						writeErrorJSON(w, ErrorReasonInternal, "session revoke failed")
 						return
 					}
+					if revoked {
+						auditFromRequest(r, store, AuthUser{ID: claims.Sub}, "auth.logout", "user", claims.Sub)
+					}
 				}
-				auditFromRequest(r, store, AuthUser{ID: claims.Sub}, "auth.logout", "user", claims.Sub)
 			}
 		}
 		setRefreshCookie(w, "", sessionCookieSecure(cfg, r), time.Unix(0, 0))
