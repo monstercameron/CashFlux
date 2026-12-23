@@ -45,12 +45,35 @@ func paypalAPIBase(cfg Config) string {
 	return "https://api-m.sandbox.paypal.com"
 }
 
-func paypalAPIURL(cfg Config, path string) (string, error) {
+func validPayPalResourceID(id string) bool {
+	if id == "" || len(id) > 64 {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func paypalAllowedAPIPath(path string) bool {
 	switch path {
 	case "/v1/oauth2/token",
 		"/v1/billing/subscriptions",
 		"/v1/notifications/verify-webhook-signature":
-	default:
+		return true
+	}
+	if id, ok := strings.CutPrefix(path, "/v1/billing/subscriptions/"); ok {
+		return validPayPalResourceID(id)
+	}
+	return false
+}
+
+func paypalAPIURL(cfg Config, path string) (string, error) {
+	if !paypalAllowedAPIPath(path) {
 		return "", fmt.Errorf("paypal api path is not allowed")
 	}
 
@@ -279,7 +302,49 @@ func (paypalProvider) VerifyWebhook(ctx context.Context, cfg Config, header http
 	return WebhookEvent{ID: strings.TrimSpace(ev.ID), Type: strings.TrimSpace(ev.EventType), Raw: body}, nil
 }
 
-func (paypalProvider) ApplyWebhook(store *Store, ev WebhookEvent, now time.Time, metrics *Metrics) error {
+// paypalSubscriptionDetails is the subset of GET /v1/billing/subscriptions/{id}
+// needed to refresh next_billing_time and identity after a sale webhook.
+type paypalSubscriptionDetails struct {
+	ID          string `json:"id"`
+	PlanID      string `json:"plan_id"`
+	Status      string `json:"status"`
+	CustomID    string `json:"custom_id"`
+	BillingInfo struct {
+		NextBillingTime string `json:"next_billing_time"`
+	} `json:"billing_info"`
+}
+
+func paypalGetSubscription(ctx context.Context, cfg Config, subscriptionID string) (paypalSubscriptionDetails, error) {
+	if !validPayPalResourceID(subscriptionID) {
+		return paypalSubscriptionDetails{}, fmt.Errorf("paypal subscription id is invalid")
+	}
+	token, err := paypalAccessToken(ctx, cfg)
+	if err != nil {
+		return paypalSubscriptionDetails{}, fmt.Errorf("%w: %w", errBillingUpstream, err)
+	}
+	var out paypalSubscriptionDetails
+	if _, err := paypalDoWithConfig(ctx, cfg, token, http.MethodGet, "/v1/billing/subscriptions/"+subscriptionID, nil, &out); err != nil {
+		return paypalSubscriptionDetails{}, fmt.Errorf("%w: %w", errBillingUpstream, err)
+	}
+	return out, nil
+}
+
+func isPayPalSaleEvent(eventType string) bool {
+	return strings.HasPrefix(strings.ToUpper(strings.TrimSpace(eventType)), "PAYMENT.SALE.")
+}
+
+// paypalSubscriptionID extracts the subscription id from a PayPal webhook.
+// Sale events put the payment id in resource.id and the subscription id in
+// resource.billing_agreement_id, so sale events must never fall back to
+// resource.id.
+func paypalSubscriptionID(event paypalWebhookEvent) string {
+	if isPayPalSaleEvent(event.EventType) {
+		return strings.TrimSpace(event.Resource.BillingAgreementID)
+	}
+	return strings.TrimSpace(event.Resource.ID)
+}
+
+func (paypalProvider) ApplyWebhook(ctx context.Context, cfg Config, store *Store, ev WebhookEvent, now time.Time, metrics *Metrics) error {
 	var event paypalWebhookEvent
 	if err := json.Unmarshal(ev.Raw, &event); err != nil {
 		return fmt.Errorf("paypal event is invalid")
@@ -288,32 +353,58 @@ func (paypalProvider) ApplyWebhook(store *Store, ev WebhookEvent, now time.Time,
 	if !ok {
 		return nil // an event we don't map (e.g. payment metadata) — accept, no-op
 	}
-	subscriptionID := strings.TrimSpace(event.Resource.ID)
-	if subscriptionID == "" {
-		subscriptionID = strings.TrimSpace(event.Resource.BillingAgreementID)
-	}
+	subscriptionID := paypalSubscriptionID(event)
 	if subscriptionID == "" {
 		return fmt.Errorf("paypal event is missing a subscription id")
 	}
-	userID := strings.TrimSpace(event.Resource.CustomID)
 	previous, hadPrevious, err := store.GetSubscriptionByProviderID("paypal", subscriptionID)
 	if err != nil {
 		return err
 	}
+	eventTime := paypalTime(event.CreateTime, time.Time{})
+	if subscriptionEventIsStale(previous, hadPrevious, eventTime) {
+		return nil
+	}
+	userID := strings.TrimSpace(event.Resource.CustomID)
+	planID := strings.TrimSpace(event.Resource.PlanID)
+	periodEnd := paypalTime(event.Resource.BillingInfo.NextBillingTime, previous.CurrentPeriodEnd)
+
+	// A PayPal sale object carries neither next_billing_time nor custom_id.
+	// Fetch the subscription from PayPal so renewals advance CurrentPeriodEnd
+	// and an out-of-order first sale can still find its user and plan.
+	if strings.EqualFold(strings.TrimSpace(event.EventType), "PAYMENT.SALE.COMPLETED") {
+		details, err := paypalGetSubscription(ctx, cfg, subscriptionID)
+		if err != nil {
+			return err
+		}
+		if userID == "" {
+			userID = strings.TrimSpace(details.CustomID)
+		}
+		if planID == "" {
+			planID = strings.TrimSpace(details.PlanID)
+		}
+		if fetchedEnd := paypalTime(details.BillingInfo.NextBillingTime, time.Time{}); !fetchedEnd.IsZero() && (periodEnd.IsZero() || fetchedEnd.After(periodEnd)) {
+			periodEnd = fetchedEnd
+		}
+		if fetchedStatus := strings.ToUpper(strings.TrimSpace(details.Status)); fetchedStatus != "" && fetchedStatus != "ACTIVE" {
+			mapped, known := paypalSubscriptionStatus("BILLING.SUBSCRIPTION.UPDATED", fetchedStatus)
+			if !known {
+				return nil
+			}
+			status = mapped
+		}
+	}
+
 	if userID == "" && hadPrevious {
 		userID = previous.UserID
 	}
 	if userID == "" {
 		return fmt.Errorf("paypal event is missing a user id")
 	}
-	eventTime := paypalTime(event.CreateTime, time.Time{})
-	if subscriptionEventIsStale(previous, hadPrevious, eventTime) {
-		return nil
-	}
 	if eventTime.IsZero() {
 		eventTime = now
 	}
-	plan := paypalPlanName(event.Resource.PlanID, previous.Plan)
+	plan := paypalPlanName(planID, previous.Plan)
 	next := Subscription{
 		UserID:               userID,
 		Provider:             "paypal",
@@ -321,7 +412,7 @@ func (paypalProvider) ApplyWebhook(store *Store, ev WebhookEvent, now time.Time,
 		ProviderSubscription: subscriptionID,
 		Status:               status,
 		Plan:                 plan,
-		CurrentPeriodEnd:     paypalTime(event.Resource.BillingInfo.NextBillingTime, previous.CurrentPeriodEnd),
+		CurrentPeriodEnd:     periodEnd,
 		TrialEnd:             previous.TrialEnd,
 		UpdatedAt:            now,
 		LastEventAt:          eventTime,
