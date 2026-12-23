@@ -76,6 +76,11 @@ func New(area transactions.API, files Receipts) router.PageFunc {
 		p.phone = observers.MatchMedia(ctx, ds.BelowMD)
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{
+				Keys: map[string]func(){design.KeyAdd: func() {
+					if p.data.Peek().CanEdit && p.asked(rx.Untracked()) == (panel{}) {
+						p.open(panel{openVerb, design.OpenNew})
+					}
+				}},
 				Title: kit.Msg("web.transactions.title"),
 				Scope: p.scope,
 				Main:  p.adding(),

@@ -9,11 +9,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
+
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/transactions"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -113,6 +116,13 @@ func TestWithOneAccount(t *testing.T) {
 	if !strings.Contains(s.Text(), "Add what you paid last") || strings.Contains(s.Text(), "Moved between your own accounts?") {
 		t.Errorf("the page says %s", s.Text())
 	}
+}
+
+func TestTheKeyThatAdds(t *testing.T) {
+	s := real(t, household(t), "/transactions")
+	s.WaitFor("the list", has(s, "Corner Market"))
+	s.DispatchDocumentEventData("keydown", testkit.EventData{Key: design.KeyAdd})
+	s.Field("Amount")
 }
 
 func TestAddOnRealRecords(t *testing.T) {
