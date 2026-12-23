@@ -46,18 +46,19 @@ func (s service) Read(ctx context.Context, importID string, file File) (Outcome,
 	if err != nil {
 		return Outcome{}, err
 	}
-	out := Outcome{ImportID: importID, NeedsService: unread}
+	out := Outcome{ImportID: importID, NeedsService: unread, Others: len(parts) - 1}
 	out.Receipt, err = s.do(ctx, "documents.read", func(tx *kernel.Tx) error {
 		if before, ok, err := readHead(tx, importID); err != nil {
 			return err
 		} else if ok && !before.Unread {
 			return refuse("", ProblemFinished)
 		}
-		known, err := alreadyRead(tx, importID, parts[0].Sum)
+		known, others, err := alreadyRead(tx, importID, parts[0].Sum)
 		if err != nil {
 			return err
 		}
 		if known != nil {
+			out.Others = others
 			out.ImportID, out.Known, out.Finished, out.NeedsService = known.ID, known.Begun, known.finished(), known.Unread
 			if known.finished() {
 				out.Known = known.Added
@@ -86,18 +87,23 @@ func currencyFor(r kernel.Reader, file File) (string, error) {
 	return household.Currency, err
 }
 
-// alreadyRead returns the import that had the same contents, unless it was taken back.
-func alreadyRead(r kernel.Reader, importID, sum string) (*head, error) {
+// alreadyRead returns the import that had the same contents and how many more there are, for the other
+// accounts of the file. Those that were taken back do not count.
+func alreadyRead(r kernel.Reader, importID, sum string) (first *head, others int, err error) {
 	all, _, err := heads(r)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	for _, h := range all {
-		if h.ID != importID && h.Sum == sum && h.Taken.IsZero() {
-			return &h, nil
+		switch {
+		case h.ID == importID || h.Sum != sum || !h.Taken.IsZero():
+		case first == nil:
+			first = &h
+		default:
+			others++
 		}
 	}
-	return nil, nil
+	return first, others, nil
 }
 
 // begin stores what was read as unfinished imports, one for each account in the file.

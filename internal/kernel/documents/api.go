@@ -140,6 +140,9 @@ type Outcome struct {
 	Finished bool
 	// NeedsService: the file is kept, and can only be read by a service.
 	NeedsService bool
+	// Others is how many more imports the file became, because it has as many more accounts. They are
+	// in the list of imports. Those that were taken back do not count.
+	Others int
 }
 
 // Ask says what a service should do.

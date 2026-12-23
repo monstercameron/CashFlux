@@ -146,8 +146,11 @@ func TestABankFileWithTwoAccounts(t *testing.T) {
 		return a
 	}())
 	file := bankFile(ofxAccount("0004321", "-5.00", ofxLine("a", "20260613", "-5.00", "SHOP")), ofxAccount("999", "7.00", ofxLine("b", "20260614", "7.00", "PAY")))
-	if _, err := h.s.Read(t.Context(), "bank", File{Name: "bank.ofx", Data: []byte(file), AccountID: "checking"}); err != nil {
-		t.Fatal(err)
+	for _, id := range []string{"bank", "same file"} {
+		out, err := h.s.Read(t.Context(), id, File{Name: "bank.ofx", Data: []byte(file), AccountID: "checking"})
+		if err != nil || out.ImportID != "bank" || out.Others != 1 {
+			t.Fatalf("got %+v, %v", out, err)
+		}
 	}
 	first, second := h.review("bank"), h.review("bank-2")
 	if first.AccountID != "joint" || !question(t, second, QuestionAccount).Open || first.Check.End.Amount != -5_00 || !first.To.Equal(on(time.June, 30)) {
