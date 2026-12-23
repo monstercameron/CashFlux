@@ -12,6 +12,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -215,6 +216,83 @@ func TestAStatementThatAServiceRead(t *testing.T) {
 	}
 	h.add("scan")
 	h.want(`card 06-03 SHOP 'A' -50.00`, "card 06-04 PAYMENT THANK YOU 10.00")
+}
+
+// A picture is read before anybody says which account it is for. Its balances have the decimals of that account,
+// and say nothing about an account in another currency.
+func TestBalancesOfAStatementThatAServiceRead(t *testing.T) {
+	for name, c := range map[string]struct {
+		currency, account, start, end string
+		want                          []money.Money // none when there is nothing to compare
+	}{
+		"yen, not said by the statement":      {"", "yen", "50000", "45000", []money.Money{money.New(50000, "JPY"), money.New(45000, "JPY")}},
+		"yen, said by the statement":          {"JPY", "yen", "50000", "45000", []money.Money{money.New(50000, "JPY"), money.New(45000, "JPY")}},
+		"dollars, not said by the statement":  {"", "checking", "500.00", "450", []money.Money{money.New(500_00, "USD"), money.New(450_00, "USD")}},
+		"yen, for an account in dollars":      {"JPY", "checking", "50000", "45000", nil},
+		"dollars, for an account in yen":      {"USD", "yen", "500.00", "450.00", nil},
+		"cents, for an account that has none": {"", "yen", "500.25", "450.25", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, s := newHome(t).withService()
+			yen := account("yen", "Yen", domain.TypeChecking, 0)
+			yen.Currency, yen.OpeningBalance.Currency = "JPY", "JPY"
+			kerneltest.Seed(t, h.Fixture, kernel.Accounts, yen)
+			s.answer = `{"kind":"statement","shop":"","day":"","total":"","currency":"` + c.currency + `","balance_at_start":"` + c.start + `","balance_at_end":"` + c.end + `",
+				"rows":[{"day":"2026-06-03","text":"RAMEN","amount":"-5000","category":"","currency":""}]}`
+			if _, err := h.s.Read(t.Context(), "scan", File{Name: "page.png", MIME: "image/png", Data: picture}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.s.ReadWithService(t.Context(), "scan", h.offer("scan", AskRead).Agreed); err != nil {
+				t.Fatal(err)
+			}
+			if r := h.review("scan"); r.Check != nil {
+				t.Errorf("before the account is known: %+v", r.Check)
+			}
+			h.ok(h.s.Answer(t.Context(), "scan", QuestionAccount, c.account))
+			r := h.review("scan")
+			if c.want == nil {
+				if r.Check != nil {
+					t.Errorf("got %+v", r.Check)
+				}
+			} else if r.Check == nil || *r.Check.Start != c.want[0] || *r.Check.End != c.want[1] {
+				t.Errorf("got %+v, want %v", r.Check, c.want)
+			}
+			// A comparison that did not take place is not one that found nothing.
+			apart := c.currency != "" && c.currency != r.Currency
+			if n := r.NotCompared; (n != nil) != apart || apart && (n.Code != NoticeNotCompared || n.Args[0] != c.currency || n.Args[1] != r.Currency) {
+				t.Errorf("not compared: %+v", n)
+			}
+			// Nobody books yen as dollars.
+			if other := c.currency != "" && (c.currency == "JPY") != (c.account == "yen"); other != (r.Counts.Need == 1) || other && r.Lines.Need[0].Problem != UnreadableCurrency {
+				t.Errorf("got %+v, %+v", r.Counts, r.Lines.Need)
+			}
+			// What the person says counts, whatever the statement says.
+			typed := money.New(42, r.Currency)
+			h.ok(h.s.SetStatement(t.Context(), "scan", nil, &typed))
+			if r = h.review("scan"); r.Check == nil || r.Check.End == nil || *r.Check.End != typed || r.Check.Start != nil || r.NotCompared != nil {
+				t.Errorf("typed in: %+v, %+v", r.Check, r.NotCompared)
+			}
+		})
+	}
+}
+
+// The import keeps saying so after it was added.
+func TestAFinishedStatementSaysWhatWasNotCompared(t *testing.T) {
+	h, s := newHome(t).withService()
+	s.answer = `{"kind":"statement","shop":"","day":"","total":"","currency":"JPY","balance_at_start":"50000","balance_at_end":"45000",
+		"rows":[{"day":"2026-06-03","text":"RAMEN","amount":"-5000","category":"","currency":""}]}`
+	if _, err := h.s.Read(t.Context(), "scan", File{Name: "page.png", MIME: "image/png", Data: picture}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.s.ReadWithService(t.Context(), "scan", h.offer("scan", AskRead).Agreed); err != nil {
+		t.Fatal(err)
+	}
+	h.ok(h.s.Answer(t.Context(), "scan", QuestionAccount, "checking"))
+	h.decide("scan", Decision{Kind: Leave}, h.review("scan").Lines.Need[0].ID)
+	h.add("scan")
+	if d := h.details("scan"); d.Check != nil || d.NotCompared == nil || d.NotCompared.Code != NoticeNotCompared {
+		t.Errorf("got %+v, %+v", d.Check, d.NotCompared)
+	}
 }
 
 func TestCategoriesAreAskedForWithoutAmounts(t *testing.T) {

@@ -13,7 +13,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/docfile"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -239,15 +238,7 @@ func fromBank(base head, account ofx.Statement) *imported {
 	in := &imported{head: base}
 	in.Bank, in.Part, in.Currency = true, account.AccountID, account.Currency
 	in.Begin, in.Until = dayOrZero(account.Start), dayOrZero(account.End)
-	if account.Balance != "" {
-		if account.Currency != "" {
-			if end, err := ofx.ParseAmount(account.Balance, currency.Decimals(account.Currency)); err == nil {
-				in.End = &end
-			}
-		} else {
-			in.EndRaw = account.Balance
-		}
-	}
+	in.EndRaw = account.Balance
 	for i, t := range account.Transactions {
 		raw := t.Raw
 		t.Raw = ""

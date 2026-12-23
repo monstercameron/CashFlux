@@ -116,6 +116,7 @@ func (c compared) review(in *imported, canEdit bool) Review {
 		Row: c.row(in), Today: c.world.today, Stamp: kernel.Stamp(stamp(in, c.verdicts)), CanEdit: canEdit,
 		Questions: c.questions, ColumnsOpen: c.columnsOpen(), Accounts: c.world.usable(), Categories: c.world.categories(),
 		Check: c.balances(in).check(c.account), Columns: c.columns(),
+		NotCompared: in.unchecked(c.account),
 	}
 	if c.known {
 		out.AccountID, out.Currency = c.account.ID, c.account.Currency
@@ -295,7 +296,8 @@ func (in *imported) details(r kernel.Reader, canEdit bool) (Details, error) {
 	}
 	out := Details{
 		Row: in.row(account), CanEdit: canEdit, AccountID: in.AccountID, FileID: in.FileID, Check: in.Check.check(account),
-		Changed: len(since.changed) + since.deleted, Ticked: since.ticked, CanTakeBack: canEdit && in.live(), TakenBackAt: in.Taken,
+		NotCompared: in.unchecked(account),
+		Changed:     len(since.changed) + since.deleted, Ticked: since.ticked, CanTakeBack: canEdit && in.live(), TakenBackAt: in.Taken,
 	}
 	if !in.live() {
 		out.Changed, out.Ticked = 0, 0

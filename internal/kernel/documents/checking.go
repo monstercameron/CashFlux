@@ -9,6 +9,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/ofx"
@@ -88,14 +89,7 @@ func (c compared) balances(in *imported) *balances {
 	if in.Kind != Statement {
 		return nil
 	}
-	end := in.End
-	if end == nil && in.EndRaw != "" {
-		code := cmp.Or(in.Currency, c.account.Currency, c.world.base)
-		if parsed, err := ofx.ParseAmount(in.EndRaw, currency.Decimals(code)); err == nil {
-			end = &parsed
-		}
-	}
-	out := balances{Start: in.stated(in.Start, c.account), End: in.stated(end, c.account)}
+	out := balances{Start: in.stated(cmp.Or(in.Start, c.written(in, in.StartRaw)), c.account), End: in.stated(cmp.Or(in.End, c.written(in, in.EndRaw)), c.account)}
 	steps, line := running(c.verdicts, c.account.IsLiability())
 	out.Line = line
 	if len(steps) > 0 {
@@ -122,6 +116,32 @@ func (c compared) balances(in *imported) *balances {
 		}
 	}
 	return &out
+}
+
+// foreign reports whether a statement is in another currency than its account. It says nothing about the
+// balance of the account then.
+func (h head) foreign(account domain.Account) bool {
+	return account.ID != "" && h.Currency != "" && h.Currency != account.Currency
+}
+
+// unchecked says that the balances of a statement were not compared, when it gives some and that is why.
+func (h head) unchecked(account domain.Account) *kernel.Notice {
+	if h.Kind != Statement || h.StartRaw == "" && h.EndRaw == "" || !h.foreign(account) {
+		return nil
+	}
+	return &kernel.Notice{Code: NoticeNotCompared, Args: []any{h.Currency, account.Currency}}
+}
+
+// written reads a balance as the file writes it. How many decimals it has is known once there is an account.
+func (c compared) written(in *imported, raw string) *int64 {
+	if raw == "" || !c.known || in.foreign(c.account) {
+		return nil
+	}
+	minor, err := ofx.ParseAmount(raw, currency.Decimals(c.account.Currency))
+	if err != nil {
+		return nil
+	}
+	return &minor
 }
 
 // stated returns a balance of the statement as money in the account.
