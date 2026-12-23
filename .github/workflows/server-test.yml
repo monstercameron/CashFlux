@@ -1,0 +1,60 @@
+name: Server tests of one commit
+on:
+  push:
+    branches: ["test/server-*"]
+permissions:
+  contents: read
+jobs:
+  countercheck:
+    name: prove every new test fails without its repair
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with: {fetch-depth: 0}
+      - uses: actions/setup-go@v7
+        with: {go-version-file: go.mod}
+      - shell: bash
+        run: |
+          set -uo pipefail
+          check_fails() {
+            local label="$1" commit="$2" pkg="$3" pattern="$4" fixup="$5"
+            shift 5
+            echo "=== COUNTER-CHECK $label ($commit on parent) ==="
+            git checkout -f "${commit}~1"
+            git clean -fd
+            git checkout "$commit" -- "$@"
+            if [ -n "$fixup" ]; then
+              eval "$fixup"
+            fi
+            set +e
+            out=$(go test -count=1 -v "$pkg" -run "$pattern" 2>&1)
+            rc=$?
+            set -e
+            echo "$out" | grep -E '^(=== RUN|--- FAIL:|--- PASS:|FAIL|ok|\[build failed\])' | head -60
+            if [ "$rc" -eq 0 ]; then
+              echo "ERROR: $label PASSED without its repair!"
+              exit 1
+            fi
+            if ! printf '%s\n' "$out" | grep -q -- '--- FAIL:'; then
+              echo "ERROR: $label failed to compile or run (no --- FAIL: seen):"
+              echo "$out" | tail -40
+              exit 1
+            fi
+            echo "CONFIRMED FAILS WITHOUT REPAIR: $label"
+          }
+
+          check_fails "#817" 31329df95 ./internal/server '^(TestOperatorRoutesAreForActiveOperators|TestSuspendedOperatorsMayDoNothing|TestSuspendedOperatorsReadTheirOwnEvents)$' "" internal/server/admin_suspended_test.go
+          check_fails "#818" 5fafe519b ./internal/server '^(TestOnlyOwnersChangeOwners|TestTheLastActiveOwnerStays|TestTwoOwnersAtOnceLeaveOne|TestAListedAdminMakesTheFirstOwner|TestTheLastOwnerDeletesTheirAccountLast)$' "" internal/server/owners_test.go
+          check_fails "#819" 104a015e9 ./internal/server '^(TestWhoGetsAPairingCode|TestANewCodeEndsTheOneBefore)$' 'sed -i "s/accountCaller{ID: account}/account/g; s/accountCaller{ID: \"local:member\"}/\"local:member\"/g" internal/server/admin_paircodes_test.go' internal/server/admin_paircodes_test.go
+          check_fails "#822" d8a6174ef ./internal/server '^TestWhoUploadsFiles$' "" internal/server/blob_writers_test.go
+          check_fails "#823" 9f5c8f682 ./internal/server '^(TestRetriesAskAboutTheAccount|TestRetriedResetsShowTheSameRecoveryCode)$' "" internal/server/authservice_retries_test.go
+          check_fails "#821" 791b3bb92 ./internal/server '^(TestTheAuditLogGivesItsLatestEvents|TestTheAuditLogGivesTheRealAddress|TestAuditFieldsHoldNoControlCharacters|TestTheAuditLogHasWhatAnAdminDid|TestTheAuditLogHasOneSignOut|TestTheAuditLogHasTheRefusedRefresh|TestTheAuditLogHasDeletedAccounts|TestAuditEventsArePrunedInOrder|TestTheAuditLogHasSignInsThatWorked)$' 'sed -i "/LatestAuditEventsForActor/,+2d" internal/server/audit_log_test.go' internal/server/audit_log_test.go internal/server/audit_order_test.go
+          check_fails "#826" b2484e507 ./internal/server '^(TestTheServersOwnOriginHasItsScheme|TestWhatASuspendedAccountCanDo)$' 'sed -i "s/var me MeResponse/var me struct { Suspended bool; Subscription MeSubscription }/g" internal/server/account_standing_test.go' internal/server/account_standing_test.go
+          check_fails "#844" 532eae62b ./internal/deploy '^(TestTheInstallerKeepsTheKeysToRoot|TestCloudInitKeepsSetupLogPrivateAndPointsToTokenFile|TestTheInstallerLeavesAnEnvFileAsItIs|TestSelfHostTemplateTrustsTheBundledProxy)$' "" internal/deploy/install_test.go
+          check_fails "D1+D2" af7b512b3 ./internal/server '^(TestEveryAdminAccountRouteProtectsOwners|TestOwnerMayRevokeOwnSessionsAndListedAdminCannot|TestRollbackPreservesOwnerWorkspaceSnapshot)$' "" internal/server/owners_routes_test.go
+          check_fails "D4+P1" ce8949632 ./internal/server '^TestPromotionToOwnerEndsOpenPairingCodesAndSessions$' "" internal/server/owners_promote_codes_test.go
+          check_fails "D5-server" 2b0ab5bb4 ./internal/server '^TestClearLocalPasswordRefusesEarlierRecoveryAndAllowsReparing$' "" internal/server/clear_credentials_test.go
+          check_fails "D5-embed" 2b0ab5bb4 ./pkg/embed '^TestResetCredentialsClearsPasswordAndSessions$' "" pkg/embed/admin_test.go
+          check_fails "#820" d0bbbb2d6 ./internal/server '^TestACheckoutLeavesTheSubscriptionAsItStands$' "" internal/server/billing_checkoutorder_test.go
+          echo "ALL 13 COUNTER-CHECKS FAILED AS EXPECTED WITHOUT THEIR REPAIRS!"
