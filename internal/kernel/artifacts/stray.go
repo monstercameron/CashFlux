@@ -100,7 +100,7 @@ func (s *service) StrayContents(ctx context.Context, fileID string) (Contents, e
 // handedOut is what is in a file, with a name and a type that a browser can do no harm with.
 func handedOut(file domain.Artifact, found kernel.FileContents) Contents {
 	out := Contents{Name: fileName(file), MIME: cmp.Or(file.MIME, found.MIME, mimeOf(file)), Data: found.Data}
-	if _, err := docfile.Check(out.Name, out.MIME, out.Data); errors.Is(err, docfile.ErrUnsupported) {
+	if _, err := docfile.Check(out.Name, out.MIME, out.Data[:min(len(out.Data), MaxBytes)]); errors.Is(err, docfile.ErrUnsupported) {
 		out.MIME = plainData // a file of an earlier version, of a type that is not taken any more
 	}
 	return out

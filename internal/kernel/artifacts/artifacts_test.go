@@ -215,6 +215,28 @@ func TestADrawingOfAnEarlierVersion(t *testing.T) {
 	wantProblem(t, err, artifacts.ProblemType)
 }
 
+// A file of an earlier version, of a type that is not taken any more, stays and can be downloaded as it
+// is. It is handed out as plain data, which no page draws or opens.
+func TestAnEarlierTypeIsPlainData(t *testing.T) {
+	for name, one := range map[string]struct{ kind, mime, data string }{
+		"Offer.html":  {"document", "text/html", "<p>Offer</p>"},
+		"Offer.xhtml": {"document", "application/xhtml+xml; charset=utf-8", "<html/>"},
+		"Bank.xml":    {"document", "", "<?xml version='1.0'?><bank/>"},
+		"Bank":        {"document", "text/xml", "<bank/>"},
+		"Large.html":  {"document", "text/html", "<p>" + strings.Repeat(" ", artifacts.MaxBytes) + "</p>"},
+	} {
+		f, _, api := start(t)
+		kerneltest.Seed(t, f, kernel.Artifacts, domain.Artifact{ID: "old", Name: name, Kind: one.kind, MIME: one.mime, Bytes: []byte(one.data), Size: len(one.data)})
+		if got := file(t, api, "old"); got.State != artifacts.Here {
+			t.Errorf("%s: got %+v", name, got.Row)
+		}
+		got, err := api.Contents(t.Context(), "old")
+		if err != nil || got.MIME != "application/octet-stream" || string(got.Data) != one.data || !strings.HasPrefix(got.Name, name) {
+			t.Errorf("%s: got %d bytes as %q, called %q, %v", name, len(got.Data), got.MIME, got.Name, err)
+		}
+	}
+}
+
 // FuzzBytesInAreBytesOut keeps the rule of #430: what is downloaded is what was uploaded.
 func FuzzBytesInAreBytesOut(f *testing.F) {
 	f.Add("a.csv", "text/csv", []byte("a,b\n1,2,3\n"))
