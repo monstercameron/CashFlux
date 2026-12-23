@@ -393,6 +393,26 @@ func TestEarlierScoresComeFromTheRecords(t *testing.T) {
 	}
 }
 
+// The opening balance of a card and a budget say something about every earlier day, but no score is from
+// before the first whole month of records.
+func TestNoScoreIsFromBeforeTheRecordsBegan(t *testing.T) {
+	h := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(2000)), owes("visa", domain.TypeCreditCard, 100, 5, 1000)},
+		paid("first", on(3, 18), usd(-20), "food"))
+	kerneltest.Seed(t, h.Fixture, kernel.Budgets, domain.Budget{ID: "food", Name: "Food", CategoryID: "food", Period: domain.PeriodMonthly, Limit: usd(500)})
+	for _, today := range []time.Time{on(3, 18), on(4, 30)} {
+		h.Clock.Set(today.Add(12 * time.Hour))
+		page := h.page(t)
+		if len(page.Factors) != 2 || page.Score != nil || page.History != nil || page.Change != (health.Change{}) {
+			t.Errorf("%v: %+v, %+v, %+v from %d factors", today, page.Score, page.History, page.Change, len(page.Factors))
+		}
+	}
+	h.Clock.Set(on(5, 1).Add(12 * time.Hour))
+	page := h.page(t)
+	if len(page.History) != 2 || !page.History[0].Day.Equal(on(4, 30)) || !page.History[1].Day.Equal(on(5, 1)) || page.Change.Way == health.NotCompared {
+		t.Errorf("after the first whole month: %+v, %+v", page.History, page.Change)
+	}
+}
+
 func TestAmountsWithoutARateAreNamed(t *testing.T) {
 	accounts := []domain.Account{holds("checking", domain.TypeChecking, usd(100)), holds("yen", domain.TypeSavings, money.New(5000, "JPY"))}
 	page := household(t, accounts, months(2, 2, 100, 50)...).page(t)
