@@ -4,8 +4,10 @@ package i18n
 
 // recurringKernelKeys holds the wording for the codes internal/kernel/recurring reports.
 var recurringKernelKeys = Catalog{
-	"recurring.problem.name":   "Give it a name.",
-	"recurring.problem.amount": "Enter an amount above zero.",
+	"recurring.unnamed.payment": "Payment without a name",
+	"recurring.unnamed.income":  "Income without a name",
+	"recurring.problem.name":    "Give it a name.",
+	"recurring.problem.amount":  "Enter an amount above zero.",
 	// %s = account name, %s = currency code.
 	"recurring.problem.currency": "To post by itself, the amount has to be in the currency of “%s”: %s.",
 	// %s = currency code.
