@@ -43,7 +43,7 @@ func NewHabits(transactions []domain.Transaction, categories []domain.Category, 
 		known[c.ID] = true
 	}
 	for _, t := range transactions {
-		if !known[t.CategoryID] || t.IsTransfer() || t.IsBalanceCheckpoint() || t.HasSplits() {
+		if !known[t.CategoryID] || t.IsTransfer() || t.CorrectsBalance() || t.HasSplits() {
 			continue
 		}
 		way := h.wayOf(t)

@@ -17,7 +17,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/payeealias"
-	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/reviewqueue"
 	"github.com/monstercameron/CashFlux/internal/ruleapply"
 	"github.com/monstercameron/CashFlux/internal/transferpair"
@@ -157,12 +156,6 @@ func (b *books) count(t domain.Transaction) (counted.Entry, error) {
 // unfiled reports whether a transaction could have a category and has none, or one that is gone.
 func (b *books) unfiled(t domain.Transaction) bool {
 	return !t.HasSplits() && b.lacksCategory(t)
-}
-
-// corrects reports whether a transaction only makes a balance right: somebody said what it is, or an account
-// was made to match its statement.
-func corrects(t domain.Transaction) bool {
-	return t.IsBalanceCheckpoint() || strings.HasPrefix(t.ID, reconcile.AdjustmentPrefix)
 }
 
 func (b *books) categoryInUse(id string) string {

@@ -153,7 +153,7 @@ func (b *books) checkRest(problems *kernel.Problems, d Draft, prior domain.Trans
 		}
 		if code := b.wrongCategory(d.CategoryID, d.ComesIn, prior); code != "" {
 			problems.Add("category", code)
-		} else if prior.ID != "" && !prior.HasSplits() && !corrects(prior) && b.categoryInUse(d.CategoryID) == "" {
+		} else if prior.ID != "" && !prior.HasSplits() && !prior.CorrectsBalance() && b.categoryInUse(d.CategoryID) == "" {
 			problems.Add("category", ProblemCategory)
 		}
 	}
