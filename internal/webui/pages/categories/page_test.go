@@ -279,7 +279,12 @@ func TestViewer(t *testing.T) {
 		}
 	}
 	for _, button := range s.QueryAll("button") {
-		if button.Text() == "Edit" {
+		if button.Text() == "Edit" || strings.HasPrefix(button.Text(), "More") {
+			t.Errorf("a viewer has the button %q", button.Text())
+		}
+	}
+	for _, link := range s.QueryAll("[role=dialog] a") {
+		if link.Text() == "Edit" {
 			t.Error("a viewer can edit")
 		}
 	}
@@ -298,9 +303,65 @@ func TestCategory(t *testing.T) {
 		t.Errorf("the rules are at %q", href)
 	}
 	s = open(t, page.Example(), "/categories?open=office")
-	s.WaitFor("its tax line", has(s, "18: Office expense", "This year so far", "$450.00"))
+	s.WaitFor("its tax line", has(s, "Taxes", "18: Office expense", "This year so far", "$450.00"))
 	s = open(t, page.Example(), "/categories?open=gone")
 	s.WaitFor("that it is gone", func() bool { return len(s.QueryAll("[role=dialog]")) > 0 && !strings.Contains(s.Text(), "Edit") })
+}
+
+// The drawer of a category begins with what it stands for, as the kernel reads its total.
+func TestWhatWentToACategory(t *testing.T) {
+	for name, c := range map[string]struct {
+		id, says string
+		record   func(*categories.Details)
+	}{
+		"with others in it": {"food", "$8,140.00 went to Food in the last 12 months, in 214 transactions. $120.00 is in Food itself.", nil},
+		"income":            {"house", "$1,234,567.89 came from Sale of the house in the last 12 months, in 1 transaction.", nil},
+		"more came back":    {"returns", "$40.00 more came back to Returns and deposits than was spent in the last 12 months.", nil},
+		"more given back": {"salary", "$48,000.00 more was given back from Salary than came in during the last 12 months.", func(d *categories.Details) {
+			d.Activity = categories.CameBack
+		}},
+		"long ago":                 {"gifts", "Nothing was filed in Gifts in the last 12 months. The last time was in March 2024.", nil},
+		"never":                    {"pets", "Nothing is filed in Pets yet.", nil},
+		"without an exchange rate": {"swiss", "Amounts in CHF are left out, because they have no exchange rate.", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := examples()
+			f.record = c.record
+			s := open(t, f, "/categories?open="+c.id)
+			answer := func() string {
+				if said := s.QueryAll("[role=dialog] [data-answer]"); len(said) > 0 {
+					return said[0].Text()
+				}
+				return ""
+			}
+			s.WaitFor("the answer", func() bool { return answer() != "" })
+			if got := answer(); got != c.says {
+				t.Errorf("it says %q", got)
+			}
+		})
+	}
+}
+
+// What other pages can do with a category is in the menu of its drawer, a budget only when none counts it.
+func TestMenuOfACategory(t *testing.T) {
+	offers := func(budgeted bool) string {
+		f := examples()
+		f.record = func(d *categories.Details) { d.Budgeted = budgeted }
+		s := open(t, f, "/categories?open=pets")
+		s.WaitFor("the category", has(s, "Nothing is filed in Pets yet."))
+		s.User.Click(s.QueryAll("[role=dialog] button[aria-haspopup=menu]")[0])
+		var out []string
+		for _, entry := range s.QueryAll("[role=menuitem]") {
+			out = append(out, entry.Text())
+		}
+		return strings.Join(out, ", ")
+	}
+	if got := offers(false); got != "Add a rule, Give it a budget, Merge into another, Add a category in it, Delete" {
+		t.Errorf("without a budget it offers %q", got)
+	}
+	if got := offers(true); got != "Add a rule, Merge into another, Add a category in it, Delete" {
+		t.Errorf("with a budget it offers %q", got)
+	}
 }
 
 func TestAdd(t *testing.T) {
