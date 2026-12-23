@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -89,5 +90,46 @@ func TestArtifactsRowsUsePreparedReferenceFacts(t *testing.T) {
 	f.Stabilize()
 	if !strings.Contains(strings.ToLower(f.Text()), "unavailable") {
 		t.Fatalf("closed source did not render unavailable state: %s", f.Text())
+	}
+}
+
+func TestArtifactsNewestUploadAppearsOnPageOne(t *testing.T) {
+	app := primaryAccountsGoalsApp(t)
+	base := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
+	for i := 0; i < 12; i++ {
+		if err := app.PutArtifact(domain.Artifact{
+			ID:        fmt.Sprintf("art-%02d", i),
+			Name:      fmt.Sprintf("seeded-%02d.png", i),
+			Kind:      "image",
+			Bytes:     []byte{1},
+			Size:      1,
+			CreatedAt: base.Add(time.Duration(i) * time.Minute),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := app.PutArtifact(domain.Artifact{
+		ID:        "ffff-newest",
+		Name:      "erase-first-workspace.png",
+		Kind:      "image",
+		Bytes:     []byte{1},
+		Size:      1,
+		CreatedAt: base.Add(24 * time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	artifactsSummaryCache.Clear()
+	t.Cleanup(artifactsSummaryCache.Clear)
+	f := render.New(t)
+	defer f.Cleanup()
+	f.Render(ui.CreateElement(Artifacts))
+	f.Stabilize()
+	first := byTestID(f, "div", "artifact-name")
+	if first == nil || first.Text() != "erase-first-workspace.png" {
+		got := "<nil>"
+		if first != nil {
+			got = first.Text()
+		}
+		t.Fatalf("first artifact row on page 1 = %q, want %q", got, "erase-first-workspace.png")
 	}
 }

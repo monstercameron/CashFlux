@@ -3,9 +3,11 @@
 package artifactview
 
 import (
+	"fmt"
 	"math"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -139,6 +141,44 @@ func TestBuildReturnsExportError(t *testing.T) {
 	_, err := Build(store.Dataset{Tasks: []domain.Task{{Custom: map[string]any{"bad": func() {}}}}}, 0)
 	if err == nil {
 		t.Fatal("Build accepted a dataset that store.Export cannot encode")
+	}
+}
+
+func TestOrderPlacesNewestFirstRegardlessOfID(t *testing.T) {
+	base := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
+	input := make([]domain.Artifact, 0, 24)
+	for i := 0; i < 21; i++ {
+		input = append(input, domain.Artifact{
+			ID:        fmt.Sprintf("art-%02d", i),
+			Name:      fmt.Sprintf("older-%02d.png", i),
+			Kind:      "image",
+			CreatedAt: base.Add(time.Duration(i) * time.Minute),
+		})
+	}
+	tieTime := base.Add(2 * time.Hour)
+	input = append(input,
+		domain.Artifact{ID: "b-tie", Name: "tie-b.png", Kind: "image", CreatedAt: tieTime},
+		domain.Artifact{ID: "a-tie", Name: "tie-a.png", Kind: "image", CreatedAt: tieTime},
+		domain.Artifact{ID: "ffff-newest", Name: "erase-first-workspace.png", Kind: "image", CreatedAt: base.Add(24 * time.Hour)},
+	)
+	snapshot := append([]domain.Artifact(nil), input...)
+
+	got := Order(input)
+
+	if !reflect.DeepEqual(input, snapshot) {
+		t.Fatal("Order mutated caller-owned artifact slice")
+	}
+	if len(got) != len(input) {
+		t.Fatalf("len(Order) = %d, want %d", len(got), len(input))
+	}
+	if got[0].ID != "ffff-newest" {
+		t.Fatalf("first artifact = %q, want newest upload %q", got[0].ID, "ffff-newest")
+	}
+	if got[1].ID != "a-tie" || got[2].ID != "b-tie" {
+		t.Fatalf("tie order = [%q, %q], want [a-tie, b-tie]", got[1].ID, got[2].ID)
+	}
+	if got[len(got)-1].ID != "art-00" {
+		t.Fatalf("oldest artifact = %q, want art-00", got[len(got)-1].ID)
 	}
 }
 
