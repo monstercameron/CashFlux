@@ -5,6 +5,7 @@ package device
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -91,6 +92,15 @@ func adopt(ds, here store.Dataset) store.Dataset {
 	ds.Settings.OpenAIKey, ds.Settings.OpenAIBaseURL = here.Settings.OpenAIKey, here.Settings.OpenAIBaseURL
 	ds.KV, ds.SettingsKV = withOwn(ds.KV, here.KV), withOwn(ds.SettingsKV, here.SettingsKV)
 	return ds
+}
+
+// unconnected returns ds without the connection to a server. Everything else of the device stays.
+func unconnected(ds store.Dataset) store.Dataset {
+	own := ds
+	own.KV, own.SettingsKV = maps.Clone(ds.KV), maps.Clone(ds.SettingsKV)
+	delete(own.KV, prefsKey)
+	delete(own.SettingsKV, prefsKey)
+	return adopt(ds, own)
 }
 
 func withOwn(from, here map[string]string) map[string]string {

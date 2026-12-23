@@ -48,20 +48,22 @@ type Files interface {
 	// Accept does with the file what Incoming says. Before anything is replaced a copy of each such
 	// workspace is kept; without room for it, it is refused with ProblemNoRoom. The keys and sign-ins
 	// of this device stay, and an address for the AI service or a server is never taken from a file.
-	// It needs the right to change the household's settings. It returns the copy to go back to, or
-	// nil when nothing was replaced or what was replaced was empty. An Incoming can be accepted once,
-	// and until another file is read.
+	// It needs the right to change the household's settings, and an owner when the members or what they
+	// may do would change: ProblemFileMembers. It returns the copy to go back to, or nil when nothing was
+	// replaced or what was replaced was empty. An Incoming can be accepted once, and until another file is
+	// read.
 	Accept(ctx context.Context, incomingID string) (*Copy, error)
 	// GoBack puts a copy in place of the workspace it is of, and keeps a copy of that first, which it
 	// returns; that is zero when there was nothing to keep. A workspace that was removed comes back
-	// beside the open one. It needs the right to change the household's settings.
+	// beside the open one. It needs the right to change the household's settings, and an owner as in
+	// Accept: ProblemCopyMembers.
 	GoBack(ctx context.Context, copyID string) (Copy, error)
 	// CopyFile returns a copy as a file, and RemoveCopy deletes it for good.
 	CopyFile(ctx context.Context, copyID string) (File, error)
 	RemoveCopy(ctx context.Context, copyID string) error
 	// StartSample puts a new sample household in place of the open workspace. A copy is kept first,
 	// as in Accept, and returned; it is nil when the workspace was empty. It needs the right to change
-	// the household's settings.
+	// the household's settings, and an owner where there is one: ProblemSampleMembers.
 	StartSample(ctx context.Context) (*Copy, error)
 	// AskLasting asks the browser to keep the household when the device runs low on space. Some browsers ask
 	// the person, others decide by themselves. It returns the answer, which can also be no.

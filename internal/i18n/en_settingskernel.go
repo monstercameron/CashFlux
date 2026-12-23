@@ -39,6 +39,9 @@ var settingsKernelKeys = Catalog{
 	"settings.problem.noRoom":          "There is not enough room on this device, so nothing was changed. Delete older copies or files first.",
 	"settings.problem.otherName":       "This is not the name of the household.",
 	"settings.problem.open":            "This workspace is open. Open another one first.",
+	"settings.problem.fileMembers":     "This file changes who may do what in this household. Ask an owner to open it.",
+	"settings.problem.copyMembers":     "This copy changes who may do what in this household. Only an owner can bring it back.",
+	"settings.problem.sampleMembers":   "The sample replaces everybody in this household. Only an owner can start it.",
 
 	// The AI service.
 	"settings.problem.off":         "AI is off. Turn it on in the AI settings first.",

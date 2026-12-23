@@ -422,6 +422,10 @@ func TestLoadSampleNeedsAnEmptyHousehold(t *testing.T) {
 		"a second name": func(t *testing.T, f *kerneltest.Fixture) {
 			kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "tom", Name: "You"})
 		},
+		"an owner and an editor": func(t *testing.T, f *kerneltest.Fixture) {
+			kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "m-you", Name: "You", Role: domain.RoleOwner}, domain.Member{ID: "ben", Name: "Ben", Role: domain.RoleAdmin})
+			f.Identity.Become(domain.RoleAdmin)
+		},
 		"a task": func(t *testing.T, f *kerneltest.Fixture) {
 			kerneltest.Seed(t, f, kernel.Tasks, domain.Task{ID: "t", Title: "Call the bank"})
 		},
@@ -543,6 +547,22 @@ func TestStartOwn(t *testing.T) {
 	f.Identity.Become(domain.RoleViewer)
 	if _, err := area.StartOwn(t.Context(), told.Mark); !errors.Is(err, kernel.ErrForbidden) {
 		t.Errorf("a viewer: %v", err)
+	}
+}
+
+// The people of a household that is not the sample stay, whoever asks.
+func TestStartOwnKeepsARealHousehold(t *testing.T) {
+	f, area := open(t)
+	kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "ana", Name: "Ana", Role: domain.RoleOwner}, domain.Member{ID: "ben", Name: "Ben", Role: domain.RoleAdmin})
+	kerneltest.Seed(t, f, kernel.Accounts, account("a", "A", domain.TypeCash))
+	before := f.Store.Dump()
+	for _, role := range []domain.MemberRole{domain.RoleAdmin, domain.RoleOwner} {
+		f.Identity.Become(role)
+		_, err := area.StartOwn(t.Context(), read(t, area).Own.Mark)
+		problem(t, err, "", setup.ProblemNoSample)
+	}
+	if !reflect.DeepEqual(f.Store.Dump(), before) {
+		t.Error("something is gone")
 	}
 }
 

@@ -37,6 +37,8 @@ func (s service) StartOwn(ctx context.Context, mark string) (kernel.Receipt, err
 		} else if theirs.Mark != mark {
 			return refused(ProblemOwn)
 		}
+		// Whoever may change records may do this, whatever their role in the sample: its people are made up.
+		// Those of a household that somebody began themselves are never here, see ProblemNoSample.
 		for _, kind := range household {
 			if err := kind.clear(tx); err != nil {
 				return err

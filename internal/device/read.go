@@ -400,6 +400,7 @@ func (d *Device) take(in *incoming) (*settings.Copy, error) {
 	}
 	if next, ok := in.find(openID); ok {
 		values[bookPrefix+openID] = ""
+		// It opens as a new workspace does: with the key and the connection of the one that is open now.
 		err = d.enter(adopt(next.ds, here), values)
 	} else if err = d.save(values); err == nil {
 		clear(d.sizes)
@@ -416,6 +417,9 @@ func (d *Device) replace(keep *keeping, books workspace.Registry, book incomingB
 	open := book.ID == books.ActiveID
 	before, err := d.dataset(book.ID, open)
 	if err != nil {
+		return err
+	}
+	if err := d.guarded(open, before, book.ds, settings.ProblemFileMembers); err != nil {
 		return err
 	}
 	if err := keep.add(known, before, open); err != nil {

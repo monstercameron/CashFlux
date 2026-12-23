@@ -117,7 +117,7 @@ var commands = map[string]func(context.Context, *device.Device, things) error{
 	"Save": func(ctx context.Context, d *device.Device, _ things) error { _, err := d.Save(ctx); return err },
 }
 
-var reading = []string{"Access", "Ask", "Backup", "BookFile", "Books", "Checks", "CopyFile", "Enter", "Export", "Follow", "Hand", "LastingDue", "LookForUpdate", "Outside", "Read", "Safety", "Service", "Window"}
+var reading = []string{"Access", "Ask", "Backup", "BookFile", "Books", "Checks", "CopyFile", "Enter", "Export", "Follow", "Guard", "Hand", "LastingDue", "LookForUpdate", "Outside", "Read", "Safety", "Service", "Window"}
 
 // writesNothing tries everything that writes on the device.
 func (w *window) writesNothing(t *testing.T, d *disk, on things) {

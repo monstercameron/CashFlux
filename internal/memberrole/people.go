@@ -4,6 +4,7 @@ package memberrole
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -79,4 +80,15 @@ func Acting(members []domain.Member, chosen string, hasPIN func(memberID string)
 		}
 	}
 	return "", domain.RoleOwner
+}
+
+// MayReplace reports whether somebody with this role may put a household with the members after in the
+// place of the one with before. An editor may, as long as everybody stays and may do what they may do now;
+// otherwise it takes an owner. A household in which nobody is an owner by name is open to every editor.
+func MayReplace(role domain.MemberRole, before, after []domain.Member) bool {
+	if CanManageMembers(role) || len(before) == 0 {
+		return true
+	}
+	owned := slices.ContainsFunc(before, func(m domain.Member) bool { return Resolve(m) == domain.RoleOwner })
+	return CanEditEntities(role) && (!owned || maps.Equal(Roles(before), Roles(after)))
 }

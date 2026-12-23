@@ -21,6 +21,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/workspace"
 )
 
@@ -89,6 +90,8 @@ type Device struct {
 	webKeyLeft *bool
 	// savedThrough is the place among the changes that Save has reached.
 	savedThrough uint64
+	// guard is the rule about replacing a household. Nil lets everybody.
+	guard settings.Guard
 	// turned says that the running command has put another household in place of the open one.
 	turned bool
 }
@@ -109,6 +112,25 @@ func New(app *appstate.App, options Options) *Device {
 		d.Lock = noLock{app}
 	}
 	return d
+}
+
+// Guard is that of settings.Host.
+func (d *Device) Guard(rule settings.Guard) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.guard = rule
+}
+
+// guarded refuses with code when the person may not replace a workspace with the one after.
+func (d *Device) guarded(open bool, before, after store.Dataset, code string) error {
+	if d.guard == nil {
+		return nil
+	}
+	may, err := d.guard(open, before.Members, after.Members)
+	if err != nil || may {
+		return err
+	}
+	return invalid("", code)
 }
 
 // forgets reports whether everything the device keeps is gone when the app closes.

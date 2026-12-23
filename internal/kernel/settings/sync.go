@@ -276,6 +276,9 @@ const (
 	ProblemTooLarge        = "settings.problem.tooLarge" // its argument is the largest size in MB, an int
 	ProblemNoRoom          = "settings.problem.noRoom"
 	ProblemOpen            = "settings.problem.open"
+	ProblemFileMembers     = "settings.problem.fileMembers"
+	ProblemCopyMembers     = "settings.problem.copyMembers"
+	ProblemSampleMembers   = "settings.problem.sampleMembers"
 	ProblemOtherName       = "settings.problem.otherName"
 	ProblemOff             = "settings.problem.off"
 	ProblemAnswer          = "settings.problem.answer"

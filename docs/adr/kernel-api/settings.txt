@@ -80,12 +80,14 @@ const ProblemChoice
 const ProblemChoiceUsed
 const ProblemChoices
 const ProblemColour
+const ProblemCopyMembers
 const ProblemCurrency
 const ProblemDamaged
 const ProblemDay
 const ProblemDays
 const ProblemDeviceUnlock
 const ProblemFaint
+const ProblemFileMembers
 const ProblemFixed
 const ProblemHint
 const ProblemKey
@@ -113,6 +115,7 @@ const ProblemPassword
 const ProblemQuiet
 const ProblemRate
 const ProblemSample
+const ProblemSampleMembers
 const ProblemScale
 const ProblemSignIn
 const ProblemSignIns
@@ -575,20 +578,22 @@ Read(ctx context.Context, name string, data []byte, passphrase string) (Incoming
 // Accept does with the file what Incoming says. Before anything is replaced a copy of each such
 // workspace is kept; without room for it, it is refused with ProblemNoRoom. The keys and sign-ins
 // of this device stay, and an address for the AI service or a server is never taken from a file.
-// It needs the right to change the household's settings. It returns the copy to go back to, or
-// nil when nothing was replaced or what was replaced was empty. An Incoming can be accepted once,
-// and until another file is read.
+// It needs the right to change the household's settings, and an owner when the members or what they
+// may do would change: ProblemFileMembers. It returns the copy to go back to, or nil when nothing was
+// replaced or what was replaced was empty. An Incoming can be accepted once, and until another file is
+// read.
 Accept(ctx context.Context, incomingID string) (*Copy, error)
 // GoBack puts a copy in place of the workspace it is of, and keeps a copy of that first, which it
 // returns; that is zero when there was nothing to keep. A workspace that was removed comes back
-// beside the open one. It needs the right to change the household's settings.
+// beside the open one. It needs the right to change the household's settings, and an owner as in
+// Accept: ProblemCopyMembers.
 GoBack(ctx context.Context, copyID string) (Copy, error)
 // CopyFile returns a copy as a file, and RemoveCopy deletes it for good.
 CopyFile(ctx context.Context, copyID string) (File, error)
 RemoveCopy(ctx context.Context, copyID string) error
 // StartSample puts a new sample household in place of the open workspace. A copy is kept first,
 // as in Accept, and returned; it is nil when the workspace was empty. It needs the right to change
-// the household's settings.
+// the household's settings, and an owner where there is one: ProblemSampleMembers.
 StartSample(ctx context.Context) (*Copy, error)
 // AskLasting asks the browser to keep the household when the device runs low on space. Some browsers ask
 // the person, others decide by themselves. It returns the answer, which can also be no.
@@ -622,6 +627,7 @@ Unlock(ctx context.Context, passcode string) error
 // LockNow saves and then asks for the passcode again. Without a passcode it does nothing.
 LockNow(ctx context.Context) error
 }
+type Guard func(open bool, before, after []domain.Member) (may bool, err error)
 type Host interface {
 Files
 Sync
@@ -634,6 +640,9 @@ Outside(ctx context.Context) (Permission, error)
 // Ask sends one question to the AI service, lets it search the web, and returns the text of its
 // answer. It fails as LookUp does.
 Ask(ctx context.Context, question string) (string, error)
+// Guard gives the Host the rule about who may put a household with other members in place of one that
+// is there. It is asked before anything is kept or replaced. Without one everybody may.
+Guard(rule Guard)
 }
 type Incoming struct {
 IDstring
