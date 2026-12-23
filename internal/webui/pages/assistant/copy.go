@@ -75,6 +75,7 @@ var pageText = map[string]string{
 	"web.assistant.by.device":      "Worked out on this device",
 	"web.assistant.by.totals":      "From {service}, which saw totals",
 	"web.assistant.by.detail":      "From {service}, which saw payments and shops",
+	"web.assistant.by.service":     "From an AI service",
 	"web.assistant.why":            "How I got this",
 	"web.assistant.copy":           "Copy",
 	"web.assistant.copied":         "Copied",

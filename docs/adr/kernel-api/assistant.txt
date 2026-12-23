@@ -453,6 +453,9 @@ Textstring
 Says[]Fact
 // State is that of an answer, Done for a question.
 StateMessageState
+// Service is the one that was asked for this answer. It is empty for an answer from this device and
+// for one from before CashFlux noted it.
+Servicestring
 // Share is what the service saw for this answer.
 ShareShare
 // Needs is what the service would have to see to answer, or to say more. Nothing when the

@@ -90,6 +90,12 @@ func author(ctx context.Context, m assistant.Message, service string) string {
 	case assistant.ByDevice:
 		return i18n.T(ctx, "web.assistant.by.device")
 	}
+	if m.Service != "" {
+		service = m.Service
+	}
+	if service == "" { // an old answer, and AI is off
+		return i18n.T(ctx, "web.assistant.by.service")
+	}
 	if m.Share == assistant.Detail {
 		return i18n.T(ctx, "web.assistant.by.detail", i18n.Str("service", service))
 	}

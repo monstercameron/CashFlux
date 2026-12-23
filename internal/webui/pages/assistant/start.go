@@ -154,7 +154,8 @@ func (p *page) canShare(t *rx.Track) bool {
 
 func (p *page) shareText(ctx context.Context, t *rx.Track) string {
 	now, _ := p.talk.Get(t)
-	if !p.isOpen(t) || now.Share == assistant.Nothing {
+	off := now.Service.State == assistant.Off || now.Service.State == assistant.NoService
+	if !p.isOpen(t) || now.Share == assistant.Nothing || off {
 		return i18n.T(ctx, "web.assistant.share.none")
 	}
 	return i18n.T(ctx, "web.assistant.share."+string(now.Share), i18n.Str("service", now.Service.Name))

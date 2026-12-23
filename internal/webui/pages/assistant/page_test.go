@@ -259,6 +259,23 @@ func TestAFailedAnswerAsksForNothing(t *testing.T) {
 	}
 }
 
+// With AI off nothing is sent, whatever the conversation allowed before, and an answer from then keeps
+// the name of its service.
+func TestAConversationWhileAIIsOff(t *testing.T) {
+	for service, from := range map[string]string{"Example AI": "From Example AI, which saw", "": "From an AI service"} {
+		s := open(t, &watched{API: page.Example(), talk: func(c *assistant.Conversation) {
+			c.Share, c.Service = assistant.Totals, assistant.Service{State: assistant.Off}
+			for i := range c.Messages {
+				c.Messages[i].Service = service
+			}
+		}}, "/assistant?open=year")
+		s.WaitFor("who answered", has(s, from))
+		if !has(s, "Stays on this device")() || has(s, "Sends totals")() {
+			t.Errorf("it says that something is sent: %s", s.Text())
+		}
+	}
+}
+
 func TestEditQuestion(t *testing.T) {
 	s := open(t, page.Example(), "/assistant?open=old-0")
 	s.WaitFor("the answer", has(s, "in cash and savings"))

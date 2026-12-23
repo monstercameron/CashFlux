@@ -99,6 +99,9 @@ func (b *books) readMessage(m domain.ChatMessage) (Message, error) {
 	if m.State != "" {
 		out.State = MessageState(m.State)
 	}
+	if m.Request != nil && out.By == ByService {
+		out.Service = m.Request.Service
+	}
 	if m.Problem != "" {
 		out.Problem = &kernel.Problem{Code: m.Problem}
 		for _, arg := range m.Args {

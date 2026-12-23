@@ -268,6 +268,9 @@ type Message struct {
 	Says []Fact
 	// State is that of an answer, Done for a question.
 	State MessageState
+	// Service is the one that was asked for this answer. It is empty for an answer from this device and
+	// for one from before CashFlux noted it.
+	Service string
 	// Share is what the service saw for this answer.
 	Share Share
 	// Needs is what the service would have to see to answer, or to say more. Nothing when the

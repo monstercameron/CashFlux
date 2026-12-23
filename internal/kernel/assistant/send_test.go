@@ -57,6 +57,12 @@ func TestTotalsHoldNoPayment(t *testing.T) {
 	if got.By != ByService || got.Text != "You spent $400." || got.State != Done || got.Share != Totals || got.Needs != Nothing || len(got.Says) != 0 {
 		t.Errorf("%+v", got)
 	}
+	// The answer keeps the name of its service, also when there is none any more.
+	asked := h.service.connection.Name
+	h.service.connection = Connection{State: Off}
+	if m := must(h.Conversation(t.Context(), "c"))(t).Messages; asked == "" || m[0].Service != "" || m[1].Service != asked {
+		t.Errorf("%q answered, and the messages say %+v", asked, m)
+	}
 	text := sentText(h.service.asked[0])
 	for _, private := range []string{"Fishmonger", "Corner shop", "Landlord", "Everyday", "Rainy", "Blue card", "12345678", "Power", "b-food", "g-trip", "feast"} {
 		if strings.Contains(text, private) {
