@@ -15,6 +15,23 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
 )
 
+// A budget is in the list from the month it begins, as on the Budgets page, and measured from its first day.
+// One of April 1st and one of the week from March 22nd were listed on March 18th with a limit of zero.
+func TestABudgetIsInTheListFromTheMonthItBegins(t *testing.T) {
+	h := household(t)
+	for _, b := range []domain.Budget{{ID: "soon", Period: domain.PeriodWeekly, EffectiveFrom: day(time.March, 22)}, {ID: "next", Period: domain.PeriodMonthly, EffectiveFrom: day(time.April, 1)}} {
+		b.Name, b.CategoryID, b.OwnerID, b.Limit = b.ID, "house", "ann", usd(50_000)
+		kerneltest.Seed(t, h.Fixture, kernel.Budgets, b)
+	}
+	if got := text(h.show(t, list(studio.List{Of: studio.Budgets, CategoryID: "house"}))); !strings.Contains(got, "soon 0.00 of 500.00") || strings.Contains(got, "next") {
+		t.Errorf("in March: %s", got)
+	}
+	h.Clock.Set(day(time.April, 2))
+	if got := text(h.show(t, list(studio.List{Of: studio.Budgets, CategoryID: "house"}))); !strings.Contains(got, "soon 0.00 of 500.00") || !strings.Contains(got, "next 0.00 of 500.00") {
+		t.Errorf("in April: %s", got)
+	}
+}
+
 func TestWhatTilesShow(t *testing.T) {
 	h := household(t)
 	full := func(l studio.Line) studio.Draft {

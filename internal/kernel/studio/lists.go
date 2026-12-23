@@ -285,14 +285,19 @@ func (m *moment) budgetRows(who whose, limits List) ([]record, []string, error) 
 	if err != nil {
 		return nil, nil, err
 	}
-	categories := m.below(limits.CategoryID)
+	categories, end := m.below(limits.CategoryID), dateutil.AddMonths(dateutil.MonthStart(m.today), 1)
 	var rows []record
 	var missing []string
 	for _, budget := range m.records.Data.Budgets {
 		if !who.owns(budget.OwnerID) || categories != nil && !slices.ContainsFunc(budget.TrackedCategoryIDs(), func(id string) bool { return categories[id] }) {
 			continue
 		}
-		view := budgeting.EvaluateViewBudget(budget, input)
+		own := input
+		var begun bool
+		if own.Period, begun = input.Period.For(budget, end); !begun {
+			continue // It begins after this month, so it has no limit yet.
+		}
+		view := budgeting.EvaluateViewBudget(budget, own)
 		if view.Error != nil {
 			lacks, err := m.lackingIn(budget.ID)
 			if err != nil {
