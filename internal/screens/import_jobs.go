@@ -75,7 +75,7 @@ func (c *documentsController) startAI(send func(func(string, ai.Usage), func(str
 		c.needsKey.Set(true)
 		return
 	}
-	if cap := c.app.AISpendCap(); cap > 0 && c.app.AISpendThisMonth().CostUSD >= cap {
+	if c.app.AISpendLimitReached() {
 		c.aiErr.Set(uistate.T("imb.spendCap"))
 		return
 	}

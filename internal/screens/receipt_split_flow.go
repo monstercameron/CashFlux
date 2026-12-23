@@ -78,7 +78,8 @@ func runReceiptSplitVision(app *appstate.App, txn domain.Transaction, imageURL s
 	aiModel := strings.TrimSpace(settings.OpenAIModel)
 	uistate.PostNotice(uistate.T("receiptsplit.reading"), false)
 
-	onResult := func(content string, _ ai.Usage) {
+	onResult := func(content string, used ai.Usage) {
+		uistate.BookAI("receipt", aiModel, used)
 		rows, err := importai.DecodeExtraction(content)
 		if err != nil {
 			uistate.PostNotice(uistate.T("imc.aiInvalidReply"), true)

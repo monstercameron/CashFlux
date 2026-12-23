@@ -91,7 +91,8 @@ func refreshDailyLockQuote() {
 		{Role: ai.RoleSystem, Content: req.System},
 		{Role: ai.RoleUser, Content: req.User},
 	}
-	onOK := func(c string, _ ai.Usage) {
+	onOK := func(c string, used ai.Usage) {
+		uistate.BookAI("smart", model, used)
 		lockQuoteInFlight = false
 		q := cleanLockQuote(c)
 		if q == "" {

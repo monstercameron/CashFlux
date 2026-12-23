@@ -66,9 +66,7 @@ func resolveAIConn(app *appstate.App, backendActive bool, serverURL, serverToken
 func sendSmartAIOn(c smartAIConn, model string, req smartai.Request, onResult func(string), onError func(string)) {
 	msgs := []ai.Message{{Role: "system", Content: req.System}, {Role: "user", Content: req.User}}
 	onR := func(text string, u ai.Usage) {
-		if app := appstate.Default; app != nil {
-			app.RecordAISpend("smart", model, u)
-		}
+		uistate.BookAI("smart", model, u)
 		onResult(text)
 	}
 	if c.Backend {
@@ -481,7 +479,8 @@ func smartReceiptCard(props smartReceiptProps) ui.Node {
 				errMsg.Set("")
 				answer.Set("")
 				ai.SendVisionChat(props.Conn.Key, model, req.System, req.User, dataURL, 0,
-					func(text string, _ ai.Usage) {
+					func(text string, used ai.Usage) {
+						uistate.BookAI("receipt", model, used)
 						t := strings.TrimSpace(text)
 						loading.Set(false)
 						answer.Set(t)

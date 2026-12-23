@@ -286,7 +286,11 @@ func BillsSmartForm(props BillsSmartFormProps) ui.Node {
 			{Role: ai.RoleSystem, Content: "You are a concise, friendly personal-finance assistant. In 2-3 sentences, explain this bill-payment plan's benefit and the single most valuable next step. Plain English; never invent numbers."},
 			{Role: ai.RoleUser, Content: b.String()},
 		}
-		done := func(c string, _ ai.Usage) { aiLoading.Set(false); aiResult.Set(c) }
+		done := func(c string, used ai.Usage) {
+			uistate.BookAI("smart", model, used)
+			aiLoading.Set(false)
+			aiResult.Set(c)
+		}
 		fail := func(e string) { aiLoading.Set(false); aiErr.Set(e) }
 		if useBackend {
 			ai.SendProxyChat(pr.ServerURL, uistate.EffectiveServerToken(pr.ServerToken), model, messages, 0.5, done, fail)

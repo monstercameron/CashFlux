@@ -23,7 +23,16 @@ func aiRoute() ai.Route {
 	if appstate.Default == nil {
 		return ai.Route{Off: true}
 	}
-	return ai.Route{Off: AIDisabled(CurrentPrefs().Normalize()), Address: aiAddress(), KeyFits: aiKeys.Fits}
+	return ai.Route{Off: AIDisabled(CurrentPrefs().Normalize()), Address: aiAddress(), KeyFits: aiKeys.Fits,
+		Full: appstate.Default.AISpendLimitReached()}
+}
+
+// BookAI adds what an answer of an AI service used to this month. feature says what it was for, as in
+// appstate.RecordAISpend.
+func BookAI(feature, model string, used ai.Usage) {
+	if app := appstate.Default; app != nil {
+		app.RecordAISpend(feature, model, used)
+	}
 }
 
 func aiAddress() string {

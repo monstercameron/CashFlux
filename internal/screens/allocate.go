@@ -251,14 +251,19 @@ func Allocate() ui.Node {
 			{Role: ai.RoleSystem, Content: "You are a concise, friendly personal-finance assistant. In 2-3 sentences, explain why this ranking suits the chosen profile. Plain English, no jargon."},
 			{Role: ai.RoleUser, Content: "Profile: " + profile.Get() + ". Ranked places to put new money:\n" + b.String()},
 		}
+		done := func(c string, used ai.Usage) {
+			uistate.BookAI("smart", aiModel, used)
+			aiLoading.Set(false)
+			aiResult.Set(c)
+		}
 		if useBackendAI {
 			ai.SendProxyChat(pr.ServerURL, uistate.EffectiveServerToken(pr.ServerToken), aiModel, messages, 0.5,
-				func(c string, _ ai.Usage) { aiLoading.Set(false); aiResult.Set(c) },
+				done,
 				func(e string) { aiLoading.Set(false); aiErr.Set(e) },
 			)
 		} else {
 			ai.SendChat(aiKey, aiModel, messages, 0.5,
-				func(c string, _ ai.Usage) { aiLoading.Set(false); aiResult.Set(c) },
+				done,
 				func(e string) { aiLoading.Set(false); aiErr.Set(e) },
 			)
 		}

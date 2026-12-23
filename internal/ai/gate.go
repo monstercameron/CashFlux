@@ -16,6 +16,9 @@ type Route struct {
 	Address string
 	// KeyFits reports whether a key was entered or confirmed for an address. An empty key fits all.
 	KeyFits func(key, address string) bool
+	// Full means that nothing is left of the monthly limit. No request that costs money is begun then,
+	// and one that is under way goes on.
+	Full bool
 }
 
 // The reasons a request is not made or is stopped. They are shown to the person.
@@ -23,13 +26,14 @@ const (
 	refusedOff     = "AI is switched off in Settings, so nothing was sent."
 	refusedAddress = "The address of the AI service in Settings can't be used, so nothing was sent. It has to start with https://, or be on this device or in your own network."
 	refusedKey     = "Your key was entered for another address, so nothing was sent. Open Settings and confirm your key for the new address."
+	refusedLimit   = "Your monthly limit for AI is reached, so nothing was sent."
 	stopped        = "The settings for AI were changed, so this request was stopped."
 )
 
 // Refused reports whether a message is one of these reasons. It tells the person what to do, so it is
 // shown as it is. What a service answers is not.
 func Refused(message string) bool {
-	return message == refusedOff || message == refusedAddress || message == refusedKey || message == stopped
+	return message == refusedOff || message == refusedAddress || message == refusedKey || message == refusedLimit || message == stopped
 }
 
 // route is asked before every request. Until SetRoute was called nothing is sent.
@@ -98,6 +102,14 @@ func enter(key string) (p pass, why Failure) {
 // enterServer is enter for the household's server.
 func enterServer() (p pass, why Failure) {
 	return pass{holds: func() bool { return !admitServer().refused() }}, admitServer()
+}
+
+// paid passes on the leave for a request that costs money, unless nothing is left of the monthly limit.
+func paid(p pass, why Failure) (pass, Failure) {
+	if !why.refused() && route().Full {
+		why = notSent(refusedLimit)
+	}
+	return p, why
 }
 
 // watch calls end once as soon as the settings no longer allow the request, whoever changed them and

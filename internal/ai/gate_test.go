@@ -25,7 +25,7 @@ func TestNothingIsSentBeforeTheRouteIsKnown(t *testing.T) {
 }
 
 func TestRefused(t *testing.T) {
-	for message, want := range map[string]bool{refusedOff: true, refusedAddress: true, refusedKey: true, changed.Message: true, "": false, "HTTP 500: AI is switched off": false} {
+	for message, want := range map[string]bool{refusedOff: true, refusedAddress: true, refusedKey: true, refusedLimit: true, changed.Message: true, "": false, "HTTP 500: AI is switched off": false} {
 		if Refused(message) != want {
 			t.Errorf("%q: got %v", message, !want)
 		}
@@ -57,6 +57,35 @@ func TestAdmit(t *testing.T) {
 				t.Fatalf("the server is refused: %v", off)
 			}
 		})
+	}
+}
+
+// With nothing left of the monthly limit no request that costs money begins (#577). What is under way
+// goes on, because it is paid for already, and the list of models costs nothing.
+func TestTheMonthlyLimit(t *testing.T) {
+	r := Route{Address: "http://localhost:11434/v1", KeyFits: func(string, string) bool { return true }}
+	setRoute(t, r)
+	p, why := paid(enter("sk-own"))
+	server, whyServer := paid(enterServer())
+	if why.refused() || whyServer.refused() {
+		t.Fatalf("%+v, %+v", why, whyServer)
+	}
+	r.Full = true
+	SetRoute(func() Route { return r })
+	if !p.holds() || !server.holds() {
+		t.Error("a request that is under way is ended")
+	}
+	if _, why := enter("sk-own"); why.refused() {
+		t.Errorf("the models cannot be listed: %+v", why)
+	}
+	_, why = paid(enter("sk-own"))
+	_, whyServer = paid(enterServer())
+	if why != notSent(refusedLimit) || whyServer != notSent(refusedLimit) {
+		t.Errorf("%+v, %+v", why, whyServer)
+	}
+	r.Off = true
+	if _, why := paid(enter("sk-own")); why != notSent(refusedOff) {
+		t.Errorf("%+v", why)
 	}
 }
 

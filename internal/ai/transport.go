@@ -271,7 +271,7 @@ func postCompletions(apiKey string, body []byte, onSuccess func([]byte), onError
 }
 
 func post(path string, within time.Duration, apiKey string, body []byte, onSuccess func([]byte), onError func(Failure)) func() {
-	p, why := enter(apiKey)
+	p, why := paid(enter(apiKey))
 	if why.refused() {
 		onError(why)
 		return noopCancel
@@ -348,7 +348,7 @@ func SendAnswerStreaming(apiKey, model string, messages []Message, temperature f
 // answer to the same question. A failed stream reports itself and lets the person
 // decide.
 func postResponsesStream(apiKey string, body []byte, onChunk func([]byte), onDone func(), onError func(Failure)) func() {
-	p, why := enter(apiKey)
+	p, why := paid(enter(apiKey))
 	if why.refused() {
 		onError(why)
 		return noopCancel

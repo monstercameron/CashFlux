@@ -597,7 +597,8 @@ func heroQuote(_ struct{}) ui.Node {
 			{Role: ai.RoleSystem, Content: req.System},
 			{Role: ai.RoleUser, Content: req.User},
 		}
-		onOK := func(c string, _ ai.Usage) {
+		onOK := func(c string, used ai.Usage) {
+			uistate.BookAI("smart", model, used)
 			q := cleanQuote(c)
 			loading.Set(false)
 			if q == "" {

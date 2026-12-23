@@ -413,7 +413,11 @@ func rhyReviewSection(_ rhyReviewProps) ui.Node {
 			{Role: ai.RoleSystem, Content: "You are a concise personal-finance assistant. From the leftover charge patterns, name any that look like real recurring subscriptions or bills. 2-3 sentences, plain English, never invent amounts."},
 			{Role: ai.RoleUser, Content: payload},
 		}
-		done := func(c string, _ ai.Usage) { aiLoading.Set(false); aiText.Set(c) }
+		done := func(c string, used ai.Usage) {
+			uistate.BookAI("smart", model, used)
+			aiLoading.Set(false)
+			aiText.Set(c)
+		}
 		fail := func(e string) { aiLoading.Set(false); aiErr.Set(e) }
 		if uistate.BackendAIActive(pr) {
 			ai.SendProxyChat(pr.ServerURL, uistate.EffectiveServerToken(pr.ServerToken), model, messages, 0.4, done, fail)

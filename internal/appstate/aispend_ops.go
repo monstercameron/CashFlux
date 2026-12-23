@@ -89,6 +89,15 @@ func (a *App) AISpendCap() float64 {
 	return a.Settings().AISpendCapUSD
 }
 
+// AISpendLimitReached reports whether this month has used up the household's monthly ceiling.
+func (a *App) AISpendLimitReached() bool {
+	if a == nil {
+		return false
+	}
+	s := a.Settings()
+	return s.AISpendCapUSD > 0 && aispend.NewLedger(s.AISpend).Month(time.Now()).CostUSD >= s.AISpendCapUSD
+}
+
 // SetAISpendCap sets or clears the monthly ceiling. A negative cap is treated as
 // no cap rather than rejected — the field is a number box, and "less than nothing"
 // is most usefully read as "no limit".

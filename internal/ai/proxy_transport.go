@@ -209,7 +209,7 @@ func invokeProxyCompletionStream(endpoint, token, method string, req any, onResu
 }
 
 func invokeProxyCompletionStreamDelta(endpoint, token, method string, req any, onDelta func(string), onResult func(Message, Usage), onError func(Failure)) func() {
-	allowed, why := enterServer()
+	allowed, why := paid(enterServer())
 	if why.refused() {
 		onError(why)
 		return noopCancel

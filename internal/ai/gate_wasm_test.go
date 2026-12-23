@@ -187,6 +187,27 @@ func TestATalkIsNotRepeated(t *testing.T) {
 	}
 }
 
+// Whatever costs money is not sent when nothing is left of the monthly limit (#577).
+func TestNothingPaidIsSentOverTheLimit(t *testing.T) {
+	asked := answering(t, 400, "")
+	full := ownRoute()
+	full.Full = true
+	setRoute(t, full)
+	said := ""
+	send := senders("sk-own", func(message string) { said = message })
+	send["SendProxyChat"] = func() {
+		SendProxyChat("https://home.example", "token", "m", []Message{{Role: RoleUser, Content: "Hello"}}, 0, func(string, Usage) {}, func(message string) { said = message })
+	}
+	delete(send, "FetchModels")
+	for sender, begin := range send {
+		said = ""
+		begin()
+		if said != refusedLimit || len(*asked) != 0 {
+			t.Errorf("%s: %d requests, and it said %q", sender, len(*asked), said)
+		}
+	}
+}
+
 // Every request has the options that keep it at its address.
 func TestEveryRequestKeepsToItsAddress(t *testing.T) {
 	asked := answering(t, 400, "")

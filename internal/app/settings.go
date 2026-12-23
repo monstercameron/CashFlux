@@ -1777,6 +1777,7 @@ func fxAIFetch(props fxAIFetchProps) uic.Node {
 			model,
 			prompt,
 			func(text string, u ai.Usage) {
+				uistate.BookAI("other", model, u)
 				loading.Set(false)
 				rates, date, err := currency.ParseFXReply(text, props.Base)
 				if err != nil {
