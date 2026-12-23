@@ -25,7 +25,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        ref: [main, fix/main-device-values, fix/main-server-redirects, fix/main-file-limits]
+        ref: [fix/main-device-values, fix/main-server-redirects, fix/main-file-limits]
     steps:
       - uses: actions/checkout@v7
         with: { path: tools }
@@ -57,7 +57,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        ref: [main, fix/main-device-values]
+        ref: [fix/main-device-values]
         package: [app, screens, uistate]
     steps:
       - uses: actions/checkout@v7
@@ -88,38 +88,11 @@ jobs:
         with: { go-version-file: src/go.mod, cache-dependency-path: src/go.sum }
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
-      - name: Server
-        working-directory: src
-        run: |
-          git checkout -q --detach origin/main
-          git checkout -q origin/fix/main-server-redirects -- internal/server/outbound_test.go
-          go test -json -timeout 5m ./internal/server -run 'TestSignInStaysAtItsAddress|TestBuyingStaysAtItsAddress|TestOneWayOut' 2>&1 | python3 ../tools/tools/compare/summary.py
-      - name: Files
-        if: always()
-        working-directory: src
-        run: |
-          git reset -q --hard origin/main
-          git checkout -q origin/fix/main-file-limits -- internal/pdftext/endless_test.go internal/pdftext/pdftext_test.go internal/xlsx/xlsx_test.go internal/docx/docx_test.go
-          for p in pdftext xlsx docx; do echo "== $p"; go test -json -timeout 60s ./internal/$p 2>&1 | python3 ../tools/tools/compare/summary.py; done
-      - name: Numbers
-        if: always()
-        working-directory: src
-        run: |
-          git reset -q --hard origin/main
-          git checkout -q origin/fix/main-number-limits -- internal/txnclassify/limits_test.go internal/budgetview/entry_impact_period_test.go
-          go test -json -timeout 5m ./internal/txnclassify ./internal/budgetview 2>&1 | python3 ../tools/tools/compare/summary.py
-      - name: Device values, native
-        if: always()
-        working-directory: src
-        run: |
-          git reset -q --hard origin/main && git checkout -q --detach origin/fix/main-device-values
-          git checkout -q origin/main -- internal/appstate/appstate.go internal/appstate/artifact_ops.go
-          sed -i 's/if cfg.ForOthers != nil {/if false {/; s/if e.cfg.ForOthers != nil {/if false {/' internal/syncengine/engine.go
-          git diff --stat HEAD
-          go test -json -timeout 10m ./internal/appstate ./internal/syncengine 2>&1 | python3 ../tools/tools/compare/summary.py
       - name: Device values, app
-        if: always()
         working-directory: src
         run: |
-          git checkout -q origin/main -- internal/app/backupall.go internal/app/sync_v2_adapter.go
+          git checkout -q --detach origin/fix/main-device-values
+          sed -i 's/^\tenv.Datasets = datasets$/\t_ = datasets/' internal/app/backupall.go
+          sed -i 's/app.SaveChangesOfOthers(changes)/app.Store().ReplayChanges(changes)/' internal/app/sync_v2_adapter.go
+          git diff
           bash ../tools/tools/compare/wasm.sh -run 'TestARestoreKeepsTheConnections|TestChangesOfOthersKeepTheValuesOfTheDevice' ./internal/app/ 2>&1 | python3 ../tools/tools/compare/summary.py

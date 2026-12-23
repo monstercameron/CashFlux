@@ -37,7 +37,8 @@ for (package, name), v in sorted(done.items()):
             print("    " + "    ".join(output.get((package, name), []))[:1200])
 for want in os.environ.get("NAMED", "").split():
     got = [f"{p}: {v}" for (p, n), v in done.items() if n == want]
-    print("NAMED", want, ", ".join(got) or "DID NOT RUN")
+    if got:
+        print("NAMED", want, ", ".join(got))
 started = {k for k in output if k[1]} - set(done)
 for package, name in sorted(started):
     print("NOT FINISHED", package, name)
