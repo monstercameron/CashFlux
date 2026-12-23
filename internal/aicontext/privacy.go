@@ -68,6 +68,8 @@ func Redact(in Inputs, tier ConversationTier) Inputs {
 // AggregateToolNames is the strict allowlist of tools permitted under
 // TierAggregatesOnly. Every tool not listed here — including any newly added
 // tool — is withheld by default in Aggregates-only mode.
+// Note: add_task stays withheld because its duplicate check reads open tasks
+// and echoes an existing task title in its error response.
 var AggregateToolNames = map[string]bool{
 	"financial_summary":    true,
 	"spending_by_category": true,
@@ -81,6 +83,9 @@ var AggregateToolNames = map[string]bool{
 	"compare_to_range":     true,
 	"tax_limits":           true,
 	"show_me":              true,
+	"build_diagnostic":     true,
+	"route_image":          true,
+	"create_category":      true,
 }
 
 // ToolAllowed reports whether a tool may be offered to the model at the given
