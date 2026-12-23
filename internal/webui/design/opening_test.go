@@ -38,3 +38,15 @@ func TestAttentionHasItsLinks(t *testing.T) {
 	s.WaitFor("the new amount", func() bool { return strings.Contains(s.Text(), "Eating in is at $45.") })
 	expect(t, len(s.QueryAll("#food a")), 1)
 }
+
+// A button without a name says nothing to a screen reader. What nobody can settle here has none.
+func TestAttentionWithoutAnActionHasNoButton(t *testing.T) {
+	line := design.Attention{ID: "loan", Tone: design.Watch, Text: design.Written(design.Word("", "The loan has no due day."))}
+	now := rx.New(&design.Opening{Attention: []design.Attention{line}})
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node { return design.OpeningPart(ctx, now.Get) })
+	expect(t, strings.Contains(s.Text(), "The loan has no due day."), true)
+	expect(t, len(s.QueryAll("#loan button")), 0)
+	line.Action = widgets.Action{Label: kit.Msg("t.move")}
+	now.Set(&design.Opening{Attention: []design.Attention{line}})
+	s.WaitFor("the button", func() bool { return len(s.QueryAll("#loan button")) == 1 })
+}

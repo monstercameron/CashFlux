@@ -22,7 +22,7 @@ type Attention struct {
 	ID     string
 	Tone   Tone // Watch or Bad
 	Text   Sentence
-	Action widgets.Action
+	Action widgets.Action // without a Label there is no button
 }
 
 // Opening is what a page says first.
@@ -169,7 +169,10 @@ func textLink(ctx context.Context, action rx.Getter[widgets.Action]) h.Node {
 func attentions(entries rx.Getter[[]Attention]) h.Node {
 	return h.ForSlice(entries, func(a Attention) string { return a.ID }, func(a, b Attention) bool { return reflect.DeepEqual(a, b) },
 		func(_ context.Context, item rx.Read[Attention], _ rx.Read[int]) h.Node {
-			return h.Li(h.Key(func(t *rx.Track) string { a := item.Get(t); return string(a.Tone) + " " + actionShape(a.Action) }, func(ctx context.Context, _ string) h.Node {
+			return h.Li(h.Key(func(t *rx.Track) string {
+				a := item.Get(t)
+				return fmt.Sprint(a.Tone, a.Action.Label.Zero(), actionShape(a.Action))
+			}, func(ctx context.Context, _ string) h.Node {
 				return attention(ctx, item)
 			}))
 		})
@@ -185,9 +188,17 @@ func (s Sentence) linked(ctx context.Context) h.Item {
 	})
 }
 
-// attention is one line: what is the matter, and at its end the button that settles it.
+// attention is one line: what is the matter, and at its end the button that settles it, if there is one.
 func attention(ctx context.Context, item rx.Read[Attention]) h.Node {
 	first := item.Peek()
+	line := []h.Item{attentionLineStyle.Sheet(), h.ID(first.ID), h.Attr("data-tone", string(first.Tone)),
+		h.Span(attentionMarkStyle.Sheet(), h.Attr("data-tone", string(first.Tone)), IconWarning.Draw(ctx)),
+		h.Span(attentionTextStyle.Sheet(), h.Key(func(t *rx.Track) string { return fmt.Sprint(item.Get(t).Text) }, func(ctx context.Context, _ string) h.Node {
+			return h.Span(item.Get(rx.Untracked()).Text.linked(ctx))
+		}))}
+	if first.Action.Label.Zero() {
+		return h.Div(line...)
+	}
 	action := first.Action
 	action.Variant = kit.Secondary
 	action.Label = kit.Fn(func(t *rx.Track) string { return item.Get(t).Action.Label.Getter(ctx)(t) })
@@ -197,10 +208,5 @@ func attention(ctx context.Context, item rx.Read[Attention]) h.Node {
 			click()
 		}
 	}
-	return h.Div(attentionLineStyle.Sheet(), h.ID(first.ID), h.Attr("data-tone", string(first.Tone)),
-		h.Span(attentionMarkStyle.Sheet(), h.Attr("data-tone", string(first.Tone)), IconWarning.Draw(ctx)),
-		h.Span(attentionTextStyle.Sheet(), h.Key(func(t *rx.Track) string { return fmt.Sprint(item.Get(t).Text) }, func(ctx context.Context, _ string) h.Node {
-			return h.Span(item.Get(rx.Untracked()).Text.linked(ctx))
-		})),
-		smallButton(ctx, action))
+	return h.Div(append(line, smallButton(ctx, action))...)
 }
