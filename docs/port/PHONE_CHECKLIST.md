@@ -1,0 +1,32 @@
+# What to try on real phones
+
+No test on a computer answers these. Write down the phone, its system, the day and what happened. A point
+without an entry was not tried.
+
+## 1. Does it start on an iPhone at all?
+
+The program has 260 MB, and Safari ends a page that takes too much memory. Reports speak of about 300 MB for one
+page ([WebKit bug 269777](https://bugs.webkit.org/show_bug.cgi?id=269777)), and Safari doesn't say what the
+limit of a phone is. So this comes before everything else. Try it on the oldest iPhone that has to work.
+
+1. Open the address of a release in Safari, not of a preview: a preview stores nothing.
+2. Home shows its figures. Note how many seconds that took.
+3. Leave the page open for a minute, open three other pages from the menu, and come back. The page must not
+   load itself again, and Safari must not say that a problem occurred.
+4. Close Safari, switch on flight mode, and open the address again. Home shows its figures again.
+5. Put CashFlux on the home screen, start it there once with a network, and repeat 4 from the icon.
+6. Enter a payment, wait ten seconds, close the app and open it again. The payment is there.
+
+| Phone and system | Day | 2 | 3 | 4 | 5 | 6 |
+| --- | --- | --- | --- | --- | --- | --- |
+| not tried yet | | | | | | |
+
+If it does not start, everything else on this list has to wait: the program must become smaller first.
+
+## 2. The same on an Android phone with little memory
+
+Steps 1 to 6 in Chrome, on a phone with 4 GB or less.
+
+| Phone and system | Day | 2 | 3 | 4 | 5 | 6 |
+| --- | --- | --- | --- | --- | --- | --- |
+| not tried yet | | | | | | |
