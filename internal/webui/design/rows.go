@@ -161,7 +161,7 @@ func list(ctx context.Context, o RowsOpts, id string) h.Node {
 			limit.button("", o.Rows))
 	}
 	menus := func(t *rx.Track) string { return strconv.FormatBool(hasMenus(o, t)) }
-	root := []h.Item{listStyle.Sheet(), plain, h.BindAttr("data-menus", menus), o.pointing(), keepFocus(ctx, places(limit), o.Selection, o.Keys), h.Div(grid...)}
+	root := []h.Item{listStyle.Sheet(), layered(), plain, h.BindAttr("data-menus", menus), o.pointing(), keepFocus(ctx, places(limit), o.Selection, o.Keys), h.Div(grid...)}
 	if o.Selection != nil {
 		root = append(root, o.Selection.watchShift())
 	}
@@ -249,7 +249,7 @@ func rowItems(o RowsOpts, rows rx.Getter[[]Row]) h.Node {
 		func(ctx context.Context, item rx.Read[Row], index rx.Read[int]) h.Node {
 			first := func(t *rx.Track) string { return strconv.FormatBool(index.Get(t) == 0) }
 			menu := holdShape(func(t *rx.Track) string { return shapeOf(item.Get(t)) })
-			return h.Li(rowStyle.Sheet(), h.Data("row", item.Peek().ID), h.BindAttr("data-first", first), o.Selection.mark(item.Peek().ID), o.pointedAt(item),
+			return h.Li(rowStyle.Sheet(), layered(), h.Data("row", item.Peek().ID), h.BindAttr("data-first", first), o.Selection.mark(item.Peek().ID), o.pointedAt(item),
 				// Parts that come or go redraw the row; new texts do not.
 				h.Key(menu.get, func(ctx context.Context, _ string) h.Node {
 					return drawRow(ctx, o, item, tree, menu.open.Set)

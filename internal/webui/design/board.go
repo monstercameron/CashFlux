@@ -122,7 +122,7 @@ func boardTiles(ctx context.Context, o BoardOpts, name h.Item) h.Node {
 				return rx.NewMemoEqual(ctx, slices.Equal[[]int], func(t *rx.Track) []int { return fillBelow(o.Tiles(t), heights.Get(t), columns) }).Get
 			}
 			free2, free4 := free(2), free(4)
-			return h.Div(boardStyle.Sheet(), h.Ul(boardGrid.Sheet(), name, keepTileFocus(ctx, o.Tiles),
+			return h.Div(boardStyle.Sheet(), layered(), h.Ul(boardGrid.Sheet(), name, keepTileFocus(ctx, o.Tiles),
 				h.ForSlice(o.Tiles, func(p Placed) string { return p.ID }, func(a, b Placed) bool { return a == b },
 					func(ctx context.Context, item rx.Read[Placed], index rx.Read[int]) h.Node {
 						columns := func(of int) rx.Getter[string] {
@@ -136,7 +136,7 @@ func boardTiles(ctx context.Context, o BoardOpts, name h.Item) h.Node {
 							known[item.Peek().ID] = rows
 							heights.Set(known)
 						})
-						return h.Li(boardItem.Sheet(), h.Data("tile", item.Peek().ID),
+						return h.Li(boardItem.Sheet(), layered(), h.Data("tile", item.Peek().ID),
 							css.BindProp("--of-2", columns(2)), css.BindProp("--of-4", columns(4)), css.BindProp("--height", height),
 							css.BindProp("--free-2", filler(free2)), css.BindProp("--free-4", filler(free4)),
 							h.Div(tileSpace.Sheet(), measured, safely(func(ctx context.Context) h.Node {

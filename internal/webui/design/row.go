@@ -94,7 +94,7 @@ func drawRow(ctx context.Context, o RowsOpts, item rx.Read[Row], tree rx.Getter[
 		parts = append(parts, h.Div(rowActionsStyle.Sheet(), h.Data("compact", "true"), besideIt, inFactPlace(o, item), rowSwitch(ctx, item)))
 	}
 	if len(row.Menu) > 0 {
-		parts = append(parts, h.Div(rowMenuStyle.Sheet(), besideIt, h.Data(controlKey, menuControl), rowMenu(ctx, item, onMenu)))
+		parts = append(parts, h.Div(rowMenuStyle.Sheet(), layered(), besideIt, h.Data(controlKey, menuControl), rowMenu(ctx, item, onMenu)))
 	}
 	return h.Fragment(parts...)
 }
