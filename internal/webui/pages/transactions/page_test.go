@@ -285,9 +285,7 @@ func TestStrip(t *testing.T) {
 	if n := len(s.QueryAll("[data-day]")); n != 31 {
 		t.Errorf("the strip has %d days left", n)
 	}
-	if strings.Contains(s.Text(), "Everyday Checking to Rainy Day Savings") {
-		t.Error("the list still has the other days")
-	}
+	s.WaitFor("a list without the other days", func() bool { return !strings.Contains(s.Text(), "Everyday Checking to Rainy Day Savings") })
 	s.Press("button", "Show the whole month")
 	s.WaitFor("the month", has(s, "So far in December", "Everyday Checking to Rainy Day Savings"))
 	for _, address := range []string{"/transactions?q=foods", "/transactions?months=all", "/transactions?from=2026-12-01&to=2026-12-05", "/transactions?review=waiting"} {
