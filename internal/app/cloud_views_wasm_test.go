@@ -6,6 +6,9 @@ package app
 
 import (
 	"errors"
+	"reflect"
+	"slices"
+	"strconv"
 	"syscall/js"
 	"testing"
 
@@ -358,6 +361,56 @@ func TestCloudConflictDefaultsToKeepingBoth(t *testing.T) {
 	if closed != 1 || local != 0 || server != 0 {
 		t.Fatal("keep both replaced or discarded a copy")
 	}
+}
+
+// The question before a copy is replaced belongs to the window with the copies. Behind it, nobody could
+// press its button.
+func TestTheQuestionBeforeReplacingACopyIsInFront(t *testing.T) {
+	f := cloudTestFixture(t, uic.CreateElement(func() uic.Node {
+		uistate.UseDialog()
+		return Div(ID("the-app"), uic.CreateElement(cloudConflictTestHost, cloudConflictReviewProps{OnClose: func() {}}), uic.CreateElement(DialogHost))
+	}))
+	cloudTestID(f, "button", "cloud-conflicts-entry").Click()
+	f.Stabilize()
+	uistate.ConfirmModal("Use the server copy?", true, func(bool) {})
+	f.Stabilize()
+	windows := f.BuildOverlaySurfaces()
+	if len(windows) != 2 {
+		t.Fatalf("%d windows are open, want the copies and the question", len(windows))
+	}
+	copies, question := layerOf(t, f, windows[0].SurfaceID), layerOf(t, f, windows[1].SurfaceID)
+	if question <= copies {
+		t.Errorf("the question is on layer %d, behind the copies on layer %d", question, copies)
+	}
+	// An open window switches off the app and lies above everything in it, whatever its layer.
+	for _, window := range windows {
+		if within(f.ByID("the-app"), window.SurfaceID) {
+			t.Errorf("the window %s hangs inside the app", window.SurfaceID)
+		}
+	}
+}
+
+func within(node *render.QueryNode, id string) bool {
+	return node.Attr("id") == id || slices.ContainsFunc(node.Children(), func(child *render.QueryNode) bool { return within(child, id) })
+}
+
+// layerOf returns the z-index of an open window.
+func layerOf(t *testing.T, f *render.Fixture, id string) int {
+	t.Helper()
+	window := f.ByID(id)
+	if window == nil {
+		t.Fatalf("the window %s is not shown", id)
+	}
+	// The fixture keeps the styles of a node, and has no method that tells them.
+	style := reflect.ValueOf(window).Elem().FieldByName("node").Elem().FieldByName("Styles").MapIndex(reflect.ValueOf("z-index"))
+	if !style.IsValid() {
+		t.Fatalf("the window %s has no layer", id)
+	}
+	layer, err := strconv.Atoi(style.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return layer
 }
 
 func cloudConflictTestHost(p cloudConflictReviewProps) uic.Node {

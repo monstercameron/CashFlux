@@ -90,6 +90,10 @@ type FlipPanelProps struct {
 	// NoEntrance starts the panel already flipped. A panel mounted through a portal cannot rely on
 	// the entrance effect to flip it, because the effect's state change does not re-render there.
 	NoEntrance bool
+	// AboveWindows puts the panel above every window that Overlay draws, on the page body like them. Inside
+	// the app it would lie behind an open window and take no clicks, because a window switches off
+	// everything in the app.
+	AboveWindows bool
 }
 
 // FlipPanel is the settings overlay shared by per-widget and global settings and by the
@@ -286,8 +290,14 @@ func flipPanel(props FlipPanelProps) uic.Node {
 		),
 	)
 
+	base, target := 0, uic.PortalTarget{} // the lowest layer of the overlay stack, where the panel was opened
+	if props.AboveWindows {
+		base, target = 3500, uic.PortalTarget{Selector: "body"} // the --z-dialog token
+	}
 	return uic.Overlay(uic.OverlayProps{
 		Open:                true,
+		BaseZIndex:          base,
+		Target:              target,
 		Kind:                uic.OverlayKindDialog,
 		Modal:               true,
 		SurfaceID:           surfaceID,
