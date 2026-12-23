@@ -400,3 +400,58 @@ func TestANewPasscodeKeepsTheNewerForm(t *testing.T) {
 	ok(t, other.Elsewhere(t.Context()))
 	other.shows(t, "journal one two")
 }
+
+// Whoever decides whether the version before should look at a damaged household learns whether this one
+// has everything, before anything is written.
+func TestWhetherARepairedHouseholdLacksSomething(t *testing.T) {
+	batch := func(d *disk) string {
+		for name := range d.values {
+			if strings.HasSuffix(name, ":batch") {
+				return name
+			}
+		}
+		t.Fatal("there is no journal")
+		return ""
+	}
+	for name, test := range map[string]struct {
+		spoil func(*disk)
+		shows string
+		lacks bool
+	}{
+		"nothing is damaged":                {func(*disk) {}, "one two", false},
+		"the head of the journal":           {func(d *disk) { d.damaged[saved.HeadKey] = true }, "one two", false},
+		"the generation":                    {func(d *disk) { d.damaged[saved.GenerationKey] = true }, "one two", false},
+		"the last save":                     {func(d *disk) { d.damaged[batch(d)] = true }, "one", true},
+		"the household, which has a backup": {func(d *disk) { d.damaged[saved.DatasetKey] = true }, "one two", false},
+		"the list of workspaces":            {func(d *disk) { d.values[saved.WorkspacesKey] = "{" }, "one two", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDisk()
+			w := open(t, d)
+			w.change(t, "one")
+			ok(t, w.Save(t.Context()))
+			w = open(t, d)
+			w.change(t, "two")
+			ok(t, w.Save(t.Context()))
+			test.spoil(d)
+			before := maps.Clone(d.values)
+			waits, s, err := starting(t, d, &key{})
+			ok(t, err)
+			waits.shows(t, test.shows)
+			if waits.Lacks() != test.lacks || !maps.Equal(before, d.values) {
+				t.Errorf("Lacks = %v, or something was written", waits.Lacks())
+			}
+			at := open(t, d) // repairs it at once
+			if at.Lacks() != test.lacks {
+				t.Errorf("without waiting Lacks = %v", at.Lacks())
+			}
+			s.note()
+			if next := open(t, d); next.Lacks() {
+				t.Error("it is told again after the repair")
+			}
+		})
+	}
+	if w := closed(t, newDisk()); w.Lacks() {
+		t.Error("a household that was not read lacks something")
+	}
+}
