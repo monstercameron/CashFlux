@@ -337,9 +337,8 @@ func (s *settling) elsewhere(ctx context.Context) h.Node {
 func (s *settling) confirm(ctx context.Context) h.Node {
 	return widgets.Dialog(ctx, widgets.DialogOpts{Alert: true, SurfaceOpts: widgets.SurfaceOpts{
 		Common: kit.Common{ID: "settle"}, Open: s.asking, Dismissible: true,
-		Title: kit.Fn(func(t *rx.Track) string {
-			return i18n.T(ctx, "web.accounts.settle.sure", i18n.Str("account", s.chosen.Get(t).account))
-		}),
+		// The title says that it is final, because with large letters the text can be out of sight at first.
+		Title: kit.Msg("web.accounts.settle.sure"),
 		Text: kit.Fn(func(t *rx.Track) string {
 			c, key := s.chosen.Get(t), "web.accounts.settle.sure.becomes"
 			if c.balance == c.before {

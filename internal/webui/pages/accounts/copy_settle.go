@@ -40,7 +40,7 @@ var settleCopy = i18n.Catalog{
 		"web.accounts.settle.credit":  "{amount} in credit",
 		"web.accounts.settle.nothing": "nothing owed",
 
-		"web.accounts.settle.sure":         "Settle {account}?",
+		"web.accounts.settle.sure":         "Settle this debt for good?",
 		"web.accounts.settle.sure.becomes": "{account} will show {after} instead of {before}.",
 		"web.accounts.settle.sure.stays":   "{account} goes on showing {after}.",
 		"web.accounts.settle.sure.final":   "The spending and income of past months can change too. This cannot be undone. CashFlux saves a copy of your data first. You can go back to it in Settings, which also takes back everything you enter from now on.",

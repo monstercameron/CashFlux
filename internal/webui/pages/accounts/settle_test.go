@@ -126,6 +126,7 @@ func TestSettleADebt(t *testing.T) {
 			s.Press("button", tt.press)
 			s.WaitFor("the last question", has(s, tt.sure))
 			s.WaitFor("that it is final", has(s, "This cannot be undone."))
+			s.WaitFor("that in the title", has(s, "Settle this debt for good?"))
 			if len(copies.whys) != 0 || amountOf(t, app, "fee") != usd(-5_00) {
 				t.Fatalf("something happened before the last question was answered: %v", copies.whys)
 			}
@@ -134,6 +135,7 @@ func TestSettleADebt(t *testing.T) {
 			s.WaitFor("the drawer to close", closed(s))
 			s.WaitFor("the question to go", lacks(s, needsAnswer))
 			s.WaitFor("the message", has(s, "Old Card is settled and shows "))
+			s.WaitFor("the copy by the name it has in Settings", has(s, "Settings has the copy “Before debts were corrected”"))
 			s.WaitFor("the focus on what the page says", func() bool {
 				id, _ := s.QueryAll("[data-page] [data-answer]")[0].Attr("id")
 				return id != "" && s.FocusedID() == id
@@ -160,9 +162,9 @@ func TestSecondThoughtsAboutADebt(t *testing.T) {
 	copies := &shelf{}
 	app, api, s := debts(t, "/accounts?settle=card", page.Device{Copies: copies}, nil, fee())
 	s.Press("button", "Count them as written: $505 owed")
-	s.WaitFor("the last question", has(s, "Settle Old Card?"))
+	s.WaitFor("the last question", has(s, "Settle this debt for good?"))
 	s.Press("button", "Cancel")
-	s.WaitFor("the last question to go", lacks(s, "Settle Old Card?"))
+	s.WaitFor("the last question to go", lacks(s, "Settle this debt for good?"))
 	if len(copies.whys) != 0 || today(t, api, "card") != usd(-495_00) || stored(t, app, "card").DebtRepair != nil {
 		t.Error("cancelling changed something")
 	}
