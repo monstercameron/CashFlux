@@ -86,6 +86,11 @@ var monthCopy = i18n.Catalog{
 		"web.budgets.income.from":       "Categories",
 		"web.budgets.income.each":       "Amount a month",
 		"web.budgets.income.months":     "Average over this many months",
+		"web.budgets.income.typed":      "Monthly income you typed",
+		"web.budgets.income.counted":    "Your plan counts on it.",
+		"web.budgets.income.kept":       "Your plan counts on something else. This is only kept.",
+		"web.budgets.income.remove":     "Remove amount",
+		"web.budgets.income.removed":    "Amount removed",
 
 		"web.budgets.classes.title":     "Sort categories",
 		"web.budgets.class.flex":        "Everyday",

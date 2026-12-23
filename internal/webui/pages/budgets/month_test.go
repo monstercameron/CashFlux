@@ -5,6 +5,7 @@
 package budgets_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -91,6 +92,40 @@ func TestChangeHowToBudget(t *testing.T) {
 	enter(s, "Amount a month", "3000")
 	inDrawer(s, "Save income")
 	s.WaitFor("the income", func() bool { return current(t, api).Income.Amount == usd(300000) })
+}
+
+func TestTakeATypedIncomeOutAgain(t *testing.T) {
+	app, api := household(t)
+	typed := func() budgets.Income {
+		rules, err := api.Rules(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rules.Income
+	}
+	income := typed()
+	income.Kind, income.Fixed = budgets.FixedIncome, usd(300000)
+	if _, err := api.SetIncome(t.Context(), income); err != nil {
+		t.Fatal(err)
+	}
+	s := open(t, app, api, "/budgets?open=rules")
+	s.WaitFor("the amount", has(s, "Monthly income you typed", "Your plan counts on it.", "$3,000.00", "Amount a month"))
+	inDrawer(s, "Remove amount")
+	s.WaitFor("the form for all income", func() bool {
+		return has(s, "Amount removed", "Average over this many months")() && !strings.Contains(s.Text(), "Monthly income you typed")
+	})
+	if now := typed(); now.Kind != budgets.AllIncome || !now.Fixed.IsZero() {
+		t.Errorf("the plan counts on %v, %v", now.Kind, now.Fixed)
+	}
+	s.Press("button", "Undo")
+	s.WaitFor("the amount to return", has(s, "Monthly income you typed", "Amount a month"))
+
+	income.Kind = budgets.AllIncome
+	if _, err := api.SetIncome(t.Context(), income); err != nil {
+		t.Fatal(err)
+	}
+	s = open(t, app, api, "/budgets?open=rules")
+	s.WaitFor("an amount nobody counts on", has(s, "Monthly income you typed", "This is only kept."))
 }
 
 func TestSortCategories(t *testing.T) {

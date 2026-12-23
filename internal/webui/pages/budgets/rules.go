@@ -4,8 +4,10 @@ package budgets
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
@@ -52,7 +54,16 @@ func (p *plan) rules(ctx context.Context) h.Node {
 	return stack(ctx,
 		func(ctx context.Context) h.Node { return p.method(ctx, now) },
 		func(ctx context.Context) h.Node { return p.pooling(ctx, now) },
-		func(ctx context.Context) h.Node { return p.income(ctx, now(rx.Untracked())) },
+		func(context.Context) h.Node {
+			// The form takes its values when it is drawn, so an income that is removed or brought back draws it anew.
+			return h.Key(func(t *rx.Track) string { return fmt.Sprint(now(t).Income) }, func(ctx context.Context, _ string) h.Node {
+				return p.income(ctx, now(rx.Untracked()))
+			})
+		},
+		func(context.Context) h.Node {
+			typed := func(t *rx.Track) bool { return !now(t).Income.Fixed.IsZero() }
+			return h.If(typed, func(ctx context.Context) h.Node { return p.typedIncome(ctx, now) })
+		},
 		func(ctx context.Context) h.Node {
 			return kit.Link(ctx, kit.LinkOpts{Label: kit.Msg("web.budgets.rules.settings"), Href: "/settings"})
 		})
@@ -101,6 +112,21 @@ func (p *plan) income(ctx context.Context, start budgets.Rules) h.Node {
 			return p.area.SetIncome(ctx, d.filledIn())
 		},
 	})
+}
+
+// typedIncome shows the amount somebody typed, also while the plan counts on something else, and takes it out.
+func (p *plan) typedIncome(ctx context.Context, now rx.Getter[budgets.Rules]) h.Node {
+	remove := widgets.Action{ID: "remove-income", Label: kit.Msg("web.budgets.income.remove"), Variant: kit.Ghost, Busy: p.do.IsBusy, OnClick: func() {
+		p.do.Run(design.RunOpts{Do: p.area.RemoveIncome, Done: kit.Msg("web.budgets.income.removed")})
+	}}
+	return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.budgets.income.typed"), Plain: true, Rows: func(t *rx.Track) []design.Row {
+		income, state := now(t).Income, "web.budgets.income.kept"
+		if income.Kind == budgets.FixedIncome {
+			state = "web.budgets.income.counted"
+		}
+		return []design.Row{{ID: "typed", Title: i18n.T(ctx, "web.budgets.income.typed"), Detail: i18n.T(ctx, state),
+			Total: &kernel.Total{Amount: income.Fixed}, Actions: []widgets.Action{remove}}}
+	}})
 }
 
 // incomeFields are named as the kernel names them in the problems it reports.
