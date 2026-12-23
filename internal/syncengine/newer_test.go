@@ -391,11 +391,13 @@ func TestOrderWithinCyclePullBeforePushAndRaceRefusedByServerHead(t *testing.T) 
 			spy := &spyTransport{Transport: srv}
 			local, st := newSQLiteLocalAdapter(t), newMemStateStore()
 			seedHousehold(t, local.db)
+			var phases []syncstate.SyncPhase
 			eng, err := New(Config{
 				Scope:            scope,
 				DeviceID:         "old-dev",
 				SnapshotInterval: 1, // ensure compaction would fire if push weren't refused
 				Now:              func() time.Time { return now },
+				OnStatus:         func(s StatusSnapshot) { phases = append(phases, s.Phase) },
 			}, spy, cipher, local, st)
 			if err != nil {
 				t.Fatal(err)
@@ -403,6 +405,7 @@ func TestOrderWithinCyclePullBeforePushAndRaceRefusedByServerHead(t *testing.T) 
 			if err := eng.SyncOnce(ctx); err != nil {
 				t.Fatal(err)
 			}
+			phases = nil
 			baseSeq := eng.Status().AppliedSeq
 			baseJSON, _ := local.ExportRedactedJSON()
 			snapsBefore := spy.putSnapCalls
@@ -442,11 +445,13 @@ func TestOrderWithinCyclePullBeforePushAndRaceRefusedByServerHead(t *testing.T) 
 				})
 			}
 
-			// Cycle 1: pull sees baseSeq, then AppendChanges sends ExpectedHead=baseSeq
-			// and is refused by the server's head check. Nothing is appended or compacted.
+			// Pull sees baseSeq, AppendChanges sends ExpectedHead=baseSeq and is
+			// refused by the server's head check, then the same cycle immediately
+			// pulls the intervening newer batch and ends in PhaseNewerApp — never
+			// PhaseError or PhaseConflict — with nothing written and local intact.
 			err = eng.SyncOnce(ctx)
-			if !errors.Is(err, ErrHeadMismatch) {
-				t.Fatalf("cycle 1 err = %v, want ErrHeadMismatch", err)
+			if !errors.Is(err, ErrNewerApp) {
+				t.Fatalf("SyncOnce err = %v, want ErrNewerApp", err)
 			}
 			if spy.lastAppendReq.ExpectedHead == nil || *spy.lastAppendReq.ExpectedHead != baseSeq {
 				t.Fatalf("AppendChanges ExpectedHead = %v, want %d", spy.lastAppendReq.ExpectedHead, baseSeq)
@@ -458,23 +463,18 @@ func TestOrderWithinCyclePullBeforePushAndRaceRefusedByServerHead(t *testing.T) 
 				t.Fatalf("PutSnapshot ran after head mismatch: %d -> %d", snapsBefore, spy.putSnapCalls)
 			}
 			if outbox, _ := st.LoadOutbox(); len(OutboxForScope(outbox, scope)) != 1 {
-				t.Fatalf("outbox lost waiting change after head mismatch: %+v", outbox)
+				t.Fatalf("outbox lost waiting change after race: %+v", outbox)
 			}
-
-			// Cycle 2: pulls the intervening newer batch and ends in PhaseNewerApp,
-			// NOT PhaseConflict, with no conflict checkpoint and local data intact.
-			err = eng.SyncOnce(ctx)
-			if !errors.Is(err, ErrNewerApp) {
-				t.Fatalf("cycle 2 err = %v, want ErrNewerApp", err)
+			for _, ph := range phases {
+				if ph == syncstate.PhaseError || ph == syncstate.PhaseConflict {
+					t.Fatalf("unexpected phase %s during race (all phases=%v)", ph, phases)
+				}
 			}
 			if eng.Status().Phase != syncstate.PhaseNewerApp {
-				t.Fatalf("cycle 2 phase = %s, want %s (not conflict)", eng.Status().Phase, syncstate.PhaseNewerApp)
+				t.Fatalf("phase = %s, want %s (not conflict)", eng.Status().Phase, syncstate.PhaseNewerApp)
 			}
 			if c, _ := st.LoadConflict(scope); c != nil {
 				t.Fatalf("unexpected conflict checkpoint after race: %+v", c.Checkpoint.ID)
-			}
-			if srv.head[scope.WorkspaceID] != baseSeq+1 {
-				t.Fatalf("cycle 2 wrote to server: head %d != %d", srv.head[scope.WorkspaceID], baseSeq+1)
 			}
 			afterJSON, _ := local.ExportRedactedJSON()
 			if !bytes.Equal(localWithEdit, afterJSON) {
@@ -692,4 +692,162 @@ func TestAfterUpdateWaitingChangesGoOutAndNewerAppClears(t *testing.T) {
 			t.Fatal("after update local household should hold both remote and waiting local accounts")
 		}
 	})
+}
+
+// When another device appends a normal change between this device's pull and
+// push, SyncOnce pulls and pushes again in the same run without ever entering
+// PhaseError, and both changes end up on the server.
+func TestConcurrentHeadMismatchRetriesWithoutError(t *testing.T) {
+	ctx := context.Background()
+	scope := conflictcheckpoint.Scope{ServerID: "srv-1", AccountID: "acct-1", WorkspaceID: "ws-default"}
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+
+	srv, cipher := newMemBlobSyncServer(), &fakeCipher{}
+	spy := &spyTransport{Transport: srv}
+	local, st := newSQLiteLocalAdapter(t), newMemStateStore()
+	seedHousehold(t, local.db)
+
+	var seen []StatusSnapshot
+	eng, err := New(Config{
+		Scope:    scope,
+		DeviceID: "dev-a",
+		Now:      func() time.Time { return now },
+		OnStatus: func(s StatusSnapshot) { seen = append(seen, s) },
+	}, spy, cipher, local, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := eng.SyncOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	seen = nil
+	baseSeq := eng.Status().AppliedSeq
+
+	localDelta := captureDelta(t, local.db, func() {
+		_ = local.db.PutAccount(domain.Account{ID: "acc-dev-a", Name: "From A", Class: domain.ClassAsset, Type: domain.AccountType("checking"), Currency: "USD"})
+	})
+	if err := eng.EnqueueRecords("chg-dev-a", localDelta); err != nil {
+		t.Fatal(err)
+	}
+
+	otherDB := newSQLiteLocalAdapter(t)
+	seedHousehold(t, otherDB.db)
+	otherDelta := captureDelta(t, otherDB.db, func() {
+		_ = otherDB.db.PutAccount(domain.Account{ID: "acc-dev-b", Name: "From B", Class: domain.ClassAsset, Type: domain.AccountType("savings"), Currency: "USD"})
+	})
+	otherRaw, err := (ChangeBatch{
+		Version: BatchFormatVersion, ChangeID: "chg-dev-b",
+		WorkspaceID: scope.WorkspaceID, DeviceID: "dev-b",
+		Kind: BatchKindRecords, Changes: otherDelta, CreatedAt: now,
+	}).Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherEnc, _ := cipher.Encrypt(ctx, otherRaw)
+
+	// Device B appends strictly between Device A's pull and push.
+	spy.beforeAppend = func() {
+		_, _ = srv.AppendChanges(ctx, backendrpc.AppendChangesRequest{
+			Workspace: scope.WorkspaceID,
+			Changes:   []backendrpc.BlobChange{{ChangeID: "chg-dev-b", DeviceID: "dev-b", Blob: otherEnc}},
+		})
+	}
+
+	if err := eng.SyncOnce(ctx); err != nil {
+		t.Fatalf("SyncOnce err = %v, want nil", err)
+	}
+	for _, s := range seen {
+		if s.Phase == syncstate.PhaseError {
+			t.Fatalf("status entered PhaseError during normal concurrent save: %+v", s)
+		}
+	}
+	if eng.Status().Phase != syncstate.PhaseSynced || eng.NextRetryDelay() != 0 {
+		t.Fatalf("final status = %+v retryDelay=%v, want synced with zero failures", eng.Status(), eng.NextRetryDelay())
+	}
+	if srv.head[scope.WorkspaceID] != baseSeq+2 {
+		t.Fatalf("server head = %d, want %d (both device B and device A)", srv.head[scope.WorkspaceID], baseSeq+2)
+	}
+	listed, err := srv.ListChanges(ctx, backendrpc.ListChangesRequest{Workspace: scope.WorkspaceID, Since: baseSeq, Limit: 10})
+	if err != nil || len(listed.Changes) != 2 {
+		t.Fatalf("server changes since %d: len=%d err=%v, want 2", baseSeq, len(listed.Changes), err)
+	}
+	gotIDs := map[string]bool{}
+	for _, ch := range listed.Changes {
+		gotIDs[ch.ChangeID] = true
+	}
+	if !gotIDs["chg-dev-a"] || !gotIDs["chg-dev-b"] {
+		t.Fatalf("server missing change(s): got %v", gotIDs)
+	}
+	localAfter, _ := local.ExportRedactedJSON()
+	if !bytes.Contains(localAfter, []byte("acc-dev-a")) || !bytes.Contains(localAfter, []byte("acc-dev-b")) {
+		t.Fatal("local household missing one of the two concurrent changes")
+	}
+}
+
+// If another device keeps appending on every retry round, SyncOnce stops after
+// the bounded rounds and waits for the normal retry with a plain message (no
+// internal "syncengine:" or RPC text).
+func TestRepeatedHeadMismatchWaitsWithPlainRetryMessage(t *testing.T) {
+	ctx := context.Background()
+	scope := conflictcheckpoint.Scope{ServerID: "srv-1", AccountID: "acct-1", WorkspaceID: "ws-default"}
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+
+	srv, cipher := newMemBlobSyncServer(), &fakeCipher{}
+	spy := &spyTransport{Transport: srv}
+	local, st := newSQLiteLocalAdapter(t), newMemStateStore()
+	seedHousehold(t, local.db)
+	eng, err := New(Config{Scope: scope, DeviceID: "dev-a", Now: func() time.Time { return now }}, spy, cipher, local, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := eng.SyncOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	localDelta := captureDelta(t, local.db, func() {
+		_ = local.db.PutAccount(domain.Account{ID: "acc-wait", Name: "Wait", Class: domain.ClassAsset, Type: domain.AccountType("checking"), Currency: "USD"})
+	})
+	if err := eng.EnqueueRecords("chg-wait", localDelta); err != nil {
+		t.Fatal(err)
+	}
+
+	var round int
+	var arm func()
+	arm = func() {
+		spy.beforeAppend = func() {
+			round++
+			otherDB := newSQLiteLocalAdapter(t)
+			seedHousehold(t, otherDB.db)
+			id := fmt.Sprintf("acc-contend-%d", round)
+			d := captureDelta(t, otherDB.db, func() {
+				_ = otherDB.db.PutAccount(domain.Account{ID: id, Name: id, Class: domain.ClassAsset, Type: domain.AccountType("savings"), Currency: "USD"})
+			})
+			raw, _ := (ChangeBatch{
+				Version: BatchFormatVersion, ChangeID: fmt.Sprintf("chg-contend-%d", round),
+				WorkspaceID: scope.WorkspaceID, DeviceID: "dev-b",
+				Kind: BatchKindRecords, Changes: d, CreatedAt: now,
+			}).Encode()
+			enc, _ := cipher.Encrypt(ctx, raw)
+			_, _ = srv.AppendChanges(ctx, backendrpc.AppendChangesRequest{
+				Workspace: scope.WorkspaceID,
+				Changes:   []backendrpc.BlobChange{{ChangeID: fmt.Sprintf("chg-contend-%d", round), DeviceID: "dev-b", Blob: enc}},
+			})
+			arm()
+		}
+	}
+	arm()
+
+	err = eng.SyncOnce(ctx)
+	if !errors.Is(err, ErrHeadMismatch) {
+		t.Fatalf("SyncOnce err = %v, want ErrHeadMismatch", err)
+	}
+	if round < 2 {
+		t.Fatalf("expected multiple retry rounds before waiting, got %d", round)
+	}
+	status := eng.Status()
+	if status.NextRetryAt.IsZero() {
+		t.Fatalf("expected NextRetryAt to be scheduled, status=%+v", status)
+	}
+	if status.Message == "" || bytes.Contains([]byte(status.Message), []byte("syncengine:")) || bytes.Contains([]byte(status.Message), []byte("workspace head")) {
+		t.Fatalf("status message must be plain user-facing text, got %q", status.Message)
+	}
 }
