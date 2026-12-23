@@ -26,7 +26,7 @@ func TestAMovedPaymentOfALoanCountsOnce(t *testing.T) {
 		{on(4, 1), on(4, 30), []time.Time{on(4, 2), on(4, 28)}},
 		{on(3, 18), on(4, 30), []time.Time{on(4, 2), on(4, 28)}},
 	} {
-		list, err := Outstanding(loan, []domain.Recurring{pays}, nil, open, c.from, c.until)
+		list, err := Outstanding(loan, []domain.Recurring{pays}, open, c.from, c.until)
 		if err != nil || len(list) != len(c.want) {
 			t.Fatalf("from %s to %s: %+v, %v", c.from.Format("Jan 2"), c.until.Format("Jan 2"), list, err)
 		}
@@ -47,7 +47,7 @@ func TestAMovedPaymentOfALoanCountsOnce(t *testing.T) {
 		if paid {
 			ask = settled
 		}
-		if list, err := Outstanding(nil, []domain.Recurring{pays}, nil, ask, on(4, 5), on(4, 20)); err != nil || len(list) != want || want == 1 && list[0].DaysUntil != -3 {
+		if list, err := Outstanding(nil, []domain.Recurring{pays}, ask, on(4, 5), on(4, 20)); err != nil || len(list) != want || want == 1 && list[0].DaysUntil != -3 {
 			t.Errorf("paid %v: %+v, %v", paid, list, err)
 		}
 	}

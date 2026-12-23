@@ -701,8 +701,9 @@ func TestADearerLoanCostsMore(t *testing.T) {
 	}
 }
 
+// The payment day was yesterday, so both ways begin next month.
 func TestALoanThatChangesNothing(t *testing.T) {
-	_, api := household(t, owes("a", 100_00, 0, 10_00, 20), owes("b", 100_00, 0, 10_00, 20))
+	_, api := household(t, owes("a", 100_00, 0, 10_00, 19), owes("b", 100_00, 0, 10_00, 19))
 	got, err := api.Combine(t.Context(), debt.Offer{AccountIDs: []string{"a", "b"}, Rate: percent(t, 0), Count: ptr(10)})
 	if err != nil || got.Cost != debt.Equal || got.Time != debt.Equal || !got.Difference.IsZero() || !got.Ends || !got.SavedEnds || got.By != (debt.Span{}) {
 		t.Errorf("%+v, %v", got, err)

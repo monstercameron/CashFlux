@@ -245,7 +245,7 @@ func TestWhatIsSetAsideIsNotForSpending(t *testing.T) {
 // Every page that says what can be spent says the same (#537).
 func TestEveryPageSaysTheSameIsLeft(t *testing.T) {
 	f, api := sample(t)
-	card, locked, broke, hidden := account("visa", "USD", 0), account("locked", "USD", 900), account("broke", "USD", -700), account("hidden", "USD", 5000)
+	card, locked, broke, hidden := account("visa", "USD", -90000), account("locked", "USD", 900), account("broke", "USD", -700), account("hidden", "USD", 5000)
 	card.Type, card.Class, card.DueDayOfMonth, card.MinPayment = domain.TypeCreditCard, domain.ClassLiability, 25, usd(3500)
 	locked.LockUntil, hidden.ExcludeFromNetWorth = on(6, 1), true
 	kerneltest.Seed(t, f, kernel.Accounts, card, locked, broke, hidden, fund())

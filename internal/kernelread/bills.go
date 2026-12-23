@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/repay"
 )
 
 // Recurring returns the bills, subscriptions and income that repeat, with those marked that somebody
@@ -85,9 +86,12 @@ func (d DueDates) Settled(billID string, due time.Time) (bool, error) {
 const longestCatchUp = 600
 
 // Next returns item with its next due date moved past those that are dealt with.
-func (d DueDates) Next(item domain.Recurring) (domain.Recurring, error) {
+func (d DueDates) Next(item domain.Recurring) (domain.Recurring, error) { return Next(item, d.Settled) }
+
+// Next returns item with its next due date moved past those that are settled.
+func Next(item domain.Recurring, settled bills.Settled) (domain.Recurring, error) {
 	for range longestCatchUp {
-		done, err := d.Settled(bills.RecurringBill(item.ID), item.NextDue)
+		done, err := settled(bills.RecurringBill(item.ID), item.NextDue)
 		if err != nil || !done {
 			return item, err
 		}
@@ -115,7 +119,21 @@ func NamedDay(r kernel.Reader, billID string, day time.Time) (time.Time, error) 
 	return item.ScheduledOn(day), err
 }
 
-// Settled returns the question whether a due date of a bill is dealt with, as DueDates.Settled.
+// Payable knows what is still to be paid. Its Settled reports whether nothing is left to do about a due
+// date of a bill: the function Settled says so, or the payment of the debt behind it was found, by
+// Debts.Done. Its Rest is what is left of a bill that was paid in part. Whatever lists or adds up what
+// is still to be paid asks here. now is the kernel's clock.
+func Payable(r kernel.Reader, now time.Time) (repay.Household, error) {
+	debts, err := ReadDebts(r, now)
+	if err != nil {
+		return repay.Household{}, err
+	}
+	return debts.bills, nil
+}
+
+// Settled returns the question whether a due date of a bill is dealt with, as DueDates.Settled. It does
+// not look for the payments of debts: it is for matching a payment to its bill and for booking one, and
+// Payable is for everything else.
 func Settled(r kernel.Reader) (bills.Settled, error) {
 	known, err := ReadDueDates(r)
 	if err != nil {

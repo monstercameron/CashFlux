@@ -46,6 +46,21 @@ func (s service) Pay(ctx context.Context, payment Payment) (Paid, error) {
 		if on.Equal(item.DayOf(due)) {
 			note = ""
 		}
+		if payment.Amount.IsZero() && item.Amount.IsNegative() {
+			whole, err := item.Amount.NegChecked()
+			if err != nil {
+				return problem("amount", ProblemAmount)
+			}
+			payable, err := kernelread.Payable(tx, tx.Now())
+			if err != nil {
+				return err
+			}
+			rest, err := payable.Rest(bills.Bill{AccountID: bills.RecurringBill(item.ID), Amount: whole, DueDate: due})
+			if err != nil {
+				return err
+			}
+			item.Amount.Amount = -rest.Amount
+		}
 		paid, err := payment.of(item)
 		if err != nil {
 			return err

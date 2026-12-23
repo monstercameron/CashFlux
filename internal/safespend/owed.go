@@ -27,14 +27,14 @@ func (o Owed) All() []bills.Bill { return slices.Concat(o.Late, o.Open) }
 // Owe lists what is owed. Whatever is charged to a card or to another account that holds no cash is
 // left out: it takes cash when the card is paid, and that payment is due by itself. An item that
 // names no account counts as paid from cash.
-func Owe(accounts []domain.Account, recurring []domain.Recurring, transactions []domain.Transaction, settled bills.Settled, today time.Time) (Owed, error) {
+func Owe(accounts []domain.Account, recurring []domain.Recurring, settled bills.Settled, today time.Time) (Owed, error) {
 	if settled == nil {
 		settled = func(string, time.Time) (bool, error) { return false, nil }
 	}
 	if err := fits(accounts, recurring); err != nil {
 		return Owed{}, err
 	}
-	due, err := bills.Outstanding(accounts, recurring, transactions, settled, today, Until(today))
+	due, err := bills.Outstanding(accounts, recurring, settled, today, Until(today))
 	if err != nil {
 		return Owed{}, err
 	}

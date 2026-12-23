@@ -23,19 +23,22 @@ import (
 
 // unpaidBills returns the coming bills that nobody has paid, soonest first.
 func (f *facts) unpaidBills() ([]bills.Bill, error) {
-	settled, err := kernelread.Settled(f.r)
+	payable, err := kernelread.Payable(f.r, f.now)
 	if err != nil {
 		return nil, err
 	}
 	coming := bills.UpcomingAll(f.household, f.recurring, f.today)
 	unpaid := bills.FilterPaid(coming, func(bill bills.Bill) bool {
 		return slices.ContainsFunc(bill.Identities(), func(id string) bool {
-			done, readErr := settled(id, bill.Named())
+			done, readErr := payable.Settled(id, bill.Named())
 			err = errors.Join(err, readErr)
 			return done
 		})
-	}, f.all)
-	return unpaid, err
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+	return bills.Left(unpaid, payable.Rest)
 }
 
 func (f *facts) oldBills(limit int) (*Bills, error) {

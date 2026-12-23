@@ -32,7 +32,7 @@ func (b *books) loan(account domain.Account) (loan, error) {
 	amount := func(minor int64) money.Money { return money.New(minor, account.Currency) }
 	out.Interest, out.Favor, out.Payment = amount(0), amount(0), amount(max(0, account.MinPayment.Amount))
 	var err error
-	if out.terms, err = b.Terms(account); err != nil {
+	if out.terms, err = b.Coming(account); err != nil {
 		return loan{}, err
 	}
 	if _, known := b.Stated(account); !known {
@@ -345,6 +345,9 @@ func (l loan) next() (*Month, error) {
 	}
 	interest, err := repay.Interest(l.terms.Owed, l.terms.APR, 1)
 	if err != nil {
+		return nil, err
+	}
+	if interest, err = money.Add(interest, l.terms.Passed); err != nil {
 		return nil, err
 	}
 	left, err := money.Add(l.terms.Owed, interest)

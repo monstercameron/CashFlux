@@ -37,7 +37,7 @@ func TestOwe(t *testing.T) {
 	settled := func(id string, due time.Time) (bool, error) {
 		return id == bills.RecurringBill("paid") && due.Equal(march(24)), nil
 	}
-	owed, err := Owe(accounts, recurring, nil, settled, march(18))
+	owed, err := Owe(accounts, recurring, settled, march(18))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestOwe(t *testing.T) {
 		t.Errorf("open: %q, want %q", got, want)
 	}
 	broken := errors.New("unreadable")
-	if _, err := Owe(accounts, recurring, nil, func(string, time.Time) (bool, error) { return false, broken }, march(18)); !errors.Is(err, broken) {
+	if _, err := Owe(accounts, recurring, func(string, time.Time) (bool, error) { return false, broken }, march(18)); !errors.Is(err, broken) {
 		t.Errorf("what is paid cannot be read: %v", err)
 	}
 }
@@ -83,7 +83,7 @@ func lateInTheSample(t *testing.T, today time.Time) {
 		Rates:   currency.Rates{Base: sample.Settings.BaseCurrency, Rates: sample.Settings.FXRates},
 		Settled: bills.SettledBy(nil, sample.TxnLinks, func(string) (bool, error) { return false, nil }),
 	}
-	owed, err := Owe(h.Accounts, h.Recurring, h.Transactions, h.Settled, h.Today)
+	owed, err := Owe(h.Accounts, h.Recurring, h.Settled, h.Today)
 	if err != nil || len(owed.Late) != count {
 		t.Fatalf("on %s: %d are late, %v", today.Format(time.DateOnly), len(owed.Late), err)
 	}

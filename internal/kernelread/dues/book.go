@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
@@ -35,6 +36,7 @@ type Book struct {
 	Transactions []domain.Transaction
 
 	r        kernel.Reader
+	payable  repay.Household
 	items    map[string]domain.Recurring
 	accounts map[string]domain.Account
 	payments map[string]domain.Transaction
@@ -54,6 +56,9 @@ func Read(r kernel.Reader, now time.Time) (Book, error) {
 	}
 	b.Rates = kernelread.Rates(household)
 	if b.DueDates, err = kernelread.ReadDueDates(r); err != nil {
+		return b, err
+	}
+	if b.payable, err = kernelread.Payable(r, now); err != nil {
 		return b, err
 	}
 	if b.Keep, err = Keep(r, b.Rates); err != nil {
@@ -99,6 +104,19 @@ func noRate(err error) bool {
 	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
 }
 
+// Settled reports whether nothing is left to do about a due date of a bill, as kernelread.Payable.
+func (b Book) Settled(billID string, due time.Time) (bool, error) {
+	return b.payable.Settled(billID, due)
+}
+
+// Rest returns what is still to be paid of a bill that is open.
+func (b Book) Rest(bill bills.Bill) (money.Money, error) { return b.payable.Rest(bill) }
+
+// Next returns item with its next due date moved past those that are settled.
+func (b Book) Next(item domain.Recurring) (domain.Recurring, error) {
+	return kernelread.Next(item, b.payable.Settled)
+}
+
 // Item returns an item by its id.
 func (b Book) Item(id string) (domain.Recurring, bool) { item, ok := b.items[id]; return item, ok }
 
@@ -124,7 +142,14 @@ func (b Book) in(amount money.Money, code string) (*money.Money, error) {
 
 // bill describes one due date of a bill.
 func (b Book) bill(bill bills.Bill, state State) (Due, error) {
-	amount, err := bill.Amount.NegChecked()
+	rest := bill.Amount
+	if state == Open || state == Overdue {
+		var err error
+		if rest, err = b.Rest(bill); err != nil {
+			return Due{}, err
+		}
+	}
+	amount, err := rest.NegChecked()
 	if err != nil {
 		return Due{}, err
 	}
@@ -204,8 +229,6 @@ func (b Book) state(bill bills.Bill, item domain.Recurring, p domain.Payment) (S
 	switch {
 	case item.ID != "" && p.Scheduled.Before(item.NextDue) && !p.Day.Before(b.Today):
 		return Settled, nil // Somebody dealt with it early, and the schedule moved on.
-	case bill.AccountID != "" && len(bills.FilterPaid([]bills.Bill{bill}, nil, b.Transactions)) == 0:
-		return Settled, nil
 	case !p.Day.Before(b.Today):
 		return Open, nil
 	case item.ID == "" || item.Autopay || p.Scheduled.Before(item.NextDue):
@@ -284,7 +307,7 @@ func (b Book) Ahead(to time.Time) ([]Due, error) {
 	if known, ok := b.ahead[to]; ok {
 		return known, nil
 	}
-	open, err := bills.Outstanding(b.Accounts, b.Items, b.Transactions, b.Settled, b.Today, to)
+	open, err := bills.Outstanding(b.Accounts, b.Items, b.Settled, b.Today, to)
 	if err != nil {
 		return nil, err
 	}

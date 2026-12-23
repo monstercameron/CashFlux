@@ -39,13 +39,16 @@ func (f *facts) recurringInView() []domain.Recurring {
 
 // outstanding returns late bills and the unpaid ones up to and including until, soonest first.
 func (f *facts) outstanding(until time.Time) ([]dueBill, error) {
-	settled, err := kernelread.Settled(f.r)
+	payable, err := kernelread.Payable(f.r, f.now)
 	if err != nil {
 		return nil, err
 	}
 	recurring := f.recurringInView()
-	unpaid, err := bills.Outstanding(f.accounts, recurring, f.all, settled, f.today, until)
+	unpaid, err := bills.Outstanding(f.accounts, recurring, payable.Settled, f.today, until)
 	if err != nil {
+		return nil, err
+	}
+	if unpaid, err = bills.Left(unpaid, payable.Rest); err != nil {
 		return nil, err
 	}
 	collected := map[string]bool{}

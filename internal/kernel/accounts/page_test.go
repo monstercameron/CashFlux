@@ -433,7 +433,7 @@ func TestTransferFormOffersTheOpenBill(t *testing.T) {
 	}
 	// The item that a household keeps for a debt stands for its minimum payment, and what it cancelled
 	// does not.
-	loan := debt("loan", "Loan", domain.TypeLoan, domain.LiabilityNegativeOwed)
+	loan := in("USD", debt("loan", "Loan", domain.TypeLoan, domain.LiabilityNegativeOwed), -5_000_00) // one that owes nothing has no bill
 	loan.DueDayOfMonth, loan.MinPayment = 21, usd(50_00)
 	kerneltest.Seed(t, f, kernel.Accounts, loan)
 	kerneltest.Seed(t, f, kernel.Recurring,

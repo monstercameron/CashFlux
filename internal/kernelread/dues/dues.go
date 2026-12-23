@@ -49,7 +49,7 @@ type Due struct {
 	// it on another one, and zero otherwise.
 	Day, MovedFrom time.Time
 	State          State
-	// Amount is negative for what is paid. Value is the same in the household's currency; nil
+	// Amount is negative for what is paid, and only what is left when a part of it was. Value is the same in the household's currency; nil
 	// without an exchange rate.
 	Amount money.Money
 	Value  *money.Money

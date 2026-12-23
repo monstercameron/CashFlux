@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: MIT
+
+package repay
+
+import (
+	"cmp"
+	"math"
+	"slices"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// Household is what the payments of its debts are found in. It has the one answer to the question
+// whether a payment day is done, so that the pages about debts and those about bills never disagree.
+type Household struct {
+	Accounts []domain.Account
+	Items    []domain.Recurring
+	// Rows returns the entries of an account and the expenses that were linked to its bill.
+	Rows func(accountID string) []domain.Transaction
+	// Stated returns the balance of an account at the end of today as a person reads it, and false
+	// when it cannot be worked out.
+	Stated func(account domain.Account) (int64, bool)
+	Today  time.Time
+	// Dealt says whether somebody marked a due date, a transaction was matched to it, or the app has
+	// booked it. It knows nothing about the payments that are found here.
+	Dealt bills.Settled
+}
+
+// Payments returns the payments of a debt. What somebody marked as paid in Bills counts, for the bill
+// of the debt itself and for the item that stands for it.
+func (h Household) Payments(account domain.Account) (*Payments, error) {
+	stated, known := h.Stated(account)
+	return NewPayments(account, h.Rows(account.ID), stated, known, h.Today, func(due time.Time) (bool, error) {
+		return h.dealt(account, due)
+	})
+}
+
+func (h Household) dealt(account domain.Account, due time.Time) (bool, error) {
+	if done, err := h.Dealt(account.ID, due); err != nil || done {
+		return done, err
+	}
+	item, ok := h.Item(account)
+	if !ok {
+		return false, nil
+	}
+	return h.Dealt(bills.RecurringBill(item.ID), due)
+}
+
+// Done reports whether nothing is left to pay for a due date of a debt. A payment that the app is going
+// to book by itself is done when it is booked: an earlier one does not keep the app from booking it.
+func (h Household) Done(account domain.Account, due time.Time) (bool, error) {
+	if h.booksItself(account, due) {
+		return h.dealt(account, due)
+	}
+	payments, err := h.Payments(account)
+	if err != nil {
+		return false, err
+	}
+	return payments.Done(due)
+}
+
+func (h Household) booksItself(account domain.Account, due time.Time) bool {
+	item, ok := h.Item(account)
+	return ok && item.Autopost && item.AccountID != "" && !due.Before(dateutil.CalendarDayUTC(item.NextDue))
+}
+
+// Settled reports whether nothing is left to do about a due date of a bill, as Dealt does, and for the
+// bill of a debt also whether its payment was found. It is a bills.Settled.
+func (h Household) Settled(billID string, due time.Time) (bool, error) {
+	if done, err := h.Dealt(billID, due); err != nil || done {
+		return done, err
+	}
+	account, ok := h.debt(billID)
+	if !ok {
+		return false, nil
+	}
+	return h.Done(account, due)
+}
+
+// Rest returns what is still to be paid of a bill that is not Settled. It is less than its amount when a
+// part of the payment of a debt came in already, or when no more than that is owed: the first payment
+// from today on is not above what pays everything off. It is a bills.Rest.
+func (h Household) Rest(bill bills.Bill) (money.Money, error) {
+	account, ok := h.debt(cmp.Or(bill.AnchorAccountID, bill.AccountID))
+	if !ok || h.booksItself(account, bill.Named()) {
+		return bill.Amount, nil
+	}
+	payments, err := h.Payments(account)
+	if err != nil {
+		return money.Money{}, err
+	}
+	found, err := payments.On(bill.Named())
+	if err != nil {
+		return money.Money{}, err
+	}
+	rest := bill.Amount
+	if found.Amount > 0 && found.Amount < rest.Amount {
+		rest.Amount -= found.Amount
+	}
+	if !payments.known || payments.owed <= 0 || !bills.NextDue(account.DueDayOfMonth, payments.today).Equal(dateutil.CalendarDayUTC(bill.Named())) {
+		return rest, nil
+	}
+	all, err := ending(account, payments.owed)
+	rest.Amount = min(rest.Amount, all)
+	return rest, err
+}
+
+// ending is what pays off a debt on its next payment day: with a month's interest for a loan, and with
+// what its payment includes. A card is paid off with what is owed on it.
+func ending(account domain.Account, owed int64) (int64, error) {
+	if !account.IsInstallment() {
+		return owed, nil
+	}
+	apr, _ := account.RateAPR()
+	interest, err := Interest(owed, apr, 1)
+	if err != nil {
+		return 0, err
+	}
+	if owed, err = money.Add(owed, interest); err != nil || account.PaymentIncludes == nil {
+		return owed, err
+	}
+	return money.Add(owed, max(0, account.PaymentIncludes.Amount))
+}
+
+// debt returns the debt a bill pays.
+func (h Household) debt(billID string) (domain.Account, bool) {
+	id, repeats := bills.RecurringIDFromAccount(billID)
+	for _, account := range h.Accounts {
+		if !hasBill(account) {
+			continue
+		}
+		if !repeats {
+			if account.ID == billID {
+				return account, true
+			}
+			continue
+		}
+		if item, ok := h.Item(account); ok && item.ID == id {
+			return account, true
+		}
+	}
+	return domain.Account{}, false
+}
+
+// Item returns the monthly item that stands for the payments of a debt: the one for the same amount on
+// the same day, which Bills shows as one with it. When several debts and items are alike, the first item
+// by id is that of the first debt by id, and so on, as in bills.DedupeObligations.
+func (h Household) Item(account domain.Account) (domain.Recurring, bool) {
+	if !hasBill(account) {
+		return domain.Recurring{}, false
+	}
+	before := 0
+	for _, other := range h.Accounts {
+		if hasBill(other) && other.ID < account.ID && other.DueDayOfMonth == account.DueDayOfMonth && other.MinPayment.Currency == account.MinPayment.Currency && least(other) == least(account) {
+			before++
+		}
+	}
+	var alike []domain.Recurring
+	for _, item := range h.Items {
+		if stands(item, account) {
+			alike = append(alike, item)
+		}
+	}
+	slices.SortFunc(alike, func(a, b domain.Recurring) int { return cmp.Compare(a.ID, b.ID) })
+	if before >= len(alike) {
+		return domain.Recurring{}, false
+	}
+	return alike[before], true
+}
+
+func stands(item domain.Recurring, account domain.Account) bool {
+	return item.Active() && item.Cadence == domain.CadenceMonthly && item.Amount.Currency == account.MinPayment.Currency && item.Amount.Amount == -least(account) && !item.NextDue.IsZero() &&
+		dateutil.CalendarDayUTC(item.NextDue).Equal(bills.NextDue(account.DueDayOfMonth, item.NextDue))
+}
+
+// least is the size of the payment that is saved for a debt.
+func least(account domain.Account) int64 {
+	size, err := account.MinPayment.AbsChecked()
+	if err != nil {
+		return math.MaxInt64
+	}
+	return size.Amount
+}
+
+func hasBill(account domain.Account) bool {
+	return !account.Archived && account.Class == domain.ClassLiability && account.DueDayOfMonth > 0 && !account.MinPayment.IsZero()
+}

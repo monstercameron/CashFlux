@@ -95,15 +95,10 @@ func (d *Debts) plan(account domain.Account, known bool) (PlannedDebt, error) {
 		return debt, nil
 	}
 	if account.DueDayOfMonth > 0 {
-		payments, err := d.Payments(account)
-		if err != nil {
+		var err error
+		if debt.Ahead, err = d.ahead(account, debt.Terms); err != nil {
 			return PlannedDebt{}, err
 		}
-		next, err := payments.On(debt.Terms.First)
-		if err != nil {
-			return PlannedDebt{}, err
-		}
-		debt.Ahead = next.Amount
 	}
 	debt.InBase = payoff.Debt{ID: account.ID, Name: account.Name, AprPercent: debt.Terms.APR, Term: debt.Terms.Term()}
 	for _, amount := range []struct {
@@ -123,6 +118,31 @@ func (d *Debts) plan(account domain.Account, known bool) (PlannedDebt, error) {
 	// What is left of a debt after rounding to another currency may be nothing, but it is still owed.
 	debt.InBase.Balance, debt.InBase.MinPayment = max(1, debt.InBase.Balance), max(1, debt.InBase.MinPayment)
 	return debt, nil
+}
+
+// ahead is what was paid toward the first payment, so that what is left of it is still to be paid: nothing
+// when that payment day is done, however it was dealt with, and all of it when the app will book it.
+func (d *Debts) ahead(account domain.Account, terms repay.Terms) (int64, error) {
+	payments, err := d.Payments(account)
+	if err != nil {
+		return 0, err
+	}
+	found, err := payments.On(terms.First)
+	if err != nil {
+		return 0, err
+	}
+	done, err := d.Done(account, terms.First)
+	if err != nil {
+		return 0, err
+	}
+	least := terms.Payment + Includes(account)
+	switch {
+	case done:
+		return max(found.Amount, terms.Payment), nil
+	case found.Amount >= least:
+		return 0, nil
+	}
+	return max(0, terms.Payment-(least-found.Amount)), nil
 }
 
 // DebtPlan is the money beyond the minimums and which debt it goes to.

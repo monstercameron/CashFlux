@@ -1,5 +1,5 @@
 to spend until 2026-03-31: fine
-  cash 4664736 USD, late 5000 USD (1), bills 22000 USD (1), aside 750000 USD, goals 443687 USD, planned 0 USD, left 3444049 USD, loose 1550000 USD
+  cash 4664736 USD, late 5000 USD (1), bills 0 USD (0), aside 750000 USD, goals 443687 USD, planned 0 USD, left 3466049 USD, loose 1550000 USD
 needs
   billLate, level 0: "Gym membership" 5000 USD 2026-03-03, 0 days, 0
   over, level 0: "Entertainment" 7700 USD -, 3 days, 0
@@ -13,7 +13,6 @@ needs
   taskLate, level 0: "Dispute the MasterClass charge — we cancelled in September" 0  2026-03-10, 0 days, 0
   taskLate, level 0: "Test smoke + CO detectors and swap batteries" 0  2026-03-12, 0 days, 0
   taskLate, level 0: "Submit the prenatal-vitamin receipt to the HSA" 0  2026-03-15, 0 days, 0
-  bill, level 2: "Rewards Credit Card" 22000 USD 2026-03-22, 0 days, 0
   near, level 2: "Dining" 5670 USD -, 14 days, 0
   task, level 2: "Rebuild the emergency fund — we've been through one layoff already" 0  2026-04-01, 0 days, 0
   task, level 2: "Repaint the guest room as the nursery (sage green)" 0  2026-04-15, 0 days, 0
@@ -51,8 +50,7 @@ budgets: 10, 4 over, 0 behind, 1 near, 5 fine
   Groceries: over, 29709 USD of 20520 USD, 144%
   Travel: over, 63000 USD of 60000 USD, 105%
   Dining: near, 24330 USD of 30000 USD, 81%
-bills until 2026-03-31: 22000 USD for 1
-  2026-03-22 Rewards Credit Card 22000 USD
+bills until 2026-03-31: 0 USD for 0
 goals: 6, 6 on track
   Baby fund: 320000 USD of 1200000 USD, 26%, 2026-08-01, on track true
   Emergency fund: 480000 USD of 1500000 USD, 32%, 2027-02-01, on track true

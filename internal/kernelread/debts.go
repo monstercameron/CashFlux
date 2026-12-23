@@ -35,8 +35,7 @@ type Debts struct {
 	windows freshness.Windows
 	rows    map[string][]domain.Transaction
 	stored  map[string]money.Money
-	items   []domain.Recurring
-	settled bills.Settled
+	bills   repay.Household
 }
 
 // ReadDebts loads them. now is the kernel's clock.
@@ -71,10 +70,11 @@ func ReadDebts(r kernel.Reader, now time.Time) (*Debts, error) {
 	}
 	// The error is about the first account that could not be worked out; all of those are missing.
 	d.stored, _ = ledger.BalancesThrough(d.InUse, all, d.Today)
-	if d.items, err = Recurring(r); err != nil {
+	d.bills = repay.Household{Accounts: d.InUse, Rows: d.Rows, Stated: d.Stated, Today: d.Today}
+	if d.bills.Items, err = Recurring(r); err != nil {
 		return nil, err
 	}
-	d.settled, err = Settled(r)
+	d.bills.Dealt, err = Settled(r)
 	return d, err
 }
 
@@ -90,11 +90,41 @@ func (d *Debts) Stated(account domain.Account) (int64, bool) {
 // Rows returns the entries of an account and the expenses that were linked to its bill.
 func (d *Debts) Rows(accountID string) []domain.Transaction { return d.rows[accountID] }
 
-// Terms returns by which terms a debt is paid off from today on.
+// Terms returns by which terms a debt is paid off. The first payment is today's when today is its payment
+// day and that is not done, else the next one, also when something was paid toward it already.
 func (d *Debts) Terms(account domain.Account) (repay.Terms, error) {
 	stated, _ := d.Stated(account)
-	first, day := repay.Next(account, d.Today)
+	first, day, err := d.next(account)
+	if err != nil {
+		return repay.Terms{}, err
+	}
 	return repay.Of(account, stated, Includes(account), first, day)
+}
+
+// Coming is Terms from the first payment on that is not done.
+func (d *Debts) Coming(account domain.Account) (repay.Terms, error) {
+	first, day, err := d.next(account)
+	if err != nil || account.DueDayOfMonth <= 0 {
+		return d.Terms(account)
+	}
+	done, err := d.Done(account, first)
+	if err != nil || !done {
+		return d.Terms(account)
+	}
+	stated, _ := d.Stated(account)
+	return repay.Later(account, stated, Includes(account), first, day)
+}
+
+func (d *Debts) next(account domain.Account) (time.Time, int, error) {
+	first, day := repay.Next(account, d.Today)
+	if account.DueDayOfMonth <= 0 || dateutil.CalendarDayUTC(account.OriginationDate).After(d.Today) || !bills.NextDue(day, d.Today).Equal(d.Today) {
+		return first, day, nil
+	}
+	done, err := d.Done(account, d.Today)
+	if err == nil && !done {
+		first = d.Today
+	}
+	return first, day, err
 }
 
 // Unbooked is the interest of the payments on a loan that was never booked since its balance was last
@@ -115,38 +145,25 @@ func Includes(account domain.Account) int64 {
 	return max(0, account.PaymentIncludes.Amount)
 }
 
-// Payments returns the payments of a debt. What somebody marked as paid in Bills counts, for the bill
-// of the debt itself and for a monthly one that stands for it.
+// Payments returns the payments of a debt. What somebody marked as paid in Bills counts too.
 func (d *Debts) Payments(account domain.Account) (*repay.Payments, error) {
-	stated, known := d.Stated(account)
-	own := d.bills(account)
-	return repay.NewPayments(account, d.rows[account.ID], stated, known, d.Today, func(due time.Time) (bool, error) {
-		for _, id := range own {
-			if done, err := d.settled(id, due); err != nil || done {
-				return done, err
-			}
-		}
-		return false, nil
-	})
+	return d.bills.Payments(account)
+}
+
+// Done reports whether nothing is left to pay for a due date of a debt. Whatever shows a payment day,
+// of a debt or of a bill, goes by this answer.
+func (d *Debts) Done(account domain.Account, due time.Time) (bool, error) {
+	return d.bills.Done(account, due)
+}
+
+// Rest returns what is left to pay for a due date of a debt that is not done, of the payment that is saved.
+func (d *Debts) Rest(account domain.Account, due time.Time) (money.Money, error) {
+	return d.bills.Rest(bills.Bill{AccountID: account.ID, Amount: account.MinPayment, DueDate: due})
 }
 
 // HasBill reports whether a bill in use pays a debt.
 func (d *Debts) HasBill(account domain.Account) bool {
-	return account.DueDayOfMonth > 0 && account.MinPayment.Amount > 0 || len(d.bills(account)) > 1
-}
-
-// bills are the ids under which Bills knows the payments of a debt: its own, and those of monthly
-// items for the same amount on the same day, which Bills shows as one with it.
-func (d *Debts) bills(account domain.Account) []string {
-	out := []string{account.ID}
-	for _, item := range d.items {
-		if item.Active() && item.Cadence == domain.CadenceMonthly && account.DueDayOfMonth > 0 && !account.MinPayment.IsZero() &&
-			item.Amount == account.MinPayment.Neg() && !item.NextDue.IsZero() &&
-			dateutil.CalendarDayUTC(item.NextDue).Equal(bills.NextDue(account.DueDayOfMonth, item.NextDue)) {
-			out = append(out, bills.RecurringBill(item.ID))
-		}
-	}
-	return out
+	return account.DueDayOfMonth > 0 && account.MinPayment.Amount > 0
 }
 
 // Checked is the day somebody last confirmed the balance of an account, or zero, and old whether that

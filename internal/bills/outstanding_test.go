@@ -36,12 +36,11 @@ func TestOutstanding(t *testing.T) {
 		item("later", domain.CadenceMonthly, 30, nil),
 		item("loan payment", domain.CadenceMonthly, 25, func(r *domain.Recurring) { r.Amount = money.New(-9900, "USD") }),
 	}
-	done := map[string]bool{"recurring:weekly|2": true, "loan|25": true, "recurring:once|5": true}
+	done := map[string]bool{"recurring:weekly|2": true, "loan|25": true, "card|20": true, "recurring:once|5": true}
 	settled := func(id string, due time.Time) (bool, error) {
 		return done[id+"|"+due.Format("2")], nil
 	}
-	paidEarly := []domain.Transaction{{ID: "t", AccountID: "card", Date: day(18), Amount: money.New(2500, "USD")}}
-	got, err := Outstanding(accounts, recurring, paidEarly, settled, day(18), day(28))
+	got, err := Outstanding(accounts, recurring, settled, day(18), day(28))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +61,7 @@ func TestOutstanding(t *testing.T) {
 	}
 	broken := errors.New("unreadable")
 	for _, from := range []int{18, 1} {
-		if _, err := Outstanding(accounts, recurring, nil, func(string, time.Time) (bool, error) { return false, broken }, day(from), day(28)); !errors.Is(err, broken) {
+		if _, err := Outstanding(accounts, recurring, func(string, time.Time) (bool, error) { return false, broken }, day(from), day(28)); !errors.Is(err, broken) {
 			t.Errorf("from the %d: %v", from, err)
 		}
 	}

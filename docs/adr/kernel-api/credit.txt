@@ -66,13 +66,16 @@ Excessmoney.Money
 Paymoney.Money
 // Closes is the next statement day, today included. Zero when it is not known.
 Closestime.Time
-// Due is the next payment day, today included. It is zero when nothing is owed or nobody said on
-// which day the card is paid. DuePaid says that a payment for it was found, by the rule of
-// Payments.
+// Due is the next payment day, today included. It is zero when nobody said on which day the card is
+// paid, and when nothing is owed, unless the app books a payment for that day by itself all the
+// same. DuePaid says that it is done, as Bills and Home say it: somebody marked it as paid, or at
+// least the saved minimum came in for it. PaidOn is the day by which that had come in, and zero when
+// somebody only marked it.
 Duetime.Time
 DuePaidbool
-// DueLeast is the smallest payment that is saved for the card, or Owed when that is less. It is nil
-// without a Due or when nobody said.
+PaidOntime.Time
+// DueLeast is the smallest payment that is saved for the card, less what came in for Due while that is
+// not enough, or Owed when that is less. It is nil without a Due or when nobody said.
 DueLeast*money.Money
 // Missing are the currencies without an exchange rate, for NoRate.
 Missing[]string

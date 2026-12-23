@@ -171,27 +171,32 @@ func one(debts *kernelread.Debts, account domain.Account) (card, error) {
 
 // due fills in what is to be paid next. A balance that is not known may still be owed.
 func (c *card) due(debts *kernelread.Debts) error {
-	if c.account.DueDayOfMonth <= 0 || c.State != Unbalanced && !c.Owed.IsPositive() {
+	if c.account.DueDayOfMonth <= 0 {
 		return nil
 	}
-	c.Due = bills.NextDue(c.account.DueDayOfMonth, debts.Today)
-	payments, err := debts.Payments(c.account)
+	next := bills.NextDue(c.account.DueDayOfMonth, debts.Today)
+	done, err := debts.Done(c.account, next)
 	if err != nil {
 		return err
 	}
-	found, err := payments.On(c.Due)
-	if err != nil {
-		return err
+	if done && c.State != Unbalanced && !c.Owed.IsPositive() {
+		return nil
 	}
-	c.DuePaid = found.Verdict == repay.Paid
-	if least := c.account.MinPayment.Amount; least > 0 {
-		if c.State != Unbalanced {
-			least = min(least, c.Owed.Amount)
+	if c.Due, c.DuePaid = next, done; done {
+		payments, err := debts.Payments(c.account)
+		if err != nil {
+			return err
 		}
-		amount := money.New(least, c.account.Currency)
-		c.DueLeast = &amount
+		if c.PaidOn, err = payments.PaidOn(c.Due); err != nil {
+			return err
+		}
 	}
-	return nil
+	if !c.account.MinPayment.IsPositive() {
+		return nil
+	}
+	least, err := debts.Rest(c.account, c.Due)
+	c.DueLeast = &least
+	return err
 }
 
 // sum adds up a part of the cards that are counted.

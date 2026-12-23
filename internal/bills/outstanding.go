@@ -7,11 +7,30 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // Settled reports whether nothing is left to do about one due date of a bill. The bill is
 // "recurring:" and the id of an item, or the id of an account with a minimum payment.
 type Settled func(billID string, due time.Time) (bool, error)
+
+// Rest returns what is still to be paid of a bill that is open, when a part of it was paid already.
+type Rest func(bill Bill) (money.Money, error)
+
+// Left returns bills with what is still to be paid of each. Without rest they stay as they are.
+func Left(list []Bill, rest Rest) ([]Bill, error) {
+	if rest == nil {
+		return list, nil
+	}
+	out := slices.Clone(list)
+	for i, bill := range out {
+		var err error
+		if out[i].Amount, err = rest(bill); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
 
 // maxOverdue bounds how many missed due dates of one item are looked at.
 const maxOverdue = 600
@@ -23,7 +42,7 @@ const maxOverdue = 600
 // would turn a forgotten item into a large debt. A bill the biller collects is never behind,
 // because nobody has to act. A minimum payment is not either: the app cannot tell a missed one from
 // one that was part of a larger payment. What was due before an item was cancelled is still open.
-func Outstanding(accounts []domain.Account, recurring []domain.Recurring, transactions []domain.Transaction, settled Settled, today, until time.Time) ([]Bill, error) {
+func Outstanding(accounts []domain.Account, recurring []domain.Recurring, settled Settled, today, until time.Time) ([]Bill, error) {
 	var out []Bill
 	for _, item := range recurring {
 		bill, behind, err := overdue(item, settled, today)
@@ -34,8 +53,7 @@ func Outstanding(accounts []domain.Account, recurring []domain.Recurring, transa
 			out = append(out, bill)
 		}
 	}
-	coming := FilterPaid(OccurrencesWithin(accounts, recurring, today, until), nil, transactions)
-	for _, bill := range coming {
+	for _, bill := range OccurrencesWithin(accounts, recurring, today, until) {
 		done := false
 		for _, id := range bill.Identities() {
 			paid, err := settled(id, bill.Named())

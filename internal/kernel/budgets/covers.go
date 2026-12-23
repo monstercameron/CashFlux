@@ -225,7 +225,11 @@ func (c calendar) formulas(r kernel.Reader) (coverformula.Context, error) {
 		func() (err error) { data.Tasks, err = kernel.List(r, kernel.Tasks); return },
 		func() (err error) { data.CustomDefs, err = kernel.List(r, kernel.CustomFields); return },
 		func() (err error) { data.Molecules, err = kernel.List(r, kernel.Molecules); return },
-		func() (err error) { data.Settled, err = kernelread.Settled(r); return },
+		func() error {
+			payable, err := kernelread.Payable(r, c.now)
+			data.Settled, data.Rest = payable.Settled, payable.Rest
+			return err
+		},
 		func() (err error) { data.Keep, err = kernelread.AmountToKeep(r, c.rates); return },
 	} {
 		if err := load(); err != nil {

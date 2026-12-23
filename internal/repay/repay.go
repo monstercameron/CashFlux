@@ -46,6 +46,9 @@ type Terms struct {
 	// First is the next payment, and Day the day of the month to count the others from.
 	First time.Time
 	Day   int
+	// Passed is the interest of the month before First when the payment of that month was made already.
+	// Owed is without it, and With has it in the interest of the first payment.
+	Passed int64
 	// Left is how many payments of the term are left from First on, or zero when that is not known.
 	// TermEnds is the last of them.
 	Left     int
@@ -101,9 +104,20 @@ func Of(account domain.Account, stated, includes int64, first time.Time, day int
 
 // With returns every payment when that much is paid on top each month.
 func (t Terms) With(extra int64) (payoff.Schedule, error) {
-	return payoff.Amortize(payoff.Loan{
-		Balance: t.Owed, APRPercent: t.APR, Term: t.Term(), Payment: t.Payment, Extra: extra, First: t.First, DueDay: t.Day,
+	balance, err := money.Add(t.Owed, t.Passed)
+	if err != nil {
+		return payoff.Schedule{}, err
+	}
+	out, err := payoff.Amortize(payoff.Loan{
+		Balance: balance, APRPercent: t.APR, Term: t.Term(), Payment: t.Payment, Extra: extra, First: t.First, DueDay: t.Day,
 	})
+	if err != nil || len(out.Rows) == 0 {
+		return out, err
+	}
+	out.Rows[0].InterestMinor += t.Passed
+	out.Rows[0].PrincipalMinor -= t.Passed
+	out.Interest, err = money.Add(out.Interest, t.Passed)
+	return out, err
 }
 
 // Term is how many payments there are at most, the last of which takes the rest, or zero for a payment

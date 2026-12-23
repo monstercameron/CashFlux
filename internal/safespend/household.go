@@ -32,6 +32,8 @@ type Household struct {
 	Earmarks []domain.Earmark
 	// Settled knows which bills are dealt with. Without it none is.
 	Settled bills.Settled
+	// Rest knows what is left of a bill that was paid in part. Without it each counts in full.
+	Rest bills.Rest
 	// Keep is the cash that the household wants to have at all times. The zero value is none. One without a
 	// currency was saved before the household chose its own, and is in that of Rates.
 	Keep  money.Money
@@ -85,7 +87,15 @@ func (h Household) holdsCash(account domain.Account) bool {
 
 // Owed lists the bills that have to come out of the cash; see Owe.
 func (h Household) Owed() (Owed, error) {
-	return Owe(h.Accounts, h.Recurring, h.Transactions, h.Settled, h.Today)
+	owed, err := Owe(h.Accounts, h.Recurring, h.Settled, h.Today)
+	if err != nil {
+		return Owed{}, err
+	}
+	if owed.Late, err = bills.Left(owed.Late, h.Rest); err != nil {
+		return Owed{}, err
+	}
+	owed.Open, err = bills.Left(owed.Open, h.Rest)
+	return owed, err
 }
 
 // Aside returns what is set aside for goals in the accounts of Cash, whoever owns the goal, and for
