@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/investments"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 func TestAdd(t *testing.T) {
@@ -143,6 +144,51 @@ func TestEdit(t *testing.T) {
 	}
 	if _, err := api.Form(t.Context(), "gone"); !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("%v", err)
+	}
+}
+
+// Editing a holding saves a yearly fee finer than 0.01% (such as 0.015%), a 0% fee, industry and
+// region without losing its purchases, including in a zero-decimal currency (#630).
+func TestEditSavesFineFeeAndDetails(t *testing.T) {
+	f, api := traded(t)
+	form, err := api.Form(t.Context(), "h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := *form.Edit
+	edit.Fee = ref(investments.Decimal(1_500_000)) // 0.015%
+	edit.Industry, edit.Region = "Index", "United States"
+	works(t)(api.Edit(t.Context(), edit))
+
+	h := open(t, api, "h")
+	if h.Details.Fee == nil || *h.Details.Fee != 1_500_000 || h.Details.Industry != "Index" || h.Details.Region != "United States" || len(h.Purchases) != 2 {
+		t.Fatalf("after editing fee and details: %+v", h)
+	}
+	// h is 10 shares at $150.00 = $1,500.00; 0.015% of $1,500.00 is $0.225 -> $0.23.
+	if got := page(t, api, investments.View{}).Fees; len(got.Rows) != 1 || got.Rows[0].Percent != 1_500_000 || got.Rows[0].Yearly != usd(23) || got.Unknown != 0 {
+		t.Errorf("fees at 0.015%%: %+v", got)
+	}
+	// A 0% fee counts as entered, not missing.
+	form, err = api.Form(t.Context(), "h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	form.Edit.Fee = ref(investments.Decimal(0))
+	works(t)(api.Edit(t.Context(), *form.Edit))
+	if got := page(t, api, investments.View{}).Fees; len(got.Rows) != 1 || got.Rows[0].Percent != 0 || got.Rows[0].Yearly != usd(0) || got.Unknown != 0 {
+		t.Errorf("fees at 0%%: %+v", got)
+	}
+
+	// Zero-decimal currency (JPY): 100 shares at ¥10,000 = ¥1,000,000; 0.015% = ¥150.
+	jpyAcct := account("yen", domain.TypeInvestment, money.New(1_000_000, "JPY"), on(2025, 1, 1))
+	kerneltest.Seed(t, f, kernel.Accounts, jpyAcct)
+	works(t)(api.Add(t.Context(), investments.Draft{
+		ID: "jpyfund", AccountID: "yen", Shares: 100 * one, Price: price(10000*one, "JPY"),
+		Details: investments.Details{Name: "Topix", Class: investments.Stocks, Fee: ref(investments.Decimal(1_500_000))},
+	}))
+	got := page(t, api, investments.View{AccountID: "yen"}).Fees
+	if len(got.Rows) != 1 || got.Rows[0].Yearly != money.New(150, "JPY") {
+		t.Errorf("JPY fee at 0.015%%: %+v", got)
 	}
 }
 
