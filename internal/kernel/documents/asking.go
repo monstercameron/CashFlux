@@ -3,6 +3,7 @@
 package documents
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"github.com/monstercameron/CashFlux/internal/aiprovider"
@@ -351,22 +352,19 @@ func (in *imported) receiptOf(w *world, document importai.Document) *purchase {
 
 // tableOf keeps the lines that a service read as a table, which is then read like any other.
 func (in *imported) tableOf(document importai.Document) {
+	in.Currency = ""
+	if currency.Valid(document.Currency) {
+		in.Currency = document.Currency
+	}
 	in.Header, in.Separator = []string{"Date", "Description", "Amount", "Currency", "Category"}, '\t'
 	for i, row := range document.Rows {
-		cells := []string{row.Date, row.Description, row.Amount, row.Currency, row.Category}
+		cells := []string{row.Date, row.Description, row.Amount, cmp.Or(row.Currency, in.Currency), row.Category}
 		for j := range cells {
 			cells[j] = strings.ReplaceAll(cells[j], `"`, "'") // A quote would join columns.
 		}
 		in.lines = append(in.lines, line{ID: strconv.Itoa(i + 1), Number: i + 1, Raw: strings.Join(cells, "\t")})
 	}
-	balance := func(s string) *int64 {
-		minor, err := amountmath.Read(s, currency.Decimals(in.Currency), amountmath.Separators{Decimal: '.'})
-		if err != nil {
-			return nil
-		}
-		return &minor
-	}
-	in.Start, in.End, in.Printed = balance(document.Start), balance(document.End), true
+	in.StartRaw, in.EndRaw, in.Printed = document.Start, document.End, true
 	if in.Answers == nil {
 		in.Answers = map[QuestionKind]string{}
 	}

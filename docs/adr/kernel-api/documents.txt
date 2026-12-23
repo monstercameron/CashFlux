@@ -30,6 +30,7 @@ const DoubtUnreadable
 const Empty
 const Leave
 const No
+const NoticeNotCompared
 const NoticePassed
 const NoticeTakenBack
 const Orders
@@ -207,6 +208,8 @@ AccountIDstring
 // FileID is the copy in Files, if there is one.
 FileIDstring
 Check*Check
+// NotCompared is as in Review.
+NotCompared*kernel.Notice
 LinesLines
 // NoLines: it is from an earlier version, which kept only how many there were.
 NoLinesbool
@@ -404,6 +407,8 @@ NoCategoryint
 SumsSums
 // Check is nil when no balance is known.
 Check*Check
+// NotCompared is NoticeNotCompared when the statement gives balances and they were not compared.
+NotCompared*kernel.Notice
 LinesLines
 // SameIDs are the lines that can all be answered with Same, each with its first Other.
 SameIDs[]string
