@@ -104,6 +104,7 @@ var aiCopy = i18n.Catalog{
 		"web.settings.ai.key.works":      "The key works",
 		"web.settings.ai.key.sends":      "Testing sends the key to {address}.",
 		"web.settings.ai.key.off":        "The key stays on this device. AI is off, so nothing is sent and the key is not tested yet.",
+		"web.settings.ai.key.forgets":    "CashFlux forgets the key, the model and the limit when you close it. You enter them again next time.",
 		"web.settings.ai.key.save":       "Save key",
 		"web.settings.ai.key.done":       "Key saved, not tested yet",
 		"web.settings.ai.key.short":      "Saved",

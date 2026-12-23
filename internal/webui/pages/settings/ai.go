@@ -243,8 +243,12 @@ func (p *page) keyForm(ctx context.Context, now settings.Service, close func()) 
 			return []design.Sentence{design.Say("web.settings.ai.key.sends", design.Word("address", placeOf(ctx, draft.Address)))}, nil
 		}
 	}
+	before := []kit.Text{kit.Msg(text)}
+	if now.Forgets {
+		before = append(before, kit.Msg("web.settings.ai.key.forgets"))
+	}
 	return ask(ctx, p, question[settings.KeyDraft]{
-		text: []kit.Text{kit.Msg(text)}, initial: settings.KeyDraft{Address: now.Address},
+		text: before, initial: settings.KeyDraft{Address: now.Address},
 		save: kit.Msg(save), done: kit.Msg(done), do: p.area.SetKey, says: says, close: close,
 		fields: func(model *validate.TypedForm[settings.KeyDraft]) []widgets.FormField[settings.KeyDraft] {
 			return []widgets.FormField[settings.KeyDraft]{

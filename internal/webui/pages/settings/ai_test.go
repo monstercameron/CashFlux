@@ -77,3 +77,24 @@ func TestKeyIsTestedOnlyWhenAIIsOn(t *testing.T) {
 	s.WaitFor("where it goes", has(s, "Testing sends the key to OpenAI (api.openai.com)."))
 	s.Find("button", "Test and save key")
 }
+
+// forgetful is a device without a place to keep a key.
+type forgetful struct{ settings.API }
+
+func (f forgetful) Service(ctx context.Context) (settings.Service, error) {
+	now, err := f.API.Service(ctx)
+	now.Forgets = true
+	return now, err
+}
+
+// Whoever enters a key is told when it will be gone, and not told so when it is kept.
+func TestKeyThatIsForgotten(t *testing.T) {
+	const says = "CashFlux forgets the key"
+	s, _ := open(t, "/settings?view=ai&open=key", func(f *fake) { f.API = forgetful{f.API} })
+	s.WaitFor("when the key goes", has(s, says))
+	s, _ = open(t, "/settings?view=ai&open=key")
+	s.WaitFor("the form", has(s, "Address of another service"))
+	if has(s, says)() {
+		t.Error("the key is kept")
+	}
+}
