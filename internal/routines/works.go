@@ -25,9 +25,9 @@ type work struct {
 	do   func(context.Context) ([]kernel.Notice, error)
 }
 
-// works returns them in their order: a cover settles the period that has ended before anything new is booked,
-// bills that book themselves start the workflows that wait for them, and what is moved to savings is what all
-// that has left.
+// works returns them in their order: debts come first, because the rest reads their balances. A cover settles
+// the period that has ended before anything new is booked, bills that book themselves start the workflows that
+// wait for them, and what is moved to savings is what all that has left.
 func (r *Routines) works() []work {
 	monthly := func(move func(context.Context, string) (accounts.AutomaticMove, error), description string) func(context.Context) ([]kernel.Notice, error) {
 		return func(ctx context.Context) ([]kernel.Notice, error) {
@@ -36,6 +36,7 @@ func (r *Routines) works() []work {
 		}
 	}
 	return []work{
+		{"debts", r.debts},
 		{"covers", func(ctx context.Context) ([]kernel.Notice, error) {
 			receipt, err := r.host.Budgets.ApplyStandingCovers(ctx)
 			return receipt.Notices, err
@@ -143,9 +144,13 @@ func id(parts ...any) string {
 	return "routine:" + strings.Join(out, ":")
 }
 
-// say puts a message among the alerts.
+// say puts a warning among the alerts.
 func (r *Routines) say(ctx context.Context, id string, title, body kernel.Notice) {
-	_, err := r.host.Notifications.Post(ctx, notifications.Note{ID: id, Severity: notifications.Warning,
+	r.post(ctx, notifications.Warning, id, title, body)
+}
+
+func (r *Routines) post(ctx context.Context, severity notifications.Severity, id string, title, body kernel.Notice) {
+	_, err := r.host.Notifications.Post(ctx, notifications.Note{ID: id, Severity: severity,
 		Title: kernelcopy.Text(title, r.o.Translate), Body: kernelcopy.Text(body, r.o.Translate)})
 	if err != nil {
 		r.o.Log.WarnContext(ctx, "a message was not kept", "id", id, "err", err)

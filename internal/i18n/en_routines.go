@@ -14,8 +14,20 @@ var routinesKeys = Catalog{
 	// %s = name of the workflow. The text is the reason that the workflow gives, or this one.
 	"routines.workflow":      "“%s” did not run",
 	"routines.workflow.text": "Look at its last runs under Workflows to see what went wrong.",
-	"routines.failed":        "Some of today’s work was not done",
-	"routines.failed.text":   "CashFlux could not do everything that is due today. It tries again when you open it the next time. Until then, check on Bills & recurring what is still due.",
+	"routines.debts":         "Some debts were not corrected",
+	"routines.debts.text":    "A copy of your data could not be saved first, so nothing was changed, and the balances of these debts can still be wrong. Free up some space on this device. CashFlux tries again later.",
+	// %s = name of the debt.
+	"routines.debt":      "“%s” was not corrected",
+	"routines.debt.text": "Its balance can still be wrong. CashFlux tries again when you open it the next time.",
+	"routines.debt.done": "“%s” was corrected",
+	// %s = its balance now and before, for example "$720.00 owed".
+	"routines.debt.raised":         "It shows %s now instead of %s, because purchases had lowered it. Settings has a copy of your data from before.",
+	"routines.debt.raised.months":  "It shows %s now instead of %s, because purchases had lowered it. The spending or income of some months counts differently as well. Settings has a copy of your data from before.",
+	"routines.debt.lowered":        "It shows %s now instead of %s, because payments had raised it. Settings has a copy of your data from before.",
+	"routines.debt.lowered.months": "It shows %s now instead of %s, because payments had raised it. The spending or income of some months counts differently as well. Settings has a copy of your data from before.",
+	"routines.debt.months":         "Its balance stays the same, but the spending or income of some months counts differently now. Settings has a copy of your data from before.",
+	"routines.failed":              "Some of today’s work was not done",
+	"routines.failed.text":         "CashFlux could not do everything that is due today. It tries again when you open it the next time. Until then, check on Bills & recurring what is still due.",
 }
 
 func init() {

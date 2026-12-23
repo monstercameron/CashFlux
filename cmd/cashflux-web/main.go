@@ -89,6 +89,7 @@ func run() error {
 			Saving: keeper, Locked: func() bool { return passcode.Locked() }, Translate: web.Translate, Log: state.Log(),
 			Errands: func(ctx context.Context) error { return errands(ctx) },
 			Alone:   func(ctx context.Context, do func()) error { return browserdisk.OneWindow(ctx, "cashflux:routines", do) },
+			Copies:  copies{&here}, // Unsynced comes with sync (#750)
 		})
 		observers, devices.Drawer = append(observers, keeper, own), place
 		web.Saving = &saving.Options{Saving: keeper, Status: status.Get, Reload: browserdisk.Reload, Lasting: askLasting(&here, offer)}
@@ -160,4 +161,15 @@ func newLock(state *appstate.App, place *keep.Place, keeper *keep.Keeper, commit
 // weeks of changes by its two adults, and three events.
 func addExamples(state *appstate.App) error {
 	return apphost.AddSampleHistory(context.Background(), state)
+}
+
+// copies are those of a device that is made later than what uses them.
+type copies struct{ of **device.Device }
+
+func (c copies) KeepCopy(ctx context.Context, why settings.CopyWhy) (settings.Copy, error) {
+	return (*c.of).KeepCopy(ctx, why)
+}
+
+func (c copies) RemoveCopy(ctx context.Context, copyID string) error {
+	return (*c.of).RemoveCopy(ctx, copyID)
 }

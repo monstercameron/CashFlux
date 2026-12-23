@@ -53,6 +53,12 @@ type Options struct {
 	// Alone runs do while no other window runs it, and does not run it when it returns an error. Nil means
 	// that there is one window.
 	Alone func(ctx context.Context, do func()) error
+	// Copies keeps the household as it was before debts are corrected. Without it none are.
+	Copies Copies
+	// Unsynced says whether other devices can have sent something that is not here yet, and how long to wait
+	// for it. Whoever sets it calls Look when everything has come in, also when that changed nothing. Nil means
+	// that there is no sync.
+	Unsynced func() (yes bool, wait time.Duration)
 	// Raised hears of new alerts once they are saved. It may be nil.
 	Raised func(ctx context.Context, raised notifications.Raised)
 	// After runs f later, and never inside the call. Nil means time.AfterFunc.
@@ -65,11 +71,14 @@ type Routines struct {
 	o Options
 	// turn is held by whoever is at work.
 	turn sync.Mutex
+	// stuck are the debts that could not be corrected. It belongs to whoever has the turn.
+	stuck map[string]bool
 
 	mu      sync.Mutex
 	host    *apphost.Host
 	wanted  wanted
 	planned bool
+	waiting bool   // there is a timer for the debts that wait for sync
 	day     string // on which it last looked for everything
 	cleared string // the day on which the history was last cleared up
 }
@@ -93,13 +102,16 @@ func New(o Options) *Routines {
 	if o.Alone == nil {
 		o.Alone = func(_ context.Context, do func()) error { do(); return nil }
 	}
+	if o.Unsynced == nil {
+		o.Unsynced = func() (bool, time.Duration) { return false, 0 }
+	}
 	if o.After == nil {
 		o.After = func(wait time.Duration, f func()) { time.AfterFunc(wait, f) }
 	}
 	if o.Log == nil {
 		o.Log = slog.New(slog.DiscardHandler)
 	}
-	return &Routines{o: o}
+	return &Routines{o: o, stuck: map[string]bool{}}
 }
 
 // Start works on host from now on. While the household is locked, not opened or not saved, everything waits.

@@ -126,9 +126,14 @@ type window struct {
 	keeper *keep.Keeper
 	host   *apphost.Host
 	own    *routines.Routines
+	copies *copies
 	locked bool
 	alone  error // when the browser does not say whether another window is at work
 	raised []notifications.Raised
+	// unsynced and wait are what sync says.
+	unsynced bool
+	asked    int // how often
+	wait     time.Duration
 }
 
 // window opens the app on the computer.
@@ -147,7 +152,7 @@ func (c *computer) closed(t *testing.T) *window {
 	t.Cleanup(func() { _ = app.Store().Close() })
 	now := func() time.Time { return c.now }
 	app.SetClock(now)
-	w := &window{computer: c, app: app}
+	w := &window{computer: c, app: app, copies: &copies{}}
 	words := i18n.DefaultBundle()
 	place := keep.NewPlace(c.disk, nil)
 	w.keeper = keep.New(place, keep.Options{After: c.after, Now: now, Again: func(context.Context) { w.own.Look() }})
@@ -167,11 +172,14 @@ func (c *computer) closed(t *testing.T) *window {
 			do()
 			return nil
 		},
-		Raised: func(_ context.Context, raised notifications.Raised) { w.raised = append(w.raised, raised) },
-		After:  func(wait time.Duration, do func()) { c.after(wait, do) },
+		Copies:   w.copies,
+		Unsynced: func() (bool, time.Duration) { w.asked++; return w.unsynced, w.wait },
+		Raised:   func(_ context.Context, raised notifications.Raised) { w.raised = append(w.raised, raised) },
+		After:    func(wait time.Duration, do func()) { c.after(wait, do) },
 	})
 	observers := []kernel.Observer{w.keeper, w.own}
 	w.home = device.New(app, device.Options{Drawer: place, Observers: observers})
+	w.copies.home = w.home
 	w.host, err = apphost.New(app, apphost.Options{Observers: observers, Settings: w.home})
 	ok(t, err)
 	return w
