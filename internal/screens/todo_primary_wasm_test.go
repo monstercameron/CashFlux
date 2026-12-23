@@ -85,11 +85,13 @@ func TestPrimaryTodoEmptyViewsAndKeyedRowState(t *testing.T) {
 
 func primaryTodoSuggestionsFixture(app *appstate.App) ui.Node { return todoSuggestStrip(app) }
 
+// A balance turns old when a day begins, also while the page is open and nothing is saved.
 func TestPrimaryTodoSuggestionsRefreshAtFreshnessDeadlineWithoutWrite(t *testing.T) {
 	app := primaryTodoNotificationsApp(t)
-	const left = 300 * time.Millisecond
+	now := time.Date(2026, time.October, 20, 23, 59, 0, 0, time.Local)
+	app.SetClock(func() time.Time { return now })
 	account := domain.Account{ID: "checking", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking,
-		Currency: "USD", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, BalanceAsOf: time.Now().AddDate(0, 0, -30).Add(left)}
+		Currency: "USD", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, BalanceAsOf: time.Date(2026, time.September, 21, 12, 0, 0, 0, time.Local)}
 	if err := app.PutAccount(account); err != nil {
 		t.Fatal(err)
 	}
@@ -99,13 +101,13 @@ func TestPrimaryTodoSuggestionsRefreshAtFreshnessDeadlineWithoutWrite(t *testing
 		t.Fatal("fresh account suggested a stale-balance task")
 	}
 	revision := app.Rev()
-	time.Sleep(left + 10*time.Millisecond)
+	now = now.Add(time.Minute)
 	uistate.BumpDataRevision()
 	f.Stabilize()
 	if app.Rev() != revision {
 		t.Fatal("fixture changed stored data instead of crossing only the clock boundary")
 	}
 	if byTestID(f, "div", "todo-suggest-strip") == nil {
-		t.Fatal("same-day freshness deadline did not invalidate suggestions")
+		t.Fatal("the day that began did not invalidate suggestions")
 	}
 }

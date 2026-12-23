@@ -17,6 +17,9 @@ import (
 // ClockNow exposes the app's injected clock for previewed assistant dates.
 func (a *App) ClockNow() time.Time { return a.clock() }
 
+// SetClock replaces the app's clock. It is for tests in which time passes, before anything else uses the app.
+func (a *App) SetClock(now func() time.Time) { a.now = now }
+
 // CreateTaskExpected creates a task only while the task collection still matches
 // the previewed collection. The task is inserted through the store's atomic
 // expected-change path, so a reused ID cannot overwrite another task.
