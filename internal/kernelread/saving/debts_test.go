@@ -224,3 +224,68 @@ func TestWhatBillsPayToDebtsIsNotLeft(t *testing.T) {
 		t.Errorf("other currencies: %v is left", b.Left)
 	}
 }
+
+// Voluntary loan payments beyond monthly bills that active payoff goals also ask for are reported once (#852).
+func TestDebtGoalOverlap(t *testing.T) {
+	moved := func(to string, amount int64) []domain.Transaction {
+		var out []domain.Transaction
+		for i, first := range []time.Time{day(0, 1), day(1, 1), day(2, 1)} {
+			id := to + string(rune('a'+i))
+			out = append(out,
+				domain.Transaction{ID: "out-" + id, AccountID: "chk", TransferAccountID: to, Date: first.AddDate(0, 0, 4), Amount: usd(-amount)},
+				domain.Transaction{ID: "to-" + id, AccountID: to, TransferAccountID: "chk", Date: first.AddDate(0, 0, 4), Amount: usd(amount)})
+		}
+		return out
+	}
+	goalFor := func(id string, targetDate time.Time) domain.Goal {
+		g := payoff("goal-"+id, "Pay off "+id, id, usd(900000))
+		g.CreatedAt = time.Date(2025, 11, 1, 0, 0, 0, 0, time.UTC)
+		g.TargetDate = targetDate
+		return g
+	}
+	// Without a usual month there is no overlap.
+	if got, err := read(t, home(t, account("chk", domain.TypeChecking, usd(100000)))).DebtGoalOverlap(); err != nil || !got.IsZero() {
+		t.Fatalf("no usual month: %v, %v", got, err)
+	}
+	for name, c := range map[string]struct {
+		bill, paid, interest int64
+		targetDate           time.Time
+		withGoal             bool
+		want                 int64
+	}{
+		"no goal":                {paid: 50000, want: 0},
+		"nothing paid":           {paid: 0, withGoal: true, targetDate: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC), want: 0},
+		"goal without bill":      {paid: 50000, withGoal: true, targetDate: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC), want: 50000},
+		"goal with bill":         {bill: 20000, paid: 50000, withGoal: true, targetDate: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC), want: 30000},
+		"paid only the bill":     {bill: 20000, paid: 20000, withGoal: true, targetDate: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC), want: 0},
+		"paid more than goal":    {bill: 20000, paid: 50000, withGoal: true, targetDate: time.Date(2028, 4, 1, 0, 0, 0, 0, time.UTC), want: 10000},
+		"no bill with interest":  {paid: 50000, interest: 5000, withGoal: true, targetDate: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC), want: 45000},
+		"with bill and interest": {bill: 20000, paid: 50000, interest: 5000, withGoal: true, targetDate: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC), want: 30000},
+	} {
+		t.Run(name, func(t *testing.T) {
+			car := debt("car", domain.TypeLoan, usd(900000))
+			if c.bill > 0 {
+				car.DueDayOfMonth, car.MinPayment = 25, usd(c.bill)
+			}
+			f := home(t, account("chk", domain.TypeChecking, usd(500000)), car)
+			usual(t, f, 300000, 200000)
+			if c.paid > 0 {
+				kerneltest.Seed(t, f, kernel.Transactions, moved("car", c.paid)...)
+			}
+			if c.interest > 0 {
+				for i, first := range []time.Time{day(0, 1), day(1, 1), day(2, 1)} {
+					kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{
+						ID: "int-" + string(rune('a'+i)), AccountID: "car", Date: first.AddDate(0, 0, 5), Amount: usd(-c.interest),
+					})
+				}
+			}
+			if c.withGoal {
+				kerneltest.Seed(t, f, kernel.Goals, goalFor("car", c.targetDate))
+			}
+			got, err := read(t, f).DebtGoalOverlap()
+			if err != nil || got != usd(c.want) {
+				t.Errorf("got %v (%v), want %d", got, err, c.want)
+			}
+		})
+	}
+}

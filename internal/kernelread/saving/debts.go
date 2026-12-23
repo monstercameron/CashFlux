@@ -129,6 +129,16 @@ func (b Book) paysOff(debt domain.Account) bool {
 // usually is what some transactions took out of their accounts in an average month of the usual one, in the
 // household's currency and rounded down.
 func (b Book) usually(counts func(domain.Transaction) bool) (money.Money, error) {
+	total, err := b.sumUsually(counts)
+	if err != nil {
+		return total, err
+	}
+	return money.New(total.Amount/int64(b.Month.Months), total.Currency), nil
+}
+
+// sumUsually is what some transactions took out of their accounts over all whole months of the usual month,
+// in the household's currency.
+func (b Book) sumUsually(counts func(domain.Transaction) bool) (money.Money, error) {
 	total := money.Zero(b.Rates.Base)
 	from, to := b.Month.Flows[0].From, b.Month.Flows[len(b.Month.Flows)-1].To
 	for _, t := range b.netted {
@@ -147,5 +157,87 @@ func (b Book) usually(counts func(domain.Transaction) bool) (money.Money, error)
 			return total, err
 		}
 	}
-	return money.New(total.Amount/int64(b.Month.Months), total.Currency), nil
+	return total, nil
+}
+
+// DebtGoalOverlap returns the part of the usual month's loan payments beyond their monthly bills that
+// active payoff goals ask for as well, in the household's currency. Planning takes it off Pace.Debts so
+// that a voluntary loan payment is not counted once in Debts and again in Goals (#852).
+func (b Book) DebtGoalOverlap() (money.Money, error) {
+	zero := money.Zero(b.Rates.Base)
+	if !b.Month.Known() {
+		return zero, nil
+	}
+	asked, err := b.debtGoalAsks()
+	if err != nil || len(asked) == 0 {
+		return zero, err
+	}
+	months := int64(b.Month.Months)
+	overlap := int64(0)
+	for _, debt := range b.Accounts {
+		want := asked[debt.ID]
+		if want <= 0 || accountkind.OfType(debt.Type) != accountkind.Loans {
+			continue
+		}
+		paid, err := b.sumUsually(func(t domain.Transaction) bool {
+			from, _ := b.Account(t.AccountID)
+			return t.TransferAccountID == debt.ID && accountkind.OfType(from.Type) != accountkind.Loans
+		})
+		if err != nil {
+			return zero, err
+		}
+		if !paid.IsPositive() {
+			continue
+		}
+		interest, err := b.sumUsually(func(t domain.Transaction) bool { return t.AccountID == debt.ID && !t.IsTransfer() })
+		if err != nil {
+			return zero, err
+		}
+		bill := int64(0)
+		if each := b.owed.Each[debt.ID]; each.IsPositive() {
+			converted, err := b.Rates.Convert(each, zero.Currency)
+			if err != nil && !noRate(err) {
+				return zero, err
+			}
+			if err == nil {
+				bill = capMul(converted.Amount, months, paid.Amount)
+			}
+		}
+		extra := max(paid.Amount-max(bill, interest.Amount), 0)
+		if overlap, err = money.Add(overlap, capMul(want, months, extra)); err != nil {
+			return zero, err
+		}
+	}
+	return money.New(overlap, zero.Currency).MulDiv(1, months, money.RoundHalfAwayFromZero)
+}
+
+func (b Book) debtGoalAsks() (map[string]int64, error) {
+	asked := map[string]int64{}
+	for _, g := range b.Goals {
+		if g.DebtID == "" || g.Archived || g.Reached() || !g.Known() || g.Part == nil {
+			continue
+		}
+		each, err := b.Value(*g.Next())
+		if err != nil {
+			return nil, err
+		}
+		if each == nil || !each.IsPositive() {
+			continue
+		}
+		if asked[g.DebtID], err = money.Add(asked[g.DebtID], each.Amount); err != nil {
+			return nil, err
+		}
+	}
+	return asked, nil
+}
+
+// capMul returns min(a*n, limit) without overflowing when a, n > 0 and limit >= 0.
+func capMul(a, n, limit int64) int64 {
+	if a <= 0 || limit <= 0 {
+		return 0
+	}
+	if a > limit/n {
+		return limit
+	}
+	return a * n
 }

@@ -50,14 +50,22 @@ func worthPace(b saving.Book) (*Pace, error) {
 	return out, nil
 }
 
-// cashPace is the usual month for what can be spent: the same, less what debts take.
+// cashPace is the usual month for what can be spent: the same, less what debts take beyond what
+// payoff goals already ask for (#852).
 func cashPace(b saving.Book) (*Pace, error) {
 	out, err := worthPace(b)
 	if err != nil || out == nil {
 		return out, err
 	}
 	debts, err := b.Month.Cost.Sub(b.Month.Spending)
-	if err != nil || debts.IsZero() {
+	if err != nil {
+		return nil, err
+	}
+	overlap, err := b.DebtGoalOverlap()
+	if err != nil {
+		return nil, err
+	}
+	if debts, err = debts.Sub(overlap); err != nil || debts.IsZero() {
 		return out, err
 	}
 	out.Debts = &debts

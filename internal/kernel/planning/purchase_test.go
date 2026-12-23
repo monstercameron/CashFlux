@@ -109,6 +109,73 @@ func TestLoanPaymentsCannotBeSpent(t *testing.T) {
 	}
 }
 
+// A voluntary loan payment that a payoff goal also asks for counts once, not in both Debts and Goals (#852).
+func TestLoanPaymentWithPayoffGoalCountsOnce(t *testing.T) {
+	for name, c := range map[string]struct {
+		bill, interest int64
+		targetDate     time.Time
+		state          PurchaseState
+		left           int64
+		debts          *int64
+		kept, goals    int64
+		sum            string
+	}{
+		"goal without a bill": {
+			targetDate: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC),
+			state:      PurchaseFits, left: 200000, debts: nil, kept: 100000, goals: 50000,
+			sum: "free 2000 usual 6000 goals -3000 have 5000 price -3000 left 2000 ",
+		},
+		"goal with a bill of 200": {
+			bill: 20000, targetDate: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC),
+			state: PurchaseFits, left: 200000, debts: some(int64(20000)), kept: 80000, goals: 30000,
+			sum: "free 2000 usual 6000 debts -1200 goals -1800 have 5000 price -3000 left 2000 ",
+		},
+		"paid more than the goal asks": {
+			bill: 20000, targetDate: time.Date(2028, 4, 1, 0, 0, 0, 0, time.UTC),
+			state: PurchaseFits, left: 220000, debts: some(int64(40000)), kept: 60000, goals: 10000,
+			sum: "free 2200 usual 6000 debts -2400 goals -600 have 5200 price -3000 left 2200 ",
+		},
+		"bill and booked loan interest": {
+			bill: 20000, interest: 5000, targetDate: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC),
+			state: PurchaseFits, left: 193000, debts: some(int64(15000)), kept: 80000, goals: 31000,
+			sum: "free 1990 usual 5700 debts -900 goals -1860 have 4930 price -3000 left 1930 ",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			car := account("car", domain.TypeLoan, usd(-900000))
+			if c.bill > 0 {
+				car.DueDayOfMonth, car.MinPayment = 25, usd(c.bill)
+			}
+			f, api := usual(t, car)
+			for m := range time.Month(3) {
+				pay := row("pay-"+m.String(), day(m, 5), -50000)
+				pay.TransferAccountID = "car"
+				back := row("back-"+m.String(), day(m, 5), 50000)
+				back.AccountID, back.TransferAccountID = "car", "chk"
+				kerneltest.Seed(t, f, kernel.Transactions, pay, back)
+				if c.interest > 0 {
+					charge := row("int-"+m.String(), day(m, 6), -c.interest)
+					charge.AccountID = "car"
+					kerneltest.Seed(t, f, kernel.Transactions, charge)
+				}
+			}
+			kerneltest.Seed(t, f, kernel.Goals, domain.Goal{
+				ID: "payoff", Name: "Pay off the car", AccountID: "car",
+				TargetAmount: usd(900000), CurrentAmount: usd(0),
+				Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID,
+				CreatedAt:  time.Date(2025, 11, 1, 0, 0, 0, 0, time.UTC),
+				TargetDate: c.targetDate,
+			})
+			got := must(api.Purchase(t.Context(), PurchaseTry{Price: "3000", Month: day(9, 1)}))(t)
+			sum := told(t, got)
+			debtsMatch := (got.Pace.Debts == nil && c.debts == nil) || (got.Pace.Debts != nil && c.debts != nil && *got.Pace.Debts == usd(*c.debts))
+			if got.State != c.state || got.Left != usd(c.left) || !debtsMatch || got.Pace.Kept != usd(c.kept) || got.Pace.Goals == nil || *got.Pace.Goals != usd(c.goals) || sum != c.sum {
+				t.Errorf("got state=%s left=%v pace=%+v sum=%q", got.State, got.Left, got.Pace, sum)
+			}
+		})
+	}
+}
+
 func TestPurchaseWithoutAUsualMonth(t *testing.T) {
 	f, api := setup(t, account("chk", domain.TypeChecking, usd(100000)))
 	got := must(api.Purchase(t.Context(), PurchaseTry{Price: "1500"}))(t)
