@@ -127,8 +127,9 @@ func TestViewersOnlyLook(t *testing.T) {
 	s := open(t, app, api, "/events")
 	s.WaitFor("the note", has(s, "You can look at this page, but not change it."))
 	for _, button := range s.QueryAll("button") {
-		if button.Text() != "Payments" {
-			t.Errorf("a viewer is offered %q", button.Text())
+		// Both open the payments, which a viewer sees without ticks.
+		if text := button.Text(); text != "Payments" && text != "Show its payments" {
+			t.Errorf("a viewer is offered %q", text)
 		}
 	}
 }

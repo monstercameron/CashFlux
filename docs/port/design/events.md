@@ -76,6 +76,7 @@ The rail at the left, and the row's buttons at the right edge after the amount. 
 | Part | Component | Data | Action |
 | --- | --- | --- | --- |
 | Head, answer | `design.Page` | `Page.Focus`, `Page.CanEdit` | opens `?open=new` |
+| Picture | `design.Showpiece` with `design.LinePicture`: the cost as it grew day by day | `Course` | walks through the days; "Show its payments" opens `?choose=<id>`; the field "Event" picks another one, `?show=<id>` |
 | List | `design.Rows` | `Page.Events` | |
 | Choose | button in the row: "60 payments on its days: choose", or "Payments" when none waits | `Row.Proposed` | opens `?choose=<id>` |
 | Payments | `design.Record` with `design.Rows` in groups: most likely, also paid on its days, already part of it, left out before | `Choosing`, `Cost` for what is ticked | `Choose`, one step of undo |
@@ -86,6 +87,8 @@ The rail at the left, and the row's buttons at the right edge after the amount. 
 ## States
 
 Loading: six lines. Failed: a message with "Try again", and what was loaded before stays. View-only: a line in the head, no buttons but "Payments". Changed by somebody else: the form stays as typed and says so. Event gone: the drawer says so.
+
+The picture begins with the event of the answer, or the latest one with a payment. Without any payment there is no picture, and an event paid on a single day says so instead of drawing a line.
 
 Choosing: each payment says why it is offered (its name, its category, its days) and which other events it is part of. The kernel ticks what is most likely; the cost follows every tick. Payments do not move between the groups while they are ticked. When somebody changes a payment meanwhile, that one is named and stays open, and the rest is saved. A new event of more than two weeks, and one whose days were changed, lead to the choosing when something waits. View-only: the payments the event has, without ticks.
 
@@ -99,7 +102,7 @@ Choosing: each payment says why it is offered (its name, its category, its days)
 
 ## Addresses and keys
 
-`/events`, `?open=new`, `?open=<event id>`, `?choose=<event id>`. Escape and Back close the form and ask first when something was typed.
+`/events`, `?open=new`, `?open=<event id>`, `?choose=<event id>`, `?show=<event id>` for the picture. Escape and Back close the form and ask first when something was typed.
 
 ## Copy
 

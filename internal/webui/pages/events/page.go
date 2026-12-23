@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 // Package events is the page that says what a trip or a project costs. It is the reference for
-// every other page: page.go holds the page, drawer.go what opens beside it, editor.go the
+// every other page: page.go holds the page, course.go its picture, drawer.go what opens beside it, editor.go the
 // form, choosing.go the payments of an event, copy.go the wording.
 package events
 
@@ -52,7 +52,10 @@ func Page(area events.API) router.PageFunc {
 							Actions: []widgets.Action{add},
 						},
 						View: func(ctx context.Context, page rx.Getter[events.Page]) h.Node {
-							return register(ctx, page, open, choose)
+							return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+								func(ctx context.Context) h.Node { return picture(ctx, rc, area, page) },
+								func(ctx context.Context) h.Node { return register(ctx, page, open, choose) },
+							}})
 						},
 					})
 				},

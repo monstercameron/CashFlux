@@ -61,10 +61,18 @@ var Copy = i18n.Catalog{
 		"web.events.why.name":           "Mentions {event}.",
 		"web.events.why.category":       "Its category fits {event}.",
 		"web.events.why.days":           "Paid on one of its days.",
+
+		"web.events.course.title":       "How the cost of {event} grew",
+		"web.events.course.pick":        "Event",
+		"web.events.course.payments":    "Show its payments",
+		"web.events.course.oneDay":      "Everything was paid on one day",
+		"web.events.course.oneDay.text": "A line needs at least two days.",
 	},
 	Plurals: map[string]i18n.PluralForms{
 		"web.events.count": {One: "{days}, {count} payment", Other: "{days}, {count} payments"},
 		"web.events.added": {One: "Event added with {count} payment", Other: "Event added with {count} payments"},
+
+		"web.events.course.day": {One: "{count} payment, {amount}", Other: "{count} payments, {amount}"},
 
 		"web.events.proposed":      {One: "{count} payment on its days: choose", Other: "{count} payments on its days: choose"},
 		"web.events.choose.cost":   {One: "{event} costs {amount} with {count} payment.", Other: "{event} costs {amount} with {count} payments."},

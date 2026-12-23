@@ -125,6 +125,35 @@ await step("the keys choose payments", desk, "/events", async (page) => {
   if (!/choose$/.test(back ?? "")) return `afterwards the focus is at "${back}"`;
 });
 
+const line = (page) => page.getByRole("slider").first();
+const spoken = (page) => line(page).getAttribute("aria-valuetext");
+
+await step("the keys walk along the time line", desk, "/events", async (page) => {
+  await line(page).focus();
+  await page.keyboard.press("Home");
+  const first = await spoken(page);
+  await page.keyboard.press("End");
+  const last = await spoken(page);
+  if (first === last) return `the first and the last day read the same: "${first}"`;
+  await page.keyboard.press("ArrowLeft");
+  if ((await spoken(page)) === last) return "an arrow key does not go to the day before";
+});
+
+await step("a finger reads the time line", phone, "/events", async (page) => {
+  const box = await middle(page, line(page));
+  await page.touchscreen.tap(box.x + box.width * 0.2, box.y + box.height / 2);
+  await page.waitForTimeout(400);
+  const early = await spoken(page);
+  await page.touchscreen.tap(box.x + box.width * 0.8, box.y + box.height / 2);
+  await page.waitForTimeout(400);
+  if ((await spoken(page)) === early) return `both ends read "${early}"`;
+});
+
+await step("another event comes into the picture", desk, "/events?show=example-weekend", async (page) => {
+  const title = await page.locator("[data-showpiece=course] h2").textContent();
+  if (!title.includes("Weekend away")) return `the picture is about "${title}"`;
+});
+
 for (const [name, address] of [["page", "/events"], ["choosing", nursery], ["form", "/events?open=new"]]) {
   await step(`200 percent ${name}`, doubled, address, async (page) => {
     if (address !== "/events") await drawer(page).waitFor({ timeout: 120000 });
