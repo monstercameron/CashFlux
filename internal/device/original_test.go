@@ -6,7 +6,9 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
@@ -126,4 +128,42 @@ func TestAnOriginalOfAnEarlierVersionSaysWhatItIs(t *testing.T) {
 		{"id":"c","at":"2026-12-03T10:00:00Z","label":"x","size":1,"repair":"something newer"},
 		{"id":"d","at":"2026-12-04T10:00:00Z","label":"x","size":1}]`
 	f.hasCopies(t, settings.CopyDebts, settings.CopyLateDebts, settings.CopyBulk, settings.CopyBulk)
+}
+
+// Two copies can be from the same moment. The one that was kept later is the newer one then, on the page and
+// when there are too many.
+func TestCopiesFromTheSameMoment(t *testing.T) {
+	f := home(t)
+	moment := time.Date(2026, 3, 12, 9, 0, 0, 0, time.UTC)
+	f.app.SetClock(func() time.Time { return moment })
+	fill(t, f.app, "card")
+	must(t, with(f.KeepCopy, settings.CopyDebts))
+	must(t, with(f.KeepCopy, settings.CopyLateDebts))
+	f.hasCopies(t, settings.CopyDebts, settings.CopyLateDebts)
+	must(t, with(f.KeepCopy, settings.CopyDebts)) // it has what the first one has and takes its place
+	f.hasCopies(t, settings.CopyLateDebts, settings.CopyDebts)
+
+	// An earlier version wrote this list. It added at the end as well.
+	var list []string
+	for _, id := range []string{"e", "b", "d", "a", "c"} {
+		list = append(list, `{"id":"`+id+`","at":"2026-03-12T09:00:00Z","label":"Import","size":2}`)
+		f.drawer.values["cashflux:checkpoint-data:"+id] = "{}"
+	}
+	f.drawer.values["cashflux:checkpoints"] = "[" + strings.Join(list, ",") + "]"
+	ids := func() (out []string) {
+		for _, each := range must(t, f.Safety).Copies {
+			out = append(out, each.ID)
+		}
+		return out
+	}
+	if got := ids(); !slices.Equal(got, []string{"c", "a", "d", "b", "e"}) {
+		t.Errorf("the page has %q", got)
+	}
+	made := must(t, f.StartSample)
+	if got := ids(); made == nil || !slices.Equal(got, []string{made.ID, "c", "a", "d", "b"}) {
+		t.Errorf("after one more copy than there is room for, the page has %q", got)
+	}
+	if left, there := f.drawer.values["cashflux:checkpoint-data:e"]; left != "" {
+		t.Errorf("what the oldest copy had is still there: %q, %v", left, there)
+	}
 }

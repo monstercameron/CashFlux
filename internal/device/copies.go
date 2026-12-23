@@ -35,10 +35,11 @@ func (d *Device) copies() ([]entry, error) {
 	return out, d.load(copiesKey, &out)
 }
 
-// shown returns the copies for the page, newest first.
+// shown returns the copies for the page, newest first. Of those from the same moment, the one that was kept
+// last is the newest.
 func shown(all []entry, books workspace.Registry) []settings.Copy {
 	var out []settings.Copy
-	for _, each := range all {
+	for _, each := range slices.Backward(all) {
 		out = append(out, each.shown(books))
 	}
 	slices.SortStableFunc(out, func(a, b settings.Copy) int { return b.At.Compare(a.At) })
