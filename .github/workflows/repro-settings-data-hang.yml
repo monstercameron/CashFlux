@@ -40,7 +40,7 @@ jobs:
         working-directory: e2e
         run: npx playwright install --with-deps --only-shell chromium
 
-      - name: Run repros (1: Settings Data hang with persisted upload, 2: Sign-in sample data 30x)
+      - name: "Run repros (Settings Data hang + Sign-in sample data 30x)"
         working-directory: e2e
         env:
           E2E_SKIP_BUILD: "1"
