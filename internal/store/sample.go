@@ -1209,10 +1209,12 @@ func SampleDatasetAt(now time.Time) Dataset {
 			{ID: "alloc-balanced", Name: "Balanced", Returns: 2, Stability: 2, Liquidity: 2, DebtReduction: 2, GoalProgress: 2},
 			{ID: "alloc-debt", Name: "Crush debt first", Returns: 1, Stability: 1, Liquidity: 1, DebtReduction: 4, GoalProgress: 1},
 		},
-		Formulas: []domain.Formula{
-			{ID: "formula-savings-rate", Name: "Savings rate %", Expr: "(income - expense) / income * 100", Enabled: true},
-			{ID: "formula-debt-ratio", Name: "Debt-to-assets %", Expr: "liabilities / assets * 100", Enabled: true},
-			{ID: "formula-runway", Name: "Runway (months)", Expr: "assets / expense", Enabled: true},
+		// Figures of the household's own. They show how a formula is written, so they rest on finished
+		// months: the current one is too short to divide by.
+		Molecules: []domain.Molecule{
+			{Name: "months_cash_lasts", Title: "Months our cash lasts", Formula: "liquid_cash / typical_cost", Shown: "months", Doc: "Cash divided by what an average month costs, loans included. The house and the cars don't count."},
+			{Name: "savings_share", Title: "Savings rate in an average month", Formula: "(typical_income - typical_spending) / typical_income * 100", Shown: "percent", Doc: "What is left of the income of an average month. This month doesn't count until it is over."},
+			{Name: "debt_share", Title: "Debt compared with what we own", Formula: "liabilities / assets * 100", Shown: "percent", Doc: "Everything we owe out of everything we own, the house and the cars included."},
 		},
 		Plans: []domain.Plan{
 			{ID: "plan-house", Name: "House down payment in 3 years", HorizonMonths: 36, StartBalance: 1900000, Items: []domain.PlanItem{

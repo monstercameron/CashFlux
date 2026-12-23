@@ -288,3 +288,21 @@ func TestThisMonth(t *testing.T) {
 		t.Errorf("it is described as %+v", about)
 	}
 }
+
+// TestAverageMonth checks that the figures about an average month rest on finished ones, and that there
+// are none before one is over.
+func TestAverageMonth(t *testing.T) {
+	r := records()
+	w := Window{Today: on(time.December, 20), From: on(time.December, 1), To: on(time.December, 31)}
+	for _, name := range []string{"typical_income", "typical_spending", "typical_cost"} {
+		// The first record is from late November, so no month is known from its first day.
+		if v, err := read(t, r, w).Value(name); ProblemOf(err) == nil || ProblemOf(err).Reason != NoValue {
+			t.Errorf("%s = %v, %v without a finished month", name, v, err)
+		}
+	}
+	r.Data.Transactions = append(r.Data.Transactions, entry("oct", "cash", "work", on(time.October, 1), usd(100_000)), entry("nov", "cash", "food", on(time.November, 4), usd(-15_000)),
+		domain.Transaction{ID: "repay", AccountID: "cash", TransferAccountID: "loan", Date: on(time.November, 9), Amount: usd(-8_000)},
+		domain.Transaction{ID: "repay2", AccountID: "loan", TransferAccountID: "cash", Date: on(time.November, 9), Amount: usd(8_000)})
+	r.Data.Accounts = append(r.Data.Accounts, domain.Account{ID: "loan", Name: "Loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", OpeningBalance: usd(-500_000)})
+	is(t, read(t, r, w), map[string]string{"typical_income": "500", "typical_spending": "100", "typical_cost": "140"})
+}

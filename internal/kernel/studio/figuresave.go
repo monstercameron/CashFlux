@@ -31,7 +31,7 @@ func draftOf(own kernelread.OwnFigure) FigureDraft {
 // tidy returns a draft without spaces around what was typed.
 func (d FigureDraft) tidy() FigureDraft {
 	d.Name, d.Title, d.Formula, d.About = strings.TrimSpace(d.Name), strings.TrimSpace(d.Title), strings.TrimSpace(d.Formula), strings.TrimSpace(d.About)
-	if d.Shown != Percent {
+	if d.Shown != Amount && !d.Shown.counts() {
 		d.Shown = Number
 	}
 	return d

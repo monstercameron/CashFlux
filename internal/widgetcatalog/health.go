@@ -25,7 +25,10 @@ var healthMetricMeta = []struct{ Name, Label, Doc string }{
 	{"health_trend", "Net-worth-trend factor", "0–100 score for the 6-month net-worth trajectory (100 at +10%)."},
 	{"health_trend_weight", "Trend weight", "The trend factor's exact share of the overall score."},
 	{"health_penalty", "Deficit penalty", "Flat deduction applied when spending exceeds income (else 0)."},
-	{"health_emergency_months", "Emergency months", "Liquid cash divided by average monthly spending."},
+	{"typical_income", "Income of an average month", "The average of the last three finished months."},
+	{"typical_spending", "Spending of an average month", "The average of the last three finished months, less refunds."},
+	{"typical_cost", "Cost of an average month", "Spending and payments to loans, the average of the last three finished months."},
+	{"health_emergency_months", "Emergency months", "Liquid cash divided by the cost of an average month."},
 	{"health_obligation_pct", "Obligation ratio %", "Minimum debt payments as a percent of monthly income."},
 }
 

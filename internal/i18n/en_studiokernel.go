@@ -53,7 +53,10 @@ var studioKernelKeys = Catalog{
 // studioFigureKeys names every figure that each household has.
 var studioFigureKeys = [][3]string{
 	{"net_worth", "Net worth", "Everything you own minus everything you owe, as of today. Closed accounts and accounts you left out of net worth don't count."},
-	{"assets", "What you own", "The balances of everything you own, together, as of today. Closed accounts and accounts you left out of net worth don't count."},
+	{"assets", "What you own", "Everything you own, home and cars too, not only money. The balances together, as of today. Closed accounts and accounts you left out of net worth don't count."},
+	{"typical_income", "Income in an average month", "What came in in one of your last three finished months, on average. Refunds and money moved between your own accounts don't count."},
+	{"typical_spending", "Spending in an average month", "What you spent in one of your last three finished months, on average, minus refunds. Payments to loans don't count."},
+	{"typical_cost", "What an average month costs", "What you spent and paid to loans in one of your last three finished months, on average."},
 	{"liabilities", "What you owe", "The balances of all cards and loans, together, as of today. Closed accounts and accounts you left out of net worth don't count."},
 	{"liquid_cash", "Cash", "Money you can get at right away: checking, savings and cash accounts, as of today. Accounts that are closed, overdrawn or left out of net worth don't count, and neither does money that is locked."},
 	{"income", "Income", "Money that came in up to today. Refunds, money moved between your own accounts and what you left out of reports don't count."},
@@ -87,7 +90,7 @@ var studioFigureKeys = [][3]string{
 	{"report_top_payee_spend", "Spent at the biggest payee", "What went to the one who got the most from you, minus refunds. Expenses without a payee or a description don't count."},
 	{"report_top_payee_pct", "Share of the biggest payee", "What went there compared with all spending, in percent."},
 	{"report_burn", "Average spending in a month", "The average of your last six full months, minus refunds. This month doesn't count yet. Money moved between your own accounts and what you left out of reports don't count."},
-	{"report_runway_months", "Months your cash lasts", "How long your cash lasts at the average spending of your last six full months, if nothing comes in. 0 means you spent nothing."},
+	{"report_runway_months", "Months your cash lasts, judged by six months", "How long your cash lasts at the average spending of your last six full months, if nothing comes in. Payments to loans don't count. 0 means you spent nothing."},
 	{"assistant_spend_mtd", "Spent this month", "All spending of this month so far, minus refunds. Money moved between your own accounts and what you left out of reports don't count."},
 	{"assistant_spend_prev", "Spent last month", "All spending of last month, minus refunds. Money moved between your own accounts and what you left out of reports don't count."},
 	{"assistant_spend_pace", "Spent last month by this day", "What you had spent last month at the same point, minus refunds."},
@@ -172,7 +175,7 @@ var studioFigureKeys = [][3]string{
 	{"health_trend", "Financial health: net worth", "From 0 to 100 for how your net worth moved in six months."},
 	{"health_trend_weight", "Financial health: weight of net worth", "How much net worth counts in your financial health."},
 	{"health_penalty", "Financial health: spending above income", "What is taken off when more goes out than comes in."},
-	{"health_emergency_months", "Months your emergency fund covers", "Cash divided by the average spending of your last three full months."},
+	{"health_emergency_months", "Months your emergency fund covers", "Cash divided by what an average month costs you: what you spent and paid to loans in one of your last three finished months."},
 	{"health_obligation_pct", "Debt payments compared with income", "The minimum payments of a month compared with the average income of your last three full months, in percent."},
 	{"month", "The month", "The month that figures are about, for sentences."},
 }

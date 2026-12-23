@@ -79,7 +79,14 @@ func atoms(r Records, d engineenv.Data) map[string]float64 {
 	d.Ledger = ledger
 	out := engineenv.Atoms(d)
 	budgets(out, d)
-	if in := engineenv.HealthInputs(d); len(in.Unavailable) == 0 {
+	measured := engineenv.HealthMeasures(d)
+	if !measured.Typical.Known() {
+		// Without a finished month there is no average one. Nothing is not what it costs.
+		for _, name := range []string{"typical_income", "typical_spending", "typical_cost"} {
+			delete(out, name)
+		}
+	}
+	if in := measured.Inputs(false); len(in.Unavailable) == 0 {
 		if score := healthscore.Evaluate(in); score.Band != healthscore.BandNoData {
 			out[healthScore] = float64(score.Score)
 		}

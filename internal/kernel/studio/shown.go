@@ -20,6 +20,11 @@ const (
 	Percent ValueKind = "percent"
 	// Number is a number without a unit: Hundredths, so that 300 is 3.
 	Number ValueKind = "number"
+	// InMonths is a number of months: Hundredths, so that 1060 is 10.6 months. In a text such a value is
+	// a Number, because whoever wrote the text wrote the word as well.
+	InMonths ValueKind = "months"
+	// InDays is a number of days, in the same way.
+	InDays ValueKind = "days"
 	// YesNo is true or false: Yes.
 	YesNo ValueKind = "yesNo"
 	// Month is a calendar month: its first day in Day.

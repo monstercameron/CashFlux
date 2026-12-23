@@ -113,18 +113,21 @@ func OwnFigures(r kernel.Reader, builtIn map[string]figures.About) ([]OwnFigure,
 	return out, nil
 }
 
-// IsPercent reports whether a formula is one figure that is a percentage: of its own, by name in own, or
-// one of CashFlux.
-func IsPercent(own map[string]OwnFigure, builtIn map[string]figures.About, formula string) bool {
+// ShownAs returns what kind of number a formula gives, when it is one figure: of the household's own, by
+// name in own, or one of CashFlux. It is one of the kinds in figures, or empty for a plain number and
+// for a longer formula.
+func ShownAs(own map[string]OwnFigure, builtIn map[string]figures.About, formula string) string {
 	name := strings.TrimSpace(formula)
 	if figure, ok := own[name]; ok {
-		return figure.Shown == percent
+		return figure.Shown
 	}
-	return builtIn[name].Percent
+	return builtIn[name].Shown
 }
 
-// percent is how a definition says that its value is a percentage.
-const percent = "percent"
+// IsPercent reports whether a formula is one figure that is a percentage.
+func IsPercent(own map[string]OwnFigure, builtIn map[string]figures.About, formula string) bool {
+	return ShownAs(own, builtIn, formula) == figures.AsPercent
+}
 
 // Follow puts the new names of a household's own versions in a formula from before.
 func Follow(renamed map[string]string, formula string) string {

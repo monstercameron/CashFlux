@@ -142,6 +142,47 @@ func TestMakingFigures(t *testing.T) {
 	}
 }
 
+// TestFiguresCarryTheirUnit checks that a number is shown with what it counts, on a tile, in a list and
+// in a tile that uses it, and that a text does not say the unit a second time.
+func TestFiguresCarryTheirUnit(t *testing.T) {
+	h := household(t)
+	for _, c := range []struct {
+		formula string
+		shown   studio.ValueKind
+		want    string
+	}{
+		{"liquid_cash / expense", studio.InMonths, "#3.29 months"},
+		{"liquid_cash / expense", "", "#3.29"},
+		{"liquid_cash / expense", studio.YesNo, "#3.29"},
+		{"liquid_cash / expense", studio.Amount, "#3.29"}, // An amount divided by one is no money.
+		{"60 / 4", studio.InDays, "#15.00 days"},
+		{"60 / 4", studio.Amount, "15.00"},
+		{"60 / 4", "", "#15.00"},
+		{"income", studio.InMonths, "3000.00"},
+	} {
+		name := strings.ReplaceAll("unit "+string(c.shown)+c.formula, "/", "by")
+		if _, err := h.AddFigure(t.Context(), studio.FigureDraft{Name: "unit", Title: name, Formula: c.formula, Shown: c.shown}); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := value(h.figure(t, "unit").Value); got != c.want {
+			t.Errorf("%s is %s, want %s", name, got, c.want)
+		}
+		if got := text(h.show(t, figure("unit"))); !strings.HasPrefix(got, c.want) {
+			t.Errorf("%s stands on a tile as %s, want %s", name, got, c.want)
+		}
+		if _, err := h.RemoveFigure(t.Context(), "unit"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	note := note("{{days_left}} days, {{savings_rate}}")
+	if got := text(h.show(t, note)); got != "paragraph: #14.00 days, 62.50%; without CHF" {
+		t.Errorf("a note says %s", got)
+	}
+	if got := text(h.show(t, figure("days_left"))); got != "#14.00 days" {
+		t.Errorf("a figure of CashFlux shows %s", got)
+	}
+}
+
 func TestChangingFigures(t *testing.T) {
 	h := household(t)
 	h.add(t, figure("kept"))

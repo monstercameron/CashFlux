@@ -3,6 +3,7 @@
 package studio
 
 import (
+	"cmp"
 	"errors"
 	"slices"
 	"strings"
@@ -31,8 +32,12 @@ func (m *moment) value(v figures.Value, shown ValueKind) (*Value, error) {
 	case figures.Words:
 		return nil, &figures.Problem{Reason: figures.Unreadable}
 	default:
-		if shown == Percent {
-			out.Kind = Percent
+		if shown == Amount && v.Unit == figures.Typed {
+			// Nothing but typed numbers, of which somebody said that they are money.
+			return m.value(v.As(figures.Amount), shown)
+		}
+		if shown.counts() {
+			out.Kind = shown
 		}
 		out.Hundredths, err = v.Hundredths()
 	}
@@ -41,6 +46,9 @@ func (m *moment) value(v figures.Value, shown ValueKind) (*Value, error) {
 	}
 	return out, nil
 }
+
+// counts reports whether a kind says more about a number than that it is one.
+func (k ValueKind) counts() bool { return k == Percent || k == InMonths || k == InDays }
 
 // amount turns an amount in the main currency into a figure.
 func (m *moment) amount(minor int64) figures.Value { return figures.Money(minor, m.decimals) }
@@ -114,13 +122,10 @@ func badStep(field, code string, args ...any) error {
 	return stepError{kernel.Problem{Field: field, Code: code, Args: args}}
 }
 
-// shownAs returns how the value of a formula is shown when nobody has said: as a percentage when it is
-// one figure that is one.
+// shownAs returns how the value of a formula is shown when nobody has said: the way of its figure when
+// it is a single one.
 func (m *moment) shownAs(source string) ValueKind {
-	if kernelread.IsPercent(m.own, m.builtIn, source) {
-		return Percent
-	}
-	return Number
+	return cmp.Or(ValueKind(kernelread.ShownAs(m.own, m.builtIn, source)), Number)
 }
 
 // label returns what people call a figure. A formula is called by itself.

@@ -14,7 +14,9 @@ package engineenv
 
 import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/healthscore"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 )
 
@@ -28,7 +30,10 @@ var HealthVarNames = []string{
 	"health_utilization", "health_utilization_weight",
 	"health_trend", "health_trend_weight",
 	"health_penalty",          // flat deduction when spending exceeds income (else 0)
-	"health_emergency_months", // liquid cash ÷ average monthly spending
+	"typical_income",          // what comes in in an average month: the last three finished ones
+	"typical_spending",        // what is spent in one, less refunds
+	"typical_cost",            // that and the payments to loans
+	"health_emergency_months", // liquid cash ÷ typical_cost
 	"health_obligation_pct",   // Σ liability minimum payments ÷ monthly income (%)
 }
 
@@ -85,8 +90,16 @@ func addHealthVars(out map[string]float64, d Data) {
 	for _, name := range HealthVarNames {
 		out[name] = 0
 	}
-	in := HealthInputs(d)
+	measured := HealthMeasures(d)
+	in := measured.Inputs(false)
 	r := healthscore.Evaluate(in)
+	for name, amount := range map[string]money.Money{
+		"typical_income": measured.Typical.Income, "typical_spending": measured.Typical.Spending, "typical_cost": measured.Typical.Cost,
+	} {
+		if out[name] = currency.MajorFromMinor(amount.Amount, d.Rates.Base); len(measured.Typical.Missing) > 0 {
+			delete(out, name)
+		}
+	}
 	for _, f := range r.Factors {
 		name := healthFactorVar(f.Key)
 		out[name] = float64(f.Score)

@@ -53,7 +53,7 @@ func TestOwnFigures(t *testing.T) {
 			t.Errorf("%s: from before is %v", got.Name, got.Old)
 		}
 	}
-	builtIn := map[string]figures.About{"savings_rate": {Percent: true}, "income": {}}
+	builtIn := map[string]figures.About{"savings_rate": {Shown: figures.AsPercent}, "income": {}}
 	for formula, percent := range map[string]bool{" food_share ": true, "savings_rate": true, "income": false, "pocket": false, "savings_rate * 2": false} {
 		if kernelread.IsPercent(byName, builtIn, formula) != percent {
 			t.Errorf("%q is a percentage: %v", formula, !percent)

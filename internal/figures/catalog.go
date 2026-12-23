@@ -28,25 +28,35 @@ const (
 // About describes a built-in figure.
 type About struct {
 	Name string
-	// Unit is what it counts, and Percent is true for a number that is a percentage.
+	// Unit is what it counts, and Shown what kind of number it is: AsPercent, InMonths, InDays or
+	// empty.
 	Unit    Unit
-	Percent bool
+	Shown   string
 	Subject Subject
 	// Meaning tells which figure it is: its name, or for a figure of one record the kind of record
 	// and the field, such as "budget.remaining". Of is then the record's name.
 	Meaning, Of string
 }
 
+// The kinds of numbers that are written with more than the number.
+const (
+	AsPercent = "percent"
+	InMonths  = "months"
+	InDays    = "days"
+)
+
 // kind is what a figure counts, in one word.
 type kind struct {
-	unit    Unit
-	percent bool
+	unit  Unit
+	shown string
 }
 
 var (
 	amount  = kind{unit: Amount}
 	number  = kind{unit: Number}
-	percent = kind{unit: Number, percent: true}
+	percent = kind{unit: Number, shown: AsPercent}
+	months  = kind{unit: Number, shown: InMonths}
+	days    = kind{unit: Number, shown: InDays}
 	yesOrNo = kind{unit: YesNo}
 	month   = kind{unit: Month}
 	// typed is a number a person typed in a field of their own. Nobody says what it counts, so it
@@ -64,23 +74,23 @@ var fixed = map[Subject]map[string]kind{
 		"income": amount, "expense": amount, "cashflow_net": amount, "savings_rate": percent,
 		"income_count": number, "expense_count": number, "safe_to_spend": amount, "unreserved_cash": amount,
 		"essential_monthly": amount, "idle_cash": amount, "idle_cash_forgone_annual": amount,
-		"idle_cash_benchmark": percent, "cash_runway_days": number,
+		"idle_cash_benchmark": percent, "cash_runway_days": days,
 		"networth_change": amount, "networth_change_pct": percent, "networth_cash": amount,
 		"networth_invested": amount, "networth_property": amount, "networth_other_assets": amount,
 		"networth_liquid_pct": percent,
 		"report_prev_income":  amount, "report_prev_spend": amount, "report_prev_net": amount,
 		"report_income_delta_pct": percent, "report_spend_delta_pct": percent,
-		"report_avg_expense": amount, "report_median_expense": amount, "report_no_spend_days": number,
+		"report_avg_expense": amount, "report_median_expense": amount, "report_no_spend_days": days,
 		"report_top_payee_spend": amount, "report_top_payee_pct": percent, "report_burn": amount,
-		"report_runway_months": number,
-		"assistant_spend_mtd":  amount, "assistant_spend_prev": amount, "assistant_spend_pace": amount,
+		"report_runway_months": months, "typical_income": amount, "typical_spending": amount, "typical_cost": amount,
+		"assistant_spend_mtd": amount, "assistant_spend_prev": amount, "assistant_spend_pace": amount,
 		"assistant_spend_pace_delta": amount, "assistant_top_merchant": amount, "assistant_highlights": number,
 	},
 	OfAccounts: {
 		"accounts": number, "asset_accounts": number, "liability_accounts": number,
 	},
 	OfBudgets: {
-		"budgets": number, "days_left": number, "remaining_discretionary": amount, "daily_allowance": amount,
+		"budgets": number, "days_left": days, "remaining_discretionary": amount, "daily_allowance": amount,
 	},
 	OfGoals: {
 		"goals": number, "goal_needs": amount, "aside_in_cash": amount, "planned_transfers": amount, "kept_back": amount, "earmarked_total": amount,
@@ -96,7 +106,7 @@ var fixed = map[Subject]map[string]kind{
 	OfPlans: {
 		"alloc_amount": amount, "alloc_reserve": amount, "alloc_max_per": amount, "alloc_allocatable": amount,
 		"alloc_reserved_pct": percent, "alloc_destination_count": number,
-		"runway_buffer": amount, "runway_days": number, "forecast_horizon": number,
+		"runway_buffer": amount, "runway_days": days, "forecast_horizon": months,
 	},
 	OfPayments: {
 		"bills_due": amount, "recurring_monthly_in": amount, "recurring_monthly_out": amount,
@@ -111,7 +121,7 @@ var fixed = map[Subject]map[string]kind{
 		"health_emergency": number, "health_emergency_weight": number, "health_debt": number,
 		"health_debt_weight": number, "health_budget": number, "health_budget_weight": number,
 		"health_utilization": number, "health_utilization_weight": number, "health_trend": number,
-		"health_trend_weight": number, "health_penalty": number, "health_emergency_months": number,
+		"health_trend_weight": number, "health_penalty": number, "health_emergency_months": months,
 		"health_obligation_pct": percent, ThisMonth: month,
 	},
 }
@@ -123,7 +133,7 @@ var (
 	goalFields      = map[string]kind{"target": amount, "saved": amount, "remaining": amount, "percent": percent, "progress": percent, "tasks_done": number, "tasks_total": number, "done": yesOrNo, "streak": number, "earmarked": amount, "coverage": amount, "covered_pct": percent}
 	debtFields      = map[string]kind{"balance": amount, "apr": percent, "min_payment": amount, "limit": amount, "available": amount, "utilization": percent, "carry": amount, "statement_day": number, "due_day": number}
 	recurringFields = map[string]kind{"monthly": amount, "amount": amount}
-	planFields      = map[string]kind{"end": amount, "monthly": amount, "runway": number}
+	planFields      = map[string]kind{"end": amount, "monthly": amount, "runway": months}
 	poolFields      = map[string]kind{"value": amount}
 	groupFields     = map[string]kind{"total": amount}
 	eventFields     = map[string]kind{"total": amount, "spend": amount, "count": number}
@@ -143,12 +153,12 @@ func describe(d engineenv.Data) []About {
 	var out []About
 	for subject, names := range fixed {
 		for name, k := range names {
-			out = append(out, About{Name: name, Unit: k.unit, Percent: k.percent, Subject: subject, Meaning: name})
+			out = append(out, About{Name: name, Unit: k.unit, Shown: k.shown, Subject: subject, Meaning: name})
 		}
 	}
 	record := func(subject Subject, kindOfRecord, prefix, of string, fields map[string]kind) {
 		for field, k := range fields {
-			out = append(out, About{Name: prefix + field, Unit: k.unit, Percent: k.percent, Subject: subject, Meaning: kindOfRecord + "." + field, Of: of})
+			out = append(out, About{Name: prefix + field, Unit: k.unit, Shown: k.shown, Subject: subject, Meaning: kindOfRecord + "." + field, Of: of})
 		}
 	}
 	for _, base := range engineenv.AccountVarBases(d.Accounts) {

@@ -162,7 +162,8 @@ func value(v *studio.Value) string {
 	case studio.Percent:
 		return fmt.Sprintf("%.2f%%", float64(v.Hundredths)/100)
 	}
-	return fmt.Sprintf("#%.2f", float64(v.Hundredths)/100)
+	unit := map[studio.ValueKind]string{studio.InMonths: " months", studio.InDays: " days"}[v.Kind]
+	return fmt.Sprintf("#%.2f", float64(v.Hundredths)/100) + unit
 }
 
 func words(all []studio.Words) string {

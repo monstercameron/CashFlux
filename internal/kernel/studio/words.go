@@ -27,7 +27,11 @@ func (m *moment) words(text string, book figures.Book, note bool) (out []Words, 
 		var value *Value
 		v, err := work(piece.Text, book)
 		if err == nil {
-			value, err = m.value(v, m.shownAs(piece.Text))
+			shown := m.shownAs(piece.Text)
+			if shown != Percent && shown != Amount {
+				shown = Number // The word for the unit stands in the text.
+			}
+			value, err = m.value(v, shown)
 		}
 		problem, _, _ := problemOf(err)
 		switch {

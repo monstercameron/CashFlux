@@ -104,7 +104,8 @@ type FigureDraft struct {
 	// Formula adds, compares and divides figures. Amounts are added exactly, and an amount and a
 	// number cannot be added.
 	Formula string
-	// Shown is Percent or Number, for a value that is no amount.
+	// Shown is Number, Percent, InMonths or InDays, for a value that is no amount. Amount fits a
+	// formula of nothing but typed numbers; one with an amount in it is an amount by itself.
 	Shown ValueKind
 	About string
 }
