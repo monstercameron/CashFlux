@@ -247,6 +247,12 @@ func TestStandingCases(t *testing.T) {
 	}
 	f, api = empty(t)
 	kerneltest.Seed(t, f, kernel.Categories, spending("food", "Food", ""))
+	kerneltest.Seed(t, f, kernel.Transactions, row(domain.AdjustmentPrefix+"1", today, "", -100))
+	if got := page(t, api, "").Standing; got.Case != categories.Waiting || got.Without != 0 {
+		t.Errorf("with only a balance correction: %+v", got)
+	}
+	f, api = empty(t)
+	kerneltest.Seed(t, f, kernel.Categories, spending("food", "Food", ""))
 	kerneltest.Seed(t, f, kernel.Transactions, row("old", day(2025, time.March, 31), "", -100))
 	if got := page(t, api, "").Standing; got.Case != categories.Waiting {
 		t.Errorf("without transactions: %+v", got)
