@@ -11,6 +11,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -101,9 +102,10 @@ func cardsOwed(accounts []domain.Account, txns []domain.Transaction, bounds []ti
 	}
 	out := make([]int64, 0, len(bounds)-1)
 	for _, cutoff := range bounds[1:] {
+		cutoffDay := dateutil.CalendarDayUTC(cutoff)
 		upto := make([]domain.Transaction, 0, len(txns))
 		for _, txn := range txns {
-			if txn.Date.Before(cutoff) {
+			if cardDay(txn.Date, cutoff).Before(cutoffDay) {
 				upto = append(upto, txn)
 			}
 		}
@@ -133,4 +135,13 @@ func owedMinor(a domain.Account, stored int64) int64 {
 
 func noRate(err error) bool {
 	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
+}
+
+// cardDay returns a transaction's calendar day in cutoff's time zone, or its own calendar day when
+// cutoff is a timezone-free UTC midnight date.
+func cardDay(txnDate, cutoff time.Time) time.Time {
+	if cutoff.Location() != time.UTC {
+		return dateutil.RecordedDay(txnDate, cutoff)
+	}
+	return dateutil.CalendarDayUTC(txnDate)
 }

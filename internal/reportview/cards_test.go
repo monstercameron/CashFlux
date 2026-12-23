@@ -8,6 +8,7 @@ import (
 	"slices"
 	"testing"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -92,5 +93,79 @@ func TestCardsOwedRefusesWhatItCannotAdd(t *testing.T) {
 	other := []domain.Transaction{{AccountID: "b", Date: day(time.June, 2), Amount: money.New(-1, "EUR")}}
 	if got := BuildSeries([]domain.Account{wrong}, other, nil, scope.ReportScope{}, bounds, rates); got.CardsError == nil || got.CardsOwed != nil {
 		t.Errorf("entry in another currency: %v, %v", got.CardsOwed, got.CardsError)
+	}
+}
+
+func TestCardsOwedUsesTheCalendarDay(t *testing.T) {
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nz, err := time.LoadLocation("Pacific/Auckland")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rates := currency.Rates{Base: "USD"}
+	card := []domain.Account{creditCard("visa", "USD", 0, 100000)}
+
+	// West of UTC: a late-evening charge on June 30 belongs to June even though it is July 1 in UTC.
+	// East of UTC: an early-morning charge on July 1 belongs to July even though it is June 30 in UTC.
+	utcBounds := []time.Time{day(time.June, 1), day(time.July, 1), day(time.August, 1)}
+	txnsLocal := []domain.Transaction{
+		{AccountID: "visa", Date: day(time.June, 30), Amount: money.New(-1000, "USD")},
+		{AccountID: "visa", Date: time.Date(2026, time.June, 30, 22, 0, 0, 0, ny), Amount: money.New(-2000, "USD")},
+		{AccountID: "visa", Date: time.Date(2026, time.July, 1, 1, 0, 0, 0, nz), Amount: money.New(-4000, "USD")},
+		{AccountID: "visa", Date: day(time.July, 1), Amount: money.New(-8000, "USD")},
+	}
+	got := BuildSeries(card, txnsLocal, nil, scope.ReportScope{}, utcBounds, rates)
+	if got.CardsError != nil || !slices.Equal(got.CardsOwed, []int64{3000, 15000}) {
+		t.Fatalf("local zones with UTC bounds: owed = %v, %v, want [3000 15000]", got.CardsOwed, got.CardsError)
+	}
+
+	// Stored in UTC with local bounds: west-of-UTC evening stays in June; stored 00:00 UTC day stays on its day.
+	nyBounds := []time.Time{
+		time.Date(2026, time.June, 1, 0, 0, 0, 0, ny),
+		time.Date(2026, time.July, 1, 0, 0, 0, 0, ny),
+		time.Date(2026, time.August, 1, 0, 0, 0, 0, ny),
+	}
+	nyTxns := []domain.Transaction{
+		{AccountID: "visa", Date: day(time.June, 30), Amount: money.New(-1000, "USD")},
+		{AccountID: "visa", Date: time.Date(2026, time.June, 30, 22, 0, 0, 0, ny).UTC(), Amount: money.New(-2000, "USD")},
+		{AccountID: "visa", Date: day(time.July, 1), Amount: money.New(-4000, "USD")},
+	}
+	got = BuildSeries(card, nyTxns, nil, scope.ReportScope{}, nyBounds, rates)
+	if got.CardsError != nil || !slices.Equal(got.CardsOwed, []int64{3000, 7000}) {
+		t.Fatalf("NY bounds with UTC-stored moment: owed = %v, %v, want [3000 7000]", got.CardsOwed, got.CardsError)
+	}
+
+	// East of UTC with local bounds: July 1 01:00 Auckland stored as June 30 13:00 UTC stays in July.
+	nzBounds := []time.Time{
+		time.Date(2026, time.June, 1, 0, 0, 0, 0, nz),
+		time.Date(2026, time.July, 1, 0, 0, 0, 0, nz),
+		time.Date(2026, time.August, 1, 0, 0, 0, 0, nz),
+	}
+	nzTxns := []domain.Transaction{
+		{AccountID: "visa", Date: day(time.June, 30), Amount: money.New(-1000, "USD")},
+		{AccountID: "visa", Date: time.Date(2026, time.July, 1, 1, 0, 0, 0, nz).UTC(), Amount: money.New(-2000, "USD")},
+		{AccountID: "visa", Date: day(time.July, 1), Amount: money.New(-4000, "USD")},
+	}
+	got = BuildSeries(card, nzTxns, nil, scope.ReportScope{}, nzBounds, rates)
+	if got.CardsError != nil || !slices.Equal(got.CardsOwed, []int64{1000, 7000}) {
+		t.Fatalf("Auckland bounds with UTC-stored moment: owed = %v, %v, want [1000 7000]", got.CardsOwed, got.CardsError)
+	}
+
+	// Across a clock change (fall back on Nov 1 in New York): Oct 31 23:30 EDT is October, Nov 1 00:30 EDT is November.
+	dstBounds := []time.Time{
+		time.Date(2026, time.October, 1, 0, 0, 0, 0, ny),
+		time.Date(2026, time.November, 1, 0, 0, 0, 0, ny),
+		time.Date(2026, time.December, 1, 0, 0, 0, 0, ny),
+	}
+	dstTxns := []domain.Transaction{
+		{AccountID: "visa", Date: time.Date(2026, time.October, 31, 23, 30, 0, 0, ny).UTC(), Amount: money.New(-1000, "USD")},
+		{AccountID: "visa", Date: time.Date(2026, time.November, 1, 0, 30, 0, 0, ny).UTC(), Amount: money.New(-2000, "USD")},
+	}
+	got = BuildSeries(card, dstTxns, nil, scope.ReportScope{}, dstBounds, rates)
+	if got.CardsError != nil || !slices.Equal(got.CardsOwed, []int64{1000, 3000}) {
+		t.Fatalf("clock change: owed = %v, %v, want [1000 3000]", got.CardsOwed, got.CardsError)
 	}
 }
