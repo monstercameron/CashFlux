@@ -74,6 +74,7 @@ var shared = []string{
 	"/icon-512.png",
 	"/icon-maskable-192.png",
 	"/icon-maskable-512.png",
+	"/signed-in.html", // where the window of Google or GitHub ends, internal/serverlink/window_js.go
 }
 
 // links are the lines that only a release has: a preview has none of these files.

@@ -85,6 +85,11 @@ func TestEveryFileOfTheListIsThere(t *testing.T) {
 			t.Errorf("the font %s is not in the list", name)
 		}
 	}
+	// Nothing here links to it: the server sends the window of a sign-in there. Without it in the list the
+	// worker would open the app in that window.
+	if !slices.Contains(paths, "/signed-in.html") {
+		t.Error("the page where a sign-in ends is not in the list")
+	}
 	if info, err := buildinfo.ParseBuildJSON(read(t, out, "build.json")); err != nil || info.BuildID != "test-1" || info.Schema != 3 {
 		t.Errorf("build.json says %+v, %v", info, err)
 	}
