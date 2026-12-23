@@ -156,6 +156,9 @@ func TestABankFileWithTwoAccounts(t *testing.T) {
 	if first.AccountID != "joint" || !question(t, second, QuestionAccount).Open || first.Check.End.Amount != -5_00 || !first.To.Equal(on(time.June, 30)) {
 		t.Fatalf("got %+v, %+v", first, second.Questions)
 	}
+	if rows := h.page(View{}).Open; len(rows) != 2 || first.Part != "4321" || second.Part != "999" || rows[0].Part == rows[1].Part {
+		t.Errorf("the rows do not say which account of the bank they are for: %+v", rows)
+	}
 	h.ok(h.s.Answer(t.Context(), "bank-2", QuestionAccount, "savings"))
 	h.add("bank")
 	h.add("bank-2")

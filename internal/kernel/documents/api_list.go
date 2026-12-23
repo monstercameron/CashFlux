@@ -117,7 +117,10 @@ type Row struct {
 	File string
 	// Account is empty while it is not known.
 	Account string
-	Kind    Kind
+	// Part is what the file calls the account: a name, or at most the last four digits of its number. It
+	// is empty when the file says nothing.
+	Part string
+	Kind Kind
 	// Shop and Total are for a receipt, and for any import that brought in one payment. Total is what
 	// it came to: above zero for money spent, below for money that came in. Nil when it is not known.
 	Shop  string

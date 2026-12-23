@@ -414,6 +414,9 @@ IDstring
 Filestring
 // Account is empty while it is not known.
 Accountstring
+// Part is what the file calls the account: a name, or at most the last four digits of its number. It
+// is empty when the file says nothing.
+Partstring
 KindKind
 // Shop and Total are for a receipt, and for any import that brought in one payment. Total is what
 // it came to: above zero for money spent, below for money that came in. Nil when it is not known.

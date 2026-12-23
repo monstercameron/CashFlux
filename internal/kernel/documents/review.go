@@ -165,7 +165,7 @@ func (in *imported) row(account domain.Account) Row {
 
 func (h head) row(account string) Row {
 	out := Row{
-		ID: h.ID, File: h.File, Account: account, Kind: h.Kind, From: h.From, To: h.To, At: h.Begun, Counts: h.Counts,
+		ID: h.ID, File: h.File, Account: account, Part: h.Part, Kind: h.Kind, From: h.From, To: h.To, At: h.Begun, Counts: h.Counts,
 		Unread: h.Unread, Waits: h.live() && h.Waiting > 0, TakenBack: !h.Taken.IsZero(),
 	}
 	if h.finished() {
