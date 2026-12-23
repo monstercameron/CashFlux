@@ -62,12 +62,15 @@ type Place struct {
 	disk Disk
 	// unlock undoes the passcode encryption of early versions. See saved.Snapshot.Open.
 	unlock func(raw string) (string, error)
+	key    Key
 
 	mu   sync.Mutex
 	open bool
 	seen Seen
 	// others are the values besides the household as this window has read or written them last.
 	others map[string]string
+	// pending says that a change of the passcode is not finished.
+	pending bool
 }
 
 var _ device.Drawer = (*Place)(nil)
@@ -78,14 +81,33 @@ func NewPlace(disk Disk, unlock func(raw string) (string, error)) *Place {
 	return &Place{disk: disk, unlock: unlock, others: make(map[string]string)}
 }
 
+// WithKey lets the passcode be changed with key, and changes be finished that the app was stopped in.
+// It returns p.
+func (p *Place) WithKey(key Key) *Place {
+	p.key = key
+	return p
+}
+
 // Open reads the household. This window may write nothing until it shows the household and calls Take.
-// What is damaged is repaired as far as possible, and a copy of the original is kept.
+// What is damaged is repaired as far as possible, and a copy of the original is kept. A change of the
+// passcode that has begun is finished first, with ErrPending if that does not work.
 func (p *Place) Open(ctx context.Context) (Seen, error) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.open = false
+	begun, err := p.disk.Read(ctx, []string{saved.LockChangeKey}, nil)
+	if err != nil {
+		return Seen{}, err
+	}
+	p.pending = begun.Values[saved.LockChangeKey] != "" || begun.Errors[saved.LockChangeKey] != nil
+	if err := p.settle(ctx); err != nil {
+		return Seen{}, err
+	}
+	if err := p.ready(ctx); err != nil {
+		return Seen{}, err
+	}
 	for range 3 {
 		seen, found, err := p.look(ctx)
 		if err != nil {
@@ -103,6 +125,20 @@ func (p *Place) Open(ctx context.Context) (Seen, error) {
 		return seen, nil
 	}
 	return Seen{}, fmt.Errorf("keep: open the household: %w", ErrChanged)
+}
+
+func (p *Place) ready(ctx context.Context) error {
+	if p.key == nil {
+		return nil
+	}
+	now, err := p.disk.Read(ctx, []string{saved.LockKey}, nil)
+	if err != nil {
+		return err
+	}
+	if err := now.Errors[saved.LockKey]; err != nil {
+		return fmt.Errorf("keep: read %s: %w", saved.LockKey, err)
+	}
+	return p.key.Ready(now.Values[saved.LockKey])
 }
 
 // StartOver puts dataset in place of a household that cannot be read, and lets this window write from

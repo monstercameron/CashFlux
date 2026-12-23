@@ -135,7 +135,7 @@ func unopened(err error) settings.Trouble {
 	for _, known := range []struct {
 		err     error
 		trouble settings.Trouble
-	}{{ErrNewer, settings.TroubleNewer}, {ErrServer, settings.TroubleServer}, {ErrOwner, settings.TroubleOwner}, {errUnusable, settings.TroubleUnusable}, {ErrLocked, settings.TroubleLocked}, {ErrPasscode, settings.TroublePasscode}, {ErrDamaged, settings.TroubleDamaged}} {
+	}{{ErrNewer, settings.TroubleNewer}, {ErrServer, settings.TroubleServer}, {ErrOwner, settings.TroubleOwner}, {errUnusable, settings.TroubleUnusable}, {ErrPending, settings.TroublePending}, {ErrLocked, settings.TroubleLocked}, {ErrPasscode, settings.TroublePasscode}, {ErrDamaged, settings.TroubleDamaged}} {
 		if errors.Is(err, known.err) {
 			return known.trouble
 		}
@@ -247,6 +247,27 @@ func (k *Keeper) plan(wait time.Duration) {
 func (k *Keeper) Save(ctx context.Context) error {
 	k.turn.Lock()
 	defer k.turn.Unlock()
+	return k.save(ctx)
+}
+
+// Alone saves and then runs do, during which this window neither saves nor follows another one. What
+// changes meanwhile is saved afterwards. It is for Place.ChangeLock, and fails with ErrUnsaved when this
+// window may not save.
+func (k *Keeper) Alone(ctx context.Context, do func() error) error {
+	k.turn.Lock()
+	defer k.turn.Unlock()
+	if err := k.save(ctx); err != nil {
+		return err
+	}
+	err := do()
+	if errors.Is(err, ErrPending) {
+		k.set(func() { k.failed(settings.TroublePending) })
+	}
+	return err
+}
+
+// save is Save with turn held.
+func (k *Keeper) save(ctx context.Context) error {
 	k.mu.Lock()
 	state, through := k.status.State, k.changes
 	if k.stop != nil {
@@ -257,7 +278,10 @@ func (k *Keeper) Save(ctx context.Context) error {
 	if state == settings.SavingStopped || state == settings.SavingUnopened {
 		return ErrUnsaved
 	}
-	_, err := k.home.Save(ctx)
+	err := k.place.Settle(ctx)
+	if err == nil {
+		_, err = k.home.Save(ctx)
+	}
 	if err != nil && problem(err) == device.ProblemElsewhere {
 		if other, err := k.follow(ctx); other || err != nil {
 			return err
@@ -265,6 +289,10 @@ func (k *Keeper) Save(ctx context.Context) error {
 		// Nothing else is there after all. The next save shows whether that is so.
 	}
 	k.set(func() {
+		if errors.Is(err, ErrNewer) || errors.Is(err, ErrServer) {
+			k.halt(unopened(err)) // a change of the passcode that this version must not finish
+			return
+		}
 		if err != nil {
 			k.failed(trouble(err))
 			return
@@ -296,7 +324,10 @@ func trouble(err error) settings.Trouble {
 	case device.ProblemRefused:
 		return settings.TroubleRefused
 	}
-	if errors.Is(err, ErrLocked) {
+	switch {
+	case errors.Is(err, ErrPending):
+		return settings.TroublePending
+	case errors.Is(err, ErrLocked):
 		return settings.TroubleLocked
 	}
 	return settings.TroubleOther

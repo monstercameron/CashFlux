@@ -96,6 +96,12 @@ func Dataset(raw []byte) ([]byte, bool, error) {
 	return header.Dataset, true, nil
 }
 
+// Newer reports whether a newer version wrote a household, as an export or with the checkpoint around it.
+func Newer(raw string) bool {
+	data, _, err := Dataset([]byte(raw))
+	return errors.Is(err, store.ErrNewer) || err == nil && store.Newer(data)
+}
+
 // Hash is the fingerprint by which a journal names its checkpoint and its workspace.
 func Hash(raw string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(raw))) }
 

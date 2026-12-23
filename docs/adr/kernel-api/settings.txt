@@ -152,6 +152,7 @@ const TroubleNoRoom
 const TroubleOther
 const TroubleOwner
 const TroublePasscode
+const TroublePending
 const TroubleRefused
 const TroubleServer
 const TroubleUnread

@@ -217,3 +217,17 @@ func (c *LockChange) Finish(raw string) (values, expected map[string]string) {
 	c.Values[LockChangeKey], c.Expected[LockChangeKey] = "", raw
 	return c.Values, c.Expected
 }
+
+// FinishAround is Finish without the household, for when that has been saved again since the LockChange was
+// prepared: the passcode does not close it, so it can stay as it is. It returns false when the household is
+// one that the passcode does close, as early versions did.
+func (c *LockChange) FinishAround(raw string) (values, expected map[string]string, ok bool) {
+	if cryptobox.IsEnvelope([]byte(c.Expected[DatasetKey])) {
+		return nil, nil, false
+	}
+	values, expected = map[string]string{LockChangeKey: ""}, map[string]string{LockChangeKey: raw}
+	for _, name := range LockNames() {
+		values[name], expected[name] = c.Values[name], c.Expected[name]
+	}
+	return values, expected, true
+}

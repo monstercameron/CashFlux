@@ -97,6 +97,8 @@ func failure(trouble settings.Trouble) string {
 		return "web.saving.failing.locked"
 	case settings.TroubleUnread:
 		return "web.saving.failing.unread"
+	case settings.TroublePending:
+		return "web.saving.failing.pending"
 	}
 	return "web.saving.failing.unsaved"
 }
@@ -193,6 +195,8 @@ func (s *saving) unopened(ctx context.Context, trouble settings.Trouble) h.Node 
 		actions = append(actions, s.action("file", "web.saving.newer.file", kit.Secondary, s.rescue))
 	case settings.TroubleLocked, settings.TroublePasscode:
 		why = "web.saving.unopened.locked"
+	case settings.TroublePending:
+		why = "web.saving.unopened.pending"
 	}
 	return h.Fragment(
 		design.Notice(ctx, widgets.AlertOpts{

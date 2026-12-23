@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/applock"
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
 	"github.com/monstercameron/CashFlux/internal/saved"
+	"github.com/monstercameron/CashFlux/internal/store"
 )
 
 const (
@@ -320,5 +322,37 @@ func TestAPasscodeChangeKeepsTheAddressOfTheAIKey(t *testing.T) {
 				t.Errorf("the key now belongs to %q", address)
 			}
 		})
+	}
+}
+
+// Another window has saved the household since. That stays, and everything else gets the new passcode.
+func TestAChangeIsFinishedAroundANewerHousehold(t *testing.T) {
+	c := change(t, newCode, locked(t), false)
+	raw := stored(t, c)
+	values, expected, ok := c.FinishAround(raw)
+	if !ok || len(values) != 7 || len(expected) != 7 || expected[saved.LockChangeKey] != raw || values[saved.SignInsKey] != c.Values[saved.SignInsKey] {
+		t.Errorf("%v against %v, %v", values, expected, ok)
+	}
+	for _, name := range []string{saved.DatasetKey, saved.HeadKey, saved.GenerationKey} {
+		if _, there := values[name]; there {
+			t.Errorf("it replaces %s", name)
+		}
+	}
+	now := locked(t)
+	now[saved.DatasetKey] = closedText(oldCode, "household")
+	if _, _, ok := change(t, newCode, now, false).FinishAround(raw); ok {
+		t.Error("a household closed with the old passcode is left behind")
+	}
+}
+
+func TestNewer(t *testing.T) {
+	this, later := `{"schemaVersion":`+strconv.Itoa(store.SchemaVersion)+`}`, `{"schemaVersion":`+strconv.Itoa(store.SchemaVersion+1)+`}`
+	for raw, want := range map[string]bool{
+		this: false, later: true, saved.Checkpoint([]byte(this), "g"): false, saved.Checkpoint([]byte(later), "g"): true,
+		`{"schemaVersion":9,"cashfluxRecordCheckpoint":1,"dataset":` + this + `}`: true, "": false, "damaged": false,
+	} {
+		if got := saved.Newer(raw); got != want {
+			t.Errorf("Newer(%s) = %v", raw, got)
+		}
 	}
 }

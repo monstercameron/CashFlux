@@ -110,7 +110,7 @@ func Export(ds Dataset) ([]byte, error) {
 func Import(data []byte) (Dataset, error) {
 	var ds Dataset
 	if err := json.Unmarshal(data, &ds); err != nil {
-		if newer(data) {
+		if Newer(data) {
 			err = errors.Join(ErrNewer, err)
 		}
 		return Dataset{}, fmt.Errorf("store: import: %w", err)

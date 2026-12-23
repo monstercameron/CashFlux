@@ -58,6 +58,8 @@ const (
 	TroubleUnread Trouble = "unread"
 	// TroubleDamaged means that neither the household nor its backup can be read.
 	TroubleDamaged Trouble = "damaged"
+	// TroublePending means that a change of the passcode has begun and is not finished.
+	TroublePending Trouble = "pending"
 	// TroubleNewer means that a newer CashFlux saved the household. This one must not write it, and
 	// reloading the page brings the newer one. It is there with SavingUnopened and SavingStopped.
 	TroubleNewer Trouble = "newer"
