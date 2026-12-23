@@ -305,6 +305,19 @@ test("a store that the browser threw away", async (w) => {
   await shows(page, one);
 });
 
+test("only the store of the version is gone, and the next version takes its place", async (w) => {
+  const page = await installed(w, one);
+  await page.reload();
+  await page.evaluate((build) => caches.delete("cashflux-web-" + build), one.build);
+  await updated(w, page, two);
+  await waiting(page);
+  await page.close();
+  // Nothing is chosen any more, so the new one chooses itself once it runs.
+  let last;
+  for (let i = 0; i < 40 && last !== two.name; i++) { await new Promise((done) => setTimeout(done, 100)); const next = await w.open(); await settled(next, two).catch(() => {}); last = await runs(next).catch(() => ""); await next.close(); }
+  await startsAlone(w, two);
+});
+
 test("a page whose program is gone loads itself again", async (w) => {
   // The first page comes from the version before, and the server has moved on when it asks for more.
   w.site.served = two;
