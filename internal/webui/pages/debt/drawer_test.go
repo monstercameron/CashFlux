@@ -51,6 +51,8 @@ func TestViewsOfOtherPages(t *testing.T) {
 	}
 	s := b.app.Open(t, "/debt", "/debt?view=loans&open=nobody", page.With(b, page.Views{Loans: view("the loans"), Cards: view("the cards")}), page.Copy)
 	says(t, s, "the loans", "Plan", "Loans", "Cards")
+	s.Press("tab", "Cards")
+	says(t, s, "the cards")
 }
 
 func usd(minor int64) money.Money { return money.New(minor, "USD") }

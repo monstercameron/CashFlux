@@ -30,14 +30,32 @@ func (v *view) opening(ctx context.Context, page loans.Page) *design.Opening {
 	if page.Loan != nil && (page.Answer.Case == loans.NeedsRate || page.Answer.Case == loans.NeedsPayment) {
 		o.Links = append(o.Links, widgets.Action{ID: "add", Label: kit.Msg("web.loans.add"), Href: editLoan(page.Loan.AccountID)})
 	}
+	// The list tells of balances on the rows of their loans, and of several terms in one sentence, so that
+	// the page begins with its picture and not with warnings.
+	left := concerned(page, loans.LeftAtTerm)
 	for _, concern := range page.Concerns {
-		// In the list a balance that is not right is said on the row of its loan.
-		if page.Loan == nil && (concern.Kind == loans.WrongBalance || concern.Kind == loans.OldBalance) {
-			continue
+		several := concern.Kind == loans.LeftAtTerm && len(left) > 1
+		switch {
+		case page.Loan == nil && (concern.Kind == loans.WrongBalance || concern.Kind == loans.OldBalance):
+		case page.Loan == nil && several && concern.AccountID == left[0].AccountID:
+			o.Attention = append(o.Attention, design.Attention{ID: string(concern.Kind), Tone: design.Watch, Text: design.SayCount("web.loans.need.left.many", len(left))})
+		case page.Loan == nil && several:
+		default:
+			o.Attention = append(o.Attention, attention(ctx, concern, page))
 		}
-		o.Attention = append(o.Attention, attention(ctx, concern, page))
 	}
 	return o
+}
+
+// concerned are the concerns of one kind.
+func concerned(page loans.Page, kind loans.ConcernKind) []loans.Concern {
+	var out []loans.Concern
+	for _, c := range page.Concerns {
+		if c.Kind == kind {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // answer is about one loan or about all of them; the kernel says which.

@@ -50,6 +50,7 @@ var Copy = i18n.Catalog{
 		"web.loans.row.favor":        "{amount} in your favor",
 		"web.loans.row.old":          "Last confirmed {day}",
 		"web.loans.row.unconfirmed":  "Never confirmed",
+		"web.loans.row.left":         "Its term ends in {month}, with about {amount} still to pay",
 		"web.loans.row.wrong":        "You owe about {amount} more than this",
 		"web.loans.row.leftOut":      "Not in your totals",
 		"web.loans.done":             "Paid off",
@@ -64,6 +65,7 @@ var Copy = i18n.Catalog{
 		"web.loans.more.pay":           "You pay {new} a month instead of {old}.",
 		"web.loans.more.slider":        "On top of {payment}",
 		"web.loans.more.extra":         "+ {extra}",
+		"web.loans.more.such":          "Such as 75",
 		"web.loans.more.other":         "Another amount ({currency})",
 		"web.loans.more.do":            "Pay extra",
 		"web.loans.more.weeks":         "Paying half, {half}, every two weeks ends it {span} sooner and saves {saved}. That is {more} more a year. Ask your lender first.",
@@ -145,6 +147,10 @@ var Copy = i18n.Catalog{
 		"web.loans.empty.everyone":     "Show everyone",
 	},
 	Plurals: map[string]i18n.PluralForms{
+		"web.loans.need.left.many": {
+			One:   "The term of {count} loan ends before it is paid off. Ask your lender what happens then.",
+			Other: "The terms of {count} loans end before they are paid off. Ask your lenders what happens then.",
+		},
 		"web.loans.ways.more": {One: "{count} more is in the list below.", Other: "{count} more are in the list below."},
 		"web.loans.ways.open": {
 			One:   "{count} loan is not drawn here, because its end cannot be worked out yet.",

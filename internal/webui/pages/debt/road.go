@@ -4,6 +4,7 @@ package debt
 
 import (
 	"context"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -15,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/debt"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -88,46 +90,65 @@ func (p *plan) trying(ctx context.Context, page rx.Getter[debt.Page], now rx.Get
 	return h.Key(func(t *rx.Track) int { return len(now(t).Stops) }, func(ctx context.Context, stops int) h.Node {
 		return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 			func(ctx context.Context) h.Node {
-				return design.WhatIf(ctx, design.WhatIfOpts{
-					ID: "extra", Value: place, Stops: stops,
-					Label: kit.Fn(func(t *rx.Track) string {
-						return i18n.T(ctx, "web.debt.more.slider", i18n.Str("minimums", design.AmountText(now(t).Minimums)))
-					}),
-					Format: func(at int) string { return design.FullAmount(stopAt(now(rx.Untracked()), at).Extra) },
-					Says:   func(t *rx.Track) []design.Sentence { return []design.Sentence{outcome(ctx, shown(t))} },
-					Settled: func(at int) {
-						if offered := now(rx.Untracked()).Stops; at >= 0 && at < len(offered) {
-							p.try(extraKey, decimal(offered[at].Extra))
-						}
-					},
+				return design.Tries(ctx, func(context.Context) h.Node { return p.other(now) }, func(ctx context.Context) h.Node {
+					return design.WhatIf(ctx, design.WhatIfOpts{
+						ID: "extra", Value: place, Stops: stops,
+						Label: kit.Fn(func(t *rx.Track) string {
+							return i18n.T(ctx, "web.debt.more.slider", i18n.Str("minimums", design.AmountText(now(t).Minimums)))
+						}),
+						Format: func(at int) string { return design.FullAmount(stopAt(now(rx.Untracked()), at).Extra) },
+						Says:   func(t *rx.Track) []design.Sentence { return []design.Sentence{outcome(ctx, shown(t))} },
+						Settled: func(at int) {
+							if offered := now(rx.Untracked()).Stops; at >= 0 && at < len(offered) {
+								p.try(extraKey, decimal(offered[at].Extra))
+							}
+						},
+					})
 				})
 			},
-			func(ctx context.Context) h.Node {
-				return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, AlignItems: widgets.AlignItemsEnd, Items: []func(context.Context) h.Node{
-					func(context.Context) h.Node { return p.other(now) },
-					func(context.Context) h.Node { return p.keep(page) },
-				}})
-			},
+			func(context.Context) h.Node { return p.keep(page) },
 		}})
 	})
 }
 
-// other takes any amount. One below zero is put back to the amount before it.
+// other takes any amount, and is empty while there is nothing extra. One below zero is put back to the
+// amount before it.
 func (p *plan) other(now rx.Getter[debt.Plan]) h.Node {
 	return h.Key(func(t *rx.Track) string { return now(t).Minimums.Currency }, func(ctx context.Context, code string) h.Node {
-		minor := rx.New(int64(0))
-		rx.WatchSync(ctx, func(t *rx.Track) { minor.Set(now(t).Chosen.Extra.Amount) })
+		// asked is the amount the field asked for last. When that comes back, the field stays as it is,
+		// because somebody may be typing on.
+		minor, draft, asked := rx.New(int64(0)), rx.New(""), money.Zero(code)
+		show := func(extra money.Money) {
+			minor.Set(extra.Amount)
+			if asked = extra; extra.IsZero() {
+				draft.Set("")
+			} else {
+				draft.Set(decimal(extra))
+			}
+		}
+		ask := func(extra money.Money) {
+			asked = extra
+			p.try(extraKey, decimal(extra))
+		}
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			if extra := now(t).Chosen.Extra; extra != asked {
+				show(extra)
+			}
+		})
 		return kit.CurrencyField(ctx, kit.CurrencyFieldOpts{
-			Common: kit.Common{ID: "amount"}, Label: kit.Msg("web.debt.more.other", i18n.Str("currency", currency.Symbol(code))), Value: minor,
-			Currency: code, Scale: uint8(currency.Decimals(code)),
+			Common: kit.Common{ID: "amount", Attrs: []h.Item{kit.Msg("web.debt.more.such").Attr(ctx, "placeholder")}},
+			Label:  kit.Msg("web.debt.more.other", i18n.Str("currency", currency.Symbol(code))), Value: minor, Draft: draft, Currency: code, Scale: uint8(currency.Decimals(code)),
+			OnInput: func(text string) {
+				if strings.TrimSpace(text) == "" {
+					ask(money.Zero(code))
+				}
+			},
 			OnChange: func(typed int64) {
-				extra := now(rx.Untracked()).Chosen.Extra
-				before := extra.Amount
-				if extra.Amount = typed; extra.IsNegative() {
-					minor.Set(before)
+				if typed < 0 {
+					show(now(rx.Untracked()).Chosen.Extra)
 					return
 				}
-				p.try(extraKey, decimal(extra))
+				ask(money.New(typed, code))
 			},
 		})
 	})

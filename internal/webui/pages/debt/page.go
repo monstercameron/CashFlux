@@ -25,7 +25,7 @@ import (
 // The views, as the address names them. The plan has no name.
 const (
 	viewKey   = "view"
-	planView  = ""
+	planView  = "plan"
 	loansView = "loans"
 	cardsView = "credit"
 )
@@ -123,8 +123,8 @@ func (d *debts) body(ctx context.Context) h.Node {
 		return design.Load(ctx, design.LoadOpts[debt.Frame]{
 			Data: d.frame, Lines: 8, EmptyView: empty,
 			Empty: func(f debt.Frame) bool { return !f.HasDebts },
-			View: func(ctx context.Context, frame rx.Getter[debt.Frame]) h.Node {
-				return stack(ctx, func(context.Context) h.Node { return d.tabs(frame) }, func(context.Context) h.Node { return h.Key(d.view, d.shown) })
+			View: func(_ context.Context, frame rx.Getter[debt.Frame]) h.Node {
+				return d.tabs(frame)
 			},
 		})
 	})
@@ -144,26 +144,30 @@ func (d *debts) shown(ctx context.Context, view string) h.Node {
 // address asks for.
 type offered struct{ loans, cards bool }
 
-// tabs is the switch. A view starts afresh: only its name stays in the address.
+// tabs are the views, each with content of its own. A view starts afresh: only its name stays in the
+// address.
 func (d *debts) tabs(frame rx.Getter[debt.Frame]) h.Node {
 	return h.Key(func(t *rx.Track) offered {
 		f, at := frame(t), d.view(t)
 		return offered{loans: d.views.Loans != nil && f.HasLoans || at == loansView, cards: d.views.Cards != nil && f.HasCards || at == cardsView}
 	}, func(ctx context.Context, has offered) h.Node {
-		options := []kit.Option{{Value: planView, Label: kit.Msg("web.debt.view.plan")}}
+		tab := func(id, label string) widgets.Tab {
+			return widgets.Tab{ID: id, Label: kit.Msg(label), Body: func(ctx context.Context) h.Node { return d.shown(ctx, id) }}
+		}
+		tabs := []widgets.Tab{tab(planView, "web.debt.view.plan")}
 		if has.loans {
-			options = append(options, kit.Option{Value: loansView, Label: kit.Msg("web.debt.view.loans")})
+			tabs = append(tabs, tab(loansView, "web.debt.view.loans"))
 		}
 		if has.cards {
-			options = append(options, kit.Option{Value: cardsView, Label: kit.Msg("web.debt.view.cards")})
+			tabs = append(tabs, tab(cardsView, "web.debt.view.cards"))
 		}
-		if len(options) == 1 {
-			return h.Fragment()
+		if len(tabs) == 1 {
+			return d.plan(ctx)
 		}
 		at := rx.New("")
 		rx.WatchSync(ctx, func(t *rx.Track) { at.Set(d.view(t)) })
-		return kit.Segmented(ctx, kit.SegmentedOpts{
-			Common: kit.Common{ID: "view"}, Label: kit.Msg("web.debt.views"), Options: options, Value: at,
+		return design.Tabs(ctx, widgets.TabsOpts{
+			Common: kit.Common{ID: "view"}, Label: kit.Msg("web.debt.views"), Tabs: tabs, Value: at, PanelInset: widgets.TabPanelInsetNone,
 			OnChange: func(view string) {
 				to := d.rc.Location(rx.Untracked()).Path
 				if view != planView {

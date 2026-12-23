@@ -85,20 +85,31 @@ func row(ctx context.Context, loan loans.Row, page loans.Page) design.Row {
 	case loans.NeedsRate, loans.NeedsPayment, loans.Unknown:
 		fact(design.Watch, string(loan.State))
 	}
+	about := func(kind loans.ConcernKind) *loans.Concern {
+		for _, c := range concerned(page, kind) {
+			if c.AccountID == loan.AccountID {
+				return &c
+			}
+		}
+		return nil
+	}
+	// When it is the only one, the attention above the list says it already.
+	if left := about(loans.LeftAtTerm); left != nil && len(concerned(page, loans.LeftAtTerm)) > 1 {
+		fact(design.Watch, "left", i18n.Str("month", design.Month(left.Day)), i18n.Str("amount", design.Whole(left.Amount)))
+	}
+	// A new balance settles both, so that one of them is enough.
+	wrong := about(loans.WrongBalance)
 	switch {
+	case wrong != nil:
+		fact(design.Watch, "wrong", i18n.Str("amount", design.Whole(wrong.Amount)))
+		if page.CanEdit {
+			out.Actions = []widgets.Action{{ID: "balance", Label: kit.Msg("web.loans.act.balance"), Variant: kit.Ghost, Href: confirmBalance(loan.AccountID)}}
+		}
 	case !loan.Old:
 	case loan.Checked.IsZero():
 		fact(design.Watch, "unconfirmed")
 	default:
 		fact(design.Watch, "old", i18n.Str("day", design.Day(ctx, loan.Checked, page.Today)))
-	}
-	for _, concern := range page.Concerns {
-		if concern.Kind == loans.WrongBalance && concern.AccountID == loan.AccountID {
-			fact(design.Watch, "wrong", i18n.Str("amount", design.Whole(concern.Amount)))
-			if page.CanEdit {
-				out.Actions = []widgets.Action{{ID: "balance", Label: kit.Msg("web.loans.act.balance"), Variant: kit.Ghost, Href: confirmBalance(loan.AccountID)}}
-			}
-		}
 	}
 	if loan.LeftOut {
 		fact(design.Plain, "leftOut")

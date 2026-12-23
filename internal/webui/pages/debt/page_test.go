@@ -94,7 +94,7 @@ func TestABalanceThatIsTooLow(t *testing.T) {
 	}
 	s := b.open(t, "/debt")
 	says(t, s, "You owe about $166 more than this")
-	if href, _ := s.Find("link", "Enter balance").Attr("href"); href != "/accounts?confirm=car" {
+	if href, _ := s.Find("link", "Update balance").Attr("href"); href != "/accounts?confirm=car" {
 		t.Errorf("the button goes to %q", href)
 	}
 }
@@ -197,10 +197,17 @@ func TestAnotherAmount(t *testing.T) {
 	says(t, s, triedResult)
 	fill(s, "Another amount ($)", "51.67")
 	says(t, s, "With $51.67 extra a month")
-	fill(s, "Another amount ($)", "-20")
+	field := s.Field("Another amount ($)")
+	field.Input("-20")
+	field.Change("-20")
 	s.WaitFor("the amount before it", func() bool { return strings.Contains(s.Field("Another amount ($)").Value(), "51.67") })
 	s.Press("button", "Back to your plan")
 	says(t, s, savedResult, "Pay in this order")
+	fill(s, "Another amount ($)", "75")
+	says(t, s, "With $75 extra a month")
+	s.Field("Another amount ($)").Input("")
+	says(t, s, "Without anything extra you are done in")
+	s.WaitFor("an empty field", func() bool { return s.Field("Another amount ($)").Value() == "" })
 }
 
 func TestSomebodyElseChangedIt(t *testing.T) {

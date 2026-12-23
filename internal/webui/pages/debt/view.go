@@ -52,18 +52,14 @@ func (p *plan) body(_ context.Context, page rx.Getter[debt.Page]) h.Node {
 		if has.road {
 			items = append(items, func(ctx context.Context) h.Node { return p.road(ctx, page) })
 		}
-		list := func(ctx context.Context) h.Node { return p.list(ctx, page) }
-		aside := func(ctx context.Context) h.Node {
-			if !has.orders {
-				return how(ctx)
-			}
-			return h.Fragment(p.order(ctx, page), how(ctx))
+		if has.list {
+			items = append(items, func(ctx context.Context) h.Node { return p.list(ctx, page) })
 		}
-		switch {
-		case has.road && has.list:
-			items = append(items, func(ctx context.Context) h.Node { return design.Beside(ctx, list, aside) })
-		case has.list:
-			items = append(items, list)
+		if has.orders {
+			items = append(items, func(ctx context.Context) h.Node { return p.order(ctx, page) })
+		}
+		if has.road {
+			items = append(items, how)
 		}
 		return stack(ctx, items...)
 	})

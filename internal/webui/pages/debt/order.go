@@ -30,7 +30,7 @@ func (p *plan) order(ctx context.Context, page rx.Getter[debt.Page]) h.Node {
 			by := rx.New("")
 			rx.WatchSync(ctx, func(t *rx.Track) { _, chosen := orders(t); by.Set(string(chosen)) })
 			return kit.RadioGroup(ctx, kit.RadioGroupOpts{
-				Common: kit.Common{ID: "order"}, Legend: kit.Msg("web.debt.order.legend"), Layout: kit.RadioCards, CardColumns: 1, Value: by,
+				Common: kit.Common{ID: "order"}, Legend: kit.Msg("web.debt.order.legend"), Layout: kit.RadioCards, CardColumns: 2, Value: by,
 				OptionsFn: func(t *rx.Track) []kit.Option {
 					results, _ := orders(t)
 					out := make([]kit.Option, len(results))

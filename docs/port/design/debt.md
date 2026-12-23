@@ -25,7 +25,7 @@ Without any debt there is no answer; the empty view speaks. "5 debts in your pla
 | Kind | Text | Action |
 | --- | --- | --- |
 | `Grows`, red: the minimum is not above the interest | Sapphire Card grows: its minimum is $60, and the interest is $60.39 a month. When it gets the money of others later on (`Row.More`), that follows: "Gets more from February 2031, when Car loan is gone." | Change minimum: `/accounts?edit=<id>` |
-| `WrongBalance`, on its row, amber | You owe about $165.51 more than this | Enter balance: `/accounts?confirm=<id>` |
+| `WrongBalance`, on its row, amber | You owe about $166 more than this | Update balance: `/accounts?confirm=<id>` |
 | `NoRate`, `NoMinimum`, `NoExchange`, on their rows | the reasons in section 4 | Add rate, Add minimum, Add exchange rate |
 
 ## 3. Wireframes
@@ -35,16 +35,21 @@ Without any debt there is no answer; the empty view speaks. "5 debts in your pla
 │ ( Plan | Loans | Cards )                                                                      │
 │ The 4 debts in your plan are paid off in April 2032.                                          │
 │ Keep paying $1,640 a month. When a debt is gone, its payment goes to the next one. …          │
-│ ┌ Priya's Car Loan is gone first, in February 2031 ───────────────────────────────────────┐   │
-│ │ Extra a month, on top of $1,640   ──●─────────  $200    With $200 extra a month you are │   │
-│ │ [ Another amount ]  [Keep this plan] Back to your plan  done in …: … sooner, with … less │   │
-│ │ ▓▓▓▓▓▓▓▓▒▒▒▒░░░    one band for each debt, the last to go at the bottom,                │   │
-│ │ ▓▓▓▓▓▓▓▓▓▓▓▒▒▒▒░░  each with its last day marked                                        │   │
-│ └─────────────────────────────────────────────────────────────────────────────────────────┘   │
-│ ┌ Pay in this order ───────────────────────────────┐ ┌ Where the extra goes ──────────────┐   │
-│ │ In your plan                          $77,437.35 │ │ (●) Highest rate first             │   │
-│ │ Rewards Credit Card                   $12,017.35 │ │ ( ) Smallest debt first            │   │
-│ └──────────────────────────────────────────────────┘ └────────────────────────────────────┘   │
+│ ┌ Marcus's Car Loan and Priya's Car Loan are gone first, in February 2031 ───────────────┐   │
+│ │ Another amount ($)      With $200 extra a month you are done in …: … sooner, with … less │   │
+│ │ [ Such as 75      ]     interest.                                                        │   │
+│ │ Extra a month, on top of $1,640   ──●──────────────────────────────────────────── $200   │   │
+│ │ [Keep this plan] Back to your plan                                                       │   │
+│ │ ▓▓▓▓▓▓▓▓▒▒▒▒░░░    one band for each debt, the last to go at the bottom                  │   │
+│ └──────────────────────────────────────────────────────────────────────────────────────────┘   │
+│ ┌ Pay in this order ───────────────────────────────────────────────────────────────────────┐   │
+│ │ In your plan                                                          $77,437.35         │   │
+│ │ Marcus's Car Loan                                                     $26,220.00         │   │
+│ │ You owe about $166 more than this   Pay $620 by Jan 15                    Update balance │   │
+│ └──────────────────────────────────────────────────────────────────────────────────────────┘   │
+│ ┌ Where the extra goes ────────────────────────────────────────────────────────────────────┐   │
+│ │ [ (●) Highest rate first ]                 [ ( ) Smallest debt first ]                   │   │
+│ └──────────────────────────────────────────────────────────────────────────────────────────┘   │
 ```
 
 ## 4. Parts
@@ -52,7 +57,7 @@ Without any debt there is no answer; the empty view speaks. "5 debts in your pla
 | The frame of Debt gives, in all three views | A view draws, in this order |
 | --- | --- |
 | `h1` "Debt" and the title of the tab, "More", the line for viewers | Its own answer, links and attention, with `design.OpeningPart`. The answer belongs to the view, because each has its own question. The frame leaves `PageOpts.Opening` out |
-| The switch, above the answer: `kit.Segmented`, "Plan", "Loans", "Cards". A tab is there when the household has such an account, or the address asks for it. No switch when neither is there | Panels with `HeadingLevel` 2. Its own loading, failed and empty states from its own `design.Read`; the frame knows nothing about them |
+| The views, above the answer: `design.Tabs`, "Plan", "Loans", "Cards", because each has content of its own. A tab is there when the household has such an account, or the address asks for it. No switch when neither is there | Panels with `HeadingLevel` 2. Its own loading, failed and empty states from its own `design.Read`; the frame knows nothing about them |
 | `design.MemberFilter` in `Scope`, in Loans and Cards only | It reads `member`, `account`, `extra` and its own `<verb>=<id>` from the address, and writes only those |
 | The drawer of one debt for `open=<account id>`, over any view | Links to it as `?open=<id>`, never draws it, never writes `open` or `view`. Its own drawer (`edit` in Loans) stays closed while `open` is there |
 | One primary button, "Pay", in the view Plan only | No primary button outside its drawers. Buttons are `kit.Outline` or `kit.Ghost` |

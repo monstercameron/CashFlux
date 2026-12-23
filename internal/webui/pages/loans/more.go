@@ -25,16 +25,13 @@ import (
 // sentences follow the thumb without asking anything.
 func (v *view) more(ctx context.Context, page rx.Getter[loans.Page], loan rx.Getter[loans.Loan], place *rx.Signal[float64], shown rx.Getter[loans.Stop]) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
-		func(ctx context.Context) h.Node { return v.slider(ctx, loan, place, shown) },
 		func(ctx context.Context) h.Node {
-			return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, AlignItems: widgets.AlignItemsEnd, Items: []func(context.Context) h.Node{
-				func(ctx context.Context) h.Node { return v.amount(ctx, loan) },
-				func(context.Context) h.Node {
-					return h.If(func(t *rx.Track) bool { return page(t).CanPay && loan(t).Chosen != nil }, func(ctx context.Context) h.Node {
-						return payExtra(ctx, loan)
-					})
-				},
-			}})
+			return design.Tries(ctx, func(ctx context.Context) h.Node { return v.amount(ctx, loan) }, func(ctx context.Context) h.Node { return v.slider(ctx, loan, place, shown) })
+		},
+		func(context.Context) h.Node {
+			return h.If(func(t *rx.Track) bool { return page(t).CanPay && loan(t).Chosen != nil }, func(ctx context.Context) h.Node {
+				return payExtra(ctx, loan)
+			})
 		},
 	}})
 }
@@ -113,27 +110,38 @@ func (v *view) slider(ctx context.Context, loan rx.Getter[loans.Loan], place *rx
 	})
 }
 
-// amount is a field for any other amount. It and the slider change the same word of the address.
+// amount is a field for any other amount, empty while there is nothing extra. It and the slider change the same word of the address.
 func (v *view) amount(ctx context.Context, loan rx.Getter[loans.Loan]) h.Node {
 	code := func(t *rx.Track) string { return stopAt(loan(t), 0).Extra.Currency }
 	return h.Key(code, func(ctx context.Context, code string) h.Node {
-		minor := rx.New(int64(0))
+		// asked is the amount the field asked for last. When that comes back, the field stays as it is,
+		// because somebody may be typing on.
+		minor, draft, asked := rx.New(int64(0)), rx.New(""), money.Zero(code)
+		ask := func(extra money.Money) {
+			asked = extra
+			v.try(addressAmount(extra))
+		}
 		rx.WatchSync(ctx, func(t *rx.Track) {
-			var extra money.Money
+			extra := money.Zero(code)
 			if chosen := loan(t).Chosen; chosen != nil {
 				extra = chosen.Extra
 			}
-			minor.Set(extra.Amount)
+			if extra != asked {
+				asked = extra
+				minor.Set(extra.Amount)
+				draft.Set(addressAmount(extra))
+			}
 		})
 		return kit.CurrencyField(ctx, kit.CurrencyFieldOpts{
-			Common: kit.Common{ID: "other"}, Label: kit.Msg("web.loans.more.other", i18n.Str("currency", currency.Symbol(code))),
-			Value: minor, Currency: code, Scale: uint8(currency.Decimals(code)), Evaluate: design.EvaluateAmount(code),
+			Common: kit.Common{ID: "other", Attrs: []h.Item{kit.Msg("web.loans.more.such").Attr(ctx, "placeholder")}},
+			Label:  kit.Msg("web.loans.more.other", i18n.Str("currency", currency.Symbol(code))),
+			Value:  minor, Draft: draft, Currency: code, Scale: uint8(currency.Decimals(code)), Evaluate: design.EvaluateAmount(code),
 			OnInput: func(text string) {
 				if strings.TrimSpace(text) == "" {
-					v.try("")
+					ask(money.Zero(code))
 				}
 			},
-			OnChange: func(minor int64) { v.try(addressAmount(money.New(minor, code))) },
+			OnChange: func(minor int64) { ask(money.New(minor, code)) },
 		})
 	})
 }
