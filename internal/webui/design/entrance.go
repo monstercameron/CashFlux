@@ -4,6 +4,7 @@ package design
 
 import (
 	"context"
+	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 
@@ -17,9 +18,24 @@ import (
 // leave out the fade, and not those of the package widgets. They go when that is repaired. Notice does
 // the same for a message.
 
-// Tabs is widgets.Tabs without its fade.
+// Tabs is widgets.Tabs without its fade. A tab that is chosen while the edge of the window cuts it off
+// comes into sight. theme.go does that for the one that is open from the start.
 func Tabs(ctx context.Context, o widgets.TabsOpts) h.Node {
 	atOnce(&o.Common)
+	tabs, chosen := make([]widgets.Tab, len(o.Tabs)), o.OnChange
+	places := make(map[string]*h.ElRef, len(o.Tabs))
+	for i, tab := range o.Tabs {
+		places[tab.ID] = &h.ElRef{}
+		tab.Attrs = append(slices.Clone(tab.Attrs), h.Ref(places[tab.ID]))
+		tabs[i] = tab
+	}
+	o.Tabs = tabs
+	o.OnChange = func(id string) {
+		places[id].ScrollIntoView(h.ScrollOpts{Block: "nearest", Inline: "nearest"})
+		if chosen != nil {
+			chosen(id)
+		}
+	}
 	return widgets.Tabs(ctx, o)
 }
 

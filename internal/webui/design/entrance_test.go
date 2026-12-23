@@ -57,3 +57,20 @@ func TestWhatIsOpenIsThereAtOnce(t *testing.T) {
 		})
 	}
 }
+
+// The rules for tabs on a phone hold on to what the widget draws, and a page still hears of a choice.
+func TestTabsSayWhatWasChosen(t *testing.T) {
+	var chosen []string
+	body := func(context.Context) h.Node { return h.P(h.T("What is inside")) }
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Tabs(ctx, widgets.TabsOpts{Label: kit.Lit("Views"), OnChange: func(id string) { chosen = append(chosen, id) },
+			Tabs: []widgets.Tab{{ID: "a", Label: kit.Lit("A"), Body: body}, {ID: "b", Label: kit.Lit("B"), Body: body}}})
+	})
+	const tabs = `[role="tablist"][data-variant="line"] > [role="tab"]`
+	s.WaitFor("two tabs", func() bool { return len(s.QueryAll(tabs)) == 2 })
+	s.QueryAll(tabs)[1].Click()
+	s.WaitFor("the second tab", func() bool { return len(s.QueryAll(tabs+`[aria-selected="true"]`)) == 1 && len(chosen) == 1 })
+	if chosen[0] != "b" {
+		t.Errorf("chose %v", chosen)
+	}
+}
