@@ -365,6 +365,8 @@ type settingsRightProps struct {
 	OnReloadModels   uic.Handler // UseEvent — refetch the model list
 	ModelsLoading    bool
 	ModelsErr        string
+	WsAllowed        bool
+	OnWsAllowed      func(bool)
 	WsKey            string
 	OnWsKey          func(string)
 	// AG18 — OpenAI-compatible base-URL override (Ollama/LM Studio/proxy).
@@ -878,8 +880,8 @@ func settingsAIPane(p settingsRightProps) uic.Node {
 		),
 	})
 
-	wsPill := ui.Pill(ui.PillProps{Label: uistate.T("ai1.webSearchOptional"), Tone: ui.PillNeutral})
-	if strings.TrimSpace(p.WsKey) != "" {
+	wsPill := ui.Pill(ui.PillProps{Label: uistate.T("ai1.webSearchOff"), Tone: ui.PillNeutral})
+	if p.WsAllowed {
 		wsPill = ui.Pill(ui.PillProps{Label: uistate.T("ai1.webSearchActive"), Tone: ui.PillPositive})
 	}
 	webSearchCard := ui.Card(ui.CardProps{
@@ -890,6 +892,10 @@ func settingsAIPane(p settingsRightProps) uic.Node {
 		),
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
 			P(css.Class(tw.FontMD, tw.TextDim), uistate.T("ai1.webSearchSub")),
+			Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
+				ui.ToggleRow(ui.ToggleRowProps{Label: uistate.T("ai1.webSearchEnable"), On: p.WsAllowed, OnChange: p.OnWsAllowed}),
+				P(css.Class(tw.FontXS, tw.TextDim), uistate.T("ai1.webSearchEnableNote")),
+			),
 			ui.TextInput(ui.TextFieldProps{Class: "set-input", Value: p.WsKey, OnInput: p.OnWsKey,
 				AriaLabel: uistate.T("settings.webSearchKeyPlaceholder"), Placeholder: uistate.T("settings.webSearchKeyPlaceholder"),
 				Extra: []any{Type("password")}}),

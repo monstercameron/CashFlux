@@ -83,6 +83,9 @@ var DetailToolNames = map[string]bool{
 	"list_goal_reservations": true,
 	"goal_funding_plan":      true,
 	"assess_financial_plan":  true,
+	// External web lookups are unavailable in Aggregates-only mode.
+	"web_search":    true,
+	"fetch_webpage": true,
 }
 
 // ToolAllowed reports whether a tool may be offered to the model at the given

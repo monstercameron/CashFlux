@@ -2803,8 +2803,8 @@ var english = Catalog{
 	"insights.citeSummary":             "How I got this — %d source(s)",
 	"insights.citeEmpty":               "This answer came from the conversation, not from a lookup.",
 	"settings.webSearchTitle":          "Web search (chat)",
-	"settings.webSearchKeyPlaceholder": "Web search API key (optional)",
-	"settings.webSearchHint":           "Optional. The chat's web search uses a free, keyless engine by default; add a key here for paid or higher-limit access. Sent only with search requests.",
+	"settings.webSearchKeyPlaceholder": "Webpage reader API key (optional)",
+	"settings.webSearchHint":           "Optional API key for the webpage reader (r.jina.ai) for higher limits. Sent only to r.jina.ai, never to DuckDuckGo.",
 	"insights.editPrompt":              "Edit prompt",
 	// C251: "conversations saved" cue and "Advanced" expander labels.
 	"insights.savedOnDevice":   "Conversations are saved on this device.",

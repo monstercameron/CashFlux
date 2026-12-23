@@ -738,8 +738,8 @@ func Insights() ui.Node {
 					out := "tool unavailable"
 					if aicontext.ToolAllowed(tc.Function.Name, currentTier) {
 						if tool, ok := byName[tc.Function.Name]; ok {
-							// Mutating tools pause for the user's approval in the thread.
-							if !tool.mutates {
+							// Mutating tools and confirm-gated tools pause for the user's approval in the thread.
+							if !tool.mutates && !tool.confirm {
 								out = runReadTool(tc.Function.Name, func() string { return tool.run(args) })
 							} else {
 								preview := tc.Function.Name
@@ -766,32 +766,44 @@ func Insights() ui.Node {
 									return
 								}
 								if !approved {
-									msgs = append(msgs, ai.ToolResultMessage(tc.ID, tc.Function.Name, "The user declined this change."))
+									declined := "The user declined this change."
+									if !tool.mutates {
+										declined = "The user declined this web request."
+									}
+									msgs = append(msgs, ai.ToolResultMessage(tc.ID, tc.Function.Name, declined))
 									continue
 								}
-								// Recheck immediately before the write. The visible privacy
+								// Recheck immediately before running. The visible privacy
 								// toggle cancels the session, and this guard also covers a
 								// tier change delivered through another state update.
 								if privacyTier.Get() != tier {
 									return
 								}
-								// C389/AG20: an approved write runs under the assistant
-								// actor and takes its own undo point, so Activity shows
-								// who made the change and offers to take it back. Without
-								// this, a change the assistant made was indistinguishable
-								// in the log from one the household made by hand.
-								write := runAssistantWriteResult(tc.Function.Name, func() string { return tool.run(args) })
-								out = write.Text
-								if write.Changed {
-									uistate.AddAgentActions(conversationID, []string{tc.Function.Name})
-								}
-								if write.Changed || write.VerificationError != "" {
-									// A failed receipt capture makes the write outcome uncertain. Refresh
-									// handlers before another call so a possibly applied write is visible.
-									_, byName, err = buildToolSet(currentTier)
-									if err != nil {
-										errMsg.Set(uistate.T("insights.loopFailed"))
-										return
+								if !tool.mutates {
+									if !uistate.WebSearchAllowed() {
+										out = "Web lookups are turned off in Settings."
+									} else {
+										out = runReadTool(tc.Function.Name, func() string { return tool.run(args) })
+									}
+								} else {
+									// C389/AG20: an approved write runs under the assistant
+									// actor and takes its own undo point, so Activity shows
+									// who made the change and offers to take it back. Without
+									// this, a change the assistant made was indistinguishable
+									// in the log from one the household made by hand.
+									write := runAssistantWriteResult(tc.Function.Name, func() string { return tool.run(args) })
+									out = write.Text
+									if write.Changed {
+										uistate.AddAgentActions(conversationID, []string{tc.Function.Name})
+									}
+									if write.Changed || write.VerificationError != "" {
+										// A failed receipt capture makes the write outcome uncertain. Refresh
+										// handlers before another call so a possibly applied write is visible.
+										_, byName, err = buildToolSet(currentTier)
+										if err != nil {
+											errMsg.Set(uistate.T("insights.loopFailed"))
+											return
+										}
 									}
 								}
 							}
@@ -3444,6 +3456,9 @@ func approvalEffects(perm toolperm.Permission) ui.Node {
 		undoCls = "asst-approve-undo"
 	}
 	body := append([]any{css.Class("asst-approve-effects"), Attr("data-testid", "assistant-approval-effects")}, rows...)
+	if len(perm.Writes) == 0 {
+		return Ul(body...)
+	}
 	return Fragment(
 		Ul(body...),
 		P(ClassStr(undoCls), Attr("data-testid", "assistant-approval-undo"), uistate.T(undoKey)),

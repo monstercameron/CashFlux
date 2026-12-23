@@ -1188,8 +1188,12 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 			}
 		}
 	}, tab, aiPrefs.ServerURL, aiPrefs.ServerToken, aiPrefs.BackendDisabled, aiPrefs.AIDisabled, aiPrefs.AIProxyDisabled, directKeyReady, localEndpointReady)
-	// Optional web-search API key for the chat's web_search tool (paid/higher-limit
-	// access); kept on-device in its own localStorage entry.
+	// Device-local opt-in and optional webpage-reader API key for the chat's web tools.
+	wsAllowed := uic.UseState(uistate.WebSearchAllowed())
+	onWsAllowed := func(v bool) {
+		wsAllowed.Set(v)
+		uistate.SetWebSearchAllowed(v)
+	}
 	wsKey := uic.UseState(uistate.LoadWebSearchKey())
 	onWsKey := func(v string) {
 		wsKey.Set(v)
@@ -1447,6 +1451,8 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 		OnReloadModels:   onReloadModels,
 		ModelsLoading:    modelsLoading.Get(),
 		ModelsErr:        modelsErr.Get(),
+		WsAllowed:        wsAllowed.Get(),
+		OnWsAllowed:      onWsAllowed,
 		WsKey:            wsKey.Get(),
 		OnWsKey:          onWsKey,
 		BaseURL:          baseURLState.Get(),

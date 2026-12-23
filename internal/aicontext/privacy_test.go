@@ -108,6 +108,7 @@ func TestAggregatesOnlyWithholdsToolsThatExposeStoredFinancialDetail(t *testing.
 		"trace_report_row", "find_transactions", "data_manifest", "query_data", "read_record",
 		"gather_tax_records", "search_documents", "list_recurring", "project_account",
 		"get_account_details", "list_goal_reservations", "goal_funding_plan",
+		"web_search", "fetch_webpage",
 	} {
 		if !DetailToolNames[name] || ToolAllowed(name, TierAggregatesOnly) {
 			t.Errorf("aggregates-only must withhold %q", name)
