@@ -42,7 +42,14 @@ func buildPage(r kernel.Reader, today time.Time) (Page, error) {
 		rows = append(rows, row)
 	}
 	focus, err := focusOn(rows)
-	return Page{Today: today, Events: rows, Focus: focus}, err
+	if err != nil {
+		return Page{}, err
+	}
+	base, err := kernel.NewSummer(r)
+	if err != nil {
+		return Page{}, err
+	}
+	return Page{Today: today, Events: rows, Focus: focus, Currency: base.Total().Amount.Currency}, nil
 }
 
 func statusOf(event domain.Event, today time.Time) Status {
@@ -71,7 +78,8 @@ func focusOn(rows []Row) (*Focus, error) {
 			pick = row
 		}
 	}
-	focus := Focus{ID: pick.ID, Name: pick.Name, Status: pick.Status, FirstDay: pick.FirstDay, Amount: pick.Net, Gained: pick.Net.Amount.Amount > 0}
+	focus := Focus{ID: pick.ID, Name: pick.Name, Status: pick.Status, FirstDay: pick.FirstDay, Amount: pick.Net, Gained: pick.Net.Amount.Amount > 0,
+		Planned: pick.Planned, Left: pick.Left}
 	if focus.Gained {
 		return &focus, nil
 	}
@@ -86,9 +94,13 @@ func (b *books) row(event domain.Event, today time.Time) (Row, error) {
 		return Row{}, err
 	}
 	count, net, err := b.sum(b.taken[event.ID])
+	if err != nil {
+		return Row{}, err
+	}
+	left, used, err := b.rest(event.Planned, net)
 	return Row{
-		Draft: Draft{ID: event.ID, Name: event.Name, FirstDay: event.Start, LastDay: event.End, Note: event.Note},
-		Stamp: stamp, Status: statusOf(event, today), Transactions: count, Net: net, Proposed: b.proposed(event),
+		Draft: Draft{ID: event.ID, Name: event.Name, FirstDay: event.Start, LastDay: event.End, Note: event.Note, Planned: event.Planned},
+		Stamp: stamp, Status: statusOf(event, today), Transactions: count, Net: net, Left: left, Used: used, Proposed: b.proposed(event),
 	}, err
 }
 

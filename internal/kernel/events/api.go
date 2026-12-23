@@ -51,6 +51,9 @@ type Draft struct {
 	FirstDay time.Time
 	LastDay  time.Time
 	Note     string
+	// Planned is what the event was to cost at most, in any currency with an exchange rate. Nil means
+	// that nobody planned anything, zero that it was to cost nothing.
+	Planned *money.Money
 }
 
 // Edit is a changed event. Stamp is the one the form was opened with.
@@ -143,6 +146,9 @@ type Course struct {
 	// Days is every day from FirstDay to LastDay. In a course of more than ten years, which is most
 	// likely a mistyped year, it is the days with a payment only.
 	Days []CourseDay
+	// Planned is what the event was to cost, in the base currency like every Total. It is nil without a
+	// plan, and when the currency of the plan has no exchange rate.
+	Planned *money.Money
 }
 
 // CourseDay is one day of an event.
@@ -162,6 +168,8 @@ type Page struct {
 	// Focus is the event worth naming first: the one going on, else the next one, else the last.
 	// It is nil when there are no events.
 	Focus *Focus
+	// Currency is the base currency of the household.
+	Currency string
 	// CanEdit is false for a member who may only look.
 	CanEdit bool
 }
@@ -174,6 +182,12 @@ type Row struct {
 	Transactions int
 	// Net is income minus spending in the base currency; negative for a typical trip.
 	Net kernel.Total
+	// Left is what the cost leaves of Planned, in the base currency, and negative when the event cost
+	// more. It is nil without a plan, and when the currency of the plan has no exchange rate.
+	Left *kernel.Total
+	// Used is how much of the plan is spent, in whole percent as budgets count it: cut off, and above
+	// 100 when the event cost more. It is 0 when Left is nil. Any cost uses up a plan of nothing.
+	Used int
 	// Proposed is how many payments on its days wait for the person to choose.
 	Proposed int
 }
@@ -196,6 +210,9 @@ type Focus struct {
 	// Amount is never negative. It is what the event cost, or what it brought in when Gained.
 	Amount kernel.Total
 	Gained bool
+	// Planned and Left are those of its Row.
+	Planned *money.Money
+	Left    *kernel.Total
 }
 
 // The problems Add and Edit report.
@@ -203,4 +220,8 @@ const (
 	ProblemName     = "events.problem.name"
 	ProblemFirstDay = "events.problem.firstDay"
 	ProblemLastDay  = "events.problem.lastDay"
+	// ProblemPlanned means a planned amount below zero, ProblemPlannedCurrency one in a currency without
+	// an exchange rate.
+	ProblemPlanned         = "events.problem.planned"
+	ProblemPlannedCurrency = "events.problem.plannedCurrency"
 )

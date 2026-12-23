@@ -318,6 +318,7 @@ func eventRow(props eventRowProps) ui.Node {
 	}))
 	saveEdit := ui.UseEvent(Prevent(func() {
 		draft, problem := eventDraft(e.ID, nameS.Get(), startS.Get(), endS.Get(), noteS.Get())
+		draft.Planned = e.Planned // this form does not show it
 		if problem == "" {
 			problem = props.OnSave(events.Edit{Draft: draft, Stamp: e.Stamp})
 		}

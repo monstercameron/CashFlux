@@ -2,7 +2,11 @@
 
 package domain
 
-import "time"
+import (
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/money"
+)
 
 // Event is a first-class spending event — a trip, a wedding, a home project —
 // that transactions are MAPPED to (TX10). It is a real entity, stored and
@@ -26,6 +30,8 @@ type Event struct {
 	Note string `json:"note,omitempty"`
 	// Icon is an optional icon name (from the shared icon set) for the event chip.
 	Icon string `json:"icon,omitempty"`
+	// Planned is what the event was to cost at most. Nil means that nobody planned anything.
+	Planned *money.Money `json:"planned,omitempty"`
 	// CreatedAt is when the event was created.
 	CreatedAt time.Time `json:"createdAt"`
 }

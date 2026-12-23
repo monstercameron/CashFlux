@@ -25,6 +25,9 @@ func (s service) Add(ctx context.Context, draft Draft) (Tagged, error) {
 		if err != nil {
 			return outcome{}, err
 		}
+		if event.Planned, err = draft.plan(tx, nil); err != nil {
+			return outcome{}, err
+		}
 		event.CreatedAt = tx.Now()
 		if err := kernel.Create(tx, kernel.Events, event, func(e *domain.Event) { e.CreatedAt = time.Time{} }); err != nil {
 			return outcome{}, err
@@ -45,6 +48,9 @@ func (s service) Edit(ctx context.Context, edit Edit) (Tagged, error) {
 		}
 		event, err := edit.event()
 		if err != nil {
+			return outcome{}, err
+		}
+		if event.Planned, err = edit.plan(tx, before.Planned); err != nil {
 			return outcome{}, err
 		}
 		event.Icon, event.CreatedAt = before.Icon, before.CreatedAt

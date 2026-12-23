@@ -392,6 +392,8 @@
 2 events[].id string
 2 events[].name string
 2 events[].note string
+3 events[].planned.Amount int64
+3 events[].planned.Currency string
 2 events[].start time.Time
 2 formulas[].enabled bool
 2 formulas[].expr string

@@ -36,13 +36,15 @@ var eventsKeys = Catalog{
 	// %s = currency codes left out of the total.
 	"events.missingRates": "(without %s: no exchange rate)",
 	// Problem codes from internal/kernel/events.
-	"events.problem.name":       "Give the event a name.",
-	"events.problem.firstDay":   "Choose the first day.",
-	"events.problem.lastDay":    "The last day can't be before %s.",
-	"events.problem.unreadable": "Choose a last day, or leave it blank.",
-	"events.openEnded":          "open-ended",
-	"events.chipTitle":          "Part of the \"%s\" event",
-	"events.saved":              "Event saved.",
+	"events.problem.name":            "Give the event a name.",
+	"events.problem.firstDay":        "Choose the first day.",
+	"events.problem.lastDay":         "The last day can't be before %s.",
+	"events.problem.planned":         "Enter what the event may cost, or leave it blank.",
+	"events.problem.plannedCurrency": "Add an exchange rate for this currency first.",
+	"events.problem.unreadable":      "Choose a last day, or leave it blank.",
+	"events.openEnded":               "open-ended",
+	"events.chipTitle":               "Part of the \"%s\" event",
+	"events.saved":                   "Event saved.",
 }
 
 func init() {

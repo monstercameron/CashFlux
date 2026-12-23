@@ -49,7 +49,7 @@ var recorded = map[string]parts{
 	"earmarks":           {name: "note", kept: "id destinationId destinationKind amount currency createdAt fromId arrives"},
 	"allocprofiles":      {name: "name", kept: "id returns stability liquidity debtReduction goalProgress"},
 	"plans":              {name: "name", kept: "id horizonMonths startBalance items annualReturnPct from household"},
-	"events":             {name: "name", kept: "id start end note icon createdAt"},
+	"events":             {name: "name", kept: "id start end note icon planned createdAt"},
 	"sweeprules":         {kept: "id sourceAccountId destAccountId keepMinor cadence lastProposed enabled minSweepMinor"},
 	"debt_payment_links": {kept: "id transactionIds debtAccountId currency principalMinor interestMinor feesMinor escrowMinor estimated method source createdRevision createdAt"},
 	"debt_payee_rules":   {name: "payee", kept: "id workspaceId debtAccountId sourceAccountId createdAt"},

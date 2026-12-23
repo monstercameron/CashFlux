@@ -25,7 +25,12 @@ func (s service) Course(ctx context.Context, eventID string) (Course, error) {
 		if err != nil {
 			return Course{}, err
 		}
-		return b.course(event, today)
+		out, err := b.course(event, today)
+		if err != nil {
+			return Course{}, err
+		}
+		out.Planned, err = b.inBase(event.Planned)
+		return out, err
 	})
 }
 
