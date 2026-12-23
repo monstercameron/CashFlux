@@ -33,7 +33,7 @@ func lostAccounts(a, b []store.RecordChange) []RecordKey {
 	found := map[string]bool{}
 	for _, sides := range [2][2][]store.RecordChange{{a, b}, {b, a}} {
 		deleted := map[string]bool{}
-		for _, c := range store.CoalesceChanges(sides[0]) {
+		for _, c := range flatten(sides[0]) {
 			if c.Table == accountTable && c.After == nil {
 				deleted[c.ID] = true
 			}
@@ -41,7 +41,7 @@ func lostAccounts(a, b []store.RecordChange) []RecordKey {
 		if len(deleted) == 0 {
 			continue
 		}
-		other := store.CoalesceChanges(sides[1])
+		other := flatten(sides[1])
 		for id := range deleted {
 			found[id] = found[id] || uses(other, id)
 		}

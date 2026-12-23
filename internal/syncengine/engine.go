@@ -436,25 +436,31 @@ func (e *Engine) syncOnceLocked(ctx context.Context) error {
 		AppliedSeq: cursor.AppliedSeq,
 	}, true)
 
-	// Step 1: Pull and reconcile remote changes from v2 BlobSync.
-	if err := e.pullAndReconcileLocked(ctx, &cursor); err != nil {
-		return e.recordFailureLocked(cursor, err)
-	}
-
-	// If pull created a conflict checkpoint, stop before pushing.
-	if conflict, loadErr := e.state.LoadConflict(e.cfg.Scope); loadErr != nil {
-		return e.recordStateReadFailure(loadErr)
-	} else if conflict != nil && conflict.Checkpoint.State == conflictcheckpoint.StateKept {
-		if e.cfg.PreserveConflict != nil && !e.resolvingClient && !conflict.RequiresReview {
-			return e.resolveClientConflictLocked(ctx, *conflict)
+	for { // again as long as others send changes between the two steps; each round has less to send
+		// Step 1: Pull and reconcile remote changes from v2 BlobSync.
+		if err := e.pullLocked(ctx, &cursor); err != nil {
+			return e.recordFailureLocked(cursor, err)
 		}
-		return nil
-	}
 
-	// Step 2: Push all outbox entries for this scope (and loop if new ones
-	// arrived cleanly during push).
-	if err := e.pushOutboxLocked(ctx, &cursor); err != nil {
-		return e.recordFailureLocked(cursor, err)
+		// If pull created a conflict checkpoint, stop before pushing.
+		if conflict, loadErr := e.state.LoadConflict(e.cfg.Scope); loadErr != nil {
+			return e.recordStateReadFailure(loadErr)
+		} else if conflict != nil && conflict.Checkpoint.State == conflictcheckpoint.StateKept {
+			if e.cfg.PreserveConflict != nil && !e.resolvingClient && !conflict.RequiresReview {
+				return e.resolveClientConflictLocked(ctx, *conflict)
+			}
+			return nil
+		}
+
+		// Step 2: Push all outbox entries for this scope (and loop if new ones
+		// arrived cleanly during push).
+		behind, err := e.pushOutboxLocked(ctx, &cursor)
+		if err != nil {
+			return e.recordFailureLocked(cursor, err)
+		}
+		if !behind {
+			break
+		}
 	}
 
 	// Step 3: Upload a compacted snapshot when needed (first sync or every
@@ -608,6 +614,25 @@ func classifySyncError(err error) syncstate.SyncPhase {
 	}
 }
 
+// pullLocked looks for the changes of others. When the server tidied its log up to a newer snapshot while
+// this device was reading, the rest is in that snapshot, so it begins again.
+func (e *Engine) pullLocked(ctx context.Context, cursor *WorkspaceCursor) error {
+	for known := cursor.AppliedSeq; ; {
+		err := e.pullAndReconcileLocked(ctx, cursor)
+		if !errors.Is(err, ErrChangesOutOfOrder) {
+			return err
+		}
+		snap, snapErr := e.transport.GetSnapshot(ctx, backendrpc.GetSnapshotRequest{Workspace: e.cfg.Scope.WorkspaceID})
+		if snapErr != nil {
+			return fmt.Errorf("get v2 snapshot: %w", snapErr)
+		}
+		if !snap.Found || snap.CoversSeq <= known {
+			return err
+		}
+		known = snap.CoversSeq
+	}
+}
+
 func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCursor) error {
 	firstPage, err := e.transport.ListChanges(ctx, backendrpc.ListChangesRequest{
 		Workspace: e.cfg.Scope.WorkspaceID,
@@ -618,6 +643,9 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 		return fmt.Errorf("list v2 changes: %w", err)
 	}
 	if firstPage.Head <= cursor.AppliedSeq {
+		if len(cursor.Ahead) > 0 {
+			return ErrChangesOutOfOrder // the server took them past this
+		}
 		return nil
 	}
 
@@ -626,7 +654,7 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 		return err
 	}
 	localPending, localHasSnapshot := FlattenedPendingChanges(outbox, e.cfg.Scope)
-	localDirty := len(localPending) > 0 || localHasSnapshot
+	localDirty := len(localPending) > 0 || localHasSnapshot || len(cursor.Ahead) > 0
 
 	truncated := DetectLogTruncation(cursor.AppliedSeq, firstPage.Head, firstPage.Changes)
 	needsSnapshotBootstrap := truncated || cursor.AppliedSeq == 0
@@ -641,7 +669,7 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 			if err != nil {
 				return fmt.Errorf("decrypt v2 snapshot: %w", err)
 			}
-			tailBatches, head, err := e.fetchAndDecryptChangesLocked(ctx, snap.CoversSeq, firstPage.Head, cursor)
+			tailBatches, head, err := e.fetchAndDecryptChangesLocked(ctx, snap.CoversSeq, firstPage.Head)
 			if err != nil {
 				return err
 			}
@@ -658,7 +686,7 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 				if !localDirty {
 					// Identical server data needs only an acknowledgment; the
 					// established client remains the authoritative copy.
-					cursor.AppliedSeq = head
+					cursor.reached(head)
 					if snap.CoversSeq > cursor.SnapshotSeq {
 						cursor.SnapshotSeq = snap.CoversSeq
 						cursor.ChangesSinceSnapshot = 0
@@ -688,35 +716,47 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 	for _, entry := range OutboxForScope(outbox, e.cfg.Scope) {
 		pendingIDs[entry.ChangeID] = true
 	}
-	remoteBatches, ackedFromPull, head, err := e.decryptAndPageChangesLocked(ctx, firstPage, cursor, pendingIDs)
+	log, taken, head, err := e.readLogLocked(ctx, firstPage, *cursor, pendingIDs)
 	if err != nil {
 		return err
 	}
-	localPending, localHasSnapshot = FlattenedPendingChanges(RemoveOutboxByIDs(outbox, ackedFromPull), e.cfg.Scope)
-	if err := e.reconcileLocked(ctx, cursor, remoteBatches, head, localPending, localHasSnapshot); err != nil || len(ackedFromPull) == 0 {
-		return err
+	if len(taken) > 0 {
+		// Marked before they leave the outbox: when the app is closed in between, they must not come
+		// back as the changes of somebody else.
+		for id := range taken {
+			cursor.sentAhead(id)
+		}
+		if err := e.state.SaveCursor(*cursor); err != nil {
+			return err
+		}
+		outbox = RemoveOutboxByIDs(outbox, taken)
+		if err := e.state.SaveOutbox(outbox); err != nil {
+			return err
+		}
+		localPending, localHasSnapshot = FlattenedPendingChanges(outbox, e.cfg.Scope)
 	}
-	// They leave the outbox last. The changes of others may have to wait for ErrLocalWaiting, and the
-	// next try must still know which changes are its own.
-	if outbox, err = e.state.LoadOutbox(); err != nil {
-		return err
+	localDirty = len(localPending) > 0 || localHasSnapshot
+	var all, remoteBatches []ChangeBatch
+	var sent []store.RecordChange // after a change of others that this device did not know
+	for _, entry := range log {
+		all = append(all, entry.batch)
+		if entry.own {
+			sent = append(sent, entry.batch.Changes...)
+		} else {
+			remoteBatches = append(remoteBatches, entry.batch)
+		}
 	}
-	return e.state.SaveOutbox(RemoveOutboxByIDs(outbox, ackedFromPull))
-}
-
-// reconcileLocked takes in the changes of others up to head, next to the ones that wait here.
-func (e *Engine) reconcileLocked(ctx context.Context, cursor *WorkspaceCursor, remoteBatches []ChangeBatch, head int64, localPending []store.RecordChange, localHasSnapshot bool) error {
-	localDirty := len(localPending) > 0 || localHasSnapshot
 	if len(remoteBatches) == 0 {
 		// All new log entries were our own already-applied changes.
-		cursor.AppliedSeq = head
+		cursor.reached(head)
 		return e.state.SaveCursor(*cursor)
 	}
+	unseen := flatten(append(sent, localPending...))
 	// An established client is authoritative even when it has no pending
 	// edits. A server-only batch must be preserved before publishing that
 	// client, rather than silently changing the client's records.
 	if e.cfg.PreserveConflict != nil && e.cfg.HasLocalDataset != nil && e.cfg.HasLocalDataset() {
-		serverJSON, err := e.buildServerPreviewLocked(ctx, cursor, remoteBatches)
+		serverJSON, upTo, err := e.buildServerPreviewLocked(ctx, head, all)
 		if err != nil {
 			return err
 		}
@@ -726,22 +766,25 @@ func (e *Engine) reconcileLocked(ctx context.Context, cursor *WorkspaceCursor, r
 				return err
 			}
 			if matches {
-				cursor.AppliedSeq = head
-				cursor.ChangesSinceSnapshot += len(remoteBatches)
+				cursor.reached(upTo)
 				cursor.LastSyncedHash = HashBytes(localJSON)
 				return e.state.SaveCursor(*cursor)
 			}
 		}
-		return e.enterConflictLocked(*cursor, serverJSON, head, nil, localPending)
+		return e.enterConflictLocked(*cursor, serverJSON, upTo, nil, unseen)
 	}
 
 	rec := ReconcileBatches(localPending, localHasSnapshot, remoteBatches)
+	if keys, both := crossed(log); both {
+		rec.HasConflict = true
+		rec.CollidingKeys = append(rec.CollidingKeys, keys...)
+	}
 	if rec.HasConflict {
-		serverJSON, err := e.buildServerPreviewLocked(ctx, cursor, remoteBatches)
+		serverJSON, upTo, err := e.buildServerPreviewLocked(ctx, head, all)
 		if err != nil {
 			return err
 		}
-		return e.enterConflictLocked(*cursor, serverJSON, head, rec.CollidingKeys, localPending)
+		return e.enterConflictLocked(*cursor, serverJSON, upTo, rec.CollidingKeys, unseen)
 	}
 
 	// Clean live-apply (either fast-forward or non-overlapping auto-merge!).
@@ -768,8 +811,7 @@ func (e *Engine) reconcileLocked(ctx context.Context, cursor *WorkspaceCursor, r
 			return fmt.Errorf("apply remote v2 changes: %w", err)
 		}
 	}
-	cursor.AppliedSeq = head
-	cursor.ChangesSinceSnapshot += len(remoteBatches)
+	cursor.reached(head)
 	if len(localPending) == 0 {
 		if exported, err := e.local.ExportRedactedJSON(); err == nil {
 			cursor.LastSyncedHash = HashBytes(exported)
@@ -820,7 +862,7 @@ func (e *Engine) applyRemoteSnapshotLocked(cursor *WorkspaceCursor, serverJSON [
 	if err := e.local.ApplyRemoteSnapshot(serverJSON); err != nil {
 		return fmt.Errorf("apply remote v2 snapshot: %w", err)
 	}
-	cursor.AppliedSeq = head
+	cursor.reached(head)
 	if snapshotSeq > cursor.SnapshotSeq {
 		cursor.SnapshotSeq = snapshotSeq
 		cursor.ChangesSinceSnapshot = 0
@@ -884,12 +926,9 @@ func (e *Engine) openChangeLocked(ctx context.Context, ch backendrpc.BlobChange)
 	return batch, nil
 }
 
-func (e *Engine) fetchAndDecryptChangesLocked(ctx context.Context, since, knownHead int64, cursor *WorkspaceCursor) ([]ChangeBatch, int64, error) {
+func (e *Engine) fetchAndDecryptChangesLocked(ctx context.Context, since, knownHead int64) ([]ChangeBatch, int64, error) {
 	var all []ChangeBatch
 	head, err := e.readChangesLocked(ctx, since, knownHead, nil, func(ch backendrpc.BlobChange) error {
-		if cursor.HasAcked(ch.ChangeID) {
-			return nil
-		}
 		batch, err := e.openChangeLocked(ctx, ch)
 		all = append(all, batch)
 		return err
@@ -900,55 +939,64 @@ func (e *Engine) fetchAndDecryptChangesLocked(ctx context.Context, since, knownH
 	return all, head, nil
 }
 
-func (e *Engine) decryptAndPageChangesLocked(ctx context.Context, firstPage backendrpc.ListChangesResponse, cursor *WorkspaceCursor, pendingIDs map[string]bool) ([]ChangeBatch, map[string]bool, int64, error) {
-	var all []ChangeBatch
-	var ackedFromPull map[string]bool
-	head, err := e.readChangesLocked(ctx, cursor.AppliedSeq, firstPage.Head, &firstPage, func(ch backendrpc.BlobChange) error {
-		if cursor.HasAcked(ch.ChangeID) {
-			return nil
+// readLogLocked reads the changes after cursor. The device's own ones at the start are left out: they
+// are applied already, and nobody else had a say before them. taken are the ones of pending that the
+// server has, though its answer did not arrive.
+func (e *Engine) readLogLocked(ctx context.Context, firstPage backendrpc.ListChangesResponse, cursor WorkspaceCursor, pending map[string]bool) (log []logEntry, taken map[string]bool, head int64, err error) {
+	taken = make(map[string]bool)
+	missing := make(map[string]bool)
+	for _, id := range cursor.Ahead {
+		missing[id] = true
+	}
+	head, err = e.readChangesLocked(ctx, cursor.AppliedSeq, firstPage.Head, &firstPage, func(ch backendrpc.BlobChange) error {
+		delete(missing, ch.ChangeID)
+		if pending[ch.ChangeID] {
+			taken[ch.ChangeID] = true
 		}
-		if pendingIDs[ch.ChangeID] {
-			cursor.RecordAck(ch.ChangeID, ch.Seq)
-			if ackedFromPull == nil {
-				ackedFromPull = make(map[string]bool)
-			}
-			ackedFromPull[ch.ChangeID] = true
+		own := pending[ch.ChangeID] || cursor.HasAcked(ch.ChangeID)
+		if own && len(log) == 0 {
 			return nil
 		}
 		batch, err := e.openChangeLocked(ctx, ch)
-		all = append(all, batch)
+		log = append(log, logEntry{batch: batch, own: own})
 		return err
 	})
+	if err == nil && len(missing) > 0 {
+		err = ErrChangesOutOfOrder // it took them, and does not show them
+	}
 	if err != nil {
 		return nil, nil, head, err
 	}
-	return all, ackedFromPull, head, nil
+	return log, taken, head, nil
 }
 
-func (e *Engine) buildServerPreviewLocked(ctx context.Context, cursor *WorkspaceCursor, remoteBatches []ChangeBatch) ([]byte, error) {
-	// Prefer authoritative server snapshot + tail so local unpushed edits
-	// cannot pollute the server copy shown in the conflict diff.
+// buildServerPreviewLocked is the server's copy, and the number up to which it has every change: head,
+// or a later one. log are the changes that this device has just read. Without the server's word it is
+// an error, because the data of this device must not pass for the server's.
+func (e *Engine) buildServerPreviewLocked(ctx context.Context, head int64, log []ChangeBatch) ([]byte, int64, error) {
 	snap, err := e.transport.GetSnapshot(ctx, backendrpc.GetSnapshotRequest{Workspace: e.cfg.Scope.WorkspaceID})
-	if err == nil && snap.Found {
-		plainSnap, decErr := e.cipher.Decrypt(ctx, snap.Blob)
-		if decErr == nil {
-			tail, _, err := e.fetchAndDecryptChangesLocked(ctx, snap.CoversSeq, cursor.AppliedSeq, &WorkspaceCursor{})
-			if err != nil {
-				// This device's own data must not pass for the server's copy.
-				return nil, err
-			}
-			if preview, matErr := materializeSnapshotWithBatches(plainSnap, tail); matErr == nil {
-				return preview, nil
-			}
-		}
-	}
-	// Fallback when no server snapshot exists yet: start from local dataset
-	// with remote batches applied on top in a disposable SQLite store.
-	localJSON, err := e.local.ExportRedactedJSON()
 	if err != nil {
-		return nil, err
+		return nil, 0, fmt.Errorf("get v2 snapshot: %w", err)
 	}
-	return materializeSnapshotWithBatches(localJSON, remoteBatches)
+	if !snap.Found {
+		// Start from the local dataset with the log applied on top, in its order.
+		localJSON, err := e.local.ExportRedactedJSON()
+		if err != nil {
+			return nil, 0, err
+		}
+		copied, err := materializeSnapshotWithBatches(localJSON, log)
+		return copied, head, err
+	}
+	plain, err := e.cipher.Decrypt(ctx, snap.Blob)
+	if err != nil {
+		return nil, 0, fmt.Errorf("decrypt v2 snapshot: %w", err)
+	}
+	tail, upTo, err := e.fetchAndDecryptChangesLocked(ctx, snap.CoversSeq, head)
+	if err != nil {
+		return nil, 0, err
+	}
+	copied, err := materializeSnapshotWithBatches(plain, tail)
+	return copied, upTo, err
 }
 
 func (e *Engine) enterConflictLocked(cursor WorkspaceCursor, serverJSON []byte, serverHead int64, colliding []RecordKey, localPending []store.RecordChange) error {
@@ -999,11 +1047,13 @@ func (e *Engine) enterConflictLocked(cursor WorkspaceCursor, serverJSON []byte, 
 	return nil
 }
 
-func (e *Engine) pushOutboxLocked(ctx context.Context, cursor *WorkspaceCursor) error {
+// pushOutboxLocked sends what waits in the outbox. behind is true when others sent changes since this
+// device looked: it has to look again before it is up to date.
+func (e *Engine) pushOutboxLocked(ctx context.Context, cursor *WorkspaceCursor) (behind bool, err error) {
 	for {
 		outbox, err := e.state.LoadOutbox()
 		if err != nil {
-			return err
+			return false, err
 		}
 		mine := OutboxForScope(outbox, e.cfg.Scope)
 		if len(mine) == 0 {
@@ -1028,14 +1078,14 @@ func (e *Engine) pushOutboxLocked(ctx context.Context, cursor *WorkspaceCursor) 
 						}
 						outbox = EnqueueOutbox(outbox, seedEntry)
 						if err := e.state.SaveOutbox(outbox); err != nil {
-							return err
+							return false, err
 						}
 						mine = OutboxForScope(outbox, e.cfg.Scope)
 					}
 				}
 			}
 			if len(mine) == 0 {
-				return nil
+				return false, nil
 			}
 		}
 
@@ -1045,11 +1095,11 @@ func (e *Engine) pushOutboxLocked(ctx context.Context, cursor *WorkspaceCursor) 
 			batch := entry.ToBatch()
 			plain, err := batch.Encode()
 			if err != nil {
-				return err
+				return false, err
 			}
 			enc, err := e.cipher.Encrypt(ctx, plain)
 			if err != nil {
-				return fmt.Errorf("encrypt v2 change batch %s: %w", entry.ChangeID, err)
+				return false, fmt.Errorf("encrypt v2 change batch %s: %w", entry.ChangeID, err)
 			}
 			wireBatch = append(wireBatch, backendrpc.BlobChange{
 				ChangeID: entry.ChangeID,
@@ -1070,24 +1120,29 @@ func (e *Engine) pushOutboxLocked(ctx context.Context, cursor *WorkspaceCursor) 
 			if loadErr == nil {
 				_ = e.state.SaveOutbox(MarkOutboxAttempt(latest, attemptedIDs, err.Error()))
 			}
-			return fmt.Errorf("append v2 changes: %w", err)
+			return false, fmt.Errorf("append v2 changes: %w", err)
 		}
 		if len(resp.Seqs) != len(mine) {
-			return fmt.Errorf("append v2 changes: server returned %d seqs for %d changes", len(resp.Seqs), len(mine))
+			return false, fmt.Errorf("append v2 changes: server returned %d seqs for %d changes", len(resp.Seqs), len(mine))
 		}
 
 		for i, entry := range mine {
 			cursor.RecordAck(entry.ChangeID, resp.Seqs[i])
 		}
+		// First the mark, then the outbox: when the app is closed in between, they are sent again, and
+		// the server knows them. The other way round they would come back as the changes of somebody else.
+		if err := e.state.SaveCursor(*cursor); err != nil {
+			return false, err
+		}
 		latest, err := e.state.LoadOutbox()
 		if err != nil {
-			return err
+			return false, err
 		}
 		if err := e.state.SaveOutbox(RemoveOutboxByIDs(latest, attemptedIDs)); err != nil {
-			return err
+			return false, err
 		}
-		if err := e.state.SaveCursor(*cursor); err != nil {
-			return err
+		if len(cursor.Ahead) > 0 {
+			return true, nil
 		}
 	}
 }
@@ -1176,9 +1231,7 @@ func (e *Engine) ResolveUseServer(ctx context.Context) error {
 	cursor.ServerID = e.cfg.Scope.ServerID
 	cursor.AccountID = e.cfg.Scope.AccountID
 	cursor.WorkspaceID = e.cfg.Scope.WorkspaceID
-	if conflict.ServerHeadSeq > cursor.AppliedSeq {
-		cursor.AppliedSeq = conflict.ServerHeadSeq
-	}
+	cursor.reached(conflict.ServerHeadSeq)
 	cursor.LastSyncedHash = HashBytes(conflict.ServerJSON)
 	if err := e.state.SaveCursor(cursor); err != nil {
 		return err
@@ -1247,9 +1300,7 @@ func (e *Engine) commitResolvedDatasetLocked(ctx context.Context, resolvedJSON [
 	cursor.ServerID = e.cfg.Scope.ServerID
 	cursor.AccountID = e.cfg.Scope.AccountID
 	cursor.WorkspaceID = e.cfg.Scope.WorkspaceID
-	if serverHead > cursor.AppliedSeq {
-		cursor.AppliedSeq = serverHead
-	}
+	cursor.reached(serverHead)
 	if automatic {
 		cursor.LastAuthorityHash, cursor.LastAuthorityAt = HashBytes(resolvedJSON), e.cfg.Now()
 	} else {

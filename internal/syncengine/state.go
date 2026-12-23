@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -36,6 +37,9 @@ type WorkspaceCursor struct {
 	LastAuthorityHash    string    `json:"lastAuthorityHash,omitempty"`
 	LastAuthorityAt      time.Time `json:"lastAuthorityAt,omitempty"`
 	AckedChangeIDs       []string  `json:"ackedChangeIds,omitempty"`
+	// Ahead are the changes of this device that the server has taken past AppliedSeq. Before them are
+	// changes of others that this device has not seen yet.
+	Ahead []string `json:"ahead,omitempty"`
 }
 
 // Scope returns the conflictcheckpoint.Scope corresponding to this cursor.
@@ -49,18 +53,18 @@ func (c WorkspaceCursor) Scope() conflictcheckpoint.Scope {
 
 // HasAcked reports whether changeID was already appended by this device.
 func (c WorkspaceCursor) HasAcked(changeID string) bool {
-	for _, id := range c.AckedChangeIDs {
-		if id == changeID {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(c.AckedChangeIDs, changeID) || slices.Contains(c.Ahead, changeID)
 }
 
-// RecordAck remembers changeID in the bounded ring and advances AppliedSeq if
-// this change immediately follows the applied cursor.
+// RecordAck remembers that the server took changeID as number seq. AppliedSeq moves on only when seq is
+// the next number. Otherwise others sent changes in between that this device still has to get, and
+// changeID is Ahead of them.
 func (c *WorkspaceCursor) RecordAck(changeID string, seq int64) {
 	changeID = strings.TrimSpace(changeID)
+	if seq > c.AppliedSeq+1 {
+		c.sentAhead(changeID)
+		return
+	}
 	if changeID != "" && !c.HasAcked(changeID) {
 		c.AckedChangeIDs = append(c.AckedChangeIDs, changeID)
 		if len(c.AckedChangeIDs) > maxAckedChangeIDs {
@@ -69,8 +73,23 @@ func (c *WorkspaceCursor) RecordAck(changeID string, seq int64) {
 	}
 	if seq > c.AppliedSeq {
 		c.AppliedSeq = seq
+		c.ChangesSinceSnapshot++
 	}
-	c.ChangesSinceSnapshot++
+}
+
+func (c *WorkspaceCursor) sentAhead(changeID string) {
+	if changeID != "" && !c.HasAcked(changeID) {
+		c.Ahead = append(slices.Clip(c.Ahead), changeID)
+	}
+}
+
+// reached notes that this device has every change up to seq, its own included.
+func (c *WorkspaceCursor) reached(seq int64) {
+	if seq > c.AppliedSeq {
+		c.ChangesSinceSnapshot += int(seq - c.AppliedSeq)
+		c.AppliedSeq = seq
+	}
+	c.Ahead = nil
 }
 
 // OutboxEntry is one durable, idempotent v2 change batch waiting to be
@@ -205,7 +224,7 @@ func FlattenedPendingChanges(entries []OutboxEntry, scope conflictcheckpoint.Sco
 		}
 		all = append(all, e.Changes...)
 	}
-	return store.CoalesceChanges(all), hasFullSnapshot
+	return flatten(all), hasFullSnapshot
 }
 
 // flatten makes one change of all the changes of a record. Unlike store.CoalesceChanges it keeps a

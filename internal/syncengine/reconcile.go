@@ -117,6 +117,43 @@ func ReconcileBatches(localPending []store.RecordChange, localHasSnapshot bool, 
 	return res
 }
 
+// logEntry is a change of the log, and whether this device sent it.
+type logEntry struct {
+	batch ChangeBatch
+	own   bool
+}
+
+// crossed looks for changes that this device sent without knowing of a change that others had sent
+// before. The log alone would let the later one win without a word, so a person decides, as if the
+// change of the others had come before this device sent its own. Changes of others that come after
+// those of this device are only applied.
+func crossed(log []logEntry) (keys []RecordKey, conflict bool) {
+	var others []store.RecordChange
+	theirs, found := map[RecordKey]struct{}{}, map[RecordKey]struct{}{}
+	snapshot, any := false, false
+	for _, entry := range log {
+		if !entry.own {
+			any, snapshot = true, snapshot || entry.batch.Kind == BatchKindSnapshot
+			for _, c := range entry.batch.Changes {
+				theirs[RecordKey{Table: c.Table, ID: c.ID}] = struct{}{}
+			}
+			others = append(others, entry.batch.Changes...)
+			continue
+		}
+		conflict = conflict || snapshot || any && entry.batch.Kind == BatchKindSnapshot
+		for _, c := range entry.batch.Changes {
+			key := RecordKey{Table: c.Table, ID: c.ID}
+			if _, both := theirs[key]; both {
+				found[key] = struct{}{}
+			}
+		}
+		for _, key := range lostAccounts(entry.batch.Changes, others) {
+			found[key] = struct{}{}
+		}
+	}
+	return sortedRecordKeys(found), conflict || len(found) > 0
+}
+
 func sortedRecordKeys(set map[RecordKey]struct{}) []RecordKey {
 	if len(set) == 0 {
 		return nil
@@ -205,7 +242,7 @@ func MergeDatasets(localJSON, serverJSON []byte, localPending []store.RecordChan
 			return nil, summary, fmt.Errorf("syncengine: import server dataset for merge: %w", err)
 		}
 		var toReplay []store.RecordChange
-		for _, c := range store.CoalesceChanges(localPending) {
+		for _, c := range flatten(localPending) {
 			k := RecordKey{Table: c.Table, ID: c.ID}
 			if _, isCollision := collidingSet[k]; isCollision {
 				if prefer == PreferServer {
