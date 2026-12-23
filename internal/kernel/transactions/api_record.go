@@ -324,9 +324,9 @@ type Link struct {
 // transfer gets the same Cleared, LeftOut and members.
 type Change struct {
 	Transactions []Ref
-	// CategoryID replaces the parts of splits. Empty takes the category away. Transfers and
-	// corrections keep having none, and a category for the other direction is not set, except on money
-	// back that is linked to a purchase. NoticeSkipped counts both.
+	// CategoryID replaces the parts of splits. Empty is refused with ProblemCategory, because no
+	// payment is left without one. Transfers and corrections keep having none, and a category for the
+	// other direction is not set, except on money back that is linked to a purchase. NoticeSkipped counts both.
 	CategoryID *string
 	// MemberIDs that are empty and not nil stand for everyone.
 	MemberIDs []string

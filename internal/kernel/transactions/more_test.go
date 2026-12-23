@@ -221,9 +221,9 @@ func TestUnreadableRecords(t *testing.T) {
 			if !needed[table] {
 				return
 			}
-			_, add := api.Add(ctx, transactions.Draft{ID: "new", Amount: size(1), Payee: "x", AccountID: "checking", Day: day(1)})
+			_, add := api.Add(ctx, transactions.Draft{ID: "new", Amount: size(1), Payee: "x", CategoryID: "fun", AccountID: "checking", Day: day(1)})
 			_, remove := api.Remove(ctx, ids)
-			_, change := api.Accept(ctx, ids)
+			_, change := api.Accept(ctx, ids[2:])
 			for _, err := range []error{add, remove, change} {
 				if err == nil {
 					t.Error("saved with a damaged record")

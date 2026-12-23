@@ -28,7 +28,7 @@ func TestSourceIsWhatStartedTheCommand(t *testing.T) {
 		if kind != "" {
 			ctx = kernel.Through(ctx, kernel.Cause{Kind: kind, ID: "x"})
 		}
-		done(t)(api.Add(ctx, transactions.Draft{ID: id, Amount: size(9_50), Payee: "Cinema", AccountID: "checking", Day: day(17)}))
+		done(t)(api.Add(ctx, transactions.Draft{ID: id, Amount: size(9_50), Payee: "Cinema", CategoryID: "fun", AccountID: "checking", Day: day(17)}))
 		check := func(when string) {
 			t.Helper()
 			got, err := api.Transaction(t.Context(), id)
@@ -41,7 +41,7 @@ func TestSourceIsWhatStartedTheCommand(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		form.Edit.Note = "with Sam"
+		form.Edit.Note, form.Edit.CategoryID = "with Sam", "fun"
 		done(t)(api.Edit(t.Context(), form.Edit))
 		check("edited")
 	}

@@ -124,17 +124,18 @@ func TestRuleSuggestions(t *testing.T) {
 
 func TestAcceptAndSnooze(t *testing.T) {
 	f, api := household(t)
-	done(t)(api.Accept(t.Context(), refs(t, api, "mystery", "card-out", "lone")))
-	same(t, "looked at", record(t, f, kernel.Transactions, "mystery").Reviewed, true)
-	same(t, "accepted", review(t, api, everything).Count, 3)
+	done(t)(api.Accept(t.Context(), refs(t, api, "card-out", "lone")))
+	same(t, "looked at", record(t, f, kernel.Transactions, "card-out").Reviewed, true)
+	same(t, "accepted", review(t, api, everything).Count, 5) // one is no transfer, and still needs a category
+	same(t, "no transfer", review(t, api, transactions.View{Review: transactions.TransfersOnly}).Count, 0)
 	done(t)(api.Snooze(t.Context(), refs(t, api, "whole-4")))
-	same(t, "put off", review(t, api, everything).Count, 2)
+	same(t, "put off", review(t, api, everything).Count, 4)
 	f.Clock.Set(f.Clock.Now().Add(6 * 24 * time.Hour))
-	if r := review(t, api, everything); r.Count != 2 {
+	if r := review(t, api, everything); r.Count != 4 {
 		t.Errorf("after six days: %+v", r.Tiers)
 	}
 	f.Clock.Set(f.Clock.Now().Add(24 * time.Hour))
-	same(t, "after seven days", review(t, api, everything).Count, 3)
+	same(t, "after seven days", review(t, api, everything).Count, 5)
 	refused(t, transactions.ProblemNothingChosen)(api.Accept(t.Context(), nil))
 	refused(t, transactions.ProblemNothingChosen)(api.Snooze(t.Context(), nil))
 
@@ -142,6 +143,7 @@ func TestAcceptAndSnooze(t *testing.T) {
 	aside := func(id string) bool {
 		return strings.Contains(f.Store.Dump()["settingskv"]["cashflux:review-resolutions"], id)
 	}
+	done(t)(api.Snooze(t.Context(), refs(t, api, "card-out")))
 	same(t, "kept", aside("card-out"), true)
 	done(t)(api.Remove(t.Context(), refs(t, api, "card-out")))
 	same(t, "forgotten", []bool{aside("card-out"), aside("lone")}, []bool{false, true})
@@ -165,10 +167,11 @@ func TestChange(t *testing.T) {
 	same(t, "the other side", []any{record(t, f, kernel.Transactions, "in").Cleared, record(t, f, kernel.Transactions, "in").Owners()}, []any{true, []string{"ana"}})
 	same(t, "salary", record(t, f, kernel.Transactions, "pay").CategoryID, "pay")
 
-	none := ""
-	done(t)(api.Change(t.Context(), transactions.Change{Transactions: refs(t, api, "mystery", "check"), CategoryID: &none, MemberIDs: []string{}, LeftOut: &yes}))
+	food := "food"
+	done(t)(api.Change(t.Context(), transactions.Change{Transactions: refs(t, api, "mystery", "check"), CategoryID: &food, MemberIDs: []string{}, LeftOut: &yes}))
 	got = record(t, f, kernel.Transactions, "mystery")
-	same(t, "emptied", []any{got.CategoryID, len(got.Owners()), got.ExcludeFromReports}, []any{"", 0, true})
+	same(t, "emptied", []any{got.CategoryID, len(got.Owners()), got.ExcludeFromReports}, []any{"food", 0, true})
+	same(t, "a correction", record(t, f, kernel.Transactions, "check").CategoryID, "")
 	gone := "gone"
 	refused(t, transactions.ProblemCategory, transactions.ProblemMember)(api.Change(t.Context(), transactions.Change{Transactions: refs(t, api, "mystery"), CategoryID: &gone, MemberIDs: []string{"gone"}}))
 	refused(t, transactions.ProblemNothingChosen)(api.Change(t.Context(), transactions.Change{}))

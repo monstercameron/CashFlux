@@ -224,7 +224,7 @@ func (s service) Split(ctx context.Context, split Split) (kernel.Receipt, error)
 		}
 		if len(split.Lines) == 0 {
 			if t.HasSplits() {
-				t.CategoryID, t.Splits = b.categoryInUse(t.Splits[0].CategoryID), nil
+				t.CategoryID, t.Splits = b.firstCategory(t.Splits), nil
 			}
 			return kernel.Put(tx, kernel.Transactions, t)
 		}
@@ -251,6 +251,16 @@ func (s service) Split(ctx context.Context, split Split) (kernel.Receipt, error)
 	})
 }
 
+// firstCategory returns the category of the first part that has one.
+func (b *books) firstCategory(parts []domain.CategorySplit) string {
+	for _, part := range parts {
+		if id := b.categoryInUse(part.CategoryID); id != "" {
+			return id
+		}
+	}
+	return ""
+}
+
 func (b *books) checkLines(split Split, t domain.Transaction) error {
 	var problems kernel.Problems
 	kept := map[string]bool{}
@@ -259,7 +269,7 @@ func (b *books) checkLines(split Split, t domain.Transaction) error {
 	}
 	for i, line := range split.Lines {
 		field := fmt.Sprintf("lines.%d.", i)
-		if line.CategoryID == "" && !kept[""] {
+		if b.categoryInUse(line.CategoryID) == "" {
 			problems.Add(field+"category", ProblemCategory)
 		} else if !kept[line.CategoryID] {
 			if code := b.wrongCategory(line.CategoryID, t.Amount.IsPositive(), domain.Transaction{ID: t.ID}); code != "" {

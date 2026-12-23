@@ -51,10 +51,10 @@ func (b *books) apply(c Change, rows []domain.Transaction, now time.Time) []chan
 // refiled gives a transaction another category, or says why it cannot have it.
 func (b *books) refiled(t domain.Transaction, categoryID string) (domain.Transaction, string) {
 	if t.IsTransfer() || t.IsBalanceCheckpoint() {
-		if categoryID == "" {
-			return t, ""
-		}
 		return t, ProblemTransferCategory
+	}
+	if b.categoryInUse(categoryID) == "" {
+		return t, ProblemCategory
 	}
 	if code := b.wrongCategory(categoryID, t.Amount.IsPositive(), t); code != "" {
 		return t, code
@@ -63,10 +63,7 @@ func (b *books) refiled(t domain.Transaction, categoryID string) (domain.Transac
 		return t, ""
 	}
 	t.CategoryID, t.Splits = categoryID, nil
-	if categoryID != "" {
-		t = lookedAt(t)
-	}
-	return t, ""
+	return lookedAt(t), ""
 }
 
 func (c changed) differs() bool {
@@ -147,10 +144,8 @@ func (s service) Change(ctx context.Context, change Change) (kernel.Receipt, err
 
 func (b *books) checkChange(c Change) error {
 	var problems kernel.Problems
-	if c.CategoryID != nil && *c.CategoryID != "" {
-		if _, ok := b.category[*c.CategoryID]; !ok {
-			problems.Add("category", ProblemCategory)
-		}
+	if c.CategoryID != nil && b.categoryInUse(*c.CategoryID) == "" {
+		problems.Add("category", ProblemCategory)
 	}
 	for _, id := range c.MemberIDs {
 		if _, ok := b.member[strings.TrimSpace(id)]; !ok {

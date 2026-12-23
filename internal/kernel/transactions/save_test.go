@@ -48,7 +48,7 @@ func TestAdd(t *testing.T) {
 func TestAddProblems(t *testing.T) {
 	f, api := household(t)
 	kerneltest.Seed(t, f, kernel.CustomFields, customfields.Def{ID: "f", EntityType: "transaction", Key: "trip", Label: "Trip", Type: customfields.TypeText, Required: true})
-	good := transactions.Draft{ID: "new", Amount: size(1_00), Payee: "Shop", AccountID: "checking", Day: day(17), Custom: map[string]any{"trip": "x"}}
+	good := transactions.Draft{ID: "new", Amount: size(1_00), Payee: "Shop", CategoryID: "food", AccountID: "checking", Day: day(17), Custom: map[string]any{"trip": "x"}}
 	tests := map[string]struct {
 		change func(*transactions.Draft)
 		want   string
@@ -56,10 +56,11 @@ func TestAddProblems(t *testing.T) {
 		"no amount":        {func(d *transactions.Draft) { d.Amount = nil }, transactions.ProblemAmount},
 		"nothing":          {func(d *transactions.Draft) { d.Amount = size(0) }, transactions.ProblemAmount},
 		"no day":           {func(d *transactions.Draft) { d.Day = time.Time{} }, transactions.ProblemDay},
-		"no payee":         {func(d *transactions.Draft) { d.Payee = " " }, transactions.ProblemPayee},
+		"no payee":         {func(d *transactions.Draft) { d.Payee, d.CategoryID = " ", "" }, transactions.ProblemPayee},
 		"no account":       {func(d *transactions.Draft) { d.AccountID = "gone" }, transactions.ProblemAccount},
 		"archived account": {func(d *transactions.Draft) { d.AccountID = "old" }, transactions.ProblemAccount},
 		"other currency":   {func(d *transactions.Draft) { d.AccountID = "euro" }, transactions.ProblemCurrency},
+		"no category":      {func(d *transactions.Draft) { d.CategoryID = "" }, transactions.ProblemCategory},
 		"gone category":    {func(d *transactions.Draft) { d.CategoryID = "gone" }, transactions.ProblemCategory},
 		"income category":  {func(d *transactions.Draft) { d.CategoryID = "pay" }, transactions.ProblemDirection},
 		"spending":         {func(d *transactions.Draft) { d.CategoryID, d.ComesIn = "fun", true }, transactions.ProblemDirection},
@@ -120,7 +121,7 @@ func TestEdit(t *testing.T) {
 	same(t, "parts", []any{got.Splits[0].Amount.Amount + got.Splits[1].Amount.Amount, got.Splits[1].Amount}, []any{int64(-50_01), usd(-20_00)})
 
 	other := form(t, api, "mystery")
-	other.Payee = "Gift shop"
+	other.Payee, other.CategoryID = "Gift shop", "fun"
 	done(t)(api.Edit(t.Context(), other.Edit))
 	same(t, "written by hand", record(t, f, kernel.Transactions, "mystery").Desc, "Gift shop")
 	refused(t, transactions.ProblemAmount, transactions.ProblemDay)(func() (kernel.Receipt, error) {
@@ -136,7 +137,7 @@ func TestEditKeepsOwnFieldsThatTheFormDoesNotShow(t *testing.T) {
 	x.ID, x.Custom = "custom", map[string]any{"hidden": "kept", "shown": "old", "gone": "old"}
 	kerneltest.Seed(t, f, kernel.Transactions, x)
 	edit := form(t, api, "custom")
-	edit.Custom = map[string]any{"shown": "new", "gone": nil}
+	edit.Custom, edit.CategoryID = map[string]any{"shown": "new", "gone": nil}, "fun"
 	done(t)(api.Edit(t.Context(), edit.Edit))
 	same(t, "custom", record(t, f, kernel.Transactions, "custom").Custom, map[string]any{"hidden": "kept", "shown": "new"})
 }
@@ -218,6 +219,7 @@ func TestReadAndAddLine(t *testing.T) {
 	done(t)(api.AddLine(t.Context(), "line", "42 whole foods yesterday", false))
 	line := record(t, f, kernel.Transactions, "line")
 	same(t, "added", []any{line.Amount, line.Payee, line.Date, line.CategoryID}, []any{usd(-42_00), "Whole Foods", day(17), "groceries"})
+	kerneltest.Seed(t, f, kernel.Rules, rules.Rule{ID: "sam", Match: "uncle sam", SetCategoryID: "fun"})
 	done(t)(api.AddLine(t.Context(), "typed", "7 Uncle Sam yesterday", true))
 	typed := record(t, f, kernel.Transactions, "typed")
 	same(t, "as typed", []any{typed.Amount, typed.Payee, typed.Date}, []any{usd(-7_00), "Uncle Sam yesterday", day(18)})
