@@ -32,6 +32,9 @@ type PaceBar struct {
 	Note string
 	// Whole is the bar for all the others together. It is larger and cannot be pressed.
 	Whole bool
+	// Compare says that Limit is no limit but the usual amount. The figures read "$292.20, usually
+	// $171.80", and what goes past it is a deeper ink instead of red.
+	Compare bool
 }
 
 // share is how much of the limit is used, from 0.
@@ -60,7 +63,11 @@ type pace struct {
 
 // of are the figures of a bar and its note: "$242.50 of $205.20, $250 less $44.80 from November".
 func (p *pace) of(b PaceBar) string {
-	text := i18n.T(p.words, "web.picture.pace", i18n.Str("spent", FullAmount(b.Spent)), i18n.Str("limit", FullAmount(b.Limit)))
+	key := "web.picture.pace"
+	if b.Compare {
+		key = "web.picture.pace.usual"
+	}
+	text := i18n.T(p.words, key, i18n.Str("spent", FullAmount(b.Spent)), i18n.Str("limit", FullAmount(b.Limit)))
 	if b.Note != "" {
 		text += ", " + b.Note
 	}
@@ -131,6 +138,7 @@ var (
 	paceFill = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: absolute; inset-block: 0.25rem; inset-inline: 0; transform-origin: 0 50%; scale: var(--share) 1; background: var(--fw-chart-1)"),
 			css.AttrSel(`[data-tone="watch"]`, css.Decls("background: var(--fw-chart-3)")), css.AttrSel(`[data-over="true"]`, css.Decls("background: var(--fw-signal); scale: var(--all) 1")),
+			css.AttrSel(`[data-over="usual"]`, css.Decls("background: color-mix(in srgb, var(--fw-chart-1) 60%, var(--fw-fg)); scale: var(--all) 1")),
 			css.AttrSel(`[data-torn="true"]`, css.Decls("clip-path: polygon(0 0, 100% 0, calc(100% - 0.5rem) 16%, 100% 33%, calc(100% - 0.5rem) 50%, 100% 67%, calc(100% - 0.5rem) 84%, 100% 100%, 0 100%)")),
 			css.Container("(min-width: 44rem)", css.Decls("inset-block: var(--pace-gap, 0.875rem)")),
 			css.Media("(prefers-reduced-motion: no-preference)", css.Transition("scale var(--fw-duration-long) var(--fw-ease-out)")))
@@ -208,6 +216,12 @@ func (p *pace) bar(ctx context.Context, s *stage, item rx.Read[PaceBar]) h.Node 
 		}))...)
 	}
 	torn := h.BindAttr("data-torn", func(t *rx.Track) string { return boolText(item.Get(t).share() > paceMost) })
+	over := h.BindAttr("data-over", func(t *rx.Track) string {
+		if item.Get(t).Compare {
+			return "usual"
+		}
+		return "true"
+	})
 	// Up to the limit it is ink like the others. Only what goes over it is red.
 	within := func(b PaceBar) float64 { return min(b.share(), 1) }
 	items := []h.Item{paceRow.Sheet(),
@@ -217,7 +231,7 @@ func (p *pace) bar(ctx context.Context, s *stage, item rx.Read[PaceBar]) h.Node 
 		h.Span(paceLane.Sheet(), h.Aria("hidden", "true"), h.Data("lane", ""),
 			css.BindProp("--limit", place(func(PaceBar) float64 { return 1 })), css.BindProp("--share", place(within)), css.BindProp("--all", place(PaceBar.share)),
 			css.BindProp("--today", place(func(b PaceBar) float64 { return float64(b.Elapsed) / 100 })),
-			h.Span(paceTrack.Sheet()), fills(PaceBar.share, h.Data("over", "true"), torn), fills(within, tone), h.Span(paceLimit.Sheet()),
+			h.Span(paceTrack.Sheet()), fills(PaceBar.share, over, torn), fills(within, tone), h.Span(paceLimit.Sheet()),
 			h.If(func(t *rx.Track) bool { e := item.Get(t).Elapsed; return e > 0 && e < 100 }, func(context.Context) h.Node { return h.Span(paceToday.Sheet()) })),
 		h.BindAttr("data-whole", func(t *rx.Track) string { return boolText(item.Get(t).Whole) })}
 	if s.choose == nil || item.Peek().Whole {

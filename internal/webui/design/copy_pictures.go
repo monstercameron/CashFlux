@@ -28,4 +28,5 @@ var copyPictures = i18n.Catalog{Messages: map[string]string{
 	"web.picture.stop.done":    "Done",
 	"web.picture.stop.unclear": "Cannot be judged yet",
 	"web.picture.pace":         "{spent} of {limit}",
+	"web.picture.pace.usual":   "{spent}, usually {limit}",
 }}

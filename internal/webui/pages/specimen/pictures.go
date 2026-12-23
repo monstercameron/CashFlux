@@ -190,6 +190,14 @@ func pacePart(ctx context.Context, _ *router.Context) h.Node {
 				return design.Showpiece(ctx, design.ShowpieceOpts{ID: "pace", Title: kit.Lit("One budget is faster than the month"), Choose: func(string) {}, Picture: design.PacePicture(bars)})
 			},
 			func(ctx context.Context) h.Node {
+				usual := func(id, name, says string, spent, usual float64) design.PaceBar {
+					return design.PaceBar{ID: id, Name: name, Says: says, Spent: dollarsOf(spent), Limit: dollarsOf(usual), Compare: true}
+				}
+				return design.Showpiece(ctx, design.ShowpieceOpts{ID: "usual", Title: kit.Lit("Eating out cost the most more than usual"), Choose: func(string) {}, Picture: design.PacePicture(rx.Const([]design.PaceBar{
+					usual("out", "Eating out", "$120.40 more than usual", 292.2, 171.8), usual("food", "Groceries", "$34.10 less than usual", 415.9, 450), usual("fun", "Fun", "$8.00 more than usual", 53, 45),
+				}))})
+			},
+			func(ctx context.Context) h.Node {
 				return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "change"}, Label: kit.Lit("Move $60.00 to Groceries"), OnClick: func() { moved.Set(!moved.Peek()) }})
 			},
 		}})
