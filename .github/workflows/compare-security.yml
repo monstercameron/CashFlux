@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 defaults:
   run:
-    shell: bash
+    shell: "bash {0}" # without -e: every line runs, and the summary tells what failed
 env:
   NAMED: >-
     TestAStartKeepsEveryValueOfTheDevice TestChangesForOthersHaveNothingOfTheDevice TestAWorkspaceFromAFileGetsTheAIAddressOfTheDevice
