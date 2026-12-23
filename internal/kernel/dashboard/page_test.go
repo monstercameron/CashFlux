@@ -864,3 +864,55 @@ func TestAMissedMinimumPayment(t *testing.T) {
 		}
 	}
 }
+
+// #885: archiving (or hiding in one member's view) the funding account of a recurring debt payment
+// must not resurrect the debt's raw minimum payment on Home.
+func TestArchivingAFundingAccountDoesNotResurrectADebtMinimum(t *testing.T) {
+	f, api := sample(t)
+	kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "ann", Name: "Ann"}, domain.Member{ID: "kim", Name: "Kim"})
+	oldChk := account("old-chk", "USD", 50000)
+	oldChk.Archived = true
+	annChk, kimChk := account("ann-chk", "USD", 100000), account("kim-chk", "USD", 100000)
+	annChk.OwnerID, kimChk.OwnerID = "ann", "kim"
+	loan := account("loan", "USD", -1000000)
+	loan.Class, loan.Type, loan.OwnerID, loan.DueDayOfMonth, loan.MinPayment = domain.ClassLiability, domain.TypeLoan, domain.GroupOwnerID, 20, usd(32000)
+	otherLoan := account("other-loan", "USD", -500000)
+	otherLoan.Class, otherLoan.Type, otherLoan.OwnerID, otherLoan.DueDayOfMonth, otherLoan.MinPayment = domain.ClassLiability, domain.TypeLoan, domain.GroupOwnerID, 21, usd(15000)
+	kerneltest.Seed(t, f, kernel.Accounts, oldChk, annChk, kimChk, loan, otherLoan)
+
+	payLoan := repeating("pay-loan", 32000, on(3, 20))
+	payLoan.AccountID = "old-chk"
+	payOther := repeating("pay-other", 15000, on(3, 21))
+	payOther.AccountID = "kim-chk"
+	rent := repeating("rent", 40000, on(3, 31))
+	rent.AccountID = "checking"
+	annRent := repeating("ann-rent", 20000, on(3, 31))
+	annRent.AccountID = "ann-chk"
+	kerneltest.Seed(t, f, kernel.Recurring, payLoan, payOther, rent, annRent)
+
+	whole := home(t, api, "", dashboard.TileBills)
+	if whole.Spendable.Bills.Amount != usd(75000) || whole.Spendable.BillCount != 3 || whole.Spendable.LateCount != 0 {
+		t.Fatalf("whole spendable: %+v", whole.Spendable)
+	}
+	if whole.Tiles.Bills.Total != 3 || whole.Tiles.Bills.Due.Amount != usd(75000) {
+		t.Fatalf("whole bills tile: %+v", whole.Tiles.Bills)
+	}
+	for _, row := range whole.Tiles.Bills.Rows {
+		if row.ID == "loan" || row.ID == "recurring:pay-loan" || row.ID == "other-loan" {
+			t.Errorf("whole bills tile resurrected debt minimum: %+v", row)
+		}
+	}
+
+	ann := home(t, api, "ann", dashboard.TileBills)
+	if ann.Spendable.Bills.Amount != usd(20000) || ann.Spendable.BillCount != 1 || ann.Spendable.LateCount != 0 {
+		t.Fatalf("ann spendable: %+v", ann.Spendable)
+	}
+	if ann.Tiles.Bills.Total != 1 || ann.Tiles.Bills.Due.Amount != usd(20000) || ann.Tiles.Bills.Rows[0].ID != "recurring:ann-rent" {
+		t.Fatalf("ann bills tile: %+v", ann.Tiles.Bills)
+	}
+	for _, need := range ann.Needs {
+		if need.RecordID == "loan" || need.RecordID == "other-loan" {
+			t.Errorf("ann needs resurrected debt minimum: %+v", need)
+		}
+	}
+}

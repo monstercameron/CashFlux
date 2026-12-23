@@ -26,17 +26,26 @@ type dueBill struct {
 	waiting bool
 }
 
-// recurringInView returns the repeating payments of the accounts in view and those without an
-// account, which belong to everyone.
-func (f *facts) recurringInView() []domain.Recurring {
+// billsInView keeps the bills of the accounts in view and recurring payments without an account,
+// after bills.Outstanding has deduplicated debt minimums against all recurring items (#885).
+func (f *facts) billsInView(list []bills.Bill) []bills.Bill {
 	if !f.limited {
-		return f.recurring
+		return list
 	}
 	inView := map[string]bool{"": true}
 	for _, account := range f.accounts {
 		inView[account.ID] = true
 	}
-	return slices.DeleteFunc(slices.Clone(f.recurring), func(item domain.Recurring) bool { return !inView[item.AccountID] })
+	funded := make(map[string]string, len(f.recurring))
+	for _, item := range f.recurring {
+		funded[bills.RecurringBill(item.ID)] = item.AccountID
+	}
+	return slices.DeleteFunc(list, func(bill bills.Bill) bool {
+		if id, ok := funded[bill.AccountID]; ok {
+			return !inView[id]
+		}
+		return !inView[bill.AccountID]
+	})
 }
 
 // outstanding returns late bills and the unpaid ones up to and including until, soonest first.
@@ -45,11 +54,11 @@ func (f *facts) outstanding(until time.Time) ([]dueBill, error) {
 	if err != nil {
 		return nil, err
 	}
-	recurring := f.recurringInView()
-	unpaid, err := bills.Outstanding(f.accounts, recurring, payable.Settled, f.today, until)
+	unpaid, err := bills.Outstanding(f.accounts, f.recurring, payable.Settled, f.today, until)
 	if err != nil {
 		return nil, err
 	}
+	unpaid = f.billsInView(unpaid)
 	if unpaid, err = bills.Left(unpaid, payable.Rest); err != nil {
 		return nil, err
 	}
@@ -57,7 +66,7 @@ func (f *facts) outstanding(until time.Time) ([]dueBill, error) {
 		return nil, err
 	}
 	collected := map[string]bool{}
-	for _, item := range recurring {
+	for _, item := range f.recurring {
 		collected[bills.RecurringBill(item.ID)] = item.Autopay || item.Autopost
 	}
 	out := make([]dueBill, len(unpaid))
@@ -171,15 +180,19 @@ func (f *facts) toSpend() (saving.ToSpend, error) {
 	if err != nil {
 		return saving.ToSpend{}, err
 	}
-	spend, err := book.ToSpend(saving.View{
-		Member: f.limited,
-		Account: func(id string) bool {
-			return slices.ContainsFunc(f.accounts, func(a domain.Account) bool { return a.ID == id })
-		},
-		Goal: func(goal domain.Goal) bool {
-			return slices.ContainsFunc(f.goals, func(g domain.Goal) bool { return g.ID == goal.ID })
-		},
-	})
+	var view saving.View
+	if f.limited {
+		view = saving.View{
+			Member: true,
+			Account: func(id string) bool {
+				return slices.ContainsFunc(f.accounts, func(a domain.Account) bool { return a.ID == id })
+			},
+			Goal: func(goal domain.Goal) bool {
+				return slices.ContainsFunc(f.goals, func(g domain.Goal) bool { return g.ID == goal.ID })
+			},
+		}
+	}
+	spend, err := book.ToSpend(view)
 	if err == nil {
 		f.spend = &spend
 	}

@@ -139,6 +139,53 @@ func TestToSpendOfOneMember(t *testing.T) {
 	}
 }
 
+// #885: archiving or hiding the funding account of a recurring debt payment must not resurrect the
+// debt's raw minimum payment as an open bill.
+func TestArchivingAFundingAccountDoesNotResurrectADebtMinimum(t *testing.T) {
+	archived := account("old-chk", domain.TypeChecking, usd(500000))
+	archived.Archived = true
+	live := account("live-chk", domain.TypeChecking, usd(200000))
+	other := account("other-chk", domain.TypeChecking, usd(100000))
+	loan := account("loan", domain.TypeLoan, usd(-1000000))
+	loan.Class, loan.DueDayOfMonth, loan.MinPayment = domain.ClassLiability, 25, usd(32000)
+	otherLoan := account("other-loan", domain.TypeLoan, usd(-500000))
+	otherLoan.Class, otherLoan.DueDayOfMonth, otherLoan.MinPayment = domain.ClassLiability, 27, usd(15000)
+	f := home(t, archived, live, other, loan, otherLoan)
+	payLoan := bill("pay-loan", usd(-32000), day(3, 25))
+	payLoan.AccountID = "old-chk"
+	payOther := bill("pay-other", usd(-15000), day(3, 27))
+	payOther.AccountID = "other-chk"
+	rent := bill("rent", usd(-40000), day(3, 31))
+	rent.AccountID = "live-chk"
+	kerneltest.Seed(t, f, kernel.Recurring, payLoan, payOther, rent)
+
+	b := read(t, f)
+	whole := toSpend(t, b, saving.View{})
+	if whole.Bills.Amount != usd(55000) || len(whole.Owed.Late) != 0 || len(whole.Owed.Open) != 2 {
+		t.Fatalf("whole: %+v, owed %+v", whole, whole.Owed)
+	}
+	for _, b := range whole.Owed.All() {
+		if b.AccountID == "loan" || b.AccountID == "recurring:pay-loan" || b.AccountID == "other-loan" {
+			t.Errorf("whole resurrected or kept archived-funded debt bill: %+v", b)
+		}
+	}
+
+	activeOnly := toSpend(t, b, saving.View{Account: func(id string) bool { return id != "old-chk" }})
+	if activeOnly.Bills.Amount != usd(55000) || len(activeOnly.Owed.Late) != 0 || len(activeOnly.Owed.Open) != 2 {
+		t.Fatalf("activeOnly: %+v, owed %+v", activeOnly, activeOnly.Owed)
+	}
+	for _, b := range activeOnly.Owed.All() {
+		if b.AccountID == "loan" || b.AccountID == "recurring:pay-loan" || b.AccountID == "other-loan" {
+			t.Errorf("activeOnly resurrected or kept archived-funded debt bill: %+v", b)
+		}
+	}
+
+	member := toSpend(t, b, saving.View{Member: true, Account: func(id string) bool { return id == "live-chk" || id == "loan" || id == "other-loan" }})
+	if member.Bills.Amount != usd(40000) || len(member.Owed.Late) != 0 || len(member.Owed.Open) != 1 || member.Owed.Open[0].AccountID != "recurring:rent" {
+		t.Errorf("member: %+v, owed %+v", member, member.Owed)
+	}
+}
+
 // Whatever has no exchange rate is named, and never counts as nothing.
 func TestToSpendNamesWhatHasNoRate(t *testing.T) {
 	f := household(t)

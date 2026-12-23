@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -64,7 +65,7 @@ func (b Book) ToSpend(view View) (ToSpend, error) {
 	h := safespend.Household{
 		Accounts:     slices.DeleteFunc(slices.Clone(b.Accounts), func(a domain.Account) bool { return !inView(a.ID) }),
 		Transactions: b.Transactions,
-		Recurring:    slices.DeleteFunc(slices.Clone(b.Items), func(i domain.Recurring) bool { return i.AccountID != "" && !inView(i.AccountID) }),
+		Recurring:    b.Items,
 		Goals:        b.All, Asks: view.Goal, Earmarks: b.decided, Settled: b.Settled, Rest: b.Rest, Behind: b.Behind, Rates: b.Rates, Today: b.Today,
 	}
 	out := ToSpend{Until: safespend.Until(b.Today), Lacking: money.Zero(b.Rates.Base)}
@@ -80,8 +81,13 @@ func (b Book) ToSpend(view View) (ToSpend, error) {
 	for _, holding := range holdings {
 		out.Accounts, cash.Amounts = append(out.Accounts, holding.Account), append(cash.Amounts, holding.Balance)
 	}
-	if out.Owed, err = h.Owed(); err != nil {
+	full := h
+	full.Accounts = b.Accounts
+	if out.Owed, err = full.Owed(); err != nil {
 		return out, err
+	}
+	if view.Account != nil {
+		out.Owed = filterOwed(out.Owed, b.Items, inView)
 	}
 	asked := h.Ask(b.Goals)
 	planned, err := h.Planned(out.Owed)
@@ -107,6 +113,25 @@ func (b Book) ToSpend(view View) (ToSpend, error) {
 		keep.Amount = 0
 	}
 	return out, out.judge(keep)
+}
+
+// filterOwed keeps bills funded by accounts in view (or without a funding account) after deduplicating
+// against all recurring items, so hiding or archiving a funding account never resurrects a debt's minimum
+// payment (#885).
+func filterOwed(owed safespend.Owed, items []domain.Recurring, inView func(string) bool) safespend.Owed {
+	funded := make(map[string]string, len(items))
+	for _, item := range items {
+		funded[bills.RecurringBill(item.ID)] = item.AccountID
+	}
+	drop := func(bill bills.Bill) bool {
+		if id, ok := funded[bill.AccountID]; ok {
+			return id != "" && !inView(id)
+		}
+		return !inView(bill.AccountID)
+	}
+	owed.Late = slices.DeleteFunc(owed.Late, drop)
+	owed.Open = slices.DeleteFunc(owed.Open, drop)
+	return owed
 }
 
 // flat is what the goals would ask for if none of them counted on growth, or nil when that is no more
