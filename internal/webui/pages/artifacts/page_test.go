@@ -11,6 +11,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
 	"github.com/monstercameron/GoWebFrameWerks/web/device"
 	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
@@ -269,6 +270,15 @@ func TestAddSeveral(t *testing.T) {
 	s.WaitFor("both files", func() bool { return strings.Count(s.Text(), "Say what it is for") == 2 })
 	s.Press("button", "Done")
 	s.WaitFor("them in the list", func() bool { return drawers(s) == 0 && has(s, "shoes")() })
+}
+
+func TestDropOnThePage(t *testing.T) {
+	s := open(t, examples(), "/artifacts")
+	s.WaitFor("the list", has(s, "Home insurance"))
+	s.DispatchWindowEventData("dragenter", testkit.EventData{})
+	s.WaitFor("the veil", has(s, "Drop to add"))
+	s.QueryAll(`[data-veil]`)[0].DropFiles(device.NewMemoryFile("dropped.pdf", "application/pdf", []byte("a")))
+	s.WaitFor("it in the list", func() bool { return drawers(s) == 0 && has(s, "dropped")() })
 }
 
 func TestSayWhatItIsFor(t *testing.T) {

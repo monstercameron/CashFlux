@@ -66,6 +66,7 @@ func Page(area artifacts.API) router.PageFunc {
 					}
 				}},
 				Title: kit.Msg("web.artifacts.title"), Main: &add, MainWhen: inHead,
+				Drop:     &design.DropOpts{PickFilesOpts: f.adding("web.artifacts.drop"), When: func(t *rx.Track) bool { p, _ := f.page.Get(t); return canAdd(p) }},
 				ViewOnly: func(t *rx.Track) bool { p, ok := f.page.Get(t); return ok && !p.CanEdit },
 				Opening: func(t *rx.Track) *design.Opening {
 					p, _ := f.page.Get(t)

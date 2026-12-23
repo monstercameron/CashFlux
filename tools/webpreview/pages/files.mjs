@@ -249,8 +249,9 @@ await step(desk, "delete, and take it back", async () => {
 });
 await step(desk, "drop a file on the page", async () => {
   const data = await desk.evaluateHandle(() => { const d = new DataTransfer(); d.items.add(new File(["%PDF-1.4\n%%EOF"], "dropped.pdf", { type: "application/pdf" })); return d; });
-  const place = desk.locator("main [data-row]").first();
-  for (const type of ["dragenter", "dragover"]) await place.dispatchEvent(type, { dataTransfer: data });
+  await desk.locator("main [data-row]").first().dispatchEvent("dragenter", { dataTransfer: data });
+  const place = desk.locator("[data-veil]");
+  await place.dispatchEvent("dragover", { dataTransfer: data });
   await shot(desk, "12-dragging", false);
   await place.dispatchEvent("drop", { dataTransfer: data });
   await row(desk, "dropped").waitFor({ timeout: 5000 });

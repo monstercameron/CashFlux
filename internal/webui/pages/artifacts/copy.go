@@ -100,6 +100,7 @@ var Copy = i18n.Catalog{
 		"web.artifacts.kind.table":         "Table",
 		"web.artifacts.kind.other":         "Other",
 		"web.artifacts.new.text":           "Pictures, PDFs, tables and other papers, up to {limit} MB each.",
+		"web.artifacts.drop":               "Drop to add",
 		"web.artifacts.new.drop":           "Choose files",
 		"web.artifacts.new.for":            "Say what it is for",
 		"web.artifacts.new.done":           "Done",

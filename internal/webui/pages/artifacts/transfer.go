@@ -29,19 +29,23 @@ func upload(file design.PickedFile) artifacts.Upload {
 func (f *files) addForm(ctx context.Context, close func()) h.Node {
 	return h.Div(ds.ColStack,
 		h.P(ds.Prose, h.T(i18n.T(ctx, "web.artifacts.new.text", i18n.Int("limit", artifacts.MaxBytes>>20)))),
-		design.PickFiles(ctx, design.PickFilesOpts{
-			Label: kit.Msg("web.artifacts.new.drop"), Multiple: true,
-			Add: func(ctx context.Context, id string, file design.PickedFile) (kernel.Receipt, error) {
-				return f.area.Add(ctx, artifacts.Draft{FileID: id, Upload: upload(file)})
-			},
-			Done: kit.Msg("web.artifacts.did.added"),
-			Line: func(id string) *widgets.Action {
-				return &widgets.Action{ID: "for", Label: kit.Msg("web.artifacts.new.for"), Variant: kit.Ghost, OnClick: func() {
-					f.rc.Navigate("/artifacts?"+attachKey+"="+url.QueryEscape(id), router.WithScroll(false))
-				}}
-			},
-		}),
+		design.PickFiles(ctx, f.adding("web.artifacts.new.drop")),
 		kit.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.artifacts.new.done"), Variant: kit.Secondary, OnClick: close}))
+}
+
+// adding is how files are added, in the drawer and by dropping them anywhere on the page.
+func (f *files) adding(label string) design.PickFilesOpts {
+	return design.PickFilesOpts{
+		Label: kit.Msg(label), Multiple: true, Done: kit.Msg("web.artifacts.did.added"),
+		Add: func(ctx context.Context, id string, file design.PickedFile) (kernel.Receipt, error) {
+			return f.area.Add(ctx, artifacts.Draft{FileID: id, Upload: upload(file)})
+		},
+		Line: func(id string) *widgets.Action {
+			return &widgets.Action{ID: "for", Label: kit.Msg("web.artifacts.new.for"), Variant: kit.Ghost, OnClick: func() {
+				f.rc.Navigate("/artifacts?"+attachKey+"="+url.QueryEscape(id), router.WithScroll(false))
+			}}
+		},
+	}
 }
 
 func (f *files) restoreForm(ctx context.Context, close func()) h.Node {
