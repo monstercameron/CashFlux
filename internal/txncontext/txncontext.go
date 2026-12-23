@@ -90,10 +90,15 @@ func Vars(base map[string]float64, txn domain.Transaction, transactions []domain
 	return vars
 }
 
-// Strings returns the transaction's names and texts. One that it does not have reads "".
+// Strings returns the transaction's names and texts. One that it does not have reads "". Lines of a
+// bank's file have a text and no payee, so the text stands for the payee, as in payeebase.Key.
 func Strings(txn domain.Transaction, accounts []domain.Account, categories []domain.Category, defs []customfields.Def) map[string]string {
+	payee := txn.Payee
+	if strings.TrimSpace(payee) == "" {
+		payee = txn.Desc
+	}
 	strs := map[string]string{
-		"txn_payee":    txn.Payee,
+		"txn_payee":    payee,
 		"txn_desc":     txn.Desc,
 		"txn_tags":     strings.Join(txn.Tags, ","),
 		"txn_account":  "",

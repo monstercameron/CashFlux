@@ -66,3 +66,12 @@ func TestNewWithoutAnythingToLookUp(t *testing.T) {
 		}
 	}
 }
+
+// A line of a bank's file has a text and no payee.
+func TestTheTextStandsForAMissingPayee(t *testing.T) {
+	for _, payee := range []string{"", " "} {
+		if got := Strings(domain.Transaction{Payee: payee, Desc: "UBER TRIP"}, nil, nil, nil)["txn_payee"]; got != "UBER TRIP" {
+			t.Errorf("payee %q: got %q", payee, got)
+		}
+	}
+}
