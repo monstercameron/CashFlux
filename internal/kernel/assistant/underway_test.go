@@ -53,7 +53,7 @@ func (h *home) unused(t *testing.T, conversation, answer string) {
 	if len(h.service.asked) != 1 {
 		t.Errorf("asked %d times", len(h.service.asked))
 	}
-	if got := h.spending(t); got.open != 0 || got.booked == 0 {
+	if got := h.spending(t); got.Open != 0 || got.Booked == 0 {
 		t.Errorf("what was sent is not booked: %+v", got)
 	}
 	if err := h.RunDue(t.Context()); err != nil || len(h.service.asked) != 1 {
@@ -231,7 +231,7 @@ func TestStoppedBeforeItWasSent(t *testing.T) {
 			if err != nil || got.State != Stopped || got.Proposal != nil {
 				t.Errorf("%+v, %v", got, err)
 			}
-			if spent := h.spending(t); len(h.service.asked) != 0 || spent.booked != 0 || spent.open != 0 {
+			if spent := h.spending(t); len(h.service.asked) != 0 || spent.Booked != 0 || spent.Open != 0 {
 				t.Errorf("asked %d times, %+v", len(h.service.asked), spent)
 			}
 		})

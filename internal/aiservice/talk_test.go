@@ -43,7 +43,14 @@ func TestTalk(t *testing.T) {
 }
 
 func TestTalkThatFails(t *testing.T) {
-	for cause, want := range map[ai.Cause]error{ai.CauseKey: assistant.ErrKey, ai.CauseNotReached: assistant.ErrOffline} {
+	for cause, want := range map[ai.Cause]error{
+		ai.CauseKey:        assistant.ErrKey,
+		ai.CauseNotReached: assistant.ErrOffline,
+		ai.CauseBusy:       assistant.ErrDeclined,
+		ai.CauseNoCredit:   assistant.ErrDeclined,
+		ai.CauseModel:      assistant.ErrDeclined,
+		ai.CauseRejected:   assistant.ErrDeclined,
+	} {
 		fails := func(begun bool) Sender {
 			return func(_ []ai.Message, _ []ai.Tool, piece func(string), _ func(ai.Message, ai.Usage), failed func(ai.Failure)) func() {
 				if begun {
@@ -64,14 +71,14 @@ func TestTalkThatFails(t *testing.T) {
 	}
 	// Whether something was sent does not depend on what came in, and neither do words of the service
 	// decide anything.
-	for cause, want := range map[ai.Cause]error{ai.CauseOff: assistant.ErrNotSent, ai.CauseNotSent: assistant.ErrNotSent, ai.CauseStopped: assistant.ErrStopped, ai.CauseOther: nil} {
+	for cause, want := range map[ai.Cause]error{ai.CauseOff: assistant.ErrNotSent, ai.CauseNotSent: assistant.ErrNotSent, ai.CauseStopped: assistant.ErrStopped, ai.CauseOther: nil, ai.CauseGaveUp: nil} {
 		for _, words := range []string{"Your API key is wrong. Couldn't reach it.", ""} {
 			send := func(_ []ai.Message, _ []ai.Tool, _ func(string), _ func(ai.Message, ai.Usage), failed func(ai.Failure)) func() {
 				failed(ai.Failure{Cause: cause, Message: words})
 				return func() {}
 			}
 			got, err := Talk(t.Context(), question, send, nil)
-			if err == nil || want != nil && !errors.Is(err, want) || want == nil && (errors.Is(err, assistant.ErrKey) || errors.Is(err, assistant.ErrOffline)) {
+			if err == nil || want != nil && !errors.Is(err, want) || want == nil && (errors.Is(err, assistant.ErrKey) || errors.Is(err, assistant.ErrOffline) || errors.Is(err, assistant.ErrDeclined)) {
 				t.Errorf("cause %d, %q: %+v, %v", cause, words, got, err)
 			}
 		}

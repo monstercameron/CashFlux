@@ -721,6 +721,7 @@ Countint
 type UseKind string
 type Verdict string
 type View struct{ Words string }
+var ErrDeclined
 var ErrKey
 var ErrNotSent
 var ErrOffline

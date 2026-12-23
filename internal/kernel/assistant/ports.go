@@ -48,6 +48,9 @@ var (
 	// ErrNotSent is of a request that was not made, because AI was switched off or set up differently
 	// just before.
 	ErrNotSent = errors.New("assistant: AI is off or set up differently")
+	// ErrDeclined is of a request that the service did no work on, because it has too much to do, or the
+	// account has no credit, or the model is not for it.
+	ErrDeclined = errors.New("assistant: the service declined the request")
 	// ErrStopped is of a request that ended because AI was switched off or set up differently.
 	ErrStopped = errors.New("assistant: the request was stopped")
 )
