@@ -132,6 +132,9 @@ func adminAuthorize(cfg Config, store *Store, w http.ResponseWriter, r *http.Req
 	}
 	if !authorized {
 		auditFromRequest(r, store, user, action+".denied", "admin", resource)
+		if source == adminAuthCookie {
+			clearAdminSessionCookies(w, requestIsSecure(r))
+		}
 		writeErrorJSON(w, ErrorReasonPermissionDenied, "admin access required")
 		return AuthUser{}, false
 	}
@@ -521,7 +524,7 @@ type AdminSuspendRequest struct {
 // handleAdminUserSuspend serves POST /v1/admin/users/{id}/suspend — a reversible
 // account block. Suspending also revokes every session (immediate logout); the
 // suspension marker then blocks new logins and denies the cloud entitlement. An
-// admin cannot suspend their own account (guards against accidental self-lockout).
+// admin cannot change the suspension of their own account, in either direction.
 func handleAdminUserSuspend(cfg Config, store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		admin, target, ok := adminGuard(cfg, store, w, r, "admin.user.suspend", "user")
@@ -533,8 +536,8 @@ func handleAdminUserSuspend(cfg Config, store *Store) http.HandlerFunc {
 			writeErrorJSON(w, ErrorReasonInvalidArgument, "invalid request body")
 			return
 		}
-		if req.Suspended && target == admin.ID {
-			writeErrorJSON(w, ErrorReasonFailedPrecondition, "an admin cannot suspend their own account")
+		if target == admin.ID {
+			writeErrorJSON(w, ErrorReasonFailedPrecondition, "an admin cannot change the suspension of their own account")
 			return
 		}
 		now := time.Now().UTC()

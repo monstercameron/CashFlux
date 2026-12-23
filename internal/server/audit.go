@@ -77,6 +77,7 @@ func handleAuditEvents(cfg Config, store *Store) http.HandlerFunc {
 			return
 		}
 		if source == adminAuthCookie && !operator {
+			clearAdminSessionCookies(w, requestIsSecure(r))
 			writeErrorJSON(w, ErrorReasonPermissionDenied, "owner access required")
 			return
 		}
