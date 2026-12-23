@@ -240,9 +240,13 @@ func (f *facts) goalList(limit int) *Goals {
 	out := &Goals{}
 	for _, goal := range dashboardview.DeriveGoals(f.goals, f.tasks, f.rates, f.today).Rows {
 		e := goal.Evaluation
+		saved, pct := e.Coverage.Saved, e.Progress.Percent
+		if goal.Goal.IsFinancial() {
+			saved, pct = e.Coverage.Covered, e.Coverage.CoveragePercent
+		}
 		row := GoalRow{
 			ID: goal.Goal.ID, Name: goal.Goal.Name, Financial: goal.Goal.IsFinancial(),
-			Saved: e.Coverage.Saved, Target: goal.Goal.TargetAmount, Percent: e.Progress.Percent,
+			Saved: saved, Target: goal.Goal.TargetAmount, Percent: pct,
 			Month: goal.Goal.TargetDate, Reached: e.State == goals.StateCompleted, Unknown: e.Err != nil,
 		}
 		row.OnTrack = !row.Unknown && e.State != goals.StateMissed && e.Pace != goals.PaceDueSoon
