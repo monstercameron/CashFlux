@@ -355,20 +355,24 @@ func SavingsRate(income, expense int64) int {
 
 // Utilization returns credit utilization as a whole percent — how much of a
 // credit limit is used — from a balance and limit (same minor units). It uses
-// the magnitude of the balance (a liability owed is typically negative) and
-// returns ok=false when the limit is non-positive (no meaningful utilization).
+// the magnitude of the balance (a liability owed is typically negative), rounds
+// half away from zero in exact integer arithmetic, and returns ok=false when
+// the limit is non-positive (no meaningful utilization).
 func Utilization(balance, limit int64) (pct int, ok bool) {
 	if limit <= 0 {
 		return 0, false
 	}
-	// Round to the nearest whole percent (not truncate) so every surface that shows
-	// utilization agrees — 17.83% reads as 18% here and in the payoff ladder, which
-	// derives its percent from the engine's rounded float.
-	rounded := math.Round(math.Abs(float64(balance)) * 100 / float64(limit))
-	if rounded >= float64(math.MaxInt) {
+	// Exact half-away-from-zero whole percent in big.Int: no float64 precision loss
+	// and safe for MinInt64 balances.
+	owed := new(big.Int).Abs(big.NewInt(balance))
+	lim := big.NewInt(limit)
+	twice := new(big.Int).Mul(owed, big.NewInt(200))
+	twice.Add(twice, lim)
+	q := twice.Quo(twice, new(big.Int).Mul(lim, big.NewInt(2)))
+	if !q.IsInt64() || q.Int64() > math.MaxInt {
 		return math.MaxInt, true
 	}
-	return int(rounded), true
+	return int(q.Int64()), true
 }
 
 // PercentChange returns the whole-percent change from prev to curr (both in the

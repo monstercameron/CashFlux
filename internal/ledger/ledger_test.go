@@ -3,6 +3,7 @@
 package ledger
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -542,6 +543,13 @@ func TestUtilization(t *testing.T) {
 		{"positive balance magnitude", 5000, 10000, 50, true},
 		{"zero owed", 0, 10000, 0, true},
 		{"over limit", -12000, 10000, 120, true},
+		{"rounds up past half", -1783, 10000, 18, true},
+		{"rounds down below half", -1749, 10000, 17, true},
+		{"exact half rounds away from zero", -29, 200, 15, true},
+		{"exact half at zero rounds to 1", -1, 200, 1, true},
+		{"large amount just below half does not round up via float64", -49499999999999999, 100000000000000000, 49, true},
+		{"large amount just below even half does not round up via float64", -50499999999999999, 100000000000000000, 50, true},
+		{"huge ratio saturates to MaxInt", math.MinInt64, 1, math.MaxInt, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
