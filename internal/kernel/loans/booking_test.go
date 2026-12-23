@@ -124,6 +124,47 @@ func TestInterestFollowsItsPayment(t *testing.T) {
 	expect(t, f, "the last payment is gone", map[string]int64{})
 }
 
+func TestInterestTurnedIntoTransferStaysOnRelease(t *testing.T) {
+	f := household(t, carLoan())
+	change(t, f, pays("p1", "car", on(5, 5), 620_00))
+
+	// Turn the auto-booked interest entry into a transfer paired with a peer in checking (#884).
+	var interest domain.Transaction
+	for _, row := range kerneltest.All(t, f, kernel.Transactions) {
+		if row.ID == may {
+			interest = row
+		}
+	}
+	if interest.ID == "" {
+		t.Fatal("expected interest entry to be booked")
+	}
+	interest.TransferAccountID, interest.TransferGroupID = "checking", "grp-interest"
+	peer := domain.Transaction{
+		ID: "peer-1", AccountID: "checking", Date: interest.Date, Desc: interest.Desc,
+		Amount: usd(99_90), TransferAccountID: "car", TransferGroupID: "grp-interest",
+	}
+	change(t, f, []domain.Transaction{interest, peer})
+
+	// End the original loan payment transfer (as transactions.EndTransfer does) and also record a lender charge:
+	// release must leave the transferred interest leg intact so peer-1 is never orphaned.
+	unlinked := pays("p1", "car", on(5, 5), 620_00)
+	for i := range unlinked {
+		unlinked[i].TransferAccountID, unlinked[i].TransferGroupID = "", ""
+	}
+	change(t, f, unlinked)
+	change(t, f, []domain.Transaction{{ID: "bank", AccountID: "car", Date: on(5, 7), Desc: "Interest charged", Amount: usd(-99_12)}})
+
+	byID := map[string]domain.Transaction{}
+	for _, row := range kerneltest.All(t, f, kernel.Transactions) {
+		byID[row.ID] = row
+	}
+	gotInterest, okI := byID[may]
+	gotPeer, okP := byID["peer-1"]
+	if !okI || !okP || gotInterest.TransferGroupID != "grp-interest" || gotPeer.TransferGroupID != "grp-interest" {
+		t.Fatalf("transferred interest leg or peer lost/corrupted: interest=%+v (%v), peer=%+v (%v)", gotInterest, okI, gotPeer, okP)
+	}
+}
+
 func TestThePersonsChoicesStay(t *testing.T) {
 	f := household(t, carLoan())
 	change(t, f, pays("p1", "car", on(5, 5), 620_00))

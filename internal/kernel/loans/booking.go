@@ -134,10 +134,10 @@ func (b book) follow(tx *kernel.Tx, s share, deltas []kernel.Delta[domain.Transa
 }
 
 // release takes back the entry of a month in which nothing is paid any more, or for which the
-// lender's own charge is on record. One that was matched with a statement stays.
+// lender's own charge is on record. One that was matched with a statement or turned into a transfer stays.
 func (b book) release(tx *kernel.Tx, s share, at string) error {
 	i := b.Find(s.prefix + b.Account.ID + "-" + at)
-	if i < 0 || b.Rows[i].Cleared {
+	if i < 0 || b.Rows[i].Cleared || b.Rows[i].IsTransfer() {
 		return nil
 	}
 	entry := b.Rows[i]
