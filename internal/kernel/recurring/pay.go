@@ -240,24 +240,23 @@ func (s service) PostDue(ctx context.Context) (Posted, error) {
 }
 
 // catchUp books every open due date of an item up to today and returns how many there were. The next due
-// date stays at one that somebody only marked as paid or skipped until something after it is dealt with, so
-// that taking it back opens it again. A match or a booking goes back by itself: see reopen. It stays for
-// good at one whose booking somebody took back, which is for them to pay or to skip.
+// date stays at one that was marked, skipped or paid by an earlier command, so that undoing that command
+// opens it again. A booking after it ends that, because it changes the list of what is marked, and only a
+// command whose records are as it left them can be undone. A match goes back by itself: see reopen. The next
+// due date stays for good at one whose booking somebody took back, which is for them to pay or to skip.
 func catchUp(tx *kernel.Tx, known dates, open unbooked, item domain.Recurring) (int, error) {
 	today, first, count, stays := dateutil.CalendarDayUTC(tx.Now()), item.NextDue, 0, false
-	passed := item
+	held, passed := false, item
 	for i := 0; i < maxDates && !item.DayOf(item.NextDue).After(today) && !item.Ended(item.NextDue); i++ {
 		done, err := known.dealtWith(item.ID, item.NextDue)
 		if err != nil {
 			return 0, err
 		}
-		marked, err := known.onlyMarked(item.ID, item.NextDue)
-		if err != nil {
-			return 0, err
-		}
 		if open.takenBack(item.ID, item.NextDue) {
 			stays = true
-		} else if !done {
+		} else if done {
+			held = held || known.marked(item.ID, item.NextDue)
+		} else {
 			day := item.DayOf(item.NextDue)
 			err := book(tx, item, item.NextDue, day, "")
 			if errors.Is(err, kernel.ErrInvalid) {
@@ -268,9 +267,10 @@ func catchUp(tx *kernel.Tx, known dates, open unbooked, item domain.Recurring) (
 				return 0, err
 			}
 			count++
+			held = false
 		}
 		item = item.Advance()
-		if !marked && !stays {
+		if !held && !stays {
 			passed = item
 		}
 	}

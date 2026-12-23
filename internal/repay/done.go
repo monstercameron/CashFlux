@@ -6,13 +6,15 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // Done reports whether nothing is left to pay for a due date: somebody marked it as paid, or at least the
-// payment saved for the debt came in on the days that count for it, together or in parts. When none is
-// saved, any payment will do. From today on it is done too when nothing is owed.
+// payment saved for the debt came in for it, together or in parts. When none is saved, any payment will do.
+// One that came after the days on which On counts it was late, and still pays the due date when it came
+// before the next one. From today on it is done too when nothing is owed.
 //
 // Household.Done knows in addition what the app books by itself; everybody asks that one.
 func (p *Payments) Done(due time.Time) (bool, error) {
@@ -24,12 +26,32 @@ func (p *Payments) Done(due time.Time) (bool, error) {
 	if p.known && p.owed <= 0 && !due.Before(p.today) {
 		return true, nil
 	}
-	found, err := p.On(due)
-	return found.Amount > 0 && found.Amount >= least(p.account), err
+	paid, err := p.paidFor(due)
+	return paid > 0 && paid >= least(p.account), err
+}
+
+// paidFor adds up what came in for a due date, also late.
+func (p *Payments) paidFor(due time.Time) (int64, error) {
+	from, before, paid := p.opens(due), p.next(due), int64(0)
+	for _, m := range p.moves {
+		if m.day.Before(from) || !m.day.Before(before) {
+			continue
+		}
+		var err error
+		if paid, err = money.Add(paid, max(0, m.pay)); err != nil {
+			return 0, err
+		}
+	}
+	return paid, nil
+}
+
+// next is the due date after another one.
+func (p *Payments) next(due time.Time) time.Time {
+	return bills.NextDue(dayOf(p.account), due.AddDate(0, 0, 1))
 }
 
 // PaidOn returns the day on which the payments for a due date came to the one saved for the debt. It is
-// zero when they did not, also when somebody marked it as paid.
+// zero when they did not on the days on which On counts them, also when somebody marked it as paid.
 func (p *Payments) PaidOn(due time.Time) (time.Time, error) {
 	window, err := p.On(due)
 	if err != nil {

@@ -301,30 +301,57 @@ func TestDamagedListsStopPayments(t *testing.T) {
 
 // TestOccurrencesFollowTheModel walks through formal/recurring/Occurrence.tla with the real
 // commands: whatever the app, a person and the bank do, no due date is paid for twice, none that
-// is open is passed over, and a match that somebody took apart stays apart.
+// is open is passed over, a match that somebody took apart stays apart, and the app does not book again
+// what somebody took back.
 func TestOccurrencesFollowTheModel(t *testing.T) {
-	seen := map[string]int{}
+	seen, steps := map[string]int{}, []string{"day", "post", "pay", "mark", "bank", "unmatch", "delete", "undo"}
 	for run := range uint64(60) {
 		pick := rand.New(rand.NewPCG(run, 0)).IntN
 		start := bill("gym", day(3, 1))
 		start.Cadence, start.Autopost = domain.CadenceWeekly, run%2 == 0
 		f, api := setup(t, start)
 		f.Clock.Set(day(3, 1))
-		refusals := map[string]bool{}
+		refusals, takenBack := map[string]bool{}, map[time.Time]bool{}
+		var receipts []kernel.Receipt
 		for step := range 25 {
 			due := day(3, 1).AddDate(0, 0, 7*pick(5))
-			name := []string{"day", "post", "pay", "mark", "bank", "unmatch", "delete"}[pick(7)]
+			name := steps[pick(len(steps))]
 			var err error
 			switch name {
 			case "day":
 				f.Clock.Set(f.Kernel.Now().AddDate(0, 0, 3))
 			case "post":
-				_, err = api.PostDue(t.Context())
+				var posted Posted
+				posted, err = api.PostDue(t.Context())
+				receipts = append(receipts, posted.Receipt)
 			case "pay":
-				_, err = api.Pay(t.Context(), Payment{ID: "gym", Due: due})
+				var paid Paid
+				if paid, err = api.Pay(t.Context(), Payment{ID: "gym", Due: due}); paid.Changed() {
+					delete(takenBack, due)
+				}
+				receipts = append(receipts, paid.Receipt)
 			case "mark":
 				if pick(4) == 0 {
-					_, err = api.MarkPaid(t.Context(), bills.RecurringBill("gym"), due)
+					var marked kernel.Receipt
+					marked, err = api.MarkPaid(t.Context(), bills.RecurringBill("gym"), due)
+					receipts = append(receipts, marked)
+				}
+			case "undo":
+				if len(receipts) == 0 {
+					continue
+				}
+				before := bookedDays(t, f)
+				last := receipts[len(receipts)-1]
+				receipts = receipts[:len(receipts)-1]
+				var undone kernel.Receipt
+				if undone, err = f.Undo(t.Context(), last); errors.Is(err, kernel.ErrConflict) || err == nil && !undone.Changed() {
+					continue
+				}
+				after := bookedDays(t, f)
+				for day := range before {
+					if !after[day] {
+						takenBack[day] = true
+					}
 				}
 			case "bank":
 				id := fmt.Sprintf("bank-%d", step)
@@ -355,16 +382,47 @@ func TestOccurrencesFollowTheModel(t *testing.T) {
 				seen[name]++
 			}
 			checkOccurrences(t, f, refusals)
+			for day := range bookedDays(t, f) {
+				if takenBack[day] {
+					t.Errorf("%s was booked again", day)
+				}
+			}
 			if t.Failed() {
 				t.Fatalf("run %d, step %d: %s %s", run, step, name, due)
 			}
 		}
 	}
-	for _, name := range []string{"day", "post", "pay", "mark", "bank", "unmatch", "delete"} {
+	for _, name := range steps {
 		if seen[name] < 20 {
 			t.Errorf("%s only happened %d times", name, seen[name])
 		}
 	}
+}
+
+// bookedDays are the due dates that the app has booked.
+func bookedDays(t *testing.T, f *kerneltest.Fixture) map[time.Time]bool {
+	t.Helper()
+	out, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (map[time.Time]bool, error) {
+		known, err := readDates(r)
+		if err != nil {
+			return nil, err
+		}
+		out := map[time.Time]bool{}
+		for due := day(3, 1); due.Before(day(6, 1)); due = due.AddDate(0, 0, 7) {
+			isBooked, err := known.Booked("gym", due)
+			if err != nil {
+				return nil, err
+			}
+			if isBooked {
+				out[due] = true
+			}
+		}
+		return out, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 func checkOccurrences(t *testing.T, f *kerneltest.Fixture, refusals map[string]bool) {

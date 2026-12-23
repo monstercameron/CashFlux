@@ -3,6 +3,7 @@
 package repay
 
 import (
+	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
@@ -50,8 +51,6 @@ func (h Household) Behind(accounts []domain.Account) ([]bills.Bill, error) {
 // too late, nothing was owed or is owed now, or no payment of this debt was ever entered, so that its
 // payments are likely made without telling the app. Not late is one that may still be booked, and one of
 // which a part came in.
-//
-// A payment after the days that count for the due date still pays it, because it is no longer missing.
 func (p *Payments) open(due time.Time) (rest int64, part, waiting bool, err error) {
 	if p.known && p.owed <= 0 {
 		return 0, false, false, nil
@@ -63,20 +62,12 @@ func (p *Payments) open(due time.Time) (rest int64, part, waiting bool, err erro
 	if err != nil || found.Verdict == Unjudged || found.Verdict == Unsure {
 		return 0, false, false, err
 	}
-	paid := found.Amount
-	for _, m := range p.moves {
-		if !m.day.After(found.To) {
-			continue
-		}
-		if m.unsure != nil {
-			return 0, false, false, nil
-		}
-		if paid, err = money.Add(paid, max(0, m.pay)); err != nil {
-			return 0, false, false, err
-		}
-	}
-	if paid >= least(p.account) {
+	if slices.ContainsFunc(p.moves, func(m move) bool { return m.unsure != nil && m.day.After(found.To) }) {
 		return 0, false, false, nil
+	}
+	paid, err := p.paidFor(due)
+	if err != nil {
+		return 0, false, false, err
 	}
 	if ever, err := p.ever(due); err != nil || !ever {
 		return 0, false, false, err
