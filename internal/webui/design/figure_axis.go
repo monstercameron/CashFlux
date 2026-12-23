@@ -127,7 +127,7 @@ func (p print) stroke(line []float64, from, to float64) (box, bool) {
 func (l *linePicture) figure(value float64, t *rx.Track) (wide, small figureAt) {
 	lines, text, s := l.strokes(t), l.money(value, t), l.scaleOf(t)
 	in := func(p print) figureAt {
-		var taken []box
+		taken := l.things(t, p)
 		if _, words := l.beside(t, p); words != (box{}) {
 			taken = append(taken, words)
 		}

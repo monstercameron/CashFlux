@@ -407,7 +407,8 @@ func (l *linePicture) draw(ctx context.Context, s *stage) h.Node {
 			ink = append(ink, svgSheet(h.Path(gapStyle.Sheet(), h.Data("above", boolText(above)), h.BindAttr("d", func(t *rx.Track) string { return path(gap(t), false) }))))
 		}
 	} else {
-		ink = append(ink, washOf(ctx, line))
+		// The height of the wash reads as an amount, so there is none where the drawing does not begin at zero.
+		ink = append(ink, h.If(func(t *rx.Track) bool { return l.scaleOf(t).low == 0 }, func(ctx context.Context) h.Node { return washOf(ctx, line) }))
 	}
 	if l.Other != nil {
 		other := v.glide(ctx, moves, func(t *rx.Track) []float64 { return l.outline(t, l.Other(t), l.stepped()) })

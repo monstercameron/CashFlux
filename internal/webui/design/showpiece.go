@@ -68,7 +68,7 @@ var (
 	// The line that reads out has its place from the start, so that nothing jumps when it speaks.
 	readStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("flex: 0 1 auto; display: flex; flex-wrap: wrap; justify-content: flex-start; align-content: flex-start; align-items: baseline; gap: var(--fw-space-2xs) var(--fw-space-sm); min-height: var(--piece-read, 2.75rem); line-height: var(--fw-leading-tight)"),
-			css.Container("(min-width: 40rem)", css.Decls("flex: 0 0 var(--read-width, 54%); justify-content: flex-end; text-align: end")))
+			css.Container("(min-width: 40rem)", css.Decls("flex: 0 0 var(--read-width, 54%); justify-content: var(--read-side, flex-end); text-align: var(--read-text, end)")))
 	}}
 	readName  = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("color: var(--fw-muted)")) }}
 	readValue = ds.Lazy{Build: func() css.Sheet {

@@ -59,7 +59,7 @@ func (l *linePicture) nameThem(t *rx.Track, line, other string) namePlaces {
 	for i, p := range prints {
 		taken[i] = append(taken[i], p.named(other, out.other))
 	}
-	out.line = l.nameAt(t, l.Line(t), line, 0.4, !above, prints, taken, lines)
+	out.line = l.nameAt(t, l.known(t), line, 0.4, !above, prints, taken, lines)
 	return out
 }
 
@@ -119,16 +119,18 @@ func (p print) named(text string, place namePlace) box {
 	return out
 }
 
-// crosses reports that a line runs through a box.
+// crosses reports that a line runs through a box, or along one of its ends: an upright line has a width
+// too, and in a window of another size it moves a little against the words.
 func (p print) crosses(line []float64, own box) bool {
-	ink, there := p.stroke(line, own.left/p.width, own.right/p.width)
+	const berth = 4
+	ink, there := p.stroke(line, (own.left-berth)/p.width, (own.right+berth)/p.width)
 	return there && ink.meets(own)
 }
 
 // above reports whether the other line runs above this one, so that the two names go to the two
 // outer sides.
 func (l *linePicture) above(t *rx.Track) bool {
-	line, other := l.Line(t), l.Other(t)
+	line, other := l.known(t), l.Other(t)
 	i := min(len(line), len(other)) / 2
 	return i < len(line) && i < len(other) && other[i].Amount.Amount > line[i].Amount.Amount
 }

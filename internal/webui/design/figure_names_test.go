@@ -49,6 +49,32 @@ func TestTheNamesOfTwoLinesStandClear(t *testing.T) {
 	}
 }
 
+// A way that is all expected has a name in the middle too, and not at its one known point.
+func TestAnExpectedLineIsNamedWhereTheLinesHaveParted(t *testing.T) {
+	line := owedOver(24, 60, 110, 170, 240, 320, 420, 540, 300, 0)
+	l := &linePicture{LineOpts: LineOpts{Line: rx.Const(line[:1]), Expected: rx.Const(line[1:]), Other: rx.Const(owedOver(24, 50, 90, 130, 170, 215, 260, 309, 0))}, words: context.Background()}
+	if at := l.nameThem(rx.Untracked(), "At 7%", "At 4%").line; at.x < 0.2 {
+		t.Errorf("the name stands at %.2f", at.x)
+	}
+}
+
+// Cash that falls today falls through the place where the amounts of the axis begin.
+func TestAnUprightLineDoesNotCutTheAmounts(t *testing.T) {
+	fall := make([]int64, 60)
+	for i := range fall {
+		fall[i] = -14000
+	}
+	l := &linePicture{LineOpts: LineOpts{Line: rx.Const(owedOver(fall...)), Start: rx.Const(money.New(4564100, "USD"))}, words: context.Background()}
+	for _, value := range rules(l.scaleOf(rx.Untracked())) {
+		if value < 0 || value > 45000 {
+			continue
+		}
+		if wide, _ := l.figure(value, rx.Untracked()); wide != aboveEnd && wide != underEnd {
+			t.Errorf("%.0f stands %q", value, wide)
+		}
+	}
+}
+
 // Without the lowest and the highest amount of its axis a picture does not say how much it shows.
 func TestTheOuterAmountsOfTheAxisStay(t *testing.T) {
 	l := &linePicture{LineOpts: LineOpts{Line: rx.Const(owedOver(48000, 45700, 48300, 45700, 48300, 45700, 48300, 45700, 48300, 45700, 48300))}, words: context.Background()}
