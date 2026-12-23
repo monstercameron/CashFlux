@@ -96,7 +96,7 @@ func TestCatalogReturnsCopy(t *testing.T) {
 
 func TestEveryENC0InventoriedKeyHasCatalogueClassification(t *testing.T) {
 	keys := strings.Fields(`
-	theme fonts banner prefs active-lang languages applock openai-key cred:openai websearch-key cloud-ai-key-set
+	theme fonts banner prefs active-lang languages applock openai-key cred:openai ai-agreed websearch-key cloud-ai-key-set
 	cloud-mention-snoozed chat-system-prompt rail-collapsed rail-tool-groups backupCadence lastBackupAt muzak
 	muzak-pos muzak-volume muzak-noticed notify:browser notify:delivered seeded sampleActive sync-device-id
 	sync-status sync-queue sync-meta:<workspace> sync-conflict:<workspace> dataset-owner auth:access-token

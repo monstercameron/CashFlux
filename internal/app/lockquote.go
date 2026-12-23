@@ -76,6 +76,12 @@ func refreshDailyLockQuote() {
 		return
 	}
 
+	// It is the quote of the dashboard, so what somebody pressed there holds here too.
+	agreed, current := uistate.AgreedAI(smartQuoteCode, useBackend)
+	if !current {
+		return
+	}
+
 	model := "gpt-5.4-mini"
 	if m := strings.TrimSpace(app.Settings().OpenAIModel); m != "" {
 		model = m
@@ -103,9 +109,9 @@ func refreshDailyLockQuote() {
 	}
 	onErr := func(string) { lockQuoteInFlight = false }
 	if useBackend {
-		ai.SendProxyChat(uistate.PressedAI(true), prefs.ServerURL, effectiveServerToken(prefs), model, messages, 0.85, onOK, onErr)
+		ai.SendProxyChat(agreed, prefs.ServerURL, effectiveServerToken(prefs), model, messages, 0.85, onOK, onErr)
 	} else {
-		ai.SendChat(uistate.PressedAI(false), aiKey, model, messages, 0.85, onOK, onErr)
+		ai.SendChat(agreed, aiKey, model, messages, 0.85, onOK, onErr)
 	}
 }
 

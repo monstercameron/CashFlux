@@ -356,9 +356,11 @@ func smartAIControl(props smartAIControlProps) ui.Node {
 	// Manual/Live cadences never auto-run (click-before-run).
 	cad := settings.CadenceFor(props.Code)
 	last := settings.LastRunAt(props.Code)
-	autoKey := "smartauto|" + props.Code + "|" + string(cad) + "|" + strconv.FormatInt(last.Unix(), 10)
+	scheduled := !props.Spec.input && cad != smart.CadenceManual && cad != smart.CadenceLive
+	agreed, current := uistate.AgreedAI(props.Code, props.Conn.Backend) // at the last press
+	autoKey := "smartauto|" + props.Code + "|" + strconv.FormatBool(current) + "|" + string(cad) + "|" + strconv.FormatInt(last.Unix(), 10)
 	ui.UseEffect(func() func() {
-		if props.Spec.input || cad == smart.CadenceManual || cad == smart.CadenceLive {
+		if !scheduled || !current {
 			return nil
 		}
 		if loading.Get() || !cad.Due(last, time.Now(), false, false) {
@@ -372,7 +374,7 @@ func smartAIControl(props smartAIControlProps) ui.Node {
 		req := props.Spec.build(app, "")
 		loading.Set(true)
 		errMsg.Set("")
-		runSmartAI(props.Conn, req,
+		runSmartAIFor(agreed, props.Conn, req,
 			func(text string) {
 				t := strings.TrimSpace(text)
 				loading.Set(false)
@@ -391,6 +393,9 @@ func smartAIControl(props smartAIControlProps) ui.Node {
 		q := strings.TrimSpace(question.Get())
 		if props.Spec.input && q == "" {
 			return
+		}
+		if scheduled {
+			uistate.AgreeToAI(props.Code, props.Conn.Backend)
 		}
 		app := appstate.Default
 		if app == nil {
@@ -416,6 +421,9 @@ func smartAIControl(props smartAIControlProps) ui.Node {
 		result = P(ClassStr(tw.Fold(tw.FontSM, tw.TextDown, tw.Mt2)), errMsg.Get())
 	} else if answer.Get() != "" {
 		result = P(ClassStr(tw.Fold(tw.FontMD, tw.Mt2)), Attr("data-testid", "smart-ai-answer-"+props.Code), answer.Get())
+	}
+	if scheduled && !current {
+		result = Fragment(result, P(ClassStr(tw.Fold(tw.FontSM, tw.TextFaint, tw.Mt2)), Attr("data-testid", "smart-ai-waits-"+props.Code), uistate.T("smart.scheduleWaits", uistate.AIServiceOf(props.Conn.Backend))))
 	}
 
 	btnLabel := props.Spec.btnLabel

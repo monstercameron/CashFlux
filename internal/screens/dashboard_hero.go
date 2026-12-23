@@ -550,21 +550,27 @@ func heroQuote(_ struct{}) ui.Node {
 	}
 	useBackend := uistate.BackendAIActive(prefs)
 	hasProvider := aiKey != "" || useBackend
+	// The quote comes by itself every day, from the service that was set at the last press here.
+	agreed, current := uistate.AgreedAI(quoteCode, useBackend)
+	agree := func() { uistate.AgreeToAI(quoteCode, useBackend) }
 
 	// Handlers (declared unconditionally for stable hook order).
-	enable := ui.UseEvent(func() { uistate.SetSmartFeatureEnabled(quoteCode, true); tick.Set(tick.Get() + 1) })
+	enable := ui.UseEvent(func() { agree(); uistate.SetSmartFeatureEnabled(quoteCode, true); tick.Set(tick.Get() + 1) })
 	onTheme := ui.UseEvent(func(e ui.Event) {
+		agree()
 		uistate.SetSmartQuoteTheme(e.GetValue())
 		loading.Set(false)
 		tick.Set(tick.Get() + 1)
 	})
 	onNew := ui.UseEvent(func() {
+		agree()
 		uistate.SetSmartQuoteTheme(theme)
 		loading.Set(false)
 		errored.Set(false)
 		tick.Set(tick.Get() + 1)
 	})
 	onContext := ui.UseEvent(func() {
+		agree()
 		uistate.SetSmartQuoteContext(!useContext)
 		loading.Set(false)
 		errored.Set(false)
@@ -580,13 +586,13 @@ func heroQuote(_ struct{}) ui.Node {
 	// Auto-generate once per (theme, context, day): the key embeds LastRun + today
 	// so a "new quote" (which clears LastRun), a theme/context change, and a day
 	// rollover all re-fire it, while a fresh same-day cache does not.
-	autoKey := fmt.Sprintf("quote|%v|%s|%v|%v|%d|%s", enabled, theme, useContext, hasProvider, last.Unix(), now.Format("2006-01-02"))
+	autoKey := fmt.Sprintf("quote|%v|%s|%v|%v|%v|%d|%s", enabled, theme, useContext, hasProvider, current, last.Unix(), now.Format("2006-01-02"))
 	ui.UseEffect(func() func() {
 		// errored gates re-entry (QA task #43): a failed generation used to
 		// re-fire this effect endlessly — MarkSmartRun changes autoKey on every
 		// attempt — hammering the API. Now a failure rests on the calm retry
 		// line until the user asks again (↻ / theme change clear errored).
-		if !enabled || app == nil || !hasProvider || fresh || loading.Get() || errored.Get() {
+		if !enabled || app == nil || !hasProvider || !current || fresh || loading.Get() || errored.Get() {
 			return nil
 		}
 		loading.Set(true)
@@ -620,9 +626,9 @@ func heroQuote(_ struct{}) ui.Node {
 			temp = 0
 		}
 		if useBackend {
-			ai.SendProxyChat(uistate.PressedAI(true), prefs.ServerURL, uistate.EffectiveServerToken(prefs.ServerToken), model, messages, temp, onOK, onErr)
+			ai.SendProxyChat(agreed, prefs.ServerURL, uistate.EffectiveServerToken(prefs.ServerToken), model, messages, temp, onOK, onErr)
 		} else {
-			ai.SendChat(uistate.PressedAI(false), aiKey, model, messages, temp, onOK, onErr)
+			ai.SendChat(agreed, aiKey, model, messages, temp, onOK, onErr)
 		}
 		return nil
 	}, autoKey)
@@ -654,6 +660,8 @@ func heroQuote(_ struct{}) ui.Node {
 		)
 	case !hasProvider:
 		body = Span(css.Class("hero-quote-hint"), uistate.T("home.quoteNeedKey"))
+	case !current:
+		body = Span(css.Class("hero-quote-hint"), uistate.T("home.quoteAsk", uistate.AIServiceOf(useBackend)))
 	case loading.Get():
 		body = Span(css.Class("hero-quote-text hero-quote-loading"), uistate.T("home.quoteLoading"))
 	case errored.Get():

@@ -508,7 +508,12 @@ func smartFeatureRow(props smartRowProps) ui.Node {
 	muted := settings.IsMuted(f.Code)
 	cad := settings.CadenceFor(f.Code)
 
+	agree := func() { uistate.AgreeToAI(f.Code, uistate.BackendAIActive(uistate.CurrentPrefs().Normalize())) }
+
 	onChange := func(on bool) {
+		if on && f.IsAI() {
+			agree()
+		}
 		uistate.SetSmartFeatureEnabled(f.Code, on)
 		rev.Set(rev.Get() + 1)
 	}
@@ -517,6 +522,9 @@ func smartFeatureRow(props smartRowProps) ui.Node {
 		rev.Set(rev.Get() + 1)
 	})
 	onCadence := ui.UseEvent(func(v string) {
+		if f.IsAI() {
+			agree()
+		}
 		uistate.SetSmartCadence(f.Code, smart.Cadence(v))
 		rev.Set(rev.Get() + 1)
 	})

@@ -48,6 +48,11 @@ func runScheduledAgentPrompt(prompt string, deliver func(string)) {
 	if key == "" {
 		return
 	}
+	agreed, now := uistate.AgreedAI(uistate.AIQuestions, false)
+	if !now {
+		uistate.PostNotice(uistate.T("workflow.agentRunWaits", uistate.AIServiceOf(false)), true)
+		return
+	}
 	model := strings.TrimSpace(settings.OpenAIModel)
 	if model == "" {
 		model = "gpt-5.4-mini"
@@ -56,7 +61,7 @@ func runScheduledAgentPrompt(prompt string, deliver func(string)) {
 		{Role: ai.RoleSystem, Content: scheduledAgentSystemPrompt},
 		{Role: ai.RoleUser, Content: prompt},
 	}
-	ai.SendResponsesChatTools(uistate.PressedAI(false), key, model, msgs, 0, settings.OpenAIReasoningEffort, nil,
+	ai.SendResponsesChatTools(agreed, key, model, msgs, 0, settings.OpenAIReasoningEffort, nil,
 		func(msg ai.Message, usage ai.Usage) {
 			// The run is booked against the spend meter under its own name, so a
 			// schedule that quietly costs money every week is visible as one.

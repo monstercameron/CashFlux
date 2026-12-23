@@ -20,6 +20,7 @@ var homeKeys = Catalog{
 	// Quote of the day (SMART-QUOTE, opt-in AI).
 	"home.quoteEnable":       "Add a daily quote",
 	"home.quoteNeedKey":      "Add your OpenAI key in Settings to get a daily quote.",
+	"home.quoteAsk":          "Press ↻ for a new quote every day from %s.",
 	"home.quoteLoading":      "Composing today's quote…",
 	"home.quoteThemeLabel":   "Quote theme",
 	"home.quoteNew":          "New quote",

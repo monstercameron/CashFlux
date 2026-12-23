@@ -131,6 +131,7 @@ var smartKeys = Catalog{
 	"smart.askPlaceholder":      "e.g. Which account grew the most this year?",
 	"smart.ask":                 "Ask",
 	"smart.asking":              "Asking…",
+	"smart.scheduleWaits":       "The schedule waits, because nobody agreed yet that this goes to %s. Press the button to agree.",
 	"smart.outlookTitle":        "Summarize my outlook",
 	"smart.outlookBtn":          "Summarize",
 	"smart.healthTitle":         "Explain my account health",

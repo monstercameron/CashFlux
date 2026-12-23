@@ -71,12 +71,9 @@ func agrees(f *ast.FuncType) bool {
 // pressed are the files that send what a person has just asked for with a press, and how often each says so.
 // What the app sends by itself does not belong here: it passes on the service that somebody agreed to before.
 var pressed = map[string]int{
-	"internal/app/agentrunner.go":            1, // by itself, until it keeps what somebody agreed to
-	"internal/app/lockquote.go":              2, // as above
 	"internal/app/settings.go":               3, // the rates, and the list of models, which has nothing of the household
 	"internal/screens/allocate.go":           2,
 	"internal/screens/bills_smart.go":        2,
-	"internal/screens/dashboard_hero.go":     2, // as above
 	"internal/screens/import_controller.go":  1, // the test of a key that was just entered
 	"internal/screens/import_jobs.go":        1,
 	"internal/screens/insights.go":           3, // a question, and the list of models as above
@@ -84,6 +81,7 @@ var pressed = map[string]int{
 	"internal/screens/recurring_review.go":   2,
 	"internal/screens/smartai.go":            2,
 	"internal/uistate/airoute.go":            2, // the function itself
+	"internal/uistate/aiagreed.go":           2, // keeps it for what the app sends by itself later
 }
 
 // press finds that in a file. The old screens and package uistate take it from one function there.

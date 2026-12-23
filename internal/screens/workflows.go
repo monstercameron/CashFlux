@@ -631,6 +631,7 @@ func addWorkflowForm(props addWorkflowFormProps) ui.Node {
 			msg.Set(problem)
 			return
 		}
+		agreeToQuestions(draft.Actions)
 		draftID.Set(kernel.NewID())
 		name.Set("")
 		condition.Set("")
@@ -938,6 +939,7 @@ func workflowRow(props workflowRowProps) ui.Node {
 		show(problem, &run)
 	}
 	runNow := func() {
+		agreeToQuestions(w.Actions)
 		var ran workflows.OldRan
 		problem := doWorkflow(func(ctx context.Context, api workflows.OldAPI) (err error) {
 			ran, err = api.Run(ctx, runID.Get(), w.ID)
@@ -952,6 +954,9 @@ func workflowRow(props workflowRowProps) ui.Node {
 		show("", &ran.Runs[0])
 	}
 	toggle := func() {
+		if !w.Enabled {
+			agreeToQuestions(w.Actions)
+		}
 		show(doWorkflow(func(ctx context.Context, api workflows.OldAPI) error {
 			_, err := api.SetEnabled(ctx, w.ID, !w.Enabled)
 			return err
@@ -1194,6 +1199,13 @@ func diagramOf(d workflows.OldDraft) workflow.Workflow {
 		w.Actions = append(w.Actions, workflow.Action{Kind: a.Kind, Title: a.Title, Message: a.Message, Tag: a.Tag, Prompt: a.Question})
 	}
 	return w
+}
+
+// agreeToQuestions notes that a person has just let a workflow run, when it asks the AI service something.
+func agreeToQuestions(actions []workflows.OldAction) {
+	if slices.ContainsFunc(actions, func(a workflows.OldAction) bool { return a.Kind == workflow.ActionAgentRun }) {
+		uistate.AgreeToAI(uistate.AIQuestions, false)
+	}
 }
 
 func actionLabel(a workflows.OldAction) string {
