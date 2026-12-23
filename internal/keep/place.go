@@ -503,7 +503,9 @@ func (p *Place) Get(name string) (string, error) {
 	return now.Values[name], nil
 }
 
-// Set is that of device.Drawer. A value under the name of the household is a plain export.
+// Set is that of device.Drawer. A value under the name of the household is a plain export. It writes only
+// over values that Get has returned or Set has written: one that was never read counts as not there, and
+// if it is, nothing is written and the error is device.ErrElsewhere. Only deleting needs no look before.
 func (p *Place) Set(values map[string]string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
@@ -518,18 +520,21 @@ func (p *Place) Set(values map[string]string) error {
 			continue
 		}
 		write[name] = value
-		if known, ok := p.others[name]; ok {
-			expected[name] = known
+		if known, read := p.others[name]; read || value != "" {
+			expected[name] = known // who deletes a value without having read it wants it gone, whatever it is
 		}
 	}
+	var err error
 	if raw, ok := values[saved.DatasetKey]; ok {
-		var err error
 		if next, err = p.next(raw, values, write); err != nil {
 			return err
 		}
 		maps.Copy(expected, p.seen.known)
+		err = p.disk.Write(ctx, write, expected)
+	} else {
+		err = p.beside(ctx, write, expected)
 	}
-	if err := p.disk.Write(ctx, write, expected); err != nil {
+	if err != nil {
 		return refusal(err)
 	}
 	p.hold(next)
@@ -539,6 +544,28 @@ func (p *Place) Set(values map[string]string) error {
 		}
 	}
 	return nil
+}
+
+// beside writes values without the household. Another window may have saved that meanwhile, which is no
+// reason against a setting, unless it is one that this version must not touch.
+func (p *Place) beside(ctx context.Context, write, expected map[string]string) error {
+	known := p.seen.known[saved.GenerationKey]
+	for range 3 {
+		expected[saved.GenerationKey] = known
+		err := p.disk.Write(ctx, write, expected)
+		if !errors.Is(err, ErrChanged) {
+			return err
+		}
+		seen, _, lookErr := p.look(ctx)
+		if lookErr != nil {
+			return lookErr
+		}
+		if seen.known[saved.GenerationKey] == known {
+			return err // it is one of the values
+		}
+		known = seen.known[saved.GenerationKey]
+	}
+	return ErrChanged
 }
 
 // next adds to write what puts raw on the device as the open household, and returns what is there then.
@@ -562,7 +589,7 @@ func (p *Place) next(raw string, values, write map[string]string) (Seen, error) 
 
 // refusal returns err in the words of device.Drawer.
 func refusal(err error) error {
-	for _, known := range []struct{ here, there error }{{ErrChanged, device.ErrElsewhere}, {ErrFull, device.ErrNoRoom}, {ErrRefused, device.ErrRefused}} {
+	for _, known := range []struct{ here, there error }{{ErrChanged, device.ErrElsewhere}, {ErrNewer, device.ErrElsewhere}, {ErrServer, device.ErrElsewhere}, {ErrFull, device.ErrNoRoom}, {ErrRefused, device.ErrRefused}} {
 		if errors.Is(err, known.here) {
 			return fmt.Errorf("%w: %w", known.there, err)
 		}

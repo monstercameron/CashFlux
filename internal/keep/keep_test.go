@@ -655,6 +655,57 @@ func TestGet(t *testing.T) {
 	}
 }
 
+// A value is only written over when this window knows it.
+func TestAValueThatWasNotReadStays(t *testing.T) {
+	d := newDisk()
+	w := open(t, d)
+	d.values["cashflux:prefs"] = "of another window"
+	if err := w.place.Set(map[string]string{"cashflux:prefs": "x", "cashflux:more": "x"}); !errors.Is(err, device.ErrElsewhere) {
+		t.Errorf("Set = %v", err)
+	}
+	if d.values["cashflux:prefs"] != "of another window" || d.values["cashflux:more"] != "" {
+		t.Errorf("the device has %q", d.values)
+	}
+	_, err := w.place.Get("cashflux:prefs")
+	ok(t, err)
+	ok(t, w.place.Set(map[string]string{"cashflux:prefs": "x", "cashflux:more": "x"}))
+	ok(t, w.place.Set(map[string]string{"cashflux:prefs": "y", "cashflux:more": ""}))
+	if d.values["cashflux:prefs"] != "y" || d.values["cashflux:more"] != "" {
+		t.Errorf("the device has %q", d.values)
+	}
+	d.values["cashflux:old"] = "x"
+	ok(t, w.place.Set(map[string]string{"cashflux:old": ""}))
+	if d.values["cashflux:old"] != "" {
+		t.Error("what a person deletes is still there")
+	}
+}
+
+// Another window has saved the household. A setting goes beside it, unless a newer CashFlux saved it.
+func TestASettingBesideAnotherSave(t *testing.T) {
+	d := newDisk()
+	w, other := open(t, d), open(t, d)
+	other.change(t, "one")
+	other.clock.ring(t)
+	ok(t, w.place.Set(map[string]string{"cashflux:prefs": "x"}))
+	d.holds(t, "one")
+	for name, spoil := range spoiled {
+		t.Run(name, func(t *testing.T) {
+			d := newDisk()
+			w, other := open(t, d), open(t, d)
+			other.change(t, "one")
+			other.clock.ring(t)
+			spoil(d)
+			before := maps.Clone(d.values)
+			if err := w.place.Set(map[string]string{"cashflux:prefs": "x"}); !errors.Is(err, device.ErrElsewhere) {
+				t.Errorf("Set = %v", err)
+			}
+			if !maps.Equal(before, d.values) {
+				t.Error("something was written")
+			}
+		})
+	}
+}
+
 // The real clock, once.
 func TestItSavesByItself(t *testing.T) {
 	d := newDisk()
