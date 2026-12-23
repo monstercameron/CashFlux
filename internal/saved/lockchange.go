@@ -121,7 +121,8 @@ func reclose(raw string, codes Passcodes) (string, error) {
 	return base64.StdEncoding.EncodeToString(closed), nil
 }
 
-// recloseAIKey returns the key of the AI service under the new passcode, or as it is without one.
+// recloseAIKey returns the key of the AI service under the new passcode, or as it is without one. The
+// record still says which address the key was entered for.
 func recloseAIKey(raw string, closes bool, codes Passcodes) (string, error) {
 	if raw == "" {
 		return "", nil
@@ -149,6 +150,7 @@ func recloseAIKey(raw string, closes bool, codes Passcodes) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	next.Address = record.Address
 	encoded, err := aicred.Marshal(next)
 	return string(encoded), err
 }

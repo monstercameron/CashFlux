@@ -282,3 +282,43 @@ func TestAnEmptySignIn(t *testing.T) {
 		t.Error("only what somebody typed counts")
 	}
 }
+
+// A key stays with the service it was entered for, whatever address is set later.
+func TestAPasscodeChangeKeepsTheAddressOfTheAIKey(t *testing.T) {
+	const entered, other = "https://ai.home.example/v1", "https://ai.elsewhere.example/v1"
+	for name, test := range map[string]struct {
+		code, plain, envelope string
+	}{
+		"another passcode": {newCode, "", closedText(oldCode, "sk-1")},
+		"a first passcode": {newCode, "sk-1", ""},
+		"no passcode":      {"", "", closedText(oldCode, "sk-1")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			record, err := aicred.New(test.plain, test.envelope, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			record.Address = entered
+			raw, err := aicred.Marshal(record)
+			if err != nil {
+				t.Fatal(err)
+			}
+			now := locked(t)
+			now[saved.AIKey] = string(raw)
+			after, err := aicred.Parse([]byte(change(t, test.code, now, true).Values[saved.AIKey]))
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The next start, with another address in Settings.
+			address := after.Address
+			if address == "" {
+				address = other // as for the records of early versions
+			}
+			var keys aicred.Addresses
+			keys.Entered("sk-1", address)
+			if !keys.Fits("sk-1", entered) || keys.Fits("sk-1", other) {
+				t.Errorf("the key now belongs to %q", address)
+			}
+		})
+	}
+}
