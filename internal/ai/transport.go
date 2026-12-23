@@ -376,6 +376,7 @@ func postCompletions(apiKey, baseURL string, body []byte, onSuccess func([]byte)
 	if baseURL == "" {
 		baseURL = DefaultBaseURL
 	}
+	body = NotKept(baseURL, body)
 
 	cancelled := false
 	var pendingTimer js.Value
