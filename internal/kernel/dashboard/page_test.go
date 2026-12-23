@@ -749,7 +749,7 @@ func TestArchivedAccountTransactionsCountInMonth(t *testing.T) {
 		archSpend,
 	)
 	page, err := api.Page(t.Context(), dashboard.View{Tiles: map[string]widgetcfg.Config{
-		dashboard.TileMonth: nil, dashboard.TileBreakdown: nil, dashboard.TileAccounts: nil, dashboard.TileWorth: nil,
+		dashboard.TileMonth: nil, dashboard.TileBreakdown: nil, dashboard.TileCashFlow: nil, dashboard.TileRecent: nil, dashboard.TileAccounts: nil, dashboard.TileWorth: nil,
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -759,6 +759,14 @@ func TestArchivedAccountTransactionsCountInMonth(t *testing.T) {
 	}
 	if page.Tiles.Breakdown.Total.Amount != usd(170_00) {
 		t.Errorf("breakdown total = %v, want $170.00", page.Tiles.Breakdown.Total.Amount)
+	}
+	if last := page.Tiles.CashFlow.Months[len(page.Tiles.CashFlow.Months)-1]; last.Spending.Amount != usd(170_00) {
+		t.Errorf("cash flow spending = %v, want $170.00", last.Spending.Amount)
+	}
+	if !slices.ContainsFunc(page.Tiles.Recent, func(r dashboard.RecentRow) bool {
+		return r.ID == "arch-food" && r.Account == "closed" && r.Amount == usd(-110_00)
+	}) {
+		t.Errorf("recent dropped archived-account transaction: %+v", page.Tiles.Recent)
 	}
 	if page.Tiles.Accounts.Total != 1 {
 		t.Errorf("active accounts = %d, want 1", page.Tiles.Accounts.Total)
