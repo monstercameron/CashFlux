@@ -5,18 +5,33 @@ package design
 import (
 	"context"
 	"slices"
+	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets/glyph"
 )
 
 // As wide as the place where a menu marks what is chosen, so that all names begin at the same edge.
 var entrySignStyle = ds.Lazy{Build: func() css.Sheet {
 	return css.Style(css.Decls("display: inline-flex; flex: none; justify-content: center; inline-size: var(--fw-text-lg)"))
 }}
+
+var menuSignCache sync.Map // map[string]*sign keyed by Language() + "\x00" + label
+
+func cachedMenuSign(label string) *sign {
+	key := Language() + "\x00" + label
+	if v, ok := menuSignCache.Load(key); ok {
+		return v.(*sign)
+	}
+	found := actSign(label)
+	menuSignCache.Store(key, found)
+	return found
+}
 
 // Menu is widgets.Menu with a sign before each command that says what it does. What is on or off has its
 // mark there instead.
@@ -27,11 +42,11 @@ func Menu(ctx context.Context, o widgets.MenuOpts) h.Node {
 
 // menuSigns leaves a menu without commands that have a sign as it is, such as one that only sorts.
 func menuSigns(ctx context.Context, entries []widgets.MenuEntry) []widgets.MenuEntry {
-	marks := make([]func(context.Context) h.Node, len(entries))
+	marks := make([]*sign, len(entries))
 	some := false
 	for i, e := range entries {
 		if e.Checked == nil && !e.Separator && !e.Heading && len(e.Children) == 0 {
-			marks[i] = signFor(ctx, e.Label)
+			marks[i] = cachedMenuSign(e.Label.Resolve(ctx))
 			some = some || marks[i] != nil
 		}
 	}
@@ -46,11 +61,14 @@ func menuSigns(ctx context.Context, entries []widgets.MenuEntry) []widgets.MenuE
 			// Such an entry takes only a letter. The space keeps its name at the edge of the others.
 			out[i].Icon = "\u00a0"
 		default:
-			sign := h.Fragment()
-			if marks[i] != nil {
-				sign = marks[i](ctx)
-			}
-			out[i].Attrs = append(slices.Clone(e.Attrs), h.Data("glyph-host", ""), h.Span(entrySignStyle.Sheet(), h.Data("entry-sign", ""), h.Aria("hidden", "true"), sign))
+			mark := marks[i]
+			out[i].Attrs = append(slices.Clone(e.Attrs), h.Data("glyph-host", ""), h.If(rx.Const(true), func(ctx context.Context) h.Node {
+				node := h.Fragment()
+				if mark != nil {
+					node = mark.draw(ctx, glyph.AnimSpecial, glyph.OnHover)
+				}
+				return h.Span(entrySignStyle.Sheet(), h.Data("entry-sign", ""), h.Aria("hidden", "true"), node)
+			}))
 		}
 	}
 	return out

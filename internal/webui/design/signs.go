@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -172,10 +173,11 @@ var (
 var picColumn = &picture{"column", []signPart{{path: "M4 5h16v14H4z"}, {path: "M9.5 5v14", move: away("translateX(4px)", signBrisk, signNow)}}}
 
 func (p *picture) draw(how glyph.Anim, when glyph.Trigger) h.Node {
-	items := []h.Item{iconStyle.Sheet(), h.Data("glyph", "page"), h.Data("sign", p.name), h.Data("inline", ""), h.Data("anim", string(how)), h.Data("trigger", string(when)),
-		h.Attr("viewBox", "0 0 24 24"), h.Aria("hidden", "true"), h.Attr("focusable", "false")}
+	items := make([]h.Item, 0, 9+len(p.parts))
+	items = append(items, iconStyle.Sheet(), h.Data("glyph", "page"), h.Data("sign", p.name), h.Data("inline", ""), h.Data("anim", string(how)), h.Data("trigger", string(when)),
+		h.Attr("viewBox", "0 0 24 24"), h.Aria("hidden", "true"), h.Attr("focusable", "false"))
 	for i, part := range p.parts {
-		items = append(items, h.Path(h.Attr("d", part.path), h.Attr("pathLength", "1"), h.Data("p", fmt.Sprint(i))))
+		items = append(items, h.Path(h.Attr("d", part.path), h.Attr("pathLength", "1"), h.Data("p", strconv.Itoa(i))))
 	}
 	return h.Svg(items...)
 }
