@@ -37,9 +37,10 @@ func ask[T any](ctx context.Context, s service, answer func(saving.Book, kernel.
 	})
 }
 
-// tried reads an amount to try. It is nil when there is none.
-func tried(text, code string) *money.Money {
-	minor, err := money.ParseMinor(text, currency.Decimals(code))
+// tried reads an amount to try, in the household's currency. It is nil when there is none.
+func tried(text string, rates currency.Rates) *money.Money {
+	code := rates.Base
+	minor, err := money.ParseMinor(text, rates.TwoDecimals.Decimals(code))
 	if err != nil || minor <= 0 {
 		return nil
 	}

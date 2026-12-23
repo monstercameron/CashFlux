@@ -26,6 +26,7 @@ const badCurrency statement.Flaw = "currency"
 // its minor units, whatever sign the account books them with.
 type said struct {
 	code    string // the currency of the amounts
+	units   currency.Units
 	source  statement.Source
 	reading statement.Reading
 	doubts  statement.Doubts
@@ -46,7 +47,7 @@ func (in *imported) source() statement.Source {
 
 // say reads the lines for an account. Without one, the currency of the file or that of the household
 // serves to show them.
-func (in *imported) say(account domain.Account, known bool, base string) said {
+func (in *imported) say(account domain.Account, known bool, base string, units currency.Units) said {
 	if in.Kind != Statement {
 		return in.sayPurchases()
 	}
@@ -54,9 +55,9 @@ func (in *imported) say(account domain.Account, known bool, base string) said {
 	if known {
 		code = account.Currency
 	}
-	decimals := currency.Decimals(code)
+	decimals := units.Decimals(code)
 	turned := in.Answers[QuestionSign] == SignPlus
-	out := said{code: code}
+	out := said{code: code, units: units}
 	if in.Bank {
 		statementOf := ofx.Statement{Currency: in.Currency}
 		for _, l := range in.lines {
@@ -71,7 +72,7 @@ func (in *imported) say(account domain.Account, known bool, base string) said {
 		out.reading, out.doubts, out.file = in.table(out.source, decimals, turned, known && account.Type == domain.TypeCreditCard)
 	}
 	if known && in.Answers[QuestionSign] == "" && out.doubts.Sign.Example == "" {
-		out.doubts.Sign.Example = contrary(account, out.file, code, in.Bank || out.reading.Layout.Amount >= 0)
+		out.doubts.Sign.Example = out.contrary(account, out.file, code, in.Bank || out.reading.Layout.Amount >= 0)
 	}
 	next := 0
 	for _, l := range in.lines {
@@ -102,7 +103,7 @@ func (in *imported) say(account domain.Account, known bool, base string) said {
 
 // contrary returns an example amount when a card file appears to write purchases above zero: either a
 // card repayment came out negative, or most non-repayment lines in a single-amount file are positive.
-func contrary(account domain.Account, lines []statement.Line, code string, singleAmount bool) string {
+func (s said) contrary(account domain.Account, lines []statement.Line, code string, singleAmount bool) string {
 	var firstPositive string
 	positive, negative := 0, 0
 	for _, line := range lines {
@@ -111,14 +112,14 @@ func contrary(account domain.Account, lines []statement.Line, code string, singl
 		}
 		if line.Amount < 0 {
 			if importdraft.IsLikelyCardRepayment(account, line.Text, -line.Amount) {
-				return plain(line.Amount, code)
+				return s.plain(line.Amount, code)
 			}
 			negative++
 			continue
 		}
 		if account.Type == domain.TypeCreditCard && !importdraft.IsLikelyCardRepayment(account, line.Text, line.Amount) {
 			positive++
-			firstPositive = cmp.Or(firstPositive, plain(line.Amount, code))
+			firstPositive = cmp.Or(firstPositive, s.plain(line.Amount, code))
 		}
 	}
 	if singleAmount && account.Type == domain.TypeCreditCard && positive > negative {
@@ -198,7 +199,7 @@ func signature(l statement.Line) string {
 }
 
 // plain writes an amount for a choice, in the decimals of its currency.
-func plain(minor int64, code string) string { return money.FormatMinor(minor, currency.Decimals(code)) }
+func (s said) plain(minor int64, code string) string { return s.units.Plain(money.New(minor, code)) }
 
 // questions returns what can be settled about the whole file.
 func (in *imported) questions(s said, code string, accounts []Choice) []Question {
@@ -237,10 +238,10 @@ func (in *imported) questions(s said, code string, accounts []Choice) []Question
 	if d := s.doubts.Decimal; d.Example != "" {
 		q := Question{Kind: QuestionDecimal, Example: d.Example, Open: d.Open()}
 		for _, mark := range []rune{'.', ','} {
-			if minor, ok := s.source.Amount(d.Example, mark, currency.Decimals(code)); ok {
-				q.Options = append(q.Options, Choice{ID: plain(minor, code)})
+			if minor, ok := s.source.Amount(d.Example, mark, s.units.Decimals(code)); ok {
+				q.Options = append(q.Options, Choice{ID: s.plain(minor, code)})
 				if mark == s.reading.Decimal && !q.Open {
-					q.Chosen = plain(minor, code)
+					q.Chosen = s.plain(minor, code)
 				}
 			}
 		}

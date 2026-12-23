@@ -59,7 +59,7 @@ func TestReadList(t *testing.T) {
 		// A comma that could stand for decimals or for thousands is not guessed.
 		"a thousand": {text: "Symbol,Shares\nA,\"1,234\"\nB,5\n", rows: []string{"B||5|?|?"}, left: "2 number 1,234"},
 	} {
-		list, err := ReadList(c.text, "USD", c.columns, c.leave)
+		list, err := ReadList(c.text, "USD", nil, c.columns, c.leave)
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 			continue
@@ -75,10 +75,10 @@ func TestReadList(t *testing.T) {
 			t.Errorf("%s: %q, left out %q, unsure %v about %v", name, rows, left, list.Unsure, list.Doubt)
 		}
 	}
-	if list, _ := ReadList("Symbol,Shares,Note\nA,1,\nB,2,late\n", "USD", nil, nil); !slices.Equal(list.Samples, []string{"A", "1", "late"}) || list.Titles[2] != "Note" || list.Columns[2] != Unused {
+	if list, _ := ReadList("Symbol,Shares,Note\nA,1,\nB,2,late\n", "USD", nil, nil, nil); !slices.Equal(list.Samples, []string{"A", "1", "late"}) || list.Titles[2] != "Note" || list.Columns[2] != Unused {
 		t.Errorf("columns: %+v", list)
 	}
-	if list, _ := ReadList("Symbol,Shares\nA,1\nA,2\n", "USD", nil, nil); !slices.Equal(list.Rows[0].Lines, []int{2, 3}) {
+	if list, _ := ReadList("Symbol,Shares\nA,1\nA,2\n", "USD", nil, nil, nil); !slices.Equal(list.Rows[0].Lines, []int{2, 3}) {
 		t.Errorf("lines: %+v", list.Rows)
 	}
 	for name, text := range map[string]string{
@@ -87,7 +87,7 @@ func TestReadList(t *testing.T) {
 		"sum":     "Symbol,Shares\nA,92233720368\nA,92233720368\n",
 		"each":    "Symbol,Shares,Average Cost\nA,92233720368,92233720368\n",
 	} {
-		if list, err := ReadList(text, "USD", nil, nil); err == nil && len(list.LeftOut) == 0 {
+		if list, err := ReadList(text, "USD", nil, nil, nil); err == nil && len(list.LeftOut) == 0 {
 			t.Errorf("%s: read %+v", name, list)
 		}
 	}
@@ -95,7 +95,7 @@ func TestReadList(t *testing.T) {
 
 func planned(t *testing.T, held []domain.Holding, text string) ([]Step, []domain.Holding, []LeftOut) {
 	t.Helper()
-	list, err := ReadList(text, "USD", nil, nil)
+	list, err := ReadList(text, "USD", nil, nil, nil)
 	if err != nil || list.Unsure {
 		t.Fatal(list.Doubt, err)
 	}
@@ -191,7 +191,7 @@ func FuzzReadList(f *testing.F) {
 	f.Add("Name;Shares\nA;1.234,5\n")
 	f.Add("\ufeffSymbol\tShares\n\"A\tB\n")
 	f.Fuzz(func(t *testing.T, text string) {
-		list, err := ReadList(text, "USD", nil, nil)
+		list, err := ReadList(text, "USD", nil, nil, nil)
 		if err != nil {
 			return
 		}

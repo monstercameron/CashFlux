@@ -138,12 +138,12 @@ func CurrencyOf(accounts []domain.Account, accountID string) string {
 // ParseOptionalMinor parses an optional amount field in the given currency. A blank
 // field and an explicit zero both mean none (0, true). Anything else must parse as
 // a non-negative amount.
-func ParseOptionalMinor(s, ccy string) (int64, bool) {
+func ParseOptionalMinor(s, ccy string, units currency.Units) (int64, bool) {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return 0, true
 	}
-	v, err := money.ParseMinor(s, currency.Decimals(ccy))
+	v, err := money.ParseMinor(s, units.Decimals(ccy))
 	if err != nil || v < 0 {
 		return 0, false
 	}
@@ -152,13 +152,13 @@ func ParseOptionalMinor(s, ccy string) (int64, bool) {
 
 // AmountOK reports whether amount parses as a positive amount in the source
 // account's currency.
-func AmountOK(accounts []domain.Account, fromID, amount string) bool {
-	v, err := parseAmount(amount, CurrencyOf(accounts, fromID))
+func AmountOK(accounts []domain.Account, fromID, amount string, units currency.Units) bool {
+	v, err := parseAmount(amount, CurrencyOf(accounts, fromID), units)
 	return err == nil && v > 0
 }
 
-func parseAmount(s, ccy string) (int64, error) {
-	return money.ParseMinor(strings.TrimSpace(s), currency.Decimals(ccy))
+func parseAmount(s, ccy string, units currency.Units) (int64, error) {
+	return money.ParseMinor(strings.TrimSpace(s), units.Decimals(ccy))
 }
 
 // TransferInput is the raw text of the transfer form.
@@ -172,6 +172,8 @@ type TransferInput struct {
 	// Desc is the description. Blank takes DefaultDesc.
 	Desc        string
 	DefaultDesc string
+	// TwoDecimals are the decimals that the household counts each currency in.
+	TwoDecimals currency.Units
 }
 
 // ParseTransfer reads the transfer form into the transfer to send. The caller adds its id.
@@ -187,15 +189,15 @@ func ParseTransfer(all []domain.Account, in TransferInput) (accounts.Transfer, e
 		return accounts.Transfer{}, err
 	}
 	fromCcy, toCcy := CurrencyOf(all, in.FromID), CurrencyOf(all, in.ToID)
-	amount, err := parseAmount(in.Amount, fromCcy)
+	amount, err := parseAmount(in.Amount, fromCcy, in.TwoDecimals)
 	if err != nil {
 		return accounts.Transfer{}, fmt.Errorf("%w: %w", ErrTransferAmount, err)
 	}
 	if amount <= 0 {
 		return accounts.Transfer{}, fmt.Errorf("%w: %d", ErrTransferAmount, amount)
 	}
-	received, receivedOK := ParseOptionalMinor(in.Received, toCcy)
-	fee, feeOK := ParseOptionalMinor(in.Fee, fromCcy)
+	received, receivedOK := ParseOptionalMinor(in.Received, toCcy, in.TwoDecimals)
+	fee, feeOK := ParseOptionalMinor(in.Fee, fromCcy, in.TwoDecimals)
 	if !receivedOK {
 		return accounts.Transfer{}, fmt.Errorf("%w: received amount %q", ErrTransferExtra, strings.TrimSpace(in.Received))
 	}
@@ -257,22 +259,13 @@ func TransferFXNote(accounts []domain.Account, rates currency.Rates, fromID, toI
 	}
 	from, _ := findAccount(accounts, fromID)
 	to, _ := findAccount(accounts, toID)
-	typed, err := parseAmount(amount, from.Currency)
+	typed, err := parseAmount(amount, from.Currency, rates.TwoDecimals)
 	if err != nil || typed <= 0 {
-		typed = oneUnit(from.Currency)
+		typed = rates.TwoDecimals.Whole(from.Currency)
 	}
 	landed, err := rates.Convert(money.New(typed, from.Currency), to.Currency)
 	if err != nil {
 		return FXNote{Kind: FXNoRate, From: from.Currency, To: to.Currency}
 	}
 	return FXNote{Kind: FXConverted, From: from.Currency, To: to.Currency, Landed: landed}
-}
-
-// oneUnit is one whole unit of the currency in minor units.
-func oneUnit(ccy string) int64 {
-	unit := int64(1)
-	for i := 0; i < currency.Decimals(ccy); i++ {
-		unit *= 10
-	}
-	return unit
 }

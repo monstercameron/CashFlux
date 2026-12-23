@@ -12,6 +12,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
@@ -108,6 +109,10 @@ type OutboxEntry struct {
 	QueuedAt     time.Time            `json:"queuedAt"`
 	Attempts     int                  `json:"attempts,omitempty"`
 	LastError    string               `json:"lastError,omitempty"`
+	// Version is the BatchFormatVersion of the app that queued the entry. The apps with version 1 did not
+	// note it. TwoDecimals goes with it as in a ChangeBatch.
+	Version     int            `json:"v,omitempty"`
+	TwoDecimals currency.Units `json:"twoDecimals,omitempty"`
 }
 
 // MatchesScope reports whether the outbox entry belongs to the exact scope.
@@ -120,7 +125,8 @@ func (e OutboxEntry) MatchesScope(scope conflictcheckpoint.Scope) bool {
 // ToBatch constructs the wire ChangeBatch for this outbox entry.
 func (e OutboxEntry) ToBatch() ChangeBatch {
 	return ChangeBatch{
-		Version:      BatchFormatVersion,
+		Version:      max(e.Version, 1),
+		TwoDecimals:  e.TwoDecimals,
 		ChangeID:     e.ChangeID,
 		WorkspaceID:  e.WorkspaceID,
 		DeviceID:     e.DeviceID,

@@ -6,7 +6,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -303,7 +302,7 @@ func (b *books) full(l loan, asked string) (*Loan, error) {
 	if out.Next, err = l.next(); err != nil {
 		return nil, err
 	}
-	decimals := currency.Decimals(l.account.Currency)
+	decimals := b.Rates.TwoDecimals.Decimals(l.account.Currency)
 	for _, extra := range repay.Stops(l.terms.Payment, decimals) {
 		stop, with, err := l.stop(extra)
 		if err != nil {

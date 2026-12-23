@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/browserstore"
 	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/rpcprotocol"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -275,7 +276,16 @@ func localWaiting(app *appstate.App, scope conflictcheckpoint.Scope) bool {
 	return err == nil && len(changes) > 0
 }
 
-func (a v2LocalDatasetAdapter) ApplyRemoteChanges(changes []store.RecordChange) error {
+func (v2LocalDatasetAdapter) Units() (currency.Units, error) {
+	a := appstate.Default
+	if a == nil {
+		return nil, errors.New("app state unavailable")
+	}
+	settings, err := a.SettingsChecked()
+	return settings.TwoDecimals, err
+}
+
+func (a v2LocalDatasetAdapter) ApplyRemoteChanges(changes []store.RecordChange, units currency.Units) error {
 	if len(changes) == 0 {
 		return nil
 	}
@@ -292,7 +302,7 @@ func (a v2LocalDatasetAdapter) ApplyRemoteChanges(changes []store.RecordChange) 
 	syncApplyPaused = true
 	defer func() { syncApplyPaused = false }()
 
-	if err := applyOthersChanges(app, func() error { return app.SaveChangesOfOthers(changes) }); err != nil {
+	if err := applyOthersChanges(app, func() error { return app.SaveChangesOfOthers(changes, units) }); err != nil {
 		return err
 	}
 	if err := commitLiveAppliedCheckpoint(app, a.scope); err != nil {

@@ -64,7 +64,7 @@ func assistantAuditInput(app *appstate.App, now time.Time) (smartengine.Input, s
 	if !currency.Valid(base) {
 		return fail(fmt.Errorf("audit base currency %q is unsupported", base))
 	}
-	in := smartengine.Input{Now: now, Base: base, Rates: currency.Rates{Base: base, Rates: settings.FXRates}}
+	in := smartengine.Input{Now: now, Base: base, Rates: settings.RatesIn(base)}
 	in.Accounts, err = store.ListAccounts()
 	if err != nil {
 		return fail(fmt.Errorf("read audit accounts: %w", err))

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -97,4 +98,10 @@ func (s Settings) UnreadRate(code string) string {
 // Unreadable lists the currencies whose rate can't be read, by code.
 func (s Settings) Unreadable() []string {
 	return slices.DeleteFunc(slices.Sorted(maps.Keys(s.UnreadRates)), func(code string) bool { return s.UnreadRate(code) == "" })
+}
+
+// RatesIn returns the exchange rates of the household for amounts that end up in base, with the decimals
+// that it counts each currency in.
+func (s Settings) RatesIn(base string) currency.Rates {
+	return currency.Rates{Base: base, Rates: s.FXRates, TwoDecimals: s.TwoDecimals}
 }

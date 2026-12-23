@@ -53,7 +53,7 @@ func read(r kernel.Reader, now time.Time, memberID string) (*moment, error) {
 		return nil, err
 	}
 	m.rates = m.records.Data.Rates
-	m.decimals = currency.Decimals(m.rates.Base)
+	m.decimals = m.rates.TwoDecimals.Decimals(m.rates.Base)
 	m.builtIn = figures.Described(m.records.Data)
 	own, err := kernelread.OwnFigures(r, m.builtIn)
 	if err != nil {

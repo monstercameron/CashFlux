@@ -446,7 +446,7 @@ func computeAtoms(d Data) map[string]float64 {
 		d.Ledger = d.budgetLedger()
 	}
 	base := cmp.Or(d.Rates.Base, "USD")
-	major := func(minor int64) float64 { return currency.MajorFromMinor(minor, base) }
+	major := func(minor int64) float64 { return d.Rates.TwoDecimals.Major(minor, base) }
 	out := Atoms(d)
 	addBudgetVars(out, d, major)
 	addRemainingDiscretionary(out, d, major)
@@ -462,11 +462,7 @@ func recordAtoms(d Data) map[string]float64 {
 	}
 	checkedRates := d.Rates
 	checkedRates.Base = base
-	div := 1.0
-	for i := 0; i < currency.Decimals(base); i++ {
-		div *= 10
-	}
-	major := func(amount int64) float64 { return float64(amount) / div }
+	major := func(amount int64) float64 { return d.Rates.TwoDecimals.Major(amount, base) }
 
 	// Every account's balance (and cleared balance) in ONE pass over the
 	// transactions — the shared input for the net-worth, liquid, revolving,

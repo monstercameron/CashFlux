@@ -4,7 +4,6 @@ package events
 
 import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -56,7 +55,7 @@ func (d Draft) plan(r kernel.Reader, before *money.Money) (*money.Money, error) 
 	if planned.IsNegative() {
 		problems.Add("planned", ProblemPlanned)
 	}
-	rates := currency.Rates{Base: household.BaseCurrency, Rates: household.FXRates}
+	rates := household.RatesIn(household.BaseCurrency)
 	if _, err := rates.Convert(money.New(1, planned.Currency), rates.Base); planned.Currency == "" || err != nil && (before == nil || before.Currency != planned.Currency) {
 		problems.Add("planned", ProblemPlannedCurrency)
 	}

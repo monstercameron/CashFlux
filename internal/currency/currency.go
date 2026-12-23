@@ -10,7 +10,6 @@ package currency
 import (
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -122,25 +121,14 @@ func List() []Currency {
 	return out
 }
 
-// Decimals returns the minor-unit digit count for a code, defaulting to 2 for
-// unknown codes.
-func Decimals(code string) int {
-	if c, ok := registry[normalize(code)]; ok {
-		return c.Decimals
-	}
-	return defaultDecimals
-}
+// Decimals returns how many decimals the amounts of a currency have in the household that the app has
+// open. It is for what the screens show and read. A calculation, an import or a file belongs to one
+// household and takes the Units of that one, because another may be open.
+func Decimals(code string) int { return Shown().Decimals(code) }
 
-// MinorFromMajorChecked converts a major-unit amount (e.g. 12.34 dollars) to integer minor units
-// (e.g. 1234 cents) for the given currency code. It reads major as the decimal number it was
-// written as and rounds half away from zero at the currency's own precision, so JPY's 0 decimals
-// yield whole units, not hundredths. A value that is not finite or does not fit is an error.
+// MinorFromMajorChecked is Units.Minor for the household that the app has open.
 func MinorFromMajorChecked(major float64, code string) (int64, error) {
-	rate, err := money.RateOf(major)
-	if err != nil {
-		return 0, fmt.Errorf("currency: read amount in %s: %w", normalize(code), err)
-	}
-	return rate.Of(minorUnits(code), money.RoundHalfAwayFromZero)
+	return Shown().Minor(major, code)
 }
 
 // MinorFromMajor is MinorFromMajorChecked for callers that validate the amount themselves; it
@@ -155,14 +143,8 @@ func MinorFromMajor(major float64, code string) int64 {
 	return minor
 }
 
-// MajorFromMinor converts integer minor units (e.g. 1234 cents) to a major-unit
-// float (e.g. 12.34) for the given currency code, using its own decimal precision
-// (JPY's 0 decimals yield whole units). Inverse of MinorFromMajor. Intended for
-// display/charting boundaries that need a float; domain math should stay in
-// integer minor units.
-func MajorFromMinor(minor int64, code string) float64 {
-	return float64(minor) / math.Pow10(Decimals(code))
-}
+// MajorFromMinor is Units.Major for the household that the app has open.
+func MajorFromMinor(minor int64, code string) float64 { return Shown().Major(minor, code) }
 
 // Symbol returns the display symbol for a code, defaulting to the code itself.
 func Symbol(code string) string {
@@ -181,6 +163,8 @@ func normalize(code string) string { return strings.ToUpper(strings.TrimSpace(co
 type Rates struct {
 	Base  string
 	Rates map[string]money.Rate
+	// TwoDecimals are the units of the household whose amounts are converted.
+	TwoDecimals Units
 }
 
 // rateToBase returns how many base units one unit of code is worth.
@@ -231,7 +215,7 @@ func (r Rates) Convert(m money.Money, toCurrency string) (money.Money, error) {
 	if rate, err = rate.Div(toRate); err != nil {
 		return money.Money{}, err
 	}
-	units, err := money.NewRate(minorUnits(to), minorUnits(m.Currency))
+	units, err := money.NewRate(r.TwoDecimals.Whole(to), r.TwoDecimals.Whole(m.Currency))
 	if err != nil {
 		return money.Money{}, err
 	}
@@ -240,15 +224,6 @@ func (r Rates) Convert(m money.Money, toCurrency string) (money.Money, error) {
 		return money.Money{}, fmt.Errorf("currency: convert %s to %s: %w", m, to, err)
 	}
 	return money.New(amount, to), nil
-}
-
-// minorUnits returns how many minor units make one major unit of a currency.
-func minorUnits(code string) int64 {
-	units := int64(1)
-	for range Decimals(code) {
-		units *= 10
-	}
-	return units
 }
 
 // ConvertBetween converts amt (in integer minor units of from) to integer minor

@@ -32,7 +32,7 @@ func TestReadAmount(t *testing.T) {
 		{"$1.005", "USD", 0, false},
 		{"2 for $5.00", "USD", 0, false},
 	} {
-		if got, ok := readAmount(tt.in, tt.currency); ok != tt.ok || got != tt.want {
+		if got, ok := readAmount(tt.in, tt.currency, nil); ok != tt.ok || got != tt.want {
 			t.Errorf("readAmount(%q, %s) = %d, %v, want %d, %v", tt.in, tt.currency, got, ok, tt.want, tt.ok)
 		}
 	}
@@ -57,7 +57,7 @@ func TestTheTotalOfAnOrderWithSeveralRows(t *testing.T) {
 		"a discount for the whole order": {"1,2026-07-01,Cable,1,10.00,15.00\n1,2026-07-01,Case,1,10.00,15.00\n", 1500},
 	} {
 		t.Run(name, func(t *testing.T) {
-			orders, unread, err := ParseRetailCSV(header+tt.rows, "USD")
+			orders, unread, err := ParseRetailCSV(header+tt.rows, "USD", nil)
 			if err != nil || len(unread) != 0 || len(orders) != 1 {
 				t.Fatalf("got %+v, unread %+v, %v", orders, unread, err)
 			}
@@ -95,7 +95,7 @@ func TestTheColumnsOfAnExport(t *testing.T) {
 			[]Order{{ID: "A1", TotalMinor: 2000}}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			orders, unread, err := ParseRetailCSV(tt.data, "USD")
+			orders, unread, err := ParseRetailCSV(tt.data, "USD", nil)
 			if err != nil || len(unread) != 0 || len(orders) != len(tt.want) {
 				t.Fatalf("got %+v, unread %+v, %v", orders, unread, err)
 			}
@@ -107,10 +107,10 @@ func TestTheColumnsOfAnExport(t *testing.T) {
 			}
 		})
 	}
-	if orders, _, err := ParseRetailCSV("Order Date,Product Name,Total\n2026-07-01,Lamp,20.00\n2026-07-01,Rug,30.00\n", "USD"); err != nil || orders != nil {
+	if orders, _, err := ParseRetailCSV("Order Date,Product Name,Total\n2026-07-01,Lamp,20.00\n2026-07-01,Rug,30.00\n", "USD", nil); err != nil || orders != nil {
 		t.Errorf("a file without order numbers has the orders %+v, %v", orders, err)
 	}
-	if orders, unread, err := ParseRetailCSV("Order ID,Product Name\nA1,Lamp\n", "USD"); err != nil || len(orders) != 0 || len(unread) != 1 {
+	if orders, unread, err := ParseRetailCSV("Order ID,Product Name\nA1,Lamp\n", "USD", nil); err != nil || len(orders) != 0 || len(unread) != 1 {
 		t.Errorf("an order without any amount was read as %+v, unread %+v, %v", orders, unread, err)
 	}
 }
@@ -130,7 +130,7 @@ func TestTheDayBeforeTheMonth(t *testing.T) {
 		for i, date := range strings.Fields(tt.dates) {
 			data += []string{"A1", "A2"}[i] + "," + date + ",Lamp,20.00\n"
 		}
-		orders, unread, err := ParseRetailCSV(data, "USD")
+		orders, unread, err := ParseRetailCSV(data, "USD", nil)
 		if err != nil || len(unread) != 0 || len(orders) != 2 {
 			t.Fatalf("%s: got %+v, unread %+v, %v", name, orders, unread, err)
 		}
@@ -145,7 +145,7 @@ func TestTheDayBeforeTheMonth(t *testing.T) {
 // Every row is part of an order or is returned as unread.
 func TestNoRowOfAnExportDisappears(t *testing.T) {
 	orders, unread, err := ParseRetailCSV("Order ID,Product Name,Total Owed\n"+
-		"1,Cable,5.99\n,Gift,3.00\n2,Case,soon\n2,Lamp,8.00\n3,Bulb,2.00\n", "USD")
+		"1,Cable,5.99\n,Gift,3.00\n2,Case,soon\n2,Lamp,8.00\n3,Bulb,2.00\n", "USD", nil)
 	if err != nil || len(orders) != 2 || orders[0].ID != "1" || orders[1].ID != "3" {
 		t.Fatalf("orders %+v, %v", orders, err)
 	}
@@ -153,7 +153,7 @@ func TestNoRowOfAnExportDisappears(t *testing.T) {
 	if !slices.Equal(unread, want) {
 		t.Errorf("unread %+v, want %+v", unread, want)
 	}
-	pasted, unread := ParseOrdersPaste("ORDER PLACED July 1, 2026\nOrder # 7\nA very long lamp\n", "USD")
+	pasted, unread := ParseOrdersPaste("ORDER PLACED July 1, 2026\nOrder # 7\nA very long lamp\n", "USD", nil)
 	if len(pasted) != 0 || !slices.Equal(unread, []Unread{{1, "ORDER PLACED July 1, 2026", BadAmount}}) {
 		t.Errorf("pasted %+v, unread %+v", pasted, unread)
 	}
@@ -165,7 +165,7 @@ func TestParseRetailCSVFuzzyHeaders(t *testing.T) {
 		"2026-07-01,111-2223334,USB Cable,2,5.99,17.98,USD\n" +
 		"2026-07-01,111-2223334,Phone Case,1,6.00,17.98,USD\n" +
 		"2026-07-03,111-9998887,Coffee Beans,1,14.50,14.50,USD\n"
-	orders, _, err := ParseRetailCSV(csv, "USD")
+	orders, _, err := ParseRetailCSV(csv, "USD", nil)
 	if err != nil {
 		t.Fatalf("ParseRetailCSV: %v", err)
 	}
@@ -188,11 +188,11 @@ func TestParseRetailCSVFuzzyHeaders(t *testing.T) {
 }
 
 func TestParseRetailCSVNoHeader(t *testing.T) {
-	if got, _, err := ParseRetailCSV("just one line", "USD"); err != nil || got != nil {
+	if got, _, err := ParseRetailCSV("just one line", "USD", nil); err != nil || got != nil {
 		t.Fatalf("want nil,nil got %+v,%v", got, err)
 	}
 	// Header with no order-id column → nothing dependable to group on.
-	if got, _, _ := ParseRetailCSV("Name,Price\nThing,1.00\n", "USD"); got != nil {
+	if got, _, _ := ParseRetailCSV("Name,Price\nThing,1.00\n", "USD", nil); got != nil {
 		t.Fatalf("want nil for no order-id column, got %+v", got)
 	}
 }
@@ -212,7 +212,7 @@ TOTAL $14.50
 Order # 111-1112223
 Whole Bean Coffee 2lb
 `
-	orders, _ := ParseOrdersPaste(paste, "USD")
+	orders, _ := ParseOrdersPaste(paste, "USD", nil)
 	if len(orders) != 2 {
 		t.Fatalf("want 2 orders, got %d: %+v", len(orders), orders)
 	}

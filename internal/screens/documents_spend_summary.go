@@ -34,7 +34,7 @@ func SpendSummaryCard(props spendSummaryCardProps) ui.Node {
 
 	cur := importdraft.ReviewCurrency(props.Accounts, props.ImportAcctID, props.BaseCurrency)
 
-	summary := ui.UseMemo(func() importdraft.SpendSummary { return importdraft.MonthlySpend(rows, cur) }, rows, len(rows), cur)
+	summary := ui.UseMemo(func() importdraft.SpendSummary { return importdraft.MonthlySpend(rows, cur, uistate.Units()) }, rows, len(rows), cur)
 	months := summary.Months
 	if len(rows) == 0 || summary.Err != nil {
 		return nil

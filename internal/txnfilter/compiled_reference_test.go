@@ -24,8 +24,8 @@ type legacyCompiled struct {
 
 func legacyCompile(c Criteria, labels Labels) legacyCompiled {
 	f := legacyCompiled{c: c.Normalize(), labels: labels, text: strings.ToLower(strings.TrimSpace(c.Text)), tag: strings.ToLower(strings.TrimSpace(c.Tag))}
-	f.min, f.hasMin = parseAmountBound(c.AmountMin, labels.BaseCurrency)
-	f.max, f.hasMax = parseAmountBound(c.AmountMax, labels.BaseCurrency)
+	f.min, f.hasMin = parseAmountBound(c.AmountMin, labels.BaseCurrency, labels.TwoDecimals)
+	f.max, f.hasMax = parseAmountBound(c.AmountMax, labels.BaseCurrency, labels.TwoDecimals)
 	f.from, _ = dateutil.ParseDate(strings.TrimSpace(c.From))
 	f.to, _ = dateutil.ParseDate(strings.TrimSpace(c.To))
 	return f
@@ -145,7 +145,7 @@ func (f legacyCompiled) matches(t domain.Transaction) bool {
 
 func (f legacyCompiled) matchesText(t domain.Transaction) bool {
 	q, labels := f.text, f.labels
-	if amount, ok := parseSearchAmount(q, labels.BaseCurrency); ok {
+	if amount, ok := parseSearchAmount(q, labels.BaseCurrency, labels.TwoDecimals); ok {
 		actual, err := amountInBase(t, labels)
 		if err == nil && actual == amount {
 			return true

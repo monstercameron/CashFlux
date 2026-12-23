@@ -95,7 +95,7 @@ func a13EffectiveRate(in Input) []smart.Insight {
 			WithTitle("smart.a13.title", "%s isn't paying what it says", a.Name).
 			WithDetail("smart.a13.detail",
 				"%s is recorded at %s, but the %s of interest it actually posted over the last %s works out at %s a year — about %s short.",
-				a.Name, fmtPct(a.ExpectedReturnAPR), hm(money.New(res.TotalMinor, bal.Currency)),
+				a.Name, fmtPct(a.ExpectedReturnAPR), in.amount(money.New(res.TotalMinor, bal.Currency)),
 				plural(int64(res.Days), "day"), fmtPct(res.AnnualPct), fmtPct(gap)).
 			WithPrepared(smart.Prepared{
 				// Stated, because an unstated assumption is what makes a correct

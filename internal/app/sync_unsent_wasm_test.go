@@ -239,15 +239,15 @@ func TestChangesOfOthersAreNotSentBack(t *testing.T) {
 	change := []store.RecordChange{{Table: "budgets", ID: theirs.ID, After: raw}}
 	adapter := v2LocalDatasetAdapter{scope: scope}
 	mine, _ := raiseBudget(t, a)
-	if err := adapter.ApplyRemoteChanges(change); !errors.Is(err, syncengine.ErrLocalWaiting) {
+	if err := adapter.ApplyRemoteChanges(change, nil); !errors.Is(err, syncengine.ErrLocalWaiting) {
 		t.Fatalf("applied over an edit that is not saved: %v", err)
 	}
 	saveUnsent(t, a, commits)
-	if err := adapter.ApplyRemoteChanges(change); !errors.Is(err, syncengine.ErrLocalWaiting) {
+	if err := adapter.ApplyRemoteChanges(change, nil); !errors.Is(err, syncengine.ErrLocalWaiting) {
 		t.Fatalf("applied over a change that is not queued: %v", err)
 	}
 	solp22Batch(t, map[string]string{key: ""}, nil)
-	if err := adapter.ApplyRemoteChanges(change); err != nil {
+	if err := adapter.ApplyRemoteChanges(change, nil); err != nil {
 		t.Fatal(err)
 	}
 

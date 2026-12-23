@@ -109,8 +109,8 @@ func g10WhatIf(in Input) []smart.Insight {
 			Key:      "SMART-G10:" + g.ID,
 			Severity: smart.SeverityInfo,
 		}.
-			WithTitle("smart.g10.title", "Add %s/mo to finish %s sooner", hmoneyc(g10ExtraStep, in.Base), g.Name).
-			WithDetail("smart.g10.detail", "Contributing %s/mo beyond the planned pace brings %s in about %s sooner.", hmoneyc(g10ExtraStep, in.Base), g.Name, plural(months, "month")).
+			WithTitle("smart.g10.title", "Add %s/mo to finish %s sooner", in.money(g10ExtraStep, in.Base), g.Name).
+			WithDetail("smart.g10.detail", "Contributing %s/mo beyond the planned pace brings %s in about %s sooner.", in.money(g10ExtraStep, in.Base), g.Name, plural(months, "month")).
 			WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/goals", RelatedType: "goal", RelatedID: g.ID}.
 				WithLabel("smart.g10.action", "Open goal")))
 	}
@@ -191,8 +191,8 @@ func g17AutoContribute(in Input) []smart.Insight {
 			Key:      "SMART-G17:" + g.ID,
 			Severity: smart.SeverityInfo,
 		}.
-			WithTitle("smart.g17.title", "Automate %s: %s each payday", g.Name, hm(needed)).
-			WithDetail("smart.g17.detail", "Setting a standing rule to move %s to %s on each payday (around the %s) keeps it on track without remembering it every month.", hm(needed), g.Name, ordinalDay(payday)).
+			WithTitle("smart.g17.title", "Automate %s: %s each payday", g.Name, in.amount(needed)).
+			WithDetail("smart.g17.detail", "Setting a standing rule to move %s to %s on each payday (around the %s) keeps it on track without remembering it every month.", in.amount(needed), g.Name, ordinalDay(payday)).
 			WithAmount(needed).
 			WithAction(action))
 	}
@@ -236,7 +236,7 @@ func g19BorrowWarning(in Input) []smart.Insight {
 			Severity: smart.SeverityWarn,
 		}.
 			WithTitle("smart.g19.title", "%s's linked account is below its saved amount", g.Name).
-			WithDetail("smart.g19.detail", "%s shows %s saved, but its linked account holds only %s — if you borrowed from it, the goal is set back by %s.", g.Name, hm(g.CurrentAmount), in.hmoney(bal), in.hmoney(cur-bal)).
+			WithDetail("smart.g19.detail", "%s shows %s saved, but its linked account holds only %s — if you borrowed from it, the goal is set back by %s.", g.Name, in.amount(g.CurrentAmount), in.hmoney(bal), in.hmoney(cur-bal)).
 			WithAmount(in.baseMoney(cur-bal)).
 			WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/goals", RelatedType: "goal", RelatedID: g.ID}.
 				WithLabel("smart.g19.action", "Open goal")))
@@ -598,7 +598,7 @@ func g1SuggestedContribution(in Input) []smart.Insight {
 		neededBase, comparable := in.inBase(needed.Amount, needed.Currency)
 		detailKey := "smart.g1.detail"
 		detailFmt := "Saving %s/mo reaches %s by %s."
-		detailArgs := []any{hm(needed), g.Name, g.TargetDate.Format("Jan 2006")}
+		detailArgs := []any{in.amount(needed), g.Name, g.TargetDate.Format("Jan 2006")}
 		if surplus > 0 && comparable {
 			switch goals.AssessHealth(neededBase, surplus, n) {
 			case goals.HealthOnTrack:
@@ -618,7 +618,7 @@ func g1SuggestedContribution(in Input) []smart.Insight {
 			Key:      "SMART-G1:" + g.ID,
 			Severity: smart.SeverityNudge,
 		}.
-			WithTitle("smart.g1.title", "Save %s/mo for %s", hm(needed), g.Name).
+			WithTitle("smart.g1.title", "Save %s/mo for %s", in.amount(needed), g.Name).
 			WithDetail(detailKey, detailFmt, detailArgs...).
 			WithAmount(needed).
 			WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/goals", RelatedType: "goal", RelatedID: g.ID}.
@@ -686,7 +686,7 @@ func g6MilestoneNudge(in Input) []smart.Insight {
 				Severity: smart.SeverityInfo,
 			}.
 				WithTitle("smart.g6.title", "You reached %s! 🎉", g.Name).
-				WithDetail("smart.g6.detail", "%s is fully funded at %s. Time to set the next one.", g.Name, hm(g.TargetAmount)).
+				WithDetail("smart.g6.detail", "%s is fully funded at %s. Time to set the next one.", g.Name, in.amount(g.TargetAmount)).
 				WithAmount(g.TargetAmount).
 				WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/goals", RelatedType: "goal", RelatedID: g.ID}.
 					WithLabel("smart.g6.action", "Open goal")))
@@ -704,7 +704,7 @@ func g6MilestoneNudge(in Input) []smart.Insight {
 				Severity: smart.SeverityInfo,
 			}.
 				WithTitle("smart.g6.title2", "%s is %s%% there", g.Name, itoa64(int64(pct))).
-				WithDetail("smart.g6.detail2", "Just %s left on %s — the finish line is close.", hm(rem), g.Name).
+				WithDetail("smart.g6.detail2", "Just %s left on %s — the finish line is close.", in.amount(rem), g.Name).
 				WithAmount(rem).
 				WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/goals", RelatedType: "goal", RelatedID: g.ID}.
 					WithLabel("smart.g6.action2", "Open goal")))

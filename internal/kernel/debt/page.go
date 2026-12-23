@@ -6,7 +6,6 @@ import (
 	"cmp"
 	"slices"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
@@ -84,7 +83,7 @@ func (b *books) show(extra int64, by payoff.Strategy) (shown, error) {
 func (b *books) view(view View) (extra int64, by payoff.Strategy) {
 	extra = b.saved.Extra
 	if view.Extra != "" {
-		if asked, err := money.ParseMinor(view.Extra, currency.Decimals(b.base)); err == nil && asked >= 0 && asked <= mostExtra {
+		if asked, err := money.ParseMinor(view.Extra, b.Rates.TwoDecimals.Decimals(b.base)); err == nil && asked >= 0 && asked <= mostExtra {
 			extra = asked
 		}
 	}
@@ -389,7 +388,7 @@ func (b *books) plan(now shown) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, extra := range repay.Stops(least/2, currency.Decimals(b.base), b.saved.Extra) {
+	for _, extra := range repay.Stops(least/2, b.Rates.TwoDecimals.Decimals(b.base), b.saved.Extra) {
 		if extra <= now.extra {
 			out.At = len(out.Stops)
 		}

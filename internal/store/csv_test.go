@@ -34,7 +34,7 @@ func TestTransactionsCSVRoundTrip(t *testing.T) {
 		},
 	}
 
-	data, err := TransactionsToCSV(txns)
+	data, err := TransactionsToCSV(txns, nil)
 	if err != nil {
 		t.Fatalf("to csv: %v", err)
 	}
@@ -42,7 +42,7 @@ func TestTransactionsCSVRoundTrip(t *testing.T) {
 		t.Errorf("missing/wrong header: %q", string(data)[:40])
 	}
 
-	got, err := TransactionsFromCSV(data, "")
+	got, err := TransactionsFromCSV(data, "", nil)
 	if err != nil {
 		t.Fatalf("from csv: %v", err)
 	}
@@ -93,7 +93,7 @@ func TestTransactionsCSVFormulaNeutralizationRoundTrip(t *testing.T) {
 			t.Run(field.name+"/"+value, func(t *testing.T) {
 				tx := domain.Transaction{ID: "formula", Amount: money.New(-450, "USD")}
 				field.put(&tx, value)
-				data, err := TransactionsToCSV([]domain.Transaction{tx})
+				data, err := TransactionsToCSV([]domain.Transaction{tx}, nil)
 				if err != nil {
 					t.Fatalf("export: %v", err)
 				}
@@ -118,7 +118,7 @@ func TestTransactionsCSVFormulaNeutralizationRoundTrip(t *testing.T) {
 				if amount := records[1][columns["amount"]]; amount != "-4.50" {
 					t.Errorf("amount = %q, want numeric -4.50", amount)
 				}
-				got, err := TransactionsFromCSV(data, "")
+				got, err := TransactionsFromCSV(data, "", nil)
 				if err != nil {
 					t.Fatalf("import exported CSV: %v", err)
 				}
@@ -132,7 +132,7 @@ func TestTransactionsCSVFormulaNeutralizationRoundTrip(t *testing.T) {
 				if roundTripped := field.get(got[0]); roundTripped != wantValue {
 					t.Errorf("round trip text = %q, want %q", roundTripped, wantValue)
 				}
-				resilient, skipped, err := TransactionsFromCSVResilient(data, "")
+				resilient, skipped, err := TransactionsFromCSVResilient(data, "", nil)
 				if err != nil || len(skipped) != 0 || len(resilient) != 1 {
 					t.Fatalf("resilient import = %v, skipped=%v, err=%v; want one transaction", resilient, skipped, err)
 				}
@@ -165,14 +165,14 @@ func TestTransactionsCSVV2RoundTripsEveryField(t *testing.T) {
 		BillAccountID: "liability-1", SubscriptionName: "Music plan",
 	}
 
-	data, err := TransactionsToCSV([]domain.Transaction{txn})
+	data, err := TransactionsToCSV([]domain.Transaction{txn}, nil)
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
 	if !strings.Contains(string(data), txncsv.Marker) {
 		t.Fatalf("export missing v2 marker: %q", data)
 	}
-	got, err := TransactionsFromCSV(data, "")
+	got, err := TransactionsFromCSV(data, "", nil)
 	if err != nil {
 		t.Fatalf("import: %v", err)
 	}
@@ -182,7 +182,7 @@ func TestTransactionsCSVV2RoundTripsEveryField(t *testing.T) {
 	if !reflect.DeepEqual(got[0], txn) {
 		t.Errorf("round trip mismatch:\n got: %#v\nwant: %#v", got[0], txn)
 	}
-	resilient, skipped, err := TransactionsFromCSVResilient(data, "")
+	resilient, skipped, err := TransactionsFromCSVResilient(data, "", nil)
 	if err != nil || len(skipped) != 0 || len(resilient) != 1 {
 		t.Fatalf("resilient import = %v, skipped=%v, err=%v", resilient, skipped, err)
 	}
@@ -193,7 +193,7 @@ func TestTransactionsCSVV2RoundTripsEveryField(t *testing.T) {
 
 func TestCSVResilientUsesAccountCurrencyBeforeParsingAmount(t *testing.T) {
 	data := []byte("date,account_id,amount\n2026-06-15,a1,-12.34\n")
-	txns, skipped, err := TransactionsFromCSVResilientForAccounts(data, "JPY", "a1", map[string]string{"a1": "USD"})
+	txns, skipped, err := TransactionsFromCSVResilientForAccounts(data, "JPY", "a1", map[string]string{"a1": "USD"}, nil)
 	if err != nil || len(skipped) != 0 || len(txns) != 1 {
 		t.Fatalf("transactions=%+v skipped=%+v err=%v", txns, skipped, err)
 	}
@@ -204,7 +204,7 @@ func TestCSVResilientUsesAccountCurrencyBeforeParsingAmount(t *testing.T) {
 
 func TestCSVResilientReportsAccountCurrencyMismatchPerRow(t *testing.T) {
 	data := []byte("date,account_id,amount,currency\n2026-06-15,a1,-12.34,EUR\n2026-06-16,a1,-1.00,USD\n")
-	txns, skipped, err := TransactionsFromCSVResilientForAccounts(data, "USD", "a1", map[string]string{"a1": "USD"})
+	txns, skipped, err := TransactionsFromCSVResilientForAccounts(data, "USD", "a1", map[string]string{"a1": "USD"}, nil)
 	if err != nil || len(txns) != 1 || len(skipped) != 1 || skipped[0].Line != 2 {
 		t.Fatalf("transactions=%+v skipped=%+v err=%v", txns, skipped, err)
 	}
@@ -223,14 +223,14 @@ func TestTransactionsCSVV1RemainsReadable(t *testing.T) {
 	if err := w.Error(); err != nil {
 		t.Fatal(err)
 	}
-	got, err := TransactionsFromCSV(buffer.Bytes(), "")
+	got, err := TransactionsFromCSV(buffer.Bytes(), "", nil)
 	if err != nil {
 		t.Fatalf("read v1 export: %v", err)
 	}
 	if len(got) != 1 || got[0].ID != "old" || got[0].TransferGroupID != "tg-1" || got[0].Source != domain.TxnSourceManual || !got[0].Cleared || !got[0].HasOwner("m1") {
 		t.Fatalf("v1 import mismatch: %+v", got)
 	}
-	resilient, skipped, err := TransactionsFromCSVResilient(buffer.Bytes(), "")
+	resilient, skipped, err := TransactionsFromCSVResilient(buffer.Bytes(), "", nil)
 	if err != nil || len(skipped) != 0 || len(resilient) != 1 || resilient[0].ID != "old" || resilient[0].TransferGroupID != "tg-1" {
 		t.Fatalf("resilient v1 import = %+v, skipped=%+v, err=%v", resilient, skipped, err)
 	}
@@ -247,14 +247,14 @@ func TestCSVImportBOMAndDelimiters(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := TransactionsFromCSV([]byte(tt.data), "")
+			got, err := TransactionsFromCSV([]byte(tt.data), "", nil)
 			if err != nil {
 				t.Fatalf("strict import: %v", err)
 			}
 			if len(got) != 1 || got[0].Payee != tt.want || got[0].Amount.Amount != -450 {
 				t.Fatalf("strict import = %+v", got)
 			}
-			resilient, skipped, err := TransactionsFromCSVResilient([]byte(tt.data), "")
+			resilient, skipped, err := TransactionsFromCSVResilient([]byte(tt.data), "", nil)
 			if err != nil || len(skipped) != 0 || len(resilient) != 1 || resilient[0].Payee != tt.want {
 				t.Fatalf("resilient import = %+v, skipped=%+v, err=%v", resilient, skipped, err)
 			}
@@ -265,7 +265,7 @@ func TestCSVImportBOMAndDelimiters(t *testing.T) {
 func TestTransactionsCSVGuardDoesNotChangeNonTextColumns(t *testing.T) {
 	day, _ := dateutil.ParseDate("2026-06-03")
 	tx := domain.Transaction{ID: "t1", Date: day, Amount: money.New(-450, "USD"), Cleared: true}
-	data, err := TransactionsToCSV([]domain.Transaction{tx})
+	data, err := TransactionsToCSV([]domain.Transaction{tx}, nil)
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
@@ -292,7 +292,7 @@ func TestTransactionsCSVGuardDoesNotChangeNonTextColumns(t *testing.T) {
 
 func TestTransactionsCSVImportKeepsUnmarkedGuardQuote(t *testing.T) {
 	input := "payee,desc,amount,currency\n'=1+1,\"'@SUM(A1:A2)\",-4.50,USD\n"
-	got, err := TransactionsFromCSV([]byte(input), "")
+	got, err := TransactionsFromCSV([]byte(input), "", nil)
 	if err != nil {
 		t.Fatalf("import foreign CSV: %v", err)
 	}
@@ -306,7 +306,7 @@ func TestTransactionsCSVImportKeepsUnmarkedGuardQuote(t *testing.T) {
 
 func TestCSVImportGeneratesMissingID(t *testing.T) {
 	in := "date,account_id,desc,amount,currency\n2026-06-03,a1,Coffee,-4.50,USD\n"
-	got, err := TransactionsFromCSV([]byte(in), "")
+	got, err := TransactionsFromCSV([]byte(in), "", nil)
 	if err != nil {
 		t.Fatalf("from csv: %v", err)
 	}
@@ -324,7 +324,7 @@ func TestCSVImportGeneratesMissingID(t *testing.T) {
 func TestCSVImportColumnOrderTolerant(t *testing.T) {
 	// Reordered + extra column.
 	in := "amount,currency,account_id,extra,id\n-4.50,USD,a1,ignored,tx9\n"
-	got, err := TransactionsFromCSV([]byte(in), "")
+	got, err := TransactionsFromCSV([]byte(in), "", nil)
 	if err != nil {
 		t.Fatalf("from csv: %v", err)
 	}
@@ -339,7 +339,7 @@ func TestCSVImportDefaultsCurrencyAndFriendlyColumns(t *testing.T) {
 	// caller-supplied base; the friendly columns are read into the id fields
 	// (appstate resolves any names to ids). (C27)
 	in := "date,payee,amount,account,category,member\n2026-06-10,Coffee Bar,-4.50,Checking,Food,Alex\n"
-	got, err := TransactionsFromCSV([]byte(in), "USD")
+	got, err := TransactionsFromCSV([]byte(in), "USD", nil)
 	if err != nil {
 		t.Fatalf("from csv: %v", err)
 	}
@@ -363,7 +363,7 @@ func TestCSVImportDefaultsCurrencyAndFriendlyColumns(t *testing.T) {
 func TestCSVImportDescFallsBackToPayee(t *testing.T) {
 	// No desc column (the documented date,payee,amount,account shape): the ledger
 	// requires a description, so it falls back to the payee.
-	got, err := TransactionsFromCSV([]byte("date,payee,amount,account\n2026-06-05,Rent,-1200.00,Checking\n"), "USD")
+	got, err := TransactionsFromCSV([]byte("date,payee,amount,account\n2026-06-05,Rent,-1200.00,Checking\n"), "USD", nil)
 	if err != nil {
 		t.Fatalf("from csv: %v", err)
 	}
@@ -371,7 +371,7 @@ func TestCSVImportDescFallsBackToPayee(t *testing.T) {
 		t.Errorf("Desc = %q, want payee fallback \"Rent\"", got[0].Desc)
 	}
 	// An explicit desc column takes precedence over the payee.
-	got2, err := TransactionsFromCSV([]byte("date,payee,desc,amount,account\n2026-06-05,Rent,Monthly rent,-1200.00,Checking\n"), "USD")
+	got2, err := TransactionsFromCSV([]byte("date,payee,desc,amount,account\n2026-06-05,Rent,Monthly rent,-1200.00,Checking\n"), "USD", nil)
 	if err != nil {
 		t.Fatalf("from csv: %v", err)
 	}
@@ -386,7 +386,7 @@ func TestCSVImportDescFallsBackToPayee(t *testing.T) {
 func TestCSVImportExportIDColumnsWinOverFriendly(t *testing.T) {
 	// When both account_id and account are present, the explicit id wins.
 	in := "amount,currency,account_id,account\n-1.00,USD,acc-123,Checking\n"
-	got, err := TransactionsFromCSV([]byte(in), "")
+	got, err := TransactionsFromCSV([]byte(in), "", nil)
 	if err != nil {
 		t.Fatalf("from csv: %v", err)
 	}
@@ -403,7 +403,7 @@ func TestCSVImportErrors(t *testing.T) {
 		"date,account_id\n2026-06-03,a1\n",              // missing amount
 	}
 	for i, in := range cases {
-		if _, err := TransactionsFromCSV([]byte(in), ""); err == nil {
+		if _, err := TransactionsFromCSV([]byte(in), "", nil); err == nil {
 			t.Errorf("case %d: expected error", i)
 		}
 	}
@@ -412,7 +412,7 @@ func TestCSVImportErrors(t *testing.T) {
 func TestTransactionsFromCSVResilient(t *testing.T) {
 	t.Run("all_valid", func(t *testing.T) {
 		in := "date,payee,amount,currency\n2026-06-01,Coffee,-4.50,USD\n2026-06-02,Salary,2000.00,USD\n"
-		txns, skipped, err := TransactionsFromCSVResilient([]byte(in), "")
+		txns, skipped, err := TransactionsFromCSVResilient([]byte(in), "", nil)
 		if err != nil {
 			t.Fatalf("unexpected structural error: %v", err)
 		}
@@ -435,7 +435,7 @@ func TestTransactionsFromCSVResilient(t *testing.T) {
 			"2026-06-05,Good3,-22.00,USD",    // line 6: valid
 		}, "\n") + "\n"
 
-		txns, skipped, err := TransactionsFromCSVResilient([]byte(in), "")
+		txns, skipped, err := TransactionsFromCSVResilient([]byte(in), "", nil)
 		if err != nil {
 			t.Fatalf("unexpected structural error: %v", err)
 		}
@@ -465,7 +465,7 @@ func TestTransactionsFromCSVResilient(t *testing.T) {
 	})
 
 	t.Run("empty_input", func(t *testing.T) {
-		txns, skipped, err := TransactionsFromCSVResilient([]byte(""), "USD")
+		txns, skipped, err := TransactionsFromCSVResilient([]byte(""), "USD", nil)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -475,7 +475,7 @@ func TestTransactionsFromCSVResilient(t *testing.T) {
 	})
 
 	t.Run("header_only", func(t *testing.T) {
-		txns, skipped, err := TransactionsFromCSVResilient([]byte("date,payee,amount,currency\n"), "USD")
+		txns, skipped, err := TransactionsFromCSVResilient([]byte("date,payee,amount,currency\n"), "USD", nil)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -486,7 +486,7 @@ func TestTransactionsFromCSVResilient(t *testing.T) {
 
 	t.Run("totally_malformed", func(t *testing.T) {
 		// A bare quote triggers a CSV parse error — structural failure, not a skipped row.
-		_, _, err := TransactionsFromCSVResilient([]byte("date,amount\n\"unclosed\n"), "USD")
+		_, _, err := TransactionsFromCSVResilient([]byte("date,amount\n\"unclosed\n"), "USD", nil)
 		if err == nil {
 			t.Error("expected structural error for malformed CSV")
 		}
@@ -517,7 +517,7 @@ func TestCSVResilientScale(t *testing.T) {
 		}
 	}
 
-	txns, skipped, err := TransactionsFromCSVResilient([]byte(sb.String()), "")
+	txns, skipped, err := TransactionsFromCSVResilient([]byte(sb.String()), "", nil)
 	if err != nil {
 		t.Fatalf("unexpected structural error on 600-row corpus: %v", err)
 	}

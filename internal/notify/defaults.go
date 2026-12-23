@@ -37,8 +37,8 @@ var unitsPerDollar = map[string]int64{"JPY": 100, "INR": 100, "MXN": 20, "CNY": 
 
 // StandardLimit returns a rule's default threshold of money in the smallest units of a main currency,
 // or zero for a rule without one. It is worth about as much as the dollars above, as a round amount:
-// ¥50,000 and not 50,000 cents (#649).
-func StandardLimit(ruleID, code string) int64 {
+// ¥50,000 and not 50,000 cents (#649). units are the decimals that the household counts it in.
+func StandardLimit(ruleID, code string, units currency.Units) int64 {
 	var cents int64
 	switch ruleID {
 	case RuleLarge:
@@ -50,15 +50,15 @@ func StandardLimit(ruleID, code string) int64 {
 	case RuleUnusual:
 		cents = defaultUnusualFloorMinor
 	}
-	units, known := unitsPerDollar[code]
-	decimals := currency.Decimals(code)
+	whole, known := unitsPerDollar[code]
+	decimals := units.Decimals(code)
 	if !known {
-		units = 1
+		whole = 1
 		if decimals == 0 {
-			units = 100
+			whole = 100
 		}
 	}
-	limit := cents / 100 * units
+	limit := cents / 100 * whole
 	for range decimals {
 		limit *= 10
 	}

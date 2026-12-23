@@ -181,7 +181,7 @@ func checkAIAnswersInput(t *testing.T, data []byte) {
 		rec := extract.ReceiptFromRows(rows, "2026-03-10", "Shop", "", 2)
 		_, _ = rec.Residual(2)
 		_ = rec.Reconciles(2)
-		_ = importai.ValidateReceiptRows(rows, "USD")
+		_ = importai.ValidateReceiptRows(rows, "USD", nil)
 		_ = importai.ValidateRows(rows, importai.ValidationOptions{
 			AccountIDs:      map[string]bool{"a1": true},
 			DefaultCurrency: "USD",

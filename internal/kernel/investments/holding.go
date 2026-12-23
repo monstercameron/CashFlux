@@ -76,7 +76,7 @@ func each(p holdings.Position) (*Price, error) {
 	if p.Cost == nil || p.Shares <= 0 {
 		return nil, nil
 	}
-	cost, err := quantity.FromMinor(*p.Cost, decimals(p.Currency))
+	cost, err := quantity.FromMinor(*p.Cost, p.Decimals())
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +88,7 @@ func each(p holdings.Position) (*Price, error) {
 	if err != nil {
 		return nil, err
 	}
-	units, err := quantity.FromMinor(minor, decimals(p.Currency))
+	units, err := quantity.FromMinor(minor, p.Decimals())
 	return &Price{Units: Decimal(units), Currency: p.Currency}, err
 }
 

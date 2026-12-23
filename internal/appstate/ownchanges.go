@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"encoding/json"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
@@ -97,12 +98,13 @@ func (a *App) ChangesForHere(changes []store.RecordChange) ([]store.RecordChange
 }
 
 // SaveChangesOfOthers saves the changes of another device, without touching what belongs to this one.
-func (a *App) SaveChangesOfOthers(changes []store.RecordChange) error {
+// units are what the other device counts its amounts in.
+func (a *App) SaveChangesOfOthers(changes []store.RecordChange, units currency.Units) error {
 	changes, err := a.ChangesForHere(changes)
 	if err != nil {
 		return err
 	}
-	return a.store.ReplayChanges(changes)
+	return a.store.ReplayFrom(changes, units)
 }
 
 func isValue(c store.RecordChange) bool {

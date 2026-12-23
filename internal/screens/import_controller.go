@@ -790,7 +790,7 @@ func (c *documentsController) useRemoveDraft() {
 		if !c.receiptMode.Get() {
 			return nil
 		}
-		return importdraft.ReceiptCandidates(c.rows, c.receiptMerchant.Get(), c.receiptTotal.Get(), c.reviewCur, c.app.Transactions(), receiptMatchDate)
+		return importdraft.ReceiptCandidates(c.rows, c.receiptMerchant.Get(), c.receiptTotal.Get(), c.reviewCur, c.app.Transactions(), receiptMatchDate, uistate.Units())
 	}, c.app, c.app.Rev(), c.model.Revision, len(c.rows), c.receiptMode.Get(), c.receiptTotal.Get(), c.receiptMerchant.Get(), c.reviewCur, receiptMatchDate)
 	c.batch = ui.UseMemo(func() appstate.StagedImport {
 		batch, err := c.app.Stage(c.documentKind(), c.rows, c.importAcct.Get())

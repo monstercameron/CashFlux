@@ -155,7 +155,7 @@ type MerchantView struct {
 }
 
 // MerchantContext gathers matching expense history, ignoring unavailable FX rates.
-func MerchantContext(t domain.Transaction, txns []domain.Transaction, resolver *payeealias.Resolver, base string, fx map[string]money.Rate, now time.Time, weekStart time.Weekday) MerchantView {
+func MerchantContext(t domain.Transaction, txns []domain.Transaction, resolver *payeealias.Resolver, rates currency.Rates, now time.Time, weekStart time.Weekday) MerchantView {
 	if t.IsTransfer() {
 		return MerchantView{}
 	}
@@ -167,10 +167,10 @@ func MerchantContext(t domain.Transaction, txns []domain.Transaction, resolver *
 	if merchant == "" {
 		return MerchantView{}
 	}
-	if base == "" {
-		base = "USD"
+	if rates.Base == "" {
+		rates.Base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: fx}
+	base := rates.Base
 	toBase := func(m money.Money) (int64, bool) {
 		amount := m.Amount
 		var err error

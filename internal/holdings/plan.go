@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
@@ -63,12 +64,12 @@ func Plan(held []domain.Holding, list List, code string, day time.Time) (steps [
 				row.withoutQuote()
 			}
 		}
-		if step.After, err = apply(step.Before, row, code, day); err != nil {
+		if step.After, err = apply(step.Before, row, code, list.units, day); err != nil {
 			return nil, nil, nil, err
 		}
 		if step.Before != nil {
 			// Compared as they would be written, so that a price kept in the old way is no change.
-			same, err := rewritten(*step.Before, code)
+			same, err := rewritten(*step.Before, code, list.units)
 			if err != nil {
 				return nil, nil, nil, err
 			}
@@ -88,8 +89,8 @@ func Plan(held []domain.Holding, list List, code string, day time.Time) (steps [
 
 func isOptionHeld(h domain.Holding) bool { return h.SecurityType == domain.SecurityOption }
 
-func rewritten(h domain.Holding, code string) (domain.Holding, error) {
-	p, err := Read(h, code)
+func rewritten(h domain.Holding, code string, units currency.Units) (domain.Holding, error) {
+	p, err := Read(h, code, units)
 	if err != nil {
 		return h, err
 	}
@@ -99,7 +100,7 @@ func rewritten(h domain.Holding, code string) (domain.Holding, error) {
 // apply writes what a row says into a holding and leaves alone what it does not say. Only the cost
 // becomes unknown when the number of shares changes and the row has no cost: nobody has said what the
 // other shares cost. A price from after the day of the list is newer than the list, so it stays.
-func apply(before *domain.Holding, row Row, code string, day time.Time) (domain.Holding, error) {
+func apply(before *domain.Holding, row Row, code string, units currency.Units, day time.Time) (domain.Holding, error) {
 	var h domain.Holding
 	switch {
 	case before != nil:
@@ -107,7 +108,7 @@ func apply(before *domain.Holding, row Row, code string, day time.Time) (domain.
 	case row.Option:
 		h.SecurityType = domain.SecurityOption
 	}
-	p, err := Read(h, code)
+	p, err := Read(h, code, units)
 	if err != nil {
 		return h, err
 	}
@@ -132,7 +133,7 @@ func apply(before *domain.Holding, row Row, code string, day time.Time) (domain.
 	if h.Name == "" {
 		h.Name = h.Ticker
 	}
-	if p, err = Read(h, code); err != nil {
+	if p, err = Read(h, code, units); err != nil {
 		return h, err
 	}
 	return p.Write(h) // the purchases have the last word on the cost

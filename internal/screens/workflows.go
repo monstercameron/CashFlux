@@ -425,7 +425,7 @@ func roundUpForm(props savingsFormProps) ui.Node {
 	enabled := ui.UseState(p.Enabled)
 	fromID := ui.UseState(p.FromAccountID)
 	toID := ui.UseState(p.ToAccountID)
-	granStr := ui.UseState(strconv.FormatInt(p.Step, 10))
+	granStr := ui.UseState(strconv.Itoa(p.Step))
 	msg := ui.UseState("")
 	saved := ui.UseState(false)
 
@@ -452,7 +452,7 @@ func roundUpForm(props savingsFormProps) ui.Node {
 	})
 
 	save := func() {
-		step, _ := strconv.ParseInt(granStr.Get(), 10, 64)
+		step, _ := strconv.Atoi(granStr.Get())
 		if problem := doWorkflow(func(ctx context.Context, api workflows.OldAPI) error {
 			_, err := api.SetRoundUp(ctx, workflows.RoundUp{Enabled: enabled.Get(), FromAccountID: fromID.Get(),
 				ToAccountID: toID.Get(), Step: step})
@@ -494,9 +494,9 @@ func roundUpForm(props savingsFormProps) ui.Node {
 		Label(css.Class("fld-field"),
 			Span(css.Class("fld-lbl"), uistate.T("workflows.roundUpGran")),
 			Select(css.Class("field"), Attr("aria-label", uistate.T("workflows.roundUpGran")), OnChange(onGran),
-				Option(Value("100"), SelectedIf(granStr.Get() == "100"), uistate.T("workflows.roundUpGranDollar")),
-				Option(Value("500"), SelectedIf(granStr.Get() == "500"), uistate.T("workflows.roundUpGranFive")),
-				Option(Value("1000"), SelectedIf(granStr.Get() == "1000"), uistate.T("workflows.roundUpGranTen")),
+				Option(Value("1"), SelectedIf(granStr.Get() == "1"), uistate.T("workflows.roundUpGranDollar")),
+				Option(Value("5"), SelectedIf(granStr.Get() == "5"), uistate.T("workflows.roundUpGranFive")),
+				Option(Value("10"), SelectedIf(granStr.Get() == "10"), uistate.T("workflows.roundUpGranTen")),
 			),
 		),
 		If(msg.Get() != "", P(css.Class("err"), Attr("role", "alert"), msg.Get())),

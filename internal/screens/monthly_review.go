@@ -24,7 +24,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/assistantview"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/goalcoach"
 	"github.com/monstercameron/CashFlux/internal/icon"
@@ -201,7 +200,7 @@ func budgetStatusesAt(app *appstate.App, now time.Time) []budgeting.Status {
 	ledger := budgetLedgerForApp(app)
 	input := budgeting.ViewInput{Ledger: &ledger, Transactions: ledger, Categories: app.Categories(), Recurring: app.Recurring(),
 		Period: budgeting.ResolveViewPeriod(start, end, now, pr.WeekStartWeekday(), budgetPayCycleAnchor(pr.PayCycleAnchor)),
-		Rates:  currency.Rates{Base: base, Rates: settings.FXRates}, Base: base, PoolRollover: pr.BudgetRolloverLeftover}
+		Rates:  settings.RatesIn(base), Base: base, PoolRollover: pr.BudgetRolloverLeftover}
 	budgets := budgeting.ViewBudgets(app.Budgets(), uistate.ActiveMemberFromScope())
 	statuses := make([]budgeting.Status, 0, len(budgets))
 	for _, budget := range budgets {

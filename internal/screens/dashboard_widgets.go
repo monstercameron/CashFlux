@@ -23,9 +23,10 @@ import (
 // "base"). Money formats against the base currency.
 func kpiScope(c widgetrender.RenderCtx) widgetengine.Scope {
 	return widgetengine.Scope{
-		Vars: c.Vars,
-		Strs: map[string]string{"period": c.PeriodLabel, "base": c.Base},
-		Base: c.Base,
+		TwoDecimals: uistate.Units(),
+		Vars:        c.Vars,
+		Strs:        map[string]string{"period": c.PeriodLabel, "base": c.Base},
+		Base:        c.Base,
 	}
 }
 

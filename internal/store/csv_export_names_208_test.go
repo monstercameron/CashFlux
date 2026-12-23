@@ -26,7 +26,7 @@ func TestTransactionsToCSVWithNamesIncludesReadableColumnsAndRoundTrips208(t *te
 		Categories:    map[string]string{"cat-uuid-5678": "QA Pay income"},
 		CategoryPaths: map[string]string{"cat-uuid-5678": "Income / QA Pay income"},
 	}
-	raw, err := TransactionsToCSVWithNames(txns, names)
+	raw, err := TransactionsToCSVWithNames(txns, names, nil)
 	if err != nil {
 		t.Fatalf("TransactionsToCSVWithNames: %v", err)
 	}
@@ -36,7 +36,7 @@ func TestTransactionsToCSVWithNamesIncludesReadableColumnsAndRoundTrips208(t *te
 			t.Fatalf("expected %q in CSV output:\n%s", want, text)
 		}
 	}
-	parsed, err := TransactionsFromCSV(raw, "USD")
+	parsed, err := TransactionsFromCSV(raw, "USD", nil)
 	if err != nil {
 		t.Fatalf("round-trip TransactionsFromCSV: %v", err)
 	}

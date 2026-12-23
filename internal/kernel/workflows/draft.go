@@ -95,7 +95,7 @@ func (h household) shown(a workflow.Action) Action {
 			code, known = h.base, true
 		}
 		if a.Kind == ActionRoundUp {
-			out.Step = sizeOf(a.Step, code)
+			out.Step = sizeOf(a.Step, code, h.rates.TwoDecimals)
 		} else if known {
 			amount := money.New(a.TransferAmount, code)
 			out.Amount = &amount

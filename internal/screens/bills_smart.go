@@ -64,7 +64,7 @@ func computeBillsSmart(app *appstate.App, now, until time.Time) billsSmartPlan {
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	cfg := uistate.BillsSmartConfigGet()
 	horizonDays := int(until.Sub(now).Hours() / 24)
 	if minDays := engineenv.BillsSmartHorizonDays; horizonDays < minDays {

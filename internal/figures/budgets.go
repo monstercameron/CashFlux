@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 )
 
@@ -41,14 +40,14 @@ func budgeted(d engineenv.Data) map[string]float64 {
 			complete = false
 			continue
 		}
-		out[base.Prefix+"limit"] = currency.MajorFromMinor(limit.Amount, d.Rates.Base)
-		out[base.Prefix+"spent"] = currency.MajorFromMinor(spent.Amount, d.Rates.Base)
+		out[base.Prefix+"limit"] = d.Rates.TwoDecimals.Major(limit.Amount, d.Rates.Base)
+		out[base.Prefix+"spent"] = d.Rates.TwoDecimals.Major(spent.Amount, d.Rates.Base)
 		if !base.Budget.IsSaving() && !base.Budget.TrackingOnly {
 			left += max(limit.Amount-spent.Amount, 0)
 		}
 	}
 	if complete {
-		out[budgetsLeft] = currency.MajorFromMinor(left, d.Rates.Base)
+		out[budgetsLeft] = d.Rates.TwoDecimals.Major(left, d.Rates.Base)
 	}
 	return out
 }

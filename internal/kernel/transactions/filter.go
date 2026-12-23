@@ -10,7 +10,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/counted"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -278,7 +277,7 @@ func (b *books) unpaired(t domain.Transaction) bool {
 
 // says reports whether the search is in what a list shows of a transaction.
 func (f *filter) says(t domain.Transaction) bool {
-	if f.number != "" && f.number == writtenNumber(money.FormatMinor(t.Amount.Abs().Amount, currency.Decimals(t.Amount.Currency))) {
+	if f.number != "" && f.number == writtenNumber(f.b.rates.TwoDecimals.Plain(t.Amount.Abs())) {
 		return true
 	}
 	texts := append([]string{t.Payee, t.Desc, f.b.payee(t), f.b.account[t.AccountID].Name}, t.Tags...)

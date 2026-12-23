@@ -18,6 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/artifactstore"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
 	"github.com/monstercameron/CashFlux/internal/cryptobox/webbox"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/keep"
@@ -55,6 +56,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// Amounts are shown and typed in the decimals of the household that is open.
+	state.Store().FollowUnits(func(units currency.Units) { currency.Show(units) })
 	if !startsEmpty() {
 		// Setup, Settings and Help tell a household of one's own from the sample by this.
 		if err := state.SetKV("cashflux:sampleActive", "1"); err != nil {

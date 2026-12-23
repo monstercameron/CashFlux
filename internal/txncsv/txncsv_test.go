@@ -17,7 +17,7 @@ const formula = `=HYPERLINK("x")`
 
 func read(t *testing.T, names Names, txns ...domain.Transaction) []map[string]string {
 	t.Helper()
-	data, err := Write(txns, names)
+	data, err := Write(txns, names, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestNoFormulas(t *testing.T) {
 }
 
 func TestWriteRefusesWhatJSONCannotHold(t *testing.T) {
-	if _, err := Write([]domain.Transaction{{ID: "t", Custom: map[string]any{"odd": math.NaN()}}}, Names{}); err == nil {
+	if _, err := Write([]domain.Transaction{{ID: "t", Custom: map[string]any{"odd": math.NaN()}}}, Names{}, nil); err == nil {
 		t.Error("no error")
 	}
 }

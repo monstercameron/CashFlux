@@ -236,7 +236,7 @@ func (a *App) ImportParsedDataset(parsed *ParsedDataset) error {
 // ExportCSV renders all transactions as CSV bytes (human-readable, stable
 // columns) — the spreadsheet-friendly export.
 func (a *App) ExportCSV() ([]byte, error) {
-	return store.TransactionsToCSV(a.Transactions())
+	return store.TransactionsToCSV(a.Transactions(), a.Settings().TwoDecimals)
 }
 
 // TransactionsCSV renders an arbitrary set of transactions as CSV — e.g. a
@@ -247,7 +247,9 @@ func (a *App) TransactionsCSV(txns []domain.Transaction) ([]byte, error) {
 		Categories:    make(map[string]string),
 		CategoryPaths: make(map[string]string),
 	}
+	var units currency.Units
 	if a != nil {
+		units = a.Settings().TwoDecimals
 		for _, ac := range a.Accounts() {
 			names.Accounts[ac.ID] = ac.Name
 		}
@@ -267,7 +269,7 @@ func (a *App) TransactionsCSV(txns []domain.Transaction) ([]byte, error) {
 			names.CategoryPaths[c.ID] = c.Name
 		}
 	}
-	return store.TransactionsToCSVWithNames(txns, names)
+	return store.TransactionsToCSVWithNames(txns, names, units)
 }
 
 // CSVImportResult is what one CSV import actually did, with the outcomes kept
@@ -1556,7 +1558,7 @@ func (a *App) engineVars() map[string]float64 {
 	}
 	data := a.EngineRecords()
 	data.Ledger = budgeting.NewNettedLedger(data.Transactions, a.TxnLinks())
-	data.Rates, data.Now = currency.Rates{Base: base, Rates: a.Settings().FXRates}, a.clock()
+	data.Rates, data.Now = a.Settings().RatesIn(base), a.clock()
 	return engineenv.Vars(data)
 }
 
@@ -1569,6 +1571,7 @@ func (a *App) txnContext(t domain.Transaction) workflow.Context {
 	return txncontext.New(t, txncontext.Dataset{
 		Vars: a.engineVars(), Transactions: a.Transactions(),
 		Accounts: a.Accounts(), Categories: a.Categories(), CustomFields: a.CustomFieldDefs(),
+		TwoDecimals: a.Settings().TwoDecimals,
 	})
 }
 
@@ -2144,7 +2147,7 @@ func (a *App) transactionPairRates() currency.Rates {
 	if base == "" {
 		base = "USD"
 	}
-	return currency.Rates{Base: base, Rates: s.FXRates}
+	return s.RatesIn(base)
 }
 
 // DeleteTransactionsBulk removes the selected transactions and any transfer

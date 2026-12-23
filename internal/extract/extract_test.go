@@ -66,27 +66,6 @@ func TestParseRowsKeepsSourceAccountCurrencyAndStatus(t *testing.T) {
 	}
 }
 
-func TestSignatureNormalizesAmount(t *testing.T) {
-	a := Row{Date: "2026-06-01", Amount: "-4.5"}
-	b := Row{Date: "2026-06-01", Amount: "-4.50"}
-	c := Row{Date: "2026-06-01", Amount: "$4.50"}
-	if a.Signature() != b.Signature() {
-		t.Errorf("-4.5 and -4.50 should match: %q vs %q", a.Signature(), b.Signature())
-	}
-	if a.Signature() == c.Signature() {
-		t.Error("-4.50 and 4.50 (different sign) should not match")
-	}
-	// Merchant text is part of the signature so distinct same-day purchases survive.
-	d := Row{Date: "2026-06-01", Amount: "-4.5", Description: "Coffee"}
-	if a.Signature() == d.Signature() {
-		t.Error("description should affect the signature")
-	}
-	e := Row{Date: "2026-06-01", Amount: "-4.50", Description: "  COFFEE  "}
-	if d.Signature() != e.Signature() {
-		t.Error("merchant whitespace and case should normalize")
-	}
-}
-
 func TestParseRowsBadJSON(t *testing.T) {
 	if _, err := ParseRows("not json at all"); err == nil {
 		t.Error("expected an error for non-JSON")

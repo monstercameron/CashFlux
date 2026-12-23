@@ -3,7 +3,6 @@
 package smartengine
 
 import (
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/smart"
@@ -42,7 +41,7 @@ func a9FeeBleed(in Input) []smart.Insight {
 		base = in.Rates.Base
 	}
 	in.Base = base
-	feeBleedMaxMinor := currency.MinorFromMajor(feeBleedMaxMajor, base)
+	feeBleedMaxMinor := feeBleedMaxMajor * in.Rates.TwoDecimals.Whole(base)
 	var out []smart.Insight
 	for _, a := range activeAssetAccounts(in.Accounts) {
 		txns := txnsForAccount(in.Transactions, a.ID)

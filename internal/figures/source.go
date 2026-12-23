@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/lookback"
@@ -40,7 +39,7 @@ func Open(r Records) (*Source, error) {
 		r.Data.Rates.Base = "USD"
 	}
 	r.Data.Molecules = nil
-	s := &Source{records: r, about: describe(r.Data), builtIn: map[string]About{}, defined: map[string]bool{}, decimals: currency.Decimals(r.Data.Rates.Base)}
+	s := &Source{records: r, about: describe(r.Data), builtIn: map[string]About{}, defined: map[string]bool{}, decimals: r.Data.Rates.TwoDecimals.Decimals(r.Data.Rates.Base)}
 	for _, a := range s.about {
 		s.builtIn[a.Name] = a
 	}

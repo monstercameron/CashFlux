@@ -81,11 +81,11 @@ func TestAmountFollowsTheCurrency(t *testing.T) {
 		written, code string
 		want          int64
 	}{{"12.5", "USD", 1250}, {"-0.07", "EUR", -7}, {"1200", "JPY", 1200}} {
-		if got, err := (Draft{MajorString: tt.written}).Amount(tt.code); err != nil || got != tt.want {
+		if got, err := (Draft{MajorString: tt.written}).Amount(tt.code, nil); err != nil || got != tt.want {
 			t.Errorf("%s %s: %d, %v, want %d", tt.written, tt.code, got, err, tt.want)
 		}
 	}
-	if got, err := (Draft{MajorString: "12.5"}).Amount("JPY"); err == nil {
+	if got, err := (Draft{MajorString: "12.5"}).Amount("JPY", nil); err == nil {
 		t.Errorf("half a yen was read as %d", got)
 	}
 }

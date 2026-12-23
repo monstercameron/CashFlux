@@ -25,7 +25,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
@@ -90,7 +89,7 @@ func txnFlagsInput(app *appstate.App, weekStart time.Weekday) smartengine.Input 
 	}
 	return smartengine.Input{
 		Ledger: budgetLedgerForApp(app), Now: time.Now(), Base: base, WeekStart: weekStart,
-		Rates:    currency.Rates{Base: base, Rates: settings.FXRates},
+		Rates:    settings.RatesIn(base),
 		Accounts: app.Accounts(), Transactions: app.Transactions(), Categories: app.Categories(),
 		Budgets: app.Budgets(), Goals: app.Goals(), Recurring: app.Recurring()}
 }

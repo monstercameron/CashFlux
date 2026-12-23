@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -41,7 +40,7 @@ func studioPreviewCtx(app *appstate.App) widgetrender.RenderCtx {
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	data := app.EngineRecords()
 	accounts, txns := data.Accounts, data.Transactions
 	data.Ledger, data.Rates, data.Now = budgetLedgerForTransactions(app, txns), rates, now

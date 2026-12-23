@@ -29,7 +29,7 @@ func (s service) Trial(ctx context.Context, goalID string) (Trial, error) {
 		if !g.Active() || !g.Known() || billOf(g.Goal) != "" {
 			return out, nil
 		}
-		amounts, err := stops(g)
+		amounts, err := stops(g, in.Rates.TwoDecimals)
 		if err != nil {
 			return out, err
 		}
@@ -92,7 +92,7 @@ func (in look) moved(but string, ends map[string]time.Time) []Moved {
 
 // stops returns the amounts to try, from nothing to twice what an active goal needs each month, and
 // never more than it lacks. A goal that asks for nothing is taken to need a year.
-func stops(g goalplan.Goal) ([]int64, error) {
+func stops(g goalplan.Goal, in currency.Units) ([]int64, error) {
 	lacks := g.ToGo.Amount
 	need, err := money.CeilDiv(lacks, 12)
 	if err != nil {
@@ -107,11 +107,7 @@ func stops(g goalplan.Goal) ([]int64, error) {
 	if need <= lacks/2 {
 		top = 2 * need
 	}
-	one := int64(1)
-	for range currency.Decimals(g.TargetAmount.Currency) {
-		one *= 10
-	}
-	step := money.RoundStep(top, one, mostSteps)
+	step := money.RoundStep(top, in.Whole(g.TargetAmount.Currency), mostSteps)
 	for n := int64(1); n <= top/step; n++ {
 		amounts = append(amounts, n*step)
 	}

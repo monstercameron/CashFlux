@@ -179,7 +179,7 @@ func Portable(checkpoint string, records []store.RecordChange) (string, error) {
 	if err := st.Load(ds); err != nil {
 		return "", err
 	}
-	if err := st.ReplayChanges(records); err != nil {
+	if err := st.ReplayFrom(records, store.JournalUnits(dataset, ds.Settings.TwoDecimals)); err != nil {
 		return "", err
 	}
 	ds, err = st.Snapshot()

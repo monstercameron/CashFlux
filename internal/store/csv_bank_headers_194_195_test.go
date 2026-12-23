@@ -7,7 +7,7 @@ func TestCSVUnsignedAmountWithDebitCreditTypeColumn194(t *testing.T) {
 		"2026-11-11,QA stationery purchase,32.50,Debit\n" +
 		"2026-11-12,QA returned item,7.25,Credit\n")
 
-	txns, skipped, err := TransactionsFromCSVResilient(csvData, "USD")
+	txns, skipped, err := TransactionsFromCSVResilient(csvData, "USD", nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -29,7 +29,7 @@ func TestCSVUnsignedAmountWithDebitCreditTypeColumn194(t *testing.T) {
 
 	// Unrecognized direction must fail explicitly rather than silently importing as income.
 	badCSV := []byte("date,payee,amount,type\n2026-11-11,Mystery,10.00,Sideways\n")
-	_, badSkipped, err := TransactionsFromCSVResilient(badCSV, "USD")
+	_, badSkipped, err := TransactionsFromCSVResilient(badCSV, "USD", nil)
 	if err != nil {
 		t.Fatalf("unexpected fatal error: %v", err)
 	}
@@ -64,7 +64,7 @@ func TestCSVBankHeadersAndSeparateMoneyOutMoneyInColumns195(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			txns, skipped, err := TransactionsFromCSVResilient([]byte(tc.data), "USD")
+			txns, skipped, err := TransactionsFromCSVResilient([]byte(tc.data), "USD", nil)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}

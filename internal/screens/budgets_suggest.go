@@ -228,7 +228,7 @@ func budgetRecommendationAtMember(app *appstate.App, b domain.Budget, anchor tim
 	if base == "" {
 		base = budgetBaseCurrency(base)
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	// Match the card's category descendants and tracked tags without rewriting rows.
 	covers := categorytree.DescendantsOfAll(app.Categories(), b.TrackedCategoryIDs())
 	scope := budgeting.ScopeOf(b, covers)

@@ -85,7 +85,7 @@ func (w *world) oldRows() []Row {
 	var out []Row
 	booked := bookedBy(w.all)
 	for _, d := range w.old {
-		out = append(out, before{d, w.account[d.AccountID], w.base, booked[d.ID]}.row())
+		out = append(out, before{d, w.account[d.AccountID], w.base, w.units, booked[d.ID]}.row())
 	}
 	return out
 }

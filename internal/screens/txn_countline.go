@@ -468,7 +468,7 @@ func txnCountCategories(filter txnfilter.Criteria, memberLens []string) []txnCat
 		return append([]txnCategoryTotal(nil), memo.rows...)
 	}
 	names := txntoolbar.BuildIndexes(app.Accounts(), app.Categories(), nil, nil)
-	labels := txnfilter.Labels{Account: names.Accounts, Category: names.Categories, Payee: app.PayeeResolver().Resolve, BaseCurrency: base, ToBase: func(value money.Money) (money.Money, error) { return rates.Convert(value, base) }}
+	labels := txnfilter.Labels{Account: names.Accounts, Category: names.Categories, Payee: app.PayeeResolver().Resolve, BaseCurrency: base, TwoDecimals: uistate.Units(), ToBase: func(value money.Money) (money.Money, error) { return rates.Convert(value, base) }}
 	rows := txnfilter.ApplyWithLabels(app.Transactions(), criteria, labels)
 	view, err := txnview.Summarize(rows, rates, base)
 	if err != nil {
@@ -505,7 +505,7 @@ func txnCountCurrency() (string, currency.Rates) {
 		if settings.BaseCurrency != "" {
 			base = settings.BaseCurrency
 		}
-		rates = currency.Rates{Base: base, Rates: settings.FXRates}
+		rates = settings.RatesIn(base)
 	}
 	return base, rates
 }

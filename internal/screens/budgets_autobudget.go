@@ -48,7 +48,7 @@ func AutoBudgetBody(_ struct{}) ui.Node {
 	if b := app.Settings().BaseCurrency; b != "" {
 		base = b
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 
 	// The suggestion method (Smart "recent" vs Smart+ "healthy") is a live toggle; it
 	// picks the window and the per-category estimator. The slider %s and include flags

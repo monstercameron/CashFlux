@@ -69,7 +69,7 @@ var recorded = map[string]parts{
 	"workflows":          {name: "name", kept: "id enabled trigger condition actions"},
 	"workflowruns":       {kept: "id workflowId at dryRun matched effects event causeIds problem problemArgs"},
 	settingsTable: {
-		kept:   "defaultAccountId baseCurrency fxRates fxUpdatedAt openAiModel openAiReasoningEffort freshnessOverrides budgetMethodology flexBudget payoffBaseline aiSpendCapUsd",
+		kept:   "defaultAccountId baseCurrency fxRates fxUpdatedAt openAiModel openAiReasoningEffort freshnessOverrides budgetMethodology flexBudget payoffBaseline aiSpendCapUsd twoDecimals",
 		hidden: "openAiKey openAiBaseUrl",
 		view:   "music aiSpend",
 	},

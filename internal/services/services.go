@@ -127,10 +127,10 @@ var (
 
 // ParseDraft reads the add form's text into a Draft. The name is trimmed and must not be blank. The
 // currency code is trimmed, upper-cased and must be three letters. The amount is read in the
-// currency's minor units and must be positive. The first bill is due on the next 1st (today when it
+// currency's minor units, as the household counts them, and must be positive. The first bill is due on the next 1st (today when it
 // is the 1st). It returns ErrNameRequired, ErrCurrencyInvalid or ErrAmountInvalid, wrapped with context, so the caller can say which input to
 // fix with errors.Is; an unreadable amount also wraps the parse error. The returned Draft has no ID.
-func ParseDraft(name, provider, amount, cur string, now time.Time) (Draft, error) {
+func ParseDraft(name, provider, amount, cur string, now time.Time, units currency.Units) (Draft, error) {
 	n := strings.TrimSpace(name)
 	if n == "" {
 		return Draft{}, fmt.Errorf("services: parse draft: %w", ErrNameRequired)
@@ -140,7 +140,7 @@ func ParseDraft(name, provider, amount, cur string, now time.Time) (Draft, error
 		return Draft{}, fmt.Errorf("%w: %q", ErrCurrencyInvalid, cur)
 	}
 	amount = strings.TrimSpace(amount)
-	minor, err := money.ParseMinor(amount, currency.Decimals(cur))
+	minor, err := money.ParseMinor(amount, units.Decimals(cur))
 	if err != nil {
 		return Draft{}, fmt.Errorf("%w: %q: %w", ErrAmountInvalid, amount, err)
 	}

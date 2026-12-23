@@ -12,7 +12,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/billfit"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
@@ -71,7 +70,7 @@ func prepareBillFitModel(app *appstate.App, candidates []bills.Bill, now time.Ti
 	indexErr := errors.Join(categoriesErr, budgetsErr, recurringErr)
 	return billfit.Prepare(billfit.Input{
 		Candidates: candidates, Accounts: accounts, Recurring: recurring, Budgets: budgets, Categories: categories,
-		Ledger: budgeting.NewNettedLedger(transactions, links), Rates: currency.Rates{Base: base, Rates: settings.FXRates},
+		Ledger: budgeting.NewNettedLedger(transactions, links), Rates: settings.RatesIn(base),
 		Now: now, WeekStart: uistate.LoadPrefs().WeekStartWeekday(), SourceError: sourceErr, IndexError: indexErr,
 	})
 }

@@ -116,3 +116,8 @@ func RoundUps(transactions []domain.Transaction, accountID string, step int64, s
 	}
 	return total, nil
 }
+
+// Unit returns what rounding up by the size 1 means for an account, in the smallest units that the
+// household counts its currency in: one whole unit, or a hundred for a currency without decimals, where
+// rounding to 1 would do nothing.
+func Unit(code string, units currency.Units) int64 { return max(units.Whole(code), 100) }

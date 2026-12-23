@@ -54,6 +54,7 @@ type Inputs struct {
 	Now                   time.Time
 	Base                  string
 	FXRates               map[string]money.Rate
+	TwoDecimals           currency.Units
 	SettingsErr           error
 	TrimMinor             *int64
 	TrimErr               error
@@ -116,7 +117,7 @@ type Prepared struct {
 // snapshot and one reference time. It does not mutate inputs or household data.
 func Prepare(snapshot Snapshot, in Inputs) Prepared {
 	base := strings.ToUpper(strings.TrimSpace(in.Base))
-	rates := currency.Rates{Base: base, Rates: in.FXRates}
+	rates := currency.Rates{Base: base, Rates: in.FXRates, TwoDecimals: in.TwoDecimals}
 	configErr := errors.Join(in.SettingsErr, validBase(base))
 	result := Prepared{
 		NetWorth:           unavailable[ledger.NetWorthResult]("ledger.NetWorthExplained", "net-worth inputs are unavailable", errors.Join(configErr, snapshot.AccountsErr, snapshot.TransactionsErr)),

@@ -120,7 +120,7 @@ func CustomPage(slug string) ui.Node {
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	// The FULL memoized engine surface — the same one the dashboard, Studio, and
 	// formula builder evaluate against. A partial hand-rolled Data here used to
 	// silently fall back to the default molecules (ignoring Studio overrides) and
@@ -564,7 +564,7 @@ func cpSpecBody(spec domain.WidgetSpec, ctx pageCtx) (node ui.Node) {
 	}()
 	switch spec.Kind {
 	case domain.KindKPI:
-		view, err := widgetengine.HydrateKPI(spec.Scalar, widgetengine.Scope{Vars: ctx.Vars, Base: ctx.Base})
+		view, err := widgetengine.HydrateKPI(spec.Scalar, widgetengine.Scope{Vars: ctx.Vars, Base: ctx.Base, TwoDecimals: ctx.Rates.TwoDecimals})
 		if err != nil {
 			slog.Warn("custom page: hydrate kpi failed", "id", spec.ID, "err", err)
 			return kpiBody("—", "", "", "text-dim")
@@ -685,7 +685,7 @@ func cpKPIBody(w domain.PageWidget, ctx pageCtx) ui.Node {
 		return P(css.Class("empty"), uistate.T("pages.kpiNoFormula"))
 	}
 	return Div(css.Class(tw.Flex, tw.FlexCol, tw.JustifyCenter, tw.HFull),
-		Div(css.Class("fig", tw.FontDisplay, tw.Font2XL), widgetdata.KPIText(val, w.Config["format"], ctx.Base)),
+		Div(css.Class("fig", tw.FontDisplay, tw.Font2XL), widgetdata.KPIText(val, w.Config["format"], ctx.Base, ctx.Rates.TwoDecimals)),
 	)
 }
 

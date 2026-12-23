@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/importtrail"
@@ -29,6 +30,7 @@ type world struct {
 	byID     map[string]domain.Transaction
 	filer    *ruleapply.Filer
 	base     string // the currency of the household
+	units    currency.Units
 
 	heads  []head
 	old    []domain.Document // imports from before their lines were kept
@@ -57,6 +59,9 @@ func readWorld(r kernel.Reader, now time.Time) (*world, error) {
 		return nil, err
 	}
 	w.filer, w.base = ruleapply.New(household), household.Currency
+	if w.units, err = kernelread.Units(r); err != nil {
+		return nil, err
+	}
 	w.accounts = slices.Clone(household.Accounts)
 	slices.SortStableFunc(w.accounts, func(a, b domain.Account) int {
 		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.ID, b.ID))

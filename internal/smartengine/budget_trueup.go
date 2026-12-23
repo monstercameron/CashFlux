@@ -49,11 +49,11 @@ func b13TrueUp(in Input) []smart.Insight {
 			Severity: smart.SeverityNudge,
 		}.
 			WithTitle("smart.b13.title", "%s is running above its budget — raise it to %s?",
-				name, hmoneyc(u.SuggestedMinor, cur)).
+				name, in.money(u.SuggestedMinor, cur)).
 			WithDetail("smart.b13.detail",
 				"%s has run about %s/mo over %s against a %s budget. Based on %s, raising it to %s would match reality. Accept, or leave it and keep the tighter target.",
-				name, hmoneyc(u.LearnedMinor, cur), plural(int64(u.BasisMonths), "month"),
-				hmoneyc(u.CurrentLimitMinor, cur), basis, hmoneyc(u.SuggestedMinor, cur)).
+				name, in.money(u.LearnedMinor, cur), plural(int64(u.BasisMonths), "month"),
+				in.money(u.CurrentLimitMinor, cur), basis, in.money(u.SuggestedMinor, cur)).
 			WithAmount(mny(u.SuggestedMinor-u.CurrentLimitMinor, cur)).
 			WithAction(smart.Action{Kind: smart.ActionNavigate,
 				Route: "/budgets", RelatedType: "budget", RelatedID: u.Budget.ID,

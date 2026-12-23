@@ -21,8 +21,8 @@ type SpendSummary struct {
 // MonthlySpend preserves the established date and amount parsing rules, and
 // verifies that each monthly accumulator can be represented before publishing it.
 // An explicitly different currency requires FX and cannot be silently aggregated.
-func MonthlySpend(rows []extract.Row, cur string) SpendSummary {
-	decimals := currency.Decimals(cur)
+func MonthlySpend(rows []extract.Row, cur string, units currency.Units) SpendSummary {
+	decimals := units.Decimals(cur)
 	checked := map[string]spendsummary.MonthSpend{}
 	for _, row := range rows {
 		if row.Currency != "" && !strings.EqualFold(row.Currency, cur) {

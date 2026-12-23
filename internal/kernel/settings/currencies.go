@@ -248,7 +248,7 @@ func (s service) PreviewRate(ctx context.Context, draft RateDraft) (RateEffect, 
 		if out.Held, err = held(r, code, inUse[code], dateutil.DayStart(now)); err != nil {
 			return RateEffect{}, err
 		}
-		out.Counts, err = convert(out.Held, b.base, worth)
+		out.Counts, err = convert(out.Held, b.base, worth, b.settings.TwoDecimals)
 		return out, err
 	})
 }
@@ -274,22 +274,13 @@ func held(r kernel.Reader, code string, accounts []domain.Account, today time.Ti
 }
 
 // convert rounds once, half away from zero, to the smallest unit of the other currency.
-func convert(amount money.Money, to string, rate money.Rate) (money.Money, error) {
-	units, err := money.NewRate(unit(to), unit(amount.Currency))
+func convert(amount money.Money, to string, rate money.Rate, in currency.Units) (money.Money, error) {
+	units, err := money.NewRate(in.Whole(to), in.Whole(amount.Currency))
 	if err != nil {
 		return money.Money{}, err
 	}
 	converted, err := rate.Mul(units).Of(amount.Amount, money.RoundHalfAwayFromZero)
 	return money.New(converted, to), err
-}
-
-// unit is one of a currency in its smallest units.
-func unit(code string) int64 {
-	n := int64(1)
-	for range currency.Decimals(code) {
-		n *= 10
-	}
-	return n
 }
 
 func (s service) SetRate(ctx context.Context, edit RateEdit) (kernel.Receipt, error) {

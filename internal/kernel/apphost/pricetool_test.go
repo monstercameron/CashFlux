@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
@@ -29,12 +30,12 @@ func TestThePriceToolSaysWhatPlanningSays(t *testing.T) {
 		if err != nil || page.Month.IsZero() != try.Month.IsZero() {
 			t.Fatalf("%s: %+v, %v", input, page, err)
 		}
-		want, err := purchaseWords(page)
+		want, err := purchaseWords(page, currency.Units{})
 		if err != nil {
 			t.Fatal(err)
 		}
 		got, err := PriceTool(t.Context(), h, json.RawMessage(input))
-		if err != nil || got != want || len(page.Lines) == 0 || !strings.Contains(got, "\n- price: "+amountWords(money.New(-page.Price.Amount, "USD"))) {
+		if err != nil || got != want || len(page.Lines) == 0 || !strings.Contains(got, "\n- price: "+amountWords(money.New(-page.Price.Amount, "USD"), currency.Units{})) {
 			t.Errorf("%s: %q, %v, not %q", input, got, err, want)
 		}
 	}
@@ -113,13 +114,13 @@ func TestTheWordsAboutAPrice(t *testing.T) {
 		planning.PurchaseNoAccount: "there is no account with cash",
 	} {
 		got, err := purchaseWords(planning.Purchase{State: state, Price: &price, Month: month, Left: money.New(300, "USD"), Short: money.New(400, "USD"),
-			By: month.AddDate(0, 1, 0), Ready: month.AddDate(0, 0, 3), Missing: []string{"EUR", "GBP"}, Lines: []planning.Line{{Kind: planning.LineDebts, Months: 2, Amount: price}}})
+			By: month.AddDate(0, 1, 0), Ready: month.AddDate(0, 0, 3), Missing: []string{"EUR", "GBP"}, Lines: []planning.Line{{Kind: planning.LineDebts, Months: 2, Amount: price}}}, currency.Units{})
 		if err != nil || !strings.Contains(got, want) || !strings.HasSuffix(got, "\n- for debts, months: 2: $100.00\nIncomplete: amounts in EUR, GBP are left out, because there is no exchange rate.") {
 			t.Errorf("%s: %q, %v", state, got, err)
 		}
 	}
 	for _, p := range []planning.Purchase{{State: "new", Price: &price}, {State: planning.PurchaseFits, Price: &price, Lines: []planning.Line{{Kind: "new"}}}} {
-		if got, err := purchaseWords(p); got != "" || !errors.Is(err, kernel.ErrInternal) {
+		if got, err := purchaseWords(p, currency.Units{}); got != "" || !errors.Is(err, kernel.ErrInternal) {
 			t.Errorf("%q, %v", got, err)
 		}
 	}

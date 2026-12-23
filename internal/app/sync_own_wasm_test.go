@@ -34,7 +34,7 @@ func TestChangesOfOthersKeepTheValuesOfTheDevice(t *testing.T) {
 	if err := adapter.ApplyRemoteChanges([]store.RecordChange{
 		{Table: "settingskv", ID: prefsKey, After: theirs},
 		{Table: "settingskv", ID: search, After: json.RawMessage(`"theirs"`)},
-	}); err != nil {
+	}, nil); err != nil {
 		t.Fatal(err)
 	}
 	now, err := app.Store().Snapshot()

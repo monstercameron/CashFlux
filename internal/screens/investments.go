@@ -188,7 +188,7 @@ func InvestmentsScreen() ui.Node {
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	accounts := app.Accounts()
 	txns := app.Transactions()
 	rctx := widgetrender.RenderCtx{

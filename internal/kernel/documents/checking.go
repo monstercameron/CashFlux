@@ -7,7 +7,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -137,7 +136,7 @@ func (c compared) written(in *imported, raw string) *int64 {
 	if raw == "" || !c.known || in.foreign(c.account) {
 		return nil
 	}
-	minor, err := ofx.ParseAmount(raw, currency.Decimals(c.account.Currency))
+	minor, err := ofx.ParseAmount(raw, c.world.units.Decimals(c.account.Currency))
 	if err != nil {
 		return nil
 	}

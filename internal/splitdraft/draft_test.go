@@ -43,9 +43,9 @@ func TestNewAndReseed(t *testing.T) {
 		{"zero precision", domain.Transaction{Amount: money.New(12, "JPY"), Splits: []domain.CategorySplit{
 			{CategoryID: "a", Amount: money.New(12, "JPY")},
 		}}, []splitdraft.Line{{Cat: "a", Amt: "12"}}},
-		{"unknown currency retains registry fallback", domain.Transaction{Amount: money.New(-1234, "KWD"), Splits: []domain.CategorySplit{
+		{"three decimals", domain.Transaction{Amount: money.New(-1234, "KWD"), Splits: []domain.CategorySplit{
 			{CategoryID: "a", Amount: money.New(-1234, "KWD")},
-		}}, []splitdraft.Line{{Cat: "a", Amt: "12.34"}}},
+		}}, []splitdraft.Line{{Cat: "a", Amt: "1.234"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := splitdraft.New(tc.tx, 7)

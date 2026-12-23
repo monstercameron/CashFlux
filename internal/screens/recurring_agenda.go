@@ -67,7 +67,7 @@ func prepareAgendaSpan(app *appstate.App, now, from, until time.Time, base strin
 	recurring := app.Recurring()
 	span := recurringview.BuildAgendaSpan(recurringview.AgendaSpanInput{
 		Accounts: app.Accounts(), Recurring: recurring, Now: now, From: from, Until: until, Base: base,
-		Rates: currency.Rates{Base: base, Rates: settings.FXRates},
+		Rates: settings.RatesIn(base),
 	})
 
 	matched := app.BillMatchPaidOccurrences()
@@ -594,7 +594,7 @@ func rhyProjectedClosing(app *appstate.App, span recurringview.AgendaSpan, month
 	if monthEnd.Before(now) {
 		return nil, Fragment()
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	liq, err := ledger.LiquidBalance(app.Accounts(), app.Transactions(), rates)
 	if err != nil {
 		return nil, Fragment()

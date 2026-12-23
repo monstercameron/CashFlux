@@ -243,7 +243,7 @@ func (c *documentsController) acceptExtraction(content string) {
 		rows[i].AccountID = ""
 	}
 	importai.NormalizeCategories(rows, c.categoryNames())
-	validated := importdraft.ValidateExtraction(rows, c.accounts, reviewCurrencyFor(c.app, c.accounts, c.importAcct.Get()), time.Now())
+	validated := importdraft.ValidateExtraction(rows, c.accounts, reviewCurrencyFor(c.app, c.accounts, c.importAcct.Get()), time.Now(), uistate.Units())
 	for i := range validated {
 		rows[i] = validated[i].Row
 	}

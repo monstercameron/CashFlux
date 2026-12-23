@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/copytext"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
@@ -22,6 +21,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/rules"
 	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -42,7 +42,7 @@ func assistantOutside(k *kernel.Kernel, asker assistant.Asker) assistant.Outside
 	}
 	// Until the kernel has Planning, the assistant says that it cannot tell whether a price can be paid.
 	if plans := planning.New(k); plans != nil {
-		out.Afford = afford(plans)
+		out.Afford = afford(k, plans)
 	}
 	out.Health = healthy(health.New(k))
 	return out
@@ -72,9 +72,13 @@ func healthy(judge health.API) func(context.Context) (assistant.Health, error) {
 }
 
 // afford asks Planning whether a price can be paid.
-func afford(plans planning.API) func(context.Context, money.Money, time.Time) (assistant.Afforded, error) {
+func afford(k *kernel.Kernel, plans planning.API) func(context.Context, money.Money, time.Time) (assistant.Afforded, error) {
 	return func(ctx context.Context, price money.Money, month time.Time) (assistant.Afforded, error) {
-		says, err := plans.Purchase(ctx, planning.PurchaseTry{Price: money.FormatMinor(price.Amount, currency.Decimals(price.Currency)), Month: month})
+		units, err := kernel.Query(ctx, k, kernelread.Units)
+		if err != nil {
+			return assistant.Afforded{}, err
+		}
+		says, err := plans.Purchase(ctx, planning.PurchaseTry{Price: units.Plain(price), Month: month})
 		if err != nil {
 			return assistant.Afforded{}, err
 		}

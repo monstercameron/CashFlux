@@ -42,7 +42,7 @@ func (s service) view(r kernel.Reader, day time.Time) (calendar, error) {
 	}
 	return calendar{
 		day: dateutil.DayStart(day), now: now, weekStart: p.WeekStartWeekday(), payday: p.PayAnchor(),
-		base: household.BaseCurrency, rates: currency.Rates{Base: household.BaseCurrency, Rates: household.FXRates},
+		base: household.BaseCurrency, rates: household.RatesIn(household.BaseCurrency),
 		pooled: p.BudgetRolloverLeftover,
 	}, nil
 }

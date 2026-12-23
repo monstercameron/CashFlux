@@ -144,7 +144,7 @@ func reportController(p reportControllerProps) ui.Node {
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	txns := app.Transactions()
 	accounts := app.Accounts()
 

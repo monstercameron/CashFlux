@@ -45,8 +45,8 @@ type StatementCheck struct {
 // increase in balance owed from opening to closing is a negative net cardholder
 // movement (opening - closing). For asset statements, an increase in balance is
 // a positive net movement (closing - opening).
-func ReconcileStatementBalances(rows []extract.Row, bal importai.StatementBalances, isLiability bool, cur string) StatementCheck {
-	dec := currency.Decimals(cur)
+func ReconcileStatementBalances(rows []extract.Row, bal importai.StatementBalances, isLiability bool, cur string, units currency.Units) StatementCheck {
+	dec := units.Decimals(cur)
 	out := StatementCheck{Currency: cur}
 
 	openMinor, openErr := staging.ParseAmount(strings.TrimSpace(bal.OpeningBalance), dec)

@@ -79,8 +79,8 @@ func (r Rule) Starting(day time.Time, counted ...string) Rule {
 }
 
 // Waiting returns the change of every purchase from the rule's day up to today, in the currency of
-// the purchase, and the ids of those of today. refunded reports a purchase of which nothing is left.
-func (r Rule) Waiting(transactions []domain.Transaction, refunded func(id string) bool, today time.Time) (change []money.Money, ofToday []string) {
+// the purchase, and the ids of those of today. units are the decimals that the household counts in. refunded reports a purchase of which nothing is left.
+func (r Rule) Waiting(transactions []domain.Transaction, refunded func(id string) bool, today time.Time, units currency.Units) (change []money.Money, ofToday []string) {
 	if !r.Enabled {
 		return nil, nil
 	}
@@ -97,7 +97,7 @@ func (r Rule) Waiting(transactions []domain.Transaction, refunded func(id string
 		if day.Equal(from) && slices.Contains(r.Counted, t.ID) {
 			continue
 		}
-		if up := upToWhole(t.Amount); up.IsPositive() {
+		if up := upToWhole(t.Amount, units); up.IsPositive() {
 			change = append(change, up)
 		}
 	}
@@ -105,11 +105,8 @@ func (r Rule) Waiting(transactions []domain.Transaction, refunded func(id string
 }
 
 // upToWhole is what a purchase lacks to the next whole unit of its currency.
-func upToWhole(amount money.Money) money.Money {
-	unit := int64(1)
-	for range currency.Decimals(amount.Currency) {
-		unit *= 10
-	}
+func upToWhole(amount money.Money, units currency.Units) money.Money {
+	unit := units.Whole(amount.Currency)
 	rest := amount.Amount % unit // cannot overflow, unlike turning the sign first
 	if rest < 0 {
 		rest = -rest

@@ -202,7 +202,7 @@ func reviewImpactCard(app *appstate.App, accounts []domain.Account, acctID strin
 	if len(rows) == 0 || receiptMode || app == nil {
 		return Fragment()
 	}
-	preview := importdraft.RawPreview(accounts, app.Transactions(), acctID, rows)
+	preview := importdraft.RawPreview(accounts, app.Transactions(), acctID, rows, uistate.Units())
 	if !preview.HasBalance {
 		return Fragment()
 	}

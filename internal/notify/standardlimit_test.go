@@ -15,12 +15,12 @@ func TestStandardLimit(t *testing.T) {
 		{RuleLarge, "USD", 50000}, {RuleLarge, "EUR", 50000}, {RuleLarge, "JPY", 50000}, {RuleLarge, "INR", 5000000},
 		{RuleLowBalance, "MXN", 200000}, {RulePaycheck, "CNY", 500000}, {RuleUnusual, "JPY", 5000}, {RuleBillDue, "USD", 0},
 	} {
-		if got := StandardLimit(test.rule, test.currency); got != test.want {
+		if got := StandardLimit(test.rule, test.currency, nil); got != test.want {
 			t.Errorf("%s in %s: %d, want %d", test.rule, test.currency, got, test.want)
 		}
 	}
 	for _, rule := range DefaultRules() {
-		if limit := StandardLimit(rule.ID, "USD"); limit != 0 && limit != int64(rule.Threshold) {
+		if limit := StandardLimit(rule.ID, "USD", nil); limit != 0 && limit != int64(rule.Threshold) {
 			t.Errorf("%s: %d in dollars, and %d by default", rule.ID, limit, rule.Threshold)
 		}
 	}

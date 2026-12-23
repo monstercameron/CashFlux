@@ -57,6 +57,7 @@ type known struct {
 	today     time.Time
 	weekStart time.Weekday
 	base      string
+	units     currency.Units
 }
 
 // words that say nothing about what is asked.
@@ -145,7 +146,7 @@ func spendsPrice(words []string, k known) bool {
 		return false
 	}
 	return slices.ContainsFunc(words[3:], func(word string) bool {
-		_, _, is := priceAt([]string{word}, k.base)
+		_, _, is := k.priceAt([]string{word})
 		return is
 	})
 }
@@ -326,7 +327,7 @@ func afford(words []string, k known) asks {
 		if word == "afford" || word == "buy" || word == "spend" || fillers[word] && !telling[onAfford][word] {
 			continue
 		}
-		if price, taken, is := priceAt(words[i:], k.base); is && out.price.Currency == "" {
+		if price, taken, is := k.priceAt(words[i:]); is && out.price.Currency == "" {
 			out.price, i = price, i+taken-1
 			continue
 		}
@@ -383,7 +384,8 @@ var thousands = regexp.MustCompile(`^[0-9]{1,3}(,[0-9]{3})+(\.[0-9]+)?$`)
 
 // priceAt reads an amount in the household's currency: "$1,200", "1200" or "1200 dollars". Another
 // currency is not one, and neither is "1.5k".
-func priceAt(words []string, base string) (money.Money, int, bool) {
+func (k known) priceAt(words []string) (money.Money, int, bool) {
+	base := k.base
 	word, taken := words[0], 1
 	symbol := strings.ToLower(currency.Symbol(base))
 	switch {
@@ -397,7 +399,7 @@ func priceAt(words []string, base string) (money.Money, int, bool) {
 	if thousands.MatchString(word) {
 		word = strings.ReplaceAll(word, ",", "")
 	}
-	minor, err := money.ParseMinor(word, currency.Decimals(base))
+	minor, err := money.ParseMinor(word, k.units.Decimals(base))
 	if err != nil {
 		return money.Money{}, 0, false
 	}

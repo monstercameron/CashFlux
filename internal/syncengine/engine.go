@@ -8,12 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/backoff"
 	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/syncstate"
 )
@@ -67,7 +69,11 @@ type Cipher interface {
 // store. All Apply* methods run live in place without reloading the page.
 type LocalDataset interface {
 	ExportRedactedJSON() ([]byte, error)
-	ApplyRemoteChanges(changes []store.RecordChange) error
+	// ApplyRemoteChanges saves records that count their amounts in units. When the household counts one
+	// of their currencies otherwise, it saves nothing and the error is store.ErrOtherDecimals.
+	ApplyRemoteChanges(changes []store.RecordChange, units currency.Units) error
+	// Units are what the household counts its amounts in.
+	Units() (currency.Units, error)
 	ApplyRemoteSnapshot(snapshotJSON []byte) error
 }
 
@@ -224,6 +230,10 @@ func (e *Engine) EnqueueRecords(changeID string, changes []store.RecordChange) e
 	if err != nil {
 		return e.recordStateReadFailure(err)
 	}
+	units, err := e.local.Units()
+	if err != nil {
+		return e.recordStateReadFailure(err)
+	}
 	entry := OutboxEntry{
 		ChangeID:    changeID,
 		ServerID:    e.cfg.Scope.ServerID,
@@ -233,6 +243,8 @@ func (e *Engine) EnqueueRecords(changeID string, changes []store.RecordChange) e
 		BaseSeq:     cursor.AppliedSeq,
 		Kind:        BatchKindRecords,
 		Changes:     changes,
+		TwoDecimals: units,
+		Version:     BatchFormatVersion,
 		QueuedAt:    e.cfg.Now(),
 	}
 	outbox = EnqueueOutbox(outbox, entry)
@@ -272,6 +284,7 @@ func (e *Engine) EnqueueSnapshot(changeID string, snapshotJSON []byte) error {
 		BaseSeq:      cursor.AppliedSeq,
 		Kind:         BatchKindSnapshot,
 		SnapshotJSON: append(json.RawMessage(nil), snapshotJSON...),
+		Version:      BatchFormatVersion,
 		QueuedAt:     e.cfg.Now(),
 	}
 	outbox = EnqueueOutbox(outbox, entry)
@@ -801,6 +814,7 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 			DeviceID:    "remote",
 			Kind:        BatchKindRecords,
 			Changes:     rec.ApplyRecords,
+			TwoDecimals: rec.Units,
 		}})
 		if err != nil && len(rec.ApplyRecords) > 0 {
 			return err
@@ -812,7 +826,16 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 	}
 
 	if len(rec.ApplyRecords) > 0 {
-		if err := e.local.ApplyRemoteChanges(rec.ApplyRecords); err != nil {
+		switch err := e.local.ApplyRemoteChanges(rec.ApplyRecords, rec.Units); {
+		case errors.Is(err, store.ErrOtherDecimals):
+			// Both sides began to use a currency by themselves and count it differently. Neither can take
+			// the records of the other, so a person chooses a copy.
+			serverJSON, upTo, previewErr := e.buildServerPreviewLocked(ctx, head, all)
+			if previewErr != nil {
+				return errors.Join(err, previewErr)
+			}
+			return e.enterConflictLocked(*cursor, serverJSON, upTo, nil, unseen)
+		case err != nil:
 			return fmt.Errorf("apply remote v2 changes: %w", err)
 		}
 	}
@@ -993,7 +1016,17 @@ func (e *Engine) buildServerPreviewLocked(ctx context.Context, head int64, log [
 			return nil, 0, err
 		}
 		copied, err := materializeSnapshotWithBatches(localJSON, log)
-		return copied, head, err
+		if !errors.Is(err, store.ErrOtherDecimals) {
+			return copied, head, err
+		}
+		// This device counts a currency otherwise. The log by itself has the server's copy when it holds
+		// a whole one.
+		whole, upTo, readErr := e.fetchAndDecryptChangesLocked(ctx, 0, head)
+		if readErr != nil || !slices.ContainsFunc(whole, func(b ChangeBatch) bool { return b.Kind == BatchKindSnapshot }) {
+			return nil, 0, errors.Join(err, readErr)
+		}
+		copied, err = materializeSnapshotWithBatches(nil, whole)
+		return copied, upTo, err
 	}
 	plain, err := e.cipher.Decrypt(ctx, snap.Blob)
 	if err != nil {
@@ -1082,6 +1115,7 @@ func (e *Engine) pushOutboxLocked(ctx context.Context, cursor *WorkspaceCursor) 
 							BaseSeq:      0,
 							Kind:         BatchKindSnapshot,
 							SnapshotJSON: localJSON,
+							Version:      BatchFormatVersion,
 							QueuedAt:     e.cfg.Now(),
 						}
 						outbox = EnqueueOutbox(outbox, seedEntry)
@@ -1349,6 +1383,7 @@ func (e *Engine) commitResolvedDatasetLocked(ctx context.Context, resolvedJSON [
 		BaseSeq:      cursor.AppliedSeq,
 		Kind:         BatchKindSnapshot,
 		SnapshotJSON: append(json.RawMessage(nil), resolvedJSON...),
+		Version:      BatchFormatVersion,
 		QueuedAt:     e.cfg.Now(),
 	})
 	if err := e.state.SaveOutbox(outbox); err != nil {
@@ -1375,6 +1410,12 @@ func materializeSnapshotWithBatches(baseSnapshotJSON []byte, batches []ChangeBat
 	if len(batches) == 0 {
 		return baseSnapshotJSON, nil
 	}
+	for i, b := range slices.Backward(batches) {
+		if b.Kind == BatchKindSnapshot { // nothing before it counts any more
+			baseSnapshotJSON, batches = b.SnapshotJSON, batches[i+1:]
+			break
+		}
+	}
 	db, err := store.NewMemory()
 	if err != nil {
 		return nil, fmt.Errorf("syncengine: open preview store: %w", err)
@@ -1386,13 +1427,7 @@ func materializeSnapshotWithBatches(baseSnapshotJSON []byte, batches []ChangeBat
 		}
 	}
 	for _, b := range batches {
-		if b.Kind == BatchKindSnapshot {
-			if err := loadJSONIntoStore(db, b.SnapshotJSON); err != nil {
-				return nil, fmt.Errorf("syncengine: import batch snapshot: %w", err)
-			}
-			continue
-		}
-		if err := db.ReplayChanges(b.Changes); err != nil {
+		if err := db.ReplayFrom(b.Changes, b.units()); err != nil {
 			return nil, fmt.Errorf("syncengine: replay preview batch %s: %w", b.ChangeID, err)
 		}
 	}

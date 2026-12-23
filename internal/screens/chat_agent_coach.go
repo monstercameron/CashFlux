@@ -144,7 +144,7 @@ func assistantGoalCoachForCall(app *appstate.App, want string, now time.Time) ([
 	if currentBase == "" {
 		currentBase = "USD"
 	}
-	return goalcoach.ReviewAll(selected, tasks, currency.Rates{Base: currentBase, Rates: settings.FXRates}, now), nil
+	return goalcoach.ReviewAll(selected, tasks, settings.RatesIn(currentBase), now), nil
 }
 
 func goalReviewMoney(m money.Money) string { return fmtMoney(m) + " " + m.Currency }
@@ -204,5 +204,5 @@ func assistantSubscriptionForCall(app *appstate.App, selection negotiationprep.S
 	if base == "" {
 		base = "USD"
 	}
-	return negotiationprep.Prepare(negotiationprep.Input{Recurring: recurring, Transactions: transactions, Rates: currency.Rates{Base: base, Rates: settings.FXRates}, Now: now}, selection)
+	return negotiationprep.Prepare(negotiationprep.Input{Recurring: recurring, Transactions: transactions, Rates: settings.RatesIn(base), Now: now}, selection)
 }

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/smartengine"
@@ -100,7 +99,7 @@ func buildFixture(def fixtureFile) (Fixture, error) {
 	}
 	input := smartengine.Input{
 		Now: referenceNow, Base: dataset.Settings.BaseCurrency,
-		Rates:    currency.Rates{Base: dataset.Settings.BaseCurrency, Rates: dataset.Settings.FXRates},
+		Rates:    dataset.Settings.RatesIn(dataset.Settings.BaseCurrency),
 		Accounts: dataset.Accounts, Transactions: dataset.Transactions, Categories: dataset.Categories,
 		Budgets: dataset.Budgets, Goals: dataset.Goals, Recurring: dataset.Recurring,
 		Members: dataset.Members, Tasks: dataset.Tasks, Aliases: dataset.PayeeAliases,

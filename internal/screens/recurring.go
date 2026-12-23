@@ -123,7 +123,7 @@ func computeRecurView(app *appstate.App, now time.Time) recurView {
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: settings.FXRates}
+	rates := settings.RatesIn(base)
 	v := recurView{Base: base, Dec: currency.Decimals(base), Rates: rates}
 
 	flows := app.Recurring()

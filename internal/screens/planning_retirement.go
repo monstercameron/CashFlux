@@ -111,7 +111,7 @@ func cachedRetirementFacts(app *appstate.App, cfg uistate.RetirementPlan, base s
 		Transactions: txns, TransactionsErr: txnsErr,
 	}
 	inputs := planningmodel.RetirementInputs{
-		Base: base, FXRates: settings.FXRates, SettingsErr: settingsErr,
+		Base: base, FXRates: settings.FXRates, TwoDecimals: settings.TwoDecimals, SettingsErr: settingsErr,
 		YearsToRetirement:       cfg.YearsToRetirement,
 		AnnualContributionMinor: cfg.AnnualContributionMinor,
 		AnnualSpendMinor:        cfg.AnnualSpendMinor,

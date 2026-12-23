@@ -68,7 +68,7 @@ func readHousehold(r kernel.Reader) (household, error) {
 	if err != nil {
 		return h, err
 	}
-	h.base, h.rates = settings.BaseCurrency, currency.Rates{Base: settings.BaseCurrency, Rates: settings.FXRates}
+	h.base, h.rates = settings.BaseCurrency, settings.RatesIn(settings.BaseCurrency)
 	if h.accounts, err = kernel.ByID(r, kernel.Accounts); err != nil {
 		return h, err
 	}

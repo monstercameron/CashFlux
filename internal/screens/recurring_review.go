@@ -335,7 +335,7 @@ func rhyReviewSection(_ rhyReviewProps) ui.Node {
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	txns := discoverTxns(app, rates)
 	groupA, leftovers := rhySplitCandidates(app, now, base)
 
@@ -558,7 +558,7 @@ const rhyReviewPageSize = 5
 // previously each counted something different, and the page ended up stating
 // three totals — 57, 6 and 5 — of which only the last was reachable.
 func rhySplitCandidates(app *appstate.App, now time.Time, base string) (review, weak []recurdiscover.Candidate) {
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	res := rhyDiscover(app, rates, now)
 	for _, c := range rhyDemoteNoise(app, res.Candidates) {
 		// Every candidate must be able to justify itself. One whose evidence

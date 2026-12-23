@@ -135,7 +135,7 @@ func TestStops(t *testing.T) {
 		"less than a dollar":  {goal("USD", 40, nil, nil), 40, 40, 2},
 		"the most there is":   {goal("USD", 1<<63-1, some(1<<63-1), nil), 200000000000000000, 1<<63 - 1, 48},
 	} {
-		got, err := stops(c.goal)
+		got, err := stops(c.goal, nil)
 		if err != nil || got[0] != 0 || got[1] != c.first || got[len(got)-1] != c.last || len(got) != c.count {
 			t.Errorf("%s: %d amounts, %v, %v", name, len(got), got, err)
 		}

@@ -329,7 +329,7 @@ func (in *imported) receiptOf(w *world, document importai.Document) *purchase {
 		p.Day = when
 	}
 	read := func(s string) int64 {
-		minor, err := amountmath.Read(s, currency.Decimals(p.Currency), amountmath.Separators{Decimal: '.'})
+		minor, err := amountmath.Read(s, w.units.Decimals(p.Currency), amountmath.Separators{Decimal: '.'})
 		if err != nil {
 			return 0
 		}

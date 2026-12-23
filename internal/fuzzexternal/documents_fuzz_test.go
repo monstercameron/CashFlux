@@ -60,15 +60,15 @@ func checkCSVInput(t *testing.T, data []byte) {
 	_, errOpen := statement.Open(data)
 	checkReadableError(t, "statement.Open(CSV)", errOpen)
 
-	txns, errCSV := store.TransactionsFromCSV(data, "USD")
+	txns, errCSV := store.TransactionsFromCSV(data, "USD", nil)
 	checkReadableError(t, "store.TransactionsFromCSV", errCSV)
 	if errCSV == nil && len(txns) > 0 && len(txns) <= 200 {
 		// Round-trip: what is read and written again keeps the exact same count and amounts (size & sign).
-		written, err := txncsv.Write(txns, txncsv.Names{})
+		written, err := txncsv.Write(txns, txncsv.Names{}, nil)
 		if err != nil {
 			t.Fatalf("txncsv.Write failed after successful import: %v", err)
 		}
-		back, err := store.TransactionsFromCSV(written, "USD")
+		back, err := store.TransactionsFromCSV(written, "USD", nil)
 		if err != nil {
 			t.Fatalf("TransactionsFromCSV failed on its own re-export: %v", err)
 		}
@@ -82,7 +82,7 @@ func checkCSVInput(t *testing.T, data []byte) {
 		}
 	}
 
-	_, _, errRes := store.TransactionsFromCSVResilient(data, "USD")
+	_, _, errRes := store.TransactionsFromCSVResilient(data, "USD", nil)
 	checkReadableError(t, "store.TransactionsFromCSVResilient", errRes)
 	_, _, errArt := artifacts.ParseCSV(data)
 	checkReadableError(t, "artifacts.ParseCSV", errArt)
@@ -236,7 +236,7 @@ func TestFuzzDocumentsDeterministic(t *testing.T) {
 			if err != nil || len(rows) != 1 || rows[0].Amount != want {
 				t.Fatalf("CSV amount %s -> rows=%+v err=%v, want %d", amtStr, rows, err, want)
 			}
-			txns, err := store.TransactionsFromCSV(raw, "USD")
+			txns, err := store.TransactionsFromCSV(raw, "USD", nil)
 			if err != nil || len(txns) != 1 || txns[0].Amount.Amount != want {
 				t.Fatalf("store CSV amount %s -> txns=%+v err=%v, want %d", amtStr, txns, err, want)
 			}

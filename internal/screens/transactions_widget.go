@@ -158,7 +158,7 @@ func useTxnSurfaceContext(app *appstate.App, f txnfilter.Criteria) widgetrender.
 	transactions := ui.UseMemo(func() []domain.Transaction { return app.Transactions() }, app, contentKey)
 	rates := ui.UseMemo(func() currency.Rates {
 		settings := app.Settings()
-		return currency.Rates{Base: txntable.BaseCurrency(settings.BaseCurrency), Rates: settings.FXRates}
+		return settings.RatesIn(txntable.BaseCurrency(settings.BaseCurrency))
 	}, app, contentKey)
 	base := rates.Base
 	index := ui.UseMemo(func() txntable.Index {
@@ -173,7 +173,7 @@ func useTxnSurfaceContext(app *appstate.App, f txnfilter.Criteria) widgetrender.
 	labels := ui.UseMemo(func() txnfilter.Labels {
 		return txnfilter.Labels{
 			Account: accName, Category: catName, Payee: memoTxnLabel(resolver.Resolve),
-			BaseCurrency: base, ToBase: func(m money.Money) (money.Money, error) { return rates.Convert(m, base) },
+			BaseCurrency: base, TwoDecimals: uistate.Units(), ToBase: func(m money.Money) (money.Money, error) { return rates.Convert(m, base) },
 		}
 	}, app, contentKey, base)
 	// Derive scope filtering, category breakdown, presets, and totals keyed only
@@ -449,7 +449,7 @@ func useTxnTableData(c *txnTableController) {
 	c.rowContext = txntable.RowContext{Index: c.index, Filter: c.filter, Now: time.Now(),
 		Labels: txntable.Labels{T: uistate.T, Ledger: fmtLedgerAmount, Money: fmtMoney}, Learned: resolver.HasLearned, Resolve: resolver.Resolve,
 		Balances: balances, Groups: groups, GroupTransactions: txnGroupMembersMemo(props.App, int(contentRev), groups),
-		Rates: currency.Rates{Base: props.Base, Rates: props.App.Settings().FXRates},
+		Rates: props.App.Settings().RatesIn(props.Base),
 	}
 	settings := uistate.LoadSmartSettings()
 	pr := uistate.UsePrefs().Get()
@@ -513,8 +513,8 @@ func useTxnTableNavigation(c *txnTableController) {
 		setTxFilterOn(c.filterAtom, func(f *uistate.TxFilter) { *f = f.DrillToTag(tag) })
 		next := c.filterAtom.Get()
 		effective, _ := next.WithOwnerLens(memberLens)
-		rates := currency.Rates{Base: c.props.Base, Rates: c.props.App.Settings().FXRates}
-		labels := txnfilter.Labels{Payee: c.props.App.PayeeResolver().Resolve, BaseCurrency: c.props.Base, ToBase: func(m money.Money) (money.Money, error) { return rates.Convert(m, c.props.Base) }}
+		rates := c.props.App.Settings().RatesIn(c.props.Base)
+		labels := txnfilter.Labels{Payee: c.props.App.PayeeResolver().Resolve, BaseCurrency: c.props.Base, TwoDecimals: uistate.Units(), ToBase: func(m money.Money) (money.Money, error) { return rates.Convert(m, c.props.Base) }}
 		if !txntable.TagFilterNotice(prev, next, effective, c.props.App.Transactions(), labels, len(c.props.Shown)) {
 			return
 		}
@@ -918,7 +918,7 @@ func txnTableRegion(props txnTableRegionProps) ui.Node {
 			Span(css.Class("sr-only"), Attr("data-testid", "txn-save-live"), Attr("role", "status"), Attr("aria-live", "polite"), Attr("aria-atomic", "true"), saveLive.Get()),
 			Div(css.Class("txn-table-head"),
 				H2(css.Class("card-title"), uistate.T("nav.transactions")),
-				txnTableScopedCountFacts(props.App, props.Filter, props.Shown, props.Base, props.App.Settings().FXRates, txnTableFactsContext{Snapshot: props.Derived, Lens: props.Lens})),
+				txnTableScopedCountFacts(props.App, props.Filter, props.Shown, props.App.Settings().RatesIn(props.Base), txnTableFactsContext{Snapshot: props.Derived, Lens: props.Lens})),
 			props.Body,
 			ui.CreateElement(StatementReviewSheet, struct{}{}),
 			ui.CreateElement(txnPageCategoryPicker, txnPageCategoryPickerProps{App: props.App, ID: props.Category.ID, Close: props.Category.Close})),
@@ -930,7 +930,7 @@ type txnTableFactsContext struct {
 	Lens     string
 }
 
-func txnTableScopedCountFacts(app *appstate.App, criteria txnfilter.Criteria, rows []domain.Transaction, base string, fxRates map[string]money.Rate, contexts ...txnTableFactsContext) ui.Node {
+func txnTableScopedCountFacts(app *appstate.App, criteria txnfilter.Criteria, rows []domain.Transaction, rates currency.Rates, contexts ...txnTableFactsContext) ui.Node {
 	if app == nil {
 		return Fragment()
 	}
@@ -943,10 +943,10 @@ func txnTableScopedCountFacts(app *appstate.App, criteria txnfilter.Criteria, ro
 		// Standalone previews must derive from the current complete ledger,
 		// never from collapsed or previous-render display rows.
 		index := txntable.BuildIndex(nil, app.Accounts(), app.Categories(), nil, nil, nil)
-		value := deriveTxnScope(app, app.Transactions(), criteria, txnLabelsForApp(app, index.AccountNames, index.CategoryNames), currency.Rates{Base: base, Rates: fxRates}, base)
+		value := deriveTxnScope(app, app.Transactions(), criteria, txnLabelsForApp(app, index.AccountNames, index.CategoryNames), rates, rates.Base)
 		snapshot = &txntoolbar.Snapshot{Revision: app.Rev(), Scope: txnDerivedScope(app, criteria), Value: value}
 	}
-	facts := txntable.CountFacts(rows, base, fxRates, []txnview.View{snapshot.Value.View}, txntable.Labels{T: uistate.T, Money: fmtMoney}, txnCountTransactionCount)
+	facts := txntable.CountFacts(rows, rates, []txnview.View{snapshot.Value.View}, txntable.Labels{T: uistate.T, Money: fmtMoney}, txnCountTransactionCount)
 	extra := txntoolbar.Presentation{Text: uistate.T, Money: fmtMoney}.SummaryFacts(txntoolbar.Facts{Issues: snapshot.Value.Issues, Lens: context.Lens})
 	for _, text := range extra[1:] {
 		facts = append(facts, txntable.Fact{Class: "txn-count-fact", Text: text})
@@ -954,8 +954,8 @@ func txnTableScopedCountFacts(app *appstate.App, criteria txnfilter.Criteria, ro
 	return txnTableFactsBand(facts)
 }
 
-func txnTableCountFacts(rows []domain.Transaction, base string, fxRates map[string]money.Rate, cached ...txnview.View) ui.Node {
-	facts := txntable.CountFacts(rows, base, fxRates, cached, txntable.Labels{T: uistate.T, Money: fmtMoney}, txnCountTransactionCount)
+func txnTableCountFacts(rows []domain.Transaction, rates currency.Rates, cached ...txnview.View) ui.Node {
+	facts := txntable.CountFacts(rows, rates, cached, txntable.Labels{T: uistate.T, Money: fmtMoney}, txnCountTransactionCount)
 	return txnTableFactsBand(facts)
 }
 

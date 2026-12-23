@@ -43,33 +43,24 @@ func isMonthly(id string) bool { return id == RoundUpID || id == SpareMoneyID }
 // roundUpSizes are what a payment can be rounded up to.
 var roundUpSizes = []int{1, 5, 10}
 
-// stepUnit is what the size 1 is in minor units: one of the currency, or a hundred for one without
-// cents, where rounding to 1 would do nothing.
-func stepUnit(code string) int64 {
-	unit := int64(100)
-	for range currency.Decimals(code) - 2 {
-		unit *= 10
-	}
-	return unit
-}
-
 // sizeOf returns the size of a step in minor units, or 0 when it is none of roundUpSizes.
-func sizeOf(step int64, code string) int {
+func sizeOf(step int64, code string, in currency.Units) int {
 	for _, size := range roundUpSizes {
-		if int64(size)*stepUnit(code) == step {
+		if int64(size)*sweep.Unit(code, in) == step {
 			return size
 		}
 	}
 	return 0
 }
 
-// monthly returns the two as workflows, those that have been set up.
-func monthly(p prefs.Prefs, today time.Time) []workflow.Workflow {
+// monthly returns the two as workflows, those that have been set up. unit is sweep.Unit for the account
+// that the round-ups come from.
+func monthly(p prefs.Prefs, unit int64, today time.Time) []workflow.Workflow {
 	var out []workflow.Workflow
 	if p.RoundUpFromAccountID != "" || p.RoundUpToAccountID != "" {
 		step := p.RoundUpGranularityMinor
 		if step <= 0 {
-			step = roundUpSteps[0]
+			step = unit
 		}
 		out = append(out, monthlyWorkflow(RoundUpID, p.RoundUpName, p.RoundUpEnabled,
 			nextMonthly(today, p.RoundUpLastPeriod, !p.RoundUpEnabled || p.RoundUpLastPeriod == ""),
@@ -271,6 +262,16 @@ func monthlyMoves(r kernel.Reader, today time.Time, known []workflow.Run) ([]wor
 	return out, nil
 }
 
+// roundUpUnit returns what a payment is rounded up to when the household chose no size.
+func roundUpUnit(r kernel.Reader, p prefs.Prefs) (int64, error) {
+	units, err := kernelread.Units(r)
+	if err != nil {
+		return 0, err
+	}
+	from, _, err := kernel.Get(r, kernel.Accounts, p.RoundUpFromAccountID)
+	return sweep.Unit(from.Currency, units), err
+}
+
 // readFlows returns all workflows, the two monthly ones included.
 func readFlows(r kernel.Reader, today time.Time) ([]workflow.Workflow, error) {
 	flows, err := kernel.List(r, kernel.Workflows)
@@ -281,7 +282,11 @@ func readFlows(r kernel.Reader, today time.Time) ([]workflow.Workflow, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append(flows, monthly(p, today)...), nil
+	unit, err := roundUpUnit(r, p)
+	if err != nil {
+		return nil, err
+	}
+	return append(flows, monthly(p, unit, today)...), nil
 }
 
 // readFlow returns one workflow, or kernel.ErrNotFound.
@@ -293,7 +298,11 @@ func readFlow(r kernel.Reader, id string, today time.Time) (workflow.Workflow, e
 	if err != nil {
 		return workflow.Workflow{}, err
 	}
-	both := monthly(p, today)
+	unit, err := roundUpUnit(r, p)
+	if err != nil {
+		return workflow.Workflow{}, err
+	}
+	both := monthly(p, unit, today)
 	i := slices.IndexFunc(both, func(w workflow.Workflow) bool { return w.ID == id })
 	if i < 0 {
 		return workflow.Workflow{}, kernel.ErrNotFound

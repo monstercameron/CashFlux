@@ -229,7 +229,7 @@ func TestSupersededTabRefusesV2Sync(t *testing.T) {
 	if _, err := adapter.ExportRedactedJSON(); !errors.Is(err, errTabSuperseded) {
 		t.Fatalf("superseded export error = %v", err)
 	}
-	if err := adapter.ApplyRemoteChanges([]store.RecordChange{{}}); !errors.Is(err, errTabSuperseded) {
+	if err := adapter.ApplyRemoteChanges([]store.RecordChange{{}}, nil); !errors.Is(err, errTabSuperseded) {
 		t.Fatalf("superseded apply changes error = %v", err)
 	}
 	if err := adapter.ApplyRemoteSnapshot([]byte(`{"schemaVersion":1}`)); !errors.Is(err, errTabSuperseded) {

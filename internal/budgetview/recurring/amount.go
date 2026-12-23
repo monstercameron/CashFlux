@@ -56,7 +56,7 @@ func MonthlyBase(r domain.Recurring, base string, rates currency.Rates) (int64, 
 	}
 	value := new(big.Rat).SetInt64(positive)
 	value.Mul(value, fromRate).Quo(value, toRate)
-	precision := new(big.Rat).SetFrac(pow10(currency.Decimals(to)), pow10(currency.Decimals(from)))
+	precision := new(big.Rat).SetFrac(pow10(rates.TwoDecimals.Decimals(to)), pow10(rates.TwoDecimals.Decimals(from)))
 	value.Mul(value, precision)
 	return roundMinor(value)
 }

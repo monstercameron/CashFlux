@@ -29,6 +29,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 
@@ -113,6 +114,8 @@ type Data struct {
 	Goals        []domain.Goal
 	Categories   []domain.Category
 	Now          time.Time
+	// TwoDecimals are the units of the household.
+	TwoDecimals currency.Units
 }
 
 // HoldingsTolerance is how far an investment account's holdings may sit from its
@@ -214,8 +217,8 @@ func checkTransfers(d Data) []Finding {
 					Kind: KindTransferLegsDisagree, Severity: SeverityCritical,
 					Key:        string(KindTransferLegsDisagree) + ":" + t.ID,
 					EntityKind: "transaction", EntityID: t.ID, EntityName: acctLabel(t.AccountID),
-					Left:       fmt.Sprintf("transfer in %s%s moved in the same direction", acctLabel(t.AccountID), dateSuffix(t.Date)),
-					Right:      fmt.Sprintf("the matching leg in %s did not offset it", otherLabel(t.TransferAccountID)),
+					Left:  fmt.Sprintf("transfer in %s%s moved in the same direction", acctLabel(t.AccountID), dateSuffix(t.Date)),
+					Right: fmt.Sprintf("the matching leg in %s did not offset it", otherLabel(t.TransferAccountID)),
 				})
 			}
 			continue
@@ -265,7 +268,7 @@ func checkHoldings(d Data) []Finding {
 		if h.Expired(d.Now) {
 			continue // its last price is none any more
 		}
-		worth, ok := marketValue(h, currencies[h.AccountID])
+		worth, ok := marketValue(h, currencies[h.AccountID], d.TwoDecimals)
 		if !ok {
 			unreadable[h.AccountID] = true
 			continue
@@ -413,8 +416,8 @@ func budgetCategories(b domain.Budget) []string {
 
 // marketValue is a holding's current worth in minor units, and zero without a price. It is false when
 // the record cannot be read.
-func marketValue(h domain.Holding, code string) (int64, bool) {
-	position, err := holdings.Read(h, code)
+func marketValue(h domain.Holding, code string, units currency.Units) (int64, bool) {
+	position, err := holdings.Read(h, code, units)
 	if err != nil {
 		return 0, false
 	}
