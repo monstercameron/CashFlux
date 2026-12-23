@@ -25,15 +25,16 @@ func TestTheServersOwnOriginHasItsScheme(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, test := range []struct {
-		name       string
-		url        string
-		remoteAddr string
-		forwarded  string
-		origin     string
-		appOrigin  string
-		proxies    []*net.IPNet
-		want       bool
-		wantWarn   bool
+		name        string
+		url         string
+		remoteAddr  string
+		forwarded   string
+		origin      string
+		appOrigin   string
+		noAppOrigin bool
+		proxies     []*net.IPNet
+		want        bool
+		wantWarn    bool
 	}{
 		{
 			name:   "direct TLS with https",
@@ -102,6 +103,36 @@ func TestTheServersOwnOriginHasItsScheme(t *testing.T) {
 			want:      false,
 		},
 		{
+			name:       "two proxies in a row: trusted http header with configured https public address allows https origin",
+			url:        "http://budget.example/grpc",
+			remoteAddr: "172.18.0.2:40000",
+			forwarded:  "http",
+			appOrigin:  "https://budget.example",
+			origin:     "https://budget.example",
+			proxies:    []*net.IPNet{dockerNet},
+			want:       true,
+		},
+		{
+			name:       "trusted https header with configured https public address refuses http origin",
+			url:        "http://budget.example/grpc",
+			remoteAddr: "172.18.0.2:40000",
+			forwarded:  "https",
+			appOrigin:  "https://budget.example",
+			origin:     "http://budget.example",
+			proxies:    []*net.IPNet{dockerNet},
+			want:       false,
+		},
+		{
+			name:        "nothing configured for host with trusted https header refuses http origin",
+			url:         "http://budget.example/grpc",
+			remoteAddr:  "172.18.0.2:40000",
+			forwarded:   "https",
+			noAppOrigin: true,
+			origin:      "http://budget.example",
+			proxies:     []*net.IPNet{dockerNet},
+			want:        false,
+		},
+		{
 			name:   "different host with known scheme is refused",
 			url:    "https://budget.example/grpc",
 			origin: "https://other.example",
@@ -135,7 +166,7 @@ func TestTheServersOwnOriginHasItsScheme(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			var logs bytes.Buffer
 			appOrigin := test.appOrigin
-			if appOrigin == "" {
+			if appOrigin == "" && !test.noAppOrigin {
 				appOrigin = "https://app.example"
 			}
 			cfg := Config{
