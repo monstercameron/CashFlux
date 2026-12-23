@@ -50,6 +50,26 @@ func TestTheNamesOfTwoLinesStandClear(t *testing.T) {
 	}
 }
 
+// A long name in a drawer has no free place on two lines that run close together. It still stands on the
+// drawing with all its words.
+func TestALongNameStaysOnTheDrawing(t *testing.T) {
+	const plan = "What it takes to be in time"
+	for name, amounts := range map[string][2][]int64{
+		"climbing": {{0, 300, 700, 900, 1400, 1800, 2100, 2600}, {0, 400, 800, 1200, 1600, 2000, 2400, 2800}},
+		"falling":  {{2600, 2100, 1800, 1400, 900, 700, 300, 0}, {2800, 2400, 2000, 1600, 1200, 800, 400, 0}},
+	} {
+		l := &linePicture{LineOpts: LineOpts{Line: rx.Const(owedOver(amounts[0]...)), Other: rx.Const(owedOver(amounts[1]...))}, words: context.Background()}
+		places := l.nameThem(rx.Untracked(), "What you have", plan)
+		for _, p := range []print{widePrint, midPrint, smallPrint} {
+			for text, at := range map[string]namePlace{"What you have": places.line, plan: places.other} {
+				if own := p.named(text, at); own.left < 0 || own.right > p.width || own.top < 0 || own.bottom > p.height {
+					t.Errorf("%s, %v wide: %q leaves the drawing: %+v", name, p.width, text, own)
+				}
+			}
+		}
+	}
+}
+
 // Ninety days of cash with its bills leave little room on a phone. The amounts of the axis make way for
 // the names then.
 func TestTheAmountsMakeWayForTheNames(t *testing.T) {

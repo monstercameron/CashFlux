@@ -86,7 +86,7 @@ func (l *linePicture) nameThem(t *rx.Track, line, other string) namePlaces {
 
 // nameAt looks for the place of a name along its line, first near share and on the outer side: above a
 // line that falls there is room to the right, and above one that climbs to the left. Where nothing is
-// free it takes that first place, and says so.
+// free it takes the first place where the whole name is on the drawing, and says so.
 func (l *linePicture) nameAt(t *rx.Track, points []DayAmount, text string, share float64, over bool, prints []print, taken [][]box, lines [][]float64) (at namePlace, free bool) {
 	if len(points) == 0 || text == "" {
 		return namePlace{at: aboveRight}, true
@@ -106,14 +106,20 @@ func (l *linePicture) nameAt(t *rx.Track, points []DayAmount, text string, share
 		i := int(share * float64(len(points)-1))
 		return namePlace{along(points[i].Day, i), down.down(PlotValue(points[i].Amount)), at}
 	}
+	first, whole := spot(share, sides[0]), false
 	clear := func(place namePlace) bool {
+		out := true
 		for i, p := range prints {
 			own := p.named(text, place)
-			if own.left < 0 || own.right > p.width || own.top < 0 || own.bottom > p.height || slices.ContainsFunc(taken[i], own.meets) || slices.ContainsFunc(lines, func(line []float64) bool { return p.crosses(line, own) }) {
+			if own.left < 0 || own.right > p.width || own.top < 0 || own.bottom > p.height {
 				return false
 			}
+			out = out && !slices.ContainsFunc(taken[i], own.meets) && !slices.ContainsFunc(lines, func(line []float64) bool { return p.crosses(line, own) })
 		}
-		return true
+		if !whole {
+			first, whole = place, true
+		}
+		return out
 	}
 	for _, away := range []float64{0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6} {
 		for _, now := range []float64{share + away, share - away} {
@@ -124,7 +130,7 @@ func (l *linePicture) nameAt(t *rx.Track, points []DayAmount, text string, share
 			}
 		}
 	}
-	return spot(share, sides[0]), false
+	return first, false
 }
 
 // named is the box of the name of a line.
