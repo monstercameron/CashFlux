@@ -26,7 +26,7 @@ func TestAnsweredOnTheDevice(t *testing.T) {
 			{Kind: SaySame, Amount: usd(0), Day: day(1, 1), Until: day(1, 31)}},
 		"which bills are due":                 {{Kind: SayBills, Amount: usd(8000), Count: 1, Until: march}, {Kind: SayBill, Name: "Power", Amount: usd(8000), Day: day(3, 25)}},
 		"How is my food budget?":              {{Kind: SayBudget, Name: "Food", Amount: usd(10000), Until: march}},
-		"what is our net worth":               {{Kind: SayWorth, Amount: usd(1370000)}},
+		"what is our net worth":               {{Kind: SayWorth, Amount: usd(1370000)}, {Kind: SayMadeOf, Amount: usd(1400000), Than: usd(30000)}},
 		"any tasks open?":                     {{Kind: SayTasks}},
 		"can we afford $300":                  {{Kind: SayAfford, Amount: usd(30000), Than: usd(70000), Until: march}},
 		"why is the sky blue":                 {{Kind: CannotSay}},

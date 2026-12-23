@@ -3,7 +3,6 @@
 package assistant
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -11,10 +10,8 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
-	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/counted"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
@@ -41,8 +38,7 @@ type books struct {
 	names      map[string]string // categories by id
 	weekStart  time.Weekday
 
-	statuses []budgeting.Status // once budgetStatuses has run
-	noRate   map[string]string  // the budgets it could not work out, with the currency that has no rate
+	budgeted *measured // once budgetsNow has run
 }
 
 func readBooks(r kernel.Reader, now time.Time) (*books, error) {
@@ -88,70 +84,21 @@ func inCategories(ids map[string]bool) func(domain.Transaction, counted.Line) bo
 	return func(_ domain.Transaction, line counted.Line) bool { return ids[line.CategoryID] }
 }
 
-// budgetStatuses measures every spending budget over the period of its own that has today, the worst
-// first.
-func (b *books) budgetStatuses() ([]budgeting.Status, error) {
-	if b.noRate != nil {
-		return b.statuses, nil
-	}
-	input, err := kernelread.Budgets(b.r, b.now)
-	if err != nil {
-		return nil, err
-	}
-	statuses, noRate := []budgeting.Status(nil), map[string]string{}
-	for _, budget := range b.budgets {
-		view := budgeting.EvaluateViewBudget(budget, input)
-		status := view.Status
-		switch {
-		case budget.IsSaving():
-			continue
-		case view.Error != nil:
-			code := b.unrated(view)
-			if code == "" {
-				return nil, view.Error
-			}
-			noRate[budget.ID] = code
-			continue
-		}
-		status.Budget.Name = b.budgetName(budget)
-		statuses = append(statuses, status)
-	}
-	budgeting.SortViewStatuses(statuses, nil)
-	b.statuses, b.noRate = statuses, noRate
-	return b.statuses, nil
-}
-
-// unrated returns the currency without an exchange rate that is in the way of a budget: its own, or that
-// of a payment it counts. It is empty when something else is wrong.
-func (b *books) unrated(view budgeting.ViewBudget) string {
-	if !errors.Is(view.Error, currency.ErrUnknownRate) && !errors.Is(view.Error, currency.ErrInvalidRate) {
-		return ""
-	}
-	if own := view.Budget.Limit.Currency; !b.Rates.Has(own) {
-		return own
-	}
-	covers := func(id string) bool { return view.Budget.TracksCategory(id) || view.Covers[id] }
-	for _, payment := range b.Transactions {
-		counts := covers(payment.CategoryID) || slices.ContainsFunc(payment.Splits, func(s domain.CategorySplit) bool { return covers(s.CategoryID) })
-		if counts && !b.Rates.Has(payment.Amount.Currency) {
-			return payment.Amount.Currency
-		}
-	}
-	return view.Budget.Limit.Currency
-}
-
-func (b *books) budgetName(budget domain.Budget) string {
-	return cmp.Or(budget.Name, b.names[budget.CategoryID])
-}
-
 // worth is the net worth at the end of today, as on its own page.
 func (b *books) worth() (kernel.Total, error) {
+	total, _, err := b.sheet()
+	return total, err
+}
+
+// sheet is worth with what it is made of.
+func (b *books) sheet() (total kernel.Total, parts Fact, err error) {
 	rated, missing := ledger.Convertible(b.Accounts, b.Rates)
 	points, err := balancesheet.Series(rated, b.Transactions, []time.Time{b.Today.AddDate(0, 0, 1)}, b.Rates)
 	if err != nil {
-		return kernel.Total{}, err
+		return total, parts, err
 	}
-	return kernel.Total{Amount: money.New(points[0].NetMinor, b.Rates.Base), Missing: missing}, nil
+	return kernel.Total{Amount: money.New(points[0].NetMinor, b.Rates.Base), Missing: missing},
+		Fact{Kind: SayMadeOf, Amount: money.New(points[0].AssetsMinor, b.Rates.Base), Than: money.New(points[0].LiabilitiesMinor, b.Rates.Base)}, nil
 }
 
 // stated is the balance of an account as a person reads it: what is owed is below zero.

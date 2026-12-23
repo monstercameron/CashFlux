@@ -64,7 +64,7 @@ func TestPaymentsOfAnEmptyHousehold(t *testing.T) {
 	f := kerneltest.New(t)
 	h := &home{Fixture: f, API: New(f.Kernel)}
 	nothing := []Fact{{Kind: SaySpentNothing, Day: day(3, 1), Until: day(3, 18)}}
-	h.answers(t, map[string][]Fact{"what is the largest expense": nothing, "recent transactions": nothing, "recent purchases": nothing, "what is my health score": {{Kind: CannotSay}}})
+	h.answers(t, map[string][]Fact{"what is the largest expense": nothing, "recent transactions": nothing, "recent purchases": nothing, "what did I spend the most on": nothing, "what is my health score": {{Kind: CannotSay}}})
 }
 
 // An amount that nobody can compare is named.

@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
-	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -70,6 +69,8 @@ func (b *books) answer(q asks, from heard) (answer, error) {
 	switch q.topic {
 	case onLargest:
 		return b.sayLargest(q)
+	case onMost:
+		return b.sayMost(q)
 	case onLatest, onBought:
 		return b.sayLatest(q, q.topic == onLatest)
 	case onSpent:
@@ -207,7 +208,11 @@ func (b *books) saySpendable(q asks) (answer, error) {
 		if !ok {
 			return cannot(Totals), nil
 		}
-		return b.sayBudgetOf(func(budget domain.Budget) bool { return budget.CategoryID == category.ID })
+		now, err := b.budgetsNow()
+		if err != nil {
+			return answer{}, err
+		}
+		return b.sayBudgetOf(now, func(budget domain.Budget) bool { return !budget.IsSaving() && budget.CategoryID == category.ID })
 	}
 	spend, err := b.ToSpend(saving.View{})
 	if err != nil {
@@ -271,63 +276,6 @@ func (b *books) sayBills(q asks) (answer, error) {
 	return out, err
 }
 
-func (b *books) sayBudgets(q asks) (answer, error) {
-	if q.timed && q.days != lookback.Month(b.Today) {
-		return cannot(Totals), nil
-	}
-	if len(q.words) > 0 {
-		budget, ok := one(b.budgets, q.words, b.budgetName)
-		if !ok {
-			return cannot(Totals), nil
-		}
-		return b.sayBudgetOf(func(other domain.Budget) bool { return other.ID == budget.ID })
-	}
-	return b.sayBudgetOf(func(domain.Budget) bool { return true })
-}
-
-// sayBudgetOf says how the budgets that are wanted stand, the worst first.
-func (b *books) sayBudgetOf(wanted func(domain.Budget) bool) (answer, error) {
-	statuses, err := b.budgetStatuses()
-	if err != nil {
-		return answer{}, err
-	}
-	var out answer
-	for _, status := range statuses {
-		if !wanted(status.Budget) || len(out.figures) == longestList {
-			continue
-		}
-		fact, total, err := budgetFact(status)
-		if err != nil {
-			return answer{}, err
-		}
-		out.says = append(out.says, fact)
-		out.figure(FigureBudget, fact.Name, total, OfBudgets, status.Budget.ID, lookback.Period{From: status.Start, To: fact.Until})
-	}
-	for _, budget := range b.budgets {
-		if code, unknown := b.noRate[budget.ID]; unknown && wanted(budget) && len(out.says) < longestList {
-			out.says = append(out.says, Fact{Kind: SayUnknown, Name: b.budgetName(budget), Currencies: []string{code}})
-		}
-	}
-	if len(out.says) == 0 {
-		return cannot(Totals), nil
-	}
-	return out, nil
-}
-
-// budgetFact says what is left of a budget, or by how much it is over.
-func budgetFact(status budgeting.Status) (Fact, kernel.Total, error) {
-	left, err := status.Limit.Sub(status.Spent)
-	if err != nil {
-		return Fact{}, kernel.Total{}, err
-	}
-	fact := Fact{Kind: SayBudget, Name: status.Budget.Name, Amount: left, Until: dateutil.CalendarDayUTC(status.End.AddDate(0, 0, -1))}
-	if left.IsNegative() {
-		fact.Kind = SayBudgetOver
-		fact.Amount, err = left.NegChecked()
-	}
-	return fact, kernel.Total{Amount: left}, err
-}
-
 func (b *books) sayGoals(q asks) (answer, error) {
 	if q.timed {
 		return cannot(Totals), nil
@@ -337,7 +285,9 @@ func (b *books) sayGoals(q asks) (answer, error) {
 		return answer{}, err
 	}
 	var out answer
+	any := false
 	for _, goal := range b.Goals {
+		any = any || !goal.Archived
 		if goal.Archived || len(out.figures) == longestList || len(q.words) > 0 && !sameWords(named(goal.Name), q.words) {
 			continue
 		}
@@ -345,11 +295,18 @@ func (b *books) sayGoals(q asks) (answer, error) {
 			out.says = append(out.says, Fact{Kind: SayUnknown, Name: goal.Name, Currencies: goal.Missing})
 			continue
 		}
-		out.says = append(out.says, Fact{Kind: SayGoal, Name: goal.Name, Amount: goal.Have, Than: goal.TargetAmount})
+		fact := Fact{Kind: SayGoal, Name: goal.Name, Amount: goal.Have, Than: goal.TargetAmount}
+		if !goal.TargetAmount.IsPositive() {
+			fact = Fact{Kind: SayGoalOpen, Name: goal.Name, Amount: goal.Have}
+		}
+		out.says = append(out.says, fact)
 		if month, ok := months[goal.ID]; ok {
 			out.says = append(out.says, Fact{Kind: SayGoalBy, Name: goal.Name, Day: month})
 		}
 		out.figure(FigureGoal, goal.Name, kernel.Total{Amount: goal.Have}, OfGoals, goal.ID, lookback.Period{})
+	}
+	if !any {
+		return answer{says: []Fact{{Kind: SayNoGoals}}}, nil
 	}
 	if len(out.says) == 0 {
 		return cannot(Totals), nil
@@ -470,7 +427,7 @@ func (b *books) saySubscriptions() (answer, error) {
 }
 
 func (b *books) sayWorth() (answer, error) {
-	total, err := b.worth()
+	total, parts, err := b.sheet()
 	if err != nil {
 		return answer{}, err
 	}
@@ -483,6 +440,9 @@ func (b *books) sayWorth() (answer, error) {
 	}
 	var out answer
 	out.say(fact, total)
+	if out.says[0].Kind == fact.Kind {
+		out.says = slices.Insert(out.says, 1, parts)
+	}
 	out.figure(FigureWorth, "", total, OfWorth, "", lookback.Period{To: b.Today})
 	return out, nil
 }

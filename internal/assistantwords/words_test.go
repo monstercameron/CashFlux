@@ -81,9 +81,13 @@ func TestSay(t *testing.T) {
 		"You spent $638.00 on {amount} from Nov 1, 2025 to Mar 18.":   {Kind: assistant.SaySpent, Name: "{amount}", Amount: money.New(63800, "USD"), Day: day(-1, 1), Until: day(3, 18)},
 		"Aldi was charged 2 times, $15.49 each time.":                 {Kind: assistant.FoundDuplicate, Name: "Aldi", Amount: money.New(1549, "USD"), Count: 2},
 		"Your financial health score is 72 of 100, which needs work.": {Kind: assistant.SayHealth, Count: 72, Other: "weak"},
-		"3 bills went up.":                       {Kind: assistant.FoundDearer, Count: 3},
-		"Can we afford $900.00 in January 2027?": {Kind: assistant.StartAfford, Amount: money.New(90000, "USD"), Day: day(13, 1)},
-		"Can we afford $900.00?":                 {Kind: assistant.StartAfford, Amount: money.New(90000, "USD")},
+		"There are no figures for January 2040.":                      {Kind: assistant.SayNoFigures, Day: time.Date(2040, 1, 1, 0, 0, 0, 0, time.UTC)},
+		"You haven't set up any goals.":                               {Kind: assistant.SayNoGoals},
+		"Trip has $2.00. It has no target yet.":                       {Kind: assistant.SayGoalOpen, Name: "Trip", Amount: money.New(200, "USD")},
+		"You own $5.00 and owe $2.00.":                                {Kind: assistant.SayMadeOf, Amount: money.New(500, "USD"), Than: money.New(200, "USD")},
+		"3 bills went up.":                                            {Kind: assistant.FoundDearer, Count: 3},
+		"Can we afford $900.00 in January 2027?":                      {Kind: assistant.StartAfford, Amount: money.New(90000, "USD"), Day: day(13, 1)},
+		"Can we afford $900.00?":                                      {Kind: assistant.StartAfford, Amount: money.New(90000, "USD")},
 	} {
 		if got := Say(f, day(3, 18), english); got != want {
 			t.Errorf("%q, not %q", got, want)

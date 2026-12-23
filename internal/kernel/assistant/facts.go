@@ -82,6 +82,8 @@ const (
 	// SayWorth: the net worth is Amount, SayOwed that it is Amount below zero.
 	SayWorth FactKind = "say.worth"
 	SayOwed  FactKind = "say.owed"
+	// SayMadeOf follows them: the household owns Amount and owes Than.
+	SayMadeOf FactKind = "say.madeOf"
 	// SayAccount: the account Name holds Amount in its own currency. SayDebt: Amount is owed on it.
 	SayAccount FactKind = "say.account"
 	SayDebt    FactKind = "say.debt"
@@ -94,7 +96,10 @@ const (
 	SayMore FactKind = "say.more"
 	SayLess FactKind = "say.less"
 	SaySame FactKind = "say.same"
-	// SayLargest: the largest payment is Amount to Name on Day. SayOutOf follows it: it is out of Amount
+	// SayMost: the most was spent on the category Name, Amount from Day to Until. It has no Name when that
+	// was without a category.
+	SayMost FactKind = "say.most"
+	// SayLargest: the largest payment is Amount to Name on Day. SayOutOf follows it and SayMost: it is out of Amount
 	// spent from Day to Until.
 	SayLargest FactKind = "say.largest"
 	SayOutOf   FactKind = "say.outOf"
@@ -114,10 +119,26 @@ const (
 	// SayBudget: Amount is left of the budget Name until Until. SayBudgetOver: it is over by Amount.
 	SayBudget     FactKind = "say.budget"
 	SayBudgetOver FactKind = "say.budgetOver"
+	// SayBudgetShort: Amount is still to be set aside for the budget Name, which is one for saving, until
+	// Until. SayBudgetMet: Amount is set aside for it, which is all it asks for.
+	SayBudgetShort FactKind = "say.budgetShort"
+	SayBudgetMet   FactKind = "say.budgetMet"
+	// The same at the end of Day, which has passed.
+	SayBudgetWas      FactKind = "say.budgetWas"
+	SayBudgetWasOver  FactKind = "say.budgetWasOver"
+	SayBudgetWasShort FactKind = "say.budgetWasShort"
+	SayBudgetWasMet   FactKind = "say.budgetWasMet"
+	// SayNoFigures: nothing came in or went out in the month of Day, or it has not begun. SayNoBudgets and
+	// SayNoGoals: there is none.
+	SayNoFigures FactKind = "say.noFigures"
+	SayNoBudgets FactKind = "say.noBudgets"
+	SayNoGoals   FactKind = "say.noGoals"
 	// SayGoal: the goal Name has Amount of Than. SayGoalBy: with its part every month it is reached in the
 	// month of Day.
 	SayGoal   FactKind = "say.goal"
 	SayGoalBy FactKind = "say.goalBy"
+	// SayGoalOpen: the goal Name has Amount, and no target.
+	SayGoalOpen FactKind = "say.goalOpen"
 	// SaySubscriptions: Count subscriptions cost Amount a month.
 	SaySubscriptions FactKind = "say.subscriptions"
 	// SayAfford: Amount can be paid in the month of Day, now when that is zero, and Than is still there
@@ -178,7 +199,7 @@ const (
 	FigureWorth   FactKind = "figure.worth"   // net worth
 	FigureAccount FactKind = "figure.account" // the balance of the account Name
 	FigureBudget  FactKind = "figure.budget"  // what is left of the budget Name
-	FigureGoal    FactKind = "figure.goal"    // what the goal Name has
+	FigureGoal    FactKind = "figure.goal"    // what the goal or the savings budget Name has
 	FigurePayment FactKind = "figure.payment" // the payment to Name on Day
 	// FigureSubscriptions: what Count subscriptions cost a month.
 	FigureSubscriptions FactKind = "figure.subscriptions"

@@ -43,7 +43,7 @@ func Key(f assistant.Fact) string {
 		if f.Was == "" {
 			key += ".first"
 		}
-	case assistant.SayLargest, assistant.SayPaid, assistant.SayReceived:
+	case assistant.SayLargest, assistant.SayMost, assistant.SayPaid, assistant.SayReceived:
 		if f.Name == "" {
 			key += ".unnamed"
 		}

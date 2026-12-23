@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -35,7 +36,9 @@ func TestAnswers(t *testing.T) {
 		"how much is left for groceries":      {{Kind: SayBudget, Name: "Food", Amount: usd(10000), Until: day(3, 31)}},
 		"how is the trip goal":                {{Kind: SayGoal, Name: "Trip", Amount: usd(0), Than: usd(120000)}},
 		"what are my subscriptions":           {{Kind: SaySubscriptions, Count: 1, Amount: usd(1500)}},
-		"what is our net worth":               {{Kind: SayWorth, Amount: usd(1370000)}},
+		"what is our net worth":               {{Kind: SayWorth, Amount: usd(1370000)}, {Kind: SayMadeOf, Amount: usd(1400000), Than: usd(30000)}},
+		"Show me my total assets":             {{Kind: SayWorth, Amount: usd(1370000)}, {Kind: SayMadeOf, Amount: usd(1400000), Than: usd(30000)}},
+		"What did I spend the most on?":       {{Kind: SayMost, Name: "Rent", Amount: usd(100000), Day: day(3, 1), Until: day(3, 18)}, {Kind: SayOutOf, Amount: usd(140000), Day: day(3, 1), Until: day(3, 18)}},
 		"what is the balance of everyday":     {{Kind: SayAccount, Name: "Everyday", Amount: usd(1200000)}},
 		"what is the balance of blue card":    {{Kind: SayDebt, Name: "Blue card", Amount: usd(30000)}},
 		"how much cash do we have":            {{Kind: SayCash, Amount: usd(1400000)}},
@@ -48,7 +51,7 @@ func TestAnswers(t *testing.T) {
 		"what is the balance of pink card":    {{Kind: CannotSay}},
 		"what did we spend at the fishmonger": {{Kind: CannotSay}},
 		"what did we spend next month":        {{Kind: CannotSay}},
-		"what were the budgets last month":    {{Kind: CannotSay}},
+		"what were the budgets last month":    {{Kind: SayBudgetWas, Name: "Food", Amount: usd(30000), Day: day(2, 28)}},
 		"what was our net worth last month":   {{Kind: CannotSay}},
 	} {
 		got, asked := h.put(t, "c-"+text, "q-"+text, text)
@@ -68,12 +71,12 @@ func sameFacts(x, y []Fact) bool {
 func TestAnswersThatAreBelowZero(t *testing.T) {
 	h := household(t)
 	kerneltest.Seed(t, h.Fixture, kernel.Transactions, pay("car", day(3, 16), "Dealer", "fun", -2000000), pay("more", day(3, 17), "Corner shop", "food", -15000))
-	for text, want := range map[string]Fact{
-		"what is our net worth":           {Kind: SayOwed, Amount: usd(645000)},
-		"what is the balance of everyday": {Kind: SayDebt, Name: "Everyday", Amount: usd(815000)},
-		"how is the food budget":          {Kind: SayBudgetOver, Name: "Food", Amount: usd(5000), Until: day(3, 31)},
+	for text, want := range map[string][]Fact{
+		"what is our net worth":           {{Kind: SayOwed, Amount: usd(645000)}, {Kind: SayMadeOf, Amount: usd(200000), Than: usd(845000)}},
+		"what is the balance of everyday": {{Kind: SayDebt, Name: "Everyday", Amount: usd(815000)}},
+		"how is the food budget":          {{Kind: SayBudgetOver, Name: "Food", Amount: usd(5000), Until: day(3, 31)}},
 	} {
-		if got, _ := h.put(t, "c-"+text, "q-"+text, text); !sameFacts(got.Says, []Fact{want}) {
+		if got, _ := h.put(t, "c-"+text, "q-"+text, text); !sameFacts(got.Says, want) {
 			t.Errorf("%q:\n%+v, not\n%+v", text, got.Says, want)
 		}
 	}
@@ -120,7 +123,7 @@ func TestAnswersWithoutARate(t *testing.T) {
 	for text, want := range map[string][]Fact{
 		"what did we spend this month":        {{Kind: SaySpent, Amount: usd(140000), Day: day(3, 1), Until: day(3, 18)}, {Kind: SayMissing, Currencies: missing}},
 		"what did we spend on fun this month": {{Kind: SayUnknown, Name: "Fun", Currencies: missing}},
-		"what is our net worth":               {{Kind: SayWorth, Amount: usd(1370000)}, {Kind: SayMissing, Currencies: missing}},
+		"what is our net worth":               {{Kind: SayWorth, Amount: usd(1370000)}, {Kind: SayMadeOf, Amount: usd(1400000), Than: usd(30000)}, {Kind: SayMissing, Currencies: missing}},
 		"what is the balance of london":       {{Kind: SayAccount, Name: "London", Amount: pounds(4300)}},
 	} {
 		if got, _ := h.put(t, "c-"+text, "q-"+text, text); !sameFacts(got.Says, want) {
@@ -136,12 +139,10 @@ func TestAnswersWithoutARate(t *testing.T) {
 	}
 }
 
-// A budget is measured now. A question about another month is never answered with the figures of this
-// one (#179), and what is left within the budgets is another figure than what is left to spend.
+// What is left within the budgets is another figure than what is left to spend.
 func TestQuestionsThatGetNoFigure(t *testing.T) {
 	h := household(t)
-	for _, text := range []string{"How are my budgets for November 2026?", "How are my budgets for January 2040?", "What's my budget status for February 2026?", "Am I over budget in 2027-03?",
-		"How much can I spend without going over budget?", "How much have I spent on groceries this quarter?", "Check my balance, how much did I spend on rent?"} {
+	for _, text := range []string{"Am I over budget in 2027-03?", "how are the budgets this year", "How much can I spend without going over budget?", "How much have I spent on groceries this quarter?", "Check my balance, how much did I spend on rent?"} {
 		if got := must(h.Answer(t.Context(), text))(t); !sameFacts(got, []Fact{{Kind: CannotSay}}) {
 			t.Errorf("%q: %+v", text, got)
 		}
@@ -183,7 +184,7 @@ func TestAnswersFollowTheSettings(t *testing.T) {
 		s.BaseCurrency, s.FXRates = "EUR", currency.Quotes(map[string]float64{"USD": 0.5})
 	})
 	for text, want := range map[string]int64{"What is my balance?": 700000, "what is our net worth": 685000} {
-		if got := must(h.Answer(t.Context(), text))(t); len(got) != 1 || got[0].Amount != money.New(want, "EUR") {
+		if got := must(h.Answer(t.Context(), text))(t); len(got) == 0 || got[0].Amount != money.New(want, "EUR") {
 			t.Errorf("%q: %+v", text, got)
 		}
 	}
@@ -206,6 +207,70 @@ func TestBudgetsThatCannotBeWorkedOut(t *testing.T) {
 	}
 }
 
+// A question about a month is answered with the figures of that month, or with none (#179).
+func TestBudgetsOfAMonth(t *testing.T) {
+	h := household(t)
+	limit := func(id, name, category string, period domain.Period, amount int64) domain.Budget {
+		return domain.Budget{ID: id, Name: name, CategoryID: category, Period: period, Limit: usd(amount), Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID}
+	}
+	kerneltest.Seed(t, h.Fixture, kernel.Categories, domain.Category{ID: "nest", Name: "Nest egg", Kind: domain.KindExpense})
+	saving := limit("b-nest", "Nest egg", "nest", domain.PeriodMonthly, 10000)
+	saving.Direction = domain.DirectionSave
+	kerneltest.Seed(t, h.Fixture, kernel.Budgets, saving, limit("b-rent", "Home", "rent", domain.PeriodYearly, 250000))
+	// The week of the last day of February can end on March 1. What was paid then came after that day.
+	kerneltest.Seed(t, h.Fixture, kernel.Budgets, limit("b-fun", "Treats", "fun", domain.PeriodWeekly, 5000))
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions, pay("fair", day(2, 24), "Fair", "fun", -7000), pay("late", day(3, 1), "Fair", "fun", -900))
+	// A budget for saving counts what is moved to another account, and not what is spent.
+	save := func(id string, on time.Time, minor int64) {
+		out, in := pay(id, on, "Nest", "nest", -minor), pay(id+"-in", on, "Nest", "nest", minor)
+		out.TransferAccountID, in.AccountID, in.TransferAccountID = "sav", "sav", "chk"
+		kerneltest.Seed(t, h.Fixture, kernel.Transactions, out, in)
+	}
+	save("saved", day(2, 10), 12000)
+	save("little", day(3, 10), 4000)
+	h.answers(t, map[string][]Fact{
+		"What's my food budget status for February 2026?": {{Kind: SayBudgetWas, Name: "Food", Amount: usd(30000), Day: day(2, 28)}},
+		"How was the food budget in March 2026?":          {{Kind: SayBudget, Name: "Food", Amount: usd(10000), Until: day(3, 31)}},
+		"How was the home budget in February?":            {{Kind: SayBudgetWas, Name: "Home", Amount: usd(50000), Day: day(2, 28)}},
+		"How is the home budget?":                         {{Kind: SayBudgetOver, Name: "Home", Amount: usd(50000), Until: day(12, 31)}},
+		"How was the treats budget last month?":           {{Kind: SayBudgetWasOver, Name: "Treats", Amount: usd(2000), Day: day(2, 28)}},
+		"How is the nest egg budget?":                     {{Kind: SayBudgetShort, Name: "Nest egg", Amount: usd(6000), Until: day(3, 31)}},
+		"How was the nest egg budget last month?":         {{Kind: SayBudgetWasMet, Name: "Nest egg", Amount: usd(12000), Day: day(2, 28)}},
+		"How was the nest egg budget in January?":         {{Kind: SayBudgetWasShort, Name: "Nest egg", Amount: usd(10000), Day: day(1, 31)}},
+		"How are my budgets for November 2026?":           {{Kind: SayNoFigures, Day: day(11, 1)}},
+		"How are my budgets for January 2040?":            {{Kind: SayNoFigures, Day: time.Date(2040, 1, 1, 0, 0, 0, 0, time.UTC)}},
+		"How were my budgets in July 2025?":               {{Kind: SayNoFigures, Day: time.Date(2025, 7, 1, 0, 0, 0, 0, time.UTC)}},
+	})
+	save("rest", day(3, 11), 6000)
+	h.answers(t, map[string][]Fact{"How is the nest egg budget?": {{Kind: SayBudgetMet, Name: "Nest egg", Amount: usd(10000)}}})
+}
+
+// A budget that only keeps track has no limit, so that nothing is left of it and it is never over.
+func TestABudgetThatOnlyKeepsTrack(t *testing.T) {
+	h := household(t)
+	h.Broken("a budget that only keeps track has no limit", integrity.CheckBudgetLimit)
+	kerneltest.Seed(t, h.Fixture, kernel.Budgets, domain.Budget{ID: "b-rent", Name: "Home", CategoryID: "rent", Period: domain.PeriodMonthly, Limit: usd(0), TrackingOnly: true, Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID})
+	h.answers(t, map[string][]Fact{"how is the home budget": {{Kind: SaySpent, Name: "Home", Amount: usd(100000), Day: day(3, 1), Until: day(3, 18)}}})
+}
+
+func TestAGoalWithoutATarget(t *testing.T) {
+	h := household(t)
+	h.Broken("a goal without a target", integrity.CheckGoalArithmetic)
+	kerneltest.Seed(t, h.Fixture, kernel.Goals, domain.Goal{ID: "g-open", Name: "Rainy day", TargetAmount: usd(0), CurrentAmount: usd(2500), OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared})
+	h.answers(t, map[string][]Fact{"how is the rainy day goal": {{Kind: SayGoalOpen, Name: "Rainy day", Amount: usd(2500)}}})
+}
+
+// The most can be spent on what has no category.
+func TestTheMostWithoutACategory(t *testing.T) {
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions, pay("cash", day(3, 17), "Cash", "", -150000))
+	h.answers(t, map[string][]Fact{
+		"what did we spend the most on":              {{Kind: SayMost, Amount: usd(150000), Day: day(3, 1), Until: day(3, 18)}, {Kind: SayOutOf, Amount: usd(290000), Day: day(3, 1), Until: day(3, 18)}},
+		"what did we spend the most on next month":   {{Kind: CannotSay}},
+		"what did we spend the most on for the pets": {{Kind: CannotSay}},
+	})
+}
+
 func TestAnswersOfAnEmptyHousehold(t *testing.T) {
 	h := &home{Fixture: kerneltest.New(t)}
 	h.API = New(h.Kernel)
@@ -216,8 +281,9 @@ func TestAnswersOfAnEmptyHousehold(t *testing.T) {
 	if got := must(h.Insights(t.Context()))(t); !got.Empty || len(got.Findings)+len(got.Shifts)+len(got.Habits) != 0 || got.Month.Compared != NotCompared {
 		t.Errorf("%+v", got)
 	}
-	for _, text := range []string{"what can we spend", "how much cash do we have", "how are the budgets", "how are the goals", "can we afford $5"} {
-		if got, _ := h.put(t, "c-"+text, "q-"+text, text); got.Says[0].Kind != CannotSay {
+	for text, want := range map[string]FactKind{"what can we spend": CannotSay, "how much cash do we have": CannotSay, "can we afford $5": CannotSay,
+		"how are the budgets": SayNoBudgets, "how are my budgets for November 2026?": SayNoBudgets, "how are the goals": SayNoGoals, "how close am I to the trip goal": SayNoGoals} {
+		if got, _ := h.put(t, "c-"+text, "q-"+text, text); len(got.Says) != 1 || got.Says[0].Kind != want {
 			t.Errorf("%q: %+v", text, got.Says)
 		}
 	}

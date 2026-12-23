@@ -320,7 +320,7 @@ func (w *writer) totals() error {
 }
 
 func (w *writer) plans() error {
-	statuses, err := w.budgetStatuses()
+	statuses, err := w.spendingLimits()
 	if err != nil {
 		return err
 	}

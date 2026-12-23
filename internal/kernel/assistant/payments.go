@@ -70,13 +70,48 @@ func (b *books) sayLargest(q asks) (answer, error) {
 		fact.Kind = SayLargest
 		out.says = []Fact{fact}
 	}
-	out.figure(FigureSpent, "", total, OfTransactions, "", days)
-	if total.Amount.IsZero() && total.Complete() {
-		out.says = []Fact{{Kind: SaySpentNothing, Day: days.From, Until: days.To}}
-		return out, nil
-	}
-	out.say(Fact{Kind: SayOutOf, Amount: total.Amount, Day: days.From, Until: days.To}, total)
+	out.outOf(total, days)
 	return out, nil
+}
+
+// sayMost names the category that took the most, this month when the question does not say when.
+func (b *books) sayMost(q asks) (answer, error) {
+	days := q.days
+	if !q.timed {
+		days = lookback.Month(b.Today)
+	}
+	if len(q.words) > 0 || days.From.After(b.Today) {
+		return cannot(Detail), nil
+	}
+	days = days.Until(b.Today)
+	total, _, err := b.spentOn("", days)
+	if err != nil {
+		return answer{}, err
+	}
+	rows, err := b.byRoot(days)
+	if err != nil {
+		return answer{}, err
+	}
+	var out answer
+	if len(rows) > 0 && rows[0].NoRate == "" && rows[0].Amount.IsPositive() {
+		name := b.names[rows[0].Key]
+		out.says = []Fact{{Kind: SayMost, Name: name, Amount: rows[0].Amount, Day: days.From, Until: days.To}}
+		if name != "" {
+			out.figure(FigureSpent, name, kernel.Total{Amount: rows[0].Amount}, OfTransactions, rows[0].Key, days)
+		}
+	}
+	out.outOf(total, days)
+	return out, nil
+}
+
+// outOf ends an answer about a part of the spending with all of it.
+func (a *answer) outOf(total kernel.Total, days lookback.Period) {
+	a.figure(FigureSpent, "", total, OfTransactions, "", days)
+	if total.Amount.IsZero() && total.Complete() {
+		a.says = []Fact{{Kind: SaySpentNothing, Day: days.From, Until: days.To}}
+		return
+	}
+	a.say(Fact{Kind: SayOutOf, Amount: total.Amount, Day: days.From, Until: days.To}, total)
 }
 
 // sayLatest names the latest payments up to today, and with all also what came in. A payment that is

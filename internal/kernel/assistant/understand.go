@@ -34,6 +34,7 @@ const (
 	onSpent         topic = "spent"
 	onAccounts      topic = "accounts"
 	onLargest       topic = "largest"
+	onMost          topic = "most"
 	onLatest        topic = "latest"
 	onBought        topic = "bought"
 	onHealth        topic = "health"
@@ -75,6 +76,7 @@ var telling = map[topic]map[string]bool{
 	onGoals:     wordSet(`or and`),
 	onBudgets:   wordSet(`or and`),
 	onLargest:   wordSet(`or and from left over`),
+	onMost:      wordSet(`or and from left over when where`),
 	onLatest:    wordSet(`or and from left over`),
 	onBought:    wordSet(`or and from left over`),
 	onHealth:    wordSet(`or and`),
@@ -90,6 +92,7 @@ var topics = []struct {
 	{onSpendable, []string{"can spend", "safe spend", "free spend", "left spend", "available spend"}, wordSet("safely freely still more")},
 	{onLargest, pairs("largest biggest highest", "purchase payment expense"), wordSet("single")},
 	{onLargest, []string{"most expensive purchase"}, nil},
+	{onMost, []string{"spend most", "spent most"}, wordSet("category")},
 	{onLatest, pairs("latest recent last", "transactions"), wordSet("most few")},
 	{onBought, pairs("latest recent", "purchases payments expenses spending"), wordSet("most few")},
 	{onBought, append(pairs("last", "purchases payments expenses"), "did buy", "have bought"), wordSet("few recently lately")},
@@ -98,9 +101,9 @@ var topics = []struct {
 	{onFindings, []string{"unusual", "strange", "odd", "weird", "suspicious"}, wordSet("seem seems payments things something")},
 	{onSubscriptions, []string{"subscriptions", "subscription", "subscribed"}, wordSet("cost costs pay paying month monthly per each every")},
 	{onTasks, []string{"todo", "todos", "tasks", "task"}, wordSet("open list still")},
-	{onWorth, []string{"net worth", "networth"}, wordSet("household")},
+	{onWorth, []string{"net worth", "networth", "assets", "financial position"}, wordSet("household overall")},
 	{onBudgets, []string{"budget", "budgets"}, wordSet("going still go status update")},
-	{onGoals, []string{"goal", "goals", "close"}, wordSet("progress saved savings reach reaching going go target status update")},
+	{onGoals, []string{"goal", "goals", "close"}, wordSet("progress saved savings reach reaching going go target status update close")},
 	{onBills, []string{"bills", "bill", "due"}, wordSet("next coming upcoming pay payment payments still due soon")},
 	// What is left for a category, or of everything.
 	{onSpendable, []string{"left"}, wordSet("still more")},
