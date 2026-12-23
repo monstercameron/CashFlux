@@ -5,12 +5,16 @@ package reportview
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/spendmix"
 )
 
 // AdherenceState describes the report's published ten-percent tolerance above
@@ -118,11 +122,14 @@ func buildBudgetAdherenceRow(b domain.Budget, all budgeting.NettedLedger, bounds
 		}
 		return row, nil
 	}
-	annual, err := budgeting.PeriodEquivalent(baseLimit, b.Period, domain.PeriodYearly)
+	planned, err := budgetPlanForWindow(b, bounds[0], bounds[len(bounds)-1], rates)
 	if err != nil {
 		return BudgetAdherenceRow{}, err
 	}
-	row.AnnualLimit = annual.Amount
+	row.AnnualLimit = planned.Amount
+	if row.AnnualLimit <= 0 {
+		return row, nil
+	}
 	row.AnnualSpent, err = spentBase(bounds[0], bounds[len(bounds)-1])
 	if err != nil {
 		return BudgetAdherenceRow{}, err
@@ -132,6 +139,150 @@ func buildBudgetAdherenceRow(b domain.Budget, all budgeting.NettedLedger, bounds
 	row.AnnualPercent, err = money.MulDiv(row.AnnualSpent, 100, row.AnnualLimit, money.RoundTowardZero)
 	row.AnnualPercent = min(row.AnnualPercent, 100)
 	return row, err
+}
+
+// BudgetVariance holds the budget-variance report for a reporting window together
+// with the names of budgets that could not be worked out (for instance because an
+// exchange rate is missing).
+type BudgetVariance struct {
+	Report  spendmix.Report
+	LeftOut []string
+}
+
+// BuildBudgetVariance compares each budget's actual spend over [from, to) against
+// its planned limit for that same window, both in rates.Base. Budgets are labelled
+// by their own name (falling back to category name when unnamed), and any budget
+// whose limit or spend cannot be evaluated is named in LeftOut rather than dropped
+// silently (#547).
+func BuildBudgetVariance(budgets []domain.Budget, all budgeting.NettedLedger, cats []domain.Category, from, to time.Time, rates currency.Rates, uncategorizedLabel string) BudgetVariance {
+	catName := make(map[string]string, len(cats))
+	for _, c := range cats {
+		catName[c.ID] = c.Name
+	}
+	cur := rates.Base
+	if cur == "" {
+		cur = "USD"
+	}
+	limits := map[string]int64{}
+	spends := map[string]int64{}
+	labels := map[string]string{}
+	categoryOf := map[string]string{}
+	var leftOut []string
+	for _, bg := range budgets {
+		if bg.IsSaving() {
+			continue
+		}
+		if bg.Limit.Amount <= 0 && len(bg.LimitHistory) == 0 {
+			continue
+		}
+		label := strings.TrimSpace(bg.Name)
+		if label == "" {
+			label = strings.TrimSpace(catName[bg.CategoryID])
+		}
+		if label == "" {
+			label = uncategorizedLabel
+		}
+		planned, err := budgetPlanForWindow(bg, from, to, rates)
+		if err != nil {
+			leftOut = append(leftOut, label)
+			continue
+		}
+		if planned.Amount <= 0 {
+			continue
+		}
+		sp, err := budgeting.Spent(bg, all, from, to, rates)
+		if err != nil {
+			leftOut = append(leftOut, label)
+			continue
+		}
+		spBase, err := rates.Convert(sp, cur)
+		if err != nil {
+			leftOut = append(leftOut, label)
+			continue
+		}
+		limits[bg.ID] = planned.Amount
+		spends[bg.ID] = spBase.Amount
+		labels[bg.ID] = label
+		categoryOf[bg.ID] = bg.CategoryID
+	}
+	slices.Sort(leftOut)
+	return BudgetVariance{
+		Report:  spendmix.Compare(limits, spends, labels, categoryOf),
+		LeftOut: leftOut,
+	}
+}
+
+// budgetPlanForWindow sums a budget's planned limit over [from, to) in rates.Base,
+// using the same cumulative monthly telescoping as budgeting.BuildAnnualGrid so
+// whole months add up to exact period equivalents without penny drift and partial
+// months are prorated by calendar days (#547).
+func budgetPlanForWindow(b domain.Budget, from, to time.Time, rates currency.Rates) (money.Money, error) {
+	cur := rates.Base
+	if cur == "" {
+		cur = "USD"
+	}
+	fromDay := dateutil.CalendarDayUTC(from)
+	toDay := dateutil.CalendarDayUTC(to)
+	if !toDay.After(fromDay) {
+		return money.Zero(cur), fmt.Errorf("report budget %q: window must end after it starts", b.ID)
+	}
+	firstMonth := time.Date(fromDay.Year(), fromDay.Month(), 1, 0, 0, 0, 0, time.UTC)
+	total := money.Zero(cur)
+	for m, monthStart := 0, firstMonth; monthStart.Before(toDay); m, monthStart = m+1, monthStart.AddDate(0, 1, 0) {
+		monthEnd := monthStart.AddDate(0, 1, 0)
+		coveredStart := monthStart
+		if fromDay.After(coveredStart) {
+			coveredStart = fromDay
+		}
+		coveredEnd := monthEnd
+		if toDay.Before(coveredEnd) {
+			coveredEnd = toDay
+		}
+		if !coveredEnd.After(coveredStart) {
+			continue
+		}
+		at := monthStart
+		switch b.Period {
+		case domain.PeriodWeekly, domain.PeriodBiweekly, domain.PeriodSemimonthly:
+			at = coveredStart
+		}
+		baseLimit, err := budgeting.BudgetBaseAt(b, at)
+		if err != nil {
+			return money.Zero(cur), err
+		}
+		if baseLimit.Currency == "" {
+			baseLimit.Currency = cur
+		}
+		yearly, err := budgeting.PeriodEquivalent(baseLimit, b.Period, domain.PeriodYearly)
+		if err != nil {
+			return money.Zero(cur), err
+		}
+		yearlyBase, err := rates.Convert(yearly, cur)
+		if err != nil {
+			return money.Zero(cur), err
+		}
+		prevCum, err := money.MulDiv(yearlyBase.Amount, int64(m), 12, money.RoundHalfAwayFromZero)
+		if err != nil {
+			return money.Zero(cur), err
+		}
+		currCum, err := money.MulDiv(yearlyBase.Amount, int64(m+1), 12, money.RoundHalfAwayFromZero)
+		if err != nil {
+			return money.Zero(cur), err
+		}
+		planBase := money.New(currCum-prevCum, cur)
+		coveredDays := int64(dateutil.DaysBetween(coveredStart, coveredEnd))
+		monthDays := int64(dateutil.DaysBetween(monthStart, monthEnd))
+		if coveredDays < monthDays {
+			planBase, err = planBase.MulDiv(coveredDays, monthDays, money.RoundHalfAwayFromZero)
+			if err != nil {
+				return money.Zero(cur), err
+			}
+		}
+		if total, err = total.Add(planBase); err != nil {
+			return money.Zero(cur), err
+		}
+	}
+	return total, nil
 }
 
 func adherenceState(spent, limit int64) AdherenceState {

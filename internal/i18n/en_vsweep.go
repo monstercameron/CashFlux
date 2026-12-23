@@ -658,6 +658,7 @@ var vSweepKeys = Catalog{
 	"mix.varTitle":    "How far budgets landed from plan",
 	"mix.varEmpty":    "No budgets with a limit in this period.",
 	"mix.varHeadline": "%s over on some budgets, %s under on others. These are shown apart because being over on one and under on another is not the same as being on plan.",
+	"mix.varLeftOut":  "Not counted because their limit or spending could not be worked out: %s.",
 	"mix.colBudget":   "Budget",
 	"mix.colPlanned":  "Planned",
 	"mix.colActual":   "Actual",

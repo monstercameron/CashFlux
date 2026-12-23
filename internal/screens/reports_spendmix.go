@@ -6,11 +6,12 @@ package screens
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/reportview"
 	"github.com/monstercameron/CashFlux/internal/spendmix"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -54,35 +55,10 @@ func spendMixSection(props spendMixProps) ui.Node {
 	cached := memoByRev(reportSpendMixCache, mixKey, func() spendMixMemo {
 		cats := app.Categories()
 		mix := spendmix.Summarize(app.Transactions(), cats, props.From, props.To, rates)
-
-		// Budget limits and spend come from `budgeting` — the same functions the
-		// budgets screen uses — so this table can never disagree with that screen
-		// about what was spent. Two independent computations of one figure eventually
-		// differ, and the reader has no way to tell which is lying.
-		limits := map[string]int64{}
-		spends := map[string]int64{}
-		labels := map[string]string{}
-		catName := map[string]string{}
-		for _, c := range cats {
-			catName[c.ID] = c.Name
-		}
-		ledgerTxns := budgetLedgerForApp(app)
-		for _, bg := range app.Budgets() {
-			sp, err := budgeting.Spent(bg, ledgerTxns, props.From, props.To, rates)
-			if err != nil {
-				continue
-			}
-			limits[bg.ID] = bg.Limit.Amount
-			spends[bg.ID] = sp.Amount
-			if n := catName[bg.CategoryID]; n != "" {
-				labels[bg.ID] = n
-			} else {
-				labels[bg.ID] = uistate.T("reports.uncategorized")
-			}
-		}
+		variance := reportview.BuildBudgetVariance(app.Budgets(), budgetLedgerForApp(app), cats, props.From, props.To, rates, uistate.T("reports.uncategorized"))
 		return spendMixMemo{
 			mix:      mix,
-			variance: spendmix.Compare(limits, spends, labels, map[string]string{}),
+			variance: variance,
 		}
 	})
 	mix, variance := cached.mix, cached.variance
@@ -96,7 +72,7 @@ func spendMixSection(props spendMixProps) ui.Node {
 
 type spendMixMemo struct {
 	mix      spendmix.Mix
-	variance spendmix.Report
+	variance reportview.BudgetVariance
 }
 
 var reportSpendMixCache = newViewCache[spendMixMemo](8)
@@ -148,12 +124,19 @@ func spendMixBlock(m spendmix.Mix, fmtM func(int64) string) ui.Node {
 }
 
 // budgetVarianceBlock renders how far each budget landed from plan.
-func budgetVarianceBlock(r spendmix.Report, fmtM func(int64) string) ui.Node {
+func budgetVarianceBlock(v reportview.BudgetVariance, fmtM func(int64) string) ui.Node {
+	r := v.Report
+	var leftOut ui.Node = Fragment()
+	if len(v.LeftOut) > 0 {
+		leftOut = P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "var-leftout"),
+			uistate.T("mix.varLeftOut", strings.Join(v.LeftOut, ", ")))
+	}
 	if len(r.Rows) == 0 {
 		return Div(css.Class("rpta-inset-card", "tax-block"),
 			rptaSubG("⇅", "neutral", uistate.T("mix.varTitle"), nil),
 			P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "var-empty"),
-				uistate.T("mix.varEmpty")))
+				uistate.T("mix.varEmpty")),
+			leftOut)
 	}
 	// Over and under are stated separately and never netted. Being $300 over on
 	// groceries and $300 under on travel is not a month that went to plan, and a
@@ -162,6 +145,7 @@ func budgetVarianceBlock(r spendmix.Report, fmtM func(int64) string) ui.Node {
 		rptaSubG("⇅", "neutral", uistate.T("mix.varTitle"), nil),
 		P(css.Class("t-body"), Attr("data-testid", "var-headline"),
 			uistate.T("mix.varHeadline", fmtM(r.OverMinor), fmtM(r.UnderMinor))),
+		leftOut,
 		Div(css.Class("rpta-table-wrap"),
 			uiw.DataTable(uiw.DataTableProps{
 				Class:  "tax-table tax-table-var",
