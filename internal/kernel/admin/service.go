@@ -14,6 +14,9 @@ import (
 // keepFor is how long an answer of the server counts without asking again.
 const keepFor = 30 * time.Second
 
+// askAgain is how long to wait after a try before it is worth asking who may look once more.
+const askAgain = 5 * time.Minute
+
 // Server reaches the server the app is connected to.
 type Server interface {
 	// Connection says where the server is and who is signed in to it now.
@@ -40,9 +43,12 @@ type service struct {
 	server Server
 
 	mu sync.Mutex
-	// on is the connection that kept is about.
+	// on is the connection that kept, known and tried are about.
 	on   Connection
 	kept map[string]answer
+	// known is what the last answer said about who may look, and tried is when the server was last asked.
+	known Access
+	tried time.Time
 	// forgotten counts how often everything was dropped, so that an answer that was asked for before
 	// is not kept after it.
 	forgotten int
@@ -78,15 +84,42 @@ func (s *service) connected() (Connection, Access) {
 		return Connection{}, NoServer
 	}
 	on := s.server.Connection()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.on != on {
+		s.on, s.known, s.tried = on, "", time.Time{}
+		s.drop()
+	}
 	switch {
 	case on.Address == "":
-		s.Forget()
 		return on, NoServer
 	case on.SignIn == "":
-		s.Forget()
 		return on, SignedOut
 	}
 	return on, Granted
+}
+
+func (s *service) Access() (now Access, ask bool) {
+	on, usable := s.connected()
+	if usable != Granted {
+		return usable, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.on != on || s.known != "" {
+		return s.known, false
+	}
+	age := s.k.Now().Sub(s.tried)
+	return "", age < 0 || age >= askAgain
+}
+
+// learn notes what an answer said about who may look. An error says nothing about it.
+func (s *service) learn(on Connection, access Access) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.on == on && access != "" {
+		s.known = access
+	}
 }
 
 // ask returns what the server says to one question, from memory while that is fresh. Only a success is
@@ -96,8 +129,8 @@ func (s *service) ask(ctx context.Context, on Connection, path string) (said ans
 	now := s.k.Now()
 	s.mu.Lock()
 	if s.on != on {
-		s.on = on
-		s.drop()
+		s.mu.Unlock()
+		return answer{}, false, nil
 	}
 	for asked, old := range s.kept {
 		if age := now.Sub(old.at); age < 0 || age >= keepFor {
@@ -106,6 +139,9 @@ func (s *service) ask(ctx context.Context, on Connection, path string) (said ans
 	}
 	old, fresh := s.kept[path]
 	round := s.forgotten
+	if !fresh {
+		s.tried = now
+	}
 	s.mu.Unlock()
 	if fresh {
 		return old, true, nil

@@ -35,6 +35,7 @@ func (s *service) Users(ctx context.Context, view View) (Users, error) {
 			return Users{Access: access}, nil
 		}
 		if out, ok, err := s.users(ctx, on, view); ok || err != nil {
+			s.learn(on, out.Access)
 			return out, err
 		}
 	}

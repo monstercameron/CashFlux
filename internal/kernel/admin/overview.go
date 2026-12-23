@@ -32,6 +32,7 @@ func (s *service) Overview(ctx context.Context) (Overview, error) {
 			return Overview{Access: access}, nil
 		}
 		if out, ok, err := s.overview(ctx, on); ok || err != nil {
+			s.learn(on, out.Access)
 			return out, err
 		}
 	}

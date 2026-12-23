@@ -36,6 +36,11 @@ Overview(ctx context.Context) (Overview, error)
 // Users returns the users of the server, the ones who joined last first. Of two who joined at
 // the same moment, the one with the smaller ID comes first.
 Users(ctx context.Context, view View) (Users, error)
+// Access returns at once what is known about whether the person may look, without asking the server:
+// what its last answer to this sign-in said, however long ago. It is empty when there was none yet.
+// ask is true when a call of Overview is worth it to find out: nothing is known, and the server was
+// not asked in the last 5 minutes. Forget does not change it.
+Access() (now Access, ask bool)
 // Forget drops the answers that are kept, so that the next query asks the server.
 Forget()
 }

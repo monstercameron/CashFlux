@@ -59,6 +59,12 @@ func (s *server) Users(_ context.Context, view admin.View) (admin.Users, error) 
 
 func (s *server) Forget() { s.change(func() { s.forgotten++ }) }
 
+func (s *server) Access() (admin.Access, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.overview.Access, false
+}
+
 func (s *server) change(do func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
