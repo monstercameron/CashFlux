@@ -288,14 +288,14 @@ func agReportSections() []agReportSection {
 			RowHint: "a payee name",
 		},
 		{
-			ID:      "spending_by_tag",
+			ID: "spending_by_tag", Detail: true,
 			About:   "Totals per tag, with the prior window for comparison.",
 			Render:  agRptSpendingByTag,
 			Trace:   agRptTraceTag,
 			RowHint: "a tag",
 		},
 		{
-			ID:      "spending_by_member",
+			ID: "spending_by_member", Detail: true,
 			About:   "Who in the household spent what.",
 			Render:  agRptSpendingByMember,
 			Trace:   agRptTraceMember,
@@ -309,7 +309,7 @@ func agReportSections() []agReportSection {
 			RowHint: "a weekday name, e.g. \"Saturday\"",
 		},
 		{
-			ID:      "spending_by_custom_field",
+			ID: "spending_by_custom_field", Detail: true,
 			About:   "Totals grouped by one of the user's own custom fields. Pass the field key or label as `field`; with no field the first one is used.",
 			Render:  agRptSpendingByCustomField,
 			Trace:   agRptTraceCustomField,
@@ -350,12 +350,12 @@ func agReportSections() []agReportSection {
 			RowHint: "\"interest\", \"fees\", or the description of one charge",
 		},
 		{
-			ID:     "net_worth",
+			ID: "net_worth", Detail: true,
 			About:  "Assets, liabilities and net worth right now, by account.",
 			Render: agRptNetWorth,
 		},
 		{
-			ID:      "investment_performance",
+			ID: "investment_performance", Detail: true,
 			About:   "For each investment account: what was put in, what it is worth now, the gain and the return.",
 			Render:  agRptInvestmentPerformance,
 			Trace:   agRptTraceAccount,
@@ -1602,7 +1602,7 @@ func agToolsReports(app *appstate.App, base string, rates currency.Rates, tier a
 						continue
 					}
 					line := fmt.Sprintf("  %s — %s", s.ID, s.About)
-					if s.Trace != nil {
+					if s.Trace != nil && !aggregatesOnly {
 						line += fmt.Sprintf(" Traceable: pass %s as `row` to trace_report_row.", s.RowHint)
 					}
 					b.WriteString(line + "\n")
@@ -1631,11 +1631,14 @@ func agToolsReports(app *appstate.App, base string, rates currency.Rates, tier a
 					return fmt.Sprintf("No report section called %q. Available: %s.", a.Section, agSectionIDs())
 				}
 				if aggregatesOnly && sec.Detail {
-					return fmt.Sprintf("The %s section names individual merchants, and this is an aggregates-only conversation. Switch the privacy level to full detail to read it, or ask for a category-level section instead.", sec.ID)
+					return fmt.Sprintf("The %s section includes individual account, payee, member, tag, or custom-field detail, and this is an aggregates-only conversation. Switch the privacy level to full detail to read it, or ask for an aggregate section instead.", sec.ID)
 				}
 				c, err := agBuildRptCtx(app, base, rates, a.Period, a.From, a.To, a.Field, currentScope...)
 				if err != nil {
 					return agReportUnavailable(err)
+				}
+				if aggregatesOnly && c.scopeLabel != "all active accounts" {
+					c.scopeLabel = fmt.Sprintf("selected active-account scope (%d accounts)", len(c.activityAccounts))
 				}
 				if err = c.validateActivity(sec.ID); err != nil {
 					return agReportUnavailable(err)

@@ -40,11 +40,12 @@ func (t ConversationTier) Label() string {
 	return "Full detail"
 }
 
-// Redact returns a copy of in with any transaction- or payee-level detail removed
-// when the tier is aggregates-only: RecentTxns and TopPayees are dropped, so no
-// merchant name, transaction description, or per-transaction amount can reach the
-// model. Engine variables (Formulas) and category totals (TopCategories) — the
-// aggregate signal — are preserved. For TierFull the inputs pass through unchanged.
+// Redact returns a copy of in with all individual-record detail removed when
+// the tier is aggregates-only: individual Accounts, Budgets, Goals, TopPayees,
+// and RecentTxns are dropped (preserving AccountCount so totals still state
+// how many accounts they cover). Engine variables (Formulas) and category
+// totals (TopCategories) — the aggregate signal — are preserved. For TierFull
+// the inputs pass through unchanged.
 //
 // This is the single enforcement point AG17 relies on: filtering the DATA, not
 // hoping the prompt holds.
@@ -53,44 +54,46 @@ func Redact(in Inputs, tier ConversationTier) Inputs {
 		return in
 	}
 	out := in
+	if out.AccountCount <= 0 {
+		out.AccountCount = len(in.Accounts)
+	}
+	out.Accounts = nil
+	out.Budgets = nil
+	out.Goals = nil
 	out.RecentTxns = nil
 	out.TopPayees = nil
 	return out
 }
 
-// DetailToolNames are the read tools that expose individual transaction- or
-// payee-level rows to the model. Under TierAggregatesOnly the caller withholds
-// these so the aggregates-only promise holds for tool results too, not just the
-// injected context block.
-var DetailToolNames = map[string]bool{
-	"list_transactions":               true,
-	"list_uncategorized_transactions": true,
-	"find_duplicate_transactions":     true,
-	// The report tracers return the individual rows behind a figure, which is
-	// transaction-level detail however aggregate the question that reached them.
-	"trace_report_row":  true,
-	"find_transactions": true,
-	// These tools can return stored financial records or document text. They are
-	// withheld with the detail tier even when their result is paginated or searched.
-	"data_manifest":          true,
-	"query_data":             true,
-	"read_record":            true,
-	"gather_tax_records":     true,
-	"search_documents":       true,
-	"list_recurring":         true,
-	"project_account":        true,
-	"get_account_details":    true,
-	"list_goal_reservations": true,
-	"goal_funding_plan":      true,
-	"assess_financial_plan":  true,
+// AggregateToolNames is the strict allowlist of tools permitted under
+// TierAggregatesOnly. Every tool not listed here — including any newly added
+// tool — is withheld by default in Aggregates-only mode.
+// Note: add_task stays withheld because its duplicate check reads open tasks
+// and echoes an existing task title in its error response.
+var AggregateToolNames = map[string]bool{
+	"financial_summary":    true,
+	"spending_by_category": true,
+	"spending_breakdown":   true,
+	"check_affordability":  true,
+	"list_categories":      true,
+	"list_formula_metrics": true,
+	"evaluate_formula":     true,
+	"list_report_sections": true,
+	"report_section":       true,
+	"compare_to_range":     true,
+	"tax_limits":           true,
+	"show_me":              true,
+	"build_diagnostic":     true,
+	"route_image":          true,
+	"create_category":      true,
 }
 
 // ToolAllowed reports whether a tool may be offered to the model at the given
-// tier. Every tool is allowed at TierFull; under TierAggregatesOnly the
-// detail-exposing read tools are withheld while aggregate and action tools remain.
+// tier. Every tool is allowed at TierFull; under TierAggregatesOnly only tools
+// explicitly allowlisted in AggregateToolNames are permitted.
 func ToolAllowed(name string, tier ConversationTier) bool {
 	if tier != TierAggregatesOnly {
 		return true
 	}
-	return !DetailToolNames[name]
+	return AggregateToolNames[name]
 }
