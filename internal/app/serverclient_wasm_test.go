@@ -14,7 +14,7 @@ func TestSessionRequestsStayAtTheServer(t *testing.T) {
 	old := js.Global().Get("fetch")
 	fetch := js.FuncOf(func(_ js.Value, args []js.Value) any {
 		asked[args[0].String()] = args[1].Get("redirect").String()
-		return js.Global().Get("Promise").Call("reject", "sent on")
+		return js.Global().Get("Promise").Call("reject", js.Global().Get("Error").New("sent on"))
 	})
 	js.Global().Set("fetch", fetch)
 	t.Cleanup(func() { js.Global().Set("fetch", old); fetch.Release() })

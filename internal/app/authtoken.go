@@ -331,7 +331,7 @@ func fetchCookieRefresh(ctx context.Context, endpoint, csrf string) (cookieRefre
 	}
 	onError = js.FuncOf(func(_ js.Value, args []js.Value) any {
 		msg := "refresh request failed"
-		if len(args) > 0 && args[0].Truthy() {
+		if len(args) > 0 && args[0].Type() == js.TypeObject {
 			if s := jsString(args[0].Get("message")); s != "" {
 				msg = s
 			}
