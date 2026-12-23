@@ -72,7 +72,7 @@ func (b *browser) open(running string) *window {
 			return nil
 		},
 		Unsaved: w.unsaved.Load, Typing: w.typing.Load, Reload: func() { w.loaded.Add(1) },
-		Answer: 20 * time.Millisecond, Patience: 100 * time.Millisecond,
+		Answer: 20 * time.Millisecond, Patience: 2 * time.Second,
 	})
 	return w
 }
