@@ -112,7 +112,11 @@ func (p *plan) planActions(ctx context.Context, page rx.Getter[budgets.Page]) h.
 // compares with the income.
 func (p *plan) around(_ context.Context, page rx.Getter[budgets.Page]) h.Node {
 	some := func(t *rx.Track) bool { now := page(t); return len(now.Untracked) > 0 || !now.Unbudgeted.Complete() }
-	panel := func(ctx context.Context) h.Node { return p.panel(ctx, page) }
+	// Without a budget there is no plan to compare with the income, unless money is set aside already.
+	planned := func(t *rx.Track) bool { return !p.bare(t) || !page(t).Saved.Amount.IsZero() }
+	panel := func(context.Context) h.Node {
+		return h.If(planned, func(ctx context.Context) h.Node { return p.panel(ctx, page) })
+	}
 	return h.IfElse(some, func(ctx context.Context) h.Node {
 		return stack(ctx, func(ctx context.Context) h.Node { return p.unbudgeted(ctx, page) }, panel)
 	}, panel)

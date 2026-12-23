@@ -95,8 +95,20 @@ func (p *plan) opening(ctx context.Context, t *rx.Track) *design.Opening {
 	return p.answer(ctx, page)
 }
 
-// scope steps through the months or years and chooses whose budgets to see.
-func (p *plan) scope(ctx context.Context) h.Node {
+// bare reports a household without any budget, as far as the page can tell. Another month, a year or one
+// member can be empty as well, but then there is a way back to need.
+func (p *plan) bare(t *rx.Track) bool {
+	page, _ := p.data.Get(t)
+	return page.Phase == budgets.Current && len(page.Budgets) == 0 && page.Pool == nil && !p.yearly(t) && p.view(t).MemberID == ""
+}
+
+// scope steps through the months or years and chooses whose budgets to see. Without budgets there is
+// nothing to choose from.
+func (p *plan) scope(context.Context) h.Node {
+	return h.If(func(t *rx.Track) bool { return !p.bare(t) }, p.scopes)
+}
+
+func (p *plan) scopes(ctx context.Context) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, AlignItems: widgets.AlignItemsCenter, Items: []func(context.Context) h.Node{
 		func(context.Context) h.Node {
 			return h.IfElse(p.yearly, func(ctx context.Context) h.Node { return design.Period(ctx, p.rc, p.years()) },

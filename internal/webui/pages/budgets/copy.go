@@ -28,7 +28,7 @@ var pageCopy = i18n.Catalog{
 	Messages: map[string]string{
 		"web.budgets.title":        "Budgets",
 		"web.budgets.empty.title":  "Decide where your money goes",
-		"web.budgets.empty.text":   "A budget says how much you want to spend on something.",
+		"web.budgets.empty.text":   "A budget says how much you want to spend, for example on groceries each month.",
 		"web.budgets.empty.member": "{name} has no budgets",
 		"web.budgets.everyone":     "Show everyone",
 		"web.budgets.add":          "Add budget",
