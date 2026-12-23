@@ -79,6 +79,29 @@ func TestOnlyWhatIsKnown(t *testing.T) {
 	s.WaitFor("who and which day", has(s, "Robin did this Jun 4."))
 }
 
+// The title has the name of the record already, so the detail behind it is the next one that says more.
+func TestNoNameTwice(t *testing.T) {
+	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
+	change := func(id string, kind activity.Kind, name string, more ...activity.Field) activity.Change {
+		fields := append([]activity.Field{{Key: activity.FieldName, Now: name}}, more...)
+		return activity.Change{ID: id, Day: today, Records: 1, Kind: kind, Action: activity.Added, Name: name, Fields: fields, FieldCount: len(fields)}
+	}
+	s := open(t, answers{page: activity.Page{Today: today, Opening: activity.Opening{Case: activity.Unsigned, Count: 2}, Days: []activity.Day{{Day: today, Changes: []activity.Change{
+		change("file", activity.File, "joint-checking.csv"),
+		change("event", activity.Event, "Wedding", activity.Field{Key: activity.FieldDay, Now: today.AddDate(0, 3, 0)}),
+	}}}}}, "/activity")
+	s.WaitFor("the changes", has(s, "Event added: Wedding Mar 21"))
+	for id, name := range map[string]string{"file": "joint-checking.csv", "event": "Wedding"} {
+		row := s.QueryAll(`[data-row="` + id + `"]`)
+		if len(row) != 1 {
+			t.Fatalf("%d rows for %s", len(row), id)
+		}
+		if got := row[0].Text(); strings.Count(got, name) != 1 {
+			t.Errorf("%s says its name again: %q", id, got)
+		}
+	}
+}
+
 // answers returns one opening whatever the view.
 type answers struct {
 	activity.API

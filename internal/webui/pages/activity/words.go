@@ -107,17 +107,26 @@ func fieldLine(ctx context.Context, field activity.Field, action activity.Action
 }
 
 // briefField is the most telling detail of a change behind what happened. The amount or the day of
-// something that was added or removed needs no name there; "Yes" does.
+// something that was added or removed needs no name there; "Yes" does. The name of the record is in the
+// title already, so the next detail says more, and when there is none, nothing is said twice.
 func briefField(ctx context.Context, change activity.Change) string {
-	field := change.Fields[0]
-	value := field.Now
-	if change.Action == activity.Removed {
-		value = field.Before
+	if change.Action != activity.Added && change.Action != activity.Removed {
+		return fieldLine(ctx, change.Fields[0], change.Action, change.FieldCount-1)
 	}
-	if _, answer := value.(bool); !answer && (change.Action == activity.Added || change.Action == activity.Removed) {
+	for _, field := range change.Fields {
+		value := field.Now
+		if change.Action == activity.Removed {
+			value = field.Before
+		}
+		if value == change.Name {
+			continue
+		}
+		if _, answer := value.(bool); answer {
+			return fieldLine(ctx, field, change.Action, 0)
+		}
 		return valueText(ctx, field.Key, value)
 	}
-	return fieldLine(ctx, field, change.Action, change.FieldCount-1)
+	return ""
 }
 
 func fieldName(ctx context.Context, key activity.FieldKey) string {
