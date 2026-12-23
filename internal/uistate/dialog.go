@@ -26,10 +26,11 @@ type DialogRequest struct {
 	Kind         DialogKind
 	Title        string
 	Message      string
-	Default      string // prompt initial value
-	ConfirmLabel string // optional; defaults to Confirm, or Save for a prompt
-	Destructive  bool   // tint the confirm button as a destructive action
-	Secret       bool   // mask a prompt's entry, for a passcode
+	Lines        []string // a list under the message, such as everything that will change
+	Default      string   // prompt initial value
+	ConfirmLabel string   // optional; defaults to Confirm, or Save for a prompt
+	Destructive  bool     // tint the confirm button as a destructive action
+	Secret       bool     // mask a prompt's entry, for a passcode
 	// Choices are quick-pick values shown under a prompt's entry. Choosing one fills the entry.
 	Choices  []string
 	OnResult func(ok bool, value string)
@@ -75,6 +76,17 @@ func ConfirmModalLabeled(message, confirmLabel string, destructive bool, onResul
 				onResult(ok)
 			}
 		},
+	})
+}
+
+// ConfirmModalList is ConfirmModalLabeled with a list under the message.
+func ConfirmModalList(message string, lines []string, confirmLabel string, onResult func(bool)) {
+	if !dialogReady {
+		return
+	}
+	dialogAtom.Set(&DialogRequest{
+		Kind: DialogConfirm, Message: message, Lines: lines, ConfirmLabel: confirmLabel,
+		OnResult: func(ok bool, _ string) { onResult(ok) },
 	})
 }
 

@@ -5,6 +5,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"strconv"
 	"strings"
@@ -34,6 +35,7 @@ type settingsLeftProps struct {
 	DefaultAccountName  string
 	OnManageMembers     func()
 	OnBase              uic.Handler // UseEvent(func(e uic.Event){…})
+	PickedBase          string      // a main currency that is picked and not confirmed yet
 	Base                string
 	OnMethod            uic.Handler // UseEvent(func(e uic.Event){…})
 	OnMethodSelect      func(string)
@@ -185,7 +187,7 @@ func settingsHouseholdPane(p settingsLeftProps) uic.Node {
 					Attr("aria-label", uistate.T("settings.baseCurrency")),
 					Title(uistate.T("settings.baseCurrency")),
 					OnChange(p.OnBase),
-					baseCurrencyOptions(summary.BaseCode),
+					baseCurrencyOptions(cmp.Or(p.PickedBase, summary.BaseCode)),
 				),
 			}),
 			ui.SettingRow(ui.SettingRowProps{

@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/artifactstore"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
+	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/kernelcopy"
@@ -81,7 +82,10 @@ func Kernel() (*apphost.Host, error) {
 		Save:       onDisk(app),
 		Server:     adminclient.New(http.DefaultClient, func() (string, string) { return ServerCredential() }),
 		Asker:      &asker{app: app},
-		Observers:  []kernel.Observer{redraw{}},
+		// Only the currencies and the calendar are used here: the old screens do the rest themselves, and
+		// the assistant reaches the AI service through Asker.
+		Settings:  device.New(app, device.Options{}),
+		Observers: []kernel.Observer{redraw{}},
 	})
 	if err != nil {
 		return nil, err

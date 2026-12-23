@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -105,19 +106,14 @@ func SetupWizard() ui.Node {
 
 	// confirmCurrency saves currency + week-start and advances to step 1.
 	confirmCurrency := ui.UseEvent(Prevent(func() {
-		pr := uistate.CurrentPrefs()
-		pr.WeekStart = prefs.WeekStart(weekS.Get())
-		if err := uistate.SetPrefs(pr); err != nil {
-			uistate.PostNotice(uistate.T("settings.budgetPeriodRekeyFailed"), true)
+		host, err := uistate.Kernel()
+		if err == nil {
+			_, err = host.Setup.SetCurrency(context.Background(), curS.Get(), prefs.WeekStart(weekS.Get()))
+		}
+		if err != nil {
+			uistate.PostNotice(uistate.KernelProblem(err), true)
 			return
 		}
-		s2 := app.Settings()
-		s2.BaseCurrency = curS.Get()
-		if err := app.PutSettings(s2); err != nil {
-			uistate.PostNotice(uistate.T("settings.budgetPeriodRekeyFailed"), true)
-			return
-		}
-		uistate.SettingKVSet(setupKVCurrencyConfirmed, "1")
 		app.RequestDurable(func(result appstate.DurableResult) {
 			if result.Err != nil {
 				uistate.PostNotice(uistate.T("settings.budgetPeriodRekeyFailed"), true)

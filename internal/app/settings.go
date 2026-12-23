@@ -5,6 +5,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -1212,14 +1213,22 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 	onMethod := uic.UseEvent(func(e uic.Event) {
 		setMethod(e.GetValue())
 	})
+	// The list shows the currency a person picked until they have decided, and then the one that is saved.
+	pickedBase := uic.UseState("")
 	onBase := uic.UseEvent(func(e uic.Event) {
-		if a := appstate.Default; a != nil {
-			s := a.Settings()
-			s.BaseCurrency = e.GetValue()
-			_ = a.PutSettings(s)
-			bump()                                                     // re-window every currency-aware figure to the new base
-			uistate.PostNotice(uistate.T("settings.baseSaved"), false) // QA L2
+		a := appstate.Default
+		if a == nil {
+			return
 		}
+		from, code := cmp.Or(a.Settings().BaseCurrency, "USD"), e.GetValue()
+		if code == from {
+			return
+		}
+		pickedBase.Set(code)
+		changeBaseCurrency(from, code, func() {
+			pickedBase.Set("")
+			bump()
+		})
 	})
 	// setRate saves one currency's rate against the base, or removes it when the rate is zero.
 	setRate := func(code string, rate money.Rate) {
@@ -1369,6 +1378,7 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 		DefaultAccountName:  defaultAcctName,
 		OnManageMembers:     goManageMembers,
 		OnBase:              onBase,
+		PickedBase:          pickedBase.Get(),
 		Base:                base,
 		OnMethod:            onMethod,
 		OnMethodSelect:      setMethod,
