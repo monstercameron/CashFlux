@@ -1,0 +1,35 @@
+name: Tests of lockchange (AI key & parked workspaces)
+
+on:
+  push:
+    branches: [port/kernel-a]
+
+jobs:
+  native-race:
+    name: native saved/keep/lock/settings/i18n (-race + gate)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: gofmt -l internal/saved internal/keep internal/lock internal/kernel/settings internal/i18n/en_lockkernel.go | tee /dev/stderr | (! grep .)
+      - run: go vet ./internal/saved ./internal/keep ./internal/lock ./internal/kernel/settings ./internal/i18n
+      - run: go test -race -cover ./internal/saved ./internal/lock ./internal/kernel/settings ./internal/i18n
+      - run: go test -race -v -run "TestChangeLock|TestANewPasscode|TestAChangeThatWasStopped|TestTheSameWindowFinishesTheChange|TestAPasscodeBeforeTheFirstHousehold" ./internal/keep
+      - run: go run ./tools/kernelgate -quick -area settings
+
+  browser-vet:
+    name: compiles for the browser
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - env:
+          GOOS: js
+          GOARCH: wasm
+        run: go vet ./internal/saved ./internal/keep/... ./internal/lock/... ./internal/kernel/settings ./internal/i18n ./cmd/cashflux-web
