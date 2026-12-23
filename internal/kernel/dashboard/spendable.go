@@ -111,7 +111,7 @@ func (f *facts) spendable() (Spendable, error) {
 	}
 	out := Spendable{
 		State: Unknown, Until: spend.Until, Cash: spend.Cash, Late: spend.Late, LateCount: len(spend.Owed.Late), Bills: spend.Bills, BillCount: len(spend.Owed.Open),
-		Aside: spend.Aside, Goals: spend.Goals, Planned: spend.Planned, Left: spend.Left, Loose: spend.Loose, Lacking: money.Zero(f.rates.Base),
+		Aside: spend.Aside, Goals: spend.Goals, GoalsFlat: spend.GoalsFlat, Planned: spend.Planned, Left: spend.Left, Loose: spend.Loose, Lacking: money.Zero(f.rates.Base),
 		Keep: spend.Keep, KeepLacking: spend.KeepLacking,
 	}
 	if len(spend.Accounts) == 0 {

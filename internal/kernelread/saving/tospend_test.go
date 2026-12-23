@@ -63,6 +63,33 @@ func TestToSpendNamesEveryPart(t *testing.T) {
 	}
 }
 
+// A goal that counts on growth asks for less, and what it would ask for without it is named (#712).
+func TestToSpendNamesWhatGoalsAskForWithoutGrowth(t *testing.T) {
+	f := household(t)
+	if s := toSpend(t, read(t, f), saving.View{}); s.GoalsFlat != nil {
+		t.Errorf("nothing grows, and it names %v", s.GoalsFlat)
+	}
+	// $7,500 of $80,000 in 35 months at 5% a year: docs/adr/0002-money.md. The trip asks for $100 beside it.
+	house := goal("house", usd(750000))
+	house.TargetAmount, house.TargetDate, house.ExpectedReturnBips = usd(8000000), day(3, 1).AddDate(2, 11, 0), 500
+	kerneltest.Seed(t, f, kernel.Goals, house)
+	s := toSpend(t, read(t, f), saving.View{})
+	if s.Goals.Amount != usd(190184+10000) || s.GoalsFlat == nil || *s.GoalsFlat != usd(207143+10000) {
+		t.Errorf("the goals ask for %v, and without growth for %v", s.Goals.Amount, s.GoalsFlat)
+	}
+	// Who does not see that goal does not read of growth.
+	s = toSpend(t, read(t, f), saving.View{Goal: func(g domain.Goal) bool { return g.ID != "house" }})
+	if s.Goals.Amount != usd(10000) || s.GoalsFlat != nil {
+		t.Errorf("without the house it is %v and %v", s.Goals.Amount, s.GoalsFlat)
+	}
+	// An amount a month that somebody chose is what it is, with growth and without.
+	house.MonthlyContribution = usd(100000)
+	kerneltest.Seed(t, f, kernel.Goals, house)
+	if s = toSpend(t, read(t, f), saving.View{}); s.Goals.Amount != usd(110000) || s.GoalsFlat != nil {
+		t.Errorf("with an amount of its own it is %v and %v", s.Goals.Amount, s.GoalsFlat)
+	}
+}
+
 // The amount to keep stays once every other part has its own. It never makes the answer negative, and
 // what is missing of it is named.
 func TestToSpendLeavesTheAmountToKeep(t *testing.T) {

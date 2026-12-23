@@ -80,4 +80,8 @@ func TestAllPagesAskTheSameForTheGoals(t *testing.T) {
 	if home.Spendable.Goals.Amount.Amount != sum {
 		t.Errorf("Home takes off %v for goals, and they ask for %d", home.Spendable.Goals, sum)
 	}
+	// The house would ask for 2,071.43 without growth, the others for the same.
+	if flat := home.Spendable.GoalsFlat; flat == nil || flat.Amount != sum-190184+207143 {
+		t.Errorf("Home says %v without growth", flat)
+	}
 }

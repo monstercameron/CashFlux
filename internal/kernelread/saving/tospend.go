@@ -27,6 +27,9 @@ type ToSpend struct {
 	// Goals is what the goals in view still ask for this month. Setting it aside moves it from one to
 	// the other.
 	Aside, Goals kernel.Total
+	// GoalsFlat is what Goals would be if no money grew. Nil when no goal in view asks for less because
+	// it counts on growth. Growth is an estimate, so whoever shows the one names the other.
+	GoalsFlat *money.Money
 	// Planned was shared out on Allocate and still has to be transferred out of the cash.
 	Planned kernel.Total
 	// Keep is what stays because the household wants to have an amount at all times: that amount, and at
@@ -99,11 +102,32 @@ func (b Book) ToSpend(view View) (ToSpend, error) {
 			return out, err
 		}
 	}
+	if out.GoalsFlat, err = b.flat(h, out.Goals.Amount); err != nil {
+		return out, err
+	}
 	keep := b.Keep
 	if view.Member {
 		keep.Amount = 0
 	}
 	return out, out.judge(keep)
+}
+
+// flat is what the goals would ask for if none of them counted on growth, or nil when that is no more
+// than they ask for.
+func (b Book) flat(h safespend.Household, asked money.Money) (*money.Money, error) {
+	h.Goals = slices.Clone(h.Goals)
+	for i := range h.Goals {
+		h.Goals[i].ExpectedReturnBips = 0
+	}
+	part, err := h.Asked()
+	if err != nil {
+		return nil, err
+	}
+	total, err := b.sum(part)
+	if err != nil || total.Amount.Amount <= asked.Amount {
+		return nil, err
+	}
+	return &total.Amount, nil
 }
 
 // judge works out what is left.

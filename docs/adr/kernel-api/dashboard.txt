@@ -551,6 +551,9 @@ Asidekernel.Total
 // Goals is what goals with a target day still ask for this month. Setting it aside moves it to
 // Aside and leaves Left as it is. A shared goal counts in full.
 Goalskernel.Total
+// GoalsFlat is what Goals would be if no money grew. Nil when no goal asks for less because it counts
+// on growth. Growth is an estimate, so a page that explains Goals names this too.
+GoalsFlat*money.Money
 // Planned was shared out on Allocate and still has to be transferred out of Cash.
 Plannedkernel.Total
 // Keep is what stays because the household wants to have an amount at all times, and at most what the
