@@ -412,6 +412,7 @@ var english = Catalog{
 	"backup.everythingErr":  "Couldn't build the backup file.",
 	"cmd.restoreBackup":     "Restore from a backup file…",
 	"backup.restoreConfirm": "Restore from this backup? It replaces all current data on this device.",
+	"backup.restoreConnect": "A backup does not hold the connection to a server. If you use one, connect this device again in Settings afterwards.",
 	"backup.restoreErr":     "That file isn't a valid CashFlux backup.",
 
 	// Passcode lock (B17)

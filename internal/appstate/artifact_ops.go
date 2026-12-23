@@ -200,7 +200,7 @@ func (a *App) ExportJSONWithBlobs() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	ds.Settings.OpenAIKey = ""
+	leaveOut(&ds)
 	if err := a.rehydrateArtifactBytes(ds.Artifacts); err != nil {
 		return nil, err
 	}
@@ -213,7 +213,7 @@ func (a *App) ExportJSONRedactedWithBlobs() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	ds.Settings.OpenAIKey = ""
+	leaveOut(&ds)
 	if err := a.rehydrateArtifactBytes(ds.Artifacts); err != nil {
 		return nil, err
 	}
@@ -235,9 +235,7 @@ func (a *App) CompleteArtifactSnapshot(data []byte) ([]byte, error) {
 func (a *App) CompleteArtifactSnapshotWithResolver(data []byte, resolve func(domain.Artifact) ([]byte, error)) ([]byte, error) {
 	var probe struct {
 		Artifacts []domain.Artifact `json:"artifacts"`
-		Settings  struct {
-			OpenAIKey string `json:"openAiKey"`
-		} `json:"settings"`
+		ownParts
 	}
 	if err := json.Unmarshal(data, &probe); err != nil {
 		return nil, fmt.Errorf("appstate: inspect committed artifacts: %w", err)
@@ -249,14 +247,14 @@ func (a *App) CompleteArtifactSnapshotWithResolver(data []byte, resolve func(dom
 			break
 		}
 	}
-	if !needBlobs && probe.Settings.OpenAIKey == "" {
+	if !needBlobs && !probe.any() {
 		return data, nil
 	}
 	ds, err := store.Import(data)
 	if err != nil {
 		return nil, fmt.Errorf("appstate: import committed artifact snapshot: %w", err)
 	}
-	ds.Settings.OpenAIKey = ""
+	leaveOut(&ds)
 	if err := a.rehydrateArtifactBytesWithResolver(ds.Artifacts, resolve); err != nil {
 		return nil, err
 	}
@@ -266,15 +264,32 @@ func (a *App) CompleteArtifactSnapshotWithResolver(data []byte, resolve func(dom
 // ImportJSONWithBlobs replaces all data with the given dataset JSON. When a
 // blob store is wired in, artifact image bytes embedded in the import are moved
 // to IndexedDB and cleared from the in-memory record, so the next autosave does
-// not write them back into localStorage.
+// not write them back into localStorage. The key of the AI service and the connection to a server stay
+// as they are on this device, whatever the import has.
 func (a *App) ImportJSONWithBlobs(data []byte) error {
 	ds, err := store.Import(data)
 	if err != nil {
 		return err
 	}
-	// Credentials are device-scoped. Always overwrite the dataset value, even
-	// when the device has no key, so imports cannot plant one.
+	if err := a.keepOwn(&ds); err != nil {
+		return err
+	}
+	return a.takePlace(ds)
+}
+
+// OpenJSON replaces all data with a household that this device has saved itself, such as another
+// workspace, with the connection to a server that was saved with it. A file, or what came from another
+// device, is for ImportJSONWithBlobs.
+func (a *App) OpenJSON(data []byte) error {
+	ds, err := store.Import(data)
+	if err != nil {
+		return err
+	}
 	ds.Settings.OpenAIKey = a.Settings().OpenAIKey
+	return a.takePlace(ds)
+}
+
+func (a *App) takePlace(ds store.Dataset) error {
 	// Move image bytes to the blob store before loading, so SQLite stores only
 	// the lightweight record.
 	a.stashArtifactBytes(ds.Artifacts)
@@ -337,7 +352,7 @@ func (a *App) ExportSQLiteWithResolver(resolve func(domain.Artifact) ([]byte, er
 	if err != nil {
 		return nil, err
 	}
-	ds.Settings.OpenAIKey = ""
+	leaveOut(&ds)
 	if err := a.rehydrateArtifactBytesWithResolver(ds.Artifacts, resolve); err != nil {
 		return nil, err
 	}
@@ -416,7 +431,7 @@ func (a *App) ExportSQLiteRecovery() ([]byte, []RecoveryMissingFile, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	ds.Settings.OpenAIKey = ""
+	leaveOut(&ds)
 	var missing []RecoveryMissingFile
 	for i := range ds.Artifacts {
 		if err := a.rehydrateArtifactBytes(ds.Artifacts[i : i+1]); err != nil {
@@ -463,9 +478,9 @@ func (a *App) ImportSQLite(data []byte) error {
 	if err != nil {
 		return err
 	}
-	// SQLite backups can carry legacy dataset-scoped credentials too. Keep the
-	// current device credential and discard the imported value unconditionally.
-	ds.Settings.OpenAIKey = a.Settings().OpenAIKey
+	if err := a.keepOwn(&ds); err != nil {
+		return err
+	}
 	a.stashArtifactBytes(ds.Artifacts)
 	if err := a.store.Load(ds); err != nil {
 		return err

@@ -241,7 +241,7 @@ func (d *Device) enter(ds store.Dataset, values map[string]string) error {
 	if err := d.save(values); err != nil {
 		return err
 	}
-	if err := d.app.ImportJSONWithBlobs(raw); err != nil {
+	if err := d.app.OpenJSON(raw); err != nil {
 		if back := d.options.Drawer.Set(before); back != nil {
 			return fmt.Errorf("open the household: %w (and what was saved is not back: %w)", err, back)
 		}

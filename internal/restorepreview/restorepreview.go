@@ -17,6 +17,8 @@ package restorepreview
 
 import (
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/store"
 )
 
 // Counts is how much of each thing a dataset holds.
@@ -48,6 +50,22 @@ type Side struct {
 	// "how old is this backup" — a file's own timestamp says when it was WRITTEN,
 	// which is not the same thing and is trivially wrong after a file is copied.
 	Newest time.Time
+}
+
+// SideOf counts a household.
+func SideOf(ds store.Dataset) Side {
+	side := Side{Counts: Counts{
+		Accounts: len(ds.Accounts), Transactions: len(ds.Transactions),
+		Budgets: len(ds.Budgets), Goals: len(ds.Goals),
+		Categories: len(ds.Categories), Tasks: len(ds.Tasks),
+		Holdings: len(ds.Holdings), Rules: len(ds.Rules),
+	}}
+	for _, t := range ds.Transactions {
+		if t.Date.After(side.Newest) {
+			side.Newest = t.Date
+		}
+	}
+	return side
 }
 
 // Line is one entity's before-and-after.

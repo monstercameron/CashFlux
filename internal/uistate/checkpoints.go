@@ -64,7 +64,7 @@ func SaveCheckpoint(label string) string {
 	if app == nil {
 		return ""
 	}
-	data, err := app.ExportJSONRedacted()
+	data, err := app.ExportJSON()
 	if err != nil {
 		app.Log().Error("checkpoint: export failed", "err", err)
 		return ""
@@ -93,7 +93,7 @@ func SaveCheckpointThen(label string, done func(checkpointID string, err error))
 		finish("", errors.New("checkpoint: no household is open"))
 		return
 	}
-	data, err := app.ExportJSONRedacted()
+	data, err := app.ExportJSON()
 	if err != nil {
 		finish("", err)
 		return
@@ -169,7 +169,7 @@ func RestoreCheckpoint(cpID string) bool {
 	if !ok || blob == "" {
 		return false
 	}
-	if err := app.ImportJSON([]byte(blob)); err != nil {
+	if err := app.ImportJSONWithBlobs([]byte(blob)); err != nil {
 		app.Log().Error("checkpoint: restore failed", "err", err)
 		return false
 	}

@@ -9,10 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/backup"
+	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/restorepreview"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -27,6 +27,17 @@ const (
 	bannerKey = "cashflux:banner"
 	prefsKey  = "cashflux:prefs"
 )
+
+// stripConnectionPrefs returns a copy of the values of a workspace without what belongs to this device.
+// The preferences are one of perWorkspaceKeys, so they are in every workspace that is put aside and in
+// every exported one.
+func stripConnectionPrefs(bundle map[string]string) map[string]string {
+	return appstate.ValuesForFile(bundle, datasetStoreKey)
+}
+
+// stripDatasetDeviceSecrets is the last step before a whole household is sent. Older ones may still
+// carry values of this device. It reports whether there was something.
+func stripDatasetDeviceSecrets(ds *store.Dataset) bool { return appstate.LeaveOut(ds) }
 
 // gatherBackupDatasets returns every workspace's dataset JSON. The active
 // workspace's dataset is taken live (activeDS) so the backup is current even if the
@@ -139,7 +150,8 @@ func restoreFromBackup() {
 	restoreFromBackupEncrypted()
 }
 
-// applyBackup saves everything in a backup at once and reloads the page with it.
+// applyBackup saves everything in a backup at once and reloads the page with it. The connection to a
+// server stays as it is on this device, in each workspace for itself: a backup has none.
 func applyBackup(env backup.Envelope) {
 	if datasetQuarantined {
 		paletteNotify("This data is quarantined. Download or recover it before restoring a backup.", true)
@@ -147,33 +159,65 @@ func applyBackup(env backup.Envelope) {
 	}
 	values := map[string]string{
 		themeKey: env.Appearance.Theme, fontsKey: env.Appearance.Fonts,
-		bannerKey: env.Appearance.Banner, prefsKey: stripConnectionPrefsJSON(env.Appearance.Prefs),
+		bannerKey: env.Appearance.Banner, prefsKey: prefs.WithConnectionOf(env.Appearance.Prefs, lsGet(prefsKey)),
 	}
 	r := env.Registry()
+	datasets, err := connectedDatasets(env, r)
+	if err != nil {
+		paletteNotify(uistate.T("backup.restoreErr"), true)
+		return
+	}
 	if len(r.Workspaces) > 0 {
 		values[workspacesKey] = env.WorkspaceRegistry
 	} else {
 		// The backup of a device without a list of workspaces takes the place of the open one.
-		values[datasetStoreKey] = env.Datasets[0]
+		values[datasetStoreKey] = datasets[0]
 	}
 	for i, w := range r.Workspaces {
-		if i >= len(env.Datasets) {
+		if i >= len(datasets) {
 			break
 		}
 		if w.ID == r.ActiveID {
-			values[datasetStoreKey] = env.Datasets[i]
+			values[datasetStoreKey] = datasets[i]
 			continue
 		}
-		b, _ := json.Marshal(map[string]string{datasetStoreKey: env.Datasets[i]})
+		b, _ := json.Marshal(map[string]string{datasetStoreKey: datasets[i]})
 		values[wsBlobKey(w.ID)] = string(b)
 	}
 	replaceHousehold(uistate.T("replace.beforeRestore"), func(bool) { commitThenReload(values) })
 }
 
+// connectedDatasets returns the datasets of a backup, each with the connection that the workspace of the
+// same id has on this device. One that is new here has none.
+func connectedDatasets(env backup.Envelope, r workspace.Registry) ([]string, error) {
+	// A household that cannot be read any more is a reason to restore one, so it is not in the way.
+	var open []byte
+	if app := appstate.Default; app != nil {
+		open, _ = app.ExportJSONRedacted()
+	}
+	openID := loadRegistry().ActiveID
+	out := make([]string, 0, len(env.Datasets))
+	for i, saved := range env.Datasets {
+		var here []byte
+		switch {
+		case i >= len(r.Workspaces) || r.Workspaces[i].ID == openID:
+			here = open
+		default:
+			here = []byte(loadBlob(r.Workspaces[i].ID)[datasetStoreKey])
+		}
+		data, err := appstate.DatasetFromFile([]byte(saved), here)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, string(data))
+	}
+	return out, nil
+}
+
 // strippedPrefsForBackup reads this device's prefs with the connection fields
 // removed, ready to travel in a backup file.
 func strippedPrefsForBackup() string {
-	return stripConnectionPrefsJSON(lsGet(prefsKey))
+	return stripConnectionPrefs(map[string]string{prefsKey: lsGet(prefsKey)})[prefsKey]
 }
 
 // restoreConfirmMessage builds the confirmation, with a before-and-after when
@@ -184,6 +228,9 @@ func strippedPrefsForBackup() string {
 // message somebody decides on, and a wrong count here is a wrong decision.
 func restoreConfirmMessage(env backup.Envelope) string {
 	base := uistate.T("backup.restoreConfirm")
+	if uistate.LoadPrefs().ServerURL == "" {
+		base += " " + uistate.T("backup.restoreConnect")
+	}
 	if len(loadRegistry().Workspaces) > 1 && len(env.Registry().Workspaces) > 0 {
 		base += " " + uistate.T("replace.others")
 	}
@@ -222,22 +269,8 @@ func currentSide() (restorepreview.Side, bool) {
 	if app == nil {
 		return restorepreview.Side{}, false
 	}
-	txns := app.Transactions()
-	var newest time.Time
-	for _, t := range txns {
-		if t.Date.After(newest) {
-			newest = t.Date
-		}
-	}
-	return restorepreview.Side{
-		Counts: restorepreview.Counts{
-			Accounts: len(app.Accounts()), Transactions: len(txns),
-			Budgets: len(app.Budgets()), Goals: len(app.Goals()),
-			Categories: len(app.Categories()), Tasks: len(app.Tasks()),
-			Holdings: len(app.Holdings()), Rules: len(app.Rules()),
-		},
-		Newest: newest,
-	}, true
+	ds, err := app.Store().Snapshot()
+	return restorepreview.SideOf(ds), err == nil
 }
 
 // envelopeSide counts the dataset in a backup that belongs to the open workspace.
@@ -253,21 +286,7 @@ func envelopeSide(env backup.Envelope) (restorepreview.Side, bool) {
 	if err := json.Unmarshal([]byte(env.Household(loadRegistry().ActiveID)), &ds); err != nil {
 		return restorepreview.Side{}, false
 	}
-	var newest time.Time
-	for _, t := range ds.Transactions {
-		if t.Date.After(newest) {
-			newest = t.Date
-		}
-	}
-	return restorepreview.Side{
-		Counts: restorepreview.Counts{
-			Accounts: len(ds.Accounts), Transactions: len(ds.Transactions),
-			Budgets: len(ds.Budgets), Goals: len(ds.Goals),
-			Categories: len(ds.Categories), Tasks: len(ds.Tasks),
-			Holdings: len(ds.Holdings), Rules: len(ds.Rules),
-		},
-		Newest: newest,
-	}, true
+	return restorepreview.SideOf(ds), true
 }
 
 // checkHouseholdFile says what is wrong with the file of a household, before a person is asked whether

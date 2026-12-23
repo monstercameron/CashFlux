@@ -199,3 +199,48 @@ func TestAReplacementIsSavedBeforeTheReload(t *testing.T) {
 		})
 	}
 }
+
+// A backup leads to no server. Each workspace keeps the connection that it has here, and one that is new
+// here has none.
+func TestARestoreKeepsTheConnections(t *testing.T) {
+	isolateDurableGlobals(t)
+	solp22Journal(t)
+	withOtherWorkspace(t)
+	connected := func(code string) string {
+		ds := store.EmptyDataset()
+		ds.SettingsKV = map[string]string{prefsKey: `{"serverUrl":"https://money.example.test","serverToken":"` + code + `"}`}
+		data, err := store.Export(ds)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	bundle, _ := json.Marshal(map[string]string{datasetStoreKey: connected("code-of-other")})
+	solp22Batch(t, map[string]string{wsBlobKey("other"): string(bundle)}, nil)
+	if err := appstate.Default.SetSettingKV(prefsKey, `{"serverUrl":"https://money.example.test","serverToken":"code-of-open"}`); err != nil {
+		t.Fatal(err)
+	}
+	registry, _ := json.Marshal(loadRegistry().Add("new", "New"))
+	reloads := onReload(t)
+	copies(t, nil)
+	applyBackup(backup.Envelope{
+		Datasets: []string{connected("code-in-file"), connected("code-in-file"), connected("code-in-file")}, WorkspaceRegistry: string(registry),
+	})
+	select {
+	case <-reloads:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the page was not reloaded")
+	}
+	browserstore.Barrier()
+	open, _, err := materializeLocalDataset()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct{ saved, code string }{
+		"open": {string(open), "code-of-open"}, "other": {loadBlob("other")[datasetStoreKey], "code-of-other"}, "new": {loadBlob("new")[datasetStoreKey], ""},
+	} {
+		if c.saved == "" || strings.Contains(c.saved, "code-in-file") || !strings.Contains(c.saved, c.code) || c.code == "" && strings.Contains(c.saved, "serverToken") {
+			t.Errorf("%s: %s", name, c.saved)
+		}
+	}
+}

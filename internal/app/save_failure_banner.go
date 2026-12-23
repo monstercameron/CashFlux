@@ -54,7 +54,7 @@ func preserveStaleDatasetEdits(app *appstate.App, workspace string, owners ...st
 	if staleDatasetNoticeLive {
 		staleDatasetNotice.Set(staleDatasetNoticeRev)
 	}
-	data, err := app.ExportJSONRedacted()
+	data, err := app.ExportJSON()
 	if err != nil {
 		app.Log().Error("stale tab edits could not be prepared for recovery", "err", err)
 		return
@@ -156,6 +156,9 @@ func downloadStaleRecoveryAsync() {
 	raw, exists, err := browserstore.GetSecure(staleDatasetRecoveryKey)
 	if err != nil || !exists || raw == "" {
 		return
+	}
+	if clean := stripConnectionPrefs(map[string]string{datasetStoreKey: raw})[datasetStoreKey]; clean != "" {
+		raw = clean // earlier versions saved the copy as it was
 	}
 	blob := js.Global().Get("Blob").New([]any{raw}, map[string]any{"type": "application/json"})
 	url := js.Global().Get("URL").Call("createObjectURL", blob).String()
