@@ -11,6 +11,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/pages/accounts"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/help"
 	"github.com/monstercameron/CashFlux/internal/webui/shell"
 )
@@ -30,7 +31,7 @@ func TestHelpNamesWhatIsThere(t *testing.T) {
 	for _, text := range design.Copy.Messages {
 		names[text] = true
 	}
-	for _, page := range pages(&apphost.Host{}, false) {
+	for _, page := range pages(&apphost.Host{}, accounts.Device{}, false) {
 		if page.id == "help" {
 			continue
 		}

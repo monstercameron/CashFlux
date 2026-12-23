@@ -20,9 +20,9 @@ import (
 )
 
 // opening says what there is and whether that is still true. Without accounts there is no answer: the
-// empty view speaks for it.
+// empty view speaks for it. A debt to settle can be one that is archived.
 func opening(ctx context.Context, s sheet) *design.Opening {
-	if s.Accounts == 0 {
+	if s.Accounts == 0 && len(s.debts) == 0 {
 		return nil
 	}
 	answer, missing := standing(s)
@@ -33,6 +33,9 @@ func opening(ctx context.Context, s sheet) *design.Opening {
 		answer = append(answer, design.Say("web.accounts.answer.unknown", design.Word("accounts", listed(ctx, s.Opening.Unknown))))
 	}
 	out := &design.Opening{Answer: append(answer, freshness(s.Opening)...)}
+	if need := debtNeed(ctx, s.debts, s.CanEdit); need != nil {
+		out.Attention = append(out.Attention, *need) // first, because the figures of the page depend on it
+	}
 	for _, concern := range s.Concerns {
 		if concern.Kind == accounts.NoRate && !s.CanEdit {
 			continue // the answer has said it, and there is nothing this person can do

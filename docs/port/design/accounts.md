@@ -150,7 +150,7 @@ A row shows its own currency; `Row.InBase` adds the fact "about $1,188". Under "
 
 ## 7. Addresses and keys
 
-`/accounts` with `view=kind|bank|group`, `member`, `q`, `archived=1`, and one drawer at a time: `open=<id>` (with `days`), `open=new|confirm|transfer|spare`, `open=groups` (with `group=<id>`), `open=banks` (with `bank=<id>`), `confirm=<id>`, `match=<id>`, `edit=<id>`, `attach=<id>`. **One address for all old balances is better than many `?confirm=<id>`, so Home should link to `?open=confirm`**; `?confirm=<id>` is for a link about one account. The source of a transfer is `account`, because `from` means a day. Without `view`: the one used last, else own groups, else kind. After `edit` and `attach` the account opens again; other drawers close. **Keys:** `/` searches, `n` updates balances. ↑ ↓ move between names, ← → fold a group, Enter opens, Escape closes and returns focus to what opened the drawer. Step 2: arrows move, Space ticks, Ctrl+A ticks all. Forms start in their first field, a new step at its status sentence.
+`/accounts` with `view=kind|bank|group`, `member`, `q`, `archived=1`, and one drawer at a time: `open=<id>` (with `days`), `open=new|confirm|transfer|spare`, `open=groups` (with `group=<id>`), `open=banks` (with `bank=<id>`), `confirm=<id>`, `match=<id>`, `settle=<id>`, `edit=<id>`, `attach=<id>`. **One address for all old balances is better than many `?confirm=<id>`, so Home should link to `?open=confirm`**; `?confirm=<id>` is for a link about one account. The source of a transfer is `account`, because `from` means a day. Without `view`: the one used last, else own groups, else kind. After `edit` and `attach` the account opens again; other drawers close. **Keys:** `/` searches, `n` updates balances. ↑ ↓ move between names, ← → fold a group, Enter opens, Escape closes and returns focus to what opened the drawer. Step 2: arrows move, Space ticks, Ctrl+A ticks all. Forms start in their first field, a new step at its status sentence.
 
 ## 8. Copy
 
@@ -211,4 +211,10 @@ The answer, what needs a look, the picture, the accounts by kind, bank or group,
 
 **Documents** go to the store for files of the device, not into the record. The page adds the to-dos of documents that run out when it opens, as the page before did, so somebody who never opens it is not reminded.
 
-Not yet: the repair of old card balances (#530).
+**Old debts** (#530), `?settle=<id>`. Earlier versions stored some debts as a positive number. The app corrects them by itself, and only where the entries do not show how they were meant does this page ask.
+- A line under the answer names the debts, "CashFlux cannot tell for sure what you owe on Old Card.", with "Decide" (viewers: "Look"). It comes before the other concerns, because the figures of the page depend on it. Without a question the page says nothing about it.
+- The drawer says why it asks, lists the entries in question without a sign ("Written as money out"), and has a button for each answer the kernel allows, with the balance now and after it. None is chosen beforehand. With one answer it says why there is no other. With none it says what has to be put right first, and leads to the statements or the transactions.
+- "Count them as now" is only true while the debt has not been corrected. For an entry that came later the same answer reads "Count them as before", because it turns the entry around.
+- A dialog names the debt and the new balance once more. There is no Undo: the kernel refuses it. A copy of the household is stored first, and without one nothing changes. The way back is that copy in Settings, which brings the question back too; `TestTheCopyIsTheWayBack` goes there and back.
+- The copy is always one of "Before debts were corrected", also for an entry that came late. The app replaces the copies it makes for late entries by itself, and this one is the only way to change one's mind. It also stays when the change is refused.
+- Afterwards the focus goes to the answer of the page, because the button "Decide" leaves with the question.

@@ -31,6 +31,7 @@ type record struct {
 	banks    accounts.Institutions
 	spare    accounts.Sweeps
 	papers   accounts.Documents
+	question debtQuestion
 	// err says why there is nothing to show.
 	err error
 }
@@ -48,6 +49,8 @@ func (p *page) record(ctx context.Context, want asked) (record, error) {
 		out.match, out.err = p.area.Reconciliation(ctx, at.id, nil)
 	case at.verb == attachVerb:
 		out.papers, out.err = p.area.Documents(ctx, at.id)
+	case at.verb == settleVerb:
+		out.question, out.err = p.question(ctx, at.id)
 	case at.id == transferID:
 		out.transfer, out.err = p.area.TransferForm(ctx, at.from, at.to)
 	case at.id == groupsID && at.sub != "":
@@ -129,6 +132,8 @@ func (p *page) drawer(ctx context.Context) h.Node {
 			switch {
 			case at.updates():
 				return p.update(ctx, at)
+			case errors.Is(loaded.err, kernel.ErrNotFound) && at.verb == settleVerb:
+				return p.settled(ctx)
 			case errors.Is(loaded.err, kernel.ErrNotFound):
 				return design.Gone(ctx, p.close)
 			case loaded.err != nil:
@@ -150,6 +155,8 @@ func (p *page) shown(ctx context.Context, open record) h.Node {
 		return p.matching(ctx, open.match)
 	case at.verb == attachVerb:
 		return p.attaching(ctx, at.id, open.papers.CanEdit)
+	case at.verb == settleVerb:
+		return p.settling(ctx)
 	case at.id == transferID:
 		return p.transferring(ctx, open)
 	case at.id == groupsID && at.sub != "":
@@ -184,6 +191,8 @@ func (p *page) drawerTitle(ctx context.Context, at panel) kit.Text {
 		return kit.Msg("web.accounts.match")
 	case at.verb == attachVerb:
 		return kit.Msg("web.accounts.attach")
+	case at.verb == settleVerb:
+		return kit.Msg("web.accounts.settle")
 	case at.sub != "":
 		word := map[string]string{groupsID: "group", banksID: "bank", spareID: "rule"}[at.id]
 		if at.sub == design.OpenNew {

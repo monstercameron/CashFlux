@@ -182,6 +182,8 @@ func run() error {
 			Unsynced: func() (bool, time.Duration) { return syncer.Unsynced() },
 			Raised:   notifyOutside(&here, &passcode, web.Translate),
 		})
+		// The page asks about old debts with the same knowledge that the routines correct them with.
+		web.Unsynced = func() bool { waits, _ := syncer.Unsynced(); return waits }
 		observers, devices.Drawer = append(observers, keeper, own, syncer), place
 		devices.Sync = syncer
 		devices.KeepUnsent = syncer.KeepUnsent
@@ -196,6 +198,7 @@ func run() error {
 	devices.Observers = observers
 	here = device.New(state, devices)
 	service.Follow(here) // before anything else is made, so that nothing can ask while no answer says "off"
+	web.Copies = here
 	hosted := apphost.Options{
 		Observers:  observers,
 		Files:      files,

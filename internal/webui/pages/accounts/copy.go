@@ -9,7 +9,7 @@ import (
 )
 
 // Copy is the wording of the page.
-var Copy = merged(pageCopy, answerCopy, heldCopy, listCopy, accountCopy, updateCopy, matchCopy, transferCopy, formCopy, smallCopy)
+var Copy = merged(pageCopy, answerCopy, heldCopy, listCopy, accountCopy, updateCopy, matchCopy, transferCopy, formCopy, smallCopy, settleCopy)
 
 func merged(parts ...i18n.Catalog) i18n.Catalog {
 	out := i18n.Catalog{Messages: map[string]string{}, Plurals: map[string]i18n.PluralForms{}}

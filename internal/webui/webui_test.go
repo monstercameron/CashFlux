@@ -21,6 +21,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/pages/accounts"
 	"github.com/monstercameron/CashFlux/internal/webui/shell"
 )
 
@@ -41,7 +42,7 @@ func sample(t *testing.T, o Options) *app.App {
 
 func TestEveryAddressRenders(t *testing.T) {
 	a := sample(t, Options{})
-	for _, p := range pages(&apphost.Host{}, false) {
+	for _, p := range pages(&apphost.Host{}, accounts.Device{}, false) {
 		res := testkit.RenderSSR(t, a, p.path)
 		if res.Status != 200 || strings.Count(res.HTML, "<h1") != 1 || strings.Contains(res.HTML, "web.nav.") {
 			t.Errorf("%s: status %d, %d h1, missing copy: %v", p.path, res.Status, strings.Count(res.HTML, "<h1"), strings.Contains(res.HTML, "web."))
@@ -67,7 +68,7 @@ func TestEveryAddressRenders(t *testing.T) {
 // Somebody who reads "Files" in the menu types /files.
 func TestNamesInTheMenuAreAddresses(t *testing.T) {
 	words := strings.NewReplacer(" & ", "-", " ", "-")
-	for _, p := range pages(&apphost.Host{}, false) {
+	for _, p := range pages(&apphost.Host{}, accounts.Device{}, false) {
 		if strings.Contains(p.path, "{") {
 			continue // a page that people made has the address they gave it
 		}

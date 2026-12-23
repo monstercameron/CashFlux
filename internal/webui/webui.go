@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelcopy"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 	"github.com/monstercameron/CashFlux/internal/webui/gate"
+	"github.com/monstercameron/CashFlux/internal/webui/pages/accounts"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/specimen"
 	"github.com/monstercameron/CashFlux/internal/webui/saving"
 	"github.com/monstercameron/CashFlux/internal/webui/shell"
@@ -35,11 +36,15 @@ type Options struct {
 	Saving *saving.Options
 	// Gate asks for the passcode in place of every page. Nil means that there is no lock.
 	Gate *gate.Options
+	// Copies keeps the household before an old debt is settled. Without it none can be.
+	Copies accounts.Copies
+	// Unsynced says whether other devices can have sent something that is not here yet. Nil means no sync.
+	Unsynced func() bool
 }
 
 // New returns the app on a host. commits must be one of the host's observers.
 func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
-	pages := pages(host, o.Specimen)
+	pages := pages(host, accounts.Device{Copies: o.Copies, Unsynced: o.Unsynced}, o.Specimen)
 	if o.Specimen {
 		pages = append(pages, page{id: "specimen", path: "/specimen", page: specimen.Page, copy: specimen.Copy})
 	}

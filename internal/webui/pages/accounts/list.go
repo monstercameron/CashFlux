@@ -41,7 +41,7 @@ func (s sheet) found() found {
 
 // evidence is the picture, the tools, the accounts below them, and at the end those that were put away.
 func (p *page) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
-	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+	return widgets.Stack(ctx, widgets.StackOpts{Common: kit.Common{Attrs: []h.Item{h.Ref(p.around)}}, Items: []func(context.Context) h.Node{
 		func(context.Context) h.Node { return p.held(s) },
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return s(t).Accounts > 0 && (s(t).CanSearch || !p.phone(t)) }, func(ctx context.Context) h.Node { return p.tools(ctx, s) })

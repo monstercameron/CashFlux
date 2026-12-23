@@ -55,11 +55,11 @@ type page struct {
 
 // pages lists every address. With examples, a page whose area is not in the kernel yet is shown on
 // made-up records and says so.
-func pages(host *apphost.Host, examples bool) []page {
+func pages(host *apphost.Host, device accounts.Device, examples bool) []page {
 	return []page{
 		{id: "dashboard", path: "/", page: dashboard.New(host.Dashboard, dashboard.Commands{Tasks: host.Tasks, Views: host.Transactions, CustomTile: homeTile(host), Start: newStart(host)}), copy: dashboard.Copy},
 		{id: "transactions", path: "/transactions", page: on(host.Transactions, transactions.Example, transactionsPage(host), examples), copy: transactions.Copy},
-		{id: "accounts", path: "/accounts", page: accounts.Page(host.Accounts), copy: accounts.Copy},
+		{id: "accounts", path: "/accounts", page: accounts.New(host.Accounts, device), copy: accounts.Copy},
 		{id: "recurring", path: "/recurring", page: recurring.Page(host.Recurring), copy: recurring.Copy},
 		{id: "todo", path: "/todo", page: todo.Page(host.Tasks), copy: todo.Copy},
 		{id: "budgets", path: "/budgets", page: budgets.Page(host.Budgets), copy: budgets.Copy},
