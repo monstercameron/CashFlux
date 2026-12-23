@@ -60,6 +60,8 @@ func (p pass) send(q query, onSuccess func([]byte), onError func(Failure)) (canc
 			case over:
 			case late:
 				retryOrFail(0, Failure{Message: "The AI request took too long. Please try again."})
+			case !reached && status > 0: // it had begun to answer
+				retryOrFail(0, Failure{Message: "The connection to " + ServiceName(p.address) + " dropped part-way through the answer. Try asking again."})
 			case !reached:
 				retryOrFail(0, unreachable(p.address))
 			case status >= 400:
@@ -109,7 +111,7 @@ func fetch(address string, options map[string]any, within time.Duration, late fu
 	})
 	onFail = js.FuncOf(func(js.Value, []js.Value) any {
 		settled()
-		done(0, nil, false)
+		done(status, nil, false)
 		return nil
 	})
 	js.Global().Call("fetch", address, options).Call("then", onHead).Call("then", onText).Call("catch", onFail)

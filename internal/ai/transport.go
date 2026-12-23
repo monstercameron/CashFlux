@@ -85,7 +85,7 @@ func AskStructured(agreed aiprovider.Service, apiKey, model string, messages []M
 		onError(unread(err))
 		return noopCancel
 	}
-	return postCompletions(agreed, apiKey, body, parseContent(onResult, onError), onError)
+	return post(agreed, completion(apiKey, body, opts.Within), parseContent(onResult, onError), onError)
 }
 
 // parseContent adapts a content+usage onResult to the raw-bytes onSuccess that
@@ -184,7 +184,7 @@ func AskAboutPicture(agreed aiprovider.Service, apiKey, model, systemPrompt, use
 		onError(unread(err))
 		return noopCancel
 	}
-	return postCompletions(agreed, apiKey, body, parseContent(onResult, onError), onError)
+	return post(agreed, completion(apiKey, body, opts.Within), parseContent(onResult, onError), onError)
 }
 
 // SendStructuredFileChat is SendStructuredVisionChat but attaches a document (PDF)
@@ -207,7 +207,7 @@ func AskAboutFile(agreed aiprovider.Service, apiKey, model, systemPrompt, userTe
 		onError(unread(err))
 		return noopCancel
 	}
-	return postCompletions(agreed, apiKey, body, parseContent(onResult, onError), onError)
+	return post(agreed, completion(apiKey, body, opts.Within), parseContent(onResult, onError), onError)
 }
 
 // SendResponsesWebSearch posts a Responses API request (POST /responses) with the
@@ -265,26 +265,35 @@ func SendResponsesChatTools(agreed aiprovider.Service, apiKey, model string, mes
 // postResponses sends a body to /responses. A model may think for minutes before it answers there, so
 // nothing but the caller ends the wait.
 func postResponses(agreed aiprovider.Service, apiKey string, body []byte, onSuccess func([]byte), onError func(Failure)) func() {
-	return post(agreed, "/responses", 0, apiKey, body, onSuccess, onError)
+	return post(agreed, query{path: "/responses", key: apiKey, body: body}, onSuccess, onError)
 }
 
 const completions = "/chat/completions"
 
 // postCompletions sends a body to /chat/completions. Each attempt has 45 seconds.
 func postCompletions(agreed aiprovider.Service, apiKey string, body []byte, onSuccess func([]byte), onError func(Failure)) func() {
-	return post(agreed, completions, 45*time.Second, apiKey, body, onSuccess, onError)
+	return post(agreed, completion(apiKey, body, 0), onSuccess, onError)
 }
 
-func post(agreed aiprovider.Service, path string, within time.Duration, apiKey string, body []byte, onSuccess func([]byte), onError func(Failure)) func() {
-	p, why := paid(enter(apiKey, agreed))
+// completion is a request to /chat/completions. within is that of ChatOptions.
+func completion(apiKey string, body []byte, within time.Duration) query {
+	if within > 0 {
+		return query{path: completions, key: apiKey, body: body, within: within, once: true}
+	}
+	return query{path: completions, key: apiKey, body: body, within: 45 * time.Second}
+}
+
+func post(agreed aiprovider.Service, q query, onSuccess func([]byte), onError func(Failure)) func() {
+	p, why := paid(enter(q.key, agreed))
 	if why.refused() {
 		onError(why)
 		return noopCancel
 	}
-	if path == completions {
-		body = NotKept(p.address, body)
+	q.method = "POST"
+	if q.path == completions {
+		q.body = NotKept(p.address, q.body)
 	}
-	return p.send(query{method: "POST", path: path, key: apiKey, body: body, within: within}, onSuccess, onError)
+	return p.send(q, onSuccess, onError)
 }
 
 // SendResponsesChatToolsStreaming is SendResponsesChatTools with the answer
