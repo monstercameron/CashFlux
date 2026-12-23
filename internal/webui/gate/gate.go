@@ -43,6 +43,11 @@ type Options struct {
 	Gate settings.Gate
 	// Locked is whether the passcode is asked for now.
 	Locked rx.Getter[bool]
+	// Left is how long it takes until CashFlux locks when nobody does anything, and false when it does not
+	// lock by itself. Nil means that nobody is told before.
+	Left func() (time.Duration, bool)
+	// Stay notes that somebody is there.
+	Stay func(context.Context) error
 }
 
 // Frame returns frame, and the screen in its place while CashFlux is locked.
@@ -57,7 +62,10 @@ func Page(o Options, page router.PageFunc) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		return h.Fragment(
 			h.If(o.Locked, func(ctx context.Context) h.Node { return screen(ctx, o.Gate) }),
-			h.If(func(t *rx.Track) bool { return !o.Locked(t) }, func(ctx context.Context) h.Node { return page(ctx, rc) }),
+			h.If(func(t *rx.Track) bool { return !o.Locked(t) }, func(ctx context.Context) h.Node {
+				tellBefore(ctx, o)
+				return page(ctx, rc)
+			}),
 		)
 	}
 }
@@ -108,6 +116,9 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.gate.title":          "CashFlux is locked",
 	"web.gate.passcode":       "Passcode",
 	"web.gate.open":           "Unlock",
+	"web.gate.soon":           "CashFlux is about to lock",
+	"web.gate.soon.text":      "What you typed here is not saved yet, and it will be gone then.",
+	"web.gate.stay":           "Stay open",
 	"web.gate.forgotten":      "I have forgotten the passcode",
 	"web.gate.forgotten.text": "Nobody can recover it, and without it nothing on this device can be read. If you have a backup file, you can start again: clear the data of this site in your browser's settings, open CashFlux, and bring the backup back under Settings, Your data. Everything since that backup is lost.",
 }}

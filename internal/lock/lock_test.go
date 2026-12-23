@@ -393,6 +393,30 @@ func TestItLocksAfterAPause(t *testing.T) {
 	}
 }
 
+func TestHowLongItStaysOpen(t *testing.T) {
+	w := start(t, empty())
+	left := func(want time.Duration, wanted bool) {
+		t.Helper()
+		if got, ok := w.Left(); got != want || ok != wanted {
+			t.Errorf("got %v, %v, want %v, %v", got, ok, want, wanted)
+		}
+	}
+	left(0, false) // no lock
+	ok(t, w.set("", first))
+	left(0, false) // only when closing
+	ok(t, w.SetLockMinutes(t.Context(), 5, ""))
+	ok(t, w.Back(t.Context()))
+	left(5*time.Minute, true)
+	w.now = w.now.Add(4*time.Minute + 40*time.Second)
+	left(20*time.Second, true)
+	ok(t, w.Back(t.Context()))
+	left(5*time.Minute, true)
+	w.now = w.now.Add(6 * time.Minute)
+	left(0, true)
+	ok(t, w.Look(t.Context()))
+	left(0, false) // it is locked
+}
+
 // Earlier versions could pause the lock. The page shows the lock with its minutes, so it has to lock.
 func TestItLocksAfterAPauseOfAnEarlierVersion(t *testing.T) {
 	s := empty()
