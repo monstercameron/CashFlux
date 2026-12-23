@@ -349,7 +349,8 @@ func validFields(fields []auditlog.FieldValues, as recordedAs) bool {
 // By time, each entry on a record starts from what the one before it left. Where one does not, two
 // devices changed the record at once or something wrote without an entry. Such a break from the
 // oldest of the entries on is in the way. An older one is not, unless the value that lost its place
-// there is the one the record has now: then that one may have arrived last, and it is not ours.
+// there is one that the record has had since the oldest of the entries: then that one may have arrived
+// in between, and what the record goes back to is not what we know.
 func (p *planner) disturbed() (obstacle, error) {
 	seen := make(map[recordKey]bool)
 	for _, e := range p.out.Entries { // newest first
@@ -364,7 +365,7 @@ func (p *planner) disturbed() (obstacle, error) {
 				return obstacle{}, err
 			}
 			current := check(raw, recordedOf(key.table, key.id), key.table)
-			if current != change.After || !p.unbroken(key, current) {
+			if current != change.After || !p.unbroken(key) {
 				return obstacle{ChangedSince, key.table, key.id}, nil
 			}
 		}
@@ -372,7 +373,7 @@ func (p *planner) disturbed() (obstacle, error) {
 	return obstacle{}, nil
 }
 
-func (p *planner) unbroken(key recordKey, current string) bool {
+func (p *planner) unbroken(key recordKey) bool {
 	chain := slices.Clone(p.touching[key])
 	slices.SortFunc(chain, func(a, b auditlog.Entry) int {
 		if a.Later(b) {
@@ -380,21 +381,28 @@ func (p *planner) unbroken(key recordKey, current string) bool {
 		}
 		return -1
 	})
-	reached := false // the oldest entry that is taken back, or anything after it
+	since := false         // the oldest entry that is taken back, or anything after it
+	var lost, had []string // values that lost their place before it, and those the record has had since
 	for i, e := range chain {
-		reached = reached || p.taken[e.ID]
+		since = since || p.taken[e.ID]
 		if p.out.PutsBack && i > 0 && p.taken[chain[i-1].ID] {
 			return false // something came after the undo
+		}
+		change := changeOf(e, key)
+		if since {
+			had = append(had, change.After)
 		}
 		if i == 0 {
 			continue
 		}
-		left := changeOf(chain[i-1], key).After
-		if left != changeOf(e, key).Before && (reached || left == current) {
-			return false
+		if left := changeOf(chain[i-1], key).After; left != change.Before {
+			if since {
+				return false
+			}
+			lost = append(lost, left)
 		}
 	}
-	return true
+	return !slices.ContainsFunc(lost, func(value string) bool { return slices.Contains(had, value) })
 }
 
 // apply stages what the records go back to, on a transaction of its own.

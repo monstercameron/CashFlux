@@ -20,16 +20,19 @@
 (* landed is a ghost: every write in the order it happened, whoever made   *)
 (* it. The program sees only db and entries.                               *)
 (*                                                                         *)
-(* The six Check constants switch the guards off. The broken              *)
+(* The seven Check constants switch the guards off. The broken              *)
 (* configurations use them to show that each is needed.                    *)
 (* Not covered: a write without an entry on a record that two devices also *)
 (* changed at once. When it happens to leave the very value an undoable    *)
 (* change left, the program cannot see it. History.cfg has other devices,  *)
-(* History.outside.cfg has writes without an entry.                        *)
+(* History.outside.cfg has writes without an entry. History.five.cfg has   *)
+(* one more change and only one other device: when a value arrives between *)
+(* two changes of ours, and is what the first of them had written too, that*)
+(* takes five.                                                             *)
 (***************************************************************************)
 EXTENDS Integers, Sequences, FiniteSets
 
-CONSTANTS MaxEntries, MaxOutside, MaxArrive, CheckTogether, CheckCurrent, CheckLater, CheckOwn, CheckLinks, CheckShown
+CONSTANTS MaxEntries, MaxOutside, MaxArrive, CheckTogether, CheckCurrent, CheckLater, CheckOwn, CheckLinks, CheckShown, CheckSince
 
 Recs == {"a", "t"}
 None == 0
@@ -100,14 +103,18 @@ Current(S) == \A r \in Recs : On(S, r) # {} => db[r] = After(Newest(On(S, r)), r
 \* By time, each entry on a record starts from what the one before it left. Where one does not, two
 \* devices changed the record at once or something wrote without an entry, and the order in which the
 \* values landed is unknown. Such a break from S on means nobody can say what the record goes back
-\* to. An older break does not matter, unless the value that lost its place there is the one the
-\* record has now: then it may have landed last, and the record is not S's to take back.
+\* to. An older break does not matter, unless the value that lost its place there is one that the
+\* record has had since the oldest of S: then it may have landed in between, or last, and the record is
+\* not S's to take back.
+Since(S, r) == {After(e, r) : e \in {x \in On(entries, r) : ~LaterThan(Oldest(On(S, r)), x)}}
 Unbroken(S) == \A r \in Recs : On(S, r) # {} => LET all == On(entries, r) IN
     \A p, q \in all :
         (/\ LaterThan(q, p)
          /\ ~(\E m \in all : LaterThan(q, m) /\ LaterThan(m, p))
          /\ After(p, r) # Before(q, r))
-        => LaterThan(Oldest(On(S, r)), q) /\ After(p, r) # db[r]
+        => /\ LaterThan(Oldest(On(S, r)), q)
+           /\ After(p, r) # db[r]
+           /\ CheckSince => After(p, r) \notin Since(S, r)
 
 ----
 Id == Cardinality(entries) + Cardinality(unlogged) + 1
