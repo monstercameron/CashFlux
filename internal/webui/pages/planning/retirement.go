@@ -47,6 +47,7 @@ type retiring struct {
 	data    *design.Data[planning.Retirement]
 	tried   *rx.Signal[*planning.Assumptions]
 	command *design.Command
+	draft   *validate.TypedForm[assumed] // what the fields hold, there while they are
 }
 
 // retirement answers how long savings last after work.
@@ -72,8 +73,8 @@ func (p *planner) retirement(ctx context.Context) h.Node {
 			case nothing:
 				return h.Fragment()
 			}
-			return columns(ctx, panel("assumptions", "", func(ctx context.Context) h.Node { return r.sheet(ctx, value) }),
-				func(ctx context.Context) h.Node { return column(ctx, savings(value), takes(value), then(value)) })
+			return column(ctx, savings(value, func(ctx context.Context) h.Node { return r.sheet(ctx, value) }),
+				func(ctx context.Context) h.Node { return columns(ctx, takes(value), then(value)) })
 		},
 	}), p.basis(ctx, func(ctx context.Context) []design.Section {
 		return retirementBasis(ctx, func(t *rx.Track) planning.Retirement { v, _ := r.data.Get(t); return v })
@@ -89,7 +90,12 @@ func (r *retiring) answer(ctx context.Context, v planning.Retirement) *design.Op
 	case planning.RetirementNoYear:
 		return &design.Opening{Answer: partial([]design.Sentence{say("old.saved.now", figure("amount", v.Now.Amount, design.Plain)), say("old.noYear")}, v.Now.Missing)}
 	}
-	o := &design.Opening{Answer: partial(lasting(v), v.Now.Missing), Links: links(ctx, v.CanEdit, v.Now.Missing)}
+	answer := lasting(v)
+	more := r.suggested(ctx, v)
+	if len(more) > 0 {
+		answer = append(answer, say("old.keptWhy", amount("amount", *v.KeptYear)))
+	}
+	o := &design.Opening{Answer: partial(answer, v.Now.Missing), Links: links(ctx, v.CanEdit, v.Now.Missing, more...)}
 	if v.CountsFromToday && v.CanEdit && !v.Differs {
 		year := strconv.Itoa(*v.Saved.Year)
 		o.Attention = []design.Attention{{ID: "moving", Tone: design.Watch, Text: say("old.moving"), Action: widgets.Action{
@@ -100,22 +106,6 @@ func (r *retiring) answer(ctx context.Context, v planning.Retirement) *design.Op
 		}}}
 	}
 	return o
-}
-
-// lasting says how long the savings last, or what they become while nobody has said what is spent.
-func lasting(v planning.Retirement) []design.Sentence {
-	year := design.Word("year", strconv.Itoa(*v.Used.Year))
-	if v.State == planning.RetirementNoSpending {
-		return []design.Sentence{say("old", year, figure("amount", v.End, design.Plain)), say("old.noSpending")}
-	}
-	lead := sayCount("old.lasts", v.Horizon, design.Figure("years", strconv.Itoa(v.Horizon), design.Plain), year)
-	if v.State == planning.RetirementShort {
-		lead = sayCount("old.short", v.LastsYears, design.Figure("years", strconv.Itoa(v.LastsYears), design.Plain), year)
-		if v.LastsYears == 0 {
-			lead = say("old.none", year)
-		}
-	}
-	return []design.Sentence{lead, say("old.then", amount("amount", v.End), amount("spending", *v.Used.Spent))}
 }
 
 func (r *retiring) saving(a assumed) func(context.Context) (kernel.Receipt, error) {
@@ -129,8 +119,8 @@ func (r *retiring) sheet(ctx context.Context, value rx.Getter[planning.Retiremen
 	currency := value(rx.Untracked()).Now.Amount.Currency
 	problem := design.Use(ctx).Problem
 	return design.Worksheet(ctx, design.WorksheetOpts[assumed]{
-		Title: kit.Msg("web.planning.try"),
 		Fields: func(model *validate.TypedForm[assumed]) []widgets.FormField[assumed] {
+			r.draft = model
 			return assumptionFields(model, currency)
 		},
 		Result: func(ctx context.Context, draft assumed) ([]design.Sentence, error) {
@@ -169,42 +159,6 @@ func assumptionFields(model *validate.TypedForm[assumed], currency string) []wid
 		design.PercentInput(model, inflation, func(a assumed) *int { return a.Inflation }, func(a *assumed, v *int) { a.Inflation = v }))...)
 }
 
-// savings is the line of the savings, up to the end of work and after it.
-func savings(value rx.Getter[planning.Retirement]) func(context.Context) h.Node {
-	return func(ctx context.Context) h.Node {
-		return design.Showpiece(ctx, design.ShowpieceOpts{
-			ID: "savings", Title: kit.Fn(func(t *rx.Track) string { return savingsTitle(ctx, value(t)) }),
-			Picture: design.LinePicture(design.LineOpts{
-				Line:     func(t *rx.Track) []design.DayAmount { return firstDay(value(t).Years) },
-				Expected: func(t *rx.Track) []design.DayAmount { return laterDays(value(t).Years) },
-				Mark:     func(t *rx.Track) *design.LineMark { return stopMark(ctx, value(t)) },
-			}),
-			Note:    rx.Const([]design.Sentence{say("old.chart")}),
-			Empty:   &widgets.EmptyOpts{Title: kit.Msg("web.planning.old.empty"), HeadingLevel: 3},
-			IsEmpty: func(t *rx.Track) bool { return len(value(t).Years) == 0 },
-		})
-	}
-}
-
-// savingsTitle says whether the savings become what it takes.
-func savingsTitle(ctx context.Context, v planning.Retirement) string {
-	switch {
-	case v.Needed == nil:
-		return msg(ctx, "old.growing")
-	case v.Reach == planning.ReachLater:
-		return msg(ctx, "old.reach.later", i18n.Str("amount", whole(*v.Needed)), i18n.Str("year", strconv.Itoa(v.ReachYear)))
-	}
-	return msg(ctx, "old.reach."+string(v.Reach), i18n.Str("amount", whole(*v.Needed)))
-}
-
-// stopMark is the end of work on the line.
-func stopMark(ctx context.Context, v planning.Retirement) *design.LineMark {
-	if v.Used.Year == nil || v.WorkEnds.IsZero() {
-		return nil
-	}
-	return &design.LineMark{Day: v.WorkEnds, Text: msg(ctx, "old.mark", i18n.Str("amount", whole(v.End)), i18n.Str("year", strconv.Itoa(*v.Used.Year)))}
-}
-
 func takes(value rx.Getter[planning.Retirement]) func(context.Context) h.Node {
 	return func(context.Context) h.Node {
 		return h.If(func(t *rx.Track) bool { return value(t).Needed != nil }, func(ctx context.Context) h.Node {
@@ -239,7 +193,10 @@ func then(value rx.Getter[planning.Retirement]) func(context.Context) h.Node {
 	return func(context.Context) h.Node {
 		return h.If(func(t *rx.Track) bool { return value(t).Then != nil }, func(ctx context.Context) h.Node {
 			return design.KeyFigure(ctx, design.KeyFigureOpts{
-				Title: kit.Msg("web.planning.then"), Said: true, Note: rx.Const([]design.Sentence{say("then.why")}),
+				Title: kit.Msg("web.planning.then"), Said: true, Whole: true,
+				Note: func(t *rx.Track) []design.Sentence {
+					return []design.Sentence{say("then.why"), say("then.rounded", amount("step", value(t).Step))}
+				},
 				Figure: func(t *rx.Track) kernel.Total {
 					if then := value(t).Then; then != nil {
 						return kernel.Total{Amount: then.Total}

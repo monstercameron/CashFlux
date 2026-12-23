@@ -131,7 +131,7 @@ func (e *example) SetRetirement(_ context.Context, a planning.Assumptions) (kern
 // Retirement goes year by year, in today's money. Its simulated futures are a made-up number.
 func (e *example) Retirement(ctx context.Context, try *planning.Assumptions) (planning.Retirement, error) {
 	defer e.open(ctx)()
-	v := planning.Retirement{Today: today, CanEdit: true, State: planning.RetirementNoYear, Now: total(exampleSaved), Used: e.saved, Saved: e.saved, Horizon: 30, NeededShare: 400, Simulated: 1000}
+	v := planning.Retirement{Today: today, CanEdit: true, State: planning.RetirementNoYear, Now: total(exampleSaved), Used: e.saved, Saved: e.saved, Horizon: 30, NeededShare: 400, Simulated: 1000, KeptYear: usd(6_200_00), Step: *usd(1_000_00)}
 	if try != nil {
 		v.Used, v.Differs = *try, true
 	}
@@ -147,6 +147,7 @@ func (e *example) Retirement(ctx context.Context, try *planning.Assumptions) (pl
 		real = then * 1000 / (prices / 1000)
 		v.Years = append(v.Years, at(date(year, 12, 31), real))
 	}
+	v.Lower = &planning.LowerReturn{Return: 400, End: *usd(real / 2), Years: v.Years}
 	added := used.Added.Amount * int64(*used.Year-today.Year())
 	v.End, v.WorkEnds, v.State = *usd(real), date(*used.Year, 12, 31), planning.RetirementNoSpending
 	v.Then = &planning.Then{Total: *usd(then), Now: *usd(exampleSaved), Added: *usd(added), Growth: *usd(then - exampleSaved - added)}
@@ -164,6 +165,7 @@ func (e *example) Retirement(ctx context.Context, try *planning.Assumptions) (pl
 		v.LastsYears = i
 		v.Years = append(v.Years, at(date(*used.Year+i, 12, 31), real))
 	}
+	v.Lower.LastsYears = max(v.LastsYears-5, 0)
 	if v.LastsYears == v.Horizon {
 		v.State = planning.RetirementLasts
 	}

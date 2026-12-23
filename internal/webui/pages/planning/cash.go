@@ -5,7 +5,7 @@ package planning
 import (
 	"context"
 	"net/url"
-	"time"
+	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -71,13 +71,12 @@ func cashOpening(ctx context.Context, c planning.Cash) *design.Opening {
 	case planning.CashNothingDue:
 		return nil
 	case planning.CashRunsOut:
-		answer = append(answer, say("cash.out", figure("amount", c.Trouble.Amount, design.Bad), design.Word("day", on(ctx, c.Trouble.Day, c.Today))))
+		answer = append(answer, say("cash.out", figure("amount", c.Trouble.Amount, design.Bad), design.Word("day", on(ctx, c.Trouble.Day, c.Today))), say("cash.counts"))
 	case planning.CashBelowKeep:
-		answer = append(answer, say("cash.keep", figure("amount", c.Trouble.Amount, design.Watch), design.Word("day", on(ctx, c.Trouble.Day, c.Today))))
+		answer = append(answer, say("cash.keep", figure("amount", c.Trouble.Amount, design.Watch), design.Word("day", on(ctx, c.Trouble.Day, c.Today))), say("cash.counts"))
 	default:
-		answer = append(answer, sayCount("cash.lasts", c.Span, figure("amount", c.Low.Amount, design.Plain)))
+		answer = append(answer, say("cash.lasts", figure("amount", c.Low.Amount, design.Plain), design.Word("day", design.Day(ctx, c.To, c.Today))))
 	}
-	answer = append(answer, say("cash.counts"))
 	if c.Everyday != nil && c.WithEveryday != nil {
 		answer = append(answer, everyday(ctx, c))
 	}
@@ -123,28 +122,29 @@ func cashLinks(ctx context.Context, c planning.Cash) []widgets.Action {
 	return append(out, widgets.Action{ID: "keep", Label: kit.Lit(msg(ctx, label)), Href: setKeep})
 }
 
-// moves are the largest amounts ahead.
+// moves are the largest amounts ahead, and how many others there are.
 func moves(cash rx.Getter[planning.Cash]) func(context.Context) h.Node {
 	return panel("moves", "web.planning.cash.moves", func(ctx context.Context) h.Node {
 		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.planning.cash.moves"), Plain: true, Rows: func(t *rx.Track) []design.Row {
 			c := cash(t)
-			rows := make([]design.Row, len(c.Largest))
-			for i, move := range c.Largest {
-				rows[i] = moveRow(ctx, c, move)
+			rows := make([]design.Row, len(c.Grouped))
+			for i, group := range c.Grouped {
+				rows[i] = moveRow(ctx, c, group)
 			}
-			return rows
+			return append(rows, slices.Concat(otherRow(ctx, "cash.others.in", c.Others.In), otherRow(ctx, "cash.others.out", c.Others.Out))...)
 		}})
 	}, widgets.Action{ID: "bills", Label: kit.Msg("web.planning.cash.bills"), Href: billsPage, Variant: kit.Ghost})
 }
 
-func moveRow(ctx context.Context, c planning.Cash, move planning.CashMove) design.Row {
-	day := design.Day(ctx, move.Day, c.Today)
-	row := design.Row{
-		ID: move.ItemID + move.TransactionID + move.Day.Format(time.DateOnly), Title: move.Name, Total: &kernel.Total{Amount: move.Amount}, Signed: true,
-		Facts: []design.Fact{{Text: day}},
-	}
-	if move.Overdue {
-		row.Facts = []design.Fact{{Text: msg(ctx, "cash.overdue", i18n.Str("day", day)), Tone: design.Bad}}
+// moveRow is what comes or goes with the same amount each time, on all its days.
+func moveRow(ctx context.Context, c planning.Cash, move planning.CashGroup) design.Row {
+	row := design.Row{ID: move.ItemID + move.TransactionID + move.Amount.String(), Title: move.Name, Total: &kernel.Total{Amount: move.Amount}, Signed: true}
+	for i, due := range move.Days {
+		fact := design.Fact{Text: design.Day(ctx, due, c.Today)}
+		if move.Overdue && i == 0 {
+			fact = design.Fact{Text: msg(ctx, "cash.overdue", i18n.Str("day", fact.Text)), Tone: design.Bad}
+		}
+		row.Facts = append(row.Facts, fact)
 	}
 	switch {
 	case move.ItemID != "":
@@ -156,6 +156,18 @@ func moveRow(ctx context.Context, c planning.Cash, move planning.CashMove) desig
 		row.Tone = design.Good
 	}
 	return row
+}
+
+// otherRow says how many payments are not in the list, and what they add up to. Without any there is none.
+func otherRow(ctx context.Context, key string, sum *planning.CashSum) []design.Row {
+	if sum == nil {
+		return nil
+	}
+	row := design.Row{ID: key, Title: plural(ctx, key, sum.Count), Total: &kernel.Total{Amount: sum.Amount}, Signed: true}
+	if sum.Amount.IsPositive() {
+		row.Tone = design.Good
+	}
+	return []design.Row{row}
 }
 
 // cashSum shows how what there is now becomes what is left on the last day.

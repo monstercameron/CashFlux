@@ -140,16 +140,38 @@ func (e *example) Cash(ctx context.Context, days int) (planning.Cash, error) {
 	}
 	c.Moves = slices.Clone(moves)
 	slices.SortStableFunc(moves, func(a, b planning.CashMove) int { return cmp.Compare(b.Amount.Abs().Amount, a.Amount.Abs().Amount) })
-	c.Largest = moves[:min(5, len(moves))]
+	for _, move := range moves {
+		if n := len(c.Grouped); n > 0 && move.ItemID != "" && c.Grouped[n-1].ItemID == move.ItemID {
+			c.Grouped[n-1].Days = append(c.Grouped[n-1].Days, move.Day)
+			continue
+		}
+		c.Grouped = append(c.Grouped, planning.CashGroup{ItemID: move.ItemID, TransactionID: move.TransactionID, Name: move.Name, Amount: move.Amount, Days: []time.Time{move.Day}, Overdue: move.Overdue})
+	}
+	for _, group := range c.Grouped[min(5, len(c.Grouped)):] {
+		sum := &c.Others.Out
+		if group.Amount.IsPositive() {
+			sum = &c.Others.In
+		}
+		if *sum == nil {
+			*sum = &planning.CashSum{Amount: *usd(0)}
+		}
+		(*sum).Count += len(group.Days)
+		(*sum).Amount.Amount += group.Amount.Amount * int64(len(group.Days))
+	}
+	c.Grouped = c.Grouped[:min(5, len(c.Grouped))]
+	for i, day := range c.Days {
+		c.DaysWithEveryday = append(c.DaysWithEveryday, at(day.Day, day.Amount.Amount-int64(i)*46_00))
+	}
 	return c, nil
 }
 
 func examplePace() *planning.Pace {
-	return &planning.Pace{Kept: *usd(exampleKept), Income: *usd(exampleKept + exampleSpent), Goals: usd(exampleGoals),
+	return &planning.Pace{Kept: *usd(exampleKept), Before: *usd(exampleKept), Income: *usd(exampleKept + exampleSpent), Goals: usd(exampleGoals),
 		Months: []planning.DayAmount{at(date(2026, 9, 30), 910_00), at(date(2026, 10, 31), 772_00), at(date(2026, 11, 30), 238_00)}}
 }
 
 func (e *example) Purchase(ctx context.Context, try planning.PurchaseTry) (planning.Purchase, error) {
+	cash, _ := e.Cash(ctx, 60)
 	defer e.open(ctx)()
 	const free, monthly = 1_284_00, exampleKept - exampleGoals
 	b := planning.Purchase{Today: today, CanEdit: true, State: planning.PurchaseNoPrice, Price: typed(try.Price), Until: date(2026, 12, 31), Free: total(free), Pace: examplePace()}
@@ -162,6 +184,13 @@ func (e *example) Purchase(ctx context.Context, try planning.PurchaseTry) (plann
 	}
 	if b.Price == nil {
 		return b, nil
+	}
+	if ahead == 0 {
+		b.Ahead = &planning.Ahead{Start: cash.Start.Amount, Days: cash.Days, Low: cash.Low, Moves: cash.Moves}
+		for _, day := range cash.Days {
+			b.Ahead.After = append(b.Ahead.After, at(day.Day, day.Amount.Amount-b.Price.Amount))
+		}
+		b.Ahead.Low.Amount.Amount -= b.Price.Amount
 	}
 	line := func(kind planning.LineKind, cents int64) {
 		b.Lines = append(b.Lines, planning.Line{Kind: kind, Months: int(ahead), Amount: *usd(cents)})

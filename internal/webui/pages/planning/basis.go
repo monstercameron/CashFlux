@@ -83,7 +83,15 @@ func paceSum(ctx context.Context, pace *planning.Pace) []entry {
 	for _, m := range pace.Months {
 		out = append(out, signed(design.Month(m.Day), m.Amount))
 	}
-	return append(out, signed(msg(ctx, "basis.usual"), pace.Kept))
+	out = append(out, signed(msg(ctx, "basis.usual"), pace.Before))
+	if pace.Debts != nil {
+		key := "basis.interest"
+		if paysDebts(*pace) {
+			key = "basis.debts"
+		}
+		out = append(out, signed(msg(ctx, key), pace.Debts.Neg()), signed(msg(ctx, "basis.left"), pace.Kept))
+	}
+	return out
 }
 
 func retirementBasis(ctx context.Context, value rx.Getter[planning.Retirement]) []design.Section {

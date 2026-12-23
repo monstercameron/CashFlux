@@ -5,7 +5,6 @@ package planning
 import (
 	"context"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -19,8 +18,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// cashAhead is the picture of the view: the cash day by day, the payments that make it fall, and
-// what should always be there.
+// cashAhead is the picture of the view: the cash day by day, what makes it rise and fall, what should
+// always be there, and dotted what is left of it with everyday spending.
 func (p *planner) cashAhead(ctx context.Context, cash rx.Getter[planning.Cash]) h.Node {
 	return design.Showpiece(ctx, design.ShowpieceOpts{
 		ID:    "cash",
@@ -33,8 +32,20 @@ func (p *planner) cashAhead(ctx context.Context, cash rx.Getter[planning.Cash]) 
 			Line:  func(t *rx.Track) []design.DayAmount { return days(cash(t).Days) },
 			Keep:  func(t *rx.Track) money.Money { return kept(cash(t)) },
 			Mark:  func(t *rx.Track) *design.LineMark { return cashMark(ctx, cash(t)) },
-			Drops: func(t *rx.Track) []design.LineDrop { return drops(ctx, cash(t)) },
-			Says:  func(t *rx.Track, day time.Time) string { return happens(ctx, cash(t), day) },
+			Drops: func(t *rx.Track) []design.LineDrop { return drops(ctx, cash(t).Today, cash(t).Moves) },
+			Other: func(t *rx.Track) []design.DayAmount { return days(cash(t).DaysWithEveryday) },
+			OtherName: kit.Fn(func(t *rx.Track) string {
+				if cash(t).DaysWithEveryday == nil {
+					return ""
+				}
+				return msg(ctx, "cash.with")
+			}),
+			Says: func(t *rx.Track, day time.Time) string { // the first day ends tonight, which is not what there is now
+				if day.Equal(cash(t).Today) {
+					return msg(ctx, "cash.tonight")
+				}
+				return ""
+			},
 			Today: cash(rx.Untracked()).Today,
 		}),
 		ChooseLabel: kit.Msg("web.planning.cash.open"),
@@ -78,34 +89,16 @@ func cashMark(ctx context.Context, c planning.Cash) *design.LineMark {
 	return &design.LineMark{Day: at.Day, Tone: tone, Text: msg(ctx, key, i18n.Str("amount", whole(at.Amount)), i18n.Str("day", on(ctx, at.Day, c.Today)))}
 }
 
-// drops are the payments. What is overdue counts today.
-func drops(ctx context.Context, c planning.Cash) []design.LineDrop {
-	var out []design.LineDrop
-	for _, move := range c.Moves {
-		if !move.Amount.IsNegative() {
-			continue
-		}
-		drop := design.LineDrop{Day: move.Day, Name: move.Name, Amount: move.Amount}
+// drops are what comes in and goes out. What is overdue counts today.
+func drops(ctx context.Context, today time.Time, moves []planning.CashMove) []design.LineDrop {
+	out := make([]design.LineDrop, len(moves))
+	for i, move := range moves {
+		out[i] = design.LineDrop{Day: move.Day, Name: move.Name, Amount: move.Amount, Comes: move.Amount.IsPositive()}
 		if move.Overdue {
-			drop.Day, drop.Name = c.Today, msg(ctx, "cash.late", i18n.Str("name", move.Name))
+			out[i].Day, out[i].Name = today, msg(ctx, "cash.late", i18n.Str("name", move.Name))
 		}
-		out = append(out, drop)
 	}
 	return out
-}
-
-// happens names what comes in on a day. The first one ends tonight, which is not what there is now.
-func happens(ctx context.Context, c planning.Cash, day time.Time) string {
-	var out []string
-	if day.Equal(c.Today) {
-		out = append(out, msg(ctx, "cash.tonight"))
-	}
-	for _, move := range c.Moves {
-		if move.Amount.IsPositive() && (move.Day.Equal(day) || move.Overdue && day.Equal(c.Today)) {
-			out = append(out, msg(ctx, "cash.comesIn", i18n.Str("name", move.Name), i18n.Str("amount", design.FullAmount(move.Amount))))
-		}
-	}
-	return strings.Join(out, ", ")
 }
 
 // dueOn returns the day a part of the picture stands for when something on the list of bills is

@@ -43,7 +43,7 @@ func (p *planner) purchase(ctx context.Context) h.Node {
 			case nothing:
 				return h.Fragment()
 			}
-			return columns(ctx, panel("wish", "", func(ctx context.Context) h.Node { return p.wish(ctx, buy(rx.Untracked())) }),
+			return column(ctx, purchaseAhead(buy, func(ctx context.Context) h.Node { return p.wish(ctx, buy(rx.Untracked())) }),
 				func(context.Context) h.Node {
 					return h.If(func(t *rx.Track) bool { return len(buy(t).Lines) > 0 }, purchaseSum(buy))
 				})
@@ -57,7 +57,6 @@ func (p *planner) purchase(ctx context.Context) h.Node {
 func (p *planner) wish(ctx context.Context, buy planning.Purchase) h.Node {
 	currency := buy.Free.Amount.Currency
 	return design.Worksheet(ctx, design.WorksheetOpts[wish]{
-		Title: kit.Msg("web.planning.buy.fields"),
 		Start: wish{Price: buy.Price, Month: writeMonth(buy.Month)},
 		Fields: func(model *validate.TypedForm[wish]) []widgets.FormField[wish] {
 			return []widgets.FormField[wish]{
@@ -89,7 +88,7 @@ func purchaseOpening(ctx context.Context, b planning.Purchase) *design.Opening {
 		save = append(save, widgets.Action{ID: "goal", Label: kit.Msg("web.planning.buy.goal"),
 			Href: "/goals?" + url.Values{design.OpenKey: {design.OpenNew}, amountKey: {decimal(b.Price)}}.Encode()})
 	}
-	return &design.Opening{Answer: partial(purchaseAnswer(ctx, b), b.Missing), Links: links(ctx, b.CanEdit, b.Missing, save...)}
+	return &design.Opening{Answer: partial(append(purchaseAnswer(ctx, b), touched(ctx, b)...), b.Missing), Links: links(ctx, b.CanEdit, b.Missing, save...)}
 }
 
 func purchaseAnswer(ctx context.Context, b planning.Purchase) []design.Sentence {
@@ -100,6 +99,9 @@ func purchaseAnswer(ctx context.Context, b planning.Purchase) []design.Sentence 
 	case planning.PurchaseNoPrice:
 		return freeNow(b, until)
 	case planning.PurchaseFits:
+		if b.Ahead != nil && b.Ahead.Touches != nil {
+			return nil // touched says it
+		}
 		if now {
 			return []design.Sentence{say("buy.now", figure("amount", b.Left, design.Plain), until)}
 		}
@@ -116,11 +118,27 @@ func purchaseAnswer(ctx context.Context, b planning.Purchase) []design.Sentence 
 	if b.State == planning.PurchaseLater {
 		return append(short, say("buy.by", design.Figure("month", design.Month(b.By), design.Plain)))
 	}
-	size := b.Pace.Kept
-	if size.IsNegative() {
-		size.Amount = -size.Amount
+	debts := paysDebts(*b.Pace) && b.Pace.Before.IsPositive()
+	if debts && b.Stuck == planning.StuckOverspent {
+		return append(short, say("buy.never.debts", amount("amount", b.Pace.Before), amount("debts", *b.Pace.Debts)))
 	}
-	return append(short, say("buy.never."+string(b.Stuck), amount("amount", size)))
+	short = append(short, say("buy.never."+string(b.Stuck), amount("amount", b.Pace.Kept.Abs())))
+	if debts {
+		short = append(short, usualMonth(*b.Pace))
+	}
+	return short
+}
+
+// paysDebts is false as well when Debts puts back interest that was spent and not paid.
+func paysDebts(p planning.Pace) bool { return p.Debts != nil && p.Debts.IsPositive() }
+
+// usualMonth names what a usual month keeps with the figure of Year ahead, and what goes out of it
+// before it can be spent.
+func usualMonth(p planning.Pace) design.Sentence {
+	if !paysDebts(p) {
+		return say("buy.pace", amount("amount", p.Before))
+	}
+	return say("buy.pace.debts", amount("amount", p.Before), amount("debts", *p.Debts))
 }
 
 // freeNow says what there is to spend before anybody names a price.
@@ -132,10 +150,10 @@ func freeNow(b planning.Purchase, until design.Part) []design.Sentence {
 	case b.Free.Amount.IsZero():
 		answer = say("buy.noneLeft", until)
 	}
-	if b.Pace == nil || !b.Pace.Kept.IsPositive() {
+	if b.Pace == nil || !b.Pace.Before.IsPositive() {
 		return []design.Sentence{answer}
 	}
-	return []design.Sentence{answer, say("buy.pace", amount("amount", b.Pace.Kept))}
+	return []design.Sentence{answer, usualMonth(*b.Pace)}
 }
 
 // purchaseSum shows how the answer adds up. Its last line is the result.
@@ -167,10 +185,20 @@ func purchaseRows(ctx context.Context, lines []planning.Line) []design.Row {
 	for _, line := range lines[:max(len(lines)-1, 0)] {
 		switch line.Kind {
 		case planning.LineHave:
+		case planning.LineDebts:
+			key := "sum.debts"
+			if line.Amount.IsPositive() {
+				key = "sum.interest"
+			}
+			out = append(out, term(string(line.Kind), msg(ctx, key), line.Amount, true))
 		case planning.LineUsual:
 			out = append(out, term(string(line.Kind), plural(ctx, "sum.usual", line.Months), line.Amount, true))
+		case planning.LineFree:
+			free := term(string(line.Kind), msg(ctx, "sum.free"), line.Amount, false)
+			free.Detail = msg(ctx, "sum.free.why")
+			out = append(out, free)
 		default:
-			out = append(out, term(string(line.Kind), msg(ctx, "sum."+string(line.Kind)), line.Amount, line.Kind != planning.LineFree))
+			out = append(out, term(string(line.Kind), msg(ctx, "sum."+string(line.Kind)), line.Amount, true))
 		}
 	}
 	return out
