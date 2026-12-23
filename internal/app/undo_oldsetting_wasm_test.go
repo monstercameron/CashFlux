@@ -106,6 +106,50 @@ func TestUndoLeavesASettingThatWasMoved(t *testing.T) {
 	}
 }
 
+// An action that reads an old setting between two of its changes stays one step: one Undo takes back
+// both changes, and the setting stays. The move used to split it, and the first change was left (#708).
+func TestAnActionThatReadsAnOldSettingIsOneStep(t *testing.T) {
+	const setting = "cashflux:test-old-setting"
+	isolateDurableGlobals(t)
+	a, commits := bv6dJournal(t, false)
+	browserstore.Set(setting, "1")
+	t.Cleanup(func() { browserstore.Remove(setting) })
+	budget := a.Budgets()[0]
+	start := budget
+	budget.Limit = money.New(start.Limit.Amount+500, start.Limit.Currency)
+	if err := a.PutBudgetAt(budget, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := uistate.SettingKVGet(setting); got != "1" {
+		t.Fatalf("the setting is %q", got)
+	}
+	other := start
+	other.ID, other.Name = "test-second-budget", "Second"
+	if err := a.PutBudgetAt(other, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	many := len(a.Budgets())
+	saved := make(chan error, 1)
+	a.RequestDurable(func(r appstate.DurableResult) { saved <- r.Err })
+	bv6dFinish(t, waitSOLP2Commit(t, commits))
+	if err := answerOf(t, saved); err != nil {
+		t.Fatal(err)
+	}
+
+	undone := make(chan error, 1)
+	undoLastChangeThen(false, func(err error) { undone <- err })
+	bv6dFinish(t, waitSOLP2Commit(t, commits))
+	if err := answerOf(t, undone); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.Budgets()[0].Limit; got != start.Limit || len(a.Budgets()) != many-1 {
+		t.Errorf("after one Undo the limit is %v, want %v, and there are %d budgets, want %d", got, start.Limit, len(a.Budgets()), many-1)
+	}
+	if got := uistate.SettingKVGet(setting); got != "1" {
+		t.Errorf("after the Undo the setting is %q", got)
+	}
+}
+
 // When the app closes before the dataset was saved, the next start finds the old copy and moves it
 // again: once, and still as nothing to undo.
 func TestASettingIsMovedAgainByTheNextStart(t *testing.T) {

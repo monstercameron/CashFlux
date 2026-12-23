@@ -48,6 +48,13 @@ func commandEntry(group store.ChangeGroup) (auditlog.Entry, bool) {
 	return auditlog.Entry{}, false
 }
 
+// noStep reports a commit that only says how somebody looks at things, or that moved an old setting
+// into the dataset.
+func noStep(group store.ChangeGroup) bool {
+	_, command := commandEntry(group)
+	return group.Committed && !command
+}
+
 var recordCollections = map[string]string{
 	"transfer_operations": "transferOperations",
 	"members":             "members", "accounts": "accounts", "categories": "categories", "transactions": "transactions",
@@ -207,12 +214,12 @@ func captureSteps(app *appstate.App) ([]string, error) {
 		return nil, err
 	}
 	var steps []string
-	for _, group := range groups {
+	for _, group := range store.JoinEdits(groups, noStep) {
 		cs, err := applyCapturedRecords(lastUndoSnap, group.Changes)
 		if err != nil {
 			return steps, err
 		}
-		undoCaptureCursor = group.Through
+		undoCaptureCursor = max(undoCaptureCursor, group.Through)
 		entry, command := commandEntry(group)
 		switch {
 		case command:

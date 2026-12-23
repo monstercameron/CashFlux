@@ -59,6 +59,52 @@ func TestChangesSinceReadsEveryPage(t *testing.T) {
 }
 
 // Each CommitAt is a group of its own, and what is written in between is one too.
+func TestAnEditStaysOneStepAroundACommitThatIsNone(t *testing.T) {
+	group := func(through uint64, kind string, ids ...string) ChangeGroup {
+		out := ChangeGroup{Through: through, Committed: kind != "edit" && kind != "follows", FollowsUp: kind == "follows"}
+		if kind == "step" {
+			out.Changes = append(out.Changes, RecordChange{Table: "audit_log", ID: "entry"})
+		}
+		for _, id := range ids {
+			out.Changes = append(out.Changes, RecordChange{Table: "t", ID: id})
+		}
+		return out
+	}
+	for name, c := range map[string]struct {
+		groups []ChangeGroup
+		want   string
+	}{
+		"nothing":             {nil, ""},
+		"split once":          {[]ChangeGroup{group(1, "edit", "a"), group(2, "aside", "s"), group(3, "edit", "b", "a")}, "0 s;3 a b a;"},
+		"split twice":         {[]ChangeGroup{group(1, "edit", "a"), group(2, "aside", "s"), group(3, "edit", "b"), group(4, "aside", "u"), group(5, "edit", "c")}, "0 s;0 u;5 a b c;"},
+		"two commits between": {[]ChangeGroup{group(1, "edit", "a"), group(2, "aside", "s"), group(3, "aside", "u"), group(4, "edit", "b")}, "0 s;0 u;4 a b;"},
+		"nothing after it":    {[]ChangeGroup{group(1, "edit", "a"), group(2, "aside", "s")}, "1 a;2 s;"},
+		"nothing before it":   {[]ChangeGroup{group(1, "aside", "s"), group(2, "edit", "a")}, "1 s;2 a;"},
+		"a step between":      {[]ChangeGroup{group(1, "edit", "a"), group(2, "step", "x"), group(3, "edit", "b")}, "1 a;2 entry x;3 b;"},
+		"a step and another":  {[]ChangeGroup{group(1, "edit", "a"), group(2, "step", "x"), group(3, "aside", "s"), group(4, "edit", "b")}, "1 a;2 entry x;3 s;4 b;"},
+		"the first wrote it":  {[]ChangeGroup{group(1, "edit", "s"), group(2, "aside", "s"), group(3, "edit", "b")}, "1 s;2 s;3 b;"},
+		"the second wrote it": {[]ChangeGroup{group(1, "edit", "a"), group(2, "aside", "s"), group(3, "edit", "s")}, "1 a;2 s;3 s;"},
+		"it follows up":       {[]ChangeGroup{group(1, "edit", "a"), group(2, "aside", "s"), group(3, "follows", "b")}, "1 a;2 s;3 b;"},
+		"both follow up":      {[]ChangeGroup{group(1, "follows", "a"), group(2, "aside", "s"), group(3, "follows", "b")}, "0 s;3 a b;"},
+	} {
+		before := fmt.Sprint(c.groups)
+		var out strings.Builder
+		for _, g := range JoinEdits(c.groups, func(g ChangeGroup) bool { return g.Committed && g.Changes[0].Table != "audit_log" }) {
+			fmt.Fprint(&out, g.Through)
+			for _, change := range g.Changes {
+				out.WriteString(" " + change.ID)
+			}
+			out.WriteString(";")
+		}
+		if out.String() != c.want {
+			t.Errorf("%s: got %q, want %q", name, out.String(), c.want)
+		}
+		if fmt.Sprint(c.groups) != before {
+			t.Errorf("%s: it changed what it was given", name)
+		}
+	}
+}
+
 func TestChangeGroups(t *testing.T) {
 	s := newStore(t)
 	from := cursor(t, s)

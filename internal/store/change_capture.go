@@ -184,6 +184,39 @@ type ChangeGroup struct {
 	FollowsUp bool
 }
 
+// JoinEdits puts an edit back together that a commit split in two, where aside reports the commit to be
+// no step: an old setting that moved in because the edit read it. The commit goes before the edit then,
+// without a place among the changes, because the edit began before it. That needs both to be about other
+// records. The order of what changes a record never changes.
+func JoinEdits(groups []ChangeGroup, aside func(ChangeGroup) bool) []ChangeGroup {
+	var out []ChangeGroup
+	for _, group := range groups {
+		begin := len(out) - 1
+		for begin >= 0 && aside(out[begin]) && !shareRecord(out[begin], group) {
+			begin--
+		}
+		if group.Committed || begin < 0 || begin == len(out)-1 || out[begin].Committed || out[begin].FollowsUp != group.FollowsUp ||
+			slices.ContainsFunc(out[begin+1:], func(between ChangeGroup) bool { return shareRecord(out[begin], between) }) {
+			out = append(out, group)
+			continue
+		}
+		edit := group
+		edit.Changes = slices.Concat(out[begin].Changes, group.Changes)
+		between := slices.Clone(out[begin+1:])
+		for i := range between {
+			between[i].Through = 0
+		}
+		out = append(append(out[:begin], between...), edit)
+	}
+	return out
+}
+
+func shareRecord(a, b ChangeGroup) bool {
+	return slices.ContainsFunc(a.Changes, func(one RecordChange) bool {
+		return slices.ContainsFunc(b.Changes, func(other RecordChange) bool { return one.Table == other.Table && one.ID == other.ID })
+	})
+}
+
 // MarkFollowUps notes that everything written after the given place up to now was the app's own work
 // that followed from the change before it. After an error they are changes like any other.
 func (s *SQLiteStore) MarkFollowUps(after uint64) error {
