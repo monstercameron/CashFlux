@@ -46,6 +46,9 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 	mux := router.New(router.WithA11yFocus())
 	copy := []i18n.Catalog{shell.Copy, saving.Copy, gate.Copy}
 	areas := shell.Areas{Household: host.Household, Pages: host.Pages, Settings: host.Settings}
+	if o.Gate != nil {
+		areas.Gate = o.Gate.Gate
+	}
 	frame := shell.Frame(areas)
 	missing := shell.Missing(areas)
 	if o.Saving != nil {

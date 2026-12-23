@@ -17,6 +17,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -28,17 +29,36 @@ type choosing struct {
 	asked string
 }
 
-// person says who is using the app and lets somebody else take over. A household of one never sees it.
+// person says who is using the app and lets somebody else take over. With an app lock it also locks now.
 type person struct {
-	area    household.API
-	data    *design.Data[household.Using]
-	shown   *rx.Signal[choosing]
-	open    *rx.Signal[bool]
-	command *design.Command
+	area        household.API
+	gate        settings.Gate
+	runtime     *design.Runtime
+	data        *design.Data[household.Using]
+	lockOn      *design.Data[bool]
+	shown       *rx.Signal[choosing]
+	open        *rx.Signal[bool]
+	confirmLock *rx.Signal[bool]
+	command     *design.Command
 }
 
-func newPerson(ctx context.Context, area household.API) *person {
-	p := &person{area: area, data: design.Read(ctx, area.Using), shown: rx.New(choosing{}), open: rx.New(false), command: design.NewCommand(ctx)}
+func newPerson(ctx context.Context, area household.API, prefs settings.API, gate settings.Gate) *person {
+	p := &person{
+		area: area, gate: gate, runtime: design.Use(ctx),
+		data: design.Read(ctx, area.Using),
+		lockOn: design.Read(ctx, func(ctx context.Context) (bool, error) {
+			if gate == nil || prefs == nil {
+				return false, nil
+			}
+			status, err := prefs.LockStatus(ctx)
+			if err != nil {
+				return false, nil
+			}
+			return status.On, nil
+		}),
+		shown: rx.New(choosing{}), open: rx.New(false), confirmLock: rx.New(false),
+		command: design.NewCommand(ctx),
+	}
 	locked := false
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		using, _ := p.data.Get(t)
@@ -48,6 +68,11 @@ func newPerson(ctx context.Context, area household.API) *person {
 		locked = using.Locked
 	})
 	return p
+}
+
+func (p *person) hasLock(t *rx.Track) bool {
+	on, _ := p.lockOn.Get(t)
+	return on
 }
 
 // ask shows the people or a PIN. The drawer closes by its own signal, and keeps what it shows meanwhile.
@@ -77,11 +102,17 @@ func find(using household.Using, id string) household.User {
 
 // button stands in the bar. On a phone it is a symbol.
 func (p *person) button(ctx context.Context) h.Node {
-	several := func(t *rx.Track) bool { using, _ := p.data.Get(t); return len(using.People) > 1 }
+	shown := func(t *rx.Track) bool {
+		using, _ := p.data.Get(t)
+		return len(using.People) > 1 || p.hasLock(t)
+	}
 	phone := observers.MatchMedia(ctx, ds.BelowMD)
 	name := kit.Fn(func(t *rx.Track) string {
 		if now := p.now(t); now.ID != "" {
 			return now.Name
+		}
+		if using, _ := p.data.Get(t); len(using.People) <= 1 && p.hasLock(t) {
+			return i18n.T(ctx, "web.person.lock.title")
 		}
 		return i18n.T(ctx, "web.person.title")
 	})
@@ -89,9 +120,12 @@ func (p *person) button(ctx context.Context) h.Node {
 		if now := p.now(t); now.ID != "" {
 			return i18n.T(ctx, "web.person.now", i18n.Str("name", now.Name))
 		}
+		if using, _ := p.data.Get(t); len(using.People) <= 1 && p.hasLock(t) {
+			return i18n.T(ctx, "web.person.lock.title")
+		}
 		return i18n.T(ctx, "web.person.title")
 	})
-	return h.If(several, func(context.Context) h.Node {
+	return h.If(shown, func(context.Context) h.Node {
 		return h.Key(rx.Getter[bool](phone), func(ctx context.Context, small bool) h.Node {
 			return kit.Button(ctx, kit.ButtonOpts{
 				Common: kit.Common{ID: "person", AriaLabel: says}, Label: name, IconOnly: small, Variant: kit.Ghost, Leading: iconPerson.Draw,
@@ -103,44 +137,89 @@ func (p *person) button(ctx context.Context) h.Node {
 
 // drawer lists the people, and asks for the PIN of the one who was chosen when there is one.
 func (p *person) drawer(ctx context.Context) h.Node {
-	return widgets.Drawer(ctx, widgets.DrawerOpts{Edge: widgets.EdgeEnd, NarrowEdge: widgets.EdgeBottom, SurfaceOpts: widgets.SurfaceOpts{
-		Common: kit.Common{ID: "people"}, Open: p.open, Dismissible: true, CloseOnOutside: true,
-		Title: kit.Fn(func(t *rx.Track) string {
-			if asked := p.shown.Get(t).asked; asked != "" {
-				return i18n.T(ctx, "web.person.pin.title", i18n.Str("name", find(p.data.Peek(), asked).Name))
-			}
-			return i18n.T(ctx, "web.person.title")
-		}),
-		Body: func(context.Context) h.Node {
-			return h.Key(p.shown.Get, func(ctx context.Context, what choosing) h.Node {
-				if what.asked != "" {
-					return p.pin(ctx, find(p.data.Peek(), what.asked))
+	return h.Fragment(
+		widgets.Drawer(ctx, widgets.DrawerOpts{Edge: widgets.EdgeEnd, NarrowEdge: widgets.EdgeBottom, SurfaceOpts: widgets.SurfaceOpts{
+			Common: kit.Common{ID: "people"}, Open: p.open, Dismissible: true, CloseOnOutside: true,
+			Title: kit.Fn(func(t *rx.Track) string {
+				if asked := p.shown.Get(t).asked; asked != "" {
+					return i18n.T(ctx, "web.person.pin.title", i18n.Str("name", find(p.data.Peek(), asked).Name))
 				}
-				return p.people(ctx)
-			})
-		},
-	}})
+				if using, _ := p.data.Get(t); len(using.People) <= 1 && p.hasLock(t) {
+					return i18n.T(ctx, "web.person.lock.title")
+				}
+				return i18n.T(ctx, "web.person.title")
+			}),
+			Body: func(context.Context) h.Node {
+				return h.Key(p.shown.Get, func(ctx context.Context, what choosing) h.Node {
+					if what.asked != "" {
+						return p.pin(ctx, find(p.data.Peek(), what.asked))
+					}
+					return p.people(ctx)
+				})
+			},
+		}}),
+		widgets.Dialog(ctx, widgets.DialogOpts{Alert: true, SurfaceOpts: widgets.SurfaceOpts{
+			Common: kit.Common{ID: "lock-unsaved"}, Open: p.confirmLock,
+			Title: kit.Msg("web.person.lock.unsaved"), Text: kit.Msg("web.person.lock.unsaved.text"),
+			InitialFocusActionID: "stay",
+			Actions: []widgets.Action{
+				{ID: "stay", Label: kit.Msg("web.person.lock.stay"), Variant: kit.Ghost},
+				{ID: "lock-anyway", Label: kit.Msg("web.person.lock.anyway"), Variant: kit.Danger, OnClick: p.lock},
+			},
+		}}),
+	)
 }
 
 func (p *person) people(ctx context.Context) h.Node {
 	locked := func(t *rx.Track) bool { using, _ := p.data.Get(t); return using.Locked }
+	several := func(t *rx.Track) bool { using, _ := p.data.Get(t); return len(using.People) > 1 }
 	return h.Fragment(
 		h.If(locked, func(ctx context.Context) h.Node {
 			return h.P(peopleNoteStyle.Sheet(), kit.Msg("web.person.locked").Node(ctx))
 		}),
-		design.Rows(ctx, design.RowsOpts{Plain: true, Label: kit.Msg("web.person.title"), Rows: func(t *rx.Track) []design.Row {
-			using, _ := p.data.Get(t)
-			rows := make([]design.Row, len(using.People))
-			for i, user := range using.People {
-				rows[i] = design.Row{ID: user.ID, Title: user.Name}
-				if user.ID == using.PersonID {
-					rows[i].Reading = i18n.T(ctx, "web.person.current")
-					continue
+		h.If(several, func(ctx context.Context) h.Node {
+			return design.Rows(ctx, design.RowsOpts{Plain: true, Label: kit.Msg("web.person.title"), Rows: func(t *rx.Track) []design.Row {
+				using, _ := p.data.Get(t)
+				rows := make([]design.Row, len(using.People))
+				for i, user := range using.People {
+					rows[i] = design.Row{ID: user.ID, Title: user.Name}
+					if user.ID == using.PersonID {
+						rows[i].Reading = i18n.T(ctx, "web.person.current")
+						continue
+					}
+					rows[i].Actions = []widgets.Action{{ID: "use", Label: kit.Msg("web.person.use"), Busy: p.command.IsBusy, OnClick: func() { p.choose(user) }}}
 				}
-				rows[i].Actions = []widgets.Action{{ID: "use", Label: kit.Msg("web.person.use"), Busy: p.command.IsBusy, OnClick: func() { p.choose(user) }}}
-			}
-			return rows
-		}}))
+				return rows
+			}})
+		}),
+		h.If(p.hasLock, func(ctx context.Context) h.Node {
+			return design.Rows(ctx, design.RowsOpts{Plain: true, Label: kit.Msg("web.person.lock.title"), Rows: func(*rx.Track) []design.Row {
+				return []design.Row{{
+					ID: "lock-now", Title: i18n.T(ctx, "web.person.lock.title"),
+					Actions: []widgets.Action{{ID: "lock-now", Label: kit.Msg("web.person.lock"), Busy: p.command.IsBusy, OnClick: p.lockNow}},
+				}}
+			}})
+		}),
+	)
+}
+
+// lockNow locks CashFlux, or asks first when something on the page is typed and not saved.
+func (p *person) lockNow() {
+	p.close()
+	if p.runtime.Unsaved() {
+		p.confirmLock.Set(true)
+		return
+	}
+	p.lock()
+}
+
+func (p *person) lock() {
+	p.command.Run(design.RunOpts{
+		Do: func(ctx context.Context) (kernel.Receipt, error) {
+			return kernel.Receipt{}, p.gate.LockNow(context.WithoutCancel(ctx))
+		},
+		Final: true,
+	})
 }
 
 func (p *person) choose(user household.User) {

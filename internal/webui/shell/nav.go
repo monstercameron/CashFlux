@@ -110,6 +110,13 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.example.text":      "Example: these records are made up. The page is ready before its figures are.",
 	"web.soon.title":        "This page is being rebuilt",
 	"web.soon.text":         "It is still in the current version of CashFlux.",
+
+	"web.person.lock.title":        "App lock",
+	"web.person.lock":              "Lock now",
+	"web.person.lock.unsaved":      "Lock without saving what you typed?",
+	"web.person.lock.unsaved.text": "What you typed on this page is not saved yet, and it will be gone when CashFlux locks.",
+	"web.person.lock.stay":         "Stay open",
+	"web.person.lock.anyway":       "Lock without saving",
 }}
 
 // withOwn puts the pages people made themselves before the ones that set up the app. Without any

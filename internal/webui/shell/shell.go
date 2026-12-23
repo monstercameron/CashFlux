@@ -55,13 +55,14 @@ type Areas struct {
 	Household household.API // who is using the app
 	Pages     pages.API     // the pages people made themselves
 	Settings  settings.API  // the look of the app and which pages the menu has, or nil
+	Gate      settings.Gate // locks CashFlux now, or nil when there is no lock
 }
 
 // Frame returns the layout that draws the shell around a page. It needs a design.Runtime in ctx.
 func Frame(areas Areas) router.LayoutFunc {
 	return func(ctx context.Context, rc *router.Context, outlet h.Node) h.Node {
 		i18n.SyncDocumentLang(ctx)
-		who, own, look := newPerson(ctx, areas.Household), design.Read(ctx, areas.Pages.List), readLook(ctx, areas.Settings)
+		who, own, look := newPerson(ctx, areas.Household, areas.Settings, areas.Gate), design.Read(ctx, areas.Pages.List), readLook(ctx, areas.Settings)
 		side := rx.New(false)
 		mode := widgets.NewModeToggle(ctx, widgets.ModeToggleOpts{Common: kit.Common{ID: "colour-mode", Size: kit.SizeSm}})
 		wide := observers.MatchMedia(ctx, "(min-width: "+ds.Value("--fw-bp-split")+")")
