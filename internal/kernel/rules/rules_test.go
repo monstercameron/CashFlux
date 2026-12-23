@@ -477,6 +477,20 @@ func TestMove(t *testing.T) {
 	}
 }
 
+// A date with a time of day belongs to its day: the pass takes what is of today and leaves tomorrow.
+func TestFilePastTakesTheWholeOfToday(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		spent("tonight", today.Add(23*time.Hour), "Uber", "", 1), spent("after-midnight", today.Add(24*time.Hour), "Uber", "", 1))
+	must[kernel.Receipt](t)(api.FilePast(t.Context(), rules.Past{How: rules.Fill}))
+	if got := stored(t, f, "tonight").CategoryID; got != "ride" {
+		t.Errorf("tonight is in %q", got)
+	}
+	if got := stored(t, f, "after-midnight").CategoryID; got != "" {
+		t.Errorf("tomorrow is in %q already", got)
+	}
+}
+
 // Issue #564: four ways to use rules on saved transactions gave four results.
 func TestFilePast(t *testing.T) {
 	f, api := household(t)

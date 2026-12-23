@@ -55,8 +55,9 @@ func load(r kernel.Reader, today time.Time) (*household, error) {
 	for _, m := range in.Members {
 		h.members[m.ID] = m.Name
 	}
+	tomorrow := today.AddDate(0, 0, 1) // some dates have a time of day, and that is still today
 	for _, t := range all {
-		if ruleapply.Concerns(t) && !t.Date.After(today) {
+		if ruleapply.Concerns(t) && t.Date.Before(tomorrow) {
 			h.transactions = append(h.transactions, t)
 		}
 	}
