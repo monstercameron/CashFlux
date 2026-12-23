@@ -61,7 +61,7 @@ func (f *facts) oldBills(limit int) (*Bills, error) {
 
 func (f *facts) oldBudgets(atRisk bool, limit int) *Budgets {
 	statuses, unavailable := f.budgetStatuses(f.start, f.end)
-	out := &Budgets{Total: len(f.budgets), Unavailable: unavailable}
+	out := &Budgets{Total: len(statuses) + len(unavailable), Unavailable: unavailable}
 	for _, status := range statuses {
 		if atRisk && status.State != budgeting.StateNear && status.State != budgeting.StateOver {
 			continue

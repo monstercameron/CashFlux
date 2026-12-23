@@ -114,8 +114,10 @@ func (s service) picture(r kernel.Reader, view View) (picture, error) {
 	p.inPlan, _ = split(p.all, p.started)
 	began, booked := cashflow.FirstDay(p.figures.Transactions)
 	for _, b := range budgeting.ViewBudgets(p.inPlan, view.MemberID) {
-		v := budgeting.EvaluateViewBudget(b, p.figures)
-		if start, _ := budgeting.PreviousPeriodRangeAnchored(b.Period, p.day, p.weekStart, p.payday); !booked || start.Before(began) {
+		own := p.figures
+		own.Period, _ = own.Period.For(b, p.to)
+		v := budgeting.EvaluateViewBudget(b, own)
+		if start, _ := budgeting.PreviousPeriodRangeAnchored(b.Period, own.Period.Anchor, p.weekStart, p.payday); !booked || start.Before(began) {
 			v.HasPrior = false // the records do not have that period, or only a part of it
 		}
 		p.views = append(p.views, v)
@@ -123,9 +125,10 @@ func (s service) picture(r kernel.Reader, view View) (picture, error) {
 	return p, nil
 }
 
-// started reports whether a budget was part of the plan when the view began.
+// started reports whether a budget is part of the plan of the view: it began before or during it.
 func (p picture) started(b domain.Budget) bool {
-	return b.EffectiveFrom.IsZero() || !p.from.Before(dateutil.DayStart(b.EffectiveFrom))
+	_, ok := p.figures.Period.For(b, p.to)
+	return ok
 }
 
 // lastDay returns the last day of a period that ends before a day.

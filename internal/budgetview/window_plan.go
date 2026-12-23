@@ -8,6 +8,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -42,6 +43,10 @@ func WindowPlan(statuses []budgeting.Status, start, end time.Time, rates currenc
 			switch budget.Period {
 			case domain.PeriodWeekly, domain.PeriodBiweekly, domain.PeriodSemimonthly:
 				at = coveredStart
+				// One that began within the month counts for all of it, as its spending does.
+				if begins := dateutil.DayStart(budget.EffectiveFrom); begins.Before(coveredEnd) {
+					at = later(at, begins)
+				}
 			}
 			base, err := budgeting.BudgetBaseAt(budget, at)
 			if !status.Start.IsZero() && status.Start.Equal(at) && status.Base.Currency != "" {

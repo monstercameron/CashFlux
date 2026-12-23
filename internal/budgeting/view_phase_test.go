@@ -30,3 +30,20 @@ func TestViewBudgetOutsideTheCurrentPeriod(t *testing.T) {
 		}
 	}
 }
+
+func TestABudgetIsMeasuredFromTheDayItBegan(t *testing.T) {
+	day := func(month time.Month, d int) time.Time { return time.Date(2026, month, d, 0, 0, 0, 0, time.UTC) }
+	view := ViewPeriod{Anchor: day(3, 1), Now: day(5, 4), WeekStart: time.Monday}
+	for _, c := range []struct {
+		begins, at time.Time
+		ok         bool
+	}{
+		{time.Time{}, day(3, 1), true}, {day(2, 1), day(3, 1), true}, {day(3, 1), day(3, 1), true},
+		{day(3, 23), day(3, 23), true}, {day(3, 31).Add(9 * time.Hour), day(3, 31), true}, {day(4, 1), day(4, 1), false},
+	} {
+		at, ok := view.For(domain.Budget{EffectiveFrom: c.begins}, day(4, 1))
+		if ok != c.ok || !at.Anchor.Equal(c.at) || !at.Now.Equal(view.Now) || at.WeekStart != view.WeekStart {
+			t.Errorf("a budget from %v is measured at %+v, %v", c.begins, at, ok)
+		}
+	}
+}

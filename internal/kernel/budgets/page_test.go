@@ -133,6 +133,51 @@ func line(t *testing.T, p budgets.Page, id string) budgets.Line {
 	return budgets.Line{}
 }
 
+// A budget can begin in the middle of a month, because its own periods are shorter. It is on the page from
+// that month on, measured over a period that it had, and Home counts the same budgets.
+func TestABudgetThatBeginsDuringTheMonthIsOnThePage(t *testing.T) {
+	for _, c := range []struct {
+		period budgets.Period
+		begins int
+	}{{budgets.Weekly, 22}, {budgets.EveryTwoWeeks, 22}, {budgets.TwiceAMonth, 16}, {budgets.Monthly, 1}} {
+		t.Run(string(c.period), func(t *testing.T) {
+			f, api := household(t)
+			f.Clock.Set(date(time.March, 27))
+			added := draft("travel", 72001)
+			added.Period, added.Day = c.period, date(time.March, 27)
+			if _, err := api.Add(t.Context(), added); err != nil {
+				t.Fatal(err)
+			}
+			begins := stored(t, f, added.ID).EffectiveFrom
+			if !begins.Equal(date(time.March, c.begins)) {
+				t.Fatalf("it begins on %v", begins)
+			}
+			kerneltest.Seed(t, f, kernel.Transactions, spend("ticket", "travel", date(time.March, 27), 5000))
+			on := func(month time.Month) (found *budgets.Line) {
+				for _, l := range page(t, api, monthView(month, "")).Budgets {
+					if l.ID == added.ID {
+						found = &l
+					}
+				}
+				return found
+			}
+			// In the month itself, and when somebody looks back at it.
+			for _, today := range []time.Time{date(time.March, 27), date(time.May, 4)} {
+				f.Clock.Set(today)
+				if l := on(time.March); l == nil || !l.From.Equal(begins) || l.Spent != usd(5000) || l.Limit != usd(72001) {
+					t.Errorf("on %s March has %+v, and it begins on %v", today.Format(time.DateOnly), l, begins)
+				}
+				if l := on(time.February); l != nil {
+					t.Errorf("on %s February has a budget that begins in March: %+v", today.Format(time.DateOnly), l)
+				}
+				if on(time.April) == nil {
+					t.Errorf("on %s April does not have it", today.Format(time.DateOnly))
+				}
+			}
+		})
+	}
+}
+
 func write(out *bytes.Buffer, p budgets.Page) {
 	total := func(name string, v kernel.Total) { fmt.Fprintf(out, "  %-10s %v %v\n", name, v.Amount, v.Missing) }
 	total("planned", p.Planned)

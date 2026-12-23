@@ -31,6 +31,20 @@ func ResolveViewPeriod(start, end, now time.Time, weekStart time.Weekday, payCyc
 	return ViewPeriod{Anchor: anchor, Now: now, WeekStart: weekStart, PayCycleAnchor: payCycleAnchor}
 }
 
+// For returns when to measure a budget in a view that ends before end: the moment of the view, or the
+// first day of the budget when it began later. ok is false for a budget that begins after the view. A
+// budget with a period shorter than a month can begin in the middle of one.
+func (p ViewPeriod) For(b domain.Budget, end time.Time) (at ViewPeriod, ok bool) {
+	if b.EffectiveFrom.IsZero() {
+		return p, true
+	}
+	begins := dateutil.DayStart(b.EffectiveFrom)
+	if p.Anchor.Before(begins) {
+		p.Anchor = begins
+	}
+	return p, begins.Before(end)
+}
+
 // ViewInput contains the immutable ledger inputs for evaluating one budget.
 type ViewInput struct {
 	// Ledger is an explicit scope-local refund read model. When nil, the legacy
