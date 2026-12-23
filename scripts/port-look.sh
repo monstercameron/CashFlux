@@ -177,6 +177,8 @@ commit=$(printf 'look: %s (never lands)\n\nCo-Authored-By: Claude Code <noreply@
 since=$(date +%s) went="$store/port-look-went"
 mkdir -p "$went"
 if read -r pid old < "$slots/$agent" && { kill -0 "$pid" || { [ "$(cat "$went/$agent")" != "$pid" ] && [ $((since - old)) -lt 10800 ]; }; }; then since=${old:-0}; fi 2>/dev/null
+# The file port-look-first names the agents whose run a landing waits for. They go before all others.
+! grep -qx "$agent" "$store/port-look-first" 2>/dev/null || since=0
 echo "$$ $since" > "$slots/$agent"
 # before counts those who came earlier and are still there.
 before() {
@@ -192,15 +194,15 @@ before() {
 trains() {
   gh api "repos/{owner}/{repo}/actions/runs?status=queued&per_page=100" --jq '[.workflow_runs[] | select(.head_branch == "port/check/all" or (.head_branch == "port/check/one" and (.created_at | fromdateiso8601) < now - 300))] | length'
 }
-# Trains and checks can wait for a runner without a gap for hours. So the two that came first go anyway once
-# they have waited for half an hour: then pictures take two runners at most from what goes first.
+# Trains and checks can wait for a runner without a gap for hours. So the one that came first goes anyway once
+# it has waited for half an hour: then pictures take one runner at most from what goes first.
 told=""
 while :; do
   others=$(before)
   if [ "$others" -lt 4 ]; then
     waits=$(trains)
     [ "$waits" != 0 ] || break
-    [ -z "$waits" ] || [ "$others" -gt 1 ] || [ $(($(date +%s) - since)) -lt 1800 ] || { say "waited for half an hour, so it goes now"; break; }
+    [ -z "$waits" ] || [ "$others" -gt 0 ] || [ $(($(date +%s) - since)) -lt 1800 ] || { say "waited for half an hour, so it goes now"; break; }
     why="a train waits for a runner and goes first"
     [ -n "$waits" ] || why="GitHub does not answer"
   else
