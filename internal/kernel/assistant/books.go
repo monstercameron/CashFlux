@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/counted"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
@@ -41,7 +42,7 @@ type books struct {
 	weekStart  time.Weekday
 
 	statuses []budgeting.Status // once budgetStatuses has run
-	noRate   map[string]string  // the budgets it could not work out, with their currency
+	noRate   map[string]string  // the budgets it could not work out, with the currency that has no rate
 }
 
 func readBooks(r kernel.Reader, now time.Time) (*books, error) {
@@ -97,7 +98,7 @@ func (b *books) budgetStatuses() ([]budgeting.Status, error) {
 	if err != nil {
 		return nil, err
 	}
-	b.noRate = map[string]string{}
+	statuses, noRate := []budgeting.Status(nil), map[string]string{}
 	for _, budget := range b.budgets {
 		view := budgeting.EvaluateViewBudget(budget, input)
 		status := view.Status
@@ -105,14 +106,38 @@ func (b *books) budgetStatuses() ([]budgeting.Status, error) {
 		case budget.IsSaving():
 			continue
 		case view.Error != nil:
-			b.noRate[budget.ID] = budget.Limit.Currency
+			code := b.unrated(view)
+			if code == "" {
+				return nil, view.Error
+			}
+			noRate[budget.ID] = code
 			continue
 		}
 		status.Budget.Name = b.budgetName(budget)
-		b.statuses = append(b.statuses, status)
+		statuses = append(statuses, status)
 	}
-	budgeting.SortViewStatuses(b.statuses, nil)
+	budgeting.SortViewStatuses(statuses, nil)
+	b.statuses, b.noRate = statuses, noRate
 	return b.statuses, nil
+}
+
+// unrated returns the currency without an exchange rate that is in the way of a budget: its own, or that
+// of a payment it counts. It is empty when something else is wrong.
+func (b *books) unrated(view budgeting.ViewBudget) string {
+	if !errors.Is(view.Error, currency.ErrUnknownRate) && !errors.Is(view.Error, currency.ErrInvalidRate) {
+		return ""
+	}
+	if own := view.Budget.Limit.Currency; !b.Rates.Has(own) {
+		return own
+	}
+	covers := func(id string) bool { return view.Budget.TracksCategory(id) || view.Covers[id] }
+	for _, payment := range b.Transactions {
+		counts := covers(payment.CategoryID) || slices.ContainsFunc(payment.Splits, func(s domain.CategorySplit) bool { return covers(s.CategoryID) })
+		if counts && !b.Rates.Has(payment.Amount.Currency) {
+			return payment.Amount.Currency
+		}
+	}
+	return view.Budget.Limit.Currency
 }
 
 func (b *books) budgetName(budget domain.Budget) string {

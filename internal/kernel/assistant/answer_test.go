@@ -189,6 +189,23 @@ func TestAnswersFollowTheSettings(t *testing.T) {
 	}
 }
 
+// A budget that cannot be worked out names the currency that has no rate, also when it is that of a
+// payment. When something else is wrong nobody is sent to the exchange rates.
+func TestBudgetsThatCannotBeWorkedOut(t *testing.T) {
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Budgets, domain.Budget{ID: "b-fun", Name: "Treats", CategoryID: "fun", Period: domain.PeriodYearly, Limit: usd(120000), Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID})
+	h.answers(t, map[string][]Fact{"how is the treats budget": {{Kind: SayBudget, Name: "Treats", Amount: usd(120000), Until: day(12, 31)}}})
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, account("uk", "London", domain.TypeChecking, money.New(5000, "GBP")))
+	tea := pay("tea", day(3, 10), "Tea house", "fun", 0)
+	tea.AccountID, tea.Amount = "uk", money.New(-700, "GBP")
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions, tea)
+	h.answers(t, map[string][]Fact{"how is the treats budget": {{Kind: SayUnknown, Name: "Treats", Currencies: []string{"GBP"}}}})
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions, pay("huge", day(3, 11), "Corner shop", "food", -math.MaxInt64))
+	if got, err := h.Answer(t.Context(), "how are the budgets"); err == nil {
+		t.Errorf("%+v", got)
+	}
+}
+
 func TestAnswersOfAnEmptyHousehold(t *testing.T) {
 	h := &home{Fixture: kerneltest.New(t)}
 	h.API = New(h.Kernel)
