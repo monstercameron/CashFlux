@@ -26,7 +26,7 @@ func chart(ctx context.Context, shown studio.Shown, table, low bool) h.Node {
 		return shareBar(ctx, shown)
 	}
 	if past := course(shown); past != nil {
-		return design.Trend(ctx, design.TrendOpts{Title: kit.Lit(message(ctx, shown).String(ctx)), Past: rx.Const(past)})
+		return design.Trend(ctx, design.TrendOpts{Title: kit.Lit(message(ctx, shown).String(ctx)), Past: rx.Const(past), Small: low})
 	}
 	return monthBars(ctx, shown, table, low)
 }

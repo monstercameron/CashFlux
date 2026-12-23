@@ -49,6 +49,10 @@ func TestWall(t *testing.T) {
 	if len(s.QueryAll(`[data-tile="trip-money"] a[href="/studio?edit=trip-money"]`)) != 1 {
 		t.Error("the tile does not lead to its form")
 	}
+	// The whole tile leads to the numbers, so nothing in the picture has to be pressed.
+	if strings.Contains(tileOf(t, s, "worth").Text(), "Show the numbers") {
+		t.Error("the small picture of a line has a fold of its own")
+	}
 	// What the household has made comes first, and finished tiles to start from follow.
 	s.WaitFor("the finished tiles", has(s, "Start from a finished tile"))
 	if text := s.Text(); strings.Index(text, "Start from a finished tile") < strings.Index(text, "On Home") {
