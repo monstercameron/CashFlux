@@ -404,7 +404,7 @@ func handleMetrics(cfg Config, store *Store) http.HandlerFunc {
 		// are operator-only: the endpoint used to serve them to any authenticated
 		// user. A scraper authenticates with the static server token (operator) or an
 		// admin user; a regular Cloud user is denied.
-		if !httpOperatorAuthorized(user, cfg) {
+		if !httpOperatorAuthorized(user, cfg, store) {
 			writeErrorJSON(w, ErrorReasonPermissionDenied, "operator access required")
 			return
 		}
@@ -417,9 +417,16 @@ func handleMetrics(cfg Config, store *Store) http.HandlerFunc {
 // operator authority: it presents the configured static server token (whose
 // holder is the operator in self-host token mode), or its user is an
 // operator-designated admin (CASHFLUX_SERVER_ADMIN_USER_IDS). Used to gate the
-// cross-tenant operator surfaces (metrics, the global audit log).
-func httpOperatorAuthorized(user AuthUser, cfg Config) bool {
-	return cfg.IsAdmin(user.ID) || cfg.matchesStaticToken(user.Token)
+// metrics; whoever passes must also pass adminOperatorAuthorized.
+func httpOperatorAuthorized(user AuthUser, cfg Config, store *Store) bool {
+	if cfg.matchesStaticToken(user.Token) {
+		return true
+	}
+	if !cfg.IsAdmin(user.ID) || store == nil {
+		return false
+	}
+	allowed, _, err := adminOperatorAuthorized(user, cfg, store)
+	return err == nil && allowed
 }
 
 func securityHeadersMiddleware(next http.Handler) http.Handler {
