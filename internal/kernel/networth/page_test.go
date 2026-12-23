@@ -466,12 +466,16 @@ func TestNothingToSay(t *testing.T) {
 	apart := owned("apart", domain.TypeSavings, "USD", 5)
 	apart.ExcludeFromNetWorth = true
 	kerneltest.Seed(t, f, kernel.Accounts, apart)
-	if p := show(t, api, 6); p.Empty || p.Answer.Way != networth.NoneCounted || p.Counted != 0 || len(p.LeftOut) != 1 || p.LeftOut[0].Worth != usd(5) {
+	if p := show(t, api, 6); p.Empty || p.Answer.Way != networth.NoneCounted || p.Counted != 0 || len(p.LeftOut) != 1 || p.LeftOut[0].Worth != usd(5) ||
+		!reflect.DeepEqual(p.Own.Total, kernel.Total{Amount: usd(0)}) || !reflect.DeepEqual(p.Owe.Total, kernel.Total{Amount: usd(0)}) || p.Reserve.Cash != usd(0) {
 		t.Errorf("with everything left out: %+v", p)
 	}
 	kerneltest.Seed(t, f, kernel.Accounts, owned("yen", domain.TypeSavings, "JPY", 300))
 	p := show(t, api, 6)
-	if p.Answer.Way != networth.NoRates || p.Net.Complete() || !slices.Equal(p.Net.Missing, []string{"JPY"}) || len(p.LeftOut) != 2 || len(p.Points) != 0 || p.Next != nil {
+	wantMissing := kernel.Total{Amount: usd(0), Missing: []string{"JPY"}}
+	if p.Answer.Way != networth.NoRates || !reflect.DeepEqual(p.Net, wantMissing) ||
+		!reflect.DeepEqual(p.Own.Total, wantMissing) || !reflect.DeepEqual(p.Owe.Total, wantMissing) || p.Reserve.Cash != usd(0) ||
+		len(p.LeftOut) != 2 || len(p.Points) != 0 || p.Next != nil {
 		t.Errorf("with nothing but yen: %+v", p)
 	}
 	var invalid *kernel.InvalidError

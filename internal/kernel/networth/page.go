@@ -43,6 +43,8 @@ func (f *facts) page() (Page, error) {
 		}
 	}
 	if len(counted) == 0 {
+		zero := kernel.Total{Amount: f.base(0), Missing: missing}
+		out.Own.Total, out.Owe.Total, out.Reserve.Cash = zero, zero, f.base(0)
 		out.Answer, err = f.answer(out, missing)
 		return out, err
 	}
