@@ -3,7 +3,6 @@
 package allocate
 
 import (
-	"cmp"
 	"context"
 	"slices"
 
@@ -18,83 +17,97 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// Room for the places in the picture. The ones that get least are drawn as one when there are more.
-const drawn = 6
+// mostDrawn is how many places have an end of their own in the picture. The others share one.
+const mostDrawn = 7
 
-// othersID is the step of all places without a step of their own. It opens nothing.
-const othersID = "others"
+// The ends that are no places.
+const (
+	othersID = "others"
+	restID   = "rest"
+)
 
-// split is the plan whose parts are drawn: the one for the amount, or without one what would become
-// of all that can be spared. It is nil when no place gets anything.
-func (s sheet) split() *allocation.Plan {
-	plan := &s.Plan
-	if plan.Amount == nil {
-		plan = s.spare
-	}
-	if plan == nil || plan.Amount == nil || len(takers(plan)) == 0 {
-		return nil
-	}
-	return plan
+// takers are the places that get something or whose amount somebody chose, in their order.
+func takers(plan allocation.Plan) []allocation.Place {
+	return slices.DeleteFunc(slices.Clone(plan.Places), func(p allocation.Place) bool { return p.Gets == nil || p.Gets.IsZero() && !p.Fixed })
 }
 
-// takers are the places that get something, in their order.
-func takers(plan *allocation.Plan) []allocation.Place {
-	return slices.DeleteFunc(slices.Clone(plan.Places), func(p allocation.Place) bool { return p.Gets == nil || p.Gets.IsZero() })
-}
+// drawn says that there is a split to draw. Amounts that do not fit into the whole have no picture.
+func (s sheet) drawn() bool { return s.Amount != nil && s.Over == nil && len(takers(s.Plan)) > 0 }
 
-// picture draws how the amount is used up, one step down for each place. A press opens the place.
+// picture shows the money going to its places, each as thick as its amount. Pressing a place brings up
+// its amount, and dragging that moves the others with it.
 func (p *page) picture(_ context.Context, now rx.Getter[sheet]) h.Node {
-	return h.If(func(t *rx.Track) bool { return now(t).split() != nil }, func(ctx context.Context) h.Node {
-		plan := func(t *rx.Track) allocation.Plan {
-			if split := now(t).split(); split != nil {
-				return *split
-			}
-			return allocation.Plan{Amount: &money.Money{}}
-		}
+	return h.If(func(t *rx.Track) bool { return now(t).drawn() }, func(ctx context.Context) h.Node {
 		return design.Showpiece(ctx, design.ShowpieceOpts{
-			ID: "split", Title: kit.Fn(func(t *rx.Track) string { return pictureTitle(ctx, now(t), plan(t)) }),
-			Picture: design.ReasonsPicture(design.ReasonsOpts{
-				From: func(t *rx.Track) design.Reason {
-					return design.Reason{Name: i18n.T(ctx, "web.allocate.picture.from"), Amount: *plan(t).Amount}
+			ID: "split", Title: kit.Fn(func(t *rx.Track) string { return pictureTitle(ctx, p.shown(t)) }),
+			Control: p.amounts,
+			Picture: design.FlowPicture(design.FlowOpts{
+				Through: func(t *rx.Track) design.FlowEnd {
+					s := p.shown(t)
+					if s.Amount == nil {
+						return design.FlowEnd{}
+					}
+					return design.FlowEnd{ID: "amount", Name: s.from().Name, Amount: *s.Amount}
 				},
-				To: func(t *rx.Track) design.Reason {
-					return design.Reason{Name: i18n.T(ctx, "web.allocate.picture.to"), Amount: plan(t).Rest}
-				},
-				Reasons: func(t *rx.Track) []design.Reason { return steps(ctx, plan(t)) },
+				To: func(t *rx.Track) []design.FlowEnd { return ends(ctx, p.shown(t), p.trial.of(t)) },
 			}),
-			Choose: p.open, ChooseLabel: kit.Msg("web.allocate.picture.open"), CanChoose: func(id string) bool { return id != othersID },
-			Waits: func(t *rx.Track) bool { return now(t).look != p.look(t) },
+			Choose: func(id string) { p.put(map[string]string{tryKey: id}) },
+			Waits:  p.waits,
 		})
 	})
 }
 
-func pictureTitle(ctx context.Context, s sheet, plan allocation.Plan) string {
-	switch {
-	case s.Amount == nil:
-		return i18n.T(ctx, "web.allocate.picture.spare", amount("amount", *plan.Amount))
-	case plan.Rest.IsZero():
-		return i18n.T(ctx, "web.allocate.picture.all", amount("amount", *plan.Amount))
+func pictureTitle(ctx context.Context, s sheet) string {
+	if s.Amount == nil {
+		return ""
 	}
-	return i18n.T(ctx, "web.allocate.picture.some", amount("rest", plan.Rest), amount("amount", *plan.Amount))
+	if s.Rest.IsZero() {
+		return i18n.T(ctx, "web.allocate.picture.all", amount("amount", *s.Amount))
+	}
+	return i18n.T(ctx, "web.allocate.picture.some", amount("rest", s.Rest), amount("amount", *s.Amount))
 }
 
-// steps are the places with what each takes off the amount.
-func steps(ctx context.Context, plan allocation.Plan) []design.Reason {
-	places := takers(&plan)
-	alone := len(places)
-	if alone > drawn {
-		alone = drawn - 1
-		slices.SortStableFunc(places, func(a, b allocation.Place) int { return cmp.Compare(b.Gets.Amount, a.Gets.Amount) })
+// ends are the places in their order, then the ones without room as one, then what stays. The place
+// whose amount can be dragged always has its own end.
+func ends(ctx context.Context, s sheet, chosen string) []design.FlowEnd {
+	places := takers(s.Plan)
+	room := len(places)
+	if room > mostDrawn+1 {
+		room = mostDrawn
+		if slices.IndexFunc(places, func(p allocation.Place) bool { return p.ID == chosen }) >= room {
+			room--
+		}
 	}
-	out := make([]design.Reason, 0, drawn)
-	left := *plan.Amount
-	for _, place := range places[:alone] {
-		out = append(out, design.Reason{ID: place.ID, Name: place.Name, Amount: place.Gets.Neg()})
-		left.Amount -= place.Gets.Amount
+	var out []design.FlowEnd
+	var others []money.Money
+	for i, place := range places {
+		if i >= room && place.ID != chosen {
+			others = append(others, *place.Gets)
+			continue
+		}
+		out = append(out, design.FlowEnd{ID: place.ID, Name: place.Name, Note: note(ctx, place), Amount: *place.Gets, Opens: true})
 	}
-	if more := len(places) - alone; more > 0 {
-		out = append(out, design.Reason{ID: othersID, Name: i18n.Plural(ctx, "web.allocate.picture.others", float64(more), i18n.Int("count", more)),
-			Amount: money.New(plan.Rest.Amount-left.Amount, left.Currency)})
+	if len(others) > 0 {
+		total, err := money.Sum(others...)
+		if err != nil {
+			return nil // more than an amount can hold, and then there is no plan
+		}
+		out = append(out, design.FlowEnd{ID: othersID, Name: i18n.Plural(ctx, "web.allocate.picture.others", float64(len(others)), i18n.Int("count", len(others))),
+			Amount: total, Kind: design.FlowRest})
+	}
+	if !s.Rest.IsZero() {
+		out = append(out, design.FlowEnd{ID: restID, Name: i18n.T(ctx, "web.allocate.picture.rest"), Amount: s.Rest, Kind: design.FlowKept})
 	}
 	return out
+}
+
+// note says what the part of a place does there, in a few words.
+func note(ctx context.Context, place allocation.Place) string {
+	if said := effects(ctx, place); len(said) > 0 {
+		return said[0]
+	}
+	if place.Does == allocation.Stay {
+		return i18n.T(ctx, "web.allocate.effect.stays")
+	}
+	return ""
 }

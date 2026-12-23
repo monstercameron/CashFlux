@@ -45,6 +45,7 @@ func newFake(app *webuitest.App) *fake {
 
 func (f *fake) Plan(ctx context.Context, ask allocation.Ask) (allocation.Plan, error) {
 	plan, err := f.API.Plan(ctx, ask)
+	plan.Places = slices.Clone(plan.Places)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.edit != nil {
@@ -177,8 +178,11 @@ func TestAnswers(t *testing.T) {
 			api := newFake(app)
 			api.edit = func(p *allocation.Plan) {
 				p.Opening, p.Rest, p.Amount = test.opening, usd(test.rest), pointer(usd(500_00))
+				if test.opening.Case == allocation.CaseNext {
+					p.Source = nil // with money to share out from, the amount comes first
+				}
 			}
-			s := open(t, app, api, "/allocate")
+			s := open(t, app, api, "/allocate?amount=500.00")
 			s.WaitFor("the answer", has(s, test.want))
 		})
 	}
@@ -191,7 +195,7 @@ func TestConcerns(t *testing.T) {
 	}{
 		"short":  {allocation.Concern{Kind: allocation.ConcernShort, Amount: usd(120_00), Use: pointer(usd(380_00))}, "Everyday Checking has $1,980 free, $120 less than that.", "Use $380"},
 		"spoken": {allocation.Concern{Kind: allocation.ConcernSpoken, Amount: usd(140_00), Until: time.Date(2025, 12, 31, 0, 0, 0, 0, time.UTC), Use: pointer(usd(360_00))}, "Bills and goals need $140 of this by Dec 31.", "Use $360"},
-		"keep":   {allocation.Concern{Kind: allocation.ConcernKeep, Amount: usd(410_00), Use: pointer(usd(410_00))}, "You want to keep $500 in cash. This would leave $410.", "Use $410"},
+		"keep":   {allocation.Concern{Kind: allocation.ConcernKeep, Amount: usd(410_00), Use: pointer(usd(410_00))}, "You want to keep $500 in cash. After bills and goals this would leave $410.", "Use $410"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			app := webuitest.New(t)
@@ -211,11 +215,37 @@ func TestConcerns(t *testing.T) {
 			p.Concern = &allocation.Concern{Kind: allocation.ConcernGoals, Amount: usd(350_00)}
 		}
 		s := open(t, app, api, "/allocate")
-		s.WaitFor("the concern", has(s, "Your goals still need $350 this month."))
+		s.WaitFor("the concern", has(s, "Your goals still need $350 this month. That is already kept back."))
 		if href, _ := s.Find("link", "Set aside").Attr("href"); href != "/goals?open=aside" {
 			t.Errorf("the way to Goals goes to %q", href)
 		}
 	})
+}
+
+// The rules say what they do with the money: the next step of Fix my finances is served before the
+// way to split counts.
+func TestWhatTheSplitDoes(t *testing.T) {
+	for _, test := range []struct {
+		split allocation.Split
+		step  bool
+		want  string
+	}{
+		{allocation.Each, false, "Every place gets a part, and what comes first the most."},
+		{allocation.Order, false, "Each place gets all it can take before the next one gets anything."},
+		{allocation.Each, true, "Your next step gets all it can take first. The other places each get a part of what is left."},
+		{allocation.Order, true, "Your next step gets all it can take first, then each other place in turn."},
+	} {
+		app := webuitest.New(t)
+		api := newFake(app)
+		api.edit = func(p *allocation.Plan) {
+			p.Rules.Split = test.split
+			for i := range p.Places {
+				p.Places[i].InPlan = test.step && i == 0
+			}
+		}
+		s := open(t, app, api, "/allocate")
+		s.WaitFor("what the split does", has(s, test.want))
+	}
 }
 
 func TestEmpty(t *testing.T) {
@@ -230,15 +260,64 @@ func TestNothingToShareFrom(t *testing.T) {
 	app := webuitest.New(t)
 	s := open(t, app, newFake(app), "/allocate?member=kim&amount=500")
 	s.WaitFor("what is missing", has(s, "Add a cash or savings account to share out money from it."))
-	if strings.Contains(s.Text(), "Check and share out") {
+	if strings.Contains(s.Text(), "Share out $") {
 		t.Error("money from nowhere can be shared out")
+	}
+}
+
+const free = "You have $1,412 free, and Sapphire Card comes first."
+
+// Whoever opens the page finds all that is free shared out already.
+func TestThePageBeginsWithWhatIsFree(t *testing.T) {
+	app := webuitest.New(t)
+	s := open(t, app, newFake(app), "/allocate")
+	s.WaitFor("the answer", has(s, free))
+	s.WaitFor("the picture", has(s, "All of $1,412 finds a place"))
+	s.WaitFor("the amount in the field", func() bool { return s.Field("How much?").Value() == "1412.00" })
+	s.Find("button", "Share out $1,412")
+	if strings.Contains(s.Text(), "of it is in") {
+		t.Error("the page tells how much of all is in the account that has all of it")
+	}
+	s.Field("Where is it now?").Change("rainy")
+	s.WaitFor("what this account has of it", has(s, "$1,200 of it is in Rainy Day Savings."))
+	s.Find("button", "Share out $1,200")
+	s.Field("Where is it now?").Change("reise")
+	s.WaitFor("what is shared out in euros", has(s, "This page shares out €340 from Reisekonto."))
+}
+
+func TestNothingFree(t *testing.T) {
+	for kind, want := range map[allocation.ShortKind]string{
+		allocation.ShortBills: "Nothing is free. Your bills need $80 more than you have.",
+		allocation.ShortAside: "Nothing is free. Your bills need $80 of what is set aside for goals.",
+		allocation.ShortGoals: "Nothing is free. Your goals still need $80 more this month.",
+		allocation.ShortKeep:  "Nothing is free. You are $80 short of the cash you want to keep.",
+		"":                    "Nothing is free to share out right now.",
+	} {
+		app := webuitest.New(t)
+		api := newFake(app)
+		api.edit = func(p *allocation.Plan) {
+			p.Available, p.Spendable = usd(0), usd(0)
+			p.Concern = &allocation.Concern{Kind: allocation.ConcernGoals, Amount: usd(80_00)}
+			if kind != "" {
+				p.Short = &allocation.Short{Kind: kind, Amount: usd(80_00)}
+			}
+		}
+		s := open(t, app, api, "/allocate")
+		s.WaitFor("the answer", has(s, want))
+		s.WaitFor("what comes first", has(s, "When there is money again, Sapphire Card comes first."))
+		if strings.Contains(s.Text(), "Share out $") {
+			t.Errorf("%q: something can be shared out", kind)
+		}
+		if said := strings.Contains(s.Text(), "Your goals still need $80 this month."); said != (kind == "") {
+			t.Errorf("%q: what the goals need stands there: %v", kind, said)
+		}
 	}
 }
 
 func TestTypingAnAmount(t *testing.T) {
 	app := webuitest.New(t)
 	s := open(t, app, newFake(app), "/allocate")
-	s.WaitFor("the order", has(s, "Your next money does most on Sapphire Card"))
+	s.WaitFor("what is free", has(s, free))
 	s.Fill("How much?", "1,000")
 	s.WaitFor("the split", has(s, "of $1,000. 6 more places share the rest."))
 	if got := s.Field("How much?").Value(); got != "1,000" {
@@ -251,10 +330,63 @@ func TestTypingAnAmount(t *testing.T) {
 			t.Errorf("%q took the last split away", wrong)
 		}
 	}
-	s.User.Clear(s.Field("How much?"))
-	s.WaitFor("the order again", has(s, "Your next money does most on Sapphire Card"))
-	s.Press("button", "Use what you can spare, $1,412")
-	s.WaitFor("the split of it", has(s, "of $1,412."))
+	s.Fill("How much?", "800")
+	s.WaitFor("the split of another amount", has(s, "of $800."))
+	s.Press("button", "Use $1,412 from Everyday Checking")
+	s.WaitFor("all that is free", has(s, free))
+	s.WaitFor("the amount in the field", func() bool { return s.Field("How much?").Value() == "1412.00" })
+}
+
+// parts are the amounts in the picture, the whole first.
+func parts(s *webuitest.Screen) []string {
+	var out []string
+	for _, end := range s.QueryAll(`[data-showpiece="split"] li`) {
+		out = append(out, end.Text())
+	}
+	return out
+}
+
+func TestChangingTheAmountOfAPlace(t *testing.T) {
+	app := webuitest.New(t)
+	api := newFake(app)
+	s := open(t, app, api, "/allocate?amount=500.00")
+	s.WaitFor("the slider of what comes first", func() bool { return len(s.QueryAll(`input[type="range"]`)) == 1 })
+	s.WaitFor("its reason", has(s, "It costs you 22% a year, more than any other place earns."))
+	before := parts(s)
+	s.Press("button", "Give Sapphire Card more")
+	s.WaitFor("the picture with more", func() bool { return !slices.Equal(parts(s), before) })
+	s.WaitFor("the amount of the card", has(s, "$150.00"))
+	s.Press("button", "Share out $500")
+	s.WaitFor("the message", has(s, "Shared out $500"))
+	api.mu.Lock()
+	asked := api.shares[0].Ask.Fixed
+	api.mu.Unlock()
+	if len(asked) != 1 || !asked["account:sapphire"].Equal(usd(150_00)) {
+		t.Errorf("shared out with %v", asked)
+	}
+}
+
+func TestChoosingAnotherPlaceInThePicture(t *testing.T) {
+	app := webuitest.New(t)
+	s := open(t, app, newFake(app), "/allocate?amount=500.00")
+	s.WaitFor("the places", func() bool { return len(s.QueryAll(`[data-end="goal:trip"]`)) == 1 })
+	s.QueryAll(`[data-end="goal:trip"]`)[0].Click()
+	s.WaitFor("its reason", has(s, "It needs $900 more by Jun 30"))
+	s.Press("button", "Give Trip to Portugal less")
+	s.WaitFor("the amount of the trip", has(s, "$50.00"))
+	s.Press("button", "Share it again")
+	s.WaitFor("no amount that was chosen", hasNot(s, "Share it again"))
+}
+
+func TestAmountsThatNoLongerFit(t *testing.T) {
+	app := webuitest.New(t)
+	s := open(t, app, newFake(app), "/allocate?amount=100.00&set=goal%253Atrip%3D150.00")
+	s.WaitFor("the reason", has(s, "The amounts you chose no longer fit."))
+	if _, off := s.Find("button", "Share out $100").Attr("disabled"); !off {
+		t.Error("they can be shared out")
+	}
+	s.Press("button", "Share it again")
+	s.WaitFor("the picture", has(s, "All of $100 finds a place"))
 }
 
 func TestAnotherAccount(t *testing.T) {
@@ -269,16 +401,13 @@ func TestShareOut(t *testing.T) {
 	app := webuitest.New(t)
 	api := newFake(app)
 	s := open(t, app, api, "/allocate?amount=500.00")
-	s.Press("button", "Check and share out")
-	s.WaitFor("what happens", has(s, "You transfer it from Everyday Checking"))
-	s.WaitFor("what is set aside", has(s, "Set aside in Everyday Checking"))
+	s.WaitFor("what a person has to do", has(s, "You make the transfers yourself"))
 	api.refuseNext(kernel.ErrConflict)
 	s.Press("button", "Share out $500")
-	s.WaitFor("the change", has(s, "Something changed. Check the amounts again."))
+	s.WaitFor("the change", has(s, "Something changed. Look at the amounts again."))
 	s.Press("button", "Share out $500")
 	s.WaitFor("the message", has(s, "Shared out $500"))
-	s.WaitFor("the order again", has(s, "Your next money does most on"))
-	s.WaitFor("the field to be empty", func() bool { return s.Field("How much?").Value() == "" })
+	s.WaitFor("what is free now", has(s, free))
 	s.Press("button", "Undo")
 	s.WaitFor("the message of Undo", hasNot(s, "Shared out $500"))
 
@@ -289,7 +418,7 @@ func TestShareOut(t *testing.T) {
 	}
 	first, second := api.shares[0], api.shares[1]
 	if first.ID == "" || first.ID != second.ID {
-		t.Errorf("the same check has the ids %q and %q", first.ID, second.ID)
+		t.Errorf("the same split has the ids %q and %q", first.ID, second.ID)
 	}
 	if second.Ask.Amount == nil || !second.Ask.Amount.Equal(usd(500_00)) || second.Ask.FromAccountID != "everyday" || second.Stamp == "" {
 		t.Errorf("asked for %+v", second)
@@ -298,13 +427,10 @@ func TestShareOut(t *testing.T) {
 
 func TestTooMuchCannotBeSharedOut(t *testing.T) {
 	app := webuitest.New(t)
-	s := open(t, app, newFake(app), "/allocate?amount=5000.00&open=share")
+	s := open(t, app, newFake(app), "/allocate?amount=5000.00")
 	s.WaitFor("the reason", has(s, "Everyday Checking has $1,980 free, $3,020 less than that."))
-	if _, off := s.Find("button", "Check and share out").Attr("disabled"); !off {
+	if _, off := s.Find("button", "Share out $5,000").Attr("disabled"); !off {
 		t.Error("more than there is can be shared out")
-	}
-	if strings.Contains(s.Text(), "CashFlux moves no money") {
-		t.Error("the check is open")
 	}
 }
 
@@ -315,11 +441,11 @@ func TestLeaveOutAndBringBack(t *testing.T) {
 	s.Press("button", "More for Sapphire Card")
 	s.Press("menuitem", "Leave it out")
 	s.WaitFor("the message", has(s, "Sapphire Card left out"))
-	s.WaitFor("the next place", has(s, "Your next money does most for Trip to Portugal"))
+	s.WaitFor("the next place", has(s, "Trip to Portugal comes first."))
 	s.WaitFor("the number", has(s, "Left out (5)"))
 	s.Press("button", "Bring back")
 	s.WaitFor("the message", has(s, "Sapphire Card is back"))
-	s.WaitFor("the place", has(s, "Your next money does most on Sapphire Card"))
+	s.WaitFor("the place", has(s, free))
 	if !api.called("out account:sapphire") || !api.called("back account:sapphire") {
 		t.Errorf("the kernel was asked for %q", api.calls)
 	}
@@ -345,7 +471,7 @@ func TestPlaceThatIsGone(t *testing.T) {
 	app := webuitest.New(t)
 	s := open(t, app, newFake(app), "/allocate?open=goal:nobody")
 	s.Press("button", "Close")
-	s.WaitFor("the page", has(s, "What comes first"))
+	s.WaitFor("the page", has(s, free))
 }
 
 func TestTransfersStillToMake(t *testing.T) {
@@ -477,12 +603,12 @@ func TestSomebodyElseChangedTheRules(t *testing.T) {
 }
 
 func TestViewersOnlyLook(t *testing.T) {
-	for _, address := range []string{"/allocate?member=maya&amount=500.00", "/allocate?member=maya&open=rules", "/allocate?member=maya&amount=500.00&open=share"} {
+	for _, address := range []string{"/allocate?member=maya&amount=500.00", "/allocate?member=maya&open=rules", "/allocate?member=maya&open=points"} {
 		app := webuitest.New(t)
 		app.Identity.Become(domain.RoleViewer)
 		s := open(t, app, newFake(app), address)
 		s.WaitFor("the note", has(s, "You can look at this page, but not change it."))
-		for _, word := range []string{"Check and share out", "Leave it out", "Enter transfer", "Add its interest rate", "Save changes", "CashFlux moves no money"} {
+		for _, word := range []string{"Share out $", "Leave it out", "Enter transfer", "Add its interest rate", "Save changes"} {
 			if strings.Contains(s.Text(), word) {
 				t.Errorf("%s offers a viewer %q", address, word)
 			}

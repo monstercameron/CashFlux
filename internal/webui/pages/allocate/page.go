@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
 
 // Package allocate is the page that decides where spare money goes. page.go holds the page,
-// answer.go its first sentence, amount.go the question, picture.go how the amount is used up, places.go
-// the list and one place, share.go the check before sharing out, aside.go what is beside the list, and
-// rules.go how money is shared.
+// answer.go its first sentence, amount.go the question, picture.go where the amount goes, trial.go the
+// amount of one place that can be dragged, share.go the button that shares it out, places.go the list
+// and one place, aside.go what is beside the list, and rules.go how money is shared.
 package allocate
 
 import (
 	"context"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -30,28 +31,30 @@ const (
 	amountKey  = "amount"
 	accountKey = "account"
 	memberKey  = "member"
+	// fixedKey holds the amounts a person chose, by place, and tryKey the place whose amount can be
+	// dragged.
+	fixedKey = "set"
+	tryKey   = "try"
 )
 
 // The drawers that are not about a place.
 const (
-	openShare  = "share"
 	openRules  = "rules"
 	openPoints = "points"
 )
 
 // look is what the address asks for. The amount is text, because only its account says how many
-// decimals it has.
-type look struct{ amount, account, member string }
+// decimals it has, and so are the amounts that were chosen.
+type look struct{ amount, account, member, fixed string }
 
 // sheet is what the kernel returned, with what it was asked. While another amount loads, the page
-// keeps showing the one before, and shares out exactly that one.
+// keeps showing the one before, and shares out exactly that one. While nobody asks for an amount, it is
+// all that can be spared.
 type sheet struct {
 	look    look
 	ask     allocation.Ask
 	sources []allocation.Source
 	allocation.Plan
-	// spare is the plan for all that can be spared, while there is no amount. Only the picture shows it.
-	spare *allocation.Plan
 }
 
 type page struct {
@@ -59,22 +62,34 @@ type page struct {
 	rc   *router.Context
 	do   *design.Command
 	data *design.Data[sheet]
+	// trial is the place whose amount can be dragged. changed says that the split became another one
+	// than the one somebody wanted to share out.
+	trial   *trial
+	changed *rx.Signal[bool]
 }
 
 // Page returns the page on the allocation area.
 func Page(area allocation.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &page{area: area, rc: rc, do: design.NewCommand(ctx)}
+		p := &page{area: area, rc: rc, do: design.NewCommand(ctx), changed: rx.New(false)}
 		p.data = design.ReadBy(ctx, p.look, p.read)
+		p.trial = p.tries(ctx)
+		// Whoever changes the question has seen that the split is another one.
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			p.look(t)
+			p.changed.Set(false)
+		})
+		dock := p.dock(ctx)
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{
 				Title:    kit.Msg("web.allocate.title"),
 				MoreFn:   p.more,
 				ViewOnly: func(t *rx.Track) bool { s, ok := p.data.Get(t); return ok && !s.CanEdit },
 				Opening:  func(t *rx.Track) *design.Opening { s, _ := p.data.Get(t); return p.opening(ctx, s) },
+				Dock:     &dock,
 				Body: func(ctx context.Context) h.Node {
 					return design.Load(ctx, design.LoadOpts[sheet]{
-						Data: p.data, Lines: 5, View: p.view,
+						Data: p.data, Lines: 5, View: func(ctx context.Context, now rx.Getter[sheet]) h.Node { return p.view(ctx, now, dock) },
 						Empty: func(s sheet) bool { return s.Opening.Case == allocation.CaseEmpty && len(s.Waiting) == 0 },
 						EmptyView: &widgets.EmptyOpts{
 							Title: kit.Msg("web.allocate.empty.title"), Text: kit.Msg("web.allocate.empty.text"), HeadingLevel: 2,
@@ -92,7 +107,25 @@ func Page(area allocation.API) router.PageFunc {
 }
 
 func (p *page) look(t *rx.Track) look {
-	return look{p.rc.Query(t, amountKey), p.rc.Query(t, accountKey), p.rc.Query(t, memberKey)}
+	return look{p.rc.Query(t, amountKey), p.rc.Query(t, accountKey), p.rc.Query(t, memberKey), p.rc.Query(t, fixedKey)}
+}
+
+// waits says that the page shows another amount than the address asks for. An amount that was dragged
+// shows at once, so it does not count.
+func (p *page) waits(t *rx.Track) bool {
+	s, _ := p.data.Get(t)
+	now := p.look(t)
+	now.fixed = s.look.fixed
+	return now != s.look
+}
+
+// shown is the sheet with the amount that is being dragged.
+func (p *page) shown(t *rx.Track) sheet {
+	s, _ := p.data.Get(t)
+	if stop, ok := p.trial.trying(t); ok {
+		s.Plan = stop.Plan
+	}
+	return s
 }
 
 // read asks for the accounts first: they say in which currency the amount is.
@@ -103,7 +136,7 @@ func (p *page) read(ctx context.Context, at look) (sheet, error) {
 		return s, err
 	}
 	if from := s.source(at.account); from != nil {
-		s.ask.FromAccountID = from.AccountID
+		s.ask.FromAccountID, s.ask.Fixed = from.AccountID, picked(at.fixed, from.Free.Currency)
 		if amount, ok := parse(at.amount, from.Free.Currency); ok {
 			s.ask.Amount = &amount
 		}
@@ -111,10 +144,8 @@ func (p *page) read(ctx context.Context, at look) (sheet, error) {
 	if s.Plan, err = p.area.Plan(ctx, s.ask); err != nil || s.Amount != nil || !s.Available.IsPositive() {
 		return s, err
 	}
-	all := s.ask
-	all.Amount = &s.Available
-	spare, err := p.area.Plan(ctx, all)
-	s.spare = &spare
+	s.ask.Amount = &s.Available
+	s.Plan, err = p.area.Plan(ctx, s.ask)
 	return s, err
 }
 
@@ -141,9 +172,50 @@ func parse(text, code string) (money.Money, bool) {
 // written is an amount as the address holds it.
 func written(m money.Money) string { return m.Format(currency.Decimals(m.Currency)) }
 
+// picked reads the amounts that were chosen, "goal%3Atrip=150.00&…". Zero is an amount here.
+func picked(text, code string) map[string]money.Money {
+	places, err := url.ParseQuery(text)
+	if err != nil {
+		return nil
+	}
+	out := map[string]money.Money{}
+	for id := range places {
+		if minor, err := money.ParseMinor(places.Get(id), currency.Decimals(code)); err == nil && minor >= 0 {
+			out[id] = money.New(minor, code)
+		}
+	}
+	return out
+}
+
+// choosing returns the chosen amounts with another one for a place, or without one for it.
+func choosing(text, id string, amount *money.Money) string {
+	places, err := url.ParseQuery(text)
+	if err != nil {
+		places = url.Values{}
+	}
+	places.Del(id)
+	if amount != nil {
+		places.Set(id, written(*amount))
+	}
+	return places.Encode()
+}
+
+// put changes words of the address without a step in the history. An empty one goes away.
+func (p *page) put(words map[string]string) {
+	at := p.rc.Location(rx.Untracked())
+	query, _ := url.ParseQuery(at.RawQuery)
+	for key, value := range words {
+		if query.Del(key); value != "" {
+			query.Set(key, value)
+		}
+	}
+	p.rc.Navigate(strings.TrimSuffix(at.Path+"?"+query.Encode(), "?"), router.WithReplace(), router.WithScroll(false))
+}
+
 func (p *page) more(*rx.Track) []widgets.MenuEntry {
 	return []widgets.MenuEntry{
 		{ID: "goals", Label: kit.Msg("web.allocate.more.goals"), OnSelect: func() { p.rc.Navigate("/goals") }},
+		{ID: "ask", Label: kit.Msg("web.allocate.ask"), OnSelect: func() { p.rc.Navigate("/assistant?about=allocate") }},
 		{ID: "studio", Label: kit.Msg("web.allocate.more.studio"), OnSelect: func() { p.rc.Navigate("/studio") }},
 	}
 }
@@ -158,8 +230,9 @@ func whenAllOut(all bool, draw drawing) drawing {
 	}
 }
 
-// view is what is under the answer: the question and the list on the left, the rest beside it.
-func (p *page) view(ctx context.Context, now rx.Getter[sheet]) h.Node {
+// view is what is under the answer: how much, where it goes and the button that shares it out on the
+// left, the rest beside it.
+func (p *page) view(ctx context.Context, now rx.Getter[sheet], dock design.DockOpts) h.Node {
 	stack := func(items ...func(context.Context) h.Node) func(context.Context) h.Node {
 		return func(ctx context.Context) h.Node {
 			return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: items})
@@ -169,19 +242,19 @@ func (p *page) view(ctx context.Context, now rx.Getter[sheet]) h.Node {
 		return func(ctx context.Context) h.Node { return draw(ctx, now) }
 	}
 	return widgets.Grid(ctx, widgets.GridOpts{Columns: 3, Gap: widgets.GapLG, Items: []widgets.GridItem{
-		{Span: 2, Body: stack(part(p.question), part(p.picture), part(p.places), part(p.check), part(whenAllOut(true, p.leftOut)))},
-		{Body: stack(part(p.waiting), part(whenAllOut(false, p.leftOut)), part(p.rules))},
+		{Span: 2, FullBelow: true, Body: stack(part(p.question), part(p.picture), func(ctx context.Context) h.Node { return p.share(ctx, now, dock) }, part(p.places), part(whenAllOut(true, p.leftOut)))},
+		{FullBelow: true, Body: stack(part(p.waiting), part(whenAllOut(false, p.leftOut)), part(p.rules))},
 	}})
 }
 
-// drawer shows what the address opens: the check, the rules or a place. A member who may only look
-// sees the page instead of the first two.
+// drawer shows what the address opens: the rules or a place. A member who may only look sees the page
+// instead of the rules.
 func (p *page) drawer(ctx context.Context) h.Node {
 	return design.Drawer(ctx, design.DrawerOpts{
 		Key: func(t *rx.Track) string {
 			word := p.rc.Query(t, design.OpenKey)
 			s, _ := p.data.Get(t)
-			if word == openShare && !s.CanShare || (word == openRules || word == openPoints) && !s.CanEdit {
+			if (word == openRules || word == openPoints) && !s.CanEdit {
 				return ""
 			}
 			return word
@@ -191,8 +264,6 @@ func (p *page) drawer(ctx context.Context) h.Node {
 		Title: func(word string) kit.Text { return p.drawerTitle(ctx, word) },
 		Body: func(ctx context.Context, word string, _ func()) h.Node {
 			switch word {
-			case openShare:
-				return p.shareOut(ctx)
 			case openRules:
 				return p.changeRules(ctx)
 			case openPoints:
@@ -207,8 +278,6 @@ func (p *page) drawerTitle(ctx context.Context, word string) kit.Text {
 	switch word {
 	case "":
 		return kit.Text{} // no drawer has been open yet
-	case openShare:
-		return p.shareTitle(ctx)
 	case openRules:
 		return kit.Msg("web.allocate.rules")
 	case openPoints:

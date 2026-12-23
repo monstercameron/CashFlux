@@ -28,39 +28,63 @@ func (s sheet) find(id string) *allocation.Place {
 	return nil
 }
 
-// places lists where the money goes, first the place that comes first.
-func (p *page) places(ctx context.Context, now rx.Getter[sheet]) h.Node {
-	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
-		func(context.Context) h.Node {
-			return h.If(func(t *rx.Track) bool { return len(now(t).Places) > 0 }, func(ctx context.Context) h.Node {
-				title := kit.Fn(func(t *rx.Track) string {
-					if now(t).Amount == nil {
-						return i18n.T(ctx, "web.allocate.list.order")
-					}
-					return i18n.T(ctx, "web.allocate.list")
-				})
-				return design.Rows(ctx, design.RowsOpts{Label: title, Title: title, Rows: func(t *rx.Track) []design.Row {
-					s := now(t)
-					rows := make([]design.Row, len(s.Places))
-					for i, place := range s.Places {
-						rows[i] = p.placeRow(ctx, s, place)
-					}
-					return rows
-				}})
+// placesShown is how many places the list shows before its button for the others.
+const placesShown = 6
+
+// listed are the places of the list. The account the money is in is no place for it to go, so it is
+// only there while a part of the amount stays in it: then the parts would not add up without it.
+func (s sheet) listed() []allocation.Place {
+	return slices.DeleteFunc(slices.Clone(s.Places), func(p allocation.Place) bool {
+		return p.Does == allocation.Stay && !p.Fixed && (p.Gets == nil || p.Gets.IsZero())
+	})
+}
+
+// places lists every place in its order, first the one that comes first. While the picture shows who
+// gets something, the list waits folded: it is for the question why, and for leaving a place out.
+func (p *page) places(_ context.Context, now rx.Getter[sheet]) h.Node {
+	return h.If(func(t *rx.Track) bool { return len(now(t).listed()) > 0 }, func(context.Context) h.Node {
+		return h.IfElse(func(t *rx.Track) bool { return now(t).drawn() }, func(ctx context.Context) h.Node {
+			return kit.Disclosure(ctx, kit.DisclosureOpts{
+				Common: kit.Common{ID: "all-places"}, Quiet: true,
+				Summary: kit.Fn(func(t *rx.Track) string {
+					return i18n.T(ctx, "web.allocate.list.all", i18n.Int("count", len(now(t).listed())))
+				}),
+				Body: func(ctx context.Context) h.Node {
+					return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+						func(ctx context.Context) h.Node { return p.placeList(ctx, kit.Msg("web.allocate.list"), kit.Text{}) },
+						func(context.Context) h.Node { return near(now) },
+					}})
+				},
 			})
-		},
-		func(context.Context) h.Node {
-			return h.If(func(t *rx.Track) bool { return now(t).Close != nil }, func(ctx context.Context) h.Node {
-				return h.P(h.Text(func(t *rx.Track) string {
-					apart := now(t).Close
-					if apart == nil {
-						return ""
-					}
-					return i18n.T(ctx, "web.allocate.list.close", amount("amount", *apart))
-				}))
-			})
-		},
+		}, func(ctx context.Context) h.Node {
+			return p.placeList(ctx, kit.Msg("web.allocate.list.order"), kit.Msg("web.allocate.list.order"))
+		})
+	})
+}
+
+func (p *page) placeList(ctx context.Context, label, title kit.Text) h.Node {
+	return design.Rows(ctx, design.RowsOpts{Label: label, Title: title, Plain: title.Zero(), Limit: placesShown, Rows: func(t *rx.Track) []design.Row {
+		s := p.shown(t)
+		places := s.listed()
+		rows := make([]design.Row, len(places))
+		for i, place := range places {
+			rows[i] = p.placeRow(ctx, s, place)
+		}
+		return rows
 	}})
+}
+
+// near says that the first two places are as good as each other.
+func near(now rx.Getter[sheet]) h.Node {
+	return h.If(func(t *rx.Track) bool { return now(t).Close != nil }, func(ctx context.Context) h.Node {
+		return h.P(h.Text(func(t *rx.Track) string {
+			apart := now(t).Close
+			if apart == nil {
+				return ""
+			}
+			return i18n.T(ctx, "web.allocate.list.close", amount("amount", *apart))
+		}))
+	})
 }
 
 func (p *page) placeRow(ctx context.Context, s sheet, place allocation.Place) design.Row {
@@ -94,9 +118,9 @@ func why(ctx context.Context, s sheet, place allocation.Place) string {
 	case place.Rate == nil:
 		return i18n.T(ctx, "web.allocate.why.plain")
 	case place.Kind == allocation.Debt:
-		return i18n.T(ctx, "web.allocate.why.debt", i18n.Str("rate", percent(*place.Rate)))
+		return i18n.T(ctx, "web.allocate.why.debt", i18n.Str("rate", design.RateText(*place.Rate)))
 	}
-	return i18n.T(ctx, "web.allocate.why.save", i18n.Str("rate", percent(*place.Rate)))
+	return i18n.T(ctx, "web.allocate.why.save", i18n.Str("rate", design.RateText(*place.Rate)))
 }
 
 // effects say what the part of a place does there.
@@ -141,26 +165,53 @@ func (p *page) place(_ context.Context, id string) h.Node {
 	}, func(ctx context.Context) h.Node { return design.Gone(ctx, p.close) })
 }
 
+// about says why a place is where it is in the list.
 func about(ctx context.Context, s sheet, place allocation.Place) string {
-	var out []string
+	out := reason(ctx, s, place).String(ctx)
+	if place.InPlan {
+		out += " " + i18n.T(ctx, "web.allocate.place.inPlan")
+	}
+	return out
+}
+
+// reason is what speaks for a place, in one sentence.
+func reason(ctx context.Context, s sheet, place allocation.Place) design.Sentence {
+	rate := func(key string) design.Sentence {
+		return design.Say(key, design.Word("rate", design.RateText(*place.Rate)))
+	}
 	switch {
 	case place.Kind == allocation.Goal && place.Lacks != nil && place.Monthly != nil:
-		out = append(out, i18n.T(ctx, "web.allocate.place.goal", amount("amount", *place.Lacks), day(ctx, "day", s, place.Day), amount("monthly", *place.Monthly)))
+		return design.Say("web.allocate.place.goal", design.Word("amount", design.AmountText(*place.Lacks)),
+			design.Word("day", design.Day(ctx, place.Day, s.Today)), design.Word("monthly", design.AmountText(*place.Monthly)))
 	case place.Kind == allocation.Goal && place.Lacks != nil:
-		out = append(out, i18n.T(ctx, "web.allocate.place.goalOpen", amount("amount", *place.Lacks)))
+		return design.Say("web.allocate.place.goalOpen", design.Word("amount", design.AmountText(*place.Lacks)))
 	case place.Rate == nil:
-		out = append(out, i18n.T(ctx, "web.allocate.place.plain"))
+		return design.Say("web.allocate.place.plain")
 	case place.Kind == allocation.Debt && place.Highest:
-		out = append(out, i18n.T(ctx, "web.allocate.place.debtMost", i18n.Str("rate", percent(*place.Rate))))
+		return rate("web.allocate.place.debtMost")
 	case place.Kind == allocation.Debt:
-		out = append(out, i18n.T(ctx, "web.allocate.place.debt", i18n.Str("rate", percent(*place.Rate))))
-	default:
-		out = append(out, i18n.T(ctx, "web.allocate.place.save", i18n.Str("rate", percent(*place.Rate))))
+		return rate("web.allocate.place.debt")
 	}
-	if place.InPlan {
-		out = append(out, i18n.T(ctx, "web.allocate.place.inPlan"))
+	return rate("web.allocate.place.save")
+}
+
+// does says in a sentence what the part of a place does there; none when there is nothing to say.
+func does(place allocation.Place) []design.Sentence {
+	if place.Gets == nil || place.Gets.IsZero() {
+		return nil
 	}
-	return strings.Join(out, " ")
+	gets := design.Word("gets", design.AmountText(*place.Gets))
+	switch {
+	case place.Full == allocation.PaysOff:
+		return []design.Sentence{design.Say("web.allocate.part.paysOff", gets)}
+	case place.Full == allocation.Reaches:
+		return []design.Sentence{design.Say("web.allocate.part.reaches", gets)}
+	case place.Yearly != nil && place.Kind == allocation.Debt:
+		return []design.Sentence{design.Say("web.allocate.part.saves", gets, bold("amount", *place.Yearly))}
+	case place.Yearly != nil:
+		return []design.Sentence{design.Say("web.allocate.part.earns", gets, bold("amount", *place.Yearly))}
+	}
+	return nil
 }
 
 func (p *page) placeActions(ctx context.Context, now rx.Getter[sheet], place rx.Getter[allocation.Place]) h.Node {
@@ -173,6 +224,14 @@ func (p *page) placeActions(ctx context.Context, now rx.Getter[sheet], place rx.
 		key, to = "web.allocate.place.toGoal", "/goals?open="
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+		func(context.Context) h.Node {
+			return h.If(func(t *rx.Track) bool { return now(t).drawn() }, func(ctx context.Context) h.Node {
+				return kit.Button(ctx, kit.ButtonOpts{
+					Common: kit.Common{ID: "place-try"}, Label: kit.Msg("web.allocate.place.try"), Variant: kit.Outline,
+					OnClick: func() { p.put(map[string]string{tryKey: shown.ID, design.OpenKey: ""}) },
+				})
+			})
+		},
 		func(ctx context.Context) h.Node {
 			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "place-open"}, Label: kit.Msg(key), Variant: kit.Outline, Href: to + url.QueryEscape(shown.RecordID)})
 		},

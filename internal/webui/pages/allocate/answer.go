@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
-	"github.com/monstercameron/GoWebFrameWerks/router"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -17,15 +16,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
-
-// percent writes a rate as people know it, "22" or "6.875", followed by the sign.
-func percent(r money.Rate) string {
-	parts, err := r.Of(100_0000, money.RoundHalfAwayFromZero)
-	if err != nil {
-		return ""
-	}
-	return strings.TrimRight(strings.TrimRight(money.FormatMinor(parts, 4), "0"), ".") + "%"
-}
 
 func amount(name string, m money.Money) i18n.Arg { return i18n.Str(name, design.AmountText(m)) }
 
@@ -41,18 +31,20 @@ func (p *page) opening(ctx context.Context, s sheet) *design.Opening {
 	if missing := s.Opening.Missing; len(missing) > 0 && s.Opening.Case != allocation.CaseLeftOut {
 		answer = append(answer, design.Say("web.allocate.answer.partial", design.Word("currencies", strings.Join(missing, ", "))))
 	}
-	out := &design.Opening{Answer: answer, Links: []widgets.Action{{ID: "ask", Label: kit.Msg("web.allocate.ask"), Href: "/assistant?about=allocate"}}}
+	out := &design.Opening{Answer: answer}
 	if s.Step != nil && s.Step.Ask && s.CanEdit {
 		out.Answer = append(out.Answer, design.Say("web.allocate.answer.question"))
-		out.Links = append([]widgets.Action{{ID: "question", Label: kit.Msg("web.allocate.answer.toQuestion"), Href: "/plan?open=" + url.QueryEscape(s.Step.Kind)}}, out.Links...)
+		out.Links = []widgets.Action{{ID: "question", Label: kit.Msg("web.allocate.answer.toQuestion"), Href: "/plan?open=" + url.QueryEscape(s.Step.Kind)}}
 	}
-	if s.Concern != nil {
+	// Where the answer already says what goals lack, the notice would say it again.
+	if s.Concern != nil && (s.Concern.Kind != allocation.ConcernGoals || s.Short == nil) {
 		out.Attention = []design.Attention{p.concern(ctx, s)}
 	}
 	return out
 }
 
-// answer says where the money goes, in one sentence and what is left in another.
+// answer says how much is free and what comes first. For an amount somebody typed it says where that
+// goes.
 func (s sheet) answer(ctx context.Context) []design.Sentence {
 	first, second := s.Opening.First, s.Opening.Second
 	switch s.Opening.Case {
@@ -61,7 +53,15 @@ func (s sheet) answer(ctx context.Context) []design.Sentence {
 	case allocation.CaseNone:
 		return []design.Sentence{design.Say("web.allocate.answer.none", bold("amount", *s.Amount))}
 	case allocation.CaseNext:
-		return []design.Sentence{s.next(ctx, *first)}
+		if s.Source == nil {
+			return []design.Sentence{s.next(ctx, *first)}
+		}
+		return append(s.nothing(), design.Say("web.allocate.answer.later", design.Word("place", first.Name)))
+	}
+	if s.look.amount == "" && first != nil {
+		return s.free(first.Name)
+	}
+	switch s.Opening.Case {
 	case allocation.CaseOne:
 		return s.withRest(one(*first))
 	case allocation.CaseTwo:
@@ -74,6 +74,30 @@ func (s sheet) answer(ctx context.Context) []design.Sentence {
 	return nil
 }
 
+// free says what Home says can be spent, and how much of it the page shares out when that is less.
+func (s sheet) free(first string) []design.Sentence {
+	out := []design.Sentence{design.Say("web.allocate.answer.free", bold("amount", s.Spendable), design.Word("place", first))}
+	if s.Available != s.Spendable {
+		key := "web.allocate.answer.partFree"
+		if s.Available.Currency != s.Spendable.Currency {
+			key = "web.allocate.answer.otherMoney" // the two cannot be compared
+		}
+		out = append(out, design.Say(key, design.Word("amount", design.AmountText(s.Available)), design.Word("account", s.from().Name)))
+	}
+	return out
+}
+
+// nothing says why there is nothing to share out.
+func (s sheet) nothing() []design.Sentence {
+	if s.Short != nil {
+		return []design.Sentence{design.Say("web.allocate.answer.short."+string(s.Short.Kind), bold("amount", s.Short.Amount))}
+	}
+	if s.Spendable.IsPositive() {
+		return []design.Sentence{design.Say("web.allocate.answer.elsewhere", bold("amount", s.Spendable), design.Word("account", s.from().Name))}
+	}
+	return []design.Sentence{design.Say("web.allocate.answer.nothing")}
+}
+
 func (s sheet) withRest(answer design.Sentence) []design.Sentence {
 	if s.Rest.IsZero() {
 		return []design.Sentence{answer}
@@ -81,7 +105,7 @@ func (s sheet) withRest(answer design.Sentence) []design.Sentence {
 	return []design.Sentence{answer, design.Say("web.allocate.answer.rest", design.Word("rest", design.AmountText(s.Rest)))}
 }
 
-// next says which place comes first while there is no amount.
+// next says which place comes first while there is no money to share out.
 func (s sheet) next(ctx context.Context, first allocation.Place) design.Sentence {
 	name := design.Word("place", first.Name)
 	switch {
@@ -92,9 +116,9 @@ func (s sheet) next(ctx context.Context, first allocation.Place) design.Sentence
 	case first.Rate == nil:
 		return design.Say("web.allocate.answer.next.plain", name)
 	case first.Kind == allocation.Debt:
-		return design.Say("web.allocate.answer.next.debt", name, design.Figure("rate", percent(*first.Rate), design.Plain))
+		return design.Say("web.allocate.answer.next.debt", name, design.Figure("rate", design.RateText(*first.Rate), design.Plain))
 	}
-	return design.Say("web.allocate.answer.next.save", name, design.Figure("rate", percent(*first.Rate), design.Plain))
+	return design.Say("web.allocate.answer.next.save", name, design.Figure("rate", design.RateText(*first.Rate), design.Plain))
 }
 
 // one says that a single place gets it.
@@ -102,7 +126,7 @@ func one(first allocation.Place) design.Sentence {
 	name, gets := design.Word("place", first.Name), bold("amount", *first.Gets)
 	switch {
 	case first.Does == allocation.Stay && first.Rate != nil:
-		return design.Say("web.allocate.answer.one.stay", name, gets, design.Word("rate", percent(*first.Rate)))
+		return design.Say("web.allocate.answer.one.stay", name, gets, design.Word("rate", design.RateText(*first.Rate)))
 	case first.Does == allocation.Stay:
 		return design.Say("web.allocate.answer.one.stayPlain", name, gets)
 	case first.Kind == allocation.Debt:
@@ -139,6 +163,4 @@ func (p *page) concern(ctx context.Context, s sheet) design.Attention {
 	return out
 }
 
-func (p *page) use(m money.Money) {
-	p.rc.SetQuery(amountKey, written(m), router.WithScroll(false))
-}
+func (p *page) use(m money.Money) { p.put(map[string]string{amountKey: written(m)}) }

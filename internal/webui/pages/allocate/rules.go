@@ -4,6 +4,7 @@ package allocate
 
 import (
 	"context"
+	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -44,6 +45,20 @@ func splitName(split allocation.Split) kit.Text {
 	return kit.Msg("web.allocate.split.each")
 }
 
+// splitDoes says in one sentence what a way to split does with the money. The step of Fix my finances
+// is served before either way begins.
+func splitDoes(split allocation.Split, step bool) kit.Text {
+	switch {
+	case step && split == allocation.Order:
+		return kit.Msg("web.allocate.split.does.stepOrder")
+	case step:
+		return kit.Msg("web.allocate.split.does.stepEach")
+	case split == allocation.Order:
+		return kit.Msg("web.allocate.split.does.order")
+	}
+	return kit.Msg("web.allocate.split.does.each")
+}
+
 // rules says how money is shared, with the way to change it.
 func (p *page) rules(_ context.Context, now rx.Getter[sheet]) h.Node {
 	return h.Key(func(t *rx.Track) bool { return now(t).CanEdit }, func(ctx context.Context, canEdit bool) h.Node {
@@ -59,13 +74,15 @@ func (p *page) rules(_ context.Context, now rx.Getter[sheet]) h.Node {
 type chosen struct {
 	mix, own   string
 	split      allocation.Split
+	step       bool
 	most, keep string
 }
 
 func summary(_ context.Context, now rx.Getter[sheet]) h.Node {
 	return h.Key(func(t *rx.Track) chosen {
 		s := now(t)
-		out := chosen{mix: s.Plan.Rules.MixID, own: s.MixName, split: s.Plan.Rules.Split}
+		out := chosen{mix: s.Plan.Rules.MixID, own: s.MixName, split: s.Plan.Rules.Split,
+			step: slices.ContainsFunc(s.Places, func(place allocation.Place) bool { return place.InPlan })}
 		if s.Plan.Rules.Most != nil {
 			out.most = design.AmountText(*s.Plan.Rules.Most)
 		}
@@ -76,7 +93,7 @@ func summary(_ context.Context, now rx.Getter[sheet]) h.Node {
 	}, func(ctx context.Context, c chosen) h.Node {
 		items := []widgets.Description{
 			{Term: kit.Msg("web.allocate.rules.first"), Value: mixName(c.mix, c.own)},
-			{Term: kit.Msg("web.allocate.rules.split"), Value: splitName(c.split)},
+			{Term: kit.Msg("web.allocate.rules.split"), Value: splitDoes(c.split, c.step)},
 		}
 		if c.most != "" {
 			items = append(items, widgets.Description{Term: kit.Msg("web.allocate.rules.most"), Value: kit.Lit(c.most)})
@@ -164,7 +181,7 @@ func fits(ctx context.Context, form allocation.RulesForm) kit.Text {
 	mix := i18n.Str("mix", mixName(form.Fits.MixID, "").Resolve(ctx))
 	switch {
 	case form.Fits.Rate != nil:
-		return kit.Msg("web.allocate.fits.debt", mix, i18n.Str("rate", percent(*form.Fits.Rate)))
+		return kit.Msg("web.allocate.fits.debt", mix, i18n.Str("rate", design.RateText(*form.Fits.Rate)))
 	case form.Fits.MixID == allocation.MixGoals:
 		return kit.Lit(i18n.Plural(ctx, "web.allocate.fits.goals", float64(form.Fits.Count), mix, i18n.Int("count", form.Fits.Count)))
 	}

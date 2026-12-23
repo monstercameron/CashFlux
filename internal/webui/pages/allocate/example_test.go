@@ -182,27 +182,42 @@ func (e *example) plan(ask allocation.Ask) allocation.Plan {
 	if sources, _ := e.Sources(context.Background(), ask.MemberID); len(sources) > 0 {
 		at := max(0, slices.IndexFunc(sources, func(s allocation.Source) bool { return s.AccountID == ask.FromAccountID }))
 		p.Source = &sources[at]
+		p.Spendable = usd(1_412_00)
 		p.Available = money.New(min(p.Source.Free.Amount, 1_412_00), p.Source.Free.Currency)
 	}
 	if ask.Amount != nil && ask.Amount.IsPositive() && p.Source != nil {
-		split(&p, *ask.Amount)
+		split(&p, *ask.Amount, ask.Fixed)
 	}
 	p.Opening = opens(p)
 	p.Opening.Missing = []string{"CHF"}
 	return p
 }
 
-// split gives every place its part of amount, in proportion to its score.
-func split(p *allocation.Plan, amount money.Money) {
+// split gives the places the amounts that were chosen, and shares the rest in proportion to their scores.
+func split(p *allocation.Plan, amount money.Money, fixed map[string]money.Money) {
 	p.Amount = &amount
 	left, score := amount.Amount, int64(0)
 	for _, place := range p.Places {
+		if chosen, ok := fixed[place.ID]; ok {
+			left -= chosen.Amount
+			continue
+		}
 		score += int64(place.Score)
+	}
+	if left < 0 {
+		p.Over = pointer(money.New(-left, amount.Currency))
+		left = 0
 	}
 	for i := range p.Places {
 		place := &p.Places[i]
-		gets, _ := money.MulDiv(left, int64(place.Score), score, money.RoundHalfAwayFromZero)
-		score -= int64(place.Score)
+		var gets int64
+		chosen, given := fixed[place.ID]
+		if given {
+			gets, place.Fixed = chosen.Amount, true
+		} else {
+			gets, _ = money.MulDiv(left, int64(place.Score), score, money.RoundHalfAwayFromZero)
+			score -= int64(place.Score)
+		}
 		own := amount.Currency
 		if place.RecordID == "reise" {
 			own = "EUR"
@@ -219,7 +234,9 @@ func split(p *allocation.Plan, amount money.Money) {
 		if p.Source.AccountID == place.RecordID {
 			place.Does = allocation.Stay
 		}
-		left -= gets
+		if !place.Fixed {
+			left -= gets
+		}
 		place.Gets = pointer(money.New(gets, amount.Currency))
 		place.Arrives = pointer(to(*place.Gets, own))
 		place.Yearly = yearly(*place.Gets, place.Rate)
@@ -229,7 +246,7 @@ func split(p *allocation.Plan, amount money.Money) {
 	p.Rest = money.New(left, amount.Currency)
 	over := money.New(amount.Amount-p.Source.Free.Amount, amount.Currency)
 	spoken := money.New(amount.Amount-p.Available.Amount, amount.Currency)
-	p.CanShare = p.CanEdit && left < amount.Amount && !over.IsPositive()
+	p.CanShare = p.CanEdit && left < amount.Amount && !over.IsPositive() && p.Over == nil
 	switch {
 	case over.IsPositive():
 		p.Concern = &allocation.Concern{Kind: allocation.ConcernShort, Amount: over, Use: &p.Source.Free}

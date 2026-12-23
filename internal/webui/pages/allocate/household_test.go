@@ -5,11 +5,8 @@
 package allocate_test
 
 import (
-	"slices"
 	"strings"
 	"testing"
-
-	"github.com/monstercameron/GoWebFrameWerks/testkit"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -60,16 +57,13 @@ func TestShareOutInTheKernel(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := open(t, app, api, "/allocate")
-	s.WaitFor("what comes first", has(s, "Your next money does most on Blue Card, which costs you 22% a year."))
-	s.WaitFor("the picture of what can be spared", has(s, "If you shared out the $"))
+	s.WaitFor("all that is free", has(s, "You have $2,000 free, and Blue Card comes first."))
 	if has(s, question)() {
 		t.Error("the debt comes first, whatever the answers are, and the page still speaks of a question")
 	}
 	s.Fill("How much?", "600")
 	s.WaitFor("the picture of the amount", has(s, "All of $600 finds a place"))
-	s.Press("button", "Check and share out")
-	s.WaitFor("what a person has to do", has(s, "You transfer it from Checking"))
-	s.WaitFor("what happens at once", has(s, "Set aside in Checking"))
+	s.WaitFor("what happens", has(s, "Money for goals is set aside at once. You make the transfers yourself"))
 	s.Press("button", "Share out $600")
 	s.WaitFor("the message", has(s, "Shared out $600"))
 	s.WaitFor("the transfer on the list", has(s, "Still to transfer"))
@@ -81,6 +75,7 @@ func TestShareOutInTheKernel(t *testing.T) {
 	if err != nil || len(trip) != 1 || len(trip[0].Allocations) != 1 || trip[0].Allocations[0].Amount.Amount != 600_00-waits[0].Amount.Amount {
 		t.Fatalf("the goal got %+v, %v", trip, err)
 	}
+	s.WaitFor("what is free after it", has(s, "You have $1,400 free"))
 	s.Press("button", "Undo")
 	s.WaitFor("the list to be empty", hasNot(s, "Still to transfer"))
 	if waits = earmarks(t, app); len(waits) != 0 {
@@ -98,22 +93,19 @@ func TestTheOpenQuestionHasItsLink(t *testing.T) {
 	}
 }
 
-func TestThePictureOpensAPlace(t *testing.T) {
-	app := webuitest.New(t)
-	s := open(t, app, newFake(app), "/allocate?amount=500.00")
-	s.WaitFor("the message of the picture", has(s, "All of $500 finds a place"))
-	s.WaitFor("the places that get less", has(s, "2 more places"))
-	var steps []string
-	for _, step := range s.QueryAll(`[data-showpiece="split"] li`) {
-		steps = append(steps, step.Text())
+// What stays in the account has its own end, and no part is above what its place needs.
+func TestThePictureNamesWhatStays(t *testing.T) {
+	app, api := household(t, true)
+	if _, err := api.LeaveOut(t.Context(), "account:checking", true); err != nil {
+		t.Fatal(err)
 	}
-	if len(steps) != 8 || !strings.HasPrefix(steps[0], "You share out") || !strings.HasPrefix(steps[7], "Stays where it is") {
-		t.Fatalf("the steps are %q", steps)
+	s := open(t, app, api, "/allocate?amount=1500.00")
+	s.WaitFor("the message", has(s, "$300 of $1,500 stays where it is"))
+	s.WaitFor("the ends", func() bool { return len(parts(s)) >= 3 })
+	all := strings.Join(parts(s), "\n")
+	for _, end := range []string{"Blue Card $300.00", "Trip $900.00", "Stays where it is $300.00"} {
+		if !strings.Contains(all, end) {
+			t.Errorf("%q is not among\n%s", end, all)
+		}
 	}
-	at := slices.IndexFunc(s.QueryAll(`[data-showpiece="split"] li button`), func(b *testkit.TestEl) bool { return strings.HasPrefix(b.Text(), "Sapphire Card") })
-	if at < 0 {
-		t.Fatal("the card is no button")
-	}
-	s.QueryAll(`[data-showpiece="split"] li button`)[at].Click()
-	s.WaitFor("the place", has(s, "What decides: 60 of 100"))
 }

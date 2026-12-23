@@ -9,7 +9,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
-	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -46,28 +45,38 @@ func (p *page) fields(ctx context.Context, now rx.Getter[sheet]) h.Node {
 }
 
 func (p *page) amountField(ctx context.Context, now rx.Getter[sheet], code string) h.Node {
-	address := rx.At(p.rc.Query, amountKey)
-	draft, wrong := rx.New(address(rx.Untracked())), rx.New(false)
+	// Without an amount in the address the field shows all that can be spared.
+	asked := func(t *rx.Track) string {
+		text, s := p.rc.Query(t, amountKey), now(t)
+		if text == "" && s.look.amount == "" && s.Amount != nil {
+			return written(*s.Amount)
+		}
+		return text
+	}
+	draft, wrong := rx.New(asked(rx.Untracked())), rx.New(false)
 	typed := rx.Debounce(ctx, afterTyping, func() {
 		text := draft.Peek()
 		amount, ok := parse(text, code)
 		wrong.Set(!ok && strings.TrimSpace(text) != "")
-		switch {
-		case ok:
-			p.rc.SetQuery(amountKey, written(amount), router.WithReplace(), router.WithScroll(false))
-		case strings.TrimSpace(text) == "":
-			p.rc.SetQuery(amountKey, "", router.WithReplace(), router.WithScroll(false))
+		if ok {
+			p.put(map[string]string{amountKey: written(amount)})
 		}
 	})
 	// The address also changes by "Use" and Back. What was typed stays as long as it says the same.
 	rx.WatchSync(ctx, func(t *rx.Track) {
-		asked := address(t)
+		text := asked(t)
 		here, typedOK := parse(draft.Peek(), code)
-		if there, ok := parse(asked, code); !ok || !typedOK || there != here {
-			draft.Set(asked)
+		there, ok := parse(text, code)
+		if !ok || !typedOK || there != here {
+			draft.Set(text)
 		}
-		_, ok := parse(asked, code)
-		wrong.Set(!ok && asked != "")
+		wrong.Set(!ok && text != "")
+	})
+	// An empty field is one that somebody is about to fill. Left empty, it shows the amount again.
+	left := h.OnBlur(func(h.Event) {
+		if strings.TrimSpace(draft.Peek()) == "" {
+			draft.Set(asked(rx.Untracked()))
+		}
 	})
 	// With several accounts, their list says how much is free in each.
 	free := func(t *rx.Track) string {
@@ -80,20 +89,24 @@ func (p *page) amountField(ctx context.Context, now rx.Getter[sheet], code strin
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapXS, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
 			return kit.CurrencyField(ctx, kit.CurrencyFieldOpts{
-				Common: kit.Common{ID: "amount", Description: kit.Fn(free)}, Label: kit.Msg("web.allocate.amount"),
+				Common: kit.Common{ID: "amount", Description: kit.Fn(free), Attrs: []h.Item{left}}, Label: kit.Msg("web.allocate.amount"),
 				Draft: draft, Currency: code, Scale: uint8(currency.Decimals(code)),
 				Invalid: wrong.Get, Error: kit.Msg("web.allocate.amount.wrong"), OnInput: func(string) { typed() },
 			})
 		},
 		func(context.Context) h.Node {
-			some := func(t *rx.Track) bool { return now(t).Available.IsPositive() }
+			some := func(t *rx.Track) bool {
+				s := now(t)
+				return s.look.amount != "" && s.Available.IsPositive() && (s.Amount == nil || *s.Amount != s.Available)
+			}
 			return h.If(some, func(ctx context.Context) h.Node {
 				label := func(t *rx.Track) string {
-					return i18n.T(ctx, "web.allocate.free", amount("amount", now(t).Available))
+					s := now(t)
+					return i18n.T(ctx, "web.allocate.free", amount("amount", s.Available), i18n.Str("account", s.from().Name))
 				}
 				return h.Div(kit.Button(ctx, kit.ButtonOpts{
 					Common: kit.Common{ID: "use-free", Size: kit.SizeSm}, Label: kit.Fn(label), Variant: kit.Outline,
-					OnClick: func() { p.use(p.data.Peek().Available) },
+					OnClick: func() { p.put(map[string]string{amountKey: ""}) },
 				}))
 			})
 		},
@@ -113,17 +126,8 @@ func (p *page) sourceField(ctx context.Context, now rx.Getter[sheet]) h.Node {
 			}
 			return options
 		},
-		OnChange: func(id string) { p.rc.SetQuery(accountKey, id, router.WithScroll(false)) },
-	})
-}
-
-// check is the button under the list. It is there only when there is something to share out.
-func (p *page) check(_ context.Context, now rx.Getter[sheet]) h.Node {
-	return h.If(func(t *rx.Track) bool { return now(t).CanEdit && now(t).Amount != nil }, func(ctx context.Context) h.Node {
-		return kit.Button(ctx, kit.ButtonOpts{
-			Common: kit.Common{ID: "check", Disabled: func(t *rx.Track) bool { return !now(t).CanShare || now(t).look != p.look(t) }},
-			Label:  kit.Msg("web.allocate.check"), Block: true, OnClick: func() { p.open(openShare) },
-		})
+		// The chosen amounts are in the currency of the account, and what can be spared is another amount.
+		OnChange: func(id string) { p.put(map[string]string{accountKey: id, fixedKey: "", tryKey: ""}) },
 	})
 }
 
