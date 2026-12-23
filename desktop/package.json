@@ -8,6 +8,8 @@
   "author": "CashFlux",
   "scripts": {
     "build:wasm": "cd .. && GOOS=js GOARCH=wasm go build -o ./web/bin/main.wasm .",
+    "test": "node --test links.test.js",
+    "check": "electron check.js",
     "start": "npm run build:wasm && electron .",
     "dist": "npm run build:wasm && electron-builder",
     "dist:win": "npm run build:wasm && electron-builder --win",
@@ -15,14 +17,15 @@
     "dist:linux": "npm run build:wasm && electron-builder --linux"
   },
   "devDependencies": {
-    "electron": "^31.0.0",
-    "electron-builder": "^24.13.3"
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "app.cashflux.desktop",
     "productName": "CashFlux",
     "files": [
       "main.js",
+      "links.js",
       "preload.js",
       "icon.png"
     ],

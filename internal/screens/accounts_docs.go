@@ -172,7 +172,7 @@ func openAccountDocument(artifactID string) {
 }
 
 // showDocumentBytes hands a stored document to the browser: a new tab for an
-// allowlisted type, otherwise a download under the original name.
+// allowlisted type, otherwise a download under the original name. Where no new tab opens it is a download too.
 func showDocumentBytes(art domain.Artifact, data []byte) {
 	mime := strings.ToLower(strings.TrimSpace(art.MIME))
 	inline := inlineMIME[mime]
@@ -193,8 +193,9 @@ func showDocumentBytes(art domain.Artifact, data []byte) {
 	}
 	win := js.Global().Call("open", url, "_blank")
 	if win.IsNull() || win.IsUndefined() {
-		urlAPI.Call("revokeObjectURL", url)
-		uistate.PostNotice(uistate.T("accounts.documentPopupBlocked"), true)
+		// The browser blocks new tabs, or this is the desktop app, which opens none.
+		downloadBlobURL(url, art.Name)
+		uistate.PostNotice(uistate.T("accounts.documentDownloaded"), false)
 		return
 	}
 	win.Set("opener", nil)
