@@ -9,16 +9,31 @@ import (
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
+	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/head"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+var (
+	aloneStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: grid; place-items: center; min-height: 100dvh; padding: var(--fw-space-lg) var(--fw-space-md); background: var(--fw-bg); color: var(--fw-fg); font-family: var(--fw-font-body); line-height: var(--fw-leading-normal)"))
+	}}
+	columnStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: flex; flex-direction: column; gap: var(--fw-space-lg); width: min(100%, 40rem)"))
+	}}
+	titleStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("margin: 0; font-family: var(--fw-font-display); font-size: var(--fw-text-xl); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight)"))
+	}}
 )
 
 // Options are what Frame needs.
@@ -31,42 +46,77 @@ type Options struct {
 }
 
 // Frame returns frame with the message above every page. While the household cannot be opened, the
-// message is there in place of the pages, because they would show an empty one.
+// message is there in place of the whole frame: the pages would show an empty household, and what
+// somebody entered in it, also by a shortcut or the Add button, would go when the real one opens.
 func Frame(o Options, frame router.LayoutFunc) router.LayoutFunc {
 	return func(ctx context.Context, rc *router.Context, outlet h.Node) h.Node {
 		s := &saving{Options: o, ctx: ctx, busy: rx.New(""), asking: rx.New(false)}
 		unopened := func(t *rx.Track) bool { return o.Status(t).State == settings.SavingUnopened }
-		return frame(ctx, rc, h.Fragment(
-			h.Key(func(t *rx.Track) shown { return show(o.Status(t)) }, func(ctx context.Context, now shown) h.Node {
-				switch now.state {
-				case settings.SavingFails:
-					return s.failing(ctx)
-				case settings.SavingStopped:
-					if now.trouble != "" {
-						return s.over(ctx, now.trouble)
-					}
-					return s.stopped(ctx)
-				case settings.SavingUnopened:
-					return s.unopened(ctx, now.trouble)
+		message := h.Key(func(t *rx.Track) shown { return show(o.Status(t)) }, func(ctx context.Context, now shown) h.Node {
+			switch now.state {
+			case settings.SavingFails:
+				return s.failing(ctx)
+			case settings.SavingStopped:
+				if now.trouble != "" {
+					return s.over(ctx, now.trouble)
 				}
-				return h.Fragment()
+				return s.stopped(ctx)
+			}
+			return h.Fragment()
+		})
+		return h.Fragment(
+			h.If(unopened, s.alone),
+			h.If(func(t *rx.Track) bool { return !unopened(t) }, func(ctx context.Context) h.Node {
+				return frame(ctx, rc, h.Fragment(message, outlet))
 			}),
-			h.If(func(t *rx.Track) bool { return !unopened(t) }, func(context.Context) h.Node { return outlet }),
-		))
+		)
 	}
+}
+
+// alone is the whole window while the household cannot be opened.
+func (s *saving) alone(ctx context.Context) h.Node {
+	i18n.SyncDocumentLang(ctx)
+	mode := widgets.NewModeToggle(ctx, widgets.ModeToggleOpts{Common: kit.Common{ID: "colour-mode", Size: kit.SizeSm}})
+	title := kit.Msg("web.saving.alone")
+	return h.Div(aloneStyle.Sheet(), h.BindHTMLAttr("data-theme", mode.Mode()), head.BindTitle(title.Getter(ctx)),
+		h.Main(columnStyle.Sheet(),
+			h.H1(titleStyle.Sheet(), title.Node(ctx)),
+			h.Key(func(t *rx.Track) shown { return show(s.Status(t)) }, func(ctx context.Context, now shown) h.Node {
+				if now.state != settings.SavingUnopened {
+					return h.Fragment() // the frame is about to come
+				}
+				return h.Fragment(s.unopened(ctx, now.trouble), s.held(ctx, now.holds))
+			}),
+		),
+		design.Messages(ctx),
+	)
+}
+
+// held says that this window has changes that are nowhere else, so that the household is not opened over
+// them. The app can make some by itself.
+func (s *saving) held(ctx context.Context, holds bool) h.Node {
+	if !holds {
+		return h.Fragment()
+	}
+	return design.Notice(ctx, widgets.AlertOpts{
+		Common: kit.Common{ID: "held"}, Tone: widgets.ToneWarning, Title: kit.Msg("web.saving.held"),
+		Text:    kit.Fn(func(t *rx.Track) string { return s.changes(ctx, t, "web.saving.held.text") }),
+		Actions: []widgets.Action{s.action("copy", "web.saving.stopped.copy", kit.Secondary, s.copy)},
+	})
 }
 
 // shown is what a message is about. While it stays the same, only its text changes.
 type shown struct {
 	state   settings.SavingState
 	trouble settings.Trouble // unless it fails for now, because it decides what can be done
+	holds   bool             // whether an unopened window has changes that no copy has
 }
 
 func show(status settings.SavingStatus) shown {
 	if status.State == settings.SavingFails {
 		return shown{state: status.State}
 	}
-	return shown{status.State, status.Trouble}
+	return shown{status.State, status.Trouble, status.State == settings.SavingUnopened && status.Unsaved > 0 && !status.Copied}
 }
 
 type saving struct {

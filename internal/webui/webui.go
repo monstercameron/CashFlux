@@ -8,6 +8,7 @@ import (
 	"context"
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
+	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 
@@ -46,10 +47,12 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 	copy := []i18n.Catalog{shell.Copy, saving.Copy, gate.Copy}
 	areas := shell.Areas{Household: host.Household, Pages: host.Pages, Settings: host.Settings}
 	frame := shell.Frame(areas)
-	if o.Saving != nil {
-		frame = saving.Frame(*o.Saving, frame)
-	}
 	missing := shell.Missing(areas)
+	if o.Saving != nil {
+		inside := saving.Frame(*o.Saving, frame)
+		frame = inside
+		missing = func(ctx context.Context, rc *router.Context) h.Node { return inside(ctx, rc, shell.Lost(ctx, rc)) }
+	}
 	if o.Gate != nil {
 		frame, missing = gate.Frame(*o.Gate, frame), gate.Page(*o.Gate, missing)
 	}

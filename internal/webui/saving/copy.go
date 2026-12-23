@@ -29,6 +29,8 @@ var Copy = i18n.Catalog{
 		"web.saving.copy.failed":       "The copy could not be made. Keep this window open and try again.",
 		"web.saving.try.failed":        "That did not work yet.",
 		"web.saving.open.failed":       "That did not work. Nothing was changed.",
+		"web.saving.alone":             "CashFlux",
+		"web.saving.held":              "This window has changes that are nowhere else",
 		"web.saving.unopened":          "Your household could not be opened",
 		"web.saving.unopened.kept":     "Nothing was deleted or changed, and CashFlux saves nothing until you decide what to do.",
 		"web.saving.unopened.damaged":  "What is saved on this device is damaged, and so is its backup.",
@@ -50,6 +52,10 @@ var Copy = i18n.Catalog{
 		"web.saving.new.do":            "Start new",
 	},
 	Plurals: map[string]i18n.PluralForms{
+		"web.saving.held.text": {
+			One:   "{count} change would be lost when the household opens. Download a copy of this window, then try again.",
+			Other: "{count} changes would be lost when the household opens. Download a copy of this window, then try again.",
+		},
 		"web.saving.newer.unsaved": {
 			One:   "{count} change in this window is not saved, because this version is too old to add it. Download a copy of this window first, then reload this page.",
 			Other: "{count} changes in this window are not saved, because this version is too old to add them. Download a copy of this window first, then reload this page.",

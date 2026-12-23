@@ -706,6 +706,33 @@ func TestASettingBesideAnotherSave(t *testing.T) {
 	}
 }
 
+// While the household cannot be opened, this window can still have changes: the app makes some itself.
+func TestOpeningGivesNoChangesUp(t *testing.T) {
+	d := newDisk()
+	other := open(t, d)
+	other.change(t, "one")
+	other.clock.ring(t)
+	d.unread = errDamaged
+	w := closed(t, d)
+	if w.open(t) == nil {
+		t.Fatal("it opens")
+	}
+	w.change(t, "two")
+	d.unread = nil
+	if err := w.Try(t.Context()); !errors.Is(err, keep.ErrUnsaved) {
+		t.Errorf("Try = %v", err)
+	}
+	w.shows(t, "two")
+	w.is(t, settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleUnread, Unsaved: 1})
+	_, through, err := w.Copy(t.Context())
+	ok(t, err)
+	w.Copied(through)
+	ok(t, w.Try(t.Context()))
+	w.shows(t, "one")
+	w.is(t, settings.SavingStatus{Copied: true})
+	d.holds(t, "one")
+}
+
 // The real clock, once.
 func TestItSavesByItself(t *testing.T) {
 	d := newDisk()

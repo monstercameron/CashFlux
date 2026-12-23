@@ -30,7 +30,7 @@ type Household interface {
 	Window(ctx context.Context) (settings.File, error)
 }
 
-// ErrUnsaved is what OpenSaved returns when changes would be lost that no copy has.
+// ErrUnsaved is what Open and OpenSaved return when changes would be lost that no copy has.
 var ErrUnsaved = errors.New("keep: there are changes that no copy has")
 
 // Waits. A save starts when nothing has changed for a moment, and in any case after longest.
@@ -101,12 +101,16 @@ func New(place *Place, o Options) *Keeper {
 
 // Open shows in home the household that lies on the device, and saves home from now on. It returns false when there is
 // none: then the window keeps what it shows and saves that. When the household cannot be
-// opened, saving stays off, nothing can be written, and Status says why.
+// opened, saving stays off, nothing can be written, and Status says why. Changes of this window that no
+// copy has are not given up for it: then Open returns ErrUnsaved.
 func (k *Keeper) Open(ctx context.Context, home Household) (bool, error) {
 	k.turn.Lock()
 	defer k.turn.Unlock()
 	k.home = home
 	seen, err := k.place.Open(ctx)
+	if err == nil && seen.Dataset != nil && k.holds() {
+		return false, fmt.Errorf("keep: open the household: %w", ErrUnsaved)
+	}
 	through := k.count()
 	if err == nil && seen.Dataset != nil {
 		if err = k.home.Enter(ctx, seen.Dataset); err != nil {
@@ -162,6 +166,13 @@ func (k *Keeper) count() int {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	return k.changes
+}
+
+// holds reports whether this window has changes that are neither saved nor in a copy.
+func (k *Keeper) holds() bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.changes > max(k.saved, k.copied)
 }
 
 // StartOver saves what this window shows, now and from now on, although the household on the device is

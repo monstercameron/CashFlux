@@ -96,7 +96,9 @@ func open(t *testing.T, status settings.SavingStatus) *screen {
 	t.Helper()
 	k, browser := &keeper{status: rx.New(status)}, &device.Mock{}
 	out := &screen{keeper: k, browser: browser}
-	frame := saving.Frame(saving.Options{Saving: k, Status: k.status.Get, Reload: func() { out.loaded++ }}, func(_ context.Context, _ *router.Context, outlet h.Node) h.Node { return outlet })
+	frame := saving.Frame(saving.Options{Saving: k, Status: k.status.Get, Reload: func() { out.loaded++ }}, func(_ context.Context, _ *router.Context, outlet h.Node) h.Node {
+		return h.Fragment(h.Button(h.T("Add")), outlet)
+	})
 	out.Screen = webuitest.New(t).Open(t, "/t", "/t", func(ctx context.Context, rc *router.Context) h.Node {
 		return frame(device.WithMock(ctx, browser), rc, h.P(h.T("The page")))
 	}, saving.Copy)
@@ -115,7 +117,7 @@ func (s *screen) waits(t *testing.T, call string) {
 
 func TestNothingIsShownWhileAllIsWell(t *testing.T) {
 	s := open(t, settings.SavingStatus{})
-	if got := strings.TrimSpace(s.Text()); got != "The page" {
+	if got := strings.TrimSpace(s.Text()); got != "AddThe page" {
 		t.Errorf("it says %q", got)
 	}
 }
@@ -205,6 +207,30 @@ func TestTheHouseholdCannotBeOpened(t *testing.T) {
 	}
 }
 
+// What somebody entered into the empty household would go when the real one opens.
+func TestNothingCanBeEnteredBeforeTheHouseholdIsOpen(t *testing.T) {
+	s := open(t, settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleUnread, Copied: true})
+	s.says(t, "could not be opened")
+	if text := s.Text(); strings.Contains(text, "Add") || strings.Contains(text, "nowhere else") {
+		t.Errorf("it says %q", text)
+	}
+	s.status.Set(settings.SavingStatus{})
+	s.Find("button", "Add")
+	s.says(t, "The page")
+}
+
+// The app can make changes by itself.
+func TestAnUnopenedWindowWithChanges(t *testing.T) {
+	s := open(t, settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleUnread, Unsaved: 1})
+	s.says(t, "1 change would be lost when the household opens.")
+	s.Press("button", "Download a copy of this window")
+	s.waits(t, "copied")
+	s.WaitFor("the message to go", func() bool { return !strings.Contains(s.Text(), "nowhere else") })
+	s.says(t, "Copy downloaded.")
+	s.Press("button", "Try again")
+	s.waits(t, "try")
+}
+
 // The household was read, so asking the device again is not all that is offered.
 func TestAHouseholdThatThisVersionCannotShow(t *testing.T) {
 	s := open(t, settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleUnusable})
@@ -278,8 +304,10 @@ func TestADamagedHousehold(t *testing.T) {
 	s.says(t, "is damaged, and so is its backup. Nothing was deleted")
 	s.Press("button", "Download the damaged data")
 	s.waits(t, "rescue")
-	s.WaitFor("the file", func() bool { return len(s.browser.Downloads) == 1 })
-	s.Press("button", "Start a new household")
+	s.Press("button", "Start a new household") // it can be pressed once the download is over
+	if len(s.browser.Downloads) != 1 {
+		t.Errorf("downloaded %+v", s.browser.Downloads)
+	}
 	s.says(t, "The damaged data stays on this device")
 	s.Press("button", "Cancel")
 	if s.called("new") != 0 {
