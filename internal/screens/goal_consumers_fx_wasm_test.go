@@ -124,7 +124,8 @@ func TestBudgetLinkedGoalNeedConvertsReservationsAndRejectsUnknownFX(t *testing.
 		TargetAmount: money.New(1000, "USD"), TargetDate: goal.TargetDate}
 	status := budgeting.Status{Remaining: money.Zero("USD")}
 	need, err := budgetTargetNeed(app, budget, status, now)
-	if err != nil || need.Needed.Amount != 50 || need.Needed.Currency != "USD" {
+	// $10.00 less $1.00 and €4.00 at 2 is $1.00, over October, November and December: 34 cents, rounded up (#731).
+	if err != nil || need.Needed.Amount != 34 || need.Needed.Currency != "USD" {
 		t.Fatalf("goal pace did not use converted remaining money: %+v, %v", need, err)
 	}
 	if !reflect.DeepEqual(app.Goals()[0], goal) {
