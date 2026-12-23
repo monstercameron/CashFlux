@@ -29,6 +29,8 @@ var (
 	ErrOffline                = errors.New("syncengine: device is offline")
 	ErrLocalWaiting           = errors.New("syncengine: changes on this device come first")
 	ErrNoActiveConflict       = errors.New("syncengine: no active conflict to resolve")
+	// ErrNewerApp means a device sent changes that this version cannot keep in full.
+	ErrNewerApp = errors.New("another device of this household has a newer version of CashFlux; update CashFlux on this device to sync again, and until then your changes stay here")
 	// ErrChangesOutOfOrder means the server repeated changes, left some out, or went back.
 	ErrChangesOutOfOrder    = errors.New("the server did not send the next changes in order, so nothing was changed on this device; CashFlux tries again later")
 	ErrConflictCopyOutdated = errors.New("client data changed since the conflict was saved; merge is paused to protect your changes")
@@ -921,6 +923,9 @@ func (e *Engine) openChangeLocked(ctx context.Context, ch backendrpc.BlobChange)
 	}
 	batch, err := DecodeChangeBatch(plain)
 	if err != nil {
+		if errors.Is(err, ErrNewerApp) {
+			return ChangeBatch{}, err // a person reads this one
+		}
 		return ChangeBatch{}, fmt.Errorf("decode v2 change seq %d: %w", ch.Seq, err)
 	}
 	return batch, nil
