@@ -124,7 +124,7 @@ func (p *page) nothing(ctx context.Context, now shape) h.Node {
 		o.Actions = append(o.Actions, widgets.Action{ID: "add", Label: kit.Msg("web.goals.add"), OnClick: func() { p.show(panel{verb: design.OpenKey, id: design.OpenNew}) }})
 		for _, idea := range []goals.IdeaKind{goals.IdeaEmergency, goals.IdeaTrip, goals.IdeaBill} {
 			name := i18n.T(ctx, "web.goals.idea."+string(idea))
-			o.Actions = append(o.Actions, widgets.Action{ID: string(idea), Label: kit.Lit(name), Variant: kit.Ghost, OnClick: func() {
+			o.Actions = append(o.Actions, widgets.Action{ID: string(idea), Label: kit.Lit(name), Variant: kit.Outline, OnClick: func() {
 				p.show(panel{verb: design.OpenKey, id: design.OpenNew, title: name})
 			}})
 		}
