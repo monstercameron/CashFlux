@@ -7,7 +7,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/smart"
 )
 
@@ -288,8 +287,8 @@ func (in Input) goalMonthlyNeedsBase() int64 {
 		if g.Archived {
 			continue
 		}
-		needed, ok, err := goals.MonthlyNeeded(g, in.Now)
-		if err != nil || !ok {
+		needed, ok := in.asks(g)
+		if !ok {
 			continue
 		}
 		total += in.toBaseMinor(needed.Amount, needed.Currency)

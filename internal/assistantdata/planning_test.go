@@ -50,7 +50,9 @@ func TestPlanningGoalFactsMatchCanonicalAndRetainUnknown(t *testing.T) {
 				}
 				return
 			}
-			if f.Covered.Amount.Minor != "2000" || f.Covered.Amount.Currency != "EUR" || f.Remaining.Amount.Minor != "8000" || !f.MonthlyNeeded.Known || f.MonthlyNeeded.Amount.Minor != "2000" {
+			// 8000 are missing, and October to February are five months: 1600 each. It was 2000 by the old
+			// rule, which left October out and named another amount than the Goals page (#731).
+			if f.Covered.Amount.Minor != "2000" || f.Covered.Amount.Currency != "EUR" || f.Remaining.Amount.Minor != "8000" || !f.MonthlyNeeded.Known || f.MonthlyNeeded.Amount.Minor != "1600" {
 				t.Fatalf("incorrect converted facts: %+v", f)
 			}
 		})

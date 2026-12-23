@@ -111,11 +111,12 @@ func EvaluateCoverage(g domain.Goal, rates currency.Rates) (CoverageEvaluation, 
 // values unknown: Complete remains false, State remains Current, and no pace or
 // monthly requirement is inferred. Persist the original Goal, never these facts.
 type Evaluation struct {
-	Progress         Progress
-	Coverage         CoverageEvaluation
-	Complete         bool
-	State            GoalState
-	Pace             Pace
+	Progress Progress
+	Coverage CoverageEvaluation
+	Complete bool
+	State    GoalState
+	Pace     Pace
+	// MonthlyNeeded is what the function of that name says, the amount of the Goals page.
 	MonthlyNeeded    money.Money
 	HasMonthlyNeeded bool
 	Err              error
@@ -133,13 +134,15 @@ func EvaluateGoal(g domain.Goal, tasks TaskSummary, rates currency.Rates, now ti
 	} else {
 		e.Coverage, e.Err = EvaluateCoverage(g, rates)
 		e.Progress = Progress{Kind: domain.GoalKindFinancial, Percent: e.Coverage.SavedPercent}
+		if e.Err == nil {
+			e.MonthlyNeeded, e.HasMonthlyNeeded, e.Err = MonthlyNeeded(g, rates, now)
+		}
 		if e.Err != nil {
 			return e
 		}
 		e.Progress.Complete = e.Coverage.Saved.Amount >= g.TargetAmount.Amount && g.TargetAmount.Amount > 0
 		e.Complete = e.Coverage.Complete
 		e.Pace = coveragePace(g, e.Coverage, now)
-		e.MonthlyNeeded, e.HasMonthlyNeeded = monthlyNeededForRemaining(g, e.Coverage.Remaining, now)
 	}
 	if !g.IsFinancial() {
 		e.Complete = e.Progress.Complete
@@ -175,25 +178,6 @@ func coveragePace(g domain.Goal, c CoverageEvaluation, now time.Time) Pace {
 		return PaceDueSoon
 	}
 	return PaceOnTrack
-}
-
-func monthlyNeededForRemaining(g domain.Goal, rem money.Money, from time.Time) (money.Money, bool) {
-	from = SavingFrom(g, from)
-	if g.TargetDate.IsZero() || !g.TargetDate.After(from) || rem.Amount <= 0 {
-		return money.Money{}, false
-	}
-	months := (g.TargetDate.Year()-from.Year())*12 + int(g.TargetDate.Month()) - int(from.Month())
-	if g.TargetDate.Day() > from.Day() {
-		months++
-	}
-	if months < 1 {
-		months = 1
-	}
-	per := rem.Amount / int64(months)
-	if rem.Amount%int64(months) != 0 {
-		per++
-	}
-	return money.New(per, rem.Currency), true
 }
 
 func boundedPercent(n, d int64) int {

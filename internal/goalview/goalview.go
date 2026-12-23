@@ -239,7 +239,8 @@ func healthFromRows(all []domain.Goal, rows map[string]RowModel, txns []domain.T
 	}
 	var needs []need
 	for _, g := range all {
-		if g.Archived || !g.IsFinancial() {
+		// A day that passed, or that comes before the end of the pause, leaves nothing to keep pace with.
+		if g.Archived || !g.IsFinancial() || !g.TargetDate.After(goals.SavingFrom(g, now)) {
 			continue
 		}
 		e := rows[g.ID].Evaluation

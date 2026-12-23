@@ -16,7 +16,9 @@ import (
 func TestOnlyAGoalThatNeedsADecisionCounts(t *testing.T) {
 	now := time.Date(2026, time.August, 16, 12, 0, 0, 0, time.UTC)
 	usd := func(minor int64) money.Money { return money.New(minor, "USD") }
-	// $1,000 by December 16th is $250.00 a month for the four months from now on.
+	// $1,000 by December 16th is $200.00 a month from August to December, as on the Goals page. The first
+	// day of December comes before that day, so December counts. This test had $250.00 for four months,
+	// which was the old rule beside the one of the Goals page (#731).
 	goal := func(saved, monthly money.Money) domain.Goal {
 		return domain.Goal{ID: "g", Name: "Car", TargetAmount: usd(100_000), CurrentAmount: saved, MonthlyContribution: monthly,
 			TargetDate: time.Date(2026, time.December, 16, 0, 0, 0, 0, time.UTC)}
@@ -30,7 +32,7 @@ func TestOnlyAGoalThatNeedsADecisionCounts(t *testing.T) {
 		extra int64
 		count int
 	}{
-		{"behind", behind, KindBehind, 15_000, 1},
+		{"behind", behind, KindBehind, 10_000, 1},
 		{"no planned amount", goal(usd(0), usd(0)), KindUnfunded, 0, 1},
 		{"reached", goal(usd(100_000), usd(0)), KindReached, 0, 1},
 		{"in time", goal(usd(0), usd(25_000)), KindAhead, 0, 0},
@@ -45,7 +47,7 @@ func TestOnlyAGoalThatNeedsADecisionCounts(t *testing.T) {
 		{"date passed", with(behind, func(g *domain.Goal) { g.TargetDate = now.AddDate(0, -1, 0) }), KindSilent, 0, 0},
 		{"archived", with(behind, func(g *domain.Goal) { g.Archived = true }), KindSilent, 0, 0},
 		{"reviewed two days ago", with(behind, func(g *domain.Goal) { g.LastReviewedAt = now.AddDate(0, 0, -2) }), KindSilent, 0, 0},
-		{"reviewed a month ago", with(behind, func(g *domain.Goal) { g.LastReviewedAt = now.AddDate(0, 0, -30) }), KindBehind, 15_000, 1},
+		{"reviewed a month ago", with(behind, func(g *domain.Goal) { g.LastReviewedAt = now.AddDate(0, 0, -30) }), KindBehind, 10_000, 1},
 		{"reached, and said so an hour ago", with(goal(usd(100_000), usd(0)), func(g *domain.Goal) { g.LastReviewedAt = now.Add(-time.Hour) }), KindSilent, 0, 0},
 	}
 	var all []domain.Goal

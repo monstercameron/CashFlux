@@ -270,7 +270,8 @@ func TestConcerns(t *testing.T) {
 	t.Run("funds", func(t *testing.T) {
 		f, api := small(t, limit("all", 299000))
 		kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "tyres", Name: "Tyres", OwnerID: budgets.Shared, IsSinkingFund: true, TargetAmount: usd(60000), CurrentAmount: usd(0), TargetDate: date(9, 18)})
-		expect(t, page(t, api, budgets.View{}), "funds  9000 0 0 0 "+none+" []")
+		// 600.00 in seven months, March to September, are 85.72 a month, and 10.00 are left.
+		expect(t, page(t, api, budgets.View{}), "funds  7572 0 0 0 "+none+" []")
 	})
 	t.Run("leftover", func(t *testing.T) {
 		f, api := small(t, limit("food", 10000))

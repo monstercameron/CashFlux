@@ -463,7 +463,7 @@ func GoalEditForm(props GoalEditFormProps) ui.Node {
 					probe.Kind = domain.GoalKindFinancial
 					probe.TargetAmount = money.New(tgt, cur)
 					probe.TargetDate = td
-					if monthly, ok, merr := goalsvc.MonthlyNeeded(probe, now); merr == nil && ok && monthly.Amount > 0 {
+					if monthly, ok, merr := goalsvc.MonthlyNeeded(probe, goalRates(app), now); merr == nil && ok && monthly.Amount > 0 {
 						editPacePreview = uiw.Callout(uiw.CalloutProps{
 							Tone:   uiw.CalloutOK,
 							TestID: "goal-edit-pace-preview",

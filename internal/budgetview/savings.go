@@ -8,6 +8,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	goalsvc "github.com/monstercameron/CashFlux/internal/goals"
 )
 
@@ -41,22 +42,14 @@ type SavingsAccount struct {
 	Synced        bool   // goal.MonthlyContribution already equals SyncMinor/SyncCurrency
 }
 
-// MonthsUntil counts whole calendar months from `from` to `target`, rounding a
-// partial final month up and flooring at 1, matching goals.MonthlyNeeded's
-// convention. It returns 0 for an undated or already-past target so callers can
-// treat "no plan" uniformly.
+// MonthsUntil counts the months in which something can be saved for `target`, as
+// goalplan.MonthsLeft does for the amount a month. It returns 0 for an undated or
+// already-past target so callers can treat "no plan" uniformly.
 func MonthsUntil(from, target time.Time) int {
 	if target.IsZero() || !target.After(from) {
 		return 0
 	}
-	m := (target.Year()-from.Year())*12 + int(target.Month()) - int(from.Month())
-	if target.Day() > from.Day() {
-		m++ // a partial final month still needs a contribution
-	}
-	if m < 1 {
-		m = 1
-	}
-	return m
+	return int(goalplan.MonthsLeft(from, target))
 }
 
 // SavingsAccounts builds the per-account savings lines for the zero-based

@@ -51,21 +51,6 @@ func TestEvaluateErrorPaths(t *testing.T) {
 	}
 }
 
-func TestMonthlyNeededPartialFinalMonth(t *testing.T) {
-	// from day-of-month (15) < target day-of-month (20): the partial final month
-	// still needs a contribution, so the month count rounds up from 3 to 4.
-	from := mustDate("2026-01-15")
-	g := domain.Goal{TargetAmount: usd(40000), CurrentAmount: usd(0), TargetDate: mustDate("2026-04-20")}
-	per, ok, err := MonthlyNeeded(g, from)
-	if err != nil || !ok {
-		t.Fatalf("expected a projection, ok=%v err=%v", ok, err)
-	}
-	// $400 over 4 months (3 full + 1 partial) → $100/mo.
-	if per.Amount != 10000 {
-		t.Errorf("per month = %d, want 10000 ($100 over 4 months incl. the partial)", per.Amount)
-	}
-}
-
 func TestMonthlyNeededCurrencyMismatch(t *testing.T) {
 	from := mustDate("2026-01-15")
 	g := domain.Goal{
@@ -73,7 +58,7 @@ func TestMonthlyNeededCurrencyMismatch(t *testing.T) {
 		CurrentAmount: money.New(30000, "EUR"),
 		TargetDate:    mustDate("2027-01-15"),
 	}
-	if _, _, err := MonthlyNeeded(g, from); err == nil {
-		t.Error("MonthlyNeeded should surface the Remaining currency-mismatch error")
+	if _, _, err := MonthlyNeeded(g, dollars, from); err == nil {
+		t.Error("MonthlyNeeded should say that euros have no rate")
 	}
 }

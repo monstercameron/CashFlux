@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payoff"
 	"github.com/monstercameron/CashFlux/internal/smart"
 )
@@ -81,8 +82,8 @@ func g10WhatIf(in Input) []smart.Insight {
 		if g.Archived || g.TargetDate.IsZero() {
 			continue
 		}
-		needed, ok, err := goals.MonthlyNeeded(g, in.Now)
-		if err != nil || !ok {
+		needed, ok := in.pace(g)
+		if !ok {
 			continue
 		}
 		extra, ok := in.fromBase(g10ExtraStep, needed.Currency)
@@ -162,8 +163,8 @@ func g17AutoContribute(in Input) []smart.Insight {
 		if g.Archived {
 			continue
 		}
-		needed, ok, err := goals.MonthlyNeeded(g, in.Now)
-		if err != nil || !ok {
+		needed, ok := in.pace(g)
+		if !ok {
 			continue
 		}
 
@@ -358,8 +359,8 @@ func g8GoalImpact(in Input) []smart.Insight {
 		if g.Archived {
 			continue
 		}
-		needed, ok, err := goals.MonthlyNeeded(g, in.Now)
-		if err != nil || !ok {
+		needed, ok := in.pace(g)
+		if !ok {
 			continue
 		}
 		p := in.toBaseMinor(needed.Amount, needed.Currency)
@@ -454,8 +455,8 @@ func g18Feasibility(in Input) []smart.Insight {
 		if g.Archived {
 			continue
 		}
-		needed, ok, err := goals.MonthlyNeeded(g, in.Now)
-		if err != nil || !ok {
+		needed, ok := in.pace(g)
+		if !ok {
 			continue
 		}
 		// Without a rate it is 0: the goal still gets a share, and nothing is said about it.
@@ -541,6 +542,21 @@ const (
 	emergencyMinMonthly = 50_00
 )
 
+// asks is what the Goals page asks for each month for a goal. ok is false when it asks for nothing, or
+// when a missing exchange rate keeps the amount from being known.
+func (in Input) asks(g domain.Goal) (amount money.Money, ok bool) {
+	amount, ok, err := goals.MonthlyNeeded(g, in.Rates, in.Now)
+	return amount, ok && err == nil
+}
+
+// pace is asks for a goal that can still be reached by its day, for the insights that name that day.
+func (in Input) pace(g domain.Goal) (amount money.Money, ok bool) {
+	if !g.TargetDate.After(goals.SavingFrom(g, in.Now)) {
+		return money.Money{}, false
+	}
+	return in.asks(g)
+}
+
 // goalDeadlineFairShare returns the household's monthly surplus (base minor) and the
 // fair-share slice of it per deadlined goal — the SINGLE affordability model every
 // goal insight and the Goals card badge key off, so no two surfaces ever frame
@@ -553,7 +569,7 @@ func (in Input) goalDeadlineFairShare() (surplus, fair int64, n int) {
 		if g.Archived {
 			continue
 		}
-		if _, ok, err := goals.MonthlyNeeded(g, in.Now); err == nil && ok {
+		if _, ok := in.pace(g); ok {
 			n++
 		}
 	}
@@ -575,8 +591,8 @@ func g1SuggestedContribution(in Input) []smart.Insight {
 		if g.Archived {
 			continue
 		}
-		needed, ok, err := goals.MonthlyNeeded(g, in.Now)
-		if err != nil || !ok {
+		needed, ok := in.pace(g)
+		if !ok {
 			continue
 		}
 		neededBase, comparable := in.inBase(needed.Amount, needed.Currency)
@@ -624,8 +640,8 @@ func g5GoalConflict(in Input) []smart.Insight {
 		if g.Archived {
 			continue
 		}
-		needed, ok, err := goals.MonthlyNeeded(g, in.Now)
-		if err != nil || !ok {
+		needed, ok := in.asks(g)
+		if !ok {
 			continue
 		}
 		totalNeeded += in.toBaseMinor(needed.Amount, needed.Currency)

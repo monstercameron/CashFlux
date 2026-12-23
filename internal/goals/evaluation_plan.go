@@ -128,3 +128,18 @@ func (e Evaluation) SliderRange(g domain.Goal, rates currency.Rates) (lo, hi, st
 	}
 	return money.New(lower, g.TargetAmount.Currency), money.New(upper, g.TargetAmount.Currency), money.New(st, g.TargetAmount.Currency), true
 }
+
+// roundStep rounds a raw step size to a friendly increment (whole dollars where
+// possible) so the slider snaps to readable amounts rather than odd cents.
+func roundStep(raw int64) int64 {
+	switch {
+	case raw <= 0:
+		return 1
+	case raw < 100:
+		return raw // sub-dollar goals: keep the fine step
+	case raw < 1000: // under $10: snap to the nearest dollar
+		return (raw / 100) * 100
+	default: // snap to the nearest $5
+		return (raw / 500) * 500
+	}
+}

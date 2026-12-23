@@ -98,7 +98,8 @@ func TestHealthFairShareIgnoresUnknownCurrencyAndNonfinancialGoals(t *testing.T)
 	now := time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
 	first := goal("first", "USD", 0, 100)
 	first.TargetDate = now.AddDate(0, 1, 0)
-	risky := goal("risky", "USD", 0, 500)
+	// October and November are left: the first needs 50 a month and this one 500 of the 300 there are.
+	risky := goal("risky", "USD", 0, 1000)
 	risky.TargetDate = first.TargetDate
 	unknown := goal("unknown", "GBP", 0, 100)
 	unknown.TargetDate = first.TargetDate

@@ -291,7 +291,7 @@ func goalAddForm(props GoalAddFormProps) ui.Node {
 						CurrentAmount: money.New(curAmt, base),
 						TargetDate:    td,
 					}
-					if monthly, ok, merr := goalsvc.MonthlyNeeded(probe, time.Now()); merr == nil && ok && monthly.Amount > 0 {
+					if monthly, ok, merr := goalsvc.MonthlyNeeded(probe, currency.Rates{Base: base}, time.Now()); merr == nil && ok && monthly.Amount > 0 {
 						pr := uistate.LoadPrefs()
 						pacePreview = uiw.Callout(uiw.CalloutProps{
 							Tone:   uiw.CalloutOK,

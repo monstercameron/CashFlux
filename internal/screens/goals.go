@@ -137,7 +137,7 @@ type goalRowProps struct {
 	OnUndoContribution func(string) // reverse the goal's most recent contribution
 	OnResetGoal        func(string) // reset the goal's saved progress to zero
 	// C189/C192: sinking-fund display data (zero values = not a fund / no link).
-	// FundSetAside is the monthly set-aside in minor units (from FundSetAsideMinor).
+	// FundSetAside is the monthly set-aside in minor units (goals.MonthlyNeeded).
 	// LinkedCategoryName is the resolved name of CategoryID (empty when unlinked).
 	FundSetAside       int64
 	LinkedCategoryName string

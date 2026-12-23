@@ -52,14 +52,14 @@ func TestMonthlyNeededRespectsPause(t *testing.T) {
 		CurrentAmount: money.New(0, "USD"),
 		TargetDate:    target,
 	}
-	perLive, ok, err := MonthlyNeeded(g, now)
+	perLive, ok, err := MonthlyNeeded(g, dollars, now)
 	if err != nil || !ok {
 		t.Fatalf("live MonthlyNeeded err=%v ok=%t", err, ok)
 	}
 
 	// Paused until October: only ~3 contributing months remain, so the ask rises.
 	g.PausedUntil = time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
-	perPaused, ok, err := MonthlyNeeded(g, now)
+	perPaused, ok, err := MonthlyNeeded(g, dollars, now)
 	if err != nil || !ok {
 		t.Fatalf("paused MonthlyNeeded err=%v ok=%t", err, ok)
 	}
@@ -67,10 +67,10 @@ func TestMonthlyNeededRespectsPause(t *testing.T) {
 		t.Errorf("paused ask %d must exceed live ask %d (fewer contributing months)", perPaused.Amount, perLive.Amount)
 	}
 
-	// A pause extending past the target date leaves no contributing months —
-	// there is no honest monthly figure, so ok must be false.
+	// The pause lasts beyond the day, so all of it is asked for in the month in which the pause ends.
+	// This said that nothing is asked for, while the Goals page asked for $600.00.
 	g.PausedUntil = target.AddDate(0, 1, 0)
-	if _, ok, err := MonthlyNeeded(g, now); err != nil || ok {
-		t.Errorf("pause past target: ok=%t err=%v, want ok=false (no achievable monthly)", ok, err)
+	if per, ok, err := MonthlyNeeded(g, dollars, now); err != nil || !ok || per.Amount != 60000 {
+		t.Errorf("pause past the day: %v ok=%t err=%v, want 600.00", per, ok, err)
 	}
 }

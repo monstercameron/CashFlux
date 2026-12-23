@@ -491,7 +491,7 @@ func roundUpAcceleratorLine(app *appstate.App, goalID string, now time.Time, bas
 	if goal.ID == "" {
 		return ""
 	}
-	needed, ok, err := goalsvc.MonthlyNeeded(goal, now)
+	needed, ok, err := goalsvc.MonthlyNeeded(goal, goalRates(app), now)
 	if err != nil || !ok || needed.Amount <= 0 {
 		return "" // no target date means no date to bring forward
 	}

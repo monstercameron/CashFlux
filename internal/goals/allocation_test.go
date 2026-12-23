@@ -139,7 +139,7 @@ func TestPaceIsCoverageAwareAndReamortizes(t *testing.T) {
 	}
 
 	// Jul 16 → Dec 31: five whole months + the partial final month = 6.
-	per, ok, err := MonthlyNeeded(g, from)
+	per, ok, err := MonthlyNeeded(g, dollars, from)
 	if err != nil || !ok {
 		t.Fatalf("MonthlyNeeded ok=%v err=%v", ok, err)
 	}
@@ -157,7 +157,7 @@ func TestPaceIsCoverageAwareAndReamortizes(t *testing.T) {
 	// re-amortizes ($3,000 over 4 months), it doesn't stay stale.
 	g.Allocations = append(g.Allocations, alloc("extra", 2_500_00))
 	sep := mustDate("2026-09-10")
-	per2, ok, err := MonthlyNeeded(g, sep)
+	per2, ok, err := MonthlyNeeded(g, dollars, sep)
 	if err != nil || !ok {
 		t.Fatalf("MonthlyNeeded (Sep) ok=%v err=%v", ok, err)
 	}
@@ -167,7 +167,7 @@ func TestPaceIsCoverageAwareAndReamortizes(t *testing.T) {
 
 	// Fully covered → complete-paced, nothing more asked.
 	g.Allocations = append(g.Allocations, alloc("final", 3_000_00))
-	if _, ok, _ := MonthlyNeeded(g, sep); ok {
+	if _, ok, _ := MonthlyNeeded(g, dollars, sep); ok {
 		t.Error("MonthlyNeeded should report ok=false once coverage meets the target")
 	}
 	if p := ClassifyPace(g, sep); p != PaceComplete {

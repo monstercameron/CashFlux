@@ -345,8 +345,8 @@ func TestPageCountsSinkingFundsAndSetAsides(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := page(t, api, budgets.View{})
-	if p.Funds.Amount != usd(10000) {
-		t.Errorf("the sinking fund asks for %v, want 600.00 over six months", p.Funds.Amount)
+	if p.Funds.Amount != usd(8572) {
+		t.Errorf("the sinking fund asks for %v, want 600.00 over the seven months from March to September", p.Funds.Amount)
 	}
 	if got := p.Savings; len(got) != 1 || got[0].GoalID != "trip" || got[0].Match == nil || *got[0].Match != usd(25000) || got[0].Matched {
 		t.Errorf("savings are %+v", got)
