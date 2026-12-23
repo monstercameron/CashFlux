@@ -11,11 +11,12 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/mainmoney"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/notify"
-	"github.com/monstercameron/CashFlux/internal/prefs"
 	firststeps "github.com/monstercameron/CashFlux/internal/setup"
 )
 
@@ -50,6 +51,23 @@ type baseMove struct {
 	code  string
 	day   time.Time // that of the rate of code
 	rules notify.RuleConfig
+	// values, plans and goals are those with such amounts in them, converted.
+	values []placed
+	plans  []domain.Plan
+	goals  []domain.Goal
+}
+
+// placed is a stored value of the household.
+type placed struct {
+	place mainmoney.Place
+	text  string
+}
+
+func spaceOf(p mainmoney.Place) kernel.Keyspace {
+	if p.Preserved {
+		return kernel.SettingValues
+	}
+	return kernel.Values
 }
 
 func planBase(r kernel.Reader, now time.Time, draft BaseDraft) (baseMove, error) {
@@ -82,46 +100,142 @@ func planBase(r kernel.Reader, now time.Time, draft BaseDraft) (baseMove, error)
 	if move.Rates, err = rebase(b.base, b.rates, move.code, *worth); err != nil {
 		return baseMove{}, err
 	}
-	after := map[string]bool{move.code: true}
-	parts := []string{b.base, move.code, worth.String()}
-	for _, rate := range move.Rates {
+	parts := append([]string{b.base, move.code, worth.String()}, move.missing(inUse)...)
+	change, err := changeInto(move.code, *worth)
+	if err != nil {
+		return baseMove{}, err
+	}
+	amounts, err := move.convert(r, change)
+	if err != nil {
+		return baseMove{}, err
+	}
+	shown, err := move.show(amounts, change)
+	if err != nil {
+		return baseMove{}, err
+	}
+	move.Stamp = stampOf(append(parts, shown...)...)
+	return move, nil
+}
+
+// missing notes the currencies in use that have no rate afterwards, and says what a preview showed of
+// all of them.
+func (m *baseMove) missing(inUse map[string][]domain.Account) []string {
+	after := map[string]bool{m.code: true}
+	var parts []string
+	for _, rate := range m.Rates {
 		after[rate.Code] = true
-		parts = append(parts, rate.Code, rate.After.String(), b.day(rate.Code).Format(time.DateOnly))
+		parts = append(parts, rate.Code, rate.After.String(), m.book.day(rate.Code).Format(time.DateOnly))
 	}
 	for _, code := range slices.Sorted(maps.Keys(inUse)) {
 		if !after[code] {
-			move.Missing = append(move.Missing, code)
+			m.Missing = append(m.Missing, code)
 			parts = append(parts, code)
 		}
 	}
-	if move.rules, err = ruleConfig(r); err != nil {
-		return baseMove{}, err
+	return parts
+}
+
+// changing says an amount of the old main currency in the new one.
+type changing = func(money.Money) (money.Money, error)
+
+func changeInto(code string, worth money.Rate) (changing, error) {
+	one, err := money.NewRate(1, 1)
+	if err != nil {
+		return nil, err
+	}
+	toNew, err := one.Div(worth)
+	if err != nil {
+		return nil, err
+	}
+	return func(before money.Money) (money.Money, error) {
+		after, err := convert(before, code, toNew)
+		// Zero would say that nobody set it.
+		if before.IsNegative() {
+			after.Amount = min(after.Amount, -1)
+		} else {
+			after.Amount = max(after.Amount, 1)
+		}
+		return after, err
+	}, nil
+}
+
+// convert works out everything that is kept in the main currency, and returns the amounts as they are now.
+func (m *baseMove) convert(r kernel.Reader, change changing) ([]mainmoney.Amount, error) {
+	var err error
+	if m.rules, err = ruleConfig(r); err != nil {
+		return nil, err
 	}
 	p, err := kernelread.Preferences(r)
 	if err != nil {
-		return baseMove{}, err
+		return nil, err
 	}
-	one, err := money.NewRate(1, 1)
-	if err != nil {
-		return baseMove{}, err
-	}
-	toNew, err := one.Div(*worth)
-	if err != nil {
-		return baseMove{}, err
-	}
-	for _, amount := range amountsIn(b.settings.FlexBudget, p, move.rules) {
-		before := money.New(amount.minor, b.base)
-		then, err := convert(before, move.code, toNew)
+	base := m.book.base
+	amounts := mainmoney.InSettings(m.book.settings.FlexBudget, p, m.rules, base)
+	for _, place := range mainmoney.Places() {
+		raw, ok, err := kernel.Value(r, spaceOf(place), place.Key)
 		if err != nil {
-			return baseMove{}, err
+			return nil, err
 		}
-		// Zero would say that nobody set it.
-		then.Amount = max(then.Amount, 1)
-		move.Amounts = append(move.Amounts, AmountMove{Kind: amount.kind, Before: before, After: then})
-		parts = append(parts, string(amount.kind), strconv.FormatInt(amount.minor, 10))
+		found := place.Read(raw, base)
+		if !ok || len(found) == 0 {
+			continue
+		}
+		text, err := place.Convert(raw, base, m.code, change)
+		if err != nil {
+			return nil, err
+		}
+		m.values = append(m.values, placed{place: place, text: text})
+		amounts = append(amounts, found...)
 	}
-	move.Stamp = stampOf(parts...)
-	return move, nil
+	plans, found, err := convertEach(r, kernel.Plans, mainmoney.Plan, base, change)
+	if err != nil {
+		return nil, err
+	}
+	m.plans, amounts = plans, append(amounts, found...)
+	goals, found, err := convertEach(r, kernel.Goals, mainmoney.Goal, base, change)
+	if err != nil {
+		return nil, err
+	}
+	m.goals, amounts = goals, append(amounts, found...)
+	return amounts, nil
+}
+
+// convertEach returns the records of a table that hold such amounts, converted, and the amounts as they are now.
+func convertEach[T any](r kernel.Reader, table kernel.Collection[T], convert func(T, string, changing) (T, []mainmoney.Amount, error), base string, change changing) ([]T, []mainmoney.Amount, error) {
+	all, err := kernel.List(r, table)
+	if err != nil {
+		return nil, nil, err
+	}
+	var changed []T
+	var amounts []mainmoney.Amount
+	for _, record := range all {
+		after, found, err := convert(record, base, change)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(found) > 0 {
+			changed, amounts = append(changed, after), append(amounts, found...)
+		}
+	}
+	return changed, amounts, nil
+}
+
+// show lists the amounts before and after, each once, and says what a preview showed of them.
+func (m *baseMove) show(amounts []mainmoney.Amount, change changing) ([]string, error) {
+	var parts []string
+	for _, amount := range amounts {
+		after, err := change(amount.Money)
+		if err != nil {
+			return nil, err
+		}
+		// Earlier versions kept the cash to have at all times in up to four places.
+		moved := AmountMove{Kind: amount.Kind, Name: amount.Name, Part: amount.Part, Before: amount.Money, After: after}
+		if !slices.Contains(m.Amounts, moved) {
+			m.Amounts = append(m.Amounts, moved)
+			parts = append(parts, string(amount.Kind), amount.Name, amount.Part, strconv.FormatInt(amount.Money.Amount, 10))
+		}
+	}
+	return parts, nil
 }
 
 // rebase says every rate in another main currency, by code.
@@ -142,36 +256,15 @@ func rebase(base string, rates map[string]money.Rate, code string, worth money.R
 	return out, nil
 }
 
-// kept is an amount in the main currency.
-type kept struct {
-	kind  AmountKind
-	minor int64
-}
-
 // limitOf is the alert behind an amount.
 var limitOf = map[AmountKind]string{
-	AmountLarge: notify.RuleLarge, AmountLow: notify.RuleLowBalance, AmountPay: notify.RulePaycheck, AmountUnusual: notify.RuleUnusual,
+	mainmoney.Large: notify.RuleLarge, mainmoney.Low: notify.RuleLowBalance, mainmoney.Pay: notify.RulePaycheck, mainmoney.Unusual: notify.RuleUnusual,
 }
 
 // preferenceOf is the preference behind an amount.
 var preferenceOf = map[AmountKind]string{
-	AmountIncome: "monthlyIncomeMinor", AmountPaycheck: "budgetPaycheckMinMinor", AmountSweepKeep: "sweepBufferMinor", AmountRoundUpStep: "roundUpGranularityMinor",
-}
-
-// amountsIn returns the amounts that are set.
-func amountsIn(flexible int64, p prefs.Prefs, rules notify.RuleConfig) []kept {
-	all := []kept{
-		{AmountIncome, p.MonthlyIncomeMinor},
-		{AmountPaycheck, p.BudgetPaycheckMinMinor},
-		{AmountFlexible, flexible},
-		{AmountLarge, rules.Thresholds[notify.RuleLarge]},
-		{AmountLow, rules.Thresholds[notify.RuleLowBalance]},
-		{AmountPay, rules.Thresholds[notify.RulePaycheck]},
-		{AmountUnusual, rules.Thresholds[notify.RuleUnusual]},
-		{AmountSweepKeep, p.SweepBufferMinor},
-		{AmountRoundUpStep, p.RoundUpGranularityMinor},
-	}
-	return slices.DeleteFunc(all, func(k kept) bool { return k.minor <= 0 })
+	mainmoney.Income: "monthlyIncomeMinor", mainmoney.Paycheck: "budgetPaycheckMinMinor",
+	mainmoney.SweepKeep: "sweepBufferMinor", mainmoney.RoundUpStep: "roundUpGranularityMinor",
 }
 
 func (m baseMove) save(tx *kernel.Tx) error {
@@ -200,12 +293,27 @@ func (m baseMove) save(tx *kernel.Tx) error {
 			limits = true
 		case field != "":
 			preferences[field] = amount.After.Amount
-		default:
+		case amount.Kind == mainmoney.Flexible:
 			b.settings.FlexBudget = amount.After.Amount
 		}
 	}
 	if err := kernel.PutSettings(tx, b.settings); err != nil {
 		return err
+	}
+	for _, value := range m.values {
+		if err := kernel.SetValue(tx, spaceOf(value.place), value.place.Key, value.text); err != nil {
+			return err
+		}
+	}
+	for _, plan := range m.plans {
+		if err := kernel.Put(tx, kernel.Plans, plan); err != nil {
+			return err
+		}
+	}
+	for _, goal := range m.goals {
+		if err := kernel.Put(tx, kernel.Goals, goal); err != nil {
+			return err
+		}
 	}
 	if len(preferences) > 0 {
 		if err := setPreferences(tx, preferences); err != nil {

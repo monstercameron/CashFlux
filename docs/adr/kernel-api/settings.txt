@@ -19,15 +19,6 @@ const AlertPay
 const AlertSummary
 const AlertTasks
 const AlertUnusual
-const AmountFlexible
-const AmountIncome
-const AmountLarge
-const AmountLow
-const AmountPay
-const AmountPaycheck
-const AmountRoundUpStep
-const AmountSweepKeep
-const AmountUnusual
 const AsksAmount
 const AsksDays
 const AsksNothing
@@ -244,7 +235,8 @@ PreviewBase(ctx context.Context, draft BaseDraft) (BaseChange, error)
 // SetBase changes the main currency in one commit: every rate is divided by the new one's, the old
 // main currency gets a rate, and the amounts in BaseChange.Amounts are converted once, half away
 // from zero; what would become nothing stays one of the smallest unit, because zero says that it is
-// not set. Accounts, transactions, budgets and goals stay as they are. Changing back gives the
+// not set. Accounts, transactions, budgets and what goals are to reach stay as they are, and so do
+// numbers in rules, workflows and formulas, which do not say what they count. Changing back gives the
 // same rates, to the last digit. It is refused with ProblemCurrency at "code" for an unknown
 // currency or the present one, and with ProblemRate at "worth" when there is no rate for it yet
 // and Worth is not a number above zero. While another rate can't be read it is refused with
@@ -369,9 +361,12 @@ Ages[]Age
 // Outside is whether this device shows alerts when CashFlux is not in front.
 OutsidePermission
 }
-type AmountKind string
+type AmountKind = mainmoney.Kind
 type AmountMove struct {
 KindAmountKind
+// Name is that of the saved view, the plan or the goal the amount belongs to, and empty for everything
+// a household has only once. Part is what a line of a plan is called.
+Name, Partstring
 Before, Aftermoney.Money
 }
 type Amounts struct{ Workspaces, Accounts, Transactions, Budgets, Goals, Files int }
@@ -393,7 +388,7 @@ type Asks string
 type BaseChange struct {
 // Rates are all rates after the change, by code. Before is nil for the old main currency.
 Rates[]RateMove
-// Amounts are the settings that are kept in the main currency.
+// Amounts are what is kept in the main currency without naming it: settings, limits and plans. Each is there once, also when it is saved in several places.
 Amounts[]AmountMove
 // Missing are the currencies in use that have no rate before or after.
 Missing[]string

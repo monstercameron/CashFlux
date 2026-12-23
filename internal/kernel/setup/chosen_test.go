@@ -30,6 +30,7 @@ func TestAChoiceIsKept(t *testing.T) {
 	}
 	for name, tt := range map[string]struct {
 		settings, prefs, limits string
+		kept                    [3]string // another stored value: its table, its name and its text
 		marks                   map[string]string
 		language                string
 		currency                string
@@ -55,6 +56,12 @@ func TestAChoiceIsKept(t *testing.T) {
 			language: german, currency: "USD", week: prefs.WeekSunday, done: true, fixed: true},
 		"the least a paycheck brings": {prefs: `{"budgetPaycheckMinMinor":50000}`,
 			language: german, currency: "USD", week: prefs.WeekSunday, done: true, fixed: true},
+		"what is added for retirement": {kept: [3]string{"settingskv", "cashflux:retirement-plan", `{"contribution":1200000}`},
+			language: german, currency: "USD", week: prefs.WeekSunday, done: true, fixed: true},
+		"the cash to keep": {kept: [3]string{"appkv", "cashflux:keep", `{"Amount":50000,"Currency":"USD"}`},
+			language: german, currency: "USD", week: prefs.WeekSunday, done: true, fixed: true},
+		"a saved view without an amount": {kept: [3]string{"settingskv", "cashflux:saved-txn-views", `{"a":"{\"id\":\"a\",\"name\":\"Food\"}"}`},
+			language: german, currency: "EUR", week: prefs.WeekMonday},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, area := open(t)
@@ -67,6 +74,9 @@ func TestAChoiceIsKept(t *testing.T) {
 			}
 			if tt.limits != "" {
 				f.Store.Write(t, "settingskv", notify.RuleConfigKey(), tt.limits)
+			}
+			if tt.kept[0] != "" {
+				f.Store.Write(t, tt.kept[0], tt.kept[1], tt.kept[2])
 			}
 			for key, value := range tt.marks {
 				f.Store.Write(t, "appkv", key, value)

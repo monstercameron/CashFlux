@@ -9,6 +9,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/mainmoney"
 	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/settings"
@@ -89,8 +90,11 @@ func read(r kernel.Reader) (facts, error) {
 	if f.recurring, err = kernelread.Recurring(r); err != nil {
 		return f, err
 	}
-	f.members, err = kernel.List(r, kernel.Members)
-	f.fixed = f.amounts()
+	if f.members, err = kernel.List(r, kernel.Members); err != nil {
+		return f, err
+	}
+	planned, err := amountsInValues(r, f.settings.BaseCurrency)
+	f.fixed = planned || f.amounts()
 	return f, err
 }
 
@@ -102,15 +106,34 @@ var withAmounts = []string{
 	kernel.SweepRules.Table(), kernel.DebtPayments.Table(),
 }
 
-// amounts reports whether anything is counted in the household's currency: a record, one of the amounts
-// that are saved as plain numbers, or an exchange rate, which says what a unit is worth in it. A rate
-// that cannot be read has left its day.
+// amountsInValues reports whether a plan, a page or a saved view holds an amount.
+func amountsInValues(r kernel.Reader, base string) (bool, error) {
+	value := func(name string, preserved bool) (string, error) {
+		space := kernel.Values
+		if preserved {
+			space = kernel.SettingValues
+		}
+		raw, _, err := kernel.Value(r, space, name)
+		return raw, err
+	}
+	for _, place := range mainmoney.Places() {
+		raw, err := value(place.Key, place.Preserved)
+		if err != nil {
+			return false, err
+		}
+		if len(place.Read(raw, base)) > 0 {
+			return true, nil
+		}
+	}
+	return mainmoney.Entered(value)
+}
+
+// amounts reports whether anything else is counted in the household's currency: a record, an amount in
+// the settings, or an exchange rate, which says what a unit is worth in it. A rate that cannot be read
+// has left its day.
 func (f facts) amounts() bool {
-	limit := func(id string) bool { return f.limits.Thresholds[id] > 0 }
-	return f.prefs.MonthlyIncomeMinor != 0 || f.prefs.BudgetPaycheckMinMinor != 0 || f.prefs.SweepBufferMinor != 0 ||
-		f.prefs.RoundUpGranularityMinor != 0 || f.settings.FlexBudget != 0 ||
+	return len(mainmoney.InSettings(f.settings.FlexBudget, f.prefs, f.limits, f.settings.BaseCurrency)) > 0 ||
 		len(f.settings.FXRates)+len(f.settings.FXUpdatedAt) > 0 ||
-		slices.ContainsFunc([]string{notify.RuleLarge, notify.RuleLowBalance, notify.RulePaycheck, notify.RuleUnusual}, limit) ||
 		slices.ContainsFunc(withAmounts, func(table string) bool { return f.records[table] > 0 })
 }
 

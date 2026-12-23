@@ -171,7 +171,7 @@ var recordedValues = map[string]parts{
 	"cashflux:health:trend":         allView,
 	"cashflux:lastBackupAt":         allView,
 	"cashflux:todo-views":           allView,
-	"cashflux:saved-txn-views":      allView,
+	"cashflux:saved-txn-views":      allKept, // another main currency and a merge of categories change them too
 	"cashflux:studio:before":        allView, // the app's own copy of what an earlier version stored
 }
 

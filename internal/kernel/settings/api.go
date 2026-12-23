@@ -25,6 +25,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/mainmoney"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 )
@@ -59,7 +60,8 @@ type API interface {
 	// SetBase changes the main currency in one commit: every rate is divided by the new one's, the old
 	// main currency gets a rate, and the amounts in BaseChange.Amounts are converted once, half away
 	// from zero; what would become nothing stays one of the smallest unit, because zero says that it is
-	// not set. Accounts, transactions, budgets and goals stay as they are. Changing back gives the
+	// not set. Accounts, transactions, budgets and what goals are to reach stay as they are, and so do
+	// numbers in rules, workflows and formulas, which do not say what they count. Changing back gives the
 	// same rates, to the last digit. It is refused with ProblemCurrency at "code" for an unknown
 	// currency or the present one, and with ProblemRate at "worth" when there is no rate for it yet
 	// and Worth is not a number above zero. While another rate can't be read it is refused with
@@ -277,7 +279,7 @@ type BaseDraft struct {
 type BaseChange struct {
 	// Rates are all rates after the change, by code. Before is nil for the old main currency.
 	Rates []RateMove
-	// Amounts are the settings that are kept in the main currency.
+	// Amounts are what is kept in the main currency without naming it: settings, limits and plans. Each is there once, also when it is saved in several places.
 	Amounts []AmountMove
 	// Missing are the currencies in use that have no rate before or after.
 	Missing []string
@@ -294,25 +296,16 @@ type RateMove struct {
 
 // AmountMove is one amount before and after.
 type AmountMove struct {
-	Kind          AmountKind
+	Kind AmountKind
+	// Name is that of the saved view, the plan or the goal the amount belongs to, and empty for everything
+	// a household has only once. Part is what a line of a plan is called.
+	Name, Part    string
 	Before, After money.Money
 }
 
-// AmountKind names an amount that is kept in the main currency.
-type AmountKind string
-
-// The amounts. Those that are not set are left out.
-const (
-	AmountIncome      AmountKind = "income"      // the monthly income a person typed
-	AmountPaycheck    AmountKind = "paycheck"    // the least that counts as pay
-	AmountFlexible    AmountKind = "flexible"    // the flexible budget
-	AmountLarge       AmountKind = "large"       // alert for large transactions
-	AmountLow         AmountKind = "low"         // alert for low balances
-	AmountPay         AmountKind = "pay"         // alert for pay
-	AmountUnusual     AmountKind = "unusual"     // alert for unusual charges
-	AmountSweepKeep   AmountKind = "sweepKeep"   // kept in the account before spare money moves
-	AmountRoundUpStep AmountKind = "roundUpStep" // the step of round-ups
-)
+// AmountKind names an amount that is kept in the main currency. Its values are the constants of package
+// mainmoney, which knows where each is saved. An amount that is not set is left out.
+type AmountKind = mainmoney.Kind
 
 // WeekStart is the first day of the week.
 type WeekStart = prefs.WeekStart

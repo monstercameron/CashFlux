@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/mainmoney"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -210,8 +211,8 @@ func TestAnotherMainCurrency(t *testing.T) {
 		t.Errorf("missing %v", change.Missing)
 	}
 	want := map[settings.AmountKind]int64{ // cents divided by 1.08
-		settings.AmountIncome: 370370, settings.AmountPaycheck: 1, settings.AmountFlexible: 83333, settings.AmountLarge: 55556,
-		settings.AmountSweepKeep: 9259, settings.AmountRoundUpStep: 463,
+		mainmoney.Income: 370370, mainmoney.Paycheck: 1, mainmoney.Flexible: 83333, mainmoney.Large: 55556,
+		mainmoney.SweepKeep: 9259, mainmoney.RoundUpStep: 463,
 	}
 	if len(change.Amounts) != len(want) {
 		t.Errorf("amounts %+v", change.Amounts)

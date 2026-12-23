@@ -131,8 +131,12 @@ func rateMoves(ctx context.Context, plan plannedBase, base string) []widgets.Des
 func amountMoves(ctx context.Context, change settings.BaseChange) []widgets.Description {
 	out := make([]widgets.Description, len(change.Amounts))
 	for i, amount := range change.Amounts {
+		term := kit.Msg("web.settings.amount." + string(amount.Kind))
+		if amount.Name != "" {
+			term = kit.Msg("web.settings.amount."+string(amount.Kind), i18n.Str("name", amount.Name), i18n.Str("part", amount.Part))
+		}
 		out[i] = widgets.Description{
-			Term:  kit.Msg("web.settings.amount." + string(amount.Kind)),
+			Term:  term,
 			Value: moved(ctx, design.AmountText(amount.Before), design.AmountText(amount.After)),
 		}
 	}
