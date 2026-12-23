@@ -206,8 +206,10 @@ jobs:
           name: newer-testdata
           path: testdata/newer
 
-      - name: Run main store and syncengine tests against v3 testdata
-        run: go test -v -run TestNewerData ./internal/store ./internal/syncengine
+      - name: Run main store, syncengine, and server recovery tests against v3 testdata
+        run: |
+          go test -v -run TestNewerData ./internal/store ./internal/syncengine
+          go test -v -run TestKeepMineServerHistory ./internal/server
 
       - name: Run main wasm start-up (quarantine) and backup restore tests against v3 testdata
         run: bash tools/wasm-test.sh -v -run TestNewerData ./internal/app/
