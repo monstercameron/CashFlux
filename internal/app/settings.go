@@ -1156,7 +1156,7 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 		done := func(ids []string) { modelsLoading.Set(false); modelList.Set(ids); modelsLoaded.Set(true) }
 		fail := func(msg string) { modelsLoading.Set(false); modelsErr.Set(msg) }
 		if uistate.BackendAIActive(aiPrefs) {
-			return ai.FetchProxyModels(uistate.PressedAI(true), aiPrefs.ServerURL, uistate.EffectiveServerToken(aiPrefs.ServerToken), done, fail)
+			return ai.FetchProxyModels(uistate.PressedAI(true), aiPrefs.ServerURL, uistate.EffectiveServerToken(aiPrefs.ServerURL, aiPrefs.ServerToken), done, fail)
 		}
 		k := strings.TrimSpace(a.Settings().OpenAIKey)
 		baseURL := strings.TrimSpace(a.Settings().OpenAIBaseURL)

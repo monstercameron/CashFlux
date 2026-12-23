@@ -128,7 +128,7 @@ func Insights() ui.Node {
 	ui.UseEffect(func() func() {
 		modelList.Set(nil)
 		if useBackendAI {
-			return ai.FetchProxyModels(uistate.PressedAI(true), pr.ServerURL, uistate.EffectiveServerToken(pr.ServerToken),
+			return ai.FetchProxyModels(uistate.PressedAI(true), pr.ServerURL, uistate.EffectiveServerToken(pr.ServerURL, pr.ServerToken),
 				func(ids []string) { modelList.Set(ids) }, func(string) {})
 		}
 		if k := strings.TrimSpace(settings.OpenAIKey); k != "" {
@@ -458,7 +458,7 @@ func Insights() ui.Node {
 	sendTools := func(agreed aiprovider.Service, requestModel string, messages []ai.Message, tools []ai.Tool, onDelta func(string), onResult func(ai.Message, ai.Usage), onErr func(string)) func() {
 		// The real direct path uses Responses because it accepts reasoning effort
 		// together with function tools; both paths keep streaming enabled.
-		return assistantChatTransport(agreed, useBackendAI, pr.ServerURL, uistate.EffectiveServerToken(pr.ServerToken), key, requestModel,
+		return assistantChatTransport(agreed, useBackendAI, pr.ServerURL, uistate.EffectiveServerToken(pr.ServerURL, pr.ServerToken), key, requestModel,
 			messages, chatTemp, chatEffort, tools, onDelta, onResult, onErr)
 	}
 
@@ -1434,7 +1434,7 @@ func Insights() ui.Node {
 			}
 		}
 		noErr := func(string) {}
-		cancel := assistantTitleTransport(answeredBy.Get(), useBackendAI, pr.ServerURL, uistate.EffectiveServerToken(pr.ServerToken), key, model, messages, onName, noErr)
+		cancel := assistantTitleTransport(answeredBy.Get(), useBackendAI, pr.ServerURL, uistate.EffectiveServerToken(pr.ServerURL, pr.ServerToken), key, model, messages, onName, noErr)
 		return func() {
 			active = false
 			if cancel != nil {

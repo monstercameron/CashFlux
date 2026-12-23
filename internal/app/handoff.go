@@ -42,7 +42,8 @@ func TryActivationHandoff() {
 
 // signedInForHandoff asks the session and not the preferences, because a paired device has no token there.
 func signedInForHandoff() bool {
-	return uistate.Session(uistate.LoadPrefs().Normalize().ServerToken).Present()
+	pr := uistate.LoadPrefs().Normalize()
+	return uistate.Session(pr.ServerURL, pr.ServerToken).Present()
 }
 
 // askHandoff asks whether to sign in to the server at origin, and does it after a yes. The origin is that

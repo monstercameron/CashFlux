@@ -136,7 +136,7 @@ func persistOAuthCookieSession(prefsAtom state.Atom[prefs.Prefs], serverURL, acc
 	lsRemove(authRefreshTokenKey)
 	lsSet(authRefreshModeKey, authRefreshModeCookie)
 	lsSet(authCSRFKey, strings.TrimSpace(csrf))
-	storeAuthTokenPair(backendrpc.TokenPairResponse{
+	storeAuthTokenPair(serverURL, backendrpc.TokenPairResponse{
 		AccessToken:      strings.TrimSpace(accessToken),
 		ExpiresInSeconds: expiresInSeconds,
 	})
@@ -240,11 +240,11 @@ func doCookieRefreshForAccount(ctx context.Context, pr prefs.Prefs, accountID st
 		expires = oauthFallbackExpiresInSeconds
 	}
 	if accountID == "" {
-		storeAuthTokenPair(backendrpc.TokenPairResponse{AccessToken: res.accessToken, ExpiresInSeconds: expires})
+		storeAuthTokenPair(endpoint, backendrpc.TokenPairResponse{AccessToken: res.accessToken, ExpiresInSeconds: expires})
 	} else {
 		// Boot publishes only memory state. Its caller starts sync after the
 		// fixed identity has been checked, so no watch is started here.
-		browserstore.SetMemory(authAccessTokenKey, res.accessToken)
+		uistate.SetAuthAccessToken(endpoint, res.accessToken)
 		browserstore.SetMemory(authExpiresInKey, fmt.Sprint(expires))
 		dropSharedConn()
 	}
@@ -315,6 +315,7 @@ func fetchCookieRefresh(ctx context.Context, endpoint, csrf string) (cookieRefre
 	opts := js.Global().Get("Object").New()
 	opts.Set("method", "POST")
 	opts.Set("credentials", "include")
+	opts.Set("redirect", "error")
 	opts.Set("headers", headers)
 	controller := js.Undefined()
 	if constructor := js.Global().Get("AbortController"); constructor.Truthy() {
@@ -431,6 +432,7 @@ func jsString(v js.Value) string {
 func resetScopeForServerChange() bool {
 	exact := []string{
 		authAccessTokenKey,
+		uistate.AuthAccessTokenOriginKey,
 		authRefreshTokenKey,
 		authExpiresInKey,
 		authRefreshModeKey,

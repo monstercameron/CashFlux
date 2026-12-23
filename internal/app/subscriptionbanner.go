@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/serverlink"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
@@ -39,7 +40,7 @@ func fetchBillingStatus(endpoint, token string, onDone func(billingStatus)) {
 			return
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := serverlink.NoRedirectClient(0).Do(req)
 		if err != nil {
 			return
 		}

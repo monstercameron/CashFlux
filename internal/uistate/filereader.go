@@ -108,7 +108,7 @@ func (f fileReader) Send(ctx context.Context, request documents.Request) (string
 func (f fileReader) send(request documents.Request, model string, done func(string, ai.Usage), failed func(ai.Failure)) func() {
 	const answer = "Return the JSON object."
 	pr, key, options := CurrentPrefs(), f.app.Settings().OpenAIKey, importai.RequestOptions(model)
-	server, token := BackendAIActive(pr), EffectiveServerToken(pr.ServerToken)
+	server, token := BackendAIActive(pr), EffectiveServerToken(pr.ServerURL, pr.ServerToken)
 	data := "data:" + request.MIME + ";base64," + base64.StdEncoding.EncodeToString(request.Data)
 	switch {
 	case request.Ask == documents.AskCategories:

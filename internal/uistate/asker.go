@@ -72,7 +72,7 @@ func (a *asker) sender(request assistant.Request, key string) aiservice.Sender {
 	return func(messages []ai.Message, tools []ai.Tool, piece func(string), done func(ai.Message, ai.Usage), failed func(ai.Failure)) func() {
 		pr, effort := CurrentPrefs().Normalize(), a.app.Settings().OpenAIReasoningEffort
 		if BackendAIActive(pr) {
-			return ai.SendProxyAnswerStreaming(request.To, pr.ServerURL, EffectiveServerToken(pr.ServerToken), request.Model, messages, 0, effort, tools, piece, done, failed)
+			return ai.SendProxyAnswerStreaming(request.To, pr.ServerURL, EffectiveServerToken(pr.ServerURL, pr.ServerToken), request.Model, messages, 0, effort, tools, piece, done, failed)
 		}
 		return ai.SendAnswerStreaming(request.To, key, request.Model, messages, 0, effort, tools, request.Longest, piece, done, failed)
 	}

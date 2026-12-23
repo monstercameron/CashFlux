@@ -19,6 +19,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
+	"github.com/monstercameron/CashFlux/internal/serverlink"
 	"github.com/monstercameron/CashFlux/internal/syncstate"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 )
@@ -58,7 +59,7 @@ func datasetServerIDForURL(serverURL string) string {
 	serverID := ""
 	req, err := http.NewRequest(http.MethodGet, endpoint+"/v1/version", nil)
 	if err == nil {
-		client := &http.Client{Timeout: 3 * time.Second}
+		client := serverlink.NoRedirectClient(3 * time.Second)
 		if resp, requestErr := client.Do(req); requestErr == nil {
 			var version serverVersionIdentity
 			if resp.StatusCode == http.StatusOK {
@@ -87,7 +88,7 @@ func stableSessionServerID(ctx context.Context, endpoint string) (string, error)
 	if err != nil {
 		return "", fmt.Errorf("resolve session server: %w", err)
 	}
-	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
+	resp, err := serverlink.NoRedirectClient(15 * time.Second).Do(req)
 	if err != nil {
 		return "", fmt.Errorf("resolve session server: %w", err)
 	}
@@ -198,7 +199,7 @@ func refreshSignedInUserID(serverURL, token string) (string, bool) {
 		return "", false
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := serverlink.NoRedirectClient(15 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", false

@@ -24,6 +24,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/prefs"
+	"github.com/monstercameron/CashFlux/internal/serverlink"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/syncstate"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -131,7 +132,7 @@ func testBackendConnection(endpoint string, onDone func(backendauth.Discovery), 
 		}
 		// Discovery is public. Never attach an account token to a user-entered
 		// address, and do not let an unresponsive host hold setup indefinitely.
-		resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+		resp, err := serverlink.NoRedirectClient(10 * time.Second).Do(req)
 		if err != nil {
 			onError("Couldn't reach a backend at " + endpoint + ". Check the server is running and the URL is its base address (e.g. http://127.0.0.1:8095) with no extra path." + originMismatchHint(endpoint))
 			return
@@ -284,6 +285,7 @@ func signOutBackendOAuth(endpoint, token, csrf string, onDone func(error)) {
 	opts := js.Global().Get("Object").New()
 	opts.Set("method", "POST")
 	opts.Set("credentials", "include")
+	opts.Set("redirect", "error")
 	opts.Set("headers", headers)
 	go func() {
 		err := fetchRequestStatus(endpoint+"/v1/auth/refresh/logout", opts, "cookie sign-out")
@@ -319,6 +321,9 @@ func signOutBackendSession(endpoint, token, csrf string, onDone func(error)) {
 // status is known. Cookie-backed session changes must not be acknowledged before
 // the server confirms the durable operation.
 func fetchRequestStatus(endpoint string, opts js.Value, operation string) error {
+	if opts.Truthy() {
+		opts.Set("redirect", "error")
+	}
 	type result struct {
 		status int
 		err    error
@@ -384,7 +389,7 @@ func createBillingSession(endpoint, token, path string, body map[string]string, 
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Content-Type", "application/json")
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := serverlink.NoRedirectClient(15 * time.Second).Do(req)
 		if err != nil {
 			onError("Couldn't reach the backend server.")
 			return
