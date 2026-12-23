@@ -35,20 +35,25 @@ func Bars(ctx context.Context, o charts.BarOpts) h.Node {
 			larger := letter.Get(t) / usual
 			out := make([]kit.Text, 0, len(labels(t)))
 			for _, label := range labels(t) {
-				out = append(out, kit.Fn(func(t *rx.Track) string { return roomFor(label.Getter(ctx)(t), larger) }))
+				out = append(out, kit.Fn(func(t *rx.Track) string { return roomFor(label.Getter(ctx)(t), larger, 0) }))
 			}
 			return out
 		}
 	}
 	if format := o.FormatValue; format != nil {
-		o.FormatValue = func(value float64) string { return roomFor(format(value), letter.Peek()/usual) }
+		// The gap between an amount and its axis grows with the letters.
+		o.FormatValue = func(value float64) string { return roomFor(format(value), letter.Peek()/usual, axisGap) }
 	}
 	return h.Fragment(h.Span(letterStyle.Sheet(), h.Aria("hidden", "true"), heightOf(letter)), charts.Bar(ctx, o))
 }
 
-// roomFor makes a text count for the room it takes in letters that are so many times larger.
-func roomFor(text string, larger float64) string {
-	short := float64(utf8.RuneCountInString(text)) * (larger - 1)
+// axisGap is the gap between an amount and its axis, in letters.
+const axisGap = 2
+
+// roomFor makes a text count for the room it takes in letters that are so many times larger, together
+// with a gap of so many letters.
+func roomFor(text string, larger float64, gap int) string {
+	short := float64(utf8.RuneCountInString(text)+gap) * (larger - 1)
 	more := int(short)
 	if float64(more) < short {
 		more++

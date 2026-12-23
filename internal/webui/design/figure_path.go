@@ -84,8 +84,9 @@ func (p *walk) at(t *rx.Track) float64 {
 }
 
 var (
+	// With large letters on a phone the stops are only as large as leaves a gap between them.
 	pathStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("--ink: var(--fw-chart-1); --stop: 1.75rem; position: relative; padding-block: var(--fw-space-md) var(--fw-space-xs)"))
+		return css.Style(css.Decls("--ink: var(--fw-chart-1); --stop: min(1.75rem, calc((100cqi - 2 * var(--piece-inset, 0px)) / var(--stops, 1) - 0.0625rem)); position: relative; padding-block: var(--fw-space-md) var(--fw-space-xs)"))
 	}}
 	pathRoad = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: absolute; inset-inline: 0; inset-block-start: calc(var(--fw-space-md) + var(--stop) / 2); height: 0; border-block-start: 0.1875rem dotted var(--fw-border-strong); margin-block-start: -0.09375rem"))
@@ -127,13 +128,14 @@ func (p *walk) draw(ctx context.Context, s *stage) h.Node {
 			newMover(ctx, el).play(movement{wait: drawWait, time: drawTime, ease: easeInOut, frames: []graphics.Keyframe{{"scale": "0 1"}, {"scale": far(rx.Untracked()) + " 1"}}}, nil)
 		}
 	}))
-	return h.Div(pathStyle.Sheet(), h.Data("path", ""), h.Div(h.Aria("hidden", "true"), h.Div(pathRoad.Sheet()), road,
-		h.If(func(t *rx.Track) bool { return p.at(t) > 0 }, func(context.Context) h.Node {
-			return h.Div(layerStyle.Sheet(), placedStyle.Sheet(), placed(p.at, rx.Const(0.0)), h.Div(pathHalo.Sheet()))
-		}),
-		h.Ol(pathStops.Sheet(), h.ForSlice(p.stops, func(stop PathStop) string { return stop.ID }, func(a, b PathStop) bool { return a == b }, func(_ context.Context, item rx.Read[PathStop], _ rx.Read[int]) h.Node {
-			return p.stop(item)
-		}))), s.reader())
+	return h.Div(pathStyle.Sheet(), h.Data("path", ""), css.BindProp("--stops", func(t *rx.Track) string { return strconv.Itoa(max(1, len(p.stops(t)))) }),
+		h.Div(h.Aria("hidden", "true"), h.Div(pathRoad.Sheet()), road,
+			h.If(func(t *rx.Track) bool { return p.at(t) > 0 }, func(context.Context) h.Node {
+				return h.Div(layerStyle.Sheet(), placedStyle.Sheet(), placed(p.at, rx.Const(0.0)), h.Div(pathHalo.Sheet()))
+			}),
+			h.Ol(pathStops.Sheet(), h.ForSlice(p.stops, func(stop PathStop) string { return stop.ID }, func(a, b PathStop) bool { return a == b }, func(_ context.Context, item rx.Read[PathStop], _ rx.Read[int]) h.Node {
+				return p.stop(item)
+			}))), s.reader())
 }
 
 func (p *walk) stop(item rx.Read[PathStop]) h.Node {

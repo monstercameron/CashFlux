@@ -36,18 +36,21 @@ var (
 	}}
 	indexListStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none"),
-			css.Media(ds.BelowMD, css.Decls("overflow: hidden; background: var(--fw-surface); border: var(--fw-line-subtle); border-radius: var(--fw-radius-md)")))
+			css.Media(ds.BelowMD, css.Decls("container-type: inline-size; overflow: hidden; background: var(--fw-surface); border: var(--fw-line-subtle); border-radius: var(--fw-radius-md)")))
 	}}
 	entryStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; align-items: center; gap: var(--fw-space-sm); box-sizing: border-box; min-height: var(--fw-touch-target); padding: var(--fw-space-xs) var(--fw-space-md); font-size: var(--fw-text-base); line-height: var(--fw-leading-tight); color: var(--fw-fg); text-decoration: none; border-block-start: var(--fw-line-subtle); margin-block-start: calc(-1 * var(--fw-border-width)); overflow-wrap: anywhere"),
+			// With large letters the summary goes below the title.
+			css.Container(slimList, css.Decls("display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 0")),
 			css.Media(ds.AtMD, css.Decls("min-height: 0; padding: var(--fw-space-xs) var(--fw-space-sm); color: var(--fw-fg-soft); border-block-start: none; margin-block-start: 0; border-inline-start: var(--fw-border-width-accent) solid transparent")),
 			css.Media("(hover: hover)", css.Hover(css.Decls("background: var(--fw-subtle-hover); color: var(--fw-fg)"))),
 			css.AttrSel(`[aria-current="page"]`, css.Decls("color: var(--fw-fg); font-weight: var(--fw-weight-semibold); border-inline-start-color: var(--fw-bar-accent); background: var(--fw-surface)")),
 			ds.FocusRing, css.Media(ds.BelowMD, css.FocusVisible(css.Decls("outline-offset: calc(-1 * var(--fw-space-2xs))"))), ds.Touch())
 	}}
-	entryTextStyle    = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("flex: 1 1 auto; min-width: 0")) }}
+	entryTextStyle    = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("flex: 1 1 auto; min-width: 0; grid-column: 1")) }}
 	entrySummaryStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(append([]css.Rule{css.Decls("flex: 0 1 auto; text-align: end; font-size: var(--fw-text-md); color: var(--fw-muted)")}, toneRules()...)...)
+		return css.Style(append([]css.Rule{css.Decls("flex: 0 1 auto; text-align: end; font-size: var(--fw-text-md); color: var(--fw-muted)"),
+			css.Container(slimList, css.Decls("grid-area: 2 / 1; text-align: start"))}, toneRules()...)...)
 	}}
 	entryMarkStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(append([]css.Rule{css.Decls("display: inline-block; width: var(--fw-space-xs); height: var(--fw-space-xs); margin-inline-start: var(--fw-space-xs); border-radius: var(--fw-radius-full); vertical-align: middle; background: currentColor")}, toneRules()...)...)

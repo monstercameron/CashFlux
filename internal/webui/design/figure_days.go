@@ -139,9 +139,11 @@ func (d dayLabel) near(o dayLabel, size float64) bool {
 	if o.at < d.at {
 		d, o = o, d
 	}
+	// Larger letters come with larger margins, beside the drawing and beside each day.
+	room, margins := smallPrint.width-64*(size-1), 32*(size-1)
 	// Each reaches back by its own place, so that the first and the last stay on the drawing.
-	width := func(l dayLabel) float64 { return 7 * size * float64(len([]rune(l.text))) }
-	return o.at*(smallPrint.width-width(o))-d.at*(smallPrint.width-width(d))-width(d) < 6
+	width := func(l dayLabel) float64 { return 7*size*float64(len([]rune(l.text))) + margins }
+	return o.at*(room-width(o))-d.at*(room-width(d))-width(d) < 6
 }
 
 // thinned leaves out the days that have no room beside a more important one.
