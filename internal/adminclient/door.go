@@ -4,6 +4,8 @@ package adminclient
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"net/http"
@@ -40,13 +42,17 @@ func (s *DoorServer) present() (admin.Connection, connection.Who) {
 	}
 	st := s.api.Now()
 	addr := strings.TrimRight(strings.TrimSpace(st.Server.Address), "/")
+	if st.Kind == connection.NoServer || addr == "" {
+		return admin.Connection{}, connection.Who{}
+	}
 	who := s.door.Who()
-	if who == (connection.Who{}) {
+	if who == (connection.Who{}) || (st.Server.ID != "" && st.Server.ID != who.Server) {
 		return admin.Connection{Address: addr}, connection.Who{}
 	}
+	digest := sha256.Sum256([]byte(who.Server + "\x00" + who.Account + "\x00" + who.SignIn))
 	return admin.Connection{
 		Address: addr,
-		SignIn:  who.Server + "/" + who.Account + "/" + who.SignIn,
+		SignIn:  hex.EncodeToString(digest[:]),
 	}, who
 }
 
@@ -67,6 +73,9 @@ func (s *DoorServer) Get(ctx context.Context, on admin.Connection, path string) 
 		default:
 			return 0, nil, noAnswer(ctx)
 		}
+	}
+	if answer.Body == nil {
+		return answer.Status, nil, nil
 	}
 	defer func() { _ = answer.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(answer.Body, maxAnswer+1))

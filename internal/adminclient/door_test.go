@@ -135,3 +135,59 @@ func TestThroughErrorsAndSignInChanges(t *testing.T) {
 		t.Fatalf("canceled Get err = %v, want context.Canceled", err)
 	}
 }
+
+func TestThroughGuardsAndNeverLeaksSecrets(t *testing.T) {
+	const addr = "https://secret-host.example"
+	const tok = "top-secret-bearer-token"
+
+	// Connection.SignIn is hashed: even if Server.ID carries the address ("at https://..."),
+	// neither address nor account/sign-in identifiers appear in SignIn.
+	api := &stubConnAPI{state: connection.State{
+		Kind:   connection.SignedIn,
+		Server: connection.Server{ID: "at " + addr, Address: addr},
+	}}
+	door := &stubDoor{
+		who: connection.Who{Server: "at " + addr, Account: "acct-secret", SignIn: "sign-secret"},
+	}
+	srv := Through(api, door)
+	on := srv.Connection()
+	if on.SignIn == "" || strings.Contains(on.SignIn, addr) || strings.Contains(on.SignIn, "acct-secret") || strings.Contains(on.SignIn, "sign-secret") {
+		t.Fatalf("Connection.SignIn leaked raw identity: %+v", on)
+	}
+
+	// Nil answer body does not panic.
+	door.answer = connection.Answer{Status: http.StatusNoContent, Body: nil}
+	if status, body, err := srv.Get(t.Context(), on, "/v1/admin/overview"); err != nil || status != http.StatusNoContent || len(body) != 0 {
+		t.Fatalf("nil body Get = (%d, %q, %v), want (204, \"\", nil)", status, body, err)
+	}
+
+	// Noisy transport/body errors containing token and address are scrubbed.
+	door.sendErr = errors.New("dial " + addr + " Authorization: Bearer " + tok)
+	if _, _, err := srv.Get(t.Context(), on, "/v1/admin/overview"); !errors.Is(err, ErrNoAnswer) || strings.Contains(err.Error(), addr) || strings.Contains(err.Error(), tok) {
+		t.Fatalf("noisy send err = %v, want scrubbed ErrNoAnswer", err)
+	}
+	door.sendErr = nil
+	door.answer = connection.Answer{Status: http.StatusOK, Body: io.NopCloser(errReader{err: errors.New("read from " + addr + " " + tok)})}
+	if _, _, err := srv.Get(t.Context(), on, "/v1/admin/overview"); !errors.Is(err, ErrNoAnswer) || strings.Contains(err.Error(), addr) || strings.Contains(err.Error(), tok) {
+		t.Fatalf("noisy body err = %v, want scrubbed ErrNoAnswer", err)
+	}
+
+	// Mismatched server ID between Now() and Who() drops SignIn and refuses Get with ErrChanged.
+	api.state.Server.ID = "other-server"
+	if mismatched := srv.Connection(); mismatched != (admin.Connection{Address: addr}) {
+		t.Fatalf("mismatched Connection() = %+v, want signed-out address only", mismatched)
+	}
+	if _, _, err := srv.Get(t.Context(), on, "/v1/admin/overview"); !errors.Is(err, ErrChanged) {
+		t.Fatalf("mismatched Get = %v, want ErrChanged", err)
+	}
+
+	// NoServer state ignores any stale Who and returns zero Connection.
+	api.state = connection.State{Kind: connection.NoServer, Server: connection.Server{Address: addr}}
+	if none := srv.Connection(); none != (admin.Connection{}) {
+		t.Fatalf("NoServer Connection() = %+v, want zero", none)
+	}
+}
+
+type errReader struct{ err error }
+
+func (r errReader) Read([]byte) (int, error) { return 0, r.err }

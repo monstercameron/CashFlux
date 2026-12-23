@@ -9,6 +9,7 @@ package main
 import (
 	"context"
 	"os"
+	"syscall/js"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -25,11 +26,14 @@ import (
 	"github.com/monstercameron/CashFlux/internal/keep/browserdisk"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
+	"github.com/monstercameron/CashFlux/internal/kernel/connection"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/lock"
 	"github.com/monstercameron/CashFlux/internal/lock/browserlock"
 	"github.com/monstercameron/CashFlux/internal/routines"
+	"github.com/monstercameron/CashFlux/internal/serverlink"
+	"github.com/monstercameron/CashFlux/internal/signinstore"
 	"github.com/monstercameron/CashFlux/internal/version"
 	"github.com/monstercameron/CashFlux/internal/webui"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -84,6 +88,7 @@ func run() error {
 	var errands func(context.Context) error
 	var files kernel.Files = artifactstore.NewMemoryFiles(state.ClockNow)
 	var save func(context.Context) error
+	var signIn connection.Tab = connection.NewTab(connection.Ports{})
 	if keepsHousehold {
 		browserstore.Init()
 		files = nil
@@ -117,6 +122,31 @@ func run() error {
 			Gate: passcode, Locked: locked.Get, Unsaved: unsaved.Get, Left: passcode.Left, Stay: passcode.Back,
 			CanDeviceUnlock: passcode.CanDeviceUnlock, DeviceUnlock: passcode.UnlockWithDevice,
 		}
+		origin := pageOrigin()
+		var tell func()
+		signIn = connection.NewTab(connection.Ports{
+			Keeper: signinstore.NewKeeper(),
+			Turn:   signinstore.Turn{},
+			Backend: serverlink.New(serverlink.Options{
+				Caller: serverlink.Worker(),
+				Page:   origin,
+				Cookie: browserCookie,
+				Device: "This browser",
+			}),
+			Window: serverlink.Windows{Landing: origin + "/signed-in.html"},
+			Tell: func() {
+				if tell != nil {
+					tell()
+				}
+			},
+			Clock: time.Now,
+			NewID: kernel.NewID,
+		})
+		tell, _ = signinstore.Tabs(func() {
+			if err := signIn.Heard(context.Background()); err != nil {
+				state.Log().Warn("could not read updated sign-in", "err", err)
+			}
+		})
 	}
 	devices.Observers = observers
 	here = device.New(state, devices)
@@ -127,6 +157,7 @@ func run() error {
 		Save:       save,
 		Settings:   here,
 		Device:     device.NewPeople(devices.Drawer),
+		Server:     adminServer(signIn),
 		Asker:      service,
 		FileReader: service,
 	}
@@ -141,6 +172,9 @@ func run() error {
 		ctx := context.Background()
 		if _, err := keeper.Open(ctx, here); err != nil {
 			state.Log().WarnContext(ctx, "the window saves nothing until the person decides", "err", err)
+		}
+		if err := signIn.Start(ctx); err != nil {
+			state.Log().WarnContext(ctx, "could not read saved sign-in", "err", err)
 		}
 		errands = apphost.Automations(state, host).DoErrands
 		own.Start(host)
@@ -210,4 +244,28 @@ func notifyOutside(here **device.Device, translate func(string, ...any) string) 
 		translate,
 		func(a routines.OutsideAlert) { browserdisk.Notify(a.Title, a.Body, a.ID) },
 	)
+}
+
+func pageOrigin() string {
+	loc := js.Global().Get("location")
+	if !loc.Truthy() {
+		return ""
+	}
+	origin := loc.Get("origin")
+	if origin.Type() != js.TypeString {
+		return ""
+	}
+	return origin.String()
+}
+
+func browserCookie(name string) string {
+	doc := js.Global().Get("document")
+	if !doc.Truthy() {
+		return ""
+	}
+	raw := doc.Get("cookie")
+	if raw.Type() != js.TypeString {
+		return ""
+	}
+	return cookieValue(raw.String(), name)
 }
