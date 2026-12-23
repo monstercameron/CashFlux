@@ -40,8 +40,8 @@ var (
 	}}
 	entryStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; align-items: center; gap: var(--fw-space-sm); box-sizing: border-box; min-height: var(--fw-touch-target); padding: var(--fw-space-xs) var(--fw-space-md); font-size: var(--fw-text-base); line-height: var(--fw-leading-tight); color: var(--fw-fg); text-decoration: none; border-block-start: var(--fw-line-subtle); margin-block-start: calc(-1 * var(--fw-border-width)); overflow-wrap: anywhere"),
-			// With large letters the summary goes below the title.
-			css.Container(slimList, css.Decls("display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 0")),
+			// With large letters the summary goes below the title, and the words use the edges.
+			css.Container(slimList, css.Decls("display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 0; column-gap: var(--fw-space-2xs); padding-inline: var(--fw-space-sm)")),
 			css.Media(ds.AtMD, css.Decls("min-height: 0; padding: var(--fw-space-xs) var(--fw-space-sm); color: var(--fw-fg-soft); border-block-start: none; margin-block-start: 0; border-inline-start: var(--fw-border-width-accent) solid transparent")),
 			css.Media("(hover: hover)", css.Hover(css.Decls("background: var(--fw-subtle-hover); color: var(--fw-fg)"))),
 			css.AttrSel(`[aria-current="page"]`, css.Decls("color: var(--fw-fg); font-weight: var(--fw-weight-semibold); border-inline-start-color: var(--fw-bar-accent); background: var(--fw-surface)")),

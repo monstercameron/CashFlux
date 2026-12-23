@@ -32,11 +32,14 @@ func TestButtonsOfAPanelGoBelowItsTitle(t *testing.T) {
 		})
 	})
 	page := testkit.RenderSSR(t, app.New(mux, app.WithGlobalCSS(design.GlobalCSS(design.Theme())...)), "/t")
-	if !regexp.MustCompile(`<div[^>]* data-open="true"[^>]*><h2`).MatchString(page.HTML) {
+	if !regexp.MustCompile(`<div[^>]* data-open="true"[^>]*><h2.*? id="[^"]*-title"[^>]*>(<!--[^>]*-->)?Each month<`).MatchString(page.HTML) {
 		t.Errorf("the title is not the first thing in the head of the panel: %s", page.HTML)
 	}
-	if css := strings.ReplaceAll(page.CSS, " ", ""); !strings.Contains(css, "[data-open]>:is(h2,h3,h4,h5,h6):first-child{flex-basis:min-content") {
-		t.Error("no rule keeps the words of the title whole")
+	css := strings.ReplaceAll(page.CSS, " ", "")
+	for _, rule := range []string{"{flex-basis:min-content", `[id$="-title"]{font-size:min(var(--fw-text-xl),9vw)`} {
+		if !strings.Contains(css, "[data-open]>:is(h2,h3,h4,h5,h6):first-child"+rule) {
+			t.Errorf("no rule %s keeps the words of the title whole", rule)
+		}
 	}
 }
 

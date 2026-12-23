@@ -94,6 +94,8 @@ func GlobalCSS(theme ds.Config) []css.GlobalRule {
 		// The buttons in the head of a panel go below its title before the title breaks inside a word. The
 		// widget lets the title shrink to nothing: monstercameron/GoWebFrameWidgets#267.
 		css.Global(css.LayerWhen, "[data-open] > :is(h2, h3, h4, h5, h6):first-child", css.Decls("flex-basis: min-content")),
+		// With large letters on a phone the longest word of a title fits on one line.
+		css.Global(css.LayerWhen, `[data-open] > :is(h2, h3, h4, h5, h6):first-child [id$="-title"]`, css.Decls("font-size: min(var(--fw-text-xl), 9vw)")),
 		// Widgets leaves these narrower than a finger needs: the button that closes a drawer, the one that
 		// takes a chip off, the one that opens a list, and the links in the bar of the app
 		// (monstercameron/GoWebFrameWidgets#265 and #270).
