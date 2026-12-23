@@ -91,12 +91,15 @@ func personal(key string, person activity.Person) string {
 	return key
 }
 
+// fieldEvent is the event a payment belongs to: activity.FieldEvent, as soon as the kernel has it (#786).
+const fieldEvent activity.FieldKey = "event"
+
 // fieldLine is one detail in a list: "Amount: $600.00, was $550.00", and how many more there are.
 // What was added has no value before it, and what was removed none after it.
 func fieldLine(ctx context.Context, field activity.Field, action activity.Action, more int) string {
 	name, now, before := i18n.Str("field", fieldName(ctx, field.Key)), i18n.Str("value", valueText(ctx, field.Key, field.Now)), i18n.Str("before", valueText(ctx, field.Key, field.Before))
 	switch {
-	case action == activity.Added:
+	case action == activity.Added, field.Key == fieldEvent && field.Before == nil:
 		return i18n.T(ctx, "web.activity.set", name, now)
 	case action == activity.Removed:
 		return i18n.T(ctx, "web.activity.set", name, i18n.Str("value", valueText(ctx, field.Key, field.Before)))
@@ -111,7 +114,15 @@ func fieldLine(ctx context.Context, field activity.Field, action activity.Action
 // title already, so the next detail says more, and when there is none, nothing is said twice.
 func briefField(ctx context.Context, change activity.Change) string {
 	if change.Action != activity.Added && change.Action != activity.Removed {
-		return fieldLine(ctx, change.Fields[0], change.Action, change.FieldCount-1)
+		field := change.Fields[0]
+		if into := field.Before == nil; field.Key == fieldEvent && change.FieldCount == 1 && into != (field.Now == nil) {
+			// "Added to an event" and "Taken out of an event" say the rest.
+			if into {
+				return valueText(ctx, field.Key, field.Now)
+			}
+			return valueText(ctx, field.Key, field.Before)
+		}
+		return fieldLine(ctx, field, change.Action, change.FieldCount-1)
 	}
 	for _, field := range change.Fields {
 		value := field.Now

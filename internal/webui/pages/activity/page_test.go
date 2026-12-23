@@ -102,6 +102,34 @@ func TestNoNameTwice(t *testing.T) {
 	}
 }
 
+// A payment that is put into an event or taken out of it says which one. Only a move has two of them.
+func TestTheEventOfAPayment(t *testing.T) {
+	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
+	change := func(id, command string, now, before any) activity.Change {
+		return activity.Change{ID: id, Command: command, Day: today, Records: 1, Kind: activity.Transaction, Action: activity.Changed, Name: "Babylist",
+			Fields: []activity.Field{{Key: "event", Now: now, Before: before}}, FieldCount: 1}
+	}
+	s := open(t, answers{page: activity.Page{Today: today, Opening: activity.Opening{Case: activity.Unsigned, Count: 4}, Days: []activity.Day{{Day: today, Changes: []activity.Change{
+		change("in", "events.tag", "Nursery", nil),
+		change("out", "events.untag", nil, "Weekend away"),
+		change("moved", "events.tag", "Nursery", "Wedding"),
+		{ID: "unnamed", Command: "events.tag", Day: today, Records: 1, Kind: activity.Transaction, Action: activity.Changed},
+	}}}}}, "/activity")
+	s.WaitFor("the changes", has(s, "Added to an event"))
+	for id, want := range map[string]string{
+		"in": "Added to an event: Babylist Nursery", "out": "Taken out of an event: Babylist Weekend away",
+		"moved": "Added to an event: Babylist Event: Nursery, was Wedding", "unnamed": "Added to an event",
+	} {
+		row := s.QueryAll(`[data-row="` + id + `"]`)
+		if len(row) != 1 {
+			t.Fatalf("%d rows for %s", len(row), id)
+		}
+		if got := row[0].Text(); !strings.HasPrefix(got, want) || strings.Contains(got, "none") {
+			t.Errorf("%s: %q, not %q", id, got, want)
+		}
+	}
+}
+
 // answers returns one opening whatever the view.
 type answers struct {
 	activity.API

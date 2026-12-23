@@ -75,6 +75,7 @@ var copyChanges = i18n.Catalog{
 		"web.activity.field.target":             "Target",
 		"web.activity.field.category":           "Category",
 		"web.activity.field.split":              "Parts",
+		"web.activity.field.event":              "Event",
 		"web.activity.field.account":            "Account",
 		"web.activity.field.toAccount":          "To",
 		"web.activity.field.member":             "For",
