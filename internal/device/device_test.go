@@ -405,3 +405,71 @@ func TestLookAndTexts(t *testing.T) {
 	}
 	refused(t, failed(f.Accept(t.Context(), f.read(t, []byte("a,b\n1,2"), "").ID)), ": "+settings.ProblemUnknown)
 }
+
+func TestExportEmergencyOwnerName(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		members []domain.Member
+		want    string
+	}{
+		{
+			name: "empty household",
+		},
+		{
+			name: "owner not first",
+			members: []domain.Member{
+				{ID: "m-1", Name: "Mia", Role: domain.RoleViewer},
+				{ID: "m-2", Name: "Ben", Role: domain.RoleAdmin},
+				{ID: "m-3", Name: "Ana", Role: domain.RoleOwner},
+			},
+			want: "Ana",
+		},
+		{
+			name: "legacy default owner not first",
+			members: []domain.Member{
+				{ID: "m-1", Name: "Ben"},
+				{ID: "m-2", Name: "Ana", IsDefault: true},
+			},
+			want: "Ana",
+		},
+		{
+			name: "no owner at all",
+			members: []domain.Member{
+				{ID: "m-1", Name: "Mia", Role: domain.RoleViewer},
+				{ID: "m-2", Name: "Ben", Role: domain.RoleAdmin},
+			},
+			want: "Mia",
+		},
+		{
+			name: "two owners",
+			members: []domain.Member{
+				{ID: "m-1", Name: "Mia", Role: domain.RoleViewer},
+				{ID: "m-2", Name: "Ana", Role: domain.RoleOwner},
+				{ID: "m-3", Name: "Dan", Role: domain.RoleOwner},
+			},
+			want: "Ana",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := home(t)
+			for _, m := range test.members {
+				ok(t, f.app.PutMember(m))
+			}
+			body := string(must(t, with(f.Export, settings.ExportEmergency)).Data)
+			if test.want == "" {
+				if strings.Contains(body, "Prepared for the family of ") {
+					t.Errorf("empty household named an owner: %s", body)
+				}
+				return
+			}
+			if !strings.Contains(body, "Prepared for the family of "+test.want) {
+				t.Errorf("got emergency pack without %q: %s", test.want, body)
+			}
+			for _, m := range test.members {
+				if m.Name != test.want && strings.Contains(body, "Prepared for the family of "+m.Name) {
+					t.Errorf("emergency pack named %q instead of %q", m.Name, test.want)
+				}
+			}
+		})
+	}
+}

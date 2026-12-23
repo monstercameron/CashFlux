@@ -13,9 +13,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/monstercameron/CashFlux/internal/backup"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/emergencypack"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/memberrole"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/supportbundle"
 )
@@ -202,7 +204,7 @@ func (d *Device) Export(ctx context.Context, kind settings.ExportKind) (settings
 			data, err := d.app.ExportCSV()
 			return file("transactions.csv", "text/csv", data, err)
 		case settings.ExportEmergency:
-			pack := d.app.BuildEmergencyPack("", "", nil, d.hasSignIns(ctx), d.app.ClockNow())
+			pack := d.app.BuildEmergencyPack(emergencyOwner(d.app.Members()), "", nil, d.hasSignIns(ctx), d.app.ClockNow())
 			return file("emergency.html", "text/html", []byte(emergencypack.RenderHTML(pack)), nil)
 		case settings.ExportLook:
 			data, err := d.lookFile()
@@ -256,6 +258,24 @@ func database(ds store.Dataset) (out []byte, err error) {
 func (d *Device) hasSignIns(ctx context.Context) bool {
 	lock, err := d.LockStatus(ctx)
 	return err == nil && len(lock.SignIns) > 0
+}
+
+// emergencyOwner names the household owner for the emergency pack: the first
+// member whose effective role (via memberrole) is owner, falling back to the
+// first member when none is an owner. This intentionally differs from today's
+// app (internal/app/settings.go), which used Members()[0] regardless of role.
+func emergencyOwner(members []domain.Member) string {
+	ordered := memberrole.Ordered(members)
+	if len(ordered) == 0 {
+		return ""
+	}
+	roles := memberrole.Roles(ordered)
+	for _, m := range ordered {
+		if roles[m.ID] == domain.RoleOwner {
+			return m.Name
+		}
+	}
+	return ordered[0].Name
 }
 
 func (d *Device) lookFile() ([]byte, error) {
