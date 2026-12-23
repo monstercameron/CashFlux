@@ -31,6 +31,8 @@ const open = async (width, height, more = {}) => {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, colorScheme: more.scheme ?? "light", deviceScaleFactor: more.scale ?? 1, reducedMotion: more.motion ? "no-preference" : "reduce" });
   const page = await context.newPage();
   page.on("pageerror", (e) => { failed++; console.log("FAIL", e.message); });
+  // An app that stops at start says why only there, and nothing after it can be checked.
+  page.on("console", (m) => { if (m.text().startsWith("panic:")) { console.log("FAIL the app stopped:", m.text()); process.exit(1); } });
   await page.goto(`${url}/plan`);
   await page.waitForSelector("#step", { timeout: 120000 });
   await settled(page);
@@ -160,7 +162,7 @@ for (const [width, height] of [[320, 568], [360, 740], [768, 1024], [1280, 900]]
     await step(page, `${at} 3 Undo`, async () => {
       await answer(page, "Undo");
       await settled(page);
-      if (await page.getByText("Answered:").count()) return "the answer is still named";
+      if (await page.locator("#step").getByText("Answered:").count()) return "the answer is still named"; // what is read out stays
       return arrived(page, first, ["Yes", "No"]);
     });
     await step(page, `${at} 4 the debts`, async () => {
@@ -204,7 +206,11 @@ for (const touch of [true, false]) {
       if (touch) {
         await path.scrollIntoViewIfNeeded();
         const box = await path.boundingBox();
+        // A finger points at a step, and the words under the path open it.
         await page.touchscreen.tap(box.x + box.width * (i + 0.5) / 9, box.y + box.height / 2);
+        const link = page.getByRole("button", { name: "Open this step" });
+        await link.tap();
+        return sheet(link);
       } else {
         await path.focus();
         await page.keyboard.press("Home");
