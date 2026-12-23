@@ -115,6 +115,9 @@ type TransactionEditFormProps struct {
 	// OnSavingChange reports synchronously when a durable save starts or finishes,
 	// so the host modal can ignore close attempts while a write is in flight.
 	OnSavingChange func(bool)
+	// SessionActive reports whether the hosting modal is still open for this edit
+	// session, so late durable callbacks never affect a newly opened modal.
+	SessionActive func() bool
 	// Saving disables footer controls outside the form while a write is in flight.
 	Saving bool
 }
@@ -168,7 +171,7 @@ func useTxnEditState(props TransactionEditFormProps) txnEditState {
 	txn, found := app.TransactionByID(props.TxnID)
 	s := txnEditState{app: app, props: props, txn: txn, found: found, categories: app.Categories(), members: app.Members()}
 	s.merchantPanel = ui.UseMemo(func() ui.Node { return merchantContextPanel(app, txn) }, app, app.ContentRev(), txn.ID)
-	seeded := txnform.Seed(txn, found)
+	seeded := ui.UseMemo(func() txnform.Draft { return txnform.Seed(txn, found) }, props.TxnID, found)
 	s.form = ui.UseForm(seeded)
 	dirty := txnform.IsDirty(seeded, s.form.Get())
 	ui.UseEffect(func() func() {
@@ -193,6 +196,14 @@ func (s txnEditState) setSaving(v bool) {
 	s.saving.Set(v)
 	if s.props.OnSavingChange != nil {
 		s.props.OnSavingChange(v)
+	}
+}
+
+func (s txnEditState) isCurrentSave() func() bool {
+	leaseCurrent := s.saveLease.check()
+	sessionActive := s.props.SessionActive
+	return func() bool {
+		return leaseCurrent() && (sessionActive == nil || sessionActive())
 	}
 }
 
@@ -317,7 +328,7 @@ func (s txnEditState) saveSplits(updated domain.Transaction) {
 		return
 	}
 	live, labelKey := txnform.SplitUpdate(live, updated)
-	isCurrent := s.saveLease.check()
+	isCurrent := s.isCurrentSave()
 	s.setSaving(true)
 	label := uistate.T(labelKey)
 	_ = CommitUndoable(s.app, label, []string{live.ID}, func() error { return s.app.PutTransactionsAtomic([]domain.Transaction{live}) }, func(err error) {
@@ -369,7 +380,7 @@ func (s txnEditState) save() {
 }
 
 func (s txnEditState) performSave(t domain.Transaction, syncDirectionOut, removePartner bool) {
-	isCurrent := s.saveLease.check()
+	isCurrent := s.isCurrentSave()
 	s.setSaving(true)
 	ids := s.app.ExpandTransferPairs([]string{t.ID})
 	_ = CommitUndoable(s.app, uistate.T("toast.txnUpdated"), ids, func() error {
@@ -473,7 +484,7 @@ func (s txnEditState) applySimilar() {
 }
 
 func (s txnEditState) attach() {
-	isCurrent := s.saveLease.check()
+	isCurrent := s.isCurrentSave()
 	pickFile("image/*", func(name, mime string, data []byte) {
 		if !isCurrent() {
 			return
@@ -948,7 +959,14 @@ func txnEditDeleteFooter(props TransactionEditFormProps) ui.Node {
 				props.OnSavingChange(true)
 			}
 			ids := app.ExpandTransferPairs([]string{props.TxnID})
+			sessionActive := props.SessionActive
 			_ = CommitUndoable(app, uistate.T("toast.txnDeleted"), ids, func() error { _, err := app.DeleteTransactionsBulkExpanded(ids); return err }, func(err error) {
+				if sessionActive != nil && !sessionActive() {
+					if err != nil {
+						uistate.PostNotice(uistate.T("sol1.deleteFailed"), true)
+					}
+					return
+				}
 				if props.OnSavingChange != nil {
 					props.OnSavingChange(false)
 				}
