@@ -49,7 +49,7 @@ type API interface {
 	// The newest order wins.
 	PlaceTile(ctx context.Context, pageID, tileID, neighbourID string) (kernel.Receipt, error)
 	// ResizeTile changes how wide a tile is on this page only. A width that is not one of the
-	// tile's Widths is refused with ProblemWidth.
+	// tile's Widths is refused with ProblemWidth, so a damaged tile keeps the one it has.
 	ResizeTile(ctx context.Context, pageID, tileID string, width Width) (kernel.Receipt, error)
 	// RemoveLeft takes the parts of Page.Left off a page for good. A copy of the page as it was is kept
 	// in the household's data, where no page shows it, and the command can be undone. A page without
@@ -138,6 +138,9 @@ type Tile struct {
 	// Elsewhere is true when the tile also stands on Home or on another page, where a change of its
 	// contents shows as well.
 	Elsewhere bool
+	// Damaged is true for a tile whose record cannot be read. It keeps its place, and the studio area says
+	// what is wrong with it. It can be moved, taken off and deleted, and is never one of Page.Others.
+	Damaged bool
 }
 
 // Width is how much of a wide board a tile takes, in quarters, as on Home. On a phone every tile

@@ -17,10 +17,11 @@ import (
 type TilesQuery struct {
 	// Search finds tiles whose title holds each of its words, without regard to capitals and accents.
 	Search string
-	// Kind limits the list to one kind.
+	// Kind limits the list to one kind. That of a tile that cannot be read is not known.
 	Kind Kind
 	// Values fills in TileRow.Value, Missing and Trouble, for which every tile is worked out. A page
-	// that shows each tile whole asks Tile instead, and gets them from there.
+	// that shows each tile whole asks Tile instead, and gets them from there. A tile that cannot be read
+	// always has its Trouble.
 	Values bool
 }
 
@@ -55,29 +56,33 @@ func (s service) Tiles(ctx context.Context, q TilesQuery) (TileList, error) {
 }
 
 func (m *moment) wall(q TilesQuery) (TileList, error) {
-	out := TileList{Total: len(m.made.Tiles)}
+	out := TileList{Total: len(m.made.Tiles) + len(m.made.Unread)}
 	has, listed := map[Kind]bool{}, map[string]bool{}
 	for _, tile := range m.made.Tiles {
 		has[Kind(tile.Kind)] = true
 	}
 	out.Kinds = slices.DeleteFunc(slices.Clone(everyKind), func(kind Kind) bool { return !has[kind] })
 	words := strings.Fields(catname.Plain(q.Search))
-	asked := func(tile tiles.Tile) bool {
-		title := catname.Plain(tile.Title)
-		return (q.Kind == "" || Kind(tile.Kind) == q.Kind) &&
+	asked := func(title string, kind Kind) bool {
+		title = catname.Plain(title)
+		return (q.Kind == "" || kind == q.Kind) &&
 			!slices.ContainsFunc(words, func(word string) bool { return !strings.Contains(title, word) })
 	}
 	add := func(place Place, stands []made.Stand) error {
 		board := BoardTiles{Place: place}
 		for _, stand := range stands {
 			tile, ok := m.made.Tile(stand.TileID)
-			if !ok || listed[tile.ID] || !asked(tile) {
+			row := m.rowOf(tile)
+			if !ok {
+				unread, _ := m.made.UnreadTile(stand.TileID)
+				row = m.unreadRow(unread)
+			}
+			if listed[row.ID] || !asked(row.Title, row.Kind) {
 				continue
 			}
-			listed[tile.ID] = true
-			row := m.rowOf(tile)
+			listed[row.ID] = true
 			row.Width = Width(stand.Width)
-			if q.Values {
+			if ok && q.Values {
 				shown, err := m.listed(tile)
 				if err != nil {
 					return err
@@ -99,9 +104,12 @@ func (m *moment) wall(q TilesQuery) (TileList, error) {
 			return TileList{}, err
 		}
 	}
-	rest := make([]made.Stand, len(m.made.Tiles))
-	for i, tile := range m.made.Tiles {
-		rest[i] = made.Stand{TileID: tile.ID, Width: tile.Width}
+	rest := make([]made.Stand, 0, out.Total)
+	for _, tile := range m.made.Tiles {
+		rest = append(rest, made.Stand{TileID: tile.ID, Width: tile.Width})
+	}
+	for _, unread := range m.made.Unread {
+		rest = append(rest, made.Stand{TileID: unread.ID, Width: tiles.Half})
 	}
 	return out, add(Place{}, rest)
 }

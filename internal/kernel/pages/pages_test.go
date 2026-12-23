@@ -384,6 +384,34 @@ func TestPartsNoTileCanShow(t *testing.T) {
 	}
 }
 
+// TestADamagedTileStaysOnItsPage fails when a tile that cannot be read closes the page or leaves it
+// without a word.
+func TestADamagedTileStaysOnItsPage(t *testing.T) {
+	f, api := household(t)
+	ctx := t.Context()
+	kerneltest.Seed(t, f, kernel.Placements, domain.Placement{ID: "us:cost", Surface: tiles.Surface, Spec: domain.WidgetSpec{Title: "cost", Graph: json.RawMessage("5")}})
+	do := must(t)
+	do(api.PutTile(ctx, "trip", "us:list"))
+	want := pages.Tile{ID: "us:cost", Title: "cost", Width: pages.Half, Widths: []pages.Width{pages.Half}, Elsewhere: true, Damaged: true}
+	if p := page(t, api, "trip"); len(p.Tiles) != 2 || !reflect.DeepEqual(p.Tiles[0], want) {
+		t.Errorf("on the page are %+v", p.Tiles)
+	}
+	if others := page(t, api, "car").Others; slices.ContainsFunc(others, func(o pages.Tile) bool { return o.Damaged }) {
+		t.Errorf("another page offers %+v", others)
+	}
+	if _, err := api.ResizeTile(ctx, "trip", "us:cost", pages.Full); !slices.Equal(problems(err), []string{"width " + pages.ProblemWidth}) {
+		t.Errorf("making it wider: %v", err)
+	}
+	do(api.PlaceTile(ctx, "trip", "us:cost", "us:list"))
+	if got := standing(page(t, api, "trip")); got != "Bills:4 cost:2" {
+		t.Errorf("after moving it: %s", got)
+	}
+	do(api.TakeOff(ctx, "trip", "us:cost"))
+	if got := standing(page(t, api, "trip")); got != "Bills:4" {
+		t.Errorf("after taking it off: %s", got)
+	}
+}
+
 func TestTilesThatAreNotThere(t *testing.T) {
 	_, api := household(t)
 	ctx := t.Context()

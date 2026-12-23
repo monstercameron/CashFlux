@@ -145,7 +145,7 @@ func (s service) PlaceTile(ctx context.Context, pageID, tileID, neighbourID stri
 func (s service) ResizeTile(ctx context.Context, pageID, tileID string, width Width) (kernel.Receipt, error) {
 	return s.arrange(ctx, "pages.resizeTile", pageID, tileID, func(all *made.Household, page *made.Page, at int) error {
 		var problems kernel.Problems
-		if tile, _ := all.Tile(tileID); !slices.Contains(tile.Widths(), int(width)) {
+		if !slices.Contains(tile(all, pageID, page.Tiles[at]).Widths, width) {
 			problems.Add("width", ProblemWidth)
 		}
 		page.Tiles[at].Width = int(width)

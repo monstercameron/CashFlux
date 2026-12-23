@@ -49,7 +49,8 @@ type API interface {
 	// off boards so that it stands on those in Draft.Places. Where it stood already it keeps its
 	// place and its width there.
 	EditTile(ctx context.Context, edit Edit) (kernel.Receipt, error)
-	// RemoveTile deletes a tile and takes it off every board. Files and figures it uses stay.
+	// RemoveTile deletes a tile and takes it off every board. Files and figures it uses stay. It is the
+	// only command for a tile whose record cannot be read: Form and EditTile do not find that one.
 	RemoveTile(ctx context.Context, id string) (kernel.Receipt, error)
 
 	// Press does what a button of a saved tile says, for all records and not only for those the page
@@ -89,7 +90,8 @@ type View struct {
 type Page struct {
 	// CanEdit is false for a member who may only look.
 	CanEdit bool
-	// Tiles are the household's tiles by title.
+	// Tiles are the household's tiles by title. Those that cannot be read come last, with a Trouble
+	// of the kind Damaged and without a Kind.
 	Tiles []TileRow
 	// Used is how many of them stand on Home or on a page, and OwnFigures how many figures the
 	// household has made.
@@ -155,6 +157,9 @@ const (
 	NoRate TroubleKind = "rate"
 	// BadFormula is a formula that cannot be worked out: Problem.
 	BadFormula TroubleKind = "formula"
+	// Damaged is a tile whose record cannot be read: Problem is ProblemDamaged. All that can be done is
+	// to delete it. The record stays as it is until then.
+	Damaged TroubleKind = "damaged"
 )
 
 // Trouble is one tile or figure that does not work. ID is the tile's id or the figure's name.
@@ -303,6 +308,8 @@ const (
 	ProblemNoValue = "studio.problem.noValue"
 	// ProblemFailed is a tile whose records could not be read. The others are shown.
 	ProblemFailed = "studio.problem.failed"
+	// ProblemDamaged is a tile whose record cannot be read. No command reports it.
+	ProblemDamaged = "studio.problem.damaged"
 	// ProblemLines is a tile with no figures or more than four.
 	ProblemLines = "studio.problem.lines"
 	// ProblemWidth is Small for a tile that is more than one figure without a target.

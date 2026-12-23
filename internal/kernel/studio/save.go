@@ -29,6 +29,9 @@ func (s service) AddTile(ctx context.Context, draft Draft) (kernel.Receipt, erro
 			}
 			return fmt.Errorf("studio: tile %q: %w", tile.ID, kernel.ErrExists)
 		}
+		if _, ok := m.made.UnreadTile(tile.ID); ok {
+			return fmt.Errorf("studio: tile %q cannot be read: %w", tile.ID, kernel.ErrExists)
+		}
 		return m.save(tx, draft, tile, tiles.Tile{})
 	})
 }
@@ -53,8 +56,10 @@ func (s service) EditTile(ctx context.Context, edit Edit) (kernel.Receipt, error
 
 func (s service) RemoveTile(ctx context.Context, id string) (kernel.Receipt, error) {
 	return s.do(made.Removing(ctx), "studio.removeTile", func(tx *kernel.Tx, m *moment) error {
-		if _, err := m.saved(id); err != nil {
-			return err
+		if _, ok := m.made.UnreadTile(id); !ok {
+			if _, err := m.saved(id); err != nil {
+				return err
+			}
 		}
 		return m.made.Remove(tx, id)
 	})

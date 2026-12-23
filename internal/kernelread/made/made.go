@@ -9,6 +9,9 @@
 // where it was. A page takes its new form once its tiles are arranged, and a copy of it is kept. The
 // person is told. A widget that cannot be taken over for certain stays as it was stored, with
 // tiles.Tile.Doubts saying why, until somebody saves its tile or takes it off.
+//
+// A damaged tile takes nothing else away. It keeps its place on every board, and Household.Unread names
+// it, so that a page can say so and offer to delete it. Nothing but that changes its record.
 package made
 
 import (
@@ -74,17 +77,23 @@ type Page struct {
 // shown, and stay stored until RemoveOthers.
 func (p Page) Others() []domain.PageWidget { return slices.Clone(p.other) }
 
+// Unread is a stored tile that cannot be read. Its Title is never empty.
+type Unread struct{ ID, Title string }
+
 // Household is everything of that kind that a household has made.
 type Household struct {
 	// Tiles are in the order of their titles.
 	Tiles []tiles.Tile
+	// Unread are the tiles that cannot be read, in the order of their titles. They are not in Tiles, and
+	// Tile does not find them. They stand in Home, Pages and Boards like any other.
+	Unread []Unread
 	// Home are the tiles of the household's own that show on Home, and Pages the pages in their order.
 	Home  []Stand
 	Pages []Page
 
 	byID       map[string]tiles.Tile
 	placements map[string]domain.Placement // those of Home, by tile
-	stored     map[string]bool             // the tiles that are in the new form
+	stored     map[string]bool             // the tiles that are in the new form, readable or not
 	cards      map[string]cardgraph.Graph
 }
 
@@ -92,6 +101,28 @@ type Household struct {
 func (h *Household) Tile(id string) (tiles.Tile, bool) {
 	t, ok := h.byID[id]
 	return t, ok
+}
+
+// UnreadTile returns a tile that cannot be read by its id.
+func (h *Household) UnreadTile(id string) (Unread, bool) {
+	at := slices.IndexFunc(h.Unread, func(u Unread) bool { return u.ID == id })
+	if at < 0 {
+		return Unread{}, false
+	}
+	return h.Unread[at], true
+}
+
+// stands returns a tile as it stands somewhere with a stored width, and false when there is no such
+// tile. What suits one that cannot be read is not known, so it keeps a width that boards have.
+func (h *Household) stands(id string, width int) (Stand, bool) {
+	if t, ok := h.byID[id]; ok {
+		return Stand{TileID: id, Width: t.Nearest(width)}, true
+	}
+	_, ok := h.UnreadTile(id)
+	if !slices.Contains([]int{tiles.Small, tiles.Half, tiles.Full}, width) {
+		width = tiles.Half
+	}
+	return Stand{TileID: id, Width: width}, ok
 }
 
 // Page returns a page by its id.
@@ -113,11 +144,12 @@ func Read(r kernel.Reader) (*Household, error) {
 	for _, p := range placements {
 		switch p.Surface {
 		case tiles.Surface:
-			t, err := tiles.FromRecord(p)
-			if err != nil {
-				return nil, err
+			h.stored[p.ID] = true
+			if t, damaged := tiles.FromRecord(p); damaged == nil {
+				h.byID[p.ID] = t
+			} else {
+				h.Unread = append(h.Unread, Unread{ID: p.ID, Title: cmp.Or(strings.TrimSpace(p.Spec.Title), untitled)})
 			}
-			h.byID[t.ID], h.stored[t.ID] = t, true
 		case home:
 			h.placements[p.ID] = p
 		}
@@ -135,10 +167,13 @@ func Read(r kernel.Reader) (*Household, error) {
 	for _, page := range pages.Ordered(custom) {
 		h.Pages = append(h.Pages, h.page(page))
 	}
-	h.Tiles = slices.SortedFunc(maps.Values(h.byID), func(a, b tiles.Tile) int {
-		return cmp.Or(strings.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)), strings.Compare(a.ID, b.ID))
-	})
+	h.Tiles = slices.SortedFunc(maps.Values(h.byID), func(a, b tiles.Tile) int { return byTitle(a.Title, b.Title, a.ID, b.ID) })
+	slices.SortFunc(h.Unread, func(a, b Unread) int { return byTitle(a.Title, b.Title, a.ID, b.ID) })
 	return h, nil
+}
+
+func byTitle(a, b, aID, bID string) int {
+	return cmp.Or(strings.Compare(strings.ToLower(a), strings.ToLower(b)), strings.Compare(aID, bID))
 }
 
 // earlier adds the tiles that are only stored in a form of an earlier version.
@@ -211,7 +246,7 @@ func (h *Household) page(custom domain.CustomPage) Page {
 	widgets := map[string]bool{}
 	for _, w := range custom.Widgets {
 		id := widgetID(custom.ID, w.ID)
-		if _, ok := h.byID[id]; !ok {
+		if _, ok := h.stands(id, 1); !ok {
 			out.other = append(out.other, w)
 			continue
 		}
@@ -221,9 +256,9 @@ func (h *Household) page(custom domain.CustomPage) Page {
 		if widgets[id] {
 			id = widgetID(custom.ID, id)
 		}
-		t, ok := h.byID[id]
+		stand, ok := h.stands(id, width)
 		if ok && !slices.ContainsFunc(out.Tiles, func(s Stand) bool { return s.TileID == id }) {
-			out.Tiles = append(out.Tiles, Stand{TileID: id, Width: t.Nearest(width)})
+			out.Tiles = append(out.Tiles, stand)
 		}
 	}
 	for _, item := range custom.Layout {
@@ -302,13 +337,13 @@ func (h *Household) onHome(r kernel.Reader) ([]Stand, error) {
 	var out []Stand
 	seen := map[string]bool{}
 	add := func(id string, width int, hidden bool) {
-		t, ok := h.byID[id]
+		stand, ok := h.stands(id, width)
 		if !ok || seen[id] || !dashlayout.IsCustomID(id) {
 			return
 		}
 		seen[id] = true
 		if !hidden {
-			out = append(out, Stand{TileID: id, Width: t.Nearest(width)})
+			out = append(out, stand)
 		}
 	}
 	var hidden widgetvis.Set

@@ -21,6 +21,7 @@ var studioKernelKeys = Catalog{
 	"studio.problem.circle":    "This uses itself, so it can't be worked out.",
 	"studio.problem.noValue":   "There is no value to show right now.",
 	"studio.problem.failed":    "Something it needs could not be read.",
+	"studio.problem.damaged":   "The way it was saved is damaged, so it can't be shown or changed. You can only delete it.",
 	"studio.problem.lines":     "Choose between one and four.",
 	"studio.problem.width":     "Only a single figure without a target can be this small. Choose a wider size.",
 	"studio.problem.order":     "This list can't be sorted that way. Choose another order.",

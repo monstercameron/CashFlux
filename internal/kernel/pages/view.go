@@ -77,12 +77,17 @@ func at(all *made.Household, slug string) (made.Page, bool) {
 }
 
 func tile(all *made.Household, pageID string, stand made.Stand) Tile {
-	one, _ := all.Tile(stand.TileID)
-	out := Tile{ID: one.ID, Title: one.Title, Width: Width(stand.Width)}
-	for _, width := range one.Widths() {
-		out.Widths = append(out.Widths, Width(width))
+	out := Tile{ID: stand.TileID, Width: Width(stand.Width)}
+	if one, ok := all.Tile(stand.TileID); ok {
+		out.Title = one.Title
+		for _, width := range one.Widths() {
+			out.Widths = append(out.Widths, Width(width))
+		}
+	} else {
+		unread, _ := all.UnreadTile(stand.TileID)
+		out.Title, out.Widths, out.Damaged = unread.Title, []Width{out.Width}, true
 	}
-	out.Elsewhere = slices.ContainsFunc(all.Boards(one.ID), func(board string) bool { return board != pageID })
+	out.Elsewhere = slices.ContainsFunc(all.Boards(stand.TileID), func(board string) bool { return board != pageID })
 	return out
 }
 

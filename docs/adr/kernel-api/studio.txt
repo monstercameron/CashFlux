@@ -19,6 +19,7 @@ const Categories
 const Chart
 const Choose
 const Contains
+const Damaged
 const DoubtChart
 const DoubtCondition
 const DoubtOrder
@@ -86,6 +87,7 @@ const ProblemBuiltIn
 const ProblemChoose
 const ProblemCircle
 const ProblemColumn
+const ProblemDamaged
 const ProblemDescribe
 const ProblemFailed
 const ProblemFormula
@@ -155,7 +157,8 @@ AddTile(ctx context.Context, draft Draft) (kernel.Receipt, error)
 // off boards so that it stands on those in Draft.Places. Where it stood already it keeps its
 // place and its width there.
 EditTile(ctx context.Context, edit Edit) (kernel.Receipt, error)
-// RemoveTile deletes a tile and takes it off every board. Files and figures it uses stay.
+// RemoveTile deletes a tile and takes it off every board. Files and figures it uses stay. It is the
+// only command for a tile whose record cannot be read: Form and EditTile do not find that one.
 RemoveTile(ctx context.Context, id string) (kernel.Receipt, error)
 
 // Press does what a button of a saved tile says, for all records and not only for those the page
@@ -446,7 +449,8 @@ type Order string
 type Page struct {
 // CanEdit is false for a member who may only look.
 CanEditbool
-// Tiles are the household's tiles by title.
+// Tiles are the household's tiles by title. Those that cannot be read come last, with a Trouble
+// of the kind Damaged and without a Kind.
 Tiles[]TileRow
 // Used is how many of them stand on Home or on a page, and OwnFigures how many figures the
 // household has made.
@@ -611,10 +615,11 @@ Doubts[]Doubt
 type TilesQuery struct {
 // Search finds tiles whose title holds each of its words, without regard to capitals and accents.
 Searchstring
-// Kind limits the list to one kind.
+// Kind limits the list to one kind. That of a tile that cannot be read is not known.
 KindKind
 // Values fills in TileRow.Value, Missing and Trouble, for which every tile is worked out. A page
-// that shows each tile whole asks Tile instead, and gets them from there.
+// that shows each tile whole asks Tile instead, and gets them from there. A tile that cannot be read
+// always has its Trouble.
 Valuesbool
 }
 type Time string

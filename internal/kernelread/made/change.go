@@ -106,7 +106,8 @@ func (h *Household) Keep(tx *kernel.Tx, tileID string) error {
 	return h.Save(tx, t)
 }
 
-// Remove deletes a tile, takes it off every board and deletes what an earlier version stored of it.
+// Remove deletes a tile, readable or not, takes it off every board and deletes what an earlier version
+// stored of it.
 func (h *Household) Remove(tx *kernel.Tx, tileID string) error {
 	for _, page := range h.Pages {
 		if slices.ContainsFunc(page.Tiles, func(s Stand) bool { return s.TileID == tileID }) {
@@ -129,6 +130,7 @@ func (h *Household) Remove(tx *kernel.Tx, tileID string) error {
 	}
 	_, err := kernel.Delete(tx, kernel.Placements, tiles.Surface+"/"+tileID)
 	delete(h.byID, tileID)
+	h.Unread = slices.DeleteFunc(h.Unread, func(u Unread) bool { return u.ID == tileID })
 	return err
 }
 

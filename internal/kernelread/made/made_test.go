@@ -392,6 +392,48 @@ func TestStampOf(t *testing.T) {
 	}
 }
 
+// TestADamagedTileTakesNothingElseAway has a tile on Home and on a page whose record cannot be read, and
+// one without a title that stands nowhere. It fails when others go with them, when nobody hears of them,
+// when an older form steps in, when they lose their place, or when their records change.
+func TestADamagedTileTakesNothingElseAway(t *testing.T) {
+	f := earlier(t)
+	damaged := func(id, title string) domain.Placement {
+		return domain.Placement{ID: id, Surface: tiles.Surface, Spec: domain.WidgetSpec{Title: title, Graph: json.RawMessage(`{"lines":5}`)}}
+	}
+	// us:a is on Home and on the page in the form of an earlier version too.
+	kerneltest.Seed(t, f, kernel.Placements, damaged("us:a", "Mine"), damaged("us:z", " "))
+	h := read(t, f)
+	if want := []made.Unread{{ID: "us:a", Title: "Mine"}, {ID: "us:z", Title: "—"}}; !slices.Equal(h.Unread, want) {
+		t.Errorf("not readable are %+v", h.Unread)
+	}
+	if _, ok := h.Tile("us:a"); ok {
+		t.Error("an older form stepped in")
+	}
+	if _, ok := h.Tile("wb:Card"); !ok || !slices.Equal(h.Boards("us:a"), []string{made.HomeID, "p"}) || len(h.Boards("us:z")) != 0 {
+		t.Errorf("there are %+v, and it is on %v", h.Tiles, h.Boards("us:a"))
+	}
+	record := f.Store.Dump()["placements"]["studio/us:a"]
+	before, _ := h.Page("p")
+	do(t, f, func(tx *kernel.Tx, h *made.Household) error { return h.PlaceOn(tx, "us:b", []string{"p"}) })
+	after, _ := read(t, f).Page("p")
+	if ids(after.Tiles) != ids(before.Tiles)+" us:b/2" || !strings.Contains(ids(after.Tiles), "us:a/2") {
+		t.Errorf("the page had %s and has %s", ids(before.Tiles), ids(after.Tiles))
+	}
+	do(t, f, func(tx *kernel.Tx, h *made.Household) error { return h.TakeOff(tx, "us:a", made.HomeID) })
+	if h := read(t, f); len(h.Home) != 0 || len(h.Unread) != 2 || f.Store.Dump()["placements"]["studio/us:a"] != record {
+		t.Errorf("on Home are %s, not readable %+v", ids(h.Home), h.Unread)
+	}
+	do(t, f, func(tx *kernel.Tx, h *made.Household) error {
+		if err := h.Remove(tx, "us:a"); err != nil || len(h.Unread) != 1 {
+			t.Errorf("after deleting it there are %+v, %v", h.Unread, err)
+		}
+		return nil
+	})
+	if h := read(t, f); len(h.Unread) != 1 || len(h.Boards("us:a")) != 0 {
+		t.Errorf("not readable are %+v", h.Unread)
+	}
+}
+
 func TestDamagedRecordsAreAnError(t *testing.T) {
 	for _, table := range []string{"placements", "custompages", "categories", "artifacts", "molecules"} {
 		f := earlier(t)
@@ -401,13 +443,8 @@ func TestDamagedRecordsAreAnError(t *testing.T) {
 			t.Errorf("a damaged record in %s says nothing", table)
 		}
 	}
-	f := earlier(t)
-	kerneltest.Seed(t, f, kernel.Placements, domain.Placement{ID: "us:z", Surface: tiles.Surface, Spec: domain.WidgetSpec{Graph: json.RawMessage(`5`)}})
-	if _, err := kernel.Query(t.Context(), f.Kernel, made.Read); err == nil {
-		t.Error("a damaged tile says nothing")
-	}
 	for _, key := range []string{"cashflux:hidden-widgets", beforeKey, "cashflux:layout", "cashflux:board"} {
-		f = earlier(t)
+		f := earlier(t)
 		f.Unreadable("a remembered value that is no text")
 		f.Store.Write(t, "appkv", key, 5)
 		for _, plan := range []func(*kernel.Tx, *made.Household) error{
@@ -421,7 +458,7 @@ func TestDamagedRecordsAreAnError(t *testing.T) {
 		}
 	}
 	// A damaged arrangement counts as none.
-	f = earlier(t)
+	f := earlier(t)
 	f.Store.Write(t, "appkv", "cashflux:layout", "[")
 	if got := ids(read(t, f).Home); got != "us:a/1" {
 		t.Errorf("on Home stand %s", got)

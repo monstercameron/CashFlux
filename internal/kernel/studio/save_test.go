@@ -3,6 +3,7 @@
 package studio_test
 
 import (
+	"encoding/json"
 	"errors"
 	"math"
 	"reflect"
@@ -17,6 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
+	"github.com/monstercameron/CashFlux/internal/tiles"
 )
 
 func on(d studio.Draft, places ...string) studio.Draft {
@@ -425,6 +427,48 @@ func TestOneBadTileStopsNothing(t *testing.T) {
 	}
 	if worth := h.figure(t, "net_worth"); worth.Problem == nil {
 		t.Errorf("a figure of CashFlux is %+v", worth)
+	}
+}
+
+// TestADamagedTileCanOnlyBeDeleted fails when a tile that cannot be read closes Studio, is not named, or
+// is written over.
+func TestADamagedTileCanOnlyBeDeleted(t *testing.T) {
+	h := household(t)
+	before := h.page(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Placements, domain.Placement{ID: "us:odd", Surface: tiles.Surface, Spec: domain.WidgetSpec{Title: "Odd", Graph: json.RawMessage(`{"lines":5}`)}})
+	kerneltest.Seed(t, h.Fixture, kernel.CustomPages, domain.CustomPage{ID: "old", Name: "Old", Slug: "old", Order: 2, Layout: []dashlayout.Item{{ID: "us:odd", ColSpan: 4, RowSpan: 1}}})
+	now := h.page(t)
+	last := now.Tiles[len(now.Tiles)-1]
+	if len(now.Tiles) != len(before.Tiles)+1 || now.Used != before.Used+1 || last.ID != "us:odd" || last.Title != "Odd" || h.places(t, "us:odd") != "old" {
+		t.Errorf("Studio has %+v", now)
+	}
+	if last.Trouble == nil || last.Trouble.Kind != studio.Damaged || last.Trouble.Problem.Code != studio.ProblemDamaged ||
+		!slices.ContainsFunc(now.Troubles, func(trouble studio.Trouble) bool { return trouble.ID == "us:odd" && trouble.Title == "Odd" }) {
+		t.Errorf("what is wrong with it is %+v, and with all %+v", last.Trouble, now.Troubles)
+	}
+	list, err := h.Tiles(t.Context(), studio.TilesQuery{Search: "odd"})
+	if err != nil || list.Total != len(now.Tiles) || len(list.Boards) != 1 || list.Boards[0].Place.ID != "old" || list.Boards[0].Tiles[0].Width != studio.Full {
+		t.Errorf("the wall has %+v, %v", list, err)
+	}
+	if list, err := h.Tiles(t.Context(), studio.TilesQuery{Search: "odd", Kind: studio.Figure}); err != nil || list.Count != 0 {
+		t.Errorf("among the figures are %+v, %v", list.Boards, err)
+	}
+	if shown := h.saved(t, "us:odd"); shown.Title != "Odd" || shown.Trouble == nil || shown.Trouble.Kind != studio.Damaged {
+		t.Errorf("it shows %+v", shown)
+	}
+	if _, err := h.Form(t.Context(), studio.Seed{TileID: "us:odd"}); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("its form: %v", err)
+	}
+	draft := figure("income")
+	draft.ID = "us:odd"
+	if _, err := h.AddTile(t.Context(), draft); !errors.Is(err, kernel.ErrExists) {
+		t.Errorf("a new one with its id: %v", err)
+	}
+	if _, err := h.RemoveTile(t.Context(), "us:odd"); err != nil {
+		t.Fatal(err)
+	}
+	if now := h.page(t); len(now.Tiles) != len(before.Tiles) || len(now.Troubles) != len(before.Troubles) {
+		t.Errorf("after deleting it Studio has %+v", now)
 	}
 }
 

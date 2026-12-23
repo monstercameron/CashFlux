@@ -9,6 +9,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/made"
 	"github.com/monstercameron/CashFlux/internal/tiles"
 )
 
@@ -34,6 +35,13 @@ func (m *moment) page() (Page, error) {
 			out.Troubles = append(out.Troubles, *row.Trouble)
 		}
 		out.Tiles = append(out.Tiles, row)
+	}
+	for _, unread := range m.made.Unread {
+		row := m.unreadRow(unread)
+		if len(row.Places) > 0 {
+			out.Used++
+		}
+		out.Tiles, out.Troubles = append(out.Tiles, row), append(out.Troubles, *row.Trouble)
 	}
 	rows, err := m.ownRows()
 	if err != nil {
@@ -69,11 +77,24 @@ func (m *moment) listed(tile tiles.Tile) (Shown, error) {
 
 // rowOf returns a tile in a list, without anything that has to be worked out.
 func (m *moment) rowOf(tile tiles.Tile) TileRow {
-	row := TileRow{ID: tile.ID, Title: tile.Title, Kind: Kind(tile.Kind), Width: Width(tile.Width), Doubts: doubtsOf(tile)}
-	for _, board := range m.made.Boards(tile.ID) {
-		row.Places = append(row.Places, m.place(board))
+	return TileRow{ID: tile.ID, Title: tile.Title, Kind: Kind(tile.Kind), Width: Width(tile.Width), Doubts: doubtsOf(tile), Places: m.places(tile.ID)}
+}
+
+func (m *moment) places(tileID string) []Place {
+	var out []Place
+	for _, board := range m.made.Boards(tileID) {
+		out = append(out, m.place(board))
 	}
-	return row
+	return out
+}
+
+// unreadRow returns a tile that cannot be read in a list.
+func (m *moment) unreadRow(unread made.Unread) TileRow {
+	return TileRow{ID: unread.ID, Title: unread.Title, Width: Half, Places: m.places(unread.ID), Trouble: damaged(unread)}
+}
+
+func damaged(unread made.Unread) *Trouble {
+	return &Trouble{Kind: Damaged, ID: unread.ID, Title: unread.Title, Problem: &kernel.Problem{Code: ProblemDamaged}}
 }
 
 // works fills in the first figure of a tile and what is wrong with it.
@@ -158,6 +179,9 @@ func (s Shown) wrong() *Trouble {
 
 func (s service) Tile(ctx context.Context, tileID string, view View) (Shown, error) {
 	return ask(ctx, s, view.MemberID, func(m *moment) (Shown, error) {
+		if unread, ok := m.made.UnreadTile(tileID); ok {
+			return Shown{ID: unread.ID, Title: unread.Title, Width: Half, Today: m.today, Trouble: damaged(unread)}, nil
+		}
 		tile, err := m.saved(tileID)
 		if err != nil {
 			return Shown{}, err
