@@ -73,7 +73,13 @@ func likeTheOldDashboard(t *testing.T, page dashboard.Page, old dashboard.OldPag
 	same("spending by category", tiles.Breakdown.Total, page.Tiles.Breakdown.Total)
 	for i, part := range tiles.Breakdown.Slices {
 		if !part.Rest {
-			same("a category", part, page.Tiles.Breakdown.Slices[i])
+			now := page.Tiles.Breakdown.Slices[i]
+			// Both add up to 100, and Home has more parts to share the rounding with.
+			if off := part.Percent - now.Percent; off < -1 || off > 1 {
+				t.Errorf("%s is %d%% on the old dashboard and %d%% on Home", now.Name, part.Percent, now.Percent)
+			}
+			part.Percent = now.Percent
+			same("a category", part, now)
 		}
 	}
 	same("how many budgets", tiles.Budgets.Total, page.Tiles.Budgets.Total)

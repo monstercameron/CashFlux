@@ -56,12 +56,17 @@ func EmptyDataset() Dataset {
 //   - Jan 2023: Marcus is LAID OFF from Cohere Systems. Four months out of work
 //     (Feb–May 2023): severance + unemployment + COBRA, savings drawn down
 //     monthly, the card at minimum payments (one late fee), dining/travel cut,
-//     side projects pushed hard. Hired by Meridian Data in June 2023.
+//     side projects pushed hard. Hired by Harbor Analytics in June 2023.
+//   - 2023 and 2024: spending freely. New furniture, a cabin, a television, a
+//     new kitchen, until there is little left in checking.
 //   - Spring 2024: the LUCKY STREAK — four straight green months in the WSB
 //     brokerage (plus a scratch-off win), and for once he takes profits: $8k
 //     moved to savings that June.
-//   - 2025: bad decision #2 (and #3) — two financed cars, on top of the dining
-//     habit that runs over budget almost every month.
+//   - 2025, the bad year: bad decision #2, an expensive financed car in January,
+//     and Marcus is laid off again in February. Five months without work, with an
+//     emergency room bill, a burst pipe and a broken transmission. Work again at
+//     Meridian Data in July, a second financed car in September (#3), and a
+//     lottery prize in October that puts the savings back.
 //   - 2026: pregnancy costs ramp in the tail; the household is growing but the
 //     margins are as thin as ever.
 //
@@ -206,6 +211,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 	babyDue := date(2026, time.December, 1)
 	babyDueMonth := babyDue.Format("January")
 	layoffLabel := date(2023, time.January, 1).Format("January 2006")
+	secondLayoffLabel := date(2025, time.January, 1).Format("January 2006")
 	// Options end on the third Friday of a month, and those of the household on one that is still to
 	// come. They are named after its month.
 	callsEnd := thirdFriday(today)
@@ -295,9 +301,13 @@ func SampleDatasetAt(now time.Time) Dataset {
 	// out of work Feb–May 2023 (i 19..22) and starts at Meridian Data in June
 	// 2023 (i=23). Everything money-shaped in the loop keys off these two.
 	const layoffAt, rehiredAt = 19, 23
+	// withoutWork is true in the months of either layoff. The second one is in sample_history.go.
+	withoutWork := func(i int) bool {
+		return i >= layoffAt && i < rehiredAt || i >= sampleSecondLayoff && i < sampleSecondHire
+	}
 
 	// Marcus's net monthly paycheck: junior money at Cohere, the layoff gap,
-	// then Meridian Data at a step up with a raise each July. The July-2026
+	// Harbor Analytics at a step up with a raise, the second gap, then Meridian Data. The July-2026
 	// recurring schedule (rec-salary) matches the final step.
 	salaryNet := func(i int) (payee string, net int64) {
 		switch {
@@ -305,12 +315,12 @@ func SampleDatasetAt(now time.Time) Dataset {
 			return "Cohere Systems", 355000
 		case i < layoffAt:
 			return "Cohere Systems", 380000
-		case i < rehiredAt:
+		case withoutWork(i):
 			return "", 0 // the gap: no paycheck (see the unemployment block)
 		case i < 36:
-			return "Meridian Data", 405000
-		case i < 48:
-			return "Meridian Data", 440000
+			return "Harbor Analytics", 405000
+		case i < sampleSecondHire:
+			return "Harbor Analytics", 440000
 		default:
 			return "Meridian Data", 470000
 		}
@@ -325,24 +335,13 @@ func SampleDatasetAt(now time.Time) Dataset {
 		case i >= 24:
 			n = 100000
 		}
-		if i >= layoffAt && i < rehiredAt {
+		if withoutWork(i) {
 			n += 32000
 		}
 		return n
 	}
 
-	// vr is a tiny deterministic hash → 0..n-1: stable across runs (e2e-safe)
-	// but NON-periodic month to month, so charts wobble like real life instead
-	// of repeating on a fixed cycle.
-	vr := func(salt string, i int, n int64) int64 {
-		h := uint32(2166136261)
-		for _, c := range salt {
-			h = (h ^ uint32(c)) * 16777619 //#nosec G115 -- FNV-1a hash: modular uint32 overflow is the intended behavior
-		}
-		h = (h ^ uint32(i)) * 16777619 //#nosec G115 -- FNV-1a hash: modular uint32 overflow is intended
-		h = (h ^ (h >> 13)) * 16777619
-		return int64(h % uint32(n)) //#nosec G115 -- n is a small positive chart count; no overflow
-	}
+	vr := sampleWobble
 
 	var txns []domain.Transaction
 	// clearingDays is how long each account usually takes to post a charge. Real
@@ -413,7 +412,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 		// September, or the demo reads as a household with no calendar.
 		season := shiftMonths(ym, shift).Month()
 		v := vr("month", i, 6) // bounded, non-periodic wobble
-		gap := i >= layoffAt && i < rehiredAt
+		gap := withoutWork(i)
 		// Pregnancy / baby ramp: only the months since April 2026.
 		babyMonth := i >= 57
 
@@ -454,12 +453,15 @@ func SampleDatasetAt(now time.Time) Dataset {
 		if payee, net := salaryNet(i); net > 0 {
 			txn("salary", 1, checking, payee, "Paycheck (net)", catSalary, net)
 		} else {
-			// The gap months (Feb–May 2023): unemployment checks, COBRA instead
+			// The gap months: unemployment checks, COBRA instead
 			// of employer health cover, and the emergency fund doing its job —
 			// a monthly drawdown from savings keeps checking above water.
 			txn("unemployment", 3, checking, "State Workforce Commission", "Unemployment benefit", catOtherInc, 172500)
 			txn("cobra", 4, checking, "COBRA Health Admin", "COBRA health premium (family)", catHealth, -68000)
-			if i >= 21 { // the severance carried Feb–Mar; then savings had to
+			switch { // the severance carried the first weeks; then savings had to
+			case i > sampleSecondLayoff:
+				addTransferBetween("xfer-drawdown", 6, hysa, checking, "Emergency fund drawdown", 150000)
+			case i >= 21 && i < sampleSecondLayoff:
 				addTransferBetween("xfer-drawdown", 6, hysa, checking, "Emergency fund drawdown", 90000)
 			}
 		}
@@ -571,15 +573,15 @@ func SampleDatasetAt(now time.Time) Dataset {
 
 		// --- Variable living expenses ---
 		txn("grocery1", 6, checking, "Greenfield Market", "Groceries", catGroceries, -(20000 + vr("g1", i, 8)*1200 + boolN(babyMonth, 4000)))
-		txnBy(priya, "grocery2", 20, checking, "Greenfield Market", "Groceries", catGroceries, -(17000 + vr("g2", i, 7)*1000 + boolN(babyMonth, 3000)))
+		txnBy(priya, "grocery2", 20, checking, samplePlace("grocery", i), "Groceries", catGroceries, -(17000 + vr("g2", i, 7)*1000 + boolN(babyMonth, 3000)))
 		// Dining — the standing "bad decision": several outings a month,
 		// chronically over budget — except the gap months, when they cut back hard.
-		txn("dining1", 12, card, "Trattoria Nove", "Dinner out", catDining, -(16000 + vr("d1", i, 6)*2200 - boolN(gap, 9500)))
+		txn("dining1", 12, card, samplePlace("dinner", i), "Dinner out", catDining, -(16000 + vr("d1", i, 6)*2200 - boolN(gap, 9500)))
 		if !gap {
-			txnBy(priya, "dining2", 21, card, "Sushi Hana", "Date night", catDining, -(13000 + vr("d2", i, 5)*1800))
-			txn("takeout", 26, card, "DoorDash", "Takeout", catDining, -(9000 + vr("d3", i, 5)*1500))
+			txnBy(priya, "dining2", 21, card, samplePlace("date", i), "Date night", catDining, -(13000 + vr("d2", i, 5)*1800))
+			txn("takeout", 26, card, samplePlace("takeout", i), "Takeout", catDining, -(9000 + vr("d3", i, 5)*1500))
 		}
-		txn("gas", 10, checking, "Shell", "Gas", catGas, -(6000 + vr("gas", i, 5)*500))
+		txn("gas", 10, checking, samplePlace("gas", i), "Gas", catGas, -(6000 + vr("gas", i, 5)*500))
 		if i >= 50 { // Priya's car adds a second tank of gas
 			txnBy(priya, "gas2", 24, checking, "Chevron", "Gas (Priya's car)", catGas, -(4500 + v*400))
 		}
@@ -603,9 +605,9 @@ func SampleDatasetAt(now time.Time) Dataset {
 			txn("insurance", 6, checking, "SafeHarbor Insurance", "Car insurance", catCarInsurance, ins)
 		}
 		txn("health", 16, checking, "Wellness Pharmacy", "Pharmacy", catHealth, -(3000 + vr("rx", i, 6)*700))
-		txn("shopping", 22, checking, "Northside Goods", "Household & shopping", catShopping, -(9500 + vr("shop", i, 6)*2200 + boolN(babyMonth, 9000) - boolN(gap, 6000)))
+		txn("shopping", 22, checking, samplePlace("shopping", i), "Household & shopping", catShopping, -(9500 + vr("shop", i, 6)*2200 + boolN(babyMonth, 9000) - boolN(gap, 6000)))
 		if !gap {
-			txn("fun", 18, checking, "Cineplex", "Movies & fun", catEntertain, -(5000 + vr("fun", i, 6)*1300))
+			txn("fun", 18, checking, samplePlace("fun", i), "Movies & fun", catEntertain, -(5000 + vr("fun", i, 6)*1300))
 		}
 		// Holiday gifts every December; a card annual fee every August; the odd
 		// out-of-network ATM fee — small realities that keep Gifts/Fees populated.
@@ -618,15 +620,21 @@ func SampleDatasetAt(now time.Time) Dataset {
 		if vr("atmfee", i, 5) == 0 {
 			txn("atmfee", 25, checking, "NON-NETWORK ATM", "ATM fee", catFees, -350)
 		}
-		if i == 21 { // the gap's low point: a missed card payment cost a late fee
+		if i == 21 || i == 46 { // the low point of each gap: a missed card payment cost a late fee
 			txn("latefee", 24, card, "Beacon Bank", "Late payment fee", catFees, -3900)
 		}
-		// Coffee runs — feeds the rules engine ("coffee" → Dining) and "Apply rules".
+		// Coffee runs — feeds the rules engine ("coffee" → Dining) and "Apply rules". The older ones have
+		// been through it.
+		filed := i < sampleUnfiled
+		coffeeCategory := ""
+		if filed {
+			coffeeCategory = catDining
+		}
 		coffee := func(slot string, d int) {
 			dt := date(y, m, d)
 			generated(domain.Transaction{
 				ID: "tx-" + tag + "-" + slot, AccountID: checking, Date: dt,
-				Payee: "Blue Bottle Coffee", Desc: "Coffee", Amount: usd(-(600 + v*45)), MemberID: marcus, Cleared: cleared(dt),
+				Payee: "Blue Bottle Coffee", Desc: "Coffee", CategoryID: coffeeCategory, Amount: usd(-(600 + v*45)), MemberID: marcus, Cleared: cleared(dt),
 			})
 		}
 		coffee("coffee1", 4)
@@ -634,28 +642,30 @@ func SampleDatasetAt(now time.Time) Dataset {
 
 		// --- Raw bank-statement imports (the garble a real CSV drops in) ---
 		// A rotating clutch each month. Some are categorized (the rules did their
-		// job); a standing minority land UNCATEGORIZED — which is exactly why the
-		// rules engine, the Smart+ scan, and bulk recategorize have real work.
+		// job); in the latest months a minority still has no category (filedAs is what
+		// the household chose for it later) — which is exactly why the rules engine,
+		// the Smart+ scan, and bulk recategorize have real work.
 		type rawRow struct {
 			payee, cat  string
 			amt, spread int64
+			filedAs     string
 		}
 		rawPool := []rawRow{
-			{"POS DEBIT 4417 AMZN MKTP US*2K3L7QW", catShopping, -3400, 5200},
-			{"ACH WEB SQ *SQ *BLUEBOTTL 877-417", catDining, -800, 500},
-			{"TST* PHO SAIGON - 0042", catDining, -2600, 1400},
-			{"CHECKCARD 0612 WL *STEAM PURCHASE 425-9522985", "", -1999, 4000},
-			{"PAYPAL *GKELECTRON 402-935-7733", "", -4700, 6300},
-			{"VENMO PAYMENT 1023985544", "", -2500, 5500},
-			{"ZELLE TO CHEN, JENNY", "", -4000, 4000},
-			{"IC* INSTACART*2 HTTPSINSTACAR", catGroceries, -6400, 3800},
-			{"PWP*CITYPARKING 866-330-3444", catTransport, -1200, 900},
-			{"APLPAY GREENFIELD MKT #204", catGroceries, -3100, 2600},
-			{"GOOGLE *TEMU 855-444-0141", "", -1800, 3300},
-			{"WLMRT GROC 3959 W CHSTR", catGroceries, -5400, 3200},
-			{"CKE*DD DOORDASH WINGSTOP 855-431-0459", catDining, -2800, 1900},
-			{"SP MIDNIGHT CANDLE CO", "", -2200, 1800},
-			{"MSFT * XBOX GAME PASS 425-6816830", "", -1699, 0},
+			{"POS DEBIT 4417 AMZN MKTP US*2K3L7QW", catShopping, -3400, 5200, ""},
+			{"ACH WEB SQ *SQ *BLUEBOTTL 877-417", catDining, -800, 500, ""},
+			{"TST* PHO SAIGON - 0042", catDining, -2600, 1400, ""},
+			{"CHECKCARD 0612 WL *STEAM PURCHASE 425-9522985", "", -1999, 4000, catEntertain},
+			{"PAYPAL *GKELECTRON 402-935-7733", "", -4700, 6300, catShopping},
+			{"VENMO PAYMENT 1023985544", "", -2500, 5500, catEntertain},
+			{"ZELLE TO CHEN, JENNY", "", -4000, 4000, catGifts},
+			{"IC* INSTACART*2 HTTPSINSTACAR", catGroceries, -6400, 3800, ""},
+			{"PWP*CITYPARKING 866-330-3444", catTransport, -1200, 900, ""},
+			{"APLPAY GREENFIELD MKT #204", catGroceries, -3100, 2600, ""},
+			{"GOOGLE *TEMU 855-444-0141", "", -1800, 3300, catShopping},
+			{"WLMRT GROC 3959 W CHSTR", catGroceries, -5400, 3200, ""},
+			{"CKE*DD DOORDASH WINGSTOP 855-431-0459", catDining, -2800, 1900, ""},
+			{"SP MIDNIGHT CANDLE CO", "", -2200, 1800, catGifts},
+			{"MSFT * XBOX GAME PASS 425-6816830", "", -1699, 0, catEntertain},
 		}
 		nraw := 3 + int(vr("rawn", i, 3))
 		for r := range nraw {
@@ -669,13 +679,23 @@ func SampleDatasetAt(now time.Time) Dataset {
 			if r%2 == 1 {
 				member = priya
 			}
+			category := row.cat
+			if category == "" && filed {
+				category = row.filedAs
+			}
 			dt := date(y, m, day)
 			generated(domain.Transaction{
 				ID: fmt.Sprintf("tx-%s-raw%d", tag, r), AccountID: checking, Date: dt,
-				Payee: row.payee, Desc: row.payee, CategoryID: row.cat,
+				Payee: row.payee, Desc: row.payee, CategoryID: category,
 				Amount: usd(amt), MemberID: member, Cleared: cleared(dt),
 				Source: domain.TxnSourceImported,
 			})
+		}
+
+		for _, t := range sampleErrandsOf(i, ym, gap) {
+			t.Date = date(y, m, t.Date.Day())
+			t.Cleared = cleared(t.Date)
+			generated(t)
 		}
 
 		// --- Everyday-extras noise (varies month to month) ---
@@ -795,7 +815,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 		// to measure.
 		txn("hysa-interest", 28, hysa, "Beacon Bank", "Interest paid", catInterest, 950)
 
-		if i >= rehiredAt+1 { // the Roth started once the Meridian job stuck
+		if i >= rehiredAt+1 && !gap { // the Roth started once the job at Harbor stuck
 			addTransfer("xfer-roth", roth, "Transfer to Roth IRA", 10000)
 		}
 		if !gap {
@@ -809,6 +829,10 @@ func SampleDatasetAt(now time.Time) Dataset {
 
 	for _, t := range written {
 		t.Cleared = cleared(t.Date)
+		add(t)
+	}
+
+	for _, t := range sampleEventsOn(date) {
 		add(t)
 	}
 
@@ -844,12 +868,12 @@ func SampleDatasetAt(now time.Time) Dataset {
 	add(domain.Transaction{ID: "tx-coffee-anomaly-2026-06", AccountID: card, Date: date(2026, time.June, 25), Payee: "Blue Bottle Coffee", Desc: "Coffee — $68?!", CategoryID: catDining, Amount: usd(-6800), MemberID: marcus, Cleared: true, Tags: []string{"needs-review"}, Source: domain.TxnSourceImported})
 
 	// --- one-off events across the years (variety for reports/charts) ---
-	add(domain.Transaction{ID: "tx-bonus-2021-12", AccountID: checking, Date: date(2021, time.December, 21), Payee: "Cohere Systems", Desc: "Year-end bonus", CategoryID: catSalary, Amount: usd(80000), MemberID: marcus, Cleared: true, Tags: []string{"bonus"}})
+	add(domain.Transaction{ID: "tx-bonus-2021-12", AccountID: checking, Date: date(2021, time.December, 21), Payee: "Cohere Systems", Desc: "Yearly bonus", CategoryID: catSalary, Amount: usd(80000), MemberID: marcus, Cleared: true, Tags: []string{"bonus"}})
 	add(domain.Transaction{ID: "tx-honeymoon-flight-2022-09", AccountID: card, Date: date(2022, time.September, 10), Payee: "SkyJet", Desc: "Honeymoon flights", CategoryID: catTravel, Amount: usd(-110000), MemberID: marcus, Cleared: true, Tags: []string{"vacation", "honeymoon"}})
 	add(domain.Transaction{ID: "tx-honeymoon-hotel-2022-09", AccountID: card, Date: date(2022, time.September, 12), Payee: "Amalfi Resort", Desc: "Honeymoon hotel", CategoryID: catTravel, Amount: usd(-145000), MemberID: marcus, Cleared: true, Tags: []string{"vacation", "honeymoon"}})
-	add(domain.Transaction{ID: "tx-bonus-2022-12", AccountID: checking, Date: date(2022, time.December, 20), Payee: "Cohere Systems", Desc: "Year-end bonus", CategoryID: catSalary, Amount: usd(120000), MemberID: marcus, Cleared: true, Tags: []string{"bonus"}})
+	add(domain.Transaction{ID: "tx-bonus-2022-12", AccountID: checking, Date: date(2022, time.December, 20), Payee: "Cohere Systems", Desc: "Yearly bonus", CategoryID: catSalary, Amount: usd(120000), MemberID: marcus, Cleared: true, Tags: []string{"bonus"}})
 	add(domain.Transaction{ID: "tx-refund-2023-04", AccountID: checking, Date: date(2023, time.April, 12), Payee: "IRS", Desc: "Tax refund", CategoryID: catOtherInc, Amount: usd(85000), MemberID: marcus, Cleared: true, Tags: []string{"tax-refund"}})
-	add(domain.Transaction{ID: "tx-trip-2023-07", AccountID: card, Date: date(2023, time.July, 6), Payee: "Seaside Resort", Desc: "Summer trip", CategoryID: catTravel, Amount: usd(-120000), MemberID: marcus, Cleared: true, Tags: []string{"vacation"}})
+	add(domain.Transaction{ID: "tx-trip-2023-07", AccountID: card, Date: date(2023, time.July, 6), Payee: "Seaside Resort", Desc: "Week at the seaside", CategoryID: catTravel, Amount: usd(-120000), MemberID: marcus, Cleared: true, Tags: []string{"vacation"}})
 	add(domain.Transaction{ID: "tx-anniv-2024-06", AccountID: card, Date: date(2024, time.June, 18), Payee: "Mountain Lodge", Desc: "Anniversary trip", CategoryID: catTravel, Amount: usd(-95000), MemberID: marcus, Cleared: true, Tags: []string{"vacation"}})
 	// A trip to Rome charged in euros on a EUR travel card — exercises multi-currency
 	// (FX) aggregation. The charges live on a EUR-denominated account so each account's
@@ -881,13 +905,13 @@ func SampleDatasetAt(now time.Time) Dataset {
 	// One stray MasterClass charge AFTER they cancelled it (Jan 2025) — engages the
 	// "charged after cancellation" alert on the Subscriptions page.
 	add(domain.Transaction{ID: "tx-masterclass-late-2025-02", AccountID: card, Date: date(2025, time.February, 16), Payee: "MasterClass", Desc: "MasterClass", CategoryID: catSubs, Amount: usd(-1800), MemberID: marcus, Cleared: true, Tags: []string{"subscription", "cancelled", "dispute"}})
-	add(domain.Transaction{ID: "tx-bonus-2024-12", AccountID: checking, Date: date(2024, time.December, 20), Payee: "Cohere Systems", Desc: "Year-end bonus", CategoryID: catSalary, Amount: usd(140000), MemberID: marcus, Cleared: true, Tags: []string{"bonus"}})
+	add(domain.Transaction{ID: "tx-bonus-2024-12", AccountID: checking, Date: date(2024, time.December, 20), Payee: "Harbor Analytics", Desc: "Yearly bonus", CategoryID: catSalary, Amount: usd(140000), MemberID: marcus, Cleared: true, Tags: []string{"bonus"}})
 	// Marcus's expensive car: a down payment out of savings the month it's financed.
 	add(domain.Transaction{ID: "tx-cardown-2025-01", AccountID: hysa, Date: date(2025, time.January, 10), Payee: "Apex Auto Finance", Desc: "Car down payment (Marcus)", CategoryID: catTransport, Amount: usd(-300000), MemberID: marcus, Cleared: true, Tags: []string{"big-purchase"}})
 	add(domain.Transaction{ID: "tx-refund-2025-04", AccountID: checking, Date: date(2025, time.April, 12), Payee: "IRS", Desc: "Tax refund", CategoryID: catOtherInc, Amount: usd(70000), MemberID: marcus, Cleared: true, Tags: []string{"tax-refund"}})
 	// Priya's car down payment.
 	add(domain.Transaction{ID: "tx-cardown-2025-09", AccountID: hysa, Date: date(2025, time.September, 15), Payee: "Apex Auto Finance", Desc: "Car down payment (Priya)", CategoryID: catTransport, Amount: usd(-180000), MemberID: priya, Cleared: true, Tags: []string{"big-purchase"}})
-	add(domain.Transaction{ID: "tx-bonus-2025-12", AccountID: checking, Date: date(2025, time.December, 19), Payee: "Cohere Systems", Desc: "Year-end bonus", CategoryID: catSalary, Amount: usd(150000), MemberID: marcus, Cleared: true, Tags: []string{"bonus"}})
+	add(domain.Transaction{ID: "tx-bonus-2025-12", AccountID: checking, Date: date(2025, time.December, 19), Payee: "Meridian Data", Desc: "Yearly bonus", CategoryID: catSalary, Amount: usd(150000), MemberID: marcus, Cleared: true, Tags: []string{"bonus"}})
 	// A Costco run split across two categories (exercises CategorySplit).
 	add(domain.Transaction{ID: "tx-costco-2026-02", AccountID: checking, Date: date(2026, time.February, 15), Payee: "Costco", Desc: "Costco run", Amount: usd(-28000), MemberID: priya, Cleared: true, Tags: []string{"costco", "bulk"}, Splits: []domain.CategorySplit{{CategoryID: catGroceries, Amount: usd(-18000)}, {CategoryID: catShopping, Amount: usd(-10000)}}})
 	// A pricey anniversary dinner (more dining excess) — linked to a receipt doc + artifact.
@@ -958,9 +982,10 @@ func SampleDatasetAt(now time.Time) Dataset {
 
 	// What the texts below say about the past is read from the ledger, too.
 	story := sampleStory{txns: txns, date: date, today: today}
-	openingChecking := usd(650000)
-	gapLow := story.lowest(checking, openingChecking.Amount, date(2023, time.February, 1), date(2023, time.May, 31))
-	gapLowLabel := fmt.Sprintf("$%d,%d00", gapLow/100_000, gapLow/10_000%10)
+	openingChecking, openingSavings := usd(650000), usd(1050000)
+	// What the second time without work left at its lowest, for the texts that look back on it.
+	gapLowLabel := sampleHundreds(story.lowest(checking, openingChecking.Amount, date(2025, time.February, 1), date(2025, time.June, 30)))
+	gapSavingsLabel := sampleHundreds(story.lowest(hysa, openingSavings.Amount, date(2025, time.February, 1), date(2025, time.June, 30)))
 	shipBy := func(days int) string { return today.AddDate(0, 0, days).Format("Jan 2") }
 	shopTables := append(story.shop(catBizInc, catBizExp), story.sideProjects(catSideProj),
 		story.spending(map[string][]string{"Dining": {catDining}, "Groceries": {catGroceries}, "Transport": {catTransport, catGas}}))
@@ -972,7 +997,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 		},
 		Accounts: []domain.Account{
 			{ID: checking, Name: "Joint Checking", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: openingChecking, BalanceAsOf: asOf, LiquidityScore: 100, StabilityScore: 95, ExpectedReturnAPR: 0.1, Custom: map[string]any{"last4": "4821"}},
-			{ID: hysa, Name: "Joint Savings (HYSA)", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassAsset, Type: domain.TypeSavings, Currency: "USD", OpeningBalance: usd(1050000), BalanceAsOf: confirmed(time.June, 2), LiquidityScore: 90, StabilityScore: 98, ExpectedReturnAPR: 4.2},
+			{ID: hysa, Name: "Joint Savings (HYSA)", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassAsset, Type: domain.TypeSavings, Currency: "USD", OpeningBalance: openingSavings, BalanceAsOf: confirmed(time.June, 2), LiquidityScore: 90, StabilityScore: 98, ExpectedReturnAPR: 4.2},
 			{ID: k401, Name: "Marcus's 401(k)", OwnerID: marcus, Scope: domain.ScopeIndividual, Class: domain.ClassAsset, Type: domain.TypeRetirement, Currency: "USD", OpeningBalance: usd(850000), BalanceAsOf: confirmed(time.March, 31), LiquidityScore: 40, StabilityScore: 55, ExpectedReturnAPR: 7.5},
 			{ID: roth, Name: "Roth IRA", OwnerID: marcus, Scope: domain.ScopeIndividual, Class: domain.ClassAsset, Type: domain.TypeRetirement, Currency: "USD", OpeningBalance: usd(220000), BalanceAsOf: confirmed(time.March, 31), LiquidityScore: 45, StabilityScore: 60, ExpectedReturnAPR: 7.0},
 			{ID: bizchk, Name: "Priya's Business Checking", OwnerID: priya, Scope: domain.ScopeIndividual, Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(15000), BalanceAsOf: confirmed(time.June, 26), LiquidityScore: 100, StabilityScore: 80, ExpectedReturnAPR: 0.1},
@@ -1075,7 +1100,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 			{ID: "goal-baby", Name: "Baby fund", CreatedAt: date(2026, time.April, 10), Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, TargetAmount: usd(1200000), CurrentAmount: usd(320000), TargetDate: date(2026, time.December, 1), AccountID: hysa,
 				Allocations: []domain.GoalAllocation{{AccountID: hysa, Amount: usd(300000)}, {AccountID: checking, Amount: usd(200000)}}},
 			{ID: "goal-emergency", Name: "Emergency fund", CreatedAt: date(2023, time.June, 20), Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, TargetAmount: usd(1500000), CurrentAmount: usd(480000), TargetDate: date(2027, time.June, 1), AccountID: hysa,
-				Notes:       "The layoff in " + layoffLabel + " took our savings down to $7,700. 3 months of what has to be paid = ~$15k. Bump the auto-transfer to $400/mo once the car loan's gone.",
+				Notes:       "The layoff in " + layoffLabel + " took our savings down to $7,700, the one in " + secondLayoffLabel + " to " + gapSavingsLabel + ". 3 months of what has to be paid = ~$15k. Bump the auto-transfer to $400/mo once the car loan's gone.",
 				Allocations: []domain.GoalAllocation{{AccountID: hysa, Amount: usd(250000)}}},
 			{ID: "goal-studentloan", Name: "Pay off Priya's student loan", CreatedAt: date(2021, time.July, 1), Scope: domain.ScopeIndividual, OwnerID: priya, TargetAmount: usd(3800000), CurrentAmount: paidInto(sloan), AccountID: sloan, TargetDate: date(2029, time.December, 1)},
 			{ID: "goal-car", Name: "Pay off Marcus's car loan", CreatedAt: date(2025, time.January, 10), Scope: domain.ScopeIndividual, OwnerID: marcus, TargetAmount: usd(3800000), CurrentAmount: paidInto(carM), AccountID: carM, TargetDate: date(2030, time.January, 1)},
@@ -1085,7 +1110,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 		},
 		Tasks: []domain.Task{
 			{ID: "task-card", Title: "Pay down the credit card balance", Notes: "We're carrying a balance — pay more than the minimum this month.", Status: domain.StatusOpen, Priority: domain.PriorityHigh, Due: date(2026, time.June, 22), RelatedType: domain.RelatedAccount, RelatedID: card, MemberID: marcus, Source: domain.SourceManual},
-			{ID: "task-emergency", Title: "Rebuild the emergency fund — we've been through one layoff already", Notes: "The layoff took savings down to $7,700 and checking to about " + gapLowLabel + ". Aim for 3 months of what has to be paid before the baby comes — the monthly transfers aren't enough on their own.", Status: domain.StatusOpen, Priority: domain.PriorityHigh, Due: date(2026, time.August, 1), RelatedType: domain.RelatedGoal, RelatedID: "goal-emergency", MemberID: marcus, Source: domain.SourceManual},
+			{ID: "task-emergency", Title: "Rebuild the emergency fund — we've been through two layoffs already", Notes: "The last layoff took savings down to " + gapSavingsLabel + " and checking to about " + gapLowLabel + ". Aim for 3 months of what has to be paid before the baby comes — the monthly transfers aren't enough on their own.", Status: domain.StatusOpen, Priority: domain.PriorityHigh, Due: date(2026, time.August, 1), RelatedType: domain.RelatedGoal, RelatedID: "goal-emergency", MemberID: marcus, Source: domain.SourceManual},
 			{ID: "task-baby-budget", Title: "Set up the nursery and finalize baby budget", Status: domain.StatusOpen, Priority: domain.PriorityHigh, Due: date(2026, time.October, 1), RelatedType: domain.RelatedGoal, RelatedID: "goal-baby", MemberID: priya, Source: domain.SourceManual},
 			{ID: "task-dining-budget", Title: "Dining is way over budget — let's cut back", Status: domain.StatusOpen, Priority: domain.PriorityMedium, RelatedType: domain.RelatedBudget, RelatedID: "bud-dining", MemberID: marcus, Source: domain.SourceAI},
 			// Follow-ups pinned to a few budgets (Task.RelatedType=budget) — they surface in the
@@ -1178,11 +1203,11 @@ func SampleDatasetAt(now time.Time) Dataset {
 			{ID: "doc-dining", Filename: "pho-receipt.png", Kind: domain.DocImage, UploadedAt: date(2026, time.June, 5), AccountID: card, MemberID: marcus, Status: domain.DocExtracted, Extracted: []domain.DocumentRow{{Date: story.day(2026, time.June, 5, time.DateOnly), Description: "Pho Saigon", Amount: "-31.40", Category: "Dining"}}},
 		},
 		SavedInsights: []domain.SavedInsight{
-			{ID: "insight-dining", Text: "Dining is your biggest leak: it runs roughly $150–$450 over the $300 monthly budget every month — about $3,300/year you could redirect to the baby fund or the car loan.", CreatedAt: date(2026, time.May, 2)},
+			{ID: "insight-dining", Text: "Dining is your biggest leak: it runs roughly $150–$475 over the $300 monthly budget every month — about $3,300/year you could redirect to the baby fund or the car loan.", CreatedAt: date(2026, time.May, 2)},
 			{ID: "insight-runway", Text: "Most of your cushion is sitting in checking, earning nothing. Moving the balance above one month of expenses into the HYSA would fund the rest of the emergency goal, without changing anything you actually spend. With the baby due in " + babyDueMonth + ", that is the easiest money on the table.", CreatedAt: date(2026, time.June, 5)},
 			{ID: "insight-debt", Text: "Between the two car loans, the student loan, and the card, debt payments are over $1,600/month. Paying the card down first (25% APR) saves the most interest.", CreatedAt: date(2026, time.June, 6)},
-			{ID: "insight-jobloss", Text: "You've lived this before: when Marcus was laid off in " + layoffLabel + ", checking went down to about " + gapLowLabel + " and you took $1,800 out of savings. The cushion is in much better shape now. The debts are not: two car loans have come on top since then, so the same four months would cost more today.", CreatedAt: date(2026, time.June, 8)},
-			{ID: "insight-uncategorized", Text: "There are dozens of imported transactions with raw bank names (VENMO, PAYPAL, ZELLE, STEAM…) still uncategorized. Adding three or four rules — or running the Smart+ scan — would clean most of them up and make every report more accurate.", CreatedAt: date(2026, time.June, 20)},
+			{ID: "insight-jobloss", Text: "You've lived this twice: Marcus was laid off in " + layoffLabel + " and again in " + secondLayoffLabel + ". The second time, checking went down to about " + gapLowLabel + " and you took $6,000 out of savings. The cushion is in much better shape now. The debts are not: a second car loan has come on top since then, so the same five months would cost more today.", CreatedAt: date(2026, time.June, 8)},
+			{ID: "insight-uncategorized", Text: "A few transactions from the last months still have raw bank names (VENMO, PAYPAL, ZELLE, STEAM…) and no category. Adding three or four rules — or running the Smart+ scan — would clean most of them up and make every report more accurate.", CreatedAt: date(2026, time.June, 20)},
 			{ID: "insight-streak", Text: "The brokerage streak from " + story.day(2024, time.February, 1, "January") + " to " + story.day(2024, time.May, 1, "January 2006") + " (+$13,300 over four months) worked out because you took profits — the $8,000 you moved to savings later covered both car down payments. The habit worth keeping is the cash-out, not the streak.", CreatedAt: date(2026, time.June, 14)},
 		},
 		Recurring: []domain.Recurring{
@@ -1274,7 +1299,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 					{ID: "w-pb-recent", ColSpan: 2, RowSpan: 2},
 				},
 				Widgets: []domain.PageWidget{
-					{ID: "w-pb-note", Type: "text", Title: "About the shop", Config: widgetcfg.Config{"text": "### 🧵 Priya's Handmade Co.\nA small **Etsy + Shopify** shop selling hand-poured candles and knitwear, open since **" + story.day(2021, time.November, 1, "January 2006") + "**. Revenue has climbed from **~$140/mo** in the first winter to about **$1,100/mo** now — it even paid for most of the groceries through Marcus's layoff. Most of the profit sweeps to the household as a monthly **owner's draw**.\n\n**" + story.day(2026, time.June, 1, "January") + " at a glance**\n- Net margin **over 80%**, avg order value **~$22.50**, sales tax set aside **$44**.\n- **4 orders to fulfill**, **3 supplies low** (soy wax, jars, boxes — reorder).\n- Channels: Etsy 59% · Shopify 33% · local market 8%.\n\nEverything below is what a one-person shop actually tracks: P&L, best-sellers, cost breakdown, stock levels, fulfillment queue, and tax set-aside."}},
+					{ID: "w-pb-note", Type: "text", Title: "About the shop", Config: widgetcfg.Config{"text": "### 🧵 Priya's Handmade Co.\nA small **Etsy + Shopify** shop selling hand-poured candles and knitwear, open since **" + story.day(2021, time.November, 1, "January 2006") + "**. Revenue has climbed from **~$140/mo** in the first winter to about **$1,100/mo** now — it even paid for most of the groceries through Marcus's first layoff. Most of the profit sweeps to the household as a monthly **owner's draw**.\n\n**" + story.day(2026, time.June, 1, "January") + " at a glance**\n- Net margin **over 80%**, avg order value **~$22.50**, sales tax set aside **$44**.\n- **4 orders to fulfill**, **3 supplies low** (soy wax, jars, boxes — reorder).\n- Channels: Etsy 59% · Shopify 33% · local market 8%.\n\nEverything below is what a one-person shop actually tracks: P&L, best-sellers, cost breakdown, stock levels, fulfillment queue, and tax set-aside."}},
 					{ID: "w-pb-rev", Type: "chart", Title: "Shop revenue (live, 12 months)", Spec: &domain.WidgetSpec{SchemaVersion: domain.WidgetSpecVersion, ID: "w-pb-rev", Kind: domain.KindChart, Title: "Shop revenue (live, 12 months)", Pipeline: &domain.Pipeline{Source: domain.Source{Kind: domain.SourceSeries, Series: domain.SeriesSpec{Metric: "flow", Months: 12, Filter: "cat:cat-business-income"}}}}},
 					{ID: "w-pb-orders", Type: "image", Title: "Orders by month", Config: widgetcfg.Config{}, Binding: domain.WidgetBinding{ArtifactID: "art-shop-orders"}},
 					{ID: "w-pb-costs-live", Type: "chart", Title: "Shop costs (live, 12 months)", Spec: &domain.WidgetSpec{SchemaVersion: domain.WidgetSpecVersion, ID: "w-pb-costs-live", Kind: domain.KindChart, Title: "Shop costs (live, 12 months)", Pipeline: &domain.Pipeline{Source: domain.Source{Kind: domain.SourceSeries, Series: domain.SeriesSpec{Metric: "flow", Months: 12, Filter: "cat:cat-business-expense", Abs: true}}}}},
@@ -1308,7 +1333,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 					{ID: "w-mh-recent", ColSpan: 2, RowSpan: 2},
 				},
 				Widgets: []domain.PageWidget{
-					{ID: "w-mh-note", Type: "text", Title: "Hobbies & side projects", Config: widgetcfg.Config{"text": "### 🚀 Marcus's playground\nWhere the side income and the *risky fun* live.\n\n**Side projects** — a couple of apps plus freelance gigs. Lumpy income, and the thing that kept him sane (and paid) during the **layoff**.\n\n**The brokerage** — five years of honest history: crypto bought at the **" + story.day(2021, time.November, 1, "Jan 2006") + " top** and capitulated in the crash (−$4,200 realized), nothing at all while he was out of work, then the **hot streak of " + story.day(2024, time.May, 1, "January 2006") + "** — four straight green months, +$13,300 — and, for once, profits actually taken: **$8k moved to savings**. Current positions below — decidedly mixed.\n\n> 🧠 Rule of thumb: only money he can afford to lose goes into the Stonks account — it stays hobby-sized on purpose. It is **not** the retirement plan."}},
+					{ID: "w-mh-note", Type: "text", Title: "Hobbies & side projects", Config: widgetcfg.Config{"text": "### 🚀 Marcus's playground\nWhere the side income and the *risky fun* live.\n\n**Side projects** — a couple of apps plus freelance gigs. Lumpy income, and the thing that kept him sane (and paid) during both **layoffs**.\n\n**The brokerage** — five years of honest history: crypto bought at the **" + story.day(2021, time.November, 1, "Jan 2006") + " top** and capitulated in the crash (−$4,200 realized), nothing at all while he was out of work, then the **hot streak of " + story.day(2024, time.May, 1, "January 2006") + "** — four straight green months, +$13,300 — and, for once, profits actually taken: **$8k moved to savings**. Current positions below — decidedly mixed.\n\n> 🧠 Rule of thumb: only money he can afford to lose goes into the Stonks account — it stays hobby-sized on purpose. It is **not** the retirement plan."}},
 					{ID: "w-mh-wsbval", Type: "image", Title: "WSB account value (the rollercoaster)", Config: widgetcfg.Config{}, Binding: domain.WidgetBinding{ArtifactID: "art-wsb-value"}},
 					{ID: "w-mh-sideproj", Type: "chart", Title: "Side-project income", Spec: &domain.WidgetSpec{SchemaVersion: domain.WidgetSpecVersion, ID: "w-mh-sideproj", Kind: domain.KindChart, Title: "Side-project income", Pipeline: &domain.Pipeline{Source: domain.Source{Kind: domain.SourceSeries, Series: domain.SeriesSpec{Metric: "flow", Months: 24, Filter: "cf:project=Side hustle"}}}}},
 					{ID: "w-mh-networth", Type: "kpi", Title: "Net worth", Spec: &domain.WidgetSpec{SchemaVersion: domain.WidgetSpecVersion, ID: "w-mh-networth", Kind: domain.KindKPI, Title: "Net worth", Scalar: &domain.ScalarBind{Expr: "net_worth", Format: "currency", Sub: "assets minus debts, today"}}},

@@ -149,6 +149,15 @@ func samplePoints(labels []string, heights []float64, caption func(float64) stri
 // samplePlain writes cents as a plain number, 1234.50.
 func samplePlain(minor int64) string { return fmt.Sprintf("%d.%02d", minor/100, minor%100) }
 
+// sampleHundreds writes an amount of cents cut to whole hundreds of dollars: $7,700, or $900.
+func sampleHundreds(minor int64) string {
+	hundreds := minor / 10_000
+	if hundreds < 10 {
+		return fmt.Sprintf("$%d00", hundreds)
+	}
+	return fmt.Sprintf("$%d,%d00", hundreds/10, hundreds%10)
+}
+
 // sampleDollars writes an amount of cents that is not negative, with thousands: $1,234.50.
 func sampleDollars(minor int64) string {
 	if minor < 100_000 {

@@ -72,7 +72,7 @@ func TestTheTextsOfTheSampleHold(t *testing.T) {
 		for back := 1; back <= 12; back++ {
 			over := -sum(back, back, in("cat-dining")) - 30000
 			dining += over
-			say(over > 14000 && over < 47000, "dining is 150 to 450 over its budget", back, over)
+			say(over > 14000 && over < 48000, "dining is 150 to 475 over its budget", back, over)
 		}
 		say(dining > 315000 && dining < 345000, "dining is about 3,300 over in a year", dining)
 
@@ -88,26 +88,28 @@ func TestTheTextsOfTheSampleHold(t *testing.T) {
 		}
 		say(to("acct-carloan-marcus", "acct-carloan-priya") == 110000, "the two car payments are 1,100")
 		say(to("acct-carloan-marcus", "acct-carloan-priya", "acct-studentloan", "acct-card") > 160000, "debts take over 1,600 a month")
-		say(sum(41, 38, func(tx domain.Transaction) bool { return strings.HasSuffix(tx.ID, "xfer-drawdown-out") }) == -180000, "1,800 was taken out of savings")
+		say(sum(41, 38, func(tx domain.Transaction) bool { return strings.HasSuffix(tx.ID, "xfer-drawdown-out") }) == -180000, "1,800 was taken out of savings the first time")
+		say(sum(17, 13, func(tx domain.Transaction) bool { return strings.HasSuffix(tx.ID, "xfer-drawdown-out") }) == -600000, "6,000 was taken out of savings the second time")
 		say(sum(29, 26, in("cat-investing-income")) == 1_330_000, "the streak brought 13,300")
 		say(sum(60, 0, func(tx domain.Transaction) bool { return strings.HasPrefix(tx.ID, "tx-cardown") }) == -480000, "the cars took 4,800 down, less than the 8,000")
 
-		// The lowest day of the four months without work, for both accounts.
-		low := func(account string) int64 {
+		// The lowest day of some months, counted back from the one now is in.
+		low := func(account string, from, until int) int64 {
 			for _, a := range ds.Accounts {
 				if a.ID == account {
-					return sampleStory{txns: ds.Transactions}.lowest(account, a.OpeningBalance.Amount, month.AddDate(0, -41, 0), month.AddDate(0, -37, -1))
+					return sampleStory{txns: ds.Transactions}.lowest(account, a.OpeningBalance.Amount, month.AddDate(0, -from, 0), month.AddDate(0, 1-until, -1))
 				}
 			}
 			return 0
 		}
-		say(low("acct-hysa")/10000 == 77, "savings went down to 7,700", low("acct-hysa"))
-		text := "checking went down to about $" + strconv.FormatInt(low("acct-checking")/100_000, 10) + "," + strconv.FormatInt(low("acct-checking")/10_000%10, 10) + "00"
+		say(low("acct-hysa", 41, 38)/10000 == 77, "savings went down to 7,700", low("acct-hysa", 41, 38))
+		lowest := low("acct-checking", 17, 13)
+		text := "checking went down to about " + sampleHundreds(lowest)
 		insight := ""
 		for _, i := range ds.SavedInsights {
 			insight += i.Text
 		}
-		say(strings.Contains(insight, text) && low("acct-checking") > 100_000, text)
+		say(strings.Contains(insight, text) && lowest > 100_000, text)
 
 		shop := in("cat-business-income")
 		say(sum(6, 1, shop)/6 > 107_000 && sum(6, 1, shop)/6 < 113_000, "the shop makes about 1,100 a month", sum(6, 1, shop)/6)
