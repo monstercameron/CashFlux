@@ -7,6 +7,7 @@ package shell_test
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -62,4 +63,60 @@ func TestTheBellSaysWhenThereIsNothing(t *testing.T) {
 	s := ring(t, 0)
 	s.Press("button", "Notifications")
 	s.WaitFor("the empty list", has(s, "Nothing new"))
+}
+
+type countingBell struct {
+	notifications.API
+	checks atomic.Int64
+	bells  atomic.Int64
+}
+
+func (c *countingBell) Check(ctx context.Context) (notifications.Raised, error) {
+	c.checks.Add(1)
+	return c.API.Check(ctx)
+}
+
+func (c *countingBell) Bell(ctx context.Context) (notifications.Bell, error) {
+	c.bells.Add(1)
+	return c.API.Bell(ctx)
+}
+
+func TestTheBellChecksOnceAndReusesReadAcrossPageChanges(t *testing.T) {
+	app := webuitest.New(t)
+	counted := &countingBell{API: notifications.New(app.Kernel)}
+	layout := shell.Frame(shell.Areas{Household: household.New(app.Kernel, new(household.Memory), app.Tell), Pages: pages.New(app.Kernel), Notifications: counted})
+	var at atomic.Pointer[router.Context]
+	s := app.Open(t, "/{page...}", "/", func(ctx context.Context, rc *router.Context) h.Node {
+		at.Store(rc)
+		return h.Key(rc.Path, func(ctx context.Context, path string) h.Node {
+			return layout(ctx, rc, h.Main(h.H1(h.T("Page "+path))))
+		})
+	}, shell.Copy)
+	s.WaitFor("initial bell", func() bool { return counted.bells.Load() >= 1 })
+	initialChecks, initialBells := counted.checks.Load(), counted.bells.Load()
+
+	// Moving to other pages remounts the shell, which must not re-run Check or Bell without a commit.
+	for _, next := range []string{"/accounts", "/budgets", "/"} {
+		at.Load().Navigate(next)
+		s.WaitFor("page "+next, has(s, "Page "+next))
+	}
+	if got := counted.checks.Load(); got != initialChecks {
+		t.Errorf("checks after page changes = %d, want %d", got, initialChecks)
+	}
+	if got := counted.bells.Load(); got != initialBells {
+		t.Errorf("bells after page changes = %d, want %d", got, initialBells)
+	}
+
+	// Posting an alert commits and must refresh Bell (still without re-running Check).
+	note := notifications.Note{ID: "after-nav", Severity: notifications.Warning, Title: copytext.Plain("Fresh alert.")}
+	if _, err := counted.Post(t.Context(), note); err != nil {
+		t.Fatal(err)
+	}
+	s.Find("button", "Notifications, 1 new")
+	if got := counted.checks.Load(); got != initialChecks {
+		t.Errorf("checks after commit = %d, want %d", got, initialChecks)
+	}
+	if got := counted.bells.Load(); got != initialBells+1 {
+		t.Errorf("bells after commit = %d, want %d", got, initialBells+1)
+	}
 }

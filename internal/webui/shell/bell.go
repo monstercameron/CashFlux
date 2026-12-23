@@ -42,29 +42,85 @@ type bell struct {
 	open *rx.Signal[bool]
 }
 
+// bellCache remembers across shell remounts whether alerts were checked and the last bell read for a runtime.
+type bellCache struct {
+	mu      sync.Mutex
+	checked bool
+	has     bool
+	version uint64
+	at      time.Time
+	value   notifications.Bell
+}
+
+var bellCaches sync.Map // map[any]*bellCache, keyed by *kernel.Kernel (or *design.Runtime when Kernel is nil)
+
+func bellCacheFor(rt *design.Runtime) *bellCache {
+	var key any = rt
+	if rt != nil && rt.Kernel != nil {
+		key = rt.Kernel
+	}
+	if v, ok := bellCaches.Load(key); ok {
+		return v.(*bellCache)
+	}
+	v, _ := bellCaches.LoadOrStore(key, &bellCache{})
+	return v.(*bellCache)
+}
+
 func newBell(ctx context.Context, area notifications.API) *bell {
 	b := &bell{area: area, rc: router.From(ctx), open: rx.New(false)}
 	if area != nil {
-		b.data, b.seen = design.Read(ctx, looking(area)), design.NewCommand(ctx)
+		b.data, b.seen = design.Read(ctx, looking(design.Use(ctx), area)), design.NewCommand(ctx)
 	}
 	return b
 }
 
-// looking reads the bell. Before the first time it looks for new alerts.
-func looking(area notifications.API) func(context.Context) (notifications.Bell, error) {
-	var once sync.Mutex
-	checked := false
+// looking reads the bell, checking for new alerts once per runtime and reusing the result across page changes
+// while no commit has landed and the clock has not moved past a minute.
+func looking(rt *design.Runtime, area notifications.API) func(context.Context) (notifications.Bell, error) {
+	cache := bellCacheFor(rt)
 	return func(ctx context.Context) (notifications.Bell, error) {
-		once.Lock()
-		defer once.Unlock()
-		if !checked {
+		if err := ctx.Err(); err != nil {
+			return notifications.Bell{}, err
+		}
+		cache.mu.Lock()
+		defer cache.mu.Unlock()
+		if err := ctx.Err(); err != nil {
+			return notifications.Bell{}, err
+		}
+		now := bellNow(rt)
+		ver := rt.Commits.Peek()
+		if cache.checked && cache.has && cache.version == ver && sameBellWindow(cache.at, now) {
+			return cache.value, nil
+		}
+		if !cache.checked {
 			if _, err := area.Check(ctx); err != nil {
 				return notifications.Bell{}, err
 			}
-			checked = true
+			cache.checked = true
+			ver = rt.Commits.Peek()
+			now = bellNow(rt)
 		}
-		return area.Bell(ctx)
+		got, err := area.Bell(ctx)
+		if err != nil {
+			return notifications.Bell{}, err
+		}
+		cache.has, cache.version, cache.at, cache.value = true, ver, now, got
+		return got, nil
 	}
+}
+
+func bellNow(rt *design.Runtime) time.Time {
+	if rt != nil && rt.Kernel != nil {
+		return rt.Kernel.Now()
+	}
+	return time.Time{}
+}
+
+func sameBellWindow(was, now time.Time) bool {
+	if was.Equal(now) {
+		return true
+	}
+	return !now.Before(was) && now.Sub(was) < time.Minute
 }
 
 // button is a plain link to the page when there is no list to show.
