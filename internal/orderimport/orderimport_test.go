@@ -4,6 +4,7 @@ package orderimport
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -50,6 +51,9 @@ func TestTheTotalOfAnOrderWithSeveralRows(t *testing.T) {
 		"a total without prices, twice":  {"1,2026-07-01,Cable,1,,19.43\n1,2026-07-01,Case,1,,19.43\n", 1943},
 		"a decimal comma":                {"1,2026-07-01,Cable,1,\"45,99\",\"45,99\"\n", 4599},
 		"a price that is not written":    {"1,2026-07-01,Cable,1,Not Available,45.99\n", 4599},
+		"a voucher in a row of its own":  {"1,2026-07-01,Lamp,1,20.00,20.00\n1,2026-07-01,Voucher,1,-5.00,-5.00\n", 1500},
+		"a voucher without a price":      {"1,2026-07-01,Lamp,1,,20.00\n1,2026-07-01,Voucher,1,,-5.00\n", 1500},
+		"a minus for what was paid":      {"1,2026-07-01,Lamp,1,-20.00,-20.00\n1,2026-07-01,Voucher,1,5.00,5.00\n", 1500},
 		"a discount for the whole order": {"1,2026-07-01,Cable,1,10.00,15.00\n1,2026-07-01,Case,1,10.00,15.00\n", 1500},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -59,6 +63,9 @@ func TestTheTotalOfAnOrderWithSeveralRows(t *testing.T) {
 			}
 			if orders[0].TotalMinor != tt.want {
 				t.Errorf("the order cost %d, want %d", orders[0].TotalMinor, tt.want)
+			}
+			if sum := orders[0].ItemsSubtotalMinor(); strings.Contains(tt.rows, "Voucher,1,-5") && sum != tt.want {
+				t.Errorf("the items cost %d, want %d", sum, tt.want)
 			}
 		})
 	}

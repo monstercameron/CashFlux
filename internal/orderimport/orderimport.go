@@ -29,7 +29,7 @@ import (
 )
 
 // Item is one line of an order: a product name and its per-unit price and
-// quantity. Prices are integer minor units (positive magnitude).
+// quantity. Prices are integer minor units. Below zero it is a voucher or a discount.
 type Item struct {
 	Name      string
 	UnitMinor int64
@@ -252,12 +252,16 @@ func group(c columns, rows [][]string, defaultCurrency string) ([]Order, []Unrea
 		if err != nil {
 			return nil, nil, err
 		}
-		o.TotalMinor = total
+		sign := int64(1)
+		if total < 0 { // This export writes what was paid with a minus.
+			sign = -1
+		}
+		o.TotalMinor = sign * total
 		for _, l := range lines[o.ID] {
 			if bad[o.ID] { // Without one of its rows the total would be wrong.
 				unread = append(unread, Unread{Line: l.number, Raw: l.raw, Why: BadAmount})
 			} else if l.name != "" {
-				o.Items = append(o.Items, Item{Name: l.name, UnitMinor: l.unit, Qty: l.quantity})
+				o.Items = append(o.Items, Item{Name: l.name, UnitMinor: sign * l.unit, Qty: l.quantity})
 			}
 		}
 		if !bad[o.ID] {
@@ -277,17 +281,17 @@ func (c columns) read(row []string, code string) (line, bool) {
 	if err != nil {
 		return l, false
 	}
-	l.unit, l.price = absMinor(unit), absMinor(price)
+	l.unit, l.price = unit, price
 	if c.total < 0 {
 		l.owed = l.price
 		return l, priced // Without a price nobody knows what this row cost.
 	}
 	owed, ok := readAmount(cell(row, c.total), code)
-	l.owed = absMinor(owed)
+	l.owed = owed
 	return l, ok
 }
 
-// orderTotal returns what an order cost. Rows with different totals each have their own part of it.
+// orderTotal returns what an order cost, with the sign that the export gives it. Rows with different totals each have their own part of it.
 // When all say the same, it is either the total of the order, repeated, or the same part each time:
 // whichever is closer to what the items cost.
 func orderTotal(lines []line) (int64, error) {
