@@ -42,11 +42,12 @@ var pageCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.no":            "No",
 	"web.transactions.unnamed":       "No name",
 
-	"web.transactions.alert.limit":      "“{view}” is at {spent}, over the {limit} you set for it.",
-	"web.transactions.alert.limit.do":   "Show them",
-	"web.transactions.alert.waiting.do": "Review",
-	"web.transactions.alert.twice.do":   "Compare",
-	"web.transactions.alert.rate.do":    "Add rate",
+	"web.transactions.alert.limit":        "“{view}” is at {spent}, over the {limit} you set for it.",
+	"web.transactions.alert.limit.do":     "Show them",
+	"web.transactions.alert.limit.remove": "Remove the limit",
+	"web.transactions.alert.waiting.do":   "Review",
+	"web.transactions.alert.twice.do":     "Compare",
+	"web.transactions.alert.rate.do":      "Add rate",
 }, Plurals: map[string]i18n.PluralForms{
 	"web.transactions.strip.count": {One: "{count} transaction", Other: "{count} transactions"},
 	"web.transactions.more":        {One: "Show {count} more", Other: "Show {count} more"},

@@ -30,7 +30,7 @@ func (p *ledger) opening(ctx context.Context, s sheet) *design.Opening {
 		out.Links = []widgets.Action{{ID: "about", Label: kit.Msg("web.transactions.about." + string(s.About.Kind)), Href: page + "?open=" + url.QueryEscape(s.About.ID)}}
 	}
 	for _, concern := range s.Concerns {
-		out.Attention = append(out.Attention, p.attention(concern))
+		out.Attention = append(out.Attention, p.attention(ctx, concern, s.CanEdit))
 	}
 	return out
 }
@@ -139,7 +139,7 @@ func monthName(month, today time.Time) string {
 	return design.Month(month)
 }
 
-func (p *ledger) attention(concern transactions.Concern) design.Attention {
+func (p *ledger) attention(ctx context.Context, concern transactions.Concern, canEdit bool) design.Attention {
 	key := "web.transactions.alert." + string(concern.Kind)
 	out := design.Attention{ID: string(concern.Kind), Tone: design.Watch, Action: widgets.Action{ID: string(concern.Kind), Label: kit.Msg(key + ".do")}}
 	out.Text = design.SayCount(key, concern.Count, design.Word("currencies", strings.Join(concern.Missing, ", ")))
@@ -151,7 +151,14 @@ func (p *ledger) attention(concern transactions.Concern) design.Attention {
 			parts = append(parts, design.Word("limit", design.AmountText(*limit)))
 		}
 		out.Text = design.Say(key, parts...)
-		out.Action.OnClick = func() { p.show(words(concern.View.View)) }
+		if !canEdit {
+			out.Action.OnClick = func() { p.show(words(concern.View.View)) }
+			break
+		}
+		out.Action.Label = kit.Msg("web.transactions.alert.limit.remove")
+		out.Action.OnClick = func() {
+			p.run(ctx, "web.transactions.did.limit", func(ctx context.Context) (kernel.Receipt, error) { return p.area.RemoveLimit(ctx, concern.View.ID) })
+		}
 	case transactions.ConcernWaiting:
 		// Only what to do first. The review behind the button has the rest, by its reasons.
 		if len(concern.Tiers) > 0 {

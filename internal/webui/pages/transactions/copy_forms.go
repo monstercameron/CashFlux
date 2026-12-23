@@ -20,6 +20,7 @@ var doneCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.did.unsplit":      "No longer split",
 	"web.transactions.did.off":          "Taken off",
 	"web.transactions.did.receipt":      "Receipt added",
+	"web.transactions.did.limit":        "Limit removed",
 	"web.transactions.did.template":     "Template saved",
 	"web.transactions.did.templateGone": "Template deleted",
 }, Plurals: map[string]i18n.PluralForms{
