@@ -230,3 +230,21 @@ func TestButtonsShareTheLineOfAShortRow(t *testing.T) {
 		}
 	}
 }
+
+// A row that is near the window reads its picture.
+func TestARowReadsItsPicture(t *testing.T) {
+	asked := make(chan string, 1)
+	row := design.Row{ID: "a", Title: "Receipt", Picture: &design.RowPicture{ID: "file", Icon: design.IconPicture, Load: func(_ context.Context, id string) (design.PickedFile, error) {
+		asked <- id
+		return design.PickedFile{}, nil
+	}}}
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Files"), Rows: rx.Const([]design.Row{row})})
+	})
+	if id := <-asked; id != "file" {
+		t.Errorf("the row asked for %q", id)
+	}
+	if len(s.QueryAll("[data-picture] svg")) != 1 {
+		t.Error("nothing stands in for what is not a picture")
+	}
+}

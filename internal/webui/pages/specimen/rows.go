@@ -27,6 +27,7 @@ func rowParts() []part {
 		{"rows-pointed", "Rows: two lists that point at each other", pointedView},
 		{"rows-bars", "Rows: shares of the whole, and the last months", barsView},
 		{"rows-nested", "Rows below rows, switches and a card", nestedView},
+		{"rows-pictures", "Rows with a picture, read when they come near", rowPicturesView},
 	}, groupParts(), boardParts(), selectionParts())
 }
 

@@ -28,6 +28,9 @@ type Row struct {
 	Href  string
 	// Tick is a checkbox at the left, for things that get done.
 	Tick *Tick
+	// Picture stands before the title. For titles that line up give one to every row of the list, those
+	// without a file only its Icon. A tick, an arrow or the box for selecting takes its place.
+	Picture *RowPicture
 	// Rows are records below this one, such as its subcategories. Folded hides them, when
 	// RowsOpts.OnFold lets people fold; FoldLabel says what the arrow before the title does.
 	Rows      []Row

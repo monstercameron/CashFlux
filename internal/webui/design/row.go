@@ -32,7 +32,11 @@ func drawRow(ctx context.Context, o RowsOpts, item rx.Read[Row], tree rx.Getter[
 	var parts []h.Item
 	left := func(ctx context.Context) h.Node {
 		if row.Tick == nil {
-			return h.If(tree, func(ctx context.Context) h.Node { return rowArrow(ctx, o, item) })
+			other := func(context.Context) h.Node { return h.Fragment() }
+			if row.Picture != nil {
+				other = func(context.Context) h.Node { return rowPicture(item) }
+			}
+			return h.IfElse(tree, func(ctx context.Context) h.Node { return rowArrow(ctx, o, item) }, other)
 		}
 		return h.Div(tickStyle.Sheet(), tick(ctx, item))
 	}
@@ -252,7 +256,7 @@ func nameText(ctx context.Context, item rx.Read[Row], key string) kit.Text {
 // shapeOf says which parts a row has. A row is drawn again when it changes.
 func shapeOf(r Row) string {
 	missing := r.Total != nil && len(r.Total.Missing) > 0
-	shape := fmt.Sprint(r.Brief, r.Href != "", r.Tick != nil, r.Detail != "", len(r.Facts), missing, r.Note != "", r.Total != nil, r.Reading != "", r.Meter != nil, len(r.Shares) > 0, r.hasCourse(), r.Switch != nil, len(r.Rows) > 0)
+	shape := fmt.Sprint(r.Brief, r.Href != "", r.Tick != nil, r.Picture != nil, r.Detail != "", len(r.Facts), missing, r.Note != "", r.Total != nil, r.Reading != "", r.Meter != nil, len(r.Shares) > 0, r.hasCourse(), r.Switch != nil, len(r.Rows) > 0)
 	for _, a := range r.Actions {
 		shape += " " + actionShape(a)
 	}

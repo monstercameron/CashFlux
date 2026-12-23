@@ -34,6 +34,12 @@ const (
 	IconWarning Icon = "M12 4 2.5 20h19zM12 10v4.5M12 17.2v.1"
 	// IconClose ends something that is under way.
 	IconClose Icon = "m6 6 12 12M18 6 6 18"
+	// IconFile stands for a file that has no picture.
+	IconFile Icon = "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"
+	// IconPicture stands for a picture that is not shown yet.
+	IconPicture Icon = "M4 5h16v14H4zM4 16l4.5-4.5 4 4L15 13l5 4.5M16 9.5v.1"
+	// IconTable stands for a file of rows and columns, such as a spreadsheet.
+	IconTable Icon = "M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14"
 	// IconDots opens the menu of one record.
 	IconDots Icon = "M6 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0M13 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0M20 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0"
 )
