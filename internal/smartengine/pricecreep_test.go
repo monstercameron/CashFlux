@@ -121,3 +121,67 @@ func TestBL16InsightKeyEncodesLevel(t *testing.T) {
 		t.Fatalf("delta amount = %v, want 500", ins[0].Amount)
 	}
 }
+
+// #743: a gym that charged $30 twice and then $33 twice (10% more), with $99 entered for next
+// month, must not read "200% more than before".
+func TestPriceChangesLeaveOutFutureEntries(t *testing.T) {
+	in := baseInput() // Now = 2026-06-15
+	in.Transactions = []domain.Transaction{
+		charge("g1", time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), -30_00),
+		charge("g2", time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), -30_00),
+		charge("g3", time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC), -33_00),
+		charge("g4", time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC), -33_00),
+		charge("g5", time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC), -99_00), // entered for next month
+	}
+	if got := su6CostCreep(in); len(got) != 1 || got[0].Title != "Gym costs 10% more than before" || got[0].Amount.Amount != 3_00 {
+		t.Errorf("su6CostCreep = %+v, want 10%% (+$3.00)", got)
+	}
+	if got := bl7BillIncrease(in); len(got) != 1 || got[0].Title != "Gym went up 10%" || got[0].Amount.Amount != 3_00 {
+		t.Errorf("bl7BillIncrease = %+v, want 10%% (+$3.00)", got)
+	}
+	// If only a future entry is higher, increasedNames must not claim the price rose.
+	flat := baseInput()
+	flat.Transactions = []domain.Transaction{
+		charge("f1", time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), -30_00),
+		charge("f2", time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), -30_00),
+		charge("f3", time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC), -30_00),
+		charge("f4", time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC), -99_00),
+	}
+	if inc := increasedNames(flat); inc["gym"] {
+		t.Errorf("increasedNames flagged future-only price rise: %+v", inc)
+	}
+}
+
+// #743: a category payee only counts as the bill's provider when it actually charged the old price
+// before today and was not paying another recurring item.
+func TestOldPricePayeesIgnoresFutureAndOtherItemLinks(t *testing.T) {
+	in := baseInput() // Now = 2026-06-15
+	item := gymRecurring()
+	item.Label, item.CategoryID = "Netflix", "fun"
+	in.Recurring = []domain.Recurring{item}
+	at := func(id, payee string, month time.Month, minor int64) domain.Transaction {
+		c := charge(id, time.Date(2026, month, 15, 0, 0, 0, 0, time.UTC), minor)
+		c.Payee, c.CategoryID = payee, "fun"
+		return c
+	}
+	futureOld := []domain.Transaction{
+		at("a", "Cinema", 4, -40_00),
+		at("b", "Cinema", 5, -40_00),
+		at("c", "Cinema", 7, -30_00), // future-dated entry at the old price
+	}
+	otherLinked := []domain.Transaction{
+		at("d", "Cinema", 3, -30_00),
+		at("e", "Cinema", 4, -40_00),
+		at("f", "Cinema", 5, -40_00),
+	}
+	otherLinked[0].BillAccountID = bills.RecurringBill("another")
+	for name, rows := range map[string][]domain.Transaction{
+		"future entry at old price":        futureOld,
+		"old price linked to another item": otherLinked,
+	} {
+		in.Transactions = rows
+		if got := DetectCreep(in); len(got) != 0 {
+			t.Errorf("%s: got creep %+v, want none", name, got)
+		}
+	}
+}

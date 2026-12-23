@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/payeebase"
 	"github.com/monstercameron/CashFlux/internal/smart"
@@ -210,6 +211,22 @@ func matchedInWindow(in Input, r domain.Recurring, known map[string]bool, from, 
 	return best, bestDist >= 0
 }
 
+// postedTransactions returns the transactions dated on or before today. Entries dated for a later
+// day have not been charged yet and say nothing about a bill's price (#743).
+func postedTransactions(in Input) []domain.Transaction {
+	if in.Now.IsZero() {
+		return in.Transactions
+	}
+	today := dateutil.CalendarDayUTC(in.Now)
+	out := make([]domain.Transaction, 0, len(in.Transactions))
+	for _, t := range in.Transactions {
+		if !dateutil.CalendarDayUTC(t.Date).After(today) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
 // oldPricePayees returns who in the recurring's category has charged its expected amount before. Such a
 // payee may be the one that bills it under another name, like "Internet" for what the bank calls by the
 // name of the provider.
@@ -218,8 +235,11 @@ func oldPricePayees(in Input, r domain.Recurring, expected, threshold int64) map
 	if r.CategoryID == "" {
 		return out
 	}
-	for _, t := range in.Transactions {
+	for _, t := range postedTransactions(in) {
 		if t.IsTransfer() || !t.Amount.IsNegative() || t.CategoryID != r.CategoryID {
+			continue
+		}
+		if linked, isLinked := linkedItem(t); isLinked && linked != r.ID {
 			continue
 		}
 		if base, ok := in.inBase(abs64(t.Amount.Amount), t.Amount.Currency); ok && base <= threshold && expected-base <= threshold-expected {

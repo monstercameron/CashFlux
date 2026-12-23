@@ -32,13 +32,14 @@ func realSubs(in Input) ([]subscriptions.Subscription, error) {
 // detectRealSubs runs the detection + liability filter itself. Only realSubs and
 // the priming in withDetectedSubs call it.
 func detectRealSubs(in Input) ([]subscriptions.Subscription, error) {
-	subs, err := subscriptions.Detect(in.Transactions, in.Rates, recurringMinCount)
+	txns := postedTransactions(in)
+	subs, err := subscriptions.Detect(txns, in.Rates, recurringMinCount)
 	if err != nil {
 		return nil, err
 	}
 	out := subs[:0:0]
 	for _, s := range subs {
-		if subscriptions.IsLiabilityPayment(s, in.Transactions, in.Accounts) {
+		if subscriptions.IsLiabilityPayment(s, txns, in.Accounts) {
 			continue
 		}
 		out = append(out, s)
@@ -291,7 +292,7 @@ func su9RenewalReminders(in Input) []smart.Insight {
 // SMART-SU6 — Per-subscription cost-creep history. Surfaces how much a
 // subscription's price has crept up over time, making silent walk-ups visible.
 func su6CostCreep(in Input) []smart.Insight {
-	changes, err := subscriptions.DetectPriceChanges(in.Transactions, in.Rates, recurringMinCount)
+	changes, err := subscriptions.DetectPriceChanges(postedTransactions(in), in.Rates, recurringMinCount)
 	if err != nil {
 		return nil
 	}
@@ -566,7 +567,7 @@ func su14CancellationTally(in Input) []smart.Insight {
 // a recent price increase, for the cancel-candidate signal.
 func increasedNames(in Input) map[string]bool {
 	out := map[string]bool{}
-	changes, err := subscriptions.DetectPriceChanges(in.Transactions, in.Rates, recurringMinCount)
+	changes, err := subscriptions.DetectPriceChanges(postedTransactions(in), in.Rates, recurringMinCount)
 	if err != nil {
 		return out
 	}

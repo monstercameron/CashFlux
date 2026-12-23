@@ -613,7 +613,7 @@ func bl3MissedBill(in Input) []smart.Insight {
 // SMART-BL7 — Bill increase detection. Reuses the recurring price-change detector
 // to flag bills whose amount has gone up.
 func bl7BillIncrease(in Input) []smart.Insight {
-	changes, err := subscriptions.DetectPriceChanges(in.Transactions, in.Rates, priceMinCount)
+	changes, err := subscriptions.DetectPriceChanges(postedTransactions(in), in.Rates, priceMinCount)
 	if err != nil {
 		return nil
 	}

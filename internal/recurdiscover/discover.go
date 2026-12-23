@@ -20,6 +20,16 @@ func Discover(txns []Txn, existing []Commitment, pins Pins, opts Options) Result
 	now := opts.Now
 	if now.IsZero() {
 		now = latestDate(txns)
+	} else {
+		// Payments entered for a later day have not been charged yet (#743).
+		today := dayOf(now)
+		posted := make([]Txn, 0, len(txns))
+		for _, t := range txns {
+			if !dayOf(t.Date).After(today) {
+				posted = append(posted, t)
+			}
+		}
+		txns = posted
 	}
 
 	clusters := Cluster(txns, pins)
