@@ -8,6 +8,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -140,5 +141,75 @@ func TestTheSearchLeavesOutWhatCannotBeDone(t *testing.T) {
 	typed(t, s, "add")
 	if got := listed(s); len(got) != 1 {
 		t.Errorf("somebody who may only look is offered %q", got)
+	}
+}
+
+type countingSearch struct {
+	search.API
+	calls atomic.Int64
+}
+
+func (c *countingSearch) Names(ctx context.Context) ([]search.Named, error) {
+	c.calls.Add(1)
+	return c.API.Names(ctx)
+}
+
+func TestTheSearchDoesNotReadBeforeOpening(t *testing.T) {
+	app := webuitest.New(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Members, ana)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts, domain.Account{ID: "cafe", Name: "Café till", Currency: "USD"})
+	counted := &countingSearch{API: search.New(app.Kernel)}
+	area := settings.NewWithHost(app.Kernel, device{})
+	layout := shell.Frame(shell.Areas{Household: household.New(app.Kernel, new(household.Memory), app.Tell), Pages: pages.New(app.Kernel), Settings: area, Search: counted})
+	var at atomic.Pointer[router.Context]
+	s := app.Open(t, "/{page...}", "/", func(ctx context.Context, rc *router.Context) h.Node {
+		at.Store(rc)
+		return h.Key(rc.Path, func(ctx context.Context, path string) h.Node {
+			return layout(ctx, rc, h.Main(h.H1(h.T("Page "+path))))
+		})
+	}, shell.Copy)
+	s.WaitFor("initial page", has(s, "Page /"))
+	at.Load().Navigate("/accounts")
+	s.WaitFor("accounts page", has(s, "Page /accounts"))
+	if _, err := area.SetPageHidden(t.Context(), "about", true); err != nil {
+		t.Fatal(err)
+	}
+	s.Flush()
+	if got := counted.calls.Load(); got != 0 {
+		t.Fatalf("search read Names %d times before opening, want 0", got)
+	}
+
+	ctrlK(s)
+	typed(t, s, "cafe")
+	if got := counted.calls.Load(); got != 1 {
+		t.Fatalf("search read Names %d times on first open, want 1", got)
+	}
+	if got := listed(s); len(got) < 1 || got[0] != "Café tillAccount" {
+		t.Fatalf("found %q, want Café till first", got)
+	}
+	// Closing and reopening without a commit reuses the cached names.
+	ctrlK(s)
+	s.WaitFor("closed", func() bool { return len(listed(s)) == 0 })
+	ctrlK(s)
+	typed(t, s, "cafe")
+	if got := counted.calls.Load(); got != 1 {
+		t.Errorf("reopening without commit read Names %d times, want 1", got)
+	}
+	ctrlK(s)
+	s.WaitFor("closed again", func() bool { return len(listed(s)) == 0 })
+
+	// A commit invalidates the cache so the next open sees the new record.
+	if _, err := app.Do(t.Context(), kernel.Command{Name: "test.addAccount", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.Put(tx, kernel.Accounts, domain.Account{ID: "vault", Name: "Rainy vault", Currency: "USD"})
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	ctrlK(s)
+	typed(t, s, "rainy")
+	if got := counted.calls.Load(); got != 2 {
+		t.Errorf("reopening after commit read Names %d times, want 2", got)
+	}
+	if got := listed(s); len(got) < 1 || got[0] != "Rainy vaultAccount" {
+		t.Errorf("new account not found: %q", got)
 	}
 }

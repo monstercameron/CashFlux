@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -22,13 +23,34 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
+type findCache struct {
+	mu      sync.Mutex
+	has     bool
+	version uint64
+	names   []search.Named
+}
+
+var findCaches sync.Map // map[any]*findCache, keyed by *kernel.Kernel (or *design.Runtime)
+
+func findCacheFor(rt *design.Runtime) *findCache {
+	var key any = rt
+	if rt != nil && rt.Kernel != nil {
+		key = rt.Kernel
+	}
+	if v, ok := findCaches.Load(key); ok {
+		return v.(*findCache)
+	}
+	v, _ := findCaches.LoadOrStore(key, &findCache{})
+	return v.(*findCache)
+}
+
 // finder is the search over everything: pages, what one can add, settings and the records by name. A key
 // and a button in the top bar open it.
 type finder struct {
-	rc    *router.Context
-	names *design.Data[[]search.Named] // nil without the area
-	own   *design.Data[pages.List]
-	look  *design.Data[chosen]
+	rc   *router.Context
+	area search.API // nil without the area
+	own  *design.Data[pages.List]
+	look *design.Data[chosen]
 
 	round *rx.Signal[int]  // how often it was opened
 	open  *rx.Signal[bool] // of the list of this round
@@ -36,11 +58,7 @@ type finder struct {
 }
 
 func newFinder(ctx context.Context, area search.API, own *design.Data[pages.List], look *design.Data[chosen]) *finder {
-	f := &finder{rc: router.From(ctx), own: own, look: look, round: rx.New(0), open: rx.New(false)}
-	if area != nil {
-		f.names = design.Read(ctx, area.Names)
-	}
-	return f
+	return &finder{rc: router.From(ctx), area: area, own: own, look: look, round: rx.New(0), open: rx.New(false)}
 }
 
 // toggle closes the search with the key that opened it.
@@ -65,27 +83,26 @@ func (f *finder) button(ctx context.Context, room rx.Getter[bool]) h.Node {
 	})
 }
 
-// window is the list. It is made anew each time it opens, because it keeps the entries it began with.
+// window is the list. It is mounted only once opened, and made anew each time because it keeps the entries it began with.
 func (f *finder) window(ctx context.Context) h.Node {
-	return h.Key(f.round.Get, func(ctx context.Context, round int) h.Node {
-		if round == 0 {
-			return h.Fragment()
-		}
-		f.open, f.query = rx.New(true), ""
-		entries, elsewhere := f.entries(ctx), strings.ToLower(i18n.T(ctx, "web.find.elsewhere"))
-		return widgets.CommandPalette(ctx, widgets.CommandOpts{
-			Common: kit.Common{ID: "find-window", AriaLabel: kit.Msg("web.find")}, Open: f.open, ListHeight: widgets.PopupHeightTall,
-			Placeholder: kit.Msg("web.find.hint"), Empty: kit.Msg("web.find.none"), Commands: entries,
-			Match: func(entry widgets.Command, _, query string) bool {
-				// Whoever picks an entry leaves its label in the field.
-				if query != elsewhere {
-					f.query = query
-				}
-				if query == "" {
-					return strings.HasPrefix(entry.ID, atOnce)
-				}
-				return entry.ID == elsewhereID || search.Match(entry.Label.Resolve(ctx), entry.Group.Resolve(ctx)+" "+entry.Keywords, query)
-			},
+	return h.If(func(t *rx.Track) bool { return f.round.Get(t) > 0 }, func(context.Context) h.Node {
+		return h.Key(f.round.Get, func(ctx context.Context, _ int) h.Node {
+			f.open, f.query = rx.New(true), ""
+			entries, elsewhere := f.entries(ctx), strings.ToLower(i18n.T(ctx, "web.find.elsewhere"))
+			return widgets.CommandPalette(ctx, widgets.CommandOpts{
+				Common: kit.Common{ID: "find-window", AriaLabel: kit.Msg("web.find")}, Open: f.open, ListHeight: widgets.PopupHeightTall,
+				Placeholder: kit.Msg("web.find.hint"), Empty: kit.Msg("web.find.none"), Commands: entries,
+				Match: func(entry widgets.Command, _, query string) bool {
+					// Whoever picks an entry leaves its label in the field.
+					if query != elsewhere {
+						f.query = query
+					}
+					if query == "" {
+						return strings.HasPrefix(entry.ID, atOnce)
+					}
+					return entry.ID == elsewhereID || search.Match(entry.Label.Resolve(ctx), entry.Group.Resolve(ctx)+" "+entry.Keywords, query)
+				},
+			})
 		})
 	})
 }
@@ -147,11 +164,31 @@ func (f *finder) places(ctx context.Context, look chosen) []widgets.Command {
 	return out
 }
 
-func (f *finder) records(ctx context.Context, look chosen) []widgets.Command {
-	if f.names == nil {
+func (f *finder) loadNames(ctx context.Context) []search.Named {
+	if f.area == nil {
 		return nil
 	}
-	names, _ := f.names.Get(rx.Untracked())
+	rt := design.Use(ctx)
+	cache := findCacheFor(rt)
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	ver := rt.Commits.Peek()
+	if cache.has && cache.version == ver {
+		return cache.names
+	}
+	names, err := f.area.Names(ctx)
+	if err != nil {
+		return nil
+	}
+	cache.has, cache.version, cache.names = true, ver, names
+	return names
+}
+
+func (f *finder) records(ctx context.Context, look chosen) []widgets.Command {
+	names := f.loadNames(ctx)
+	if len(names) == 0 {
+		return nil
+	}
 	out := make([]widgets.Command, 0, len(names))
 	for _, n := range names {
 		page, ok := pagesOf[n.Kind]
