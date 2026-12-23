@@ -121,3 +121,23 @@ func TestATitleHasItsOwnLineInASlimList(t *testing.T) {
 		}
 	}
 }
+
+// In a wide list with its facts abreast every part of a row is on its first line. Before that the
+// facts share the second line with the buttons, and no column is kept free for these.
+func TestARowWithItsFactsAbreast(t *testing.T) {
+	row := design.Row{ID: "shop", Title: "Corner shop", Facts: []design.Fact{{}, {Text: "Checking"}}, Reading: "$8", Actions: []widgets.Action{action("file", "Choose category", nil)}}
+	rules := rulesOf(t, func(ctx context.Context) h.Node {
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Payments"), Abreast: true, Rows: rx.Const([]design.Row{row})})
+	})
+	const wide, abreast = "@container (min-width: 40rem)", "@container (min-width: 58rem)"
+	for name, want := range map[string][3]string{
+		"the list":               {`<div[^>]*data-abreast="true"[^>]*><ul`, abreast, "repeat(5,auto)"},
+		"the buttons":            {`<div[^>]*role="group"[^>]*>`, abreast, "grid-column:var(--place);justify-self:start;grid-row:1"},
+		"a fact":                 {`<span[^>]*data-none="false"[^>]*>`, abreast, "grid-column:var(--place);grid-row:1"},
+		"the line under a title": {`<div[^>]*data-abreast="true"[^>]*><div`, wide, "display:flex;grid-column:2/6"},
+	} {
+		if got := rules(want[0], want[1]); !strings.Contains(got, want[2]) {
+			t.Errorf("%s has %q, want %q", name, got, want[2])
+		}
+	}
+}

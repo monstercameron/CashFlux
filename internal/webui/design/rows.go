@@ -119,7 +119,10 @@ type RowsOpts struct {
 	// Abreast is for a long list to look things up in, such as payments. In a wide list the facts of a
 	// row stand beside its title, each in a column of its own, and the amounts at the edge, so that a
 	// record takes one line and people compare down the columns. All rows have the same facts in the
-	// same order then. One without Text keeps its column empty. A narrow list leaves it out.
+	// same order then, five at most. The columns are as wide as their words, and the titles get the
+	// rest. One without Text keeps its column: the buttons of the row stand in the first of these, and
+	// where all are empty and there are no buttons, the title runs across them. A narrow list leaves
+	// them out.
 	Abreast bool
 	// Plain leaves out the panel around the list, for one inside a tile or a drawer.
 	Plain bool

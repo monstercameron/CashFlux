@@ -3,6 +3,7 @@
 package design
 
 import (
+	"fmt"
 	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
@@ -28,8 +29,6 @@ const (
 	// words and a figure stays whole.
 	slimList   = "(max-width: 17rem)"
 	rowColumns = "grid-template-columns: auto minmax(0, 1fr) auto fit-content(60%) auto auto"
-	// abreastList has room for the facts of a row beside its title: RowsOpts.Abreast.
-	abreastList = "(min-width: 52rem)"
 	// onFirstLine centres something taller than a line of text on the row's first line. It reaches
 	// into the space around it instead of pushing the rows apart.
 	onFirstLine      = "align-self: start; margin-block: calc((1lh - var(--fw-control-icon-sm)) / 2)"
@@ -41,8 +40,21 @@ const (
 	besideFigure = "grid-row: 1; align-self: start; align-items: center; flex-wrap: nowrap; height: 1lh; margin-block: 0"
 	// wideActions is the place of the buttons in a wide list. Where a list has menus, the column of
 	// the menus stands between the buttons and the edge, and no button may reach into it.
-	wideActions = "grid-column: var(--buttons-column, 5); display: flex; margin-inline-start: var(--fw-space-md); " + onFirstLine + "; " + inTheMiddle
+	wideActions = "grid-column: 5; display: flex; margin-inline-start: var(--fw-space-md); " + onFirstLine + "; " + inTheMiddle
 )
+
+// A list with its facts abreast has a column for each of them. These take what their words need, and
+// the titles get the rest. What does not stand in the place of an empty fact, such as the buttons of a
+// row that has them all, has a column behind them.
+const (
+	// abreastList has room for the facts of a row beside its title: RowsOpts.Abreast.
+	abreastList = "(min-width: 58rem)"
+	firstFact   = 3
+	maxFacts    = 5
+	afterFacts  = firstFact + maxFacts
+)
+
+var abreastColumns = fmt.Sprintf("grid-template-columns: auto minmax(min(12rem, 40cqi), 1fr) repeat(%d, auto) auto fit-content(60%%) auto; --figure-column: %d; --menu-column: %d", maxFacts, afterFacts+1, afterFacts+2)
 
 // wordsAtEdge lets the words of a button without a visible edge end where the figures end. A button
 // with an edge ends there itself.
@@ -70,7 +82,7 @@ var (
 	gridStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Container(wideList, css.Decls("display: grid; "+rowColumns)),
 			css.AttrSel(`[data-abreast="true"]`,
-				css.Container(abreastList, css.Decls("--buttons-column: 4; --figure-column: 5; --words-edge: 0px; --row-pad: var(--fw-space-xs); --head-pad: var(--fw-space-sm)")),
+				css.Container(abreastList, css.Decls(abreastColumns+"; --words-edge: 0px; --row-pad: var(--fw-space-xs); --head-pad: var(--fw-space-sm)")),
 				css.Media(ds.Coarse, css.Decls("--row-pad: var(--fw-space-sm)"))))
 	}}
 	rowsStyle = ds.Lazy{Build: func() css.Sheet {
@@ -109,19 +121,24 @@ var (
 	rowTitleStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("grid-column: 2; grid-row: 1; min-width: 0; overflow-wrap: anywhere"),
 			// Only a word that is longer than the line is divided.
-			css.Container(slimList, css.Decls("grid-column: 2 / -1")))
+			css.Container(slimList, css.Decls("grid-column: 2 / -1")),
+			css.Container(abreastList, css.Decls("grid-column: 2 / var(--title-end, 3)")))
 	}}
 	rowDetailsStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("grid-column: 2 / -1; grid-row: calc(2 + var(--moved, 0)); flex: 1 1 auto; display: grid; justify-items: start; gap: var(--fw-space-2xs); min-width: 0; overflow-wrap: anywhere"),
 			// The course of the row stands beside them, below the amount.
 			css.AttrSel(`[data-beside="true"]`, css.Decls("grid-column: 2 / 4"), css.Container(slimList, css.Decls("grid-column: 2 / -1"))),
-			css.Container(wideList, css.Decls("grid-column: 2; grid-row: 2"), css.AttrSel(`[data-beside="true"]`, css.Decls("grid-column: 2"))))
+			css.Container(wideList, css.Decls("grid-column: 2; grid-row: 2"), css.AttrSel(`[data-beside="true"]`, css.Decls("grid-column: 2"))),
+			// They run on below the facts.
+			css.Container(abreastList, css.Decls("grid-column: 2 / var(--figure-column, 3)")))
 	}}
 	// In a narrow list the details of a short row share their line with its buttons, which go below them
 	// when the words do not fit beside each other.
 	shortLineStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("grid-column: 2 / -1; grid-row: calc(2 + var(--moved, 0)); display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: var(--fw-space-2xs) var(--fw-space-sm); min-width: 0"),
-			css.Container(wideList, css.Decls("display: contents")))
+			css.Container(wideList, css.Decls("display: contents")),
+			// Facts that will stand abreast take this line until then, up to the menu.
+			css.AttrSel(`[data-abreast="true"]`, css.Container(wideList, css.Decls("display: flex; grid-column: 2 / 6; grid-row: 2")), css.Container(abreastList, css.Decls("display: contents"))))
 	}}
 	// Under a finger the whole row opens the record. The other controls lie above that.
 	titleLink = ds.Lazy{Build: func() css.Sheet {
@@ -143,20 +160,21 @@ var (
 			css.Container(wideList, css.Decls("grid-column: 4; grid-row: 1; margin-inline-start: var(--fw-space-lg); font-variant-numeric: tabular-nums")))
 	}}
 	// abreastLines keeps the facts above the other details, until the list has room for them beside the
-	// title. Then each has its own place in the row.
+	// title. Then each has its own place in the row. Until then they run on below the figure.
 	abreastLines = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("grid-column: 2 / -1; grid-row: calc(2 + var(--moved, 0)); flex: 1 1 auto; display: flex; flex-direction: column; gap: var(--fw-space-2xs); min-width: 0"),
-			css.Container(wideList, css.Decls("grid-column: 2; grid-row: 2")),
-			css.Container(abreastList, css.Decls("display: contents")))
+			css.Container(wideList, css.Decls("grid-column: 2 / 6; grid-row: 2")),
+			css.Container(abreastList, css.Decls("display: contents")),
+			css.AttrSel(`[data-none="true"]`, css.Decls("display: none")))
 	}}
 	abreastStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; flex-wrap: wrap; gap: 0 var(--fw-space-md); min-width: 0; overflow-wrap: anywhere"),
-			css.Container(abreastList, css.Decls("grid-column: 3; grid-row: 1; display: grid; grid-template-columns: repeat(var(--facts), minmax(0, 1fr)); width: min(calc(var(--facts) * 11rem), 44cqi); margin-inline-start: var(--fw-space-lg)")))
+			css.Container(abreastList, css.Decls("display: contents")))
 	}}
 	abreastFact = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(append(toneRules(), css.Decls("font-size: var(--fw-text-md); color: var(--fw-muted)"),
-			css.AttrSel(`[data-none="true"]`, css.Decls("display: none"), css.Container(abreastList, css.Decls("display: block"))),
-			css.Container(abreastList, css.Decls("overflow: hidden; text-overflow: ellipsis; white-space: nowrap")))...)
+			css.AttrSel(`[data-none="true"]`, css.Decls("display: none")),
+			css.Container(abreastList, css.Decls("grid-column: var(--place); grid-row: 1; padding-inline-start: var(--fw-space-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap")))...)
 	}}
 	toneText = ds.Lazy{Build: func() css.Sheet { return css.Style(toneRules()...) }}
 
@@ -197,11 +215,14 @@ var (
 				css.AttrSel(`[data-brief="true"]`, css.Decls(wideActions+"; grid-row: 1")),
 				css.AttrSel(`[data-compact="true"]`, css.Decls(wideActions)),
 				css.AttrSel(`[data-figure="true"]`, css.Decls(besideFigure)),
-				css.AttrSel(`[data-bare="true"]`, css.Decls("margin-inline-end: var(--words-edge, calc(-1 * var(--fw-space-sm)))"))))
+				css.AttrSel(`[data-bare="true"]`, css.Decls("margin-inline-end: var(--words-edge, calc(-1 * var(--fw-space-sm)))"))),
+			css.AttrSel(`[data-abreast="true"]`,
+				css.Container(wideList, css.Decls("height: auto")),
+				css.Container(abreastList, css.Decls("grid-column: var(--place); justify-self: start; "+besideFigure))))
 	}}
 	rowMenuStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: relative; z-index: 1; display: var(--resting-line, flex); visibility: var(--resting, visible); grid-column: 6; grid-row: 1; margin-inline: var(--fw-space-xs) calc(-1 * var(--fw-space-xs)); "+onFirstLine),
-			css.Container(slimList, css.Decls("grid-row: 2")), css.Container(wideList, css.Decls("display: flex; "+inTheMiddle)), css.Media(ds.Coarse, css.Decls(onFirstLineTouch)),
+			css.Container(slimList, css.Decls("grid-row: 2")), css.Container(wideList, css.Decls("display: flex; grid-column: var(--menu-column, 6); "+inTheMiddle)), css.Media(ds.Coarse, css.Decls(onFirstLineTouch)),
 			css.AttrSel(`[data-figure="true"]`, css.Container(wideList, css.Decls(besideFigure))))
 	}}
 )

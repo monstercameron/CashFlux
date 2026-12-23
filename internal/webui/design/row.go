@@ -41,21 +41,27 @@ func drawRow(ctx context.Context, o RowsOpts, item rx.Read[Row], tree rx.Getter[
 		return h.Div(tickStyle.Sheet(), tick(ctx, item))
 	}
 	title := func(ctx context.Context) h.Node { return h.Fragment(rowTitle(ctx, o, item, id), briefDetail(item)) }
+	titlePlace := h.Group()
+	if o.Abreast {
+		titlePlace = css.BindProp("--title-end", func(t *rx.Track) string { return strconv.Itoa(titleEnd(item.Get(t))) })
+	}
 	if selection == nil {
-		parts = append(parts, left(ctx), h.Div(rowTitleStyle.Sheet(), title(ctx)))
+		parts = append(parts, left(ctx), h.Div(rowTitleStyle.Sheet(), titlePlace, title(ctx)))
 	} else {
 		parts = append(parts, h.IfElse(selection.active, func(ctx context.Context) h.Node { return selection.rowBox(ctx, item, id) }, left),
-			h.Div(rowTitleStyle.Sheet(), h.IfElse(selection.active, func(context.Context) h.Node { return rowLabel(item, id) }, title)))
+			h.Div(rowTitleStyle.Sheet(), titlePlace, h.IfElse(selection.active, func(context.Context) h.Node { return rowLabel(item, id) }, title)))
 	}
 	details := rowDetails(ctx, item, o.Abreast)
 	lines, below := len(details), h.Fragment()
 	if len(details) > 0 {
 		below = h.Div(append(details, rowDetailsStyle.Sheet(), h.Data("beside", strconv.FormatBool(row.hasCourse())))...)
 	}
-	if o.Abreast && !row.Brief && len(row.Facts) > 0 {
-		lines, below = lines+1, h.Div(abreastLines.Sheet(), factsAbreast(item), below)
+	abreast := o.Abreast && !row.Brief && len(row.Facts) > 0
+	if abreast {
+		nothing := func(t *rx.Track) string { return boolText(lines == 0 && firstWords(item.Get(t).Facts, 0) == maxFacts) }
+		below = h.Div(abreastLines.Sheet(), h.BindAttr("data-none", nothing), factsAbreast(item), below)
 	}
-	short := row.short() && lines == 1
+	short := row.short() && (abreast || lines == 1)
 	if !short {
 		parts = append(parts, below)
 	}
@@ -78,14 +84,14 @@ func drawRow(ctx context.Context, o RowsOpts, item rx.Read[Row], tree rx.Getter[
 	}
 	if len(row.Actions) > 0 {
 		last := row.Actions[min(maxActions, len(row.Actions))-1]
-		buttons := h.Div(rowActionsStyle.Sheet(), bare(last), besideIt, h.Data("compact", strconv.FormatBool(row.compact)), h.Data("brief", strconv.FormatBool(row.Brief)), h.Role("group"), nameText(ctx, item, "web.row.actions").Attr(ctx, "aria-label"), rowActions(ctx, item))
+		buttons := h.Div(rowActionsStyle.Sheet(), bare(last), besideIt, inFactPlace(o, item), h.Data("compact", strconv.FormatBool(row.compact)), h.Data("brief", strconv.FormatBool(row.Brief)), h.Role("group"), nameText(ctx, item, "web.row.actions").Attr(ctx, "aria-label"), rowActions(ctx, item))
 		if short {
-			buttons = h.Div(shortLineStyle.Sheet(), below, buttons)
+			buttons = h.Div(shortLineStyle.Sheet(), h.Data("abreast", strconv.FormatBool(abreast)), below, buttons)
 		}
 		parts = append(parts, buttons)
 	}
 	if row.Switch != nil {
-		parts = append(parts, h.Div(rowActionsStyle.Sheet(), h.Data("compact", "true"), besideIt, rowSwitch(ctx, item)))
+		parts = append(parts, h.Div(rowActionsStyle.Sheet(), h.Data("compact", "true"), besideIt, inFactPlace(o, item), rowSwitch(ctx, item)))
 	}
 	if len(row.Menu) > 0 {
 		parts = append(parts, h.Div(rowMenuStyle.Sheet(), besideIt, h.Data(controlKey, menuControl), rowMenu(ctx, item, onMenu)))
@@ -151,17 +157,6 @@ func facts(item rx.Read[Row]) h.Node {
 	for i := range item.Peek().Facts {
 		fact := func(t *rx.Track) Fact { return at(item.Get(t).Facts, i) }
 		line = append(line, h.Span(factStyle.Sheet(), toneAttr(func(t *rx.Track) Tone { return fact(t).Tone }), h.Text(func(t *rx.Track) string { return fact(t).Text })))
-	}
-	return h.Div(line...)
-}
-
-// factsAbreast are the facts of a row in columns of their own where the list is wide.
-func factsAbreast(item rx.Read[Row]) h.Node {
-	line := []h.Item{abreastStyle.Sheet(), css.BindProp("--facts", func(t *rx.Track) string { return strconv.Itoa(len(item.Get(t).Facts)) })}
-	for i := range item.Peek().Facts {
-		fact := func(t *rx.Track) Fact { return at(item.Get(t).Facts, i) }
-		line = append(line, h.Span(abreastFact.Sheet(), h.BindAttr("data-none", func(t *rx.Track) string { return boolText(fact(t).Text == "") }),
-			toneAttr(func(t *rx.Track) Tone { return fact(t).Tone }), h.Text(func(t *rx.Track) string { return fact(t).Text })))
 	}
 	return h.Div(line...)
 }
