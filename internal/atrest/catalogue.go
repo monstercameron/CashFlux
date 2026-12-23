@@ -78,6 +78,7 @@ var catalogue = []Entry{
 	{"cloud-ai-key-set", MustEncrypt, "AI credential presence reveals configured private services."},
 	{"ai-agreed", MustEncrypt, "Which AI service somebody agreed to reveals configured private services."},
 	{"cred:openai", MustEncrypt, "Remembered AI credentials require encryption at rest."},
+	{"cred:websearch", MustEncrypt, "Remembered web-search API credentials require encryption at rest."},
 	{"cred:refresh:", MustEncrypt, "Scope-bound self-host refresh credentials require encryption at rest."},
 	{"credvault", MustEncrypt, "Contains bank-login usernames, passwords, and security notes."},
 	{"chat-system-prompt", MustEncrypt, "User-authored AI prompts may contain personal information."},

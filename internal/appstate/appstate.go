@@ -182,6 +182,7 @@ func (a *App) ExportJSONRedacted() ([]byte, error) {
 		return nil, err
 	}
 	ds.Settings.OpenAIKey = ""
+	omitTransient(&ds)
 	return store.Export(ds)
 }
 

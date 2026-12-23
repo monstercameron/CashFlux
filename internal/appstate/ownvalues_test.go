@@ -90,15 +90,18 @@ func TestNoFileHasTheConnection(t *testing.T) {
 	if got := preferencesOf(t, a); got.ServerToken != "made-up-code" {
 		t.Errorf("an export has disconnected the device: %+v", got)
 	}
-	// What the device saves for itself has all of it, except the key of the AI service.
+	// What the device saves for itself has its connection and AI URL, without the AI or web-search keys.
 	own, err := a.ExportJSONRedacted()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, value := range []string{`"serverToken\":\"made-up-code`, "search-made-up-code", "vault-made-up-code", "ai-money.example.test"} {
+	for _, value := range []string{`"serverToken\":\"made-up-code`, "vault-made-up-code", "ai-money.example.test"} {
 		if !bytes.Contains(own, []byte(value)) {
 			t.Errorf("the device has not saved %s for itself", value)
 		}
+	}
+	if bytes.Contains(own, []byte("search-made-up-code")) {
+		t.Errorf("ExportJSONRedacted kept legacy web-search key")
 	}
 }
 
