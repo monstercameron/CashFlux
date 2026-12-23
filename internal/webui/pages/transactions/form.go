@@ -116,6 +116,9 @@ func (p *ledger) form(ctx context.Context, open transactions.Form, existing bool
 		if len(open.Accounts) > 1 {
 			o.Links = append(o.Links, widgets.Action{ID: "moved", Label: kit.Msg("web.transactions.form.moved"), Href: "/accounts?open=transfer"})
 		}
+		if len(open.Spending) == 0 || len(open.Income) == 0 { // a new household has no categories, and a payment needs one
+			o.Links = append(o.Links, widgets.Action{ID: "category", Label: kit.Msg("web.transactions.form.newCategory"), Href: "/categories?open=new"})
+		}
 		o.Links = append(o.Links, widgets.Action{ID: "line", Label: kit.Msg("web.transactions.line"), OnClick: func() { p.open(panel{openVerb, lineID}) }})
 		if open.HasTemplates {
 			o.Links = append(o.Links, widgets.Action{ID: "template", Label: kit.Msg("web.transactions.form.template"), OnClick: func() { p.open(panel{openVerb, templatesID}) }})
@@ -200,7 +203,7 @@ func (p *ledger) filingFields(ctx context.Context, m *validate.TypedForm[entry],
 		}
 		filled = transactions.Payee{CategoryID: e.CategoryID, AccountID: e.AccountID, ComesIn: e.ComesIn}
 	}
-	accounts := widgets.Field{Name: "accountId", Label: kit.Msg("web.transactions.form.account")}
+	accounts := widgets.Field{Name: "account", Label: kit.Msg("web.transactions.form.account")}
 	if existing {
 		accounts.Help = kit.Msg("web.transactions.form.currency", i18n.Str("currency", currencyOf(open.Accounts, open.AccountID)))
 	}
@@ -222,7 +225,7 @@ func (p *ledger) filingFields(ctx context.Context, m *validate.TypedForm[entry],
 			}, design.Free),
 	}
 	if !open.Split {
-		fields = append(fields, design.PickInput(m, widgets.Field{Name: "categoryId", Label: kit.Msg("web.transactions.form.category"), Help: asLastTime(ctx, m, last, existing)},
+		fields = append(fields, design.PickInput(m, widgets.Field{Name: "category", Label: kit.Msg("web.transactions.form.category"), Help: asLastTime(ctx, m, last, existing)},
 			func(e entry) string { return e.CategoryID }, func(e *entry, v string) { e.CategoryID = v },
 			func(_ context.Context, e entry) ([]kit.Option, error) { return optionsOf(categories(e)), nil }))
 	}

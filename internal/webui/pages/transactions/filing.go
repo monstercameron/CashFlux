@@ -50,8 +50,9 @@ func (p *ledger) categorizing(ctx context.Context, open transactions.Filing) h.N
 	}
 	var others []widgets.Action
 	if open.Place > 0 {
-		others = []widgets.Action{
-			skip("later", "web.transactions.did.later", p.area.Snooze), skip("nothing", "web.transactions.did.right", p.area.Accept),
+		others = []widgets.Action{skip("later", "web.transactions.did.later", p.area.Snooze)}
+		if !needsCategory(open.Row) {
+			others = append(others, skip("nothing", "web.transactions.did.right", p.area.Accept))
 		}
 	}
 	editor := design.Editor(ctx, design.EditorOpts[filing]{
@@ -102,7 +103,7 @@ func (p *ledger) filingSays(ctx context.Context, open transactions.Filing) []des
 func categorizeFields(ctx context.Context, open transactions.Filing) func(*validate.TypedForm[filing]) []widgets.FormField[filing] {
 	payee := i18n.Str("payee", titleOf(ctx, open.Row, false))
 	return func(m *validate.TypedForm[filing]) []widgets.FormField[filing] {
-		category := widgets.Field{Name: "categoryId", Label: kit.Msg("web.transactions.form.category"), Required: true}
+		category := widgets.Field{Name: "category", Label: kit.Msg("web.transactions.form.category"), Required: true}
 		if use := open.Suggested; use != nil {
 			category.Help = kit.Fn(func(t *rx.Track) string {
 				if m.Value(t).categoryID != use.CategoryID {
