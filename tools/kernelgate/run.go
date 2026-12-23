@@ -23,6 +23,10 @@ import (
 // minCoverage is the share of statements each kernel package's tests must run.
 const minCoverage = 90.0
 
+// patience is how long the tests of one package may take. Those of apphost go through whole households
+// and need about 10 minutes, the default of go test, on a slow machine with the race detector.
+const patience = "-timeout=20m"
+
 func command(dir string, env []string, name string, args ...string) (string, error) {
 	cmd := exec.Command(name, args...)
 	cmd.Dir = dir
@@ -262,9 +266,10 @@ func checkTests(bool) (string, []string) {
 	if err != nil {
 		return "", []string{err.Error()}
 	}
+	gated := packages
 	if since != "" {
 		var others []string
-		if packages, others, err = affected(packages); err != nil {
+		if packages, others, err = affected(gated); err != nil {
 			return "", []string{err.Error()}
 		}
 		if len(others) > 0 {
@@ -280,7 +285,7 @@ func checkTests(bool) (string, []string) {
 	}
 	kernelPackages := slices.DeleteFunc(slices.Clone(packages), func(p string) bool { return !strings.HasPrefix(p, "./"+kernelDir) })
 	// The race detector is not available on Windows for ARM; CI runs it.
-	args := []string{"test", "-count=1", "-shuffle=on"}
+	args := []string{"test", "-count=1", "-shuffle=on", patience}
 	covers := !web && len(kernelPackages) > 0
 	if covers {
 		args = append(args, "-coverpkg="+strings.Join(kernelPackages, ","), "-coverprofile="+profile)
@@ -300,27 +305,57 @@ func checkTests(bool) (string, []string) {
 	if err != nil {
 		return "", []string{err.Error()}
 	}
-	var problems []string
-	lowest := 100.0
-	for name, percent := range coverage {
-		// With -area and -since the core lacks the tests of the other areas, which cover part of it.
-		if base := filepath.Base(name); base == "kerneltest" || len(only) > 0 && !slices.Contains(only, base) || since != "" && name == kernelDir {
-			continue
-		}
-		lowest = min(lowest, percent)
-		if percent < minCoverage {
-			problems = append(problems, fmt.Sprintf("%s: %.1f%% covered, the minimum is %.0f%%", name, percent, minCoverage))
+	// With -since only some tests ran. Before a package is refused, those that are left count as well.
+	if low := tooLow(coverage); since != "" && len(low) > 0 {
+		more := profile + ".more"
+		defer os.Remove(more)
+		rest := slices.DeleteFunc(slices.Clone(gated), func(p string) bool { return slices.Contains(packages, p) })
+		if len(rest) > 0 {
+			out, err := build(nil, append([]string{"test", "-count=1", patience, "-coverpkg=./" + strings.Join(low, ",./"), "-coverprofile=" + more}, rest...)...)
+			if err != nil {
+				return "", failure(out)
+			}
+			if coverage, err = packageCoverage(profile, more); err != nil {
+				return "", []string{err.Error()}
+			}
 		}
 	}
-	slices.Sort(problems)
+	var problems []string
+	for _, name := range tooLow(coverage) {
+		problems = append(problems, fmt.Sprintf("%s: %.1f%% covered, the minimum is %.0f%%", name, coverage[name], minCoverage))
+	}
+	lowest := 100.0
+	for name, percent := range coverage {
+		if !elsewhere(name) {
+			lowest = min(lowest, percent)
+		}
+	}
 	return fmt.Sprintf("%d packages covered, lowest %.1f%%, %s", len(coverage), lowest, race), problems
 }
 
-// packageCoverage merges a cover profile over all test binaries and returns percent by package.
-func packageCoverage(profile string) (map[string]float64, error) {
-	raw, err := os.ReadFile(profile)
-	if err != nil {
-		return nil, err
+// elsewhere reports a package whose coverage this run cannot judge. With -area and -since the core
+// lacks the tests of the other areas, which cover part of it.
+func elsewhere(name string) bool {
+	base := filepath.Base(name)
+	return base == "kerneltest" || len(only) > 0 && !slices.Contains(only, base) || since != "" && name == kernelDir
+}
+
+// tooLow returns the packages that miss the minimum, in order.
+func tooLow(coverage map[string]float64) []string {
+	return slices.DeleteFunc(slices.Sorted(maps.Keys(coverage)), func(name string) bool {
+		return elsewhere(name) || coverage[name] >= minCoverage
+	})
+}
+
+// packageCoverage merges cover profiles over all their test binaries and returns percent by package.
+func packageCoverage(profiles ...string) (map[string]float64, error) {
+	var raw []byte
+	for _, profile := range profiles {
+		one, err := os.ReadFile(profile)
+		if err != nil {
+			return nil, err
+		}
+		raw = append(raw, one...)
 	}
 	type block struct {
 		statements int

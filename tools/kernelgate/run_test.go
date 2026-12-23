@@ -67,3 +67,39 @@ func TestTheTestsThatReadSourceAreThere(t *testing.T) {
 		}
 	}
 }
+
+// A single check runs only some tests at first. What the others cover counts too, and what none of them
+// covers is still missing.
+func TestCoverageCountsTheTestsOfBothRuns(t *testing.T) {
+	const setup, budgets = kernelDir + "/setup", kernelDir + "/budgets"
+	write := func(name string, lines ...string) string {
+		file := filepath.Join(t.TempDir(), name)
+		if err := os.WriteFile(file, []byte("mode: atomic\n"+strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return file
+	}
+	first := write("first",
+		module+setup+"/a.go:1.1,2.2 89 1", module+setup+"/a.go:3.1,4.2 6 0", module+setup+"/a.go:5.1,6.2 5 0",
+		module+budgets+"/b.go:1.1,2.2 89 3", module+budgets+"/b.go:3.1,4.2 11 0")
+	second := write("second",
+		module+setup+"/a.go:1.1,2.2 89 0", module+setup+"/a.go:3.1,4.2 6 2", module+setup+"/a.go:5.1,6.2 5 0",
+		module+budgets+"/b.go:1.1,2.2 89 0", module+budgets+"/b.go:3.1,4.2 11 0")
+	one, err := packageCoverage(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(tooLow(one), " "); got != budgets+" "+setup {
+		t.Errorf("after the first run %q", got)
+	}
+	both, err := packageCoverage(first, second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(tooLow(both), " "); got != budgets || both[setup] != 95 || both[budgets] != 89 {
+		t.Errorf("after both %q, %v", got, both)
+	}
+	if _, err := packageCoverage(first, filepath.Join(t.TempDir(), "none")); err == nil {
+		t.Error("a run without a profile counts")
+	}
+}
