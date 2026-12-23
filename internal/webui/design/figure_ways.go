@@ -310,13 +310,22 @@ func (o WaysOpts) head(ctx context.Context) h.Node {
 }
 
 // slimYears are the labels with room for letters twice as large. Each stands in the middle of its place,
-// so one at the edge has to go as well.
+// so one at the edge has to go as well, and one that comes too close to the one before.
 func slimYears(all []dayLabel) []dayLabel {
-	const letter = 0.04 // half of a large one, as a share of the drawing on a phone of 360 pixels
-	return thinnedFor(slices.DeleteFunc(slices.Clone(all), func(d dayLabel) bool {
+	const (
+		letter = 0.035 // half of a large one, as a share of the drawing on a phone of 360 pixels
+		gap    = 0.05
+	)
+	var out []dayLabel
+	free := 0.0
+	for _, d := range all {
 		half := letter * float64(len(d.text))
-		return d.at < half || d.at > 1-half
-	}), 2)
+		if d.at-half < free || d.at+half > 1 {
+			continue
+		}
+		out, free = append(out, d), d.at+half+gap
+	}
+	return out
 }
 
 // years writes the time under the ways. Over more than a year the same month stands there twice.
