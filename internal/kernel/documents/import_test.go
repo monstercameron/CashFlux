@@ -344,6 +344,48 @@ func TestNothingIsLeftOfTwoImportsTakenBack(t *testing.T) {
 	}
 }
 
+// A payment was deleted, and a person had a second file book it again. It is that file's now, so it stays
+// when the first one is taken back, also with a third file that has it too.
+func TestWhatAnotherFileBookedAgainStays(t *testing.T) {
+	for _, third := range []bool{false, true} {
+		h := newHome(t)
+		h.read("june", "checking", june)
+		h.add("june")
+		rent := h.details("june").Lines.New[0]
+		h.change(rent.TransactionID, nil)
+		r := h.read("summer", "checking", "06/15/2026,RENT,-900.00\n07/01/2026,GYM,-30.00\n")
+		if len(r.Lines.Need) != 1 || r.Lines.Need[0].Doubt != DoubtDeleted {
+			t.Fatalf("got %+v, %+v", r.Counts, r.Lines.Need)
+		}
+		h.decide("summer", Decision{Kind: Separate}, r.Lines.Need[0].ID)
+		h.add("summer")
+		if third {
+			h.read("third", "checking", "06/15/2026,RENT,-900.00\n07/02/2026,TAXI,-9.00\n")
+			h.add("third")
+		}
+		want := []string{"checking 06-15 RENT -900.00", "checking 07-01 GYM -30.00"}
+		if third {
+			want = append(want, "checking 07-02 TAXI -9.00")
+		}
+
+		back, err := h.s.TakeBack(t.Context(), "june", ChangedAsk)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.want(want...)
+		if len(back.Notices) != 2 || !slices.ContainsFunc(back.Notices, func(n kernel.Notice) bool { return n.Code == NoticePassed && n.Args[0] == 1 }) {
+			t.Errorf("it says %+v", back.Notices)
+		}
+		if d := h.details("summer"); d.Counts != (Counts{Lines: 2, New: 2}) || d.Lines.New[0].TransactionID != rent.TransactionID {
+			t.Errorf("the second file has %+v, %+v", d.Counts, d.Lines.New)
+		}
+		if !third {
+			h.ok(h.s.TakeBack(t.Context(), "summer", ChangedAsk))
+			h.want()
+		}
+	}
+}
+
 // The page says what was added, so only what it cannot know is a notice.
 func TestWhatTakingBackSays(t *testing.T) {
 	h := newHome(t)

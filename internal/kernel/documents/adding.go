@@ -187,7 +187,7 @@ func (in *imported) since(r kernel.Reader) (since, error) {
 			switch {
 			case err != nil:
 				return out, err
-			case !ok:
+			case !ok || in.passedOn(t):
 				out.deleted++
 				continue
 			case print(t) != l.Done.Print[id]:
@@ -203,6 +203,12 @@ func (in *imported) since(r kernel.Reader) (since, error) {
 	return out, nil
 }
 
+// passedOn reports whether another import has booked a transaction of this one again after it was
+// deleted. The same line gets the same id, but it is the other import's now.
+func (in *imported) passedOn(t domain.Transaction) bool {
+	return t.SourceDocID != "" && t.SourceDocID != in.ID
+}
+
 // takeBack removes what the import added and nothing else. A transaction that another import has as
 // well stays with that one, because its line would otherwise be gone without a word.
 func (in *imported) takeBack(tx *kernel.Tx, since since, keepChanged bool) error {
@@ -210,7 +216,7 @@ func (in *imported) takeBack(tx *kernel.Tx, since since, keepChanged bool) error
 	if err != nil {
 		return err
 	}
-	gone := map[string]bool{}
+	gone, stay := map[string]bool{}, 0
 	for i := range in.lines {
 		done := in.lines[i].Done
 		if done == nil {
@@ -224,6 +230,12 @@ func (in *imported) takeBack(tx *kernel.Tx, since since, keepChanged bool) error
 		}
 		keep := keepChanged && slices.ContainsFunc(done.Booked, func(id string) bool { return since.changed[id] })
 		if heirs[done.TransactionID] != nil {
+			continue
+		}
+		if t, ok, err := kernel.Get(tx, kernel.Transactions, done.TransactionID); err != nil {
+			return err
+		} else if ok && in.passedOn(t) {
+			stay++
 			continue
 		}
 		done.Kept = keep
@@ -256,7 +268,7 @@ func (in *imported) takeBack(tx *kernel.Tx, since since, keepChanged bool) error
 	if err := forgetGone(tx, in.ID, gone); err != nil {
 		return err
 	}
-	if err := in.inherit(tx, heirs); err != nil {
+	if err := in.inherit(tx, heirs, stay); err != nil {
 		return err
 	}
 	if err := forget(tx, in.ID); err != nil {
@@ -326,8 +338,15 @@ func (done *outcome) documents() bool { return len(done.Divided) > 0 || done.Lin
 func (in *imported) heirs(tx *kernel.Tx) (map[string]*imported, error) {
 	own := map[string]bool{}
 	for _, l := range in.lines {
-		if l.Done != nil && l.Done.State == StateNew {
-			own[l.Done.TransactionID] = true
+		if l.Done == nil || l.Done.State != StateNew {
+			continue
+		}
+		t, ok, err := kernel.Get(tx, kernel.Transactions, l.Done.TransactionID)
+		if err != nil {
+			return nil, err
+		}
+		if ok && !in.passedOn(t) {
+			own[t.ID] = true
 		}
 	}
 	all, _, err := heads(tx)
@@ -345,20 +364,17 @@ func (in *imported) heirs(tx *kernel.Tx) (map[string]*imported, error) {
 		}
 		for _, l := range other.lines {
 			if l.Done != nil && l.Done.State == StateHere && !l.Done.documents() && own[l.Done.TransactionID] && out[l.Done.TransactionID] == nil {
-				if _, there, err := kernel.Get(tx, kernel.Transactions, l.Done.TransactionID); err != nil {
-					return nil, err
-				} else if there {
-					out[l.Done.TransactionID] = other
-				}
+				out[l.Done.TransactionID] = other
 			}
 		}
 	}
 	return out, nil
 }
 
-// inherit gives transactions, with the other side of a transfer, to the import that has them too.
-func (in *imported) inherit(tx *kernel.Tx, heirs map[string]*imported) error {
-	sum := 0
+// inherit gives transactions, with the other side of a transfer, to the import that has them too. stay
+// is how many another import has already.
+func (in *imported) inherit(tx *kernel.Tx, heirs map[string]*imported, stay int) error {
+	sum := stay
 	for i := range in.lines {
 		was := in.lines[i].Done
 		if was == nil || heirs[was.TransactionID] == nil || was.State != StateNew {
