@@ -8,7 +8,6 @@ package i18n
 var dupPluralKeys = Catalog{
 	"duplicates.headlineOne":   "1 possible duplicate entry",
 	"duplicates.groupCountOne": "1 entry",
-	"artifacts.deleteConfirm":  "Delete the file \"%s\"? This can't be undone.",
 	"documents.deleteConfirm":  "Remove this import from your history? The transactions it created stay; only the record is removed.",
 }
 

@@ -3158,14 +3158,7 @@ var english = Catalog{
 	"pages.periodThisYear":  "This year",
 
 	// Artifacts screen
-	"nav.artifacts":               "Artifacts",
-	"artifacts.empty":             "No artifacts yet. Upload an image or import a dataset.",
-	"artifacts.uploadImage":       "Upload image",
-	"artifacts.importCSV":         "Import CSV",
-	"artifacts.storage":           "Local storage in use: %s",
-	"artifacts.referencedBy":      "Referenced by %s",
-	"artifacts.referencedByNone":  "Not referenced by any transaction",
-	"artifacts.referencedByCount": "%d transaction",
+	"nav.artifacts": "Artifacts",
 
 	// Receipt attachment (L29)
 	"transactions.attachReceipt":      "Attach receipt",
@@ -3338,15 +3331,6 @@ var english = Catalog{
 	"todo.filterPrioLabel": "Filter by priority",
 	"todo.filterPrioAll":   "All priorities",
 
-	// Artifacts screen additions (C66 rename + page-ref guard + section headings)
-	"artifacts.uploadTitle":  "Upload an artifact",
-	"artifacts.uploadDesc":   "Upload images or CSV datasets to use in your custom pages. Uploaded images also attach to transactions as receipts.",
-	"artifacts.listTitle":    "Your artifacts",
-	"artifacts.renameTitle":  "Rename",
-	"artifacts.renameLabel":  "New name",
-	"artifacts.usedByPages":  "Used by %d custom %s",
-	"artifacts.deleteUsedBy": "This artifact is used by %d custom %s. Remove it from those pages first.",
-
 	// Documents screen additions (C60 image preview)
 	"documents.imagePreviewAlt": "Receipt or statement preview",
 
@@ -3445,8 +3429,6 @@ var english = Catalog{
 	"allocate.incomeNudgeDesc":    "You earned %v this month. Put it to work — allocate it to your budgets and goals.",
 	"allocate.incomeNudgeApply":   "Allocate %v",
 	"allocate.incomeNudgeDismiss": "Not now",
-	"artifacts.storageIDB":        "Saved images: %s · %s total",
-	"artifacts.quotaWarn":         "You're using %s for receipt images — consider exporting a backup and removing some to free up space.",
 
 	// C60 — CSV file picker (Documents screen)
 	"documents.chooseCsvFile":  "Choose CSV file",

@@ -84,8 +84,8 @@ func compareCompletedSyncSnapshots(complete, remote []byte) (bool, error) {
 	for label, dataset := range map[string][]domain.Artifact{"client": client.Artifacts, "server": server.Artifacts} {
 		for i := range dataset {
 			a := &dataset[i]
-			if artifacts.IsBinaryKind(a.Kind) && (a.Size > 0 || a.BlobRef != nil) && (len(a.Bytes) == 0 || (a.Size > 0 && len(a.Bytes) != a.Size)) {
-				return false, fmt.Errorf("%s copy is missing file %s", label, a.ID)
+			if artifacts.KeepsFile(*a) && (a.Size > 0 || a.BlobRef != nil) && (len(a.Bytes) == 0 || (a.Size > 0 && len(a.Bytes) != a.Size)) {
+				return false, fmt.Errorf("%s copy is missing file %q", label, a.Name)
 			}
 		}
 	}

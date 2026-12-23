@@ -3,7 +3,7 @@
 //go:build js && wasm
 
 // dataedit_forms.go holds the flip-modal editor bodies for the Data & People
-// pages: members (edit + PIN), categories, and artifact rename. Each
+// pages: members (edit + PIN) and categories. Each
 // form is rendered by its shell-root host (internal/app dataedithost.go)
 // inside a NoFooter FlipPanel, owns all its state (the host mounts it fresh on
 // each open, so useState initializers seed from the entity), does its own save
@@ -333,67 +333,4 @@ func taxLineOptions() []uiw.SelectOption {
 		opts = append(opts, uiw.SelectOption{Value: l.Key, Label: l.Code + " · " + l.Label})
 	}
 	return opts
-}
-
-// ── Artifact rename ───────────────────────────────────────────────────────────
-
-// ArtifactRenameFormProps drives the artifact rename flip-modal body.
-type ArtifactRenameFormProps struct {
-	ArtifactID string
-	OnDone     func()
-}
-
-// ArtifactRenameForm renames one vault file.
-func ArtifactRenameForm(props ArtifactRenameFormProps) ui.Node {
-	app := appstate.Default
-	done := props.OnDone
-	if done == nil {
-		done = func() {}
-	}
-	var a domain.Artifact
-	found := false
-	if app != nil {
-		for _, aa := range app.Artifacts() {
-			if aa.ID == props.ArtifactID {
-				a, found = aa, true
-				break
-			}
-		}
-	}
-
-	errS := ui.UseState("")
-	nameS := ui.UseState(a.Name)
-	onName := ui.UseEvent(func(v string) { nameS.Set(v) })
-	saveRename := ui.UseEvent(Prevent(func() {
-		if app == nil || !found {
-			done()
-			return
-		}
-		n := strings.TrimSpace(nameS.Get())
-		if n == "" {
-			done()
-			return
-		}
-		a.Name = n
-		if err := app.PutArtifact(a); err != nil {
-			errS.Set(err.Error())
-			return
-		}
-		dataEditSaved()
-		done()
-	}))
-	ui.UseEffect(func() func() {
-		focusByID("artifact-rename-" + a.ID)
-		return nil
-	}, true)
-
-	if !found {
-		return P(css.Class("empty"), uistate.T("common.notReady"))
-	}
-
-	return Form(css.Class("form-grid"), Attr("id", "artifact-rename-form"), OnSubmit(saveRename),
-		labeledField(uistate.T("artifacts.renameLabel"),
-			Input(css.Class("field"), Attr("id", "artifact-rename-"+a.ID), Attr("aria-label", uistate.T("artifacts.renameLabel")), OnInput(onName), Attr("data-testid", "artifact-rename-input"), uiw.FieldValue(nameS.Get()))),
-		If(errS.Get() != "", P(css.Class("notice-danger"), errS.Get())),
-	)
 }

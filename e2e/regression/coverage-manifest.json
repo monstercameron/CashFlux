@@ -1418,6 +1418,7 @@
     "testids": [
       "add-menu-btn",
       "add-transaction-btn",
+      "artifact-add",
       "artifact-delete-art-*",
       "artifact-delete-art-dining",
       "artifact-delete-art-grocery",
@@ -1439,8 +1440,6 @@
       "artifact-menu-btn-art-shop-*",
       "artifact-menu-btn-art-shop-aov",
       "artifact-menu-btn-art-shop-costs",
-      "artifacts-next",
-      "artifacts-prev",
       "help-button",
       "notify-bell",
       "profile-switch-btn",

@@ -12,9 +12,9 @@ async function upload(page, filename) {
   await nav(page, "/artifacts");
   const [chooser] = await Promise.all([
     page.waitForEvent("filechooser"),
-    page.getByRole("button", { name: /upload image/i }).click(),
+    page.getByTestId("artifact-add").click(),
   ]);
-  await chooser.setFiles({ name: filename, mimeType: "image/png", buffer: image });
+  await chooser.setFiles({ name: filename + ".png", mimeType: "image/png", buffer: image });
   await expect(page.getByTestId("artifact-name").filter({ hasText: filename })).toBeVisible();
 }
 
@@ -42,7 +42,7 @@ test("full backup restores files from two workspaces in another browser", async 
     await ready(source);
     await startEmpty(source);
     const firstID = await source.evaluate(() => JSON.parse(window.cashfluxStoreGet("cashflux:workspaces")).activeId);
-    await upload(source, "backup-first.png");
+    await upload(source, "backup-first");
 
     await source.keyboard.press("Control+k");
     await source.locator("#cf-cmd-input").fill("new workspace");
@@ -53,11 +53,11 @@ test("full backup restores files from two workspaces in another browser", async 
     await ready(source);
     const secondID = await source.evaluate(() => JSON.parse(window.cashfluxStoreGet("cashflux:workspaces")).activeId);
     expect(secondID).not.toBe(firstID);
-    await upload(source, "backup-second.png");
+    await upload(source, "backup-second");
 
     await nav(source, "/settings");
     await source.locator(".settings-page .set-tab-strip button", { hasText: "Data" }).first().click();
-    for (const [index, filename] of [[0, "backup-first.png"], [1, "backup-second.png"]]) {
+    for (const [index, filename] of [[0, "backup-first"], [1, "backup-second"]]) {
       const [workspaceDownload] = await Promise.all([
         source.waitForEvent("download"),
         source.getByRole("button", { name: "Export", exact: true }).nth(index).click(),
@@ -73,8 +73,8 @@ test("full backup restores files from two workspaces in another browser", async 
     const backupBytes = await fs.readFile(await backupDownload.path());
     const backup = JSON.parse(backupBytes.toString("utf8"));
     expect(backup.datasets).toHaveLength(2);
-    expect(JSON.parse(backup.datasets[0]).artifacts[0].name).toBe("backup-first.png");
-    expect(JSON.parse(backup.datasets[1]).artifacts[0].name).toBe("backup-second.png");
+    expect(JSON.parse(backup.datasets[0]).artifacts[0].name).toBe("backup-first");
+    expect(JSON.parse(backup.datasets[1]).artifacts[0].name).toBe("backup-second");
 
     await restored.goto("/");
     await ready(restored);
@@ -95,13 +95,13 @@ test("full backup restores files from two workspaces in another browser", async 
     const restoredRegistry = await restored.evaluate(() => JSON.parse(window.cashfluxStoreGet("cashflux:workspaces")));
     expect(restoredRegistry.workspaces).toHaveLength(2);
     expect(restoredRegistry.activeId).toBe(secondID);
-    await downloadArtifact(restored, "backup-second.png");
+    await downloadArtifact(restored, "backup-second");
 
     await restored.getByTestId("ws-switch-trigger").click();
     // Switching reloads; waiting only for readiness would pass on the old page.
     await Promise.all([restored.waitForEvent("load"), restored.getByTestId("ws-menu").getByRole("button", { name: "Default" }).click()]);
     await ready(restored);
-    await downloadArtifact(restored, "backup-first.png");
+    await downloadArtifact(restored, "backup-first");
   } finally {
     await sourceContext.close();
     await restoreContext.close();

@@ -32,7 +32,6 @@ screens/dashboard_onboard.go:onboardRow
 screens/dashboard_resume.go:dashResumeCard
 screens/dashboard_whatchanged.go:dashWhatChangedCard
 screens/dashboard_whatchanged.go:wcRow
-screens/dataedit_forms.go:ArtifactRenameForm
 screens/dataedit_forms.go:CategoryEditForm
 screens/dataedit_forms.go:MemberEditForm
 screens/dataedit_forms.go:RuleEditForm
