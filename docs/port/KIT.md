@@ -136,6 +136,8 @@ func Arranger(ctx context.Context, o ArrangerOpts) h.Node
 - `Notice(ctx, widgets.AlertOpts)` is every warning and hint on a page, instead of `widgets.Alert`. The widget fades in, and stays invisible when it is built while a part of the page is swapped (GoWebFrameWerks#238). `Tabs`, `Stepper`, `Accordion`, `Banner` and `EditablePanel` take the place of the widgets of the same name for the same reason, with the same options.
 - `PageOpts.Keys map[string]func()`: the keys of a page, such as `design.KeyAdd` ("n") for adding. A listener in a fragment (`h.Shortcut` beside other nodes) is dropped by the browser (GoWebFrameWerks#241), and a test refuses it.
 - `Link(name, text, href)` is a part of a sentence that leads somewhere, beside `Word` and `Figure`.
+- `GuardDirty(ctx, dirty)` asks before somebody leaves the page with a draft. An `Editor` does it by itself; a part with a draft of its own calls it. `Use(ctx).Unsaved()` says whether there is one.
+- `TextLink(ctx, action)` is a quiet link on its own, such as "All bills" at the end of a tile. Without `Href` it is a button that looks the same.
 
 ```go
 // MemberFilter shows nothing until there are two members. The address holds ?member=<id>.
@@ -172,7 +174,7 @@ type DayAmount struct { Day time.Time; Amount money.Money }
 // The scale follows the data, with a line at zero when the amounts cross it. Other is a second line, told
 // apart by a dash and not only by its colour; Name and OtherName name the two. "Show data" opens a table
 // with the same numbers.
-type TrendOpts struct { Title, Name, OtherName kit.Text; Past, Expected, Other rx.Getter[[]DayAmount] }
+type TrendOpts struct { Title, Name, OtherName kit.Text; Past, Expected, Other rx.Getter[[]DayAmount]; Ink Ink } // Ink: OwedInk for the balance of a debt
 func Trend(ctx context.Context, o TrendOpts) h.Node
 
 // The showpiece of a page, and motion. COMPONENT_MAP.md has an example for each.
@@ -184,8 +186,8 @@ func ReasonsPicture(o ReasonsOpts) Picture // from one amount to another, a step
 func PacePicture(bars rx.Getter[[]PaceBar]) Picture // bars with their limit, and today across them
 func PathPicture(stops rx.Getter[[]PathStop], here rx.Getter[string]) Picture // the steps of a plan
 func ChartPicture(chart func(context.Context) h.Node) Picture // a chart of Widgets in the same frame
-func WhatIf(ctx context.Context, o WhatIfOpts) h.Node      // a slider, for ShowpieceOpts.Control; Marks name some of its stops
-func ScorePicture(o ScoreOpts) Picture // a score taken apart into its parts, and its months
+func WhatIf(ctx context.Context, o WhatIfOpts) h.Node      // a slider, for ShowpieceOpts.Control; Marks name some of its stops. What the picture reads out stands below it, so that it stays under the finger
+func ScorePicture(o ScoreOpts) Picture // a score taken apart into its parts, and its months; ScorePart.Short stands beside the ring, on phones only for the part that is read out, and not at 200 % text
 func Tries(ctx context.Context, choice, try func(context.Context) h.Node) h.Node // a choice of what to try before its WhatIf: beside the sentence, over a slider of the full width
 func StripPicture(o StripOpts) Picture // a day beside the other with its amount or its count as ink: a Month, or From and To, up to five weeks
 func KeyFigure(ctx context.Context, o KeyFigureOpts) h.Node // the main figure of a page and how it adds up; Whole leaves out the cents
@@ -198,6 +200,7 @@ func Grown(ctx context.Context, key string) h.Item // on a tile and on what it o
 func MarkSaved(ctx context.Context, ids ...string) // a pencil line under saved records; Command does it by itself
 func HeldPicture(o HeldOpts) Picture // two bars of one scale, each made of its parts: what is owned and what is owed (Accounts)
 func SharesPicture(parts rx.Getter[[]SharePart]) Picture // one bar of counted things and what it is made of (Rules)
+func Bars(ctx context.Context, o charts.BarOpts) h.Node // charts.Bar that leaves room for large letters: use it in place of charts.Bar
 
 // Record is a record to read, inside a Drawer: its answer, what needs attention, its buttons, then sections.
 type Section struct { Title kit.Text; When rx.Getter[bool]; Body func(context.Context) h.Node } // When nil: always there
@@ -234,9 +237,10 @@ All of them write exact numbers and never go through a float.
 | `Written(parts ...Part) Sentence` | a sentence a person wrote, from `Word` and `Figure`, without a message in the catalogue |
 
 ```go
-// OpeningPart is an answer inside the body, for a page whose views each have one.
+// OpeningPart is an answer inside the body, for a page whose views each have one. Opening.More is the way to the rest, in the last line under Attention.
 func OpeningPart(ctx context.Context, get rx.Getter[*Opening]) h.Node
 // Beside is two columns, 3 to 2, where the list of pages is always there, and one below the other elsewhere.
+// A LinePicture or BandsPicture alone in its column grows until both end together.
 func Beside(ctx context.Context, main, aside func(context.Context) h.Node) h.Node
 // PageOpts.Dock keeps a few words and the one main button in sight on a phone; it takes the place of Main. On a wide screen it stands at the
 // end of the page, or with Inside where the page draws it. It rests while a finger types.
