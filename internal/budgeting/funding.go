@@ -75,13 +75,17 @@ func (f FundingRead) ReceivedPct() int {
 	if f.Assigned > scale {
 		scale = f.Assigned
 	}
-	if scale <= 0 {
+	if scale <= 0 || f.Received <= 0 {
 		return 0
 	}
-	if p := int(f.Received * 100 / scale); p < 100 {
-		return p
+	if f.Received >= scale {
+		return 100
 	}
-	return 100
+	pct, err := money.MulDiv(f.Received, 100, scale, money.RoundTowardZero)
+	if err != nil {
+		return 0
+	}
+	return int(pct)
 }
 
 // ReduceToFitPct is the percentage change that would scale every assignment down

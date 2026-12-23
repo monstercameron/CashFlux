@@ -371,6 +371,9 @@ func percent(spent, limit money.Money) int {
 	}
 	high, low := bits.Mul64(part, 100)
 	if high >= uint64(limit.Amount) {
+		if negative {
+			return -math.MaxInt32
+		}
 		return math.MaxInt32 // more than any percentage worth showing
 	}
 	whole, _ := bits.Div64(high, low, uint64(limit.Amount))

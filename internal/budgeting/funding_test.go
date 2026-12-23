@@ -62,6 +62,13 @@ func TestFundingReadReceivedPct(t *testing.T) {
 	if got := (FundingRead{}).ReceivedPct(); got != 0 {
 		t.Errorf("ReceivedPct with no data = %d, want 0", got)
 	}
+	large := FundingRead{Expected: 200_000_000_000_000_000, Received: 100_000_000_000_000_000, Assigned: 200_000_000_000_000_000}
+	if got := large.ReceivedPct(); got != 50 {
+		t.Errorf("ReceivedPct(large 50%%) = %d, want 50", got)
+	}
+	if got := (FundingRead{Expected: 100000, Received: -5000, Assigned: 100000}).ReceivedPct(); got != 0 {
+		t.Errorf("ReceivedPct(negative received) = %d, want 0", got)
+	}
 }
 
 // The one-click reconcile hands a percentage to the bulk adjuster, so it has to
