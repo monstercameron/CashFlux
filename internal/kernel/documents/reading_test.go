@@ -73,6 +73,55 @@ func TestPurchasesWithAPlus(t *testing.T) {
 	}
 }
 
+// A card file whose purchases are positive and whose refunds are negative has no repayment line, yet
+// most lines go the wrong way; the same holds for a card OFX file (#618).
+func TestCardFilesWithPositivePurchasesAskTheSign(t *testing.T) {
+	t.Run("csv with a negative refund", func(t *testing.T) {
+		h := newHome(t)
+		r := h.read("card", "card", "06/13/2026,GROCERY,45.99\n06/14/2026,CAFE,12.50\n06/15/2026,GAS,38.00\n06/16/2026,TARGET RETURN,-5.00\n")
+		if q := question(t, r, QuestionSign); !q.Open {
+			t.Fatalf("expected open sign question, got %+v", q)
+		}
+		h.ok(h.s.Answer(t.Context(), "card", QuestionSign, SignPlus))
+		r = h.review("card")
+		if r.Sums.Out.Amount != 96_49 || r.Sums.In.Amount != 5_00 {
+			t.Errorf("got %+v", r.Sums)
+		}
+		h.add("card")
+		h.want("card 06-13 GROCERY -45.99", "card 06-14 CAFE -12.50", "card 06-15 GAS -38.00", "card 06-16 TARGET RETURN 5.00")
+	})
+
+	t.Run("ofx card with positive purchases", func(t *testing.T) {
+		h := newHome(t)
+		file := ofxHead + "<CREDITCARDMSGSRSV1><CCSTMTTRNRS><CCSTMTRS><CURDEF>USD<CCACCTFROM><ACCTID>9876</CCACCTFROM>" +
+			"<BANKTRANLIST><DTSTART>20260601<DTEND>20260630" +
+			ofxLine("1", "20260613", "45.99", "GROCERY") +
+			ofxLine("2", "20260614", "12.50", "CAFE") +
+			ofxLine("3", "20260620", "-20.00", "PAYMENT THANK YOU") +
+			"</BANKTRANLIST><LEDGERBAL><BALAMT>-38.49<DTASOF>20260630</LEDGERBAL></CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1></OFX>"
+		if _, err := h.s.Read(t.Context(), "ccofx", File{Name: "card.ofx", Data: []byte(file), AccountID: "card"}); err != nil {
+			t.Fatal(err)
+		}
+		r := h.review("ccofx")
+		if q := question(t, r, QuestionSign); !q.Open {
+			t.Fatalf("expected open sign question for card OFX, got %+v", q)
+		}
+		h.ok(h.s.Answer(t.Context(), "ccofx", QuestionSign, SignPlus))
+		h.add("ccofx")
+		h.want("card 06-13 GROCERY -45.99", "card 06-14 CAFE -12.50", "card 06-20 PAYMENT THANK YOU 20.00")
+	})
+
+	t.Run("review totals count only new lines", func(t *testing.T) {
+		h := newHome(t)
+		h.read("first", "checking", "06/15/2026,RENT,-200.00\n")
+		h.add("first")
+		r := h.read("second", "checking", "06/15/2026,RENT,-200.00\n06/16/2026,GROCERY,-300.00\n")
+		if r.Counts != (Counts{Lines: 2, New: 1, Here: 1}) || r.Sums.Out.Amount != 300_00 || r.Sums.In.Amount != 0 {
+			t.Errorf("got counts %+v, sums %+v", r.Counts, r.Sums)
+		}
+	})
+}
+
 // A card that is kept with what is owed above zero books the same file with the other sign.
 func TestACardWithDebtAboveZero(t *testing.T) {
 	h := newHome(t)

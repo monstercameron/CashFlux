@@ -69,9 +69,9 @@ func (in *imported) say(account domain.Account, known bool, base string) said {
 	} else {
 		out.source = in.source()
 		out.reading, out.doubts, out.file = in.table(out.source, decimals, turned, known && account.Type == domain.TypeCreditCard)
-		if known && in.Answers[QuestionSign] == "" && out.doubts.Sign.Example == "" {
-			out.doubts.Sign.Example = contrary(account, out.file, code)
-		}
+	}
+	if known && in.Answers[QuestionSign] == "" && out.doubts.Sign.Example == "" {
+		out.doubts.Sign.Example = contrary(account, out.file, code, in.Bank || out.reading.Layout.Amount >= 0)
 	}
 	next := 0
 	for _, l := range in.lines {
@@ -100,13 +100,29 @@ func (in *imported) say(account domain.Account, known bool, base string) said {
 	return out
 }
 
-// contrary returns the amount of a payment on a card that would come out as a purchase, or nothing. A
-// file with such a line writes purchases above zero, and all its lines would be booked the wrong way.
-func contrary(account domain.Account, lines []statement.Line, code string) string {
+// contrary returns an example amount when a card file appears to write purchases above zero: either a
+// card repayment came out negative, or most non-repayment lines in a single-amount file are positive.
+func contrary(account domain.Account, lines []statement.Line, code string, singleAmount bool) string {
+	var firstPositive string
+	positive, negative := 0, 0
 	for _, line := range lines {
-		if line.HasAmount && line.Amount < 0 && importdraft.IsLikelyCardRepayment(account, line.Text, -line.Amount) {
-			return plain(line.Amount, code)
+		if !line.HasAmount || line.Amount == 0 {
+			continue
 		}
+		if line.Amount < 0 {
+			if importdraft.IsLikelyCardRepayment(account, line.Text, -line.Amount) {
+				return plain(line.Amount, code)
+			}
+			negative++
+			continue
+		}
+		if account.Type == domain.TypeCreditCard && !importdraft.IsLikelyCardRepayment(account, line.Text, line.Amount) {
+			positive++
+			firstPositive = cmp.Or(firstPositive, plain(line.Amount, code))
+		}
+	}
+	if singleAmount && account.Type == domain.TypeCreditCard && positive > negative {
+		return firstPositive
 	}
 	return ""
 }

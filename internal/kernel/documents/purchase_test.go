@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 const till = "CORNER MARKET\n06/14/2026\nBread 3.20\nMilk 1.10\nTax 0.20\nTOTAL 4.50\nVISA 4.50\n"
@@ -284,4 +285,80 @@ func TestOrdersFindTheirPayments(t *testing.T) {
 	if got := h.transaction("lamp"); got.CategoryID != "" || len(kerneltest.All(t, h.Fixture, kernel.TxnLinks)) != 0 {
 		t.Errorf("got %+v", got)
 	}
+}
+
+// Discounts on a receipt, other currencies, comma decimals, yen orders and per-item order totals (#618).
+func TestReceiptDiscountsCurrenciesAndForeignOrders(t *testing.T) {
+	t.Run("receipt discount lowers its category and keeps the split balanced", func(t *testing.T) {
+		h := newHome(t)
+		h.typed("pay", on(time.June, 14), "MARKET", -25_00)
+		text := "MARKET\n06/14/2026\nGroceries 18.00\nHousehold 12.00\nDiscount -5.00\nTOTAL 25.00\n"
+		r := h.receipt("disc", text, File{})
+		if r.Receipt == nil || r.Receipt.Total.Amount != 25_00 || !r.Receipt.Rest.IsZero() || len(r.Receipt.Lines) != 3 || r.Receipt.Lines[2].Amount.Amount != -5_00 {
+			t.Fatalf("got %+v", r.Receipt)
+		}
+		h.ok(h.s.Categorize(t.Context(), "disc", "food", r.Receipt.Lines[0].ID, r.Receipt.Lines[2].ID))
+		h.ok(h.s.Categorize(t.Context(), "disc", "home", r.Receipt.Lines[1].ID))
+		h.decide("disc", Decision{Kind: Same}, "1")
+		h.add("disc")
+		after := h.transaction("pay")
+		if got := split2(after); !reflect.DeepEqual(got, map[string]int64{"food": -13_00, "home": -12_00}) || !after.SplitsReconcile() {
+			t.Errorf("got %+v", after)
+		}
+	})
+
+	t.Run("a dollar receipt is not offered for a euro payment", func(t *testing.T) {
+		h := newHome(t)
+		euroAcct := account("euro", "Euro", domain.TypeChecking, 0)
+		euroAcct.Currency, euroAcct.OpeningBalance.Currency = "EUR", "EUR"
+		kerneltest.Seed(t, h.Fixture, kernel.Accounts, euroAcct)
+		h.change("eurpay", func(x *domain.Transaction) {
+			x.AccountID, x.Date, x.Desc, x.Amount, x.Source = "euro", on(time.June, 14), "MARKET", money.New(-25_00, "EUR"), domain.TxnSourceManual
+		})
+		r := h.receipt("usdrec", "MARKET\n06/14/2026\nGroceries 25.00\nTOTAL 25.00\n", File{AccountID: "checking"})
+		if len(r.Lines.Need) != 1 || len(r.Lines.Need[0].Others) != 0 {
+			t.Errorf("offered a euro payment for a dollar receipt: %+v", r.Lines.Need)
+		}
+	})
+
+	t.Run("orders in euros with a comma, in yen, and with per-item totals", func(t *testing.T) {
+		h := newHome(t)
+		eurAcct := account("euro", "Euro", domain.TypeChecking, 0)
+		eurAcct.Currency, eurAcct.OpeningBalance.Currency = "EUR", "EUR"
+		jpyAcct := account("yen", "Yen", domain.TypeChecking, 0)
+		jpyAcct.Currency, jpyAcct.OpeningBalance.Currency = "JPY", "JPY"
+		kerneltest.Seed(t, h.Fixture, kernel.Accounts, eurAcct, jpyAcct)
+		h.change("eurorder", func(x *domain.Transaction) {
+			x.AccountID, x.Date, x.Desc, x.Amount, x.Source = "euro", on(time.June, 10), "SHOP", money.New(-45_99, "EUR"), domain.TxnSourceManual
+		})
+		h.change("jpyorder", func(x *domain.Transaction) {
+			x.AccountID, x.Date, x.Desc, x.Amount, x.Source = "yen", on(time.June, 10), "SHOP", money.New(-4599, "JPY"), domain.TxnSourceManual
+		})
+		h.typed("multi", on(time.June, 10), "SHOP", -19_43)
+
+		csv := "Order ID,Order Date,Product Name,Quantity,Unit Price,Total Owed,Currency\n" +
+			"E-1,2026-06-10,Book,1,\"45,99\",\"45,99\",EUR\n" +
+			"J-1,2026-06-10,Tea,1,\"¥4,599\",\"¥4,599\",JPY\n" +
+			"U-1,2026-06-10,Cable,2,5.99,12.95,USD\n" +
+			"U-1,2026-06-10,Case,1,6.00,6.48,USD\n"
+		r := h.receipt("foreign", csv, File{Name: "orders.csv"})
+		if len(r.Lines.Need) != 3 {
+			t.Fatalf("got %+v", r.Lines)
+		}
+		want := map[string]struct {
+			amount int64
+			code   string
+			txnID  string
+		}{
+			"1": {-45_99, "EUR", "eurorder"},
+			"2": {-4599, "JPY", "jpyorder"},
+			"3": {-19_43, "USD", "multi"},
+		}
+		for _, l := range r.Lines.Need {
+			w := want[l.ID]
+			if l.Amount == nil || l.Amount.Amount != w.amount || l.Amount.Currency != w.code || len(l.Others) != 1 || l.Others[0].TransactionID != w.txnID {
+				t.Errorf("line %s: amount=%+v others=%+v, want %+v", l.ID, l.Amount, l.Others, w)
+			}
+		}
+	})
 }
