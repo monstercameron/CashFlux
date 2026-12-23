@@ -5,6 +5,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"strings"
@@ -211,8 +212,13 @@ func TestSupersededTabRefusesV2Sync(t *testing.T) {
 	if tabSuperseded() {
 		t.Fatal("the tab that owns the saved generation reads as superseded")
 	}
-	if _, err := adapter.ExportRedactedJSON(); err != nil {
+	if err := app.SetSettingKV(prefsKey, `{"serverToken":"made-up","weekStart":"monday"}`); err != nil {
+		t.Fatal(err)
+	}
+	if sent, err := adapter.ExportRedactedJSON(); err != nil {
 		t.Fatalf("current tab export: %v", err)
+	} else if bytes.Contains(sent, []byte("made-up")) || !bytes.Contains(sent, []byte("monday")) {
+		t.Errorf("the copy for the server has the connection of the device, or no preferences: %s", sent)
 	}
 
 	bumpDatasetGen() // another tab saved
