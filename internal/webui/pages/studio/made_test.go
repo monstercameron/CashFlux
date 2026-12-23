@@ -38,7 +38,7 @@ func (s *somePages) Address(_ context.Context, name, _ string) (string, error) {
 
 func (s *somePages) Add(_ context.Context, draft pages.Draft) (kernel.Receipt, error) {
 	s.added = append(s.added, draft)
-	return kernel.Receipt{}, nil
+	return kernel.Receipt{Changes: []kernel.Change{{ID: draft.ID, After: []byte("{}")}}}, nil
 }
 
 func (s *somePages) Edit(_ context.Context, edit pages.Edit) (kernel.Receipt, error) {
@@ -130,7 +130,11 @@ func TestAddPage(t *testing.T) {
 	s := webuitest.New(t).Open(t, "/studio", "/studio?view=pages&open=new", page.Page(page.Areas{Made: page.Example(), Pages: made}), page.Copy)
 	s.Fill("Name", "Garden")
 	s.Press("button", "Save and add tiles")
-	s.WaitFor("the page", func() bool { return len(made.added) == 1 && made.added[0].Name == "Garden" && made.added[0].ID != "" })
+	// The message comes after the form has led to the new page, so nothing runs any more when the test ends.
+	s.WaitFor("the message", has(s, "Page added"))
+	if len(made.added) != 1 || made.added[0].Name != "Garden" || made.added[0].ID == "" {
+		t.Errorf("added %+v", made.added)
+	}
 }
 
 // Without the area of pages there is no view for them.
