@@ -16,7 +16,7 @@
 #   scripts/port-look.sh --pages                                      that list for the last train that landed
 #
 # <what> is tip (the port branch), train (the newest train, or the tip if none waits) or a commit, and
-# after a + commits to put on top. A script without a folder is one of tools/webpreview/pages. It is
+# after a + commits to put on top, in their newest version. A script without a folder is one of tools/webpreview/pages. It is
 # called with the address of the app and a folder for pictures, and ends with 1 when something is wrong.
 #
 # Results land in the scratchpad of the session, or in --to: the pictures, and output.txt with what was
@@ -79,6 +79,17 @@ resolve() {
   git rev-parse --verify -q "$name^{commit}" || stop "no such commit: $1"
 }
 
+# newer prints the later version of the commit $1, by its subject: one that waits in the queue, or the
+# one that landed. It prints nothing when there is none.
+newer() {
+  local made subject waiting
+  IFS=$'\t' read -r made subject < <(git log -1 --format='%ct%x09%s' "$1")
+  waiting=$(cat "$store"/port-trains/[0-9]*-[0-9]* 2>/dev/null | cut -c1-40 | sort -u)
+  { [ -z "$waiting" ] || git log --no-walk --format='%ct%x09%h in the queue%x09%s' $waiting
+    git log -400 --format='%ct%x09%h on the branch%x09%s' "$branch"
+  } | SUBJECT=$subject awk -F'\t' -v made="$made" '$1 > made && substr($0, length($1 $2) + 3) == ENVIRON["SUBJECT"] { made = $1; found = $2 } END { print found }'
+}
+
 # await waits for a run, which the words find in the list of GitHub, and brings what it left here.
 start=$SECONDS run=""
 await() {
@@ -106,9 +117,15 @@ fi
 
 IFS=+ read -ra parts <<< "$what"
 base=$(resolve "${parts[0]}") || exit 2
+if [ "${parts[0]}" != tip ] && [ "${parts[0]}" != train ]; then
+  later=$(newer "$base")
+  [ -z "$later" ] || say "there is a newer version of ${base:0:8}: $later"
+fi
 tree=$(git rev-parse "$base^{tree}")
 for more in "${parts[@]:1}"; do
   more=$(resolve "$more") || exit 2
+  later=$(newer "$more")
+  [ -z "$later" ] || stop "${more:0:8} has been replaced: ${later/ / is }. Leave it out if the new one is on the branch"
   tree=$(git merge-tree --write-tree --merge-base="$more^" "$tree" "$more") || stop "${more:0:8} does not fit on top"
 done
 
