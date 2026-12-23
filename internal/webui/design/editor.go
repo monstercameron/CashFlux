@@ -56,7 +56,8 @@ type EditorOpts[T any] struct {
 	Says func(context.Context, T) ([]Sentence, error)
 	// SaysFirst lets nobody save before Says has answered about the draft as it stands.
 	SaysFirst bool
-	// History offers Undo and Redo above the fields, a step for each field that was left.
+	// History offers Undo and Redo above the fields, a step for each field that was left. Ctrl+Z and
+	// Ctrl+Shift+Z do the same while the focus is in the form.
 	History bool
 	// Actions are more buttons, under the form: "Not now".
 	Actions []widgets.Action
@@ -181,7 +182,7 @@ func (e editor) above(ctx context.Context) []h.Item {
 	}
 	if e.history {
 		steps := newSteps(e.draft)
-		items = append(items, h.OnFocusOut(func(h.Event) { steps.keep() }), steps.buttons(ctx))
+		items = append(items, h.OnFocusOut(func(h.Event) { steps.keep() }), h.OnKeyDown(steps.keys), steps.buttons(ctx))
 	}
 	return items
 }

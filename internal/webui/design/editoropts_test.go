@@ -102,6 +102,32 @@ func TestEditorStepsBackAndForward(t *testing.T) {
 	}
 }
 
+// The keys do what the buttons do.
+func TestEditorStepsWithTheKeys(t *testing.T) {
+	store := &saver{}
+	s := editing(t, design.EditorOpts[record]{Save: store.save, Close: store.close, History: true})
+	s.Fill("Name", "Holiday")
+	s.Field("Name").DispatchEventData("focusout", testkit.EventData{})
+	for i, c := range []struct {
+		key  testkit.EventData
+		want string
+	}{
+		{testkit.EventData{Key: "z"}, "Holiday"},
+		{testkit.EventData{Key: "z", CtrlKey: true, AltKey: true}, "Holiday"},
+		{testkit.EventData{Key: "z", CtrlKey: true}, "Savings"},
+		{testkit.EventData{Key: "z", CtrlKey: true}, "Savings"}, // nothing is left to take back
+		{testkit.EventData{Key: "Z", CtrlKey: true, ShiftKey: true}, "Holiday"},
+		{testkit.EventData{Key: "z", MetaKey: true}, "Savings"},
+		{testkit.EventData{Key: "y", CtrlKey: true}, "Holiday"},
+	} {
+		s.Field("Name").DispatchEventData("keydown", c.key)
+		s.Flush()
+		if got := s.Field("Name").Value(); got != c.want {
+			t.Errorf("key %d leaves the name %q, not %q", i+1, got, c.want)
+		}
+	}
+}
+
 func TestEditorOnAPage(t *testing.T) {
 	skipped, later := make(chan bool, 1), make(chan bool, 1)
 	store := &saver{}
