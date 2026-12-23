@@ -10,7 +10,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
-	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -52,7 +51,7 @@ func (p *page) ordering(ctx context.Context, first []goals.Ordered) h.Node {
 	s.tried = design.ReadBy(ctx, s.ids.Get, func(ctx context.Context, ids string) ([]goals.Ordered, error) {
 		return p.area.Order(ctx, strings.Split(ids, between))
 	})
-	router.GuardDirty(ctx, func(t *rx.Track) bool { return s.changed(t) && !s.saved.Get(t) })
+	design.GuardDirty(ctx, func(t *rx.Track) bool { return s.changed(t) && !s.saved.Get(t) })
 	return stacked(ctx, said(ctx, kit.Msg("web.goals.order.text")), func(ctx context.Context) h.Node {
 		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.goals.order"), Plain: true, Rows: func(t *rx.Track) []design.Row { return s.rows(ctx, t) }})
 	}, s.buttons)
