@@ -81,7 +81,7 @@ func rhyRosterSection(props rhyRosterProps) ui.Node {
 	meta := memoByRev(rhyRosterMetaCache, revKey(app)+"|"+now.Format("2006-01-02")+"|"+base, func() rhyRosterMeta {
 		// Price-creep percentages by flow name (positive changes only).
 		creep := map[string]int{}
-		if changes, err := subscriptions.DetectPriceChanges(app.Transactions(), rates, 3); err == nil {
+		if changes, err := subscriptions.DetectPriceChangesThrough(app.Transactions(), rates, 3, now); err == nil {
 			for _, c := range changes {
 				if c.PercentChange > 0 {
 					creep[strings.ToLower(strings.TrimSpace(c.Name))] = c.PercentChange

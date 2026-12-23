@@ -214,9 +214,10 @@ func SubscriptionsPanel(p SubscriptionsPanelProps) ui.Node {
 		}
 	}
 
+	modelNow := app.ClockNow()
 	var rawSubs []subscriptions.Subscription
 	if detectErr == nil {
-		rawSubs, detectErr = subscriptions.Detect(filteredTxns, rates, detectPrefs.MinOccurrencesOrDefault()) // C166: user-tunable sensitivity
+		rawSubs, detectErr = subscriptions.DetectThrough(filteredTxns, rates, detectPrefs.MinOccurrencesOrDefault(), modelNow) // C166: user-tunable sensitivity
 	}
 
 	// Build a lookup of ignored subscriptions by lower-case name so we can
@@ -295,7 +296,7 @@ func SubscriptionsPanel(p SubscriptionsPanelProps) ui.Node {
 	// filter, so Cigarettes/Gas/Pharmacy "price changes" survived the M5 cleanup.
 	// It now shares the exact rule the active list applies (essential spend,
 	// liability payments, planned recurring flows all excluded).
-	rawChanges, priceChangeErr := subscriptions.DetectPriceChanges(allTxns, rates, 3)
+	rawChanges, priceChangeErr := subscriptions.DetectPriceChangesThrough(allTxns, rates, 3, modelNow)
 	if detectErr == nil && priceChangeErr != nil {
 		detectErr = priceChangeErr
 	}
@@ -330,7 +331,6 @@ func SubscriptionsPanel(p SubscriptionsPanelProps) ui.Node {
 	}
 	// Prepare checked subscription totals and the trailing spend denominator once,
 	// before constructing any row or summary markup.
-	modelNow := app.ClockNow()
 	trailingSpend, shareErr := subscriptions.TrailingSpendChecked(allTxns, txnReadErr, modelNow, rates)
 	trailingExpense, trailingMonths := trailingSpend.TotalExpense, trailingSpend.EligibleMonths
 	if shareErr != nil {
