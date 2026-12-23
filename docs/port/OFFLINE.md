@@ -47,6 +47,25 @@ middle one):
 
 A browser keeps the compiled program only for an answer that came from the server. Packed, it compiled
 everything again each time, and what it kept grew from 106 to 445 MB. So the program is stored as it came.
+
+## The first start, and memory
+
+Measured by the owner of Accounts, also on GitHub with four processors and Chromium, on `/accounts` with the
+sample household. Each start had a new browser, and a server on the same computer sent the program unpacked, so
+the time of a real network comes on top. The middle one of five starts (run 51210734977, 257.9 MB):
+
+| | Fetched | Compiled | Heading | First click answered |
+| --- | --- | --- | --- | --- |
+| Full speed | 0.77 s | 0.98 s | 4.61 s | 5.89 s |
+| Page four times slower | 1.72 s | 2.57 s | 10.95 s | 12.96 s |
+
+The second starts above were measured on Home and on other machines, so the two tables don't compare
+directly.
+
+**The process of the page needs 1328 to 1367 MB at its highest**, and 1160 to 1179 MB three seconds after
+the heading (run 51216064813). Go's own memory is only 167 to 174 MB of it. That was Chromium on Linux; how much
+Safari needs is not known.
+
 Nobody has measured a phone yet.
 
 ## Safari

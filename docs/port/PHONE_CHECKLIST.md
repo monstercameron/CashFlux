@@ -7,7 +7,8 @@ without an entry was not tried.
 
 The program has 260 MB, and Safari ends a page that takes too much memory. Reports speak of about 300 MB for one
 page ([WebKit bug 269777](https://bugs.webkit.org/show_bug.cgi?id=269777)), and Safari doesn't say what the
-limit of a phone is. So this comes before everything else. Try it on the oldest iPhone that has to work.
+limit of a phone is. In Chromium on a computer the page needs about 1.3 GB at its highest
+([OFFLINE.md](OFFLINE.md)). So this comes before everything else. Try it on the oldest iPhone that has to work.
 
 1. Open the address of a release in Safari, not of a preview: a preview stores nothing.
 2. Home shows its figures. Note how many seconds that took.
