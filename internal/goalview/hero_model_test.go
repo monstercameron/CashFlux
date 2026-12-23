@@ -164,3 +164,57 @@ func TestMatchesHealthFilter(t *testing.T) {
 		t.Fatal("unknown filter must normalize to FilterAll")
 	}
 }
+
+// Goals that cannot be worked out must still be named when another goal needs a plan (#740).
+func TestBuildHeroSummaryNamesUnknownWhenAnotherNeedsPlan(t *testing.T) {
+	mkGoal := func(id, name string) domain.Goal {
+		return domain.Goal{ID: id, Name: name, TargetAmount: money.New(100000, "USD")}
+	}
+	cases := []struct {
+		name       string
+		view       View
+		wantSubKey string
+		wantLast   string
+	}{
+		{
+			name: "behind and unknown",
+			view: View{
+				Base:   "USD",
+				Missed: []domain.Goal{mkGoal("m1", "Car")},
+				Active: []domain.Goal{mkGoal("g1", "Rainy"), mkGoal("u1", "Trip")},
+				Rows:   map[string]RowModel{"u1": {Evaluation: goals.Evaluation{Err: currency.ErrUnknownRate}}},
+				Health: map[string]Pace{"g1": {Health: goals.HealthOnTrack, RequiredMinor: 20000, FairMinor: 50000, SurplusMinor: 100000}},
+			},
+			wantSubKey: "goalsGlance.subBreakdownUnknown",
+			wantLast:   "Trip",
+		},
+		{
+			name: "watch and unknown",
+			view: View{
+				Base:   "USD",
+				Active: []domain.Goal{mkGoal("g1", "Rainy"), mkGoal("w1", "Home"), mkGoal("u1", "Trip"), mkGoal("u2", "Bike")},
+				Rows: map[string]RowModel{
+					"u1": {Evaluation: goals.Evaluation{Err: currency.ErrUnknownRate}},
+					"u2": {Evaluation: goals.Evaluation{Err: currency.ErrUnknownRate}},
+				},
+				Health: map[string]Pace{
+					"g1": {Health: goals.HealthOnTrack, RequiredMinor: 20000, FairMinor: 50000, SurplusMinor: 100000},
+					"w1": {Health: goals.HealthWatch, RequiredMinor: 60000, FairMinor: 50000, SurplusMinor: 100000},
+				},
+			},
+			wantSubKey: "goalsGlance.subWatchOnlyUnknown",
+			wantLast:   "Trip, Bike",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := BuildHeroSummary(tc.view)
+			if got.SubKey != tc.wantSubKey {
+				t.Fatalf("SubKey = %q, want %q", got.SubKey, tc.wantSubKey)
+			}
+			if len(got.SubArgs) == 0 || got.SubArgs[len(got.SubArgs)-1] != tc.wantLast {
+				t.Fatalf("SubArgs = %v, want last arg %q", got.SubArgs, tc.wantLast)
+			}
+		})
+	}
+}

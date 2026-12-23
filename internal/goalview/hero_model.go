@@ -205,8 +205,13 @@ func BuildHeroSummary(v View) HeroSummary {
 			s.HeadlineKey = "goalsGlance.headNeedsPlan"
 			s.HeadlineArgs = []any{s.NeedsPlanCount, s.TotalOpen}
 		}
-		s.SubKey = "goalsGlance.subBreakdown"
-		s.SubArgs = []any{s.OnTrackCount, s.WatchCount, s.RiskCount}
+		if len(s.Unknown) > 0 {
+			s.SubKey = "goalsGlance.subBreakdownUnknown"
+			s.SubArgs = []any{s.OnTrackCount, s.WatchCount, s.RiskCount, strings.Join(s.Unknown, ", ")}
+		} else {
+			s.SubKey = "goalsGlance.subBreakdown"
+			s.SubArgs = []any{s.OnTrackCount, s.WatchCount, s.RiskCount}
+		}
 	default:
 		s.Tone = HeroToneAttention
 		s.StatusPillKey = "goalsGlance.pillWatch"
@@ -217,8 +222,13 @@ func BuildHeroSummary(v View) HeroSummary {
 			s.HeadlineKey = "goalsGlance.headNeedsPlan"
 			s.HeadlineArgs = []any{s.NeedsPlanCount, s.TotalOpen}
 		}
-		s.SubKey = "goalsGlance.subWatchOnly"
-		s.SubArgs = []any{s.OnTrackCount, s.WatchCount}
+		if len(s.Unknown) > 0 {
+			s.SubKey = "goalsGlance.subWatchOnlyUnknown"
+			s.SubArgs = []any{s.OnTrackCount, s.WatchCount, strings.Join(s.Unknown, ", ")}
+		} else {
+			s.SubKey = "goalsGlance.subWatchOnly"
+			s.SubArgs = []any{s.OnTrackCount, s.WatchCount}
+		}
 	}
 
 	return s
