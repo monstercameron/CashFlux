@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 )
 
 // drawer holds the filters, the saved views and, on phones, the search.
@@ -84,11 +85,36 @@ func (f *filters) views(ctx context.Context) h.Node {
 			})
 		}),
 		h.If(active, func(ctx context.Context) h.Node {
-			return h.Div(kit.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.filter.forget"), Variant: kit.Outline,
+			return h.Div(linksStyle.Sheet(), f.viewActions(), kit.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.filter.forget"), Variant: kit.Outline,
 				OnClick: func() { v.Forget(v.Active(rx.Untracked())) }}))
 		}),
 		h.If(unsaved, f.saveView),
 	)
+}
+
+// viewActions are the buttons of the page for the view in use.
+func (f *filters) viewActions() h.Node {
+	v := f.Views
+	if v.Actions == nil {
+		return h.Fragment()
+	}
+	actions := func(t *rx.Track) []widgets.Action { return v.Actions(t, v.Active(t)) }
+	shape := func(t *rx.Track) string {
+		var out strings.Builder
+		for _, a := range actions(t) {
+			out.WriteString(actionShape(a) + " ")
+		}
+		return out.String()
+	}
+	return h.Key(shape, func(ctx context.Context, _ string) h.Node {
+		var buttons []h.Item
+		for i, first := range actions(rx.Untracked()) {
+			o := actionOpts(ctx, first, func(t *rx.Track) widgets.Action { return at(actions(t), i) })
+			o.Size, o.Variant = kit.SizeMd, kit.Outline // as the button beside it
+			buttons = append(buttons, kit.Button(ctx, o))
+		}
+		return h.Fragment(buttons...)
+	})
 }
 
 // saveView asks for a name only when somebody wants to save: most people never do.

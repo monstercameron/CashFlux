@@ -16,6 +16,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 )
 
 // SearchKey is the word of the address that holds what was searched for.
@@ -55,6 +56,9 @@ type ViewsOpts struct {
 	// Active is the view the filters add up to now, or nothing.
 	Active               rx.Getter[string]
 	Choose, Save, Forget func(name string)
+	// Actions are what else the page can do with the view in use, such as "Show on Home". They stand beside
+	// "Forget this view". One that turns into its opposite keeps its ID, and with it the focus.
+	Actions func(t *rx.Track, name string) []widgets.Action
 }
 
 var (

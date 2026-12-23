@@ -7,6 +7,7 @@ package design_test
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
@@ -73,7 +75,7 @@ func TestSearchFollowsTypingAndTheAddress(t *testing.T) {
 }
 
 func TestSavedViews(t *testing.T) {
-	names, active := rx.NewEqual([]string{"House"}, nil), rx.New("")
+	names, active, shown := rx.NewEqual([]string{"House"}, nil), rx.New(""), rx.New(false)
 	var mu sync.Mutex
 	var did []string
 	note := func(what string) func(string) {
@@ -85,16 +87,27 @@ func TestSavedViews(t *testing.T) {
 	}
 	s := openFilters(t, "?open=filters&priority=high", &design.ViewsOpts{
 		Names: names.Get, Active: active.Get, Choose: note("choose"), Save: note("save"), Forget: note("forget"),
+		Actions: func(t *rx.Track, name string) []widgets.Action {
+			if shown.Get(t) {
+				return []widgets.Action{{ID: "home", Label: kit.Lit("Take off Home"), OnClick: func() { note("take off")(name) }}}
+			}
+			return []widgets.Action{{ID: "home", Label: kit.Lit("Show on Home"), OnClick: func() { note("show")(name); shown.Set(true) }}}
+		},
 	})
+	if strings.Contains(s.Text(), "Show on Home") {
+		t.Error("there is no view in use yet")
+	}
 	s.Press("button", "Save this view")
 	s.Fill("Name", "This week")
 	s.Press("button", "Save")
 	s.Field("Saved views").Change("House")
 	active.Set("House")
+	s.Press("button", "Show on Home")
+	s.Press("button", "Take off Home")
 	s.Press("button", "Forget this view")
 	mu.Lock()
 	defer mu.Unlock()
-	if want := []string{"save This week", "choose House", "forget House"}; !slices.Equal(did, want) {
+	if want := []string{"save This week", "choose House", "show House", "take off House", "forget House"}; !slices.Equal(did, want) {
 		t.Errorf("did %q, want %q", did, want)
 	}
 }

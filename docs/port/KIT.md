@@ -157,7 +157,7 @@ func PeriodDays(rc *router.Context, o PeriodOpts) rx.Getter[Days]
 type Filter struct { ID string; Label kit.Text; Options rx.Getter[[]kit.Option]; Several bool; Range *AmountRange }
 type AmountRange struct { Min, Max string; Currency rx.Getter[string] }
 type FiltersOpts struct { Search kit.Text; KeepSearch bool; Filters []Filter; Matches rx.Getter[string]; Views *ViewsOpts }
-type ViewsOpts struct { Names rx.Getter[[]string]; Active rx.Getter[string]; Choose, Save, Forget func(name string) }
+type ViewsOpts struct { Names rx.Getter[[]string]; Active rx.Getter[string]; Choose, Save, Forget func(name string); Actions func(t *rx.Track, name string) []widgets.Action }
 func Filters(ctx context.Context, rc *router.Context, o FiltersOpts) h.Node
 func ClearFilters(rc *router.Context, all []Filter) // for the page on which nothing matches
 
