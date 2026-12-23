@@ -298,12 +298,40 @@ func TestSettle(t *testing.T) {
 	}
 	kerneltest.Seed(t, f, kernel.Transactions, pays("p1", "car", on(5, 5), 620_00)...)
 	settle("a payment from before", map[string]int64{})
-	settle("a new payment", map[string]int64{may: -99_90}, "p1")
+	before := f.Store.Dump()
+	f.Identity.Become(domain.RoleViewer)
+	if _, err := old.Settle(t.Context(), []string{"p1"}); !errors.Is(err, kernel.ErrForbidden) {
+		t.Errorf("viewer: %v", err)
+	}
+	f.Identity.Become(domain.RoleOwner)
+	full := errors.New("disk is full")
+	f.Store.FailCommits(full)
+	if _, err := old.Settle(t.Context(), []string{"p1"}); !errors.Is(err, full) {
+		t.Errorf("disk full: %v", err)
+	}
+	f.Store.FailCommits(nil)
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Error("a refused settle left something behind")
+	}
+	receipt, err := old.Settle(t.Context(), []string{"p1"})
+	if err != nil || !receipt.Changed() {
+		t.Fatalf("settle: %+v, %v", receipt, err)
+	}
+	expect(t, f, "a new payment", map[string]int64{may: -99_90})
+	if _, err := f.Undo(t.Context(), receipt); err != nil || !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Errorf("undo: %v", err)
+	}
+	settle("a new payment again", map[string]int64{may: -99_90}, "p1")
 	settle("the same again", map[string]int64{may: -99_90}, "p1")
 	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "bank", AccountID: "car", Date: on(5, 7), Desc: "Interest", Amount: usd(-99_12)})
 	settle("the lender's charge", map[string]int64{"bank": -99_12})
-	f.Store.FailCommits(errors.New("disk is full"))
+	f.Store.FailCommits(full)
 	if _, err := old.Settle(t.Context(), nil); err != nil {
 		t.Errorf("nothing to do, and still a commit: %v", err)
+	}
+	f.Store.FailCommits(nil)
+	empty := kerneltest.New(t)
+	if r, err := loans.NewOld(empty.Kernel).Settle(t.Context(), []string{"p1"}); err != nil || r.Changed() {
+		t.Errorf("empty household: %+v, %v", r, err)
 	}
 }

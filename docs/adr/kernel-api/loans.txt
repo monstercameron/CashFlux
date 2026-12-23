@@ -149,10 +149,10 @@ Placeint
 // TwoWeeks is what paying half every two weeks does. It is nil when that saves no interest or when
 // the loan does not end.
 TwoWeeks*TwoWeeks
-// Balances is what is owed today and after each payment as things stand, FasterBalances those of
-// Chosen. A schedule of more than 120 payments is given after every twelfth of them, and after the
-// last. Each is empty when that schedule does not end; FasterBalances also without Chosen.
-Balances, FasterBalances[]DayAmount
+// Balances is what is owed today and after each payment as things stand. A schedule of more than
+// 120 payments is given after every twelfth of them, and after the last. Empty when that schedule
+// does not end.
+Balances[]DayAmount
 // Years are all payments by calendar year, with Chosen when there is one. They are empty when that
 // schedule does not end.
 Years[]Year
