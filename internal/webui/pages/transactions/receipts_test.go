@@ -42,7 +42,7 @@ func withReceipts(t *testing.T, app *webuitest.App, broken *atomic.Bool, shown *
 			shown.Store(fileID)
 			return design.PickedFile{Name: "receipt.png", MIME: "image/png", Data: []byte("a")}, nil
 		},
-	}), page.Copy)
+	}, nil), page.Copy)
 }
 
 func TestAddReceipt(t *testing.T) {

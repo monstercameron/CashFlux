@@ -157,5 +157,6 @@ func (p *ledger) saved(ctx context.Context) *design.ViewsOpts {
 			id := named(name).ID
 			p.run(ctx, "web.filter.forgotten", func(ctx context.Context) (kernel.Receipt, error) { return p.area.ForgetView(ctx, id) })
 		},
+		Actions: p.onHome(ctx),
 	}
 }

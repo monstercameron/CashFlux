@@ -14,6 +14,8 @@ var doneCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.did.count":        "Counts in reports again",
 	"web.transactions.did.transfer":     "Made a transfer",
 	"web.transactions.did.payment":      "No longer a transfer",
+	"web.transactions.did.home":         "Shows on Home",
+	"web.transactions.did.homeOff":      "Taken off Home",
 	"web.transactions.did.link":         "Linked",
 	"web.transactions.did.unlink":       "Unlinked",
 	"web.transactions.did.split":        "Split saved",

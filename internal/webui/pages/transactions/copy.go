@@ -71,6 +71,8 @@ var pageCopy = i18n.Catalog{Messages: map[string]string{
 }}
 
 var filterCopy = i18n.Catalog{Messages: map[string]string{
+	"web.transactions.home.show":     "Show on Home",
+	"web.transactions.home.off":      "Take off Home",
 	"web.transactions.search":        "Search transactions",
 	"web.transactions.any":           "Any",
 	"web.transactions.time":          "Time",

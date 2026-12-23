@@ -28,10 +28,13 @@ import (
 type ledger struct {
 	area   transactions.API
 	files  Receipts
+	home   Home
 	rc     *router.Context
 	look   rx.Getter[look]
 	data   *design.Data[sheet]
 	opened *design.Data[record]
+	// pinned are the saved views that show on Home.
+	pinned *design.Data[map[string]bool]
 	do     *design.Command
 	phone  rx.Getter[bool]
 	// first is the household's day until the kernel has answered.
@@ -61,18 +64,20 @@ type sheet struct {
 	forSome bool
 }
 
-// Page returns the page on the transactions area, without new receipts.
-func Page(area transactions.API) router.PageFunc { return New(area, Receipts{}) }
+// Page returns the page on the transactions area, without new receipts and without Home.
+func Page(area transactions.API) router.PageFunc { return New(area, Receipts{}, nil) }
 
-// New returns the page on the transactions area, with the files that receipts are kept in.
-func New(area transactions.API, files Receipts) router.PageFunc {
+// New returns the page on the transactions area, with the files that receipts are kept in and
+// with Home for saved views.
+func New(area transactions.API, files Receipts, home Home) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		if made, ok := area.(*example); ok {
 			made.commits = design.Use(ctx).Commits
 		}
-		p := &ledger{area: area, files: files, rc: rc, look: lookAt(rc), do: design.NewCommand(ctx), first: design.Use(ctx).Kernel.Today(), unfolded: rx.NewEqual(nil, sameIDs), pointed: rx.New("")}
+		p := &ledger{area: area, files: files, home: home, rc: rc, look: lookAt(rc), do: design.NewCommand(ctx), first: design.Use(ctx).Kernel.Today(), unfolded: rx.NewEqual(nil, sameIDs), pointed: rx.New("")}
 		p.data = design.ReadBy(ctx, p.look, p.read)
 		p.opened = design.ReadBy(ctx, p.asked, p.record)
+		p.pinned = p.pinnedViews(ctx)
 		p.phone = observers.MatchMedia(ctx, ds.BelowMD)
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{

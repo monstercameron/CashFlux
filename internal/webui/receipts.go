@@ -15,10 +15,11 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/pages/transactions"
 )
 
-// transactionsPage gives Transactions the household's files, for the receipts of a payment.
+// transactionsPage gives Transactions the household's files, for the receipts of a payment, and Home,
+// for its saved views. Without one of them the page does not offer what needs it.
 func transactionsPage(host *apphost.Host) func(kerneltransactions.API) router.PageFunc {
 	return func(area kerneltransactions.API) router.PageFunc {
-		return transactions.New(area, receipts(host.Artifacts))
+		return transactions.New(area, receipts(host.Artifacts), host.Dashboard)
 	}
 }
 
