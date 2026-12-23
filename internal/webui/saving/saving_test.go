@@ -85,6 +85,8 @@ func (k *keeper) Rescue(context.Context) (settings.File, error) {
 
 func (k *keeper) StartOver(context.Context) error { return k.call("new") }
 
+func (k *keeper) SaveAgain(context.Context) error { return k.call("save-again") }
+
 type screen struct {
 	*webuitest.Screen
 	*keeper
@@ -318,6 +320,29 @@ func TestTheEarlierCashFluxIsBack(t *testing.T) {
 	s.says(t, "Only the new CashFlux can open that copy.")
 	s.Press("button", "Download a copy of this window")
 	s.waits(t, "copied")
+}
+
+func TestWhatWasSavedIsGone(t *testing.T) {
+	s := open(t, settings.SavingStatus{State: settings.SavingStopped, Trouble: settings.TroubleGone, Unsaved: 1})
+	s.says(t, "What was saved on this device is gone")
+	s.says(t, "This window still has your household, and nothing is written by itself.")
+	if text := s.Text(); strings.Contains(text, "Open what is saved") || strings.Contains(text, "Start a new household") {
+		t.Errorf("it says %q", text)
+	}
+	s.fail(errDevice)
+	s.Press("button", "Save it here again")
+	s.waits(t, "save-again")
+	s.says(t, "Nothing was changed.")
+
+	s.fail(nil)
+	s.Press("button", "Download a copy of this window")
+	s.waits(t, "copied")
+	s.says(t, "You have a copy of this window. You can still save this household here again")
+
+	s.Press("button", "Save it here again")
+	s.WaitFor("save-again twice", func() bool { return s.called("save-again") == 2 })
+	s.status.Set(settings.SavingStatus{})
+	s.WaitFor("the message to go", func() bool { return !strings.Contains(s.Text(), "is gone") })
 }
 
 func TestADamagedHousehold(t *testing.T) {

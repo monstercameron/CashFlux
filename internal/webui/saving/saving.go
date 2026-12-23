@@ -69,6 +69,9 @@ func Frame(o Options, frame router.LayoutFunc) router.LayoutFunc {
 			case settings.SavingFails:
 				return s.failing(ctx)
 			case settings.SavingStopped:
+				if now.trouble == settings.TroubleGone {
+					return s.gone(ctx)
+				}
 				if now.trouble != "" {
 					return s.over(ctx, now.trouble)
 				}
@@ -231,6 +234,24 @@ func (s *saving) stopped(ctx context.Context) h.Node {
 	)
 }
 
+// gone says that what was saved on this device vanished while this window was open, without this
+// window knowing that somebody erased it. Nothing is written by itself.
+func (s *saving) gone(ctx context.Context) h.Node {
+	return design.Notice(ctx, widgets.AlertOpts{
+		Common: kit.Common{ID: "saving"}, Tone: widgets.ToneWarning, Live: true, Title: kit.Msg("web.saving.gone"),
+		Text: kit.Fn(func(t *rx.Track) string {
+			if s.Status(t).Copied {
+				return i18n.T(ctx, "web.saving.gone.copied")
+			}
+			return i18n.T(ctx, "web.saving.gone.text")
+		}),
+		Actions: []widgets.Action{
+			s.action("save-again", "web.saving.gone.save", kit.Primary, s.saveAgain),
+			s.action("copy", "web.saving.stopped.copy", kit.Secondary, s.copy),
+		},
+	})
+}
+
 // over says that this version cannot save the household any more, since something has changed while the
 // window was open.
 func (s *saving) over(ctx context.Context, trouble settings.Trouble) h.Node {
@@ -376,6 +397,12 @@ func (s *saving) openSaved(sure bool) func(context.Context) {
 
 func (s *saving) startOver(ctx context.Context) {
 	if err := s.Saving.StartOver(ctx); err != nil {
+		say(ctx, widgets.ToneDanger, kit.Msg("web.saving.open.failed"))
+	}
+}
+
+func (s *saving) saveAgain(ctx context.Context) {
+	if err := s.Saving.SaveAgain(ctx); err != nil {
 		say(ctx, widgets.ToneDanger, kit.Msg("web.saving.open.failed"))
 	}
 }

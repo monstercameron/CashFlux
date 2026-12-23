@@ -81,6 +81,7 @@ type Keeper struct {
 	stop    func() // the save that waits, or nil
 	tries   int    // failed saves in a row
 	lacks   bool   // see Lacks
+	erased  bool   // the device was erased; nothing more is written
 	telling sync.Mutex
 }
 
@@ -114,11 +115,18 @@ func New(place *Place, o Options) *Keeper {
 func (k *Keeper) Open(ctx context.Context, home Household) (bool, error) {
 	k.turn.Lock()
 	defer k.turn.Unlock()
+	if k.isErased() {
+		return false, ErrErased
+	}
 	k.home = home
 	k.mu.Lock()
 	k.lacks = false
 	k.mu.Unlock()
 	seen, err := k.place.Open(ctx)
+	if errors.Is(err, ErrErased) {
+		k.Stop()
+		return false, err
+	}
 	if err == nil && seen.Dataset != nil && k.holds() {
 		return false, fmt.Errorf("keep: open the household: %w", ErrUnsaved)
 	}
@@ -172,6 +180,9 @@ func unopened(err error) settings.Trouble {
 // clean is used in set: this window holds what is on the device, and the first through changes are in it.
 // What came after them is not saved.
 func (k *Keeper) clean(through int) {
+	if k.erased {
+		return
+	}
 	if k.stop != nil {
 		k.stop()
 		k.stop = nil
@@ -202,6 +213,9 @@ func (k *Keeper) holds() bool {
 func (k *Keeper) StartOver(ctx context.Context) error {
 	k.turn.Lock()
 	defer k.turn.Unlock()
+	if k.isErased() {
+		return ErrErased
+	}
 	switch status := k.Status(); {
 	case status.State != settings.SavingUnopened:
 		return nil
@@ -230,8 +244,8 @@ func (k *Keeper) Status() settings.SavingStatus {
 func (k *Keeper) now() settings.SavingStatus {
 	out := k.status
 	out.Unsaved, out.Copied = k.changes-k.saved, k.copied >= k.changes
-	if out.State == settings.SavingStopped && out.Trouble == "" {
-		out.Unsaved = max(1, out.Unsaved) // the app's own work changes the household as well
+	if out.State == settings.SavingStopped && (out.Trouble == "" || out.Trouble == settings.TroubleGone) {
+		out.Unsaved = max(1, out.Unsaved) // this window holds changes, or the last copy of the household
 	}
 	return out
 }
@@ -252,10 +266,17 @@ func (k *Keeper) set(change func()) {
 
 // Committed implements kernel.Observer.
 func (k *Keeper) Committed(_ context.Context, receipt kernel.Receipt) {
+	if receipt.Command == device.CommandErase {
+		k.Stop()
+		return
+	}
 	if receipt.Command == device.CommandEnter || receipt.Command == device.CommandFollow {
 		return // it came from the device
 	}
 	k.set(func() {
+		if k.erased {
+			return
+		}
 		k.changes++
 		if k.status.State != settings.SavingQuiet {
 			return // a retry is waiting, or the person has to decide
@@ -272,6 +293,9 @@ func (k *Keeper) Committed(_ context.Context, receipt kernel.Receipt) {
 
 // plan lets a save start later. The caller holds mu.
 func (k *Keeper) plan(wait time.Duration) {
+	if k.erased {
+		return
+	}
 	if k.stop != nil {
 		k.stop()
 	}
@@ -311,12 +335,15 @@ func (k *Keeper) Alone(ctx context.Context, do func() error) error {
 // save is Save with turn held.
 func (k *Keeper) save(ctx context.Context) error {
 	k.mu.Lock()
-	state, through := k.status.State, k.changes
+	erased, state, through := k.erased, k.status.State, k.changes
 	if k.stop != nil {
 		k.stop()
 		k.stop = nil
 	}
 	k.mu.Unlock()
+	if erased {
+		return ErrErased
+	}
 	if state == settings.SavingStopped || state == settings.SavingUnopened {
 		return ErrUnsaved
 	}
@@ -324,14 +351,28 @@ func (k *Keeper) save(ctx context.Context) error {
 	if err == nil {
 		_, err = k.home.Save(ctx)
 	}
+	if errors.Is(err, ErrErased) {
+		k.Stop()
+		return ErrErased
+	}
+	if errors.Is(err, ErrGone) {
+		k.gone()
+		return ErrGone
+	}
 	if err != nil && problem(err) == device.ProblemElsewhere {
-		if other, err := k.follow(ctx); other || err != nil {
-			return err
+		if other, followErr := k.follow(ctx); other || followErr != nil {
+			if followErr == nil && k.isErased() {
+				return ErrErased
+			}
+			return followErr
 		}
 		// Nothing else is there after all. The next save shows whether that is so.
 	}
 	news := false
 	k.set(func() {
+		if k.erased {
+			return
+		}
 		if errors.Is(err, ErrNewer) || errors.Is(err, ErrServer) {
 			k.halt(unopened(err)) // a change of the passcode that this version must not finish
 			return
@@ -347,6 +388,9 @@ func (k *Keeper) save(ctx context.Context) error {
 			k.plan(pause)
 		}
 	})
+	if k.isErased() {
+		return ErrErased
+	}
 	if news && k.o.Saved != nil {
 		k.o.Saved()
 	}
@@ -358,6 +402,9 @@ func (k *Keeper) save(ctx context.Context) error {
 
 // failed is used in set.
 func (k *Keeper) failed(why settings.Trouble) {
+	if k.erased {
+		return
+	}
 	k.status = settings.SavingStatus{State: settings.SavingFails, Trouble: why}
 	wait := min(lastTry, firstTry<<min(k.tries, 5))
 	k.tries++
@@ -400,6 +447,9 @@ func problem(err error) string {
 
 // Try does now what did not work: it opens the household or saves it.
 func (k *Keeper) Try(ctx context.Context) error {
+	if k.isErased() {
+		return ErrErased
+	}
 	if k.Status().State != settings.SavingUnopened {
 		return k.Save(ctx)
 	}
@@ -426,6 +476,9 @@ func (k *Keeper) Rescue(ctx context.Context) (settings.File, error) {
 func (k *Keeper) Elsewhere(ctx context.Context) error {
 	k.turn.Lock()
 	defer k.turn.Unlock()
+	if k.isErased() {
+		return nil
+	}
 	if state := k.Status().State; state == settings.SavingStopped || state == settings.SavingUnopened {
 		return nil
 	}
@@ -436,6 +489,15 @@ func (k *Keeper) Elsewhere(ctx context.Context) error {
 // follow reports whether another window has saved something. It is called with turn held.
 func (k *Keeper) follow(ctx context.Context) (bool, error) {
 	seen, other, err := k.place.Look(ctx)
+	if errors.Is(err, ErrErased) {
+		k.Stop()
+		return true, nil
+	}
+	if errors.Is(err, ErrGone) {
+		k.o.Log.WarnContext(ctx, "what was saved on the device is gone")
+		k.gone()
+		return true, ErrGone
+	}
 	if err == nil && !other {
 		return false, nil
 	}
@@ -467,6 +529,9 @@ func (k *Keeper) follow(ctx context.Context) (bool, error) {
 
 // halt is used in set: this window saves nothing until the person has decided.
 func (k *Keeper) halt(why settings.Trouble) {
+	if k.erased {
+		return
+	}
 	if k.stop != nil {
 		k.stop()
 		k.stop = nil
@@ -491,6 +556,9 @@ func (k *Keeper) Copied(through int) {
 func (k *Keeper) OpenSaved(ctx context.Context, sure bool) error {
 	k.turn.Lock()
 	defer k.turn.Unlock()
+	if k.isErased() {
+		return ErrErased
+	}
 	status := k.Status()
 	if status.State != settings.SavingStopped {
 		return nil
@@ -509,39 +577,4 @@ func (k *Keeper) OpenSaved(ctx context.Context, sure bool) error {
 	k.place.Take(seen)
 	k.set(func() { k.clean(through) })
 	return nil
-}
-
-// Leave saves what is not saved before the window closes, and reports whether there is anything. The
-// device may be slower than the window, so the app warns when it is true.
-func (k *Keeper) Leave() bool {
-	if !k.Unsaved() {
-		return false
-	}
-	go func() { _ = k.Save(context.Background()) }()
-	return true
-}
-
-// Unsaved reports whether changes that commands made would be lost if the window closed now. SaveAll also
-// finds what changed without a command.
-func (k *Keeper) Unsaved() bool {
-	status := k.Status()
-	return status.State != settings.SavingUnopened && status.Unsaved > 0 && (status.State != settings.SavingStopped || !status.Copied)
-}
-
-// SaveAll returns nil when nothing would be lost if the page were loaded again now. That can also be true
-// of a window that saves nothing: it could not open the household, or another one has stopped it, and
-// it has no changes that no copy has. Loading a newer version is often what helps there.
-func (k *Keeper) SaveAll(ctx context.Context) error {
-	for range 3 {
-		if state := k.Status().State; (state == settings.SavingUnopened || state == settings.SavingStopped) && !k.Unsaved() {
-			return nil
-		}
-		if err := k.Save(ctx); err != nil {
-			return err
-		}
-		if !k.Unsaved() {
-			return nil
-		}
-	}
-	return ErrUnsaved // somebody goes on changing something
 }

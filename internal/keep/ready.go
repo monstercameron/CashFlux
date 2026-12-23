@@ -36,6 +36,14 @@ func (p *Place) await(ctx context.Context) error {
 // household is not open. After an error the caller holds nothing.
 func (p *Place) lock(ctx context.Context) error {
 	p.mu.Lock()
+	if p.erased {
+		p.mu.Unlock()
+		return ErrErased
+	}
+	if p.gone {
+		p.mu.Unlock()
+		return ErrGone
+	}
 	open := p.open
 	p.mu.Unlock()
 	if !open {
@@ -45,6 +53,14 @@ func (p *Place) lock(ctx context.Context) error {
 		return err
 	}
 	p.mu.Lock()
+	if p.erased {
+		p.mu.Unlock()
+		return ErrErased
+	}
+	if p.gone {
+		p.mu.Unlock()
+		return ErrGone
+	}
 	if !p.open {
 		p.mu.Unlock()
 		return ErrClosed
@@ -56,6 +72,9 @@ func (p *Place) lock(ctx context.Context) error {
 // which would lose what is damaged. ErrChanged means that there is another household by now, and Look
 // returns that.
 func (p *Place) mend(ctx context.Context) error {
+	if p.erased {
+		return ErrErased
+	}
 	if !p.open || p.seen.broken == nil {
 		return nil
 	}
@@ -71,6 +90,10 @@ func (p *Place) mend(ctx context.Context) error {
 		now, _, err := p.look(ctx)
 		if err != nil {
 			return fmt.Errorf("keep: repair the household: %w", err)
+		}
+		if p.had() && now.Dataset == nil {
+			p.open, p.gone = false, true
+			return ErrGone
 		}
 		if now.Workspace != p.seen.Workspace || !bytes.Equal(now.Dataset, p.seen.broken.dataset) {
 			break
@@ -116,6 +139,9 @@ func (k *Keeper) await(ctx context.Context) error {
 
 // saves reports whether this window saves, or tries to.
 func (k *Keeper) saves() bool {
+	if k.isErased() {
+		return false
+	}
 	state := k.Status().State
 	return state != settings.SavingStopped && state != settings.SavingUnopened
 }

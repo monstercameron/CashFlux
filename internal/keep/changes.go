@@ -102,7 +102,7 @@ func (p *Place) Long() bool {
 // Tidy writes the household whole when many changes lie beside it, so that it opens quickly the next time.
 // It takes long for a large one. The app calls it when nobody looks at the window.
 func (k *Keeper) Tidy(ctx context.Context) error {
-	if !k.place.Long() {
+	if k.isErased() || !k.place.Long() {
 		return nil
 	}
 	if err := k.place.await(ctx); err != nil {
@@ -110,13 +110,30 @@ func (k *Keeper) Tidy(ctx context.Context) error {
 	}
 	k.turn.Lock()
 	defer k.turn.Unlock()
-	if k.Status().State != settings.SavingQuiet || !k.place.Long() {
+	if k.isErased() || k.Status().State != settings.SavingQuiet || !k.place.Long() {
 		return nil
 	}
 	through := k.count()
 	if err := k.home.Hand(ctx, func(dataset []byte) error {
 		return k.place.Set(map[string]string{saved.DatasetKey: string(dataset)})
 	}); err != nil {
+		if errors.Is(err, ErrErased) {
+			k.Stop()
+			return ErrErased
+		}
+		if errors.Is(err, ErrGone) {
+			k.gone()
+			return ErrGone
+		}
+		if problem(err) == device.ProblemElsewhere {
+			_, followErr := k.follow(ctx)
+			if errors.Is(followErr, ErrGone) {
+				return ErrGone
+			}
+			if k.isErased() {
+				return ErrErased
+			}
+		}
 		k.o.Log.WarnContext(ctx, "the changes stay beside the household", "err", err)
 		return err // they are saved, and the next save says whether something is wrong
 	}

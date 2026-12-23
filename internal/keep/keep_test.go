@@ -432,11 +432,20 @@ func TestTheOtherWindowDeletesEverything(t *testing.T) {
 	one.clock.ring(t)
 	ok(t, two.Elsewhere(t.Context()))
 	ok(t, one.place.Set(map[string]string{saved.DatasetKey: ""}))
-	ok(t, two.Elsewhere(t.Context()))
-	two.shows(t, "")
+	if err := two.Elsewhere(t.Context()); !errors.Is(err, keep.ErrGone) {
+		t.Fatalf("Elsewhere = %v, want ErrGone", err)
+	}
+	two.shows(t, "one")
+	two.is(t, settings.SavingStatus{State: settings.SavingStopped, Trouble: settings.TroubleGone, Unsaved: 1})
+	if !two.Leave() {
+		t.Error("Leave() = false when saved household vanished without known erase")
+	}
 	for name := range d.values {
 		t.Errorf("%s is left", name)
 	}
+	ok(t, two.SaveAgain(t.Context()))
+	two.is(t, settings.SavingStatus{Copied: true})
+	d.holds(t, "one")
 }
 
 func TestReadingTheOtherWindowFails(t *testing.T) {

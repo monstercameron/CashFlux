@@ -58,6 +58,10 @@ func (p *Place) ChangeLock(ctx context.Context, prepare func(now map[string]stri
 	if err != nil {
 		return err
 	}
+	if p.had() && seen.Dataset == nil {
+		p.open, p.gone = false, true
+		return ErrGone
+	}
 	if at.repair || !same(p.seen.known, seen.known) {
 		return ErrChanged
 	}
@@ -133,6 +137,9 @@ func (p *Place) Settle(ctx context.Context) error {
 }
 
 func (p *Place) settle(ctx context.Context) error {
+	if p.erased {
+		return ErrErased
+	}
 	if !p.pending {
 		return nil
 	}

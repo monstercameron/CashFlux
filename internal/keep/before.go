@@ -167,9 +167,16 @@ func (p *Place) dropAll(ctx context.Context, write map[string]string) error {
 }
 
 // again reads the household like look, for a window that shows one already. It does not go back to an
-// earlier form.
+// earlier form, and reports ErrGone when a previously saved household has vanished without known erase.
 func (p *Place) again(ctx context.Context) (Seen, error) {
+	if p.erased {
+		return Seen{}, ErrErased
+	}
 	seen, _, err := p.look(ctx)
+	if err == nil && p.had() && seen.Dataset == nil {
+		p.open, p.gone = false, true
+		return Seen{}, ErrGone
+	}
 	if err == nil && saved.Version(p.seen.known[saved.DatasetKey]) == store.SchemaVersion && older(saved.Version(p.plain(seen.known[saved.DatasetKey]))) {
 		return Seen{}, ErrEarlier
 	}

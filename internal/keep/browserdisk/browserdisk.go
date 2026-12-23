@@ -9,6 +9,7 @@ package browserdisk
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"syscall/js"
 	"time"
 
@@ -75,13 +76,31 @@ func isKeyError(err error) bool {
 // after a transaction that never ended it refuses everything until the page is loaded again. It has a limit
 // of its own: if ctx ended the wait, a write could still happen that nobody knows of.
 func (Disk) Write(_ context.Context, values, expected map[string]string) error {
+	if erasing() {
+		return keep.ErrErased
+	}
 	done := make(chan error, 1)
 	browserstore.SetSecureBatch(values, expected, func(err error) { done <- err })
-	return named(<-done)
+	err := named(<-done)
+	if err == nil && isEraseWrite(values) {
+		eraseSent.Store(true)
+		eraseNoted.Store(true)
+		broadcastErase()
+	}
+	return err
+}
+
+func isEraseWrite(values map[string]string) bool {
+	raw, hasDS := values[saved.DatasetKey]
+	list, hasWS := values[saved.WorkspacesKey]
+	return hasDS && raw == "" && hasWS && list == ""
 }
 
 // Repair is that of keep.Disk.
 func (Disk) Repair(ctx context.Context, values map[string]string, read keep.Contents, same []string) error {
+	if erasing() {
+		return keep.ErrErased
+	}
 	snapshot, ok := read.Source.(browserstore.SecureSnapshot)
 	if !ok {
 		return keep.ErrChanged
@@ -97,13 +116,110 @@ func Reload() { js.Global().Get("location").Call("reload") }
 // look is how often the app looks for changes that no command has made.
 const look = 10 * time.Second
 
+// erasePendingKey is written to localStorage when erasing this device begins.
+const (
+	erasePendingKey  = "cashflux:erase-in-progress"
+	eraseChannelName = "cashflux:erase"
+)
+
+var (
+	// eraseNoted latches in memory once this window sees the erase marker or hears an erase message, so
+	// it stays stopped even after erase-device.html removes the localStorage marker.
+	eraseNoted atomic.Bool
+	// eraseSent is true in the window that initiated the erase, so it leaves for #start=<ticket> rather
+	// than redirecting itself to #wait.
+	eraseSent atomic.Bool
+	// leaveToWait redirects another open tab to erase-device.html#wait so it releases IndexedDB handles.
+	leaveToWait = func() {
+		loc := js.Global().Get("location")
+		if !loc.Truthy() || loc.Get("replace").Type() != js.TypeFunction {
+			return
+		}
+		target := "/erase-device.html#wait"
+		urlCtor, doc := js.Global().Get("URL"), js.Global().Get("document")
+		if urlCtor.Truthy() && doc.Truthy() {
+			if base := doc.Get("baseURI"); base.Type() == js.TypeString && base.String() != "" {
+				target = urlCtor.New("./erase-device.html#wait", base.String()).Get("href").String()
+			}
+		}
+		loc.Call("replace", target)
+	}
+)
+
+func markerSet() bool {
+	storage := js.Global().Get("localStorage")
+	if !storage.Truthy() || storage.Get("getItem").Type() != js.TypeFunction {
+		return false
+	}
+	got := storage.Call("getItem", erasePendingKey)
+	return got.Type() == js.TypeString && got.String() != ""
+}
+
+// erasing reports whether erasing this device is known to have begun in this or another window.
+func erasing() bool {
+	if eraseNoted.Load() {
+		return true
+	}
+	if markerSet() {
+		eraseNoted.Store(true)
+		return true
+	}
+	return false
+}
+
+func broadcastErase() {
+	ctor := js.Global().Get("BroadcastChannel")
+	if !ctor.Truthy() || ctor.Type() != js.TypeFunction {
+		return
+	}
+	defer func() { _ = recover() }()
+	ch := ctor.New(eraseChannelName)
+	ch.Call("postMessage", "erase")
+	ch.Call("close")
+}
+
+func listenEraseChannel(ctx context.Context, onErase func()) {
+	ctor := js.Global().Get("BroadcastChannel")
+	if !ctor.Truthy() || ctor.Type() != js.TypeFunction {
+		return
+	}
+	defer func() { _ = recover() }()
+	ch := ctor.New(eraseChannelName)
+	listen(ch, "message", func(event js.Value) {
+		if event.Get("data").Type() == js.TypeString && event.Get("data").String() == "erase" {
+			onErase()
+		}
+	})
+	go func() {
+		<-ctx.Done()
+		defer func() { _ = recover() }()
+		ch.Call("close")
+	}()
+}
+
 // Attach connects a Keeper with the window: it looks at the other windows, saves when this one goes out
 // of view, and warns when it closes with something unsaved.
 func Attach(ctx context.Context, keeper *keep.Keeper) {
+	stopForErase := func() {
+		eraseNoted.Store(true)
+		keeper.Stop()
+		if !eraseSent.Load() {
+			leaveToWait()
+		}
+	}
+	if erasing() {
+		stopForErase()
+	}
 	for _, name := range []string{saved.GenerationKey, saved.DatasetKey} {
 		browserstore.Watch(name, func(string, bool) { go func() { _ = keeper.Elsewhere(ctx) }() })
 	}
 	window, document := js.Global(), js.Global().Get("document")
+	listen(window, "storage", func(event js.Value) {
+		if event.Get("key").Type() == js.TypeString && event.Get("key").String() == erasePendingKey && event.Get("newValue").Truthy() {
+			stopForErase()
+		}
+	})
+	listenEraseChannel(ctx, stopForErase)
 	listen(document, "visibilitychange", func(js.Value) {
 		if document.Get("visibilityState").String() == "hidden" {
 			go func() {

@@ -72,9 +72,11 @@ type Place struct {
 	// begin is Options.Ready, or nil.
 	begin func(ctx context.Context) error
 
-	mu   sync.Mutex
-	open bool
-	seen Seen
+	mu     sync.Mutex
+	open   bool
+	erased bool
+	gone   bool
+	seen   Seen
 	// base is what the next change builds on, or nil when nobody has looked yet.
 	base *saved.Base
 	// others are the values besides the household as this window has read or written them last.
@@ -110,6 +112,9 @@ func (p *Place) Open(ctx context.Context) (Seen, error) {
 	defer cancel()
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.erased {
+		return Seen{}, ErrErased
+	}
 	p.open = false
 	begun, err := p.disk.Read(ctx, []string{saved.LockChangeKey}, nil)
 	if err != nil {
@@ -169,6 +174,9 @@ func (p *Place) StartOver(ctx context.Context, dataset []byte) error {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.erased {
+		return ErrErased
+	}
 	workspace, contents, err := p.read(ctx, true)
 	if errors.Is(err, errList) {
 		workspace = ""
@@ -235,6 +243,12 @@ func (p *Place) Look(ctx context.Context) (Seen, bool, error) {
 	defer cancel()
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.erased {
+		return Seen{}, false, ErrErased
+	}
+	if p.gone {
+		return Seen{}, false, ErrGone
+	}
 	if !p.open {
 		return Seen{}, false, ErrClosed
 	}
@@ -262,6 +276,9 @@ func (p *Place) Look(ctx context.Context) (Seen, bool, error) {
 func (p *Place) Take(seen Seen) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.erased {
+		return
+	}
 	p.hold(seen)
 	p.prepare()
 }
@@ -269,7 +286,7 @@ func (p *Place) Take(seen Seen) {
 // hold makes seen the household that is known. Its export is only for those who show it.
 func (p *Place) hold(seen Seen) {
 	seen.Dataset = nil
-	p.seen, p.base, p.open = seen, nil, true
+	p.seen, p.base, p.open, p.gone = seen, nil, true, false
 }
 
 func same(known, now map[string]string) bool {
@@ -572,6 +589,11 @@ func (p *Place) Set(values map[string]string) error {
 	}
 	if err != nil {
 		return refusal(err)
+	}
+	if raw, ok := values[saved.DatasetKey]; ok && raw == "" {
+		p.close()
+		clear(p.others)
+		return nil
 	}
 	p.hold(next)
 	if put, ok := values[saved.DatasetKey]; ok && put != "" {

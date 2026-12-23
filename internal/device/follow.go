@@ -19,10 +19,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
-// The commands in the receipts of Enter and Follow. What they bring is on the device already.
+// The commands in the receipts of Enter, Follow and Erase. What they bring is on the device already,
+// or gone from it.
 const (
 	CommandEnter  = "device.enter"
 	CommandFollow = "device.follow"
+	CommandErase  = "device.erase"
 )
 
 // ErrUnsaved means that this window holds changes that are not on the device.

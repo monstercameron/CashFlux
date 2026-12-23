@@ -223,15 +223,16 @@ func TestARepairThatWaitsMeetsAnotherWindow(t *testing.T) {
 		changes   bool
 		want      string
 		state     settings.SavingState
+		trouble   settings.Trouble
 	}{
-		"which has repaired it":                {func(t *testing.T, d *disk) { open(t, d) }, true, "journal one two", settings.SavingQuiet},
-		"which has saved more":                 {func(t *testing.T, d *disk) { o := open(t, d); o.change(t, "more"); ok(t, o.Save(t.Context())) }, false, "journal more one", settings.SavingQuiet},
-		"and both have changed something":      {func(t *testing.T, d *disk) { o := open(t, d); o.change(t, "more"); ok(t, o.Save(t.Context())) }, true, "journal more one", settings.SavingStopped},
-		"which has written beside the records": {func(_ *testing.T, d *disk) { d.values[saved.WorkspacesKey] += " " }, true, "journal one two", settings.SavingQuiet},
+		"which has repaired it":                {func(t *testing.T, d *disk) { open(t, d) }, true, "journal one two", settings.SavingQuiet, ""},
+		"which has saved more":                 {func(t *testing.T, d *disk) { o := open(t, d); o.change(t, "more"); ok(t, o.Save(t.Context())) }, false, "journal more one", settings.SavingQuiet, ""},
+		"and both have changed something":      {func(t *testing.T, d *disk) { o := open(t, d); o.change(t, "more"); ok(t, o.Save(t.Context())) }, true, "journal more one", settings.SavingStopped, ""},
+		"which has written beside the records": {func(_ *testing.T, d *disk) { d.values[saved.WorkspacesKey] += " " }, true, "journal one two", settings.SavingQuiet, ""},
 		"which has deleted everything": {func(_ *testing.T, d *disk) {
 			clear(d.values)
 			clear(d.damaged)
-		}, false, "", settings.SavingQuiet},
+		}, false, "", settings.SavingStopped, settings.TroubleGone},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := aged(t)
@@ -244,12 +245,15 @@ func TestARepairThatWaitsMeetsAnotherWindow(t *testing.T) {
 			}
 			s.note()
 			w.clock.ring(t)
-			if got := w.Status(); got.State != test.state {
+			if got := w.Status(); got.State != test.state || got.Trouble != test.trouble {
 				t.Errorf("Status = %+v", got)
 			}
 			d.holds(t, test.want)
 			if test.state == settings.SavingQuiet {
 				w.shows(t, test.want)
+			}
+			if test.trouble == settings.TroubleGone {
+				w.shows(t, "journal one")
 			}
 		})
 	}

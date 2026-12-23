@@ -23,6 +23,9 @@ type Saving interface {
 	// StartOver saves what this window shows, now and from now on. It is only there for TroubleDamaged,
 	// and what could not be opened stays on the device.
 	StartOver(ctx context.Context) error
+	// SaveAgain saves what this window holds onto the device again after what was saved there vanished
+	// (TroubleGone). It writes only while the device is still empty. Only a person may decide this.
+	SaveAgain(ctx context.Context) error
 }
 
 // SavingState is what a person has to know about saving.
@@ -66,6 +69,10 @@ const (
 	// TroubleEarlier means that somebody went back to the earlier CashFlux, which has the household now in
 	// its own form. This window must not bring the newer one back. It is only there with SavingStopped.
 	TroubleEarlier Trouble = "earlier"
+	// TroubleGone means that what was saved on this device is gone, without this window knowing that
+	// somebody erased it. Nothing is written by itself; the person can save what this window holds again,
+	// or download a copy. It is only there with SavingStopped.
+	TroubleGone Trouble = "gone"
 	// TroubleServer means that the household is kept on a server, where this version cannot save yet. It is
 	// there with SavingUnopened and SavingStopped.
 	TroubleServer Trouble = "server"
@@ -79,7 +86,7 @@ const (
 // SavingStatus says how saving is going.
 type SavingStatus struct {
 	State SavingState
-	// Trouble is "" when Quiet. When Stopped it is "", TroubleNewer, TroubleEarlier or TroubleServer.
+	// Trouble is "" when Quiet. When Stopped it is "", TroubleNewer, TroubleEarlier, TroubleGone or TroubleServer.
 	Trouble Trouble
 	// Unsaved is the number of changes that are not on the device. It is not shown while Quiet.
 	Unsaved int

@@ -157,6 +157,7 @@ const SyncSetup
 const SyncSignedOut
 const TroubleDamaged
 const TroubleEarlier
+const TroubleGone
 const TroubleLocked
 const TroubleNewer
 const TroubleNoRoom
@@ -884,11 +885,14 @@ Rescue(ctx context.Context) (File, error)
 // StartOver saves what this window shows, now and from now on. It is only there for TroubleDamaged,
 // and what could not be opened stays on the device.
 StartOver(ctx context.Context) error
+// SaveAgain saves what this window holds onto the device again after what was saved there vanished
+// (TroubleGone). It writes only while the device is still empty. Only a person may decide this.
+SaveAgain(ctx context.Context) error
 }
 type SavingState int
 type SavingStatus struct {
 StateSavingState
-// Trouble is "" when Quiet. When Stopped it is "", TroubleNewer, TroubleEarlier or TroubleServer.
+// Trouble is "" when Quiet. When Stopped it is "", TroubleNewer, TroubleEarlier, TroubleGone or TroubleServer.
 TroubleTrouble
 // Unsaved is the number of changes that are not on the device. It is not shown while Quiet.
 Unsavedint
