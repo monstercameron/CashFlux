@@ -46,7 +46,17 @@ func (p *page) stepsInput(ctx context.Context, model tileModel, form studio.Form
 		func(d studio.Draft) []studio.Step { return d.Steps }, func(d *studio.Draft, v []studio.Step) { d.Steps = v },
 		func() studio.Step { return filled(studio.Step{ID: freeStep(model.Peek().Steps), Kind: studio.Keep}) },
 		func(one stepModel) []stepField { return p.stepFields(ctx, one, model, form) },
-		design.EntriesOpts[studio.Step]{Add: kit.Msg("web.studio.steps.add"), Min: 1})
+		design.EntriesOpts[studio.Step]{Add: kit.Msg("web.studio.steps.add"), Min: 1, Move: true, Place: beforeShown})
+}
+
+// beforeShown is where a new step goes: before the one that draws the result, because after it there is
+// nothing left to work with.
+func beforeShown(steps []studio.Step) int {
+	last := len(steps) - 1
+	if last >= 0 && isKind(studio.Show)(steps[last]) {
+		return last
+	}
+	return len(steps)
 }
 
 // freeStep is an id that no step has.

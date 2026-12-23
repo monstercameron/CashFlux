@@ -6,6 +6,7 @@ package studio_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -40,6 +41,9 @@ func TestIntoSteps(t *testing.T) {
 	s.Press("button", "Add step")
 	s.WaitFor("a third step", has(s, "Step 3"))
 	s.WaitFor("what it still needs", has(s, "Choose one from the list."))
+	s.WaitFor("the new step before the one that shows", func() bool {
+		return strings.Index(s.Text(), "Keeps the rows that fit") < strings.Index(s.Text(), "Draws the result")
+	})
 	s.Press("button", "Undo")
 	s.WaitFor("two steps", func() bool { return !has(s, "Step 3")() })
 	s.Press("button", "Save tile")

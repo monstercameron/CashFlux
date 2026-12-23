@@ -280,6 +280,16 @@ for (const [name, width, height] of [["touch", 360, 740], ["mouse", 1280, 900]])
     await settled(page);
     if (!(await main(page)).includes("Choose one from the list.")) return "the new step does not say what it still needs";
     await tall(page, `more-steps-${width}`);
+    // The new step stands before the one that shows the result, and can go down and up.
+    const order = async () => (await main(page)).match(/Keeps the rows that fit|Draws the result/g)?.join();
+    const before = await order();
+    if (before !== "Keeps the rows that fit,Draws the result") return `the new step stands in the wrong place: ${before}`;
+    await press(page, page.getByRole("button", { name: "Move line 2 down" }));
+    await until("the order of the steps", order, "Draws the result,Keeps the rows that fit");
+    if (width >= 1000) {
+      await page.keyboard.press("Control+z");
+      await until("the order after Ctrl+Z", order, before);
+    } else await press(page, page.getByRole("button", { name: "Undo", exact: true }).first());
     await press(page, page.getByRole("button", { name: "Undo", exact: true }).first());
     await until("how many steps there are", () => page.getByText("Step 3", { exact: true }).count(), 0);
   });
