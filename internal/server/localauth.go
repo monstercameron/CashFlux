@@ -141,8 +141,8 @@ func (s *Store) updateUserIdentity(userID, username, role string, check func(*sq
 		return fmt.Errorf("server store: begin update user identity: %w", err)
 	}
 	defer tx.Rollback()
-	var exists int
-	if err := tx.QueryRow(`SELECT 1 FROM users WHERE id = ?`, userID).Scan(&exists); errors.Is(err, sql.ErrNoRows) {
+	var currentRole, provider, passwordHash string
+	if err := tx.QueryRow(`SELECT COALESCE(role, ''), COALESCE(provider, ''), COALESCE(password_hash, '') FROM users WHERE id = ?`, userID).Scan(&currentRole, &provider, &passwordHash); errors.Is(err, sql.ErrNoRows) {
 		return ErrUserNotFound
 	} else if err != nil {
 		return fmt.Errorf("server store: look up user identity: %w", err)
@@ -151,6 +151,10 @@ func (s *Store) updateUserIdentity(userID, username, role string, check func(*sq
 		if err := check(tx); err != nil {
 			return err
 		}
+	}
+	promotingToOwner := role == RoleOwner && currentRole != RoleOwner
+	if promotingToOwner && strings.TrimSpace(passwordHash) == "" && !hasLinkedSignInService(provider) {
+		return errOwnerNeedsSignIn
 	}
 	if username != "" {
 		if _, err := tx.Exec(`UPDATE users SET username = ? WHERE id = ?`, username, userID); err != nil {
@@ -163,6 +167,15 @@ func (s *Store) updateUserIdentity(userID, username, role string, check func(*sq
 	if role != "" {
 		if _, err := tx.Exec(`UPDATE users SET role = ? WHERE id = ?`, role, userID); err != nil {
 			return fmt.Errorf("server store: update user role: %w", err)
+		}
+		if promotingToOwner {
+			now := formatTime(time.Now().UTC())
+			if _, err := tx.Exec(`UPDATE pairing_codes SET consumed_at = ? WHERE user_id = ? AND consumed_at = ''`, now, userID); err != nil {
+				return fmt.Errorf("server store: end open pairing codes: %w", err)
+			}
+			if _, err := tx.Exec(`UPDATE refresh_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at = ''`, now, userID); err != nil {
+				return fmt.Errorf("server store: end pre-promotion sessions: %w", err)
+			}
 		}
 	}
 	if err := tx.Commit(); err != nil {

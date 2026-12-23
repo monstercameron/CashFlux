@@ -18,9 +18,14 @@ import (
 // errOwnerOnly and errLastOwner refuse a change to an owner. The first is about who asks, the second
 // about the server, which keeps an owner who can sign in.
 var (
-	errOwnerOnly = errors.New("server store: only an owner can change an owner")
-	errLastOwner = errors.New("server store: the last active owner stays")
+	errOwnerOnly        = errors.New("server store: only an owner can change an owner")
+	errLastOwner        = errors.New("server store: the last active owner stays")
+	errOwnerNeedsSignIn = errors.New("server store: account needs its own sign-in before becoming an owner")
 )
+
+func hasLinkedSignInService(provider string) bool {
+	return oauthAuthURL(strings.ToLower(strings.TrimSpace(provider)), OAuthProviderConfig{}) != ""
+}
 
 // accountCaller is who asks for a change to an account. ServerToken says that the request came with the
 // server's own token, which counts as an owner.
@@ -307,6 +312,8 @@ func writeOwnerRefusal(w http.ResponseWriter, err error) bool {
 		writeErrorJSON(w, ErrorReasonPermissionDenied, "only an owner can change an owner account or make an account an owner")
 	case errors.Is(err, errLastOwner):
 		writeErrorJSON(w, ErrorReasonFailedPrecondition, "this is the last active owner; make another account an owner first")
+	case errors.Is(err, errOwnerNeedsSignIn):
+		writeErrorJSON(w, ErrorReasonFailedPrecondition, "this account needs a password or a linked sign-in service before it can be made an owner")
 	default:
 		return false
 	}
