@@ -272,9 +272,9 @@ func (g Goal) Saver(monthly int64) (Saver, error) {
 }
 
 // Savers returns the goals that share what is left in a month, in their order, and how each goes on with
-// its Part. One that pays off a debt is among them without a part too, for others can pay it. Of goals for the same debt a later one has what the ones before it get, as far as they are in
-// one currency.
-func Savers(goals []Goal) (going []Goal, savers []Saver, err error) {
+// its Part. One that pays off a debt is among them without a part too, for others can pay it. Of goals for
+// the same debt a later one has what the ones before it get, converted with rates when currencies differ (#855).
+func Savers(goals []Goal, rates currency.Rates) (going []Goal, savers []Saver, err error) {
 	for _, g := range goals {
 		if !g.Active() || !g.Known() || g.Part == nil && g.DebtID == "" {
 			continue
@@ -283,9 +283,18 @@ func Savers(goals []Goal) (going []Goal, savers []Saver, err error) {
 		if err != nil {
 			return nil, nil, err
 		}
+		mixed := false
 		for i, before := range going {
-			if g.DebtID != "" && before.DebtID == g.DebtID && before.TargetAmount.Currency == g.TargetAmount.Currency {
+			if g.DebtID != "" && before.DebtID == g.DebtID {
 				saver.With = append(saver.With, i)
+				mixed = mixed || before.TargetAmount.Currency != g.TargetAmount.Currency
+			}
+		}
+		if mixed {
+			to := g.TargetAmount.Currency
+			saver.Convert = func(from int, amount int64) (int64, error) {
+				converted, err := rates.Convert(money.New(amount, going[from].TargetAmount.Currency), to)
+				return converted.Amount, err
 			}
 		}
 		going, savers = append(going, g), append(savers, saver)

@@ -53,7 +53,7 @@ func (in look) finishes(order []goalplan.Goal) (map[string]time.Time, error) {
 // together returns the paths of the active goals when what is left in a month goes to them in an
 // order. Goals that are never reached do not appear.
 func (in look) together(order []goalplan.Goal) (map[string]path, error) {
-	going, savers, err := goalplan.Savers(order)
+	going, savers, err := goalplan.Savers(order, in.Rates)
 	if err != nil {
 		return nil, err
 	}

@@ -20,9 +20,11 @@ type Saver struct {
 	// Due and Bills are what others bring in the first month and in every later one, for example the
 	// bill of a loan. That comes first, and out of nothing that Left has. Neither is below zero.
 	Due, Bills int64
-	// With are the savers before this one that pay for the same thing, for example the same loan, in the
-	// same currency. What they get this one has as well, and it wants only the rest of its amount.
+	// With are the savers before this one that pay for the same thing, for example the same loan.
+	// What they get this one has as well, and it wants only the rest of its amount.
 	With []int
+	// Convert turns an amount of saver from into this saver's currency. When nil, both share a currency.
+	Convert func(from int, amount int64) (int64, error)
 	// Wait is in how many months from the first one on it gets only what others bring. The month after them
 	// brings Monthly.
 	Wait int
@@ -162,9 +164,11 @@ func Paths(savers []Saver, left *Left) ([][]int64, error) {
 			have[i] += brought // never above the target
 			moves = moves || brought > 0
 			wants[i] = s.pays(month, lacks-brought)
-			for _, j := range s.With {
-				wants[i] = max(wants[i]-wants[j], 0)
+			already, err := withSum(s, wants)
+			if err != nil {
+				return nil, err
 			}
+			wants[i] = max(wants[i]-already, 0)
 		}
 		gets, err := left.give(wants, month)
 		if err != nil {
@@ -176,9 +180,12 @@ func Paths(savers []Saver, left *Left) ([][]int64, error) {
 			}
 			moves = moves || gets[i] > 0
 			have[i] += gets[i] // never above the target, or nothing was added
-			for _, j := range savers[i].With {
-				have[i] += min(gets[j], max(savers[i].Target-have[i], 0))
+			got, err := withSum(savers[i], gets)
+			if err != nil {
+				return nil, err
 			}
+			have[i] += min(got, max(savers[i].Target-have[i], 0))
+			moves = moves || got > 0
 			paths[i] = append(paths[i], have[i])
 			if have[i] >= savers[i].Target {
 				done[i] = true
@@ -195,6 +202,30 @@ func Paths(savers []Saver, left *Left) ([][]int64, error) {
 		}
 	}
 	return paths, nil
+}
+
+// withSum converts and adds what earlier savers for the same debt want or get, in s's currency.
+func withSum(s Saver, amounts []int64) (int64, error) {
+	var total int64
+	for _, j := range s.With {
+		part := amounts[j]
+		if part <= 0 {
+			continue
+		}
+		if s.Convert != nil {
+			var err error
+			if part, err = s.Convert(j, part); err != nil {
+				return 0, err
+			}
+		}
+		if part > 0 {
+			var err error
+			if total, err = money.Add(total, part); err != nil {
+				return 0, err
+			}
+		}
+	}
+	return total, nil
 }
 
 // Left is what is left in a month for goals of different currencies.

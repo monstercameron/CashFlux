@@ -152,3 +152,23 @@ func TestAPathThatWaits(t *testing.T) {
 		t.Errorf("got %v, %v, %v", got, reached, err)
 	}
 }
+
+// Two goals for the same loan in different currencies convert what the first wants and gets (#855).
+func TestPathsOfGoalsForOneDebtAcrossCurrencies(t *testing.T) {
+	// Saver 0 is USD (worth 1.00 USD), saver 1 is EUR (worth 1.25 USD -> 1 USD = 0.80 EUR).
+	usdToEur := func(_ int, amount int64) (int64, error) { return amount * 4 / 5, nil }
+	savers := []Saver{
+		{Target: 1200, Due: 100, Bills: 100, First: 200, Monthly: 200},
+		{Target: 960, Due: 80, Bills: 80, First: 200, Monthly: 200, With: []int{0}, Convert: usdToEur},
+	}
+	// Saver 0 wants 200 USD (= 160 EUR), so saver 1 asks only for 40 EUR more each month -> 80+160+40 = 280 EUR/month.
+	got, err := Paths(savers, nil)
+	if err != nil || !reflect.DeepEqual(got, [][]int64{{300, 600, 900, 1200}, {280, 560, 840, 960}}) {
+		t.Errorf("got %v, %v", got, err)
+	}
+	broken := errors.New("no rate")
+	savers[1].Convert = func(int, int64) (int64, error) { return 0, broken }
+	if _, err := Paths(savers, nil); !errors.Is(err, broken) {
+		t.Errorf("convert error: got %v", err)
+	}
+}

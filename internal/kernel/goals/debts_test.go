@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -358,4 +359,29 @@ func TestABillPaysAGoalWithoutAPart(t *testing.T) {
 	// $200 in March and in April, and then $400: $400, $800, $1,200 at the end of April, May and June.
 	paused := billed(t, func(g *domain.Goal) { pause(g); g.MonthlyContribution = usd(40000) })
 	same(t, "paused, with $400 after it", rowOf(t, paused, "payoff").Finish, on(2026, 6, 1))
+}
+
+// Two goals for the same loan in different currencies share what the first one pays toward the loan (#855).
+func TestTwoGoalsForOneDebtInDifferentCurrencies(t *testing.T) {
+	first := wish("first", on(2026, 6, 30))
+	first.AccountID, first.CreatedAt, first.FundingOrder = "car", on(2026, 3, 1), 1
+	second := wish("second", time.Time{})
+	second.AccountID, second.CreatedAt, second.FundingOrder = "car", on(2026, 3, 1), 2
+	second.TargetAmount, second.CurrentAmount = money.New(96000, "EUR"), money.New(0, "EUR")
+	f, area := household(t, first, second)
+	if _, err := f.Do(t.Context(), kernel.Command{Name: "test.fx", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		h, err := kernel.Settings(tx)
+		if err != nil {
+			return err
+		}
+		h.FXRates = currency.Quotes(map[string]float64{"EUR": 1.25})
+		return kernel.PutSettings(tx, h)
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	car := loan("car", "Car loan", 120000)
+	car.DueDayOfMonth, car.MinPayment = 25, usd(10000)
+	kerneltest.Seed(t, f, kernel.Accounts, car)
+	same(t, "first USD finish", rowOf(t, area, "first").Finish, on(2026, 6, 1))
+	same(t, "second EUR finish", rowOf(t, area, "second").Finish, on(2026, 6, 1))
 }
