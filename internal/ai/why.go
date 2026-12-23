@@ -27,6 +27,10 @@ const (
 	CauseNoCredit
 	// CauseModel: the service has no such model, or not for this key.
 	CauseModel
+	// CauseRejected: the service did not take the request the way it was made, and did no work for it.
+	CauseRejected
+	// CauseGaveUp: the service, or something before it, gave up on an answer that may have been under way.
+	CauseGaveUp
 )
 
 // Failure is why a request has no answer. Message is for the person.
@@ -37,6 +41,16 @@ type Failure struct {
 
 // refused reports whether the request was not made. The zero Failure means that it may be.
 func (f Failure) refused() bool { return f != Failure{} }
+
+// Free reports whether the request cost nothing, because it was not made or the service did no work for it.
+// With any other failure the service may have worked on an answer, and then that costs what an answer does.
+func (f Failure) Free() bool {
+	switch f.Cause {
+	case CauseOff, CauseNotSent, CauseKey, CauseNotReached, CauseBusy, CauseNoCredit, CauseModel, CauseRejected:
+		return true
+	}
+	return false
+}
 
 // answered is the failure of a service that answered with an error. Only 401 says that it does not accept
 // the key: with 403 the key can be a good one that may not use a model.
@@ -49,8 +63,12 @@ func answered(address string, status int, body []byte) Failure {
 		out.Cause = CauseModel
 	case status == 429 && noCredit(body):
 		out.Cause = CauseNoCredit
-	case status == 429 || status >= 500:
+	case status == 429 || status == 500 || status == 503:
 		out.Cause = CauseBusy
+	case status > 500:
+		out.Cause = CauseGaveUp
+	default:
+		out.Cause = CauseRejected
 	}
 	return out
 }

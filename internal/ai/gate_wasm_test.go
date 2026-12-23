@@ -159,6 +159,54 @@ func TestASecondAttempt(t *testing.T) {
 // aRetry is longer than RetryDelayMS makes a function wait before its second attempt.
 const aRetry = 700 * time.Millisecond
 
+// A request that says how long its answer may take is sent once, whatever goes wrong.
+func TestARequestWithItsOwnTimeIsSentOnce(t *testing.T) {
+	options := ChatOptions{Within: time.Minute}
+	for _, status := range []int{429, 500, 502, 503} {
+		for name, send := range map[string]func(failed func(Failure)) func(){
+			"texts": func(failed func(Failure)) func() {
+				return AskStructured(direct(ownService), "sk-own", "m", nil, options, "s", []byte("{}"), func(string, Usage) {}, failed)
+			},
+			"a picture": func(failed func(Failure)) func() {
+				return AskAboutPicture(direct(ownService), "sk-own", "m", "", "", "data:,", options, "s", []byte("{}"), func(string, Usage) {}, failed)
+			},
+			"a file": func(failed func(Failure)) func() {
+				return AskAboutFile(direct(ownService), "sk-own", "m", "", "", "a.pdf", "data:,", options, "s", []byte("{}"), func(string, Usage) {}, failed)
+			},
+		} {
+			asked := answering(t, status, "")
+			setRoute(t, ownRoute())
+			said := make(chan Failure, 2)
+			send(func(why Failure) { said <- why })
+			if why := <-said; why.Free() != (status != 502) {
+				t.Errorf("%s, %d: %+v", name, status, why)
+			}
+			time.Sleep(aRetry)
+			if len(*asked) != 1 {
+				t.Errorf("%s, %d: %d requests were made", name, status, len(*asked))
+			}
+		}
+	}
+}
+
+// An answer that took too long, or broke off, may have cost.
+func TestAnAnswerThatBreaksOffIsNotFree(t *testing.T) {
+	real := js.Global().Get("fetch")
+	t.Cleanup(func() { js.Global().Set("fetch", real) })
+	for name, fetch := range map[string]string{
+		"too late": `(address, options) => new Promise((_, fail) => options.signal.addEventListener("abort", () => fail(new Error("aborted"))))`,
+		"broken":   `async () => ({ status: 200, text: () => Promise.reject(new Error("dropped")) })`,
+	} {
+		js.Global().Set("fetch", js.Global().Call("eval", fetch))
+		setRoute(t, ownRoute())
+		said := make(chan Failure, 2)
+		AskStructured(direct(ownService), "sk-own", "m", nil, ChatOptions{Within: 50 * time.Millisecond}, "s", []byte("{}"), func(string, Usage) {}, func(why Failure) { said <- why })
+		if why := <-said; why.Free() || why.Cause != CauseOther || why.Message == "" {
+			t.Errorf("%s: %+v", name, why)
+		}
+	}
+}
+
 // begun is a talk whose first piece is there and whose answer goes on.
 type begun struct {
 	asked  []js.Value // the options of each request
