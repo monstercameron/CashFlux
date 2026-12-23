@@ -154,6 +154,7 @@ func (c *computer) closed(t *testing.T) *window {
 	w.own = routines.New(routines.Options{
 		Saving: w.keeper, Locked: func() bool { return w.locked },
 		Translate: func(key string, args ...any) string { return words.T(i18n.English, key, args...) },
+		Errands:   func(ctx context.Context) error { return apphost.Automations(w.app, w.host).DoErrands(ctx) },
 		Alone: func(_ context.Context, do func()) error {
 			if w.alone != nil {
 				return w.alone

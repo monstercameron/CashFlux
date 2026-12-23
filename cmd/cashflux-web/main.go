@@ -77,6 +77,7 @@ func run() error {
 	var passcode *lock.Lock
 	var here *device.Device
 	var own *routines.Routines
+	var errands func(context.Context) error
 	if keepsHousehold {
 		browserstore.Init()
 		offer := rx.New(false)
@@ -86,7 +87,8 @@ func run() error {
 		}})
 		own = routines.New(routines.Options{
 			Saving: keeper, Locked: func() bool { return passcode.Locked() }, Translate: web.Translate, Log: state.Log(),
-			Alone: func(ctx context.Context, do func()) error { return browserdisk.OneWindow(ctx, "cashflux:routines", do) },
+			Errands: func(ctx context.Context) error { return errands(ctx) },
+			Alone:   func(ctx context.Context, do func()) error { return browserdisk.OneWindow(ctx, "cashflux:routines", do) },
 		})
 		observers, devices.Drawer = append(observers, keeper, own), place
 		web.Saving = &saving.Options{Saving: keeper, Status: status.Get, Reload: browserdisk.Reload, Lasting: askLasting(&here, offer)}
@@ -114,6 +116,7 @@ func run() error {
 		if _, err := keeper.Open(ctx, here); err != nil {
 			state.Log().WarnContext(ctx, "the window saves nothing until the person decides", "err", err)
 		}
+		errands = apphost.Automations(state, host).DoErrands
 		own.Start(host)
 		browserdisk.Attach(ctx, keeper)
 		browserlock.Attach(ctx, passcode)

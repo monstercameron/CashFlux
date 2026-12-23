@@ -15,6 +15,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/rules"
+	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
 const day = 24 * time.Hour
@@ -46,6 +48,11 @@ func (w *window) household(t *testing.T) {
 func (w *window) bill(t *testing.T, id, account string, due time.Time) {
 	t.Helper()
 	ok(t, w.app.PutRecurring(domain.Recurring{ID: id, Label: id, Amount: usd(-4000), Cadence: domain.CadenceMonthly, NextDue: due, AccountID: account, Autopost: true}))
+}
+
+func (w *window) workflow(t *testing.T, id string, starts workflow.Trigger, does workflow.Action) {
+	t.Helper()
+	ok(t, w.app.Store().PutWorkflow(workflow.Workflow{ID: id, Name: id, Enabled: true, Trigger: starts, Actions: []workflow.Action{does}}))
 }
 
 func (w *window) prefers(t *testing.T, preferences string) {
@@ -106,6 +113,31 @@ var duties = map[string]struct {
 			ok(t, w.app.PutAccount(accounts[at]))
 		},
 		func(_ *testing.T, w *window) int { return len(w.app.Tasks()) }},
+	"a schedule has come": {day,
+		func(t *testing.T, w *window) {
+			w.workflow(t, "weekly", workflow.Trigger{Kind: workflow.TriggerScheduled, Cadence: domain.CadenceWeekly, NextRun: date(10)},
+				workflow.Action{Kind: workflow.ActionCreateTask, Title: "Look at the week"})
+		},
+		func(_ *testing.T, w *window) int { return len(w.app.Tasks()) }},
+	"a workflow waits for a bill": {day,
+		func(t *testing.T, w *window) {
+			w.bill(t, "Rent", "checking", date(10)) // it books itself, and its next due date is a month away then
+			w.workflow(t, "rent", workflow.Trigger{Kind: workflow.TriggerBillDue}, workflow.Action{Kind: workflow.ActionCreateTask, Title: "Look at the rent"})
+		},
+		func(_ *testing.T, w *window) int { return len(w.app.Tasks()) }},
+	"a workflow leaves work to others": {day,
+		func(t *testing.T, w *window) {
+			ok(t, w.app.Store().PutRule(rules.Rule{ID: "coffee", Match: "Coffee", SetCategoryID: "dining"}))
+			ok(t, w.app.PutTransaction(domain.Transaction{ID: "coffee", AccountID: "checking", Date: date(5), Desc: "Coffee", Amount: usd(-325)}))
+			w.workflow(t, "sort", workflow.Trigger{Kind: workflow.TriggerScheduled, Cadence: domain.CadenceWeekly, NextRun: date(10)}, workflow.Action{Kind: workflow.ActionApplyRules})
+		},
+		func(t *testing.T, w *window) int {
+			left, err := w.host.OldWorkflows.Errands(t.Context())
+			ok(t, err)
+			runs, err := w.host.Workflows.Runs(t.Context(), 10)
+			ok(t, err)
+			return len(runs.Runs) - len(left)
+		}},
 	"an alert is raised": {day,
 		func(t *testing.T, w *window) {
 			ok(t, w.app.PutTask(domain.Task{ID: "passport", Title: "Passport", Due: date(9), Status: domain.StatusOpen, Priority: domain.PriorityHigh}))
@@ -324,11 +356,14 @@ func TestWhatCannotBeDone(t *testing.T) {
 	ok(t, w.app.PutBudget(domain.Budget{ID: "dining", Name: "Dining", CategoryID: "dining", Period: domain.PeriodMonthly, Limit: usd(20000),
 		OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, RecurringCover: &domain.RecurringCover{AmountMinor: 9900000, Sources: []domain.CoverShare{{BudgetID: "fun", Weight: 1}}}}))
 	w.prefers(t, `{"sweepEnabled":true,"sweepFromAccountId":"checking","sweepToAccountId":"gone"}`)
+	w.workflow(t, "Save up", workflow.Trigger{Kind: workflow.TriggerScheduled, Cadence: domain.CadenceMonthly, NextRun: date(10)},
+		workflow.Action{Kind: workflow.ActionTransfer, TransferFromAccountID: "checking", TransferToAccountID: "gone", TransferAmount: 500, DedupeKey: "wf:save:{period}"})
 	c.sleep(day)
 	want := []string{
 		"A monthly transfer did not run | The monthly transfer did not run, because one of its accounts cannot be used. Choose another one under Workflows.",
 		"A payment was not booked | “Closed @ home”, due Mar 9, 2026, could not be booked by itself. Check its account and its amount on Bills & recurring.",
 		"A repeating cover was not done | The repeating cover for “Dining” could not be done. Check on Budgets whether the budgets it takes from have enough left.",
+		"“Save up” did not run | An account in this transfer was deleted.",
 	}
 	got := w.notes(t)
 	slices.Sort(got)

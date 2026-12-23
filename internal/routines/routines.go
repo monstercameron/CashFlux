@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 
-// Package routines starts what the app does by itself: it books what is due, does the monthly transfers and
-// the covers that repeat, reminds of documents that run out, looks for alerts and clears up the history.
+// Package routines starts what the app does by itself: it books what is due, carries out the
+// workflows whose time has come, does the monthly transfers and the covers that repeat, reminds of documents
+// that run out, looks for alerts and clears up the history.
 //
 // It only decides when to look. The kernel decides what is due, so looking twice, in two windows or after a
 // crash does nothing twice.
@@ -47,6 +48,8 @@ type Options struct {
 	Locked func() bool
 	// Translate looks up the app's texts.
 	Translate func(key string, args ...any) string
+	// Errands does the work that workflows have left for other parts of the app. Nil means that there is none.
+	Errands func(ctx context.Context) error
 	// Alone runs do while no other window runs it, and does not run it when it returns an error. Nil means
 	// that there is one window.
 	Alone func(ctx context.Context, do func()) error
@@ -83,6 +86,9 @@ var _ kernel.Observer = (*Routines)(nil)
 func New(o Options) *Routines {
 	if o.Locked == nil {
 		o.Locked = func() bool { return false }
+	}
+	if o.Errands == nil {
+		o.Errands = func(context.Context) error { return nil }
 	}
 	if o.Alone == nil {
 		o.Alone = func(_ context.Context, do func()) error { do(); return nil }

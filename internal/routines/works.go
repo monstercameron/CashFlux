@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
+	"github.com/monstercameron/CashFlux/internal/kernel/workflows"
 	"github.com/monstercameron/CashFlux/internal/kernelcopy"
 )
 
@@ -25,7 +26,8 @@ type work struct {
 }
 
 // works returns them in their order: a cover settles the period that has ended before anything new is booked,
-// and what is moved to savings is what the bills have left.
+// bills that book themselves start the workflows that wait for them, and what is moved to savings is what all
+// that has left.
 func (r *Routines) works() []work {
 	monthly := func(move func(context.Context, string) (accounts.AutomaticMove, error), description string) func(context.Context) ([]kernel.Notice, error) {
 		return func(ctx context.Context) ([]kernel.Notice, error) {
@@ -42,6 +44,17 @@ func (r *Routines) works() []work {
 			posted, err := r.host.Recurring.PostDue(ctx)
 			return posted.Notices, err
 		}},
+		{"workflows", func(ctx context.Context) ([]kernel.Notice, error) {
+			due, err := r.host.Workflows.RunDue(ctx)
+			for _, run := range due.Runs { // also with an error: then only the note that they were done is missing
+				if run.Failed {
+					r.failed(ctx, run)
+				}
+			}
+			return due.Notices, err
+		}},
+		// Those that an earlier start left as well.
+		{"errands", func(ctx context.Context) ([]kernel.Notice, error) { return nil, r.o.Errands(ctx) }},
 		{"sweep", monthly(r.host.Accounts.RunMonthlySweep, "workflows.sweepTransfer")},
 		{"round-up", monthly(r.host.Accounts.RunMonthlyRoundUp, "workflows.roundUpTransfer")},
 		{"documents", func(ctx context.Context) ([]kernel.Notice, error) {
@@ -77,10 +90,10 @@ func (r *Routines) everything(ctx context.Context) {
 		case err == nil, errors.Is(err, kernel.ErrForbidden): // somebody else has just begun to use the app
 		case errors.As(err, &invalid) && len(invalid.Problems) > 0:
 			problem := invalid.Problems[0]
-			r.say(ctx, id(w.name, month, problem.Code), "routines.transfer", kernel.Notice{Code: problem.Code, Args: problem.Args})
+			r.say(ctx, id(w.name, month, problem.Code), kernel.Notice{Code: "routines.transfer"}, kernel.Notice{Code: problem.Code, Args: problem.Args})
 		default:
 			r.o.Log.ErrorContext(ctx, "the app's own work failed", "work", w.name, "err", err)
-			r.say(ctx, id("failed", r.host.Kernel.Now().Format(time.DateOnly)), "routines.failed", kernel.Notice{Code: "routines.failed.text"})
+			r.say(ctx, id("failed", r.host.Kernel.Now().Format(time.DateOnly)), kernel.Notice{Code: "routines.failed"}, kernel.Notice{Code: "routines.failed.text"})
 		}
 	}
 }
@@ -90,10 +103,31 @@ func (r *Routines) everything(ctx context.Context) {
 func (r *Routines) tell(ctx context.Context, month string, notice kernel.Notice) {
 	switch notice.Code {
 	case recurring.NoticeNotPosted: // the name and the due date
-		r.say(ctx, id(append([]any{"bill"}, notice.Args...)...), "routines.bill", kernel.Notice{Code: "routines.bill.text", Args: notice.Args})
+		r.say(ctx, id(append([]any{"bill"}, notice.Args...)...), kernel.Notice{Code: "routines.bill"}, kernel.Notice{Code: "routines.bill.text", Args: notice.Args})
 	case budgets.NoticeStandingCover: // the name
-		r.say(ctx, id(append([]any{"cover", month}, notice.Args...)...), "routines.cover", kernel.Notice{Code: "routines.cover.text", Args: notice.Args})
+		r.say(ctx, id(append([]any{"cover", month}, notice.Args...)...), kernel.Notice{Code: "routines.cover"}, kernel.Notice{Code: "routines.cover.text", Args: notice.Args})
 	}
+}
+
+// failed says why a workflow did nothing.
+func (r *Routines) failed(ctx context.Context, run workflows.Run) {
+	why := kernel.Notice{Code: "routines.workflow.text"}
+	reason := func(code string, args []string) {
+		if code == "" || why.Code != "routines.workflow.text" {
+			return
+		}
+		why.Code = code
+		for _, arg := range args {
+			why.Args = append(why.Args, arg)
+		}
+	}
+	reason(run.Reason, run.Args)
+	for _, effect := range run.Effects {
+		if effect.State == workflows.Failed {
+			reason(effect.Reason, effect.Args)
+		}
+	}
+	r.say(ctx, id("workflow", run.ID), kernel.Notice{Code: "routines.workflow", Args: []any{run.Name}}, why)
 }
 
 // id names a message, so that it is there only once however often the work is tried. A dismissed one does not
@@ -110,9 +144,9 @@ func id(parts ...any) string {
 }
 
 // say puts a message among the alerts.
-func (r *Routines) say(ctx context.Context, id, title string, body kernel.Notice) {
+func (r *Routines) say(ctx context.Context, id string, title, body kernel.Notice) {
 	_, err := r.host.Notifications.Post(ctx, notifications.Note{ID: id, Severity: notifications.Warning,
-		Title: kernelcopy.Text(kernel.Notice{Code: title}, r.o.Translate), Body: kernelcopy.Text(body, r.o.Translate)})
+		Title: kernelcopy.Text(title, r.o.Translate), Body: kernelcopy.Text(body, r.o.Translate)})
 	if err != nil {
 		r.o.Log.WarnContext(ctx, "a message was not kept", "id", id, "err", err)
 	}
