@@ -99,9 +99,10 @@ func TestGallery(t *testing.T) {
 		"worth":      {"Up $214,500"},
 	} {
 		for _, text := range want {
-			if got := tileOf(t, s, id).Text(); !strings.Contains(got, text) {
-				t.Errorf("%s does not say %q but %q", id, text, got)
-			}
+			s.WaitFor(id+" to say "+text, func() bool {
+				tile := s.QueryAll(`[data-tile="` + id + `"]`) // the tiles come after the answer
+				return len(tile) == 1 && strings.Contains(tile[0].Text(), text)
+			})
 		}
 	}
 	if strings.Contains(tileOf(t, s, "large").Text(), "Greenfield Market") {
