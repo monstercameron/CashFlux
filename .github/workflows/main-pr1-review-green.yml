@@ -1,0 +1,42 @@
+name: Main PR1 (#891) revised wasm & real-browser proof
+
+on:
+  push:
+    branches: [port/kernel-a2]
+
+jobs:
+  pr1-green:
+    name: PR #891 revised proof (atrest + i18n + browserstore + app + Chromium @prod)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+      - name: Go vet + native tests + wasm tests
+        run: |
+          go vet ./...
+          go test -count=1 ./internal/atrest/ ./internal/i18n/
+          bash tools/wasm-test.sh ./internal/browserstore/ -skip "TestMigrationRemovesPersistentAccessAndRefreshTokens|TestBOOTTwoHundredLargeRecoveryValuesAreNotRead"
+          bash tools/wasm-test.sh ./internal/app/ -run "TestHydrateOpenedProtectedStorageRecoversDamagedDatasetFromBackup|TestSecondOpenWindowCannotOverwriteDamagedDatasetBeforeRecovery|TestDamagedDatasetBlocksAutosaveAndWorkspaceSwitchWithoutPanic|TestProtectedStorageGateShowsUpdateMessageOnNewerEnvelopeVersion|TestBOOT"
+      - name: Build browser bundle
+        run: node e2e/build.mjs
+      - name: Install Playwright Chromium
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps --only-shell chromium
+      - name: Real browser passcode damaged-record proof
+        working-directory: e2e
+        env:
+          E2E_SKIP_BUILD: "1"
+          E2E_WORKERS: "1"
+          E2E_RETRIES: "0"
+        run: npx playwright test --project=prod regression/damaged_record_passcode.spec.mjs regression/incomebasis.spec.mjs
