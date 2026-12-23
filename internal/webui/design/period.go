@@ -93,7 +93,8 @@ var (
 // Period is ‹ March 2026 ›, for the scope of a page. The address holds ?month=2026-03, or
 // ?year=2026 with Years, and neither for the current one. The keys [ and ] step as well.
 //
-// Stands in for monstercameron/GoWebFrameWidgets#198.
+// The PeriodPicker of Widgets has a layout like this one, but its buttons move with the length of the
+// month and it cuts a long one off: monstercameron/GoWebFrameWidgets#315.
 func Period(ctx context.Context, rc *router.Context, o PeriodOpts) h.Node {
 	days := PeriodDays(rc, o)
 	step := func(by int) {

@@ -35,7 +35,8 @@ func plainFields[T any](fields []widgets.FormField[T]) []plainField {
 }
 
 // plainForm is widgets.Form for plain fields. changed reads the record they belong to, whose newest
-// value OnSubmit has to take itself. Stands in for monstercameron/GoWebFrameWidgets#293.
+// value OnSubmit has to take itself. Widgets compiles its own form once too, but asks for the type of
+// the record, which Editor around it no longer has.
 func plainForm(ctx context.Context, changed func(*rx.Track), o widgets.FormOpts[turn]) h.Node {
 	turns := validate.NewTypedForm(ctx, turn(0))
 	rx.WatchSync(ctx, func(t *rx.Track) {

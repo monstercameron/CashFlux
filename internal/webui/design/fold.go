@@ -20,7 +20,8 @@ import (
 // them has a value other than the usual one, and opens by itself when one of them is refused, so
 // that nothing that matters is out of sight.
 //
-// Stands in for monstercameron/GoWebFrameWidgets#204.
+// A heading of Widgets folds too (Field.Fold). This one looks as the design has it, with the arrow
+// before the words, and does not close over a field that is refused.
 func Fold[T any](label kit.Text, fields ...widgets.FormField[T]) []widgets.FormField[T] {
 	return FoldOpen(label, slices.ContainsFunc(fields, filledIn[T]), fields...)
 }

@@ -102,7 +102,8 @@ type filters struct {
 // apply at once. The search field stands beside the button, and on phones in the drawer. Filters
 // that are on show as chips below, each with a way to take it off. The key / leads to the search.
 //
-// Stands in for monstercameron/GoWebFrameWidgets#205.
+// The FilterBar of Widgets folds as well, but takes no options that load and no range of amounts:
+// monstercameron/GoWebFrameWidgets#317.
 func Filters(ctx context.Context, rc *router.Context, o FiltersOpts) h.Node {
 	f := &filters{FiltersOpts: o, rc: rc, typed: rx.New(""), button: &h.ElRef{}}
 	f.followSearch(ctx)
