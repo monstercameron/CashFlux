@@ -38,7 +38,10 @@ func (v *view) opening(ctx context.Context, page loans.Page) *design.Opening {
 		switch {
 		case page.Loan == nil && (concern.Kind == loans.WrongBalance || concern.Kind == loans.OldBalance):
 		case page.Loan == nil && several && concern.AccountID == left[0].AccountID:
-			o.Attention = append(o.Attention, design.Attention{ID: string(concern.Kind), Tone: design.Watch, Text: design.SayCount("web.loans.need.left.many", len(left))})
+			o.Attention = append(o.Attention, design.Attention{
+				ID: string(concern.Kind), Tone: design.Watch, Text: design.SayCount("web.loans.need.left.many", len(left)),
+				Action: widgets.Action{ID: "first", Label: kit.Msg("web.loans.act.first"), Href: seeLoan(concern.AccountID)},
+			})
 		case page.Loan == nil && several:
 		default:
 			o.Attention = append(o.Attention, attention(ctx, concern, page))

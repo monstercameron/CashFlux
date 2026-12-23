@@ -35,6 +35,8 @@ func TestSeveralTermsThatEndTooEarly(t *testing.T) {
 	if has(s, "student ends in July 2029")() {
 		t.Error("a loan has a warning of its own besides the one for both")
 	}
+	s.Press("button", "See the first one")
+	s.WaitFor("the first of them", at(s, "account=car&view=loans"))
 }
 
 func TestLoansThatAreGoneTogether(t *testing.T) {

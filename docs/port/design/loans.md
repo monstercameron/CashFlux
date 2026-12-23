@@ -31,7 +31,7 @@ From `Page.Answer`. Drawn with `design.OpeningPart`, under the switch.
 
 **Links**: "All loans", first, when the address names a loan and there are others. "Add details" → `edit=<id>` for `NeedsRate` and `NeedsPayment`; only with `CanEdit`.
 
-**Attention**, from `Page.Concerns`, worst first, only with `CanEdit`. In the list `WrongBalance`, `OldBalance` and `LeftAtTerm` stand on the row instead, and several `LeftAtTerm` make one sentence: "The terms of 3 loans end before they are paid off. Ask your lenders what happens then."
+**Attention**, from `Page.Concerns`, worst first, only with `CanEdit`. In the list `WrongBalance`, `OldBalance` and `LeftAtTerm` stand on the row instead, and several `LeftAtTerm` make one sentence: "The terms of 3 loans end before they are paid off. Ask your lenders what happens then.", with "See the first one"
 
 | Kind | Text | Action |
 | --- | --- | --- |

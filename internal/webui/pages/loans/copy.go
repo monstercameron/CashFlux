@@ -35,6 +35,7 @@ var Copy = i18n.Catalog{
 		"web.loans.need.old":         "The balance of {loan} needs confirming. That was last done on {day}, so these figures may be off.",
 		"web.loans.need.unconfirmed": "The balance of {loan} needs confirming. That was never done, so these figures may be off.",
 		"web.loans.act.see":          "See loan",
+		"web.loans.act.first":        "See the first one",
 		"web.loans.act.details":      "See details",
 		"web.loans.act.payment":      "Check payment",
 		"web.loans.act.balance":      "Update balance",
