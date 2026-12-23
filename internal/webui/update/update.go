@@ -185,7 +185,7 @@ func (u *Updates) store(ctx context.Context, build string) {
 	again := build == u.asked
 	u.mu.Unlock()
 	// A device that was full is asked again when the app starts the next time: it is a large download.
-	if why, _ := read(ctx, note, failedPath); again && why != "other" {
+	if why, _, _ := read(ctx, note, failedPath); again && why != "other" {
 		return
 	}
 	worker, err := pwa.Register(ctx, "/sw.js?build="+build)
@@ -227,8 +227,8 @@ func (u *Updates) ready(ctx context.Context) bool {
 	u.mu.Lock()
 	build, worker := u.served, u.worker
 	u.mu.Unlock()
-	bad, _ := read(ctx, note, badPath)
-	asked, _ := read(ctx, note, askedPath)
+	bad, _, _ := read(ctx, note, badPath)
+	asked, _, _ := read(ctx, note, askedPath)
 	switch {
 	case build == "" || build == u.Running || bad == storePrefix+build || asked == storePrefix+build:
 		return false
@@ -251,7 +251,7 @@ func (u *Updates) Stored(ctx context.Context) Stored {
 	u.mu.Lock()
 	never := u.never
 	u.mu.Unlock()
-	why, failed := read(ctx, note, failedPath)
+	why, failed, _ := read(ctx, note, failedPath)
 	switch {
 	case never:
 		return StoredNever
@@ -317,10 +317,17 @@ func (u *Updates) takeOver(ctx context.Context) bool {
 		return true // the server has it
 	}
 	// done means that windows get another version, or that the worker of the app before this one is
-	// there, which clears the note away.
+	// there, which clears the note away. An empty note counts as gone (read may have opened it right
+	// after the old worker deleted it), while a cache error never counts as taken over.
 	done := func() bool {
-		now := chosen(ctx)
-		return now != "" && now != mine || before != "" && !exists(ctx, note)
+		name, present, err := read(ctx, note, chosenPath)
+		if err != nil {
+			return false
+		}
+		if !present {
+			return before != ""
+		}
+		return name != mine && strings.HasPrefix(name, storePrefix) && whole(ctx, name)
 	}
 	if done() {
 		return true
@@ -416,31 +423,58 @@ func (u *Updates) othersBusy(ctx context.Context) bool {
 
 // ---- The stores
 
+var (
+	storeOpsMu sync.RWMutex
+	listStores = cache.CacheNames
+	openStore  = cache.Open
+)
+
+func cacheNames(ctx context.Context) ([]string, error) {
+	storeOpsMu.RLock()
+	fn := listStores
+	storeOpsMu.RUnlock()
+	return fn(ctx)
+}
+
+func openCache(ctx context.Context, store string) (*cache.Cache, error) {
+	storeOpsMu.RLock()
+	fn := openStore
+	storeOpsMu.RUnlock()
+	return fn(ctx, store)
+}
+
 // exists reports whether there is such a store. Opening one would make it.
-func exists(ctx context.Context, store string) bool {
-	names, err := cache.CacheNames(ctx)
-	return err == nil && slices.Contains(names, store)
+func exists(ctx context.Context, store string) (bool, error) {
+	names, err := cacheNames(ctx)
+	if err != nil {
+		return false, err
+	}
+	return slices.Contains(names, store), nil
 }
 
 // isOld reports whether a build is one of the app before this one. That has no mark for a whole store,
 // but its worker waits only with one.
 func isOld(ctx context.Context, build string) bool {
-	names, err := cache.CacheNames(ctx)
+	names, err := cacheNames(ctx)
 	return err == nil && slices.ContainsFunc(names, func(name string) bool {
 		return strings.HasPrefix(name, oldPrefix) && !strings.HasPrefix(name, storePrefix) && strings.HasSuffix(name, "-"+build)
 	})
 }
 
-func read(ctx context.Context, store, path string) (string, bool) {
-	if !exists(ctx, store) {
-		return "", false
+func read(ctx context.Context, store, path string) (string, bool, error) {
+	found, err := exists(ctx, store)
+	if err != nil || !found {
+		return "", false, err
 	}
-	c, err := cache.Open(ctx, store)
+	c, err := openCache(ctx, store)
 	if err != nil {
-		return "", false
+		return "", false, err
 	}
 	entry, ok, err := c.Match(ctx, path)
-	return string(entry.Body), ok && err == nil
+	if err != nil || !ok {
+		return "", false, err
+	}
+	return string(entry.Body), true, nil
 }
 
 func write(ctx context.Context, store, path, text string) error {
@@ -461,7 +495,7 @@ func choose(ctx context.Context, now, store string) error {
 	if _, err := c.Delete(ctx, askedPath); err != nil {
 		return err // or the version that asked would come back instead of the one before
 	}
-	switch before, _ := read(ctx, note, beforePath); {
+	switch before, _, _ := read(ctx, note, beforePath); {
 	case before == store:
 		if _, err := c.Delete(ctx, beforePath); err != nil {
 			return err
@@ -475,13 +509,13 @@ func choose(ctx context.Context, now, store string) error {
 }
 
 func whole(ctx context.Context, store string) bool {
-	_, ok := read(ctx, store, wholePath)
+	_, ok, _ := read(ctx, store, wholePath)
 	return ok
 }
 
 // chosen is the store that windows get, or "" when they get what the server has.
 func chosen(ctx context.Context) string {
-	name, _ := read(ctx, note, chosenPath)
+	name, _, _ := read(ctx, note, chosenPath)
 	if !strings.HasPrefix(name, storePrefix) || !whole(ctx, name) {
 		return ""
 	}
