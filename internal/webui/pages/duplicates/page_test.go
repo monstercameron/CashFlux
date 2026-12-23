@@ -236,14 +236,30 @@ func TestEffects(t *testing.T) {
 // TestTwoNames has a bill and a payment under another name, which may well be two payments.
 func TestTwoNames(t *testing.T) {
 	a := example()
+	called := func(g *duplicates.Group) { g.Name, g.OtherName, g.Remembers = "Fiberline", "Shell", true }
+	a.page = func(p *duplicates.Page) {
+		for i := range p.Unclear {
+			if p.Unclear[i].ID == "pasta-1" {
+				called(&p.Unclear[i])
+				p.Answer = duplicates.Answer{Case: duplicates.Unclear, Count: 1, First: p.Unclear[i]}
+			}
+		}
+	}
 	a.compare = func(c *duplicates.Comparison) {
+		if c.ID != "pasta-1" {
+			return
+		}
+		called(&c.Group)
 		c.Why = duplicates.WhyBillDays
 		c.Lines = append(c.Lines, duplicates.Line{Field: duplicates.FieldDescription, Match: duplicates.MatchDiffers, Values: []duplicates.Value{{Text: "Fiberline"}, {Text: "Shell"}}})
 	}
 	s := open(t, a, "/duplicates?open=pasta-1")
-	for _, want := range []string{"Same account and amount, on Jun 30 and on Jul 3. Their descriptions differ, so look at them closely.", "Fiberline", "Shell"} {
+	for _, want := range []string{"Same account and amount, on Jun 30 and on Jul 3. Their descriptions differ, so look at them closely.",
+		"Fiberline and Shell may be the same payment.", "Fiberline and Shell, $64.20", "If you keep both, we won't ask again about Fiberline and Shell."} {
 		s.WaitFor(want, has(s, want))
 	}
+	decide(s, "keep")
+	s.WaitFor("it among the kept ones", has(s, "Kept as separate 2"))
 }
 
 // TestOnAPhone has the name of a detail above its values, to be seen once and heard with each.

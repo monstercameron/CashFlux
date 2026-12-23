@@ -190,7 +190,10 @@ func outcome(_ context.Context, now rx.Getter[duplicates.Comparison]) h.Node {
 
 // buttons decide the group. The likelier answer is the one that stands out.
 func (d *deck) buttons(now rx.Getter[duplicates.Comparison], c *choice) h.Node {
-	shape := func(t *rx.Track) string { g := now(t); return fmt.Sprint(g.CanEdit, g.Likely, g.Kept, len(g.Entries)) }
+	shape := func(t *rx.Track) string {
+		g := now(t)
+		return fmt.Sprint(g.CanEdit, g.Likely, g.Kept, len(g.Entries), g.Remembers)
+	}
 	return h.Key(shape, func(ctx context.Context, _ string) h.Node {
 		g := now(rx.Untracked())
 		more := func(t *rx.Track) bool { next := d.after(t, g.Group.ID); return next != "" && !g.Kept }
@@ -228,7 +231,11 @@ func (d *deck) buttons(now rx.Getter[duplicates.Comparison], c *choice) h.Node {
 		if !g.Kept {
 			other.Attrs = d.key(keepKey, other.OnClick)
 		}
-		return h.Div(
+		note := h.Fragment()
+		if g.Remembers && !g.Kept {
+			note = h.P(ds.Muted, remember("web.duplicates.do.remember", g.Group).Node(ctx))
+		}
+		return h.Div(note,
 			h.If(few, func(ctx context.Context) h.Node {
 				return h.P(ds.Muted, kit.Msg("web.duplicates.do.mergeFew").Node(ctx))
 			}),
@@ -257,11 +264,20 @@ func keepLabel(g duplicates.Group) kit.Text {
 	return kit.Msg("web.duplicates.do.keepAll", i18n.Int("count", len(g.Entries)))
 }
 
+// remember is a message with the two names that are not asked about again.
+func remember(key string, g duplicates.Group) kit.Text {
+	return kit.Msg(key, i18n.Str("name", g.Name), i18n.Str("other", g.OtherName))
+}
+
 // keep says that the entries of a group are different payments.
 func (d *deck) keep(g duplicates.Group, c *choice) {
+	done := kit.Msg("web.duplicates.did.keep")
+	if g.Remembers {
+		done = remember("web.duplicates.did.remember", g)
+	}
 	d.decide(g.ID, design.RunOpts{
 		Do:       func(ctx context.Context) (kernel.Receipt, error) { return d.area.KeepApart(ctx, g.Entries) },
-		Done:     kit.Msg("web.duplicates.did.keep"),
+		Done:     done,
 		Conflict: d.conflict(c),
 	})
 }

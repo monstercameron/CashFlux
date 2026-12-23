@@ -229,7 +229,8 @@ func (d *deck) card(ctx context.Context) h.Node {
 				common.Attrs = append(common.Attrs, h.OnMount(func(ctx context.Context, card *h.ElRef) {
 					rx.AfterCommit(ctx, func() { // the list gives the focus back to its row until then
 						card.Focus()
-						card.ScrollIntoView(h.ScrollOpts{Block: "nearest"})
+						// The focus alone can leave the name of a high card behind the bar at the top.
+						card.Closest("[data-swipe]").ScrollIntoView(h.ScrollOpts{Block: "start"})
 					})
 				}))
 			}

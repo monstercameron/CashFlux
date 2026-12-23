@@ -103,8 +103,10 @@ On a phone the card comes first and the list below it; the table keeps its colum
 
 ## 9. Missing
 
-**Kernel J**, asked on Dec 22: may a bill and the bank's entry a day later count as probably one payment? They are "may both be real" today, so the page offers "Keep both" first.
+**Decided on Dec 22 with Kernel J:** a bill and the bank's entry for it are probably one payment when they have the same name and the first paid a due date. With two names the pair is asked about once: the title names both, and keeping both also keeps CashFlux from asking about these two names again. The card says so before the decision, and Undo takes it back. A due date that was moved does not count yet.
 
-**Shared parts**: `design.Swipe` (`figure_pairs.go`) is written here and waits for their review. To the right merges, to the left keeps the entries apart; 96 pixels decide, less puts the card back (#490).
+**Swipe:** `design.Swipe` (`swipe.go`). To the right merges, to the left keeps the entries apart; 96 pixels decide, less puts the card back (#490). After each decision the next card stands right below the bar at the top.
+
+**On a phone** the name of each detail stands above its two values, because a third column pushed the second entry off the card. With letters of twice the size the notices are still squeezed (GoWebFrameWidgets#274).
 
 **Other pages:** `/transactions?open=<id>`, `/documents?open=<id>`, `/accounts?match=<account id>` and `/accounts?confirm=<account id>`.

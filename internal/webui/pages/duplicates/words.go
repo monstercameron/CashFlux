@@ -19,15 +19,14 @@ import (
 func answer(ctx context.Context, page duplicates.Page, oneFile bool) []design.Sentence {
 	a := page.Answer
 	count := design.Figure("count", strconv.Itoa(a.Count), design.Plain)
-	name := design.Figure("name", nameOf(ctx, a.First), design.Plain)
 	var out []design.Sentence
 	switch {
 	case a.Case == duplicates.Likely && a.Count == 1:
-		out = append(out, times("web.duplicates.answer.likely.one", a.First, name))
+		out = append(out, times("web.duplicates.answer.likely.one", a.First, nameOf(ctx, a.First)))
 	case a.Case == duplicates.Likely:
 		out = append(out, several(a))
 	case a.Case == duplicates.Unclear && a.Count == 1:
-		out = append(out, times("web.duplicates.answer.unclear.one", a.First, name))
+		out = append(out, times("web.duplicates.answer.unclear.one", a.First, nameOf(ctx, a.First)))
 	case a.Case == duplicates.Unclear && slices.ContainsFunc(page.Unclear, func(g duplicates.Group) bool { return len(g.Entries) > 2 }):
 		out = append(out, design.Say("web.duplicates.answer.unclear", count))
 	case a.Case == duplicates.Unclear:
@@ -60,15 +59,25 @@ func several(a duplicates.Answer) design.Sentence {
 	return design.Say("web.duplicates.answer.likely", design.Figure("count", count, design.Plain))
 }
 
-// times picks the wording for "twice" where there are two entries.
-func times(key string, g duplicates.Group, parts ...design.Part) design.Sentence {
-	if len(g.Entries) == 2 {
-		return design.Say(key+".two", parts...)
+// times picks the wording for "twice" where there are two entries, and for two that are called
+// differently.
+func times(key string, g duplicates.Group, name string) design.Sentence {
+	bold := func(slot, text string) design.Part { return design.Figure(slot, text, design.Plain) }
+	switch {
+	case g.OtherName != "":
+		return design.Say(key+".names", bold("name", g.Name), bold("other", g.OtherName))
+	case len(g.Entries) == 2:
+		return design.Say(key+".two", bold("name", name))
 	}
-	return design.Say(key, append(parts, design.Word("count", strconv.Itoa(len(g.Entries))))...)
+	return design.Say(key, bold("name", name), design.Word("count", strconv.Itoa(len(g.Entries))))
 }
 
+// nameOf is what a group is called: its payee, both payees where they differ, or the two accounts of
+// a transfer.
 func nameOf(ctx context.Context, g duplicates.Group) string {
+	if g.OtherName != "" {
+		return i18n.T(ctx, "web.duplicates.both", i18n.Str("name", g.Name), i18n.Str("other", g.OtherName))
+	}
 	if g.To == "" {
 		return g.Name
 	}

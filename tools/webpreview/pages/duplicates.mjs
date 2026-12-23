@@ -40,6 +40,7 @@ const step = async (name, options, does) => {
     failed++;
     console.log("FAIL", name, String(e.message).split("\n")[0]);
   }
+  await page.waitForTimeout(1000);
   if (dir) await page.screenshot({ path: join(dir, `${name.replaceAll(" ", "-")}.png`) });
   await context.close();
 };
@@ -59,6 +60,12 @@ const until = async (what, get, want) => {
   throw new Error(`${what} is "${got}" and not "${want}"`);
 };
 const focused = (page) => page.evaluate(() => document.activeElement?.id);
+// inView checks that the name of the pair can be read: below the bar at the top, and in the window.
+const inView = async (page) => {
+  await page.waitForTimeout(600);
+  const [top, bar, high] = await page.evaluate(() => [document.querySelector("#pair h2").getBoundingClientRect().top, document.querySelector("header").getBoundingClientRect().bottom, innerHeight]);
+  if (top < bar || top > high / 2) throw new Error(`the name of the pair is at ${Math.round(top)} pixels, with the bar down to ${Math.round(bar)}`);
+};
 const undo = (page) => page.getByRole("button", { name: "Undo" });
 
 // swipe draws a finger over the card, by as many pixels as said.
@@ -80,6 +87,7 @@ const swipe = async (page, context, by) => {
 const decided = async (page, before, press) => {
   await until("the number of pairs", () => count(page), before.count - 1);
   await until("the focus", () => focused(page), "pair");
+  await inView(page);
   if ((await place(page)) !== `1 of ${before.count - 1}`) throw new Error(`the next card is ${await place(page)}`);
   await page.evaluate(axe);
   const { violations } = await page.evaluate(() => window.axe.run(document.querySelector("main")));
@@ -114,6 +122,7 @@ await step("tap in the list", phone, async (page) => {
   await row.tap();
   await until("the card", async () => (await title(page)).startsWith("Fiberline"), true);
   await until("the focus", () => focused(page), "pair");
+  await inView(page);
 });
 await step("key K and undo", desk, async (page) => {
   const before = await now(page);
@@ -130,6 +139,7 @@ await step("key S", desk, async (page) => {
   await page.keyboard.press("s");
   await until("the card", () => place(page), `2 of ${before.count}`);
   await until("the focus", () => focused(page), "pair");
+  await inView(page);
   if ((await count(page)) !== before.count) throw new Error("it decided the pair");
 });
 await step("calm motion", { ...desk, reducedMotion: "reduce" }, async (page) => {
