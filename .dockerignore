@@ -11,3 +11,5 @@ static/wasm_exec.js
 *.log
 .env
 .env.*
+deploy/cashflux-server.env
+deploy/cashflux-initial-token.txt
