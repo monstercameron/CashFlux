@@ -106,7 +106,7 @@ func TestStartOverWithoutAListOfWorkspaces(t *testing.T) {
 				t.Fatalf("Open = %v", err)
 			}
 			c := w.rescues(t)
-			if !strings.Contains(c.Checkpoint, `"two"`) || c.Backup == "" || c.Records[stray] == "" || !strings.Contains(has(c, saved.WorkspacesKey), before[saved.WorkspacesKey]) ||
+			if !strings.Contains(c.Checkpoint+strings.Join(values(c.Records, saved.RecordPrefix), ""), "two") || c.Backup == "" || c.Records[stray] == "" || !strings.Contains(has(c, saved.WorkspacesKey), before[saved.WorkspacesKey]) ||
 				!strings.Contains(c.Records[saved.ParkedPrefix+saved.DefaultWorkspace], "one") || c.ReadErrors["workspace"] == "" {
 				t.Errorf("the file has not everything: %+v", c)
 			}

@@ -194,6 +194,6 @@ func (p *Place) replaced(values map[string]string) {
 		return // what is there now is found as something new
 	}
 	owner := p.seen.known[saved.OwnerKey]
-	p.seen.known, p.seen.journal = pick(values), nil
+	p.seen.known, p.seen.journal, p.base = pick(values), nil, nil
 	p.seen.known[saved.OwnerKey] = owner
 }

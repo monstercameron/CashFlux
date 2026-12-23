@@ -90,7 +90,10 @@ func Attach(ctx context.Context, keeper *keep.Keeper) {
 	window, document := js.Global(), js.Global().Get("document")
 	listen(document, "visibilitychange", func(js.Value) {
 		if document.Get("visibilityState").String() == "hidden" {
-			go func() { _ = keeper.Save(ctx) }()
+			go func() {
+				_ = keeper.Save(ctx)
+				_ = keeper.Tidy(ctx)
+			}()
 			return
 		}
 		go func() { _ = keeper.Elsewhere(ctx) }()

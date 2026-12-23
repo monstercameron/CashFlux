@@ -169,7 +169,12 @@ func (d *Device) save(values map[string]string) error {
 			d.webKeyLeft = nil
 		}
 	}
-	switch err := d.options.Drawer.Set(values); {
+	return refused(d.options.Drawer.Set(values))
+}
+
+// refused returns an error of the Drawer as one that a person can do something about, if it is.
+func refused(err error) error {
+	switch {
 	case err == nil:
 		return nil
 	case errors.Is(err, ErrNoRoom):

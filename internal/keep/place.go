@@ -42,7 +42,8 @@ var errList = errors.New("keep: the list of workspaces is damaged")
 // limit is how long the device may take for one transaction.
 const limit = 90 * time.Second
 
-// household are the records that say which household lies on the device, and in which state.
+// household are the records that say which household lies on the device, and in which state. The first one is
+// the large one.
 var household = []string{saved.DatasetKey, saved.GenerationKey, saved.HeadKey, saved.OwnerKey}
 
 // Seen is a household as it lies on the device.
@@ -68,6 +69,8 @@ type Place struct {
 	mu   sync.Mutex
 	open bool
 	seen Seen
+	// base is what the next change builds on, or nil when nobody has looked yet.
+	base *saved.Base
 	// others are the values besides the household as this window has read or written them last.
 	others map[string]string
 	// pending says that a change of the passcode is not finished.
@@ -223,11 +226,16 @@ func (p *Place) Look(ctx context.Context) (Seen, bool, error) {
 		return Seen{}, false, ErrClosed
 	}
 	// Most of the time it is only this window's own write that was announced.
-	now, err := p.disk.Read(ctx, household, nil)
+	// The household itself is large. Whoever writes it changes its generation as well.
+	names := household
+	if p.seen.known[saved.GenerationKey] != "" {
+		names = household[1:]
+	}
+	now, err := p.disk.Read(ctx, names, nil)
 	if err != nil {
 		return Seen{}, false, err
 	}
-	if len(now.Errors) == 0 && same(p.seen.known, now.Values) {
+	if len(now.Errors) == 0 && !slices.ContainsFunc(names, func(name string) bool { return p.seen.known[name] != now.Values[name] }) {
 		return Seen{}, false, nil
 	}
 	seen, err := p.again(ctx)
@@ -242,12 +250,13 @@ func (p *Place) Take(seen Seen) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.hold(seen)
+	p.prepare()
 }
 
 // hold makes seen the household that is known. Its export is only for those who show it.
 func (p *Place) hold(seen Seen) {
 	seen.Dataset = nil
-	p.seen, p.open = seen, true
+	p.seen, p.base, p.open = seen, nil, true
 }
 
 func same(known, now map[string]string) bool {
@@ -540,6 +549,9 @@ func (p *Place) Set(values map[string]string) error {
 		return refusal(err)
 	}
 	p.hold(next)
+	if put, ok := values[saved.DatasetKey]; ok && put != "" {
+		p.prepare()
+	}
 	for name, value := range values {
 		if name != saved.DatasetKey {
 			p.others[name] = value
@@ -587,14 +599,4 @@ func (p *Place) next(raw string, values, write map[string]string) (Seen, error) 
 	next.known = pick(whole)
 	next.known[saved.OwnerKey] = owner
 	return next, nil
-}
-
-// refusal returns err in the words of device.Drawer.
-func refusal(err error) error {
-	for _, known := range []struct{ here, there error }{{ErrChanged, device.ErrElsewhere}, {ErrNewer, device.ErrElsewhere}, {ErrServer, device.ErrElsewhere}, {ErrEarlier, device.ErrElsewhere}, {ErrFull, device.ErrNoRoom}, {ErrRefused, device.ErrRefused}} {
-		if errors.Is(err, known.here) {
-			return fmt.Errorf("%w: %w", known.there, err)
-		}
-	}
-	return err
 }

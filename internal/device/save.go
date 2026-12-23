@@ -31,8 +31,50 @@ const (
 //
 // What is saved is released from the store's journal of changes. Whoever reads the journal later from
 // an earlier place gets store.ErrCaptureExpired and has to read everything.
+//
+// When the Drawer is a Recorder, only the changes are written, unless it asks for the whole household.
 func (d *Device) Save(ctx context.Context) (bool, error) {
+	if done, wrote, err := d.saveChanges(ctx); done || err != nil {
+		return wrote, err
+	}
 	return d.keep(ctx, false, func(dataset []byte) error { return d.save(map[string]string{datasetKey: string(dataset)}) })
+}
+
+// Recorder is a Drawer that can keep changes beside the household, because writing a large one takes long.
+type Recorder interface {
+	Drawer
+	// Add keeps changes of the household that was read or written last, all of them or none. False means that
+	// nothing was written, because it needs the whole household now. Errors are those of Set.
+	Add(changes []store.RecordChange) (bool, error)
+}
+
+// saveChanges is Save for what has changed. done is false when the whole household has to be written.
+func (d *Device) saveChanges(ctx context.Context) (done, wrote bool, err error) {
+	to, ok := d.options.Drawer.(Recorder)
+	if !ok {
+		return false, false, nil
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return false, false, err
+	}
+	through, changes, err := d.app.Store().ChangesSince(d.savedThrough)
+	if errors.Is(err, store.ErrCaptureExpired) {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, fmt.Errorf("save the household: %w", err)
+	}
+	if changes = store.CoalesceChanges(changes); len(changes) > 0 {
+		if wrote, err = to.Add(changes); err != nil || !wrote {
+			return false, false, refused(err)
+		}
+	}
+	if through != d.savedThrough {
+		d.release(ctx, through)
+	}
+	return true, wrote, nil
 }
 
 // Hand gives write the open household, whether or not it has changed. When write returns no error, the

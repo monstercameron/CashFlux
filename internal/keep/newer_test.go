@@ -236,6 +236,7 @@ func TestANewerVersionSavesWhileThisWindowIsOpen(t *testing.T) {
 					w.change(t, "two")
 					meet, want.Unsaved, want.Copied = w.Save, 1, false
 				}
+				d.values[saved.GenerationKey] = "newer" // whoever writes a household gives it another one
 				spoil(d)
 				before := maps.Clone(d.values)
 				if err := meet(t.Context()); !errors.Is(err, keep.ErrNewer) {

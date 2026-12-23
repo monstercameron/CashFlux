@@ -3,6 +3,7 @@
 package device_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -113,5 +114,62 @@ func TestSaveSaysWhatHappened(t *testing.T) {
 	ok(t, f.app.PutAccount(account("later")))
 	if saved, err := f.Save(t.Context()); err != nil || !saved || !strings.Contains(f.drawer.values["cashflux:dataset"], "later") {
 		t.Errorf("a later change: got %v, %v", saved, err)
+	}
+}
+
+// recorder is a Drawer that can keep changes by themselves.
+type recorder struct {
+	device.Drawer
+	whole bool // it needs the whole household
+	fails error
+	added []store.RecordChange
+}
+
+func (r *recorder) Add(changes []store.RecordChange) (bool, error) {
+	if r.whole || r.fails != nil {
+		return false, r.fails
+	}
+	r.added = append(r.added, changes...)
+	return true, nil
+}
+
+// Only the changes are written where that is possible, and nothing is lost where it is not.
+func TestSaveWritesOnlyTheChanges(t *testing.T) {
+	f := home(t)
+	to := &recorder{Drawer: f.drawer, whole: true}
+	d := device.New(f.app, device.Options{Drawer: to})
+	save := func(want bool) {
+		t.Helper()
+		if saved, err := d.Save(t.Context()); err != nil || saved != want {
+			t.Fatalf("saved: %v, %v", saved, err)
+		}
+	}
+	save(true)
+	whole := f.drawer.values["cashflux:dataset"]
+	if whole == "" {
+		t.Fatal("the household is not saved")
+	}
+	to.whole = false
+	ok(t, f.app.PutAccount(account("later")))
+	to.fails = device.ErrNoRoom
+	refused(t, failed(d.Save(t.Context())), ": settings.problem.noRoom")
+	to.fails = nil
+	save(true)
+	if len(to.added) == 0 || !strings.Contains(string(to.added[0].After), "later") || f.drawer.values["cashflux:dataset"] != whole {
+		t.Errorf("added %d changes", len(to.added))
+	}
+	save(false)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := d.Save(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("a save that was given up: %v", err)
+	}
+	// Somebody else released the changes, so nobody can say what they were.
+	ok(t, f.app.PutAccount(account("other")))
+	ok(t, f.app.Store().PruneChanges(f.cursor(t)))
+	save(true)
+	if !strings.Contains(f.drawer.values["cashflux:dataset"], "other") {
+		t.Error("a change is lost")
 	}
 }

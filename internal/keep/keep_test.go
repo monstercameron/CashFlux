@@ -617,7 +617,7 @@ func TestAnotherWorkspace(t *testing.T) {
 	d.holds(t, "two")
 
 	// Two windows change the list of workspaces.
-	if err := w.place.Set(map[string]string{saved.WorkspacesKey: `{"activeId":"home"}`}); err != nil {
+	if err := w.place.Set(map[string]string{saved.WorkspacesKey: `{"activeId":"work","workspaces":[]}`}); err != nil {
 		t.Fatal(err)
 	}
 	_, err = other.place.Get(saved.WorkspacesKey)
