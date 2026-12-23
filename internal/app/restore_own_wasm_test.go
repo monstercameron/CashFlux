@@ -38,6 +38,7 @@ func TestARestoreKeepsTheConnections(t *testing.T) {
 	t.Cleanup(func() {
 		solp22Batch(t, map[string]string{wsBlobKey("other"): "", wsBlobKey("new"): "", prefsKey: ""}, nil)
 	})
+	solp22Batch(t, map[string]string{prefsKey: `{"serverUrl":"https://money.example.test","serverToken":"code-of-page","weekStart":"sunday"}`}, nil)
 	if err := appstate.Default.SetSettingKV(prefsKey, `{"serverUrl":"https://money.example.test","serverToken":"code-of-open"}`); err != nil {
 		t.Fatal(err)
 	}
@@ -55,6 +56,7 @@ func TestARestoreKeepsTheConnections(t *testing.T) {
 	inFile, _ := json.Marshal(here.Add("new", "New").SetActive("solp22-workspace"))
 	applyBackup(backup.Envelope{
 		Datasets: []string{connected("code-in-file"), connected("code-in-file"), connected("code-in-file")}, WorkspaceRegistry: string(inFile),
+		Appearance: backup.Appearance{Prefs: `{"serverUrl":"https://file.example.test","serverToken":"code-in-file","weekStart":"monday"}`},
 	})
 	select {
 	case <-reloads:
@@ -72,5 +74,15 @@ func TestARestoreKeepsTheConnections(t *testing.T) {
 		if c.saved == "" || strings.Contains(c.saved, "code-in-file") || !strings.Contains(c.saved, c.code) || c.code == "" && strings.Contains(c.saved, "serverToken") {
 			t.Errorf("%s: %s", name, c.saved)
 		}
+	}
+	// The page reads these before the household is open.
+	page := lsGet(prefsKey)
+	for _, want := range []string{"code-of-page", "https://money.example.test", "monday"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the preferences of the page have no %q: %s", want, page)
+		}
+	}
+	if strings.Contains(page, "file") {
+		t.Errorf("the preferences of the page have the connection of the file: %s", page)
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/backup"
 	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/restorepreview"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -174,7 +175,7 @@ func applyBackup(env backup.Envelope) {
 	}
 	for _, pair := range []struct{ key, value string }{
 		{themeKey, env.Appearance.Theme}, {fontsKey, env.Appearance.Fonts},
-		{bannerKey, env.Appearance.Banner}, {prefsKey, stripConnectionPrefsJSON(env.Appearance.Prefs)},
+		{bannerKey, env.Appearance.Banner}, {prefsKey, prefs.WithConnectionOf(env.Appearance.Prefs, lsGet(prefsKey))},
 	} {
 		writes = append(writes, workspaceKeyValue{pair.key, pair.value})
 	}

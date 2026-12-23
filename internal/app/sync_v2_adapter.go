@@ -250,6 +250,8 @@ func tabSuperseded() bool {
 	return staleDatasetBlocked || readDatasetGen() != datasetMyGen
 }
 
+// ExportRedactedJSON returns the open household without what belongs to this device. The engine sends it,
+// compares it with the one on the server and keeps it for a conflict.
 func (v2LocalDatasetAdapter) ExportRedactedJSON() ([]byte, error) {
 	if tabSuperseded() {
 		return nil, errTabSuperseded
@@ -258,7 +260,7 @@ func (v2LocalDatasetAdapter) ExportRedactedJSON() ([]byte, error) {
 	if a == nil {
 		return nil, errors.New("app state unavailable")
 	}
-	return a.ExportJSONRedacted()
+	return a.ExportJSON()
 }
 
 func (a v2LocalDatasetAdapter) ApplyRemoteChanges(changes []store.RecordChange) error {
@@ -527,14 +529,15 @@ func ensureV2Engine() (*syncengine.Engine, bool) {
 		return v2SyncCoord.engine, true
 	}
 	eng, err := syncengine.New(syncengine.Config{
-		Scope:            scope,
-		DeviceID:         syncDeviceID(),
-		DeviceLabel:      "This browser",
-		NewID:            id.New,
-		ForOthers:        appstate.ChangesForOthers,
-		OnStatus:         publishV2SyncStatus,
-		PreserveConflict: preserveV2Conflict,
-		HasLocalDataset:  func() bool { return hadLocalDataset && !uistate.SampleActive() },
+		Scope:              scope,
+		DeviceID:           syncDeviceID(),
+		DeviceLabel:        "This browser",
+		NewID:              id.New,
+		ForOthers:          appstate.ChangesForOthers,
+		HouseholdForOthers: appstate.DatasetForFile,
+		OnStatus:           publishV2SyncStatus,
+		PreserveConflict:   preserveV2Conflict,
+		HasLocalDataset:    func() bool { return hadLocalDataset && !uistate.SampleActive() },
 		SnapshotsEquivalent: func(ctx context.Context, local, remote []byte) (bool, error) {
 			app := appstate.Default
 			if app == nil {

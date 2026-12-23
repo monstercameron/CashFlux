@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/atrest"
 	"github.com/monstercameron/CashFlux/internal/prefs"
@@ -14,12 +15,17 @@ import (
 )
 
 // ownNames are saved values that belong to this device, besides those that should not be saved at all.
-var ownNames = []string{"cashflux:credvault", "cashflux:member-pins", "cashflux:applock", "cashflux:cred:openai"}
+var ownNames = []string{"cashflux:credvault", "cashflux:member-pins", "cashflux:applock"}
+
+// ownGroups are the beginnings of such names: what was remembered for signing in and the passkeys.
+var ownGroups = []string{"cashflux:cred:", "cashflux:webauthn-"}
 
 // OfDevice reports whether the saved value with this name belongs to this device and not to the
 // household. It is in no file and in nothing that is synced, and none is taken from there.
 func OfDevice(name string) bool {
-	return slices.Contains(ownNames, name) || atrest.Classify(name) == atrest.ShouldNotPersist
+	return slices.Contains(ownNames, name) ||
+		slices.ContainsFunc(ownGroups, func(group string) bool { return strings.HasPrefix(name, group) }) ||
+		atrest.Classify(name) == atrest.ShouldNotPersist
 }
 
 // LeaveOut takes out of ds what belongs to this device, before it becomes a file or a copy: the AI
