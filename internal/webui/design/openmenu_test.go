@@ -59,8 +59,8 @@ func TestAnOpenMenuLiftsWhatIsAroundIt(t *testing.T) {
 	page := testkit.RenderSSR(t, app.New(mux, app.WithGlobalCSS(design.GlobalCSS(design.Theme())...)), "/t")
 	css := strings.ReplaceAll(page.CSS, " ", "")
 	for rule, does := range map[string]string{
-		"[data-layer]:has(" + open + "){position:relative;z-index:3":             "lifts the layers around an open menu",
-		":root:has([data-layer]" + open + ")[data-bottom-bar]{visibility:hidden": "hides the bar that would cover the menu's end",
+		"[data-layer]:has(" + open + "){position:relative;z-index:3":                                                  "lifts the layers around an open menu",
+		":root:has([data-layer]" + open + `):is([data-bottom-bar],[data-dock][data-pinned="true"]){visibility:hidden`: "hides the bar and the dock that would cover the menu's end",
 	} {
 		if !strings.Contains(css, rule) {
 			t.Errorf("no rule %s", does)

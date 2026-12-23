@@ -21,8 +21,8 @@ func menuRules() []css.GlobalRule {
 	const open = `[aria-haspopup="menu"][aria-expanded="true"]`
 	return []css.GlobalRule{
 		css.Global(css.LayerWhen, "[data-layer]:has("+open+")", css.Decls("position: relative; z-index: 3")),
-		// The menu keeps clear of the edge of the window, and does not know of the bar there:
+		// The menu keeps clear of the edge of the window, and does not know of the bar there, nor of the dock above it:
 		// monstercameron/GoWebFrameWidgets#306.
-		css.GlobalMedia(css.LayerWhen, ds.BelowMD, ":root:has([data-layer] "+open+") [data-bottom-bar]", css.Decls("visibility: hidden")),
+		css.GlobalMedia(css.LayerWhen, ds.BelowMD, ":root:has([data-layer] "+open+`) :is([data-bottom-bar], [data-dock][data-pinned="true"])`, css.Decls("visibility: hidden")),
 	}
 }
