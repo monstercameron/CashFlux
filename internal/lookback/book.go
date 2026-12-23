@@ -3,6 +3,7 @@
 package lookback
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -66,10 +67,10 @@ type Book struct {
 func New(all []domain.Transaction, links []domain.TxnLink, rates currency.Rates, today time.Time, asked Asked) (*Book, error) {
 	counter := counted.New(all, links, rates)
 	out := &Book{base: rates.Base, today: dateutil.CalendarDayUTC(today), asked: asked}
-	for _, transaction := range all {
-		if asked.Account != nil && !asked.Account(transaction.AccountID) {
-			continue
-		}
+	order := byDay(all, asked)
+	out.entries = make([]Entry, 0, len(order))
+	for _, at := range order {
+		transaction := all[at]
 		entry, err := counter.Count(transaction)
 		if err != nil {
 			return nil, fmt.Errorf("lookback: %w", err)
@@ -86,9 +87,6 @@ func New(all []domain.Transaction, links []domain.TxnLink, rates currency.Rates,
 		}
 		out.entries = append(out.entries, Entry{Transaction: transaction, Entry: entry})
 	}
-	slices.SortStableFunc(out.entries, func(a, b Entry) int {
-		return dateutil.CalendarDayUTC(a.Transaction.Date).Compare(dateutil.CalendarDayUTC(b.Transaction.Date))
-	})
 	return out, nil
 }
 
@@ -97,6 +95,28 @@ func (b *Book) AsOf(today time.Time) *Book {
 	out := *b
 	out.today = dateutil.CalendarDayUTC(today)
 	return &out
+}
+
+// byDay returns the places of the transactions of the accounts that were asked for, the oldest day
+// first and those of one day as they are. It sorts the places because a transaction is large, and
+// moving it takes most of the time.
+func byDay(all []domain.Transaction, asked Asked) []int {
+	type place struct {
+		day time.Time
+		at  int
+	}
+	var places []place
+	for i := range all {
+		if asked.Account == nil || asked.Account(all[i].AccountID) {
+			places = append(places, place{dateutil.CalendarDayUTC(all[i].Date), i})
+		}
+	}
+	slices.SortFunc(places, func(a, b place) int { return cmp.Or(a.day.Compare(b.day), cmp.Compare(a.at, b.at)) })
+	out := make([]int, len(places))
+	for i, p := range places {
+		out[i] = p.at
+	}
+	return out
 }
 
 // First returns the day of the oldest transaction, and false when there is none up to today.

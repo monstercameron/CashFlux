@@ -167,6 +167,34 @@ func TestFlowCountsWhatWasSpentAndEarned(t *testing.T) {
 	}
 }
 
+func TestEntriesAreInTheOrderOfTheirDays(t *testing.T) {
+	late := payment("late", "2026-03-02", -100, "food")
+	late.Date = late.Date.Add(20 * time.Hour)
+	all := []domain.Transaction{late, payment("c", "2026-03-03", -100, "food"), payment("early", "2026-03-02", -100, "food"), payment("a", "2026-03-01", -100, "food")}
+	all[2].AccountID = "card"
+	before := slices.Clone(all)
+	for _, test := range []struct {
+		name  string
+		asked Asked
+		want  []string
+	}{
+		{"all", Asked{}, []string{"a", "late", "early", "c"}},
+		{"one account", Asked{Account: func(id string) bool { return id == "checking" }}, []string{"a", "late", "c"}},
+		{"some lines", Asked{Line: func(t domain.Transaction, _ counted.Line) bool { return t.ID != "a" }}, []string{"late", "early", "c"}},
+	} {
+		var got []string
+		for _, entry := range book(t, test.asked, nil, all...).Entries(span("2026-03-01", "2026-03-03"), Out) {
+			got = append(got, entry.Transaction.ID)
+		}
+		if !slices.Equal(got, test.want) {
+			t.Errorf("%s: got %v, want %v", test.name, got, test.want)
+		}
+	}
+	if !reflect.DeepEqual(all, before) {
+		t.Error("the transactions it was given are in another order")
+	}
+}
+
 func TestTransfersAreCountedOnce(t *testing.T) {
 	leg := func(id, account, other, group string, amount int64) domain.Transaction {
 		t := payment(id, "2026-12-05", amount, "")
