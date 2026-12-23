@@ -26,6 +26,11 @@ const stripeSignatureHeader = "Stripe-Signature"
 const idempotencyKeyHeader = "Idempotency-Key"
 const maxIdempotencyKeyLength = 128
 
+// errBillingUpstream marks a transient failure talking to a payment provider
+// during webhook handling so the route answers 503 and leaves the event
+// unrecorded for retry instead of rejecting it as a 400 client error.
+var errBillingUpstream = errors.New("billing upstream unavailable")
+
 type billingSessionResponse struct {
 	URL string `json:"url"`
 }
@@ -570,7 +575,11 @@ func handleProviderWebhook(cfg Config, store *Store, providerName string, mu *sy
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		if err := provider.ApplyWebhook(store, ev, now, cfg.Metrics); err != nil {
+		if err := provider.ApplyWebhook(r.Context(), cfg, store, ev, now, cfg.Metrics); err != nil {
+			if errors.Is(err, errBillingUpstream) {
+				writeErrorJSON(w, ErrorReasonUpstreamUnavailable, whyNoAnswer(err, saysNotBought, "webhook lookup failed"))
+				return
+			}
 			writeErrorJSON(w, ErrorReasonInvalidArgument, err.Error())
 			return
 		}
