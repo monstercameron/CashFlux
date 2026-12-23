@@ -149,6 +149,8 @@ type Workflow struct {
 	Trigger   Trigger  `json:"trigger"`
 	Condition string   `json:"condition,omitempty"`
 	Actions   []Action `json:"actions,omitempty"`
+
+	unread []byte // the stored form of one that is Damaged
 }
 
 // Effect is the planned result of one action: a human-readable summary (for the

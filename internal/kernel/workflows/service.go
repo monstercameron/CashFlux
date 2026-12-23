@@ -3,6 +3,7 @@
 package workflows
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -81,7 +82,7 @@ func verify(tx *kernel.Tx, w workflow.Workflow, draft OldDraft) error {
 func (s service) Edit(ctx context.Context, draft OldDraft) (kernel.Receipt, error) {
 	return s.do(ctx, "edit", kernel.EditRecords, func(tx *kernel.Tx) error {
 		before, err := kernel.RequireStamp(tx, kernel.Workflows, draft.ID, draft.Stamp)
-		if err != nil {
+		if err := cmp.Or(readable(before), err); err != nil {
 			return err
 		}
 		w := draft.workflow(before)
@@ -100,7 +101,7 @@ func (s service) SetEnabled(ctx context.Context, workflowID string, enabled bool
 	}
 	return s.do(ctx, name, kernel.EditRecords, func(tx *kernel.Tx) error {
 		w, err := kernel.Require(tx, kernel.Workflows, workflowID)
-		if err != nil || w.Enabled == enabled {
+		if err := cmp.Or(err, readable(w)); err != nil || w.Enabled == enabled {
 			return err
 		}
 		if w.Enabled = enabled; enabled {
@@ -123,7 +124,7 @@ func (s service) Remove(ctx context.Context, workflowID string) (kernel.Receipt,
 func (s service) Preview(ctx context.Context, workflowID string) (OldRun, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (OldRun, error) {
 		w, err := kernel.Require(r, kernel.Workflows, workflowID)
-		if err != nil {
+		if err := cmp.Or(err, readable(w)); err != nil {
 			return OldRun{}, err
 		}
 		at := occasion{event: w.Trigger.Kind}
@@ -153,6 +154,14 @@ func (s service) show(r kernel.Reader, run workflow.Run) (OldRun, error) {
 	return h.showRun(r, run, s.k.Now())
 }
 
+// readable refuses a workflow whose record cannot be read.
+func readable(w workflow.Workflow) error {
+	if w.Damaged() {
+		return refused("id", ProblemDamaged)
+	}
+	return nil
+}
+
 func refused(field, code string) error {
 	var problems kernel.Problems
 	problems.Add(field, code)
@@ -170,7 +179,7 @@ func wording(err error) error {
 func (s service) Run(ctx context.Context, runID, workflowID string) (OldRan, error) {
 	return s.ran(ctx, "run", kernel.EditRecords, func(tx *kernel.Tx, e *engine) error {
 		w, err := kernel.Require(tx, kernel.Workflows, workflowID)
-		if err != nil {
+		if err := cmp.Or(err, readable(w)); err != nil {
 			return err
 		}
 		switch {
