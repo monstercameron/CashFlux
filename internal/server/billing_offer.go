@@ -7,62 +7,277 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/cloudoffer"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
+// errBillingOfferUnavailable marks a transient failure reaching Stripe or
+// PayPal while verifying prices/plans ("could not be checked") as opposed to
+// an actual mismatch ("does not match").
+var errBillingOfferUnavailable = errors.New("billing offer could not be checked")
+
+type billingOfferStateKind int
+
+const (
+	billingOfferOK billingOfferStateKind = iota
+	billingOfferMismatch
+	billingOfferUnavailable
+)
+
+type billingOfferProviderState struct {
+	kind      billingOfferStateKind
+	reason    string
+	attempts  int
+	nextRetry time.Time
+}
+
+// BillingOfferGate tracks per-provider offer verification state and retries
+// transient startup lookup failures with growing pauses at checkout so billing
+// recovers automatically once Stripe or PayPal is reachable, while true
+// mismatches stay refused.
+type BillingOfferGate struct {
+	mu      sync.Mutex
+	now     func() time.Time
+	base    time.Duration
+	maxWait time.Duration
+	states  map[string]*billingOfferProviderState
+}
+
+func newBillingOfferGate() *BillingOfferGate {
+	return &BillingOfferGate{
+		now:     func() time.Time { return time.Now().UTC() },
+		base:    5 * time.Second,
+		maxWait: 5 * time.Minute,
+		states:  map[string]*billingOfferProviderState{},
+	}
+}
+
+func (g *BillingOfferGate) clockNow() time.Time {
+	if g != nil && g.now != nil {
+		return g.now()
+	}
+	return time.Now().UTC()
+}
+
+func (g *BillingOfferGate) backoff(attempts int) time.Duration {
+	base := g.base
+	if base <= 0 {
+		base = 5 * time.Second
+	}
+	maxWait := g.maxWait
+	if maxWait < base {
+		maxWait = base
+	}
+	pause := base
+	for i := 1; i < attempts; i++ {
+		if pause >= maxWait/2 {
+			return maxWait
+		}
+		pause *= 2
+	}
+	if pause > maxWait {
+		return maxWait
+	}
+	return pause
+}
+
+func (g *BillingOfferGate) hasMismatch(provider string) bool {
+	if g == nil {
+		return false
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	st := g.states[provider]
+	return st != nil && st.kind == billingOfferMismatch
+}
+
+func (g *BillingOfferGate) recordStartup(provider string, err error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if err == nil {
+		g.states[provider] = &billingOfferProviderState{kind: billingOfferOK}
+		return
+	}
+	if errors.Is(err, errBillingOfferUnavailable) {
+		// Leave nextRetry zero so the first checkout retries immediately.
+		g.states[provider] = &billingOfferProviderState{
+			kind:   billingOfferUnavailable,
+			reason: err.Error(),
+		}
+		return
+	}
+	g.states[provider] = &billingOfferProviderState{
+		kind:   billingOfferMismatch,
+		reason: err.Error(),
+	}
+}
+
+// ensureBillingOffer verifies that providerName is allowed to sell. If startup
+// verification could not reach the provider, it retries on demand (starting at
+// the first checkout, then with growing pauses between failed retries) and
+// permanently refuses the provider if a real mismatch is found.
+func ensureBillingOffer(ctx context.Context, cfg Config, providerName string) error {
+	if cfg.BillingOfferGate == nil {
+		if reason := strings.TrimSpace(cfg.BillingOfferErrors[providerName]); reason != "" {
+			return fmt.Errorf("billing offer does not match configured payment provider: %s", reason)
+		}
+		return nil
+	}
+	g := cfg.BillingOfferGate
+	g.mu.Lock()
+	st := g.states[providerName]
+	if st == nil || st.kind == billingOfferOK {
+		g.mu.Unlock()
+		return nil
+	}
+	if st.kind == billingOfferMismatch {
+		reason := st.reason
+		g.mu.Unlock()
+		return fmt.Errorf("billing offer does not match configured payment provider: %s", reason)
+	}
+	now := g.clockNow()
+	if !st.nextRetry.IsZero() && now.Before(st.nextRetry) {
+		reason := st.reason
+		g.mu.Unlock()
+		return fmt.Errorf("%w: %s", errBillingOfferUnavailable, reason)
+	}
+	g.mu.Unlock()
+
+	err := verifyProviderOffer(ctx, cfg, providerName, cloudoffer.Current())
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	st = g.states[providerName]
+	if st == nil {
+		st = &billingOfferProviderState{}
+		g.states[providerName] = st
+	}
+	if err == nil {
+		st.kind = billingOfferOK
+		st.reason = ""
+		st.attempts = 0
+		st.nextRetry = time.Time{}
+		if cfg.Logger != nil {
+			cfg.Logger.Info("billing offer verified after retry", "provider", providerName)
+		}
+		return nil
+	}
+	if errors.Is(err, errBillingOfferUnavailable) {
+		st.kind = billingOfferUnavailable
+		st.reason = err.Error()
+		st.attempts++
+		pause := g.backoff(st.attempts)
+		st.nextRetry = g.clockNow().Add(pause)
+		if cfg.Logger != nil {
+			cfg.Logger.Warn("billing offer could not be checked; will retry later",
+				"provider", providerName,
+				"retry_in", pause,
+				"error", err,
+			)
+		}
+		return fmt.Errorf("%w: %s", errBillingOfferUnavailable, err.Error())
+	}
+	st.kind = billingOfferMismatch
+	st.reason = err.Error()
+	st.attempts = 0
+	st.nextRetry = time.Time{}
+	if cfg.Logger != nil {
+		cfg.Logger.Error("billing offer does not match payment provider; refusing to sell",
+			"provider", providerName,
+			"error", err,
+		)
+	}
+	return fmt.Errorf("billing offer does not match configured payment provider: %s", err.Error())
+}
+
 // VerifyBillingOfferAtStartup compares every configured payment provider's
-// prices and plans against cloudoffer.Current(). Any provider whose live price,
-// currency, billing interval, or trial disagrees with the offer is logged and
-// recorded in cfg.BillingOfferErrors so checkout refuses to sell on it while
-// existing subscribers continue to sync.
+// prices and plans against cloudoffer.Current(). A true mismatch ("does not
+// match") is logged as an error and refuses checkout; a transient lookup
+// failure ("could not be checked") is logged separately as a warning and
+// retried automatically at checkout with growing pauses.
 func VerifyBillingOfferAtStartup(ctx context.Context, cfg Config) Config {
 	if !cfg.Billing {
 		return cfg
 	}
+	gate := newBillingOfferGate()
+	cfg.BillingOfferGate = gate
+
 	failures := VerifyBillingOffer(ctx, cfg, cloudoffer.Current())
-	if len(failures) == 0 {
-		return cfg
-	}
-	next := make(map[string]string, len(cfg.BillingOfferErrors)+len(failures))
-	for k, v := range cfg.BillingOfferErrors {
-		next[k] = v
-	}
-	for provider, err := range failures {
-		next[provider] = err.Error()
+	var mismatches map[string]string
+	for _, provider := range []string{"stripe", "paypal"} {
+		p, ok := paymentProvider(provider)
+		if !ok || !p.Configured(cfg) {
+			continue
+		}
+		err := failures[provider]
+		gate.recordStartup(provider, err)
+		if err == nil {
+			continue
+		}
+		if errors.Is(err, errBillingOfferUnavailable) {
+			if cfg.Logger != nil {
+				cfg.Logger.Warn("billing offer could not be checked at startup; will retry at checkout",
+					"provider", provider,
+					"error", err,
+				)
+			}
+			continue
+		}
+		if mismatches == nil {
+			mismatches = make(map[string]string, len(cfg.BillingOfferErrors)+len(failures))
+			for k, v := range cfg.BillingOfferErrors {
+				mismatches[k] = v
+			}
+		}
+		mismatches[provider] = err.Error()
 		if cfg.Logger != nil {
-			cfg.Logger.Error("billing offer mismatch; refusing to sell through provider",
+			cfg.Logger.Error("billing offer does not match payment provider; refusing to sell",
 				"provider", provider,
 				"error", err,
 			)
 		}
 	}
-	cfg.BillingOfferErrors = next
+	if len(mismatches) > 0 {
+		cfg.BillingOfferErrors = mismatches
+	}
 	return cfg
 }
 
 // VerifyBillingOffer checks each configured payment provider's annual and
 // monthly prices/plans against offer. It returns a map of provider name to the
-// mismatch error for every provider that failed verification.
+// error for every provider that failed verification.
 func VerifyBillingOffer(ctx context.Context, cfg Config, offer cloudoffer.Offer) map[string]error {
 	failures := map[string]error{}
-	if (stripeProvider{}).Configured(cfg) {
-		if err := verifyStripeOffer(ctx, cfg, offer); err != nil {
-			failures["stripe"] = err
+	for _, name := range []string{"stripe", "paypal"} {
+		p, ok := paymentProvider(name)
+		if !ok || !p.Configured(cfg) {
+			continue
 		}
-	}
-	if (paypalProvider{}).Configured(cfg) {
-		if err := verifyPayPalOffer(ctx, cfg, offer); err != nil {
-			failures["paypal"] = err
+		if err := verifyProviderOffer(ctx, cfg, name, offer); err != nil {
+			failures[name] = err
 		}
 	}
 	return failures
+}
+
+func verifyProviderOffer(ctx context.Context, cfg Config, provider string, offer cloudoffer.Offer) error {
+	switch provider {
+	case "stripe":
+		return verifyStripeOffer(ctx, cfg, offer)
+	case "paypal":
+		return verifyPayPalOffer(ctx, cfg, offer)
+	default:
+		return fmt.Errorf("unknown payment provider %q", provider)
+	}
 }
 
 type stripePriceObject struct {
@@ -106,6 +321,10 @@ func verifyStripeOffer(ctx context.Context, cfg Config, offer cloudoffer.Offer) 
 	return nil
 }
 
+func isTransientOfferStatus(status int) bool {
+	return status == 0 || status == http.StatusTooManyRequests || status >= http.StatusInternalServerError
+}
+
 func stripeGetPrice(ctx context.Context, cfg Config, priceID string) (stripePriceObject, error) {
 	if !validPayPalResourceID(priceID) {
 		return stripePriceObject{}, fmt.Errorf("stripe price id %q is invalid", priceID)
@@ -121,16 +340,19 @@ func stripeGetPrice(ctx context.Context, cfg Config, priceID string) (stripePric
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(cfg.StripeSecretKey))
 	resp, err := stripeHTTPClient.Do(req)
 	if err != nil {
-		return stripePriceObject{}, err
+		return stripePriceObject{}, fmt.Errorf("%w: %w", errBillingOfferUnavailable, err)
 	}
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode >= 300 {
+		if isTransientOfferStatus(resp.StatusCode) {
+			return stripePriceObject{}, fmt.Errorf("%w: stripe status %d: %s", errBillingOfferUnavailable, resp.StatusCode, stripeErrorMessage(data))
+		}
 		return stripePriceObject{}, fmt.Errorf("stripe status %d: %s", resp.StatusCode, stripeErrorMessage(data))
 	}
 	var out stripePriceObject
 	if err := json.Unmarshal(data, &out); err != nil {
-		return stripePriceObject{}, err
+		return stripePriceObject{}, fmt.Errorf("%w: %w", errBillingOfferUnavailable, err)
 	}
 	return out, nil
 }
@@ -200,6 +422,10 @@ func verifyPayPalOffer(ctx context.Context, cfg Config, offer cloudoffer.Offer) 
 	}
 	token, err := paypalAccessToken(ctx, cfg)
 	if err != nil {
+		msg := err.Error()
+		if !strings.Contains(msg, "status 400") && !strings.Contains(msg, "status 401") && !strings.Contains(msg, "status 403") {
+			return fmt.Errorf("paypal auth failed while verifying plans: %w: %w", errBillingOfferUnavailable, err)
+		}
 		return fmt.Errorf("paypal auth failed while verifying plans: %w", err)
 	}
 	for _, t := range targets {
@@ -207,7 +433,11 @@ func verifyPayPalOffer(ctx context.Context, cfg Config, offer cloudoffer.Offer) 
 			return fmt.Errorf("paypal %s plan id %q is invalid", t.label, t.id)
 		}
 		var plan paypalPlanObject
-		if _, err := paypalDoWithConfig(ctx, cfg, token, http.MethodGet, "/v1/billing/plans/"+t.id, nil, &plan); err != nil {
+		status, err := paypalDoWithConfig(ctx, cfg, token, http.MethodGet, "/v1/billing/plans/"+t.id, nil, &plan)
+		if err != nil {
+			if isTransientOfferStatus(status) {
+				return fmt.Errorf("paypal %s plan %q lookup failed: %w: %w", t.label, t.id, errBillingOfferUnavailable, err)
+			}
 			return fmt.Errorf("paypal %s plan %q lookup failed: %w", t.label, t.id, err)
 		}
 		if err := checkPayPalPlan(t.label, t.id, plan, t.price, t.unit, offer.TrialDays); err != nil {

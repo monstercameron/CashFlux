@@ -101,8 +101,12 @@ func billingProviderFromRequest(w http.ResponseWriter, cfg Config, r *http.Reque
 		writeErrorJSON(w, ErrorReasonFailedPrecondition, "payment provider is not configured")
 		return nil, false
 	}
-	if reason := strings.TrimSpace(cfg.BillingOfferErrors[provider.Name()]); reason != "" {
-		writeErrorJSON(w, ErrorReasonFailedPrecondition, "billing offer does not match configured payment provider: "+reason)
+	if err := ensureBillingOffer(r.Context(), cfg, provider.Name()); err != nil {
+		if errors.Is(err, errBillingOfferUnavailable) {
+			writeErrorJSON(w, ErrorReasonUpstreamUnavailable, err.Error())
+		} else {
+			writeErrorJSON(w, ErrorReasonFailedPrecondition, err.Error())
+		}
 		return nil, false
 	}
 	return provider, true

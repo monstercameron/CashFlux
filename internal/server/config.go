@@ -73,6 +73,10 @@ type Config struct {
 	// plan objects against cloudoffer.Current(). Providers listed here are refused
 	// at checkout and omitted from ConfiguredPaymentProviders.
 	BillingOfferErrors map[string]string
+	// BillingOfferGate tracks live offer verification state per provider,
+	// distinguishing transient lookup failures ("could not be checked", retried
+	// with growing pauses at checkout) from true offer mismatches ("does not match").
+	BillingOfferGate *BillingOfferGate
 	// AppDir contains the primary CashFlux browser application. When non-empty,
 	// the full server serves it at / while retaining every API, gRPC, console,
 	// portal, health, and legal route on the same origin. An empty value keeps

@@ -381,3 +381,151 @@ func TestVerifyBillingOfferPayPalChecksAmountCurrencyIntervalAndTrial(t *testing
 		})
 	}
 }
+
+func TestVerifyBillingOfferRetriesAfterStartupOutageWithGrowingPauses(t *testing.T) {
+	priceCalls := 0
+	outage := true
+	wrongPrice := false
+	mux := http.NewServeMux()
+	mux.HandleFunc("/prices/price_annual", func(w http.ResponseWriter, _ *http.Request) {
+		priceCalls++
+		if outage {
+			http.Error(w, "stripe temporarily down", http.StatusServiceUnavailable)
+			return
+		}
+		amt := 3499
+		if wrongPrice {
+			amt = 3999
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id": "price_annual", "active": true, "currency": "usd", "unit_amount": amt,
+			"recurring": map[string]any{"interval": "year", "interval_count": 1},
+		})
+	})
+	mux.HandleFunc("/checkout/sessions", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"url":"https://checkout.stripe.test/recovered"}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	now := time.Date(2026, time.June, 19, 15, 0, 0, 0, time.UTC)
+	var logBuf bytes.Buffer
+	cfg := Config{
+		AuthMode:          "token",
+		Token:             "dev-token",
+		Billing:           true,
+		StripeAPIBaseURL:  srv.URL,
+		StripeSecretKey:   "sk_test",
+		StripePriceAnnual: "price_annual",
+		StripeSuccessURL:  "https://app/success",
+		StripeCancelURL:   "https://app/cancel",
+		Logger:            slog.New(slog.NewTextHandler(&logBuf, nil)),
+	}
+
+	// Startup during outage logs "could not be checked" (NOT "does not match").
+	cfg = VerifyBillingOfferAtStartup(context.Background(), cfg)
+	cfg.BillingOfferGate.now = func() time.Time { return now }
+	if !strings.Contains(logBuf.String(), "could not be checked") {
+		t.Fatalf("startup outage log = %q, want 'could not be checked'", logBuf.String())
+	}
+	if strings.Contains(logBuf.String(), "does not match") {
+		t.Fatalf("startup outage log wrongly said 'does not match': %q", logBuf.String())
+	}
+	if priceCalls != 1 {
+		t.Fatalf("startup priceCalls = %d, want 1", priceCalls)
+	}
+
+	store := openTestStore(t)
+	user := authUserFromToken("dev-token")
+	seedSyncUser(t, store, user.ID, now)
+	h := NewMux(cfg, store)
+
+	doCheckout := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/v1/billing/checkout", strings.NewReader(`{"interval":"annual"}`))
+		req.Header.Set("Authorization", "Bearer dev-token")
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		return rr
+	}
+
+	// First checkout retries immediately while still in outage -> 502, starts 5s pause.
+	if rr := doCheckout(); rr.Code != http.StatusBadGateway {
+		t.Fatalf("first checkout during outage = %d body %q, want 502", rr.Code, rr.Body.String())
+	}
+	if priceCalls != 2 {
+		t.Fatalf("first checkout should retry once; priceCalls = %d, want 2", priceCalls)
+	}
+
+	// Immediate second checkout inside the 5s pause does NOT hammer Stripe.
+	now = now.Add(2 * time.Second)
+	if rr := doCheckout(); rr.Code != http.StatusBadGateway {
+		t.Fatalf("paused checkout = %d, want 502", rr.Code)
+	}
+	if priceCalls != 2 {
+		t.Fatalf("checkout inside pause called Stripe; priceCalls = %d, want 2", priceCalls)
+	}
+
+	// After 5s pause elapses, another failed retry grows the pause to 10s.
+	now = now.Add(4 * time.Second)
+	if rr := doCheckout(); rr.Code != http.StatusBadGateway {
+		t.Fatalf("second retry during outage = %d, want 502", rr.Code)
+	}
+	if priceCalls != 3 {
+		t.Fatalf("after 5s pause should retry; priceCalls = %d, want 3", priceCalls)
+	}
+	// At +6s (inside the grown 10s pause), still no upstream call.
+	now = now.Add(6 * time.Second)
+	if rr := doCheckout(); rr.Code != http.StatusBadGateway {
+		t.Fatalf("inside grown 10s pause = %d, want 502", rr.Code)
+	}
+	if priceCalls != 3 {
+		t.Fatalf("checkout inside grown 10s pause called Stripe; priceCalls = %d, want 3", priceCalls)
+	}
+
+	// Stripe recovers; once the 10s pause elapses, checkout verifies and succeeds without restart.
+	outage = false
+	now = now.Add(5 * time.Second)
+	if rr := doCheckout(); rr.Code != http.StatusOK {
+		t.Fatalf("checkout after Stripe recovery = %d body %q, want 200", rr.Code, rr.Body.String())
+	}
+	if priceCalls != 4 {
+		t.Fatalf("recovery verification priceCalls = %d, want 4", priceCalls)
+	}
+
+	// Subsequent checkout uses cached OK state without re-querying /prices.
+	if rr := doCheckout(); rr.Code != http.StatusOK {
+		t.Fatalf("second checkout after recovery = %d body %q, want 200", rr.Code, rr.Body.String())
+	}
+	if priceCalls != 4 {
+		t.Fatalf("cached OK re-queried Stripe; priceCalls = %d, want 4", priceCalls)
+	}
+
+	// Now verify that outage -> later mismatch logs "does not match" and closes sales permanently.
+	outage = true
+	logBuf.Reset()
+	cfg2 := VerifyBillingOfferAtStartup(context.Background(), Config{
+		AuthMode:          "token",
+		Token:             "dev-token",
+		Billing:           true,
+		StripeAPIBaseURL:  srv.URL,
+		StripeSecretKey:   "sk_test",
+		StripePriceAnnual: "price_annual",
+		Logger:            slog.New(slog.NewTextHandler(&logBuf, nil)),
+	})
+	outage = false
+	wrongPrice = true
+	h2 := NewMux(cfg2, store)
+	req := httptest.NewRequest(http.MethodPost, "/v1/billing/checkout", strings.NewReader(`{"interval":"annual"}`))
+	req.Header.Set("Authorization", "Bearer dev-token")
+	rr := httptest.NewRecorder()
+	h2.ServeHTTP(rr, req)
+	if rr.Code != http.StatusPreconditionFailed {
+		t.Fatalf("recovered-to-mismatch checkout = %d body %q, want 412", rr.Code, rr.Body.String())
+	}
+	if !strings.Contains(logBuf.String(), "does not match") {
+		t.Fatalf("mismatch log = %q, want 'does not match'", logBuf.String())
+	}
+	if got := cfg2.ConfiguredPaymentProviders(); len(got) != 0 {
+		t.Fatalf("confirmed mismatch still advertised: %v", got)
+	}
+}
