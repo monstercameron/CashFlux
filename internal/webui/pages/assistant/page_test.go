@@ -243,6 +243,21 @@ func TestStopAndAskAgain(t *testing.T) {
 	}
 }
 
+// A question that got no answer says why, and not that the service would have to see more.
+func TestAFailedAnswerAsksForNothing(t *testing.T) {
+	s := open(t, &watched{API: page.Example(), talk: func(c *assistant.Conversation) {
+		for i := range c.Messages {
+			if c.Messages[i].ID == "failed-2" {
+				c.Messages[i].Needs = assistant.Totals
+			}
+		}
+	}}, "/assistant?open=failed")
+	s.WaitFor("the reason", has(s, "OpenAI did not answer. Your question is kept."))
+	if has(s, "To say more I would need")() {
+		t.Error("it asks to see more")
+	}
+}
+
 func TestEditQuestion(t *testing.T) {
 	s := open(t, page.Example(), "/assistant?open=old-0")
 	s.WaitFor("the answer", has(s, "in cash and savings"))

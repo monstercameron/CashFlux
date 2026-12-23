@@ -115,9 +115,10 @@ func (p *page) drawAnswer(ctx context.Context, m assistant.Message, now rx.Gette
 	return h.P(parts...)
 }
 
-// drawNeeds offers the service where the device has no answer, or where an answer needs to see more.
+// drawNeeds offers the service where the device has no answer, or where an answer needs to see more. An
+// answer that failed or was stopped did not say so: it still needs what the question needed.
 func (p *page) drawNeeds(ctx context.Context, m assistant.Message) h.Node {
-	if m.Needs == assistant.Nothing || m.State == arriving {
+	if m.Needs == assistant.Nothing || m.State == arriving || m.By == assistant.ByService && m.State != assistant.Done {
 		return h.Fragment()
 	}
 	service := p.talk.Peek().Service
