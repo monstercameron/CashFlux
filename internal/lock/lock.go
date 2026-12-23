@@ -363,6 +363,8 @@ func (l *Lock) change(ctx context.Context, passcode string, c applock.Config, dr
 		return invalid("", settings.ProblemUnsaved)
 	case errors.Is(err, saved.ErrSignIns):
 		return invalid("", settings.ProblemSignIns)
+	case errors.Is(err, saved.ErrAIKey):
+		return invalid("", settings.ProblemAIKey)
 	}
 	return named(err)
 }

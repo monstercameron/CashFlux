@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
 	"github.com/monstercameron/CashFlux/internal/id"
@@ -54,16 +55,36 @@ func (p *Place) ChangeLock(ctx context.Context, prepare func(now map[string]stri
 	if at.repair || !same(p.seen.known, seen.known) {
 		return ErrChanged
 	}
-	locks, err := p.disk.Read(ctx, saved.LockNames(), nil)
+	locks, err := p.disk.Read(ctx, saved.LockNames(), []string{saved.ParkedPrefix})
 	if err != nil {
 		return err
 	}
-	now := make(map[string]string, 11)
+	now := make(map[string]string, 11+len(locks.Values))
 	for _, name := range saved.LockNames() {
 		if err := locks.Errors[name]; err != nil {
-			return fmt.Errorf("keep: read %s: %w", name, err)
+			switch {
+			case name == saved.AIKey && !errors.Is(err, ErrNewer):
+				return fmt.Errorf("keep: read %s: %w: %w", name, saved.ErrAIKey, err)
+			case name == saved.SignInsKey && !errors.Is(err, ErrNewer):
+				return fmt.Errorf("keep: read %s: %w: %w", name, saved.ErrSignIns, err)
+			default:
+				return fmt.Errorf("keep: read %s: %w", name, err)
+			}
 		}
 		now[name] = locks.Values[name]
+	}
+	for name, readErr := range locks.Errors {
+		if strings.HasPrefix(name, saved.ParkedPrefix) {
+			if errors.Is(readErr, ErrNewer) {
+				return fmt.Errorf("keep: read %s: %w", name, readErr)
+			}
+			return fmt.Errorf("keep: read %s: %w: %w", name, saved.ErrParked, readErr)
+		}
+	}
+	for name, val := range locks.Values {
+		if strings.HasPrefix(name, saved.ParkedPrefix) && val != "" {
+			now[name] = val
+		}
 	}
 	maps.Copy(now, seen.known)
 	now[saved.WorkspacesKey] = at.contents.Values[saved.WorkspacesKey]
