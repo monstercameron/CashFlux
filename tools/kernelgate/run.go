@@ -94,12 +94,41 @@ func checkVet(bool) (string, []string) {
 	if err != nil {
 		return "", []string{err.Error()}
 	}
+	if failed := checkTestCycles(""); failed != nil {
+		return "", failed
+	}
 	if since != "" {
 		if failed := vetUsers(); failed != nil {
 			return "", failed
 		}
 	}
 	return "native and wasm", nil
+}
+
+// checkTestCycles lists every internal package with its tests, without compiling, so an import cycle in
+// a test several steps away from a changed package is caught on the commit that introduces it.
+func checkTestCycles(dir string) []string {
+	const format = `{{if .Error}}{{.ImportPath}}: {{.Error.Err}}{{println}}{{end}}{{range .DepsErrors}}{{.Err}}{{println}}{{end}}`
+	for _, target := range []struct {
+		name string
+		env  []string
+	}{{"native", nil}, {"wasm", []string{"GOOS=js", "GOARCH=wasm"}}} {
+		out, err := command(dir, target.env, "go", "list", "-e", "-test", "-f", format, "./internal/...")
+		if err != nil {
+			return append([]string{"go list -test, " + target.name}, tail(out, 20)...)
+		}
+		var cycles []string
+		for line := range strings.Lines(out) {
+			line = strings.TrimSpace(line)
+			if strings.Contains(line, "import cycle") && !slices.Contains(cycles, line) {
+				cycles = append(cycles, line)
+			}
+		}
+		if len(cycles) > 0 {
+			return append([]string{"import cycle in tests, " + target.name}, cycles...)
+		}
+	}
+	return nil
 }
 
 // browserUsers are the packages outside the new app that are built for the browser.
