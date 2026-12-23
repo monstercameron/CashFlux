@@ -52,6 +52,7 @@ func (p *page) stands(ctx context.Context, g goals.Goal) []design.Sentence {
 	case g.Later != nil:
 		out = append(out, say(usedOr(g)))
 	}
+	out = append(out, already(g.Row)...)
 	if g.Form.Growth != nil && g.Pays == nil && !g.Finish.IsZero() {
 		out = append(out, design.Say("web.goals.open.growth", design.Word("percent", design.Percent(*g.Form.Growth))))
 		out = append(out, flat(g.Flat)...)

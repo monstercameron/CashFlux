@@ -50,7 +50,11 @@ func (p *page) goal(ctx context.Context) h.Node {
 				if g.Concern == nil {
 					return nil
 				}
-				return []design.Attention{p.concern(ctx, goals.Page{Today: g.Today, CanEdit: g.CanEdit}, *g.Concern)}
+				need := p.concern(ctx, goals.Page{Today: g.Today, CanEdit: g.CanEdit}, *g.Concern)
+				if g.Concern.Kind == goals.ConcernBehind && g.Bills != nil {
+					need.Text.Key = "web.goals.need.another" // besides what the bills bring
+				}
+				return []design.Attention{need}
 			},
 			Sections: p.sections(ctx, now), Close: p.close,
 		}

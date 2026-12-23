@@ -132,6 +132,42 @@ func TestAChosenGoalOfADebt(t *testing.T) {
 	}
 }
 
+func TestWhatBillsBringToADebt(t *testing.T) {
+	const already = "Each month, $620 goes to Car Loan already."
+	s := open(t, "/goals?open=japan", pays, func(f *fake) {
+		loan := f.editGoal
+		f.editGoal = func(g *goals.Goal) {
+			loan(g)
+			g.Bills = pointer(usd(620_00))
+			g.Concern = &goals.Concern{Kind: goals.ConcernBehind, GoalID: "japan", Goal: "Japan trip", Amount: usd(19_05), Free: usd(0)}
+		}
+	})
+	s.drawerSays(already, "Japan trip needs another $19.05 a month, and a usual month leaves $0 for it.")
+	open(t, "/goals?open=japan", pays, func(f *fake) {
+		loan := f.editGoal
+		f.editGoal = func(g *goals.Goal) {
+			loan(g)
+			g.Concern = &goals.Concern{Kind: goals.ConcernBehind, GoalID: "japan", Goal: "Japan trip", Amount: usd(19_05), Free: usd(0)}
+		}
+	}).drawerSays("Japan trip needs $19.05 a month, and a usual month leaves $0 for it.")
+
+	s = open(t, "/goals?try=japan", func(f *fake) {
+		f.edit = func(p *goals.Page) {
+			for _, group := range p.Groups {
+				for i := range group.Rows {
+					if group.Rows[i].ID == "japan" {
+						group.Rows[i].Pays, group.Rows[i].Bills = &carLoan, pointer(usd(620_00))
+					}
+				}
+			}
+		}
+	})
+	s.WaitFor("what the bills bring", func() bool {
+		under := s.QueryAll(`[data-way="japan"]`)
+		return len(under) == 1 && strings.Contains(under[0].Text(), already)
+	})
+}
+
 func TestDebtsInTheMonth(t *testing.T) {
 	of := func(pays, asks string) func(*fake) {
 		return func(f *fake) {

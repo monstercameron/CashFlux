@@ -100,6 +100,15 @@ func (p *page) freeing(ctx context.Context, do func(context.Context) (goals.Free
 	})
 }
 
+// already says what the bills bring to the debt of a goal each month. The month's part of the goal and the
+// amounts that are tried count that in, so without it "$0 a month" would seem to pay the debt off.
+func already(row goals.Row) []design.Sentence {
+	if row.Pays == nil || row.Bills == nil {
+		return nil
+	}
+	return []design.Sentence{design.Say("web.goals.open.already", amountPart("bills", row.Bills), design.Word("debt", row.Pays.Name))}
+}
+
 // owed is the debt that a goal pays off, with the way there.
 func owed(ctx context.Context, now rx.Getter[goals.Goal]) h.Node {
 	return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.goals.debt"), Plain: true, Rows: func(t *rx.Track) []design.Row {

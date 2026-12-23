@@ -120,7 +120,7 @@ func (p *page) amounts(ctx context.Context, id string) h.Node {
 					},
 					Says: func(t *rx.Track) []design.Sentence {
 						stop, _ := p.trial.at(t)
-						out := whatComes(name(t), id, stop)
+						out := append(whatComes(name(t), id, stop), already(goal(t))...)
 						if _, tried := p.trial.trying(t); !tried && goal(t).Flat != nil {
 							out = append(out, design.Say("web.goals.open.growth", design.Word("percent", design.Percent(goal(t).Growth))))
 							out = append(out, flat(goal(t).Flat)...)

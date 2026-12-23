@@ -31,6 +31,8 @@ var debtCopy = i18n.Catalog{Messages: map[string]string{
 	"web.goals.month.debts":         "Paying off debts takes {debts} this month.",
 
 	"web.goals.open.paid":       "{amount} of {target} is paid off.",
+	"web.goals.open.already":    "Each month, {bills} goes to {debt} already.",
+	"web.goals.need.another":    "{goal} needs another {amount} a month, and a usual month leaves {free} for it.",
 	"web.goals.pay":             "Record a payment",
 	"web.goals.debt":            "The debt",
 	"web.goals.debt.owed":       "{amount} owed",
