@@ -308,10 +308,10 @@ func TestStartingATile(t *testing.T) {
 	for id, want := range map[string]string{
 		"daily":    "253.21 (a day until the end of the month); without CHF", // 3700, less 80 for Power and 75 for the car, over 14 days
 		"kept":     "62.50% (of 3000.00); without CHF",
-		"flow":     "10-31 0.00/0.00; 11-30 0.00/0.00; 12-31 0.00/0.00; 01-31 0.00/0.00; 02-28 1000.00/200.00; 03-18 3000.00/1125.00; kept 2675.00; without CHF",
+		"flow":     "02-28 1000.00/200.00; 03-18 3000.00/1125.00; kept 2675.00; without CHF",
 		"share":    "37.50% (of 3000.00); without CHF",
-		"months":   "10-31 0.00; 11-30 0.00; 12-31 0.00; 01-31 0.00; 02-28 200.00; 03-18 1125.00; highest 1125.00; without CHF",
-		"category": "10-31 0.00; 11-30 0.00; 12-31 0.00; 01-31 0.00; 02-28 0.00; 03-18 1060.00; highest 1060.00", // House, where most went
+		"months":   "02-28 200.00; 03-18 1125.00; highest 1125.00; without CHF",
+		"category": "02-28 0.00; 03-18 1060.00; highest 1060.00", // House, where most went
 		"largest":  "Landlord -1000.00; Market -100.00; Cafe -25.00; Zug -10.00; without CHF",
 		"debt":     "0.68% (of 3700.00); without CHF",
 	} {

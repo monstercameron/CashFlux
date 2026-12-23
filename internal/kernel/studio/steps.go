@@ -405,7 +405,7 @@ func (r *run) chart(in result) (*Shown, error) {
 		if err := r.m.points(out, dots, Number); err != nil {
 			return nil, err
 		}
-		return out, r.m.say(out, Spending, dots, Number)
+		return out, r.m.sayMost(out, dots, Number)
 	}
 	rows, amounts := make([]lookback.Row, len(in.rows)), true
 	for i, row := range in.rows {

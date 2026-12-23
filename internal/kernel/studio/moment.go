@@ -98,13 +98,7 @@ func (m *moment) period(t Time, view View) lookback.Period {
 	case ThisYear:
 		return lookback.Period{From: lookback.Year(m.today.Year()).From, To: m.today}
 	case AnyTime:
-		first := m.today
-		for _, one := range m.records.Data.Transactions {
-			if day := dateutil.CalendarDayUTC(one.Date); day.Before(first) {
-				first = day
-			}
-		}
-		return lookback.Period{From: first, To: m.today}
+		return lookback.Period{From: m.firstEntry(), To: m.today}
 	}
 	if view.From.IsZero() && view.To.IsZero() {
 		return lookback.Month(m.today)
@@ -114,6 +108,17 @@ func (m *moment) period(t Time, view View) lookback.Period {
 		from, to = to, from
 	}
 	return lookback.Period{From: dateutil.CalendarDayUTC(from), To: dateutil.CalendarDayUTC(to)}
+}
+
+// firstEntry is the day of the oldest transaction, or today.
+func (m *moment) firstEntry() time.Time {
+	first := m.today
+	for _, one := range m.records.Data.Transactions {
+		if day := dateutil.CalendarDayUTC(one.Date); day.Before(first) {
+			first = day
+		}
+	}
+	return first
 }
 
 // before returns the time a stretch of time is compared with: whole months with whole months, and

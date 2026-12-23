@@ -5,10 +5,13 @@ package studio_test
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
 )
 
@@ -80,7 +83,7 @@ func TestWhatTilesShow(t *testing.T) {
 		{list(studio.List{Of: studio.Transactions, AccountID: "gone"}), "trouble record"},
 		{list(studio.List{Of: studio.Budgets, CategoryID: "gone"}), "trouble record"},
 		{list(studio.List{Of: studio.Tasks, MemberID: "gone"}), "trouble record"},
-		{chart(studio.ChartOf{Over: studio.NetWorth, Months: 6}), "10-31 1000.00; 11-30 1000.00; 12-31 1000.00; 01-31 1000.00; 02-28 1800.00; 03-18 3675.00; rose 10-31 1000.00 to 03-18 3675.00; by 2675.00; without CHF"},
+		{chart(studio.ChartOf{Over: studio.NetWorth, Months: 6}), "02-28 1800.00; 03-18 3675.00; rose 02-28 1800.00 to 03-18 3675.00; by 1875.00; without CHF"},
 		{chart(studio.ChartOf{Over: studio.Flow, Months: 2}), "02-28 1000.00/200.00; 03-18 3000.00/1125.00; kept 2675.00; without CHF"},
 		{chart(studio.ChartOf{Over: studio.Spending, Months: 2}), "02-28 200.00; 03-18 1125.00; highest 1125.00; without CHF"},
 		{chart(studio.ChartOf{Over: studio.Spending, Months: 2, CategoryID: "food"}), "02-28 200.00; 03-18 65.00; highest 200.00; without CHF"},
@@ -91,14 +94,14 @@ func TestWhatTilesShow(t *testing.T) {
 		{chart(studio.ChartOf{Over: studio.Spending, Tag: "nothing"}), "empty"},
 		{chart(studio.ChartOf{Over: studio.Income, Months: 2, CategoryID: "pay"}), "02-28 1000.00; 03-18 3000.00; highest 3000.00"},
 		{chart(studio.ChartOf{Over: studio.Income, Months: 2, CategoryID: "food"}), "empty"},
-		{chart(studio.ChartOf{Over: studio.Left, Months: 3}), "01-31 0.00; 02-28 800.00; 03-18 1875.00; rose 01-31 0.00 to 02-28 800.00; by 800.00; without CHF"},
-		{chart(studio.ChartOf{Over: studio.Left, Months: 3, CategoryID: "food"}), "01-31 0.00; 02-28 -200.00; 03-18 -65.00; fell 01-31 0.00 to 02-28 -200.00; by 200.00; without CHF"},
+		{chart(studio.ChartOf{Over: studio.Left, Months: 3}), "02-28 800.00; 03-18 1875.00; without CHF"},
+		{chart(studio.ChartOf{Over: studio.Left, Months: 3, CategoryID: "food"}), "02-28 -200.00; 03-18 -65.00; without CHF"},
 		{chart(studio.ChartOf{Over: studio.Left, Months: 2, Tag: "trip"}), "02-28 0.00; 03-18 -100.00"},
 		{chart(studio.ChartOf{Over: studio.Left, FieldKey: "shop"}), "waiting"},
 		{chart(studio.ChartOf{Over: studio.Shares}), "House 1060.00 9422; Food 65.00 578; leads House94.22%; without CHF"},
 		{chart(studio.ChartOf{Over: studio.OfFigure, Formula: "income", Months: 2}), "02-28 1000.00; 03-18 3000.00"},
-		{chart(studio.ChartOf{Over: studio.OfFigure, Formula: "savings_rate", Months: 3}), "01-31 0.00%; 02-28 80.00%; 03-18 62.50%; rose 01-31 0.00% to 02-28 80.00%; by 80.00%; without CHF"},
-		{chart(studio.ChartOf{Over: studio.OfFigure, Formula: "100 / income", Months: 3}), "01-31 nothing; 02-28 #0.10; 03-18 #0.03"},
+		{chart(studio.ChartOf{Over: studio.OfFigure, Formula: "savings_rate", Months: 3}), "02-28 80.00%; 03-18 62.50%; without CHF"},
+		{chart(studio.ChartOf{Over: studio.OfFigure, Formula: "100 / income", Months: 3}), "02-28 #0.10; 03-18 #0.03"},
 		{chart(studio.ChartOf{Over: studio.OfFigure, Formula: "gone"}), "trouble figure; studio.problem.unknown"},
 		{chart(studio.ChartOf{Over: studio.OfFigure, Formula: "month"}), "trouble formula; studio.problem.formula"},
 		{chart(studio.ChartOf{Over: studio.OfFigure, Formula: "income > 5", Months: 2}), "02-28 true; 03-18 true"},
@@ -120,6 +123,40 @@ func TestWhatTilesShow(t *testing.T) {
 	}
 }
 
+// TestChartsOfFinishedMonths checks the sentence of charts that compare months. The household here has
+// records since the middle of October, so October itself is no measure.
+func TestChartsOfFinishedMonths(t *testing.T) {
+	h := household(t)
+	entry := func(id string, year int, month time.Month, on int, category string, amount int64) domain.Transaction {
+		return domain.Transaction{ID: id, AccountID: "bank", CategoryID: category, Date: time.Date(year, month, on, 0, 0, 0, 0, time.UTC), Amount: usd(amount)}
+	}
+	kerneltest.Seed(t, h.Fixture, kernel.Categories, domain.Category{ID: "side", Name: "Side jobs", Kind: domain.KindIncome})
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions,
+		entry("oct", 2025, time.October, 15, "pay", 900_000), entry("nov", 2025, time.November, 3, "pay", 50_000), entry("nov2", 2025, time.November, 9, "side", 67_000),
+		entry("dec", 2025, time.December, 3, "pay", 60_000), entry("jan", 2026, time.January, 3, "pay", 70_000))
+	chart := func(c studio.ChartOf) studio.Draft {
+		c.Months = 12
+		return studio.Draft{ID: "us:t", Kind: studio.Chart, Chart: c}
+	}
+	for _, c := range []struct {
+		draft studio.Draft
+		want  string
+	}{
+		{chart(studio.ChartOf{Over: studio.Left, CategoryID: "pay"}), "rose 11-30 500.00 to 02-28 1000.00; by 500.00"},
+		{chart(studio.ChartOf{Over: studio.OfFigure, Formula: "income"}), "fell 11-30 1170.00 to 02-28 1000.00; by 170.00"},
+		// It came once. The last month without it is no fall.
+		{chart(studio.ChartOf{Over: studio.Left, CategoryID: "side"}), "highest 670.00"},
+		// Nothing was above zero.
+		{chart(studio.ChartOf{Over: studio.Left, CategoryID: "food"}), "without CHF"},
+		{chart(studio.ChartOf{Over: studio.NetWorth}), "rose 10-31 10000.00 to 03-18 15145.00; by 5145.00; without CHF"},
+	} {
+		got := text(h.show(t, c.draft))
+		if !strings.HasPrefix(got, "10-31 ") || !strings.HasSuffix(got, c.want) || strings.Contains(got, "highest") != strings.HasPrefix(c.want, "highest") {
+			t.Errorf("%+v\n shows %s\nwant %s", c.draft.Chart, got, c.want)
+		}
+	}
+}
+
 func TestWhoIsLooking(t *testing.T) {
 	h := household(t)
 	view := studio.View{From: day(time.March, 12), To: day(time.March, 1), MemberID: "ben"}
@@ -137,7 +174,7 @@ func TestWhoIsLooking(t *testing.T) {
 		{list(studio.List{Of: studio.Transactions}), "Cafe -25.00", records},
 		{chart(studio.ChartOf{Over: studio.Shares}), "Food 25.00 10000; leads Food100.00%", reports},
 		{chart(studio.ChartOf{Over: studio.Flow, Months: 2}), "02-28 0.00/0.00; 03-18 0.00/25.00; overspent 25.00; without CHF", months},
-		{chart(studio.ChartOf{Over: studio.NetWorth, Months: 2}), "02-28 0.00; 03-18 -25.00; fell 02-28 0.00 to 03-18 -25.00; by 25.00; without CHF", studio.Link{Worth: true, MemberID: "ben"}},
+		{chart(studio.ChartOf{Over: studio.NetWorth, Months: 2}), "03-18 -25.00; without CHF", studio.Link{Worth: true, MemberID: "ben"}},
 	} {
 		shown, err := h.Preview(t.Context(), c.draft, view)
 		if err != nil {

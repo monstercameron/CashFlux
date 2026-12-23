@@ -42,7 +42,8 @@ func (m *moment) showChart(out *Shown, c ChartOf, p lookback.Period) error {
 	if c.Over == Shares {
 		return m.showShares(out, p)
 	}
-	months := m.months(c.Months)
+	first := m.began(c.Over)
+	months := slices.DeleteFunc(m.months(c.Months), func(month lookback.Period) bool { return month.To.Before(first) })
 	span := lookback.Period{From: months[0].From, To: m.today}
 	out.Link = Link{Reports: true, CategoryID: c.CategoryID, Tag: c.Tag, MemberID: m.memberID, From: span.From, To: span.To}
 	var dots []dot
@@ -71,7 +72,21 @@ func (m *moment) showChart(out *Shown, c ChartOf, p lookback.Period) error {
 	if err := m.points(out, dots, m.shownAs(c.Formula)); err != nil {
 		return err
 	}
-	return m.say(out, c.Over, dots, m.shownAs(c.Formula))
+	return m.say(out, c.Over, dots, m.shownAs(c.Formula), first)
+}
+
+// began returns the day from which a chart knows something. Before the first record nobody does, not even
+// that there was nothing. A balance can be known without any transaction.
+func (m *moment) began(over ChartKind) time.Time {
+	if over != NetWorth && over != OfFigure {
+		return m.firstEntry()
+	}
+	return ledger.Begins(m.accountsInView(), m.records.Data.Transactions, m.now)
+}
+
+func (m *moment) accountsInView() []domain.Account {
+	mine := m.whose("")
+	return slices.DeleteFunc(slices.Clone(m.records.Data.Accounts), func(a domain.Account) bool { return !mine.account(a) })
 }
 
 // months returns the last months, the current one up to today.
@@ -90,9 +105,7 @@ func (m *moment) months(count int) []lookback.Period {
 // worth is what is owned without what is owed at the end of each month. It asks the same function as
 // the net worth page.
 func (m *moment) worth(months []lookback.Period) ([]dot, []string, error) {
-	mine := m.whose("")
-	accounts := slices.DeleteFunc(slices.Clone(m.records.Data.Accounts), func(a domain.Account) bool { return !mine.account(a) })
-	rated, missing := ledger.Convertible(accounts, m.rates)
+	rated, missing := ledger.Convertible(m.accountsInView(), m.rates)
 	ends := make([]time.Time, len(months))
 	for i, month := range months {
 		ends[i] = month.To.AddDate(0, 0, 1)
@@ -210,8 +223,8 @@ func (m *moment) points(out *Shown, dots []dot, shown ValueKind) error {
 	return nil
 }
 
-// say finds the one sentence of a chart over time.
-func (m *moment) say(out *Shown, over ChartKind, dots []dot, shown ValueKind) error {
+// say finds the one sentence of a chart over time. first is the day the records begin.
+func (m *moment) say(out *Shown, over ChartKind, dots []dot, shown ValueKind, first time.Time) error {
 	dots = slices.DeleteFunc(slices.Clone(dots), func(d dot) bool { return !d.ok })
 	switch over {
 	case Flow:
@@ -235,30 +248,30 @@ func (m *moment) say(out *Shown, over ChartKind, dots []dot, shown ValueKind) er
 		}
 		return nil
 	case Spending, Income:
-		most := slices.MaxFunc(dots, func(a, b dot) int { return a.first.Compare(b.first) })
-		value, err := m.value(most.first, shown)
-		if err != nil {
-			return err
-		}
-		out.Says = Message{Kind: Highest, Day: most.day, Value: *value}
-		return nil
+		return m.sayMost(out, dots, shown)
 	}
-	if over != NetWorth { // It is as whole today as at the end of a month. Other months have to be over.
-		dots = slices.DeleteFunc(dots, func(d dot) bool { return d.day.AddDate(0, 0, 1).Day() != 1 })
+	if over != NetWorth { // It is as whole today as at the end of a month. Others need all days of a month.
+		dots = slices.DeleteFunc(dots, func(d dot) bool {
+			return d.day.AddDate(0, 0, 1).Day() != 1 || dateutil.MonthStart(d.day).Before(first)
+		})
 	}
 	if len(dots) < 2 || dots[0].first.Unit == figures.YesNo {
 		return nil // Yes and no do not rise.
 	}
-	first, last := dots[0], dots[len(dots)-1]
-	change, err := last.first.Minus(first.first)
+	if over != NetWorth && slices.ContainsFunc(dots, func(d dot) bool { return d.nought || d.first.Sign() == 0 }) {
+		// What comes every few months neither rose nor fell because it did not come in the last one.
+		return m.sayMost(out, dots, shown)
+	}
+	from, last := dots[0], dots[len(dots)-1]
+	change, err := last.first.Minus(from.first)
 	if err != nil {
 		return err
 	}
-	out.Says = Message{Kind: Same, Since: first.day, Day: last.day}
+	out.Says = Message{Kind: Same, Since: from.day, Day: last.day}
 	for _, one := range []struct {
 		into *Value
 		from figures.Value
-	}{{&out.Says.From, first.first}, {&out.Says.Value, last.first}, {&out.Says.Change, change.Size()}} {
+	}{{&out.Says.From, from.first}, {&out.Says.Value, last.first}, {&out.Says.Change, change.Size()}} {
 		value, err := m.value(one.from, shown)
 		if err != nil {
 			return err
@@ -271,6 +284,20 @@ func (m *moment) say(out *Shown, over ChartKind, dots []dot, shown ValueKind) er
 	case -1:
 		out.Says.Kind = Fell
 	}
+	return nil
+}
+
+// sayMost names the month with the most, if there is one with anything.
+func (m *moment) sayMost(out *Shown, dots []dot, shown ValueKind) error {
+	most := slices.MaxFunc(dots, func(a, b dot) int { return a.first.Compare(b.first) })
+	if most.first.Sign() <= 0 {
+		return nil
+	}
+	value, err := m.value(most.first, shown)
+	if err != nil {
+		return err
+	}
+	out.Says = Message{Kind: Highest, Day: most.day, Value: *value}
 	return nil
 }
 
