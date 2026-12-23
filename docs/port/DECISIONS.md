@@ -88,7 +88,7 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
 - **Plans and About:** the page never promises what the code does not do. Cloud says "Cloud is not available yet." until #636 to #640 are settled. Prices stay as they are and come from `internal/cloudoffer`. About uses the corrected sentences of section 9a of its design. Plans may use the settings area.
 - **Reports:** one "How this is computed" for the page. No new snapshots; old ones can still be read and removed.
 - **Rules:** undo restores the earlier categories. If one of the transactions was changed or deleted since, it says so and changes nothing (#424). This is how undo works for every command. The old app looked only at the category, and skipped a deleted transaction and restored the rest.
-- **Settings:** eleven sections in three groups. No music, no quote, no lock screen greeting for now.
+- **Settings:** eleven sections in three groups. No music, no quote, no lock screen greeting for now. Wanted difference from today's app: the emergency pack names the first household owner (roles resolved through `memberrole`, falling back to the first member only when there is no owner), rather than `Members()[0]`, which could name a child or viewer.
 - **Setup:** a first visit starts with an empty household and offers the sample. Every ISO 4217 currency can be chosen, with its own number of decimals (Kernel D).
 
 ## 6. Shared parts of `internal/webui/design`
