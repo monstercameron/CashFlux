@@ -644,12 +644,25 @@ func awaitLegacyDatasetUnlock() {
 // hydrateOpenedProtectedStorage never treats an absent dataset after recovery
 // as permission to seed a replacement household. A recovered empty profile
 // opens empty; hosted mode still waits for its account's authoritative data.
+// When the live dataset record is unreadable or a checkpoint backup/journal
+// exists, hydration still runs so recovery can restore from backup or preserve
+// the damaged bytes without opening an empty household.
 func hydrateOpenedProtectedStorage() {
-	if bootOpenedAfterProtectedError && browserstore.GetString(datasetStoreKey) == "" {
+	if bootOpenedAfterProtectedError && !hasProtectedDatasetState() {
 		hydrationSucceeded, hadLocalDataset = true, false
 		uistate.SetSampleActive(false)
 		initializeHostedHydration(hostedDocument())
 		return
 	}
 	hydrateDataset()
+}
+
+func hasProtectedDatasetState() bool {
+	for _, key := range []string{datasetStoreKey, datasetCheckpointBackupKey, datasetHeadKey} {
+		value, have, err := browserstore.GetSecure(key)
+		if err != nil || (have && value != "") {
+			return true
+		}
+	}
+	return false
 }
