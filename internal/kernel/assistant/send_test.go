@@ -323,6 +323,35 @@ func TestAnswersThatComeTooLate(t *testing.T) {
 	}
 }
 
+// The answer to a request that was given up on arrives while the next one for the same question is on its
+// way. It is not taken for the answer to that one (#394).
+func TestTheAnswerToAnEarlierRequest(t *testing.T) {
+	h := household(t)
+	h.put(t, "c", "q", unknownQuestion)
+	first, begun, arrives := make(chan error, 1), make(chan struct{}), make(chan struct{})
+	h.service.answer = func(ctx context.Context, r Request, words func(string)) (Reply, error) {
+		close(begun)
+		<-arrives
+		return says("First.")(ctx, r, words)
+	}
+	p := must(h.Preview(t.Context(), "q-a", Totals))(t)
+	go func() {
+		_, err := h.Send(t.Context(), Sending{MessageID: "q-a", Share: Totals, Stamp: p.Stamp}, nil)
+		first <- err
+	}()
+	<-begun
+	h.Clock.Set(h.Clock.Now().Add(time.Hour))
+	h.service.answer = func(ctx context.Context, r Request, words func(string)) (Reply, error) {
+		close(arrives)
+		isError(t, <-first, kernel.ErrConflict)
+		return says("Second.")(ctx, r, words)
+	}
+	h.send(t, "q-a", Totals)
+	if got := h.message(t, "c", "q-a"); got.Text != "Second." || h.spending(t).Open != 0 {
+		t.Errorf("%+v", got)
+	}
+}
+
 func TestSharingLess(t *testing.T) {
 	h := household(t)
 	h.put(t, "c", "q", "what did we spend at the Fishmonger")

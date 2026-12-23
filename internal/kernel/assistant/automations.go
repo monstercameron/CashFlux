@@ -491,7 +491,7 @@ func (s service) run(ctx context.Context, id, question string) (bool, error) {
 		p.conversation = domain.Conversation{ID: kernel.NewID(), Title: h.name, CreatedAt: tx.Now(), UpdatedAt: tx.Now(), Messages: []domain.ChatMessage{asked, waiting}}
 		p.conversation.Helper = string(h.kind)
 		s.running.allowed(one, p.conversation.ID, id, p.share)
-		if err := s.reserve(tx, c, p); err != nil {
+		if err := s.reserve(tx, c, &p); err != nil {
 			return err
 		}
 		answerID = waiting.ID

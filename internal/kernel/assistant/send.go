@@ -5,9 +5,10 @@ package assistant
 import (
 	"context"
 	"errors"
-	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"slices"
+	"time"
 
+	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
@@ -33,6 +34,8 @@ type prepared struct {
 	priced       bool
 	stamp        kernel.Stamp
 	problem      *kernel.Problem
+	// began is when the request was noted. It tells it from a later one for the same message.
+	began time.Time
 }
 
 // waits says whether a message can still get an answer of the service.
@@ -198,7 +201,7 @@ func (s service) Send(ctx context.Context, sending Sending, words func(soFar str
 			return kernel.ErrConflict
 		}
 		s.running.allowed(one, p.conversation.ID, "", p.share)
-		return s.reserve(tx, c, p)
+		return s.reserve(tx, c, &p)
 	})
 	if err != nil {
 		return Message{}, err
@@ -211,7 +214,7 @@ func (s service) Send(ctx context.Context, sending Sending, words func(soFar str
 
 // reserve notes that a request is on its way, and keeps what it can cost free of the limit. Two requests
 // cannot both have the last of it, because the second one reads what the first one wrote.
-func (s service) reserve(tx *kernel.Tx, c Connection, p prepared) error {
+func (s service) reserve(tx *kernel.Tx, c Connection, p *prepared) error {
 	all, err := kernel.List(tx, kernel.Conversations)
 	if err != nil {
 		return err
@@ -237,7 +240,8 @@ func (s service) reserve(tx *kernel.Tx, c Connection, p prepared) error {
 		return err
 	}
 	conversation.Share, conversation.Service = string(p.share), c.identity()
-	conversation.Messages[p.at].Request = &domain.AIRequest{Service: c.Name, Model: c.Model, At: tx.Now(), Items: storedItems(p.sends),
+	p.began = tx.Now()
+	conversation.Messages[p.at].Request = &domain.AIRequest{Service: c.Name, Model: c.Model, At: p.began, Items: storedItems(p.sends),
 		Open: true, AtMost: p.atMost, Priced: p.priced, WithoutDetail: p.share == Totals}
 	return kernel.Put(tx, kernel.Conversations, conversation)
 }
@@ -274,7 +278,7 @@ func (s service) request(ctx context.Context, c Connection, p prepared, messageI
 		}
 		conversation.Messages = slices.Clone(conversation.Messages)
 		m := &conversation.Messages[at]
-		if m.Request == nil || !m.Request.Open {
+		if m.Request == nil || !m.Request.Open || !m.Request.At.Equal(p.began) {
 			return kernel.ErrConflict // it was given up on, and booked then
 		}
 		request := *m.Request
