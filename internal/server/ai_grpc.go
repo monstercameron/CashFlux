@@ -146,10 +146,12 @@ func (s *AIService) ChatStreamRPC(req backendrpc.ChatRequest, stream grpc.Server
 	}()
 	// Each fragment goes out as its own chunk, so the browser paints the answer as
 	// it is written instead of waiting for the whole thing. A send failure means the
-	// client has gone; sendErr stops the forwarding rather than letting the upstream
-	// read run on to fill a connection nobody is holding.
+	// client has gone, and stop ends the request at the AI service rather than letting
+	// it run on for a connection nobody is holding.
 	var sendErr error
-	completion, err := s.ChatStream(stream.Context(), AIChatRequest{
+	ctx, stop := context.WithCancel(stream.Context())
+	defer stop()
+	completion, err := s.ChatStream(ctx, AIChatRequest{
 		Model:           req.Model,
 		Messages:        aiMessages(req.Messages),
 		Temperature:     req.Temperature,
@@ -159,15 +161,17 @@ func (s *AIService) ChatStreamRPC(req backendrpc.ChatRequest, stream grpc.Server
 		if sendErr != nil || delta == "" {
 			return
 		}
-		sendErr = stream.SendMsg(&backendrpc.CompletionChunk{Content: delta})
+		if sendErr = stream.SendMsg(&backendrpc.CompletionChunk{Content: delta}); sendErr != nil {
+			stop()
+		}
 	})
-	if err != nil {
-		statusCode = status.Code(err).String()
-		return err
-	}
 	if sendErr != nil {
 		statusCode = status.Code(sendErr).String()
 		return sendErr
+	}
+	if err != nil {
+		statusCode = status.Code(err).String()
+		return err
 	}
 	// The final chunk carries the accounting and the tool calls, and repeats no
 	// text: the deltas already delivered it, and sending it twice would double the
