@@ -117,10 +117,17 @@ func (c *court) here(v *verdict, id string) {
 	c.claimed[id] = true
 }
 
-// recognize finds the lines that an earlier import had.
+// recognize finds the lines that an earlier import had. A transaction is the line it was booked as
+// before it is one that was only found to be it.
 func (c *court) recognize() error {
 	for v := range c.open {
-		id, gone, at, err := c.became(v.key)
+		if own := bookedID(v.key); c.byID[own].ID != "" {
+			c.here(v, own)
+			v.known = true
+		}
+	}
+	for v := range c.open {
+		id, gone, at, err := c.became(v.key, c.claimed)
 		if err != nil {
 			return err
 		}

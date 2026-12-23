@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/importtrail"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -383,6 +384,40 @@ func TestWhatAnotherFileBookedAgainStays(t *testing.T) {
 			h.ok(h.s.TakeBack(t.Context(), "summer", ChangedAsk))
 			h.want()
 		}
+	}
+}
+
+// Of two coffees that look the same one was deleted, and a file with a single coffee was found to be the
+// other. A file with both has one of them there, not two, and asks about the one that was deleted.
+func TestOneEntryIsNotTwoLines(t *testing.T) {
+	const coffee = "06/16/2026,SQ *COFFEE,-5.50\n"
+	h := newHome(t)
+	h.read("june", "checking", coffee+coffee)
+	h.add("june")
+	entries := h.details("june").Lines.New
+	h.change(entries[0].TransactionID, nil)
+	if r := h.read("one", "checking", coffee+"07/01/2026,GYM,-30.00\n"); r.Counts != (Counts{Lines: 2, New: 1, Here: 1}) {
+		t.Fatalf("got %+v", r.Counts)
+	}
+	h.add("one")
+	r := h.read("both", "checking", coffee+coffee+"07/02/2026,TAXI,-9.00\n")
+	if r.Counts != (Counts{Lines: 3, New: 1, Here: 1, Need: 1}) || r.Lines.Need[0].Doubt != DoubtDeleted {
+		t.Errorf("got %+v, %+v", r.Counts, r.Lines.Need)
+	}
+
+	// Two that a person merged are both that one.
+	h = newHome(t)
+	h.read("june", "checking", coffee+coffee)
+	h.add("june")
+	entries = h.details("june").Lines.New
+	merged, err := importtrail.Gone{At: on(time.June, 20), Into: entries[1].TransactionID}.Text()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.change(entries[0].TransactionID, nil)
+	h.Store.Write(t, "appkv", importtrail.Name(entries[0].TransactionID), merged)
+	if r := h.read("both", "checking", coffee+coffee+"07/02/2026,TAXI,-9.00\n"); r.Counts != (Counts{Lines: 3, New: 1, Here: 2}) {
+		t.Errorf("after merging got %+v, %+v", r.Counts, r.Lines.Need)
 	}
 }
 

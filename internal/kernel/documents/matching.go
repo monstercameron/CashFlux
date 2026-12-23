@@ -41,7 +41,7 @@ func (w *world) judgePurchases(in *imported, s said) ([]verdict, error) {
 		if d := l.Decided; d != nil && d.Said == signature(v.said) {
 			v.answer = d
 		}
-		id, _, _, err := c.became(v.key)
+		id, _, _, err := c.became(v.key, nil)
 		switch {
 		case err != nil:
 			return nil, err

@@ -134,15 +134,19 @@ func remember(r kernel.Reader, heads []head, old []domain.Document) (memory, err
 func bookedID(key string) string { return "import-" + hash(key) }
 
 // became returns the transaction a line with this key is, if that is known and it is there. When it
-// was there once, deleted is true, and at is when it was deleted, or zero when that is not known.
-func (w *world) became(key string) (id string, deleted bool, at time.Time, err error) {
+// was there once, deleted is true, and at is when it was deleted, or zero when that is not known. One
+// that is taken by another line is not it, unless a person merged the two.
+func (w *world) became(key string, taken map[string]bool) (id string, deleted bool, at time.Time, err error) {
 	exists := func(id string) bool { _, ok := w.byID[id]; return ok }
 	if own := bookedID(key); exists(own) {
 		return own, false, time.Time{}, nil
 	}
 	for _, was := range w.memory.became[key] {
 		now, when, ok, err := importtrail.Follow(was, exists, gone(w.r))
-		if err != nil || ok {
+		switch {
+		case ok && now == was && taken[now]:
+			continue
+		case err != nil || ok:
 			return now, false, time.Time{}, err
 		}
 		if deleted = true; when.After(at) {
