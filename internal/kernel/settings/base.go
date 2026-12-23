@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/prefs"
+	firststeps "github.com/monstercameron/CashFlux/internal/setup"
 )
 
 func (s service) PreviewBase(ctx context.Context, draft BaseDraft) (BaseChange, error) {
@@ -35,7 +36,10 @@ func (s service) SetBase(ctx context.Context, draft BaseDraft, stamp kernel.Stam
 		if stamp != move.Stamp {
 			return conflict("main currency", draft.Code)
 		}
-		return move.save(tx)
+		if err := move.save(tx); err != nil {
+			return err
+		}
+		return kernel.SetValue(tx, kernel.Values, firststeps.CurrencyChosenKey, firststeps.Chosen)
 	})
 }
 

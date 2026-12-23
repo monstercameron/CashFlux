@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/prefs"
+	firststeps "github.com/monstercameron/CashFlux/internal/setup"
 )
 
 const (
@@ -102,7 +103,10 @@ func (s service) SetWeekStart(ctx context.Context, day WeekStart) (kernel.Receip
 		if day != WeekSunday && day != WeekMonday && day != WeekSaturday {
 			return invalid("weekStart", ProblemChoice)
 		}
-		return setGrid(tx, "weekStart", day, func(p *prefs.Prefs) { p.WeekStart = day })
+		if err := setGrid(tx, "weekStart", day, func(p *prefs.Prefs) { p.WeekStart = day }); err != nil {
+			return err
+		}
+		return kernel.SetValue(tx, kernel.Values, firststeps.WeekChosenKey, firststeps.Chosen)
 	})
 }
 

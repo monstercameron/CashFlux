@@ -23,12 +23,12 @@ type API interface {
 	// Page returns the steps and what the forms of the setup offer. Anybody may read it.
 	Page(ctx context.Context, view View) (Page, error)
 	// SetCurrency saves the household's currency together with the first day of its week, in one
-	// commit, and confirms the currency. Saving the same ones again only confirms. Another currency
-	// takes the exchange rates with it, because they say what a unit is worth in the old one. It is refused with
+	// commit, and records that somebody has chosen them. Saving what is chosen already changes nothing.
+	// It never touches an exchange rate or an amount: with one of them the currency is fixed. It is refused with
 	// ProblemCurrency at "currency" for a code that is not in Page.Currencies, with ProblemWeekStart at
 	// "weekStart" for another day than the three there are, and with ProblemCurrencyFixed at "currency"
-	// when Page.CurrencyFixed is set and the code is not the one saved: that needs an exchange rate and
-	// belongs to the settings. It needs the right to change the household's settings.
+	// when Page.CurrencyFixed is set and the code is not the one saved: then rates and amounts have to be
+	// converted, which settings.SetBase does. It needs the right to change the household's settings.
 	SetCurrency(ctx context.Context, code string, weekStart WeekStart) (kernel.Receipt, error)
 	// Skip passes over a step, so that Page.Next goes on after it. Nothing else is saved. A step that is
 	// done or skipped already is left as it is. It is refused with ProblemStep for a step that is not in
@@ -51,7 +51,7 @@ type API interface {
 type View struct {
 	// Languages are the ones the browser prefers, first choice first, such as "en-US" or "de". Only
 	// their region counts, and the first that has one decides. It suggests a currency and a first day
-	// of the week while none was confirmed.
+	// of the week while nobody has chosen them.
 	Languages []string
 }
 
@@ -77,16 +77,17 @@ type Page struct {
 	// the one those two use; adding an account is left out, since Steps has it.
 	Ahead []FirstStep
 
-	// Currency is the one saved, once it is confirmed or fixed. Before that it is the one of the region,
-	// or empty when the languages name no region. It is never a guess: a new household's preset does not
-	// count.
+	// Currency is the one saved, once somebody has chosen it, here or in the settings, or it is fixed.
+	// One that is not the preset of a new household counts as chosen too: older versions left no mark.
+	// Before that it is the one of the region, or empty when the languages name no region.
 	Currency string
-	// CurrencyFixed is set once an amount is recorded anywhere in the household, in any currency.
+	// CurrencyFixed is set once an amount is recorded anywhere in the household, in any currency, a limit
+	// is set or an exchange rate is typed.
 	CurrencyFixed bool
 	// Currencies are the codes to choose from: Currency first, then the others by code.
 	Currencies []string
-	// WeekStart is the first day of the week that is saved, or, before the currency is confirmed, that
-	// of the region. Without a region it is Sunday.
+	// WeekStart is the first day of the week that is saved, or, while neither it nor the currency was
+	// chosen, that of the region. Without a region it is Sunday.
 	WeekStart WeekStart
 
 	// Kinds are the kinds of account to offer, in the order every picker has, a checking account first.
@@ -138,7 +139,7 @@ type Step string
 // this month and pay does not. A step is done when the household has answered it here or anywhere else
 // in the app.
 const (
-	// Currency is done when somebody confirmed the currency, or when it is fixed: then there is nothing
+	// Currency is done when somebody has chosen the currency, or when it is fixed: then there is nothing
 	// left to choose here.
 	Currency Step = "currency"
 	// Accounts is done when there is an account that is not archived.

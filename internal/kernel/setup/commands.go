@@ -43,12 +43,16 @@ func (s service) SetCurrency(ctx context.Context, code string, weekStart WeekSta
 				return err
 			}
 		}
-		if err := changePreferences(tx, func(fields map[string]json.RawMessage) error {
-			raw, err := json.Marshal(weekStart)
-			fields["weekStart"] = raw
-			return err
-		}); err != nil {
-			return err
+		if weekStart != f.prefs.WeekStart {
+			if err := changePreferences(tx, func(fields map[string]json.RawMessage) error {
+				raw, err := json.Marshal(weekStart)
+				fields["weekStart"] = raw
+				return err
+			}); err != nil {
+				return err
+			}
+		} else if !other && f.chosen() {
+			return nil // Nothing is new, not even that somebody has decided.
 		}
 		return kernel.SetValue(tx, kernel.Values, keyConfirmed, set)
 	}})

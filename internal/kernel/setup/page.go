@@ -31,8 +31,12 @@ func page(r kernel.Reader, view View, today time.Time, canEdit, canManage bool) 
 		}
 	}
 	out.Currency, out.WeekStart = f.settings.BaseCurrency, f.prefs.WeekStart
-	if !f.confirmed && !f.fixed {
-		out.Currency, out.WeekStart = suggestion(view.Languages)
+	suggested, week := suggestion(view.Languages)
+	if !f.chosen() {
+		out.Currency = suggested
+	}
+	if !f.weekChosen() {
+		out.WeekStart = week
 	}
 	out.Currencies = offered(out.Currency)
 	out.PaidInto, out.PaidFrom = f.choices()
@@ -81,7 +85,7 @@ func offered(present string) []string {
 func (f facts) steps(canManage bool, p Page) (list []StepState, next Step) {
 	inUse := firststeps.InUse(f.accounts)
 	list = []StepState{
-		{Step: Currency, Done: f.confirmed || f.fixed},
+		{Step: Currency, Done: f.chosen()},
 		{Step: Accounts, Done: inUse > 0, Count: inUse},
 		{Step: Bills, Done: len(p.Bills) > 0, Count: len(p.Bills)},
 		{Step: Pay, Done: len(p.Pay) > 0, Count: len(p.Pay)},

@@ -42,7 +42,7 @@ func (s service) StartOwn(ctx context.Context, mark string) (kernel.Receipt, err
 				return err
 			}
 		}
-		if err := clearValues(tx, kernel.Values, func(string) bool { return false }); err != nil {
+		if err := clearValues(tx, kernel.Values, func(name string) bool { return name == keyWeek }); err != nil {
 			return err
 		}
 		if err := clearValues(tx, kernel.SettingValues, ofDevice); err != nil {

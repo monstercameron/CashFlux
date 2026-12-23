@@ -179,6 +179,9 @@ func TestSetCurrency(t *testing.T) {
 	f, area := open(t)
 	f.Store.Write(t, "settings", "app", settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 1.08}), OpenAIModel: "some-model"})
 	f.Store.Write(t, "settingskv", prefs.StorageKey, `{"theme":"dark","fromTheFuture":[1]}`)
+	_, err := area.SetCurrency(t.Context(), "EUR", prefs.WeekMonday)
+	problem(t, err, "currency", setup.ProblemCurrencyFixed) // the rate would mean something else
+	f.Store.Write(t, "settings", "app", settings.Settings{BaseCurrency: "USD", OpenAIModel: "some-model"})
 	before := f.Store.Dump()
 	receipt, err := area.SetCurrency(t.Context(), "EUR", prefs.WeekMonday)
 	if err != nil {

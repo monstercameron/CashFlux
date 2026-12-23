@@ -49,8 +49,8 @@ func TestWeeklyBudgetsMoveWithTheWeek(t *testing.T) {
 	if food.PeriodBoosts["2026-03-16"] != 500 || food.LimitHistory["2026-03-16"] != 30000 || len(food.PeriodBoosts) != 1 {
 		t.Errorf("got %+v", food)
 	}
-	if len(receipt.Changes) != 2 {
-		t.Errorf("the budget and the preference belong in one commit: %d changes", len(receipt.Changes))
+	if len(receipt.Changes) != 3 {
+		t.Errorf("the budget, the preference and the mark that somebody chose it belong in one commit: %d changes", len(receipt.Changes))
 	}
 }
 
