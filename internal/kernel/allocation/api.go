@@ -255,12 +255,13 @@ const (
 	// ConcernShort means that Amount more was asked for than Source.Free. Only this one keeps
 	// people from sharing out.
 	ConcernShort ConcernKind = "short"
-	// ConcernGoals means that goals still need Amount as their part of this month. It is there
-	// without an amount to share out, too.
-	ConcernGoals ConcernKind = "goals"
 	// ConcernSpoken means that bills and goals need Amount of it until Until: it is more than Home
-	// says the household can spend.
+	// says the household can spend. What goals get in the split of their part of this month is not
+	// counted, because Home has taken that off already.
 	ConcernSpoken ConcernKind = "spoken"
+	// ConcernGoals means that goals still need Amount as their part of this month, and that the amount
+	// to share out leaves it for them. It is there without an amount to share out, too.
+	ConcernGoals ConcernKind = "goals"
 	// ConcernKeep means that only Amount would stay after bills and goals, less than Plan.Keep. What
 	// is set aside for a goal does not stay, nor what has to be transferred to a debt or an
 	// investment. Amount is in the household's main currency.

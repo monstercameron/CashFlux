@@ -369,6 +369,11 @@ func (b *book) concern(d *draft, memberID, code string) error {
 	if err != nil {
 		return err
 	}
+	if p.Amount != nil {
+		if spoken, err := b.spoken(d, code, use); err != nil || spoken {
+			return err
+		}
+	}
 	if need > 0 {
 		p.Concern = &Concern{Kind: ConcernGoals, Amount: money.New(need, b.Rates.Base)}
 		return nil
@@ -376,15 +381,61 @@ func (b *book) concern(d *draft, memberID, code string) error {
 	if p.Amount == nil {
 		return nil
 	}
+	return b.keeps(d, code, use)
+}
+
+// spoken warns when the amount takes money that bills or goals need. What goals get in the split of the
+// part they still need this month is no such money, because Home has taken it off for them already.
+func (b *book) spoken(d *draft, code string, use func(int64) *money.Money) (bool, error) {
 	spare, err := b.within(b.left, code)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if p.Amount.Amount > spare {
-		p.Concern = &Concern{Kind: ConcernSpoken, Amount: money.New(p.Amount.Amount-spare, code), Until: safespend.Until(b.Today), Use: use(spare)}
-		return nil
+	over := func(amount int64, gets []int64) (int64, error) {
+		for i, c := range d.places {
+			g, ok := b.Goal(c.RecordID)
+			if c.Kind != Goal || !ok || gets[i] <= 0 {
+				continue
+			}
+			needs, err := b.Rates.Convert(g.Needs, code)
+			if err != nil {
+				return 0, err
+			}
+			amount -= min(gets[i], needs.Amount)
+		}
+		return amount - spare, nil
 	}
-	return b.keeps(d, code, use)
+	much, err := over(d.plan.Amount.Amount, d.gets)
+	if err != nil || much <= 0 {
+		return false, err
+	}
+	most, err := b.most(d, func(amount int64, gets []int64) (bool, error) {
+		much, err := over(amount, gets)
+		return much <= 0, err
+	})
+	d.plan.Concern = &Concern{Kind: ConcernSpoken, Amount: money.New(much, code), Until: safespend.Until(b.Today), Use: use(most)}
+	return true, err
+}
+
+// most returns the largest amount below the one of the plan that fits when it is split by the rules. When
+// an amount fits, every smaller one has to fit too.
+func (b *book) most(d *draft, fits func(amount int64, gets []int64) (bool, error)) (int64, error) {
+	low, high := int64(0), d.plan.Amount.Amount
+	for low+1 < high {
+		middle := low + (high-low)/2
+		gets, _, _, err := divide(middle, d.places, nil, b.stored.rules.Split)
+		if err != nil {
+			return 0, err
+		}
+		if ok, err := fits(middle, gets); err != nil {
+			return 0, err
+		} else if ok {
+			low = middle
+		} else {
+			high = middle
+		}
+	}
+	return low, nil
 }
 
 // keeps warns when less would stay after bills and goals than the household wants to keep. What is set
@@ -411,23 +462,12 @@ func (b *book) keeps(d *draft, code string, use func(int64) *money.Money) error 
 	if err != nil || !leaves || after >= b.Keep.Amount {
 		return err
 	}
-	low, high := int64(0), d.plan.Amount.Amount
-	for low+1 < high {
-		middle := low + (high-low)/2
-		gets, _, _, err := divide(middle, d.places, nil, b.stored.rules.Split)
-		if err != nil {
-			return err
-		}
-		if there, _, err := left(gets); err != nil {
-			return err
-		} else if there >= b.Keep.Amount {
-			low = middle
-		} else {
-			high = middle
-		}
-	}
-	d.plan.Concern = &Concern{Kind: ConcernKeep, Amount: money.New(max(after, 0), b.Rates.Base), Use: use(low)}
-	return nil
+	most, err := b.most(d, func(_ int64, gets []int64) (bool, error) {
+		there, _, err := left(gets)
+		return there >= b.Keep.Amount, err
+	})
+	d.plan.Concern = &Concern{Kind: ConcernKeep, Amount: money.New(max(after, 0), b.Rates.Base), Use: use(most)}
+	return err
 }
 
 func (d *draft) opening() Opening {

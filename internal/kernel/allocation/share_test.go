@@ -313,6 +313,23 @@ func TestConcerns(t *testing.T) {
 	if p := h.plan(t, Ask{}); p.Concern == nil || p.Concern.Kind != ConcernGoals || p.Concern.Amount != usd(30000) || p.Concern.Use != nil || p.Available != usd(20000) {
 		t.Errorf("goals: %+v, %v", p.Concern, p.Available)
 	}
+	// Bills and goals need $300 of the $500, and visa comes first and takes all.
+	if c := h.plan(t, Ask{Amount: some(25000)}).Concern; c.Kind != ConcernSpoken || c.Amount != usd(5000) || *c.Use != usd(20000) {
+		t.Errorf("more than can be spent: %+v", c)
+	}
+	if c := h.plan(t, Ask{Amount: some(20000)}).Concern; c.Kind != ConcernGoals || c.Amount != usd(30000) {
+		t.Errorf("the goals can still have their part: %+v", c)
+	}
+	// All of the $500 is right when the goal gets its $300 of them, and $10 more to it are not.
+	to := func(amount int64) Ask {
+		return Ask{Amount: some(50000), Fixed: map[string]money.Money{"goal:trip": usd(amount), "account:visa": usd(50000 - amount)}}
+	}
+	if c := h.plan(t, to(30000)).Concern; c.Kind != ConcernGoals {
+		t.Errorf("the goal gets its part: %+v", c)
+	}
+	if c := h.plan(t, to(29000)).Concern; c.Kind != ConcernSpoken || c.Amount != usd(1000) {
+		t.Errorf("$10 are missing: %+v", c)
+	}
 	if p := h.plan(t, Ask{Amount: some(50001)}); p.Concern.Kind != ConcernShort {
 		t.Errorf("short comes first: %+v", p.Concern)
 	}
