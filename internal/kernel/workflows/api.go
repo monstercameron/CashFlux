@@ -23,13 +23,14 @@ import (
 type API interface {
 	// Page returns the workflows, what they did last and what went wrong.
 	Page(ctx context.Context) (Page, error)
-	// Workflow returns one workflow with what it would do now and its latest five runs.
+	// Workflow returns one workflow with what it would do now and its latest five runs. A damaged one has
+	// only those runs.
 	Workflow(ctx context.Context, id string) (Details, error)
 	// Runs returns the latest runs of all workflows that did something or failed, newest first, at
 	// most limit of them. Trying a workflow is no run.
 	Runs(ctx context.Context, limit int) (Runs, error)
 	// Form returns the workflow to change or a new one to start with, and what its fields can choose
-	// from.
+	// from. A damaged workflow is refused with ProblemDamaged, here and in every command but Remove.
 	Form(ctx context.Context, seed Seed) (Form, error)
 	// Try says what a workflow would do at this moment if it were saved as it is in the draft, by the
 	// same calculation as a real run, and changes nothing. One that starts with a new transaction is
@@ -62,8 +63,7 @@ type API interface {
 	// Days that were missed count as one turn. A run that failed is no error: it is among Due.Runs
 	// with its reason, and the workflow waits for its next turn or bill. What somebody undoes is not
 	// done again by itself for that day or that due date; Run still does it. A member who may only
-	// look gets kernel.ErrForbidden. When the work was saved and only the note about it was not, Due
-	// comes with an error.
+	// look gets kernel.ErrForbidden.
 	//
 	// It leaves two things to the caller: the work that a run asked other parts of the app for, and
 	// RoundUpID and SpareMoneyID, which accounts carries out.
@@ -92,6 +92,8 @@ type Page struct {
 	// Failed are workflows that are on and whose latest run failed, or that cannot run as they are,
 	// those that cannot run first, then the latest.
 	Failed []Failure
+	// Damaged are the workflows whose record cannot be read, by name. They are in none of the others.
+	Damaged []Row
 }
 
 // Row is one workflow in a list.
@@ -105,6 +107,9 @@ type Row struct {
 	LastDay time.Time
 	// CanRun is false for a workflow that is off, cannot run as it is, or waits for a transaction.
 	CanRun bool
+	// Damaged is true for one whose record cannot be read. Only ID and Name are set then, and Name is
+	// empty when that cannot be read either. All that can be done with it is Remove.
+	Damaged bool
 }
 
 // Failure is a workflow that needs somebody. Reason is a copy key and Args what stands in it. Day is
@@ -389,6 +394,8 @@ const (
 	ProblemRoundUp = "workflows.problem.roundUp"
 	// ProblemOff is a press on a workflow that is off.
 	ProblemOff = "workflows.problem.off"
+	// ProblemDamaged is a workflow whose record cannot be read. Its field is "id".
+	ProblemDamaged = "workflows.problem.damaged"
 	// ProblemElsewhere is a change of SpareMoneyID, which is set up on Accounts.
 	ProblemElsewhere = "workflows.problem.elsewhere"
 	// ProblemReady is a ready workflow this version does not have, or the round-up when it is set up.

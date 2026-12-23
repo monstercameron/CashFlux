@@ -73,6 +73,9 @@ func (v view) whyNot(w workflow.Workflow, known names) []kernel.Problem {
 }
 
 func (v view) row(w workflow.Workflow, known names) Row {
+	if w.Damaged() {
+		return Row{ID: w.ID, Name: w.Name, Damaged: true}
+	}
 	row := Row{ID: w.ID, Name: w.Name, On: w.Enabled, Start: startOf(w, v.today)}
 	if w.Enabled {
 		row.NextDay = row.Start.FirstDay
