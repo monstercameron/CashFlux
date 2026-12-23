@@ -76,8 +76,8 @@ func (a *App) migrateBudgetPeriods(writes []domain.Budget, weekStart time.Weekda
 			return nil
 		}
 		for key, amount := range b.LimitHistory {
-			if amount <= 0 {
-				return fmt.Errorf("appstate: budget %q migration history must be positive", b.ID)
+			if amount < 0 {
+				return fmt.Errorf("appstate: budget %q migration history must not be negative", b.ID)
 			}
 			if err := checkDate(key); err != nil {
 				return err
