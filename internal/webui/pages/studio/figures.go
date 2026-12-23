@@ -239,6 +239,10 @@ func (p *page) useHref(use studio.Use) string {
 		return changeTile(use.ID).href()
 	case studio.InFigure:
 		return showFigure(use.ID).href()
+	case studio.InWorkflow:
+		if p.flows != nil {
+			return showFlow(use.ID).href()
+		}
 	case studio.InPage:
 		if p.own == nil {
 			return ""
@@ -249,5 +253,5 @@ func (p *page) useHref(use studio.Use) string {
 			}
 		}
 	}
-	return "" // workflows have no view here yet
+	return ""
 }
