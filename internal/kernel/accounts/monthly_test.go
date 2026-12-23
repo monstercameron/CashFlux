@@ -147,6 +147,23 @@ func TestTheAmountToKeepIsInTheHouseholdsCurrency(t *testing.T) {
 	}
 }
 
+// The step of round-ups is not in the household's currency, unlike the amount to keep.
+func TestRoundUpsCountInTheCurrencyOfTheAccount(t *testing.T) {
+	f, api := automatic(t, `{"roundUpEnabled":true,"roundUpFromAccountId":"euro","roundUpToAccountId":"savings","roundUpGranularityMinor":500,"roundUpLastPeriod":"2026-02"}`)
+	euro := asset("euro", "Euro", domain.TypeChecking)
+	euro.Currency, euro.OpeningBalance = "EUR", money.New(90_00, "EUR")
+	kerneltest.Seed(t, f, kernel.Accounts, euro)
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "lunch", AccountID: "euro", Date: kerneltest.Now.AddDate(0, -1, 0), Amount: money.New(-3_25, "EUR"), Desc: "Lunch"})
+	if _, err := f.Do(t.Context(), kernel.Command{Name: "test.rates", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 1.5})})
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if moved, err := api.RunMonthlyRoundUp(t.Context(), ""); err != nil || moved.Amount != money.New(1_75, "EUR") {
+		t.Errorf("up to the next 5.00 EUR: %+v, %v", moved, err)
+	}
+}
+
 func TestRemovingAnAccountStopsItsMonthlyTransfers(t *testing.T) {
 	f, api := automatic(t, strings.ReplaceAll(monthly, `"sweepToAccountId":"savings"`, `"sweepToAccountId":"spare"`)+"}")
 	if _, err := api.Remove(t.Context(), "spare"); err != nil {

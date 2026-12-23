@@ -112,6 +112,7 @@ var left = map[string]string{
 	"notifyfeed.Item.dueAt":                                         moment,
 	"notifyfeed.Item.snoozedUntil":                                  moment,
 	"notifyhistory.Record.at":                                       moment,
+	"prefs.Prefs.roundUpGranularityMinor":                           account,
 	"reportsnap.LabelAmount.amount":                                 named,
 	"reportsnap.Snapshot.expense":                                   named,
 	"reportsnap.Snapshot.income":                                    named,

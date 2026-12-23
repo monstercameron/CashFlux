@@ -22,15 +22,14 @@ type Kind string
 
 // The amounts in the household's settings, its preferences and its limits for alerts.
 const (
-	Income      Kind = "income"      // the monthly income a person typed
-	Paycheck    Kind = "paycheck"    // the least that counts as pay
-	Flexible    Kind = "flexible"    // the flexible budget
-	Large       Kind = "large"       // alert for large transactions
-	Low         Kind = "low"         // alert for low balances
-	Pay         Kind = "pay"         // alert for pay
-	Unusual     Kind = "unusual"     // alert for unusual charges
-	SweepKeep   Kind = "sweepKeep"   // kept in the account before spare money moves
-	RoundUpStep Kind = "roundUpStep" // the step of round-ups
+	Income    Kind = "income"    // the monthly income a person typed
+	Paycheck  Kind = "paycheck"  // the least that counts as pay
+	Flexible  Kind = "flexible"  // the flexible budget
+	Large     Kind = "large"     // alert for large transactions
+	Low       Kind = "low"       // alert for low balances
+	Pay       Kind = "pay"       // alert for pay
+	Unusual   Kind = "unusual"   // alert for unusual charges
+	SweepKeep Kind = "sweepKeep" // kept in the account before spare money moves
 )
 
 // The amounts in the values of Places.
@@ -60,7 +59,8 @@ type Amount struct {
 	Money money.Money
 }
 
-// InSettings returns the amounts that are set in the settings, the preferences and the limits.
+// InSettings returns the amounts that are set in the settings, the preferences and the limits. The step of
+// round-ups is not one of them: it counts in the currency of the account that pays.
 func InSettings(flexible int64, p prefs.Prefs, limits notify.RuleConfig, base string) []Amount {
 	all := []Amount{
 		{Kind: Income, Money: money.New(p.MonthlyIncomeMinor, base)},
@@ -71,7 +71,6 @@ func InSettings(flexible int64, p prefs.Prefs, limits notify.RuleConfig, base st
 		{Kind: Pay, Money: money.New(limits.Thresholds[notify.RulePaycheck], base)},
 		{Kind: Unusual, Money: money.New(limits.Thresholds[notify.RuleUnusual], base)},
 		{Kind: SweepKeep, Money: money.New(p.SweepBufferMinor, base)},
-		{Kind: RoundUpStep, Money: money.New(p.RoundUpGranularityMinor, base)},
 	}
 	return slices.DeleteFunc(all, func(a Amount) bool { return !a.Money.IsPositive() })
 }

@@ -127,8 +127,8 @@ var examples = []example{
 	},
 	{
 		key:     "settings",
-		amounts: []string{"income 0.01", "paycheck 0.02", "flexible 0.03", "large 0.04", "low 0.05", "pay 0.06", "unusual 0.07", "sweepKeep 0.08", "roundUpStep 0.09"},
-		fields: []string{"prefs.Prefs.monthlyIncomeMinor", "prefs.Prefs.budgetPaycheckMinMinor", "prefs.Prefs.sweepBufferMinor", "prefs.Prefs.roundUpGranularityMinor",
+		amounts: []string{"income 0.01", "paycheck 0.02", "flexible 0.03", "large 0.04", "low 0.05", "pay 0.06", "unusual 0.07", "sweepKeep 0.08"},
+		fields: []string{"prefs.Prefs.monthlyIncomeMinor", "prefs.Prefs.budgetPaycheckMinMinor", "prefs.Prefs.sweepBufferMinor",
 			"settings.Settings.flexBudget", "notify.RuleConfig.thresholds"},
 	},
 }

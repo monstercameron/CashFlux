@@ -264,7 +264,7 @@ var limitOf = map[AmountKind]string{
 // preferenceOf is the preference behind an amount.
 var preferenceOf = map[AmountKind]string{
 	mainmoney.Income: "monthlyIncomeMinor", mainmoney.Paycheck: "budgetPaycheckMinMinor",
-	mainmoney.SweepKeep: "sweepBufferMinor", mainmoney.RoundUpStep: "roundUpGranularityMinor",
+	mainmoney.SweepKeep: "sweepBufferMinor",
 }
 
 func (m baseMove) save(tx *kernel.Tx) error {

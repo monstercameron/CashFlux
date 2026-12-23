@@ -50,7 +50,6 @@ var currencyCopy = i18n.Catalog{
 		"web.settings.amount.pay":             "Alert: pay came in",
 		"web.settings.amount.unusual":         "Alert: unusual charge",
 		"web.settings.amount.sweepKeep":       "Kept back before spare money moves",
-		"web.settings.amount.roundUpStep":     "Step for rounding up",
 		"web.settings.amount.retirementAdd":   "Retirement: added each year",
 		"web.settings.amount.retirementSpend": "Retirement: spent each year",
 		"web.settings.amount.keep":            "Cash to have at all times",

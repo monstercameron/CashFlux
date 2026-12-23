@@ -21,7 +21,6 @@ var baseCurrencyKeys = Catalog{
 	"settings.baseAmount.pay":             "Alert: pay came in",
 	"settings.baseAmount.unusual":         "Alert: unusual charge",
 	"settings.baseAmount.sweepKeep":       "Kept back before spare money moves",
-	"settings.baseAmount.roundUpStep":     "Step for rounding up",
 	"settings.baseAmount.retirementAdd":   "Retirement: added each year",
 	"settings.baseAmount.retirementSpend": "Retirement: spent each year",
 	"settings.baseAmount.keep":            "Cash to have at all times",

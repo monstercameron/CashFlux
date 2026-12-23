@@ -23,7 +23,7 @@ func TestEveryAmountInTheMainCurrencyHasWords(t *testing.T) {
 			want[start+match[1]] = true
 		}
 	}
-	if len(want) < 25 {
+	if len(want) < 24 {
 		t.Fatalf("found only %d kinds", len(want))
 	}
 	for key := range want {

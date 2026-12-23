@@ -213,7 +213,7 @@ func TestAnotherMainCurrency(t *testing.T) {
 	}
 	want := map[settings.AmountKind]int64{ // cents divided by 1.08
 		mainmoney.Income: 370370, mainmoney.Paycheck: 1, mainmoney.Flexible: 83333, mainmoney.Large: 55556,
-		mainmoney.SweepKeep: 9259, mainmoney.RoundUpStep: 463,
+		mainmoney.SweepKeep: 9259,
 	}
 	if len(change.Amounts) != len(want) {
 		t.Errorf("amounts %+v", change.Amounts)
@@ -309,6 +309,37 @@ func TestARateNeverGetsTooLongToRead(t *testing.T) {
 	}
 	if !cut {
 		t.Error("no rate got so long that it had to be cut")
+	}
+}
+
+// Round-ups count in the currency of the account that pays. Here that is a dollar account, and it goes on
+// rounding up to $5 when the euro is the main currency (#784).
+func TestTheStepOfRoundUpsStaysWithItsAccount(t *testing.T) {
+	f, api, _ := household(t)
+	const kept = `{"roundUpEnabled":true,"roundUpFromAccountId":"dollars","roundUpGranularityMinor":500,"sweepBufferMinor":10000}`
+	f.Store.Write(t, "settingskv", "cashflux:prefs", kept)
+	draft := settings.BaseDraft{Code: "EUR"}
+	change, err := api.PreviewBase(t.Context(), draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, amount := range change.Amounts {
+		if amount.Before.Amount == 500 {
+			t.Errorf("shown as an amount that changes: %+v", amount)
+		}
+	}
+	receipt, err := api.SetBase(t.Context(), draft, change.Stamp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := valueOf(t, f, "settingskv", "cashflux:prefs"); !strings.Contains(got, `"roundUpGranularityMinor":500`) || !strings.Contains(got, `"sweepBufferMinor":9259`) {
+		t.Errorf("after the change: %s", got)
+	}
+	if _, err := f.Undo(t.Context(), receipt); err != nil {
+		t.Fatal(err)
+	}
+	if got := valueOf(t, f, "settingskv", "cashflux:prefs"); got != kept {
+		t.Errorf("after undoing: %s", got)
 	}
 }
 
