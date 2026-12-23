@@ -23,7 +23,7 @@ var Copy = i18n.Catalog{
 		"web.credit.answer.needsRate.member": "Add an exchange rate for {currencies} to see how much of their limits {member} uses.",
 		"web.credit.answer.unknown":          "The balance of {card} cannot be worked out.",
 
-		"web.credit.note": "This is not a credit score. Lenders and credit bureaus look at more than CashFlux knows, and each in its own way.",
+		"web.credit.note": "This is not a credit score.",
 		"web.credit.ask":  "Ask the assistant",
 
 		"web.credit.need":        "Needs attention",

@@ -25,7 +25,7 @@ From `Page.Answer`. Two sentences at most. When something is not counted, that t
 
 With `?member=` the forms ending in `.member`: "Maya's cards use …", "Maya owes …". The percentage is Good in `Low`, Bad above 100, otherwise Plain: using a card is not an error.
 
-**Directly under it, always**, a quiet note: "This is not a credit score. Lenders and credit bureaus look at more than CashFlux knows, and each in its own way."
+**Directly after it, always**: "This is not a credit score." What lenders look at besides stands in the fold at the end, so that the answer stays short on a phone.
 
 **Link**: "Ask the assistant" → `/assistant?about=credit`.
 
@@ -73,7 +73,7 @@ From 56.25 rem the cards take the left column, payments and the chart the right 
 │ Debt                                          Whose [Everyone ˅]  More ˅    [Add debt] │
 │ ( Plan | Loans | Cards )                                                               │
 │ Your cards use 39% of their limits. Paying $1,400 on Sapphire Card brings that card to 30%.│
-│ This is not a credit score. Lenders and credit bureaus look at more than CashFlux …    │
+│ This is not a credit score.                                                            │
 │ ┌ How much you use ───────────────────────────┐ ┌ 23 of 24 payments on time ─────────┐ │
 │ │ Sapphire Card                      58% used │ │ Sapphire Card             11 of 12 │ │
 │ │ ██████████│█████████░░░░░░░░░░░░░           │ │ No payment found for Nov 5         │ │
@@ -155,7 +155,7 @@ A bar is read as "Sapphire Card, 58%", with "30% of the limit" as its descriptio
 | --- | --- |
 | answer | `answer.use` Your cards use {percent}% of their limits.<br>`answer.low` That is within the 30% many lenders like to see.<br>`answer.payOne` Paying {amount} on {card} brings that card to 30%.<br>`answer.payAll` Paying {amount} in all brings every card to 30%.<br>`answer.nothing` You owe nothing on your cards.<br>`answer.noLimits` You owe {amount} on your cards.<br>`answer.addLimits` Add their limits to see how much of them you use.<br>`answer.skippedOne` {card} has no limit yet, so it is not counted.<br>`answer.skipped` {count} card has no limit yet, so it is not counted. / {count} cards have no limit yet, so they are not counted.<br>`answer.partial` That leaves out cards in {currencies}, which have no exchange rate.<br>`answer.noRate` Add an exchange rate for {currencies} to see how much of your limits you use.<br>`answer.unknown` The balance of {card} cannot be worked out. |
 | one member | `answer.use.member` The cards of {member} use {percent}% of their limits.<br>`answer.nothing.member` {member} owes nothing on their cards.<br>`answer.noLimits.member` {member} owes {amount} on their cards. |
-| note, link | `note` This is not a credit score. Lenders and credit bureaus look at more than CashFlux knows, and each in its own way.<br>`ask` Ask the assistant |
+| note, link | `note` This is not a credit score.<br>`ask` Ask the assistant |
 | attention | `need.over` {card} is {amount} over its limit of {limit}.<br>`need.unpaid` No payment for {card} was found for {day}. |
 | cards | `cards` How much you use<br>`used` {percent}% used<br>`of` {owed} of {limit}<br>`marker` 30% of the limit<br>`closes` Statement closes {day}<br>`toPay` Pay {amount} to reach 30%<br>`over` {amount} over the limit. Pay {pay} to reach 30%<br>`favor` {amount} in your favor<br>`noLimit` You owe {amount}. No limit yet<br>`noLimit.nothing` No limit yet<br>`noRate` Needs an exchange rate for {currencies}<br>`unknown` The balance cannot be worked out<br>`pay` Pay<br>`addLimit` Add limit<br>`addRate` Add rate |
 | payments | `paid.title` {paid} of {count} payment on time / {paid} of {count} payments on time<br>`paid.none` Payments on time<br>`paid.months` The last {count} month / The last {count} months<br>`paid.card` {paid} of {count}<br>`paid.missing` No payment found for {day}<br>`paid.missingMore` No payment found for {count} date, the last on {day} / No payment found for {count} dates, the last on {day}<br>`paid.look` See transactions<br>`paid.noDay` No payment day entered<br>`paid.addDay` Add payment day<br>`paid.empty` There are no due dates to check yet |
