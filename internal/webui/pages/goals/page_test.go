@@ -194,6 +194,27 @@ func TestAddresses(t *testing.T) {
 	}
 }
 
+// What was spent from a goal is spread over the months after this one, and the drawer says so.
+func TestMoneySpentFromAGoal(t *testing.T) {
+	for want, change := range map[string]func(*goals.Goal){
+		"on track for Jun 1, 2027: $300 this month, then $380 a month, because $400 was spent.": func(g *goals.Goal) {
+			g.Later, g.Used = pointer(usd(380_00)), pointer(usd(400_00))
+		},
+		"on track for Jun 1, 2027: $300 this month, then $220 a month, because money came back.": func(g *goals.Goal) {
+			g.Later, g.Used = pointer(usd(220_00)), pointer(usd(-400_00))
+		},
+		"After this month it takes $380 a month, because $400 was spent.": func(g *goals.Goal) {
+			g.Standing, g.Later, g.Used = goals.Behind, pointer(usd(380_00)), pointer(usd(400_00))
+		},
+	} {
+		s := open(t, "/goals?open=japan", func(f *fake) { f.editGoal = change })
+		s.drawerSays(want)
+		if strings.Contains(s.drawer(), "with $300 a month") {
+			t.Errorf("the drawer says %q and that it takes $300 every month", want)
+		}
+	}
+}
+
 func TestViewer(t *testing.T) {
 	looks := func(f *fake) {
 		f.edit = func(p *goals.Page) { p.CanEdit = false }

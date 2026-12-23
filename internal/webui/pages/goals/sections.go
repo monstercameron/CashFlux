@@ -27,7 +27,7 @@ func (p *page) stands(ctx context.Context, g goals.Goal) []design.Sentence {
 	day := func(name string, day time.Time) design.Part { return design.Word(name, design.Day(ctx, day, g.Today)) }
 	parts := []design.Part{
 		design.Word("goal", g.Name), design.Figure("amount", textOf(g.Have), design.Plain), amountPart("target", g.Target), amountPart("monthly", g.Monthly),
-		amountPart("left", g.Left), amountPart("over", g.Over), design.Word("month", monthOf(g.Finish)), day("day", g.Day), day("until", g.PausedUntil), day("finished", g.FinishedOn),
+		amountPart("left", g.Left), amountPart("over", g.Over), amountPart("later", g.Later), amountPart("used", g.Used), design.Word("month", monthOf(g.Finish)), day("day", g.Day), day("until", g.PausedUntil), day("finished", g.FinishedOn),
 	}
 	say := func(key string) design.Sentence { return design.Say("web.goals.open."+key, parts...) }
 	var out []design.Sentence
@@ -42,8 +42,15 @@ func (p *page) stands(ctx context.Context, g goals.Goal) []design.Sentence {
 	default:
 		out = append(out, design.Sentence{Key: "web.goals.open." + string(g.Measure), Count: g.Count, Plural: true, Parts: append(parts, count("done", g.Done))})
 	}
-	if key := next(g); key != "" {
+	switch key := next(g); {
+	case key == "track" && g.Later != nil:
+		out = append(out, say("track."+usedOr(g)))
+	case key != "" && g.Later != nil:
+		out = append(out, say(key), say(usedOr(g)))
+	case key != "":
 		out = append(out, say(key))
+	case g.Later != nil:
+		out = append(out, say(usedOr(g)))
 	}
 	if g.Form.Growth != nil && g.Pays == nil && !g.Finish.IsZero() {
 		out = append(out, design.Say("web.goals.open.growth", design.Word("percent", design.Percent(*g.Form.Growth))))
@@ -53,6 +60,14 @@ func (p *page) stands(ctx context.Context, g goals.Goal) []design.Sentence {
 		out = append(out, design.Say("web.goals.open.bill", design.Word("bill", g.Bill.Name)))
 	}
 	return out
+}
+
+// usedOr picks the reason why the later months ask for another amount: money was spent, or came back.
+func usedOr(g goals.Goal) string {
+	if g.Used != nil && g.Used.IsNegative() {
+		return "back"
+	}
+	return "spent"
 }
 
 // flat says what a month takes without the growth that was hoped for, when that is more.

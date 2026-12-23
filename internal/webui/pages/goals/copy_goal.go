@@ -9,6 +9,10 @@ var goalCopy = i18n.Catalog{
 	Messages: map[string]string{
 		"web.goals.open.has":          "{goal} has {amount} of {target}.",
 		"web.goals.open.track":        "It is on track for {day}, with {monthly} a month.",
+		"web.goals.open.track.spent":  "It is on track for {day}: {monthly} this month, then {later} a month, because {used} was spent.",
+		"web.goals.open.track.back":   "It is on track for {day}: {monthly} this month, then {later} a month, because money came back.",
+		"web.goals.open.spent":        "After this month it takes {later} a month, because {used} was spent.",
+		"web.goals.open.back":         "After this month it takes {later} a month, because money came back.",
 		"web.goals.open.finish":       "With {monthly} a month it is reached in {month}.",
 		"web.goals.open.noPlan":       "{left} to go. Say what it gets each month to see when it is reached.",
 		"web.goals.open.paused":       "It is paused until {until}. After that it needs {monthly} a month.",

@@ -122,7 +122,7 @@ var listCopy = i18n.Catalog{
 		"web.goals.row.month":    "{amount} this month",
 		"web.goals.row.done":     "Done this month",
 		"web.goals.row.short":    "{amount} short",
-		"web.goals.row.lacks":    "{amount} short this month",
+		"web.goals.row.lacks":    "{amount} short a month",
 		"web.goals.row.toGo":     "{amount} to go",
 		"web.goals.row.until":    "Until {day}",
 		"web.goals.row.reached":  "Reached",
