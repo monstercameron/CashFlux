@@ -9,14 +9,24 @@ import (
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/backendauth"
+	"github.com/monstercameron/CashFlux/internal/cloudoffer"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
 func TestPlansNamesAPriceOnlyWhenSomebodyCanSubscribe(t *testing.T) {
-	offer := []string{uistate.T("settings.cloudPriceAnnual"), uistate.T("settings.cloudPriceMonthly"),
-		uistate.T("plans.startTrial"), uistate.T("plans.cloudTrial"), uistate.T("plans.cloudTrust")}
+	def := cloudoffer.Current()
+	custom := cloudoffer.Offer{Year: money.New(4999, "USD"), Month: money.New(599, "USD"), TrialDays: 30}
+	noTrial := cloudoffer.Offer{Year: money.New(4999, "USD"), Month: money.New(599, "USD"), TrialDays: 0}
+	withTerms := func(o cloudoffer.Offer) backendauth.BillingView {
+		v := backendauth.BillingFor(true, true, "none")
+		v.Terms = o
+		return v
+	}
+	offer := []string{"$34.99/year", "$3.99/month",
+		uistate.T("plans.startTrial"), "14-day free trial. Cancel anytime.", uistate.T("plans.cloudTrust")}
 	closed, manage, free := []string{uistate.T("cloud.notOpen")}, []string{uistate.T("plans.manageSub"), uistate.T("plans.currentCloud")}, uistate.T("plans.currentPlan")
 	for _, tc := range []struct {
 		name      string
@@ -24,7 +34,10 @@ func TestPlansNamesAPriceOnlyWhenSomebodyCanSubscribe(t *testing.T) {
 		want, not [][]string
 	}{
 		{"no server, or no answer", backendauth.BillingFor(false, false, ""), [][]string{closed, {free}}, [][]string{offer, manage}},
-		{"checkout possible", backendauth.BillingFor(true, true, "none"), [][]string{offer, {free}}, [][]string{closed, manage}},
+		{"offer flag without terms", backendauth.BillingFor(true, true, "none"), [][]string{closed, {free}}, [][]string{offer, manage}},
+		{"checkout possible", withTerms(def), [][]string{offer, {free}}, [][]string{closed, manage}},
+		{"custom server offer", withTerms(custom), [][]string{{"$49.99/year", "$5.99/month", "30-day free trial", uistate.T("plans.startTrial")}, {free}}, [][]string{{"$34.99", "$3.99", "14-day"}, closed, manage}},
+		{"zero trial offer", withTerms(noTrial), [][]string{{"$49.99/year", "$5.99/month", uistate.T("settings.cloudSubscribe")}, {free}}, [][]string{{"$34.99", "$3.99", "free trial", "Start free trial"}, closed, manage}},
 		{"subscriber, checkout closed", backendauth.BillingFor(false, true, "active"), [][]string{manage}, [][]string{offer, closed, {free}}},
 		{"signed in, not known", backendauth.BillingFor(false, true, ""), [][]string{closed, {free}}, [][]string{offer, manage}},
 	} {

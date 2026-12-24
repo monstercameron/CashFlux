@@ -64,7 +64,8 @@ type billingSessionResponse struct {
 }
 
 type checkoutRequest struct {
-	Interval string `json:"interval"`
+	Interval string           `json:"interval"`
+	Offer    *cloudoffer.Wire `json:"offer,omitempty"`
 }
 
 func handleBillingCheckout(cfg Config, store *Store, svc *billingServer) http.HandlerFunc {
@@ -83,12 +84,16 @@ func handleBillingCheckout(cfg Config, store *Store, svc *billingServer) http.Ha
 		if !decodeOptionalJSONBody(w, r, &req, 64<<10) {
 			return
 		}
+		if berr := svc.checkShownOffer(req.Offer); berr != nil {
+			writeErrorJSON(w, berr.reason, berr.message)
+			return
+		}
 		provider, trialDays, berr := svc.prepareCheckout(r.Context(), user.ID, r.URL.Query().Get("provider"), req.Interval, false)
 		if berr != nil {
 			writeErrorJSON(w, berr.reason, berr.message)
 			return
 		}
-		requestHash := billingRequestHash("checkout", user.ID, provider.Name(), req.Interval)
+		requestHash := billingCheckoutRequestHash(user.ID, provider.Name(), req.Interval, req.Offer)
 		if replayBillingIdempotency(w, r, store, user.ID, requestHash) {
 			return
 		}
@@ -228,6 +233,15 @@ func handleBillingPortal(cfg Config, store *Store, svc *billingServer) http.Hand
 	}
 }
 
+func billingCheckoutRequestHash(userID, providerName, interval string, shown *cloudoffer.Wire) string {
+	parts := []string{"checkout", userID, providerName, interval}
+	if shown != nil {
+		offer := shown.ToOffer()
+		parts = append(parts, offer.Year.Currency, strconv.FormatInt(offer.Year.Amount, 10), strconv.FormatInt(offer.Month.Amount, 10), strconv.Itoa(offer.TrialDays))
+	}
+	return billingRequestHash(parts...)
+}
+
 func billingRequestHash(parts ...string) string {
 	h := sha256.New()
 	for _, part := range parts {
@@ -359,6 +373,9 @@ func stripeAllowedAPIPath(relPath string) bool {
 		return true
 	}
 	if id, ok := strings.CutPrefix(relPath, "/subscriptions/"); ok {
+		return validBillingResourceID(id)
+	}
+	if id, ok := strings.CutPrefix(relPath, "/prices/"); ok {
 		return validBillingResourceID(id)
 	}
 	return false

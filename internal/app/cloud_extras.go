@@ -95,15 +95,25 @@ func cloudBillingView(p cloudBillingProps) uic.Node {
 	payWith := p.Server.PayWith(provider.Get())
 	checkout := func() {
 		pr := atom.Get()
-		startBillingCheckout(pr.ServerURL, effectiveServerToken(pr), interval.Get(), payWith, onError)
+		startBillingCheckout(pr.ServerURL, effectiveServerToken(pr), interval.Get(), payWith, p.Server.Offer, onError)
 	}
 	portal := func() { pr := atom.Get(); openBillingPortal(pr.ServerURL, effectiveServerToken(pr), onError) }
-	price := uistate.T("settings.cloudPriceAnnual")
-	if interval.Get() == "monthly" {
-		price = uistate.T("settings.cloudPriceMonthly")
-	}
 	status := strings.ToLower(strings.TrimSpace(p.Status))
 	canOffer := p.View.Offer && !(status == "canceled" && p.Active)
+	hasOffer := canOffer && p.Server.Offer != nil && p.Server.Offer.Valid()
+	closed := p.View.Closed || (canOffer && !hasOffer)
+	var price, trialNote string
+	if hasOffer {
+		offer := p.Server.Offer.Normalize()
+		if interval.Get() == "monthly" {
+			price = uistate.T("plans.priceMonthly", offer.MonthPrice())
+		} else {
+			price = uistate.T("plans.priceAnnual", offer.YearPrice())
+		}
+		if !p.TrialUsed && offer.TrialDays > 0 {
+			trialNote = uistate.T("settings.cloudTrialNoteDays", offer.TrialDays)
+		}
+	}
 	ended := status == "canceled" || status == "revoked"
 	subLabel := uistate.T("settings.cloudSubscribe")
 	if ended {
@@ -112,10 +122,10 @@ func cloudBillingView(p cloudBillingProps) uic.Node {
 	return Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
 		H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("settings.cloudPlanTitle")),
 		If(p.View.Manage, uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("settings.manageSub"), TestID: "manage-subscription", OnClick: portal})),
-		If(p.View.Closed, P(css.Class(tw.FontMD), Attr("data-testid", "cloud-not-open"), uistate.T("cloud.notOpen"))),
-		If(canOffer, Fragment(
+		If(closed, P(css.Class(tw.FontMD), Attr("data-testid", "cloud-not-open"), uistate.T("cloud.notOpen"))),
+		If(hasOffer, Fragment(
 			P(css.Class(tw.FontMD), price),
-			If(!p.TrialUsed, P(css.Class(tw.FontMD, tw.TextDim), uistate.T("settings.cloudTrialNote"))),
+			If(trialNote != "", P(css.Class(tw.FontMD, tw.TextDim), trialNote)),
 			uiw.Segmented(uiw.SegmentedProps{Label: uistate.T("settings.cloudPlanBilling"), Selected: interval.Get(), OnSelect: interval.Set,
 				Options: []uiw.SegOption{{Value: "annual", Label: uistate.T("settings.cloudPlanAnnual")}, {Value: "monthly", Label: uistate.T("settings.cloudPlanMonthly")}}}),
 			If(p.SignedIn && len(p.Server.PaymentProviders) > 1, WithKey(uic.CreateElement(cloudPayPicker, cloudPayPickerProps{Selected: payWith, Providers: p.Server.PaymentProviders, OnSelect: provider.Set}),

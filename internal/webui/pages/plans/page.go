@@ -64,19 +64,25 @@ type line struct {
 
 // lines has the prices first, and leaves out what this version of the app cannot do.
 func lines(now facts) []line {
-	offer := cloudoffer.Current()
+	offer := now.plan.Offer
+	hasOffer := now.plan.CanSubscribe && offer.Valid()
 	// Strong, so that it stands out from "Not included" at a glance.
 	included := words(true, kit.Msg("web.plans.included"))
 	both := func(id string) line { return line{id, kit.Msg("web.plans." + id), included, included} }
 	cost := words(false, kit.Msg("web.plans.cloud.closed"))
-	if now.plan.CanSubscribe {
+	if hasOffer {
+		offer = offer.Normalize()
 		// Both prices look the same: the dearer way to pay is no small print.
 		cost = words(true, price("web.plans.price.year", offer.Year), price("web.plans.price.month", offer.Month))
 	}
 	var out []line
 	// Whoever has Cloud does not read that nobody can get it.
-	if now.plan.CanSubscribe || !now.onCloud() {
-		out = append(out, line{"price", kit.Msg("web.plans.price"), words(true, price("web.plans.price.free", money.Zero(offer.Year.Currency))), cost})
+	if hasOffer || !now.onCloud() {
+		freeCurrency := cloudoffer.Current().Year.Currency
+		if hasOffer {
+			freeCurrency = offer.Year.Currency
+		}
+		out = append(out, line{"price", kit.Msg("web.plans.price"), words(true, price("web.plans.price.free", money.Zero(freeCurrency))), cost})
 	}
 	out = append(out, both("budgets"), both("planning"))
 	if now.ai {

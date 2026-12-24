@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/airelay"
+	"github.com/monstercameron/CashFlux/internal/cloudoffer"
 	"github.com/monstercameron/GoWebFrameWire/wire"
 )
 
@@ -37,6 +38,9 @@ type VersionResponse struct {
 	// PaymentProviders lists the configured, ready-to-use payment providers
 	// ("stripe", "paypal") so the client offers only the buttons that will work.
 	PaymentProviders []string `json:"paymentProviders,omitempty"`
+	// Offer is the server's configured Cloud price and trial when checkout is
+	// available, so clients show only what the server charges.
+	Offer *cloudoffer.Wire `json:"offer,omitempty"`
 	// CustomAuthEnabled reports whether AuthServiceServer is registered on this
 	// backend (username/password and pairing-code sign-in) — true
 	// on the full server and NewSyncAndAuthBridgeHandler, false on
@@ -321,6 +325,7 @@ func newMuxWithServices(cfg Config, store *Store, svc serverServices, wireServer
 			BillingEnabled:      cfg.Billing,
 			AuthProviders:       cfg.OAuthProviderNames(),
 			PaymentProviders:    cfg.ConfiguredPaymentProviders(),
+			Offer:               cfg.AdvertisedCloudOffer(),
 			HostedApp:           app != nil,
 			CustomAuthEnabled:   true,
 			RegistrationOpen:    cfg.RegistrationOpen,

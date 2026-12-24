@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/cloudoffer"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 func TestStripeCheckoutSendsTrialDaysOnlyForFirstTimeAccount(t *testing.T) {
@@ -531,5 +532,158 @@ func TestVerifyBillingOfferRetriesAfterStartupOutageWithGrowingPauses(t *testing
 	}
 	if got := cfg2.ConfiguredPaymentProviders(); len(got) != 0 {
 		t.Fatalf("confirmed mismatch still advertised: %v", got)
+	}
+}
+
+func TestCloudOfferSettingsDriveVersionVerifyAndCheckout(t *testing.T) {
+	t.Setenv("CASHFLUX_SERVER_CLOUD_OFFER_CURRENCY", "eur")
+	t.Setenv("CASHFLUX_SERVER_CLOUD_OFFER_ANNUAL_AMOUNT", "4999")
+	t.Setenv("CASHFLUX_SERVER_CLOUD_OFFER_MONTHLY_AMOUNT", "599")
+	t.Setenv("CASHFLUX_SERVER_CLOUD_OFFER_TRIAL_DAYS", "0")
+
+	cfg, err := FromEnv()
+	if err != nil {
+		t.Fatalf("FromEnv: %v", err)
+	}
+	wantOffer := cloudoffer.Offer{Year: money.New(4999, "EUR"), Month: money.New(599, "EUR"), TrialDays: 0}
+	if !cfg.EffectiveCloudOffer().Equal(wantOffer) {
+		t.Fatalf("EffectiveCloudOffer = %+v, want %+v", cfg.EffectiveCloudOffer(), wantOffer)
+	}
+
+	var gotVersion string
+	var gotForm url.Values
+	stripe := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/prices/price_annual":
+			gotVersion = r.Header.Get("Stripe-Version")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id": "price_annual", "active": true, "currency": "eur", "unit_amount": 4999,
+				"recurring": map[string]any{"interval": "year", "interval_count": 1},
+			})
+		case "/checkout/sessions":
+			if err := r.ParseForm(); err != nil {
+				t.Fatalf("ParseForm: %v", err)
+			}
+			gotForm = r.PostForm
+			_, _ = w.Write([]byte(`{"url":"https://checkout.stripe.test/eur"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer stripe.Close()
+
+	var logBuf bytes.Buffer
+	cfg.AuthMode = "token"
+	cfg.DevMode = true
+	cfg.Token = "dev-token"
+	cfg.Billing = true
+	cfg.StripeAPIBaseURL = stripe.URL
+	cfg.StripeSecretKey = "sk_test"
+	cfg.StripePriceAnnual = "price_annual"
+	cfg.StripeSuccessURL = "https://app/success"
+	cfg.StripeCancelURL = "https://app/cancel"
+	cfg.Logger = slog.New(slog.NewTextHandler(&logBuf, nil))
+
+	cfg = VerifyBillingOfferAtStartup(context.Background(), cfg)
+	if len(cfg.BillingOfferErrors) != 0 {
+		t.Fatalf("custom offer failed verification: %+v", cfg.BillingOfferErrors)
+	}
+	if gotVersion != stripeAPIVersion {
+		t.Fatalf("stripe price lookup Stripe-Version = %q, want %q", gotVersion, stripeAPIVersion)
+	}
+
+	store := openTestStore(t)
+	user := authUserFromToken("dev-token")
+	seedSyncUser(t, store, user.ID, time.Now().UTC())
+	h := NewMux(cfg, store)
+
+	// /v1/version advertises the server's configured offer.
+	vreq := httptest.NewRequest(http.MethodGet, "/v1/version", nil)
+	vrr := httptest.NewRecorder()
+	h.ServeHTTP(vrr, vreq)
+	var vresp VersionResponse
+	if err := json.Unmarshal(vrr.Body.Bytes(), &vresp); err != nil {
+		t.Fatalf("decode version: %v", err)
+	}
+	if vresp.Offer == nil || !vresp.Offer.ToOffer().Equal(wantOffer) {
+		t.Fatalf("/v1/version offer = %+v, want %+v", vresp.Offer, wantOffer)
+	}
+
+	// /v1/me advertises the same offer.
+	mreq := httptest.NewRequest(http.MethodGet, "/v1/me", nil)
+	mreq.Header.Set("Authorization", "Bearer dev-token")
+	mrr := httptest.NewRecorder()
+	h.ServeHTTP(mrr, mreq)
+	var mresp MeResponse
+	if err := json.Unmarshal(mrr.Body.Bytes(), &mresp); err != nil {
+		t.Fatalf("decode me: %v", err)
+	}
+	if mresp.Billing.Offer == nil || !mresp.Billing.Offer.ToOffer().Equal(wantOffer) {
+		t.Fatalf("/v1/me offer = %+v, want %+v", mresp.Billing.Offer, wantOffer)
+	}
+
+	// Checkout refuses when client's shown offer differs from server's offer.
+	badBody := `{"interval":"annual","offer":{"yearAmount":3499,"monthAmount":399,"currency":"USD","trialDays":14}}`
+	breq := httptest.NewRequest(http.MethodPost, "/v1/billing/checkout", strings.NewReader(badBody))
+	breq.Header.Set("Authorization", "Bearer dev-token")
+	brr := httptest.NewRecorder()
+	h.ServeHTTP(brr, breq)
+	if brr.Code != http.StatusPreconditionFailed {
+		t.Fatalf("stale offer checkout = %d body %q, want 412", brr.Code, brr.Body.String())
+	}
+	if gotForm != nil {
+		t.Fatalf("stale offer checkout should not have called Stripe")
+	}
+
+	// Checkout succeeds when shown offer matches, and omits trial_period_days when TrialDays == 0.
+	okBody := `{"interval":"annual","offer":{"yearAmount":4999,"monthAmount":599,"currency":"EUR","trialDays":0}}`
+	oreq := httptest.NewRequest(http.MethodPost, "/v1/billing/checkout", strings.NewReader(okBody))
+	oreq.Header.Set("Authorization", "Bearer dev-token")
+	orr := httptest.NewRecorder()
+	h.ServeHTTP(orr, oreq)
+	if orr.Code != http.StatusOK {
+		t.Fatalf("matching offer checkout = %d body %q, want 200", orr.Code, orr.Body.String())
+	}
+	if got := gotForm.Get("subscription_data[trial_period_days]"); got != "" {
+		t.Fatalf("0-day offer sent trial_period_days = %q, want empty", got)
+	}
+	if got := gotForm.Get("metadata[subscription_status]"); got != "active" {
+		t.Fatalf("0-day offer metadata[subscription_status] = %q, want active", got)
+	}
+
+	// Mismatched provider omits offer from /v1/version as well.
+	cfgBad := cfg
+	cfgBad.BillingOfferErrors = map[string]string{"stripe": "amount mismatch"}
+	cfgBad.BillingOfferGate = nil
+	if cfgBad.AdvertisedCloudOffer() != nil {
+		t.Fatalf("AdvertisedCloudOffer should be nil when provider has mismatch")
+	}
+}
+
+func TestCloudOfferEnvRejectsInvalidValues(t *testing.T) {
+	for _, tc := range []struct {
+		key, val string
+	}{
+		{"CASHFLUX_SERVER_CLOUD_OFFER_CURRENCY", "NOTACURR"},
+		{"CASHFLUX_SERVER_CLOUD_OFFER_ANNUAL_AMOUNT", "0"},
+		{"CASHFLUX_SERVER_CLOUD_OFFER_MONTHLY_AMOUNT", "-5"},
+		{"CASHFLUX_SERVER_CLOUD_OFFER_TRIAL_DAYS", "-1"},
+	} {
+		t.Run(tc.key+"="+tc.val, func(t *testing.T) {
+			t.Setenv(tc.key, tc.val)
+			if _, err := FromEnv(); err == nil {
+				t.Fatalf("FromEnv accepted invalid %s=%q", tc.key, tc.val)
+			}
+		})
+	}
+}
+
+func TestStripeGetPriceEnforcesAPIURLAllowlist(t *testing.T) {
+	cfg := Config{StripeAPIBaseURL: "http://evil.example.test", StripeSecretKey: "sk_test", DevMode: false}
+	if _, err := stripeGetPrice(context.Background(), cfg, "price_annual"); err == nil {
+		t.Fatalf("stripeGetPrice allowed non-approved base URL")
+	}
+	if _, err := stripeGetPrice(context.Background(), Config{DevMode: true}, "price_annual/extra"); err == nil {
+		t.Fatalf("stripeGetPrice allowed invalid price id")
 	}
 }

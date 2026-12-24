@@ -152,7 +152,7 @@ func ensureBillingOffer(ctx context.Context, cfg Config, providerName string) er
 	}
 	g.mu.Unlock()
 
-	err := verifyProviderOffer(ctx, cfg, providerName, cloudoffer.Current())
+	err := verifyProviderOffer(ctx, cfg, providerName, cfg.EffectiveCloudOffer())
 
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -200,7 +200,7 @@ func ensureBillingOffer(ctx context.Context, cfg Config, providerName string) er
 }
 
 // VerifyBillingOfferAtStartup compares every configured payment provider's
-// prices and plans against cloudoffer.Current(). A true mismatch ("does not
+// prices and plans against cfg.EffectiveCloudOffer(). A true mismatch ("does not
 // match") is logged as an error and refuses checkout; a transient lookup
 // failure ("could not be checked") is logged separately as a warning and
 // retried automatically at checkout with growing pauses.
@@ -211,7 +211,31 @@ func VerifyBillingOfferAtStartup(ctx context.Context, cfg Config) Config {
 	gate := newBillingOfferGate()
 	cfg.BillingOfferGate = gate
 
-	failures := VerifyBillingOffer(ctx, cfg, cloudoffer.Current())
+	offer := cfg.EffectiveCloudOffer()
+	if !offer.Valid() {
+		err := fmt.Errorf("cloud offer setting is invalid: requires positive annual and monthly prices in one valid currency and non-negative trial days")
+		mismatches := map[string]string{}
+		for _, provider := range []string{"stripe", "paypal"} {
+			p, ok := paymentProvider(provider)
+			if !ok || !p.Configured(cfg) {
+				continue
+			}
+			gate.recordStartup(provider, err)
+			mismatches[provider] = err.Error()
+			if cfg.Logger != nil {
+				cfg.Logger.Error("billing offer does not match payment provider; refusing to sell",
+					"provider", provider,
+					"error", err,
+				)
+			}
+		}
+		if len(mismatches) > 0 {
+			cfg.BillingOfferErrors = mismatches
+		}
+		return cfg
+	}
+
+	failures := VerifyBillingOffer(ctx, cfg, offer)
 	var mismatches map[string]string
 	for _, provider := range []string{"stripe", "paypal"} {
 		p, ok := paymentProvider(provider)
@@ -329,15 +353,18 @@ func stripeGetPrice(ctx context.Context, cfg Config, priceID string) (stripePric
 	if !validBillingResourceID(priceID) {
 		return stripePriceObject{}, fmt.Errorf("stripe price id %q is invalid", priceID)
 	}
-	baseURL := strings.TrimRight(strings.TrimSpace(cfg.StripeAPIBaseURL), "/")
-	if baseURL == "" {
-		baseURL = "https://api.stripe.com/v1"
+	endpoint, err := stripeAPIURL(cfg, "/prices/"+priceID, nil)
+	if err != nil {
+		return stripePriceObject{}, fmt.Errorf("stripe price url: %w", err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/prices/"+priceID, nil)
+	// #nosec G704 -- stripeAPIURL restricts both the destination host and the API path.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return stripePriceObject{}, err
 	}
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(cfg.StripeSecretKey))
+	req.Header.Set("Stripe-Version", stripeAPIVersion)
+	// #nosec G704 -- req.URL was produced by the strict stripeAPIURL allowlist.
 	resp, err := stripeHTTPClient.Do(req)
 	if err != nil {
 		return stripePriceObject{}, fmt.Errorf("%w: %w", errBillingOfferUnavailable, err)

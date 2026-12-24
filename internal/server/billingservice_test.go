@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
+	"github.com/monstercameron/CashFlux/internal/cloudoffer"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -95,5 +97,45 @@ func TestBillingServiceCreateCheckoutSessionInvalidInterval(t *testing.T) {
 	_, err := svc.CreateCheckoutSession(ctx, backendrpc.CreateCheckoutSessionRequest{Plan: "weekly"})
 	if status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("expected InvalidArgument for a bad interval, got %v", err)
+	}
+}
+
+func TestBillingServiceCreateCheckoutSessionChecksShownOffer(t *testing.T) {
+	calls := 0
+	stripeServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"url":"https://checkout.stripe.test/session/ok"}`))
+	}))
+	defer stripeServer.Close()
+
+	store := openTestStore(t)
+	offer := cloudoffer.Offer{Year: money.New(4999, "EUR"), Month: money.New(599, "EUR"), TrialDays: 0}
+	cfg := Config{
+		DevMode:            true,
+		Billing:            true,
+		CloudOffer:         offer,
+		StripeAPIBaseURL:   stripeServer.URL,
+		StripeSecretKey:    "sk_test_123",
+		StripePriceAnnual:  "price_annual",
+		StripePriceMonthly: "price_monthly",
+	}
+	svc := newBillingService(store, cfg)
+	ctx := ContextWithAuthUser(context.Background(), AuthUser{ID: "user-offer"})
+
+	stale := cloudoffer.Current().ToWire()
+	if _, err := svc.CreateCheckoutSession(ctx, backendrpc.CreateCheckoutSessionRequest{Plan: "annual", Offer: &stale}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("stale offer err = %v, want FailedPrecondition", err)
+	}
+	if calls != 0 {
+		t.Fatalf("stale offer called Stripe %d times", calls)
+	}
+
+	match := offer.ToWire()
+	if _, err := svc.CreateCheckoutSession(ctx, backendrpc.CreateCheckoutSessionRequest{Plan: "annual", Offer: &match}); err != nil {
+		t.Fatalf("matching offer err = %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("matching offer called Stripe %d times, want 1", calls)
 	}
 }

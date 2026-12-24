@@ -826,6 +826,9 @@ Reachablebool
 // may a page name a price of Cloud, a trial or a way to subscribe. It says nothing about State:
 // whoever has a subscription keeps it.
 CanSubscribebool
+// Offer is the price and trial reported by the connected server when CanSubscribe is true.
+// Zero means the server sent no offer, so a page shows no price and no trial.
+Offercloudoffer.Offer
 }
 type PlanState string
 type Proposal struct {

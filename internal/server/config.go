@@ -16,6 +16,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/cloudoffer"
+	"github.com/monstercameron/CashFlux/internal/currency"
 )
 
 const (
@@ -68,10 +71,15 @@ type Config struct {
 	PayPalPlanMonthly     string
 	PayPalReturnURL       string
 	PayPalCancelURL       string
+	// CloudOffer is the single source of truth for Cloud prices, currency, and
+	// trial length advertised by /v1/version and /v1/me, verified against
+	// payment providers, sent on checkout, and used by subscription income
+	// metrics. Zero falls back to cloudoffer.Current().
+	CloudOffer cloudoffer.Offer
 	// BillingOfferErrors maps payment provider names ("stripe", "paypal") to any
 	// mismatch found when startup verification compares the provider's price or
-	// plan objects against cloudoffer.Current(). Providers listed here are refused
-	// at checkout and omitted from ConfiguredPaymentProviders.
+	// plan objects against EffectiveCloudOffer(). Providers listed here are
+	// refused at checkout and omitted from ConfiguredPaymentProviders.
 	BillingOfferErrors map[string]string
 	// BillingOfferGate tracks live offer verification state per provider,
 	// distinguishing transient lookup failures ("could not be checked", retried
@@ -191,6 +199,11 @@ func FromEnv() (Config, error) {
 	cfg.PayPalPlanMonthly = strings.TrimSpace(os.Getenv("CASHFLUX_SERVER_PAYPAL_PLAN_MONTHLY"))
 	cfg.PayPalReturnURL = strings.TrimSpace(os.Getenv("CASHFLUX_SERVER_PAYPAL_RETURN_URL"))
 	cfg.PayPalCancelURL = strings.TrimSpace(os.Getenv("CASHFLUX_SERVER_PAYPAL_CANCEL_URL"))
+	cloudOffer, err := cloudOfferFromEnv()
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.CloudOffer = cloudOffer
 	cfg.DevMode = envBool("CASHFLUX_SERVER_DEV_MODE", false)
 	cfg.AppDir = envOr("CASHFLUX_SERVER_APP_DIR", "web")
 	cfg.ConsoleDir = envOr("CASHFLUX_SERVER_CONSOLE_DIR", "web/admin")
@@ -276,6 +289,9 @@ func (c Config) Validate() error {
 	}
 	if c.MasterKey != "" && !validAESKeyLength(len(c.MasterKey)) {
 		return fmt.Errorf("server: master key must be 16, 24, or 32 bytes")
+	}
+	if c.CloudOffer != (cloudoffer.Offer{}) && !c.CloudOffer.Valid() {
+		return fmt.Errorf("server: cloud offer requires positive annual and monthly prices in one valid currency and non-negative trial days")
 	}
 	if strings.TrimSpace(c.PayPalAPIBaseURL) != "" {
 		if _, err := paypalAPIURL(c, "/v1/oauth2/token"); err != nil {
@@ -389,6 +405,60 @@ func (c Config) IsAdmin(userID string) bool {
 		}
 	}
 	return false
+}
+
+// EffectiveCloudOffer returns c.CloudOffer normalized, or cloudoffer.Current()
+// when c.CloudOffer is the zero value.
+func (c Config) EffectiveCloudOffer() cloudoffer.Offer {
+	if c.CloudOffer == (cloudoffer.Offer{}) {
+		return cloudoffer.Current()
+	}
+	return c.CloudOffer.Normalize()
+}
+
+// AdvertisedCloudOffer returns the server's Cloud offer for /v1/version and
+// /v1/me when billing is enabled and at least one payment provider is ready to
+// sell, or nil otherwise.
+func (c Config) AdvertisedCloudOffer() *cloudoffer.Wire {
+	if len(c.ConfiguredPaymentProviders()) == 0 {
+		return nil
+	}
+	w := c.EffectiveCloudOffer().ToWire()
+	return &w
+}
+
+func cloudOfferFromEnv() (cloudoffer.Offer, error) {
+	offer := cloudoffer.Current()
+	if raw, ok := os.LookupEnv("CASHFLUX_SERVER_CLOUD_OFFER_CURRENCY"); ok && strings.TrimSpace(raw) != "" {
+		code := strings.ToUpper(strings.TrimSpace(raw))
+		if !currency.Valid(code) {
+			return cloudoffer.Offer{}, fmt.Errorf("server: CASHFLUX_SERVER_CLOUD_OFFER_CURRENCY %q is not a recognized currency", raw)
+		}
+		offer.Year.Currency = code
+		offer.Month.Currency = code
+	}
+	if raw, ok := os.LookupEnv("CASHFLUX_SERVER_CLOUD_OFFER_ANNUAL_AMOUNT"); ok && strings.TrimSpace(raw) != "" {
+		n, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+		if err != nil || n <= 0 {
+			return cloudoffer.Offer{}, fmt.Errorf("server: CASHFLUX_SERVER_CLOUD_OFFER_ANNUAL_AMOUNT must be a positive integer in minor units")
+		}
+		offer.Year.Amount = n
+	}
+	if raw, ok := os.LookupEnv("CASHFLUX_SERVER_CLOUD_OFFER_MONTHLY_AMOUNT"); ok && strings.TrimSpace(raw) != "" {
+		n, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+		if err != nil || n <= 0 {
+			return cloudoffer.Offer{}, fmt.Errorf("server: CASHFLUX_SERVER_CLOUD_OFFER_MONTHLY_AMOUNT must be a positive integer in minor units")
+		}
+		offer.Month.Amount = n
+	}
+	if raw, ok := os.LookupEnv("CASHFLUX_SERVER_CLOUD_OFFER_TRIAL_DAYS"); ok && strings.TrimSpace(raw) != "" {
+		n, err := strconv.Atoi(strings.TrimSpace(raw))
+		if err != nil || n < 0 {
+			return cloudoffer.Offer{}, fmt.Errorf("server: CASHFLUX_SERVER_CLOUD_OFFER_TRIAL_DAYS must be a non-negative integer")
+		}
+		offer.TrialDays = n
+	}
+	return offer.Normalize(), nil
 }
 
 // StorageLimitForPlan returns the storage quota (bytes) that applies to a

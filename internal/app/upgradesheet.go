@@ -5,6 +5,7 @@
 package app
 
 import (
+	"github.com/monstercameron/CashFlux/internal/cloudoffer"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
@@ -39,7 +40,12 @@ func UpgradeSheet() uic.Node {
 	capturedUpgrade = open
 	upgradeSheetCapture = true
 	pr := uistate.UsePrefs().Get().Normalize()
-	canCheckout := useCheckout(pr.ServerURL, open.Get() && !pr.BackendDisabled).CanCheckout()
+	discovery := useCheckout(pr.ServerURL, open.Get() && !pr.BackendDisabled)
+	canCheckout := discovery.CanCheckout()
+	startLabel := uistate.T("settings.cloudSubscribe")
+	if canCheckout && discovery.Offer != nil && discovery.Offer.TrialDays > 0 {
+		startLabel = uistate.T("cloud.upgradeStart")
+	}
 
 	if !open.Get() {
 		return Fragment()
@@ -59,12 +65,12 @@ func UpgradeSheet() uic.Node {
 			Ul(css.Class("upsheet-benefits", tw.FontSM, tw.TextDim),
 				Li(uistate.T("cloud.benefitSync")),
 			),
-			uic.CreateElement(upgradeOffer, upgradeOfferProps{Open: canCheckout}),
+			uic.CreateElement(upgradeOffer, upgradeOfferProps{Open: canCheckout, Offer: discovery.Offer}),
 			// Name the self-host path too, so onboarding mentions both once (§3.4): the
 			// managed Cloud above, or run your own server with the same app — no lock-in.
 			P(css.Class("upsheet-selfhost", tw.FontXS, tw.TextFaint), uistate.T("cloud.upgradeSelfHost")),
 			Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.Mt2),
-				If(canCheckout, Button(css.Class("btn btn-primary"), Type("button"), OnClick(startTrial), uistate.T("cloud.upgradeStart"))),
+				If(canCheckout, Button(css.Class("btn btn-primary"), Type("button"), OnClick(startTrial), startLabel)),
 				Button(css.Class("btn"), Type("button"), OnClick(close), uistate.T("cloud.upgradeLater")),
 			),
 			// R31-reengage: persistent link to the Plans comparison surface so users can
@@ -77,19 +83,29 @@ func UpgradeSheet() uic.Node {
 	)
 }
 
-type upgradeOfferProps struct{ Open bool }
+type upgradeOfferProps struct {
+	Open  bool
+	Offer *cloudoffer.Offer
+}
 
-// upgradeOffer names the price and the trial, or says that nobody can subscribe yet.
+// upgradeOffer names the price and the trial from the server, or says that nobody can subscribe yet.
 func upgradeOffer(p upgradeOfferProps) uic.Node {
-	if !p.Open {
+	if !p.Open || p.Offer == nil || !p.Offer.Valid() {
 		return P(css.Class("upsheet-price", tw.FontSemibold), uistate.T("cloud.notOpen"))
 	}
-	price := uistate.T("settings.cloudPriceAnnual")
+	offer := p.Offer.Normalize()
+	price := uistate.T("plans.priceAnnual", offer.YearPrice())
+	boundary := uistate.T("cloud.upgradeBoundaryNoTrial", price)
+	switch offer.TrialDays {
+	case 0:
+	case 1:
+		boundary = uistate.T("cloud.upgradeBoundaryTrialOne", price)
+	default:
+		boundary = uistate.T("cloud.upgradeBoundaryTrial", offer.TrialDays, price)
+	}
 	return Fragment(
 		P(css.Class("upsheet-price", tw.FontSemibold), price),
-		// C303: spell out the free-vs-paid boundary + the 14-day trial in plain language,
-		// right next to the price, so the pitch isn't ambiguous about what costs money.
-		P(css.Class("upsheet-boundary", tw.FontXS, tw.TextDim), uistate.T("cloud.upgradeBoundary", price)),
+		P(css.Class("upsheet-boundary", tw.FontXS, tw.TextDim), boundary),
 		P(css.Class("upsheet-trust", tw.FontXS, tw.TextFaint), uistate.T("cloud.upgradeTrust")),
 	)
 }

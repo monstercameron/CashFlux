@@ -2,19 +2,30 @@
 
 package backendauth
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/cloudoffer"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
 
 func TestCheckoutIsPossibleOnlyWhenTheServerCanTakeAPayment(t *testing.T) {
+	offer := cloudoffer.Current()
+	noTrial := cloudoffer.Offer{Year: money.New(4999, "USD"), Month: money.New(599, "USD"), TrialDays: 0}
+	invalid := cloudoffer.Offer{Year: money.New(0, "USD"), Month: money.New(599, "USD"), TrialDays: -1}
 	for _, tc := range []struct {
 		name string
 		d    Discovery
 		want bool
 	}{
 		{"no answer", Discovery{}, false},
-		{"billing off", Discovery{PaymentProviders: []string{"stripe"}}, false},
-		{"billing on, nobody to pay through", Discovery{BillingEnabled: true}, false},
-		{"only an empty name", Discovery{BillingEnabled: true, PaymentProviders: []string{" "}}, false},
-		{"ready", Discovery{BillingEnabled: true, PaymentProviders: []string{"paypal"}}, true},
+		{"billing off", Discovery{PaymentProviders: []string{"stripe"}, Offer: &offer}, false},
+		{"billing on, nobody to pay through", Discovery{BillingEnabled: true, Offer: &offer}, false},
+		{"only an empty name", Discovery{BillingEnabled: true, PaymentProviders: []string{" "}, Offer: &offer}, false},
+		{"no offer from server", Discovery{BillingEnabled: true, PaymentProviders: []string{"paypal"}}, false},
+		{"invalid offer from server", Discovery{BillingEnabled: true, PaymentProviders: []string{"paypal"}, Offer: &invalid}, false},
+		{"ready with trial", Discovery{BillingEnabled: true, PaymentProviders: []string{"paypal"}, Offer: &offer}, true},
+		{"ready without trial", Discovery{BillingEnabled: true, PaymentProviders: []string{"paypal"}, Offer: &noTrial}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := tc.d.CanCheckout(); got != tc.want {
@@ -74,8 +85,11 @@ func TestPaymentIsMadeThroughAProviderTheServerOffers(t *testing.T) {
 }
 
 func TestAServerThatOffersNothingSellsNothing(t *testing.T) {
-	sells := Discovery{BillingEnabled: true, PaymentProviders: []string{"paypal"}}
-	if got := sells.Billing(false, ""); got != BillingFor(true, false, "") || sells.PayWith("stripe") != "paypal" {
+	offer := cloudoffer.Offer{Year: money.New(4999, "USD"), Month: money.New(599, "USD"), TrialDays: 30}
+	sells := Discovery{BillingEnabled: true, PaymentProviders: []string{"paypal"}, Offer: &offer}
+	want := BillingFor(true, false, "")
+	want.Terms = offer
+	if got := sells.Billing(false, ""); got != want || sells.PayWith("stripe") != "paypal" {
 		t.Errorf("a server with PayPal: %+v, pay with %q", got, sells.PayWith("stripe"))
 	}
 	if got := (Discovery{}).Billing(false, ""); got != (BillingView{Closed: true}) || (Discovery{}).PayWith("stripe") != "" {

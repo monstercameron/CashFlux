@@ -12,6 +12,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/cloudoffer"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 var sellingConfig = Config{
@@ -67,6 +70,12 @@ func TestSubscriptionIncome(t *testing.T) {
 	// Without configured ids an empty plan is still not a sold one.
 	if got := soldPlan(Config{}, ""); got != "" {
 		t.Errorf("an empty name is %q", got)
+	}
+	// Custom server offer overrides the default prices and currency.
+	custom := sellingConfig
+	custom.CloudOffer = cloudoffer.Offer{Year: money.New(4800, "EUR"), Month: money.New(500, "EUR"), TrialDays: 30}
+	if got := subscriptionIncome(custom, join(times(1, annual), times(1, monthly))); got != (SubscriptionIncome{Cents: 900, Currency: "EUR"}) {
+		t.Errorf("custom offer income = %+v, want 900 EUR", got)
 	}
 }
 

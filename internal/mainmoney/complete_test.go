@@ -48,6 +48,8 @@ var left = map[string]string{
 	"appstate.init.amount":                                          assisted,
 	"assistantdata.Amount.minor":                                    assisted,
 	"changes.HLC.wallMillis":                                        moment,
+	"cloudoffer.Wire.monthAmount":                                   named,
+	"cloudoffer.Wire.yearAmount":                                    named,
 	"domain.AIRequest.atMost":                                       dollars,
 	"domain.AIRequest.cost":                                         dollars,
 	"domain.BalanceSnapshot.balanceMinor":                           named,

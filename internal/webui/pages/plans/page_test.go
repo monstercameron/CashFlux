@@ -22,8 +22,10 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 
+	"github.com/monstercameron/CashFlux/internal/cloudoffer"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/plans"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -176,11 +178,16 @@ func TestOwnPlan(t *testing.T) {
 // person has. Whoever has Cloud reads about that and not that it is closed.
 func TestPricesOnlyWhenSomebodyCanSubscribe(t *testing.T) {
 	prices := []string{"$34.99/year", "or $3.99/month, billed monthly"}
+	def := cloudoffer.Current()
 	for _, state := range []settings.PlanState{settings.PlanNone, settings.PlanTrial, settings.PlanPaid, settings.PlanLate, settings.PlanEnded, settings.PlanOwnServer, settings.PlanUnknown} {
 		for _, can := range []bool{false, true} {
 			for _, phone := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s, can subscribe %v, phone %v", cmp.Or(string(state), "none"), can, phone), func(t *testing.T) {
-					s := open(t, area{plan: settings.Plan{State: state, Today: today, Until: until, Reachable: true, CanSubscribe: can}}, phone)
+					var offer cloudoffer.Offer
+					if can {
+						offer = def
+					}
+					s := open(t, area{plan: settings.Plan{State: state, Today: today, Until: until, Reachable: true, CanSubscribe: can, Offer: offer}}, phone)
 					has := state == settings.PlanTrial || state == settings.PlanPaid || state == settings.PlanLate
 					if can {
 						says(t, s, prices...)
@@ -231,7 +238,7 @@ func TestEveryMessageIsShown(t *testing.T) {
 		see(area{plan: settings.Plan{State: state, Today: today}})
 	}
 	see(area{plan: settings.Plan{State: settings.PlanPaid, Today: today, Until: until, Ends: true}})
-	see(area{plan: settings.Plan{Today: today, CanSubscribe: true}})
+	see(area{plan: settings.Plan{Today: today, CanSubscribe: true, Offer: cloudoffer.Current()}})
 	values := regexp.MustCompile(`\{[^}]*\}`)
 	for key, message := range plans.Copy.Messages {
 		for _, part := range values.Split(message, -1) {
@@ -278,13 +285,15 @@ func TestEveryPromiseIsKept(t *testing.T) {
 		"web.plans.cloud.yours":  {{file: "internal/webui/pages/plans/facts.go", marker: "func (f facts) onCloud()"}},
 		"web.plans.included":     {{file: "internal/webui/pages/plans/page.go", marker: `kit.Msg("web.plans.included")`}},
 		"web.plans.price":        {{file: "internal/webui/pages/plans/page.go", marker: `kit.Msg("web.plans.price")`}},
-		"web.plans.price.free":   {{file: "internal/webui/pages/plans/page.go", marker: "money.Zero(offer.Year.Currency)"}},
+		"web.plans.price.free":   {{file: "internal/webui/pages/plans/page.go", marker: "money.Zero(freeCurrency)"}},
 		"web.plans.price.year": {
-			{file: "internal/webui/pages/plans/page.go", marker: "if now.plan.CanSubscribe"},
+			{file: "internal/webui/pages/plans/page.go", marker: "now.plan.CanSubscribe && offer.Valid()"},
+			{file: "internal/server/config.go", marker: "EffectiveCloudOffer()"},
 			{file: "internal/cloudoffer/offer.go", marker: "Year:"},
 		},
 		"web.plans.price.month": {
-			{file: "internal/webui/pages/plans/page.go", marker: "if now.plan.CanSubscribe"},
+			{file: "internal/webui/pages/plans/page.go", marker: "now.plan.CanSubscribe && offer.Valid()"},
+			{file: "internal/server/config.go", marker: "EffectiveCloudOffer()"},
 			{file: "internal/cloudoffer/offer.go", marker: "Month:"},
 		},
 		"web.plans.budgets": {
@@ -337,4 +346,17 @@ func TestEveryPromiseIsKept(t *testing.T) {
 			t.Errorf("%s now calls SnapshotHistory(; re-check Plans backup copy (#640)", file)
 		}
 	}
+}
+
+func TestPricesComeOnlyFromServerOffer(t *testing.T) {
+	// CanSubscribe without a valid offer must not show hardcoded prices.
+	noOffer := open(t, area{plan: settings.Plan{Today: today, CanSubscribe: true}}, false)
+	says(t, noOffer, closed)
+	silent(t, noOffer, "$34.99", "$3.99")
+
+	// A custom server offer is shown verbatim without leaking defaults.
+	custom := cloudoffer.Offer{Year: money.New(4999, "USD"), Month: money.New(599, "USD"), TrialDays: 30}
+	s := open(t, area{plan: settings.Plan{Today: today, CanSubscribe: true, Offer: custom}}, false)
+	says(t, s, "$49.99/year", "or $5.99/month, billed monthly")
+	silent(t, s, "$34.99", "$3.99", closed)
 }
