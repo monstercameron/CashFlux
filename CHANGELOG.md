@@ -21,6 +21,7 @@ and every commit updates this file under `Unreleased`.
 - The desktop app moves from Electron 31 to Electron 45.7.0 and electron-builder 26.18, outside every vulnerable range Dependabot reports for `electron` (44 advisories, the newest fixed in 42.11.16). npm overrides lift the build tools' `tar` to 8.x (high-severity extraction bugs), `semver` 7 to 7.8.6 and `minimatch` 9/10 to 11. One moderate advisory remains: `glob` 7 inside `@electron/asar`, which only runs at build time and has no compatible fix. `desktop/package-lock.json` is now committed.
 
 ### Added
+- Added standalone CI coverage for the encrypted relay and device reconciliation.
 ### Security
 - GitHub Actions are pinned to exact commits, server and self-host container images are pinned by digest and tracked by Dependabot, and each job gets only the permissions it needs.
 
@@ -178,6 +179,16 @@ and every commit updates this file under `Unreleased`.
 - Optimized Transactions search, filter, and sort hot paths (`internal/txnfilter/txnfilter.go`, `internal/txnfilter/count_and_fold_test.go`, `internal/screens/txn_countline.go`): added allocation-free `txnfilter.CountWithLabels` for `Search all dates (N)` counts (662 B/op vs 1.5 MB/op over 3,295 rows), zero-allocation ASCII case-insensitive substring/prefix/sort folding (`containsLower`, `hasPrefixLower`, `compareFoldASCII`) with full Unicode fallback, precomputed exclusive upper date bounds (`toExclusive`), and bounded initial result capacity for filtered queries (6.5× lower allocation on search/filter).
 
 ### Fixed
+- Retry an ordinary local edit during sync without displaying a stale conflict warning or losing the new edit.
+- Keep old queued uploads from competing with device sync, preserve differing copies and keep connection settings on the device.
+- Start new encrypted workspaces with one sync path and create workspace metadata before sending attached files.
+- Apply the configured snapshot limit to single encrypted replacement batches so an initial device sync can exceed the smaller record limit.
+- Check large local deletions before upload even when other devices have been idle.
+- Keep changes made during a sync checkpoint eligible for autosave and reject adapters bound to another workspace.
+- The browser sync tests now verify an unchanged device accepts new edits, a conflicting edit pauses for review and a chosen merge reaches the encrypted backup.
+- A committed record revision now drives the encrypted compatibility snapshot used at first sign-in. A second device no longer answers a new snapshot by sending its stale copy.
+- Sync now combines independent edits, tracks deletions, and keeps both versions of conflicting records for review.
+- Added a version check to encrypted sync writes. A device that missed a change now gets a retry response.
 - Browser tests that start their own sync server no longer leave it running when they finish. Without a prebuilt server they start it with `go run`, and stopping only the go tool left the compiled server behind on macOS and Linux; hundreds of these piled up over repeated runs.
 - On phones and narrow windows, a long Monthly recap value (such as a bank-imported payee in "Biggest expense") no longer spills over the amount under it, over the next cell, or off the bottom of the card. It now wraps to two lines and ends with "…"; with a mouse, hover over it to see the full text.
 - On a phone the notifications panel no longer runs off the left of the screen. It hung from the bell, which sits in the middle of the top bar on small screens; it now spans the screen under the top bar.

@@ -410,3 +410,75 @@ func TestMigrateV18ToV19AndDryRun(t *testing.T) {
 		t.Fatalf("migrate-check dry run version=%d err=%v", dry, err)
 	}
 }
+
+func TestBlobSyncConditionalAppendPreservesPrefixAndRetry(t *testing.T) {
+	db, err := OpenStore(filepath.Join(t.TempDir(), "sync.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	svc := NewBlobSyncService(db, Config{})
+	ctx := blobSyncContext("user")
+	appendAt := func(head int64, ids ...string) backendrpc.AppendChangesResponse {
+		t.Helper()
+		req := backendrpc.AppendChangesRequest{Workspace: "ws", ExpectedHead: &head}
+		for _, id := range ids {
+			req.Changes = append(req.Changes, backendrpc.BlobChange{ChangeID: id, DeviceID: "device", Blob: []byte("ciphertext")})
+		}
+		resp, err := svc.AppendChanges(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	if r := appendAt(0, "a"); r.Stale || len(r.Seqs) != 1 || r.Seqs[0] != 1 {
+		t.Fatalf("seed: %+v", r)
+	}
+	if r := appendAt(0, "b"); !r.Stale || len(r.Seqs) != 0 {
+		t.Fatalf("race: %+v", r)
+	}
+	if r := appendAt(0, "a", "b"); !r.Stale {
+		t.Fatalf("partly stale batch: %+v", r)
+	}
+	if r := appendAt(0, "a"); r.Stale || len(r.Seqs) != 1 || r.Seqs[0] != 1 {
+		t.Fatalf("retry: %+v", r)
+	}
+	if r := appendAt(1, "b", "c"); r.Stale || len(r.Seqs) != 2 || r.Seqs[0] != 2 || r.Seqs[1] != 3 {
+		t.Fatalf("caught up: %+v", r)
+	}
+	page, err := svc.ListChanges(ctx, backendrpc.ListChangesRequest{Workspace: "ws", Since: 1})
+	if err != nil || page.Head != 3 || len(page.Changes) != 2 || page.Changes[0].ChangeID != "b" {
+		t.Fatalf("tail: %+v %v", page, err)
+	}
+}
+
+func TestBlobSyncSnapshotAppendLimits(t *testing.T) {
+	db, err := OpenStore(filepath.Join(t.TempDir(), "sync.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	svc := NewBlobSyncService(db, Config{BlobSyncChangeMaxBytes: 3, BlobSyncSnapshotMaxBytes: 8})
+	ctx := blobSyncContext("user")
+	head := int64(0)
+	change := backendrpc.BlobChange{ChangeID: "seed", DeviceID: "pc", Blob: []byte("opaque")}
+	req := backendrpc.AppendChangesRequest{Workspace: "ws", ExpectedHead: &head, Changes: []backendrpc.BlobChange{change}}
+	check := func(want codes.Code) {
+		t.Helper()
+		if _, err := svc.AppendChanges(ctx, req); status.Code(err) != want {
+			t.Fatalf("append: got %v, want %v", err, want)
+		}
+	}
+	check(codes.ResourceExhausted)
+	req.Snapshot = true
+	req.ExpectedHead = nil
+	check(codes.InvalidArgument)
+	req.ExpectedHead = &head
+	req.Changes = append(req.Changes, change)
+	check(codes.InvalidArgument)
+	req.Changes = req.Changes[:1]
+	req.Changes[0].Blob = []byte("too large")
+	check(codes.ResourceExhausted)
+	req.Changes[0] = change
+	check(codes.OK)
+}
