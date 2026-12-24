@@ -24,16 +24,16 @@ type world struct {
 	r     kernel.Reader
 	today time.Time
 
-	accounts []domain.Account // by name
-	account  map[string]domain.Account
-	category map[string]domain.Category
+	accounts  []domain.Account // by name
+	account   map[string]domain.Account
+	category  map[string]domain.Category
 	all       []domain.Transaction
 	allLoaded bool
 	byID      map[string]domain.Transaction
-	filer    *ruleapply.Filer
-	habits   *kernelread.Habits
-	base     string // the currency of the household
-	units    currency.Units
+	filer     *ruleapply.Filer
+	habits    *kernelread.Habits
+	base      string // the currency of the household
+	units     currency.Units
 
 	heads   []head
 	headIdx map[string]int
