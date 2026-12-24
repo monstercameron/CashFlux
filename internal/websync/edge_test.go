@@ -23,6 +23,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/connection"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/rpcprotocol"
 	"github.com/monstercameron/CashFlux/internal/websync"
 )
 
@@ -73,14 +74,19 @@ func (s *edgeServer) callCount() int {
 }
 
 func (s *edgeServer) hasCall(method string) bool {
+	return s.methodCount(method) > 0
+}
+
+func (s *edgeServer) methodCount(method string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	n := 0
 	for _, c := range s.calls {
 		if c == method {
-			return true
+			n++
 		}
 	}
-	return false
+	return n
 }
 
 func (s *edgeServer) resetCalls() {
@@ -111,6 +117,8 @@ func (s *edgeServer) handleRPC(method string, body []byte) (int, []byte, error) 
 		return 0, nil, err
 	}
 	switch method {
+	case backendrpc.MethodBlobSyncWatch:
+		return 0, nil, &rpcprotocol.Error{Code: "Unimplemented", Message: "watch not implemented"}
 	case backendrpc.MethodBlobSyncListWorkspaces:
 		var list []backendrpc.SealedWorkspace
 		for _, ws := range s.workspaces {
@@ -931,6 +939,7 @@ func TestSyncEdgeViewer(t *testing.T) {
 		}
 
 		r2.canEdit = false
+		waitFor(t, "both initial watches refused", func() bool { return r1.srv.methodCount(backendrpc.MethodBlobSyncWatch) >= 2 })
 		r1.srv.resetCalls()
 		if err := r2.api.Resolve(ctx, conflict.ID, settings.ResolveServer); !errors.Is(err, kernel.ErrForbidden) {
 			t.Fatalf("viewer Resolve = %v, want ErrForbidden", err)
@@ -1009,6 +1018,7 @@ func TestSyncEdgeFailureHalfWay(t *testing.T) {
 		}
 
 		r2.copies.err = errors.New("no room for conflict copies")
+		waitFor(t, "both initial watches refused", func() bool { return r1.srv.methodCount(backendrpc.MethodBlobSyncWatch) >= 2 })
 		r1.srv.resetCalls()
 		if err := r2.api.Resolve(ctx, conflict.ID, settings.ResolveCombine); err == nil {
 			t.Fatal("Resolve succeeded despite KeepSyncCopies error")

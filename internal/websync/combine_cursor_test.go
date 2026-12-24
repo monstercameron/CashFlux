@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -199,6 +200,7 @@ func TestCombineRefusesWhenCopiesStoreIsNil(t *testing.T) {
 		t.Fatalf("expected conflict, got (%+v, %v)", conflict, err)
 	}
 
+	waitFor(t, "both initial watches refused", func() bool { return r1.srv.methodCount(backendrpc.MethodBlobSyncWatch) >= 2 })
 	r1.srv.resetCalls()
 	if err := sync2.Resolve(ctx, conflict.ID, settings.ResolveCombine); err == nil {
 		t.Fatal("Resolve succeeded with nil Copies store")

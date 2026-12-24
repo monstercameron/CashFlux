@@ -8,6 +8,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -150,6 +151,11 @@ func run() error {
 					tell()
 				}
 			},
+			Changed: func(connection.State) {
+				if syncer != nil {
+					go syncer.NotifyAuthChanged() // it asks signIn, which Changed must not do itself
+				}
+			},
 			Clock: time.Now,
 			NewID: kernel.NewID,
 		})
@@ -169,6 +175,7 @@ func run() error {
 			Household:   lateHousehold{&here},
 			Save:        keeper.Save,
 			Alone:       keeper.Alone,
+			ListenAlone: listenOneWindow,
 			CanEdit:     func() bool { return canEditHost(host) },
 			AllowUpload: keepsHousehold,
 			SameSite:    origin,
@@ -349,13 +356,91 @@ func attachSyncListeners(syncer *websync.Sync) {
 		}
 	}
 	if doc := win.Get("document"); doc.Truthy() {
-		onVisible := js.FuncOf(func(js.Value, []js.Value) any {
+		notifyVis := func() {
 			if vis := doc.Get("visibilityState"); vis.Type() == js.TypeString && vis.String() == "visible" {
 				syncer.NotifyVisible()
+			} else {
+				syncer.NotifyHidden()
 			}
+		}
+		onVisible := js.FuncOf(func(js.Value, []js.Value) any {
+			notifyVis()
 			return nil
 		})
 		doc.Call("addEventListener", "visibilitychange", onVisible)
+		notifyVis()
+	}
+}
+
+// listenOneWindow holds a dedicated Web Lock for the sync listener so only one
+// window per browser keeps a Watch stream open (HTTP/1.1 allows six connections
+// per origin). Unlike browserdisk.OneWindow, it aborts the pending request when
+// ctx ends so a hidden or stopped window leaves no goroutine waiting.
+func listenOneWindow(ctx context.Context, name string, do func()) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	nav := js.Global().Get("navigator")
+	if !nav.Truthy() {
+		do()
+		return nil
+	}
+	locks := nav.Get("locks")
+	if !locks.Truthy() || locks.Get("request").Type() != js.TypeFunction {
+		do()
+		return nil
+	}
+	abortCtor := js.Global().Get("AbortController")
+	if !abortCtor.Truthy() {
+		return browserdisk.OneWindow(ctx, name, do)
+	}
+	options := js.Global().Get("Object").New()
+	stop := abortCtor.New()
+	options.Set("signal", stop.Get("signal"))
+	got, over := make(chan js.Value, 1), make(chan error, 1)
+	var hold js.Func
+	granted := js.FuncOf(func(js.Value, []js.Value) any {
+		hold = js.FuncOf(func(_ js.Value, args []js.Value) any {
+			got <- args[0]
+			return nil
+		})
+		return js.Global().Get("Promise").New(hold)
+	})
+	ended := js.FuncOf(func(js.Value, []js.Value) any { over <- nil; return nil })
+	failed := js.FuncOf(func(js.Value, []js.Value) any {
+		over <- errors.New("sync listener lock unavailable")
+		return nil
+	})
+	release := func() {
+		granted.Release()
+		ended.Release()
+		failed.Release()
+		if hold.Truthy() {
+			hold.Release()
+		}
+	}
+	locks.Call("request", name, options, granted).Call("then", ended, failed)
+
+	select {
+	case done := <-got:
+		do()
+		done.Invoke()
+		<-over
+		release()
+		return nil
+	case err := <-over:
+		release()
+		return err
+	case <-ctx.Done():
+		stop.Call("abort")
+		select {
+		case done := <-got:
+			done.Invoke()
+			<-over
+		case <-over:
+		}
+		release()
+		return ctx.Err()
 	}
 }
 
