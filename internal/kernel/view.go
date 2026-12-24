@@ -32,6 +32,13 @@ func (v *View) table(name string) (*tableData, error) {
 	}
 	data, ok := v.k.cache.get(name, v.base)
 	if !ok {
+		if patched, pOK, err := v.k.cache.refresh(v.ctx, v.k.storage, name, v.base); err != nil {
+			return nil, err
+		} else if pOK {
+			data, ok = patched, true
+		}
+	}
+	if !ok {
 		records, err := v.k.storage.List(v.ctx, v.base, name)
 		if err != nil {
 			return nil, err
@@ -143,18 +150,79 @@ func (c *cache) drop(table string) {
 	delete(c.tables, table)
 }
 
-// advance moves the tables a commit did not touch from its base version to its new version. The
-// commit was accepted at base, so nothing else can have changed them in between.
-func (c *cache) advance(base, next Version, changes []Change) {
+const maxPatchChanges = 128
+
+// changeReader is optionally implemented by a Storage that can supply record transitions between
+// two versions so cached tables decode only changed records instead of reloading completely.
+type changeReader interface {
+	Changes(ctx context.Context, from, at Version, limit int) ([]Change, bool, error)
+}
+
+func groupChanges(changes []Change) map[string][]Change {
+	grouped := make(map[string][]Change)
+	for _, change := range changes {
+		grouped[change.Table] = append(grouped[change.Table], change)
+	}
+	return grouped
+}
+
+func (c *cache) refresh(ctx context.Context, store Storage, table string, at Version) (*tableData, bool, error) {
+	cr, ok := store.(changeReader)
+	if !ok {
+		return nil, false, nil
+	}
+	c.mu.Lock()
+	entry, found := c.tables[table]
+	c.mu.Unlock()
+	if !found || entry.version >= at || !entry.data.patchable() {
+		return nil, false, nil
+	}
+	from := entry.version
+	changes, ok, err := cr.Changes(ctx, from, at, maxPatchChanges)
+	if err != nil || !ok {
+		return nil, false, err
+	}
+	grouped := groupChanges(changes)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for _, change := range changes {
-		delete(c.tables, change.Table)
+	for name, cur := range c.tables {
+		if cur.version != from {
+			continue
+		}
+		if patched, ok := cur.data.applyChanges(grouped[name]); ok {
+			c.tables[name] = cached{version: at, data: patched}
+		} else {
+			delete(c.tables, name)
+		}
 	}
+	cur, ok := c.tables[table]
+	return cur.data, ok && cur.version == at, nil
+}
+
+// advance moves the tables a commit did not touch from its base version to its new version, and
+// incrementally patches touched decoded tables when possible. The commit was accepted at base, so
+// nothing else can have changed them in between.
+func (c *cache) advance(base, next Version, changes []Change) {
+	grouped := groupChanges(changes)
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	for table, entry := range c.tables {
-		if entry.version == base {
+		if entry.version != base {
+			if _, touched := grouped[table]; touched {
+				delete(c.tables, table)
+			}
+			continue
+		}
+		tableChanges := grouped[table]
+		if len(tableChanges) == 0 {
 			entry.version = next
 			c.tables[table] = entry
+			continue
+		}
+		if patched, ok := entry.data.applyChanges(tableChanges); ok {
+			c.tables[table] = cached{version: next, data: patched}
+		} else {
+			delete(c.tables, table)
 		}
 	}
 }

@@ -346,6 +346,30 @@ func (s storage) Commit(ctx context.Context, base kernel.Version, changes []kern
 	return kernel.Version(next), err
 }
 
+func (s storage) Changes(ctx context.Context, from, at kernel.Version, limit int) ([]kernel.Change, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
+	if at <= from {
+		return nil, false, nil
+	}
+	page, err := s.db.CaptureChanges(uint64(from), uint64(at), limit)
+	if errors.Is(err, store.ErrCaptureExpired) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	if page.Through != uint64(at) {
+		return nil, false, nil
+	}
+	out := make([]kernel.Change, len(page.Changes))
+	for i, c := range page.Changes {
+		out[i] = kernel.Change{Table: c.Table, ID: c.ID, Before: c.Before, After: c.After}
+	}
+	return out, true, nil
+}
+
 func recordChanges(changes []kernel.Change) []store.RecordChange {
 	out := make([]store.RecordChange, len(changes))
 	for i, c := range changes {

@@ -39,7 +39,7 @@ type Book struct {
 	payable  repay.Household
 	items    map[string]domain.Recurring
 	accounts map[string]domain.Account
-	payments map[string]domain.Transaction
+	payments map[string]int
 	// cash are the accounts whose balances make up the household's cash.
 	cash map[string]bool
 	// behind are the payments of debts that were due and are open, by the id of the debt.
@@ -51,7 +51,7 @@ type Book struct {
 // Read loads the book. now is the kernel's clock.
 func Read(r kernel.Reader, now time.Time) (Book, error) {
 	b := Book{Today: dateutil.CalendarDayUTC(now), r: r, items: map[string]domain.Recurring{},
-		accounts: map[string]domain.Account{}, payments: map[string]domain.Transaction{}, cash: map[string]bool{}, ahead: map[time.Time][]Due{}}
+		accounts: map[string]domain.Account{}, payments: map[string]int{}, cash: map[string]bool{}, ahead: map[time.Time][]Due{}}
 	household, err := kernel.Settings(r)
 	if err != nil {
 		return b, err
@@ -91,8 +91,8 @@ func Read(r kernel.Reader, now time.Time) (Book, error) {
 		b.Items[i] = kernelread.ByDay(item)
 		b.items[item.ID] = b.Items[i]
 	}
-	for _, t := range b.Transactions {
-		b.payments[t.ID] = t
+	for i := range b.Transactions {
+		b.payments[b.Transactions[i].ID] = i
 	}
 	return b, nil
 }
@@ -151,7 +151,13 @@ func (b Book) Item(id string) (domain.Recurring, bool) { item, ok := b.items[id]
 func (b Book) Account(id string) (domain.Account, bool) { a, ok := b.accounts[id]; return a, ok }
 
 // Payment returns a transaction by its id.
-func (b Book) Payment(id string) (domain.Transaction, bool) { t, ok := b.payments[id]; return t, ok }
+func (b Book) Payment(id string) (domain.Transaction, bool) {
+	i, ok := b.payments[id]
+	if !ok {
+		return domain.Transaction{}, false
+	}
+	return b.Transactions[i], true
+}
 
 // Value converts an amount to the household's currency; nil without an exchange rate.
 func (b Book) Value(amount money.Money) (*money.Money, error) { return b.in(amount, b.Rates.Base) }
@@ -231,14 +237,14 @@ func (b Book) complete(d Due) (Due, error) {
 // paymentOf returns the transaction that pays a due date: the one matched to it, or the one that the app
 // booked for it.
 func (b Book) paymentOf(itemID string, due time.Time) (domain.Transaction, bool) {
-	if t, ok := b.payments[b.Matched[billmatch.Key(itemID, due)]]; ok {
+	if t, ok := b.Payment(b.Matched[billmatch.Key(itemID, due)]); ok {
 		return t, true
 	}
 	if _, marked := b.Marked[domain.OccurrenceKey(bills.RecurringBill(itemID), due)]; !marked {
 		return domain.Transaction{}, false
 	}
 	for _, side := range []string{"transaction", "out"} {
-		if t, ok := b.payments[transfer.RowID(bills.BookingID(itemID, due), side)]; ok {
+		if t, ok := b.Payment(transfer.RowID(bills.BookingID(itemID, due), side)); ok {
 			return t, true
 		}
 	}
@@ -400,8 +406,12 @@ func (b Book) Listed(to time.Time) ([]Due, error) {
 // accounts that make up the cash. A side whose other one has another day counts: until both are
 // there the money is on its way.
 func (b Book) staysCash(d Due) bool {
-	t := b.payments[d.TransactionID]
-	return d.State == Entered && b.cash[t.AccountID] && b.cash[t.TransferAccountID] && slices.ContainsFunc(b.Transactions, func(other domain.Transaction) bool {
+	idx, ok := b.payments[d.TransactionID]
+	if !ok || d.State != Entered {
+		return false
+	}
+	t := b.Transactions[idx]
+	return b.cash[t.AccountID] && b.cash[t.TransferAccountID] && slices.ContainsFunc(b.Transactions, func(other domain.Transaction) bool {
 		return other.AccountID == t.TransferAccountID && other.TransferAccountID == t.AccountID && other.TransferGroupID == t.TransferGroupID &&
 			other.Amount.IsNegative() != t.Amount.IsNegative() && dateutil.CalendarDayUTC(other.Date).Equal(d.Day)
 	})
@@ -437,8 +447,11 @@ func (b Book) Incomes(to time.Time) ([]Due, error) {
 func (b Book) entered(to time.Time) ([]Due, error) {
 	var out []Due
 	for _, t := range b.Transactions {
+		if _, known := b.accounts[t.AccountID]; !known || t.Amount.IsZero() {
+			continue
+		}
 		day := dateutil.CalendarDayUTC(t.Date)
-		if _, known := b.accounts[t.AccountID]; !known || !day.After(b.Today) || day.After(to) || t.Amount.IsZero() {
+		if !day.After(b.Today) || day.After(to) {
 			continue
 		}
 		d, err := b.complete(Due{Name: cmp.Or(t.Payee, t.Desc), Day: day, State: Entered, Amount: t.Amount, AccountID: t.AccountID})

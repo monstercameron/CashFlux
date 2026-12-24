@@ -188,7 +188,10 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	st.End = end
 	smoothingBudget := b
 	smoothingBudget.CategoryIDs = ScopeOf(b, v.Covers).CategoryIDs
-	offset, items, err := SmoothingLandingItemsWithRates(smoothingBudget, in.Recurring, in.Transactions, start, end, in.Rates)
+	// Only transactions posted inside [start, end) participate in smoothing,
+	// committed matching, and posted-recurring matching for this period.
+	periodTxns := transactionsInPeriod(in.Transactions, start, end)
+	offset, items, err := SmoothingLandingItemsWithRates(smoothingBudget, in.Recurring, periodTxns, start, end, in.Rates)
 	if err != nil {
 		v.fail("calculate smoothed budget spend", err)
 		return v
@@ -212,7 +215,7 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 		if !p.Now.IsZero() && !p.Now.Before(end) {
 			upcoming = nil // a period that is over has no bills left to pay
 		}
-		v.Committed, err = CommittedWithRates(commitBudget, upcoming, in.Transactions, st.Remaining, start, end, in.Rates)
+		v.Committed, err = CommittedWithRates(commitBudget, upcoming, periodTxns, st.Remaining, start, end, in.Rates)
 		if err == nil {
 			v.FreeAfterCommitted, err = st.Remaining.Sub(v.Committed.Required)
 		}
@@ -233,7 +236,7 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	postedRecurring := money.Zero(st.Spent.Currency)
 	var matchErr error
 	if !b.IsSaving() {
-		postedRecurring, matchErr = PostedRecurring(commitBudget, in.Recurring, in.Transactions, start, end, st.Spent.Currency, in.Rates)
+		postedRecurring, matchErr = PostedRecurring(commitBudget, in.Recurring, periodTxns, start, end, st.Spent.Currency, in.Rates)
 		if matchErr != nil {
 			v.issue("match posted recurring spending", matchErr)
 		}
@@ -550,4 +553,26 @@ func ResolveViewIncome(basis ViewIncomeBasis, txns []domain.Transaction, categor
 	default:
 		return IncomeForBudgetsChecked(basis.Fixed, txns, dateutil.AddMonths(monthStart, -1), monthStart, base, rates)
 	}
+}
+
+func transactionsInPeriod(txns []domain.Transaction, start, end time.Time) []domain.Transaction {
+	count := 0
+	for i := range txns {
+		if dateutil.InRange(txns[i].Date, start, end) {
+			count++
+		}
+	}
+	if count == 0 {
+		return nil
+	}
+	if count == len(txns) {
+		return txns
+	}
+	out := make([]domain.Transaction, 0, count)
+	for i := range txns {
+		if dateutil.InRange(txns[i].Date, start, end) {
+			out = append(out, txns[i])
+		}
+	}
+	return out
 }

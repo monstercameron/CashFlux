@@ -32,6 +32,27 @@ type tableData struct {
 	index   map[string]struct{} // built on first lookup when ids is non-empty
 	verify  bool                // keep check up to date
 	check   func() error        // reports a decoded record that was changed in place
+	patch   func(index map[string]struct{}, changes []Change) (*tableData, bool)
+}
+
+func (d *tableData) patchable() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.patch != nil
+}
+
+func (d *tableData) applyChanges(changes []Change) (*tableData, bool) {
+	if len(changes) == 0 {
+		return d, true
+	}
+	d.mu.Lock()
+	patch := d.patch
+	oldIndex := d.index
+	d.mu.Unlock()
+	if patch == nil {
+		return nil, false
+	}
+	return patch(oldIndex, changes)
 }
 
 func newTableData(records []Record, verify bool) *tableData {
@@ -216,8 +237,93 @@ func decodedTable[T any](r Reader, c Collection[T]) (*tableData, []T, error) {
 	data.decoded, data.raw = values, nil
 	if data.verify {
 		data.check, err = unchangedCheck(c.table, data.ids, values)
+	} else {
+		ids := data.ids
+		data.patch = func(oldIndex map[string]struct{}, changes []Change) (*tableData, bool) {
+			return patchTable(c, ids, values, oldIndex, changes)
+		}
 	}
 	return data, values, err
+}
+
+func patchTable[T any](c Collection[T], oldIDs []string, oldValues []T, oldIndex map[string]struct{}, changes []Change) (*tableData, bool) {
+	latest := make(map[string]json.RawMessage, len(changes))
+	for _, ch := range changes {
+		latest[ch.ID] = ch.After
+	}
+	decoded := make(map[string]T, len(latest))
+	allInPlace := true
+	for id, raw := range latest {
+		if raw == nil {
+			allInPlace = false
+			continue
+		}
+		val, err := decode[T](c.table, id, raw)
+		if err != nil {
+			return nil, false
+		}
+		decoded[id] = val
+		if allInPlace {
+			if _, ok := slices.BinarySearch(oldIDs, id); !ok {
+				allInPlace = false
+			}
+		}
+	}
+	var newIDs []string
+	var newValues []T
+	var newIndex map[string]struct{}
+	if allInPlace {
+		newIDs = oldIDs
+		newIndex = oldIndex
+		newValues = slices.Clone(oldValues)
+		for id, val := range decoded {
+			pos, _ := slices.BinarySearch(newIDs, id)
+			newValues[pos] = val
+		}
+	} else {
+		newIDs, newValues = mergeTable(oldIDs, oldValues, latest, decoded)
+	}
+	out := &tableData{ids: newIDs, decoded: newValues, index: newIndex}
+	out.patch = func(idx map[string]struct{}, next []Change) (*tableData, bool) {
+		return patchTable(c, newIDs, newValues, idx, next)
+	}
+	return out, true
+}
+
+func mergeTable[T any](oldIDs []string, oldValues []T, latest map[string]json.RawMessage, decoded map[string]T) ([]string, []T) {
+	added := make([]string, 0, len(decoded))
+	for id, raw := range latest {
+		if raw != nil {
+			if _, exists := slices.BinarySearch(oldIDs, id); !exists {
+				added = append(added, id)
+			}
+		}
+	}
+	slices.Sort(added)
+	newIDs := make([]string, 0, len(oldIDs)+len(added))
+	newValues := make([]T, 0, len(oldIDs)+len(added))
+	i, j := 0, 0
+	for i < len(oldIDs) || j < len(added) {
+		if j < len(added) && (i == len(oldIDs) || added[j] < oldIDs[i]) {
+			id := added[j]
+			newIDs = append(newIDs, id)
+			newValues = append(newValues, decoded[id])
+			j++
+			continue
+		}
+		id := oldIDs[i]
+		val := oldValues[i]
+		i++
+		if raw, changed := latest[id]; changed {
+			if raw == nil {
+				continue
+			}
+			val = decoded[id]
+		}
+		newIDs = append(newIDs, id)
+		newValues = append(newValues, val)
+	}
+	return newIDs, newValues
 }
 
 // unchangedCheck returns a function that reports a record whose contents differ from now.
