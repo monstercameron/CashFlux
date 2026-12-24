@@ -331,9 +331,10 @@ func (k *Kernel) view(ctx context.Context) (*View, error) {
 
 // cache keeps the most recent form of each table, so an unchanged table is read and decoded once.
 type cache struct {
-	mu     sync.Mutex
-	tables map[string]cached
-	raw    map[string]cachedRaw
+	mu      sync.Mutex
+	tables  map[string]cached
+	raw     map[string]cachedRaw
+	derived map[string]derivedEntry
 }
 
 type cached struct {
@@ -405,6 +406,7 @@ func (c *cache) drop(table string) {
 	defer c.mu.Unlock()
 	delete(c.tables, table)
 	delete(c.raw, table)
+	c.dropDerivedLocked(table)
 }
 
 const maxPatchChanges = 128
@@ -453,6 +455,7 @@ func (c *cache) refresh(ctx context.Context, store Storage, table string, at Ver
 		}
 	}
 	c.applyRawLocked(from, at, grouped)
+	c.advanceDerivedLocked(from, at, grouped)
 	cur, ok := c.tables[table]
 	return cur.data, ok && cur.version == at, nil
 }
@@ -578,4 +581,5 @@ func (c *cache) advance(base, next Version, changes []Change) {
 		}
 	}
 	c.applyRawLocked(base, next, grouped)
+	c.advanceDerivedLocked(base, next, grouped)
 }

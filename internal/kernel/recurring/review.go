@@ -10,6 +10,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/cancelwatch"
@@ -38,7 +39,53 @@ func (s service) Review(ctx context.Context) (Review, error) {
 	})
 }
 
+var reviewDeps = []string{
+	kernel.Transactions.Table(),
+	kernel.Recurring.Table(),
+	kernel.Accounts.Table(),
+	kernel.Categories.Table(),
+	kernel.Budgets.Table(),
+	kernel.TxnLinks.Table(),
+	kernel.PayeeAliases.Table(),
+	kernel.Cancellations.Table(),
+	kernel.SettingsTable,
+	kernel.SettingValues.Table(),
+	kernel.Values.Table(),
+}
+
 func (b records) review(r kernel.Reader) (Review, error) {
+	key := b.Today.Format(time.DateOnly)
+	out, err := kernel.Cached(r, "recurring.review", key, reviewDeps, func() (Review, error) {
+		return b.reviewUncached(r)
+	})
+	if err != nil {
+		return out, err
+	}
+	return cloneReview(out), nil
+}
+
+func cloneReview(in Review) Review {
+	out := in
+	out.Found = slices.Clone(in.Found)
+	for i := range out.Found {
+		out.Found[i].Charges = slices.Clone(out.Found[i].Charges)
+	}
+	out.Weak = slices.Clone(in.Weak)
+	for i := range out.Weak {
+		out.Weak[i].Charges = slices.Clone(out.Weak[i].Charges)
+	}
+	out.Missing = slices.Clone(in.Missing)
+	out.Dismissed = slices.Clone(in.Dismissed)
+	out.Prices = slices.Clone(in.Prices)
+	out.Charging = slices.Clone(in.Charging)
+	for i := range out.Charging {
+		out.Charging[i].Total.Missing = slices.Clone(out.Charging[i].Total.Missing)
+	}
+	out.Stopped = slices.Clone(in.Stopped)
+	return out
+}
+
+func (b records) reviewUncached(r kernel.Reader) (Review, error) {
 	var out Review
 	household, err := b.searched(r)
 	if err != nil {

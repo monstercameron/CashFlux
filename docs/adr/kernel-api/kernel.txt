@@ -14,6 +14,7 @@ const ManageMembers
 const NoObstacle
 const NoValues
 const ProblemUndo
+const SettingsTable
 const TooOld
 func (a Actor) Refusal() error
 func (c Collection[T]) ID(value T) string
@@ -36,6 +37,7 @@ func (k *Kernel) Today() time.Time
 func (k *Kernel) Together(ctx context.Context, cmd Command, do func(ctx context.Context, tx *Tx) error) (Receipt, error)
 func (k *Kernel) TrimHistory(ctx context.Context) (Receipt, error)
 func (k *Kernel) Undo(ctx context.Context, receipt Receipt) (Receipt, error)
+func (ks Keyspace) Table() string
 func (p *Problems) Add(field, code string, args ...any)
 func (p *Problems) Err() error
 func (r Receipt) Changed() bool
@@ -51,6 +53,7 @@ func (tx *Tx) Today() time.Time
 func (tx *Tx) Version() Version
 func AccessOf(entry auditlog.Entry, who Actor) Access
 func ByID[T any](r Reader, c Collection[T]) (map[string]T, error)
+func Cached[T any](r Reader, name, key string, deps []string, build func() (T, error)) (T, error)
 func CauseOf(ctx context.Context) (Cause, bool)
 func ClearValue(tx *Tx, space Keyspace, name string) error
 func Create[T any](tx *Tx, c Collection[T], value T, ignoring ...func(*T)) error
