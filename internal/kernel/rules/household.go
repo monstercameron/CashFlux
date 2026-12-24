@@ -62,30 +62,26 @@ func load(r kernel.Reader, now time.Time) (*household, error) {
 		h.members[m.ID] = m.Name
 	}
 	type indexed struct {
-		txn domain.Transaction
+		idx int
 		day time.Time
 	}
-	var pending []indexed
-	for _, t := range all {
-		if !ruleapply.Concerns(t) {
+	pending := make([]indexed, 0, len(all))
+	for i := range all {
+		t := &all[i]
+		if !ruleapply.Concerns(*t) {
 			continue
 		}
-		day := h.day(t)
+		day := h.day(*t)
 		if !day.After(today) {
-			pending = append(pending, indexed{txn: t, day: day})
+			pending = append(pending, indexed{idx: i, day: day})
 		}
 	}
-	order := make([]int, len(pending))
-	for i := range order {
-		order[i] = i
-	}
-	slices.SortFunc(order, func(i, j int) int {
-		a, b := pending[i], pending[j]
-		return cmp.Or(b.day.Compare(a.day), b.txn.Date.Compare(a.txn.Date), strings.Compare(b.txn.ID, a.txn.ID))
+	slices.SortFunc(pending, func(a, b indexed) int {
+		return cmp.Or(b.day.Compare(a.day), all[b.idx].Date.Compare(all[a.idx].Date), strings.Compare(all[b.idx].ID, all[a.idx].ID))
 	})
-	h.transactions = make([]domain.Transaction, len(order))
-	for i, idx := range order {
-		h.transactions[i] = pending[idx].txn
+	h.transactions = make([]domain.Transaction, len(pending))
+	for i, p := range pending {
+		h.transactions[i] = all[p.idx]
 	}
 	return h, nil
 }
@@ -128,7 +124,7 @@ func (h *household) exists(categoryID string) bool {
 
 // shown returns what a transaction is called on a page.
 func (h *household) shown(t domain.Transaction) string {
-	return cmp.Or(h.filer.Facts(t).Shown, strings.TrimSpace(t.Desc))
+	return cmp.Or(h.filer.Shown(t.Payee), strings.TrimSpace(t.Desc))
 }
 
 func (h *household) category(id string) Choice {

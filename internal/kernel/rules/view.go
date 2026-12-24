@@ -80,8 +80,16 @@ func (h *household) tally() (Standing, map[string]int) {
 		default:
 			hand++
 		}
-		for id := range d.Deciders() {
-			decided[id]++
+		var seen [rules.LeavesOut + 1]string
+		n := 0
+		for e := rules.SetsCategory; e <= rules.LeavesOut; e++ {
+			if r := d.By(e); r != nil && r.ID != "" {
+				if !slices.Contains(seen[:n], r.ID) {
+					seen[n] = r.ID
+					n++
+					decided[r.ID]++
+				}
+			}
 		}
 	}
 	st.Parts = append(h.chosen(chosen), some(PartHand, hand)...)

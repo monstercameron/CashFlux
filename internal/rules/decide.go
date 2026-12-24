@@ -66,7 +66,25 @@ func Compare(a, b Rule) int {
 }
 
 // List is a household's rules in the order they run.
-type List struct{ rules []Rule }
+type List struct {
+	rules     []Rule
+	patterns  []string
+	hasRename bool
+}
+
+func newListFrom(out []Rule) List {
+	patterns := make([]string, len(out))
+	hasRename := false
+	for i, r := range out {
+		if len(r.Conditions) == 0 {
+			patterns[i] = strings.ToLower(strings.TrimSpace(r.Match))
+		}
+		if r.Does(Renames) {
+			hasRename = true
+		}
+	}
+	return List{rules: out, patterns: patterns, hasRename: hasRename}
+}
 
 // NewList returns the rules in the order they run. An amount limit without a currency is one in
 // currency, the household's.
@@ -76,12 +94,12 @@ func NewList(rs []Rule, currency string) List {
 		out[i] = inCurrency(r, currency)
 	}
 	slices.SortStableFunc(out, Compare)
-	return List{out}
+	return newListFrom(out)
 }
 
 // Then returns the list with more rules after all others, in the order given.
 func (l List) Then(more ...Rule) List {
-	return List{append(slices.Clip(l.rules), more...)}
+	return newListFrom(append(slices.Clip(l.rules), more...))
 }
 
 // Rules returns the rules in the order they run. Do not change them.
@@ -135,7 +153,9 @@ func (l List) Decide(f Facts) Decision {
 }
 
 func (l List) decide(at look) Decision {
-	at = l.rename(at)
+	if l.hasRename {
+		at = l.rename(at)
+	}
 	var d Decision
 	missing := int(effects)
 	for i := range l.rules {
@@ -146,7 +166,7 @@ func (l List) decide(at look) Decision {
 				continue
 			}
 			if !asked {
-				fits, asked = r.fits(at), true
+				fits, asked = r.fitsPattern(at, l.patterns[i]), true
 			}
 			if fits {
 				d.by[e] = r
@@ -164,10 +184,16 @@ func (l List) decide(at look) Decision {
 // has renamed itself, so each new name comes from a rule further up, and that ends.
 func (l List) rename(at look) look {
 	for {
-		i := slices.IndexFunc(l.rules, func(r Rule) bool { return r.Does(Renames) && r.fits(at) })
-		if i < 0 || l.rules[i].RenameDesc == at.Desc {
+		hit := -1
+		for i := range l.rules {
+			if l.rules[i].Does(Renames) && l.rules[i].fitsPattern(at, l.patterns[i]) {
+				hit = i
+				break
+			}
+		}
+		if hit < 0 || l.rules[hit].RenameDesc == at.Desc {
 			return at
 		}
-		at = at.describe(l.rules[i].RenameDesc)
+		at = at.describe(l.rules[hit].RenameDesc)
 	}
 }
