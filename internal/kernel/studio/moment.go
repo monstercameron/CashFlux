@@ -39,6 +39,7 @@ type moment struct {
 	used     map[string][]Use // filled in by uses
 	allLines *lookback.Book
 	acctMap  map[string]domain.Account
+	files    map[string]domain.Artifact
 	firstDay time.Time
 	hasFirst bool
 }
@@ -335,11 +336,12 @@ func (m *moment) categoryName(id string) string {
 
 // lines returns the household's transactions with what each counts for, limited to some of them.
 func (m *moment) lines(asked lookback.Asked) (*lookback.Book, error) {
-	if asked.Account == nil && asked.Line == nil && m.allLines != nil {
+	unbounded := asked.Account == nil && asked.Line == nil && asked.From.IsZero() && asked.To.IsZero()
+	if unbounded && m.allLines != nil {
 		return m.allLines, nil
 	}
 	book, err := lookback.New(m.records.Data.Transactions, m.records.Links, m.rates, m.today, asked)
-	if err == nil && asked.Account == nil && asked.Line == nil {
+	if err == nil && unbounded {
 		m.allLines = book
 	}
 	return book, err
